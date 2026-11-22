@@ -55,7 +55,7 @@ from aiflow_prompts import (
     with_search_rule, worker_prompt,
 )
 from aiflow_dispatcher import (
-    Dispatcher, _BASE_SEEN, spawn_plan_check_process, spawn_review_process,
+    Dispatcher, _BASE_SEEN, spawn_plan_check_process, spawn_review_process, spawn_setup_process,
 )
 from aiflow_view import (
     STATS_DAYS, STATS_STAGES, board_position, build_state, base_fix_note, build_stats, paused_state, review_hold_state, fmt_hours, fmt_tokens, fmt_when, human_code,
@@ -1069,6 +1069,35 @@ def cmd_review(args, root: Path) -> int:
     return review.main(["--pr", str(args.pr)])
 
 
+SETUP_COMMAND_TIMEOUT = 20 * 60  # секунд на одну команду подготовки рабочей копии
+
+
+def cmd_setup_worktree(args, root: Path) -> int:
+    """Выполнить команды worktree_setup в рабочей копии задачи. Запускает очередь (Dispatcher.setup_worktree);
+    вывод команд идёт в .aiflow/<id>/setup.log, итог — в .aiflow/<id>/setup.json."""
+    store = Store(root)
+    cmds = [str(c) for c in store.config().get("worktree_setup") or [] if str(c).strip()]
+    result = {"status": "done", "at": iso(), "commands": len(cmds)}
+    for cmd in cmds:
+        print(f"{iso()} $ {cmd}", flush=True)
+        try:
+            # через оболочку: команды пишет пользователь в настройках проекта, как написал бы в терминале
+            code = subprocess.run(cmd, shell=True, cwd=args.dir, stdin=subprocess.DEVNULL,
+                                  timeout=SETUP_COMMAND_TIMEOUT).returncode
+        except subprocess.TimeoutExpired:
+            code = -1
+        except OSError as e:
+            print(f"{iso()} {e}", flush=True)
+            code = -2
+        if code != 0:
+            result.update(status="failed", command=cmd, code=code)
+            break
+    result["at"] = iso()
+    write_json(store.runs / args.id / "setup.json", result)
+    print(f"{iso()} подготовка рабочей копии: {result['status']}", flush=True)
+    return 0 if result["status"] == "done" else 1
+
+
 def cmd_review_plan(args, root: Path) -> int:
     import review
     return review.plan_main(["--pr", str(args.pr)])
@@ -1164,6 +1193,9 @@ def main(argv: list[str] | None = None) -> int:
     rp.add_argument("--body-file", required=True)
     rv = sub.add_parser("review", help="один раунд ревью PR")
     rv.add_argument("--pr", type=int, required=True)
+    sw = sub.add_parser("setup-worktree", help=argparse.SUPPRESS)  # подготовка рабочей копии: запускает очередь
+    sw.add_argument("--id", required=True)
+    sw.add_argument("--dir", required=True)
     rp = sub.add_parser("review-plan", help=argparse.SUPPRESS)  # ревью плана: запускает очередь
     rp.add_argument("--pr", type=int, required=True)
     sub.add_parser("intake-rules", help=argparse.SUPPRESS)
@@ -1191,7 +1223,7 @@ def main(argv: list[str] | None = None) -> int:
         handlers = {
             "init": cmd_init, "enqueue": cmd_enqueue, "report": cmd_report, "status": cmd_status, "stats": cmd_stats,
             "tick": cmd_tick, "run": cmd_run, "pause": cmd_pause, "resume": cmd_resume,
-            "retry": cmd_retry, "cancel": cmd_cancel, "allow-path": cmd_allow_path, "after": cmd_after, "model": cmd_model, "approve": cmd_approve, "amend": cmd_amend, "reply": cmd_reply, "review": cmd_review, "review-plan": cmd_review_plan,
+            "retry": cmd_retry, "cancel": cmd_cancel, "allow-path": cmd_allow_path, "after": cmd_after, "model": cmd_model, "approve": cmd_approve, "amend": cmd_amend, "reply": cmd_reply, "review": cmd_review, "review-plan": cmd_review_plan, "setup-worktree": cmd_setup_worktree,
             "ui": cmd_ui, "chat": cmd_chat, "stop": cmd_stop,
         }
         return handlers[args.cmd](args, root)

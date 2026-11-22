@@ -2908,3 +2908,92 @@ class SkippedJobsInTheSummary(unittest.TestCase):
         rollup = [{"conclusion": "SUCCESS"}, {"conclusion": "SKIPPED"}, {"conclusion": "SKIPPED"}, {"status": "IN_PROGRESS"}]
         self.assertEqual(aiflow.ci_text(aiflow.ci_summary(rollup)), "прошло 1 из 2")
         self.assertEqual(aiflow.ci_text(aiflow.ci_summary([{"conclusion": "SKIPPED"}])), "")
+
+
+class WorktreeSetup(ProjectCase):
+    """Новая рабочая копия задачи готовится командами worktree_setup: один раз, в фоне."""
+
+    config = {"worktree_setup": ["restore", "install"]}
+
+    def worktree(self, tid: str) -> Path:
+        wt = self.root / ".claude" / "worktrees" / tid
+        wt.mkdir(parents=True, exist_ok=True)
+        return wt
+
+    def test_setup_starts_once_when_the_worktree_appears(self):
+        self.add("a")
+        self.tick()  # сессия запущена, папки рабочей копии ещё нет
+        self.assertEqual(self.setups, [])
+        wt = self.worktree("a")
+        self.tick()
+        self.assertEqual(self.setups, [{"task": "a", "cwd": str(wt)}])
+        self.tick()
+        self.assertEqual(len(self.setups), 1)
+        self.assertEqual(self.task("a")["setup"]["dir"], str(wt))
+
+    def test_setup_starts_with_the_session_if_the_worktree_is_there(self):
+        self.worktree("a")
+        self.add("a")
+        self.tick()
+        self.assertEqual(len(self.setups), 1)
+
+    def test_result_is_read_and_a_failure_is_told_once(self):
+        self.worktree("a")
+        self.add("a")
+        self.tick()
+        aiflow.write_json(self.root / ".aiflow" / "a" / "setup.json",
+                          {"status": "failed", "at": aiflow.iso(), "command": "install", "code": 1})
+        events = self.tick()
+        self.assertEqual(self.task("a")["setup"]["status"], "failed")
+        text = " ".join(e["text"] for e in events if e["kind"] == "error")
+        self.assertIn("«install» (код 1)", text)
+        self.assertIn("Задача идёт дальше", text)
+        self.assertEqual(self.state("a"), "planning")  # задачу сбой подготовки не останавливает
+        self.assertNotIn("error", self.kinds(self.tick()))
+        self.assertEqual(len(self.setups), 1)
+
+    def test_done_is_recorded(self):
+        self.worktree("a")
+        self.add("a")
+        self.tick()
+        aiflow.write_json(self.root / ".aiflow" / "a" / "setup.json", {"status": "done", "at": aiflow.iso()})
+        self.tick()
+        self.assertEqual(self.task("a")["setup"]["status"], "done")
+
+    def test_task_that_already_runs_is_left_alone(self):
+        # задача начата до включения настройки: в её копии исполнитель может как раз собирать проект
+        self.to_ready("a", 5)
+        self.worktree("a")
+        self.claude.sessions["w-a"]["state"] = "working"
+        self.tick()
+        self.tick()
+        self.assertEqual(self.setups, [])
+        self.assertNotIn("setup", self.task("a"))
+
+    def test_no_commands_no_setup(self):
+        aiflow.write_json(self.root / ".aiflow" / "config.json", {"plan_check": "off"})
+        self.worktree("a")
+        self.add("a")
+        self.tick()
+        self.assertEqual(self.setups, [])
+        self.assertNotIn("setup", self.task("a"))
+
+    def test_command_runs_the_commands_in_the_worktree_and_stops_at_a_failure(self):
+        wt = self.worktree("a")
+        self.add("a")
+        py = '"' + aiflow.sys.executable + '"'
+        cmds = [f'{py} -c "open(\'one.txt\', \'w\').write(\'1\')"', f'{py} -c "raise SystemExit(3)"',
+                f'{py} -c "open(\'three.txt\', \'w\').write(\'3\')"']
+        aiflow.write_json(self.root / ".aiflow" / "config.json", {"worktree_setup": cmds})
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = aiflow.cmd_setup_worktree(argparse.Namespace(id="a", dir=str(wt)), self.root)
+        self.assertEqual(code, 1)
+        self.assertTrue((wt / "one.txt").exists())      # выполнено в папке рабочей копии
+        self.assertFalse((wt / "three.txt").exists())   # после сбоя дальше не идём
+        res = aiflow.read_json(self.root / ".aiflow" / "a" / "setup.json")
+        self.assertEqual((res["status"], res["code"]), ("failed", 3))
+        aiflow.write_json(self.root / ".aiflow" / "config.json", {"worktree_setup": cmds[:1]})
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(aiflow.cmd_setup_worktree(argparse.Namespace(id="a", dir=str(wt)), self.root), 0)
+        self.assertEqual(aiflow.read_json(self.root / ".aiflow" / "a" / "setup.json")["status"], "done")

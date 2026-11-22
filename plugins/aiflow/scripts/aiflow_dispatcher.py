@@ -57,11 +57,28 @@ _BASE_SEEN: dict[tuple[str, str], tuple[float, bool]] = {}
 
 # ---------------------------------------------------------------- dispatcher
 
+def spawn_setup_process(store: "Store", t: dict, cwd: str) -> int | None:
+    """Запустить `aiflow setup-worktree` отдельным процессом: он выполнит команды worktree_setup в папке cwd."""
+    log = store.runs / t["id"] / "setup.log"
+    try:
+        log.parent.mkdir(parents=True, exist_ok=True)
+        out = open(log, "ab")
+        flags = {"creationflags": 0x08000000 | 0x00000200} if os.name == "nt" else {"start_new_session": True}
+        proc = subprocess.Popen([sys.executable, "-X", "utf8", str(ENTRY), "setup-worktree", "--id", t["id"], "--dir", cwd],
+                                cwd=str(store.root), stdin=subprocess.DEVNULL, stdout=out, stderr=out,
+                                env=dict(os.environ, PYTHONUTF8="1"), **flags)
+        out.close()
+        return proc.pid
+    except OSError:
+        return None
+
+
 class Dispatcher:
-    def __init__(self, store: Store, claude=None, gh=None, spawn_review=None, spawn_plan_check=None):
-        """claude, gh и запуск фонового ревью можно подменить (тесты): по умолчанию — настоящие."""
+    def __init__(self, store: Store, claude=None, gh=None, spawn_review=None, spawn_plan_check=None, spawn_setup=None):
+        """claude, gh и запуск фоновых процессов можно подменить (тесты): по умолчанию — настоящие."""
         self.spawn_review = spawn_review or spawn_review_process
         self.spawn_plan_check = spawn_plan_check or spawn_plan_check_process
+        self.spawn_setup = spawn_setup or spawn_setup_process
         self.store = store
         self.root = store.root
         self.claude = claude or Claude(self.root)
@@ -330,8 +347,44 @@ class Dispatcher:
             self.store.log(t["id"], {"launch_failed": out[-800:]})
             self.emit(t, "error", f"{t['id']}: не удалось запустить {role}: {out[-200:]}", key=f"launchfail:{role}:{out[-60:]}")
             return False
+        first = not any((t.get("sessions") or {}).values())
         self.adopt(t, role, sid, name, model, effort)
+        if first and [c for c in self.cfg.get("worktree_setup") or [] if str(c).strip()]:
+            # Только у новой задачи: в копии идущей задачи исполнитель может как раз собирать проект, и
+            # переустановка зависимостей под ним сломала бы сборку.
+            t["setup"] = {"wanted": iso()}
+            self.setup_worktree(t)  # сразу: пока сессия читает задание, пакеты успевают восстановиться
         return True
+
+    def setup_worktree(self, t: dict) -> None:
+        """Подготовить рабочую копию задачи командами worktree_setup — один раз, в фоне. Копию создаёт сам
+        Claude Code при запуске первой сессии; если папки ещё нет, попробуем в следующий проход. Итог пишет
+        `aiflow setup-worktree` в .aiflow/<id>/setup.json; о сбое говорим один раз: задача при этом идёт дальше,
+        просто без подготовленной копии."""
+        setup = t.get("setup")
+        if not setup or setup.get("status"):
+            return
+        if "at" not in setup:  # подготовка нужна (launch), но ещё не запущена: ждём папку рабочей копии
+            wt = self.root / ".claude" / "worktrees" / t["id"]
+            if not wt.is_dir():
+                if age_minutes(setup.get("wanted")) > 10:
+                    t.pop("setup", None)  # копии так и нет: сессия работает не в .claude/worktrees
+                return
+            pid = self.spawn_setup(self.store, t, str(wt))
+            setup.update(pid=pid, at=iso(), dir=str(wt))
+            if not pid:
+                setup["status"] = "failed"
+                self.emit(t, "error", f"{t['id']}: подготовка рабочей копии не запустилась", key="setup")
+            return
+        res = read_json(self.store.runs / t["id"] / "setup.json", {}) or {}
+        if res.get("status") and not after(setup.get("at"), res.get("at")):
+            setup.update(status=res["status"], done_at=res.get("at"))
+            if res["status"] != "done":
+                self.emit(t, "error", f"{t['id']}: подготовка рабочей копии не удалась на команде "
+                          f"«{res.get('command') or '?'}» (код {res.get('code')}). Задача идёт дальше; журнал — "
+                          f".aiflow/{t['id']}/setup.log", key="setup")
+        elif not owner_alive(setup) and age_minutes(setup.get("at")) > 1:
+            setup["status"] = "lost"  # процесс исчез без итога (выключение машины): второй раз не запускаем
 
     def adopt(self, t: dict, role: str, sid: str, name: str, model=None, effort=None) -> None:
         entry = {"id": sid, "name": name, "started_at": iso(), "session_id": None}
@@ -416,6 +469,7 @@ class Dispatcher:
             try:
                 self.fill_session_ids(t)
                 self.resolve_launching(t)
+                self.setup_worktree(t)
                 self.advance(t)
             except AiflowError as e:
                 self.store.log(t["id"], {"error": str(e)})

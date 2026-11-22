@@ -74,6 +74,7 @@ class Task(TypedDict, total=False):
     launching: dict                      # сессия запускается: role, name, at — если запуск оборвётся, её найдут по имени
     usage: dict                          # расход токенов по сессиям и ревьюеру
     waits: dict                          # сессия ждёт ответа человека: sid и её последние слова
+    setup: dict                          # подготовка рабочей копии командами worktree_setup: wanted, pid, at, dir, status
 
     # -- отчёты сессий (aiflow report)
     report_seen: str | None              # rid последнего разобранного отчёта
