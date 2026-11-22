@@ -3,17 +3,17 @@ name: CI
 on:
   pull_request:
     branches: [master]
-    # ready_for_review: сборка стартует, когда PR выходит из черновика (см. условие if у задания)
-    types: [opened, synchronize, reopened, ready_for_review]
+    # PR без изменённых файлов не собирается: с фильтром paths GitHub не создаёт для него сборку. aiflow открывает
+    # PR плана одним пустым коммитом, и его сборка только занимала бы раннеры у PR, которые ждут ревью.
+    # Не пропускайте задания на черновых PR условием `if`: исполнитель пушит последний коммит и через несколько
+    # секунд снимает черновик, GitHub создаёт две сборки, и при `concurrency` с `cancel-in-progress` сборка
+    # «для черновика» (все задания пропущены) отменяет настоящую. PR остаётся без CI.
+    paths: ['**']
   push:
     branches: [master]
 
 jobs:
   build-and-test:
-    # Черновик не собираем. aiflow открывает черновой PR под план и пушит в него незаконченную работу: эти
-    # сборки только занимают раннеры у PR, которые ждут ревью. Ревью начинается после `gh pr ready`, и тогда
-    # событие ready_for_review запускает сборку. Пропущенное задание aiflow проверкой не считает.
-    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
