@@ -15,7 +15,8 @@ from pathlib import Path
 from aiflow_core import (
     AMEND_MARKER, AiflowError, ENTRY, FINISHED, HISTORY_KEEP, HUMAN_CODES, HUMAN_MARKER, IMPLEMENTING, LIMIT_HITS_MAX,
     LIMIT_LOG_TAIL, LIMIT_RE, MANUAL_PAUSES, MARKERS, PATH_ASK_RE, PAUSE_LIFTS, REVIEW_ACTIONS, STAGE_LABEL, STATION,
-    TALK_KINDS, blocking_pauses, kept_pause_text, kept_pauses, plan_questions, queue_pauses,
+    TALK_KINDS, amendment_numbers, blocking_pauses, kept_pause_text, kept_pauses, plan_questions, queue_pauses,
+    unplanned_amendments,
     TERMINAL, WHAT_TO_DO, WORKER_STAGES, after, age_minutes, ci_summary, context_choice, inbox_dirs, is_direct,
     is_human_comment, iso, now, owner_alive, parse_iso, pid_alive, planner_choice, read_json, run, short_reason,
     visited_stations, worker_choice, write_json,
@@ -133,6 +134,8 @@ class Dispatcher:
         (t.get("auto_resumed") or {}).pop(role, None)
         (t.get("nudged") or {}).pop(role, None)
         t.pop("limit_hits", None)
+        if role == "planner" and rep.get("status") == "plan_ready":
+            t["plan_at"] = rep.get("at") or iso()  # до этого момента планировщик видел дополнения (unplanned_amendments)
         return rep
 
     def early_pr(self, t: dict, rep: dict) -> None:
@@ -763,8 +766,7 @@ class Dispatcher:
                 if self.start_plan_check(t):
                     return
                 self.set_state(t, "plan_review", "обсуждение: договорились, план готов")
-                self.emit(t, "plan_ready", f"{t['id']}: обсуждение завершено, план готов — PR #{t['pr']}"
-                          + self.questions_note(t), key=f"plan:{rep['rid']}")
+                self.announce_plan(t, f"{t['id']}: обсуждение завершено, план готов — PR #{t['pr']}", f"plan:{rep['rid']}")
                 return
             if st == "answered":
                 t["answer"] = {"summary": rep.get("summary") or "", "details": rep.get("details") or "", "at": iso()}
@@ -880,8 +882,7 @@ class Dispatcher:
                 if self.start_plan_check(t):
                     return
                 self.set_state(t, "plan_review")
-                self.emit(t, "plan_ready", f"{t['id']}: план готов к обсуждению — PR #{t['pr']}"
-                          + self.questions_note(t), key=f"plan:{rep['rid']}")
+                self.announce_plan(t, f"{t['id']}: план готов к обсуждению — PR #{t['pr']}", f"plan:{rep['rid']}")
                 return
             if rep.get("status") in ("error", "blocked"):
                 return self.to_human(t, rep.get("summary") or "планировщик сообщил о проблеме", "asks")
@@ -951,8 +952,8 @@ class Dispatcher:
         pc.update(phase="done", note=note)
         pc.pop("pid", None)
         self.set_state(t, "plan_review", f"ревью плана: {note}")
-        self.emit(t, "plan_ready", f"{t['id']}: план готов к обсуждению — PR #{t['pr']}. Ревью плана: {note}"
-                  + self.questions_note(t), key=f"plan:check:{pc.get('started_at') or iso()}")
+        self.announce_plan(t, f"{t['id']}: план готов к обсуждению — PR #{t['pr']}. Ревью плана: {note}",
+                           f"plan:check:{pc.get('started_at') or iso()}")
 
     def adv_plan_check(self, t: dict) -> None:
         """Ревью плана до пользователя. queued → reviewing (ревьюер opencode) → answering (планировщик
@@ -1029,6 +1030,18 @@ class Dispatcher:
             t.pop("plan_questions", None)
         return qs
 
+    def announce_plan(self, t: dict, text: str, key: str) -> None:
+        """Сказать пользователю «план готов». Если в плане ещё нет его дополнения, не говорим: одобрять пока
+        нечего, план вот-вот изменится. Скажем, когда планировщик отчитается уже с дополнением (adv_plan_review)."""
+        waits = unplanned_amendments(t)
+        if waits:
+            t["plan_owed"] = True
+            self.emit(t, "plan_wait", f"{t['id']}: план написан, но в нём ещё нет дополнения {amendment_numbers(waits)} — "
+                      "планировщик вносит его. Сообщу, когда план будет готов", key=key + ":wait")
+            return
+        t.pop("plan_owed", None)
+        self.emit(t, "plan_ready", text + self.questions_note(t), key=key)
+
     def questions_note(self, t: dict) -> str:
         """Хвост сообщения «план готов»: с открытыми вопросами плана его не одобрить."""
         qs = self.read_questions(t)
@@ -1044,16 +1057,25 @@ class Dispatcher:
         labels = {lb.get("name") for lb in pr.get("labels") or []}
         approved = self.cfg["labels"]["approved"] in labels or bool(t.get("plan_approved"))
         qs = self.read_questions(t, pr)
-        if approved and qs and not is_direct(t):
-            # В плане открытые вопросы к пользователю. Принять одобрение — значит дать планировщику решить
-            # их самому: одобрение снимается, пользователю говорят почему.
+        if "plan_at" not in t:
+            # задача начата до того, как очередь стала помнить время отчёта о плане: берём его из последнего отчёта
+            last = self.store.report(t["id"]) or {}
+            t["plan_at"] = last.get("at") if last.get("role") == "planner" and last.get("status") == "plan_ready" \
+                else t.get("state_at") or iso()
+        waits = unplanned_amendments(t)
+        if approved and (qs or waits) and not is_direct(t):
+            # В плане открытые вопросы к пользователю, или в нём ещё нет его дополнения. Принять одобрение —
+            # значит дать планировщику решить самому либо отдать исполнителю план, который сейчас изменится:
+            # одобрение снимается, пользователю говорят почему.
             if self.cfg["labels"]["approved"] in labels:
                 self.gh.remove_label(t["pr"], self.cfg["labels"]["approved"])
             t["plan_approved"] = False
             t.pop("approve_hold", None)
-            self.emit(t, "plan_questions", f"{t['id']}: план не одобрен — у планировщика вопросов к вам: {len(qs)}. "
-                      f"Ответьте в PR #{t['pr']} или в чате задачи; когда планировщик внесёт ответы в план, одобрите снова",
-                      key=f"questions:{iso()[:16]}")
+            why = (f"в нём ещё нет вашего дополнения {amendment_numbers(waits)}: планировщик вносит его. Одобрите, "
+                   "когда придёт сообщение, что план готов") if waits else \
+                  (f"у планировщика вопросов к вам: {len(qs)}. Ответьте в PR #{t['pr']} или в чате задачи; когда "
+                   "планировщик внесёт ответы в план, одобрите снова")
+            self.emit(t, "plan_questions", f"{t['id']}: план не одобрен — {why}", key=f"questions:{iso()[:16]}")
             approved = False
         if approved or is_direct(t):
             # plan_approved и задача без плана в этой стадии — записи старой версии: то же «ждёт исполнителя»
@@ -1092,8 +1114,13 @@ class Dispatcher:
             if rep.get("complexity") in ("simple", "complex"):
                 t["complexity"] = rep["complexity"]
             self.save_notes(t, rep)
-            self.emit(t, "plan_updated", f"{t['id']}: план обновлён — PR #{t['pr']}"
-                      + (f". Вопросов к вам осталось: {len(qs)}" if qs else ""), key=f"plan:{rep['rid']}")
+            if t.get("plan_owed"):
+                # «план готов» ещё не говорили: в плане не было дополнения. Теперь оно внесено — говорим
+                self.announce_plan(t, f"{t['id']}: план готов к обсуждению — PR #{t['pr']}, ваше дополнение в нём",
+                                   f"plan:{rep['rid']}")
+            else:
+                self.emit(t, "plan_updated", f"{t['id']}: план обновлён — PR #{t['pr']}"
+                          + (f". Вопросов к вам осталось: {len(qs)}" if qs else ""), key=f"plan:{rep['rid']}")
         seen = parse_iso(t.get("plan_seen_at")) or now()
         fresh = [c for c in pr.get("comments") or []
                  if not any(m in (c.get("body") or "") for m in MARKERS)

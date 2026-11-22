@@ -205,6 +205,18 @@ def ci_text(ci: dict | None) -> str:
     return text + (f", упало {ci['failed']}" if ci.get("failed") else "")
 
 
+def unplanned_amendments(t: dict) -> list[dict]:
+    """Дополнения пользователя, которых ещё нет в плане: планировщик их не получил или получил позже своего
+    последнего отчёта plan_ready (plan_at) — в том отчёте их быть не могло. Такой план не готов: его не
+    объявляют пользователю и не одобряют."""
+    plan_at = t.get("plan_at")
+    return [a for a in t.get("amendments") or [] if not a.get("delivered_at") or after(a["delivered_at"], plan_at)]
+
+
+def amendment_numbers(items: list[dict]) -> str:
+    return ", ".join(f"№{a.get('n')}" for a in items)
+
+
 QUESTIONS_HEADING_RE = re.compile(r"^#{2,3}[ \t]+Open questions\b.*$", re.I | re.M)
 
 

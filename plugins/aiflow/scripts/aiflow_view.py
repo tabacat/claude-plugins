@@ -7,7 +7,7 @@ import math
 
 from aiflow_core import (
     FINISHED, HUMAN_CODES, HUMAN_CODE_WORDS, MODEL_FIELDS, PATH_ASK_RE, PAUSE_LIFTS, STAGE_LABEL, STATION, TALK_KINDS,
-    TERMINAL, blocking_pauses, kept_pauses, queue_pauses,
+    TERMINAL, amendment_numbers, blocking_pauses, kept_pauses, queue_pauses, unplanned_amendments,
     VERSION, age_minutes, ci_text, iso, now, owner_alive, parse_iso, read_json, short_reason, visited_stations,
     wanted_paths,
 )
@@ -182,6 +182,14 @@ def build_state(store: Store, sessions: dict[str, dict] | None = None, repo_url:
         needs = None
         if st == "plan_review" and t.get("approve_hold"):
             needs = None  # одобрено: ждём, пока планировщик закончит доработку
+        elif st == "plan_review" and not t.get("plan_approved") and unplanned_amendments(t):
+            # в плане ещё нет дополнения пользователя: одобрять нечего. Ждать тут должен он, только если
+            # планировщик не работает и дополнение до него не доходит
+            waits = unplanned_amendments(t)
+            oldest = min((a.get("at") or "" for a in waits), default="")
+            if cur.get("state") != "working" and age_minutes(oldest) > 10:
+                needs = (f"дополнение {amendment_numbers(waits)} не попало в план: планировщик не работает — "
+                         "откройте его сессию")
         elif st == "plan_review" and not t.get("plan_approved"):
             needs = "обсудить и одобрить план"
             if t.get("plan_questions"):
@@ -221,6 +229,8 @@ def build_state(store: Store, sessions: dict[str, dict] | None = None, repo_url:
                          + (f". Что делает: {t['route_note']}" if t.get("route_note") else "")) if doing_self
                         else ("ждёт задачу: " + ", ".join(waits_for)) if waits_for
                         else plan_check_activity(t, store) if st == "plan_check"
+                        else ("планировщик вносит в план дополнение " + amendment_numbers(unplanned_amendments(t))
+                              + ": план будет готов после этого") if st == "plan_review" and unplanned_amendments(t)
                         else "ревью начнётся, когда базовая ветка позеленеет" if st == "ready" and q.get("review_hold")
                         and not q.get("paused") and blocking_pauses(q.get("pauses"), t)
                         else review_activity(store, t, cur.get("state"), int(cfg["max_rounds"])),

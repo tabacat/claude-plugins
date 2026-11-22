@@ -24,7 +24,8 @@ from aiflow_core import (
     GH_NET_ANY, GH_NET_SAFE, GH_RETRY_DELAYS, HERE, HISTORY_KEEP, HUMAN_CODES, HUMAN_CODE_WORDS, HUMAN_MARKER,
     IMPLEMENTING, LIMIT_HITS_MAX, LIMIT_LOG_TAIL, LIMIT_RE, MANUAL_PAUSES, MARKERS, MODEL_FIELDS, MODEL_NAME_RE,
     NOTIFY_KINDS, NO_TOAST_KINDS, NO_WINDOW, PATH_ASK_RE, PAUSE_LIFTS, PAUSE_NAMES, PLANNER_PLAN_MD, PLANNER_TALK_MD,
-    PLUGIN_ROOT, REVIEW_PAUSES, blocking_pauses, kept_pause_text, kept_pauses, plan_questions, queue_pauses,
+    PLUGIN_ROOT, REVIEW_PAUSES, amendment_numbers, blocking_pauses, kept_pause_text, kept_pauses, plan_questions,
+    queue_pauses, unplanned_amendments,
     REVIEW_ACTIONS, SIDE_STATES, STAGES, STAGE_LABEL, STATION, TALK_KINDS, TASK_ID_RE, TEMPLATES, TERMINAL, TickBusy,
     VERSION, WHAT_TO_DO, WORKER_MD, WORKER_STAGES, _BOOT, _plugin_version, after, age_minutes, aiflow_home,
     boot_time, by_complexity, check_model_field, ci_summary, ci_text, context_choice, gh_is_read, gh_with_retry,
@@ -697,6 +698,10 @@ def approve_plan(store: Store, tid: str, gh=None) -> int:
     t = store.task(tid)
     if not t or not t.get("pr"):
         raise AiflowError(f"у задачи {tid} нет PR с планом")
+    waits = unplanned_amendments(t)
+    if waits:
+        raise AiflowError(f"план нельзя одобрить: в нём ещё нет вашего дополнения {amendment_numbers(waits)} — "
+                          "планировщик вносит его. Одобрите, когда придёт сообщение, что план готов")
     gh = gh or GH(store.root)
     qs = plan_questions(gh.pr(t["pr"], "body").get("body"))
     if qs:

@@ -3106,3 +3106,96 @@ class PlanQuestions(ProjectCase):
         text = (Path(aiflow.__file__).resolve().parent.parent / "prompts" / "planner-plan.md").read_text(encoding="utf-8")
         self.assertIn("## Open questions", text)
         self.assertIn("aiflow does not accept the approval of the plan", " ".join(text.split()))
+
+
+class AmendmentNotInThePlanYet(ProjectCase):
+    """Так было в жизни: пользователь дополнил задачу, через секунду планировщик отчитался о плане, и «план
+    готов» с кнопкой одобрения пришло раньше, чем дополнение дошло до планировщика."""
+
+    def amend(self, tid: str = "a", delivered: str | None = None) -> None:
+        self.patch(tid, amendments=[{"n": 1, "at": aiflow.iso(), "text": "ещё пункт", "source": "cli", "author": None,
+                                     "delivered_at": delivered}])
+
+    def plan_reported_before_the_amendment_arrives(self) -> list[dict]:
+        self.add("a")
+        self.tick()  # планировщик работает
+        self.gh.add_pr(3, "a")
+        self.amend()  # дополнение принято, но сессия занята: его отдаст хук в конце её хода
+        self.report("a", "planner", "plan_ready", 3, complexity="complex")
+        return self.tick()
+
+    def deliver_and_report_again(self) -> list[dict]:
+        t = self.task("a")
+        t["amendments"][0].update(delivered_at=aiflow.iso(), via="hook")
+        self.store.save_task(t)
+        aiflow.time.sleep(1.1)  # отчёт позже доставки: время в отчётах — с точностью до секунды
+        self.report("a", "planner", "plan_ready", 3, complexity="complex")
+        self.claude.finish_turn(self.sid("a", "planner"))
+        return self.tick()
+
+    def test_plan_is_not_announced_until_the_amendment_is_in_it(self):
+        events = self.plan_reported_before_the_amendment_arrives()
+        self.assertEqual(self.state("a"), "plan_review")
+        self.assertNotIn("plan_ready", self.kinds(events))  # уведомления с «Одобрить план» нет
+        wait = next(e["text"] for e in events if e["kind"] == "plan_wait")
+        self.assertIn("ещё нет дополнения №1", wait)
+        self.assertNotIn("plan_wait", aiflow.NOTIFY_KINDS)
+        row = aiflow.build_state(self.store, self.claude.agents())["tasks"][0]
+        self.assertIsNone(row["needs"])  # в «Ждут вас» задачи нет: одобрять пока нечего
+        self.assertIn("вносит в план дополнение №1", row["activity"])
+
+        events = self.deliver_and_report_again()
+        ready = next(e["text"] for e in events if e["kind"] == "plan_ready")
+        self.assertIn("ваше дополнение в нём", ready)
+        self.assertNotIn("plan_owed", self.task("a"))
+        row = aiflow.build_state(self.store, self.claude.agents())["tasks"][0]
+        self.assertEqual(row["needs"], "обсудить и одобрить план")
+
+    def test_approval_before_the_amendment_is_in_the_plan_is_taken_back(self):
+        self.plan_reported_before_the_amendment_arrives()
+        self.gh.add_label(3, "plan-approved")
+        events = self.tick()
+        self.assertEqual(self.state("a"), "plan_review")
+        self.assertNotIn("plan-approved", self.gh.labels(3))
+        self.assertIn("ещё нет вашего дополнения №1", next(e["text"] for e in events if e["kind"] == "plan_questions"))
+        with self.assertRaises(aiflow.AiflowError) as cm:
+            aiflow.approve_plan(self.store, "a", self.gh)
+        self.assertIn("ещё нет вашего дополнения №1", str(cm.exception))
+
+        self.deliver_and_report_again()
+        self.assertEqual(aiflow.approve_plan(self.store, "a", self.gh), 3)
+        self.tick()
+        self.tick()
+        self.assertEqual(self.state("a"), "in_progress")
+
+    def test_amendment_the_planner_had_before_its_report_is_in_the_plan(self):
+        self.add("a")
+        self.tick()
+        self.gh.add_pr(3, "a")
+        self.amend(delivered=ago(2))  # хук отдал дополнение посреди работы, план написан уже с ним
+        self.report("a", "planner", "plan_ready", 3, complexity="complex")
+        self.claude.finish_turn(self.sid("a", "planner"))
+        events = self.tick()
+        self.assertIn("plan_ready", self.kinds(events))
+        self.assertEqual(aiflow.unplanned_amendments(self.task("a")), [])
+
+    def test_task_from_an_older_version_is_not_blocked(self):
+        # у задачи, начатой до этой версии, времени отчёта о плане нет: берётся из самого отчёта
+        self.to_plan_review("a", 3)
+        t = self.task("a")
+        t.pop("plan_at", None)
+        t["amendments"] = [{"n": 1, "at": ago(30), "text": "x", "source": "cli", "author": None,
+                            "delivered_at": ago(20), "via": "launch"}]
+        self.store.save_task(t)
+        self.tick()
+        self.assertEqual(aiflow.unplanned_amendments(self.task("a")), [])
+        self.assertEqual(aiflow.build_state(self.store, self.claude.agents())["tasks"][0]["needs"], "обсудить и одобрить план")
+
+    def test_panel_calls_the_user_when_the_amendment_does_not_reach_the_planner(self):
+        self.plan_reported_before_the_amendment_arrives()
+        t = self.task("a")
+        t["amendments"][0]["at"] = ago(15)
+        self.store.save_task(t)
+        self.claude.sessions[self.sid("a", "planner")]["state"] = "failed"
+        row = aiflow.build_state(self.store, self.claude.agents())["tasks"][0]
+        self.assertIn("не попало в план", row["needs"])
