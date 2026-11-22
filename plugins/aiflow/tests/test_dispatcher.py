@@ -3046,7 +3046,11 @@ class LongChecksInTheInstructions(unittest.TestCase):
                      "one run for each set of edits, not one run for each failure",
                      "Run the local checks before the push only if the merge had conflicts",
                      # пока PR на ревью, мержатся другие, в том числе с общими файлами: база вливается вместе с правкой
-                     "Before each push in this turn, run `git fetch origin`"):
+                     "Before each push in this turn, run `git fetch origin`",
+                     # так было в жизни: правка по замечаниям ушла в PR после одних тестов по имени — CI упал на
+                     # линтере; в другой задаче проверка назвала сбой линтера, но исполнитель прочитал только конец лога
+                     "run the linter and the type check for the files that you changed",
+                     "find every step that failed, not only the last one"):
             self.assertIn(part, " ".join(text.split()))
 
 

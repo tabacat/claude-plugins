@@ -89,6 +89,10 @@ what the planner found (files, locations, how to check). Do not repeat that sear
      run for minutes. Before the next run, read the full output of the last one and correct
      every failure that it shows: one run for each set of edits, not one run for each failure.
      Run the full check one more time at the end, after the last edit.
+   - A check that failed: find every step that failed, not only the last one. The end of the
+     log (`tail`) shows one failure, and a linter error above it stays unseen. Search the log
+     for the failure marks of the check (for example `grep -n "✗\|FAIL\| error " <log>`) and
+     correct each one that your change caused.
    - A check that fails without a relation to your change (the environment has no database or
      service) does not pass on a second run. Do not repeat it: name it in "Checks" and let CI
      run it.
@@ -124,6 +128,12 @@ and go directly to the table.
 | `human_input` | Do what the human comments ask. Reply with a comment whose first line is `<!-- ai-review-reply -->`. Run `aiflow review` again |
 | `approved` | Done. End your turn with one line |
 | `limit_reached`, `already_closed`, `no_ci`, `error` | Stop and end your turn. Give the open blocking findings and your opinion of the cause (the code, the plan, or a disagreement with the reviewer) |
+
+Before each push that has your code changes, in this turn too, run the linter and the type
+check for the files that you changed and the tests that you changed or that cover the change (the
+project's check script for the changed files, if it has one). A run of the tests by name is not
+enough: CI also runs the linter, and a push with a linter error costs one more CI run and one more
+turn. Only a merge of the base branch without conflicts needs no local checks.
 
 Before each push in this turn, run `git fetch origin`. If the base branch has commits that your
 branch does not have, merge it now by the rule of step 1, then push. Other PRs merge while yours

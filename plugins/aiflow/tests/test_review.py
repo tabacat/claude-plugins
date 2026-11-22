@@ -393,6 +393,58 @@ class ReviewMain(ProjectCase):
         self.r.pr["state"] = "MERGED"
         self.assertEqual(self.run_review()["status"], "already_closed")
 
+    # ---- раунды после первого идут в сессии прошлого раунда
+
+    def second_round(self, session: str | None = "ses_round1", commit: str = "c0ffee1") -> list[dict]:
+        """PR после первого раунда: ревью опубликовано на коммите commit, сессия ревьюера записана."""
+        self.r.reviews = [{"id": 1, "state": "COMMENTED", "body": review.REVIEW_MARKER,
+                           "submitted_at": "2026-01-01T00:00:00Z", "commit_id": commit}]
+        self.r.pr["headRefOid"] = "beef002"
+        if session:
+            aiflow.write_json(self.root / ".aiflow" / "a" / "reviewer.json", {"runs": [
+                {"session": "ses_plan", "round": 1, "pr": 1, "kind": "plan"},
+                {"session": session, "round": 1, "pr": 1}]})
+        calls: list[dict] = []
+
+        def reviewer(r, pr, rnd, max_rounds, model, brief, tmp, *rest, **kw):
+            calls.append({"brief": brief, **kw})
+            return self.answer
+
+        for p in (mock.patch.object(review, "call_reviewer", reviewer),
+                  mock.patch.object(review, "commit_exists", lambda r, sha: sha == "c0ffee1")):
+            p.start()
+            self.addCleanup(p.stop)
+        return calls
+
+    def test_second_round_goes_on_in_the_session_of_the_first(self):
+        calls = self.second_round()
+        self.assertEqual(self.run_review()["status"], "approved")
+        session, brief = calls[0]["resume"]
+        self.assertEqual(session, "ses_round1")  # сессия ревью кода, а не ревью плана
+        self.assertIn("round 2 of 5, the continuation of your review", brief)
+        self.assertIn("git diff c0ffee1 beef002 --stat", brief)
+        self.assertIn("do not read again what did not change", brief)
+        self.assertNotIn("Read yourself: the PR description", brief)  # это — в полном задании, на случай новой сессии
+        self.assertIn("Read yourself: the PR description", calls[0]["brief"])
+
+    def test_round_without_new_commits_says_so(self):
+        calls = self.second_round()
+        self.r.pr["headRefOid"] = "c0ffee1"  # исполнитель только ответил в тредах
+        self.assertEqual(self.run_review()["status"], "approved")
+        self.assertIn("There are no new commits after your last round", calls[0]["resume"][1])
+        self.assertNotIn("git diff", calls[0]["resume"][1])
+
+    def test_round_starts_a_new_session_when_the_last_one_cannot_be_continued(self):
+        for why, setup in (("сессия прошлого раунда не записана", lambda: self.second_round(session=None)),
+                           ("коммита прошлого раунда нет в рабочей копии", lambda: self.second_round(commit="deadbee")),
+                           ("так настроено", lambda: (aiflow.write_json(self.root / ".aiflow" / "config.json",
+                                                                       {"reviewer_session": "fresh"}), self.second_round())[1])):
+            with self.subTest(why):
+                calls = setup()
+                self.assertEqual(self.run_review()["status"], "approved")
+                self.assertIsNone(calls[0]["resume"])
+                self.store.approved_path("a").unlink(missing_ok=True)  # следующий случай — снова настоящий раунд
+
     # ---- ревьюер работает, пока идёт CI
 
     def ci_runs_until(self, gate: threading.Event, final: str, before_final=None) -> None:
@@ -839,6 +891,38 @@ class Reviewer(ProjectCase):
         self.assertIn("rejected", second[2])
         runs = aiflow.reviewer_runs(self.store, "a")
         self.assertEqual([bool(x.get("repair")) for x in runs], [False, True])  # расход починки тоже записан
+
+    def test_next_round_continues_the_session_of_the_last_one(self):
+        # так было в жизни: каждый раунд шёл в новой сессии и читал PR с начала — 58 шагов, потом 52
+        r, calls = self.scripted([PROBE])
+        data = review.call_reviewer(r, 7, 2, 5, "m/x", "full brief", self.tmp, resume=("ses_round1", "what changed"))
+        self.assertEqual(data["summary"], "ок")
+        self.assertEqual(len(calls), 1)
+        cmd = calls[0]["cmd"]
+        self.assertEqual(cmd[cmd.index("--session") + 1], "ses_round1")
+        self.assertNotIn("--title", cmd)  # сессия уже названа
+        self.assertIn("Continue the review of pull request #7: round 2 of 5", cmd[2])
+        self.assertEqual(calls[0]["input"], "what changed")  # полное задание в свою сессию не отправляется
+        self.assertTrue(aiflow.reviewer_runs(self.store, "a")[0]["resumed"])
+
+    def test_lost_session_falls_back_to_a_new_one_with_the_full_brief(self):
+        r, calls = self.scripted([[], PROBE])
+        real = review.stream_events
+
+        def missing_then_real(cmd, **kw):
+            if "--session" in cmd:
+                calls.append({"cmd": cmd, "input": kw["input"]})
+                return 1, [], "", "Error: Session not found"
+            return real(cmd, **kw)
+
+        with mock.patch.object(review, "stream_events", missing_then_real):
+            data = review.call_reviewer(r, 7, 2, 5, "m/x", "full brief", self.tmp, resume=("ses_gone", "what changed"))
+        self.assertEqual(data["summary"], "ок")
+        fresh = calls[1]
+        self.assertNotIn("--session", fresh["cmd"])
+        self.assertNotIn("--pure", fresh["cmd"])  # сессии нет — это не сбой плагинов opencode
+        self.assertIn("--title", fresh["cmd"])
+        self.assertEqual(fresh["input"], "full brief")
 
     def test_reply_in_the_wrong_form_is_repaired_too(self):
         prose = [PROBE[0], ev("text", type="text", text="Замечаний нет, всё хорошо."), PROBE[5]]

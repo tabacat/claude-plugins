@@ -140,7 +140,7 @@ def find_task(root: Path, pr: int) -> dict | None:
 
 def bot_reviews(r: Runner, pr: int, login: str) -> list[dict]:
     out = r.gh_run("api", f"repos/{r.repo}/pulls/{pr}/reviews", "--paginate",
-                   "--jq", f'.[] | select(.user.login == "{login}") | {{id, state, body, submitted_at}}').stdout
+                   "--jq", f'.[] | select(.user.login == "{login}") | {{id, state, body, submitted_at, commit_id}}').stdout
     items = [json.loads(x) for x in out.splitlines() if x.strip()]
     return [i for i in items if REVIEW_MARKER in (i.get("body") or "")]
 
@@ -336,6 +336,58 @@ def build_brief(n: int, pr: dict, base: str, history: str, big_diff: bool) -> st
         read += ("The diff is large: read all of it (file by file) and return \"diff_fully_read\": true. "
                  "If you could not, return false.\n")
     return read + f"\n# Review history\n\n{history}\n"
+
+
+def earlier_round(r: Runner, root: Path | None, task: dict | None, pr: int, done: int, reviews: list[dict]) -> dict | None:
+    """Сессия opencode, в которой шёл прошлый раунд ревью, и коммит, который она смотрела. None — продолжать
+    нечего: раунда не было, он прошёл без модели (защищённые пути), запись о сессии или сам коммит не найдены."""
+    if not (root and task and reviews):
+        return None
+    head = reviews[-1].get("commit_id")
+    runs = (aiflow.read_json(aiflow.state_dir(root) / task["id"] / "reviewer.json", {}) or {}).get("runs") or []
+    session = next((e.get("session") for e in reversed(runs) if isinstance(e, dict) and e.get("kind") != "plan"
+                    and e.get("pr") == pr and e.get("round") == done and e.get("session")), None)
+    if not (head and session and commit_exists(r, head)):
+        return None
+    return {"session": session, "head": head}
+
+
+def commit_exists(r: Runner, sha: str) -> bool:
+    """Есть ли коммит в рабочей копии: без него ревьюер не покажет себе, что изменилось с прошлого раунда."""
+    git = shutil.which("git")
+    if not git or not re.fullmatch(r"[0-9a-f]{7,64}", sha or ""):
+        return False
+    return r.run([git, "cat-file", "-e", sha + "^{commit}"], env=r.plain_env, check=False).returncode == 0
+
+
+def followup_brief(n: int, pr: dict, base: str, rnd: int, max_rounds: int, seen: str, head: str, history: str,
+                   big_diff: bool) -> str:
+    """Задание для раунда, который продолжает сессию прошлого. Так было в жизни: каждый раунд шёл в новой
+    сессии и читал PR с начала — 58 шагов в первом раунде, 52 во втором, по 8–10 минут каждый. В своей сессии
+    ревьюер план, дифф и код уже читал: ему нужно только то, что изменилось после его прошлого раунда."""
+    if seen == head:
+        changed = ("There are no new commits after your last round: the worker only replied. Judge the replies "
+                   "in the threads and in the history below.")
+    else:
+        changed = (f"After your last round (commit {seen[:12]}) the worker pushed changes: the head is now {head[:12]}.\n"
+                   f"- See what changed after your last round: `git diff {seen} {head} --stat`, then "
+                   f"`git diff {seen} {head} -- <file>`. If the base branch was merged into the PR branch, this output "
+                   f"also has changes that came from {base}: they are not a part of the PR. `gh pr diff {n}` shows "
+                   "the PR as a whole.\n"
+                   "- The file contents in your earlier messages can be out of date. Before you quote or judge code "
+                   "that changed, read its current version.")
+    text = (f"# PR #{n}: {pr.get('title', '')}: round {rnd} of {max_rounds}, the continuation of your review\n\n"
+            "You reviewed this PR in this session. What you read then (the plan, the diff, the code around the "
+            "changes) is above: do not read again what did not change.\n"
+            f"{changed}\n\n"
+            "In this round:\n"
+            "1. Give a verdict for each open thread (the section \"Open threads from earlier rounds\").\n"
+            "2. Review the changes that came after your last round by the same rules as before.\n"
+            "3. Raise a new finding about code that did not change only if it is `blocking`.\n")
+    if big_diff:
+        text += ("Return \"diff_fully_read\": true if you read the full diff in the earlier round and all changes "
+                 "after it. If you could not, return false.\n")
+    return text + f"\n# Review history\n\n{history}\n"
 
 
 def extract_json(text: str) -> dict | None:
@@ -621,9 +673,12 @@ def repair_message(key: str, had_text: bool) -> str:
 
 
 def call_reviewer(r: Runner, pr: int, rnd: int, max_rounds: int, model: str, brief: str, tmp: Path,
-                  idle_minutes: float = 5, timeout_minutes: float = 45, plan: bool = False, cancel=None) -> dict:
+                  idle_minutes: float = 5, timeout_minutes: float = 45, plan: bool = False, cancel=None,
+                  resume: tuple[str, str] | None = None) -> dict:
     """plan — ревью плана, а не кода: свой агент и инструкции (plan-reviewer), в ответе ключ findings.
-    cancel — функция без аргументов: вернула True — ревьюер останавливается, бросается ReviewCancelled."""
+    cancel — функция без аргументов: вернула True — ревьюер останавливается, бросается ReviewCancelled.
+    resume — (сессия opencode прошлого раунда, задание для её продолжения): сначала ревьюер продолжает её.
+    Не вышло (сессии уже нет, ответа по форме не дала) — обычные попытки в новой сессии с полным заданием."""
     # Задание — через stdin: история ревью бывает длиннее лимита командной строки Windows (~32k),
     # а файл во временной папке лежит вне проекта, и opencode отклоняет его чтение (external_directory).
     message = (f"Review pull request #{pr}, round {rnd} of {max_rounds}. The brief follows this message: read the "
@@ -668,12 +723,18 @@ def call_reviewer(r: Runner, pr: int, rnd: int, max_rounds: int, model: str, bri
                 record_reviewer(CTX["root"], CTX["task"], {
                     "session": session, "round": rnd, "attempt": attempt, "at": started, "pr": pr,
                     "model": model or "opencode", "dir": str(r.cwd), **({"kind": "plan"} if plan else {}),
-                    **({"repair": True} if repair else {}), **usage})
+                    **({"repair": True} if repair else {}), **({"resumed": True} if attempt == 0 else {}), **usage})
                 CTX["reviewer_session"] = session
         return code, events_text(events) or other, session, usage["steps"]
 
-    for attempt in range(1, PARSE_ATTEMPTS + 1):
-        code, last, session, steps = one_run([r.opencode, "run", *pure, message, *tail, *title], brief, attempt, False)
+    for attempt in ([0] if resume else []) + list(range(1, PARSE_ATTEMPTS + 1)):
+        if attempt == 0:  # продолжение сессии прошлого раунда
+            again = (f"Continue the review of pull request #{pr}: round {rnd} of {max_rounds}. The brief follows this "
+                     "message. Reply with exactly one JSON object following your instructions.")
+            code, last, session, steps = one_run([r.opencode, "run", again, "--session", resume[0], *tail], resume[1],
+                                                 attempt, False)
+        else:
+            code, last, session, steps = one_run([r.opencode, "run", *pure, message, *tail, *title], brief, attempt, False)
         data = coerce_reply(extract_json(last), key)
         if data is not None:
             return data
@@ -686,7 +747,7 @@ def call_reviewer(r: Runner, pr: int, rnd: int, max_rounds: int, model: str, bri
             if data is not None:
                 return data
             last = fixed if fixed.strip() else last
-        elif code != 0 and not last.strip() and not pure:
+        elif code != 0 and not last.strip() and not pure and attempt:
             # opencode упал до ответа модели. Бывает, что в каталоге проекта ломается один из
             # встроенных плагинов opencode; ревьюеру они не нужны — повторяем без них.
             pure = ["--pure"]
@@ -1304,6 +1365,14 @@ def main(argv: list[str] | None = None) -> int:
             brief += ("\n" + task_contract(fresh_task) + "\n" + format_amendments(fresh_task) + "\n"
                       + format_open_threads(pending))
             (tmp / "review-brief.md").write_text(brief, encoding="utf-8")  # для разбора, ревьюеру не нужен
+            resume = None
+            earlier = (earlier_round(r, root, task, args.pr, done, reviews)
+                       if cfg.get("reviewer_session", "continue") == "continue" else None)
+            if earlier:
+                again = followup_brief(args.pr, pr, cfg["base_branch"], rnd, max_rounds, earlier["head"], head or "",
+                                       history, truncated)
+                resume = (earlier["session"], again + "\n" + format_amendments(fresh_task) + "\n"
+                          + format_open_threads(pending))
 
             set_phase("reviewer", round=rnd)
             data = None
@@ -1311,7 +1380,7 @@ def main(argv: list[str] | None = None) -> int:
                 data = call_reviewer(r, args.pr, rnd, max_rounds, cfg.get("reviewer_model") or "", brief, tmp,
                                      float(cfg.get("reviewer_idle_minutes", 5) or 0),
                                      float(cfg.get("reviewer_timeout_minutes") or 45),
-                                     cancel=watch.red if watch else None)
+                                     cancel=watch.red if watch else None, resume=resume)
             except ReviewCancelled:
                 pass  # CI кончился не зелёным, пока ревьюер читал: его ответ не нужен
             except (RuntimeError, subprocess.TimeoutExpired):
