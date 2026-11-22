@@ -46,6 +46,8 @@ class FakeRunner:
         self.behind = 0
         self.merges: list[tuple] = []
         self.published: list[dict] = []
+        self.file_comments: list[dict] = []  # комментарии к файлу целиком (subject_type: file)
+        self.file_comment_ok = True
         self.labels: list[str] = []
 
     def gh_run(self, *args, check=True, timeout=180):
@@ -75,6 +77,11 @@ class FakeRunner:
         path = next((x for x in a if x.startswith("repos/")), "")
         if "/compare/" in path:
             return out(f"{self.behind}\n")
+        if path.endswith("/pulls/1/comments") and "--method" in a:
+            if not self.file_comment_ok:
+                return out("", 1, "HTTP 422: path could not be resolved")
+            self.file_comments.append(json.loads(review.Path(a[a.index("--input") + 1]).read_text(encoding="utf-8")))
+            return out(json.dumps({"id": 900 + len(self.file_comments)}))
         if path.endswith("/reviews") and "--method" not in a:
             return out("\n".join(json.dumps(x) for x in self.reviews))
         if path.endswith("/reviews"):
@@ -143,6 +150,58 @@ class ReviewMain(ProjectCase):
         self.assertEqual(self.reviewer_calls, [])
         self.assertEqual(self.r.merges, [])
         self.assertEqual(self.last_report()["status"], "paused")
+
+    # -- замечание к строке вне диффа: свой тред у файла, а не пункт списка
+    FINDINGS = [
+        {"severity": "blocking", "file": "src/a.py", "line": 2, "text": "в строке диффа"},
+        {"severity": "blocking", "file": "src/a.py", "line": 640, "text": "в файле из PR, но строка не в диффе"},
+        {"severity": "nit", "file": "src/a.py", "line": None, "text": "к файлу без строки"},
+        {"severity": "nit", "file": "src/other.py", "line": 7, "text": "файла в PR нет"},
+    ]
+
+    def publish(self) -> list[dict]:
+        lines = review.diff_lines(self.r.diff)
+        self.assertIn(2, lines["src/a.py"])
+        return review.publish(self.r, 1, "sha1", "changes", 1, 5, "итог", [dict(c) for c in self.FINDINGS], lines,
+                              self.tmp, "self")
+
+    def test_finding_outside_the_diff_gets_a_thread_on_its_file(self):
+        posted = self.publish()
+        self.assertEqual([c["line"] for c in self.r.published[0]["comments"]], [2])  # строчный — как раньше
+        first, second = self.r.file_comments
+        self.assertEqual((first["subject_type"], first["path"], first["commit_id"]), ("file", "src/a.py", "sha1"))
+        self.assertNotIn("line", first)
+        self.assertEqual(first["body"], "**blocking**: (строка 640, вне диффа) в файле из PR, но строка не в диффе")
+        self.assertEqual(second["body"], "**nit**: (вне диффа) к файлу без строки")
+        self.assertTrue(review.SEVERITY_TAG.match(first["body"]))  # по этой метке тред потом находит ревьюер
+        body = self.r.published[0]["body"]
+        self.assertIn("Замечаний в тредах к коду: 3.", body)
+        self.assertIn("`src/other.py:7` файла в PR нет", body)  # привязать не к чему: остаётся в списке
+        self.assertNotIn("строка не в диффе", body)
+        # исполнитель отвечает в треде по comment_id; у пункта списка его нет
+        self.assertEqual([c["comment_id"] for c in posted if c["line"] in (640, None)], [901, 902])
+        self.assertIsNone(next(c for c in posted if c["file"] == "src/other.py")["comment_id"])
+
+    def test_file_comment_that_github_refused_stays_in_the_list(self):
+        self.r.file_comment_ok = False
+        posted = self.publish()
+        body = self.r.published[0]["body"]
+        self.assertIn("Замечаний в тредах к коду: 1.", body)
+        self.assertIn("`src/a.py:640` в файле из PR, но строка не в диффе", body)
+        self.assertIn("`src/a.py` к файлу без строки", body)
+        self.assertEqual([c["comment_id"] for c in posted], [None, None, None, None])
+
+    def test_protected_path_findings_stay_one_list(self):
+        # нарушение защищённого пути — не замечание к коду: тредов у файлов не заводим
+        self.r.files = ["src/a.py", ".github/workflows/ci.yml"]
+        res = self.run_review()
+        self.assertEqual(res["status"], "changes_requested")
+        self.assertEqual(self.r.file_comments, [])
+
+    def test_thread_on_a_file_is_shown_without_a_line(self):
+        text = review.format_open_threads([{"comment_id": 5, "path": "src/a.py", "line": None, "body": "b", "replies": []}])
+        self.assertIn("[5] `src/a.py` b", text)
+        self.assertEqual(review.place("src/a.py", 7), "src/a.py:7")
 
     def test_red_base_branch_does_not_stop_the_task_that_fixes_it(self):
         t = self.store.task("a")

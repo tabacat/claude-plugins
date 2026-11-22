@@ -14,6 +14,7 @@
 from __future__ import annotations
 
 import argparse
+import datetime as dt
 import json
 import os
 import re
@@ -210,7 +211,7 @@ def format_open_threads(items: list[dict]) -> str:
     parts = ["# Open threads from earlier rounds", "",
              "For each thread, return a verdict in the field threads (comment_id is the number in square brackets).", ""]
     for t in items:
-        parts.append(f"[{t['comment_id']}] `{t['path']}:{t['line']}` {t['body']}")
+        parts.append(f"[{t['comment_id']}] `{place(t['path'], t['line'])}` {t['body']}")
         parts += [f"  ↳ {x}" for x in t["replies"]] or ["  ↳ (no reply from the worker)"]
         parts.append("")
     return "\n".join(parts)
@@ -239,6 +240,11 @@ def answer_threads(r: Runner, pr: int, items: list[dict], verdicts: list[dict], 
     return still_open
 
 
+def place(path, line) -> str:
+    """Место замечания: у комментария к файлу целиком строки нет."""
+    return f"{path}:{line}" if line else str(path)
+
+
 def strip_markers(text: str) -> str:
     for m in (REVIEW_MARKER, REPLY_MARKER, HUMAN_MARKER):
         text = text.replace(m, "")
@@ -250,7 +256,7 @@ def build_history(reviews: list[dict], threads: list[dict], comments: list[dict]
     roots = {c["id"]: c for c in threads if not c.get("in_reply_to_id")}
     for root_id, c in roots.items():
         replies = [x for x in threads if x.get("in_reply_to_id") == root_id]
-        lines = [f"`{c.get('path')}:{c.get('line')}` {c.get('user')}: {strip_markers(c.get('body') or '')}"]
+        lines = [f"`{place(c.get('path'), c.get('line'))}` {c.get('user')}: {strip_markers(c.get('body') or '')}"]
         lines += [f"  ↳ {x.get('user')}: {strip_markers(x.get('body') or '')}" for x in replies]
         items.append((c.get("created_at") or "", "Thread", "\n".join(lines)))
     for c in comments:
@@ -299,7 +305,7 @@ def human_comments(comments: list[dict], reviews: list[dict], floor: str | None)
     marks += [c.get("createdAt") or "" for c in comments if REPLY_MARKER in (c.get("body") or "")]
     if floor:
         marks.append(floor)
-    watermark = max(marks, key=lambda m: aiflow.parse_iso(m) or aiflow.dt.datetime.min.replace(tzinfo=aiflow.dt.timezone.utc)) if marks else ""
+    watermark = max(marks, key=lambda m: aiflow.parse_iso(m) or dt.datetime.min.replace(tzinfo=dt.timezone.utc)) if marks else ""
     return [{"author": (c.get("author") or {}).get("login"), "text": strip_markers(c.get("body") or ""),
              "at": c.get("createdAt")}
             for c in comments
@@ -728,11 +734,11 @@ def format_body(rnd: int, max_rounds: int, verdict: str, summary: str, off_diff:
     if summary:
         parts += [summary, ""]
     if inline_count:
-        parts += [f"Замечаний в строках диффа: {inline_count}.", ""]
+        parts += [f"Замечаний в тредах к коду: {inline_count}.", ""]
     for title, sev in (("Blocking", "blocking"), ("Nit", "nit")):
         group = [c for c in off_diff if c["severity"] == sev]
         if group:
-            parts.append(f"### {title} (вне диффа)")
+            parts.append(f"### {title} (вне файлов PR)")
             for i, c in enumerate(group, 1):
                 where = f"`{c['file']}:{c['line']}` " if c["file"] and c["line"] else f"`{c['file']}` " if c["file"] else ""
                 parts.append(f"{i}. {where}{c['text']}")
@@ -748,19 +754,49 @@ def review_event(identity: str, verdict: str) -> str:
     return "APPROVE" if verdict == "approve" else "REQUEST_CHANGES"
 
 
+def file_comment(r: Runner, pr: int, head_sha: str, c: dict, tmp: Path) -> int | None:
+    """Замечание к строке, которой нет в диффе. К такой строке GitHub комментарий не привязывает, но
+    привязывает к файлу целиком (subject_type: file), если файл есть в PR. У замечания появляется свой
+    тред: исполнитель отвечает в нём, ревьюер принимает ответ. → id комментария или None, если GitHub отказал."""
+    where = f"строка {c['line']}, вне диффа" if c["line"] else "вне диффа"
+    p = tmp / f"file-comment-{len(list(tmp.glob('file-comment-*.json')))}.json"
+    p.write_text(json.dumps({"commit_id": head_sha, "path": c["file"], "subject_type": "file",
+                             "body": f"**{c['severity']}**: ({where}) {c['text']}"}, ensure_ascii=False), encoding="utf-8")
+    res = r.gh_run("api", "--method", "POST", f"repos/{r.repo}/pulls/{pr}/comments", "--input", str(p), check=False)
+    if res.returncode != 0:
+        return None
+    try:
+        return int((json.loads(res.stdout or "{}") or {}).get("id") or 0) or None
+    except (ValueError, TypeError):
+        return None
+
+
 def publish(r: Runner, pr: int, head_sha: str, verdict: str, rnd: int, max_rounds: int,
             summary: str, comments: list[dict], lines: dict[str, set[int]], tmp: Path,
             identity: str = "bot") -> list[dict]:
-    inline, off = [], []
+    """Опубликовать раунд ревью. Замечание к строке диффа — строчный комментарий; к другой строке файла из
+    PR — комментарий к файлу целиком; к файлу, которого в PR нет, — пункт списка в тексте ревью: привязать
+    его GitHub не к чему."""
+    inline, in_file, off = [], [], []
     for c in comments:
         if c["file"] in lines and c["line"] in lines[c["file"]]:
             inline.append(c)
+        elif c["file"] in lines:
+            in_file.append(c)
+        else:
+            off.append(c)
+    # Комментарии к файлам — до самого ревью: какой GitHub не принял, тот успеет попасть в список в его тексте.
+    filed = []
+    for c in in_file:
+        cid = file_comment(r, pr, head_sha, c, tmp)
+        if cid:
+            filed.append({**c, "comment_id": cid})
         else:
             off.append(c)
     payload = {
         "commit_id": head_sha,
         "event": review_event(identity, verdict),
-        "body": format_body(rnd, max_rounds, verdict, summary, off, len(inline)),
+        "body": format_body(rnd, max_rounds, verdict, summary, off, len(inline) + len(filed)),
         "comments": [{"path": c["file"], "line": c["line"], "side": "RIGHT",
                       "body": f"**{c['severity']}**: {c['text']}"}
                      for c in inline],
@@ -769,12 +805,14 @@ def publish(r: Runner, pr: int, head_sha: str, verdict: str, rnd: int, max_round
     p.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
     res = json.loads(r.gh_run("api", "--method", "POST", f"repos/{r.repo}/pulls/{pr}/reviews",
                               "--input", str(p)).stdout or "{}")
-    ids = []
+    posted: list[dict] = []
     if inline and res.get("id"):
         posted = json.loads(r.gh_run("api", f"repos/{r.repo}/pulls/{pr}/reviews/{res['id']}/comments").stdout or "[]")
-        for c, pc in zip(inline, sorted(posted, key=lambda x: x.get("id", 0))):
-            ids.append({**c, "comment_id": pc.get("id")})
-    return ids + [{**c, "comment_id": None} for c in off]
+        posted = sorted(posted, key=lambda x: x.get("id", 0))
+    # Замечание остаётся в ответе исполнителю и тогда, когда GitHub не вернул номер его комментария: без
+    # номера на него отвечают общим комментарием, а без самого замечания его не исправят вовсе.
+    ids = [{**c, "comment_id": posted[i].get("id") if i < len(posted) else None} for i, c in enumerate(inline)]
+    return ids + filed + [{**c, "comment_id": None} for c in off]
 
 
 def ci_required(cfg: dict, cwd: Path) -> bool:

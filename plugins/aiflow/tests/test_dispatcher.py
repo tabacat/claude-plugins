@@ -2840,3 +2840,34 @@ class FailedBuildLog(unittest.TestCase):
 
     def test_log_that_gh_did_not_give(self):
         self.assertEqual(self.gh("", code=1).failed_log(7), "")
+
+
+class EntryModuleNames(unittest.TestCase):
+    """aiflow.py отдаёт имена из модулей aiflow_*: всё, что у него берут другие скрипты и тесты, в нём есть.
+    После разбиения на модули review.py обращался к aiflow.dt, которого там уже не было, и падал бы на
+    комментарии без даты: ни один тест этот путь не проходил."""
+
+    def test_every_name_taken_from_aiflow_exists(self):
+        import ast
+        scripts = Path(aiflow.__file__).resolve().parent
+        missing = []
+        for path in [*scripts.glob("*.py"), *(scripts.parent / "tests").glob("*.py")]:
+            tree = ast.parse(path.read_text(encoding="utf-8"))
+            aliases = {"aiflow"} if path.name != "aiflow.py" else set()
+            for node in ast.walk(tree):
+                if isinstance(node, ast.Import):
+                    aliases |= {a.asname or a.name for a in node.names if a.name == "aiflow"}
+                elif isinstance(node, ast.ImportFrom) and node.module == "aiflow":
+                    missing += [f"{path.name}: from aiflow import {a.name}" for a in node.names
+                                if not hasattr(aiflow, a.name)]
+            for node in ast.walk(tree):
+                if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name) and node.value.id in aliases \
+                        and isinstance(node.ctx, ast.Load) and not hasattr(aiflow, node.attr):
+                    missing.append(f"{path.name}:{node.lineno}: aiflow.{node.attr}")
+        self.assertEqual(missing, [])
+
+    def test_comment_without_a_date_does_not_break_the_review(self):
+        import review
+        late = {"createdAt": "2026-11-21T10:00:00Z", "body": "поправь", "author": {"login": "me"}}
+        got = review.human_comments([late], [{"submitted_at": ""}, {"submitted_at": "2026-11-20T10:00:00Z"}], None)
+        self.assertEqual([c["text"] for c in got], ["поправь"])
