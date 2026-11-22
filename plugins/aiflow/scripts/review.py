@@ -836,6 +836,9 @@ def read_checks(r: Runner, pr: int) -> list[dict]:
     return json.loads(text)
 
 
+CI_RECHECK_SECONDS = 10  # пауза перед повторным чтением проверок, если gh --watch вышел раньше их конца
+
+
 def wait_checks(r: Runner, pr: int, timeout_min: int, required: bool = False, appear_seconds: float = 0,
                 sleep=None) -> tuple[str, list[dict]]:
     """Дождаться проверок CI. После push их какое-то время нет: GitHub создаёт запуск не сразу, под
@@ -849,8 +852,20 @@ def wait_checks(r: Runner, pr: int, timeout_min: int, required: bool = False, ap
         checks = read_checks(r, pr)
     if checks:
         set_phase("ci")
-        r.gh_run("pr", "checks", str(pr), "--watch", "--interval", "30", check=False, timeout=timeout_min * 60 + 60)
-        checks = read_checks(r, pr)
+        until = time.time() + timeout_min * 60
+        while True:
+            try:
+                r.gh_run("pr", "checks", str(pr), "--watch", "--interval", "30", check=False,
+                         timeout=max(60, until - time.time() + 60))
+            except subprocess.TimeoutExpired:
+                pass  # ждали весь срок: итог скажет чтение ниже
+            checks = read_checks(r, pr)
+            # gh --watch выходит и раньше конца проверок: сбой сети, или GitHub ещё секунду после конца отдаёт
+            # «идёт». Так «CI не завершился за 45 мин» приходило через пять минут ожидания — в ту самую секунду,
+            # когда CI закончился. Поэтому «ещё идут» до истечения срока — не итог: ждём дальше.
+            if time.time() >= until or not any(c.get("bucket") == "pending" for c in checks):
+                break
+            (sleep or time.sleep)(CI_RECHECK_SECONDS)
     if not checks:
         return "none", []
     if any(c.get("bucket") == "pending" for c in checks):

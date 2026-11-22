@@ -2871,3 +2871,33 @@ class EntryModuleNames(unittest.TestCase):
         late = {"createdAt": "2026-11-21T10:00:00Z", "body": "поправь", "author": {"login": "me"}}
         got = review.human_comments([late], [{"submitted_at": ""}, {"submitted_at": "2026-11-20T10:00:00Z"}], None)
         self.assertEqual([c["text"] for c in got], ["поправь"])
+
+
+class ReviewStartedByTheWorker(ProjectCase):
+    """Исполнитель сам повторил `aiflow review` после сбоя: задача не должна числиться «ждёт ревью»."""
+
+    def running(self, tid: str, pid: int) -> None:
+        aiflow.write_json(self.root / ".aiflow" / tid / "phase.json",
+                          {"pid": pid, "at": aiflow.iso(), "since": aiflow.iso(), "phase": "reviewer", "pr": 5})
+
+    def test_running_review_moves_the_task_to_review(self):
+        import os
+        self.to_ready("a", 5)
+        self.claude.sessions["w-a"]["state"] = "working"  # сессия занята: сама очередь ревью бы не начала
+        self.tick()
+        self.assertEqual(self.state("a"), "ready")
+        self.running("a", os.getpid())
+        self.tick()
+        self.assertEqual(self.state("a"), "in_review")
+        self.assertEqual(self.store.queue()["review_locks"], ["a"])
+        self.assertEqual(self.spawned, [])  # второе ревью поверх идущего не запущено
+        self.report("a", "worker", "approved", 5)  # итог раунда теперь разбирается
+        self.tick()
+        self.assertTrue(self.task("a").get("approved_sha"))
+
+    def test_phase_file_of_a_dead_process_changes_nothing(self):
+        self.to_ready("a", 5)
+        self.claude.sessions["w-a"]["state"] = "working"
+        self.running("a", 0)
+        self.tick()
+        self.assertEqual(self.state("a"), "ready")

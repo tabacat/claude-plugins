@@ -433,7 +433,32 @@ class Pieces(unittest.TestCase):
         self.assertEqual(len(slept), 2)
         self.assertEqual(review.wait_checks(runner([[]]), 1, 1, True, 0, slept.append)[0], "none")
         self.assertEqual(review.wait_checks(runner([[{"name": "b", "bucket": "fail"}]]), 1, 1)[0], "fail")
-        self.assertEqual(review.wait_checks(runner([[{"name": "b", "bucket": "pending"}]]), 1, 1)[0], "pending")
+        self.assertEqual(review.wait_checks(runner([[{"name": "b", "bucket": "pending"}]]), 1, 0)[0], "pending")
+
+    def test_checks_still_pending_right_after_the_watch_are_not_a_timeout(self):
+        # так было в жизни: gh --watch вышел в секунду, когда CI закончился, а следующее чтение ещё показало
+        # «идёт» — и ревью сообщило «CI не завершился за 45 мин» после пяти минут ожидания
+        pending, ok = [{"name": "b", "bucket": "pending"}], [{"name": "b", "bucket": "pass"}]
+        answers, watched, slept = [pending, pending, ok], [], []
+
+        def gh_run(*args, **kw):
+            if "--watch" in args:
+                watched.append(kw.get("timeout"))
+                return out()
+            return out(json.dumps(answers.pop(0) if len(answers) > 1 else answers[0]))
+
+        state, failed = review.wait_checks(SimpleNamespace(gh_run=gh_run), 1, 45, sleep=slept.append)
+        self.assertEqual((state, failed), ("pass", []))
+        self.assertEqual(len(watched), 2)  # подождали ещё раз, а не сдались
+        self.assertEqual(slept, [review.CI_RECHECK_SECONDS])
+
+    def test_watch_that_ran_out_of_time_is_a_real_timeout(self):
+        def gh_run(*args, **kw):
+            if "--watch" in args:
+                raise review.subprocess.TimeoutExpired("gh", 1)
+            return out(json.dumps([{"name": "b", "bucket": "pending"}]))
+
+        self.assertEqual(review.wait_checks(SimpleNamespace(gh_run=gh_run), 1, 0)[0], "pending")
 
     def test_timeout_kills_the_whole_process_tree(self):
         """Обёртка запускает потомка, который держит вывод открытым: таймаут должен убить обоих и вернуться."""

@@ -1075,6 +1075,19 @@ class Dispatcher:
         elif pr.get("state") == "CLOSED":
             self.set_state(t, "cancelled", "PR закрыт")
             self.emit(t, "cancelled", f"{t['id']}: PR #{t['pr']} закрыт, задача снята", key="cancelled")
+        elif self.review_running(t):
+            # Ревью уже идёт: исполнитель запустил его сам (после сбоя не стал ждать, пока его разбудят).
+            # Иначе задача числится «ждёт ревью», пока ревьюер работает, и итог раунда разбирать некому.
+            locks = self.q.setdefault("review_locks", [])
+            if t["id"] not in locks:
+                locks.append(t["id"])
+            t.pop("review_wait", None)
+            self.set_state(t, "in_review", "ревью запустил исполнитель")
+
+    def review_running(self, t: dict) -> bool:
+        """Идёт ли сейчас `aiflow review` этой задачи: он пишет свою фазу в phase.json, пока работает."""
+        ph = read_json(self.store.runs / t["id"] / "phase.json", {}) or {}
+        return bool(ph) and bool(owner_alive(ph))
 
     def adv_in_review(self, t: dict) -> None:
         pr = self.gh.pr(t["pr"], "state,labels,headRefOid,statusCheckRollup")
