@@ -404,10 +404,16 @@ class ReviewerStalled(RuntimeError):
     pass
 
 
-def stream_events(cmd, *, env, cwd, input: str, timeout: float, idle: float, on_event=None) -> tuple[int, list[dict], str, str]:
+class ReviewCancelled(Exception):
+    """Ревьюер остановлен: его ответ больше не нужен (CI, который шёл одновременно с ним, не зелёный)."""
+
+
+def stream_events(cmd, *, env, cwd, input: str, timeout: float, idle: float, on_event=None,
+                  cancel=None) -> tuple[int, list[dict], str, str]:
     """Запустить opencode run --format json и читать его события по мере появления.
     Возвращает (код выхода, события, прочий stdout, stderr). Нет событий дольше idle секунд — процесс
-    завис: дерево убивается и бросается ReviewerStalled; общий предел timeout — subprocess.TimeoutExpired."""
+    завис: дерево убивается и бросается ReviewerStalled; общий предел timeout — subprocess.TimeoutExpired.
+    cancel — функция без аргументов: вернула True — дерево убивается и бросается ReviewCancelled."""
     group = aiflow.NO_WINDOW if os.name == "nt" else {"start_new_session": True}
     proc = subprocess.Popen(cmd, cwd=cwd, env=env, text=True, encoding="utf-8", errors="replace",
                             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, **group)
@@ -464,6 +470,9 @@ def stream_events(cmd, *, env, cwd, input: str, timeout: float, idle: float, on_
         if idle and now - last > idle:
             stop()
             raise ReviewerStalled(f"ревьюер opencode молчит {int(idle // 60)} мин и был остановлен")
+        if cancel and cancel():
+            stop()
+            raise ReviewCancelled()
         try:
             line = lines.get(timeout=1)
         except Empty:
@@ -612,8 +621,9 @@ def repair_message(key: str, had_text: bool) -> str:
 
 
 def call_reviewer(r: Runner, pr: int, rnd: int, max_rounds: int, model: str, brief: str, tmp: Path,
-                  idle_minutes: float = 5, timeout_minutes: float = 45, plan: bool = False) -> dict:
-    """plan — ревью плана, а не кода: свой агент и инструкции (plan-reviewer), в ответе ключ findings."""
+                  idle_minutes: float = 5, timeout_minutes: float = 45, plan: bool = False, cancel=None) -> dict:
+    """plan — ревью плана, а не кода: свой агент и инструкции (plan-reviewer), в ответе ключ findings.
+    cancel — функция без аргументов: вернула True — ревьюер останавливается, бросается ReviewCancelled."""
     # Задание — через stdin: история ревью бывает длиннее лимита командной строки Windows (~32k),
     # а файл во временной папке лежит вне проекта, и opencode отклоняет его чтение (external_directory).
     message = (f"Review pull request #{pr}, round {rnd} of {max_rounds}. The brief follows this message: read the "
@@ -649,7 +659,7 @@ def call_reviewer(r: Runner, pr: int, rnd: int, max_rounds: int, model: str, bri
         usage = events_usage(seen)
         try:
             code, events, other, err = stream_events(cmd, env=env, cwd=r.cwd, input=text, timeout=timeout_minutes * 60,
-                                                    idle=idle_minutes * 60, on_event=progress)
+                                                    idle=idle_minutes * 60, on_event=progress, cancel=cancel)
         finally:
             # расход записывается и за неудавшийся прогон: токены на него потрачены
             usage = events_usage(seen)
@@ -844,42 +854,105 @@ def real_checks(checks: list[dict]) -> list[dict]:
     return [c for c in checks if c.get("bucket") != "skipping"]
 
 
-CI_RECHECK_SECONDS = 10  # пауза перед повторным чтением проверок, если gh --watch вышел раньше их конца
+CI_POLL_SECONDS = 15  # как часто перечитываются проверки CI, пока они идут
+CI_READ_FAILURES = 5  # столько чтений проверок подряд может не удаться, прежде чем ревью сдастся
 
 
-def wait_checks(r: Runner, pr: int, timeout_min: int, required: bool = False, appear_seconds: float = 0,
-                sleep=None) -> tuple[str, list[dict]]:
-    """Дождаться проверок CI. После push их какое-то время нет: GitHub создаёт запуск не сразу, под
-    нагрузкой — через несколько минут. Если проверки обязательны, ждём их появления appear_seconds,
-    и «проверок нет» — не «прошло», а отдельный исход none."""
+def pending_checks(checks: list[dict]) -> bool:
+    return any(c.get("bucket") == "pending" for c in checks)
+
+
+def checks_appear(r: Runner, pr: int, required: bool = False, appear_seconds: float = 0, sleep=None) -> list[dict]:
+    """Проверки CI на коммите PR. После push их какое-то время нет: GitHub создаёт запуск не сразу, под
+    нагрузкой — через несколько минут. Если проверки обязательны, ждём их появления appear_seconds."""
     deadline = time.time() + appear_seconds
     checks = real_checks(read_checks(r, pr))
     while not checks and required and time.time() < deadline:
         set_phase("ci_appear")
         (sleep or time.sleep)(15)
         checks = real_checks(read_checks(r, pr))
+    return checks
+
+
+def checks_finish(r: Runner, pr: int, timeout_min: float, checks: list[dict], sleep=None,
+                  phase=None) -> tuple[str, list[dict]]:
+    """Дождаться конца проверок, которые уже появились. → (pass | fail | pending | none, упавшие проверки).
+    «Проверок нет» — не «прошло», а отдельный исход none; pending — не кончились за timeout_min.
+    Проверки перечитываются раз в CI_POLL_SECONDS. `gh pr checks --watch` здесь не годится: он выходит и раньше
+    конца проверок (так «CI не завершился за 45 мин» приходило через пять минут ожидания), а запущенный из
+    фонового потока пережил бы сам `aiflow review`. phase — куда сообщить фазу для панели: фоновое ожидание
+    её не пишет, фазу тогда ведёт ревьюер."""
     if checks:
-        set_phase("ci")
+        (phase or set_phase)("ci")
         until = time.time() + timeout_min * 60
-        while True:
+        failures = 0
+        # пустой список посреди ожидания — новый коммит в PR, его проверок GitHub ещё не создал: тоже ждём
+        while (not checks or pending_checks(checks)) and time.time() < until:
+            (sleep or time.sleep)(CI_POLL_SECONDS)
             try:
-                r.gh_run("pr", "checks", str(pr), "--watch", "--interval", "30", check=False,
-                         timeout=max(60, until - time.time() + 60))
-            except subprocess.TimeoutExpired:
-                pass  # ждали весь срок: итог скажет чтение ниже
-            checks = real_checks(read_checks(r, pr))
-            # gh --watch выходит и раньше конца проверок: сбой сети, или GitHub ещё секунду после конца отдаёт
-            # «идёт». Так «CI не завершился за 45 мин» приходило через пять минут ожидания — в ту самую секунду,
-            # когда CI закончился. Поэтому «ещё идут» до истечения срока — не итог: ждём дальше.
-            if time.time() >= until or not any(c.get("bucket") == "pending" for c in checks):
-                break
-            (sleep or time.sleep)(CI_RECHECK_SECONDS)
+                checks = real_checks(read_checks(r, pr))
+                failures = 0
+            except (RuntimeError, subprocess.TimeoutExpired, json.JSONDecodeError):
+                failures += 1  # GitHub не ответил: одно неудачное чтение из сорока — не причина бросать ревью
+                if failures >= CI_READ_FAILURES:
+                    raise
     if not checks:
         return "none", []
-    if any(c.get("bucket") == "pending" for c in checks):
+    if pending_checks(checks):
         return "pending", checks
     failed = [c for c in checks if c.get("bucket") in ("fail", "cancel")]
     return ("fail" if failed else "pass"), failed
+
+
+def wait_checks(r: Runner, pr: int, timeout_min: float, required: bool = False, appear_seconds: float = 0,
+                sleep=None) -> tuple[str, list[dict]]:
+    """Дождаться появления проверок CI и их конца."""
+    return checks_finish(r, pr, timeout_min, checks_appear(r, pr, required, appear_seconds, sleep), sleep)
+
+
+class WatchStopped(Exception):
+    """Фоновое ожидание CI остановлено: раунд закончился раньше него."""
+
+
+class CiWatch:
+    """Ожидание конца CI в фоновом потоке — пока работает ревьюер. Ревьюер читает дифф 8–10 минут, сборка идёт
+    5–10: по очереди это вдвое дольше, чем сразу. Итог ревьюера публикуется, только если CI зелёный; иначе
+    раунд кончается так же, как если бы ревьюера не запускали."""
+
+    def __init__(self, r: Runner, pr: int, timeout_min: float, checks: list[dict], bad):
+        self.state: str | None = None
+        self.failed: list[dict] = []
+        self.error: BaseException | None = None
+        self.bad = bad  # исход CI, с которым ответ ревьюера не нужен
+        self.done = threading.Event()
+        self._stop = threading.Event()
+        self._args = (r, pr, timeout_min, checks)
+        threading.Thread(target=self._run, daemon=True).start()
+
+    def _sleep(self, seconds: float) -> None:
+        if self._stop.wait(seconds):
+            raise WatchStopped()
+
+    def _run(self) -> None:
+        try:
+            self.state, self.failed = checks_finish(*self._args, sleep=self._sleep, phase=lambda _phase: None)
+        except BaseException as e:  # ошибку чтения проверок поднимет result() — в основном потоке
+            self.error = e
+        finally:
+            self.done.set()
+
+    def red(self) -> bool:
+        """CI уже кончился, и не зелёным: ждать ответа ревьюера незачем."""
+        return self.done.is_set() and (self.error is not None or self.bad(self.state))
+
+    def result(self) -> tuple[str, list[dict]]:
+        self.done.wait()
+        if self.error is not None:
+            raise self.error
+        return self.state or "none", self.failed
+
+    def stop(self) -> None:
+        self._stop.set()
 
 
 def failed_logs(r: Runner, failed: list[dict], budget: int = 3000) -> str:
@@ -1114,6 +1187,7 @@ def main(argv: list[str] | None = None) -> int:
         finish("error", 1, message=f"review_identity в .aiflow/config.json: {identity!r}, ожидается self или bot")
     r = Runner(gh, oc, load_token() if identity == "bot" else None, Path.cwd())
     tmp = Path(tempfile.mkdtemp(prefix="aiflow-review-"))
+    watch: CiWatch | None = None  # ожидание CI в фоне, пока работает ревьюер
     try:
         login = r.gh_run("api", "user", "--jq", ".login").stdout.strip()
         pr = r.gh_json("pr", "view", str(args.pr), "--json", "state,title,body,comments,headRefOid,author")
@@ -1169,32 +1243,46 @@ def main(argv: list[str] | None = None) -> int:
                    message="do what the human comments ask, reply with a comment that starts with <!-- ai-review-reply --> "
                            "and run the review again")
 
-        # CI до ревью: раунд не расходуется
         required = ci_required(cfg, r.cwd)
         appear = float(cfg.get("ci_appear_minutes", 10) or 0)
-        state, failed = wait_checks(r, args.pr, int(cfg["ci_timeout_minutes"]), required, appear * 60)
-        if state == "none" and required:
-            CTX["round"] = done
-            finish("no_ci", 1, waited_minutes=appear,
-                   message=f"за {appear:g} мин после push на PR не появилось ни одной проверки CI, а без неё мержить нельзя "
-                           "(задания, пропущенные условием if, проверками не считаются)")
-        if state == "pending":
-            CTX["round"] = done
-            finish("error", 1, message=f"CI не завершился за {cfg['ci_timeout_minutes']} мин")
-        if state == "fail":
-            CTX["round"] = done
-            limit = int(cfg.get("max_ci_fixes") or 0)
-            if tid and limit and bump_streak(root, tid, "ci_failed") > limit:
-                needs_human_label()
-                finish("limit_reached", failed=[c.get("name") for c in failed],
-                       message=f"CI красный {limit} раз подряд: починить не удаётся, PR помечен needs-human")
-            finish("ci_failed", failed=[c.get("name") for c in failed], logs=failed_logs(r, failed))
-        if tid:
-            clear_streak(root, tid)
+        ci_timeout = float(cfg["ci_timeout_minutes"])
 
-        # защищённые пути — без вызова модели
+        def ci_bad(state: str | None) -> bool:
+            return state in ("fail", "pending") or (state == "none" and required)
+
+        def ci_gate(state: str, failed: list[dict]) -> None:
+            """Исход CI. Не зелёный — раунд кончается здесь и не расходуется."""
+            if state == "none" and required:
+                CTX["round"] = done
+                finish("no_ci", 1, waited_minutes=appear,
+                       message=f"за {appear:g} мин после push на PR не появилось ни одной проверки CI, а без неё мержить нельзя "
+                               "(задания, пропущенные условием if, проверками не считаются)")
+            if state == "pending":
+                CTX["round"] = done
+                finish("error", 1, message=f"CI не завершился за {cfg['ci_timeout_minutes']} мин")
+            if state == "fail":
+                CTX["round"] = done
+                limit = int(cfg.get("max_ci_fixes") or 0)
+                if tid and limit and bump_streak(root, tid, "ci_failed") > limit:
+                    needs_human_label()
+                    finish("limit_reached", failed=[c.get("name") for c in failed],
+                           message=f"CI красный {limit} раз подряд: починить не удаётся, PR помечен needs-human")
+                finish("ci_failed", failed=[c.get("name") for c in failed], logs=failed_logs(r, failed))
+            if tid:
+                clear_streak(root, tid)
+
         allowed = (task or {}).get("allowed_protected_paths") or []
         viol = [f for f in files if aiflow.path_matches(f, cfg["protected_paths"]) and not aiflow.path_matches(f, allowed)]
+
+        # CI. Появления проверок ждём до ревьюера: без них мержа не будет, и ревьюер работал бы зря. Конца — вместе
+        # с ревьюером, если он нужен: сборка и чтение диффа занимают по 5–10 минут, и по очереди это вдвое дольше.
+        checks = checks_appear(r, args.pr, required, appear * 60)
+        if pending_checks(checks) and cfg.get("review_during_ci", True) and not viol and not reuse:
+            watch = CiWatch(r, args.pr, ci_timeout, checks, ci_bad)
+        else:
+            ci_gate(*checks_finish(r, args.pr, ci_timeout, checks))
+
+        # защищённые пути — без вызова модели
         if viol:
             cs = [{"severity": "blocking", "file": f, "line": None,
                    "text": "Изменение защищённого пути без явного разрешения в задаче. Откатите или попросите человека "
@@ -1218,9 +1306,24 @@ def main(argv: list[str] | None = None) -> int:
             (tmp / "review-brief.md").write_text(brief, encoding="utf-8")  # для разбора, ревьюеру не нужен
 
             set_phase("reviewer", round=rnd)
-            data = call_reviewer(r, args.pr, rnd, max_rounds, cfg.get("reviewer_model") or "", brief, tmp,
-                                 float(cfg.get("reviewer_idle_minutes", 5) or 0),
-                                 float(cfg.get("reviewer_timeout_minutes") or 45))
+            data = None
+            try:
+                data = call_reviewer(r, args.pr, rnd, max_rounds, cfg.get("reviewer_model") or "", brief, tmp,
+                                     float(cfg.get("reviewer_idle_minutes", 5) or 0),
+                                     float(cfg.get("reviewer_timeout_minutes") or 45),
+                                     cancel=watch.red if watch else None)
+            except ReviewCancelled:
+                pass  # CI кончился не зелёным, пока ревьюер читал: его ответ не нужен
+            except (RuntimeError, subprocess.TimeoutExpired):
+                if not (watch and watch.red()):
+                    raise  # при красном CI сбой ревьюера не важен: исполнителю нужен итог CI
+            if watch:
+                # ответ ревьюера ещё не опубликован: красный CI заканчивает раунд так, будто ревьюера не было
+                if not watch.done.is_set():
+                    set_phase("ci", reviewed=True)
+                ci_gate(*watch.result())
+            if data is None:
+                raise RuntimeError("ревьюер остановлен, а CI зелёный: повторите aiflow review")
             verdict, cs, summary = normalize(data, truncated)
             still_open = answer_threads(r, args.pr, pending, thread_verdicts(data), tmp) if pending else []
             verdict = final_verdict(verdict, cs, still_open, rnd, max_rounds, int(cfg.get("nit_rounds", 1) or 0))
@@ -1271,6 +1374,8 @@ def main(argv: list[str] | None = None) -> int:
     except (RuntimeError, json.JSONDecodeError, KeyError, OSError) as e:
         finish("error", 1, message=str(e))  # ReviewerStalled — тоже RuntimeError
     finally:
+        if watch:
+            watch.stop()
         shutil.rmtree(tmp, ignore_errors=True)
     return 0
 

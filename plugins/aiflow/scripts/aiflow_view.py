@@ -37,15 +37,17 @@ def review_activity(store: "Store", t: dict, session_state: str | None, max_roun
         if kind == "ci_appear":
             return "ждёт, пока GitHub запустит CI" + took
         if kind == "ci":
-            return "ждёт CI" + (f": {ci}" if ci else "") + took
+            # reviewed — ревьюер работал одновременно с CI и уже ответил: его итог ждёт конца сборки
+            return ("ревьюер ответил, ждёт CI" if ph.get("reviewed") else "ждёт CI") + (f": {ci}" if ci else "") + took
         if kind == "reviewer":
             more = [str(ph["doing"])] if ph.get("doing") else []
             if ph.get("steps"):
                 more.append(f"шаг {ph['steps']}")
             if ph.get("tokens"):
                 more.append(f"{fmt_tokens(int(ph['tokens']))} токенов")
+            # CI может ещё идти: ревьюер читает PR одновременно с ним
             return (f"ревьюер opencode, раунд {ph.get('round') or '?'}/{max_rounds}"
-                    + (": " + ", ".join(more) if more else "") + took)
+                    + (": " + ", ".join(more) if more else "") + took + (f"; CI: {ci}" if ci else ""))
         if kind == "merge":
             return "мерж" + took
     if t.get("approved_sha"):

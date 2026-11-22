@@ -83,8 +83,12 @@ what the planner found (files, locations, how to check). Do not repeat that sear
      own log files, use those). Then read the file with Grep or Read as many times as necessary.
      Do not run the check again to see another part of the same output: each run costs the same
      minutes again. Run it again only after you changed the code.
-   - While you correct a failure, run only the test or the project that failed. Run the full
-     check one more time at the end, after the last edit.
+   - While you write a test or correct a failure, run only the test cases that you write or that
+     failed. Select them by name with the filter of the test runner (for example `-t "<name>"`,
+     `--filter <name>`, `-k <name>`), not the whole file, feature or project: one test file can
+     run for minutes. Before the next run, read the full output of the last one and correct
+     every failure that it shows: one run for each set of edits, not one run for each failure.
+     Run the full check one more time at the end, after the last edit.
    - A check that fails without a relation to your change (the environment has no database or
      service) does not pass on a second run. Do not repeat it: name it in "Checks" and let CI
      run it.

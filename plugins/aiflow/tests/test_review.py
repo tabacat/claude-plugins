@@ -5,6 +5,7 @@ import contextlib
 import io
 import json
 import shutil
+import threading
 import unittest
 from types import SimpleNamespace
 from unittest import mock
@@ -109,7 +110,7 @@ class ReviewMain(ProjectCase):
         self.answer = {"summary": "ок", "comments": [], "threads": []}
         self.reviewer_calls: list[str] = []
 
-        def reviewer(r, pr, rnd, max_rounds, model, brief, tmp, *rest):
+        def reviewer(r, pr, rnd, max_rounds, model, brief, tmp, *rest, **kw):
             self.reviewer_calls.append(brief)
             return self.answer
 
@@ -118,7 +119,8 @@ class ReviewMain(ProjectCase):
                    mock.patch.object(review, "patch_id", lambda r, diff: "pid-" + str(abs(hash(diff)))),
                    mock.patch.object(review.shutil, "which", lambda name: name),
                    mock.patch.object(aiflow, "repo_root", lambda *a, **k: self.root),
-                   mock.patch.object(review.time, "sleep", lambda s: None)]
+                   mock.patch.object(review.time, "sleep", lambda s: None),
+                   mock.patch.object(review, "CI_POLL_SECONDS", 0.01)]  # фоновое ожидание CI спит по-настоящему
         for p in patches:
             p.start()
             self.addCleanup(p.stop)
@@ -218,7 +220,7 @@ class ReviewMain(ProjectCase):
         self.assertEqual(self.run_review()["status"], "paused")
 
     def test_pause_that_arrives_during_review_blocks_the_merge(self):
-        def reviewer(r, pr, rnd, max_rounds, model, brief, tmp, *rest):
+        def reviewer(r, pr, rnd, max_rounds, model, brief, tmp, *rest, **kw):
             q = self.store.queue()
             q["pauses"]["manual"] = {"at": aiflow.iso(), "until": None}
             self.store.save_queue(q)
@@ -355,19 +357,20 @@ class ReviewMain(ProjectCase):
         phase_file = self.root / ".aiflow" / "a" / "phase.json"
         seen = []
 
-        def reviewer(r, pr, rnd, max_rounds, model, brief, tmp, *rest):
+        def reviewer(r, pr, rnd, max_rounds, model, brief, tmp, *rest, **kw):
             seen.append(aiflow.read_json(phase_file))
             return self.answer
 
         real_gh = self.r.gh_run
 
         def gh_run(*args, **kw):
-            if "--watch" in args:
-                seen.append(aiflow.read_json(phase_file))
-            if args[:2] == ("pr", "merge"):
+            if args[:2] in (("pr", "checks"), ("pr", "merge")) and phase_file.exists():
                 seen.append(aiflow.read_json(phase_file))
             return real_gh(*args, **kw)
 
+        # ревьюер после CI: так порядок фаз известен заранее
+        aiflow.write_json(self.root / ".aiflow" / "config.json", {"review_during_ci": False})
+        self.r.checks = [[{"name": "build", "bucket": "pending"}], [{"name": "build", "bucket": "pass"}]]
         self.r.gh_run = gh_run
         with mock.patch.object(review, "call_reviewer", reviewer):
             self.assertEqual(self.run_review()["status"], "approved")
@@ -389,6 +392,156 @@ class ReviewMain(ProjectCase):
     def test_closed_pr(self):
         self.r.pr["state"] = "MERGED"
         self.assertEqual(self.run_review()["status"], "already_closed")
+
+    # ---- ревьюер работает, пока идёт CI
+
+    def ci_runs_until(self, gate: threading.Event, final: str, before_final=None) -> None:
+        """Проверки CI «идут», пока не поднят gate, потом кончаются с итогом final."""
+        real_gh = self.r.gh_run
+
+        def gh_run(*args, **kw):
+            if args[:2] == ("pr", "checks"):
+                if gate.is_set() and before_final:
+                    before_final()
+                bucket = final if gate.is_set() else "pending"
+                return out(json.dumps([{"name": "build", "bucket": bucket, "link": ""}]))
+            return real_gh(*args, **kw)
+
+        self.r.gh_run = gh_run
+
+    def test_reviewer_works_while_ci_runs(self):
+        # так было в жизни: три раунда, и в каждом ревьюер 8–10 минут ждал сборку, прежде чем начать читать
+        ci_done = threading.Event()
+        self.ci_runs_until(ci_done, "pass")
+        started_before_ci_ended = []
+
+        def reviewer(r, pr, rnd, max_rounds, model, brief, tmp, *rest, **kw):
+            started_before_ci_ended.append(not ci_done.is_set())
+            ci_done.set()
+            return self.answer
+
+        with mock.patch.object(review, "call_reviewer", reviewer):
+            res = self.run_review()
+        self.assertEqual(res["status"], "approved")
+        self.assertEqual(started_before_ci_ended, [True])
+        self.assertEqual(len(self.r.merges), 1)
+
+    def test_ci_that_turns_red_stops_the_reviewer_and_spends_no_round(self):
+        ci_done = threading.Event()
+        self.ci_runs_until(ci_done, "fail")
+        stopped = []
+
+        def reviewer(r, pr, rnd, max_rounds, model, brief, tmp, *rest, cancel=None, **kw):
+            ci_done.set()
+            for _ in range(1000):  # настоящий ревьюер читал бы ещё минуты: его останавливает cancel
+                if cancel():
+                    stopped.append(True)
+                    raise review.ReviewCancelled()
+                threading.Event().wait(0.01)
+            return self.answer
+
+        with mock.patch.object(review, "call_reviewer", reviewer):
+            res = self.run_review()
+        self.assertEqual((res["status"], res["failed"]), ("ci_failed", ["build"]))
+        self.assertEqual(stopped, [True])
+        self.assertEqual(self.r.published, [])
+        self.assertEqual(self.store.review("a")["round"], 0)  # раунд не израсходован
+        self.assertEqual(self.store.review("a")["status"], "ci_failed")
+
+    def test_reviewer_answer_is_not_published_when_ci_ends_red(self):
+        # ревьюер ответил раньше, чем упала сборка: его замечания не публикуются — исход тот же, что без него
+        ci_done = threading.Event()
+        self.ci_runs_until(ci_done, "fail")
+        self.answer = {"summary": "плохо", "comments": [{"severity": "blocking", "file": "src/a.py", "line": 2, "text": "x"}]}
+
+        def reviewer(r, pr, rnd, max_rounds, model, brief, tmp, *rest, **kw):
+            ci_done.set()
+            return self.answer
+
+        with mock.patch.object(review, "call_reviewer", reviewer):
+            res = self.run_review()
+        self.assertEqual(res["status"], "ci_failed")
+        self.assertEqual(self.r.published, [])
+        self.assertEqual(self.r.merges, [])
+
+    def test_reviewer_failure_does_not_hide_a_red_ci(self):
+        ci_done = threading.Event()
+        self.ci_runs_until(ci_done, "fail")
+
+        def reviewer(r, pr, rnd, max_rounds, model, brief, tmp, *rest, cancel=None, **kw):
+            ci_done.set()
+            for _ in range(1000):
+                if cancel():
+                    break
+                threading.Event().wait(0.01)
+            raise RuntimeError("ревьюер не вернул валидный JSON")
+
+        with mock.patch.object(review, "call_reviewer", reviewer):
+            self.assertEqual(self.run_review()["status"], "ci_failed")
+
+    def test_reviewer_failure_with_ci_still_running_is_an_error(self):
+        self.ci_runs_until(threading.Event(), "pass")  # CI так и не кончится
+
+        def reviewer(r, pr, rnd, max_rounds, model, brief, tmp, *rest, **kw):
+            raise RuntimeError("ревьюер не вернул валидный JSON")
+
+        with mock.patch.object(review, "call_reviewer", reviewer):
+            res = self.run_review()
+        self.assertEqual(res["status"], "error")
+        self.assertIn("валидный JSON", res["message"])
+
+    def test_panel_sees_that_the_reviewer_answered_and_ci_still_runs(self):
+        phase_file = self.root / ".aiflow" / "a" / "phase.json"
+        answered = threading.Event()
+        seen = []
+
+        def wait_for_the_phase():
+            ph = {}
+            for _ in range(500):
+                ph = aiflow.read_json(phase_file, {}) or {}
+                if ph.get("phase") == "ci":
+                    break
+                threading.Event().wait(0.01)
+            seen.append(ph)
+
+        self.ci_runs_until(answered, "pass", before_final=wait_for_the_phase)
+
+        def reviewer(r, pr, rnd, max_rounds, model, brief, tmp, *rest, **kw):
+            seen.append(aiflow.read_json(phase_file))
+            answered.set()
+            return self.answer
+
+        with mock.patch.object(review, "call_reviewer", reviewer):
+            self.assertEqual(self.run_review()["status"], "approved")
+        self.assertEqual(seen[0]["phase"], "reviewer")
+        self.assertEqual((seen[1]["phase"], seen[1]["reviewed"]), ("ci", True))
+        self.patch("a", ci={"total": 3, "passed": 2, "failed": 0, "pending": 1})
+        aiflow.write_json(phase_file, {**seen[1], "at": aiflow.iso(), "since": aiflow.iso()})
+        self.assertEqual(aiflow.review_activity(self.store, self.task("a"), None, 5), "ревьюер ответил, ждёт CI: прошло 2 из 3")
+        aiflow.write_json(phase_file, {**seen[0], "at": aiflow.iso(), "since": aiflow.iso()})
+        self.assertEqual(aiflow.review_activity(self.store, self.task("a"), None, 5),
+                         "ревьюер opencode, раунд 1/5; CI: прошло 2 из 3")
+
+    def test_reviewer_can_be_told_to_wait_for_ci(self):
+        aiflow.write_json(self.root / ".aiflow" / "config.json", {"review_during_ci": False})
+        self.r.checks = [[{"name": "build", "bucket": "pending"}], [{"name": "build", "bucket": "pending"}],
+                         [{"name": "build", "bucket": "pass"}]]
+        left = []
+
+        def reviewer(r, pr, rnd, max_rounds, model, brief, tmp, *rest, **kw):
+            left.append(len(self.r.checks))
+            return self.answer
+
+        with mock.patch.object(review, "call_reviewer", reviewer):
+            self.assertEqual(self.run_review()["status"], "approved")
+        self.assertEqual(left, [1])  # ревьюер начал, когда проверки уже кончились
+
+    def test_protected_path_waits_for_ci_without_the_reviewer(self):
+        self.r.files = ["src/a.py", ".github/workflows/ci.yml"]
+        self.r.checks = [[{"name": "build", "bucket": "pending"}], [{"name": "build", "bucket": "pass"}]]
+        self.assertEqual(self.run_review()["status"], "changes_requested")
+        self.assertEqual(self.reviewer_calls, [])
+        self.assertEqual(len(self.r.checks), 1)
 
 
 class Pieces(unittest.TestCase):
@@ -458,30 +611,52 @@ class Pieces(unittest.TestCase):
         state, failed = review.wait_checks(runner([bad]), 1, 1)
         self.assertEqual((state, [c["name"] for c in failed]), ("fail", ["backend"]))
 
-    def test_checks_still_pending_right_after_the_watch_are_not_a_timeout(self):
+    def test_checks_are_read_again_until_they_end(self):
         # так было в жизни: gh --watch вышел в секунду, когда CI закончился, а следующее чтение ещё показало
-        # «идёт» — и ревью сообщило «CI не завершился за 45 мин» после пяти минут ожидания
+        # «идёт» — и ревью сообщило «CI не завершился за 45 мин» после пяти минут ожидания. Теперь проверки
+        # перечитываются, пока идут, и gh --watch не вызывается
         pending, ok = [{"name": "b", "bucket": "pending"}], [{"name": "b", "bucket": "pass"}]
-        answers, watched, slept = [pending, pending, ok], [], []
+        answers, slept = [pending, pending, ok], []
 
         def gh_run(*args, **kw):
-            if "--watch" in args:
-                watched.append(kw.get("timeout"))
-                return out()
+            self.assertNotIn("--watch", args)
             return out(json.dumps(answers.pop(0) if len(answers) > 1 else answers[0]))
 
         state, failed = review.wait_checks(SimpleNamespace(gh_run=gh_run), 1, 45, sleep=slept.append)
         self.assertEqual((state, failed), ("pass", []))
-        self.assertEqual(len(watched), 2)  # подождали ещё раз, а не сдались
-        self.assertEqual(slept, [review.CI_RECHECK_SECONDS])
+        self.assertEqual(slept, [review.CI_POLL_SECONDS] * 2)
 
-    def test_watch_that_ran_out_of_time_is_a_real_timeout(self):
+    def test_checks_that_do_not_end_in_time_are_a_real_timeout(self):
         def gh_run(*args, **kw):
-            if "--watch" in args:
-                raise review.subprocess.TimeoutExpired("gh", 1)
             return out(json.dumps([{"name": "b", "bucket": "pending"}]))
 
         self.assertEqual(review.wait_checks(SimpleNamespace(gh_run=gh_run), 1, 0)[0], "pending")
+
+    def test_one_failed_read_of_the_checks_does_not_end_the_wait(self):
+        pending, ok = [{"name": "b", "bucket": "pending"}], [{"name": "b", "bucket": "pass"}]
+        answers = [out(json.dumps(pending)), out("", 1, "HTTP 502"), out(json.dumps(ok))]
+        runner = SimpleNamespace(gh_run=lambda *a, **k: answers.pop(0))
+        self.assertEqual(review.wait_checks(runner, 1, 45, sleep=lambda s: None)[0], "pass")
+
+        answers = [out(json.dumps(pending))] + [out("", 1, "HTTP 502")] * review.CI_READ_FAILURES
+        with self.assertRaises(RuntimeError):
+            review.wait_checks(runner, 1, 45, sleep=lambda s: None)
+
+    def test_new_commit_during_the_wait_is_waited_for(self):
+        # посреди ожидания в PR пришёл коммит: его проверок ещё нет — это не «CI нет», ждём дальше
+        pending, ok = [{"name": "b", "bucket": "pending"}], [{"name": "b", "bucket": "pass"}]
+        answers = [out(json.dumps(pending)), out("", 1, "no checks reported"), out(json.dumps(pending)), out(json.dumps(ok))]
+        runner = SimpleNamespace(gh_run=lambda *a, **k: answers.pop(0))
+        self.assertEqual(review.wait_checks(runner, 1, 45, sleep=lambda s: None)[0], "pass")
+
+    def test_background_wait_stops_with_the_round(self):
+        runner = SimpleNamespace(gh_run=lambda *a, **k: out(json.dumps([{"name": "b", "bucket": "pending"}])))
+        with mock.patch.object(review, "CI_POLL_SECONDS", 0.01):
+            watch = review.CiWatch(runner, 1, 45, [{"name": "b", "bucket": "pending"}], lambda state: state != "pass")
+            self.assertFalse(watch.red())
+            watch.stop()
+            self.assertTrue(watch.done.wait(5))
+        self.assertIsInstance(watch.error, review.WatchStopped)
 
     def test_timeout_kills_the_whole_process_tree(self):
         """Обёртка запускает потомка, который держит вывод открытым: таймаут должен убить обоих и вернуться."""
@@ -579,6 +754,14 @@ class Reviewer(ProjectCase):
             review.stream_events(cmd, env=None, cwd=self.tmp, input="", timeout=600, idle=2)
         self.assertLess(review.time.time() - started, 40)
 
+    def test_reviewer_is_stopped_when_its_answer_is_not_needed(self):
+        cmd = self.fake_opencode(self.emit(PROBE[:2]) + "time.sleep(120)\n")
+        started = review.time.time()
+        with self.assertRaises(review.ReviewCancelled):
+            review.stream_events(cmd, env=None, cwd=self.tmp, input="", timeout=600, idle=300,
+                                 cancel=lambda: review.time.time() - started > 1)
+        self.assertLess(review.time.time() - started, 40)
+
     def test_total_timeout_still_applies(self):
         cmd = self.fake_opencode("while True:\n    print(json.dumps({'type': 'step_start', 'part': {}}), flush=True)\n    time.sleep(0.2)\n")
         with self.assertRaises(review.subprocess.TimeoutExpired):
@@ -626,7 +809,7 @@ class Reviewer(ProjectCase):
         self.addCleanup(lambda: review.CTX.update(root=None, task=None, pr=None, round=None, phase=None))
         calls: list[dict] = []
 
-        def fake(cmd, *, env, cwd, input, timeout, idle, on_event=None):
+        def fake(cmd, *, env, cwd, input, timeout, idle, on_event=None, cancel=None):
             events = replies[len(calls)]
             calls.append({"cmd": cmd, "input": input})
             for e in events:

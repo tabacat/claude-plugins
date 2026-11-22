@@ -439,7 +439,7 @@ class InReview(ProjectCase):
         self.phase("ci", minutes_ago=4)
         self.assertEqual(self.activity(), "ждёт CI: прошло 2 из 3 (4 мин)")
         self.phase("reviewer", minutes_ago=7, round=2)
-        self.assertEqual(self.activity(), "ревьюер opencode, раунд 2/5 (7 мин)")
+        self.assertEqual(self.activity(), "ревьюер opencode, раунд 2/5 (7 мин); CI: прошло 2 из 3")  # CI может ещё идти
         self.phase("merge")
         self.assertEqual(self.activity(), "мерж")
 
