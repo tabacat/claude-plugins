@@ -435,6 +435,29 @@ class Pieces(unittest.TestCase):
         self.assertEqual(review.wait_checks(runner([[{"name": "b", "bucket": "fail"}]]), 1, 1)[0], "fail")
         self.assertEqual(review.wait_checks(runner([[{"name": "b", "bucket": "pending"}]]), 1, 0)[0], "pending")
 
+    def test_skipped_jobs_are_not_checks(self):
+        # workflow не собирает черновики: у PR, который только что вышел из черновика, на коммите одни пропуски
+        def runner(answers):
+            answers = list(answers)
+
+            def gh_run(*args, **kw):
+                if "--watch" in args:
+                    return out()
+                return out(json.dumps(answers.pop(0) if len(answers) > 1 else answers[0]))
+            return SimpleNamespace(gh_run=gh_run)
+
+        skipped = [{"name": "backend", "bucket": "skipping"}, {"name": "frontend", "bucket": "skipping"}]
+        ok = [{"name": "backend", "bucket": "pass"}, {"name": "docs", "bucket": "skipping"}]
+        slept: list = []
+        # одни пропуски — проверок нет: ждём настоящую сборку, а не объявляем «прошло»
+        self.assertEqual(review.wait_checks(runner([skipped]), 1, 1, True, 0, slept.append)[0], "none")
+        self.assertEqual(review.wait_checks(runner([skipped, skipped, ok]), 1, 1, True, 60, slept.append)[0], "pass")
+        self.assertEqual(len(slept), 2)
+        # пропуск рядом с настоящей проверкой итог не меняет
+        bad = [{"name": "backend", "bucket": "fail"}, {"name": "docs", "bucket": "skipping"}]
+        state, failed = review.wait_checks(runner([bad]), 1, 1)
+        self.assertEqual((state, [c["name"] for c in failed]), ("fail", ["backend"]))
+
     def test_checks_still_pending_right_after_the_watch_are_not_a_timeout(self):
         # так было в жизни: gh --watch вышел в секунду, когда CI закончился, а следующее чтение ещё показало
         # «идёт» — и ревью сообщило «CI не завершился за 45 мин» после пяти минут ожидания

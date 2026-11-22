@@ -186,10 +186,13 @@ CI_FAIL = {"FAILURE", "ERROR", "TIMED_OUT", "CANCELLED", "ACTION_REQUIRED", "STA
 
 
 def ci_summary(rollup: list | None, sha: str | None = None) -> dict:
-    """Проверки CI коммита одним словарём: сколько прошло, упало, ещё идёт."""
+    """Проверки CI коммита одним словарём: сколько прошло, упало, ещё идёт. Пропущенные задания не в счёт:
+    они ничего не проверяли (review.real_checks), и «прошло 3 из 3» про них было бы неправдой."""
     out = {"sha": sha, "total": 0, "passed": 0, "failed": 0, "pending": 0}
     for c in rollup or []:
         v = str(c.get("conclusion") or c.get("state") or "").upper()
+        if v == "SKIPPED":
+            continue
         out["total"] += 1
         out["passed" if v in CI_PASS else "failed" if v in CI_FAIL else "pending"] += 1
     return out

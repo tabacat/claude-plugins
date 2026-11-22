@@ -2901,3 +2901,10 @@ class ReviewStartedByTheWorker(ProjectCase):
         self.running("a", 0)
         self.tick()
         self.assertEqual(self.state("a"), "ready")
+
+
+class SkippedJobsInTheSummary(unittest.TestCase):
+    def test_skipped_jobs_are_not_counted_as_passed(self):
+        rollup = [{"conclusion": "SUCCESS"}, {"conclusion": "SKIPPED"}, {"conclusion": "SKIPPED"}, {"status": "IN_PROGRESS"}]
+        self.assertEqual(aiflow.ci_text(aiflow.ci_summary(rollup)), "прошло 1 из 2")
+        self.assertEqual(aiflow.ci_text(aiflow.ci_summary([{"conclusion": "SKIPPED"}])), "")

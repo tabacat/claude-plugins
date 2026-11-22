@@ -836,6 +836,14 @@ def read_checks(r: Runner, pr: int) -> list[dict]:
     return json.loads(text)
 
 
+def real_checks(checks: list[dict]) -> list[dict]:
+    """Проверки, по которым можно судить о коде. Задание, пропущенное условием `if` в workflow (например,
+    «не собирать черновик»), ничего не проверяло. Считать его пройденным нельзя: у PR, который только что
+    вышел из черновика, на коммите ещё висят одни пропуски, пока GitHub не создал настоящую сборку, — и ревью
+    с мержем прошли бы без CI. Одни пропуски — то же, что «проверок нет»."""
+    return [c for c in checks if c.get("bucket") != "skipping"]
+
+
 CI_RECHECK_SECONDS = 10  # пауза перед повторным чтением проверок, если gh --watch вышел раньше их конца
 
 
@@ -845,11 +853,11 @@ def wait_checks(r: Runner, pr: int, timeout_min: int, required: bool = False, ap
     нагрузкой — через несколько минут. Если проверки обязательны, ждём их появления appear_seconds,
     и «проверок нет» — не «прошло», а отдельный исход none."""
     deadline = time.time() + appear_seconds
-    checks = read_checks(r, pr)
+    checks = real_checks(read_checks(r, pr))
     while not checks and required and time.time() < deadline:
         set_phase("ci_appear")
         (sleep or time.sleep)(15)
-        checks = read_checks(r, pr)
+        checks = real_checks(read_checks(r, pr))
     if checks:
         set_phase("ci")
         until = time.time() + timeout_min * 60
@@ -859,7 +867,7 @@ def wait_checks(r: Runner, pr: int, timeout_min: int, required: bool = False, ap
                          timeout=max(60, until - time.time() + 60))
             except subprocess.TimeoutExpired:
                 pass  # ждали весь срок: итог скажет чтение ниже
-            checks = read_checks(r, pr)
+            checks = real_checks(read_checks(r, pr))
             # gh --watch выходит и раньше конца проверок: сбой сети, или GitHub ещё секунду после конца отдаёт
             # «идёт». Так «CI не завершился за 45 мин» приходило через пять минут ожидания — в ту самую секунду,
             # когда CI закончился. Поэтому «ещё идут» до истечения срока — не итог: ждём дальше.
@@ -1168,7 +1176,8 @@ def main(argv: list[str] | None = None) -> int:
         if state == "none" and required:
             CTX["round"] = done
             finish("no_ci", 1, waited_minutes=appear,
-                   message=f"за {appear:g} мин после push на PR не появилось ни одной проверки CI, а без неё мержить нельзя")
+                   message=f"за {appear:g} мин после push на PR не появилось ни одной проверки CI, а без неё мержить нельзя "
+                           "(задания, пропущенные условием if, проверками не считаются)")
         if state == "pending":
             CTX["round"] = done
             finish("error", 1, message=f"CI не завершился за {cfg['ci_timeout_minutes']} мин")
