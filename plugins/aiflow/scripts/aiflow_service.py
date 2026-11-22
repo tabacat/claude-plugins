@@ -171,11 +171,13 @@ def _toast_panel(store) -> dict | None:
     if not url:
         return None
     try:
-        prs = {t["id"]: t["pr"] for t in store.tasks() if t.get("pr")}
+        tasks = store.tasks()
+        prs = {t["id"]: t["pr"] for t in tasks if t.get("pr")}
+        questions = {t["id"]: len(t["plan_questions"]) for t in tasks if t.get("plan_questions")}
     except Exception:
-        prs = {}
+        prs, questions = {}, {}
     repo = (read_json(home() / "repo_urls.json", {}) or {}).get(str(store.root)) or ""
-    return {"url": url, "project": project_key(store.root), "token": panel_token(), "repo_url": repo, "prs": prs}
+    return {"url": url, "project": project_key(store.root), "token": panel_token(), "repo_url": repo, "prs": prs, "questions": questions}
 
 
 def _python(windowless: bool = False) -> str:

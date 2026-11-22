@@ -422,10 +422,7 @@ def start_server(provider, port: int, wake: threading.Event, service: bool = Fal
                 elif action == "retry" and tid:
                     store.command({"cmd": "retry", "id": tid})
                 elif action == "approve" and tid:
-                    t = store.task(tid)
-                    if not t or not t.get("pr"):
-                        return self._json(400, {"error": "у задачи нет PR с планом"})
-                    aiflow.GH(store.root).add_label(t["pr"], store.config()["labels"]["approved"])
+                    aiflow.approve_plan(store, tid)  # с открытыми вопросами планировщика — отказ с их списком
                 elif action == "open_session" and tid:
                     t = store.task(tid)
                     sid = _task_session(t) if t else None

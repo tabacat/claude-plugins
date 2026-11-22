@@ -3010,3 +3010,99 @@ class LongChecksInTheInstructions(unittest.TestCase):
                      "run only the test or the project that failed",
                      "Run the local checks before the push only if the merge had conflicts"):
             self.assertIn(part, " ".join(text.split()))
+
+
+ASKS = PLAN + """
+
+## Open questions
+- Фон берётся из баннера или из обложки? Варианты: баннер, обложка, оба. Рекомендую обложку.
+- [ ] Настройка включена по умолчанию?
+  Рекомендую: да.
+- [x] Закрытый вопрос: решено в «Edge cases».
+
+## Acceptance criteria
+- [ ] готово
+"""
+
+
+class PlanQuestions(ProjectCase):
+    """У планировщика есть вопросы к пользователю: план с ними не одобряется, иначе он решил бы сам."""
+
+    def with_questions(self, tid: str = "a", pr: int = 3) -> None:
+        self.add(tid)
+        self.tick()
+        self.gh.add_pr(pr, tid, body=ASKS)
+        self.report(tid, "planner", "plan_ready", pr, complexity="complex")
+        self.claude.finish_turn(self.sid(tid, "planner"))
+
+    def test_questions_are_read_from_the_plan(self):
+        self.assertEqual(aiflow.plan_questions(ASKS), [
+            "Фон берётся из баннера или из обложки? Варианты: баннер, обложка, оба. Рекомендую обложку.",
+            "Настройка включена по умолчанию? Рекомендую: да."])
+        self.assertEqual(aiflow.plan_questions(PLAN), [])
+        self.assertEqual(aiflow.plan_questions(None), [])
+        self.assertEqual(aiflow.plan_questions("## Open questions\n\nNone.\n\n## Files\n- a.py"), [])
+        self.assertEqual(aiflow.plan_questions("## Open questions\n- none\n"), [])
+        self.assertEqual(aiflow.plan_questions("### open questions for the user\n1. Один?\n2) Два?\n"), ["Один?", "Два?"])
+        # список другого раздела вопросами не считается
+        self.assertEqual(aiflow.plan_questions("## Open questions\n## Files\n- a.py\n"), [])
+
+    def test_plan_ready_says_that_the_plan_cannot_be_approved(self):
+        self.with_questions()
+        text = next(e["text"] for e in self.tick() if e["kind"] == "plan_ready")
+        self.assertIn("вопросов к вам: 2", text)
+        self.assertIn("одобрить нельзя", text)
+        row = aiflow.build_state(self.store, self.claude.agents())["tasks"][0]
+        self.assertEqual(len(row["questions"]), 2)
+        self.assertIn("ответить на вопросы планировщика (2)", row["needs"])
+
+    def test_approval_with_open_questions_is_taken_back(self):
+        self.with_questions()
+        self.tick()
+        self.gh.add_label(3, "plan-approved")  # метку поставили в GitHub, мимо панели
+        events = self.tick()
+        self.assertEqual(self.state("a"), "plan_review")
+        self.assertNotIn("plan-approved", self.gh.labels(3))
+        self.assertFalse(self.task("a").get("plan_approved"))
+        text = next(e["text"] for e in events if e["kind"] == "plan_questions")
+        self.assertIn("план не одобрен", text)
+        self.assertIn("вопросов к вам: 2", text)
+        self.assertEqual([x for x in self.claude.launched if x["agent"] == "aiflow:worker"], [])
+
+    def test_plan_is_approved_after_the_answers_are_in_it(self):
+        self.with_questions()
+        self.tick()
+        self.gh.prs[3]["body"] = PLAN + "\n\n## Edge cases\n- фон из обложки (ответ пользователя)\n"
+        self.report("a", "planner", "plan_ready", 3, complexity="complex")
+        events = self.tick()
+        self.assertNotIn("plan_questions", self.task("a"))
+        self.assertNotIn("Вопросов к вам", next(e["text"] for e in events if e["kind"] == "plan_updated"))
+        self.gh.add_label(3, "plan-approved")
+        self.tick()
+        self.tick()
+        self.assertEqual(self.state("a"), "in_progress")
+
+    def test_command_and_panel_refuse_with_the_questions(self):
+        self.with_questions()
+        self.tick()
+        with self.assertRaises(aiflow.AiflowError) as cm:
+            aiflow.approve_plan(self.store, "a", self.gh)
+        self.assertIn("вопросы без ответа", str(cm.exception))
+        self.assertIn("1. Фон берётся из баннера", str(cm.exception))
+        self.assertNotIn("plan-approved", self.gh.labels(3))
+        self.gh.prs[3]["body"] = PLAN
+        self.assertEqual(aiflow.approve_plan(self.store, "a", self.gh), 3)
+        self.assertIn("plan-approved", self.gh.labels(3))
+
+    def test_notification_has_no_approve_button(self):
+        panel = {"url": "http://127.0.0.1:8765/", "project": "p", "token": "t", "repo_url": "", "prs": {"a": 3}}
+        ev = {"kind": "plan_ready", "task": "a", "text": "x"}
+        self.assertIn("Одобрить план", [a for a, _ in aiflow.toast_actions(panel, ev)])
+        labels = [a for a, _ in aiflow.toast_actions({**panel, "questions": {"a": 2}}, ev)]
+        self.assertNotIn("Одобрить план", labels)
+        self.assertIn("Открыть чат", labels)
+
+    def test_planner_is_told_where_to_put_the_questions(self):
+        text = (Path(aiflow.__file__).resolve().parent.parent / "prompts" / "planner-plan.md").read_text(encoding="utf-8")
+        self.assertIn("## Open questions", text)
+        self.assertIn("aiflow does not accept the approval of the plan", " ".join(text.split()))

@@ -134,6 +134,8 @@ button:disabled:hover { border-color: var(--rule); }
 .empty { padding: 28px 0; color: var(--muted); border-bottom: 1px solid var(--rule); }
 .empty code { color: var(--ink); }
 .wait-item .todo { margin-top: 4px; font-size: 13.5px; }
+.wait-item .questions { margin: 6px 0 2px; padding-left: 22px; font-size: 13.5px; max-width: 760px; }
+.wait-item .questions li { margin: 2px 0; }
 .ended-toggle { margin-top: 10px; padding: 4px 0; border: 0; background: none; color: var(--muted); font: inherit; font-size: 13px; cursor: pointer; }
 .ended-toggle:hover { color: inherit; }
 .ended-toggle .chev { display: inline-block; width: 1em; transition: transform .15s; }
@@ -589,15 +591,20 @@ function renderWaiting() {
   for (const p of last.projects) for (const t of p.tasks.filter(t => t.needs)) {
     const k = esc(p.key), id = esc(t.id), d = dis(p.key, t.id);
     const acts = [];
-    if (t.state === "plan_review") acts.push(`<button class="primary" data-act="approve" data-project="${k}" data-id="${id}"${d}>Одобрить план</button>`);
+    // план с открытыми вопросами планировщика не одобряется: вместо «Одобрить план» — вопросы и «Ответить»
+    const qs = t.state === "plan_review" ? (t.questions || []) : [];
+    const answers = qs.length && t.session && t.session.id;
+    if (t.state === "plan_review" && !qs.length) acts.push(`<button class="primary" data-act="approve" data-project="${k}" data-id="${id}"${d}>Одобрить план</button>`);
+    if (answers) acts.push(`<button class="primary" data-act="open_session" data-project="${k}" data-id="${id}" title="Откроет чат планировщика: ответьте там или напишите «реши сам»">Ответить</button>`);
     if (t.state === "needs_human") acts.push(`<button class="primary" data-act="retry" data-project="${k}" data-id="${id}"${d}>Повторить</button>`);
     if (t.asks_paths || /защищ|protected|allow-path/i.test(t.needs || "")) acts.push(`<button data-allow="${id}" data-project="${k}"${d}>Разрешить пути…</button>`);
     if (t.pr_url) acts.push(`<a href="${esc(t.pr_url)}" target="_blank" rel="noopener">PR #${esc(t.pr)}</a>`);
-    if (t.session && t.session.id) acts.push(`<button data-act="open_session" data-project="${k}" data-id="${id}">Открыть сессию</button>`);
+    if (t.session && t.session.id && !answers) acts.push(`<button data-act="open_session" data-project="${k}" data-id="${id}">Открыть сессию</button>`);
     acts.push(`<button class="danger" data-cancel="${id}" data-project="${k}"${d}>Снять</button>`);
     const proj = many() ? `<span class="proj">${esc(p.name)}</span> ` : "";
+    const asked = qs.length ? `<ol class="questions">${qs.map(q => `<li>${esc(q)}</li>`).join("")}</ol>` : "";
     items.push(`<div class="wait-item ${t.state === "needs_human" ? "fail" : ""}">
-      <div><div class="what">${proj}${id} <span class="why">— ${esc(t.title)}</span></div><div class="why">${esc(t.needs)}</div>${t.action ? `<div class="todo"><b>Что сделать:</b> ${esc(t.action)}</div>` : ""}${d ? `<div class="busy-note">Принято, ждёт прохода очереди…</div>` : ""}</div>
+      <div><div class="what">${proj}${id} <span class="why">— ${esc(t.title)}</span></div><div class="why">${esc(t.needs)}</div>${asked}${t.action ? `<div class="todo"><b>Что сделать:</b> ${esc(t.action)}</div>` : ""}${d ? `<div class="busy-note">Принято, ждёт прохода очереди…</div>` : ""}</div>
       <div class="acts">${acts.join("")}</div></div>`);
   }
   $("waiting").hidden = items.length === 0;

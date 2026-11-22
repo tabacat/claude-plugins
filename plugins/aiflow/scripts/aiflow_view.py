@@ -184,6 +184,9 @@ def build_state(store: Store, sessions: dict[str, dict] | None = None, repo_url:
             needs = None  # одобрено: ждём, пока планировщик закончит доработку
         elif st == "plan_review" and not t.get("plan_approved"):
             needs = "обсудить и одобрить план"
+            if t.get("plan_questions"):
+                needs = (f"ответить на вопросы планировщика ({len(t['plan_questions'])}): пока они открыты, "
+                         "план не одобрить")
             if t.get("split_into"):  # задачу разбили: одобряется план только её части
                 needs += f" первой части (всего частей: {len(t['split_into']) + 1}; остальные: {', '.join(t['split_into'])})"
             elif t.get("split_of"):
@@ -233,6 +236,8 @@ def build_state(store: Store, sessions: dict[str, dict] | None = None, repo_url:
             "amend_pending": sum(1 for a in t.get("amendments") or [] if not a.get("delivered_at")),
             # защищённые пути, которые задаче нужны и не разрешены: кнопка «Разрешить пути…» держится до разрешения
             "wants_paths": wanted_paths(t, review, cfg),
+            # открытые вопросы планировщика из плана: панель показывает их вместо кнопки «Одобрить план»
+            "questions": (t.get("plan_questions") or []) if st == "plan_review" else [],
             "asks_paths": bool(wanted_paths(t, review, cfg) or (t.get("path_asked") and st not in TERMINAL)
                                or (st == "needs_human" and PATH_ASK_RE.search(str(t.get("human_reason") or "")))),
         })

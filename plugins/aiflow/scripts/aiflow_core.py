@@ -205,6 +205,45 @@ def ci_text(ci: dict | None) -> str:
     return text + (f", упало {ci['failed']}" if ci.get("failed") else "")
 
 
+QUESTIONS_HEADING_RE = re.compile(r"^#{2,3}[ \t]+Open questions\b.*$", re.I | re.M)
+
+
+def plan_questions(body: str | None) -> list[str]:
+    """Открытые вопросы планировщика к пользователю: пункты списка в разделе «## Open questions» плана
+    (описание PR). Пока они есть, одобрение плана не принимается: иначе планировщик решил бы за пользователя.
+    Пункт с отметкой [x] закрыт; раздела нет или он пуст — вопросов нет."""
+    body = body or ""
+    m = QUESTIONS_HEADING_RE.search(body)
+    if not m:
+        return []
+    rest = body[m.end():]
+    nxt = re.search(r"^#{1,3}[ \t]", rest, re.M)
+    items: list[str] = []
+    cur: str | None = None
+    for line in (rest[:nxt.start()] if nxt else rest).splitlines():
+        item = re.match(r"^\s{0,3}(?:[-*+]|\d+[.)])\s+(.*)$", line)
+        if item:
+            if cur is not None:
+                items.append(cur)
+            cur = item.group(1).strip()
+        elif not line.strip():
+            if cur is not None:
+                items.append(cur)
+            cur = None
+        elif cur is not None:
+            cur += " " + line.strip()  # продолжение пункта на следующей строке
+    if cur is not None:
+        items.append(cur)
+    out = []
+    for it in items:
+        if re.match(r"^\[[xX]\]", it):
+            continue
+        it = re.sub(r"^\[\s?\]\s*", "", it).strip()
+        if it and it.lower().strip(" .—-") not in ("none", "нет", "n/a"):
+            out.append(it)
+    return out
+
+
 def short_reason(text: str, limit: int = 220) -> str:
     """Причина для панели и уведомлений: первая содержательная строка. Полный текст — в report.json."""
     line = next((x.strip() for x in str(text or "").splitlines() if x.strip()), "")
@@ -393,7 +432,7 @@ DEFAULT_CONFIG = {
 
 
 # события, которые ждут пользователя: системные уведомления и строки монитора при notify: important
-NOTIFY_KINDS = {"answered", "plan_ready", "plan_updated", "needs_input", "needs_human", "merged", "done", "amend_lost", "paused", "unpaused", "error", "batch_done", "cancelled"}
+NOTIFY_KINDS = {"answered", "plan_ready", "plan_updated", "needs_input", "needs_human", "merged", "done", "amend_lost", "paused", "unpaused", "error", "batch_done", "cancelled", "plan_questions"}
 # Снятие задачи при notify: important будит оркестратора (чтобы закрыть его вопрос по ней), но без системного уведомления.
 NO_TOAST_KINDS = {"cancelled"}
 

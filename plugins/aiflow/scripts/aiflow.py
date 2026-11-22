@@ -24,7 +24,7 @@ from aiflow_core import (
     GH_NET_ANY, GH_NET_SAFE, GH_RETRY_DELAYS, HERE, HISTORY_KEEP, HUMAN_CODES, HUMAN_CODE_WORDS, HUMAN_MARKER,
     IMPLEMENTING, LIMIT_HITS_MAX, LIMIT_LOG_TAIL, LIMIT_RE, MANUAL_PAUSES, MARKERS, MODEL_FIELDS, MODEL_NAME_RE,
     NOTIFY_KINDS, NO_TOAST_KINDS, NO_WINDOW, PATH_ASK_RE, PAUSE_LIFTS, PAUSE_NAMES, PLANNER_PLAN_MD, PLANNER_TALK_MD,
-    PLUGIN_ROOT, REVIEW_PAUSES, blocking_pauses, kept_pause_text, kept_pauses, queue_pauses,
+    PLUGIN_ROOT, REVIEW_PAUSES, blocking_pauses, kept_pause_text, kept_pauses, plan_questions, queue_pauses,
     REVIEW_ACTIONS, SIDE_STATES, STAGES, STAGE_LABEL, STATION, TALK_KINDS, TASK_ID_RE, TEMPLATES, TERMINAL, TickBusy,
     VERSION, WHAT_TO_DO, WORKER_MD, WORKER_STAGES, _BOOT, _plugin_version, after, age_minutes, aiflow_home,
     boot_time, by_complexity, check_model_field, ci_summary, ci_text, context_choice, gh_is_read, gh_with_retry,
@@ -691,13 +691,25 @@ def cmd_model(args, root: Path) -> int:
     return 0
 
 
-def cmd_approve(args, root: Path) -> int:
-    store = Store(root)
-    t = store.task(args.id)
+def approve_plan(store: Store, tid: str, gh=None) -> int:
+    """Одобрить план задачи: поставить метку на его PR. → номер PR. План с открытыми вопросами планировщика
+    не одобряется: метку очередь всё равно сняла бы, а так человек сразу видит, на что ответить."""
+    t = store.task(tid)
     if not t or not t.get("pr"):
-        raise AiflowError(f"у задачи {args.id} нет PR с планом")
-    GH(root).add_label(t["pr"], store.config()["labels"]["approved"])
-    print(f"План {args.id} одобрен (PR #{t['pr']}).")
+        raise AiflowError(f"у задачи {tid} нет PR с планом")
+    gh = gh or GH(store.root)
+    qs = plan_questions(gh.pr(t["pr"], "body").get("body"))
+    if qs:
+        raise AiflowError("план нельзя одобрить: у планировщика есть вопросы без ответа. Ответьте в PR #"
+                          f"{t['pr']} или в чате задачи (можно «реши сам»), и одобрите, когда он внесёт ответы в план:\n"
+                          + "\n".join(f"  {i}. {q}" for i, q in enumerate(qs, 1)))
+    gh.add_label(t["pr"], store.config()["labels"]["approved"])
+    return int(t["pr"])
+
+
+def cmd_approve(args, root: Path) -> int:
+    pr = approve_plan(Store(root), args.id)
+    print(f"План {args.id} одобрен (PR #{pr}).")
     return 0
 
 
@@ -785,7 +797,8 @@ def toast_actions(panel: dict | None, ev: dict | None) -> list[tuple[str, str]]:
     tail = f"={quote(tid, safe='')}&project={quote(str(panel.get('project') or ''), safe='')}"
     key = f"&k={quote(str(panel.get('token') or ''), safe='')}"
     out = []
-    if kind in ("plan_ready", "plan_updated") and panel.get("token"):
+    # план с открытыми вопросами не одобряется: кнопка одобрения в уведомлении только обманула бы
+    if kind in ("plan_ready", "plan_updated") and panel.get("token") and not (panel.get("questions") or {}).get(tid):
         out.append(("Одобрить план", f"{base}#approve{tail}{key}"))
     if kind == "needs_human" and panel.get("token"):
         out.append(("Повторить", f"{base}#retry{tail}{key}"))

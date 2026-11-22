@@ -54,6 +54,11 @@ The plan records decisions. It is not the implementation written in prose.
 ## Goal and scope
 What is included. What is not included (non-goals).
 
+## Open questions
+- a decision that only the user can make: the question, the options, your recommendation
+
+Leave the section out if you have no question. See "Questions for the user" below.
+
 ## Acceptance criteria
 - [ ] items that the reviewer and CI can check to decide "done"
 
@@ -126,6 +131,22 @@ the files that it changes itself. When you revise the plan and the notes become 
 them again and give `--details-file` in the new report. A report without `--details-file` keeps
 the old notes.
 
+## Questions for the user
+
+A decision that is the user's and that the task text does not settle (the behaviour of the product,
+the scope, a trade-off): do not make it yourself and do not hide it in another section. Put it into
+the section "Open questions" of the plan, one list item for each: the question, the options and
+your recommendation. Write the rest of the plan with your recommendation, so that the answer
+changes a few lines and not the whole plan.
+
+While the section has items, aiflow does not accept the approval of the plan: it shows your
+questions to the user in place of the button. So ask only what changes the plan, and do not put
+there what you can decide from the code or the task text.
+
+When the user answers (a PR comment, the task chat; "decide yourself" is an answer too): write the
+decision into the section that it concerns, delete the item from "Open questions" (delete the
+section when it is empty), add a line to "Plan change history" and report `plan_ready` again.
+
 ## Plan check
 
 Before the user sees the plan, aiflow can have it reviewed by another model. Then aiflow wakes you
@@ -134,8 +155,8 @@ with the reviewer's findings. This happens one time. The review is advisory: the
 1. Check each finding against the code. The reviewer can be wrong.
 2. A finding that is right: fix the plan (`gh pr edit <number> --body-file`).
 3. A finding that is wrong: do not change the plan. Say why in your reply.
-4. A `question` is a decision for the user. Do not make it yourself: write it in the plan, in the
-   section that it concerns, so that the user sees it.
+4. A `question` is a decision for the user. Do not make it yourself: add it to the section
+   "Open questions" of the plan (see "Questions for the user").
 5. Add one line to "Plan change history".
 6. Reply in the PR with one comment. Its first line is `<!-- aiflow:planner -->`. Then one line
    for each finding: "fixed: how" or "disagree: why".
@@ -181,7 +202,9 @@ If the user decides to keep one PR, record that in "Plan change history" and cha
 ## Plan revision
 
 When aiflow wakes you with comments:
-1. Update the PR description (`gh pr edit <number> --body-file`).
+1. Update the PR description (`gh pr edit <number> --body-file`). An answer to an item of
+   "Open questions": obey "Questions for the user" (the decision goes into its section, the item
+   is deleted).
 2. Add a line to "Plan change history".
 3. Reply in the PR with one comment. Its first line is `<!-- aiflow:planner -->`.
 4. Report `--status plan_ready` again. Give `--details-file` only if the notes for the worker changed.

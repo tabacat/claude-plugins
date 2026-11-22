@@ -15,7 +15,7 @@ from pathlib import Path
 from aiflow_core import (
     AMEND_MARKER, AiflowError, ENTRY, FINISHED, HISTORY_KEEP, HUMAN_CODES, HUMAN_MARKER, IMPLEMENTING, LIMIT_HITS_MAX,
     LIMIT_LOG_TAIL, LIMIT_RE, MANUAL_PAUSES, MARKERS, PATH_ASK_RE, PAUSE_LIFTS, REVIEW_ACTIONS, STAGE_LABEL, STATION,
-    TALK_KINDS, blocking_pauses, kept_pause_text, kept_pauses, queue_pauses,
+    TALK_KINDS, blocking_pauses, kept_pause_text, kept_pauses, plan_questions, queue_pauses,
     TERMINAL, WHAT_TO_DO, WORKER_STAGES, after, age_minutes, ci_summary, context_choice, inbox_dirs, is_direct,
     is_human_comment, iso, now, owner_alive, parse_iso, pid_alive, planner_choice, read_json, run, short_reason,
     visited_stations, worker_choice, write_json,
@@ -763,8 +763,8 @@ class Dispatcher:
                 if self.start_plan_check(t):
                     return
                 self.set_state(t, "plan_review", "обсуждение: договорились, план готов")
-                self.emit(t, "plan_ready", f"{t['id']}: обсуждение завершено, план готов — PR #{t['pr']}",
-                          key=f"plan:{rep['rid']}")
+                self.emit(t, "plan_ready", f"{t['id']}: обсуждение завершено, план готов — PR #{t['pr']}"
+                          + self.questions_note(t), key=f"plan:{rep['rid']}")
                 return
             if st == "answered":
                 t["answer"] = {"summary": rep.get("summary") or "", "details": rep.get("details") or "", "at": iso()}
@@ -880,8 +880,8 @@ class Dispatcher:
                 if self.start_plan_check(t):
                     return
                 self.set_state(t, "plan_review")
-                self.emit(t, "plan_ready", f"{t['id']}: план готов к обсуждению — PR #{t['pr']}",
-                          key=f"plan:{rep['rid']}")
+                self.emit(t, "plan_ready", f"{t['id']}: план готов к обсуждению — PR #{t['pr']}"
+                          + self.questions_note(t), key=f"plan:{rep['rid']}")
                 return
             if rep.get("status") in ("error", "blocked"):
                 return self.to_human(t, rep.get("summary") or "планировщик сообщил о проблеме", "asks")
@@ -951,8 +951,8 @@ class Dispatcher:
         pc.update(phase="done", note=note)
         pc.pop("pid", None)
         self.set_state(t, "plan_review", f"ревью плана: {note}")
-        self.emit(t, "plan_ready", f"{t['id']}: план готов к обсуждению — PR #{t['pr']}. Ревью плана: {note}",
-                  key=f"plan:check:{pc.get('started_at') or iso()}")
+        self.emit(t, "plan_ready", f"{t['id']}: план готов к обсуждению — PR #{t['pr']}. Ревью плана: {note}"
+                  + self.questions_note(t), key=f"plan:check:{pc.get('started_at') or iso()}")
 
     def adv_plan_check(self, t: dict) -> None:
         """Ревью плана до пользователя. queued → reviewing (ревьюер opencode) → answering (планировщик
@@ -1015,14 +1015,47 @@ class Dispatcher:
             return
         self.plan_checked(t, pc.get("note") or "завершено")
 
+    def read_questions(self, t: dict, pr: dict | None = None) -> list[str]:
+        """Открытые вопросы планировщика из плана (раздел «Open questions» описания PR). Запоминаются
+        в задаче: по ним панель показывает вопросы вместо кнопки одобрения."""
+        try:
+            body = (pr if pr is not None and "body" in pr else self.gh.pr(t["pr"], "body")).get("body") or ""
+        except AiflowError:
+            return t.get("plan_questions") or []  # GitHub не ответил: что знали, то и остаётся
+        qs = plan_questions(body)
+        if qs:
+            t["plan_questions"] = qs
+        else:
+            t.pop("plan_questions", None)
+        return qs
+
+    def questions_note(self, t: dict) -> str:
+        """Хвост сообщения «план готов»: с открытыми вопросами плана его не одобрить."""
+        qs = self.read_questions(t)
+        return (f". У планировщика вопросов к вам: {len(qs)}. Пока вы на них не ответили (в PR или в чате задачи), "
+                "план одобрить нельзя") if qs else ""
+
     def adv_plan_review(self, t: dict) -> None:
-        pr = self.gh.pr(t["pr"], "state,labels,comments")
+        pr = self.gh.pr(t["pr"], "state,labels,comments,body")
         if pr.get("state") in ("CLOSED", "MERGED"):
             self.set_state(t, "cancelled", "PR закрыт на стадии плана")
             self.emit(t, "cancelled", f"{t['id']}: PR с планом закрыт, задача снята", key="cancelled")
             return
         labels = {lb.get("name") for lb in pr.get("labels") or []}
-        if self.cfg["labels"]["approved"] in labels or t.get("plan_approved") or is_direct(t):
+        approved = self.cfg["labels"]["approved"] in labels or bool(t.get("plan_approved"))
+        qs = self.read_questions(t, pr)
+        if approved and qs and not is_direct(t):
+            # В плане открытые вопросы к пользователю. Принять одобрение — значит дать планировщику решить
+            # их самому: одобрение снимается, пользователю говорят почему.
+            if self.cfg["labels"]["approved"] in labels:
+                self.gh.remove_label(t["pr"], self.cfg["labels"]["approved"])
+            t["plan_approved"] = False
+            t.pop("approve_hold", None)
+            self.emit(t, "plan_questions", f"{t['id']}: план не одобрен — у планировщика вопросов к вам: {len(qs)}. "
+                      f"Ответьте в PR #{t['pr']} или в чате задачи; когда планировщик внесёт ответы в план, одобрите снова",
+                      key=f"questions:{iso()[:16]}")
+            approved = False
+        if approved or is_direct(t):
             # plan_approved и задача без плана в этой стадии — записи старой версии: то же «ждёт исполнителя»
             if not is_direct(t):
                 held = t.get("approve_hold")
@@ -1059,7 +1092,8 @@ class Dispatcher:
             if rep.get("complexity") in ("simple", "complex"):
                 t["complexity"] = rep["complexity"]
             self.save_notes(t, rep)
-            self.emit(t, "plan_updated", f"{t['id']}: план обновлён — PR #{t['pr']}", key=f"plan:{rep['rid']}")
+            self.emit(t, "plan_updated", f"{t['id']}: план обновлён — PR #{t['pr']}"
+                      + (f". Вопросов к вам осталось: {len(qs)}" if qs else ""), key=f"plan:{rep['rid']}")
         seen = parse_iso(t.get("plan_seen_at")) or now()
         fresh = [c for c in pr.get("comments") or []
                  if not any(m in (c.get("body") or "") for m in MARKERS)
