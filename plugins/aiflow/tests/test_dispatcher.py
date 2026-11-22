@@ -286,7 +286,35 @@ class ReviewQueue(ProjectCase):
         self.assertEqual(self.in_review(), ["a", "b"])
         self.assertEqual(self.store.queue()["review_locks"], ["a", "b"])
 
+    def test_prs_with_shared_files_are_reviewed_together(self):
+        # так было в жизни: PR 17 минут ждал, пока чужой PR с общими файлами пройдёт три раунда ревью, —
+        # а потом всё равно вливал базовую ветку и ждал CI
+        self.to_ready("a", 1, files=["src/a.py", "src/shared.py"], ready_minutes_ago=3)
+        self.to_ready("b", 2, files=["src/shared.py"], ready_minutes_ago=2)
+        self.tick()
+        self.assertEqual(self.in_review(), ["a", "b"])
+        self.assertNotIn("review_wait", self.task("b"))
+
+    def test_shared_files_do_not_lift_the_limit_of_reviews(self):
+        for n, tid in enumerate("abc", 1):
+            self.to_ready(tid, n, files=["src/shared.py"], ready_minutes_ago=5 - n)
+        self.tick()
+        self.assertEqual(self.in_review(), ["a", "b"])  # review_concurrency: 2
+        row = next(r for r in aiflow.build_state(self.store)["tasks"] if r["id"] == "c")
+        self.assertEqual(row["activity"], "в очереди на ревью")  # ждёт места, а не чужих файлов
+        self.gh.prs[1]["state"] = "MERGED"
+        self.tick()
+        self.assertEqual(self.in_review(), ["b", "c"])
+
+    def test_unknown_files_do_not_hold_a_review(self):
+        self.to_ready("a", 1, files=["a.py"], ready_minutes_ago=3)
+        self.to_ready("b", 2, files=["b.py"], ready_minutes_ago=2)
+        self.gh.files[2] = None
+        self.tick()
+        self.assertEqual(self.in_review(), ["a", "b"])
+
     def test_overlapping_prs_go_one_by_one(self):
+        self.set_config(review_shared_files="in_turn")
         self.to_ready("a", 1, files=["src/a.py", "src/shared.py"], ready_minutes_ago=3)
         self.to_ready("b", 2, files=["src/shared.py"], ready_minutes_ago=2)
         self.tick()
@@ -297,6 +325,7 @@ class ReviewQueue(ProjectCase):
         self.assertEqual(self.in_review(), ["b"])
 
     def test_unknown_files_mean_overlap(self):
+        self.set_config(review_shared_files="in_turn")
         self.to_ready("a", 1, files=["a.py"], ready_minutes_ago=3)
         self.to_ready("b", 2, files=["b.py"], ready_minutes_ago=2)
         self.gh.files[2] = None
@@ -311,7 +340,7 @@ class ReviewQueue(ProjectCase):
         self.assertEqual(self.in_review(), ["a"])
 
     def test_later_pr_does_not_jump_over_an_earlier_one_it_touches(self):
-        aiflow.write_json(self.root / ".aiflow" / "config.json", {"review_concurrency": 3})
+        aiflow.write_json(self.root / ".aiflow" / "config.json", {"review_concurrency": 3, "review_shared_files": "in_turn"})
         self.to_ready("a", 1, files=["a.py"], ready_minutes_ago=5)
         self.to_ready("b", 2, files=["a.py", "b.py"], ready_minutes_ago=4)  # ждёт a
         self.to_ready("c", 3, files=["b.py"], ready_minutes_ago=3)  # не задевает a, но задевает b
@@ -449,6 +478,7 @@ class InReview(ProjectCase):
         self.assertEqual(self.activity(), "исполнитель: слияние с базой, тесты или правки")
 
     def test_activity_for_failed_ci_and_for_the_queue(self):
+        self.set_config(review_shared_files="in_turn")
         self.to_ready("a", 1, files=["a.py"])
         self.to_ready("b", 2, files=["a.py"])
         self.gh.prs[1]["statusCheckRollup"] = [{"name": "backend", "conclusion": "FAILURE"}, {"context": "lint", "state": "SUCCESS"}]
@@ -591,6 +621,7 @@ class NeedsHuman(ProjectCase):
         self.patch("a", human_watch=None)
 
     def test_retry_with_a_working_session_goes_straight_back_to_review(self):
+        self.set_config(review_shared_files="in_turn")
         self.to_human_with_working_session()
         woken = len(self.claude.resumed)
         self.store.command({"cmd": "retry", "id": "a"})
@@ -603,6 +634,7 @@ class NeedsHuman(ProjectCase):
         self.assertEqual(self.state("b"), "ready")
 
     def test_retry_with_a_working_session_waits_when_review_is_taken(self):
+        self.set_config(review_shared_files="in_turn")
         self.to_human_with_working_session()
         self.to_ready("b", 2, files=["a.py"])
         self.tick()
@@ -613,6 +645,7 @@ class NeedsHuman(ProjectCase):
         self.assertEqual(self.store.queue()["review_locks"], ["b"])
 
     def test_panel_says_which_review_a_pr_with_shared_files_waits_for(self):
+        self.set_config(review_shared_files="in_turn")
         self.to_ready("a", 1, files=["a.py", "x.py"])
         self.tick()
         self.to_ready("b", 2, files=["a.py"])
@@ -3011,7 +3044,9 @@ class LongChecksInTheInstructions(unittest.TestCase):
                      "run only the test cases that you write or that failed",
                      "Select them by name with the filter of the test runner",
                      "one run for each set of edits, not one run for each failure",
-                     "Run the local checks before the push only if the merge had conflicts"):
+                     "Run the local checks before the push only if the merge had conflicts",
+                     # пока PR на ревью, мержатся другие, в том числе с общими файлами: база вливается вместе с правкой
+                     "Before each push in this turn, run `git fetch origin`"):
             self.assertIn(part, " ".join(text.split()))
 
 

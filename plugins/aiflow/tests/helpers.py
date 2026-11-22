@@ -147,6 +147,11 @@ class ProjectCase(unittest.TestCase):
 
     config: dict = {}
 
+    def set_config(self, **values) -> None:
+        """Поменять настройки проекта, не трогая остальные."""
+        path = self.root / ".aiflow" / "config.json"
+        aiflow.write_json(path, {**(aiflow.read_json(path, {}) or {}), **values})
+
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp(prefix="aiflow-test-"))
         self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)

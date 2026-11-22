@@ -125,6 +125,11 @@ and go directly to the table.
 | `approved` | Done. End your turn with one line |
 | `limit_reached`, `already_closed`, `no_ci`, `error` | Stop and end your turn. Give the open blocking findings and your opinion of the cause (the code, the plan, or a disagreement with the reviewer) |
 
+Before each push in this turn, run `git fetch origin`. If the base branch has commits that your
+branch does not have, merge it now by the rule of step 1, then push. Other PRs merge while yours
+is in review, also PRs that change the same files. The merge needs a branch that is not behind the
+base branch: a merge together with your fix saves a separate `merge_conflict` round and one more CI run.
+
 If a fix needs a protected path that the task does not allow, do not ask in the chat. Run
 `aiflow report <id> --role worker --status blocked --summary "protected path <glob>: <why it is necessary>"`
 and end your turn. The user then sees the cause and a button to allow the path, and aiflow wakes you.

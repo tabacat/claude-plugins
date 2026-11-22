@@ -1546,15 +1546,24 @@ class Dispatcher:
             t["files_cache"] = {"sha": sha, "files": sorted(files)}
         return files
 
+    def shared_files_in_turn(self) -> bool:
+        """PR с общими файлами ревьюятся по одному (review_shared_files: in_turn), а не одновременно."""
+        return self.cfg.get("review_shared_files") == "in_turn"
+
     def review_free(self, t: dict, locks: list[str], waiting: tuple = ()) -> bool:
-        """Можно ли взять PR на ревью сейчас. Свободно — да. Иначе — только если есть место
-        (review_concurrency) и у PR нет общих файлов ни с PR на ревью, ни с теми, кто ждёт в очереди
-        раньше него: такие PR не конфликтуют при мерже, а порядок очереди для остальных сохраняется."""
+        """Можно ли взять PR на ревью сейчас. Свободно — да. Иначе — если есть место (review_concurrency).
+        При review_shared_files: in_turn ещё и только если у PR нет общих файлов ни с PR на ревью, ни с теми,
+        кто ждёт в очереди раньше него: такие PR не конфликтуют при мерже, а порядок очереди сохраняется.
+        По умолчанию общие файлы ревью не держат. Так было в жизни: PR 17 минут ждал, пока чужой PR с общими
+        файлами пройдёт три раунда, — а потом всё равно вливал базовую ветку и ждал CI. Одновременное ревью
+        стоит того же слияния после мержа первого, но ревьюер к этому времени уже отработал."""
         others = [self.by_id[i] for i in locks if i in self.by_id and i != t["id"]] + list(waiting)
         if not others:
             return True
         if len(locks) >= max(1, int(self.cfg.get("review_concurrency") or 1)):
             return False
+        if not self.shared_files_in_turn():
+            return True
         mine = self.changed_files(t)
         if mine is None:
             return False  # не знаем файлов — считаем, что пересекаются
@@ -1566,7 +1575,7 @@ class Dispatcher:
 
     def review_blocker(self, t: dict, locks: list[str], waiting: tuple = ()) -> str | None:
         """Задача, из-за общих файлов с которой PR ждёт ревью, хотя место есть. Места нет — None."""
-        if len(locks) >= max(1, int(self.cfg.get("review_concurrency") or 1)):
+        if len(locks) >= max(1, int(self.cfg.get("review_concurrency") or 1)) or not self.shared_files_in_turn():
             return None
         mine = self.changed_files(t)
         for o in [self.by_id[i] for i in locks if i in self.by_id and i != t["id"]] + list(waiting):
@@ -1576,7 +1585,8 @@ class Dispatcher:
         return None
 
     def schedule_reviews(self, tasks: list[dict], by_id: dict[str, dict]) -> None:
-        """Очередь ревью: по порядку готовности; сразу несколько — только PR без общих файлов."""
+        """Очередь ревью: по порядку готовности, до review_concurrency сразу (при review_shared_files:
+        in_turn одновременно — только PR без общих файлов)."""
         locks = self.q["review_locks"] = [i for i in self.q.get("review_locks") or []
                                           if (by_id.get(i) or {}).get("state") == "in_review"]
         limit = max(1, int(self.cfg.get("review_concurrency") or 1))
