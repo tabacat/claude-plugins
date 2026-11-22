@@ -3241,3 +3241,60 @@ class AmendmentNotInThePlanYet(ProjectCase):
         self.claude.sessions[self.sid("a", "planner")]["state"] = "failed"
         row = aiflow.build_state(self.store, self.claude.agents())["tasks"][0]
         self.assertIn("не попало в план", row["needs"])
+
+
+class RetryAfterTheReviewLimit(ProjectCase):
+    """Так было в жизни: пять раундов из пяти, задача у человека, он жмёт «Повторить» — ревью считает те же пять
+    раундов, и через минуту задача снова у человека. Кнопка ничего не давала."""
+
+    def to_limit(self, review: dict) -> None:
+        self.to_ready("a", 1, files=["a.py"])
+        self.tick()
+        aiflow.write_json(self.root / ".aiflow" / "a" / "review.json", {"at": aiflow.iso(), "pr": 1, **review})
+        self.report("a", "worker", "limit_reached", 1, summary=review["message"])
+        self.tick()
+        self.assertEqual(self.state("a"), "needs_human")
+
+    def retry(self) -> list[dict]:
+        self.store.command({"cmd": "retry", "id": "a"})
+        return self.tick()
+
+    def test_retry_gives_more_review_rounds(self):
+        self.to_limit({"status": "limit_reached", "rounds_done": 5, "max_rounds": 5, "message": "лимит раундов исчерпан"})
+        events = self.retry()
+        self.assertEqual(self.task("a")["extra_rounds"], 2)  # retry_rounds: ещё два раунда — шестой и седьмой
+        self.assertIn("повтор даёт ещё 2", " ".join(e["text"] for e in events))
+        row = aiflow.build_state(self.store, self.claude.agents())["tasks"][0]
+        self.assertEqual(row["max_rounds"], 7)
+
+    def test_second_retry_before_a_round_gives_nothing_more(self):
+        self.to_limit({"status": "limit_reached", "rounds_done": 5, "max_rounds": 5, "message": "лимит раундов исчерпан"})
+        self.retry()
+        self.patch("a", state="needs_human", history=self.task("a")["history"])
+        self.retry()
+        self.assertEqual(self.task("a")["extra_rounds"], 2)
+
+    def test_retry_after_the_added_rounds_gives_two_more(self):
+        self.to_limit({"status": "limit_reached", "rounds_done": 7, "max_rounds": 7, "message": "лимит раундов исчерпан"})
+        self.patch("a", extra_rounds=2)
+        self.retry()
+        self.assertEqual(self.task("a")["extra_rounds"], 4)
+
+    def test_retry_after_red_ci_starts_the_count_again(self):
+        streak = self.root / ".aiflow" / "a" / "review_state.json"
+        self.to_limit({"status": "limit_reached", "failed": ["frontend"], "message": "CI красный 5 раз подряд"})
+        aiflow.write_json(streak, {"status": "ci_failed", "key": "", "n": 6})
+        self.retry()
+        self.assertFalse(streak.exists())
+        self.assertNotIn("extra_rounds", self.task("a"))
+
+    def test_retry_for_another_reason_gives_no_rounds(self):
+        self.to_ready("a", 1, files=["a.py"])
+        self.tick()
+        aiflow.write_json(self.root / ".aiflow" / "a" / "review.json", {"at": aiflow.iso(), "pr": 1, "status": "error", "message": "x"})
+        self.patch("a", review_retried=True)
+        self.report("a", "worker", "error", 1, summary="сбой ревьюера")
+        self.tick()
+        self.assertEqual(self.state("a"), "needs_human")
+        self.retry()
+        self.assertNotIn("extra_rounds", self.task("a"))

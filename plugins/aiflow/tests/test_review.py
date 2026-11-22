@@ -393,6 +393,16 @@ class ReviewMain(ProjectCase):
         self.r.pr["state"] = "MERGED"
         self.assertEqual(self.run_review()["status"], "already_closed")
 
+    def test_rounds_the_human_added_lift_the_limit(self):
+        self.r.reviews = [{"id": i, "state": "COMMENTED", "body": review.REVIEW_MARKER, "submitted_at": "2026-01-01T00:00:00Z"}
+                          for i in range(5)]
+        self.assertEqual(self.run_review()["status"], "limit_reached")
+        self.assertEqual(self.reviewer_calls, [])
+        self.patch("a", extra_rounds=2)  # человек нажал «Повторить»
+        res = self.run_review()
+        self.assertEqual((res["status"], res["round"], res["max_rounds"]), ("approved", 6, 7))
+        self.assertEqual(len(self.reviewer_calls), 1)
+
     # ---- раунды после первого идут в сессии прошлого раунда
 
     def second_round(self, session: str | None = "ses_round1", commit: str = "c0ffee1") -> list[dict]:

@@ -223,7 +223,7 @@ def build_state(store: Store, sessions: dict[str, dict] | None = None, repo_url:
             "stage": stage, "skipped": skipped,
             "complexity": t.get("complexity"), "pr": pr,
             "pr_url": f"{repo_url}/pull/{pr}" if pr and repo_url else None,
-            "rounds": review.get("round"), "max_rounds": cfg["max_rounds"],
+            "rounds": review.get("round"), "max_rounds": int(cfg["max_rounds"]) + int(t.get("extra_rounds") or 0),
             "allowed_paths": t.get("allowed_protected_paths") or [],
             "tokens": task_tokens(t), "usage": usage, "cost": round(cost, 4), "session": cur, "needs": needs,
             "action": t.get("human_action") if st == "needs_human" else None,
@@ -235,7 +235,7 @@ def build_state(store: Store, sessions: dict[str, dict] | None = None, repo_url:
                               + ": план будет готов после этого") if st == "plan_review" and unplanned_amendments(t)
                         else "ревью начнётся, когда базовая ветка позеленеет" if st == "ready" and q.get("review_hold")
                         and not q.get("paused") and blocking_pauses(q.get("pauses"), t)
-                        else review_activity(store, t, cur.get("state"), int(cfg["max_rounds"])),
+                        else review_activity(store, t, cur.get("state"), int(cfg["max_rounds"]) + int(t.get("extra_rounds") or 0)),
             "waits_for": waits_for,
             "ci": t.get("ci") if st in ("ready", "in_review") else None,
             "models": {f: t[f] for f in MODEL_FIELDS if t.get(f)},

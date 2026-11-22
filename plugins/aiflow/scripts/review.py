@@ -1238,7 +1238,8 @@ def main(argv: list[str] | None = None) -> int:
     store = aiflow.Store(root)
     cfg = store.config()
     CTX["task"] = task = find_task(root, args.pr)
-    max_rounds = int(cfg["max_rounds"])
+    # extra_rounds — раунды, которые человек дал кнопкой «Повторить» после исчерпанного лимита
+    max_rounds = int(cfg["max_rounds"]) + int((task or {}).get("extra_rounds") or 0)
 
     gh, oc = shutil.which("gh"), shutil.which("opencode")
     if not gh or not oc:

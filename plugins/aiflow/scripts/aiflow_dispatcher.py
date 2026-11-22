@@ -1378,8 +1378,27 @@ class Dispatcher:
                   key=f"continued:{iso()}")
         return True
 
+    def lift_review_limit(self, t: dict) -> None:
+        """Повтор после исчерпанного лимита ревью. Так было в жизни: «Повторить» запускал ревью, оно считало те же
+        пять раундов из пяти и через минуту возвращало задачу человеку — кнопка ничего не давала. Теперь повтор
+        после лимита раундов даёт ещё retry_rounds раундов сверх уже прошедших, а после красного CI подряд
+        (max_ci_fixes) начинает счёт заново."""
+        rv = self.store.review(t["id"]) or {}
+        if rv.get("status") != "limit_reached":
+            return
+        if rv.get("rounds_done") is None:
+            (self.store.runs / t["id"] / "review_state.json").unlink(missing_ok=True)
+            return
+        more = max(1, int(self.cfg.get("retry_rounds") or 2))
+        extra = int(rv["rounds_done"]) + more - int(self.cfg["max_rounds"])
+        if extra > int(t.get("extra_rounds") or 0):
+            t["extra_rounds"] = extra
+            self.emit(t, "retry", f"{t['id']}: лимит раундов ревью был исчерпан — повтор даёт ещё {more}",
+                      key=f"retry_rounds:{extra}")
+
     def do_retry(self, t: dict) -> None:
         t["retry_requested"] = False
+        self.lift_review_limit(t)
         # Всё, что сессия сообщила до этого момента, человек уже видел. Иначе отчёт об ошибке, записанный,
         # пока задача ждала человека, сработал бы как новый и сразу вернул её в «нужен человек».
         stale = self.store.report(t["id"])
