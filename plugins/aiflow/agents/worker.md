@@ -78,6 +78,16 @@ what the planner found (files, locations, how to check). Do not repeat that sear
      plan again (`gh pr view <number>`) and `git status`, then continue.
 4. Run the build, the linter, the type check and the tests. Show only the failures. Do not put
    full logs into the context. Tests check behaviour, not the implementation.
+   - A check that runs longer than a minute: run it one time and keep its full output in a file
+     (`<command> > "$CLAUDE_JOB_DIR/tmp/check.log" 2>&1`; if the project's check script writes its
+     own log files, use those). Then read the file with Grep or Read as many times as necessary.
+     Do not run the check again to see another part of the same output: each run costs the same
+     minutes again. Run it again only after you changed the code.
+   - While you correct a failure, run only the test or the project that failed. Run the full
+     check one more time at the end, after the last edit.
+   - A check that fails without a relation to your change (the environment has no database or
+     service) does not pass on a second run. Do not repeat it: name it in "Checks" and let CI
+     run it.
 5. Add two sections to the PR description, below the plan. Do not change the plan.
    - "Decisions": what you selected and why, what you rejected, what you intentionally did not do.
    - "Checks": which commands you ran and their results.
@@ -93,16 +103,19 @@ you only when your work is necessary. The message then gives the status and the 
 `review.json` with the details. In that case, skip step 1 (merge of the base branch) unless the status needs it,
 and go directly to the table.
 
-1. `git fetch origin`, `git merge origin/<base branch>`, resolve the conflicts, run the tests,
-   `git push`. Do not rebase: a rebase needs a force push, and the session is not permitted
-   to force-push. The PR is squash-merged, thus merge commits in the branch are not a problem.
+1. `git fetch origin`, `git merge origin/<base branch>`, resolve the conflicts, `git push`.
+   Run the local checks before the push only if the merge had conflicts. A merge without
+   conflicts goes directly to the push: CI checks the merged code in any case, and a local run
+   only adds the same minutes one more time. Do not rebase: a rebase needs a force push, and the
+   session is not permitted to force-push. The PR is squash-merged, thus merge commits in the
+   branch are not a problem.
 2. Run `aiflow review --pr <number>`. Act on the field `status`:
 
 | status | what to do |
 | --- | --- |
 | `ci_failed` | Read `failed` and `logs`. Fix, run the tests, push, run `aiflow review` again. This does not use a review round |
 | `changes_requested` | Fix all findings, `blocking` and `nit`, and the threads in `open_threads` (the reviewer did not accept your last reply: see `reason`). If you disagree, do not fix; explain why. Run the tests, commit, push. Reply to each finding. A finding with a `comment_id`: `aiflow reply --pr <number> --comment-id <id> --body-file <file>`. The other findings: one comment, `gh pr comment <number> --body-file <file>`, first line `<!-- ai-review-reply -->`. Reply format: "fixed: how" or "disagree: why". Run `aiflow review` again. The reviewer answers each thread with "Accepted" (and closes it) or "Not accepted" |
-| `merge_conflict` | A conflict, or the base branch moved ahead. `git fetch origin`, `git merge origin/<base branch>`, resolve, run the tests, `git push`, run `aiflow review` again. If the changes stay the same, there is no second review: only CI and the merge |
+| `merge_conflict` | A conflict, or the base branch moved ahead. `git fetch origin`, `git merge origin/<base branch>`, resolve (run the local checks only if there were conflicts), `git push`, run `aiflow review` again. If the changes stay the same, there is no second review: only CI and the merge |
 | `paused` | The queue is paused. The review and the merge wait. End your turn with one line and change nothing. aiflow wakes you |
 | `human_input` | Do what the human comments ask. Reply with a comment whose first line is `<!-- ai-review-reply -->`. Run `aiflow review` again |
 | `approved` | Done. End your turn with one line |

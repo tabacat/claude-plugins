@@ -2997,3 +2997,16 @@ class WorktreeSetup(ProjectCase):
         with contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual(aiflow.cmd_setup_worktree(argparse.Namespace(id="a", dir=str(wt)), self.root), 0)
         self.assertEqual(aiflow.read_json(self.root / ".aiflow" / "a" / "setup.json")["status"], "done")
+
+
+class LongChecksInTheInstructions(unittest.TestCase):
+    """На настоящей задаче исполнитель семь раз запустил четырёхминутную проверку, из них четыре — чтобы
+    посмотреть другую часть того же вывода: полчаса из часа с небольшим. Правила об этом — в инструкции."""
+
+    def test_worker_is_told_to_run_a_long_check_once(self):
+        text = (Path(aiflow.__file__).resolve().parent.parent / "agents" / "worker.md").read_text(encoding="utf-8")
+        for part in ("run it one time and keep its full output in a file",
+                     "Do not run the check again to see another part of the same output",
+                     "run only the test or the project that failed",
+                     "Run the local checks before the push only if the merge had conflicts"):
+            self.assertIn(part, " ".join(text.split()))

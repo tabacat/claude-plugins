@@ -129,7 +129,9 @@ You become the worker for this task. In the worker instructions, read the sectio
    `aiflow report <id> --role planner --status self_execute --pr <number> --summary "<what you do, one line>"`
    Without this report, the user sees the task in "planning" and sees no PR while you do the work.
    Skip the branch and the PR only for an operational task that does not change the repository.
-1. Edit files with the Edit and Write tools. Run the necessary checks. Save tokens: each tool call
+1. Edit files with the Edit and Write tools. Run the necessary checks. Run a check that takes
+   longer than a minute one time, keep its full output in a file and read the file: do not run it
+   again to see another part of the same output. Save tokens: each tool call
    pays for the full context again, and output tokens cost the most.
    - Read a file that you will change one time, in full, with the Read tool. Do not read it in
      pieces with `sed -n`, `head` or `grep`, one call at a time.
