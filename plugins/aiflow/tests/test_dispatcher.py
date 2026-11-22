@@ -3007,7 +3007,10 @@ class LongChecksInTheInstructions(unittest.TestCase):
         text = (Path(aiflow.__file__).resolve().parent.parent / "agents" / "worker.md").read_text(encoding="utf-8")
         for part in ("run it one time and keep its full output in a file",
                      "Do not run the check again to see another part of the same output",
-                     "run only the test or the project that failed",
+                     # файл тестов шёл по 1,5–4 минуты и был запущен семь раз: при починке — только упавшие случаи
+                     "run only the test cases that you write or that failed",
+                     "Select them by name with the filter of the test runner",
+                     "one run for each set of edits, not one run for each failure",
                      "Run the local checks before the push only if the merge had conflicts"):
             self.assertIn(part, " ".join(text.split()))
 
