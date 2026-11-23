@@ -1,0 +1,20 @@
+#!/usr/bin/env sh
+# Хук aiflow (PreToolUse, Bash): основная сессия задачи не ищет по дереву кода сама (scripts/search_guard.py).
+# Срабатывает на каждую команду Bash во всех сессиях, поэтому без сессий задач (папка guard пуста)
+# выходит сразу, не запуская Python.
+GUARD="${AIFLOW_HOME:-$HOME/.aiflow}/guard"
+[ -d "$GUARD" ] && [ -n "$(ls -A "$GUARD" 2>/dev/null)" ] || { cat >/dev/null; exit 0; }
+export PYTHONUTF8=1
+DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+# Сессия Claude держит в PATH ту версию плагина, с которой стартовала. Чтобы обновление доходило и до
+# уже работающих сессий, берём самую новую версию из установленных рядом (…/aiflow/<версия>/).
+SCRIPTS="$DIR/../scripts"
+NEWEST=$(ls -d "$DIR"/../../[0-9]*.[0-9]*.[0-9]*/scripts 2>/dev/null | sort -V | tail -n 1)
+[ -n "$NEWEST" ] && [ -f "$NEWEST/search_guard.py" ] && SCRIPTS="$NEWEST"
+for p in python3 python py; do
+  if command -v "$p" >/dev/null 2>&1 && "$p" -c 'import sys; sys.exit(0 if sys.version_info >= (3, 9) else 1)' >/dev/null 2>&1; then
+    exec "$p" "$SCRIPTS/search_guard.py"
+  fi
+done
+cat >/dev/null
+exit 0

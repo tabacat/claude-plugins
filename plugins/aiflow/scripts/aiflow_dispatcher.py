@@ -19,7 +19,7 @@ from aiflow_core import (
     unplanned_amendments,
     TERMINAL, WHAT_TO_DO, WORKER_STAGES, after, age_minutes, ci_summary, context_choice, inbox_dirs, is_direct,
     is_human_comment, iso, now, owner_alive, parse_iso, pid_alive, planner_choice, read_json, run, short_reason,
-    step_finder, visited_stations, worker_choice, write_json,
+    aiflow_home, step_finder, visited_stations, worker_choice, write_json,
 )
 from aiflow_store import Store, normalize_task, sync_queue
 from aiflow_tools import Claude, GH
@@ -28,7 +28,7 @@ from aiflow_prompts import (
     base_fix_text,
     RESUME_FINISH, STAGE_ROLE, amend_prompt, ask_prompt, ci_fix_prompt, dep_task, direct_prompt, discuss_prompt,
     launch_amendments, mark_delivered, merge_workflows, plan_check_prompt, planner_prompt, resume_prompt,
-    review_prompt, review_result_prompt, revise_prompt, split_dep, worker_prompt,
+    review_prompt, review_result_prompt, revise_prompt, split_dep, worker_prompt, explorer_mode,
 )
 
 
@@ -484,6 +484,7 @@ class Dispatcher:
             # которая чинит ветку, не держит и она.
             self.schedule(tasks, reviewable=[t for t in tasks if not blocking_pauses(pauses, t)])
         self.collect_usage(tasks)
+        self.sync_search_guard(tasks)
         collect_coordinator_usage(self.store)
         self.check_batch_done(tasks)
         self.store.save_queue(self.q)
@@ -1712,6 +1713,34 @@ class Dispatcher:
                 self.to_human(t, f"ревью: {status}, а исполнителя не удалось разбудить", "session")
             return True
         return False  # итоговые статусы пришли отчётом — их разберёт обычная ветка
+
+    def sync_search_guard(self, tasks: list[dict]) -> None:
+        """Список сессий задач для хука поиска (scripts/search_guard.py): ~/.aiflow/guard/<id разговора>.json.
+        Хук срабатывает во всех сессиях Claude Code на машине и по этому списку узнаёт основную сессию задачи
+        aiflow — только ей он отклоняет поиск символа по дереву кода. Файлы законченных задач и выключенной
+        настройки (search_guard: false) убираются."""
+        folder = aiflow_home() / "guard"
+        mine = str(self.store.root)
+        want: dict[str, dict] = {}
+        if self.cfg.get("search_guard", True):
+            for t in tasks:
+                if t.get("state") in TERMINAL:
+                    continue
+                for role in ("planner", "worker"):
+                    sid = self.session_uuid(self.cur(t, role))
+                    if sid and re.fullmatch(r"[0-9A-Za-z-]{8,64}", sid):
+                        want[sid] = {"project": mine, "task": t["id"], "role": role, "explorer": explorer_mode(self.cfg)}
+        try:
+            have = {p.stem: read_json(p, {}) or {} for p in folder.glob("*.json")} if folder.is_dir() else {}
+            for sid, info in have.items():
+                if info.get("project") == mine and sid not in want:
+                    (folder / f"{sid}.json").unlink(missing_ok=True)
+            for sid, info in want.items():
+                if have.get(sid) != info:
+                    folder.mkdir(parents=True, exist_ok=True)
+                    write_json(folder / f"{sid}.json", info)
+        except OSError:
+            pass  # список — подсказка хуку: без него работа идёт как раньше
 
     def collect_usage(self, tasks: list[dict]) -> None:
         for t in tasks:

@@ -31,16 +31,24 @@ SEARCH_HEAD = (
     "sed or cat through Bash. Their full output stays in your context and you pay for it in each later request. ")
 
 
+def guard_note(cfg: dict) -> str:
+    """Сессии сказано заранее, что поиск символа по дереву будет отклонён: иначе первый отказ — сюрприз."""
+    if not cfg.get("search_guard", True):
+        return ""
+    return (" aiflow refuses a search for a symbol over a directory or the whole tree in this session (git grep, "
+            "grep -r, rg, the Grep tool): the refusal names what still works.")
+
+
 def search_rule(cfg: dict) -> str:
     """Правило поиска по коду для первого сообщения сессии: одной строкой, с примером вопроса.
     Без него сессия ищет своим grep и sed, и весь вывод оседает в её контексте. В режиме explorer: project
     средства aiflow не названы: чем искать, решают CLAUDE.md и агенты проекта, и две инструкции спорили бы."""
     if explorer_mode(cfg) == "project":
         return SEARCH_HEAD + ("Send such a question the way the project CLAUDE.md says: to the subagent or the tool "
-                              "that it names (several questions in parallel).")
+                              "that it names (several questions in parallel)." + guard_note(cfg))
     return SEARCH_HEAD + ("Send such a question to the aiflow:explorer subagent (several in parallel). For one symbol "
                           "you can use the LSP tool when it is available for the language (if it is deferred, load "
-                          "it through ToolSearch).")
+                          "it through ToolSearch)." + guard_note(cfg))
 
 
 def with_search_rule(prompt: str, cfg: dict) -> str:

@@ -1,0 +1,182 @@
+"""Хук поиска: основная сессия задачи не ищет символ по дереву кода сама (scripts/search_guard.py)."""
+from __future__ import annotations
+
+import io
+import json
+import sys
+import unittest
+from unittest import mock
+
+from helpers import ProjectCase, aiflow
+
+import search_guard
+
+WT = "C:/repo/.claude/worktrees/a"
+
+
+class WhatIsRefused(unittest.TestCase):
+    """Команды взяты из настоящих сессий исполнителя."""
+
+    def refused(self, command: str) -> bool:
+        return search_guard.offending("Bash", {"command": command}) is not None
+
+    def test_symbol_over_a_directory_or_the_tree_is_refused(self):
+        for command in (
+            r"git grep -n 'class EntryLink\b' -- src/Shizuka.Data/Entities",
+            r"git grep -n 'class SourceChallengeException\|class UpstreamException' -- src/Shizuka.Contracts",
+            "git grep -n IImageShrinker -- src/Shizuka.Contracts",
+            "git grep -n IImageShrinker",                                  # без путей — весь репозиторий
+            "git grep -n 'Task<SourceResponse>' -- src/Shizuka.Sources.Abstractions",
+            r"git grep -ln 'ExtensionTypes\.' -- tests",
+            "grep -n 'SourceImageDto(' -r src/Shizuka.Contracts",
+            r"grep -rn 'syncChapters\|getBrowseItem' hooks/",
+            r"grep -rn 'export function \(isVisible\|visible\|seesEntry\|hiddenFrom\)' .",
+            "grep -rn 'function BrowseCard' browse",
+            "cd frontend; grep -rn changeLanguage --include=*.ts --include=*.tsx ..",
+            "rg -n useArcsPanel frontend/app/src",
+            f"cd {WT} && git -C . grep -n berserkCh1En -- frontend/packages/api-client/src/mocks",
+            "sed -n 1,20p a.cs; git grep -n 'class Forged' -- tests | head -3",   # вторая команда строки
+        ):
+            with self.subTest(command):
+                self.assertTrue(self.refused(command))
+
+    def test_literal_strings_are_searched_as_before(self):
+        # правила проекта разрешают git grep для строки: сообщения, маршрута, ключа настройки
+        for command in (
+            r"""git grep -n '"/api/v1\|\$"/api/v1\|"api/v1/' -- 'src/Shizuka.Services.*' | head -5""",
+            r"""grep -rn "name: 'Основное'\|'Основное…'" --include=*.tsx ..""",
+            r"git grep -n 'Релизы\|Основное\|Изменить' -- docs/screens",
+            r"grep -rn 'entry/:id' handlers/",
+            "git grep -n 'no checks reported' -- src",
+            "git grep -n recommendation -- docs",
+        ):
+            with self.subTest(command):
+                self.assertFalse(self.refused(command))
+
+    def test_named_files_logs_and_filters_are_not_a_tree_search(self):
+        for command in (
+            r"git grep -n 'ExtensionTypes\.' -- tests/Shizuka.Services.Sources.Tests/ExtensionIndexTests.cs | head -5",
+            "git grep -n GetBrowseImage -- src/Shizuka.Api/Controllers/BrowseController.cs src/Shizuka.Api/Program.cs",
+            "grep -n MarkingShrinker tests/Shizuka.Api.Tests/Fakes.cs",            # не рекурсивный
+            "sed -n 100,140p src/Shizuka.Services.Sources/SourceBrowser.cs",
+            "cat src/Shizuka.Data/Entities/EntryLink.cs",
+            "dotnet build 2>&1 | grep -n EntryLink",                               # фильтр вывода
+            'grep -rn EntryLink "$CLAUDE_JOB_DIR/tmp"',
+            "grep -rn EntryLink /tmp/shizuka-check",
+            "git log --oneline -5; git status --short",
+            "git grep -n IImageShrinker -- src  # explore failed: the subagent returned nothing",
+        ):
+            with self.subTest(command):
+                self.assertFalse(self.refused(command))
+
+    def test_heredoc_body_and_broken_quotes_do_not_trip_the_guard(self):
+        script = "python - <<'EOF'\nimport re\ns = 'git grep -n IImageShrinker -- src'\nEOF\ngit status"
+        self.assertFalse(self.refused(script))
+        self.assertFalse(self.refused("git grep -n 'IImageShrinker -- src"))  # строка не разобралась: пропускаем
+
+    def test_grep_tool_is_judged_the_same_way(self):
+        deny = search_guard.offending
+        self.assertIsNotNone(deny("Grep", {"pattern": "berserkCh1En", "path": f"{WT}/frontend/packages"}))
+        self.assertIsNotNone(deny("Grep", {"pattern": r"MarkingShrinker\(|new MarkingShrinker"}))
+        self.assertIsNone(deny("Grep", {"pattern": "berserkCh1En", "path": f"{WT}/frontend/app/src/mocks/data.ts"}))
+        self.assertIsNone(deny("Grep", {"pattern": "takes the whole series", "path": f"{WT}/frontend"}))
+        self.assertIsNone(deny("Read", {"file_path": "a.cs"}))
+
+    def test_what_looks_like_a_symbol(self):
+        for pattern in ("IImageShrinker", "getBrowseItem", "class Forged", "export function setMockSession",
+                        r"BrowseItem\b", "SourceImageDto(", "snake_case_name", "Task<SourceResponse>"):
+            self.assertTrue(search_guard.symbol_like(pattern), pattern)
+        for pattern in ("/api/v1", "no checks reported", "recommendation", "TODO", "Основное", "read-only", "x"):
+            self.assertFalse(search_guard.symbol_like(pattern), pattern)
+
+
+class Hook(ProjectCase):
+    SID = "0f3c9a52-1111-4222-8333-444455556666"
+
+    def run_hook(self, **data) -> dict | None:
+        payload = {"session_id": self.SID, "hook_event_name": "PreToolUse", "tool_name": "Bash",
+                   "tool_input": {"command": "git grep -n IImageShrinker -- src"}, **data}
+        out = io.BytesIO()
+        with mock.patch.object(sys, "stdin", io.StringIO(json.dumps(payload))), \
+                mock.patch.object(sys, "stdout", mock.Mock(buffer=out)):
+            self.assertEqual(search_guard.main(), 0)
+        return json.loads(out.getvalue().decode("utf-8")) if out.getvalue() else None
+
+    def guard(self, explorer: str = "project") -> None:
+        aiflow.write_json(self.tmp / "home" / "guard" / f"{self.SID}.json",
+                          {"project": str(self.root), "task": "a", "role": "worker", "explorer": explorer})
+
+    def test_main_session_of_a_task_is_refused_and_told_where_to_ask(self):
+        self.guard()
+        out = self.run_hook()["hookSpecificOutput"]
+        self.assertEqual((out["hookEventName"], out["permissionDecision"]), ("PreToolUse", "deny"))
+        why = out["permissionDecisionReason"]
+        self.assertIn("git grep -n IImageShrinker -- src", why)
+        self.assertIn("the subagent that the project CLAUDE.md names for code search", why)
+        self.assertIn("# explore failed: <why>", why)
+        self.assertIn("a literal string", why)
+
+    def test_plugin_explorer_is_named_when_the_project_has_none(self):
+        self.guard(explorer="aiflow")
+        self.assertIn("aiflow:explorer", self.run_hook()["hookSpecificOutput"]["permissionDecisionReason"])
+
+    def test_subagent_searches_as_it_likes(self):
+        self.guard()
+        self.assertIsNone(self.run_hook(agent_id="agent-1", agent_type="Explore"))
+
+    def test_session_that_is_not_a_task_is_left_alone(self):
+        self.assertIsNone(self.run_hook())  # сессии нет в списке: обычная сессия пользователя
+        self.guard()
+        self.assertIsNone(self.run_hook(session_id="another-session-0000"))
+
+    def test_other_commands_pass(self):
+        self.guard()
+        self.assertIsNone(self.run_hook(tool_input={"command": "git status --short"}))
+        self.assertIsNone(self.run_hook(tool_name="Read", tool_input={"file_path": "a.cs"}))
+
+
+class GuardList(ProjectCase):
+    """Очередь ведёт список сессий задач, по которому хук отличает их от прочих сессий на машине."""
+
+    def files(self) -> dict[str, dict]:
+        folder = self.tmp / "home" / "guard"
+        return {p.stem: aiflow.read_json(p) for p in folder.glob("*.json")} if folder.is_dir() else {}
+
+    def start(self) -> str:
+        self.add("a")
+        self.tick()
+        t = self.task("a")
+        t["sessions"]["planner"][0]["session_id"] = "uuid-planner-0001"
+        self.store.save_task(t)
+        self.tick()
+        return "uuid-planner-0001"
+
+    def test_session_of_a_running_task_is_listed(self):
+        sid = self.start()
+        self.assertEqual(self.files(), {sid: {"project": str(self.root), "task": "a", "role": "planner", "explorer": "aiflow"}})
+
+    def test_finished_task_leaves_the_list(self):
+        self.start()
+        self.patch("a", state="merged")
+        self.tick()
+        self.assertEqual(self.files(), {})
+
+    def test_setting_turns_the_guard_off(self):
+        self.start()
+        self.set_config(search_guard=False)
+        self.tick()
+        self.assertEqual(self.files(), {})
+        self.assertNotIn("aiflow refuses", aiflow.search_rule(self.store.config()))
+        self.assertIn("aiflow refuses a search for a symbol", aiflow.search_rule({}))
+
+    def test_other_projects_sessions_are_not_touched(self):
+        other = self.tmp / "home" / "guard" / "uuid-of-another-project.json"
+        aiflow.write_json(other, {"project": "D:/elsewhere", "task": "x", "role": "worker", "explorer": "aiflow"})
+        self.start()
+        self.patch("a", state="merged")
+        self.tick()
+        self.assertEqual(list(self.files()), ["uuid-of-another-project"])
+
+
+if __name__ == "__main__":
+    unittest.main()

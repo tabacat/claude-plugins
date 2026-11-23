@@ -1535,11 +1535,17 @@ class SearchRule(ProjectCase):
         self.assertEqual(aiflow.explorer_mode({"explorer": "PROJECT"}), "project")
         self.assertEqual(aiflow.explorer_mode({}), "aiflow")
 
-    def test_agent_files_do_not_hardcode_the_explorer_and_no_search_hook_is_left(self):
+    def test_agent_files_do_not_hardcode_the_explorer(self):
         for rel in ("agents/planner.md", "agents/worker.md", "prompts/planner-talk.md"):
             self.assertNotIn("aiflow:explorer", (aiflow.PLUGIN_ROOT / rel).read_text(encoding="utf-8"), rel)
+
+    def test_search_hook_is_the_guard_of_task_sessions(self):
+        # прежний хук (любой текстовый поиск, во всех сессиях) убрали; нынешний — scripts/search_guard.py
         hooks = json.loads((aiflow.PLUGIN_ROOT / "hooks" / "hooks.json").read_text(encoding="utf-8"))["hooks"]
-        self.assertNotIn("PreToolUse", hooks)
+        (entry,) = hooks["PreToolUse"]
+        self.assertEqual(entry["matcher"], "Bash|Grep")
+        self.assertIn("aiflow-guard", entry["hooks"][0]["command"])
+        self.assertTrue((aiflow.PLUGIN_ROOT / "bin" / "aiflow-guard").is_file())
 
     def test_launched_session_gets_no_rule_in_project_mode(self):
         aiflow.write_json(self.root / ".aiflow" / "config.json", {"explorer": "project"})
