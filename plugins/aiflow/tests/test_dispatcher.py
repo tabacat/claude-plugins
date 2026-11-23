@@ -3301,3 +3301,74 @@ class RetryAfterTheReviewLimit(ProjectCase):
         self.assertEqual(self.state("a"), "needs_human")
         self.retry()
         self.assertNotIn("extra_rounds", self.task("a"))
+
+
+class ModelCycles(ProjectCase):
+    """Цикл модели — один раз весь контекст ушёл на сервер и вернулся ответ. По числу циклов видно, где задача
+    тратит время: сессия в 150 циклов идёт долго, даже если токенов немного."""
+
+    def transcript(self, session_id: str, replies: list[tuple[str, str]], subagent: str | None = None) -> None:
+        d = self.tmp / "claude" / "projects" / "p"
+        path = d / session_id / "subagents" / f"{subagent}.jsonl" if subagent else d / f"{session_id}.jsonl"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        lines = []
+        for mid, model in replies:
+            msg = {"type": "assistant", "message": {"id": mid, "model": model, "usage": {"input_tokens": 10, "output_tokens": 5}}}
+            lines += [json.dumps(msg)] * 2  # один ответ пишется в журнал по записи на каждый блок: цикл всё равно один
+        path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+    def first_session(self) -> str:
+        """Полный id разговора первой сессии планировщика (в жизни его даёт claude agents)."""
+        t = self.task("a")
+        t["sessions"]["planner"][0]["session_id"] = "uuid-first"
+        self.store.save_task(t)
+        return "uuid-first"
+
+    def test_cycles_are_counted_by_session_subagents_and_reviewer(self):
+        self.add("a")
+        self.tick()
+        planner = self.first_session()
+        self.transcript(planner, [("m1", "claude-opus-5-5"), ("m2", "claude-opus-5-5"), ("m3", "claude-opus-5-5")])
+        self.transcript(planner, [("s1", "claude-haiku-5-5"), ("s2", "claude-haiku-5-5")], subagent="agent-1")
+        aiflow.write_json(self.root / ".aiflow" / "a" / "reviewer.json", {"runs": [
+            {"session": "ses_1", "round": 1, "pr": 1, "model": "m/deepseek", "steps": 40, "input": 1, "output": 1},
+            {"session": "ses_1", "round": 2, "pr": 1, "model": "m/deepseek", "steps": 7, "input": 1, "output": 1}]})
+        self.tick()
+        t = self.task("a")
+        self.assertEqual((t["usage"][planner]["cycles"], t["usage"][planner]["sub_cycles"]), (3, 2))
+        self.assertEqual(aiflow.task_cycles(t), {"planner": 3, "reviewer": 47, "subagents": 2})
+        row = aiflow.build_state(self.store, self.claude.agents())["tasks"][0]
+        self.assertEqual(row["cycles"], {"planner": 3, "reviewer": 47, "subagents": 2})
+        self.assertEqual({m: u["cycles"] for m, u in row["usage"].items()},
+                         {"claude-opus-5-5": 3, "claude-haiku-5-5": 2, "m/deepseek": 47})  # столбец «Циклы» по моделям
+
+    def test_resumed_session_does_not_count_the_copied_history_again(self):
+        self.add("a")
+        self.tick()
+        first = self.first_session()
+        t = self.task("a")
+        t["sessions"]["planner"].append({"id": "p2", "name": "planner: a", "started_at": aiflow.iso(), "session_id": "uuid-second"})
+        self.store.save_task(t)
+        self.transcript(first, [("m1", "claude-opus-5-5"), ("m2", "claude-opus-5-5")])
+        self.transcript("uuid-second", [("m1", "claude-opus-5-5"), ("m2", "claude-opus-5-5"), ("m3", "claude-opus-5-5")])
+        self.tick()
+        self.assertEqual(aiflow.task_cycles(self.task("a")), {"planner": 3})
+
+    def test_task_from_an_older_version_has_no_cycles(self):
+        self.add("a", state="merged", usage={"uuid": {"role": "worker", "model": "claude-sonnet-5-5", "input": 5, "output": 5,
+                                                      "cache_read": 0, "cache_write": 0, "models": {}}})
+        row = aiflow.build_state(self.store)["tasks"][0]
+        self.assertEqual(row["cycles"], {})
+
+    def test_stats_give_cycles_of_a_finished_task_by_role(self):
+        for tid, n in (("a", 100), ("b", 200), ("c", 300)):
+            self.add(tid, state="merged", usage={"u": {"role": "worker", "cycles": n, "sub_cycles": 10, "models": {}},
+                                                 "reviewer": {"role": "reviewer", "cycles": 50, "models": {}}})
+        self.add("d", usage={"u": {"role": "worker", "cycles": 9000, "models": {}}})  # не закончена: в медиану не входит
+        stats = aiflow.build_stats(self.store)
+        self.assertEqual([(c["role"], c["median"], c["tasks"]) for c in stats["cycles"]],
+                         [("worker", 200, 3), ("reviewer", 50, 3), ("subagents", 10, 3)])
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            aiflow.print_stats("x", stats)
+        self.assertIn("Циклов модели на выполненную задачу (медиана): исполнитель — 200, ревьюер — 50, сабагенты — 10", buf.getvalue())

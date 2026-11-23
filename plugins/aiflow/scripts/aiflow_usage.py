@@ -146,13 +146,19 @@ def add_usage(into: dict[str, dict], models: dict[str, dict]) -> dict[str, dict]
         if "cache_write_1h" not in u:
             # запись старой версии, без разбивки по сроку: Claude Code пишет кэш на час — считаем по этой цене
             m["cache_write_1h"] += int(u.get("cache_write") or 0)
+        if u.get("cycles"):
+            m["cycles"] = m.get("cycles", 0) + int(u["cycles"])
     return into
 
 
 def transcript_usage(session_id: str, seen: set[str] | None = None) -> dict | None:
     """Расход сессии по моделям, вместе с её сабагентами (explorer, researcher и т. п.).
     seen — id сообщений, уже посчитанных в других сессиях задачи: возобновлённая через
-    --resume сессия копирует историю предыдущей, и без этого её расход считался бы дважды."""
+    --resume сессия копирует историю предыдущей, и без этого её расход считался бы дважды.
+    cycles — циклы модели: сколько раз весь контекст сессии ушёл на сервер и вернулся ответ (текст или вызовы
+    инструментов). Каждый ответ — одно сообщение с расходом. Время сессии — это число циклов, умноженное на
+    время ответа модели, плюс работа инструментов: по циклам видно, где задача его тратит. cycles — у самой
+    сессии, sub_cycles — у её сабагентов; у каждой модели в models — свои."""
     base = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude")
     files = glob.glob(str(base / "projects" / "*" / f"{session_id}.jsonl"))
     if not files:
@@ -177,12 +183,15 @@ def transcript_usage(session_id: str, seen: set[str] | None = None) -> dict | No
             m["cache_read"] += int(u.get("cache_read_input_tokens") or 0)
             m["cache_write"] += int(u.get("cache_creation_input_tokens") or 0)
             m["cache_write_1h"] += int((u.get("cache_creation") or {}).get("ephemeral_1h_input_tokens") or 0)
+            m["cycles"] = m.get("cycles", 0) + 1
         add_usage(models, fu)
         if i == 0:
             main = fu
     tot = {k: sum(u[k] for u in models.values()) for k in TOKEN_KINDS}
     model = max(main, key=lambda m: main[m]["output"], default="")
-    return {**tot, "model": model, "models": models}
+    cycles = sum(u.get("cycles", 0) for u in main.values())
+    return {**tot, "model": model, "models": models, "cycles": cycles,
+            "sub_cycles": sum(u.get("cycles", 0) for u in models.values()) - cycles}
 
 
 def transcript_age_minutes(session_id: str | None) -> float | None:
@@ -213,9 +222,11 @@ def reviewer_usage(store: "Store", tid: str) -> dict | None:
         for k in ("input", "output", "cache_read", "cache_write"):
             m[k] += int(run.get(k) or 0)
         m["reported_cost"] += float(run.get("cost") or 0)
+        m["cycles"] = m.get("cycles", 0) + int(run.get("steps") or 0)  # шаг opencode — тот же цикл модели
     if not models:
         return None
-    return {"role": "reviewer", "model": max(models, key=lambda k: models[k]["output"]), "models": models}
+    return {"role": "reviewer", "model": max(models, key=lambda k: models[k]["output"]), "models": models,
+            "cycles": sum(m.get("cycles", 0) for m in models.values())}
 
 
 def task_usage(t: dict) -> dict[str, dict]:
@@ -277,6 +288,21 @@ def coordinator_state(store: "Store", prices: dict) -> dict:
 def done_note(t: dict) -> str | None:
     """Итог задачи, законченной без PR: строка отчёта, с которой она перешла в done."""
     return next((h.get("note") for h in reversed(t.get("history") or []) if h.get("to") == "done" and h.get("note")), None)
+
+
+CYCLE_ROLES = {"planner": "планировщик", "worker": "исполнитель", "reviewer": "ревьюер", "subagents": "сабагенты"}
+
+
+def task_cycles(t: dict) -> dict[str, int]:
+    """Циклы модели задачи по ролям (ключи CYCLE_ROLES): сколько раз контекст уходил на сервер. Пусто — расход
+    задачи записан версией, которая циклы не считала."""
+    out: dict[str, int] = {}
+    for u in (t.get("usage") or {}).values():
+        role = u.get("role") if u.get("role") in CYCLE_ROLES else "worker"
+        for key, n in ((role, u.get("cycles")), ("subagents", u.get("sub_cycles"))):
+            if n:
+                out[key] = out.get(key, 0) + int(n)
+    return {k: out[k] for k in CYCLE_ROLES if k in out}
 
 
 def task_tokens(t: dict) -> int:

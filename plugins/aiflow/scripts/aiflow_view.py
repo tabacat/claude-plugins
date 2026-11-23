@@ -13,7 +13,8 @@ from aiflow_core import (
 )
 from aiflow_store import FileLock, Store
 from aiflow_usage import (
-    add_usage, coordinator_state, done_note, price_table, priced, reviewer_runs, task_tokens, task_usage,
+    CYCLE_ROLES, add_usage, coordinator_state, done_note, price_table, priced, reviewer_runs, task_cycles, task_tokens,
+    task_usage,
 )
 from aiflow_prompts import waiting_deps
 
@@ -225,7 +226,7 @@ def build_state(store: Store, sessions: dict[str, dict] | None = None, repo_url:
             "pr_url": f"{repo_url}/pull/{pr}" if pr and repo_url else None,
             "rounds": review.get("round"), "max_rounds": int(cfg["max_rounds"]) + int(t.get("extra_rounds") or 0),
             "allowed_paths": t.get("allowed_protected_paths") or [],
-            "tokens": task_tokens(t), "usage": usage, "cost": round(cost, 4), "session": cur, "needs": needs,
+            "tokens": task_tokens(t), "cycles": task_cycles(t), "usage": usage, "cost": round(cost, 4), "session": cur, "needs": needs,
             "action": t.get("human_action") if st == "needs_human" else None,
             "activity": ("планировщик делает сам, PR появится по готовности"
                          + (f". Что делает: {t['route_note']}" if t.get("route_note") else "")) if doing_self
@@ -306,14 +307,15 @@ def print_status(state: dict) -> None:
     if not state["tasks"]:
         print("Задач нет. Добавьте их через /aiflow:intake.")
         return
-    rows = [("задача", "состояние", "PR", "раунды", "токены", "цена", "создана", "обновлена", "сессия")]
+    rows = [("задача", "состояние", "PR", "раунды", "токены", "циклы", "цена", "создана", "обновлена", "сессия")]
     for t in state["tasks"]:
         s = t["session"]
         rows.append((t["id"], t["label"] + (" 🔒" if t["review_lock"] else "")
                      + (f" · {t['activity']}" if t.get("activity") and t["state"] == "in_review" else ""),
                      f"#{t['pr']}" if t["pr"] else "—",
                      f"{t['rounds']}/{t['max_rounds']}" if t["rounds"] else "—",
-                     fmt_tokens(t["tokens"]), f"${t['cost']:.2f}" if t.get("cost") else "—",
+                     fmt_tokens(t["tokens"]), str(sum((t.get("cycles") or {}).values()) or "—"),
+                     f"${t['cost']:.2f}" if t.get("cost") else "—",
                      fmt_when(t.get("created_at")), fmt_when(t.get("updated_at")),
                      f"{s.get('role')} {s.get('id')} {s.get('state') or ''}".strip() if s else "—"))
     widths = [max(len(str(r[i])) for r in rows) for i in range(len(rows[0]))]
@@ -396,6 +398,7 @@ def build_stats(store: Store, days: int = STATS_DAYS, tasks: list[dict] | None =
     prices = price_table()
     codes: dict[str, int] = {}
     asked, rounds, lead, costs = 0, {}, [], []
+    cycles: dict[str, list[int]] = {}
     stages: dict[str, list[float]] = {}
     for t in picked:
         to_human = [h for h in t.get("history") or [] if h.get("to") == "needs_human"]
@@ -418,6 +421,8 @@ def build_stats(store: Store, days: int = STATS_DAYS, tasks: list[dict] | None =
         cost = priced(task_usage(t), prices)[1]
         if cost:
             costs.append(cost)
+        for role, n in task_cycles(t).items():
+            cycles.setdefault(role, []).append(n)
     reviewed = sum(rounds.values())
 
     def r1(x: float | None) -> float | None:
@@ -439,6 +444,9 @@ def build_stats(store: Store, days: int = STATS_DAYS, tasks: list[dict] | None =
                    for st in STATS_STAGES if stages.get(st)],
         "cost": {"total": round(sum(costs), 2), "median": None if not costs else round(median(costs) or 0.0, 2),
                  "tasks": len(costs)},
+        # циклы модели на выполненную задачу, по ролям: где задача тратит время
+        "cycles": [{"role": role, "label": label, "tasks": len(cycles[role]), "median": round(median(cycles[role]) or 0)}
+                   for role, label in CYCLE_ROLES.items() if cycles.get(role)],
     }
 
 
@@ -472,3 +480,6 @@ def print_stats(name: str, s: dict) -> None:
             print(f"  {fmt_hours(st['median']):>8}  {st['label']} ({st['tasks']})")
     if s["cost"]["tasks"]:
         print(f"Цена выполненной задачи по тарифам API: медиана ${s['cost']['median']:.2f}, всего ${s['cost']['total']:.2f}")
+    if s.get("cycles"):
+        print("Циклов модели на выполненную задачу (медиана): "
+              + ", ".join(f"{c['label']} — {c['median']}" for c in s["cycles"]))

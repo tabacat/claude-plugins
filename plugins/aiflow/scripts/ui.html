@@ -229,10 +229,10 @@ button:disabled:hover { border-color: var(--rule); }
 <section id="usage" hidden>
   <h2>Расход токенов</h2>
   <div class="wrap"><table>
-    <thead><tr><th>Проект, задача</th><th>Модель</th><th>Вход</th><th>Выход</th><th>Кэш: чтение</th><th>Кэш: запись</th><th>Цена</th></tr></thead>
+    <thead><tr><th>Проект, задача</th><th>Модель</th><th title="Сколько раз весь контекст ушёл на сервер и вернулся ответ">Циклы</th><th>Вход</th><th>Выход</th><th>Кэш: чтение</th><th>Кэш: запись</th><th>Цена</th></tr></thead>
     <tbody id="usagebody"></tbody>
   </table></div>
-  <div class="note">Учитываются сессии задачи и их сабагенты; ревьюер opencode сюда не входит. «Токены» на доске — вход + выход + запись в кэш. Цена — оценка по тарифам API Anthropic с учётом модели и кэша (чтение из кэша дешевле входа, запись дороже): на подписке вы платите не за токены. Свои тарифы — <code>prices</code> в <code>~/.aiflow/config.json</code>.<span id="unpriced"></span></div>
+  <div class="note">Учитываются сессии задачи и их сабагенты; ревьюер opencode сюда не входит. «Циклы» — сколько раз модель получила весь контекст сессии и ответила (текстом или вызовами инструментов); у ревьюера это шаги opencode. У задач, законченных до версии 0.2.124, циклов нет. «Токены» на доске — вход + выход + запись в кэш. Цена — оценка по тарифам API Anthropic с учётом модели и кэша (чтение из кэша дешевле входа, запись дороже): на подписке вы платите не за токены. Свои тарифы — <code>prices</code> в <code>~/.aiflow/config.json</code>.<span id="unpriced"></span></div>
 </section>
 
 <section id="stats" hidden>
@@ -452,11 +452,21 @@ function toggleUsage(key) {
 }
 
 const USAGE_KEYS = ["input", "output", "cache_read", "cache_write"];
-function usageCells(u) { return USAGE_KEYS.map(k => `<td>${num(u[k])}</td>`).join(""); }
+function usageCells(u) { return `<td>${u.cycles ? num(u.cycles) : "—"}</td>` + USAGE_KEYS.map(k => `<td>${num(u[k])}</td>`).join(""); }
 function usageSum(models) {
-  const s = { input: 0, output: 0, cache_read: 0, cache_write: 0 };
-  for (const u of Object.values(models || {})) for (const k of USAGE_KEYS) s[k] += u[k] || 0;
+  const s = { input: 0, output: 0, cache_read: 0, cache_write: 0, cycles: 0 };
+  for (const u of Object.values(models || {})) {
+    for (const k of USAGE_KEYS) s[k] += u[k] || 0;
+    s.cycles += u.cycles || 0;
+  }
   return s;
+}
+// циклы модели задачи: число для доски и разбивка по ролям для подсказки
+const CYCLE_ROLES = { planner: "планировщик", worker: "исполнитель", reviewer: "ревьюер", subagents: "сабагенты" };
+function cyclesTotal(t) { return Object.values(t.cycles || {}).reduce((a, b) => a + b, 0); }
+function cyclesTitle(t) {
+  return "Циклы модели — сколько раз весь контекст ушёл на сервер и вернулся ответ: "
+    + Object.entries(t.cycles || {}).map(([k, n]) => `${CYCLE_ROLES[k] || k} ${n}`).join(", ");
 }
 function byOutput(models) { return Object.entries(models || {}).sort((a, b) => b[1].output - a[1].output); }
 // строки по моделям: первая несёт подпись, цена каждой модели своя
@@ -523,8 +533,9 @@ function renderUsage() {
     grand += p.cost || 0;
     (p.unpriced || []).forEach(m => unpriced.add(m));
     for (const [m, u] of Object.entries(p.usage || {})) {
-      const s = total[m] ||= { input: 0, output: 0, cache_read: 0, cache_write: 0, cost: 0 };
+      const s = total[m] ||= { input: 0, output: 0, cache_read: 0, cache_write: 0, cycles: 0, cost: 0 };
       for (const k of USAGE_KEYS) s[k] += u[k] || 0;
+      s.cycles += u.cycles || 0;
       s.cost = u.cost == null || s.cost == null ? null : s.cost + u.cost;
     }
     // строка проекта: итог по всем моделям, по клику сворачивает задачи
@@ -567,6 +578,7 @@ function renderStats() {
       + Object.entries(r.by_round).map(([k, n]) => `${k} — ${n}`).join(", ")]);
     if (s.hours.tasks) sum.push([hours(s.hours.median), `от постановки до готовности (90% задач — до ${hours(s.hours.p90)})`]);
     if (s.cost.tasks) sum.push([money(s.cost.median), `цена выполненной задачи, всего ${money(s.cost.total)}`]);
+    if ((s.cycles || []).length) cols.push(`<div><h4>Циклов модели на выполненную задачу</h4>${statRows(s.cycles.map(c => [c.median, esc(c.label)]))}</div>`);
     if (sum.length) cols.push(`<div><h4>Ревью, срок, цена</h4>${statRows(sum)}</div>`);
     blocks.push(`<div class="st">${many() ? `<h3>${esc(p.name)}</h3>` : ""}`
       + `<p>Задач: ${s.tasks} — выполнено ${s.finished}, снято ${s.cancelled}, идут ${s.active}</p>`
@@ -658,7 +670,7 @@ function renderBoard(p) {
     const cancel = isClosed(t) ? (rev ? `<div class="acts-row">${rev}</div>` : "")
       : `<div class="acts-row">${rev}${t.asks_paths ? `<button class="link" data-allow="${id}" data-project="${k}" title="Задаче нужен защищённый путь${t.wants_paths && t.wants_paths.length ? ": " + esc(t.wants_paths.join(", ")) : ""}">Разрешить пути…</button> · ` : ""}${["new", "planning", "plan_check", "plan_review", "approved", "discussing", "needs_human"].includes(t.state) ? `<button class="link" data-after="${id}" data-project="${k}" title="Начать задачу после другой${t.depends_on && t.depends_on.length ? ". Сейчас ждёт: " + esc(t.depends_on.join(", ")) : ""}">После…</button> · ` : ""}<button class="link" data-amend="${id}" data-project="${k}" title="Добавить правку к идущей задаче">Дополнить${t.amend_pending ? " (" + esc(t.amend_pending) + " ждёт)" : ""}</button> `
       + `<button class="link danger" data-cancel="${id}" data-project="${k}" title="Остановить сессии задачи и закрыть её PR"${dis(p.key, t.id)}>Снять</button></div>`;
-    html += `<div class="meta"><div class="num">${pr}${rounds ? ", " + rounds : ""}</div><div class="line2 num">${t.tokens ? tokens(t.tokens) + " токенов" + (t.cost ? " · " + money(t.cost) : "") : "—"}</div>${cancel}</div>`;
+    html += `<div class="meta"><div class="num">${pr}${rounds ? ", " + rounds : ""}</div><div class="line2 num">${t.tokens ? tokens(t.tokens) + " токенов" + (t.cost ? " · " + money(t.cost) : "") : "—"}</div>${cyclesTotal(t) ? `<div class="line2 num" title="${esc(cyclesTitle(t))}">циклов: ${num(cyclesTotal(t))}</div>` : ""}${cancel}</div>`;
     return html;
   };
   html += active.map(row).join("");
