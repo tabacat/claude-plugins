@@ -217,6 +217,13 @@ class Dispatcher:
                 return
         self.to_human(t, reason, "silent")
 
+    def forget_answered_wait(self, t: dict) -> None:
+        """Записанный вопрос сессии (waits) снимается, когда она снова работает: ей ответили. Иначе, закончив
+        потом ход, она снова показала бы в панели старый вопрос."""
+        w = t.get("waits")
+        if w and (self.sessions.get(w.get("sid")) or {}).get("state") == "working":
+            t.pop("waits", None)
+
     def blocked(self, t: dict, role: str, e: dict) -> None:
         """Сессия ждёт ответа: сказать человеку всегда; заодно проверить, не лимит ли это."""
         w = (self.sess(e) or {}).get("waitingFor") or "ответ"
@@ -473,6 +480,7 @@ class Dispatcher:
                 self.fill_session_ids(t)
                 self.resolve_launching(t)
                 self.setup_worktree(t)
+                self.forget_answered_wait(t)
                 self.advance(t)
             except AiflowError as e:
                 self.store.log(t["id"], {"error": str(e)})

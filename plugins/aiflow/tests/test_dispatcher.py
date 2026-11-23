@@ -1031,6 +1031,33 @@ class RateLimit(ProjectCase):
         events = self.tick()
         self.assertIn("needs_input", self.kinds(events))
 
+    def test_session_that_only_ended_its_turn_is_not_shown_as_waiting(self):
+        # так было в жизни: планировщик отчитался о плане, его сессия стала «blocked», и до прохода очереди,
+        # который разобрал отчёт, в «Ждут вас» на несколько секунд появлялось «сессия ждёт ответа (вопрос)»
+        sid = self.start()
+        row = aiflow.build_state(self.store, {sid: {"state": "blocked"}})["tasks"][0]
+        self.assertIsNone(row["needs"])
+        # отчёта нет, сессия стоит: проход очереди записывает её вопрос — теперь задача ждёт пользователя
+        self.claude.sessions[sid]["state"] = "blocked"
+        self.claude.log_text = "Which of the two layouts do you want?"
+        with mock.patch.object(aiflow_dispatcher, "last_words", return_value="Which of the two layouts do you want?"):
+            events = self.tick()
+        self.assertIn("needs_input", self.kinds(events))
+        row = aiflow.build_state(self.store, self.claude.agents())["tasks"][0]
+        self.assertEqual(row["needs"], "сессия ждёт ответа: Which of the two layouts do you want?")
+
+    def test_answered_question_is_not_shown_again_when_the_session_ends_its_next_turn(self):
+        sid = self.start()
+        self.claude.sessions[sid]["state"] = "blocked"
+        with mock.patch.object(aiflow_dispatcher, "last_words", return_value="Which layout?"):
+            self.tick()
+        self.assertEqual(self.task("a")["waits"]["text"], "Which layout?")
+        self.claude.sessions[sid]["state"] = "working"  # пользователь ответил, сессия пошла дальше
+        self.tick()
+        self.assertNotIn("waits", self.task("a"))
+        row = aiflow.build_state(self.store, {sid: {"state": "blocked"}})["tasks"][0]
+        self.assertIsNone(row["needs"])  # закончила следующий ход: старый вопрос не возвращается
+
     def test_blocked_session_of_a_finished_task_does_not_wait_for_the_user(self):
         sid = self.start()
         live = {sid: {"state": "blocked", "waitingFor": "ответ"}}

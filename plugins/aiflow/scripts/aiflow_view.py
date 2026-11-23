@@ -211,11 +211,16 @@ def build_state(store: Store, sessions: dict[str, dict] | None = None, repo_url:
             # у задачи в очереди сессия осталась от прошлой попытки (планировщик остановился, задача ждёт
             # зависимость): её вопрос уже никого не ждёт, как и у завершённой задачи
             # у завершённой задачи сессия хранится, но её вопрос уже никого не ждёт
-            said = (t.get("waits") or {}).get("text") if (t.get("waits") or {}).get("sid") == cur.get("id") else ""
-            needs = f"сессия ждёт ответа: {said}" if said else f"сессия ждёт ответа ({cur.get('waiting') or 'вопрос'})"
-            if (st == "plan_check" and not said and not cur.get("waiting")
-                    and (t.get("plan_check") or {}).get("phase") != "answering"):
-                needs = None  # планировщик закончил ход и ждёт ревьюера, а не пользователя
+            # «blocked» у сессии — это и настоящий вопрос, и просто конец хода: сессия отчиталась и стоит, пока
+            # очередь не разберёт отчёт. Так «сессия ждёт ответа (вопрос)» мелькало в «Ждут вас» на несколько
+            # секунд после каждого плана. Ждёт ли сессия человека, известно в трёх случаях: Claude Code назвал,
+            # чего она ждёт (waitingFor: разрешение, вопрос); очередь на своём проходе увидела, что отчёта нет,
+            # и записала её вопрос (waits); планировщик отвечает на замечания ревью плана и остановился.
+            recorded = t.get("waits") if (t.get("waits") or {}).get("sid") == cur.get("id") else None
+            said = (recorded or {}).get("text") or ""
+            answering = st == "plan_check" and (t.get("plan_check") or {}).get("phase") == "answering"
+            if recorded is not None or cur.get("waiting") or answering:
+                needs = f"сессия ждёт ответа: {said}" if said else f"сессия ждёт ответа ({cur.get('waiting') or 'вопрос'})"
         doing_self = st == "planning" and t.get("route") == "self"
         stage, skipped = board_position(t, bool(pr))
         out.append({
