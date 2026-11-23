@@ -13,8 +13,8 @@ from aiflow_core import (
 )
 from aiflow_store import FileLock, Store
 from aiflow_usage import (
-    CYCLE_ROLES, add_usage, coordinator_state, done_note, price_table, priced, reviewer_runs, task_cycles, task_tokens,
-    task_usage,
+    CYCLE_ROLES, add_usage, coordinator_state, done_note, price_table, priced, reviewer_runs, task_cycles, task_steps,
+    task_tokens, task_usage,
 )
 from aiflow_prompts import waiting_deps
 
@@ -228,7 +228,7 @@ def build_state(store: Store, sessions: dict[str, dict] | None = None, repo_url:
             "pr_url": f"{repo_url}/pull/{pr}" if pr and repo_url else None,
             "rounds": review.get("round"), "max_rounds": int(cfg["max_rounds"]) + int(t.get("extra_rounds") or 0),
             "allowed_paths": t.get("allowed_protected_paths") or [],
-            "tokens": task_tokens(t), "cycles": task_cycles(t), "usage": usage, "cost": round(cost, 4), "session": cur, "needs": needs,
+            "tokens": task_tokens(t), "cycles": task_cycles(t), "steps": task_steps(t), "usage": usage, "cost": round(cost, 4), "session": cur, "needs": needs,
             "action": t.get("human_action") if st == "needs_human" else None,
             "activity": ("планировщик делает сам, PR появится по готовности"
                          + (f". Что делает: {t['route_note']}" if t.get("route_note") else "")) if doing_self

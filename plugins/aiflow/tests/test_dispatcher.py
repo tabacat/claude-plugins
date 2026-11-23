@@ -3473,3 +3473,78 @@ class ModelCycles(ProjectCase):
         with contextlib.redirect_stdout(buf):
             aiflow.print_stats("x", stats)
         self.assertIn("Циклов модели на выполненную задачу (медиана): исполнитель — 200, ревьюер — 50, сабагенты — 10", buf.getvalue())
+
+
+class StepTimeAndCycles(ProjectCase):
+    """Число циклов задачи целиком не говорит, где она тратит время. По шагам доски — говорит: сколько задача
+    провела на шаге и сколько циклов модели там прошло. Панель показывает это по наведению на шаг."""
+
+    DAY = "2026-03-01T"
+
+    def history(self, *steps: tuple[str, str | None, str | None]) -> list[dict]:
+        out = [{"at": self.DAY + "10:00:00+00:00", "event": "created", "by": "intake"}]
+        return out + [{"at": self.DAY + at + "+00:00", "from": a, "to": b} for at, a, b in steps]
+
+    def merged_task(self, **more) -> dict:
+        self.add("a", **{"state": "merged", "pr": 1, **more}, history=self.history(
+            ("10:05:00", "new", "planning"), ("10:20:00", "planning", "plan_review"),
+            ("11:00:00", "plan_review", "approved"), ("11:00:30", "approved", "in_progress"),
+            ("11:30:30", "in_progress", "needs_human"), ("11:50:30", "needs_human", "in_progress"),
+            ("12:00:30", "in_progress", "ready"), ("12:10:30", "ready", "in_review"),
+            ("12:40:30", "in_review", "merged")))
+        return self.task("a")
+
+    def test_time_is_counted_by_board_step(self):
+        steps = {s["step"]: s for s in aiflow.task_steps(self.merged_task())}
+        self.assertEqual({i: s["minutes"] for i, s in steps.items()}, {0: 5.0, 1: 15.0, 2: 40.5, 3: 60.0, 4: 10.0, 5: 30.0})
+        # «нужен человек» — время шага, на котором задача остановилась, и отдельно: сколько из него ждали человека
+        self.assertEqual(steps[3]["human_minutes"], 20.0)
+        self.assertEqual(steps[5]["human_minutes"], 0.0)
+
+    def test_entry_without_a_transition_does_not_cut_the_step(self):
+        hist = self.history(("10:05:00", "new", "planning"))
+        hist.append({"at": self.DAY + "10:10:00+00:00", "event": "split", "into": ["b"]})
+        hist.append({"at": self.DAY + "10:25:00+00:00", "from": "planning", "to": "merged"})
+        self.add("a", state="merged", history=hist)
+        self.assertEqual([(s["step"], s["minutes"]) for s in aiflow.task_steps(self.task("a"))], [(0, 5.0), (1, 20.0)])
+
+    def transcript(self, session_id: str, replies: list[tuple[str, str]], subagent: str | None = None) -> None:
+        d = self.tmp / "claude" / "projects" / "p"
+        path = d / session_id / "subagents" / f"{subagent}.jsonl" if subagent else d / f"{session_id}.jsonl"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("".join(json.dumps({"type": "assistant", "timestamp": self.DAY + at + ".000Z", "message": {
+            "id": mid, "model": "claude-opus-5-5", "usage": {"input_tokens": 1, "output_tokens": 1}}}) + "\n"
+            for mid, at in replies), encoding="utf-8")
+
+    def test_cycles_are_put_on_the_step_the_task_was_at(self):
+        t = self.merged_task(cleaned=False, state="in_review", sessions={
+            "planner": [{"id": "p1", "name": "planner: a", "started_at": self.DAY + "10:05:00+00:00", "session_id": "uuid-p"}],
+            "worker": [{"id": "w1", "name": "worker: a", "started_at": self.DAY + "11:00:30+00:00", "session_id": "uuid-w"}]})
+        t["history"] = t["history"][:-1]  # ещё на ревью: расход законченной задачи очередь не пересчитывает
+        self.store.save_task(t)
+        self.gh.add_pr(1, "a")
+        self.transcript("uuid-p", [("p1", "10:06:00"), ("p2", "10:07:00"), ("p3", "10:30:00")])  # третий — правка плана
+        self.transcript("uuid-p", [("s1", "10:06:30")], subagent="agent-1")
+        self.transcript("uuid-w", [("w1", "11:10:00"), ("w2", "11:55:00"), ("w3", "12:20:00"), ("w4", "09:00:00")])
+        aiflow.write_json(self.root / ".aiflow" / "a" / "reviewer.json", {"runs": [
+            {"session": "s", "round": 1, "pr": 1, "kind": "plan", "at": self.DAY + "10:15:00+00:00", "steps": 30, "model": "m/d"},
+            {"session": "s", "round": 1, "pr": 1, "at": self.DAY + "12:11:00+00:00", "steps": 50, "model": "m/d"}]})
+        aiflow.Dispatcher(self.store, self.claude, self.gh).collect_usage([self.task("a")])
+        steps = {s["step"]: s["cycles"] for s in aiflow.task_steps(self.task("a"))}
+        self.assertEqual(steps[1], {"planner": 2, "reviewer": 30, "subagents": 1})  # «План»: планировщик и ревью плана
+        self.assertEqual(steps[2], {"planner": 1})                                  # «Обсуждение»: правка плана
+        self.assertEqual(steps[3], {"worker": 2})                                   # «Реализация»
+        self.assertEqual(steps[5], {"worker": 1, "reviewer": 50})                   # «Ревью»: правки и ревьюер
+        # цикл вне истории задачи (w4) ни к одному шагу не относится, но в общем счёте остаётся
+        self.assertEqual(aiflow.task_cycles(self.task("a"))["worker"], 4)
+        row = aiflow.build_state(self.store, self.claude.agents())["tasks"][0]
+        self.assertEqual(next(s for s in row["steps"] if s["step"] == 3)["cycles"], {"worker": 2})
+
+    def test_task_from_an_older_version_has_time_but_no_cycles(self):
+        t = self.merged_task(usage={"u": {"role": "worker", "cycles": 100, "models": {}}})
+        self.assertTrue(all(s["cycles"] == {} for s in aiflow.task_steps(t)))
+
+    def test_panel_shows_the_step_numbers_on_hover_only(self):
+        html = (Path(aiflow.__file__).resolve().parent / "ui.html").read_text(encoding="utf-8")
+        self.assertIn("title=\"${spent}\"", html)   # время и циклы шага — в подсказке ячейки шага
+        self.assertNotIn(">циклов: ${", html)        # отдельной строки «циклов: N» в строке задачи нет

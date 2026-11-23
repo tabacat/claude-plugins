@@ -19,7 +19,7 @@ from aiflow_core import (
     unplanned_amendments,
     TERMINAL, WHAT_TO_DO, WORKER_STAGES, after, age_minutes, ci_summary, context_choice, inbox_dirs, is_direct,
     is_human_comment, iso, now, owner_alive, parse_iso, pid_alive, planner_choice, read_json, run, short_reason,
-    visited_stations, worker_choice, write_json,
+    step_finder, visited_stations, worker_choice, write_json,
 )
 from aiflow_store import Store, normalize_task, sync_queue
 from aiflow_tools import Claude, GH
@@ -1306,7 +1306,7 @@ class Dispatcher:
             self.do_retry(t)
 
     def add_reviewer_usage(self, t: dict) -> None:
-        u = reviewer_usage(self.store, t["id"])
+        u = reviewer_usage(self.store, t["id"], step_finder(t))
         if u:
             t.setdefault("usage", {})["reviewer"] = u
 
@@ -1721,11 +1721,12 @@ class Dispatcher:
                               for e in lst if e.get("session_id")), key=lambda x: x[0])
             seen: set[str] = set()
             counted: set[str] = set()
+            step = step_finder(t)  # на каком шаге доски задача была в момент цикла: циклы раскладываются по шагам
             for _, role, e in entries:  # по времени: общая история достаётся сессии, где она появилась
                 if e["session_id"] in counted:
                     continue  # одна сессия в двух ролях (планировщик сделал задачу сам): считаем один раз
                 counted.add(e["session_id"])
-                u = transcript_usage(e["session_id"], seen)
+                u = transcript_usage(e["session_id"], seen, step)
                 if u:
                     t.setdefault("usage", {})[e["session_id"]] = {"role": role, **u}
             self.add_reviewer_usage(t)

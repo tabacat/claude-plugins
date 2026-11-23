@@ -56,6 +56,42 @@ def visited_stations(t: dict) -> set[int]:
         visited |= set(range(max(visited) + 1))
     return visited
 # approved — план одобрен (или повтор с готовым PR), задача ждёт слот исполнителя
+def step_spans(t: dict) -> list[tuple[dt.datetime, dt.datetime, int, bool]]:
+    """Отрезки времени задачи по шагам доски: (начало, конец, шаг, ждала ли человека) — по истории переходов.
+    «Нужен человек» относится к шагу, на котором задача остановилась. Незаконченный отрезок считается до
+    текущего момента. История хранит последние HISTORY_KEEP переходов: у задачи, которая ходила по кругу
+    дольше, начало не учитывается."""
+    hist = sorted((h for h in t.get("history") or [] if parse_iso(h.get("at"))), key=lambda h: parse_iso(h["at"]))
+    out = []
+    state, human = None, False
+    for i, h in enumerate(hist):
+        if h.get("to"):
+            human = h["to"] == "needs_human"
+            state = h.get("from") if human else h["to"]
+        elif h.get("event") == "created":
+            state, human = "new", False
+        # запись без перехода (задачу разбили на части) состояния не меняет: отрезок продолжается
+        start = parse_iso(h["at"])
+        end = parse_iso(hist[i + 1]["at"]) if i + 1 < len(hist) else None
+        if state not in STATION or state in TERMINAL:
+            continue
+        out.append((start, end or now(), STATION[state], human))
+    return out
+
+
+def step_finder(t: dict):
+    """Функция «время → шаг доски, на котором задача тогда была» (номер строкой, None — вне истории): по ней
+    циклы модели раскладываются по шагам."""
+    spans = step_spans(t)
+
+    def step(at: str | None) -> str | None:
+        when = parse_iso(at)
+        if when is None:
+            return None
+        return next((str(i) for start, end, i, _ in spans if start <= when < end), None)
+    return step
+
+
 SIDE_STATES = ["needs_human", "cancelled", "discussing", "answered", "approved"]
 TALK_KINDS = ("discuss", "ask")  # разговор в сессии планировщика: PR только по договорённости
 IMPLEMENTING = {"planning", "in_progress"}

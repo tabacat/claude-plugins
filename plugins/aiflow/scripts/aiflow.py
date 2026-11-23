@@ -31,7 +31,8 @@ from aiflow_core import (
     boot_time, by_complexity, check_model_field, ci_summary, ci_text, context_choice, gh_is_read, gh_with_retry,
     glob_to_re, inbox_dirs, is_direct, is_human_comment, iso, kill_tree, need, notify_level, notify_status, now,
     owner_alive, parse_iso, path_matches, pid_alive, planner_choice, process_start, read_json, repo_root, run,
-    run_tree, short_reason, should_notify, unknown_model_note, visited_stations, wanted_paths, worker_choice,
+    run_tree, short_reason, should_notify, step_finder, step_spans, unknown_model_note, visited_stations, wanted_paths,
+    worker_choice,
     write_json,
 )
 from aiflow_store import (
@@ -45,7 +46,7 @@ from aiflow_tools import (
 from aiflow_usage import (
     CACHE_WRITE_1H, CACHE_WRITE_5M, PRICES, TOKEN_KINDS, _file_msgs, _usage_cache, add_usage,
     collect_coordinator_usage, coordinator_sessions, coordinator_state, done_note, last_words, model_price,
-    price_table, priced, reviewer_runs, reviewer_usage, task_cycles, task_tokens, task_usage, track_coordinator,
+    price_table, priced, reviewer_runs, reviewer_usage, task_cycles, task_steps, task_tokens, task_usage, track_coordinator,
     transcript_age_minutes, transcript_usage, usage_cost,
 )
 from aiflow_prompts import (

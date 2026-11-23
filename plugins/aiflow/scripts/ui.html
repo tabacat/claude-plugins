@@ -464,6 +464,19 @@ function usageSum(models) {
 // циклы модели задачи: число для доски и разбивка по ролям для подсказки
 const CYCLE_ROLES = { planner: "планировщик", worker: "исполнитель", reviewer: "ревьюер", subagents: "сабагенты" };
 function cyclesTotal(t) { return Object.values(t.cycles || {}).reduce((a, b) => a + b, 0); }
+function dur(min) {
+  return min < 1 ? "меньше минуты" : min < 90 ? Math.round(min) + " мин" : min < 2880 ? (min / 60).toFixed(1) + " ч" : (min / 1440).toFixed(1) + " дн";
+}
+// подсказка шага доски: сколько задача на нём провела и сколько циклов модели там прошло, по ролям
+function stepTitle(t, i) {
+  const s = (t.steps || []).find(x => x.step === i);
+  if (!s) return "";
+  const parts = [];
+  if (s.minutes) parts.push(dur(s.minutes) + (s.human_minutes >= 1 ? ` (из них ждала вас ${dur(s.human_minutes)})` : ""));
+  const c = Object.entries(s.cycles || {});
+  if (c.length) parts.push("циклов модели: " + c.map(([k, n]) => `${CYCLE_ROLES[k] || k} ${n}`).join(", "));
+  return parts.length ? `${STATIONS[i]}: ${parts.join(" · ")}` : "";
+}
 function cyclesTitle(t) {
   return "Циклы модели — сколько раз весь контекст ушёл на сервер и вернулся ответ: "
     + Object.entries(t.cycles || {}).map(([k, n]) => `${CYCLE_ROLES[k] || k} ${n}`).join(", ");
@@ -657,12 +670,13 @@ function renderBoard(p) {
       const skip = skipped.has(i);
       const pos = skip ? "skipped" : i < stage ? "passed" : i === stage ? "half" : "";
       const edge = i === 0 ? "first" : i === STATIONS.length - 1 ? "last" : "";
+      const spent = esc(stepTitle(t, i));  // время и циклы шага — по наведению, чтобы не занимать строку
       let dot = skip ? `<span class="dot skipped" title="Шаг пропущен"></span>` : `<span class="dot ${i < stage ? "passed" : ""}"></span>`;
       if (i === stage && t.state !== "cancelled") {
         const live = t.session && t.session.state === "working" ? "live" : "";
-        dot = (live && tn === "moving" ? `<span class="halo"></span>` : "") + `<span class="dot here ${tn} ${live}" title="${esc(t.label)}${t.needs ? ": " + esc(t.needs) : ""}"></span>`;
+        dot = (live && tn === "moving" ? `<span class="halo"></span>` : "") + `<span class="dot here ${tn} ${live}" title="${esc(t.label)}${t.needs ? ": " + esc(t.needs) : ""}${spent ? "&#10;" + spent : ""}"></span>`;
       }
-      html += `<div class="cell ${edge} ${pos}">${dot}</div>`;
+      html += `<div class="cell ${edge} ${pos}"${spent ? ` title="${spent}"` : ""}>${dot}</div>`;
     });
     const pr = t.pr ? (t.pr_url ? `<a href="${esc(t.pr_url)}" target="_blank" rel="noopener">#${esc(t.pr)}</a>` : "#" + esc(t.pr)) : "—";
     const rounds = t.rounds ? `раунд ${esc(t.rounds)}/${esc(t.max_rounds)}` : (t.review_lock ? "на ревью" : "");
@@ -670,7 +684,7 @@ function renderBoard(p) {
     const cancel = isClosed(t) ? (rev ? `<div class="acts-row">${rev}</div>` : "")
       : `<div class="acts-row">${rev}${t.asks_paths ? `<button class="link" data-allow="${id}" data-project="${k}" title="Задаче нужен защищённый путь${t.wants_paths && t.wants_paths.length ? ": " + esc(t.wants_paths.join(", ")) : ""}">Разрешить пути…</button> · ` : ""}${["new", "planning", "plan_check", "plan_review", "approved", "discussing", "needs_human"].includes(t.state) ? `<button class="link" data-after="${id}" data-project="${k}" title="Начать задачу после другой${t.depends_on && t.depends_on.length ? ". Сейчас ждёт: " + esc(t.depends_on.join(", ")) : ""}">После…</button> · ` : ""}<button class="link" data-amend="${id}" data-project="${k}" title="Добавить правку к идущей задаче">Дополнить${t.amend_pending ? " (" + esc(t.amend_pending) + " ждёт)" : ""}</button> `
       + `<button class="link danger" data-cancel="${id}" data-project="${k}" title="Остановить сессии задачи и закрыть её PR"${dis(p.key, t.id)}>Снять</button></div>`;
-    html += `<div class="meta"><div class="num">${pr}${rounds ? ", " + rounds : ""}</div><div class="line2 num">${t.tokens ? tokens(t.tokens) + " токенов" + (t.cost ? " · " + money(t.cost) : "") : "—"}</div>${cyclesTotal(t) ? `<div class="line2 num" title="${esc(cyclesTitle(t))}">циклов: ${num(cyclesTotal(t))}</div>` : ""}${cancel}</div>`;
+    html += `<div class="meta"><div class="num">${pr}${rounds ? ", " + rounds : ""}</div><div class="line2 num"${cyclesTotal(t) ? ` title="Всего циклов: ${num(cyclesTotal(t))}. ${esc(cyclesTitle(t))}"` : ""}>${t.tokens ? tokens(t.tokens) + " токенов" + (t.cost ? " · " + money(t.cost) : "") : "—"}</div>${cancel}</div>`;
     return html;
   };
   html += active.map(row).join("");

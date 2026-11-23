@@ -9,7 +9,7 @@ import re
 import time
 from pathlib import Path
 
-from aiflow_core import aiflow_home, iso, read_json, write_json
+from aiflow_core import aiflow_home, iso, read_json, step_spans, write_json
 from aiflow_store import Store
 
 # ---------------------------------------------------------------- usage
@@ -81,13 +81,13 @@ def priced(usage: dict[str, dict], table: dict[str, tuple]) -> tuple[dict[str, d
 _usage_cache: dict[str, tuple[float, dict]] = {}
 
 
-def _file_msgs(path: str) -> dict[str, tuple[str, dict]]:
-    """{id сообщения: (модель, usage)} одного транскрипта (с кэшем по mtime)."""
+def _file_msgs(path: str) -> dict[str, tuple[str, dict, str | None]]:
+    """{id сообщения: (модель, usage, время)} одного транскрипта (с кэшем по mtime)."""
     mtime = os.path.getmtime(path)
     cached = _usage_cache.get(path)
     if cached and cached[0] == mtime:
         return cached[1]
-    per_msg: dict[str, tuple[str, dict]] = {}  # стриминг пишет одно сообщение несколько раз — берём последнюю запись
+    per_msg: dict[str, tuple[str, dict, str | None]] = {}  # стриминг пишет одно сообщение несколько раз — берём последнюю запись
     with open(path, encoding="utf-8", errors="replace") as f:
         for i, line in enumerate(f):
             try:
@@ -100,7 +100,7 @@ def _file_msgs(path: str) -> dict[str, tuple[str, dict]]:
             model = msg.get("model") or "?"
             if model == "<synthetic>":
                 continue
-            per_msg[msg.get("id") or f"{path}:{i}"] = (model, msg["usage"])
+            per_msg[msg.get("id") or f"{path}:{i}"] = (model, msg["usage"], obj.get("timestamp"))
     _usage_cache[path] = (mtime, per_msg)
     return per_msg
 
@@ -151,14 +151,16 @@ def add_usage(into: dict[str, dict], models: dict[str, dict]) -> dict[str, dict]
     return into
 
 
-def transcript_usage(session_id: str, seen: set[str] | None = None) -> dict | None:
+def transcript_usage(session_id: str, seen: set[str] | None = None, step=None) -> dict | None:
     """Расход сессии по моделям, вместе с её сабагентами (explorer, researcher и т. п.).
     seen — id сообщений, уже посчитанных в других сессиях задачи: возобновлённая через
     --resume сессия копирует историю предыдущей, и без этого её расход считался бы дважды.
     cycles — циклы модели: сколько раз весь контекст сессии ушёл на сервер и вернулся ответ (текст или вызовы
     инструментов). Каждый ответ — одно сообщение с расходом. Время сессии — это число циклов, умноженное на
     время ответа модели, плюс работа инструментов: по циклам видно, где задача его тратит. cycles — у самой
-    сессии, sub_cycles — у её сабагентов; у каждой модели в models — свои."""
+    сессии, sub_cycles — у её сабагентов; у каждой модели в models — свои.
+    step — функция «время сообщения → шаг доски» (aiflow_core.step_finder): с ней в ответе есть steps — циклы
+    по шагам, {шаг: {"cycles": у сессии, "sub": у сабагентов}}."""
     base = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude")
     files = glob.glob(str(base / "projects" / "*" / f"{session_id}.jsonl"))
     if not files:
@@ -166,17 +168,22 @@ def transcript_usage(session_id: str, seen: set[str] | None = None) -> dict | No
     files += glob.glob(str(base / "projects" / "*" / session_id / "subagents" / "*.jsonl"))
     models: dict[str, dict] = {}
     main: dict[str, dict] = {}
+    steps: dict[str, dict] = {}
     for i, path in enumerate(files):
         try:
             msgs = _file_msgs(path)
         except OSError:
             continue
         fu: dict[str, dict] = {}
-        for mid, (model, u) in msgs.items():
+        for mid, (model, u, at) in msgs.items():
             if seen is not None:
                 if mid in seen:
                     continue
                 seen.add(mid)
+            key = step(at) if step else None
+            if key is not None:
+                s = steps.setdefault(key, {"cycles": 0, "sub": 0})
+                s["cycles" if i == 0 else "sub"] += 1
             m = fu.setdefault(model, dict.fromkeys(TOKEN_KINDS, 0))
             m["input"] += int(u.get("input_tokens") or 0)
             m["output"] += int(u.get("output_tokens") or 0)
@@ -191,7 +198,8 @@ def transcript_usage(session_id: str, seen: set[str] | None = None) -> dict | No
     model = max(main, key=lambda m: main[m]["output"], default="")
     cycles = sum(u.get("cycles", 0) for u in main.values())
     return {**tot, "model": model, "models": models, "cycles": cycles,
-            "sub_cycles": sum(u.get("cycles", 0) for u in models.values()) - cycles}
+            "sub_cycles": sum(u.get("cycles", 0) for u in models.values()) - cycles,
+            **({"steps": steps} if step else {})}
 
 
 def transcript_age_minutes(session_id: str | None) -> float | None:
@@ -213,10 +221,16 @@ def reviewer_runs(store: "Store", tid: str) -> list[dict]:
     return [x for x in data.get("runs") or [] if isinstance(x, dict)]
 
 
-def reviewer_usage(store: "Store", tid: str) -> dict | None:
-    """Расход ревьюера opencode по задаче (.aiflow/<id>/reviewer.json) в том же виде, что расход сессии Claude."""
+def reviewer_usage(store: "Store", tid: str, step=None) -> dict | None:
+    """Расход ревьюера opencode по задаче (.aiflow/<id>/reviewer.json) в том же виде, что расход сессии Claude.
+    step — функция «время прогона → шаг доски»: с ней в ответе есть steps, циклы ревьюера по шагам (ревью
+    плана — на шаге «План», ревью кода — на шаге «Ревью»)."""
     models: dict[str, dict] = {}
+    steps: dict[str, dict] = {}
     for run in reviewer_runs(store, tid):
+        key = step(run.get("at")) if step else None
+        if key is not None and run.get("steps"):
+            steps.setdefault(key, {"cycles": 0, "sub": 0})["cycles"] += int(run["steps"])
         m = models.setdefault(str(run.get("model") or "opencode"),
                               {**dict.fromkeys(TOKEN_KINDS, 0), "reported_cost": 0.0})
         for k in ("input", "output", "cache_read", "cache_write"):
@@ -226,7 +240,7 @@ def reviewer_usage(store: "Store", tid: str) -> dict | None:
     if not models:
         return None
     return {"role": "reviewer", "model": max(models, key=lambda k: models[k]["output"]), "models": models,
-            "cycles": sum(m.get("cycles", 0) for m in models.values())}
+            "cycles": sum(m.get("cycles", 0) for m in models.values()), **({"steps": steps} if step else {})}
 
 
 def task_usage(t: dict) -> dict[str, dict]:
@@ -303,6 +317,33 @@ def task_cycles(t: dict) -> dict[str, int]:
             if n:
                 out[key] = out.get(key, 0) + int(n)
     return {k: out[k] for k in CYCLE_ROLES if k in out}
+
+
+def task_steps(t: dict) -> list[dict]:
+    """Шаги доски, на которых задача была: сколько минут она там провела (из них — ждала человека) и сколько
+    циклов модели там прошло, по ролям. Так видно, где задача тратит время: число циклов задачи целиком этого
+    не говорит. У задачи, чей расход записан прежней версией, есть только время."""
+    out: dict[int, dict] = {}
+
+    def at(i: int) -> dict:
+        return out.setdefault(i, {"step": i, "minutes": 0.0, "human_minutes": 0.0, "cycles": {}})
+
+    for start, end, i, human in step_spans(t):
+        minutes = max(0.0, (end - start).total_seconds() / 60)
+        at(i)["minutes"] += minutes
+        if human:
+            at(i)["human_minutes"] += minutes
+    for u in (t.get("usage") or {}).values():
+        role = u.get("role") if u.get("role") in CYCLE_ROLES else "worker"
+        for key, n in (u.get("steps") or {}).items():
+            cycles = at(int(key))["cycles"]
+            for name, count in ((role, n.get("cycles")), ("subagents", n.get("sub"))):
+                if count:
+                    cycles[name] = cycles.get(name, 0) + int(count)
+    for s in out.values():
+        s["minutes"], s["human_minutes"] = round(s["minutes"], 1), round(s["human_minutes"], 1)
+        s["cycles"] = {k: s["cycles"][k] for k in CYCLE_ROLES if k in s["cycles"]}
+    return [out[i] for i in sorted(out)]
 
 
 def task_tokens(t: dict) -> int:
