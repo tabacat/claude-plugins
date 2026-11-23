@@ -100,9 +100,13 @@ button:disabled:hover { border-color: var(--rule); }
 /* шаг, который задача пропустила (вопрос не идёт на ревью, простая задача — без обсуждения плана): бледный пунктир и пустая точка */
 .cell.skipped::before { background: repeating-linear-gradient(to right, var(--track) 0 4px, transparent 4px 8px); opacity: 1; }
 .dot.skipped { background: var(--surface); box-shadow: inset 0 0 0 1.5px var(--track); opacity: 1; }
-.dot { position: absolute; left: 50%; top: 50%; width: 9px; height: 9px; border-radius: 50%; transform: translate(-50%, -50%); background: var(--track); }
-.dot.passed { background: var(--ink); opacity: .55; }
-.dot.here { width: 18px; height: 18px; border: 3px solid var(--surface); box-shadow: 0 0 0 2px currentColor; background: currentColor; opacity: 1; }
+.dot { position: absolute; left: 50%; top: 50%; width: 12px; height: 12px; border-radius: 50%; transform: translate(-50%, -50%); background: var(--track); }
+/* тот же цвет, что у пройденной линии, но сплошной: полупрозрачная точка показывала линию под собой */
+.dot.passed { background: color-mix(in srgb, var(--ink) 55%, var(--bg)); }
+.dot.here { width: 20px; height: 20px; border: 3px solid var(--surface); box-shadow: 0 0 0 2px currentColor; background: currentColor; opacity: 1; }
+/* подсказка шага: появляется сразу, без задержки системной подсказки (title) */
+#tip { position: fixed; z-index: 60; max-width: 360px; background: var(--ink); color: var(--bg); padding: 6px 10px; border-radius: 6px;
+  font-size: 13px; line-height: 1.4; white-space: pre-line; pointer-events: none; box-shadow: 0 2px 10px rgb(0 0 0 / .25); }
 .here.moving, .halo { color: var(--move); }
 .halo { position: absolute; left: 50%; top: 50%; width: 30px; height: 30px; margin: -15px 0 0 -15px; border-radius: 50%;
   background: currentColor; opacity: .25; transform: scale(.733); will-change: transform; pointer-events: none; }
@@ -286,6 +290,7 @@ button:disabled:hover { border-color: var(--rule); }
 <footer class="foot">Пауза — у каждого проекта своя: работающие сессии доделают ход, новые не стартуют. Добавить проект — <code>aiflow up</code> в его каталоге; остановить службу и эту панель — <code>aiflow down</code>; фоновые сессии Claude при этом продолжат работать, остановить их — <code>Ctrl+X</code> в <code>claude agents</code>.</footer>
 
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
+<div id="tip" role="tooltip" hidden></div>
 
 <script>
 const TOKEN = document.querySelector('meta[name="aiflow-token"]').content;
@@ -671,12 +676,12 @@ function renderBoard(p) {
       const pos = skip ? "skipped" : i < stage ? "passed" : i === stage ? "half" : "";
       const edge = i === 0 ? "first" : i === STATIONS.length - 1 ? "last" : "";
       const spent = esc(stepTitle(t, i));  // время и циклы шага — по наведению, чтобы не занимать строку
-      let dot = skip ? `<span class="dot skipped" title="Шаг пропущен"></span>` : `<span class="dot ${i < stage ? "passed" : ""}"></span>`;
+      let dot = skip ? `<span class="dot skipped" data-tip="Шаг пропущен"></span>` : `<span class="dot ${i < stage ? "passed" : ""}"></span>`;
       if (i === stage && t.state !== "cancelled") {
         const live = t.session && t.session.state === "working" ? "live" : "";
-        dot = (live && tn === "moving" ? `<span class="halo"></span>` : "") + `<span class="dot here ${tn} ${live}" title="${esc(t.label)}${t.needs ? ": " + esc(t.needs) : ""}${spent ? "&#10;" + spent : ""}"></span>`;
+        dot = (live && tn === "moving" ? `<span class="halo"></span>` : "") + `<span class="dot here ${tn} ${live}" data-tip="${esc(t.label)}${t.needs ? ": " + esc(t.needs) : ""}${spent ? "&#10;" + spent : ""}"></span>`;
       }
-      html += `<div class="cell ${edge} ${pos}"${spent ? ` title="${spent}"` : ""}>${dot}</div>`;
+      html += `<div class="cell ${edge} ${pos}"${spent ? ` data-tip="${spent}"` : ""}>${dot}</div>`;
     });
     const pr = t.pr ? (t.pr_url ? `<a href="${esc(t.pr_url)}" target="_blank" rel="noopener">#${esc(t.pr)}</a>` : "#" + esc(t.pr)) : "—";
     const rounds = t.rounds ? `раунд ${esc(t.rounds)}/${esc(t.max_rounds)}` : (t.review_lock ? "на ревью" : "");
@@ -684,7 +689,7 @@ function renderBoard(p) {
     const cancel = isClosed(t) ? (rev ? `<div class="acts-row">${rev}</div>` : "")
       : `<div class="acts-row">${rev}${t.asks_paths ? `<button class="link" data-allow="${id}" data-project="${k}" title="Задаче нужен защищённый путь${t.wants_paths && t.wants_paths.length ? ": " + esc(t.wants_paths.join(", ")) : ""}">Разрешить пути…</button> · ` : ""}${["new", "planning", "plan_check", "plan_review", "approved", "discussing", "needs_human"].includes(t.state) ? `<button class="link" data-after="${id}" data-project="${k}" title="Начать задачу после другой${t.depends_on && t.depends_on.length ? ". Сейчас ждёт: " + esc(t.depends_on.join(", ")) : ""}">После…</button> · ` : ""}<button class="link" data-amend="${id}" data-project="${k}" title="Добавить правку к идущей задаче">Дополнить${t.amend_pending ? " (" + esc(t.amend_pending) + " ждёт)" : ""}</button> `
       + `<button class="link danger" data-cancel="${id}" data-project="${k}" title="Остановить сессии задачи и закрыть её PR"${dis(p.key, t.id)}>Снять</button></div>`;
-    html += `<div class="meta"><div class="num">${pr}${rounds ? ", " + rounds : ""}</div><div class="line2 num"${cyclesTotal(t) ? ` title="Всего циклов: ${num(cyclesTotal(t))}. ${esc(cyclesTitle(t))}"` : ""}>${t.tokens ? tokens(t.tokens) + " токенов" + (t.cost ? " · " + money(t.cost) : "") : "—"}</div>${cancel}</div>`;
+    html += `<div class="meta"><div class="num">${pr}${rounds ? ", " + rounds : ""}</div><div class="line2 num"${cyclesTotal(t) ? ` data-tip="Всего циклов: ${num(cyclesTotal(t))}. ${esc(cyclesTitle(t))}"` : ""}>${t.tokens ? tokens(t.tokens) + " токенов" + (t.cost ? " · " + money(t.cost) : "") : "—"}</div>${cancel}</div>`;
     return html;
   };
   html += active.map(row).join("");
@@ -780,6 +785,22 @@ function selecting() {
   return !!sel && !sel.isCollapsed && sel.toString().length > 0;
 }
 let pendingState = null;
+// Подсказка у элементов с data-tip: показывается сразу при наведении. Системная (title) ждёт около секунды,
+// а по шагам доски водят курсором подряд.
+const tip = $("tip");
+document.addEventListener("mouseover", (e) => {
+  const el = e.target.closest ? e.target.closest("[data-tip]") : null;
+  if (!el) { tip.hidden = true; return; }
+  tip.textContent = el.dataset.tip;
+  tip.hidden = false;
+  const r = el.getBoundingClientRect(), w = tip.offsetWidth, h = tip.offsetHeight, mid = r.top + r.height / 2;
+  const gap = Math.min(r.height / 2, 14) + 4;  // у высокой ячейки шага — над точкой, а не над всей ячейкой
+  tip.style.left = Math.max(8, Math.min(window.innerWidth - w - 8, r.left + r.width / 2 - w / 2)) + "px";
+  tip.style.top = (mid - gap - h < 8 ? mid + gap : mid - gap - h) + "px";
+});
+document.addEventListener("scroll", () => { tip.hidden = true; }, true);
+document.addEventListener("mouseleave", () => { tip.hidden = true; });
+
 document.addEventListener("selectionchange", () => {
   if (pendingState && !selecting()) { const s = pendingState; pendingState = null; render(s); syncPulse(); }
 });

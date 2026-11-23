@@ -3546,5 +3546,6 @@ class StepTimeAndCycles(ProjectCase):
 
     def test_panel_shows_the_step_numbers_on_hover_only(self):
         html = (Path(aiflow.__file__).resolve().parent / "ui.html").read_text(encoding="utf-8")
-        self.assertIn("title=\"${spent}\"", html)   # время и циклы шага — в подсказке ячейки шага
+        self.assertIn("data-tip=\"${spent}\"", html)   # время и циклы шага — в подсказке ячейки шага
+        self.assertIn('closest("[data-tip]")', html)    # своя подсказка: появляется сразу, без задержки title
         self.assertNotIn(">циклов: ${", html)        # отдельной строки «циклов: N» в строке задачи нет
