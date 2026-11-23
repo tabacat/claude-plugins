@@ -170,7 +170,10 @@ def neighbours_note(store: Store, tid: str) -> str:
         f"aiflow enqueue --project <name> --then {tid} (JSON on stdin: id, title, text; write in the text what to "
         "change, why, and the contract that this task expects). This task then waits for it: write the plan for the "
         "part in this repository (route complex, do not do it yourself); the worker starts when that task is merged "
-        "and its publish workflows are complete.\n"
+        "and its publish workflows are complete. The other direction: a task there must start after THIS task is "
+        f"merged and published (it uses what this task adds). Then queue it without --then and with "
+        f"\"depends_on\": [\"{store.root.name}/{tid}\"] in its JSON: it waits in its queue, and that repository's "
+        "planner starts when this task is merged.\n"
     )
 
 

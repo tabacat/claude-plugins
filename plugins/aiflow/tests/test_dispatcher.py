@@ -2265,6 +2265,59 @@ class LinkedProjects(ProjectCase):
         with self.assertRaisesRegex(aiflow.AiflowError, "no project"):
             aiflow.cmd_enqueue(argparse.Namespace(file=str(path), separate=False, project="zzz", then=None), self.root)
 
+    def enqueue(self, task: dict, **args) -> str:
+        path = self.tmp / "t.json"
+        path.write_text(json.dumps(task), encoding="utf-8")
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            aiflow.cmd_enqueue(argparse.Namespace(file=str(path), separate=False, **{"project": None, "then": None, **args}),
+                               self.root)
+        return buf.getvalue()
+
+    def test_task_in_the_other_project_can_wait_for_this_one(self):
+        # так было в жизни: планировщик поставил задачу в соседний репозиторий и написал в depends_on id своей
+        # задачи; команда искала его только там, отказала — и задача ушла в работу без зависимости
+        self.add("a", state="plan_review", pr=3)
+        out = self.enqueue({"id": "y", "text": "use the new api", "depends_on": ["a"]}, project="lib")
+        self.assertEqual(self.other.task("y")["depends_on"], ["repo/a"])
+        self.assertIn("Зависимость a — задача проекта repo: записана как repo/a", out)
+        aiflow.Dispatcher(self.other, self.claude, self.gh).tick()
+        self.assertEqual(self.other.task("y")["state"], "new")  # ждёт, а не идёт к планировщику
+        self.assertEqual(self.claude.launched, [])
+
+    def test_dependency_with_the_project_name_is_taken_as_written(self):
+        self.add("a", state="plan_review", pr=3)
+        self.enqueue({"id": "y", "text": "x", "depends_on": ["repo/a"]}, project="lib")
+        self.assertEqual(self.other.task("y")["depends_on"], ["repo/a"])
+
+    def test_bare_id_of_a_task_in_another_project_is_found_from_the_project_itself(self):
+        self.lib_task("x", "in_progress", pr=7)
+        out = self.enqueue({"id": "b", "text": "x", "depends_on": ["x"]})  # команда в этом проекте, задача x — в lib
+        self.assertEqual(self.task("b")["depends_on"], ["lib/x"])
+        self.assertIn("записана как lib/x", out)
+
+    def test_unknown_dependency_names_the_form_for_another_project(self):
+        with self.assertRaisesRegex(aiflow.AiflowError, "нет ни в проекте lib, ни в соседних.*<проект>/<id>"):
+            self.enqueue({"id": "y", "text": "x", "depends_on": ["nope"]}, project="lib")
+        self.assertIsNone(self.other.task("y"))
+        self.lib_task("gone", "cancelled")
+        with self.assertRaisesRegex(aiflow.AiflowError, "неизвестная зависимость gone"):
+            self.enqueue({"id": "b", "text": "x", "depends_on": ["gone"]})
+
+    def test_two_tasks_cannot_wait_for_each_other_across_projects(self):
+        self.add("a", state="planning")
+        with self.assertRaisesRegex(aiflow.AiflowError, "получится круг"):
+            self.enqueue({"id": "y", "text": "x", "depends_on": ["a"]}, project="lib", then="a")
+        self.assertIsNone(self.other.task("y"))
+        self.assertEqual(self.task("a")["depends_on"], [])
+
+    def test_planner_is_told_how_to_make_the_other_task_wait_for_this_one(self):
+        self.add("a")
+        prompt = aiflow.planner_prompt(self.store, self.task("a"), self.store.config())
+        self.assertIn('"depends_on": ["repo/a"]', prompt)
+        text = (Path(aiflow.__file__).resolve().parent.parent / "agents" / "planner.md").read_text(encoding="utf-8")
+        self.assertIn('"depends_on": ["<this project>/<this task id>"]', text)
+
     def test_planner_sees_the_other_projects(self):
         self.add("a")
         prompt = aiflow.planner_prompt(self.store, self.task("a"), self.store.config())

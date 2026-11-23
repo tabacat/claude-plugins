@@ -78,6 +78,11 @@ from this session, and you do not read their code to plan their part.
 - Then plan the part in this repository as a complex task (a draft PR with a plan). Do not do it
   yourself: the dependency is not published yet. Name the other task in the plan. The worker
   starts when that task is merged and its publish workflows are complete, and gets its result.
+- The other direction: a task in the other repository must start after this task (it uses what
+  this task adds and publishes). Queue it without `--then`, with the dependency in its JSON:
+  `"depends_on": ["<this project>/<this task id>"]` (the prompt gives the exact value). It waits in
+  its queue until this task is merged and published. Do not write "start after PR N" in its text
+  instead: without the dependency that repository's planner starts at once and stops as blocked.
 - Tell the user in your reply what you queued and where.
 
 ## Task with several items

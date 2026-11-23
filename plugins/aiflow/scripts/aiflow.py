@@ -310,6 +310,27 @@ def dependency_cycle(tasks: list[dict]) -> list[str]:
     return []
 
 
+def foreign_dep(store: Store, home_root: Path, dep: str) -> str:
+    """Зависимость, названная одним id, которого в проекте задачи нет: задача соседнего проекта. → "проект/id".
+    Так было в жизни: планировщик ставил задачу в соседний репозиторий и написал в depends_on id своей задачи —
+    команда искала его только там, куда ставила, отказала, и задача ушла в работу без зависимости. Сначала
+    смотрим проект, из которого команду вызвали; потом остальные — если задача с таким id есть ровно в одном."""
+    others = neighbours(store.root)
+    found = [name for name, r in sorted(others.items())
+             if (Store(r).task(dep) or {}).get("state") not in (None, "cancelled")]
+    home = home_root.name if os.path.normcase(str(home_root.resolve())) != os.path.normcase(str(store.root.resolve())) else None
+    if home in found:
+        return f"{home}/{dep}"
+    if len(found) == 1:
+        return f"{found[0]}/{dep}"
+    if found:
+        raise AiflowError(f"зависимость {dep}: задача с таким id есть в проектах {', '.join(found)} — напишите "
+                          f"<проект>/{dep}")
+    raise AiflowError(f"неизвестная зависимость {dep}: такой задачи нет ни в проекте {store.root.name}, ни в соседних"
+                      + (f" ({', '.join(sorted(others))})" if others else "")
+                      + ". Задача другого проекта пишется как <проект>/<id>")
+
+
 def cmd_enqueue(args, root: Path) -> int:
     home_root, project, then = root, getattr(args, "project", None), getattr(args, "then", None)
     split_of = getattr(args, "split_of", None)
@@ -355,6 +376,7 @@ def cmd_enqueue(args, root: Path) -> int:
     lock = FileLock(store.runs / "tick.lock", stale_minutes=15)
     if not lock.acquire(wait_seconds=120):
         raise AiflowError("очередь занята дольше 2 минут, повторите позже")
+    resolved: list[str] = []  # зависимости, названные одним id и найденные в соседнем проекте
     try:
         existing = {t["id"]: t for t in store.tasks()}
         parent = existing.get(split_of) if split_of else None
@@ -369,14 +391,21 @@ def cmd_enqueue(args, root: Path) -> int:
         for t in tasks:
             if t["id"] in existing and existing[t["id"]].get("state") not in TERMINAL:
                 raise AiflowError(f"задача {t['id']} уже есть в очереди")
-            for d in t["depends_on"]:
+            for n, d in enumerate(t["depends_on"]):
+                if not split_dep(d)[0] and d not in ids and d not in existing:
+                    try:
+                        d = t["depends_on"][n] = foreign_dep(store, home_root, d)
+                    except AiflowError as e:
+                        raise AiflowError(f"{t['id']}: {e}") from None
+                    resolved.append(d)
                 if split_dep(d)[0]:
                     other = dep_task(store, d)[1]
                     if not other or other.get("state") == "cancelled":
                         raise AiflowError(f"{t['id']}: зависимости {d} нет или она снята")
+                    if then and project and d == f"{home_root.name}/{then}":
+                        raise AiflowError(f"{t['id']} ждёт {d}, а --then {then} ставит {then} ждать {t['id']}: получится круг. "
+                                          "Оставьте что-то одно")
                     continue
-                if d not in ids and d not in existing:
-                    raise AiflowError(f"{t['id']}: неизвестная зависимость {d}")
                 if d not in ids and existing[d].get("state") == "cancelled":
                     raise AiflowError(f"{t['id']}: зависимость {d} снята — она не выполнится")
         cycle = dependency_cycle(tasks)
@@ -403,6 +432,9 @@ def cmd_enqueue(args, root: Path) -> int:
     finally:
         lock.release()
     print(f"В очереди{' проекта ' + project if project else ''}: {len(tasks)} — " + ", ".join(ids))
+    for d in dict.fromkeys(resolved):
+        print(f"Зависимость {split_dep(d)[1]} — задача проекта {split_dep(d)[0]}: записана как {d}. Задача начнётся "
+              "после её мержа и публикации")
     if then:
         for i in ids:
             set_after(Store(home_root), then, f"{project}/{i}" if project else i)
