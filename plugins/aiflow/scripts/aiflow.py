@@ -51,7 +51,7 @@ from aiflow_usage import (
 )
 from aiflow_prompts import (
     EXPLORERS, RESUME_FINISH, SEARCH_HEAD, STAGE_ROLE, amend_list, base_fix_text, amend_prompt, ask_prompt, ci_fix_prompt, dep_task,
-    deps_note, direct_prompt, discuss_prompt, explorer_mode, launch_amendments, mark_delivered, merge_workflows,
+    deps_note, direct_prompt, discuss_prompt, explorer_mode, guard_mode, launch_amendments, mark_delivered, merge_workflows,
     neighbours, neighbours_note, plan_check_prompt, planner_prompt, resume_prompt, review_prompt,
     review_result_prompt, revise_prompt, search_rule, set_after, split_dep, split_note, waiting_deps,
     with_search_rule, worker_prompt,

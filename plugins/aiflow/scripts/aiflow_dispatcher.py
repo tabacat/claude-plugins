@@ -28,7 +28,7 @@ from aiflow_prompts import (
     base_fix_text,
     RESUME_FINISH, STAGE_ROLE, amend_prompt, ask_prompt, ci_fix_prompt, dep_task, direct_prompt, discuss_prompt,
     launch_amendments, mark_delivered, merge_workflows, plan_check_prompt, planner_prompt, resume_prompt,
-    review_prompt, review_result_prompt, revise_prompt, split_dep, worker_prompt, explorer_mode,
+    review_prompt, review_result_prompt, revise_prompt, split_dep, worker_prompt, explorer_mode, guard_mode,
 )
 
 
@@ -1717,24 +1717,26 @@ class Dispatcher:
     def sync_search_guard(self, tasks: list[dict]) -> None:
         """Список сессий задач для хука поиска (scripts/search_guard.py): ~/.aiflow/guard/<id разговора>.json.
         Хук срабатывает во всех сессиях Claude Code на машине и по этому списку узнаёт основную сессию задачи
-        aiflow — только ей он отклоняет поиск символа по дереву кода. Файлы законченных задач и выключенной
-        настройки (search_guard: false) убираются."""
+        aiflow и режим (search_guard: note или deny). Файлы законченных задач и выключенной настройки убираются."""
         folder = aiflow_home() / "guard"
         mine = str(self.store.root)
+        mode = guard_mode(self.cfg)
         want: dict[str, dict] = {}
-        if self.cfg.get("search_guard", True):
+        if mode != "off":
             for t in tasks:
                 if t.get("state") in TERMINAL:
                     continue
                 for role in ("planner", "worker"):
                     sid = self.session_uuid(self.cur(t, role))
                     if sid and re.fullmatch(r"[0-9A-Za-z-]{8,64}", sid):
-                        want[sid] = {"project": mine, "task": t["id"], "role": role, "explorer": explorer_mode(self.cfg)}
+                        want[sid] = {"project": mine, "task": t["id"], "role": role, "mode": mode,
+                                     "explorer": explorer_mode(self.cfg)}
         try:
             have = {p.stem: read_json(p, {}) or {} for p in folder.glob("*.json")} if folder.is_dir() else {}
             for sid, info in have.items():
                 if info.get("project") == mine and sid not in want:
                     (folder / f"{sid}.json").unlink(missing_ok=True)
+                    (folder / f"{sid}.count").unlink(missing_ok=True)
             for sid, info in want.items():
                 if have.get(sid) != info:
                     folder.mkdir(parents=True, exist_ok=True)

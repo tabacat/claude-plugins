@@ -61,10 +61,23 @@ what the planner found (files, locations, how to check). Do not repeat that sear
    Search the code only for what the plan and the notes do not answer. Then obey the search
    rule at the start of the first message. It has two cases:
    - a file that you change: read it yourself, one time, in full, with Read;
-   - a question about the code base (who calls or creates X, every usage, how many places):
-     send it to the subagent or the tool that the rule names. Do not run `grep`, `git grep`,
-     `sed` or `cat` through Bash for it. This applies during the whole work, also when a
-     build error shows that more places need a change.
+   - a question about the code base (where is X declared, who calls or creates X, every usage,
+     how many places): do not run `grep`, `git grep`, `sed` or `cat` through Bash for it, also
+     when the search is limited to one directory. The name of a class, a method or a function
+     is not a "literal string". Use the means that the rule names, in this order:
+     - Before the first edit, write down everything that you must locate and that the notes do
+       not give: each type, method, test and mock that you will change or call. Send all of it
+       in ONE message as parallel calls of the search subagent. Parallel calls take the time of
+       one, and you do not stop for each name later.
+     - One symbol in the middle of the work (where it is declared, its signature, who uses
+       it): the `LSP` tool yourself, when the project has a language server and its rules do
+       not say otherwise. The tool is deferred: load it one time with ToolSearch, `select:LSP`.
+       Then `workspaceSymbol`, `goToDefinition`, `findReferences`, `documentSymbol`: one call
+       returns a few exact lines. No language server: the search subagent.
+     - A bigger question in the middle of the work: the search subagent again. Continue with
+       other edits while it works.
+     This applies during the whole work, also when a build error shows that more places need a
+     change.
 3. Implement the task. Change only the files in the plan.
    - Edit files with the Edit and Write tools, not with scripts through Bash (python, sed,
      heredoc). Then the edit is in the session diff and needs no separate permission.

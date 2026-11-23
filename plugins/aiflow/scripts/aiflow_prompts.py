@@ -31,9 +31,17 @@ SEARCH_HEAD = (
     "sed or cat through Bash. Their full output stays in your context and you pay for it in each later request. ")
 
 
+def guard_mode(cfg: dict) -> str:
+    """Режим хука поиска: note | deny | off. true из прежней версии — режим по умолчанию, false — выключен."""
+    v = cfg.get("search_guard", "note")
+    if v is False or str(v).lower() in ("off", "false", "none"):
+        return "off"
+    return "deny" if str(v).lower() == "deny" else "note"
+
+
 def guard_note(cfg: dict) -> str:
     """Сессии сказано заранее, что поиск символа по дереву будет отклонён: иначе первый отказ — сюрприз."""
-    if not cfg.get("search_guard", True):
+    if guard_mode(cfg) != "deny":
         return ""
     return (" aiflow refuses a search for a symbol over a directory or the whole tree in this session (git grep, "
             "grep -r, rg, the Grep tool): the refusal names what still works.")

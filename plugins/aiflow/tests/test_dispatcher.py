@@ -1542,10 +1542,20 @@ class SearchRule(ProjectCase):
     def test_search_hook_is_the_guard_of_task_sessions(self):
         # прежний хук (любой текстовый поиск, во всех сессиях) убрали; нынешний — scripts/search_guard.py
         hooks = json.loads((aiflow.PLUGIN_ROOT / "hooks" / "hooks.json").read_text(encoding="utf-8"))["hooks"]
-        (entry,) = hooks["PreToolUse"]
-        self.assertEqual(entry["matcher"], "Bash|Grep")
-        self.assertIn("aiflow-guard", entry["hooks"][0]["command"])
+        for event in ("PreToolUse", "PostToolUse"):  # до команды — режим deny, после — напоминание (note)
+            (entry,) = [e for e in hooks[event] if "aiflow-guard" in e["hooks"][0]["command"]]
+            self.assertEqual(entry["matcher"], "Bash|Grep")
         self.assertTrue((aiflow.PLUGIN_ROOT / "bin" / "aiflow-guard").is_file())
+
+    def test_worker_is_told_when_to_use_the_subagent_and_when_the_language_server(self):
+        # так было в жизни: два вопроса сабагенту в начале, а потом 13 раз `git grep` с именем класса или функции
+        text = " ".join((aiflow.PLUGIN_ROOT / "agents" / "worker.md").read_text(encoding="utf-8").split())
+        for part in ("also when the search is limited to one directory",
+                     "The name of a class, a method or a function is not a \"literal string\"",
+                     "Send all of it in ONE message as parallel calls of the search subagent",
+                     "One symbol in the middle of the work",
+                     "load it one time with ToolSearch, `select:LSP`"):
+            self.assertIn(part, text)
 
     def test_launched_session_gets_no_rule_in_project_mode(self):
         aiflow.write_json(self.root / ".aiflow" / "config.json", {"explorer": "project"})

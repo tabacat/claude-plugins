@@ -1,11 +1,16 @@
-"""Хук aiflow (PreToolUse; Bash и Grep): основная сессия задачи не ищет символ по дереву кода сама.
+"""Хук aiflow (PostToolUse и PreToolUse; Bash и Grep): основная сессия задачи ищет символ по дереву кода сама.
 
-Правило «где объявлен X и кто его использует — вопрос сабагенту поиска» в инструкциях есть, а соблюдается плохо:
-на настоящей задаче исполнитель вызвал сабагента три раза и сам полтора десятка раз запустил `git grep` по
-каталогам с именем класса или функции. Инструкцию модель взвешивает, отказ команды — нет: хук отклоняет такой
-поиск и говорит, куда послать вопрос.
+Правило «где объявлен X и кто его использует — не вопрос для grep» в инструкциях есть, а соблюдается плохо: на
+настоящей задаче исполнитель вызвал сабагента поиска три раза и сам 13 раз запустил `git grep` и `grep -r` по
+каталогам с именем класса или функции. Хук напоминает правило в ту минуту, когда оно нарушено.
 
-Отклоняется только поиск СИМВОЛА по ДЕРЕВУ и только в основной сессии задачи aiflow:
+Режим задаёт настройка search_guard (её кладёт очередь в файл сессии):
+- note (по умолчанию) — после команды, PostToolUse: команда выполнилась, к её выводу добавлено напоминание,
+  чем искать в следующий раз. Ничего не отклоняется: отказ стоил бы цикла модели на вызов, который уже написан;
+- deny — до команды, PreToolUse: команда отклоняется с тем же объяснением;
+- off — хук молчит.
+
+Замечается только поиск СИМВОЛА по ДЕРЕВУ и только в основной сессии задачи aiflow:
 - сабагент (в данных хука есть agent_id) ищет чем хочет — ради него всё и затеяно;
 - сессия, которой нет в ~/.aiflow/guard/ (её туда кладёт очередь), — не сессия задачи: хук молчит;
 - строка, а не символ (сообщение, маршрут, ключ настройки, фраза): её по правилам проекта ищут `git grep`.
@@ -29,7 +34,8 @@ MARK = "explore failed"
 HEREDOC = re.compile(r"<<-?\s*(['\"]?)(\w+)\1.*?^\s*\2\s*$", re.S | re.M)
 OPERATORS = {";", "&&", "||", "&", "(", ")", "|", "|&"}
 ASSIGNMENT = re.compile(r"^\w+=")
-FILE_NAME = re.compile(r"[^/\\]\.[A-Za-z0-9]{1,8}$")
+# расширение файла — короткое и строчными буквами. `src/Shizuka.Api` — каталог проекта .NET, а не файл
+FILE_NAME = re.compile(r"[^/\\]\.[a-z0-9]{1,5}$")
 # где искать можно: логи и временные папки — не код проекта
 SCRATCH = re.compile(r"JOB_DIR|TEMP|TMP|/tmp\b|\\tmp\b|\.log$|\.aiflow\b", re.I)
 # параметры grep и rg, после которых идёт значение, а не шаблон или путь
@@ -93,9 +99,21 @@ def commands(line: str) -> list[tuple[list[str], bool]]:
     return out
 
 
-def is_file(path: str) -> bool:
-    """Путь называет один файл, а не каталог или набор файлов."""
-    return not re.search(r"[*?\[]", path) and not path.endswith(("/", "\\")) and bool(FILE_NAME.search(path))
+def is_file(path: str, cwd: str | None = None) -> bool:
+    """Путь называет один файл, а не каталог или набор файлов. Если путь есть на диске (от папки сессии), ответ
+    даёт диск; иначе — вид имени: команда могла перед поиском сменить папку."""
+    if re.search(r"[*?\[]", path) or path.endswith(("/", "\\")):
+        return False
+    if cwd:
+        try:
+            real = Path(cwd) / path
+            if real.is_dir():
+                return False
+            if real.is_file():
+                return True
+        except OSError:
+            pass
+    return bool(FILE_NAME.search(path))
 
 
 def split_args(args: list[str]) -> tuple[list[str], list[str]]:
@@ -121,14 +139,14 @@ def split_args(args: list[str]) -> tuple[list[str], list[str]]:
     return patterns, (paths_after if paths_after is not None else free)
 
 
-def over_tree(paths: list[str], default_tree: bool) -> bool:
+def over_tree(paths: list[str], default_tree: bool, cwd: str | None = None) -> bool:
     """Команда ищет по каталогу или всему дереву, а не по названным файлам и не в логах."""
     if not paths:
         return default_tree
-    return not any(SCRATCH.search(p) for p in paths) and not all(is_file(p) for p in paths)
+    return not any(SCRATCH.search(p) for p in paths) and not all(is_file(p, cwd) for p in paths)
 
 
-def tree_search(words: list[str]) -> bool:
+def tree_search(words: list[str], cwd: str | None = None) -> bool:
     """Команда ищет символ по каталогу или всему дереву кода."""
     words = list(words)
     while words and (ASSIGNMENT.match(words[0]) or words[0] in ("command", "time", "env", "nice")):
@@ -144,39 +162,60 @@ def tree_search(words: list[str]) -> bool:
         if not args or args[0] != "grep":
             return False
         patterns, paths = split_args(args[1:])
-        tree = over_tree(paths, True)  # git grep без путей — весь репозиторий
+        tree = over_tree(paths, True, cwd)  # git grep без путей — весь репозиторий
     elif name in ("grep", "egrep", "fgrep"):
         recursive = any(a in ("--recursive", "--dereference-recursive") or re.fullmatch(r"-[A-Za-z]*[rR][A-Za-z]*", a)
                         for a in args)
         patterns, paths = split_args(args)
-        tree = recursive and over_tree(paths, True)
+        tree = recursive and over_tree(paths, True, cwd)
     elif name in ("rg", "ag", "ack"):
         patterns, paths = split_args(args)
-        tree = over_tree(paths, True)
+        tree = over_tree(paths, True, cwd)
     else:
         return False
     return tree and any(symbol_like(p) for p in patterns)
 
 
-def offending(tool: str, tool_input: dict) -> str | None:
+def offending(tool: str, tool_input: dict, cwd: str | None = None) -> str | None:
     """Поиск символа по дереву кода в этом вызове инструмента: его текст; None — такого нет."""
     if tool == "Grep":
         pattern, path = str(tool_input.get("pattern") or ""), str(tool_input.get("path") or "")
-        if symbol_like(pattern) and over_tree([path] if path else [], True):
+        if symbol_like(pattern) and over_tree([path] if path else [], True, cwd):
             return f"Grep {pattern}" + (f" in {path}" if path else "")
         return None
     line = str(tool_input.get("command") or "")
     if tool != "Bash" or MARK in line:
         return None
     for words, piped in commands(line):
-        if not piped and tree_search(words):
+        if not piped and tree_search(words, cwd):
             return " ".join(words)[:160]
     return None
 
 
+def subagent(explorer: str) -> str:
+    return ("the subagent that the project CLAUDE.md names for code search" if explorer == "project"
+            else "the aiflow:explorer subagent")
+
+
+def note(found: str, explorer: str, times: int) -> str:
+    """Напоминание после выполненной команды. Первое — полное, следующие — одной строкой."""
+    who = subagent(explorer)
+    if times > 1:
+        return (f"[aiflow] Text search for a symbol over the code base again ({times} times in this session): "
+                f"one symbol — the LSP tool; more — {who}, parallel calls in one message.")
+    return (
+        f"[aiflow] `{found}` looked for a symbol with a text search over the code base. It ran, and its output is "
+        "now in your context for each later request. Next time: "
+        "one symbol (where it is declared, its signature, who uses it) — the LSP tool yourself, when the project has "
+        "a language server (it is deferred: load it one time with ToolSearch, `select:LSP`; then workspaceSymbol, "
+        "goToDefinition, findReferences, documentSymbol): one call, a few exact lines. "
+        f"Several symbols or a bigger question — {who}, as parallel calls in one message, and continue the work "
+        "while they run. A search for a literal string and a search limited to named files are right as they are."
+    )
+
+
 def reason(found: str, explorer: str) -> str:
-    who = ("the subagent that the project CLAUDE.md names for code search" if explorer == "project"
-           else "the aiflow:explorer subagent")
+    who = subagent(explorer)
     return (
         f"aiflow: `{found}` searches the code base for a symbol. The main session of a task does not do that: the "
         "output stays in your context and is paid for in each later request, and a text match mixes up same-named "
@@ -205,14 +244,37 @@ def main() -> int:
         info = json.loads((home / "guard" / f"{sid}.json").read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return 0  # не сессия задачи aiflow
+    event = str(data.get("hook_event_name") or "PreToolUse")
+    mode = str(info.get("mode") or "note")
+    if (event, mode) not in (("PreToolUse", "deny"), ("PostToolUse", "note")):
+        return 0
     tool_input = data.get("tool_input")
-    found = offending(str(data["tool_name"]), tool_input if isinstance(tool_input, dict) else {})
+    found = offending(str(data["tool_name"]), tool_input if isinstance(tool_input, dict) else {},
+                      str(data.get("cwd") or "") or None)
     if not found:
         return 0
-    out = {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
-                                  "permissionDecisionReason": reason(found, str(info.get("explorer") or "aiflow"))}}
+    explorer = str(info.get("explorer") or "aiflow")
+    if mode == "deny":
+        out = {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
+                                      "permissionDecisionReason": reason(found, explorer)}}
+    else:
+        out = {"hookSpecificOutput": {"hookEventName": "PostToolUse",
+                                      "additionalContext": note(found, explorer, count(home / "guard" / f"{sid}.count"))}}
     sys.stdout.buffer.write(json.dumps(out, ensure_ascii=False).encode("utf-8"))
     return 0
+
+
+def count(path: Path) -> int:
+    """Какой это по счёту такой поиск в сессии: первое напоминание полное, дальше — короткие."""
+    try:
+        n = int(path.read_text(encoding="utf-8").strip() or 0) + 1
+    except (OSError, ValueError):
+        n = 1
+    try:
+        path.write_text(str(n), encoding="utf-8")
+    except OSError:
+        pass
+    return n
 
 
 if __name__ == "__main__":

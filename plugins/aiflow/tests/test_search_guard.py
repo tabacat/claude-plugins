@@ -1,4 +1,4 @@
-"""Хук поиска: основная сессия задачи не ищет символ по дереву кода сама (scripts/search_guard.py)."""
+"""Хук поиска: основной сессии задачи напоминают, чем искать символ по дереву кода (scripts/search_guard.py)."""
 from __future__ import annotations
 
 import io
@@ -25,6 +25,7 @@ class WhatIsRefused(unittest.TestCase):
             r"git grep -n 'class EntryLink\b' -- src/Shizuka.Data/Entities",
             r"git grep -n 'class SourceChallengeException\|class UpstreamException' -- src/Shizuka.Contracts",
             "git grep -n IImageShrinker -- src/Shizuka.Contracts",
+            "git grep -n IAboutService -- src/Shizuka.Api",               # каталог с точкой в имени — не файл
             "git grep -n IImageShrinker",                                  # без путей — весь репозиторий
             "git grep -n 'Task<SourceResponse>' -- src/Shizuka.Sources.Abstractions",
             r"git grep -ln 'ExtensionTypes\.' -- tests",
@@ -69,6 +70,17 @@ class WhatIsRefused(unittest.TestCase):
             with self.subTest(command):
                 self.assertFalse(self.refused(command))
 
+    def test_disk_says_whether_a_path_is_a_file(self):
+        import tempfile
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "pkg.v2").mkdir()            # каталог, похожий на файл с расширением
+            (Path(tmp) / "Makefile").write_text("", encoding="utf-8")  # файл без расширения
+            deny = search_guard.offending
+            self.assertIsNotNone(deny("Bash", {"command": "git grep -n IImageShrinker -- pkg.v2"}, tmp))
+            self.assertIsNone(deny("Bash", {"command": "git grep -n IImageShrinker -- Makefile"}, tmp))
+            self.assertIsNotNone(deny("Bash", {"command": "git grep -n IImageShrinker -- Makefile"}))  # диска нет: по виду
+
     def test_heredoc_body_and_broken_quotes_do_not_trip_the_guard(self):
         script = "python - <<'EOF'\nimport re\ns = 'git grep -n IImageShrinker -- src'\nEOF\ngit status"
         self.assertFalse(self.refused(script))
@@ -102,37 +114,61 @@ class Hook(ProjectCase):
             self.assertEqual(search_guard.main(), 0)
         return json.loads(out.getvalue().decode("utf-8")) if out.getvalue() else None
 
-    def guard(self, explorer: str = "project") -> None:
+    def guard(self, explorer: str = "project", mode: str = "note") -> None:
         aiflow.write_json(self.tmp / "home" / "guard" / f"{self.SID}.json",
-                          {"project": str(self.root), "task": "a", "role": "worker", "explorer": explorer})
+                          {"project": str(self.root), "task": "a", "role": "worker", "mode": mode, "explorer": explorer})
 
-    def test_main_session_of_a_task_is_refused_and_told_where_to_ask(self):
+    def after(self, **data) -> dict | None:
+        return self.run_hook(hook_event_name="PostToolUse", **data)
+
+    def test_command_runs_and_a_reminder_comes_with_its_output(self):
+        # отказ стоил бы цикла модели на вызов, который уже написан: по умолчанию команда выполняется
         self.guard()
+        self.assertIsNone(self.run_hook())  # до команды хук молчит
+        out = self.after()["hookSpecificOutput"]
+        self.assertEqual(out["hookEventName"], "PostToolUse")
+        text = out["additionalContext"]
+        self.assertIn("git grep -n IImageShrinker -- src", text)
+        self.assertIn("the LSP tool yourself", text)
+        self.assertIn("ToolSearch, `select:LSP`", text)
+        self.assertIn("the subagent that the project CLAUDE.md names for code search", text)
+        self.assertIn("A search for a literal string and a search limited to named files are right", text)
+
+    def test_later_reminders_are_one_line(self):
+        self.guard()
+        first, second = (self.after()["hookSpecificOutput"]["additionalContext"] for _ in range(2))
+        self.assertIn("again (2 times in this session)", second)
+        self.assertLess(len(second), len(first) / 3)
+
+    def test_deny_mode_refuses_before_the_command(self):
+        self.guard(mode="deny")
         out = self.run_hook()["hookSpecificOutput"]
         self.assertEqual((out["hookEventName"], out["permissionDecision"]), ("PreToolUse", "deny"))
         why = out["permissionDecisionReason"]
         self.assertIn("git grep -n IImageShrinker -- src", why)
-        self.assertIn("the subagent that the project CLAUDE.md names for code search", why)
         self.assertIn("# explore failed: <why>", why)
-        self.assertIn("a literal string", why)
+        self.assertIsNone(self.after())  # и после команды уже не напоминает
 
     def test_plugin_explorer_is_named_when_the_project_has_none(self):
         self.guard(explorer="aiflow")
-        self.assertIn("aiflow:explorer", self.run_hook()["hookSpecificOutput"]["permissionDecisionReason"])
+        self.assertIn("aiflow:explorer", self.after()["hookSpecificOutput"]["additionalContext"])
 
     def test_subagent_searches_as_it_likes(self):
-        self.guard()
-        self.assertIsNone(self.run_hook(agent_id="agent-1", agent_type="Explore"))
+        for mode in ("note", "deny"):
+            self.guard(mode=mode)
+            self.assertIsNone(self.run_hook(agent_id="agent-1", agent_type="Explore"))
+            self.assertIsNone(self.after(agent_id="agent-1", agent_type="Explore"))
 
     def test_session_that_is_not_a_task_is_left_alone(self):
-        self.assertIsNone(self.run_hook())  # сессии нет в списке: обычная сессия пользователя
+        self.assertIsNone(self.after())  # сессии нет в списке: обычная сессия пользователя
         self.guard()
-        self.assertIsNone(self.run_hook(session_id="another-session-0000"))
+        self.assertIsNone(self.after(session_id="another-session-0000"))
 
     def test_other_commands_pass(self):
         self.guard()
-        self.assertIsNone(self.run_hook(tool_input={"command": "git status --short"}))
-        self.assertIsNone(self.run_hook(tool_name="Read", tool_input={"file_path": "a.cs"}))
+        self.assertIsNone(self.after(tool_input={"command": "git status --short"}))
+        self.assertIsNone(self.after(tool_input={"command": "git grep -n 'no checks reported' -- src"}))
+        self.assertIsNone(self.after(tool_name="Read", tool_input={"file_path": "a.cs"}))
 
 
 class GuardList(ProjectCase):
@@ -153,7 +189,8 @@ class GuardList(ProjectCase):
 
     def test_session_of_a_running_task_is_listed(self):
         sid = self.start()
-        self.assertEqual(self.files(), {sid: {"project": str(self.root), "task": "a", "role": "planner", "explorer": "aiflow"}})
+        self.assertEqual(self.files(), {sid: {"project": str(self.root), "task": "a", "role": "planner", "mode": "note",
+                                              "explorer": "aiflow"}})
 
     def test_finished_task_leaves_the_list(self):
         self.start()
@@ -161,13 +198,19 @@ class GuardList(ProjectCase):
         self.tick()
         self.assertEqual(self.files(), {})
 
-    def test_setting_turns_the_guard_off(self):
-        self.start()
-        self.set_config(search_guard=False)
-        self.tick()
-        self.assertEqual(self.files(), {})
-        self.assertNotIn("aiflow refuses", aiflow.search_rule(self.store.config()))
-        self.assertIn("aiflow refuses a search for a symbol", aiflow.search_rule({}))
+    def test_setting_chooses_the_mode(self):
+        sid = self.start()
+        for value, mode in ((True, "note"), ("note", "note"), ("deny", "deny"), ("что-то", "note")):
+            self.set_config(search_guard=value)
+            self.tick()
+            self.assertEqual(self.files()[sid]["mode"], mode, value)
+        # об отказе сессии сказано заранее только там, где отказ есть
+        self.assertIn("aiflow refuses a search for a symbol", aiflow.search_rule({"search_guard": "deny"}))
+        self.assertNotIn("aiflow refuses", aiflow.search_rule({}))
+        for value in (False, "off"):
+            self.set_config(search_guard=value)
+            self.tick()
+            self.assertEqual(self.files(), {}, value)
 
     def test_other_projects_sessions_are_not_touched(self):
         other = self.tmp / "home" / "guard" / "uuid-of-another-project.json"

@@ -1,5 +1,6 @@
 #!/usr/bin/env sh
-# Хук aiflow (PreToolUse, Bash): основная сессия задачи не ищет по дереву кода сама (scripts/search_guard.py).
+# Хук aiflow (Bash и Grep, после и до команды): основная сессия задачи ищет символ по дереву кода сама —
+# напомнить, чем искать (scripts/search_guard.py).
 # Срабатывает на каждую команду Bash во всех сессиях, поэтому без сессий задач (папка guard пуста)
 # выходит сразу, не запуская Python.
 GUARD="${AIFLOW_HOME:-$HOME/.aiflow}/guard"
