@@ -3097,6 +3097,8 @@ class PlanQuestions(ProjectCase):
         row = aiflow.build_state(self.store, self.claude.agents())["tasks"][0]
         self.assertEqual(len(row["questions"]), 2)
         self.assertIn("ответить на вопросы планировщика (2)", row["needs"])
+        # и в самой строке задачи на доске: без этого задача с точкой на «Обсуждение» выглядит зависшей
+        self.assertTrue(row["activity"].startswith("ждёт вас: ответить на вопросы планировщика (2)"))
 
     def test_approval_with_open_questions_is_taken_back(self):
         self.with_questions()
@@ -3192,6 +3194,7 @@ class AmendmentNotInThePlanYet(ProjectCase):
         self.assertNotIn("plan_owed", self.task("a"))
         row = aiflow.build_state(self.store, self.claude.agents())["tasks"][0]
         self.assertEqual(row["needs"], "обсудить и одобрить план")
+        self.assertEqual(row["activity"], "ждёт вас: обсудить и одобрить план")
 
     def test_approval_before_the_amendment_is_in_the_plan_is_taken_back(self):
         self.plan_reported_before_the_amendment_arrives()

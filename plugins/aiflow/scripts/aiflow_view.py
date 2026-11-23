@@ -253,6 +253,11 @@ def build_state(store: Store, sessions: dict[str, dict] | None = None, repo_url:
             "asks_paths": bool(wanted_paths(t, review, cfg) or (t.get("path_asked") and st not in TERMINAL)
                                or (st == "needs_human" and PATH_ASK_RE.search(str(t.get("human_reason") or "")))),
         })
+        # Задача ждёт пользователя, а в её строке на доске пусто: точка стоит на шаге, и задача выглядит зависшей
+        # (так план с вопросами планировщика полчаса ждал ответа). Блок «Ждут вас» вверху страницы это говорит,
+        # но смотрят и на саму строку.
+        if needs and not out[-1]["activity"]:
+            out[-1]["activity"] = "ждёт вас: " + needs
     coordinator = coordinator_state(store, prices)
     add_usage(project_usage, coordinator.pop("raw"))
     total_usage, total_cost, unpriced = priced(project_usage, prices)
