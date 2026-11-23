@@ -884,6 +884,8 @@ class Dispatcher:
                 self.set_state(t, "plan_review")
                 self.announce_plan(t, f"{t['id']}: план готов к обсуждению — PR #{t['pr']}", f"plan:{rep['rid']}")
                 return
+            if rep.get("status") == "blocked" and self.wait_for_deps(t, "планировщик остановился"):
+                return
             if rep.get("status") in ("error", "blocked"):
                 return self.to_human(t, rep.get("summary") or "планировщик сообщил о проблеме", "asks")
         e = self.cur(t, "planner")
@@ -1441,6 +1443,8 @@ class Dispatcher:
             self.set_state(t, "ready", "повтор: ревью той же сессией")
             self.emit(t, "retry", f"{t['id']}: повтор — снова в очереди на ревью", key=f"retry:{iso()[:16]}")
             return
+        if prev in ("planning", "new", None) and self.wait_for_deps(t, "повтор"):
+            return  # будить планировщика рано: он снова скажет, что ждёт ту задачу
         role = {"planning": "planner", "discussing": "planner", "in_progress": "worker"}.get(prev or "")
         if role and self.try_resume(t, role, prev, f"повтор после «{reason}»", auto=False):
             self.set_state(t, prev, "повтор: та же сессия")
@@ -1490,6 +1494,22 @@ class Dispatcher:
 
     def deps_ok(self, t: dict, by_id: dict[str, dict]) -> bool:
         return all(self.dep_status(t, d, by_id)[0] == "ok" for d in t.get("depends_on") or [])
+
+    def wait_for_deps(self, t: dict, why: str) -> bool:
+        """Задача без PR, у которой есть невыполненная зависимость, возвращается в очередь и ждёт её; планировщик
+        начнёт заново, когда зависимость смержится. True — вернули. Так было в жизни: зависимость добавили задаче,
+        чей планировщик уже остановился как заблокированный; «Повторить» будил ту же сессию, она снова отвечала
+        «жду тот PR», и задача возвращалась к человеку, хотя ждать её должна очередь."""
+        waits = [d for d in t.get("depends_on") or [] if self.dep_status(t, d)[0] == "wait"]
+        if t.get("pr") or not waits:
+            return False
+        t["human_reason"] = None
+        t.pop("human_action", None)
+        t.pop("human_watch", None)
+        self.set_state(t, "new", f"{why}: ждёт {', '.join(waits)}")
+        self.emit(t, "deps", f"{t['id']}: ждёт задачу {', '.join(waits)} — начнётся после её мержа" +
+                  (" и публикации" if any(split_dep(d)[0] for d in waits) else ""), key=f"deps_wait:{','.join(waits)}")
+        return True
 
     def schedule(self, tasks: list[dict], reviewable: list[dict] | None = None) -> None:
         """Запустить сессии задач, которым пора, и начать ревью готовых PR. reviewable — чьи PR можно

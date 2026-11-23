@@ -2311,6 +2311,49 @@ class LinkedProjects(ProjectCase):
         self.assertIsNone(self.other.task("y"))
         self.assertEqual(self.task("a")["depends_on"], [])
 
+    def blocked_planner(self) -> None:
+        """Планировщик задачи a начал и сразу остановился: то, что ей нужно, в соседнем проекте ещё не смержено."""
+        self.lib_task("x", "in_progress", pr=7)
+        self.add("a")
+        self.tick()
+        self.report("a", "planner", "blocked", summary="жду lib PR #7")
+
+    def test_blocked_planner_of_a_task_with_an_open_dependency_is_not_a_call_for_the_user(self):
+        self.blocked_planner()
+        aiflow.set_after(self.store, "a", "lib/x")  # зависимость добавили, пока планировщик работал
+        events = self.tick()
+        self.assertEqual(self.state("a"), "new")
+        self.assertNotIn("needs_human", self.kinds(events))
+        self.assertIn("ждёт задачу lib/x — начнётся после её мержа и публикации", " ".join(e["text"] for e in events))
+        launched = len(self.claude.launched)
+        self.tick()
+        self.assertEqual(len(self.claude.launched), launched)  # ждёт: планировщика не запускают
+        self.lib_task("x", "merged", pr=7)
+        self.tick()
+        self.assertEqual(self.state("a"), "planning")
+        self.assertEqual(len(self.claude.launched), launched + 1)
+
+    def test_retry_of_a_task_with_an_open_dependency_waits_instead_of_waking_the_planner(self):
+        # так было в жизни: задача ушла к человеку («жду тот PR»), ей добавили зависимость и нажали «Повторить» —
+        # проснулась та же сессия, снова ответила «жду», и задача вернулась к человеку
+        self.blocked_planner()
+        self.tick()
+        self.assertEqual(self.state("a"), "needs_human")
+        aiflow.set_after(self.store, "a", "lib/x")
+        resumed = len(self.claude.resumed)
+        self.store.command({"cmd": "retry", "id": "a"})
+        self.tick()
+        self.assertEqual(self.state("a"), "new")
+        self.assertEqual(len(self.claude.resumed), resumed)
+        self.assertIsNone(self.task("a").get("human_reason"))
+        row = aiflow.build_state(self.store)["tasks"][0]
+        self.assertIn("ждёт задачу", row["activity"])
+
+    def test_blocked_planner_without_a_dependency_still_goes_to_the_user(self):
+        self.blocked_planner()
+        self.tick()
+        self.assertEqual(self.state("a"), "needs_human")
+
     def test_planner_is_told_how_to_make_the_other_task_wait_for_this_one(self):
         self.add("a")
         prompt = aiflow.planner_prompt(self.store, self.task("a"), self.store.config())
