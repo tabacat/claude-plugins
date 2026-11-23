@@ -19,6 +19,8 @@ MANIFEST = {
     "start_url": "/",
     "scope": "/",
     "display": "standalone",
+    # приложение уже открыто — повторный запуск (клик по уведомлению, значок у часов) показывает то же окно
+    "launch_handler": {"client_mode": ["focus-existing", "auto"]},
     "lang": "ru",
     "background_color": "#EDF0EC",
     "theme_color": "#EDF0EC",

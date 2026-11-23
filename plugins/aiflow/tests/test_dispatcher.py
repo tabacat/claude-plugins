@@ -1871,6 +1871,22 @@ class ToastLink(unittest.TestCase):
         self.assertEqual(acts[1][1], "http://127.0.0.1:8765/#open=a&project=C%3A%2Fp%201")
         self.assertEqual(acts[2][1], "https://github.com/o/r/pull/12")
 
+    def test_with_the_app_address_buttons_do_not_go_through_the_browser(self):
+        # так было: кнопки вели на http://127.0.0.1:…/#approve=…, такой адрес система отдаёт браузеру по
+        # умолчанию — панель открывалась вкладкой браузера, хотя установлена приложением
+        import xml.dom.minidom
+        panel = dict(self.PANEL, app_links=True)
+        self.assertEqual(aiflow.toast_link(panel), "aiflow://panel")
+        acts = aiflow.toast_actions(panel, {"kind": "plan_ready", "task": "a"})
+        self.assertEqual(acts, [("Одобрить план", "aiflow://approve?id=a&project=C%3A%2Fp%201&k=tok"),
+                                ("Открыть чат", "aiflow://open?id=a&project=C%3A%2Fp%201"),
+                                ("Открыть PR", "https://github.com/o/r/pull/12")])
+        human = aiflow.toast_actions(panel, {"kind": "needs_human", "task": "a"})
+        self.assertEqual(human[0], ("Повторить", "aiflow://retry?id=a&project=C%3A%2Fp%201&k=tok"))
+        doc = xml.dom.minidom.parseString(aiflow.toast_xml("aiflow", "a: план готов", aiflow.toast_link(panel), acts))
+        self.assertEqual(doc.documentElement.getAttribute("launch"), "aiflow://panel")
+        self.assertEqual([n.getAttribute("arguments") for n in doc.getElementsByTagName("action")], [u for _, u in acts])
+
     def test_other_events_get_only_what_fits(self):
         human = aiflow.toast_actions(self.PANEL, {"kind": "needs_human", "task": "a"})
         self.assertEqual([label for label, _ in human], ["Повторить", "Открыть чат", "Открыть PR"])
@@ -3565,3 +3581,93 @@ class StepTimeAndCycles(ProjectCase):
         self.assertIn("data-tip=\"${spent}\"", html)   # время и циклы шага — в подсказке ячейки шага
         self.assertIn('closest("[data-tip]")', html)    # своя подсказка: появляется сразу, без задержки title
         self.assertNotIn(">циклов: ${", html)        # отдельной строки «циклов: N» в строке задачи нет
+
+
+class AppAddress(ProjectCase):
+    """Адрес aiflow://… из системного уведомления: действие выполняет служба, панель открывается приложением."""
+
+    def setUp(self):
+        super().setUp()
+        import aiflow_service as svc
+        self.svc = svc
+        self.opened: list[str] = []
+        self.actions: list[tuple] = []
+        self.toasts: list[tuple] = []
+        self.answer = (True, "")
+        for target, name, fake in (
+                (svc, "ensure", lambda: {"port": 8765, "pid": 1}),
+                (svc, "panel_token", lambda: "tok"),
+                (svc, "open_window", lambda url: self.opened.append(url) or "приложение aiflow"),
+                (svc, "panel_action", lambda base, action, tid, project: self.actions.append((base, action, tid, project)) or self.answer),
+                (aiflow, "_toast", lambda title, text, link=None, actions=None: self.toasts.append((text, link)))):
+            self.addCleanup(setattr, target, name, getattr(target, name))
+            setattr(target, name, fake)
+
+    def test_click_on_the_notification_opens_the_panel(self):
+        self.assertEqual(self.svc.open_url("aiflow://panel"), 0)
+        self.assertEqual(self.opened, ["http://127.0.0.1:8765/"])  # open_window сам выбирает установленное приложение
+        self.assertEqual((self.actions, self.toasts), ([], []))
+
+    def test_approve_is_done_by_the_service_and_the_result_is_said(self):
+        self.assertEqual(self.svc.open_url("aiflow://approve?id=a&project=p1&k=tok"), 0)
+        self.assertEqual(self.actions, [("http://127.0.0.1:8765/", "approve", "a", "p1")])
+        self.assertEqual(self.toasts, [("a: план одобрен", "aiflow://panel")])
+        self.assertEqual(self.opened, [])  # окно для этого не открывается
+        self.svc.open_url("aiflow://retry?id=a&project=p1&k=tok")
+        self.assertEqual(self.actions[-1][1], "retry")
+        self.assertEqual(self.toasts[-1][0], "a: повтор поставлен")
+
+    def test_address_without_the_panel_token_does_nothing(self):
+        # адрес такого вида может открыть и чужая страница: токен знает только уведомление этой службы
+        for url in ("aiflow://approve?id=a&project=p1", "aiflow://retry?id=a&project=p1&k=wrong"):
+            self.assertEqual(self.svc.open_url(url), 1)
+        self.assertEqual(self.actions, [])
+        self.assertIn("устарела", self.toasts[0][0])
+
+    def test_open_chat_needs_no_token_and_says_nothing(self):
+        self.assertEqual(self.svc.open_url("aiflow://open?id=a&project=p1"), 0)
+        self.assertEqual(self.actions, [("http://127.0.0.1:8765/", "open_session", "a", "p1")])
+        self.assertEqual(self.toasts, [])
+
+    def test_failure_is_said_with_the_reason(self):
+        self.answer = (False, "у задачи есть открытые вопросы планировщика")
+        self.assertEqual(self.svc.open_url("aiflow://approve?id=a&project=p1&k=tok"), 1)
+        self.assertEqual(self.toasts, [("a: не получилось — у задачи есть открытые вопросы планировщика", "aiflow://panel")])
+
+    def test_other_addresses_are_ignored(self):
+        for url in ("http://127.0.0.1:8765/#approve=a", "aiflow://delete?id=a&k=tok", "aiflow://approve?k=tok", "file:///c:/x"):
+            self.assertEqual(self.svc.open_url(url), 2, url)
+        self.assertEqual((self.actions, self.opened, self.toasts), ([], [], []))
+
+    def test_system_starts_the_launcher_with_the_address(self):
+        command = self.svc.protocol_command()
+        self.assertIn(str(self.tmp / "home" / "launcher.py"), command)
+        self.assertTrue(command.endswith(' url "%1"'))
+        text = self.svc._write_launcher().read_text(encoding="utf-8")
+        compile(text, "launcher.py", "exec")
+        self.assertIn('sys.argv[1] == "url"', text)
+        self.assertIn('script, "url", sys.argv[2]', text)
+        self.assertEqual(aiflow.main(["url", "aiflow://panel"]), 0)  # команда, которую запускает launcher
+        self.assertEqual(self.opened, ["http://127.0.0.1:8765/"])
+
+    def test_registry_of_this_machine_is_not_touched_by_another_home(self):
+        # домашняя папка тестов — не та, что записана в реестре: «наш ли адрес» — нет, и убирать нечего
+        self.assertFalse(self.svc.protocol_registered())
+        self.assertFalse(self.svc.register_protocol(False))
+
+
+class PanelActionRequest(ProjectCase):
+    def test_action_reaches_the_panel_like_a_click_in_it(self):
+        import threading
+        import aiflow_service as svc
+        import aiflow_ui
+        self.add("a", state="needs_human", human_reason="упал тест")
+        srv, _ = aiflow_ui.start_server(lambda: [self.store], 0, threading.Event(), service=True)
+        self.addCleanup(srv.server_close)
+        self.addCleanup(srv.shutdown)
+        base = f"http://127.0.0.1:{srv.server_address[1]}/"
+        self.assertEqual(svc.panel_action(base, "retry", "a", svc.project_key(self.root)), (True, ""))
+        self.tick()
+        self.assertNotEqual(self.state("a"), "needs_human")
+        ok, error = svc.panel_action(base, "retry", "a", "no-such-project")
+        self.assertEqual((ok, error), (False, "не указан проект"))

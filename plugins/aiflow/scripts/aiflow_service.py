@@ -177,7 +177,8 @@ def _toast_panel(store) -> dict | None:
     except Exception:
         prs, questions = {}, {}
     repo = (read_json(home() / "repo_urls.json", {}) or {}).get(str(store.root)) or ""
-    return {"url": url, "project": project_key(store.root), "token": panel_token(), "repo_url": repo, "prs": prs, "questions": questions}
+    return {"url": url, "project": project_key(store.root), "token": panel_token(), "repo_url": repo, "prs": prs,
+            "questions": questions, "app_links": protocol_registered()}
 
 
 def _python(windowless: bool = False) -> str:
@@ -425,6 +426,12 @@ def serve() -> int:
         _write_info(panel)
         if os.name == "nt":
             drop_old_shortcut()
+            try:
+                # адреса aiflow://… — для кнопок уведомлений: http-адрес система отдала бы браузеру, а не приложению
+                if register_protocol():
+                    print(f"{iso()} адреса aiflow://… открывает эта служба (HKCU\\{PROTOCOL_KEY})", flush=True)
+            except OSError as e:
+                print(f"{iso()} адреса aiflow://… не зарегистрированы: {e}", flush=True)
         tray = _start_tray(panel)
         print(f"{iso()} служба aiflow {aiflow.VERSION} запущена, панель: {panel_url(info()) or panel.error or 'выключена'}",
               flush=True)
@@ -633,9 +640,12 @@ os.environ["PATH"] = {path!r} + os.pathsep + os.environ.get("PATH", "")
 import time
 with open(home / "service.log", "ab") as log:
     stamp = time.strftime("%Y-%m-%dT%H:%M:%S%z")
+    flags = 0x08000000 if os.name == "nt" else 0  # CREATE_NO_WINDOW
     if sys.argv[1:] == ["open"]:  # ярлык в меню «Пуск»: поднять службу, если её нет, и открыть окно панели
-        flags = 0x08000000 if os.name == "nt" else 0  # CREATE_NO_WINDOW
         sys.exit(subprocess.call([sys.executable, "-X", "utf8", script, "up", "--open"], cwd=str(home), stdout=log,
+                                 stderr=log, stdin=subprocess.DEVNULL, creationflags=flags))
+    if len(sys.argv) == 3 and sys.argv[1] == "url":  # адрес aiflow://… из системного уведомления
+        sys.exit(subprocess.call([sys.executable, "-X", "utf8", script, "url", sys.argv[2]], cwd=str(home), stdout=log,
                                  stderr=log, stdin=subprocess.DEVNULL, creationflags=flags))
     log.write(f"{{stamp}} автозапуск: {{script}}\\n".encode("utf-8"))
     log.flush()
@@ -643,6 +653,118 @@ with open(home / "service.log", "ab") as log:
 '''
 
 RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
+PROTOCOL_KEY = r"Software\Classes\aiflow"  # в HKCU: вид адреса aiflow://… для текущего пользователя
+
+
+def protocol_command() -> str:
+    """Что система запускает для адреса aiflow://…: тот же launcher.py, что у автозапуска, — он находит
+    самую новую версию плагина и передаёт адрес команде `aiflow url`."""
+    return f'"{_python(windowless=True)}" "{home() / "launcher.py"}" url "%1"'
+
+
+def protocol_registered() -> bool:
+    """Адреса aiflow://… открывает эта установка aiflow. Только Windows: в других системах уведомление
+    не имеет ни кнопок, ни адреса по клику."""
+    if os.name != "nt":
+        return False
+    try:
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, PROTOCOL_KEY + r"\shell\open\command") as k:
+            return winreg.QueryValueEx(k, "")[0] == protocol_command()
+    except OSError:
+        return False
+
+
+def register_protocol(enable: bool = True) -> bool:
+    """Записать (или убрать) вид адреса aiflow://… в реестр текущего пользователя. True — что-то изменилось.
+    Так было: кнопки уведомления вели на http://127.0.0.1:…/#approve=…, а такой адрес система отдаёт браузеру
+    по умолчанию — панель открывалась вкладкой браузера, хотя установлена приложением."""
+    if os.name != "nt":
+        return False
+    import winreg
+    if not enable:
+        if not protocol_registered():
+            return False  # адрес не наш (другая установка) или его нет: чужую запись не трогаем
+        changed = False
+        for sub in (r"\shell\open\command", r"\shell\open", r"\shell", ""):
+            try:
+                winreg.DeleteKey(winreg.HKEY_CURRENT_USER, PROTOCOL_KEY + sub)
+                changed = True
+            except OSError:
+                pass
+        return changed
+    if protocol_registered():
+        return False
+    _write_launcher()
+    with winreg.CreateKey(winreg.HKEY_CURRENT_USER, PROTOCOL_KEY) as k:
+        winreg.SetValueEx(k, "", 0, winreg.REG_SZ, "URL:aiflow")
+        winreg.SetValueEx(k, "URL Protocol", 0, winreg.REG_SZ, "")
+    with winreg.CreateKey(winreg.HKEY_CURRENT_USER, PROTOCOL_KEY + r"\shell\open\command") as k:
+        winreg.SetValueEx(k, "", 0, winreg.REG_SZ, protocol_command())
+    return True
+
+
+def panel_action(base: str, action: str, tid: str, project: str) -> tuple[bool, str]:
+    """Действие панели (одобрить план, повторить, открыть сессию) от имени пользователя этой машины:
+    тот же запрос, что шлёт страница панели. → (получилось ли, текст ошибки)."""
+    import urllib.error
+    import urllib.request
+    body = json.dumps({"action": action, "id": tid, "project": project}).encode("utf-8")
+    req = urllib.request.Request(base.rstrip("/") + "/api/action", data=body, method="POST",
+                                 headers={"Content-Type": "application/json", "X-Aiflow-Token": panel_token()})
+    try:
+        with urllib.request.urlopen(req, timeout=30) as r:
+            data = json.loads(r.read() or b"{}")
+    except urllib.error.HTTPError as e:
+        try:
+            data = json.loads(e.read() or b"{}")
+        except ValueError:
+            data = {}
+        return False, str(data.get("error") or f"панель ответила {e.code}")
+    except (OSError, ValueError) as e:
+        return False, f"панель не отвечает: {e}"
+    return (not data.get("error")), str(data.get("error") or "")
+
+
+URL_ACTIONS = {"approve": ("approve", "план одобрен"), "retry": ("retry", "повтор поставлен"),
+               "open": ("open_session", "")}
+
+
+def open_url(url: str) -> int:
+    """Адрес aiflow://… из системного уведомления. panel — открыть панель (установленным приложением, если оно
+    есть); approve, retry, open — выполнить действие над задачей и сказать итог уведомлением: окно для этого
+    не нужно. Одобрение и повтор — только с токеном панели (k): адрес такого вида может открыть и чужая
+    страница, а токен знает только уведомление этой службы."""
+    import hmac
+    from urllib.parse import parse_qs, urlsplit
+    u = urlsplit(str(url).strip())
+    if u.scheme != aiflow.APP_SCHEME:
+        return 2
+    action = (u.netloc or u.path.strip("/")).lower()
+    q = {k: v[0] for k, v in parse_qs(u.query).items() if v}
+    # в журнал службы (вывод launcher.py идёт туда): что пришло из уведомления; токен не пишется
+    print(f"{iso()} адрес из уведомления: {action or 'panel'}" + (f" {q['id']}" if q.get("id") else ""), flush=True)
+    base = panel_url(ensure())
+    if not base:
+        return 1
+    if action in ("", "panel"):
+        open_window(base)
+        return 0
+    if action not in URL_ACTIONS or not q.get("id"):
+        return 2
+    name, done = URL_ACTIONS[action]
+    tid = q["id"]
+    link = f"{aiflow.APP_SCHEME}://panel"
+    if action != "open" and not hmac.compare_digest(q.get("k", "").encode("utf-8"), panel_token().encode("utf-8")):
+        aiflow._toast("aiflow", "Кнопка уведомления устарела — действие не выполнено, сделайте его в панели", link)
+        return 1
+    ok, error = panel_action(base, name, tid, q.get("project", ""))
+    if not ok:
+        aiflow._toast("aiflow", f"{tid}: не получилось — {error}", link)
+        return 1
+    if done:
+        aiflow._toast("aiflow", f"{tid}: {done}", link)
+    return 0
 
 
 def _write_launcher() -> Path:

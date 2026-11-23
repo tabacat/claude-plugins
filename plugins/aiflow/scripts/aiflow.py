@@ -816,10 +816,17 @@ def _toast(title: str, text: str, link: str | None = None, actions: list[tuple[s
         pass
 
 
+APP_SCHEME = "aiflow"  # свой вид адреса: система отдаёт aiflow://… службе, а http://… — браузеру по умолчанию
+
+
 def toast_link(panel: dict | None, ev: dict | None = None) -> str | None:
-    """Адрес по клику на само уведомление: панель. panel = {url, project, token, repo_url, prs}."""
+    """Адрес по клику на само уведомление: панель. panel = {url, project, token, repo_url, prs, app_links}.
+    app_links — адрес вида aiflow://… зарегистрирован в системе: тогда панель открывается установленным
+    приложением. Обычный http-адрес система отдаёт браузеру по умолчанию, даже когда приложение установлено."""
     if not panel or not panel.get("url"):
         return None
+    if panel.get("app_links"):
+        return f"{APP_SCHEME}://panel"
     return str(panel["url"]).rstrip("/") + "/"
 
 
@@ -832,15 +839,21 @@ def toast_actions(panel: dict | None, ev: dict | None) -> list[tuple[str, str]]:
         return []
     from urllib.parse import quote
     tid, kind = str(ev["task"]), ev.get("kind")
-    tail = f"={quote(tid, safe='')}&project={quote(str(panel.get('project') or ''), safe='')}"
+    project = quote(str(panel.get("project") or ""), safe="")
     key = f"&k={quote(str(panel.get('token') or ''), safe='')}"
+
+    def link(action: str, signed: bool) -> str:
+        if panel.get("app_links"):  # действие выполнит служба (aiflow url): ни браузер, ни страница не нужны
+            return f"{APP_SCHEME}://{action}?id={quote(tid, safe='')}&project={project}" + (key if signed else "")
+        return f"{base}#{action}={quote(tid, safe='')}&project={project}" + (key if signed else "")
+
     out = []
     # план с открытыми вопросами не одобряется: кнопка одобрения в уведомлении только обманула бы
     if kind in ("plan_ready", "plan_updated") and panel.get("token") and not (panel.get("questions") or {}).get(tid):
-        out.append(("Одобрить план", f"{base}#approve{tail}{key}"))
+        out.append(("Одобрить план", link("approve", True)))
     if kind == "needs_human" and panel.get("token"):
-        out.append(("Повторить", f"{base}#retry{tail}{key}"))
-    out.append(("Открыть чат", f"{base}#open{tail}"))
+        out.append(("Повторить", link("retry", True)))
+    out.append(("Открыть чат", link("open", False)))
     pr = (panel.get("prs") or {}).get(tid)
     if pr and panel.get("repo_url"):
         out.append(("Открыть PR", f"{str(panel['repo_url']).rstrip('/')}/pull/{int(pr)}"))
@@ -903,6 +916,12 @@ def cmd_up(args, root: Path | None) -> int:
     return 0
 
 
+def cmd_url(args, root: Path | None) -> int:
+    """Адрес aiflow://… — клик или кнопка системного уведомления (его вызывает система, а не человек)."""
+    import aiflow_service as svc
+    return svc.open_url(args.url)
+
+
 def cmd_app(args, root: Path | None) -> int:
     """aiflow как приложение: автозапуск службы при входе в систему и установка панели приложением (PWA)."""
     import webbrowser
@@ -911,6 +930,8 @@ def cmd_app(args, root: Path | None) -> int:
         print("Автозапуск выключен: " + svc.autostart(False))
         if os.name == "nt":
             svc.drop_old_shortcut()
+            if svc.register_protocol(False):
+                print("Адреса aiflow://… больше не открываются службой.")
         print("Само приложение удаляется в его окне: меню «…» → «Параметры приложения» → «Удалить», "
               "либо в параметрах Windows, раздел «Приложения».")
         print("Служба продолжает работать до aiflow down. Значок рядом с часами: \"tray\": false в "
@@ -1207,6 +1228,8 @@ def main(argv: list[str] | None = None) -> int:
     up.add_argument("--foreground", action="store_true", help="служба в этом терминале")
     up.add_argument("--autostart", action="store_true", default=None, help="запускать службу при входе в систему")
     up.add_argument("--no-autostart", dest="autostart", action="store_false", help="выключить автозапуск")
+    url_p = sub.add_parser("url", help=argparse.SUPPRESS)  # адрес aiflow://… из системного уведомления
+    url_p.add_argument("url")
     app_p = sub.add_parser("app", help="aiflow как приложение: автозапуск службы и установка панели приложением (PWA)")
     app_p.add_argument("--remove", action="store_true", help="выключить автозапуск")
     app_p.add_argument("--no-open", action="store_true", help="не открывать окно панели")
@@ -1265,7 +1288,7 @@ def main(argv: list[str] | None = None) -> int:
             root = repo_root()
         except AiflowError:
             root = None
-        rootless = {"doctor": cmd_doctor, "statusline": cmd_statusline, "service": cmd_service, "up": cmd_up, "app": cmd_app, "intake-rules": cmd_intake_rules,
+        rootless = {"doctor": cmd_doctor, "statusline": cmd_statusline, "service": cmd_service, "up": cmd_up, "app": cmd_app, "url": cmd_url, "intake-rules": cmd_intake_rules,
                     "down": cmd_down, "projects": cmd_projects, "forget": cmd_forget}
         if args.cmd in rootless:
             return rootless[args.cmd](args, root)
