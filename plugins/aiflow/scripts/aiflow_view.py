@@ -207,7 +207,9 @@ def build_state(store: Store, sessions: dict[str, dict] | None = None, repo_url:
         elif st == "discussing" and cur.get("state") != "working":
             needs = ("вопрос ждёт вас — откройте сессию" if t.get("kind") == "ask"
                      else "обсуждение ждёт вас — откройте сессию")
-        elif cur.get("state") == "blocked" and st not in TERMINAL:
+        elif cur.get("state") == "blocked" and st not in TERMINAL and st != "new":
+            # у задачи в очереди сессия осталась от прошлой попытки (планировщик остановился, задача ждёт
+            # зависимость): её вопрос уже никого не ждёт, как и у завершённой задачи
             # у завершённой задачи сессия хранится, но её вопрос уже никого не ждёт
             said = (t.get("waits") or {}).get("text") if (t.get("waits") or {}).get("sid") == cur.get("id") else ""
             needs = f"сессия ждёт ответа: {said}" if said else f"сессия ждёт ответа ({cur.get('waiting') or 'вопрос'})"

@@ -2348,6 +2348,11 @@ class LinkedProjects(ProjectCase):
         self.assertIsNone(self.task("a").get("human_reason"))
         row = aiflow.build_state(self.store)["tasks"][0]
         self.assertIn("ждёт задачу", row["activity"])
+        # сессия планировщика, которая кончила ход вопросом, не делает задачу «ждёт вас»: она ждёт зависимость
+        sid = self.sid("a", "planner")
+        self.claude.sessions[sid]["state"] = "blocked"
+        row = aiflow.build_state(self.store, self.claude.agents())["tasks"][0]
+        self.assertIsNone(row["needs"])
 
     def test_blocked_planner_without_a_dependency_still_goes_to_the_user(self):
         self.blocked_planner()

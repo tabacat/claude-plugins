@@ -1507,6 +1507,7 @@ class Dispatcher:
         t.pop("human_action", None)
         t.pop("human_watch", None)
         self.set_state(t, "new", f"{why}: ждёт {', '.join(waits)}")
+        self.settle(t, ("planner",))  # вопрос остановившегося планировщика больше никого не ждёт
         self.emit(t, "deps", f"{t['id']}: ждёт задачу {', '.join(waits)} — начнётся после её мержа" +
                   (" и публикации" if any(split_dep(d)[0] for d in waits) else ""), key=f"deps_wait:{','.join(waits)}")
         return True
