@@ -5,8 +5,10 @@ import contextlib
 import io
 import json
 import shutil
+import subprocess
 import threading
 import unittest
+from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
@@ -952,20 +954,43 @@ class Reviewer(ProjectCase):
         self.assertNotIn("--session", calls[1]["cmd"])
         self.assertEqual(calls[1]["input"], "full brief")
 
-    def test_session_from_another_directory_is_not_continued(self):
-        # так было в жизни: opencode перенёс сессию в подкаталог frontend, и её продолжение из корня молчало
-        r, calls = self.scripted([PROBE])
-        listing = json.dumps([{"id": "ses_moved", "directory": str(self.tmp / "frontend")},
-                              {"id": "ses_here", "directory": str(self.tmp)}])
-        r.run = lambda *a, **k: SimpleNamespace(stdout=listing)
-        review.call_reviewer(r, 7, 2, 5, "m/x", "full brief", self.tmp, resume=("ses_moved", "what changed"))
-        self.assertNotIn("--session", calls[0]["cmd"])
-        self.assertEqual(calls[0]["input"], "full brief")
-        calls.clear()
-        r2, calls2 = self.scripted([PROBE])
-        r2.run = r.run
-        review.call_reviewer(r2, 7, 2, 5, "m/x", "full brief", self.tmp, resume=("ses_here", "what changed"))
-        self.assertEqual(calls2[0]["cmd"][calls2[0]["cmd"].index("--session") + 1], "ses_here")
+    def test_session_is_continued_from_its_own_directory(self):
+        # так было в жизни: прошлый раунд звали из frontend, и продолжение из корня молчало
+        where: list[Path] = []
+        real_fake = None
+
+        def listing(*a, **k):
+            return SimpleNamespace(stdout=json.dumps([
+                {"id": "ses_sub", "directory": str(self.tmp / "frontend")},
+                {"id": "ses_here", "directory": str(self.tmp)},
+                {"id": "ses_away", "directory": str(self.tmp.parent / "elsewhere")}]))
+
+        (self.tmp / "frontend").mkdir()
+        for sid, continued, cwd in (("ses_sub", True, self.tmp / "frontend"), ("ses_here", True, self.tmp),
+                                    ("ses_away", False, self.tmp)):
+            with self.subTest(sid):
+                r, calls = self.scripted([PROBE])
+                r.run = listing
+                real_fake = review.stream_events
+
+                def spy(cmd, **kw):
+                    where.append(Path(kw["cwd"]))
+                    return real_fake(cmd, **kw)
+
+                with mock.patch.object(review, "stream_events", spy):
+                    review.call_reviewer(r, 7, 2, 5, "m/x", "full brief", self.tmp, resume=(sid, "what changed"))
+                self.assertEqual("--session" in calls[0]["cmd"], continued)
+                self.assertEqual(where[-1], cwd)
+                if not continued:
+                    self.assertEqual(calls[0]["input"], "full brief")
+
+    def test_reviewer_works_from_the_top_of_the_working_copy(self):
+        # так было в жизни: исполнитель звал aiflow review из frontend/app, и сессия ревьюера записывалась туда
+        repo = self.tmp / "repo"
+        (repo / "frontend" / "app").mkdir(parents=True)
+        subprocess.run(["git", "init", "-q", str(repo)], check=True)
+        self.assertTrue(review.same_dir(review.work_top(repo / "frontend" / "app"), repo))
+        self.assertEqual(review.work_top(self.tmp), self.tmp)  # не git — сам каталог
 
     def test_reply_in_the_wrong_form_is_repaired_too(self):
         prose = [PROBE[0], ev("text", type="text", text="Замечаний нет, всё хорошо."), PROBE[5]]

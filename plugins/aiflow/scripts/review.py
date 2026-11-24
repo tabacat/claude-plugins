@@ -352,6 +352,21 @@ def earlier_round(r: Runner, root: Path | None, task: dict | None, pr: int, done
     return {"session": session, "head": head}
 
 
+def work_top(cwd: Path | None = None) -> Path:
+    """Корень рабочей копии, из которой запущено ревью; не git — сам каталог. Ревьюер работает отсюда, а не из
+    текущего каталога: opencode числит сессию за каталогом запуска. Так было в жизни: исполнитель звал
+    `aiflow review` то из корня, то из frontend/app, сессия прошлого раунда оказывалась «из другого каталога»,
+    и раунд вместо продолжения читал PR с начала — полчаса вместо минут."""
+    here = Path(cwd or Path.cwd())
+    try:
+        p = subprocess.run(["git", "rev-parse", "--show-toplevel"], cwd=here, capture_output=True, text=True,
+                           timeout=30, **aiflow.NO_WINDOW)
+    except (OSError, subprocess.TimeoutExpired):
+        return here
+    top = (p.stdout or "").strip()
+    return Path(top) if p.returncode == 0 and top else here
+
+
 def session_directory(r: Runner, session: str) -> str | None:
     """Каталог, за которым opencode числит сессию. None — узнать не удалось (сессии нет в списке, opencode
     не ответил): тогда продолжение пробуется как есть, отсутствие сессии ловится дальше."""
@@ -367,6 +382,12 @@ def session_directory(r: Runner, session: str) -> str | None:
 
 def same_dir(a: str | Path, b: str | Path) -> bool:
     return os.path.normcase(os.path.normpath(str(a))) == os.path.normcase(os.path.normpath(str(b)))
+
+
+def inside(path: str | Path, root: str | Path) -> bool:
+    """path — сам root или каталог внутри него."""
+    p, r = (os.path.normcase(os.path.normpath(str(x))) for x in (path, root))
+    return p == r or p.startswith(r.rstrip("\\/") + os.sep)
 
 
 def commit_exists(r: Runner, sha: str) -> bool:
@@ -711,9 +732,12 @@ def call_reviewer(r: Runner, pr: int, rnd: int, max_rounds: int, model: str, bri
     last = err = ""
     events: list[dict] = []
 
-    def one_run(cmd: list[str], text: str, attempt: int, repair: bool) -> tuple[int, str, str | None, int]:
-        """Один прогон opencode. → (код выхода, ответ модели, id сессии, шагов модели)."""
+    def one_run(cmd: list[str], text: str, attempt: int, repair: bool,
+                where: Path | None = None) -> tuple[int, str, str | None, int]:
+        """Один прогон opencode. → (код выхода, ответ модели, id сессии, шагов модели). where — каталог запуска,
+        если не корень рабочей копии (продолжение сессии, записанной за её подкаталогом)."""
         nonlocal events, err
+        here = where or r.cwd
         seen: list[dict] = []
         started = aiflow.iso()
 
@@ -730,7 +754,7 @@ def call_reviewer(r: Runner, pr: int, rnd: int, max_rounds: int, model: str, bri
         session = None
         usage = events_usage(seen)
         try:
-            code, events, other, err = stream_events(cmd, env=env, cwd=r.cwd, input=text, timeout=timeout_minutes * 60,
+            code, events, other, err = stream_events(cmd, env=env, cwd=here, input=text, timeout=timeout_minutes * 60,
                                                     idle=idle_minutes * 60, on_event=progress, cancel=cancel)
         finally:
             # расход записывается и за неудавшийся прогон: токены на него потрачены
@@ -739,26 +763,30 @@ def call_reviewer(r: Runner, pr: int, rnd: int, max_rounds: int, model: str, bri
             if usage["steps"] or session:
                 record_reviewer(CTX["root"], CTX["task"], {
                     "session": session, "round": rnd, "attempt": attempt, "at": started, "pr": pr,
-                    "model": model or "opencode", "dir": str(r.cwd), **({"kind": "plan"} if plan else {}),
+                    "model": model or "opencode", "dir": str(here), **({"kind": "plan"} if plan else {}),
                     **({"repair": True} if repair else {}), **({"resumed": True} if attempt == 0 else {}), **usage})
                 CTX["reviewer_session"] = session
         return code, events_text(events) or other, session, usage["steps"]
 
+    resume_dir: Path | None = None
     if resume:
-        # Так было в жизни: opencode переписал каталог сессии на подкаталог (frontend), где ревьюер работал.
-        # Продолжение из корня поднимало второй экземпляр под этот подкаталог: модель отвечала там, а
-        # `opencode run` слушал события корня — ни строки в stdout, процесс не выходил, и каждый повтор
-        # снова продолжал ту же сессию. Сессию из другого каталога не продолжаем: ревью идёт в новой.
+        # opencode числит сессию за каталогом, из которого её запустили. Так было в жизни: прошлый раунд звали из
+        # frontend, а продолжение — из корня; opencode поднимал второй экземпляр под frontend, модель отвечала
+        # там, а `opencode run` слушал события корня — ни строки в stdout, процесс не выходил. Поэтому сессия
+        # продолжается из её же каталога, если он внутри рабочей копии; из чужого каталога — не продолжается.
         where = session_directory(r, resume[0])
         if where and not same_dir(where, r.cwd):
-            resume = None
+            if inside(where, r.cwd) and Path(where).is_dir():
+                resume_dir = Path(where)
+            else:
+                resume = None
     for attempt in ([0] if resume else []) + list(range(1, PARSE_ATTEMPTS + 1)):
         if attempt == 0:  # продолжение сессии прошлого раунда
             again = (f"Continue the review of pull request #{pr}: round {rnd} of {max_rounds}. The brief follows this "
                      "message. Reply with exactly one JSON object following your instructions.")
             try:
                 code, last, session, steps = one_run([r.opencode, "run", again, "--session", resume[0], *tail],
-                                                     resume[1], attempt, False)
+                                                     resume[1], attempt, False, resume_dir)
             except (ReviewerStalled, subprocess.TimeoutExpired):
                 continue  # продолжение зависло — новая сессия с полным заданием, а не сбой всего ревью
         else:
@@ -1224,7 +1252,7 @@ def plan_main(argv: list[str] | None = None) -> int:
     gh, oc = shutil.which("gh"), shutil.which("opencode")
     if not gh or not oc:
         return done("error", message="нужны gh и opencode в PATH")
-    r = Runner(gh, oc, None, Path.cwd())
+    r = Runner(gh, oc, None, work_top())
     tmp = Path(tempfile.mkdtemp(prefix="aiflow-plan-review-"))
     try:
         pr = r.gh_json("pr", "view", str(args.pr), "--json", "state,title")
@@ -1275,7 +1303,7 @@ def main(argv: list[str] | None = None) -> int:
     identity = cfg.get("review_identity") or "self"
     if identity not in IDENTITIES:
         finish("error", 1, message=f"review_identity в .aiflow/config.json: {identity!r}, ожидается self или bot")
-    r = Runner(gh, oc, load_token() if identity == "bot" else None, Path.cwd())
+    r = Runner(gh, oc, load_token() if identity == "bot" else None, work_top())
     tmp = Path(tempfile.mkdtemp(prefix="aiflow-review-"))
     watch: CiWatch | None = None  # ожидание CI в фоне, пока работает ревьюер
     try:
