@@ -352,6 +352,23 @@ def earlier_round(r: Runner, root: Path | None, task: dict | None, pr: int, done
     return {"session": session, "head": head}
 
 
+def session_directory(r: Runner, session: str) -> str | None:
+    """Каталог, за которым opencode числит сессию. None — узнать не удалось (сессии нет в списке, opencode
+    не ответил): тогда продолжение пробуется как есть, отсутствие сессии ловится дальше."""
+    try:
+        out = r.run([r.opencode, "session", "list", "--format", "json", "-n", "200"], env=r.plain_env,
+                    check=False, timeout=60).stdout or ""
+        rows = json.loads(out[out.find("["):]) if "[" in out else []
+    except Exception:
+        return None
+    return next((str(x.get("directory") or "") or None for x in rows
+                 if isinstance(x, dict) and x.get("id") == session), None)
+
+
+def same_dir(a: str | Path, b: str | Path) -> bool:
+    return os.path.normcase(os.path.normpath(str(a))) == os.path.normcase(os.path.normpath(str(b)))
+
+
 def commit_exists(r: Runner, sha: str) -> bool:
     """Есть ли коммит в рабочей копии: без него ревьюер не покажет себе, что изменилось с прошлого раунда."""
     git = shutil.which("git")
@@ -727,12 +744,23 @@ def call_reviewer(r: Runner, pr: int, rnd: int, max_rounds: int, model: str, bri
                 CTX["reviewer_session"] = session
         return code, events_text(events) or other, session, usage["steps"]
 
+    if resume:
+        # Так было в жизни: opencode переписал каталог сессии на подкаталог (frontend), где ревьюер работал.
+        # Продолжение из корня поднимало второй экземпляр под этот подкаталог: модель отвечала там, а
+        # `opencode run` слушал события корня — ни строки в stdout, процесс не выходил, и каждый повтор
+        # снова продолжал ту же сессию. Сессию из другого каталога не продолжаем: ревью идёт в новой.
+        where = session_directory(r, resume[0])
+        if where and not same_dir(where, r.cwd):
+            resume = None
     for attempt in ([0] if resume else []) + list(range(1, PARSE_ATTEMPTS + 1)):
         if attempt == 0:  # продолжение сессии прошлого раунда
             again = (f"Continue the review of pull request #{pr}: round {rnd} of {max_rounds}. The brief follows this "
                      "message. Reply with exactly one JSON object following your instructions.")
-            code, last, session, steps = one_run([r.opencode, "run", again, "--session", resume[0], *tail], resume[1],
-                                                 attempt, False)
+            try:
+                code, last, session, steps = one_run([r.opencode, "run", again, "--session", resume[0], *tail],
+                                                     resume[1], attempt, False)
+            except (ReviewerStalled, subprocess.TimeoutExpired):
+                continue  # продолжение зависло — новая сессия с полным заданием, а не сбой всего ревью
         else:
             code, last, session, steps = one_run([r.opencode, "run", *pure, message, *tail, *title], brief, attempt, False)
         data = coerce_reply(extract_json(last), key)

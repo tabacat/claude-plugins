@@ -934,6 +934,39 @@ class Reviewer(ProjectCase):
         self.assertIn("--title", fresh["cmd"])
         self.assertEqual(fresh["input"], "full brief")
 
+    def test_stalled_continuation_falls_back_to_a_new_session(self):
+        # так было в жизни: продолжение молчало 5 минут, ревью падало, и каждый повтор продолжал ту же сессию
+        r, calls = self.scripted([[], PROBE])
+        real = review.stream_events
+
+        def stall_then_real(cmd, **kw):
+            if "--session" in cmd:
+                calls.append({"cmd": cmd, "input": kw["input"]})
+                raise review.ReviewerStalled("ревьюер opencode молчит 5 мин и был остановлен")
+            return real(cmd, **kw)
+
+        with mock.patch.object(review, "stream_events", stall_then_real):
+            data = review.call_reviewer(r, 7, 2, 5, "m/x", "full brief", self.tmp, resume=("ses_stuck", "what changed"))
+        self.assertEqual(data["summary"], "ок")
+        self.assertEqual(len(calls), 2)
+        self.assertNotIn("--session", calls[1]["cmd"])
+        self.assertEqual(calls[1]["input"], "full brief")
+
+    def test_session_from_another_directory_is_not_continued(self):
+        # так было в жизни: opencode перенёс сессию в подкаталог frontend, и её продолжение из корня молчало
+        r, calls = self.scripted([PROBE])
+        listing = json.dumps([{"id": "ses_moved", "directory": str(self.tmp / "frontend")},
+                              {"id": "ses_here", "directory": str(self.tmp)}])
+        r.run = lambda *a, **k: SimpleNamespace(stdout=listing)
+        review.call_reviewer(r, 7, 2, 5, "m/x", "full brief", self.tmp, resume=("ses_moved", "what changed"))
+        self.assertNotIn("--session", calls[0]["cmd"])
+        self.assertEqual(calls[0]["input"], "full brief")
+        calls.clear()
+        r2, calls2 = self.scripted([PROBE])
+        r2.run = r.run
+        review.call_reviewer(r2, 7, 2, 5, "m/x", "full brief", self.tmp, resume=("ses_here", "what changed"))
+        self.assertEqual(calls2[0]["cmd"][calls2[0]["cmd"].index("--session") + 1], "ses_here")
+
     def test_reply_in_the_wrong_form_is_repaired_too(self):
         prose = [PROBE[0], ev("text", type="text", text="Замечаний нет, всё хорошо."), PROBE[5]]
         r, calls = self.scripted([prose, PROBE[3:]])
