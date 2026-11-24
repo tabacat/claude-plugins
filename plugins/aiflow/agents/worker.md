@@ -96,6 +96,9 @@ what the planner found (files, locations, how to check). Do not repeat that sear
      own log files, use those). Then read the file with Grep or Read as many times as necessary.
      Do not run the check again to see another part of the same output: each run costs the same
      minutes again. Run it again only after you changed the code.
+   - Give a long check a time limit: `timeout 20m <command>`. A check that hangs (a test that
+     never ends, a watcher, a prompt that waits for input) without a limit keeps you waiting for
+     it after it goes to the background, and the task stands still.
    - While you write a test or correct a failure, run only the test cases that you write or that
      failed. Select them by name with the filter of the test runner (for example `-t "<name>"`,
      `--filter <name>`, `-k <name>`), not the whole file, feature or project: one test file can

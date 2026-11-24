@@ -5,6 +5,7 @@ import argparse
 import contextlib
 import io
 import json
+import os
 import time
 import unittest
 from pathlib import Path
@@ -273,6 +274,86 @@ class TurnWithoutReport(ProjectCase):
         self.claude.fail_resume = True
         self.tick()
         self.assertEqual(self.state("a"), "needs_human")
+
+
+class HungBackground(ProjectCase):
+    """Исполнитель закончил ход и ждёт фоновую команду, а та зависла: для claude agents сессия «занята»."""
+
+    def worker_waits(self, minutes: float = 45, output_age: float = 45, finished: bool = False) -> str:
+        self.to_plan_review("a", 7)
+        self.gh.add_label(7, "plan-approved")
+        self.tick()
+        sid = self.sid("a", "worker")
+        self.assertEqual(self.claude.sessions[sid]["state"], "working")
+        out = self.tmp / "tasks" / "bg1.output"
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text("", encoding="utf-8")
+        rows = [
+            {"type": "assistant", "message": {"content": [
+                {"type": "tool_use", "id": "toolu_1", "name": "Bash", "input": {"command": "bash tools/check.sh"}}]}},
+            {"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": "toolu_1", "content":
+                "Command did not complete within its 120s timeout and was moved to the background (ID: bg1). "
+                f"Output is being written to: {out}. You will be notified when it completes."}]}},
+            {"type": "assistant", "message": {"content": [{"type": "text", "text": "The check runs in the background."}]}},
+        ]
+        if finished:
+            rows.append({"type": "user", "message": {"content":
+                "<task-notification>\n<task-id>bg1</task-id>\n<status>completed</status>\n</task-notification>"}})
+        folder = self.tmp / "claude" / "projects" / "p"
+        folder.mkdir(parents=True, exist_ok=True)
+        path = folder / f"uuid-{sid}.jsonl"
+        path.write_text("".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
+        os.utime(path, (time.time() - minutes * 60,) * 2)
+        os.utime(out, (time.time() - output_age * 60,) * 2)
+        self.age("a", minutes)
+        return sid
+
+    def test_hung_command_stops_the_session_and_continues_it_with_the_reason(self):
+        sid = self.worker_waits()
+        events = self.tick()
+        self.assertEqual(self.state("a"), "in_progress")
+        self.assertEqual(len(self.claude.resumed), 1)
+        prompt = self.claude.resumed[-1]["prompt"]
+        self.assertIn("background command bg1", prompt)
+        self.assertIn("bash tools/check.sh", prompt)
+        self.assertIn("timeout 20m", prompt)
+        self.assertIn("resumed", self.kinds(events))
+        self.assertEqual(self.claude.sessions[sid]["state"], "working")  # продолжена
+
+    def test_command_that_still_writes_output_is_left_alone(self):
+        self.worker_waits(output_age=3)
+        self.tick()
+        self.assertEqual(self.state("a"), "in_progress")
+        self.assertEqual(self.claude.resumed, [])
+
+    def test_finished_command_is_not_taken_for_a_hung_one(self):
+        self.worker_waits(finished=True)
+        self.tick()
+        self.assertEqual(self.claude.resumed, [])
+
+    def test_quiet_session_shorter_than_the_limit_is_left_alone(self):
+        self.worker_waits(minutes=20, output_age=20)
+        self.tick()
+        self.assertEqual(self.claude.resumed, [])
+
+    def test_the_same_command_hung_again_goes_to_human(self):
+        self.worker_waits()
+        self.tick()
+        t = self.task("a")
+        self.assertEqual(t["hung_jobs"], ["bg1"])
+        sid = self.sid("a", "worker")
+        os.utime(self.tmp / "claude" / "projects" / "p" / f"uuid-{sid}.jsonl", (time.time() - 45 * 60,) * 2)
+        self.age("a", 45)
+        self.tick()
+        self.assertEqual(self.state("a"), "needs_human")
+        self.assertIn("фоновую команду", self.task("a")["human_reason"])
+        self.assertEqual(len(self.claude.resumed), 1)
+
+    def test_watching_can_be_turned_off(self):
+        self.set_config(background_idle_minutes=0)
+        self.worker_waits()
+        self.tick()
+        self.assertEqual(self.claude.resumed, [])
 
 
 class ReviewQueue(ProjectCase):

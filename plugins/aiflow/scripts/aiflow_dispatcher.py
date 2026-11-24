@@ -23,7 +23,8 @@ from aiflow_core import (
 )
 from aiflow_store import Store, normalize_task, sync_queue
 from aiflow_tools import Claude, GH
-from aiflow_usage import collect_coordinator_usage, last_words, reviewer_usage, transcript_age_minutes, transcript_usage
+from aiflow_usage import (collect_coordinator_usage, last_words, pending_background, reviewer_usage,
+                          transcript_age_minutes, transcript_usage)
 from aiflow_prompts import (
     base_fix_text,
     RESUME_FINISH, STAGE_ROLE, amend_prompt, ask_prompt, ci_fix_prompt, dep_task, direct_prompt, discuss_prompt,
@@ -1192,6 +1193,59 @@ class Dispatcher:
             self.nudge(t, role, "in_progress", f"{role} закончил ход без aiflow report")
         elif e and st is None and age_minutes(e.get("resumed_at") or e.get("started_at")) > 10:
             self.lost(t, role, t.get("state", "in_progress"), "сессия пропала", f"сессия {role} пропала из claude agents")
+        elif st == "working":
+            self.hung_background(t, role)
+
+    def hung_background(self, t: dict, role: str) -> bool:
+        """Сессия «занята», но только потому, что закончила ход и ждёт фоновую команду, а та зависла. Так было в
+        жизни: `tools/check.sh` ушёл в фон, vitest не кончался (компонент падал в бесконечный перезапуск), и
+        исполнитель ждал уведомления 45 минут, а для очереди задача просто «в работе». Признаки: сессия молчит
+        и вывод фоновой команды не меняется дольше background_idle_minutes. Тогда сессия останавливается
+        (с ней — её фоновые команды) и продолжается с объяснением; второй раз с той же командой — к человеку.
+        True — разобрались (остановили или позвали человека)."""
+        limit = float(self.cfg.get("background_idle_minutes", 30) or 0)
+        e = self.cur(t, role)
+        if not limit or not e or self.fresh(e):
+            return False
+        uuid = self.session_uuid(e)
+        quiet = transcript_age_minutes(uuid)
+        if quiet is None or quiet < limit:
+            return False
+        stuck = []
+        for job in pending_background(uuid):
+            try:
+                written = (time.time() - os.path.getmtime(job["output"])) / 60
+            except OSError:
+                written = quiet  # файла нет: команда так ничего и не написала
+            if written >= limit:
+                stuck.append(job)
+        if not stuck:
+            return False
+        job = stuck[-1]
+        cmd = " ".join(str(job.get("command") or "").split())
+        short = (cmd[:80] + "…") if len(cmd) > 80 else cmd
+        handled = t.setdefault("hung_jobs", [])
+        if job["id"] in handled or len(handled) >= 3:
+            self.to_human(t, f"{role} ждёт фоновую команду, которая молчит {int(quiet)} мин: {short or job['id']}",
+                          "stall")
+            return True
+        handled.append(job["id"])
+        if not self.claude.stop(e["id"]):
+            self.to_human(t, f"{role} ждёт зависшую фоновую команду, а остановить сессию не удалось: {short}", "stall")
+            return True
+        self.sessions.get(e["id"], {})["state"] = "stopped"
+        why = (f"your background command {job['id']} had no new output for {int(quiet)} minutes and you were waiting "
+               f"for it, so it hung. The queue stopped your session and the command with it. The command: {cmd[:600]}\n"
+               f"Its output so far is in {job['output']}. Find why it did not finish (a test that never ends, a "
+               "watcher, a prompt waiting for input) and fix the cause if it is in your change. Run long checks "
+               "with a time limit, for example `timeout 20m <command>`")
+        if not self.wake(t, role, resume_prompt(t, t.get("state", "in_progress"), why, self.cfg["base_branch"])):
+            self.to_human(t, f"{role} ждал зависшую фоновую команду; сессию остановили, но продолжить не удалось", "session")
+            return True
+        self.touch(t, role)
+        self.emit(t, "resumed", f"{t['id']}: {role} {int(quiet)} мин ждал зависшую фоновую команду ({short}) — "
+                  "сессию остановили и продолжили", key=f"hung:{job['id']}")
+        return True
 
     def adv_ready(self, t: dict) -> None:
         pr = self.gh.pr(t["pr"], "state,headRefOid,statusCheckRollup")
@@ -1290,7 +1344,7 @@ class Dispatcher:
             self.nudge(t, "worker", "in_review", "worker закончил ход, не доведя ревью до итогового статуса")
         elif self.sstate(e) == "blocked":
             self.blocked(t, "worker", e)
-        elif self.sstate(e) == "working" and not self.fresh(e):
+        elif self.sstate(e) == "working" and not self.fresh(e) and not self.hung_background(t, "worker"):
             # Сессия «занята», но это ещё не значит, что ревью идёт: она могла закончить ход и ждать фоновую
             # команду, которая зависла. Самый долгий честный простой — ожидание CI плюс три попытки ревьюера.
             limit = float(self.cfg.get("ci_timeout_minutes") or 45) + 60

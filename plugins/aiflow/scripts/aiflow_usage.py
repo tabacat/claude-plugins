@@ -216,6 +216,65 @@ def transcript_age_minutes(session_id: str | None) -> float | None:
     return (time.time() - max(times)) / 60 if times else None
 
 
+BG_STARTED_RE = re.compile(r"(?:\(ID: |with ID: )(\w+)\)?[^\n]*?Output is being written to: (\S+?\.output)")
+BG_DONE_RE = re.compile(r"<task-id>(\w+)</task-id>")
+
+
+def pending_background(session_id: str | None) -> list[dict]:
+    """Фоновые команды Bash сессии, о конце которых ей ещё не сообщили: [{id, output, command}]. Команда уходит
+    в фон сама (не уложилась в таймаут) или по run_in_background; о конце сессия узнаёт из <task-notification>,
+    а остановленная TaskStop — из его ответа. Оба упоминают <task-id> или id задачи."""
+    path = transcript_path(session_id)
+    if not path:
+        return []
+    commands: dict[str, str] = {}
+    started: dict[str, dict] = {}
+    done: set[str] = set()
+    try:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            for line in f:
+                if "tool_use" not in line and "task-id" not in line and "TaskStop" not in line:
+                    continue
+                try:
+                    row = json.loads(line)
+                except ValueError:
+                    continue
+                text = line if row.get("type") == "queue-operation" else ""
+                content = (row.get("message") or {}).get("content")
+                if isinstance(content, str):
+                    text += content
+                for c in content if isinstance(content, list) else []:
+                    if not isinstance(c, dict):
+                        continue
+                    if c.get("type") == "tool_use":
+                        inp = c.get("input") or {}
+                        if c.get("name") == "Bash":
+                            commands[str(c.get("id"))] = str(inp.get("command") or "")
+                        elif c.get("name") == "TaskStop" and inp.get("task_id"):
+                            done.add(str(inp["task_id"]))
+                    elif c.get("type") == "tool_result":
+                        body = c.get("content")
+                        if isinstance(body, list):
+                            body = " ".join(str(x.get("text") or "") for x in body if isinstance(x, dict))
+                        m = BG_STARTED_RE.search(str(body or ""))
+                        if m:
+                            started[m.group(1)] = {"id": m.group(1), "output": m.group(2),
+                                                   "command": commands.get(str(c.get("tool_use_id")), "")}
+                        text += str(body or "")
+                done.update(BG_DONE_RE.findall(text))
+    except OSError:
+        return []
+    return [v for k, v in started.items() if k not in done]
+
+
+def transcript_path(session_id: str | None) -> str | None:
+    if not session_id:
+        return None
+    base = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude")
+    found = glob.glob(str(base / "projects" / "*" / f"{session_id}.jsonl"))
+    return max(found, key=lambda p: os.path.getmtime(p)) if found else None
+
+
 def reviewer_runs(store: "Store", tid: str) -> list[dict]:
     data = read_json(store.runs / tid / "reviewer.json", {}) or {}
     return [x for x in data.get("runs") or [] if isinstance(x, dict)]
