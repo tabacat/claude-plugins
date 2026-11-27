@@ -54,6 +54,10 @@ class Queue(ProjectCase):
         self.tick()
         self.tick()
         self.assertEqual(len(self.drops), 1)
+        first = self.drops[0]["task"]
+        aiflow.write_json(self.root / ".aiflow" / first / "worktree.json", {"status": "done", "at": aiflow.iso()})
+        self.tick()  # итог первой разобран — следующая начинается в этот же проход, а не в следующий
+        self.assertEqual(len(self.drops), 2)
 
     def test_working_session_or_running_review_holds_the_worktree(self):
         self.finished(sessions={"worker": [{"id": "w-a", "name": "worker: a", "started_at": ago(200)}]})

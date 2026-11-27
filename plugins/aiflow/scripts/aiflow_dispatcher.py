@@ -506,6 +506,7 @@ class Dispatcher:
                     t.pop("worktree_drop", None)
                     t["worktree_dropped"] = iso()
                     self.store.log(t["id"], {"worktree_dropped": res})
+                    self.dropping = False  # следующая копия может начать удаляться в этот же проход
                     return True
                 return self.drop_failed(t, res.get("error") or "ошибка без текста")
             if not owner_alive(job) and age_minutes(job.get("at")) > 2:
