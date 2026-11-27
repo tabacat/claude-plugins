@@ -170,6 +170,7 @@ class ProjectCase(unittest.TestCase):
         self.spawn_pid: int | None = os.getpid()
         self.plan_checks: list[dict] = []  # запуски aiflow review-plan
         self.setups: list[dict] = []  # запуски aiflow setup-worktree
+        self.drops: list[dict] = []  # запуски aiflow drop-worktree
 
     def _restore_env(self):
         for k, v in self._env.items():
@@ -198,9 +199,14 @@ class ProjectCase(unittest.TestCase):
         self.setups.append({"task": t["id"], "cwd": cwd})
         return self.spawn_pid
 
+    def spawn_drop(self, store, t, path):
+        self.drops.append({"task": t["id"], "dir": path})
+        return self.spawn_pid
+
     def tick(self) -> list[dict]:
         return aiflow.Dispatcher(self.store, self.claude, self.gh, spawn_review=self.spawn,
-                                 spawn_plan_check=self.spawn_plan, spawn_setup=self.spawn_setup).tick()
+                                 spawn_plan_check=self.spawn_plan, spawn_setup=self.spawn_setup,
+                                 spawn_drop=self.spawn_drop).tick()
 
     def report(self, tid: str, role: str, status: str, pr: int | None = None, **kw) -> None:
         aiflow.write_report(self.root, tid, role, status, pr, kw.get("summary", ""), kw.get("details", ""),

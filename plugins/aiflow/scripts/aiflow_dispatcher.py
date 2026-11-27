@@ -75,12 +75,35 @@ def spawn_setup_process(store: "Store", t: dict, cwd: str) -> int | None:
         return None
 
 
+def spawn_drop_process(store: "Store", t: dict, path: str) -> int | None:
+    """Запустить `aiflow drop-worktree` отдельным процессом: удаление гигабайтов идёт минуты, проход очереди
+    его не ждёт. Вывод — в .aiflow/<id>/worktree.log, итог — в .aiflow/<id>/worktree.json."""
+    log = store.runs / t["id"] / "worktree.log"
+    try:
+        log.parent.mkdir(parents=True, exist_ok=True)
+        out = open(log, "ab")
+        flags = {"creationflags": 0x08000000 | 0x00000200} if os.name == "nt" else {"start_new_session": True}
+        proc = subprocess.Popen([sys.executable, "-X", "utf8", str(ENTRY), "drop-worktree", "--id", t["id"], "--dir", path],
+                                cwd=str(store.root), stdin=subprocess.DEVNULL, stdout=out, stderr=out,
+                                env=dict(os.environ, PYTHONUTF8="1"), **flags)
+        out.close()
+        return proc.pid
+    except OSError:
+        return None
+
+
+DROP_TRIES = 3  # столько раз пробуем удалить рабочую копию (файлы бывают заняты процессами), потом сдаёмся
+
+
 class Dispatcher:
-    def __init__(self, store: Store, claude=None, gh=None, spawn_review=None, spawn_plan_check=None, spawn_setup=None):
+    def __init__(self, store: Store, claude=None, gh=None, spawn_review=None, spawn_plan_check=None, spawn_setup=None,
+                 spawn_drop=None):
         """claude, gh и запуск фоновых процессов можно подменить (тесты): по умолчанию — настоящие."""
         self.spawn_review = spawn_review or spawn_review_process
         self.spawn_plan_check = spawn_plan_check or spawn_plan_check_process
         self.spawn_setup = spawn_setup or spawn_setup_process
+        self.spawn_drop = spawn_drop or spawn_drop_process
+        self.dropping = False  # в этом проекте уже удаляется рабочая копия: по одной за раз
         self.store = store
         self.root = store.root
         self.claude = claude or Claude(self.root)
@@ -397,6 +420,64 @@ class Dispatcher:
         elif not owner_alive(setup) and age_minutes(setup.get("at")) > 1:
             setup["status"] = "lost"  # процесс исчез без итога (выключение машины): второй раз не запускаем
 
+    def drop_worktree(self, t: dict) -> bool:
+        """Удалить рабочую копию законченной задачи (.claude/worktrees/<id>). Так было: 76 смерженных задач
+        держали 95 ГБ — сборка и node_modules в каждой копии, а убиралась копия только вместе с сессиями через
+        две недели, и не всегда (у снятой задачи — никогда). Теперь — через worktree_keep_hours после конца, когда
+        ни одна сессия задачи не работает и ревью не идёт; фоновым процессом, по одной копии за раз в проекте.
+        Ветка ai/<id> остаётся, незакоммиченное уходит в git stash. → изменилась ли задача."""
+        job = t.get("worktree_drop")
+        if job and job.get("at"):
+            res = read_json(self.store.runs / t["id"] / "worktree.json", {}) or {}
+            if res.get("status") in ("done", "failed") and not after(job.get("at"), res.get("at")):
+                if res["status"] == "done":
+                    t.pop("worktree_drop", None)
+                    t["worktree_dropped"] = iso()
+                    self.store.log(t["id"], {"worktree_dropped": res})
+                    return True
+                return self.drop_failed(t, res.get("error") or "ошибка без текста")
+            if not owner_alive(job) and age_minutes(job.get("at")) > 2:
+                return self.drop_failed(t, "процесс удаления пропал без итога")
+            self.dropping = True
+            return False
+        wt = self.root / ".claude" / "worktrees" / t["id"]
+        if not wt.is_dir():
+            t.pop("worktree_drop", None)
+            t["worktree_dropped"] = iso()  # копии нет (задача шла без неё или её убрали руками)
+            return True
+        hours = self.cfg.get("worktree_keep_hours", 1)
+        hours = 1.0 if hours is None else float(hours)
+        if hours < 0 or self.dropping or age_minutes(t.get("state_at")) < hours * 60:
+            return False
+        if job and job.get("next_at") and not after(iso(), job["next_at"]):
+            return False  # прошлая попытка не удалась: ждём, пока процессы отпустят файлы
+        if any(self.sstate(e) == "working" for lst in (t.get("sessions") or {}).values() for e in lst):
+            return False  # сессия ещё работает в копии: она в ней, и её файлы открыты
+        if self.review_running(t) or owner_alive(t.get("auto_review") or {}):
+            return False
+        pid = self.spawn_drop(self.store, t, str(wt))
+        if not pid:
+            return self.drop_failed(t, "процесс удаления не запустился")
+        t["worktree_drop"] = {**(job or {}), "pid": pid, "at": iso()}
+        t["worktree_drop"].pop("next_at", None)
+        self.dropping = True
+        return True
+
+    def drop_failed(self, t: dict, why: str) -> bool:
+        job = t.get("worktree_drop") or {}
+        tries = int(job.get("tries") or 0) + 1
+        if tries >= DROP_TRIES:
+            t.pop("worktree_drop", None)
+            t["worktree_dropped"] = "kept"  # больше не пробуем: копия остаётся, о ней сказано
+            self.emit(t, "error", f"{t['id']}: рабочую копию .claude/worktrees/{t['id']} удалить не удалось "
+                      f"({short_reason(why, 160)}). Удалите её сами, когда закроете программы, которые держат её "
+                      f"файлы: git worktree remove --force .claude/worktrees/{t['id']}", key="worktree_drop")
+        else:
+            t["worktree_drop"] = {"tries": tries, "next_at": iso(now() + dt.timedelta(minutes=30 * tries)),
+                                  "error": why}
+        self.store.log(t["id"], {"worktree_drop_failed": why, "tries": tries})
+        return True
+
     def adopt(self, t: dict, role: str, sid: str, name: str, model=None, effort=None) -> None:
         entry = {"id": sid, "name": name, "started_at": iso(), "session_id": None}
         if model:
@@ -474,7 +555,14 @@ class Dispatcher:
         self.check_base()
         if self.cfg.get("watch_integration"):
             self.check_integration()
+        self.dropping = any((t.get("worktree_drop") or {}).get("at") for t in tasks)
         for t in tasks:
+            if t.get("state") in TERMINAL and not t.get("worktree_dropped"):
+                try:
+                    if self.drop_worktree(t):
+                        self.store.save_task(t)
+                except OSError as e:
+                    self.store.log(t["id"], {"worktree_drop_error": str(e)})
             if t.get("state") in TERMINAL and t.get("cleaned"):
                 continue
             try:

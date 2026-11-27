@@ -380,13 +380,19 @@ def session_directory(r: Runner, session: str) -> str | None:
                  if isinstance(x, dict) and x.get("id") == session), None)
 
 
+def norm_dir(p: str | Path) -> str:
+    """Путь для сравнения. realpath раскрывает короткие имена Windows (C:\\Users\\RUNNER~1): git отвечает
+    полными, и без этого один и тот же каталог выглядел двумя (так падал тест в CI на Windows)."""
+    return os.path.normcase(os.path.realpath(str(p)))
+
+
 def same_dir(a: str | Path, b: str | Path) -> bool:
-    return os.path.normcase(os.path.normpath(str(a))) == os.path.normcase(os.path.normpath(str(b)))
+    return norm_dir(a) == norm_dir(b)
 
 
 def inside(path: str | Path, root: str | Path) -> bool:
     """path — сам root или каталог внутри него."""
-    p, r = (os.path.normcase(os.path.normpath(str(x))) for x in (path, root))
+    p, r = (norm_dir(x) for x in (path, root))
     return p == r or p.startswith(r.rstrip("\\/") + os.sep)
 
 

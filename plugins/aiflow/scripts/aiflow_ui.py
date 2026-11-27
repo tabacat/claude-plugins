@@ -66,6 +66,20 @@ def _task_session(t: dict) -> str | None:
     return None
 
 
+def _resume_id(t: dict, sid: str) -> str | None:
+    """Полный id разговора, если сессию задачи открывать через `claude --resume`, а не `claude attach`: рабочую
+    копию законченной задачи aiflow удалил. Фоновая сессия числится за удалённой папкой, а разговор по полному id
+    продолжается и из корня репозитория (проверено на настоящей сессии)."""
+    dropped = t.get("worktree_dropped")
+    if not dropped or dropped == "kept":
+        return None
+    for lst in (t.get("sessions") or {}).values():
+        for e in lst:
+            if e.get("id") == sid and e.get("session_id"):
+                return str(e["session_id"])
+    return None
+
+
 def _win_focus(title: str, wait: float = 0.0, exact: bool = False) -> bool:
     """Windows: вывести на передний план окно, в заголовке которого есть title (exact — заголовок равен
     title: короткое имя вроде названия проекта встречается и в заголовках чужих окон).
@@ -133,6 +147,8 @@ def open_terminal(root: Path, sid: str, title: str | None = None, tool: str = "c
             raise aiflow.AiflowError("opencode не найден в PATH")
         return _open_tab(root, [exe, "-s", sid], title or f"ревьюер {sid}", f"opencode -s {sid}")
     claude = shutil.which("claude") or "claude"
+    if tool == "resume":  # разговор законченной задачи, чьей рабочей копии уже нет
+        return _open_tab(root, [claude, "--resume", sid], title or f"aiflow {sid}", f"claude --resume {sid}", exact)
     return _open_tab(root, [claude, "attach", sid], title or f"aiflow {sid}", f"claude attach {sid}", exact)
 
 
@@ -430,7 +446,12 @@ def start_server(provider, port: int, wake: threading.Event, service: bool = Fal
                         return self._json(400, {"error": "у задачи ещё нет сессии"})
                     # В заголовке — ещё и id сессии: у задачи их бывает несколько (исполнителя будят новой
                     # сессией), и по одному названию задачи находилась вкладка старой, уже законченной.
-                    where = open_terminal(store.root, sid, f"{session_title(t, sid)[:52]} · {sid[:6]}")
+                    title = f"{session_title(t, sid)[:52]} · {sid[:6]}"
+                    conversation = _resume_id(t, sid)
+                    if conversation:
+                        where = open_terminal(store.root, conversation, title, tool="resume")
+                        return self._json(200, {"ok": True, "where": where, "command": f"claude --resume {conversation}"})
+                    where = open_terminal(store.root, sid, title)
                     return self._json(200, {"ok": True, "where": where, "command": f"claude attach {sid}"})
                 elif action == "open_orchestrator":
                     # чат с координатором проекта: вкладка названа именем проекта

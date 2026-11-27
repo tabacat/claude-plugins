@@ -57,7 +57,8 @@ from aiflow_prompts import (
     with_search_rule, worker_prompt,
 )
 from aiflow_dispatcher import (
-    Dispatcher, _BASE_SEEN, spawn_plan_check_process, spawn_review_process, spawn_setup_process,
+    DROP_TRIES, Dispatcher, _BASE_SEEN, spawn_drop_process, spawn_plan_check_process, spawn_review_process,
+    spawn_setup_process,
 )
 from aiflow_view import (
     STATS_DAYS, STATS_STAGES, board_position, build_state, base_fix_note, build_stats, paused_state, review_hold_state, fmt_hours, fmt_tokens, fmt_when, human_code,
@@ -1170,6 +1171,128 @@ def cmd_setup_worktree(args, root: Path) -> int:
     return 0 if result["status"] == "done" else 1
 
 
+REPARSE_POINT = 0x400  # FILE_ATTRIBUTE_REPARSE_POINT: ссылка или junction в Windows
+
+
+def wipe_tree(path: Path) -> tuple[int, str]:
+    """Удалить папку со всем содержимым. → (сколько байт освобождено, первая ошибка или "").
+    Ссылки и junction удаляются сами, без того, на что они указывают: в рабочей копии бывает junction
+    node_modules, и обход по нему стёр бы чужую папку. Файлы с атрибутом «только чтение» удаляются тоже.
+    Файл .git (связь копии с репозиторием) удаляется последним: если удаление оборвётся, git ещё видит копию.
+    Ошибки не останавливают обход: удаляется всё, что можно, первая ошибка возвращается."""
+    import stat
+    freed, first = 0, ""
+    base = str(path.resolve())
+    if os.name == "nt" and not base.startswith("\\\\?\\"):
+        base = "\\\\?\\" + base  # длинные пути: node_modules глубже 260 символов
+
+    def rm_entry(p: str, st) -> None:
+        nonlocal freed, first
+        try:
+            reparse = bool(getattr(st, "st_file_attributes", 0) & REPARSE_POINT) or stat.S_ISLNK(st.st_mode)
+            if reparse:
+                try:
+                    os.rmdir(p)  # junction или ссылка на папку
+                except OSError:
+                    os.unlink(p)
+                return
+            if stat.S_ISDIR(st.st_mode):
+                walk(p)
+                os.rmdir(p)
+                return
+            if not st.st_mode & stat.S_IWRITE:
+                os.chmod(p, stat.S_IWRITE | stat.S_IREAD)
+            os.unlink(p)
+            freed += st.st_size
+        except OSError as e:
+            first = first or f"{e.strerror or e}: {p.replace(chr(92) * 2 + '?' + chr(92), '')}"
+
+    def walk(p: str) -> None:
+        nonlocal first
+        try:
+            entries = list(os.scandir(p))
+        except OSError as e:
+            first = first or f"{e.strerror or e}: {p}"
+            return
+        last = []
+        for e in entries:
+            try:
+                st = e.stat(follow_symlinks=False)
+            except OSError as err:
+                first = first or f"{err.strerror or err}: {e.path}"
+                continue
+            if p == base and e.name == ".git":
+                last.append((e.path, st))
+                continue
+            rm_entry(e.path, st)
+        for item in last:
+            if not first:  # .git — только когда всё остальное удалено
+                rm_entry(*item)
+
+    walk(base)
+    if not first:
+        try:
+            os.rmdir(base)
+        except OSError as e:
+            first = f"{e.strerror or e}: {path}"
+    return freed, first
+
+
+def cmd_drop_worktree(args, root: Path) -> int:
+    """Удалить рабочую копию законченной задачи. Запускает очередь (Dispatcher.drop_worktree). Незакоммиченное
+    (и новые файлы, кроме игнорируемых) уходит в git stash: копия удаляется, а работа — нет. Ветка остаётся.
+    Итог — в .aiflow/<id>/worktree.json."""
+    store = Store(root)
+    path = Path(args.dir)
+    out = store.runs / args.id / "worktree.json"
+    prev = read_json(out, {}) or {}
+    result: dict = {"at": iso(), "dir": str(path)}
+
+    def finish(status: str, **more) -> int:
+        result.update(status=status, at=iso(), **more)
+        write_json(out, result)
+        print(f"{iso()} рабочая копия {args.id}: {status}" + (f" — {more.get('error')}" if more.get("error") else ""),
+              flush=True)
+        return 0 if status == "done" else 1
+
+    home = (root / ".claude" / "worktrees").resolve()
+    try:
+        real = path.resolve()
+    except OSError as e:
+        return finish("failed", error=str(e))
+    # удаляется только папка этой задачи в .claude/worktrees — никогда не сам репозиторий и не что-то рядом
+    if real.parent != home or real.name != args.id:
+        return finish("failed", error=f"{path} — не рабочая копия задачи {args.id}")
+    if not real.is_dir():
+        subprocess.run(["git", "worktree", "prune"], cwd=root, capture_output=True)
+        return finish("done", freed=0)
+    started = prev.get("started") and prev.get("dir") == str(path)
+    if not started:
+        # прошлая попытка ещё ничего не удаляла: сохранить незакоммиченное. Повторная — нет: в наполовину
+        # удалённой копии git увидел бы «удалённые» файлы как изменения
+        st = subprocess.run(["git", "status", "--porcelain"], cwd=real, capture_output=True, text=True,
+                            encoding="utf-8", errors="replace")
+        if st.returncode != 0:
+            return finish("failed", error="git status: " + (st.stderr or st.stdout).strip()[:300])
+        if st.stdout.strip():
+            msg = f"aiflow: {args.id} — незакоммиченное из рабочей копии перед её удалением"
+            sp = subprocess.run(["git", "stash", "push", "--include-untracked", "-m", msg], cwd=real,
+                                capture_output=True, text=True, encoding="utf-8", errors="replace")
+            if sp.returncode != 0:
+                return finish("failed", error="git stash: " + (sp.stderr or sp.stdout).strip()[:300])
+            result["stashed"] = msg
+            print(f"{iso()} незакоммиченное сохранено: git stash list → «{msg}»", flush=True)
+        result["started"] = True
+        write_json(out, {**result, "status": "deleting"})
+    else:
+        result.update(started=True, stashed=prev.get("stashed"))
+    freed, error = wipe_tree(real)
+    subprocess.run(["git", "worktree", "prune"], cwd=root, capture_output=True)
+    if error and real.exists():
+        return finish("failed", error=error, freed=freed + int(prev.get("freed") or 0))
+    return finish("done", freed=freed + int(prev.get("freed") or 0))
+
+
 def cmd_review_plan(args, root: Path) -> int:
     import review
     return review.plan_main(["--pr", str(args.pr)])
@@ -1270,6 +1393,9 @@ def main(argv: list[str] | None = None) -> int:
     sw = sub.add_parser("setup-worktree", help=argparse.SUPPRESS)  # подготовка рабочей копии: запускает очередь
     sw.add_argument("--id", required=True)
     sw.add_argument("--dir", required=True)
+    dw = sub.add_parser("drop-worktree", help=argparse.SUPPRESS)  # удаление рабочей копии законченной задачи
+    dw.add_argument("--id", required=True)
+    dw.add_argument("--dir", required=True)
     rp = sub.add_parser("review-plan", help=argparse.SUPPRESS)  # ревью плана: запускает очередь
     rp.add_argument("--pr", type=int, required=True)
     sub.add_parser("intake-rules", help=argparse.SUPPRESS)
@@ -1297,7 +1423,7 @@ def main(argv: list[str] | None = None) -> int:
         handlers = {
             "init": cmd_init, "enqueue": cmd_enqueue, "report": cmd_report, "status": cmd_status, "stats": cmd_stats,
             "tick": cmd_tick, "run": cmd_run, "pause": cmd_pause, "resume": cmd_resume,
-            "retry": cmd_retry, "cancel": cmd_cancel, "allow-path": cmd_allow_path, "after": cmd_after, "model": cmd_model, "approve": cmd_approve, "amend": cmd_amend, "reply": cmd_reply, "review": cmd_review, "review-plan": cmd_review_plan, "setup-worktree": cmd_setup_worktree,
+            "retry": cmd_retry, "cancel": cmd_cancel, "allow-path": cmd_allow_path, "after": cmd_after, "model": cmd_model, "approve": cmd_approve, "amend": cmd_amend, "reply": cmd_reply, "review": cmd_review, "review-plan": cmd_review_plan, "setup-worktree": cmd_setup_worktree, "drop-worktree": cmd_drop_worktree,
             "ui": cmd_ui, "chat": cmd_chat, "stop": cmd_stop,
         }
         return handlers[args.cmd](args, root)

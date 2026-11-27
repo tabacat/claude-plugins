@@ -973,7 +973,7 @@ class Reviewer(ProjectCase):
                 r.run = listing
                 real_fake = review.stream_events
 
-                def spy(cmd, **kw):
+                def spy(cmd, real_fake=real_fake, **kw):
                     where.append(Path(kw["cwd"]))
                     return real_fake(cmd, **kw)
 
