@@ -41,7 +41,7 @@ from aiflow_store import (
     write_report,
 )
 from aiflow_tools import (
-    Claude, GH, PLUGIN_BIN_RE, PR_FIELDS_QUERY, claude_env, gh_repo, pr_from_graphql, settled_session,
+    Claude, GH, PLUGIN_BIN_RE, PR_FIELDS_QUERY, claude_env, failed_tests, gh_repo, pr_from_graphql, settled_session,
 )
 from aiflow_usage import (
     CACHE_WRITE_1H, CACHE_WRITE_5M, PRICES, TOKEN_KINDS, _file_msgs, _usage_cache, add_usage,

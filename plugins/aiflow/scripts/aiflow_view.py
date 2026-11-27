@@ -139,7 +139,10 @@ def base_fix_note(q: dict, cfg: dict | None, by_id: dict[str, dict] | None) -> s
             return f"чинит задача {fix['task']}, и ей нужны вы"
         return f"чинит задача {fix['task']}"
     if fix.get("reruns"):
-        return "aiflow перезапустил упавшие задания сборки; упадут снова — поставит задачу на починку"
+        failed = str(fix.get("failed") or "")
+        what = f"упал{'и' if failed[:1].isdigit() else ''} {failed}, " if failed else ""
+        return (f"{what}aiflow перезапустил упавшие задания сборки{' в ' + fmt_when(fix['rerun_at']) if fix.get('rerun_at') else ''}"
+                " и ждёт их итога; упадут снова — поставит задачу на починку")
     return "aiflow чинит сам: перезапускает упавшие задания сборки, а если они падают снова — ставит задачу на починку"
 
 
@@ -161,7 +164,11 @@ def review_hold_state(q: dict, cfg: dict | None = None, by_id: dict[str, dict] |
     if not hold:
         return None
     note = str(hold.get("note") or "")
+    fix = q.get("base_fix") or {}
     return {"reasons": hold.get("reasons") or [], "at": hold.get("at"),
+            # перезапуск идёт: на GitHub сборка уже не красная, а идущая — панель так и пишет
+            "rerun": bool(fix.get("reruns") and not fix.get("task")
+                          and str((cfg or {}).get("base_fix") or "off").lower() != "off"),
             "lifts": PAUSE_LIFTS["integration_red"] + ": " + base_fix_note(q, cfg, by_id),
             "url": note if note.startswith("http") else ""}
 

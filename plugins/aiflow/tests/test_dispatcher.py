@@ -3067,11 +3067,15 @@ class BaseFix(ProjectCase):
             return aiflow.build_state(self.store)["review_hold"]["lifts"]
 
         self.red()
-        self.tick()
+        events = self.tick()
         self.assertIn("перезапустил упавшие задания", note())
+        self.assertIn("упал тест Tests.Login_is_limited", note())  # что упало, а не просто «ветка красная»
+        self.assertTrue(aiflow.build_state(self.store)["review_hold"]["rerun"])
+        self.assertIn("упал тест Tests.Login_is_limited", " ".join(e["text"] for e in events if e["kind"] == "base_fix"))
         self.red(attempt=2)
         self.tick()
         self.assertIn("чинит задача fix-base-abc1234", note())
+        self.assertFalse(aiflow.build_state(self.store)["review_hold"]["rerun"])  # перезапуск кончился: ветка красная
         self.patch("fix-base-abc1234", state="needs_human")
         self.assertIn("ей нужны вы", note())
         self.patch("fix-base-abc1234", state="cancelled")
@@ -3123,6 +3127,17 @@ class FailedBuildLog(unittest.TestCase):
 
     def test_log_that_gh_did_not_give(self):
         self.assertEqual(self.gh("", code=1).failed_log(7), "")
+
+    def test_failed_tests_are_named_shortly(self):
+        log = self.gh(self.LOG).failed_log(7)
+        self.assertEqual(aiflow.failed_tests(log), "тест RateLimitTests.Login_is_limited (ShouldAssertException)")
+        timeout = ("  Failed Shizuka.Services.Graph.Tests.CycleTests.Two_calls_close_a_cycle [38 s]\n  Error Message:\n"
+                   "   System.TimeoutException : Condition was not met in time.")
+        self.assertEqual(aiflow.failed_tests(timeout), "тест CycleTests.Two_calls_close_a_cycle (TimeoutException)")
+        many = "FAILED tests/test_a.py::test_one - AssertionError\nFAILED tests/test_a.py::test_two\n FAIL  src/x.test.ts > x"
+        self.assertEqual(aiflow.failed_tests(many), "3 теста: tests/test_a.py::test_one, tests/test_a.py::test_two и ещё 1")
+        self.assertEqual(aiflow.failed_tests("Passed!  - Failed:     0\nFailed!  - Failed: 1"), "")
+        self.assertEqual(aiflow.failed_tests(""), "")
 
 
 class EntryModuleNames(unittest.TestCase):

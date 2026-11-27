@@ -22,7 +22,7 @@ from aiflow_core import (
     aiflow_home, step_finder, visited_stations, worker_choice, write_json,
 )
 from aiflow_store import Store, normalize_task, sync_queue
-from aiflow_tools import Claude, GH
+from aiflow_tools import Claude, GH, failed_tests
 from aiflow_usage import (collect_coordinator_usage, last_words, limit_error, pending_background, reviewer_usage,
                           transcript_age_minutes, transcript_usage)
 from aiflow_prompts import (
@@ -769,12 +769,15 @@ class Dispatcher:
             limit = int(self.cfg.get("base_fix_reruns") or 0)
         except (TypeError, ValueError):
             limit = 0
-        if fix["reruns"] < limit and r.get("databaseId") and fix.get("rerun_attempt") != attempt \
-                and self.gh.rerun_failed(r["databaseId"]):
-            fix.update(reruns=fix["reruns"] + 1, rerun_at=iso(), rerun_attempt=attempt)
-            self.emit(None, "base_fix", f"ветка {base} красная: перезапустил упавшие задания сборки {fix['url']}. "
-                                        "Упадут снова — поставлю задачу на починку")
-            return
+        if fix["reruns"] < limit and r.get("databaseId") and fix.get("rerun_attempt") != attempt:
+            # что упало — до перезапуска: потом GitHub отдаёт лог новой, ещё идущей попытки
+            failed = failed_tests(self.gh.failed_log(r["databaseId"]))
+            if self.gh.rerun_failed(r["databaseId"]):
+                fix.update(reruns=fix["reruns"] + 1, rerun_at=iso(), rerun_attempt=attempt, failed=failed)
+                self.emit(None, "base_fix", f"ветка {base}: в сборке упал{'и' if failed[:1].isdigit() else ''} "
+                          f"{failed or 'задания'} — перезапустил упавшие задания {fix['url']}: случайный сбой "
+                          "второй раз обычно проходит. Упадут снова — поставлю задачу на починку")
+                return
         fix["task"] = self.enqueue_base_fix(r, fix)
 
     def enqueue_base_fix(self, r: dict, fix: dict) -> str:

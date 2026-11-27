@@ -139,6 +139,36 @@ def pr_from_graphql(node: dict) -> dict:
 # Строки лога сборки, по которым видно, что упало. С учётом регистра: «Passed! - Failed: 0» — не ошибка.
 FAILED_LOG_RE = re.compile(r"\[FAIL\]|\bFAIL\b|\bFAILED\b|Failed!|^\s*Failed \S|Error Message|[Ee]xception|[Aa]ssert|"
                            r"##\[error\]|✗|✕|\b[Ee]rror\b")
+# имя упавшего теста: dotnet test («  Failed Ns.Class.Method [38 s]»), pytest («FAILED tests/x.py::test - …»),
+# vitest и jest («FAIL  src/a.test.ts > группа > тест»)
+FAILED_TEST_RES = (re.compile(r"^\s*Failed\s+(\S+)\s+\[\d"), re.compile(r"^\s*FAILED\s+(\S+)"),
+                   re.compile(r"^\s*FAIL\s+(\S.*?)\s*$"))
+EXCEPTION_RE = re.compile(r"\b([A-Z]\w*(?:Exception|Error))\b\s*:")
+
+
+def failed_tests(log: str) -> str:
+    """Коротко, что упало в сборке: «тест CycleTests.Two_concurrent… (TimeoutException)», «3 теста: A, B и
+    ещё 1». Пусто, если имён тестов в логе нет. Из полного имени dotnet остаются класс и метод."""
+    names: list[str] = []
+    for row in (log or "").splitlines():
+        for rx in FAILED_TEST_RES:
+            m = rx.search(row)
+            if m:
+                name = m.group(1)
+                if "/" not in name and "::" not in name and " " not in name:
+                    name = ".".join(name.split(".")[-2:])
+                name = name[:100] + ("…" if len(name) > 100 else "")
+                if name not in names:
+                    names.append(name)
+                break
+    if not names:
+        return ""
+    exc = EXCEPTION_RE.search(log or "")
+    if len(names) == 1:
+        return f"тест {names[0]}" + (f" ({exc.group(1)})" if exc else "")
+    n = len(names)
+    word = "теста" if n % 10 in (2, 3, 4) and n % 100 not in (12, 13, 14) else "тестов"
+    return f"{n} {word}: {', '.join(names[:2])}" + (f" и ещё {n - 2}" if n > 2 else "")
 
 
 class GH:
