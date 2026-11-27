@@ -23,7 +23,7 @@ from aiflow_core import (
 )
 from aiflow_store import Store, normalize_task, sync_queue
 from aiflow_tools import Claude, GH
-from aiflow_usage import (collect_coordinator_usage, last_words, pending_background, reviewer_usage,
+from aiflow_usage import (collect_coordinator_usage, last_words, limit_error, pending_background, reviewer_usage,
                           transcript_age_minutes, transcript_usage)
 from aiflow_prompts import (
     base_fix_text,
@@ -226,7 +226,7 @@ class Dispatcher:
     def nudge(self, t: dict, role: str, state: str, reason: str) -> None:
         """Сессия закончила ход без отчёта: один раз напомнить ей, и только потом звать человека."""
         e = self.cur(t, role)
-        if self.fresh(e):
+        if self.fresh(e) or self.stopped_by_limit(t, role, e):
             return
         counts = t.setdefault("nudged", {})
         if counts.get(role, 0) < 1:
@@ -250,6 +250,8 @@ class Dispatcher:
 
     def blocked(self, t: dict, role: str, e: dict) -> None:
         """Сессия ждёт ответа: сказать человеку всегда; заодно проверить, не лимит ли это."""
+        if self.stopped_by_limit(t, role, e):
+            return  # ход кончился ошибкой лимита: это не вопрос к человеку, сессию возобновит очередь
         w = (self.sess(e) or {}).get("waitingFor") or "ответ"
         who = "планировщик" if role == "planner" else role
         # чего именно она ждёт — в её последнем сообщении: без него в панели только «сессия ждёт ответа»
@@ -288,6 +290,8 @@ class Dispatcher:
         e = self.cur(t, role)
         if self.fresh(e):
             return  # только что возобновили: claude agents ещё может показывать старое состояние
+        if self.stopped_by_limit(t, role, e):
+            return
         if not self.try_resume(t, role, state, why, auto=True):
             self.to_human(t, reason, "session")
 
@@ -329,14 +333,82 @@ class Dispatcher:
         if "rate_limit" in (self.q.get("pauses") or {}):
             return True
         if t is not None:
+            if self.stopped_by_limit(t, self.role_of(t, entry), entry):
+                return True
             hits = t.get("limit_hits") or {}
             n = hits.get("n", 0) + 1 if hits.get("sid") == entry["id"] else 1
             if n > LIMIT_HITS_MAX:
                 return False
             t["limit_hits"] = {"sid": entry["id"], "n": n}
-        mins = self.cfg["rate_limit_pause_minutes"]
-        self.pause("rate_limit", mins, f"лимит использования: очередь на паузе на {mins} мин")
+            t["limit_stopped"] = {"sid": entry["id"], "role": self.role_of(t, entry), "at": iso()}
+        self.limit_pause(None)
         return True
+
+    @staticmethod
+    def role_of(t: dict, entry: dict) -> str:
+        return next((role for role, lst in (t.get("sessions") or {}).items() if any(e.get("id") == entry.get("id")
+                                                                                 for e in lst)), "worker")
+
+    def stopped_by_limit(self, t: dict, role: str, e: dict | None) -> bool:
+        """Ход сессии кончился ошибкой лимита использования (журнал сессии). Тогда это не «ход без отчёта», не
+        вопрос и не пропажа: очередь ставит паузу до сброса лимита и запоминает сессию, а после сброса будит её
+        сама (resume_after_limit). Так было бы без этого: Claude Code пишет «You've hit your session limit ·
+        resets 1:50pm», шаблон aiflow этих слов не узнавал, и каждая остановленная сессия получала напоминание
+        об отчёте (тоже в лимит), а потом уходила к человеку — после сброса никто не продолжал."""
+        if not e:
+            return False
+        hit = limit_error(e.get("session_id") or (self.sess(e) or {}).get("sessionId"))
+        if not hit:
+            return False
+        if (t.get("limit_stopped") or {}).get("sid") != e["id"]:
+            t["limit_stopped"] = {"sid": e["id"], "role": role, "at": hit["at"]}
+            self.store.log(t["id"], {"limit": hit["text"][:200], "role": role})
+        reset = hit.get("reset")
+        if reset is None or reset > now():
+            self.limit_pause(reset)
+        return True
+
+    def limit_pause(self, reset: dt.datetime | None) -> None:
+        """Пауза очереди до сброса лимита (и пара минут сверху); время сброса неизвестно — rate_limit_pause_minutes.
+        Новая остановка с более поздним сбросом продлевает паузу."""
+        if reset is not None:
+            until = reset + dt.timedelta(minutes=2)
+            local = until.astimezone().strftime("%H:%M")
+            text = f"лимит использования: очередь на паузе до {local}, потом остановленные сессии продолжат"
+        else:
+            mins = float(self.cfg.get("rate_limit_pause_minutes") or 30)
+            until = now() + dt.timedelta(minutes=mins)
+            text = f"лимит использования: очередь на паузе на {mins:g} мин, потом остановленные сессии продолжат"
+        pauses = self.q.setdefault("pauses", {})
+        cur = pauses.get("rate_limit")
+        if cur is None:
+            self.pause("rate_limit", None, text)
+            pauses["rate_limit"]["until"] = iso(until)
+        elif cur.get("until") and (parse_iso(cur["until"]) or now()) < until:
+            cur["until"] = iso(until)  # другой проект или сессия узнали более поздний сброс
+
+    def resume_after_limit(self, tasks: list[dict]) -> None:
+        """Пауза по лимиту снята (время прошло или «Продолжить очередь»): разбудить все сессии, которые на нём
+        остановились. Без этого после сброса никто их не продолжал: пауза снималась, а сессии так и стояли."""
+        if "rate_limit" in (self.q.get("pauses") or {}):
+            return
+        for t in tasks:
+            ls = t.get("limit_stopped")
+            if not ls:
+                continue
+            t.pop("limit_stopped", None)
+            e = self.cur(t, ls.get("role") or "worker")
+            if t.get("state") in TERMINAL or not e or e.get("id") != ls.get("sid") or self.sstate(e) == "working":
+                self.store.save_task(t)  # задача ушла дальше или сессию уже разбудили
+                continue
+            # limit_hits не сбрасываем: если «лимит» узнан по словам в выводе, а это слова самой задачи, сессия
+            # снова остановится с ними — и после LIMIT_HITS_MAX раз это уже не лимит (сброс — только новый отчёт)
+            state = t.get("state", "in_progress")
+            if self.try_resume(t, ls.get("role") or "worker", state, "лимит использования восстановился", auto=False):
+                self.touch(t, ls.get("role") or "worker")
+            else:
+                self.to_human(t, "после сброса лимита использования сессию не удалось возобновить", "session")
+            self.store.save_task(t)
 
     def to_human(self, t: dict, reason: str, action: str = "") -> None:
         """Задача ждёт человека. reason — что случилось, action — ключ WHAT_TO_DO: что от него нужно."""
@@ -552,6 +624,7 @@ class Dispatcher:
         self.gh.prefetch(t.get("pr") for t in tasks if t.get("state") not in TERMINAL)
         self.process_commands(by_id)
         self.check_pause_timer()
+        self.resume_after_limit(tasks)
         self.check_base()
         if self.cfg.get("watch_integration"):
             self.check_integration()

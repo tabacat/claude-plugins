@@ -110,6 +110,8 @@ BOT_LOGINS = {"github-actions", "dependabot", "codecov", "vercel", "netlify", "s
 WORKER_STAGES = {"in_progress", "ready", "in_review"}
 LIMIT_RE = re.compile(
     r"(usage|rate)[ -]?limit|limit (reached|exceeded)|out of (usage|credits)|"
+    # так пишет Claude Code: «You've hit your session limit · resets 1:50pm (America/New_York)»
+    r"hit your (\w+ )?limit|"
     r"resets? (at|in) |too many requests|(error|status|http)\W{0,3}429\b", re.I)
 LIMIT_LOG_TAIL = 2000  # лимит ищем только в самом конце лога: выше — текст самой задачи
 LIMIT_HITS_MAX = 3  # столько пауз подряд по одной сессии без её продвижения; дальше — не лимит

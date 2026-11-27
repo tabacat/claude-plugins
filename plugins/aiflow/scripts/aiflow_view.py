@@ -19,6 +19,13 @@ from aiflow_usage import (
 from aiflow_prompts import waiting_deps
 
 
+def limit_text(q: dict) -> str:
+    """Строка задачи, чья сессия остановилась на лимите использования."""
+    until = parse_iso(((q.get("pauses") or {}).get("rate_limit") or {}).get("until"))
+    when = f" в {until.astimezone().strftime('%H:%M')}" if until else " после сброса"
+    return f"остановилась на лимите использования — продолжит сама{when}"
+
+
 def review_activity(store: "Store", t: dict, session_state: str | None, max_rounds: int) -> str | None:
     """Чем сейчас занято ревью задачи: ожидание CI, ревьюер opencode, мерж или работа исполнителя.
     Фазу пишет сам aiflow review (.aiflow/<id>/phase.json), пока работает; сводку CI — проход очереди."""
@@ -237,6 +244,7 @@ def build_state(store: Store, sessions: dict[str, dict] | None = None, repo_url:
             "action": t.get("human_action") if st == "needs_human" else None,
             "activity": ("планировщик делает сам, PR появится по готовности"
                          + (f". Что делает: {t['route_note']}" if t.get("route_note") else "")) if doing_self
+                        else limit_text(q) if t.get("limit_stopped") and st not in TERMINAL
                         else ("ждёт задачу: " + ", ".join(waits_for)) if waits_for
                         else plan_check_activity(t, store) if st == "plan_check"
                         else ("планировщик вносит в план дополнение " + amendment_numbers(unplanned_amendments(t))

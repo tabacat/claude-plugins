@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import datetime as dt
 import io
 import json
 import os
@@ -1157,18 +1158,26 @@ class RateLimit(ProjectCase):
         self.assertEqual(len(self.claude.resumed), 1)  # обычное автовозобновление
 
     def test_same_session_cannot_pause_forever(self):
+        # «лимит» узнан по словам в выводе, а это слова самой задачи: после пауз сессию будят, она снова
+        # останавливается с теми же словами — после LIMIT_HITS_MAX раз это уже не лимит
         sid = self.start()
         self.claude.log_text = "rate limit"
-        self.claude.finish_turn(sid, "stopped")
-        for _ in range(aiflow.LIMIT_HITS_MAX):
+        for n in range(aiflow.LIMIT_HITS_MAX):
+            self.claude.finish_turn(sid, "stopped")
             self.tick()
             q = self.store.queue()
             self.assertIn("rate_limit", q["pauses"])
             q["pauses"] = {}
             self.store.save_queue(q)
+            self.tick()
+            self.assertEqual(len(self.claude.resumed), n + 1)  # пауза снята: сессию разбудили
+        self.claude.finish_turn(sid, "stopped")
+        t = self.task("a")
+        t["sessions"]["planner"][-1]["resumed_at"] = ago(5)  # после последнего пробуждения прошло время
+        self.store.save_task(t)
         self.tick()
         self.assertEqual(self.store.queue()["pauses"], {})
-        self.assertEqual(len(self.claude.resumed), 1)
+        self.assertEqual(len(self.claude.resumed), aiflow.LIMIT_HITS_MAX + 1)  # обычное автовозобновление
 
     def test_bare_number_is_not_a_limit(self):
         self.assertIsNone(aiflow.LIMIT_RE.search("порт 4290, код 429 в таблице"))
@@ -3779,3 +3788,128 @@ class PanelActionRequest(ProjectCase):
         self.assertNotEqual(self.state("a"), "needs_human")
         ok, error = svc.panel_action(base, "retry", "a", "no-such-project")
         self.assertEqual((ok, error), (False, "не указан проект"))
+
+
+class UsageLimitInTheJournal(ProjectCase):
+    """5-часовой лимит. Так пишет Claude Code (из журнала настоящей сессии): «You've hit your session limit · resets
+    1:50pm (America/New_York)», запись с isApiErrorMessage, error rate_limit, apiErrorStatus 429. Шаблон aiflow этих
+    слов не узнавал: остановленная сессия получала напоминание об отчёте, потом уходила к человеку, и после сброса
+    лимита её никто не продолжал."""
+
+    def journal(self, session_id: str, lines: list[dict]) -> None:
+        d = self.tmp / "claude" / "projects" / "p"
+        d.mkdir(parents=True, exist_ok=True)
+        (d / f"{session_id}.jsonl").write_text("".join(json.dumps(x) + "\n" for x in lines), encoding="utf-8")
+
+    def limit_line(self, at: str, text: str = "You've hit your session limit · resets 1:50pm (America/New_York)") -> dict:
+        return {"type": "assistant", "timestamp": at, "isApiErrorMessage": True, "error": "rate_limit",
+                "apiErrorStatus": 429, "message": {"model": "<synthetic>", "role": "assistant",
+                                                   "content": [{"type": "text", "text": text}]}}
+
+    def start(self, tid: str = "a") -> str:
+        self.add(tid)
+        self.tick()
+        return self.sid(tid, "planner")
+
+    def stop_on_limit(self, sid: str, reset_in_minutes: float = 120, state: str = "done", said_minutes_ago: float = 1) -> None:
+        at = aiflow.now() - dt.timedelta(minutes=said_minutes_ago)
+        reset = (at + dt.timedelta(minutes=reset_in_minutes)).astimezone()
+        hour = reset.strftime("%I").lstrip("0") + ":" + reset.strftime("%M") + reset.strftime("%p").lower()
+        self.journal(self.claude.sessions[sid]["sessionId"], [
+            {"type": "user", "timestamp": aiflow.iso(at - dt.timedelta(minutes=5)), "message": {"role": "user", "content": "go"}},
+            self.limit_line(aiflow.iso(at), f"You've hit your session limit · resets {hour}")])
+        self.claude.finish_turn(sid, state, minutes_ago=5)
+
+    def test_reset_time_is_read_from_the_message(self):
+        said = dt.datetime(2026, 6, 9, 17, 5, tzinfo=dt.timezone.utc)  # 13:05 в Нью-Йорке (летом UTC-4)
+        got = aiflow.reset_time("You've hit your session limit · resets 1:50pm (America/New_York)", said)
+        try:
+            import zoneinfo
+            zoneinfo.ZoneInfo("America/New_York")
+            self.assertEqual(got, dt.datetime(2026, 6, 9, 17, 50, tzinfo=dt.timezone.utc))
+        except Exception:
+            self.assertIsNotNone(got)  # без базы поясов — местное время этой машины
+        late = aiflow.reset_time("resets 9:50pm (Europe/Kiev)", dt.datetime(2026, 5, 18, 20, 0, tzinfo=dt.timezone.utc))
+        self.assertIsNotNone(late)
+        self.assertGreater(late, dt.datetime(2026, 5, 18, 20, 0, tzinfo=dt.timezone.utc))  # время без даты — ближайшее после
+        self.assertIsNotNone(aiflow.reset_time("Weekly limit reached · resets Dec 3, 9am", said))
+        self.assertIsNone(aiflow.reset_time("лимит раундов исчерпан", said))
+
+    def test_journal_tells_the_limit_and_a_later_message_cancels_it(self):
+        sid = self.start()
+        uuid = self.claude.sessions[sid]["sessionId"]
+        self.journal(uuid, [self.limit_line(aiflow.iso())])
+        hit = aiflow.limit_error(uuid)
+        self.assertIn("session limit", hit["text"])
+        self.assertIsNotNone(hit["reset"])
+        self.journal(uuid, [self.limit_line(aiflow.iso()), {"type": "user", "timestamp": aiflow.iso(),
+                                                            "message": {"role": "user", "content": "continue"}}])
+        self.assertIsNone(aiflow.limit_error(uuid))  # сессию уже разбудили
+        self.journal(uuid, [{"type": "assistant", "timestamp": aiflow.iso(), "message": {"content": "rate limit"}}])
+        self.assertIsNone(aiflow.limit_error(uuid))  # слова «rate limit» в ответе модели — не ошибка лимита
+        self.assertTrue(aiflow.LIMIT_RE.search("You've hit your session limit · resets 1:50pm"))
+
+    def test_queue_waits_until_the_reset_and_then_every_stopped_session_continues(self):
+        a, b = self.start("a"), self.start("b")
+        self.stop_on_limit(a, state="done")      # закончила ход ошибкой
+        self.stop_on_limit(b, state="failed")    # или упала
+        events = self.tick()
+        q = self.store.queue()
+        self.assertIn("rate_limit", q["pauses"])
+        until = aiflow.parse_iso(q["pauses"]["rate_limit"]["until"])
+        self.assertGreater(until, aiflow.now() + dt.timedelta(minutes=110))  # до сброса, а не на 30 минут
+        self.assertIn("очередь на паузе до", " ".join(e["text"] for e in events))
+        self.assertNotIn("nudged", self.kinds(events))          # не «ход без отчёта»
+        self.assertNotIn("needs_human", self.kinds(events))
+        self.assertEqual(self.claude.resumed, [])
+        for tid in ("a", "b"):
+            self.assertEqual(self.task(tid)["state"], "planning")
+            self.assertIn("limit_stopped", self.task(tid))
+        row = aiflow.build_state(self.store, self.claude.agents())["tasks"][0]
+        self.assertIn("остановилась на лимите использования — продолжит сама в", row["activity"])
+        self.assertIsNone(row["needs"])
+        self.tick()  # пока пауза — ничего не будится
+        self.assertEqual(self.claude.resumed, [])
+        q["pauses"]["rate_limit"]["until"] = ago(1)  # время сброса прошло
+        self.store.save_queue(q)
+        events = self.tick()
+        self.assertNotIn("rate_limit", self.store.queue()["pauses"])
+        self.assertEqual(len(self.claude.resumed), 2)
+        self.assertTrue(all("лимит использования восстановился" in r["prompt"] for r in self.claude.resumed))
+        for tid in ("a", "b"):
+            self.assertNotIn("limit_stopped", self.task(tid))
+        self.assertIn("unpaused", self.kinds(events))
+
+    def test_manual_resume_also_wakes_the_stopped_sessions(self):
+        a = self.start()
+        self.stop_on_limit(a)
+        self.tick()
+        self.store.command({"cmd": "resume"})
+        self.tick()
+        self.assertEqual(len(self.claude.resumed), 1)
+
+    def test_blocked_session_on_the_limit_is_not_a_question(self):
+        a = self.start()
+        self.stop_on_limit(a, state="blocked")
+        events = self.tick()
+        self.assertNotIn("needs_input", self.kinds(events))
+        self.assertIn("rate_limit", self.store.queue()["pauses"])
+
+    def test_limit_that_already_reset_resumes_at_once(self):
+        a = self.start()
+        self.stop_on_limit(a, reset_in_minutes=60, said_minutes_ago=120)  # служба была выключена: сброс уже прошёл
+        self.claude.sessions[a]["updatedAt"] = ago(5)
+        self.tick()
+        self.tick()
+        self.assertNotIn("rate_limit", self.store.queue()["pauses"])
+        self.assertEqual(len(self.claude.resumed), 1)
+
+    def test_later_reset_extends_the_pause(self):
+        a, b = self.start("a"), self.start("b")
+        self.stop_on_limit(a, reset_in_minutes=60)
+        self.tick()
+        first = aiflow.parse_iso(self.store.queue()["pauses"]["rate_limit"]["until"])
+        self.stop_on_limit(b, reset_in_minutes=180)
+        self.tick()
+        self.assertGreater(aiflow.parse_iso(self.store.queue()["pauses"]["rate_limit"]["until"]),
+                           first + dt.timedelta(minutes=100))

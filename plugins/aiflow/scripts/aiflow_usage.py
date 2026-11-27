@@ -2,6 +2,7 @@
 """
 from __future__ import annotations
 
+import datetime as dt
 import glob
 import json
 import os
@@ -9,7 +10,7 @@ import re
 import time
 from pathlib import Path
 
-from aiflow_core import aiflow_home, iso, read_json, step_spans, write_json
+from aiflow_core import aiflow_home, iso, parse_iso, read_json, step_spans, write_json
 from aiflow_store import Store
 
 # ---------------------------------------------------------------- usage
@@ -134,6 +135,82 @@ def last_words(session_id: str | None, limit: int = 420) -> str:
         if text:
             return text if len(text) <= limit else text[:limit - 1].rstrip() + "…"
     return ""
+
+
+RESET_RE = re.compile(r"resets?\s+(?:(?P<mon>[A-Za-z]{3,9})\.?\s+(?P<day>\d{1,2}),?\s+(?:at\s+)?)?"
+                      r"(?P<h>\d{1,2})(?::(?P<m>\d{2}))?\s*(?P<ap>am|pm)\b(?:\s*\((?P<tz>[^)]+)\))?", re.I)
+MONTHS = {m: i for i, m in enumerate(("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"), 1)}
+
+
+def reset_time(text: str, said_at: dt.datetime) -> dt.datetime | None:
+    """Когда лимит сбросится, по словам Claude Code: «resets 1:50pm (America/New_York)», «resets Dec 3, 9am».
+    said_at — когда это сказано: время без даты — ближайшее после него. Часовой пояс — из скобок; если его
+    базы нет (в Windows без пакета tzdata), — местный: Claude Code пишет время в поясе этой машины."""
+    m = RESET_RE.search(text or "")
+    if not m:
+        return None
+    hour = int(m["h"]) % 12 + (12 if m["ap"].lower() == "pm" else 0)
+    minute = int(m["m"] or 0)
+    tz = None
+    if m["tz"]:
+        try:
+            from zoneinfo import ZoneInfo
+            tz = ZoneInfo(m["tz"].strip())
+        except Exception:
+            tz = None
+    local = said_at.astimezone(tz) if tz else said_at.astimezone()
+    try:
+        if m["mon"] and m["mon"][:3].lower() in MONTHS:
+            at = local.replace(month=MONTHS[m["mon"][:3].lower()], day=int(m["day"]), hour=hour, minute=minute,
+                               second=0, microsecond=0)
+            if at < local - dt.timedelta(days=1):
+                at = at.replace(year=at.year + 1)
+        else:
+            at = local.replace(hour=hour, minute=minute, second=0, microsecond=0)
+            if at <= local:
+                at += dt.timedelta(days=1)
+    except ValueError:
+        return None
+    return at.astimezone(dt.timezone.utc)
+
+
+def limit_error(session_id: str | None) -> dict | None:
+    """Сессия остановилась на лимите использования: её последний ход кончился ошибкой API rate_limit (429).
+    → {"text", "at", "reset"} или None. Это надёжнее текста в `claude logs`: Claude Code пишет такую ошибку в
+    журнал сессии отдельной записью (isApiErrorMessage), а слова «лимит» в выводе бывают и про саму задачу.
+    Смотрится последняя запись разговора: после ошибки сессию могли разбудить, и тогда лимит уже не её."""
+    if not session_id:
+        return None
+    base = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude")
+    files = glob.glob(str(base / "projects" / "*" / f"{session_id}.jsonl"))
+    if not files:
+        return None
+    try:
+        with open(files[0], "rb") as f:
+            f.seek(0, os.SEEK_END)
+            f.seek(max(0, f.tell() - 200_000))
+            tail = f.read().decode("utf-8", errors="replace")
+    except OSError:
+        return None
+    for line in reversed(tail.splitlines()):
+        try:
+            obj = json.loads(line)
+        except ValueError:
+            continue
+        if not isinstance(obj, dict) or obj.get("type") not in ("user", "assistant") or obj.get("isSidechain") \
+                or obj.get("isMeta"):
+            continue
+        if obj.get("type") == "user":
+            return None  # после ошибки пришло новое сообщение: сессия работает дальше
+        msg = obj.get("message") if isinstance(obj.get("message"), dict) else {}
+        if not obj.get("isApiErrorMessage") or (obj.get("error") != "rate_limit" and obj.get("apiErrorStatus") != 429):
+            return None
+        parts = msg.get("content")
+        text = parts if isinstance(parts, str) else " ".join(
+            str(b.get("text") or "") for b in parts or [] if isinstance(b, dict))
+        at = parse_iso(obj.get("timestamp")) or dt.datetime.now(dt.timezone.utc)
+        return {"text": text.strip(), "at": iso(at), "reset": reset_time(text, at)}
+    return None
 
 
 def add_usage(into: dict[str, dict], models: dict[str, dict]) -> dict[str, dict]:
