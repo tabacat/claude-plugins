@@ -1157,7 +1157,7 @@ def cmd_setup_worktree(args, root: Path) -> int:
         try:
             # через оболочку: команды пишет пользователь в настройках проекта, как написал бы в терминале
             code = subprocess.run(cmd, shell=True, cwd=args.dir, stdin=subprocess.DEVNULL,
-                                  timeout=SETUP_COMMAND_TIMEOUT).returncode
+                                  timeout=SETUP_COMMAND_TIMEOUT, **NO_WINDOW).returncode
         except subprocess.TimeoutExpired:
             code = -1
         except OSError as e:
@@ -1265,20 +1265,20 @@ def cmd_drop_worktree(args, root: Path) -> int:
     if real.parent != home or real.name != args.id:
         return finish("failed", error=f"{path} — не рабочая копия задачи {args.id}")
     if not real.is_dir():
-        subprocess.run(["git", "worktree", "prune"], cwd=root, capture_output=True)
+        subprocess.run(["git", "worktree", "prune"], cwd=root, capture_output=True, **NO_WINDOW)
         return finish("done", freed=0)
     started = prev.get("started") and prev.get("dir") == str(path)
     if not started:
         # прошлая попытка ещё ничего не удаляла: сохранить незакоммиченное. Повторная — нет: в наполовину
         # удалённой копии git увидел бы «удалённые» файлы как изменения
         st = subprocess.run(["git", "status", "--porcelain"], cwd=real, capture_output=True, text=True,
-                            encoding="utf-8", errors="replace")
+                            encoding="utf-8", errors="replace", **NO_WINDOW)
         if st.returncode != 0:
             return finish("failed", error="git status: " + (st.stderr or st.stdout).strip()[:300])
         if st.stdout.strip():
             msg = f"aiflow: {args.id} — незакоммиченное из рабочей копии перед её удалением"
             sp = subprocess.run(["git", "stash", "push", "--include-untracked", "-m", msg], cwd=real,
-                                capture_output=True, text=True, encoding="utf-8", errors="replace")
+                                capture_output=True, text=True, encoding="utf-8", errors="replace", **NO_WINDOW)
             if sp.returncode != 0:
                 return finish("failed", error="git stash: " + (sp.stderr or sp.stdout).strip()[:300])
             result["stashed"] = msg
@@ -1288,7 +1288,7 @@ def cmd_drop_worktree(args, root: Path) -> int:
     else:
         result.update(started=True, stashed=prev.get("stashed"))
     freed, error = wipe_tree(real)
-    subprocess.run(["git", "worktree", "prune"], cwd=root, capture_output=True)
+    subprocess.run(["git", "worktree", "prune"], cwd=root, capture_output=True, **NO_WINDOW)
     if error and real.exists():
         return finish("failed", error=error, freed=freed + int(prev.get("freed") or 0))
     return finish("done", freed=freed + int(prev.get("freed") or 0))
