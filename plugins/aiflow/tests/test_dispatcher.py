@@ -7,6 +7,8 @@ import datetime as dt
 import io
 import json
 import os
+import subprocess
+import threading
 import time
 import unittest
 from pathlib import Path
@@ -3319,7 +3321,32 @@ class WorktreeSetup(ProjectCase):
         self.assertEqual(self.setups, [])
         self.assertNotIn("setup", self.task("a"))
 
+    def test_command_waits_until_git_has_checked_out_the_worktree(self):
+        # так было: подготовка стартовала через секунду после запуска сессии, папка уже была, а файлов ещё нет —
+        # dotnet restore не нашёл Shizuka.slnx
+        repo = self.tmp / "checkout-repo"
+        repo.mkdir()
+        git = lambda *a, cwd=repo: subprocess.run(["git", *a], cwd=cwd, capture_output=True, check=True)  # noqa: E731
+        git("init", "-q", "-b", "master")
+        (repo / "App.slnx").write_text("x", encoding="utf-8")
+        git("add", "App.slnx")
+        git("-c", "user.email=a@b", "-c", "user.name=t", "commit", "-q", "-m", "init")
+        wt = repo / ".claude" / "worktrees" / "a"
+        git("worktree", "add", "-q", "--no-checkout", "-b", "ai/a", str(wt))  # папка есть, файлов и индекса нет
+        timer = threading.Timer(1.5, lambda: git("checkout", "-q", "-f", "ai/a", cwd=wt))
+        timer.start()
+        self.addCleanup(timer.cancel)
+        py = '"' + aiflow.sys.executable + '"'
+        aiflow.write_json(self.root / ".aiflow" / "config.json",
+                          {"worktree_setup": [f'{py} -c "open(\'App.slnx\').read()"']})
+        with contextlib.redirect_stdout(io.StringIO()):
+            code = aiflow.cmd_setup_worktree(argparse.Namespace(id="a", dir=str(wt)), self.root)
+        self.assertEqual(code, 0)
+        self.assertEqual(aiflow.read_json(self.root / ".aiflow" / "a" / "setup.json")["status"], "done")
+
     def test_command_runs_the_commands_in_the_worktree_and_stops_at_a_failure(self):
+        self.addCleanup(setattr, aiflow, "SETUP_CHECKOUT_WAIT", aiflow.SETUP_CHECKOUT_WAIT)
+        aiflow.SETUP_CHECKOUT_WAIT = 0  # здесь папка без git: ждать выкладки нечего
         wt = self.worktree("a")
         self.add("a")
         py = '"' + aiflow.sys.executable + '"'

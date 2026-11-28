@@ -1268,6 +1268,24 @@ def cmd_review(args, root: Path) -> int:
 
 
 SETUP_COMMAND_TIMEOUT = 20 * 60  # секунд на одну команду подготовки рабочей копии
+SETUP_CHECKOUT_WAIT = 5 * 60  # секунд ждать, пока git выложит файлы рабочей копии
+
+
+def wait_for_checkout(path: Path) -> bool:
+    """Ждать, пока git выложит файлы в новую рабочую копию. Папку claude --worktree создаёт сразу, а файлы
+    появляются потом: так было — подготовка стартовала через секунду и dotnet restore не нашёл Shizuka.slnx.
+    Готово, когда у копии есть индекс: git worktree add пишет его в конце выкладки. False — не дождались."""
+    deadline = time.monotonic() + SETUP_CHECKOUT_WAIT
+    while True:
+        if (path / ".git").exists():
+            p = subprocess.run(["git", "rev-parse", "--git-path", "index"], cwd=path, capture_output=True, text=True,
+                               encoding="utf-8", errors="replace", **NO_WINDOW)
+            index = Path(p.stdout.strip())
+            if p.returncode == 0 and (index if index.is_absolute() else path / index).is_file():
+                return True
+        if time.monotonic() >= deadline:
+            return False
+        time.sleep(1)
 
 
 def cmd_setup_worktree(args, root: Path) -> int:
@@ -1276,6 +1294,10 @@ def cmd_setup_worktree(args, root: Path) -> int:
     store = Store(root)
     cmds = [str(c) for c in store.config().get("worktree_setup") or [] if str(c).strip()]
     result = {"status": "done", "at": iso(), "commands": len(cmds)}
+    if cmds and not wait_for_checkout(Path(args.dir)):
+        print(f"{iso()} " + L(f"git не закончил выкладку файлов в {args.dir} за {SETUP_CHECKOUT_WAIT} с — запускаю как есть",
+                              f"git did not finish the checkout in {args.dir} in {SETUP_CHECKOUT_WAIT} s; running anyway"),
+              flush=True)
     for cmd in cmds:
         print(f"{iso()} $ {cmd}", flush=True)
         try:
