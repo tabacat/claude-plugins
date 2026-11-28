@@ -99,8 +99,9 @@ class SessionHook(unittest.TestCase):
         # gh-подделка: auth token для неизвестного аккаунта падает, любой другой вызов печатает GH_TOKEN
         fake = self.tmp / "bin"
         fake.mkdir()
-        (fake / "gh").write_text('#!/bin/sh\nif [ "$1" = auth ]; then [ "$6" = good ] && echo tok-good && exit 0; '
-                                 'exit 1; fi\necho "token=$GH_TOKEN"\n', encoding="utf-8", newline="\n")
+        # write_bytes: строки LF на любой ОС (newline= у write_text есть только с Python 3.10)
+        (fake / "gh").write_bytes(b'#!/bin/sh\nif [ "$1" = auth ]; then [ "$6" = good ] && echo tok-good && exit 0; '
+                                  b'exit 1; fi\necho "token=$GH_TOKEN"\n')
         os.chmod(fake / "gh", 0o755)
         bash = shutil.which("bash")
         path = fake.as_posix()
