@@ -82,7 +82,8 @@ Name the fields and the rules. Do not write the code.
 Only the cases where the correct behaviour is a decision. One line for each.
 
 ## Tests
-Which behaviours get a test, one line for each. The check commands (build, linter, tests).
+Which behaviours get a test, one line for each. The check commands for this change: the test files
+or test names that cover it and the linter for the changed files, not the full suite (CI runs it).
 
 ## UI
 Only for tasks with an interface: the link to the artboard in the Claude Design project,
@@ -93,7 +94,7 @@ Files that other tasks can also change.
 
 ## Implementation order
 Three to six steps in the order of work in this PR, one line for each. After each step, the
-build and the tests are green.
+build and the type check are green; the tests run once, before the push.
 If the task is clearly too large for one PR (more than about 1500 diff lines, or two or more
 independent parts), say so here and propose a split into tasks: name each part in one line and
 say which part needs which. The user decides. Until the user agrees, do not split the task and do

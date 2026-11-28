@@ -89,8 +89,21 @@ what the planner found (files, locations, how to check). Do not repeat that sear
      Edit for each message.
    - The session compacts its context when it becomes large. After a compaction, read the
      plan again (`gh pr view <number>`) and `git status`, then continue.
-4. Run the build, the linter, the type check and the tests. Show only the failures. Do not put
+4. Check only what your change touches, and as rarely as possible. CI runs the full build, the
+   linter and all tests on each push, and it runs at the same time as the AI review: a full
+   local run only repeats CI and keeps the task standing. Show only the failures. Do not put
    full logs into the context. Tests check behaviour, not the implementation.
+   - The scope of a check: the tests that you wrote or changed, and the test files of the code
+     that you changed (by file or by name). The linter on the changed files only (for example
+     `npx eslint <files>`, `dotnet format --include <files> --verify-no-changes`, `ruff check <files>`),
+     not `npm run lint` on the whole project. The type check and the build of the changed
+     projects. Never the whole test suite, a whole feature folder or the project's full check
+     script, unless the change is in shared code that everything uses (build configs, a base
+     class, a common component): then say why in "Checks".
+   - When: one time before the push, after the last edit. Not after each edit: the compiler and
+     the type check catch most mistakes in seconds, use those while you work.
+   - One check at a time. Two long checks at the same time (tests and linter) both run longer
+     because they share the processor.
    - A check that runs longer than a minute: run it one time and keep its full output in a file
      (`<command> > "$CLAUDE_JOB_DIR/tmp/check.log" 2>&1`; if the project's check script writes its
      own log files, use those). Then read the file with Grep or Read as many times as necessary.
@@ -104,7 +117,7 @@ what the planner found (files, locations, how to check). Do not repeat that sear
      `--filter <name>`, `-k <name>`), not the whole file, feature or project: one test file can
      run for minutes. Before the next run, read the full output of the last one and correct
      every failure that it shows: one run for each set of edits, not one run for each failure.
-     Run the full check one more time at the end, after the last edit.
+     Do not run the whole set again at the end: the scoped check before the push is the last one.
    - A check that failed: find every step that failed, not only the last one. The end of the
      log (`tail`) shows one failure, and a linter error above it stays unseen. Search the log
      for the failure marks of the check (for example `grep -n "✗\|FAIL\| error " <log>`) and
@@ -145,11 +158,12 @@ and go directly to the table.
 | `approved` | Done. End your turn with one line |
 | `limit_reached`, `already_closed`, `no_ci`, `error` | Stop and end your turn. Give the open blocking findings and your opinion of the cause (the code, the plan, or a disagreement with the reviewer) |
 
-Before each push that has your code changes, in this turn too, run the linter and the type
-check for the files that you changed and the tests that you changed or that cover the change (the
-project's check script for the changed files, if it has one). A run of the tests by name is not
-enough: CI also runs the linter, and a push with a linter error costs one more CI run and one more
-turn. Only a merge of the base branch without conflicts needs no local checks.
+Before each push that has your code changes, in this turn too, run the scoped check of step 4
+one time: the linter and the type check for the files that you changed in this round, and the
+tests that you changed or that cover the change. For `ci_failed`, that is the failed tests by
+name and the files of the fix. A run of the tests by name is not enough: CI also runs the linter,
+and a push with a linter error costs one more CI run and one more turn. Do not run the full
+suite: CI does. Only a merge of the base branch without conflicts needs no local checks.
 
 Before each push in this turn, run `git fetch origin`. If the base branch has commits that your
 branch does not have, merge it now by the rule of step 1, then push. Other PRs merge while yours

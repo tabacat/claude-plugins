@@ -325,14 +325,14 @@ def amend_prompt(t: dict, role: str, state: str, items: list[dict], live: bool) 
              "work contradicts it, redo that work. When it is done, reply in the PR with a comment whose first line is "
              "<!-- ai-review-reply -->: what you did for the amendment, or why you did not. ")
     if live:
-        return head + ("If you are in the review cycle now: edit, run the tests, push, reply and run aiflow review "
+        return head + ("If you are in the review cycle now: edit, run the checks of the change, push, reply and run aiflow review "
                        "again. If aiflow review already returned the same amendment as human_input, do not process it "
                        "a second time. Then continue by your instructions.")
     pr = t.get("pr")
     if not pr:
         return head + ("Then obey the section \"Task without a plan\" of your instructions: report done, or open a PR "
                        "and report ready_for_review.")
-    return head + ("Run the tests, commit, git push, then run "
+    return head + ("Run the checks of the change (not the full suite), commit, git push, then run "
                    f"aiflow report {t['id']} --role worker --status ready_for_review --pr {pr} --summary \"<1-2 lines>\" "
                    "and end your turn. Do not start the review yourself: aiflow wakes you when it is your turn.")
 
@@ -509,7 +509,7 @@ def review_prompt(t: dict, cfg: dict) -> str:
     return (
         f"It is your turn for the review of PR #{t['pr']} (task {t['id']}). "
         f"git fetch origin; git merge origin/{cfg['base_branch']} (do not rebase and do not force-push); "
-        "resolve the conflicts; run the tests; git push. Then run aiflow review --pr "
+        "resolve the conflicts; if there were conflicts, run the checks of the changed files; git push. Then run aiflow review --pr "
         f"{t['pr']} and act on the status {where}, until a final status."
     )
 
@@ -529,7 +529,7 @@ def review_result_prompt(store: "Store", t: dict, cfg: dict, status: str) -> str
 def ci_fix_prompt(t: dict, failed: list[str]) -> str:
     return (
         f"PR #{t['pr']} is approved, but CI checks failed after that: {', '.join(failed) or 'see gh pr checks'}. "
-        "Look at gh pr checks and the logs of the failed jobs. Fix, run the tests, push and run "
+        "Look at gh pr checks and the logs of the failed jobs. Fix, run the failed tests by name, push and run "
         f"aiflow review --pr {t['pr']} again."
     )
 

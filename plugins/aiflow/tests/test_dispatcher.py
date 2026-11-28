@@ -3357,8 +3357,15 @@ class LongChecksInTheInstructions(unittest.TestCase):
                      "Before each push in this turn, run `git fetch origin`",
                      # так было в жизни: правка по замечаниям ушла в PR после одних тестов по имени — CI упал на
                      # линтере; в другой задаче проверка назвала сбой линтера, но исполнитель прочитал только конец лога
-                     "run the linter and the type check for the files that you changed",
-                     "find every step that failed, not only the last one"):
+                     "the linter and the type check for the files that you changed in this round",
+                     "find every step that failed, not only the last one",
+                     # так было в жизни: задача шла 75 минут, из них ~15 — линтер всего фронтенда (8,5 мин) и тесты
+                     # трёх папок, запущенные одновременно; полный прогон повторял CI, который идёт вместе с ревью
+                     "Never the whole test suite, a whole feature folder or the project's full check",
+                     "not `npm run lint` on the whole project",
+                     "one time before the push, after the last edit",
+                     "One check at a time",
+                     "Do not run the full suite: CI does"):
             self.assertIn(part, " ".join(text.split()))
 
 
