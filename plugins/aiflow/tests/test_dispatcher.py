@@ -1236,6 +1236,17 @@ class Dependencies(ProjectCase):
         with contextlib.redirect_stdout(io.StringIO()):
             aiflow.cmd_enqueue(argparse.Namespace(file=str(path), separate=separate, **more), self.root)
 
+    def test_only_one_task_fixes_the_base_branch(self):
+        self.enqueue([{"id": "fix-ci", "text": "почини CI на master", "base_fix": True},
+                      {"id": "talk", "text": "обсудим", "kind": "discuss", "base_fix": True},
+                      {"id": "plain", "text": "обычная", "base_fix": "yes"}])
+        self.assertTrue(self.store.task("fix-ci")["base_fix"])
+        self.assertNotIn("base_fix", self.store.task("talk"))  # обсуждение ничего не чинит
+        self.assertNotIn("base_fix", self.store.task("plain"))
+        with self.assertRaisesRegex(aiflow.AiflowError, "fix-ci already fixes the red base branch"):
+            self.enqueue([{"id": "fix-ci-2", "text": "поправь CI", "base_fix": True}])
+        self.assertIsNone(self.store.task("fix-ci-2"))
+
     def test_idle_session_that_calls_itself_working_has_ended_its_turn(self):
         idle = aiflow.settled_session({"id": "s", "state": "working", "status": "idle"})
         self.assertEqual(idle["state"], "done")
@@ -3019,6 +3030,20 @@ class BaseFix(ProjectCase):
         self.tick()
         self.assertEqual(len([x for x in self.store.tasks() if x.get("base_fix")]), 1)  # одна сборка — одна задача
         self.assertEqual(self.gh.reruns, [7])
+
+    def test_task_the_user_gave_to_fix_the_base_is_used_instead_of_a_new_one(self):
+        # так было: «поправь CI» встало за 17 секунд до fix-base-<sha>, и две сессии чинили одно и то же
+        self.add("fix-ci")
+        self.patch("fix-ci", base_fix=True)
+        self.red()
+        self.tick()
+        self.red(attempt=2)
+        events = self.tick()
+        self.assertEqual(self.fix()["task"], "fix-ci")
+        self.assertIsNone(self.store.task("fix-base-abc1234"))
+        self.assertIn("fix-ci", " ".join(e["text"] for e in events if e["kind"] == "base_fix"))
+        self.tick()
+        self.assertEqual([x["id"] for x in self.store.tasks() if x.get("base_fix")], ["fix-ci"])
 
     def test_no_reruns_means_a_task_at_once(self):
         aiflow.write_json(self.root / ".aiflow" / "config.json", {"base_fix": "auto", "base_fix_reruns": 0})

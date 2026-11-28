@@ -447,9 +447,13 @@ def cmd_enqueue(args, root: Path) -> int:
                 for f in ("ui",) + MODEL_FIELDS:
                     if not t.get(f) and parent.get(f):
                         t[f] = parent[f]
+        fixer = next((x["id"] for x in existing.values() if x.get("base_fix") and x.get("state") not in TERMINAL), None)
         for t in tasks:
             if t["id"] in existing and existing[t["id"]].get("state") not in TERMINAL:
                 raise AiflowError(L(f"задача {t['id']} уже есть в очереди", f"task {t['id']} is already in the queue"))
+            if t.get("base_fix") and fixer:
+                raise AiflowError(f"{fixer} already fixes the red base branch, nothing is queued. Add the user's "
+                                  f"words to it: aiflow amend {fixer} --file <file>")
             for n, d in enumerate(t["depends_on"]):
                 if not split_dep(d)[0] and d not in ids and d not in existing:
                     try:

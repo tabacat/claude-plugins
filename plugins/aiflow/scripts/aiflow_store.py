@@ -365,9 +365,12 @@ def normalize_task(raw: dict) -> dict:
     except (TypeError, ValueError):
         raise AiflowError(L(f"{tid}: items должен быть числом пунктов задачи",
                             f"{tid}: items must be the number of items in the task")) from None
+    # base_fix — задача чинит красную базовую ветку: пользователь поставил её сам, и очередь не ставит свою
+    # fix-base-<sha> вдобавок, а красная ветка не держит её ревью и мерж
+    fixes_base = {"base_fix": True} if raw.get("base_fix") is True and kind == "task" else {}
     return {
         "id": tid, "title": str(raw.get("title") or tid).strip(), "text": text, "complexity": cx, "kind": kind,
-        "items": items,
+        "items": items, **fixes_base,
         "depends_on": [str(d) for d in raw.get("depends_on") or []],
         "ui": raw.get("ui") or None,
         **models,

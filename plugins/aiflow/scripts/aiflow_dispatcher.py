@@ -855,7 +855,16 @@ class Dispatcher:
         """Поставить задачу на починку базовой ветки. Плана у неё нет: исполнитель начинает сразу, а пауза
         «ветка красная» её не останавливает (blocking_pauses)."""
         base, sha = self.cfg["base_branch"], str(r.get("headSha") or "")
-        tid = "fix-base-" + (sha[:7].lower() if re.fullmatch(r"[0-9a-fA-F]{7,}", sha) else now().strftime("%m%d%H%M"))
+        # базу уже чинят: пользователь поставил задачу сам ("base_fix": true) или осталась прошлая fix-base.
+        # Так было: «поправь CI» встало за 17 секунд до fix-base-<sha>, и две сессии чинили одно и то же
+        busy = next((t for t in self.tasks if t.get("base_fix") and t.get("state") not in TERMINAL), None)
+        if busy:
+            self.emit(busy, "base_fix", L(f"ветка {base} красная — её уже чинит задача {busy['id']}, новую не ставлю. "
+                                          f"Сборка: {r.get('url', '')}",
+                                          f"branch {base} is red; the task {busy['id']} already fixes it, no new task. "
+                                          f"Build: {r.get('url', '')}"))
+            return busy["id"]
+        tid = "fix-base-" +(sha[:7].lower() if re.fullmatch(r"[0-9a-fA-F]{7,}", sha) else now().strftime("%m%d%H%M"))
         if self.store.task(tid):
             return tid  # задача для этого коммита уже есть (queue.json потерял запись о ней)
         recent = sorted((t for t in self.by_id.values() if t.get("state") == "merged" and t.get("pr")),

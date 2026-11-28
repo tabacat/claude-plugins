@@ -23,6 +23,12 @@ user's language and words.
    - **Question.** The user asks about the code and does not ask to do something ("where is …",
      "how does … work", "why …"). Create a task with `"kind": "ask"`. A planner session answers,
      and the answer comes as an event. There is no plan until the user asks for a change.
+   - **Red base branch.** The user asks to fix the CI or the build of the base branch ("CI on
+     master is red", "fix CI/CD"). Look at `aiflow status` first. If a task already fixes it (the
+     line «чинит задача …», often `fix-base-<sha>` that aiflow added itself), do not create a task:
+     `aiflow amend <id> --file <file>` with the user's words. If there is none, add
+     `"base_fix": true` to the task: then aiflow does not add its own fix task, and the red branch
+     does not hold the review and the merge of this one.
    - **Continuation.** The message continues a recent question or discussion ("move it to …"
      after an answer about where the feature is). Do not create a new task. Run
      `aiflow amend <id> --file <file>` for that task (stage «ответ дан» or «обсуждение идеи» in
