@@ -4000,6 +4000,31 @@ class UsageLimitInTheJournal(ProjectCase):
         self.assertNotIn("needs_input", self.kinds(events))
         self.assertIn("rate_limit", self.store.queue()["pauses"])
 
+    def test_lost_connection_to_the_api_is_retried_not_asked(self):
+        # так было: пропал интернет, ход кончился «API Error: No response from API», и задача встала с
+        # «планировщик ждёт вас»
+        a = self.start()
+
+        def stop(minutes_ago: float) -> None:
+            at = aiflow.iso(aiflow.now() - dt.timedelta(minutes=minutes_ago))
+            self.journal(self.claude.sessions[a]["sessionId"], [
+                {"type": "user", "timestamp": at, "message": {"role": "user", "content": "go"}},
+                {"type": "assistant", "timestamp": at, "isApiErrorMessage": True, "error": "server_error",
+                 "message": {"model": "<synthetic>", "role": "assistant", "content": [{"type": "text", "text":
+                             "API Error: No response from API (waited 3m, then 10m on the retry)."}]}}])
+            self.claude.finish_turn(a, "blocked", minutes_ago=minutes_ago)
+
+        stop(minutes_ago=0.5)
+        events = self.tick()
+        self.assertNotIn("needs_input", self.kinds(events))
+        self.assertEqual(self.claude.resumed, [])  # связь могла ещё не вернуться: ждём пару минут
+        stop(minutes_ago=aiflow_dispatcher.API_RETRY_WAIT + 1)
+        self.tick()
+        self.assertEqual(len(self.claude.resumed), 1)
+        self.tick()  # та же ошибка в журнале: второй раз не будим
+        self.assertEqual(len(self.claude.resumed), 1)
+        self.assertNotEqual(self.state("a"), "needs_human")
+
     def test_limit_that_already_reset_resumes_at_once(self):
         a = self.start()
         self.stop_on_limit(a, reset_in_minutes=60, said_minutes_ago=120)  # служба была выключена: сброс уже прошёл

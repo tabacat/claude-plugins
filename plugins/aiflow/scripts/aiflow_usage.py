@@ -174,11 +174,10 @@ def reset_time(text: str, said_at: dt.datetime) -> dt.datetime | None:
     return at.astimezone(dt.timezone.utc)
 
 
-def limit_error(session_id: str | None) -> dict | None:
-    """Сессия остановилась на лимите использования: её последний ход кончился ошибкой API rate_limit (429).
-    → {"text", "at", "reset"} или None. Это надёжнее текста в `claude logs`: Claude Code пишет такую ошибку в
-    журнал сессии отдельной записью (isApiErrorMessage), а слова «лимит» в выводе бывают и про саму задачу.
-    Смотрится последняя запись разговора: после ошибки сессию могли разбудить, и тогда лимит уже не её."""
+def last_api_error(session_id: str | None) -> dict | None:
+    """Последний ход сессии кончился ошибкой API (Claude Code пишет её в журнал записью isApiErrorMessage) →
+    {"error", "status", "text", "at"} или None. Смотрится последняя запись разговора: после ошибки сессию могли
+    разбудить, и тогда ошибка уже не её."""
     if not session_id:
         return None
     base = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude")
@@ -197,20 +196,43 @@ def limit_error(session_id: str | None) -> dict | None:
             obj = json.loads(line)
         except ValueError:
             continue
-        if not isinstance(obj, dict) or obj.get("type") not in ("user", "assistant") or obj.get("isSidechain") \
-                or obj.get("isMeta"):
+        if not isinstance(obj, dict) or obj.get("type") not in ("user", "assistant") or obj.get("isSidechain")                 or obj.get("isMeta"):
             continue
-        if obj.get("type") == "user":
-            return None  # после ошибки пришло новое сообщение: сессия работает дальше
+        if obj.get("type") == "user" or not obj.get("isApiErrorMessage"):
+            return None  # после ошибки пришло новое сообщение, или ход кончился не ошибкой
         msg = obj.get("message") if isinstance(obj.get("message"), dict) else {}
-        if not obj.get("isApiErrorMessage") or (obj.get("error") != "rate_limit" and obj.get("apiErrorStatus") != 429):
-            return None
         parts = msg.get("content")
         text = parts if isinstance(parts, str) else " ".join(
             str(b.get("text") or "") for b in parts or [] if isinstance(b, dict))
         at = parse_iso(obj.get("timestamp")) or dt.datetime.now(dt.timezone.utc)
-        return {"text": text.strip(), "at": iso(at), "reset": reset_time(text, at)}
+        return {"error": obj.get("error"), "status": obj.get("apiErrorStatus"), "text": text.strip(), "at": iso(at)}
     return None
+
+
+def limit_error(session_id: str | None) -> dict | None:
+    """Сессия остановилась на лимите использования: её последний ход кончился ошибкой API rate_limit (429).
+    → {"text", "at", "reset"} или None. Это надёжнее текста в `claude logs`: слова «лимит» в выводе бывают и про
+    саму задачу."""
+    hit = last_api_error(session_id)
+    if not hit or (hit["error"] != "rate_limit" and hit["status"] != 429):
+        return None
+    return {"text": hit["text"], "at": hit["at"], "reset": reset_time(hit["text"], parse_iso(hit["at"]))}
+
+
+def transient_api_error(session_id: str | None) -> dict | None:
+    """Ход кончился сбоем связи с API (нет ответа, 5xx, перегрузка), а не лимитом и не отказом запроса:
+    сессию можно просто продолжить, когда связь вернётся. → {"text", "at"} или None."""
+    hit = last_api_error(session_id)
+    if not hit or hit["error"] == "rate_limit" or hit["status"] == 429:
+        return None
+    status = int(hit["status"]) if str(hit["status"] or "").isdigit() else 0
+    if hit["error"] in ("server_error", "overloaded_error", "overloaded", "unknown", "api_error", "timeout")             or status >= 500 or TRANSIENT_API_RE.search(hit["text"]):
+        return {"text": hit["text"], "at": hit["at"]}
+    return None
+
+
+TRANSIENT_API_RE = re.compile(r"No response from API|Connection error|ECONNRESET|ETIMEDOUT|socket hang up|"
+                              r"fetch failed|Overloaded|Internal server error|timed out", re.I)
 
 
 def add_usage(into: dict[str, dict], models: dict[str, dict]) -> dict[str, dict]:

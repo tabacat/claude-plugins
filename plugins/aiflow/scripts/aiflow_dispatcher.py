@@ -24,6 +24,7 @@ from aiflow_core import (
 from aiflow_store import Store, normalize_task, sync_queue
 from aiflow_tools import Claude, GH, failed_tests
 from aiflow_usage import (collect_coordinator_usage, last_words, limit_error, pending_background, reviewer_usage,
+                          transient_api_error,
                           transcript_age_minutes, transcript_usage)
 from aiflow_prompts import (
     base_fix_text,
@@ -54,6 +55,8 @@ def spawn_review_process(store: "Store", t: dict, cwd: str, command: str = "revi
 
 
 BASE_RERUN_WAIT = 10  # минут: столько ждём, пока GitHub покажет перезапущенную сборку как идущую
+API_RETRY_WAIT = 2  # минут после сбоя связи с API, прежде чем будить сессию
+API_RETRY_MAX = 5  # подряд по одной сессии; новый отчёт сессии счёт сбрасывает
 _BASE_SEEN: dict[tuple[str, str], tuple[float, bool]] = {}
 
 
@@ -158,6 +161,7 @@ class Dispatcher:
         (t.get("auto_resumed") or {}).pop(role, None)
         (t.get("nudged") or {}).pop(role, None)
         t.pop("limit_hits", None)
+        t.pop("api_retries", None)
         if role == "planner" and rep.get("status") == "plan_ready":
             t["plan_at"] = rep.get("at") or iso()  # до этого момента планировщик видел дополнения (unplanned_amendments)
         return rep
@@ -371,7 +375,7 @@ class Dispatcher:
             return False
         hit = limit_error(e.get("session_id") or (self.sess(e) or {}).get("sessionId"))
         if not hit:
-            return False
+            return self.stopped_by_api_error(t, role, e)
         if (t.get("limit_stopped") or {}).get("sid") != e["id"]:
             t["limit_stopped"] = {"sid": e["id"], "role": role, "at": hit["at"]}
             self.store.log(t["id"], {"limit": hit["text"][:200], "role": role})
@@ -379,6 +383,31 @@ class Dispatcher:
         if reset is None or reset > now():
             self.limit_pause(reset)
         return True
+
+    def stopped_by_api_error(self, t: dict, role: str, e: dict) -> bool:
+        """Ход кончился сбоем связи с API («No response from API», 5xx, перегрузка). Это не вопрос к человеку:
+        через API_RETRY_WAIT минут очередь сама будит сессию — когда связь вернётся, она продолжит. Так было: пропал
+        интернет, сессия закончила ход такой ошибкой, и задача встала с «планировщик ждёт вас». Подряд — не больше
+        API_RETRY_MAX раз; потом — к человеку как обычно."""
+        hit = transient_api_error(e.get("session_id") or (self.sess(e) or {}).get("sessionId"))
+        if not hit:
+            return False
+        tries = t.setdefault("api_retries", {})
+        mine = tries.get(e["id"]) or {}
+        if mine.get("error_at") == hit["at"]:
+            return True  # эту ошибку уже обработали: сессию разбудили, ждём её нового хода
+        if int(mine.get("n") or 0) >= API_RETRY_MAX:
+            return False
+        if age_minutes(hit["at"]) < API_RETRY_WAIT:
+            return True  # подождать: связь могла ещё не вернуться
+        tries[e["id"]] = {"n": int(mine.get("n") or 0) + 1, "error_at": hit["at"]}
+        self.store.log(t["id"], {"api_error": hit["text"][:200], "role": role})
+        state = t.get("state", "in_progress")
+        if self.try_resume(t, role, state, L("сбой связи с API: " + short_reason(hit["text"], 120),
+                                             "API connection failure: " + short_reason(hit["text"], 120)), auto=False):
+            self.touch(t, role)
+            return True
+        return False
 
     def limit_pause(self, reset: dt.datetime | None) -> None:
         """Пауза очереди до сброса лимита (и пара минут сверху); время сброса неизвестно — rate_limit_pause_minutes.
@@ -1825,6 +1854,7 @@ class Dispatcher:
         t.pop("nudged", None)
         t.pop("bounced", None)
         t.pop("limit_hits", None)
+        t.pop("api_retries", None)
         t.pop("approved_sha", None)
         t.pop("approved_at", None)
         t.pop("auto_review", None)

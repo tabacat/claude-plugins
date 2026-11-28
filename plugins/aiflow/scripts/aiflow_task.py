@@ -85,6 +85,7 @@ class Task(TypedDict, total=False):
     hung_jobs: list[str]                 # id фоновых команд, на которых сессия зависла и её продолжили заново
     limit_hits: dict                     # сколько пауз по лимиту подряд дала одна сессия: sid, n
     limit_stopped: dict                  # сессия остановилась на лимите использования: sid, role, at — после сброса её будят
+    api_retries: dict                    # сбои связи с API по сессиям: sid → n (подряд), error_at (какую ошибку уже обработали)
 
     # -- план
     plan_check: dict                     # ревью плана другой моделью: phase, runs, pid, результат
