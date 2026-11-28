@@ -1169,7 +1169,8 @@ class Dispatcher:
             if self.sstate(e) == "working":
                 return
             self.new_report(t, "planner")  # отчёт, пришедший во время ревью (дополнение), — не ответ на замечания
-            if not self.wake(t, "planner", plan_check_prompt(t, res)):
+            again = int(pc.get("runs") or 0) < int(self.cfg.get("plan_check_rounds") or 1)
+            if not self.wake(t, "planner", plan_check_prompt(t, res, again)):
                 return self.plan_checked(t, f"замечаний: {len(findings)}, планировщика разбудить не удалось — "
                                          "они в комментарии к PR")
             pc.update(phase="answering", asked_at=iso())

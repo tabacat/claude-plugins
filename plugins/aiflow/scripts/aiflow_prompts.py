@@ -272,7 +272,9 @@ def planner_prompt(store: Store, t: dict, cfg: dict) -> str:
         f"- complex: read the plan rules ({PLANNER_PLAN_MD}) and make a draft PR with a plan. Then run "
         f"aiflow report {tid} --role planner --status plan_ready "
         "--pr <number> --complexity simple|complex --summary \"<one line>\" "
-        "--details-file <notes for the worker, in $CLAUDE_JOB_DIR/tmp/>;\n"
+        "--details-file <notes for the worker, in $CLAUDE_JOB_DIR/tmp/>"
+        + ("" if str(cfg.get("plan_check") or "off").lower() != "off" else
+           " (this project has no plan check: the plan goes to the user for approval at once)") + ";\n"
         f"- simple, delegate to the worker: aiflow report {tid} --role planner --status delegate "
         "--complexity trivial|simple --summary \"<one line>\" "
         "--details-file <instructions for the worker, in $CLAUDE_JOB_DIR/tmp/>;\n"
@@ -349,8 +351,10 @@ def mark_delivered(t: dict, via: str) -> None:
             a["delivered_at"], a["via"] = iso(), via
 
 
-def plan_check_prompt(t: dict, result: dict) -> str:
-    """Замечания ревьюера плана — планировщику. Один ход: исправить или возразить, затем снова plan_ready."""
+def plan_check_prompt(t: dict, result: dict, again: bool = False) -> str:
+    """Замечания ревьюера плана — планировщику. Один ход: исправить или возразить, затем снова plan_ready.
+    again — ревьюер посмотрит исправленный план ещё раз (plan_check_rounds больше 1): иначе план сразу идёт
+    к пользователю, и планировщик не должен обещать ему второе ревью."""
     items = "\n".join(f"{i}. [{f.get('severity')}]" + (f" ({f['section']})" if f.get("section") else "")
                       + f" {f.get('text', '')}" for i, f in enumerate(result.get("findings") or [], 1))
     return (
@@ -362,7 +366,11 @@ def plan_check_prompt(t: dict, result: dict) -> str:
         "(gh pr edit --body-file), add a line to \"Plan change history\", and reply in the PR with one comment "
         "whose first line is <!-- aiflow:planner -->: one line for each finding, \"fixed: how\" or \"disagree: why\". "
         f"Then run aiflow report {t['id']} --role planner --status plan_ready --pr {t['pr']} "
-        "--summary \"<what changed>\" and end your turn. Do not wait for a second review."
+        "--summary \"<what changed>\" and end your turn. "
+        + ("Then the reviewer looks at the corrected plan again; the request to approve the plan comes after that. "
+           "Say so in your last message." if again else
+           "The reviewer does not look at the plan again: after this report the plan goes to the user for approval. "
+           "In your last message, say what you changed and that the plan waits for the user's approval in the PR.")
     )
 
 

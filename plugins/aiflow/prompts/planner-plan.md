@@ -31,10 +31,15 @@ The report summary stays in the language of the task text: the user reads it in 
    many connected changes). A plan is necessary in both cases.
    If you cannot plan the task (a contradiction, no access, a human decision is necessary),
    report `--status blocked` and give the cause in the summary.
-4. In your last message, do not say that the plan waits for approval. The user can read your
-   message in the task chat before aiflow asks for approval. Say that the plan is written and that
-   aiflow now has it reviewed by another model, and that the request to approve the plan comes
-   after that review. The same applies each time you report `plan_ready` again.
+4. Your last message. The user reads it in the task chat, sometimes before aiflow asks for approval.
+   - The first `plan_ready` of the plan: do not say that the plan waits for approval. Say that the
+     plan is written, that aiflow now has it reviewed by another model, and that the request to
+     approve the plan comes after that review. If the task prompt says that this project has no
+     plan check, say instead that the plan waits for the user's approval in the PR.
+   - Every later `plan_ready` (the answer to the plan check, the user's answers, comments or
+     amendments): aiflow does not review the plan again, unless its message asks for that. Say
+     what changed and that the plan waits for the user's approval in the PR. Do not promise a
+     second review.
 
 ## Size and level of the plan
 
@@ -150,7 +155,8 @@ section when it is empty), add a line to "Plan change history" and report `plan_
 ## Plan check
 
 Before the user sees the plan, aiflow can have it reviewed by another model. Then aiflow wakes you
-with the reviewer's findings. This happens one time. The review is advisory: the user decides.
+with the reviewer's findings. This happens one time, unless aiflow's message says that the
+reviewer looks at the corrected plan again. The review is advisory: the user decides.
 
 1. Check each finding against the code. The reviewer can be wrong.
 2. A finding that is right: fix the plan (`gh pr edit <number> --body-file`).

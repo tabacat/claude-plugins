@@ -870,6 +870,10 @@ class PlanCheck(ProjectCase):
         prompt = self.claude.resumed[-1]["prompt"]
         self.assertIn("функции parse_x нет", prompt)
         self.assertIn("[question]", prompt)
+        # второго ревью не будет: планировщик не должен его обещать (так было: «план проверяет другая модель»,
+        # а в панели уже «одобрить план»)
+        self.assertIn("does not look at the plan again", prompt)
+        self.assertIn("waits for the user's approval", prompt)
         self.assertEqual(aiflow.build_state(self.store)["tasks"][0]["activity"],
                          "планировщик отвечает на замечания ревьюера (2)")
         self.report("a", "planner", "plan_ready", 7, summary="исправил файл")
@@ -880,6 +884,20 @@ class PlanCheck(ProjectCase):
         self.assertIn("замечаний: 2, планировщик ответил", text)
         self.assertEqual(len(self.plan_checks), 1)  # второй раз ревьюер план не смотрит
         self.assertEqual(len(self.claude.resumed), 1)
+
+    def test_planner_is_told_what_comes_after_its_report(self):
+        res = {"findings": [self.finding()]}
+        t = {"id": "a", "pr": 7}
+        self.assertIn("looks at the corrected plan again", aiflow.plan_check_prompt(t, res, again=True))
+        self.assertNotIn("looks at the corrected plan again", aiflow.plan_check_prompt(t, res))
+        self.add("b")
+        on = aiflow.planner_prompt(self.store, self.task("b"), {**self.store.config(), "plan_check": "advisory"})
+        off = aiflow.planner_prompt(self.store, self.task("b"), {**self.store.config(), "plan_check": "off"})
+        self.assertNotIn("no plan check", on)
+        self.assertIn("this project has no plan check", off)
+        rules = (Path(__file__).resolve().parents[1] / "prompts" / "planner-plan.md").read_text(encoding="utf-8")
+        self.assertIn("Do not promise a\n     second review", rules)
+        self.assertNotIn("The same applies each time you report `plan_ready` again", rules)
 
     def test_second_round_when_configured(self):
         cfg = aiflow.read_json(self.root / ".aiflow" / "config.json")
