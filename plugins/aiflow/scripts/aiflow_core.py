@@ -49,9 +49,12 @@ def lang() -> str:
         return env
     path = aiflow_home() / "config.json"
     try:
-        stamp = path.stat().st_mtime_ns
+        st = path.stat()
     except OSError:
         return "en"
+    # Time and size of the file: a change from another process is seen on the next call. Within this process
+    # the setting is changed through forget_lang(): on some file systems two writes in one tick have one time.
+    stamp = (st.st_mtime_ns, st.st_size)
     if _LANG_CACHE.get("path") != str(path) or _LANG_CACHE.get("stamp") != stamp:
         try:
             value = str((json.loads(path.read_text(encoding="utf-8")) or {}).get("lang") or "").lower()
@@ -59,6 +62,11 @@ def lang() -> str:
             value = ""
         _LANG_CACHE.update(path=str(path), stamp=stamp, value=value if value in LANGS else "en")
     return _LANG_CACHE["value"]
+
+
+def forget_lang() -> None:
+    """Drop the cached language after writing the setting."""
+    _LANG_CACHE.clear()
 
 
 def L(ru: str, en: str) -> str:

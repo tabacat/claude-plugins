@@ -129,6 +129,7 @@ def settle_lang() -> str:
         write_json(path, cfg)
     except OSError:
         pass
+    aiflow.forget_lang()
     return cfg["lang"]
 
 
@@ -141,6 +142,7 @@ def set_lang(value: str) -> None:
     cfg["lang"] = value
     path.parent.mkdir(parents=True, exist_ok=True)
     write_json(path, cfg)
+    aiflow.forget_lang()
 
 
 # ---------------------------------------------------------------- процесс службы
