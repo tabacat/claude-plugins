@@ -537,6 +537,10 @@ DEFAULT_CONFIG = {
     "wait_workflows": True,
     "reviewer_model": "",
     "review_identity": "self",  # self — ревью и мерж от вашего gh; bot — от бота с токеном REVIEW_BOT_TOKEN
+    # Аккаунт gh для этого проекта (логин GitHub), когда в gh их несколько (gh auth login для каждого): PR,
+    # ревью, мерж и запросы aiflow и сессий задач идут от него, а не от активного. "" — активный аккаунт gh.
+    # Git по SSH он не меняет: remote проекта должен вести на ключ того же аккаунта
+    "gh_account": "",
     # Ревью плана другой моделью (тем же ревьюером opencode) до того, как план увидите вы: advisory — ревьюер
     # пишет замечания, планировщик один раз отвечает на них, и план идёт к вам в любом случае; off — выключено
     "plan_check": "advisory",
@@ -706,9 +710,77 @@ def kill_tree(proc: subprocess.Popen) -> None:
         pass
 
 
+GH_LOGIN_RE = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$")
+GH_TOKEN_TTL = 600  # токен из gh перечитывается раз в 10 минут: его могли обновить через gh auth refresh
+_gh_tokens: dict[str, tuple[float, str]] = {}
+
+
+def gh_account_for(start) -> str:
+    """gh_account проекта, в папке которого (или в его рабочей копии .claude/worktrees/<id>) лежит start.
+    Проект ищется вверх по папкам: первый .aiflow/config.json. "" — не задан, работает активный аккаунт gh."""
+    if not start:
+        return ""
+    try:
+        here = Path(start).resolve()
+    except OSError:
+        return ""
+    for d in (here, *here.parents):
+        cfg = d / ".aiflow" / "config.json"
+        if cfg.is_file():
+            try:
+                login = str((json.loads(cfg.read_text(encoding="utf-8")) or {}).get("gh_account") or "").strip()
+            except (OSError, ValueError, AttributeError):
+                return ""
+            return login if GH_LOGIN_RE.match(login) else ""
+    return ""
+
+
+def gh_token(login: str) -> str:
+    """Токен аккаунта login из gh (gh auth token --user). "" — аккаунт в gh не авторизован."""
+    hit = _gh_tokens.get(login)
+    if hit and time.time() - hit[0] < GH_TOKEN_TTL:
+        return hit[1]
+    gh = shutil.which("gh") or "gh"
+    try:
+        p = subprocess.run([gh, "auth", "token", "--hostname", "github.com", "--user", login], capture_output=True,
+                           text=True, encoding="utf-8", errors="replace", timeout=30, **NO_WINDOW)
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    token = p.stdout.strip() if p.returncode == 0 else ""
+    if token:
+        _gh_tokens[login] = (time.time(), token)
+    return token
+
+
+def is_gh(exe) -> bool:
+    return Path(str(exe)).stem.lower() == "gh"
+
+
+def gh_account_env(cmd, cwd, env):
+    """Окружение для вызова gh в проекте с gh_account: GH_TOKEN этого аккаунта, если токен не задан явно
+    (бот ревью). → (env, ошибка). Ошибка — аккаунт не авторизован: gh тогда не запускается, иначе он молча
+    сработал бы от активного аккаунта."""
+    if not cmd or not is_gh(cmd[0]) or "GH_TOKEN" in (os.environ if env is None else env):
+        return env, ""
+    login = gh_account_for(cwd)
+    if not login:
+        return env, ""
+    token = gh_token(login)
+    if not token:
+        return env, L(f"aiflow: аккаунт gh «{login}» (gh_account в .aiflow/config.json) не авторизован: "
+                      f"gh auth login, затем gh auth switch обратно на прежний аккаунт",
+                      f"aiflow: the gh account '{login}' (gh_account in .aiflow/config.json) is not signed in: "
+                      f"gh auth login, then gh auth switch back to the previous account")
+    return {**(os.environ if env is None else env), "GH_TOKEN": token}, ""
+
+
 def run_tree(cmd, *, cwd=None, timeout: float = 120, env=None, input: str | None = None) -> subprocess.CompletedProcess:
     """subprocess.run с настоящим таймаутом: по его истечении убивается всё дерево процессов.
-    Бросает subprocess.TimeoutExpired и FileNotFoundError, как subprocess.run."""
+    Бросает subprocess.TimeoutExpired и FileNotFoundError, как subprocess.run.
+    Вызов gh в проекте с gh_account идёт от этого аккаунта (gh_account_env)."""
+    env, err = gh_account_env(cmd, cwd, env)
+    if err:
+        return subprocess.CompletedProcess(cmd, 1, "", err)
     group = NO_WINDOW if os.name == "nt" else {"start_new_session": True}
     proc = subprocess.Popen(cmd, cwd=cwd, env=env, text=True, encoding="utf-8", errors="replace",
                             stdin=subprocess.PIPE if input is not None else subprocess.DEVNULL,

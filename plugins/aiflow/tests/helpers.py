@@ -35,6 +35,7 @@ class FakeClaude:
         self.launched: list[dict] = []
         self.resumed: list[dict] = []
         self.removed: list[str] = []
+        self.stopped: list[str] = []
         self.log_text = ""
         self.fail_launch = False
         self.fail_resume = False
@@ -67,6 +68,8 @@ class FakeClaude:
     def stop(self, sid):
         if sid in self.sessions:
             self.sessions[sid]["state"] = "stopped"
+            self.sessions[sid].pop("pid", None)
+            self.stopped.append(sid)
         return True
 
     def rm(self, sid):

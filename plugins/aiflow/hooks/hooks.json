@@ -10,6 +10,15 @@
             "timeout": 20
           }
         ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${CLAUDE_PLUGIN_ROOT}/bin/aiflow\" gh-env --hook",
+            "timeout": 15
+          }
+        ]
       }
     ],
     "PreToolUse": [

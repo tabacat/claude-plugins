@@ -72,6 +72,29 @@ class Queue(ProjectCase):
         self.tick()
         self.assertEqual(len(self.drops), 1)
 
+    def test_idle_live_sessions_in_the_worktree_are_stopped_before_removal(self):
+        # Так было: планировщик смерженной задачи простаивал, но его процесс жил с папкой в копии, и форк его
+        # разговора тоже — удаление падало с «файл занят» трижды, задача уходила в «удалите сами»
+        wt = self.finished(sessions={"planner": [{"id": "p-a", "name": "planner: a", "started_at": ago(200)}]})
+        self.claude.sessions["p-a"] = {"id": "p-a", "state": "done", "pid": 101, "cwd": str(self.root)}
+        self.claude.sessions["fork"] = {"id": "fork", "state": "done", "pid": 102, "cwd": str(wt)}
+        self.claude.sessions["other"] = {"id": "other", "state": "done", "pid": 103, "cwd": str(self.root)}
+        self.claude.sessions["gone"] = {"id": "gone", "state": "stopped", "cwd": str(wt)}
+        self.tick()
+        self.assertEqual(sorted(self.claude.stopped), ["fork", "p-a"])  # чужую сессию в корне не трогаем
+        self.assertEqual(self.drops, [])  # процессы ещё выходят: удаление — в следующий проход
+        self.tick()
+        self.assertEqual(self.drops, [{"task": "a", "dir": str(wt)}])
+
+    def test_working_fork_in_the_worktree_holds_it(self):
+        wt = self.finished()
+        self.claude.sessions["fork"] = {"id": "fork", "state": "working", "pid": 102, "cwd": str(wt / "src")}
+        self.tick()
+        self.assertEqual((self.drops, self.claude.stopped), ([], []))  # человек работает в форке
+        self.claude.sessions["fork"]["state"] = "done"
+        self.tick()
+        self.assertEqual(self.claude.stopped, ["fork"])
+
     def test_task_without_a_worktree_is_marked_and_left(self):
         self.add("a", state="merged", state_at=ago(500), pr=1)
         self.tick()

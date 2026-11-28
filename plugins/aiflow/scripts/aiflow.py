@@ -28,7 +28,8 @@ from aiflow_core import (
     queue_pauses, unplanned_amendments,
     REVIEW_ACTIONS, SIDE_STATES, STAGES, STAGE_LABEL, STATION, TALK_KINDS, TASK_ID_RE, TEMPLATES, TERMINAL, TickBusy,
     VERSION, WHAT_TO_DO, WORKER_MD, WORKER_STAGES, _BOOT, _plugin_version, after, age_minutes, aiflow_home,
-    boot_time, by_complexity, check_model_field, ci_summary, ci_text, context_choice, gh_is_read, gh_with_retry,
+    boot_time, by_complexity, check_model_field, ci_summary, ci_text, context_choice, gh_account_for, gh_is_read,
+    gh_token, gh_with_retry, GH_LOGIN_RE,
     glob_to_re, inbox_dirs, is_direct, is_human_comment, iso, kill_tree, need, notify_level, notify_status, now,
     owner_alive, parse_iso, path_matches, pid_alive, planner_choice, process_start, read_json, repo_root, run,
     run_tree, short_reason, should_notify, step_finder, step_spans, unknown_model_note, visited_stations, wanted_paths,
@@ -267,6 +268,12 @@ def doctor_checks(root: Path | None, quick: bool) -> list[tuple[bool, str]]:
         res.append(check(f"review_identity: {identity}", identity == "self", L("ожидается self или bot", "self or bot is expected")))
     if store.initialized:
         cfg = store.config()
+        login = str(cfg.get("gh_account") or "").strip()
+        if login:
+            ok = bool(GH_LOGIN_RE.match(login)) and (quick or bool(gh_token(login)))
+            res.append(check(f"gh_account: {login}", ok,
+                             L(f"gh auth login под {login}, затем gh auth switch обратно на прежний аккаунт",
+                               f"gh auth login as {login}, then gh auth switch back to the previous account")))
         res.append(check(L("reviewer_model в .aiflow/config.json", "reviewer_model in .aiflow/config.json"),
                          bool(cfg.get("reviewer_model")),
                          L("впишите id модели из opencode models", "write a model id from opencode models")))
@@ -304,6 +311,33 @@ def cmd_doctor(args, root: Path | None) -> int:
     for _, m in results:
         print(m)
     return 0 if all(ok for ok, _ in results) else 1
+
+
+def gh_env_line(login: str) -> str:
+    """Строка для CLAUDE_ENV_FILE: gh в Bash сессии работает от аккаунта login. Функция, а не export GH_TOKEN:
+    токен не пишется в файл, а берётся из gh в момент вызова. Не вышло взять — gh не запускается вовсе:
+    иначе он молча сработал бы от активного аккаунта, а это ровно то, от чего gh_account защищает."""
+    msg = L(f"aiflow: аккаунт gh {login} (gh_account проекта) не авторизован: gh auth login",
+            f"aiflow: the gh account {login} (gh_account of the project) is not signed in: gh auth login")
+    return (f"gh() {{ local _t; _t=\"$(command gh auth token --hostname github.com --user {login} 2>/dev/null)\" "
+            f"&& [ -n \"$_t\" ] || {{ echo '{msg}' >&2; return 1; }}; GH_TOKEN=\"$_t\" command gh \"$@\"; }}; "
+            f"export -f gh 2>/dev/null || true\n")
+
+
+def cmd_gh_env(args, root: Path | None) -> int:
+    """Хук SessionStart: в проекте с gh_account gh в сессии (и в её рабочей копии) идёт от этого аккаунта.
+    Фоновые сессии окружение aiflow не наследуют, поэтому GH_TOKEN им не передать — только через
+    CLAUDE_ENV_FILE, который Claude Code подключает к каждой команде Bash сессии."""
+    try:
+        data = json.loads(sys.stdin.read() or "{}") if not sys.stdin.isatty() else {}
+    except (ValueError, OSError):
+        data = {}
+    login = gh_account_for((data or {}).get("cwd") or os.getcwd())
+    target = os.environ.get("CLAUDE_ENV_FILE")
+    if login and target:
+        with open(target, "a", encoding="utf-8", newline="\n") as f:
+            f.write(gh_env_line(login))
+    return 0
 
 
 def dependency_cycle(tasks: list[dict]) -> list[str]:
@@ -1351,6 +1385,9 @@ def cmd_drop_worktree(args, root: Path) -> int:
     # удаляется только папка этой задачи в .claude/worktrees — никогда не сам репозиторий и не что-то рядом
     if real.parent != home or real.name != args.id:
         return finish("failed", error=L(f"{path} — не рабочая копия задачи {args.id}", f"{path} is not the worktree of the task {args.id}"))
+    # claude --worktree запирает копию (git worktree lock), а prune запертые записи не трогает: папки уже нет,
+    # а git worktree list её всё ещё показывает. Снимаем замок заранее — пока путь ещё известен git
+    subprocess.run(["git", "worktree", "unlock", str(real)], cwd=root, capture_output=True, **NO_WINDOW)
     if not real.is_dir():
         subprocess.run(["git", "worktree", "prune"], cwd=root, capture_output=True, **NO_WINDOW)
         return finish("done", freed=0)
@@ -1401,6 +1438,8 @@ def main(argv: list[str] | None = None) -> int:
     d = sub.add_parser("doctor", help=L("проверить среду", "check the environment"))
     d.add_argument("--quick", action="store_true")
     d.add_argument("--hook", action="store_true", help=argparse.SUPPRESS)
+    ge = sub.add_parser("gh-env", help=argparse.SUPPRESS)  # хук SessionStart: gh сессии от gh_account проекта
+    ge.add_argument("--hook", action="store_true")
     e = sub.add_parser("enqueue", help=L("поставить задачи в очередь (JSON со stdin)", "queue tasks (JSON on stdin)"))
     e.add_argument("file", nargs="?")
     e.add_argument("--separate", action="store_true",
@@ -1505,7 +1544,7 @@ def main(argv: list[str] | None = None) -> int:
         except AiflowError:
             root = None
         rootless = {"doctor": cmd_doctor, "statusline": cmd_statusline, "service": cmd_service, "up": cmd_up, "app": cmd_app, "url": cmd_url, "intake-rules": cmd_intake_rules,
-                    "down": cmd_down, "projects": cmd_projects, "forget": cmd_forget}
+                    "down": cmd_down, "projects": cmd_projects, "forget": cmd_forget, "gh-env": cmd_gh_env}
         if args.cmd in rootless:
             return rootless[args.cmd](args, root)
         if root is None:

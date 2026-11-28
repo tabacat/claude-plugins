@@ -51,6 +51,12 @@ If you keep the marketplace in git, commit the executable bit:
    requires an approval, set `review_identity: bot` and create a bot: a fine-grained token for the
    repository (Contents, Pull requests, Issues: read/write) in `~/.config/ai-review/token` or in
    `REVIEW_BOT_TOKEN`.
+
+   A project that lives under another GitHub account than the active one in `gh`: sign that account in
+   too (`gh auth login`, then `gh auth switch` back) and set `"gh_account": "<login>"` in
+   `.aiflow/config.json`. Then every `gh` call of aiflow and of the task sessions in this project goes from
+   that account; if it is not signed in, `gh` refuses instead of falling back to the active one. `git`
+   over SSH is not affected: point the remote at an SSH host with that account's key.
 2. **GitHub.** There is no intermediate branch: approved PRs are merged straight into `master`
    (`base_branch` in `.aiflow/config.json`). Settings → General: Allow squash merging. Protecting
    `master` is optional (private repositories on the free plan do not have it): PR, required checks

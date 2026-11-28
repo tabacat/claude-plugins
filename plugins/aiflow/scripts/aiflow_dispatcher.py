@@ -552,7 +552,18 @@ class Dispatcher:
             return False  # прошлая попытка не удалась: ждём, пока процессы отпустят файлы
         if any(self.sstate(e) == "working" for lst in (t.get("sessions") or {}).values() for e in lst):
             return False  # сессия ещё работает в копии: она в ней, и её файлы открыты
+        holders = self.worktree_holders(t, wt)
+        if any(s.get("state") == "working" for s in holders):
+            return False  # в копии работает чужая сессия (форк, открытый человеком): ждём её
         if self.review_running(t) or owner_alive(t.get("auto_review") or {}):
+            return False
+        if holders:
+            # Простаивающая сессия жива и держит копию своей текущей папкой: удаление падало с «файл занят»
+            # (так было: планировщики смерженных задач и форк одного из них держали две копии сутки).
+            # Остановка не стирает разговор — его открывают из панели (claude --resume); удаляем в следующий
+            # проход, когда процессы уже вышли
+            for s in holders:
+                self.claude.stop(s["id"])
             return False
         pid = self.spawn_drop(self.store, t, str(wt))
         if not pid:
@@ -561,6 +572,20 @@ class Dispatcher:
         t["worktree_drop"].pop("next_at", None)
         self.dropping = True
         return True
+
+    def worktree_holders(self, t: dict, wt: Path) -> list[dict]:
+        """Живые процессы сессий, которые сидят в рабочей копии: сессии задачи (claude --worktree запускает их
+        из корня, а работают они в копии) и любые сессии с папкой внутри копии — форк, открытый человеком."""
+        own = {e["id"] for lst in (t.get("sessions") or {}).values() for e in lst}
+        base = os.path.normcase(os.path.normpath(str(wt)))
+        out = []
+        for sid, s in self.sessions.items():
+            if not s.get("pid"):
+                continue  # процесса нет — папку он не держит
+            cwd = os.path.normcase(os.path.normpath(str(s.get("cwd") or ""))) if s.get("cwd") else ""
+            if sid in own or (cwd and (cwd == base or cwd.startswith(base + os.sep))):
+                out.append(s)
+        return out
 
     def drop_failed(self, t: dict, why: str) -> bool:
         job = t.get("worktree_drop") or {}
