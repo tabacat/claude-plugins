@@ -12,6 +12,23 @@ Write everything in a PR in English: the title, the description, comments and re
 findings. Keep only user-interface strings in their original language. Write report summaries
 in the language of the task text.
 
+## Tool calls
+
+Each message sends the whole context again: one call per message costs as much as ten. A large
+task took 290 messages, and 80% of them had one call.
+- Before each message, ask: what else can I read, search or run now, without the result of this
+  call? Send all of it in the same message as parallel calls: the reads of the files you will
+  change, the searches, the independent commands, all edits of one file and of related files.
+- Several plain Bash calls in one message, not one long chain. The session already runs in its
+  worktree: do not start a command with `cd`. Do not join commands with `&&` or `;`, do not use
+  `{ … }` groups, `$( … )` with git, or heredocs. Claude Code refuses such a command in a
+  worktree ("too complex to verify that it stays inside the worktree"), and each refusal costs a
+  message. One git command per call (`git add`, then `git commit` in the next message). A pipe that
+  only filters the output (`| grep`, `| tail`) and a redirect to a file are fine.
+- Read a file that you change one time, with Read: in full, or for a very large file (an API
+  contract, a migration) all the parts you need, as parallel Read calls with offset and limit.
+  Not `sed -n` piece by piece.
+
 ## Task without a plan
 
 The planner assesses simple tasks ("start the container", "fix the typo", an edit in two files)
@@ -84,9 +101,7 @@ what the planner found (files, locations, how to check). Do not repeat that sear
    - UI: obey the artboard in the plan section "UI" (read only that artboard, through the Claude
      Design tools) and the design system in `design/` and `components/ui/`. Do not guess the
      style from adjacent pages. If the artboard is not available, stop and report `--status blocked`.
-   - Save tokens: each message pays for the full context again. Send independent commands and
-     reads in one message. Send all edits of one file, and edits of related files, in one message: not one
-     Edit for each message.
+   - Obey "Tool calls" above: all edits of one file, and edits of related files, in one message.
    - The session compacts its context when it becomes large. After a compaction, read the
      plan again (`gh pr view <number>`) and `git status`, then continue.
 4. Check only what your change touches, and as rarely as possible. CI runs the full build, the

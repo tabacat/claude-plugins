@@ -508,7 +508,7 @@ def review_prompt(t: dict, cfg: dict) -> str:
              if t.get("self_executed") else "as your instructions tell you")
     return (
         f"It is your turn for the review of PR #{t['pr']} (task {t['id']}). "
-        f"git fetch origin; git merge origin/{cfg['base_branch']} (do not rebase and do not force-push); "
+        f"git fetch origin, then git merge origin/{cfg['base_branch']} as separate commands (do not rebase and do not force-push); "
         "resolve the conflicts; if there were conflicts, run the checks of the changed files; git push. Then run aiflow review --pr "
         f"{t['pr']} and act on the status {where}, until a final status."
     )

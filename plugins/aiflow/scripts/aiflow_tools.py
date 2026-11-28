@@ -38,6 +38,12 @@ def claude_env() -> dict:
     return env
 
 
+# Настройки каждой сессии очереди. Форки выключены: форк наследует весь контекст родителя и всегда идёт на его
+# модели (Opus), а изучает код заново. Так было: три форка исполнителя дали половину из 611 циклов Opus задачи.
+# Через окружение не передать — фоновые сессии окружение запускающего процесса не наследуют.
+SESSION_SETTINGS = json.dumps({"env": {"CLAUDE_CODE_FORK_SUBAGENT": "0"}}, separators=(",", ":"))
+
+
 class Claude:
     def __init__(self, root: Path):
         self.root = root
@@ -62,7 +68,7 @@ class Claude:
                worktree: str | None = None, window: int = 0) -> tuple[str | None, str]:
         """window — окно контекста в токенах. Через окружение его не передать: фоновые сессии
         окружение запускающего процесса не наследуют."""
-        cmd = [self.bin, "--bg", "--agent", agent, "--name", name]
+        cmd = [self.bin, "--bg", "--agent", agent, "--name", name, "--settings", SESSION_SETTINGS]
         if window:
             cmd += ["--autocompact", str(window)]
         if worktree:
@@ -85,7 +91,7 @@ class Claude:
         """cwd — папка сессии: --resume работает там, откуда вызван, а не там, где сессия жила.
         model и effort — те же, с которыми сессия работала: без них продолженная сессия берёт модель по
         умолчанию. Это и не та модель, и полная перезапись кэша диалога — кэш у каждой модели свой."""
-        cmd = [self.bin, "--resume", session_id, "--bg"]
+        cmd = [self.bin, "--resume", session_id, "--bg", "--settings", SESSION_SETTINGS]
         if name:
             # без имени Claude Code называет продолженную сессию по теме разговора («reviewer: pr-309»),
             # и вкладку исполнителя задачи по названию уже не найти

@@ -3344,6 +3344,19 @@ class LongChecksInTheInstructions(unittest.TestCase):
     """На настоящей задаче исполнитель семь раз запустил четырёхминутную проверку, из них четыре — чтобы
     посмотреть другую часть того же вывода: полчаса из часа с небольшим. Правила об этом — в инструкции."""
 
+    def test_sessions_are_told_to_batch_calls_without_shell_chains(self):
+        # так было: 65–85% ходов с одним вызовом, а Claude Code в рабочей копии отказывал составным командам
+        # («too complex to verify») — 761 отказ в задачах одного проекта, каждый стоил хода
+        agents = Path(aiflow.__file__).resolve().parent.parent / "agents"
+        for name in ("worker.md", "planner.md"):
+            text = " ".join((agents / name).read_text(encoding="utf-8").split())
+            with self.subTest(name):
+                for part in ("## Tool calls", "what else can I read, search or run now, without the result of this call?",
+                             "do not start a command with `cd`", "Do not join commands with `&&` or `;`",
+                             "One git command per call"):
+                    self.assertIn(part, text)
+                self.assertNotIn("as one Bash command with `;`", text)
+
     def test_worker_is_told_to_run_a_long_check_once(self):
         text = (Path(aiflow.__file__).resolve().parent.parent / "agents" / "worker.md").read_text(encoding="utf-8")
         for part in ("run it one time and keep its full output in a file",

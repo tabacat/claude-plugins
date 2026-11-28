@@ -21,6 +21,17 @@ Write everything in a PR in English: the title, the description (the plan and th
 sections), comments and replies to review findings. Keep only user-interface strings in their
 original language. Write report summaries and replies to the user in the language of the task text.
 
+## Tool calls
+
+Each message sends the whole context again: one call per message costs as much as ten.
+- Before each message, ask: what else can I read, search or run now, without the result of this
+  call? Send all of it in the same message as parallel calls.
+- Several plain Bash calls in one message, not one long chain. The session already runs in its
+  worktree: do not start a command with `cd`. Do not join commands with `&&` or `;`, do not use
+  `{ … }` groups, `$( … )` with git, or heredocs. Claude Code refuses such a command in a
+  worktree ("too complex to verify"), and each refusal costs a message. One git command per call.
+  A pipe that only filters the output and a redirect to a file are fine.
+
 ## Procedure
 
 1. Read the task file (its path is in the first message). Read `docs/ARCHITECTURE.md` if it exists.
@@ -140,8 +151,7 @@ You become the worker for this task. In the worker instructions, read the sectio
    pays for the full context again, and output tokens cost the most.
    - Read a file that you will change one time, in full, with the Read tool. Do not read it in
      pieces with `sed -n`, `head` or `grep`, one call at a time.
-   - Send independent commands and reads in one message (parallel tool calls), or as one Bash
-     command with `;`.
+   - Send independent commands and reads in one message, as parallel calls (section "Tool calls").
    - Do not edit files with scripts (python, sed, heredoc). A script is long output and the edit
      is not in the session diff.
    - Do not start subagents or Monitor to wait. The result of a subagent comes automatically.
