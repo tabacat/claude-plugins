@@ -13,7 +13,7 @@ import time
 from pathlib import Path
 
 from aiflow_core import (
-    AMEND_MARKER, AiflowError, ENTRY, FINISHED, HISTORY_KEEP, HUMAN_CODES, HUMAN_MARKER, IMPLEMENTING, LIMIT_HITS_MAX,
+    AMEND_MARKER, AiflowError, ENTRY, FINISHED, HISTORY_KEEP, HUMAN_CODES, HUMAN_MARKER, IMPLEMENTING, L, LIMIT_HITS_MAX,
     LIMIT_LOG_TAIL, LIMIT_RE, MANUAL_PAUSES, MARKERS, PATH_ASK_RE, PAUSE_LIFTS, REVIEW_ACTIONS, STAGE_LABEL, STATION,
     TALK_KINDS, amendment_numbers, blocking_pauses, kept_pause_text, kept_pauses, plan_questions, queue_pauses,
     unplanned_amendments,
@@ -187,16 +187,18 @@ class Dispatcher:
         want = f"ai/{t['id']}"
         problem = fix = ""  # problem — человеку (панель, событие), fix — сессии
         if pr.get("state") != "OPEN":
-            problem = f"PR #{n} не открыт ({pr.get('state')})"
+            problem = L(f"PR #{n} не открыт ({pr.get('state')})", f"PR #{n} is not open ({pr.get('state')})")
             fix = f"PR #{n} is not open ({pr.get('state')})"
         elif pr.get("headRefName") != want:
-            problem = f"PR #{n} открыт из ветки {pr.get('headRefName')}, а ветка задачи — {want}"
+            problem = L(f"PR #{n} открыт из ветки {pr.get('headRefName')}, а ветка задачи — {want}",
+                        f"PR #{n} is from the branch {pr.get('headRefName')}, but the task branch is {want}")
             fix = f"PR #{n} is from the branch {pr.get('headRefName')}, but the task branch is {want}"
         elif plan and "<!-- ai-plan" not in (pr.get("body") or ""):
-            problem = f"в описании PR #{n} нет плана по шаблону (маркер <!-- ai-plan v1 -->)"
+            problem = L(f"в описании PR #{n} нет плана по шаблону (маркер <!-- ai-plan v1 -->)",
+                        f"the description of PR #{n} has no plan by the template (marker <!-- ai-plan v1 -->)")
             fix = f"the description of PR #{n} has no plan by the template (marker <!-- ai-plan v1 -->)"
         elif not plan and pr.get("isDraft"):
-            problem = f"PR #{n} ещё draft"
+            problem = L(f"PR #{n} ещё draft", f"PR #{n} is still a draft")
             fix = f"PR #{n} is still a draft: run gh pr ready {n}"
         if not problem:
             (t.get("bounced") or {}).pop(role, None)
@@ -207,10 +209,13 @@ class Dispatcher:
         text = (f"The report {rep.get('status')} for task {t['id']} was rejected: {fix}. Correct this and report "
                 f"again with aiflow report {t['id']} --role {role} and the correct PR number.")
         if counts[role] > 2 or not self.wake(t, role, text):
-            self.to_human(t, f"отчёт {role} не принят: {problem}", "report")
+            self.to_human(t, L(f"отчёт {role} не принят: {problem}", f"the {role} report was rejected: {problem}"),
+                          "report")
             return False
         self.touch(t, role)
-        self.emit(t, "report_rejected", f"{t['id']}: отчёт {role} не принят — {problem}", key=f"rejected:{rep.get('rid')}")
+        self.emit(t, "report_rejected", L(f"{t['id']}: отчёт {role} не принят — {problem}",
+                                          f"{t['id']}: the {role} report was rejected — {problem}"),
+                  key=f"rejected:{rep.get('rid')}")
         return False
 
     def touch(self, t: dict, role: str) -> None:
@@ -237,7 +242,9 @@ class Dispatcher:
             if self.wake(t, role, text):
                 counts[role] = counts.get(role, 0) + 1
                 self.touch(t, role)
-                self.emit(t, "nudged", f"{t['id']}: {role} закончил ход без отчёта — напомнили", key=f"nudge:{role}:{iso()}")
+                self.emit(t, "nudged", L(f"{t['id']}: {role} закончил ход без отчёта — напомнили",
+                                         f"{t['id']}: {role} ended its turn without a report — reminded it"),
+                          key=f"nudge:{role}:{iso()}")
                 return
         self.to_human(t, reason, "silent")
 
@@ -252,8 +259,9 @@ class Dispatcher:
         """Сессия ждёт ответа: сказать человеку всегда; заодно проверить, не лимит ли это."""
         if self.stopped_by_limit(t, role, e):
             return  # ход кончился ошибкой лимита: это не вопрос к человеку, сессию возобновит очередь
-        w = (self.sess(e) or {}).get("waitingFor") or "ответ"
-        who = "планировщик" if role == "planner" else role
+        asked_for = (self.sess(e) or {}).get("waitingFor")
+        w = asked_for or L("ответ", "a reply")
+        who = L("планировщик", "the planner") if role == "planner" else role
         # чего именно она ждёт — в её последнем сообщении: без него в панели только «сессия ждёт ответа»
         said = last_words(e.get("session_id") or (self.sess(e) or {}).get("sessionId"))
         t["waits"] = {"sid": e["id"], "text": said}
@@ -263,8 +271,9 @@ class Dispatcher:
             asked = [p for p in asked if p and not p.endswith("/")]  # папку целиком не предлагаем: только файлы
             t["path_request"] = sorted(set((t.get("path_request") or []) + asked))
             t["path_asked"] = True
-        self.emit(t, "needs_input", f"{t['id']}: {who} ждёт вас в своей сессии ({w})"
-                  + (f": {short_reason(said, 200)}" if said else ""), key=f"blocked:{e['id']}:{w}")
+        self.emit(t, "needs_input", L(f"{t['id']}: {who} ждёт вас в своей сессии ({w})",
+                                      f"{t['id']}: {who} needs you in its session ({w})")
+                  + (f": {short_reason(said, 200)}" if said else ""), key=f"blocked:{e['id']}:{asked_for or 'ответ'}")
         self.check_limit(e, t)
 
     def try_resume(self, t: dict, role: str, state: str, why: str, auto: bool) -> bool:
@@ -281,8 +290,9 @@ class Dispatcher:
             return False
         e = self.cur(t, role)
         e["resumed_at"] = iso()
-        verb = "возобновлена автоматически" if auto else "возобновлена"
-        self.emit(t, "resumed", f"{t['id']}: сессия {role} {verb} ({why})", key=f"resumed:{role}:{iso()}")
+        verb = L("возобновлена автоматически", "resumed automatically") if auto else L("возобновлена", "resumed")
+        self.emit(t, "resumed", L(f"{t['id']}: сессия {role} {verb} ({why})", f"{t['id']}: the {role} session {verb} ({why})"),
+                  key=f"resumed:{role}:{iso()}")
         return True
 
     def lost(self, t: dict, role: str, state: str, why: str, reason: str) -> None:
@@ -316,9 +326,11 @@ class Dispatcher:
             return
         sync_queue(self.q)
         if queue_pauses(pauses):
-            self.emit(None, "pause_kept", f"{text}; очередь всё ещё на паузе: {', '.join(queue_pauses(pauses))}")
+            self.emit(None, "pause_kept", L(f"{text}; очередь всё ещё на паузе: {', '.join(queue_pauses(pauses))}",
+                                            f"{text}; the queue is still paused: {', '.join(queue_pauses(pauses))}"))
         else:
-            self.emit(None, "unpaused", text + ("; ревью и мерж ждут: базовая ветка красная" if pauses else ""))
+            self.emit(None, "unpaused", text + (L("; ревью и мерж ждут: базовая ветка красная",
+                                                  "; review and merge wait: the base branch is red") if pauses else ""))
 
     def check_limit(self, entry: dict | None, t: dict | None = None) -> bool:
         """Сессия упёрлась в лимит использования? Тогда пауза очереди. Признак — текст в конце лога,
@@ -374,11 +386,13 @@ class Dispatcher:
         if reset is not None:
             until = reset + dt.timedelta(minutes=2)
             local = until.astimezone().strftime("%H:%M")
-            text = f"лимит использования: очередь на паузе до {local}, потом остановленные сессии продолжат"
+            text = L(f"лимит использования: очередь на паузе до {local}, потом остановленные сессии продолжат",
+                     f"usage limit: queue paused until {local}, then the stopped sessions continue")
         else:
             mins = float(self.cfg.get("rate_limit_pause_minutes") or 30)
             until = now() + dt.timedelta(minutes=mins)
-            text = f"лимит использования: очередь на паузе на {mins:g} мин, потом остановленные сессии продолжат"
+            text = L(f"лимит использования: очередь на паузе на {mins:g} мин, потом остановленные сессии продолжат",
+                     f"usage limit: queue paused for {mins:g} min, then the stopped sessions continue")
         pauses = self.q.setdefault("pauses", {})
         cur = pauses.get("rate_limit")
         if cur is None:
@@ -404,16 +418,18 @@ class Dispatcher:
             # limit_hits не сбрасываем: если «лимит» узнан по словам в выводе, а это слова самой задачи, сессия
             # снова остановится с ними — и после LIMIT_HITS_MAX раз это уже не лимит (сброс — только новый отчёт)
             state = t.get("state", "in_progress")
-            if self.try_resume(t, ls.get("role") or "worker", state, "лимит использования восстановился", auto=False):
+            if self.try_resume(t, ls.get("role") or "worker", state,
+                               L("лимит использования восстановился", "the usage limit was reset"), auto=False):
                 self.touch(t, ls.get("role") or "worker")
             else:
-                self.to_human(t, "после сброса лимита использования сессию не удалось возобновить", "session")
+                self.to_human(t, L("после сброса лимита использования сессию не удалось возобновить",
+                                   "the usage limit was reset, but the session could not be resumed"), "session")
             self.store.save_task(t)
 
     def to_human(self, t: dict, reason: str, action: str = "") -> None:
         """Задача ждёт человека. reason — что случилось, action — ключ WHAT_TO_DO: что от него нужно."""
         self.release_lock(t)
-        full, reason = str(reason or ""), short_reason(reason) or "нужен человек"
+        full, reason = str(reason or ""), short_reason(reason) or L("нужен человек", "needs you")
         if "защищ" in full.lower() or "protected" in full.lower():
             action = "paths"
         t["human_reason"] = reason
@@ -426,8 +442,9 @@ class Dispatcher:
         self.set_state(t, "needs_human", reason, code=action if action in HUMAN_CODES else "other")
         if t.get("pr"):
             self.gh.add_label(t["pr"], self.cfg["labels"]["needs_human"])
-        todo = f" Что сделать: {t['human_action']}" if t["human_action"] else ""
-        self.emit(t, "needs_human", f"{t['id']}: нужен человек — {reason}.{todo}", key=f"human:{iso()[:16]}:{reason[:40]}")
+        todo = L(f" Что сделать: {t['human_action']}", f" What to do: {t['human_action']}") if t["human_action"] else ""
+        self.emit(t, "needs_human", L(f"{t['id']}: нужен человек — {reason}.{todo}", f"{t['id']}: needs you — {reason}.{todo}"),
+                  key=f"human:{iso()[:16]}:{reason[:40]}")
 
     # -- launching
     def launch(self, t: dict, role: str, prompt: str, model=None, effort=None) -> bool:
@@ -447,11 +464,15 @@ class Dispatcher:
         if not sid:
             low = out.lower()
             if "not trusted" in low:
-                self.pause("trust", None, "папка репозитория не помечена как доверенная: "
-                           "откройте в ней claude интерактивно и примите доверие, затем aiflow resume")
+                self.pause("trust", None, L("папка репозитория не помечена как доверенная: "
+                                            "откройте в ней claude интерактивно и примите доверие, затем aiflow resume",
+                                            "the repository folder is not trusted: open claude in it interactively "
+                                            "and accept the trust prompt, then run aiflow resume"))
             t.pop("launching", None)
             self.store.log(t["id"], {"launch_failed": out[-800:]})
-            self.emit(t, "error", f"{t['id']}: не удалось запустить {role}: {out[-200:]}", key=f"launchfail:{role}:{out[-60:]}")
+            self.emit(t, "error", L(f"{t['id']}: не удалось запустить {role}: {out[-200:]}",
+                                    f"{t['id']}: could not start the {role}: {out[-200:]}"),
+                      key=f"launchfail:{role}:{out[-60:]}")
             return False
         first = not any((t.get("sessions") or {}).values())
         self.adopt(t, role, sid, name, model, effort)
@@ -480,15 +501,19 @@ class Dispatcher:
             setup.update(pid=pid, at=iso(), dir=str(wt))
             if not pid:
                 setup["status"] = "failed"
-                self.emit(t, "error", f"{t['id']}: подготовка рабочей копии не запустилась", key="setup")
+                self.emit(t, "error", L(f"{t['id']}: подготовка рабочей копии не запустилась",
+                                        f"{t['id']}: the worktree setup did not start"), key="setup")
             return
         res = read_json(self.store.runs / t["id"] / "setup.json", {}) or {}
         if res.get("status") and not after(setup.get("at"), res.get("at")):
             setup.update(status=res["status"], done_at=res.get("at"))
             if res["status"] != "done":
-                self.emit(t, "error", f"{t['id']}: подготовка рабочей копии не удалась на команде "
-                          f"«{res.get('command') or '?'}» (код {res.get('code')}). Задача идёт дальше; журнал — "
-                          f".aiflow/{t['id']}/setup.log", key="setup")
+                self.emit(t, "error", L(f"{t['id']}: подготовка рабочей копии не удалась на команде "
+                                        f"«{res.get('command') or '?'}» (код {res.get('code')}). Задача идёт дальше; журнал — "
+                                        f".aiflow/{t['id']}/setup.log",
+                                        f"{t['id']}: the worktree setup failed on the command "
+                                        f"`{res.get('command') or '?'}` (exit code {res.get('code')}). The task goes on; "
+                                        f"log: .aiflow/{t['id']}/setup.log"), key="setup")
         elif not owner_alive(setup) and age_minutes(setup.get("at")) > 1:
             setup["status"] = "lost"  # процесс исчез без итога (выключение машины): второй раз не запускаем
 
@@ -508,9 +533,10 @@ class Dispatcher:
                     self.store.log(t["id"], {"worktree_dropped": res})
                     self.dropping = False  # следующая копия может начать удаляться в этот же проход
                     return True
-                return self.drop_failed(t, res.get("error") or "ошибка без текста")
+                return self.drop_failed(t, res.get("error") or L("ошибка без текста", "error with no message"))
             if not owner_alive(job) and age_minutes(job.get("at")) > 2:
-                return self.drop_failed(t, "процесс удаления пропал без итога")
+                return self.drop_failed(t, L("процесс удаления пропал без итога",
+                                             "the removal process disappeared without a result"))
             self.dropping = True
             return False
         wt = self.root / ".claude" / "worktrees" / t["id"]
@@ -530,7 +556,7 @@ class Dispatcher:
             return False
         pid = self.spawn_drop(self.store, t, str(wt))
         if not pid:
-            return self.drop_failed(t, "процесс удаления не запустился")
+            return self.drop_failed(t, L("процесс удаления не запустился", "the removal process did not start"))
         t["worktree_drop"] = {**(job or {}), "pid": pid, "at": iso()}
         t["worktree_drop"].pop("next_at", None)
         self.dropping = True
@@ -542,9 +568,13 @@ class Dispatcher:
         if tries >= DROP_TRIES:
             t.pop("worktree_drop", None)
             t["worktree_dropped"] = "kept"  # больше не пробуем: копия остаётся, о ней сказано
-            self.emit(t, "error", f"{t['id']}: рабочую копию .claude/worktrees/{t['id']} удалить не удалось "
-                      f"({short_reason(why, 160)}). Удалите её сами, когда закроете программы, которые держат её "
-                      f"файлы: git worktree remove --force .claude/worktrees/{t['id']}", key="worktree_drop")
+            self.emit(t, "error", L(f"{t['id']}: рабочую копию .claude/worktrees/{t['id']} удалить не удалось "
+                                    f"({short_reason(why, 160)}). Удалите её сами, когда закроете программы, которые держат её "
+                                    f"файлы: git worktree remove --force .claude/worktrees/{t['id']}",
+                                    f"{t['id']}: could not remove the worktree .claude/worktrees/{t['id']} "
+                                    f"({short_reason(why, 160)}). Remove it yourself after you close the programs that "
+                                    f"hold its files: git worktree remove --force .claude/worktrees/{t['id']}"),
+                      key="worktree_drop")
         else:
             t["worktree_drop"] = {"tries": tries, "next_at": iso(now() + dt.timedelta(minutes=30 * tries)),
                                   "error": why}
@@ -617,7 +647,7 @@ class Dispatcher:
         try:
             self.sessions = self.claude.agents()
         except AiflowError as e:
-            self.emit(None, "error", f"не удалось прочитать состояние сессий: {e}")
+            self.emit(None, "error", L(f"не удалось прочитать состояние сессий: {e}", f"could not read the session states: {e}"))
             self.store.save_queue(self.q)
             return self.events
         tasks = self.tasks = self.store.tasks()
@@ -674,18 +704,22 @@ class Dispatcher:
         for c in self.store.take_commands():
             kind = c.get("cmd")
             if kind == "pause":
-                self.pause("manual", None, "очередь поставлена на паузу вручную", note=c.get("reason", ""))
+                self.pause("manual", None, L("очередь поставлена на паузу вручную", "queue paused manually"),
+                           note=c.get("reason", ""))
             elif kind == "resume":
                 # паузы «нет базовой ветки» и «красная ветка» снимает только их условие
                 kept = [r for r in kept_pauses(self.q.get("pauses")) if r in queue_pauses(self.q.get("pauses"))]
                 if kept and not any(r in MANUAL_PAUSES for r in self.q.get("pauses") or {}):
                     # снимать нечего, а очередь стоит: молча проглоченное «продолжить» выглядит как сбой
-                    self.emit(None, "pause_kept", "«Продолжить очередь» эту паузу не снимает: " + kept_pause_text(kept))
-                self.unpause(MANUAL_PAUSES, "очередь возобновлена")
+                    self.emit(None, "pause_kept", L("«Продолжить очередь» эту паузу не снимает: ",
+                                                    '"Resume queue" does not lift this pause: ') + kept_pause_text(kept))
+                self.unpause(MANUAL_PAUSES, L("очередь возобновлена", "queue resumed"))
             elif kind == "amend" and c.get("id") in by_id:
                 t = by_id[c["id"]]
                 if t.get("state") in TERMINAL:
-                    self.emit(t, "error", f"{t['id']}: задача уже завершена — дополнение не принято, поставьте новую задачу")
+                    self.emit(t, "error", L(f"{t['id']}: задача уже завершена — дополнение не принято, поставьте новую задачу",
+                                            f"{t['id']}: the task is already finished — the addition was not accepted; "
+                                            "add a new task"))
                 elif (c.get("text") or "").strip():
                     item = self.add_amendment(t, c["text"], c.get("source") or "cli")
                     try:
@@ -711,7 +745,7 @@ class Dispatcher:
         due = [r for r, p in (self.q.get("pauses") or {}).items()
                if p.get("until") and now() >= (parse_iso(p["until"]) or now())]
         if due:
-            self.unpause(due, "пауза по лимиту закончилась, очередь продолжает")
+            self.unpause(due, L("пауза по лимиту закончилась, очередь продолжает", "the limit pause is over, the queue continues"))
 
     def check_base(self) -> None:
         """Нет базовой ветки на origin — пауза, а не сессии, которые упрутся в это."""
@@ -729,10 +763,13 @@ class Dispatcher:
         if cached[1] is None:
             return  # сеть или доступ: не повод останавливать очередь
         if not cached[1]:
-            self.pause("base_missing", None, f"базовой ветки {base} нет на origin: поправьте base_branch "
-                       "в .aiflow/config.json либо создайте ветку")
+            self.pause("base_missing", None, L(f"базовой ветки {base} нет на origin: поправьте base_branch "
+                                               "в .aiflow/config.json либо создайте ветку",
+                                               f"the base branch {base} is not on origin: fix base_branch "
+                                               "in .aiflow/config.json or create the branch"))
         else:
-            self.unpause("base_missing", f"базовая ветка {base} есть на origin, очередь продолжает")
+            self.unpause("base_missing", L(f"базовая ветка {base} есть на origin, очередь продолжает",
+                                           f"the base branch {base} is on origin, the queue continues"))
 
     def check_integration(self) -> None:
         r = self.gh.last_push_run(self.cfg["base_branch"])
@@ -741,15 +778,21 @@ class Dispatcher:
         if r.get("conclusion") in ("failure", "timed_out", "startup_failure"):
             auto = str(self.cfg.get("base_fix") or "off").lower() != "off"
             # note — адрес красной сборки: панель ведёт на неё ссылкой
-            self.pause("integration_red", None, f"ветка {self.cfg['base_branch']} покраснела после мержа: "
-                       f"{r.get('url', '')}. Задачи планируются и пишутся как обычно; {PAUSE_LIFTS['integration_red']}"
-                       + (". Чиню сам: перезапускаю упавшие задания, а если упадут снова — ставлю задачу на починку"
+            self.pause("integration_red", None, L(f"ветка {self.cfg['base_branch']} покраснела после мержа: "
+                                                  f"{r.get('url', '')}. Задачи планируются и пишутся как обычно; "
+                                                  f"{PAUSE_LIFTS['integration_red']}",
+                                                  f"the branch {self.cfg['base_branch']} turned red after a merge: "
+                                                  f"{r.get('url', '')}. Tasks are planned and written as usual; "
+                                                  f"{PAUSE_LIFTS['integration_red']}")
+                       + (L(". Чиню сам: перезапускаю упавшие задания, а если упадут снова — ставлю задачу на починку",
+                            ". I fix it myself: I rerun the failed jobs, and if they fail again, I add a task to fix it")
                           if auto else ""), note=r.get("url") or "")
             if auto:
                 self.fix_base(r)
         else:
             self.q.pop("base_fix", None)
-            self.unpause("integration_red", f"ветка {self.cfg['base_branch']} снова зелёная: ревью и мерж продолжают")
+            self.unpause("integration_red", L(f"ветка {self.cfg['base_branch']} снова зелёная: ревью и мерж продолжают",
+                                              f"the branch {self.cfg['base_branch']} is green again: review and merge continue"))
 
     def fix_base(self, r: dict) -> None:
         """Красная базовая ветка чинится без человека. Сначала перезапускаются упавшие задания сборки:
@@ -774,9 +817,12 @@ class Dispatcher:
             failed = failed_tests(self.gh.failed_log(r["databaseId"]))
             if self.gh.rerun_failed(r["databaseId"]):
                 fix.update(reruns=fix["reruns"] + 1, rerun_at=iso(), rerun_attempt=attempt, failed=failed)
-                self.emit(None, "base_fix", f"ветка {base}: в сборке упал{'и' if failed[:1].isdigit() else ''} "
-                          f"{failed or 'задания'} — перезапустил упавшие задания {fix['url']}: случайный сбой "
-                          "второй раз обычно проходит. Упадут снова — поставлю задачу на починку")
+                self.emit(None, "base_fix", L(f"ветка {base}: в сборке упал{'и' if failed[:1].isdigit() else ''} "
+                                              f"{failed or 'задания'} — перезапустил упавшие задания {fix['url']}: случайный сбой "
+                                              "второй раз обычно проходит. Упадут снова — поставлю задачу на починку",
+                                              f"branch {base}: the build failed" + (f" ({failed})" if failed else "")
+                                              + f" — reran the failed jobs {fix['url']}: a random failure usually passes "
+                                              "the second time. If they fail again, I will add a task to fix it"))
                 return
         fix["task"] = self.enqueue_base_fix(r, fix)
 
@@ -790,15 +836,20 @@ class Dispatcher:
         recent = sorted((t for t in self.by_id.values() if t.get("state") == "merged" and t.get("pr")),
                         key=lambda t: t.get("state_at") or "", reverse=True)[:3]
         log = self.gh.failed_log(r["databaseId"]) if r.get("databaseId") else ""
-        t = normalize_task({"id": tid, "title": f"Починить {base}: CI красный на {sha[:7] or 'последнем коммите'}",
+        title = L(f"Починить {base}: CI красный на {sha[:7] or 'последнем коммите'}",
+                  f"Fix {base}: CI red on {sha[:7] or 'the last commit'}")
+        t = normalize_task({"id": tid, "title": title,
                             "text": base_fix_text(base, r, log, recent, fix.get("reruns") or 0)})
         t.update(direct=True, complexity="complex", base_fix=True)
         self.store.save_task(t)
         self.store.log(tid, {"created": "base_fix", "run": r.get("url")})
         self.by_id[tid] = t
         self.tasks.append(t)
-        self.emit(t, "base_fix", f"{tid}: ветка {base} красная" + (" и после перезапуска сборки" if fix.get("reruns") else "")
-                  + f" — поставил задачу на починку. Сборка: {r.get('url', '')}")
+        rerun = fix.get("reruns")
+        self.emit(t, "base_fix", L(f"{tid}: ветка {base} красная" + (" и после перезапуска сборки" if rerun else "")
+                                   + f" — поставил задачу на починку. Сборка: {r.get('url', '')}",
+                                   f"{tid}: branch {base} is red" + (" after the build rerun too" if rerun else "")
+                                   + f" — added a task to fix it. Build: {r.get('url', '')}"))
         return tid
 
     def advance(self, t: dict) -> None:
@@ -816,8 +867,11 @@ class Dispatcher:
                 "delivered_at": None}
         am.append(item)
         self.store.log(t["id"], {"amendment": item})
-        self.emit(t, "amended", f"{t['id']}: дополнение №{item['n']} принято"
-                  + (f" (комментарий {author} в PR #{t['pr']})" if source == "comment" else ""), key=f"amend:{item['n']}")
+        self.emit(t, "amended", L(f"{t['id']}: дополнение №{item['n']} принято"
+                                  + (f" (комментарий {author} в PR #{t['pr']})" if source == "comment" else ""),
+                                  f"{t['id']}: addition #{item['n']} accepted"
+                                  + (f" (comment by {author} in PR #{t['pr']})" if source == "comment" else "")),
+                  key=f"amend:{item['n']}")
         return item
 
     def post_amendment(self, t: dict, item: dict) -> None:
@@ -825,8 +879,8 @@ class Dispatcher:
         if not t.get("pr"):
             return
         tmp = self.store.runs / t["id"] / f"amend-{item['n']}.md"
-        tmp.write_text(f"{HUMAN_MARKER}\n{AMEND_MARKER}\n**Дополнение к задаче №{item['n']}**\n\n{item['text']}\n",
-                       encoding="utf-8")
+        head = L(f"**Дополнение к задаче №{item['n']}**", f"**Addition to the task, #{item['n']}**")
+        tmp.write_text(f"{HUMAN_MARKER}\n{AMEND_MARKER}\n{head}\n\n{item['text']}\n", encoding="utf-8")
         self.gh.call("pr", "comment", str(t["pr"]), "--body-file", str(tmp))
         tmp.unlink(missing_ok=True)
 
@@ -912,7 +966,7 @@ class Dispatcher:
         if role == "planner":
             t["revising"] = True
             if st == "answered":
-                self.set_state(t, "discussing", "продолжение вопроса")
+                self.set_state(t, "discussing", L("продолжение вопроса", "the question goes on"))
         else:
             if st == "in_review" and t.get("pr"):
                 self.gh.call("pr", "merge", str(t["pr"]), "--disable-auto")
@@ -920,9 +974,10 @@ class Dispatcher:
             t.pop("approved_at", None)
             self.store.approved_path(t["id"]).unlink(missing_ok=True)  # прежнее одобрение дополнения не видело
             self.release_lock(t)
-            self.set_state(t, "in_progress", "дополнение пользователя")
+            self.set_state(t, "in_progress", L("дополнение пользователя", "addition from the user"))
         t["state_at"] = iso()  # отсчёт «закончил ход без отчёта» — заново: сессию только что разбудили
-        self.emit(t, "amend_delivered", f"{t['id']}: дополнение передано {'планировщику' if role == 'planner' else 'исполнителю'}",
+        self.emit(t, "amend_delivered", L(f"{t['id']}: дополнение передано {'планировщику' if role == 'planner' else 'исполнителю'}",
+                                          f"{t['id']}: addition passed to the {'planner' if role == 'planner' else 'worker'}"),
                   key=f"amend_delivered:{pending[-1]['n']}")
         return True
 
@@ -940,34 +995,45 @@ class Dispatcher:
                 t["plan_seen_at"] = iso()
                 if self.start_plan_check(t):
                     return
-                self.set_state(t, "plan_review", "обсуждение: договорились, план готов")
-                self.announce_plan(t, f"{t['id']}: обсуждение завершено, план готов — PR #{t['pr']}", f"plan:{rep['rid']}")
+                self.set_state(t, "plan_review", L("обсуждение: договорились, план готов", "discussion: agreed, plan ready"))
+                self.announce_plan(t, L(f"{t['id']}: обсуждение завершено, план готов — PR #{t['pr']}",
+                                        f"{t['id']}: discussion finished, plan ready — PR #{t['pr']}"), f"plan:{rep['rid']}")
                 return
             if st == "answered":
                 t["answer"] = {"summary": rep.get("summary") or "", "details": rep.get("details") or "", "at": iso()}
-                self.set_state(t, "answered", "ответ дан")
+                self.set_state(t, "answered", L("ответ дан", "answered"))
                 t["state_at"] = iso()
-                self.emit(t, "answered", f"{t['id']}: {rep.get('summary') or 'ответ в сессии'}", key=f"answered:{rep['rid']}")
+                self.emit(t, "answered", f"{t['id']}: {rep.get('summary') or L('ответ в сессии', 'the answer is in the session')}",
+                          key=f"answered:{rep['rid']}")
                 return
             if st == "done":
-                self.set_state(t, "done", rep.get("summary") or "обсуждение завершено")
-                self.emit(t, "done", f"{t['id']}: обсуждение завершено — {rep.get('summary') or 'без задачи'}", key="done")
+                self.set_state(t, "done", rep.get("summary") or L("обсуждение завершено", "discussion finished"))
+                self.emit(t, "done", L(f"{t['id']}: обсуждение завершено — {rep.get('summary') or 'без задачи'}",
+                                       f"{t['id']}: discussion finished — {rep.get('summary') or 'no task'}"), key="done")
                 return
             if st in ("error", "blocked"):
-                return self.to_human(t, rep.get("summary") or "сессия обсуждения сообщила о проблеме", "asks")
+                return self.to_human(t, rep.get("summary") or L("сессия обсуждения сообщила о проблеме",
+                                                                "the discussion session reported a problem"), "asks")
         e = self.cur(t, "planner")
         st = self.sstate(e)
         if st in ("failed", "stopped"):
             if not self.check_limit(e, t):
-                self.lost(t, "planner", "discussing", f"сессия {st}", "сессия обсуждения остановилась")
+                self.lost(t, "planner", "discussing", L(f"сессия {st}", f"session {st}"),
+                          L("сессия обсуждения остановилась", "the discussion session stopped"))
         elif st in ("done", "blocked"):
             # ход закончен — ждём ответа пользователя в сессии; напоминаем один раз на каждый ход
             mark = (self.sess(e) or {}).get("updatedAt") or e["id"]
-            what = "вопрос" if t.get("kind") == "ask" else "обсуждение"
-            self.emit(t, "needs_input", f"{t['id']}: {what} ждёт вас — откройте сессию (панель или "
-                      f"claude attach {e['id']})", key=f"discuss:{e['id']}:{mark}")
+            if t.get("kind") == "ask":
+                what = L("вопрос", "the question")
+            else:
+                what = L("обсуждение", "the discussion")
+            self.emit(t, "needs_input", L(f"{t['id']}: {what} ждёт вас — откройте сессию (панель или "
+                                          f"claude attach {e['id']})",
+                                          f"{t['id']}: {what} needs you — open the session (panel or "
+                                          f"claude attach {e['id']})"), key=f"discuss:{e['id']}:{mark}")
         elif e and st is None and age_minutes(e.get("resumed_at") or e.get("started_at")) > 10:
-            self.lost(t, "planner", "discussing", "сессия пропала", "сессия обсуждения пропала из claude agents")
+            self.lost(t, "planner", "discussing", L("сессия пропала", "session gone"),
+                      L("сессия обсуждения пропала из claude agents", "the discussion session is gone from claude agents"))
 
     def adv_answered(self, t: dict) -> None:
         """Ответ дан. Пользователь может продолжить в сессии (тогда она отчитается план или новый ответ)
@@ -975,15 +1041,15 @@ class Dispatcher:
         rep = self.new_report(t, "planner")
         if rep:
             t["report_seen"] = None  # пусть adv_discussing разберёт тот же отчёт
-            self.set_state(t, "discussing", "продолжение вопроса")
+            self.set_state(t, "discussing", L("продолжение вопроса", "the question goes on"))
             return self.adv_discussing(t)
         e = self.cur(t, "planner")
         if self.sstate(e) == "working":
-            self.set_state(t, "discussing", "продолжение вопроса")
+            self.set_state(t, "discussing", L("продолжение вопроса", "the question goes on"))
             return
         ttl = float(self.cfg.get("answered_ttl_hours") or 24)
         if age_minutes(t.get("state_at")) > ttl * 60:
-            self.set_state(t, "done", "вопрос закрыт: продолжения не было")
+            self.set_state(t, "done", L("вопрос закрыт: продолжения не было", "question closed: no follow-up"))
             self.adv_merged(t)
 
     def save_notes(self, t: dict, rep: dict) -> None:
@@ -1005,7 +1071,8 @@ class Dispatcher:
                 t["route"], t["complexity"] = "self", "simple"
                 t["route_note"] = short_reason(rep.get("summary") or "", 160)
                 self.early_pr(t, rep)
-                self.emit(t, "self_start", f"{t['id']}: простая — планировщик делает сам"
+                self.emit(t, "self_start", L(f"{t['id']}: простая — планировщик делает сам",
+                                             f"{t['id']}: simple — the planner does it itself")
                           + (f": {t['route_note']}" if t["route_note"] else ""), key=f"selfstart:{rep['rid']}")
                 return
             if st == "delegate":
@@ -1014,15 +1081,18 @@ class Dispatcher:
                 t["direct"] = True
                 t["brief"] = rep.get("details") or rep.get("summary") or ""
                 note = rep.get("summary") or ""
-                self.emit(t, "delegated", f"{t['id']}: {'лёгкая' if t['complexity'] == 'trivial' else 'простая'}"
-                          " — планировщик поручил исполнителю"
+                self.emit(t, "delegated", L(f"{t['id']}: {'лёгкая' if t['complexity'] == 'trivial' else 'простая'}"
+                                            " — планировщик поручил исполнителю",
+                                            f"{t['id']}: {'trivial' if t['complexity'] == 'trivial' else 'simple'}"
+                                            " — the planner handed it to the worker")
                           + (f": {note}" if note else ""), key=f"delegated:{rep['rid']}")
                 if not self.start_direct(t):
-                    self.set_state(t, "new", "поручено исполнителю, ждёт запуска")
+                    self.set_state(t, "new", L("поручено исполнителю, ждёт запуска", "handed to the worker, waits to start"))
                 return
             if st == "ready_for_review":
                 if not rep.get("pr"):
-                    return self.to_human(t, "планировщик отчитался ready_for_review без номера PR", "report")
+                    return self.to_human(t, L("планировщик отчитался ready_for_review без номера PR",
+                                              "the planner reported ready_for_review without a PR number"), "report")
                 if not self.verify_pr(t, "planner", rep, plan=False):
                     return
                 # планировщик сделал задачу сам: его сессия становится сессией исполнителя для ревью
@@ -1033,16 +1103,19 @@ class Dispatcher:
                 t.setdefault("comments_seen_at", iso())
                 t.setdefault("comments_floor", iso())
                 t["ready_at"] = iso()
-                self.set_state(t, "ready", "планировщик сделал задачу сам")
-                self.emit(t, "self_done", f"{t['id']}: простая — планировщик сделал сам, PR #{t['pr']} в очереди "
-                          "на ревью", key=f"self:{rep['rid']}")
+                self.set_state(t, "ready", L("планировщик сделал задачу сам", "the planner did the task itself"))
+                self.emit(t, "self_done", L(f"{t['id']}: простая — планировщик сделал сам, PR #{t['pr']} в очереди "
+                                            "на ревью",
+                                            f"{t['id']}: simple — the planner did it itself, PR #{t['pr']} is in the "
+                                            "review queue"), key=f"self:{rep['rid']}")
                 return
             if st == "done" and (not t.get("pr") or t.get("route") == "self"):
                 # менять репозиторий не пришлось: ранний черновой PR планировщик закрыл сам
                 t.pop("pr", None)
                 t["complexity"] = t.get("complexity") or "simple"
-                self.set_state(t, "done", rep.get("summary") or "выполнено")
-                self.emit(t, "done", f"{t['id']}: выполнено — {rep.get('summary') or 'без изменений в репозитории'}",
+                self.set_state(t, "done", rep.get("summary") or L("выполнено", "done"))
+                self.emit(t, "done", L(f"{t['id']}: выполнено — {rep.get('summary') or 'без изменений в репозитории'}",
+                                       f"{t['id']}: done — {rep.get('summary') or 'no changes in the repository'}"),
                           key="done")
                 return
             if st == "plan_ready" and rep.get("pr"):
@@ -1057,23 +1130,28 @@ class Dispatcher:
                 if self.start_plan_check(t):
                     return
                 self.set_state(t, "plan_review")
-                self.announce_plan(t, f"{t['id']}: план готов к обсуждению — PR #{t['pr']}", f"plan:{rep['rid']}")
+                self.announce_plan(t, L(f"{t['id']}: план готов к обсуждению — PR #{t['pr']}",
+                                        f"{t['id']}: plan ready — PR #{t['pr']}"), f"plan:{rep['rid']}")
                 return
-            if rep.get("status") == "blocked" and self.wait_for_deps(t, "планировщик остановился"):
+            if rep.get("status") == "blocked" and self.wait_for_deps(t, L("планировщик остановился", "the planner stopped")):
                 return
             if rep.get("status") in ("error", "blocked"):
-                return self.to_human(t, rep.get("summary") or "планировщик сообщил о проблеме", "asks")
+                return self.to_human(t, rep.get("summary") or L("планировщик сообщил о проблеме",
+                                                                "the planner reported a problem"), "asks")
         e = self.cur(t, "planner")
         st = self.sstate(e)
         if st in ("failed", "stopped"):
             if not self.check_limit(e, t):
-                self.lost(t, "planner", "planning", f"сессия {st}", "сессия планировщика завершилась без плана")
+                self.lost(t, "planner", "planning", L(f"сессия {st}", f"session {st}"),
+                          L("сессия планировщика завершилась без плана", "the planner session ended without a plan"))
         elif st == "done" and age_minutes((self.sess(e) or {}).get("updatedAt") or t.get("state_at")) > 2:
-            self.nudge(t, "planner", "planning", "планировщик закончил ход без aiflow report")
+            self.nudge(t, "planner", "planning", L("планировщик закончил ход без aiflow report",
+                                                   "the planner ended its turn without aiflow report"))
         elif st == "blocked":
             self.blocked(t, "planner", e)
         elif e and st is None and age_minutes(e.get("resumed_at") or e.get("started_at")) > 10:
-            self.lost(t, "planner", "planning", "сессия пропала", "сессия планировщика пропала из claude agents")
+            self.lost(t, "planner", "planning", L("сессия пропала", "session gone"),
+                      L("сессия планировщика пропала из claude agents", "the planner session is gone from claude agents"))
 
     def adv_new(self, t: dict) -> None:
         """Задача в очереди: зависимость, которую сняли, сама не выполнится — сказать об этом."""
@@ -1110,9 +1188,11 @@ class Dispatcher:
         gone = [d for d, st, _ in found if st == "gone"]
         failed = [f"{d}: {note}" for d, st, note in found if st == "failed"]
         if gone:
-            self.to_human(t, f"зависимость снята или не найдена: {', '.join(gone)}", "deps")
+            self.to_human(t, L(f"зависимость снята или не найдена: {', '.join(gone)}",
+                               f"dependency cancelled or not found: {', '.join(gone)}"), "deps")
         elif failed:
-            self.to_human(t, "; ".join(failed) + " — пакет мог не опубликоваться", "deps")
+            self.to_human(t, "; ".join(failed) + L(" — пакет мог не опубликоваться",
+                                                   " — the package may not have been published"), "deps")
         return bool(gone or failed)
 
     def start_plan_check(self, t: dict) -> bool:
@@ -1120,7 +1200,7 @@ class Dispatcher:
         if str(self.cfg.get("plan_check") or "off").lower() == "off":
             return False
         t["plan_check"] = {"phase": "queued", "runs": 0}
-        self.set_state(t, "plan_check", "план готов: ревью плана")
+        self.set_state(t, "plan_check", L("план готов: ревью плана", "plan ready: plan review"))
         return True
 
     def plan_checked(self, t: dict, note: str) -> None:
@@ -1128,8 +1208,9 @@ class Dispatcher:
         pc = t.setdefault("plan_check", {})
         pc.update(phase="done", note=note)
         pc.pop("pid", None)
-        self.set_state(t, "plan_review", f"ревью плана: {note}")
-        self.announce_plan(t, f"{t['id']}: план готов к обсуждению — PR #{t['pr']}. Ревью плана: {note}",
+        self.set_state(t, "plan_review", L(f"ревью плана: {note}", f"plan review: {note}"))
+        self.announce_plan(t, L(f"{t['id']}: план готов к обсуждению — PR #{t['pr']}. Ревью плана: {note}",
+                                f"{t['id']}: plan ready — PR #{t['pr']}. Plan review: {note}"),
                            f"plan:check:{pc.get('started_at') or iso()}")
 
     def adv_plan_check(self, t: dict) -> None:
@@ -1138,8 +1219,9 @@ class Dispatcher:
         pc = t.setdefault("plan_check", {})
         state = self.gh.pr(t["pr"], "state").get("state")
         if state in ("CLOSED", "MERGED"):
-            self.set_state(t, "cancelled", "PR закрыт на стадии плана")
-            self.emit(t, "cancelled", f"{t['id']}: PR с планом закрыт, задача снята", key="cancelled")
+            self.set_state(t, "cancelled", L("PR закрыт на стадии плана", "PR closed at the plan stage"))
+            self.emit(t, "cancelled", L(f"{t['id']}: PR с планом закрыт, задача снята",
+                                        f"{t['id']}: the plan PR is closed, task cancelled"), key="cancelled")
             return
         e = self.cur(t, "planner")
         path = self.store.plan_review_path(t["id"])
@@ -1151,7 +1233,7 @@ class Dispatcher:
             cwd = (e or {}).get("cwd") or (self.sess(e) or {}).get("cwd")
             pid = self.spawn_plan_check(self.store, t, cwd if cwd and Path(cwd).is_dir() else str(self.root))
             if not pid:
-                return self.plan_checked(t, "не удалось запустить ревьюера")
+                return self.plan_checked(t, L("не удалось запустить ревьюера", "could not start the reviewer"))
             pc.update(phase="reviewing", pid=pid, started_at=iso(), runs=int(pc.get("runs") or 0) + 1)
             return
         if phase == "reviewing":
@@ -1159,20 +1241,23 @@ class Dispatcher:
             if not isinstance(res, dict):
                 if pid_alive(int(pc.get("pid") or 0)) and age_minutes(pc.get("started_at")) < 60:
                     return
-                return self.plan_checked(t, "ревьюер не дал ответа")
+                return self.plan_checked(t, L("ревьюер не дал ответа", "the reviewer gave no answer"))
             findings = [f for f in res.get("findings") or [] if isinstance(f, dict)]
             if res.get("status") == "error":
-                return self.plan_checked(t, "не удалось — " + short_reason(res.get("message") or "ошибка ревьюера", 160))
+                return self.plan_checked(t, L("не удалось — ", "failed — ")
+                                         + short_reason(res.get("message") or L("ошибка ревьюера", "reviewer error"), 160))
             if not findings:
-                return self.plan_checked(t, "замечаний нет")
+                return self.plan_checked(t, L("замечаний нет", "no findings"))
             pc["findings"] = len(findings)
             if self.sstate(e) == "working":
                 return
             self.new_report(t, "planner")  # отчёт, пришедший во время ревью (дополнение), — не ответ на замечания
             again = int(pc.get("runs") or 0) < int(self.cfg.get("plan_check_rounds") or 1)
             if not self.wake(t, "planner", plan_check_prompt(t, res, again)):
-                return self.plan_checked(t, f"замечаний: {len(findings)}, планировщика разбудить не удалось — "
-                                         "они в комментарии к PR")
+                return self.plan_checked(t, L(f"замечаний: {len(findings)}, планировщика разбудить не удалось — "
+                                              "они в комментарии к PR",
+                                              f"findings: {len(findings)}, could not wake the planner — "
+                                              "they are in a PR comment"))
             pc.update(phase="answering", asked_at=iso())
             return
         if phase == "answering":
@@ -1185,14 +1270,17 @@ class Dispatcher:
                 if int(pc.get("runs") or 0) < int(self.cfg.get("plan_check_rounds") or 1):
                     pc["phase"] = "queued"  # ревьюер смотрит исправленный план ещё раз
                     return
-                return self.plan_checked(t, f"замечаний: {n}, планировщик ответил на них в PR")
+                return self.plan_checked(t, L(f"замечаний: {n}, планировщик ответил на них в PR",
+                                              f"findings: {n}, the planner answered them in the PR"))
             if rep and rep.get("status") in ("error", "blocked"):
-                return self.to_human(t, rep.get("summary") or "планировщик сообщил о проблеме", "asks")
+                return self.to_human(t, rep.get("summary") or L("планировщик сообщил о проблеме",
+                                                                "the planner reported a problem"), "asks")
             wait = float(self.cfg.get("plan_check_wait_minutes") or 20)
             if self.sstate(e) != "working" and not self.fresh(e) and age_minutes(pc.get("asked_at")) > wait:
-                return self.plan_checked(t, f"замечаний: {n}, планировщик не ответил — они в комментарии к PR")
+                return self.plan_checked(t, L(f"замечаний: {n}, планировщик не ответил — они в комментарии к PR",
+                                              f"findings: {n}, the planner did not answer — they are in a PR comment"))
             return
-        self.plan_checked(t, pc.get("note") or "завершено")
+        self.plan_checked(t, pc.get("note") or L("завершено", "finished"))
 
     def read_questions(self, t: dict, pr: dict | None = None) -> list[str]:
         """Открытые вопросы планировщика из плана (раздел «Open questions» описания PR). Запоминаются
@@ -1214,8 +1302,11 @@ class Dispatcher:
         waits = unplanned_amendments(t)
         if waits:
             t["plan_owed"] = True
-            self.emit(t, "plan_wait", f"{t['id']}: план написан, но в нём ещё нет дополнения {amendment_numbers(waits)} — "
-                      "планировщик вносит его. Сообщу, когда план будет готов", key=key + ":wait")
+            self.emit(t, "plan_wait", L(f"{t['id']}: план написан, но в нём ещё нет дополнения {amendment_numbers(waits)} — "
+                                        "планировщик вносит его. Сообщу, когда план будет готов",
+                                        f"{t['id']}: the plan is written, but addition {amendment_numbers(waits)} is not "
+                                        "in it yet — the planner is adding it. I will tell you when the plan is ready"),
+                      key=key + ":wait")
             return
         t.pop("plan_owed", None)
         self.emit(t, "plan_ready", text + self.questions_note(t), key=key)
@@ -1223,14 +1314,17 @@ class Dispatcher:
     def questions_note(self, t: dict) -> str:
         """Хвост сообщения «план готов»: с открытыми вопросами плана его не одобрить."""
         qs = self.read_questions(t)
-        return (f". У планировщика вопросов к вам: {len(qs)}. Пока вы на них не ответили (в PR или в чате задачи), "
-                "план одобрить нельзя") if qs else ""
+        return L(f". У планировщика вопросов к вам: {len(qs)}. Пока вы на них не ответили (в PR или в чате задачи), "
+                 "план одобрить нельзя",
+                 f". The planner has questions for you: {len(qs)}. Until you answer them (in the PR or in the task "
+                 "chat), the plan cannot be approved") if qs else ""
 
     def adv_plan_review(self, t: dict) -> None:
         pr = self.gh.pr(t["pr"], "state,labels,comments,body")
         if pr.get("state") in ("CLOSED", "MERGED"):
-            self.set_state(t, "cancelled", "PR закрыт на стадии плана")
-            self.emit(t, "cancelled", f"{t['id']}: PR с планом закрыт, задача снята", key="cancelled")
+            self.set_state(t, "cancelled", L("PR закрыт на стадии плана", "PR closed at the plan stage"))
+            self.emit(t, "cancelled", L(f"{t['id']}: PR с планом закрыт, задача снята",
+                                        f"{t['id']}: the plan PR is closed, task cancelled"), key="cancelled")
             return
         labels = {lb.get("name") for lb in pr.get("labels") or []}
         approved = self.cfg["labels"]["approved"] in labels or bool(t.get("plan_approved"))
@@ -1249,11 +1343,18 @@ class Dispatcher:
                 self.gh.remove_label(t["pr"], self.cfg["labels"]["approved"])
             t["plan_approved"] = False
             t.pop("approve_hold", None)
-            why = (f"в нём ещё нет вашего дополнения {amendment_numbers(waits)}: планировщик вносит его. Одобрите, "
-                   "когда придёт сообщение, что план готов") if waits else \
-                  (f"у планировщика вопросов к вам: {len(qs)}. Ответьте в PR #{t['pr']} или в чате задачи; когда "
-                   "планировщик внесёт ответы в план, одобрите снова")
-            self.emit(t, "plan_questions", f"{t['id']}: план не одобрен — {why}", key=f"questions:{iso()[:16]}")
+            if waits:
+                why = L(f"в нём ещё нет вашего дополнения {amendment_numbers(waits)}: планировщик вносит его. Одобрите, "
+                        "когда придёт сообщение, что план готов",
+                        f"your addition {amendment_numbers(waits)} is not in it yet: the planner is adding it. Approve "
+                        "when you get the message that the plan is ready")
+            else:
+                why = L(f"у планировщика вопросов к вам: {len(qs)}. Ответьте в PR #{t['pr']} или в чате задачи; когда "
+                        "планировщик внесёт ответы в план, одобрите снова",
+                        f"the planner has questions for you: {len(qs)}. Answer in PR #{t['pr']} or in the task chat; "
+                        "once the planner puts the answers into the plan, approve it again")
+            self.emit(t, "plan_questions", L(f"{t['id']}: план не одобрен — {why}", f"{t['id']}: plan not approved — {why}"),
+                      key=f"questions:{iso()[:16]}")
             approved = False
         if approved or is_direct(t):
             # plan_approved и задача без плана в этой стадии — записи старой версии: то же «ждёт исполнителя»
@@ -1265,8 +1366,10 @@ class Dispatcher:
                     # Исполнитель, запущенный сейчас, взял бы план, который через минуту изменится: ждём конца хода.
                     if not held:
                         t["approve_hold"] = iso()
-                        self.emit(t, "approve_hold", f"{t['id']}: план одобрен, но планировщик ещё дорабатывает его — "
-                                  "жду конца его хода", key=f"hold:{iso()[:16]}")
+                        self.emit(t, "approve_hold", L(f"{t['id']}: план одобрен, но планировщик ещё дорабатывает его — "
+                                                       "жду конца его хода",
+                                                       f"{t['id']}: plan approved, but the planner is still revising it — "
+                                                       "waiting for its turn to end"), key=f"hold:{iso()[:16]}")
                     return
                 rep = self.new_report(t, "planner")
                 if rep and rep.get("status") == "plan_ready":
@@ -1278,13 +1381,15 @@ class Dispatcher:
                         self.gh.remove_label(t["pr"], self.cfg["labels"]["approved"])
                         t["plan_approved"] = False
                         t["revising"] = False
-                        self.emit(t, "plan_updated", f"{t['id']}: план изменён после одобрения — посмотрите и одобрите "
-                                  f"снова, PR #{t['pr']}", key=f"plan:{rep['rid']}")
+                        self.emit(t, "plan_updated", L(f"{t['id']}: план изменён после одобрения — посмотрите и одобрите "
+                                                       f"снова, PR #{t['pr']}",
+                                                       f"{t['id']}: the plan changed after approval — review it and "
+                                                       f"approve again, PR #{t['pr']}"), key=f"plan:{rep['rid']}")
                         return
                 t.pop("approve_hold", None)
                 t["plan_approved"] = True
                 self.settle(t, ("planner",))  # планировщик закончил ход вопросом «одобрите план» — он решён
-            self.set_state(t, "approved", "план одобрен")
+            self.set_state(t, "approved", L("план одобрен", "plan approved"))
             return
         rep = self.new_report(t, "planner")
         if rep and rep.get("status") == "plan_ready":
@@ -1294,11 +1399,15 @@ class Dispatcher:
             self.save_notes(t, rep)
             if t.get("plan_owed"):
                 # «план готов» ещё не говорили: в плане не было дополнения. Теперь оно внесено — говорим
-                self.announce_plan(t, f"{t['id']}: план готов к обсуждению — PR #{t['pr']}, ваше дополнение в нём",
+                self.announce_plan(t, L(f"{t['id']}: план готов к обсуждению — PR #{t['pr']}, ваше дополнение в нём",
+                                        f"{t['id']}: plan ready — PR #{t['pr']}, your addition is in it"),
                                    f"plan:{rep['rid']}")
             else:
-                self.emit(t, "plan_updated", f"{t['id']}: план обновлён — PR #{t['pr']}"
-                          + (f". Вопросов к вам осталось: {len(qs)}" if qs else ""), key=f"plan:{rep['rid']}")
+                self.emit(t, "plan_updated", L(f"{t['id']}: план обновлён — PR #{t['pr']}"
+                                               + (f". Вопросов к вам осталось: {len(qs)}" if qs else ""),
+                                               f"{t['id']}: plan updated — PR #{t['pr']}"
+                                               + (f". Questions left for you: {len(qs)}" if qs else "")),
+                          key=f"plan:{rep['rid']}")
         seen = parse_iso(t.get("plan_seen_at")) or now()
         fresh = [c for c in pr.get("comments") or []
                  if not any(m in (c.get("body") or "") for m in MARKERS)
@@ -1314,13 +1423,14 @@ class Dispatcher:
         if self.deps_broken(t):
             return
         if not t.get("pr"):
-            return self.set_state(t, "new", "нет PR: задача начинается заново")
+            return self.set_state(t, "new", L("нет PR: задача начинается заново", "no PR: the task starts over"))
         state = self.gh.pr(t["pr"], "state").get("state")
         if state == "MERGED":
             self.finish_merged(t)
         elif state == "CLOSED":
-            self.set_state(t, "cancelled", "PR закрыт")
-            self.emit(t, "cancelled", f"{t['id']}: PR #{t['pr']} закрыт, задача снята", key="cancelled")
+            self.set_state(t, "cancelled", L("PR закрыт", "PR closed"))
+            self.emit(t, "cancelled", L(f"{t['id']}: PR #{t['pr']} закрыт, задача снята",
+                                        f"{t['id']}: PR #{t['pr']} closed, task cancelled"), key="cancelled")
 
     def adv_in_progress(self, t: dict) -> None:
         rep = self.new_report(t, "worker")
@@ -1329,36 +1439,41 @@ class Dispatcher:
                 self.early_pr(t, rep)  # исполнитель задачи без плана открыл черновой PR и работает дальше
                 return
             if rep.get("status") == "done" and not t.get("pr"):
-                self.set_state(t, "done", rep.get("summary") or "выполнено")
-                self.emit(t, "done", f"{t['id']}: выполнено — {rep.get('summary') or 'без изменений в репозитории'}",
+                self.set_state(t, "done", rep.get("summary") or L("выполнено", "done"))
+                self.emit(t, "done", L(f"{t['id']}: выполнено — {rep.get('summary') or 'без изменений в репозитории'}",
+                                       f"{t['id']}: done — {rep.get('summary') or 'no changes in the repository'}"),
                           key="done")
                 return
             if rep.get("status") == "ready_for_review":
                 n = t.get("pr") or rep.get("pr")
                 if not n:
-                    return self.to_human(t, "worker отчитался ready_for_review без номера PR", "report")
+                    return self.to_human(t, L("worker отчитался ready_for_review без номера PR",
+                                              "the worker reported ready_for_review without a PR number"), "report")
                 if not self.verify_pr(t, "worker", {**rep, "pr": n}, plan=False):
                     return
                 t["pr"] = int(n)
                 t["ready_at"] = iso()
-                self.set_state(t, "ready", "реализация готова")
+                self.set_state(t, "ready", L("реализация готова", "implementation ready"))
                 return
             if rep.get("status") in ("error", "blocked", "limit_reached"):
                 return self.to_human(t, rep.get("summary") or f"worker: {rep.get('status')}", "asks")
-        self.watch_session(t, "worker", "сессия worker'а завершилась до готовности PR")
+        self.watch_session(t, "worker", L("сессия worker'а завершилась до готовности PR",
+                                          "the worker session ended before the PR was ready"))
 
     def watch_session(self, t: dict, role: str, dead_reason: str) -> None:
         e = self.cur(t, role)
         st = self.sstate(e)
         if st in ("failed", "stopped"):
             if not self.check_limit(e, t):
-                self.lost(t, role, t.get("state", "in_progress"), f"сессия {st}", dead_reason)
+                self.lost(t, role, t.get("state", "in_progress"), L(f"сессия {st}", f"session {st}"), dead_reason)
         elif st == "blocked":
             self.blocked(t, role, e)
         elif st == "done" and age_minutes(t.get("state_at")) > 2 and t.get("state") == "in_progress":
-            self.nudge(t, role, "in_progress", f"{role} закончил ход без aiflow report")
+            self.nudge(t, role, "in_progress", L(f"{role} закончил ход без aiflow report",
+                                                 f"{role} ended its turn without aiflow report"))
         elif e and st is None and age_minutes(e.get("resumed_at") or e.get("started_at")) > 10:
-            self.lost(t, role, t.get("state", "in_progress"), "сессия пропала", f"сессия {role} пропала из claude agents")
+            self.lost(t, role, t.get("state", "in_progress"), L("сессия пропала", "session gone"),
+                      L(f"сессия {role} пропала из claude agents", f"the {role} session is gone from claude agents"))
         elif st == "working":
             self.hung_background(t, role)
 
@@ -1392,12 +1507,15 @@ class Dispatcher:
         short = (cmd[:80] + "…") if len(cmd) > 80 else cmd
         handled = t.setdefault("hung_jobs", [])
         if job["id"] in handled or len(handled) >= 3:
-            self.to_human(t, f"{role} ждёт фоновую команду, которая молчит {int(quiet)} мин: {short or job['id']}",
-                          "stall")
+            self.to_human(t, L(f"{role} ждёт фоновую команду, которая молчит {int(quiet)} мин: {short or job['id']}",
+                               f"{role} waits for a background command that has been silent for {int(quiet)} min: "
+                               f"{short or job['id']}"), "stall")
             return True
         handled.append(job["id"])
         if not self.claude.stop(e["id"]):
-            self.to_human(t, f"{role} ждёт зависшую фоновую команду, а остановить сессию не удалось: {short}", "stall")
+            self.to_human(t, L(f"{role} ждёт зависшую фоновую команду, а остановить сессию не удалось: {short}",
+                               f"{role} waits for a hung background command, and the session could not be stopped: "
+                               f"{short}"), "stall")
             return True
         self.sessions.get(e["id"], {})["state"] = "stopped"
         why = (f"your background command {job['id']} had no new output for {int(quiet)} minutes and you were waiting "
@@ -1406,11 +1524,15 @@ class Dispatcher:
                "watcher, a prompt waiting for input) and fix the cause if it is in your change. Run long checks "
                "with a time limit, for example `timeout 20m <command>`")
         if not self.wake(t, role, resume_prompt(t, t.get("state", "in_progress"), why, self.cfg["base_branch"])):
-            self.to_human(t, f"{role} ждал зависшую фоновую команду; сессию остановили, но продолжить не удалось", "session")
+            self.to_human(t, L(f"{role} ждал зависшую фоновую команду; сессию остановили, но продолжить не удалось",
+                               f"{role} was waiting for a hung background command; the session was stopped, but it "
+                               "could not be continued"), "session")
             return True
         self.touch(t, role)
-        self.emit(t, "resumed", f"{t['id']}: {role} {int(quiet)} мин ждал зависшую фоновую команду ({short}) — "
-                  "сессию остановили и продолжили", key=f"hung:{job['id']}")
+        self.emit(t, "resumed", L(f"{t['id']}: {role} {int(quiet)} мин ждал зависшую фоновую команду ({short}) — "
+                                  "сессию остановили и продолжили",
+                                  f"{t['id']}: {role} waited {int(quiet)} min for a hung background command ({short}) — "
+                                  "the session was stopped and continued"), key=f"hung:{job['id']}")
         return True
 
     def adv_ready(self, t: dict) -> None:
@@ -1419,8 +1541,9 @@ class Dispatcher:
         if pr.get("state") == "MERGED":
             self.finish_merged(t)
         elif pr.get("state") == "CLOSED":
-            self.set_state(t, "cancelled", "PR закрыт")
-            self.emit(t, "cancelled", f"{t['id']}: PR #{t['pr']} закрыт, задача снята", key="cancelled")
+            self.set_state(t, "cancelled", L("PR закрыт", "PR closed"))
+            self.emit(t, "cancelled", L(f"{t['id']}: PR #{t['pr']} закрыт, задача снята",
+                                        f"{t['id']}: PR #{t['pr']} closed, task cancelled"), key="cancelled")
         elif self.review_running(t):
             # Ревью уже идёт: исполнитель запустил его сам (после сбоя не стал ждать, пока его разбудят).
             # Иначе задача числится «ждёт ревью», пока ревьюер работает, и итог раунда разбирать некому.
@@ -1428,7 +1551,7 @@ class Dispatcher:
             if t["id"] not in locks:
                 locks.append(t["id"])
             t.pop("review_wait", None)
-            self.set_state(t, "in_review", "ревью запустил исполнитель")
+            self.set_state(t, "in_review", L("ревью запустил исполнитель", "the worker started the review"))
 
     def review_running(self, t: dict) -> bool:
         """Идёт ли сейчас `aiflow review` этой задачи: он пишет свою фазу в phase.json, пока работает."""
@@ -1445,8 +1568,9 @@ class Dispatcher:
             return self.finish_merged(t)
         if pr.get("state") == "CLOSED":
             self.release_lock(t)
-            self.set_state(t, "cancelled", "PR закрыт")
-            self.emit(t, "cancelled", f"{t['id']}: PR #{t['pr']} закрыт, задача снята", key="cancelled")
+            self.set_state(t, "cancelled", L("PR закрыт", "PR closed"))
+            self.emit(t, "cancelled", L(f"{t['id']}: PR #{t['pr']} закрыт, задача снята",
+                                        f"{t['id']}: PR #{t['pr']} closed, task cancelled"), key="cancelled")
             return
         labels = {lb.get("name") for lb in pr.get("labels") or []}
         if self.watch_auto_review(t):
@@ -1465,7 +1589,7 @@ class Dispatcher:
                 self.release_lock(t)
                 t.pop("approved_sha", None)
                 t.pop("approved_at", None)
-                self.set_state(t, "ready", "ревью отложено: очередь на паузе")
+                self.set_state(t, "ready", L("ревью отложено: очередь на паузе", "review postponed: queue paused"))
                 return
             elif st == "error" and not t.get("review_retried"):
                 # сбой инструмента (ревьюер не ответил, его прервали выключением), а не кода: один раз
@@ -1473,15 +1597,17 @@ class Dispatcher:
                 t["review_retried"] = True
                 t.pop("auto_review", None)
                 self.release_lock(t)
-                self.set_state(t, "ready", "сбой ревью: повтор")
-                self.emit(t, "retry", f"{t['id']}: сбой ревью ({short_reason(rep.get('summary') or 'ошибка', 80)}) — "
-                          "повторяю сам", key=f"autoretry:{rep.get('rid')}")
+                self.set_state(t, "ready", L("сбой ревью: повтор", "review failed: retry"))
+                self.emit(t, "retry", L(f"{t['id']}: сбой ревью ({short_reason(rep.get('summary') or 'ошибка', 80)}) — "
+                                        "повторяю сам",
+                                        f"{t['id']}: review failed ({short_reason(rep.get('summary') or 'error', 80)}) — "
+                                        "retrying it myself"), key=f"autoretry:{rep.get('rid')}")
                 return
             elif st in ("limit_reached", "error", "no_ci", "already_closed", "blocked"):
                 action = "ci" if st == "limit_reached" and "CI" in (rep.get("summary") or "") else REVIEW_ACTIONS[st]
-                return self.to_human(t, rep.get("summary") or f"ревью: {st}", action)
+                return self.to_human(t, rep.get("summary") or L(f"ревью: {st}", f"review: {st}"), action)
         if self.cfg["labels"]["needs_human"] in labels:
-            return self.to_human(t, "PR помечен needs-human", "label")
+            return self.to_human(t, L("PR помечен needs-human", "the PR has the needs-human label"), "label")
         if t.get("approved_sha") and t["approved_sha"] == pr.get("headRefOid"):
             failed = [c.get("name") or c.get("context") for c in pr.get("statusCheckRollup") or []
                       if (c.get("conclusion") or c.get("state") or "").upper() in ("FAILURE", "ERROR", "TIMED_OUT", "CANCELLED")]
@@ -1490,24 +1616,30 @@ class Dispatcher:
             if failed and t.get("ci_wake") != pr.get("headRefOid"):
                 t["ci_wake"] = pr.get("headRefOid")
                 if not self.wake(t, "worker", ci_fix_prompt(t, failed)):
-                    self.to_human(t, "после одобрения упал CI, а сессию worker'а не удалось разбудить", "session")
+                    self.to_human(t, L("после одобрения упал CI, а сессию worker'а не удалось разбудить",
+                                       "CI went red after approval, and the worker session could not be woken"), "session")
             elif age_minutes(t.get("approved_at") or t.get("state_at")) > float(
                     self.cfg.get("merge_wait_minutes") or 60):
                 # одобрен, но не мержится (автомерж выключен, защита ветки ждёт одобрения): не держим очередь
                 # ревью. Когда PR смержат, задача закроется сама из «нужен человек».
-                self.to_human(t, f"PR #{t['pr']} одобрен, но не смержен за {self.cfg.get('merge_wait_minutes') or 60} мин",
-                              "merge")
+                wait = self.cfg.get('merge_wait_minutes') or 60
+                self.to_human(t, L(f"PR #{t['pr']} одобрен, но не смержен за {wait} мин",
+                                   f"PR #{t['pr']} is approved but not merged within {wait} min"), "merge")
             return
         e = self.cur(t, "worker")
         last_review = (self.store.review(t["id"]) or {}).get("at") or t.get("state_at")
         if self.sstate(e) in ("failed", "stopped"):
             if not self.check_limit(e, t):
-                self.lost(t, "worker", "in_review", f"сессия {self.sstate(e)}", "сессия worker'а завершилась во время ревью")
+                self.lost(t, "worker", "in_review", L(f"сессия {self.sstate(e)}", f"session {self.sstate(e)}"),
+                          L("сессия worker'а завершилась во время ревью", "the worker session ended during the review"))
         elif e and self.sstate(e) is None and age_minutes(e.get("resumed_at") or e.get("started_at")) > 10 \
                 and age_minutes(last_review) > 10:
-            self.lost(t, "worker", "in_review", "сессия пропала", "сессия worker'а пропала из claude agents во время ревью")
+            self.lost(t, "worker", "in_review", L("сессия пропала", "session gone"),
+                      L("сессия worker'а пропала из claude agents во время ревью",
+                        "the worker session is gone from claude agents during the review"))
         elif self.sstate(e) == "done" and age_minutes(last_review) > 5 and age_minutes(t.get("state_at")) > 5:
-            self.nudge(t, "worker", "in_review", "worker закончил ход, не доведя ревью до итогового статуса")
+            self.nudge(t, "worker", "in_review", L("worker закончил ход, не доведя ревью до итогового статуса",
+                                                   "the worker ended its turn before the review reached a final status"))
         elif self.sstate(e) == "blocked":
             self.blocked(t, "worker", e)
         elif self.sstate(e) == "working" and not self.fresh(e) and not self.hung_background(t, "worker"):
@@ -1519,7 +1651,9 @@ class Dispatcher:
             if written is not None:
                 quiet.append(written)
             if min(quiet) > limit:
-                self.to_human(t, f"ревью не двигается {int(min(quiet))} мин, хотя сессия числится занятой", "stall")
+                self.to_human(t, L(f"ревью не двигается {int(min(quiet))} мин, хотя сессия числится занятой",
+                                   f"the review has not moved for {int(min(quiet))} min, though the session is marked busy"),
+                              "stall")
 
     def adv_needs_human(self, t: dict) -> None:
         if self.continued_by_human(t):
@@ -1554,8 +1688,10 @@ class Dispatcher:
         lost = [a for a in t.get("amendments") or [] if not a.get("delivered_at")]
         if lost and not t.get("amend_lost_told"):
             t["amend_lost_told"] = True
-            self.emit(t, "amend_lost", f"{t['id']}: смержено раньше, чем дошли дополнения "
-                      f"{', '.join('№' + str(a['n']) for a in lost)} — поставьте их новой задачей")
+            self.emit(t, "amend_lost", L(f"{t['id']}: смержено раньше, чем дошли дополнения "
+                                         f"{', '.join('№' + str(a['n']) for a in lost)} — поставьте их новой задачей",
+                                         f"{t['id']}: merged before additions {', '.join('#' + str(a['n']) for a in lost)} "
+                                         "reached it — add them as a new task"))
         if t.get("cleaned"):
             return
         self.settle(t)
@@ -1604,8 +1740,11 @@ class Dispatcher:
         t.pop("auto_resumed", None)
         if t.get("pr"):
             self.gh.remove_label(t["pr"], self.cfg["labels"]["needs_human"])
-        self.set_state(t, prev, "сессия продолжила работу после ответа человека")
-        self.emit(t, "continued", f"{t['id']}: {role} продолжил работу — задача снова в стадии «{STAGE_LABEL.get(prev, prev)}»",
+        self.set_state(t, prev, L("сессия продолжила работу после ответа человека",
+                                  "the session went on after the human's reply"))
+        label = STAGE_LABEL.get(prev, prev)
+        self.emit(t, "continued", L(f"{t['id']}: {role} продолжил работу — задача снова в стадии «{label}»",
+                                    f"{t['id']}: {role} went on with the work — the task is back at the stage: {label}"),
                   key=f"continued:{iso()}")
         return True
 
@@ -1624,7 +1763,8 @@ class Dispatcher:
         extra = int(rv["rounds_done"]) + more - int(self.cfg["max_rounds"])
         if extra > int(t.get("extra_rounds") or 0):
             t["extra_rounds"] = extra
-            self.emit(t, "retry", f"{t['id']}: лимит раундов ревью был исчерпан — повтор даёт ещё {more}",
+            self.emit(t, "retry", L(f"{t['id']}: лимит раундов ревью был исчерпан — повтор даёт ещё {more}",
+                                    f"{t['id']}: the review round limit was used up — the retry gives {more} more"),
                       key=f"retry_rounds:{extra}")
 
     def do_retry(self, t: dict) -> None:
@@ -1635,10 +1775,10 @@ class Dispatcher:
         stale = self.store.report(t["id"])
         if stale:
             t["report_seen"] = stale.get("rid")
-        reason = t.get("human_reason") or "нужен человек"
+        reason = t.get("human_reason") or L("нужен человек", "needs you")
         note = t.pop("retry_note", None)
         if note:
-            reason += f"»; {note}; «продолжай"
+            reason += L(f"»; {note}; «продолжай", f'"; {note}; "continue')
         t["human_reason"] = None
         t.pop("human_action", None)
         t.pop("human_watch", None)
@@ -1663,20 +1803,22 @@ class Dispatcher:
             # Задача сразу занимает своё место в ревью, а не числится в очереди без него.
             locks.append(t["id"])
             self.touch(t, "worker")
-            self.set_state(t, "in_review", "повтор: сессия уже ведёт ревью")
-            self.emit(t, "retry", f"{t['id']}: повтор — сессия уже ведёт ревью", key=f"retry:{iso()[:16]}")
+            self.set_state(t, "in_review", L("повтор: сессия уже ведёт ревью", "retry: the session is already running the review"))
+            self.emit(t, "retry", L(f"{t['id']}: повтор — сессия уже ведёт ревью",
+                                    f"{t['id']}: retry — the session is already running the review"), key=f"retry:{iso()[:16]}")
             return
         if prev == "in_review" and self.cur(t, "worker"):
             # Ревью идёт строго по одному: задача снова встаёт в очередь ревью, и монитор будит
             # эту же сессию worker'а (с её контекстом), когда освободится lock.
-            self.set_state(t, "ready", "повтор: ревью той же сессией")
-            self.emit(t, "retry", f"{t['id']}: повтор — снова в очереди на ревью", key=f"retry:{iso()[:16]}")
+            self.set_state(t, "ready", L("повтор: ревью той же сессией", "retry: review by the same session"))
+            self.emit(t, "retry", L(f"{t['id']}: повтор — снова в очереди на ревью", f"{t['id']}: retry — back in the review queue"),
+                      key=f"retry:{iso()[:16]}")
             return
-        if prev in ("planning", "new", None) and self.wait_for_deps(t, "повтор"):
+        if prev in ("planning", "new", None) and self.wait_for_deps(t, L("повтор", "retry")):
             return  # будить планировщика рано: он снова скажет, что ждёт ту задачу
         role = {"planning": "planner", "discussing": "planner", "in_progress": "worker"}.get(prev or "")
-        if role and self.try_resume(t, role, prev, f"повтор после «{reason}»", auto=False):
-            self.set_state(t, prev, "повтор: та же сессия")
+        if role and self.try_resume(t, role, prev, L(f"повтор после «{reason}»", f'retry after "{reason}"'), auto=False):
+            self.set_state(t, prev, L("повтор: та же сессия", "retry: the same session"))
             return
         # Сессию не вернуть — новая. Куда встаёт задача:
         #   нет PR                           → new: планировщик (или исполнитель, если задача без плана) с начала;
@@ -1684,19 +1826,20 @@ class Dispatcher:
         #   есть PR, план ещё не одобрен      → plan_review: ждёт одобрения, как и до сбоя.
         t["retry_pending"] = True
         if not t.get("pr"):
-            self.set_state(t, "new", "повтор")
+            self.set_state(t, "new", L("повтор", "retry"))
         elif t.get("plan_approved") or is_direct(t) or t.get("route") == "self":
             if t.get("route") == "self":
                 t["direct"] = True  # планировщик делал сам и уже открыл PR: новый исполнитель продолжит в нём
-            self.set_state(t, "approved", "повтор: новый исполнитель")
+            self.set_state(t, "approved", L("повтор: новый исполнитель", "retry: a new worker"))
         else:
-            self.set_state(t, "plan_review", "повтор")
-        self.emit(t, "retry", f"{t['id']}: повтор поставлен в очередь", key=f"retry:{iso()[:16]}")
+            self.set_state(t, "plan_review", L("повтор", "retry"))
+        self.emit(t, "retry", L(f"{t['id']}: повтор поставлен в очередь", f"{t['id']}: retry queued"), key=f"retry:{iso()[:16]}")
 
     def finish_merged(self, t: dict) -> None:
         self.release_lock(t)
         self.set_state(t, "merged")
-        self.emit(t, "merged", f"{t['id']}: смержено в {self.cfg['base_branch']} — PR #{t['pr']}", key="merged")
+        self.emit(t, "merged", L(f"{t['id']}: смержено в {self.cfg['base_branch']} — PR #{t['pr']}",
+                                 f"{t['id']}: merged into {self.cfg['base_branch']} — PR #{t['pr']}"), key="merged")
         self.adv_merged(t)
 
     def start_direct(self, t: dict) -> bool:
@@ -1735,10 +1878,13 @@ class Dispatcher:
         t["human_reason"] = None
         t.pop("human_action", None)
         t.pop("human_watch", None)
-        self.set_state(t, "new", f"{why}: ждёт {', '.join(waits)}")
+        self.set_state(t, "new", L(f"{why}: ждёт {', '.join(waits)}", f"{why}: waits for {', '.join(waits)}"))
         self.settle(t, ("planner",))  # вопрос остановившегося планировщика больше никого не ждёт
-        self.emit(t, "deps", f"{t['id']}: ждёт задачу {', '.join(waits)} — начнётся после её мержа" +
-                  (" и публикации" if any(split_dep(d)[0] for d in waits) else ""), key=f"deps_wait:{','.join(waits)}")
+        published = any(split_dep(d)[0] for d in waits)
+        self.emit(t, "deps", L(f"{t['id']}: ждёт задачу {', '.join(waits)} — начнётся после её мержа"
+                               + (" и публикации" if published else ""),
+                               f"{t['id']}: waits for the task {', '.join(waits)} — starts after it is merged"
+                               + (" and published" if published else "")), key=f"deps_wait:{','.join(waits)}")
         return True
 
     def schedule(self, tasks: list[dict], reviewable: list[dict] | None = None) -> None:
@@ -1927,7 +2073,8 @@ class Dispatcher:
             t.pop("auto_review", None)  # процесс исчез без результата — пусть ревью ведёт исполнитель
             self.store.log(t["id"], {"auto_review_lost": info})
             if not self.wake_for_review(t, review_prompt(t, self.cfg)):
-                self.to_human(t, "ревью не запустилось, а исполнителя не удалось разбудить", "session")
+                self.to_human(t, L("ревью не запустилось, а исполнителя не удалось разбудить",
+                                   "the review did not start, and the worker could not be woken"), "session")
             else:
                 self.touch(t, "worker")
             return True
@@ -1938,7 +2085,8 @@ class Dispatcher:
             if self.wake_for_review(t, review_result_prompt(self.store, t, self.cfg, status)):
                 self.touch(t, "worker")
             else:
-                self.to_human(t, f"ревью: {status}, а исполнителя не удалось разбудить", "session")
+                self.to_human(t, L(f"ревью: {status}, а исполнителя не удалось разбудить",
+                                   f"review: {status}, and the worker could not be woken"), "session")
             return True
         return False  # итоговые статусы пришли отчётом — их разберёт обычная ветка
 
@@ -2001,10 +2149,11 @@ class Dispatcher:
                 self.store.save_task(t)
             human = [t["id"] for t in tasks if t.get("state") == "needs_human"]
             n_merged = sum(1 for t in merged_unannounced if t.get("state") == "merged")
-            parts = [f"смержено {n_merged}"] if n_merged else []
+            parts = [L(f"смержено {n_merged}", f"merged {n_merged}")] if n_merged else []
             if len(merged_unannounced) > n_merged:
-                parts.append(f"выполнено без PR {len(merged_unannounced) - n_merged}")
-            text = "пачка завершена: " + ", ".join(parts)
+                n_done = len(merged_unannounced) - n_merged
+                parts.append(L(f"выполнено без PR {n_done}", f"done without a PR {n_done}"))
+            text = L("пачка завершена: ", "batch finished: ") + ", ".join(parts)
             if human:
-                text += f", ждут вас: {', '.join(human)}"
+                text += L(f", ждут вас: {', '.join(human)}", f", need you: {', '.join(human)}")
             self.emit(None, "batch_done", text)

@@ -33,7 +33,60 @@ def _plugin_version() -> str:
 
 VERSION = _plugin_version()
 
-STAGES = ["new", "planning", "plan_review", "in_progress", "ready", "in_review", "merged", "done"]
+
+# ---------------------------------------------------------------- interface language
+
+LANGS = ("en", "ru")
+_LANG_CACHE: dict = {}
+
+
+def lang() -> str:
+    """Interface language of the panel, notifications, queue events and CLI output: "en" or "ru".
+    AIFLOW_LANG overrides; otherwise "lang" in ~/.aiflow/config.json; English by default. The file is
+    re-read only when it changes, so the call is cheap."""
+    env = os.environ.get("AIFLOW_LANG", "").strip().lower()
+    if env in LANGS:
+        return env
+    path = aiflow_home() / "config.json"
+    try:
+        stamp = path.stat().st_mtime_ns
+    except OSError:
+        return "en"
+    if _LANG_CACHE.get("path") != str(path) or _LANG_CACHE.get("stamp") != stamp:
+        try:
+            value = str((json.loads(path.read_text(encoding="utf-8")) or {}).get("lang") or "").lower()
+        except (OSError, ValueError, AttributeError):
+            value = ""
+        _LANG_CACHE.update(path=str(path), stamp=stamp, value=value if value in LANGS else "en")
+    return _LANG_CACHE["value"]
+
+
+def L(ru: str, en: str) -> str:
+    """The text in the interface language. Both versions sit side by side at the call site:
+    L(f"план готов — PR #{n}", f"plan ready — PR #{n}")."""
+    return en if lang() == "en" else ru
+
+
+class LDict(dict):
+    """A dict whose values are (ru, en) pairs: reading a value gives the text in the interface language.
+    Module-level tables of texts (stage labels, pause names) stay dicts, and their readers do not change.
+    Values that are not pairs are given as they are. To send the table as JSON, use dict(table.items())."""
+
+    def __getitem__(self, key):
+        v = super().__getitem__(key)
+        return L(*v) if isinstance(v, tuple) and len(v) == 2 else v
+
+    def get(self, key, default=None):
+        return self[key] if key in self else default
+
+    def values(self):
+        return [self[k] for k in self]
+
+    def items(self):
+        return [(k, self[k]) for k in self]
+
+
+STAGES =["new", "planning", "plan_review", "in_progress", "ready", "in_review", "merged", "done"]
 # шаг доски для каждого состояния задачи; done — последний шаг «Готово»: на нём стоит всякая законченная задача
 STATION = {"new": 0, "planning": 1, "plan_check": 1, "discussing": 1, "answered": 1, "plan_review": 2, "approved": 2,
            "in_progress": 3, "ready": 4, "in_review": 5, "merged": 6, "done": 7}
@@ -122,12 +175,16 @@ MANUAL_PAUSES = ("manual", "rate_limit", "trust")
 REVIEW_PAUSES = ("integration_red",)
 # Остальные причины «Продолжить очередь» не снимает: они уходят сами, когда исчезает их условие. Здесь — что
 # для этого сделать; текст идёт в панель, в событие и в ответ команды aiflow resume.
-PAUSE_LIFTS = {
-    "integration_red": "ревью и мерж продолжатся сами, когда сборка базовой ветки позеленеет",
-    "base_missing": "пауза снимется сама, когда базовая ветка появится на origin: создайте её или поправьте "
-                    "base_branch в .aiflow/config.json",
-}
-PAUSE_NAMES = {"integration_red": "базовая ветка красная", "base_missing": "нет базовой ветки"}
+PAUSE_LIFTS = LDict({
+    "integration_red": ("ревью и мерж продолжатся сами, когда сборка базовой ветки позеленеет",
+                        "review and merge resume on their own when the base branch build turns green"),
+    "base_missing": ("пауза снимется сама, когда базовая ветка появится на origin: создайте её или поправьте "
+                     "base_branch в .aiflow/config.json",
+                     "the pause lifts on its own when the base branch appears on origin: create it or fix "
+                     "base_branch in .aiflow/config.json"),
+})
+PAUSE_NAMES = LDict({"integration_red": ("базовая ветка красная", "base branch is red"),
+                     "base_missing": ("нет базовой ветки", "no base branch")})
 
 
 def queue_pauses(pauses: dict | None) -> list[str]:
@@ -151,56 +208,85 @@ def blocking_pauses(pauses: dict | None, task: dict | None = None) -> list[str]:
 
 def kept_pause_text(reasons: list[str]) -> str:
     """Почему очередь всё ещё стоит и что с этим делать — одной строкой."""
-    return "; ".join(PAUSE_NAMES.get(r, r) + " — " + PAUSE_LIFTS.get(r, "пауза снимется сама") for r in reasons)
+    lifts = L("пауза снимется сама", "the pause lifts on its own")
+    return "; ".join(PAUSE_NAMES.get(r, r) + " — " + PAUSE_LIFTS.get(r, lifts) for r in reasons)
 
 # «Нужен человек»: что именно от него нужно. Причина говорит, что случилось; это — что сделать.
-WHAT_TO_DO = {
-    "tool": "Это сбой инструмента, а не кода. Нажмите «Повторить»; если повторится — проверьте opencode и модель "
-            "ревьюера (раздел «Настройки»).",
-    "rounds": "Ревьюер и исполнитель не договорились за отведённые раунды. Откройте PR и решите спор: комментарий "
-              "уйдёт исполнителю и ревьюеру, затем «Повторить» — он даёт ещё раунды ревью (retry_rounds); либо смержите "
-              "PR или снимите задачу сами.",
-    "ci": "CI не удаётся починить. Посмотрите упавшие проверки в PR; подскажите комментарием, что делать, и "
-          "нажмите «Повторить»: счёт попыток начнётся заново.",
-    "session": "Сессия остановилась и сама не продолжила. «Повторить» возобновит её с того же места; «Открыть "
-               "сессию» покажет, на чём она встала.",
-    "silent": "Сессия закончила ход и не сообщила результат. «Открыть сессию» — прочитайте её последний ответ и "
-              "ответьте ей; либо «Повторить», чтобы она продолжила.",
-    "asks": "Сессия просит вашего решения. «Открыть сессию» и ответьте ей в чате: задача продолжится сама, "
-            "«Повторить» не нужен.",
-    "merge": "Смержите PR сами либо проверьте автомерж и требования защиты ветки. После мержа задача закроется сама.",
-    "report": "Сессия называет не тот PR. «Открыть сессию» и поправьте её; либо «Повторить».",
-    "deps": "Почините то, от чего задача зависит, и нажмите «Повторить». Либо уберите зависимость: "
-            "aiflow after <задача> <зависимость> --remove. Либо «Снять» эту задачу.",
-    "label": "На PR стоит метка needs-human. Разберитесь в PR и нажмите «Повторить» — метка снимется.",
-    "closed": "PR уже закрыт. Если задача не нужна — «Снять»; если нужна — откройте PR заново и «Повторить».",
-    "stall": "Сессия числится занятой, но ревью давно не двигается: скорее всего, зависла её команда. «Открыть "
-             "сессию», остановите команду (Esc) и напишите «продолжай»; либо «Повторить».",
-    "noci": "Проверки CI на PR так и не появились. Посмотрите вкладку Actions: работает ли раннер и запускается ли "
-            "workflow на pull_request для этих файлов. Когда проверки появятся — «Повторить». Если CI для этого "
-            "репозитория не нужен — require_ci: false в .aiflow/config.json.",
-    "paths": "Задаче нужен защищённый путь: «Разрешить пути…», либо попросите убрать эту правку комментарием в PR.",
-}
+WHAT_TO_DO = LDict({
+    "tool": ("Это сбой инструмента, а не кода. Нажмите «Повторить»; если повторится — проверьте opencode и модель "
+             "ревьюера (раздел «Настройки»).",
+             "This is a tool failure, not a code problem. Press Retry; if it happens again, check opencode and the "
+             "reviewer model (Settings)."),
+    "rounds": ("Ревьюер и исполнитель не договорились за отведённые раунды. Откройте PR и решите спор: комментарий "
+               "уйдёт исполнителю и ревьюеру, затем «Повторить» — он даёт ещё раунды ревью (retry_rounds); либо смержите "
+               "PR или снимите задачу сами.",
+               "The reviewer and the worker did not agree within the allowed review rounds. Open the PR and settle "
+               "it: your comment goes to the worker and the reviewer, then press Retry — it gives more review rounds "
+               "(retry_rounds). Or merge the PR or cancel the task yourself."),
+    "ci": ("CI не удаётся починить. Посмотрите упавшие проверки в PR; подскажите комментарием, что делать, и "
+           "нажмите «Повторить»: счёт попыток начнётся заново.",
+           "CI cannot be fixed. Look at the failed checks in the PR, say in a comment what to do and press Retry: "
+           "the attempt count starts over."),
+    "session": ("Сессия остановилась и сама не продолжила. «Повторить» возобновит её с того же места; «Открыть "
+                "сессию» покажет, на чём она встала.",
+                "The session stopped and did not continue on its own. Retry resumes it where it stopped; Open "
+                "session shows where it got stuck."),
+    "silent": ("Сессия закончила ход и не сообщила результат. «Открыть сессию» — прочитайте её последний ответ и "
+               "ответьте ей; либо «Повторить», чтобы она продолжила.",
+               "The session ended its turn without reporting a result. Open session, read its last reply and answer "
+               "it; or press Retry so it continues."),
+    "asks": ("Сессия просит вашего решения. «Открыть сессию» и ответьте ей в чате: задача продолжится сама, "
+             "«Повторить» не нужен.",
+             "The session asks for your decision. Open session and answer it in the chat: the task continues on its "
+             "own, no need to press Retry."),
+    "merge": ("Смержите PR сами либо проверьте автомерж и требования защиты ветки. После мержа задача закроется сама.",
+              "Merge the PR yourself, or check auto-merge and the branch protection rules. Once merged, the task "
+              "closes on its own."),
+    "report": ("Сессия называет не тот PR. «Открыть сессию» и поправьте её; либо «Повторить».",
+               "The session names the wrong PR. Open session and correct it; or press Retry."),
+    "deps": ("Почините то, от чего задача зависит, и нажмите «Повторить». Либо уберите зависимость: "
+             "aiflow after <задача> <зависимость> --remove. Либо «Снять» эту задачу.",
+             "Fix what the task depends on and press Retry. Or remove the dependency: "
+             "aiflow after <task> <dependency> --remove. Or cancel this task."),
+    "label": ("На PR стоит метка needs-human. Разберитесь в PR и нажмите «Повторить» — метка снимется.",
+              "The PR has the needs-human label. Sort it out in the PR and press Retry — the label is removed."),
+    "closed": ("PR уже закрыт. Если задача не нужна — «Снять»; если нужна — откройте PR заново и «Повторить».",
+               "The PR is already closed. If the task is not needed, cancel it; if it is, reopen the PR and press "
+               "Retry."),
+    "stall": ("Сессия числится занятой, но ревью давно не двигается: скорее всего, зависла её команда. «Открыть "
+              "сессию», остановите команду (Esc) и напишите «продолжай»; либо «Повторить».",
+              "The session is marked busy, but the review has not moved for a long time: most likely its command "
+              "hung. Open session, stop the command (Esc) and write \"continue\"; or press Retry."),
+    "noci": ("Проверки CI на PR так и не появились. Посмотрите вкладку Actions: работает ли раннер и запускается ли "
+             "workflow на pull_request для этих файлов. Когда проверки появятся — «Повторить». Если CI для этого "
+             "репозитория не нужен — require_ci: false в .aiflow/config.json.",
+             "CI checks never appeared on the PR. Check the Actions tab: is the runner up, and does the workflow run "
+             "on pull_request for these files? Once the checks appear, press Retry. If this repository does not "
+             "need CI, set require_ci: false in .aiflow/config.json."),
+    "paths": ("Задаче нужен защищённый путь: «Разрешить пути…», либо попросите убрать эту правку комментарием в PR.",
+              "The task needs a protected path: press Allow paths…, or ask in a PR comment to drop this change."),
+})
 REVIEW_ACTIONS = {"error": "tool", "no_ci": "noci", "limit_reached": "rounds", "already_closed": "closed",
                   "blocked": "asks"}
 # Те же ключи — коды причины в истории задачи (history[].code) и строки статистики: что сломалось.
-HUMAN_CODES = {
-    "tool": "сбой инструмента: ревьюер, opencode, сеть",
-    "rounds": "ревьюер и исполнитель не договорились за отведённые раунды",
-    "ci": "CI не удалось починить",
-    "noci": "проверки CI не появились",
-    "paths": "защищённые пути",
-    "session": "сессия остановилась и не продолжила",
-    "silent": "сессия закончила ход без отчёта",
-    "asks": "сессия просит решения",
-    "stall": "ревью зависло",
-    "merge": "одобренный PR не мержится",
-    "report": "отчёт сессии не принят",
-    "deps": "сломана зависимость",
-    "label": "метка needs-human на PR",
-    "closed": "PR закрыт",
-    "other": "прочее",
-}
+HUMAN_CODES = LDict({
+    "tool": ("сбой инструмента: ревьюер, opencode, сеть", "tool failure: reviewer, opencode, network"),
+    "rounds": ("ревьюер и исполнитель не договорились за отведённые раунды",
+               "reviewer and worker did not agree within the review rounds"),
+    "ci": ("CI не удалось починить", "CI could not be fixed"),
+    "noci": ("проверки CI не появились", "CI checks did not appear"),
+    "paths": ("защищённые пути", "protected paths"),
+    "session": ("сессия остановилась и не продолжила", "session stopped and did not continue"),
+    "silent": ("сессия закончила ход без отчёта", "session ended its turn without a report"),
+    "asks": ("сессия просит решения", "session asks for a decision"),
+    "stall": ("ревью зависло", "review got stuck"),
+    "merge": ("одобренный PR не мержится", "approved PR does not merge"),
+    "report": ("отчёт сессии не принят", "session report rejected"),
+    "deps": ("сломана зависимость", "dependency broken"),
+    "label": ("метка needs-human на PR", "needs-human label on the PR"),
+    "closed": ("PR закрыт", "PR closed"),
+    "other": ("прочее", "other"),
+})
 assert set(WHAT_TO_DO) <= set(HUMAN_CODES)
 # У переходов, записанных до появления кодов, причина — только текст: код узнаётся по словам, первое совпадение.
 HUMAN_CODE_WORDS = (
@@ -240,8 +326,8 @@ def ci_summary(rollup: list | None, sha: str | None = None) -> dict:
 def ci_text(ci: dict | None) -> str:
     if not ci or not ci.get("total"):
         return ""
-    text = f"прошло {ci['passed']} из {ci['total']}"
-    return text + (f", упало {ci['failed']}" if ci.get("failed") else "")
+    text = L(f"прошло {ci['passed']} из {ci['total']}", f"{ci['passed']} of {ci['total']} passed")
+    return text + (L(f", упало {ci['failed']}", f", {ci['failed']} failed") if ci.get("failed") else "")
 
 
 def unplanned_amendments(t: dict) -> list[dict]:
@@ -253,7 +339,8 @@ def unplanned_amendments(t: dict) -> list[dict]:
 
 
 def amendment_numbers(items: list[dict]) -> str:
-    return ", ".join(f"№{a.get('n')}" for a in items)
+    sign = L("№", "#")
+    return ", ".join(f"{sign}{a.get('n')}" for a in items)
 
 
 QUESTIONS_HEADING_RE = re.compile(r"^#{2,3}[ \t]+Open questions\b.*$", re.I | re.M)
@@ -322,10 +409,12 @@ def check_model_field(field: str, value) -> str | None:
         return None
     if field.endswith("_effort"):
         if v.lower() not in EFFORTS:
-            raise AiflowError(f"{field}: effort должен быть одним из {', '.join(EFFORTS)}")
+            raise AiflowError(L(f"{field}: effort должен быть одним из {', '.join(EFFORTS)}",
+                                f"{field}: effort must be one of {', '.join(EFFORTS)}"))
         return v.lower()
     if not MODEL_NAME_RE.match(v):
-        raise AiflowError(f"{field}: {v!r} не похоже на имя модели (fable, opus, sonnet, haiku или полный id)")
+        raise AiflowError(L(f"{field}: {v!r} не похоже на имя модели (fable, opus, sonnet, haiku или полный id)",
+                            f"{field}: {v!r} does not look like a model name (fable, opus, sonnet, haiku or a full id)"))
     return v
 
 
@@ -377,8 +466,10 @@ def unknown_model_note(model: str, known: list[str]) -> str:
         return ""
     import difflib
     near = difflib.get_close_matches(model, known, n=2, cutoff=0.6)
-    return (f"модели «{model}» нет в списке opencode models" + (f" — возможно, вы имели в виду {' или '.join(near)}" if near else "")
-            + ". Поправьте модель ревьюера в панели («Настройки») или reviewer_model в .aiflow/config.json")
+    return L(f"модели «{model}» нет в списке opencode models" + (f" — возможно, вы имели в виду {' или '.join(near)}" if near else "")
+             + ". Поправьте модель ревьюера в панели («Настройки») или reviewer_model в .aiflow/config.json",
+             f"model \"{model}\" is not in the opencode models list" + (f" — did you mean {' or '.join(near)}?" if near else "")
+             + " Fix the reviewer model in the panel (Settings) or reviewer_model in .aiflow/config.json")
 
 
 def is_direct(t: dict) -> bool:
@@ -630,9 +721,9 @@ def run(cmd: list[str], *, cwd=None, timeout: int = 120, env=None, input: str | 
     try:
         return run_tree(cmd, cwd=cwd, timeout=timeout, env=env, input=input)
     except FileNotFoundError:
-        raise AiflowError(f"не найдено: {cmd[0]}") from None
+        raise AiflowError(L(f"не найдено: {cmd[0]}", f"not found: {cmd[0]}")) from None
     except subprocess.TimeoutExpired:
-        raise AiflowError(f"таймаут {timeout} с: {' '.join(cmd[:3])}") from None
+        raise AiflowError(L(f"таймаут {timeout} с: {' '.join(cmd[:3])}", f"timeout {timeout} s: {' '.join(cmd[:3])}")) from None
 
 
 # Сбой сети до отправки запроса: повторять безопасно всегда.
@@ -672,7 +763,7 @@ def gh_with_retry(call, args):
 def need(name: str) -> str:
     path = shutil.which(name)
     if not path:
-        raise AiflowError(f"'{name}' не найден в PATH")
+        raise AiflowError(L(f"'{name}' не найден в PATH", f"'{name}' not found in PATH"))
     return path
 
 
@@ -829,7 +920,7 @@ def repo_root(start: Path | None = None) -> Path:
     if p.returncode != 0:
         p = run(["git", "rev-parse", "--git-common-dir"], cwd=cwd)
         if p.returncode != 0:
-            raise AiflowError("это не git-репозиторий")
+            raise AiflowError(L("это не git-репозиторий", "this is not a git repository"))
         common = (Path(cwd or os.getcwd()) / p.stdout.strip()).resolve()
     else:
         common = Path(p.stdout.strip())
@@ -839,8 +930,12 @@ def repo_root(start: Path | None = None) -> Path:
     return Path(top.stdout.strip())
 
 
-STAGE_LABEL = {
-    "new": "в очереди", "discussing": "обсуждение идеи", "answered": "ответ дан", "planning": "планирование", "plan_check": "ревью плана", "plan_review": "обсуждение плана",
-    "approved": "ждёт исполнителя", "in_progress": "реализация", "ready": "ждёт ревью", "in_review": "ревью",
-    "merged": "смержено", "done": "выполнено", "needs_human": "нужен человек", "cancelled": "снята",
-}
+STAGE_LABEL = LDict({
+    "new": ("в очереди", "queued"), "discussing": ("обсуждение идеи", "discussing the idea"),
+    "answered": ("ответ дан", "answered"), "planning": ("планирование", "planning"),
+    "plan_check": ("ревью плана", "plan review"), "plan_review": ("обсуждение плана", "discussing the plan"),
+    "approved": ("ждёт исполнителя", "waiting for a worker"), "in_progress": ("реализация", "in progress"),
+    "ready": ("ждёт ревью", "waiting for review"), "in_review": ("ревью", "in review"),
+    "merged": ("смержено", "merged"), "done": ("выполнено", "done"), "needs_human": ("нужен человек", "needs you"),
+    "cancelled": ("снята", "cancelled"),
+})

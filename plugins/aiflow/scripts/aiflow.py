@@ -22,7 +22,7 @@ from pathlib import Path
 from aiflow_core import (
     AMEND_MARKER, AiflowError, BOT_LOGINS, CI_FAIL, CI_PASS, COMPLEXITIES, DEFAULT_CONFIG, EFFORTS, ENTRY, FINISHED,
     GH_NET_ANY, GH_NET_SAFE, GH_RETRY_DELAYS, HERE, HISTORY_KEEP, HUMAN_CODES, HUMAN_CODE_WORDS, HUMAN_MARKER,
-    IMPLEMENTING, LIMIT_HITS_MAX, LIMIT_LOG_TAIL, LIMIT_RE, MANUAL_PAUSES, MARKERS, MODEL_FIELDS, MODEL_NAME_RE,
+    IMPLEMENTING, L, LANGS, LDict, lang, LIMIT_HITS_MAX, LIMIT_LOG_TAIL, LIMIT_RE, MANUAL_PAUSES, MARKERS, MODEL_FIELDS, MODEL_NAME_RE,
     NOTIFY_KINDS, NO_TOAST_KINDS, NO_WINDOW, PATH_ASK_RE, PAUSE_LIFTS, PAUSE_NAMES, PLANNER_PLAN_MD, PLANNER_TALK_MD,
     PLUGIN_ROOT, REVIEW_PAUSES, amendment_numbers, blocking_pauses, kept_pause_text, kept_pauses, plan_questions,
     queue_pauses, unplanned_amendments,
@@ -75,7 +75,8 @@ ORCHESTRATOR_REV = 3
 
 
 def orchestrator_greeting(name: str) -> str:
-    return f"Готов. Напишите, что сделать в проекте {name}, — поставлю задачу в очередь."
+    return L(f"Готов. Напишите, что сделать в проекте {name}, — поставлю задачу в очередь.",
+             f"Ready. Write what to do in the project {name}, and I will queue the task.")
 
 
 def orchestrator_prompt(name: str) -> str:
@@ -113,7 +114,7 @@ def open_orchestrator(store: "Store", claude=None) -> tuple[str, bool]:
     sid, out = claude.launch("aiflow:orchestrator", ORCHESTRATOR_NAME, orchestrator_prompt(store.root.name),
                              mode=store.config().get("permission_mode"))
     if not sid:
-        raise AiflowError("не удалось запустить сессию координатора: " + out[-200:])
+        raise AiflowError(L("не удалось запустить сессию координатора: ", "could not start the coordinator session: ") + out[-200:])
     session_id = (claude.agents().get(sid) or {}).get("sessionId")
     write_json(mark_path, {"sid": sid, "session_id": session_id, "rev": ORCHESTRATOR_REV, "at": iso()})
     track_coordinator(store, session_id, sid)
@@ -134,7 +135,7 @@ def cmd_intake_rules(args, root: Path | None) -> int:
 def cmd_stats(args, root: Path) -> int:
     store = Store(root)
     if not store.initialized:
-        raise AiflowError("репозиторий не инициализирован: aiflow init")
+        raise AiflowError(L("репозиторий не инициализирован: aiflow init", "the repository is not set up: aiflow init"))
     stats = build_stats(store, max(0, int(args.days)))
     if args.json:
         print(json.dumps(stats, ensure_ascii=False, indent=2))
@@ -183,25 +184,34 @@ def cmd_init(args, root: Path) -> int:
             if rule not in cur:
                 cur.append(rule)
     write_json(sp, settings)
-    created.append(".claude/settings.json (права для фоновых сессий)")
+    created.append(L(".claude/settings.json (права для фоновых сессий)", ".claude/settings.json (permissions for background sessions)"))
     created.append(setup_desktop_preview(root, store))
     if shutil.which("gh"):
         cfg = store.config()
-        for name, color, desc in ((cfg["labels"]["approved"], "0E8A16", "План одобрен, можно реализовывать"),
-                                  (cfg["labels"]["needs_human"], "D93F0B", "aiflow: нужен человек"),
-                                  (cfg["labels"]["retry"], "1D76DB", "aiflow: повторить задачу")):
+        for name, color, desc in ((cfg["labels"]["approved"], "0E8A16",
+                                   L("План одобрен, можно реализовывать", "The plan is approved, it can be implemented")),
+                                  (cfg["labels"]["needs_human"], "D93F0B", L("aiflow: нужен человек", "aiflow: needs a human")),
+                                  (cfg["labels"]["retry"], "1D76DB", L("aiflow: повторить задачу", "aiflow: retry the task"))):
             run(["gh", "label", "create", name, "--color", color, "--description", desc, "--force"], cwd=root)
-        created.append("метки GitHub: plan-approved, needs-human, retry")
+        created.append(L("метки GitHub: plan-approved, needs-human, retry", "GitHub labels: plan-approved, needs-human, retry"))
     import aiflow_service as svc
     if svc.register(root):
-        created.append("проект добавлен в службу aiflow (~/.aiflow/projects.json)")
-    print("Готово:\n  " + "\n  ".join(created))
-    print("\nДальше:\n"
-          "  1. Впишите модель ревьюера в .aiflow/config.json → reviewer_model (opencode models deepseek).\n"
-          f"  2. Заполните .github/workflows/ci.yml и сделайте job обязательной проверкой для {store.config()['base_branch']}.\n"
-          "  3. Добавьте в .claude/settings.json allow-правила для сборки и тестов проекта.\n"
-          "  4. Закоммитьте .claude/settings.json, .github/, docs/.\n"
-          "  5. aiflow doctor")
+        created.append(L("проект добавлен в службу aiflow (~/.aiflow/projects.json)",
+                          "the project is added to the aiflow service (~/.aiflow/projects.json)"))
+    print(L("Готово:", "Done:") + "\n  " + "\n  ".join(created))
+    base = store.config()['base_branch']
+    print(L("\nДальше:\n"
+            "  1. Впишите модель ревьюера в .aiflow/config.json → reviewer_model (opencode models deepseek).\n"
+            f"  2. Заполните .github/workflows/ci.yml и сделайте job обязательной проверкой для {base}.\n"
+            "  3. Добавьте в .claude/settings.json allow-правила для сборки и тестов проекта.\n"
+            "  4. Закоммитьте .claude/settings.json, .github/, docs/.\n"
+            "  5. aiflow doctor",
+            "\nNext:\n"
+            "  1. Write the reviewer model in .aiflow/config.json → reviewer_model (opencode models deepseek).\n"
+            f"  2. Fill in .github/workflows/ci.yml and make the job a required check for {base}.\n"
+            "  3. Add allow rules for the project build and tests to .claude/settings.json.\n"
+            "  4. Commit .claude/settings.json, .github/, docs/.\n"
+            "  5. aiflow doctor"))
     return 0
 
 
@@ -213,7 +223,7 @@ def setup_desktop_preview(root: Path, store: Store) -> str:
         # подключиться к панели, которую уже поднял монитор
         {"name": "aiflow", "url": f"http://127.0.0.1:{port}", "port": port},
         # или запустить службу (монитор всех проектов и панель), если она не работает
-        {"name": "aiflow (запустить службу)", "runtimeExecutable": sys.executable,
+        {"name": L("aiflow (запустить службу)", "aiflow (start the service)"), "runtimeExecutable": sys.executable,
          "runtimeArgs": [str(ENTRY), "up", "--foreground"],
          "port": port, "autoPort": False},
     ]
@@ -221,14 +231,17 @@ def setup_desktop_preview(root: Path, store: Store) -> str:
     if lp.exists():
         data = read_json(lp)
         if not isinstance(data, dict):
-            return (".claude/launch.json не тронут (в нём комментарии или нестандартный JSON) — "
-                    "добавьте конфигурации aiflow вручную, см. README")
+            return L(".claude/launch.json не тронут (в нём комментарии или нестандартный JSON) — "
+                     "добавьте конфигурации aiflow вручную, см. README",
+                     ".claude/launch.json is not changed (it has comments or non-standard JSON): "
+                     "add the aiflow configurations by hand, see README")
     else:
         data = {"version": "0.0.1", "configurations": []}
     confs = [c for c in data.setdefault("configurations", []) if not str(c.get("name", "")).startswith("aiflow")]
     data["configurations"] = confs + entries
     write_json(lp, data)
-    return ".claude/launch.json (панель aiflow в Browser pane Claude Desktop)"
+    return L(".claude/launch.json (панель aiflow в Browser pane Claude Desktop)",
+             ".claude/launch.json (the aiflow panel in the Browser pane of Claude Desktop)")
 
 
 def check(label: str, ok: bool, hint: str = "") -> tuple[bool, str]:
@@ -237,38 +250,42 @@ def check(label: str, ok: bool, hint: str = "") -> tuple[bool, str]:
 
 def doctor_checks(root: Path | None, quick: bool) -> list[tuple[bool, str]]:
     res = []
-    res.append(check(f"python {sys.version.split()[0]}", sys.version_info >= (3, 9), "нужен 3.9+"))
+    res.append(check(f"python {sys.version.split()[0]}", sys.version_info >= (3, 9), L("нужен 3.9+", "3.9+ is needed")))
     for tool in ("git", "gh", "claude", "opencode"):
-        res.append(check(tool, bool(shutil.which(tool)), "не найден в PATH"))
+        res.append(check(tool, bool(shutil.which(tool)), L("не найден в PATH", "not found in PATH")))
     if root is None:
-        res.append(check("git-репозиторий", False, "запустите в репозитории"))
+        res.append(check(L("git-репозиторий", "git repository"), False, L("запустите в репозитории", "run it in a repository")))
         return res
     store = Store(root)
-    res.append(check(".aiflow/config.json", store.initialized, "выполните aiflow init"))
+    res.append(check(".aiflow/config.json", store.initialized, L("выполните aiflow init", "run aiflow init")))
     identity = store.config().get("review_identity") or "self"
     if identity == "bot":
         token = os.environ.get("REVIEW_BOT_TOKEN") or (Path.home() / ".config" / "ai-review" / "token").is_file()
-        res.append(check("токен бота", bool(token), "REVIEW_BOT_TOKEN или ~/.config/ai-review/token"))
+        res.append(check(L("токен бота", "bot token"), bool(token),
+                          L("REVIEW_BOT_TOKEN или ~/.config/ai-review/token", "REVIEW_BOT_TOKEN or ~/.config/ai-review/token")))
     else:
-        res.append(check(f"review_identity: {identity}", identity == "self", "ожидается self или bot"))
+        res.append(check(f"review_identity: {identity}", identity == "self", L("ожидается self или bot", "self or bot is expected")))
     if store.initialized:
         cfg = store.config()
-        res.append(check("reviewer_model в .aiflow/config.json", bool(cfg.get("reviewer_model")),
-                         "впишите id модели из opencode models"))
+        res.append(check(L("reviewer_model в .aiflow/config.json", "reviewer_model in .aiflow/config.json"),
+                         bool(cfg.get("reviewer_model")),
+                         L("впишите id модели из opencode models", "write a model id from opencode models")))
     if quick:
         return res
     if shutil.which("gh"):
         p = run(["gh", "auth", "status"], cwd=root, timeout=30)
-        res.append(check("gh авторизован", p.returncode == 0, "gh auth login"))
+        res.append(check(L("gh авторизован", "gh is signed in"), p.returncode == 0, "gh auth login"))
     if shutil.which("claude"):
         p = run(["claude", "agents", "--json", "--cwd", str(root)], cwd=root, timeout=60)
         ok = p.returncode == 0 and p.stdout.strip().startswith("[")
-        res.append(check("agent view (claude agents --json)", ok, "claude update; agent view ещё не раскатан?"))
+        res.append(check("agent view (claude agents --json)", ok,
+                          L("claude update; agent view ещё не раскатан?", "claude update; is agent view not rolled out yet?")))
     if store.initialized:
         base = store.config()["base_branch"]
         p = run(["git", "ls-remote", "--heads", "origin", base], cwd=root, timeout=30)
-        res.append(check(f"ветка {base} на origin", p.returncode == 0 and bool(p.stdout.strip()),
-                         f"git push origin {base} или поправьте base_branch в .aiflow/config.json"))
+        res.append(check(L(f"ветка {base} на origin", f"branch {base} on origin"), p.returncode == 0 and bool(p.stdout.strip()),
+                         L(f"git push origin {base} или поправьте base_branch в .aiflow/config.json",
+                           f"git push origin {base} or correct base_branch in .aiflow/config.json")))
         # не ошибки среды: настройки из прежних версий, которые стоит пересмотреть
         res += [(True, "• .aiflow/config.json: " + text) for text in store.advice().values()]
     return res
@@ -280,7 +297,8 @@ def cmd_doctor(args, root: Path | None) -> int:
             return 0
         bad = [m for ok, m in doctor_checks(root, quick=True) if not ok]
         if bad:
-            print(json.dumps({"systemMessage": "aiflow: среда не готова\n" + "\n".join(bad)}, ensure_ascii=False))
+            print(json.dumps({"systemMessage": L("aiflow: среда не готова", "aiflow: the environment is not ready") + "\n"
+                              + "\n".join(bad)}, ensure_ascii=False))
         return 0
     results = doctor_checks(root, quick=args.quick)
     for _, m in results:
@@ -327,11 +345,15 @@ def foreign_dep(store: Store, home_root: Path, dep: str) -> str:
     if len(found) == 1:
         return f"{found[0]}/{dep}"
     if found:
-        raise AiflowError(f"зависимость {dep}: задача с таким id есть в проектах {', '.join(found)} — напишите "
-                          f"<проект>/{dep}")
-    raise AiflowError(f"неизвестная зависимость {dep}: такой задачи нет ни в проекте {store.root.name}, ни в соседних"
+        raise AiflowError(L(f"зависимость {dep}: задача с таким id есть в проектах {', '.join(found)} — напишите "
+                            f"<проект>/{dep}",
+                            f"dependency {dep}: a task with this id is in the projects {', '.join(found)}: write "
+                            f"<project>/{dep}"))
+    raise AiflowError(L(f"неизвестная зависимость {dep}: такой задачи нет ни в проекте {store.root.name}, ни в соседних",
+                        f"unknown dependency {dep}: there is no such task in the project {store.root.name} or in the others")
                       + (f" ({', '.join(sorted(others))})" if others else "")
-                      + ". Задача другого проекта пишется как <проект>/<id>")
+                      + L(". Задача другого проекта пишется как <проект>/<id>",
+                          ". A task of another project is written as <project>/<id>"))
 
 
 def cmd_enqueue(args, root: Path) -> int:
@@ -348,23 +370,23 @@ def cmd_enqueue(args, root: Path) -> int:
     else:
         project = None
     if then and not Store(home_root).task(then):
-        raise AiflowError(f"--then: нет задачи {then}")
+        raise AiflowError(L(f"--then: нет задачи {then}", f"--then: no task {then}"))
     store = Store(root)
     if not store.initialized:
-        raise AiflowError("репозиторий не инициализирован: aiflow init")
+        raise AiflowError(L("репозиторий не инициализирован: aiflow init", "the repository is not set up: aiflow init"))
     # Байты и явный UTF-8: на Windows sys.stdin декодирует в кодировке ANSI (cp1251),
     # и кириллица из heredoc превращается в мусор или роняет запись.
     blob = sys.stdin.buffer.read() if args.file in (None, "-") else Path(args.file).read_bytes()
     try:
         raw = blob.decode("utf-8-sig")
     except UnicodeDecodeError as e:
-        raise AiflowError(f"задачи должны быть в UTF-8: {e}") from None
+        raise AiflowError(L(f"задачи должны быть в UTF-8: {e}", f"tasks must be in UTF-8: {e}")) from None
     data = json.loads(raw)
     items = data if isinstance(data, list) else [data]
     tasks = [normalize_task(x) for x in items]
     ids = [t["id"] for t in tasks]
     if len(ids) != len(set(ids)):
-        raise AiflowError("в пачке повторяются id задач")
+        raise AiflowError(L("в пачке повторяются id задач", "task ids repeat in the batch"))
     if len(tasks) > 1 and not getattr(args, "separate", False) and not split_of:
         # Сессия координатора живёт днями и ставит задачи по памяти о старых правилах: правило «одно
         # сообщение — одна задача» держит сама команда, а не только текст инструкции.
@@ -378,7 +400,7 @@ def cmd_enqueue(args, root: Path) -> int:
     # параллельный enqueue или tick ждут, пока мы закончим.
     lock = FileLock(store.runs / "tick.lock", stale_minutes=15)
     if not lock.acquire(wait_seconds=120):
-        raise AiflowError("очередь занята дольше 2 минут, повторите позже")
+        raise AiflowError(L("очередь занята дольше 2 минут, повторите позже", "the queue is busy for more than 2 minutes, try again later"))
     resolved: list[str] = []  # зависимости, названные одним id и найденные в соседнем проекте
     try:
         existing = {t["id"]: t for t in store.tasks()}
@@ -393,7 +415,7 @@ def cmd_enqueue(args, root: Path) -> int:
                         t[f] = parent[f]
         for t in tasks:
             if t["id"] in existing and existing[t["id"]].get("state") not in TERMINAL:
-                raise AiflowError(f"задача {t['id']} уже есть в очереди")
+                raise AiflowError(L(f"задача {t['id']} уже есть в очереди", f"task {t['id']} is already in the queue"))
             for n, d in enumerate(t["depends_on"]):
                 if not split_dep(d)[0] and d not in ids and d not in existing:
                     try:
@@ -404,16 +426,20 @@ def cmd_enqueue(args, root: Path) -> int:
                 if split_dep(d)[0]:
                     other = dep_task(store, d)[1]
                     if not other or other.get("state") == "cancelled":
-                        raise AiflowError(f"{t['id']}: зависимости {d} нет или она снята")
+                        raise AiflowError(L(f"{t['id']}: зависимости {d} нет или она снята",
+                                             f"{t['id']}: dependency {d} does not exist or is cancelled"))
                     if then and project and d == f"{home_root.name}/{then}":
-                        raise AiflowError(f"{t['id']} ждёт {d}, а --then {then} ставит {then} ждать {t['id']}: получится круг. "
-                                          "Оставьте что-то одно")
+                        raise AiflowError(L(f"{t['id']} ждёт {d}, а --then {then} ставит {then} ждать {t['id']}: получится круг. "
+                                            "Оставьте что-то одно",
+                                            f"{t['id']} waits for {d}, and --then {then} makes {then} wait for {t['id']}: "
+                                            "that is a cycle. Keep only one"))
                     continue
                 if d not in ids and existing[d].get("state") == "cancelled":
-                    raise AiflowError(f"{t['id']}: зависимость {d} снята — она не выполнится")
+                    raise AiflowError(L(f"{t['id']}: зависимость {d} снята — она не выполнится",
+                                         f"{t['id']}: dependency {d} is cancelled, it will not be done"))
         cycle = dependency_cycle(tasks)
         if cycle:
-            raise AiflowError("зависимости замкнуты в цикл: " + " → ".join(cycle))
+            raise AiflowError(L("зависимости замкнуты в цикл: ", "the dependencies form a cycle: ") + " → ".join(cycle))
         for t in tasks:
             old = store.runs / t["id"]
             if old.exists():  # завершённая задача с тем же id уходит в архив вместе с её отчётами
@@ -421,7 +447,7 @@ def cmd_enqueue(args, root: Path) -> int:
                 arch.parent.mkdir(parents=True, exist_ok=True)
                 os.replace(old, arch)
             store.save_task(t)
-            store.event("enqueued", t["id"], f"{t['id']}: поставлена в очередь"
+            store.event("enqueued", t["id"], L(f"{t['id']}: поставлена в очередь", f"{t['id']}: queued")
                         + (f" ({t['complexity']})" if t.get("complexity") else ""))
         if parent:
             parent["split_into"] = list(dict.fromkeys((parent.get("split_into") or []) + ids))
@@ -430,20 +456,26 @@ def cmd_enqueue(args, root: Path) -> int:
                 parent["title"] = first_title
             parent.setdefault("history", []).append({"at": iso(), "event": "split", "into": ids})
             store.save_task(parent)
-            store.event("split", split_of, f"{split_of}: задача разбита — она остаётся первой частью, "
-                        "остальные части: " + ", ".join(ids))
+            store.event("split", split_of, L(f"{split_of}: задача разбита — она остаётся первой частью, "
+                                             "остальные части: ",
+                                             f"{split_of}: the task is split, it stays the first part; "
+                                             "the other parts: ") + ", ".join(ids))
     finally:
         lock.release()
-    print(f"В очереди{' проекта ' + project if project else ''}: {len(tasks)} — " + ", ".join(ids))
+    print(L(f"В очереди{' проекта ' + project if project else ''}: {len(tasks)} — ",
+            f"Queued{' in the project ' + project if project else ''}: {len(tasks)}: ") + ", ".join(ids))
     for d in dict.fromkeys(resolved):
-        print(f"Зависимость {split_dep(d)[1]} — задача проекта {split_dep(d)[0]}: записана как {d}. Задача начнётся "
-              "после её мержа и публикации")
+        print(L(f"Зависимость {split_dep(d)[1]} — задача проекта {split_dep(d)[0]}: записана как {d}. Задача начнётся "
+                "после её мержа и публикации",
+                f"Dependency {split_dep(d)[1]} is a task of the project {split_dep(d)[0]}: written as {d}. The task starts "
+                "after it is merged and published"))
     if then:
         for i in ids:
             set_after(Store(home_root), then, f"{project}/{i}" if project else i)
-        print(f"{then} ждёт: " + ", ".join(f"{project}/{i}" if project else i for i in ids))
+        print(L(f"{then} ждёт: ", f"{then} waits for: ") + ", ".join(f"{project}/{i}" if project else i for i in ids))
     if not FileLock(store.runs / "monitor.lock").owner():
-        print("Монитор не запущен: в сессии оркестратора выполните /aiflow:resume.")
+        print(L("Монитор не запущен: в сессии оркестратора выполните /aiflow:resume.",
+                "The monitor is not running: run /aiflow:resume in the orchestrator session."))
     return 0
 
 
@@ -451,7 +483,7 @@ def cmd_report(args, root: Path) -> int:
     details = Path(args.details_file).read_text(encoding="utf-8") if args.details_file else ""
     rep = write_report(root, args.id, args.role, args.status, args.pr, args.summary or "", details,
                        getattr(args, "complexity", None))
-    print(f"Отчёт записан: {args.id} {rep['role']} {rep['status']}")
+    print(L("Отчёт записан: ", "Report written: ") + f"{args.id} {rep['role']} {rep['status']}")
     return 0
 
 
@@ -481,7 +513,7 @@ def cmd_status(args, root: Path) -> int:
 def run_tick_now(store: Store, wait: float = 60) -> list[dict]:
     lock = FileLock(store.runs / "tick.lock", stale_minutes=15)
     if not lock.acquire(wait_seconds=wait):
-        raise TickBusy("tick уже выполняется")
+        raise TickBusy(L("tick уже выполняется", "a tick is already running"))
     try:
         return Dispatcher(store).tick()
     finally:
@@ -497,7 +529,8 @@ def queue_or_apply(store: Store, cmd: dict) -> None:
 
 def cmd_pause(args, root: Path) -> int:
     queue_or_apply(Store(root), {"cmd": "pause", "reason": args.reason or ""})
-    print("Пауза поставлена (новые сессии не запускаются, работающие продолжают).")
+    print(L("Пауза поставлена (новые сессии не запускаются, работающие продолжают).",
+            "The queue is paused (new sessions do not start, running ones continue)."))
     return 0
 
 
@@ -508,18 +541,20 @@ def cmd_resume(args, root: Path) -> int:
     held = [r for r in pauses or {} if r in REVIEW_PAUSES]
     queue_or_apply(store, {"cmd": "resume"})
     if kept:
-        print("Очередь всё ещё на паузе, эта команда её не снимает: " + kept_pause_text(kept) + ".")
+        print(L("Очередь всё ещё на паузе, эта команда её не снимает: ",
+                "The queue is still paused, this command does not lift it: ") + kept_pause_text(kept) + ".")
     else:
-        print("Очередь возобновлена." + (" Ревью и мерж ждут: " + kept_pause_text(held) + "." if held else ""))
+        print(L("Очередь возобновлена.", "The queue continues.")
+              + (L(" Ревью и мерж ждут: ", " The review and the merge wait: ") + kept_pause_text(held) + "." if held else ""))
     return 0
 
 
 def cmd_retry(args, root: Path) -> int:
     store = Store(root)
     if not store.task(args.id):
-        raise AiflowError(f"нет задачи {args.id}")
+        raise AiflowError(L(f"нет задачи {args.id}", f"no task {args.id}"))
     queue_or_apply(store, {"cmd": "retry", "id": args.id})
-    print(f"Повтор {args.id} поставлен.")
+    print(L(f"Повтор {args.id} поставлен.", f"Retry of {args.id} is queued."))
     return 0
 
 
@@ -527,30 +562,33 @@ def cancel_tasks(store: Store, ids: list[str], *, close_pr: bool = True, note: s
     """Снять задачи на любой стадии: остановить их сессии, закрыть PR (ветка остаётся),
     освободить очередь ревью. Возвращает предупреждения (что не удалось сделать)."""
     if not store.initialized:
-        raise AiflowError("репозиторий не инициализирован: aiflow init")
+        raise AiflowError(L("репозиторий не инициализирован: aiflow init", "the repository is not set up: aiflow init"))
     ids = list(dict.fromkeys(ids))
     if not ids:
-        raise AiflowError("не указаны задачи")
+        raise AiflowError(L("не указаны задачи", "no tasks given"))
     lock = FileLock(store.runs / "tick.lock", stale_minutes=15)
     if not lock.acquire(wait_seconds=120):
-        raise AiflowError("очередь занята дольше 2 минут, повторите позже")
+        raise AiflowError(L("очередь занята дольше 2 минут, повторите позже", "the queue is busy for more than 2 minutes, try again later"))
     warnings: list[str] = []
     try:
         tasks = {t["id"]: t for t in store.tasks()}
         for tid in ids:
             t = tasks.get(tid)
             if not t:
-                raise AiflowError(f"нет задачи {tid}")
+                raise AiflowError(L(f"нет задачи {tid}", f"no task {tid}"))
             if t.get("state") in TERMINAL:
-                raise AiflowError(f"{tid} уже {'смержена' if t['state'] == 'merged' else 'снята'}")
+                raise AiflowError(L(f"{tid} уже {'смержена' if t['state'] == 'merged' else 'снята'}",
+                                    f"{tid} is already {'merged' if t['state'] == 'merged' else 'cancelled'}"))
             if t.get("launching"):
-                raise AiflowError(f"{tid}: сессия как раз запускается, повторите через минуту")
+                raise AiflowError(L(f"{tid}: сессия как раз запускается, повторите через минуту",
+                                    f"{tid}: its session is starting right now, try again in a minute"))
         for t in tasks.values():
             if t["id"] in ids or t.get("state") in TERMINAL:
                 continue
             blocked = [d for d in t.get("depends_on") or [] if d in ids]
             if blocked:
-                raise AiflowError(f"от {', '.join(blocked)} зависит {t['id']}: снимите её тоже или поставьте заново без зависимости")
+                raise AiflowError(L(f"от {', '.join(blocked)} зависит {t['id']}: снимите её тоже или поставьте заново без зависимости",
+                                    f"{t['id']} depends on {', '.join(blocked)}: cancel it too or queue it again without the dependency"))
         live: dict = {}
         if any(e.get("id") for tid in ids for lst in (tasks[tid].get("sessions") or {}).values() for e in lst):
             claude = Claude(store.root)
@@ -562,24 +600,28 @@ def cancel_tasks(store: Store, ids: list[str], *, close_pr: bool = True, note: s
                     s = live.get(e.get("id")) or {}
                     if s.get("state") in ("working", "blocked"):
                         if not claude.stop(e["id"]):
-                            warnings.append(f"{tid}: не удалось остановить сессию {e['id']}")
+                            warnings.append(L(f"{tid}: не удалось остановить сессию {e['id']}", f"{tid}: could not stop the session {e['id']}"))
             if close_pr and t.get("pr"):
                 gh = GH(store.root)
                 try:
                     state = gh.pr(t["pr"], "state").get("state")
                 except AiflowError as ex:
                     state = None
-                    warnings.append(f"{tid}: не удалось прочитать PR #{t['pr']}: {ex}")
+                    warnings.append(L(f"{tid}: не удалось прочитать PR #{t['pr']}: {ex}", f"{tid}: could not read PR #{t['pr']}: {ex}"))
                 if state == "OPEN":
-                    p = gh.call("pr", "close", str(t["pr"]), "--comment", "Задача снята в aiflow. Ветка оставлена.")
+                    p = gh.call("pr", "close", str(t["pr"]), "--comment",
+                                L("Задача снята в aiflow. Ветка оставлена.", "The task is cancelled in aiflow. The branch is kept."))
                     if p.returncode != 0:
-                        warnings.append(f"{tid}: PR #{t['pr']} не закрыт: {(p.stderr or p.stdout).strip()[:200]}")
+                        warnings.append(L(f"{tid}: PR #{t['pr']} не закрыт: ", f"{tid}: PR #{t['pr']} is not closed: ")
+                                        + (p.stderr or p.stdout).strip()[:200])
             prev = t.get("state")
             t.setdefault("history", []).append({"at": iso(), "from": prev, "to": "cancelled", "note": note})
             t["state"], t["state_at"], t["cleaned"] = "cancelled", iso(), True
             t.pop("retry_requested", None)
             store.save_task(t)
-            store.event("cancelled", tid, f"{tid}: снята" + (f" (была в стадии «{STAGE_LABEL.get(prev, prev)}»)" if prev != "new" else ""))
+            store.event("cancelled", tid, L(f"{tid}: снята", f"{tid}: cancelled")
+                        + (L(f" (была в стадии «{STAGE_LABEL.get(prev, prev)}»)", f" (was in the stage \"{STAGE_LABEL.get(prev, prev)}\")")
+                           if prev != "new" else ""))
         q = store.queue()
         if any(i in ids for i in q.get("review_locks") or []):
             q["review_locks"] = [i for i in q["review_locks"] if i not in ids]
@@ -592,8 +634,8 @@ def cancel_tasks(store: Store, ids: list[str], *, close_pr: bool = True, note: s
 def cmd_cancel(args, root: Path) -> int:
     warnings = cancel_tasks(Store(root), args.ids, close_pr=not args.keep_pr)
     for w in warnings:
-        print("Внимание: " + w)
-    print("Сняты: " + ", ".join(dict.fromkeys(args.ids)))
+        print(L("Внимание: ", "Warning: ") + w)
+    print(L("Сняты: ", "Cancelled: ") + ", ".join(dict.fromkeys(args.ids)))
     return 0
 
 
@@ -607,32 +649,34 @@ def allow_paths(store: Store, tid: str, paths: list[str]) -> list[str]:
         if not g:
             continue
         if len(g) > 200 or g.startswith("/") or re.match(r"^[A-Za-z]:", g) or ".." in g.split("/"):
-            raise AiflowError(f"некорректный путь: {raw} (нужен glob относительно корня репозитория)")
+            raise AiflowError(L(f"некорректный путь: {raw} (нужен glob относительно корня репозитория)",
+                                f"bad path: {raw} (a glob relative to the repository root is needed)"))
         if g in ("**", "*", "**/*"):
-            raise AiflowError("разрешать все пути разом нельзя — укажите конкретную папку или файлы")
+            raise AiflowError(L("разрешать все пути разом нельзя — укажите конкретную папку или файлы",
+                                "all paths at once cannot be allowed: give a folder or files"))
         clean.append(g)
     if not clean or len(clean) > 20:
-        raise AiflowError("укажите от 1 до 20 путей")
+        raise AiflowError(L("укажите от 1 до 20 путей", "give 1 to 20 paths"))
     lock = FileLock(store.runs / "tick.lock", stale_minutes=15)
     if not lock.acquire(wait_seconds=120):
-        raise AiflowError("очередь занята дольше 2 минут, повторите позже")
+        raise AiflowError(L("очередь занята дольше 2 минут, повторите позже", "the queue is busy for more than 2 minutes, try again later"))
     try:
         t = store.task(tid)
         if not t:
-            raise AiflowError(f"нет задачи {tid}")
+            raise AiflowError(L(f"нет задачи {tid}", f"no task {tid}"))
         if t.get("state") in TERMINAL:
-            raise AiflowError(f"задача {tid} уже завершена")
+            raise AiflowError(L(f"задача {tid} уже завершена", f"task {tid} is already finished"))
         allowed = t.setdefault("allowed_protected_paths", [])
         added = [g for g in clean if g not in allowed]
         allowed.extend(added)
         t.pop("path_asked", None)
         t.pop("path_request", None)
         t.setdefault("history", []).append({"at": iso(), "from": t.get("state"), "to": t.get("state"),
-                                            "note": "разрешены защищённые пути: " + ", ".join(clean)})
+                                            "note": L("разрешены защищённые пути: ", "protected paths allowed: ") + ", ".join(clean)})
         if t.get("state") == "needs_human":
             t["retry_note"] = "человек разрешил защищённые пути: " + ", ".join(allowed)
         store.save_task(t)
-        store.event("config", tid, f"{tid}: разрешены защищённые пути — " + ", ".join(clean))
+        store.event("config", tid, L(f"{tid}: разрешены защищённые пути — ", f"{tid}: protected paths allowed: ") + ", ".join(clean))
         needs_retry = t.get("state") == "needs_human"
     finally:
         lock.release()
@@ -645,9 +689,10 @@ def allow_paths(store: Store, tid: str, paths: list[str]) -> list[str]:
 
 def cmd_after(args, root: Path) -> int:
     set_after(Store(root), args.id, args.dep, remove=args.remove)
-    print(f"{args.id}: больше не ждёт {args.dep}" if args.remove else
-          f"{args.id} начнётся после {args.dep}"
-          + (" (после мержа и публикации)" if split_dep(args.dep)[0] else " (после мержа)"))
+    print(L(f"{args.id}: больше не ждёт {args.dep}", f"{args.id}: no longer waits for {args.dep}") if args.remove else
+          L(f"{args.id} начнётся после {args.dep}", f"{args.id} starts after {args.dep}")
+          + (L(" (после мержа и публикации)", " (after it is merged and published)") if split_dep(args.dep)[0]
+             else L(" (после мержа)", " (after it is merged)")))
     return 0
 
 
@@ -655,8 +700,8 @@ def cmd_allow_path(args, root: Path) -> int:
     store = Store(root)
     allow_paths(store, args.id, args.paths)
     t = store.task(args.id) or {}
-    print(f"{args.id}: разрешены {', '.join(t.get('allowed_protected_paths') or [])}"
-          + (" — задача продолжит работу." if t.get("state") != "needs_human" or t.get("retry_requested") else ""))
+    print(L(f"{args.id}: разрешены ", f"{args.id}: allowed: ") + ", ".join(t.get('allowed_protected_paths') or [])
+          + (L(" — задача продолжит работу.", ". The task continues.") if t.get("state") != "needs_human" or t.get("retry_requested") else ""))
     return 0
 
 
@@ -664,20 +709,24 @@ def cmd_amend(args, root: Path) -> int:
     store = Store(root)
     t = store.task(args.id)
     if not t:
-        raise AiflowError(f"задача {args.id} не найдена")
+        raise AiflowError(L(f"задача {args.id} не найдена", f"task {args.id} is not found"))
     if t.get("state") in TERMINAL:
-        raise AiflowError(f"задача {args.id} уже завершена ({STAGE_LABEL.get(t['state'], t['state'])}) — поставьте новую")
+        raise AiflowError(L(f"задача {args.id} уже завершена ({STAGE_LABEL.get(t['state'], t['state'])}) — поставьте новую",
+                            f"task {args.id} is already finished ({STAGE_LABEL.get(t['state'], t['state'])}): queue a new one"))
     if args.file:
         text = sys.stdin.read() if args.file == "-" else Path(args.file).read_text(encoding="utf-8")
     else:
         text = " ".join(args.text or [])
     if not text.strip():
-        raise AiflowError("пустое дополнение: передайте текст аргументом или --file")
+        raise AiflowError(L("пустое дополнение: передайте текст аргументом или --file",
+                            "empty amendment: give the text as an argument or with --file"))
     queue_or_apply(store, {"cmd": "amend", "id": args.id, "text": text, "source": "cli"})
-    print(f"{args.id}: дополнение принято — его получит "
-          + ("сессия вопроса или обсуждения" if t.get("state") in ("discussing", "answered") else
-             "планировщик" if t.get("state") in ("new", "planning", "plan_check", "plan_review") and not t.get("plan_approved")
-             else "исполнитель") + ".")
+    who = ("talk" if t.get("state") in ("discussing", "answered") else
+           "planner" if t.get("state") in ("new", "planning", "plan_check", "plan_review") and not t.get("plan_approved")
+           else "worker")
+    print(L(f"{args.id}: дополнение принято — его получит ", f"{args.id}: the amendment is accepted; it goes to the ")
+          + {"talk": L("сессия вопроса или обсуждения", "question or discussion session"),
+             "planner": L("планировщик", "planner"), "worker": L("исполнитель", "worker")}[who] + ".")
     return 0
 
 
@@ -686,16 +735,17 @@ def set_models(store: Store, tid: str, changes: dict) -> tuple[dict, list[str]]:
     Действует на сессии, которые ещё не запущены. → (итоговые настройки, предупреждения)."""
     clean = {f: check_model_field(f, v) for f, v in changes.items() if f in MODEL_FIELDS}
     if not clean:
-        raise AiflowError("укажите, что менять: --planner, --planner-effort, --worker или --worker-effort")
+        raise AiflowError(L("укажите, что менять: --planner, --planner-effort, --worker или --worker-effort",
+                            "say what to change: --planner, --planner-effort, --worker or --worker-effort"))
     lock = FileLock(store.runs / "tick.lock", stale_minutes=15)
     if not lock.acquire(wait_seconds=120):
-        raise AiflowError("очередь занята дольше 2 минут, повторите позже")
+        raise AiflowError(L("очередь занята дольше 2 минут, повторите позже", "the queue is busy for more than 2 minutes, try again later"))
     try:
         t = store.task(tid)
         if not t:
-            raise AiflowError(f"нет задачи {tid}")
+            raise AiflowError(L(f"нет задачи {tid}", f"no task {tid}"))
         if t.get("state") in TERMINAL:
-            raise AiflowError(f"задача {tid} уже завершена")
+            raise AiflowError(L(f"задача {tid} уже завершена", f"task {tid} is already finished"))
         notes = []
         started = {role: bool((t.get("sessions") or {}).get(role)) for role in ("planner", "worker")}
         for field, value in clean.items():
@@ -705,12 +755,14 @@ def set_models(store: Store, tid: str, changes: dict) -> tuple[dict, list[str]]:
             else:
                 t[field] = value
             if started[role] and not (role == "planner" and t.get("state") == "new"):
-                who = "планировщик" if role == "planner" else "исполнитель"
-                notes.append(f"{who} этой задачи уже запущен: новая настройка подействует только на следующую его сессию")
+                who = (L("планировщик", "planner") if role == "planner" else L("исполнитель", "worker"))
+                notes.append(L(f"{who} этой задачи уже запущен: новая настройка подействует только на следующую его сессию",
+                               f"the {who} of this task is already running: the new setting works only for its next session"))
         t.setdefault("history", []).append({"at": iso(), "from": t.get("state"), "to": t.get("state"),
-                                            "note": "модели: " + ", ".join(f"{f}={v or 'по умолчанию'}" for f, v in clean.items())})
+                                            "note": L("модели: ", "models: ") + ", ".join(
+                                                f"{f}={v or L('по умолчанию', 'default')}" for f, v in clean.items())})
         store.save_task(t)
-        store.event("config", tid, f"{tid}: " + ", ".join(f"{f} = {v or 'по умолчанию'}" for f, v in clean.items()))
+        store.event("config", tid, f"{tid}: " + ", ".join(f"{f} = {v or L('по умолчанию', 'default')}" for f, v in clean.items()))
         return {f: t.get(f) for f in MODEL_FIELDS}, list(dict.fromkeys(notes))
     finally:
         lock.release()
@@ -720,10 +772,11 @@ def cmd_model(args, root: Path) -> int:
     changes = {f: v for f, v in (("planner_model", args.planner), ("planner_effort", args.planner_effort),
                                  ("worker_model", args.worker), ("worker_effort", args.worker_effort)) if v is not None}
     now_set, notes = set_models(Store(root), args.id, changes)
-    shown = ", ".join(f"{f} = {v}" for f, v in now_set.items() if v) or "всё по настройкам проекта"
+    shown = ", ".join(f"{f} = {v}" for f, v in now_set.items() if v) or L("всё по настройкам проекта",
+                                                                          "all from the project settings")
     print(f"{args.id}: {shown}")
     for n in notes:
-        print("Внимание: " + n)
+        print(L("Внимание: ", "Warning: ") + n)
     return 0
 
 
@@ -732,16 +785,21 @@ def approve_plan(store: Store, tid: str, gh=None) -> int:
     не одобряется: метку очередь всё равно сняла бы, а так человек сразу видит, на что ответить."""
     t = store.task(tid)
     if not t or not t.get("pr"):
-        raise AiflowError(f"у задачи {tid} нет PR с планом")
+        raise AiflowError(L(f"у задачи {tid} нет PR с планом", f"task {tid} has no PR with a plan"))
     waits = unplanned_amendments(t)
     if waits:
-        raise AiflowError(f"план нельзя одобрить: в нём ещё нет вашего дополнения {amendment_numbers(waits)} — "
-                          "планировщик вносит его. Одобрите, когда придёт сообщение, что план готов")
+        raise AiflowError(L(f"план нельзя одобрить: в нём ещё нет вашего дополнения {amendment_numbers(waits)} — "
+                            "планировщик вносит его. Одобрите, когда придёт сообщение, что план готов",
+                            f"the plan cannot be approved: it does not have your amendment {amendment_numbers(waits)} yet, "
+                            "the planner is adding it. Approve it when the message comes that the plan is ready"))
     gh = gh or GH(store.root)
     qs = plan_questions(gh.pr(t["pr"], "body").get("body"))
     if qs:
-        raise AiflowError("план нельзя одобрить: у планировщика есть вопросы без ответа. Ответьте в PR #"
-                          f"{t['pr']} или в чате задачи (можно «реши сам»), и одобрите, когда он внесёт ответы в план:\n"
+        raise AiflowError(L("план нельзя одобрить: у планировщика есть вопросы без ответа. Ответьте в PR #"
+                            f"{t['pr']} или в чате задачи (можно «реши сам»), и одобрите, когда он внесёт ответы в план:\n",
+                            "the plan cannot be approved: the planner has questions without an answer. Answer in PR #"
+                            f"{t['pr']} or in the task chat (\"decide yourself\" is fine), and approve the plan when the "
+                            "planner adds the answers to it:\n")
                           + "\n".join(f"  {i}. {q}" for i, q in enumerate(qs, 1)))
     gh.add_label(t["pr"], store.config()["labels"]["approved"])
     return int(t["pr"])
@@ -749,7 +807,7 @@ def approve_plan(store: Store, tid: str, gh=None) -> int:
 
 def cmd_approve(args, root: Path) -> int:
     pr = approve_plan(Store(root), args.id)
-    print(f"План {args.id} одобрен (PR #{pr}).")
+    print(L(f"План {args.id} одобрен (PR #{pr}).", f"Plan {args.id} is approved (PR #{pr})."))
     return 0
 
 
@@ -759,8 +817,8 @@ def cmd_reply(args, root: Path) -> int:
              f"repos/{gh_repo(Path.cwd())}/pulls/{args.pr}/comments/{args.comment_id}/replies",
              "-f", f"body={body}"], cwd=Path.cwd(), timeout=60)
     if p.returncode != 0:
-        raise AiflowError("ответ в тред не отправлен: " + (p.stderr or p.stdout).strip()[:300])
-    print(f"Ответ отправлен в тред {args.comment_id}.")
+        raise AiflowError(L("ответ в тред не отправлен: ", "the thread reply is not sent: ") + (p.stderr or p.stdout).strip()[:300])
+    print(L(f"Ответ отправлен в тред {args.comment_id}.", f"Reply sent to the thread {args.comment_id}."))
     return 0
 
 
@@ -852,13 +910,13 @@ def toast_actions(panel: dict | None, ev: dict | None) -> list[tuple[str, str]]:
     out = []
     # план с открытыми вопросами не одобряется: кнопка одобрения в уведомлении только обманула бы
     if kind in ("plan_ready", "plan_updated") and panel.get("token") and not (panel.get("questions") or {}).get(tid):
-        out.append(("Одобрить план", link("approve", True)))
+        out.append((L("Одобрить план", "Approve plan"), link("approve", True)))
     if kind == "needs_human" and panel.get("token"):
-        out.append(("Повторить", link("retry", True)))
-    out.append(("Открыть чат", link("open", False)))
+        out.append((L("Повторить", "Retry"), link("retry", True)))
+    out.append((L("Открыть чат", "Open chat"), link("open", False)))
     pr = (panel.get("prs") or {}).get(tid)
     if pr and panel.get("repo_url"):
-        out.append(("Открыть PR", f"{str(panel['repo_url']).rstrip('/')}/pull/{int(pr)}"))
+        out.append((L("Открыть PR", "Open PR"), f"{str(panel['repo_url']).rstrip('/')}/pull/{int(pr)}"))
     return out
 
 
@@ -869,7 +927,8 @@ def desktop_notify(cfg: dict, events: list[dict], project: str | None = None, pa
     title = f"aiflow · {project}" if project else "aiflow"
     important = [ev for ev in events if ev.get("kind") in NOTIFY_KINDS - NO_TOAST_KINDS]
     if len(important) > 3:
-        _toast(title, f"{len(important)} событий, подробности в панели", toast_link(panel))
+        _toast(title, L(f"{len(important)} событий, подробности в панели", f"{len(important)} events, details in the panel"),
+               toast_link(panel))
         return
     for ev in important:
         _toast(title, ev.get("text", ""), toast_link(panel), toast_actions(panel, ev))
@@ -881,7 +940,8 @@ def cmd_run(args, root: Path) -> int:
     import aiflow_service as svc
     store = Store(root)
     if not store.initialized:
-        print("[aiflow] репозиторий не инициализирован: выполните aiflow init", flush=True)
+        print("[aiflow] " + L("репозиторий не инициализирован: выполните aiflow init", "the repository is not set up: run aiflow init"),
+              flush=True)
         return 1
     if args.events:
         return svc.relay_events(store)
@@ -901,18 +961,21 @@ def cmd_up(args, root: Path | None) -> int:
     import aiflow_service as svc
     if root is not None and Store(root).initialized:
         if svc.register(root):
-            print(f"Проект {root.name} добавлен в службу.")
+            print(L(f"Проект {root.name} добавлен в службу.", f"The project {root.name} is added to the service."))
     elif root is not None:
-        print(f"{root.name} не инициализирован (aiflow init) — в службу не добавлен.")
+        print(L(f"{root.name} не инициализирован (aiflow init) — в службу не добавлен.",
+                f"{root.name} is not set up (aiflow init): not added to the service."))
     if args.autostart is not None:
         where = svc.autostart(args.autostart)
-        print(("Автозапуск при входе в систему включён: " if args.autostart else "Автозапуск выключен: ") + where)
+        print((L("Автозапуск при входе в систему включён: ", "Start at sign-in is on: ") if args.autostart
+               else L("Автозапуск выключен: ", "Start at sign-in is off: ")) + where)
     if args.foreground:
         return svc.serve()
     data = svc.ensure()
     url = svc.panel_url(data)
-    print(f"Служба aiflow {data.get('version', '?')} работает (pid {data['pid']}); проектов: {len(svc.projects())}"
-          + (f"; панель: {url}" if url else ""))
+    print(L(f"Служба aiflow {data.get('version', '?')} работает (pid {data['pid']}); проектов: {len(svc.projects())}",
+            f"The aiflow service {data.get('version', '?')} is running (pid {data['pid']}); projects: {len(svc.projects())}")
+          + (L(f"; панель: {url}", f"; panel: {url}") if url else ""))
     if args.open and url:
         svc.open_window(url)
     return 0
@@ -929,33 +992,42 @@ def cmd_app(args, root: Path | None) -> int:
     import webbrowser
     import aiflow_service as svc
     if args.remove:
-        print("Автозапуск выключен: " + svc.autostart(False))
+        print(L("Автозапуск выключен: ", "Start at sign-in is off: ") + svc.autostart(False))
         if os.name == "nt":
             svc.drop_old_shortcut()
             if svc.register_protocol(False):
-                print("Адреса aiflow://… больше не открываются службой.")
-        print("Само приложение удаляется в его окне: меню «…» → «Параметры приложения» → «Удалить», "
-              "либо в параметрах Windows, раздел «Приложения».")
-        print("Служба продолжает работать до aiflow down. Значок рядом с часами: \"tray\": false в "
-              f"{svc.home() / 'config.json'}.")
+                print(L("Адреса aiflow://… больше не открываются службой.",
+                        "aiflow://… addresses are no longer opened by the service."))
+        print(L("Само приложение удаляется в его окне: меню «…» → «Параметры приложения» → «Удалить», "
+                "либо в параметрах Windows, раздел «Приложения».",
+                "To remove the app itself, use its window: menu \"…\" → \"App settings\" → \"Uninstall\", "
+                "or Windows Settings, section \"Apps\"."))
+        print(L("Служба продолжает работать до aiflow down. Значок рядом с часами: \"tray\": false в ",
+                "The service keeps running until aiflow down. To hide the icon near the clock: \"tray\": false in ")
+              + f"{svc.home() / 'config.json'}.")
         return 0
     if root is not None and Store(root).initialized and svc.register(root):
-        print(f"Проект {root.name} добавлен в службу.")
-    print("Автозапуск при входе в систему включён: " + svc.autostart(True))
+        print(L(f"Проект {root.name} добавлен в службу.", f"The project {root.name} is added to the service."))
+    print(L("Автозапуск при входе в систему включён: ", "Start at sign-in is on: ") + svc.autostart(True))
     if os.name == "nt":
         svc.drop_old_shortcut()
     data = svc.ensure()
     url = svc.panel_url(data)
-    print(f"Служба aiflow {data.get('version', '?')} работает (pid {data['pid']})" + (f"; панель: {url}" if url else ""))
+    print(L(f"Служба aiflow {data.get('version', '?')} работает (pid {data['pid']})",
+            f"The aiflow service {data.get('version', '?')} is running (pid {data['pid']})")
+          + (L(f"; панель: {url}", f"; panel: {url}") if url else ""))
     if not url:
         return 0
     if svc.app_installed():
-        print("Приложение aiflow уже установлено" + ("." if args.no_open else ": открываю."))
+        print(L("Приложение aiflow уже установлено", "The aiflow app is already installed")
+              + ("." if args.no_open else L(": открываю.", ": opening it.")))
         if not args.no_open:
             svc.open_window(url)
         return 0
-    print("Установите приложение: в открывшейся панели нажмите «Установить приложение» (Edge или Chrome). "
-          "Оно появится в меню «Пуск» со своим значком и окном.")
+    print(L("Установите приложение: в открывшейся панели нажмите «Установить приложение» (Edge или Chrome). "
+            "Оно появится в меню «Пуск» со своим значком и окном.",
+            "Install the app: in the panel that opens, press \"Install the app\" (Edge or Chrome). "
+            "It appears in the Start menu with its own icon and window."))
     if not args.no_open:
         webbrowser.open(url)  # обычная вкладка: в окне без адресной строки браузер установку не предлагает
     return 0
@@ -964,32 +1036,40 @@ def cmd_app(args, root: Path | None) -> int:
 def cmd_down(args, root: Path | None) -> int:
     import aiflow_service as svc
     if args.no_autostart:
-        print("Автозапуск выключен: " + svc.autostart(False))
+        print(L("Автозапуск выключен: ", "Start at sign-in is off: ") + svc.autostart(False))
     if svc.stop():
-        print("Служба aiflow остановлена. Фоновые сессии Claude продолжают работать; "
-              "продолжить очередь — aiflow up или /aiflow:resume.")
+        print(L("Служба aiflow остановлена. Фоновые сессии Claude продолжают работать; "
+                "продолжить очередь — aiflow up или /aiflow:resume.",
+                "The aiflow service is stopped. Background Claude sessions keep working; "
+                "to continue the queue: aiflow up or /aiflow:resume."))
     else:
-        print("Служба aiflow не запущена.")
+        print(L("Служба aiflow не запущена.", "The aiflow service is not running."))
     return 0
 
 
 def cmd_projects(args, root: Path | None) -> int:
     import aiflow_service as svc
     data = svc.info()
-    print(f"Служба: {'работает, pid ' + str(data['pid']) + ', версия ' + str(data.get('version', '?')) if data else 'не запущена'}"
-          f"; автозапуск: {'включён' if svc.autostart_enabled() else 'выключен'}"
-          + (f"; панель: {svc.panel_url(data)}" if data and svc.panel_url(data) else ""))
+    on = svc.autostart_enabled()
+    if data:
+        state = L(f"работает, pid {data['pid']}, версия {data.get('version', '?')}",
+                  f"running, pid {data['pid']}, version {data.get('version', '?')}")
+    else:
+        state = L("не запущена", "not running")
+    print(L(f"Служба: {state}; автозапуск: {'включён' if on else 'выключен'}",
+            f"Service: {state}; start at sign-in: {'on' if on else 'off'}")
+          + (L(f"; панель: {svc.panel_url(data)}", f"; panel: {svc.panel_url(data)}") if data and svc.panel_url(data) else ""))
     roots = svc.projects()
     if not roots:
-        print("Проектов нет: aiflow up в каталоге проекта.")
+        print(L("Проектов нет: aiflow up в каталоге проекта.", "No projects: run aiflow up in a project folder."))
     for r in roots:
         st = Store(Path(r))
         if not st.initialized:
-            note = "нет .aiflow/config.json"
+            note = L("нет .aiflow/config.json", "no .aiflow/config.json")
         else:
             tasks = st.tasks()
             live = sum(1 for t in tasks if t.get("state") not in TERMINAL)
-            note = f"задач в работе: {live}" + (", пауза" if st.queue().get("paused") else "")
+            note = L(f"задач в работе: {live}", f"tasks in work: {live}") + (L(", пауза", ", paused") if st.queue().get("paused") else "")
         print(f"  {Path(r).name:<24} {note:<28} {r}")
     return 0
 
@@ -998,8 +1078,9 @@ def cmd_forget(args, root: Path | None) -> int:
     import aiflow_service as svc
     target = Path(args.path).resolve() if args.path else root
     if target is None:
-        raise AiflowError("укажите путь проекта или запустите внутри него")
-    print(f"{target.name} убран из службы." if svc.forget(target) else f"{target} не был в службе.")
+        raise AiflowError(L("укажите путь проекта или запустите внутри него", "give the project path or run it inside the project"))
+    print(L(f"{target.name} убран из службы.", f"{target.name} is removed from the service.") if svc.forget(target)
+          else L(f"{target} не был в службе.", f"{target} was not in the service."))
     return 0
 
 
@@ -1041,9 +1122,10 @@ def cmd_chat(args, root: Path) -> int:
     сам Claude Code переименовывает вкладку по теме разговора («aiflow resume»), здесь это отключено."""
     store = Store(root)
     if not store.initialized:
-        raise AiflowError("репозиторий не инициализирован: aiflow init")
+        raise AiflowError(L("репозиторий не инициализирован: aiflow init", "the repository is not set up: aiflow init"))
     sid, started = open_orchestrator(store)
-    print("Запустил координатора." if started else "Подключаюсь к координатору.", flush=True)
+    print(L("Запустил координатора.", "Started the coordinator.") if started
+          else L("Подключаюсь к координатору.", "Connecting to the coordinator."), flush=True)
     sys.stdout.write(f"]0;{root.name}")  # OSC 0: заголовок вкладки терминала
     sys.stdout.flush()
     env = dict(claude_env(), CLAUDE_CODE_DISABLE_TERMINAL_TITLE="1")
@@ -1054,8 +1136,9 @@ def cmd_ui(args, root: Path) -> int:
     import aiflow_service as svc
     store = Store(root)
     if args.stop:
-        print("Панель остановлена." if stop_ui(store) else
-              "Отдельно запущенной панели нет. Общая панель останавливается вместе со службой: aiflow down.")
+        print(L("Панель остановлена.", "The panel is stopped.") if stop_ui(store) else
+              L("Отдельно запущенной панели нет. Общая панель останавливается вместе со службой: aiflow down.",
+                "No separately started panel. The shared panel stops with the service: aiflow down."))
         return 0
     if not args.port and (args.detach or svc.info()):
         if store.initialized:
@@ -1063,19 +1146,21 @@ def cmd_ui(args, root: Path) -> int:
         data = svc.ensure()
         url = svc.panel_url(data)
         if not url:
-            raise AiflowError("панель службы недоступна: " + (data.get("panel_error")
-                              or "выключена (ui_port: 0 в ~/.aiflow/config.json)"))
+            raise AiflowError(L("панель службы недоступна: ", "the service panel is not available: ")
+                              + (data.get("panel_error")
+                                 or L("выключена (ui_port: 0 в ~/.aiflow/config.json)", "turned off (ui_port: 0 in ~/.aiflow/config.json)")))
         where = svc.open_window(url) if args.open else ""
-        print(f"Панель aiflow: {url}" + (f" (открыта: {where})" if where else ""))
+        print(L("Панель aiflow: ", "aiflow panel: ") + url + (L(f" (открыта: {where})", f" (opened: {where})") if where else ""))
         return 0
     # отдельная панель только этого проекта на переднем плане (служба не запущена)
     port = args.port or int(store.config().get("ui_port") or 8765)
     if _port_busy(port):
-        raise AiflowError(f"порт {port} занят")
+        raise AiflowError(L(f"порт {port} занят", f"port {port} is busy"))
     from aiflow_ui import start_server
     srv, url = start_server(lambda: [store], port, threading.Event())
     write_json(store.runs / "ui.pid", {"pid": os.getpid(), "port": port, "at": iso()})
-    print(f"Панель aiflow: {url}  (остановить: Ctrl+C или aiflow ui --stop)", flush=True)
+    print(L(f"Панель aiflow: {url}  (остановить: Ctrl+C или aiflow ui --stop)",
+            f"aiflow panel: {url}  (to stop: Ctrl+C or aiflow ui --stop)"), flush=True)
     if args.open:
         svc.open_window(url)
     try:
@@ -1094,19 +1179,20 @@ def cmd_stop(args, root: Path) -> int:
     store = Store(root)
     stopped = []
     if svc.stop():
-        stopped.append("служба (все проекты)")
+        stopped.append(L("служба (все проекты)", "service (all projects)"))
     pid = FileLock(store.runs / "monitor.lock").owner()
     if pid and _kill(pid):  # монитор сессии старой версии
         (store.runs / "monitor.lock").unlink(missing_ok=True)
-        stopped.append("монитор")
+        stopped.append(L("монитор", "monitor"))
     if stop_ui(store):
-        stopped.append("панель")
+        stopped.append(L("панель", "panel"))
     if stopped:
-        store.event("stopped", None, "монитор остановлен командой aiflow stop")
-        print("Остановлено: " + ", ".join(stopped) + ". Фоновые сессии Claude продолжают работать; "
-              "очередь продолжит aiflow up или /aiflow:resume.")
+        store.event("stopped", None, L("монитор остановлен командой aiflow stop", "the monitor is stopped by aiflow stop"))
+        print(L("Остановлено: ", "Stopped: ") + ", ".join(stopped)
+              + L(". Фоновые сессии Claude продолжают работать; очередь продолжит aiflow up или /aiflow:resume.",
+                  ". Background Claude sessions keep working; aiflow up or /aiflow:resume continues the queue."))
     else:
-        print("Служба и панель не запущены.")
+        print(L("Служба и панель не запущены.", "The service and the panel are not running."))
     return 0
 
 
@@ -1124,15 +1210,15 @@ def cmd_statusline(args, root: Path | None) -> int:
     queued = sum(1 for t in tasks if t.get("state") in ("new", "approved", "ready"))
     parts = []
     if working:
-        parts.append(f"{working} в работе")
+        parts.append(L(f"{working} в работе", f"{working} in work"))
     if queued:
-        parts.append(f"{queued} в очереди")
+        parts.append(L(f"{queued} в очереди", f"{queued} queued"))
     if waiting:
-        parts.append(f"{waiting} ждут вас")
+        parts.append(L(f"{waiting} ждут вас", f"{waiting} wait for you"))
     if q.get("paused"):
-        parts.append("пауза")
+        parts.append(L("пауза", "paused"))
     if not FileLock(store.runs / "monitor.lock").owner() and any(t.get("state") not in TERMINAL for t in tasks):
-        parts.append("монитор остановлен")
+        parts.append(L("монитор остановлен", "monitor stopped"))
     if parts:
         print("aiflow: " + ", ".join(parts))
     return 0
@@ -1168,7 +1254,7 @@ def cmd_setup_worktree(args, root: Path) -> int:
             break
     result["at"] = iso()
     write_json(store.runs / args.id / "setup.json", result)
-    print(f"{iso()} подготовка рабочей копии: {result['status']}", flush=True)
+    print(f"{iso()} " + L("подготовка рабочей копии: ", "worktree setup: ") + result["status"], flush=True)
     return 0 if result["status"] == "done" else 1
 
 
@@ -1252,7 +1338,8 @@ def cmd_drop_worktree(args, root: Path) -> int:
     def finish(status: str, **more) -> int:
         result.update(status=status, at=iso(), **more)
         write_json(out, result)
-        print(f"{iso()} рабочая копия {args.id}: {status}" + (f" — {more.get('error')}" if more.get("error") else ""),
+        print(f"{iso()} " + L(f"рабочая копия {args.id}: {status}", f"worktree {args.id}: {status}")
+              + (f" — {more.get('error')}" if more.get("error") else ""),
               flush=True)
         return 0 if status == "done" else 1
 
@@ -1263,7 +1350,7 @@ def cmd_drop_worktree(args, root: Path) -> int:
         return finish("failed", error=str(e))
     # удаляется только папка этой задачи в .claude/worktrees — никогда не сам репозиторий и не что-то рядом
     if real.parent != home or real.name != args.id:
-        return finish("failed", error=f"{path} — не рабочая копия задачи {args.id}")
+        return finish("failed", error=L(f"{path} — не рабочая копия задачи {args.id}", f"{path} is not the worktree of the task {args.id}"))
     if not real.is_dir():
         subprocess.run(["git", "worktree", "prune"], cwd=root, capture_output=True, **NO_WINDOW)
         return finish("done", freed=0)
@@ -1276,13 +1363,15 @@ def cmd_drop_worktree(args, root: Path) -> int:
         if st.returncode != 0:
             return finish("failed", error="git status: " + (st.stderr or st.stdout).strip()[:300])
         if st.stdout.strip():
-            msg = f"aiflow: {args.id} — незакоммиченное из рабочей копии перед её удалением"
+            msg = L(f"aiflow: {args.id} — незакоммиченное из рабочей копии перед её удалением",
+                    f"aiflow: {args.id}: uncommitted changes from the worktree before it was removed")
             sp = subprocess.run(["git", "stash", "push", "--include-untracked", "-m", msg], cwd=real,
                                 capture_output=True, text=True, encoding="utf-8", errors="replace", **NO_WINDOW)
             if sp.returncode != 0:
                 return finish("failed", error="git stash: " + (sp.stderr or sp.stdout).strip()[:300])
             result["stashed"] = msg
-            print(f"{iso()} незакоммиченное сохранено: git stash list → «{msg}»", flush=True)
+            print(f"{iso()} " + L(f"незакоммиченное сохранено: git stash list → «{msg}»",
+                                   f"uncommitted changes saved: git stash list → \"{msg}\""), flush=True)
         result["started"] = True
         write_json(out, {**result, "status": "deleting"})
     else:
@@ -1305,91 +1394,91 @@ def main(argv: list[str] | None = None) -> int:
         sys.stderr.reconfigure(encoding="utf-8")  # type: ignore[attr-defined]
     except Exception:
         pass
-    ap = argparse.ArgumentParser(prog="aiflow", description="Очередь задач для фоновых сессий Claude Code")
+    ap = argparse.ArgumentParser(prog="aiflow", description=L("Очередь задач для фоновых сессий Claude Code", "A task queue for background Claude Code sessions"))
     ap.add_argument("--version", action="version", version=f"aiflow {VERSION}")
     sub = ap.add_subparsers(dest="cmd", required=True)
-    sub.add_parser("init", help="подготовить репозиторий")
-    d = sub.add_parser("doctor", help="проверить среду")
+    sub.add_parser("init", help=L("подготовить репозиторий", "set up the repository"))
+    d = sub.add_parser("doctor", help=L("проверить среду", "check the environment"))
     d.add_argument("--quick", action="store_true")
     d.add_argument("--hook", action="store_true", help=argparse.SUPPRESS)
-    e = sub.add_parser("enqueue", help="поставить задачи в очередь (JSON со stdin)")
+    e = sub.add_parser("enqueue", help=L("поставить задачи в очередь (JSON со stdin)", "queue tasks (JSON on stdin)"))
     e.add_argument("file", nargs="?")
     e.add_argument("--separate", action="store_true",
-                   help="несколько задач за один вызов: пользователь просил раздельно или это отдельные фичи")
-    e.add_argument("--project", help="поставить в другой проект службы (имя папки репозитория)")
-    e.add_argument("--then", metavar="ID", help="задача этого проекта, которая подождёт поставленные")
+                   help=L("несколько задач за один вызов: пользователь просил раздельно или это отдельные фичи", "several tasks in one call: the user asked for separate tasks, or they are separate features"))
+    e.add_argument("--project", help=L("поставить в другой проект службы (имя папки репозитория)", "queue in another project of the service (the repository folder name)"))
+    e.add_argument("--then", metavar="ID", help=L("задача этого проекта, которая подождёт поставленные", "a task of this project that waits for the queued ones"))
     e.add_argument("--split-of", metavar="ID", dest="split_of",
-                   help="поставленные задачи — остальные части задачи ID, которую пользователь решил разбить")
-    e.add_argument("--title", help="с --split-of: новое название задачи ID — того, что осталось в ней как первая часть")
-    af = sub.add_parser("after", help="поставить задачу после другой: id или проект/id")
+                   help=L("поставленные задачи — остальные части задачи ID, которую пользователь решил разбить", "the queued tasks are the other parts of the task ID that the user decided to split"))
+    e.add_argument("--title", help=L("с --split-of: новое название задачи ID — того, что осталось в ней как первая часть", "with --split-of: the new title of the task ID, for what stays in it as the first part"))
+    af = sub.add_parser("after", help=L("поставить задачу после другой: id или проект/id", "make a task wait for another: id or project/id"))
     af.add_argument("id")
     af.add_argument("dep")
-    af.add_argument("--remove", action="store_true", help="убрать зависимость")
-    r = sub.add_parser("report", help="отчёт сессии")
+    af.add_argument("--remove", action="store_true", help=L("убрать зависимость", "remove the dependency"))
+    r = sub.add_parser("report", help=L("отчёт сессии", "session report"))
     r.add_argument("id")
     r.add_argument("--role", required=True, choices=["planner", "worker"])
     r.add_argument("--status", required=True,
                    choices=["plan_ready", "delegate", "self_execute", "started", "answered", "ready_for_review", "done", "approved", "limit_reached", "error", "blocked"])
     r.add_argument("--pr", type=int)
     r.add_argument("--complexity", choices=["trivial", "simple", "complex"],
-                   help="оценка реализации (планировщик): trivial — только с delegate")
+                   help=L("оценка реализации (планировщик): trivial — только с delegate", "implementation estimate (planner): trivial only with delegate"))
     r.add_argument("--summary")
     r.add_argument("--details-file")
-    s = sub.add_parser("status", help="состояние очереди")
+    s = sub.add_parser("status", help=L("состояние очереди", "queue state"))
     s.add_argument("--json", action="store_true")
     s.add_argument("--intake-rules", action="store_true", help=argparse.SUPPRESS)
-    sts = sub.add_parser("stats", help="статистика: причины ухода к человеку, раунды ревью, время по стадиям, цена")
-    sts.add_argument("--days", type=int, default=STATS_DAYS, help="задачи, созданные за столько дней; 0 — за всё время")
+    sts = sub.add_parser("stats", help=L("статистика: причины ухода к человеку, раунды ревью, время по стадиям, цена", "statistics: why tasks went to a human, review rounds, time by stage, cost"))
+    sts.add_argument("--days", type=int, default=STATS_DAYS, help=L("задачи, созданные за столько дней; 0 — за всё время", "tasks created in this many days; 0 for all time"))
     sts.add_argument("--json", action="store_true")
-    sub.add_parser("tick", help="один проход")
-    rn = sub.add_parser("run", help="монитор плагина: поднять службу и пересказывать события проекта")
+    sub.add_parser("tick", help=L("один проход", "one pass"))
+    rn = sub.add_parser("run", help=L("монитор плагина: поднять службу и пересказывать события проекта", "plugin monitor: start the service and relay the project events"))
     rn.add_argument("--events", action="store_true")
     rn.add_argument("--detach", action="store_true", help=argparse.SUPPRESS)  # совместимость: служба всегда отдельно
     sv = sub.add_parser("service", help=argparse.SUPPRESS)
     sv.add_argument("--spawn", action="store_true")
-    up = sub.add_parser("up", help="запустить службу (все проекты и панель), добавить в неё текущий проект")
-    up.add_argument("--open", action="store_true", help="открыть панель")
-    up.add_argument("--foreground", action="store_true", help="служба в этом терминале")
-    up.add_argument("--autostart", action="store_true", default=None, help="запускать службу при входе в систему")
-    up.add_argument("--no-autostart", dest="autostart", action="store_false", help="выключить автозапуск")
+    up = sub.add_parser("up", help=L("запустить службу (все проекты и панель), добавить в неё текущий проект", "start the service (all projects and the panel), add the current project to it"))
+    up.add_argument("--open", action="store_true", help=L("открыть панель", "open the panel"))
+    up.add_argument("--foreground", action="store_true", help=L("служба в этом терминале", "run the service in this terminal"))
+    up.add_argument("--autostart", action="store_true", default=None, help=L("запускать службу при входе в систему", "start the service at sign-in"))
+    up.add_argument("--no-autostart", dest="autostart", action="store_false", help=L("выключить автозапуск", "turn off start at sign-in"))
     url_p = sub.add_parser("url", help=argparse.SUPPRESS)  # адрес aiflow://… из системного уведомления
     url_p.add_argument("url")
-    app_p = sub.add_parser("app", help="aiflow как приложение: автозапуск службы и установка панели приложением (PWA)")
-    app_p.add_argument("--remove", action="store_true", help="выключить автозапуск")
-    app_p.add_argument("--no-open", action="store_true", help="не открывать окно панели")
-    dn = sub.add_parser("down", help="остановить службу")
-    dn.add_argument("--no-autostart", action="store_true", help="и выключить автозапуск")
-    sub.add_parser("projects", help="проекты службы")
-    fg = sub.add_parser("forget", help="убрать проект из службы")
+    app_p = sub.add_parser("app", help=L("aiflow как приложение: автозапуск службы и установка панели приложением (PWA)", "aiflow as an app: start the service at sign-in and install the panel as an app (PWA)"))
+    app_p.add_argument("--remove", action="store_true", help=L("выключить автозапуск", "turn off start at sign-in"))
+    app_p.add_argument("--no-open", action="store_true", help=L("не открывать окно панели", "do not open the panel window"))
+    dn = sub.add_parser("down", help=L("остановить службу", "stop the service"))
+    dn.add_argument("--no-autostart", action="store_true", help=L("и выключить автозапуск", "and turn off start at sign-in"))
+    sub.add_parser("projects", help=L("проекты службы", "projects of the service"))
+    fg = sub.add_parser("forget", help=L("убрать проект из службы", "remove a project from the service"))
     fg.add_argument("path", nargs="?")
     p = sub.add_parser("pause")
     p.add_argument("reason", nargs="?")
     sub.add_parser("resume")
     rt = sub.add_parser("retry")
     rt.add_argument("id")
-    al = sub.add_parser("allow-path", help="разрешить задаче менять защищённые пути (только человек)")
+    al = sub.add_parser("allow-path", help=L("разрешить задаче менять защищённые пути (только человек)", "allow a task to change protected paths (a human only)"))
     al.add_argument("id")
-    al.add_argument("paths", nargs="+", help="glob относительно корня, например 'src/*/Migrations/**'")
-    am = sub.add_parser("amend", help="дополнить идущую задачу: правку получит её текущая сессия")
+    al.add_argument("paths", nargs="+", help=L("glob относительно корня, например 'src/*/Migrations/**'", "a glob relative to the root, for example 'src/*/Migrations/**'"))
+    am = sub.add_parser("amend", help=L("дополнить идущую задачу: правку получит её текущая сессия", "amend a running task: its current session gets the change"))
     am.add_argument("id")
     am.add_argument("text", nargs="*")
-    am.add_argument("--file", help="файл с текстом дополнения; - — stdin")
-    md = sub.add_parser("model", help="задать задаче модель и effort планировщика и исполнителя")
+    am.add_argument("--file", help=L("файл с текстом дополнения; - — stdin", "file with the amendment text; - for stdin"))
+    md = sub.add_parser("model", help=L("задать задаче модель и effort планировщика и исполнителя", "set the planner and worker model and effort for a task"))
     md.add_argument("id")
-    md.add_argument("--planner", help="модель планировщика: fable, opus, sonnet, haiku или полный id; default — как в проекте")
-    md.add_argument("--planner-effort", help="effort планировщика: " + ", ".join(EFFORTS))
-    md.add_argument("--worker", help="модель исполнителя")
-    md.add_argument("--worker-effort", help="effort исполнителя")
-    cn = sub.add_parser("cancel", help="снять задачи: остановить их сессии и закрыть PR")
+    md.add_argument("--planner", help=L("модель планировщика: fable, opus, sonnet, haiku или полный id; default — как в проекте", "planner model: fable, opus, sonnet, haiku or a full id; default: as in the project"))
+    md.add_argument("--planner-effort", help=L("effort планировщика: ", "planner effort: ") + ", ".join(EFFORTS))
+    md.add_argument("--worker", help=L("модель исполнителя", "worker model"))
+    md.add_argument("--worker-effort", help=L("effort исполнителя", "worker effort"))
+    cn = sub.add_parser("cancel", help=L("снять задачи: остановить их сессии и закрыть PR", "cancel tasks: stop their sessions and close the PRs"))
     cn.add_argument("ids", nargs="+")
-    cn.add_argument("--keep-pr", action="store_true", help="не закрывать PR")
-    apv = sub.add_parser("approve", help="одобрить план (метка plan-approved)")
+    cn.add_argument("--keep-pr", action="store_true", help=L("не закрывать PR", "do not close the PR"))
+    apv = sub.add_parser("approve", help=L("одобрить план (метка plan-approved)", "approve the plan (label plan-approved)"))
     apv.add_argument("id")
-    rp = sub.add_parser("reply", help="ответить в тред ревью")
+    rp = sub.add_parser("reply", help=L("ответить в тред ревью", "reply in a review thread"))
     rp.add_argument("--pr", type=int, required=True)
     rp.add_argument("--comment-id", required=True)
     rp.add_argument("--body-file", required=True)
-    rv = sub.add_parser("review", help="один раунд ревью PR")
+    rv = sub.add_parser("review", help=L("один раунд ревью PR", "one review round of a PR"))
     rv.add_argument("--pr", type=int, required=True)
     sw = sub.add_parser("setup-worktree", help=argparse.SUPPRESS)  # подготовка рабочей копии: запускает очередь
     sw.add_argument("--id", required=True)
@@ -1400,14 +1489,14 @@ def main(argv: list[str] | None = None) -> int:
     rp = sub.add_parser("review-plan", help=argparse.SUPPRESS)  # ревью плана: запускает очередь
     rp.add_argument("--pr", type=int, required=True)
     sub.add_parser("intake-rules", help=argparse.SUPPRESS)
-    sub.add_parser("chat", help="чат с координатором проекта в этом терминале; вкладка названа именем проекта")
-    u = sub.add_parser("ui", help="панель в браузере")
+    sub.add_parser("chat", help=L("чат с координатором проекта в этом терминале; вкладка названа именем проекта", "chat with the project coordinator in this terminal; the tab is named after the project"))
+    u = sub.add_parser("ui", help=L("панель в браузере", "the panel in the browser"))
     u.add_argument("--port", type=int)
     u.add_argument("--open", action="store_true")
     u.add_argument("--detach", action="store_true")
-    u.add_argument("--stop", action="store_true", help="остановить отдельно запущенную панель")
-    sub.add_parser("stop", help="остановить службу и панель (сессии Claude продолжают работать)")
-    sub.add_parser("statusline", help="одна строка для statusLine")
+    u.add_argument("--stop", action="store_true", help=L("остановить отдельно запущенную панель", "stop a separately started panel"))
+    sub.add_parser("stop", help=L("остановить службу и панель (сессии Claude продолжают работать)", "stop the service and the panel (Claude sessions keep working)"))
+    sub.add_parser("statusline", help=L("одна строка для statusLine", "one line for statusLine"))
     args = ap.parse_args(argv)
 
     try:
@@ -1420,7 +1509,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.cmd in rootless:
             return rootless[args.cmd](args, root)
         if root is None:
-            raise AiflowError("запустите aiflow внутри git-репозитория")
+            raise AiflowError(L("запустите aiflow внутри git-репозитория", "run aiflow inside a git repository"))
         handlers = {
             "init": cmd_init, "enqueue": cmd_enqueue, "report": cmd_report, "status": cmd_status, "stats": cmd_stats,
             "tick": cmd_tick, "run": cmd_run, "pause": cmd_pause, "resume": cmd_resume,

@@ -33,7 +33,6 @@ PROJECT_ARG = {"type": "string", "description": "Project name or part of it. Omi
 TOOLS = [
     {
         "name": "aiflow_tasks",
-        "title": "Задачи aiflow",
         "description": ("Show the aiflow task board: tasks of the user's projects with stage, PR, what waits for the "
                         "user, tokens and cost. Use for questions such as \"what is in work\", \"show the tasks of "
                         "project X\". The board is drawn in the chat: do not repeat the list in your reply, add only "
@@ -48,7 +47,6 @@ TOOLS = [
     },
     {
         "name": "aiflow_usage",
-        "title": "Расход токенов aiflow",
         "description": ("Show aiflow token usage and cost: by day and model, by project, and the most expensive "
                         "tasks. The chart is drawn in the chat: do not repeat the numbers in your reply, add only a "
                         "short comment."),
@@ -60,6 +58,15 @@ TOOLS = [
         "_meta": {"ui": {"resourceUri": APP_URI}, "ui/resourceUri": APP_URI},
     },
 ]
+# названия инструментов видит человек (в приложении Claude): они на языке интерфейса, описания — для модели
+TOOL_TITLES = aiflow.LDict({"aiflow_tasks": ("Задачи aiflow", "aiflow tasks"),
+                            "aiflow_usage": ("Расход токенов aiflow", "aiflow token usage")})
+REVIEWER = ("Ревьюер", "Reviewer")  # ревьюеры через opencode: их модели не Claude
+OTHER = ("Другое", "Other")
+
+
+def tools() -> list[dict]:
+    return [{**t, "title": TOOL_TITLES[t["name"]]} for t in TOOLS]
 
 
 # -- данные
@@ -99,7 +106,7 @@ def model_family(model: str) -> str:
     for name in ("opus", "sonnet", "haiku", "fable"):
         if name in m:
             return name.capitalize()
-    return "Ревьюер" if "/" in model else "Другое"
+    return aiflow.L(*REVIEWER) if "/" in model else aiflow.L(*OTHER)
 
 
 def task_row(t: dict) -> dict:
@@ -129,7 +136,8 @@ def tasks_result(args: dict) -> dict:
                   + (f" — waits: {t['needs']}" if t.get("needs") else "") for t in active]
     if not found:
         lines.append("No such project in aiflow." if args.get("project") else "aiflow has no projects yet.")
-    return {"view": "tasks", "scope": scope, "generated": aiflow.iso(), "projects": projects, "text": "\n".join(lines)}
+    return {"view": "tasks", "scope": scope, "lang": aiflow.lang(), "generated": aiflow.iso(), "projects": projects,
+            "text": "\n".join(lines)}
 
 
 def _stamp(ts: str | None) -> float:
@@ -190,16 +198,17 @@ def usage_result(args: dict) -> dict:
                 co_cost += cost
                 co_tokens += int(u.get("input") or 0) + int(u.get("output") or 0) + int(u.get("cache_write") or 0)
         if co_cost or co_tokens:
-            top.append({"id": "координатор", "title": "Чат «Дать задачу»", "project": p.get("name"), "pr_url": None,
+            top.append({"id": aiflow.L("координатор", "coordinator"),
+                        "title": aiflow.L("Чат «Дать задачу»", "“Give a task” chat"), "project": p.get("name"), "pr_url": None,
                         "cost": round(co_cost, 2), "tokens": int(co_tokens)})
         by_project.append({"name": p.get("name"), "cost": round(p_cost + co_cost, 2), "tokens": int(p_tokens + co_tokens)})
     top.sort(key=lambda x: -x["cost"])
-    order = [f for f in ("Opus", "Sonnet", "Haiku", "Fable", "Ревьюер", "Другое") if f in by_model]
+    order = [f for f in ("Opus", "Sonnet", "Haiku", "Fable", aiflow.L(*REVIEWER), aiflow.L(*OTHER)) if f in by_model]
     total = round(sum(m["cost"] for m in by_model.values()), 2)
     lines = [f"aiflow usage for the last {days} days: ${total:.2f} in total."]
     lines += [f"  - {f}: ${by_model[f]['cost']:.2f}, {by_model[f]['tokens']:,} tokens" for f in order]
     lines += [f"  most expensive task: {top[0]['id']} (${top[0]['cost']:.2f})"] if top else []
-    return {"view": "usage", "days": days, "generated": aiflow.iso(), "total": total, "models": order,
+    return {"view": "usage", "days": days, "lang": aiflow.lang(), "generated": aiflow.iso(), "total": total, "models": order,
             "by_day": [{"day": d, **{f: round(by_day[d].get(f, 0.0), 2) for f in order}} for d in sorted(by_day)],
             "by_model": [{**by_model[f], "cost": round(by_model[f]["cost"], 2)} for f in order],
             "by_project": by_project, "top": top[:8], "text": "\n".join(lines)}
@@ -236,7 +245,7 @@ def handle(msg: dict) -> dict | None:
     elif method == "ping":
         result = {}
     elif method == "tools/list":
-        result = {"tools": TOOLS}
+        result = {"tools": tools()}
     elif method == "tools/call":
         result = call_tool(str(params.get("name")), params.get("arguments") or {})
     elif method == "resources/list":

@@ -14,7 +14,7 @@ from pathlib import Path
 from xml.sax.saxutils import escape as xml_escape
 
 import aiflow
-from aiflow import AiflowError, FileLock, Store, iso, pid_alive, read_json, write_json
+from aiflow import AiflowError, FileLock, L, Store, iso, pid_alive, read_json, write_json
 
 DEFAULT_PORT = 8765
 PANEL_RETRY_SECONDS = 30
@@ -58,7 +58,7 @@ def _edit_registry(change) -> bool:
     home().mkdir(parents=True, exist_ok=True)
     lock = FileLock(home() / "projects.lock", stale_minutes=1)
     if not lock.acquire(wait_seconds=10):
-        raise AiflowError("реестр проектов занят, повторите")
+        raise AiflowError(L("реестр проектов занят, повторите", "the project registry is busy, try again"))
     try:
         new = change(_entries())
         if new is None:
@@ -114,6 +114,33 @@ def global_config() -> dict:
     cfg = {"ui_port": DEFAULT_PORT}
     cfg.update(read_json(home() / "config.json", {}) or {})
     return cfg
+
+
+def settle_lang() -> str:
+    """Language for an installation made before the interface had a choice: it was Russian, so it stays
+    Russian. A new installation (no projects yet) gets English. Written once to ~/.aiflow/config.json;
+    the panel setting changes it."""
+    path = home() / "config.json"
+    cfg = read_json(path, {}) or {}
+    if not isinstance(cfg, dict) or cfg.get("lang") in aiflow.LANGS:
+        return aiflow.lang()
+    cfg["lang"] = "ru" if _entries() else "en"
+    try:
+        write_json(path, cfg)
+    except OSError:
+        pass
+    return cfg["lang"]
+
+
+def set_lang(value: str) -> None:
+    """Change the interface language (panel setting)."""
+    if value not in aiflow.LANGS:
+        raise AiflowError(aiflow.L(f"неизвестный язык {value!r}: en или ru", f"unknown language {value!r}: en or ru"))
+    path = home() / "config.json"
+    cfg = read_json(path, {}) or {}
+    cfg["lang"] = value
+    path.parent.mkdir(parents=True, exist_ok=True)
+    write_json(path, cfg)
 
 
 # ---------------------------------------------------------------- процесс службы
@@ -287,7 +314,8 @@ def ensure(wait: float = 20) -> dict:
         if data and data.get("version") and ("port" in data or time.time() >= deadline):
             return data  # port появляется, когда служба закончила старт (поднялась панель или нет)
         if time.time() >= deadline:
-            raise AiflowError(f"служба aiflow не запустилась, см. {home() / 'service.log'}")
+            raise AiflowError(L(f"служба aiflow не запустилась, см. {home() / 'service.log'}",
+                                f"the aiflow service did not start, see {home() / 'service.log'}"))
         time.sleep(0.2)
 
 
@@ -315,7 +343,8 @@ class _Panel:
             self.srv, _ = start_server(lambda: [Store(Path(r)) for r in projects()], self.port, self.wake, service=True)
             self.error = ""
         except OSError as e:
-            self.error = f"порт {self.port} занят ({e.strerror or e}); повтор через {PANEL_RETRY_SECONDS} с"
+            self.error = L(f"порт {self.port} занят ({e.strerror or e}); повтор через {PANEL_RETRY_SECONDS} с",
+                           f"port {self.port} is busy ({e.strerror or e}); retry in {PANEL_RETRY_SECONDS} s")
 
     def shutdown(self) -> None:
         if self.srv:
@@ -359,8 +388,10 @@ def _tick_project(root: str, held: dict, next_at: dict, errors: dict, warned: se
             other = _foreign_monitor(store)
             if other and k not in warned:
                 warned.add(k)
-                store.event("error", None, f"проект ведёт монитор сессии старой версии (pid {other}), "
-                                           "служба его не трогает: aiflow stop в каталоге проекта или перезапустите ту сессию")
+                store.event("error", None, L(f"проект ведёт монитор сессии старой версии (pid {other}), "
+                                             "служба его не трогает: aiflow stop в каталоге проекта или перезапустите ту сессию",
+                                             f"the project is run by a session monitor of an older version (pid {other}); "
+                                             "the service leaves it alone: run aiflow stop in the project folder or restart that session"))
             return
         held[k] = lk
         warned.discard(k)
@@ -375,7 +406,8 @@ def _tick_project(root: str, held: dict, next_at: dict, errors: dict, warned: se
     except aiflow.TickBusy:
         pass  # проход уже идёт (aiflow tick вручную) — в следующий раз
     except Exception as e:  # ошибка проекта не должна останавливать службу и другие проекты
-        text = f"сбой тика: {e}" if isinstance(e, AiflowError) else f"сбой тика: {e!r}"
+        reason = str(e) if isinstance(e, AiflowError) else repr(e)
+        text = L(f"сбой тика: {reason}", f"queue pass failed: {reason}")
         if errors.get(k) != text:  # одну и ту же ошибку пишем один раз, пока не сменится
             errors[k] = text
             try:
@@ -394,6 +426,7 @@ def _tick_project(root: str, held: dict, next_at: dict, errors: dict, warned: se
 def serve() -> int:
     """Цикл службы: проходы по всем проектам реестра и общая панель."""
     home().mkdir(parents=True, exist_ok=True)
+    settle_lang()
     lock = _lock()
     if not lock.acquire(extra={"version": aiflow.VERSION}):
         other = lock.data() or {}
@@ -477,11 +510,13 @@ def _migrate_config(root) -> None:
         st = Store(Path(root))
         added = st.migrate_config()
         if added:
-            st.event("config", None, f"aiflow {aiflow.VERSION}: в .aiflow/config.json добавлены настройки "
-                                     + ", ".join(added))
+            st.event("config", None, L(f"aiflow {aiflow.VERSION}: в .aiflow/config.json добавлены настройки ",
+                                       f"aiflow {aiflow.VERSION}: new settings added to .aiflow/config.json: ")
+                     + ", ".join(added))
             print(f"{iso()} {Path(root).name}: в .aiflow/config.json добавлено {', '.join(added)}", flush=True)
         for text in st.new_advice().values():
-            st.event("config", None, "настройка из прежней версии — " + text + ". Поменять: .aiflow/config.json")
+            st.event("config", None, L("настройка из прежней версии — " + text + ". Поменять: .aiflow/config.json",
+                                       "a setting from an earlier version: " + text + ". To change it: .aiflow/config.json"))
     except Exception as e:
         print(f"{iso()} {Path(root).name}: не удалось обновить .aiflow/config.json: {e}", flush=True)
 
@@ -512,8 +547,10 @@ def relay_events(store: Store) -> int:
         return 1
     if aiflow.notify_status(store.config()):
         url = panel_url(data)
-        note = f"; панель: {url}" if url else (f"; панель недоступна: {data['panel_error']}" if data.get("panel_error") else "")
-        print(f"[aiflow] монитор запущен{note}", flush=True)
+        note = L(f"; панель: {url}", f"; panel: {url}") if url else (
+            L(f"; панель недоступна: {data['panel_error']}", f"; panel unavailable: {data['panel_error']}")
+            if data.get("panel_error") else "")
+        print(L(f"[aiflow] монитор запущен{note}", f"[aiflow] monitor started{note}"), flush=True)
     checked = time.time()
     while True:
         time.sleep(2)
@@ -530,7 +567,8 @@ def relay_events(store: Store) -> int:
         if not info():
             if stopped_by_user():
                 if aiflow.notify_status(store.config()):
-                    print("[aiflow] служба остановлена командой aiflow down; продолжить — aiflow up или /aiflow:resume",
+                    print(L("[aiflow] служба остановлена командой aiflow down; продолжить — aiflow up или /aiflow:resume",
+                            "[aiflow] the service was stopped with aiflow down; to go on: aiflow up or /aiflow:resume"),
                           flush=True)
                 return 0
             time.sleep(3)  # служба могла как раз перезапускаться с новой версией
@@ -539,7 +577,7 @@ def relay_events(store: Store) -> int:
                     ensure()
                 except AiflowError as e:
                     if aiflow.notify_status(store.config()):
-                        print(f"[aiflow] монитор остановился: {e}", flush=True)
+                        print(L(f"[aiflow] монитор остановился: {e}", f"[aiflow] monitor stopped: {e}"), flush=True)
                     return 1
         if not events.is_file():
             continue
@@ -597,7 +635,7 @@ def open_window(url: str) -> str:
     if app:
         try:
             os.startfile(str(app))  # noqa: S606 — ярлык из меню «Пуск» пользователя
-            return "приложение aiflow"
+            return L("приложение aiflow", "the aiflow app")
         except OSError:
             pass
     b = _browser()
@@ -606,12 +644,12 @@ def open_window(url: str) -> str:
             kw = {"creationflags": subprocess.DETACHED_PROCESS} if os.name == "nt" else {"start_new_session": True}
             subprocess.Popen([*b, f"--app={url}", "--window-size=1320,900"], stdin=subprocess.DEVNULL,
                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **kw)
-            return "окно приложения"
+            return L("окно приложения", "an app window")
         except OSError:
             pass
     import webbrowser
     webbrowser.open(url)
-    return "браузер"
+    return L("браузер", "the browser")
 
 
 LAUNCHER = '''"""Автозапуск службы aiflow: самая новая версия плагина из того же маркетплейса."""
@@ -720,14 +758,15 @@ def panel_action(base: str, action: str, tid: str, project: str) -> tuple[bool, 
             data = json.loads(e.read() or b"{}")
         except ValueError:
             data = {}
-        return False, str(data.get("error") or f"панель ответила {e.code}")
+        return False, str(data.get("error") or L(f"панель ответила {e.code}", f"the panel answered {e.code}"))
     except (OSError, ValueError) as e:
-        return False, f"панель не отвечает: {e}"
+        return False, L(f"панель не отвечает: {e}", f"the panel does not answer: {e}")
     return (not data.get("error")), str(data.get("error") or "")
 
 
-URL_ACTIONS = {"approve": ("approve", "план одобрен"), "retry": ("retry", "повтор поставлен"),
-               "open": ("open_session", "")}
+# действие панели и итог для уведомления (ru, en); пустой итог — уведомления нет
+URL_ACTIONS = {"approve": ("approve", ("план одобрен", "plan approved")), "retry": ("retry", ("повтор поставлен", "retry queued")),
+               "open": ("open_session", None)}
 
 
 def open_url(url: str) -> int:
@@ -756,14 +795,15 @@ def open_url(url: str) -> int:
     tid = q["id"]
     link = f"{aiflow.APP_SCHEME}://panel"
     if action != "open" and not hmac.compare_digest(q.get("k", "").encode("utf-8"), panel_token().encode("utf-8")):
-        aiflow._toast("aiflow", "Кнопка уведомления устарела — действие не выполнено, сделайте его в панели", link)
+        aiflow._toast("aiflow", L("Кнопка уведомления устарела — действие не выполнено, сделайте его в панели",
+                                  "This notification button is out of date: nothing was done, do it in the panel"), link)
         return 1
     ok, error = panel_action(base, name, tid, q.get("project", ""))
     if not ok:
-        aiflow._toast("aiflow", f"{tid}: не получилось — {error}", link)
+        aiflow._toast("aiflow", L(f"{tid}: не получилось — {error}", f"{tid}: failed: {error}"), link)
         return 1
     if done:
-        aiflow._toast("aiflow", f"{tid}: {done}", link)
+        aiflow._toast("aiflow", f"{tid}: {L(*done)}", link)
     return 0
 
 

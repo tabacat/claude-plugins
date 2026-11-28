@@ -1,87 +1,99 @@
 # aiflow
 
-Плагин Claude Code: вы пишете задачи одним сообщением, дальше они сами идут по конвейеру
-в фоновых сессиях.
+A Claude Code plugin: you write tasks in one message, and they go through the pipeline by
+themselves in background sessions.
 
 ```
-задача → план (черновой PR) → ваше одобрение → реализация → AI-ревью → мерж в основную ветку
+task → plan (draft PR) → your approval → implementation → AI review → merge into the main branch
 ```
 
-Очередь, порядок ревью, перезапуски и мерж ведёт программа `aiflow`, а не модель. От вас нужны
-два действия: одобрить план и ответить, если задача упёрлась.
+The queue, the review order, restarts and merges are run by the `aiflow` program, not by a model.
+You do two things: approve plans and answer when a task is stuck.
 
-![Панель aiflow: что ждёт вас и доска задач по стадиям](docs/img/panel.png)
+![aiflow panel: what waits for you and the task board by stage](docs/img/panel.png)
 
-<sub>Все скриншоты — на выдуманном проекте `shop-api`.</sub>
+<sub>All screenshots show a made-up project, `shop-api`.</sub>
 
-## Как это работает
+## How it works
 
-1. **Вы даёте задачу** координатору: `/aiflow:intake почини пагинацию и добавь экспорт в CSV`.
-   Мелочи из одного сообщения идут одной задачей и одним PR.
-2. **Планировщик** (Opus) читает код и решает: простую задачу делает сам или поручает
-   исполнителю, для сложной пишет короткий план в черновом PR.
-3. **Вы одобряете план** — кнопкой в панели, в уведомлении или меткой `plan-approved` в PR.
-   Обсудить план можно комментарием в PR или прямо в чате планировщика.
-4. **Исполнитель** пишет код и тесты. Модель выбирается по сложности: Haiku, Sonnet или Opus.
-5. **Ревьюер** (DeepSeek через opencode) проверяет PR по плану. Замечания исполнитель правит
-   сам, до пяти раундов.
-6. **Мерж** — автоматически, после одобрения ревьюера и зелёного CI.
+1. **You give a task** to the coordinator: `/aiflow:intake fix the pagination and add CSV export`.
+   Small items from one message go as one task and one PR.
+2. **The planner** (Opus) reads the code and decides: it does a simple task itself or hands it to
+   the worker; for a complex one it writes a short plan in a draft PR.
+3. **The reviewer checks the plan** before you see it (DeepSeek through opencode): files and
+   functions that do not exist, missed callers, acceptance criteria. The planner answers once.
+4. **You approve the plan**: a button in the panel or in the notification, or the `plan-approved`
+   label on the PR. Discuss the plan in a PR comment or right in the planner's chat.
+5. **The worker** writes the code and the tests. Its model follows the planner's estimate:
+   Haiku, Sonnet or Opus.
+6. **The reviewer** checks the PR against the plan while CI runs. The worker fixes the findings
+   itself, up to five rounds.
+7. **Merge**: automatic, after the reviewer approves and CI is green.
 
-Если что-то требует вас, придёт системное уведомление с кнопками «Одобрить план»,
-«Открыть чат», «Открыть PR», а задача появится в панели в блоке «Ждут вас».
+When something needs you, a desktop notification comes with buttons (“Approve plan”, “Open chat”,
+“Open PR”), and the task appears in the panel under “Waiting for you”.
 
-## В чате Claude
+aiflow also looks after itself: a red main branch gets its failed jobs rerun and then a fix task;
+a session that hit the usage limit continues when the limit resets; the worktree of a finished
+task is removed after an hour.
 
-В приложении Claude доску задач и расход токенов можно попросить прямо в чате:
-«покажи задачи aiflow», «расход токенов за неделю».
+## In the Claude chat
 
-| Задачи | Расход |
+In the Claude app you can ask for the task board and token usage right in the chat:
+"show aiflow tasks", "token usage for the week".
+
+| Tasks | Usage |
 | --- | --- |
-| ![Доска задач в чате](docs/img/chat-tasks.png) | ![Расход токенов в чате](docs/img/chat-usage.png) |
+| ![Task board in the chat](docs/img/chat-tasks.png) | ![Token usage in the chat](docs/img/chat-usage.png) |
 
-Подключение: Settings → Developer → Edit Config, в `mcpServers` добавить запись, которую
-печатает команда ниже, и сразу перезапустить приложение.
+To connect it: Settings → Developer → Edit Config, add to `mcpServers` the entry that the command
+below prints, and restart the app right away.
 
 ```bash
-python <папка плагина>/scripts/aiflow_mcp.py --config
+python <plugin folder>/scripts/aiflow_mcp.py --config
 ```
 
-## Установка
+## Installation
 
-Нужны: Claude Code, Python 3.9+, `git`, `gh` (авторизован), `opencode` с моделью для ревью.
+Requirements: Claude Code, Python 3.9+, `git`, `gh` (signed in), `opencode` with a model for reviews.
 
 ```bash
-claude plugin marketplace add /путь/к/claude-plugins
+claude plugin marketplace add /path/to/claude-plugins
 claude plugin install aiflow@aiflow-local
 ```
 
-Затем один раз в репозитории проекта:
+Then, once, in the project repository:
 
 ```bash
-aiflow init      # настройки, шаблон CI, права для фоновых сессий
-aiflow doctor    # проверка среды
-aiflow up        # запустить службу и панель: http://127.0.0.1:8765/
+aiflow init      # settings, CI template, permissions for background sessions
+aiflow doctor    # check the environment
+aiflow up        # start the service and the panel: http://127.0.0.1:8765/
 ```
 
-`aiflow app` включает автозапуск службы и открывает панель: кнопка «Установить приложение» ставит её
-отдельным приложением (PWA) — своё окно, значок в меню «Пуск» и на панели задач, счётчик задач, которые ждут вас.
+`aiflow app` turns on the service autostart and opens the panel. Its “Install app” button installs
+it as a separate app (PWA): its own window, an icon in the Start menu and on the taskbar, and a
+badge with the number of tasks waiting for you.
 
-## На каждый день
+The interface is in English or Russian: “Settings” at the bottom of the panel, or `"lang": "en"`
+in `~/.aiflow/config.json`.
 
-| Что | Как |
+## Every day
+
+| What | How |
 | --- | --- |
-| Дать задачу | `/aiflow:intake <текст>` в чате координатора |
-| Чат с координатором | `aiflow chat` или кнопка «Дать задачу» в панели |
-| Открыть панель | `aiflow ui --open` или `/aiflow:ui` |
-| Состояние очереди | `aiflow status` |
-| Одобрить план | кнопка в панели или `aiflow approve <id>` |
-| Дополнить задачу на ходу | кнопка «Дополнить» или `aiflow amend <id> <текст>` |
-| Поставить после другой задачи | кнопка «После…» или `aiflow after <id> <другая>`; для другого проекта — `<проект>/<id>` |
-| Повторить после сбоя | кнопка «Повторить» или `aiflow retry <id>` |
-| Пауза и продолжение | `aiflow pause` / `aiflow resume` |
-| После перезагрузки | `/aiflow:resume` или `aiflow up` |
+| Give a task | `/aiflow:intake <text>` in the coordinator's chat |
+| Chat with the coordinator | `aiflow chat` or “Give a task” in the panel |
+| Open the panel | `aiflow ui --open` or `/aiflow:ui` |
+| Queue state | `aiflow status` |
+| Approve a plan | the button in the panel or `aiflow approve <id>` |
+| Amend a running task | “Amend” or `aiflow amend <id> <text>` |
+| Start after another task | “After…” or `aiflow after <id> <other>`; another project — `<project>/<id>` |
+| Retry after a failure | “Retry” or `aiflow retry <id>` |
+| Pause and resume | `aiflow pause` / `aiflow resume` |
+| After a reboot | `/aiflow:resume` or `aiflow up` |
 
-## Подробнее
+## More
 
-- [README плагина](plugins/aiflow/README.md) — подготовка репозитория, все команды и настройки.
-- [Схема работы](docs/aiflow-workflow.md) — стадии, роли и правила очереди.
+- [Plugin README](plugins/aiflow/README.md): preparing the repository, every command and setting.
+- [Workflow](docs/aiflow-workflow.md): stages, roles and queue rules.
+- [Changelog](plugins/aiflow/CHANGELOG.md).

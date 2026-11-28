@@ -11,17 +11,18 @@ import math
 import struct
 import zlib
 
+from aiflow_core import L, lang
+
+# description и lang — по языку интерфейса, в manifest_json()
 MANIFEST = {
     "name": "aiflow",
     "short_name": "aiflow",
-    "description": "Очередь задач Claude Code: что ждёт вас и что идёт само",
     "id": "/",
     "start_url": "/",
     "scope": "/",
     "display": "standalone",
     # приложение уже открыто — повторный запуск (клик по уведомлению, значок у часов) показывает то же окно
     "launch_handler": {"client_mode": ["focus-existing", "auto"]},
-    "lang": "ru",
     "background_color": "#EDF0EC",
     "theme_color": "#EDF0EC",
     "icons": [
@@ -43,8 +44,10 @@ self.addEventListener("fetch", (e) => {
 });
 """
 
+# Страница кэшируется service worker'ом один раз, поэтому в ней оба языка: показывается язык, который панель
+# запомнила в localStorage (aiflow.lang), а без него — язык службы на момент, когда страницу отдали.
 OFFLINE_PAGE = """<!doctype html>
-<html lang="ru">
+<html lang="__LANG__">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -59,13 +62,25 @@ OFFLINE_PAGE = """<!doctype html>
 </style>
 </head>
 <body>
-<main>
+<main lang="ru"__HIDE_RU__>
   <h1>Служба aiflow не запущена</h1>
   <p>Очередь задач и панель ведёт служба. Запустите её командой <code>aiflow up</code> в любом терминале —
   эта страница откроет панель сама, как только служба ответит.</p>
   <p>Чтобы служба запускалась при входе в систему: <code>aiflow app</code>.</p>
 </main>
+<main lang="en"__HIDE_EN__>
+  <h1>The aiflow service is not running</h1>
+  <p>The service runs the task queue and the panel. Start it with <code>aiflow up</code> in any terminal —
+  this page opens the panel by itself as soon as the service answers.</p>
+  <p>To start the service when you sign in: <code>aiflow app</code>.</p>
+</main>
 <script>
+  let lang = null;
+  try { lang = localStorage.getItem("aiflow.lang"); } catch (e) {}
+  if (lang === "en" || lang === "ru") {
+    document.documentElement.lang = lang;
+    for (const m of document.querySelectorAll("main")) m.hidden = m.lang !== lang;
+  }
   setInterval(async () => {
     try { const r = await fetch("/api/tray", { cache: "no-store" }); if (r.ok) location.replace("/"); } catch (e) {}
   }, 3000);
@@ -76,7 +91,16 @@ OFFLINE_PAGE = """<!doctype html>
 
 
 def manifest_json() -> bytes:
-    return json.dumps(MANIFEST, ensure_ascii=False).encode("utf-8")
+    m = dict(MANIFEST, lang=lang(), description=L("Очередь задач Claude Code: что ждёт вас и что идёт само",
+                                                   "Claude Code task queue: what waits for you and what runs by itself"))
+    return json.dumps(m, ensure_ascii=False).encode("utf-8")
+
+
+def offline_page() -> str:
+    """Страница «служба не запущена» на языке интерфейса (второй язык спрятан)."""
+    en = lang() == "en"
+    return (OFFLINE_PAGE.replace("__LANG__", lang()).replace("__HIDE_RU__", " hidden" if en else "")
+            .replace("__HIDE_EN__", "" if en else " hidden"))
 
 
 def _png(size: int, rgba: bytes) -> bytes:

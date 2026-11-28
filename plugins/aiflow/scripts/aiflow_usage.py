@@ -10,7 +10,7 @@ import re
 import time
 from pathlib import Path
 
-from aiflow_core import aiflow_home, iso, parse_iso, read_json, step_spans, write_json
+from aiflow_core import LDict, aiflow_home, iso, parse_iso, read_json, step_spans, write_json
 from aiflow_store import Store
 
 # ---------------------------------------------------------------- usage
@@ -440,7 +440,8 @@ def done_note(t: dict) -> str | None:
     return next((h.get("note") for h in reversed(t.get("history") or []) if h.get("to") == "done" and h.get("note")), None)
 
 
-CYCLE_ROLES = {"planner": "планировщик", "worker": "исполнитель", "reviewer": "ревьюер", "subagents": "сабагенты"}
+CYCLE_ROLES = LDict({"planner": ("планировщик", "planner"), "worker": ("исполнитель", "worker"),
+                     "reviewer": ("ревьюер", "reviewer"), "subagents": ("сабагенты", "subagents")})
 
 
 def task_cycles(t: dict) -> dict[str, int]:

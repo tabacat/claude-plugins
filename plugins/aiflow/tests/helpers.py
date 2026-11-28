@@ -16,6 +16,8 @@ from pathlib import Path
 from types import SimpleNamespace
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
+# Тесты проверяют русские тексты интерфейса; английские — отдельные тесты (test_lang.py) с AIFLOW_LANG=en.
+os.environ["AIFLOW_LANG"] = "ru"
 import aiflow  # noqa: E402
 
 PLAN = "<!-- ai-plan v1 -->\n## Цель и границы\nплан"

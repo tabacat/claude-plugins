@@ -16,6 +16,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 import aiflow
+from aiflow import L
 
 PAGE = Path(__file__).resolve().parent / "ui.html"
 # provider/model, как его печатает `opencode models`; пустая строка — модель по умолчанию из конфига opencode
@@ -44,7 +45,7 @@ class _Models:
     def _load(self) -> tuple[list[str], str]:
         exe = shutil.which("opencode")
         if not exe:
-            return [], "opencode не найден в PATH"
+            return [], L("opencode не найден в PATH", "opencode is not in PATH")
         try:
             p = aiflow.run([exe, "models"], cwd=self.root, timeout=90)
         except aiflow.AiflowError as e:
@@ -53,7 +54,7 @@ class _Models:
         items = sorted({x for x in lines if MODEL_RE.match(x)})
         if p.returncode != 0 and not items:
             tail = ANSI_RE.sub("", (p.stderr or p.stdout or "").strip())[-300:]
-            return [], f"opencode models завершился с ошибкой: {tail}"
+            return [], L(f"opencode models завершился с ошибкой: {tail}", f"opencode models failed: {tail}")
         return items, ""
 
 
@@ -140,12 +141,12 @@ def open_terminal(root: Path, sid: str, title: str | None = None, tool: str = "c
     В Windows Terminal — вкладкой общего окна aiflow с заголовком задачи. Если вкладка этой сессии уже
     на виду — вывести её окно на передний план. Возвращает, где открыли."""
     if not re.fullmatch(r"[A-Za-z0-9][\w\-]{0,100}", sid):
-        raise aiflow.AiflowError("некорректный id сессии")
+        raise aiflow.AiflowError(L("некорректный id сессии", "invalid session id"))
     if tool == "opencode":
         exe = shutil.which("opencode")
         if not exe:
-            raise aiflow.AiflowError("opencode не найден в PATH")
-        return _open_tab(root, [exe, "-s", sid], title or f"ревьюер {sid}", f"opencode -s {sid}")
+            raise aiflow.AiflowError(L("opencode не найден в PATH", "opencode is not in PATH"))
+        return _open_tab(root, [exe, "-s", sid], title or L(f"ревьюер {sid}", f"reviewer {sid}"), f"opencode -s {sid}")
     claude = shutil.which("claude") or "claude"
     if tool == "resume":  # разговор законченной задачи, чьей рабочей копии уже нет
         return _open_tab(root, [claude, "--resume", sid], title or f"aiflow {sid}", f"claude --resume {sid}", exact)
@@ -157,7 +158,7 @@ def _open_tab(root: Path, command: list[str], title: str, manual: str, exact: bo
     attach = command[1:-1]
     if os.name == "nt":
         if _win_focus(title, exact=exact):
-            return "уже открытой вкладке"
+            return L("уже открытой вкладке", "the tab that was already open")
         flags = getattr(subprocess, "CREATE_NEW_CONSOLE", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
         wt = shutil.which("wt.exe") or shutil.which("wt")
         if wt:
@@ -167,7 +168,7 @@ def _open_tab(root: Path, command: list[str], title: str, manual: str, exact: bo
                               "--suppressApplicationTitle", claude, *attach, sid],
                              cwd=root, creationflags=flags,
                              env=dict(aiflow.claude_env(), CLAUDE_CODE_DISABLE_TERMINAL_TITLE="1"))
-            where = "вкладке Windows Terminal"
+            where = L("вкладке Windows Terminal", "a Windows Terminal tab")
         else:
             subprocess.Popen(["cmd", "/c", "start", title, "/D", str(root), claude, *attach, sid],
                              cwd=root, creationflags=flags, env=aiflow.claude_env())
@@ -185,7 +186,7 @@ def _open_tab(root: Path, command: list[str], title: str, manual: str, exact: bo
         if exe:
             subprocess.Popen([exe, *args, "sh", "-c", cmd], cwd=root, start_new_session=True)
             return term
-    raise aiflow.AiflowError("не нашёл терминал; выполните вручную: " + manual)
+    raise aiflow.AiflowError(L("не нашёл терминал; выполните вручную: ", "no terminal found; run it yourself: ") + manual)
 
 
 class _Cache:
@@ -261,11 +262,11 @@ def _save_repo_url(root: str, url: str) -> None:
             aiflow.write_json(_repo_urls_path(), data)
 
 
-APP_PREVIEW = """<!doctype html><html lang="ru"><head><meta charset="utf-8"><title>aiflow · просмотр интерфейса для чата</title>
+APP_PREVIEW = """<!doctype html><html lang="__LANG__"><head><meta charset="utf-8"><title>__TITLE__</title>
 <style>body{margin:0;padding:24px;font:14px system-ui,sans-serif;background:#f4f4f1;color:#222}
 @media (prefers-color-scheme: dark){body{background:#111;color:#ddd}iframe{background:#1a1a19!important;border-color:#333!important}}
 p{max-width:760px;margin:0 auto 12px;color:#777}iframe{display:block;width:100%;max-width:760px;margin:0 auto;border:1px solid #ddd;border-radius:12px;background:#fcfcfb}</style>
-</head><body><p>Так интерфейс aiflow выглядит в чате Claude. Здесь страница заменяет чат.</p><iframe id="f" sandbox="allow-scripts"></iframe>
+</head><body><p>__NOTE__</p><iframe id="f" sandbox="allow-scripts"></iframe>
 <script>
 const f = document.getElementById("f"), view = "__VIEW__", args = __ARGS__;
 const data = () => fetch("/app-data?" + new URLSearchParams(Object.assign({view}, args)), {cache: "no-store"}).then(r => r.json());
@@ -316,11 +317,14 @@ def start_server(provider, port: int, wake: threading.Event, service: bool = Fal
     def project_state(key: str, store: aiflow.Store) -> dict:
         base = {"key": key, "name": store.root.name, "root": str(store.root)}
         if not store.initialized:
-            return {**base, "error": "проект не инициализирован или удалён (нет .aiflow/config.json)", "tasks": [], "events": []}
+            return {**base, "error": L("проект не инициализирован или удалён (нет .aiflow/config.json)",
+                                       "project is not initialized or was removed (no .aiflow/config.json)"),
+                    "tasks": [], "events": []}
         try:
             return {**cache(key, store).state(), **base}
         except Exception as e:  # один сломанный проект не должен ронять всю панель
-            return {**base, "error": f"не удалось прочитать состояние: {e}", "tasks": [], "events": []}
+            return {**base, "error": L(f"не удалось прочитать состояние: {e}", f"could not read the state: {e}"),
+                    "tasks": [], "events": []}
 
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *a):  # тишина в stdout монитора
@@ -348,6 +352,7 @@ def start_server(provider, port: int, wake: threading.Event, service: bool = Fal
                 return self._send(403, b"forbidden", "text/plain")
             if self.path in ("/", "/index.html"):
                 html = PAGE.read_text(encoding="utf-8").replace("__AIFLOW_TOKEN__", token)
+                html = html.replace("__AIFLOW_LANG__", aiflow.lang())
                 return self._send(200, html.encode("utf-8"), "text/html; charset=utf-8")
             url = urlsplit(self.path)
             if url.path in ("/manifest.webmanifest", "/sw.js", "/offline.html", "/icon-192.png", "/icon-512.png"):
@@ -358,7 +363,7 @@ def start_server(provider, port: int, wake: threading.Event, service: bool = Fal
                 if url.path == "/sw.js":
                     return self._send(200, aiflow_pwa.SERVICE_WORKER.encode("utf-8"), "text/javascript; charset=utf-8")
                 if url.path == "/offline.html":
-                    return self._send(200, aiflow_pwa.OFFLINE_PAGE.encode("utf-8"), "text/html; charset=utf-8")
+                    return self._send(200, aiflow_pwa.offline_page().encode("utf-8"), "text/html; charset=utf-8")
                 return self._send(200, aiflow_pwa.icon_png(192 if "192" in url.path else 512), "image/png")
             if url.path in ("/app-preview", "/app-data"):
                 # Просмотр встроенного интерфейса для чата (MCP Apps) без приложения Claude: страница играет
@@ -371,7 +376,11 @@ def start_server(provider, port: int, wake: threading.Event, service: bool = Fal
                     return self._json(200, aiflow_mcp.call_tool("aiflow_" + view, args))
                 # «</» внутри строки закрыл бы тег <script> самой страницы просмотра
                 app = json.dumps(aiflow_mcp.APP_PAGE.read_text(encoding="utf-8")).replace("</", "<\\/")
-                page = APP_PREVIEW.replace("__APP__", app)
+                page = APP_PREVIEW.replace("__LANG__", aiflow.lang()).replace(
+                    "__TITLE__", L("aiflow · просмотр интерфейса для чата", "aiflow · chat interface preview")).replace(
+                    "__NOTE__", L("Так интерфейс aiflow выглядит в чате Claude. Здесь страница заменяет чат.",
+                                  "This is how the aiflow interface looks in the Claude chat. Here the page stands in for the chat."))
+                page = page.replace("__APP__", app)
                 page = page.replace("__VIEW__", view).replace("__ARGS__", json.dumps(args, ensure_ascii=False))
                 return self._send(200, page.encode("utf-8"), "text/html; charset=utf-8")
             if url.path == "/api/tray":
@@ -389,13 +398,13 @@ def start_server(provider, port: int, wake: threading.Event, service: bool = Fal
                             active += 1
                 return self._json(200, {"waiting": waiting, "projects": names, "active": active, "paused": paused})
             if url.path == "/api/state":
-                return self._json(200, {"version": aiflow.VERSION, "service": service, "now": aiflow.iso(),
+                return self._json(200, {"version": aiflow.VERSION, "lang": aiflow.lang(), "service": service, "now": aiflow.iso(),
                                         "projects": [project_state(k, st) for k, st in stores().items()]})
             if url.path == "/api/settings":
                 q = parse_qs(url.query)
                 st = stores().get((q.get("project") or [""])[0])
                 if not st or not st.initialized:
-                    return self._json(404, {"error": "нет такого проекта"})
+                    return self._json(404, {"error": L("нет такого проекта", "no such project")})
                 key = svc.project_key(st.root)
                 with lock:
                     m = models.setdefault(key, _Models(st.root))
@@ -418,21 +427,26 @@ def start_server(provider, port: int, wake: threading.Event, service: bool = Fal
                 if action == "tick":
                     wake.set()
                     return self._json(200, {"ok": True})
+                if action == "set_lang":
+                    # язык интерфейса — один на всю службу, не на проект
+                    svc.set_lang(str(body.get("value") or ""))
+                    return self._json(200, {"ok": True, "lang": aiflow.lang()})
                 all_stores = stores()
                 store = all_stores.get(body.get("project") or "")
                 if store is None and len(all_stores) == 1 and not body.get("project"):
                     store = next(iter(all_stores.values()))
                 if store is None:
-                    return self._json(400, {"error": "не указан проект"})
+                    return self._json(400, {"error": L("не указан проект", "no project given")})
                 if action == "forget":
                     if not service:
-                        return self._json(400, {"error": "проекты убираются только из общей панели службы"})
+                        return self._json(400, {"error": L("проекты убираются только из общей панели службы",
+                                                           "projects are removed only from the service panel")})
                     svc.forget(store.root)
                     return self._json(200, {"ok": True})
                 if not store.initialized:
-                    return self._json(400, {"error": "проект не инициализирован"})
+                    return self._json(400, {"error": L("проект не инициализирован", "project is not initialized")})
                 if action == "pause":
-                    store.command({"cmd": "pause", "reason": "из панели"})
+                    store.command({"cmd": "pause", "reason": L("из панели", "from the panel")})
                 elif action == "resume":
                     store.command({"cmd": "resume"})
                 elif action == "retry" and tid:
@@ -443,7 +457,7 @@ def start_server(provider, port: int, wake: threading.Event, service: bool = Fal
                     t = store.task(tid)
                     sid = _task_session(t) if t else None
                     if not sid:
-                        return self._json(400, {"error": "у задачи ещё нет сессии"})
+                        return self._json(400, {"error": L("у задачи ещё нет сессии", "the task has no session yet")})
                     # В заголовке — ещё и id сессии: у задачи их бывает несколько (исполнителя будят новой
                     # сессией), и по одному названию задачи находилась вкладка старой, уже законченной.
                     title = f"{session_title(t, sid)[:52]} · {sid[:6]}"
@@ -464,23 +478,26 @@ def start_server(provider, port: int, wake: threading.Event, service: bool = Fal
                     t = store.task(tid)
                     run = next((r for r in reversed(aiflow.reviewer_runs(store, tid)) if r.get("session")), None) if t else None
                     if not run:
-                        return self._json(400, {"error": "у задачи ещё нет сессии ревьюера"})
+                        return self._json(400, {"error": L("у задачи ещё нет сессии ревьюера",
+                                                           "the task has no reviewer session yet")})
                     where = Path(str(run.get("dir") or ""))  # opencode ищет сессию по проекту, где она шла
                     where = where if where.is_dir() else store.root
-                    title = "ревьюер " + session_title(t, run["session"])
+                    title = L("ревьюер ", "reviewer ") + session_title(t, run["session"])
                     place = open_terminal(where, run["session"], f"{title[:50]} · {str(run['session'])[-6:]}", tool="opencode")
                     return self._json(200, {"ok": True, "where": place, "command": f"opencode -s {run['session']}"})
                 elif action == "cancel" and tid:
-                    warnings = aiflow.cancel_tasks(store, [tid], note="из панели")
+                    warnings = aiflow.cancel_tasks(store, [tid], note=L("из панели", "from the panel"))
                     wake.set()
                     return self._json(200, {"ok": True, "warnings": warnings})
                 elif action == "amend" and tid:
                     text = str(body.get("value") or "").strip()
                     t = store.task(tid)
                     if not t or t.get("state") in aiflow.TERMINAL:
-                        return self._json(400, {"error": "задача уже завершена — поставьте новую"})
+                        return self._json(400, {"error": L("задача уже завершена — поставьте новую",
+                                                           "the task is already finished — give a new one")})
                     if not text or len(text) > 20000:
-                        return self._json(400, {"error": "пустое или слишком длинное дополнение"})
+                        return self._json(400, {"error": L("пустое или слишком длинное дополнение",
+                                                           "the amendment is empty or too long")})
                     store.command({"cmd": "amend", "id": tid, "text": text, "source": "panel"})
                     wake.set()
                 elif action == "allow_paths" and tid:
@@ -490,27 +507,33 @@ def start_server(provider, port: int, wake: threading.Event, service: bool = Fal
                 elif action == "after" and tid:
                     value = str(body.get("value") or "").strip()
                     if not value.lstrip("-").strip():
-                        return self._json(400, {"error": "впишите id задачи или проект/id"})
+                        return self._json(400, {"error": L("впишите id задачи или проект/id",
+                                                           "enter a task id or project/id")})
                     aiflow.set_after(store, tid, value.lstrip("-").strip(), remove=value.startswith("-"))
                     wake.set()
                 elif action == "set_description":
                     value = " ".join(str(body.get("value") or "").split())[:160]
                     store.set_config("description", value)
-                    store.event("config", None, "описание проекта: " + (value or "убрано") + " (из панели)")
+                    store.event("config", None, L("описание проекта: " + (value or "убрано") + " (из панели)",
+                                                  "project description: " + (value or "removed") + " (from the panel)"))
                     return self._json(200, {"ok": True, "description": value})
                 elif action == "set_explorer":
                     value = str(body.get("value") or "")
                     if value not in aiflow.EXPLORERS:
-                        return self._json(400, {"error": "агент поиска: aiflow или project"})
+                        return self._json(400, {"error": L("агент поиска: aiflow или project",
+                                                           "search agent: aiflow or project")})
                     store.set_config("explorer", value)
-                    store.event("config", None, "поиск по коду: " + ("агент проекта" if value == "project"
-                                                                      else "aiflow:explorer") + " (из панели)")
+                    store.event("config", None, L("поиск по коду: " + ("агент проекта" if value == "project"
+                                                                        else "aiflow:explorer") + " (из панели)",
+                                                  "code search: " + ("the project's agents" if value == "project"
+                                                                     else "aiflow:explorer") + " (from the panel)"))
                     return self._json(200, {"ok": True, "explorer": value})
                 elif action == "set_reviewer_model":
                     value = body.get("value")
                     value = value.strip() if isinstance(value, str) else None
                     if value is None or len(value) > 200 or (value and not MODEL_RE.match(value)):
-                        return self._json(400, {"error": "модель указывается как provider/model, например deepseek/deepseek-chat"})
+                        return self._json(400, {"error": L("модель указывается как provider/model, например deepseek/deepseek-chat",
+                                                           "give the model as provider/model, e.g. deepseek/deepseek-chat")})
                     if value:
                         # опечатка в имени стоит двух сорванных ревью: сверяем со списком opencode, если он есть
                         with lock:
@@ -519,10 +542,11 @@ def start_server(provider, port: int, wake: threading.Event, service: bool = Fal
                         if note:
                             return self._json(400, {"error": note})
                     store.set_config("reviewer_model", value)
-                    store.event("config", None, f"модель ревьюера: {value or 'по умолчанию opencode'} (из панели)")
+                    store.event("config", None, L(f"модель ревьюера: {value or 'по умолчанию opencode'} (из панели)",
+                                                  f"reviewer model: {value or 'opencode default'} (from the panel)"))
                     return self._json(200, {"ok": True, "reviewer_model": value})
                 else:
-                    return self._json(400, {"error": "неизвестное действие"})
+                    return self._json(400, {"error": L("неизвестное действие", "unknown action")})
                 wake.set()
                 return self._json(200, {"ok": True})
             except (ValueError, OSError, aiflow.AiflowError) as e:

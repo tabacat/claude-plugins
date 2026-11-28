@@ -39,6 +39,18 @@ function New-AiflowIcon([int]$count) {
   return [System.Drawing.Icon]::FromHandle($bmp.GetHicon())
 }
 
+# язык интерфейса: AIFLOW_LANG (служба передаёт своё окружение), иначе "lang" в config.json; по умолчанию английский
+function Get-Lang {
+  if ($env:AIFLOW_LANG -in @('en', 'ru')) { return $env:AIFLOW_LANG }
+  try {
+    $cfg = Get-Content -Raw -Encoding UTF8 (Join-Path $HomeDir 'config.json') | ConvertFrom-Json
+    if ($cfg.lang -eq 'ru') { return 'ru' }
+  } catch { }
+  return 'en'
+}
+$script:lang = Get-Lang
+function T([string]$ru, [string]$en) { if ($script:lang -eq 'ru') { return $ru } return $en }
+
 function Get-Tray {
   try {
     $wc = New-Object System.Net.WebClient
@@ -56,7 +68,7 @@ function Send-Action($body) {
     $wc.Headers.Add('Content-Type', 'application/json')
     [void]$wc.UploadString("$Url/api/action", ($body | ConvertTo-Json -Compress))
   } catch {
-    $script:ni.ShowBalloonTip(5000, 'aiflow', 'Не получилось: ' + $_.Exception.Message, [System.Windows.Forms.ToolTipIcon]::Warning)
+    $script:ni.ShowBalloonTip(5000, 'aiflow', (T 'Не получилось: ' 'Failed: ') + $_.Exception.Message, [System.Windows.Forms.ToolTipIcon]::Warning)
   }
 }
 
@@ -80,13 +92,14 @@ function Short([string]$s, [int]$n) { if ($s.Length -gt $n) { return $s.Substrin
 function Build-Menu {
   $menu = $script:menu
   $menu.Items.Clear()
-  $open = $menu.Items.Add('Открыть панель')
+  $script:lang = Get-Lang
+  $open = $menu.Items.Add((T 'Открыть панель' 'Open panel'))
   $open.Font = New-Object System.Drawing.Font($open.Font, [System.Drawing.FontStyle]::Bold)
   $open.add_Click({ Open-Panel })
   $state = Get-Tray
   if ($state -and $state.waiting -and @($state.waiting).Count) {
     [void]$menu.Items.Add('-')
-    $head = $menu.Items.Add('Ждут вас — открыть чат задачи:')
+    $head = $menu.Items.Add((T 'Ждут вас — открыть чат задачи:' 'Waiting for you: open the task chat'))
     $head.Enabled = $false
     foreach ($w in @($state.waiting)) {
       $item = $menu.Items.Add((Short ("$($w.project) · $($w.id) — $($w.needs)") 90))
@@ -97,13 +110,13 @@ function Build-Menu {
   if ($state -and $state.projects -and @($state.projects).Count) {
     [void]$menu.Items.Add('-')
     foreach ($p in @($state.projects)) {
-      $item = $menu.Items.Add("Дать задачу: $($p.name)")
+      $item = $menu.Items.Add((T "Дать задачу: $($p.name)" "Give a task: $($p.name)"))
       $item.Tag = @{ action = 'open_orchestrator'; project = $p.key }
       $item.add_Click({ Send-Action $this.Tag })
     }
   }
   [void]$menu.Items.Add('-')
-  $stop = $menu.Items.Add('Остановить aiflow')
+  $stop = $menu.Items.Add((T 'Остановить aiflow' 'Stop aiflow'))
   $stop.add_Click({
     Start-Process -FilePath $Python -ArgumentList '-X', 'utf8', "`"$Script`"", 'down' -WindowStyle Hidden
     Stop-Tray
@@ -115,15 +128,16 @@ function Update-Tray {
   if (-not (Get-Process -Id $ServicePid)) { Stop-Tray; return }
   $state = Get-Tray
   if (-not $state) { return }
+  $script:lang = Get-Lang
   $n = @($state.waiting).Count
   if ($n -ne $script:count) {
     $script:count = $n
     $script:ni.Icon = New-AiflowIcon $n
   }
-  if ($n -gt 0) { $tip = "aiflow: ждут вас — $n" }
-  elseif ($state.active -gt 0) { $tip = "aiflow: в работе — $($state.active)" }
-  else { $tip = 'aiflow: очередь пуста' }
-  if ($state.paused) { $tip += ' (пауза)' }
+  if ($n -gt 0) { $tip = T "aiflow: ждут вас — $n" "aiflow: waiting for you: $n" }
+  elseif ($state.active -gt 0) { $tip = T "aiflow: в работе — $($state.active)" "aiflow: in progress: $($state.active)" }
+  else { $tip = T 'aiflow: очередь пуста' 'aiflow: queue is empty' }
+  if ($state.paused) { $tip += (T ' (пауза)' ' (paused)') }
   $script:ni.Text = $tip
 }
 
@@ -132,7 +146,7 @@ $script:ni.Icon = New-AiflowIcon 0
 $script:ni.Text = 'aiflow'
 $script:menu = New-Object System.Windows.Forms.ContextMenuStrip
 $script:menu.add_Opening({ Build-Menu })
-[void]$script:menu.Items.Add('Открыть панель')
+[void]$script:menu.Items.Add((T 'Открыть панель' 'Open panel'))
 $script:ni.ContextMenuStrip = $script:menu
 $script:ni.add_MouseClick({ if ($_.Button -eq [System.Windows.Forms.MouseButtons]::Left) { Open-Panel } })
 $script:ni.Visible = $true

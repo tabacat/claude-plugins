@@ -1,531 +1,583 @@
 # aiflow
 
-Плагин Claude Code, который ведёт пачку задач через конвейер «план → реализация →
-AI-ревью DeepSeek → мерж в `master`» в фоновых сессиях Claude Code. Вы пишете
-задачи одним сообщением оркестратору, обсуждаете планы в PR или в сессии
-планировщика, одобряете их — дальше всё идёт само. Очередь, лимиты, порядок ревью
-и перезапуски ведёт программа `aiflow`, а не модель: она работает отдельной службой,
-а о том, что требует вашего решения, сообщает системными уведомлениями и в панели.
+A Claude Code plugin that takes a batch of tasks through the pipeline "plan → implementation →
+AI review → merge into `master`" in background Claude Code sessions. You write the tasks in one
+message to the orchestrator, discuss the plans in the PR or in the planner's session, approve them,
+and the rest goes by itself. The queue, the limits, the review order and the restarts are run by the
+`aiflow` program, not by a model: it works as a separate service and tells you what needs your
+decision through desktop notifications and the panel.
 
-## Что внутри
+## What is inside
 
-| Компонент | Что делает |
+| Component | What it does |
 | --- | --- |
-| `agents/orchestrator.md` | Интерфейс: принимает задачи, отвечает о состоянии, реагирует на события |
-| `agents/planner.md` | Opus: оценка задачи, поручение исполнителю или «сделаю сам». Правила плана и разговора вынесены в `prompts/planner-plan.md` и `prompts/planner-talk.md` — планировщик читает их, только когда они нужны |
-| `agents/worker.md` | Исполнитель: реализация по плану, цикл ревью в свою очередь. Модель — по оценке планировщика: Haiku, Sonnet или Opus |
-| `agents/explorer.md`, `agents/researcher.md` | Haiku: ответы на конкретные вопросы к коду и документации |
-| `skills/intake` | `/aiflow:intake <задачи>` — разбор и постановка в очередь, запуск монитора |
-| `skills/resume` | `/aiflow:resume` — поднять службу после перезагрузки |
-| `skills/discuss` | `/aiflow:discuss <PR>` — обсудить план в свежей сессии |
-| `skills/ui` | `/aiflow:ui` — открыть панель в браузере |
-| `monitors/monitors.json` | `aiflow run --events` в сессии оркестратора: поднять службу, ответы на вопросы в чат |
-| `scripts/search_guard.py` | Хук: основной сессии задачи напоминают, чем искать символ по дереву кода |
-| `hooks/hooks.json` | Проверка среды при старте сессии (только в подготовленных репозиториях); доставка дополнений работающей сессии |
-| `bin/aiflow` | Диспетчер и подкоманды; в PATH Bash-команд сессий |
-| `scripts/aiflow.py` | Команды CLI и общий вход; сам код очереди — в модулях `scripts/aiflow_*.py` (см. «Код») |
-| `scripts/review.py` | Один раунд ревью: CI-гейт, защищённые пути, DeepSeek, inline-ревью, автомерж |
-| `scripts/ui.html` | Панель: что ждёт вас, доска задач по стадиям, события |
+| `agents/orchestrator.md` | The interface: takes tasks, answers about the queue, reacts to events |
+| `agents/planner.md` | Opus: assesses a task, hands it to the worker or does it itself. The plan and conversation rules are in `prompts/planner-plan.md` and `prompts/planner-talk.md`; the planner reads them only when it needs them |
+| `agents/worker.md` | The worker: implements the plan and takes the PR through review in its turn. The model follows the planner's estimate: Haiku, Sonnet or Opus |
+| `agents/explorer.md`, `agents/researcher.md` | Haiku: answers to specific questions about the code and the documentation |
+| `skills/intake` | `/aiflow:intake <tasks>`: parse the tasks, put them into the queue, start the monitor |
+| `skills/resume` | `/aiflow:resume`: bring the service up after a reboot |
+| `skills/discuss` | `/aiflow:discuss <PR>`: discuss a plan in a fresh session |
+| `skills/ui` | `/aiflow:ui`: open the panel in the browser |
+| `monitors/monitors.json` | `aiflow run --events` in the orchestrator session: bring the service up, relay answers to the chat |
+| `scripts/search_guard.py` | Hook: reminds the main session of a task how to search the code tree for a symbol |
+| `hooks/hooks.json` | Environment check at session start (only in prepared repositories); delivery of amendments to a running session |
+| `bin/aiflow` | The dispatcher and its subcommands; on the PATH of the sessions' Bash commands |
+| `scripts/aiflow.py` | CLI commands and the common entry point; the queue code is in the `scripts/aiflow_*.py` modules (see "Code") |
+| `scripts/review.py` | One review round: CI gate, protected paths, the reviewer model, inline review, automerge |
+| `scripts/ui.html` | The panel: what waits for you, the task board by stage, events |
 
-## Требования
+## Requirements
 
-Claude Code с agent view (`claude agents` открывает полноэкранный список), Python 3.9+,
-`git`, `gh` (авторизован), `opencode` с подключённым DeepSeek. Отдельный бот-аккаунт GitHub
-нужен только в режиме `review_identity: bot` (см. ниже).
+Claude Code with agent view (`claude agents` opens the full-screen list), Python 3.9+, `git`, `gh`
+(signed in), `opencode` with a connected model for reviews (DeepSeek by default). A separate GitHub
+bot account is needed only in the `review_identity: bot` mode (see below).
 
-## Установка
+## Installation
 
 ```bash
-claude plugin marketplace add /путь/к/aiflow-marketplace
+claude plugin marketplace add /path/to/aiflow-marketplace
 claude plugin install aiflow@aiflow-local
 ```
 
-Если храните маркетплейс в git, закоммитьте исполняемый бит: `git update-index --chmod=+x plugins/aiflow/bin/aiflow`.
+If you keep the marketplace in git, commit the executable bit:
+`git update-index --chmod=+x plugins/aiflow/bin/aiflow`.
 
-## Подготовка репозитория (один раз)
+## Preparing a repository (once)
 
-1. **Чей аккаунт.** По умолчанию (`review_identity: self`) ревью и мерж идут от вашего `gh`:
-   ревью публикуется комментарием (одобрить свой PR GitHub не даёт), мержит `review.py`
-   после вердикта approve и зелёного CI. Если нужна жёсткая граница — GitHub сам требует
-   одобрение, — поставьте `review_identity: bot` и заведите бота: fine-grained token на
-   репозиторий (Contents, Pull requests, Issues — read/write) в `~/.config/ai-review/token`
-   или в `REVIEW_BOT_TOKEN`.
-2. **GitHub.** Промежуточной ветки нет: одобренные PR мержатся сразу в `master`
-   (`base_branch` в `.aiflow/config.json`). Settings → General: Allow squash merging.
-   Защита `master` — по желанию (в приватных репозиториях на бесплатном плане её нет):
-   PR, обязательные проверки из `ci.yml`, «Require branches to be up to date», Allow auto-merge;
-   обязательное одобрение — только в режиме `bot`. CODEOWNERS и «Require approval of the most
-   recent push» не включайте.
-3. **Инициализация.** В сессии Claude Code в корне репозитория: `! aiflow init`. Команда
-   создаст `.aiflow/config.json`, шаблоны `.github/workflows/ci.yml`,
-   `docs/ARCHITECTURE.md`, добавит права для фоновых сессий в `.claude/settings.json`
-   и метки `plan-approved`, `needs-human`, `retry`.
-4. **Настройка.** Выберите модель ревьюера в панели («Настройки» внизу страницы) или впишите
-   `reviewer_model` в `.aiflow/config.json` (`opencode models deepseek`),
-   при желании положите свои инструкции ревьюера в `.opencode/aiflow-reviewer.md` (по умолчанию —
-   `templates/reviewer.md` плагина; aiflow запускает его агентом `aiflow-reviewer` через отдельный
-   конфиг opencode, так что он не пересекается с агентами проекта),
-   заполните `ci.yml`, добавьте в `.claude/settings.json` allow-правила для сборки и тестов
-   проекта (иначе фоновые сессии будут ждать вашего разрешения). Закоммитьте всё, кроме `.aiflow/`.
-5. **Доверие к папке.** Хотя бы раз откройте `claude` в репозитории интерактивно и примите
-   доверие — иначе фоновые сессии не стартуют.
-6. **Проверка.** `! aiflow doctor`.
+1. **Whose account.** By default (`review_identity: self`) reviews and merges come from your `gh`:
+   the review is posted as a comment (GitHub does not let you approve your own PR), and `review.py`
+   merges after an approve verdict and green CI. If you need a hard boundary, where GitHub itself
+   requires an approval, set `review_identity: bot` and create a bot: a fine-grained token for the
+   repository (Contents, Pull requests, Issues: read/write) in `~/.config/ai-review/token` or in
+   `REVIEW_BOT_TOKEN`.
+2. **GitHub.** There is no intermediate branch: approved PRs are merged straight into `master`
+   (`base_branch` in `.aiflow/config.json`). Settings → General: Allow squash merging. Protecting
+   `master` is optional (private repositories on the free plan do not have it): PR, required checks
+   from `ci.yml`, "Require branches to be up to date", Allow auto-merge; a required approval only in
+   the `bot` mode. Do not turn on CODEOWNERS or "Require approval of the most recent push".
+3. **Initialization.** In a Claude Code session at the repository root: `! aiflow init`. The command
+   creates `.aiflow/config.json` and the templates `.github/workflows/ci.yml` and
+   `docs/ARCHITECTURE.md`, adds permissions for background sessions to `.claude/settings.json`, and
+   creates the labels `plan-approved`, `needs-human`, `retry`.
+4. **Settings.** Pick the reviewer model in the panel (“Settings” at the bottom of the page) or write
+   `reviewer_model` in `.aiflow/config.json` (`opencode models deepseek`). Optionally put your own
+   reviewer instructions in `.opencode/aiflow-reviewer.md` (the default is the plugin's
+   `templates/reviewer.md`; aiflow runs it as the `aiflow-reviewer` agent through a separate opencode
+   config, so it does not mix with the project's agents). Fill in `ci.yml` and add allow rules for the
+   project's build and tests to `.claude/settings.json` (otherwise background sessions wait for your
+   permission). Commit everything except `.aiflow/`.
+5. **Folder trust.** Open `claude` in the repository interactively at least once and accept the
+   trust prompt, otherwise background sessions do not start.
+6. **Check.** `! aiflow doctor`.
 
-Чтобы вызывать `aiflow` из обычного терминала, добавьте в PATH каталог `bin` плагина
-(путь показывает `claude plugin list`, строка «Read from»).
+To call `aiflow` from a normal terminal, add the plugin's `bin` folder to PATH (the path is in
+`claude plugin list`, the "Read from" line).
 
-## Работа
+## Working
 
-1. Откройте сессию оркестратора (очередь ведёт служба aiflow, так что закреплять сессию
-   не обязательно; закреплённая не засыпает и сразу пересказывает события):
+1. Open the orchestrator session (the aiflow service runs the queue, so pinning the session is
+   optional; a pinned session does not sleep and relays events right away):
    ```bash
-   claude --bg --agent aiflow:orchestrator --name aiflow "Готов к задачам"
-   claude agents     # выделите строку aiflow, Ctrl+T, затем Enter
+   claude --bg --agent aiflow:orchestrator --name aiflow "Ready for tasks"
+   claude agents     # select the aiflow row, Ctrl+T, then Enter
    ```
-2. В этой сессии: `/aiflow:intake 1) экспорт отчётов в CSV 2) починить пагинацию в API …`
-3. Монитор сообщит, когда планы будут готовы. Обсуждайте план в PR (комментарием —
-   планировщик проснётся сам), в сессии планировщика (`claude attach <id>`) или через
-   `/aiflow:discuss <PR>`. Одобрение — метка `plan-approved`, кнопка в панели
-   или `! aiflow approve <id>`.
-4. Реализация и ревью идут без вас. На ревью одновременно до `review_concurrency` PR, в том числе
-   с общими файлами. Мерж всегда по одному и только из ветки, которая не отстаёт от `master`: PR,
-   пока шло ревью которого смержили другой, вливает `master` и ждёт CI; если его изменения остались
-   теми же, второго ревью нет.
-5. При «нужен человек» оркестратор объяснит причину. Если исчерпан лимит раундов ревью (`max_rounds`), напишите
-   в PR, как решить спор, и нажмите «Повторить»: повтор даёт ещё `retry_rounds` раунда (по умолчанию 2). Повтор — `aiflow retry <id>`,
-   метка `retry` или кнопка в панели. Повтор сначала возобновляет ту же сессию (с её контекстом
-   и незакоммиченными правками) в той же стадии; новая сессия запускается, только если возобновить
-   не удалось. Можно и ответить самой сессии (дать доступ, «всё норм»): когда она снова
-   заработает или пришлёт отчёт, монитор сам вернёт задачу в её стадию.
-6. Одобренные PR с зелёным CI сами уходят squash-мержем в `master`. Проверьте `master`
-   после мержей; найденное — новой пачкой через `/aiflow:intake` или `git revert`.
+2. In that session: `/aiflow:intake 1) CSV export of reports 2) fix the API pagination …`
+3. The monitor tells you when the plans are ready. Discuss a plan in the PR (a comment wakes the
+   planner), in the planner's session (`claude attach <id>`) or with `/aiflow:discuss <PR>`. Approval:
+   the `plan-approved` label, the button in the panel, or `! aiflow approve <id>`.
+4. Implementation and review go without you. Up to `review_concurrency` PRs are in review at once,
+   including PRs with shared files. Merges always go one at a time and only from a branch that is not
+   behind `master`: a PR whose base moved on while it was in review merges `master` in and waits for
+   CI; if its changes stayed the same, there is no second review.
+5. On “needs you” the orchestrator explains the cause. If the review round limit (`max_rounds`) is
+   used up, write in the PR how to settle the dispute and press “Retry”: a retry gives `retry_rounds`
+   more rounds (2 by default). Retry: `aiflow retry <id>`, the `retry` label, or the button in the
+   panel. A retry first resumes the same session (with its context and uncommitted edits) in the same
+   stage; a new session starts only if resuming fails. You can also answer the session itself (grant
+   access, "all fine"): when it works again or sends a report, the monitor returns the task to its
+   stage by itself.
+6. Approved PRs with green CI are squash-merged into `master` by themselves. Check `master` after the
+   merges; send what you find as a new batch through `/aiflow:intake`, or `git revert`.
 
-### Служба и несколько проектов
+### The service and several projects
 
-Очереди ведёт служба aiflow: один фоновый процесс на пользователя для всех проектов из
-`~/.aiflow/projects.json`. От сессий Claude она не зависит: закрытие сессии оркестратора её
-не останавливает. Проект попадает в службу при `aiflow init` или `aiflow up` в его каталоге;
-монитор сессии оркестратора (`/aiflow:intake`, `/aiflow:resume`) сам поднимает службу, если её нет,
-и перезапускает её, если она старше установленной версии плагина, а сам только пересказывает
-события своего проекта в чат.
+The aiflow service runs the queues: one background process per user for all projects in
+`~/.aiflow/projects.json`. It does not depend on Claude sessions: closing the orchestrator session
+does not stop it. A project joins the service on `aiflow init` or `aiflow up` in its folder. The
+monitor of the orchestrator session (`/aiflow:intake`, `/aiflow:resume`) starts the service if it is
+not running and restarts it if it is older than the installed plugin; the monitor itself only relays
+the events of its project to the chat.
 
 ```bash
-aiflow up               # запустить службу и добавить в неё текущий проект
-aiflow up --autostart   # и запускать службу при входе в систему (--no-autostart — выключить)
-aiflow projects         # проекты службы, её версия и адрес панели
-aiflow forget [путь]    # убрать проект из службы (задачи и PR не трогаются)
-aiflow down             # остановить службу; фоновые сессии Claude продолжат работать
+aiflow up               # start the service and add the current project to it
+aiflow up --autostart   # and start the service at login (--no-autostart turns it off)
+aiflow projects         # the service's projects, its version and the panel address
+aiflow forget [path]    # remove a project from the service (tasks and PRs are not touched)
+aiflow down             # stop the service; background Claude sessions keep working
 ```
 
-После перезагрузки машины с автозапуском ничего делать не нужно; без него — `aiflow up`
-или `/aiflow:resume` в сессии оркестратора. В сессии, продолженной через `claude --resume`,
-Claude Code монитор плагина повторно не запускает: `/aiflow:resume` поднимает только службу
-(`aiflow up`), и ответы на вопросы в чат такой сессии сами не приходят — спросите оркестратора.
-Автозапуск берёт самую новую установленную версию плагина из того же маркетплейса. `aiflow down`
-останавливает службу, пока вы сами не запустите её снова: мониторы сессий её не поднимают. Порт общей панели — `ui_port`
-в `~/.aiflow/config.json` (8765 по умолчанию, `0` — без панели).
-Сессии, которые остановились или пропали (перезагрузка, закрытие), монитор возобновляет сам —
-один раз подряд (`auto_resume` в `.aiflow/config.json`, `0` — выключить); если сессия снова
-останавливается без продвижения, задача уходит в «нужен человек». Сессию, остановленную вами
-намеренно, монитор тоже поднимет: чтобы задача не продолжалась, поставьте очередь на паузу
-или закройте PR.
+With autostart there is nothing to do after a reboot; without it, run `aiflow up` or
+`/aiflow:resume` in the orchestrator session. Claude Code does not start the plugin's monitor again in
+a session continued with `claude --resume`: `/aiflow:resume` then only brings the service up
+(`aiflow up`), and answers to questions do not come to that session's chat by themselves; ask the
+orchestrator. Autostart takes the newest installed plugin version from the same marketplace.
+`aiflow down` stops the service until you start it yourself: session monitors do not bring it up. The
+port of the shared panel is `ui_port` in `~/.aiflow/config.json` (8765 by default, `0` for no panel).
 
-О том, что ждёт вас, сообщает служба — системными уведомлениями (Windows, macOS, Linux
-с `notify-send`) и в панели: план готов или обновлён, есть ответ на вопрос, сессия ждёт ответа,
-нужен человек, смержено, пауза и её снятие, ошибки, пачка завершена. Выключить уведомления —
-`desktop_notify: false` в `.aiflow/config.json`.
+The monitor resumes sessions that stopped or disappeared (reboot, closing) by itself, once in a row
+(`auto_resume` in `.aiflow/config.json`, `0` turns it off); if a session stops again without
+progress, the task goes to “needs you”. A session you stopped on purpose is resumed too: to keep a
+task from going on, pause the queue or close the PR.
 
-В Windows у уведомления о задаче есть кнопки: «Одобрить план», «Повторить», «Открыть чат», «Открыть PR». Первые
-три ведут на адрес `aiflow://…`: служба выполняет действие сама и говорит итог ещё одним уведомлением, окно
-для этого не открывается. Клик по самому уведомлению открывает панель — установленным приложением, если оно
-есть. Адрес `aiflow://` служба записывает при запуске в реестр текущего пользователя
-(`HKCU\Software\Classes\aiflow`); `aiflow app --remove` убирает запись. До этого кнопки вели на обычный
-`http://127.0.0.1:…`, и система открывала его в браузере по умолчанию, даже когда панель установлена приложением.
+The service tells you what waits for you through desktop notifications (Windows, macOS, Linux with
+`notify-send`) and in the panel: a plan is ready or updated, a question has an answer, a session waits
+for an answer, a task needs you, merged, pause and its end, errors, batch done. To turn notifications
+off: `desktop_notify: false` in `.aiflow/config.json`.
 
-Оркестратору монитор по умолчанию пишет (и тем самым будит его, а это токены) только ответ на ваш
-вопрос (`kind: ask`). Об остальном оркестратор скажет, когда вы ему напишете: на любое сообщение он
-сначала смотрит `aiflow status`. Настройка `notify` в `.aiflow/config.json`: `answers` (по умолчанию);
-`important` — всё, что ждёт вас, и снятие задачи; `all` — все события; `none` — ничего.
+On Windows a task notification has buttons: “Approve plan”, “Retry”, “Open chat”, “Open PR”. The first
+three lead to an `aiflow://…` address: the service does the action itself and reports the result in
+another notification, no window opens. Clicking the notification itself opens the panel, as the
+installed app if there is one. The service registers the `aiflow://` address at start in the current
+user's registry (`HKCU\Software\Classes\aiflow`); `aiflow app --remove` removes the entry.
 
-## Панель
+By default the monitor writes to the orchestrator (and so wakes it, which costs tokens) only the answer
+to your question (`kind: ask`). The orchestrator tells you about the rest when you write to it: on any
+message it first looks at `aiflow status`. The `notify` setting in `.aiflow/config.json`: `answers`
+(default); `important`: everything that waits for you, and cancelled tasks; `all`: every event;
+`none`: nothing.
 
-Её держит служба: `http://127.0.0.1:8765/`. `aiflow ui --open --detach` (или `/aiflow:ui`) поднимает
-службу, если нужно, и открывает панель отдельным окном (режим приложения Edge или Chrome, иначе
-вкладка браузера). Панель слушает только loopback, действия защищены токеном страницы.
+### Interface language
 
-Разделы панели, сверху вниз:
+The panel, notifications, queue events, chat widgets and command output are in English or Russian.
+The language is one for the whole service: “Interface language” in the panel's “Settings”, or `lang`
+(`en` or `ru`) in `~/.aiflow/config.json`; the environment variable `AIFLOW_LANG` overrides it. A new
+installation starts in English; an installation from before the setting existed keeps Russian.
+Texts already written (events, PR comments, task history) stay in the language they were written in.
+Prompts to the models are always in English.
 
-- **Ждут вас** — задачи всех проектов, которым нужно ваше решение. У «нужен человек» — причина и строка
-  «Что сделать». Кнопки: одобрить план, повторить, открыть сессию. Сессия открывается командой
-  `claude attach`; в Windows Terminal — вкладкой общего окна `aiflow` с названием задачи в заголовке.
-- **Проекты.** У каждого своя пауза и кнопка «Дать задачу». Кнопка открывает чат с координатором проекта
-  во вкладке терминала с именем проекта; если координатора нет — запускает его.
-- **Доска задач по стадиям** — в каждом проекте:
-  - Шаг «Мерж»: PR одобрен ревьюером и ждёт зелёный CI и слияние с основной веткой.
-  - Последний шаг — «Готово». На нём стоит всякая законченная задача, в том числе вопрос с ответом
-    и задача, выполненная без PR.
-  - Шаги, которые задача пропустила, нарисованы бледным пунктиром.
-  - Под названием задачи — когда она создана и когда последний раз менялась. Те же даты — в столбцах
-    «создана» и «обновлена» у `aiflow status`.
-  - Наведите курсор на шаг задачи на доске: подсказка скажет, сколько задача на этом шаге провела (и сколько
-    из этого ждала вас) и сколько там прошло циклов модели — у планировщика, исполнителя, ревьюера, сабагентов.
-    Цикл — модель получила весь контекст сессии и ответила (текстом или вызовами инструментов); время сессии — это
-    циклы, умноженные на время ответа модели, плюс работа инструментов. Всего циклов задачи — в подсказке у её
-    токенов и в столбце «циклы» у `aiflow status`, по моделям — в таблице «Расход токенов», медиана по ролям —
-    в статистике.
-  - У задачи, которая ждёт вас (одобрить план, ответить на вопросы планировщика, решить «нужен человек»), в строке
-    написано «ждёт вас: …» — то же, что в блоке «Ждут вас» вверху страницы.
-  - У задачи на ревью написано, чем оно занято: ждёт запуска CI; ждёт CI и сколько проверок прошло;
-    работает ревьюер opencode (что он читает или запускает, какой шаг, сколько токенов, сколько проверок CI
-    прошло за это время); ревьюер ответил, а CI ещё идёт; идёт мерж; исполнитель правит код.
-  - Клик по названию задачи открывает её сессию в терминале, ссылка «Ревьюер» — сессию ревьюера
-    (`opencode -s <id>`). «Снять» останавливает сессии задачи и закрывает PR.
-- **Расход токенов** по проектам, задачам и моделям: вход, выход, чтение и запись кэша, вместе
-  с сабагентами и ревьюером opencode (его расход и цену сообщает сам opencode). У проекта — итог и оценка
-  цены по тарифам API; проект в таблице сворачивается до одной строки. Свои тарифы — `prices`
-  в `~/.aiflow/config.json`.
-- **Статистика за 30 дней** — см. [«Статистика»](#статистика).
-- **События** — лента событий очереди.
-- **Настройки** (внизу страницы):
-  - Кто ищет по коду в сессиях задач — `explorer` в `.aiflow/config.json`. `aiflow` — подагент
-    `aiflow:explorer`. `project` — агенты и правила самого проекта: тогда aiflow о поиске не говорит
-    сессии ничего, чтобы не спорить с `CLAUDE.md` проекта.
-  - Модель ревьюера opencode для выбранного проекта: из списка `opencode models` или вручную как
-    `provider/model`. Значение пишется в `reviewer_model` в `.aiflow/config.json` и действует
-    со следующего раунда ревью.
+## The panel
 
-## Статистика
+The service serves it: `http://127.0.0.1:8765/`. `aiflow ui --open --detach` (or `/aiflow:ui`) starts
+the service if needed and opens the panel in a separate window (Edge or Chrome app mode, otherwise a
+browser tab). The panel listens only on loopback; actions are protected by a page token.
+
+Sections of the panel, top to bottom:
+
+- **Waiting for you**: tasks of all projects that need your decision. A “needs you” item has the cause
+  and a “What to do” line. Buttons: approve the plan, retry, open the session. The session opens with
+  `claude attach`; in Windows Terminal, as a tab of the shared `aiflow` window with the task name in
+  the title.
+- **Projects.** Each has its own pause and a “Give a task” button. The button opens the chat with the
+  project's coordinator in a terminal tab named after the project; if there is no coordinator, it
+  starts one.
+- **The task board by stage**, in each project:
+  - The “Merge” step: the reviewer approved the PR, and it waits for green CI and the merge into the
+    base branch.
+  - The last step is “Done”. Every finished task stands on it, including an answered question and a
+    task done without a PR.
+  - Steps a task skipped are drawn as a pale dashed line.
+  - Under the task name: when it was created and when it last changed. The same dates are in the
+    “created” and “updated” columns of `aiflow status`.
+  - Hover over a step of a task on the board: the tooltip says how long the task spent on that step
+    (and how much of it waiting for you) and how many model cycles ran there, for the planner, the
+    worker, the reviewer and subagents. A cycle is one model call with the whole session context and
+    its answer (text or tool calls); session time is cycles times the model's answer time plus the
+    tools' work. The task's total cycles are in the tooltip of its tokens and in the “cycles” column of
+    `aiflow status`; per model in the “Token usage” table; the median per role in the statistics.
+  - A task that waits for you (approve the plan, answer the planner's questions, settle “needs you”)
+    says “waiting for you: …” in its row, the same as in “Waiting for you” at the top of the page.
+  - A task in review says what the review is doing: waiting for CI to start; waiting for CI and how
+    many checks passed; the opencode reviewer is working (what it reads or runs, which step, how many
+    tokens, how many CI checks passed meanwhile); the reviewer answered and CI is still running;
+    merging; the worker is fixing the code.
+  - Clicking the task name opens its session in a terminal; the “Reviewer” link opens the reviewer's
+    session (`opencode -s <id>`). “Cancel” stops the task's sessions and closes the PR.
+- **Token usage** by project, task and model: input, output, cache reads and writes, together with
+  subagents and the opencode reviewer (opencode reports its usage and price itself). A project has a
+  total and a price estimate at API rates; a project in the table collapses to one row. Your own rates:
+  `prices` in `~/.aiflow/config.json`.
+- **Statistics for 30 days**: see [Statistics](#statistics).
+- **Events**: the queue's event feed.
+- **Settings** (at the bottom of the page):
+  - Interface language for the whole service.
+  - Who searches the code in task sessions: `explorer` in `.aiflow/config.json`. `aiflow`: the
+    `aiflow:explorer` subagent. `project`: the project's own agents and rules; then aiflow tells the
+    session nothing about search, so as not to argue with the project's `CLAUDE.md`.
+  - The opencode reviewer model of the selected project: from the `opencode models` list or typed as
+    `provider/model`. The value goes to `reviewer_model` in `.aiflow/config.json` and applies from the
+    next review round.
+
+## Statistics
 
 ```bash
-aiflow stats             # задачи, созданные за последние 30 дней
-aiflow stats --days 0    # за всё время
+aiflow stats             # tasks created in the last 30 days
+aiflow stats --days 0    # all time
 aiflow stats --json
 ```
 
-Команда и раздел панели показывают по проекту:
+The command and the panel section show per project:
 
-- сколько задач уходило в «нужен человек» и по каким причинам (сбой инструмента, защищённые пути, CI,
-  лимит раундов ревью и другие);
-- сколько раундов ревью понадобилось до одобрения;
-- время от постановки до готовности и медиану времени в каждой стадии;
-- цену выполненной задачи по тарифам API.
+- how many tasks went to “needs you” and why (tool failure, protected paths, CI, review round limit
+  and others);
+- how many review rounds it took to approve;
+- time from queueing to done and the median time in each stage;
+- the price of a finished task at API rates.
 
-Вопросы и обсуждения (`kind: ask`, `discuss`) не считаются. Причина ухода к человеку пишется кодом
-в историю задачи (`history[].code` в `.aiflow/<id>/task.json`). У записей, сделанных до версии 0.2.107,
-кода нет: он определяется по тексту причины.
+Questions and discussions (`kind: ask`, `discuss`) are not counted. The reason a task went to a human
+is written as a code into the task history (`history[].code` in `.aiflow/<id>/task.json`). Records made
+before version 0.2.107 have no code: it is derived from the reason text.
 
-## Панель как приложение
+## The panel as an app
 
-Панель ставится отдельным приложением (PWA) из Edge или Chrome:
+The panel installs as a separate app (PWA) from Edge or Chrome:
 
 ```bash
 aiflow app
 ```
 
-Один раз, из любой папки. Команда включает автозапуск службы при входе в систему и открывает панель во вкладке
-браузера. В панели нажмите **«Установить приложение»** (кнопка справа вверху; то же делает значок установки
-в адресной строке). После этого:
+Once, from any folder. The command turns on the service autostart at login and opens the panel in a
+browser tab. In the panel press **“Install app”** (the button at the top right; the install icon in the
+address bar does the same). After that:
 
-- **aiflow** есть в меню «Пуск» и в списке приложений, у него своё окно и свой значок на панели задач;
-- на значке — число задач, которые ждут вас;
-- если служба остановлена, окно скажет об этом и откроет панель само, когда служба ответит.
+- **aiflow** is in the Start menu and the app list, with its own window and taskbar icon;
+- the icon shows the number of tasks waiting for you;
+- if the service is stopped, the window says so and opens the panel by itself when the service answers.
 
-В Windows рядом с часами появляется ещё и значок службы. Синий — всё идёт само, оранжевый с числом — столько
-задач ждут вас. Щелчок открывает приложение. В меню по правой кнопке: задачи, которые ждут вас (щелчок
-открывает чат задачи в терминале), «Дать задачу» по каждому проекту и «Остановить aiflow».
+On Windows there is also a service icon next to the clock. Blue: everything goes by itself; orange with
+a number: that many tasks wait for you. A click opens the app. The right-click menu has the tasks that
+wait for you (a click opens the task's chat in a terminal), “Give a task” for each project, and “Stop
+aiflow”.
 
-Чат задачи, как и раньше, открывается во вкладке терминала — из панели, из уведомления или из меню значка.
-Выключить автозапуск: `aiflow app --remove`; само приложение удаляется в его окне (меню «…») или в параметрах
-Windows. Без значка рядом с часами: `"tray": false` в `~/.aiflow/config.json`.
+A task's chat opens in a terminal tab: from the panel, a notification or the icon menu. To turn
+autostart off: `aiflow app --remove`; the app itself is removed in its window (the “…” menu) or in
+Windows settings. No icon next to the clock: `"tray": false` in `~/.aiflow/config.json`.
 
-## Связанные задачи и несколько репозиториев
+## Linked tasks and several repositories
 
-Задачу можно поставить после другой: она начнётся, когда та смержена, от обновлённой основной ветки
-и получит её результат (название, PR, итог). Так ставят, например, обновление README после фичи.
+A task can be put after another one: it starts when that one is merged, from the updated main branch,
+and gets its result (title, PR, summary). For example, a README update after a feature.
 
 ```bash
-aiflow after readme-update tag-colors           # после задачи этого проекта
-aiflow after reader-covers common-packages/nhentai-static-covers   # после задачи другого проекта
-aiflow after readme-update tag-colors --remove  # убрать
+aiflow after readme-update tag-colors           # after a task of this project
+aiflow after reader-covers common-packages/static-covers   # after a task of another project
+aiflow after readme-update tag-colors --remove  # remove the link
 ```
 
-То же делает кнопка «После…» у задачи в панели и координатор, если вы написали «после такой-то».
+The “After…” button of a task in the panel does the same, and so does the coordinator if you write
+"after such-and-such".
 
-Задача другого проекта считается готовой, когда она смержена и завершились workflow на коммите мержа —
-там обычно публикуется пакет. Упал workflow — зависимая задача уходит в «Ждут вас». Ждать только мержа:
-`"wait_workflows": false` в `.aiflow/config.json` того проекта, где публикуется пакет.
+A task of another project counts as done when it is merged and the workflows on its merge commit have
+finished: that is usually where a package is published. If a workflow fails, the dependent task goes
+to “Waiting for you”. To wait only for the merge: `"wait_workflows": false` in `.aiflow/config.json` of
+the project that publishes the package.
 
-Служба одна на все проекты (`aiflow projects`), и планировщик знает соседние: имя папки и строку
-«О проекте» из настроек панели. Если работа нужна в другом репозитории, он сам ставит туда задачу
-(`aiflow enqueue --project <имя> --then <своя задача>`), а свою часть планирует; исполнитель начнёт
-после публикации. Руками так же: `aiflow enqueue --project common-packages` из любого проекта службы.
+There is one service for all projects (`aiflow projects`), and the planner knows the neighbours: the
+folder name and the “About the project” line from the panel settings. If work is needed in another
+repository, it queues a task there itself (`aiflow enqueue --project <name> --then <own task>`) and
+plans its own part; the worker starts after the publication. By hand the same way:
+`aiflow enqueue --project common-packages` from any project of the service.
 
-## В чате Claude
+## In the Claude chat
 
-`scripts/aiflow_mcp.py` — MCP-сервер только для чтения: инструменты `aiflow_tasks` (доска задач, все
-проекты или один) и `aiflow_usage` (расход токенов по дням и моделям) со встроенным интерфейсом
-(MCP Apps), который рисуется прямо в чате приложения Claude. Запись для `mcpServers` в
-`claude_desktop_config.json` (Settings → Developer → Edit Config) печатает
-`python scripts/aiflow_mcp.py --config`; после правки сразу перезапустите приложение: работающее
-приложение при своём сохранении затирает правку файла. Тот же интерфейс без приложения —
-`http://127.0.0.1:8765/app-preview?view=tasks` и `?view=usage`. В Claude Code сервер не подключается:
-сессиям задач его инструменты не нужны.
+`scripts/aiflow_mcp.py` is a read-only MCP server: the tools `aiflow_tasks` (the task board, all
+projects or one) and `aiflow_usage` (token usage by day and model) with a built-in interface (MCP
+Apps) drawn right in the Claude app chat. `python scripts/aiflow_mcp.py --config` prints the entry for
+`mcpServers` in `claude_desktop_config.json` (Settings → Developer → Edit Config); after the edit
+restart the app right away: a running app overwrites the file when it saves its own settings. The same
+interface without the app: `http://127.0.0.1:8765/app-preview?view=tasks` and `?view=usage`. The
+server is not connected in Claude Code: task sessions do not need its tools.
 
-### В Claude Desktop
+### In Claude Desktop
 
-`aiflow init` добавляет в `.claude/launch.json` две конфигурации для Browser pane вкладки Code:
-`aiflow` подключается к панели службы, а `aiflow (запустить службу)` запускает службу
-на переднем плане. Откройте сессию в папке репозитория, в выпадающем списке серверов на панели сессии выберите
-нужную конфигурацию (или откройте Browser pane: Ctrl+Shift+B / Cmd+Shift+B) и закрепите панель
-рядом с чатом. Вторая конфигурация содержит пути вашей машины: после обновления плагина
-перезапустите `aiflow init`, а в общий репозиторий этот файл лучше не коммитить. Если в
-`launch.json` есть комментарии, init его не трогает — добавьте записи вручную по образцу из
-`aiflow init` в чистом репозитории.
+`aiflow init` adds two configurations for the Browser pane of the Code tab to `.claude/launch.json`:
+`aiflow` attaches to the service's panel, and `aiflow (start the service)` runs the service in the
+foreground. Open a session in the repository folder, pick the configuration in the server list of the
+session's pane (or open the Browser pane: Ctrl+Shift+B / Cmd+Shift+B) and pin the pane next to the chat.
+The second configuration contains your machine's paths: after a plugin update run `aiflow init` again,
+and better not commit this file to a shared repository. If `launch.json` has comments, init does not
+touch it: add the entries by hand, copying them from `aiflow init` in a clean repository.
 
-Остановить службу вместе с панелью — `aiflow down` (продолжить — `aiflow up`). Пауза очереди (`aiflow pause` или кнопка в панели) не трогает работающие
-сессии, только не даёт стартовать новым. Сами фоновые сессии останавливаются в `claude agents` (`Ctrl+X`)
-или `claude stop <id>`.
+To stop the service together with the panel: `aiflow down` (continue: `aiflow up`). Pausing the queue
+(`aiflow pause` or the button in the panel) does not touch running sessions, it only keeps new ones
+from starting. Background sessions themselves are stopped in `claude agents` (`Ctrl+X`) or with
+`claude stop <id>`.
 
-Строка состояния в Claude Code (`~/.claude/settings.json`):
+Status line in Claude Code (`~/.claude/settings.json`):
 
 ```json
-{ "statusLine": { "type": "command", "command": "python3 /путь/к/плагину/scripts/aiflow.py statusline" } }
+{ "statusLine": { "type": "command", "command": "python3 /path/to/plugin/scripts/aiflow.py statusline" } }
 ```
 
-## Команды
+## Commands
 
-| Команда | Назначение |
+| Command | Purpose |
 | --- | --- |
-| `aiflow init` / `doctor` | Подготовить репозиторий / проверить среду; `doctor` называет и настройки, оставшиеся от умолчаний прежних версий |
-| `aiflow status [--json]` | Состояние очереди |
-| `aiflow stats [--days N] [--json]` | Статистика: причины ухода к человеку, раунды ревью, время по стадиям, цена |
-| `aiflow approve <id>` | Одобрить план |
-| `aiflow retry <id>` | Повторить задачу в `needs_human` |
-| `aiflow allow-path <id> <glob>…` | Разрешить задаче защищённые пути (только человек; задача в «нужен человек» продолжит работу) |
-| `aiflow amend <id> <текст>` / `--file F` | Дополнить идущую задачу: правку получит её текущая сессия (планировщик или исполнитель, даже посреди работы — через хук); в панели — кнопка «Дополнить». Обычный комментарий в PR после начала реализации работает так же |
-| `aiflow model <id> [--planner M] [--worker M] [--planner-effort E] [--worker-effort E]` | Задать задаче модель и effort (`fable`, `opus`, `sonnet`, `haiku` или полный id; `default` — как в проекте). Оркестратор делает это сам, когда вы называете модель: «план пусть делает fable» |
-| `aiflow cancel <id>… [--keep-pr]` | Снять задачи на любой стадии: остановить их сессии, закрыть PR (ветка остаётся); в панели — кнопка «Снять» |
-| `aiflow pause [причина]` / `resume` | Пауза очереди |
-| `aiflow up [--open] [--autostart\|--no-autostart]` | Запустить службу, добавить в неё текущий проект |
-| `aiflow down [--no-autostart]` / `aiflow stop` | Остановить службу и панель |
-| `aiflow projects` / `forget [путь]` | Проекты службы / убрать проект |
-| `aiflow ui [--open] [--detach]` | Открыть панель (окном приложения с `--open`) |
-| `aiflow chat` | Чат с координатором проекта в этом терминале; вкладка названа именем проекта и не переименовывается |
-| `aiflow tick` | Один проход вручную |
-| `aiflow enqueue` | Поставить задачи (JSON со stdin; использует intake) |
-| `aiflow report`, `review`, `reply` | Команды для агентов |
+| `aiflow init` / `doctor` | Prepare the repository / check the environment; `doctor` also names settings left at defaults of earlier versions |
+| `aiflow status [--json]` | Queue state |
+| `aiflow stats [--days N] [--json]` | Statistics: why tasks went to a human, review rounds, time by stage, price |
+| `aiflow approve <id>` | Approve a plan |
+| `aiflow retry <id>` | Retry a task in `needs_human` |
+| `aiflow allow-path <id> <glob>…` | Allow a task to change protected paths (a human only; a task in “needs you” continues) |
+| `aiflow amend <id> <text>` / `--file F` | Amend a running task: its current session gets the change (planner or worker, even mid-work, through a hook); in the panel: “Amend”. A normal PR comment after implementation starts works the same way |
+| `aiflow model <id> [--planner M] [--worker M] [--planner-effort E] [--worker-effort E]` | Set the model and effort of a task (`fable`, `opus`, `sonnet`, `haiku` or a full id; `default`: as in the project). The orchestrator does it itself when you name a model: "let fable make the plan" |
+| `aiflow cancel <id>… [--keep-pr]` | Cancel tasks at any stage: stop their sessions, close the PR (the branch stays); in the panel: “Cancel” |
+| `aiflow after <id> <other> [--remove]` | Start a task after another one (`<project>/<id>` for another project) |
+| `aiflow pause [reason]` / `resume` | Pause the queue / resume it |
+| `aiflow up [--open] [--autostart\|--no-autostart]` | Start the service, add the current project to it |
+| `aiflow down [--no-autostart]` / `aiflow stop` | Stop the service and the panel |
+| `aiflow projects` / `forget [path]` | The service's projects / remove a project |
+| `aiflow app [--remove]` | Autostart and the installable panel app |
+| `aiflow ui [--open] [--detach]` | Open the panel (as an app window with `--open`) |
+| `aiflow chat` | Chat with the project's coordinator in this terminal; the tab is named after the project and is not renamed |
+| `aiflow tick` | One queue pass by hand |
+| `aiflow enqueue` | Queue tasks (JSON from stdin; used by intake) |
+| `aiflow report`, `review`, `reply` | Commands for the agents |
 
-## Как это устроено
+## How it works
 
-Состояния задачи: `new → planning → plan_check → plan_review → approved → in_progress → ready → in_review → merged`,
-плюс `needs_human` и `cancelled` (`plan_check` — план проверяет ревьюер, `approved` — план одобрен, задача ждёт слот исполнителя). Каждый переход — проверяемый сигнал: отчёт сессии
-(`aiflow report`), метка PR, состояние сессии из `claude agents --json`, статус PR.
-`concurrency` ограничивает сессии планирования и реализации; ревью идёт поверх лимита:
-до `review_concurrency` PR сразу. PR с общими файлами тоже ревьюятся одновременно: тот, что смержится вторым,
-вливает базовую ветку — так же, как любой PR, пока шло ревью которого база ушла вперёд, — а при конфликте или
-изменившихся соседних строках получает ещё один раунд ревью. Чтобы такие PR шли по одному (второй ждёт, пока
-первый смержится), поставьте `"review_shared_files": "in_turn"`. Rate limit ставит очередь на паузу на
-`rate_limit_pause_minutes`. Причины паузы независимы, и пауза останавливает не только запуск сессий,
-но и мерж.
+Task states: `new → planning → plan_check → plan_review → approved → in_progress → ready → in_review →
+merged`, plus `needs_human` and `cancelled` (`plan_check`: the reviewer checks the plan; `approved`:
+the plan is approved and the task waits for a worker slot). Every transition is a verifiable signal: a
+session report (`aiflow report`), a PR label, the session state from `claude agents --json`, the PR
+status. `concurrency` limits planning and implementation sessions; review goes on top of the limit, up
+to `review_concurrency` PRs at once. PRs with shared files are reviewed at the same time too: the one
+that merges second merges the base branch in, like any PR whose base moved on during its review, and
+on a conflict or changed neighbouring lines it gets one more review round. To review such PRs one at a
+time (the second waits until the first is merged), set `"review_shared_files": "in_turn"`. Pause
+reasons are independent, and a pause stops not only new sessions but also merges.
 
-Красный `master` после мержа — не пауза: задачи планируются и пишутся как обычно, ждут только ревью и мерж.
-Писать код сломанная базовая ветка не мешает (перед ревью ветка задачи всё равно подтягивает свежий `master`),
-а мержить поверх неё нельзя. Ревью и мерж продолжаются сами, когда сборка `master` зеленеет; «Продолжить
-очередь» и `aiflow resume` на это не влияют. Исполнителю, запущенному в это время, сказано, что упавшие тесты
-базовой ветки чинит другая задача.
+A red `master` after a merge is not a pause: tasks are planned and written as usual, only review and
+merge wait. A broken base branch does not get in the way of writing code (before review the task
+branch takes the fresh `master` anyway), but merging on top of it is not allowed. Review and merge
+continue by themselves when the `master` build turns green; “Resume queue” and `aiflow resume` do not
+affect this. A worker started meanwhile is told that another task fixes the base branch's failing
+tests.
 
-Чинит `master` сам aiflow (`base_fix: auto` в `.aiflow/config.json`, по умолчанию):
+aiflow fixes `master` itself (`base_fix: auto` in `.aiflow/config.json`, the default):
 
-1. Перезапускает упавшие задания сборки (`gh run rerun --failed`): нестабильный тест второй раз обычно
-   проходит, и это не стоит ни токена. Сколько раз — `base_fix_reruns` (по умолчанию 1; `0` — сразу задача).
-2. Если задания упали снова, ставит задачу `fix-base-<коммит>`: в её тексте — адрес сборки, упавшая часть
-   лога и задачи, смерженные последними. Плана у неё нет, исполнитель начинает сразу.
-3. Ревью и мерж этой задачи красная ветка не держит. Ручная пауза и лимит останавливают и её.
-4. После мержа починки сборка `master` зеленеет, и остальные PR идут на ревью. Покраснел новый коммит —
-   всё заново.
+1. It reruns the failed build jobs (`gh run rerun --failed`): a flaky test usually passes the second
+   time, and that costs no tokens. How many times: `base_fix_reruns` (1 by default; `0`: a task at
+   once).
+2. If the jobs fail again, it queues a `fix-base-<commit>` task: its text has the build address, the
+   failed part of the log and the tasks merged last. It has no plan; the worker starts at once.
+3. The red branch does not hold this task's review and merge. A manual pause and the usage limit stop
+   it too.
+4. After the fix is merged, the `master` build turns green, and the other PRs go to review. A new red
+   commit starts it all over.
 
-Панель пишет рядом с очередью «Ревью и мерж ждут: ветка master красная», что сейчас происходит (перезапущена
-сборка, чинит такая-то задача), и даёт ссылку на упавшую сборку. Если чинящей задаче нужны вы, она появляется
-в «Ждут вас», как любая другая. `base_fix: off` — aiflow только ждёт: чинит человек.
+Next to the queue the panel shows what is going on. While the rerun is running: “Review and merge
+wait: rerunning the master build”, the failed test (“failed test CycleTests.Two_concurrent_…
+(TimeoutException)”) and a link to the build. After that: “master is red”, which task is fixing it,
+and a link to the failed build. If the fix task needs you, it appears in “Waiting for you” like any
+other. `base_fix: off`: aiflow only waits, a human fixes it.
 
-Ревью плана. Код ревьюер сверяет с планом и решений плана не оспаривает, поэтому ошибку в самом плане ревью кода
-не ловит. До того как план увидите вы, его проверяет тот же ревьюер opencode (другая модель, чем у планировщика):
-существуют ли названные файлы и функции, покрыты ли критерии приёмки, перечислены ли все места, где используется
-изменяемый интерфейс, делает ли план то, что просили, соблюдены ли правила проекта. Замечания он пишет комментарием
-в PR. Планировщик один раз отвечает на них — исправляет план или возражает, — и только после этого приходит
-уведомление «план готов», уже с итогом ревью. Ревью советующее: план попадает к вам в любом случае, в том числе
-если ревьюер не запустился или планировщик не ответил за `plan_check_wait_minutes`. Настройки в `.aiflow/config.json`:
-`plan_check` — `advisory` (по умолчанию) или `off`; `plan_check_rounds` — сколько раз ревьюер смотрит план
-(по умолчанию 1). Свои инструкции ревьюера плана — `.opencode/aiflow-plan-reviewer.md` (по умолчанию
-`templates/plan-reviewer.md` плагина).
+Plan review. The code reviewer checks the code against the plan and does not argue with the plan's
+decisions, so a code review does not catch a mistake in the plan itself. Before you see the plan, the
+same opencode reviewer (a different model from the planner's) checks it: do the named files and
+functions exist, are the acceptance criteria covered, are all the places listed where a changed
+interface is used, does the plan do what was asked, are the project's rules followed. It writes its
+findings as a PR comment. The planner answers them once, fixing the plan or disagreeing, and only then
+does the “plan ready” notification come, with the review's outcome. The review is advisory: the plan
+reaches you in any case, including when the reviewer did not start or the planner did not answer
+within `plan_check_wait_minutes`. Later changes to the plan (your answers, comments, amendments) are
+not reviewed again: the plan waits for your approval. Settings in `.aiflow/config.json`: `plan_check`:
+`advisory` (default) or `off`; `plan_check_rounds`: how many times the reviewer looks at the plan (1 by
+default). Your own plan reviewer instructions: `.opencode/aiflow-plan-reviewer.md` (the default is the
+plugin's `templates/plan-reviewer.md`).
 
-Вопросы планировщика. Решение, которое может принять только вы (поведение продукта, границы задачи), планировщик
-не принимает сам, а записывает в раздел плана «Open questions»: вопрос, варианты и свою рекомендацию. Пока
-в разделе есть пункты, план одобрить нельзя: панель показывает вопросы и кнопку «Ответить» вместо «Одобрить
-план», `aiflow approve` отказывает со списком вопросов, а метку `plan-approved`, поставленную в GitHub, очередь
-снимает и сообщает почему. Ответьте в PR или в чате задачи — «реши сам» тоже ответ. Планировщик внесёт решения
-в план, уберёт вопросы, и план можно одобрять.
+The planner's questions. A decision only you can make (product behaviour, task boundaries) the planner
+does not make itself: it writes it into the “Open questions” section of the plan with the options and
+its recommendation. While the section has items, the plan cannot be approved: the panel shows the
+questions and an “Answer” button instead of “Approve plan”, `aiflow approve` refuses with the list of
+questions, and the queue removes a `plan-approved` label set on GitHub and says why. Answer in the PR
+or in the task chat; "decide yourself" is an answer too. The planner writes the decisions into the
+plan, removes the questions, and the plan can be approved.
 
-Дополнение, которого ещё нет в плане. Если вы дополнили задачу, пока планировщик писал или дорабатывал план,
-дополнение может дойти до него уже после отчёта «план готов». Такой план готовым не считается: уведомление
-с кнопкой «Одобрить план» не приходит, в панели у задачи написано «планировщик вносит в план дополнение №N»,
-а одобрение (кнопка, `aiflow approve`, метка в GitHub) не принимается. «План готов» приходит, когда
-планировщик отчитается уже с дополнением.
+An amendment that is not in the plan yet. If you amend a task while the planner writes or reworks the
+plan, the amendment can reach it after the “plan ready” report. Such a plan does not count as ready:
+no notification with “Approve plan” comes, the panel says “the planner is adding amendment No. N to the
+plan”, and an approval (button, `aiflow approve`, label on GitHub) is not accepted. “Plan ready” comes
+when the planner reports with the amendment in the plan.
 
-Задачи в разных репозиториях. Задача может ждать задачу соседнего проекта службы: в `depends_on` она пишется как
-`<проект>/<id>` (`aiflow after <id> <проект>/<id>` — для уже поставленной). Если в `depends_on` назван один id,
-которого в проекте задачи нет, aiflow ищет его в соседних — сначала в проекте, из которого вызвана команда, — и
-записывает зависимость как `<проект>/<id>` сам. Задача стартует, когда та смержена и её workflow публикации прошли.
+Tasks in different repositories. A task can wait for a task of a neighbouring project of the service:
+in `depends_on` it is written as `<project>/<id>` (`aiflow after <id> <project>/<id>` for a task
+already queued). If `depends_on` names a bare id that is not in the task's project, aiflow looks for it
+in the neighbours (first in the project the command was called from) and records the dependency as
+`<project>/<id>` itself. The task starts when that one is merged and its publishing workflows passed.
 
-Поиск по коду в сессии задачи. Вопрос «где объявлен X, кто его вызывает» — не для `grep`: его вывод остаётся в
-контексте основной сессии, а совпадение по тексту путает одноимённые вещи. Инструкция исполнителя делит такие
-вопросы так: до первой правки — всё, что нужно найти, одним сообщением параллельными вызовами сабагента поиска
-(`explorer`); один символ посреди работы — инструмент LSP в самой сессии (один вызов, несколько точных строк);
-вопрос побольше — снова сабагент. Сессия всё же часто ищет сама, поэтому правило напоминает хук: после поиска
-символа (имени класса, метода, функции) по каталогу или всему дереву — `git grep`, `grep -r`, `rg`, инструмент
-Grep — к выводу команды добавляется напоминание, чем искать в следующий раз. Команда при этом выполняется:
-отказ стоил бы цикла модели на вызов, который уже написан. Не затронуты: сабагенты, чтение файлов, поиск по
-названным файлам (`git grep X -- путь/файл`), поиск строки (сообщения, маршрута, ключа настройки), логи, фильтры
-вывода, а также любые сессии не из очереди aiflow. Настройка `search_guard` в `.aiflow/config.json`: `note` —
-напоминание (по умолчанию), `deny` — команда отклоняется, `off` — хук молчит.
+Code search in a task session. A question like "where is X declared, who calls it" is not for `grep`:
+its output stays in the main session's context, and a text match confuses things with the same name.
+The worker's instructions split such questions: before the first edit, everything that needs finding
+in one message with parallel calls of the search subagent (`explorer`); one symbol in the middle of the
+work, the LSP tool in the session itself (one call, a few exact lines); a bigger question, the
+subagent again. Sessions still often search themselves, so a hook reminds them of the rule: after a
+search for a symbol (class, method, function name) across a folder or the whole tree (`git grep`,
+`grep -r`, `rg`, the Grep tool), a reminder of what to use next time is added to the command's output.
+The command still runs: refusing it would cost a model cycle for a call that is already written. Not
+affected: subagents, reading files, searching named files (`git grep X -- path/file`), searching for a
+string (a message, a route, a settings key), logs, output filters, and any session that is not from the
+aiflow queue. The `search_guard` setting in `.aiflow/config.json`: `note`: the reminder (default);
+`deny`: the command is refused; `off`: the hook is silent.
 
-Рабочие копии. Каждая задача работает в своей копии репозитория `.claude/worktrees/<id>`, а с её сборкой и
-`node_modules` копия занимает гигабайты. Через час после конца задачи (смержена, выполнена или снята), когда ни
-одна её сессия не работает и ревью не идёт, aiflow удаляет копию фоновым процессом — по одной за раз в проекте.
-Ветка `ai/<id>` остаётся. Незакоммиченное (и новые файлы, кроме игнорируемых) уходит в `git stash` с подписью
-«aiflow: <id> — незакоммиченное из рабочей копии перед её удалением». Разговор сессии остаётся: «Открыть чат» в панели продолжает
-его через `claude --resume <id>` из корня репозитория. Сколько ждать — `worktree_keep_hours` в `.aiflow/config.json` (`0` — сразу, меньше нуля — не
-удалять). Если файлы копии заняты другой программой, удаление повторяется через полчаса и час; после третьей
-неудачи панель скажет, что копию надо удалить вручную.
+Worktrees. Every task works in its own copy of the repository, `.claude/worktrees/<id>`, and with its
+build output and `node_modules` a copy takes gigabytes. An hour after a task ends (merged, done or
+cancelled), when none of its sessions is working and no review is running, aiflow removes the copy in
+a background process, one at a time per project. The `ai/<id>` branch stays. Uncommitted work (and new
+files, except ignored ones) goes to `git stash` with the message "aiflow: <id>: uncommitted changes
+from the worktree before it was removed". The session's
+conversation stays: “Open chat” in the panel continues it with `claude --resume <id>` from the
+repository root. How long to wait: `worktree_keep_hours` in `.aiflow/config.json` (`0`: at once; below
+zero: never remove). If the copy's files are held by another program, the removal is retried after
+half an hour and an hour; after the third failure the panel says that the copy must be removed by hand.
 
-Лимит использования (5-часовой и недельный). Сессия, упёршаяся в лимит, кончает ход ошибкой «You've hit your
-session limit · resets 1:50pm». aiflow узнаёт её по журналу сессии, ставит очередь на паузу до времени сброса из
-этого сообщения (и пару минут сверху) и запоминает, какие сессии остановились. Такая сессия не считается ни
-вопросом к вам, ни ходом без отчёта. Когда пауза кончается (или вы нажали «Продолжить очередь»), aiflow будит каждую
-остановленную сессию с просьбой продолжить с того места. Если время сброса прочитать не удалось, пауза длится
-`rate_limit_pause_minutes`, а если лимит ещё не сброшен, сессия снова остановится — и пауза продлится.
+Usage limit (5-hour and weekly). A session that hits the limit ends its turn with the error "You've
+hit your session limit · resets 1:50pm". aiflow recognizes it in the session journal, pauses the
+queue until the reset time from that message (plus a couple of minutes) and remembers which sessions
+stopped. Such a session counts neither as a question to you nor as a turn without a report. When the
+pause ends (or you press “Resume queue”), aiflow wakes every stopped session and asks it to continue
+where it left off. If the reset time cannot be read, the pause lasts `rate_limit_pause_minutes`; if the
+limit has not reset yet, the session stops again and the pause is extended.
 
-Разбиение на несколько PR. Если задача велика для одного PR (больше примерно 1500 строк diff или несколько
-независимых частей), планировщик пишет об этом в плане и предлагает части. Решаете вы: ответьте в PR или в чате
-задачи «разбей» либо «оставь один PR». При разбиении задача остаётся первой частью — с тем же id, веткой и PR,
-план в нём сужается до этой части, а название задачи меняется на название части. Остальные части планировщик ставит в очередь сам (`aiflow enqueue --split-of <id>`):
-в текст каждой он переносит решения исходного плана, которые её касаются, а в `depends_on` — части, после мержа
-которых она стартует. У каждой части свой план и свой PR; дизайн (`ui`) и выбор моделей переходят к ней от исходной задачи.
+Splitting into several PRs. If a task is too big for one PR (more than about 1500 lines of diff, or
+several independent parts), the planner says so in the plan and proposes parts. You decide: answer
+"split" or "keep one PR" in the PR or in the task chat. When split, the task stays the first part,
+with the same id, branch and PR; the plan in it narrows to that part, and the task title changes to
+the part's title. The planner queues the other parts itself (`aiflow enqueue --split-of <id>`): into
+each it carries the decisions of the original plan that concern it, and into `depends_on` the parts
+after whose merge it starts. Each part has its own plan and PR; the design (`ui`) and the model choice
+pass to it from the original task.
 
-Ревью fail-closed: неизвестная серьёзность замечания считается блокирующей, обрезанный дифф
-без подтверждения ревьюера блокирует, изменения защищённых путей блокируются без вызова
-модели. Красный CI возвращается worker'у без ревью и раунд не тратит (не больше `max_ci_fixes` раз подряд).
-Ревьюер читает PR, пока идёт CI, а не после него: сборка и чтение диффа занимают по 5–10 минут, и по очереди
-раунд шёл бы вдвое дольше. Ответ ревьюера публикуется, только если CI зелёный; если сборка упала, ревьюер
-останавливается, его ответ выбрасывается (прогон оплачен), и исполнитель получает `ci_failed`, как раньше.
-Чтобы ревьюер ждал конца CI, поставьте `"review_during_ci": false`.
+Review is fail-closed: an unknown finding severity counts as blocking, a truncated diff without the
+reviewer's confirmation blocks, changes to protected paths are blocked without calling the model. Red
+CI goes back to the worker without a review and does not use up a round (at most `max_ci_fixes` times
+in a row). The reviewer reads the PR while CI runs, not after it: the build and reading the diff take
+5–10 minutes each, and in sequence a round would take twice as long. The reviewer's answer is
+published only if CI is green; if the build failed, the reviewer is stopped, its answer is thrown away
+(the run is paid for), and the worker gets `ci_failed` as before. To make the reviewer wait for CI to
+finish, set `"review_during_ci": false`.
 
-Раунды после первого идут в сессии opencode прошлого раунда: план, дифф и код вокруг изменений ревьюер уже
-читал, поэтому получает только то, что изменилось после его прошлого раунда (`git diff <прошлый коммит> <новый>`),
-ответы исполнителя и открытые треды. На настоящем PR второй раунд так занял 2 минуты и 7 шагов вместо 10 минут
-и 52 шагов в новой сессии, с тем же блокирующим замечанием. Если сессию продолжить нельзя (её уже нет, прошлый
-раунд прошёл без модели, коммита нет в рабочей копии), раунд идёт в новой сессии с полным заданием. Цена — взгляд
-на PR после первого раунда не независимый: ревьюер помнит свои выводы. Чтобы каждый раунд читал PR с начала,
-поставьте `"reviewer_session": "fresh"`.
-Отсутствие проверок CI при наличии workflow — ошибка, а не «прошло»; задание, пропущенное условием `if`,
-проверкой не считается. Не пропускайте так задания на черновых PR: исполнитель пушит и сразу снимает черновик,
-и сборка «для черновика» может отменить настоящую (см. комментарий в шаблоне `ci.yml`). У задачи без плана контракт
-для ревьюера — её текст и указания планировщика. Отчёты сессий проверяются: PR должен
-быть открыт из ветки `ai/<id>`.
+Rounds after the first go in the opencode session of the previous round: the reviewer has already read
+the plan, the diff and the code around the changes, so it gets only what changed since its previous
+round (`git diff <previous commit> <new>`), the worker's replies and the open threads. On a real PR the
+second round took 2 minutes and 7 steps this way, instead of 10 minutes and 52 steps in a new session,
+with the same blocking finding. If the session cannot be continued (it is gone, the previous round ran
+without the model, the commit is not in the worktree), the round goes in a new session with the full
+assignment. The price: the look at the PR after the first round is not independent, since the reviewer
+remembers its conclusions. To have every round read the PR from scratch, set
+`"reviewer_session": "fresh"`.
 
-Замечания в PR. Замечание к строке диффа — строчный комментарий со своим тредом: исполнитель отвечает в нём
-(«fixed: …» или «disagree: …»), ревьюер в следующем раунде отвечает «Accepted: …» и закрывает тред либо
-«Not accepted: …». Замечание к строке, которой нет в диффе, GitHub к строке не привязывает; если файл есть
-в PR, aiflow привязывает его к файлу целиком — тред у него такой же, а номер строки стоит в тексте. Списком
-в тексте ревью остаются только замечания к файлам, которых в PR нет, и нарушения защищённых путей.
+No CI checks while workflows exist is an error, not "passed"; a job skipped by an `if` condition does
+not count as a check. Do not skip jobs on draft PRs this way: the worker pushes and immediately takes
+the PR out of draft, and the "draft" build can cancel the real one (see the comment in the `ci.yml`
+template). For a task without a plan, the contract for the reviewer is its text and the planner's
+instructions. Session reports are verified: the PR must come from the `ai/<id>` branch.
 
-Ответ ревьюера не по форме. Если ревьюер отработал, но закончил ход без ответа (например, на отклонённом
-вызове инструмента) или ответил не одним JSON-объектом, aiflow не начинает ревью заново, а просит ту же
-сессию opencode дослать ответ по форме: всё прочитанное уже в её контексте. Ответ, который отличается только
-названиями ключей (`findings` вместо `comments`, `issue` вместо `text`), принимается как есть. Ответ без списка
-замечаний одобрением не считается.
+Findings in the PR. A finding on a diff line is an inline comment with its own thread: the worker
+answers in it ("fixed: …" or "disagree: …"), the reviewer answers "Accepted: …" in the next round and
+resolves the thread, or "Not accepted: …". GitHub does not attach a finding to a line that is not in
+the diff; if the file is in the PR, aiflow attaches it to the whole file: the thread is the same, and
+the line number is in the text. Only findings on files that are not in the PR, and protected path
+violations, stay as a list in the review text.
 
-Модель исполнителя выбирает оценка планировщика (`worker_model` и `worker_effort` в `.aiflow/config.json` —
-словарь по уровням или одна строка на все задачи):
+A reviewer answer in the wrong form. If the reviewer worked but ended its turn without an answer (for
+example on a refused tool call) or answered with something other than one JSON object, aiflow does not
+start the review over: it asks the same opencode session to send the answer in the right form, since
+everything it read is already in its context. An answer that differs only in key names (`findings`
+instead of `comments`, `issue` instead of `text`) is accepted as is. An answer without a list of
+findings does not count as an approval.
 
-| Оценка | Когда | По умолчанию |
+The planner's estimate picks the worker's model (`worker_model` and `worker_effort` in
+`.aiflow/config.json`: a dict by level or one string for all tasks):
+
+| Estimate | When | Default |
 | --- | --- | --- |
-| `trivial` | лёгкая задача без плана: механическая правка по точным указаниям планировщика | Haiku, effort `high` |
-| `simple` | простая задача без плана или план, после которого осталась рутина | Sonnet, effort `medium` |
-| `complex` | план, реализация которого сама сложна | Opus, effort `worker_opus_effort` (`medium`) |
+| `trivial` | an easy task without a plan: a mechanical edit by the planner's exact instructions | Haiku, effort `high` |
+| `simple` | a simple task without a plan, or a plan that leaves only routine work | Sonnet, effort `medium` |
+| `complex` | a plan whose implementation is hard in itself | Opus, effort `worker_opus_effort` (`medium`) |
 
-Модель для отдельной задачи задаёт `aiflow model <id> --worker M`.
+The model of a single task: `aiflow model <id> --worker M`.
 
-Подготовка рабочей копии. Каждая задача идёт в своей копии репозитория (`.claude/worktrees/<id>`), и в свежей
-копии нет ни восстановленных пакетов, ни `node_modules`. Языковой сервер (LSP) в такой копии отвечает неполно
-или не стартует вовсе, а первая сборка исполнителя начинается с восстановления. Команды из `worktree_setup`
-в `.aiflow/config.json` aiflow выполняет в папке копии один раз, в фоне, сразу после запуска первой сессии
-задачи:
+Preparing the worktree. A fresh worktree has neither restored packages nor `node_modules`. The
+language server (LSP) answers incompletely there or does not start at all, and the worker's first build
+starts with a restore. aiflow runs the commands from `worktree_setup` in `.aiflow/config.json` in the
+worktree folder once, in the background, right after the task's first session starts:
 
 ```json
 { "worktree_setup": ["dotnet restore", "npm ci --prefix frontend"] }
 ```
 
-Команды идут по очереди через оболочку системы; после сбоя следующие не выполняются. Задачу сбой подготовки
-не останавливает: о нём сообщает событие в панели, вывод команд лежит в `.aiflow/<id>/setup.log`.
-Сам языковой сервер заранее запустить нельзя: каждая сессия Claude Code запускает свой, и его состояние живёт
-в памяти этого процесса. Подготовить можно только то, что лежит на диске.
+The commands run one after another through the system shell; after a failure the next ones do not
+run. A setup failure does not stop the task: an event in the panel reports it, and the commands' output
+is in `.aiflow/<id>/setup.log`. The language server itself cannot be started in advance: every Claude
+Code session starts its own, and its state lives in that process's memory. Only what is on disk can be
+prepared.
 
-Вместе с планом планировщик пишет заметки для исполнителя (`.aiflow/<id>/notes.md`): где что лежит в коде,
-сигнатуры, рабочие команды сборки и тестов, подводные камни. Исполнитель читает их первым и не повторяет
-поиск планировщика. В PR заметки не попадают.
+Together with the plan the planner writes notes for the worker (`.aiflow/<id>/notes.md`): where things
+are in the code, signatures, working build and test commands, pitfalls. The worker reads them first and
+does not repeat the planner's search. The notes do not go into the PR.
 
-## Код
+## Code
 
-Только стандартная библиотека Python. Модули в `scripts/` идут слоями: нижний не знает о верхних.
+Python standard library only. The modules in `scripts/` are layered: a lower one does not know about
+the upper ones.
 
-| Модуль | Что в нём |
+| Module | What is in it |
 | --- | --- |
-| `aiflow_core.py` | Версия и пути плагина, состояния задачи, настройки по умолчанию, выбор моделей, время, запуск процессов, JSON-файлы |
-| `aiflow_task.py` | Опись ключей задачи (`.aiflow/<id>/task.json`): что каждый значит и кто его пишет |
-| `aiflow_store.py` | Состояние очереди на диске: `Store`, настройки проекта, отчёты сессий, файловый lock |
-| `aiflow_tools.py` | Внешние программы: фоновые сессии Claude Code (`Claude`) и GitHub (`GH`) |
-| `aiflow_usage.py` | Расход токенов и цена |
-| `aiflow_prompts.py` | Тексты, с которыми запускаются и будятся сессии задач |
-| `aiflow_dispatcher.py` | `Dispatcher`: один проход ведёт каждую задачу по стадиям |
-| `aiflow_view.py` | Состояние для панели и `aiflow status`, статистика |
-| `aiflow.py` | Команды CLI. Отдаёт и всё из модулей выше как `aiflow.<имя>`: так к ним обращаются `review.py`, служба и панель |
-| `review.py` | Один раунд ревью PR и ревью плана |
-| `aiflow_service.py`, `aiflow_ui.py`, `aiflow_tray.py`, `aiflow_pwa.py`, `aiflow_mcp.py` | Служба, панель, значок рядом с часами, приложение, MCP-сервер для чата |
+| `aiflow_core.py` | Plugin version and paths, task states, default settings, model choice, time, processes, JSON files, interface language (`L`, `lang`, `LDict`) |
+| `aiflow_task.py` | The inventory of task keys (`.aiflow/<id>/task.json`): what each means and who writes it |
+| `aiflow_store.py` | Queue state on disk: `Store`, project settings, session reports, file lock |
+| `aiflow_tools.py` | External programs: background Claude Code sessions (`Claude`) and GitHub (`GH`) |
+| `aiflow_usage.py` | Token usage and price |
+| `aiflow_prompts.py` | The texts task sessions are started and woken with |
+| `aiflow_dispatcher.py` | `Dispatcher`: one pass takes every task through its stages |
+| `aiflow_view.py` | State for the panel and `aiflow status`, statistics |
+| `aiflow.py` | CLI commands. It also exposes everything from the modules above as `aiflow.<name>`: that is how `review.py`, the service and the panel use them |
+| `review.py` | One review round of a PR, and the plan review |
+| `aiflow_service.py`, `aiflow_ui.py`, `aiflow_tray.py`, `aiflow_pwa.py`, `aiflow_mcp.py` | The service, the panel, the icon next to the clock, the app, the MCP server for the chat |
 
-## Тесты
+A user-visible text is written in both languages at the place where it is used: `L("план готов",
+"plan ready")` in Python, `T("…", "…")` in the panel's JavaScript. Module-level text tables are
+`LDict`s of `(ru, en)` pairs.
+
+## Tests
 
 ```bash
 python -m unittest discover -s plugins/aiflow/tests
 ```
 
-Тесты гоняют очередь (`Dispatcher`) и раунд ревью (`review.py`) на подделках `claude` и `gh`:
-ни сеть, ни модели не нужны. CI репозитория (`.github/workflows/ci.yml`) запускает их в Windows и Linux
-на Python 3.9 и 3.13 и проверяет код линтером: `python -m ruff check plugins` (правила — в `ruff.toml`).
+The tests run the queue (`Dispatcher`) and the review round (`review.py`) on fakes of `claude` and
+`gh`: no network and no models are needed. The tests check Russian texts (`tests/helpers.py` sets
+`AIFLOW_LANG=ru`); the `test_lang*.py` files check the English ones. The repository CI
+(`.github/workflows/ci.yml`) runs them on Windows and Linux with Python 3.9 and 3.13 and lints the code:
+`python -m ruff check plugins` (rules in `ruff.toml`).
 
-## Обновление
+## Updating
 
-Что изменилось в версиях и что сделать при переходе со старых — в [CHANGELOG.md](CHANGELOG.md).
-Настройки, которые появились в новой версии, служба дописывает в `.aiflow/config.json` сама. Значения,
-которые были умолчаниями прежних версий, она не меняет — вы могли выбрать их сами, — а один раз сообщает
-о каждом событием в панели; `aiflow doctor` перечисляет их при каждом запуске.
+What changed in each version, and what to do when moving from an old one, is in
+[CHANGELOG.md](CHANGELOG.md). Settings that appear in a new version are added to
+`.aiflow/config.json` by the service itself. Values that were defaults of earlier versions it does not
+change (you might have chosen them yourself); it reports each one once with an event in the panel, and
+`aiflow doctor` lists them on every run.
 
-## Что проверить при первом запуске
+## What to check on the first run
 
-- Монитор стартует в фоновой сессии оркестратора по первому `/aiflow:intake`: первая строка
-  `aiflow status` без пометки «монитор не запущен», панель открывается (при `notify: important`
-  в сессии появится и строка `[aiflow] монитор запущен; панель: …`). Мониторы плагинов работают только
-  в интерактивных сессиях; фоновая сессия интерактивная, но это главное, что надо увидеть
-  своими глазами.
-- Тестовая задача проходит путь до `ready` без зависаний на запросах разрешений.
-- AI-ревью появляется в PR, после approve PR мержится в `master`.
+- The monitor starts in the orchestrator's background session on the first `/aiflow:intake`: the first
+  line of `aiflow status` has no “monitor not running” mark, and the panel opens (with
+  `notify: important` the session also gets the line `[aiflow] monitor started; panel: …`). Plugin
+  monitors work only in interactive sessions; a background session is interactive, but this is the
+  main thing to see with your own eyes.
+- A test task gets to `ready` without hanging on permission prompts.
+- The AI review appears in the PR, and after approve the PR is merged into `master`.
 
-## Ограничения
+## Limitations
 
-- Agent view в research preview; при смене флагов CLI правки нужны в классе `Claude` в `scripts/aiflow_tools.py`.
-- Фоновые сессии локальные: выключение машины их останавливает; после `/aiflow:resume` монитор их возобновит.
-- Deny-правила защищают от случайностей, а не от злого умысла. В режиме `self` агенты работают
-  с вашим `gh`, и смержить в обход ревью им мешают только deny-правила (`gh pr merge`, `gh api`)
-  и инструкции; жёсткая граница — режим `bot` с обязательным одобрением в защите ветки.
-- На Windows монитор запускает `bin/aiflow` через ту же оболочку, что и Claude Code (Git Bash);
-  из PowerShell используйте `bin/aiflow.cmd`.
+- Agent view is in research preview; when CLI flags change, the `Claude` class in
+  `scripts/aiflow_tools.py` needs edits.
+- Background sessions are local: shutting the machine down stops them; after `/aiflow:resume` the
+  monitor resumes them.
+- Deny rules protect against accidents, not against malice. In the `self` mode the agents work with
+  your `gh`, and only deny rules (`gh pr merge`, `gh api`) and instructions keep them from merging
+  around the review; the hard boundary is the `bot` mode with a required approval in branch protection.
+- On Windows the monitor runs `bin/aiflow` through the same shell as Claude Code (Git Bash); from
+  PowerShell use `bin/aiflow.cmd`.

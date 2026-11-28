@@ -7,7 +7,7 @@ import math
 
 from aiflow_core import (
     FINISHED, HUMAN_CODES, HUMAN_CODE_WORDS, MODEL_FIELDS, PATH_ASK_RE, PAUSE_LIFTS, STAGE_LABEL, STATION, TALK_KINDS,
-    TERMINAL, amendment_numbers, blocking_pauses, kept_pauses, queue_pauses, unplanned_amendments,
+    TERMINAL, amendment_numbers, blocking_pauses, kept_pauses, L, lang, queue_pauses, unplanned_amendments,
     VERSION, age_minutes, ci_text, iso, now, owner_alive, parse_iso, read_json, short_reason, visited_stations,
     wanted_paths,
 )
@@ -22,8 +22,12 @@ from aiflow_prompts import waiting_deps
 def limit_text(q: dict) -> str:
     """Строка задачи, чья сессия остановилась на лимите использования."""
     until = parse_iso(((q.get("pauses") or {}).get("rate_limit") or {}).get("until"))
-    when = f" в {until.astimezone().strftime('%H:%M')}" if until else " после сброса"
-    return f"остановилась на лимите использования — продолжит сама{when}"
+    if until:
+        at = until.astimezone().strftime('%H:%M')
+        return L(f"остановилась на лимите использования — продолжит сама в {at}",
+                 f"stopped at the usage limit — resumes on its own at {at}")
+    return L("остановилась на лимите использования — продолжит сама после сброса",
+             "stopped at the usage limit — resumes on its own after the reset")
 
 
 def review_activity(store: "Store", t: dict, session_state: str | None, max_rounds: int) -> str | None:
@@ -33,42 +37,44 @@ def review_activity(store: "Store", t: dict, session_state: str | None, max_roun
     ci = ci_text(t.get("ci"))
     if st == "ready":
         wait = t.get("review_wait")
-        return ((f"ждёт ревью {wait}: общие файлы" if wait else "в очереди на ревью")
+        return ((L(f"ждёт ревью {wait}: общие файлы", f"waits for review {wait}: shared files") if wait
+                 else L("в очереди на ревью", "queued for review"))
                 + (f"; CI: {ci}" if ci else ""))
     if st != "in_review":
         return None
     ph = read_json(store.runs / t["id"] / "phase.json", {}) or {}
     if ph and owner_alive(ph):
         mins = int(age_minutes(ph.get("since") or ph.get("at")))
-        took = f" ({mins} мин)" if mins >= 1 else ""
+        took = L(f" ({mins} мин)", f" ({mins} min)") if mins >= 1 else ""
         kind = ph.get("phase")
         if kind == "ci_appear":
-            return "ждёт, пока GitHub запустит CI" + took
+            return L("ждёт, пока GitHub запустит CI", "waiting for GitHub to start CI") + took
         if kind == "ci":
             # reviewed — ревьюер работал одновременно с CI и уже ответил: его итог ждёт конца сборки
-            return ("ревьюер ответил, ждёт CI" if ph.get("reviewed") else "ждёт CI") + (f": {ci}" if ci else "") + took
+            return ((L("ревьюер ответил, ждёт CI", "reviewer answered, waiting for CI") if ph.get("reviewed")
+                     else L("ждёт CI", "waiting for CI")) + (f": {ci}" if ci else "") + took)
         if kind == "reviewer":
-            more = [str(ph["doing"])] if ph.get("doing") else []
-            if ph.get("steps"):
-                more.append(f"шаг {ph['steps']}")
-            if ph.get("tokens"):
-                more.append(f"{fmt_tokens(int(ph['tokens']))} токенов")
+            more = phase_progress(ph)
             # CI может ещё идти: ревьюер читает PR одновременно с ним
-            return (f"ревьюер opencode, раунд {ph.get('round') or '?'}/{max_rounds}"
+            rnd = f"{ph.get('round') or '?'}/{max_rounds}"
+            return (L(f"ревьюер opencode, раунд {rnd}", f"opencode reviewer, round {rnd}")
                     + (": " + ", ".join(more) if more else "") + took + (f"; CI: {ci}" if ci else ""))
         if kind == "merge":
-            return "мерж" + took
+            return L("мерж", "merging") + took
     if t.get("approved_sha"):
-        return "одобрен, ждёт мержа" + (f"; CI: {ci}" if ci else "")
+        return L("одобрен, ждёт мержа", "approved, waiting for merge") + (f"; CI: {ci}" if ci else "")
     if t.get("auto_review"):
-        return "aiflow запускает ревью"
+        return L("aiflow запускает ревью", "aiflow is starting the review")
     if session_state == "working":
         rv = store.review(t["id"]) or {}
         if rv.get("status") == "ci_failed":
-            return "CI упал" + (": " + ", ".join(map(str, rv["failed"])) if rv.get("failed") else "") + " — исполнитель чинит"
+            failed = ": " + ", ".join(map(str, rv["failed"])) if rv.get("failed") else ""
+            return L(f"CI упал{failed} — исполнитель чинит", f"CI failed{failed} — the worker is fixing it")
         if rv.get("status") == "changes_requested":
-            return f"исполнитель правит замечания ревьюера (раунд {rv.get('round') or '?'}/{max_rounds})"
-        return "исполнитель: слияние с базой, тесты или правки"
+            rnd = f"{rv.get('round') or '?'}/{max_rounds}"
+            return L(f"исполнитель правит замечания ревьюера (раунд {rnd})",
+                     f"the worker is addressing review comments (round {rnd})")
+        return L("исполнитель: слияние с базой, тесты или правки", "worker: merging the base branch, tests or fixes")
     return None
 
 
@@ -111,39 +117,57 @@ def plan_check_activity(t: dict, store: "Store | None" = None) -> str:
     if pc.get("phase") == "reviewing" and store:
         # ревью плана идёт десятки минут: без шагов и минут в панели оно выглядит зависшим
         ph = read_json(store.runs / t["id"] / "phase.json", {}) or {}
-        more = [str(ph["doing"])] if ph.get("doing") else []
-        if ph.get("steps"):
-            more.append(f"шаг {ph['steps']}")
-        if ph.get("tokens"):
-            more.append(f"{fmt_tokens(int(ph['tokens']))} токенов")
+        more = phase_progress(ph)
         mins = int(age_minutes(ph.get("since") or pc.get("started_at")))
         if ph.get("phase") == "plan_reviewer" and more:
-            return ("ревьюер проверяет план: " + ", ".join(more) + (f" ({mins} мин)" if mins >= 1 else "")
-                    + "; одобрение — после ревью")
-    return {"reviewing": "ревьюер проверяет план, одобрение — после ревью",
-            "answering": f"планировщик отвечает на замечания ревьюера ({pc.get('findings') or 0})",
-            }.get(pc.get("phase") or "", "план ждёт ревьюера, одобрение — после ревью")
+            took = L(f" ({mins} мин)", f" ({mins} min)") if mins >= 1 else ""
+            return (L("ревьюер проверяет план: ", "the reviewer is checking the plan: ") + ", ".join(more) + took
+                    + L("; одобрение — после ревью", "; approval after the review"))
+    phase = pc.get("phase") or ""
+    if phase == "reviewing":
+        return L("ревьюер проверяет план, одобрение — после ревью", "the reviewer is checking the plan, approval after the review")
+    if phase == "answering":
+        n = pc.get('findings') or 0
+        return L(f"планировщик отвечает на замечания ревьюера ({n})", f"the planner is answering the reviewer's comments ({n})")
+    return L("план ждёт ревьюера, одобрение — после ревью", "the plan waits for the reviewer, approval after the review")
+
+
+def phase_progress(ph: dict) -> list[str]:
+    """Что ревьюер сейчас делает, сколько шагов и токенов — части строки активности."""
+    more = [str(ph["doing"])] if ph.get("doing") else []
+    if ph.get("steps"):
+        more.append(L(f"шаг {ph['steps']}", f"step {ph['steps']}"))
+    if ph.get("tokens"):
+        more.append(L(f"{fmt_tokens(int(ph['tokens']))} токенов", f"{fmt_tokens(int(ph['tokens']))} tokens"))
+    return more
 
 
 def base_fix_note(q: dict, cfg: dict | None, by_id: dict[str, dict] | None) -> str:
     """Что aiflow делает с красной базовой веткой — или что сделать человеку, если сам он не чинит."""
-    by_hand = "почините ветку или перезапустите упавшую сборку"
+    by_hand = L("почините ветку или перезапустите упавшую сборку", "fix the branch or rerun the failed build")
     if str((cfg or {}).get("base_fix") or "off").lower() == "off":
         return by_hand
     fix = q.get("base_fix") or {}
     if fix.get("task"):
         state = ((by_id or {}).get(fix["task"]) or {}).get("state")
         if state in TERMINAL:
-            return f"задача {fix['task']} закончилась, а ветка всё ещё красная — {by_hand}"
+            return L(f"задача {fix['task']} закончилась, а ветка всё ещё красная — {by_hand}",
+                     f"task {fix['task']} has ended, but the branch is still red — {by_hand}")
         if state == "needs_human":
-            return f"чинит задача {fix['task']}, и ей нужны вы"
-        return f"чинит задача {fix['task']}"
+            return L(f"чинит задача {fix['task']}, и ей нужны вы", f"task {fix['task']} is fixing it and needs you")
+        return L(f"чинит задача {fix['task']}", f"task {fix['task']} is fixing it")
     if fix.get("reruns"):
         failed = str(fix.get("failed") or "")
+        at = fmt_when(fix["rerun_at"]) if fix.get("rerun_at") else ""
+        if lang() == "en":
+            what = f"{failed} failed, " if failed else ""
+            return (f"{what}aiflow reran the failed build jobs{' at ' + at if at else ''} and waits for the result; "
+                    "if they fail again, it queues a task to fix them")
         what = f"упал{'и' if failed[:1].isdigit() else ''} {failed}, " if failed else ""
-        return (f"{what}aiflow перезапустил упавшие задания сборки{' в ' + fmt_when(fix['rerun_at']) if fix.get('rerun_at') else ''}"
+        return (f"{what}aiflow перезапустил упавшие задания сборки{' в ' + at if at else ''}"
                 " и ждёт их итога; упадут снова — поставит задачу на починку")
-    return "aiflow чинит сам: перезапускает упавшие задания сборки, а если они падают снова — ставит задачу на починку"
+    return L("aiflow чинит сам: перезапускает упавшие задания сборки, а если они падают снова — ставит задачу на починку",
+             "aiflow fixes it on its own: it reruns the failed build jobs, and if they fail again, it queues a task to fix them")
 
 
 def paused_state(q: dict) -> dict | None:
@@ -153,7 +177,8 @@ def paused_state(q: dict) -> dict | None:
     if not paused:
         return None
     pauses = q.get("pauses") or {}
-    return {**paused, "kept": [{"reason": r, "lifts": PAUSE_LIFTS.get(r, "пауза снимется сама")}
+    lifts = L("пауза снимется сама", "the pause lifts on its own")
+    return {**paused, "kept": [{"reason": r, "lifts": PAUSE_LIFTS.get(r, lifts)}
                                for r in kept_pauses(pauses) if r in queue_pauses(pauses)]}
 
 
@@ -205,22 +230,27 @@ def build_state(store: Store, sessions: dict[str, dict] | None = None, repo_url:
             waits = unplanned_amendments(t)
             oldest = min((a.get("at") or "" for a in waits), default="")
             if cur.get("state") != "working" and age_minutes(oldest) > 10:
-                needs = (f"дополнение {amendment_numbers(waits)} не попало в план: планировщик не работает — "
-                         "откройте его сессию")
+                nums = amendment_numbers(waits)
+                needs = L(f"дополнение {nums} не попало в план: планировщик не работает — откройте его сессию",
+                          f"addition {nums} is not in the plan: the planner is not working — open its session")
         elif st == "plan_review" and not t.get("plan_approved"):
-            needs = "обсудить и одобрить план"
+            needs = L("обсудить и одобрить план", "discuss and approve the plan")
             if t.get("plan_questions"):
-                needs = (f"ответить на вопросы планировщика ({len(t['plan_questions'])}): пока они открыты, "
-                         "план не одобрить")
+                n = len(t["plan_questions"])
+                needs = L(f"ответить на вопросы планировщика ({n}): пока они открыты, план не одобрить",
+                          f"answer the planner's questions ({n}): the plan cannot be approved while they are open")
             if t.get("split_into"):  # задачу разбили: одобряется план только её части
-                needs += f" первой части (всего частей: {len(t['split_into']) + 1}; остальные: {', '.join(t['split_into'])})"
+                parts, rest = len(t["split_into"]) + 1, ", ".join(t["split_into"])
+                needs += L(f" первой части (всего частей: {parts}; остальные: {rest})",
+                           f" of the first part (parts in all: {parts}; the others: {rest})")
             elif t.get("split_of"):
-                needs += f" этой части задачи {t['split_of']}"
+                needs += L(f" этой части задачи {t['split_of']}", f" of this part of task {t['split_of']}")
         elif st == "needs_human":
-            needs = short_reason(t.get("human_reason")) or "нужен человек"
+            needs = short_reason(t.get("human_reason")) or L("нужен человек", "needs you")
         elif st == "discussing" and cur.get("state") != "working":
-            needs = ("вопрос ждёт вас — откройте сессию" if t.get("kind") == "ask"
-                     else "обсуждение ждёт вас — откройте сессию")
+            needs = (L("вопрос ждёт вас — откройте сессию", "the question is waiting for you — open the session")
+                     if t.get("kind") == "ask"
+                     else L("обсуждение ждёт вас — откройте сессию", "the discussion is waiting for you — open the session"))
         elif cur.get("state") == "blocked" and st not in TERMINAL and st != "new":
             # у задачи в очереди сессия осталась от прошлой попытки (планировщик остановился, задача ждёт
             # зависимость): её вопрос уже никого не ждёт, как и у завершённой задачи
@@ -234,13 +264,17 @@ def build_state(store: Store, sessions: dict[str, dict] | None = None, repo_url:
             said = (recorded or {}).get("text") or ""
             answering = st == "plan_check" and (t.get("plan_check") or {}).get("phase") == "answering"
             if recorded is not None or cur.get("waiting") or answering:
-                needs = f"сессия ждёт ответа: {said}" if said else f"сессия ждёт ответа ({cur.get('waiting') or 'вопрос'})"
+                if said:
+                    needs = L(f"сессия ждёт ответа: {said}", f"the session is waiting for your answer: {said}")
+                else:
+                    what = cur.get("waiting") or L("вопрос", "question")
+                    needs = L(f"сессия ждёт ответа ({what})", f"the session is waiting for your answer ({what})")
         doing_self = st == "planning" and t.get("route") == "self"
         stage, skipped = board_position(t, bool(pr))
         out.append({
             "id": t["id"], "title": t.get("title", ""), "state": st,
-            "label": "планировщик делает сам" if doing_self else
-                     "вопрос" if st == "discussing" and t.get("kind") == "ask" else STAGE_LABEL.get(st, st),
+            "label": L("планировщик делает сам", "the planner does it") if doing_self else
+                     L("вопрос", "question") if st == "discussing" and t.get("kind") == "ask" else STAGE_LABEL.get(st, st),
             "kind": t.get("kind") or "task", "answer": (t.get("answer") or {}).get("summary") if st == "answered" else done_note(t) if st == "done" else None,
             "stage": stage, "skipped": skipped,
             "complexity": t.get("complexity"), "pr": pr,
@@ -249,14 +283,19 @@ def build_state(store: Store, sessions: dict[str, dict] | None = None, repo_url:
             "allowed_paths": t.get("allowed_protected_paths") or [],
             "tokens": task_tokens(t), "cycles": task_cycles(t), "steps": task_steps(t), "usage": usage, "cost": round(cost, 4), "session": cur, "needs": needs,
             "action": t.get("human_action") if st == "needs_human" else None,
-            "activity": ("планировщик делает сам, PR появится по готовности"
-                         + (f". Что делает: {t['route_note']}" if t.get("route_note") else "")) if doing_self
+            "activity": (L("планировщик делает сам, PR появится по готовности",
+                           "the planner does it, the PR appears when it is ready")
+                         + (L(f". Что делает: {t['route_note']}", f". Doing: {t['route_note']}") if t.get("route_note") else ""))
+                        if doing_self
                         else limit_text(q) if t.get("limit_stopped") and st not in TERMINAL
-                        else ("ждёт задачу: " + ", ".join(waits_for)) if waits_for
+                        else (L("ждёт задачу: ", "waits for task: ") + ", ".join(waits_for)) if waits_for
                         else plan_check_activity(t, store) if st == "plan_check"
-                        else ("планировщик вносит в план дополнение " + amendment_numbers(unplanned_amendments(t))
-                              + ": план будет готов после этого") if st == "plan_review" and unplanned_amendments(t)
-                        else "ревью начнётся, когда базовая ветка позеленеет" if st == "ready" and q.get("review_hold")
+                        else L(f"планировщик вносит в план дополнение {amendment_numbers(unplanned_amendments(t))}: "
+                               "план будет готов после этого",
+                               f"the planner is adding addition {amendment_numbers(unplanned_amendments(t))} to the plan: "
+                               "the plan is ready after that") if st == "plan_review" and unplanned_amendments(t)
+                        else L("ревью начнётся, когда базовая ветка позеленеет",
+                               "the review starts when the base branch turns green") if st == "ready" and q.get("review_hold")
                         and not q.get("paused") and blocking_pauses(q.get("pauses"), t)
                         else review_activity(store, t, cur.get("state"), int(cfg["max_rounds"]) + int(t.get("extra_rounds") or 0)),
             "waits_for": waits_for,
@@ -280,12 +319,12 @@ def build_state(store: Store, sessions: dict[str, dict] | None = None, repo_url:
         # (так план с вопросами планировщика полчаса ждал ответа). Блок «Ждут вас» вверху страницы это говорит,
         # но смотрят и на саму строку.
         if needs and not out[-1]["activity"]:
-            out[-1]["activity"] = "ждёт вас: " + needs
+            out[-1]["activity"] = L("ждёт вас: ", "waiting for you: ") + needs
     coordinator = coordinator_state(store, prices)
     add_usage(project_usage, coordinator.pop("raw"))
     total_usage, total_cost, unpriced = priced(project_usage, prices)
     return {
-        "version": VERSION, "repo": store.root.name, "repo_url": repo_url, "base": cfg["base_branch"],
+        "version": VERSION, "lang": lang(), "repo": store.root.name, "repo_url": repo_url, "base": cfg["base_branch"],
         "paused": paused_state(q), "review_hold": review_hold_state(q, cfg, by_id), "review_lock": q.get("review_lock"), "concurrency": cfg["concurrency"],
         "monitor_pid": FileLock(store.runs / "monitor.lock").owner(),
         "usage": total_usage, "cost": round(total_cost, 4), "unpriced": unpriced,
@@ -321,15 +360,18 @@ def fmt_tokens(n: int) -> str:
 
 def print_status(state: dict) -> None:
     p = state["paused"]
-    head = f"aiflow · {state['repo']} · база {state['base']}"
-    head += f" · ПАУЗА ({', '.join(p.get('reasons') or [p.get('reason')])})" if p else ""
-    head += " · базовая ветка красная: ревью и мерж ждут" if state.get("review_hold") else ""
-    head += "" if state["monitor_pid"] else " · монитор не запущен"
+    head = f"aiflow · {state['repo']} · " + L("база ", "base ") + state["base"]
+    head += L(" · ПАУЗА", " · PAUSED") + f" ({', '.join(p.get('reasons') or [p.get('reason')])})" if p else ""
+    head += L(" · базовая ветка красная: ревью и мерж ждут", " · base branch is red: review and merge wait") \
+        if state.get("review_hold") else ""
+    head += "" if state["monitor_pid"] else L(" · монитор не запущен", " · monitor is not running")
     print(head)
     if not state["tasks"]:
-        print("Задач нет. Добавьте их через /aiflow:intake.")
+        print(L("Задач нет. Добавьте их через /aiflow:intake.", "No tasks. Add them with /aiflow:intake."))
         return
-    rows = [("задача", "состояние", "PR", "раунды", "токены", "циклы", "цена", "создана", "обновлена", "сессия")]
+    rows = [(L("задача", "task"), L("состояние", "state"), "PR", L("раунды", "rounds"), L("токены", "tokens"),
+             L("циклы", "cycles"), L("цена", "cost"), L("создана", "created"), L("обновлена", "updated"),
+             L("сессия", "session"))]
     for t in state["tasks"]:
         s = t["session"]
         rows.append((t["id"], t["label"] + (" 🔒" if t["review_lock"] else "")
@@ -345,17 +387,18 @@ def print_status(state: dict) -> None:
         print("  ".join(str(c).ljust(w) for c, w in zip(r, widths)))
     co = state.get("coordinator") or {}
     if co.get("tokens"):
-        print(f"Координатор: {fmt_tokens(co['tokens'])} токенов" + (f", ${co['cost']:.2f}" if co.get("cost") else ""))
+        print(L(f"Координатор: {fmt_tokens(co['tokens'])} токенов", f"Coordinator: {fmt_tokens(co['tokens'])} tokens")
+              + (f", ${co['cost']:.2f}" if co.get("cost") else ""))
     if state.get("cost"):
-        print(f"Всего по проекту: ${state['cost']:.2f} по ценам API"
-              + (f" (без цены: {', '.join(state['unpriced'])})" if state.get("unpriced") else ""))
+        print(L(f"Всего по проекту: ${state['cost']:.2f} по ценам API", f"Project total: ${state['cost']:.2f} at API prices")
+              + (L(" (без цены: ", " (no price: ") + ", ".join(state["unpriced"]) + ")" if state.get("unpriced") else ""))
     waiting = [t for t in state["tasks"] if t["needs"]]
     if waiting:
-        print("\nЖдут вас:")
+        print(L("\nЖдут вас:", "\nWaiting for you:"))
         for t in waiting:
             print(f"  {t['id']}: {t['needs']}" + (f" — {t['pr_url']}" if t["pr_url"] else ""))
             if t.get("action"):
-                print(f"    что сделать: {t['action']}")
+                print(L("    что сделать: ", "    what to do: ") + t["action"])
 
 
 # ---------------------------------------------------------------- статистика
@@ -475,33 +518,43 @@ def build_stats(store: Store, days: int = STATS_DAYS, tasks: list[dict] | None =
 def fmt_hours(h: float | None) -> str:
     if h is None:
         return "—"
-    return f"{h * 60:.0f} мин" if h < 1 else f"{h:.1f} ч" if h < 48 else f"{h / 24:.1f} дн"
+    if h < 1:
+        return L(f"{h * 60:.0f} мин", f"{h * 60:.0f} min")
+    return L(f"{h:.1f} ч", f"{h:.1f} h") if h < 48 else L(f"{h / 24:.1f} дн", f"{h / 24:.1f} d")
 
 
 def print_stats(name: str, s: dict) -> None:
-    span = f"за {s['days']} дн" if s["days"] else "за всё время"
-    print(f"aiflow · {name} · статистика {span}")
+    span = (L(f"за {s['days']} дн", f"for {s['days']} days") if s["days"] else L("за всё время", "for all time"))
+    print(f"aiflow · {name} · " + L("статистика ", "stats ") + span)
     if not s["tasks"]:
-        print("Задач за это время нет.")
+        print(L("Задач за это время нет.", "No tasks in this period."))
         return
-    print(f"Задач: {s['tasks']} — выполнено {s['finished']}, снято {s['cancelled']}, идут {s['active']}")
+    print(L(f"Задач: {s['tasks']} — выполнено {s['finished']}, снято {s['cancelled']}, идут {s['active']}",
+            f"Tasks: {s['tasks']} — {s['finished']} done, {s['cancelled']} cancelled, {s['active']} active"))
     h = s["human"]
-    print(f"Уходили к человеку: {h['tasks']} из {s['tasks']} ({h['tasks'] * 100 // s['tasks']}%), всего {h['times']} раз")
+    share = h["tasks"] * 100 // s["tasks"]
+    print(L(f"Уходили к человеку: {h['tasks']} из {s['tasks']} ({share}%), всего {h['times']} раз",
+            f"Needed you: {h['tasks']} of {s['tasks']} ({share}%), {h['times']} times in all"))
     for c in h["codes"]:
         print(f"  {c['n']:3d}  {c['label']}")
     r = s["rounds"]
     if r["reviewed"]:
-        print("Раундов ревью до одобрения: " + ", ".join(f"{k} — {n}" for k, n in r["by_round"].items())
-              + f" (в среднем {r['average']})")
+        print(L("Раундов ревью до одобрения: ", "Review rounds before approval: ")
+              + ", ".join(f"{k} — {n}" for k, n in r["by_round"].items())
+              + L(f" (в среднем {r['average']})", f" (average {r['average']})"))
     if s["hours"]["tasks"]:
-        print(f"От постановки до готовности: медиана {fmt_hours(s['hours']['median'])}, "
-              f"90% задач — до {fmt_hours(s['hours']['p90'])}")
+        med, p90 = fmt_hours(s["hours"]["median"]), fmt_hours(s["hours"]["p90"])
+        print(L(f"От постановки до готовности: медиана {med}, 90% задач — до {p90}",
+                f"From queued to done: median {med}, 90% of tasks within {p90}"))
     if s["stages"]:
-        print("Время в стадии (медиана по задачам, которые в ней были):")
+        print(L("Время в стадии (медиана по задачам, которые в ней были):",
+                "Time in stage (median over the tasks that were in it):"))
         for st in s["stages"]:
             print(f"  {fmt_hours(st['median']):>8}  {st['label']} ({st['tasks']})")
     if s["cost"]["tasks"]:
-        print(f"Цена выполненной задачи по тарифам API: медиана ${s['cost']['median']:.2f}, всего ${s['cost']['total']:.2f}")
+        med, total = f"${s['cost']['median']:.2f}", f"${s['cost']['total']:.2f}"
+        print(L(f"Цена выполненной задачи по тарифам API: медиана {med}, всего {total}",
+                f"Cost of a done task at API prices: median {med}, total {total}"))
     if s.get("cycles"):
-        print("Циклов модели на выполненную задачу (медиана): "
+        print(L("Циклов модели на выполненную задачу (медиана): ", "Model cycles per done task (median): ")
               + ", ".join(f"{c['label']} — {c['median']}" for c in s["cycles"]))

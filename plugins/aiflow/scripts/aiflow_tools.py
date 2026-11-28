@@ -7,7 +7,7 @@ import os
 import re
 from pathlib import Path
 
-from aiflow_core import AiflowError, gh_with_retry, need, run
+from aiflow_core import AiflowError, L, gh_with_retry, need, run
 
 
 def settled_session(e: dict) -> dict:
@@ -165,10 +165,11 @@ def failed_tests(log: str) -> str:
         return ""
     exc = EXCEPTION_RE.search(log or "")
     if len(names) == 1:
-        return f"тест {names[0]}" + (f" ({exc.group(1)})" if exc else "")
+        return L("тест ", "test ") + names[0] + (f" ({exc.group(1)})" if exc else "")
     n = len(names)
     word = "теста" if n % 10 in (2, 3, 4) and n % 100 not in (12, 13, 14) else "тестов"
-    return f"{n} {word}: {', '.join(names[:2])}" + (f" и ещё {n - 2}" if n > 2 else "")
+    more = L(f" и ещё {n - 2}", f" and {n - 2} more") if n > 2 else ""
+    return L(f"{n} {word}: ", f"{n} tests: ") + ", ".join(names[:2]) + more
 
 
 class GH:

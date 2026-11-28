@@ -1,9 +1,10 @@
 <!doctype html>
-<html lang="ru">
+<html lang="__AIFLOW_LANG__">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="aiflow-token" content="__AIFLOW_TOKEN__">
+<meta name="aiflow-lang" content="__AIFLOW_LANG__">
 <title>aiflow</title>
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="icon" type="image/png" href="/icon-192.png">
@@ -206,96 +207,132 @@ button:disabled:hover { border-color: var(--rule); }
 <header>
   <div>
     <h1 id="title">aiflow</h1>
-    <div class="sub" id="sub">загрузка…</div>
+    <div class="sub" id="sub" data-en="loading…">загрузка…</div>
   </div>
   <div class="tools">
-    <label for="sortby">Порядок задач</label>
-    <select id="sortby" title="Порядок задач на доске и в расходе токенов">
-      <option value="auto">обычный</option>
-      <option value="updated">по времени обновления</option>
-      <option value="created">по дате создания</option>
-      <option value="title">по названию</option>
-      <option value="tokens">по токенам</option>
-      <option value="cost">по цене, $</option>
+    <label for="sortby" data-en="Task order">Порядок задач</label>
+    <select id="sortby" title="Порядок задач на доске и в расходе токенов" data-en-title="Order of tasks on the board and in token usage">
+      <option value="auto" data-en="default">обычный</option>
+      <option value="updated" data-en="by last update">по времени обновления</option>
+      <option value="created" data-en="by creation date">по дате создания</option>
+      <option value="title" data-en="by title">по названию</option>
+      <option value="tokens" data-en="by tokens">по токенам</option>
+      <option value="cost" data-en="by cost, $">по цене, $</option>
     </select>
     <button type="button" id="sortdir" hidden></button>
-  <button type="button" id="install" hidden title="Панель станет отдельным приложением: своё окно, значок на панели задач и в меню «Пуск», счётчик задач, которые ждут вас">Установить приложение</button>
+  <button type="button" id="install" hidden title="Панель станет отдельным приложением: своё окно, значок на панели задач и в меню «Пуск», счётчик задач, которые ждут вас" data-en-title="The panel becomes a separate app: its own window, an icon on the taskbar and in the Start menu, a count of tasks waiting for you" data-en="Install app">Установить приложение</button>
   </div>
 </header>
 
 <section id="waiting" hidden>
-  <h2>Ждут вас</h2>
+  <h2 data-en="Waiting for you">Ждут вас</h2>
   <div id="waitlist"></div>
 </section>
 
 <div id="projects"></div>
 
 <section id="usage" hidden>
-  <h2>Расход токенов</h2>
+  <h2 data-en="Token usage">Расход токенов</h2>
   <div class="wrap"><table>
-    <thead><tr><th>Проект, задача</th><th>Модель</th><th title="Сколько раз весь контекст ушёл на сервер и вернулся ответ">Циклы</th><th>Вход</th><th>Выход</th><th>Кэш: чтение</th><th>Кэш: запись</th><th>Цена</th></tr></thead>
+    <thead><tr><th data-en="Project, task">Проект, задача</th><th data-en="Model">Модель</th><th title="Сколько раз весь контекст ушёл на сервер и вернулся ответ" data-en-title="How many times the whole context went to the server and a reply came back" data-en="Cycles">Циклы</th><th data-en="Input">Вход</th><th data-en="Output">Выход</th><th data-en="Cache read">Кэш: чтение</th><th data-en="Cache write">Кэш: запись</th><th data-en="Cost">Цена</th></tr></thead>
     <tbody id="usagebody"></tbody>
   </table></div>
-  <div class="note">Учитываются сессии задачи и их сабагенты; ревьюер opencode сюда не входит. «Циклы» — сколько раз модель получила весь контекст сессии и ответила (текстом или вызовами инструментов); у ревьюера это шаги opencode. У задач, законченных до версии 0.2.124, циклов нет. «Токены» на доске — вход + выход + запись в кэш. Цена — оценка по тарифам API Anthropic с учётом модели и кэша (чтение из кэша дешевле входа, запись дороже): на подписке вы платите не за токены. Свои тарифы — <code>prices</code> в <code>~/.aiflow/config.json</code>.<span id="unpriced"></span></div>
+  <div class="note"><span data-en="Counts the task's sessions and their subagents; the opencode reviewer is not included. “Cycles” is how many times the model got the whole session context and answered (with text or tool calls); for the reviewer these are opencode steps. Tasks finished before version 0.2.124 have no cycles. “Tokens” on the board are input + output + cache write. Cost is an estimate at Anthropic API prices, by model and cache (cache reads cost less than input, cache writes more): on a subscription you do not pay per token. Your own prices: <code>prices</code> in <code>~/.aiflow/config.json</code>.">Учитываются сессии задачи и их сабагенты; ревьюер opencode сюда не входит. «Циклы» — сколько раз модель получила весь контекст сессии и ответила (текстом или вызовами инструментов); у ревьюера это шаги opencode. У задач, законченных до версии 0.2.124, циклов нет. «Токены» на доске — вход + выход + запись в кэш. Цена — оценка по тарифам API Anthropic с учётом модели и кэша (чтение из кэша дешевле входа, запись дороже): на подписке вы платите не за токены. Свои тарифы — <code>prices</code> в <code>~/.aiflow/config.json</code>.</span><span id="unpriced"></span></div>
 </section>
 
 <section id="stats" hidden>
-  <h2>Статистика за 30 дней</h2>
+  <h2 data-en="Last 30 days">Статистика за 30 дней</h2>
   <div id="statsbody"></div>
-  <div class="note">Задачи, созданные за последние 30 дней, без вопросов и обсуждений. Время в стадии — медиана по задачам, которые в ней были. За другой срок — <code>aiflow stats --days N</code> в каталоге проекта.</div>
+  <div class="note" data-en="Tasks created in the last 30 days, not counting questions and discussions. Time in a stage is the median over the tasks that were in it. For another period: <code>aiflow stats --days N</code> in the project folder.">Задачи, созданные за последние 30 дней, без вопросов и обсуждений. Время в стадии — медиана по задачам, которые в ней были. За другой срок — <code>aiflow stats --days N</code> в каталоге проекта.</div>
 </section>
 
 <section id="events">
-  <h2>События</h2>
+  <h2 data-en="Events">События</h2>
   <ol id="evlist"></ol>
 </section>
 
 <details id="settings">
-  <summary>Настройки</summary>
+  <summary data-en="Settings">Настройки</summary>
+  <div class="setting">
+    <label for="langsel">Язык интерфейса / Interface language</label>
+    <div class="row">
+      <select id="langsel">
+        <option value="en">English</option>
+        <option value="ru">Русский</option>
+      </select>
+    </div>
+    <div class="hint" data-en="For the whole service: the panel, notifications and queue events of all projects.">Для всей службы: панель, уведомления и события очереди всех проектов.</div>
+  </div>
   <form class="setting" id="rmform" autocomplete="off">
     <div class="row" id="rmprojrow" hidden>
-      <label for="rmproj" class="inline">Проект</label>
+      <label for="rmproj" class="inline" data-en="Project">Проект</label>
       <select id="rmproj"></select>
     </div>
-    <label for="rmodel">Модель ревьюера (opencode)</label>
+    <label for="rmodel" data-en="Reviewer model (opencode)">Модель ревьюера (opencode)</label>
     <div class="row">
-      <input id="rmodel" list="rmodels" placeholder="по умолчанию из конфига opencode" spellcheck="false">
+      <input id="rmodel" list="rmodels" placeholder="по умолчанию из конфига opencode" data-en-placeholder="default from the opencode config" spellcheck="false">
       <datalist id="rmodels"></datalist>
-      <button type="submit" class="primary" id="rmsave">Сохранить</button>
-      <button type="button" id="rmrefresh">Обновить список</button>
+      <button type="submit" class="primary" id="rmsave" data-en="Save">Сохранить</button>
+      <button type="button" id="rmrefresh" data-en="Refresh list">Обновить список</button>
     </div>
-    <div class="hint" id="rmhint">Формат <code>provider/model</code>. Применяется со следующего раунда ревью; пустое поле — модель по умолчанию opencode.</div>
+    <div class="hint" id="rmhint" data-en="Format <code>provider/model</code>. Applies from the next review round; an empty field means the opencode default model.">Формат <code>provider/model</code>. Применяется со следующего раунда ревью; пустое поле — модель по умолчанию opencode.</div>
     <div class="hint" id="rmstatus"></div>
   </form>
   <form class="setting" id="descform" autocomplete="off">
-    <label for="projdesc">О проекте — одна строка для планировщиков других проектов</label>
+    <label for="projdesc" data-en="About the project — one line for planners of other projects">О проекте — одна строка для планировщиков других проектов</label>
     <div class="row">
-      <input id="projdesc" maxlength="160" placeholder="например: общие пакеты и расширения источников, публикуются в Nextcloud" spellcheck="false">
-      <button type="submit" class="primary" id="descsave">Сохранить</button>
+      <input id="projdesc" maxlength="160" placeholder="например: общие пакеты и расширения источников, публикуются в Nextcloud" data-en-placeholder="e.g. shared packages and source extensions, published to Nextcloud" spellcheck="false">
+      <button type="submit" class="primary" id="descsave" data-en="Save">Сохранить</button>
     </div>
-    <div class="hint">Планировщик соседнего проекта видит имя этого проекта и эту строку. По ним он решает, ставить ли сюда задачу, когда работа нужна не в его репозитории.</div>
+    <div class="hint" data-en="The planner of a neighbouring project sees this project's name and this line. It uses them to decide whether to put a task here when the work is needed outside its own repository.">Планировщик соседнего проекта видит имя этого проекта и эту строку. По ним он решает, ставить ли сюда задачу, когда работа нужна не в его репозитории.</div>
   </form>
   <div class="setting">
-    <label for="explorer">Поиск по коду в сессиях задач</label>
+    <label for="explorer" data-en="Code search in task sessions">Поиск по коду в сессиях задач</label>
     <div class="row">
       <select id="explorer">
-        <option value="aiflow">Агент плагина — aiflow:explorer</option>
-        <option value="project">Как принято в проекте — его агенты и CLAUDE.md</option>
+        <option value="aiflow" data-en="Plugin agent — aiflow:explorer">Агент плагина — aiflow:explorer</option>
+        <option value="project" data-en="The project's own way — its agents and CLAUDE.md">Как принято в проекте — его агенты и CLAUDE.md</option>
       </select>
     </div>
-    <div class="hint">Для выбранного выше проекта. «Как принято в проекте» — aiflow перестаёт подсказывать планировщику и исполнителю своего агента поиска, и они пользуются тем, что описано в самом проекте. Действует на сессии, запущенные после изменения.</div>
+    <div class="hint" data-en="For the project chosen above. “The project's own way”: aiflow stops pointing the planner and the worker to its search agent, and they use what the project itself describes. Applies to sessions started after the change.">Для выбранного выше проекта. «Как принято в проекте» — aiflow перестаёт подсказывать планировщику и исполнителю своего агента поиска, и они пользуются тем, что описано в самом проекте. Действует на сессии, запущенные после изменения.</div>
   </div>
 </details>
 
-<footer class="foot">Пауза — у каждого проекта своя: работающие сессии доделают ход, новые не стартуют. Добавить проект — <code>aiflow up</code> в его каталоге; остановить службу и эту панель — <code>aiflow down</code>; фоновые сессии Claude при этом продолжат работать, остановить их — <code>Ctrl+X</code> в <code>claude agents</code>.</footer>
+<footer class="foot" data-en="Pause is per project: running sessions finish their turn, new ones do not start. To add a project, run <code>aiflow up</code> in its folder; to stop the service and this panel, <code>aiflow down</code>. Background Claude sessions keep running then; to stop them, press <code>Ctrl+X</code> in <code>claude agents</code>.">Пауза — у каждого проекта своя: работающие сессии доделают ход, новые не стартуют. Добавить проект — <code>aiflow up</code> в его каталоге; остановить службу и эту панель — <code>aiflow down</code>; фоновые сессии Claude при этом продолжат работать, остановить их — <code>Ctrl+X</code> в <code>claude agents</code>.</footer>
 
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 <div id="tip" role="tooltip" hidden></div>
 
 <script>
 const TOKEN = document.querySelector('meta[name="aiflow-token"]').content;
-const STATIONS = ["В очереди", "План", "Обсуждение", "Реализация", "Ждёт ревью", "Ревью", "Мерж", "Готово"];
+// Язык интерфейса: служба подставляет его в страницу, а /api/state сообщает, если он сменился.
+let LANG = document.querySelector('meta[name="aiflow-lang"]').content === "ru" ? "ru" : "en";
+const T = (ru, en) => LANG === "en" ? en : ru;
+const LOC = () => T("ru-RU", "en-GB");
+const pl = (n, one, many) => n === 1 ? one : many;  // английское число: 1 task, 2 tasks
+const STATIONS_RU = ["В очереди", "План", "Обсуждение", "Реализация", "Ждёт ревью", "Ревью", "Мерж", "Готово"];
+const STATIONS_EN = ["Queued", "Plan", "Discussion", "Coding", "Awaiting review", "Review", "Merge", "Done"];
+let STATIONS = STATIONS_RU;
 const $ = (id) => document.getElementById(id);
+
+// Неизменная разметка: русский текст — в самом элементе, английский — в data-en (data-en-title, data-en-placeholder).
+function applyLang(value) {
+  LANG = value === "ru" ? "ru" : "en";
+  document.documentElement.lang = LANG;
+  STATIONS = T(STATIONS_RU, STATIONS_EN);
+  for (const el of document.querySelectorAll("[data-en]")) {
+    if (!el.hasAttribute("data-ru")) el.setAttribute("data-ru", el.innerHTML);
+    el.innerHTML = T(el.getAttribute("data-ru"), el.getAttribute("data-en"));
+  }
+  for (const attr of ["title", "placeholder"]) for (const el of document.querySelectorAll(`[data-en-${attr}]`)) {
+    if (!el.hasAttribute("data-ru-" + attr)) el.setAttribute("data-ru-" + attr, el.getAttribute(attr) || "");
+    el.setAttribute(attr, T(el.getAttribute("data-ru-" + attr), el.getAttribute("data-en-" + attr)));
+  }
+  $("langsel").value = LANG;
+  // страница «служба не запущена» из кэша приложения берёт язык отсюда
+  try { localStorage.setItem("aiflow.lang", LANG); } catch (e) {}
+}
+applyLang(LANG);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 let last = null;
 const showEnded = new Set();  // проекты, у которых список завершённых развёрнут
@@ -322,10 +359,11 @@ function suggestPaths(text) {
 async function allowPaths(key, id) {
   const t = findTask(key, id);
   const value = prompt(
-    `Разрешить задаче ${id} менять защищённые пути.
-Glob относительно корня репозитория, через запятую. После этого задача продолжит работу.` +
-    (t && t.allowed_paths.length ? `
-Уже разрешено: ${t.allowed_paths.join(", ")}` : ""),
+    T(`Разрешить задаче ${id} менять защищённые пути.
+Glob относительно корня репозитория, через запятую. После этого задача продолжит работу.`,
+      `Let task ${id} change protected paths.
+Globs relative to the repository root, comma-separated. The task then continues.`) +
+    (t && t.allowed_paths.length ? "\n" + T("Уже разрешено: ", "Already allowed: ") + t.allowed_paths.join(", ") : ""),
     (t && t.wants_paths && t.wants_paths.length ? t.wants_paths : suggestPaths(t && t.needs)).join(", "));
   if (value === null || !value.trim()) return;
   await act("allow_paths", key, id, value);
@@ -333,36 +371,40 @@ Glob относительно корня репозитория, через за
 
 async function afterTask(key, id) {
   const t = findTask(key, id);
-  const cur = t && t.depends_on && t.depends_on.length ? `
-Сейчас ждёт: ${t.depends_on.join(", ")}. Чтобы убрать, впишите со знаком минус: -${t.depends_on[0]}` : "";
-  const value = prompt(`Задача ${id} начнётся после другой: после её мержа, а для задачи другого проекта — ещё и после публикации.
-Впишите id задачи этого проекта или проект/id.` + cur, "");
+  const cur = t && t.depends_on && t.depends_on.length ? "\n" + T(
+    `Сейчас ждёт: ${t.depends_on.join(", ")}. Чтобы убрать, впишите со знаком минус: -${t.depends_on[0]}`,
+    `Now waits for: ${t.depends_on.join(", ")}. To remove, enter it with a minus: -${t.depends_on[0]}`) : "";
+  const value = prompt(T(`Задача ${id} начнётся после другой: после её мержа, а для задачи другого проекта — ещё и после публикации.
+Впишите id задачи этого проекта или проект/id.`, `Task ${id} will start after another one: once that one is merged, and for a task of another project, also published.
+Enter a task id of this project or project/id.`) + cur, "");
   if (value === null || !value.trim()) return;
   await act("after", key, id, value.trim());
 }
 
 async function amendTask(key, id) {
   const t = findTask(key, id);
-  const who = t && ["new", "planning", "plan_check", "plan_review"].includes(t.state) ? "планировщик учтёт его в плане"
-    : "исполнитель получит его сразу после текущего шага";
-  const value = prompt(`Дополнить задачу ${id}: ${who}. Текст дополнения:`, "");
+  const who = t && ["new", "planning", "plan_check", "plan_review"].includes(t.state)
+    ? T("планировщик учтёт его в плане", "the planner will take it into the plan")
+    : T("исполнитель получит его сразу после текущего шага", "the worker gets it right after the current step");
+  const value = prompt(T(`Дополнить задачу ${id}: ${who}. Текст дополнения:`, `Amend task ${id}: ${who}. Amendment text:`), "");
   if (value === null || !value.trim()) return;
   await act("amend", key, id, value);
 }
 
 async function cancelTask(key, id) {
   const t = findTask(key, id);
-  const parts = [`Снять задачу ${id}?`];
-  if (t && t.session && t.session.id) parts.push("Её сессии будут остановлены.");
-  if (t && t.pr) parts.push(`PR #${t.pr} будет закрыт, ветка останется.`);
-  parts.push("Вернуть задачу можно только поставив её заново.");
+  const parts = [T(`Снять задачу ${id}?`, `Cancel task ${id}?`)];
+  if (t && t.session && t.session.id) parts.push(T("Её сессии будут остановлены.", "Its sessions will be stopped."));
+  if (t && t.pr) parts.push(T(`PR #${t.pr} будет закрыт, ветка останется.`, `PR #${t.pr} will be closed, the branch stays.`));
+  parts.push(T("Вернуть задачу можно только поставив её заново.", "To bring the task back, give it again."));
   if (confirm(parts.join("\n"))) await act("cancel", key, id);
 }
 
 async function forgetProject(key) {
   const p = project(key);
   if (!p) return;
-  if (confirm(`Убрать проект ${p.name} из службы?\nОчередь проекта перестанет обрабатываться, задачи и PR не трогаются. Вернуть: aiflow up в каталоге проекта.`))
+  if (confirm(T(`Убрать проект ${p.name} из службы?\nОчередь проекта перестанет обрабатываться, задачи и PR не трогаются. Вернуть: aiflow up в каталоге проекта.`,
+    `Remove project ${p.name} from the service?\nIts queue will no longer be processed; tasks and PRs are not touched. To bring it back: aiflow up in the project folder.`)))
     await act("forget", key);
 }
 
@@ -370,7 +412,7 @@ async function forgetProject(key) {
 function staleToken() {
   let again = false;
   try { again = sessionStorage.getItem("aiflow-reloaded") === TOKEN; sessionStorage.setItem("aiflow-reloaded", TOKEN); } catch (e) {}
-  if (again) toast("Нет доступа к панели: откройте её заново (aiflow ui --open)");
+  if (again) toast(T("Нет доступа к панели: откройте её заново (aiflow ui --open)", "No access to the panel: open it again (aiflow ui --open)"));
   else location.reload();
 }
 
@@ -397,7 +439,8 @@ function dis(key, id) { return isBusy(key, id) ? " disabled" : ""; }
 function resumeToast(key) {
   const pz = (project(key) || {}).paused;
   const kept = (pz && pz.kept) || [];
-  return kept.length ? "Очередь всё ещё стоит: " + kept.map(x => x.lifts).join("; ") : "Очередь продолжает";
+  return kept.length ? T("Очередь всё ещё стоит: ", "The queue is still stopped: ") + kept.map(x => x.lifts).join("; ")
+    : T("Очередь продолжает", "Queue resumed");
 }
 
 async function act(action, key, id, value) {
@@ -412,38 +455,44 @@ async function act(action, key, id, value) {
     if (r.status === 403) return staleToken();
     const d = await r.json();
     if (!r.ok) throw new Error(d.error || r.statusText);
-    if (action === "open_orchestrator") return toast(/уже открыт/.test(d.where || "") ? "Чат с координатором уже открыт — вывел его на передний план"
-      : (d.started ? "Запустил координатора и открыл чат" : "Открыл чат с координатором") + ": напишите в нём, что сделать");
-    if (action === "open_session" || action === "open_reviewer") return toast(/уже открыт/.test(d.where || "") ? "Вкладка сессии уже открыта — вывел её на передний план" : `Сессия открыта: ${d.where}`);
-    if (action === "cancel" && d.warnings && d.warnings.length) { toast("Снята, но: " + d.warnings.join("; ")); setTimeout(load, 600); return; }
-    toast({ after: "Порядок задач изменён", amend: "Дополнение принято — его получит сессия задачи", allow_paths: "Пути разрешены, задача продолжит работу", cancel: "Задача снята", approve: "План одобрен", retry: "Повтор поставлен", pause: "Очередь на паузе", resume: resumeToast(key), forget: "Проект убран из службы" }[action] || "Готово");
+    const focused = /уже открыт|already open/.test(d.where || "");  // вкладка уже была: её окно выведено вперёд
+    if (action === "open_orchestrator") return toast(focused ? T("Чат с координатором уже открыт — вывел его на передний план", "The coordinator chat is already open — brought it to the front")
+      : (d.started ? T("Запустил координатора и открыл чат", "Started the coordinator and opened the chat") : T("Открыл чат с координатором", "Opened the coordinator chat"))
+        + T(": напишите в нём, что сделать", ": write there what to do"));
+    if (action === "open_session" || action === "open_reviewer") return toast(focused ? T("Вкладка сессии уже открыта — вывел её на передний план", "The session tab is already open — brought it to the front")
+      : T(`Сессия открыта: ${d.where}`, `Session opened: ${d.where}`));
+    if (action === "cancel" && d.warnings && d.warnings.length) { toast(T("Снята, но: ", "Cancelled, but: ") + d.warnings.join("; ")); setTimeout(load, 600); return; }
+    toast(T({ after: "Порядок задач изменён", amend: "Дополнение принято — его получит сессия задачи", allow_paths: "Пути разрешены, задача продолжит работу", cancel: "Задача снята", approve: "План одобрен", retry: "Повтор поставлен", pause: "Очередь на паузе", forget: "Проект убран из службы" },
+      { after: "Task order changed", amend: "Amendment accepted — the task session will get it", allow_paths: "Paths allowed, the task continues", cancel: "Task cancelled", approve: "Plan approved", retry: "Retry queued", pause: "Queue paused", forget: "Project removed from the service" })[action]
+      || (action === "resume" ? resumeToast(key) : T("Готово", "Done")));
     setTimeout(load, 600);
   } catch (e) {
     if (queued) { busy.delete(bk); if (last) render(last); }
     const t = action === "open_session" && findTask(key, id);
     if (t && t.session && t.session.id) {
       navigator.clipboard?.writeText("claude attach " + t.session.id);
-      return toast(`Не открылось (${e.message}). Команда скопирована: claude attach ${t.session.id}`);
+      return toast(T(`Не открылось (${e.message}). Команда скопирована: claude attach ${t.session.id}`,
+        `Did not open (${e.message}). Command copied: claude attach ${t.session.id}`));
     }
-    toast("Не получилось: " + e.message);
+    toast(T("Не получилось: ", "Failed: ") + e.message);
   }
 }
 
 function fullTime(iso) {
   const d = new Date(iso);
-  return isNaN(d) ? "" : d.toLocaleString("ru-RU", { day: "numeric", month: "long", year: "numeric", hour: "2-digit", minute: "2-digit" });
+  return isNaN(d) ? "" : d.toLocaleString(LOC(), { day: "numeric", month: "long", year: "numeric", hour: "2-digit", minute: "2-digit" });
 }
 
 function time(iso) {
   const d = new Date(iso);
   if (isNaN(d)) return "";
   const today = new Date().toDateString() === d.toDateString();
-  return today ? d.toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" })
-    : d.toLocaleDateString("ru-RU", { day: "numeric", month: "short" });
+  return today ? d.toLocaleTimeString(LOC(), { hour: "2-digit", minute: "2-digit" })
+    : d.toLocaleDateString(LOC(), { day: "numeric", month: "short" });
 }
 
 function tokens(n) { return n >= 1e6 ? (n / 1e6).toFixed(1) + "M" : n >= 1e3 ? Math.round(n / 1e3) + "k" : String(n || 0); }
-function num(n) { return (n || 0).toLocaleString("ru-RU"); }
+function num(n) { return (n || 0).toLocaleString(LOC()); }
 function shortModel(m) { return String(m || "?").replace(/^claude-/, ""); }
 
 function money(v) { return v == null ? "—" : "$" + (v >= 100 ? v.toFixed(0) : v >= 0.995 ? v.toFixed(2) : v > 0 ? v.toFixed(3) : "0"); }
@@ -467,24 +516,29 @@ function usageSum(models) {
   return s;
 }
 // циклы модели задачи: число для доски и разбивка по ролям для подсказки
-const CYCLE_ROLES = { planner: "планировщик", worker: "исполнитель", reviewer: "ревьюер", subagents: "сабагенты" };
+const CYCLE_ROLES = { planner: ["планировщик", "planner"], worker: ["исполнитель", "worker"], reviewer: ["ревьюер", "reviewer"],
+  subagents: ["сабагенты", "subagents"] };
+function cycleRole(k) { return CYCLE_ROLES[k] ? T(...CYCLE_ROLES[k]) : k; }
 function cyclesTotal(t) { return Object.values(t.cycles || {}).reduce((a, b) => a + b, 0); }
 function dur(min) {
-  return min < 1 ? "меньше минуты" : min < 90 ? Math.round(min) + " мин" : min < 2880 ? (min / 60).toFixed(1) + " ч" : (min / 1440).toFixed(1) + " дн";
+  return min < 1 ? T("меньше минуты", "under a minute") : min < 90 ? Math.round(min) + T(" мин", " min")
+    : min < 2880 ? (min / 60).toFixed(1) + T(" ч", " h") : (min / 1440).toFixed(1) + T(" дн", " d");
 }
 // подсказка шага доски: сколько задача на нём провела и сколько циклов модели там прошло, по ролям
 function stepTitle(t, i) {
   const s = (t.steps || []).find(x => x.step === i);
   if (!s) return "";
   const parts = [];
-  if (s.minutes) parts.push(dur(s.minutes) + (s.human_minutes >= 1 ? ` (из них ждала вас ${dur(s.human_minutes)})` : ""));
+  if (s.minutes) parts.push(dur(s.minutes) + (s.human_minutes >= 1
+    ? T(` (из них ждала вас ${dur(s.human_minutes)})`, ` (${dur(s.human_minutes)} of it waiting for you)`) : ""));
   const c = Object.entries(s.cycles || {});
-  if (c.length) parts.push("циклов модели: " + c.map(([k, n]) => `${CYCLE_ROLES[k] || k} ${n}`).join(", "));
+  if (c.length) parts.push(T("циклов модели: ", "model cycles: ") + c.map(([k, n]) => `${cycleRole(k)} ${n}`).join(", "));
   return parts.length ? `${STATIONS[i]}: ${parts.join(" · ")}` : "";
 }
 function cyclesTitle(t) {
-  return "Циклы модели — сколько раз весь контекст ушёл на сервер и вернулся ответ: "
-    + Object.entries(t.cycles || {}).map(([k, n]) => `${CYCLE_ROLES[k] || k} ${n}`).join(", ");
+  return T("Циклы модели — сколько раз весь контекст ушёл на сервер и вернулся ответ: ",
+    "Model cycles — how many times the whole context went to the server and a reply came back: ")
+    + Object.entries(t.cycles || {}).map(([k, n]) => `${cycleRole(k)} ${n}`).join(", ");
 }
 function byOutput(models) { return Object.entries(models || {}).sort((a, b) => b[1].output - a[1].output); }
 // строки по моделям: первая несёт подпись, цена каждой модели своя
@@ -517,7 +571,7 @@ function taskOrder(fallback) {
   const dir = sortDesc ? -1 : 1;
   return (a, b) => {
     const x = key(a), y = key(b);
-    const c = typeof x === "number" ? x - y : x.localeCompare(y, "ru");
+    const c = typeof x === "number" ? x - y : x.localeCompare(y, LANG);
     return c ? c * dir : fallback(a, b);
   };
 }
@@ -525,8 +579,9 @@ function syncSort() {
   $("sortby").value = sortBy;
   const dirBtn = $("sortdir");
   dirBtn.hidden = sortBy === "auto";
-  dirBtn.textContent = sortBy === "title" ? (sortDesc ? "↓ Я–А" : "↑ А–Я") : (sortDesc ? "↓ по убыванию" : "↑ по возрастанию");
-  dirBtn.title = "Сменить направление";
+  dirBtn.textContent = sortBy === "title" ? (sortDesc ? T("↓ Я–А", "↓ Z–A") : T("↑ А–Я", "↑ A–Z"))
+    : (sortDesc ? T("↓ по убыванию", "↓ descending") : T("↑ по возрастанию", "↑ ascending"));
+  dirBtn.title = T("Сменить направление", "Reverse the order");
 }
 function setSort(by, desc) {
   sortBy = by; sortDesc = desc;
@@ -559,23 +614,25 @@ function renderUsage() {
     // строка проекта: итог по всем моделям, по клику сворачивает задачи
     const open = !usageClosed.has(p.key), k = esc(p.key);
     rows.push(`<tr class="u-proj" aria-expanded="${open}"><td data-toggle-usage="${k}"><span class="chev">▸</span> ${esc(p.name)}</td>`
-      + `<td>задач: ${tasks.length}</td>${usageCells(usageSum(p.usage))}<td class="cost">${money(p.cost)}</td></tr>`);
+      + `<td>${T("задач", pl(tasks.length, "task", "tasks"))}: ${tasks.length}</td>${usageCells(usageSum(p.usage))}<td class="cost">${money(p.cost)}</td></tr>`);
     if (!open) continue;
-    if (Object.keys(p.usage || {}).length > 1) rows.push(modelRows("по моделям", p.usage, "u-task sum"));
-    if (Object.keys(coord).length) rows.push(modelRows("координатор (чат «Дать задачу»)", coord, "u-task"));
+    if (Object.keys(p.usage || {}).length > 1) rows.push(modelRows(T("по моделям", "by model"), p.usage, "u-task sum"));
+    if (Object.keys(coord).length) rows.push(modelRows(T("координатор (чат «Дать задачу»)", "coordinator (“Give a task” chat)"), coord, "u-task"));
     for (const t of tasks) rows.push(modelRows(esc(t.id), t.usage, "u-task"));
   }
   if (shown > 1) {
-    rows.push(`<tr class="sum"><td>Всего</td><td></td>${usageCells(usageSum(total))}<td class="cost">${money(grand)}</td></tr>`);
-    rows.push(modelRows("по моделям", total, "sum"));
+    rows.push(`<tr class="sum"><td>${T("Всего", "Total")}</td><td></td>${usageCells(usageSum(total))}<td class="cost">${money(grand)}</td></tr>`);
+    rows.push(modelRows(T("по моделям", "by model"), total, "sum"));
   }
   $("usage").hidden = rows.length === 0;
   setHTML($("usagebody"), rows.join(""));
-  $("unpriced").textContent = unpriced.size ? " Без цены (не вошли в сумму): " + [...unpriced].map(shortModel).join(", ") + "." : "";
+  $("unpriced").textContent = unpriced.size ? T(" Без цены (не вошли в сумму): ", " No price (not in the total): ")
+    + [...unpriced].map(shortModel).join(", ") + "." : "";
 }
 
 function hours(h) {
-  return h == null ? "—" : h < 1 ? Math.round(h * 60) + " мин" : h < 48 ? h.toFixed(1) + " ч" : (h / 24).toFixed(1) + " дн";
+  return h == null ? "—" : h < 1 ? Math.round(h * 60) + T(" мин", " min") : h < 48 ? h.toFixed(1) + T(" ч", " h")
+    : (h / 24).toFixed(1) + T(" дн", " d");
 }
 
 function statRows(rows) {
@@ -588,18 +645,23 @@ function renderStats() {
     const s = p.stats;
     if (!s || !s.tasks) continue;
     const h = s.human, r = s.rounds, cols = [];
-    cols.push(`<div><h4>Уходили к человеку: ${h.tasks} из ${s.tasks} задач (${Math.floor(h.tasks * 100 / s.tasks)}%), всего ${h.times} раз</h4>`
-      + (h.codes.length ? statRows(h.codes.map(c => [c.n, esc(c.label)])) : "ни разу") + `</div>`);
-    if (s.stages.length) cols.push(`<div><h4>Время в стадии</h4>${statRows(s.stages.map(x => [hours(x.median), esc(x.label)]))}</div>`);
+    const pct = Math.floor(h.tasks * 100 / s.tasks);
+    cols.push(`<div><h4>${T(`Уходили к человеку: ${h.tasks} из ${s.tasks} задач (${pct}%), всего ${h.times} раз`,
+      `Went to a human: ${h.tasks} of ${s.tasks} ${pl(s.tasks, "task", "tasks")} (${pct}%), ${h.times} ${pl(h.times, "time", "times")} in all`)}</h4>`
+      + (h.codes.length ? statRows(h.codes.map(c => [c.n, esc(c.label)])) : T("ни разу", "never")) + `</div>`);
+    if (s.stages.length) cols.push(`<div><h4>${T("Время в стадии", "Time in stage")}</h4>${statRows(s.stages.map(x => [hours(x.median), esc(x.label)]))}</div>`);
     const sum = [];
-    if (r.reviewed) sum.push([r.average, "раунда ревью до одобрения в среднем: "
+    if (r.reviewed) sum.push([r.average, T("раунда ревью до одобрения в среднем: ", "review rounds before approval on average: ")
       + Object.entries(r.by_round).map(([k, n]) => `${k} — ${n}`).join(", ")]);
-    if (s.hours.tasks) sum.push([hours(s.hours.median), `от постановки до готовности (90% задач — до ${hours(s.hours.p90)})`]);
-    if (s.cost.tasks) sum.push([money(s.cost.median), `цена выполненной задачи, всего ${money(s.cost.total)}`]);
-    if ((s.cycles || []).length) cols.push(`<div><h4>Циклов модели на выполненную задачу</h4>${statRows(s.cycles.map(c => [c.median, esc(c.label)]))}</div>`);
-    if (sum.length) cols.push(`<div><h4>Ревью, срок, цена</h4>${statRows(sum)}</div>`);
+    if (s.hours.tasks) sum.push([hours(s.hours.median), T(`от постановки до готовности (90% задач — до ${hours(s.hours.p90)})`,
+      `from giving the task to done (90% of tasks within ${hours(s.hours.p90)})`)]);
+    if (s.cost.tasks) sum.push([money(s.cost.median), T(`цена выполненной задачи, всего ${money(s.cost.total)}`,
+      `cost of a finished task, ${money(s.cost.total)} in all`)]);
+    if ((s.cycles || []).length) cols.push(`<div><h4>${T("Циклов модели на выполненную задачу", "Model cycles per finished task")}</h4>${statRows(s.cycles.map(c => [c.median, esc(c.label)]))}</div>`);
+    if (sum.length) cols.push(`<div><h4>${T("Ревью, срок, цена", "Review, time, cost")}</h4>${statRows(sum)}</div>`);
     blocks.push(`<div class="st">${many() ? `<h3>${esc(p.name)}</h3>` : ""}`
-      + `<p>Задач: ${s.tasks} — выполнено ${s.finished}, снято ${s.cancelled}, идут ${s.active}</p>`
+      + `<p>${T(`Задач: ${s.tasks} — выполнено ${s.finished}, снято ${s.cancelled}, идут ${s.active}`,
+        `Tasks: ${s.tasks} — finished ${s.finished}, cancelled ${s.cancelled}, running ${s.active}`)}</p>`
       + `<div class="cols">${cols.join("")}</div></div>`);
   }
   $("stats").hidden = blocks.length === 0;
@@ -614,7 +676,9 @@ function tone(t) {
   return "moving";
 }
 
-const REASONS = { manual: "вручную", rate_limit: "лимит использования", trust: "нет доверия к папке", base_missing: "нет базовой ветки" };
+const REASONS = { manual: ["вручную", "manual"], rate_limit: ["лимит использования", "usage limit"],
+  trust: ["нет доверия к папке", "folder not trusted"], base_missing: ["нет базовой ветки", "no base branch"] };
+function reasonName(r) { return REASONS[r] ? T(...REASONS[r]) : r; }
 
 function renderWaiting() {
   const items = [];
@@ -624,17 +688,17 @@ function renderWaiting() {
     // план с открытыми вопросами планировщика не одобряется: вместо «Одобрить план» — вопросы и «Ответить»
     const qs = t.state === "plan_review" ? (t.questions || []) : [];
     const answers = qs.length && t.session && t.session.id;
-    if (t.state === "plan_review" && !qs.length) acts.push(`<button class="primary" data-act="approve" data-project="${k}" data-id="${id}"${d}>Одобрить план</button>`);
-    if (answers) acts.push(`<button class="primary" data-act="open_session" data-project="${k}" data-id="${id}" title="Откроет чат планировщика: ответьте там или напишите «реши сам»">Ответить</button>`);
-    if (t.state === "needs_human") acts.push(`<button class="primary" data-act="retry" data-project="${k}" data-id="${id}"${d}>Повторить</button>`);
-    if (t.asks_paths || /защищ|protected|allow-path/i.test(t.needs || "")) acts.push(`<button data-allow="${id}" data-project="${k}"${d}>Разрешить пути…</button>`);
+    if (t.state === "plan_review" && !qs.length) acts.push(`<button class="primary" data-act="approve" data-project="${k}" data-id="${id}"${d}>${T("Одобрить план", "Approve plan")}</button>`);
+    if (answers) acts.push(`<button class="primary" data-act="open_session" data-project="${k}" data-id="${id}" title="${T("Откроет чат планировщика: ответьте там или напишите «реши сам»", "Opens the planner chat: answer there or write “decide yourself”")}">${T("Ответить", "Answer")}</button>`);
+    if (t.state === "needs_human") acts.push(`<button class="primary" data-act="retry" data-project="${k}" data-id="${id}"${d}>${T("Повторить", "Retry")}</button>`);
+    if (t.asks_paths || /защищ|protected|allow-path/i.test(t.needs || "")) acts.push(`<button data-allow="${id}" data-project="${k}"${d}>${T("Разрешить пути…", "Allow paths…")}</button>`);
     if (t.pr_url) acts.push(`<a href="${esc(t.pr_url)}" target="_blank" rel="noopener">PR #${esc(t.pr)}</a>`);
-    if (t.session && t.session.id && !answers) acts.push(`<button data-act="open_session" data-project="${k}" data-id="${id}">Открыть сессию</button>`);
-    acts.push(`<button class="danger" data-cancel="${id}" data-project="${k}"${d}>Снять</button>`);
+    if (t.session && t.session.id && !answers) acts.push(`<button data-act="open_session" data-project="${k}" data-id="${id}">${T("Открыть сессию", "Open session")}</button>`);
+    acts.push(`<button class="danger" data-cancel="${id}" data-project="${k}"${d}>${T("Снять", "Cancel")}</button>`);
     const proj = many() ? `<span class="proj">${esc(p.name)}</span> ` : "";
     const asked = qs.length ? `<ol class="questions">${qs.map(q => `<li>${esc(q)}</li>`).join("")}</ol>` : "";
     items.push(`<div class="wait-item ${t.state === "needs_human" ? "fail" : ""}">
-      <div><div class="what">${proj}${id} <span class="why">— ${esc(t.title)}</span></div><div class="why">${esc(t.needs)}</div>${asked}${t.action ? `<div class="todo"><b>Что сделать:</b> ${esc(t.action)}</div>` : ""}${d ? `<div class="busy-note">Принято, ждёт прохода очереди…</div>` : ""}</div>
+      <div><div class="what">${proj}${id} <span class="why">— ${esc(t.title)}</span></div><div class="why">${esc(t.needs)}</div>${asked}${t.action ? `<div class="todo"><b>${T("Что сделать:", "What to do:")}</b> ${esc(t.action)}</div>` : ""}${d ? `<div class="busy-note">${T("Принято, ждёт прохода очереди…", "Accepted, waiting for the queue pass…")}</div>` : ""}</div>
       <div class="acts">${acts.join("")}</div></div>`);
   }
   $("waiting").hidden = items.length === 0;
@@ -643,16 +707,18 @@ function renderWaiting() {
 
 function renderBoard(p) {
   const k = esc(p.key);
-  let html = `<div class="head left">Задача</div>` + STATIONS.map(n => `<div class="head">${n}</div>`).join("") + `<div class="head right">PR, раунды, токены</div>`;
+  let html = `<div class="head left">${T("Задача", "Task")}</div>` + STATIONS.map(n => `<div class="head">${n}</div>`).join("")
+    + `<div class="head right">${T("PR, раунды, токены", "PR, rounds, tokens")}</div>`;
   // завершённые задачи (смержено, выполнено, снято) — свёрнутым списком под активными
   const isClosed = t => t.state === "merged" || t.state === "done" || t.state === "cancelled";
   // вопрос с ответом ничего не ждёт: он сворачивается вместе с завершёнными, но его ещё можно дополнить
   const isEnded = t => isClosed(t) || t.state === "answered";
   const active = p.tasks.filter(t => !isEnded(t)).sort(taskOrder(newestCreatedFirst)), ended = p.tasks.filter(isEnded).sort(taskOrder(newestFirst));
   if (!p.tasks.length) {
-    html += `<div class="empty" style="grid-column: 1 / -1">Задач нет. Нажмите «Дать задачу» и напишите в открывшемся чате, что сделать.</div>`;
+    html += `<div class="empty" style="grid-column: 1 / -1">${T("Задач нет. Нажмите «Дать задачу» и напишите в открывшемся чате, что сделать.",
+      "No tasks. Press “Give a task” and write in the chat that opens what to do.")}</div>`;
   } else if (!active.length) {
-    html += `<div class="empty" style="grid-column: 1 / -1">Активных задач нет.</div>`;
+    html += `<div class="empty" style="grid-column: 1 / -1">${T("Активных задач нет.", "No active tasks.")}</div>`;
   }
   const row = (t) => {
     let html = "";
@@ -663,11 +729,11 @@ function renderBoard(p) {
     // у задачи из очень старой версии даты создания может не быть: тогда только обновление
     const upd = t.updated_at || t.created_at;
     const dates = !upd ? ""
-      : t.created_at ? `<div class="dates" title="Создана ${esc(fullTime(t.created_at))}; обновлена ${esc(fullTime(upd))}">создана ${esc(time(t.created_at))} · обновлена ${esc(time(upd))}</div>`
-      : `<div class="dates" title="Обновлена ${esc(fullTime(upd))}">обновлена ${esc(time(upd))}</div>`;
+      : t.created_at ? `<div class="dates" title="${T("Создана", "Created")} ${esc(fullTime(t.created_at))}; ${T("обновлена", "updated")} ${esc(fullTime(upd))}">${T("создана", "created")} ${esc(time(t.created_at))} · ${T("обновлена", "updated")} ${esc(time(upd))}</div>`
+      : `<div class="dates" title="${T("Обновлена", "Updated")} ${esc(fullTime(upd))}">${T("обновлена", "updated")} ${esc(time(upd))}</div>`;
     const name = `<div class="id">${id}</div><div class="title" title="${esc(t.title)}">${esc(t.title)}</div>${dates}${phase}`;
     const head = t.session && t.session.id
-      ? `<button class="open" data-act="open_session" data-project="${k}" data-id="${id}" title="Открыть сессию ${esc(t.session.role || "")} в терминале">${name}</button>`
+      ? `<button class="open" data-act="open_session" data-project="${k}" data-id="${id}" title="${T(`Открыть сессию ${esc(t.session.role || "")} в терминале`, `Open the ${esc(t.session.role || "")} session in a terminal`)}">${name}</button>`
       : name;
     html += `<div class="task">${head}<div class="state-label here ${tn}">${esc(t.label)}${t.needs ? " — " + esc(t.needs) : ""}</div>${t.answer ? `<div class="why" title="${esc(t.answer)}">${esc(t.answer)}</div>` : ""}</div>`;
     STATIONS.forEach((_, i) => {
@@ -676,7 +742,7 @@ function renderBoard(p) {
       const pos = skip ? "skipped" : i < stage ? "passed" : i === stage ? "half" : "";
       const edge = i === 0 ? "first" : i === STATIONS.length - 1 ? "last" : "";
       const spent = esc(stepTitle(t, i));  // время и циклы шага — по наведению, чтобы не занимать строку
-      let dot = skip ? `<span class="dot skipped" data-tip="Шаг пропущен"></span>` : `<span class="dot ${i < stage ? "passed" : ""}"></span>`;
+      let dot = skip ? `<span class="dot skipped" data-tip="${T("Шаг пропущен", "Step skipped")}"></span>` : `<span class="dot ${i < stage ? "passed" : ""}"></span>`;
       if (i === stage && t.state !== "cancelled") {
         const live = t.session && t.session.state === "working" ? "live" : "";
         dot = (live && tn === "moving" ? `<span class="halo"></span>` : "") + `<span class="dot here ${tn} ${live}" data-tip="${esc(t.label)}${t.needs ? ": " + esc(t.needs) : ""}${spent ? "&#10;" + spent : ""}"></span>`;
@@ -684,12 +750,12 @@ function renderBoard(p) {
       html += `<div class="cell ${edge} ${pos}"${spent ? ` data-tip="${spent}"` : ""}>${dot}</div>`;
     });
     const pr = t.pr ? (t.pr_url ? `<a href="${esc(t.pr_url)}" target="_blank" rel="noopener">#${esc(t.pr)}</a>` : "#" + esc(t.pr)) : "—";
-    const rounds = t.rounds ? `раунд ${esc(t.rounds)}/${esc(t.max_rounds)}` : (t.review_lock ? "на ревью" : "");
-    const rev = t.reviewer_session ? `<button class="link" data-act="open_reviewer" data-project="${k}" data-id="${id}" title="Открыть сессию ревьюера opencode в терминале">Ревьюер</button> ` : "";
+    const rounds = t.rounds ? `${T("раунд", "round")} ${esc(t.rounds)}/${esc(t.max_rounds)}` : (t.review_lock ? T("на ревью", "in review") : "");
+    const rev = t.reviewer_session ? `<button class="link" data-act="open_reviewer" data-project="${k}" data-id="${id}" title="${T("Открыть сессию ревьюера opencode в терминале", "Open the opencode reviewer session in a terminal")}">${T("Ревьюер", "Reviewer")}</button> ` : "";
     const cancel = isClosed(t) ? (rev ? `<div class="acts-row">${rev}</div>` : "")
-      : `<div class="acts-row">${rev}${t.asks_paths ? `<button class="link" data-allow="${id}" data-project="${k}" title="Задаче нужен защищённый путь${t.wants_paths && t.wants_paths.length ? ": " + esc(t.wants_paths.join(", ")) : ""}">Разрешить пути…</button> · ` : ""}${["new", "planning", "plan_check", "plan_review", "approved", "discussing", "needs_human"].includes(t.state) ? `<button class="link" data-after="${id}" data-project="${k}" title="Начать задачу после другой${t.depends_on && t.depends_on.length ? ". Сейчас ждёт: " + esc(t.depends_on.join(", ")) : ""}">После…</button> · ` : ""}<button class="link" data-amend="${id}" data-project="${k}" title="Добавить правку к идущей задаче">Дополнить${t.amend_pending ? " (" + esc(t.amend_pending) + " ждёт)" : ""}</button> `
-      + `<button class="link danger" data-cancel="${id}" data-project="${k}" title="Остановить сессии задачи и закрыть её PR"${dis(p.key, t.id)}>Снять</button></div>`;
-    html += `<div class="meta"><div class="num">${pr}${rounds ? ", " + rounds : ""}</div><div class="line2 num"${cyclesTotal(t) ? ` data-tip="Всего циклов: ${num(cyclesTotal(t))}. ${esc(cyclesTitle(t))}"` : ""}>${t.tokens ? tokens(t.tokens) + " токенов" + (t.cost ? " · " + money(t.cost) : "") : "—"}</div>${cancel}</div>`;
+      : `<div class="acts-row">${rev}${t.asks_paths ? `<button class="link" data-allow="${id}" data-project="${k}" title="${T("Задаче нужен защищённый путь", "The task needs a protected path")}${t.wants_paths && t.wants_paths.length ? ": " + esc(t.wants_paths.join(", ")) : ""}">${T("Разрешить пути…", "Allow paths…")}</button> · ` : ""}${["new", "planning", "plan_check", "plan_review", "approved", "discussing", "needs_human"].includes(t.state) ? `<button class="link" data-after="${id}" data-project="${k}" title="${T("Начать задачу после другой", "Start the task after another one")}${t.depends_on && t.depends_on.length ? T(". Сейчас ждёт: ", ". Now waits for: ") + esc(t.depends_on.join(", ")) : ""}">${T("После…", "After…")}</button> · ` : ""}<button class="link" data-amend="${id}" data-project="${k}" title="${T("Добавить правку к идущей задаче", "Add a change to the running task")}">${T("Дополнить", "Amend")}${t.amend_pending ? " (" + esc(t.amend_pending) + T(" ждёт)", " pending)") : ""}</button> `
+      + `<button class="link danger" data-cancel="${id}" data-project="${k}" title="${T("Остановить сессии задачи и закрыть её PR", "Stop the task's sessions and close its PR")}"${dis(p.key, t.id)}>${T("Снять", "Cancel")}</button></div>`;
+    html += `<div class="meta"><div class="num">${pr}${rounds ? ", " + rounds : ""}</div><div class="line2 num"${cyclesTotal(t) ? ` data-tip="${T("Всего циклов", "Total cycles")}: ${num(cyclesTotal(t))}. ${esc(cyclesTitle(t))}"` : ""}>${t.tokens ? tokens(t.tokens) + T(" токенов", " tokens") + (t.cost ? " · " + money(t.cost) : "") : "—"}</div>${cancel}</div>`;
     return html;
   };
   html += active.map(row).join("");
@@ -697,9 +763,9 @@ function renderBoard(p) {
   if (ended.length) {
     const open = showEnded.has(p.key);
     const count = (state) => ended.filter(t => t.state === state).length;
-    const parts = [["merged", "смержено"], ["done", "выполнено"], ["answered", "ответ дан"], ["cancelled", "снято"]]
+    const parts = [["merged", T("смержено", "merged")], ["done", T("выполнено", "done")], ["answered", T("ответ дан", "answered")], ["cancelled", T("снято", "cancelled")]]
       .filter(([st]) => count(st)).map(([st, name]) => `${name} ${count(st)}`).join(", ");
-    tail = `<button class="ended-toggle" data-toggle-ended="${k}" aria-expanded="${open}"><span class="chev">▸</span> Завершённые задачи: ${ended.length} (${parts})</button>`
+    tail = `<button class="ended-toggle" data-toggle-ended="${k}" aria-expanded="${open}"><span class="chev">▸</span> ${T("Завершённые задачи", "Finished tasks")}: ${ended.length} (${parts})</button>`
       + (open ? `<div class="grid ended">${ended.map(row).join("")}</div>` : "");
   }
   return `<div class="grid">${html}</div>${tail}`;
@@ -708,46 +774,48 @@ function renderBoard(p) {
 // что сказать про очередь без паузы: «идёт» — только когда в ней есть незавершённые задачи
 function queueLabel(p) {
   const open = (p.tasks || []).filter(t => !["merged", "done", "cancelled"].includes(t.state));
-  if (!open.length) return "Задач в работе нет";
+  if (!open.length) return T("Задач в работе нет", "No tasks in progress");
   const waiting = open.filter(t => t.needs).length;
-  return waiting === open.length ? "Очередь ждёт вас" : "Очередь идёт";
+  return waiting === open.length ? T("Очередь ждёт вас", "The queue is waiting for you") : T("Очередь идёт", "Queue running");
 }
 
 function renderProject(p) {
   const k = esc(p.key);
-  const forget = last.service ? `<button class="link" data-forget="${k}" title="Убрать проект из службы">Убрать</button>` : "";
+  const forget = last.service ? `<button class="link" data-forget="${k}" title="${T("Убрать проект из службы", "Remove the project from the service")}">${T("Убрать", "Remove")}</button>` : "";
   if (p.error) {
     return `<section class="project"><div class="phead"><div><h2>${esc(p.name)}</h2><div class="sub offline">${esc(p.error)}</div>
       <div class="sub path">${esc(p.root)}</div></div><div class="queue">${forget}</div></div></section>`;
   }
-  const mon = p.monitor_pid ? "" : `, <span class="offline">очередь не обрабатывается — выполните aiflow up</span>`;
+  const mon = p.monitor_pid ? "" : `, <span class="offline">${T("очередь не обрабатывается — выполните aiflow up", "the queue is not being processed — run aiflow up")}</span>`;
   const pz = p.paused;
-  const reason = pz ? (pz.reasons || [pz.reason]).map(r => REASONS[r] || r).join(", ") : "";
+  const reason = pz ? (pz.reasons || [pz.reason]).map(reasonName).join(", ") : "";
   // kept — причины паузы, которые кнопка не снимает (нет базовой ветки): они уходят сами
   const kept = (pz && pz.kept) || [];
   const stuck = pz && kept.length === (pz.reasons || [pz.reason]).length;  // других причин нет: кнопка бессильна
-  const keptHint = kept.map(x => (REASONS[x.reason] || x.reason) + " — " + x.lifts).join("; ");
+  const keptHint = kept.map(x => reasonName(x.reason) + " — " + x.lifts).join("; ");
   // hold — красная базовая ветка: очередь работает, ждут только ревью и мерж
   const hold = p.review_hold;
   // у записи, сделанной до 0.2.108, адреса сборки нет: тогда ведём на сборки базовой ветки
   const redUrl = hold && (/^https?:\/\//.test(hold.url || "") ? hold.url
     : /^https?:\/\//.test(p.repo_url || "") ? `${p.repo_url}/actions?query=${encodeURIComponent("branch:" + p.base)}` : "");
   // rerun — упавшие задания уже перезапущены: ветка не «красная», а ждёт итога перезапуска
-  const holdState = hold ? `<span class="state paused" title="${esc(hold.lifts)}">Ревью и мерж ждут: ${
-    hold.rerun ? `перезапуск сборки ${esc(p.base)}` : `ветка ${esc(p.base)} красная`}${
-    redUrl ? ` · <a href="${esc(redUrl)}" target="_blank" rel="noopener">${hold.rerun ? "сборка" : "упавшая сборка"}</a>` : ""}</span>` : "";
-  const qstate = pz ? `<span class="state paused"${kept.length ? ` title="${esc(keptHint)}"` : ""}>Пауза: ${esc(reason)}${pz.until ? ", до " + time(pz.until) : ""}</span>`
+  const holdState = hold ? `<span class="state paused" title="${esc(hold.lifts)}">${T("Ревью и мерж ждут: ", "Review and merge wait: ")}${
+    hold.rerun ? T(`перезапуск сборки ${esc(p.base)}`, `rerun of the ${esc(p.base)} build`) : T(`ветка ${esc(p.base)} красная`, `${esc(p.base)} is red`)}${
+    redUrl ? ` · <a href="${esc(redUrl)}" target="_blank" rel="noopener">${hold.rerun ? T("сборка", "build") : T("упавшая сборка", "failed build")}</a>` : ""}</span>` : "";
+  const qstate = pz ? `<span class="state paused"${kept.length ? ` title="${esc(keptHint)}"` : ""}>${T("Пауза", "Paused")}: ${esc(reason)}${pz.until ? T(", до ", ", until ") + time(pz.until) : ""}</span>`
     : holdState || `<span class="state">${queueLabel(p)}</span>`;
-  const give = `<button class="primary" data-act="open_orchestrator" data-project="${k}" title="Открыть чат с координатором проекта: просто напишите там, что сделать">Дать задачу</button> `;
+  const give = `<button class="primary" data-act="open_orchestrator" data-project="${k}" title="${T("Открыть чат с координатором проекта: просто напишите там, что сделать", "Open the chat with the project coordinator: just write there what to do")}">${T("Дать задачу", "Give a task")}</button> `;
+  const resumeLabel = T("Продолжить очередь", "Resume queue");
   const qbtn = give + (stuck
-    ? `<button disabled title="${esc("Кнопка эту паузу не снимает: " + keptHint)}">Продолжить очередь</button>`
-    : `<button data-act="${pz ? "resume" : "pause"}" data-project="${k}"${dis(p.key, null)}>${pz ? "Продолжить очередь" : "Поставить на паузу"}</button>`);
-  const pauseNote = (kept.length ? `<div class="sub pausenote">Очередь стоит: ${esc(keptHint)}.${stuck ? " Кнопка «Продолжить очередь» эту паузу не снимает." : ""}</div>` : "")
-    + (hold ? `<div class="sub pausenote">${hold.rerun ? `Сборка ветки ${esc(p.base)} перезапущена` : `Ветка ${esc(p.base)} красная`}: задачи планируются и пишутся как обычно, ${esc(hold.lifts)}.</div>` : "");
+    ? `<button disabled title="${esc(T("Кнопка эту паузу не снимает: ", "The button does not lift this pause: ") + keptHint)}">${resumeLabel}</button>`
+    : `<button data-act="${pz ? "resume" : "pause"}" data-project="${k}"${dis(p.key, null)}>${pz ? resumeLabel : T("Поставить на паузу", "Pause queue")}</button>`);
+  const pauseNote = (kept.length ? `<div class="sub pausenote">${T("Очередь стоит", "The queue is stopped")}: ${esc(keptHint)}.${stuck ? T(" Кнопка «Продолжить очередь» эту паузу не снимает.", " The “Resume queue” button does not lift this pause.") : ""}</div>` : "")
+    + (hold ? `<div class="sub pausenote">${hold.rerun ? T(`Сборка ветки ${esc(p.base)} перезапущена`, `The ${esc(p.base)} build was rerun`) : T(`Ветка ${esc(p.base)} красная`, `${esc(p.base)} is red`)}${T(": задачи планируются и пишутся как обычно, ", ": tasks are planned and written as usual, ")}${esc(hold.lifts)}.</div>` : "");
   return `<section class="project">
     <div class="phead">
-      <div><h2>${/^https?:\/\//.test(p.repo_url || "") ? `<a href="${esc(p.repo_url)}" target="_blank" rel="noopener" title="Открыть репозиторий">${esc(p.name)}</a>` : esc(p.name)}</h2>
-        <div class="sub">база <b>${esc(p.base)}</b>, до ${esc(p.concurrency)} сессий параллельно${mon}</div>${pauseNote}</div>
+      <div><h2>${/^https?:\/\//.test(p.repo_url || "") ? `<a href="${esc(p.repo_url)}" target="_blank" rel="noopener" title="${T("Открыть репозиторий", "Open the repository")}">${esc(p.name)}</a>` : esc(p.name)}</h2>
+        <div class="sub">${T(`база <b>${esc(p.base)}</b>, до ${esc(p.concurrency)} сессий параллельно`,
+          `base <b>${esc(p.base)}</b>, up to ${esc(p.concurrency)} ${pl(Number(p.concurrency), "session", "sessions")} in parallel`)}${mon}</div>${pauseNote}</div>
       <div class="queue">${qstate}${qbtn}${forget}</div>
     </div>
     ${renderBoard(p)}
@@ -761,7 +829,7 @@ function renderEvents() {
   const shown = all.slice(0, 60);
   setHTML($("evlist"), shown.length
     ? shown.map(e => `<li class="${esc(e.kind)}"><time class="num">${time(e.at)}</time><span>${many() ? `<span class="proj">${esc(e.proj)}</span> ` : ""}${esc(e.text)}</span></li>`).join("")
-    : `<li><time></time><span>Событий пока нет.</span></li>`);
+    : `<li><time></time><span>${T("Событий пока нет.", "No events yet.")}</span></li>`);
 }
 
 function renderSettingsProjects() {
@@ -812,10 +880,12 @@ function render(s) {
   const n = s.projects.length;
   if (s.service) {
     $("title").textContent = "aiflow";
-    $("sub").textContent = `служба работает, проектов: ${n}` + (n ? "" : " — добавьте проект: aiflow up в его каталоге");
+    $("sub").textContent = T(`служба работает, проектов: ${n}`, `service running, projects: ${n}`)
+      + (n ? "" : T(" — добавьте проект: aiflow up в его каталоге", " — add a project: aiflow up in its folder"));
   } else {
     $("title").textContent = n ? s.projects[0].name : "aiflow";
-    $("sub").innerHTML = `<span class="offline">панель одного проекта, служба не запущена — aiflow up запустит её для всех проектов</span>`;
+    $("sub").innerHTML = `<span class="offline">${T("панель одного проекта, служба не запущена — aiflow up запустит её для всех проектов",
+      "single-project panel, the service is not running — aiflow up starts it for all projects")}</span>`;
   }
   renderWaiting();
   setBadge(s.projects.reduce((sum, p) => sum + (p.tasks || []).filter(t => t.needs).length, 0));
@@ -853,8 +923,8 @@ let settingsFor = null;
 async function loadSettings(refresh) {
   const st = $("rmstatus");
   const key = $("rmproj").value;
-  if (!key) { st.className = "hint err"; st.textContent = "Нет проектов."; return; }
-  st.className = "hint"; st.textContent = refresh ? "Запрашиваю opencode models…" : "Загрузка…";
+  if (!key) { st.className = "hint err"; st.textContent = T("Нет проектов.", "No projects."); return; }
+  st.className = "hint"; st.textContent = refresh ? T("Запрашиваю opencode models…", "Running opencode models…") : T("Загрузка…", "Loading…");
   try {
     const r = await fetch(`/api/settings?project=${encodeURIComponent(key)}` + (refresh ? "&refresh=1" : ""), { cache: "no-store" });
     const d = await r.json();
@@ -866,9 +936,14 @@ async function loadSettings(refresh) {
     input.dataset.saved = d.reviewer_model;
     $("rmodels").innerHTML = d.models.map(m => `<option value="${esc(m)}"></option>`).join("");
     settingsFor = key;
-    if (d.models_error) { st.className = "hint err"; st.textContent = "Список моделей недоступен: " + d.models_error + ". Модель можно вписать вручную."; }
-    else st.textContent = `Сейчас: ${d.reviewer_model || "по умолчанию opencode"}. Доступно моделей: ${d.models.length}.`;
-  } catch (e) { st.className = "hint err"; st.textContent = "Не удалось загрузить настройки: " + e.message; }
+    if (d.models_error) {
+      st.className = "hint err";
+      st.textContent = T("Список моделей недоступен: ", "Model list unavailable: ") + d.models_error
+        + T(". Модель можно вписать вручную.", ". You can type the model in.");
+    }
+    else st.textContent = T(`Сейчас: ${d.reviewer_model || "по умолчанию opencode"}. Доступно моделей: ${d.models.length}.`,
+      `Now: ${d.reviewer_model || "opencode default"}. Models available: ${d.models.length}.`);
+  } catch (e) { st.className = "hint err"; st.textContent = T("Не удалось загрузить настройки: ", "Could not load settings: ") + e.message; }
 }
 
 $("settings").addEventListener("toggle", () => { if ($("settings").open && settingsFor !== $("rmproj").value) loadSettings(false); });
@@ -883,7 +958,7 @@ $("rmform").addEventListener("submit", async (e) => {
   const key = $("rmproj").value;
   const value = $("rmodel").value.trim();
   const known = [...$("rmodels").options].map(o => o.value);
-  if (value && known.length && !known.includes(value) && !confirm(`Модели «${value}» нет в списке opencode models. Сохранить всё равно?`)) return;
+  if (value && known.length && !known.includes(value) && !confirm(T(`Модели «${value}» нет в списке opencode models. Сохранить всё равно?`, `Model “${value}” is not in the opencode models list. Save anyway?`))) return;
   const btn = $("rmsave"); btn.disabled = true;
   try {
     const r = await fetch("/api/action", { method: "POST", headers: { "Content-Type": "application/json", "X-Aiflow-Token": TOKEN }, body: JSON.stringify({ action: "set_reviewer_model", project: key, value }) });
@@ -891,10 +966,11 @@ $("rmform").addEventListener("submit", async (e) => {
     const d = await r.json();
     if (!r.ok) throw new Error(d.error || r.statusText);
     $("rmodel").value = d.reviewer_model; $("rmodel").dataset.saved = d.reviewer_model;
-    $("rmstatus").className = "hint"; $("rmstatus").textContent = `Сейчас: ${d.reviewer_model || "по умолчанию opencode"}.`;
-    toast("Модель ревьюера сохранена");
+    $("rmstatus").className = "hint";
+    $("rmstatus").textContent = T(`Сейчас: ${d.reviewer_model || "по умолчанию opencode"}.`, `Now: ${d.reviewer_model || "opencode default"}.`);
+    toast(T("Модель ревьюера сохранена", "Reviewer model saved"));
     setTimeout(load, 300);
-  } catch (err) { toast("Не получилось: " + err.message); }
+  } catch (err) { toast(T("Не получилось: ", "Failed: ") + err.message); }
   finally { btn.disabled = false; }
 });
 
@@ -905,8 +981,8 @@ $("descform").addEventListener("submit", async (e) => {
     if (r.status === 403) return staleToken();
     const d = await r.json();
     if (!r.ok) throw new Error(d.error || r.statusText);
-    toast("Описание проекта сохранено");
-  } catch (err) { toast("Не получилось: " + err.message); }
+    toast(T("Описание проекта сохранено", "Project description saved"));
+  } catch (err) { toast(T("Не получилось: ", "Failed: ") + err.message); }
 });
 
 $("explorer").addEventListener("change", async () => {
@@ -916,8 +992,26 @@ $("explorer").addEventListener("change", async () => {
     if (r.status === 403) return staleToken();
     const d = await r.json();
     if (!r.ok) throw new Error(d.error || r.statusText);
-    toast(d.explorer === "project" ? "Поиск по коду: как принято в проекте" : "Поиск по коду: aiflow:explorer");
-  } catch (err) { toast("Не получилось: " + err.message); loadSettings(false); }
+    toast(d.explorer === "project" ? T("Поиск по коду: как принято в проекте", "Code search: the project's own way")
+      : T("Поиск по коду: aiflow:explorer", "Code search: aiflow:explorer"));
+  } catch (err) { toast(T("Не получилось: ", "Failed: ") + err.message); loadSettings(false); }
+});
+
+// Язык интерфейса — один на всю службу: панель, уведомления и события очереди всех проектов.
+$("langsel").addEventListener("change", async () => {
+  const sel = $("langsel");
+  try {
+    const r = await fetch("/api/action", { method: "POST", headers: { "Content-Type": "application/json", "X-Aiflow-Token": TOKEN }, body: JSON.stringify({ action: "set_lang", value: sel.value }) });
+    if (r.status === 403) return staleToken();
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.error || r.statusText);
+    if (d.lang !== sel.value) {  // служба запущена с AIFLOW_LANG: он важнее настройки
+      sel.value = LANG;
+      return toast(T("Язык задан переменной AIFLOW_LANG службы", "The language is set by the service's AIFLOW_LANG variable"));
+    }
+    await load();
+    toast(T("Язык интерфейса: русский", "Interface language: English"));
+  } catch (err) { sel.value = LANG; toast(T("Не получилось: ", "Failed: ") + err.message); }
 });
 
 // Перерисовка доски создаёт точки заново, и анимация начиналась бы с нуля каждые 5 с.
@@ -946,7 +1040,7 @@ window.addEventListener("beforeinstallprompt", (e) => {
   installPrompt = e;
   $("install").hidden = false;
 });
-window.addEventListener("appinstalled", () => { $("install").hidden = true; toast("aiflow установлен: ищите его в меню «Пуск»"); });
+window.addEventListener("appinstalled", () => { $("install").hidden = true; toast(T("aiflow установлен: ищите его в меню «Пуск»", "aiflow is installed: find it in the Start menu")); });
 $("install").addEventListener("click", async () => {
   if (!installPrompt) return;
   installPrompt.prompt();
@@ -959,13 +1053,20 @@ async function load() {
   try {
     const r = await fetch("/api/state", { cache: "no-store" });
     const s = await r.json();
+    if (s.lang && s.lang !== LANG) {  // язык сменили: в этой панели, в другой вкладке или командой
+      applyLang(s.lang);
+      syncSort();
+      settingsFor = null;
+      if ($("settings").open) loadSettings(false);
+    }
     if (selecting()) { pendingState = s; return; }
     render(s);
     syncPulse();
     // сессии подтягиваются в фоне: пока их нет, спросить ещё раз через секунду
     if ((s.projects || []).some(p => p.sessions_loading)) setTimeout(load, 1000);
   } catch (e) {
-    $("sub").innerHTML = `<span class="offline">Панель не отвечает: служба остановлена (aiflow up) или порт занят.</span>`;
+    $("sub").innerHTML = `<span class="offline">${T("Панель не отвечает: служба остановлена (aiflow up) или порт занят.",
+      "The panel does not respond: the service is stopped (aiflow up) or the port is busy.")}</span>`;
   }
 }
 // Кнопки системного уведомления ведут сюда: #open=<задача> открывает её сессию, #approve и #retry одобряют
@@ -978,7 +1079,8 @@ function openFromLink() {
   if (!open && !approve && !retry) return;
   history.replaceState(null, "", location.pathname);
   if (open) return act("open_session", proj, open);
-  if (h.get("k") !== TOKEN) return toast("Кнопка уведомления устарела — действие не выполнено, сделайте его здесь");
+  if (h.get("k") !== TOKEN) return toast(T("Кнопка уведомления устарела — действие не выполнено, сделайте его здесь",
+    "The notification button is out of date — nothing was done; do it here"));
   act(approve ? "approve" : "retry", proj, approve || retry);
 }
 load().then(openFromLink, openFromLink);

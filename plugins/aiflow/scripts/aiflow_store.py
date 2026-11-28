@@ -10,7 +10,7 @@ from pathlib import Path
 
 from aiflow_core import (
     AiflowError, COMPLEXITIES, DEFAULT_CONFIG, MODEL_FIELDS, REVIEW_PAUSES, TALK_KINDS, TASK_ID_RE, TERMINAL,
-    check_model_field, iso,
+    L, check_model_field, iso,
     owner_alive, read_json, write_json,
 )
 
@@ -72,7 +72,8 @@ def migrate_state_dir(root: Path) -> str | None:
             if ".aiflow/" not in lines:
                 lines.append(".aiflow/")
             gi.write_bytes((eol.join(lines) + eol).encode("utf-8"))
-    store.event("config", None, "папка состояния переименована: runs/ → .aiflow/")
+    store.event("config", None, L("папка состояния переименована: runs/ → .aiflow/",
+                                  "state folder renamed: runs/ → .aiflow/"))
     return "runs/ → .aiflow/"
 
 
@@ -82,17 +83,26 @@ def stale_settings(user: dict) -> dict[str, str]:
     (Store.new_advice) и в `aiflow doctor`."""
     out = {}
     if user.get("notify") == "important":
-        out["notify"] = ('"notify": "important" — умолчание до версии 0.2.47: монитор будит оркестратора на каждое '
-                         'событие, которое ждёт вас, а это токены. Теперь умолчание — "answers" (только ответы на '
-                         'вопросы): об остальном говорят системные уведомления и панель')
+        out["notify"] = L('"notify": "important" — умолчание до версии 0.2.47: монитор будит оркестратора на каждое '
+                          'событие, которое ждёт вас, а это токены. Теперь умолчание — "answers" (только ответы на '
+                          'вопросы): об остальном говорят системные уведомления и панель',
+                          '"notify": "important" was the default before version 0.2.47: the monitor wakes the '
+                          'orchestrator on every event that waits for you, and that costs tokens. The default is now '
+                          '"answers" (only answers to questions): system notifications and the panel cover the rest')
     if isinstance(user.get("worker_model"), str):
-        out["worker_model"] = (f'"worker_model": "{user["worker_model"]}" — одна модель исполнителя на все задачи '
-                               '(умолчание до версии 0.2.57). Модель по сложности задачи: "worker_model": '
-                               '{"trivial": "haiku", "simple": "sonnet", "complex": "opus"} и "worker_effort": '
-                               '{"trivial": "high", "simple": "medium", "complex": "high"}')
+        out["worker_model"] = L(f'"worker_model": "{user["worker_model"]}" — одна модель исполнителя на все задачи '
+                                '(умолчание до версии 0.2.57). Модель по сложности задачи: "worker_model": '
+                                '{"trivial": "haiku", "simple": "sonnet", "complex": "opus"} и "worker_effort": '
+                                '{"trivial": "high", "simple": "medium", "complex": "high"}',
+                                f'"worker_model": "{user["worker_model"]}" is one worker model for all tasks (the '
+                                'default before version 0.2.57). A model by task complexity: "worker_model": '
+                                '{"trivial": "haiku", "simple": "sonnet", "complex": "opus"} and "worker_effort": '
+                                '{"trivial": "high", "simple": "medium", "complex": "high"}')
     if "**/auth/**" in (user.get("protected_paths") or []):
-        out["auth_path"] = ('"**/auth/**" в protected_paths — умолчание до версии 0.2.107: под него попадает и папка '
-                            'экрана входа во фронтенде. Если защищать нужно серверный код, замените на его путь')
+        out["auth_path"] = L('"**/auth/**" в protected_paths — умолчание до версии 0.2.107: под него попадает и папка '
+                             'экрана входа во фронтенде. Если защищать нужно серверный код, замените на его путь',
+                             '"**/auth/**" in protected_paths was the default before version 0.2.107: it also covers the '
+                             'frontend sign-in screen folder. If you need to protect server code, replace it with that path')
     return out
 
 
@@ -156,7 +166,8 @@ class Store:
         path = self.runs / "config.json"
         user = read_json(path, None)
         if not isinstance(user, dict):
-            raise AiflowError(".aiflow/config.json не найден или повреждён — выполните aiflow init")
+            raise AiflowError(L(".aiflow/config.json не найден или повреждён — выполните aiflow init",
+                                ".aiflow/config.json is missing or damaged — run aiflow init"))
         user[key] = value
         write_json(path, user)
 
@@ -264,7 +275,7 @@ def write_report(root: Path, tid: str, role: str, status: str, pr: int | None = 
                  summary: str = "", details: str = "", complexity: str | None = None) -> dict:
     store = Store(root)
     if not store.task(tid):
-        raise AiflowError(f"задача {tid} не найдена в {store.runs}")
+        raise AiflowError(L(f"задача {tid} не найдена в {store.runs}", f"task {tid} not found in {store.runs}"))
     rep = {"rid": uuid.uuid4().hex, "at": iso(), "role": role, "status": status,
            "pr": pr, "summary": summary.strip(), "details": details.strip()}
     if complexity:
@@ -333,16 +344,18 @@ class FileLock:
 def normalize_task(raw: dict) -> dict:
     tid = str(raw.get("id", "")).strip().lower()
     if not TASK_ID_RE.match(tid):
-        raise AiflowError(f"некорректный id задачи: {tid!r} (латиница, цифры, дефисы)")
+        raise AiflowError(L(f"некорректный id задачи: {tid!r} (латиница, цифры, дефисы)",
+                            f"invalid task id: {tid!r} (Latin letters, digits, hyphens)"))
     kind = raw.get("kind") or "task"
     if kind not in ("task",) + TALK_KINDS:
-        raise AiflowError(f"{tid}: kind должен быть task, discuss или ask")
+        raise AiflowError(L(f"{tid}: kind должен быть task, discuss или ask", f"{tid}: kind must be task, discuss or ask"))
     cx = raw.get("complexity") or None  # обычно не задаётся: оценивает планировщик
     if cx is not None and cx not in COMPLEXITIES:
-        raise AiflowError(f"{tid}: complexity должен быть одним из {', '.join(COMPLEXITIES)}")
+        raise AiflowError(L(f"{tid}: complexity должен быть одним из {', '.join(COMPLEXITIES)}",
+                            f"{tid}: complexity must be one of {', '.join(COMPLEXITIES)}"))
     text = str(raw.get("text") or "").strip()
     if not text:
-        raise AiflowError(f"{tid}: пустой text")
+        raise AiflowError(L(f"{tid}: пустой text", f"{tid}: text is empty"))
     try:
         models = {f: check_model_field(f, raw.get(f)) for f in MODEL_FIELDS}
     except AiflowError as e:
@@ -350,7 +363,8 @@ def normalize_task(raw: dict) -> dict:
     try:
         items = max(1, int(raw.get("items") or 1))  # сколько независимых мелких пунктов в одной задаче
     except (TypeError, ValueError):
-        raise AiflowError(f"{tid}: items должен быть числом пунктов задачи") from None
+        raise AiflowError(L(f"{tid}: items должен быть числом пунктов задачи",
+                            f"{tid}: items must be the number of items in the task")) from None
     return {
         "id": tid, "title": str(raw.get("title") or tid).strip(), "text": text, "complexity": cx, "kind": kind,
         "items": items,

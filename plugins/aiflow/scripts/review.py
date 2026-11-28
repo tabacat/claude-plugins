@@ -29,6 +29,7 @@ from queue import Empty, Queue
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import aiflow  # noqa: E402
+from aiflow import L  # noqa: E402
 
 REVIEW_MARKER = "<!-- ai-review -->"
 REPLY_MARKER = "<!-- ai-review-reply -->"
@@ -87,7 +88,8 @@ def load_token() -> str:
         if f.is_file():
             token = f.read_text(encoding="utf-8").strip()
     if not token:
-        finish("error", 1, message="нет токена бота: REVIEW_BOT_TOKEN или ~/.config/ai-review/token")
+        finish("error", 1, message=L("нет токена бота: REVIEW_BOT_TOKEN или ~/.config/ai-review/token",
+                                      "no bot token: REVIEW_BOT_TOKEN or ~/.config/ai-review/token"))
     return token
 
 
@@ -225,10 +227,10 @@ def answer_threads(r: Runner, pr: int, items: list[dict], verdicts: list[dict], 
     for t in items:
         v = by_id.get(int(t["comment_id"]))
         if v is None:
-            still_open.append({**t, "reason": "ревьюер не дал вердикт по треду"})
+            still_open.append({**t, "reason": L("ревьюер не дал вердикт по треду", "the reviewer gave no verdict on the thread")})
             continue
         accepted = v["accepted"]
-        text = v["text"] or ("исправлено" if accepted else "замечание остаётся в силе")
+        text = v["text"] or (L("исправлено", "fixed") if accepted else L("замечание остаётся в силе", "the finding stands"))
         p = tmp / f"reply-{t['comment_id']}.md"
         p.write_text(("Accepted: " if accepted else "Not accepted: ") + text, encoding="utf-8")
         r.gh_run("api", "--method", "POST", f"repos/{r.repo}/pulls/{pr}/comments/{t['comment_id']}/replies",
@@ -469,7 +471,8 @@ def reviewer_prompt(root: Path, name: str = "reviewer") -> str:
         if text.startswith("---"):
             text = text.split("---", 2)[2] if text.count("---") >= 2 else text
         return text.strip() + "\n"
-    raise RuntimeError("нет инструкций ревьюера: шаблон плагина не найден")
+    raise RuntimeError(L("нет инструкций ревьюера: шаблон плагина не найден",
+                          "no reviewer instructions: the plugin template is not found"))
 
 
 def reviewer_config(r: Runner, tmp: Path, name: str = "reviewer") -> dict:
@@ -565,7 +568,8 @@ def stream_events(cmd, *, env, cwd, input: str, timeout: float, idle: float, on_
             raise subprocess.TimeoutExpired(cmd, timeout)
         if idle and now - last > idle:
             stop()
-            raise ReviewerStalled(f"ревьюер opencode молчит {int(idle // 60)} мин и был остановлен")
+            raise ReviewerStalled(L(f"ревьюер opencode молчит {int(idle // 60)} мин и был остановлен",
+                                    f"the opencode reviewer was silent for {int(idle // 60)} min and was stopped"))
         if cancel and cancel():
             stop()
             raise ReviewCancelled()
@@ -632,7 +636,7 @@ def reviewer_failure(r: Runner, model: str, events: list[dict]) -> str:
         if ev.get("type") == "error":
             msg = ((ev.get("error") or {}).get("data") or {}).get("message") or (ev.get("error") or {}).get("name")
             if msg:
-                return f"opencode сообщил об ошибке: {msg}"
+                return L(f"opencode сообщил об ошибке: {msg}", f"opencode reported an error: {msg}")
     return ""
 
 
@@ -654,12 +658,12 @@ def tool_note(part: dict) -> str:
     args = ((part.get("state") or {}).get("input") or {})
     if tool == "read" and args.get("filePath"):
         # имя файла при любом разделителе: Path на Linux не делит Windows-путь по обратной косой черте
-        return "читает " + re.split(r"[\\/]", str(args["filePath"]).rstrip("\\/"))[-1]
+        return L("читает ", "reads ") + re.split(r"[\\/]", str(args["filePath"]).rstrip("\\/"))[-1]
     if tool == "bash" and args.get("command"):
-        return "выполняет " + " ".join(str(args["command"]).split())[:48]
+        return L("выполняет ", "runs ") + " ".join(str(args["command"]).split())[:48]
     if tool in ("grep", "glob") and args.get("pattern"):
-        return "ищет " + str(args["pattern"])[:40]
-    return tool or "думает"
+        return L("ищет ", "searches ") + str(args["pattern"])[:40]
+    return tool or L("думает", "thinking")
 
 
 def record_reviewer(root: Path | None, task: dict | None, entry: dict) -> None:
@@ -733,7 +737,8 @@ def call_reviewer(r: Runner, pr: int, rnd: int, max_rounds: int, model: str, bri
     name, key = ("plan-reviewer", "findings") if plan else ("reviewer", "comments")
     env = reviewer_config(r, tmp, name)
     tail = ["--agent", f"aiflow-{name}", "--format", "json"] + (["--model", model] if model else [])
-    title = ["--title", f"aiflow: ревью плана PR #{pr}" if plan else f"aiflow: ревью PR #{pr}, раунд {rnd}"]
+    title = ["--title", L(f"aiflow: ревью плана PR #{pr}", f"aiflow: plan review of PR #{pr}") if plan
+             else L(f"aiflow: ревью PR #{pr}, раунд {rnd}", f"aiflow: review of PR #{pr}, round {rnd}")]
     pure: list[str] = []
     last = err = ""
     events: list[dict] = []
@@ -816,8 +821,9 @@ def call_reviewer(r: Runner, pr: int, rnd: int, max_rounds: int, model: str, bri
     why = reviewer_failure(r, model, events)
     if why:
         raise RuntimeError(why)
-    end = last[-2000:] if last.strip() else "(пусто)"
-    raise RuntimeError("ревьюер не вернул валидный JSON. Конец вывода:\n" + end
+    end = last[-2000:] if last.strip() else L("(пусто)", "(empty)")
+    raise RuntimeError(L("ревьюер не вернул валидный JSON. Конец вывода:\n",
+                         "the reviewer did not return valid JSON. The end of the output:\n") + end
                        + (f"\nstderr opencode: {err[-800:]}" if err else ""))
 
 
@@ -852,8 +858,10 @@ def normalize(data: dict, truncated: bool) -> tuple[str, list[dict], str]:
             comments.append({"severity": sev, "file": str(c.get("file") or ""), "line": line, "text": text})
     if truncated and data.get("diff_fully_read") is not True:
         comments.append({"severity": "blocking", "file": "", "line": None,
-                         "text": "Дифф большой, а ревьюер не подтвердил, что прочитал его целиком. "
-                                 "Разбейте изменения или повторите раунд."})
+                         "text": L("Дифф большой, а ревьюер не подтвердил, что прочитал его целиком. "
+                                   "Разбейте изменения или повторите раунд.",
+                                   "The diff is large, and the reviewer did not confirm that it read all of it. "
+                                   "Split the changes or run the round again.")})
     # nit тоже исправляется: одобрение — только когда замечаний нет совсем
     verdict = "changes" if comments else "approve"
     return verdict, comments, str(data.get("summary", "")).strip()
@@ -861,17 +869,18 @@ def normalize(data: dict, truncated: bool) -> tuple[str, list[dict], str]:
 
 def format_body(rnd: int, max_rounds: int, verdict: str, summary: str, off_diff: list[dict], inline_count: int) -> str:
     left = inline_count or off_diff
-    head = ("❌ требуются исправления" if verdict != "approve" else
-            "✅ одобрено, оставшиеся замечания необязательны" if left else "✅ замечаний нет")
-    parts = [REVIEW_MARKER, f"**AI-ревью, раунд {rnd}/{max_rounds}**: {head}", ""]
+    head = (L("❌ требуются исправления", "❌ changes needed") if verdict != "approve" else
+            L("✅ одобрено, оставшиеся замечания необязательны", "✅ approved, the remaining findings are optional") if left
+            else L("✅ замечаний нет", "✅ no findings"))
+    parts = [REVIEW_MARKER, L(f"**AI-ревью, раунд {rnd}/{max_rounds}**: {head}", f"**AI review, round {rnd}/{max_rounds}**: {head}"), ""]
     if summary:
         parts += [summary, ""]
     if inline_count:
-        parts += [f"Замечаний в тредах к коду: {inline_count}.", ""]
+        parts += [L(f"Замечаний в тредах к коду: {inline_count}.", f"Findings in code threads: {inline_count}."), ""]
     for title, sev in (("Blocking", "blocking"), ("Nit", "nit")):
         group = [c for c in off_diff if c["severity"] == sev]
         if group:
-            parts.append(f"### {title} (вне файлов PR)")
+            parts.append(L(f"### {title} (вне файлов PR)", f"### {title} (outside the PR files)"))
             for i, c in enumerate(group, 1):
                 where = f"`{c['file']}:{c['line']}` " if c["file"] and c["line"] else f"`{c['file']}` " if c["file"] else ""
                 parts.append(f"{i}. {where}{c['text']}")
@@ -891,7 +900,8 @@ def file_comment(r: Runner, pr: int, head_sha: str, c: dict, tmp: Path) -> int |
     """Замечание к строке, которой нет в диффе. К такой строке GitHub комментарий не привязывает, но
     привязывает к файлу целиком (subject_type: file), если файл есть в PR. У замечания появляется свой
     тред: исполнитель отвечает в нём, ревьюер принимает ответ. → id комментария или None, если GitHub отказал."""
-    where = f"строка {c['line']}, вне диффа" if c["line"] else "вне диффа"
+    where = (L(f"строка {c['line']}, вне диффа", f"line {c['line']}, outside the diff") if c["line"]
+             else L("вне диффа", "outside the diff"))
     p = tmp / f"file-comment-{len(list(tmp.glob('file-comment-*.json')))}.json"
     p.write_text(json.dumps({"commit_id": head_sha, "path": c["file"], "subject_type": "file",
                              "body": f"**{c['severity']}**: ({where}) {c['text']}"}, ensure_ascii=False), encoding="utf-8")
@@ -1104,7 +1114,7 @@ def try_merge(r: Runner, pr: int, head: str | None = None) -> str:
         return "merged"
     if r.gh_json("pr", "view", str(pr), "--json", "mergeable").get("mergeable") == "CONFLICTING":
         return "conflict"
-    raise RuntimeError("не удалось смержить: " + (direct.stderr or "").strip()[:300])
+    raise RuntimeError(L("не удалось смержить: ", "could not merge: ") + (direct.stderr or "").strip()[:300])
 
 
 def behind_base(r: Runner, base: str, head: str) -> int:
@@ -1213,13 +1223,14 @@ def format_plan_findings(findings: list[dict]) -> str:
 
 
 def format_plan_body(findings: list[dict], summary: str) -> str:
-    head = "замечаний нет" if not findings else f"замечаний: {len(findings)}"
-    parts = [PLAN_REVIEW_MARKER, f"**AI-ревью плана**: {head}", ""]
+    head = L("замечаний нет", "no findings") if not findings else L(f"замечаний: {len(findings)}", f"findings: {len(findings)}")
+    parts = [PLAN_REVIEW_MARKER, L(f"**AI-ревью плана**: {head}", f"**AI plan review**: {head}"), ""]
     if summary:
         parts += [summary, ""]
     if findings:
         parts += [format_plan_findings(findings), "",
-                  "Замечания советующие: планировщик ответит на каждое, решение об одобрении плана — за вами."]
+                  L("Замечания советующие: планировщик ответит на каждое, решение об одобрении плана — за вами.",
+                    "The findings are advice: the planner answers each one, and you decide whether to approve the plan.")]
     return "\n".join(parts)
 
 
@@ -1230,7 +1241,7 @@ def plan_main(argv: list[str] | None = None) -> int:
         sys.stdout.reconfigure(encoding="utf-8")  # type: ignore[attr-defined]
     except Exception:
         pass
-    ap = argparse.ArgumentParser(description="AI-ревью плана в pull request'е")
+    ap = argparse.ArgumentParser(description=L("AI-ревью плана в pull request'е", "AI review of the plan in a pull request"))
     ap.add_argument("--pr", type=int, required=True)
     args = ap.parse_args(argv)
     CTX["pr"] = args.pr
@@ -1257,13 +1268,13 @@ def plan_main(argv: list[str] | None = None) -> int:
 
     gh, oc = shutil.which("gh"), shutil.which("opencode")
     if not gh or not oc:
-        return done("error", message="нужны gh и opencode в PATH")
+        return done("error", message=L("нужны gh и opencode в PATH", "gh and opencode are needed in PATH"))
     r = Runner(gh, oc, None, work_top())
     tmp = Path(tempfile.mkdtemp(prefix="aiflow-plan-review-"))
     try:
         pr = r.gh_json("pr", "view", str(args.pr), "--json", "state,title")
         if pr.get("state") != "OPEN":
-            return done("error", message=f"PR #{args.pr} не открыт: {pr.get('state')}")
+            return done("error", message=L(f"PR #{args.pr} не открыт: {pr.get('state')}", f"PR #{args.pr} is not open: {pr.get('state')}"))
         tid = task["id"] if task else None
         others = [o for o in store.tasks() if o["id"] != tid and o.get("state") not in aiflow.TERMINAL
                   and o.get("kind") not in aiflow.TALK_KINDS]
@@ -1287,7 +1298,7 @@ def main(argv: list[str] | None = None) -> int:
         sys.stdout.reconfigure(encoding="utf-8")  # type: ignore[attr-defined]
     except Exception:
         pass
-    ap = argparse.ArgumentParser(description="Один раунд AI-ревью pull request'а")
+    ap = argparse.ArgumentParser(description=L("Один раунд AI-ревью pull request'а", "One AI review round of a pull request"))
     ap.add_argument("--pr", type=int, required=True)
     args = ap.parse_args(argv)
     CTX["pr"] = args.pr
@@ -1305,10 +1316,11 @@ def main(argv: list[str] | None = None) -> int:
 
     gh, oc = shutil.which("gh"), shutil.which("opencode")
     if not gh or not oc:
-        finish("error", 1, message="нужны gh и opencode в PATH")
+        finish("error", 1, message=L("нужны gh и opencode в PATH", "gh and opencode are needed in PATH"))
     identity = cfg.get("review_identity") or "self"
     if identity not in IDENTITIES:
-        finish("error", 1, message=f"review_identity в .aiflow/config.json: {identity!r}, ожидается self или bot")
+        finish("error", 1, message=L(f"review_identity в .aiflow/config.json: {identity!r}, ожидается self или bot",
+                                      f"review_identity in .aiflow/config.json: {identity!r}, self or bot is expected"))
     r = Runner(gh, oc, load_token() if identity == "bot" else None, work_top())
     tmp = Path(tempfile.mkdtemp(prefix="aiflow-review-"))
     watch: CiWatch | None = None  # ожидание CI в фоне, пока работает ревьюер
@@ -1318,8 +1330,10 @@ def main(argv: list[str] | None = None) -> int:
         if pr.get("state") != "OPEN":
             finish("already_closed", state=pr.get("state"))
         if identity == "bot" and (pr.get("author") or {}).get("login") == login:
-            finish("error", 1, message="PR создан ботом — бот не может его одобрить. "
-                                       "Создавайте PR своим аккаунтом или переключите review_identity на self")
+            finish("error", 1, message=L("PR создан ботом — бот не может его одобрить. "
+                                         "Создавайте PR своим аккаунтом или переключите review_identity на self",
+                                         "the PR is created by the bot, and the bot cannot approve it. "
+                                         "Create PRs with your account or switch review_identity to self"))
 
         tid = task["id"] if task else None
 
@@ -1351,7 +1365,8 @@ def main(argv: list[str] | None = None) -> int:
         if done >= max_rounds and not reuse:
             needs_human_label()
             finish("limit_reached", rounds_done=done, max_rounds=max_rounds,
-                   message="лимит раундов исчерпан, PR помечен needs-human")
+                   message=L("лимит раундов исчерпан, PR помечен needs-human",
+                             "the review round limit is used up, the PR is labeled needs-human"))
         rnd = CTX["round"] = done if reuse else done + 1
 
         # комментарии и дополнения человека, на которые worker ещё не ответил
@@ -1361,8 +1376,10 @@ def main(argv: list[str] | None = None) -> int:
         if human:
             CTX["round"] = done
             if tid and bump_streak(root, tid, "human_input", str(human[-1].get("at") or "")) > HUMAN_INPUT_REPEATS:
-                finish("error", 1, message="комментарий человека возвращается исполнителю уже "
-                                           f"{HUMAN_INPUT_REPEATS} раза, а ответа с <!-- ai-review-reply --> нет")
+                finish("error", 1, message=L("комментарий человека возвращается исполнителю уже "
+                                             f"{HUMAN_INPUT_REPEATS} раза, а ответа с <!-- ai-review-reply --> нет",
+                                             f"the human comment went back to the worker {HUMAN_INPUT_REPEATS} times, "
+                                             "and there is no reply with <!-- ai-review-reply -->"))
             finish("human_input", comments=human,
                    message="do what the human comments ask, reply with a comment that starts with <!-- ai-review-reply --> "
                            "and run the review again")
@@ -1379,18 +1396,22 @@ def main(argv: list[str] | None = None) -> int:
             if state == "none" and required:
                 CTX["round"] = done
                 finish("no_ci", 1, waited_minutes=appear,
-                       message=f"за {appear:g} мин после push на PR не появилось ни одной проверки CI, а без неё мержить нельзя "
-                               "(задания, пропущенные условием if, проверками не считаются)")
+                       message=L(f"за {appear:g} мин после push на PR не появилось ни одной проверки CI, а без неё мержить нельзя "
+                                 "(задания, пропущенные условием if, проверками не считаются)",
+                                 f"no CI check appeared on the PR in {appear:g} min after the push, and without CI the PR "
+                                 "cannot be merged (jobs skipped by an if condition are not checks)"))
             if state == "pending":
                 CTX["round"] = done
-                finish("error", 1, message=f"CI не завершился за {cfg['ci_timeout_minutes']} мин")
+                finish("error", 1, message=L(f"CI не завершился за {cfg['ci_timeout_minutes']} мин",
+                                              f"CI did not finish in {cfg['ci_timeout_minutes']} min"))
             if state == "fail":
                 CTX["round"] = done
                 limit = int(cfg.get("max_ci_fixes") or 0)
                 if tid and limit and bump_streak(root, tid, "ci_failed") > limit:
                     needs_human_label()
                     finish("limit_reached", failed=[c.get("name") for c in failed],
-                           message=f"CI красный {limit} раз подряд: починить не удаётся, PR помечен needs-human")
+                           message=L(f"CI красный {limit} раз подряд: починить не удаётся, PR помечен needs-human",
+                                     f"CI failed {limit} times in a row: it cannot be fixed, the PR is labeled needs-human"))
                 finish("ci_failed", failed=[c.get("name") for c in failed], logs=failed_logs(r, failed))
             if tid:
                 clear_streak(root, tid)
@@ -1409,15 +1430,20 @@ def main(argv: list[str] | None = None) -> int:
         # защищённые пути — без вызова модели
         if viol:
             cs = [{"severity": "blocking", "file": f, "line": None,
-                   "text": "Изменение защищённого пути без явного разрешения в задаче. Откатите или попросите человека "
-                           f"разрешить путь: aiflow allow-path {(task or {}).get('id') or '<id>'} '<glob>' (кнопка в панели)."} for f in viol]
-            posted = publish(r, args.pr, head, "changes", rnd, max_rounds, "Нарушены защищённые пути.", cs, {}, tmp,
-                             identity)
-            finish("changes_requested", round=rnd, max_rounds=max_rounds, summary="защищённые пути", comments=posted)
+                   "text": L("Изменение защищённого пути без явного разрешения в задаче. Откатите или попросите человека "
+                             f"разрешить путь: aiflow allow-path {(task or {}).get('id') or '<id>'} '<glob>' (кнопка в панели).",
+                             "A change to a protected path without an explicit permission in the task. Revert it or ask a "
+                             f"human to allow the path: aiflow allow-path {(task or {}).get('id') or '<id>'} '<glob>' "
+                             "(a button in the panel).")} for f in viol]
+            posted = publish(r, args.pr, head, "changes", rnd, max_rounds,
+                             L("Нарушены защищённые пути.", "Protected paths are changed."), cs, {}, tmp, identity)
+            finish("changes_requested", round=rnd, max_rounds=max_rounds, summary=L("защищённые пути", "protected paths"),
+                   comments=posted)
 
         if reuse:
             result = {"round": done, "max_rounds": max_rounds, "comments": [], "open_threads": [], "reused_approval": True,
-                      "summary": "изменения те же, что ревьюер уже одобрил: повторного ревью нет"}
+                      "summary": L("изменения те же, что ревьюер уже одобрил: повторного ревью нет",
+                                    "the changes are the same as the reviewer already approved: no second review")}
         else:
             thread_comments = review_comments(r, args.pr)
             history = build_history(reviews, thread_comments, comments)
@@ -1455,7 +1481,8 @@ def main(argv: list[str] | None = None) -> int:
                     set_phase("ci", reviewed=True)
                 ci_gate(*watch.result())
             if data is None:
-                raise RuntimeError("ревьюер остановлен, а CI зелёный: повторите aiflow review")
+                raise RuntimeError(L("ревьюер остановлен, а CI зелёный: повторите aiflow review",
+                                      "the reviewer is stopped, and CI is green: run aiflow review again"))
             verdict, cs, summary = normalize(data, truncated)
             still_open = answer_threads(r, args.pr, pending, thread_verdicts(data), tmp) if pending else []
             verdict = final_verdict(verdict, cs, still_open, rnd, max_rounds, int(cfg.get("nit_rounds", 1) or 0))
@@ -1482,7 +1509,7 @@ def main(argv: list[str] | None = None) -> int:
         set_phase("merge")
         gate = aiflow.FileLock(aiflow.state_dir(root) / "merge.lock")
         if not gate.acquire(wait_seconds=180):
-            raise RuntimeError("мерж занят другим PR дольше 3 минут")
+            raise RuntimeError(L("мерж занят другим PR дольше 3 минут", "another PR holds the merge for more than 3 minutes"))
         try:
             reasons = aiflow.blocking_pauses(store.queue().get("pauses"), task)
             if reasons:
@@ -1502,7 +1529,8 @@ def main(argv: list[str] | None = None) -> int:
 
     except subprocess.TimeoutExpired as e:
         what = Path(str(e.cmd[0] if isinstance(e.cmd, (list, tuple)) else e.cmd)).stem
-        finish("error", 1, message=f"{what} не ответил за {int(e.timeout)} с и был остановлен")
+        finish("error", 1, message=L(f"{what} не ответил за {int(e.timeout)} с и был остановлен",
+                                      f"{what} did not answer in {int(e.timeout)} s and was stopped"))
     except (RuntimeError, json.JSONDecodeError, KeyError, OSError) as e:
         finish("error", 1, message=str(e))  # ReviewerStalled — тоже RuntimeError
     finally:

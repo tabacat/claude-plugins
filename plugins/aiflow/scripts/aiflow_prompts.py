@@ -8,7 +8,7 @@ import os
 from pathlib import Path
 
 from aiflow_core import (
-    AiflowError, FINISHED, PLANNER_PLAN_MD, PLANNER_TALK_MD, TERMINAL, WORKER_MD, age_minutes, aiflow_home, iso,
+    AiflowError, FINISHED, L, PLANNER_PLAN_MD, PLANNER_TALK_MD, TERMINAL, WORKER_MD, age_minutes, aiflow_home, iso,
     read_json, run,
 )
 from aiflow_store import FileLock, Store, state_dir
@@ -112,7 +112,7 @@ def merge_workflows(root: Path, task: dict) -> tuple[str, str]:
     except ValueError:
         data = None
     if not isinstance(data, dict):
-        return "wait", "не удалось узнать коммит мержа"
+        return "wait", L("не удалось узнать коммит мержа", "could not read the merge commit")
     sha = (data.get("mergeCommit") or {}).get("oid")
     if not sha:
         return "ok", ""
@@ -123,16 +123,16 @@ def merge_workflows(root: Path, task: dict) -> tuple[str, str]:
     except ValueError:
         runs = None
     if not isinstance(runs, list):
-        return "wait", "не удалось узнать состояние workflow"
+        return "wait", L("не удалось узнать состояние workflow", "could not read the workflow state")
     if not runs:
-        return ("wait", "ждёт запуска workflow после мержа") if age_minutes(data.get("mergedAt")) < 3 else ("ok", "")
+        return ("wait", L("ждёт запуска workflow после мержа", "waits for the workflow to start after the merge")) if age_minutes(data.get("mergedAt")) < 3 else ("ok", "")
     names = lambda rs: ", ".join(sorted({str(r.get("workflowName") or "?") for r in rs}))  # noqa: E731
     going = [r for r in runs if r.get("status") != "completed"]
     if going:
-        return "wait", f"идёт {names(going)}"
+        return "wait", L(f"идёт {names(going)}", f"running: {names(going)}")
     bad = [r for r in runs if r.get("conclusion") not in ("success", "skipped", "neutral")]
     if bad:
-        return "failed", f"после мержа упал workflow {names(bad)}"
+        return "failed", L(f"после мержа упал workflow {names(bad)}", f"after the merge, the workflow failed: {names(bad)}")
     return "ok", ""
 
 
@@ -143,7 +143,7 @@ def waiting_deps(store: Store, t: dict, by_id: dict[str, dict]) -> list[str]:
         _, other = dep_task(store, d, by_id)
         st = (other or {}).get("state")
         if st not in FINISHED:
-            out.append(d + (" (снята)" if st in (None, "cancelled") else ""))
+            out.append(d + (L(" (снята)", " (cancelled)") if st in (None, "cancelled") else ""))
         elif split_dep(d)[0] and d not in (t.get("deps_published") or []):
             note = ((t.get("deps_checked") or {}).get(d) or {}).get("note")
             if note:
@@ -197,50 +197,52 @@ def set_after(store: Store, tid: str, dep: str, remove: bool = False) -> dict:
     """Поставить задачу tid после dep ("id" или "проект/id") либо убрать такую зависимость."""
     lock = FileLock(store.runs / "tick.lock", stale_minutes=15)
     if not lock.acquire(wait_seconds=120):
-        raise AiflowError("очередь занята дольше 2 минут, повторите позже")
+        raise AiflowError(L("очередь занята дольше 2 минут, повторите позже", "the queue is busy for more than 2 minutes, try again later"))
     try:
         t = store.task(tid)
         if not t:
-            raise AiflowError(f"нет задачи {tid}")
+            raise AiflowError(L(f"нет задачи {tid}", f"no task {tid}"))
         deps = list(t.get("depends_on") or [])
         if remove:
             if dep not in deps:
-                raise AiflowError(f"{tid} не зависит от {dep}")
+                raise AiflowError(L(f"{tid} не зависит от {dep}", f"{tid} does not depend on {dep}"))
             deps.remove(dep)
-            note = f"{tid}: больше не ждёт {dep}"
+            note = L(f"{tid}: больше не ждёт {dep}", f"{tid}: no longer waits for {dep}")
         else:
             if t.get("state") in TERMINAL:
-                raise AiflowError(f"{tid} уже завершена")
+                raise AiflowError(L(f"{tid} уже завершена", f"{tid} is already finished"))
             if t.get("state") in ("in_progress", "ready", "in_review"):
-                raise AiflowError(f"{tid}: исполнитель уже работает, поставить её после другой задачи поздно")
+                raise AiflowError(L(f"{tid}: исполнитель уже работает, поставить её после другой задачи поздно",
+                                    f"{tid}: the worker is already working, it is too late to make it wait for another task"))
             project, did = split_dep(dep)
             if not project and did == tid:
-                raise AiflowError("задача не может ждать саму себя")
+                raise AiflowError(L("задача не может ждать саму себя", "a task cannot wait for itself"))
             other_store, other = dep_task(store, dep)
             if project and not other_store:
-                raise AiflowError(f"нет проекта {project} в службе aiflow. Есть: "
-                                  + (", ".join(sorted(neighbours(store.root))) or "других проектов нет"))
+                raise AiflowError(L(f"нет проекта {project} в службе aiflow. Есть: ",
+                                    f"no project {project} in the aiflow service. There are: ")
+                                  + (", ".join(sorted(neighbours(store.root))) or L("других проектов нет", "no other projects")))
             if not other:
-                raise AiflowError(f"нет задачи {dep}")
+                raise AiflowError(L(f"нет задачи {dep}", f"no task {dep}"))
             if other.get("state") == "cancelled":
-                raise AiflowError(f"{dep} снята — она не выполнится")
+                raise AiflowError(L(f"{dep} снята — она не выполнится", f"{dep} is cancelled, it will not be done"))
             if dep in deps:
-                raise AiflowError(f"{tid} уже ждёт {dep}")
+                raise AiflowError(L(f"{tid} уже ждёт {dep}", f"{tid} already waits for {dep}"))
             if project:
                 if f"{store.root.name}/{tid}" in (other.get("depends_on") or []):
-                    raise AiflowError(f"{dep} сама ждёт {tid}: получится круг")
+                    raise AiflowError(L(f"{dep} сама ждёт {tid}: получится круг", f"{dep} itself waits for {tid}: that is a cycle"))
             else:
                 seen, todo = set(), [did]
                 while todo:
                     cur = todo.pop()
                     if cur == tid:
-                        raise AiflowError(f"{dep} сама ждёт {tid}: получится круг")
+                        raise AiflowError(L(f"{dep} сама ждёт {tid}: получится круг", f"{dep} itself waits for {tid}: that is a cycle"))
                     if cur in seen:
                         continue
                     seen.add(cur)
                     todo += [x for x in (store.task(cur) or {}).get("depends_on") or [] if not split_dep(x)[0]]
             deps.append(dep)
-            note = f"{tid}: поставлена после {dep}"
+            note = L(f"{tid}: поставлена после {dep}", f"{tid}: waits for {dep}")
         t["depends_on"] = deps
         t["deps_published"] = [d for d in t.get("deps_published") or [] if d in deps]
         t.pop("deps_checked", None)
