@@ -829,14 +829,29 @@ def gh_is_read(args) -> bool:
 
 def gh_with_retry(call, args):
     """Выполнить gh с повтором при сетевых сбоях GitHub (TLS timeout и т. п.): иначе разовый сбой
-    сети уводит задачу в «нужен человек». call() → CompletedProcess."""
-    p = call()
+    сети уводит задачу в «нужен человек». call() → CompletedProcess.
+    Зависшее чтение (gh не ответил за свой таймаут) повторяется сразу, один раз: так было — gh run list и
+    gh repo view молчали по минуте в двух проектах подряд, и проход очереди падал целиком. Второе зависание —
+    ошибка: ждать дальше значит держать проход очереди."""
+    retried = False
+
+    def attempt():
+        nonlocal retried
+        try:
+            return call()
+        except AiflowError as e:
+            if retried or not gh_is_read(args) or not re.search(r"таймаут|timeout", str(e)):
+                raise
+            retried = True
+            return call()
+
+    p = attempt()
     for delay in GH_RETRY_DELAYS:
         out = (p.stderr or "") + (p.stdout or "")
         if p.returncode == 0 or not (GH_NET_SAFE.search(out) or (gh_is_read(args) and GH_NET_ANY.search(out))):
             return p
         time.sleep(delay)
-        p = call()
+        p = attempt()
     return p
 
 

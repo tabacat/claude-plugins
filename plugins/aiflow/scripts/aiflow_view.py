@@ -327,6 +327,7 @@ def build_state(store: Store, sessions: dict[str, dict] | None = None, repo_url:
         "version": VERSION, "lang": lang(), "repo": store.root.name, "repo_url": repo_url, "base": cfg["base_branch"],
         "paused": paused_state(q), "review_hold": review_hold_state(q, cfg, by_id), "review_lock": q.get("review_lock"), "concurrency": cfg["concurrency"],
         "monitor_pid": FileLock(store.runs / "monitor.lock").owner(),
+        "tick_error": read_json(store.runs / "tick_error.json", None),  # проход очереди падает: пишет служба
         "usage": total_usage, "cost": round(total_cost, 4), "unpriced": unpriced,
         "coordinator": coordinator,  # чаты «Дать задачу»: входят в итог проекта, но не относятся ни к одной задаче
         "tasks": out, "events": list(reversed(store.events(40))), "now": iso(),

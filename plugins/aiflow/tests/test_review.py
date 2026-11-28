@@ -752,6 +752,26 @@ class Pieces(unittest.TestCase):
             self.assertEqual(aiflow.gh_with_retry(call, ["pr", "merge", "1"]).returncode, 1)  # запись не повторяем
             self.assertEqual(len(calls), 1)
 
+    def test_hung_read_is_retried_once_and_a_write_never(self):
+        # так было: gh run list молчал минуту, и проход очереди падал целиком
+        calls = []
+
+        def hangs(times):
+            def call():
+                calls.append(1)
+                if len(calls) <= times:
+                    raise aiflow.AiflowError("таймаут 60 с: gh run list")
+                return SimpleNamespace(returncode=0, stdout="[]", stderr="")
+            return call
+
+        self.assertEqual(aiflow.gh_with_retry(hangs(1), ["run", "list"]).returncode, 0)
+        self.assertEqual(len(calls), 2)
+        for times, args in ((2, ["run", "list"]), (1, ["pr", "merge", "1"])):
+            calls.clear()
+            with self.subTest(args=args), self.assertRaisesRegex(aiflow.AiflowError, "таймаут"):
+                aiflow.gh_with_retry(hangs(times), args)
+            self.assertEqual(len(calls), 2 if args[0] == "run" else 1)
+
     def test_diff_lines(self):
         self.assertEqual(review.diff_lines(DIFF), {"src/a.py": {1, 2, 3}})
 

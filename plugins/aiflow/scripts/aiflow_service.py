@@ -379,6 +379,10 @@ def _write_info(panel: _Panel) -> None:
         "port": panel.port if panel.srv else 0, "panel_error": panel.error, "started_at": iso()})
 
 
+TICK_ERROR = "tick_error.json"  # сбой последнего прохода очереди: пишет служба, показывает панель
+TICK_ERROR_NOTIFY_AFTER = 2  # уведомлять со второго сбоя подряд
+
+
 def _tick_project(root: str, held: dict, next_at: dict, errors: dict, warned: set, forced: bool, many: bool) -> None:
     k = project_key(root)
     store = Store(Path(root))
@@ -403,21 +407,29 @@ def _tick_project(root: str, held: dict, next_at: dict, errors: dict, warned: se
     try:
         cfg = store.config()
         events = aiflow.run_tick_now(store, wait=0)
-        errors.pop(k, None)
+        if errors.pop(k, None):
+            (store.runs / TICK_ERROR).unlink(missing_ok=True)
         aiflow.desktop_notify(cfg, events, project=store.root.name if many else None, panel=_toast_panel(store))
     except aiflow.TickBusy:
         pass  # проход уже идёт (aiflow tick вручную) — в следующий раз
     except Exception as e:  # ошибка проекта не должна останавливать службу и другие проекты
         reason = str(e) if isinstance(e, AiflowError) else repr(e)
-        text = L(f"сбой тика: {reason}", f"queue pass failed: {reason}")
-        if errors.get(k) != text:  # одну и ту же ошибку пишем один раз, пока не сменится
-            errors[k] = text
-            try:
+        text = L(f"сбой прохода очереди: {reason}", f"queue pass failed: {reason}")
+        prev = errors.get(k) or {}
+        err = errors[k] = {"text": text, "count": int(prev.get("count") or 0) + 1, "since": prev.get("since") or aiflow.iso(),
+                           "at": aiflow.iso()}
+        try:
+            # панель показывает сбой на карточке проекта, пока проход не пройдёт: одного события внизу списка мало
+            aiflow.write_json(store.runs / TICK_ERROR, err)
+            if prev.get("text") != text:  # в журнал — один раз, пока ошибка не сменится
                 store.event("error", None, text)
+            # уведомление — только если сбой повторился: разовое зависание gh проходит само на следующем проходе,
+            # и уведомление вело в панель, где уже всё в порядке
+            if err["count"] == TICK_ERROR_NOTIFY_AFTER:
                 aiflow.desktop_notify(cfg, [{"kind": "error", "text": text}], project=store.root.name,
                                       panel=_toast_panel(store))
-            except Exception:
-                pass
+        except Exception:
+            pass
     try:
         interval = max(10, int(cfg.get("tick_seconds", 45)))
     except (TypeError, ValueError):
@@ -454,7 +466,7 @@ def serve() -> int:
     panel = _Panel(wake)
     held: dict[str, FileLock] = {}
     next_at: dict[str, float] = {}
-    errors: dict[str, str] = {}
+    errors: dict[str, dict] = {}
     warned: set[str] = set()
     try:
         panel.ensure()

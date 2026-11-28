@@ -4018,3 +4018,36 @@ class UsageLimitInTheJournal(ProjectCase):
         self.tick()
         self.assertGreater(aiflow.parse_iso(self.store.queue()["pauses"]["rate_limit"]["until"]),
                            first + dt.timedelta(minutes=100))
+
+
+class FailedQueuePass(ProjectCase):
+    """Проход очереди упал (gh молчал минуту): так было — уведомление пришло, а в панели ничего, кроме строки
+    в самом низу списка событий; следующий проход уже проходил."""
+
+    def test_failure_is_shown_on_the_project_until_a_pass_succeeds_and_notified_only_when_repeated(self):
+        import aiflow_service as svc
+        notes, fail = [], [True]
+
+        def tick(store, wait=0):
+            if fail[0]:
+                raise aiflow.AiflowError("таймаут 60 с: gh run list")
+            return []
+
+        held, next_at, errors, warned = {}, {}, {}, set()
+        self.addCleanup(lambda: [lk.release() for lk in held.values()])
+        with mock.patch.object(aiflow, "run_tick_now", tick), \
+                mock.patch.object(aiflow, "desktop_notify", lambda cfg, events, **kw: notes.append(events)):
+            run = lambda: svc._tick_project(str(self.root), held, next_at, errors, warned, True, False)  # noqa: E731
+            run()
+            err = aiflow.build_state(self.store)["tick_error"]
+            self.assertIn("gh run list", err["text"])
+            self.assertEqual((err["count"], notes), (1, []))  # разовый сбой: без уведомления
+            run()
+            self.assertEqual(aiflow.build_state(self.store)["tick_error"]["count"], 2)
+            self.assertEqual(len(notes), 1)  # повторился — уведомляем, один раз
+            run()
+            self.assertEqual(len(notes), 1)
+            self.assertEqual(len([e for e in self.store.events(40) if e["kind"] == "error"]), 1)  # в журнал — один раз
+            fail[0] = False
+            run()
+            self.assertIsNone(aiflow.build_state(self.store)["tick_error"])
