@@ -1359,6 +1359,18 @@ def wipe_tree(path: Path) -> tuple[int, str]:
     return freed, first
 
 
+def is_worktree_root(path: Path) -> bool:
+    """path — корень своей рабочей копии git, а не папка внутри чужой: git ищет репозиторий вверх по дереву."""
+    if not (path / ".git").exists():
+        return False
+    p = subprocess.run(["git", "rev-parse", "--show-toplevel"], cwd=path, capture_output=True, text=True,
+                       encoding="utf-8", errors="replace", **NO_WINDOW)
+    try:
+        return p.returncode == 0 and Path(p.stdout.strip()).resolve() == path.resolve()
+    except OSError:
+        return False
+
+
 def cmd_drop_worktree(args, root: Path) -> int:
     """Удалить рабочую копию законченной задачи. Запускает очередь (Dispatcher.drop_worktree). Незакоммиченное
     (и новые файлы, кроме игнорируемых) уходит в git stash: копия удаляется, а работа — нет. Ветка остаётся.
@@ -1392,7 +1404,14 @@ def cmd_drop_worktree(args, root: Path) -> int:
         subprocess.run(["git", "worktree", "prune"], cwd=root, capture_output=True, **NO_WINDOW)
         return finish("done", freed=0)
     started = prev.get("started") and prev.get("dir") == str(path)
-    if not started:
+    if not started and not is_worktree_root(real):
+        # папка осталась, а копии git в ней уже нет (её .git убран — пустая папка после claude rm). git status и
+        # git stash здесь поднялись бы в основную папку проекта: так было в жизни — stash --include-untracked унёс
+        # из неё .aiflow/ (очередь решила, что проект удалён), .claude/launch.json и другие неотслеживаемые файлы
+        result["not_a_worktree"] = True
+        result["started"] = True
+        write_json(out, {**result, "status": "deleting"})
+    elif not started:
         # прошлая попытка ещё ничего не удаляла: сохранить незакоммиченное. Повторная — нет: в наполовину
         # удалённой копии git увидел бы «удалённые» файлы как изменения
         st = subprocess.run(["git", "status", "--porcelain"], cwd=real, capture_output=True, text=True,

@@ -223,6 +223,20 @@ class Command(ProjectCase):
         self.assertTrue(self.wt.is_dir())
         self.assertTrue((self.root / ".git").is_dir())
 
+    def test_folder_without_git_does_not_stash_the_project(self):
+        # копию уже убрали, осталась пустая папка: git status в ней видел бы основную папку проекта
+        (self.root / ".aiflow" / "config.json").write_text("{}", encoding="utf-8")
+        (self.root / "notes.txt").write_text("untracked in the project", encoding="utf-8")
+        git("worktree", "remove", "--force", str(self.wt), cwd=self.root)
+        self.wt.mkdir()
+        res = self.drop()
+        self.assertEqual(res["status"], "done")
+        self.assertTrue(res.get("not_a_worktree"))
+        self.assertEqual(git("stash", "list", cwd=self.root), "")
+        self.assertTrue((self.root / ".aiflow" / "config.json").is_file())
+        self.assertTrue((self.root / "notes.txt").is_file())
+        self.assertFalse(self.wt.exists())
+
     def test_missing_folder_is_done(self):
         self.assertEqual(self.drop(self.root / ".claude" / "worktrees" / "gone", "gone")["status"], "done")
 
