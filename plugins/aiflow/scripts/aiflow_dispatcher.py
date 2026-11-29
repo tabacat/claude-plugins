@@ -1067,7 +1067,9 @@ class Dispatcher:
         s = self.sstate(e)
         inbox, _ = inbox_dirs()
         sid = self.session_uuid(e)
-        if s in ("working", "blocked"):
+        # Ящик забирает хук — только у сессии, которая работает. Ждущая ответа (blocked) свой ход уже закончила:
+        # так было — ответ пользователя лежал в ящике, а сессия так и ждала его. Её будим, как законченную.
+        if s == "working":
             if sid:
                 data = {"project": str(self.root), "task": t["id"], "ns": [a["n"] for a in pending],
                         "text": amend_prompt(t, role, st, pending, live=True)}
@@ -1075,7 +1077,7 @@ class Dispatcher:
                 if (read_json(f, {}) or {}).get("ns") != data["ns"]:
                     write_json(f, data)
             return False
-        if s != "done":
+        if s not in ("done", "blocked"):
             return False  # failed/stopped/пропала — доставим, когда сессию возобновят
         if sid:
             (inbox / f"{sid}.json").unlink(missing_ok=True)

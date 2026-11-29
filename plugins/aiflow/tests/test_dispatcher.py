@@ -635,6 +635,18 @@ class InReview(ProjectCase):
         self.assertFalse(approved.exists())
         self.assertEqual(self.store.queue()["review_locks"], [])
 
+    def test_amendment_wakes_a_session_that_waits_for_an_answer(self):
+        # так было: исполнитель спросил «CI завис?», ответ лёг в ящик хука, а хук у ждущей сессии не срабатывает
+        self.start()
+        self.claude.finish_turn("w-a", "blocked")
+        before = len(self.claude.resumed)
+        self.store.command({"cmd": "amend", "id": "a", "text": "раннер освободился, повтори ревью"})
+        self.tick()
+        woke = self.claude.resumed[before:]
+        self.assertEqual(len(woke), 1)
+        self.assertIn("раннер освободился", woke[0]["prompt"])
+        self.assertTrue(all(a.get("delivered_at") for a in self.task("a")["amendments"]))
+
 
 class Retry(ProjectCase):
     def test_direct_task_with_pr_gets_a_new_worker_on_the_same_branch(self):
