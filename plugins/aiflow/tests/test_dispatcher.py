@@ -2092,7 +2092,7 @@ class ContextWindow(ProjectCase):
     def test_launch_passes_the_window(self):
         self.add("a")
         self.tick()
-        self.assertEqual(self.claude.launched[0]["window"], 220000)
+        self.assertEqual(self.claude.launched[0]["window"], 400000)  # первым запускается планировщик
 
 
 class EarlyPr(ProjectCase):
