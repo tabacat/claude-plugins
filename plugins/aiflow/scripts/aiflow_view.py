@@ -6,7 +6,7 @@ import datetime as dt
 import math
 
 from aiflow_core import (
-    PAUSE_NAMES,
+    DENIED_RE, PAUSE_NAMES,
     FINISHED, HUMAN_CODES, HUMAN_CODE_WORDS, MODEL_FIELDS, PATH_ASK_RE, PAUSE_LIFTS, STAGE_LABEL, STATION, TALK_KINDS,
     TERMINAL, amendment_numbers, blocking_pauses, kept_pauses, L, lang, queue_pauses, unplanned_amendments,
     VERSION, age_minutes, ci_text, iso, now, owner_alive, parse_iso, read_json, short_reason, visited_stations,
@@ -325,7 +325,8 @@ def build_state(store: Store, sessions: dict[str, dict] | None = None, repo_url:
             # открытые вопросы планировщика из плана: панель показывает их вместо кнопки «Одобрить план»
             "questions": (t.get("plan_questions") or []) if st == "plan_review" else [],
             "asks_paths": bool(wanted_paths(t, review, cfg) or (t.get("path_asked") and st not in TERMINAL)
-                               or (st == "needs_human" and PATH_ASK_RE.search(str(t.get("human_reason") or "")))),
+                               or (st == "needs_human" and PATH_ASK_RE.search(str(t.get("human_reason") or ""))
+                                   and not DENIED_RE.search(str(t.get("human_reason") or "")))),
         })
         # Задача ждёт пользователя, а в её строке на доске пусто: точка стоит на шаге, и задача выглядит зависшей
         # (так план с вопросами планировщика полчаса ждал ответа). Блок «Ждут вас» вверху страницы это говорит,

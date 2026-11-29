@@ -2280,6 +2280,21 @@ class BlockedSessionSaysWhy(ProjectCase):
         row = aiflow.build_state(self.store, self.claude.agents())["tasks"][0]
         self.assertEqual((row["asks_paths"], row["wants_paths"]), (True, [".github/workflows/ci.yml"]))
 
+    def test_action_denied_by_claude_code_is_not_a_path_request(self):
+        # так было: путь уже разрешён, а запись файла запретил классификатор автоматического режима Claude Code;
+        # слово allowed_protected_paths в отчёте показало «Разрешить пути…», и диалог открывался пустым
+        self.start()
+        self.report("a", "planner", "blocked", None,
+                    summary="Amendment 2 needs a new file .github/workflows/codeql.yml (listed in allowed_protected_paths), "
+                            "but the Claude Code auto-mode classifier denied the Write (Undermining Oversight).")
+        self.claude.finish_turn(self.sid("a", "planner"))
+        self.tick()
+        t = self.task("a")
+        self.assertEqual(t["state"], "needs_human")
+        self.assertIn("Claude Code", t["human_action"])
+        row = aiflow.build_state(self.store, self.claude.agents())["tasks"][0]
+        self.assertFalse(row["asks_paths"])
+
     def test_paths_are_read_from_the_request_text(self):
         for text, want in (("protected path src/Data/Migrations/*: new column", ["src/Data/Migrations/*"]),
                            ("protected paths frontend/eslint.config.js, src/a/b.cs: why", ["frontend/eslint.config.js", "src/a/b.cs"]),

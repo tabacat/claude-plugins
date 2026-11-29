@@ -14,7 +14,7 @@ from pathlib import Path
 
 from aiflow_core import (
     AMEND_MARKER, AiflowError, ENTRY, FINISHED, HISTORY_KEEP, HUMAN_CODES, HUMAN_MARKER, IMPLEMENTING, L, LIMIT_HITS_MAX,
-    LIMIT_LOG_TAIL, LIMIT_RE, MANUAL_PAUSES, MARKERS, PATH_ASK_RE, PAUSE_LIFTS, requested_paths, REVIEW_ACTIONS, STAGE_LABEL, STATION,
+    DENIED_RE, LIMIT_LOG_TAIL, LIMIT_RE, MANUAL_PAUSES, MARKERS, PATH_ASK_RE, PAUSE_LIFTS, requested_paths, REVIEW_ACTIONS, STAGE_LABEL, STATION,
     TALK_KINDS, amendment_numbers, blocking_pauses, kept_pause_text, kept_pauses, plan_questions, queue_pauses,
     unplanned_amendments,
     TERMINAL, WHAT_TO_DO, WORKER_STAGES, after, age_minutes, ci_summary, context_choice, inbox_dirs, is_direct,
@@ -461,7 +461,9 @@ class Dispatcher:
         """Задача ждёт человека. reason — что случилось, action — ключ WHAT_TO_DO: что от него нужно."""
         self.release_lock(t)
         full, reason = str(reason or ""), short_reason(reason) or L("нужен человек", "needs you")
-        if "защищ" in full.lower() or "protected" in full.lower():
+        if DENIED_RE.search(full):
+            action = "denied"  # Claude Code запретил действие: кнопка путей тут не поможет, даже если слово «protected» есть
+        elif "защищ" in full.lower() or "protected" in full.lower():
             action = "paths"
             asked = requested_paths(full)
             if asked:  # панель подставит их в «Разрешить пути…»

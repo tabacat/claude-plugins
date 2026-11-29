@@ -276,6 +276,12 @@ WHAT_TO_DO = LDict({
              "need CI, set require_ci: false in .aiflow/config.json."),
     "paths": ("Задаче нужен защищённый путь: «Разрешить пути…», либо попросите убрать эту правку комментарием в PR.",
               "The task needs a protected path: press Allow paths…, or ask in a PR comment to drop this change."),
+    "denied": ("Claude Code не дал сессии выполнить действие (классификатор автоматического режима или правило "
+               "разрешений), и разрешение пути в aiflow тут не поможет. «Открыть сессию» и сделайте этот шаг сами "
+               "или разрешите его; либо уберите шаг из задачи («Дополнить»), затем «Повторить».",
+               "Claude Code did not let the session do an action (the auto mode classifier or a permission rule), "
+               "and allowing a path in aiflow does not help. Open session and do this step yourself or allow it; or "
+               "drop the step from the task (Amend), then press Retry."),
 })
 REVIEW_ACTIONS = {"error": "tool", "no_ci": "noci", "limit_reached": "rounds", "already_closed": "closed",
                   "blocked": "asks"}
@@ -287,6 +293,7 @@ HUMAN_CODES = LDict({
     "ci": ("CI не удалось починить", "CI could not be fixed"),
     "noci": ("проверки CI не появились", "CI checks did not appear"),
     "paths": ("защищённые пути", "protected paths"),
+    "denied": ("Claude Code запретил действие", "Claude Code denied an action"),
     "session": ("сессия остановилась и не продолжила", "session stopped and did not continue"),
     "silent": ("сессия закончила ход без отчёта", "session ended its turn without a report"),
     "asks": ("сессия просит решения", "session asks for a decision"),
@@ -301,6 +308,7 @@ HUMAN_CODES = LDict({
 assert set(WHAT_TO_DO) <= set(HUMAN_CODES)
 # У переходов, записанных до появления кодов, причина — только текст: код узнаётся по словам, первое совпадение.
 HUMAN_CODE_WORDS = (
+    ("denied", ("classifier denied", "classifier blocked", "auto-mode classifier", "permission denied by")),
     ("paths", ("защищ", "protected")),
     ("noci", ("ни одной проверки", "проверки ci так и не")),
     ("rounds", ("лимит раундов",)),
@@ -450,6 +458,9 @@ def context_choice(cfg: dict, t: dict, role: str) -> int:
 
 
 PATH_ASK_RE = re.compile(r"защищ|protected|allow-path", re.I)
+# Отказ самого Claude Code (классификатор автоматического режима, правило разрешений): путь тут ни при чём
+DENIED_RE = re.compile(r"classifier (?:denied|blocked)|auto[- ]mode classifier|permission (?:rule )?denied|"
+                       r"denied (?:the|this) (?:write|edit|bash|command)", re.I)
 # «protected path <glob>: <зачем>» — так сессия просит путь по инструкции (--status blocked --summary …); путей
 # бывает несколько через запятую, в кавычках или без
 PATH_NAMED_RE = re.compile(r"(?:protected paths?|защищённы[йе] пут(?:ь|и))\s*[:\-—]?\s*(.+?)(?::\s|\s[—-]\s|$)", re.I)
