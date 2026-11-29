@@ -2270,6 +2270,25 @@ class BlockedSessionSaysWhy(ProjectCase):
         row = aiflow.build_state(self.store, self.claude.agents())["tasks"][0]
         self.assertEqual((row["asks_paths"], row["wants_paths"]), (False, []))
 
+    def test_blocked_report_with_a_protected_path_fills_the_allow_dialog(self):
+        # так было: отчёт по инструкции — «protected path <glob>: зачем», без кавычек, и диалог открывался пустым
+        self.start()
+        self.report("a", "planner", "blocked", None,
+                    summary="protected path .github/workflows/ci.yml: the plan needs the memory sampler in ci.yml")
+        self.claude.finish_turn(self.sid("a", "planner"))
+        self.tick()
+        row = aiflow.build_state(self.store, self.claude.agents())["tasks"][0]
+        self.assertEqual((row["asks_paths"], row["wants_paths"]), (True, [".github/workflows/ci.yml"]))
+
+    def test_paths_are_read_from_the_request_text(self):
+        for text, want in (("protected path src/Data/Migrations/*: new column", ["src/Data/Migrations/*"]),
+                           ("protected paths frontend/eslint.config.js, src/a/b.cs: why", ["frontend/eslint.config.js", "src/a/b.cs"]),
+                           ("нужен защищённый путь `.claude/skills/x/SKILL.md` — для навыка", [".claude/skills/x/SKILL.md"]),
+                           ("protected path docs/x/: folder", []),
+                           ("Изменение защищённого пути без явного разрешения", [])):
+            with self.subTest(text):
+                self.assertEqual(aiflow_core.requested_paths(text), want)
+
     def test_review_finding_on_a_protected_file_asks_for_the_path(self):
         t = {"id": "a", "state": "in_review", "allowed_protected_paths": []}
         review = {"comments": [{"file": ".claude/skills/x/SKILL.md"}, {"file": "src/a.py"}]}

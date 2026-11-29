@@ -447,6 +447,31 @@ def context_choice(cfg: dict, t: dict, role: str) -> int:
 
 
 PATH_ASK_RE = re.compile(r"защищ|protected|allow-path", re.I)
+# «protected path <glob>: <зачем>» — так сессия просит путь по инструкции (--status blocked --summary …); путей
+# бывает несколько через запятую, в кавычках или без
+PATH_NAMED_RE = re.compile(r"(?:protected paths?|защищённы[йе] пут(?:ь|и))\s*[:\-—]?\s*(.+?)(?::\s|\s[—-]\s|$)", re.I)
+
+
+def requested_paths(text: str) -> list[str]:
+    """Пути, которые просит сессия: названные после «protected path» и взятые в `…`/"…"/'…' с косой чертой.
+    Без этого диалог «Разрешить пути…» открывался пустым: путь в отчёте blocked пишется без кавычек."""
+    found: list[str] = []
+    text = str(text or "")
+    for m in PATH_NAMED_RE.finditer(text):
+        for part in re.split(r"[,\s]+(?:and\s+|и\s+)?", m.group(1)):
+            part = part.strip("`'\"()").rstrip(".;")  # не lstrip точки: .github/…
+            if part and ("/" in part or "*" in part or re.search(r"\.\w+$", part)):
+                found.append(part)
+    for q in re.findall(r"[`\"']([^`\"'\s]+/[^`\"'\s]*)[`\"']", text):
+        found.append(q)
+    out: list[str] = []
+    for f in found:
+        f = re.sub(r"^(\./)+", "", f)
+        if f.endswith("/"):
+            continue  # папку целиком не подставляем: только файлы и явные шаблоны (как и для вопроса сессии)
+        if f not in out:
+            out.append(f)
+    return out
 
 
 def wanted_paths(t: dict, review: dict | None, cfg: dict) -> list[str]:

@@ -14,7 +14,7 @@ from pathlib import Path
 
 from aiflow_core import (
     AMEND_MARKER, AiflowError, ENTRY, FINISHED, HISTORY_KEEP, HUMAN_CODES, HUMAN_MARKER, IMPLEMENTING, L, LIMIT_HITS_MAX,
-    LIMIT_LOG_TAIL, LIMIT_RE, MANUAL_PAUSES, MARKERS, PATH_ASK_RE, PAUSE_LIFTS, REVIEW_ACTIONS, STAGE_LABEL, STATION,
+    LIMIT_LOG_TAIL, LIMIT_RE, MANUAL_PAUSES, MARKERS, PATH_ASK_RE, PAUSE_LIFTS, requested_paths, REVIEW_ACTIONS, STAGE_LABEL, STATION,
     TALK_KINDS, amendment_numbers, blocking_pauses, kept_pause_text, kept_pauses, plan_questions, queue_pauses,
     unplanned_amendments,
     TERMINAL, WHAT_TO_DO, WORKER_STAGES, after, age_minutes, ci_summary, context_choice, inbox_dirs, is_direct,
@@ -462,6 +462,9 @@ class Dispatcher:
         full, reason = str(reason or ""), short_reason(reason) or L("нужен человек", "needs you")
         if "защищ" in full.lower() or "protected" in full.lower():
             action = "paths"
+            asked = requested_paths(full)
+            if asked:  # панель подставит их в «Разрешить пути…»
+                t["path_request"] = sorted(set((t.get("path_request") or []) + asked))
         t["human_reason"] = reason
         t["human_action"] = WHAT_TO_DO.get(action, "")
         role = STAGE_ROLE.get(t.get("state", ""))
