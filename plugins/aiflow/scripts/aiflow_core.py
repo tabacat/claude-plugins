@@ -506,7 +506,9 @@ DEFAULT_CONFIG = {
     "planner_effort": "medium",
     # Окно контекста сессии в токенах (claude --autocompact): дойдя до него, сессия сжимает контекст.
     # 0 — как решит Claude Code: у Sonnet и Opus это ~1 млн, и каждый запрос перечитывает весь контекст.
-    "planner_context": 180000,
+    # 220k: Claude Code сжимает на ~82% окна (~180k), после сжатия остаётся ~43k. По 360 сессиям одного проекта
+    # деньги при 180k и 220k почти равны (+3%), а сжатий вдвое меньше — каждое ~70 с и потеря подробностей.
+    "planner_context": 220000,
     "discuss_model": "opus",  # сессия обсуждения идеи (задача kind: discuss)
     "discuss_effort": "high",
     "ask_model": "sonnet",  # вопрос о коде (задача kind: ask)
@@ -521,7 +523,7 @@ DEFAULT_CONFIG = {
     # указаниям), simple — обычная, complex — сложная реализация по плану. Или одна строка на все задачи.
     "worker_model": {"trivial": "haiku", "simple": "sonnet", "complex": "opus"},
     "worker_effort": {"trivial": "high", "simple": "medium", "complex": "high"},  # или одна строка на все задачи
-    "worker_context": 180000,  # окно контекста исполнителя; число или словарь по сложности, как worker_effort
+    "worker_context": 220000,  # окно контекста исполнителя; число или словарь по сложности, как worker_effort
     "worker_opus_effort": "medium",  # effort worker'а на Opus, без учёта сложности (перекрывает worker_effort)
     # Кто ищет по коду для планировщика и исполнителя: aiflow — подагент плагина aiflow:explorer;
     # project — как принято в самом проекте (его агенты из .claude/agents, CLAUDE.md): aiflow ничего не подсказывает
