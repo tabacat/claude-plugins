@@ -1431,6 +1431,10 @@ def main(argv: list[str] | None = None) -> int:
                                  "cannot be merged (jobs skipped by an if condition are not checks)"))
             if state == "pending":
                 CTX["round"] = done
+                # пока ждали, очередь встала (раннеры CI офлайн, ветка покраснела): это не сбой ревью
+                reasons = aiflow.blocking_pauses(store.queue().get("pauses"), task)
+                if reasons:
+                    finish("paused", reasons=reasons, message=pause_message(reasons))
                 finish("error", 1, message=L(f"CI не завершился за {cfg['ci_timeout_minutes']} мин",
                                               f"CI did not finish in {cfg['ci_timeout_minutes']} min"))
             if state == "fail":

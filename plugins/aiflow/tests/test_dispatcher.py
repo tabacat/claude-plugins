@@ -3062,6 +3062,22 @@ class BaseFix(ProjectCase):
         self.assertEqual(len([x for x in self.store.tasks() if x.get("base_fix")]), 1)  # одна сборка — одна задача
         self.assertEqual(self.gh.reruns, [7])
 
+    def test_offline_runners_hold_review_and_merge_until_one_is_back(self):
+        # так было: раннеры падали дважды за ночь, сборки PR по часу стояли в очереди GitHub, а ревью ждали CI
+        # до таймаута и уходили к человеку
+        self.gh.runner_state = (0, ["home-server-2", "home-server-4"])
+        self.add("a")
+        events = self.tick()
+        self.assertIn("runners_offline", self.store.queue()["pauses"])
+        self.assertIn("home-server-2", " ".join(e["text"] for e in events))
+        self.assertEqual(self.state("a"), "planning")  # планирование идёт
+        hold = aiflow.review_hold_state(self.store.queue(), {}, {})
+        self.assertEqual(hold["title"], "все раннеры CI офлайн")
+        self.assertIn("runners_offline", aiflow.blocking_pauses(self.store.queue()["pauses"], {"id": "a"}))
+        self.gh.runner_state = (1, ["home-server-4"])
+        self.tick()
+        self.assertNotIn("runners_offline", self.store.queue().get("pauses") or {})
+
     def test_runner_failure_is_rerun_every_few_minutes_and_gets_no_fix_task(self):
         # так было: пропала сеть на сервере с раннерами, задание упало без шагов и без лога, а очередь поставила
         # задачу чинить код

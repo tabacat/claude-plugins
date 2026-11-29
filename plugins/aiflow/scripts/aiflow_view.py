@@ -6,6 +6,7 @@ import datetime as dt
 import math
 
 from aiflow_core import (
+    PAUSE_NAMES,
     FINISHED, HUMAN_CODES, HUMAN_CODE_WORDS, MODEL_FIELDS, PATH_ASK_RE, PAUSE_LIFTS, STAGE_LABEL, STATION, TALK_KINDS,
     TERMINAL, amendment_numbers, blocking_pauses, kept_pauses, L, lang, queue_pauses, unplanned_amendments,
     VERSION, age_minutes, ci_text, iso, now, owner_alive, parse_iso, read_json, short_reason, visited_stations,
@@ -196,7 +197,12 @@ def review_hold_state(q: dict, cfg: dict | None = None, by_id: dict[str, dict] |
         return None
     note = str(hold.get("note") or "")
     fix = q.get("base_fix") or {}
-    return {"reasons": hold.get("reasons") or [], "at": hold.get("at"),
+    reasons = hold.get("reasons") or []
+    if "integration_red" not in reasons:  # держат только упавшие раннеры: панели нужен свой заголовок
+        return {"reasons": reasons, "at": hold.get("at"), "rerun": False, "url": "",
+                "title": PAUSE_NAMES.get(reasons[0], reasons[0]) if reasons else "",
+                "lifts": "; ".join(PAUSE_LIFTS.get(r, "") for r in reasons)}
+    return {"reasons": reasons, "at": hold.get("at"),
             # перезапуск идёт: на GitHub сборка уже не красная, а идущая — панель так и пишет
             "rerun": bool(fix.get("reruns") and not fix.get("task")
                           and str((cfg or {}).get("base_fix") or "off").lower() != "off"),

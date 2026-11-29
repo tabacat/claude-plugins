@@ -56,6 +56,7 @@ def spawn_review_process(store: "Store", t: dict, cwd: str, command: str = "revi
 
 BASE_RERUN_WAIT = 10  # минут: столько ждём, пока GitHub покажет перезапущенную сборку как идущую
 BASE_INFRA_RERUN_WAIT = 15  # минут между перезапусками сборки, упавшей из-за раннера или сети
+RUNNERS_CHECK_MINUTES = 3  # как часто читать список раннеров CI, пока они в порядке
 API_RETRY_WAIT = 2  # минут после сбоя связи с API, прежде чем будить сессию
 API_RETRY_MAX = 5  # подряд по одной сессии; новый отчёт сессии счёт сбрасывает
 _BASE_SEEN: dict[tuple[str, str], tuple[float, bool]] = {}
@@ -717,6 +718,7 @@ class Dispatcher:
         self.check_base()
         if self.cfg.get("watch_integration"):
             self.check_integration()
+        self.check_runners()
         self.dropping = any((t.get("worktree_drop") or {}).get("at") for t in tasks)
         for t in tasks:
             if t.get("state") in TERMINAL and not t.get("worktree_dropped"):
@@ -828,6 +830,30 @@ class Dispatcher:
         else:
             self.unpause("base_missing", L(f"базовая ветка {base} есть на origin, очередь продолжает",
                                            f"the base branch {base} is on origin, the queue continues"))
+
+    def check_runners(self) -> None:
+        """Все самохостящиеся раннеры офлайн: ревью и мерж ждут (пауза runners_offline), планирование и код идут.
+        Так было: раннеры падали дважды за ночь, сборки PR по часу стояли в очереди GitHub, ревью ждали CI до
+        таймаута, а задачи уходили к человеку с «CI не завершился». Список раннеров читается раз в
+        RUNNERS_CHECK_MINUTES; пока пауза стоит — каждый проход, чтобы снять её сразу."""
+        q = self.q
+        paused = "runners_offline" in (q.get("pauses") or {})
+        if not paused and age_minutes(q.get("runners_checked_at")) < RUNNERS_CHECK_MINUTES:
+            return
+        q["runners_checked_at"] = iso()
+        state = self.gh.runners()
+        if state is None:
+            return
+        online, offline = state
+        if online == 0 and not paused:
+            names = ", ".join(offline)
+            self.pause("runners_offline", None, L(f"все раннеры CI офлайн ({names}): ревью и мерж ждут, задачи "
+                                                  f"планируются и пишутся как обычно; {PAUSE_LIFTS['runners_offline']}",
+                                                  f"all CI runners are offline ({names}): review and merge wait, tasks "
+                                                  f"are planned and written as usual; {PAUSE_LIFTS['runners_offline']}"))
+        elif online and paused:
+            self.unpause("runners_offline", L(f"раннеры CI снова онлайн ({online}): ревью и мерж продолжают",
+                                              f"CI runners are online again ({online}): review and merge continue"))
 
     def check_integration(self) -> None:
         r = self.gh.last_push_run(self.cfg["base_branch"])

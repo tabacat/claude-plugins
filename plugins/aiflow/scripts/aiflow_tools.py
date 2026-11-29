@@ -283,6 +283,23 @@ class GH:
         red = [r for r in latest.values() if r.get("conclusion") in ("failure", "timed_out", "startup_failure")]
         return red[0] if red else max(latest.values(), key=lambda r: r.get("createdAt") or "")
 
+    def runners(self) -> tuple[int, list[str]] | None:
+        """Самохостящиеся раннеры репозитория: (сколько онлайн, имена офлайн). None — раннеров нет или их список
+        не прочитать (нужны права администратора репозитория): тогда о них ничего не известно."""
+        if self._slug is None:
+            self._slug = gh_repo(self.root)
+        p = self.call("api", f"repos/{self._slug}/actions/runners", "--jq", "[.runners[] | {name, status}]")
+        if p.returncode != 0:
+            return None
+        try:
+            items = json.loads(p.stdout or "[]")
+        except ValueError:
+            return None
+        if not items:
+            return None
+        return (sum(1 for x in items if x.get("status") == "online"),
+                [str(x.get("name")) for x in items if x.get("status") != "online"])
+
     def infra_failure(self, run_id) -> str | None:
         """Сборка упала не из-за кода: у каждого упавшего задания нет ни одного упавшего шага (раннер пропал,
         потерял связь, не запустился). → описание для человека или None. Так было: пропала сеть на сервере с

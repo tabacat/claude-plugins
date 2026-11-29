@@ -180,18 +180,21 @@ LIMIT_HITS_MAX = 3  # столько пауз подряд по одной се�
 MANUAL_PAUSES = ("manual", "rate_limit", "trust")
 # Причины, которые держат только ревью и мерж. Красная базовая ветка не мешает ни планировать, ни писать код:
 # перед ревью ветка задачи всё равно подтягивает свежую базовую. А вот мержить поверх сломанной ветки нельзя.
-REVIEW_PAUSES = ("integration_red",)
+REVIEW_PAUSES = ("integration_red", "runners_offline")
 # Остальные причины «Продолжить очередь» не снимает: они уходят сами, когда исчезает их условие. Здесь — что
 # для этого сделать; текст идёт в панель, в событие и в ответ команды aiflow resume.
 PAUSE_LIFTS = LDict({
     "integration_red": ("ревью и мерж продолжатся сами, когда сборка базовой ветки позеленеет",
                         "review and merge resume on their own when the base branch build turns green"),
+    "runners_offline": ("ревью и мерж продолжатся сами, когда хоть один раннер CI будет онлайн: поднимите раннеры",
+                        "review and merge resume on their own when a CI runner is online: bring the runners back"),
     "base_missing": ("пауза снимется сама, когда базовая ветка появится на origin: создайте её или поправьте "
                      "base_branch в .aiflow/config.json",
                      "the pause lifts on its own when the base branch appears on origin: create it or fix "
                      "base_branch in .aiflow/config.json"),
 })
 PAUSE_NAMES = LDict({"integration_red": ("базовая ветка красная", "base branch is red"),
+                     "runners_offline": ("все раннеры CI офлайн", "all CI runners are offline"),
                      "base_missing": ("нет базовой ветки", "no base branch")})
 
 
