@@ -376,8 +376,10 @@ def print_status(state: dict) -> None:
     p = state["paused"]
     head = f"aiflow · {state['repo']} · " + L("база ", "base ") + state["base"]
     head += L(" · ПАУЗА", " · PAUSED") + f" ({', '.join(p.get('reasons') or [p.get('reason')])})" if p else ""
-    head += L(" · базовая ветка красная: ревью и мерж ждут", " · base branch is red: review and merge wait") \
-        if state.get("review_hold") else ""
+    hold = state.get("review_hold") or {}
+    if hold:  # причина своя: красная ветка или упавшие раннеры, а не всегда «ветка красная»
+        what = hold.get("title") or L("базовая ветка красная", "base branch is red")
+        head += " · " + what + L(": ревью и мерж ждут", ": review and merge wait")
     head += "" if state["monitor_pid"] else L(" · монитор не запущен", " · monitor is not running")
     print(head)
     if not state["tasks"]:
