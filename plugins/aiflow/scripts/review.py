@@ -38,7 +38,7 @@ ANSI_RE = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
 PARSE_ATTEMPTS = 3
 TERMINAL = {"approved", "limit_reached", "already_closed", "error"}
 # статусы, о которых узнаёт очередь (.aiflow/<task>/report.json): итоговые и те, где решает не worker
-REPORTED = TERMINAL | {"paused", "no_ci"}
+REPORTED = TERMINAL | {"paused", "no_ci", "ci_rerun"}
 HUMAN_INPUT_REPEATS = 3  # столько раз подряд возвращаем один и тот же комментарий человека
 
 CTX: dict = {"root": None, "task": None, "pr": None, "round": None}
@@ -1088,6 +1088,35 @@ class CiWatch:
         self._stop.set()
 
 
+def ci_infra(r: Runner, failed: list[dict]) -> dict[str, str]:
+    """Упавшие сборки, где код ни при чём: у каждого упавшего задания нет ни одного упавшего шага (раннер пропал
+    или потерял связь). → {id сборки: описание}; пусто, если хоть одна сборка упала на шаге. Так было: пропала
+    сеть на сервере с раннерами, и исполнителя будили «чинить» CI, который упал без единого шага."""
+    out: dict[str, str] = {}
+    for c in failed:
+        m = re.search(r"/actions/runs/(\d+)", c.get("link") or "")
+        if not m:
+            return {}
+        if m.group(1) in out:
+            continue
+        p = r.gh_run("api", f"repos/{{owner}}/{{repo}}/actions/runs/{m.group(1)}/jobs", "--jq",
+                     '[.jobs[] | select(.conclusion == "failure" or .conclusion == "cancelled") | '
+                     '{name, runner: .runner_name, failed: [.steps[]? | select(.conclusion == "failure") | .name]}]',
+                     check=False, timeout=60)
+        try:
+            jobs = json.loads(p.stdout or "[]") if p.returncode == 0 else []
+        except ValueError:
+            jobs = []
+        if not jobs or any(j.get("failed") for j in jobs):
+            return {}
+        runners = ", ".join(sorted({str(j["runner"]) for j in jobs if j.get("runner")}))
+        out[m.group(1)] = ", ".join(str(j.get("name")) for j in jobs) + (f" ({runners})" if runners else "")
+    return out
+
+
+CI_INFRA_RERUNS = 3  # подряд по задаче: потом это уже не разовый сбой раннера, а повод звать человека
+
+
 def failed_logs(r: Runner, failed: list[dict], budget: int = 3000) -> str:
     out = []
     seen = set()
@@ -1412,6 +1441,16 @@ def main(argv: list[str] | None = None) -> int:
                     finish("limit_reached", failed=[c.get("name") for c in failed],
                            message=L(f"CI красный {limit} раз подряд: починить не удаётся, PR помечен needs-human",
                                      f"CI failed {limit} times in a row: it cannot be fixed, the PR is labeled needs-human"))
+                infra = ci_infra(r, failed)
+                if infra and (not tid or bump_streak(root, tid, "ci_infra") <= CI_INFRA_RERUNS):
+                    for run_id in infra:
+                        r.gh_run("run", "rerun", run_id, "--failed", check=False)
+                    what = "; ".join(infra.values())
+                    finish("ci_rerun", failed=[c.get("name") for c in failed],
+                           message=L(f"CI упал не из-за кода — задания без единого упавшего шага: {what}. Упавшие "
+                                     "задания перезапущены; ревью повторится само",
+                                     f"CI failed not because of the code: jobs without a failed step: {what}. The "
+                                     "failed jobs were rerun; the review runs again by itself"))
                 finish("ci_failed", failed=[c.get("name") for c in failed], logs=failed_logs(r, failed))
             if tid:
                 clear_streak(root, tid)

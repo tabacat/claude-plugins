@@ -752,6 +752,22 @@ class Pieces(unittest.TestCase):
             self.assertEqual(aiflow.gh_with_retry(call, ["pr", "merge", "1"]).returncode, 1)  # запись не повторяем
             self.assertEqual(len(calls), 1)
 
+    def test_ci_failed_without_a_failed_step_is_the_runner(self):
+        jobs = {"1": '[{"name": "analysis", "runner": "home-server-1", "failed": []}]',
+                "2": '[{"name": "backend", "runner": "home-server-2", "failed": ["Test"]}]'}
+
+        def gh_run(*args, check=True, timeout=180):
+            run_id = review.re.search(r"runs/(\d+)/jobs", args[1]).group(1)
+            return SimpleNamespace(returncode=0, stdout=jobs[run_id], stderr="")
+
+        r = SimpleNamespace(gh_run=gh_run)
+        link = "https://github.com/o/r/actions/runs/{}/job/9"
+        self.assertEqual(review.ci_infra(r, [{"name": "analysis", "link": link.format(1)}]),
+                         {"1": "analysis (home-server-1)"})
+        self.assertEqual(review.ci_infra(r, [{"name": "analysis", "link": link.format(1)},
+                                             {"name": "backend", "link": link.format(2)}]), {})  # упал и код
+        self.assertEqual(review.ci_infra(r, [{"name": "lint", "link": ""}]), {})  # не GitHub Actions — не знаем
+
     def test_hung_read_is_retried_once_and_a_write_never(self):
         # так было: gh run list молчал минуту, и проход очереди падал целиком
         calls = []

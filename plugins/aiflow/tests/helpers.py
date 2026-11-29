@@ -87,6 +87,7 @@ class FakeGH:
         self.prs: dict[int, dict] = {}
         self.files: dict[int, set | None] = {}
         self.push_run: dict | None = None
+        self.infra: str | None = None
         self.calls: list[tuple] = []
         self.down = False  # GitHub не отвечает
         self.behind_by: int | None = None  # на сколько ветки PR отстают от базовой; None — неизвестно
@@ -139,6 +140,9 @@ class FakeGH:
 
     def failed_log(self, run_id, budget=3000):
         return self.fail_log
+
+    def infra_failure(self, run_id):
+        return self.infra  # None — упал код; строка — раннер или сеть
 
     def repo_url(self):
         return "https://example.test/o/r"

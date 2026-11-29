@@ -148,6 +148,12 @@ def base_fix_note(q: dict, cfg: dict | None, by_id: dict[str, dict] | None) -> s
     if str((cfg or {}).get("base_fix") or "off").lower() == "off":
         return by_hand
     fix = q.get("base_fix") or {}
+    if fix.get("infra"):
+        at = fmt_when(fix["rerun_at"]) if fix.get("rerun_at") else ""
+        return L(f"{fix['infra']}; aiflow перезапускает упавшие задания сам" + (f" (последний раз в {at})" if at else "")
+                 + ", задачу на починку не ставит. Если раннеры офлайн — поднимите их",
+                 f"{fix['infra']}; aiflow reruns the failed jobs itself" + (f" (last at {at})" if at else "")
+                 + " and queues no fix task. If the runners are offline, bring them back")
     if fix.get("task"):
         state = ((by_id or {}).get(fix["task"]) or {}).get("state")
         if state in TERMINAL:

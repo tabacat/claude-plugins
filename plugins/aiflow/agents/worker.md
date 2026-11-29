@@ -168,6 +168,7 @@ and go directly to the table.
 | `ci_failed` | Read `failed` and `logs`. Fix, run the tests, push, run `aiflow review` again. This does not use a review round |
 | `changes_requested` | Fix all findings, `blocking` and `nit`, and the threads in `open_threads` (the reviewer did not accept your last reply: see `reason`). If you disagree, do not fix; explain why. Run the tests, commit, push. Reply to each finding. A finding with a `comment_id`: `aiflow reply --pr <number> --comment-id <id> --body-file <file>`. The other findings: one comment, `gh pr comment <number> --body-file <file>`, first line `<!-- ai-review-reply -->`. Reply format: "fixed: how" or "disagree: why". Run `aiflow review` again. The reviewer answers each thread with "Accepted" (and closes it) or "Not accepted" |
 | `merge_conflict` | A conflict, or the base branch moved ahead. `git fetch origin`, `git merge origin/<base branch>`, resolve (run the local checks only if there were conflicts), `git push`, run `aiflow review` again. If the changes stay the same, there is no second review: only CI and the merge |
+| `ci_rerun` | CI failed on the runner, not on the code; aiflow reran the jobs. End your turn with one line and change nothing. aiflow wakes you |
 | `paused` | The queue is paused. The review and the merge wait. End your turn with one line and change nothing. aiflow wakes you |
 | `human_input` | Do what the human comments ask. Reply with a comment whose first line is `<!-- ai-review-reply -->`. Run `aiflow review` again |
 | `approved` | Done. End your turn with one line |

@@ -407,8 +407,9 @@ def _tick_project(root: str, held: dict, next_at: dict, errors: dict, warned: se
     try:
         cfg = store.config()
         events = aiflow.run_tick_now(store, wait=0)
-        if errors.pop(k, None):
-            (store.runs / TICK_ERROR).unlink(missing_ok=True)
+        errors.pop(k, None)
+        # всегда, а не только когда сбой помнит эта служба: после перезапуска службы надпись иначе висела бы вечно
+        (store.runs / TICK_ERROR).unlink(missing_ok=True)
         aiflow.desktop_notify(cfg, events, project=store.root.name if many else None, panel=_toast_panel(store))
     except aiflow.TickBusy:
         pass  # проход уже идёт (aiflow tick вручную) — в следующий раз

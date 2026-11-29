@@ -55,6 +55,7 @@ def spawn_review_process(store: "Store", t: dict, cwd: str, command: str = "revi
 
 
 BASE_RERUN_WAIT = 10  # минут: столько ждём, пока GitHub покажет перезапущенную сборку как идущую
+BASE_INFRA_RERUN_WAIT = 15  # минут между перезапусками сборки, упавшей из-за раннера или сети
 API_RETRY_WAIT = 2  # минут после сбоя связи с API, прежде чем будить сессию
 API_RETRY_MAX = 5  # подряд по одной сессии; новый отчёт сессии счёт сбрасывает
 _BASE_SEEN: dict[tuple[str, str], tuple[float, bool]] = {}
@@ -857,11 +858,35 @@ class Dispatcher:
         if fix.get("sha") != sha:
             fix = {"sha": sha, "url": r.get("url") or "", "reruns": 0}  # покраснел другой коммит: всё заново
         self.q["base_fix"] = fix
-        if fix.get("task"):
+        # задачу на починку сняли: вторую на ту же сборку не ставим, но сбой раннера перезапускать продолжаем
+        dropped = (self.by_id.get(fix.get("task")) or {}).get("state") == "cancelled" if fix.get("task") else False
+        if fix.get("task") and not dropped:
             return
         base, attempt = self.cfg["base_branch"], int(r.get("attempt") or 1)
         if fix.get("rerun_attempt") == attempt and age_minutes(fix.get("rerun_at")) < BASE_RERUN_WAIT:
             return  # перезапуск запрошен, но GitHub ещё показывает прежнюю, упавшую попытку
+        if r.get("databaseId") and (fix.get("infra") or fix.get("infra_attempt") != attempt):
+            # каждая попытка сборки — своя причина: раннер мог упасть на повторе, а мог вернуться и упасть уже код
+            fix.update(infra=self.gh.infra_failure(r["databaseId"]) or "", infra_attempt=attempt)
+        if fix.get("infra"):
+            # код ни при чём: задачу не ставим, а перезапускаем упавшие задания раз в BASE_INFRA_RERUN_WAIT минут —
+            # пока раннер или сеть не вернутся. Перезапуск, который стоит в очереди GitHub, сюда не доходит:
+            # check_integration смотрит только завершённые сборки
+            if age_minutes(fix.get("rerun_at")) < BASE_INFRA_RERUN_WAIT:
+                return
+            if self.gh.rerun_failed(r["databaseId"]):
+                first = not fix.get("rerun_at")
+                fix.update(rerun_at=iso(), rerun_attempt=attempt)
+                if first:
+                    self.emit(None, "base_fix", L(f"ветка {base}: {fix['infra']}. Задачу на починку не ставлю: "
+                                                  f"перезапускаю упавшие задания раз в {BASE_INFRA_RERUN_WAIT} мин, "
+                                                  f"пока сборка не пройдёт. Раннеры офлайн — поднимите их. {fix['url']}",
+                                                  f"branch {base}: {fix['infra']}. No fix task: I rerun the failed jobs "
+                                                  f"every {BASE_INFRA_RERUN_WAIT} min until the build passes. If the "
+                                                  f"runners are offline, bring them back. {fix['url']}"))
+            return
+        if dropped:
+            return
         try:
             limit = int(self.cfg.get("base_fix_reruns") or 0)
         except (TypeError, ValueError):
@@ -1653,6 +1678,15 @@ class Dispatcher:
                 t.pop("approved_sha", None)
                 t.pop("approved_at", None)
                 self.set_state(t, "ready", L("ревью отложено: очередь на паузе", "review postponed: queue paused"))
+                return
+            elif st == "ci_rerun":
+                # CI упал на раннере, а не на коде: ревью перезапустило упавшие задания. Исполнителя не будим —
+                # PR возвращается в очередь ревью, и следующее ревью дождётся новой сборки
+                self.release_lock(t)
+                self.set_state(t, "ready", L("CI упал из-за раннера: задания перезапущены, ревью повторится",
+                                             "CI failed on the runner: jobs rerun, the review runs again"))
+                self.emit(t, "retry", short_reason(rep.get("summary") or "", 300) or L("CI перезапущен", "CI rerun"),
+                          key=f"cirerun:{rep.get('rid')}")
                 return
             elif st == "error" and not t.get("review_retried"):
                 # сбой инструмента (ревьюер не ответил, его прервали выключением), а не кода: один раз

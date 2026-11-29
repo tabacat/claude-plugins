@@ -522,6 +522,16 @@ class InReview(ProjectCase):
         self.tick()
         self.assertEqual(self.state("a"), "in_review")
 
+    def test_ci_failed_on_the_runner_returns_to_the_queue_without_waking_the_worker(self):
+        self.start()
+        self.report("a", "worker", "ci_rerun", 1, summary="CI упал не из-за кода: задания перезапущены")
+        self.claude.finish_turn("w-a")
+        before = len(self.claude.resumed)
+        events = self.tick()
+        self.assertIn("retry", self.kinds(events))
+        self.assertIn(self.state("a"), ("ready", "in_review"))  # PR снова в очереди ревью, следующее ждёт новую сборку
+        self.assertEqual([r for r in self.claude.resumed[before:] if "CI" in r["prompt"]], [])  # раннер не «чинят»
+
     def activity(self, tid: str = "a") -> str | None:
         sessions = self.claude.agents()
         # фаза в тестах «записана» раньше, чем стартовал сам тест: не считаем её из-за этого чужой
@@ -3032,6 +3042,52 @@ class BaseFix(ProjectCase):
         self.tick()
         self.assertEqual(len([x for x in self.store.tasks() if x.get("base_fix")]), 1)  # одна сборка — одна задача
         self.assertEqual(self.gh.reruns, [7])
+
+    def test_runner_failure_is_rerun_every_few_minutes_and_gets_no_fix_task(self):
+        # так было: пропала сеть на сервере с раннерами, задание упало без шагов и без лога, а очередь поставила
+        # задачу чинить код
+        self.gh.infra = "задания analysis упали без единого упавшего шага на раннере home-server-1"
+        self.red()
+        events = self.tick()
+        self.assertEqual(self.gh.reruns, [7])
+        self.assertIn("home-server-1", " ".join(e["text"] for e in events if e["kind"] == "base_fix"))
+        self.red(attempt=2)
+        self.tick()  # снова упала так же: задачу не ставим, и перезапуск не чаще раза в BASE_INFRA_RERUN_WAIT
+        self.assertEqual(self.gh.reruns, [7])
+        self.assertEqual([t["id"] for t in self.store.tasks()], [])
+        self.assertIn("home-server-1", aiflow.base_fix_note(self.store.queue(), {"base_fix": "auto"}, {}))
+        q = self.store.queue()
+        q["base_fix"]["rerun_at"] = ago(aiflow_dispatcher.BASE_INFRA_RERUN_WAIT + 1)
+        self.store.save_queue(q)
+        self.tick()
+        self.assertEqual(self.gh.reruns, [7, 7])
+        self.gh.infra = None  # раннер вернулся, а упал уже код: обычный путь — перезапуск, потом задача
+        self.red(attempt=3)
+        self.tick()
+        self.assertEqual(self.gh.reruns, [7, 7, 7])
+        self.red(attempt=4)
+        self.tick()
+        self.assertTrue(any(t.get("base_fix") for t in self.store.tasks()))
+
+    def test_cancelled_fix_task_is_not_queued_again_but_a_runner_failure_is_still_rerun(self):
+        self.red()
+        self.tick()
+        self.red(attempt=2)
+        self.tick()
+        tid = self.fix()["task"]
+        self.patch(tid, state="cancelled")  # пользователь снял: упал раннер, а не код
+        q = self.store.queue()
+        q["base_fix"]["rerun_at"] = ago(aiflow_dispatcher.BASE_INFRA_RERUN_WAIT + 1)
+        self.store.save_queue(q)
+        self.gh.infra = "задания analysis упали без единого упавшего шага"
+        self.red(attempt=3)
+        self.tick()
+        self.assertEqual(self.gh.reruns, [7, 7])
+        self.assertEqual(len([t for t in self.store.tasks() if t.get("base_fix")]), 1)
+        self.gh.infra = None
+        self.red(attempt=4)
+        self.tick()
+        self.assertEqual(len([t for t in self.store.tasks() if t.get("base_fix")]), 1)  # вторую не ставим
 
     def test_task_the_user_gave_to_fix_the_base_is_used_instead_of_a_new_one(self):
         # так было: «поправь CI» встало за 17 секунд до fix-base-<sha>, и две сессии чинили одно и то же

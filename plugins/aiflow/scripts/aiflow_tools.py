@@ -283,6 +283,30 @@ class GH:
         red = [r for r in latest.values() if r.get("conclusion") in ("failure", "timed_out", "startup_failure")]
         return red[0] if red else max(latest.values(), key=lambda r: r.get("createdAt") or "")
 
+    def infra_failure(self, run_id) -> str | None:
+        """Сборка упала не из-за кода: у каждого упавшего задания нет ни одного упавшего шага (раннер пропал,
+        потерял связь, не запустился). → описание для человека или None. Так было: пропала сеть на сервере с
+        раннерами, задание analysis упало без шагов и без лога, а очередь поставила задачу чинить код."""
+        if self._slug is None:
+            self._slug = gh_repo(self.root)
+        p = self.call("api", f"repos/{self._slug}/actions/runs/{run_id}/jobs", "--jq",
+                      '[.jobs[] | select(.conclusion == "failure" or .conclusion == "cancelled") | '
+                      '{name, runner: .runner_name, failed: [.steps[]? | select(.conclusion == "failure") | .name]}]')
+        if p.returncode != 0:
+            return None
+        try:
+            jobs = json.loads(p.stdout or "[]")
+        except ValueError:
+            return None
+        if not jobs or any(j.get("failed") for j in jobs):
+            return None
+        names = ", ".join(str(j.get("name")) for j in jobs)
+        runners = ", ".join(sorted({str(j["runner"]) for j in jobs if j.get("runner")}))
+        return L(f"задания {names} упали без единого упавшего шага" + (f" на раннере {runners}" if runners else "")
+                 + " — сбой раннера или сети, не кода",
+                 f"the jobs {names} failed without a failed step" + (f" on the runner {runners}" if runners else "")
+                 + ": a runner or network failure, not the code")
+
     def rerun_failed(self, run_id) -> bool:
         """Перезапустить упавшие задания сборки. Нестабильный тест второй раз обычно проходит."""
         return self.call("run", "rerun", str(run_id), "--failed").returncode == 0
