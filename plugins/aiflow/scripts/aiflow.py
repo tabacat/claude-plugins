@@ -15,6 +15,7 @@ import subprocess
 import sys
 import threading
 import time
+from datetime import timedelta
 from pathlib import Path
 
 # Всё, что определено в модулях aiflow_*, доступно и как aiflow.<имя>: так к нему обращаются review.py,
@@ -390,6 +391,41 @@ def foreign_dep(store: Store, home_root: Path, dep: str) -> str:
                           ". A task of another project is written as <project>/<id>"))
 
 
+USER_PROMPTS_HOURS = 6  # сообщения старше этого к новой задаче не прикладываются
+
+
+def user_prompts_path(root: Path) -> Path | None:
+    """Сообщения пользователя в этой сессии (их пишет хук scripts/prompt_hook.py)."""
+    sid = os.environ.get("CLAUDE_CODE_SESSION_ID") or ""
+    if not sid or "/" in sid or "\\" in sid:
+        return None
+    return state_dir(root) / "user_prompts" / f"{sid}.json"
+
+
+def user_message(root: Path, text: str) -> str | None:
+    """Слова пользователя, из которых координатор ставит задачу: его сообщения в этой сессии с прошлой задачи.
+    None — если их нет или text и так содержит их целиком."""
+    path = user_prompts_path(root)
+    items = ((read_json(path, {}) or {}).get("items") or []) if path else []
+    since = now() - timedelta(hours=USER_PROMPTS_HOURS)
+    said = [str(x.get("text") or "").strip() for x in items
+            if isinstance(x, dict) and (parse_iso(x.get("at")) or since) >= since]
+    said = [s for s in said if s]
+    if not said:
+        return None
+    norm = lambda s: re.sub(r"\s+", " ", s).strip().lower()  # noqa: E731
+    if all(norm(s) in norm(text) for s in said):
+        return None
+    return "\n\n".join(said)
+
+
+def forget_user_prompts(root: Path) -> None:
+    """Сообщения ушли в задачу или в дополнение: к следующей задаче они не относятся."""
+    path = user_prompts_path(root)
+    if path:
+        path.unlink(missing_ok=True)
+
+
 def cmd_enqueue(args, root: Path) -> int:
     home_root, project, then = root, getattr(args, "project", None), getattr(args, "then", None)
     split_of = getattr(args, "split_of", None)
@@ -430,6 +466,12 @@ def cmd_enqueue(args, root: Path) -> int:
             f"The current rules: {PLUGIN_ROOT / 'skills' / 'intake' / 'SKILL.md'} (step 3) - read them again, "
             "they change with plugin updates. Repeat with --separate only if the user asked for separate tasks, "
             "or each task is a feature of its own, or the tasks depend on each other (depends_on).")
+    if len(tasks) == 1 and not split_of:
+        # Координатор пересказывает сообщение в text и может выбросить из него главное: слова пользователя
+        # идут к задаче целиком. При разбивке на несколько задач — нет: каждой досталась бы чужая часть.
+        said = user_message(home_root, tasks[0]["text"])
+        if said:
+            tasks[0]["user_message"] = said
     # Тот же lock, что у прохода монитора: проверка и запись идут одним куском,
     # параллельный enqueue или tick ждут, пока мы закончим.
     lock = FileLock(store.runs / "tick.lock", stale_minutes=15)
@@ -500,6 +542,8 @@ def cmd_enqueue(args, root: Path) -> int:
                                              "the other parts: ") + ", ".join(ids))
     finally:
         lock.release()
+    if not split_of:
+        forget_user_prompts(home_root)
     print(L(f"В очереди{' проекта ' + project if project else ''}: {len(tasks)} — ",
             f"Queued{' in the project ' + project if project else ''}: {len(tasks)}: ") + ", ".join(ids))
     for d in dict.fromkeys(resolved):
@@ -759,6 +803,7 @@ def cmd_amend(args, root: Path) -> int:
         raise AiflowError(L("пустое дополнение: передайте текст аргументом или --file",
                             "empty amendment: give the text as an argument or with --file"))
     queue_or_apply(store, {"cmd": "amend", "id": args.id, "text": text, "source": "cli"})
+    forget_user_prompts(root)
     who = ("talk" if t.get("state") in ("discussing", "answered") else
            "planner" if t.get("state") in ("new", "planning", "plan_check", "plan_review") and not t.get("plan_approved")
            else "worker")

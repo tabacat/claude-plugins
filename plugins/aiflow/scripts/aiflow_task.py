@@ -40,6 +40,7 @@ class Task(TypedDict, total=False):
     id: str                              # он же ветка ai/<id> и папка .aiflow/<id>/
     title: str
     text: str                            # текст задачи от пользователя
+    user_message: str                    # сообщения пользователя дословно, если координатор пересказал их в text
     kind: str                            # task | discuss | ask
     items: int                           # сколько независимых мелких пунктов в задаче
     depends_on: list[str]                # после чьего мержа стартует: "<id>" или "<проект>/<id>"

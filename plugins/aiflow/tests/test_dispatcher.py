@@ -8,6 +8,7 @@ import io
 import json
 import os
 import subprocess
+import sys
 import threading
 import time
 import unittest
@@ -4288,3 +4289,74 @@ class WakeFromSleep(ProjectCase):
                 toasts.flush()
         self.assertEqual(len(shown), 1)
         self.assertEqual(shown[0][0]["loud"], False)
+
+
+class UserMessageGoesWhole(ProjectCase):
+    """Так было: координатор поставил задачу с конкретной формулировкой, отбросив большую часть сообщения
+    пользователя, и планировщик видел только эту формулировку."""
+
+    MESSAGE = ("Сделай экспорт в CSV. Ещё: даты пиши по ISO, а разделитель — точка с запятой, "
+               "потому что Excel у бухгалтерии русский.")
+
+    def hook(self, sid: str, prompt: str) -> None:
+        import prompt_hook
+        data = {"session_id": sid, "prompt": prompt, "cwd": str(self.root), "hook_event_name": "UserPromptSubmit"}
+        with mock.patch.object(sys, "stdin", io.StringIO(json.dumps(data, ensure_ascii=False))):
+            prompt_hook.main()
+
+    def enqueue(self, items, sid="coord", separate=False) -> None:
+        path = self.tmp / "tasks.json"
+        path.write_text(json.dumps(items, ensure_ascii=False), encoding="utf-8")
+        with mock.patch.dict(os.environ, {"CLAUDE_CODE_SESSION_ID": sid}), contextlib.redirect_stdout(io.StringIO()):
+            aiflow.cmd_enqueue(argparse.Namespace(file=str(path), separate=separate, project=None, then=None), self.root)
+
+    def setUp(self):
+        super().setUp()
+        aiflow.write_json(self.store.runs / "orchestrator_chat.json", {"session_id": "coord"})
+
+    def test_the_users_message_is_attached_when_the_coordinator_retold_it(self):
+        self.hook("coord", self.MESSAGE)
+        self.enqueue([{"id": "csv", "text": "Экспорт в CSV"}])
+        t = self.store.task("csv")
+        self.assertEqual(t["user_message"], self.MESSAGE)
+        self.assertFalse((self.store.runs / "user_prompts" / "coord.json").exists())  # к следующей задаче не идёт
+        self.assertIn("user_message", aiflow.planner_prompt(self.store, t, self.store.config()))
+        import review
+        self.assertIn(self.MESSAGE, review.plan_brief(3, {"title": "x"}, "master", t, []))
+        self.enqueue([{"id": "next", "text": "другое"}])
+        self.assertNotIn("user_message", self.store.task("next"))
+
+    def test_a_reply_to_the_coordinators_question_goes_too(self):
+        self.hook("coord", self.MESSAGE)
+        self.hook("coord", "Для всех отчётов")
+        self.enqueue([{"id": "csv", "text": self.MESSAGE}])
+        self.assertEqual(self.store.task("csv")["user_message"], self.MESSAGE + "\n\nДля всех отчётов")
+
+    def test_nothing_is_attached_when_the_text_already_has_the_message(self):
+        self.hook("coord", self.MESSAGE)
+        self.enqueue([{"id": "csv", "text": self.MESSAGE + "\n\nУточнение: все отчёты."}])
+        self.assertNotIn("user_message", self.store.task("csv"))
+        self.assertNotIn("user_message", aiflow.planner_prompt(self.store, self.store.task("csv"), self.store.config()))
+
+    def test_a_split_message_gives_each_task_only_its_part(self):
+        self.hook("coord", self.MESSAGE)
+        self.enqueue([{"id": "a", "text": "экспорт"}, {"id": "b", "text": "даты"}], separate=True)
+        self.assertNotIn("user_message", self.store.task("a"))
+        self.assertNotIn("user_message", self.store.task("b"))
+
+    def test_only_the_coordinator_chat_and_intake_are_recorded(self):
+        self.hook("other", "просто вопрос в обычной сессии")
+        self.assertFalse((self.store.runs / "user_prompts" / "other.json").exists())
+        self.hook("other", "/aiflow:intake " + self.MESSAGE)
+        self.enqueue([{"id": "csv", "text": "Экспорт в CSV"}], sid="other")
+        self.assertEqual(self.store.task("csv")["user_message"], self.MESSAGE)
+
+    def test_old_messages_are_not_attached(self):
+        aiflow.write_json(self.store.runs / "user_prompts" / "coord.json",
+                          {"items": [{"at": "2020-01-01T00:00:00+00:00", "text": self.MESSAGE}]})
+        self.enqueue([{"id": "csv", "text": "Экспорт в CSV"}])
+        self.assertNotIn("user_message", self.store.task("csv"))
+
+    def test_hook_is_registered(self):
+        hooks = json.loads((aiflow.PLUGIN_ROOT / "hooks" / "hooks.json").read_text(encoding="utf-8"))["hooks"]
+        self.assertIn("aiflow-prompt", hooks["UserPromptSubmit"][0]["hooks"][0]["command"])

@@ -1168,12 +1168,22 @@ def no_plan(task: dict | None) -> bool:
     return bool(task) and (aiflow.is_direct(task) or bool(task.get("self_executed")))
 
 
+def user_message_section(task: dict | None) -> str:
+    """Слова пользователя целиком, если координатор пересказал их в text: то, что выпало из text, тоже задача."""
+    said = str((task or {}).get("user_message") or "").strip()
+    if not said:
+        return ""
+    return ("\n## The user's own message, as written\n\nThe text above is the coordinator's wording of it. A request "
+            "that is here and not in the text is a part of the task too.\n\n" + said + "\n")
+
+
 def task_contract(task: dict | None) -> str:
     """Для задачи без плана контракт — её текст и указания планировщика: в PR их нет."""
     if not no_plan(task):
         return ""
     out = ("# Task without a plan\n\nThe PR description has no plan: the contract is the task text below. Check that "
-           "the changes do exactly this and nothing more.\n\n" + str(task.get("text") or "").strip() + "\n")
+           "the changes do exactly this and nothing more.\n\n" + str(task.get("text") or "").strip() + "\n"
+           + user_message_section(task))
     brief = str(task.get("brief") or "").strip()
     if brief:
         out += "\n## The planner's instructions for the worker\n\n" + brief + "\n"
@@ -1224,7 +1234,7 @@ def plan_brief(n: int, pr: dict, base: str, task: dict | None, others: list[dict
            "the repository files that the plan names, to check its statements about the code.\n")
     text = str((task or {}).get("text") or "").strip()
     if text:
-        out += "\n# Task text (what the user asked for)\n\n" + text + "\n"
+        out += "\n# Task text (what the user asked for)\n\n" + text + "\n" + user_message_section(task)
     amend = format_amendments(task)
     if amend:
         out += "\n" + amend

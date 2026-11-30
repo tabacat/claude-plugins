@@ -1,0 +1,16 @@
+#!/usr/bin/env sh
+# Хук aiflow: сообщения пользователя в чате координатора — к задаче целиком (scripts/prompt_hook.py).
+# Срабатывает на каждое сообщение во всех сессиях, поэтому вне проекта aiflow выходит сразу, не запуская Python.
+[ -f .aiflow/config.json ] || [ -f runs/config.json ] || { cat >/dev/null; exit 0; }
+export PYTHONUTF8=1
+DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+SCRIPTS="$DIR/../scripts"
+NEWEST=$(ls -d "$DIR"/../../[0-9]*.[0-9]*.[0-9]*/scripts 2>/dev/null | sort -V | tail -n 1)
+[ -n "$NEWEST" ] && [ -f "$NEWEST/prompt_hook.py" ] && SCRIPTS="$NEWEST"
+for p in python3 python py; do
+  if command -v "$p" >/dev/null 2>&1 && "$p" -c 'import sys; sys.exit(0 if sys.version_info >= (3, 9) else 1)' >/dev/null 2>&1; then
+    exec "$p" "$SCRIPTS/prompt_hook.py"
+  fi
+done
+cat >/dev/null
+exit 0

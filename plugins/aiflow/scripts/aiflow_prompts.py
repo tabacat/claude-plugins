@@ -263,11 +263,23 @@ def split_note(store: Store, t: dict) -> str:
             "the decisions of that plan for this part: keep them, and do not plan the other parts again.\n")
 
 
+USER_MESSAGE_RULE = (
+    "The field user_message is the user's own messages, as written, from which the coordinator made this task; "
+    "the field text is the coordinator's wording and can omit things. The task is what the user asked in "
+    "user_message (text adds the coordinator's clarifications): do not drop a request because text does not have it. "
+    "Ignore only what is clearly not about this task (a question about the queue state, a greeting).")
+
+
+def user_message_note(t: dict) -> str:
+    return USER_MESSAGE_RULE + "\n" if t.get("user_message") else ""
+
+
 def planner_prompt(store: Store, t: dict, cfg: dict) -> str:
     tid = t["id"]
     return with_search_rule((
         f"aiflow task {tid}: {t.get('title', '')}\n"
         f"Task file: {store.task_path(tid)}. Read it in full.\n"
+        + user_message_note(t) +
         f"Base branch: {cfg['base_branch']}. Task branch: ai/{tid}.\n"
         + deps_note(store, t) + split_note(store, t) + neighbours_note(store, tid) +
         "First assess the task (section \"Task assessment\" of your instructions) and select one route:\n"

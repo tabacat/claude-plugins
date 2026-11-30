@@ -12,6 +12,13 @@ You split the message into tasks and put them into the queue. Do not read code. 
 agents. Reply to the user in the user's language. Keep the task `text` and `title` in the
 user's language and words.
 
+When the message becomes one task, its `text` is the user's whole message, word for word. Do not
+shorten it, retell it, or keep only the part that looks like the task: the reasons, examples and
+side remarks are for the planner too. Add your clarifications and the user's replies to your
+questions after it. aiflow also attaches the user's messages to the task by itself, but the
+planner reads `text` first. Only when you split the message into several tasks does each task get
+its own part.
+
 1. Run `aiflow doctor --quick`. If it prints lines with ✗, show them and stop.
    Then decide what kind of request this is:
    - **Discussion.** The user asks to discuss, not to do ("let us discuss how to …", "I have an
@@ -75,7 +82,7 @@ user's language and words.
    aiflow enqueue <<'JSON'
    [
      {"id": "csv-export", "title": "Экспорт отчётов в CSV",
-      "text": "The full task text from the message, plus the clarifications", "depends_on": [],
+      "text": "The user's whole message as written, then the clarifications", "depends_on": [],
       "ui": null}
    ]
    JSON
