@@ -23,7 +23,7 @@ from aiflow_core import (
     AMEND_MARKER, AiflowError, BOT_LOGINS, CI_FAIL, CI_PASS, COMPLEXITIES, DEFAULT_CONFIG, EFFORTS, ENTRY, FINISHED,
     GH_NET_ANY, GH_NET_SAFE, GH_RETRY_DELAYS, HERE, HISTORY_KEEP, HUMAN_CODES, HUMAN_CODE_WORDS, HUMAN_MARKER,
     IMPLEMENTING, L, LANGS, LDict, forget_lang, lang, LIMIT_HITS_MAX, LIMIT_LOG_TAIL, LIMIT_RE, MANUAL_PAUSES, MARKERS, MODEL_FIELDS, MODEL_NAME_RE,
-    NOTIFY_KINDS, NO_TOAST_KINDS, NO_WINDOW, PATH_ASK_RE, PAUSE_LIFTS, PAUSE_NAMES, PLANNER_PLAN_MD, PLANNER_TALK_MD,
+    LOUD_KINDS, NOTIFY_KINDS, NO_TOAST_KINDS, NO_WINDOW, PATH_ASK_RE, PAUSE_LIFTS, PAUSE_NAMES, PLANNER_PLAN_MD, PLANNER_TALK_MD,
     PLUGIN_ROOT, REVIEW_PAUSES, amendment_numbers, blocking_pauses, kept_pause_text, kept_pauses, plan_questions,
     queue_pauses, unplanned_amendments,
     REVIEW_ACTIONS, SIDE_STATES, STAGES, STAGE_LABEL, STATION, TALK_KINDS, TASK_ID_RE, TEMPLATES, TERMINAL, TickBusy,
@@ -866,22 +866,26 @@ def cmd_tick(args, root: Path) -> int:
     return 0
 
 
-def toast_xml(title: str, text: str, link: str | None, actions: list[tuple[str, str]] | None) -> str:
+def toast_xml(title: str, text: str, link: str | None, actions: list[tuple[str, str]] | None,
+              loud: bool = False) -> str:
     """Уведомление Windows: клик по нему и каждая кнопка открывают свой адрес (activationType=protocol),
-    поэтому процесс, показавший уведомление, ждать клика не должен."""
+    поэтому процесс, показавший уведомление, ждать клика не должен. Без loud — беззвучное."""
     from xml.sax.saxutils import escape, quoteattr
     head = f'<toast activationType="protocol" launch={quoteattr(link)}>' if link else "<toast>"
     buttons = "".join(f'<action content={quoteattr(label)} activationType="protocol" arguments={quoteattr(url)}/>'
                       for label, url in (actions or [])[:5])  # Windows показывает не больше пяти кнопок
+    audio = "" if loud else '<audio silent="true"/>'
     return (f'{head}<visual><binding template="ToastGeneric"><text>{escape(title)}</text><text>{escape(text)}</text>'
-            f'</binding></visual>{"<actions>" + buttons + "</actions>" if buttons else ""}</toast>')
+            f'</binding></visual>{audio}{"<actions>" + buttons + "</actions>" if buttons else ""}</toast>')
 
 
-def _toast(title: str, text: str, link: str | None = None, actions: list[tuple[str, str]] | None = None) -> None:
+def _toast(title: str, text: str, link: str | None = None, actions: list[tuple[str, str]] | None = None,
+           loud: bool = False) -> None:
     """Системное уведомление; молча ничего не делает, если показать нечем.
-    link — адрес по клику на уведомление, actions — кнопки (подпись, адрес); и то и другое только в Windows."""
+    link — адрес по клику на уведомление, actions — кнопки (подпись, адрес); и то и другое только в Windows.
+    loud — со звуком; иначе беззвучное (в Windows; в macOS уведомление и так без звука)."""
     env = dict(os.environ, AIFLOW_TOAST_TITLE=title, AIFLOW_TOAST_TEXT=text,
-               AIFLOW_TOAST_XML=toast_xml(title, text, link, actions))
+               AIFLOW_TOAST_XML=toast_xml(title, text, link, actions, loud))
     flags = 0
     if os.name == "nt":
         exe = shutil.which("powershell.exe") or shutil.which("powershell")  # WinRT есть только в Windows PowerShell 5.1
@@ -958,18 +962,38 @@ def toast_actions(panel: dict | None, ev: dict | None) -> list[tuple[str, str]]:
     return out
 
 
+TOASTS_AT_ONCE = 3  # больше уведомлений разом — одно общее «N событий»
+
+
+def toast_items(cfg: dict, events: list[dict], project: str | None = None, panel: dict | None = None) -> list[dict]:
+    """Уведомления о событиях, которые ждут пользователя (desktop_notify в конфиге), ещё не показанные."""
+    if not cfg.get("desktop_notify", True):
+        return []
+    title = f"aiflow · {project}" if project else "aiflow"
+    return [{"title": title, "text": ev.get("text", ""), "link": toast_link(panel), "actions": toast_actions(panel, ev),
+             "loud": ev.get("kind") in LOUD_KINDS}
+            for ev in events if ev.get("kind") in NOTIFY_KINDS - NO_TOAST_KINDS]
+
+
+def show_toasts(items: list[dict]) -> None:
+    """Показать уведомления. Если их больше TOASTS_AT_ONCE (например, после сна компьютера накопилось
+    по всем проектам), — одно общее; звук у него, только если среди событий есть ждущие ответа."""
+    if len(items) > TOASTS_AT_ONCE:
+        asks = sum(1 for it in items if it["loud"])
+        titles = {it["title"] for it in items}
+        text = L(f"Событий: {len(items)}", f"{len(items)} events")
+        if asks:
+            text += L(f", из них ждут вашего ответа: {asks}", f", {asks} of them wait for your answer")
+        _toast(titles.pop() if len(titles) == 1 else "aiflow", text + L(". Подробности в панели", ". Details in the panel"),
+               next((it["link"] for it in items if it["link"]), None), loud=bool(asks))
+        return
+    for it in items:
+        _toast(it["title"], it["text"], it["link"], it["actions"], loud=it["loud"])
+
+
 def desktop_notify(cfg: dict, events: list[dict], project: str | None = None, panel: dict | None = None) -> None:
     """Системные уведомления о событиях, которые ждут пользователя (desktop_notify в конфиге)."""
-    if not cfg.get("desktop_notify", True):
-        return
-    title = f"aiflow · {project}" if project else "aiflow"
-    important = [ev for ev in events if ev.get("kind") in NOTIFY_KINDS - NO_TOAST_KINDS]
-    if len(important) > 3:
-        _toast(title, L(f"{len(important)} событий, подробности в панели", f"{len(important)} events, details in the panel"),
-               toast_link(panel))
-        return
-    for ev in important:
-        _toast(title, ev.get("text", ""), toast_link(panel), toast_actions(panel, ev))
+    show_toasts(toast_items(cfg, events, project, panel))
 
 
 def cmd_run(args, root: Path) -> int:

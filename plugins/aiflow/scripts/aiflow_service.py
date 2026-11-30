@@ -381,9 +381,43 @@ def _write_info(panel: _Panel) -> None:
 
 TICK_ERROR = "tick_error.json"  # сбой последнего прохода очереди: пишет служба, показывает панель
 TICK_ERROR_NOTIFY_AFTER = 2  # уведомлять со второго сбоя подряд
+WAKE_GAP = 120  # проход цикла занял больше (обычно ~5 с) — компьютер спал
+WAKE_QUIET = 90  # столько после пробуждения уведомления копятся и потом приходят одним
 
 
-def _tick_project(root: str, held: dict, next_at: dict, errors: dict, warned: set, forced: bool, many: bool) -> None:
+class Toasts:
+    """Уведомления всех проектов за проход цикла службы показываются вместе: больше трёх — одно общее.
+    После сна компьютера проходы всех проектов разом догоняют пропущенное, а сеть ещё не поднялась
+    (проходы падают): уведомления копятся WAKE_QUIET секунд и приходят одним, а сбои проходов
+    за это время не уведомляют вовсе — они обычно проходят сами, как только сеть вернётся."""
+
+    def __init__(self, clock=time.time):
+        self.clock = clock
+        self.items: list[dict] = []
+        self.quiet_until = 0.0
+        self.last = clock()
+
+    def loop(self) -> None:
+        """Начало прохода цикла: долгий перерыв с прошлого — сон компьютера."""
+        now = self.clock()
+        if now - self.last > WAKE_GAP:
+            self.quiet_until = now + WAKE_QUIET
+        self.last = now
+
+    def quiet(self) -> bool:
+        return self.clock() < self.quiet_until
+
+    def add(self, items: list[dict]) -> None:
+        self.items += items
+
+    def flush(self) -> None:
+        if self.items and not self.quiet():
+            items, self.items = self.items, []
+            aiflow.show_toasts(items)
+
+
+def _tick_project(root: str, held: dict, next_at: dict, errors: dict, warned: set, forced: bool, many: bool,
+                  toasts: Toasts) -> None:
     k = project_key(root)
     store = Store(Path(root))
     if not store.initialized:
@@ -410,7 +444,7 @@ def _tick_project(root: str, held: dict, next_at: dict, errors: dict, warned: se
         errors.pop(k, None)
         # всегда, а не только когда сбой помнит эта служба: после перезапуска службы надпись иначе висела бы вечно
         (store.runs / TICK_ERROR).unlink(missing_ok=True)
-        aiflow.desktop_notify(cfg, events, project=store.root.name if many else None, panel=_toast_panel(store))
+        toasts.add(aiflow.toast_items(cfg, events, store.root.name if many else None, _toast_panel(store)))
     except aiflow.TickBusy:
         pass  # проход уже идёт (aiflow tick вручную) — в следующий раз
     except Exception as e:  # ошибка проекта не должна останавливать службу и другие проекты
@@ -418,17 +452,19 @@ def _tick_project(root: str, held: dict, next_at: dict, errors: dict, warned: se
         text = L(f"сбой прохода очереди: {reason}", f"queue pass failed: {reason}")
         prev = errors.get(k) or {}
         err = errors[k] = {"text": text, "count": int(prev.get("count") or 0) + 1, "since": prev.get("since") or aiflow.iso(),
-                           "at": aiflow.iso()}
+                           "at": aiflow.iso(), "notified": bool(prev.get("notified"))}
         try:
             # панель показывает сбой на карточке проекта, пока проход не пройдёт: одного события внизу списка мало
             aiflow.write_json(store.runs / TICK_ERROR, err)
             if prev.get("text") != text:  # в журнал — один раз, пока ошибка не сменится
                 store.event("error", None, text)
             # уведомление — только если сбой повторился: разовое зависание gh проходит само на следующем проходе,
-            # и уведомление вело в панель, где уже всё в порядке
-            if err["count"] == TICK_ERROR_NOTIFY_AFTER:
-                aiflow.desktop_notify(cfg, [{"kind": "error", "text": text}], project=store.root.name,
-                                      panel=_toast_panel(store))
+            # и уведомление вело в панель, где уже всё в порядке. Сразу после сна компьютера — не уведомлять:
+            # сеть ещё поднимается, сбой пройдёт сам; не прошёл — уведомим, когда тишина кончится
+            if err["count"] >= TICK_ERROR_NOTIFY_AFTER and not err["notified"] and not toasts.quiet():
+                err["notified"] = True
+                toasts.add(aiflow.toast_items(cfg, [{"kind": "error", "text": text}], store.root.name,
+                                              _toast_panel(store)))
         except Exception:
             pass
     try:
@@ -469,6 +505,7 @@ def serve() -> int:
     next_at: dict[str, float] = {}
     errors: dict[str, dict] = {}
     warned: set[str] = set()
+    toasts = Toasts()
     try:
         panel.ensure()
         _write_info(panel)
@@ -492,6 +529,7 @@ def serve() -> int:
                 tray = tray or _start_tray(panel)
             forced = wake.is_set()
             wake.clear()
+            toasts.loop()
             roots = projects()
             keys = {project_key(r) for r in roots}
             for k in [k for k in held if k not in keys]:
@@ -500,7 +538,8 @@ def serve() -> int:
                 if project_key(root) not in migrated:
                     migrated.add(project_key(root))
                     _migrate_config(root)
-                _tick_project(root, held, next_at, errors, warned, forced, len(roots) > 1)
+                _tick_project(root, held, next_at, errors, warned, forced, len(roots) > 1, toasts)
+            toasts.flush()
             wake.wait(timeout=5)
     except KeyboardInterrupt:
         return 0

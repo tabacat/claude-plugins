@@ -657,6 +657,9 @@ DEFAULT_CONFIG = {
 NOTIFY_KINDS = {"answered", "plan_ready", "plan_updated", "needs_input", "needs_human", "merged", "done", "amend_lost", "paused", "unpaused", "error", "batch_done", "cancelled", "plan_questions"}
 # Снятие задачи при notify: important будит оркестратора (чтобы закрыть его вопрос по ней), но без системного уведомления.
 NO_TOAST_KINDS = {"cancelled"}
+# Уведомление со звуком — только когда от вас ждут решения или ответа: одобрить план, ответить на вопрос,
+# зайти в сессию. Остальные (смержено, выполнено, пауза, сбой) приходят беззвучно.
+LOUD_KINDS = {"plan_ready", "plan_updated", "plan_questions", "needs_input", "needs_human"}
 
 
 def notify_level(cfg: dict) -> str:

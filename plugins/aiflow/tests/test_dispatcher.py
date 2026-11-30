@@ -2078,7 +2078,7 @@ class ToastLink(unittest.TestCase):
     def test_notify_passes_the_link_and_the_buttons(self):
         seen = []
         orig = aiflow._toast
-        aiflow._toast = lambda title, text, link=None, actions=None: seen.append((link, actions))
+        aiflow._toast = lambda title, text, link=None, actions=None, loud=False: seen.append((link, actions))
         try:
             aiflow.desktop_notify({}, [{"kind": "plan_ready", "task": "a", "text": "x"}], panel=self.PANEL)
             aiflow.desktop_notify({}, [{"kind": "plan_ready", "task": "a", "text": "x"}])
@@ -2087,6 +2087,35 @@ class ToastLink(unittest.TestCase):
         self.assertEqual(seen[0][0], "http://127.0.0.1:8765/")
         self.assertEqual(len(seen[0][1]), 3)
         self.assertEqual(seen[1], (None, []))
+
+    def test_sound_only_when_an_answer_is_awaited(self):
+        # так было: звук у каждого уведомления — «смержено», «выполнено», «пауза» звучали так же, как «одобрите план»
+        import xml.dom.minidom
+        seen = []
+        with mock.patch.object(aiflow, "_toast", lambda title, text, link=None, actions=None, loud=False:
+                               seen.append((text, loud))):
+            aiflow.desktop_notify({}, [{"kind": "plan_ready", "task": "a", "text": "план"},
+                                       {"kind": "merged", "task": "b", "text": "смержено"},
+                                       {"kind": "needs_input", "task": "c", "text": "ждёт"}])
+        self.assertEqual(seen, [("план", True), ("смержено", False), ("ждёт", True)])
+        for kind in ("plan_updated", "plan_questions", "needs_human"):
+            self.assertIn(kind, aiflow.LOUD_KINDS)
+        for kind in ("answered", "merged", "done", "paused", "unpaused", "error", "batch_done", "amend_lost"):
+            self.assertNotIn(kind, aiflow.LOUD_KINDS)
+        silent = xml.dom.minidom.parseString(aiflow.toast_xml("aiflow", "x", None, None))
+        self.assertEqual(silent.getElementsByTagName("audio")[0].getAttribute("silent"), "true")
+        loud = xml.dom.minidom.parseString(aiflow.toast_xml("aiflow", "x", None, None, loud=True))
+        self.assertEqual(loud.getElementsByTagName("audio"), [])
+
+    def test_many_at_once_become_one_that_sounds_only_if_an_answer_is_awaited(self):
+        seen = []
+        with mock.patch.object(aiflow, "_toast", lambda title, text, link=None, actions=None, loud=False:
+                               seen.append((title, text, loud))):
+            aiflow.desktop_notify({}, [{"kind": "done", "task": t, "text": t} for t in "abcd"], project="p")
+            aiflow.desktop_notify({}, [{"kind": "done", "task": t, "text": t} for t in "abc"]
+                                  + [{"kind": "plan_ready", "task": "d", "text": "d"}])
+        self.assertEqual(seen[0], ("aiflow · p", "Событий: 4. Подробности в панели", False))
+        self.assertEqual(seen[1], ("aiflow", "Событий: 4, из них ждут вашего ответа: 1. Подробности в панели", True))
 
 
 class ContextWindow(ProjectCase):
@@ -4178,9 +4207,12 @@ class FailedQueuePass(ProjectCase):
 
         held, next_at, errors, warned = {}, {}, {}, set()
         self.addCleanup(lambda: [lk.release() for lk in held.values()])
+        toasts = svc.Toasts()
         with mock.patch.object(aiflow, "run_tick_now", tick), \
-                mock.patch.object(aiflow, "desktop_notify", lambda cfg, events, **kw: notes.append(events)):
-            run = lambda: svc._tick_project(str(self.root), held, next_at, errors, warned, True, False)  # noqa: E731
+                mock.patch.object(aiflow, "show_toasts", notes.append):
+            def run():
+                svc._tick_project(str(self.root), held, next_at, errors, warned, True, False, toasts)
+                toasts.flush()
             run()
             err = aiflow.build_state(self.store)["tick_error"]
             self.assertIn("gh run list", err["text"])
@@ -4194,3 +4226,65 @@ class FailedQueuePass(ProjectCase):
             fail[0] = False
             run()
             self.assertIsNone(aiflow.build_state(self.store)["tick_error"])
+
+
+class WakeFromSleep(ProjectCase):
+    """Так было: после сна компьютера проходы всех проектов разом догоняли пропущенное, сеть ещё не поднялась —
+    и приходил десяток уведомлений подряд: события каждого проекта и «сбой прохода очереди» по каждому."""
+
+    def test_after_sleep_toasts_wait_and_come_as_one_and_failed_passes_do_not_notify(self):
+        import aiflow_service as svc
+        now = [1000.0]
+        shown, fail = [], [True]
+        toasts = svc.Toasts(clock=lambda: now[0])
+
+        def tick(store, wait=0):
+            if fail[0]:
+                raise aiflow.AiflowError("gh: сеть недоступна")
+            return [{"kind": "done", "task": t, "text": f"{t}: выполнено"} for t in "ab"] \
+                + [{"kind": "plan_ready", "task": t, "text": f"{t}: план"} for t in "cd"]
+
+        held, next_at, errors, warned = {}, {}, {}, set()
+        self.addCleanup(lambda: [lk.release() for lk in held.values()])
+        with mock.patch.object(aiflow, "run_tick_now", tick), mock.patch.object(aiflow, "show_toasts", shown.append):
+            def loop(dt):
+                now[0] += dt
+                toasts.loop()
+                svc._tick_project(str(self.root), held, next_at, errors, warned, True, False, toasts)
+                toasts.flush()
+            loop(3600)  # проснулись: проход падает — сеть ещё не поднялась
+            loop(5)
+            loop(5)
+            self.assertEqual(errors[svc.project_key(str(self.root))]["count"], 3)
+            self.assertEqual(shown, [])  # сбой после сна не уведомляет
+            fail[0] = False
+            loop(5)  # сеть вернулась: события копятся, пока не кончится тишина
+            self.assertEqual(shown, [])
+            fail[0] = True
+            loop(5)
+            fail[0] = False
+            loop(svc.WAKE_QUIET)
+            self.assertEqual(len(shown), 1)  # всё накопленное — одним показом
+            self.assertEqual(len(shown[0]), 8)
+            loop(5)  # дальше — как обычно
+            self.assertEqual(len(shown), 2)
+
+    def test_a_failure_that_outlives_the_quiet_is_notified_once(self):
+        import aiflow_service as svc
+        now = [1000.0]
+        shown = []
+        toasts = svc.Toasts(clock=lambda: now[0])
+
+        def tick(store, wait=0):
+            raise aiflow.AiflowError("gh: сеть недоступна")
+
+        held, next_at, errors, warned = {}, {}, {}, set()
+        self.addCleanup(lambda: [lk.release() for lk in held.values()])
+        with mock.patch.object(aiflow, "run_tick_now", tick), mock.patch.object(aiflow, "show_toasts", shown.append):
+            for dt in (3600, 5, svc.WAKE_QUIET, 5, 5):
+                now[0] += dt
+                toasts.loop()
+                svc._tick_project(str(self.root), held, next_at, errors, warned, True, False, toasts)
+                toasts.flush()
+        self.assertEqual(len(shown), 1)
+        self.assertEqual(shown[0][0]["loud"], False)
