@@ -128,6 +128,20 @@ class InteractiveSession(ProjectCase):
         self.assertIn("npm run dev", run["prompt"])
         self.assertIn("session", self.kinds(events))
 
+    def test_the_model_named_to_the_planner_goes_to_the_session(self):
+        self.add("ui", kind="discuss")  # intake старой версии: модель только в тексте
+        self.tick()
+        self.assertIn("--model", self.claude.launched[-1]["prompt"])
+        aiflow.write_report(self.root, "ui", "planner", "session", summary="живая правка", model="opus", effort="high")
+        self.claude.finish_turn(self.sid("ui", "planner"))
+        self.tick()
+        t = self.task("ui")
+        self.assertEqual((t["worker_model"], t["worker_effort"]), ("opus", "high"))
+        run = self.claude.launched[-1]
+        self.assertEqual((run["agent"], run["model"]), ("aiflow:session", "opus"))
+        with self.assertRaisesRegex(aiflow.AiflowError, "effort"):
+            aiflow.write_report(self.root, "ui", "planner", "session", effort="huge")
+
     def test_planner_moves_a_task_to_a_session(self):
         self.add("ui")
         self.tick()

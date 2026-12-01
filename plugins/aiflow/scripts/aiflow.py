@@ -565,7 +565,7 @@ def cmd_enqueue(args, root: Path) -> int:
 def cmd_report(args, root: Path) -> int:
     details = Path(args.details_file).read_text(encoding="utf-8") if args.details_file else ""
     rep = write_report(root, args.id, args.role, args.status, args.pr, args.summary or "", details,
-                       getattr(args, "complexity", None))
+                       getattr(args, "complexity", None), getattr(args, "model", None), getattr(args, "effort", None))
     print(L("Отчёт записан: ", "Report written: ") + f"{args.id} {rep['role']} {rep['status']}")
     return 0
 
@@ -1582,6 +1582,10 @@ def main(argv: list[str] | None = None) -> int:
                    help=L("оценка реализации (планировщик): trivial — только с delegate", "implementation estimate (planner): trivial only with delegate"))
     r.add_argument("--summary")
     r.add_argument("--details-file")
+    r.add_argument("--model", help=L("модель интерактивной сессии (со --status session), если пользователь её назвал",
+                                     "the model of the interactive session (with --status session), if the user named it"))
+    r.add_argument("--effort", help=L("effort интерактивной сессии (со --status session)",
+                                      "the effort of the interactive session (with --status session)"))
     s = sub.add_parser("status", help=L("состояние очереди", "queue state"))
     s.add_argument("--json", action="store_true")
     s.add_argument("--intake-rules", action="store_true", help=argparse.SUPPRESS)

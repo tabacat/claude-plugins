@@ -272,7 +272,8 @@ class Store:
 
 
 def write_report(root: Path, tid: str, role: str, status: str, pr: int | None = None,
-                 summary: str = "", details: str = "", complexity: str | None = None) -> dict:
+                 summary: str = "", details: str = "", complexity: str | None = None,
+                 model: str | None = None, effort: str | None = None) -> dict:
     store = Store(root)
     if not store.task(tid):
         raise AiflowError(L(f"задача {tid} не найдена в {store.runs}", f"task {tid} not found in {store.runs}"))
@@ -280,6 +281,11 @@ def write_report(root: Path, tid: str, role: str, status: str, pr: int | None = 
            "pr": pr, "summary": summary.strip(), "details": details.strip()}
     if complexity:
         rep["complexity"] = complexity
+    # модель и effort интерактивной сессии: пользователь назвал их в разговоре с планировщиком
+    for field, value in (("model", model), ("effort", effort)):
+        value = check_model_field(f"worker_{field}", value)
+        if value:
+            rep[field] = value
     write_json(store.runs / tid / "report.json", rep)
     store.log(tid, {"report": rep})
     return rep

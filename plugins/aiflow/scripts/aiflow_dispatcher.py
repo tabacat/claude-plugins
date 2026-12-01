@@ -1117,11 +1117,14 @@ class Dispatcher:
 
     def to_session(self, t: dict, rep: dict) -> None:
         """Планировщик (или сессия вопроса, обсуждения) решил, что это работа вместе с пользователем вживую:
-        задача становится интерактивной сессией. Модель, названная для планировщика, переходит исполнителю —
-        пользователь называл её для этой работы. Планировщик останавливается: дальше говорят в сессии исполнителя."""
+        задача становится интерактивной сессией. Модель — из отчёта (пользователь назвал её планировщику; intake
+        старой версии клал её только в текст), иначе названная для исполнителя, иначе для планировщика.
+        Планировщик останавливается: дальше говорят в сессии исполнителя."""
         t.update(kind="session", direct=True, interactive=True)
         for role_field in ("model", "effort"):
-            if not t.get(f"worker_{role_field}") and t.get(f"planner_{role_field}"):
+            if rep.get(role_field):
+                t[f"worker_{role_field}"] = rep[role_field]
+            elif not t.get(f"worker_{role_field}") and t.get(f"planner_{role_field}"):
                 t[f"worker_{role_field}"] = t[f"planner_{role_field}"]
         notes = "\n\n".join(x for x in (rep.get("summary"), rep.get("details")) if str(x or "").strip())
         if notes:
