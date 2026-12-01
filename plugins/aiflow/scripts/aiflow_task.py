@@ -41,7 +41,8 @@ class Task(TypedDict, total=False):
     title: str
     text: str                            # текст задачи от пользователя
     user_message: str                    # сообщения пользователя дословно, если координатор пересказал их в text
-    kind: str                            # task | discuss | ask
+    kind: str                            # task | discuss | ask | session
+    interactive: bool                    # исполнитель работает вместе с пользователем в своей сессии (kind session — всегда)
     items: int                           # сколько независимых мелких пунктов в задаче
     depends_on: list[str]                # после чьего мержа стартует: "<id>" или "<проект>/<id>"
     ui: str | None                       # дизайн для задачи с интерфейсом; переходит к частям при разбиении

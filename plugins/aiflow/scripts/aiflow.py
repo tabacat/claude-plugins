@@ -63,6 +63,7 @@ from aiflow_dispatcher import (
     DROP_TRIES, Dispatcher, _BASE_SEEN, spawn_drop_process, spawn_plan_check_process, spawn_review_process,
     spawn_setup_process,
 )
+import aiflow_serve
 from aiflow_view import (
     STATS_DAYS, STATS_STAGES, board_position, build_state, base_fix_note, build_stats, paused_state, review_hold_state, fmt_hours, fmt_tokens, fmt_when, human_code,
     median, percentile, plan_check_activity, print_stats, print_status, review_activity, stage_hours, task_updated_at,
@@ -677,6 +678,10 @@ def cancel_tasks(store: Store, ids: list[str], *, close_pr: bool = True, note: s
             live = claude.agents()
         for tid in ids:
             t = tasks[tid]
+            try:
+                aiflow_serve.stop(store, tid)  # dev-серверы снятой задачи не нужны никому
+            except (AiflowError, OSError) as e:
+                warnings.append(f"{tid}: serve: {e}")
             for lst in (t.get("sessions") or {}).values():
                 for e in lst:
                     s = live.get(e.get("id")) or {}
@@ -1641,6 +1646,7 @@ def main(argv: list[str] | None = None) -> int:
     dw.add_argument("--dir", required=True)
     rp = sub.add_parser("review-plan", help=argparse.SUPPRESS)  # ревью плана: запускает очередь
     rp.add_argument("--pr", type=int, required=True)
+    aiflow_serve.add_parser(sub)
     sub.add_parser("intake-rules", help=argparse.SUPPRESS)
     sub.add_parser("chat", help=L("чат с координатором проекта в этом терминале; вкладка названа именем проекта", "chat with the project coordinator in this terminal; the tab is named after the project"))
     u = sub.add_parser("ui", help=L("панель в браузере", "the panel in the browser"))
@@ -1650,7 +1656,16 @@ def main(argv: list[str] | None = None) -> int:
     u.add_argument("--stop", action="store_true", help=L("остановить отдельно запущенную панель", "stop a separately started panel"))
     sub.add_parser("stop", help=L("остановить службу и панель (сессии Claude продолжают работать)", "stop the service and the panel (Claude sessions keep working)"))
     sub.add_parser("statusline", help=L("одна строка для statusLine", "one line for statusLine"))
+    argv = list(sys.argv[1:] if argv is None else argv)
+    tail = None
+    if argv[:1] == ["serve"] and "--" in argv:
+        # команда процесса — всё после первого «--», со своими ключами (npm run dev -- --port {port}): argparse
+        # разобрал бы их как ключи aiflow serve
+        cut = argv.index("--")
+        argv, tail = argv[:cut], argv[cut + 1:]
     args = ap.parse_args(argv)
+    if tail is not None:
+        args.command = tail
 
     try:
         try:
@@ -1666,7 +1681,7 @@ def main(argv: list[str] | None = None) -> int:
         handlers = {
             "init": cmd_init, "enqueue": cmd_enqueue, "report": cmd_report, "status": cmd_status, "stats": cmd_stats,
             "tick": cmd_tick, "run": cmd_run, "pause": cmd_pause, "resume": cmd_resume,
-            "retry": cmd_retry, "cancel": cmd_cancel, "allow-path": cmd_allow_path, "after": cmd_after, "model": cmd_model, "approve": cmd_approve, "amend": cmd_amend, "reply": cmd_reply, "review": cmd_review, "review-plan": cmd_review_plan, "setup-worktree": cmd_setup_worktree, "drop-worktree": cmd_drop_worktree,
+            "retry": cmd_retry, "cancel": cmd_cancel, "allow-path": cmd_allow_path, "after": cmd_after, "model": cmd_model, "approve": cmd_approve, "amend": cmd_amend, "reply": cmd_reply, "review": cmd_review, "review-plan": cmd_review_plan, "setup-worktree": cmd_setup_worktree, "drop-worktree": cmd_drop_worktree, "serve": aiflow_serve.cmd_serve,
             "ui": cmd_ui, "chat": cmd_chat, "stop": cmd_stop,
         }
         return handlers[args.cmd](args, root)

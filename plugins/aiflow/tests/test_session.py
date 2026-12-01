@@ -1,0 +1,223 @@
+"""Интерактивная сессия (kind: session, interactive: true) и долгие процессы задачи (aiflow serve)."""
+from __future__ import annotations
+
+import contextlib
+import io
+import socket
+import sys
+import time
+import unittest
+from types import SimpleNamespace
+
+from helpers import ProjectCase, aiflow
+
+import aiflow_serve
+import aiflow_view
+
+
+class InteractiveSession(ProjectCase):
+    def test_session_starts_the_session_agent_without_the_planner(self):
+        self.add("live", kind="session", worker_model="sonnet")
+        self.tick()
+        t = self.task("live")
+        self.assertEqual(t["state"], "in_progress")
+        self.assertTrue(t["direct"] and t["interactive"])
+        run = self.claude.launched[-1]
+        self.assertEqual(run["agent"], "aiflow:session")
+        self.assertEqual(run["name"], "worker: live")
+        self.assertEqual(run["model"], "sonnet")
+        self.assertIn("aiflow serve live", run["prompt"])
+        self.assertEqual(t["sessions"]["planner"], [])
+
+    def test_session_takes_no_concurrency_slot(self):
+        self.set_config(concurrency=1)
+        self.add("live", kind="session")
+        self.add("work")
+        self.tick()
+        names = [x["name"] for x in self.claude.launched]
+        self.assertIn("worker: live", names)
+        self.assertIn("planner: work", names)  # слот свободен: сессия его не держит
+
+    def test_end_of_turn_waits_for_the_user_without_a_nudge(self):
+        self.add("live", kind="session")
+        self.tick()
+        self.claude.finish_turn(self.sid("live", "worker"))
+        self.age("live", 30, role="worker")
+        events = self.tick()
+        self.assertEqual(self.state("live"), "in_progress")
+        self.assertEqual(self.claude.resumed, [])  # не напоминали отчитаться
+        self.assertIn("needs_input", self.kinds(events))
+        self.assertEqual(self.kinds(self.tick()).count("needs_input"), 0)  # один раз на сессию
+        row = next(x for x in aiflow_view.build_state(self.store, self.claude.agents())["tasks"] if x["id"] == "live")
+        self.assertIn("ждёт вас", row["needs"])
+        self.assertEqual(row["label"], "интерактивная сессия")
+        self.assertEqual(row["serve"], [])
+
+    def test_ready_for_review_goes_to_the_usual_review(self):
+        self.add("live", kind="session")
+        self.tick()
+        self.gh.add_pr(7, "live")
+        self.report("live", "worker", "ready_for_review", 7)
+        self.claude.finish_turn(self.sid("live", "worker"))
+        self.tick()
+        self.assertIn(self.state("live"), ("ready", "in_review"))
+        self.assertEqual(self.task("live")["pr"], 7)
+
+    def test_done_with_a_pr_leaves_the_pr_open(self):
+        self.add("live", kind="session")
+        self.tick()
+        self.gh.add_pr(8, "live")
+        self.report("live", "worker", "done", 8, summary="PR оставлен вам")
+        self.claude.finish_turn(self.sid("live", "worker"))
+        self.tick()
+        t = self.task("live")
+        self.assertEqual(t["state"], "done")
+        self.assertEqual(t["pr"], 8)
+        self.assertFalse(any(c[:2] == ("pr", "close") for c in self.gh.calls))
+
+    def test_amendment_asks_for_the_next_step_not_a_report(self):
+        self.add("live", kind="session")
+        self.tick()
+        self.claude.finish_turn(self.sid("live", "worker"))
+        self.age("live", 5, role="worker")
+        t = self.task("live")
+        t["amendments"] = [{"n": 1, "text": "сделай кнопку синей", "at": aiflow.iso(), "source": "cli"}]
+        self.store.save_task(t)
+        self.tick()
+        prompt = self.claude.resumed[-1]["prompt"]
+        self.assertIn("next step of the session", prompt)
+        self.assertNotIn("ready_for_review", prompt)
+        self.assertEqual(self.state("live"), "in_progress")
+
+    def test_interactive_ordinary_task_tells_the_worker_to_wait(self):
+        self.add("ui", complexity="trivial", interactive=True)
+        self.tick()
+        run = self.claude.launched[-1]
+        self.assertEqual(run["agent"], "aiflow:worker")
+        self.assertIn("This task is interactive", run["prompt"])
+
+    def test_planner_of_an_interactive_task_holds_a_slot(self):
+        self.set_config(concurrency=1)
+        self.add("a", interactive=True)
+        self.add("b", interactive=True)
+        self.tick()
+        self.assertEqual([x["name"] for x in self.claude.launched], ["planner: a"])
+        self.assertIn("interactive", self.claude.launched[0]["prompt"])
+
+    def test_new_attempt_continues_the_branch(self):
+        self.add("live", kind="session")
+        self.tick()
+        prompt = self.claude.launched[-1]["prompt"]
+        self.assertIn("git branch --list ai/live", prompt)
+        self.assertIn("do not start the scenario again", prompt)
+
+    def test_kind_is_checked(self):
+        with self.assertRaisesRegex(aiflow.AiflowError, "kind"):
+            aiflow.normalize_task({"id": "a", "text": "t", "kind": "live"})
+        t = aiflow.normalize_task({"id": "a", "text": "t", "interactive": True})
+        self.assertTrue(t["interactive"])
+        self.assertNotIn("direct", t)
+
+
+def free_port() -> int:
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+SERVER = f'"{sys.executable}" -m http.server {{port}} --bind 127.0.0.1'
+
+
+class Serve(ProjectCase):
+    def setUp(self):
+        super().setUp()
+        self.add("live", kind="session")
+        self.addCleanup(lambda: aiflow_serve.stop(self.store, "live"))
+
+    def serve(self, *argv) -> int:
+        with contextlib.redirect_stdout(io.StringIO()):
+            return aiflow_serve.cmd_serve(self.args(*argv), self.root)
+
+    def args(self, *argv):
+        ns = SimpleNamespace(id="live", name=None, port=None, dir=str(self.root), wait=20.0, stop=False, list=False,
+                             command=[])
+        it = iter(argv)
+        for a in it:
+            if a == "--stop":
+                ns.stop = True
+            elif a == "--list":
+                ns.list = True
+            elif a == "--name":
+                ns.name = next(it)
+            elif a == "--port":
+                ns.port = int(next(it))
+            else:
+                ns.command = [a, *it]
+        return ns
+
+    def test_start_list_and_stop(self):
+        port = free_port()
+        self.assertEqual(self.serve("--port", str(port), "--", SERVER), 0)
+        e = aiflow_serve.entries(self.store, "live")["dev"]
+        self.assertEqual(e["port"], port)
+        self.assertEqual(e["url"], f"http://localhost:{port}/")
+        self.assertTrue(aiflow_serve.port_open(port))
+        self.assertEqual(aiflow_serve.view(self.store, "live")[0]["alive"], True)
+        self.assertEqual(aiflow_serve.stop(self.store, "live"), ["dev"])
+        time.sleep(0.5)
+        self.assertFalse(aiflow_serve.port_open(port))
+        self.assertFalse(aiflow_serve.serve_path(self.store, "live").exists())
+
+    def test_free_port_skips_a_busy_one(self):
+        with socket.socket() as s:
+            s.bind(("127.0.0.1", aiflow_serve.PORT_FIRST))
+            s.listen()
+            self.assertNotEqual(aiflow_serve.free_port(self.store), aiflow_serve.PORT_FIRST)
+
+    def test_a_command_that_exits_reports_the_log(self):
+        code = self.serve("--", f'"{sys.executable}" -c "print(\'boom\')"')
+        self.assertEqual(code, 1)
+        self.assertEqual(aiflow_serve.entries(self.store, "live"), {})
+
+    def test_dev_server_setting_is_the_default_command(self):
+        self.set_config(dev_server=SERVER)
+        self.assertEqual(self.serve(), 0)
+        self.assertIn("http.server", aiflow_serve.entries(self.store, "live")["dev"]["cmd"])
+
+    def test_the_service_restarts_a_dead_process_and_stops_all_at_the_end(self):
+        port = free_port()
+        self.assertEqual(self.serve("--port", str(port), "--", SERVER), 0)
+        aiflow_serve.kill(aiflow_serve.entries(self.store, "live")["dev"]["pid"])
+        time.sleep(0.5)
+        self.assertEqual(self.tick(), [])  # только что запущен: перезапуск — не раньше чем через 2 минуты
+        data = aiflow_serve.entries(self.store, "live")
+        data["dev"]["at"] = aiflow.iso(aiflow.now() - __import__("datetime").timedelta(minutes=3))
+        aiflow.write_json(aiflow_serve.serve_path(self.store, "live"), data)
+        events = self.tick()
+        self.assertTrue(any("перезапущен" in e["text"] for e in events))
+        self.assertEqual(aiflow_serve.entries(self.store, "live")["dev"]["restarts"], 1)
+        self.patch("live", state="cancelled")
+        self.tick()
+        self.assertEqual(aiflow_serve.entries(self.store, "live"), {})
+
+    def test_the_command_after_the_separator_keeps_its_own_options(self):
+        seen = {}
+        real = aiflow_serve.cmd_serve
+        aiflow_serve.cmd_serve = lambda args, root: seen.update(vars(args)) or 0
+        self.addCleanup(setattr, aiflow_serve, "cmd_serve", real)
+        import aiflow as cli
+        real_root = cli.repo_root
+        cli.repo_root = lambda *a: self.root
+        self.addCleanup(setattr, cli, "repo_root", real_root)
+        self.assertEqual(cli.main(["serve", "live", "--name", "web", "--", "npm", "run", "dev", "--", "--port", "{port}"]), 0)
+        self.assertEqual(seen["name"], "web")
+        self.assertEqual(seen["command"], ["npm", "run", "dev", "--", "--port", "{port}"])
+
+    def test_cancel_stops_the_processes(self):
+        self.assertEqual(self.serve("--port", str(free_port()), "--", SERVER), 0)
+        aiflow.cancel_tasks(self.store, ["live"], close_pr=False)
+        self.assertEqual(aiflow_serve.entries(self.store, "live"), {})
+
+
+if __name__ == "__main__":
+    unittest.main()

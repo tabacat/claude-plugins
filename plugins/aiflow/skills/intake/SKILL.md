@@ -27,6 +27,17 @@ its own part.
      only when they agree. Tell the user that the discussion session is starting and that they
      can open it with the button «Открыть сессию» in the panel when it writes its first thoughts.
      Example: `{"id": "search-design", "title": "Discuss search", "kind": "discuss", "text": "…"}`.
+   - **Interactive session.** The user wants to work on it together, live, in the chat ("interactively",
+     "live", "I will dictate the edits", "bring up the dev server and I will tell you what to change").
+     Create one task with `"kind": "session"` and the user's full text: it is the scenario of the
+     session. There is no planner and no plan: a worker session (agent `aiflow:session`) starts at
+     once in the task worktree and does what the text says; dev servers it starts through
+     `aiflow serve`, and their URLs come in the panel. A model the user named goes into
+     `worker_model`/`worker_effort`. Ask no questions and do not split it. Tell the user to open the
+     session with «Открыть сессию» in the panel (or `claude attach`) when it writes that it is ready.
+     Example: `{"id": "ui-live", "title": "Live UI edits", "kind": "session", "worker_model": "sonnet", "text": "…"}`.
+     An ordinary task where the user wants to check the result with the worker before the review
+     ("show it to me before the PR goes to review") stays `kind: task` with `"interactive": true`.
    - **Question.** The user asks about the code and does not ask to do something ("where is …",
      "how does … work", "why …"). Create a task with `"kind": "ask"`. A planner session answers,
      and the answer comes as an event. There is no plan until the user asks for a change.

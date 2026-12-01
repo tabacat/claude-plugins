@@ -14,6 +14,7 @@ decision through desktop notifications and the panel.
 | `agents/orchestrator.md` | The interface: takes tasks, answers about the queue, reacts to events |
 | `agents/planner.md` | Opus: assesses a task, hands it to the worker or does it itself. The plan and conversation rules are in `prompts/planner-plan.md` and `prompts/planner-talk.md`; the planner reads them only when it needs them |
 | `agents/worker.md` | The worker: implements the plan and takes the PR through review in its turn. The model follows the planner's estimate: Haiku, Sonnet or Opus |
+| `agents/session.md` | The interactive session (`kind: session`): works with you in its chat, the task text is the scenario; dev servers through `aiflow serve` |
 | `agents/explorer.md`, `agents/researcher.md` | Haiku: answers to specific questions about the code and the documentation |
 | `skills/intake` | `/aiflow:intake <tasks>`: parse the tasks, put them into the queue, start the monitor |
 | `skills/resume` | `/aiflow:resume`: bring the service up after a reboot |
@@ -105,6 +106,28 @@ To call `aiflow` from a normal terminal, add the plugin's `bin` folder to PATH (
    stage by itself.
 6. Approved PRs with green CI are squash-merged into `master` by themselves. Check `master` after the
    merges; send what you find as a new batch through `/aiflow:intake`, or `git revert`.
+
+### Interactive sessions
+
+Some work is easier together: UI edits you dictate while you watch the page, a bug you look at with
+the agent. Ask the orchestrator for it ("interactively, sonnet: bring up vite, I will dictate the UI
+edits, a PR at the end"). It queues a task with `kind: session`: there is no planner and no plan, a
+worker session (agent `aiflow:session`, model from `worker_model`) starts at once in the task worktree
+(`.claude/worktrees/<id>`, created by aiflow) and does what your text says. Open it with «Open session»
+in the panel or `claude attach <id>` and talk to it there. The session takes no `concurrency` slot.
+
+Long-running processes — a dev server, storybook, a mock API — run through `aiflow serve`, not as a
+background command of the session (a silent background command counts as hung, and an idle session is
+stopped): `aiflow serve <id> -- npm run dev -- --port {port} --strictPort`. aiflow picks a free port
+(5173–5299), waits until it opens, prints the URL and shows it in the panel. The service restarts a
+process that exits (up to 3 times) and stops all of them when the task is finished or cancelled. Set
+`dev_server` in `.aiflow/config.json` and `aiflow serve <id>` needs no command. Any session can use it,
+not only an interactive one.
+
+How the session finishes is your call in the chat: a PR into the usual review and merge
+(`ready_for_review`), a PR left open without review (`done --pr N`), tasks for the queue, or nothing.
+An ordinary task with `"interactive": true` goes through the planner as usual; its worker then waits
+for you after the implementation instead of going to review on its own.
 
 ### The service and several projects
 
@@ -328,6 +351,7 @@ Status line in Claude Code (`~/.claude/settings.json`):
 | `aiflow amend <id> <text>` / `--file F` | Amend a running task: its current session gets the change (planner or worker, even mid-work, through a hook); in the panel: “Amend”. A normal PR comment after implementation starts works the same way |
 | `aiflow model <id> [--planner M] [--worker M] [--planner-effort E] [--worker-effort E]` | Set the model and effort of a task (`fable`, `opus`, `sonnet`, `haiku` or a full id; `default`: as in the project). The orchestrator does it itself when you name a model: "let fable make the plan" |
 | `aiflow cancel <id>… [--keep-pr]` | Cancel tasks at any stage: stop their sessions, close the PR (the branch stays); in the panel: “Cancel” |
+| `aiflow serve <id> [--name N] [--port P] [-- <command>]` / `--list` / `--stop` | A long-running process of a task (dev server): started apart from the session, kept by the service, stopped when the task is finished; `{port}` in the command is a free port |
 | `aiflow after <id> <other> [--remove]` | Start a task after another one (`<project>/<id>` for another project) |
 | `aiflow pause [reason]` / `resume` | Pause the queue / resume it |
 | `aiflow up [--open] [--autostart\|--no-autostart]` | Start the service, add the current project to it |

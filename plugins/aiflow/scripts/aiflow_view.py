@@ -9,9 +9,10 @@ from aiflow_core import (
     DENIED_RE, PAUSE_NAMES,
     FINISHED, HUMAN_CODES, HUMAN_CODE_WORDS, MODEL_FIELDS, PATH_ASK_RE, PAUSE_LIFTS, STAGE_LABEL, STATION, TALK_KINDS,
     TERMINAL, amendment_numbers, blocking_pauses, kept_pauses, L, lang, queue_pauses, unplanned_amendments,
-    VERSION, age_minutes, ci_text, iso, now, owner_alive, parse_iso, read_json, short_reason, visited_stations,
+    VERSION, age_minutes, ci_text, is_interactive, iso, now, owner_alive, parse_iso, read_json, short_reason, visited_stations,
     wanted_paths,
 )
+import aiflow_serve
 from aiflow_store import FileLock, Store
 from aiflow_usage import (
     CYCLE_ROLES, add_usage, coordinator_state, done_note, price_table, priced, reviewer_runs, task_cycles, task_steps,
@@ -259,6 +260,8 @@ def build_state(store: Store, sessions: dict[str, dict] | None = None, repo_url:
                 needs += L(f" этой части задачи {t['split_of']}", f" of this part of task {t['split_of']}")
         elif st == "needs_human":
             needs = short_reason(t.get("human_reason")) or L("нужен человек", "needs you")
+        elif st == "in_progress" and is_interactive(t) and cur.get("state") in ("done", "blocked"):
+            needs = L("интерактивная сессия ждёт вас — откройте её", "the interactive session needs you — open it")
         elif st == "discussing" and cur.get("state") != "working":
             needs = (L("вопрос ждёт вас — откройте сессию", "the question is waiting for you — open the session")
                      if t.get("kind") == "ask"
@@ -286,7 +289,9 @@ def build_state(store: Store, sessions: dict[str, dict] | None = None, repo_url:
         out.append({
             "id": t["id"], "title": t.get("title", ""), "state": st,
             "label": L("планировщик делает сам", "the planner does it") if doing_self else
-                     L("вопрос", "question") if st == "discussing" and t.get("kind") == "ask" else STAGE_LABEL.get(st, st),
+                     L("вопрос", "question") if st == "discussing" and t.get("kind") == "ask" else
+                     L("интерактивная сессия", "interactive session") if st == "in_progress" and is_interactive(t) else
+                     STAGE_LABEL.get(st, st),
             "kind": t.get("kind") or "task", "answer": (t.get("answer") or {}).get("summary") if st == "answered" else done_note(t) if st == "done" else None,
             "stage": stage, "skipped": skipped,
             "complexity": t.get("complexity"), "pr": pr,
@@ -311,6 +316,7 @@ def build_state(store: Store, sessions: dict[str, dict] | None = None, repo_url:
                         and not q.get("paused") and blocking_pauses(q.get("pauses"), t)
                         else review_activity(store, t, cur.get("state"), int(cfg["max_rounds"]) + int(t.get("extra_rounds") or 0)),
             "waits_for": waits_for,
+            "serve": aiflow_serve.view(store, t["id"]) if st not in TERMINAL else [],
             "ci": t.get("ci") if st in ("ready", "in_review") else None,
             "models": {f: t[f] for f in MODEL_FIELDS if t.get(f)},
             "reviewer_session": next((r.get("session") for r in reversed(reviewer_runs(store, t["id"])) if r.get("session")), None),
@@ -473,7 +479,7 @@ def build_stats(store: Store, days: int = STATS_DAYS, tasks: list[dict] | None =
     picked = []
     for t in tasks if tasks is not None else store.tasks():
         created = parse_iso(t.get("created_at"))
-        if t.get("kind") in TALK_KINDS or (since and created and created < since):
+        if t.get("kind") in TALK_KINDS + ("session",) or (since and created and created < since):
             continue
         picked.append(t)
     prices = price_table()

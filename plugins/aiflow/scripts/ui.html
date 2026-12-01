@@ -694,6 +694,7 @@ function renderWaiting() {
     if (t.state === "needs_human") acts.push(`<button class="primary" data-act="retry" data-project="${k}" data-id="${id}"${d}>${T("Повторить", "Retry")}</button>`);
     if (t.asks_paths || (/защищ|protected|allow-path/i.test(t.needs || "") && !/classifier (denied|blocked)|auto[- ]mode classifier|permission (rule )?denied/i.test(t.needs || ""))) acts.push(`<button data-allow="${id}" data-project="${k}"${d}>${T("Разрешить пути…", "Allow paths…")}</button>`);
     if (t.pr_url) acts.push(`<a href="${esc(t.pr_url)}" target="_blank" rel="noopener">PR #${esc(t.pr)}</a>`);
+    for (const s of (t.serve || []).filter(s => s.alive)) acts.push(`<a href="${esc(s.url)}" target="_blank" rel="noopener">${esc(s.name)} :${esc(s.port)}</a>`);
     if (t.session && t.session.id && !answers) acts.push(`<button data-act="open_session" data-project="${k}" data-id="${id}">${T("Открыть сессию", "Open session")}</button>`);
     acts.push(`<button class="danger" data-cancel="${id}" data-project="${k}"${d}>${T("Снять", "Cancel")}</button>`);
     const proj = many() ? `<span class="proj">${esc(p.name)}</span> ` : "";
@@ -750,7 +751,8 @@ function renderBoard(p) {
       }
       html += `<div class="cell ${edge} ${pos}"${spent ? ` data-tip="${spent}"` : ""}>${dot}</div>`;
     });
-    const pr = t.pr ? (t.pr_url ? `<a href="${esc(t.pr_url)}" target="_blank" rel="noopener">#${esc(t.pr)}</a>` : "#" + esc(t.pr)) : "—";
+    const srv = (t.serve || []).filter(s => s.alive).map(s => `<a href="${esc(s.url)}" target="_blank" rel="noopener" title="${T("Процесс задачи (aiflow serve)", "Task process (aiflow serve)")}">${esc(s.name)} :${esc(s.port)}</a>`).join(" ");
+    const pr = (t.pr ? (t.pr_url ? `<a href="${esc(t.pr_url)}" target="_blank" rel="noopener">#${esc(t.pr)}</a>` : "#" + esc(t.pr)) : "—") + (srv ? " · " + srv : "");
     const rounds = t.rounds ? `${T("раунд", "round")} ${esc(t.rounds)}/${esc(t.max_rounds)}` : (t.review_lock ? T("на ревью", "in review") : "");
     const rev = t.reviewer_session ? `<button class="link" data-act="open_reviewer" data-project="${k}" data-id="${id}" title="${T("Открыть сессию ревьюера opencode в терминале", "Open the opencode reviewer session in a terminal")}">${T("Ревьюер", "Reviewer")}</button> ` : "";
     const cancel = isClosed(t) ? (rev ? `<div class="acts-row">${rev}</div>` : "")

@@ -93,6 +93,8 @@ stateDiagram-v2
 
 Side states: `discussing` (a `kind: discuss` task), `answered` (a `kind: ask` task with an answer), `needs_human`, `cancelled`.
 
+An interactive session (`kind: session`) goes from `new` straight to `in_progress`: the worker role, agent `aiflow:session`, no planner. It takes no `concurrency` slot, and a turn that ends without a report is normal there (the session waits for you; aiflow tells you once and does not nudge it). It leaves `in_progress` the way you choose in its chat: `ready_for_review` (usual review and merge) or `done`, also with an open PR. An ordinary task with `"interactive": true` behaves the same way after `approved`.
+
 | From | To | Signal | What aiflow does |
 | --- | --- | --- | --- |
 | `new` | `planning` | free slot, every `depends_on` merged, queue not paused | start the planner, store the session id |
@@ -265,6 +267,7 @@ Trade-off: changes reach `master` before your manual check. Your acceptance happ
 | `aiflow allow-path <id> <glob>…` | Allow protected paths for a task (human only) |
 | `aiflow amend <id> <text>` / `--file F` | Amend a running task: its current session gets the amendment, also mid-work through a hook |
 | `aiflow after <id> <other>` | Start a task after another one (`<project>/<id>` for another project) |
+| `aiflow serve <id> [-- <command>]` / `--list` / `--stop` | A long-running process of a task (dev server) apart from the session: a free port for `{port}`, the URL in the panel; the service restarts it and stops it when the task is finished |
 | `aiflow model <id> [--planner M] [--worker M] [--planner-effort E] [--worker-effort E]` | Model and effort of a task; `default` — the project setting |
 | `aiflow cancel <id>… [--keep-pr]` | Cancel tasks at any stage: stop their sessions, close the PR (the branch stays) |
 | `aiflow pause [reason]` / `resume` | Pause the queue: no new sessions, running ones finish their turn |

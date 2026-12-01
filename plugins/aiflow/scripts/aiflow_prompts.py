@@ -9,7 +9,7 @@ from pathlib import Path
 
 from aiflow_core import (
     AiflowError, FINISHED, L, PLANNER_PLAN_MD, PLANNER_TALK_MD, TERMINAL, WORKER_MD, age_minutes, aiflow_home, iso,
-    read_json, run,
+    is_interactive, read_json, run,
 )
 from aiflow_store import FileLock, Store, state_dir
 
@@ -281,7 +281,9 @@ def planner_prompt(store: Store, t: dict, cfg: dict) -> str:
         f"Task file: {store.task_path(tid)}. Read it in full.\n"
         + user_message_note(t) +
         f"Base branch: {cfg['base_branch']}. Task branch: ai/{tid}.\n"
-        + deps_note(store, t) + split_note(store, t) + neighbours_note(store, tid) +
+        + deps_note(store, t) + split_note(store, t) + neighbours_note(store, tid)
+        + ("This task is interactive: the worker works on it together with the user in its session. Do not take the "
+           "route \"do it yourself\": make a plan or delegate.\n" if t.get("interactive") else "") +
         "First assess the task (section \"Task assessment\" of your instructions) and select one route:\n"
         f"- complex: read the plan rules ({PLANNER_PLAN_MD}) and make a draft PR with a plan. Then run "
         f"aiflow report {tid} --role planner --status plan_ready "
@@ -320,6 +322,9 @@ def amend_prompt(t: dict, role: str, state: str, items: list[dict], live: bool) 
                        f"If it is a new question, answer it and run aiflow report {t['id']} --role planner "
                        "--status answered --summary \"<the answer in 1-3 lines>\". If the user wants to discuss, "
                        "discuss and end your turn.")
+    if role == "worker" and state == "in_progress" and is_interactive(t):
+        return head + ("Do it as the next step of the session: tell the user what you changed and where to look, then "
+                       "end your turn and wait for the user, as in your first message.")
     if role == "planner":
         if not t.get("pr"):
             return head + ("Include this in the plan that you write now (or in the work, if you do the task yourself)."
@@ -426,7 +431,7 @@ def worker_prompt(store: Store, t: dict, cfg: dict, retry: bool = False) -> str:
         f"aiflow report {t['id']} --role worker --status ready_for_review --pr {t['pr']} --summary \"<1-2 lines>\" "
         "and end your turn. Do not start the review yourself: aiflow wakes you when it is your turn."
     )
-    return with_search_rule(base, cfg)
+    return with_search_rule(base + interactive_note(t, cfg), cfg)
 
 
 def base_fix_text(base: str, run: dict, log: str, recent: list[dict], reruns: int) -> str:
@@ -471,6 +476,48 @@ def direct_prompt(store: Store, t: dict, cfg: dict) -> str:
         "gh pr ready, and run "
         f"aiflow report {t['id']} --role worker --status ready_for_review --pr <number> --summary \"<1-2 lines>\" "
         "and end your turn. Do not start the review yourself: aiflow wakes you when it is your turn."
+    ) + interactive_note(t, cfg), cfg)
+
+
+def serve_note(t: dict, cfg: dict) -> str:
+    """Как держать dev-сервер: только через aiflow serve, никогда фоновой командой Bash."""
+    dev = str(cfg.get("dev_server") or "").strip()
+    return (f"Long-running processes (a dev server, a watcher): start them only with aiflow serve {t['id']}, never "
+            "with Bash, also not with run_in_background: aiflow stops a session that waits on a silent background "
+            "command. "
+            + (f"The project dev server: aiflow serve {t['id']} (the command from dev_server: {dev}). "
+               if dev else
+               f"The project has no dev_server setting: aiflow serve {t['id']} -- <command>, with {{port}} where "
+               "the command takes its port (vite: npm run dev -- --port {port} --strictPort). ")
+            + "It prints the URL: give it to the user. --list, --stop [--name N]; the same command again restarts "
+              "the process. aiflow restarts a process that exits and stops them all when the task is finished.\n")
+
+
+def interactive_note(t: dict, cfg: dict) -> str:
+    """Обычная задача с interactive: true — исполнитель после реализации ждёт пользователя в своей сессии."""
+    if not t.get("interactive") or t.get("kind") == "session":
+        return ""
+    return ("\nThis task is interactive, and this changes the end of the work above: the user works with you in "
+            "this session. When the implementation is ready, do not report ready_for_review yet. Commit and push, tell the user what is ready and where to "
+            "look, and end your turn. Make the changes the user asks for in the same way, one turn each. Report "
+            "ready_for_review only when the user says the work is done (or --status done --pr <number> if the user "
+            "wants the PR left open without the review and the merge). " + serve_note(t, cfg))
+
+
+def session_prompt(store: Store, t: dict, cfg: dict) -> str:
+    """Задача kind: session — интерактивная сессия. Сценарий — текст задачи, ведёт его пользователь в чате."""
+    tid, base = t["id"], cfg["base_branch"]
+    return with_search_rule((
+        f"aiflow interactive session {tid}: {t.get('title', '')}\n"
+        f"Task file: {store.task_path(tid)}. Read it in full: its text is the scenario of this session. "
+        f"Base branch: {base}. Task branch: ai/{tid}. Run git fetch origin and git branch --list ai/{tid}. If the "
+        f"branch does not exist, create it before the first edit: git switch -c ai/{tid} origin/{base}. If it exists, "
+        "this is a new attempt after a stop: git switch to it, read git log and git status, keep the work that is "
+        "there, tell the user where the work stopped and ask how to continue — do not start the scenario again.\n"
+        + deps_note(store, t).lstrip("\n") + serve_note(t, cfg) +
+        f"Worker instructions (read the sections \"Tool calls\" and \"Turn 2: review\" when you need them): {WORKER_MD}.\n"
+        "Do the first part of the scenario now. Then tell the user what is ready and where to look, and end your turn: "
+        "the user replies in this session. Finish only as your instructions say (section \"Finish\")."
     ), cfg)
 
 
@@ -517,7 +564,7 @@ def ask_prompt(store: Store, t: dict, cfg: dict) -> str:
 
 def review_prompt(t: dict, cfg: dict) -> str:
     where = (f"by the section \"Turn 2: review\" of the worker instructions ({WORKER_MD}; read it if you did not)"
-             if t.get("self_executed") else "as your instructions tell you")
+             if t.get("self_executed") or t.get("kind") == "session" else "as your instructions tell you")
     return (
         f"It is your turn for the review of PR #{t['pr']} (task {t['id']}). "
         f"git fetch origin, then git merge origin/{cfg['base_branch']} as separate commands (do not rebase and do not force-push); "
@@ -529,7 +576,8 @@ def review_prompt(t: dict, cfg: dict) -> str:
 def review_result_prompt(store: "Store", t: dict, cfg: dict, status: str) -> str:
     """Ревью запустил сам aiflow, и оно требует работы модели: исправлений, rebase, ответа человеку."""
     where = (f"by the section \"Turn 2: review\" of the worker instructions ({WORKER_MD}; read it if you did not)"
-             if t.get("self_executed") else "by the status table in your instructions (\"Turn 2: review\")")
+             if t.get("self_executed") or t.get("kind") == "session"
+             else "by the status table in your instructions (\"Turn 2: review\")")
     return (
         f"aiflow already ran the review of PR #{t['pr']} (task {t['id']}) without you: the branch was not behind "
         f"{cfg['base_branch']}. The result is the status {status}. The details are in the file "
@@ -552,6 +600,10 @@ RESUME_FINISH = {
                   "{id} --role planner (plan_ready or done), as in the first message of this session.",
     "planning": "Complete the route that you selected and report aiflow report {id} --role planner (plan_ready, "
                 "delegate, ready_for_review or done), as in the first message of this session.",
+    "interactive": "This task is interactive: if you were in the middle of a step, complete it, tell the user what "
+                   "is ready and end your turn. Report only when the user decides how to finish, as in your "
+                   "first message. Processes started with aiflow serve keep running: check them with "
+                   "aiflow serve {id} --list.",
     "in_progress": "Complete the implementation and report aiflow report {id} --role worker --status ready_for_review "
                    "(or --status done for a task without a plan and without repository changes), as in your instructions.",
     "in_review": "Continue the review cycle of PR #{pr} (aiflow review --pr {pr}) until a final status, as in your "
@@ -561,6 +613,8 @@ RESUME_FINISH = {
 
 def resume_prompt(t: dict, state: str, why: str, base: str) -> str:
     """Промпт для возобновления той же сессии после остановки. why — причина по-русски, как в панели."""
+    if state == "in_progress" and is_interactive(t):
+        state = "interactive"
     return (
         f"The work on task {t['id']} was interrupted ({why}). The base branch now is {base}: "
         "if a different one was given before, use this one. Continue from where you stopped: "

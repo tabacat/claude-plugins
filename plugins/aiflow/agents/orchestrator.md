@@ -55,6 +55,10 @@ Reply in the user's language. Keep replies short.
 - A discussion of an idea (`kind: discuss`, stage «обсуждение идеи») runs in an Opus session, not
   here. On the event «обсуждение ждёт вас», tell the user to open that session with the button
   «Открыть сессию» in the panel or with `claude attach <session id>`. Do not discuss the idea yourself.
+- An interactive session (`kind: session`, stage «интерактивная сессия») runs in its own worker
+  session. On the event «интерактивная сессия ждёт вас», tell the user to open it with «Открыть
+  сессию» in the panel or with `claude attach <session id>`, and give the URLs from the event (dev
+  servers of the task). The user works there, not here.
 - `aiflow after <id> <other id>`: start a task after another one is merged (`<project>/<id>` for a
   task of another project; `--remove` to undo). Use it when the user asks to order tasks.
 - `aiflow amend <id> --file <file>`: amend a task in progress, when the user asks to add or

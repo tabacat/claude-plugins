@@ -18,9 +18,10 @@ from aiflow_core import (
     TALK_KINDS, amendment_numbers, blocking_pauses, kept_pause_text, kept_pauses, plan_questions, queue_pauses,
     unplanned_amendments,
     TERMINAL, WHAT_TO_DO, WORKER_STAGES, after, age_minutes, ci_summary, context_choice, inbox_dirs, is_direct,
-    is_human_comment, iso, now, owner_alive, parse_iso, pid_alive, planner_choice, read_json, run, short_reason,
+    holds_no_slot, is_human_comment, is_interactive, iso, now, owner_alive, parse_iso, pid_alive, planner_choice, read_json, run, short_reason,
     aiflow_home, step_finder, visited_stations, worker_choice, write_json,
 )
+import aiflow_serve
 from aiflow_store import Store, normalize_task, sync_queue
 from aiflow_tools import Claude, GH, failed_tests
 from aiflow_usage import (collect_coordinator_usage, last_words, limit_error, pending_background, reviewer_usage,
@@ -30,7 +31,8 @@ from aiflow_prompts import (
     base_fix_text,
     RESUME_FINISH, STAGE_ROLE, amend_prompt, ask_prompt, ci_fix_prompt, dep_task, direct_prompt, discuss_prompt,
     launch_amendments, mark_delivered, merge_workflows, plan_check_prompt, planner_prompt, resume_prompt,
-    review_prompt, review_result_prompt, revise_prompt, split_dep, worker_prompt, explorer_mode, guard_mode,
+    review_prompt, review_result_prompt, revise_prompt, session_prompt, split_dep, worker_prompt, explorer_mode,
+    guard_mode,
 )
 
 
@@ -483,7 +485,8 @@ class Dispatcher:
                   key=f"human:{iso()[:16]}:{reason[:40]}")
 
     # -- launching
-    def launch(self, t: dict, role: str, prompt: str, model=None, effort=None) -> bool:
+    def launch(self, t: dict, role: str, prompt: str, model=None, effort=None, agent: str | None = None) -> bool:
+        """agent — агент плагина вместо одноимённого роли: интерактивная сессия — роль worker, агент session."""
         red = (self.q.get("pauses") or {}).get("integration_red")
         if red and role == "worker" and not t.get("base_fix"):
             # иначе исполнитель, увидев упавшие тесты базовой ветки, чинит их у себя: вторая починка того же
@@ -494,7 +497,7 @@ class Dispatcher:
         name = f"{role}: {t['id']}"
         t["launching"] = {"role": role, "name": name, "at": iso()}
         self.store.save_task(t)
-        sid, out = self.claude.launch(f"aiflow:{role}", name, prompt, model=model, effort=effort, worktree=t["id"],
+        sid, out = self.claude.launch(f"aiflow:{agent or role}", name, prompt, model=model, effort=effort, worktree=t["id"],
                                       mode=self.cfg.get("permission_mode"),
                                       window=context_choice(self.cfg, t, role))
         if not sid:
@@ -608,6 +611,15 @@ class Dispatcher:
         t["worktree_drop"].pop("next_at", None)
         self.dropping = True
         return True
+
+    def check_serves(self, t: dict) -> None:
+        """Долгие процессы задачи (aiflow serve): упавший — перезапустить, у законченной задачи — погасить.
+        Гасим до удаления рабочей копии: сервер держит её файлы."""
+        try:
+            for kind, text in aiflow_serve.check(self.store, t["id"], t.get("state") in TERMINAL):
+                self.emit(t, kind, text)
+        except (AiflowError, OSError) as e:
+            self.store.log(t["id"], {"serve_error": str(e)})
 
     def worktree_holders(self, t: dict, wt: Path) -> list[dict]:
         """Живые процессы сессий, которые сидят в рабочей копии: сессии задачи (claude --worktree запускает их
@@ -723,6 +735,7 @@ class Dispatcher:
         self.check_runners()
         self.dropping = any((t.get("worktree_drop") or {}).get("at") for t in tasks)
         for t in tasks:
+            self.check_serves(t)  # до удаления рабочей копии: сервер держит её файлы
             if t.get("state") in TERMINAL and not t.get("worktree_dropped"):
                 try:
                     if self.drop_worktree(t):
@@ -1559,7 +1572,9 @@ class Dispatcher:
             if rep.get("status") == "started":
                 self.early_pr(t, rep)  # исполнитель задачи без плана открыл черновой PR и работает дальше
                 return
-            if rep.get("status") == "done" and not t.get("pr"):
+            if rep.get("status") == "done" and (not t.get("pr") or is_interactive(t)):
+                if rep.get("pr") and is_interactive(t):
+                    t["pr"] = int(rep["pr"])  # интерактивная сессия оставила PR пользователю: без ревью и мержа
                 self.set_state(t, "done", rep.get("summary") or L("выполнено", "done"))
                 self.emit(t, "done", L(f"{t['id']}: выполнено — {rep.get('summary') or 'без изменений в репозитории'}",
                                        f"{t['id']}: done — {rep.get('summary') or 'no changes in the repository'}"),
@@ -1587,6 +1602,15 @@ class Dispatcher:
         if st in ("failed", "stopped"):
             if not self.check_limit(e, t):
                 self.lost(t, role, t.get("state", "in_progress"), L(f"сессия {st}", f"session {st}"), dead_reason)
+        elif st == "done" and t.get("state") == "in_progress" and is_interactive(t):
+            # конец хода интерактивной сессии — её обычное состояние: она ждёт пользователя. Сказать об этом
+            # один раз на сессию: дальше пользователь в ней и так работает
+            if not self.stopped_by_limit(t, role, e):
+                srv = [s["url"] for s in aiflow_serve.view(self.store, t["id"]) if s["alive"]]
+                self.emit(t, "needs_input", L(f"{t['id']}: интерактивная сессия ждёт вас — откройте её (панель или "
+                                              f"claude attach {e['id']})", f"{t['id']}: the interactive session needs "
+                                              f"you — open it (panel or claude attach {e['id']})")
+                          + (" · " + ", ".join(srv) if srv else ""), key=f"interactive:{e['id']}")
         elif st == "blocked":
             self.blocked(t, role, e)
         elif st == "done" and age_minutes(t.get("state_at")) > 2 and t.get("state") == "in_progress":
@@ -1977,17 +2001,22 @@ class Dispatcher:
         """Исполнитель для задачи без плана: сразу делает её по тексту и указаниям планировщика."""
         retry = bool(t.pop("retry_pending", False))
         model, effort = worker_choice(self.cfg, t)
-        prompt = direct_prompt(self.store, t, self.cfg) + launch_amendments(t)
+        session = t.get("kind") == "session"
+        prompt = (session_prompt if session else direct_prompt)(self.store, t, self.cfg) + launch_amendments(t)
         t.setdefault("comments_seen_at", iso())
         t.setdefault("comments_floor", iso())
-        if t.get("pr"):
+        if t.get("pr") and is_interactive(t):
+            prompt += (f"\nThe task already has PR #{t['pr']} from the branch ai/{t['id']}: work in this branch "
+                       f"(git fetch origin; git switch ai/{t['id']}) and do not open a new PR. Use --pr {t['pr']} in "
+                       "the report when the user decides how to finish.")
+        elif t.get("pr"):
             prompt += (f"\nThe task already has PR #{t['pr']} from the branch ai/{t['id']}: work in this branch "
                        f"(git fetch origin; git switch ai/{t['id']}). Do not open a new PR. Complete the work and "
                        f"report ready_for_review with --pr {t['pr']}.")
         if retry:
             prompt += ("\nThis is a new attempt after a stop. The last report: "
                        + json.dumps(self.store.report(t["id"]) or {}, ensure_ascii=False))
-        if not self.launch(t, "worker", prompt, model=model, effort=effort):
+        if not self.launch(t, "worker", prompt, model=model, effort=effort, agent="session" if session else None):
             if retry:
                 t["retry_pending"] = True
             return False
@@ -2023,9 +2052,10 @@ class Dispatcher:
         ревьюить сейчас; None — всех."""
         by_id = {t["id"]: t for t in tasks}
         conc = int(self.cfg["concurrency"])
-        active = sum(1 for t in tasks if t.get("state") in IMPLEMENTING or t.get("launching"))
+        # интерактивная задача ждёт человека, а не модель: слот concurrency не держит
+        active = sum(1 for t in tasks if (t.get("state") in IMPLEMENTING or t.get("launching")) and not holds_no_slot(t))
         for t in tasks:
-            if active >= conc and t.get("kind") not in TALK_KINDS:
+            if active >= conc and t.get("kind") not in TALK_KINDS and not holds_no_slot(t):
                 continue
             if t.get("launching"):
                 continue
@@ -2044,7 +2074,7 @@ class Dispatcher:
                 self.store.save_task(t)
                 continue
             if st == "new" and self.deps_ok(t, by_id) and is_direct(t):
-                if self.start_direct(t):
+                if self.start_direct(t) and not holds_no_slot(t):
                     active += 1
                 self.store.save_task(t)
             elif st == "new" and self.deps_ok(t, by_id):
@@ -2060,7 +2090,7 @@ class Dispatcher:
             elif st == "approved" and not self.deps_ok(t, by_id):
                 pass  # зависимость добавили после плана (задача в соседнем проекте): исполнитель ждёт её
             elif st == "approved" and is_direct(t):
-                if self.start_direct(t):
+                if self.start_direct(t) and not holds_no_slot(t):
                     active += 1
                 self.store.save_task(t)
             elif st == "approved":
@@ -2072,7 +2102,7 @@ class Dispatcher:
                 if ok:
                     mark_delivered(t, "launch")
                     self.set_state(t, "in_progress")
-                    active += 1
+                    active += 0 if holds_no_slot(t) else 1
                 elif retry:
                     t["retry_pending"] = True
                 self.store.save_task(t)
@@ -2272,7 +2302,7 @@ class Dispatcher:
 
     def check_batch_done(self, tasks: list[dict]) -> None:
         live = [t for t in tasks if t.get("state") not in TERMINAL and t.get("state") not in ("needs_human", "answered")
-                and t.get("kind") not in TALK_KINDS]
+                and t.get("kind") not in TALK_KINDS + ("session",)]
         merged_unannounced = [t for t in tasks if t.get("state") in FINISHED and not t.get("batch_announced")]
         if not live and merged_unannounced:
             for t in merged_unannounced:

@@ -155,6 +155,9 @@ def step_finder(t: dict):
 
 SIDE_STATES = ["needs_human", "cancelled", "discussing", "answered", "approved"]
 TALK_KINDS = ("discuss", "ask")  # разговор в сессии планировщика: PR только по договорённости
+# kind: session — интерактивная сессия: исполнитель (агент aiflow:session) сразу, без планировщика; сценарий — текст
+# задачи, ведёт его пользователь в чате сессии
+KINDS = ("task",) + TALK_KINDS + ("session",)
 IMPLEMENTING = {"planning", "in_progress"}
 TERMINAL = {"merged", "done", "cancelled"}
 FINISHED = {"merged", "done"}  # задача выполнена: зависимые могут стартовать
@@ -519,6 +522,18 @@ def unknown_model_note(model: str, known: list[str]) -> str:
              + " Fix the reviewer model in the panel (Settings) or reviewer_model in .aiflow/config.json")
 
 
+def is_interactive(t: dict) -> bool:
+    """Исполнитель работает вместе с пользователем в своей сессии: закончив ход, он ждёт человека, а не
+    отчёта от очереди. Слот concurrency такая задача не держит."""
+    return bool(t.get("interactive")) or t.get("kind") == "session"
+
+
+def holds_no_slot(t: dict) -> bool:
+    """Задача ждёт человека, а не модель, и слот concurrency не держит: интерактивная сессия всегда, обычная
+    interactive-задача — только у исполнителя (её планировщик работает как обычно)."""
+    return t.get("kind") == "session" or (bool(t.get("interactive")) and t.get("state") in ("approved", "in_progress"))
+
+
 def is_direct(t: dict) -> bool:
     """Задача без плана: исполнитель делает её сразу (поручил планировщик или trivial вручную)."""
     return bool(t.get("direct")) or t.get("complexity") == "trivial"
@@ -554,6 +569,9 @@ DEFAULT_CONFIG = {
     "ask_model": "sonnet",  # вопрос о коде (задача kind: ask)
     "ask_effort": "medium",
     "answered_ttl_hours": 24,  # вопрос с ответом без продолжения закрывается сам
+    # Команда dev-сервера проекта для aiflow serve без команды; {port} заменяется свободным портом. Например
+    # "npm run dev -- --port {port} --strictPort". Пусто — команду называет сессия
+    "dev_server": "",
     # Рабочая копия законченной задачи (.claude/worktrees/<id>: сборка, node_modules — гигабайты) удаляется через
     # столько часов после конца задачи: смержена, выполнена или снята. Ветка ai/<id> остаётся; незакоммиченное
     # уходит в git stash. Разговор сессии остаётся и после. Меньше 0 — не удалять

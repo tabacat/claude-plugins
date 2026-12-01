@@ -9,7 +9,7 @@ import uuid
 from pathlib import Path
 
 from aiflow_core import (
-    AiflowError, COMPLEXITIES, DEFAULT_CONFIG, MODEL_FIELDS, REVIEW_PAUSES, TALK_KINDS, TASK_ID_RE, TERMINAL,
+    AiflowError, COMPLEXITIES, DEFAULT_CONFIG, KINDS, MODEL_FIELDS, REVIEW_PAUSES, TALK_KINDS, TASK_ID_RE, TERMINAL,
     L, check_model_field, iso,
     owner_alive, read_json, write_json,
 )
@@ -347,8 +347,8 @@ def normalize_task(raw: dict) -> dict:
         raise AiflowError(L(f"некорректный id задачи: {tid!r} (латиница, цифры, дефисы)",
                             f"invalid task id: {tid!r} (Latin letters, digits, hyphens)"))
     kind = raw.get("kind") or "task"
-    if kind not in ("task",) + TALK_KINDS:
-        raise AiflowError(L(f"{tid}: kind должен быть task, discuss или ask", f"{tid}: kind must be task, discuss or ask"))
+    if kind not in KINDS:
+        raise AiflowError(L(f"{tid}: kind должен быть одним из {', '.join(KINDS)}", f"{tid}: kind must be one of {', '.join(KINDS)}"))
     cx = raw.get("complexity") or None  # обычно не задаётся: оценивает планировщик
     if cx is not None and cx not in COMPLEXITIES:
         raise AiflowError(L(f"{tid}: complexity должен быть одним из {', '.join(COMPLEXITIES)}",
@@ -368,9 +368,13 @@ def normalize_task(raw: dict) -> dict:
     # base_fix — задача чинит красную базовую ветку: пользователь поставил её сам, и очередь не ставит свою
     # fix-base-<sha> вдобавок, а красная ветка не держит её ревью и мерж
     fixes_base = {"base_fix": True} if raw.get("base_fix") is True and kind == "task" else {}
+    # интерактивная сессия идёт сразу к исполнителю (без плана); interactive у обычной задачи — исполнитель после
+    # реализации ждёт пользователя в своей сессии, а не уходит на ревью сам
+    live = {"direct": True, "interactive": True} if kind == "session" else (
+        {"interactive": True} if raw.get("interactive") is True and kind == "task" else {})
     return {
         "id": tid, "title": str(raw.get("title") or tid).strip(), "text": text, "complexity": cx, "kind": kind,
-        "items": items, **fixes_base,
+        "items": items, **fixes_base, **live,
         "depends_on": [str(d) for d in raw.get("depends_on") or []],
         "ui": raw.get("ui") or None,
         **models,
