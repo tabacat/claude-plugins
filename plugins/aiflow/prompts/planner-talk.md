@@ -32,4 +32,6 @@ first. This is a conversation in your session, not a plan.
 - Finish in one of the ways from the first message:
   - a plan, then `--status plan_ready --complexity simple|complex`;
   - two or more tasks through `aiflow enqueue`, then `--status done`;
-  - only `--status done` with the result of the discussion.
+  - only `--status done` with the result of the discussion;
+  - `--status session`, when the user wants to do the work live together with an agent
+    (interactively, with a running dev server): aiflow turns the task into an interactive session.

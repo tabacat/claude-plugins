@@ -291,6 +291,11 @@ def planner_prompt(store: Store, t: dict, cfg: dict) -> str:
         "--details-file <notes for the worker, in $CLAUDE_JOB_DIR/tmp/>"
         + ("" if str(cfg.get("plan_check") or "off").lower() != "off" else
            " (this project has no plan check: the plan goes to the user for approval at once)") + ";\n"
+        "- the user wants to do the work live together with an agent (interactively, with a running dev server, "
+        f"\"I will dictate the edits\"): this is not your route. Run aiflow report {tid} --role planner --status session "
+        "--summary \"<one line>\" (--details-file <what you already found: files, commands>, optional) and end your "
+        "turn: aiflow starts an interactive session (agent aiflow:session) in this task worktree, and the user works "
+        "there.\n"
         f"- simple, delegate to the worker: aiflow report {tid} --role planner --status delegate "
         "--complexity trivial|simple --summary \"<one line>\" "
         "--details-file <instructions for the worker, in $CLAUDE_JOB_DIR/tmp/>;\n"
@@ -514,7 +519,9 @@ def session_prompt(store: Store, t: dict, cfg: dict) -> str:
         f"branch does not exist, create it before the first edit: git switch -c ai/{tid} origin/{base}. If it exists, "
         "this is a new attempt after a stop: git switch to it, read git log and git status, keep the work that is "
         "there, tell the user where the work stopped and ask how to continue — do not start the scenario again.\n"
-        + deps_note(store, t).lstrip("\n") + serve_note(t, cfg) +
+        + deps_note(store, t).lstrip("\n") + serve_note(t, cfg)
+        + (f"The planner looked at the task first and sent it here. Its notes:\n\n{t['brief'].strip()}\n\n"
+           if str(t.get("brief") or "").strip() else "") +
         f"Worker instructions (read the sections \"Tool calls\" and \"Turn 2: review\" when you need them): {WORKER_MD}.\n"
         "Do the first part of the scenario now. Then tell the user what is ready and where to look, and end your turn: "
         "the user replies in this session. Finish only as your instructions say (section \"Finish\")."
@@ -540,7 +547,12 @@ def discuss_prompt(store: Store, t: dict, cfg: dict) -> str:
         "--summary \"<one line>\";\n"
         "- two or more independent tasks: put them into the queue with one aiflow enqueue command (the format is in "
         f"/aiflow:intake) and run aiflow report {tid} --role planner --status done --summary \"queued: <id>…\";\n"
-        f"- nothing to do: aiflow report {tid} --role planner --status done --summary \"<result of the discussion>\"."
+        f"- nothing to do: aiflow report {tid} --role planner --status done --summary \"<result of the discussion>\";\n"
+        "- the user wants to do the work live together with an agent (interactively, with a running dev server, "
+        f"\"I will dictate the edits\"): this is not your route. Run aiflow report {tid} --role planner --status session "
+        "--summary \"<one line>\" (--details-file <what you already found: files, commands>, optional) and end your "
+        "turn: aiflow starts an interactive session (agent aiflow:session) in this task worktree, and the user works "
+        "there."
     ), cfg)
 
 

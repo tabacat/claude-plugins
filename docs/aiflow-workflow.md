@@ -93,7 +93,7 @@ stateDiagram-v2
 
 Side states: `discussing` (a `kind: discuss` task), `answered` (a `kind: ask` task with an answer), `needs_human`, `cancelled`.
 
-An interactive session (`kind: session`) goes from `new` straight to `in_progress`: the worker role, agent `aiflow:session`, no planner. It takes no `concurrency` slot, and a turn that ends without a report is normal there (the session waits for you; aiflow tells you once and does not nudge it). It leaves `in_progress` the way you choose in its chat: `ready_for_review` (usual review and merge) or `done`, also with an open PR. An ordinary task with `"interactive": true` behaves the same way after `approved`.
+An interactive session (`kind: session`) goes from `new` straight to `in_progress`: the worker role, agent `aiflow:session`, no planner. It takes no `concurrency` slot, and a turn that ends without a report is normal there (the session waits for you; aiflow tells you once and does not nudge it). It leaves `in_progress` the way you choose in its chat: `ready_for_review` (usual review and merge) or `done`, also with an open PR. An ordinary task with `"interactive": true` behaves the same way after `approved`. A planner, question or discussion session that sees such work reports `--status session`: the task becomes `kind: session`, the planner stops, and the model named for it goes to the worker.
 
 | From | To | Signal | What aiflow does |
 | --- | --- | --- | --- |

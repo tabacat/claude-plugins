@@ -111,6 +111,38 @@ class InteractiveSession(ProjectCase):
         self.assertIn("git branch --list ai/live", prompt)
         self.assertIn("do not start the scenario again", prompt)
 
+    def test_discussion_moves_to_a_session_with_the_named_model(self):
+        self.add("ui", kind="discuss", planner_model="opus")
+        self.tick()
+        planner = self.sid("ui", "planner")
+        self.report("ui", "planner", "session", summary="нужна живая правка UI", details="фронт: npm run dev")
+        self.claude.finish_turn(planner)
+        events = self.tick()
+        t = self.task("ui")
+        self.assertEqual((t["kind"], t["state"], t["worker_model"]), ("session", "in_progress", "opus"))
+        self.assertIn(planner, self.claude.stopped)
+        run = self.claude.launched[-1]
+        self.assertEqual(run["agent"], "aiflow:session")
+        self.assertEqual(run["model"], "opus")
+        self.assertIn("npm run dev", run["prompt"])
+        self.assertIn("session", self.kinds(events))
+
+    def test_planner_moves_a_task_to_a_session(self):
+        self.add("ui")
+        self.tick()
+        self.report("ui", "planner", "session")
+        self.claude.finish_turn(self.sid("ui", "planner"))
+        self.tick()
+        self.assertEqual(self.task("ui")["kind"], "session")
+        self.assertEqual(self.claude.launched[-1]["agent"], "aiflow:session")
+        self.assertIn("--status session", self.claude.launched[0]["prompt"])
+
+    def test_prompt_hook_drops_service_blocks(self):
+        import prompt_hook
+        text = ("Подними опуса, правки UI\n\n<task-notification>\n<summary>Monitor event</summary>\n"
+                "</task-notification>")
+        self.assertEqual(prompt_hook.SERVICE_RE.sub("", text).strip(), "Подними опуса, правки UI")
+
     def test_kind_is_checked(self):
         with self.assertRaisesRegex(aiflow.AiflowError, "kind"):
             aiflow.normalize_task({"id": "a", "text": "t", "kind": "live"})

@@ -1115,10 +1115,32 @@ class Dispatcher:
                   key=f"amend_delivered:{pending[-1]['n']}")
         return True
 
+    def to_session(self, t: dict, rep: dict) -> None:
+        """Планировщик (или сессия вопроса, обсуждения) решил, что это работа вместе с пользователем вживую:
+        задача становится интерактивной сессией. Модель, названная для планировщика, переходит исполнителю —
+        пользователь называл её для этой работы. Планировщик останавливается: дальше говорят в сессии исполнителя."""
+        t.update(kind="session", direct=True, interactive=True)
+        for role_field in ("model", "effort"):
+            if not t.get(f"worker_{role_field}") and t.get(f"planner_{role_field}"):
+                t[f"worker_{role_field}"] = t[f"planner_{role_field}"]
+        notes = "\n\n".join(x for x in (rep.get("summary"), rep.get("details")) if str(x or "").strip())
+        if notes:
+            t["brief"] = notes
+        for k in ("route", "route_note", "answer", "revising"):
+            t.pop(k, None)
+        e = self.cur(t, "planner")
+        if e and self.sstate(e) in ("working", "done", "blocked") and self.claude.stop(e["id"]):
+            self.sessions.get(e["id"], {})["state"] = "stopped"
+        self.set_state(t, "new", L("в интерактивную сессию", "to an interactive session"))
+        self.emit(t, "session", L(f"{t['id']}: переведена в интерактивную сессию — она скоро начнётся",
+                                  f"{t['id']}: moved to an interactive session — it starts shortly"), key=f"to_session:{rep['rid']}")
+
     def adv_discussing(self, t: dict) -> None:
         rep = self.new_report(t, "planner")
         if rep:
             st = rep.get("status")
+            if st == "session":
+                return self.to_session(t, rep)
             if st == "plan_ready" and rep.get("pr"):
                 if not self.verify_pr(t, "planner", rep, plan=True):
                     return
@@ -1199,6 +1221,8 @@ class Dispatcher:
         rep = self.new_report(t, "planner")
         if rep:
             st = rep.get("status")
+            if st == "session" and not t.get("pr"):
+                return self.to_session(t, rep)
             if st == "self_execute":
                 # планировщик оценил задачу как простую и делает её сам: это уже не планирование, а работа.
                 # Стадия та же (итог придёт отчётом ready_for_review или done), но панель показывает её как реализацию.

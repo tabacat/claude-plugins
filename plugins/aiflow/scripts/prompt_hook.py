@@ -17,6 +17,8 @@ from pathlib import Path
 
 KEEP = 20  # сообщений одной сессии с прошлой поставленной задачи, не больше
 INTAKE_RE = re.compile(r"\A\s*/(?:aiflow:)?intake\b\s*", re.I)
+# Claude Code дописывает к сообщению служебные блоки (событие монитора, напоминание): это не слова пользователя
+SERVICE_RE = re.compile(r"<(task-notification|system-reminder)>.*?</\1>\s*", re.S)
 
 
 def state_dir(cwd: Path) -> Path | None:
@@ -53,7 +55,7 @@ def main() -> int:
     intake = INTAKE_RE.match(prompt)
     if not intake and not coordinator(d, sid):
         return 0
-    text = prompt[intake.end():] if intake else prompt
+    text = SERVICE_RE.sub("", prompt[intake.end():] if intake else prompt)
     if not text.strip():
         return 0
     path = d / "user_prompts" / f"{sid}.json"

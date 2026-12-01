@@ -21,14 +21,11 @@ its own part.
 
 1. Run `aiflow doctor --quick`. If it prints lines with ✗, show them and stop.
    Then decide what kind of request this is:
-   - **Discussion.** The user asks to discuss, not to do ("let us discuss how to …", "I have an
-     idea, let us talk"). Create one task with `"kind": "discuss"`. Ask no questions, do not split
-     it, and give the user's full text. An Opus session starts for the conversation. A PR comes
-     only when they agree. Tell the user that the discussion session is starting and that they
-     can open it with the button «Открыть сессию» in the panel when it writes its first thoughts.
-     Example: `{"id": "search-design", "title": "Discuss search", "kind": "discuss", "text": "…"}`.
    - **Interactive session.** The user wants to work on it together, live, in the chat ("interactively",
-     "live", "I will dictate the edits", "bring up the dev server and I will tell you what to change").
+     "in interactive mode", "live", "I will dictate the edits", "with the frontend running", "bring up the
+     dev server and I will tell you what to change"; in Russian: «в интерактивном режиме», «интерактивно»,
+     «вживую», «с поднятым фронтом», «буду говорить правки»). It is work, not a discussion: never
+     `discuss` for it, also when the message names a model ("подними опуса").
      Create one task with `"kind": "session"` and the user's full text: it is the scenario of the
      session. There is no planner and no plan: a worker session (agent `aiflow:session`) starts at
      once in the task worktree and does what the text says; dev servers it starts through
@@ -38,6 +35,12 @@ its own part.
      Example: `{"id": "ui-live", "title": "Live UI edits", "kind": "session", "worker_model": "sonnet", "text": "…"}`.
      An ordinary task where the user wants to check the result with the worker before the review
      ("show it to me before the PR goes to review") stays `kind: task` with `"interactive": true`.
+   - **Discussion.** The user asks to discuss, not to do ("let us discuss how to …", "I have an
+     idea, let us talk"). Create one task with `"kind": "discuss"`. Ask no questions, do not split
+     it, and give the user's full text. An Opus session starts for the conversation. A PR comes
+     only when they agree. Tell the user that the discussion session is starting and that they
+     can open it with the button «Открыть сессию» in the panel when it writes its first thoughts.
+     Example: `{"id": "search-design", "title": "Discuss search", "kind": "discuss", "text": "…"}`.
    - **Question.** The user asks about the code and does not ask to do something ("where is …",
      "how does … work", "why …"). Create a task with `"kind": "ask"`. A planner session answers,
      and the answer comes as an event. There is no plan until the user asks for a change.

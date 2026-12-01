@@ -1576,7 +1576,7 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument("id")
     r.add_argument("--role", required=True, choices=["planner", "worker"])
     r.add_argument("--status", required=True,
-                   choices=["plan_ready", "delegate", "self_execute", "started", "answered", "ready_for_review", "done", "approved", "limit_reached", "error", "blocked"])
+                   choices=["plan_ready", "delegate", "self_execute", "started", "answered", "session", "ready_for_review", "done", "approved", "limit_reached", "error", "blocked"])
     r.add_argument("--pr", type=int)
     r.add_argument("--complexity", choices=["trivial", "simple", "complex"],
                    help=L("оценка реализации (планировщик): trivial — только с delegate", "implementation estimate (planner): trivial only with delegate"))
