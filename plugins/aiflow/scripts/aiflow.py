@@ -73,7 +73,9 @@ ORCHESTRATOR_NAME = "aiflow"
 
 
 # Меняется вместе с правилами координатора (agents/orchestrator.md, приветствие): сессия, запущенная
-# по прежним правилам, заменяется новой при следующем «Дать задачу».
+# по прежним правилам, заменяется новой при следующем «Дать задачу». Так же заменяется чат прежней версии
+# плагина: Claude Code берёт плагин (агента, навыки) один раз при запуске процесса, и обновление до уже
+# открытого чата не доходит — он неделями принимал задачи по правилам intake, с которыми стартовал.
 ORCHESTRATOR_REV = 3
 
 
@@ -103,7 +105,7 @@ def open_orchestrator(store: "Store", claude=None) -> tuple[str, bool]:
     mark = read_json(mark_path, {}) or {}
     mine = next((sid for sid, s in sessions.items() if mark.get("session_id") and s.get("sessionId") == mark["session_id"]
                  and s.get("state") != "stopped"), None)
-    if mine and mark.get("rev") == ORCHESTRATOR_REV:
+    if mine and mark.get("rev") == ORCHESTRATOR_REV and mark.get("version") == VERSION:
         track_coordinator(store, mark["session_id"], mine)
         return mine, False
     root = str(store.root).replace("\\", "/").rstrip("/").lower()
@@ -119,7 +121,8 @@ def open_orchestrator(store: "Store", claude=None) -> tuple[str, bool]:
     if not sid:
         raise AiflowError(L("не удалось запустить сессию координатора: ", "could not start the coordinator session: ") + out[-200:])
     session_id = (claude.agents().get(sid) or {}).get("sessionId")
-    write_json(mark_path, {"sid": sid, "session_id": session_id, "rev": ORCHESTRATOR_REV, "at": iso()})
+    write_json(mark_path, {"sid": sid, "session_id": session_id, "rev": ORCHESTRATOR_REV, "version": VERSION,
+                           "at": iso()})
     track_coordinator(store, session_id, sid)
     return sid, True
 

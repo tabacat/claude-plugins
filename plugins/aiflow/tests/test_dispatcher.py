@@ -1941,6 +1941,16 @@ class Coordinator(ProjectCase):
         self.assertNotEqual(new, sid)
         self.assertEqual(self.claude.sessions[sid]["state"], "stopped")
 
+    def test_chat_of_an_older_plugin_is_started_anew(self):
+        sid, _ = aiflow.open_orchestrator(self.store, self.claude)
+        self.claude.finish_turn(sid)
+        mark = aiflow.read_json(self.root / ".aiflow" / "orchestrator_chat.json", {})
+        self.assertEqual(mark["version"], aiflow.VERSION)
+        aiflow.write_json(self.root / ".aiflow" / "orchestrator_chat.json", {**mark, "version": "0.2.118"})
+        new, started = aiflow.open_orchestrator(self.store, self.claude)
+        self.assertTrue(started)
+        self.assertEqual(self.claude.sessions[sid]["state"], "stopped")
+
     def test_stopped_chat_is_started_anew(self):
         sid, _ = aiflow.open_orchestrator(self.store, self.claude)
         self.claude.stop(sid)
