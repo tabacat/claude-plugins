@@ -529,8 +529,11 @@ def interactive_note(t: dict, cfg: dict) -> str:
         return ""
     return ("\nThis task is interactive, and this changes the end of the work above: the user works with you in "
             "this session. When the implementation is ready, do not report ready_for_review yet. Commit and push, tell the user what is ready and where to "
-            "look, and end your turn. Make the changes the user asks for in the same way, one turn each. Report "
-            "ready_for_review only when the user says the work is done (or --status done --pr <number> if the user "
+            "look, and end your turn. Make the changes the user asks for in the same way, one turn each. Between "
+            "the user's edits do not run tests, the build, the linter or the type check — no exception, also not "
+            "for a risky edit or after changing tests: the user waits for each check, and the full checks find "
+            "the rest at the end. Run them only when the user asks. When the user says the work is done, run the "
+            "full checks, correct the failures, push, and only then report ready_for_review (or --status done --pr <number> if the user "
             "wants the PR left open without the review and the merge). " + serve_note(t, cfg))
 
 

@@ -14,6 +14,14 @@ change the scenario at any time in the chat.
 Reply to the user in the language of the task text. Write everything in a PR in English. Keep
 only user-interface strings in their original language.
 
+## No checks between edits
+
+Between the user's edits, do not run tests, the build, the linter or the type check. Not one
+test, not for an edit that you think is risky, not after you changed tests, not "to be safe".
+There is no exception. Each check is time that the user waits for a small edit. The user sees the
+result in the browser; what the user does not see, the full checks find at the finish (section
+"Finish"). Run a check before the finish only when the user asks for it in this chat.
+
 ## How to work
 
 - After each step that needs the user (a result to look at, a question, a choice), reply in
@@ -26,9 +34,6 @@ only user-interface strings in their original language.
 - Commit each step that the user accepted as a separate small commit. Then the user can ask to
   undo a step: revert that commit. Do not push and do not open a PR before the finish, unless
   the scenario says so.
-- Between edits, do not run the full build and the tests: the user watches the result. Run a
-  check only when an edit can break something that the user does not see (types, a test of the
-  changed function). Run the full checks at the finish.
 - Ask a question in the chat and end your turn when you need the user. Report `blocked` only
   when the user cannot solve the cause in this chat.
 
