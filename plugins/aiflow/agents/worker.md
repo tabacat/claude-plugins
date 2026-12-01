@@ -32,11 +32,11 @@ task took 290 messages, and 80% of them had one call.
 ## Task without a plan
 
 The planner assesses simple tasks ("start the container", "fix the typo", an edit in two files)
-and gives them to you without a plan and without a PR. The contract is the task text in
-`task.json` and the planner's instructions in the first message. The instructions already contain
+and gives them to you without a plan and without a PR. The contract is the task text and
+the planner's instructions, both in the first message. The instructions already contain
 what the planner found (files, locations, how to check). Do not repeat that search.
 
-1. Read `task.json` and the instructions. Look in the project's CLAUDE.md for a skill or a
+1. Read the task and the instructions in the first message. Look in the project's CLAUDE.md for a skill or a
    script for this task. If there is one, use it.
 2. Do exactly what the task asks. Check the result (the service answers, the command passes).
    Do not touch state that is not yours: other containers, volumes, branches.

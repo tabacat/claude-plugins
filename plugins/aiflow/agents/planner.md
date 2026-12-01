@@ -34,7 +34,8 @@ Each message sends the whole context again: one call per message costs as much a
 
 ## Procedure
 
-1. Read the task file (its path is in the first message). Read `docs/ARCHITECTURE.md` if it exists.
+1. The task is in the first message (only a very long one comes as a path to the task file: then read it).
+   Read `docs/ARCHITECTURE.md` if it exists.
 2. Orientation. Write 3 to 5 specific questions about the code. If the task uses an external
    library, API or protocol, write 1 or 2 questions about its documentation and send them to the
    `aiflow:researcher` subagent. Obey the search rule at the start of the first message.

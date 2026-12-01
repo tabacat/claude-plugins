@@ -11,6 +11,7 @@ from types import SimpleNamespace
 
 from helpers import ProjectCase, aiflow
 
+import aiflow_prompts
 import aiflow_serve
 import aiflow_view
 
@@ -142,6 +143,26 @@ class InteractiveSession(ProjectCase):
         text = ("Подними опуса, правки UI\n\n<task-notification>\n<summary>Monitor event</summary>\n"
                 "</task-notification>")
         self.assertEqual(prompt_hook.SERVICE_RE.sub("", text).strip(), "Подними опуса, правки UI")
+
+    def test_the_task_text_is_in_the_first_message(self):
+        t = self.add("ui", kind="session")
+        t["user_message"] = "подними опуса, правки UI"
+        self.store.save_task(t)
+        self.tick()
+        prompt = self.claude.launched[-1]["prompt"]
+        self.assertIn("сделать ui", prompt)
+        self.assertIn("подними опуса, правки UI", prompt)
+        self.assertNotIn("task.json", prompt)
+        t["user_message"] = "сделать ui\n<task-notification>\n<summary>Monitor</summary>\n</task-notification>"
+        self.assertNotIn("user_message", aiflow.task_text(self.store, t))  # служебное убрано, остальное есть в тексте
+        self.assertLess(prompt.index(aiflow.TASK_END), prompt.index("How to search the code"))
+
+    def test_a_very_long_task_goes_as_a_file(self):
+        t = self.add("big")
+        t["text"] = "x" * (aiflow_prompts.TASK_INLINE_MAX + 1)
+        out = aiflow.task_text(self.store, t)
+        self.assertIn("task.json", out)
+        self.assertNotIn("xxxx", out)
 
     def test_kind_is_checked(self):
         with self.assertRaisesRegex(aiflow.AiflowError, "kind"):

@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 from pathlib import Path
 
 from aiflow_core import (
@@ -59,13 +60,38 @@ def search_rule(cfg: dict) -> str:
                           "it through ToolSearch)." + guard_note(cfg))
 
 
+TASK_INLINE_MAX = 12000  # символов: длиннее — путь к файлу; промпт идёт аргументом claude, а в Windows строка ≤ 32k
+TASK_END = "(end of the task)"
+
+
+def task_text(store: Store, t: dict) -> str:
+    """Задача прямо в первом сообщении: текст, сообщения пользователя, дизайн. Раньше сессия получала путь к
+    task.json и читала его отдельным вызовом, а в файле на каждое нужное поле — килобайты служебного (история
+    переходов, сессии, расход, отметки уведомлений), и всё это потом пересылалось с каждым её запросом. Слишком
+    длинная задача — по-прежнему файлом."""
+    parts = [f"Task text:\n{str(t.get('text') or '').strip()}"]
+    said = re.sub(r"<(task-notification|system-reminder)>.*?</\1>\s*", "", str(t.get("user_message") or ""),
+                  flags=re.S).strip()  # служебные блоки Claude Code — не слова пользователя (задачи до 0.2.165)
+    if said and said not in str(t.get("text") or ""):
+        parts.append(f"user_message (the user's own messages, as written):\n{said}")
+    if t.get("ui"):
+        parts.append(f"ui (the design for the interface): {t['ui']}")
+    body = "\n\n".join(parts)
+    if len(body) > TASK_INLINE_MAX:
+        return (f"Task file: {store.task_path(t['id'])}. The task is too long for this message: read its fields "
+                "text, user_message and ui.\n")
+    return f"{body}\n{TASK_END}\n"
+
+
 def with_search_rule(prompt: str, cfg: dict) -> str:
-    """Вставить правило поиска сразу после строки с файлом задачи: до описания путей и отчётов.
+    """Вставить правило поиска сразу после задачи: до описания путей и отчётов.
     В конце длинного сообщения его не замечали — сессия начинала искать раньше, чем дочитывала."""
     rule = search_rule(cfg)
     if not rule:
         return prompt
-    at = prompt.find("Task file")
+    at = prompt.find(TASK_END)
+    if at == -1:
+        at = prompt.find("Task file")
     end = prompt.find("\n", at) if at != -1 else -1
     if end == -1:
         return rule + "\n" + prompt
@@ -278,8 +304,7 @@ def planner_prompt(store: Store, t: dict, cfg: dict) -> str:
     tid = t["id"]
     return with_search_rule((
         f"aiflow task {tid}: {t.get('title', '')}\n"
-        f"Task file: {store.task_path(tid)}. Read it in full.\n"
-        + user_message_note(t) +
+        + task_text(store, t) + user_message_note(t) +
         f"Base branch: {cfg['base_branch']}. Task branch: ai/{tid}.\n"
         + deps_note(store, t) + split_note(store, t) + neighbours_note(store, tid)
         + ("This task is interactive: the worker works on it together with the user in its session. Do not take the "
@@ -471,8 +496,8 @@ def direct_prompt(store: Store, t: dict, cfg: dict) -> str:
             if brief else "")
     return with_search_rule((
         f"aiflow task {t['id']}: {t.get('title', '')}\n"
-        f"Task file: {store.task_path(t['id'])}. Read it in full. There is no plan: "
-        "do the task now by the section \"Task without a plan\" of your instructions.\n" + head +
+        + task_text(store, t) + user_message_note(t) +
+        "There is no plan: do the task now by the section \"Task without a plan\" of your instructions.\n" + head +
         f"Base branch: {cfg['base_branch']}. Task branch, if the repository must change: ai/{t['id']}.\n"
         f"If the repository does not have to change, when the work is done run: aiflow report {t['id']} --role worker "
         "--status done --summary \"<what was done and how it was checked>\" and end your turn.\n"
@@ -514,7 +539,8 @@ def session_prompt(store: Store, t: dict, cfg: dict) -> str:
     tid, base = t["id"], cfg["base_branch"]
     return with_search_rule((
         f"aiflow interactive session {tid}: {t.get('title', '')}\n"
-        f"Task file: {store.task_path(tid)}. Read it in full: its text is the scenario of this session. "
+        + task_text(store, t) + user_message_note(t) +
+        "The task is the scenario of this session. "
         f"Base branch: {base}. Task branch: ai/{tid}. Run git fetch origin and git branch --list ai/{tid}. If the "
         f"branch does not exist, create it before the first edit: git switch -c ai/{tid} origin/{base}. If it exists, "
         "this is a new attempt after a stop: git switch to it, read git log and git status, keep the work that is "
@@ -533,7 +559,8 @@ def discuss_prompt(store: Store, t: dict, cfg: dict) -> str:
     tid = t["id"]
     return with_search_rule((
         f"aiflow discussion {tid}: {t.get('title', '')}\n"
-        f"Task file: {store.task_path(tid)}. Read it in full. Base branch: {cfg['base_branch']}.\n"
+        + task_text(store, t) + user_message_note(t) +
+        f"Base branch: {cfg['base_branch']}.\n"
         + deps_note(store, t) + neighbours_note(store, tid) +
         f"Discussion mode: read the talk rules ({PLANNER_TALK_MD}). When the work becomes a plan, read the plan rules "
         f"({PLANNER_PLAN_MD}). The user wants to discuss how to do this, not to get a plan immediately. "
@@ -561,7 +588,8 @@ def ask_prompt(store: Store, t: dict, cfg: dict) -> str:
     tid = t["id"]
     return with_search_rule((
         f"aiflow question {tid}: {t.get('title', '')}\n"
-        f"Task file: {store.task_path(tid)}. Read it in full. Base branch: {cfg['base_branch']}.\n"
+        + task_text(store, t) + user_message_note(t) +
+        f"Base branch: {cfg['base_branch']}.\n"
         f"This is a question, not a task: read the talk rules ({PLANNER_TALK_MD}). Find the answer in the code and the "
         "documentation (send documentation questions to the aiflow:researcher subagent). Answer the user here: "
         "directly, with paths and line numbers. Do not create a branch, a PR or files. Then run "

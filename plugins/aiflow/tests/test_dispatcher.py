@@ -1689,7 +1689,7 @@ class SearchRule(ProjectCase):
         """В конце длинного сообщения правило не замечали: сессия начинала искать раньше."""
         for text in self.prompts():
             lines = text.split("\n")
-            at = next(i for i, ln in enumerate(lines) if "Task file" in ln)
+            at = next(i for i, ln in enumerate(lines) if aiflow.TASK_END in ln or "Task file" in ln)
             self.assertTrue(lines[at + 1].startswith("How to search the code"), lines[at + 1][:60])
             self.assertLess(text.index("How to search the code"), text.index("aiflow report"))
 
