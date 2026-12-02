@@ -133,7 +133,8 @@ class NotifyCli(ProjectCase):
         args = SimpleNamespace(text=["тест", "упал"], file=None, task="live", project=None, path=None, port=None,
                                branch=None, source="ci", key=None, no_fallback=False)
         out = io.StringIO()
-        with contextlib.redirect_stdout(out), unittest.mock.patch.object(svc, "panel_url", return_value=""):
+        # без службы команда сама делает проход очереди — здесь он с подделками claude и gh
+        with contextlib.redirect_stdout(out), unittest.mock.patch.object(svc, "panel_url", return_value=""),                 unittest.mock.patch.object(aiflow, "run_tick_now", lambda store: self.tick()):
             self.assertEqual(aiflow.cmd_notify(args, self.root), 0)
         self.assertIn("live", out.getvalue())
         self.assertEqual(self.task("live")["amendments"][0]["text"], "тест упал")
