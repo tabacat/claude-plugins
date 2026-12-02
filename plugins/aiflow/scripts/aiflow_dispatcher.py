@@ -796,9 +796,10 @@ class Dispatcher:
                                             f"{t['id']}: the task is already finished — the addition was not accepted; "
                                             "add a new task"))
                 elif (c.get("text") or "").strip():
-                    item = self.add_amendment(t, c["text"], c.get("source") or "cli")
+                    item = self.add_amendment(t, c["text"], c.get("source") or "cli", author=c.get("author"))
                     try:
-                        self.post_amendment(t, item)
+                        if item["source"] != "agentation":  # история аннотации — в её треде, не в PR
+                            self.post_amendment(t, item)
                     except (AiflowError, OSError) as e:
                         self.store.log(t["id"], {"amend_comment_failed": str(e)[:300]})
                     self.store.save_task(t)

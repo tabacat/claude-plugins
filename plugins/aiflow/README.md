@@ -124,6 +124,16 @@ process that exits (up to 3 times) and stops all of them when the task is finish
 `dev_server` in `.aiflow/config.json` and `aiflow serve <id>` needs no command. Any session can use it,
 not only an interactive one.
 
+UI notes from [agentation](https://agentation.dev) come to the session by themselves. The service subscribes
+to the event stream of the agentation server (`agentation-mcp server`, `http://localhost:4747`). It
+delivers each new annotation, and each of your replies in its thread, to the task whose `aiflow serve`
+process serves the page (matched by port). If no task serves that port, it goes to the only running
+interactive task. Delivery works like an amendment: a working session gets it through the hook, and an
+idle one is woken. The agent answers in the annotation thread (`agentation_reply`/`agentation_resolve`),
+so it does not need a `agentation_watch_annotations` loop and the chat stays free. The server
+address is `agentation_url` in `~/.aiflow/config.json`; `""` turns it off. The agentation server must
+be running: it starts with any Claude Code session that has the agentation MCP server connected.
+
 How the session finishes is your call in the chat: a PR into the usual review and merge
 (`ready_for_review`), a PR left open without review (`done --pr N`), tasks for the queue, or nothing.
 An ordinary task with `"interactive": true` goes through the planner as usual; its worker then waits

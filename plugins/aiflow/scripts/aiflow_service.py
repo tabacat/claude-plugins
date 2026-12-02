@@ -14,6 +14,7 @@ from pathlib import Path
 from xml.sax.saxutils import escape as xml_escape
 
 import aiflow
+import aiflow_agentation
 from aiflow import AiflowError, FileLock, L, Store, iso, pid_alive, read_json, write_json
 
 DEFAULT_PORT = 8765
@@ -474,6 +475,18 @@ def _tick_project(root: str, held: dict, next_at: dict, errors: dict, warned: se
     next_at[k] = time.time() + interval
 
 
+def _start_agentation(wake: threading.Event) -> bool:
+    """Аннотации agentation — дополнениями задач (aiflow_agentation). agentation_url в ~/.aiflow/config.json:
+    адрес HTTP-сервера agentation, пустой или false — выключить."""
+    url = global_config().get("agentation_url", aiflow_agentation.DEFAULT_URL)
+    if not url:
+        return False
+    w = aiflow_agentation.Watcher(str(url), projects, home() / "agentation.json", wake=wake.set,
+                                  log=lambda s: print(f"{iso()} {s}", flush=True))
+    threading.Thread(target=w.run, name="agentation", daemon=True).start()
+    return True
+
+
 def serve() -> int:
     """Цикл службы: проходы по всем проектам реестра и общая панель."""
     home().mkdir(parents=True, exist_ok=True)
@@ -518,6 +531,7 @@ def serve() -> int:
             except OSError as e:
                 print(f"{iso()} адреса aiflow://… не зарегистрированы: {e}", flush=True)
         tray = _start_tray(panel)
+        _start_agentation(wake)
         print(f"{iso()} служба aiflow {aiflow.VERSION} запущена, панель: {panel_url(info()) or panel.error or 'выключена'}",
               flush=True)
         migrated: set[str] = set()

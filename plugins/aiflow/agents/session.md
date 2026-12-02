@@ -58,6 +58,15 @@ idle too. aiflow serve runs the process apart from the session and the aiflow se
   at the start (result in `.aiflow/<id>/setup.json`). Wait for it, or install them yourself if the
   project has no `worktree_setup`.
 
+## Annotations from agentation
+
+If the project has agentation (UI notes in the browser), aiflow brings each new annotation, and
+each reply of the user in its thread, to this session as a message. Do not start
+`agentation_watch_annotations` and do not poll for annotations. Handle the message as the next
+step, and answer in the annotation thread with `agentation_reply`; resolve it
+(`agentation_resolve`) when the user accepts the change. Serve the page through `aiflow serve`:
+aiflow finds the task of an annotation by the port of its page.
+
 ## Finish
 
 When the user says that the work is done, or the scenario comes to its end, finish the way the
