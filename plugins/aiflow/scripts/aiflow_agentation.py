@@ -109,10 +109,16 @@ def _source_path(a: dict) -> str | None:
     return f if f and Path(f).is_absolute() else None
 
 
+def annotation_key(a: dict) -> str:
+    """Одна аннотация приходит дважды: вебхуком тулбара с его id и из SSE сервера с другим id (сервер даёт
+    свой). Общее у них — timestamp тулбара: сервер его сохраняет."""
+    return f"a:t{a['timestamp']}" if a.get("timestamp") else f"a:{a.get('id')}"
+
+
 def annotation_event(a: dict, page_url: str) -> dict | None:
     if not a.get("id") or a.get("status") not in (None, "pending"):
         return None
-    return {"source": SOURCE, "key": f"a:{a['id']}", "text": annotation_text(a, page_url),
+    return {"source": SOURCE, "key": annotation_key(a), "text": annotation_text(a, page_url),
             "port": page_port(page_url), "path": _source_path(a), "created": a.get("timestamp")}
 
 
@@ -123,9 +129,38 @@ def reply_event(a: dict, message: dict, page_url: str) -> dict | None:
             "port": page_port(page_url), "path": _source_path(a), "created": message.get("timestamp")}
 
 
-def webhook(body: dict, query: dict | None = None) -> list[dict]:
+WEBHOOK_WAIT = 4.0  # тулбар шлёт вебхук и сохраняет аннотацию на сервере одновременно
+
+
+def _server_copy(url: str, a: dict, wait: float, get_json: Callable[[str], dict]) -> dict | None:
+    """Копия аннотации тулбара на сервере agentation (тот же timestamp и комментарий): у неё id, с которым
+    работают agentation_reply и agentation_resolve. None — сервер не ответил; {} — копии нет."""
+    deadline = time.time() + wait
+    while True:
+        try:
+            items = (get_json(url + "/pending") or {}).get("annotations") or []
+        except (OSError, ValueError, urllib.error.URLError):
+            return None
+        for x in items:
+            if x.get("timestamp") == a.get("timestamp") and (x.get("comment") or "") == (a.get("comment") or ""):
+                return x
+        if time.time() >= deadline:
+            return {}
+        time.sleep(0.5)
+
+
+def _get(url: str) -> dict:
+    with urllib.request.urlopen(url, timeout=5) as r:
+        return json.loads(r.read().decode("utf-8"))
+
+
+def webhook(body: dict, query: dict | None = None, roots: Callable[[], list[str]] | None = None,
+            wait: float = WEBHOOK_WAIT, get_json: Callable[[str], dict] | None = None) -> list[dict]:
     """Вебхук тулбара ({event, url, annotation | annotations}) или сервера ({sessionId, annotations, output}:
-    кнопка «отправить агенту»). Изменение и удаление аннотации сессии не нужны."""
+    кнопка «отправить агенту»). Изменение и удаление аннотации сессии не нужны.
+
+    Работает сервер agentation — событие берёт его копию аннотации (её id нужен MCP agentation); копия ещё не
+    появилась — ничего: её принесёт SSE. Сервера нет — событие из данных тулбара."""
     event = body.get("event")
     url = str(body.get("url") or (query or {}).get("url") or "")
     if event == "annotation.add" and isinstance(body.get("annotation"), dict):
@@ -134,7 +169,18 @@ def webhook(body: dict, query: dict | None = None) -> list[dict]:
         items = [a for a in body["annotations"] if isinstance(a, dict)]
     else:
         return []
-    return [e for a in items for e in [annotation_event(a, url)] if e]
+    server = discover_url(roots() if roots else [])
+    out = []
+    for a in items:
+        if a.get("sessionId") is None and a.get("timestamp"):  # аннотация тулбара, а не сервера
+            copy = _server_copy(server, a, wait, get_json or _get)
+            if copy == {}:
+                continue
+            a = copy or a
+        ev = annotation_event(a, url)
+        if ev:
+            out.append(ev)
+    return out
 
 
 class Watcher:

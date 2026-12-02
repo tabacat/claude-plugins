@@ -45,6 +45,9 @@ class Agentation(ProjectCase):
         self.claude.finish_turn(self.sid(tid, "worker"))
         self.age(tid, 5, role="worker")
 
+    def add_task_born_before_the_annotation(self):
+        self.patch("live", created_at="2020-01-01T00:00:00+00:00")  # timestamp тулбара в тестах — фиксированный
+
     def test_annotation_wakes_the_session_that_serves_the_page(self):
         self.live_session()
         self.serve("live", 5175)
@@ -68,26 +71,60 @@ class Agentation(ProjectCase):
     def test_replayed_annotation_comes_once(self):
         self.live_session()
         self.serve("live", 5175)
-        self.assertTrue(self.w.handle(self.created()))
-        replay = self.created()
-        replay["sequence"] = 0  # при переподключении сервер присылает неразобранные аннотации снова
+        first = self.created()
+        self.assertTrue(self.w.handle(first))
+        replay = {**first, "sequence": 0}  # при переподключении сервер присылает неразобранные аннотации снова
         self.assertFalse(self.w.handle(replay))
 
-    def test_webhook_and_sse_of_one_annotation_come_once(self):
+    def toolbar(self, **extra) -> dict:
+        """Аннотация, как её шлёт вебхук тулбара: свой id, без sessionId."""
+        return {"id": "1796218831653", "comment": "кнопка синяя", "element": "button.save", "timestamp": 1796218831653,
+                **extra}
+
+    def server_up(self, *items):
+        return lambda path: {"annotations": list(items)}
+
+    def server_down(self, path):
+        raise OSError("connection refused")
+
+    def test_webhook_takes_the_server_copy_and_sse_does_not_repeat_it(self):
         self.live_session()
         self.serve("live", 5175)
-        evs = ag.webhook({"event": "annotation.add", "url": "http://localhost:5175/x", "annotation": self.annotation()})
+        self.add_task_born_before_the_annotation()
+        copy = {**self.toolbar(), "id": "mx66", "sessionId": "S1", "status": "pending"}
+        evs = ag.webhook({"event": "annotation.add", "url": "http://localhost:5175/x", "annotation": self.toolbar()},
+                         wait=0, get_json=self.server_up(copy))
+        self.assertIn('agentation_reply(annotationId="mx66")', evs[0]["text"])  # id сервера, а не тулбара
         self.assertTrue(self.submit(evs[0])["ok"])
-        self.assertFalse(self.w.handle(self.created()))
+        self.assertFalse(self.w.handle({"type": "annotation.created", "sessionId": "S1", "sequence": 7, "payload": copy}))
         self.tick()
         self.assertEqual(len(self.task("live")["amendments"]), 1)
+
+    def test_sse_first_then_the_webhook_is_a_repeat(self):
+        self.live_session()
+        self.serve("live", 5175)
+        self.add_task_born_before_the_annotation()
+        copy = {**self.toolbar(), "id": "mx66", "sessionId": "S1", "status": "pending"}
+        self.assertTrue(self.w.handle({"type": "annotation.created", "sessionId": "S1", "sequence": 7, "payload": copy}))
+        evs = ag.webhook({"event": "annotation.add", "url": "http://localhost:5175/x", "annotation": self.toolbar()},
+                         wait=0, get_json=self.server_up(copy))
+        self.assertTrue(self.submit(evs[0]).get("duplicate"))
+
+    def test_webhook_waits_for_sse_while_the_copy_is_not_on_the_server(self):
+        body = {"event": "annotation.add", "url": "http://localhost:5175/", "annotation": self.toolbar()}
+        self.assertEqual(ag.webhook(body, wait=0, get_json=self.server_up()), [])
+
+    def test_without_the_server_the_webhook_brings_the_toolbar_annotation(self):
+        body = {"event": "annotation.add", "url": "http://localhost:5175/", "annotation": self.toolbar()}
+        evs = ag.webhook(body, wait=0, get_json=self.server_down)
+        self.assertIn("1796218831653", evs[0]["text"])
 
     def test_webhook_submit_brings_every_pending_annotation(self):
         body = {"event": "submit", "url": "http://localhost:5175/", "output": "…",
                 "annotations": [self.annotation("A1"), self.annotation("A2"), self.annotation("A3", status="resolved")]}
-        self.assertEqual([e["key"] for e in ag.webhook(body)], ["a:A1", "a:A2"])
-        server = {"sessionId": "S1", "output": "…", "annotations": [self.annotation("A4")]}  # вебхук сервера
-        self.assertEqual([e["key"] for e in ag.webhook(server)], ["a:A4"])
+        self.assertEqual(len(ag.webhook(body, wait=0, get_json=self.server_down)), 2)
+        server = {"sessionId": "S1", "output": "…", "annotations": [self.annotation("A4", sessionId="S1")]}
+        self.assertIn("A4", ag.webhook(server, wait=0, get_json=self.server_up())[0]["text"])  # вебхук сервера
         self.assertEqual(ag.webhook({"event": "annotation.delete", "annotation": self.annotation()}), [])
 
     def test_absolute_source_file_finds_the_worktree(self):

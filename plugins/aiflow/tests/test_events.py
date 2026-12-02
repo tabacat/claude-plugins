@@ -115,7 +115,8 @@ class Endpoint(ProjectCase):
     def test_webhook_of_a_source_with_the_token_in_the_address(self):
         body = {"event": "annotation.add", "url": "http://localhost:5175/", "timestamp": time.time() * 1000,
                 "annotation": {"id": "A9", "comment": "шрифт крупнее", "timestamp": (time.time() + 1) * 1000}}
-        code, data, _ = self.post(f"?source=agentation&token={svc.notify_token()}", body)
+        with unittest.mock.patch("aiflow_agentation._get", side_effect=OSError("no agentation server")):
+            code, data, _ = self.post(f"?source=agentation&token={svc.notify_token()}", body)
         self.assertEqual(code, 200)
         self.assertEqual(data["results"][0]["task"], "live")
 

@@ -446,7 +446,7 @@ def start_server(provider, port: int, wake: threading.Event, service: bool = Fal
             src = q.get("source")
             mod = aiflow_events.adapters().get(src or "")
             if src and mod is not None and hasattr(mod, "webhook"):
-                evs = mod.webhook(body if isinstance(body, dict) else {}, q)
+                evs = mod.webhook(body if isinstance(body, dict) else {}, q, roots=svc.projects)
             else:
                 evs = body if isinstance(body, list) else [body]
                 evs = [{**{k: v for k, v in q.items() if k != "token"}, **e} for e in evs if isinstance(e, dict)]
