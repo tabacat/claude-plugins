@@ -89,6 +89,7 @@ class FakeGH:
         self.push_run: dict | None = None
         self.infra: str | None = None
         self.runner_state = None
+        self.outage_state: list | None = []  # сбой GitHub по githubstatus.com; None — статус не прочитать
         self.calls: list[tuple] = []
         self.down = False  # GitHub не отвечает
         self.behind_by: int | None = None  # на сколько ветки PR отстают от базовой; None — неизвестно
@@ -141,6 +142,10 @@ class FakeGH:
 
     def failed_log(self, run_id, budget=3000):
         return self.fail_log
+
+    def outage(self):
+        self.calls.append(("outage",))
+        return self.outage_state
 
     def runners(self):
         return self.runner_state  # None — самохостящихся раннеров нет; (онлайн, [офлайн])

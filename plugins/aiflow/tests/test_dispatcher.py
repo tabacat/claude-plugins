@@ -593,6 +593,41 @@ class InReview(ProjectCase):
         self.assertIn("Actions", self.task("a")["human_action"])
         self.assertNotIn("opencode", self.task("a")["human_action"])
 
+    def test_missing_ci_in_a_github_outage_waits_and_then_retries(self):
+        self.start()
+        self.gh.outage_state = ["Actions", "Webhooks"]
+        self.report("a", "worker", "no_ci", 1, summary="за 10 мин после push на PR не появилось ни одной проверки CI")
+        self.tick()
+        self.assertEqual(self.state("a"), "ready")  # не к человеку: ждёт конца сбоя
+        self.assertEqual(sorted(self.store.queue()["pauses"]), ["github_outage"])
+        self.tick()
+        self.assertEqual(self.state("a"), "ready")  # ревью стоит, пока GitHub не починят
+        q = self.store.queue()
+        q["github_checked_at"] = ago(5)
+        self.store.save_queue(q)
+        self.gh.outage_state = []
+        self.tick()
+        self.assertEqual(self.store.queue()["pauses"], {})
+
+    def test_task_that_went_to_a_human_without_ci_is_retried_after_the_outage(self):
+        self.start()
+        self.gh.outage_state = None  # статус не прочитать: как раньше — к человеку
+        self.report("a", "worker", "no_ci", 1, summary="за 10 мин после push на PR не появилось ни одной проверки CI")
+        self.tick()
+        self.assertEqual(self.state("a"), "needs_human")
+        q = self.store.queue()
+        q["pauses"]["github_outage"] = {"at": ago(10), "until": None, "note": ""}
+        q["github_checked_at"] = ago(5)
+        self.store.save_queue(q)
+        self.gh.outage_state = []
+        self.tick()
+        self.assertNotEqual(self.state("a"), "needs_human")
+
+    def test_github_status_is_not_read_without_a_reason(self):
+        self.start()
+        self.tick()
+        self.assertNotIn(("outage",), self.gh.calls)
+
     def test_review_turn_without_result_is_reminded_first(self):
         self.start()
         self.claude.finish_turn("w-a", minutes_ago=10)

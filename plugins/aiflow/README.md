@@ -538,7 +538,11 @@ remembers its conclusions. To have every round read the PR from scratch, set
 No CI checks while workflows exist is an error, not "passed"; a job skipped by an `if` condition does
 not count as a check. Do not skip jobs on draft PRs this way: the worker pushes and immediately takes
 the PR out of draft, and the "draft" build can cancel the real one (see the comment in the `ci.yml`
-template). For a task without a plan, the contract for the reviewer is its text and the planner's
+template). When no check appears within `ci_appear_minutes`, the review pushes one empty commit on top of
+the PR head through the GitHub API (GitHub sometimes loses the PR event, in an outage for good) and waits
+once more. If there is still nothing and githubstatus.com reports an outage of Actions, Webhooks or Pull
+Requests, review and merge pause (`github_outage`) instead of handing the task to you; the pause lifts
+when GitHub recovers, and tasks that went to you without CI before that are retried. For a task without a plan, the contract for the reviewer is its text and the planner's
 instructions. Session reports are verified: the PR must come from the `ai/<id>` branch.
 
 Findings in the PR. A finding on a diff line is an inline comment with its own thread: the worker

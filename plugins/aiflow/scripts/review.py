@@ -1037,6 +1037,35 @@ def checks_finish(r: Runner, pr: int, timeout_min: float, checks: list[dict], sl
     return ("fail" if failed else "pass"), failed
 
 
+KICK_MESSAGE = "Start CI again: GitHub created no build for the PR"
+
+
+def kick_ci(r: Runner, pr: int, head: str) -> str | None:
+    """Пустой коммит поверх головы PR (через API GitHub): событие synchronize, и GitHub создаёт сборку заново.
+    Так было: во время сбоя GitHub Actions на открытие PR не пришло ни одной сборки, и после сбоя GitHub её так
+    и не создал — задача ушла к человеку с «проверки CI не появились». Локальная ветка сдвигается на этот коммит,
+    если стоит на прежней голове: дерево то же, рабочая копия не меняется. → новая голова PR или None."""
+    try:
+        branch = r.gh_json("pr", "view", str(pr), "--json", "headRefName").get("headRefName")
+        tree = r.gh_json("api", f"repos/{r.repo}/git/commits/{head}").get("tree", {}).get("sha")
+        if not branch or not tree:
+            return None
+        new = r.gh_json("api", "--method", "POST", f"repos/{r.repo}/git/commits", "-f", f"message={KICK_MESSAGE}",
+                        "-f", f"tree={tree}", "-f", f"parents[]={head}").get("sha")
+        if not new:
+            return None
+        r.gh_run("api", "--method", "PATCH", f"repos/{r.repo}/git/refs/heads/{branch}", "-f", f"sha={new}",
+                 "-F", "force=false")
+    except (RuntimeError, ValueError, AttributeError, subprocess.TimeoutExpired):
+        return None
+    try:
+        if r.run(["git", "fetch", "-q", "origin", branch], env=r.plain_env, check=False).returncode == 0:
+            r.run(["git", "update-ref", f"refs/heads/{branch}", new, head], env=r.plain_env, check=False)
+    except (OSError, subprocess.TimeoutExpired):
+        pass  # исполнитель подтянет коммит сам, если его push не пройдёт
+    return new
+
+
 def wait_checks(r: Runner, pr: int, timeout_min: float, required: bool = False, appear_seconds: float = 0,
                 sleep=None) -> tuple[str, list[dict]]:
     """Дождаться появления проверок CI и их конца."""
@@ -1475,6 +1504,11 @@ def main(argv: list[str] | None = None) -> int:
         # CI. Появления проверок ждём до ревьюера: без них мержа не будет, и ревьюер работал бы зря. Конца — вместе
         # с ревьюером, если он нужен: сборка и чтение диффа занимают по 5–10 минут, и по очереди это вдвое дольше.
         checks = checks_appear(r, args.pr, required, appear * 60)
+        if not checks and required and appear and head:
+            kicked = kick_ci(r, args.pr, head)  # событие о PR могло потеряться у GitHub: один пустой коммит
+            if kicked:
+                head = pr["headRefOid"] = kicked
+                checks = checks_appear(r, args.pr, required, appear * 60)
         if pending_checks(checks) and cfg.get("review_during_ci", True) and not viol and not reuse:
             watch = CiWatch(r, args.pr, ci_timeout, checks, ci_bad)
         else:

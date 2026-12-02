@@ -234,6 +234,50 @@ class ReviewMain(ProjectCase):
         self.assertEqual(self.r.merges, [])
         self.assertTrue(self.store.approved_path("a").exists())  # одобрение сохранено: второй раз не ревьюим
 
+    def test_lost_pr_event_gets_one_empty_commit_and_the_merge_takes_it(self):
+        (self.root / ".github" / "workflows").mkdir(parents=True)
+        (self.root / ".github" / "workflows" / "ci.yml").write_text("name: CI\n", encoding="utf-8")
+        seen = iter([[], [{"name": "build", "bucket": "pass"}]])
+        kicks = []
+        with mock.patch.object(review, "checks_appear", lambda *a, **k: next(seen)), \
+                mock.patch.object(review, "kick_ci", lambda r, pr, head: kicks.append(head) or "sha2"):
+            res = self.run_review()
+        self.assertEqual(kicks, ["sha1"])
+        self.assertNotEqual(res["status"], "no_ci")
+        self.assertTrue(any("sha2" in m for m in self.r.merges))
+
+    def test_empty_commit_goes_on_top_of_the_pr_head(self):
+        calls = []
+
+        class R:
+            repo = "o/r"
+            plain_env: dict = {}
+
+            def gh_json(self, *a):
+                calls.append(a)
+                if a[:2] == ("pr", "view"):
+                    return {"headRefName": "ai/a"}
+                if a[-1].endswith("/commits/sha1"):
+                    return {"tree": {"sha": "tree1"}}
+                return {"sha": "sha2"}
+
+            def gh_run(self, *a, **k):
+                calls.append(a)
+                return out()
+
+            def run(self, cmd, **k):
+                calls.append(tuple(cmd))
+                return out()
+
+        self.assertEqual(review.kick_ci(R(), 1, "sha1"), "sha2")
+        post = next(c for c in calls if "POST" in c)
+        self.assertIn("tree=tree1", post)
+        self.assertIn("parents[]=sha1", post)
+        patch = next(c for c in calls if "PATCH" in c)
+        self.assertIn("repos/o/r/git/refs/heads/ai/a", patch)
+        self.assertIn("force=false", patch)
+        self.assertIn(("git", "update-ref", "refs/heads/ai/a", "sha2", "sha1"), calls)
+
     def test_no_checks_is_not_a_pass_when_ci_is_required(self):
         (self.root / ".github" / "workflows").mkdir(parents=True)
         (self.root / ".github" / "workflows" / "ci.yml").write_text("name: CI\n", encoding="utf-8")

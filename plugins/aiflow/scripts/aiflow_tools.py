@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import urllib.request
 from pathlib import Path
 
 from aiflow_core import AiflowError, L, gh_with_retry, need, run
@@ -21,6 +22,8 @@ def settled_session(e: dict) -> dict:
 
 # ---------------------------------------------------------------- external tools
 
+GITHUB_STATUS_URL = "https://www.githubstatus.com/api/v2/components.json"
+OUTAGE_COMPONENTS = ("Actions", "Webhooks", "Pull Requests")  # их сбой — причина, по которой CI на PR не появляется
 PLUGIN_BIN_RE = re.compile(r"[\\/]plugins[\\/]cache[\\/][^\\/]+[\\/]aiflow[\\/][^\\/]+[\\/]bin[\\/]?$", re.I)
 
 
@@ -282,6 +285,19 @@ class GH:
             return {"status": "in_progress"}
         red = [r for r in latest.values() if r.get("conclusion") in ("failure", "timed_out", "startup_failure")]
         return red[0] if red else max(latest.values(), key=lambda r: r.get("createdAt") or "")
+
+    def outage(self) -> list[str] | None:
+        """Сбой GitHub, из-за которого CI не запускается: части GitHub со сбоем по githubstatus.com (Actions,
+        Webhooks, Pull Requests). [] — всё работает; None — статус не прочитать или репозиторий не на github.com."""
+        if os.environ.get("GH_HOST", "github.com").lower() not in ("github.com", "www.github.com"):
+            return None
+        try:
+            with urllib.request.urlopen(GITHUB_STATUS_URL, timeout=10) as r:
+                data = json.loads(r.read().decode("utf-8"))
+        except (OSError, ValueError):
+            return None
+        return [str(c.get("name")) for c in data.get("components") or []
+                if c.get("name") in OUTAGE_COMPONENTS and c.get("status") in ("partial_outage", "major_outage")]
 
     def runners(self) -> tuple[int, list[str]] | None:
         """Самохостящиеся раннеры репозитория: (сколько онлайн, имена офлайн). None — раннеров нет или их список

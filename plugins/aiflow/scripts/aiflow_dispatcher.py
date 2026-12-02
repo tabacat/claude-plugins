@@ -58,6 +58,7 @@ def spawn_review_process(store: "Store", t: dict, cwd: str, command: str = "revi
 
 BASE_RERUN_WAIT = 10  # минут: столько ждём, пока GitHub покажет перезапущенную сборку как идущую
 BASE_INFRA_RERUN_WAIT = 15  # минут между перезапусками сборки, упавшей из-за раннера или сети
+GITHUB_STATUS_MINUTES = 2  # как часто читать githubstatus.com, пока стоит пауза github_outage
 RUNNERS_CHECK_MINUTES = 3  # как часто читать список раннеров CI, пока они в порядке
 API_RETRY_WAIT = 2  # минут после сбоя связи с API, прежде чем будить сессию
 API_RETRY_MAX = 5  # подряд по одной сессии; новый отчёт сессии счёт сбрасывает
@@ -747,6 +748,7 @@ class Dispatcher:
         if self.cfg.get("watch_integration"):
             self.check_integration()
         self.check_runners()
+        self.check_github()
         self.dropping = any((t.get("worktree_drop") or {}).get("at") for t in tasks)
         for t in tasks:
             self.check_serves(t)  # до удаления рабочей копии: сервер держит её файлы
@@ -885,6 +887,38 @@ class Dispatcher:
         elif online and paused:
             self.unpause("runners_offline", L(f"раннеры CI снова онлайн ({online}): ревью и мерж продолжают",
                                               f"CI runners are online again ({online}): review and merge continue"))
+
+    def check_github(self, force: bool = False) -> bool:
+        """Сбой GitHub (Actions, вебхуки): ревью и мерж ждут (пауза github_outage), а не уходят к человеку. Так было:
+        у GitHub был сбой Actions, на открытый PR не пришло ни одной сборки, и задача ушла к человеку с «проверки CI
+        не появились». Статус читается, только когда CI не появился (force) и пока пауза стоит. Пауза снята —
+        задачи, ушедшие к человеку без CI, повторяются сами. True — сбой есть."""
+        q = self.q
+        paused = "github_outage" in (q.get("pauses") or {})
+        if not (paused or force):
+            return False
+        if not force and age_minutes(q.get("github_checked_at")) < GITHUB_STATUS_MINUTES:
+            return paused
+        q["github_checked_at"] = iso()
+        down = self.gh.outage()
+        if down is None:
+            return paused  # статус не прочитать: остаётся как было
+        if down:
+            if not paused:
+                self.pause("github_outage", None, L(
+                    f"сбой GitHub ({', '.join(down)}): сборки CI не запускаются, ревью и мерж ждут; задачи планируются "
+                    f"и пишутся как обычно; {PAUSE_LIFTS['github_outage']}",
+                    f"GitHub outage ({', '.join(down)}): CI builds do not start, review and merge wait; tasks are "
+                    f"planned and written as usual; {PAUSE_LIFTS['github_outage']}"))
+            return True
+        if paused:
+            self.unpause("github_outage", L("GitHub снова работает: ревью и мерж продолжают",
+                                            "GitHub works again: review and merge continue"))
+            for t in self.tasks:
+                if t.get("state") == "needs_human" and ((t.get("history") or [{}])[-1].get("code") == "noci"):
+                    t["retry_requested"] = True
+                    self.store.save_task(t)
+        return False
 
     def check_integration(self) -> None:
         r = self.gh.last_push_run(self.cfg["base_branch"])
@@ -1799,6 +1833,11 @@ class Dispatcher:
                                         "повторяю сам",
                                         f"{t['id']}: review failed ({short_reason(rep.get('summary') or 'error', 80)}) — "
                                         "retrying it myself"), key=f"autoretry:{rep.get('rid')}")
+                return
+            elif st == "no_ci" and self.check_github(force=True):
+                # сборок нет из-за сбоя GitHub, а не из-за CI проекта: ревью ждёт конца сбоя на своём месте в очереди
+                self.release_lock(t)
+                self.set_state(t, "ready", L("ревью отложено: сбой GitHub", "review postponed: GitHub outage"))
                 return
             elif st in ("limit_reached", "error", "no_ci", "already_closed", "blocked"):
                 action = "ci" if st == "limit_reached" and "CI" in (rep.get("summary") or "") else REVIEW_ACTIONS[st]
