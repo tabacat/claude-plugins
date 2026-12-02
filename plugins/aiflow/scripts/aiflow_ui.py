@@ -16,6 +16,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 import aiflow
+import aiflow_events
 from aiflow import L
 
 PAGE = Path(__file__).resolve().parent / "ui.html"
@@ -415,7 +416,51 @@ def start_server(provider, port: int, wake: threading.Event, service: bool = Fal
                                         "models": items, "models_error": error})
             self._send(404, b"not found", "text/plain")
 
+        def _cors(self) -> None:
+            self.send_header("Access-Control-Allow-Origin", "*")
+            self.send_header("Access-Control-Allow-Methods", "POST, OPTIONS")
+            self.send_header("Access-Control-Allow-Headers", "Content-Type, X-Aiflow-Token")
+            self.send_header("Access-Control-Allow-Private-Network", "true")
+
+        def do_OPTIONS(self):
+            # вебхук из страницы в браузере (тулбар agentation): fetch с JSON сначала спрашивает CORS
+            if not service or urlsplit(self.path).path != "/api/notify":
+                return self._json(404, {"error": "not found"})
+            self.send_response(204)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+
+        def _notify(self):
+            """Внешнее событие → дополнение задачи (aiflow_events). Токен — notify.token, заголовком или
+            ?token= (вебхук чужого инструмента заголовков не ставит). ?source=<адаптер> — тело в формате
+            вебхука этого источника; иначе событие aiflow или их список."""
+            q = {k: v[-1] for k, v in parse_qs(urlsplit(self.path).query).items()}
+            given = self.headers.get("X-Aiflow-Token") or q.get("token") or ""
+            if not self._host_ok() or not secrets.compare_digest(given, svc.notify_token()):
+                return self._json(403, {"error": "forbidden"})
+            try:
+                n = int(self.headers.get("Content-Length") or 0)
+                body = json.loads(self.rfile.read(n) or b"{}")
+            except (ValueError, OSError) as e:
+                return self._json(400, {"error": str(e)})
+            src = q.get("source")
+            mod = aiflow_events.adapters().get(src or "")
+            if src and mod is not None and hasattr(mod, "webhook"):
+                evs = mod.webhook(body if isinstance(body, dict) else {}, q)
+            else:
+                evs = body if isinstance(body, list) else [body]
+                evs = [{**{k: v for k, v in q.items() if k != "token"}, **e} for e in evs if isinstance(e, dict)]
+            results = [svc.submit_event(e, wake) for e in evs]
+            return self._json(200, {"ok": all(r.get("ok") for r in results), "results": results})
+
+        def end_headers(self):
+            if service and urlsplit(self.path).path == "/api/notify":
+                self._cors()
+            super().end_headers()
+
         def do_POST(self):
+            if service and urlsplit(self.path).path == "/api/notify":
+                return self._notify()
             if not self._host_ok() or self.headers.get("X-Aiflow-Token") != token:
                 return self._json(403, {"error": "forbidden"})
             if self.path != "/api/action":

@@ -1,12 +1,14 @@
-"""Аннотации agentation приходят в сессию задачи дополнениями (aiflow_agentation)."""
+"""Адаптер agentation (aiflow_agentation): SSE сервера и вебхуки тулбара → события aiflow_events."""
 from __future__ import annotations
 
 import time
 import unittest
+from pathlib import Path
 
 from helpers import ProjectCase, aiflow
 
-import aiflow_agentation
+import aiflow_agentation as ag
+import aiflow_events
 import aiflow_serve
 
 
@@ -17,14 +19,12 @@ def now_ms(shift: float = 1) -> float:
 class Agentation(ProjectCase):
     def setUp(self):
         super().setUp()
+        self.home = self.tmp / "home"
         self.pages = {"S1": {"id": "S1", "url": "http://localhost:5175/entries", "annotations": []}}
-        self.woken = 0
-        self.w = aiflow_agentation.Watcher("http://localhost:4747", lambda: [str(self.root)],
-                                           self.tmp / "home" / "agentation.json", wake=self._wake,
-                                           log=lambda s: None, get_json=self._get)
+        self.w = ag.Watcher("http://localhost:4747", self.submit, log=lambda _s: None, get_json=self._get)
 
-    def _wake(self):
-        self.woken += 1
+    def submit(self, ev):
+        return aiflow_events.submit([str(self.root)], ev, self.home)
 
     def _get(self, path):
         return self.pages[path.rsplit("/", 1)[-1]]
@@ -32,10 +32,12 @@ class Agentation(ProjectCase):
     def serve(self, tid: str, port: int) -> None:
         aiflow.write_json(aiflow_serve.serve_path(self.store, tid), {"web": {"name": "web", "port": port}})
 
-    def created(self, aid: str = "A1", comment: str = "кнопка синяя", **extra) -> dict:
-        return {"type": "annotation.created", "sessionId": "S1", "sequence": 5,
-                "payload": {"id": aid, "comment": comment, "element": "button.save", "status": "pending",
-                            "timestamp": now_ms(), **extra}}
+    def annotation(self, aid: str = "A1", **extra) -> dict:
+        return {"id": aid, "comment": "кнопка синяя", "element": "button.save", "status": "pending",
+                "timestamp": now_ms(), **extra}
+
+    def created(self, **extra) -> dict:
+        return {"type": "annotation.created", "sessionId": "S1", "sequence": 5, "payload": self.annotation(**extra)}
 
     def live_session(self, tid: str = "live") -> None:
         self.add(tid, kind="session")
@@ -47,10 +49,8 @@ class Agentation(ProjectCase):
         self.live_session()
         self.serve("live", 5175)
         self.assertTrue(self.w.handle(self.created()))
-        self.assertEqual(self.woken, 1)
         self.tick()
-        t = self.task("live")
-        self.assertEqual(t["amendments"][0]["source"], "agentation")
+        self.assertEqual(self.task("live")["amendments"][0]["source"], "agentation")
         prompt = self.claude.resumed[-1]["prompt"]
         self.assertIn("кнопка синяя", prompt)
         self.assertIn('agentation_reply(annotationId="A1")', prompt)
@@ -72,39 +72,33 @@ class Agentation(ProjectCase):
         replay = self.created()
         replay["sequence"] = 0  # при переподключении сервер присылает неразобранные аннотации снова
         self.assertFalse(self.w.handle(replay))
-        again = aiflow_agentation.Watcher("http://x", lambda: [str(self.root)], self.w.seen_file,
-                                          log=lambda s: None, get_json=self._get)
-        self.assertFalse(again.handle(replay))  # и после перезапуска службы
 
-    def test_port_wins_over_another_interactive_task(self):
-        self.live_session("a")
-        self.live_session("b")
-        self.serve("b", 5175)
-        self.w.handle(self.created())
+    def test_webhook_and_sse_of_one_annotation_come_once(self):
+        self.live_session()
+        self.serve("live", 5175)
+        evs = ag.webhook({"event": "annotation.add", "url": "http://localhost:5175/x", "annotation": self.annotation()})
+        self.assertTrue(self.submit(evs[0])["ok"])
+        self.assertFalse(self.w.handle(self.created()))
         self.tick()
-        self.assertFalse(self.task("a").get("amendments"))
-        self.assertTrue(self.task("b").get("amendments"))
+        self.assertEqual(len(self.task("live")["amendments"]), 1)
 
-    def test_single_interactive_task_takes_a_page_it_does_not_serve(self):
-        self.live_session()
-        self.assertTrue(self.w.handle(self.created()))
+    def test_webhook_submit_brings_every_pending_annotation(self):
+        body = {"event": "submit", "url": "http://localhost:5175/", "output": "…",
+                "annotations": [self.annotation("A1"), self.annotation("A2"), self.annotation("A3", status="resolved")]}
+        self.assertEqual([e["key"] for e in ag.webhook(body)], ["a:A1", "a:A2"])
+        server = {"sessionId": "S1", "output": "…", "annotations": [self.annotation("A4")]}  # вебхук сервера
+        self.assertEqual([e["key"] for e in ag.webhook(server)], ["a:A4"])
+        self.assertEqual(ag.webhook({"event": "annotation.delete", "annotation": self.annotation()}), [])
 
-    def test_two_interactive_tasks_without_a_port_get_nothing(self):
+    def test_absolute_source_file_finds_the_worktree(self):
         self.live_session("a")
         self.live_session("b")
-        self.assertFalse(self.w.handle(self.created()))
-        self.assertEqual(self.woken, 0)
-
-    def test_annotation_older_than_the_task_is_not_its(self):
-        self.live_session()
-        self.serve("live", 5175)
-        self.assertFalse(self.w.handle(self.created(timestamp=now_ms(-3600))))
-
-    def test_finished_task_gets_nothing(self):
-        self.live_session()
-        self.serve("live", 5175)
-        self.patch("live", state="done")
-        self.assertFalse(self.w.handle(self.created()))
+        src = self.root / ".claude" / "worktrees" / "b" / "src" / "App.tsx"
+        ev = ag.annotation_event(self.annotation(sourceFile=f"{src}:12:4"), "http://localhost:9999/")
+        self.assertEqual(Path(ev["path"]), src)
+        self.assertEqual(self.submit(ev)["task"], "b")
+        rel = ag.annotation_event(self.annotation(sourceFile="src/App.tsx:12"), "http://localhost:9999/")
+        self.assertIsNone(rel["path"])
 
     def test_human_reply_in_the_thread_comes_with_its_annotation(self):
         self.live_session()
@@ -121,6 +115,14 @@ class Agentation(ProjectCase):
         self.live_session()
         msg = {"id": "M2", "role": "agent", "content": "сделал", "timestamp": now_ms()}
         self.assertFalse(self.w.handle({"type": "thread.message", "sessionId": "S1", "payload": msg}))
+
+    def test_server_address_from_the_mcp_config(self):
+        aiflow.write_json(self.root / ".mcp.json", {"mcpServers": {"agentation": {
+            "command": "npx", "args": ["-y", "agentation-mcp", "server", "--port", "4800"]}}})
+        self.assertEqual(ag.discover_url([str(self.root)]), "http://localhost:4800")
+        aiflow.write_json(self.root / ".mcp.json", {"mcpServers": {"agentation": {
+            "command": "npx", "args": ["agentation-mcp", "server", "--http-url", "http://127.0.0.1:5000/"]}}})
+        self.assertEqual(ag.discover_url([str(self.root)]), "http://127.0.0.1:5000")
 
 
 if __name__ == "__main__":

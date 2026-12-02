@@ -795,6 +795,49 @@ def cmd_allow_path(args, root: Path) -> int:
     return 0
 
 
+def cmd_notify(args, root: Path | None) -> int:
+    """Событие — службе (POST /api/notify: она сразу будит сессию); служба не работает — доставка здесь же."""
+    import aiflow_events
+    import aiflow_service as svc
+    if args.file:
+        text = sys.stdin.read() if args.file == "-" else Path(args.file).read_text(encoding="utf-8")
+    else:
+        text = " ".join(args.text or [])
+    if not text.strip():
+        raise AiflowError(L("пустое событие: передайте текст аргументом или --file", "empty event: give the text as an argument or with --file"))
+    ev = {"text": text, "source": args.source, "key": args.key, "task": args.task, "project": args.project,
+          "port": args.port, "branch": args.branch, "path": args.path}
+    if not (args.task or args.port or args.branch or args.path):
+        ev["path"] = os.getcwd()
+    if args.no_fallback:
+        ev["fallback"] = False
+    ev = {k: v for k, v in ev.items() if v not in (None, "")}
+    res = None
+    url = svc.panel_url()
+    if url:
+        import urllib.request
+        req = urllib.request.Request(url.rstrip("/") + "/api/notify", data=json.dumps(ev).encode("utf-8"), method="POST",
+                                     headers={"Content-Type": "application/json", "X-Aiflow-Token": svc.notify_token()})
+        try:
+            with urllib.request.urlopen(req, timeout=30) as r:
+                res = (json.loads(r.read() or b"{}").get("results") or [None])[0]
+        except (OSError, ValueError):
+            res = None
+    if res is None:
+        res = aiflow_events.submit(svc.projects(), ev, svc.home())
+        if res.get("ok") and res.get("project"):
+            store = Store(Path(res["project"]))
+            if not FileLock(store.runs / "monitor.lock").owner():
+                run_tick_now(store)
+    if not res.get("ok"):
+        raise AiflowError(L("событие не доставлено: ", "the event is not delivered: ") + str(res.get("error")))
+    if res.get("duplicate"):
+        print(L("это событие уже доставлено", "this event is already delivered"))
+    else:
+        print(f"{Path(res['project']).name}/{res['task']}: " + L("событие принято", "the event is accepted"))
+    return 0
+
+
 def cmd_amend(args, root: Path) -> int:
     store = Store(root)
     t = store.task(args.id)
@@ -1628,6 +1671,21 @@ def main(argv: list[str] | None = None) -> int:
     am.add_argument("id")
     am.add_argument("text", nargs="*")
     am.add_argument("--file", help=L("файл с текстом дополнения; - — stdin", "file with the amendment text; - for stdin"))
+    nt = sub.add_parser("notify", help=L("внешнее событие → сессия задачи (как дополнение); задачу находит по признакам",
+                                         "an external event → the task session (as an amendment); finds the task by hints"))
+    nt.add_argument("text", nargs="*")
+    nt.add_argument("--file", help=L("файл с текстом; - — stdin", "file with the text; - for stdin"))
+    nt.add_argument("--task", help=L("id задачи", "task id"))
+    nt.add_argument("--project", help=L("проект (папка или имя), если id задачи не уникален", "project (folder or name) when the task id is not unique"))
+    nt.add_argument("--path", help=L("файл или папка внутри worktree задачи; по умолчанию текущая папка",
+                                     "a file or folder inside the task worktree; the current folder by default"))
+    nt.add_argument("--port", type=int, help=L("порт, который слушает aiflow serve задачи", "a port the aiflow serve process of the task listens on"))
+    nt.add_argument("--branch", help=L("ветка ai/<id>", "branch ai/<id>"))
+    nt.add_argument("--source", default="notify", help=L("откуда событие", "where the event comes from"))
+    nt.add_argument("--key", help=L("id события в источнике: повтор с тем же source и key не доставляется",
+                                    "the event id in its source: a repeat with the same source and key is not delivered"))
+    nt.add_argument("--no-fallback", action="store_true", help=L("не отдавать единственной интерактивной задаче, если признаки не совпали",
+                                                                 "do not fall back to the only interactive task when no hint matches"))
     md = sub.add_parser("model", help=L("задать задаче модель и effort планировщика и исполнителя", "set the planner and worker model and effort for a task"))
     md.add_argument("id")
     md.add_argument("--planner", help=L("модель планировщика: fable, opus, sonnet, haiku или полный id; default — как в проекте", "planner model: fable, opus, sonnet, haiku or a full id; default: as in the project"))
@@ -1680,7 +1738,7 @@ def main(argv: list[str] | None = None) -> int:
         except AiflowError:
             root = None
         rootless = {"doctor": cmd_doctor, "statusline": cmd_statusline, "service": cmd_service, "up": cmd_up, "app": cmd_app, "url": cmd_url, "intake-rules": cmd_intake_rules,
-                    "down": cmd_down, "projects": cmd_projects, "forget": cmd_forget, "gh-env": cmd_gh_env}
+                    "down": cmd_down, "notify": cmd_notify, "projects": cmd_projects, "forget": cmd_forget, "gh-env": cmd_gh_env}
         if args.cmd in rootless:
             return rootless[args.cmd](args, root)
         if root is None:

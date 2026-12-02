@@ -14,7 +14,7 @@ from pathlib import Path
 from xml.sax.saxutils import escape as xml_escape
 
 import aiflow
-import aiflow_agentation
+import aiflow_events
 from aiflow import AiflowError, FileLock, L, Store, iso, pid_alive, read_json, write_json
 
 DEFAULT_PORT = 8765
@@ -88,8 +88,18 @@ def forget(root) -> bool:
 
 def panel_token() -> str:
     """Токен панели службы переживает её перезапуск: открытая страница не ловит forbidden."""
+    return _token("panel.token")
+
+
+def notify_token() -> str:
+    """Токен приёма внешних событий (POST /api/notify). Отдельный от панели: он уходит в настройки чужих
+    инструментов (адрес вебхука), и с ним нельзя ничего, кроме дополнения задачи."""
+    return _token("notify.token")
+
+
+def _token(name: str) -> str:
     import secrets
-    p = home() / "panel.token"
+    p = home() / name
     try:
         tok = p.read_text(encoding="utf-8").strip()
         if len(tok) >= 24:
@@ -99,7 +109,7 @@ def panel_token() -> str:
     tok = secrets.token_urlsafe(24)
     try:
         p.parent.mkdir(parents=True, exist_ok=True)
-        tmp = p.with_name(f"panel.token.{os.getpid()}")
+        tmp = p.with_name(f"{name}.{os.getpid()}")
         tmp.write_text(tok, encoding="utf-8")
         try:
             os.chmod(tmp, 0o600)
@@ -475,16 +485,48 @@ def _tick_project(root: str, held: dict, next_at: dict, errors: dict, warned: se
     next_at[k] = time.time() + interval
 
 
-def _start_agentation(wake: threading.Event) -> bool:
-    """Аннотации agentation — дополнениями задач (aiflow_agentation). agentation_url в ~/.aiflow/config.json:
-    адрес HTTP-сервера agentation, пустой или false — выключить."""
-    url = global_config().get("agentation_url", aiflow_agentation.DEFAULT_URL)
-    if not url:
-        return False
-    w = aiflow_agentation.Watcher(str(url), projects, home() / "agentation.json", wake=wake.set,
-                                  log=lambda s: print(f"{iso()} {s}", flush=True))
-    threading.Thread(target=w.run, name="agentation", daemon=True).start()
-    return True
+def sources_config() -> list[dict]:
+    """Источники внешних событий (aiflow_events): sources в ~/.aiflow/config.json, по умолчанию agentation.
+    agentation_url — настройка 0.2.170: адрес сервера agentation, пустой — выключить."""
+    cfg = global_config()
+    if isinstance(cfg.get("sources"), list):
+        return [x for x in cfg["sources"] if isinstance(x, dict) and x.get("type")]
+    if "agentation_url" in cfg:
+        return [{"type": "agentation", "url": cfg["agentation_url"]}] if cfg["agentation_url"] else []
+    return [{"type": "agentation"}]
+
+
+def submit_event(ev: dict, wake: threading.Event | None = None) -> dict:
+    return aiflow_events.submit(projects(), ev, home(), wake.set if wake else None)
+
+
+def _migrate_seen() -> None:
+    """0.2.170 помнил доставленные аннотации agentation в agentation.json — теперь общий events-seen.json."""
+    old = home() / "agentation.json"
+    keys = (read_json(old, {}) or {}).get("seen") or {}
+    if not keys:
+        return
+    f = home() / "events-seen.json"
+    data = read_json(f, {}) or {}
+    data["seen"] = {**{f"agentation:{k}": v for k, v in keys.items()}, **(data.get("seen") or {})}
+    write_json(f, data)
+    old.unlink(missing_ok=True)
+
+
+def _start_sources(wake: threading.Event) -> list[str]:
+    _migrate_seen()
+    started = []
+    known = aiflow_events.adapters()
+    for cfg in sources_config():
+        mod = known.get(cfg["type"])
+        if not mod or not hasattr(mod, "run"):
+            print(f"{iso()} источник событий {cfg['type']!r} неизвестен", flush=True)
+            continue
+        threading.Thread(target=mod.run, args=(cfg, projects, lambda ev: submit_event(ev, wake),
+                                               lambda s: print(f"{iso()} {s}", flush=True)),
+                         name=f"source-{cfg['type']}", daemon=True).start()
+        started.append(cfg["type"])
+    return started
 
 
 def serve() -> int:
@@ -531,7 +573,7 @@ def serve() -> int:
             except OSError as e:
                 print(f"{iso()} адреса aiflow://… не зарегистрированы: {e}", flush=True)
         tray = _start_tray(panel)
-        _start_agentation(wake)
+        _start_sources(wake)
         print(f"{iso()} служба aiflow {aiflow.VERSION} запущена, панель: {panel_url(info()) or panel.error or 'выключена'}",
               flush=True)
         migrated: set[str] = set()

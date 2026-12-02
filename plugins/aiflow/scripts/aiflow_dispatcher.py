@@ -798,7 +798,7 @@ class Dispatcher:
                 elif (c.get("text") or "").strip():
                     item = self.add_amendment(t, c["text"], c.get("source") or "cli", author=c.get("author"))
                     try:
-                        if item["source"] != "agentation":  # история аннотации — в её треде, не в PR
+                        if item["source"] in ("cli", "panel"):  # внешние события (aiflow_events) — история в их источнике
                             self.post_amendment(t, item)
                     except (AiflowError, OSError) as e:
                         self.store.log(t["id"], {"amend_comment_failed": str(e)[:300]})

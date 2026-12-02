@@ -124,20 +124,44 @@ process that exits (up to 3 times) and stops all of them when the task is finish
 `dev_server` in `.aiflow/config.json` and `aiflow serve <id>` needs no command. Any session can use it,
 not only an interactive one.
 
-UI notes from [agentation](https://agentation.dev) come to the session by themselves. The service subscribes
-to the event stream of the agentation server (`agentation-mcp server`, `http://localhost:4747`). It
-delivers each new annotation, and each of your replies in its thread, to the task whose `aiflow serve`
-process serves the page (matched by port). If no task serves that port, it goes to the only running
-interactive task. Delivery works like an amendment: a working session gets it through the hook, and an
-idle one is woken. The agent answers in the annotation thread (`agentation_reply`/`agentation_resolve`),
-so it does not need a `agentation_watch_annotations` loop and the chat stays free. The server
-address is `agentation_url` in `~/.aiflow/config.json`; `""` turns it off. The agentation server must
-be running: it starts with any Claude Code session that has the agentation MCP server connected.
-
 How the session finishes is your call in the chat: a PR into the usual review and merge
 (`ready_for_review`), a PR left open without review (`done --pr N`), tasks for the queue, or nothing.
 An ordinary task with `"interactive": true` goes through the planner as usual; its worker then waits
 for you after the implementation instead of going to review on its own.
+
+### External events
+
+Other tools can send a message to the session of a task: a UI note, a failed test of a watcher, a
+CI result. aiflow turns the event into an amendment of the task, so it is delivered as amendments
+are: a working session gets it through the hook, an idle one is woken at once. The event names its
+task by hints, in this order:
+
+- `task` (and `project` when the id is not unique), or `branch` `ai/<id>`;
+- `path`: an absolute file or folder inside the task worktree;
+- `port`: a port that an `aiflow serve` process of the task listens on.
+
+If no hint matches, the event goes to the only running interactive task (`fallback: false` turns that
+off). `source` and `key` identify the event: a repeat with the same pair is not delivered. `created`
+(ms, s or ISO) keeps an event older than the task away from it. The ways in:
+
+- `aiflow notify <text> [--task ID | --path P | --port N | --branch B] [--source S --key K]`. With no
+  hint, the hint is the current folder, so a script in a task worktree needs none.
+- `POST http://127.0.0.1:<ui_port>/api/notify` on the service: an event as JSON, or a list. The token is
+  `~/.aiflow/notify.token`, in the `X-Aiflow-Token` header or in `?token=` (for webhooks that cannot
+  set headers). It allows nothing else. `?source=<adapter>` takes the body in that source's webhook format.
+- Source adapters that the service runs itself: `sources` in `~/.aiflow/config.json`, by default
+  `[{"type": "agentation"}]`; `[]` turns them off.
+
+**agentation.** UI notes from [agentation](https://agentation.dev) come to the session by themselves,
+as each new annotation and each of your replies in its thread. The adapter subscribes to the event
+stream of the agentation server. Its address is `url` in the source, otherwise it is read from the
+MCP configuration of agentation (`--port`, `--http-url` in `~/.claude.json` or `.mcp.json`), otherwise
+`http://localhost:4747`. The server starts with any Claude Code session that has the agentation MCP
+server. Without the server, use the webhooks of the toolbar: Webhook URL in its settings (or the
+`webhookUrl` prop) `http://127.0.0.1:8765/api/notify?source=agentation&token=<notify.token>`. Both ways
+give the same annotation once. The task is found by the port of the page and by an absolute
+`sourceFile`. The agent answers in the annotation thread (`agentation_reply`/`agentation_resolve`); it
+does not need an `agentation_watch_annotations` loop, and the chat stays free.
 
 ### The service and several projects
 
@@ -358,6 +382,7 @@ Status line in Claude Code (`~/.claude/settings.json`):
 | `aiflow approve <id>` | Approve a plan |
 | `aiflow retry <id>` | Retry a task in `needs_human` |
 | `aiflow allow-path <id> <glob>…` | Allow a task to change protected paths (a human only; a task in “needs you” continues) |
+| `aiflow notify <text> [--task/--path/--port/--branch] [--source S --key K]` | An external event to the session of the task that the hints find (section “External events”) |
 | `aiflow amend <id> <text>` / `--file F` | Amend a running task: its current session gets the change (planner or worker, even mid-work, through a hook); in the panel: “Amend”. A normal PR comment after implementation starts works the same way |
 | `aiflow model <id> [--planner M] [--worker M] [--planner-effort E] [--worker-effort E]` | Set the model and effort of a task (`fable`, `opus`, `sonnet`, `haiku` or a full id; `default`: as in the project). The orchestrator does it itself when you name a model: "let fable make the plan" |
 | `aiflow cancel <id>… [--keep-pr]` | Cancel tasks at any stage: stop their sessions, close the PR (the branch stays); in the panel: “Cancel” |
