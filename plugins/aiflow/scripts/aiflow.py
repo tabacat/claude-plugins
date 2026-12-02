@@ -1151,6 +1151,9 @@ def cmd_app(args, root: Path | None) -> int:
     import aiflow_service as svc
     if args.remove:
         print(L("Автозапуск выключен: ", "Start at sign-in is off: ") + svc.autostart(False))
+        if svc.install_cli(False):
+            print(L("Команда aiflow убрана из терминала: ", "The aiflow command is removed from the terminal: ")
+                  + str(svc.cli_path()))
         if os.name == "nt":
             svc.drop_old_shortcut()
             if svc.register_protocol(False):
@@ -1167,6 +1170,16 @@ def cmd_app(args, root: Path | None) -> int:
     if root is not None and Store(root).initialized and svc.register(root):
         print(L(f"Проект {root.name} добавлен в службу.", f"The project {root.name} is added to the service."))
     print(L("Автозапуск при входе в систему включён: ", "Start at sign-in is on: ") + svc.autostart(True))
+    try:
+        if svc.install_cli(True):
+            print(L("Команда aiflow для терминала: ", "The aiflow command for the terminal: ") + str(svc.cli_path())
+                  + (L(" (в уже открытых терминалах — после их перезапуска)", " (in terminals already open: after a restart)")
+                     if os.name == "nt" else ""))
+        if os.name != "nt" and not svc.cli_on_path():
+            print(L(f"Добавьте {svc.cli_path().parent} в PATH, чтобы команда aiflow работала в терминале.",
+                    f"Add {svc.cli_path().parent} to PATH for the aiflow command to work in the terminal."))
+    except OSError as e:
+        print(L(f"Команда aiflow для терминала не установлена: {e}", f"The aiflow command for the terminal is not set up: {e}"))
     if os.name == "nt":
         svc.drop_old_shortcut()
     data = svc.ensure()

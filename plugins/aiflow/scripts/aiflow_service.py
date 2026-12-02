@@ -529,6 +529,26 @@ def _start_sources(wake: threading.Event) -> list[str]:
     return started
 
 
+UPGRADE_CHECK = 60
+
+
+def newer_install(seen: dict) -> str | None:
+    """Версия плагина новее этой службы, на которую пора перейти. Служба, поднятая автозапуском без сессий
+    Claude, иначе работала бы на старой версии до перезагрузки. Новую версию ждём вторую проверку подряд:
+    при первой обновление плагина могло ещё копироваться. Запуск — один раз на версию."""
+    ver = newest_install()[0]
+    if _version_tuple(ver) <= _version_tuple(aiflow.VERSION):
+        seen.clear()
+        return None
+    if seen.get("version") != ver:
+        seen["version"] = ver
+        return None
+    if seen.get("spawned") == ver:
+        return None
+    seen["spawned"] = ver
+    return ver
+
+
 def serve() -> int:
     """Цикл службы: проходы по всем проектам реестра и общая панель."""
     home().mkdir(parents=True, exist_ok=True)
@@ -577,7 +597,16 @@ def serve() -> int:
         print(f"{iso()} служба aiflow {aiflow.VERSION} запущена, панель: {panel_url(info()) or panel.error or 'выключена'}",
               flush=True)
         migrated: set[str] = set()
+        upgrade: dict = {}
+        checked = time.time()
         while True:
+            if time.time() - checked >= UPGRADE_CHECK:
+                checked = time.time()
+                newer = newer_install(upgrade)
+                if newer:
+                    # новая служба остановит эту, когда займёт lock: перерыва в работе нет
+                    print(f"{iso()} установлена версия {newer}: запускаю её вместо {aiflow.VERSION}", flush=True)
+                    spawn()
             had_panel = bool(panel.srv)
             panel.ensure()
             if bool(panel.srv) != had_panel:
@@ -779,12 +808,18 @@ def ver(p):
 
 found = sorted(CACHE.glob("*/scripts/aiflow.py"), key=ver)
 script = str(found[-1]) if found else FALLBACK
+cli = sys.argv[1:2] == ["cli"]  # команда aiflow в терминале: обёртка из aiflow app
 if not Path(script).is_file():
-    sys.exit(0)  # плагин удалён — автозапуск ничего не делает
+    sys.exit("aiflow: the plugin is not installed (claude plugin install aiflow)" if cli else 0)
 home = Path(os.environ.get("AIFLOW_HOME") or Path.home() / ".aiflow")
 home.mkdir(parents=True, exist_ok=True)
 os.environ["PYTHONUTF8"] = "1"
 os.environ["PATH"] = {path!r} + os.pathsep + os.environ.get("PATH", "")
+if cli:
+    try:
+        sys.exit(subprocess.call([sys.executable, "-X", "utf8", script, *sys.argv[2:]]))
+    except KeyboardInterrupt:
+        sys.exit(130)
 import time
 with open(home / "service.log", "ab") as log:
     stamp = time.strftime("%Y-%m-%dT%H:%M:%S%z")
@@ -982,3 +1017,83 @@ def autostart_enabled() -> bool:
     if sys.platform == "darwin":
         return (Path.home() / "Library/LaunchAgents/dev.aiflow.service.plist").is_file()
     return (Path.home() / ".config/autostart/aiflow.desktop").is_file()
+
+
+# ---------------------------------------------------------------- команда aiflow в терминале
+
+CLI_MARK = "aiflow app"  # обёртка, которую написал aiflow app: только её aiflow app --remove и удаляет
+
+
+def cli_path() -> Path:
+    """Обёртка команды aiflow для обычного терминала. Команда из bin плагина есть в PATH только внутри
+    сессий Claude Code. Windows — своя папка в PATH пользователя; другие системы — ~/.local/bin."""
+    return home() / "bin" / "aiflow.cmd" if os.name == "nt" else Path.home() / ".local" / "bin" / "aiflow"
+
+
+def _console_python() -> str:
+    py = Path(_python())
+    return str(py.with_name("python.exe")) if py.name.lower() == "pythonw.exe" and py.with_name("python.exe").is_file() \
+        else str(py)
+
+
+def install_cli(enable: bool) -> str | None:
+    """Поставить (или убрать) обёртку команды aiflow. Она идёт через launcher.py, как автозапуск: самая
+    новая версия плагина без переустановки обёртки. Возвращает путь, если что-то изменилось."""
+    path = cli_path()
+    ours = path.is_file() and CLI_MARK in path.read_text(encoding="utf-8", errors="replace")
+    if not enable:
+        if ours:
+            path.unlink()
+        if os.name == "nt":
+            _user_path(path.parent, add=False)
+        return str(path) if ours else None
+    if path.exists() and not ours:
+        return None  # чужая команда aiflow: не трогаем
+    launcher = _write_launcher()
+    if os.name == "nt":
+        text = (f"@echo off\r\nrem {CLI_MARK}: aiflow from the newest installed plugin version\r\n"
+                f'"{_console_python()}" "{launcher}" cli %*\r\nexit /b %ERRORLEVEL%\r\n')
+    else:
+        def q(x: str) -> str:
+            return "'" + x.replace("'", "'\\''") + "'"
+        text = (f"#!/bin/sh\n# {CLI_MARK}: aiflow from the newest installed plugin version\n"
+                f'exec {q(_console_python())} {q(str(launcher))} cli "$@"\n')
+    changed = not ours or path.read_text(encoding="utf-8") != text
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if changed:
+        path.write_text(text, encoding="utf-8", newline="")
+        if os.name != "nt":
+            path.chmod(0o755)
+    if os.name == "nt" and _user_path(path.parent, add=True):
+        changed = True
+    return str(path) if changed else None
+
+
+def cli_on_path() -> bool:
+    d = os.path.normcase(str(cli_path().parent))
+    return any(os.path.normcase(p.rstrip("\\/")) == d for p in os.environ.get("PATH", "").split(os.pathsep) if p)
+
+
+def _user_path(folder: Path, add: bool) -> bool:
+    """Windows: папка в PATH пользователя (HKCU\\Environment). True — PATH изменён. Новые окна терминала
+    видят его сразу (WM_SETTINGCHANGE), уже открытые — после перезапуска."""
+    import winreg
+    with winreg.OpenKey(winreg.HKEY_CURRENT_USER, "Environment", 0, winreg.KEY_READ | winreg.KEY_SET_VALUE) as k:
+        try:
+            value, kind = winreg.QueryValueEx(k, "Path")
+        except FileNotFoundError:
+            value, kind = "", winreg.REG_EXPAND_SZ
+        parts = [p for p in str(value).split(";") if p]
+        same = [p for p in parts if os.path.normcase(os.path.expandvars(p).rstrip("\\")) == os.path.normcase(str(folder))]
+        if add == bool(same):
+            return False
+        parts = parts + [str(folder)] if add else [p for p in parts if p not in same]
+        winreg.SetValueEx(k, "Path", 0, kind, ";".join(parts))
+    try:
+        import ctypes
+        result = ctypes.c_ulong()
+        ctypes.windll.user32.SendMessageTimeoutW(0xFFFF, 0x001A, 0, "Environment", 0x0002, 5000,  # type: ignore[attr-defined]
+                                                 ctypes.byref(result))
+    except (OSError, AttributeError):
+        pass
+    return True

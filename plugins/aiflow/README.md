@@ -299,8 +299,11 @@ The panel installs as a separate app (PWA) from Edge or Chrome:
 aiflow app
 ```
 
-Once, from any folder. The command turns on the service autostart at login and opens the panel in a
-browser tab. In the panel press **“Install app”** (the button at the top right; the install icon in the
+Once, from any folder. The command turns on the service autostart at login, puts the `aiflow` command
+into the terminal outside Claude Code sessions (`~/.aiflow/bin`, added to the user's PATH, on Windows;
+`~/.local/bin` elsewhere) and opens the panel in a browser tab. Both the autostart and the command run the
+newest installed plugin version, and the running service moves to a newer version within two minutes
+after a plugin update by itself. In the panel press **“Install app”** (the button at the top right; the install icon in the
 address bar does the same). After that:
 
 - **aiflow** is in the Start menu and the app list, with its own window and taskbar icon;
@@ -313,7 +316,7 @@ wait for you (a click opens the task's chat in a terminal), “Give a task” fo
 aiflow”.
 
 A task's chat opens in a terminal tab: from the panel, a notification or the icon menu. To turn
-autostart off: `aiflow app --remove`; the app itself is removed in its window (the “…” menu) or in
+autostart and the terminal command off: `aiflow app --remove`; the app itself is removed in its window (the “…” menu) or in
 Windows settings. No icon next to the clock: `"tray": false` in `~/.aiflow/config.json`.
 
 ## Linked tasks and several repositories

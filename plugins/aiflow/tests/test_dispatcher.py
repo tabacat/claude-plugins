@@ -2687,6 +2687,9 @@ class TrayAndApp(ProjectCase):
         real = svc.autostart
         self.addCleanup(setattr, svc, "autostart", real)
         svc.autostart = lambda enable: calls.append(("autostart", enable)) or "x"
+        real_cli = svc.install_cli
+        self.addCleanup(setattr, svc, "install_cli", real_cli)
+        svc.install_cli = lambda enable: calls.append(("cli", enable)) and None
         with contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual(aiflow.main(["app", "--remove"]), 0)
         self.assertIn(("autostart", False), calls)
