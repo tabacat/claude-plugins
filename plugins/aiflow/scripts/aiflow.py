@@ -2,7 +2,7 @@
 
 Состояние живёт в <repo>/.aiflow/, сессии хостит supervisor Claude Code,
 aiflow только решает, когда и кого запустить, и записывает результат.
-Только стандартная библиотека Python 3.9+.
+Только стандартная библиотека Python 3.10+.
 """
 from __future__ import annotations
 
@@ -256,7 +256,7 @@ def check(label: str, ok: bool, hint: str = "") -> tuple[bool, str]:
 
 def doctor_checks(root: Path | None, quick: bool) -> list[tuple[bool, str]]:
     res = []
-    res.append(check(f"python {sys.version.split()[0]}", sys.version_info >= (3, 9), L("нужен 3.9+", "3.9+ is needed")))
+    res.append(check(f"python {sys.version.split()[0]}", sys.version_info >= (3, 10), L("нужен 3.10+", "3.10+ is needed")))
     for tool in ("git", "gh", "claude", "opencode"):
         res.append(check(tool, bool(shutil.which(tool)), L("не найден в PATH", "not found in PATH")))
     if root is None:

@@ -1,5 +1,5 @@
 # Линтер для кода плагинов: python -m ruff check plugins
-target-version = "py39"  # README обещает Python 3.9+: синтаксис новее — ошибка
+target-version = "py310"  # README обещает Python 3.10+: синтаксис новее — ошибка
 line-length = 140
 
 [lint]

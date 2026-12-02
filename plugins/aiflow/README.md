@@ -30,7 +30,7 @@ decision through desktop notifications and the panel.
 
 ## Requirements
 
-Claude Code with agent view (`claude agents` opens the full-screen list), Python 3.9+, `git`, `gh`
+Claude Code with agent view (`claude agents` opens the full-screen list), Python 3.10+, `git`, `gh`
 (signed in), `opencode` with a connected model for reviews (DeepSeek by default). A separate GitHub
 bot account is needed only in the `review_identity: bot` mode (see below).
 
@@ -589,7 +589,7 @@ python -m unittest discover -s plugins/aiflow/tests
 The tests run the queue (`Dispatcher`) and the review round (`review.py`) on fakes of `claude` and
 `gh`: no network and no models are needed. The tests check Russian texts (`tests/helpers.py` sets
 `AIFLOW_LANG=ru`); the `test_lang*.py` files check the English ones. The repository CI
-(`.github/workflows/ci.yml`) runs them on Windows and Linux with Python 3.9 and 3.13 and lints the code:
+(`.github/workflows/ci.yml`) runs them on Windows and Linux with Python 3.13 and lints the code:
 `python -m ruff check plugins` (rules in `ruff.toml`).
 
 ## Updating

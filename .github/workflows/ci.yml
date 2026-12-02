@@ -17,16 +17,12 @@ jobs:
       - run: python -m ruff check plugins
 
   test:
-    # Очередь работает на машине пользователя: и в Windows, и в Linux, с Python от 3.9.
+    # Очередь работает на машине пользователя: и в Windows, и в Linux.
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - {os: windows-latest, python: "3.9"}
-          - {os: windows-latest, python: "3.13"}
-          # для свежей Ubuntu (ubuntu-latest) сборок Python 3.9 уже нет
-          - {os: ubuntu-24.04, python: "3.9"}
-          - {os: ubuntu-latest, python: "3.13"}
+        os: [windows-latest, ubuntu-latest]
+        python: ["3.13"]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v5

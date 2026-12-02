@@ -406,7 +406,7 @@ def print_status(state: dict) -> None:
                      f"{s.get('role')} {s.get('id')} {s.get('state') or ''}".strip() if s else "—"))
     widths = [max(len(str(r[i])) for r in rows) for i in range(len(rows[0]))]
     for r in rows:
-        print("  ".join(str(c).ljust(w) for c, w in zip(r, widths)))
+        print("  ".join(str(c).ljust(w) for c, w in zip(r, widths, strict=True)))
     co = state.get("coordinator") or {}
     if co.get("tokens"):
         print(L(f"Координатор: {fmt_tokens(co['tokens'])} токенов", f"Coordinator: {fmt_tokens(co['tokens'])} tokens")

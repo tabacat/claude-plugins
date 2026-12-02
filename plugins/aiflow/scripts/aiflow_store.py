@@ -9,7 +9,7 @@ import uuid
 from pathlib import Path
 
 from aiflow_core import (
-    AiflowError, COMPLEXITIES, DEFAULT_CONFIG, KINDS, MODEL_FIELDS, REVIEW_PAUSES, TALK_KINDS, TASK_ID_RE, TERMINAL,
+    AiflowError, COMPLEXITIES, DEFAULT_CONFIG, KINDS, MODEL_FIELDS, REVIEW_PAUSES, TASK_ID_RE, TERMINAL,
     L, check_model_field, iso,
     owner_alive, read_json, write_json,
 )
