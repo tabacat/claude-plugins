@@ -110,6 +110,12 @@ class Agentation(ProjectCase):
                          wait=0, get_json=self.server_up(copy))
         self.assertTrue(self.submit(evs[0]).get("duplicate"))
 
+    def test_annotation_delivered_under_the_old_key_is_not_repeated(self):
+        self.live_session()
+        self.serve("live", 5175)
+        aiflow.write_json(self.home / "events-seen.json", {"seen": {"agentation:a:A1": "2026-12-02T13:44:45+00:00"}})
+        self.assertFalse(self.w.handle(self.created()))  # 0.2.172 помнил аннотацию по id, а не по timestamp
+
     def test_webhook_waits_for_sse_while_the_copy_is_not_on_the_server(self):
         body = {"event": "annotation.add", "url": "http://localhost:5175/", "annotation": self.toolbar()}
         self.assertEqual(ag.webhook(body, wait=0, get_json=self.server_up()), [])

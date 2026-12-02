@@ -4,7 +4,7 @@
   task (+ project, если id не уникален), path (файл или папка внутри worktree задачи), branch (ai/<id>),
   port (порт слушает `aiflow serve` задачи). Ничего не совпало — единственная идущая интерактивная задача
   (fallback: false — не искать её). source — откуда событие, key — его id в источнике: повтор с тем же
-  source и key не доставляется. created (мс, с или ISO) — событие старше задачи ей не отдаётся.
+  source и key не доставляется; aliases — другие id того же события (прежний формат ключа, id в другом входе). created (мс, с или ISO) — событие старше задачи ей не отдаётся.
 
 Событие становится дополнением задачи (команда amend), а дальше — обычная доставка: работающей сессии хуком,
 закончившей ход — пробуждением. Входы: `aiflow notify`, POST /api/notify службы и адаптеры источников
@@ -138,7 +138,8 @@ def submit(roots: Iterable[str], ev: dict, home: Path, wake: Callable[[], None] 
         if not lock.acquire(wait_seconds=10):
             return {"ok": False, "error": "events-seen.json is busy"}
         try:
-            if key and was_seen(home, key):
+            keys = [key] + [f"{ev.get('source') or 'notify'}:{a}" for a in ev.get("aliases") or []] if key else []
+            if any(was_seen(home, k) for k in keys):
                 return {"ok": True, "duplicate": True}
             found = route(roots, ev)
             if not found:
@@ -146,8 +147,8 @@ def submit(roots: Iterable[str], ev: dict, home: Path, wake: Callable[[], None] 
             store, t = found
             store.command({"cmd": "amend", "id": t["id"], "text": text, "source": str(ev.get("source") or "notify"),
                            "author": ev.get("author") or ev.get("source")})
-            if key:
-                _mark(home, key)
+            for k in keys:
+                _mark(home, k)
         finally:
             lock.release()
     if wake:

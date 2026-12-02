@@ -118,7 +118,8 @@ def annotation_key(a: dict) -> str:
 def annotation_event(a: dict, page_url: str) -> dict | None:
     if not a.get("id") or a.get("status") not in (None, "pending"):
         return None
-    return {"source": SOURCE, "key": annotation_key(a), "text": annotation_text(a, page_url),
+    return {"source": SOURCE, "key": annotation_key(a), "aliases": [f"a:{a['id']}"],  # ключ 0.2.170–0.2.172
+            "text": annotation_text(a, page_url),
             "port": page_port(page_url), "path": _source_path(a), "created": a.get("timestamp")}
 
 

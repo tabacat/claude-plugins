@@ -664,6 +664,19 @@ class Dispatcher:
         t.pop("launching", None)
         self.store.log(t["id"], {"launched": entry, "role": role})
 
+    def retire_forks(self, t: dict) -> None:
+        """Остановить прежние сессии роли, которые ещё живут и простаивают. wake продолжает разговор через
+        claude --resume --bg, а это новая сессия с тем же именем; прежняя оставалась живым процессом. Так было:
+        у интерактивной задачи после каждой аннотации agentation прибавлялась сессия «worker: <id>», семь штук,
+        и человек писал не в ту. claude stop разговор не удаляет."""
+        for role, lst in (t.get("sessions") or {}).items():
+            for e in lst[:-1]:
+                s = self.sess(e)
+                if s and s.get("pid") and s.get("state") in ("blocked", "done") and self.claude.stop(e["id"]):
+                    s["state"] = "stopped"
+                    s.pop("pid", None)
+                    self.store.log(t["id"], {"retired": e["id"], "role": role})
+
     def wake(self, t: dict, role: str, prompt: str) -> bool:
         entry = self.cur(t, role)
         sid_full = entry.get("session_id") if entry else None
@@ -681,6 +694,7 @@ class Dispatcher:
             self.adopt(t, role, new_id, entry.get("name", f"{role}: {t['id']}"), model, effort)
             if cwd:
                 self.cur(t, role)["cwd"] = cwd
+            self.retire_forks(t)
         elif not new_id:
             self.store.log(t["id"], {"resume_failed": out[-800:]})
             return False
@@ -747,6 +761,7 @@ class Dispatcher:
             try:
                 self.fill_session_ids(t)
                 self.resolve_launching(t)
+                self.retire_forks(t)
                 self.setup_worktree(t)
                 self.forget_answered_wait(t)
                 self.advance(t)

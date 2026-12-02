@@ -90,6 +90,24 @@ class InteractiveSession(ProjectCase):
         self.assertNotIn("ready_for_review", prompt)
         self.assertEqual(self.state("live"), "in_progress")
 
+    def test_woken_session_replaces_the_idle_one_it_continues(self):
+        # claude --resume --bg продолжает разговор новой сессией: прежняя не должна жить рядом с ней
+        self.add("live", kind="session")
+        self.tick()
+        old = self.sid("live", "worker")
+        self.claude.finish_turn(old, state="blocked")
+        self.claude.sessions[old]["pid"] = 4242
+        self.claude.sessions["s9"] = {"id": "s9", "name": "worker: live", "state": "working", "sessionId": "uuid-s9",
+                                      "updatedAt": aiflow.iso(), "pid": 4343}
+        t = self.task("live")
+        t["sessions"]["worker"].append({"id": "s9", "name": "worker: live", "started_at": aiflow.iso(), "session_id": None})
+        self.store.save_task(t)
+        self.tick()
+        self.assertEqual(self.claude.stopped, [old])
+        self.assertEqual(self.claude.sessions["s9"]["state"], "working")
+        self.tick()
+        self.assertEqual(self.claude.stopped, [old])  # остановленную не трогает снова
+
     def test_interactive_ordinary_task_tells_the_worker_to_wait(self):
         self.add("ui", complexity="trivial", interactive=True)
         self.tick()
