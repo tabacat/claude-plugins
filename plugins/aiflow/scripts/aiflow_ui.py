@@ -495,9 +495,19 @@ def start_server(provider, port: int, wake: threading.Event, service: bool = Fal
                 elif action == "resume":
                     store.command({"cmd": "resume"})
                 elif action == "retry" and tid:
-                    store.command({"cmd": "retry", "id": tid})
+                    return self._json(200, {"ok": True, "undo": store.command({"cmd": "retry", "id": tid})})
+                elif action == "approve" and tid and body.get("later"):
+                    # кнопка уведомления: одобрение выполнит проход очереди, до него его можно отменить (undo)
+                    aiflow.approve_plan(store, tid, check_only=True)  # отказ с причиной — сразу
+                    return self._json(200, {"ok": True, "undo": store.command({"cmd": "approve", "id": tid})})
                 elif action == "approve" and tid:
                     aiflow.approve_plan(store, tid)  # с открытыми вопросами планировщика — отказ с их списком
+                elif action == "undo":
+                    gone = store.drop_command(str(body.get("value") or ""))
+                    if not gone:
+                        return self._json(409, {"error": L("очередь уже выполнила действие — отменять нечего",
+                                                           "the queue has already done it, there is nothing to cancel")})
+                    return self._json(200, {"ok": True, "cmd": gone.get("cmd")})
                 elif action == "open_session" and tid:
                     t = store.task(tid)
                     sid = _task_session(t) if t else None

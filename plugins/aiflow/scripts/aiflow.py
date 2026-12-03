@@ -26,7 +26,7 @@ from aiflow_core import (
     IMPLEMENTING, L, LANGS, LDict, forget_lang, lang, LIMIT_HITS_MAX, LIMIT_LOG_TAIL, LIMIT_RE, MANUAL_PAUSES, MARKERS, MODEL_FIELDS, MODEL_NAME_RE,
     LOUD_KINDS, NOTIFY_KINDS, NO_TOAST_KINDS, NO_WINDOW, PATH_ASK_RE, PAUSE_LIFTS, PAUSE_NAMES, PLANNER_PLAN_MD, PLANNER_TALK_MD,
     PLUGIN_ROOT, REVIEW_PAUSES, amendment_numbers, blocking_pauses, kept_pause_text, kept_pauses, plan_questions,
-    queue_pauses, unplanned_amendments,
+    queue_pauses, unplanned_amendments, approve_plan as _core_approve_plan,
     REVIEW_ACTIONS, SIDE_STATES, STAGES, STAGE_LABEL, STATION, TALK_KINDS, TASK_ID_RE, TEMPLATES, TERMINAL, TickBusy,
     VERSION, WHAT_TO_DO, WORKER_MD, WORKER_STAGES, _BOOT, _plugin_version, after, age_minutes, aiflow_home,
     boot_time, by_complexity, check_model_field, ci_summary, ci_text, context_choice, gh_account_for, gh_is_read,
@@ -914,29 +914,9 @@ def cmd_model(args, root: Path) -> int:
     return 0
 
 
-def approve_plan(store: Store, tid: str, gh=None) -> int:
-    """Одобрить план задачи: поставить метку на его PR. → номер PR. План с открытыми вопросами планировщика
-    не одобряется: метку очередь всё равно сняла бы, а так человек сразу видит, на что ответить."""
-    t = store.task(tid)
-    if not t or not t.get("pr"):
-        raise AiflowError(L(f"у задачи {tid} нет PR с планом", f"task {tid} has no PR with a plan"))
-    waits = unplanned_amendments(t)
-    if waits:
-        raise AiflowError(L(f"план нельзя одобрить: в нём ещё нет вашего дополнения {amendment_numbers(waits)} — "
-                            "планировщик вносит его. Одобрите, когда придёт сообщение, что план готов",
-                            f"the plan cannot be approved: it does not have your amendment {amendment_numbers(waits)} yet, "
-                            "the planner is adding it. Approve it when the message comes that the plan is ready"))
-    gh = gh or GH(store.root)
-    qs = plan_questions(gh.pr(t["pr"], "body").get("body"))
-    if qs:
-        raise AiflowError(L("план нельзя одобрить: у планировщика есть вопросы без ответа. Ответьте в PR #"
-                            f"{t['pr']} или в чате задачи (можно «реши сам»), и одобрите, когда он внесёт ответы в план:\n",
-                            "the plan cannot be approved: the planner has questions without an answer. Answer in PR #"
-                            f"{t['pr']} or in the task chat (\"decide yourself\" is fine), and approve the plan when the "
-                            "planner adds the answers to it:\n")
-                          + "\n".join(f"  {i}. {q}" for i, q in enumerate(qs, 1)))
-    gh.add_label(t["pr"], store.config()["labels"]["approved"])
-    return int(t["pr"])
+def approve_plan(store: Store, tid: str, gh=None, check_only: bool = False) -> int:
+    """Одобрить план задачи (aiflow_core.approve_plan); gh по умолчанию — GitHub проекта."""
+    return _core_approve_plan(store, tid, gh or GH(store.root), check_only)
 
 
 def cmd_approve(args, root: Path) -> int:

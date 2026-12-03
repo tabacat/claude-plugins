@@ -371,6 +371,32 @@ def amendment_numbers(items: list[dict]) -> str:
 QUESTIONS_HEADING_RE = re.compile(r"^#{2,3}[ \t]+Open questions\b.*$", re.I | re.M)
 
 
+def approve_plan(store, tid: str, gh, check_only: bool = False) -> int:
+    """Одобрить план задачи: поставить метку на его PR. → номер PR. План с открытыми вопросами планировщика
+    не одобряется: метку очередь всё равно сняла бы, а так человек сразу видит, на что ответить.
+    check_only — только проверить (одобрение отложено до прохода очереди: его можно отменить)."""
+    t = store.task(tid)
+    if not t or not t.get("pr"):
+        raise AiflowError(L(f"у задачи {tid} нет PR с планом", f"task {tid} has no PR with a plan"))
+    waits = unplanned_amendments(t)
+    if waits:
+        raise AiflowError(L(f"план нельзя одобрить: в нём ещё нет вашего дополнения {amendment_numbers(waits)} — "
+                            "планировщик вносит его. Одобрите, когда придёт сообщение, что план готов",
+                            f"the plan cannot be approved: it does not have your amendment {amendment_numbers(waits)} yet, "
+                            "the planner is adding it. Approve it when the message comes that the plan is ready"))
+    qs = plan_questions(gh.pr(t["pr"], "body").get("body"))
+    if qs:
+        raise AiflowError(L("план нельзя одобрить: у планировщика есть вопросы без ответа. Ответьте в PR #"
+                            f"{t['pr']} или в чате задачи (можно «реши сам»), и одобрите, когда он внесёт ответы в план:\n",
+                            "the plan cannot be approved: the planner has questions without an answer. Answer in PR #"
+                            f"{t['pr']} or in the task chat (\"decide yourself\" is fine), and approve the plan when the "
+                            "planner adds the answers to it:\n")
+                          + "\n".join(f"  {i}. {q}" for i, q in enumerate(qs, 1)))
+    if not check_only:
+        gh.add_label(t["pr"], store.config()["labels"]["approved"])
+    return int(t["pr"])
+
+
 def plan_questions(body: str | None) -> list[str]:
     """Открытые вопросы планировщика к пользователю: пункты списка в разделе «## Open questions» плана
     (описание PR). Пока они есть, одобрение плана не принимается: иначе планировщик решил бы за пользователя.

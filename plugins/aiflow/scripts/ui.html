@@ -192,6 +192,8 @@ button:disabled:hover { border-color: var(--rule); }
 .foot code { color: var(--ink); }
 .toast { position: fixed; right: 20px; bottom: 20px; background: var(--ink); color: var(--bg); padding: 10px 14px; border-radius: 6px; font-size: 14px; opacity: 0; transition: opacity .2s; pointer-events: none; }
 .toast.on { opacity: 1; }
+.toast.on:has(button) { pointer-events: auto; }
+.toast button { margin-left: 12px; background: none; border: 1px solid currentColor; color: inherit; border-radius: 4px; padding: 2px 8px; font: inherit; cursor: pointer; }
 .offline { color: var(--fail); }
 
 @media (max-width: 860px) {
@@ -338,9 +340,15 @@ const esc = (s) => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&
 let last = null;
 const showEnded = new Set();  // проекты, у которых список завершённых развёрнут
 
-function toast(text) {
+// undo — {label, run}: кнопка в сообщении (оно тогда держится дольше, чтобы успеть нажать)
+function toast(text, undo) {
   const t = $("toast"); t.textContent = text; t.classList.add("on");
-  clearTimeout(toast.h); toast.h = setTimeout(() => t.classList.remove("on"), 2600);
+  if (undo) {
+    const b = document.createElement("button"); b.textContent = undo.label;
+    b.onclick = () => { t.classList.remove("on"); undo.run(); };
+    t.append(b);
+  }
+  clearTimeout(toast.h); toast.h = setTimeout(() => t.classList.remove("on"), undo ? 15000 : 2600);
 }
 
 function project(key) { return last && last.projects.find(p => p.key === key); }
@@ -436,6 +444,20 @@ function isBusy(key, id) {
 }
 function dis(key, id) { return isBusy(key, id) ? " disabled" : ""; }
 
+// Отменить действие из уведомления, пока очередь его не выполнила
+async function undoAct(key, id, cid, bk) {
+  try {
+    const r = await fetch("/api/action", { method: "POST", headers: { "Content-Type": "application/json", "X-Aiflow-Token": TOKEN }, body: JSON.stringify({ action: "undo", project: key, id, value: cid }) });
+    if (r.status === 403) return staleToken();
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.error || r.statusText);
+    busy.delete(bk); if (last) render(last);
+    toast(d.cmd === "approve" ? T("Одобрение плана отменено", "Plan approval cancelled") : T("Повтор отменён", "Retry cancelled"));
+  } catch (e) {
+    toast(T("Отменить не получилось: ", "Could not cancel: ") + e.message);
+  }
+}
+
 // «Продолжить очередь» снимает не всякую паузу: если причина остаётся, говорим об этом, а не «продолжает»
 function resumeToast(key) {
   const pz = (project(key) || {}).paused;
@@ -444,7 +466,7 @@ function resumeToast(key) {
     : T("Очередь продолжает", "Queue resumed");
 }
 
-async function act(action, key, id, value) {
+async function act(action, key, id, value, later) {
   const queued = QUEUED.has(action);
   const bk = busyKey(key, ["pause", "resume"].includes(action) ? null : id);
   if (queued) {
@@ -452,7 +474,7 @@ async function act(action, key, id, value) {
     if (last) render(last);
   }
   try {
-    const r = await fetch("/api/action", { method: "POST", headers: { "Content-Type": "application/json", "X-Aiflow-Token": TOKEN }, body: JSON.stringify({ action, project: key, id, value }) });
+    const r = await fetch("/api/action", { method: "POST", headers: { "Content-Type": "application/json", "X-Aiflow-Token": TOKEN }, body: JSON.stringify({ action, project: key, id, value, later: later || undefined }) });
     if (r.status === 403) return staleToken();
     const d = await r.json();
     if (!r.ok) throw new Error(d.error || r.statusText);
@@ -462,6 +484,12 @@ async function act(action, key, id, value) {
         + T(": напишите в нём, что сделать", ": write there what to do"));
     if (action === "open_session" || action === "open_reviewer") return toast(focused ? T("Вкладка сессии уже открыта — вывел её на передний план", "The session tab is already open — brought it to the front")
       : T(`Сессия открыта: ${d.where}`, `Session opened: ${d.where}`));
+    if (later && d.undo) {  // кнопка уведомления: до прохода очереди действие можно отменить
+      toast(action === "approve" ? T("План будет одобрен на ближайшем проходе очереди", "The plan will be approved on the next queue pass")
+        : T("Повтор поставлен в очередь", "Retry queued"), { label: T("Отменить", "Cancel"), run: () => undoAct(key, id, d.undo, bk) });
+      setTimeout(load, 600);
+      return;
+    }
     if (action === "cancel" && d.warnings && d.warnings.length) { toast(T("Снята, но: ", "Cancelled, but: ") + d.warnings.join("; ")); setTimeout(load, 600); return; }
     toast(T({ after: "Порядок задач изменён", amend: "Дополнение принято — его получит сессия задачи", allow_paths: "Пути разрешены, задача продолжит работу", cancel: "Задача снята", approve: "План одобрен", retry: "Повтор поставлен", pause: "Очередь на паузе", forget: "Проект убран из службы" },
       { after: "Task order changed", amend: "Amendment accepted — the task session will get it", allow_paths: "Paths allowed, the task continues", cancel: "Task cancelled", approve: "Plan approved", retry: "Retry queued", pause: "Queue paused", forget: "Project removed from the service" })[action]
@@ -1085,7 +1113,7 @@ function openFromLink() {
   if (open) return act("open_session", proj, open);
   if (h.get("k") !== TOKEN) return toast(T("Кнопка уведомления устарела — действие не выполнено, сделайте его здесь",
     "The notification button is out of date — nothing was done; do it here"));
-  act(approve ? "approve" : "retry", proj, approve || retry);
+  act(approve ? "approve" : "retry", proj, approve || retry, undefined, true);
 }
 load().then(openFromLink, openFromLink);
 window.addEventListener("hashchange", openFromLink);

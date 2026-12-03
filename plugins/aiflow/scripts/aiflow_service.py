@@ -887,12 +887,12 @@ def register_protocol(enable: bool = True) -> bool:
     return True
 
 
-def panel_action(base: str, action: str, tid: str, project: str) -> tuple[bool, str]:
-    """Действие панели (одобрить план, повторить, открыть сессию) от имени пользователя этой машины:
-    тот же запрос, что шлёт страница панели. → (получилось ли, текст ошибки)."""
+def panel_action(base: str, action: str, tid: str, project: str, **extra) -> tuple[bool, str, dict]:
+    """Действие панели (одобрить план, повторить, открыть сессию, отменить) от имени пользователя этой машины:
+    тот же запрос, что шлёт страница панели. → (получилось ли, текст ошибки, ответ панели)."""
     import urllib.error
     import urllib.request
-    body = json.dumps({"action": action, "id": tid, "project": project}).encode("utf-8")
+    body = json.dumps({"action": action, "id": tid, "project": project, **extra}).encode("utf-8")
     req = urllib.request.Request(base.rstrip("/") + "/api/action", data=body, method="POST",
                                  headers={"Content-Type": "application/json", "X-Aiflow-Token": panel_token()})
     try:
@@ -903,15 +903,20 @@ def panel_action(base: str, action: str, tid: str, project: str) -> tuple[bool, 
             data = json.loads(e.read() or b"{}")
         except ValueError:
             data = {}
-        return False, str(data.get("error") or L(f"панель ответила {e.code}", f"the panel answered {e.code}"))
+        return False, str(data.get("error") or L(f"панель ответила {e.code}", f"the panel answered {e.code}")), data
     except (OSError, ValueError) as e:
-        return False, L(f"панель не отвечает: {e}", f"the panel does not answer: {e}")
-    return (not data.get("error")), str(data.get("error") or "")
+        return False, L(f"панель не отвечает: {e}", f"the panel does not answer: {e}"), {}
+    return (not data.get("error")), str(data.get("error") or ""), data
 
 
-# действие панели и итог для уведомления (ru, en); пустой итог — уведомления нет
-URL_ACTIONS = {"approve": ("approve", ("план одобрен", "plan approved")), "retry": ("retry", ("повтор поставлен", "retry queued")),
-               "open": ("open_session", None)}
+# действие панели и итог для уведомления (ru, en); пустой итог — уведомления нет. Одобрение и повтор
+# выполняет ближайший проход очереди: до него уведомление с итогом даёт кнопку «Отменить» (aiflow://undo).
+URL_ACTIONS = {"approve": ("approve", ("план будет одобрен на ближайшем проходе очереди",
+                                       "the plan will be approved on the next queue pass")),
+               "retry": ("retry", ("повтор поставлен в очередь", "retry queued")),
+               "open": ("open_session", None), "undo": ("undo", None)}
+UNDONE = {"approve": ("одобрение плана отменено", "plan approval cancelled"),
+          "retry": ("повтор отменён", "retry cancelled")}
 
 
 def open_url(url: str) -> int:
@@ -943,12 +948,26 @@ def open_url(url: str) -> int:
         aiflow._toast("aiflow", L("Кнопка уведомления устарела — действие не выполнено, сделайте его в панели",
                                   "This notification button is out of date: nothing was done, do it in the panel"), link)
         return 1
-    ok, error = panel_action(base, name, tid, q.get("project", ""))
+    if action == "undo":
+        ok, error, data = panel_action(base, name, tid, q.get("project", ""), value=q.get("cid", ""))
+        if not ok:
+            aiflow._toast("aiflow", L(f"{tid}: отменить не получилось — {error}", f"{tid}: could not cancel: {error}"), link)
+            return 1
+        aiflow._toast("aiflow", f"{tid}: {L(*UNDONE.get(data.get('cmd'), ('отменено', 'cancelled')))}", link)
+        return 0
+    extra = {"later": True} if action == "approve" else {}
+    ok, error, data = panel_action(base, name, tid, q.get("project", ""), **extra)
     if not ok:
         aiflow._toast("aiflow", L(f"{tid}: не получилось — {error}", f"{tid}: failed: {error}"), link)
         return 1
     if done:
-        aiflow._toast("aiflow", f"{tid}: {L(*done)}", link)
+        undo = []
+        if data.get("undo"):
+            from urllib.parse import quote
+            undo = [(L("Отменить", "Cancel"), f"{aiflow.APP_SCHEME}://undo?id={quote(tid, safe='')}"
+                     f"&project={quote(q.get('project', ''), safe='')}&cid={quote(str(data['undo']), safe='')}"
+                     f"&k={quote(panel_token(), safe='')}")]
+        aiflow._toast("aiflow", f"{tid}: {L(*done)}", link, undo)
     return 0
 
 

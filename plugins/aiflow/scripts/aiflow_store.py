@@ -247,28 +247,72 @@ class Store:
                 pass
         return out
 
-    def command(self, cmd: dict) -> None:
+    # Команды очереди (commands.jsonl) применяет ближайший проход очереди. До тех пор команду можно забрать
+    # назад (drop_command): так отменяется клик по кнопке уведомления. Запись, разбор и отмена идут под одним
+    # замком, иначе отмена, переписывающая файл, вернула бы команду, которую проход уже забрал.
+    def _commands_lock(self) -> "FileLock":
         self.runs.mkdir(parents=True, exist_ok=True)
-        with (self.runs / "commands.jsonl").open("a", encoding="utf-8") as f:
-            f.write(json.dumps({"at": iso(), **cmd}, ensure_ascii=False) + "\n")
+        lock = FileLock(self.runs / "commands.lock", stale_minutes=1)
+        lock.acquire(wait_seconds=10)
+        return lock
+
+    def command(self, cmd: dict) -> str:
+        """Поставить команду в очередь. → её id (cid): по нему команду можно отменить до прохода очереди."""
+        cid = uuid.uuid4().hex[:12]
+        lock = self._commands_lock()
+        try:
+            with (self.runs / "commands.jsonl").open("a", encoding="utf-8") as f:
+                f.write(json.dumps({"at": iso(), "cid": cid, **cmd}, ensure_ascii=False) + "\n")
+        finally:
+            lock.release()
+        return cid
+
+    def pending_commands(self) -> list[dict]:
+        p = self.runs / "commands.jsonl"
+        cmds = []
+        if p.is_file():
+            for line in p.read_text(encoding="utf-8", errors="replace").splitlines():
+                try:
+                    cmds.append(json.loads(line))
+                except json.JSONDecodeError:
+                    pass
+        return cmds
 
     def take_commands(self) -> list[dict]:
         p = self.runs / "commands.jsonl"
         if not p.is_file():
             return []
-        tmp = self.runs / f".commands.{os.getpid()}.processing"
+        lock = self._commands_lock()
+        if not lock.held:
+            return []  # замок держит отмена или запись: команды заберёт следующий проход
         try:
-            os.replace(p, tmp)
-        except OSError:
-            return []
-        cmds = []
-        for line in tmp.read_text(encoding="utf-8", errors="replace").splitlines():
-            try:
-                cmds.append(json.loads(line))
-            except json.JSONDecodeError:
-                pass
-        tmp.unlink(missing_ok=True)
+            cmds = self.pending_commands()
+            p.unlink(missing_ok=True)
+        finally:
+            lock.release()
         return cmds
+
+    def drop_command(self, cid: str) -> dict | None:
+        """Отменить команду, которую очередь ещё не применила. → отменённая команда; None — её уже нет
+        (проход очереди её забрал) или такой не было."""
+        if not cid:
+            return None
+        lock = self._commands_lock()
+        if not lock.held:
+            return None
+        try:
+            cmds = self.pending_commands()
+            gone = next((c for c in cmds if c.get("cid") == cid), None)
+            if gone is None:
+                return None
+            rest = [c for c in cmds if c is not gone]
+            p = self.runs / "commands.jsonl"
+            tmp = self.runs / f".commands.{os.getpid()}.tmp"
+            tmp.write_text("".join(json.dumps(c, ensure_ascii=False) + "\n" for c in rest), encoding="utf-8")
+            os.replace(tmp, p)
+            return gone
+        finally:
+            lock.release()
 
 
 def write_report(root: Path, tid: str, role: str, status: str, pr: int | None = None,

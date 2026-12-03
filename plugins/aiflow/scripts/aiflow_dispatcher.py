@@ -15,7 +15,7 @@ from pathlib import Path
 from aiflow_core import (
     AMEND_MARKER, AiflowError, ENTRY, FINISHED, HISTORY_KEEP, HUMAN_CODES, HUMAN_MARKER, IMPLEMENTING, L, LIMIT_HITS_MAX,
     DENIED_RE, LIMIT_LOG_TAIL, LIMIT_RE, MANUAL_PAUSES, MARKERS, PATH_ASK_RE, PAUSE_LIFTS, requested_paths, REVIEW_ACTIONS, STAGE_LABEL, STATION,
-    TALK_KINDS, amendment_numbers, blocking_pauses, kept_pause_text, kept_pauses, plan_questions, queue_pauses,
+    TALK_KINDS, amendment_numbers, approve_plan, blocking_pauses, kept_pause_text, kept_pauses, plan_questions, queue_pauses,
     unplanned_amendments,
     TERMINAL, WHAT_TO_DO, WORKER_STAGES, after, age_minutes, ci_summary, context_choice, inbox_dirs, is_direct,
     holds_no_slot, is_human_comment, is_interactive, iso, now, owner_alive, parse_iso, pid_alive, planner_choice, read_json, run, short_reason,
@@ -824,6 +824,13 @@ class Dispatcher:
                 t = by_id[c["id"]]
                 t["retry_requested"] = True
                 self.store.save_task(t)
+            elif kind == "approve" and c.get("id") in by_id:
+                # одобрение кнопкой уведомления: отложено до прохода очереди, чтобы его можно было отменить
+                t = by_id[c["id"]]
+                try:
+                    approve_plan(self.store, t["id"], self.gh)
+                except AiflowError as e:
+                    self.emit(t, "error", L(f"{t['id']}: план не одобрен — {e}", f"{t['id']}: the plan is not approved: {e}"))
             elif kind == "paths_allowed" and c.get("id") in by_id:
                 # задача не в «нужен человек»: её сессия спросила разрешение и ждёт ответа в чате
                 t = by_id[c["id"]]

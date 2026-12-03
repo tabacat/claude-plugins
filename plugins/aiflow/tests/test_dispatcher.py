@@ -716,6 +716,23 @@ class Retry(ProjectCase):
         self.assertEqual(self.state("a"), "planning")
         self.assertEqual(len(self.claude.launched), 2)
 
+    def test_queued_retry_can_be_cancelled_until_the_queue_pass(self):
+        self.add("a")
+        self.tick()
+        self.report("a", "planner", "blocked", summary="нет доступа")
+        self.tick()
+        cid = self.store.command({"cmd": "retry", "id": "a"})
+        other = self.store.command({"cmd": "pause"})
+        self.assertEqual(self.store.drop_command(cid)["cmd"], "retry")
+        self.assertIsNone(self.store.drop_command(cid))  # второй раз — нечего
+        self.assertEqual([c["cid"] for c in self.store.pending_commands()], [other])
+        self.tick()
+        self.assertEqual(self.state("a"), "needs_human")  # повтора не было
+        late = self.store.command({"cmd": "retry", "id": "a"})
+        self.tick()
+        self.assertIsNone(self.store.drop_command(late))  # проход очереди уже забрал команду
+        self.assertEqual(self.state("a"), "planning")
+
     def test_retry_resumes_the_same_session_when_possible(self):
         self.add("a")
         self.tick()
@@ -3689,6 +3706,22 @@ class PlanQuestions(ProjectCase):
         self.assertEqual(aiflow.approve_plan(self.store, "a", self.gh), 3)
         self.assertIn("plan-approved", self.gh.labels(3))
 
+    def test_approve_from_the_queue_and_its_refusal(self):
+        self.with_questions()
+        self.tick()
+        self.store.command({"cmd": "approve", "id": "a"})
+        events = self.tick()
+        self.assertNotIn("plan-approved", self.gh.labels(3))
+        self.assertTrue(any(e["kind"] == "error" and "план не одобрен" in e["text"] for e in events))
+        self.gh.prs[3]["body"] = PLAN
+        cid = self.store.command({"cmd": "approve", "id": "a"})
+        self.assertIsNotNone(self.store.drop_command(cid))  # отменено до прохода
+        self.tick()
+        self.assertNotIn("plan-approved", self.gh.labels(3))
+        self.store.command({"cmd": "approve", "id": "a"})
+        self.tick()
+        self.assertIn("plan-approved", self.gh.labels(3))
+
     def test_notification_has_no_approve_button(self):
         panel = {"url": "http://127.0.0.1:8765/", "project": "p", "token": "t", "repo_url": "", "prs": {"a": 3}}
         ev = {"kind": "plan_ready", "task": "a", "text": "x"}
@@ -4011,13 +4044,13 @@ class AppAddress(ProjectCase):
         self.opened: list[str] = []
         self.actions: list[tuple] = []
         self.toasts: list[tuple] = []
-        self.answer = (True, "")
+        self.answer = (True, "", {})
         for target, name, fake in (
                 (svc, "ensure", lambda: {"port": 8765, "pid": 1}),
                 (svc, "panel_token", lambda: "tok"),
                 (svc, "open_window", lambda url: self.opened.append(url) or "приложение aiflow"),
-                (svc, "panel_action", lambda base, action, tid, project: self.actions.append((base, action, tid, project)) or self.answer),
-                (aiflow, "_toast", lambda title, text, link=None, actions=None: self.toasts.append((text, link)))):
+                (svc, "panel_action", lambda base, action, tid, project, **extra: self.actions.append((base, action, tid, project, extra)) or self.answer),
+                (aiflow, "_toast", lambda title, text, link=None, actions=None: self.toasts.append((text, link, actions)))):
             self.addCleanup(setattr, target, name, getattr(target, name))
             setattr(target, name, fake)
 
@@ -4027,13 +4060,27 @@ class AppAddress(ProjectCase):
         self.assertEqual((self.actions, self.toasts), ([], []))
 
     def test_approve_is_done_by_the_service_and_the_result_is_said(self):
+        self.answer = (True, "", {"ok": True, "undo": "c1"})
         self.assertEqual(self.svc.open_url("aiflow://approve?id=a&project=p1&k=tok"), 0)
-        self.assertEqual(self.actions, [("http://127.0.0.1:8765/", "approve", "a", "p1")])
-        self.assertEqual(self.toasts, [("a: план одобрен", "aiflow://panel")])
+        self.assertEqual(self.actions, [("http://127.0.0.1:8765/", "approve", "a", "p1", {"later": True})])
+        text, link, buttons = self.toasts[0]
+        self.assertEqual((text, link), ("a: план будет одобрен на ближайшем проходе очереди", "aiflow://panel"))
+        self.assertEqual(buttons, [("Отменить", "aiflow://undo?id=a&project=p1&cid=c1&k=tok")])
         self.assertEqual(self.opened, [])  # окно для этого не открывается
         self.svc.open_url("aiflow://retry?id=a&project=p1&k=tok")
         self.assertEqual(self.actions[-1][1], "retry")
-        self.assertEqual(self.toasts[-1][0], "a: повтор поставлен")
+        self.assertEqual(self.toasts[-1][0], "a: повтор поставлен в очередь")
+
+    def test_undo_button_takes_the_action_back(self):
+        self.answer = (True, "", {"ok": True, "cmd": "approve"})
+        self.assertEqual(self.svc.open_url("aiflow://undo?id=a&project=p1&cid=c1&k=tok"), 0)
+        self.assertEqual(self.actions, [("http://127.0.0.1:8765/", "undo", "a", "p1", {"value": "c1"})])
+        self.assertEqual(self.toasts[-1][0], "a: одобрение плана отменено")
+        self.answer = (False, "очередь уже выполнила действие — отменять нечего", {})
+        self.assertEqual(self.svc.open_url("aiflow://undo?id=a&project=p1&cid=c1&k=tok"), 1)
+        self.assertIn("отменить не получилось — очередь уже выполнила", self.toasts[-1][0])
+        self.assertEqual(self.svc.open_url("aiflow://undo?id=a&project=p1&cid=c1&k=bad"), 1)  # без токена — нет
+        self.assertEqual(len(self.actions), 2)
 
     def test_address_without_the_panel_token_does_nothing(self):
         # адрес такого вида может открыть и чужая страница: токен знает только уведомление этой службы
@@ -4044,13 +4091,13 @@ class AppAddress(ProjectCase):
 
     def test_open_chat_needs_no_token_and_says_nothing(self):
         self.assertEqual(self.svc.open_url("aiflow://open?id=a&project=p1"), 0)
-        self.assertEqual(self.actions, [("http://127.0.0.1:8765/", "open_session", "a", "p1")])
+        self.assertEqual(self.actions, [("http://127.0.0.1:8765/", "open_session", "a", "p1", {})])
         self.assertEqual(self.toasts, [])
 
     def test_failure_is_said_with_the_reason(self):
-        self.answer = (False, "у задачи есть открытые вопросы планировщика")
+        self.answer = (False, "у задачи есть открытые вопросы планировщика", {})
         self.assertEqual(self.svc.open_url("aiflow://approve?id=a&project=p1&k=tok"), 1)
-        self.assertEqual(self.toasts, [("a: не получилось — у задачи есть открытые вопросы планировщика", "aiflow://panel")])
+        self.assertEqual(self.toasts, [("a: не получилось — у задачи есть открытые вопросы планировщика", "aiflow://panel", None)])
 
     def test_other_addresses_are_ignored(self):
         for url in ("http://127.0.0.1:8765/#approve=a", "aiflow://delete?id=a&k=tok", "aiflow://approve?k=tok", "file:///c:/x"):
@@ -4084,10 +4131,19 @@ class PanelActionRequest(ProjectCase):
         self.addCleanup(srv.server_close)
         self.addCleanup(srv.shutdown)
         base = f"http://127.0.0.1:{srv.server_address[1]}/"
-        self.assertEqual(svc.panel_action(base, "retry", "a", svc.project_key(self.root)), (True, ""))
+        key = svc.project_key(self.root)
+        # кнопка уведомления: повтор в очереди, до её прохода его можно отменить
+        ok, error, data = svc.panel_action(base, "retry", "a", key)
+        self.assertEqual((ok, error), (True, ""))
+        self.assertEqual(svc.panel_action(base, "undo", "a", key, value=data["undo"]), (True, "", {"ok": True, "cmd": "retry"}))
+        self.tick()
+        self.assertEqual(self.state("a"), "needs_human")
+        ok, error, data = svc.panel_action(base, "retry", "a", key)
         self.tick()
         self.assertNotEqual(self.state("a"), "needs_human")
-        ok, error = svc.panel_action(base, "retry", "a", "no-such-project")
+        ok, error, _ = svc.panel_action(base, "undo", "a", key, value=data["undo"])  # очередь уже прошла
+        self.assertEqual((ok, error), (False, "очередь уже выполнила действие — отменять нечего"))
+        ok, error, _ = svc.panel_action(base, "retry", "a", "no-such-project")
         self.assertEqual((ok, error), (False, "не указан проект"))
 
 

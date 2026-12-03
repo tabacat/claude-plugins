@@ -30,11 +30,11 @@ class ServiceNotifications(EnglishCase):
         quiet.__enter__()
         self.addCleanup(quiet.__exit__, None, None, None)
         self.toasts: list[str] = []
-        self.answer = (True, "")
+        self.answer = (True, "", {})
         for target, name, fake in (
                 (svc, "ensure", lambda: {"port": 8765, "pid": 1}),
                 (svc, "panel_token", lambda: "tok"),
-                (svc, "panel_action", lambda base, action, tid, project: self.answer),
+                (svc, "panel_action", lambda base, action, tid, project, **extra: self.answer),
                 (aiflow, "_toast", lambda title, text, link=None, actions=None: self.toasts.append(text))):
             self.addCleanup(setattr, target, name, getattr(target, name))
             setattr(target, name, fake)
@@ -42,11 +42,11 @@ class ServiceNotifications(EnglishCase):
     def test_action_results(self):
         self.svc.open_url("aiflow://approve?id=a&project=p1&k=tok")
         self.svc.open_url("aiflow://retry?id=a&project=p1&k=tok")
-        self.assertEqual(self.toasts, ["a: plan approved", "a: retry queued"])
+        self.assertEqual(self.toasts, ["a: the plan will be approved on the next queue pass", "a: retry queued"])
 
     def test_stale_button_and_failure(self):
         self.assertEqual(self.svc.open_url("aiflow://approve?id=a&project=p1&k=old"), 1)
-        self.answer = (False, "no such task")
+        self.answer = (False, "no such task", {})
         self.assertEqual(self.svc.open_url("aiflow://retry?id=a&project=p1&k=tok"), 1)
         self.assertIn("out of date", self.toasts[0])
         self.assertEqual(self.toasts[1], "a: failed: no such task")
@@ -54,7 +54,7 @@ class ServiceNotifications(EnglishCase):
     def test_russian_stays(self):
         os.environ["AIFLOW_LANG"] = "ru"
         self.svc.open_url("aiflow://approve?id=a&project=p1&k=tok")
-        self.assertEqual(self.toasts, ["a: план одобрен"])
+        self.assertEqual(self.toasts, ["a: план будет одобрен на ближайшем проходе очереди"])
 
     def test_panel_not_answering(self):
         import urllib.request
@@ -63,7 +63,7 @@ class ServiceNotifications(EnglishCase):
             raise OSError("refused")
         self.addCleanup(setattr, urllib.request, "urlopen", urllib.request.urlopen)
         urllib.request.urlopen = refuse
-        ok, error = self.real_panel_action("http://127.0.0.1:1/", "retry", "a", "p")
+        ok, error, _ = self.real_panel_action("http://127.0.0.1:1/", "retry", "a", "p")
         self.assertEqual((ok, error), (False, "the panel does not answer: refused"))
 
     def test_new_settings_event(self):
