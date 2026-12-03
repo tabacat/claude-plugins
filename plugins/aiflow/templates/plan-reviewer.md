@@ -22,6 +22,11 @@ work. Read the plan yourself: `gh pr view <number>`. The current directory is th
 Read the files that the plan names. Read the project rules in `CLAUDE.md` and
 `docs/ARCHITECTURE.md` if they exist.
 
+Work in batches. Every step of yours is slow, but a tool call is fast, and you can make several
+tool calls in one step. When you know several things to read or search, ask for all of them in
+the same step: all the files that the plan names, several searches. Do not read one file, think,
+then read the next one, if you could already name both.
+
 Check only what you can verify against the repository and the task text:
 
 1. **Statements about the code are true.** The files in the section "Files" exist, or the plan

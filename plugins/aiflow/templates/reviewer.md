@@ -21,6 +21,11 @@ Read the plan and the changes yourself:
 The current directory is the PR branch. You can read the repository files. `git diff`, `git log`
 and `git show` are available.
 
+Work in batches. Every step of yours is slow, but a tool call is fast, and you can make several
+tool calls in one step. When you know several things to read or search, ask for all of them in
+the same step: the diffs of several files, several files to read, several searches. Do not read
+one file, think, then read the next one, if you could already name both.
+
 Check that the changes agree with the plan and the acceptance criteria, that they are correct,
 and that they do not break existing behaviour. Read the full diff before you give a verdict.
 Write `summary` and each `text` in English. Keep `summary` to one or two sentences.
