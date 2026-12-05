@@ -49,6 +49,79 @@ class Cli(ProjectCase):
         self.assertIn(b"usage", p.stdout.lower())
 
 
+@unittest.skipUnless(os.name == "nt", "Windows: запись Run и ярлык в «Автозагрузке»")
+class Autostart(ProjectCase):
+    """Автозапуск службы на Windows: запись в HKCU\\…\\Run и ярлык в «Автозагрузке». Реестр — во временном
+    подключе, «Автозагрузка» — во временной папке: настоящий автозапуск тесты не трогают."""
+
+    def setUp(self):
+        super().setUp()
+        import uuid
+        import winreg
+        self.winreg = winreg
+        self.key = rf"Software\aiflow-tests\{uuid.uuid4().hex}\Run"
+        winreg.CreateKey(winreg.HKEY_CURRENT_USER, self.key).Close()
+        self.addCleanup(self._drop_key)
+        for p in (unittest.mock.patch.object(svc, "RUN_KEY", self.key),
+                  unittest.mock.patch.dict(os.environ, {"APPDATA": str(self.tmp / "appdata")})):
+            p.start()
+            self.addCleanup(p.stop)
+
+    def _drop_key(self):
+        parts = self.key.split("\\")
+        for n in range(len(parts), 1, -1):  # Software\aiflow-tests\<id>\Run → …\<id> → Software\aiflow-tests
+            try:
+                self.winreg.DeleteKey(self.winreg.HKEY_CURRENT_USER, "\\".join(parts[:n]))
+            except OSError:
+                pass
+
+    def saved(self) -> dict:
+        return svc.read_json(svc.home() / "config.json", {}) or {}
+
+    def test_on_writes_both_parts_and_off_removes_them(self):
+        svc.autostart(True)
+        self.assertIn(str(svc.home() / "launcher.py"), svc._run_value() or "")
+        self.assertTrue(svc.startup_lnk().is_file())
+        self.assertEqual(svc.startup_lnk().parent, self.tmp / "appdata" / "Microsoft" / "Windows" / "Start Menu"
+                         / "Programs" / "Startup")
+        self.assertTrue(svc.autostart_enabled())
+        self.assertEqual(svc.autostart_missing(), [])
+        self.assertIs(self.saved().get("autostart"), True)
+        svc.autostart(False)
+        self.assertIsNone(svc._run_value())
+        self.assertFalse(svc.startup_lnk().exists())
+        self.assertFalse(svc.autostart_enabled())
+        self.assertIs(self.saved().get("autostart"), False)
+
+    def test_service_start_restores_what_someone_removed(self):
+        svc.autostart(True)
+        with self.winreg.OpenKey(self.winreg.HKEY_CURRENT_USER, self.key, 0, self.winreg.KEY_SET_VALUE) as k:
+            self.winreg.DeleteValue(k, "aiflow")  # так её снимала посторонняя программа при входе в систему
+        svc.startup_lnk().unlink()
+        note = svc.heal_autostart()
+        self.assertIn("восстановлен", note)
+        self.assertIsNotNone(svc._run_value())
+        self.assertTrue(svc.startup_lnk().is_file())
+        self.assertEqual(svc.heal_autostart(), "")  # всё на месте — менять нечего
+
+    def test_autostart_turned_off_by_the_user_stays_off(self):
+        svc.autostart(False)
+        self.assertEqual(svc.heal_autostart(), "")
+        self.assertFalse(svc.autostart_enabled())
+
+    def test_never_turned_on_is_not_turned_on(self):
+        self.assertEqual(svc.heal_autostart(), "")
+        self.assertFalse(svc.autostart_enabled())
+        self.assertNotIn("autostart", self.saved())
+
+    def test_autostart_from_an_earlier_version_is_completed_and_remembered(self):
+        with self.winreg.OpenKey(self.winreg.HKEY_CURRENT_USER, self.key, 0, self.winreg.KEY_SET_VALUE) as k:
+            self.winreg.SetValueEx(k, "aiflow", 0, self.winreg.REG_SZ, "old")  # только запись Run, выбор не записан
+        self.assertIn("восстановлен", svc.heal_autostart())
+        self.assertTrue(svc.startup_lnk().is_file())
+        self.assertIs(self.saved().get("autostart"), True)
+
+
 class Upgrade(unittest.TestCase):
     def test_newer_version_is_started_once_on_the_second_look(self):
         seen: dict = {}

@@ -184,7 +184,10 @@ With autostart there is nothing to do after a reboot; without it, run `aiflow up
 `/aiflow:resume` in the orchestrator session. Claude Code does not start the plugin's monitor again in
 a session continued with `claude --resume`: `/aiflow:resume` then only brings the service up
 (`aiflow up`), and answers to questions do not come to that session's chat by themselves; ask the
-orchestrator. Autostart takes the newest installed plugin version from the same marketplace.
+orchestrator. Autostart takes the newest installed plugin version from the same marketplace. On
+Windows it is two entries at once, a value in `HKCU\…\Run` and the `aiflow service` shortcut in the
+Startup folder: other programs sometimes remove the first one at sign-in. The choice is kept in
+`~/.aiflow/config.json` (`"autostart"`), and every service start puts back a part that has gone.
 `aiflow down` stops the service until you start it yourself: session monitors do not bring it up. The
 port of the shared panel is `ui_port` in `~/.aiflow/config.json` (8765 by default, `0` for no panel).
 

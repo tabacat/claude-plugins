@@ -12,6 +12,7 @@ import sys
 import threading
 import time
 import unittest
+import unittest.mock
 from pathlib import Path
 from unittest import mock
 
@@ -2742,6 +2743,11 @@ class TrayAndApp(ProjectCase):
         real_cli = svc.install_cli
         self.addCleanup(setattr, svc, "install_cli", real_cli)
         svc.install_cli = lambda enable: calls.append(("cli", enable)) and None
+        # не трогать настоящие адрес aiflow://… и меню «Пуск» того, кто запускает тесты
+        for name in ("register_protocol", "drop_old_shortcut"):
+            p = unittest.mock.patch.object(svc, name, lambda *a, **k: False)
+            p.start()
+            self.addCleanup(p.stop)
         with contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual(aiflow.main(["app", "--remove"]), 0)
         self.assertIn(("autostart", False), calls)

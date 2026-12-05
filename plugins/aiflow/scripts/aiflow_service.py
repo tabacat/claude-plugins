@@ -592,6 +592,12 @@ def serve() -> int:
                     print(f"{iso()} адреса aiflow://… открывает эта служба (HKCU\\{PROTOCOL_KEY})", flush=True)
             except OSError as e:
                 print(f"{iso()} адреса aiflow://… не зарегистрированы: {e}", flush=True)
+        try:
+            healed = heal_autostart()
+            if healed:
+                print(f"{iso()} {healed}", flush=True)
+        except (OSError, subprocess.SubprocessError) as e:
+            print(f"{iso()} автозапуск не восстановлен: {e}", flush=True)
         tray = _start_tray(panel)
         _start_sources(wake)
         print(f"{iso()} служба aiflow {aiflow.VERSION} запущена, панель: {panel_url(info()) or panel.error or 'выключена'}",
@@ -984,9 +990,67 @@ def _write_launcher() -> Path:
     return launcher
 
 
+STARTUP_LNK = "aiflow service.lnk"  # не aiflow.lnk: под этим именем браузер кладёт ярлык установленной панели
+
+
+def startup_lnk() -> Path:
+    """Ярлык автозапуска службы в папке «Автозагрузка» текущего пользователя (Windows)."""
+    import aiflow_tray
+    return aiflow_tray._programs() / "Startup" / STARTUP_LNK
+
+
+def _run_value() -> str | None:
+    """Команда автозапуска в HKCU\\…\\Run (Windows); None — записи нет."""
+    import winreg
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY) as k:
+            return str(winreg.QueryValueEx(k, "aiflow")[0])
+    except OSError:
+        return None
+
+
+def _write_startup_lnk(launcher: Path) -> None:
+    """Ярлык pythonw launcher.py в «Автозагрузке»: через WScript.Shell, без сторонних пакетов. Значения идут
+    через окружение — без экранирования путей в тексте команды."""
+    import shutil
+    ps = shutil.which("powershell.exe") or shutil.which("powershell")
+    if not ps:
+        raise OSError("powershell.exe not found")
+    lnk = startup_lnk()
+    lnk.parent.mkdir(parents=True, exist_ok=True)
+    env = dict(os.environ, AIFLOW_LNK=str(lnk), AIFLOW_LNK_TARGET=_python(windowless=True),
+               AIFLOW_LNK_ARGS=f'"{launcher}"', AIFLOW_LNK_DIR=str(home()))
+    script = ("$s = (New-Object -ComObject WScript.Shell).CreateShortcut($env:AIFLOW_LNK); "
+              "$s.TargetPath = $env:AIFLOW_LNK_TARGET; $s.Arguments = $env:AIFLOW_LNK_ARGS; "
+              "$s.WorkingDirectory = $env:AIFLOW_LNK_DIR; $s.Description = 'aiflow service'; $s.Save()")
+    p = subprocess.run([ps, "-NoProfile", "-NonInteractive", "-Command", script], env=env, timeout=40,
+                       stdin=subprocess.DEVNULL, capture_output=True, text=True,
+                       creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    if p.returncode != 0 or not lnk.is_file():
+        raise OSError((p.stderr or p.stdout or "").strip()[:300] or f"powershell exit {p.returncode}")
+
+
+def _remember_autostart(enable: bool) -> None:
+    """Выбор пользователя — в ~/.aiflow/config.json: по нему служба возвращает снятый кем-то автозапуск."""
+    path = home() / "config.json"
+    cfg = read_json(path, {}) or {}
+    if not isinstance(cfg, dict) or cfg.get("autostart") is enable:
+        return
+    cfg["autostart"] = enable
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        write_json(path, cfg)
+    except OSError:
+        pass
+
+
 def autostart(enable: bool) -> str:
     launcher = _write_launcher() if enable else home() / "launcher.py"
+    _remember_autostart(enable)
     if os.name == "nt":
+        # Два способа сразу: запись в HKCU\…\Run снимали посторонние программы при входе в систему (2026-12-04:
+        # ключ изменён в момент входа, значения aiflow нет), ярлык в «Автозагрузке» живёт отдельно от неё.
+        # Вторая запущенная служба видит lock первой и сразу выходит.
         import winreg
         with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY, 0, winreg.KEY_SET_VALUE) as k:
             if enable:
@@ -996,7 +1060,11 @@ def autostart(enable: bool) -> str:
                     winreg.DeleteValue(k, "aiflow")
                 except FileNotFoundError:
                     pass
-        return "HKCU\\" + RUN_KEY + " → aiflow"
+        if enable:
+            _write_startup_lnk(launcher)
+        else:
+            startup_lnk().unlink(missing_ok=True)
+        return f"HKCU\\{RUN_KEY} → aiflow; {startup_lnk()}"
     if sys.platform == "darwin":
         plist = Path.home() / "Library/LaunchAgents/dev.aiflow.service.plist"
         if enable:
@@ -1024,15 +1092,40 @@ def autostart(enable: bool) -> str:
     return str(desktop)
 
 
+def autostart_missing() -> list[str]:
+    """Каких частей включённого автозапуска нет (Windows: запись Run, ярлык в «Автозагрузке»)."""
+    if os.name != "nt":
+        return [] if autostart_enabled() else ["autostart"]
+    missing = []
+    if _run_value() is None:
+        missing.append("HKCU\\" + RUN_KEY)
+    if not startup_lnk().is_file():
+        missing.append(str(startup_lnk()))
+    return missing
+
+
+def heal_autostart() -> str:
+    """При старте службы: пользователь включал автозапуск (autostart: true в ~/.aiflow/config.json), а его
+    часть пропала — вернуть. Пусто — менять нечего; иначе строка для журнала службы."""
+    cfg = read_json(home() / "config.json", {}) or {}
+    if not isinstance(cfg, dict):
+        return ""
+    want = cfg.get("autostart")
+    if want is None and autostart_enabled():
+        want = True  # включён до того, как выбор стал записываться: запоминаем его
+        _remember_autostart(True)
+    if want is not True:
+        return ""
+    missing = autostart_missing()
+    if not missing:
+        return ""
+    autostart(True)
+    return "автозапуск восстановлен, не было: " + ", ".join(missing)
+
+
 def autostart_enabled() -> bool:
     if os.name == "nt":
-        import winreg
-        try:
-            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY) as k:
-                winreg.QueryValueEx(k, "aiflow")
-            return True
-        except OSError:
-            return False
+        return _run_value() is not None or startup_lnk().is_file()
     if sys.platform == "darwin":
         return (Path.home() / "Library/LaunchAgents/dev.aiflow.service.plist").is_file()
     return (Path.home() / ".config/autostart/aiflow.desktop").is_file()
