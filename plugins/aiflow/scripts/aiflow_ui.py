@@ -137,6 +137,17 @@ def session_title(t: dict | None, sid: str) -> str:
     return (text if len(text) <= 60 else text[:59].rstrip() + "…") or f"aiflow {sid}"
 
 
+def task_tab_title(t: dict, sid: str) -> str:
+    """В заголовке — ещё и id сессии: у задачи их бывает несколько (исполнителя будят новой
+    сессией), и по одному названию задачи находилась вкладка старой, уже законченной."""
+    return f"{session_title(t, sid)[:52]} · {sid[:6]}"
+
+
+def open_task_tab(root: Path, t: dict, sid: str) -> str:
+    """Вкладка сессии задачи — как по кнопке панели."""
+    return open_terminal(root, sid, task_tab_title(t, sid))
+
+
 def open_terminal(root: Path, sid: str, title: str | None = None, tool: str = "claude", exact: bool = False) -> str:
     """Открыть сессию в терминале: `claude attach <sid>` или, для ревьюера, `opencode -s <sid>`.
     В Windows Terminal — вкладкой общего окна aiflow с заголовком задачи. Если вкладка этой сессии уже
@@ -513,9 +524,7 @@ def start_server(provider, port: int, wake: threading.Event, service: bool = Fal
                     sid = _task_session(t) if t else None
                     if not sid:
                         return self._json(400, {"error": L("у задачи ещё нет сессии", "the task has no session yet")})
-                    # В заголовке — ещё и id сессии: у задачи их бывает несколько (исполнителя будят новой
-                    # сессией), и по одному названию задачи находилась вкладка старой, уже законченной.
-                    title = f"{session_title(t, sid)[:52]} · {sid[:6]}"
+                    title = task_tab_title(t, sid)
                     conversation = _resume_id(t, sid)
                     if conversation:
                         where = open_terminal(store.root, conversation, title, tool="resume")

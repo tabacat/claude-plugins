@@ -83,6 +83,12 @@ def spawn_setup_process(store: "Store", t: dict, cwd: str) -> int | None:
         return None
 
 
+def open_tab_process(root: Path, t: dict, sid: str) -> None:
+    """Открыть сессию задачи во вкладке терминала, как кнопка панели."""
+    import aiflow_ui
+    aiflow_ui.open_task_tab(root, t, sid)
+
+
 def spawn_drop_process(store: "Store", t: dict, path: str) -> int | None:
     """Запустить `aiflow drop-worktree` отдельным процессом: удаление гигабайтов идёт минуты, проход очереди
     его не ждёт. Вывод — в .aiflow/<id>/worktree.log, итог — в .aiflow/<id>/worktree.json."""
@@ -105,12 +111,13 @@ DROP_TRIES = 3  # столько раз пробуем удалить рабоч
 
 class Dispatcher:
     def __init__(self, store: Store, claude=None, gh=None, spawn_review=None, spawn_plan_check=None, spawn_setup=None,
-                 spawn_drop=None):
+                 spawn_drop=None, open_tab=None):
         """claude, gh и запуск фоновых процессов можно подменить (тесты): по умолчанию — настоящие."""
         self.spawn_review = spawn_review or spawn_review_process
         self.spawn_plan_check = spawn_plan_check or spawn_plan_check_process
         self.spawn_setup = spawn_setup or spawn_setup_process
         self.spawn_drop = spawn_drop or spawn_drop_process
+        self.open_tab = open_tab or open_tab_process
         self.dropping = False  # в этом проекте уже удаляется рабочая копия: по одной за раз
         self.store = store
         self.root = store.root
@@ -686,6 +693,10 @@ class Dispatcher:
         if not sid_full:
             return False
         cwd = entry.get("cwd") or (self.sess(entry) or {}).get("cwd") if entry else None
+        # Сессия открыта во вкладке терминала (claude attach). Живую сессию --resume не продолжает, а копирует,
+        # прежнюю retire_forks останавливает — и вкладка закрывалась. Так было: аннотация agentation закрыла
+        # вкладку, в которой человек вёл интерактивную задачу. Открываем вкладку новой сессии.
+        watched = bool(entry) and self.claude.attached(entry["id"])
         model, effort = self.session_model(t, role, entry)
         new_id, out = self.claude.resume(sid_full, prompt, mode=self.cfg.get("permission_mode"), cwd=cwd,
                                          model=model, effort=effort,
@@ -696,6 +707,12 @@ class Dispatcher:
             if cwd:
                 self.cur(t, role)["cwd"] = cwd
             self.retire_forks(t)
+            if watched:
+                try:
+                    self.open_tab(self.root, t, new_id)
+                    self.store.log(t["id"], {"tab_reopened": new_id})
+                except Exception as e:  # вкладка — удобство, пробуждение уже состоялось
+                    self.store.log(t["id"], {"tab_reopen_failed": str(e)[:300]})
         elif not new_id:
             self.store.log(t["id"], {"resume_failed": out[-800:]})
             return False

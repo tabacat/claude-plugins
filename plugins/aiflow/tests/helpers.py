@@ -39,6 +39,8 @@ class FakeClaude:
         self.log_text = ""
         self.fail_launch = False
         self.fail_resume = False
+        self.fork_on_resume = False  # живую сессию claude --resume --bg не продолжает, а копирует
+        self.attached_ids: set[str] = set()  # сессии, открытые во вкладке терминала (claude attach)
 
     def agents(self) -> dict:
         return {k: dict(v) for k, v in self.sessions.items()}
@@ -55,8 +57,11 @@ class FakeClaude:
     def resume(self, session_id, prompt, mode=None, cwd=None, model=None, effort=None, window=0, name=None):
         if self.fail_resume:
             return None, "resume failed"
-        for sid, s in self.sessions.items():
+        for sid, s in list(self.sessions.items()):
             if s["sessionId"] == session_id:
+                if self.fork_on_resume and s.get("pid"):
+                    sid = f"s{len(self.sessions) + 1}"
+                    s = self.sessions[sid] = {**s, "id": sid, "sessionId": f"uuid-{sid}", "pid": 9000 + len(self.sessions)}
                 s["state"] = "working"
                 self.resumed.append({"sid": sid, "prompt": prompt, "model": model, "effort": effort})
                 return sid, ""
@@ -75,6 +80,9 @@ class FakeClaude:
     def rm(self, sid):
         self.removed.append(sid)
         return True
+
+    def attached(self, sid):
+        return sid in self.attached_ids
 
     def finish_turn(self, sid: str, state: str = "done", minutes_ago: float = 0) -> None:
         self.sessions[sid].update(state=state, updatedAt=ago(minutes_ago))
@@ -189,6 +197,7 @@ class ProjectCase(unittest.TestCase):
         self.plan_checks: list[dict] = []  # запуски aiflow review-plan
         self.setups: list[dict] = []  # запуски aiflow setup-worktree
         self.drops: list[dict] = []  # запуски aiflow drop-worktree
+        self.tabs: list[dict] = []  # вкладки терминала, открытые для сессий задач
 
     def _restore_env(self):
         for k, v in self._env.items():
@@ -217,6 +226,9 @@ class ProjectCase(unittest.TestCase):
         self.setups.append({"task": t["id"], "cwd": cwd})
         return self.spawn_pid
 
+    def open_tab(self, root, t, sid):
+        self.tabs.append({"task": t["id"], "sid": sid})
+
     def spawn_drop(self, store, t, path):
         self.drops.append({"task": t["id"], "dir": path})
         return self.spawn_pid
@@ -224,7 +236,7 @@ class ProjectCase(unittest.TestCase):
     def tick(self) -> list[dict]:
         return aiflow.Dispatcher(self.store, self.claude, self.gh, spawn_review=self.spawn,
                                  spawn_plan_check=self.spawn_plan, spawn_setup=self.spawn_setup,
-                                 spawn_drop=self.spawn_drop).tick()
+                                 spawn_drop=self.spawn_drop, open_tab=self.open_tab).tick()
 
     def report(self, tid: str, role: str, status: str, pr: int | None = None, **kw) -> None:
         aiflow.write_report(self.root, tid, role, status, pr, kw.get("summary", ""), kw.get("details", ""),

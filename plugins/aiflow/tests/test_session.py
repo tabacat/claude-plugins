@@ -108,6 +108,41 @@ class InteractiveSession(ProjectCase):
         self.tick()
         self.assertEqual(self.claude.stopped, [old])  # остановленную не трогает снова
 
+    def test_woken_session_reopens_the_tab_the_user_had_open(self):
+        # Так было: аннотация agentation разбудила сессию, прежнюю остановили — и вкладка с
+        # claude attach у человека закрылась. Теперь вкладка открывается для новой сессии.
+        self.add("live", kind="session")
+        self.tick()
+        old = self.sid("live", "worker")
+        self.claude.finish_turn(old)
+        self.claude.sessions[old]["pid"] = 4242
+        self.claude.fork_on_resume = True
+        self.claude.attached_ids.add(old)
+        self.age("live", 5, role="worker")
+        t = self.task("live")
+        t["amendments"] = [{"n": 1, "text": "сдвинь иконку", "at": aiflow.iso(), "source": "agentation"}]
+        self.store.save_task(t)
+        self.tick()
+        new = self.sid("live", "worker")
+        self.assertNotEqual(new, old)
+        self.assertEqual(self.claude.stopped, [old])
+        self.assertEqual(self.tabs, [{"task": "live", "sid": new}])
+
+    def test_woken_session_opens_no_tab_nobody_watched(self):
+        self.add("live", kind="session")
+        self.tick()
+        old = self.sid("live", "worker")
+        self.claude.finish_turn(old)
+        self.claude.sessions[old]["pid"] = 4242
+        self.claude.fork_on_resume = True
+        self.age("live", 5, role="worker")
+        t = self.task("live")
+        t["amendments"] = [{"n": 1, "text": "сдвинь иконку", "at": aiflow.iso(), "source": "agentation"}]
+        self.store.save_task(t)
+        self.tick()
+        self.assertEqual(self.claude.stopped, [old])
+        self.assertEqual(self.tabs, [])
+
     def test_interactive_ordinary_task_tells_the_worker_to_wait(self):
         self.add("ui", complexity="trivial", interactive=True)
         self.tick()

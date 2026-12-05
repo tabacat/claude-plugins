@@ -119,8 +119,29 @@ class Claude:
     def stop(self, sid: str) -> bool:
         return run([self.bin, "stop", sid], cwd=self.root, timeout=60, env=self.env).returncode == 0
 
+    def attached(self, sid: str) -> bool:
+        """Открыта ли сессия в терминале: живой процесс `claude attach <sid>`. claude agents этого не
+        показывает. Остановка сессии закрывает такую вкладку."""
+        return attach_running(sid)
+
     def rm(self, sid: str) -> bool:
         return run([self.bin, "rm", sid], cwd=self.root, timeout=60, env=self.env).returncode == 0
+
+
+def attach_running(sid: str) -> bool:
+    if not re.fullmatch(r"[A-Za-z0-9][\w\-]{0,100}", sid or ""):
+        return False
+    try:
+        if os.name == "nt":
+            p = run(["powershell", "-NoProfile", "-NonInteractive", "-Command",
+                     "Get-CimInstance Win32_Process -Filter \"CommandLine like '%attach%'\" | "
+                     "ForEach-Object { $_.CommandLine }"], timeout=30)
+        else:
+            p = run(["ps", "-axo", "args="], timeout=30)
+    except AiflowError:
+        return False
+    pat = re.compile(r"(?<![\w-])attach\s+\"?" + re.escape(sid) + r"(?![\w-])")
+    return any("claude" in line.lower() and pat.search(line) for line in (p.stdout or "").splitlines())
 
 
 PR_FIELDS_QUERY = (
