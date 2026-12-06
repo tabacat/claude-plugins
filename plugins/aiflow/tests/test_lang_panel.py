@@ -54,6 +54,19 @@ class PanelLanguage(ProjectCase):
         self.assertIn("de", data["error"])
         self.assertEqual(self.state_lang(), "en")
 
+    def test_a_link_from_the_panel_opens_in_the_default_browser(self):
+        # так было: панель — окно приложения Edge, браузер по умолчанию Firefox, а PR открывались в Edge
+        import aiflow_ui
+        from unittest import mock
+        with mock.patch("webbrowser.open", return_value=True) as opened:
+            self.assertEqual(self.post({"action": "open_url", "value": "https://github.com/o/r/pull/1"}),
+                             (200, {"ok": True}))
+            self.assertEqual(self.post({"action": "open_url", "value": "file:///C:/Windows/notepad.exe"})[0], 400)
+            self.assertEqual(self.post({"action": "open_url", "value": "https://x"}, token="wrong")[0], 403)
+        opened.assert_called_once_with("https://github.com/o/r/pull/1")
+        self.assertIn('action: "open_url"', self.get("/")[1].decode("utf-8"))
+        self.assertFalse(aiflow_ui.open_url("javascript:alert(1)"))
+
     def test_the_setting_needs_the_panel_token(self):
         self.assertEqual(self.post({"action": "set_lang", "value": "ru"}, token="wrong")[0], 403)
         self.assertEqual(self.state_lang(), "en")

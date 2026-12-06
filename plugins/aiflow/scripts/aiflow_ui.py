@@ -299,6 +299,16 @@ f.srcdoc = __APP__;
 </script></body></html>"""
 
 
+def open_url(url: str) -> bool:
+    """Ссылка из панели — в браузере по умолчанию. Панель открыта окном приложения Edge или Chrome, и ссылка
+    из него открылась бы в том же браузере. Так было: браузер по умолчанию Firefox, а PR открывались в Edge.
+    Открываются только адреса http и https."""
+    if urlsplit(url).scheme not in ("http", "https"):
+        return False
+    import webbrowser
+    return bool(webbrowser.open(url))  # Windows: os.startfile — обработчик ссылок, выбранный в системе
+
+
 def start_server(provider, port: int, wake: threading.Event, service: bool = False):
     """provider() — список Store проектов панели. service=True — общая панель службы."""
     import aiflow_service as svc
@@ -483,6 +493,10 @@ def start_server(provider, port: int, wake: threading.Event, service: bool = Fal
                 action, tid = body.get("action"), body.get("id")
                 if action == "tick":
                     wake.set()
+                    return self._json(200, {"ok": True})
+                if action == "open_url":
+                    if not open_url(str(body.get("value") or "")):
+                        return self._json(400, {"error": L("ссылку не открыть", "cannot open the link")})
                     return self._json(200, {"ok": True})
                 if action == "set_lang":
                     # язык интерфейса — один на всю службу, не на проект

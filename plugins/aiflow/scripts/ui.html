@@ -957,7 +957,22 @@ function render(s) {
   renderSettingsProjects();
 }
 
+// Ссылки наружу открывает служба, в браузере по умолчанию: панель — окно приложения Edge или Chrome, и ссылка из
+// него открылась бы в том же браузере. Служба не ответила — обычным способом.
+async function openOutside(href) {
+  try {
+    const r = await fetch("/api/action", { method: "POST", headers: { "Content-Type": "application/json", "X-Aiflow-Token": TOKEN }, body: JSON.stringify({ action: "open_url", value: href }) });
+    if (r.ok) return;
+  } catch (_) {}
+  window.open(href, "_blank", "noopener");
+}
+
 document.addEventListener("click", (e) => {
+  const out = e.target.closest('a[target="_blank"]');
+  if (out && /^https?:\/\//.test(out.href) && e.button === 0 && !(e.ctrlKey || e.shiftKey || e.metaKey || e.altKey)) {
+    e.preventDefault();
+    return openOutside(out.href);
+  }
   const tp = e.target.closest("[data-toggle-project]");
   if (tp) { toggleProject(tp.dataset.toggleProject); return last && render(last); }
   const tu = e.target.closest("[data-toggle-usage]");
