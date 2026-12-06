@@ -57,7 +57,7 @@ from aiflow_prompts import (
     deps_note, direct_prompt, discuss_prompt, explorer_mode, guard_mode, launch_amendments, mark_delivered, merge_workflows,
     neighbours, neighbours_note, plan_check_prompt, planner_prompt, resume_prompt, review_prompt,
     review_result_prompt, revise_prompt, search_rule, set_after, split_dep, split_note, waiting_deps,
-    TASK_END, task_text, with_search_rule, worker_prompt,
+    TASK_END, task_text, test_command, test_rule, with_search_rule, worker_prompt,
 )
 from aiflow_dispatcher import (
     DROP_TRIES, Dispatcher, _BASE_SEEN, spawn_drop_process, spawn_plan_check_process, spawn_review_process,

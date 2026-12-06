@@ -83,10 +83,29 @@ def task_text(store: Store, t: dict) -> str:
     return f"{body}\n{TASK_END}\n"
 
 
+def test_command(cfg: dict) -> str:
+    """Команда тестов проекта из настройки test_command; пусто — сессия запускает тесты как обычно."""
+    return " ".join(str(cfg.get("test_command") or "").split())
+
+
+def test_rule(cfg: dict) -> str:
+    """Тесты проекта — только заданной командой (например, в контейнере): сказано в первом сообщении сессии,
+    иначе первый отказ хука — сюрприз и лишний цикл модели."""
+    cmd = test_command(cfg)
+    if not cmd:
+        return ""
+    where = ("In place of {args} put what you would give the test runner (a test project, a filter)"
+             if "{args}" in cmd else "Add what you would give the test runner (a test project, a filter) at its end")
+    return (f"Tests of this project run only with this command (test_command in .aiflow/config.json): `{cmd}`. "
+            f"{where}; with nothing it runs all the tests. Never run a test runner directly (dotnet test, pytest, "
+            "npm test, vitest, go test and the like), also not for one test: aiflow refuses it. The build, the "
+            "linter and the type check run as usual.")
+
+
 def with_search_rule(prompt: str, cfg: dict) -> str:
-    """Вставить правило поиска сразу после задачи: до описания путей и отчётов.
+    """Вставить правило поиска (и правило тестов) сразу после задачи: до описания путей и отчётов.
     В конце длинного сообщения его не замечали — сессия начинала искать раньше, чем дочитывала."""
-    rule = search_rule(cfg)
+    rule = "\n".join(x for x in (search_rule(cfg), test_rule(cfg)) if x)
     if not rule:
         return prompt
     at = prompt.find(TASK_END)

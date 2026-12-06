@@ -21,7 +21,7 @@ decision through desktop notifications and the panel.
 | `skills/discuss` | `/aiflow:discuss <PR>`: discuss a plan in a fresh session |
 | `skills/ui` | `/aiflow:ui`: open the panel in the browser |
 | `monitors/monitors.json` | `aiflow run --events` in the orchestrator session: bring the service up, relay answers to the chat |
-| `scripts/search_guard.py` | Hook: reminds the main session of a task how to search the code tree for a symbol |
+| `scripts/search_guard.py` | Hook: reminds the main session of a task how to search the code tree for a symbol; refuses a test runner run directly when the project has `test_command` |
 | `hooks/hooks.json` | Environment check at session start (only in prepared repositories); delivery of amendments to a running session |
 | `bin/aiflow` | The dispatcher and its subcommands; on the PATH of the sessions' Bash commands |
 | `scripts/aiflow.py` | CLI commands and the common entry point; the queue code is in the `scripts/aiflow_*.py` modules (see "Code") |
@@ -492,6 +492,17 @@ affected: subagents, reading files, searching named files (`git grep X -- path/f
 string (a message, a route, a settings key), logs, output filters, and any session that is not from the
 aiflow queue. The `search_guard` setting in `.aiflow/config.json`: `note`: the reminder (default);
 `deny`: the command is refused; `off`: the hook is silent.
+
+Tests. By default a session runs the project's tests itself, on this computer. When that gets in the way
+(the tests open browser windows, need Linux, or need services), set `test_command` in
+`.aiflow/config.json` or in the panel settings: the command that runs the tests elsewhere, for example
+in a container, with `{args}` where the session puts the test runner's arguments (a test project, a
+filter); without `{args}` they go at the end. Example:
+`MSYS_NO_PATHCONV=1 docker run --rm -v "$(pwd -W):/src:ro" project-tests {args}`. The sessions of a
+task get the command in their first message, and the same hook refuses a test runner run directly
+(`dotnet test`, `pytest`, `python -m pytest`, `npm test`, `npm run test…`, `vitest`, `jest`, `go test`,
+`cargo test`, `gradle test` and the like), in the task's subagents too. The build, the linter and the
+type check run as usual. Sessions that are not from the aiflow queue are not affected.
 
 Worktrees. Every task works in its own copy of the repository, `.claude/worktrees/<id>`, and with its
 build output and `node_modules` a copy takes gigabytes. An hour after a task ends (merged, done or

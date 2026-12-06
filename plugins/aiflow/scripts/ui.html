@@ -296,6 +296,14 @@ button:disabled:hover { border-color: var(--rule); }
     </div>
     <div class="hint" data-en="The planner of a neighbouring project sees this project's name and this line. It uses them to decide whether to put a task here when the work is needed outside its own repository.">Планировщик соседнего проекта видит имя этого проекта и эту строку. По ним он решает, ставить ли сюда задачу, когда работа нужна не в его репозитории.</div>
   </form>
+  <form class="setting" id="testform" autocomplete="off">
+    <label for="testcmd" data-en="Test command — how task sessions run the tests">Команда тестов — чем сессии задач запускают тесты</label>
+    <div class="row">
+      <input id="testcmd" maxlength="1000" placeholder="например: docker run --rm -v &quot;$(pwd -W)&quot;:/src:ro project-tests {args}" data-en-placeholder="e.g. docker run --rm -v &quot;$(pwd -W)&quot;:/src:ro project-tests {args}" spellcheck="false">
+      <button type="submit" class="primary" id="testsave" data-en="Save">Сохранить</button>
+    </div>
+    <div class="hint" data-en="For the project chosen above. In place of <code>{args}</code> the session puts what it would give the test runner (a project, a filter). With a command set, a session of a task may run tests only with it: aiflow refuses <code>dotnet test</code>, <code>pytest</code>, <code>npm test</code> and the like run directly — for example so that browser windows of the tests do not open on this computer. Empty — tests as usual.">Для выбранного выше проекта. На место <code>{args}</code> сессия ставит то, что дала бы раннеру тестов (проект, фильтр). Когда команда задана, сессия задачи запускает тесты только ею: прямой <code>dotnet test</code>, <code>pytest</code>, <code>npm test</code> и подобные aiflow отклоняет — например, чтобы окна браузеров из тестов не открывались на этом компьютере. Пусто — тесты как обычно.</div>
+  </form>
   <div class="setting">
     <label for="explorer" data-en="Code search in task sessions">Поиск по коду в сессиях задач</label>
     <div class="row">
@@ -988,6 +996,7 @@ async function loadSettings(refresh) {
     if (settingsFor !== key || !refresh) input.value = d.reviewer_model;
     $("explorer").value = d.explorer || "aiflow";
     $("projdesc").value = d.description || "";
+    $("testcmd").value = d.test_command || "";
     input.dataset.saved = d.reviewer_model;
     $("rmodels").innerHTML = d.models.map(m => `<option value="${esc(m)}"></option>`).join("");
     settingsFor = key;
@@ -1037,6 +1046,18 @@ $("descform").addEventListener("submit", async (e) => {
     const d = await r.json();
     if (!r.ok) throw new Error(d.error || r.statusText);
     toast(T("Описание проекта сохранено", "Project description saved"));
+  } catch (err) { toast(T("Не получилось: ", "Failed: ") + err.message); }
+});
+
+$("testform").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  try {
+    const r = await fetch("/api/action", { method: "POST", headers: { "Content-Type": "application/json", "X-Aiflow-Token": TOKEN }, body: JSON.stringify({ action: "set_test_command", project: $("rmproj").value, value: $("testcmd").value.trim() }) });
+    if (r.status === 403) return staleToken();
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.error || r.statusText);
+    $("testcmd").value = d.test_command;
+    toast(d.test_command ? T("Команда тестов сохранена", "Test command saved") : T("Команда тестов убрана", "Test command removed"));
   } catch (err) { toast(T("Не получилось: ", "Failed: ") + err.message); }
 });
 

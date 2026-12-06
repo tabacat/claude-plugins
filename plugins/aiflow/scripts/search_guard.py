@@ -20,6 +20,11 @@
   команды (`… | grep`), поиск в логах и во временной папке — не поиск по дереву;
 - команда с пометкой `# explore failed: <почему>` проходит: сабагент не ответил, а искать надо.
 Любая неясность (строку не разобрать, данных нет) — команда проходит: хук не должен ломать работу.
+
+Второе дело хука — тесты. Если у проекта задана команда тестов (настройка test_command, например запуск в
+контейнере), сессия задачи — и её сабагенты — не запускают раннер тестов напрямую (dotnet test, pytest, npm test …):
+такая команда отклоняется до запуска с подсказкой, чем запускать. Тесты на машине разработчика открывали окна
+браузеров и мешали человеку за компьютером.
 """
 from __future__ import annotations
 
@@ -192,6 +197,69 @@ def offending(tool: str, tool_input: dict, cwd: str | None = None) -> str | None
     return None
 
 
+# раннер тестов — первое слово команды (после обёрток вроде timeout и npx) и, у части, следующее
+WRAPPERS = {"command", "time", "env", "nice", "nohup", "npx", "pnpx", "bunx", "exec", "xvfb-run"}
+RUNNERS = {"pytest", "py.test", "vitest", "jest", "mocha", "ava", "phpunit", "rspec", "nextest", "tox", "nox"}
+RUNNER_VERBS = {
+    "dotnet": {"test", "vstest"}, "go": {"test"}, "cargo": {"test", "nextest"}, "deno": {"test"}, "bun": {"test"},
+    "npm": {"test", "t", "tst"}, "yarn": {"test"}, "pnpm": {"test", "t"}, "mvn": {"test", "verify"},
+    "mvnw": {"test", "verify"}, "gradle": {"test", "check"}, "gradlew": {"test", "check"}, "mix": {"test"},
+    "playwright": {"test"}, "ctest": set(), "swift": {"test"}, "flutter": {"test"}, "dart": {"test"},
+}
+
+
+def test_run(words: list[str]) -> bool:
+    """Команда сама запускает раннер тестов на этой машине (а не, например, docker run … с тестами внутри)."""
+    words = list(words)
+    while words:
+        head = re.split(r"[/\\]", words[0])[-1].lower()
+        if ASSIGNMENT.match(words[0]) or head in WRAPPERS:
+            words.pop(0)
+        elif head == "timeout":  # timeout [-k 5s] [-s KILL] 20m <команда>
+            words.pop(0)
+            while words and words[0].startswith("-"):
+                words = words[2:] if words[0] in ("-k", "-s", "--kill-after", "--signal") else words[1:]
+            words = words[1:]
+        elif head in ("uv", "poetry", "pipenv", "hatch", "pdm", "rye") and len(words) > 1 and words[1] == "run":
+            words = words[2:]
+        else:
+            break
+    if not words:
+        return False
+    name = re.split(r"[/\\]", words[0])[-1].lower()
+    for ext in (".exe", ".cmd", ".bat", ".sh"):
+        name = name[:-len(ext)] if name.endswith(ext) else name
+    args = [a for a in words[1:] if not a.startswith("-")]
+    if name in RUNNERS:
+        return True
+    if name in ("python", "python3", "py") and "-m" in words:
+        i = words.index("-m")
+        return i + 1 < len(words) and words[i + 1] in ("pytest", "unittest", "nose2", "tox")
+    if name == "ctest":
+        return True
+    if name in ("npm", "yarn", "pnpm", "bun") and args[:1] == ["run"]:
+        return len(args) > 1 and re.match(r"test", args[1]) is not None
+    verbs = RUNNER_VERBS.get(name)
+    return bool(verbs) and bool(args) and args[0] in verbs
+
+
+def test_offending(tool: str, tool_input: dict) -> str | None:
+    """Прямой запуск раннера тестов в этом вызове: его текст; None — такого нет."""
+    if tool != "Bash":
+        return None
+    for words, _ in commands(str(tool_input.get("command") or "")):
+        if test_run(words):
+            return " ".join(words)[:160]
+    return None
+
+
+def test_reason(found: str, command: str) -> str:
+    where = ("in place of {args}" if "{args}" in command else "at its end")
+    return (f"aiflow: `{found}` runs the tests directly on this machine. Tests of this project run only with the "
+            f"command from test_command in .aiflow/config.json: `{command}`. Put the test runner's arguments (a test "
+            f"project, a filter) {where}; with nothing it runs all the tests.")
+
+
 def subagent(explorer: str) -> str:
     return ("the subagent that the project CLAUDE.md names for code search" if explorer == "project"
             else "the aiflow:explorer subagent")
@@ -234,8 +302,8 @@ def main() -> int:
         data = json.load(sys.stdin)
     except (ValueError, OSError):
         return 0
-    if not isinstance(data, dict) or data.get("tool_name") not in ("Bash", "Grep") or data.get("agent_id"):
-        return 0  # сабагент ищет сам: запрет — только для основной сессии
+    if not isinstance(data, dict) or data.get("tool_name") not in ("Bash", "Grep"):
+        return 0
     sid = str(data.get("session_id") or "")
     if not re.fullmatch(r"[0-9A-Za-z-]{8,64}", sid):
         return 0
@@ -245,10 +313,20 @@ def main() -> int:
     except (OSError, ValueError):
         return 0  # не сессия задачи aiflow
     event = str(data.get("hook_event_name") or "PreToolUse")
+    tool_input = data.get("tool_input")
+    tests = str(info.get("test_command") or "")
+    if tests and event == "PreToolUse":  # тесты — только командой проекта, и у сабагентов тоже
+        found = test_offending(str(data["tool_name"]), tool_input if isinstance(tool_input, dict) else {})
+        if found:
+            out = {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
+                                          "permissionDecisionReason": test_reason(found, tests)}}
+            sys.stdout.buffer.write(json.dumps(out, ensure_ascii=False).encode("utf-8"))
+            return 0
+    if data.get("agent_id"):
+        return 0  # сабагент ищет сам: запрет поиска — только для основной сессии
     mode = str(info.get("mode") or "note")
     if (event, mode) not in (("PreToolUse", "deny"), ("PostToolUse", "note")):
         return 0
-    tool_input = data.get("tool_input")
     found = offending(str(data["tool_name"]), tool_input if isinstance(tool_input, dict) else {},
                       str(data.get("cwd") or "") or None)
     if not found:

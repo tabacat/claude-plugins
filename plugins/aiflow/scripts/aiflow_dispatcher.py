@@ -32,7 +32,7 @@ from aiflow_prompts import (
     RESUME_FINISH, STAGE_ROLE, amend_prompt, ask_prompt, ci_fix_prompt, dep_task, direct_prompt, discuss_prompt,
     launch_amendments, mark_delivered, merge_workflows, plan_check_prompt, planner_prompt, resume_prompt,
     review_prompt, review_result_prompt, revise_prompt, session_prompt, split_dep, worker_prompt, explorer_mode,
-    guard_mode,
+    guard_mode, test_command,
 )
 
 
@@ -2364,8 +2364,9 @@ class Dispatcher:
         folder = aiflow_home() / "guard"
         mine = str(self.store.root)
         mode = guard_mode(self.cfg)
+        tests = test_command(self.cfg)
         want: dict[str, dict] = {}
-        if mode != "off":
+        if mode != "off" or tests:
             for t in tasks:
                 if t.get("state") in TERMINAL:
                     continue
@@ -2374,6 +2375,8 @@ class Dispatcher:
                     if sid and re.fullmatch(r"[0-9A-Za-z-]{8,64}", sid):
                         want[sid] = {"project": mine, "task": t["id"], "role": role, "mode": mode,
                                      "explorer": explorer_mode(self.cfg)}
+                        if tests:
+                            want[sid]["test_command"] = tests
         try:
             have = {p.stem: read_json(p, {}) or {} for p in folder.glob("*.json")} if folder.is_dir() else {}
             for sid, info in have.items():

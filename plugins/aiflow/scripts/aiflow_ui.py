@@ -424,6 +424,7 @@ def start_server(provider, port: int, wake: threading.Event, service: bool = Fal
                 return self._json(200, {"reviewer_model": st.config().get("reviewer_model") or "",
                                         "explorer": aiflow.explorer_mode(st.config()),
                                         "description": st.config().get("description") or "",
+                                        "test_command": aiflow.test_command(st.config()),
                                         "models": items, "models_error": error})
             self._send(404, b"not found", "text/plain")
 
@@ -581,6 +582,14 @@ def start_server(provider, port: int, wake: threading.Event, service: bool = Fal
                     store.event("config", None, L("описание проекта: " + (value or "убрано") + " (из панели)",
                                                   "project description: " + (value or "removed") + " (from the panel)"))
                     return self._json(200, {"ok": True, "description": value})
+                elif action == "set_test_command":
+                    value = " ".join(str(body.get("value") or "").split())[:1000]
+                    store.set_config("test_command", value)
+                    store.event("config", None, L("команда тестов: " + (value or "убрана — тесты как обычно")
+                                                  + " (из панели)", "test command: " + (value or "removed — tests as usual")
+                                                  + " (from the panel)"))
+                    wake.set()  # список сессий для хука обновится на ближайшем проходе
+                    return self._json(200, {"ok": True, "test_command": value})
                 elif action == "set_explorer":
                     value = str(body.get("value") or "")
                     if value not in aiflow.EXPLORERS:

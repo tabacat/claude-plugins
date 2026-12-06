@@ -171,6 +171,65 @@ class Hook(ProjectCase):
         self.assertIsNone(self.after(tool_name="Read", tool_input={"file_path": "a.cs"}))
 
 
+class Tests(unittest.TestCase):
+    """С заданной командой тестов прямой запуск раннера отклоняется; запуск командой проекта — нет."""
+
+    def found(self, command: str) -> str | None:
+        return search_guard.test_offending("Bash", {"command": command})
+
+    def test_direct_runners_are_found(self):
+        for command in (
+            'timeout 15m dotnet test tests/CaptchaSolver.Service.Tests -c Release --no-build --filter "A"',
+            "cd .claude/worktrees/a && dotnet test", "dotnet.exe test", "pytest -k slow", "python -m pytest tests",
+            "uv run pytest", "npm test", "CI=1 pnpm test", "npm run test:unit", "npx vitest run a.test.ts",
+            "go test ./...", "cargo test", "./gradlew test", "timeout -k 5s 10m jest",
+        ):
+            with self.subTest(command):
+                self.assertIsNotNone(self.found(command))
+
+    def test_other_commands_are_not_runners(self):
+        for command in (
+            'MSYS_NO_PATHCONV=1 docker run --rm -v "$(pwd -W):/src:ro" project-tests --filter "A"',
+            "tests/docker/test.sh --filter A", "dotnet build -c Release", "dotnet format --verify-no-changes",
+            "npm run build", "npm install", "go build ./...", "git grep -n dotnet -- ci.yml", "echo dotnet test",
+            "cat check.log | grep -c Failed",
+        ):
+            with self.subTest(command):
+                self.assertIsNone(self.found(command))
+
+
+class TestHook(ProjectCase):
+    SID, run_hook, after = Hook.SID, Hook.run_hook, Hook.after
+
+    def guard(self, explorer: str = "aiflow", mode: str = "note", tests: str = "docker run --rm t {args}") -> None:
+        info = {"project": str(self.root), "task": "a", "role": "worker", "mode": mode, "explorer": explorer}
+        if tests:
+            info["test_command"] = tests
+        aiflow.write_json(self.tmp / "home" / "guard" / f"{self.SID}.json", info)
+
+    def test_direct_run_is_refused_with_the_project_command(self):
+        self.guard()
+        for extra in ({}, {"agent_id": "agent-1", "agent_type": "general-purpose"}):  # и сабагенту тоже
+            out = self.run_hook(tool_input={"command": "timeout 5m dotnet test --filter A"}, **extra)["hookSpecificOutput"]
+            self.assertEqual(out["permissionDecision"], "deny")
+            self.assertIn("`docker run --rm t {args}`", out["permissionDecisionReason"])
+            self.assertIn("in place of {args}", out["permissionDecisionReason"])
+
+    def test_project_command_and_other_commands_pass(self):
+        self.guard()
+        self.assertIsNone(self.run_hook(tool_input={"command": "docker run --rm t --filter A"}))
+        self.assertIsNone(self.run_hook(tool_input={"command": "dotnet build"}))
+
+    def test_search_guard_off_still_guards_the_tests(self):
+        self.guard(mode="off")
+        self.assertIsNotNone(self.run_hook(tool_input={"command": "pytest"}))
+        self.assertIsNone(self.after())  # поиск при off не напоминается
+
+    def test_without_a_test_command_tests_run_as_usual(self):
+        self.guard(tests="")
+        self.assertIsNone(self.run_hook(tool_input={"command": "dotnet test"}))
+
+
 class GuardList(ProjectCase):
     """Очередь ведёт список сессий задач, по которому хук отличает их от прочих сессий на машине."""
 
@@ -211,6 +270,20 @@ class GuardList(ProjectCase):
             self.set_config(search_guard=value)
             self.tick()
             self.assertEqual(self.files(), {}, value)
+
+    def test_test_command_goes_to_the_list_and_into_the_prompt(self):
+        sid = self.start()
+        self.set_config(test_command="docker  run --rm t {args}", search_guard="off")
+        self.tick()
+        self.assertEqual(self.files()[sid]["test_command"], "docker run --rm t {args}")
+        self.assertEqual(self.files()[sid]["mode"], "off")
+        rule = aiflow.with_search_rule(f"x\n{aiflow.TASK_END}\nrest", self.store.config())
+        self.assertIn("Tests of this project run only with this command", rule)
+        self.assertIn("In place of {args}", rule)
+        self.assertEqual(aiflow.test_rule({}), "")
+        self.set_config(test_command="")
+        self.tick()
+        self.assertEqual(self.files(), {})
 
     def test_other_projects_sessions_are_not_touched(self):
         other = self.tmp / "home" / "guard" / "uuid-of-another-project.json"
