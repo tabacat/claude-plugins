@@ -149,7 +149,7 @@ class OpenChat(ProjectCase):
         import aiflow_ui
         seen = []
         real = aiflow_ui._open_tab
-        aiflow_ui._open_tab = lambda root, command, title, manual, exact=False: seen.append((command[1:], manual)) or "tab"
+        aiflow_ui._open_tab = lambda root, command, title, manual, exact=False, focus=True: seen.append((command[1:], manual)) or "tab"
         self.addCleanup(setattr, aiflow_ui, "_open_tab", real)
         aiflow_ui.open_terminal(self.root, "uuid-w1", "t", tool="resume")
         aiflow_ui.open_terminal(self.root, "w1", "t")

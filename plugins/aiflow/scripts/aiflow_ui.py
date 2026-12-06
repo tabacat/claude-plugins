@@ -113,14 +113,40 @@ def _win_focus(title: str, wait: float = 0.0, exact: bool = False) -> bool:
         time.sleep(0.25)
     if not found:
         return False
-    hwnd = found[0]
+    _win_raise(found[0])
+    return True
+
+
+def _win_raise(hwnd: int) -> None:
+    import ctypes
+    user32 = ctypes.windll.user32  # type: ignore[attr-defined]
     if user32.IsIconic(hwnd):
         user32.ShowWindow(hwnd, 9)  # SW_RESTORE
     user32.keybd_event(0x12, 0, 0, 0)  # VK_MENU down
     user32.keybd_event(0x12, 0, 2, 0)  # VK_MENU up
     user32.SetForegroundWindow(hwnd)
     user32.BringWindowToTop(hwnd)
-    return True
+
+
+def _win_keep_focus(prev: int, title: str, wait: float = 8.0) -> None:
+    """Вкладка открыта не по просьбе человека: Windows Terminal, открыв её, выходит на передний план.
+    Как только окно вкладки появилось — вернуть передний план окну, где человек был до того."""
+    import ctypes
+    user32 = ctypes.windll.user32  # type: ignore[attr-defined]
+    if not prev:
+        return
+    deadline = time.time() + wait
+    while time.time() < deadline:
+        time.sleep(0.25)
+        fg = user32.GetForegroundWindow()
+        if fg and fg != prev:
+            n = user32.GetWindowTextLengthW(fg)
+            buf = ctypes.create_unicode_buffer(n + 1)
+            user32.GetWindowTextW(fg, buf, n + 1)
+            if title in buf.value:
+                break
+    if user32.IsWindow(prev) and user32.GetForegroundWindow() != prev:
+        _win_raise(prev)
 
 
 WT_WINDOW = "aiflow"  # имя окна Windows Terminal: все сессии открываются в нём вкладками
@@ -144,11 +170,13 @@ def task_tab_title(t: dict, sid: str) -> str:
 
 
 def open_task_tab(root: Path, t: dict, sid: str) -> str:
-    """Вкладка сессии задачи — как по кнопке панели."""
-    return open_terminal(root, sid, task_tab_title(t, sid))
+    """Вкладка сессии задачи, открытая очередью, а не человеком: окно, где человек работает, остаётся на
+    переднем плане. Так было: при пробуждении задачи терминал сам выходил вперёд с её вкладкой."""
+    return open_terminal(root, sid, task_tab_title(t, sid), focus=False)
 
 
-def open_terminal(root: Path, sid: str, title: str | None = None, tool: str = "claude", exact: bool = False) -> str:
+def open_terminal(root: Path, sid: str, title: str | None = None, tool: str = "claude", exact: bool = False,
+                  focus: bool = True) -> str:
     """Открыть сессию в терминале: `claude attach <sid>` или, для ревьюера, `opencode -s <sid>`.
     В Windows Terminal — вкладкой общего окна aiflow с заголовком задачи. Если вкладка этой сессии уже
     на виду — вывести её окно на передний план. Возвращает, где открыли."""
@@ -162,14 +190,19 @@ def open_terminal(root: Path, sid: str, title: str | None = None, tool: str = "c
     claude = shutil.which("claude") or "claude"
     if tool == "resume":  # разговор законченной задачи, чьей рабочей копии уже нет
         return _open_tab(root, [claude, "--resume", sid], title or f"aiflow {sid}", f"claude --resume {sid}", exact)
-    return _open_tab(root, [claude, "attach", sid], title or f"aiflow {sid}", f"claude attach {sid}", exact)
+    return _open_tab(root, [claude, "attach", sid], title or f"aiflow {sid}", f"claude attach {sid}", exact, focus)
 
 
-def _open_tab(root: Path, command: list[str], title: str, manual: str, exact: bool = False) -> str:
+def _open_tab(root: Path, command: list[str], title: str, manual: str, exact: bool = False, focus: bool = True) -> str:
+    """focus=False — открывает очередь, а не человек: передний план остаётся у окна, где человек работает."""
     claude, sid = command[0], command[-1]
     attach = command[1:-1]
     if os.name == "nt":
-        if _win_focus(title, exact=exact):
+        prev = 0
+        if not focus:
+            import ctypes
+            prev = ctypes.windll.user32.GetForegroundWindow()  # type: ignore[attr-defined]
+        elif _win_focus(title, exact=exact):
             return L("уже открытой вкладке", "the tab that was already open")
         flags = getattr(subprocess, "CREATE_NEW_CONSOLE", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
         wt = shutil.which("wt.exe") or shutil.which("wt")
@@ -185,13 +218,16 @@ def _open_tab(root: Path, command: list[str], title: str, manual: str, exact: bo
             subprocess.Popen(["cmd", "/c", "start", title, "/D", str(root), claude, *attach, sid],
                              cwd=root, creationflags=flags, env=aiflow.claude_env())
             where = "cmd"
-        threading.Thread(target=_win_focus, args=(title, 8.0, exact), daemon=True).start()
+        if focus:
+            threading.Thread(target=_win_focus, args=(title, 8.0, exact), daemon=True).start()
+        else:
+            threading.Thread(target=_win_keep_focus, args=(prev, title), daemon=True).start()
         return where
     cmd = f"cd {shlex.quote(str(root))} && {shlex.quote(claude)} {' '.join(attach)} {sid}"
     if sys.platform == "darwin":
         esc = cmd.replace("\\", "\\\\").replace('"', '\\"')
         subprocess.Popen(["osascript", "-e", f'tell application "Terminal" to do script "{esc}"',
-                          "-e", 'tell application "Terminal" to activate'], cwd=root)
+                          *(["-e", 'tell application "Terminal" to activate'] if focus else [])], cwd=root)
         return "Terminal"
     for term, args in (("x-terminal-emulator", ["-e"]), ("gnome-terminal", ["--"]), ("konsole", ["-e"]), ("xterm", ["-e"])):
         exe = shutil.which(term)

@@ -143,6 +143,17 @@ class InteractiveSession(ProjectCase):
         self.assertEqual(self.claude.stopped, [old])
         self.assertEqual(self.tabs, [])
 
+    def test_tab_the_queue_opens_leaves_the_foreground_to_the_user(self):
+        # так было: при пробуждении задачи терминал сам выходил на передний план с её вкладкой
+        import aiflow_ui
+        seen = []
+        real = aiflow_ui._open_tab
+        aiflow_ui._open_tab = lambda root, command, title, manual, exact=False, focus=True: seen.append(focus) or "tab"
+        self.addCleanup(setattr, aiflow_ui, "_open_tab", real)
+        aiflow_ui.open_task_tab(self.store.root, {"id": "live", "title": "x"}, "abcdef12")
+        aiflow_ui.open_terminal(self.store.root, "abcdef12", "x")  # кнопка панели — окно выходит вперёд
+        self.assertEqual(seen, [False, True])
+
     def test_interactive_ordinary_task_tells_the_worker_to_wait(self):
         self.add("ui", complexity="trivial", interactive=True)
         self.tick()
