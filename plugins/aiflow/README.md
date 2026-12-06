@@ -259,6 +259,8 @@ Sections of the panel, top to bottom:
     merging; the worker is fixing the code.
   - Clicking the task name opens its session in a terminal; the “Reviewer” link opens the reviewer's
     session (`opencode -s <id>`). “Cancel” stops the task's sessions and closes the PR.
+  - The arrow next to a project's name collapses the project to its header line: the board is hidden,
+    the line shows how many tasks are in progress and how many wait for you. The panel remembers it.
 - **Token usage** by project, task and model: input, output, cache reads and writes, together with
   subagents and the opencode reviewer (opencode reports its usage and price itself). A project has a
   total and a price estimate at API rates; a project in the table collapses to one row. Your own rates:

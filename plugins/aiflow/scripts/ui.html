@@ -59,6 +59,13 @@ header .sub b { font-weight: 600; color: var(--ink); }
 .phead h2 { font-size: 19px; font-weight: 650; margin: 0; letter-spacing: -0.005em; }
 .phead h2 a { color: inherit; text-decoration: none; }
 .phead h2 a:hover { text-decoration: underline; text-underline-offset: 4px; }
+.phead h2 { display: flex; align-items: center; gap: 4px; }
+.pfold { border: 0; background: none; padding: 0 2px; margin-left: -4px; color: var(--muted); font: inherit; font-size: 15px; cursor: pointer; line-height: 1; }
+.pfold:hover { color: var(--ink); }
+.pfold .chev { display: inline-block; width: 1em; transition: transform .15s; }
+.pfold[aria-expanded="true"] .chev { transform: rotate(90deg); }
+.project.folded { margin-bottom: 20px; }
+.project.folded .phead { margin-bottom: 0; }
 .phead .sub { color: var(--muted); font-size: 13.5px; margin-top: 2px; }
 .phead .sub b { font-weight: 600; color: var(--ink); }
 .phead .sub.path { font-size: 12.5px; }
@@ -529,6 +536,14 @@ function money(v) { return v == null ? "—" : "$" + (v >= 100 ? v.toFixed(0) : 
 // какие проекты в расходе свёрнуты до одной строки — помним между открытиями панели
 const usageClosed = new Set();
 try { JSON.parse(localStorage.getItem("aiflow.usageClosed") || "[]").forEach(k => usageClosed.add(k)); } catch (e) {}
+// какие проекты на доске свёрнуты до заголовка — тоже помним между открытиями
+const projClosed = new Set();
+try { JSON.parse(localStorage.getItem("aiflow.projClosed") || "[]").forEach(k => projClosed.add(k)); } catch (e) {}
+function toggleProject(key) {
+  projClosed.has(key) ? projClosed.delete(key) : projClosed.add(key);
+  try { localStorage.setItem("aiflow.projClosed", JSON.stringify([...projClosed])); } catch (e) {}
+}
+
 function toggleUsage(key) {
   usageClosed.has(key) ? usageClosed.delete(key) : usageClosed.add(key);
   try { localStorage.setItem("aiflow.usageClosed", JSON.stringify([...usageClosed])); } catch (e) {}
@@ -843,14 +858,20 @@ function renderProject(p) {
   const pauseNote = (kept.length ? `<div class="sub pausenote">${T("Очередь стоит", "The queue is stopped")}: ${esc(keptHint)}.${stuck ? T(" Кнопка «Продолжить очередь» эту паузу не снимает.", " The “Resume queue” button does not lift this pause.") : ""}</div>` : "")
     + (p.tick_error ? `<div class="sub tickerr">${esc(p.tick_error.text)}${Number(p.tick_error.count) > 1 ? T(` — ${p.tick_error.count} раз подряд с ${time(p.tick_error.since)}`, ` — ${p.tick_error.count} times in a row since ${time(p.tick_error.since)}`) : ""}.${T(" Служба повторяет проход сама; надпись исчезнет, когда он пройдёт.", " The service retries the pass itself; this line goes away when it passes.")}</div>` : "")
     + (hold ? `<div class="sub pausenote">${hold.title ? esc(hold.title[0].toUpperCase() + hold.title.slice(1)) : hold.rerun ? T(`Сборка ветки ${esc(p.base)} перезапущена`, `The ${esc(p.base)} build was rerun`) : T(`Ветка ${esc(p.base)} красная`, `${esc(p.base)} is red`)}${T(": задачи планируются и пишутся как обычно, ", ": tasks are planned and written as usual, ")}${esc(hold.lifts)}.</div>` : "");
-  return `<section class="project">
+  const open = !projClosed.has(p.key);
+  const fold = `<button class="pfold" data-toggle-project="${k}" aria-expanded="${open}" title="${open ? T("Свернуть проект", "Collapse the project") : T("Развернуть проект", "Expand the project")}"><span class="chev">▸</span></button>`;
+  // свёрнутый проект: вместо доски — сколько задач идёт и сколько ждёт вас
+  const live = (p.tasks || []).filter(t => !["merged", "done", "cancelled"].includes(t.state));
+  const waits = live.filter(t => t.needs).length;
+  const folded = open ? "" : `, ${T("задач в работе", pl(live.length, "task", "tasks") + " in progress")}: ${live.length}${waits ? T(`, ждут вас: <b>${waits}</b>`, `, <b>${waits}</b> waiting for you`) : ""}`;
+  return `<section class="project${open ? "" : " folded"}">
     <div class="phead">
-      <div><h2>${/^https?:\/\//.test(p.repo_url || "") ? `<a href="${esc(p.repo_url)}" target="_blank" rel="noopener" title="${T("Открыть репозиторий", "Open the repository")}">${esc(p.name)}</a>` : esc(p.name)}</h2>
+      <div><h2>${fold}${/^https?:\/\//.test(p.repo_url || "") ? `<a href="${esc(p.repo_url)}" target="_blank" rel="noopener" title="${T("Открыть репозиторий", "Open the repository")}">${esc(p.name)}</a>` : esc(p.name)}</h2>
         <div class="sub">${T(`база <b>${esc(p.base)}</b>, до ${esc(p.concurrency)} сессий параллельно`,
-          `base <b>${esc(p.base)}</b>, up to ${esc(p.concurrency)} ${pl(Number(p.concurrency), "session", "sessions")} in parallel`)}${mon}</div>${pauseNote}</div>
+          `base <b>${esc(p.base)}</b>, up to ${esc(p.concurrency)} ${pl(Number(p.concurrency), "session", "sessions")} in parallel`)}${mon}${folded}</div>${pauseNote}</div>
       <div class="queue">${qstate}${qbtn}${forget}</div>
     </div>
-    ${renderBoard(p)}
+    ${open ? renderBoard(p) : ""}
   </section>`;
 }
 
@@ -929,6 +950,8 @@ function render(s) {
 }
 
 document.addEventListener("click", (e) => {
+  const tp = e.target.closest("[data-toggle-project]");
+  if (tp) { toggleProject(tp.dataset.toggleProject); return last && render(last); }
   const tu = e.target.closest("[data-toggle-usage]");
   if (tu) { toggleUsage(tu.dataset.toggleUsage); return last && render(last); }
   const tg = e.target.closest("[data-toggle-ended]");
