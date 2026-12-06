@@ -3195,6 +3195,11 @@ class BaseFix(ProjectCase):
         # до таймаута и уходили к человеку
         self.gh.runner_state = (0, ["home-server-2", "home-server-4"])
         self.add("a")
+        self.tick()
+        self.assertNotIn("runners_offline", self.store.queue().get("pauses") or {})  # минута офлайн — не повод
+        q = self.store.queue()
+        q["runners_offline_since"] = ago(aiflow_dispatcher.RUNNERS_OFFLINE_MINUTES + 1)
+        self.store.save_queue(q)
         events = self.tick()
         self.assertIn("runners_offline", self.store.queue()["pauses"])
         self.assertIn("home-server-2", " ".join(e["text"] for e in events))
@@ -3204,6 +3209,22 @@ class BaseFix(ProjectCase):
         self.assertIn("runners_offline", aiflow.blocking_pauses(self.store.queue()["pauses"], {"id": "a"}))
         self.gh.runner_state = (1, ["home-server-4"])
         self.tick()
+        self.assertNotIn("runners_offline", self.store.queue().get("pauses") or {})
+
+    def test_runner_that_drops_out_for_a_minute_does_not_pause_the_queue(self):
+        # так было: единственный раннер на старте сборок после мержа на минуту-две пропадал для GitHub, и очередь
+        # вставала на паузу «все раннеры CI офлайн», которая через минуту снималась сама
+        self.gh.runner_state = (0, ["home-server-1"])
+        self.tick()
+        self.gh.runner_state = (1, [])
+        self.tick()  # раннер вернулся: читается сразу, не через RUNNERS_CHECK_MINUTES
+        q = self.store.queue()
+        self.assertNotIn("runners_offline", q.get("pauses") or {})
+        self.assertNotIn("runners_offline_since", q)
+        q["runners_checked_at"] = ago(aiflow_dispatcher.RUNNERS_CHECK_MINUTES + 1)
+        self.store.save_queue(q)
+        self.gh.runner_state = (0, ["home-server-1"])
+        self.tick()  # снова пропал: отсчёт с нуля, а не с первого раза
         self.assertNotIn("runners_offline", self.store.queue().get("pauses") or {})
 
     def test_runner_failure_is_rerun_every_few_minutes_and_gets_no_fix_task(self):

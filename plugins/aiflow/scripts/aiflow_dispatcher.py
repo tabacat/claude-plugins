@@ -60,6 +60,7 @@ BASE_RERUN_WAIT = 10  # минут: столько ждём, пока GitHub п�
 BASE_INFRA_RERUN_WAIT = 15  # минут между перезапусками сборки, упавшей из-за раннера или сети
 GITHUB_STATUS_MINUTES = 2  # как часто читать githubstatus.com, пока стоит пауза github_outage
 RUNNERS_CHECK_MINUTES = 3  # как часто читать список раннеров CI, пока они в порядке
+RUNNERS_OFFLINE_MINUTES = 5  # столько раннеры должны быть офлайн подряд, чтобы встала пауза runners_offline
 API_RETRY_WAIT = 2  # минут после сбоя связи с API, прежде чем будить сессию
 API_RETRY_MAX = 5  # подряд по одной сессии; новый отчёт сессии счёт сбрасывает
 _BASE_SEEN: dict[tuple[str, str], tuple[float, bool]] = {}
@@ -891,18 +892,25 @@ class Dispatcher:
     def check_runners(self) -> None:
         """Все самохостящиеся раннеры офлайн: ревью и мерж ждут (пауза runners_offline), планирование и код идут.
         Так было: раннеры падали дважды за ночь, сборки PR по часу стояли в очереди GitHub, ревью ждали CI до
-        таймаута, а задачи уходили к человеку с «CI не завершился». Список раннеров читается раз в
-        RUNNERS_CHECK_MINUTES; пока пауза стоит — каждый проход, чтобы снять её сразу."""
+        таймаута, а задачи уходили к человеку с «CI не завершился». Пауза встаёт, только если раннеры офлайн
+        RUNNERS_OFFLINE_MINUTES подряд. Так было: единственный раннер на старте сборок после мержа на минуту-две
+        пропадал для GitHub, и очередь вставала на паузу, которая сама снималась. Список раннеров читается раз в
+        RUNNERS_CHECK_MINUTES; пока раннеры офлайн или пауза стоит — каждый проход, чтобы поставить или снять её сразу."""
         q = self.q
         paused = "runners_offline" in (q.get("pauses") or {})
-        if not paused and age_minutes(q.get("runners_checked_at")) < RUNNERS_CHECK_MINUTES:
+        if (not paused and not q.get("runners_offline_since")
+                and age_minutes(q.get("runners_checked_at")) < RUNNERS_CHECK_MINUTES):
             return
         q["runners_checked_at"] = iso()
         state = self.gh.runners()
         if state is None:
             return
         online, offline = state
-        if online == 0 and not paused:
+        if online:
+            q.pop("runners_offline_since", None)
+        elif not paused:
+            q.setdefault("runners_offline_since", iso())
+        if online == 0 and not paused and age_minutes(q["runners_offline_since"]) >= RUNNERS_OFFLINE_MINUTES:
             names = ", ".join(offline)
             self.pause("runners_offline", None, L(f"все раннеры CI офлайн ({names}): ревью и мерж ждут, задачи "
                                                   f"планируются и пишутся как обычно; {PAUSE_LIFTS['runners_offline']}",
