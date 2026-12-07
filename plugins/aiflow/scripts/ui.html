@@ -141,7 +141,8 @@ button:disabled:hover { border-color: var(--rule); }
 .task .open:focus-visible { outline: 2px solid var(--move); outline-offset: 2px; }
 .meta { border-bottom: 1px solid var(--rule); min-height: 58px; padding-top: 6px; padding-bottom: 6px; display: flex; flex-direction: column; justify-content: center; align-items: flex-end; font-size: 13.5px; padding-left: 12px; }
 .meta .line2 { color: var(--muted); }
-.meta .acts-row { display: flex; gap: 12px; justify-content: flex-end; }
+.meta .acts-row { display: flex; flex-wrap: wrap; gap: 0 12px; justify-content: flex-end; }
+.meta .acts-row button.link { white-space: nowrap; }
 .meta .acts-row button.link { margin-top: 2px; }
 .state-label { display: none; }
 .empty { padding: 28px 0; color: var(--muted); border-bottom: 1px solid var(--rule); }
@@ -178,6 +179,21 @@ button:disabled:hover { border-color: var(--rule); }
 #events li.plan_ready, #events li.needs_input { color: var(--wait); }
 
 #settings { margin-top: 36px; max-width: 760px; }
+/* переписка сессии задачи — только чтение */
+#viewer { position: fixed; inset: 0; z-index: 50; background: rgb(0 0 0 / .35); display: flex; justify-content: center; padding: 3vh 2vw; }
+#viewer[hidden] { display: none; }
+#viewer .box { background: var(--bg); border: 1px solid var(--rule); border-radius: 10px; width: min(980px, 100%); display: flex; flex-direction: column; overflow: hidden; }
+#viewer header { display: flex; gap: 10px; align-items: center; padding: 12px 16px; border-bottom: 1px solid var(--rule); flex-wrap: wrap; }
+#viewer header .ttl { font-weight: 650; margin-right: auto; }
+#viewer select { font: inherit; font-size: 14px; color: var(--ink); background: var(--surface); border: 1px solid var(--rule); border-radius: 6px; padding: 4px 8px; max-width: 420px; }
+#viewer .msgs { overflow-y: auto; padding: 14px 16px 24px; display: flex; flex-direction: column; gap: 10px; }
+#viewer .msg { white-space: pre-wrap; overflow-wrap: anywhere; border-radius: 8px; padding: 8px 12px; font-size: 14px; }
+#viewer .msg.user { background: var(--wait-bg); border: 1px solid var(--rule); }
+#viewer .msg.assistant { background: var(--surface); border: 1px solid var(--rule); }
+#viewer .msg.tool { color: var(--muted); font-size: 12.5px; padding: 0 12px; font-family: ui-monospace, Consolas, monospace; }
+#viewer .msg .when { display: block; color: var(--muted); font-size: 12px; margin-bottom: 2px; }
+#viewer .msg details summary { cursor: pointer; }
+#viewer .empty { color: var(--muted); }
 #settings summary { font-size: 15px; font-weight: 650; cursor: pointer; padding: 2px 0; }
 #settings summary:focus-visible { outline: 2px solid var(--move); outline-offset: 2px; }
 .setting { margin-top: 14px; }
@@ -260,6 +276,17 @@ button:disabled:hover { border-color: var(--rule); }
   <h2 data-en="Events">События</h2>
   <ol id="evlist"></ol>
 </section>
+
+<div id="viewer" hidden role="dialog" aria-modal="true" aria-labelledby="vttl">
+  <div class="box">
+    <header>
+      <span class="ttl" id="vttl"></span>
+      <select id="vsel" aria-label="Session"></select>
+      <button id="vclose" data-en="Close">Закрыть</button>
+    </header>
+    <div class="msgs" id="vmsgs"></div>
+  </div>
+</div>
 
 <details id="settings">
   <summary data-en="Settings">Настройки</summary>
@@ -404,6 +431,74 @@ Enter a task id of this project or project/id.`) + cur, "");
   if (value === null || !value.trim()) return;
   await act("after", key, id, value.trim());
 }
+
+// Переписка любой сессии задачи — только чтение: панель не пишет в сессию и не будит её.
+const viewer = { key: null, id: null, sid: null, timer: null, shown: "" };
+const ROLE_NAME = { planner: () => T("Планировщик", "Planner"), worker: () => T("Исполнитель", "Worker") };
+
+function sessionLabel(s) {
+  const live = s.state === "working" ? T(" · работает", " · working") : "";
+  return `${(ROLE_NAME[s.role] || (() => s.role))()} ${s.n} · ${time(s.started_at)}${s.model ? " · " + s.model : ""}${live}`;
+}
+
+function openSessions(key, id) {
+  const t = findTask(key, id);
+  const list = (t && t.sessions) || [];
+  if (!list.length) return toast(T("У задачи ещё нет сессий", "The task has no sessions yet"));
+  Object.assign(viewer, { key, id, shown: "" });
+  $("vttl").textContent = `${id}: ${t.title || ""}`;
+  $("vsel").innerHTML = list.map(s => `<option value="${esc(s.id)}">${esc(sessionLabel(s))}</option>`).join("");
+  viewer.sid = list[list.length - 1].id;
+  $("vsel").value = viewer.sid;
+  $("viewer").hidden = false;
+  $("vclose").focus();
+  loadTranscript(true);
+  clearInterval(viewer.timer);
+  viewer.timer = setInterval(() => {  // работающая сессия дописывается: перечитываем
+    const s = ((findTask(viewer.key, viewer.id) || {}).sessions || []).find(x => x.id === viewer.sid);
+    if (s && s.state === "working") loadTranscript(false);
+  }, 5000);
+}
+
+function closeSessions() {
+  clearInterval(viewer.timer);
+  $("viewer").hidden = true;
+  $("vmsgs").innerHTML = "";
+}
+
+async function loadTranscript(scroll) {
+  const box = $("vmsgs");
+  const sid = viewer.sid;
+  let data;
+  try {
+    const r = await fetch(`/api/transcript?project=${encodeURIComponent(viewer.key)}&id=${encodeURIComponent(viewer.id)}&sid=${encodeURIComponent(sid)}`,
+      { cache: "no-store", headers: { "X-Aiflow-Token": TOKEN } });
+    data = await r.json();
+    if (!r.ok) throw new Error(data.error || r.status);
+  } catch (e) {
+    box.innerHTML = `<div class="empty">${esc(T("Не удалось прочитать сессию: ", "Could not read the session: ") + e.message)}</div>`;
+    return;
+  }
+  if (sid !== viewer.sid || $("viewer").hidden) return;  // пока читали, выбрали другую или закрыли
+  const key = sid + ":" + data.total;
+  if (key === viewer.shown) return;
+  viewer.shown = key;
+  const atEnd = box.scrollHeight - box.scrollTop - box.clientHeight < 40;
+  const msgs = data.messages || [];
+  const head = data.total > msgs.length ? `<div class="empty">${esc(T(`Показаны последние ${msgs.length} из ${data.total}`, `The last ${msgs.length} of ${data.total} are shown`))}</div>` : "";
+  box.innerHTML = head + (msgs.length ? msgs.map(m => {
+    const when = m.who === "tool" ? "" : `<span class="when">${m.who === "user" ? T("Задание или ответ", "Prompt or reply") : T("Модель", "Model")} · ${esc(time(m.at))}</span>`;
+    const long = m.who === "user" && m.text.length > 1200;  // задание задачи — длинное: свёрнуто
+    const body = long ? `<details><summary>${esc(m.text.slice(0, 300))}…</summary>${esc(m.text)}</details>` : esc(m.text);
+    return `<div class="msg ${m.who}">${when}${body}</div>`;
+  }).join("") : `<div class="empty">${esc(data.found ? T("В сессии ещё нет сообщений", "The session has no messages yet") : T("Журнал сессии не найден", "The session log is not found"))}</div>`);
+  if (scroll || atEnd) box.scrollTop = box.scrollHeight;
+}
+
+$("vsel").addEventListener("change", e => { viewer.sid = e.target.value; viewer.shown = ""; loadTranscript(true); });
+$("vclose").addEventListener("click", closeSessions);
+$("viewer").addEventListener("click", e => { if (e.target.id === "viewer") closeSessions(); });
+document.addEventListener("keydown", e => { if (e.key === "Escape" && !$("viewer").hidden) closeSessions(); });
 
 async function amendTask(key, id) {
   const t = findTask(key, id);
@@ -809,8 +904,12 @@ function renderBoard(p) {
     const pr = (t.pr ? (t.pr_url ? `<a href="${esc(t.pr_url)}" target="_blank" rel="noopener">#${esc(t.pr)}</a>` : "#" + esc(t.pr)) : "—") + (srv ? " · " + srv : "");
     const rounds = t.rounds ? `${T("раунд", "round")} ${esc(t.rounds)}/${esc(t.max_rounds)}` : (t.review_lock ? T("на ревью", "in review") : "");
     const rev = t.reviewer_session ? `<button class="link" data-act="open_reviewer" data-project="${k}" data-id="${id}" title="${T("Открыть сессию ревьюера opencode в терминале", "Open the opencode reviewer session in a terminal")}">${T("Ревьюер", "Reviewer")}</button> ` : "";
-    const cancel = isClosed(t) ? (rev ? `<div class="acts-row">${rev}</div>` : "")
-      : `<div class="acts-row">${rev}${t.asks_paths ? `<button class="link" data-allow="${id}" data-project="${k}" title="${T("Задаче нужен защищённый путь", "The task needs a protected path")}${t.wants_paths && t.wants_paths.length ? ": " + esc(t.wants_paths.join(", ")) : ""}">${T("Разрешить пути…", "Allow paths…")}</button> · ` : ""}${["new", "planning", "plan_check", "plan_review", "approved", "discussing", "needs_human"].includes(t.state) ? `<button class="link" data-after="${id}" data-project="${k}" title="${T("Начать задачу после другой", "Start the task after another one")}${t.depends_on && t.depends_on.length ? T(". Сейчас ждёт: ", ". Now waits for: ") + esc(t.depends_on.join(", ")) : ""}">${T("После…", "After…")}</button> · ` : ""}<button class="link" data-amend="${id}" data-project="${k}" title="${T("Добавить правку к идущей задаче", "Add a change to the running task")}">${T("Дополнить", "Amend")}${t.amend_pending ? " (" + esc(t.amend_pending) + T(" ждёт)", " pending)") : ""}</button> `
+    const nses = (t.sessions || []).length;
+    const ses = nses ? `<button class="link" data-sessions="${id}" data-project="${k}" title="${T("Переписка сессий задачи — только чтение", "The task's session transcripts — read only")}">${T("Сессии", "Sessions")} (${nses})</button> ` : "";
+    // сессии и ревьюер — своей строкой: в одной строке с действиями узкая колонка наезжала на клетки доски
+    const looks = ses || rev ? `<div class="acts-row">${ses}${rev}</div>` : "";
+    const cancel = isClosed(t) ? looks
+      : looks + `<div class="acts-row">${t.asks_paths ? `<button class="link" data-allow="${id}" data-project="${k}" title="${T("Задаче нужен защищённый путь", "The task needs a protected path")}${t.wants_paths && t.wants_paths.length ? ": " + esc(t.wants_paths.join(", ")) : ""}">${T("Разрешить пути…", "Allow paths…")}</button> · ` : ""}${["new", "planning", "plan_check", "plan_review", "approved", "discussing", "needs_human"].includes(t.state) ? `<button class="link" data-after="${id}" data-project="${k}" title="${T("Начать задачу после другой", "Start the task after another one")}${t.depends_on && t.depends_on.length ? T(". Сейчас ждёт: ", ". Now waits for: ") + esc(t.depends_on.join(", ")) : ""}">${T("После…", "After…")}</button> · ` : ""}<button class="link" data-amend="${id}" data-project="${k}" title="${T("Добавить правку к идущей задаче", "Add a change to the running task")}">${T("Дополнить", "Amend")}${t.amend_pending ? " (" + esc(t.amend_pending) + T(" ждёт)", " pending)") : ""}</button> `
       + `<button class="link danger" data-cancel="${id}" data-project="${k}" title="${T("Остановить сессии задачи и закрыть её PR", "Stop the task's sessions and close its PR")}"${dis(p.key, t.id)}>${T("Снять", "Cancel")}</button></div>`;
     html += `<div class="meta"><div class="num">${pr}${rounds ? ", " + rounds : ""}</div><div class="line2 num"${cyclesTotal(t) ? ` data-tip="${T("Всего циклов", "Total cycles")}: ${num(cyclesTotal(t))}. ${esc(cyclesTitle(t))}"` : ""}>${t.tokens ? tokens(t.tokens) + T(" токенов", " tokens") + (t.cost ? " · " + money(t.cost) : "") : "—"}</div>${cancel}</div>`;
     return html;
@@ -992,6 +1091,8 @@ document.addEventListener("click", (e) => {
   if (cn) return cancelTask(cn.dataset.project, cn.dataset.cancel);
   const aft = e.target.closest("[data-after]");
   if (aft) return afterTask(aft.dataset.project, aft.dataset.after);
+  const vs = e.target.closest("[data-sessions]");
+  if (vs) return openSessions(vs.dataset.project, vs.dataset.sessions);
   const amd = e.target.closest("[data-amend]");
   if (amd) return amendTask(amd.dataset.project, amd.dataset.amend);
   const al = e.target.closest("[data-allow]");

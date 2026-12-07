@@ -465,6 +465,22 @@ def start_server(provider, port: int, wake: threading.Event, service: bool = Fal
             if url.path == "/api/state":
                 return self._json(200, {"version": aiflow.VERSION, "lang": aiflow.lang(), "service": service, "now": aiflow.iso(),
                                         "projects": [project_state(k, st) for k, st in stores().items()]})
+            if url.path == "/api/transcript":
+                # переписка сессии задачи для чтения; с токеном панели: в ней код и вывод команд
+                if self.headers.get("X-Aiflow-Token") != token:
+                    return self._json(403, {"error": "forbidden"})
+                q = {k: v[-1] for k, v in parse_qs(url.query).items()}
+                st = stores().get(q.get("project") or "")
+                t = st.task(q.get("id") or "") if st else None
+                entry = next((e for lst in ((t or {}).get("sessions") or {}).values() for e in lst
+                              if isinstance(e, dict) and e.get("id") and e.get("id") == q.get("sid")), None)
+                if not entry:
+                    return self._json(404, {"error": L("нет такой сессии у задачи", "the task has no such session")})
+                import aiflow_usage
+                messages, total = aiflow_usage.transcript_messages(entry.get("session_id"))
+                return self._json(200, {"id": entry["id"], "name": entry.get("name") or "", "model": entry.get("model"),
+                                        "started_at": entry.get("started_at"), "messages": messages, "total": total,
+                                        "found": bool(aiflow_usage.transcript_path(entry.get("session_id")))})
             if url.path == "/api/settings":
                 q = parse_qs(url.query)
                 st = stores().get((q.get("project") or [""])[0])

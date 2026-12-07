@@ -3,7 +3,9 @@ from __future__ import annotations
 
 import contextlib
 import io
+import os
 import socket
+import subprocess
 import sys
 import time
 import unittest
@@ -347,6 +349,15 @@ class Serve(ProjectCase):
         self.patch("live", state="cancelled")
         self.tick()
         self.assertEqual(aiflow_serve.entries(self.store, "live"), {})
+
+    @unittest.skipIf(os.name == "nt", "зомби бывают только в POSIX")
+    def test_an_exited_child_is_not_alive(self):
+        proc = subprocess.Popen([sys.executable, "-c", "pass"])
+        deadline = time.time() + 10
+        while aiflow.pid_alive(proc.pid) and time.time() < deadline:
+            time.sleep(0.05)
+        self.assertFalse(aiflow.pid_alive(proc.pid))  # без waitpid зомби считался живым всегда
+        proc.wait()
 
     def test_the_command_after_the_separator_keeps_its_own_options(self):
         seen = {}

@@ -374,6 +374,56 @@ def transcript_path(session_id: str | None) -> str | None:
     return max(found, key=lambda p: os.path.getmtime(p)) if found else None
 
 
+MESSAGE_CHARS = 20_000  # длиннее — обрезается: задание задачи бывает огромным, а панель показывает переписку
+
+
+def tool_line(name: str, args: dict) -> str:
+    """Вызов инструмента одной строкой: имя и самое говорящее из аргументов."""
+    for key in ("description", "command", "file_path", "path", "pattern", "url", "query", "prompt"):
+        v = args.get(key)
+        if isinstance(v, str) and v.strip():
+            if key in ("file_path", "path"):
+                v = re.split(r"[\\/]", v.rstrip("\\/"))[-1]
+            return f"{name}: " + " ".join(v.split())[:160]
+    return name
+
+
+def transcript_messages(session_id: str | None, limit: int = 400) -> tuple[list[dict], int]:
+    """Переписка сессии Claude для чтения: сообщения человека и очереди, ответы модели, вызовы инструментов
+    одной строкой. Размышления и вывод инструментов не показываются. → (последние limit сообщений, всего)."""
+    path = transcript_path(session_id)
+    if not path:
+        return [], 0
+    out: list[dict] = []
+    try:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            for line in f:
+                try:
+                    obj = json.loads(line)
+                except ValueError:
+                    continue
+                kind, msg = obj.get("type"), obj.get("message") or {}
+                if kind not in ("user", "assistant") or obj.get("isMeta") or not isinstance(msg, dict):
+                    continue
+                at = obj.get("timestamp")
+                content = msg.get("content")
+                parts = [{"type": "text", "text": content}] if isinstance(content, str) else content or []
+                for part in parts:
+                    if not isinstance(part, dict):
+                        continue
+                    if part.get("type") == "text" and str(part.get("text") or "").strip():
+                        text = str(part["text"]).strip()
+                        cut = len(text) > MESSAGE_CHARS
+                        out.append({"who": "user" if kind == "user" else "assistant", "at": at,
+                                    "text": text[:MESSAGE_CHARS] + ("\n…" if cut else "")})
+                    elif part.get("type") == "tool_use" and kind == "assistant":
+                        args = part.get("input") if isinstance(part.get("input"), dict) else {}
+                        out.append({"who": "tool", "at": at, "text": tool_line(str(part.get("name") or "?"), args)})
+    except OSError:
+        return [], 0
+    return out[-limit:], len(out)
+
+
 def reviewer_runs(store: "Store", tid: str) -> list[dict]:
     data = read_json(store.runs / tid / "reviewer.json", {}) or {}
     return [x for x in data.get("runs") or [] if isinstance(x, dict)]

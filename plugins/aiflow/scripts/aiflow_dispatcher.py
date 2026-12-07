@@ -282,12 +282,7 @@ class Dispatcher:
         # чего именно она ждёт — в её последнем сообщении: без него в панели только «сессия ждёт ответа»
         said = last_words(e.get("session_id") or (self.sess(e) or {}).get("sessionId"))
         t["waits"] = {"sid": e["id"], "text": said}
-        if PATH_ASK_RE.search(said):
-            # пути из её слов: `…` с косой чертой; пусто — панель всё равно предложит кнопку
-            asked = [re.sub(r"^(\./)+", "", m) for m in re.findall(r"[`\"']([^`\"'\s]+/[^`\"'\s]*)[`\"']", said)]
-            asked = [p for p in asked if p and not p.endswith("/")]  # папку целиком не предлагаем: только файлы
-            t["path_request"] = sorted(set((t.get("path_request") or []) + asked))
-            t["path_asked"] = True
+        self.note_path_ask(t, said)
         self.emit(t, "needs_input", L(f"{t['id']}: {who} ждёт вас в своей сессии ({w})",
                                       f"{t['id']}: {who} needs you in its session ({w})")
                   + (f": {short_reason(said, 200)}" if said else ""), key=f"blocked:{e['id']}:{asked_for or 'ответ'}")
@@ -1545,9 +1540,26 @@ class Dispatcher:
             t.pop("plan_questions", None)
         return qs
 
+    def note_path_ask(self, t: dict, said: str) -> None:
+        """Сессия просит разрешить защищённый путь: запомнить, панель покажет кнопку «Разрешить пути…».
+        Пути — из команды `aiflow allow-path <задача> <путь>` и из `…` с косой чертой; пусто — кнопка всё равно будет."""
+        if not said or not PATH_ASK_RE.search(said) or DENIED_RE.search(said):
+            return
+        asked = re.findall(r"allow-path\s+[\w.\-]+\s+[`\"']?([^`\"'\s]+)", said)
+        quoted = [re.sub(r"^(\./)+", "", m) for m in re.findall(r"[`\"']([^`\"'\s]+/[^`\"'\s]*)[`\"']", said)]
+        asked += [p for p in quoted if p and not p.endswith("/")]  # папку целиком без ** не предлагаем: только файлы
+        asked = [p for p in asked if p and "allow-path" not in p]
+        t["path_request"] = sorted(set((t.get("path_request") or []) + asked))
+        t["path_asked"] = True
+
     def announce_plan(self, t: dict, text: str, key: str) -> None:
         """Сказать пользователю «план готов». Если в плане ещё нет его дополнения, не говорим: одобрять пока
         нечего, план вот-вот изменится. Скажем, когда планировщик отчитается уже с дополнением (adv_plan_review)."""
+        # Так было: план менял .github/, планировщик попросил разрешение в последнем сообщении и отчитался
+        # plan_ready. Просьбу искали только у сессии, которая ждёт ответа, и кнопки «Разрешить пути…» не было.
+        e = self.cur(t, "planner")
+        if e:
+            self.note_path_ask(t, last_words(e.get("session_id") or (self.sess(e) or {}).get("sessionId"), 2000))
         waits = unplanned_amendments(t)
         if waits:
             t["plan_owed"] = True
@@ -1692,14 +1704,15 @@ class Dispatcher:
             if rep.get("status") == "started":
                 self.early_pr(t, rep)  # исполнитель задачи без плана открыл черновой PR и работает дальше
                 return
-            if rep.get("status") in ("done", "ready_for_review") and t.get("pr") and not is_interactive(t):
-                # Так было: PR задачи смержили, пока она снова была у исполнителя (после разрешения путей).
-                # ready_for_review отклонялся («PR не открыт»), done у задачи с PR не разбирался вовсе, ход
-                # считался законченным без отчёта, и исполнителя будили снова — шесть раз подряд.
+            if rep.get("status") in ("done", "approved", "ready_for_review") and t.get("pr") and not is_interactive(t):
+                # Так было: исполнитель сам прогнал aiflow review, ревью одобрило и смержило PR (отчёт approved),
+                # а задача оставалась «в реализации». approved и done у задачи с PR не разбирались, ready_for_review
+                # отклонялся («PR не открыт»), ход считался законченным без отчёта, и исполнителя будили снова —
+                # шесть раз подряд.
                 if self.pr_gone(t):
                     return
-                if rep.get("status") == "done":
-                    rep = {**rep, "status": "ready_for_review"}  # у задачи открытый PR: done значит «готово к ревью»
+                if rep.get("status") in ("done", "approved"):
+                    rep = {**rep, "status": "ready_for_review"}  # PR ещё открыт: дальше обычное ревью очереди
             if rep.get("status") == "done" and (not t.get("pr") or is_interactive(t)):
                 if rep.get("pr") and is_interactive(t):
                     t["pr"] = int(rep["pr"])  # интерактивная сессия оставила PR пользователю: без ревью и мержа

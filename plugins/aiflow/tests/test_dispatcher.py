@@ -190,6 +190,14 @@ class ReportChecks(ProjectCase):
         self.tick()
         self.assertEqual(self.state("a"), "merged")
 
+    def test_approved_review_that_merged_the_pr_finishes_the_task(self):
+        # исполнитель сам прогнал aiflow review: ревью одобрило PR, смержило его и записало отчёт approved
+        self.implementing()
+        self.gh.prs[7]["state"] = "MERGED"
+        self.report("a", "worker", "approved", 7)
+        self.tick()
+        self.assertEqual(self.state("a"), "merged")
+
     def test_ready_after_the_pr_was_merged_finishes_the_task(self):
         self.implementing()
         self.gh.prs[7]["state"] = "MERGED"
@@ -2419,6 +2427,21 @@ class BlockedSessionSaysWhy(ProjectCase):
         self.tick()
         row = aiflow.build_state(self.store, self.claude.agents())["tasks"][0]
         self.assertEqual((row["asks_paths"], row["wants_paths"]), (True, [".github/workflows/ci.yml"]))
+
+    def test_plan_that_asks_for_a_protected_path_shows_the_allow_button(self):
+        # так было: план менял .github/, планировщик попросил разрешение последним сообщением и отчитался plan_ready —
+        # сессия не ждала ответа, просьбу не заметили, и кнопки «Разрешить пути…» в панели не было
+        said = ("До ревью нужно ещё одно действие от вас: разрешить задаче менять .github/. Разрешение может дать "
+                "только человек, иначе ревью заблокирует PR:\naiflow allow-path a .github/**")
+        with mock.patch.object(aiflow_dispatcher, "last_words", return_value=said):
+            self.to_plan_review("a", 7)
+        row = aiflow.build_state(self.store, self.claude.agents())["tasks"][0]
+        self.assertEqual(row["state"], "plan_review")
+        self.assertEqual((row["asks_paths"], row["wants_paths"]), (True, [".github/**"]))
+        with mock.patch.object(aiflow, "queue_or_apply"):
+            aiflow.allow_paths(self.store, "a", [".github/**"])
+        row = aiflow.build_state(self.store, self.claude.agents())["tasks"][0]
+        self.assertEqual((row["asks_paths"], row["wants_paths"]), (False, []))
 
     def test_action_denied_by_claude_code_is_not_a_path_request(self):
         # так было: путь уже разрешён, а запись файла запретил классификатор автоматического режима Claude Code;
