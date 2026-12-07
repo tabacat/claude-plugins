@@ -1,3 +1,6 @@
+using Aiflow.Server.Api;
+using Aiflow.Server.Audit;
+using Aiflow.Server.Auth;
 using Aiflow.Server.Data;
 using Aiflow.Server.Options;
 using Microsoft.AspNetCore.DataProtection;
@@ -10,6 +13,9 @@ var builder = WebApplication.CreateBuilder(args);
 var aiflow = builder.Configuration.GetSection(AiflowOptions.SectionName).Get<AiflowOptions>() ?? new AiflowOptions();
 AiflowOptions.ValidatePublicOrigin(aiflow.PublicOrigin);
 var proxies = ProxyList.Parse(aiflow.KnownProxies);
+
+var oidc = builder.Configuration.GetSection(OidcOptions.SectionName).Get<OidcOptions>() ?? new OidcOptions();
+var oidcClientSecret = oidc.ValidateAndReadSecret();
 
 var dataDir = Path.GetFullPath(
     string.IsNullOrWhiteSpace(aiflow.DataDir) ? Path.Combine(builder.Environment.ContentRootPath, "data") : aiflow.DataDir);
@@ -39,6 +45,8 @@ builder.Services.AddDataProtection()
 
 builder.Services.AddDbContext<AiflowDbContext>(o => o.UseSqlite(connectionString));
 builder.Services.AddHealthChecks().AddDbContextCheck<AiflowDbContext>();
+builder.Services.AddScoped<AuditLog>();
+builder.Services.AddAiflowAuth(oidc, oidcClientSecret);
 
 var app = builder.Build();
 
@@ -60,8 +68,22 @@ using (var scope = app.Services.CreateScope())
     scope.ServiceProvider.GetRequiredService<AiflowDbContext>().Database.Migrate();
 }
 
+// Forwarded headers first: the Secure cookies and the audit IP rely on the scheme and address from nginx.
 app.UseForwardedHeaders();
+app.UseAuthentication();
+app.UseAuthorization();
+
 app.MapHealthChecks("/healthz");
+
+// User API: cookie session of an allowed user; antiforgery on every state-changing request.
+var api = app.MapGroup("/api")
+    .RequireAuthorization(AuthSetup.UserPolicy)
+    .AddEndpointFilter<AntiforgeryFilter>();
+api.MapSessionEndpoints();
+api.MapAuditEndpoints();
+api.Map("/{**path}", () => ApiError.Result(StatusCodes.Status404NotFound, "not_found", "Unknown API path."));
+
+app.MapPages();
 
 app.Run();
 

@@ -50,6 +50,33 @@ public sealed class StartupTests : IDisposable
         Assert.False(db.Database.HasPendingModelChanges());
     }
 
+    [Theory]
+    [InlineData("Oidc:Authority", "", "Oidc:Authority")]
+    [InlineData("Oidc:Authority", "http://auth.test", "Oidc:Authority")]
+    [InlineData("Oidc:ClientId", "", "Oidc:ClientId")]
+    [InlineData("Oidc:ClientSecretFile", "", "Oidc:ClientSecretFile")]
+    [InlineData("Oidc:ClientSecretFile", "/no/such/dir/secret", "Oidc:ClientSecretFile")]
+    [InlineData("Oidc:AllowedGroups", " , ", "Oidc:AllowedGroups")]
+    public void Start_fails_without_valid_oidc_settings(string key, string value, string expected)
+    {
+        using var factory = new AiflowFactory(new Dictionary<string, string> { [key] = value });
+
+        var error = Assert.ThrowsAny<Exception>(() => factory.CreateClient());
+
+        Assert.Contains(expected, error.ToString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Start_fails_with_empty_secret_file()
+    {
+        using var factory = new AiflowFactory();
+        File.WriteAllText(factory.SecretPath, " \n");
+
+        var error = Assert.ThrowsAny<Exception>(() => factory.CreateClient());
+
+        Assert.Contains("is empty", error.ToString(), StringComparison.Ordinal);
+    }
+
     private static List<string> Query(SqliteConnection connection, string sql)
     {
         using var command = connection.CreateCommand();
