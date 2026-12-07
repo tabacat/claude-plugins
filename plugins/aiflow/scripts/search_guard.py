@@ -40,7 +40,7 @@ MARK = "explore failed"
 HEREDOC = re.compile(r"<<-?\s*(['\"]?)(\w+)\1.*?^\s*\2\s*$", re.S | re.M)
 OPERATORS = {";", "&&", "||", "&", "(", ")", "|", "|&"}
 ASSIGNMENT = re.compile(r"^\w+=")
-# расширение файла — короткое и строчными буквами. `src/Shizuka.Api` — каталог проекта .NET, а не файл
+# расширение файла — короткое и строчными буквами. `src/Acme.Api` — каталог проекта .NET, а не файл
 FILE_NAME = re.compile(r"[^/\\]\.[a-z0-9]{1,5}$")
 # где искать можно: логи и временные папки — не код проекта
 SCRATCH = re.compile(r"JOB_DIR|TEMP|TMP|/tmp\b|\\tmp\b|\.log$|\.aiflow\b", re.I)

@@ -22,20 +22,20 @@ class WhatIsRefused(unittest.TestCase):
 
     def test_symbol_over_a_directory_or_the_tree_is_refused(self):
         for command in (
-            r"git grep -n 'class EntryLink\b' -- src/Shizuka.Data/Entities",
-            r"git grep -n 'class SourceChallengeException\|class UpstreamException' -- src/Shizuka.Contracts",
-            "git grep -n IImageShrinker -- src/Shizuka.Contracts",
-            "git grep -n IAboutService -- src/Shizuka.Api",               # каталог с точкой в имени — не файл
+            r"git grep -n 'class EntryLink\b' -- src/Acme.Data/Entities",
+            r"git grep -n 'class SourceChallengeException\|class UpstreamException' -- src/Acme.Contracts",
+            "git grep -n IImageShrinker -- src/Acme.Contracts",
+            "git grep -n IAboutService -- src/Acme.Api",               # каталог с точкой в имени — не файл
             "git grep -n IImageShrinker",                                  # без путей — весь репозиторий
-            "git grep -n 'Task<SourceResponse>' -- src/Shizuka.Sources.Abstractions",
+            "git grep -n 'Task<SourceResponse>' -- src/Acme.Sources.Abstractions",
             r"git grep -ln 'ExtensionTypes\.' -- tests",
-            "grep -n 'SourceImageDto(' -r src/Shizuka.Contracts",
+            "grep -n 'SourceImageDto(' -r src/Acme.Contracts",
             r"grep -rn 'syncChapters\|getBrowseItem' hooks/",
             r"grep -rn 'export function \(isVisible\|visible\|seesEntry\|hiddenFrom\)' .",
             "grep -rn 'function BrowseCard' browse",
             "cd frontend; grep -rn changeLanguage --include=*.ts --include=*.tsx ..",
             "rg -n useArcsPanel frontend/app/src",
-            f"cd {WT} && git -C . grep -n berserkCh1En -- frontend/packages/api-client/src/mocks",
+            f"cd {WT} && git -C . grep -n sampleCh1En -- frontend/packages/api-client/src/mocks",
             "sed -n 1,20p a.cs; git grep -n 'class Forged' -- tests | head -3",   # вторая команда строки
         ):
             with self.subTest(command):
@@ -44,7 +44,7 @@ class WhatIsRefused(unittest.TestCase):
     def test_literal_strings_are_searched_as_before(self):
         # правила проекта разрешают git grep для строки: сообщения, маршрута, ключа настройки
         for command in (
-            r"""git grep -n '"/api/v1\|\$"/api/v1\|"api/v1/' -- 'src/Shizuka.Services.*' | head -5""",
+            r"""git grep -n '"/api/v1\|\$"/api/v1\|"api/v1/' -- 'src/Acme.Services.*' | head -5""",
             r"""grep -rn "name: 'Основное'\|'Основное…'" --include=*.tsx ..""",
             r"git grep -n 'Релизы\|Основное\|Изменить' -- docs/screens",
             r"grep -rn 'entry/:id' handlers/",
@@ -56,14 +56,14 @@ class WhatIsRefused(unittest.TestCase):
 
     def test_named_files_logs_and_filters_are_not_a_tree_search(self):
         for command in (
-            r"git grep -n 'ExtensionTypes\.' -- tests/Shizuka.Services.Sources.Tests/ExtensionIndexTests.cs | head -5",
-            "git grep -n GetBrowseImage -- src/Shizuka.Api/Controllers/BrowseController.cs src/Shizuka.Api/Program.cs",
-            "grep -n MarkingShrinker tests/Shizuka.Api.Tests/Fakes.cs",            # не рекурсивный
-            "sed -n 100,140p src/Shizuka.Services.Sources/SourceBrowser.cs",
-            "cat src/Shizuka.Data/Entities/EntryLink.cs",
+            r"git grep -n 'ExtensionTypes\.' -- tests/Acme.Services.Sources.Tests/ExtensionIndexTests.cs | head -5",
+            "git grep -n GetBrowseImage -- src/Acme.Api/Controllers/BrowseController.cs src/Acme.Api/Program.cs",
+            "grep -n MarkingShrinker tests/Acme.Api.Tests/Fakes.cs",            # не рекурсивный
+            "sed -n 100,140p src/Acme.Services.Sources/SourceBrowser.cs",
+            "cat src/Acme.Data/Entities/EntryLink.cs",
             "dotnet build 2>&1 | grep -n EntryLink",                               # фильтр вывода
             'grep -rn EntryLink "$CLAUDE_JOB_DIR/tmp"',
-            "grep -rn EntryLink /tmp/shizuka-check",
+            "grep -rn EntryLink /tmp/acme-check",
             "git log --oneline -5; git status --short",
             "git grep -n IImageShrinker -- src  # explore failed: the subagent returned nothing",
         ):
@@ -88,9 +88,9 @@ class WhatIsRefused(unittest.TestCase):
 
     def test_grep_tool_is_judged_the_same_way(self):
         deny = search_guard.offending
-        self.assertIsNotNone(deny("Grep", {"pattern": "berserkCh1En", "path": f"{WT}/frontend/packages"}))
+        self.assertIsNotNone(deny("Grep", {"pattern": "sampleCh1En", "path": f"{WT}/frontend/packages"}))
         self.assertIsNotNone(deny("Grep", {"pattern": r"MarkingShrinker\(|new MarkingShrinker"}))
-        self.assertIsNone(deny("Grep", {"pattern": "berserkCh1En", "path": f"{WT}/frontend/app/src/mocks/data.ts"}))
+        self.assertIsNone(deny("Grep", {"pattern": "sampleCh1En", "path": f"{WT}/frontend/app/src/mocks/data.ts"}))
         self.assertIsNone(deny("Grep", {"pattern": "takes the whole series", "path": f"{WT}/frontend"}))
         self.assertIsNone(deny("Read", {"file_path": "a.cs"}))
 
@@ -179,7 +179,7 @@ class Tests(unittest.TestCase):
 
     def test_direct_runners_are_found(self):
         for command in (
-            'timeout 15m dotnet test tests/CaptchaSolver.Service.Tests -c Release --no-build --filter "A"',
+            'timeout 15m dotnet test tests/Billing.Service.Tests -c Release --no-build --filter "A"',
             "cd .claude/worktrees/a && dotnet test", "dotnet.exe test", "pytest -k slow", "python -m pytest tests",
             "uv run pytest", "npm test", "CI=1 pnpm test", "npm run test:unit", "npx vitest run a.test.ts",
             "go test ./...", "cargo test", "./gradlew test", "timeout -k 5s 10m jest",

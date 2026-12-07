@@ -2018,7 +2018,7 @@ class Coordinator(ProjectCase):
         self.assertEqual(len(self.claude.launched), 1)
 
     def test_plain_or_old_sessions_are_replaced(self):
-        self.session("plain", "shizuka")  # обычный Claude, где набрали /aiflow:resume
+        self.session("plain", "webshop")  # обычный Claude, где набрали /aiflow:resume
         self.session("old", "aiflow")     # координатор прежних правил
         self.session("busy", "aiflow", state="working")
         self.session("far", "aiflow", cwd=str(self.tmp / "other-project"))
@@ -2063,7 +2063,7 @@ class Coordinator(ProjectCase):
 
     def test_tab_is_named_after_the_project(self):
         import aiflow_ui
-        self.assertEqual(aiflow_ui.session_title({"id": "shizuka"}, "abc"), "shizuka")
+        self.assertEqual(aiflow_ui.session_title({"id": "webshop"}, "abc"), "webshop")
 
 
 class Misc(ProjectCase):
@@ -3503,7 +3503,7 @@ class FailedBuildLog(unittest.TestCase):
     def test_failed_tests_are_named_shortly(self):
         log = self.gh(self.LOG).failed_log(7)
         self.assertEqual(aiflow.failed_tests(log), "тест RateLimitTests.Login_is_limited (ShouldAssertException)")
-        timeout = ("  Failed Shizuka.Services.Graph.Tests.CycleTests.Two_calls_close_a_cycle [38 s]\n  Error Message:\n"
+        timeout = ("  Failed Acme.Services.Graph.Tests.CycleTests.Two_calls_close_a_cycle [38 s]\n  Error Message:\n"
                    "   System.TimeoutException : Condition was not met in time.")
         self.assertEqual(aiflow.failed_tests(timeout), "тест CycleTests.Two_calls_close_a_cycle (TimeoutException)")
         many = "FAILED tests/test_a.py::test_one - AssertionError\nFAILED tests/test_a.py::test_two\n FAIL  src/x.test.ts > x"
@@ -3650,7 +3650,7 @@ class WorktreeSetup(ProjectCase):
 
     def test_command_waits_until_git_has_checked_out_the_worktree(self):
         # так было: подготовка стартовала через секунду после запуска сессии, папка уже была, а файлов ещё нет —
-        # dotnet restore не нашёл Shizuka.slnx
+        # dotnet restore не нашёл Acme.slnx
         repo = self.tmp / "checkout-repo"
         repo.mkdir()
         git = lambda *a, cwd=repo: subprocess.run(["git", *a], cwd=cwd, capture_output=True, check=True)  # noqa: E731

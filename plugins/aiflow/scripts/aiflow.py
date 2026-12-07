@@ -1421,7 +1421,7 @@ SETUP_CHECKOUT_WAIT = 5 * 60  # секунд ждать, пока git вылож
 
 def wait_for_checkout(path: Path) -> bool:
     """Ждать, пока git выложит файлы в новую рабочую копию. Папку claude --worktree создаёт сразу, а файлы
-    появляются потом: так было — подготовка стартовала через секунду и dotnet restore не нашёл Shizuka.slnx.
+    появляются потом: так было — подготовка стартовала через секунду и dotnet restore не нашёл Acme.slnx.
     Готово, когда у копии есть индекс: git worktree add пишет его в конце выкладки. False — не дождались."""
     deadline = time.monotonic() + SETUP_CHECKOUT_WAIT
     while True:

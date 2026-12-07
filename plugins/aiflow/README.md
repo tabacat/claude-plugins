@@ -364,7 +364,7 @@ and gets its result (title, PR, summary). For example, a README update after a f
 
 ```bash
 aiflow after readme-update tag-colors           # after a task of this project
-aiflow after reader-covers common-packages/static-covers   # after a task of another project
+aiflow after app-icons shared-lib/icon-set   # after a task of another project
 aiflow after readme-update tag-colors --remove  # remove the link
 ```
 
@@ -380,7 +380,7 @@ There is one service for all projects (`aiflow projects`), and the planner knows
 folder name and the “About the project” line from the panel settings. If work is needed in another
 repository, it queues a task there itself (`aiflow enqueue --project <name> --then <own task>`) and
 plans its own part; the worker starts after the publication. By hand the same way:
-`aiflow enqueue --project common-packages` from any project of the service.
+`aiflow enqueue --project shared-lib` from any project of the service.
 
 ## In the Claude chat
 
