@@ -2,7 +2,41 @@
 
 Server for aiflow nodes: ASP.NET Core (.NET 10) minimal API with SQLite storage.
 Done so far: settings, database schema, `GET /healthz`, Docker image and CI (S1); user sign-in through OIDC,
-group policy, antiforgery and the audit log (S2).
+group policy, antiforgery and the audit log (S2); node authentication (S3).
+
+## Node protocol v1
+
+The contract lives in the plugin repository (`plugins/aiflow/protocol/` of `claude-plugins`) and is vendored
+into [`vendor/aiflow-plugin/`](vendor/aiflow-plugin) from a plugin tag; `VERSION` records the tag and commit:
+
+```
+scripts/fetch-plugin.sh v0.2.196
+```
+
+Commit the result. Tests validate every vendored example and every server response against the schemas.
+
+Every node request carries `X-Aiflow-Protocol: 1`; without it, or with another version, the server answers
+`426 {"error":"unsupported_protocol","supported":[1]}`. Errors are `{"error","message"}`.
+
+| Endpoint | Auth | Answers |
+| --- | --- | --- |
+| `POST /node/v1/challenge` `{"node_id"}` | none | `200 {"challenge","expires_at"}`: 32 random bytes, valid 60 s, one use, only for this `node_id` |
+| `POST /node/v1/enroll` `{"public_key","name","plugin_version","challenge","signature"}` | signature, `purpose=enroll` | `202 {"node_id","status":"pending"}` (also for a repeat), `409 {"status":"approved"}`, `403 {"status":"revoked"}`, `429 too_many_pending` (20 pending) |
+| `POST /node/v1/token` `{"node_id","challenge","signature"}` | signature, `purpose=token` | `200 {"token","expires_at"}` (1 hour), `403 {"status":"pending"\|"revoked"}`, `401 unknown_node` |
+| `GET /node/v1/ping` | `Authorization: Bearer <token>` | `204`: lets a node check its token |
+
+- The key is ECDSA P-256 (SPKI PEM). `node_id` is base64url (no padding) of SHA-256 over the SPKI DER.
+- The signature is `openssl dgst -sha256 -sign` (DER, base64url) over
+  `aiflow-node-v1\n<purpose>\n<Aiflow:PublicOrigin>\n<node_id>\n<challenge>` (no trailing newline).
+  Without `Aiflow__PublicOrigin` the three endpoints answer `503 not_configured`.
+- All other `/node/v1/*` endpoints use the `NodeBearer` scheme only: cookies are ignored; an unknown,
+  expired or revoked token gets `401 {"error":"invalid_token"}` with `WWW-Authenticate: Bearer`.
+  The server stores only SHA-256 of tokens; revoking a node deletes all its tokens at once.
+- Rate limits (fixed window of one minute, `429 rate_limited` with `Retry-After`): per client IP —
+  challenge 30, enroll 10, token 20; per `node_id` — challenge 6, enroll 3, token 6. Bodies are capped at 16 KB.
+- A background service deletes expired tokens and pending requests older than 24 hours every 5 minutes.
+- Audit actions: `node.enroll`, `node.enroll_expired`, `node.approve`, `node.revoke`, `node.auth_failed`,
+  `node.rate_limited` (once per limit and window).
 
 ## Build and test
 

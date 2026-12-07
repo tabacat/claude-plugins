@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "challenge request",
+  "description": "POST /node/v1/challenge. Asks for a one-use challenge (valid 60 s) for the node.",
+  "type": "object",
+  "properties": {
+    "node_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]{43}$",
+      "description": "base64url without '=' of SHA-256 of the public key SPKI DER."
+    }
+  },
+  "required": ["node_id"],
+  "additionalProperties": false
+}

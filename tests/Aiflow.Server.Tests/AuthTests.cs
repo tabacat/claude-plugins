@@ -132,6 +132,7 @@ public sealed class AuthTests : IDisposable
         var client = await _factory.SignInAsync("alice", "aiflow");
         Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/api/session")).StatusCode);
 
+        client.DefaultRequestHeaders.Add("X-Aiflow-Protocol", "1");
         var probe = await client.GetStringAsync("/node/v1/test-probe");
 
         Assert.Equal("anonymous", probe);

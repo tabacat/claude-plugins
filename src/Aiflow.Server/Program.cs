@@ -2,6 +2,7 @@ using Aiflow.Server.Api;
 using Aiflow.Server.Audit;
 using Aiflow.Server.Auth;
 using Aiflow.Server.Data;
+using Aiflow.Server.Nodes;
 using Aiflow.Server.Options;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.HttpOverrides;
@@ -47,6 +48,7 @@ builder.Services.AddDbContext<AiflowDbContext>(o => o.UseSqlite(connectionString
 builder.Services.AddHealthChecks().AddDbContextCheck<AiflowDbContext>();
 builder.Services.AddScoped<AuditLog>();
 builder.Services.AddAiflowAuth(oidc, oidcClientSecret);
+builder.Services.AddNodeAuth();
 
 var app = builder.Build();
 
@@ -70,10 +72,15 @@ using (var scope = app.Services.CreateScope())
 
 // Forwarded headers first: the Secure cookies and the audit IP rely on the scheme and address from nginx.
 app.UseForwardedHeaders();
+// /node/v1/* without a supported X-Aiflow-Protocol header: 426 before authentication.
+app.UseNodeProtocolVersion();
+app.UseRouting();
 app.UseAuthentication();
 app.UseAuthorization();
+app.UseRateLimiter();
 
 app.MapHealthChecks("/healthz");
+app.MapNodeEndpoints();
 
 // User API: cookie session of an allowed user; antiforgery on every state-changing request.
 var api = app.MapGroup("/api")
