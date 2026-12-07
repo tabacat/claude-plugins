@@ -77,21 +77,19 @@ ORCHESTRATOR_NAME = "aiflow"
 # по прежним правилам, заменяется новой при следующем «Дать задачу». Так же заменяется чат прежней версии
 # плагина: Claude Code берёт плагин (агента, навыки) один раз при запуске процесса, и обновление до уже
 # открытого чата не доходит — он неделями принимал задачи по правилам intake, с которыми стартовал.
-ORCHESTRATOR_REV = 3
-
-
-def orchestrator_greeting(name: str) -> str:
-    return L(f"Готов. Напишите, что сделать в проекте {name}, — поставлю задачу в очередь.",
-             f"Ready. Write what to do in the project {name}, and I will queue the task.")
+# 4: правила чата — в системном промпте, сессия стартует без первого хода модели.
+ORCHESTRATOR_REV = 4
 
 
 def orchestrator_prompt(name: str) -> str:
+    """Правила чата «Дать задачу». Идут в системный промпт (--append-system-prompt), а не первым сообщением:
+    первое сообщение — ход модели, и чат был готов только через 6–10 секунд после нажатия. Без сообщения
+    фоновая сессия стартует сразу и ждёт пользователя."""
     return (
         f"You are the task chat of the project {name}. The user opens you to give tasks and does not type "
         "/aiflow:intake: every message of the user is a task for the queue, unless it is a question about the "
         "queue or a reply to your question. Before you queue, run `aiflow status --intake-rules` and obey what it prints "
-        "(these are the rules of /aiflow:intake; the user's message is the task text). "
-        f"Now reply with exactly this one line and end your turn: {orchestrator_greeting(name)}"
+        "(these are the rules of /aiflow:intake; the user's message is the task text)."
     )
 
 
@@ -110,15 +108,22 @@ def open_orchestrator(store: "Store", claude=None) -> tuple[str, bool]:
         track_coordinator(store, mark["session_id"], mine)
         return mine, False
     root = str(store.root).replace("\\", "/").rstrip("/").lower()
+    stale = []
     for sid, s in sessions.items():  # прежние чаты координатора: два чата с одним именем только путают
         old = sid == mine or (s.get("name") == ORCHESTRATOR_NAME
                               and str(s.get("cwd") or "").replace("\\", "/").rstrip("/").lower() in ("", root))
         if old:
             track_coordinator(store, s.get("sessionId"), sid)  # расход прежних чатов не теряется
         if old and s.get("state") not in ("stopped", "working"):
-            claude.stop(sid)
-    sid, out = claude.launch("aiflow:orchestrator", ORCHESTRATOR_NAME, orchestrator_prompt(store.root.name),
-                             mode=store.config().get("permission_mode"))
+            stale.append(sid)
+    # прежние чаты останавливаются одновременно с запуском нового: каждый `claude stop` — почти секунда
+    stops = [threading.Thread(target=claude.stop, args=(x,), daemon=True) for x in stale]
+    for th in stops:
+        th.start()
+    sid, out = claude.launch("aiflow:orchestrator", ORCHESTRATOR_NAME, None,
+                             system=orchestrator_prompt(store.root.name), mode=store.config().get("permission_mode"))
+    for th in stops:
+        th.join(60)
     if not sid:
         raise AiflowError(L("не удалось запустить сессию координатора: ", "could not start the coordinator session: ") + out[-200:])
     session_id = (claude.agents().get(sid) or {}).get("sessionId")

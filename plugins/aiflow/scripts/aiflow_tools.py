@@ -70,10 +70,11 @@ class Claude:
         m = re.search(r"backgrounded\W+([0-9A-Za-z]{6,})", out)
         return m.group(1) if m else None
 
-    def launch(self, agent: str, name: str, prompt: str, *, model=None, effort=None, mode=None,
-               worktree: str | None = None, window: int = 0) -> tuple[str | None, str]:
+    def launch(self, agent: str, name: str, prompt: str | None, *, model=None, effort=None, mode=None,
+               worktree: str | None = None, window: int = 0, system: str | None = None) -> tuple[str | None, str]:
         """window — окно контекста в токенах. Через окружение его не передать: фоновые сессии
-        окружение запускающего процесса не наследуют."""
+        окружение запускающего процесса не наследуют. prompt=None — сессия стартует без хода модели и ждёт
+        пользователя; system дописывается к системному промпту."""
         cmd = [self.bin, "--bg", "--agent", agent, "--name", name, "--settings", SESSION_SETTINGS]
         if window:
             cmd += ["--autocompact", str(window)]
@@ -87,7 +88,10 @@ class Claude:
             cmd += ["--model", model]
         if effort:
             cmd += ["--effort", effort]
-        cmd.append(prompt)
+        if system:
+            cmd += ["--append-system-prompt", system]
+        if prompt is not None:
+            cmd.append(prompt)
         p = run(cmd, cwd=self.root, timeout=180, env=self.env)
         out = (p.stdout or "") + (p.stderr or "")
         return (self._short_id(out) if p.returncode == 0 else None), out.strip()
