@@ -465,6 +465,41 @@ def start_server(provider, port: int, wake: threading.Event, service: bool = Fal
             if url.path == "/api/state":
                 return self._json(200, {"version": aiflow.VERSION, "lang": aiflow.lang(), "service": service, "now": aiflow.iso(),
                                         "projects": [project_state(k, st) for k, st in stores().items()]})
+            if url.path == "/api/daily":
+                # статистика по дням для графиков: один проект или все проекты службы
+                import aiflow_view
+                q = {k: v[-1] for k, v in parse_qs(url.query).items()}
+                try:
+                    days = min(max(int(q.get("days") or 30), 1), 365)
+                except ValueError:
+                    days = 30
+                every = {k: st for k, st in stores().items() if st.initialized}
+                picked = {k: st for k, st in every.items() if not q.get("project") or k == q["project"]}
+                total: dict | None = None
+                unpriced: set[str] = set()
+                for st in picked.values():
+                    try:
+                        d = aiflow_view.build_daily(st, days)
+                    except Exception:  # noqa: BLE001 — один сломанный проект не роняет графики
+                        continue
+                    unpriced.update(d["unpriced"])
+                    if total is None:
+                        total = d
+                        continue
+                    by_date = {r["date"]: r for r in total["rows"]}  # по дате: полночь могла пройти между проектами
+                    for add in d["rows"]:
+                        into = by_date.get(add["date"])
+                        if into is None:
+                            continue
+                        for k in ("created", "finished", "cancelled"):
+                            into[k] += add[k]
+                        for k in ("cost", "tokens"):
+                            for role, v in add[k].items():
+                                into[k][role] = round(into[k][role] + v, 4)
+                if total is None:
+                    total = {"rows": []}
+                return self._json(200, {"days": days, "rows": total["rows"], "unpriced": sorted(unpriced),
+                                        "projects": [{"key": k, "name": st.root.name} for k, st in every.items()]})
             if url.path == "/api/transcript":
                 # переписка сессии задачи для чтения; с токеном панели: в ней код и вывод команд
                 if self.headers.get("X-Aiflow-Token") != token:

@@ -84,6 +84,54 @@ button:disabled:hover { border-color: var(--rule); }
 .wait-item.fail { border-left-color: var(--fail); }
 
 #usage { margin-bottom: 36px; }
+/* вкладки: задачи, расход, статистика, события, настройки */
+.tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--rule); margin: -12px 0 24px; flex-wrap: wrap; }
+.tabs button { background: none; border: 0; border-bottom: 2px solid transparent; border-radius: 0; padding: 8px 12px 7px;
+  color: var(--muted); font-size: 14.5px; }
+.tabs button:hover { color: var(--ink); }
+.tabs button[aria-selected="true"] { color: var(--ink); border-bottom-color: var(--ink); font-weight: 600; }
+.tabs .cnt { display: inline-block; min-width: 18px; padding: 0 5px; margin-left: 4px; border-radius: 9px; background: var(--wait);
+  color: var(--bg); font-size: 12px; font-weight: 600; line-height: 18px; text-align: center; }
+.tabpanel[hidden] { display: none; }
+.tabs .cnt[hidden], #daily .ctip[hidden] { display: none; }
+.empty-tab { color: var(--muted); }
+/* статистика по дням */
+#daily { margin-bottom: 36px; --s1: #257de0; --s2: #f47230; --s3: #00b894; --s4: #f2a600; }
+@media (prefers-color-scheme: dark) { #daily { --s1: #338ced; --s2: #e76624; --s3: #00a888; --s4: #d28e05; } }
+#daily .filters { display: flex; gap: 16px; align-items: center; flex-wrap: wrap; margin-bottom: 16px; font-size: 13px; color: var(--muted); }
+#daily .filters select { font: inherit; font-size: 13px; color: var(--ink); background: var(--surface); border: 1px solid var(--rule);
+  border-radius: 6px; padding: 4px 8px; margin-left: 6px; }
+#daily .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin-bottom: 16px; }
+#daily .tile { background: var(--surface); border: 1px solid var(--rule); border-radius: 8px; padding: 10px 14px; }
+#daily .tile .lbl { color: var(--muted); font-size: 13px; }
+#daily .tile .val { font-size: 24px; font-weight: 600; margin-top: 2px; }
+#daily .tile .sub2 { color: var(--muted); font-size: 12.5px; }
+#daily .charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(420px, 1fr)); gap: 12px; }
+#daily .charts.loading { opacity: .55; }
+#daily figure { position: relative; margin: 0; background: var(--surface); border: 1px solid var(--rule); border-radius: 8px; padding: 12px 14px 8px; }
+#daily figure h3 { font-size: 14px; font-weight: 650; margin: 0 0 6px; }
+#daily .legend { display: flex; gap: 14px; flex-wrap: wrap; font-size: 12.5px; color: var(--muted); margin-bottom: 4px; }
+#daily .legend span::before { content: ""; display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 5px;
+  vertical-align: -1px; background: var(--c); }
+#daily svg { display: block; width: 100%; height: 220px; overflow: visible; }
+#daily svg text { fill: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+#daily svg .grid { stroke: var(--rule); stroke-width: 1; opacity: .6; }
+#daily svg .base { stroke: var(--track); stroke-width: 1; }
+#daily svg .hit { fill: transparent; cursor: default; }
+#daily svg .hit:hover, #daily svg .hit.on { fill: var(--ink); fill-opacity: .05; }
+#daily .ctip { position: absolute; z-index: 5; pointer-events: none; background: var(--bg); border: 1px solid var(--rule); border-radius: 6px;
+  padding: 6px 10px; font-size: 12.5px; box-shadow: 0 2px 8px rgb(0 0 0 / .12); min-width: 150px; }
+#daily .ctip .d { color: var(--muted); margin-bottom: 2px; }
+#daily .ctip .r { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+#daily .ctip .r i { display: inline-block; width: 12px; height: 2px; border-radius: 1px; background: var(--c); }
+#daily .ctip .r b { font-weight: 600; min-width: 52px; text-align: right; font-variant-numeric: tabular-nums; }
+#daily .ctip .r.tot { border-top: 1px solid var(--rule); margin-top: 3px; padding-top: 3px; }
+#daily details.dtable { margin-top: 12px; font-size: 13px; }
+#daily details.dtable summary { cursor: pointer; color: var(--muted); }
+#daily .dtable table { border-collapse: collapse; font-variant-numeric: tabular-nums; margin-top: 6px; }
+#daily .dtable th, #daily .dtable td { padding: 3px 10px; border-bottom: 1px solid var(--rule); text-align: right; white-space: nowrap; }
+#daily .dtable th:first-child, #daily .dtable td:first-child { text-align: left; }
+#daily .note { color: var(--muted); font-size: 13px; max-width: 760px; margin-top: 10px; }
 #stats { margin-bottom: 36px; font-size: 13.5px; }
 #stats .st { max-width: 980px; margin-bottom: 16px; }
 #stats .st h3 { font-size: 14px; font-weight: 650; margin: 0 0 4px; }
@@ -250,13 +298,25 @@ button:disabled:hover { border-color: var(--rule); }
   </div>
 </header>
 
+<nav class="tabs" role="tablist" aria-label="Разделы панели" data-en-aria="Panel sections">
+  <button type="button" role="tab" data-tab="tasks" aria-selected="true"><span data-en="Tasks">Задачи</span><span class="cnt" id="tabwait" hidden></span></button>
+  <button type="button" role="tab" data-tab="usage" aria-selected="false"><span data-en="Usage">Расход</span></button>
+  <button type="button" role="tab" data-tab="stats" aria-selected="false"><span data-en="Statistics">Статистика</span></button>
+  <button type="button" role="tab" data-tab="events" aria-selected="false"><span data-en="Events">События</span></button>
+  <button type="button" role="tab" data-tab="settings" aria-selected="false"><span data-en="Settings">Настройки</span></button>
+</nav>
+
+<div class="tabpanel" data-panel="tasks" role="tabpanel">
 <section id="waiting" hidden>
   <h2 data-en="Waiting for you">Ждут вас</h2>
   <div id="waitlist"></div>
 </section>
 
 <div id="projects"></div>
+</div>
 
+<div class="tabpanel" data-panel="usage" role="tabpanel" hidden>
+<p class="empty-tab" id="usage-empty" hidden data-en="No token usage yet.">Расхода токенов пока нет.</p>
 <section id="usage" hidden>
   <h2 data-en="Token usage">Расход токенов</h2>
   <div class="wrap"><table>
@@ -266,29 +326,46 @@ button:disabled:hover { border-color: var(--rule); }
   <div class="note"><span data-en="Counts the task's sessions and their subagents; the opencode reviewer is not included. “Cycles” is how many times the model got the whole session context and answered (with text or tool calls); for the reviewer these are opencode steps. Tasks finished before version 0.2.124 have no cycles. “Tokens” on the board are input + output + cache write. Cost is an estimate at Anthropic API prices, by model and cache (cache reads cost less than input, cache writes more): on a subscription you do not pay per token. Your own prices: <code>prices</code> in <code>~/.aiflow/config.json</code>.">Учитываются сессии задачи и их сабагенты; ревьюер opencode сюда не входит. «Циклы» — сколько раз модель получила весь контекст сессии и ответила (текстом или вызовами инструментов); у ревьюера это шаги opencode. У задач, законченных до версии 0.2.124, циклов нет. «Токены» на доске — вход + выход + запись в кэш. Цена — оценка по тарифам API Anthropic с учётом модели и кэша (чтение из кэша дешевле входа, запись дороже): на подписке вы платите не за токены. Свои тарифы — <code>prices</code> в <code>~/.aiflow/config.json</code>.</span><span id="unpriced"></span></div>
 </section>
 
+</div>
+
+<div class="tabpanel" data-panel="stats" role="tabpanel" hidden>
+<section id="daily">
+  <div class="filters">
+    <label><span data-en="Period">Период</span><select id="dperiod">
+      <option value="7" data-en="7 days">7 дней</option>
+      <option value="30" selected data-en="30 days">30 дней</option>
+      <option value="90" data-en="90 days">90 дней</option>
+    </select></label>
+    <label><span data-en="Project">Проект</span><select id="dproj"><option value="" data-en="all projects">все проекты</option></select></label>
+  </div>
+  <div class="tiles" id="dtiles"></div>
+  <div class="charts" id="dcharts">
+    <figure id="ch-cost"></figure>
+    <figure id="ch-tokens"></figure>
+    <figure id="ch-tasks"></figure>
+  </div>
+  <details class="dtable"><summary data-en="Table by day">Таблица по дням</summary><div class="wrap" id="dtable"></div></details>
+  <div class="note" id="dnote"></div>
+</section>
 <section id="stats" hidden>
-  <h2 data-en="Last 30 days">Статистика за 30 дней</h2>
+  <h2 data-en="Summary for 30 days">Сводка за 30 дней</h2>
   <div id="statsbody"></div>
   <div class="note" data-en="Tasks created in the last 30 days, not counting questions and discussions. Time in a stage is the median over the tasks that were in it. For another period: <code>aiflow stats --days N</code> in the project folder.">Задачи, созданные за последние 30 дней, без вопросов и обсуждений. Время в стадии — медиана по задачам, которые в ней были. За другой срок — <code>aiflow stats --days N</code> в каталоге проекта.</div>
 </section>
 
+</div>
+
+<div class="tabpanel" data-panel="events" role="tabpanel" hidden>
 <section id="events">
   <h2 data-en="Events">События</h2>
   <ol id="evlist"></ol>
 </section>
 
-<div id="viewer" hidden role="dialog" aria-modal="true" aria-labelledby="vttl">
-  <div class="box">
-    <header>
-      <span class="ttl" id="vttl"></span>
-      <select id="vsel" aria-label="Session"></select>
-      <button id="vclose" data-en="Close">Закрыть</button>
-    </header>
-    <div class="msgs" id="vmsgs"></div>
-  </div>
+
 </div>
 
-<details id="settings">
+<div class="tabpanel" data-panel="settings" role="tabpanel" hidden>
+<details id="settings" open>
   <summary data-en="Settings">Настройки</summary>
   <div class="setting">
     <label for="langsel">Язык интерфейса / Interface language</label>
@@ -343,9 +420,21 @@ button:disabled:hover { border-color: var(--rule); }
   </div>
 </details>
 
+</div>
+
 <footer class="foot" data-en="Pause is per project: running sessions finish their turn, new ones do not start. To add a project, run <code>aiflow up</code> in its folder; to stop the service and this panel, <code>aiflow down</code>. Background Claude sessions keep running then; to stop them, press <code>Ctrl+X</code> in <code>claude agents</code>.">Пауза — у каждого проекта своя: работающие сессии доделают ход, новые не стартуют. Добавить проект — <code>aiflow up</code> в его каталоге; остановить службу и эту панель — <code>aiflow down</code>; фоновые сессии Claude при этом продолжат работать, остановить их — <code>Ctrl+X</code> в <code>claude agents</code>.</footer>
 
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
+<div id="viewer" hidden role="dialog" aria-modal="true" aria-labelledby="vttl">
+  <div class="box">
+    <header>
+      <span class="ttl" id="vttl"></span>
+      <select id="vsel" aria-label="Session"></select>
+      <button id="vclose" data-en="Close">Закрыть</button>
+    </header>
+    <div class="msgs" id="vmsgs"></div>
+  </div>
+</div>
 <div id="tip" role="tooltip" hidden></div>
 
 <script>
@@ -1059,6 +1148,7 @@ function render(s) {
   renderStats();
   renderEvents();
   renderSettingsProjects();
+  renderTabs();
 }
 
 // Ссылки наружу открывает служба, в браузере по умолчанию: панель — окно приложения Edge или Chrome, и ссылка из
@@ -1246,6 +1336,272 @@ $("install").addEventListener("click", async () => {
   $("install").hidden = true;
 });
 
+// ---------- вкладки ----------
+const TABS = ["tasks", "usage", "stats", "events", "settings"];
+let tab = (() => {
+  const h = location.hash.slice(1);
+  if (TABS.includes(h)) return h;
+  try { const s = localStorage.getItem("aiflow.tab"); if (TABS.includes(s)) return s; } catch (e) {}
+  return "tasks";
+})();
+
+function showTab(name, focus) {
+  if (!TABS.includes(name)) return;
+  tab = name;
+  for (const b of document.querySelectorAll(".tabs [data-tab]")) {
+    const on = b.dataset.tab === name;
+    b.setAttribute("aria-selected", on ? "true" : "false");
+    b.tabIndex = on ? 0 : -1;
+    if (on && focus) b.focus();
+  }
+  for (const el of document.querySelectorAll(".tabpanel")) el.hidden = el.dataset.panel !== name;
+  try { localStorage.setItem("aiflow.tab", name); } catch (e) {}
+  if (location.hash.slice(1) !== name) history.replaceState(null, "", "#" + name);
+  if (name === "stats") loadDaily();
+}
+
+document.querySelector(".tabs").addEventListener("click", e => {
+  const b = e.target.closest("[data-tab]");
+  if (b) showTab(b.dataset.tab);
+});
+document.querySelector(".tabs").addEventListener("keydown", e => {
+  const i = TABS.indexOf(tab);
+  const to = e.key === "ArrowRight" ? TABS[(i + 1) % TABS.length] : e.key === "ArrowLeft" ? TABS[(i + TABS.length - 1) % TABS.length]
+    : e.key === "Home" ? TABS[0] : e.key === "End" ? TABS[TABS.length - 1] : null;
+  if (to) { e.preventDefault(); showTab(to, true); }
+});
+window.addEventListener("hashchange", () => showTab(location.hash.slice(1)));
+
+// после каждой отрисовки: счётчик «ждут вас» на вкладке задач и пустые вкладки
+function renderTabs() {
+  const waiting = (last ? last.projects : []).reduce((sum, p) => sum + (p.tasks || []).filter(t => t.needs).length, 0);
+  $("tabwait").hidden = !waiting;
+  $("tabwait").textContent = waiting;
+  $("tabwait").title = T(`Ждут вас: ${waiting}`, `Waiting for you: ${waiting}`);
+  $("usage-empty").hidden = !$("usage").hidden;
+  const keys = (last ? last.projects : []).map(p => p.key).join(",");
+  if (keys !== daily.keys) { daily.keys = keys; fillProjects(); }
+  if (tab === "stats") loadDaily();  // раз в минуту: графики живут вместе с доской
+}
+
+// ---------- статистика по дням ----------
+const daily = { data: null, at: 0, keys: "", busy: false };
+const ROLES = [["planner", "--s1", () => T("Планировщик", "Planner")], ["worker", "--s2", () => T("Исполнитель", "Worker")],
+  ["reviewer", "--s3", () => T("Ревьюер", "Reviewer")], ["coordinator", "--s4", () => T("Координатор", "Coordinator")]];
+const TASK_SERIES = [["created", "--s1", () => T("Поставлено", "Given")], ["finished", "--s2", () => T("Закончено", "Finished")],
+  ["cancelled", "--s3", () => T("Снято", "Cancelled")]];
+
+function fillProjects() {
+  const sel = $("dproj"), keep = sel.value;
+  const all = `<option value="">${esc(T("все проекты", "all projects"))}</option>`;
+  sel.innerHTML = all + (last ? last.projects : []).map(p => `<option value="${esc(p.key)}">${esc(p.name)}</option>`).join("");
+  sel.value = [...sel.options].some(o => o.value === keep) ? keep : "";
+}
+
+async function loadDaily(force) {
+  if (daily.busy || (!force && daily.data && Date.now() - daily.at < 60000)) return render2();
+  daily.busy = true;
+  $("dcharts").classList.add("loading");  // прежние графики видны, пока грузятся новые
+  try {
+    const q = `days=${encodeURIComponent($("dperiod").value)}&project=${encodeURIComponent($("dproj").value)}`;
+    const r = await fetch("/api/daily?" + q, { cache: "no-store" });
+    if (!r.ok) throw new Error(r.status);
+    daily.data = await r.json();
+    daily.at = Date.now();
+  } catch (e) {
+    $("dnote").textContent = T("Не удалось получить статистику: ", "Could not get the statistics: ") + e.message;
+  } finally {
+    daily.busy = false;
+    $("dcharts").classList.remove("loading");
+  }
+  render2();
+
+  function render2() {
+    if (daily.data && tab === "stats") renderDaily(daily.data);
+  }
+}
+$("dperiod").addEventListener("change", () => loadDaily(true));
+$("dproj").addEventListener("change", () => loadDaily(true));
+let resizeTimer = null;
+window.addEventListener("resize", () => {
+  clearTimeout(resizeTimer);
+  resizeTimer = setTimeout(() => { if (tab === "stats" && daily.data) renderDaily(daily.data); }, 150);
+});
+
+const sumOf = o => Object.values(o || {}).reduce((a, b) => a + b, 0);
+function dayLabel(d, long) {
+  const dt = new Date(d + "T12:00:00");
+  return dt.toLocaleDateString(LOC(), long ? { weekday: "short", day: "numeric", month: "long" } : { day: "numeric", month: "short" });
+}
+function compact(n) {
+  const a = Math.abs(n);
+  return a >= 1e9 ? +(n / 1e9).toFixed(1) + "B" : a >= 1e6 ? +(n / 1e6).toFixed(1) + "M" : a >= 1e4 ? +(n / 1e3).toFixed(0) + "K"
+    : a >= 1e3 ? +(n / 1e3).toFixed(1) + "K" : String(+n.toFixed(2));
+}
+function usd(v) { return v >= 1000 ? "$" + compact(v) : v >= 100 ? "$" + v.toFixed(0) : "$" + v.toFixed(2); }
+
+function renderDaily(d) {
+  const rows = d.rows || [];
+  const cost = rows.reduce((s, r) => s + sumOf(r.cost), 0);
+  const toks = rows.reduce((s, r) => s + sumOf(r.tokens), 0);
+  const made = rows.reduce((s, r) => s + r.created, 0), done = rows.reduce((s, r) => s + r.finished, 0);
+  const gone = rows.reduce((s, r) => s + r.cancelled, 0);
+  const active = rows.filter(r => sumOf(r.cost) > 0).length;
+  const tile = (lbl, val, sub) => `<div class="tile"><div class="lbl">${esc(lbl)}</div><div class="val">${esc(val)}</div>${sub ? `<div class="sub2">${esc(sub)}</div>` : ""}</div>`;
+  setHTML($("dtiles"), [
+    tile(T(`Цена за ${rows.length} дн.`, `Cost over ${rows.length} days`), usd(cost),
+      active ? T(`в среднем ${usd(cost / active)} в рабочий день`, `${usd(cost / active)} per working day on average`) : ""),
+    tile(T("Токенов", "Tokens"), compact(toks), T("вход + выход + запись в кэш", "input + output + cache write")),
+    tile(T("Задач поставлено", "Tasks given"), String(made), ""),
+    tile(T("Закончено", "Finished"), String(done), gone ? T(`ещё снято: ${gone}`, `cancelled: ${gone}`) : ""),
+  ].join(""));
+  barChart($("ch-cost"), { title: T("Цена по дням, $", "Cost by day, $"), rows, series: ROLES, get: (r, k) => r.cost[k] || 0,
+    stacked: true, fmt: usd, axis: v => "$" + compact(v), total: true });
+  barChart($("ch-tokens"), { title: T("Токены по дням", "Tokens by day"), rows, series: ROLES, get: (r, k) => r.tokens[k] || 0,
+    stacked: true, fmt: compact, axis: compact, total: true });
+  barChart($("ch-tasks"), { title: T("Задачи по дням", "Tasks by day"), rows, series: TASK_SERIES, get: (r, k) => r[k] || 0,
+    stacked: false, fmt: v => String(v), axis: v => String(v), integer: true });
+  // таблица: те же числа без наведения
+  const head = [T("День", "Day"), ...TASK_SERIES.map(s => s[2]()), ...ROLES.map(s => s[2]() + ", $"), T("Цена, $", "Cost, $"), T("Токены", "Tokens")];
+  setHTML($("dtable"), `<table><thead><tr>${head.map(h => `<th>${esc(h)}</th>`).join("")}</tr></thead><tbody>`
+    + rows.slice().reverse().map(r => `<tr><td>${esc(dayLabel(r.date, true))}</td>${TASK_SERIES.map(s => `<td>${r[s[0]]}</td>`).join("")}`
+      + ROLES.map(s => `<td>${(r.cost[s[0]] || 0).toFixed(2)}</td>`).join("")
+      + `<td><b>${sumOf(r.cost).toFixed(2)}</b></td><td>${num(sumOf(r.tokens))}</td></tr>`).join("") + `</tbody></table>`);
+  $("dnote").textContent = T("Цена — оценка по тарифам API Anthropic для сессий Claude и цена от самого opencode для ревьюера; на подписке вы платите не за токены. "
+    + "Дни — по местному времени. Задачи без вопросов и обсуждений; «закончено» — смержено или выполнено.",
+    "Cost is an estimate at Anthropic API prices for Claude sessions and opencode's own price for the reviewer; on a subscription you do not pay per token. "
+    + "Days are in local time. Tasks without questions and discussions; “finished” is merged or done.")
+    + (d.unpriced && d.unpriced.length ? T(" Без цены: ", " No price for: ") + d.unpriced.join(", ") + "." : "");
+}
+
+// Столбчатый график на SVG: по дню — столбик (stacked) или группа столбиков. Подсказка на наведении по всему дню.
+function barChart(fig, o) {
+  const NS = "http://www.w3.org/2000/svg";
+  fig.textContent = "";
+  const h3 = document.createElement("h3");
+  h3.textContent = o.title;
+  fig.appendChild(h3);
+  const legend = document.createElement("div");
+  legend.className = "legend";
+  for (const [, c, name] of o.series) {
+    const s = document.createElement("span");
+    s.style.setProperty("--c", `var(${c})`);
+    s.textContent = name();
+    legend.appendChild(s);
+  }
+  fig.appendChild(legend);
+  const W = Math.max(280, fig.clientWidth - 28), H = 220, L = 46, R = 6, Tp = 8, B = 22;
+  const pw = W - L - R, ph = H - Tp - B, n = Math.max(1, o.rows.length);
+  const totals = o.rows.map(r => o.series.map(s => o.get(r, s[0])));
+  const peak = Math.max(0, ...totals.map(v => o.stacked ? v.reduce((a, b) => a + b, 0) : Math.max(...v)));
+  const ticks = niceTicks(peak, o.integer);
+  const top = ticks[ticks.length - 1] || 1;
+  const y = v => Tp + ph - (v / top) * ph;
+  const svg = document.createElementNS(NS, "svg");
+  svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+  svg.setAttribute("role", "img");
+  svg.setAttribute("aria-label", o.title);
+  const el = (tag, attrs, parent) => {
+    const e = document.createElementNS(NS, tag);
+    for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v);
+    (parent || svg).appendChild(e);
+    return e;
+  };
+  for (const v of ticks) {
+    el("line", { x1: L, x2: W - R, y1: y(v), y2: y(v), class: v === 0 ? "base" : "grid" });
+    const tx = el("text", { x: L - 6, y: y(v) + 3.5, "text-anchor": "end" });
+    tx.textContent = o.axis(v);
+  }
+  const band = pw / n;
+  const every = Math.max(1, Math.ceil(54 / band));  // подпись дня — не теснее 54px
+  o.rows.forEach((r, i) => {
+    const cx = L + band * i + band / 2;
+    if ((n - 1 - i) % every === 0) {
+      const tx = el("text", { x: cx, y: H - 6, "text-anchor": "middle" });
+      tx.textContent = dayLabel(r.date);
+    }
+    const vals = totals[i];
+    if (o.stacked) {
+      const bw = Math.min(24, band * 0.72);
+      let acc = 0;
+      const last = vals.reduce((k, v, j) => v > 0 ? j : k, -1);
+      vals.forEach((v, j) => {
+        if (v <= 0) return;
+        const y1 = y(acc + v), y0 = y(acc);
+        acc += v;
+        const gap = j === last ? 0 : 2;  // 2px поверхности между сегментами
+        const hgt = Math.max(0, y0 - y1 - gap);
+        if (hgt < 0.5) return;
+        bar(cx - bw / 2, y1 + gap, bw, hgt, `var(${o.series[j][1]})`, j === last);
+      });
+    } else {
+      const k = vals.length, inner = band * 0.8, bw = Math.min(14, (inner - 2 * (k - 1)) / k);
+      const gw = bw * k + 2 * (k - 1);
+      vals.forEach((v, j) => {
+        if (v <= 0) return;
+        bar(cx - gw / 2 + j * (bw + 2), y(v), bw, y(0) - y(v), `var(${o.series[j][1]})`, true);
+      });
+    }
+    const hit = el("rect", { x: L + band * i, y: Tp, width: band, height: ph, class: "hit" });
+    hit.addEventListener("pointerenter", () => tip(i, cx));
+    hit.addEventListener("pointerleave", () => { hit.classList.remove("on"); tipEl.hidden = true; });
+    hit.addEventListener("pointerenter", () => hit.classList.add("on"));
+  });
+  fig.appendChild(svg);
+  const tipEl = document.createElement("div");
+  tipEl.className = "ctip";
+  tipEl.hidden = true;
+  fig.appendChild(tipEl);
+
+  // столбик: скруглённый конец данных 4px, у основания прямой угол
+  function bar(x, yTop, w, hgt, fill, round) {
+    const rr = round ? Math.min(4, w / 2, hgt) : 0;
+    const d = `M${x},${yTop + hgt}V${yTop + rr}` + (rr ? `Q${x},${yTop} ${x + rr},${yTop}H${x + w - rr}Q${x + w},${yTop} ${x + w},${yTop + rr}` : `H${x + w}`)
+      + `V${yTop + hgt}Z`;
+    const pth = el("path", { d });
+    pth.style.fill = fill;
+  }
+
+  function tip(i, cx) {
+    const r = o.rows[i], vals = totals[i];
+    tipEl.textContent = "";
+    const head = document.createElement("div");
+    head.className = "d";
+    head.textContent = dayLabel(r.date, true);
+    tipEl.appendChild(head);
+    const row = (val, name, color, cls) => {
+      const d = document.createElement("div");
+      d.className = "r" + (cls ? " " + cls : "");
+      const key = document.createElement("i");
+      if (color) key.style.setProperty("--c", `var(${color})`); else key.style.visibility = "hidden";
+      const b = document.createElement("b");
+      b.textContent = val;
+      const s = document.createElement("span");
+      s.textContent = name;
+      d.append(key, b, s);
+      tipEl.appendChild(d);
+    };
+    o.series.forEach(([, c, name], j) => row(o.fmt(vals[j]), name(), c));
+    if (o.total) row(o.fmt(vals.reduce((a, b) => a + b, 0)), T("всего", "total"), null, "tot");
+    tipEl.hidden = false;
+    const fw = fig.clientWidth, tw = tipEl.offsetWidth;
+    const px = (cx / W) * (fw - 28) + 14;
+    tipEl.style.left = Math.min(Math.max(4, px + 12 + tw > fw ? px - tw - 12 : px + 12), fw - tw - 4) + "px";
+    tipEl.style.top = "44px";
+  }
+}
+
+// круглые деления оси: 0 и 3–5 шагов по 1/2/2.5/5 × 10^k
+function niceTicks(max, integer) {
+  if (!(max > 0)) return [0, integer ? 1 : 1];
+  const raw = max / 4, mag = Math.pow(10, Math.floor(Math.log10(raw)));
+  let step = [1, 2, 2.5, 5, 10].map(m => m * mag).find(s => s >= raw) || 10 * mag;
+  if (integer) step = Math.max(1, Math.ceil(step));
+  const out = [];
+  for (let v = 0; v < max + step * 0.999; v += step) out.push(+v.toFixed(10));
+  return out.length > 1 ? out : [0, step];
+}
+
 async function load() {
   try {
     const r = await fetch("/api/state", { cache: "no-store" });
@@ -1275,6 +1631,7 @@ function openFromLink() {
   const open = h.get("open"), approve = h.get("approve"), retry = h.get("retry");
   if (!open && !approve && !retry) return;
   history.replaceState(null, "", location.pathname);
+  showTab("tasks");  // кнопка уведомления — про задачу: её доска на вкладке задач
   if (open) return act("open_session", proj, open);
   if (h.get("k") !== TOKEN) return toast(T("Кнопка уведомления устарела — действие не выполнено, сделайте его здесь",
     "The notification button is out of date — nothing was done; do it here"));
@@ -1283,6 +1640,7 @@ function openFromLink() {
 load().then(openFromLink, openFromLink);
 window.addEventListener("hashchange", openFromLink);
 setInterval(() => { if (!document.hidden) load(); }, 5000);
+showTab(tab);
 document.addEventListener("visibilitychange", () => { if (!document.hidden) load(); });
 </script>
 </body>

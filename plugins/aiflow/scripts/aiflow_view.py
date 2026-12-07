@@ -15,8 +15,8 @@ from aiflow_core import (
 import aiflow_serve
 from aiflow_store import FileLock, Store
 from aiflow_usage import (
-    CYCLE_ROLES, add_usage, coordinator_state, done_note, price_table, priced, reviewer_runs, task_cycles, task_steps,
-    task_tokens, task_usage,
+    CYCLE_ROLES, add_usage, coordinator_sessions, coordinator_state, done_note, message_usage, price_table, priced,
+    reviewer_runs, session_messages, task_cycles, task_steps, task_tokens, task_usage, usage_cost,
 )
 from aiflow_prompts import waiting_deps
 
@@ -548,6 +548,68 @@ def build_stats(store: Store, days: int = STATS_DAYS, tasks: list[dict] | None =
         "cycles": [{"role": role, "label": label, "tasks": len(cycles[role]), "median": round(median(cycles[role]) or 0)}
                    for role, label in CYCLE_ROLES.items() if cycles.get(role)],
     }
+
+
+DAILY_ROLES = ("planner", "worker", "reviewer", "coordinator")
+
+
+def local_day(at: str | None) -> str | None:
+    """Дата по местному времени машины: «день» на графиках — день человека, а не UTC."""
+    t = parse_iso(at)
+    return t.astimezone().date().isoformat() if t else None
+
+
+def build_daily(store: Store, days: int = 30, tasks: list[dict] | None = None) -> dict:
+    """Статистика по дням за последние days дней: задачи (созданы, закончены, сняты), цена и токены по ролям
+    (планировщик, исполнитель, ревьюер, координатор). Цена — по тарифам API, как в расходе токенов; токены —
+    вход + выход + запись в кэш, как на доске."""
+    today = dt.datetime.now().astimezone().date()
+    first = today - dt.timedelta(days=max(1, days) - 1)
+    dates = [(first + dt.timedelta(days=i)).isoformat() for i in range((today - first).days + 1)]
+    rows = {d: {"date": d, "created": 0, "finished": 0, "cancelled": 0,
+                "cost": dict.fromkeys(DAILY_ROLES, 0.0), "tokens": dict.fromkeys(DAILY_ROLES, 0)} for d in dates}
+    prices = price_table()
+    unpriced: set[str] = set()
+    seen: set[str] = set()  # возобновлённая сессия копирует историю прошлой: сообщение считается один раз
+
+    def spend(role: str, day: str | None, model: str, u: dict, cost: float | None = None) -> None:
+        r = rows.get(day or "")
+        if not r:
+            return
+        if cost is None:
+            cost = usage_cost(model, u, prices)
+            if cost is None:
+                unpriced.add(model)
+                cost = 0.0
+        r["cost"][role] += cost
+        r["tokens"][role] += int(u.get("input") or 0) + int(u.get("output") or 0) + int(u.get("cache_write") or 0)
+
+    for t in tasks if tasks is not None else store.tasks():
+        r = rows.get(local_day(t.get("created_at")) or "")
+        if r and t.get("kind") not in TALK_KINDS:
+            r["created"] += 1
+        end = next((h.get("at") for h in reversed(t.get("history") or []) if h.get("to") in TERMINAL), None)
+        r = rows.get(local_day(end or (t.get("state_at") if t.get("state") in TERMINAL else None)) or "")
+        if r and t.get("state") in TERMINAL and t.get("kind") not in TALK_KINDS:
+            r["cancelled" if t.get("state") == "cancelled" else "finished"] += 1
+        for role, lst in (t.get("sessions") or {}).items():
+            for e in lst or []:
+                for mid, (model, u, at) in session_messages(e.get("session_id")).items():
+                    if mid not in seen:
+                        seen.add(mid)
+                        spend("planner" if role == "planner" else "worker", local_day(at), model, message_usage(u))
+        for run in reviewer_runs(store, t["id"]):
+            # у ревьюера opencode цену считает он сам (0 — бесплатная модель)
+            spend("reviewer", local_day(run.get("at")), str(run.get("model") or "opencode"), run,
+                  float(run.get("cost") or 0))
+    for session_id in coordinator_sessions(store):
+        for mid, (model, u, at) in session_messages(session_id).items():
+            if mid not in seen:
+                seen.add(mid)
+                spend("coordinator", local_day(at), model, message_usage(u))
+    for r in rows.values():
+        r["cost"] = {k: round(v, 4) for k, v in r["cost"].items()}
+    return {"days": len(dates), "rows": [rows[d] for d in dates], "unpriced": sorted(unpriced)}
 
 
 def fmt_hours(h: float | None) -> str:

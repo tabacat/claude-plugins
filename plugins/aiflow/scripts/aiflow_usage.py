@@ -106,6 +106,32 @@ def _file_msgs(path: str) -> dict[str, tuple[str, dict, str | None]]:
     return per_msg
 
 
+def session_messages(session_id: str | None) -> dict[str, tuple[str, dict, str | None]]:
+    """Все сообщения с расходом одной сессии Claude и её сабагентов: {id: (модель, usage, время)}."""
+    if not session_id:
+        return {}
+    base = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude")
+    files = glob.glob(str(base / "projects" / "*" / f"{session_id}.jsonl"))
+    if not files:
+        return {}
+    files += glob.glob(str(base / "projects" / "*" / session_id / "subagents" / "*.jsonl"))
+    out: dict[str, tuple[str, dict, str | None]] = {}
+    for path in files:
+        try:
+            out.update(_file_msgs(path))
+        except OSError:
+            continue
+    return out
+
+
+def message_usage(u: dict) -> dict:
+    """usage сообщения API → наш расход (input, output, cache_read, cache_write, cache_write_1h)."""
+    return {"input": int(u.get("input_tokens") or 0), "output": int(u.get("output_tokens") or 0),
+            "cache_read": int(u.get("cache_read_input_tokens") or 0),
+            "cache_write": int(u.get("cache_creation_input_tokens") or 0),
+            "cache_write_1h": int((u.get("cache_creation") or {}).get("ephemeral_1h_input_tokens") or 0)}
+
+
 def last_words(session_id: str | None, limit: int = 420) -> str:
     """Начало последнего сообщения сессии: на чём она остановилась и чего ждёт. Пусто, если журнала нет."""
     if not session_id:
