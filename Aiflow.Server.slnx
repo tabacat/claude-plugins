@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="src/Aiflow.Server/Aiflow.Server.csproj" />
+  <Project Path="tests/Aiflow.Server.Tests/Aiflow.Server.Tests.csproj" />
+</Solution>

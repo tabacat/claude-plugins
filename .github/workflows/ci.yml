@@ -23,8 +23,7 @@ jobs:
 
       - uses: actions/setup-dotnet@v4
         with:
-          # Если в корне появится global.json, версию SDK лучше брать из него: global-json-file: global.json
-          dotnet-version: '10.0.x'
+          global-json-file: global.json
 
       # Пока в репозитории нет ни одного проекта .NET, собирать нечего: шаги ниже пропускаются, сборка зелёная.
       # Без этого пустой main красный, а на красной базовой ветке aiflow не ревьюит и не мержит PR.
@@ -52,3 +51,12 @@ jobs:
       - name: Test
         if: steps.project.outputs.found == 'true'
         run: dotnet test --no-build --configuration Release --verbosity normal
+
+  docker-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      # Build only: no push, no registry login.
+      - name: Docker build
+        run: docker build .

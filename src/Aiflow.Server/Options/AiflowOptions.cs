@@ -1,0 +1,33 @@
+namespace Aiflow.Server.Options;
+
+public sealed class AiflowOptions
+{
+    public const string SectionName = "Aiflow";
+
+    /// <summary>Public origin, <c>https://host</c> without path or trailing slash.</summary>
+    public string? PublicOrigin { get; set; }
+
+    /// <summary>Comma-separated IPs or CIDRs of trusted reverse proxies.</summary>
+    public string? KnownProxies { get; set; }
+
+    /// <summary>Folder with the SQLite file and the DataProtection keys.</summary>
+    public string? DataDir { get; set; }
+
+    public static void ValidatePublicOrigin(string? origin)
+    {
+        if (string.IsNullOrWhiteSpace(origin))
+        {
+            return;
+        }
+
+        if (!Uri.TryCreate(origin, UriKind.Absolute, out var uri)
+            || (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps)
+            || origin.EndsWith('/')
+            || uri.PathAndQuery != "/"
+            || !string.IsNullOrEmpty(uri.Fragment))
+        {
+            throw new InvalidOperationException(
+                $"Aiflow:PublicOrigin '{origin}' must be an absolute http(s) URI without path or trailing '/'.");
+        }
+    }
+}
