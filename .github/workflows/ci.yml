@@ -1,0 +1,39 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+    # PR без изменённых файлов не собирается: с фильтром paths GitHub не создаёт для него сборку. aiflow открывает
+    # PR плана одним пустым коммитом, и его сборка только занимала бы раннеры у PR, которые ждут ревью.
+    # Не пропускайте задания на черновых PR условием `if`: исполнитель пушит последний коммит и через несколько
+    # секунд снимает черновик, GitHub создаёт две сборки, и при `concurrency` с `cancel-in-progress` сборка
+    # «для черновика» (все задания пропущены) отменяет настоящую. PR остаётся без CI.
+    paths: ['**']
+  push:
+    branches: [main]
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    env:
+      DOTNET_NOLOGO: true
+      DOTNET_CLI_TELEMETRY_OPTOUT: true
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          # Если в корне появится global.json, версию SDK лучше брать из него: global-json-file: global.json
+          dotnet-version: '10.0.x'
+
+      - name: Restore
+        run: dotnet restore
+
+      - name: Format check
+        run: dotnet format --verify-no-changes --no-restore
+
+      - name: Build
+        run: dotnet build --no-restore --configuration Release -warnaserror
+
+      - name: Test
+        run: dotnet test --no-build --configuration Release --verbosity normal
