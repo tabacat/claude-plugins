@@ -1,5 +1,54 @@
 {
   "enabledPlugins": {
     "pyright-lsp@claude-plugins-official": true
+  },
+  "permissions": {
+    "allow": [
+      "Bash(aiflow report:*)",
+      "Bash(aiflow review:*)",
+      "Bash(aiflow reply:*)",
+      "Bash(aiflow status:*)",
+      "Bash(aiflow run --events)",
+      "Bash(aiflow run --events --detach)",
+      "Bash(aiflow up)",
+      "Bash(aiflow projects)",
+      "Bash(aiflow ui --open --detach)",
+      "Bash(aiflow doctor:*)",
+      "Bash(aiflow enqueue:*)",
+      "Bash(aiflow after:*)",
+      "Bash(aiflow cancel:*)",
+      "Bash(aiflow amend:*)",
+      "Bash(aiflow model:*)",
+      "Bash(git status:*)",
+      "Bash(git diff:*)",
+      "Bash(git log:*)",
+      "Bash(git show:*)",
+      "Bash(git fetch:*)",
+      "Bash(git switch:*)",
+      "Bash(git add:*)",
+      "Bash(git commit:*)",
+      "Bash(git rebase:*)",
+      "Bash(git push:*)",
+      "Bash(gh pr create:*)",
+      "Bash(gh pr view:*)",
+      "Bash(gh pr diff:*)",
+      "Bash(gh pr checks:*)",
+      "Bash(gh pr comment:*)",
+      "Bash(gh pr ready:*)",
+      "Bash(gh pr edit:*)",
+      "Bash(gh run view:*)",
+      "Bash(python -X utf8 -m unittest:*)",
+      "Bash(python -m unittest:*)",
+      "Bash(python -m ruff check:*)",
+      "Bash(ruff check:*)"
+    ],
+    "deny": [
+      "Bash(gh pr merge:*)",
+      "Bash(gh pr review:*)",
+      "Bash(gh api:*)",
+      "Bash(aiflow approve:*)",
+      "Bash(aiflow allow-path:*)",
+      "Read(~/.config/ai-review/**)"
+    ]
   }
 }
