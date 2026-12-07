@@ -1658,9 +1658,14 @@ function openFromLink() {
 }
 load().then(openFromLink, openFromLink);
 window.addEventListener("hashchange", openFromLink);
-setInterval(() => { if (!document.hidden) load(); }, 5000);
+// Обновляемся и в фоне, только реже. Так было: в фоне панель не обновлялась совсем, а браузер в Windows считает
+// скрытым и окно, которое просто перекрыто другим, — панель за окном терминала стояла, пока на неё не переключишься.
+let lastLoad = 0;
+const loadStamped = () => { lastLoad = Date.now(); return load(); };
+setInterval(() => { if (!document.hidden || Date.now() - lastLoad >= 15000) loadStamped(); }, 5000);
 showTab(tab);
-document.addEventListener("visibilitychange", () => { if (!document.hidden) load(); });
+document.addEventListener("visibilitychange", () => { if (!document.hidden) loadStamped(); });
+window.addEventListener("focus", () => { if (Date.now() - lastLoad > 1000) loadStamped(); });
 </script>
 </body>
 </html>

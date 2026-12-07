@@ -134,6 +134,18 @@ def plan_check_activity(t: dict, store: "Store | None" = None) -> str:
     return L("план ждёт ревьюера, одобрение — после ревью", "the plan waits for the reviewer, approval after the review")
 
 
+def reviewer_session(store: "Store", tid: str) -> dict | None:
+    """Сессия ревьюера opencode, которую открывает ссылка «Ревьюер»: {session, dir}. Пока ревью идёт — текущая
+    (из phase.json): в reviewer.json прогон попадает, только когда закончится. Так было: шло ревью кода, а ссылка
+    открывала прошлую сессию — ревью плана."""
+    ph = read_json(store.runs / tid / "phase.json", {}) or {}
+    if ph.get("session") and owner_alive(ph):
+        wt = store.root / ".claude" / "worktrees" / tid  # ревьюер работает в рабочей копии задачи
+        return {"session": ph["session"], "dir": str(wt if wt.is_dir() else store.root)}
+    run = next((r for r in reversed(reviewer_runs(store, tid)) if r.get("session")), None)
+    return {"session": run["session"], "dir": run.get("dir")} if run else None
+
+
 def phase_progress(ph: dict) -> list[str]:
     """Что ревьюер сейчас делает, сколько шагов и токенов — части строки активности."""
     more = [str(ph["doing"])] if ph.get("doing") else []
@@ -344,7 +356,7 @@ def build_state(store: Store, sessions: dict[str, dict] | None = None, repo_url:
             "serve": aiflow_serve.view(store, t["id"]) if st not in TERMINAL else [],
             "ci": t.get("ci") if st in ("ready", "in_review") else None,
             "models": {f: t[f] for f in MODEL_FIELDS if t.get(f)},
-            "reviewer_session": next((r.get("session") for r in reversed(reviewer_runs(store, t["id"])) if r.get("session")), None),
+            "reviewer_session": (reviewer_session(store, t["id"]) or {}).get("session"),
             "depends_on": t.get("depends_on") or [], "state_at": t.get("state_at"),
             "split_of": t.get("split_of"), "split_into": t.get("split_into") or [],
             "created_at": t.get("created_at"), "updated_at": task_updated_at(t),

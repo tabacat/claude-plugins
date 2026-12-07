@@ -664,7 +664,8 @@ def start_server(provider, port: int, wake: threading.Event, service: bool = Fal
                                             "command": f"claude attach {sid}"})
                 elif action == "open_reviewer" and tid:
                     t = store.task(tid)
-                    run = next((r for r in reversed(aiflow.reviewer_runs(store, tid)) if r.get("session")), None) if t else None
+                    import aiflow_view
+                    run = aiflow_view.reviewer_session(store, tid) if t else None
                     if not run:
                         return self._json(400, {"error": L("у задачи ещё нет сессии ревьюера",
                                                            "the task has no reviewer session yet")})
