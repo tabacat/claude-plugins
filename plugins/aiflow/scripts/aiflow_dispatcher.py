@@ -282,12 +282,7 @@ class Dispatcher:
         # чего именно она ждёт — в её последнем сообщении: без него в панели только «сессия ждёт ответа»
         said = last_words(e.get("session_id") or (self.sess(e) or {}).get("sessionId"))
         t["waits"] = {"sid": e["id"], "text": said}
-        if PATH_ASK_RE.search(said):
-            # пути из её слов: `…` с косой чертой; пусто — панель всё равно предложит кнопку
-            asked = [re.sub(r"^(\./)+", "", m) for m in re.findall(r"[`\"']([^`\"'\s]+/[^`\"'\s]*)[`\"']", said)]
-            asked = [p for p in asked if p and not p.endswith("/")]  # папку целиком не предлагаем: только файлы
-            t["path_request"] = sorted(set((t.get("path_request") or []) + asked))
-            t["path_asked"] = True
+        self.note_path_ask(t, said)
         self.emit(t, "needs_input", L(f"{t['id']}: {who} ждёт вас в своей сессии ({w})",
                                       f"{t['id']}: {who} needs you in its session ({w})")
                   + (f": {short_reason(said, 200)}" if said else ""), key=f"blocked:{e['id']}:{asked_for or 'ответ'}")
@@ -1545,9 +1540,26 @@ class Dispatcher:
             t.pop("plan_questions", None)
         return qs
 
+    def note_path_ask(self, t: dict, said: str) -> None:
+        """Сессия просит разрешить защищённый путь: запомнить, панель покажет кнопку «Разрешить пути…».
+        Пути — из команды `aiflow allow-path <задача> <путь>` и из `…` с косой чертой; пусто — кнопка всё равно будет."""
+        if not said or not PATH_ASK_RE.search(said) or DENIED_RE.search(said):
+            return
+        asked = re.findall(r"allow-path\s+[\w.\-]+\s+[`\"']?([^`\"'\s]+)", said)
+        quoted = [re.sub(r"^(\./)+", "", m) for m in re.findall(r"[`\"']([^`\"'\s]+/[^`\"'\s]*)[`\"']", said)]
+        asked += [p for p in quoted if p and not p.endswith("/")]  # папку целиком без ** не предлагаем: только файлы
+        asked = [p for p in asked if p and "allow-path" not in p]
+        t["path_request"] = sorted(set((t.get("path_request") or []) + asked))
+        t["path_asked"] = True
+
     def announce_plan(self, t: dict, text: str, key: str) -> None:
         """Сказать пользователю «план готов». Если в плане ещё нет его дополнения, не говорим: одобрять пока
         нечего, план вот-вот изменится. Скажем, когда планировщик отчитается уже с дополнением (adv_plan_review)."""
+        # Так было: план менял .github/, планировщик попросил разрешение в последнем сообщении и отчитался
+        # plan_ready. Просьбу искали только у сессии, которая ждёт ответа, и кнопки «Разрешить пути…» не было.
+        e = self.cur(t, "planner")
+        if e:
+            self.note_path_ask(t, last_words(e.get("session_id") or (self.sess(e) or {}).get("sessionId"), 2000))
         waits = unplanned_amendments(t)
         if waits:
             t["plan_owed"] = True
