@@ -335,6 +335,14 @@ f.srcdoc = __APP__;
 </script></body></html>"""
 
 
+def panel_csp(nonce: str, worker: bool = True) -> str:
+    """CSP панели: та же, что ставит aiflow-server, плюс worker-src 'self' для service worker локальной панели
+    (worker-src иначе берётся из script-src, а nonce к адресу воркера не подходит)."""
+    return "; ".join(["default-src 'self'", f"script-src 'nonce-{nonce}'"] + (["worker-src 'self'"] if worker else [])
+                     + ["style-src 'self' 'unsafe-inline'", "img-src 'self' data:", "connect-src 'self'",
+                        "manifest-src 'self'", "object-src 'none'", "base-uri 'none'", "frame-ancestors 'none'"])
+
+
 def open_url(url: str) -> bool:
     """Ссылка из панели — в браузере по умолчанию. Панель открыта окном приложения Edge или Chrome, и ссылка
     из него открылась бы в том же браузере. Так было: браузер по умолчанию Firefox, а PR открывались в Edge.
@@ -395,9 +403,11 @@ def start_server(provider, port: int, wake: threading.Event, service: bool = Fal
         def log_message(self, *a):  # тишина в stdout монитора
             pass
 
-        def _send(self, code: int, body: bytes, ctype: str) -> None:
+        def _send(self, code: int, body: bytes, ctype: str, headers: dict | None = None) -> None:
             self.send_response(code)
             self.send_header("Content-Type", ctype)
+            for name, value in (headers or {}).items():
+                self.send_header(name, value)
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Cache-Control", "no-store")
             self.send_header("X-Content-Type-Options", "nosniff")
@@ -408,6 +418,19 @@ def start_server(provider, port: int, wake: threading.Event, service: bool = Fal
         def _json(self, code: int, data) -> None:
             self._send(code, json.dumps(data, ensure_ascii=False).encode("utf-8"), "application/json; charset=utf-8")
 
+        def _page(self) -> None:
+            """Панель в режиме local под той же CSP, что у aiflow-server: нарушения видны каждый день, а не только
+            на сервере. Nonce — новый на каждый ответ; без него заголовок не ставится, и страница всё равно работает."""
+            try:
+                nonce = secrets.token_urlsafe(16)
+            except Exception:
+                nonce = ""
+            html = (PAGE.read_text(encoding="utf-8").replace("__AIFLOW_TOKEN__", token)
+                    .replace("__AIFLOW_LANG__", aiflow.lang()).replace("__AIFLOW_MODE__", "local")
+                    .replace("__AIFLOW_NONCE__", nonce))
+            headers = {"Content-Security-Policy": panel_csp(nonce)} if nonce else None
+            return self._send(200, html.encode("utf-8"), "text/html; charset=utf-8", headers)
+
         def _host_ok(self) -> bool:
             host = (self.headers.get("Host") or "").split(":")[0]
             return host in ("127.0.0.1", "localhost")
@@ -416,9 +439,7 @@ def start_server(provider, port: int, wake: threading.Event, service: bool = Fal
             if not self._host_ok():
                 return self._send(403, b"forbidden", "text/plain")
             if self.path in ("/", "/index.html"):
-                html = PAGE.read_text(encoding="utf-8").replace("__AIFLOW_TOKEN__", token)
-                html = html.replace("__AIFLOW_LANG__", aiflow.lang())
-                return self._send(200, html.encode("utf-8"), "text/html; charset=utf-8")
+                return self._page()
             url = urlsplit(self.path)
             if url.path in ("/manifest.webmanifest", "/sw.js", "/offline.html", "/icon-192.png", "/icon-512.png"):
                 # панель как устанавливаемое приложение (PWA)

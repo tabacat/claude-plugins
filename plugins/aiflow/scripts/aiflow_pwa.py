@@ -9,9 +9,11 @@ import functools
 import json
 import math
 import struct
+import sys
 import zlib
+from pathlib import Path
 
-from aiflow_core import L, lang
+from aiflow_core import lang
 
 # description и lang — по языку интерфейса, в manifest_json()
 MANIFEST = {
@@ -90,10 +92,39 @@ OFFLINE_PAGE = """<!doctype html>
 """
 
 
-def manifest_json() -> bytes:
-    m = dict(MANIFEST, lang=lang(), description=L("Очередь задач Claude Code: что ждёт вас и что идёт само",
-                                                   "Claude Code task queue: what waits for you and what runs by itself"))
+DESCRIPTION = {"ru": "Очередь задач Claude Code: что ждёт вас и что идёт само",
+               "en": "Claude Code task queue: what waits for you and what runs by itself"}
+_ui_lang = lang  # параметр manifest_json(lang=…) закрывает имя функции
+
+# Файлы для aiflow-server: он раздаёт панель сам и берёт их из релиза плагина. Источник — генератор ниже,
+# файлы в web/ — его вывод (тест сверяет их побайтно). Перегенерировать:
+#   python -X utf8 plugins/aiflow/scripts/aiflow_pwa.py --write-web
+WEB_DIR = Path(__file__).resolve().parent.parent / "web"
+
+
+def manifest_json(lang: str | None = None) -> bytes:
+    """Манифест на языке lang ("ru"/"en"); без него — на языке интерфейса службы."""
+    lg = lang if lang in DESCRIPTION else _ui_lang()
+    if lg not in DESCRIPTION:
+        lg = "en"
+    m = dict(MANIFEST, lang=lg, description=DESCRIPTION[lg])
     return json.dumps(m, ensure_ascii=False).encode("utf-8")
+
+
+def web_assets() -> dict[str, bytes]:
+    """Значки и манифесты на обоих языках — то, что служба отдаёт сама, для раздачи с aiflow-server."""
+    return {"icon-192.png": icon_png(192), "icon-512.png": icon_png(512),
+            "manifest.ru.webmanifest": manifest_json("ru"), "manifest.en.webmanifest": manifest_json("en")}
+
+
+def write_web_assets(directory: Path | str = WEB_DIR) -> list[Path]:
+    out = Path(directory)
+    out.mkdir(parents=True, exist_ok=True)
+    written = []
+    for name, data in web_assets().items():
+        (out / name).write_bytes(data)
+        written.append(out / name)
+    return written
 
 
 def offline_page() -> str:
@@ -142,3 +173,10 @@ def icon_png(size: int) -> bytes:
                 out[i + 3] = int(255 * a)
             i += 4
     return _png(size, bytes(out))
+
+
+if __name__ == "__main__":
+    if sys.argv[1:] != ["--write-web"]:
+        sys.exit("usage: python -X utf8 plugins/aiflow/scripts/aiflow_pwa.py --write-web")
+    for path in write_web_assets():
+        print(path)
