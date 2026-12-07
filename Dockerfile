@@ -6,6 +6,8 @@ COPY src/Aiflow.Server/Aiflow.Server.csproj src/Aiflow.Server/
 RUN dotnet restore src/Aiflow.Server/Aiflow.Server.csproj
 
 COPY src/ src/
+COPY vendor/aiflow-plugin/ui.html vendor/aiflow-plugin/ui.html
+COPY vendor/aiflow-plugin/web/ vendor/aiflow-plugin/web/
 RUN dotnet publish src/Aiflow.Server/Aiflow.Server.csproj -c Release --no-restore -o /app
 
 # The chiseled image has no shell: create /data here and copy it with the app user (UID 1654) as the owner,

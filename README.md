@@ -16,6 +16,21 @@ scripts/fetch-plugin.sh v0.2.196
 
 Commit the result. Tests validate every vendored example and every server response against the schemas.
 
+The same tag provides the panel: `ui.html` (from `plugins/aiflow/scripts/`) and the PWA files `web/icon-192.png`,
+`web/icon-512.png`, `web/manifest.{ru,en}.webmanifest`. They are embedded into the server; never edit them by hand.
+`scripts/fetch-plugin.sh --check` (CI job `vendor-check`) fails unless `VERSION` is a `vX.Y.Z` tag, the tag resolves
+to the recorded commit and the vendored files equal the tag.
+
+## Panel
+
+`GET /` serves `ui.html` in `server` mode to a signed-in user of the allowed group (others: OIDC redirect or `403`).
+The server replaces `__AIFLOW_MODE__`, `__AIFLOW_TOKEN__` (antiforgery request token), `__AIFLOW_LANG__`
+(`Aiflow__Lang`) and `__AIFLOW_NONCE__` (16 random bytes per request, base64) and sends a strict
+`Content-Security-Policy` with the same nonce (`script-src 'nonce-…'`, `frame-ancestors 'none'`). The start fails
+if `ui.html` lacks one of the placeholders. `/manifest.webmanifest` (language of `Aiflow__Lang`), `/icon-192.png` and
+`/icon-512.png` are anonymous. Every response carries `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`
+and `X-Frame-Options: DENY`. There is no service worker: `/sw.js` is `404`.
+
 Every node request carries `X-Aiflow-Protocol: 1`; without it, or with another version, the server answers
 `426 {"error":"unsupported_protocol","supported":[1]}`. Errors are `{"error","message"}`.
 
@@ -86,7 +101,7 @@ dotnet test
 | `Aiflow__PublicOrigin` | none | Public origin, `https://host` without path and trailing `/`. Validated at start when set. |
 | `Aiflow__KnownProxies` | empty | Comma-separated IPs or CIDRs of reverse proxies whose `X-Forwarded-For` / `X-Forwarded-Proto` are trusted. Empty: only loopback is trusted. An invalid entry stops the start. |
 | `Aiflow__DataDir` | `/data` in the image, `./data` otherwise | Folder with the SQLite file `aiflow.db` and the DataProtection keys in `keys/`. |
-| `Aiflow__Lang` | `en` | Panel language, returned as `lang` by `GET /api/state`; never taken from a node. |
+| `Aiflow__Lang` | `en` | Panel language (`ru` or `en`; another value stops the start): the page, the manifest and `lang` of `GET /api/state`; never taken from a node. |
 | `ConnectionStrings__Aiflow` | `Data Source=<DataDir>/aiflow.db` | Overrides the database connection string. |
 | `Oidc__Authority` | none, **required** | OIDC issuer URL (Authelia), absolute `https://` URI. |
 | `Oidc__ClientId` | none, **required** | OIDC client id. |
@@ -173,7 +188,8 @@ not on a plain `http://` local run.
 | `GET /api/session` | `{"user": "<preferred_username>", "name": "<name or null>", "token": "<antiforgery token>"}`. The panel calls it at load and sends `token` as `X-Aiflow-Token` on every `POST`. |
 | `POST /api/logout` | `200 {}`; ends the session. |
 | `GET /api/audit?before=<id>&limit=<n>` | `{"entries": [{"id", "at", "actor", "ip", "action", "details"}], "next": <id or null>}`. Newest first; `before` is an exclusive entry-id cursor; `limit` defaults to 50 and is clamped to 1..200; pass `next` as `before` for the next page. Invalid values: `400`. |
-
+| `GET /api/nodes` | `{"nodes": [{"id", "fingerprint", "name", "status", "created_at", "approved_at", "approved_by", "last_seen", "online", "plugin_version"}]}`; `fingerprint` = first 20 characters of `id` in groups of 4. Order: pending, approved, revoked, then name. Expired pending requests are not listed. |
+| `POST /api/nodes/{id}/approve` · `/revoke` · `/rename` `{"name"}` | `200` with the node. `404 not_found` (unknown or expired); `409 conflict` (approve: not pending; revoke: already revoked); rename: name trimmed, 1–64 characters, no control characters, else `400 bad_request`. A revoked node's tokens are deleted at once. Audit: `node.approve`, `node.revoke` (`{node_id, name}`), `node.rename` (`{node_id, from, to}`) with the user and IP. |
 | `GET /api/state` | `{"version", "lang", "service": true, "now", "projects": [...]}`: the projects of every approved node with a snapshot, `key` = `<node_id>/<project_key>`, each with `node: {"id", "name", "online", "last_seen", "plugin_version", "snapshot_at"}`; `online` = seen within 90 s. An offline node keeps its last snapshot. |
 | `POST /api/action` `{"project": "<node_id>/<key>", "action", "id", "value", "later"}` | Only the actions `tick, pause, resume, retry, approve, undo, cancel, amend, after, set_description, set_explorer, set_reviewer_model, enqueue, get_settings`; others: `400 local_only`. `enqueue` needs `value.title` and `value.text`. Unknown node or project: `404 unknown_project`. Waits up to 15 s for the node: `200` with the node's data, `400 {"error": "<node error>"}`, or `202 {"queued": true, "command": "<id>"}`. Body ≤ 64 KB. |
 | `GET /api/commands/{id}` | `{"id", "status", "project", "action", "task", "created_at", "expires_at", "delivered_at", "issued_by", "result"}`; `result` is `{"ok", "data", "error"}` or `null`. |

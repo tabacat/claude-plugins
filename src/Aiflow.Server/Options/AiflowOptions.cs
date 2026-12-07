@@ -18,6 +18,19 @@ public sealed class AiflowOptions
     /// <summary>Language of the panel, reported as <c>lang</c> by <c>GET /api/state</c>; never taken from a node.</summary>
     public string Lang { get; set; } = DefaultLang;
 
+    /// <summary>The configured language, or the default when blank.</summary>
+    public static string EffectiveLang(string? lang) => string.IsNullOrWhiteSpace(lang) ? DefaultLang : lang;
+
+    /// <summary>Accepts <c>ru</c> and <c>en</c> (a blank value means the default).</summary>
+    public static void ValidateLang(string? lang)
+    {
+        var effective = EffectiveLang(lang);
+        if (effective is not ("ru" or "en"))
+        {
+            throw new InvalidOperationException($"Aiflow:Lang '{lang}' must be 'ru' or 'en'.");
+        }
+    }
+
     public static void ValidatePublicOrigin(string? origin)
     {
         if (string.IsNullOrWhiteSpace(origin))

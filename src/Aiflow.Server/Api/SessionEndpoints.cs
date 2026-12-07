@@ -34,13 +34,5 @@ public static class SessionEndpoints
         return api;
     }
 
-    /// <summary>The server panel until the panel task replaces it.</summary>
-    public static IEndpointRouteBuilder MapPages(this IEndpointRouteBuilder app)
-    {
-        app.MapGet("/", () => Results.Text("aiflow-server", "text/plain; charset=utf-8"))
-            .RequireAuthorization(AuthSetup.UserPolicy);
-        return app;
-    }
-
     public sealed record SessionDto(string User, string? Name, string Token);
 }

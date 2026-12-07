@@ -52,6 +52,15 @@ jobs:
         if: steps.project.outputs.found == 'true'
         run: dotnet test --no-build --configuration Release --verbosity normal
 
+  # The vendored plugin files must be a tag of the plugin repository, byte for byte.
+  vendor-check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Check vendor/aiflow-plugin
+        run: bash scripts/fetch-plugin.sh --check
+
   docker-build:
     runs-on: ubuntu-latest
     steps:

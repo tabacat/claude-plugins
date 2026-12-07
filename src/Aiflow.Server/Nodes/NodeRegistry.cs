@@ -139,7 +139,21 @@ public sealed class NodeRegistry(AiflowDbContext db, TimeProvider time)
         return match.NodeId;
     }
 
-    public async Task<bool> ApproveAsync(string nodeId, string actor, CancellationToken ct = default)
+    /// <summary>Pending, approved and revoked nodes for the panel; expired pending requests are left out.</summary>
+    public async Task<List<Node>> ListAsync(CancellationToken ct = default)
+    {
+        var cutoff = Now - PendingLifetime;
+        var nodes = await db.Nodes.AsNoTracking()
+            .Where(n => n.Status != Pending || n.CreatedAt > cutoff)
+            .ToListAsync(ct);
+        return nodes
+            .OrderBy(n => n.Status switch { Pending => 0, Approved => 1, _ => 2 })
+            .ThenBy(n => n.Name, StringComparer.Ordinal)
+            .ThenBy(n => n.Id, StringComparer.Ordinal)
+            .ToList();
+    }
+
+    public async Task<bool> ApproveAsync(string nodeId, string actor, string? ip = null, CancellationToken ct = default)
     {
         var node = await db.Nodes.FirstOrDefaultAsync(n => n.Id == nodeId, ct);
         if (node is not { Status: Pending })
@@ -150,13 +164,29 @@ public sealed class NodeRegistry(AiflowDbContext db, TimeProvider time)
         node.Status = Approved;
         node.ApprovedBy = actor;
         node.ApprovedAt = Now;
-        AddAudit("node.approve", actor, null, new { node_id = nodeId });
+        AddAudit("node.approve", actor, ip, new { node_id = nodeId, name = node.Name });
+        await db.SaveChangesAsync(ct);
+        return true;
+    }
+
+    /// <summary>Changes the name of the node; false when there is no such node.</summary>
+    public async Task<bool> RenameAsync(string nodeId, string name, string actor, string? ip = null, CancellationToken ct = default)
+    {
+        var node = await db.Nodes.FirstOrDefaultAsync(n => n.Id == nodeId, ct);
+        if (node is null)
+        {
+            return false;
+        }
+
+        var from = node.Name;
+        node.Name = name;
+        AddAudit("node.rename", actor, ip, new { node_id = nodeId, from, to = name });
         await db.SaveChangesAsync(ct);
         return true;
     }
 
     /// <summary>Revokes the node and deletes all its tokens in one transaction.</summary>
-    public async Task<bool> RevokeAsync(string nodeId, string actor, CancellationToken ct = default)
+    public async Task<bool> RevokeAsync(string nodeId, string actor, string? ip = null, CancellationToken ct = default)
     {
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         var node = await db.Nodes.FirstOrDefaultAsync(n => n.Id == nodeId, ct);
@@ -166,7 +196,7 @@ public sealed class NodeRegistry(AiflowDbContext db, TimeProvider time)
         }
 
         node.Status = Revoked;
-        AddAudit("node.revoke", actor, null, new { node_id = nodeId });
+        AddAudit("node.revoke", actor, ip, new { node_id = nodeId, name = node.Name });
         await db.SaveChangesAsync(ct);
         await db.Tokens.Where(t => t.NodeId == nodeId).ExecuteDeleteAsync(ct);
         await transaction.CommitAsync(ct);

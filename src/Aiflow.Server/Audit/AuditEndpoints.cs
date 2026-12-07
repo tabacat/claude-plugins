@@ -84,5 +84,9 @@ public static class AuditEndpoints
 
     public sealed record AuditEntryDto(long Id, DateTime At, string Actor, string? Ip, string Action, JsonElement? Details);
 
-    public sealed record AuditPage(IReadOnlyList<AuditEntryDto> Entries, long? Next);
+    /// <summary><c>Rows</c> is an alias of <c>Entries</c>: the vendored panel reads <c>rows</c>.</summary>
+    public sealed record AuditPage(IReadOnlyList<AuditEntryDto> Entries, long? Next)
+    {
+        public IReadOnlyList<AuditEntryDto> Rows => Entries;
+    }
 }
