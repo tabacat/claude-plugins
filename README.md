@@ -2,7 +2,8 @@
 
 Server for aiflow nodes: ASP.NET Core (.NET 10) minimal API with SQLite storage.
 Done so far: settings, database schema, `GET /healthz`, Docker image and CI (S1); user sign-in through OIDC,
-group policy, antiforgery and the audit log (S2); node authentication (S3).
+group policy, antiforgery and the audit log (S2); node authentication (S3); node snapshots, commands and the
+user state/action API (S4).
 
 ## Node protocol v1
 
@@ -24,6 +25,9 @@ Every node request carries `X-Aiflow-Protocol: 1`; without it, or with another v
 | `POST /node/v1/enroll` `{"public_key","name","plugin_version","challenge","signature"}` | signature, `purpose=enroll` | `202 {"node_id","status":"pending"}` (also for a repeat), `409 {"status":"approved"}`, `403 {"status":"revoked"}`, `429 too_many_pending` (20 pending) |
 | `POST /node/v1/token` `{"node_id","challenge","signature"}` | signature, `purpose=token` | `200 {"token","expires_at"}` (1 hour), `403 {"status":"pending"\|"revoked"}`, `401 unknown_node` |
 | `GET /node/v1/ping` | `Authorization: Bearer <token>` | `204`: lets a node check its token |
+| `PUT /node/v1/state` `{"seq", "projects": [{"key", ...}], ...}` | bearer | `204` (also when `seq` is not newer: ignored); `400 bad_request`, `413 too_large`, `415 unsupported_encoding` |
+| `GET /node/v1/commands?wait=<s>` | bearer | `200 {"commands": [...]}` at once when there are commands, else `204` after the wait |
+| `POST /node/v1/commands/{id}/result` `{"ok", "data", "error"}` | bearer | `204`; `404 not_found` for an unknown id or a command of another node |
 
 - The key is ECDSA P-256 (SPKI PEM). `node_id` is base64url (no padding) of SHA-256 over the SPKI DER.
 - The signature is `openssl dgst -sha256 -sign` (DER, base64url) over
@@ -37,6 +41,33 @@ Every node request carries `X-Aiflow-Protocol: 1`; without it, or with another v
 - A background service deletes expired tokens and pending requests older than 24 hours every 5 minutes.
 - Audit actions: `node.enroll`, `node.enroll_expired`, `node.approve`, `node.revoke`, `node.auth_failed`,
   `node.rate_limited` (once per limit and window).
+- Every authenticated node request updates the node's `last_seen` (at most once per 10 s).
+
+### Snapshots
+
+`PUT /node/v1/state` takes a JSON object, plain or with `Content-Encoding: gzip`; the body is capped at 10 MB
+before and after decompression. `seq` is an integer ≥ 0, `projects` an array of objects whose `key` matches
+`^[A-Za-z0-9_-]{1,64}$`. The server keeps one snapshot per node, as sent, and replaces it only with a greater
+`seq`; `plugin_version`, when present, updates the node.
+
+### Commands
+
+`GET /node/v1/commands?wait=N` waits up to N seconds (default 25, at most 30; not an integer ≥ 0: `400`) and wakes
+at once when a user issues a command for the node. One answer has at most 20 commands, oldest first:
+
+```json
+{"commands": [{"id": "<uuid>", "project": "<project_key>", "action": "approve", "task": "<task id or null>",
+  "value": null, "later": false, "created_at": "...Z", "expires_at": "...Z", "issued_by": "<user>"}]}
+```
+
+- Life cycle: `queued` → `delivered` → `done` | `failed` | `expired`. A delivered command without a result is
+  delivered again with the same `id` after 2 minutes; a command lives 10 minutes, then it is `expired` and never
+  delivered.
+- The node answers `POST /node/v1/commands/{id}/result` (body ≤ 1 MB): `ok: true` → `done`, `ok: false` →
+  `failed` (`error: "expired"` → `expired`). The first result wins; a result for an expired command is only
+  written to the audit log.
+- Commands live in memory signals of one process: run one server instance.
+- The cleanup service expires overdue commands and deletes final commands older than 7 days.
 
 ## Build and test
 
@@ -55,6 +86,7 @@ dotnet test
 | `Aiflow__PublicOrigin` | none | Public origin, `https://host` without path and trailing `/`. Validated at start when set. |
 | `Aiflow__KnownProxies` | empty | Comma-separated IPs or CIDRs of reverse proxies whose `X-Forwarded-For` / `X-Forwarded-Proto` are trusted. Empty: only loopback is trusted. An invalid entry stops the start. |
 | `Aiflow__DataDir` | `/data` in the image, `./data` otherwise | Folder with the SQLite file `aiflow.db` and the DataProtection keys in `keys/`. |
+| `Aiflow__Lang` | `en` | Panel language, returned as `lang` by `GET /api/state`; never taken from a node. |
 | `ConnectionStrings__Aiflow` | `Data Source=<DataDir>/aiflow.db` | Overrides the database connection string. |
 | `Oidc__Authority` | none, **required** | OIDC issuer URL (Authelia), absolute `https://` URI. |
 | `Oidc__ClientId` | none, **required** | OIDC client id. |
@@ -142,9 +174,16 @@ not on a plain `http://` local run.
 | `POST /api/logout` | `200 {}`; ends the session. |
 | `GET /api/audit?before=<id>&limit=<n>` | `{"entries": [{"id", "at", "actor", "ip", "action", "details"}], "next": <id or null>}`. Newest first; `before` is an exclusive entry-id cursor; `limit` defaults to 50 and is clamped to 1..200; pass `next` as `before` for the next page. Invalid values: `400`. |
 
+| `GET /api/state` | `{"version", "lang", "service": true, "now", "projects": [...]}`: the projects of every approved node with a snapshot, `key` = `<node_id>/<project_key>`, each with `node: {"id", "name", "online", "last_seen", "plugin_version", "snapshot_at"}`; `online` = seen within 90 s. An offline node keeps its last snapshot. |
+| `POST /api/action` `{"project": "<node_id>/<key>", "action", "id", "value", "later"}` | Only the actions `tick, pause, resume, retry, approve, undo, cancel, amend, after, set_description, set_explorer, set_reviewer_model, enqueue, get_settings`; others: `400 local_only`. `enqueue` needs `value.title` and `value.text`. Unknown node or project: `404 unknown_project`. Waits up to 15 s for the node: `200` with the node's data, `400 {"error": "<node error>"}`, or `202 {"queued": true, "command": "<id>"}`. Body ≤ 64 KB. |
+| `GET /api/commands/{id}` | `{"id", "status", "project", "action", "task", "created_at", "expires_at", "delivered_at", "issued_by", "result"}`; `result` is `{"ok", "data", "error"}` or `null`. |
+| `GET /api/settings?project=<node_id>/<key>` | `get_settings` through the node, answered like `POST /api/action`. `test_command` and `worktree_setup` are always removed. |
+
 Errors of the user API: `{"error": "<code>", "message": "<text>"}`.
 
 The audit log records `login` (details `{"allowed": true|false}`, also for users without a group) and `logout`;
 the actor is `preferred_username` (or `sub`), the IP is the client address after the forwarded headers.
+Commands add `command.issue`, `command.rejected`, `command.result` (actor `node:<id>`) and `command.expired`
+(actor `server`, exactly once per command).
 
 > **Warning:** do not put Authelia forward-auth (`auth_request`) on the aiflow host. The server authenticates users through OIDC and nodes through their own tokens; a forward-auth gate in front would block the node requests.

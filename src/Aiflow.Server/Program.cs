@@ -1,9 +1,11 @@
 using Aiflow.Server.Api;
 using Aiflow.Server.Audit;
 using Aiflow.Server.Auth;
+using Aiflow.Server.Commands;
 using Aiflow.Server.Data;
 using Aiflow.Server.Nodes;
 using Aiflow.Server.Options;
+using Aiflow.Server.State;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.Data.Sqlite;
@@ -80,7 +82,7 @@ app.UseAuthorization();
 app.UseRateLimiter();
 
 app.MapHealthChecks("/healthz");
-app.MapNodeEndpoints();
+app.MapNodeEndpoints().MapStateEndpoints().MapCommandEndpoints();
 
 // User API: cookie session of an allowed user; antiforgery on every state-changing request.
 var api = app.MapGroup("/api")
@@ -88,6 +90,7 @@ var api = app.MapGroup("/api")
     .AddEndpointFilter<AntiforgeryFilter>();
 api.MapSessionEndpoints();
 api.MapAuditEndpoints();
+api.MapRemoteEndpoints();
 api.Map("/{**path}", () => ApiError.Result(StatusCodes.Status404NotFound, "not_found", "Unknown API path."));
 
 app.MapPages();

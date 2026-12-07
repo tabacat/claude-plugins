@@ -13,6 +13,11 @@ public sealed class AiflowOptions
     /// <summary>Folder with the SQLite file and the DataProtection keys.</summary>
     public string? DataDir { get; set; }
 
+    public const string DefaultLang = "en";
+
+    /// <summary>Language of the panel, reported as <c>lang</c> by <c>GET /api/state</c>; never taken from a node.</summary>
+    public string Lang { get; set; } = DefaultLang;
+
     public static void ValidatePublicOrigin(string? origin)
     {
         if (string.IsNullOrWhiteSpace(origin))

@@ -1,9 +1,12 @@
 using System.Buffers.Text;
+using System.IO.Compression;
 using System.Net;
 using System.Net.Http.Json;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using Aiflow.Server.Auth;
+using Aiflow.Server.Commands;
 using Aiflow.Server.Data;
 using Aiflow.Server.Nodes;
 using Microsoft.AspNetCore.Hosting;
@@ -65,18 +68,27 @@ public sealed class NodeTestHost : IDisposable
 
     private readonly AiflowFactory _factory = new();
 
-    public NodeTestHost(string? publicOrigin = Origin)
+    public NodeTestHost(
+        string? publicOrigin = Origin, Action<CommandTimings>? timings = null, Action<IWebHostBuilder>? configure = null)
     {
+        timings?.Invoke(Timings);
         App = _factory.WithWebHostBuilder(b =>
         {
             b.UseSetting("Aiflow:PublicOrigin", publicOrigin ?? string.Empty);
-            b.ConfigureTestServices(s => s.AddSingleton<TimeProvider>(Time));
+            configure?.Invoke(b);
+            b.ConfigureTestServices(s =>
+            {
+                s.AddSingleton<TimeProvider>(Time);
+                s.AddSingleton(Timings);
+            });
         });
         Client = App.CreateClient();
         Client.DefaultRequestHeaders.Add(NodeProtocol.VersionHeader, "1");
     }
 
     public ManualTime Time { get; } = new();
+
+    public CommandTimings Timings { get; } = new();
 
     public WebApplicationFactory<Program> App { get; }
 
@@ -164,4 +176,88 @@ public sealed class NodeTestHost : IDisposable
 
         return SendAsync(request);
     }
+
+    /// <summary>A node request with the bearer token.</summary>
+    public Task<Reply> NodeSendAsync(HttpMethod method, string path, string token, HttpContent? content = null)
+    {
+        var request = new HttpRequestMessage(method, NodeProtocol.PathPrefix + path) { Content = content };
+        request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", token);
+        return SendAsync(request);
+    }
+
+    public Task<Reply> PutStateAsync(string token, object snapshot) =>
+        NodeSendAsync(HttpMethod.Put, "/state", token, JsonContent.Create(snapshot));
+
+    /// <summary><c>PUT /state</c> with raw bytes, optionally gzip-compressed with <c>Content-Encoding: gzip</c>.</summary>
+    public Task<Reply> PutStateRawAsync(string token, byte[] body, bool gzip = false, string? encoding = null)
+    {
+        if (gzip)
+        {
+            using var output = new MemoryStream();
+            using (var zip = new GZipStream(output, CompressionLevel.Fastest))
+            {
+                zip.Write(body);
+            }
+
+            body = output.ToArray();
+            encoding ??= "gzip";
+        }
+
+        var content = new ByteArrayContent(body);
+        content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("application/json");
+        if (encoding is not null)
+        {
+            content.Headers.ContentEncoding.Add(encoding);
+        }
+
+        return NodeSendAsync(HttpMethod.Put, "/state", token, content);
+    }
+
+    public Task<Reply> PollAsync(string token, string? wait = "0") =>
+        NodeSendAsync(HttpMethod.Get, "/commands" + (wait is null ? string.Empty : "?wait=" + wait), token);
+
+    public Task<Reply> PostResultAsync(string token, string commandId, object result) =>
+        NodeSendAsync(HttpMethod.Post, $"/commands/{commandId}/result", token, JsonContent.Create(result));
+
+    /// <summary>An approved node with a token and a snapshot (<c>seq</c> 1) of the given projects.</summary>
+    public async Task<string> NodeWithProjectsAsync(TestNode node, params string[] keys)
+    {
+        var token = await ApprovedTokenAsync(node);
+        var reply = await PutStateAsync(token, new { seq = 1, projects = keys.Select(k => new { key = k, title = k }) });
+        Assert.Equal(HttpStatusCode.NoContent, reply.Status);
+        return token;
+    }
+
+    /// <summary>A signed-in user of the allowed group, with the antiforgery header set on every request.</summary>
+    public async Task<HttpClient> UserAsync(string user = "alice", bool antiforgery = true)
+    {
+        var client = App.CreateClient(new WebApplicationFactoryClientOptions
+        {
+            BaseAddress = new Uri("https://localhost"),
+            AllowAutoRedirect = false,
+        });
+        (await client.GetAsync($"/test/signin?user={Uri.EscapeDataString(user)}&groups=aiflow")).EnsureSuccessStatusCode();
+        var session = await client.GetFromJsonAsync<JsonElement>("/api/session");
+        if (antiforgery)
+        {
+            client.DefaultRequestHeaders.Add(AuthSetup.AntiforgeryHeader, session.GetProperty("token").GetString());
+        }
+
+        return client;
+    }
+
+    public static async Task<Reply> UserGetAsync(HttpClient user, string path)
+    {
+        var response = await user.GetAsync(path);
+        return new Reply(response.StatusCode, await response.Content.ReadAsStringAsync(), response);
+    }
+
+    public static async Task<Reply> ActionAsync(HttpClient user, object body)
+    {
+        var response = await user.PostAsJsonAsync("/api/action", body);
+        return new Reply(response.StatusCode, await response.Content.ReadAsStringAsync(), response);
+    }
+
+    public List<AuditEntry> Audit(string action) =>
+        WithDb(db => db.Audit.Where(a => a.Action == action).OrderBy(a => a.Id).ToList());
 }

@@ -28,6 +28,8 @@ public sealed class NodeRegistry(AiflowDbContext db, TimeProvider time)
 
     public static readonly TimeSpan TokenLifetime = TimeSpan.FromHours(1);
 
+    public static readonly TimeSpan LastSeenInterval = TimeSpan.FromSeconds(10);
+
     // Enrollment is serialized in the process so that the pending cap and the duplicate check hold.
     private static readonly SemaphoreSlim EnrollGate = new(1, 1);
 
@@ -110,15 +112,31 @@ public sealed class NodeRegistry(AiflowDbContext db, TimeProvider time)
         return (token, expiresAt);
     }
 
-    /// <summary>The node id of a live token of an approved node, or <c>null</c>.</summary>
-    public Task<string?> ValidateTokenAsync(string token, CancellationToken ct = default)
+    /// <summary>
+    /// The node id of a live token of an approved node, or <c>null</c>. Records the node's <c>LastSeenAt</c>,
+    /// at most once per <see cref="LastSeenInterval"/>, so a poll does not write on every request.
+    /// </summary>
+    public async Task<string?> ValidateTokenAsync(string token, CancellationToken ct = default)
     {
         var hash = NodeKey.HashToken(token);
         var now = Now;
-        return db.Tokens.AsNoTracking()
+        var match = await db.Tokens.AsNoTracking()
             .Where(t => t.Hash == hash && t.ExpiresAt > now && t.Node!.Status == Approved)
-            .Select(t => t.NodeId)
+            .Select(t => new { t.NodeId, t.Node!.LastSeenAt })
             .FirstOrDefaultAsync(ct);
+        if (match is null)
+        {
+            return null;
+        }
+
+        var stale = now - LastSeenInterval;
+        if (match.LastSeenAt is not { } seen || seen <= stale)
+        {
+            await db.Nodes.Where(n => n.Id == match.NodeId && (n.LastSeenAt == null || n.LastSeenAt <= stale))
+                .ExecuteUpdateAsync(s => s.SetProperty(n => n.LastSeenAt, now), ct);
+        }
+
+        return match.NodeId;
     }
 
     public async Task<bool> ApproveAsync(string nodeId, string actor, CancellationToken ct = default)
