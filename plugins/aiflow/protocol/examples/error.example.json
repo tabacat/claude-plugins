@@ -1,0 +1,4 @@
+{
+  "error": "invalid_signature",
+  "message": "The signature does not match the challenge."
+}

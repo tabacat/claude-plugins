@@ -1,0 +1,13 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "node status 409",
+  "description": "409 for enroll: the node is already approved.",
+  "type": "object",
+  "properties": {
+    "status": {
+      "const": "approved"
+    }
+  },
+  "required": ["status"],
+  "additionalProperties": false
+}
