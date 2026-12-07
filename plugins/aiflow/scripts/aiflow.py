@@ -634,6 +634,9 @@ def queue_or_apply(store: Store, cmd: dict) -> None:
     if not FileLock(store.runs / "monitor.lock").owner():
         for ev in run_tick_now(store):
             print(ev["text"])
+    else:  # проходы ведёт служба: пусть пройдёт этот проект сразу, а не в свой черёд
+        import aiflow_service as svc
+        svc.poke(store.root)
 
 
 def cmd_pause(args, root: Path) -> int:

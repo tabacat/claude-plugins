@@ -496,6 +496,59 @@ def sources_config() -> list[dict]:
     return [{"type": "agentation"}]
 
 
+_URGENT: set[str] = set()
+_URGENT_LOCK = threading.Lock()
+
+
+def hurry(root, wake: threading.Event) -> None:
+    """Пройти очередь проекта сразу: человек только что что-то в нём сделал (разрешил пути, снял задачу,
+    дополнил её). Простого wake мало: служба проходит проекты по одному, и если этот проект в текущем круге уже
+    пройден, команда ждала конца круга по всем проектам и ещё один проход — «два прохода» после клика."""
+    with _URGENT_LOCK:
+        _URGENT.add(project_key(root))
+    wake.set()
+
+
+def take_urgent() -> list[str]:
+    with _URGENT_LOCK:
+        keys = sorted(_URGENT)
+        _URGENT.clear()
+    return keys
+
+
+def tick_round(roots: list[str], forced: bool, tick) -> list[str]:
+    """Один круг службы по проектам: tick(root, forced). Проект из hurry проходит сразу, между проектами круга,
+    а не после всех остальных; повторно в том же круге его обычный черёд не наступает. → ключи в порядке проходов."""
+    by_key = {project_key(r): r for r in roots}
+    done: list[str] = []
+
+    def urgent() -> None:
+        for k in take_urgent():
+            if k in by_key:
+                tick(by_key[k], True)
+                done.append(k)
+
+    for root in roots:
+        urgent()
+        k = project_key(root)
+        if k not in done:
+            tick(root, forced)
+            done.append(k)
+    urgent()
+    return done
+
+
+def poke(root) -> None:
+    """Команду записали в очередь проекта, а проходы ведёт служба: попросить её пройти этот проект сразу
+    (через панель, действие tick). Не вышло — команду возьмёт обычный проход."""
+    try:
+        base = panel_url(info())
+        if base:
+            panel_action(base, "tick", "", project_key(root))
+    except Exception:
+        pass
+
+
 def submit_event(ev: dict, wake: threading.Event | None = None) -> dict:
     return aiflow_events.submit(projects(), ev, home(), wake.set if wake else None)
 
@@ -625,11 +678,15 @@ def serve() -> int:
             keys = {project_key(r) for r in roots}
             for k in [k for k in held if k not in keys]:
                 held.pop(k).release()
-            for root in roots:
+            many = len(roots) > 1
+
+            def tick(root: str, force: bool, many: bool = many) -> None:
                 if project_key(root) not in migrated:
                     migrated.add(project_key(root))
                     _migrate_config(root)
-                _tick_project(root, held, next_at, errors, warned, forced, len(roots) > 1, toasts)
+                _tick_project(root, held, next_at, errors, warned, force, many, toasts)
+
+            tick_round(roots, forced, tick)
             toasts.flush()
             wake.wait(timeout=5)
     except KeyboardInterrupt:

@@ -372,6 +372,13 @@ def start_server(provider, port: int, wake: threading.Event, service: bool = Fal
 
     threading.Thread(target=warm, daemon=True).start()
 
+    def hurry(store: aiflow.Store) -> None:
+        # общая панель службы: пройти этот проект сразу, не дожидаясь круга по остальным (svc.hurry)
+        if service:
+            svc.hurry(store.root, wake)
+        else:
+            wake.set()
+
     def project_state(key: str, store: aiflow.Store) -> dict:
         base = {"key": key, "name": store.root.name, "root": str(store.root)}
         if not store.initialized:
@@ -528,7 +535,11 @@ def start_server(provider, port: int, wake: threading.Event, service: bool = Fal
                 body = json.loads(self.rfile.read(n) or b"{}")
                 action, tid = body.get("action"), body.get("id")
                 if action == "tick":
-                    wake.set()
+                    st = stores().get(body.get("project") or "") if service else None
+                    if st is not None:
+                        svc.hurry(st.root, wake)  # команду записал aiflow в терминале: этот проект — сразу
+                    else:
+                        wake.set()
                     return self._json(200, {"ok": True})
                 if action == "open_url":
                     if not open_url(str(body.get("value") or "")):
@@ -602,7 +613,7 @@ def start_server(provider, port: int, wake: threading.Event, service: bool = Fal
                     return self._json(200, {"ok": True, "where": place, "command": f"opencode -s {run['session']}"})
                 elif action == "cancel" and tid:
                     warnings = aiflow.cancel_tasks(store, [tid], note=L("из панели", "from the panel"))
-                    wake.set()
+                    hurry(store)
                     return self._json(200, {"ok": True, "warnings": warnings})
                 elif action == "amend" and tid:
                     text = str(body.get("value") or "").strip()
@@ -614,7 +625,7 @@ def start_server(provider, port: int, wake: threading.Event, service: bool = Fal
                         return self._json(400, {"error": L("пустое или слишком длинное дополнение",
                                                            "the amendment is empty or too long")})
                     store.command({"cmd": "amend", "id": tid, "text": text, "source": "panel"})
-                    wake.set()
+                    hurry(store)
                 elif action == "allow_paths" and tid:
                     value = body.get("value")
                     paths = value if isinstance(value, list) else re.split(r"[,\n]+", str(value or ""))
@@ -625,7 +636,7 @@ def start_server(provider, port: int, wake: threading.Event, service: bool = Fal
                         return self._json(400, {"error": L("впишите id задачи или проект/id",
                                                            "enter a task id or project/id")})
                     aiflow.set_after(store, tid, value.lstrip("-").strip(), remove=value.startswith("-"))
-                    wake.set()
+                    hurry(store)
                 elif action == "set_description":
                     value = " ".join(str(body.get("value") or "").split())[:160]
                     store.set_config("description", value)
@@ -638,7 +649,7 @@ def start_server(provider, port: int, wake: threading.Event, service: bool = Fal
                     store.event("config", None, L("команда тестов: " + (value or "убрана — тесты как обычно")
                                                   + " (из панели)", "test command: " + (value or "removed — tests as usual")
                                                   + " (from the panel)"))
-                    wake.set()  # список сессий для хука обновится на ближайшем проходе
+                    hurry(store)  # список сессий для хука обновится на ближайшем проходе
                     return self._json(200, {"ok": True, "test_command": value})
                 elif action == "set_explorer":
                     value = str(body.get("value") or "")
@@ -670,7 +681,7 @@ def start_server(provider, port: int, wake: threading.Event, service: bool = Fal
                     return self._json(200, {"ok": True, "reviewer_model": value})
                 else:
                     return self._json(400, {"error": L("неизвестное действие", "unknown action")})
-                wake.set()
+                hurry(store)
                 return self._json(200, {"ok": True})
             except (ValueError, OSError, aiflow.AiflowError) as e:
                 return self._json(400, {"error": str(e)})

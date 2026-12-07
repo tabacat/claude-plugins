@@ -4491,3 +4491,83 @@ class UserMessageGoesWhole(ProjectCase):
     def test_hook_is_registered(self):
         hooks = json.loads((aiflow.PLUGIN_ROOT / "hooks" / "hooks.json").read_text(encoding="utf-8"))["hooks"]
         self.assertIn("aiflow-prompt", hooks["UserPromptSubmit"][0]["hooks"][0]["command"])
+
+
+class ServiceRound(unittest.TestCase):
+    """Проект, где человек только что что-то сделал (разрешил пути и т. п.), служба проходит сразу, а не после
+    круга по остальным проектам: прежде повтор после «Разрешить пути» ждал два прохода."""
+
+    def setUp(self):
+        import aiflow_service
+        self.svc = aiflow_service
+        self.svc.take_urgent()  # чужие отметки других тестов
+        self.roots = [str(Path(p).resolve()) for p in ("proj-a", "proj-b", "proj-c")]
+        self.key = {r: self.svc.project_key(r) for r in self.roots}
+        self.wake = threading.Event()
+
+    def test_a_hurried_project_goes_next_and_only_once(self):
+        a, b, c = self.roots
+        seen = []
+
+        def tick(root, forced):
+            seen.append((root, forced))
+            if root == a:  # пока служба проходит a, человек нажал кнопку в c
+                self.svc.hurry(c, self.wake)
+
+        self.svc.tick_round(self.roots, False, tick)
+        self.assertEqual(seen, [(a, False), (c, True), (b, False)])
+        self.assertTrue(self.wake.is_set())
+
+    def test_a_project_already_passed_this_round_is_passed_again(self):
+        a, b, c = self.roots
+        seen = []
+
+        def tick(root, forced):
+            seen.append(root)
+            if root == c:  # кнопка в a, когда a в этом круге уже пройден
+                self.svc.hurry(a, self.wake)
+
+        self.svc.tick_round(self.roots, False, tick)
+        self.assertEqual(seen, [a, b, c, a])
+
+    def test_a_project_not_in_the_service_is_ignored(self):
+        self.svc.hurry(str(Path("elsewhere").resolve()), self.wake)
+        seen = []
+        self.svc.tick_round(self.roots, False, lambda r, f: seen.append(r))
+        self.assertEqual(seen, self.roots)
+
+
+class PanelHurry(ProjectCase):
+    """Действие панели над задачей и действие tick с проектом (его шлёт aiflow в терминале) будят этот проект."""
+
+    def setUp(self):
+        super().setUp()
+        import aiflow_service
+        import aiflow_ui
+        self.svc = aiflow_service
+        self.svc.take_urgent()
+        self.wake = threading.Event()
+        with mock.patch.object(self.svc, "panel_token", return_value="tok"):
+            self.srv, self.url = aiflow_ui.start_server(lambda: [self.store], 0, self.wake, service=True)
+        self.addCleanup(self.srv.shutdown)
+        self.addCleanup(self.srv.server_close)
+        self.url = f"http://127.0.0.1:{self.srv.server_address[1]}/"
+
+    def post(self, body):
+        import urllib.request
+        req = urllib.request.Request(self.url + "api/action", data=json.dumps(body).encode("utf-8"), method="POST",
+                                     headers={"Content-Type": "application/json", "X-Aiflow-Token": "tok"})
+        with urllib.request.urlopen(req, timeout=10) as r:
+            return json.loads(r.read())
+
+    def test_tick_with_a_project_hurries_it(self):
+        key = self.svc.project_key(self.root)
+        self.assertTrue(self.post({"action": "tick", "project": key})["ok"])
+        self.assertEqual(self.svc.take_urgent(), [key])
+        self.assertTrue(self.wake.is_set())
+
+    def test_allowing_paths_hurries_the_project(self):
+        self.add("a", state="needs_human", pr=1)
+        key = self.svc.project_key(self.root)
+        self.assertTrue(self.post({"action": "allow_paths", "project": key, "id": "a", "value": "docs/x.md"})["ok"])
+        self.assertEqual(self.svc.take_urgent(), [key])
