@@ -4569,5 +4569,8 @@ class PanelHurry(ProjectCase):
     def test_allowing_paths_hurries_the_project(self):
         self.add("a", state="needs_human", pr=1)
         key = self.svc.project_key(self.root)
-        self.assertTrue(self.post({"action": "allow_paths", "project": key, "id": "a", "value": "docs/x.md"})["ok"])
+        # без службы allow_paths сразу проходит очередь: настоящий проход звал бы claude и gh, которых нет в CI
+        with mock.patch.object(aiflow, "run_tick_now", return_value=[]) as tick:
+            self.assertTrue(self.post({"action": "allow_paths", "project": key, "id": "a", "value": "docs/x.md"})["ok"])
+        tick.assert_called_once()
         self.assertEqual(self.svc.take_urgent(), [key])
