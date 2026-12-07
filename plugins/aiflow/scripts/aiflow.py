@@ -21,6 +21,7 @@ from pathlib import Path
 # Всё, что определено в модулях aiflow_*, доступно и как aiflow.<имя>: так к нему обращаются review.py,
 # служба, панель и тесты. Поэтому здесь импортируется всё, а не только то, что нужно командам.
 from aiflow_core import (
+    opencode_exe, opencode_private,
     AMEND_MARKER, AiflowError, BOT_LOGINS, CI_FAIL, CI_PASS, COMPLEXITIES, DEFAULT_CONFIG, EFFORTS, ENTRY, FINISHED,
     GH_NET_ANY, GH_NET_SAFE, GH_RETRY_DELAYS, HERE, HISTORY_KEEP, HUMAN_CODES, HUMAN_CODE_WORDS, HUMAN_MARKER,
     IMPLEMENTING, L, LANGS, LDict, forget_lang, lang, LIMIT_HITS_MAX, LIMIT_LOG_TAIL, LIMIT_RE, MANUAL_PAUSES, MARKERS, MODEL_FIELDS, MODEL_NAME_RE,
@@ -266,8 +267,12 @@ def check(label: str, ok: bool, hint: str = "") -> tuple[bool, str]:
 def doctor_checks(root: Path | None, quick: bool) -> list[tuple[bool, str]]:
     res = []
     res.append(check(f"python {sys.version.split()[0]}", sys.version_info >= (3, 10), L("нужен 3.10+", "3.10+ is needed")))
-    for tool in ("git", "gh", "claude", "opencode"):
+    for tool in ("git", "gh", "claude"):
         res.append(check(tool, bool(shutil.which(tool)), L("не найден в PATH", "not found in PATH")))
+    oc = opencode_exe()
+    res.append(check(f"opencode {oc}" if oc else "opencode", bool(oc),
+                     L("не найден: поставьте OpenCode или впишите путь в ~/.aiflow/config.json → opencode",
+                       "not found: install OpenCode or write its path in ~/.aiflow/config.json → opencode")))
     if root is None:
         res.append(check(L("git-репозиторий", "git repository"), False, L("запустите в репозитории", "run it in a repository")))
         return res

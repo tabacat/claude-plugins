@@ -1673,6 +1673,10 @@ class Dispatcher:
             return
         if not t.get("pr"):
             return self.set_state(t, "new", L("нет PR: задача начинается заново", "no PR: the task starts over"))
+        self.pr_gone(t)
+
+    def pr_gone(self, t: dict) -> bool:
+        """PR задачи смержен (задача закрывается как смерженная) или закрыт (снимается). True — задача закончена."""
         state = self.gh.pr(t["pr"], "state").get("state")
         if state == "MERGED":
             self.finish_merged(t)
@@ -1680,6 +1684,7 @@ class Dispatcher:
             self.set_state(t, "cancelled", L("PR закрыт", "PR closed"))
             self.emit(t, "cancelled", L(f"{t['id']}: PR #{t['pr']} закрыт, задача снята",
                                         f"{t['id']}: PR #{t['pr']} closed, task cancelled"), key="cancelled")
+        return state in ("MERGED", "CLOSED")
 
     def adv_in_progress(self, t: dict) -> None:
         rep = self.new_report(t, "worker")
@@ -1687,6 +1692,14 @@ class Dispatcher:
             if rep.get("status") == "started":
                 self.early_pr(t, rep)  # исполнитель задачи без плана открыл черновой PR и работает дальше
                 return
+            if rep.get("status") in ("done", "ready_for_review") and t.get("pr") and not is_interactive(t):
+                # Так было: PR задачи смержили, пока она снова была у исполнителя (после разрешения путей).
+                # ready_for_review отклонялся («PR не открыт»), done у задачи с PR не разбирался вовсе, ход
+                # считался законченным без отчёта, и исполнителя будили снова — шесть раз подряд.
+                if self.pr_gone(t):
+                    return
+                if rep.get("status") == "done":
+                    rep = {**rep, "status": "ready_for_review"}  # у задачи открытый PR: done значит «готово к ревью»
             if rep.get("status") == "done" and (not t.get("pr") or is_interactive(t)):
                 if rep.get("pr") and is_interactive(t):
                     t["pr"] = int(rep["pr"])  # интерактивная сессия оставила PR пользователю: без ревью и мержа

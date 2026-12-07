@@ -44,9 +44,9 @@ class _Models:
             return self.items, self.error
 
     def _load(self) -> tuple[list[str], str]:
-        exe = shutil.which("opencode")
+        exe = aiflow.opencode_exe()
         if not exe:
-            return [], L("opencode не найден в PATH", "opencode is not in PATH")
+            return [], L("opencode не найден", "opencode is not found")
         try:
             p = aiflow.run([exe, "models"], cwd=self.root, timeout=90)
         except aiflow.AiflowError as e:
@@ -183,9 +183,9 @@ def open_terminal(root: Path, sid: str, title: str | None = None, tool: str = "c
     if not re.fullmatch(r"[A-Za-z0-9][\w\-]{0,100}", sid):
         raise aiflow.AiflowError(L("некорректный id сессии", "invalid session id"))
     if tool == "opencode":
-        exe = shutil.which("opencode")
+        exe = aiflow.opencode_exe()
         if not exe:
-            raise aiflow.AiflowError(L("opencode не найден в PATH", "opencode is not in PATH"))
+            raise aiflow.AiflowError(L("opencode не найден", "opencode is not found"))
         return _open_tab(root, [exe, "-s", sid], title or L(f"ревьюер {sid}", f"reviewer {sid}"), f"opencode -s {sid}")
     claude = shutil.which("claude") or "claude"
     if tool == "resume":  # разговор законченной задачи, чьей рабочей копии уже нет

@@ -107,6 +107,13 @@ class Runner:
             self.gh_env = {k: v for k, v in os.environ.items() if k != "REVIEW_BOT_TOKEN"}
         self.plain_env = base
 
+    @property
+    def private(self) -> list[str]:
+        """Флаги своего сервера opencode 2 (aiflow.opencode_private); узнаются при первом вызове."""
+        if not hasattr(self, "_private"):
+            self._private = aiflow.opencode_private(self.opencode)
+        return self._private
+
     def run(self, cmd, *, env, check=True, timeout=180, input=None):
         # run_tree: по таймауту убивается всё дерево процессов. opencode на Windows запускается через
         # opencode.CMD, и без этого зависший ревьюер переживал таймаут, а aiflow review ждал его вечно.
@@ -373,7 +380,7 @@ def session_directory(r: Runner, session: str) -> str | None:
     """Каталог, за которым opencode числит сессию. None — узнать не удалось (сессии нет в списке, opencode
     не ответил): тогда продолжение пробуется как есть, отсутствие сессии ловится дальше."""
     try:
-        out = r.run([r.opencode, "session", "list", "--format", "json", "-n", "200"], env=r.plain_env,
+        out = r.run([r.opencode, "session", "list", *getattr(r, "private", []), "--format", "json", "-n", "200"], env=r.plain_env,
                     check=False, timeout=60).stdout or ""
         rows = json.loads(out[out.find("["):]) if "[" in out else []
     except Exception:
@@ -638,7 +645,9 @@ def reviewer_failure(r: Runner, model: str, events: list[dict]) -> str:
             return note
     for ev in reversed(events):
         if ev.get("type") == "error":
-            msg = ((ev.get("error") or {}).get("data") or {}).get("message") or (ev.get("error") or {}).get("name")
+            e = ev.get("error") or {}
+            # opencode 1: {"name", "data": {"message"}}; opencode 2: {"type", "message"}
+            msg = (e.get("data") or {}).get("message") or e.get("message") or e.get("name")
             if msg:
                 return L(f"opencode сообщил об ошибке: {msg}", f"opencode reported an error: {msg}")
     return ""
@@ -660,9 +669,10 @@ def tool_note(part: dict) -> str:
     """Короткая подпись действия ревьюера для панели."""
     tool = str(part.get("tool") or "")
     args = ((part.get("state") or {}).get("input") or {})
-    if tool == "read" and args.get("filePath"):
+    path = args.get("filePath") or args.get("path")  # opencode 2 называет аргумент path
+    if tool == "read" and path:
         # имя файла при любом разделителе: Path на Linux не делит Windows-путь по обратной косой черте
-        return L("читает ", "reads ") + re.split(r"[\\/]", str(args["filePath"]).rstrip("\\/"))[-1]
+        return L("читает ", "reads ") + re.split(r"[\\/]", str(path).rstrip("\\/"))[-1]
     if tool == "bash" and args.get("command"):
         return L("выполняет ", "runs ") + " ".join(str(args["command"]).split())[:48]
     if tool in ("grep", "glob") and args.get("pattern"):
@@ -740,7 +750,7 @@ def call_reviewer(r: Runner, pr: int, rnd: int, max_rounds: int, model: str, bri
                    "repository yourself as it says. Reply with exactly one JSON object following your instructions.")
     name, key = ("plan-reviewer", "findings") if plan else ("reviewer", "comments")
     env = reviewer_config(r, tmp, name)
-    tail = ["--agent", f"aiflow-{name}", "--format", "json"] + (["--model", model] if model else [])
+    tail = [*getattr(r, "private", []), "--agent", f"aiflow-{name}", "--format", "json"] + (["--model", model] if model else [])
     title = ["--title", L(f"aiflow: ревью плана PR #{pr}", f"aiflow: plan review of PR #{pr}") if plan
              else L(f"aiflow: ревью PR #{pr}, раунд {rnd}", f"aiflow: review of PR #{pr}, round {rnd}")]
     pure: list[str] = []
@@ -818,9 +828,9 @@ def call_reviewer(r: Runner, pr: int, rnd: int, max_rounds: int, model: str, bri
             if data is not None:
                 return data
             last = fixed if fixed.strip() else last
-        elif code != 0 and not last.strip() and not pure and attempt:
+        elif code != 0 and not last.strip() and not pure and attempt and not getattr(r, "private", []):
             # opencode упал до ответа модели. Бывает, что в каталоге проекта ломается один из
-            # встроенных плагинов opencode; ревьюеру они не нужны — повторяем без них.
+            # встроенных плагинов opencode; ревьюеру они не нужны — повторяем без них. У opencode 2 флага --pure нет.
             pure = ["--pure"]
     why = reviewer_failure(r, model, events)
     if why:
@@ -1338,9 +1348,9 @@ def plan_main(argv: list[str] | None = None) -> int:
         sys.stdout.write(json.dumps(out, ensure_ascii=False, indent=2) + "\n")
         return 0 if status != "error" else 1
 
-    gh, oc = shutil.which("gh"), shutil.which("opencode")
+    gh, oc = shutil.which("gh"), aiflow.opencode_exe()
     if not gh or not oc:
-        return done("error", message=L("нужны gh и opencode в PATH", "gh and opencode are needed in PATH"))
+        return done("error", message=L("нужны gh и opencode", "gh and opencode are needed"))
     r = Runner(gh, oc, None, work_top())
     tmp = Path(tempfile.mkdtemp(prefix="aiflow-plan-review-"))
     try:
@@ -1386,9 +1396,9 @@ def main(argv: list[str] | None = None) -> int:
     # extra_rounds — раунды, которые человек дал кнопкой «Повторить» после исчерпанного лимита
     max_rounds = int(cfg["max_rounds"]) + int((task or {}).get("extra_rounds") or 0)
 
-    gh, oc = shutil.which("gh"), shutil.which("opencode")
+    gh, oc = shutil.which("gh"), aiflow.opencode_exe()
     if not gh or not oc:
-        finish("error", 1, message=L("нужны gh и opencode в PATH", "gh and opencode are needed in PATH"))
+        finish("error", 1, message=L("нужны gh и opencode", "gh and opencode are needed"))
     identity = cfg.get("review_identity") or "self"
     if identity not in IDENTITIES:
         finish("error", 1, message=L(f"review_identity в .aiflow/config.json: {identity!r}, ожидается self или bot",

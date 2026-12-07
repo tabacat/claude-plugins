@@ -745,6 +745,47 @@ def aiflow_home() -> Path:
     return Path(os.environ.get("AIFLOW_HOME") or Path.home() / ".aiflow")
 
 
+def desktop_opencode() -> Path | None:
+    """CLI, который OpenCode Desktop ставит рядом с собой (Windows). Приложение обновляет его само."""
+    base = os.environ.get("LOCALAPPDATA")
+    if os.name != "nt" or not base:
+        return None
+    p = Path(base) / "Programs" / "@opencode-aidesktop" / "resources" / "opencode-cli.exe"
+    return p if p.is_file() else None
+
+
+def opencode_exe() -> str | None:
+    """Какой opencode звать: путь из ~/.aiflow/config.json → opencode, иначе CLI OpenCode Desktop, иначе opencode
+    из PATH. Desktop идёт раньше PATH: так было — в PATH стоял opencode 1.19.5 из npm, Desktop 2.2 перевёл общую базу
+    сессий на новую схему, и старый падал на каждом вызове («no such column: project_id»), ревью не шло."""
+    chosen = str((read_json(aiflow_home() / "config.json", {}) or {}).get("opencode") or "").strip()
+    if chosen:
+        return chosen if Path(chosen).is_file() else shutil.which(chosen)
+    found = desktop_opencode()
+    return str(found) if found else shutil.which("opencode")
+
+
+_OPENCODE_MAJOR: dict[str, int] = {}
+
+
+def opencode_major(exe: str) -> int:
+    """Старшая цифра версии opencode (`opencode --version`: «1.19.5» или «opencode v2.2.0»); 0 — не узнать."""
+    if exe not in _OPENCODE_MAJOR:
+        try:
+            p = subprocess.run([exe, "--version"], capture_output=True, text=True, timeout=30, **NO_WINDOW)
+            m = re.search(r"(\d+)\.\d+", p.stdout or "")
+            _OPENCODE_MAJOR[exe] = int(m.group(1)) if m else 0
+        except (OSError, subprocess.SubprocessError):
+            _OPENCODE_MAJOR[exe] = 0
+    return _OPENCODE_MAJOR[exe]
+
+
+def opencode_private(exe: str) -> list[str]:
+    """Флаги, с которыми opencode 2 работает своим сервером. По умолчанию он идёт через общий фоновый сервис, а тот
+    не видит OPENCODE_CONFIG ревьюера: агент aiflow-reviewer «не найден», и ревью не начинается."""
+    return ["--standalone"] if opencode_major(exe) >= 2 else []
+
+
 def inbox_dirs() -> tuple[Path, Path]:
     """Входящие для работающих сессий: файл <session_id>.json забирает хук плагина
     (scripts/inbox_hook.py) и перекладывает в inbox-delivered — по нему монитор отмечает доставку."""

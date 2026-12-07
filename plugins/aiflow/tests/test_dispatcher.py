@@ -175,6 +175,41 @@ class ReportChecks(ProjectCase):
         self.add("a")
         self.tick()
 
+    def implementing(self, n: int = 7) -> None:
+        self.to_plan_review("a", n)
+        self.gh.add_label(n, "plan-approved")
+        self.tick()
+        self.assertEqual(self.state("a"), "in_progress")
+
+    def test_done_after_the_pr_was_merged_finishes_the_task(self):
+        # так было: PR смержили, пока задача снова была у исполнителя; ready_for_review отклонялся («PR не
+        # открыт»), done у задачи с PR не разбирался, и исполнителя будили снова и снова
+        self.implementing()
+        self.gh.prs[7]["state"] = "MERGED"
+        self.report("a", "worker", "done")
+        self.tick()
+        self.assertEqual(self.state("a"), "merged")
+
+    def test_ready_after_the_pr_was_merged_finishes_the_task(self):
+        self.implementing()
+        self.gh.prs[7]["state"] = "MERGED"
+        self.report("a", "worker", "ready_for_review", 7)
+        self.tick()
+        self.assertEqual(self.state("a"), "merged")
+
+    def test_report_after_the_pr_was_closed_cancels_the_task(self):
+        self.implementing()
+        self.gh.prs[7]["state"] = "CLOSED"
+        self.report("a", "worker", "done")
+        self.tick()
+        self.assertEqual(self.state("a"), "cancelled")
+
+    def test_done_with_an_open_pr_means_ready_for_review(self):
+        self.implementing()
+        self.report("a", "worker", "done")
+        self.tick()
+        self.assertEqual(self.state("a"), "ready")
+
     def test_pr_of_another_branch_is_sent_back_then_to_human(self):
         self.start()
         self.gh.add_pr(7, "a", branch="ai/other")
