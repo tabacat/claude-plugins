@@ -699,8 +699,11 @@ class Dispatcher:
         cwd = entry.get("cwd") or (self.sess(entry) or {}).get("cwd") if entry else None
         # Сессия открыта во вкладке терминала (claude attach). Живую сессию --resume не продолжает, а копирует,
         # прежнюю retire_forks останавливает — и вкладка закрывалась. Так было: аннотация agentation закрыла
-        # вкладку, в которой человек вёл интерактивную задачу. Открываем вкладку новой сессии.
-        watched = bool(entry) and self.claude.attached(entry["id"])
+        # вкладку, в которой человек вёл интерактивную задачу. Открываем вкладку новой сессии — только у
+        # интерактивной задачи: там человек работает во вкладке сам. Обычной задаче вкладку не открываем: так
+        # было — вкладку, открытую раз, очередь переоткрывала при каждом пробуждении (повтор, дополнение, ответ
+        # ревью), и терминал сам выскакивал снова и снова. Её задача открывается кликом в панели.
+        watched = bool(entry) and is_interactive(t) and self.claude.attached(entry["id"])
         model, effort = self.session_model(t, role, entry)
         new_id, out = self.claude.resume(sid_full, prompt, mode=self.cfg.get("permission_mode"), cwd=cwd,
                                          model=model, effort=effort,

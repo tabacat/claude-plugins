@@ -758,14 +758,17 @@ function renderWaiting() {
   setHTML($("waitlist"), items.join(""));
 }
 
+// Задача закончена (снята, смержена, выполнена) / ушла в «Завершённые задачи» (ещё и отвеченный вопрос).
+// Одно определение для доски и для свёрнутой строки проекта: прежде строка считала «ответ дан» задачей в работе.
+const isClosed = t => t.state === "merged" || t.state === "done" || t.state === "cancelled";
+const isEnded = t => isClosed(t) || t.state === "answered";
+
 function renderBoard(p) {
   const k = esc(p.key);
   let html = `<div class="head left">${T("Задача", "Task")}</div>` + STATIONS.map(n => `<div class="head">${n}</div>`).join("")
     + `<div class="head right">${T("PR, раунды, токены", "PR, rounds, tokens")}</div>`;
   // завершённые задачи (смержено, выполнено, снято) — свёрнутым списком под активными
-  const isClosed = t => t.state === "merged" || t.state === "done" || t.state === "cancelled";
   // вопрос с ответом ничего не ждёт: он сворачивается вместе с завершёнными, но его ещё можно дополнить
-  const isEnded = t => isClosed(t) || t.state === "answered";
   const active = p.tasks.filter(t => !isEnded(t)).sort(taskOrder(newestCreatedFirst)), ended = p.tasks.filter(isEnded).sort(taskOrder(newestFirst));
   if (!p.tasks.length) {
     html += `<div class="empty" style="grid-column: 1 / -1">${T("Задач нет. Нажмите «Дать задачу» и напишите в открывшемся чате, что сделать.",
@@ -869,7 +872,7 @@ function renderProject(p) {
   const open = !projClosed.has(p.key);
   const fold = `<button class="pfold" data-toggle-project="${k}" aria-expanded="${open}" title="${open ? T("Свернуть проект", "Collapse the project") : T("Развернуть проект", "Expand the project")}"><span class="chev">▸</span></button>`;
   // свёрнутый проект: вместо доски — сколько задач идёт и сколько ждёт вас
-  const live = (p.tasks || []).filter(t => !["merged", "done", "cancelled"].includes(t.state));
+  const live = (p.tasks || []).filter(t => !isEnded(t));  // как доска: «Завершённые задачи» сюда не входят
   const waits = live.filter(t => t.needs).length;
   const folded = open ? "" : `, ${T("задач в работе", pl(live.length, "task", "tasks") + " in progress")}: ${live.length}${waits ? T(`, ждут вас: <b>${waits}</b>`, `, <b>${waits}</b> waiting for you`) : ""}`;
   return `<section class="project${open ? "" : " folded"}">

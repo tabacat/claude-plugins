@@ -502,7 +502,7 @@ def start_server(provider, port: int, wake: threading.Event, service: bool = Fal
             q = {k: v[-1] for k, v in parse_qs(urlsplit(self.path).query).items()}
             given = self.headers.get("X-Aiflow-Token") or q.get("token") or ""
             if not self._host_ok() or not secrets.compare_digest(given, svc.notify_token()):
-                return self._json(403, {"error": "forbidden"})
+                return self._forbid()
             try:
                 n = int(self.headers.get("Content-Length") or 0)
                 body = json.loads(self.rfile.read(n) or b"{}")
@@ -518,6 +518,17 @@ def start_server(provider, port: int, wake: threading.Event, service: bool = Fal
             results = [svc.submit_event(e, wake) for e in evs]
             return self._json(200, {"ok": all(r.get("ok") for r in results), "results": results})
 
+        def _forbid(self):
+            """403 на POST. Тело запроса дочитывается: если закрыть сокет с непрочитанными данными, Windows
+            рвёт соединение (RST), и клиент вместо 403 получает ConnectionAbortedError."""
+            try:
+                n = min(int(self.headers.get("Content-Length") or 0), 1 << 20)
+                if n > 0:
+                    self.rfile.read(n)
+            except (ValueError, OSError):
+                pass
+            return self._json(403, {"error": "forbidden"})
+
         def end_headers(self):
             if service and urlsplit(self.path).path == "/api/notify":
                 self._cors()
@@ -527,7 +538,7 @@ def start_server(provider, port: int, wake: threading.Event, service: bool = Fal
             if service and urlsplit(self.path).path == "/api/notify":
                 return self._notify()
             if not self._host_ok() or self.headers.get("X-Aiflow-Token") != token:
-                return self._json(403, {"error": "forbidden"})
+                return self._forbid()
             if self.path != "/api/action":
                 return self._json(404, {"error": "not found"})
             try:

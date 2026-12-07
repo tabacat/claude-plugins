@@ -143,6 +143,23 @@ class InteractiveSession(ProjectCase):
         self.assertEqual(self.claude.stopped, [old])
         self.assertEqual(self.tabs, [])
 
+    def test_woken_ordinary_task_opens_no_tab_even_if_it_was_open(self):
+        # так было: вкладку, открытую раз, очередь переоткрывала при каждом пробуждении задачи
+        self.add("plain")
+        self.tick()
+        old = self.sid("plain", "planner")
+        self.claude.finish_turn(old)
+        self.claude.sessions[old]["pid"] = 4242
+        self.claude.fork_on_resume = True
+        self.claude.attached_ids.add(old)
+        self.age("plain", 5, role="planner")
+        t = self.task("plain")
+        t["amendments"] = [{"n": 1, "text": "и ещё README", "at": aiflow.iso(), "source": "cli"}]
+        self.store.save_task(t)
+        self.tick()
+        self.assertNotEqual(self.sid("plain", "planner"), old)  # пробуждение было
+        self.assertEqual(self.tabs, [])
+
     def test_tab_the_queue_opens_leaves_the_foreground_to_the_user(self):
         # так было: при пробуждении задачи терминал сам выходил на передний план с её вкладкой
         import aiflow_ui
