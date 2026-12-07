@@ -190,6 +190,14 @@ class ReportChecks(ProjectCase):
         self.tick()
         self.assertEqual(self.state("a"), "merged")
 
+    def test_approved_review_that_merged_the_pr_finishes_the_task(self):
+        # исполнитель сам прогнал aiflow review: ревью одобрило PR, смержило его и записало отчёт approved
+        self.implementing()
+        self.gh.prs[7]["state"] = "MERGED"
+        self.report("a", "worker", "approved", 7)
+        self.tick()
+        self.assertEqual(self.state("a"), "merged")
+
     def test_ready_after_the_pr_was_merged_finishes_the_task(self):
         self.implementing()
         self.gh.prs[7]["state"] = "MERGED"

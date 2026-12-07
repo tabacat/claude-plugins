@@ -1060,6 +1060,16 @@ def pid_alive(pid: int) -> bool:
         ok = k32.GetExitCodeProcess(h, ctypes.byref(code))
         k32.CloseHandle(h)
         return bool(ok) and code.value == 259  # STILL_ACTIVE
+    # Вышедший потомок остаётся зомби, пока его не дождутся, и kill(pid, 0) для него проходит. Так было: dev-сервер
+    # aiflow serve (потомок службы) упал, а служба считала его живым и не перезапускала; тест на это падал в CI на
+    # Linux через раз — Python дожидается брошенных потомков только при следующем запуске процесса.
+    try:
+        if os.waitpid(pid, os.WNOHANG)[0] == pid:
+            return False
+    except ChildProcessError:
+        pass  # не наш потомок: его дождётся свой родитель
+    except OSError:
+        pass
     try:
         os.kill(pid, 0)
     except ProcessLookupError:

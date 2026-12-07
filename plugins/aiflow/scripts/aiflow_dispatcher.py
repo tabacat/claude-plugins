@@ -1692,14 +1692,15 @@ class Dispatcher:
             if rep.get("status") == "started":
                 self.early_pr(t, rep)  # исполнитель задачи без плана открыл черновой PR и работает дальше
                 return
-            if rep.get("status") in ("done", "ready_for_review") and t.get("pr") and not is_interactive(t):
-                # Так было: PR задачи смержили, пока она снова была у исполнителя (после разрешения путей).
-                # ready_for_review отклонялся («PR не открыт»), done у задачи с PR не разбирался вовсе, ход
-                # считался законченным без отчёта, и исполнителя будили снова — шесть раз подряд.
+            if rep.get("status") in ("done", "approved", "ready_for_review") and t.get("pr") and not is_interactive(t):
+                # Так было: исполнитель сам прогнал aiflow review, ревью одобрило и смержило PR (отчёт approved),
+                # а задача оставалась «в реализации». approved и done у задачи с PR не разбирались, ready_for_review
+                # отклонялся («PR не открыт»), ход считался законченным без отчёта, и исполнителя будили снова —
+                # шесть раз подряд.
                 if self.pr_gone(t):
                     return
-                if rep.get("status") == "done":
-                    rep = {**rep, "status": "ready_for_review"}  # у задачи открытый PR: done значит «готово к ревью»
+                if rep.get("status") in ("done", "approved"):
+                    rep = {**rep, "status": "ready_for_review"}  # PR ещё открыт: дальше обычное ревью очереди
             if rep.get("status") == "done" and (not t.get("pr") or is_interactive(t)):
                 if rep.get("pr") and is_interactive(t):
                     t["pr"] = int(rep["pr"])  # интерактивная сессия оставила PR пользователю: без ревью и мержа
