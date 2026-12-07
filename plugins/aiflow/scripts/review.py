@@ -496,7 +496,11 @@ def reviewer_config(r: Runner, tmp: Path, name: str = "reviewer") -> dict:
     }
     path = tmp / "opencode.json"
     path.write_text(json.dumps(cfg, ensure_ascii=False, indent=1), encoding="utf-8")
-    return {**r.plain_env, "OPENCODE_CONFIG": str(path)}
+    # gh ревьюера (gh pr view, gh pr diff) — от аккаунта проекта (gh_account), как и прочие вызовы gh aiflow.
+    # Так было: проект жил под вторым аккаунтом, gh ревьюера шёл от активного, PR «не находился», ревьюер искал
+    # план по файлам вне рабочей копии, opencode отклонял чтение, и ход кончался без ответа — три попытки подряд.
+    env, _ = aiflow.gh_account_env(["gh"], r.cwd, r.plain_env)
+    return {**(env if env is not None else r.plain_env), "OPENCODE_CONFIG": str(path)}
 
 
 class ReviewerStalled(RuntimeError):

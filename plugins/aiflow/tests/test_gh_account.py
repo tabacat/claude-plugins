@@ -173,3 +173,33 @@ class Labels(unittest.TestCase):
         self.denied = True
         with self.assertRaises(aiflow.AiflowError):
             aiflow_core.approve_plan(store, "a", self.gh)
+
+
+class Reviewer(unittest.TestCase):
+    """gh внутри opencode-ревьюера (gh pr view, gh pr diff) идёт от аккаунта проекта, а не от активного."""
+
+    def setUp(self):
+        import review
+        self.review = review
+        self.tmp = Path(tempfile.mkdtemp(prefix="aiflow-rev-"))
+        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+        self.root = self.tmp / "repo"
+        (self.root / ".aiflow").mkdir(parents=True)
+        tokens = mock.patch.object(aiflow_core, "gh_token", side_effect=lambda login: f"tok-{login}")
+        tokens.start()
+        self.addCleanup(tokens.stop)
+        env = mock.patch.dict(os.environ, {"GH_TOKEN": "bot"}, clear=False)
+        env.start()
+        self.addCleanup(env.stop)
+
+    def env(self) -> dict:
+        r = self.review.Runner("gh", "opencode", None, self.root)
+        return self.review.reviewer_config(r, self.tmp)
+
+    def test_project_account_token_goes_to_the_reviewer(self):
+        aiflow.write_json(self.root / ".aiflow" / "config.json", {"gh_account": "anon-cat"})
+        self.assertEqual(self.env()["GH_TOKEN"], "tok-anon-cat")
+
+    def test_without_an_account_the_reviewer_has_no_token(self):
+        aiflow.write_json(self.root / ".aiflow" / "config.json", {})
+        self.assertNotIn("GH_TOKEN", self.env())
