@@ -539,6 +539,23 @@ def wanted_paths(t: dict, review: dict | None, cfg: dict) -> list[str]:
     return out
 
 
+def apply_allowed_paths(store, t: dict, paths: list[str]) -> bool:
+    """Записать задаче разрешённые защищённые пути (под замком прохода очереди). True — задача ждёт человека,
+    и после разрешения её нужно повторить."""
+    allowed = t.setdefault("allowed_protected_paths", [])
+    allowed.extend(g for g in paths if g not in allowed)
+    t.pop("path_asked", None)
+    t.pop("path_request", None)
+    t.setdefault("history", []).append({"at": iso(), "from": t.get("state"), "to": t.get("state"),
+                                        "note": L("разрешены защищённые пути: ", "protected paths allowed: ") + ", ".join(paths)})
+    if t.get("state") == "needs_human":
+        t["retry_note"] = "человек разрешил защищённые пути: " + ", ".join(allowed)
+    store.save_task(t)
+    store.event("config", t["id"], L(f"{t['id']}: разрешены защищённые пути — ", f"{t['id']}: protected paths allowed: ")
+                + ", ".join(paths))
+    return t.get("state") == "needs_human"
+
+
 def unknown_model_note(model: str, known: list[str]) -> str:
     """Пояснение, если модели ревьюера нет в списке opencode: чаще всего это опечатка в имени."""
     if not model or not known or model in known:

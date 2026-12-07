@@ -547,6 +547,8 @@ function sigOf(key, id) {
   return t ? t.state + "|" + (t.needs || "") + "|" + (t.allowed_paths || []).join(",") : "gone";
 }
 function isBusy(key, id) {
+  const t = id && findTask(key, id);
+  if (t && t.pending && t.pending.length) return true;  // команда задачи ждёт прохода очереди
   const b = busy.get(busyKey(key, id));
   if (!b) return false;
   if (Date.now() > b.until || sigOf(key, id) !== b.sig) { busy.delete(busyKey(key, id)); return false; }

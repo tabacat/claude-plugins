@@ -21,7 +21,7 @@ from pathlib import Path
 # Всё, что определено в модулях aiflow_*, доступно и как aiflow.<имя>: так к нему обращаются review.py,
 # служба, панель и тесты. Поэтому здесь импортируется всё, а не только то, что нужно командам.
 from aiflow_core import (
-    opencode_exe, opencode_private,
+    apply_allowed_paths, opencode_exe, opencode_private,
     AMEND_MARKER, AiflowError, BOT_LOGINS, CI_FAIL, CI_PASS, COMPLEXITIES, DEFAULT_CONFIG, EFFORTS, ENTRY, FINISHED,
     GH_NET_ANY, GH_NET_SAFE, GH_RETRY_DELAYS, HERE, HISTORY_KEEP, HUMAN_CODES, HUMAN_CODE_WORDS, HUMAN_MARKER,
     IMPLEMENTING, L, LANGS, LDict, forget_lang, lang, LIMIT_HITS_MAX, LIMIT_LOG_TAIL, LIMIT_RE, MANUAL_PAUSES, MARKERS, MODEL_FIELDS, MODEL_NAME_RE,
@@ -778,27 +778,26 @@ def allow_paths(store: Store, tid: str, paths: list[str]) -> list[str]:
         clean.append(g)
     if not clean or len(clean) > 20:
         raise AiflowError(L("укажите от 1 до 20 путей", "give 1 to 20 paths"))
+    t = store.task(tid)
+    if not t:
+        raise AiflowError(L(f"нет задачи {tid}", f"no task {tid}"))
+    if t.get("state") in TERMINAL:
+        raise AiflowError(L(f"задача {tid} уже завершена", f"task {tid} is already finished"))
+    service = bool(FileLock(store.runs / "monitor.lock").owner())
     lock = FileLock(store.runs / "tick.lock", stale_minutes=15)
-    if not lock.acquire(wait_seconds=120):
-        raise AiflowError(L("очередь занята дольше 2 минут, повторите позже", "the queue is busy for more than 2 minutes, try again later"))
+    # Так было: панель ждала замок прохода очереди до 2 минут, пока служба проходила проект, — кнопка «ничего не
+    # делала». При работающей службе разрешение не ждёт: уходит командой, и служба применит его сразу после прохода.
+    if not lock.acquire(wait_seconds=3 if service else 120):
+        if not service:
+            raise AiflowError(L("очередь занята дольше 2 минут, повторите позже", "the queue is busy for more than 2 minutes, try again later"))
+        store.command({"cmd": "allow_paths", "id": tid, "paths": clean})
+        import aiflow_service as svc
+        svc.poke(store.root)
+        return [g for g in clean if g not in (t.get("allowed_protected_paths") or [])]
     try:
-        t = store.task(tid)
-        if not t:
-            raise AiflowError(L(f"нет задачи {tid}", f"no task {tid}"))
-        if t.get("state") in TERMINAL:
-            raise AiflowError(L(f"задача {tid} уже завершена", f"task {tid} is already finished"))
-        allowed = t.setdefault("allowed_protected_paths", [])
-        added = [g for g in clean if g not in allowed]
-        allowed.extend(added)
-        t.pop("path_asked", None)
-        t.pop("path_request", None)
-        t.setdefault("history", []).append({"at": iso(), "from": t.get("state"), "to": t.get("state"),
-                                            "note": L("разрешены защищённые пути: ", "protected paths allowed: ") + ", ".join(clean)})
-        if t.get("state") == "needs_human":
-            t["retry_note"] = "человек разрешил защищённые пути: " + ", ".join(allowed)
-        store.save_task(t)
-        store.event("config", tid, L(f"{tid}: разрешены защищённые пути — ", f"{tid}: protected paths allowed: ") + ", ".join(clean))
-        needs_retry = t.get("state") == "needs_human"
+        t = store.task(tid) or t
+        added = [g for g in clean if g not in (t.get("allowed_protected_paths") or [])]
+        needs_retry = apply_allowed_paths(store, t, clean)
     finally:
         lock.release()
     if needs_retry:

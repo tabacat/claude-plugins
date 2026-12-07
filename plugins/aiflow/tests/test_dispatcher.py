@@ -2443,6 +2443,33 @@ class BlockedSessionSaysWhy(ProjectCase):
         row = aiflow.build_state(self.store, self.claude.agents())["tasks"][0]
         self.assertEqual((row["asks_paths"], row["wants_paths"]), (False, []))
 
+    def test_allow_paths_does_not_wait_for_a_running_pass(self):
+        # так было: служба проходила проект, панель ждала замок прохода до 2 минут, и кнопка «ничего не делала»
+        self.start()
+        self.report("a", "planner", "blocked", None, summary="protected path .github/workflows/ci.yml: needed by the plan")
+        self.claude.finish_turn(self.sid("a", "planner"))
+        self.tick()
+        self.assertEqual(self.task("a")["state"], "needs_human")
+        service = aiflow.FileLock(self.store.runs / "monitor.lock")
+        passing = aiflow.FileLock(self.store.runs / "tick.lock", stale_minutes=15)
+        self.assertTrue(service.acquire() and passing.acquire())
+        self.addCleanup(service.release)
+        import aiflow_service as svc
+        started = time.time()
+        with mock.patch.object(svc, "poke") as poked:
+            aiflow.allow_paths(self.store, "a", [".github/workflows/ci.yml"])
+        self.assertLess(time.time() - started, 10)
+        poked.assert_called_once()
+        self.assertEqual(self.task("a").get("allowed_protected_paths") or [], [])  # ещё не применено: идёт проход
+        row = aiflow.build_state(self.store, self.claude.agents())["tasks"][0]
+        self.assertEqual(row["pending"], ["allow_paths"])  # панель держит кнопки выключенными и после перезагрузки
+        passing.release()
+        self.tick()
+        t = self.task("a")
+        self.assertEqual(t["allowed_protected_paths"], [".github/workflows/ci.yml"])
+        self.assertNotEqual(t["state"], "needs_human")  # повтор пошёл в том же проходе
+        self.assertEqual(aiflow.build_state(self.store, self.claude.agents())["tasks"][0]["pending"], [])
+
     def test_action_denied_by_claude_code_is_not_a_path_request(self):
         # так было: путь уже разрешён, а запись файла запретил классификатор автоматического режима Claude Code;
         # слово allowed_protected_paths в отчёте показало «Разрешить пути…», и диалог открывался пустым
