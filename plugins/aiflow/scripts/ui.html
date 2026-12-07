@@ -628,7 +628,26 @@ function staleToken() {
 // (или очереди проекта) заблокированы, чтобы не нажать дважды и не гадать, сработало ли.
 const QUEUED = new Set(["approve", "retry", "allow_paths", "cancel", "pause", "resume"]);
 const BUSY_MS = 3 * 60 * 1000;
-const busy = new Map();
+// Блокировка переживает перезагрузку страницы и другие окна панели: хранится в localStorage.
+// Так было: после перезагрузки кнопки снова становились активными, пока очередь ещё выполняла нажатое.
+class SavedBusy extends Map {
+  set(k, v) { super.set(k, v); this.save(); return this; }
+  delete(k) { const r = super.delete(k); if (r) this.save(); return r; }
+  save() { try { localStorage.setItem("aiflow.busy", JSON.stringify([...this])); } catch (e) { /* хранилище недоступно */ } }
+}
+const busy = new SavedBusy();
+try {
+  for (const [k, v] of JSON.parse(localStorage.getItem("aiflow.busy") || "[]"))
+    if (v && v.until > Date.now()) Map.prototype.set.call(busy, k, v);
+} catch (e) { /* испорченная запись — без блокировок */ }
+addEventListener("storage", e => {  // нажали в другом окне панели
+  if (e.key !== "aiflow.busy") return;
+  try {
+    Map.prototype.clear.call(busy);
+    for (const [k, v] of JSON.parse(e.newValue || "[]")) Map.prototype.set.call(busy, k, v);
+  } catch (err) { /* как есть */ }
+  if (last) render(last);
+});
 function busyKey(key, id) { return key + ":" + (id || "queue"); }
 function sigOf(key, id) {
   if (!id) { const p = project(key); return JSON.stringify(p ? p.paused || null : null); }
