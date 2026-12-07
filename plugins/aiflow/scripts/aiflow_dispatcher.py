@@ -488,7 +488,10 @@ class Dispatcher:
                             "report": t.get("report_seen")}
         self.set_state(t, "needs_human", reason, code=action if action in HUMAN_CODES else "other")
         if t.get("pr"):
-            self.gh.add_label(t["pr"], self.cfg["labels"]["needs_human"])
+            try:  # метка — подсказка в GitHub; задача уже «нужен человек», и в панели это видно и без неё
+                self.gh.add_label(t["pr"], self.cfg["labels"]["needs_human"])
+            except AiflowError as e:
+                self.store.log(t["id"], {"label_failed": str(e)[:300]})
         todo = L(f" Что сделать: {t['human_action']}", f" What to do: {t['human_action']}") if t["human_action"] else ""
         self.emit(t, "needs_human", L(f"{t['id']}: нужен человек — {reason}.{todo}", f"{t['id']}: needs you — {reason}.{todo}"),
                   key=f"human:{iso()[:16]}:{reason[:40]}")

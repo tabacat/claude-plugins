@@ -14,6 +14,7 @@ from unittest import mock
 import helpers  # noqa: F401 — путь к scripts и язык
 import aiflow
 import aiflow_core
+import aiflow_tools
 
 
 class Account(unittest.TestCase):
@@ -116,3 +117,59 @@ class SessionHook(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Labels(unittest.TestCase):
+    """GH.add_label: метки нет в репозитории — создать и поставить снова; не вышло — ошибка, а не тишина."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix="aiflow-labels-"))
+        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+        self.calls: list[tuple] = []
+        self.repo_labels: set[str] = set()
+        self.denied = False
+        with mock.patch.object(aiflow_tools, "need", return_value="gh"):
+            self.gh = aiflow_tools.GH(self.tmp)
+        self.gh.call = self.fake
+
+    def fake(self, *args, timeout=60):
+        self.calls.append(args)
+        if self.denied:
+            return subprocess.CompletedProcess(args, 1, "", "GraphQL: Could not resolve to a Repository")
+        if args[:2] == ("label", "create"):
+            self.repo_labels.add(args[2])
+            return subprocess.CompletedProcess(args, 0, "", "")
+        if args[:2] == ("pr", "edit") and args[3] == "--add-label":
+            if args[4] not in self.repo_labels:
+                return subprocess.CompletedProcess(args, 1, "", f"could not add label: '{args[4]}' not found")
+            return subprocess.CompletedProcess(args, 0, "", "")
+        raise AssertionError(args)
+
+    def test_a_missing_label_is_created_and_set(self):
+        self.gh.add_label(1, "plan-approved")
+        made = [c for c in self.calls if c[:2] == ("label", "create")]
+        self.assertEqual(len(made), 1)
+        self.assertEqual(made[0][2], "plan-approved")
+        self.assertIn("0E8A16", made[0])  # цвет метки одобрения, как у aiflow init
+        self.assertEqual([c[:2] for c in self.calls].count(("pr", "edit")), 2)
+
+    def test_an_existing_label_is_set_without_creating(self):
+        self.repo_labels.add("plan-approved")
+        self.gh.add_label(1, "plan-approved")
+        self.assertEqual(self.calls, [("pr", "edit", "1", "--add-label", "plan-approved")])
+
+    def test_a_failure_is_an_error_not_silence(self):
+        self.denied = True
+        with self.assertRaises(aiflow.AiflowError) as e:
+            self.gh.add_label(1, "plan-approved")
+        self.assertIn("plan-approved", str(e.exception))
+        self.assertIn("Could not resolve", str(e.exception))
+
+    def test_approval_fails_loudly_when_the_label_cannot_be_set(self):
+        store = mock.Mock()
+        store.task.return_value = {"id": "a", "pr": 1}
+        store.config.return_value = {"labels": {"approved": "plan-approved"}}
+        self.gh.pr = lambda n, fields: {"body": "## Goal\nx\n"}
+        self.denied = True
+        with self.assertRaises(aiflow.AiflowError):
+            aiflow_core.approve_plan(store, "a", self.gh)

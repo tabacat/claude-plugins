@@ -30,7 +30,7 @@ from aiflow_core import (
     REVIEW_ACTIONS, SIDE_STATES, STAGES, STAGE_LABEL, STATION, TALK_KINDS, TASK_ID_RE, TEMPLATES, TERMINAL, TickBusy,
     VERSION, WHAT_TO_DO, WORKER_MD, WORKER_STAGES, _BOOT, _plugin_version, after, age_minutes, aiflow_home,
     boot_time, by_complexity, check_model_field, ci_summary, ci_text, context_choice, gh_account_for, gh_is_read,
-    gh_token, gh_with_retry, GH_LOGIN_RE,
+    gh_token, gh_with_retry, GH_LOGIN_RE, LABEL_SPECS, label_spec,
     glob_to_re, inbox_dirs, is_direct, is_human_comment, iso, kill_tree, need, notify_level, notify_status, now,
     owner_alive, parse_iso, path_matches, pid_alive, planner_choice, process_start, read_json, repo_root, run,
     run_tree, short_reason, should_notify, step_finder, step_spans, unknown_model_note, visited_stations, wanted_paths,
@@ -193,13 +193,22 @@ def cmd_init(args, root: Path) -> int:
     created.append(L(".claude/settings.json (права для фоновых сессий)", ".claude/settings.json (permissions for background sessions)"))
     created.append(setup_desktop_preview(root, store))
     if shutil.which("gh"):
-        cfg = store.config()
-        for name, color, desc in ((cfg["labels"]["approved"], "0E8A16",
-                                   L("План одобрен, можно реализовывать", "The plan is approved, it can be implemented")),
-                                  (cfg["labels"]["needs_human"], "D93F0B", L("aiflow: нужен человек", "aiflow: needs a human")),
-                                  (cfg["labels"]["retry"], "1D76DB", L("aiflow: повторить задачу", "aiflow: retry the task"))):
-            run(["gh", "label", "create", name, "--color", color, "--description", desc, "--force"], cwd=root)
-        created.append(L("метки GitHub: plan-approved, needs-human, retry", "GitHub labels: plan-approved, needs-human, retry"))
+        names = [store.config()["labels"][k] for k in LABEL_SPECS]
+        gh = GH(root)
+        failed = {}
+        for name in names:
+            p = gh.create_label(name)
+            if p.returncode != 0:
+                failed[name] = (p.stderr or p.stdout or "").strip().splitlines()[-1:] or [f"gh exit {p.returncode}"]
+        if not failed:
+            created.append(L("метки GitHub: ", "GitHub labels: ") + ", ".join(names))
+        else:
+            # не молчать: без plan-approved одобрение плана не ставится (очередь создаст метку сама, если gh
+            # к тому времени пойдёт от аккаунта с доступом, — например после gh_account в .aiflow/config.json)
+            created.append(L("метки GitHub НЕ созданы (", "GitHub labels are NOT created (") + ", ".join(failed)
+                           + "): " + next(iter(failed.values()))[0][:200]
+                           + L(". Проверьте аккаунт gh (gh_account в .aiflow/config.json) и запустите aiflow init снова",
+                               ". Check the gh account (gh_account in .aiflow/config.json) and run aiflow init again"))
     import aiflow_service as svc
     if svc.register(root):
         created.append(L("проект добавлен в службу aiflow (~/.aiflow/projects.json)",
@@ -287,6 +296,20 @@ def doctor_checks(root: Path | None, quick: bool) -> list[tuple[bool, str]]:
     if shutil.which("gh"):
         p = run(["gh", "auth", "status"], cwd=root, timeout=30)
         res.append(check(L("gh авторизован", "gh is signed in"), p.returncode == 0, "gh auth login"))
+        if store.initialized:
+            # без plan-approved одобрение плана не ставится; init мог их не создать (gh шёл от чужого аккаунта)
+            names = [store.config()["labels"][k] for k in LABEL_SPECS]
+            p = run(["gh", "label", "list", "--json", "name", "--limit", "500"], cwd=root, timeout=30)
+            try:
+                have = {x.get("name") for x in json.loads(p.stdout or "[]")} if p.returncode == 0 else None
+            except ValueError:
+                have = None
+            missing = [n for n in names if have is not None and n not in have]
+            res.append(check(L("метки GitHub: ", "GitHub labels: ") + ", ".join(names), have is not None and not missing,
+                             (L("нет в репозитории: ", "missing in the repository: ") + ", ".join(missing)
+                              + L(" — aiflow init создаст их", " — aiflow init creates them")) if have is not None
+                             else L("список меток не прочитан: ", "could not read the labels: ")
+                             + (p.stderr or p.stdout or "").strip()[:200]))
     if shutil.which("claude"):
         p = run(["claude", "agents", "--json", "--cwd", str(root)], cwd=root, timeout=60)
         ok = p.returncode == 0 and p.stdout.strip().startswith("[")

@@ -8,7 +8,10 @@ import re
 import urllib.request
 from pathlib import Path
 
-from aiflow_core import AiflowError, L, gh_with_retry, need, run
+from aiflow_core import AiflowError, L, gh_with_retry, label_spec, need, read_json, run
+
+# gh pr edit --add-label с меткой, которой нет в репозитории: «'plan-approved' not found»
+LABEL_MISSING_RE = re.compile(r"not found", re.I)
 
 
 def settled_session(e: dict) -> dict:
@@ -271,9 +274,25 @@ class GH:
             return None
         return {x.strip() for x in (p.stdout or "").splitlines() if x.strip()}
 
+    def create_label(self, name: str):
+        """Создать метку очереди (или обновить цвет и описание существующей). → CompletedProcess."""
+        labels = (read_json(self.root / ".aiflow" / "config.json", {}) or {}).get("labels")
+        color, desc = label_spec(name, labels if isinstance(labels, dict) else None)
+        return self.call("label", "create", name, "--color", color, "--description", desc, "--force")
+
     def add_label(self, n: int, label: str) -> None:
-        self.call("pr", "edit", str(n), "--add-label", label)
+        """Поставить метку на PR. Метки нет в репозитории — создать её и поставить снова: так было — aiflow init
+        шёл от аккаунта gh без доступа к репозиторию, метки не создались, и одобрение плана молча не ставилось.
+        Не вышло — AiflowError: одобрение, которого нет, не должно выглядеть сделанным."""
+        p = self.call("pr", "edit", str(n), "--add-label", label)
+        if p.returncode != 0 and LABEL_MISSING_RE.search((p.stderr or "") + (p.stdout or "")):
+            made = self.create_label(label)
+            if made.returncode == 0:
+                p = self.call("pr", "edit", str(n), "--add-label", label)
         self.forget(n)
+        if p.returncode != 0:
+            raise AiflowError(L(f"метка {label} не поставлена на PR #{n}: ", f"label {label} is not set on PR #{n}: ")
+                              + ((p.stderr or p.stdout or "").strip()[:300] or f"gh exit {p.returncode}"))
 
     def remove_label(self, n: int, label: str) -> None:
         self.call("pr", "edit", str(n), "--remove-label", label)

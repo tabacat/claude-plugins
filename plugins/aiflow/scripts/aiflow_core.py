@@ -811,6 +811,22 @@ def kill_tree(proc: subprocess.Popen) -> None:
 
 
 GH_LOGIN_RE = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$")
+
+# Метки GitHub очереди (ключ в настройке labels → цвет и описание). Их создаёт aiflow init, а если не смог
+# (gh шёл от аккаунта без доступа к репозиторию), — GH.add_label при первой постановке такой метки.
+LABEL_SPECS = {"approved": ("0E8A16", ("План одобрен, можно реализовывать", "The plan is approved, it can be implemented")),
+               "needs_human": ("D93F0B", ("aiflow: нужен человек", "aiflow: needs a human")),
+               "retry": ("1D76DB", ("aiflow: повторить задачу", "aiflow: retry the task"))}
+
+
+def label_spec(name: str, labels: dict | None = None) -> tuple[str, str]:
+    """Цвет и описание метки очереди по её имени (labels — настройка проекта, по умолчанию — умолчания).
+    Метка не из очереди — серая без описания."""
+    names = labels or DEFAULT_CONFIG["labels"]
+    for key, (color, desc) in LABEL_SPECS.items():
+        if names.get(key) == name:
+            return color, L(*desc)
+    return "EDEDED", ""
 GH_TOKEN_TTL = 600  # токен из gh перечитывается раз в 10 минут: его могли обновить через gh auth refresh
 _gh_tokens: dict[str, tuple[float, str]] = {}
 
