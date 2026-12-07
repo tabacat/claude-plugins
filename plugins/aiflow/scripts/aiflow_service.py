@@ -339,6 +339,20 @@ def _foreign_monitor(store: Store) -> int:
     return pid if pid and pid != os.getpid() and (not svc or pid != int(svc["pid"])) else 0
 
 
+def _warm_daily(days: int = 90) -> None:
+    """Прочитать журналы сессий за период графиков, пока их никто не ждёт. Разобранные журналы служба держит
+    в памяти, и после её перезапуска (каждое обновление плагина) первая вкладка «Статистика» ждала разбора
+    тысячи журналов — 5–20 секунд. 90 дней — самый длинный период панели: короче берут те же журналы."""
+    import aiflow_view
+    for root in projects():
+        try:
+            st = Store(Path(root))
+            if st.initialized:
+                aiflow_view.build_daily(st, days)
+        except Exception:  # прогрев — не работа: ошибка в нём ничего не должна ломать
+            continue
+
+
 class _Panel:
     def __init__(self, wake: threading.Event):
         self.wake = wake
@@ -355,6 +369,7 @@ class _Panel:
         try:
             self.srv, _ = start_server(lambda: [Store(Path(r)) for r in projects()], self.port, self.wake, service=True)
             self.error = ""
+            threading.Thread(target=_warm_daily, daemon=True, name="aiflow-warm-daily").start()
         except OSError as e:
             self.error = L(f"порт {self.port} занят ({e.strerror or e}); повтор через {PANEL_RETRY_SECONDS} с",
                            f"port {self.port} is busy ({e.strerror or e}); retry in {PANEL_RETRY_SECONDS} s")
