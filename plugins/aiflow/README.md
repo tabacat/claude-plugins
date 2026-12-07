@@ -26,13 +26,18 @@ decision through desktop notifications and the panel.
 | `bin/aiflow` | The dispatcher and its subcommands; on the PATH of the sessions' Bash commands |
 | `scripts/aiflow.py` | CLI commands and the common entry point; the queue code is in the `scripts/aiflow_*.py` modules (see "Code") |
 | `scripts/review.py` | One review round: CI gate, protected paths, the reviewer model, inline review, automerge |
-| `scripts/ui.html` | The panel: what waits for you, the task board by stage, events |
+| `scripts/ui.html` | The panel: tabs with what waits for you and the task board, usage, charts by day, events, settings |
 
 ## Requirements
 
 Claude Code with agent view (`claude agents` opens the full-screen list), Python 3.10+, `git`, `gh`
 (signed in), `opencode` with a connected model for reviews (DeepSeek by default). A separate GitHub
 bot account is needed only in the `review_identity: bot` mode (see below).
+
+aiflow looks for opencode in this order: the `opencode` path in `~/.aiflow/config.json`, the CLI bundled
+with OpenCode Desktop (`%LOCALAPPDATA%\Programs\@opencode-aidesktop\resources\opencode-cli.exe` on
+Windows), then `opencode` on `PATH`. With opencode 2 the reviewer runs with `--standalone`, so it does
+not go through the desktop app's background service and keeps aiflow's own agent config.
 
 ## Installation
 
@@ -67,7 +72,7 @@ If you keep the marketplace in git, commit the executable bit:
    creates `.aiflow/config.json` and the templates `.github/workflows/ci.yml` and
    `docs/ARCHITECTURE.md`, adds permissions for background sessions to `.claude/settings.json`, and
    creates the labels `plan-approved`, `needs-human`, `retry`.
-4. **Settings.** Pick the reviewer model in the panel (“Settings” at the bottom of the page) or write
+4. **Settings.** Pick the reviewer model in the panel (the “Settings” tab) or write
    `reviewer_model` in `.aiflow/config.json` (`opencode models deepseek`). Optionally put your own
    reviewer instructions in `.opencode/aiflow-reviewer.md` (the default is the plugin's
    `templates/reviewer.md`; aiflow runs it as the `aiflow-reviewer` agent through a separate opencode
@@ -228,12 +233,20 @@ The service serves it: `http://127.0.0.1:8765/`. `aiflow ui --open --detach` (or
 the service if needed and opens the panel in a separate window (Edge or Chrome app mode, otherwise a
 browser tab). The panel listens only on loopback; actions are protected by a page token.
 
-Sections of the panel, top to bottom:
+The panel has tabs: **Tasks**, **Usage**, **Statistics**, **Events** and **Settings**. The “Tasks” tab
+shows how many tasks wait for you. The panel remembers the open tab, and the address shows it
+(`#tasks`, `#usage`, `#stats`, `#events`, `#settings`), so a tab can be bookmarked; the arrow keys,
+Home and End move between tabs. Clicking a notification opens the “Tasks” tab.
+
+The **Tasks** tab:
 
 - **Waiting for you**: tasks of all projects that need your decision. A “needs you” item has the cause
   and a “What to do” line. Buttons: approve the plan, retry, open the session. The session opens with
   `claude attach`; in Windows Terminal, as a tab of the shared `aiflow` window with the task name in
-  the title.
+  the title. When a task needs permission to change protected paths (it says so in “needs you”, or
+  its plan asks for `aiflow allow-path <id> <glob>`), the item has an **“Allow paths…”** button. While
+  the service is busy with a pass, the permission is queued as a command and applied right after the
+  pass; until then the task shows as busy and its buttons are disabled.
 - **Projects.** Each has its own pause and a “Give a task” button. The button opens the chat with the
   project's coordinator in a terminal tab named after the project; if there is no coordinator, it
   starts one.
@@ -259,15 +272,35 @@ Sections of the panel, top to bottom:
     merging; the worker is fixing the code.
   - Clicking the task name opens its session in a terminal; the “Reviewer” link opens the reviewer's
     session (`opencode -s <id>`). “Cancel” stops the task's sessions and closes the PR.
+  - “Sessions (N)” opens a read-only view of any of the task's Claude sessions: the planner, the
+    worker, earlier attempts. It shows the messages and tool calls from the session's transcript (the
+    last 400 messages), so you can read what the planner answered without attaching to it. The panel
+    reads it through `GET /api/transcript?project=<key>&id=<task>&sid=<session>` with the page token.
   - The arrow next to a project's name collapses the project to its header line: the board is hidden,
     the line shows how many tasks are in progress and how many wait for you. The panel remembers it.
+The **Usage** tab:
+
 - **Token usage** by project, task and model: input, output, cache reads and writes, together with
   subagents and the opencode reviewer (opencode reports its usage and price itself). A project has a
   total and a price estimate at API rates; a project in the table collapses to one row. Your own rates:
   `prices` in `~/.aiflow/config.json`.
-- **Statistics for 30 days**: see [Statistics](#statistics).
-- **Events**: the queue's event feed.
-- **Settings** (at the bottom of the page):
+The **Statistics** tab:
+
+- **Charts by day** for the last 7, 30 or 90 days, for all projects or one:
+  - cost in dollars per day, stacked by role (planner, worker, reviewer, coordinator);
+  - tokens per day by the same roles;
+  - tasks per day: created, finished, cancelled.
+
+  Above the charts are the period's totals; hovering over a day shows every series for it; “Table by
+  day” under the charts has the same numbers. Usage is taken from the sessions' transcripts by the
+  time of each message (subagents included, a message copied into a resumed session counts once);
+  the reviewer's usage and price come from its opencode runs. Days are in local time. Questions and
+  discussions are not counted as tasks. The data: `GET /api/daily?days=N&project=<key>`.
+- **Summary for 30 days**: see [Statistics](#statistics).
+
+The **Events** tab: the queue's event feed.
+
+The **Settings** tab:
   - Interface language for the whole service.
   - Who searches the code in task sessions: `explorer` in `.aiflow/config.json`. `aiflow`: the
     `aiflow:explorer` subagent. `project`: the project's own agents and rules; then aiflow tells the
@@ -284,7 +317,7 @@ aiflow stats --days 0    # all time
 aiflow stats --json
 ```
 
-The command and the panel section show per project:
+The command and the summary on the panel's “Statistics” tab show per project:
 
 - how many tasks went to “needs you” and why (tool failure, protected paths, CI, review round limit
   and others);
