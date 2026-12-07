@@ -771,8 +771,12 @@ addEventListener("storage", e => {  // нажали в другом окне п�
 function busyKey(key, id) { return key + ":" + (id || "queue"); }
 function sigOf(key, id) {
   if (!id) { const p = project(key); return JSON.stringify(p ? p.paused || null : null); }
+  // Блокировка снимается, когда задача сменила состояние, а не при любой перемене: нажатие само меняет задачу
+  // сразу (разрешённые пути, текст «что нужно»), а сделает дело только проход очереди. Так было: «Разрешить пути…»
+  // дописывал пути, страница считала, что всё сделано, и кнопки оживали, пока очередь ещё повторяла задачу.
+  // Вопросы планировщика — тоже перемена: одобрение с ними очередь отклонит, и ждать тогда нечего.
   const t = findTask(key, id);
-  return t ? t.state + "|" + (t.needs || "") + "|" + (t.allowed_paths || []).join(",") : "gone";
+  return t ? t.state + "|" + (t.questions || []).length : "gone";
 }
 function isBusy(key, id) {
   if (inflight.has(busyKey(key, id))) return true;  // команда сервера ещё не дошла до итога
