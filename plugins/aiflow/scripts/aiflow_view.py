@@ -219,6 +219,12 @@ def build_state(store: Store, sessions: dict[str, dict] | None = None, repo_url:
     project_usage: dict[str, dict] = {}
     out = []
     by_id = {t["id"]: t for t in tasks}
+    # команды панели и CLI, которые очередь ещё не выполнила: кнопки задачи держатся выключенными и после
+    # перезагрузки страницы (раньше это помнила только сама страница)
+    waiting_cmds: dict[str, list[str]] = {}
+    for c in store.pending_commands():
+        if isinstance(c, dict) and c.get("id"):
+            waiting_cmds.setdefault(str(c["id"]), []).append(str(c.get("cmd") or ""))
     for t in tasks:
         st = t.get("state", "new")
         waits_for = waiting_deps(store, t, by_id) if st in ("new", "approved") else []
@@ -305,7 +311,7 @@ def build_state(store: Store, sessions: dict[str, dict] | None = None, repo_url:
             "pr_url": f"{repo_url}/pull/{pr}" if pr and repo_url else None,
             "rounds": review.get("round"), "max_rounds": int(cfg["max_rounds"]) + int(t.get("extra_rounds") or 0),
             "allowed_paths": t.get("allowed_protected_paths") or [],
-            "tokens": task_tokens(t), "cycles": task_cycles(t), "steps": task_steps(t), "usage": usage, "cost": round(cost, 4), "session": cur, "sessions": listed, "needs": needs,
+            "tokens": task_tokens(t), "cycles": task_cycles(t), "steps": task_steps(t), "usage": usage, "cost": round(cost, 4), "session": cur, "sessions": listed, "pending": waiting_cmds.get(t["id"], []), "needs": needs,
             "action": t.get("human_action") if st == "needs_human" else None,
             "activity": (L("планировщик делает сам, PR появится по готовности",
                            "the planner does it, the PR appears when it is ready")

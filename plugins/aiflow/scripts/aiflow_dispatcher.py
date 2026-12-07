@@ -13,6 +13,7 @@ import time
 from pathlib import Path
 
 from aiflow_core import (
+    apply_allowed_paths,
     AMEND_MARKER, AiflowError, ENTRY, FINISHED, HISTORY_KEEP, HUMAN_CODES, HUMAN_MARKER, IMPLEMENTING, L, LIMIT_HITS_MAX,
     DENIED_RE, LIMIT_LOG_TAIL, LIMIT_RE, MANUAL_PAUSES, MARKERS, PATH_ASK_RE, PAUSE_LIFTS, requested_paths, REVIEW_ACTIONS, STAGE_LABEL, STATION,
     TALK_KINDS, amendment_numbers, approve_plan, blocking_pauses, kept_pause_text, kept_pauses, plan_questions, queue_pauses,
@@ -850,15 +851,28 @@ class Dispatcher:
                     approve_plan(self.store, t["id"], self.gh)
                 except AiflowError as e:
                     self.emit(t, "error", L(f"{t['id']}: план не одобрен — {e}", f"{t['id']}: the plan is not approved: {e}"))
-            elif kind == "paths_allowed" and c.get("id") in by_id:
-                # задача не в «нужен человек»: её сессия спросила разрешение и ждёт ответа в чате
+            elif kind == "allow_paths" and c.get("id") in by_id:
+                # разрешение из панели, пока шёл проход очереди: применяется здесь, под замком прохода
                 t = by_id[c["id"]]
-                role = "worker" if self.cur(t, "worker") else "planner"
-                if t.get("state") not in TERMINAL and self.sstate(self.cur(t, role)) != "working":
-                    self.wake(t, role, f"The user allowed these protected paths for task {t['id']}: "
-                              + ", ".join(c.get("paths") or []) + ". You can change them now. Continue the work.")
-                    t.pop("waits", None)
+                paths = [str(p) for p in c.get("paths") or [] if str(p).strip()]
+                if t.get("state") in TERMINAL or not paths:
+                    continue
+                if apply_allowed_paths(self.store, t, paths):
+                    t["retry_requested"] = True
                     self.store.save_task(t)
+                else:
+                    self.paths_allowed(t, paths)
+            elif kind == "paths_allowed" and c.get("id") in by_id:
+                self.paths_allowed(by_id[c["id"]], c.get("paths") or [])
+
+    def paths_allowed(self, t: dict, paths: list[str]) -> None:
+        """Задача не в «нужен человек»: её сессия спросила разрешение и ждёт ответа в чате — сказать ей."""
+        role = "worker" if self.cur(t, "worker") else "planner"
+        if t.get("state") not in TERMINAL and self.sstate(self.cur(t, role)) != "working":
+            self.wake(t, role, f"The user allowed these protected paths for task {t['id']}: "
+                      + ", ".join(paths) + ". You can change them now. Continue the work.")
+            t.pop("waits", None)
+            self.store.save_task(t)
 
     def check_pause_timer(self) -> None:
         due = [r for r, p in (self.q.get("pauses") or {}).items()
