@@ -1,0 +1,21 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "challenge response",
+  "description": "200 for POST /node/v1/challenge.",
+  "type": "object",
+  "properties": {
+    "challenge": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]{43}$",
+      "description": "base64url without '=' of 32 random bytes; valid 60 s, one use."
+    },
+    "expires_at": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "Z$",
+      "description": "ISO 8601 UTC."
+    }
+  },
+  "required": ["challenge", "expires_at"],
+  "additionalProperties": false
+}

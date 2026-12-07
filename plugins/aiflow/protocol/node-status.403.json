@@ -1,0 +1,13 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "node status 403",
+  "description": "403 for enroll (revoked) and token (pending or revoked).",
+  "type": "object",
+  "properties": {
+    "status": {
+      "enum": ["pending", "revoked"]
+    }
+  },
+  "required": ["status"],
+  "additionalProperties": false
+}

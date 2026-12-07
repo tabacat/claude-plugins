@@ -1,0 +1,27 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "error",
+  "description": "Error body for 400, 401, 429 and 503. The 426 body has its own schema (unsupported-protocol.426.json).",
+  "type": "object",
+  "properties": {
+    "error": {
+      "enum": [
+        "bad_request",
+        "invalid_public_key",
+        "invalid_challenge",
+        "invalid_signature",
+        "unknown_node",
+        "too_many_pending",
+        "rate_limited",
+        "invalid_token",
+        "not_configured",
+        "unsupported_protocol"
+      ]
+    },
+    "message": {
+      "type": "string"
+    }
+  },
+  "required": ["error", "message"],
+  "additionalProperties": false
+}

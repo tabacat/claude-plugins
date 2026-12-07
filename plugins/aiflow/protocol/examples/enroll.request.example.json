@@ -1,0 +1,7 @@
+{
+  "public_key": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE7I6nbVUBLxUw+JZkgJVayEjTGZvK\nnWhtcJcek3Za7cW3NtGF43s8h6k22EhAdql77ozbASIiABAgbGUpIsVjow==\n-----END PUBLIC KEY-----\n",
+  "name": "build-box-1",
+  "plugin_version": "0.2.195",
+  "challenge": "FbBFVlYYwtEOSXwadk3D8qiy4LBFAnuf69mRdXvkSWc",
+  "signature": "MEUCICjgIFlqqCHEkrfcTENLFDEycOB9qc8WDvKtufOk73nRAiEAz29YO0fTksRz_JtLHcT6pigTuDKxzWq9uvITEN_c6H4"
+}
