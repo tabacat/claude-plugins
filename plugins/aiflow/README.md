@@ -502,7 +502,9 @@ filter); without `{args}` they go at the end. Example:
 task get the command in their first message, and the same hook refuses a test runner run directly
 (`dotnet test`, `pytest`, `python -m pytest`, `npm test`, `npm run test…`, `vitest`, `jest`, `go test`,
 `cargo test`, `gradle test` and the like), in the task's subagents too. The build, the linter and the
-type check run as usual. Sessions that are not from the aiflow queue are not affected.
+type check run as usual. Sessions that are not from the aiflow queue are not affected. A `test_command`
+that itself runs a test runner on this computer (`dotnet test Server.sln {args}`) only tells the sessions
+which command to use: the hook then refuses nothing, or it would refuse that command too.
 
 Worktrees. Every task works in its own copy of the repository, `.claude/worktrees/<id>`, and with its
 build output and `node_modules` a copy takes gigabytes. An hour after a task ends (merged, done or

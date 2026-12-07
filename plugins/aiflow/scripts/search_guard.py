@@ -24,7 +24,8 @@
 Второе дело хука — тесты. Если у проекта задана команда тестов (настройка test_command, например запуск в
 контейнере), сессия задачи — и её сабагенты — не запускают раннер тестов напрямую (dotnet test, pytest, npm test …):
 такая команда отклоняется до запуска с подсказкой, чем запускать. Тесты на машине разработчика открывали окна
-браузеров и мешали человеку за компьютером.
+браузеров и мешали человеку за компьютером. Если test_command сам запускает раннер здесь же (`dotnet test …`),
+хук тесты не трогает: иначе он отклонял бы и команду проекта.
 """
 from __future__ import annotations
 
@@ -253,6 +254,12 @@ def test_offending(tool: str, tool_input: dict) -> str | None:
     return None
 
 
+def runs_tests_here(command: str) -> bool:
+    """test_command сам запускает раннер на этой машине (`dotnet test`, `cd t && pytest`): тогда хук прямой запуск
+    не отклоняет. Иначе он отклонил бы и саму команду проекта, и тесты в сессии не запустились бы ничем."""
+    return any(test_run(words) for words, _ in commands(command.replace("{args}", "")))
+
+
 def test_reason(found: str, command: str) -> str:
     where = ("in place of {args}" if "{args}" in command else "at its end")
     return (f"aiflow: `{found}` runs the tests directly on this machine. Tests of this project run only with the "
@@ -315,7 +322,7 @@ def main() -> int:
     event = str(data.get("hook_event_name") or "PreToolUse")
     tool_input = data.get("tool_input")
     tests = str(info.get("test_command") or "")
-    if tests and event == "PreToolUse":  # тесты — только командой проекта, и у сабагентов тоже
+    if tests and event == "PreToolUse" and not runs_tests_here(tests):  # тесты — только командой проекта, и у сабагентов тоже
         found = test_offending(str(data["tool_name"]), tool_input if isinstance(tool_input, dict) else {})
         if found:
             out = {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",

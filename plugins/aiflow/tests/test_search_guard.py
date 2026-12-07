@@ -229,6 +229,14 @@ class TestHook(ProjectCase):
         self.guard(tests="")
         self.assertIsNone(self.run_hook(tool_input={"command": "dotnet test"}))
 
+    def test_a_test_command_that_runs_the_tests_here_is_not_refused(self):
+        # test_command «dotnet test»: отклонив раннер, хук отклонил бы и саму команду проекта
+        for tests in ("dotnet test", "dotnet test Server.sln {args}", "cd tests && python -m pytest {args}"):
+            with self.subTest(tests):
+                self.guard(tests=tests)
+                self.assertIsNone(self.run_hook(tool_input={"command": "dotnet test --filter A"}))
+                self.assertIsNone(self.run_hook(tool_input={"command": "cd tests && python -m pytest -k a"}))
+
 
 class GuardList(ProjectCase):
     """Очередь ведёт список сессий задач, по которому хук отличает их от прочих сессий на машине."""
