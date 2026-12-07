@@ -248,8 +248,15 @@ def build_state(store: Store, sessions: dict[str, dict] | None = None, repo_url:
         review = store.review(t["id"]) or {}
         pr = t.get("pr")
         needs = None
+        # Планировщик дорабатывает план: вы ответили на его вопросы или написали в его чат. Ждёт сейчас не
+        # вас — пункт «Ждут вас» вернётся, когда он обновит план. Так было: ответили по кнопке «Ответить»,
+        # а пункт с ней висел все восемь минут, пока планировщик вносил ответ в план.
+        reworking = (st == "plan_review" and cur.get("role") == "planner" and cur.get("state") == "working"
+                     and not unplanned_amendments(t))
         if st == "plan_review" and t.get("approve_hold"):
             needs = None  # одобрено: ждём, пока планировщик закончит доработку
+        elif reworking:
+            needs = None
         elif st == "plan_review" and not t.get("plan_approved") and unplanned_amendments(t):
             # в плане ещё нет дополнения пользователя: одобрять нечего. Ждать тут должен он, только если
             # планировщик не работает и дополнение до него не доходит
@@ -320,6 +327,11 @@ def build_state(store: Store, sessions: dict[str, dict] | None = None, repo_url:
                         else limit_text(q) if t.get("limit_stopped") and st not in TERMINAL
                         else (L("ждёт задачу: ", "waits for task: ") + ", ".join(waits_for)) if waits_for
                         else plan_check_activity(t, store) if st == "plan_check"
+                        else (L("планировщик вносит ваши ответы в план: одобрить или ответить снова можно после этого",
+                                "the planner is putting your answers into the plan: approve or answer again after that")
+                              if t.get("plan_questions") else
+                              L("планировщик дорабатывает план: одобрить можно после этого",
+                                "the planner is reworking the plan: approve it after that")) if reworking
                         else L(f"планировщик вносит в план дополнение {amendment_numbers(unplanned_amendments(t))}: "
                                "план будет готов после этого",
                                f"the planner is adding addition {amendment_numbers(unplanned_amendments(t))} to the plan: "

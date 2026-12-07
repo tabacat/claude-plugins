@@ -3782,6 +3782,18 @@ class PlanQuestions(ProjectCase):
         # и в самой строке задачи на доске: без этого задача с точкой на «Обсуждение» выглядит зависшей
         self.assertTrue(row["activity"].startswith("ждёт вас: ответить на вопросы планировщика (2)"))
 
+    def test_answered_planner_is_not_waiting_for_you(self):
+        # ответили в чате планировщика: пока он вносит ответ в план, в «Ждут вас» задачи нет
+        self.with_questions()
+        self.tick()
+        self.claude.sessions[self.sid("a", "planner")]["state"] = "working"
+        row = aiflow.build_state(self.store, self.claude.agents())["tasks"][0]
+        self.assertIsNone(row["needs"])
+        self.assertIn("вносит ваши ответы в план", row["activity"])
+        self.claude.finish_turn(self.sid("a", "planner"))  # закончил, а план не обновил: вопросы снова ждут
+        row = aiflow.build_state(self.store, self.claude.agents())["tasks"][0]
+        self.assertIn("ответить на вопросы планировщика (2)", row["needs"])
+
     def test_approval_with_open_questions_is_taken_back(self):
         self.with_questions()
         self.tick()
