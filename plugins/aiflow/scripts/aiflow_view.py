@@ -232,6 +232,13 @@ def build_state(store: Store, sessions: dict[str, dict] | None = None, repo_url:
                 live = (sessions or {}).get(e["id"]) or {}
                 cur = {"role": role, "id": e["id"], "state": live.get("state"), "waiting": live.get("waitingFor")}
                 break
+        # все сессии задачи по порядку запуска: панель показывает любую для чтения (aiflow_ui /api/transcript)
+        every = sorted(((role, n, e) for role in ("planner", "worker")
+                        for n, e in enumerate((t.get("sessions") or {}).get(role) or [], 1)
+                        if isinstance(e, dict) and e.get("id") and e.get("session_id")),
+                       key=lambda x: str(x[2].get("started_at") or ""))
+        listed = [{"role": role, "n": n, "id": e["id"], "started_at": e.get("started_at"), "model": e.get("model"),
+                   "state": ((sessions or {}).get(e["id"]) or {}).get("state")} for role, n, e in every]
         review = store.review(t["id"]) or {}
         pr = t.get("pr")
         needs = None
@@ -298,7 +305,7 @@ def build_state(store: Store, sessions: dict[str, dict] | None = None, repo_url:
             "pr_url": f"{repo_url}/pull/{pr}" if pr and repo_url else None,
             "rounds": review.get("round"), "max_rounds": int(cfg["max_rounds"]) + int(t.get("extra_rounds") or 0),
             "allowed_paths": t.get("allowed_protected_paths") or [],
-            "tokens": task_tokens(t), "cycles": task_cycles(t), "steps": task_steps(t), "usage": usage, "cost": round(cost, 4), "session": cur, "needs": needs,
+            "tokens": task_tokens(t), "cycles": task_cycles(t), "steps": task_steps(t), "usage": usage, "cost": round(cost, 4), "session": cur, "sessions": listed, "needs": needs,
             "action": t.get("human_action") if st == "needs_human" else None,
             "activity": (L("планировщик делает сам, PR появится по готовности",
                            "the planner does it, the PR appears when it is ready")
