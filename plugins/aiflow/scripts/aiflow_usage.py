@@ -91,6 +91,8 @@ def _file_msgs(path: str) -> dict[str, tuple[str, dict, str | None]]:
     per_msg: dict[str, tuple[str, dict, str | None]] = {}  # стриминг пишет одно сообщение несколько раз — берём последнюю запись
     with open(path, encoding="utf-8", errors="replace") as f:
         for i, line in enumerate(f):
+            if '"usage"' not in line:  # без расхода — не разбираем: таких строк большинство
+                continue
             try:
                 obj = json.loads(line)
             except json.JSONDecodeError:
@@ -106,18 +108,54 @@ def _file_msgs(path: str) -> dict[str, tuple[str, dict, str | None]]:
     return per_msg
 
 
-def session_messages(session_id: str | None) -> dict[str, tuple[str, dict, str | None]]:
-    """Все сообщения с расходом одной сессии Claude и её сабагентов: {id: (модель, usage, время)}."""
+_INDEX_TTL = 5.0
+_transcript_index: dict[str, tuple[float, dict[str, list[str]]]] = {}
+
+
+def _transcripts(session_id: str) -> list[str]:
+    """Журналы сессии в ~/.claude/projects/*/<id>.jsonl. Папки просматриваются один раз на несколько секунд, а не
+    glob на каждую сессию: glob по сотням папок проектов — тысячи обращений к диску на одну сессию, и статистика
+    по дням (сотни сессий) строилась 10–20 секунд."""
+    base = str(Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude") / "projects")
+    now = time.monotonic()
+    got = _transcript_index.get(base)
+    if not got or now - got[0] > _INDEX_TTL:
+        index: dict[str, list[str]] = {}
+        try:
+            with os.scandir(base) as dirs:
+                for d in dirs:
+                    if not d.is_dir():
+                        continue
+                    try:
+                        with os.scandir(d.path) as files:
+                            for f in files:
+                                if f.name.endswith(".jsonl") and f.is_file():
+                                    index.setdefault(f.name[:-6], []).append(f.path)
+                    except OSError:
+                        continue
+        except OSError:
+            pass
+        got = _transcript_index[base] = (now, index)
+    return list(got[1].get(session_id) or [])
+
+
+def session_messages(session_id: str | None, since: float | None = None) -> dict[str, tuple[str, dict, str | None]]:
+    """Все сообщения с расходом одной сессии Claude и её сабагентов: {id: (модель, usage, время)}.
+    since — время (epoch): журналы, не менявшиеся с тех пор, пропускаются — сообщений позже в них нет."""
     if not session_id:
         return {}
-    base = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude")
-    files = glob.glob(str(base / "projects" / "*" / f"{session_id}.jsonl"))
-    if not files:
-        return {}
-    files += glob.glob(str(base / "projects" / "*" / session_id / "subagents" / "*.jsonl"))
+    files = _transcripts(session_id)
+    for main in list(files):
+        sub = os.path.join(main[:-6], "subagents")
+        try:
+            files += [os.path.join(sub, n) for n in os.listdir(sub) if n.endswith(".jsonl")]
+        except OSError:
+            continue
     out: dict[str, tuple[str, dict, str | None]] = {}
     for path in files:
         try:
+            if since is not None and os.path.getmtime(path) < since:
+                continue
             out.update(_file_msgs(path))
         except OSError:
             continue

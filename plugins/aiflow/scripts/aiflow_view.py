@@ -571,6 +571,8 @@ def build_daily(store: Store, days: int = 30, tasks: list[dict] | None = None) -
     prices = price_table()
     unpriced: set[str] = set()
     seen: set[str] = set()  # возобновлённая сессия копирует историю прошлой: сообщение считается один раз
+    # журнал, не менявшийся с начала периода (с запасом на сутки — пояса), в период ничего не добавит
+    since = dt.datetime.combine(first, dt.time()).astimezone().timestamp() - 86400
 
     def spend(role: str, day: str | None, model: str, u: dict, cost: float | None = None) -> None:
         r = rows.get(day or "")
@@ -594,7 +596,7 @@ def build_daily(store: Store, days: int = 30, tasks: list[dict] | None = None) -
             r["cancelled" if t.get("state") == "cancelled" else "finished"] += 1
         for role, lst in (t.get("sessions") or {}).items():
             for e in lst or []:
-                for mid, (model, u, at) in session_messages(e.get("session_id")).items():
+                for mid, (model, u, at) in session_messages(e.get("session_id"), since).items():
                     if mid not in seen:
                         seen.add(mid)
                         spend("planner" if role == "planner" else "worker", local_day(at), model, message_usage(u))
@@ -603,7 +605,7 @@ def build_daily(store: Store, days: int = 30, tasks: list[dict] | None = None) -
             spend("reviewer", local_day(run.get("at")), str(run.get("model") or "opencode"), run,
                   float(run.get("cost") or 0))
     for session_id in coordinator_sessions(store):
-        for mid, (model, u, at) in session_messages(session_id).items():
+        for mid, (model, u, at) in session_messages(session_id, since).items():
             if mid not in seen:
                 seen.add(mid)
                 spend("coordinator", local_day(at), model, message_usage(u))
