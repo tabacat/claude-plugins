@@ -597,6 +597,7 @@ def worker_choice(cfg: dict, t: dict) -> tuple:
 DEFAULT_CONFIG = {
     "concurrency": 2,
     "tick_seconds": 45,
+    "remote": True,  # нода, вошедшая в aiflow-server, показывает проект серверу и берёт его команды
     "base_branch": "master",
     "ui_port": 8765,
     # auto — безопасные действия одобряет классификатор Claude Code, без вопросов вам; deny из

@@ -16,6 +16,10 @@
   - `aiflow_tools.py` — обёртки над `claude` и `gh` (в тестах подменяются).
   - `review.py` — один раунд AI-ревью PR через opencode (`aiflow review --pr N`).
   - `aiflow_ui.py` + `ui.html` — локальная панель на 127.0.0.1; `aiflow_view.py` — данные для панели и `aiflow status`.
+  - `aiflow_actions.py` — реестр действий над очередью (панель и команды сервера, origin `panel` / `remote:<user>`),
+    очищенный снимок проектов для сервера.
+  - `aiflow_node.py` — нода aiflow-server: ключ и подпись через `openssl`, `aiflow node join|status|leave`,
+    потоки в службе (токен, снимки `PUT /node/v1/state`, команды долгим опросом); файлы в `~/.aiflow/node/`.
   - `aiflow_mcp.py` + `mcp_app.html` — MCP-сервер для чата Claude (только чтение); `aiflow_usage.py` — расход токенов.
   - `aiflow_serve.py` — долгие процессы задачи (dev-сервер и т. п.); `aiflow_events.py`, `aiflow_agentation.py` — внешние события в сессию.
   - `aiflow_tray.py`, `aiflow_pwa.py` — значок в трее Windows, панель как PWA.
@@ -39,6 +43,8 @@
 - Публичный репозиторий: никаких личных путей, логинов и почт в файлах и коммитах.
 
 ## Внешние зависимости
-- `claude` (Claude Code CLI) — фоновые сессии задач.
+- `claude` (Claude Code CLI) — фоновые сессии задач. Без него и без `gh` проход очереди выполняет только
+  команды очереди и падает с причиной (нода aiflow-server без Claude Code).
+- `openssl` — ключ и подпись ноды aiflow-server (на Windows — тот, что поставляется с Git).
 - `gh` — PR, метки, CI.
 - `opencode` — модель ревьюера (`reviewer_model`).

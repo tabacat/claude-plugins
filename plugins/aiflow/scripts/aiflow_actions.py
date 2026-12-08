@@ -1,0 +1,464 @@
+"""Действия над очередью проекта: один реестр для панели и для команд aiflow-server.
+
+Действие — запись реестра `имя → (обработчик, можно ли удалённо, что нужно)`. Обработчик получает
+(store, body, origin) и возвращает (HTTP-статус, JSON). origin — `panel` (локальная панель) или
+`remote:<пользователь>` (команда, пришедшая через aiflow-server). Удалённый вызов действия без отметки
+«можно удалённо» получает `local_only`. Здесь же — очищенный снимок проектов для сервера (remote_state).
+"""
+from __future__ import annotations
+
+import os
+import re
+import secrets
+import threading
+from pathlib import Path
+
+import aiflow
+from aiflow import L
+
+PANEL = "panel"
+REMOTE_PREFIX = "remote:"
+
+
+def remote_user(origin: str) -> str | None:
+    """Пользователь сервера, от которого пришла команда; None — локальная панель."""
+    return origin[len(REMOTE_PREFIX):] if origin.startswith(REMOTE_PREFIX) else None
+
+
+def source(origin: str) -> tuple[str, str]:
+    """Откуда действие — для текстов событий: (по-русски, по-английски)."""
+    user = remote_user(origin)
+    if user is None:
+        return "из панели", "from the panel"
+    return f"remote: {user}", f"remote: {user}"
+
+
+def _by(origin: str) -> str:
+    ru, en = source(origin)
+    return L(ru, en)
+
+
+def _unknown() -> tuple[int, dict]:
+    return 400, {"error": L("неизвестное действие", "unknown action")}
+
+
+# ---------------------------------------------------------------- id новой задачи
+
+ID_MAX = 40
+
+
+def task_id_for(store, title: str) -> str:
+    """id задачи из названия: строчные латинские буквы и цифры, остальное — дефис, не длиннее 40.
+    Ничего не осталось — task-<6 hex>. Занят — -2, -3…"""
+    base = re.sub(r"[^a-z0-9]+", "-", str(title or "").lower()).strip("-")[:ID_MAX].strip("-")
+    if not base:
+        base = f"task-{secrets.token_hex(3)}"
+
+    def taken(tid: str) -> bool:
+        return bool(store.task(tid)) or (store.runs / tid).exists()
+
+    if not taken(base):
+        return base
+    n = 2
+    while True:
+        tail = f"-{n}"
+        tid = base[:ID_MAX - len(tail)].rstrip("-") + tail
+        if not taken(tid):
+            return tid
+        n += 1
+
+
+# ---------------------------------------------------------------- снимок для сервера
+
+DROP_KEYS = {"root", "env", "test_command", "worktree_setup", "panel_token", "token"}
+# события config, в тексте которых — значение команды тестов или подготовки рабочей копии
+SECRET_CONFIG_RE = re.compile(r"^(команда тестов|test command|подготовка рабочей копии|worktree setup)\s*:", re.I)
+
+
+def _path_re(root: Path | None) -> list[tuple[re.Pattern, str]]:
+    pairs: list[tuple[str, str]] = []
+    if root is not None:
+        pairs += [(str(root), "<project>"), (str(root).replace("\\", "/"), "<project>")]
+    home = str(Path.home())
+    if len(home) > 1:
+        pairs += [(home, "~"), (home.replace("\\", "/"), "~")]
+    flags = re.I if os.name == "nt" else 0
+    seen, out = set(), []
+    for text, repl in sorted(pairs, key=lambda p: -len(p[0])):
+        if text and text not in seen:
+            seen.add(text)
+            out.append((re.compile(re.escape(text), flags), repl))
+    return out
+
+
+def sanitize(value, root: Path | None = None, _subs=None):
+    """Убрать из состояния то, что не уходит с машины: пути (корень проекта → <project>, домашняя папка → ~),
+    ключи root, env, test_command, worktree_setup, panel_token, token на любой глубине и значения из событий
+    config о команде тестов и подготовке рабочей копии."""
+    subs = _subs if _subs is not None else _path_re(root)
+    if isinstance(value, dict):
+        out = {k: sanitize(v, root, subs) for k, v in value.items() if k not in DROP_KEYS}
+        if out.get("kind") == "config" and isinstance(out.get("text"), str):
+            m = SECRET_CONFIG_RE.match(out["text"])
+            if m:
+                out["text"] = m.group(1)
+        return out
+    if isinstance(value, list):
+        return [sanitize(v, root, subs) for v in value]
+    if isinstance(value, str):
+        for rx, repl in subs:
+            value = rx.sub(repl, value)
+        return value
+    return value
+
+
+def remote_projects(stores: dict, project_state) -> list[dict]:
+    """Проекты, которые видит сервер: без `"remote": false` в .aiflow/config.json."""
+    out = []
+    for key, st in stores.items():
+        if st.initialized and st.config().get("remote", True) is False:
+            continue
+        out.append(sanitize(project_state(key, st), st.root))
+    return out
+
+
+def remote_state(stores: dict, project_state, seq: int) -> dict:
+    """Снимок состояния ноды для PUT /node/v1/state."""
+    return {"plugin_version": aiflow.VERSION, "lang": aiflow.lang(), "now": zulu(), "seq": int(seq),
+            "projects": remote_projects(stores, project_state)}
+
+
+def zulu(t=None) -> str:
+    return (t or aiflow.now()).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+# ---------------------------------------------------------------- действия
+
+NONE, STORE, INIT = "none", "store", "init"  # что нужно действию: ничего, проект, инициализированный проект
+
+
+class Actions:
+    """stores() → {ключ проекта: Store}; service — общая служба (ускорение прохода одного проекта)."""
+
+    def __init__(self, stores, wake: threading.Event, service: bool = False, models: dict | None = None,
+                 lock: threading.Lock | None = None):
+        self.stores = stores
+        self.wake = wake
+        self.service = service
+        self.models = models if models is not None else {}
+        self.lock = lock or threading.Lock()
+
+    def hurry(self, store) -> None:
+        # общая панель службы: пройти этот проект сразу, не дожидаясь круга по остальным (svc.hurry)
+        if self.service:
+            import aiflow_service as svc
+            svc.hurry(store.root, self.wake)
+        else:
+            self.wake.set()
+
+    def model_list(self, store):
+        import aiflow_service as svc
+        import aiflow_ui
+        with self.lock:
+            return self.models.setdefault(svc.project_key(store.root), aiflow_ui._Models(store.root))
+
+    def _store(self, body: dict, remote: bool):
+        """→ (store, None) или (None, ответ с ошибкой)."""
+        all_stores = self.stores()
+        store = all_stores.get(body.get("project") or "")
+        if remote:
+            if store is None or not store.initialized or store.config().get("remote", True) is False:
+                return None, (404, {"error": "unknown_project"})
+            return store, None
+        if store is None and len(all_stores) == 1 and not body.get("project"):
+            store = next(iter(all_stores.values()))
+        if store is None:
+            return None, (400, {"error": L("не указан проект", "no project given")})
+        return store, None
+
+    def run(self, body, origin: str = PANEL) -> tuple[int, dict]:
+        remote = origin != PANEL
+        if not isinstance(body, dict):
+            return (400, {"error": "bad_command"}) if remote else _unknown()
+        action = body.get("action")
+        entry = REGISTRY.get(action) if isinstance(action, str) else None
+        if entry is None and remote:
+            return 400, {"error": "bad_command"}
+        if entry is not None and remote and not entry[1]:
+            return 403, {"error": "local_only"}
+        try:
+            store = None
+            need = entry[2] if entry else INIT
+            if need != NONE or remote:  # сервер всегда называет проект, и он должен быть ему виден
+                store, err = self._store(body, remote)
+                if err:
+                    return err
+                if need == INIT and not store.initialized:
+                    return 400, {"error": L("проект не инициализирован", "project is not initialized")}
+            if entry is None:
+                return _unknown()
+            return entry[0](self, store, body, origin)
+        except (ValueError, OSError, aiflow.AiflowError) as e:
+            return 400, {"error": str(e)}
+
+    # -- обработчики: (store, body, origin) → (статус, JSON)
+
+    def tick(self, store, body, origin):
+        st = store or self.stores().get(body.get("project") or "") if self.service else None
+        if st is not None:
+            import aiflow_service as svc
+            svc.hurry(st.root, self.wake)  # команду записал aiflow в терминале: этот проект — сразу
+        else:
+            self.wake.set()
+        return 200, {"ok": True}
+
+    def open_url(self, store, body, origin):
+        import aiflow_ui
+        if not aiflow_ui.open_url(str(body.get("value") or "")):
+            return 400, {"error": L("ссылку не открыть", "cannot open the link")}
+        return 200, {"ok": True}
+
+    def set_lang(self, store, body, origin):
+        # язык интерфейса — один на всю службу, не на проект
+        import aiflow_service as svc
+        svc.set_lang(str(body.get("value") or ""))
+        return 200, {"ok": True, "lang": aiflow.lang()}
+
+    def forget(self, store, body, origin):
+        if not self.service:
+            return 400, {"error": L("проекты убираются только из общей панели службы",
+                                    "projects are removed only from the service panel")}
+        import aiflow_service as svc
+        svc.forget(store.root)
+        return 200, {"ok": True}
+
+    def _done(self, store):
+        self.hurry(store)
+        return 200, {"ok": True}
+
+    def pause(self, store, body, origin):
+        store.command({"cmd": "pause", "reason": _by(origin)})
+        return self._done(store)
+
+    def resume(self, store, body, origin):
+        store.command({"cmd": "resume"})
+        return self._done(store)
+
+    def retry(self, store, body, origin):
+        tid = body.get("id")
+        if not tid:
+            return _unknown()
+        return 200, {"ok": True, "undo": store.command({"cmd": "retry", "id": tid})}
+
+    def approve(self, store, body, origin):
+        tid = body.get("id")
+        if not tid:
+            return _unknown()
+        if body.get("later"):
+            # кнопка уведомления: одобрение выполнит проход очереди, до него его можно отменить (undo)
+            aiflow.approve_plan(store, tid, check_only=True)  # отказ с причиной — сразу
+            return 200, {"ok": True, "undo": store.command({"cmd": "approve", "id": tid})}
+        aiflow.approve_plan(store, tid)  # с открытыми вопросами планировщика — отказ с их списком
+        return self._done(store)
+
+    def undo(self, store, body, origin):
+        gone = store.drop_command(str(body.get("value") or ""))
+        if not gone:
+            return 409, {"error": L("очередь уже выполнила действие — отменять нечего",
+                                    "the queue has already done it, there is nothing to cancel")}
+        return 200, {"ok": True, "cmd": gone.get("cmd")}
+
+    def open_session(self, store, body, origin):
+        import aiflow_ui
+        tid = body.get("id")
+        if not tid:
+            return _unknown()
+        t = store.task(tid)
+        sid = aiflow_ui._task_session(t) if t else None
+        if not sid:
+            return 400, {"error": L("у задачи ещё нет сессии", "the task has no session yet")}
+        title = aiflow_ui.task_tab_title(t, sid)
+        conversation = aiflow_ui._resume_id(t, sid)
+        if conversation:
+            where = aiflow_ui.open_terminal(store.root, conversation, title, tool="resume")
+            return 200, {"ok": True, "where": where, "command": f"claude --resume {conversation}"}
+        where = aiflow_ui.open_terminal(store.root, sid, title)
+        return 200, {"ok": True, "where": where, "command": f"claude attach {sid}"}
+
+    def open_orchestrator(self, store, body, origin):
+        # чат с координатором проекта: вкладка названа именем проекта
+        import aiflow_ui
+        sid, started = aiflow.open_orchestrator(store)
+        title = aiflow_ui.session_title({"id": store.root.name}, sid)
+        place = aiflow_ui.open_terminal(store.root, sid, title, exact=True)
+        return 200, {"ok": True, "where": place, "started": started, "command": f"claude attach {sid}"}
+
+    def open_reviewer(self, store, body, origin):
+        import aiflow_ui
+        import aiflow_view
+        tid = body.get("id")
+        if not tid:
+            return _unknown()
+        t = store.task(tid)
+        run = aiflow_view.reviewer_session(store, tid) if t else None
+        if not run:
+            return 400, {"error": L("у задачи ещё нет сессии ревьюера", "the task has no reviewer session yet")}
+        where = Path(str(run.get("dir") or ""))  # opencode ищет сессию по проекту, где она шла
+        where = where if where.is_dir() else store.root
+        title = L("ревьюер ", "reviewer ") + aiflow_ui.session_title(t, run["session"])
+        place = aiflow_ui.open_terminal(where, run["session"], f"{title[:50]} · {str(run['session'])[-6:]}",
+                                        tool="opencode")
+        return 200, {"ok": True, "where": place, "command": f"opencode -s {run['session']}"}
+
+    def cancel(self, store, body, origin):
+        tid = body.get("id")
+        if not tid:
+            return _unknown()
+        warnings = aiflow.cancel_tasks(store, [tid], note=_by(origin))
+        self.hurry(store)
+        return 200, {"ok": True, "warnings": warnings}
+
+    def amend(self, store, body, origin):
+        tid = body.get("id")
+        if not tid:
+            return _unknown()
+        text = str(body.get("value") or "").strip()
+        t = store.task(tid)
+        if not t or t.get("state") in aiflow.TERMINAL:
+            return 400, {"error": L("задача уже завершена — поставьте новую",
+                                    "the task is already finished — give a new one")}
+        if not text or len(text) > 20000:
+            return 400, {"error": L("пустое или слишком длинное дополнение", "the amendment is empty or too long")}
+        user = remote_user(origin)
+        store.command({"cmd": "amend", "id": tid, "text": text, "source": "panel",
+                       **({"author": f"remote: {user}"} if user is not None else {})})
+        return self._done(store)
+
+    def allow_paths(self, store, body, origin):
+        tid = body.get("id")
+        if not tid:
+            return _unknown()
+        value = body.get("value")
+        paths = value if isinstance(value, list) else re.split(r"[,\n]+", str(value or ""))
+        aiflow.allow_paths(store, tid, [p for p in paths if str(p).strip()])
+        return self._done(store)
+
+    def after(self, store, body, origin):
+        tid = body.get("id")
+        if not tid:
+            return _unknown()
+        value = str(body.get("value") or "").strip()
+        if not value.lstrip("-").strip():
+            return 400, {"error": L("впишите id задачи или проект/id", "enter a task id or project/id")}
+        aiflow.set_after(store, tid, value.lstrip("-").strip(), remove=value.startswith("-"))
+        return self._done(store)
+
+    def set_description(self, store, body, origin):
+        value = " ".join(str(body.get("value") or "").split())[:160]
+        ru, en = source(origin)
+        store.set_config("description", value)
+        store.event("config", None, L("описание проекта: " + (value or "убрано") + f" ({ru})",
+                                      "project description: " + (value or "removed") + f" ({en})"))
+        return 200, {"ok": True, "description": value}
+
+    def set_test_command(self, store, body, origin):
+        value = " ".join(str(body.get("value") or "").split())[:1000]
+        ru, en = source(origin)
+        store.set_config("test_command", value)
+        store.event("config", None, L("команда тестов: " + (value or "убрана — тесты как обычно") + f" ({ru})",
+                                      "test command: " + (value or "removed — tests as usual") + f" ({en})"))
+        self.hurry(store)  # список сессий для хука обновится на ближайшем проходе
+        return 200, {"ok": True, "test_command": value}
+
+    def set_explorer(self, store, body, origin):
+        value = str(body.get("value") or "")
+        if value not in aiflow.EXPLORERS:
+            return 400, {"error": L("агент поиска: aiflow или project", "search agent: aiflow or project")}
+        ru, en = source(origin)
+        store.set_config("explorer", value)
+        store.event("config", None, L("поиск по коду: " + ("агент проекта" if value == "project"
+                                                            else "aiflow:explorer") + f" ({ru})",
+                                      "code search: " + ("the project's agents" if value == "project"
+                                                         else "aiflow:explorer") + f" ({en})"))
+        return 200, {"ok": True, "explorer": value}
+
+    def set_reviewer_model(self, store, body, origin):
+        import aiflow_ui
+        value = body.get("value")
+        value = value.strip() if isinstance(value, str) else None
+        if value is None or len(value) > 200 or (value and not aiflow_ui.MODEL_RE.match(value)):
+            return 400, {"error": L("модель указывается как provider/model, например deepseek/deepseek-chat",
+                                    "give the model as provider/model, e.g. deepseek/deepseek-chat")}
+        if value:
+            # опечатка в имени стоит двух сорванных ревью: сверяем со списком opencode, если он есть
+            note = aiflow.unknown_model_note(value, self.model_list(store).get()[0])
+            if note:
+                return 400, {"error": note}
+        ru, en = source(origin)
+        store.set_config("reviewer_model", value)
+        store.event("config", None, L(f"модель ревьюера: {value or 'по умолчанию opencode'} ({ru})",
+                                      f"reviewer model: {value or 'opencode default'} ({en})"))
+        return 200, {"ok": True, "reviewer_model": value}
+
+    def enqueue(self, store, body, origin):
+        """value = {title, text}: новая задача с id из названия."""
+        value = body.get("value")
+        if not isinstance(value, dict):
+            return 400, {"error": L("нужны название и текст задачи", "a task title and text are needed")}
+        title = " ".join(str(value.get("title") or "").split())[:200]
+        text = str(value.get("text") or "").strip()
+        if not text or len(text) > 20000:
+            return 400, {"error": L("пустой или слишком длинный текст задачи", "the task text is empty or too long")}
+        lock = aiflow.FileLock(store.runs / "tick.lock", stale_minutes=15)
+        if not lock.acquire(wait_seconds=120):
+            return 400, {"error": L("очередь занята дольше 2 минут, повторите позже",
+                                    "the queue is busy for more than 2 minutes, try again later")}
+        try:
+            tid = task_id_for(store, title or text.splitlines()[0])
+            t = aiflow.normalize_task({"id": tid, "title": title or tid, "text": text})
+            store.save_task(t)
+            ru, en = source(origin)
+            store.event("enqueued", tid, L(f"{tid}: поставлена в очередь ({ru})", f"{tid}: queued ({en})"))
+        finally:
+            lock.release()
+        self.hurry(store)
+        return 200, {"ok": True, "id": tid}
+
+    def get_settings(self, store, body, origin):
+        """Настройки проекта для формы; команда тестов — только локальной панели."""
+        items, error = self.model_list(store).get(bool(body.get("refresh")))
+        cfg = store.config()
+        out = {"reviewer_model": cfg.get("reviewer_model") or "", "explorer": aiflow.explorer_mode(cfg),
+               "description": cfg.get("description") or ""}
+        if origin == PANEL:
+            out["test_command"] = aiflow.test_command(cfg)
+        return 200, {**out, "models": items, "models_error": error}
+
+
+# имя → (обработчик, можно ли удалённо, что нужно). Удалённый список — протокол v1 (§4.7)
+REGISTRY: dict[str, tuple] = {
+    "tick": (Actions.tick, True, NONE),
+    "pause": (Actions.pause, True, INIT),
+    "resume": (Actions.resume, True, INIT),
+    "retry": (Actions.retry, True, INIT),
+    "approve": (Actions.approve, True, INIT),
+    "undo": (Actions.undo, True, INIT),
+    "cancel": (Actions.cancel, True, INIT),
+    "amend": (Actions.amend, True, INIT),
+    "after": (Actions.after, True, INIT),
+    "set_description": (Actions.set_description, True, INIT),
+    "set_explorer": (Actions.set_explorer, True, INIT),
+    "set_reviewer_model": (Actions.set_reviewer_model, True, INIT),
+    "enqueue": (Actions.enqueue, True, INIT),
+    "get_settings": (Actions.get_settings, True, INIT),
+    "open_url": (Actions.open_url, False, NONE),
+    "set_lang": (Actions.set_lang, False, NONE),
+    "forget": (Actions.forget, False, STORE),
+    "open_session": (Actions.open_session, False, INIT),
+    "open_orchestrator": (Actions.open_orchestrator, False, INIT),
+    "open_reviewer": (Actions.open_reviewer, False, INIT),
+    "allow_paths": (Actions.allow_paths, False, INIT),
+    "set_test_command": (Actions.set_test_command, False, INIT),
+}
+
+REMOTE_ACTIONS = frozenset(name for name, (_, ok, _) in REGISTRY.items() if ok)

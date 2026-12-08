@@ -443,11 +443,12 @@ class Toasts:
 
 
 def _tick_project(root: str, held: dict, next_at: dict, errors: dict, warned: set, forced: bool, many: bool,
-                  toasts: Toasts) -> None:
+                  toasts: Toasts) -> bool:
+    """→ True, если проход выполнен (и тогда, когда он кончился сбоем)."""
     k = project_key(root)
     store = Store(Path(root))
     if not store.initialized:
-        return
+        return False
     if k not in held:
         lk = FileLock(store.runs / "monitor.lock", stale_minutes=0)
         if not lk.acquire():
@@ -458,12 +459,13 @@ def _tick_project(root: str, held: dict, next_at: dict, errors: dict, warned: se
                                              "служба его не трогает: aiflow stop в каталоге проекта или перезапустите ту сессию",
                                              f"the project is run by a session monitor of an older version (pid {other}); "
                                              "the service leaves it alone: run aiflow stop in the project folder or restart that session"))
-            return
+            return False
         held[k] = lk
         warned.discard(k)
     if not forced and time.time() < next_at.get(k, 0):
-        return
+        return False
     cfg = aiflow.DEFAULT_CONFIG
+    ran = True
     try:
         cfg = store.config()
         events = aiflow.run_tick_now(store, wait=0)
@@ -472,7 +474,7 @@ def _tick_project(root: str, held: dict, next_at: dict, errors: dict, warned: se
         (store.runs / TICK_ERROR).unlink(missing_ok=True)
         toasts.add(aiflow.toast_items(cfg, events, store.root.name if many else None, _toast_panel(store)))
     except aiflow.TickBusy:
-        pass  # проход уже идёт (aiflow tick вручную) — в следующий раз
+        ran = False  # проход уже идёт (aiflow tick вручную) — в следующий раз
     except Exception as e:  # ошибка проекта не должна останавливать службу и другие проекты
         reason = str(e) if isinstance(e, AiflowError) else repr(e)
         text = L(f"сбой прохода очереди: {reason}", f"queue pass failed: {reason}")
@@ -498,6 +500,7 @@ def _tick_project(root: str, held: dict, next_at: dict, errors: dict, warned: se
     except (TypeError, ValueError):
         interval = 45
     next_at[k] = time.time() + interval
+    return ran
 
 
 def sources_config() -> list[dict]:
@@ -649,6 +652,7 @@ def serve() -> int:
     errors: dict[str, dict] = {}
     warned: set[str] = set()
     toasts = Toasts()
+    node = None
     try:
         panel.ensure()
         _write_info(panel)
@@ -668,6 +672,10 @@ def serve() -> int:
             print(f"{iso()} автозапуск не восстановлен: {e}", flush=True)
         tray = _start_tray(panel)
         _start_sources(wake)
+        import aiflow_node
+        started_at = iso()
+        # клиент aiflow-server — свои потоки: проходы очереди сети не ждут; без node.json он только ждёт join
+        node = aiflow_node.start(wake)
         print(f"{iso()} служба aiflow {aiflow.VERSION} запущена, панель: {panel_url(info()) or panel.error or 'выключена'}",
               flush=True)
         migrated: set[str] = set()
@@ -699,7 +707,12 @@ def serve() -> int:
                 if project_key(root) not in migrated:
                     migrated.add(project_key(root))
                     _migrate_config(root)
-                _tick_project(root, held, next_at, errors, warned, force, many, toasts)
+                if _tick_project(root, held, next_at, errors, warned, force, many, toasts):
+                    try:
+                        aiflow_node.record_pass(started_at)
+                    except OSError:
+                        pass
+                    node.poke()
 
             tick_round(roots, forced, tick)
             toasts.flush()
@@ -707,6 +720,8 @@ def serve() -> int:
     except KeyboardInterrupt:
         return 0
     finally:
+        if node is not None:
+            node.close()
         for lk in held.values():
             lk.release()
         panel.shutdown()

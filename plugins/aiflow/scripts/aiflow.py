@@ -631,7 +631,20 @@ def cmd_status(args, root: Path) -> int:
         print(json.dumps(state, ensure_ascii=False, indent=2))
     else:
         print_status(state)
+        try:
+            import aiflow_node
+            line = aiflow_node.status_line()
+        except Exception:  # noqa: BLE001 — строка о сервере не мешает статусу очереди
+            line = None
+        if line:
+            print(line)
     return 0
+
+
+def cmd_node(args, root: Path | None) -> int:
+    """aiflow node join|status|leave — работает и вне репозитория (нода без Claude Code)."""
+    import aiflow_node
+    return aiflow_node.cli(args)
 
 
 def run_tick_now(store: Store, wait: float = 60) -> list[dict]:
@@ -1754,6 +1767,8 @@ def main(argv: list[str] | None = None) -> int:
     u.add_argument("--stop", action="store_true", help=L("остановить отдельно запущенную панель", "stop a separately started panel"))
     sub.add_parser("stop", help=L("остановить службу и панель (сессии Claude продолжают работать)", "stop the service and the panel (Claude sessions keep working)"))
     sub.add_parser("statusline", help=L("одна строка для statusLine", "one line for statusLine"))
+    import aiflow_node
+    aiflow_node.add_parser(sub)
     argv = list(sys.argv[1:] if argv is None else argv)
     tail = None
     if argv[:1] == ["serve"] and "--" in argv:
@@ -1771,7 +1786,8 @@ def main(argv: list[str] | None = None) -> int:
         except AiflowError:
             root = None
         rootless = {"doctor": cmd_doctor, "statusline": cmd_statusline, "service": cmd_service, "up": cmd_up, "app": cmd_app, "url": cmd_url, "intake-rules": cmd_intake_rules,
-                    "down": cmd_down, "notify": cmd_notify, "projects": cmd_projects, "forget": cmd_forget, "gh-env": cmd_gh_env}
+                    "down": cmd_down, "notify": cmd_notify, "projects": cmd_projects, "forget": cmd_forget, "gh-env": cmd_gh_env,
+                    "node": cmd_node}
         if args.cmd in rootless:
             return rootless[args.cmd](args, root)
         if root is None:

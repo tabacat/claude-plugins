@@ -108,6 +108,26 @@ def spawn_drop_process(store: "Store", t: dict, path: str) -> int | None:
         return None
 
 
+class MissingTool:
+    """Вместо claude или gh, которых нет на машине: любой вызов — AiflowError с причиной. Проход очереди
+    тогда выполняет только команды (пауза, продолжение, повтор, дополнение) и падает с этой причиной."""
+
+    def __init__(self, error: AiflowError):
+        self.error = error
+
+    def __getattr__(self, name):
+        def fail(*_a, **_kw):
+            raise AiflowError(str(self.error))
+        return fail
+
+
+def _tool(cls, root):
+    try:
+        return cls(root)
+    except AiflowError as e:
+        return MissingTool(e)
+
+
 DROP_TRIES = 3  # столько раз пробуем удалить рабочую копию (файлы бывают заняты процессами), потом сдаёмся
 
 
@@ -123,8 +143,8 @@ class Dispatcher:
         self.dropping = False  # в этом проекте уже удаляется рабочая копия: по одной за раз
         self.store = store
         self.root = store.root
-        self.claude = claude or Claude(self.root)
-        self.gh = gh or GH(self.root)
+        self.claude = claude or _tool(Claude, self.root)
+        self.gh = gh or _tool(GH, self.root)
         self.events: list[dict] = []
         self.cfg: dict = {}
         self.q: dict = {}
@@ -752,6 +772,16 @@ class Dispatcher:
         self.events = []
         self.cfg = self.store.config()
         self.q = self.store.queue()
+        missing = next((x.error for x in (self.claude, self.gh) if isinstance(x, MissingTool)), None)
+        if missing is not None:
+            # нет claude или gh (нода без Claude Code, проект без GitHub): команды из панели и с сервера
+            # всё равно выполняются, а сбой прохода с причиной показывает служба
+            tasks = self.tasks = self.store.tasks()
+            self.by_id = {t["id"]: t for t in tasks}
+            self.process_commands(self.by_id)
+            self.check_pause_timer()
+            self.store.save_queue(self.q)
+            raise AiflowError(str(missing))
         try:
             self.sessions = self.claude.agents()
         except AiflowError as e:
