@@ -10,7 +10,7 @@ from helpers import ProjectCase
 import aiflow_actions as act
 import aiflow_service as svc
 
-REMOTE = {"tick", "pause", "resume", "retry", "approve", "undo", "cancel", "amend", "after", "set_description",
+REMOTE = {"tick", "pause", "resume", "retry", "approve", "undo", "cancel", "hold", "unhold", "amend", "after", "set_description",
           "set_explorer", "set_reviewer_model", "enqueue", "get_settings"}
 
 
@@ -61,6 +61,15 @@ class ActionsTests(ProjectCase):
         texts = [e["text"] for e in self.store.events() if e["kind"] == "config"]
         self.assertTrue(texts[-2].endswith("(из панели)"), texts)
         self.assertTrue(texts[-1].endswith("(remote: alice)"), texts)
+
+    def test_hold_and_unhold_queue_a_command(self):
+        self.add("a")
+        self.assertEqual(self.run_action(origin="panel", action="hold", id="a"), (200, {"ok": True}))
+        self.assertEqual(self.run_action(origin="remote:alice", action="unhold", id="a"), (200, {"ok": True}))
+        self.assertEqual([(c["cmd"], c["id"], c["reason"]) for c in self.store.take_commands()],
+                         [("hold", "a", "из панели"), ("unhold", "a", "")])
+        self.patch("a", state="merged")
+        self.assertEqual(self.run_action(origin="panel", action="hold", id="a")[0], 400)
 
     def test_enqueue_ids(self):
         def enqueue(title):

@@ -466,8 +466,8 @@ class Dispatcher:
             return
         for t in tasks:
             ls = t.get("limit_stopped")
-            if not ls:
-                continue
+            if not ls or t.get("hold"):
+                continue  # задача на паузе: её сессию разбудят после «Продолжить»
             t.pop("limit_stopped", None)
             e = self.cur(t, ls.get("role") or "worker")
             if t.get("state") in TERMINAL or not e or e.get("id") != ls.get("sid") or self.sstate(e) == "working":
@@ -813,6 +813,10 @@ class Dispatcher:
             try:
                 self.fill_session_ids(t)
                 self.resolve_launching(t)
+                if t.get("hold") and t.get("state") not in TERMINAL:
+                    # задача на паузе: очередь её не двигает — отчёты, ревью, пробуждения ждут «Продолжить»
+                    self.store.save_task(t)
+                    continue
                 self.retire_forks(t)
                 self.setup_worktree(t)
                 self.forget_answered_wait(t)
@@ -841,6 +845,18 @@ class Dispatcher:
                     e["session_id"] = s["sessionId"]
                 if s and s.get("cwd") and not e.get("cwd"):
                     e["cwd"] = s["cwd"]  # для пробуждения в той же рабочей копии (запоминается один раз)
+
+    def hold(self, t: dict, on: bool, reason: str = "") -> None:
+        """Пауза одной задачи (кнопка «Пауза» в панели, aiflow hold): очередь не запускает и не будит её сессии и не
+        разбирает её отчёты и ревью; идущий ход сессии доработает. «Продолжить» (aiflow unhold) — всё с того же места."""
+        if t.get("state") in TERMINAL:
+            return
+        if on and not t.get("hold"):
+            t["hold"] = {"at": iso(), **({"reason": reason} if reason else {})}
+            self.emit(t, "held", L(f"{t['id']}: задача на паузе", f"{t['id']}: task paused") + (f" — {reason}" if reason else ""))
+        elif not on and t.pop("hold", None):
+            self.emit(t, "unheld", L(f"{t['id']}: задача продолжает", f"{t['id']}: task resumed"))
+        self.store.save_task(t)
 
     def process_commands(self, by_id: dict[str, dict]) -> None:
         for c in self.store.take_commands():
@@ -874,6 +890,8 @@ class Dispatcher:
                 t = by_id[c["id"]]
                 t["retry_requested"] = True
                 self.store.save_task(t)
+            elif kind in ("hold", "unhold") and c.get("id") in by_id:
+                self.hold(by_id[c["id"]], kind == "hold", c.get("reason") or "")
             elif kind == "approve" and c.get("id") in by_id:
                 # одобрение кнопкой уведомления: отложено до прохода очереди, чтобы его можно было отменить
                 t = by_id[c["id"]]
@@ -2243,11 +2261,12 @@ class Dispatcher:
         by_id = {t["id"]: t for t in tasks}
         conc = int(self.cfg["concurrency"])
         # интерактивная задача ждёт человека, а не модель: слот concurrency не держит
-        active = sum(1 for t in tasks if (t.get("state") in IMPLEMENTING or t.get("launching")) and not holds_no_slot(t))
+        active = sum(1 for t in tasks if (t.get("state") in IMPLEMENTING or t.get("launching")) and not holds_no_slot(t)
+                     and not t.get("hold"))  # задача на паузе слот не держит
         for t in tasks:
             if active >= conc and t.get("kind") not in TALK_KINDS and not holds_no_slot(t):
                 continue
-            if t.get("launching"):
+            if t.get("launching") or t.get("hold"):
                 continue
             st = t.get("state")
             if st == "new" and self.deps_ok(t, by_id) and t.get("kind") in TALK_KINDS:
@@ -2356,7 +2375,7 @@ class Dispatcher:
         locks = self.q["review_locks"] = [i for i in self.q.get("review_locks") or []
                                           if (by_id.get(i) or {}).get("state") == "in_review"]
         limit = max(1, int(self.cfg.get("review_concurrency") or 1))
-        ready = sorted((t for t in tasks if t.get("state") == "ready"), key=lambda t: t.get("ready_at") or "")
+        ready = sorted((t for t in tasks if t.get("state") == "ready" and not t.get("hold")), key=lambda t: t.get("ready_at") or "")
         skipped: list[dict] = []
         for t in ready:
             if len(locks) >= limit:

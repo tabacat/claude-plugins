@@ -223,6 +223,14 @@ def review_hold_state(q: dict, cfg: dict | None = None, by_id: dict[str, dict] |
             "url": note if note.startswith("http") else ""}
 
 
+def hold_text(t: dict) -> str:
+    """Строка задачи на паузе: с какого времени и почему; что делать, чтобы она пошла дальше."""
+    h = t.get("hold") or {}
+    reason = f" ({h['reason']})" if h.get("reason") else ""
+    return L(f"на паузе{reason}: очередь её не двигает, идущий ход сессии доработает — нажмите «Продолжить»",
+             f"paused{reason}: the queue does not move it, a running session turn finishes — press “Resume”")
+
+
 def build_state(store: Store, sessions: dict[str, dict] | None = None, repo_url: str = "") -> dict:
     cfg = store.config()
     q = store.queue()
@@ -332,7 +340,9 @@ def build_state(store: Store, sessions: dict[str, dict] | None = None, repo_url:
             "allowed_paths": t.get("allowed_protected_paths") or [],
             "tokens": task_tokens(t), "cycles": task_cycles(t), "steps": task_steps(t), "usage": usage, "cost": round(cost, 4), "session": cur, "sessions": listed, "pending": waiting_cmds.get(t["id"], []), "needs": needs,
             "action": t.get("human_action") if st == "needs_human" else None,
-            "activity": (L("планировщик делает сам, PR появится по готовности",
+            "hold": t.get("hold") if st not in TERMINAL else None,
+            "activity": hold_text(t) if t.get("hold") and st not in TERMINAL
+                        else (L("планировщик делает сам, PR появится по готовности",
                            "the planner does it, the PR appears when it is ready")
                          + (L(f". Что делает: {t['route_note']}", f". Doing: {t['route_note']}") if t.get("route_note") else ""))
                         if doing_self

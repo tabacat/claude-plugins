@@ -746,7 +746,7 @@ function staleToken() {
 
 // Действия, которые очередь применит на ближайшем проходе: до тех пор кнопки задачи
 // (или очереди проекта) заблокированы, чтобы не нажать дважды и не гадать, сработало ли.
-const QUEUED = new Set(["approve", "retry", "allow_paths", "cancel", "pause", "resume"]);
+const QUEUED = new Set(["approve", "retry", "allow_paths", "cancel", "pause", "resume", "hold", "unhold"]);
 const BUSY_MS = 3 * 60 * 1000;
 // Блокировка переживает перезагрузку страницы и другие окна панели: хранится в localStorage.
 // Так было: после перезагрузки кнопки снова становились активными, пока очередь ещё выполняла нажатое.
@@ -776,7 +776,8 @@ function sigOf(key, id) {
   // дописывал пути, страница считала, что всё сделано, и кнопки оживали, пока очередь ещё повторяла задачу.
   // Вопросы планировщика — тоже перемена: одобрение с ними очередь отклонит, и ждать тогда нечего.
   const t = findTask(key, id);
-  return t ? t.state + "|" + (t.questions || []).length : "gone";
+  // пауза задачи состояние не меняет: блокировка кнопки снимается, когда пауза поставлена или снята
+  return t ? t.state + "|" + (t.questions || []).length + "|" + !!t.hold : "gone";
 }
 function isBusy(key, id) {
   if (inflight.has(busyKey(key, id))) return true;  // команда сервера ещё не дошла до итога
@@ -831,8 +832,8 @@ async function act(action, key, id, value, later) {
       return;
     }
     if (action === "cancel" && d.warnings && d.warnings.length) { toast(T("Снята, но: ", "Cancelled, but: ") + d.warnings.join("; ")); setTimeout(load, 600); return; }
-    toast(T({ after: "Порядок задач изменён", amend: "Дополнение принято — его получит сессия задачи", allow_paths: "Пути разрешены, задача продолжит работу", cancel: "Задача снята", approve: "План одобрен", retry: "Повтор поставлен", pause: "Очередь на паузе", forget: "Проект убран из службы" },
-      { after: "Task order changed", amend: "Amendment accepted — the task session will get it", allow_paths: "Paths allowed, the task continues", cancel: "Task cancelled", approve: "Plan approved", retry: "Retry queued", pause: "Queue paused", forget: "Project removed from the service" })[action]
+    toast(T({ after: "Порядок задач изменён", amend: "Дополнение принято — его получит сессия задачи", allow_paths: "Пути разрешены, задача продолжит работу", cancel: "Задача снята", hold: "Задача на паузе", unhold: "Задача продолжает", approve: "План одобрен", retry: "Повтор поставлен", pause: "Очередь на паузе", forget: "Проект убран из службы" },
+      { after: "Task order changed", amend: "Amendment accepted — the task session will get it", allow_paths: "Paths allowed, the task continues", cancel: "Task cancelled", hold: "Task paused", unhold: "Task resumed", approve: "Plan approved", retry: "Retry queued", pause: "Queue paused", forget: "Project removed from the service" })[action]
       || (action === "resume" ? resumeToast(key) : T("Готово", "Done")));
     setTimeout(load, 600);
   } catch (e) {
@@ -1119,7 +1120,7 @@ function renderBoard(p) {
     const head = !SERVER && t.session && t.session.id
       ? `<button class="open" data-act="open_session" data-project="${k}" data-id="${id}" title="${T(`Открыть сессию ${esc(t.session.role || "")} в терминале`, `Open the ${esc(t.session.role || "")} session in a terminal`)}">${name}</button>`
       : name;
-    html += `<div class="task">${head}<div class="state-label here ${tn}">${esc(t.label)}${t.needs ? " — " + esc(t.needs) : ""}</div>${t.answer ? `<div class="why" title="${esc(t.answer)}">${esc(t.answer)}</div>` : ""}</div>`;
+    html += `<div class="task">${head}<div class="state-label here ${tn}">${esc(t.label)}${t.hold ? T(" · на паузе", " · paused") : ""}${t.needs ? " — " + esc(t.needs) : ""}</div>${t.answer ? `<div class="why" title="${esc(t.answer)}">${esc(t.answer)}</div>` : ""}</div>`;
     STATIONS.forEach((_, i) => {
       // пропущенный шаг (t.skipped): задача через него не шла — рисуется бледным
       const skip = skipped.has(i);
@@ -1143,6 +1144,7 @@ function renderBoard(p) {
     const looks = ses || rev ? `<div class="acts-row">${ses}${rev}</div>` : "";
     const cancel = isClosed(t) ? looks
       : looks + `<div class="acts-row">${t.asks_paths && !SERVER ? `<button class="link" data-allow="${id}" data-project="${k}" title="${T("Задаче нужен защищённый путь", "The task needs a protected path")}${t.wants_paths && t.wants_paths.length ? ": " + esc(t.wants_paths.join(", ")) : ""}">${T("Разрешить пути…", "Allow paths…")}</button> · ` : ""}${["new", "planning", "plan_check", "plan_review", "approved", "discussing", "needs_human"].includes(t.state) ? `<button class="link" data-after="${id}" data-project="${k}" title="${T("Начать задачу после другой", "Start the task after another one")}${t.depends_on && t.depends_on.length ? T(". Сейчас ждёт: ", ". Now waits for: ") + esc(t.depends_on.join(", ")) : ""}">${T("После…", "After…")}</button> · ` : ""}<button class="link" data-amend="${id}" data-project="${k}" title="${T("Добавить правку к идущей задаче", "Add a change to the running task")}">${T("Дополнить", "Amend")}${t.amend_pending ? " (" + esc(t.amend_pending) + T(" ждёт)", " pending)") : ""}</button> `
+      + `<button class="link" data-act="${t.hold ? "unhold" : "hold"}" data-project="${k}" data-id="${id}" title="${t.hold ? T("Снять задачу с паузы: очередь продолжит её с того же места", "Resume the task: the queue continues it from where it stopped") : T("Поставить задачу на паузу: очередь не запускает и не будит её сессии, идущий ход доработает", "Pause the task: the queue does not start or wake its sessions, a running turn finishes")}"${dis(p.key, t.id)}>${t.hold ? T("Продолжить", "Resume") : T("Пауза", "Pause")}</button> · `
       + `<button class="link danger" data-cancel="${id}" data-project="${k}" title="${T("Остановить сессии задачи и закрыть её PR", "Stop the task's sessions and close its PR")}"${dis(p.key, t.id)}>${T("Снять", "Cancel")}</button></div>`;
     html += `<div class="meta"><div class="num">${pr}${rounds ? ", " + rounds : ""}</div><div class="line2 num"${cyclesTotal(t) ? ` data-tip="${T("Всего циклов", "Total cycles")}: ${num(cyclesTotal(t))}. ${esc(cyclesTitle(t))}"` : ""}>${t.tokens ? tokens(t.tokens) + T(" токенов", " tokens") + (t.cost ? " · " + money(t.cost) : "") : "—"}</div>${cancel}</div>`;
     return html;

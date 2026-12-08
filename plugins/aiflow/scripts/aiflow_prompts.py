@@ -149,6 +149,29 @@ def dep_task(store: Store, d: str, by_id: dict[str, dict] | None = None) -> tupl
     return other, (other.task(tid) if other else None)
 
 
+def task_ref(store: Store, ref: str) -> tuple[Store, str]:
+    """Задача команды: "id" — этого проекта, "проект/id" — соседнего (или этого же по имени). → (её хранилище, id).
+    Так было: планировщик поставил задачу в соседний проект и хотел сделать её зависимой от своей —
+    `aiflow after сосед/id своя-id` отвечал «нет задачи», потому что id искали только в этом проекте."""
+    project, tid = split_dep(ref)
+    if not project or project == store.root.name:
+        return store, tid
+    root = neighbours(store.root).get(project)
+    if not root:
+        raise AiflowError(L(f"нет проекта {project} в службе aiflow. Есть: ", f"no project {project} in the aiflow service. There are: ")
+                          + (", ".join(sorted(neighbours(store.root))) or L("других проектов нет", "no other projects")))
+    return Store(root), tid
+
+
+def dep_from(here: Store, there: Store, dep: str) -> str:
+    """Зависимость, названная в проекте here, — так, как её пишут в проекте there (у задачи там)."""
+    project, did = split_dep(dep)
+    if here.root == there.root:
+        return dep
+    project = project or here.root.name
+    return did if project == there.root.name else f"{project}/{did}"
+
+
 def merge_workflows(root: Path, task: dict) -> tuple[str, str]:
     """Workflow на коммите мержа задачи (публикация пакета). ("ok" | "wait" | "failed", пояснение)."""
     p = run(["gh", "pr", "view", str(task["pr"]), "--json", "mergeCommit,mergedAt"], cwd=root, timeout=60)
@@ -233,7 +256,8 @@ def neighbours_note(store: Store, tid: str) -> str:
         "part in this repository (route complex, do not do it yourself); the worker starts when that task is merged "
         "and its publish workflows are complete. The other direction: a task there must start after THIS task is "
         f"merged and published (it uses what this task adds). Then queue it without --then and with "
-        f"\"depends_on\": [\"{store.root.name}/{tid}\"] in its JSON: it waits in its queue, and that repository's "
+        f"\"depends_on\": [\"{store.root.name}/{tid}\"] in its JSON (queued without it: "
+        f"aiflow after <name>/<id> {tid}): it waits in its queue, and that repository's "
         "planner starts when this task is merged.\n"
     )
 

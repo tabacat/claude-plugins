@@ -47,6 +47,8 @@ Reply in the user's language. Keep replies short.
   tell them the options: the button in the panel (`aiflow ui --open`), the label `plan-approved`
   on the PR, or `! aiflow approve <id>` in this session.
 - `aiflow retry <id>`, `aiflow pause [reason]`, `aiflow resume`: at the user's request.
+- `aiflow hold <id> [--reason R]` / `aiflow unhold <id>`: pause one task and resume it, at the user's
+  request ("hold that task", "put X on pause"). `<project>/<id>` for a task of another project.
 - The event `answered` is the answer to the user's question (`kind: ask`). Relay it to the user
   as it is. Do not add your own guesses. The full answer is in `.aiflow/<id>/report.json` (field
   `details`) and in the session. If the user then asks for a change, run
@@ -60,7 +62,7 @@ Reply in the user's language. Keep replies short.
   сессию» in the panel or with `claude attach <session id>`, and give the URLs from the event (dev
   servers of the task). The user works there, not here.
 - `aiflow after <id> <other id>`: start a task after another one is merged (`<project>/<id>` for a
-  task of another project; `--remove` to undo). Use it when the user asks to order tasks.
+  task of another project, in either argument; `--remove` to undo). Use it when the user asks to order tasks.
 - `aiflow amend <id> --file <file>`: amend a task in progress, when the user asks to add or
   change something in it ("add … to task X"). Use the user's words. Write the file in a temporary
   directory. The task's current session gets the amendment: the planner puts it into the plan,

@@ -490,6 +490,30 @@ class ReviewQueue(ProjectCase):
         self.tick()
         self.assertEqual(self.state("a"), "ready")
 
+    def test_held_task_is_not_moved_until_resumed(self):
+        self.to_ready("a", 1, files=["a.py"])
+        self.store.command({"cmd": "hold", "id": "a", "reason": "из панели"})
+        events = self.tick()
+        self.assertEqual(self.state("a"), "ready")  # ревью не начато
+        self.assertIn("held", [e["kind"] for e in events])
+        row = aiflow.build_state(self.store, self.claude.agents())["tasks"][0]
+        self.assertTrue(row["hold"])
+        self.assertIn("на паузе (из панели)", row["activity"])
+        self.store.command({"cmd": "unhold", "id": "a"})
+        self.tick()
+        self.assertEqual(self.state("a"), "in_review")
+        self.assertNotIn("hold", self.task("a"))
+
+    def test_held_new_task_starts_no_planner_and_keeps_no_slot(self):
+        self.add("a")
+        self.store.command({"cmd": "hold", "id": "a"})
+        self.tick()
+        self.assertEqual(self.state("a"), "new")
+        self.assertEqual(self.claude.launched, [])
+        self.store.command({"cmd": "unhold", "id": "a"})
+        self.tick()
+        self.assertEqual(self.state("a"), "planning")
+
 
 class InReview(ProjectCase):
     def start(self) -> None:
@@ -2674,6 +2698,20 @@ class LinkedProjects(ProjectCase):
         self.assertEqual(self.task("a")["depends_on"], ["lib/x"])
         aiflow.set_after(self.store, "a", "lib/x", remove=True)
         self.assertEqual(self.task("a")["depends_on"], [])
+
+    def test_after_and_cancel_take_a_task_of_the_other_project(self):
+        # так было: планировщик поставил задачу в соседний проект, а `aiflow after lib/x a` ответил «нет задачи lib/x»
+        self.lib_task("x", "new")
+        self.add("a")
+        aiflow.cmd_after(argparse.Namespace(id="lib/x", dep="a", remove=False), self.root)
+        self.assertEqual(self.other.task("x")["depends_on"], [f"{self.root.name}/a"])
+        aiflow.cmd_after(argparse.Namespace(id="lib/x", dep=f"{self.root.name}/a", remove=True), self.root)
+        self.assertEqual(self.other.task("x")["depends_on"], [])
+        with self.assertRaisesRegex(aiflow.AiflowError, "нет проекта"):
+            aiflow.cmd_after(argparse.Namespace(id="nope/x", dep="a", remove=False), self.root)
+        aiflow.cmd_cancel(argparse.Namespace(ids=["lib/x"], keep_pr=False), self.root)
+        self.assertEqual(self.other.task("x")["state"], "cancelled")
+        self.assertEqual(self.state("a"), "new")
 
     def test_worker_waits_for_a_dependency_added_after_the_plan(self):
         self.lib_task("x", "in_progress", pr=7)

@@ -249,8 +249,8 @@ What the server gets and may do:
 - A snapshot of each project, as the local panel sees it, without the project path (`<project>`), the
   home folder (`~`), environment values, the test command and the worktree setup. It is sent after a
   queue pass that changed something and at least once a minute.
-- Commands: pause, resume, retry, approve, undo, cancel, amend, after, a new task, the description, the
-  search agent and the reviewer model of a project. Queue events name the server user (`remote: <user>`).
+- Commands: pause, resume, retry, approve, undo, cancel, hold (pause a task), unhold, amend, after, a new
+  task, the description, the search agent and the reviewer model of a project. Queue events name the server user (`remote: <user>`).
   Terminal windows, allowed paths, the test command and the interface language stay local.
 - `"remote": false` in a project's `.aiflow/config.json` hides the project from the server.
 
@@ -485,10 +485,11 @@ Status line in Claude Code (`~/.claude/settings.json`):
 | `aiflow notify <text> [--task/--path/--port/--branch] [--source S --key K]` | An external event to the session of the task that the hints find (section “External events”) |
 | `aiflow amend <id> <text>` / `--file F` | Amend a running task: its current session gets the change (planner or worker, even mid-work, through a hook); in the panel: “Amend”. A normal PR comment after implementation starts works the same way |
 | `aiflow model <id> [--planner M] [--worker M] [--planner-effort E] [--worker-effort E]` | Set the model and effort of a task (`fable`, `opus`, `sonnet`, `haiku` or a full id; `default`: as in the project). The orchestrator does it itself when you name a model: "let fable make the plan" |
-| `aiflow cancel <id>… [--keep-pr]` | Cancel tasks at any stage: stop their sessions, close the PR (the branch stays); in the panel: “Cancel” |
+| `aiflow cancel <id>… [--keep-pr]` | Cancel tasks at any stage: stop their sessions, close the PR (the branch stays); in the panel: “Cancel”. `<project>/<id>` for a task of another project |
 | `aiflow serve <id> [--name N] [--port P] [-- <command>]` / `--list` / `--stop` | A long-running process of a task (dev server): started apart from the session, kept by the service, stopped when the task is finished; `{port}` in the command is a free port |
-| `aiflow after <id> <other> [--remove]` | Start a task after another one (`<project>/<id>` for another project) |
+| `aiflow after <id> <other> [--remove]` | Start a task after another one (`<project>/<id>` for another project, in either argument) |
 | `aiflow pause [reason]` / `resume` | Pause the queue / resume it |
+| `aiflow hold <id> [--reason R]` / `unhold <id>` | Pause one task / resume it; in the panel: “Pause” / “Resume”. The queue does not start or wake its sessions and does not take its reports and reviews; a running session turn finishes. The task keeps no concurrency slot |
 | `aiflow up [--open] [--autostart\|--no-autostart]` | Start the service, add the current project to it |
 | `aiflow down [--no-autostart]` / `aiflow stop` | Stop the service and the panel |
 | `aiflow projects` / `forget [path]` | The service's projects / remove a project |

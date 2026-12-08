@@ -57,7 +57,7 @@ from aiflow_prompts import (
     EXPLORERS, RESUME_FINISH, SEARCH_HEAD, STAGE_ROLE, amend_list, base_fix_text, amend_prompt, ask_prompt, ci_fix_prompt, dep_task,
     deps_note, direct_prompt, discuss_prompt, explorer_mode, guard_mode, launch_amendments, mark_delivered, merge_workflows,
     neighbours, neighbours_note, plan_check_prompt, planner_prompt, resume_prompt, review_prompt,
-    review_result_prompt, revise_prompt, search_rule, set_after, split_dep, split_note, waiting_deps,
+    review_result_prompt, revise_prompt, search_rule, set_after, split_dep, split_note, task_ref, dep_from, waiting_deps,
     TASK_END, task_text, test_command, test_rule, with_search_rule, worker_prompt,
 )
 from aiflow_dispatcher import (
@@ -667,6 +667,22 @@ def queue_or_apply(store: Store, cmd: dict) -> None:
         svc.poke(store.root)
 
 
+def cmd_hold(args, root: Path) -> int:
+    """Пауза одной задачи (hold) или её снятие (unhold); "проект/id" — задача соседнего проекта."""
+    on = args.cmd == "hold"
+    st, tid = task_ref(Store(root), args.id)
+    t = st.task(tid)
+    if not t:
+        raise AiflowError(L(f"нет задачи {args.id}", f"no task {args.id}"))
+    if t.get("state") in TERMINAL:
+        raise AiflowError(L(f"{args.id} уже завершена", f"{args.id} is already finished"))
+    queue_or_apply(st, {"cmd": "hold" if on else "unhold", "id": tid, "reason": (getattr(args, "reason", None) or "") if on else ""})
+    print(L(f"{args.id}: на паузе — очередь её не двигает, идущий ход сессии доработает. Снять: aiflow unhold {args.id}",
+            f"{args.id}: paused — the queue does not move it, a running session turn finishes. Lift: aiflow unhold {args.id}")
+          if on else L(f"{args.id}: продолжает работу", f"{args.id}: resumed"))
+    return 0
+
+
 def cmd_pause(args, root: Path) -> int:
     queue_or_apply(Store(root), {"cmd": "pause", "reason": args.reason or ""})
     print(L("Пауза поставлена (новые сессии не запускаются, работающие продолжают).",
@@ -776,7 +792,14 @@ def cancel_tasks(store: Store, ids: list[str], *, close_pr: bool = True, note: s
 
 
 def cmd_cancel(args, root: Path) -> int:
-    warnings = cancel_tasks(Store(root), args.ids, close_pr=not args.keep_pr)
+    here = Store(root)
+    groups: dict[Path, tuple[Store, list[str]]] = {}
+    for ref in args.ids:  # "проект/id" — задача соседнего проекта
+        st, tid = task_ref(here, ref)
+        groups.setdefault(st.root, (st, []))[1].append(tid)
+    warnings = []
+    for st, ids in groups.values():
+        warnings += cancel_tasks(st, ids, close_pr=not args.keep_pr)
     for w in warnings:
         print(L("Внимание: ", "Warning: ") + w)
     print(L("Сняты: ", "Cancelled: ") + ", ".join(dict.fromkeys(args.ids)))
@@ -831,7 +854,9 @@ def allow_paths(store: Store, tid: str, paths: list[str]) -> list[str]:
 
 
 def cmd_after(args, root: Path) -> int:
-    set_after(Store(root), args.id, args.dep, remove=args.remove)
+    here = Store(root)
+    st, tid = task_ref(here, args.id)  # "проект/id" — задача соседнего проекта
+    set_after(st, tid, dep_from(here, st, args.dep), remove=args.remove)
     print(L(f"{args.id}: больше не ждёт {args.dep}", f"{args.id}: no longer waits for {args.dep}") if args.remove else
           L(f"{args.id} начнётся после {args.dep}", f"{args.id} starts after {args.dep}")
           + (L(" (после мержа и публикации)", " (after it is merged and published)") if split_dep(args.dep)[0]
@@ -1708,6 +1733,11 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser("pause")
     p.add_argument("reason", nargs="?")
     sub.add_parser("resume")
+    hd = sub.add_parser("hold", help=L("поставить задачу на паузу", "pause one task"))
+    hd.add_argument("id")
+    hd.add_argument("--reason")
+    uh = sub.add_parser("unhold", help=L("снять задачу с паузы", "resume a paused task"))
+    uh.add_argument("id")
     rt = sub.add_parser("retry")
     rt.add_argument("id")
     al = sub.add_parser("allow-path", help=L("разрешить задаче менять защищённые пути (только человек)", "allow a task to change protected paths (a human only)"))
@@ -1794,7 +1824,7 @@ def main(argv: list[str] | None = None) -> int:
             raise AiflowError(L("запустите aiflow внутри git-репозитория", "run aiflow inside a git repository"))
         handlers = {
             "init": cmd_init, "enqueue": cmd_enqueue, "report": cmd_report, "status": cmd_status, "stats": cmd_stats,
-            "tick": cmd_tick, "run": cmd_run, "pause": cmd_pause, "resume": cmd_resume,
+            "tick": cmd_tick, "run": cmd_run, "pause": cmd_pause, "resume": cmd_resume, "hold": cmd_hold, "unhold": cmd_hold,
             "retry": cmd_retry, "cancel": cmd_cancel, "allow-path": cmd_allow_path, "after": cmd_after, "model": cmd_model, "approve": cmd_approve, "amend": cmd_amend, "reply": cmd_reply, "review": cmd_review, "review-plan": cmd_review_plan, "setup-worktree": cmd_setup_worktree, "drop-worktree": cmd_drop_worktree, "serve": aiflow_serve.cmd_serve,
             "ui": cmd_ui, "chat": cmd_chat, "stop": cmd_stop,
         }

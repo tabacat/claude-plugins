@@ -22,7 +22,7 @@
           },
           "action": {
             "type": "string",
-            "enum": ["tick", "pause", "resume", "retry", "approve", "undo", "cancel", "amend", "after",
+            "enum": ["tick", "pause", "resume", "retry", "approve", "undo", "cancel", "hold", "unhold", "amend", "after",
                      "set_description", "set_explorer", "set_reviewer_model", "enqueue", "get_settings"],
             "description": "Actions a node runs for the server. Any other action gets the result error local_only."
           },

@@ -318,6 +318,18 @@ class Actions:
         self.hurry(store)
         return 200, {"ok": True, "warnings": warnings}
 
+    def hold(self, store, body, origin):
+        """Пауза одной задачи (hold) или её снятие (unhold): команда очереди, выполнит её проход."""
+        tid = body.get("id")
+        if not tid:
+            return _unknown()
+        t = store.task(tid)
+        if not t or t.get("state") in aiflow.TERMINAL:
+            return 400, {"error": L("задача уже завершена", "the task is already finished")}
+        on = body.get("action") == "hold"
+        store.command({"cmd": "hold" if on else "unhold", "id": tid, "reason": _by(origin) if on else ""})
+        return self._done(store)
+
     def amend(self, store, body, origin):
         tid = body.get("id")
         if not tid:
@@ -444,6 +456,8 @@ REGISTRY: dict[str, tuple] = {
     "approve": (Actions.approve, True, INIT),
     "undo": (Actions.undo, True, INIT),
     "cancel": (Actions.cancel, True, INIT),
+    "hold": (Actions.hold, True, INIT),
+    "unhold": (Actions.hold, True, INIT),
     "amend": (Actions.amend, True, INIT),
     "after": (Actions.after, True, INIT),
     "set_description": (Actions.set_description, True, INIT),
