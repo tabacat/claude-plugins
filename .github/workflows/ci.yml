@@ -69,3 +69,14 @@ jobs:
       # Build only: no push, no registry login.
       - name: Docker build
         run: docker build .
+
+  # End-to-end: the server behind nginx with TLS, a real aiflow node from the pinned plugin tag (see README).
+  # On failure the driver prints `docker compose logs` of all services itself and always runs `down -v`.
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: End-to-end scenario
+        run: python3 e2e/run.py

@@ -3,7 +3,7 @@
 Server for aiflow nodes: ASP.NET Core (.NET 10) minimal API with SQLite storage.
 Done so far: settings, database schema, `GET /healthz`, Docker image and CI (S1); user sign-in through OIDC,
 group policy, antiforgery and the audit log (S2); node authentication (S3); node snapshots, commands and the
-user state/action API (S4).
+user state/action API (S4); the server panel (S5); the end-to-end test with a real node (S6).
 
 ## Node protocol v1
 
@@ -92,6 +92,37 @@ dotnet format --verify-no-changes
 dotnet test
 ```
 
+## End-to-end test
+
+`e2e/` runs the whole chain in docker compose: the server image behind nginx with TLS, and a real aiflow node
+(the plugin at the commit in `vendor/aiflow-plugin/VERSION`, with Python, `git`, `openssl` and a stub project).
+The scenario: `aiflow node join` → approve through `/api/nodes/<id>/approve` → the snapshot in `/api/state` →
+`pause` through `/api/action` and the node's queue is paused → `enqueue` and the task is in the snapshot → stop the
+server, the node keeps making queue passes → start the server, the node reconnects → revoke the node, it reports
+`revoked` and makes no more requests (checked in the nginx access log for 30 s). CI job `e2e` runs it on every PR.
+
+Prerequisites: Docker with compose v2, Python 3.10+ (standard library only), access to GitHub (the node image
+downloads the plugin tarball from codeload). Run from the repository root:
+
+```
+python3 e2e/run.py
+```
+
+It builds the images, runs every step with a deadline (a failure names the step), prints `docker compose logs` of all
+services on failure and always ends with `docker compose down -v`. A run takes a few minutes. `E2E_PORT` changes the
+host port of nginx (default `8443`, bound to `127.0.0.1`); `E2E_KEEP=1` leaves the containers running for a look
+around (then `docker compose -p aiflow-e2e down -v`).
+
+Bump the plugin tag: `scripts/fetch-plugin.sh <tag>`, commit `vendor/aiflow-plugin/`. That one tag is the protocol
+contract, the panel and the node of the end-to-end test; the test reads the commit from `VERSION`.
+
+Test sign-in: the server in the test runs with `ASPNETCORE_ENVIRONMENT=E2E` and `Aiflow__TestAuth=true`.
+`POST /e2e/login {"user": "<name>", "groups": ["aiflow"]}` then signs in the normal cookie session (`204`); the rest is
+the real path: the group policy, `GET /api/session` and the antiforgery token, the `login` audit entry. OIDC is not
+registered, and a page without a session answers `401`. It is safe because it cannot be turned on by accident: the
+flag works only together with the `E2E` environment, the flag in any other environment stops the start, a loud
+warning is logged at start, and without the flag `/e2e/login` does not exist and the OIDC settings stay required.
+
 ## Deployment
 
 ### Settings (environment variables)
@@ -108,6 +139,7 @@ dotnet test
 | `Oidc__ClientSecretFile` | none, **required** | Path to a readable file with the client secret, never the secret itself. Read once at start, surrounding whitespace trimmed. |
 | `Oidc__AllowedGroups` | `aiflow` | Comma-separated groups; a user needs at least one of them. Compared case-sensitively. |
 | `Oidc__GroupsClaim` | `groups` | Claim with the user's groups (ID token or userinfo). |
+| `Aiflow__TestAuth` | `false` | Test sign-in for the end-to-end test instead of OIDC (see "End-to-end test"). Allowed only with `ASPNETCORE_ENVIRONMENT=E2E`; in any other environment the start fails. Never set it on a real server. |
 | `ASPNETCORE_URLS` | `http://+:8080` (image) | Listen address. |
 
 On start the app creates the data folder and applies all pending EF Core migrations. If a migration fails, the process exits.

@@ -19,8 +19,10 @@ AiflowOptions.ValidatePublicOrigin(aiflow.PublicOrigin);
 AiflowOptions.ValidateLang(aiflow.Lang);
 var proxies = ProxyList.Parse(aiflow.KnownProxies);
 
+var testAuth = TestAuth.IsEnabled(aiflow, builder.Environment);
 var oidc = builder.Configuration.GetSection(OidcOptions.SectionName).Get<OidcOptions>() ?? new OidcOptions();
-var oidcClientSecret = oidc.ValidateAndReadSecret();
+// Test sign-in replaces OIDC: its settings are neither required nor read.
+var oidcClientSecret = testAuth ? null : oidc.ValidateAndReadSecret();
 
 var dataDir = Path.GetFullPath(
     string.IsNullOrWhiteSpace(aiflow.DataDir) ? Path.Combine(builder.Environment.ContentRootPath, "data") : aiflow.DataDir);
@@ -56,6 +58,15 @@ builder.Services.AddAiflowAuth(oidc, oidcClientSecret);
 builder.Services.AddNodeAuth();
 
 var app = builder.Build();
+
+if (testAuth)
+{
+    app.Logger.LogWarning(
+        "TEST SIGN-IN IS ON (Aiflow:TestAuth in the {Environment} environment): anyone can sign in at {Path} without OIDC. "
+        + "Never use this outside the end-to-end test.",
+        app.Environment.EnvironmentName,
+        TestAuth.LoginPath);
+}
 
 // Create the database folder and apply migrations before the service starts; a failure stops the process.
 var dbPath = new SqliteConnectionStringBuilder(connectionString).DataSource;
@@ -100,6 +111,10 @@ api.MapNodeAdminEndpoints();
 api.Map("/{**path}", () => ApiError.Result(StatusCodes.Status404NotFound, "not_found", "Unknown API path."));
 
 app.MapPanel();
+if (testAuth)
+{
+    app.MapTestLogin();
+}
 
 app.Run();
 

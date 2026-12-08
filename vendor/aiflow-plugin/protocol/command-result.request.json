@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "command result request",
+  "description": "POST /node/v1/commands/<id>/result with 'Authorization: Bearer'. 204 on success. The result of one command; the node keeps the last 1000 results and sends the same one again when the command is delivered again.",
+  "type": "object",
+  "properties": {
+    "ok": {
+      "type": "boolean"
+    },
+    "data": {
+      "description": "The action's JSON answer (as the local panel gets it), or null when the action did not run (expired, bad_command)."
+    },
+    "error": {
+      "description": "null when ok. Otherwise a string: local_only (the action is not run for the server), expired, unknown_project (no such project or \"remote\": false), bad_command, or the action's own error text."
+    }
+  },
+  "required": ["ok", "data", "error"],
+  "additionalProperties": false
+}

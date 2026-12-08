@@ -13,6 +13,12 @@ public sealed class AiflowOptions
     /// <summary>Folder with the SQLite file and the DataProtection keys.</summary>
     public string? DataDir { get; set; }
 
+    /// <summary>
+    /// Test sign-in for the end-to-end test (<c>POST /e2e/login</c>) instead of OIDC. Honoured only in the
+    /// <c>E2E</c> environment; anywhere else the start fails.
+    /// </summary>
+    public bool TestAuth { get; set; }
+
     public const string DefaultLang = "en";
 
     /// <summary>Language of the panel, reported as <c>lang</c> by <c>GET /api/state</c>; never taken from a node.</summary>

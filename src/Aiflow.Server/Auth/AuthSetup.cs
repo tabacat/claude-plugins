@@ -25,9 +25,14 @@ public static class AuthSetup
     public const string UserNameClaim = "preferred_username";
     public const string SubjectClaim = "sub";
 
-    public static IServiceCollection AddAiflowAuth(this IServiceCollection services, OidcOptions oidc, string clientSecret)
+    /// <summary>
+    /// Registers the cookie session, the policy and antiforgery. <paramref name="clientSecret"/> <c>null</c> means
+    /// test sign-in (<see cref="TestAuth"/>): no OIDC scheme, and a page without a session answers <c>401</c>.
+    /// </summary>
+    public static IServiceCollection AddAiflowAuth(this IServiceCollection services, OidcOptions oidc, string? clientSecret)
     {
-        services.AddAuthentication()
+        var testAuth = clientSecret is null;
+        var authentication = services.AddAuthentication()
             .AddCookie(CookieScheme, o =>
             {
                 o.Cookie.Name = SessionCookie;
@@ -37,11 +42,14 @@ public static class AuthSetup
                 o.Cookie.Path = "/";
                 o.ExpireTimeSpan = TimeSpan.FromHours(12);
                 o.SlidingExpiration = true;
-                o.Events.OnRedirectToLogin = OnChallenge;
+                o.Events.OnRedirectToLogin = context => OnChallenge(context, testAuth);
                 o.Events.OnRedirectToAccessDenied = OnForbidden;
                 o.Events.OnSignedIn = OnSignedIn;
-            })
-            .AddOpenIdConnect(OidcScheme, o =>
+            });
+
+        if (!testAuth)
+        {
+            authentication.AddOpenIdConnect(OidcScheme, o =>
             {
                 o.Authority = oidc.Authority;
                 o.ClientId = oidc.ClientId;
@@ -64,6 +72,7 @@ public static class AuthSetup
                 // A JSON array becomes one claim per group.
                 o.ClaimActions.MapJsonKey(oidc.GroupsClaim, oidc.GroupsClaim);
             });
+        }
 
         services.AddSingleton<IAuthorizationHandler, AllowedGroupHandler>();
         services.AddAuthorizationBuilder()
@@ -87,10 +96,10 @@ public static class AuthSetup
 
     private static bool IsApi(HttpContext context) => context.Request.Path.StartsWithSegments("/api");
 
-    /// <summary>No session: the API answers 401, a page goes to the identity provider.</summary>
-    private static Task OnChallenge(RedirectContext<CookieAuthenticationOptions> context)
+    /// <summary>No session: the API answers 401, a page goes to the identity provider (with test sign-in: 401 too).</summary>
+    private static Task OnChallenge(RedirectContext<CookieAuthenticationOptions> context, bool testAuth)
     {
-        if (IsApi(context.HttpContext))
+        if (testAuth || IsApi(context.HttpContext))
         {
             return ApiError.WriteAsync(context.HttpContext, StatusCodes.Status401Unauthorized, "unauthorized", "Sign-in required.");
         }
