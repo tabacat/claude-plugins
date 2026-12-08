@@ -533,9 +533,17 @@ def start_server(provider, port: int, wake: threading.Event, service: bool = Fal
                 t = st.task(q.get("id") or "") if st else None
                 entry = next((e for lst in ((t or {}).get("sessions") or {}).values() for e in lst
                               if isinstance(e, dict) and e.get("id") and e.get("id") == q.get("sid")), None)
+                import aiflow_usage
+                if not entry and st and t:
+                    import aiflow_view  # сессия ревьюера opencode: её переписка — в базе opencode
+                    rv = next((s for s in aiflow_view.reviewer_sessions(st, t["id"]) if s["id"] == q.get("sid")), None)
+                    if rv:
+                        said, count, found = aiflow_usage.opencode_messages(rv["id"])
+                        return self._json(200, {"id": rv["id"], "name": "reviewer", "model": rv.get("model"),
+                                                "started_at": rv.get("started_at"), "messages": said,
+                                                "total": count, "found": found})
                 if not entry:
                     return self._json(404, {"error": L("нет такой сессии у задачи", "the task has no such session")})
-                import aiflow_usage
                 messages, total = aiflow_usage.transcript_messages(entry.get("session_id"))
                 return self._json(200, {"id": entry["id"], "name": entry.get("name") or "", "model": entry.get("model"),
                                         "started_at": entry.get("started_at"), "messages": messages, "total": total,

@@ -246,7 +246,7 @@ class Dispatcher:
         self.store.log(t["id"], {"report_rejected": problem})
         text = (f"The report {rep.get('status')} for task {t['id']} was rejected: {fix}. Correct this and report "
                 f"again with aiflow report {t['id']} --role {role} and the correct PR number.")
-        if counts[role] > 2 or not self.wake(t, role, text):
+        if counts[role] > 2 or not self.wake(t, role, text, why="report"):
             self.to_human(t, L(f"отчёт {role} не принят: {problem}", f"the {role} report was rejected: {problem}"),
                           "report")
             return False
@@ -277,7 +277,7 @@ class Dispatcher:
                     "result. If the work is not complete, complete it. If you need a reply or a decision from a human, "
                     f"run aiflow report {t['id']} --role {role} --status blocked --summary \"<what you need>\". "
                     + RESUME_FINISH.get(state, "Report by your instructions.").format(id=t["id"], pr=t.get("pr")))
-            if self.wake(t, role, text):
+            if self.wake(t, role, text, why="nudge"):
                 counts[role] = counts.get(role, 0) + 1
                 self.touch(t, role)
                 self.emit(t, "nudged", L(f"{t['id']}: {role} закончил ход без отчёта — напомнили",
@@ -319,7 +319,7 @@ class Dispatcher:
             if counts.get(role, 0) >= int(self.cfg.get("auto_resume", 0) or 0):
                 return False
             counts[role] = counts.get(role, 0) + 1
-        if not self.wake(t, role, resume_prompt(t, state, why, self.cfg['base_branch'])):
+        if not self.wake(t, role, resume_prompt(t, state, why, self.cfg['base_branch']), why="resume"):
             return False
         e = self.cur(t, role)
         e["resumed_at"] = iso()
@@ -705,7 +705,9 @@ class Dispatcher:
                     s.pop("pid", None)
                     self.store.log(t["id"], {"retired": e["id"], "role": role})
 
-    def wake(self, t: dict, role: str, prompt: str) -> bool:
+    def wake(self, t: dict, role: str, prompt: str, why: str | None = None) -> bool:
+        """Продолжить разговор сессии роли новым ходом. why — зачем будим (WAKE_REASONS): попадает в запись новой
+        сессии, и в списке сессий панели видно, какая из них правила по ревью, какая чинила CI."""
         entry = self.cur(t, role)
         sid_full = entry.get("session_id") if entry else None
         if entry and not sid_full:
@@ -729,6 +731,8 @@ class Dispatcher:
             self.adopt(t, role, new_id, entry.get("name", f"{role}: {t['id']}"), model, effort)
             if cwd:
                 self.cur(t, role)["cwd"] = cwd
+            if why:
+                self.cur(t, role)["why"] = why
             self.retire_forks(t)
             if watched:
                 try:
@@ -918,7 +922,7 @@ class Dispatcher:
         role = "worker" if self.cur(t, "worker") else "planner"
         if t.get("state") not in TERMINAL and self.sstate(self.cur(t, role)) != "working":
             self.wake(t, role, f"The user allowed these protected paths for task {t['id']}: "
-                      + ", ".join(paths) + ". You can change them now. Continue the work.")
+                      + ", ".join(paths) + ". You can change them now. Continue the work.", why="paths")
             t.pop("waits", None)
             self.store.save_task(t)
 
@@ -1239,7 +1243,7 @@ class Dispatcher:
             return False  # failed/stopped/пропала — доставим, когда сессию возобновят
         if sid:
             (inbox / f"{sid}.json").unlink(missing_ok=True)
-        if not self.wake(t, role, amend_prompt(t, role, st, pending, live=False)):
+        if not self.wake(t, role, amend_prompt(t, role, st, pending, live=False), why="amend"):
             return False
         mark_delivered(t, "wake")
         if role == "planner":
@@ -1559,7 +1563,7 @@ class Dispatcher:
                 return
             self.new_report(t, "planner")  # отчёт, пришедший во время ревью (дополнение), — не ответ на замечания
             again = int(pc.get("runs") or 0) < int(self.cfg.get("plan_check_rounds") or 1)
-            if not self.wake(t, "planner", plan_check_prompt(t, res, again)):
+            if not self.wake(t, "planner", plan_check_prompt(t, res, again), why="plan_check"):
                 return self.plan_checked(t, L(f"замечаний: {len(findings)}, планировщика разбудить не удалось — "
                                               "они в комментарии к PR",
                                               f"findings: {len(findings)}, could not wake the planner — "
@@ -1737,7 +1741,7 @@ class Dispatcher:
                  and (parse_iso(c.get("createdAt")) or seen) > seen]
         e = self.cur(t, "planner")
         if fresh and self.sstate(e) != "working":
-            if self.wake(t, "planner", revise_prompt(t, fresh)):
+            if self.wake(t, "planner", revise_prompt(t, fresh), why="plan_comments"):
                 t["plan_seen_at"] = max(c["createdAt"] for c in fresh)
                 t["revising"] = True
 
@@ -1871,7 +1875,8 @@ class Dispatcher:
                f"Its output so far is in {job['output']}. Find why it did not finish (a test that never ends, a "
                "watcher, a prompt waiting for input) and fix the cause if it is in your change. Run long checks "
                "with a time limit, for example `timeout 20m <command>`")
-        if not self.wake(t, role, resume_prompt(t, t.get("state", "in_progress"), why, self.cfg["base_branch"])):
+        if not self.wake(t, role, resume_prompt(t, t.get("state", "in_progress"), why, self.cfg["base_branch"]),
+                         why="resume"):
             self.to_human(t, L(f"{role} ждал зависшую фоновую команду; сессию остановили, но продолжить не удалось",
                                f"{role} was waiting for a hung background command; the session was stopped, but it "
                                "could not be continued"), "session")
@@ -1977,7 +1982,7 @@ class Dispatcher:
                 t["awaiting_merge"] = True
             if failed and t.get("ci_wake") != pr.get("headRefOid"):
                 t["ci_wake"] = pr.get("headRefOid")
-                if not self.wake(t, "worker", ci_fix_prompt(t, failed)):
+                if not self.wake(t, "worker", ci_fix_prompt(t, failed), why="ci"):
                     self.to_human(t, L("после одобрения упал CI, а сессию worker'а не удалось разбудить",
                                        "CI went red after approval, and the worker session could not be woken"), "session")
             elif age_minutes(t.get("approved_at") or t.get("state_at")) > float(
@@ -2388,7 +2393,7 @@ class Dispatcher:
                     self.store.save_task(t)
                 skipped.append(t)
                 continue
-            woke = self.start_auto_review(t) or self.wake_for_review(t, review_prompt(t, self.cfg))
+            woke = self.start_auto_review(t) or self.wake_for_review(t, review_prompt(t, self.cfg), "review")
             if woke:
                 t.pop("review_wait", None)
                 locks.append(t["id"])
@@ -2399,13 +2404,18 @@ class Dispatcher:
                 skipped.append(t)
             self.store.save_task(t)
 
-    def wake_for_review(self, t: dict, prompt: str) -> bool:
+    def wake_for_review(self, t: dict, prompt: str, why: str) -> bool:
         """Разбудить исполнителя на ревью; не вышло — запустить нового с контекстом задачи."""
-        if self.wake(t, "worker", prompt):
+        if self.wake(t, "worker", prompt, why=why):
             return True
         model, effort = worker_choice(self.cfg, t)
-        return self.launch(t, "worker", prompt + "\n\nTask context: " + worker_prompt(self.store, t, self.cfg),
-                           model=model, effort=effort)
+        if not self.launch(t, "worker", prompt + "\n\nTask context: " + worker_prompt(self.store, t, self.cfg),
+                           model=model, effort=effort):
+            return False
+        e = self.cur(t, "worker")
+        if e:
+            e["why"] = why
+        return True
 
     def start_auto_review(self, t: dict) -> bool:
         """Запустить aiflow review самому, не будя модель. Только когда ветка PR не отстаёт от базовой:
@@ -2442,7 +2452,7 @@ class Dispatcher:
                 return True  # идёт: сессия исполнителя при этом простаивает, и это нормально
             t.pop("auto_review", None)  # процесс исчез без результата — пусть ревью ведёт исполнитель
             self.store.log(t["id"], {"auto_review_lost": info})
-            if not self.wake_for_review(t, review_prompt(t, self.cfg)):
+            if not self.wake_for_review(t, review_prompt(t, self.cfg), "review"):
                 self.to_human(t, L("ревью не запустилось, а исполнителя не удалось разбудить",
                                    "the review did not start, and the worker could not be woken"), "session")
             else:
@@ -2452,7 +2462,8 @@ class Dispatcher:
         status = rv.get("status")
         if status in ("changes_requested", "ci_failed", "merge_conflict", "human_input"):
             # нужна работа модели: будим исполнителя с готовым результатом, дальше цикл ведёт он
-            if self.wake_for_review(t, review_result_prompt(self.store, t, self.cfg, status)):
+            why = {"ci_failed": "ci", "merge_conflict": "conflict"}.get(status, "review_fix")
+            if self.wake_for_review(t, review_result_prompt(self.store, t, self.cfg, status), why):
                 self.touch(t, "worker")
             else:
                 self.to_human(t, L(f"ревью: {status}, а исполнителя не удалось разбудить",

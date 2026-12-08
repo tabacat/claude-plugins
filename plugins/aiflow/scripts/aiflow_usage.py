@@ -443,7 +443,7 @@ MESSAGE_CHARS = 20_000  # длиннее — обрезается: задани�
 
 def tool_line(name: str, args: dict) -> str:
     """Вызов инструмента одной строкой: имя и самое говорящее из аргументов."""
-    for key in ("description", "command", "file_path", "path", "pattern", "url", "query", "prompt"):
+    for key in ("description", "command", "file_path", "filePath", "path", "pattern", "url", "query", "prompt", "code"):
         v = args.get(key)
         if isinstance(v, str) and v.strip():
             if key in ("file_path", "path"):
@@ -486,6 +486,86 @@ def transcript_messages(session_id: str | None, limit: int = 400) -> tuple[list[
     except OSError:
         return [], 0
     return out[-limit:], len(out)
+
+
+def opencode_db() -> Path:
+    return Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share") / "opencode" / "opencode.db"
+
+
+def _oc_at(ms) -> str | None:
+    try:
+        return dt.datetime.fromtimestamp(int(ms) / 1000, dt.timezone.utc).isoformat(timespec="seconds")
+    except (TypeError, ValueError, OverflowError, OSError):
+        return None
+
+
+def _oc_part(out: list[dict], who: str, at: str | None, p: dict) -> None:
+    kind = p.get("type")
+    if kind == "text" and str(p.get("text") or "").strip():
+        text = str(p["text"]).strip()
+        out.append({"who": who, "at": at, "text": text[:MESSAGE_CHARS] + ("\n…" if len(text) > MESSAGE_CHARS else "")})
+    elif kind == "tool" and who == "assistant":
+        state = p.get("state")
+        args = state.get("input") if isinstance(state, dict) else None
+        args = args if isinstance(args, dict) else {}
+        out.append({"who": "tool", "at": at, "text": tool_line(str(p.get("tool") or p.get("name") or "?"), args)})
+
+
+def opencode_messages(session_id: str | None, limit: int = 400) -> tuple[list[dict], int, bool]:
+    """Переписка сессии ревьюера opencode для чтения — в том же виде, что transcript_messages. Читается из его
+    базы (только чтение): opencode export видит не все сессии — сессии нового формата (session_v2) он не находит.
+    → (последние limit сообщений, всего, найдена ли сессия)."""
+    db = opencode_db()
+    if not session_id or not db.is_file():
+        return [], 0, False
+    import sqlite3
+    out: list[dict] = []
+    try:
+        con = sqlite3.connect(f"{db.as_uri()}?mode=ro", uri=True, timeout=5)
+    except sqlite3.Error:
+        return [], 0, False
+    try:
+        tables = {r[0] for r in con.execute("select name from sqlite_master where type='table'")}
+        found = False
+        if "session_message" in tables:  # новый формат: сообщение с частями в content
+            rows = con.execute("select type, time_created, data from session_message where session_id=? order by seq",
+                               (session_id,)).fetchall()
+            found = bool(rows)
+            for kind, created, data in rows:
+                if kind not in ("user", "assistant"):
+                    continue
+                try:
+                    d = json.loads(data)
+                except ValueError:
+                    continue
+                at = _oc_at(created)
+                parts = d.get("content") if kind == "assistant" else [{"type": "text", "text": d.get("text")}]
+                for p in parts or []:
+                    if isinstance(p, dict):
+                        _oc_part(out, kind, at, p)
+        if not found and {"message", "part"} <= tables:  # прежний формат: сообщения и части отдельно
+            msgs = con.execute("select id, time_created, data from message where session_id=? order by time_created",
+                               (session_id,)).fetchall()
+            found = bool(msgs)
+            for mid, created, data in msgs:
+                try:
+                    who = json.loads(data).get("role")
+                except ValueError:
+                    continue
+                if who not in ("user", "assistant"):
+                    continue
+                for (pd,) in con.execute("select data from part where message_id=? order by time_created, id", (mid,)):
+                    try:
+                        p = json.loads(pd)
+                    except ValueError:
+                        continue
+                    if isinstance(p, dict):
+                        _oc_part(out, who, _oc_at(created), p)
+    except sqlite3.Error:
+        return [], 0, False
+    finally:
+        con.close()
+    return out[-limit:], len(out), found
 
 
 def reviewer_runs(store: "Store", tid: str) -> list[dict]:

@@ -656,11 +656,14 @@ Enter a task id of this project or project/id.`) + cur, "");
 
 // Переписка любой сессии задачи — только чтение: панель не пишет в сессию и не будит её.
 const viewer = { key: null, id: null, sid: null, timer: null, shown: "" };
-const ROLE_NAME = { planner: () => T("Планировщик", "Planner"), worker: () => T("Исполнитель", "Worker") };
+const ROLE_NAME = { planner: () => T("Планировщик", "Planner"), worker: () => T("Исполнитель", "Worker"),
+                    reviewer: () => T("Ревьюер", "Reviewer") };
 
 function sessionLabel(s) {
   const live = s.state === "working" ? T(" · работает", " · working") : "";
-  return `${(ROLE_NAME[s.role] || (() => s.role))()} ${s.n} · ${time(s.started_at)}${s.model ? " · " + s.model : ""}${live}`;
+  const why = s.purpose ? " · " + s.purpose : "";  // зачем будили: правки по ревью, CI…; у ревьюера — план или код
+  const rounds = s.rounds > 1 ? T(` · раундов: ${s.rounds}`, ` · ${s.rounds} rounds`) : "";
+  return `${(ROLE_NAME[s.role] || (() => s.role))()} ${s.n}${why} · ${time(s.started_at)}${s.model ? " · " + s.model : ""}${rounds}${live}`;
 }
 
 function openSessions(key, id) {

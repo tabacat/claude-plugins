@@ -33,6 +33,7 @@ class SessionEntry(TypedDict, total=False):
     model: str               # с чем запущена: продолжение с другой моделью теряет кэш разговора
     effort: str
     resumed_at: str          # когда будили последний раз: две минуты после этого её снимку не верим
+    why: str                 # зачем разбудили: review, review_fix, ci, conflict, plan_check, plan_comments, amend…
 
 
 class Task(TypedDict, total=False):

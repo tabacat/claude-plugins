@@ -146,6 +146,60 @@ def reviewer_session(store: "Store", tid: str) -> dict | None:
     return {"session": run["session"], "dir": run.get("dir")} if run else None
 
 
+def wake_reasons() -> dict[str, str]:
+    """Зачем очередь будила сессию (поле why записи сессии) — подпись в списке сессий панели."""
+    return {"review": L("ревью", "review"), "review_fix": L("правки по ревью", "review fixes"),
+            "ci": L("чинит CI", "CI fix"), "conflict": L("конфликт с базовой веткой", "merge conflict"),
+            "plan_check": L("ответ на ревью плана", "answers the plan review"),
+            "plan_comments": L("правки плана по комментариям", "plan comments"), "amend": L("дополнение", "amendment"),
+            "resume": L("возобновление", "resumed"), "nudge": L("напоминание об отчёте", "report reminder"),
+            "report": L("отчёт не принят", "report rejected"), "paths": L("разрешены пути", "paths allowed")}
+
+
+# состояние задачи в момент пробуждения → зачем будили: у записей версий до 0.2.210 поля why нет
+WHY_BY_STATE = {"in_review": "review_fix", "ready": "review", "plan_check": "plan_check",
+                "plan_review": "plan_comments"}
+
+
+def session_purpose(t: dict, n: int, e: dict) -> str | None:
+    """Подпись сессии в списке: зачем её разбудили. Первая сессия роли — без подписи. Так было: у задачи шесть
+    сессий «Исполнитель», и не понять, какая писала код, а какая правила замечания ревьюера."""
+    why = e.get("why")
+    if not why and n > 1:
+        at = parse_iso(e.get("started_at"))
+        state = None
+        for h in t.get("history") or []:
+            ha = parse_iso(h.get("at"))
+            if at and ha and ha <= at + dt.timedelta(seconds=5) and h.get("to"):
+                state = h["to"]  # состояние, в котором будили (5 с — запас на запись перехода после пробуждения)
+        why = WHY_BY_STATE.get(state or "")
+    return wake_reasons().get(why) if why else None
+
+
+def reviewer_sessions(store: "Store", tid: str) -> list[dict]:
+    """Сессии ревьюера opencode в списке сессий задачи. Одна сессия идёт несколько раундов (ревьюер продолжает
+    её), поэтому прогоны собраны по сессии; идущая сейчас (phase.json) — ещё не в reviewer.json."""
+    out: dict[str, dict] = {}
+    for run in reviewer_runs(store, tid):
+        sid = run.get("session")
+        if not sid:
+            continue
+        s = out.setdefault(sid, {"role": "reviewer", "id": sid, "started_at": run.get("at"),
+                                 "model": str(run.get("model") or "").split("/")[-1] or None,
+                                 "purpose": L("план", "plan") if run.get("kind") == "plan" else L("код", "code"),
+                                 "rounds": 0})
+        s["rounds"] += 1
+    ph = read_json(store.runs / tid / "phase.json", {}) or {}
+    if ph.get("session") and owner_alive(ph):
+        s = out.setdefault(ph["session"], {"role": "reviewer", "id": ph["session"], "started_at": ph.get("at"),
+                                           "model": None, "rounds": 0,
+                                           "purpose": L("план", "plan") if ph.get("kind") == "plan" else L("код", "code")})
+        s["state"] = "working"
+    for n, s in enumerate(out.values(), 1):
+        s["n"] = n
+    return list(out.values())
+
+
 def phase_progress(ph: dict) -> list[str]:
     """Что ревьюер сейчас делает, сколько шагов и токенов — части строки активности."""
     more = [str(ph["doing"])] if ph.get("doing") else []
@@ -264,7 +318,9 @@ def build_state(store: Store, sessions: dict[str, dict] | None = None, repo_url:
                         if isinstance(e, dict) and e.get("id") and e.get("session_id")),
                        key=lambda x: str(x[2].get("started_at") or ""))
         listed = [{"role": role, "n": n, "id": e["id"], "started_at": e.get("started_at"), "model": e.get("model"),
+                   "purpose": session_purpose(t, n, e),
                    "state": ((sessions or {}).get(e["id"]) or {}).get("state")} for role, n, e in every]
+        listed = sorted(listed + reviewer_sessions(store, t["id"]), key=lambda s: str(s.get("started_at") or ""))
         review = store.review(t["id"]) or {}
         pr = t.get("pr")
         needs = None
