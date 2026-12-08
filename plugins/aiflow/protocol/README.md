@@ -49,7 +49,8 @@ commands and command results (the server's actions run on the node).
   - `GET /node/v1/commands?wait=<s>` (wait ≤ 30) — 200 `commands.response` or 204 after the wait.
   - `POST /node/v1/commands/<id>/result` — `command-result.request` → 204.
 - Commands run on the node as the local panel's actions with the origin `remote:<issued_by>`. Only the
-  actions in the `action` enum of `commands.response` run; any other gets `local_only`. A command past
+  actions in the `action` enum of `commands.response` run; another action of the local panel gets
+  `local_only`, an unknown action name or a malformed command gets `bad_command`. A command past
   `expires_at` gets `expired`; a project that is missing or has `"remote": false` gets `unknown_project`.
   `enqueue` takes `value = {title, text}` and answers `{ok, id}`; `get_settings` has no `test_command`.
 - Releases: the tag is `v<plugin version>`, made by `.github/workflows/release.yml`. The protocol

@@ -38,9 +38,19 @@ class ActionsTests(ProjectCase):
 
     def test_unknown_action_and_project(self):
         self.assertEqual(self.run_action(action="nope"), (400, {"error": "bad_command"}))
-        self.assertEqual(self.actions.run({"action": "pause"}, origin="remote:bob"), (404, {"error": "unknown_project"}))
+        self.assertEqual(self.run_action(action=["pause"]), (400, {"error": "bad_command"}))
+        self.assertEqual(self.run_action(origin="panel", action=["pause"])[0], 400)
+        for name in ("pause", "tick"):
+            with self.subTest(name):
+                self.assertEqual(self.actions.run({"action": name, "project": "0123456789"}, origin="remote:bob"),
+                                 (404, {"error": "unknown_project"}))
+        self.assertEqual(self.run_action(action="tick"), (200, {"ok": True}))
+        self.assertTrue(self.actions.wake.is_set())
+        self.actions.wake.clear()
         self.set_config(remote=False)
         self.assertEqual(self.run_action(action="pause"), (404, {"error": "unknown_project"}))
+        self.assertEqual(self.run_action(action="tick"), (404, {"error": "unknown_project"}))
+        self.assertFalse(self.actions.wake.is_set())
         self.assertEqual(self.run_action(origin="panel", action="pause"), (200, {"ok": True}))  # панели можно
 
     def test_remote_pause_names_the_user(self):

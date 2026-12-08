@@ -254,7 +254,7 @@ What the server gets and may do:
   Terminal windows, allowed paths, the test command and the interface language stay local.
 - `"remote": false` in a project's `.aiflow/config.json` hides the project from the server.
 
-A headless node needs only Python 3.9+, `git` and `openssl`: no Claude Code, `gh` or browser. From an
+A headless node needs only Python 3.10+, `git` and `openssl`: no Claude Code, `gh` or browser. From an
 unpacked release:
 
 ```bash

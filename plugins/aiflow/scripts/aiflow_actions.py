@@ -180,7 +180,8 @@ class Actions:
         remote = origin != PANEL
         if not isinstance(body, dict):
             return (400, {"error": "bad_command"}) if remote else _unknown()
-        entry = REGISTRY.get(body.get("action"))
+        action = body.get("action")
+        entry = REGISTRY.get(action) if isinstance(action, str) else None
         if entry is None and remote:
             return 400, {"error": "bad_command"}
         if entry is not None and remote and not entry[1]:
@@ -188,7 +189,7 @@ class Actions:
         try:
             store = None
             need = entry[2] if entry else INIT
-            if need != NONE:
+            if need != NONE or remote:  # сервер всегда называет проект, и он должен быть ему виден
                 store, err = self._store(body, remote)
                 if err:
                     return err
@@ -203,7 +204,7 @@ class Actions:
     # -- обработчики: (store, body, origin) → (статус, JSON)
 
     def tick(self, store, body, origin):
-        st = self.stores().get(body.get("project") or "") if self.service else None
+        st = store or self.stores().get(body.get("project") or "") if self.service else None
         if st is not None:
             import aiflow_service as svc
             svc.hurry(st.root, self.wake)  # команду записал aiflow в терминале: этот проект — сразу

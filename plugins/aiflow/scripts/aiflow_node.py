@@ -685,7 +685,10 @@ class Client:
         retry_at, backoff = 0.0, retry_start()
         while not self.stop.is_set():
             ident = self.ready()
-            if ident is None or time.time() < retry_at:
+            if ident is None:  # не входила, ждёт одобрения или отозвана: проверять раз в 2 с
+                self.stop.wait(2.0)
+                continue
+            if time.time() < retry_at:
                 self.stop.wait(min(2.0, max(0.05, retry_at - time.time())))
                 continue
             try:
