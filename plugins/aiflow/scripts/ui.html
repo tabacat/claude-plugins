@@ -193,6 +193,16 @@ button:disabled:hover { border-color: var(--rule); }
 .meta .acts-row { display: flex; flex-wrap: wrap; gap: 0 12px; justify-content: flex-end; }
 .meta .acts-row button.link { white-space: nowrap; }
 .meta .acts-row button.link { margin-top: 2px; }
+.menu-wrap { position: relative; }
+.menu-btn { background: none; border: 1px solid transparent; padding: 0 8px; font-size: 18px; line-height: 22px; color: var(--muted); }
+.menu-btn:hover, .menu-btn[aria-expanded="true"] { border-color: var(--rule); color: var(--ink); }
+.task-menu { position: absolute; right: 0; top: calc(100% + 4px); z-index: 20; min-width: 180px; display: flex; flex-direction: column;
+  background: var(--surface); border: 1px solid var(--rule); border-radius: 8px; padding: 4px; box-shadow: 0 6px 20px rgba(0,0,0,.15); }
+.task-menu .menu-item { background: none; border: 0; border-radius: 5px; padding: 6px 10px; text-align: left; font-size: 13.5px; white-space: nowrap; }
+.task-menu .menu-item:hover:not(:disabled), .task-menu .menu-item:focus-visible { background: var(--bg); }
+.task-menu .menu-item:disabled { color: var(--muted); cursor: default; opacity: .6; }
+.task-menu .menu-item.danger { color: var(--fail); }
+.menu-sep { height: 1px; background: var(--rule); margin: 4px 2px; }
 .state-label { display: none; }
 .empty { padding: 28px 0; color: var(--muted); border-bottom: 1px solid var(--rule); }
 .empty code { color: var(--ink); }
@@ -1137,15 +1147,23 @@ function renderBoard(p) {
     const srv = (t.serve || []).filter(s => s.alive).map(s => `<a href="${esc(s.url)}" target="_blank" rel="noopener noreferrer" title="${T("Процесс задачи (aiflow serve)", "Task process (aiflow serve)")}">${esc(s.name)} :${esc(s.port)}</a>`).join(" ");
     const pr = (t.pr ? (t.pr_url ? `<a href="${esc(t.pr_url)}" target="_blank" rel="noopener noreferrer">#${esc(t.pr)}</a>` : "#" + esc(t.pr)) : "—") + (srv ? " · " + srv : "");
     const rounds = t.rounds ? `${T("раунд", "round")} ${esc(t.rounds)}/${esc(t.max_rounds)}` : (t.review_lock ? T("на ревью", "in review") : "");
-    const rev = !SERVER && t.reviewer_session ? `<button class="link" data-act="open_reviewer" data-project="${k}" data-id="${id}" title="${T("Открыть сессию ревьюера opencode в терминале", "Open the opencode reviewer session in a terminal")}">${T("Ревьюер", "Reviewer")}</button> ` : "";
+    // Все действия задачи — в меню «⋯»: в строке их стало столько, что узкая колонка разъезжалась
+    const mi = (attrs, label, title, extra = "") => `<button type="button" role="menuitem" class="menu-item${extra}" ${attrs} title="${title}">${label}</button>`;
+    const items = [];
     const nses = SERVER ? 0 : (t.sessions || []).length;  // переписку читает только служба: журналы на её диске
-    const ses = nses ? `<button class="link" data-sessions="${id}" data-project="${k}" title="${T("Переписка сессий задачи — только чтение", "The task's session transcripts — read only")}">${T("Сессии", "Sessions")} (${nses})</button> ` : "";
-    // сессии и ревьюер — своей строкой: в одной строке с действиями узкая колонка наезжала на клетки доски
-    const looks = ses || rev ? `<div class="acts-row">${ses}${rev}</div>` : "";
-    const cancel = isClosed(t) ? looks
-      : looks + `<div class="acts-row">${t.asks_paths && !SERVER ? `<button class="link" data-allow="${id}" data-project="${k}" title="${T("Задаче нужен защищённый путь", "The task needs a protected path")}${t.wants_paths && t.wants_paths.length ? ": " + esc(t.wants_paths.join(", ")) : ""}">${T("Разрешить пути…", "Allow paths…")}</button> · ` : ""}${["new", "planning", "plan_check", "plan_review", "approved", "discussing", "needs_human"].includes(t.state) ? `<button class="link" data-after="${id}" data-project="${k}" title="${T("Начать задачу после другой", "Start the task after another one")}${t.depends_on && t.depends_on.length ? T(". Сейчас ждёт: ", ". Now waits for: ") + esc(t.depends_on.join(", ")) : ""}">${T("После…", "After…")}</button> · ` : ""}<button class="link" data-amend="${id}" data-project="${k}" title="${T("Добавить правку к идущей задаче", "Add a change to the running task")}">${T("Дополнить", "Amend")}${t.amend_pending ? " (" + esc(t.amend_pending) + T(" ждёт)", " pending)") : ""}</button> `
-      + `<button class="link" data-act="${t.hold ? "unhold" : "hold"}" data-project="${k}" data-id="${id}" title="${t.hold ? T("Снять задачу с паузы: очередь продолжит её с того же места", "Resume the task: the queue continues it from where it stopped") : T("Поставить задачу на паузу: очередь не запускает и не будит её сессии, идущий ход доработает", "Pause the task: the queue does not start or wake its sessions, a running turn finishes")}"${dis(p.key, t.id)}>${t.hold ? T("Продолжить", "Resume") : T("Пауза", "Pause")}</button> · `
-      + `<button class="link danger" data-cancel="${id}" data-project="${k}" title="${T("Остановить сессии задачи и закрыть её PR", "Stop the task's sessions and close its PR")}"${dis(p.key, t.id)}>${T("Снять", "Cancel")}</button></div>`;
+    if (nses) items.push(mi(`data-sessions="${id}" data-project="${k}"`, `${T("Сессии", "Sessions")} (${nses})`, T("Переписка сессий задачи — только чтение", "The task's session transcripts — read only")));
+    if (!SERVER && t.reviewer_session) items.push(mi(`data-act="open_reviewer" data-project="${k}" data-id="${id}"`, T("Ревьюер", "Reviewer"), T("Открыть сессию ревьюера opencode в терминале", "Open the opencode reviewer session in a terminal")));
+    if (!isClosed(t)) {
+      if (items.length) items.push(`<div class="menu-sep" role="separator"></div>`);
+      if (t.asks_paths && !SERVER) items.push(mi(`data-allow="${id}" data-project="${k}"`, T("Разрешить пути…", "Allow paths…"), T("Задаче нужен защищённый путь", "The task needs a protected path") + (t.wants_paths && t.wants_paths.length ? ": " + esc(t.wants_paths.join(", ")) : "")));
+      if (["new", "planning", "plan_check", "plan_review", "approved", "discussing", "needs_human"].includes(t.state)) items.push(mi(`data-after="${id}" data-project="${k}"`, T("После…", "After…"), T("Начать задачу после другой", "Start the task after another one") + (t.depends_on && t.depends_on.length ? T(". Сейчас ждёт: ", ". Now waits for: ") + esc(t.depends_on.join(", ")) : "")));
+      items.push(mi(`data-amend="${id}" data-project="${k}"`, T("Дополнить", "Amend") + (t.amend_pending ? " (" + esc(t.amend_pending) + T(" ждёт)", " pending)") : ""), T("Добавить правку к идущей задаче", "Add a change to the running task")));
+      items.push(mi(`data-act="${t.hold ? "unhold" : "hold"}" data-project="${k}" data-id="${id}"${dis(p.key, t.id)}`, t.hold ? T("Продолжить", "Resume") : T("Пауза", "Pause"), t.hold ? T("Снять задачу с паузы: очередь продолжит её с того же места", "Resume the task: the queue continues it from where it stopped") : T("Поставить задачу на паузу: очередь не запускает и не будит её сессии, идущий ход доработает", "Pause the task: the queue does not start or wake its sessions, a running turn finishes")));
+      items.push(`<div class="menu-sep" role="separator"></div>`);
+      items.push(mi(`data-cancel="${id}" data-project="${k}"${dis(p.key, t.id)}`, T("Снять", "Cancel"), T("Остановить сессии задачи и закрыть её PR", "Stop the task's sessions and close its PR"), " danger"));
+    }
+    const mk = p.key + "|" + t.id, open = openMenu === mk;
+    const cancel = items.length ? `<div class="acts-row menu-wrap"><button type="button" class="menu-btn" data-menu="${esc(mk)}" aria-haspopup="menu" aria-expanded="${open}" title="${T("Действия задачи", "Task actions")}" aria-label="${T("Действия задачи", "Task actions")} ${id}">⋯</button>${open ? `<div class="task-menu" role="menu">${items.join("")}</div>` : ""}</div>` : "";
     html += `<div class="meta"><div class="num">${pr}${rounds ? ", " + rounds : ""}</div><div class="line2 num"${cyclesTotal(t) ? ` data-tip="${T("Всего циклов", "Total cycles")}: ${num(cyclesTotal(t))}. ${esc(cyclesTitle(t))}"` : ""}>${t.tokens ? tokens(t.tokens) + T(" токенов", " tokens") + (t.cost ? " · " + money(t.cost) : "") : "—"}</div>${cancel}</div>`;
     return html;
   };
@@ -1280,6 +1298,10 @@ function selecting() {
   return !!sel && !sel.isCollapsed && sel.toString().length > 0;
 }
 let pendingState = null;
+// Открытое меню «⋯» задачи ("проект|id"): переживает фоновые перерисовки панели
+let openMenu = null;
+function setMenu(mk) { openMenu = mk; if (last) render(last); if (mk) document.querySelector(".task-menu .menu-item:not(:disabled)")?.focus(); }
+document.addEventListener("keydown", e => { if (e.key === "Escape" && openMenu) { const mk = openMenu; setMenu(null); document.querySelector(`[data-menu="${CSS.escape(mk)}"]`)?.focus(); } });
 // Подсказка у элементов с data-tip: показывается сразу при наведении. Системная (title) ждёт около секунды,
 // а по шагам доски водят курсором подряд.
 const tip = $("tip");
@@ -1339,6 +1361,14 @@ async function openOutside(href) {
 }
 
 document.addEventListener("click", (e) => {
+  const mb = e.target.closest("[data-menu]");
+  if (mb) return setMenu(openMenu === mb.dataset.menu ? null : mb.dataset.menu);
+  if (openMenu) {  // клик по пункту выполняет его, клик мимо — просто закрывает меню
+    const inMenu = e.target.closest(".task-menu");
+    if (inMenu && e.target.closest(".menu-item:disabled")) return;
+    openMenu = null; if (last) render(last);
+    if (!inMenu) return;
+  }
   const out = !SERVER && e.target.closest('a[target="_blank"]');
   if (out && /^https?:\/\//.test(out.href) && e.button === 0 && !(e.ctrlKey || e.shiftKey || e.metaKey || e.altKey)) {
     e.preventDefault();
