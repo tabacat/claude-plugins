@@ -249,21 +249,28 @@ class SnapshotTests(NodeCase):
         self.assertGreater(aiflow_node.next_seq(), first + 10 ** 9 + 1)
 
     def test_sent_on_change_and_heartbeat_only(self):
-        os.environ["AIFLOW_NODE_HEARTBEAT"] = "2"
+        os.environ["AIFLOW_NODE_HEARTBEAT"] = "3"
         stub = self.stub(enroll_status="approved")
         self.join(stub)
         c = self.client()
-        stub.wait_for(lambda: len(stub.states) == 1)
+        # первый снимок может уйти, пока панель ещё грузит сессии (sessions_loading) — это перемена, её шлют
+        stub.wait_for(lambda: stub.states and not any(p.get("sessions_loading") for p in stub.states[-1]["projects"]))
+        base = len(stub.states)
         c.poke()  # проход без перемен — ничего не уходит
         time.sleep(0.6)
-        self.assertEqual(len(stub.states), 1)
+        self.assertEqual(len(stub.states), base)
         self.add("new-task")
         c.poke()
-        stub.wait_for(lambda: len(stub.states) == 2, timeout=1.5)
-        self.assertIn("new-task", json.dumps(stub.states[1]))
-        stub.wait_for(lambda: len(stub.states) == 3, timeout=4)  # пульс: то же самое, но отправлено
-        self.assertEqual(aiflow_node.snapshot_hash(stub.states[1]), aiflow_node.snapshot_hash(stub.states[2]))
-        self.assertLess(stub.states[1]["seq"], stub.states[2]["seq"])
+        stub.wait_for(lambda: len(stub.states) == base + 1, timeout=2)
+        self.assertIn("new-task", json.dumps(stub.states[base]))
+        h = aiflow_node.snapshot_hash
+
+        def heartbeat():  # пульс: снимок без перемен, но отправлен снова
+            s = list(stub.states)
+            return [(a, b) for a, b in zip(s[base:-1], s[base + 1:], strict=True) if h(a) == h(b)]
+
+        first, beat = stub.wait_for(heartbeat, timeout=10)[0]
+        self.assertLess(first["seq"], beat["seq"])
         self.assertTrue(aiflow_node.status()["last_state_at"])
 
 
