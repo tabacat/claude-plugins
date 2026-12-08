@@ -218,6 +218,65 @@ message it first looks at `aiflow status`. The `notify` setting in `.aiflow/conf
 (default); `important`: everything that waits for you, and cancelled tasks; `all`: every event;
 `none`: nothing.
 
+### A node of aiflow-server
+
+aiflow-server shows the projects of several machines in one web panel and sends actions to them. Each
+machine's service is a node: it sends the server a snapshot of its projects and runs the server's
+commands. The node client runs as two threads inside the service, so queue passes never wait for the
+network. The protocol is in `protocol/README.md`.
+
+```bash
+aiflow node join https://aiflow.example.com --name build-box   # prints node_id and the fingerprint
+aiflow node status            # one line; --json for scripts
+aiflow node leave             # delete the key and the node settings
+```
+
+`join` is non-interactive. It makes a P-256 key with `openssl` (on Windows the one that comes with Git
+works too), signs in and exits 0 when the node waits for approval (`202`) or is already approved (`409`);
+otherwise it exits non-zero. Compare the fingerprint with the one the server shows, then approve the node
+there. A running service picks the join up without a restart. A node the server revoked makes a new key
+on the next `join`; `--new-key` makes one on purpose. `https` is required; plain `http` only for
+`localhost`. TLS uses the system's default certificate check and has no switch to turn it off: for a
+server with your own certificate authority, set `SSL_CERT_FILE` to its certificate for the service.
+
+`aiflow node status --json` prints `node_id`, `origin`, `name`, `status` (`not_joined`, `pending`,
+`approved`, `revoked`), `last_ok_at`, `last_error` (`{at, message}` or `null`), `last_state_at`, `seq`,
+`last_pass_at`, `passes` (project passes since the service start, failed ones included) and
+`service_running`. The files are in `~/.aiflow/node/` (`AIFLOW_HOME` moves `~/.aiflow`): `key.pem` (only
+the user can read it), `node.json`, `status.json`, `passes.json`, `seen.json`.
+
+What the server gets and may do:
+- A snapshot of each project, as the local panel sees it, without the project path (`<project>`), the
+  home folder (`~`), environment values, the test command and the worktree setup. It is sent after a
+  queue pass that changed something and at least once a minute.
+- Commands: pause, resume, retry, approve, undo, cancel, amend, after, a new task, the description, the
+  search agent and the reviewer model of a project. Queue events name the server user (`remote: <user>`).
+  Terminal windows, allowed paths, the test command and the interface language stay local.
+- `"remote": false` in a project's `.aiflow/config.json` hides the project from the server.
+
+A headless node needs only Python 3.9+, `git` and `openssl`: no Claude Code, `gh` or browser. From an
+unpacked release:
+
+```bash
+git init webshop && cd webshop
+python3 /opt/aiflow/plugins/aiflow/scripts/aiflow.py init
+python3 /opt/aiflow/plugins/aiflow/scripts/aiflow.py node join https://aiflow.example.com --name ci-node
+python3 /opt/aiflow/plugins/aiflow/scripts/aiflow.py up --foreground
+```
+
+Without `claude` and `gh` a pass still applies pause, resume, retry and amend; the missing tool is one
+error event and the pass error on the project card. Actions that need a tool (approve needs `gh`) answer
+with an error.
+
+Intervals, in seconds (the service reads them at start; tests shorten them):
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `AIFLOW_NODE_HEARTBEAT` | 60 | A snapshot at least this often, also without changes (the server marks a node offline after 90 s without requests) |
+| `AIFLOW_NODE_PENDING_RETRY` | 60 | While the node waits for approval: how often to ask for a token |
+| `AIFLOW_NODE_WAIT` | 25 | Long-poll wait for commands, at most 30 |
+| `AIFLOW_NODE_RETRY` | 5 | First pause after a network error; it doubles up to 60 |
+
 ### Interface language
 
 The panel, notifications, queue events, chat widgets and command output are in English or Russian.
@@ -437,6 +496,7 @@ Status line in Claude Code (`~/.claude/settings.json`):
 | `aiflow ui [--open] [--detach]` | Open the panel (as an app window with `--open`) |
 | `aiflow chat` | Chat with the project's coordinator in this terminal; the tab is named after the project and is not renamed |
 | `aiflow tick` | One queue pass by hand |
+| `aiflow node join <origin> [--name N] [--new-key]` / `status [--json]` / `leave` | Make the service a node of aiflow-server (section “A node of aiflow-server”) |
 | `aiflow enqueue` | Queue tasks (JSON from stdin; used by intake) |
 | `aiflow report`, `review`, `reply` | Commands for the agents |
 

@@ -1,0 +1,37 @@
+{
+  "plugin_version": "0.2.206",
+  "lang": "en",
+  "now": "2026-12-08T10:00:05Z",
+  "seq": 1796724005123,
+  "projects": [
+    {
+      "key": "3f9a1c07be",
+      "name": "webshop",
+      "base": "main",
+      "concurrency": 2,
+      "paused": null,
+      "now": "2026-12-08T10:00:05Z",
+      "tasks": [
+        {
+          "id": "fix-cart-total",
+          "title": "Fix the cart total",
+          "state": "implementing",
+          "pr": 42,
+          "needs": ""
+        }
+      ],
+      "events": [
+        {
+          "at": "2026-12-08T09:58:00Z",
+          "kind": "config",
+          "text": "test command (from the panel)"
+        },
+        {
+          "at": "2026-12-08T09:59:00Z",
+          "kind": "plan_ready",
+          "text": "fix-cart-total: plan ready, see <project>/docs/cart.md"
+        }
+      ]
+    }
+  ]
+}

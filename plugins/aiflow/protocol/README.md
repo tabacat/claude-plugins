@@ -4,7 +4,8 @@ The contract between an aiflow node (the plugin) and aiflow-server. The server p
 and downloads this folder from `https://codeload.github.com/tabacat/claude-plugins/tar.gz/v<version>`
 to test its parsing, responses and signature check.
 
-Only the enroll, challenge and token messages are defined. `state` and `commands` come later.
+Messages: enroll, challenge and token (the node gets a token); state (the node sends its projects);
+commands and command results (the server's actions run on the node).
 
 ## Files
 
@@ -15,7 +16,9 @@ Only the enroll, challenge and token messages are defined. `state` and `commands
 - Schemas use only the keywords `type, properties, required, additionalProperties, const, enum,
   pattern, minLength, maxLength, format, items, minItems, contains, title, description, $schema, $id`.
   All objects have `additionalProperties: false`: the schema describes v1 exactly. Clients ignore
-  unknown fields in responses; a new field in v1 comes with a schema update.
+  unknown fields in responses; a new field in v1 comes with a schema update. The one exception is a
+  project of `state.request` (and its tasks and events): it is the project object of the local panel,
+  and v1 fixes only the fields its schema names.
 
 ## Rules
 
@@ -39,7 +42,16 @@ Only the enroll, challenge and token messages are defined. `state` and `commands
   `invalid_signature`; 401 `unknown_node` (token for an unknown node), `invalid_token`;
   429 `too_many_pending`, `rate_limited`; 503 `not_configured`; 426 `unsupported_protocol`
   (own schema with `supported`).
-- Other node requests carry `Authorization: Bearer <token>`. All times are ISO 8601 UTC, ending with `Z`.
+- Other node requests carry `Authorization: Bearer <token>`. A 401 there means a new token is needed.
+  All times are ISO 8601 UTC, ending with `Z`.
+  - `PUT /node/v1/state` — `state.request` (gzip allowed, 10 MB after decompression) → 204. A stale
+    `seq` is ignored. The node is online while its last request is under 90 s old.
+  - `GET /node/v1/commands?wait=<s>` (wait ≤ 30) — 200 `commands.response` or 204 after the wait.
+  - `POST /node/v1/commands/<id>/result` — `command-result.request` → 204.
+- Commands run on the node as the local panel's actions with the origin `remote:<issued_by>`. Only the
+  actions in the `action` enum of `commands.response` run; any other gets `local_only`. A command past
+  `expires_at` gets `expired`; a project that is missing or has `"remote": false` gets `unknown_project`.
+  `enqueue` takes `value = {title, text}` and answers `{ok, id}`; `get_settings` has no `test_command`.
 - Releases: the tag is `v<plugin version>`, made by `.github/workflows/release.yml`. The protocol
   version changes only with a new `/node/vN/` set of rules.
 

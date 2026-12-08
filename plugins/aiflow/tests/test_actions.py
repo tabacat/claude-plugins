@@ -1,0 +1,97 @@
+"""Реестр действий (aiflow_actions): удалённые и локальные действия, enqueue, настройки, очищенный снимок."""
+from __future__ import annotations
+
+import threading
+import unittest
+from pathlib import Path
+
+from helpers import ProjectCase
+
+import aiflow_actions as act
+import aiflow_service as svc
+
+REMOTE = {"tick", "pause", "resume", "retry", "approve", "undo", "cancel", "amend", "after", "set_description",
+          "set_explorer", "set_reviewer_model", "enqueue", "get_settings"}
+
+
+class FakeModels:
+    def get(self, refresh: bool = False):
+        return ["deepseek/deepseek-chat"], None
+
+
+class ActionsTests(ProjectCase):
+    def setUp(self):
+        super().setUp()
+        self.key = svc.project_key(self.root)
+        self.actions = act.Actions(lambda: {self.key: self.store}, threading.Event(), models={self.key: FakeModels()})
+
+    def run_action(self, origin: str = "remote:bob", **body):
+        return self.actions.run({"project": self.key, **body}, origin=origin)
+
+    def test_remote_list_is_the_protocol_list(self):
+        self.assertEqual(set(act.REMOTE_ACTIONS), REMOTE)
+
+    def test_local_only_actions_refuse_remote_calls(self):
+        for name in sorted(set(act.REGISTRY) - REMOTE):
+            with self.subTest(name):
+                self.assertEqual(self.run_action(action=name, id="x"), (403, {"error": "local_only"}))
+
+    def test_unknown_action_and_project(self):
+        self.assertEqual(self.run_action(action="nope"), (400, {"error": "bad_command"}))
+        self.assertEqual(self.actions.run({"action": "pause"}, origin="remote:bob"), (404, {"error": "unknown_project"}))
+        self.set_config(remote=False)
+        self.assertEqual(self.run_action(action="pause"), (404, {"error": "unknown_project"}))
+        self.assertEqual(self.run_action(origin="panel", action="pause"), (200, {"ok": True}))  # панели можно
+
+    def test_remote_pause_names_the_user(self):
+        self.assertEqual(self.run_action(origin="remote:alice", action="pause"), (200, {"ok": True}))
+        self.assertEqual(self.store.take_commands()[0]["reason"], "remote: alice")
+        self.run_action(origin="panel", action="set_description", value="магазин")
+        self.run_action(origin="remote:alice", action="set_description", value="витрина")
+        texts = [e["text"] for e in self.store.events() if e["kind"] == "config"]
+        self.assertTrue(texts[-2].endswith("(из панели)"), texts)
+        self.assertTrue(texts[-1].endswith("(remote: alice)"), texts)
+
+    def test_enqueue_ids(self):
+        def enqueue(title):
+            code, data = self.run_action(action="enqueue", value={"title": title, "text": "сделать"})
+            self.assertEqual(code, 200, data)
+            return data["id"]
+
+        self.assertEqual(enqueue("Fix the Cart total!"), "fix-the-cart-total")
+        self.assertEqual(enqueue("Fix the cart total"), "fix-the-cart-total-2")
+        self.assertRegex(enqueue("Починить корзину"), r"^task-[0-9a-f]{6}$")
+        long_id = enqueue("word " * 30)
+        self.assertLessEqual(len(long_id), 40)
+        self.assertFalse(long_id.endswith("-"))
+        self.assertEqual(self.task("fix-the-cart-total")["text"], "сделать")
+        self.assertIn("remote: bob", [e for e in self.store.events() if e["kind"] == "enqueued"][-1]["text"])
+        self.assertEqual(self.run_action(action="enqueue", value={"title": "x", "text": " "})[0], 400)
+
+    def test_get_settings_hides_the_test_command_from_remote(self):
+        self.set_config(test_command="pytest -q")
+        code, remote = self.run_action(action="get_settings")
+        self.assertEqual(code, 200)
+        self.assertNotIn("test_command", remote)
+        self.assertEqual(remote["models"], ["deepseek/deepseek-chat"])
+        code, local = self.run_action(origin="panel", action="get_settings")
+        self.assertEqual(local["test_command"], "pytest -q")
+
+    def test_sanitize(self):
+        root = self.root
+        home = str(Path.home())
+        data = {"root": str(root), "name": "repo", "env": {"A": "1"},
+                "tasks": [{"id": "a", "worktree": f"{root}/wt", "log": f"{home}/x.log", "token": "t"}],
+                "events": [{"kind": "config", "text": "команда тестов: pytest --secret (из панели)"},
+                           {"kind": "config", "text": "test command: make check (remote: bob)"},
+                           {"kind": "config", "text": "описание проекта: магазин (из панели)"}]}
+        out = act.sanitize(data, root)
+        self.assertNotIn("root", out)
+        self.assertNotIn("env", out)
+        self.assertEqual(out["tasks"][0], {"id": "a", "worktree": "<project>/wt", "log": "~/x.log"})
+        self.assertEqual([e["text"] for e in out["events"]],
+                         ["команда тестов", "test command", "описание проекта: магазин (из панели)"])
+
+
+if __name__ == "__main__":
+    unittest.main()

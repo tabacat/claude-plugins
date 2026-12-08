@@ -1309,7 +1309,8 @@ function render(s) {
   } else if (s.service) {
     $("title").textContent = "aiflow";
     $("sub").textContent = T(`служба работает, проектов: ${n}`, `service running, projects: ${n}`)
-      + (n ? "" : T(" — добавьте проект: aiflow up в его каталоге", " — add a project: aiflow up in its folder"));
+      + (n ? "" : T(" — добавьте проект: aiflow up в его каталоге", " — add a project: aiflow up in its folder"))
+      + (s.node && s.node.text ? " · " + s.node.text : "");
   } else {
     $("title").textContent = n ? s.projects[0].name : "aiflow";
     $("sub").innerHTML = `<span class="offline">${T("панель одного проекта, служба не запущена — aiflow up запустит её для всех проектов",

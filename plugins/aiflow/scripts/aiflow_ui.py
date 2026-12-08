@@ -16,6 +16,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 import aiflow
+import aiflow_actions
 import aiflow_events
 from aiflow import L
 
@@ -291,6 +292,20 @@ class _Cache:
         return st
 
 
+def build_project_state(key: str, store: aiflow.Store, cache) -> dict:
+    """Проект в /api/state панели (и в снимке для aiflow-server); cache(key, store) → _Cache."""
+    base = {"key": key, "name": store.root.name, "root": str(store.root)}
+    if not store.initialized:
+        return {**base, "error": L("проект не инициализирован или удалён (нет .aiflow/config.json)",
+                                   "project is not initialized or was removed (no .aiflow/config.json)"),
+                "tasks": [], "events": []}
+    try:
+        return {**cache(key, store).state(), **base}
+    except Exception as e:  # один сломанный проект не должен ронять всю панель
+        return {**base, "error": L(f"не удалось прочитать состояние: {e}", f"could not read the state: {e}"),
+                "tasks": [], "events": []}
+
+
 def _repo_urls_path() -> Path:
     return aiflow.aiflow_home() / "repo_urls.json"
 
@@ -380,24 +395,10 @@ def start_server(provider, port: int, wake: threading.Event, service: bool = Fal
 
     threading.Thread(target=warm, daemon=True).start()
 
-    def hurry(store: aiflow.Store) -> None:
-        # общая панель службы: пройти этот проект сразу, не дожидаясь круга по остальным (svc.hurry)
-        if service:
-            svc.hurry(store.root, wake)
-        else:
-            wake.set()
+    actions = aiflow_actions.Actions(stores, wake, service=service, models=models, lock=lock)
 
     def project_state(key: str, store: aiflow.Store) -> dict:
-        base = {"key": key, "name": store.root.name, "root": str(store.root)}
-        if not store.initialized:
-            return {**base, "error": L("проект не инициализирован или удалён (нет .aiflow/config.json)",
-                                       "project is not initialized or was removed (no .aiflow/config.json)"),
-                    "tasks": [], "events": []}
-        try:
-            return {**cache(key, store).state(), **base}
-        except Exception as e:  # один сломанный проект не должен ронять всю панель
-            return {**base, "error": L(f"не удалось прочитать состояние: {e}", f"could not read the state: {e}"),
-                    "tasks": [], "events": []}
+        return build_project_state(key, store, cache)
 
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *a):  # тишина в stdout монитора
@@ -484,7 +485,9 @@ def start_server(provider, port: int, wake: threading.Event, service: bool = Fal
                             active += 1
                 return self._json(200, {"waiting": waiting, "projects": names, "active": active, "paused": paused})
             if url.path == "/api/state":
+                import aiflow_node
                 return self._json(200, {"version": aiflow.VERSION, "lang": aiflow.lang(), "service": service, "now": aiflow.iso(),
+                                        "node": aiflow_node.panel_info(),
                                         "projects": [project_state(k, st) for k, st in stores().items()]})
             if url.path == "/api/daily":
                 # статистика по дням для графиков: один проект или все проекты службы
@@ -539,18 +542,12 @@ def start_server(provider, port: int, wake: threading.Event, service: bool = Fal
                                         "found": bool(aiflow_usage.transcript_path(entry.get("session_id")))})
             if url.path == "/api/settings":
                 q = parse_qs(url.query)
-                st = stores().get((q.get("project") or [""])[0])
+                project = (q.get("project") or [""])[0]
+                st = stores().get(project)
                 if not st or not st.initialized:
                     return self._json(404, {"error": L("нет такого проекта", "no such project")})
-                key = svc.project_key(st.root)
-                with lock:
-                    m = models.setdefault(key, _Models(st.root))
-                items, error = m.get(q.get("refresh") == ["1"])
-                return self._json(200, {"reviewer_model": st.config().get("reviewer_model") or "",
-                                        "explorer": aiflow.explorer_mode(st.config()),
-                                        "description": st.config().get("description") or "",
-                                        "test_command": aiflow.test_command(st.config()),
-                                        "models": items, "models_error": error})
+                return self._json(*actions.run({"action": "get_settings", "project": project,
+                                                "refresh": q.get("refresh") == ["1"]}, origin=aiflow_actions.PANEL))
             self._send(404, b"not found", "text/plain")
 
         def _cors(self) -> None:
@@ -616,159 +613,9 @@ def start_server(provider, port: int, wake: threading.Event, service: bool = Fal
             try:
                 n = int(self.headers.get("Content-Length") or 0)
                 body = json.loads(self.rfile.read(n) or b"{}")
-                action, tid = body.get("action"), body.get("id")
-                if action == "tick":
-                    st = stores().get(body.get("project") or "") if service else None
-                    if st is not None:
-                        svc.hurry(st.root, wake)  # команду записал aiflow в терминале: этот проект — сразу
-                    else:
-                        wake.set()
-                    return self._json(200, {"ok": True})
-                if action == "open_url":
-                    if not open_url(str(body.get("value") or "")):
-                        return self._json(400, {"error": L("ссылку не открыть", "cannot open the link")})
-                    return self._json(200, {"ok": True})
-                if action == "set_lang":
-                    # язык интерфейса — один на всю службу, не на проект
-                    svc.set_lang(str(body.get("value") or ""))
-                    return self._json(200, {"ok": True, "lang": aiflow.lang()})
-                all_stores = stores()
-                store = all_stores.get(body.get("project") or "")
-                if store is None and len(all_stores) == 1 and not body.get("project"):
-                    store = next(iter(all_stores.values()))
-                if store is None:
-                    return self._json(400, {"error": L("не указан проект", "no project given")})
-                if action == "forget":
-                    if not service:
-                        return self._json(400, {"error": L("проекты убираются только из общей панели службы",
-                                                           "projects are removed only from the service panel")})
-                    svc.forget(store.root)
-                    return self._json(200, {"ok": True})
-                if not store.initialized:
-                    return self._json(400, {"error": L("проект не инициализирован", "project is not initialized")})
-                if action == "pause":
-                    store.command({"cmd": "pause", "reason": L("из панели", "from the panel")})
-                elif action == "resume":
-                    store.command({"cmd": "resume"})
-                elif action == "retry" and tid:
-                    return self._json(200, {"ok": True, "undo": store.command({"cmd": "retry", "id": tid})})
-                elif action == "approve" and tid and body.get("later"):
-                    # кнопка уведомления: одобрение выполнит проход очереди, до него его можно отменить (undo)
-                    aiflow.approve_plan(store, tid, check_only=True)  # отказ с причиной — сразу
-                    return self._json(200, {"ok": True, "undo": store.command({"cmd": "approve", "id": tid})})
-                elif action == "approve" and tid:
-                    aiflow.approve_plan(store, tid)  # с открытыми вопросами планировщика — отказ с их списком
-                elif action == "undo":
-                    gone = store.drop_command(str(body.get("value") or ""))
-                    if not gone:
-                        return self._json(409, {"error": L("очередь уже выполнила действие — отменять нечего",
-                                                           "the queue has already done it, there is nothing to cancel")})
-                    return self._json(200, {"ok": True, "cmd": gone.get("cmd")})
-                elif action == "open_session" and tid:
-                    t = store.task(tid)
-                    sid = _task_session(t) if t else None
-                    if not sid:
-                        return self._json(400, {"error": L("у задачи ещё нет сессии", "the task has no session yet")})
-                    title = task_tab_title(t, sid)
-                    conversation = _resume_id(t, sid)
-                    if conversation:
-                        where = open_terminal(store.root, conversation, title, tool="resume")
-                        return self._json(200, {"ok": True, "where": where, "command": f"claude --resume {conversation}"})
-                    where = open_terminal(store.root, sid, title)
-                    return self._json(200, {"ok": True, "where": where, "command": f"claude attach {sid}"})
-                elif action == "open_orchestrator":
-                    # чат с координатором проекта: вкладка названа именем проекта
-                    sid, started = aiflow.open_orchestrator(store)
-                    title = session_title({"id": store.root.name}, sid)
-                    place = open_terminal(store.root, sid, title, exact=True)
-                    return self._json(200, {"ok": True, "where": place, "started": started,
-                                            "command": f"claude attach {sid}"})
-                elif action == "open_reviewer" and tid:
-                    t = store.task(tid)
-                    import aiflow_view
-                    run = aiflow_view.reviewer_session(store, tid) if t else None
-                    if not run:
-                        return self._json(400, {"error": L("у задачи ещё нет сессии ревьюера",
-                                                           "the task has no reviewer session yet")})
-                    where = Path(str(run.get("dir") or ""))  # opencode ищет сессию по проекту, где она шла
-                    where = where if where.is_dir() else store.root
-                    title = L("ревьюер ", "reviewer ") + session_title(t, run["session"])
-                    place = open_terminal(where, run["session"], f"{title[:50]} · {str(run['session'])[-6:]}", tool="opencode")
-                    return self._json(200, {"ok": True, "where": place, "command": f"opencode -s {run['session']}"})
-                elif action == "cancel" and tid:
-                    warnings = aiflow.cancel_tasks(store, [tid], note=L("из панели", "from the panel"))
-                    hurry(store)
-                    return self._json(200, {"ok": True, "warnings": warnings})
-                elif action == "amend" and tid:
-                    text = str(body.get("value") or "").strip()
-                    t = store.task(tid)
-                    if not t or t.get("state") in aiflow.TERMINAL:
-                        return self._json(400, {"error": L("задача уже завершена — поставьте новую",
-                                                           "the task is already finished — give a new one")})
-                    if not text or len(text) > 20000:
-                        return self._json(400, {"error": L("пустое или слишком длинное дополнение",
-                                                           "the amendment is empty or too long")})
-                    store.command({"cmd": "amend", "id": tid, "text": text, "source": "panel"})
-                    hurry(store)
-                elif action == "allow_paths" and tid:
-                    value = body.get("value")
-                    paths = value if isinstance(value, list) else re.split(r"[,\n]+", str(value or ""))
-                    aiflow.allow_paths(store, tid, [p for p in paths if str(p).strip()])
-                elif action == "after" and tid:
-                    value = str(body.get("value") or "").strip()
-                    if not value.lstrip("-").strip():
-                        return self._json(400, {"error": L("впишите id задачи или проект/id",
-                                                           "enter a task id or project/id")})
-                    aiflow.set_after(store, tid, value.lstrip("-").strip(), remove=value.startswith("-"))
-                    hurry(store)
-                elif action == "set_description":
-                    value = " ".join(str(body.get("value") or "").split())[:160]
-                    store.set_config("description", value)
-                    store.event("config", None, L("описание проекта: " + (value or "убрано") + " (из панели)",
-                                                  "project description: " + (value or "removed") + " (from the panel)"))
-                    return self._json(200, {"ok": True, "description": value})
-                elif action == "set_test_command":
-                    value = " ".join(str(body.get("value") or "").split())[:1000]
-                    store.set_config("test_command", value)
-                    store.event("config", None, L("команда тестов: " + (value or "убрана — тесты как обычно")
-                                                  + " (из панели)", "test command: " + (value or "removed — tests as usual")
-                                                  + " (from the panel)"))
-                    hurry(store)  # список сессий для хука обновится на ближайшем проходе
-                    return self._json(200, {"ok": True, "test_command": value})
-                elif action == "set_explorer":
-                    value = str(body.get("value") or "")
-                    if value not in aiflow.EXPLORERS:
-                        return self._json(400, {"error": L("агент поиска: aiflow или project",
-                                                           "search agent: aiflow or project")})
-                    store.set_config("explorer", value)
-                    store.event("config", None, L("поиск по коду: " + ("агент проекта" if value == "project"
-                                                                        else "aiflow:explorer") + " (из панели)",
-                                                  "code search: " + ("the project's agents" if value == "project"
-                                                                     else "aiflow:explorer") + " (from the panel)"))
-                    return self._json(200, {"ok": True, "explorer": value})
-                elif action == "set_reviewer_model":
-                    value = body.get("value")
-                    value = value.strip() if isinstance(value, str) else None
-                    if value is None or len(value) > 200 or (value and not MODEL_RE.match(value)):
-                        return self._json(400, {"error": L("модель указывается как provider/model, например deepseek/deepseek-chat",
-                                                           "give the model as provider/model, e.g. deepseek/deepseek-chat")})
-                    if value:
-                        # опечатка в имени стоит двух сорванных ревью: сверяем со списком opencode, если он есть
-                        with lock:
-                            known = models.setdefault(svc.project_key(store.root), _Models(store.root))
-                        note = aiflow.unknown_model_note(value, known.get()[0])
-                        if note:
-                            return self._json(400, {"error": note})
-                    store.set_config("reviewer_model", value)
-                    store.event("config", None, L(f"модель ревьюера: {value or 'по умолчанию opencode'} (из панели)",
-                                                  f"reviewer model: {value or 'opencode default'} (from the panel)"))
-                    return self._json(200, {"ok": True, "reviewer_model": value})
-                else:
-                    return self._json(400, {"error": L("неизвестное действие", "unknown action")})
-                hurry(store)
-                return self._json(200, {"ok": True})
-            except (ValueError, OSError, aiflow.AiflowError) as e:
+            except (ValueError, OSError) as e:
                 return self._json(400, {"error": str(e)})
+            return self._json(*actions.run(body, origin=aiflow_actions.PANEL))
 
     srv = ThreadingHTTPServer(("127.0.0.1", port), Handler)
     srv.daemon_threads = True

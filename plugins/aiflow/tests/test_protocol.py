@@ -108,7 +108,8 @@ class SchemaTests(unittest.TestCase):
             "challenge.request.json", "challenge.response.json", "enroll.request.json",
             "enroll.response.json", "token.request.json", "token.response.json",
             "node-status.403.json", "node-status.409.json", "error.json",
-            "unsupported-protocol.426.json",
+            "unsupported-protocol.426.json", "state.request.json", "commands.response.json",
+            "command-result.request.json",
         })
 
     def test_schema_headers_and_keywords(self):
