@@ -603,6 +603,11 @@ def cmd_report(args, root: Path) -> int:
     rep = write_report(root, args.id, args.role, args.status, args.pr, args.summary or "", details,
                        getattr(args, "complexity", None), getattr(args, "model", None), getattr(args, "effort", None))
     print(L("Отчёт записан: ", "Report written: ") + f"{args.id} {rep['role']} {rep['status']}")
+    # Так было: планировщик снял вопрос из плана и отчитался, а служба увидела отчёт только в свой черёд
+    # (до 45 с) — всё это время последним уведомлением оставалось «план готов, вопросов к вам: 1».
+    if FileLock(Store(root).runs / "monitor.lock").owner():
+        import aiflow_service as svc
+        svc.poke(root)
     return 0
 
 
