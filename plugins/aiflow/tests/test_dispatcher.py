@@ -2445,6 +2445,22 @@ class BlockedSessionSaysWhy(ProjectCase):
         row = aiflow.build_state(self.store, self.claude.agents())["tasks"][0]
         self.assertEqual((row["asks_paths"], row["wants_paths"]), (False, []))
 
+    def test_report_wakes_the_service(self):
+        # так было: планировщик снял вопрос из плана, а уведомление «план обновлён» ждало прохода службы до 45 с
+        self.start()
+        import aiflow_service as svc
+        args = argparse.Namespace(id="a", role="planner", status="plan_ready", pr=1, summary="вопрос снят",
+                                  details_file=None, complexity=None, model=None, effort=None)
+        with mock.patch.object(svc, "poke") as poked:
+            aiflow.cmd_report(args, self.root)
+        poked.assert_not_called()  # службы нет: отчёт возьмёт проход из сессии
+        service = aiflow.FileLock(self.store.runs / "monitor.lock")
+        self.assertTrue(service.acquire())
+        self.addCleanup(service.release)
+        with mock.patch.object(svc, "poke") as poked:
+            aiflow.cmd_report(args, self.root)
+        poked.assert_called_once_with(self.root)
+
     def test_allow_paths_does_not_wait_for_a_running_pass(self):
         # так было: служба проходила проект, панель ждала замок прохода до 2 минут, и кнопка «ничего не делала»
         self.start()
