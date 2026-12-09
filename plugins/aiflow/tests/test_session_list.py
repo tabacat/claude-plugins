@@ -99,5 +99,37 @@ class OpencodeMessages(unittest.TestCase):
                 self.assertEqual(aiflow_usage.opencode_messages("ses_none"), ([], 0, False))
 
 
+class SubagentTranscript(unittest.TestCase):
+    """Вызов агента в переписке сессии ведёт к журналу сабагента — и у возобновлённой сессии, чья копия истории
+    ссылается на сабагента из папки прежней сессии."""
+
+    def test_agent_call_links_to_the_subagent_log(self):
+        with tempfile.TemporaryDirectory() as d:
+            proj = Path(d) / "projects" / "C--repo"
+            sub = proj / "s-old" / "subagents"
+            sub.mkdir(parents=True)
+            call = {"type": "assistant", "timestamp": "2026-12-08T16:17:00Z", "message": {"content": [
+                {"type": "tool_use", "id": "toolu_1", "name": "Agent",
+                 "input": {"subagent_type": "Explore", "description": "Find the HTTP path", "prompt": "where"}}]}}
+            for name in ("s-old", "s-new"):  # новая сессия — копия истории прежней
+                (proj / f"{name}.jsonl").write_text(json.dumps(call) + "\n", encoding="utf-8")
+            (sub / "agent-a1b2c3d4.jsonl").write_text("\n".join(json.dumps(x) for x in [
+                {"type": "user", "timestamp": "t", "message": {"content": "where is the HTTP path"}},
+                {"type": "assistant", "timestamp": "t", "message": {"content": [
+                    {"type": "tool_use", "id": "x", "name": "Grep", "input": {"pattern": "SendAsync"}},
+                    {"type": "text", "text": "src/Http.cs:12"}]}}]) + "\n", encoding="utf-8")
+            (sub / "agent-a1b2c3d4.meta.json").write_text(json.dumps({"agentType": "Explore", "toolUseId": "toolu_1"}),
+                                                          encoding="utf-8")
+            with mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": d}):
+                msgs, _ = aiflow_usage.transcript_messages("s-new", related=["s-old", "s-new"])
+                self.assertEqual(msgs, [{"who": "tool", "at": "2026-12-08T16:17:00Z",
+                                         "text": "Agent Explore: Find the HTTP path", "agent": "a1b2c3d4"}])
+                said, total, found = aiflow_usage.subagent_messages("a1b2c3d4", ["s-old", "s-new"])
+                self.assertTrue(found)
+                self.assertEqual([m["text"] for m in said], ["where is the HTTP path", "Grep: SendAsync",
+                                                             "src/Http.cs:12"])
+                self.assertEqual(aiflow_usage.subagent_messages("../etc", ["s-old"]), ([], 0, False))
+
+
 if __name__ == "__main__":
     unittest.main()

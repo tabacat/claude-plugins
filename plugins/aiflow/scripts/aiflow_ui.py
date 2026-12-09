@@ -544,7 +544,12 @@ def start_server(provider, port: int, wake: threading.Event, service: bool = Fal
                                                 "total": count, "found": found})
                 if not entry:
                     return self._json(404, {"error": L("нет такой сессии у задачи", "the task has no such session")})
-                messages, total = aiflow_usage.transcript_messages(entry.get("session_id"))
+                every = [e.get("session_id") for lst in ((t or {}).get("sessions") or {}).values() for e in lst
+                         if isinstance(e, dict) and e.get("session_id")]
+                if q.get("agent"):  # переписка сабагента (Explore и т. п.), вызванного этой сессией
+                    said, count, found = aiflow_usage.subagent_messages(q["agent"], every)
+                    return self._json(200, {"agent": q["agent"], "messages": said, "total": count, "found": found})
+                messages, total = aiflow_usage.transcript_messages(entry.get("session_id"), related=every)
                 return self._json(200, {"id": entry["id"], "name": entry.get("name") or "", "model": entry.get("model"),
                                         "started_at": entry.get("started_at"), "messages": messages, "total": total,
                                         "found": bool(aiflow_usage.transcript_path(entry.get("session_id")))})

@@ -452,40 +452,95 @@ def tool_line(name: str, args: dict) -> str:
     return name
 
 
-def transcript_messages(session_id: str | None, limit: int = 400) -> tuple[list[dict], int]:
+AGENT_ID_RE = re.compile(r"^[0-9A-Za-z_-]{4,64}$")
+
+
+def subagent_files(session_ids: list[str | None]) -> dict[str, str]:
+    """Журналы сабагентов сессий: {id сабагента: путь}. Сессия, возобновлённая очередью, — это новый разговор
+    с копией истории прежнего: её вызовы агентов лежат в папке прежней сессии, поэтому ищем по всем сессиям задачи."""
+    out: dict[str, str] = {}
+    for sid in session_ids:
+        for main in _transcripts(sid) if sid else []:
+            for f in glob.glob(os.path.join(main[:-6], "subagents", "agent-*.jsonl")):
+                out[os.path.basename(f)[len("agent-"):-len(".jsonl")]] = f
+    return out
+
+
+def subagent_calls(files: dict[str, str]) -> dict[str, dict]:
+    """Вызов инструмента Agent → его сабагент: {tool_use_id: {"agent": id, "type": тип агента}}. Связь — в
+    agent-<id>.meta.json рядом с журналом сабагента (toolUseId)."""
+    out: dict[str, dict] = {}
+    for aid, path in files.items():
+        meta = read_json(Path(path[:-len(".jsonl")] + ".meta.json"), {}) or {}
+        if meta.get("toolUseId"):
+            out[str(meta["toolUseId"])] = {"agent": aid, "type": meta.get("agentType")}
+    return out
+
+
+def _transcript_file(path: str, calls: dict[str, dict] | None = None) -> list[dict]:
+    """Переписка одного журнала Claude: сообщения, ответы модели, вызовы инструментов одной строкой. У вызова
+    агента, чей журнал найден (calls), — его id: панель показывает переписку сабагента по кнопке."""
+    out: list[dict] = []
+    with open(path, encoding="utf-8", errors="replace") as f:
+        for line in f:
+            try:
+                obj = json.loads(line)
+            except ValueError:
+                continue
+            kind, msg = obj.get("type"), obj.get("message") or {}
+            if kind not in ("user", "assistant") or obj.get("isMeta") or not isinstance(msg, dict):
+                continue
+            at = obj.get("timestamp")
+            content = msg.get("content")
+            parts = [{"type": "text", "text": content}] if isinstance(content, str) else content or []
+            for part in parts:
+                if not isinstance(part, dict):
+                    continue
+                if part.get("type") == "text" and str(part.get("text") or "").strip():
+                    text = str(part["text"]).strip()
+                    cut = len(text) > MESSAGE_CHARS
+                    out.append({"who": "user" if kind == "user" else "assistant", "at": at,
+                                "text": text[:MESSAGE_CHARS] + ("\n…" if cut else "")})
+                elif part.get("type") == "tool_use" and kind == "assistant":
+                    args = part.get("input") if isinstance(part.get("input"), dict) else {}
+                    name = str(part.get("name") or "?")
+                    sub = (calls or {}).get(str(part.get("id") or ""))
+                    if name in ("Agent", "Task") and (sub or args.get("subagent_type")):
+                        name = f"{name} {(sub or {}).get('type') or args.get('subagent_type')}"
+                    m = {"who": "tool", "at": at, "text": tool_line(name, args)}
+                    if sub:
+                        m["agent"] = sub["agent"]
+                    out.append(m)
+    return out
+
+
+def transcript_messages(session_id: str | None, limit: int = 400,
+                        related: list[str | None] | None = None) -> tuple[list[dict], int]:
     """Переписка сессии Claude для чтения: сообщения человека и очереди, ответы модели, вызовы инструментов
-    одной строкой. Размышления и вывод инструментов не показываются. → (последние limit сообщений, всего)."""
+    одной строкой. Размышления и вывод инструментов не показываются. related — id разговоров других сессий задачи:
+    в их папках ищутся журналы сабагентов из скопированной истории. → (последние limit сообщений, всего)."""
     path = transcript_path(session_id)
     if not path:
         return [], 0
-    out: list[dict] = []
     try:
-        with open(path, encoding="utf-8", errors="replace") as f:
-            for line in f:
-                try:
-                    obj = json.loads(line)
-                except ValueError:
-                    continue
-                kind, msg = obj.get("type"), obj.get("message") or {}
-                if kind not in ("user", "assistant") or obj.get("isMeta") or not isinstance(msg, dict):
-                    continue
-                at = obj.get("timestamp")
-                content = msg.get("content")
-                parts = [{"type": "text", "text": content}] if isinstance(content, str) else content or []
-                for part in parts:
-                    if not isinstance(part, dict):
-                        continue
-                    if part.get("type") == "text" and str(part.get("text") or "").strip():
-                        text = str(part["text"]).strip()
-                        cut = len(text) > MESSAGE_CHARS
-                        out.append({"who": "user" if kind == "user" else "assistant", "at": at,
-                                    "text": text[:MESSAGE_CHARS] + ("\n…" if cut else "")})
-                    elif part.get("type") == "tool_use" and kind == "assistant":
-                        args = part.get("input") if isinstance(part.get("input"), dict) else {}
-                        out.append({"who": "tool", "at": at, "text": tool_line(str(part.get("name") or "?"), args)})
+        out = _transcript_file(path, subagent_calls(subagent_files([session_id, *(related or [])])))
     except OSError:
         return [], 0
     return out[-limit:], len(out)
+
+
+def subagent_messages(agent_id: str, session_ids: list[str | None], limit: int = 400) -> tuple[list[dict], int, bool]:
+    """Переписка сабагента одной из сессий задачи. → (последние limit сообщений, всего, найден ли журнал)."""
+    if not AGENT_ID_RE.match(agent_id or ""):
+        return [], 0, False
+    path = subagent_files(session_ids).get(agent_id)
+    if not path:
+        return [], 0, False
+    try:
+        out = _transcript_file(path)
+    except OSError:
+        return [], 0, False
+    return out[-limit:], len(out), True
 
 
 def opencode_db() -> Path:
