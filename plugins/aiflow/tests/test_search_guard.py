@@ -256,7 +256,7 @@ class GuardList(ProjectCase):
 
     def test_session_of_a_running_task_is_listed(self):
         sid = self.start()
-        self.assertEqual(self.files(), {sid: {"project": str(self.root), "task": "a", "role": "planner", "mode": "note",
+        self.assertEqual(self.files(), {sid: {"project": str(self.root), "task": "a", "role": "planner", "mode": "deny",
                                               "explorer": "aiflow"}})
 
     def test_finished_task_leaves_the_list(self):
@@ -267,13 +267,17 @@ class GuardList(ProjectCase):
 
     def test_setting_chooses_the_mode(self):
         sid = self.start()
-        for value, mode in ((True, "note"), ("note", "note"), ("deny", "deny"), ("что-то", "note")):
+        for value, mode in ((True, "deny"), ("note", "note"), ("deny", "deny"), ("что-то", "deny")):
             self.set_config(search_guard=value)
             self.tick()
             self.assertEqual(self.files()[sid]["mode"], mode, value)
         # об отказе сессии сказано заранее только там, где отказ есть
         self.assertIn("aiflow refuses a search for a symbol", aiflow.search_rule({"search_guard": "deny"}))
-        self.assertNotIn("aiflow refuses", aiflow.search_rule({}))
+        self.assertIn("aiflow refuses", aiflow.search_rule({}))  # по умолчанию — deny
+        self.assertNotIn("aiflow refuses", aiflow.search_rule({"search_guard": "note"}))
+        # LSP назван первым — раньше сабагента
+        rule = aiflow.search_rule({})
+        self.assertLess(rule.index("LSP tool"), rule.index("aiflow:explorer"))
         for value in (False, "off"):
             self.set_config(search_guard=value)
             self.tick()

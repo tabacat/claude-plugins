@@ -33,11 +33,11 @@ SEARCH_HEAD = (
 
 
 def guard_mode(cfg: dict) -> str:
-    """Режим хука поиска: note | deny | off. true из прежней версии — режим по умолчанию, false — выключен."""
-    v = cfg.get("search_guard", "note")
+    """Режим хука поиска: note | deny | off. true из прежней версии — режим по умолчанию (deny), false — выключен."""
+    v = cfg.get("search_guard", "deny")
     if v is False or str(v).lower() in ("off", "false", "none"):
         return "off"
-    return "deny" if str(v).lower() == "deny" else "note"
+    return "note" if str(v).lower() == "note" else "deny"
 
 
 def guard_note(cfg: dict) -> str:
@@ -48,16 +48,21 @@ def guard_note(cfg: dict) -> str:
             "grep -r, rg, the Grep tool): the refusal names what still works.")
 
 
+LSP_RULE = ("For one symbol (where it is declared, its signature, who calls or implements it, every usage) use the "
+            "LSP tool first: workspaceSymbol, goToDefinition, findReferences, documentSymbol give a few exact lines "
+            "in one call. It is deferred: load it one time with ToolSearch, `select:LSP`. ")
+
+
 def search_rule(cfg: dict) -> str:
     """Правило поиска по коду для первого сообщения сессии: одной строкой, с примером вопроса.
     Без него сессия ищет своим grep и sed, и весь вывод оседает в её контексте. В режиме explorer: project
     средства aiflow не названы: чем искать, решают CLAUDE.md и агенты проекта, и две инструкции спорили бы."""
     if explorer_mode(cfg) == "project":
-        return SEARCH_HEAD + ("Send such a question the way the project CLAUDE.md says: to the subagent or the tool "
-                              "that it names (several questions in parallel)." + guard_note(cfg))
-    return SEARCH_HEAD + ("Send such a question to the aiflow:explorer subagent (several in parallel). For one symbol "
-                          "you can use the LSP tool when it is available for the language (if it is deferred, load "
-                          "it through ToolSearch)." + guard_note(cfg))
+        return SEARCH_HEAD + LSP_RULE + ("A bigger question (several symbols, how a flow goes through the "
+                                         "code): the way the project CLAUDE.md says, to the subagent or the tool that "
+                                         "it names (several questions in parallel)." + guard_note(cfg))
+    return SEARCH_HEAD + LSP_RULE + ("A bigger question (several symbols, how a flow goes through the code): the "
+                                     "aiflow:explorer subagent, several in parallel." + guard_note(cfg))
 
 
 TASK_INLINE_MAX = 12000  # символов: длиннее — путь к файлу; промпт идёт аргументом claude, а в Windows строка ≤ 32k

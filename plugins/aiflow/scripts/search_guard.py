@@ -5,9 +5,10 @@
 каталогам с именем класса или функции. Хук напоминает правило в ту минуту, когда оно нарушено.
 
 Режим задаёт настройка search_guard (её кладёт очередь в файл сессии):
-- note (по умолчанию) — после команды, PostToolUse: команда выполнилась, к её выводу добавлено напоминание,
-  чем искать в следующий раз. Ничего не отклоняется: отказ стоил бы цикла модели на вызов, который уже написан;
-- deny — до команды, PreToolUse: команда отклоняется с тем же объяснением;
+- deny (по умолчанию) — до команды, PreToolUse: команда отклоняется с объяснением, чем искать (LSP, сабагент).
+  С note исполнители продолжали искать grep'ом, а LSP не вызывали вовсе;
+- note — после команды, PostToolUse: команда выполнилась, к её выводу добавлено напоминание, чем искать
+  в следующий раз;
 - off — хук молчит.
 
 Замечается только поиск СИМВОЛА по ДЕРЕВУ и только в основной сессии задачи aiflow:
@@ -294,13 +295,14 @@ def reason(found: str, explorer: str) -> str:
     return (
         f"aiflow: `{found}` searches the code base for a symbol. The main session of a task does not do that: the "
         "output stays in your context and is paid for in each later request, and a text match mixes up same-named "
-        f"things. Send the question to {who} (Agent tool; several questions as several calls in one message): the "
-        "exact name and what you need to know about it (where it is declared, who calls or implements it, every "
-        "usage). "
+        "things. One symbol (where it is declared, its signature, who calls or implements it, every usage): the LSP "
+        "tool — workspaceSymbol, goToDefinition, findReferences, documentSymbol (it is deferred: load it one time "
+        f"with ToolSearch, `select:LSP`). Several symbols or a bigger question: {who} (Agent tool; several "
+        "questions as several calls in one message), with the exact names and what you need to know. "
         "These still work here: Read for a file that you change; a search limited to named files "
         "(`git grep -n X -- path/File.cs`); a filter on the output of another command; a search for a literal "
         "string (a message, a route, a config key); a search in logs and in $CLAUDE_JOB_DIR/tmp. "
-        f"If the subagent could not answer, repeat the command with the comment `# {MARK}: <why>` at its end."
+        f"If LSP and the subagent could not answer, repeat the command with the comment `# {MARK}: <why>` at its end."
     )
 
 
@@ -331,7 +333,7 @@ def main() -> int:
             return 0
     if data.get("agent_id"):
         return 0  # сабагент ищет сам: запрет поиска — только для основной сессии
-    mode = str(info.get("mode") or "note")
+    mode = str(info.get("mode") or "deny")
     if (event, mode) not in (("PreToolUse", "deny"), ("PostToolUse", "note")):
         return 0
     found = offending(str(data["tool_name"]), tool_input if isinstance(tool_input, dict) else {},

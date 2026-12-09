@@ -1814,10 +1814,11 @@ class SearchRule(ProjectCase):
             self.assertLess(text.index("How to search the code"), text.index("aiflow report"))
 
     def test_project_mode_points_to_the_project_rules(self):
-        """Своих средств aiflow не называет: иначе в сессии две инструкции о поиске, и они спорят."""
+        """Своего агента поиска aiflow не называет: иначе в сессии две инструкции о поиске, и они спорят. LSP — инструмент
+        Claude Code, а не aiflow: он назван и здесь — без него исполнители искали символы grep'ом."""
         for text in self.prompts(explorer="project"):
             self.assertNotIn("aiflow:explorer", text)
-            self.assertNotIn("LSP", text)
+            self.assertIn("LSP tool", text)
             self.assertIn("the project CLAUDE.md", text)
             self.assertIn("do not answer it with grep", text)
 
