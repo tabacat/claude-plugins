@@ -117,7 +117,9 @@ class SubagentTranscript(unittest.TestCase):
                 {"type": "user", "timestamp": "t", "message": {"content": "where is the HTTP path"}},
                 {"type": "assistant", "timestamp": "t", "message": {"content": [
                     {"type": "tool_use", "id": "x", "name": "Grep", "input": {"pattern": "SendAsync"}},
-                    {"type": "text", "text": "src/Http.cs:12"}]}}]) + "\n", encoding="utf-8")
+                    {"type": "text", "text": "src/Http.cs:12"},
+                    {"type": "tool_use", "id": "y", "name": "SubagentHandback", "input": {"message": "Found: Http.cs"}}]}}
+            ]) + "\n", encoding="utf-8")
             (sub / "agent-a1b2c3d4.meta.json").write_text(json.dumps({"agentType": "Explore", "toolUseId": "toolu_1"}),
                                                           encoding="utf-8")
             with mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": d}):
@@ -127,7 +129,8 @@ class SubagentTranscript(unittest.TestCase):
                 said, total, found = aiflow_usage.subagent_messages("a1b2c3d4", ["s-old", "s-new"])
                 self.assertTrue(found)
                 self.assertEqual([m["text"] for m in said], ["where is the HTTP path", "Grep: SendAsync",
-                                                             "src/Http.cs:12"])
+                                                             "src/Http.cs:12", "Found: Http.cs"])
+                self.assertEqual(said[-1]["who"], "assistant")  # ответ сабагента — как ответ модели
                 self.assertEqual(aiflow_usage.subagent_messages("../etc", ["s-old"]), ([], 0, False))
 
 

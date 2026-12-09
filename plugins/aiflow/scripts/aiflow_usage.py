@@ -502,8 +502,15 @@ def _transcript_file(path: str, calls: dict[str, dict] | None = None) -> list[di
                     out.append({"who": "user" if kind == "user" else "assistant", "at": at,
                                 "text": text[:MESSAGE_CHARS] + ("\n…" if cut else "")})
                 elif part.get("type") == "tool_use" and kind == "assistant":
-                    args = part.get("input") if isinstance(part.get("input"), dict) else {}
+                    raw = part.get("input")
+                    args: dict = raw if isinstance(raw, dict) else {}
                     name = str(part.get("name") or "?")
+                    if name == "SubagentHandback" and str(args.get("message") or "").strip():
+                        # ответ сабагента основной сессии — в аргументе вызова, а не текстом
+                        text = str(args["message"]).strip()
+                        out.append({"who": "assistant", "at": at,
+                                    "text": text[:MESSAGE_CHARS] + ("\n…" if len(text) > MESSAGE_CHARS else "")})
+                        continue
                     sub = (calls or {}).get(str(part.get("id") or ""))
                     if name in ("Agent", "Task") and (sub or args.get("subagent_type")):
                         name = f"{name} {(sub or {}).get('type') or args.get('subagent_type')}"
