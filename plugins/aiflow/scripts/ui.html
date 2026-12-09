@@ -483,6 +483,26 @@ button:disabled:hover { border-color: var(--rule); }
     </div>
     <div class="hint" data-en="For the project chosen above. In place of <code>{args}</code> the session puts what it would give the test runner (a project, a filter). With a command set, a session of a task may run tests only with it: aiflow refuses <code>dotnet test</code>, <code>pytest</code>, <code>npm test</code> and the like run directly — for example so that browser windows of the tests do not open on this computer. Empty — tests as usual.">Для выбранного выше проекта. На место <code>{args}</code> сессия ставит то, что дала бы раннеру тестов (проект, фильтр). Когда команда задана, сессия задачи запускает тесты только ею: прямой <code>dotnet test</code>, <code>pytest</code>, <code>npm test</code> и подобные aiflow отклоняет — например, чтобы окна браузеров из тестов не открывались на этом компьютере. Пусто — тесты как обычно.</div>
   </form>
+  <div class="setting" id="coordset">
+    <label for="cmodel" data-en="Coordinator model — the “Give a task” chat">Модель координатора — чат «Дать задачу»</label>
+    <div class="row">
+      <select id="cmodel">
+        <option value="sonnet">Sonnet</option>
+        <option value="opus">Opus</option>
+        <option value="fable">Fable</option>
+        <option value="haiku">Haiku</option>
+      </select>
+      <select id="ceffort">
+        <option value="" data-en="effort: default">effort: по умолчанию</option>
+        <option value="low">effort: low</option>
+        <option value="medium">effort: medium</option>
+        <option value="high">effort: high</option>
+        <option value="xhigh">effort: xhigh</option>
+        <option value="max">effort: max</option>
+      </select>
+    </div>
+    <div class="hint" data-en="For the project chosen above. Applies from the next “Give a task”: the open chat is replaced by a new one. A model picked in the chat itself lasts only until the chat is restarted (for example after a plugin update).">Для выбранного выше проекта. Действует со следующего нажатия «Дать задачу»: открытый чат заменится новым. Модель, выбранная в самом чате, живёт только до его перезапуска (например, после обновления плагина).</div>
+  </div>
   <div class="setting">
     <label for="explorer" data-en="Code search in task sessions">Поиск по коду в сессиях задач</label>
     <div class="row">
@@ -1420,6 +1440,11 @@ async function loadSettings(refresh) {
     const input = $("rmodel");
     if (settingsFor !== key || !refresh) input.value = d.reviewer_model;
     $("explorer").value = d.explorer || "aiflow";
+    $("coordset").hidden = SERVER;  // на сервере «Дать задачу» — форма, чата координатора нет
+    const cm = $("cmodel"), cmv = d.coordinator_model || "sonnet";
+    if (![...cm.options].some(o => o.value === cmv)) cm.add(new Option(cmv, cmv));  // полный id из config.json
+    cm.value = cmv;
+    $("ceffort").value = d.coordinator_effort || "";
     $("projdesc").value = d.description || "";
     $("testcmd").value = d.test_command || "";
     input.dataset.saved = d.reviewer_model;
@@ -1478,6 +1503,17 @@ $("testform").addEventListener("submit", async (e) => {
     toast(d.test_command ? T("Команда тестов сохранена", "Test command saved") : T("Команда тестов убрана", "Test command removed"));
   } catch (err) { failToast(err); }
 });
+
+async function saveCoordinator() {
+  const key = $("rmproj").value;
+  try {
+    const d = await postAction({ action: "set_coordinator_model", project: key, model: $("cmodel").value, effort: $("ceffort").value });
+    toast(T(`Модель координатора: ${d.coordinator_model}${d.coordinator_effort ? ", effort " + d.coordinator_effort : ""} — со следующего «Дать задачу»`,
+            `Coordinator model: ${d.coordinator_model}${d.coordinator_effort ? ", effort " + d.coordinator_effort : ""} — from the next “Give a task”`));
+  } catch (err) { failToast(err); loadSettings(false); }
+}
+$("cmodel").addEventListener("change", saveCoordinator);
+$("ceffort").addEventListener("change", saveCoordinator);
 
 $("explorer").addEventListener("change", async () => {
   const sel = $("explorer"), key = $("rmproj").value;

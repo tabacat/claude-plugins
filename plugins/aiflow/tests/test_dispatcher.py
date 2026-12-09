@@ -2063,6 +2063,18 @@ class Coordinator(ProjectCase):
         self.assertNotEqual(new, sid)
         self.assertEqual(self.claude.sessions[sid]["state"], "stopped")
 
+    def test_chat_runs_on_the_project_model_and_restarts_when_it_changes(self):
+        sid, _ = aiflow.open_orchestrator(self.store, self.claude)
+        self.assertEqual(self.claude.launched[-1]["model"], "sonnet")
+        self.claude.finish_turn(sid)
+        self.store.set_config("coordinator_model", "opus")
+        self.store.set_config("coordinator_effort", "high")
+        new, started = aiflow.open_orchestrator(self.store, self.claude)
+        self.assertTrue(started)
+        self.assertEqual((self.claude.launched[-1]["model"], self.claude.launched[-1]["effort"]), ("opus", "high"))
+        self.assertEqual(self.claude.sessions[sid]["state"], "stopped")
+        self.assertEqual(aiflow.open_orchestrator(self.store, self.claude), (new, False))
+
     def test_chat_of_an_older_plugin_is_started_anew(self):
         sid, _ = aiflow.open_orchestrator(self.store, self.claude)
         self.claude.finish_turn(sid)

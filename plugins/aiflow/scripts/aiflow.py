@@ -104,7 +104,13 @@ def open_orchestrator(store: "Store", claude=None) -> tuple[str, bool]:
     mark = read_json(mark_path, {}) or {}
     mine = next((sid for sid, s in sessions.items() if mark.get("session_id") and s.get("sessionId") == mark["session_id"]
                  and s.get("state") != "stopped"), None)
-    if mine and mark.get("rev") == ORCHESTRATOR_REV and mark.get("version") == VERSION:
+    cfg = store.config()
+    model = str(cfg.get("coordinator_model") or "").strip() or None
+    effort = str(cfg.get("coordinator_effort") or "").strip() or None
+    # Модель чата — из настройки проекта, не из агента: её выбор в самом чате пропадал, когда очередь после
+    # обновления плагина запускала чат заново. Сменили настройку — открытый чат заменяется новым.
+    if mine and mark.get("rev") == ORCHESTRATOR_REV and mark.get("version") == VERSION \
+            and mark.get("model") == model and mark.get("effort") == effort:
         track_coordinator(store, mark["session_id"], mine)
         return mine, False
     root = str(store.root).replace("\\", "/").rstrip("/").lower()
@@ -120,15 +126,15 @@ def open_orchestrator(store: "Store", claude=None) -> tuple[str, bool]:
     stops = [threading.Thread(target=claude.stop, args=(x,), daemon=True) for x in stale]
     for th in stops:
         th.start()
-    sid, out = claude.launch("aiflow:orchestrator", ORCHESTRATOR_NAME, None,
-                             system=orchestrator_prompt(store.root.name), mode=store.config().get("permission_mode"))
+    sid, out = claude.launch("aiflow:orchestrator", ORCHESTRATOR_NAME, None, model=model, effort=effort,
+                             system=orchestrator_prompt(store.root.name), mode=cfg.get("permission_mode"))
     for th in stops:
         th.join(60)
     if not sid:
         raise AiflowError(L("не удалось запустить сессию координатора: ", "could not start the coordinator session: ") + out[-200:])
     session_id = (claude.agents().get(sid) or {}).get("sessionId")
     write_json(mark_path, {"sid": sid, "session_id": session_id, "rev": ORCHESTRATOR_REV, "version": VERSION,
-                           "at": iso()})
+                           "model": model, "effort": effort, "at": iso()})
     track_coordinator(store, session_id, sid)
     return sid, True
 

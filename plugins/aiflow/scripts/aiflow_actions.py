@@ -394,6 +394,20 @@ class Actions:
                                                          else "aiflow:explorer") + f" ({en})"))
         return 200, {"ok": True, "explorer": value}
 
+    def set_coordinator_model(self, store, body, origin):
+        """Модель и effort чата «Дать задачу». Действует со следующего нажатия: открытый чат заменяется новым."""
+        try:
+            model = aiflow.check_model_field("coordinator_model", body.get("model"))
+            effort = aiflow.check_model_field("coordinator_effort", body.get("effort"))
+        except aiflow.AiflowError as e:
+            return 400, {"error": str(e)}
+        ru, en = source(origin)
+        store.set_config("coordinator_model", model or "sonnet")
+        store.set_config("coordinator_effort", effort or "")
+        what = (model or "sonnet") + (f", effort {effort}" if effort else "")
+        store.event("config", None, L(f"модель координатора: {what} ({ru})", f"coordinator model: {what} ({en})"))
+        return 200, {"ok": True, "coordinator_model": model or "sonnet", "coordinator_effort": effort or ""}
+
     def set_reviewer_model(self, store, body, origin):
         import aiflow_ui
         value = body.get("value")
@@ -441,6 +455,8 @@ class Actions:
         items, error = self.model_list(store).get(bool(body.get("refresh")))
         cfg = store.config()
         out = {"reviewer_model": cfg.get("reviewer_model") or "", "explorer": aiflow.explorer_mode(cfg),
+               "coordinator_model": cfg.get("coordinator_model") or "sonnet",
+               "coordinator_effort": cfg.get("coordinator_effort") or "",
                "description": cfg.get("description") or ""}
         if origin == PANEL:
             out["test_command"] = aiflow.test_command(cfg)
@@ -463,6 +479,7 @@ REGISTRY: dict[str, tuple] = {
     "set_description": (Actions.set_description, True, INIT),
     "set_explorer": (Actions.set_explorer, True, INIT),
     "set_reviewer_model": (Actions.set_reviewer_model, True, INIT),
+    "set_coordinator_model": (Actions.set_coordinator_model, False, INIT),  # чат — только у локальной службы
     "enqueue": (Actions.enqueue, True, INIT),
     "get_settings": (Actions.get_settings, True, INIT),
     "open_url": (Actions.open_url, False, NONE),

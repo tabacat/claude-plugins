@@ -615,6 +615,9 @@ DEFAULT_CONFIG = {
     "discuss_effort": "high",
     "ask_model": "sonnet",  # вопрос о коде (задача kind: ask)
     "ask_effort": "medium",
+    # чат «Дать задачу» (агент aiflow:orchestrator). Сменили — следующее нажатие «Дать задачу» запустит чат заново
+    "coordinator_model": "sonnet",
+    "coordinator_effort": "",  # пусто — как решит Claude Code
     "answered_ttl_hours": 24,  # вопрос с ответом без продолжения закрывается сам
     # Команда dev-сервера проекта для aiflow serve без команды; {port} заменяется свободным портом. Например
     # "npm run dev -- --port {port} --strictPort". Пусто — команду называет сессия
