@@ -1039,13 +1039,26 @@ def toast_xml(title: str, text: str, link: str | None, actions: list[tuple[str, 
             f'</binding></visual>{audio}{"<actions>" + buttons + "</actions>" if buttons else ""}</toast>')
 
 
+TOAST_APP = "{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\\WindowsPowerShell\\v1.0\\powershell.exe"
+
+
+def toast_tag(project: str | None, task: str | None) -> tuple[str, str] | None:
+    """Метка уведомления о задаче в Windows (tag, group): по ней служба убирает его из центра уведомлений,
+    когда задачей занялись в панели. Windows принимает не больше 64 знаков."""
+    if not task:
+        return None
+    return str(task)[:64], str(project or "aiflow")[:64]
+
+
 def _toast(title: str, text: str, link: str | None = None, actions: list[tuple[str, str]] | None = None,
-           loud: bool = False) -> None:
+           loud: bool = False, tag: tuple[str, str] | None = None) -> None:
     """Системное уведомление; молча ничего не делает, если показать нечем.
     link — адрес по клику на уведомление, actions — кнопки (подпись, адрес); и то и другое только в Windows.
-    loud — со звуком; иначе беззвучное (в Windows; в macOS уведомление и так без звука)."""
+    loud — со звуком; иначе беззвучное (в Windows; в macOS уведомление и так без звука).
+    tag — (tag, group) из toast_tag: такое уведомление потом убирает clear_toasts (только Windows)."""
     env = dict(os.environ, AIFLOW_TOAST_TITLE=title, AIFLOW_TOAST_TEXT=text,
-               AIFLOW_TOAST_XML=toast_xml(title, text, link, actions, loud))
+               AIFLOW_TOAST_XML=toast_xml(title, text, link, actions, loud),
+               AIFLOW_TOAST_TAG=tag[0] if tag else "", AIFLOW_TOAST_GROUP=tag[1] if tag else "")
     flags = 0
     if os.name == "nt":
         exe = shutil.which("powershell.exe") or shutil.which("powershell")  # WinRT есть только в Windows PowerShell 5.1
@@ -1057,9 +1070,9 @@ def _toast(title: str, text: str, link: str | None = None, actions: list[tuple[s
             "[void][Windows.Data.Xml.Dom.XmlDocument,Windows.Data.Xml.Dom.XmlDocument,ContentType=WindowsRuntime];"
             "$x=New-Object Windows.Data.Xml.Dom.XmlDocument;"
             "$x.LoadXml($env:AIFLOW_TOAST_XML);"
-            "[Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier("
-            "'{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\\WindowsPowerShell\\v1.0\\powershell.exe')"
-            ".Show([Windows.UI.Notifications.ToastNotification]::new($x))"
+            "$n=[Windows.UI.Notifications.ToastNotification]::new($x);"
+            "if($env:AIFLOW_TOAST_TAG){$n.Tag=$env:AIFLOW_TOAST_TAG;$n.Group=$env:AIFLOW_TOAST_GROUP};"
+            f"[Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier('{TOAST_APP}').Show($n)"
         )
         cmd = [exe, "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", script]
         flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
@@ -1074,6 +1087,26 @@ def _toast(title: str, text: str, link: str | None = None, actions: list[tuple[s
     try:
         subprocess.Popen(cmd, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                          stderr=subprocess.DEVNULL, creationflags=flags)
+    except OSError:
+        pass
+
+
+def clear_toasts(tag: tuple[str, str]) -> None:
+    """Убрать из центра уведомлений Windows уведомления с этой меткой (toast_tag). Вне Windows — ничего."""
+    if os.name != "nt" or not tag:
+        return
+    exe = shutil.which("powershell.exe") or shutil.which("powershell")
+    if not exe:
+        return
+    script = ("$ErrorActionPreference='Stop';"
+              "[void][Windows.UI.Notifications.ToastNotificationManager,Windows.UI.Notifications,ContentType=WindowsRuntime];"
+              "[Windows.UI.Notifications.ToastNotificationManager]::History.Remove("
+              f"$env:AIFLOW_TOAST_TAG,$env:AIFLOW_TOAST_GROUP,'{TOAST_APP}')")
+    env = dict(os.environ, AIFLOW_TOAST_TAG=tag[0], AIFLOW_TOAST_GROUP=tag[1])
+    try:
+        subprocess.Popen([exe, "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", script], env=env,
+                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     except OSError:
         pass
 
@@ -1130,8 +1163,9 @@ def toast_items(cfg: dict, events: list[dict], project: str | None = None, panel
     if not cfg.get("desktop_notify", True):
         return []
     title = f"aiflow · {project}" if project else "aiflow"
+    key = (panel or {}).get("project") or ""
     return [{"title": title, "text": ev.get("text", ""), "link": toast_link(panel), "actions": toast_actions(panel, ev),
-             "loud": ev.get("kind") in LOUD_KINDS}
+             "loud": ev.get("kind") in LOUD_KINDS, "tag": toast_tag(key, ev.get("task"))}
             for ev in events if ev.get("kind") in NOTIFY_KINDS - NO_TOAST_KINDS]
 
 
@@ -1148,7 +1182,7 @@ def show_toasts(items: list[dict]) -> None:
                next((it["link"] for it in items if it["link"]), None), loud=bool(asks))
         return
     for it in items:
-        _toast(it["title"], it["text"], it["link"], it["actions"], loud=it["loud"])
+        _toast(it["title"], it["text"], it["link"], it["actions"], loud=it["loud"], tag=it.get("tag"))
 
 
 def desktop_notify(cfg: dict, events: list[dict], project: str | None = None, panel: dict | None = None) -> None:

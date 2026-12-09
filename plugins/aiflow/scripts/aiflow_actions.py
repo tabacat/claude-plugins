@@ -197,7 +197,11 @@ class Actions:
                     return 400, {"error": L("проект не инициализирован", "project is not initialized")}
             if entry is None:
                 return _unknown()
-            return entry[0](self, store, body, origin)
+            status, data = entry[0](self, store, body, origin)
+            if status < 400 and action in HANDLES_TASK and self.service and store is not None and body.get("id"):
+                import aiflow_service as svc
+                svc.handled(svc.project_key(store.root), str(body["id"]))
+            return status, data
         except (ValueError, OSError, aiflow.AiflowError) as e:
             return 400, {"error": str(e)}
 
@@ -464,6 +468,9 @@ class Actions:
 
 
 # имя → (обработчик, можно ли удалённо, что нужно). Удалённый список — протокол v1 (§4.7)
+# действия, которыми пользователь занялся задачей: её системные уведомления больше не нужны (aiflow_service.handled)
+HANDLES_TASK = {"retry", "approve", "cancel", "hold", "amend", "after", "open_session", "open_reviewer", "allow_paths"}
+
 REGISTRY: dict[str, tuple] = {
     "tick": (Actions.tick, True, NONE),
     "pause": (Actions.pause, True, INIT),

@@ -2224,7 +2224,7 @@ class ToastLink(unittest.TestCase):
     def test_notify_passes_the_link_and_the_buttons(self):
         seen = []
         orig = aiflow._toast
-        aiflow._toast = lambda title, text, link=None, actions=None, loud=False: seen.append((link, actions))
+        aiflow._toast = lambda title, text, link=None, actions=None, loud=False, tag=None: seen.append((link, actions))
         try:
             aiflow.desktop_notify({}, [{"kind": "plan_ready", "task": "a", "text": "x"}], panel=self.PANEL)
             aiflow.desktop_notify({}, [{"kind": "plan_ready", "task": "a", "text": "x"}])
@@ -2238,7 +2238,7 @@ class ToastLink(unittest.TestCase):
         # так было: звук у каждого уведомления — «смержено», «выполнено», «пауза» звучали так же, как «одобрите план»
         import xml.dom.minidom
         seen = []
-        with mock.patch.object(aiflow, "_toast", lambda title, text, link=None, actions=None, loud=False:
+        with mock.patch.object(aiflow, "_toast", lambda title, text, link=None, actions=None, loud=False, tag=None:
                                seen.append((text, loud))):
             aiflow.desktop_notify({}, [{"kind": "plan_ready", "task": "a", "text": "план"},
                                        {"kind": "merged", "task": "b", "text": "смержено"},
@@ -2255,7 +2255,7 @@ class ToastLink(unittest.TestCase):
 
     def test_many_at_once_become_one_that_sounds_only_if_an_answer_is_awaited(self):
         seen = []
-        with mock.patch.object(aiflow, "_toast", lambda title, text, link=None, actions=None, loud=False:
+        with mock.patch.object(aiflow, "_toast", lambda title, text, link=None, actions=None, loud=False, tag=None:
                                seen.append((title, text, loud))):
             aiflow.desktop_notify({}, [{"kind": "done", "task": t, "text": t} for t in "abcd"], project="p")
             aiflow.desktop_notify({}, [{"kind": "done", "task": t, "text": t} for t in "abc"]

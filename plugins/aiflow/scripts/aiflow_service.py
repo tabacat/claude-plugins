@@ -434,12 +434,51 @@ class Toasts:
         return self.clock() < self.quiet_until
 
     def add(self, items: list[dict]) -> None:
-        self.items += items
+        now = time.time()
+        self.items += [dict(it, at=now) for it in items]
 
     def flush(self) -> None:
         if self.items and not self.quiet():
-            items, self.items = self.items, []
-            aiflow.show_toasts(items)
+            # пока уведомление ждало конца круга (или тишины после сна), задачей уже занялись в панели — не показывать
+            items, self.items = [it for it in self.items if not handled_since(it.get("tag"), it["at"])], []
+            if items:
+                aiflow.show_toasts(items)
+                with _HANDLED_LOCK:
+                    _SHOWN.update(it["tag"] for it in items if it.get("tag"))
+
+
+# Синхронизация системных уведомлений с панелью: задачей, которой занялись в панели (одобрили план, открыли
+# сессию, повторили…), уже не нужны её уведомления — ни показанные (их убирает clear_toasts), ни ждущие показа.
+_HANDLED: dict[tuple[str, str], float] = {}  # метка уведомления (toast_tag) → когда задачей занялись в панели
+_SHOWN: set[tuple[str, str]] = set()  # метки показанных уведомлений, которые ещё могут висеть в центре уведомлений
+_HANDLED_LOCK = threading.Lock()
+HANDLED_KEEP = 3600
+# панель видит, что задача ждёт вас, раньше прохода очереди (ответа ждёт живая сессия): действие за столько секунд
+# до события тоже снимает его уведомление
+HANDLED_BEFORE = 90
+
+
+def handled(project: str, task: str) -> None:
+    """Пользователь занялся задачей в панели: убрать её уведомления и не показывать накопленные."""
+    tag = aiflow.toast_tag(project, task)
+    if not tag:
+        return
+    now = time.time()
+    with _HANDLED_LOCK:
+        for k in [k for k, at in _HANDLED.items() if now - at > HANDLED_KEEP]:
+            _HANDLED.pop(k)
+        _HANDLED[tag] = now
+        shown = tag in _SHOWN
+        _SHOWN.discard(tag)
+    if shown:
+        aiflow.clear_toasts(tag)
+
+
+def handled_since(tag, at: float) -> bool:
+    if not tag:
+        return False
+    with _HANDLED_LOCK:
+        return _HANDLED.get(tuple(tag), 0) >= at - HANDLED_BEFORE
 
 
 def _tick_project(root: str, held: dict, next_at: dict, errors: dict, warned: set, forced: bool, many: bool,
