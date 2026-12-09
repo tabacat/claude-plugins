@@ -6,8 +6,9 @@ networks:
   e2e:
     ipam:
       config:
-        # A fixed subnet: Aiflow__KnownProxies names it, and the driver tells node requests apart in the nginx log.
-        - subnet: 172.30.57.0/24
+        # A known subnet: Aiflow__KnownProxies names it, and the driver tells node requests apart in the nginx log.
+        # run.py picks a /24 that no Docker network on the host uses (a shared runner has other networks).
+        - subnet: ${E2E_SUBNET:?run the test through e2e/run.py}
 
 volumes:
   certs:
@@ -16,9 +17,11 @@ volumes:
 services:
   # One shot: a CA and a server certificate for aiflow.test and localhost.
   certs:
-    image: aiflow-e2e-node:local
+    image: ${E2E_NODE_IMAGE:?run the test through e2e/run.py}
     pull_policy: never
     entrypoint: ["sh", "/e2e/make-certs.sh"]
+    environment:
+      E2E_PROXY_IP: ${E2E_PROXY_IP:?run the test through e2e/run.py}
     volumes:
       - certs:/certs
       - ./make-certs.sh:/e2e/make-certs.sh:ro
@@ -32,13 +35,13 @@ services:
       ASPNETCORE_ENVIRONMENT: E2E
       Aiflow__TestAuth: "true"
       Aiflow__PublicOrigin: "https://aiflow.test"
-      Aiflow__KnownProxies: "172.30.57.0/24"
+      Aiflow__KnownProxies: "${E2E_SUBNET}"
     volumes:
       - server-data:/data
     networks:
       e2e:
         # Fixed, so that nginx reaches the server again after `docker compose stop/start server`.
-        ipv4_address: 172.30.57.10
+        ipv4_address: ${E2E_SERVER_IP:?run the test through e2e/run.py}
 
   proxy:
     image: nginx:1.27-alpine
@@ -55,13 +58,17 @@ services:
     networks:
       e2e:
         aliases: [aiflow.test]
+        # Fixed: a runner that is itself a container of this Docker daemon joins the network and calls this address
+        # (the published port is on the daemon's host, not in the runner's network).
+        ipv4_address: ${E2E_PROXY_IP:?run the test through e2e/run.py}
 
   node:
     build:
       context: ./node
       args:
         PLUGIN_COMMIT: ${PLUGIN_COMMIT:?set PLUGIN_COMMIT to the commit in vendor/aiflow-plugin/VERSION}
-    image: aiflow-e2e-node:local
+    # Tagged by the plugin commit: parallel runs on one host share it and never overwrite each other's image.
+    image: ${E2E_NODE_IMAGE:?run the test through e2e/run.py}
     depends_on:
       certs:
         condition: service_completed_successfully
@@ -79,4 +86,4 @@ services:
       - certs:/certs:ro
     networks:
       e2e:
-        ipv4_address: 172.30.57.20
+        ipv4_address: ${E2E_NODE_IP:?run the test through e2e/run.py}

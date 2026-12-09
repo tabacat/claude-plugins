@@ -4,34 +4,52 @@
     python3 e2e/run.py
 
 Needs Docker with compose v2 and Python 3.10+ (standard library only). The plugin commit for the node image
-comes from vendor/aiflow-plugin/VERSION. E2E_PORT changes the host port of nginx (default 8443);
-E2E_KEEP=1 leaves the containers running after the test for a look around (clean up with
-`docker compose -p aiflow-e2e down -v`). Exit code 0: every step passed.
+comes from vendor/aiflow-plugin/VERSION. E2E_PORT changes the host port of nginx (default 8443; in GitHub Actions
+a free port); E2E_KEEP=1 leaves the containers running after the test for a look around (clean up with
+`docker compose -p aiflow-e2e down -v`). The network takes a /24 that no Docker network on the host uses.
+In GitHub Actions the compose project is named after the run, so that parallel runs on one self-hosted
+runner host do not share containers, ports or networks. Exit code 0: every step passed.
 """
 from __future__ import annotations
 
 import http.cookiejar
+import ipaddress
 import json
 import os
+import socket
 import ssl
 import subprocess
 import sys
 import time
 import urllib.error
 import urllib.request
+import zlib
 from pathlib import Path
 from typing import Any
 
 ROOT = Path(__file__).resolve().parent.parent
 E2E = ROOT / "e2e"
 WORK = E2E / ".work"
-COMPOSE = ["docker", "compose", "-f", str(E2E / "docker-compose.yml"), "-p", "aiflow-e2e"]
-PORT = int(os.environ.get("E2E_PORT") or 8443)
-BASE = f"https://localhost:{PORT}"
+IN_CI = bool(os.environ.get("GITHUB_RUN_ID"))
+PROJECT = (f"aiflow-e2e-{os.environ['GITHUB_RUN_ID']}-{os.environ.get('GITHUB_RUN_ATTEMPT') or '1'}"
+           if IN_CI else "aiflow-e2e")
+COMPOSE = ["docker", "compose", "-f", str(E2E / "docker-compose.yml"), "-p", PROJECT]
+SUBNET_POOL = ipaddress.ip_network("10.213.0.0/16")  # the /24 of the test network is picked from it
 ORIGIN = "https://aiflow.test"  # what the node signs; equals Aiflow__PublicOrigin of the server
-NODE_IP = "172.30.57.20"
 NODE_NAME = "e2e-node"
 USER = "e2e"
+NET: dict[str, str] = {}  # E2E_SUBNET, E2E_SERVER_IP, E2E_NODE_IP for docker-compose.yml
+
+
+def free_port() -> int:
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+PORT = int(os.environ.get("E2E_PORT") or 0) or (free_port() if IN_CI else 8443)
+BASE = f"https://localhost:{PORT}"  # join_test_network() changes it in a containerized runner
+JOINED: str | None = None  # the container that joined the test network
 
 
 class StepFailed(Exception):
@@ -49,8 +67,44 @@ def plugin_commit() -> str:
     raise StepFailed("vendor/aiflow-plugin/VERSION has no commit line")
 
 
+def docker_subnets() -> list[ipaddress.IPv4Network]:
+    """The IPv4 subnets of every Docker network on the host."""
+    ids = subprocess.run(["docker", "network", "ls", "-q"], capture_output=True, text=True).stdout.split()
+    if not ids:
+        return []
+    out = subprocess.run(["docker", "network", "inspect", "--format", "{{range .IPAM.Config}}{{.Subnet}} {{end}}", *ids],
+                         capture_output=True, text=True).stdout
+    subnets = []
+    for token in out.split():
+        try:
+            subnet = ipaddress.ip_network(token, strict=False)
+        except ValueError:
+            continue
+        if subnet.version == 4:
+            subnets.append(subnet)
+    return subnets
+
+
+def pick_subnet(skip: tuple[str, ...] = ()) -> None:
+    """Takes a /24 of SUBNET_POOL that overlaps no Docker network; the start point depends on the project name."""
+    used = docker_subnets()
+    candidates = list(SUBNET_POOL.subnets(new_prefix=24))
+    start = zlib.crc32(PROJECT.encode("utf-8")) % len(candidates)
+    for i in range(len(candidates)):
+        subnet = candidates[(start + i) % len(candidates)]
+        if str(subnet) in skip or any(subnet.overlaps(u) for u in used):
+            continue
+        NET.update(E2E_SUBNET=str(subnet), E2E_SERVER_IP=str(subnet[10]), E2E_NODE_IP=str(subnet[20]),
+                   E2E_PROXY_IP=str(subnet[30]))
+        log(f"network {subnet}")
+        return
+    raise StepFailed(f"every /24 of {SUBNET_POOL} overlaps a Docker network on this host")
+
+
 def compose(*args: str, check: bool = True, capture: bool = True, timeout: float = 120) -> subprocess.CompletedProcess:
-    env = dict(os.environ, PLUGIN_COMMIT=plugin_commit(), E2E_PORT=str(PORT))
+    commit = plugin_commit()
+    env = dict(os.environ, PLUGIN_COMMIT=commit, E2E_PORT=str(PORT), E2E_NODE_IMAGE=f"aiflow-e2e-node:{commit[:12]}",
+               **NET)
     p = subprocess.run([*COMPOSE, *args], env=env, text=True, encoding="utf-8", errors="replace",
                        capture_output=capture, timeout=timeout)
     if check and p.returncode != 0:
@@ -95,7 +149,10 @@ class Api:
     def __init__(self, cafile: Path):
         self.ctx = ssl.create_default_context(cafile=str(cafile))
         self.jar = http.cookiejar.CookieJar()
+        # ProxyHandler({}): the test server is local, a proxy from the environment (a runner's HTTPS_PROXY) must not
+        # carry these requests.
         self.opener = urllib.request.build_opener(
+            urllib.request.ProxyHandler({}),
             urllib.request.HTTPSHandler(context=self.ctx), urllib.request.HTTPCookieProcessor(self.jar))
         self.token: str | None = None
 
@@ -160,7 +217,52 @@ class Api:
 def node_requests() -> int:
     """How many /node/v1/ requests the node made so far, by the nginx access log."""
     log_text = compose("exec", "-T", "proxy", "cat", "/var/log/nginx/e2e-access.log").stdout
-    return sum(1 for line in log_text.splitlines() if line.startswith(NODE_IP + " ") and "/node/v1/" in line)
+    node_ip = NET["E2E_NODE_IP"]
+    return sum(1 for line in log_text.splitlines() if line.startswith(node_ip + " ") and "/node/v1/" in line)
+
+
+def start_services() -> None:
+    """docker compose up; when the network was not created (another run took the subnet meanwhile), another subnet."""
+    for attempt in range(3):
+        if compose("up", "-d", "--build", check=False, capture=False, timeout=1200).returncode == 0:
+            return
+        network = subprocess.run(["docker", "network", "inspect", f"{PROJECT}_e2e"], capture_output=True)
+        if network.returncode == 0 or attempt == 2:
+            raise StepFailed("docker compose up -d --build failed (its output is above)")
+        log(f"the network on {NET['E2E_SUBNET']} was not created: trying another subnet")
+        compose("down", "-v", "--remove-orphans", check=False)
+        pick_subnet(skip=(NET["E2E_SUBNET"],))
+
+
+def own_container() -> str | None:
+    """This process's container when it runs in a container of the same Docker daemon (a containerized runner
+    with the Docker socket), else None. Docker sets the container hostname; on a plain host it names no container."""
+    name = socket.gethostname()
+    p = subprocess.run(["docker", "container", "inspect", "--format", "{{.Id}}", name], capture_output=True, text=True)
+    if p.returncode != 0:
+        return None
+    return p.stdout.strip() or None
+
+
+def join_test_network() -> None:
+    """In a container, the published port is on the daemon's host: join the test network and call nginx directly."""
+    global BASE, JOINED
+    container = own_container()
+    if not container:
+        return
+    p = subprocess.run(["docker", "network", "connect", f"{PROJECT}_e2e", container], capture_output=True, text=True)
+    if p.returncode != 0:
+        raise StepFailed(f"docker network connect {PROJECT}_e2e {container[:12]}: {p.stderr.strip()}")
+    JOINED = container
+    BASE = f"https://{NET['E2E_PROXY_IP']}"
+    proxies = sorted(k for k in os.environ if k.lower() in ("http_proxy", "https_proxy", "all_proxy"))
+    log(f"running in container {container[:12]}: joined the test network, nginx at {BASE}"
+        + (f" (ignoring {', '.join(proxies)})" if proxies else ""))
+
+
+def leave_test_network() -> None:
+    if JOINED:
+        subprocess.run(["docker", "network", "disconnect", "-f", f"{PROJECT}_e2e", JOINED], capture_output=True)
 
 
 def step(n: int, title: str) -> None:
@@ -168,8 +270,9 @@ def step(n: int, title: str) -> None:
 
 
 def scenario() -> None:
-    log(f"plugin commit {plugin_commit()}; building and starting the services (port {PORT})")
-    compose("up", "-d", "--build", capture=False, timeout=1200)
+    log(f"plugin commit {plugin_commit()}; building and starting the services (project {PROJECT}, port {PORT})")
+    start_services()
+    join_test_network()
 
     WORK.mkdir(exist_ok=True)
     cafile = WORK / "ca.crt"
@@ -290,6 +393,7 @@ def main() -> int:
     ok = False
     started = time.monotonic()
     try:
+        pick_subnet()
         compose("down", "-v", "--remove-orphans", check=False)
         scenario()
         ok = True
@@ -302,10 +406,12 @@ def main() -> int:
         if not ok:
             print("\n===== docker compose logs =====", flush=True)
             compose("logs", "--no-color", "--timestamps", check=False, capture=False)
+        leave_test_network()  # before `down`: a network with a foreign endpoint is not removed
         if os.environ.get("E2E_KEEP") == "1":
             log("E2E_KEEP=1: the containers keep running")
         else:
-            compose("down", "-v", "--remove-orphans", check=False)
+            # --rmi local: the server image is named after the project; a run-named project would leave one per run.
+            compose("down", "-v", "--remove-orphans", "--rmi", "local", check=False)
     return 0 if ok else 1
 
 

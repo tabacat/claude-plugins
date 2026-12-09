@@ -12,7 +12,8 @@ concurrency:
 
 jobs:
   publish:
-    runs-on: ubuntu-latest
+    # The registry is reachable only from the home network: GitHub-hosted runners get 403.
+    runs-on: self-hosted
     environment: Homeserver
     permissions:
       contents: read

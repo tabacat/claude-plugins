@@ -14,7 +14,7 @@ on:
 
 jobs:
   build-and-test:
-    runs-on: ubuntu-latest
+    runs-on: self-hosted
     env:
       DOTNET_NOLOGO: true
       DOTNET_CLI_TELEMETRY_OPTOUT: true
@@ -54,7 +54,7 @@ jobs:
 
   # The vendored plugin files must be a tag of the plugin repository, byte for byte.
   vendor-check:
-    runs-on: ubuntu-latest
+    runs-on: self-hosted
     steps:
       - uses: actions/checkout@v7
 
@@ -62,7 +62,7 @@ jobs:
         run: bash scripts/fetch-plugin.sh --check
 
   docker-build:
-    runs-on: ubuntu-latest
+    runs-on: self-hosted
     steps:
       - uses: actions/checkout@v7
 
@@ -73,7 +73,7 @@ jobs:
   # End-to-end: the server behind nginx with TLS, a real aiflow node from the pinned plugin tag (see README).
   # On failure the driver prints `docker compose logs` of all services itself and always runs `down -v`.
   e2e:
-    runs-on: ubuntu-latest
+    runs-on: self-hosted
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7

@@ -110,8 +110,10 @@ python3 e2e/run.py
 
 It builds the images, runs every step with a deadline (a failure names the step), prints `docker compose logs` of all
 services on failure and always ends with `docker compose down -v`. A run takes a few minutes. `E2E_PORT` changes the
-host port of nginx (default `8443`, bound to `127.0.0.1`); `E2E_KEEP=1` leaves the containers running for a look
-around (then `docker compose -p aiflow-e2e down -v`).
+host port of nginx (default `8443`, bound to `127.0.0.1`; in GitHub Actions a free port); `E2E_KEEP=1` leaves the
+containers running for a look around (then `docker compose -p aiflow-e2e down -v`). The test network takes a `/24` of
+`10.213.0.0/16` that no Docker network on the host uses, and in GitHub Actions the compose project is named after the
+run: CI runs on a shared self-hosted runner host, where parallel runs must not collide.
 
 Bump the plugin tag: `scripts/fetch-plugin.sh <tag>`, commit `vendor/aiflow-plugin/`. That one tag is the protocol
 contract, the panel and the node of the end-to-end test; the test reads the commit from `VERSION`.

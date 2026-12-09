@@ -90,7 +90,16 @@ public sealed class AiflowFactory : WebApplicationFactory<Program>
     protected override void Dispose(bool disposing)
     {
         base.Dispose(disposing);
-        Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+        // Only the pool of this factory's database: ClearAllPools would also reclaim the connections of the
+        // factories of tests that run in parallel and fail them with "SQLite Error 5 ... active statements".
+        var connectionString = _overrides.TryGetValue("ConnectionStrings:Aiflow", out var configured)
+            ? configured
+            : $"Data Source={Path.Combine(Path.GetFullPath(DataDir), "aiflow.db")}";
+        using (var connection = new Microsoft.Data.Sqlite.SqliteConnection(connectionString))
+        {
+            Microsoft.Data.Sqlite.SqliteConnection.ClearPool(connection);
+        }
+
         if (Directory.Exists(DataDir))
         {
             Directory.Delete(DataDir, recursive: true);
