@@ -6,7 +6,7 @@ import datetime as dt
 import math
 
 from aiflow_core import (
-    DENIED_RE, PAUSE_NAMES,
+    DENIED_RE, GOAL_STATES, PAUSE_NAMES,
     FINISHED, HUMAN_CODES, HUMAN_CODE_WORDS, MODEL_FIELDS, PATH_ASK_RE, PAUSE_LIFTS, STAGE_LABEL, STATION, TALK_KINDS,
     TERMINAL, amendment_numbers, blocking_pauses, kept_pauses, L, lang, queue_pauses, unplanned_amendments,
     VERSION, age_minutes, ci_text, is_interactive, iso, now, owner_alive, parse_iso, read_json, short_reason, visited_stations,
@@ -18,7 +18,7 @@ from aiflow_usage import (
     CYCLE_ROLES, add_usage, coordinator_sessions, coordinator_state, done_note, message_usage, price_table, priced,
     reviewer_runs, session_messages, task_cycles, task_steps, task_tokens, task_usage, usage_cost,
 )
-from aiflow_prompts import waiting_deps
+from aiflow_prompts import goal_rounds, waiting_deps
 
 
 def limit_text(q: dict) -> str:
@@ -81,6 +81,26 @@ def review_activity(store: "Store", t: dict, session_state: str | None, max_roun
 
 
 # ---------------------------------------------------------------- status / state for UI
+
+def goal_view(t: dict, tasks: list[dict], cfg: dict) -> dict:
+    """Цель в панели: круг, сколько кругов, задачи текущего круга и что с ними."""
+    n = int(t.get("goal_round") or 0)
+    mine = [c for c in tasks if c.get("goal") == t["id"]]
+    now_ = [c for c in mine if int(c.get("goal_round") or 0) == n]
+    done = sum(1 for c in mine if c.get("state") in ("merged", "done"))
+    top = goal_rounds(t, cfg)
+    if t.get("state") == "goal_waiting":
+        left = [c["id"] for c in now_ if c.get("state") not in TERMINAL]
+        text = L(f"круг {n} из {top}: идут {', '.join(left) or '—'}", f"round {n} of {top}: running {', '.join(left) or '-'}")
+    elif t.get("state") == "goal_working":
+        text = (L(f"круг {n} закончен — сессия цели решает, что дальше", f"round {n} finished: the goal session decides what is next")
+                if n else L("сессия цели изучает проект и ставит первый круг", "the goal session studies the project and queues the first round"))
+    else:
+        text = ""
+    return {"round": n, "max": top, "tasks": len(mine), "finished": done, "text": text,
+            "log": [{"round": x.get("round"), "summary": x.get("summary"), "tasks": x.get("tasks") or []}
+                    for x in (t.get("goal_log") or [])][-20:]}
+
 
 def board_position(t: dict, has_pr: bool) -> tuple[int | None, list[int]]:
     """Где задача на доске и какие шаги она пропустила. → (шаг, пропущенные шаги).
@@ -381,6 +401,7 @@ def build_state(store: Store, sessions: dict[str, dict] | None = None, repo_url:
                     what = cur.get("waiting") or L("вопрос", "question")
                     needs = L(f"сессия ждёт ответа ({what})", f"the session is waiting for your answer ({what})")
         doing_self = st == "planning" and t.get("route") == "self"
+        goal = goal_view(t, tasks, cfg) if t.get("kind") == "goal" else None
         stage, skipped = board_position(t, bool(pr))
         out.append({
             "id": t["id"], "title": t.get("title", ""), "state": st,
@@ -425,6 +446,7 @@ def build_state(store: Store, sessions: dict[str, dict] | None = None, repo_url:
             "reviewer_session": (reviewer_session(store, t["id"]) or {}).get("session"),
             "depends_on": t.get("depends_on") or [], "state_at": t.get("state_at"),
             "split_of": t.get("split_of"), "split_into": t.get("split_into") or [],
+            "goal": t.get("goal"), "goal_round": t.get("goal_round") if t.get("goal") else None, "goal_info": goal,
             "created_at": t.get("created_at"), "updated_at": task_updated_at(t),
             "launching": bool(t.get("launching")), "review_lock": t["id"] in (q.get("review_locks") or []),
             "amendments": len(t.get("amendments") or []),
@@ -437,6 +459,8 @@ def build_state(store: Store, sessions: dict[str, dict] | None = None, repo_url:
                                or (st == "needs_human" and PATH_ASK_RE.search(str(t.get("human_reason") or ""))
                                    and not DENIED_RE.search(str(t.get("human_reason") or "")))),
         })
+        if goal and not out[-1]["activity"] and st in GOAL_STATES:
+            out[-1]["activity"] = goal["text"]
         # Задача ждёт пользователя, а в её строке на доске пусто: точка стоит на шаге, и задача выглядит зависшей
         # (так план с вопросами планировщика полчаса ждал ответа). Блок «Ждут вас» вверху страницы это говорит,
         # но смотрят и на саму строку.

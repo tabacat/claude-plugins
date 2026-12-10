@@ -42,7 +42,7 @@ class Task(TypedDict, total=False):
     title: str
     text: str                            # текст задачи от пользователя
     user_message: str                    # сообщения пользователя дословно, если координатор пересказал их в text
-    kind: str                            # task | discuss | ask | session
+    kind: str                            # task | discuss | ask | session | goal
     interactive: bool                    # исполнитель работает вместе с пользователем в своей сессии (kind session — всегда)
     items: int                           # сколько независимых мелких пунктов в задаче
     depends_on: list[str]                # после чьего мержа стартует: "<id>" или "<проект>/<id>"
@@ -55,6 +55,13 @@ class Task(TypedDict, total=False):
     created_at: str
     split_of: str                        # id исходной задачи, если это часть разбиения на несколько PR
     split_into: list[str]                # части, на которые разбили эту задачу (она сама — первая)
+    goal: str                            # задача цели: id цели (kind: goal), её план одобряет очередь
+    goal_round: int                      # у задачи цели — её круг; у самой цели — последний поставленный круг
+    goal_max_rounds: int                 # у цели: своё число кругов вместо настройки goal_max_rounds
+    goal_extra_rounds: int               # у цели: круги, выданные «Повторить» после исчерпания
+    goal_log: list[dict]                 # у цели: круги — round, at, summary, tasks
+    goal_question_wakes: int             # сколько раз очередь будила планировщика задачи цели решить вопросы плана самому
+    goal_questions_left: bool            # вопросы плана задачи цели остались и после этого: ждёт человека
 
     # -- где задача сейчас
     state: str                           # стадия: aiflow_core.STATION и SIDE_STATES

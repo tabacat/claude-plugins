@@ -472,6 +472,9 @@ def forget_user_prompts(root: Path) -> None:
 def cmd_enqueue(args, root: Path) -> int:
     home_root, project, then = root, getattr(args, "project", None), getattr(args, "then", None)
     split_of = getattr(args, "split_of", None)
+    goal_id = getattr(args, "goal", None)
+    if goal_id and (project and project != root.name or split_of):
+        raise AiflowError("--goal: the tasks of a goal are queued in its own project, without --project and --split-of")
     if split_of and project and project != root.name:
         raise AiflowError("--split-of: the parts stay in the project of the task that is split, do not give --project")
     if project and project != root.name:
@@ -500,7 +503,7 @@ def cmd_enqueue(args, root: Path) -> int:
     ids = [t["id"] for t in tasks]
     if len(ids) != len(set(ids)):
         raise AiflowError(L("в пачке повторяются id задач", "task ids repeat in the batch"))
-    if len(tasks) > 1 and not getattr(args, "separate", False) and not split_of:
+    if len(tasks) > 1 and not getattr(args, "separate", False) and not split_of and not goal_id:
         # Сессия координатора живёт днями и ставит задачи по памяти о старых правилах: правило «одно
         # сообщение — одна задача» держит сама команда, а не только текст инструкции.
         raise AiflowError(
@@ -509,7 +512,7 @@ def cmd_enqueue(args, root: Path) -> int:
             f"The current rules: {PLUGIN_ROOT / 'skills' / 'intake' / 'SKILL.md'} (step 3) - read them again, "
             "they change with plugin updates. Repeat with --separate only if the user asked for separate tasks, "
             "or each task is a feature of its own, or the tasks depend on each other (depends_on).")
-    if len(tasks) == 1 and not split_of:
+    if len(tasks) == 1 and not split_of and not goal_id:
         # Координатор пересказывает сообщение в text и может выбросить из него главное: слова пользователя
         # идут к задаче целиком. При разбивке на несколько задач — нет: каждой досталась бы чужая часть.
         said = user_message(home_root, tasks[0]["text"])
@@ -524,12 +527,23 @@ def cmd_enqueue(args, root: Path) -> int:
     try:
         existing = {t["id"]: t for t in store.tasks()}
         parent = existing.get(split_of) if split_of else None
+        if goal_id:
+            goal = existing.get(goal_id)
+            if not goal or goal.get("kind") != "goal" or goal.get("state") in TERMINAL:
+                raise AiflowError(f"--goal: no goal {goal_id} in work, nothing is queued")
+            # задачи, поставленные, пока сессия цели решает круг, — следующий круг; поставленные позже (после
+            # дополнения пользователя) — текущий
+            n = int(goal.get("goal_round") or 0) + (0 if goal.get("state") == "goal_waiting" else 1)
+            for t in tasks:
+                if t["kind"] not in ("task",):
+                    raise AiflowError(f"--goal: {t['id']} is kind {t['kind']}; the tasks of a goal are ordinary tasks")
+                t["goal"], t["goal_round"] = goal_id, n
         if split_of:
             if not parent or parent.get("state") in TERMINAL:
                 raise AiflowError(f"--split-of: no task {split_of} in work, nothing is queued")
             for t in tasks:  # часть — та же задача пользователя: дизайн и выбор моделей переходят к ней
                 t["split_of"] = split_of
-                for f in ("ui",) + MODEL_FIELDS:
+                for f in ("ui", "goal", "goal_round") + MODEL_FIELDS:
                     if not t.get(f) and parent.get(f):
                         t[f] = parent[f]
         fixer = next((x["id"] for x in existing.values() if x.get("base_fix") and x.get("state") not in TERMINAL), None)
@@ -585,7 +599,7 @@ def cmd_enqueue(args, root: Path) -> int:
                                              "the other parts: ") + ", ".join(ids))
     finally:
         lock.release()
-    if not split_of:
+    if not split_of and not goal_id:
         forget_user_prompts(home_root)
     print(L(f"В очереди{' проекта ' + project if project else ''}: {len(tasks)} — ",
             f"Queued{' in the project ' + project if project else ''}: {len(tasks)}: ") + ", ".join(ids))
@@ -1724,6 +1738,9 @@ def main(argv: list[str] | None = None) -> int:
     e.add_argument("--then", metavar="ID", help=L("задача этого проекта, которая подождёт поставленные", "a task of this project that waits for the queued ones"))
     e.add_argument("--split-of", metavar="ID", dest="split_of",
                    help=L("поставленные задачи — остальные части задачи ID, которую пользователь решил разбить", "the queued tasks are the other parts of the task ID that the user decided to split"))
+    e.add_argument("--goal", metavar="ID",
+                   help=L("задачи цели ID (их ставит сессия цели): круг цели, планы одобряет очередь",
+                          "tasks of the goal ID (its session queues them): a round of the goal, the queue approves the plans"))
     e.add_argument("--title", help=L("с --split-of: новое название задачи ID — того, что осталось в ней как первая часть", "with --split-of: the new title of the task ID, for what stays in it as the first part"))
     af = sub.add_parser("after", help=L("поставить задачу после другой: id или проект/id", "make a task wait for another: id or project/id"))
     af.add_argument("id")
@@ -1733,7 +1750,7 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument("id")
     r.add_argument("--role", required=True, choices=["planner", "worker"])
     r.add_argument("--status", required=True,
-                   choices=["plan_ready", "delegate", "self_execute", "started", "answered", "session", "ready_for_review", "done", "approved", "limit_reached", "error", "blocked"])
+                   choices=["plan_ready", "delegate", "self_execute", "started", "answered", "session", "round", "ready_for_review", "done", "approved", "limit_reached", "error", "blocked"])
     r.add_argument("--pr", type=int)
     r.add_argument("--complexity", choices=["trivial", "simple", "complex"],
                    help=L("оценка реализации (планировщик): trivial — только с delegate", "implementation estimate (planner): trivial only with delegate"))

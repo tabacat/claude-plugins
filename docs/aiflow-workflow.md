@@ -91,7 +91,7 @@ stateDiagram-v2
     done --> [*]
 ```
 
-Side states: `discussing` (a `kind: discuss` task), `answered` (a `kind: ask` task with an answer), `needs_human`, `cancelled`.
+Side states: `discussing` (a `kind: discuss` task), `answered` (a `kind: ask` task with an answer), `goal_working` and `goal_waiting` (a `kind: goal` task, section 12a), `needs_human`, `cancelled`.
 
 An interactive session (`kind: session`) goes from `new` straight to `in_progress`: the worker role, agent `aiflow:session`, no planner. It takes no `concurrency` slot, and a turn that ends without a report is normal there (the session waits for you; aiflow tells you once and does not nudge it). It leaves `in_progress` the way you choose in its chat: `ready_for_review` (usual review and merge) or `done`, also with an open PR. An ordinary task with `"interactive": true` behaves the same way after `approved`. A planner, question or discussion session that sees such work reports `--status session`: the task becomes `kind: session`, the planner stops, and the model named for it goes to the worker.
 
@@ -181,7 +181,7 @@ Only a human sets `allowed_protected_paths` (`aiflow allow-path` or the panel bu
 
 After a chat discussion, ask the planner to update the PR and report: until it reports, aiflow treats the plan as under discussion.
 
-**Plan approval** is yours only: label `plan-approved`, the panel button, a notification button, or `! aiflow approve <id>`. Permissions deny this command to agents. There is no auto-approval: simple tasks go without a plan, and a human always approves the plan of a complex one.
+**Plan approval** is yours: label `plan-approved`, the panel button, a notification button, or `! aiflow approve <id>`. Permissions deny this command to agents. The one exception is a task of a goal (section 12a, `goal_auto_approve`): the aiflow service itself approves its plan once it has no open questions; no agent can.
 
 ## 7. Worker and review
 
@@ -304,7 +304,7 @@ claude plugin install aiflow@aiflow-local
 7. Open `claude` in the repository interactively once and accept folder trust.
 8. `! aiflow doctor`.
 
-**Main settings in `.aiflow/config.json`** (defaults from `DEFAULT_CONFIG`): `concurrency` (2), `tick_seconds` (45), `base_branch`, `permission_mode` (`auto` — the Claude Code classifier approves safe actions, `deny` rules still apply; `acceptEdits` — ask for each command outside `allow`), `planner_model` / `planner_effort` (`opus` / `medium`), `worker_model` / `worker_effort` (map by level or one string), `worker_opus_effort` (`medium`), `reviewer_model`, `review_identity` (`self`), `plan_check` (`advisory`; `off`), `plan_check_rounds` (1), `plan_check_wait_minutes` (20), `max_rounds` (5), `retry_rounds` (2), `nit_rounds` (1), `reviewer_session` (`continue`; `fresh`), `reviewer_idle_minutes` (5), `reviewer_timeout_minutes` (45), `auto_review` (`true`), `review_during_ci` (`true`), `review_concurrency` (2), `review_shared_files` (`together`; `in_turn`), `max_ci_fixes` (5), `merge_wait_minutes` (60), `require_ci` (`auto`), `ci_appear_minutes` (10), `ci_timeout_minutes` (45), `auto_resume` (1), `background_idle_minutes` (30), `notify` (`answers`), `desktop_notify` (`true`), `rate_limit_pause_minutes` (30), `watch_integration` (`true`), `base_fix` (`auto`; `off`), `base_fix_reruns` (1), `worktree_keep_hours` (1), `session_keep_days` (14), `worktree_setup` (`[]`), `protected_paths`. Global settings in `~/.aiflow/config.json`: `ui_port` (8765), `lang`, `prices`, `tray`.
+**Main settings in `.aiflow/config.json`** (defaults from `DEFAULT_CONFIG`): `concurrency` (2), `tick_seconds` (45), `base_branch`, `permission_mode` (`auto` — the Claude Code classifier approves safe actions, `deny` rules still apply; `acceptEdits` — ask for each command outside `allow`), `planner_model` / `planner_effort` (`opus` / `medium`), `worker_model` / `worker_effort` (map by level or one string), `worker_opus_effort` (`medium`), `reviewer_model`, `review_identity` (`self`), `plan_check` (`advisory`; `off`), `plan_check_rounds` (1), `plan_check_wait_minutes` (20), `max_rounds` (5), `retry_rounds` (2), `nit_rounds` (1), `reviewer_session` (`continue`; `fresh`), `reviewer_idle_minutes` (5), `reviewer_timeout_minutes` (45), `auto_review` (`true`), `review_during_ci` (`true`), `review_concurrency` (2), `review_shared_files` (`together`; `in_turn`), `max_ci_fixes` (5), `merge_wait_minutes` (60), `require_ci` (`auto`), `ci_appear_minutes` (10), `ci_timeout_minutes` (45), `auto_resume` (1), `background_idle_minutes` (30), `notify` (`answers`), `desktop_notify` (`true`), `rate_limit_pause_minutes` (30), `watch_integration` (`true`), `base_fix` (`auto`; `off`), `base_fix_reruns` (1), `worktree_keep_hours` (1), `session_keep_days` (14), `goal_model` (`opus`), `goal_effort` (`high`), `goal_max_rounds` (10), `goal_auto_approve` (`true`), `worktree_setup` (`[]`), `protected_paths`. Global settings in `~/.aiflow/config.json`: `ui_port` (8765), `lang`, `prices`, `tray`.
 
 ## 12. Your work day to day
 
@@ -317,6 +317,17 @@ claude plugin install aiflow@aiflow-local
 7. On "needs human" the orchestrator and the panel explain the cause: fix the plan and retry, or settle the disagreement with the reviewer yourself.
 8. Check `master` after merges; findings become a new batch.
 9. After a reboot: with autostart nothing is needed; without it, `aiflow up` or `/aiflow:resume`. The monitor resumes interrupted sessions itself.
+
+## 12a. Goals: work towards a result unattended
+
+A goal (`kind: goal`) is a result to reach, not one change: "a notes app with sign-in and sync, go on until it works". You give it and leave, for example overnight. The orchestrator recognises such a message and queues one goal task (`goal_rounds` in the task sets its own number of rounds).
+
+1. **Goal session.** An Opus session (`goal_model`, `goal_effort`, agent `aiflow:planner`) starts without a `concurrency` slot. It studies the project, writes checkable acceptance criteria, and queues the first round: 1–5 ordinary tasks with `aiflow enqueue --goal <id>` (a new repository starts with the skeleton and CI). It reports `aiflow report <id> --role planner --status round` with its notes (`.aiflow/<id>/goal-notes.md`) and ends its turn; the goal is `goal_waiting`.
+2. **Round.** The tasks of the round go the usual way (planner, worker, review, merge), with two differences: their sessions are told that nobody answers questions until the morning, and **the queue approves their plans itself** (`goal_auto_approve`, default on). A plan with open questions is not approved: the planner is woken to decide them itself (the recommended option, recorded in "Options considered"); after two such wakes the task goes to "needs human". "Plan ready" events of these tasks give no system notification.
+3. **Round result.** When every task of the round is finished or needs a human, aiflow wakes the goal session with the result: each task, its PR, the reason of a stop, and its notes. It checks the base branch against the criteria and queues the next round (it may `aiflow cancel` a stuck task and queue a replacement), or reports `done` (the goal is reached: notification, final report in the task), or `blocked` (it needs you).
+4. **Limits.** At most `goal_max_rounds` (10) rounds; then the goal waits for you, and Retry gives as many again. An amendment to the goal reaches its session and changes its course. Cancelling the goal stops its session; tasks already queued keep running.
+
+The panel shows the goal on the board with its round ("round 2 of 10: running a, b"); its tasks carry the mark "goal <id> · round N". "Batch finished" comes once, when the goal ends.
 
 ## 13. Trial run on a test repository
 

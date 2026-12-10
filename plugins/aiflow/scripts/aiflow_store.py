@@ -420,11 +420,17 @@ def normalize_task(raw: dict) -> dict:
     fixes_base = {"base_fix": True} if raw.get("base_fix") is True and kind == "task" else {}
     # интерактивная сессия идёт сразу к исполнителю (без плана); interactive у обычной задачи — исполнитель после
     # реализации ждёт пользователя в своей сессии, а не уходит на ревью сам
+    goal = {}
+    if kind == "goal" and raw.get("goal_rounds") not in (None, ""):
+        try:  # своё число кругов у цели; без него — настройка goal_max_rounds
+            goal["goal_max_rounds"] = max(1, int(raw["goal_rounds"]))
+        except (TypeError, ValueError):
+            raise AiflowError(L(f"{tid}: goal_rounds должен быть числом кругов", f"{tid}: goal_rounds must be a number of rounds")) from None
     live = {"direct": True, "interactive": True} if kind == "session" else (
         {"interactive": True} if raw.get("interactive") is True and kind == "task" else {})
     return {
         "id": tid, "title": str(raw.get("title") or tid).strip(), "text": text, "complexity": cx, "kind": kind,
-        "items": items, **fixes_base, **live,
+        "items": items, **fixes_base, **live, **goal,
         "depends_on": [str(d) for d in raw.get("depends_on") or []],
         "ui": raw.get("ui") or None,
         **models,

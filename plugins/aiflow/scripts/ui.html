@@ -1175,6 +1175,16 @@ function renderWaiting() {
 const isClosed = t => t.state === "merged" || t.state === "done" || t.state === "cancelled";
 const isEnded = t => isClosed(t) || t.state === "answered";
 
+// цель (kind: goal) и её задачи: круг, сколько сделано; по наведению — что решала сессия цели в каждом круге
+function goalTag(t) {
+  if (t.goal_info) {
+    const g = t.goal_info;
+    const log = (g.log || []).map(x => `${T("круг", "round")} ${x.round}: ${x.summary || (x.tasks || []).join(", ")}`).join("\n");
+    return `<div class="dates goal" title="${esc(log)}">${T("цель", "goal")} · ${T("круг", "round")} ${g.round} ${T("из", "of")} ${g.max} · ${T("сделано задач", "tasks done")} ${g.finished}/${g.tasks}</div>`;
+  }
+  return t.goal ? `<div class="dates goal">${T("цель", "goal")} ${esc(t.goal)} · ${T("круг", "round")} ${t.goal_round || 1}</div>` : "";
+}
+
 function renderBoard(p) {
   const k = esc(p.key);
   let html = `<div class="head left">${T("Задача", "Task")}</div>` + STATIONS.map(n => `<div class="head">${n}</div>`).join("")
@@ -1200,7 +1210,7 @@ function renderBoard(p) {
     const dates = !upd ? ""
       : t.created_at ? `<div class="dates" title="${T("Создана", "Created")} ${esc(fullTime(t.created_at))}; ${T("обновлена", "updated")} ${esc(fullTime(upd))}">${T("создана", "created")} ${esc(time(t.created_at))} · ${T("обновлена", "updated")} ${esc(time(upd))}</div>`
       : `<div class="dates" title="${T("Обновлена", "Updated")} ${esc(fullTime(upd))}">${T("обновлена", "updated")} ${esc(time(upd))}</div>`;
-    const name = `<div class="id">${id}</div><div class="title" title="${esc(t.title)}">${esc(t.title)}</div>${dates}${phase}`;
+    const name = `<div class="id">${id}</div><div class="title" title="${esc(t.title)}">${esc(t.title)}</div>${goalTag(t)}${dates}${phase}`;
     const head = !SERVER && t.session && t.session.id
       ? `<button class="open" data-act="open_session" data-project="${k}" data-id="${id}" title="${T(`Открыть сессию ${esc(t.session.role || "")} в терминале`, `Open the ${esc(t.session.role || "")} session in a terminal`)}">${name}</button>`
       : name;

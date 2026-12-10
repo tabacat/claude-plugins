@@ -41,6 +41,17 @@ its own part.
      only when they agree. Tell the user that the discussion session is starting and that they
      can open it with the button «Открыть сессию» in the panel when it writes its first thoughts.
      Example: `{"id": "search-design", "title": "Discuss search", "kind": "discuss", "text": "…"}`.
+   - **Goal.** The user gives a result to reach, not one change, and wants aiflow to work towards it on
+     its own over many tasks ("make it so that …, go on until it works", "leave it for the night",
+     «сделай …, иди к этому сам», «оставлю на ночь», «пусть сам ставит задачи»). Create one task
+     with `"kind": "goal"` and the user's full text. Ask no questions and do not split it: a goal
+     session (Opus) studies the project, queues the tasks in rounds, checks the result after each
+     round and queues the next ones, until the goal is reached. The plans of its tasks are approved
+     automatically, so nobody has to be there. If the user named a number of rounds, put it into
+     `"goal_rounds"` (otherwise the project setting `goal_max_rounds`, 10). Tell the user that the
+     goal is started, that its progress is on the board (rounds and tasks with the mark «цель»), and
+     that a system notification comes when it is reached or needs them.
+     Example: `{"id": "notes-app", "title": "Notes app", "kind": "goal", "text": "…"}`.
    - **Question.** The user asks about the code and does not ask to do something ("where is …",
      "how does … work", "why …"). Create a task with `"kind": "ask"`. A planner session answers,
      and the answer comes as an event. There is no plan until the user asks for a change.

@@ -112,6 +112,18 @@ To call `aiflow` from a normal terminal, add the plugin's `bin` folder to PATH (
 6. Approved PRs with green CI are squash-merged into `master` by themselves. Check `master` after the
    merges; send what you find as a new batch through `/aiflow:intake`, or `git revert`.
 
+### Goals: leave it for the night
+
+Tell the orchestrator a result instead of a change ("a notes app with sign-in, go on until it works, I
+leave it for the night"). It queues a task with `kind: goal`. A goal session (Opus) studies the project,
+writes the acceptance criteria and queues a round of ordinary tasks (`aiflow enqueue --goal <id>`).
+aiflow plans, implements, reviews and merges them, and **approves their plans itself**
+(`goal_auto_approve`): a plan with open questions goes back to its planner to decide them. When the
+round is finished, the goal session checks the base branch against the criteria and queues the next
+round, until it reports the goal as reached (a notification with the final report) or needs you. At
+most `goal_max_rounds` (10) rounds; Retry gives more. Details: section 12a of
+[the workflow](../../docs/aiflow-workflow.md).
+
 ### Interactive sessions
 
 Some work is easier together: UI edits you dictate while you watch the page, a bug you look at with

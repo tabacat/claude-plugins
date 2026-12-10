@@ -96,7 +96,7 @@ class LDict(dict):
 
 STAGES =["new", "planning", "plan_review", "in_progress", "ready", "in_review", "merged", "done"]
 # шаг доски для каждого состояния задачи; done — последний шаг «Готово»: на нём стоит всякая законченная задача
-STATION = {"new": 0, "planning": 1, "plan_check": 1, "discussing": 1, "answered": 1, "plan_review": 2, "approved": 2,
+STATION = {"new": 0, "planning": 1, "plan_check": 1, "discussing": 1, "answered": 1, "goal_working": 1, "goal_waiting": 3, "plan_review": 2, "approved": 2,
            "in_progress": 3, "ready": 4, "in_review": 5, "merged": 6, "done": 7}
 HISTORY_KEEP = 60  # столько последних переходов хранит задача (защита от роста файла, если стадии зациклятся)
 
@@ -157,7 +157,10 @@ SIDE_STATES = ["needs_human", "cancelled", "discussing", "answered", "approved"]
 TALK_KINDS = ("discuss", "ask")  # разговор в сессии планировщика: PR только по договорённости
 # kind: session — интерактивная сессия: исполнитель (агент aiflow:session) сразу, без планировщика; сценарий — текст
 # задачи, ведёт его пользователь в чате сессии
-KINDS = ("task",) + TALK_KINDS + ("session",)
+# kind: goal — цель: своя сессия (планировщик) кругами ставит задачи, пока не достигнет результата; планы задач
+# цели одобряет очередь (goal_auto_approve), человек смотрит итог
+GOAL_STATES = {"goal_working", "goal_waiting"}
+KINDS = ("task",) + TALK_KINDS + ("session", "goal")
 IMPLEMENTING = {"planning", "in_progress"}
 TERMINAL = {"merged", "done", "cancelled"}
 FINISHED = {"merged", "done"}  # задача выполнена: зависимые могут стартовать
@@ -256,6 +259,11 @@ WHAT_TO_DO = LDict({
              "«Повторить» не нужен.",
              "The session asks for your decision. Open session and answer it in the chat: the task continues on its "
              "own, no need to press Retry."),
+    "goal_rounds": ("Посмотрите итог цели: смерженные задачи и заметки её сессии («Открыть сессию»). «Повторить» даст "
+                    "ещё кругов; дополнение к цели скажет её сессии, куда двигаться; «Снять» закончит цель.",
+                    "Look at the result of the goal: the merged tasks and the notes of its session (Open session). "
+                    "Retry gives more rounds; an addition to the goal tells its session where to go; Cancel ends the "
+                    "goal."),
     "merge": ("Смержите PR сами либо проверьте автомерж и требования защиты ветки. После мержа задача закроется сама.",
               "Merge the PR yourself, or check auto-merge and the branch protection rules. Once merged, the task "
               "closes on its own."),
@@ -307,6 +315,7 @@ HUMAN_CODES = LDict({
     "merge": ("одобренный PR не мержится", "approved PR does not merge"),
     "report": ("отчёт сессии не принят", "session report rejected"),
     "deps": ("сломана зависимость", "dependency broken"),
+    "goal_rounds": ("цель прошла все круги", "goal used all its rounds"),
     "label": ("метка needs-human на PR", "needs-human label on the PR"),
     "closed": ("PR закрыт", "PR closed"),
     "other": ("прочее", "other"),
@@ -619,6 +628,11 @@ DEFAULT_CONFIG = {
     "coordinator_model": "sonnet",
     "coordinator_effort": "",  # пусто — как решит Claude Code
     "answered_ttl_hours": 24,  # вопрос с ответом без продолжения закрывается сам
+    # цель (kind: goal): её сессия кругами ставит задачи; планы задач цели очередь одобряет сама
+    "goal_model": "opus",
+    "goal_effort": "high",
+    "goal_max_rounds": 10,  # столько кругов, потом цель ждёт человека («Повторить» даёт ещё столько же)
+    "goal_auto_approve": True,
     # Команда dev-сервера проекта для aiflow serve без команды; {port} заменяется свободным портом. Например
     # "npm run dev -- --port {port} --strictPort". Пусто — команду называет сессия
     "dev_server": "",
@@ -729,7 +743,7 @@ DEFAULT_CONFIG = {
 
 
 # события, которые ждут пользователя: системные уведомления и строки монитора при notify: important
-NOTIFY_KINDS = {"answered", "plan_ready", "plan_updated", "needs_input", "needs_human", "merged", "done", "amend_lost", "paused", "unpaused", "error", "batch_done", "cancelled", "plan_questions"}
+NOTIFY_KINDS = {"goal_done", "answered", "plan_ready", "plan_updated", "needs_input", "needs_human", "merged", "done", "amend_lost", "paused", "unpaused", "error", "batch_done", "cancelled", "plan_questions"}
 # Снятие задачи при notify: important будит оркестратора (чтобы закрыть его вопрос по ней), но без системного уведомления.
 NO_TOAST_KINDS = {"cancelled"}
 # Уведомление со звуком — только когда от вас ждут решения или ответа: одобрить план, ответить на вопрос,
@@ -1217,6 +1231,8 @@ def repo_root(start: Path | None = None) -> Path:
 
 STAGE_LABEL = LDict({
     "new": ("в очереди", "queued"), "discussing": ("обсуждение идеи", "discussing the idea"),
+    "goal_working": ("цель: решает, что дальше", "goal: deciding what is next"),
+    "goal_waiting": ("цель: идёт круг задач", "goal: a round of tasks runs"),
     "answered": ("ответ дан", "answered"), "planning": ("планирование", "planning"),
     "plan_check": ("ревью плана", "plan review"), "plan_review": ("обсуждение плана", "discussing the plan"),
     "approved": ("ждёт исполнителя", "waiting for a worker"), "in_progress": ("реализация", "in progress"),

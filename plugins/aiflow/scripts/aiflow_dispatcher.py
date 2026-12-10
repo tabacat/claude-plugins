@@ -16,7 +16,7 @@ from aiflow_core import (
     apply_allowed_paths,
     AMEND_MARKER, AiflowError, ENTRY, FINISHED, HISTORY_KEEP, HUMAN_CODES, HUMAN_MARKER, IMPLEMENTING, L, LIMIT_HITS_MAX,
     DENIED_RE, LIMIT_LOG_TAIL, LIMIT_RE, MANUAL_PAUSES, MARKERS, PATH_ASK_RE, PAUSE_LIFTS, requested_paths, REVIEW_ACTIONS, STAGE_LABEL, STATION,
-    TALK_KINDS, amendment_numbers, approve_plan, blocking_pauses, kept_pause_text, kept_pauses, plan_questions, queue_pauses,
+    GOAL_STATES, TALK_KINDS, amendment_numbers, approve_plan, blocking_pauses, kept_pause_text, kept_pauses, plan_questions, queue_pauses,
     unplanned_amendments,
     TERMINAL, WHAT_TO_DO, WORKER_STAGES, after, age_minutes, ci_summary, context_choice, inbox_dirs, is_direct,
     holds_no_slot, is_human_comment, is_interactive, iso, now, owner_alive, parse_iso, pid_alive, planner_choice, read_json, run, short_reason,
@@ -33,7 +33,7 @@ from aiflow_prompts import (
     RESUME_FINISH, STAGE_ROLE, amend_prompt, ask_prompt, ci_fix_prompt, dep_task, direct_prompt, discuss_prompt,
     launch_amendments, mark_delivered, merge_workflows, plan_check_prompt, planner_prompt, resume_prompt,
     review_prompt, review_result_prompt, revise_prompt, session_prompt, split_dep, worker_prompt, explorer_mode,
-    guard_mode, test_command,
+    guard_mode, test_command, goal_prompt, goal_round_prompt, goal_rounds,
 )
 
 
@@ -153,7 +153,16 @@ class Dispatcher:
         self.tasks: list[dict] = []
 
     # -- helpers
+    # события плана, которые зовут человека одобрять: у задачи цели план одобряет очередь, и ночью они только будили бы
+    PLAN_CALLS = {"plan_ready", "plan_updated", "plan_questions", "approve_hold", "plan_wait"}
+
+    def auto_approves(self, t: dict) -> bool:
+        """План этой задачи одобряет очередь: задача цели при goal_auto_approve."""
+        return bool(t.get("goal")) and bool(self.cfg.get("goal_auto_approve", True))
+
     def emit(self, t: dict | None, kind: str, text: str, key: str | None = None) -> None:
+        if t is not None and kind in self.PLAN_CALLS and self.auto_approves(t):
+            kind = "goal_plan"  # в ленте событий есть, системного уведомления нет
         if t is not None and key:
             sent = t.setdefault("notified", [])
             if key in sent:
@@ -1343,6 +1352,90 @@ class Dispatcher:
             self.lost(t, "planner", "discussing", L("сессия пропала", "session gone"),
                       L("сессия обсуждения пропала из claude agents", "the discussion session is gone from claude agents"))
 
+    # -- цель (kind: goal): её сессия кругами ставит задачи, пока не достигнет результата
+    def goal_children(self, t: dict, round_no: int | None = None) -> list[dict]:
+        return [c for c in self.tasks if c.get("goal") == t["id"]
+                and (round_no is None or int(c.get("goal_round") or 0) == round_no)]
+
+    def goal_report(self, t: dict, rep: dict) -> None:
+        """Отчёт сессии цели: круг поставлен, цель достигнута или нужен человек."""
+        st = rep.get("status")
+        notes = (rep.get("details") or "").strip()
+        if notes:
+            path = self.store.runs / t["id"] / "goal-notes.md"
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(notes + "\n", encoding="utf-8")
+        summary = rep.get("summary") or ""
+        if st == "round":
+            n = int(t.get("goal_round") or 0) + (0 if t.get("state") == "goal_waiting" else 1)
+            queued = [c for c in self.goal_children(t, n) if c.get("state") not in TERMINAL]
+            if not queued:
+                # отчитался кругом, а задач нет: напомнить один раз, потом — к человеку
+                return self.nudge(t, "planner", "goal_working",
+                                  L("сессия цели отчиталась о круге, но не поставила задач",
+                                    "the goal session reported a round but queued no tasks"))
+            t["goal_round"] = n
+            t.setdefault("goal_log", []).append({"round": n, "at": iso(), "summary": summary,
+                                                 "tasks": [c["id"] for c in queued]})
+            t.pop("nudged", None)
+            self.set_state(t, "goal_waiting", L(f"круг {n}", f"round {n}"))
+            self.emit(t, "goal_round", L(f"{t['id']}: круг {n} — {', '.join(c['id'] for c in queued)}",
+                                         f"{t['id']}: round {n}: {', '.join(c['id'] for c in queued)}")
+                      + (f". {summary}" if summary else ""), key=f"goal_round:{rep['rid']}")
+            return
+        if st == "done":
+            t["answer"] = {"summary": summary, "details": notes, "at": iso()}
+            self.set_state(t, "done", summary or L("цель достигнута", "goal reached"))
+            self.emit(t, "goal_done", L(f"{t['id']}: цель достигнута — {summary or 'итог в сессии цели'}",
+                                        f"{t['id']}: goal reached: {summary or 'the result is in the goal session'}"),
+                      key="goal_done")
+            return
+        if st in ("error", "blocked"):
+            return self.to_human(t, summary or L("сессия цели не может продолжать без вас",
+                                                 "the goal session cannot go on without you"), "asks")
+
+    def adv_goal_working(self, t: dict) -> None:
+        """Сессия цели решает круг: ждём её отчёт; остановилась или замолчала — как у планировщика."""
+        rep = self.new_report(t, "planner")
+        if rep:
+            return self.goal_report(t, rep)
+        e = self.cur(t, "planner")
+        st = self.sstate(e)
+        if st in ("failed", "stopped"):
+            if not self.check_limit(e, t):
+                self.lost(t, "planner", "goal_working", L(f"сессия {st}", f"session {st}"),
+                          L("сессия цели остановилась", "the goal session stopped"))
+        elif st == "done" and age_minutes((self.sess(e) or {}).get("updatedAt") or t.get("state_at")) > 2:
+            self.nudge(t, "planner", "goal_working", L("сессия цели закончила ход без aiflow report",
+                                                       "the goal session ended its turn without aiflow report"))
+        elif st == "blocked":
+            self.blocked(t, "planner", e)
+        elif e and st is None and age_minutes(e.get("resumed_at") or e.get("started_at")) > 10:
+            self.lost(t, "planner", "goal_working", L("сессия пропала", "session gone"),
+                      L("сессия цели пропала из claude agents", "the goal session is gone from claude agents"))
+
+    def adv_goal_waiting(self, t: dict) -> None:
+        """Идёт круг задач цели. Когда все его задачи закончены (или ждут человека), будим сессию цели с итогом."""
+        rep = self.new_report(t, "planner")
+        if rep:  # сессию будили дополнением пользователя, и она что-то решила
+            return self.goal_report(t, rep)
+        n = int(t.get("goal_round") or 0)
+        children = self.goal_children(t, n)
+        if any(c.get("state") not in TERMINAL and c.get("state") != "needs_human" for c in children):
+            return
+        if self.sstate(self.cur(t, "planner")) == "working":
+            return  # сессия ещё работает (дополнение пользователя): итог круга подождёт конца её хода
+        if n >= goal_rounds(t, self.cfg):
+            return self.to_human(t, L(f"цель прошла все {n} кругов и не отчиталась о результате. «Повторить» даст ещё "
+                                      f"{goal_rounds({}, self.cfg)}",
+                                      f"the goal went through all {n} rounds and did not report a result. "
+                                      f"Retry gives {goal_rounds({}, self.cfg)} more"), "goal_rounds")
+        t.pop("nudged", None)
+        t.pop("auto_resumed", None)
+        if self.wake(t, "planner", goal_round_prompt(self.store, t, self.cfg, children), why="goal_round"):
+            self.set_state(t, "goal_working", L(f"круг {n} закончен", f"round {n} finished"))
+            t["state_at"] = iso()
+
     def adv_answered(self, t: dict) -> None:
         """Ответ дан. Пользователь может продолжить в сессии (тогда она отчитается план или новый ответ)
         или промолчать — тогда вопрос закрывается без плана."""
@@ -1662,6 +1755,8 @@ class Dispatcher:
             t["plan_at"] = last.get("at") if last.get("role") == "planner" and last.get("status") == "plan_ready" \
                 else t.get("state_at") or iso()
         waits = unplanned_amendments(t)
+        if not approved and self.auto_approves(t) and not is_direct(t) and not waits:
+            approved = self.goal_approve(t, qs)
         if approved and (qs or waits) and not is_direct(t):
             # В плане открытые вопросы к пользователю, или в нём ещё нет его дополнения. Принять одобрение —
             # значит дать планировщику решить самому либо отдать исполнителю план, который сейчас изменится:
@@ -1744,6 +1839,45 @@ class Dispatcher:
             if self.wake(t, "planner", revise_prompt(t, fresh), why="plan_comments"):
                 t["plan_seen_at"] = max(c["createdAt"] for c in fresh)
                 t["revising"] = True
+
+    GOAL_QUESTION_WAKES = 2  # столько раз будим планировщика задачи цели решить вопросы самому, потом — человек
+
+    def goal_approve(self, t: dict, qs: list[str]) -> bool:
+        """План задачи цели: человека нет, одобряет очередь. Вопросы в плане — планировщик решает их сам.
+        → True, если план одобрен сейчас."""
+        e = self.cur(t, "planner")
+        if self.sstate(e) == "working" or t.get("revising"):
+            return False  # планировщик дорабатывает план: одобрять будем то, что он отчитает
+        if qs:
+            wakes = int(t.get("goal_question_wakes") or 0)
+            if wakes >= self.GOAL_QUESTION_WAKES:
+                if not t.get("goal_questions_left"):
+                    t["goal_questions_left"] = True
+                    self.to_human(t, L(f"планировщик задачи цели оставил в плане вопросы ({len(qs)}), хотя решить их "
+                                       "должен был сам", f"the planner of a goal task left questions in the plan "
+                                       f"({len(qs)}) though it had to decide them itself"), "asks")
+                return False
+            text = (f"Nobody will answer the Open questions of the plan of task {t['id']}: it is a step of the goal "
+                    f"{t['goal']}, which runs unattended, and aiflow approves its plan by itself. Decide each question "
+                    "yourself: take the option you recommend, record the decision and its reason in \"Options "
+                    "considered\", and leave the section \"Open questions\" empty. Update the PR description "
+                    f"(gh pr edit {t['pr']} --body-file <file>), then run aiflow report {t['id']} --role planner "
+                    f"--status plan_ready --pr {t['pr']} and end your turn. The questions:\n"
+                    + "\n".join(f"{i}. {q}" for i, q in enumerate(qs, 1)))
+            if self.wake(t, "planner", text, why="goal_questions"):
+                t["goal_question_wakes"] = wakes + 1
+                t["revising"] = True
+            return False
+        try:
+            approve_plan(self.store, t["id"], self.gh)
+        except AiflowError as ex:
+            self.store.log(t["id"], {"goal_approve_failed": str(ex)[:300]})
+            return False
+        t["plan_approved"] = True
+        self.emit(t, "goal_plan", L(f"{t['id']}: план одобрен очередью (задача цели {t['goal']}) — PR #{t['pr']}",
+                                    f"{t['id']}: plan approved by the queue (a task of the goal {t['goal']}): PR #{t['pr']}"),
+                  key=f"goal_approved:{t['pr']}")
+        return True
 
     def adv_approved(self, t: dict) -> None:
         """Ждёт слот исполнителя (запускает schedule). Пока ждёт, PR могли закрыть."""
@@ -2184,6 +2318,19 @@ class Dispatcher:
             return
         if prev in ("planning", "new", None) and self.wait_for_deps(t, L("повтор", "retry")):
             return  # будить планировщика рано: он снова скажет, что ждёт ту задачу
+        if t.get("kind") == "goal":
+            # цель: исчерпаны круги — ещё столько же; остановилась сессия — та же сессия, иначе итог круга заново
+            if t.get("goal_round") and int(t["goal_round"]) >= goal_rounds(t, self.cfg):
+                t["goal_extra_rounds"] = int(t.get("goal_extra_rounds") or 0) + goal_rounds({}, self.cfg)
+            if prev == "goal_working" and self.try_resume(t, "planner", prev, L(f"повтор после «{reason}»",
+                                                                                f'retry after "{reason}"'), auto=False):
+                self.set_state(t, prev, L("повтор: та же сессия", "retry: the same session"))
+            elif t.get("goal_round") or prev == "goal_waiting":
+                self.set_state(t, "goal_waiting", L("повтор: итог круга сессии цели", "retry: the round result to the goal session"))
+            else:
+                self.set_state(t, "new", L("повтор", "retry"))
+            self.emit(t, "retry", L(f"{t['id']}: цель продолжает", f"{t['id']}: the goal goes on"), key=f"retry:{iso()[:16]}")
+            return
         role = {"planning": "planner", "discussing": "planner", "in_progress": "worker"}.get(prev or "")
         if role and self.try_resume(t, role, prev, L(f"повтор после «{reason}»", f'retry after "{reason}"'), auto=False):
             self.set_state(t, prev, L("повтор: та же сессия", "retry: the same session"))
@@ -2269,11 +2416,21 @@ class Dispatcher:
         active = sum(1 for t in tasks if (t.get("state") in IMPLEMENTING or t.get("launching")) and not holds_no_slot(t)
                      and not t.get("hold"))  # задача на паузе слот не держит
         for t in tasks:
-            if active >= conc and t.get("kind") not in TALK_KINDS and not holds_no_slot(t):
+            if active >= conc and t.get("kind") not in TALK_KINDS + ("goal",) and not holds_no_slot(t):
                 continue
             if t.get("launching") or t.get("hold"):
                 continue
             st = t.get("state")
+            if st == "new" and self.deps_ok(t, by_id) and t.get("kind") == "goal":
+                # сессия цели думает между кругами и ждёт их задачи: слот concurrency не занимает
+                model, effort = planner_choice(self.cfg, t, (self.cfg.get("goal_model") or "opus",
+                                                             self.cfg.get("goal_effort") or None))
+                if self.launch(t, "planner", goal_prompt(self.store, t, self.cfg) + launch_amendments(t),
+                               model=model, effort=effort):
+                    mark_delivered(t, "launch")
+                    self.set_state(t, "goal_working")
+                self.store.save_task(t)
+                continue
             if st == "new" and self.deps_ok(t, by_id) and t.get("kind") in TALK_KINDS:
                 # разговор ждёт человека, а не модель: слот concurrency не занимает
                 ask = t.get("kind") == "ask"

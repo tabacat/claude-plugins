@@ -348,13 +348,110 @@ def user_message_note(t: dict) -> str:
     return USER_MESSAGE_RULE + "\n" if t.get("user_message") else ""
 
 
+def goal_note(store: Store, t: dict, cfg: dict, role: str) -> str:
+    """Задача цели: человека рядом нет (цель идёт ночью), план одобряет очередь. Вопрос к человеку остановил бы
+    всю цель до утра."""
+    if not t.get("goal"):
+        return ""
+    goal = store.task(t["goal"]) or {}
+    head = (f"This task is a step of the goal {t['goal']} ({goal.get('title') or ''}), round {t.get('goal_round') or 1}. "
+            "The goal runs unattended: nobody answers questions until the morning, so do not wait for a human. ")
+    if role == "planner":
+        auto = bool(cfg.get("goal_auto_approve", True))
+        return head + (
+            ("aiflow approves the plan by itself as soon as it has no Open questions: " if auto else "")
+            + "decide every question yourself — take the option you would recommend and record it in \"Options "
+            "considered\" — and leave \"Open questions\" empty. A task that is too large for one PR: split it "
+            "yourself (aiflow enqueue --split-of, as the plan rules say) without asking. If the task cannot be done "
+            "as written, do the closest useful part and say in the plan what is left: the goal session reads it.\n")
+    return head + ("Decide yourself where the plan is silent and record it in the section \"Decisions\" of the PR. "
+                   "Report blocked only for what no decision can solve (a missing secret or account).\n")
+
+
+def goal_prompt(store: Store, t: dict, cfg: dict) -> str:
+    """Задача kind: goal — сессия цели ведёт её кругами: ставит задачи, смотрит итог, ставит следующие."""
+    gid = t["id"]
+    rounds = goal_rounds(t, cfg)
+    return with_search_rule((
+        f"aiflow goal {gid}: {t.get('title', '')}\n"
+        + task_text(store, t) + user_message_note(t) +
+        f"Base branch: {cfg['base_branch']}.\n"
+        "You lead this goal to its result over several rounds, unattended: the user is away (for example overnight) "
+        "and looks at the result later. You do not write the code yourself: you decide the work, and aiflow plans, "
+        "implements, reviews and merges it. Plans of the goal's tasks are approved automatically. After each round "
+        "aiflow wakes you here with its result.\n"
+        "Each round:\n"
+        f"1. Look at the current state of the project: git fetch origin, then git switch --detach "
+        f"origin/{cfg['base_branch']} in your working directory (do not commit there). Read the code, the docs, "
+        "the CI state; run the build, the tests and the app when the state is not clear. In the first round also "
+        "write down the acceptance criteria of the goal: concrete and checkable (a command that passes, a screen "
+        "that works, a document that exists).\n"
+        "2. Decide the next tasks: what brings the goal closest now. One task is one PR of a reasonable size. "
+        "Usually 1-5 tasks per round; tasks that can go in parallel are independent, the others get depends_on. "
+        "A new or empty repository: the first round makes the skeleton (project layout, build, tests, a CI workflow "
+        "that runs them, README), so that the following rounds have CI to rely on. Each task text is a complete brief: "
+        "its planner sees only that text — what to do, why, the acceptance criteria, what not to touch.\n"
+        f"3. Queue them in one command: aiflow enqueue --goal {gid} with a JSON list of tasks on stdin (the fields as "
+        "in /aiflow:intake: id, title, text, depends_on; ids: lowercase Latin letters, digits, hyphens).\n"
+        f"4. Report and end your turn: aiflow report {gid} --role planner --status round --summary \"<round N: what "
+        "and why, one line>\" --details-file <your goal notes in $CLAUDE_JOB_DIR/tmp/: the criteria with their "
+        "status, what is done, what is next>. aiflow keeps these notes and gives them back to you each round.\n"
+        "When every criterion is met and you checked it on the base branch: aiflow report "
+        f"{gid} --role planner --status done --summary \"<the result, one line>\" --details-file <the final report: "
+        "what is done, how to run and check it, what is left or could be better>.\n"
+        "If the goal cannot go on without the user (a secret, an account, a paid service, a choice that changes the "
+        f"goal): aiflow report {gid} --role planner --status blocked --summary \"<what you need>\".\n"
+        f"Limits: at most {rounds} rounds. Do not create branches, PRs or code changes yourself. Touch only the "
+        "tasks of this goal. Plan the work so that it converges: fix what is broken before adding new features."
+    ), cfg)
+
+
+def goal_rounds(t: dict, cfg: dict) -> int:
+    """Сколько кругов у цели: настройка (или своя у задачи) плюс выданные «Повторить» после исчерпания."""
+    try:
+        base = int(t.get("goal_max_rounds") or cfg.get("goal_max_rounds") or 10)
+    except (TypeError, ValueError):
+        base = 10
+    return base + int(t.get("goal_extra_rounds") or 0)
+
+
+def goal_round_prompt(store: Store, t: dict, cfg: dict, children: list[dict]) -> str:
+    """Круг цели закончился: итог её задач и что делать дальше."""
+    gid, n = t["id"], int(t.get("goal_round") or 0)
+    rows = []
+    for c in children:
+        st = c.get("state")
+        line = f"- {c['id']} ({c.get('title') or ''}): {st}"
+        if c.get("pr"):
+            line += f", PR #{c['pr']}"
+        if st == "needs_human":
+            line += f" — stopped: {c.get('human_reason') or 'needs a human'}"
+        elif st == "done":
+            line += f" — {(c.get('history') or [{}])[-1].get('note') or ''}"
+        rows.append(line)
+    notes = store.runs / gid / "goal-notes.md"
+    left = goal_rounds(t, cfg) - n
+    return (
+        f"Round {n} of the goal {gid} is finished. Its tasks:\n" + ("\n".join(rows) or "- (none)") + "\n"
+        + (f"Your goal notes from the last report: {notes}.\n" if notes.is_file() else "")
+        + "A task that needs a human will not get one tonight. Decide for each: cancel it (aiflow cancel <id>) and "
+        "queue a replacement that avoids the cause, or go on without it.\n"
+        "Now check the result on the base branch (git fetch origin; git switch --detach "
+        f"origin/{cfg['base_branch']}; build, tests, run the app) against the criteria, and continue as in your "
+        f"first message: the next round (aiflow enqueue --goal {gid}, then report --status round), or report done, "
+        f"or blocked. Rounds left: {left}."
+        + (" This is the last round: make it the one that finishes the most important criteria, and in the report "
+           "say what is still left." if left <= 1 else "")
+    )
+
+
 def planner_prompt(store: Store, t: dict, cfg: dict) -> str:
     tid = t["id"]
     return with_search_rule((
         f"aiflow task {tid}: {t.get('title', '')}\n"
         + task_text(store, t) + user_message_note(t) +
         f"Base branch: {cfg['base_branch']}. Task branch: ai/{tid}.\n"
-        + deps_note(store, t) + split_note(store, t) + neighbours_note(store, tid)
+        + deps_note(store, t) + split_note(store, t) + neighbours_note(store, tid) + goal_note(store, t, cfg, "planner")
         + ("This task is interactive: the worker works on it together with the user in its session. Do not take the "
            "route \"do it yourself\": make a plan or delegate.\n" if t.get("interactive") else "") +
         "First assess the task (section \"Task assessment\" of your instructions) and select one route:\n"
@@ -394,6 +491,15 @@ def amend_prompt(t: dict, role: str, state: str, items: list[dict], live: bool) 
     head = f"The user amended task {t['id']}:\n\n{amend_list(items)}\n\n"
     if state == "discussing":
         return head + "Include this in the discussion and reply to the user."
+    if t.get("kind") == "goal":
+        # цель: дополнение меняет курс, а не план одного PR
+        return head + ("This changes the course of the goal. Take it into account from now on: in the criteria, in "
+                       "the tasks of the round that runs now (aiflow amend <task id> --file <file> passes it to a task "
+                       "of this goal, aiflow cancel <task id> stops one that is no longer needed) and in the next rounds. "
+                       + ("Then continue by your first message." if live else
+                          f"If the change needs new tasks now, queue them (aiflow enqueue --goal {t['id']}) and report "
+                          f"aiflow report {t['id']} --role planner --status round; otherwise end your turn without a "
+                          "report: aiflow wakes you when the round is finished."))
     if state == "answered":
         return head + ("This continues your answer to the question. If the user asks for a code change, write a plan "
                        f"by the plan rules ({PLANNER_PLAN_MD}; branch ai/{t['id']}, draft PR) and run "
@@ -498,7 +604,7 @@ def worker_prompt(store: Store, t: dict, cfg: dict, retry: bool = False) -> str:
             "Search only for what the notes do not answer. The notes name the commit they were written at: files "
             "that changed in the base branch after it can differ from the notes.\n"
         )
-    base += deps_note(store, t).lstrip("\n")
+    base += deps_note(store, t).lstrip("\n") + goal_note(store, t, cfg, "worker")
     if retry:
         rep = store.report(t["id"]) or {}
         base += (
@@ -547,7 +653,8 @@ def direct_prompt(store: Store, t: dict, cfg: dict) -> str:
     return with_search_rule((
         f"aiflow task {t['id']}: {t.get('title', '')}\n"
         + task_text(store, t) + user_message_note(t) +
-        "There is no plan: do the task now by the section \"Task without a plan\" of your instructions.\n" + head +
+        "There is no plan: do the task now by the section \"Task without a plan\" of your instructions.\n" + head
+        + goal_note(store, t, cfg, "worker") +
         f"Base branch: {cfg['base_branch']}. Task branch, if the repository must change: ai/{t['id']}.\n"
         f"If the repository does not have to change, when the work is done run: aiflow report {t['id']} --role worker "
         "--status done --summary \"<what was done and how it was checked>\" and end your turn.\n"
@@ -688,11 +795,14 @@ def ci_fix_prompt(t: dict, failed: list[str]) -> str:
         f"aiflow review --pr {t['pr']} again."
     )
 
-STAGE_ROLE = {"planning": "planner", "discussing": "planner", "answered": "planner", "in_progress": "worker", "in_review": "worker"}
+STAGE_ROLE = {"planning": "planner", "discussing": "planner", "goal_working": "planner", "answered": "planner", "in_progress": "worker", "in_review": "worker"}
 
 RESUME_FINISH = {
     "discussing": "Continue the discussion with the user. Open a PR only when you agree. The result is aiflow report "
                   "{id} --role planner (plan_ready or done), as in the first message of this session.",
+    "goal_working": "Complete the round you were deciding: queue its tasks with aiflow enqueue --goal {id} if you did "
+                    "not yet, and report aiflow report {id} --role planner (round, done or blocked), as in the first "
+                    "message of this session.",
     "planning": "Complete the route that you selected and report aiflow report {id} --role planner (plan_ready, "
                 "delegate, ready_for_review or done), as in the first message of this session.",
     "interactive": "This task is interactive: if you were in the middle of a step, complete it, tell the user what "
