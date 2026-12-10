@@ -37,6 +37,8 @@ import shlex
 import sys
 from pathlib import Path
 
+import write_fence
+
 MARK = "explore failed"
 HEREDOC = re.compile(r"<<-?\s*(['\"]?)(\w+)\1.*?^\s*\2\s*$", re.S | re.M)
 OPERATORS = {";", "&&", "||", "&", "(", ")", "|", "|&"}
@@ -311,7 +313,7 @@ def main() -> int:
         data = json.load(sys.stdin)
     except (ValueError, OSError):
         return 0
-    if not isinstance(data, dict) or data.get("tool_name") not in ("Bash", "Grep"):
+    if not isinstance(data, dict) or data.get("tool_name") not in ("Bash", "Grep", *write_fence.WRITE_TOOLS):
         return 0
     sid = str(data.get("session_id") or "")
     if not re.fullmatch(r"[0-9A-Za-z-]{8,64}", sid):
@@ -323,6 +325,21 @@ def main() -> int:
         return 0  # не сессия задачи aiflow
     event = str(data.get("hook_event_name") or "PreToolUse")
     tool_input = data.get("tool_input")
+    if event == "PreToolUse" and data["tool_name"] != "Grep":  # запись — только в рабочей копии, и у сабагентов тоже
+        cwd = str(data.get("cwd") or "")
+        root = str(info.get("root") or cwd)
+        try:
+            outside = write_fence.offending(str(data["tool_name"]), tool_input if isinstance(tool_input, dict) else {},
+                                            root, cwd or root) if root else None
+        except Exception:  # ограда не должна ломать работу
+            outside = None
+        if outside:
+            out = {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
+                                          "permissionDecisionReason": write_fence.reason(outside, root)}}
+            sys.stdout.buffer.write(json.dumps(out, ensure_ascii=False).encode("utf-8"))
+            return 0
+    if data["tool_name"] not in ("Bash", "Grep"):
+        return 0
     tests = str(info.get("test_command") or "")
     if tests and event == "PreToolUse" and not runs_tests_here(tests):  # тесты — только командой проекта, и у сабагентов тоже
         found = test_offending(str(data["tool_name"]), tool_input if isinstance(tool_input, dict) else {})

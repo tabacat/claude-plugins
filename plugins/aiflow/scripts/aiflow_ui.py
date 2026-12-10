@@ -285,6 +285,7 @@ class _Cache:
                 sessions = self.sessions
             with self.lock:
                 self.sessions, self.loaded = sessions, True
+            self.done.set()  # запрос панели ждёт только сессии, адрес репозитория (gh) подождёт до следующего
             if not self.repo_url:
                 try:
                     url = aiflow.GH(self.store.root).repo_url()
@@ -297,7 +298,7 @@ class _Cache:
             with self.lock:
                 self.sessions_at = time.time()
                 self.refreshing = False
-            self.done.set()
+            self.done.set()  # и при сбое: иначе каждый запрос панели ждал бы STALE_WAIT
 
     def state(self) -> dict:
         self.refresh()

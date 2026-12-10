@@ -256,8 +256,10 @@ class GuardList(ProjectCase):
 
     def test_session_of_a_running_task_is_listed(self):
         sid = self.start()
+        # root — рабочая копия сессии: вне её ограда записи (write_fence.py) не даёт писать
+        root = self.task("a")["sessions"]["planner"][0].get("cwd") or str(self.root)
         self.assertEqual(self.files(), {sid: {"project": str(self.root), "task": "a", "role": "planner", "mode": "deny",
-                                              "explorer": "aiflow"}})
+                                              "explorer": "aiflow", "root": root}})
 
     def test_finished_task_leaves_the_list(self):
         self.start()
@@ -278,10 +280,10 @@ class GuardList(ProjectCase):
         # LSP назван первым — раньше сабагента
         rule = aiflow.search_rule({})
         self.assertLess(rule.index("LSP tool"), rule.index("aiflow:explorer"))
-        for value in (False, "off"):
+        for value in (False, "off"):  # поиск не ограждается, а сессия в списке остаётся — ради ограды записи
             self.set_config(search_guard=value)
             self.tick()
-            self.assertEqual(self.files(), {}, value)
+            self.assertEqual(self.files()[sid]["mode"], "off", value)
 
     def test_test_command_goes_to_the_list_and_into_the_prompt(self):
         sid = self.start()
@@ -295,7 +297,7 @@ class GuardList(ProjectCase):
         self.assertEqual(aiflow.test_rule({}), "")
         self.set_config(test_command="")
         self.tick()
-        self.assertEqual(self.files(), {})
+        self.assertNotIn("test_command", self.files()[sid])
 
     def test_other_projects_sessions_are_not_touched(self):
         other = self.tmp / "home" / "guard" / "uuid-of-another-project.json"

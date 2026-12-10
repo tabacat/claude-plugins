@@ -1836,7 +1836,9 @@ class SearchRule(ProjectCase):
         hooks = json.loads((aiflow.PLUGIN_ROOT / "hooks" / "hooks.json").read_text(encoding="utf-8"))["hooks"]
         for event in ("PreToolUse", "PostToolUse"):  # до команды — режим deny, после — напоминание (note)
             (entry,) = [e for e in hooks[event] if "aiflow-guard" in e["hooks"][0]["command"]]
-            self.assertEqual(entry["matcher"], "Bash|Grep")
+            # до вызова ещё и ограда записи (write_fence.py): Write, Edit и их родня
+            self.assertEqual(entry["matcher"], "Bash|Grep|Write|Edit|MultiEdit|NotebookEdit" if event == "PreToolUse"
+                             else "Bash|Grep")
         self.assertTrue((aiflow.PLUGIN_ROOT / "bin" / "aiflow-guard").is_file())
 
     def test_worker_is_told_when_to_use_the_subagent_and_when_the_language_server(self):

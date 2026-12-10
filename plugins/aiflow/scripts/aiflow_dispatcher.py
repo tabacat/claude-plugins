@@ -2474,23 +2474,26 @@ class Dispatcher:
     def sync_search_guard(self, tasks: list[dict]) -> None:
         """Список сессий задач для хука поиска (scripts/search_guard.py): ~/.aiflow/guard/<id разговора>.json.
         Хук срабатывает во всех сессиях Claude Code на машине и по этому списку узнаёт основную сессию задачи
-        aiflow и режим (search_guard: note или deny). Файлы законченных задач и выключенной настройки убираются."""
+        aiflow, режим (search_guard: note или deny) и корень рабочей копии, вне которого сессии писать нельзя.
+        Файлы законченных задач убираются."""
         folder = aiflow_home() / "guard"
         mine = str(self.store.root)
         mode = guard_mode(self.cfg)
         tests = test_command(self.cfg)
         want: dict[str, dict] = {}
-        if mode != "off" or tests:
-            for t in tasks:
-                if t.get("state") in TERMINAL:
-                    continue
-                for role in ("planner", "worker"):
-                    sid = self.session_uuid(self.cur(t, role))
-                    if sid and re.fullmatch(r"[0-9A-Za-z-]{8,64}", sid):
-                        want[sid] = {"project": mine, "task": t["id"], "role": role, "mode": mode,
-                                     "explorer": explorer_mode(self.cfg)}
-                        if tests:
-                            want[sid]["test_command"] = tests
+        # список нужен всегда: по нему же хук не даёт сессии задачи писать вне её рабочей копии (write_fence.py)
+        for t in tasks:
+            if t.get("state") in TERMINAL:
+                continue
+            for role in ("planner", "worker"):
+                entry = self.cur(t, role)
+                sid = self.session_uuid(entry)
+                if sid and re.fullmatch(r"[0-9A-Za-z-]{8,64}", sid):
+                    root = (entry or {}).get("cwd") or (self.sess(entry) or {}).get("cwd") or mine
+                    want[sid] = {"project": mine, "task": t["id"], "role": role, "mode": mode,
+                                 "explorer": explorer_mode(self.cfg), "root": str(root)}
+                    if tests:
+                        want[sid]["test_command"] = tests
         try:
             have = {p.stem: read_json(p, {}) or {} for p in folder.glob("*.json")} if folder.is_dir() else {}
             for sid, info in have.items():
