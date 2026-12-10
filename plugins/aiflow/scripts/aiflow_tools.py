@@ -5,6 +5,8 @@ from __future__ import annotations
 import json
 import os
 import re
+import threading
+import time
 import urllib.request
 from pathlib import Path
 
@@ -50,6 +52,22 @@ def claude_env() -> dict:
 SESSION_SETTINGS = json.dumps({"env": {"CLAUDE_CODE_FORK_SUBAGENT": "0"}}, separators=(",", ":"))
 
 
+_AGENTS: dict[str, tuple[float, dict]] = {}  # папка проекта → (когда, последний ответ `claude agents` по ней)
+_AGENTS_LOCK = threading.Lock()
+
+
+def _agents_key(root) -> str:
+    return os.path.normcase(os.path.abspath(str(root)))
+
+
+def recent_agents(root) -> tuple[float, dict] | None:
+    """Последний ответ `claude agents` по проекту в этом процессе: (когда, сессии). Панель службы берёт тот, что
+    прочитал проход очереди. Так было: тост «план готов» уже пришёл, а панель ещё помнила планировщика
+    работающим и не показывала задачу в «Ждут вас» до своего следующего опроса."""
+    with _AGENTS_LOCK:
+        return _AGENTS.get(_agents_key(root))
+
+
 class Claude:
     def __init__(self, root: Path):
         self.root = root
@@ -63,7 +81,10 @@ class Claude:
         text = p.stdout.strip()
         start = text.find("[")
         data = json.loads(text[start:]) if start != -1 else []
-        return {e["id"]: settled_session(e) for e in data if isinstance(e, dict) and e.get("id")}
+        out = {e["id"]: settled_session(e) for e in data if isinstance(e, dict) and e.get("id")}
+        with _AGENTS_LOCK:
+            _AGENTS[_agents_key(self.root)] = (time.time(), out)
+        return out
 
     @staticmethod
     def _short_id(out: str) -> str | None:

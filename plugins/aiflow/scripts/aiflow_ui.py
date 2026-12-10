@@ -18,6 +18,7 @@ from urllib.parse import parse_qs, urlsplit
 import aiflow
 import aiflow_actions
 import aiflow_events
+import aiflow_tools
 from aiflow import L
 
 PAGE = Path(__file__).resolve().parent / "ui.html"
@@ -244,6 +245,10 @@ class _Cache:
     адрес обновляет фоновый поток. Адрес репозитория хранится на диске между перезапусками."""
 
     SESSIONS_TTL = 15
+    # Устаревшие сессии запрос панели ждёт столько секунд (`claude agents` обычно отвечает за доли секунды).
+    # Так было: запрос отдавал старые сессии и только запускал обновление — панель отставала на целый опрос,
+    # а в фоновой вкладке, которую браузер будит раз в минуту, на минуты.
+    STALE_WAIT = 3
 
     def __init__(self, store: aiflow.Store):
         self.store = store
@@ -252,14 +257,24 @@ class _Cache:
         self.sessions_at = 0.0
         self.loaded = False
         self.refreshing = False
+        self.done = threading.Event()
+        self.done.set()
         self.repo_url: str | None = _repo_urls().get(str(store.root))
+
+    def _adopt(self) -> None:
+        """Взять ответ `claude agents`, прочитанный позже нашего (проходом очереди). Под self.lock."""
+        recent = aiflow_tools.recent_agents(self.store.root)
+        if recent and recent[0] > self.sessions_at:
+            self.sessions_at, self.sessions, self.loaded = recent[0], recent[1], True
 
     def refresh(self) -> None:
         """Обновить в фоне, если устарело; не больше одного обновления за раз."""
         with self.lock:
+            self._adopt()
             if self.refreshing or time.time() - self.sessions_at <= self.SESSIONS_TTL:
                 return
             self.refreshing = True
+            self.done.clear()
         threading.Thread(target=self._refresh, daemon=True).start()
 
     def _refresh(self) -> None:
@@ -282,9 +297,12 @@ class _Cache:
             with self.lock:
                 self.sessions_at = time.time()
                 self.refreshing = False
+            self.done.set()
 
     def state(self) -> dict:
         self.refresh()
+        if self.loaded:  # первую загрузку не ждём: после загрузки системы `claude agents` идёт секунды
+            self.done.wait(self.STALE_WAIT)
         with self.lock:
             sessions, loaded = self.sessions, self.loaded
         st = aiflow.build_state(self.store, sessions, self.repo_url or "")
