@@ -4581,8 +4581,8 @@ class WakeFromSleep(ProjectCase):
         held, next_at, errors, warned = {}, {}, {}, set()
         self.addCleanup(lambda: [lk.release() for lk in held.values()])
         with mock.patch.object(aiflow, "run_tick_now", tick), mock.patch.object(aiflow, "show_toasts", shown.append):
-            for dt in (3600, 5, svc.WAKE_QUIET, 5, 5):
-                now[0] += dt
+            for step in (3600, 5, svc.WAKE_QUIET, 5, 5):
+                now[0] += step
                 toasts.loop()
                 svc._tick_project(str(self.root), held, next_at, errors, warned, True, False, toasts)
                 toasts.flush()
