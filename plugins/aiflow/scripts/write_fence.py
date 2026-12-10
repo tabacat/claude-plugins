@@ -40,9 +40,12 @@ def _norm(p: str) -> str:
 
 
 def _msys(p: str) -> str:
-    """/c/Users/… Git Bash → C:/Users/…; /tmp — временная папка (в Git Bash это %TEMP%)."""
+    """/c/Users/… Git Bash → C:/Users/…; /tmp — временная папка (в Git Bash это %TEMP%). Только в Windows:
+    в Linux и macOS /tmp — настоящий путь, и /tmp/x/repo вне рабочей копии не становится временной папкой."""
+    if os.name != "nt":
+        return p
     m = re.match(r"^/([a-zA-Z])(/.*)?$", p)
-    if m and os.name == "nt":
+    if m:
         return f"{m.group(1).upper()}:{m.group(2) or '/'}"
     if p == "/tmp" or p.startswith("/tmp/"):
         return tempfile.gettempdir() + p[4:]
