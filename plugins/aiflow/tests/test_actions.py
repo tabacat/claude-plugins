@@ -45,6 +45,14 @@ class ActionsTests(ProjectCase):
         self.assertEqual(code, 400)
         self.assertIn("error", data)
 
+    def test_explorer_window_is_found_by_folder_name_or_full_path(self):
+        import aiflow_ui
+        p = Path("C:/work/web-shop")
+        for title in ("web-shop", "web-shop - File Explorer", "Web-Shop — Проводник", str(p), f"{p} - File Explorer"):
+            self.assertTrue(aiflow_ui._explorer_title_matches(title, p), title)
+        for title in ("web", "web-shop2", "web-shop-old - File Explorer", "Downloads - File Explorer"):
+            self.assertFalse(aiflow_ui._explorer_title_matches(title, p), title)
+
     def test_local_only_actions_refuse_remote_calls(self):
         for name in sorted(set(act.REGISTRY) - REMOTE):
             with self.subTest(name):
