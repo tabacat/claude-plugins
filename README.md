@@ -12,7 +12,8 @@ You do two things: approve plans and answer when a task is stuck.
 
 ![aiflow panel: what waits for you and the task board by stage](docs/img/panel.png)
 
-<sub>All screenshots show a made-up project, `shop-api`.</sub>
+<sub>All screenshots show a made-up project, `shop-api`. To retake them:
+`python plugins/aiflow/tests/readme_demo.py --port 18765`, see the script's docstring.</sub>
 
 ## How it works
 
@@ -30,8 +31,30 @@ You do two things: approve plans and answer when a task is stuck.
    itself, up to five rounds.
 7. **Merge**: automatic, after the reviewer approves and CI is green.
 
+Two more kinds of work:
+
+- **A goal**: you name a result, and its own planner session queues rounds of tasks until the
+  result is reached; the queue approves their plans, you look at the outcome.
+- **An interactive session**: a worker starts at once, without a planner, and you lead it in its
+  chat with the task text as the scenario.
+
 When something needs you, a desktop notification comes with buttons (“Approve plan”, “Open chat”,
 “Open PR”), and the task appears in the panel under “Waiting for you”.
+
+## The panel
+
+The **Tasks** tab (the picture above) shows what waits for you and the board of every task by
+stage, with the green PR button. The “⋯” menu of a task has its sessions, “After…”, “Amend”,
+“Pause” and “Cancel”.
+
+![Statistics tab: cost, tokens and tasks per day](docs/img/stats.png)
+
+<sub>**Statistics**: cost and tokens by role and tasks per day, for 7, 30 or 90 days.</sub>
+
+![Session viewer with a subagent transcript](docs/img/sessions.png)
+
+<sub>**Sessions**: any session of a task is readable in the panel (read-only): messages, one-line
+tool calls and the transcripts of subagents.</sub>
 
 aiflow also looks after itself: a red main branch gets its failed jobs rerun and then a fix task;
 a session that hit the usage limit continues when the limit resets; the worktree of a finished
