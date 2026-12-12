@@ -20,6 +20,7 @@ from helpers import PLAN, ProjectCase, ago, aiflow
 
 import aiflow_core
 import aiflow_dispatcher
+import aiflow_prompts
 
 
 class Planning(ProjectCase):
@@ -2704,6 +2705,47 @@ class StateDir(ProjectCase):
         self.assertIn(".aiflow/**", st.config()["protected_paths"])
         self.assertNotIn("runs/**", st.config()["protected_paths"])
         self.assertIsNone(aiflow.migrate_state_dir(root))
+
+
+class MergeWorkflows(unittest.TestCase):
+    """Workflow на коммите мержа зависимости: упавший и потом починенный другим коммитом не держит задачу."""
+
+    def gh(self, later: list[dict]):
+        calls = []
+
+        def fake(cmd, **kw):
+            calls.append(cmd)
+            if cmd[:3] == ["gh", "pr", "view"]:
+                out = {"mergeCommit": {"oid": "abc"}, "mergedAt": "2026-12-12T10:00:00Z", "baseRefName": "main"}
+            elif "--commit" in cmd:
+                out = [{"status": "completed", "conclusion": "failure", "workflowName": "Publish",
+                        "createdAt": "2026-12-12T10:00:05Z"},
+                       {"status": "completed", "conclusion": "success", "workflowName": "CI",
+                        "createdAt": "2026-12-12T10:00:05Z"}]
+            else:
+                out = later
+            return subprocess.CompletedProcess(cmd, 0, stdout=json.dumps(out), stderr="")
+        p = mock.patch.object(aiflow_prompts, "run", fake)
+        p.start()
+        self.addCleanup(p.stop)
+        return calls
+
+    def test_failed_publish_without_a_later_success_stays_failed(self):
+        calls = self.gh([])
+        status, note = aiflow_prompts.merge_workflows(Path("."), {"pr": 7})
+        self.assertEqual(status, "failed")
+        self.assertIn("Publish", note)
+        later = calls[-1]
+        self.assertEqual(later[later.index("--workflow") + 1], "Publish")
+        self.assertEqual(later[later.index("--branch") + 1], "main")
+
+    def test_publish_fixed_by_a_later_commit_is_ok(self):
+        self.gh([{"createdAt": "2026-12-12T12:30:00Z"}])
+        self.assertEqual(aiflow_prompts.merge_workflows(Path("."), {"pr": 7}), ("ok", ""))
+
+    def test_success_older_than_the_failure_does_not_count(self):
+        self.gh([{"createdAt": "2026-12-12T09:00:00Z"}])
+        self.assertEqual(aiflow_prompts.merge_workflows(Path("."), {"pr": 7})[0], "failed")
 
 
 class LinkedProjects(ProjectCase):

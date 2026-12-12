@@ -178,8 +178,10 @@ def dep_from(here: Store, there: Store, dep: str) -> str:
 
 
 def merge_workflows(root: Path, task: dict) -> tuple[str, str]:
-    """Workflow на коммите мержа задачи (публикация пакета). ("ok" | "wait" | "failed", пояснение)."""
-    p = run(["gh", "pr", "view", str(task["pr"]), "--json", "mergeCommit,mergedAt"], cwd=root, timeout=60)
+    """Workflow на коммите мержа задачи (публикация пакета). ("ok" | "wait" | "failed", пояснение).
+    Упавший там workflow, который позже прошёл на той же ветке, — починен: чинят его другим коммитом, а запуск
+    на коммите мержа так и остаётся красным."""
+    p = run(["gh", "pr", "view", str(task["pr"]), "--json", "mergeCommit,mergedAt,baseRefName"], cwd=root, timeout=60)
     try:
         data = json.loads(p.stdout) if p.returncode == 0 else None
     except ValueError:
@@ -189,8 +191,8 @@ def merge_workflows(root: Path, task: dict) -> tuple[str, str]:
     sha = (data.get("mergeCommit") or {}).get("oid")
     if not sha:
         return "ok", ""
-    p = run(["gh", "run", "list", "--commit", sha, "--limit", "50", "--json", "status,conclusion,workflowName"],
-            cwd=root, timeout=60)
+    p = run(["gh", "run", "list", "--commit", sha, "--limit", "50", "--json",
+             "status,conclusion,workflowName,createdAt"], cwd=root, timeout=60)
     try:
         runs = json.loads(p.stdout) if p.returncode == 0 else None
     except ValueError:
@@ -203,10 +205,25 @@ def merge_workflows(root: Path, task: dict) -> tuple[str, str]:
     going = [r for r in runs if r.get("status") != "completed"]
     if going:
         return "wait", L(f"идёт {names(going)}", f"running: {names(going)}")
-    bad = [r for r in runs if r.get("conclusion") not in ("success", "skipped", "neutral")]
+    bad = [r for r in runs if r.get("conclusion") not in ("success", "skipped", "neutral")
+           and not passed_later(root, r, data.get("baseRefName"))]
     if bad:
         return "failed", L(f"после мержа упал workflow {names(bad)}", f"after the merge, the workflow failed: {names(bad)}")
     return "ok", ""
+
+
+def passed_later(root: Path, failed: dict, branch: str | None) -> bool:
+    """Тот же workflow прошёл на ветке PR позже, чем упал на коммите мержа: следующие коммиты ветки содержат мерж."""
+    name, at = failed.get("workflowName"), failed.get("createdAt")
+    if not (name and at and branch):
+        return False
+    p = run(["gh", "run", "list", "--workflow", str(name), "--branch", branch, "--status", "success", "--limit", "1",
+             "--json", "createdAt"], cwd=root, timeout=60)
+    try:
+        runs = json.loads(p.stdout) if p.returncode == 0 else None
+    except ValueError:
+        return False
+    return isinstance(runs, list) and any(str(r.get("createdAt") or "") > str(at) for r in runs)
 
 
 def waiting_deps(store: Store, t: dict, by_id: dict[str, dict]) -> list[str]:
