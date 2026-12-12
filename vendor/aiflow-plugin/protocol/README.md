@@ -53,8 +53,7 @@ commands and command results (the server's actions run on the node).
   `local_only`, an unknown action name or a malformed command gets `bad_command`. A command past
   `expires_at` gets `expired`; a project that is missing or has `"remote": false` gets `unknown_project`.
   `enqueue` takes `value = {title, text}` and answers `{ok, id}`; `get_settings` has no `test_command`.
-- Releases: the tag is `v<plugin version>`, made by `.github/workflows/release.yml`. The protocol
-  version changes only with a new `/node/vN/` set of rules.
+- The protocol version changes only with a new `/node/vN/` set of rules.
 
 ## The test vector
 

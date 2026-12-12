@@ -19,13 +19,19 @@ public sealed class PanelAssets
 
     private static readonly string[] Placeholders = [Mode, Token, Lang, Nonce];
 
-    private PanelAssets(string template, byte[] manifest, byte[] icon192, byte[] icon512)
+    private const string FontsPrefix = "panel/web/fonts/";
+
+    private PanelAssets(string template, byte[] manifest, byte[] icon192, byte[] icon512, IReadOnlyDictionary<string, byte[]> fonts)
     {
         Template = template;
         Manifest = manifest;
         Icon192 = icon192;
         Icon512 = icon512;
+        Fonts = fonts;
     }
+
+    /// <summary>The files of the plugin fonts folder by file name (exact, ordinal). Empty when the folder has none.</summary>
+    public IReadOnlyDictionary<string, byte[]> Fonts { get; }
 
     public string Template { get; }
 
@@ -44,10 +50,14 @@ public sealed class PanelAssets
             Encoding.UTF8.GetString(Read(assembly, "panel/ui.html")),
             Read(assembly, $"panel/web/manifest.{lang}.webmanifest"),
             Read(assembly, "panel/web/icon-192.png"),
-            Read(assembly, "panel/web/icon-512.png"));
+            Read(assembly, "panel/web/icon-512.png"),
+            assembly.GetManifestResourceNames()
+                .Where(name => name.StartsWith(FontsPrefix, StringComparison.Ordinal))
+                .ToDictionary(name => name[FontsPrefix.Length..], name => Read(assembly, name), StringComparer.Ordinal));
     }
 
-    public static PanelAssets Create(string template, byte[] manifest, byte[] icon192, byte[] icon512)
+    public static PanelAssets Create(
+        string template, byte[] manifest, byte[] icon192, byte[] icon512, IReadOnlyDictionary<string, byte[]>? fonts = null)
     {
         foreach (var placeholder in Placeholders)
         {
@@ -57,7 +67,8 @@ public sealed class PanelAssets
             }
         }
 
-        return new PanelAssets(template, manifest, icon192, icon512);
+        return new PanelAssets(
+            template, manifest, icon192, icon512, fonts ?? new Dictionary<string, byte[]>(StringComparer.Ordinal));
     }
 
     private static byte[] Read(Assembly assembly, string name)

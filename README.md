@@ -17,9 +17,11 @@ scripts/fetch-plugin.sh v0.2.196
 Commit the result. Tests validate every vendored example and every server response against the schemas.
 
 The same tag provides the panel: `ui.html` (from `plugins/aiflow/scripts/`) and the PWA files `web/icon-192.png`,
-`web/icon-512.png`, `web/manifest.{ru,en}.webmanifest`. They are embedded into the server; never edit them by hand.
-`scripts/fetch-plugin.sh --check` (CI job `vendor-check`) fails unless `VERSION` is a `vX.Y.Z` tag, the tag resolves
-to the recorded commit and the vendored files equal the tag.
+`web/icon-512.png`, `web/manifest.{ru,en}.webmanifest`, and the fonts folder `web/fonts/*` (woff2 files and their
+OFL texts). They are embedded into the server; never edit them by hand.
+`scripts/fetch-plugin.sh --check` (CI job `vendor-check`) fails unless the `VERSION` ref is a `vX.Y.Z` tag or a full
+commit id, `commit:` equals the tag's commit (or the id itself) and the vendored files equal that ref. A commit id is
+used when no tag has the files yet.
 
 ## Panel
 
@@ -28,7 +30,8 @@ The server replaces `__AIFLOW_MODE__`, `__AIFLOW_TOKEN__` (antiforgery request t
 (`Aiflow__Lang`) and `__AIFLOW_NONCE__` (16 random bytes per request, base64) and sends a strict
 `Content-Security-Policy` with the same nonce (`script-src 'nonce-…'`, `frame-ancestors 'none'`). The start fails
 if `ui.html` lacks one of the placeholders. `/manifest.webmanifest` (language of `Aiflow__Lang`), `/icon-192.png` and
-`/icon-512.png` are anonymous. Every response carries `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`
+`/icon-512.png` are anonymous, and so is `GET /fonts/{file}` (the fonts folder of the plugin: `font/woff2` and
+`text/plain` for the OFL texts, cached for 30 days; any other name is `404`). Every response carries `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`
 and `X-Frame-Options: DENY`. There is no service worker: `/sw.js` is `404`.
 
 Every node request carries `X-Aiflow-Protocol: 1`; without it, or with another version, the server answers

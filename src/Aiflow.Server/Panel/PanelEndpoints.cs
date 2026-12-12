@@ -21,6 +21,18 @@ public static class PanelEndpoints
             Static(context, assets.Icon192, "image/png")).AllowAnonymous();
         app.MapGet("/icon-512.png", (PanelAssets assets, HttpContext context) =>
             Static(context, assets.Icon512, "image/png")).AllowAnonymous();
+
+        // The fonts folder of the plugin: public OFL fonts, looked up by exact name among the embedded files.
+        app.MapGet("/fonts/{file}", (string file, PanelAssets assets, HttpContext context) =>
+        {
+            if (!assets.Fonts.TryGetValue(file, out var bytes))
+            {
+                return Results.NotFound();
+            }
+
+            context.Response.Headers.CacheControl = "public, max-age=2592000";
+            return Results.Bytes(bytes, FontContentType(file));
+        }).AllowAnonymous();
         return app;
     }
 
@@ -47,6 +59,13 @@ public static class PanelEndpoints
         context.Response.Headers.ContentSecurityPolicy = ContentSecurityPolicy(nonce);
         return Results.Content(html, "text/html; charset=utf-8");
     }
+
+    private static string FontContentType(string file) => Path.GetExtension(file) switch
+    {
+        ".woff2" => "font/woff2",
+        ".txt" => "text/plain; charset=utf-8",
+        _ => "application/octet-stream",
+    };
 
     private static IResult Static(HttpContext context, byte[] bytes, string contentType)
     {

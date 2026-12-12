@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
-# Vendors the aiflow node protocol and the panel (ui.html, PWA files) from a tag of the plugin repository.
+# Vendors the aiflow node protocol and the panel (ui.html, PWA files, fonts) from a tag or commit of the plugin repository.
 #
 #   scripts/fetch-plugin.sh <tag-or-ref>   vendor into vendor/aiflow-plugin
-#   scripts/fetch-plugin.sh --check        verify that vendor/aiflow-plugin is exactly the recorded tag
+#   scripts/fetch-plugin.sh --check        verify that vendor/aiflow-plugin is exactly the recorded ref;
+#                                          the ref must be a vX.Y.Z tag or a full commit id
 #
-# Writes vendor/aiflow-plugin/{protocol/**,ui.html,web/*,VERSION}.
+# Writes vendor/aiflow-plugin/{protocol/**,ui.html,web/*,web/fonts/*,VERSION}.
 # Commit the result: builds and tests never download anything. Do not edit the vendored files by hand.
 set -euo pipefail
 
@@ -24,8 +25,12 @@ if [ $# -eq 1 ] && [ "$1" = "--check" ]; then
     fi
     REF="$(sed -n 's/^ref: //p' "$DEST/VERSION" | tr -d '\r')"
     RECORDED="$(sed -n 's/^commit: //p' "$DEST/VERSION" | tr -d '\r')"
-    if ! printf '%s' "$REF" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
-        echo "VERSION ref '$REF' is not a vX.Y.Z tag" >&2
+    if printf '%s' "$REF" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
+        REF_KIND="tag"
+    elif printf '%s' "$REF" | grep -Eq '^[0-9a-f]{40}([0-9a-f]{24})?$'; then
+        REF_KIND="commit"
+    else
+        echo "VERSION ref '$REF' is neither a vX.Y.Z tag nor a full commit id" >&2
         exit 1
     fi
 elif [ $# -ne 1 ] || [ -z "$1" ]; then
@@ -36,7 +41,14 @@ else
 fi
 
 # Resolve the commit: a tag (peeled if annotated), a branch, or a commit id as is.
-if [ "$MODE" = "check" ]; then
+if [ "$MODE" = "check" ] && [ "$REF_KIND" = "commit" ]; then
+    # No lookup: the download below proves that the commit exists, the diff proves the content.
+    COMMIT="$REF"
+    if [ "$COMMIT" != "$RECORDED" ]; then
+        echo "VERSION ref is $REF, but it records commit $RECORDED" >&2
+        exit 1
+    fi
+elif [ "$MODE" = "check" ]; then
     COMMIT="$(git ls-remote "$REPO" "refs/tags/$REF^{}" "refs/tags/$REF" | head -n 1 | cut -f 1)"
     if [ -z "$COMMIT" ]; then
         echo "tag '$REF' not found in $REPO" >&2
@@ -86,6 +98,10 @@ for f in $WEB_FILES; do
         exit 1
     fi
 done
+if [ -z "$(ls -A "$SRC/web/fonts" 2>/dev/null)" ]; then
+    echo "$PLUGIN_DIR/web/fonts is missing or empty at $REF ($COMMIT)" >&2
+    exit 1
+fi
 
 # Build the vendored layout in a staging folder.
 STAGE="$TMP/stage"
@@ -95,6 +111,7 @@ cp "$SRC/scripts/ui.html" "$STAGE/ui.html"
 for f in $WEB_FILES; do
     cp "$SRC/web/$f" "$STAGE/web/$f"
 done
+cp -R "$SRC/web/fonts" "$STAGE/web/fonts"
 printf 'ref: %s\ncommit: %s\nrepository: %s\n' "$REF" "$COMMIT" "$REPO" > "$STAGE/VERSION"
 
 if [ "$MODE" = "check" ]; then

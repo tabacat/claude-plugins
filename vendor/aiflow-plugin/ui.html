@@ -11,15 +11,25 @@
 <link rel="icon" type="image/png" href="/icon-192.png">
 <meta name="theme-color" content="#EDF0EC">
 <style>
+/* Шрифты GitHub: Mona Sans VF (латиница) и Inter (только кириллица: в Mona Sans её нет). Файлы раздаёт сама панель;
+   нет файла — работают системные шрифты стека. */
+@font-face { font-family: "Mona Sans VF"; src: url("fonts/mona-sans-vf.woff2") format("woff2"); font-weight: 200 900; font-style: normal; font-display: swap; }
+@font-face { font-family: "Inter Variable"; src: url("fonts/inter-variable.woff2") format("woff2"); font-weight: 100 900; font-style: normal; font-display: swap;
+  unicode-range: U+0400-052F, U+1C80-1C8F, U+2DE0-2DFF, U+A640-A69F; }
 :root {
   color-scheme: light;
+  --pr-open: #1F883D; --pr-open-h: #1A7F37; --pr-draft: #59636E; --pr-draft-h: #4D5762;
+  --pr-merged: #8250DF; --pr-merged-h: #6E40C9; --pr-closed: #CF222E; --pr-closed-h: #B91C28;
+  --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
   --bg: #EDF0EC; --surface: #F7F8F5; --ink: #0E1511; --muted: #3F4A43; --rule: #B4BFB7;
   --track: #98A59C; --move: #1F52A3; --wait: #8F5600; --wait-bg: #FBF1DC; --done: #1F6A3E; --fail: #A32C22;
-  --font: "Segoe UI Variable Text", "SF Pro Text", "Helvetica Neue", system-ui, sans-serif;
+  --font: "Mona Sans VF", "Inter Variable", -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif, "Apple Color Emoji", "Segoe UI Emoji";
 }
 @media (prefers-color-scheme: dark) {
   :root {
     color-scheme: dark;
+    --pr-open: #238636; --pr-open-h: #2EA043; --pr-draft: #656C76; --pr-draft-h: #7A828E;
+    --pr-merged: #8957E5; --pr-merged-h: #A371F7; --pr-closed: #DA3633; --pr-closed-h: #F85149;
     --bg: #111613; --surface: #18201B; --ink: #F2F6F3; --muted: #B6C2BA; --rule: #3A463F;
     --track: #55645A; --move: #7AA4EE; --wait: #E3A23A; --wait-bg: #2A2414; --done: #62B686; --fail: #E3705F;
   }
@@ -38,7 +48,26 @@ button.primary { background: var(--ink); color: var(--bg); border-color: var(--i
 button.danger { color: var(--fail); }
 button.danger:hover { border-color: var(--fail); }
 button.link { background: none; border: 0; padding: 0; font-size: 12.5px; margin-top: 2px; text-decoration: underline; text-underline-offset: 3px; }
+/* ссылка на PR — кнопка цвета состояния PR, как у GitHub: открыт — зелёная, черновик — серая, смержен — фиолетовая,
+   закрыт — красная. Текст по центру выравнивает flex, а не line-height: метрики шрифта его не сдвигают */
+a.pr-btn {
+  --pr: var(--pr-open); --pr-h: var(--pr-open-h);
+  display: inline-flex; align-items: center; justify-content: center; align-self: stretch; background: var(--pr); color: #fff;
+  border: 1px solid rgba(31, 35, 40, .15); border-radius: 6px;
+  padding: 2px 10px; font-size: 13px; line-height: 20px; text-decoration: none; white-space: nowrap;
+}
+a.pr-btn:hover { background: var(--pr-h); }
+a.pr-btn.pr-draft { --pr: var(--pr-draft); --pr-h: var(--pr-draft-h); }
+a.pr-btn.pr-merged { --pr: var(--pr-merged); --pr-h: var(--pr-merged-h); }
+a.pr-btn.pr-closed { --pr: var(--pr-closed); --pr-h: var(--pr-closed-h); }
+@media (prefers-color-scheme: dark) {
+  a.pr-btn { border-color: rgba(240, 246, 252, .1); }
+}
+.pfolder { border: 0; background: none; padding: 2px 4px; color: var(--muted); line-height: 1; display: inline-flex; align-items: center; }
+.pfolder:hover { color: var(--ink); }
+.pfolder svg { width: 16px; height: 16px; fill: currentColor; }
 .num { font-variant-numeric: tabular-nums; }
+code { font-family: var(--mono); }
 
 header { display: flex; align-items: flex-end; justify-content: space-between; gap: 24px; flex-wrap: wrap; margin-bottom: 28px; }
 header h1 { font-size: 26px; font-weight: 650; letter-spacing: -0.01em; margin: 0; }
@@ -193,6 +222,16 @@ button:disabled:hover { border-color: var(--rule); }
 .meta .acts-row { display: flex; flex-wrap: wrap; gap: 0 12px; justify-content: flex-end; }
 .meta .acts-row button.link { white-space: nowrap; }
 .meta .acts-row button.link { margin-top: 2px; }
+.menu-wrap { position: relative; }
+.menu-btn { background: none; border: 1px solid transparent; padding: 0 8px; font-size: 18px; line-height: 22px; color: var(--muted); }
+.menu-btn:hover, .menu-btn[aria-expanded="true"] { border-color: var(--rule); color: var(--ink); }
+.task-menu { position: absolute; right: 0; top: calc(100% + 4px); z-index: 20; min-width: 180px; display: flex; flex-direction: column;
+  background: var(--surface); border: 1px solid var(--rule); border-radius: 8px; padding: 4px; box-shadow: 0 6px 20px rgba(0,0,0,.15); }
+.task-menu .menu-item { background: none; border: 0; border-radius: 5px; padding: 6px 10px; text-align: left; font-size: 13.5px; white-space: nowrap; }
+.task-menu .menu-item:hover:not(:disabled), .task-menu .menu-item:focus-visible { background: var(--bg); }
+.task-menu .menu-item:disabled { color: var(--muted); cursor: default; opacity: .6; }
+.task-menu .menu-item.danger { color: var(--fail); }
+.menu-sep { height: 1px; background: var(--rule); margin: 4px 2px; }
 .state-label { display: none; }
 .empty { padding: 28px 0; color: var(--muted); border-bottom: 1px solid var(--rule); }
 .empty code { color: var(--ink); }
@@ -248,7 +287,7 @@ button:disabled:hover { border-color: var(--rule); }
 .dtab table { border-collapse: collapse; width: 100%; font-size: 13.5px; font-variant-numeric: tabular-nums; }
 .dtab th, .dtab td { padding: 6px 10px; border-bottom: 1px solid var(--rule); text-align: left; vertical-align: top; }
 .dtab th { color: var(--muted); font-weight: 500; white-space: nowrap; }
-.dtab .mono { font-family: ui-monospace, Consolas, monospace; font-size: 12.5px; overflow-wrap: anywhere; }
+.dtab .mono { font-family: var(--mono); font-size: 12.5px; overflow-wrap: anywhere; }
 .dtab td.acts { white-space: nowrap; }
 .dtab td.acts button { margin-right: 6px; }
 .dtab td input { font: inherit; font-size: 14px; color: var(--ink); background: var(--surface); border: 1px solid var(--rule); border-radius: 6px; padding: 3px 8px; width: 14em; }
@@ -266,9 +305,14 @@ button:disabled:hover { border-color: var(--rule); }
 #viewer .msg { white-space: pre-wrap; overflow-wrap: anywhere; border-radius: 8px; padding: 8px 12px; font-size: 14px; }
 #viewer .msg.user { background: var(--wait-bg); border: 1px solid var(--rule); }
 #viewer .msg.assistant { background: var(--surface); border: 1px solid var(--rule); }
-#viewer .msg.tool { color: var(--muted); font-size: 12.5px; padding: 0 12px; font-family: ui-monospace, Consolas, monospace; }
+#viewer .msg.tool { color: var(--muted); font-size: 12.5px; padding: 0 12px; font-family: var(--mono); }
 #viewer .msg .when { display: block; color: var(--muted); font-size: 12px; margin-bottom: 2px; }
 #viewer .msg details summary { cursor: pointer; }
+#viewer .sub-btn { margin-left: 8px; font: inherit; font-size: 12px; padding: 0 8px; border-radius: 6px; cursor: pointer;
+  border: 1px solid var(--rule); background: var(--surface); color: var(--ink); }
+#viewer .sub { margin: 4px 0 6px 12px; padding-left: 10px; border-left: 2px solid var(--rule); display: flex;
+  flex-direction: column; gap: 6px; }
+#viewer .sub[hidden] { display: none; }  /* display: flex перебивал атрибут hidden: «Скрыть» не скрывал */
 #viewer .empty { color: var(--muted); }
 #settings summary { font-size: 15px; font-weight: 650; cursor: pointer; padding: 2px 0; }
 #settings summary:focus-visible { outline: 2px solid var(--move); outline-offset: 2px; }
@@ -473,6 +517,26 @@ button:disabled:hover { border-color: var(--rule); }
     </div>
     <div class="hint" data-en="For the project chosen above. In place of <code>{args}</code> the session puts what it would give the test runner (a project, a filter). With a command set, a session of a task may run tests only with it: aiflow refuses <code>dotnet test</code>, <code>pytest</code>, <code>npm test</code> and the like run directly — for example so that browser windows of the tests do not open on this computer. Empty — tests as usual.">Для выбранного выше проекта. На место <code>{args}</code> сессия ставит то, что дала бы раннеру тестов (проект, фильтр). Когда команда задана, сессия задачи запускает тесты только ею: прямой <code>dotnet test</code>, <code>pytest</code>, <code>npm test</code> и подобные aiflow отклоняет — например, чтобы окна браузеров из тестов не открывались на этом компьютере. Пусто — тесты как обычно.</div>
   </form>
+  <div class="setting" id="coordset">
+    <label for="cmodel" data-en="Coordinator model — the “Give a task” chat">Модель координатора — чат «Дать задачу»</label>
+    <div class="row">
+      <select id="cmodel">
+        <option value="sonnet">Sonnet</option>
+        <option value="opus">Opus</option>
+        <option value="fable">Fable</option>
+        <option value="haiku">Haiku</option>
+      </select>
+      <select id="ceffort">
+        <option value="" data-en="effort: default">effort: по умолчанию</option>
+        <option value="low">effort: low</option>
+        <option value="medium">effort: medium</option>
+        <option value="high">effort: high</option>
+        <option value="xhigh">effort: xhigh</option>
+        <option value="max">effort: max</option>
+      </select>
+    </div>
+    <div class="hint" data-en="For the project chosen above. Applies from the next “Give a task”: the open chat is replaced by a new one. A model picked in the chat itself lasts only until the chat is restarted (for example after a plugin update).">Для выбранного выше проекта. Действует со следующего нажатия «Дать задачу»: открытый чат заменится новым. Модель, выбранная в самом чате, живёт только до его перезапуска (например, после обновления плагина).</div>
+  </div>
   <div class="setting">
     <label for="explorer" data-en="Code search in task sessions">Поиск по коду в сессиях задач</label>
     <div class="row">
@@ -588,6 +652,16 @@ async function waitCommand(cid) {
 }
 
 // Имя проекта для списков: на сервере проекты разных нод могут называться одинаково
+const PR_STATES = {open: ["", "открыт", "open"], draft: ["pr-draft", "черновик", "draft"],
+  merged: ["pr-merged", "смержен", "merged"], closed: ["pr-closed", "закрыт", "closed"]};
+function folderBtn(k) {
+  const tip = T("Открыть папку проекта", "Open the project folder");
+  return `<button class="pfolder" data-act="open_folder" data-project="${k}" title="${tip}" aria-label="${tip}"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M1.75 1A1.75 1.75 0 0 0 0 2.75v10.5C0 14.216.784 15 1.75 15h12.5A1.75 1.75 0 0 0 16 13.25v-8.5A1.75 1.75 0 0 0 14.25 3H7.5a.25.25 0 0 1-.2-.1l-.9-1.2C6.07 1.26 5.55 1 5 1H1.75Z"/></svg></button>`;
+}
+function prButton(t) {
+  const s = PR_STATES[t.pr_state];  // состояние не известно — зелёная, как была
+  return `<a class="pr-btn${s && s[0] ? " " + s[0] : ""}" href="${esc(t.pr_url)}" target="_blank" rel="noopener noreferrer"${s ? ` title="${T(s[1], s[2])}"` : ""}>PR #${esc(t.pr)}</a>`;
+}
 function pname(p) { return SERVER && p.node ? `${p.node.name || p.node.id} / ${p.name}` : p.name; }
 
 const esc =(s) => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -645,19 +719,22 @@ Enter a task id of this project or project/id.`) + cur, "");
 }
 
 // Переписка любой сессии задачи — только чтение: панель не пишет в сессию и не будит её.
-const viewer = { key: null, id: null, sid: null, timer: null, shown: "" };
-const ROLE_NAME = { planner: () => T("Планировщик", "Planner"), worker: () => T("Исполнитель", "Worker") };
+const viewer = { key: null, id: null, sid: null, timer: null, shown: "", open: new Set(), subs: {} };
+const ROLE_NAME = { planner: () => T("Планировщик", "Planner"), worker: () => T("Исполнитель", "Worker"),
+                    reviewer: () => T("Ревьюер", "Reviewer") };
 
 function sessionLabel(s) {
   const live = s.state === "working" ? T(" · работает", " · working") : "";
-  return `${(ROLE_NAME[s.role] || (() => s.role))()} ${s.n} · ${time(s.started_at)}${s.model ? " · " + s.model : ""}${live}`;
+  const why = s.purpose ? " · " + s.purpose : "";  // зачем будили: правки по ревью, CI…; у ревьюера — план или код
+  const rounds = s.rounds > 1 ? T(` · раундов: ${s.rounds}`, ` · ${s.rounds} rounds`) : "";
+  return `${(ROLE_NAME[s.role] || (() => s.role))()} ${s.n}${why} · ${time(s.started_at)}${s.model ? " · " + s.model : ""}${rounds}${live}`;
 }
 
 function openSessions(key, id) {
   const t = findTask(key, id);
   const list = (t && t.sessions) || [];
   if (!list.length) return toast(T("У задачи ещё нет сессий", "The task has no sessions yet"));
-  Object.assign(viewer, { key, id, shown: "" });
+  Object.assign(viewer, { key, id, shown: "", open: new Set(), subs: {} });
   $("vttl").textContent = `${id}: ${t.title || ""}`;
   $("vsel").innerHTML = list.map(s => `<option value="${esc(s.id)}">${esc(sessionLabel(s))}</option>`).join("");
   viewer.sid = list[list.length - 1].id;
@@ -695,16 +772,62 @@ async function loadTranscript(scroll) {
   const atEnd = box.scrollHeight - box.scrollTop - box.clientHeight < 40;
   const msgs = data.messages || [];
   const head = data.total > msgs.length ? `<div class="empty">${esc(T(`Показаны последние ${msgs.length} из ${data.total}`, `The last ${msgs.length} of ${data.total} are shown`))}</div>` : "";
-  box.innerHTML = head + (msgs.length ? msgs.map(m => {
-    const when = m.who === "tool" ? "" : `<span class="when">${m.who === "user" ? T("Задание или ответ", "Prompt or reply") : T("Модель", "Model")} · ${esc(time(m.at))}</span>`;
-    const long = m.who === "user" && m.text.length > 1200;  // задание задачи — длинное: свёрнуто
-    const body = long ? `<details><summary>${esc(m.text.slice(0, 300))}…</summary>${esc(m.text)}</details>` : esc(m.text);
-    return `<div class="msg ${m.who}">${when}${body}</div>`;
-  }).join("") : `<div class="empty">${esc(data.found ? T("В сессии ещё нет сообщений", "The session has no messages yet") : T("Журнал сессии не найден", "The session log is not found"))}</div>`);
+  box.innerHTML = head + (msgs.length ? msgsHtml(msgs) : `<div class="empty">${esc(data.found ? T("В сессии ещё нет сообщений", "The session has no messages yet") : T("Журнал сессии не найден", "The session log is not found"))}</div>`);
+  for (const aid of viewer.open) showSub(aid, false);  // раскрытые сабагенты остаются раскрытыми после перечитывания
   if (scroll || atEnd) box.scrollTop = box.scrollHeight;
 }
 
-$("vsel").addEventListener("change", e => { viewer.sid = e.target.value; viewer.shown = ""; loadTranscript(true); });
+function msgsHtml(msgs) {
+  return msgs.map(m => {
+    const when = m.who === "tool" ? "" : `<span class="when">${m.who === "user" ? T("Задание или ответ", "Prompt or reply") : T("Модель", "Model")} · ${esc(time(m.at))}</span>`;
+    const long = m.who === "user" && m.text.length > 1200;  // задание задачи — длинное: свёрнуто
+    const body = long ? `<details><summary>${esc(m.text.slice(0, 300))}…</summary>${esc(m.text)}</details>` : esc(m.text);
+    // вызов агента (Explore, aiflow:explorer…): его переписка — по кнопке, под строкой вызова
+    const sub = m.agent ? `<button type="button" class="sub-btn" data-agent="${esc(m.agent)}">${viewer.open.has(m.agent) ? T("Скрыть", "Hide") : T("Показать", "Show")}</button></div><div class="sub" data-sub="${esc(m.agent)}" hidden>` : "";
+    return `<div class="msg ${m.who}">${when}${body}${sub}</div>`;
+  }).join("");
+}
+
+// Переписка сабагента: из кэша сразу, затем перечитать (агент работающей сессии ещё пишет)
+async function showSub(aid, fresh) {
+  const box = document.querySelector(`#vmsgs [data-sub="${CSS.escape(aid)}"]`);
+  if (!box) return;
+  box.hidden = false;
+  if (viewer.subs[aid]) box.innerHTML = viewer.subs[aid];
+  else box.innerHTML = `<div class="empty">${esc(T("Читаю…", "Reading…"))}</div>`;
+  if (viewer.subs[aid] && !fresh) return;
+  const sid = viewer.sid;
+  let data;
+  try {
+    data = (await api("GET", `/api/transcript?project=${encodeURIComponent(viewer.key)}&id=${encodeURIComponent(viewer.id)}&sid=${encodeURIComponent(sid)}&agent=${encodeURIComponent(aid)}`)).data;
+  } catch (e) {
+    box.innerHTML = `<div class="empty">${esc(T("Не удалось прочитать сабагента: ", "Could not read the subagent: ") + e.message)}</div>`;
+    return;
+  }
+  if (sid !== viewer.sid) return;
+  const msgs = data.messages || [];
+  viewer.subs[aid] = msgs.length ? msgsHtml(msgs) : `<div class="empty">${esc(data.found ? T("У сабагента ещё нет сообщений", "The subagent has no messages yet") : T("Журнал сабагента не найден", "The subagent log is not found"))}</div>`;
+  const now = document.querySelector(`#vmsgs [data-sub="${CSS.escape(aid)}"]`);
+  if (now && viewer.open.has(aid)) now.innerHTML = viewer.subs[aid];
+}
+
+$("vmsgs").addEventListener("click", e => {
+  const b = e.target.closest(".sub-btn");
+  if (!b) return;
+  const aid = b.dataset.agent;
+  if (viewer.open.has(aid)) {
+    viewer.open.delete(aid);
+    const box = document.querySelector(`#vmsgs [data-sub="${CSS.escape(aid)}"]`);
+    if (box) box.hidden = true;
+    b.textContent = T("Показать", "Show");
+  } else {
+    viewer.open.add(aid);
+    b.textContent = T("Скрыть", "Hide");
+    showSub(aid, true);
+  }
+});
+
+$("vsel").addEventListener("change", e => { viewer.sid = e.target.value; viewer.shown = ""; viewer.open = new Set(); viewer.subs = {}; loadTranscript(true); });
 $("vclose").addEventListener("click", closeSessions);
 $("viewer").addEventListener("click", e => { if (e.target.id === "viewer") closeSessions(); });
 document.addEventListener("keydown", e => { if (e.key === "Escape" && !$("viewer").hidden) closeSessions(); });
@@ -717,6 +840,35 @@ async function amendTask(key, id) {
   const value = prompt(T(`Дополнить задачу ${id}: ${who}. Текст дополнения:`, `Amend task ${id}: ${who}. Amendment text:`), "");
   if (value === null || !value.trim()) return;
   await act("amend", key, id, value);
+}
+
+// Файлы — base64 в теле действия: панель и служба на одной машине, отдельный приём файлов не нужен
+function fileData(f) {
+  return new Promise((res, rej) => {
+    const r = new FileReader();
+    r.onload = () => res(String(r.result).replace(/^data:[^,]*,/, ""));
+    r.onerror = () => rej(r.error);
+    r.readAsDataURL(f);
+  });
+}
+
+function addFiles(key, id) {
+  const input = document.createElement("input");
+  input.type = "file";
+  input.multiple = true;
+  input.addEventListener("change", async () => {
+    const list = Array.from(input.files || []);
+    if (!list.length) return;
+    const names = list.map(f => f.name).join(", ");
+    const note = prompt(T(`Файлы для задачи ${id}: ${names}.\nЧто с ними сделать? (можно оставить пустым)`,
+      `Files for task ${id}: ${names}.\nWhat to do with them? (may be empty)`), "");
+    if (note === null) return;
+    let files;
+    try { files = await Promise.all(list.map(async f => ({ name: f.name, data: await fileData(f) }))); }
+    catch (e) { return toast(T("Не удалось прочитать файл: ", "Could not read a file: ") + e); }
+    await act("add_files", key, id, { files, note });
+  });
+  input.click();
 }
 
 async function cancelTask(key, id) {
@@ -746,7 +898,7 @@ function staleToken() {
 
 // Действия, которые очередь применит на ближайшем проходе: до тех пор кнопки задачи
 // (или очереди проекта) заблокированы, чтобы не нажать дважды и не гадать, сработало ли.
-const QUEUED = new Set(["approve", "retry", "allow_paths", "cancel", "pause", "resume"]);
+const QUEUED = new Set(["approve", "retry", "allow_paths", "cancel", "pause", "resume", "hold", "unhold"]);
 const BUSY_MS = 3 * 60 * 1000;
 // Блокировка переживает перезагрузку страницы и другие окна панели: хранится в localStorage.
 // Так было: после перезагрузки кнопки снова становились активными, пока очередь ещё выполняла нажатое.
@@ -776,7 +928,8 @@ function sigOf(key, id) {
   // дописывал пути, страница считала, что всё сделано, и кнопки оживали, пока очередь ещё повторяла задачу.
   // Вопросы планировщика — тоже перемена: одобрение с ними очередь отклонит, и ждать тогда нечего.
   const t = findTask(key, id);
-  return t ? t.state + "|" + (t.questions || []).length : "gone";
+  // пауза задачи состояние не меняет: блокировка кнопки снимается, когда пауза поставлена или снята
+  return t ? t.state + "|" + (t.questions || []).length + "|" + !!t.hold : "gone";
 }
 function isBusy(key, id) {
   if (inflight.has(busyKey(key, id))) return true;  // команда сервера ещё не дошла до итога
@@ -831,8 +984,8 @@ async function act(action, key, id, value, later) {
       return;
     }
     if (action === "cancel" && d.warnings && d.warnings.length) { toast(T("Снята, но: ", "Cancelled, but: ") + d.warnings.join("; ")); setTimeout(load, 600); return; }
-    toast(T({ after: "Порядок задач изменён", amend: "Дополнение принято — его получит сессия задачи", allow_paths: "Пути разрешены, задача продолжит работу", cancel: "Задача снята", approve: "План одобрен", retry: "Повтор поставлен", pause: "Очередь на паузе", forget: "Проект убран из службы" },
-      { after: "Task order changed", amend: "Amendment accepted — the task session will get it", allow_paths: "Paths allowed, the task continues", cancel: "Task cancelled", approve: "Plan approved", retry: "Retry queued", pause: "Queue paused", forget: "Project removed from the service" })[action]
+    toast(T({ add_files: "Файлы приложены — их пути получит сессия задачи", after: "Порядок задач изменён", amend: "Дополнение принято — его получит сессия задачи", allow_paths: "Пути разрешены, задача продолжит работу", cancel: "Задача снята", hold: "Задача на паузе", unhold: "Задача продолжает", approve: "План одобрен", retry: "Повтор поставлен", pause: "Очередь на паузе", forget: "Проект убран из службы" },
+      { add_files: "Files attached — the task session will get their paths", after: "Task order changed", amend: "Amendment accepted — the task session will get it", allow_paths: "Paths allowed, the task continues", cancel: "Task cancelled", hold: "Task paused", unhold: "Task resumed", approve: "Plan approved", retry: "Retry queued", pause: "Queue paused", forget: "Project removed from the service" })[action]
       || (action === "resume" ? resumeToast(key) : T("Готово", "Done")));
     setTimeout(load, 600);
   } catch (e) {
@@ -1071,7 +1224,7 @@ function renderWaiting() {
     if (answers) acts.push(`<button class="primary" data-act="open_session" data-project="${k}" data-id="${id}" title="${T("Откроет чат планировщика: ответьте там или напишите «реши сам»", "Opens the planner chat: answer there or write “decide yourself”")}">${T("Ответить", "Answer")}</button>`);
     if (t.state === "needs_human") acts.push(`<button class="primary" data-act="retry" data-project="${k}" data-id="${id}"${d}>${T("Повторить", "Retry")}</button>`);
     if (!SERVER && (t.asks_paths || (/защищ|protected|allow-path/i.test(t.needs || "") && !/classifier (denied|blocked)|auto[- ]mode classifier|permission (rule )?denied/i.test(t.needs || "")))) acts.push(`<button data-allow="${id}" data-project="${k}"${d}>${T("Разрешить пути…", "Allow paths…")}</button>`);
-    if (t.pr_url) acts.push(`<a href="${esc(t.pr_url)}" target="_blank" rel="noopener noreferrer">PR #${esc(t.pr)}</a>`);
+    if (t.pr_url) acts.push(prButton(t));
     for (const s of (t.serve || []).filter(s => s.alive)) acts.push(`<a href="${esc(s.url)}" target="_blank" rel="noopener noreferrer">${esc(s.name)} :${esc(s.port)}</a>`);
     if (!SERVER && t.session && t.session.id && !answers) acts.push(`<button data-act="open_session" data-project="${k}" data-id="${id}">${T("Открыть сессию", "Open session")}</button>`);
     acts.push(`<button class="danger" data-cancel="${id}" data-project="${k}"${d}>${T("Снять", "Cancel")}</button>`);
@@ -1089,6 +1242,16 @@ function renderWaiting() {
 // Одно определение для доски и для свёрнутой строки проекта: прежде строка считала «ответ дан» задачей в работе.
 const isClosed = t => t.state === "merged" || t.state === "done" || t.state === "cancelled";
 const isEnded = t => isClosed(t) || t.state === "answered";
+
+// цель (kind: goal) и её задачи: круг, сколько сделано; по наведению — что решала сессия цели в каждом круге
+function goalTag(t) {
+  if (t.goal_info) {
+    const g = t.goal_info;
+    const log = (g.log || []).map(x => `${T("круг", "round")} ${x.round}: ${x.summary || (x.tasks || []).join(", ")}`).join("\n");
+    return `<div class="dates goal" title="${esc(log)}">${T("цель", "goal")} · ${T("круг", "round")} ${g.round} ${T("из", "of")} ${g.max} · ${T("сделано задач", "tasks done")} ${g.finished}/${g.tasks}</div>`;
+  }
+  return t.goal ? `<div class="dates goal">${T("цель", "goal")} ${esc(t.goal)} · ${T("круг", "round")} ${t.goal_round || 1}</div>` : "";
+}
 
 function renderBoard(p) {
   const k = esc(p.key);
@@ -1115,11 +1278,11 @@ function renderBoard(p) {
     const dates = !upd ? ""
       : t.created_at ? `<div class="dates" title="${T("Создана", "Created")} ${esc(fullTime(t.created_at))}; ${T("обновлена", "updated")} ${esc(fullTime(upd))}">${T("создана", "created")} ${esc(time(t.created_at))} · ${T("обновлена", "updated")} ${esc(time(upd))}</div>`
       : `<div class="dates" title="${T("Обновлена", "Updated")} ${esc(fullTime(upd))}">${T("обновлена", "updated")} ${esc(time(upd))}</div>`;
-    const name = `<div class="id">${id}</div><div class="title" title="${esc(t.title)}">${esc(t.title)}</div>${dates}${phase}`;
+    const name = `<div class="id">${id}</div><div class="title" title="${esc(t.title)}">${esc(t.title)}</div>${goalTag(t)}${dates}${phase}`;
     const head = !SERVER && t.session && t.session.id
       ? `<button class="open" data-act="open_session" data-project="${k}" data-id="${id}" title="${T(`Открыть сессию ${esc(t.session.role || "")} в терминале`, `Open the ${esc(t.session.role || "")} session in a terminal`)}">${name}</button>`
       : name;
-    html += `<div class="task">${head}<div class="state-label here ${tn}">${esc(t.label)}${t.needs ? " — " + esc(t.needs) : ""}</div>${t.answer ? `<div class="why" title="${esc(t.answer)}">${esc(t.answer)}</div>` : ""}</div>`;
+    html += `<div class="task">${head}<div class="state-label here ${tn}">${esc(t.label)}${t.hold ? T(" · на паузе", " · paused") : ""}${t.needs ? " — " + esc(t.needs) : ""}</div>${t.answer ? `<div class="why" title="${esc(t.answer)}">${esc(t.answer)}</div>` : ""}</div>`;
     STATIONS.forEach((_, i) => {
       // пропущенный шаг (t.skipped): задача через него не шла — рисуется бледным
       const skip = skipped.has(i);
@@ -1134,16 +1297,26 @@ function renderBoard(p) {
       html += `<div class="cell ${edge} ${pos}"${spent ? ` data-tip="${spent}"` : ""}>${dot}</div>`;
     });
     const srv = (t.serve || []).filter(s => s.alive).map(s => `<a href="${esc(s.url)}" target="_blank" rel="noopener noreferrer" title="${T("Процесс задачи (aiflow serve)", "Task process (aiflow serve)")}">${esc(s.name)} :${esc(s.port)}</a>`).join(" ");
-    const pr = (t.pr ? (t.pr_url ? `<a href="${esc(t.pr_url)}" target="_blank" rel="noopener noreferrer">#${esc(t.pr)}</a>` : "#" + esc(t.pr)) : "—") + (srv ? " · " + srv : "");
+    const pr = (t.pr ? (t.pr_url ? prButton(t) : "#" + esc(t.pr)) : "—") + (srv ? " · " + srv : "");
     const rounds = t.rounds ? `${T("раунд", "round")} ${esc(t.rounds)}/${esc(t.max_rounds)}` : (t.review_lock ? T("на ревью", "in review") : "");
-    const rev = !SERVER && t.reviewer_session ? `<button class="link" data-act="open_reviewer" data-project="${k}" data-id="${id}" title="${T("Открыть сессию ревьюера opencode в терминале", "Open the opencode reviewer session in a terminal")}">${T("Ревьюер", "Reviewer")}</button> ` : "";
+    // Все действия задачи — в меню «⋯»: в строке их стало столько, что узкая колонка разъезжалась
+    const mi = (attrs, label, title, extra = "") => `<button type="button" role="menuitem" class="menu-item${extra}" ${attrs} title="${title}">${label}</button>`;
+    const items = [];
     const nses = SERVER ? 0 : (t.sessions || []).length;  // переписку читает только служба: журналы на её диске
-    const ses = nses ? `<button class="link" data-sessions="${id}" data-project="${k}" title="${T("Переписка сессий задачи — только чтение", "The task's session transcripts — read only")}">${T("Сессии", "Sessions")} (${nses})</button> ` : "";
-    // сессии и ревьюер — своей строкой: в одной строке с действиями узкая колонка наезжала на клетки доски
-    const looks = ses || rev ? `<div class="acts-row">${ses}${rev}</div>` : "";
-    const cancel = isClosed(t) ? looks
-      : looks + `<div class="acts-row">${t.asks_paths && !SERVER ? `<button class="link" data-allow="${id}" data-project="${k}" title="${T("Задаче нужен защищённый путь", "The task needs a protected path")}${t.wants_paths && t.wants_paths.length ? ": " + esc(t.wants_paths.join(", ")) : ""}">${T("Разрешить пути…", "Allow paths…")}</button> · ` : ""}${["new", "planning", "plan_check", "plan_review", "approved", "discussing", "needs_human"].includes(t.state) ? `<button class="link" data-after="${id}" data-project="${k}" title="${T("Начать задачу после другой", "Start the task after another one")}${t.depends_on && t.depends_on.length ? T(". Сейчас ждёт: ", ". Now waits for: ") + esc(t.depends_on.join(", ")) : ""}">${T("После…", "After…")}</button> · ` : ""}<button class="link" data-amend="${id}" data-project="${k}" title="${T("Добавить правку к идущей задаче", "Add a change to the running task")}">${T("Дополнить", "Amend")}${t.amend_pending ? " (" + esc(t.amend_pending) + T(" ждёт)", " pending)") : ""}</button> `
-      + `<button class="link danger" data-cancel="${id}" data-project="${k}" title="${T("Остановить сессии задачи и закрыть её PR", "Stop the task's sessions and close its PR")}"${dis(p.key, t.id)}>${T("Снять", "Cancel")}</button></div>`;
+    if (nses) items.push(mi(`data-sessions="${id}" data-project="${k}"`, `${T("Сессии", "Sessions")} (${nses})`, T("Переписка сессий задачи — только чтение", "The task's session transcripts — read only")));
+    if (!SERVER && t.reviewer_session) items.push(mi(`data-act="open_reviewer" data-project="${k}" data-id="${id}"`, T("Ревьюер", "Reviewer"), T("Открыть сессию ревьюера opencode в терминале", "Open the opencode reviewer session in a terminal")));
+    if (!isClosed(t)) {
+      if (items.length) items.push(`<div class="menu-sep" role="separator"></div>`);
+      if (t.asks_paths && !SERVER) items.push(mi(`data-allow="${id}" data-project="${k}"`, T("Разрешить пути…", "Allow paths…"), T("Задаче нужен защищённый путь", "The task needs a protected path") + (t.wants_paths && t.wants_paths.length ? ": " + esc(t.wants_paths.join(", ")) : "")));
+      if (["new", "planning", "plan_check", "plan_review", "approved", "discussing", "needs_human"].includes(t.state)) items.push(mi(`data-after="${id}" data-project="${k}"`, T("После…", "After…"), T("Начать задачу после другой", "Start the task after another one") + (t.depends_on && t.depends_on.length ? T(". Сейчас ждёт: ", ". Now waits for: ") + esc(t.depends_on.join(", ")) : "")));
+      if (!SERVER) items.push(mi(`data-files="${id}" data-project="${k}"`, T("Добавить файлы…", "Add files…"), T("Приложить файлы с этого компьютера: они лягут в папку задачи, а её сессия получит их пути", "Attach files from this computer: they go to the task folder, and its session gets their paths")));
+      items.push(mi(`data-amend="${id}" data-project="${k}"`, T("Дополнить", "Amend") + (t.amend_pending ? " (" + esc(t.amend_pending) + T(" ждёт)", " pending)") : ""), T("Добавить правку к идущей задаче", "Add a change to the running task")));
+      items.push(mi(`data-act="${t.hold ? "unhold" : "hold"}" data-project="${k}" data-id="${id}"${dis(p.key, t.id)}`, t.hold ? T("Продолжить", "Resume") : T("Пауза", "Pause"), t.hold ? T("Снять задачу с паузы: очередь продолжит её с того же места", "Resume the task: the queue continues it from where it stopped") : T("Поставить задачу на паузу: очередь не запускает и не будит её сессии, идущий ход доработает", "Pause the task: the queue does not start or wake its sessions, a running turn finishes")));
+      items.push(`<div class="menu-sep" role="separator"></div>`);
+      items.push(mi(`data-cancel="${id}" data-project="${k}"${dis(p.key, t.id)}`, T("Снять", "Cancel"), T("Остановить сессии задачи и закрыть её PR", "Stop the task's sessions and close its PR"), " danger"));
+    }
+    const mk = p.key + "|" + t.id, open = openMenu === mk;
+    const cancel = items.length ? `<div class="acts-row menu-wrap"><button type="button" class="menu-btn" data-menu="${esc(mk)}" aria-haspopup="menu" aria-expanded="${open}" title="${T("Действия задачи", "Task actions")}" aria-label="${T("Действия задачи", "Task actions")} ${id}">⋯</button>${open ? `<div class="task-menu" role="menu">${items.join("")}</div>` : ""}</div>` : "";
     html += `<div class="meta"><div class="num">${pr}${rounds ? ", " + rounds : ""}</div><div class="line2 num"${cyclesTotal(t) ? ` data-tip="${T("Всего циклов", "Total cycles")}: ${num(cyclesTotal(t))}. ${esc(cyclesTitle(t))}"` : ""}>${t.tokens ? tokens(t.tokens) + T(" токенов", " tokens") + (t.cost ? " · " + money(t.cost) : "") : "—"}</div>${cancel}</div>`;
     return html;
   };
@@ -1211,7 +1384,7 @@ function renderProject(p) {
   const folded = open ? "" : `, ${T("задач в работе", pl(live.length, "task", "tasks") + " in progress")}: ${live.length}${waits ? T(`, ждут вас: <b>${waits}</b>`, `, <b>${waits}</b> waiting for you`) : ""}`;
   return `<section class="project${open ? "" : " folded"}">
     <div class="phead">
-      <div><h2>${fold}${/^https?:\/\//.test(p.repo_url || "") ? `<a href="${esc(p.repo_url)}" target="_blank" rel="noopener noreferrer" title="${T("Открыть репозиторий", "Open the repository")}">${esc(p.name)}</a>` : esc(p.name)}</h2>
+      <div><h2>${fold}${/^https?:\/\//.test(p.repo_url || "") ? `<a href="${esc(p.repo_url)}" target="_blank" rel="noopener noreferrer" title="${T("Открыть репозиторий", "Open the repository")}">${esc(p.name)}</a>` : esc(p.name)}${SERVER ? "" : folderBtn(k)}</h2>
         <div class="sub">${T(`база <b>${esc(p.base)}</b>, до ${esc(p.concurrency)} сессий параллельно`,
           `base <b>${esc(p.base)}</b>, up to ${esc(p.concurrency)} ${pl(Number(p.concurrency), "session", "sessions")} in parallel`)}${mon}${folded}</div>${pauseNote}</div>
       <div class="queue">${qstate}${qbtn}${forget}</div>
@@ -1278,6 +1451,10 @@ function selecting() {
   return !!sel && !sel.isCollapsed && sel.toString().length > 0;
 }
 let pendingState = null;
+// Открытое меню «⋯» задачи ("проект|id"): переживает фоновые перерисовки панели
+let openMenu = null;
+function setMenu(mk) { openMenu = mk; if (last) render(last); if (mk) document.querySelector(".task-menu .menu-item:not(:disabled)")?.focus(); }
+document.addEventListener("keydown", e => { if (e.key === "Escape" && openMenu) { const mk = openMenu; setMenu(null); document.querySelector(`[data-menu="${CSS.escape(mk)}"]`)?.focus(); } });
 // Подсказка у элементов с data-tip: показывается сразу при наведении. Системная (title) ждёт около секунды,
 // а по шагам доски водят курсором подряд.
 const tip = $("tip");
@@ -1337,6 +1514,14 @@ async function openOutside(href) {
 }
 
 document.addEventListener("click", (e) => {
+  const mb = e.target.closest("[data-menu]");
+  if (mb) return setMenu(openMenu === mb.dataset.menu ? null : mb.dataset.menu);
+  if (openMenu) {  // клик по пункту выполняет его, клик мимо — просто закрывает меню
+    const inMenu = e.target.closest(".task-menu");
+    if (inMenu && e.target.closest(".menu-item:disabled")) return;
+    openMenu = null; if (last) render(last);
+    if (!inMenu) return;
+  }
   const out = !SERVER && e.target.closest('a[target="_blank"]');
   if (out && /^https?:\/\//.test(out.href) && e.button === 0 && !(e.ctrlKey || e.shiftKey || e.metaKey || e.altKey)) {
     e.preventDefault();
@@ -1360,6 +1545,8 @@ document.addEventListener("click", (e) => {
   if (aft) return afterTask(aft.dataset.project, aft.dataset.after);
   const vs = e.target.closest("[data-sessions]");
   if (vs) return openSessions(vs.dataset.project, vs.dataset.sessions);
+  const fls = e.target.closest("[data-files]");
+  if (fls) return addFiles(fls.dataset.project, fls.dataset.files);
   const amd = e.target.closest("[data-amend]");
   if (amd) return amendTask(amd.dataset.project, amd.dataset.amend);
   const al = e.target.closest("[data-allow]");
@@ -1385,6 +1572,11 @@ async function loadSettings(refresh) {
     const input = $("rmodel");
     if (settingsFor !== key || !refresh) input.value = d.reviewer_model;
     $("explorer").value = d.explorer || "aiflow";
+    $("coordset").hidden = SERVER;  // на сервере «Дать задачу» — форма, чата координатора нет
+    const cm = $("cmodel"), cmv = d.coordinator_model || "sonnet";
+    if (![...cm.options].some(o => o.value === cmv)) cm.add(new Option(cmv, cmv));  // полный id из config.json
+    cm.value = cmv;
+    $("ceffort").value = d.coordinator_effort || "";
     $("projdesc").value = d.description || "";
     $("testcmd").value = d.test_command || "";
     input.dataset.saved = d.reviewer_model;
@@ -1443,6 +1635,17 @@ $("testform").addEventListener("submit", async (e) => {
     toast(d.test_command ? T("Команда тестов сохранена", "Test command saved") : T("Команда тестов убрана", "Test command removed"));
   } catch (err) { failToast(err); }
 });
+
+async function saveCoordinator() {
+  const key = $("rmproj").value;
+  try {
+    const d = await postAction({ action: "set_coordinator_model", project: key, model: $("cmodel").value, effort: $("ceffort").value });
+    toast(T(`Модель координатора: ${d.coordinator_model}${d.coordinator_effort ? ", effort " + d.coordinator_effort : ""} — со следующего «Дать задачу»`,
+            `Coordinator model: ${d.coordinator_model}${d.coordinator_effort ? ", effort " + d.coordinator_effort : ""} — from the next “Give a task”`));
+  } catch (err) { failToast(err); loadSettings(false); }
+}
+$("cmodel").addEventListener("change", saveCoordinator);
+$("ceffort").addEventListener("change", saveCoordinator);
 
 $("explorer").addEventListener("change", async () => {
   const sel = $("explorer"), key = $("rmproj").value;

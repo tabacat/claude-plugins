@@ -131,6 +131,7 @@ public sealed partial class PanelTests : IDisposable
     [InlineData("/api/state", true)]
     [InlineData("/node/v1/ping", false)]
     [InlineData("/healthz", false)]
+    [InlineData("/fonts/mona-sans-vf.woff2", false)]
     [InlineData("/", true)]
     [InlineData("/no-such-page", false)]
     public async Task Security_headers_are_on_every_response(string path, bool signedIn)
@@ -173,6 +174,48 @@ public sealed partial class PanelTests : IDisposable
         Assert.Equal(type, response.Content.Headers.ContentType!.MediaType);
         Assert.Contains("max-age=86400", response.Headers.CacheControl!.ToString(), StringComparison.Ordinal);
         Assert.Equal(await File.ReadAllBytesAsync(Vendored(file)), await response.Content.ReadAsByteArrayAsync());
+    }
+
+    [Fact]
+    public async Task Every_vendored_font_file_is_served_anonymously_with_its_type_and_a_long_cache()
+    {
+        var files = Directory.GetFiles(Vendored("web/fonts"));
+        Assert.Contains(files, f => Path.GetFileName(f) == "mona-sans-vf.woff2");
+        Assert.Contains(files, f => Path.GetFileName(f) == "inter-variable.woff2");
+        Assert.Contains(files, f => Path.GetExtension(f) == ".txt");
+
+        foreach (var file in files)
+        {
+            var name = Path.GetFileName(file);
+            var response = await _host.Client.GetAsync("/fonts/" + name);
+
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            var expectedType = Path.GetExtension(name) == ".woff2" ? "font/woff2" : "text/plain; charset=utf-8";
+            Assert.Equal(expectedType, response.Content.Headers.ContentType!.ToString());
+            Assert.Contains("public", response.Headers.CacheControl!.ToString(), StringComparison.Ordinal);
+            Assert.Contains("max-age=2592000", response.Headers.CacheControl!.ToString(), StringComparison.Ordinal);
+            Assert.Equal(await File.ReadAllBytesAsync(file), await response.Content.ReadAsByteArrayAsync());
+        }
+    }
+
+    [Theory]
+    [InlineData("/fonts/nope.woff2")]
+    [InlineData("/fonts/..%2Fui.html")]
+    [InlineData("/fonts/%2e%2e%2fui.html")]
+    [InlineData("/fonts/..%5Cui.html")]
+    [InlineData("/fonts/MONA-SANS-VF.WOFF2")]
+    [InlineData("/fonts/")]
+    public async Task Unknown_font_names_and_traversal_attempts_return_404(string path)
+    {
+        var response = await _host.Client.GetAsync(path);
+
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+    }
+
+    [Fact]
+    public void Vendored_page_loads_fonts_from_the_served_folder()
+    {
+        Assert.Contains("fonts/", File.ReadAllText(Vendored("ui.html")), StringComparison.Ordinal);
     }
 
     [Fact]
