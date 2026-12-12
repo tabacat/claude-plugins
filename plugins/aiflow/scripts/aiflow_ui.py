@@ -395,12 +395,77 @@ def open_folder(path) -> bool:
     try:
         if sys.platform == "win32":
             os.startfile(str(path))  # noqa: S606
+            threading.Thread(target=_raise_explorer, args=(path,), daemon=True).start()
         else:
             subprocess.Popen(["open" if sys.platform == "darwin" else "xdg-open", str(path)],
                              stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     except OSError:
         return False
     return True
+
+
+def _explorer_title_matches(title: str, path: Path) -> bool:
+    """Заголовок окна Проводника — имя папки или полный путь (настройка Проводника), в Windows 11 с хвостом
+    « - Проводник» / « - File Explorer»."""
+    title = title.strip().lower()
+    for t in {(path.name or str(path)).lower(), str(path).lower()}:
+        if title == t or any(title.startswith(t + sep) for sep in (" - ", " — ", " – ")):
+            return True
+    return False
+
+
+def _raise_explorer(path: Path, wait: float = 5.0) -> None:
+    """Окно Проводника с папкой — на передний план. Панель служит фоновый процесс: окно, которое открыл
+    os.startfile, Windows оставляет за браузером и только мигает кнопкой на панели задач; уже открытая папка
+    тоже не выходит вперёд. Окно ищется по классу и заголовку, пока не появится (до wait секунд).
+    SetForegroundWindow срабатывает, когда поток подключён к вводу окна, которое сейчас впереди."""
+    try:
+        import ctypes
+        from ctypes import wintypes
+        user32 = ctypes.WinDLL("user32")
+        kernel32 = ctypes.WinDLL("kernel32")
+        user32.GetForegroundWindow.restype = wintypes.HWND
+        user32.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.c_void_p]
+        for fn in ("IsIconic", "ShowWindow", "BringWindowToTop", "SetForegroundWindow", "GetClassNameW",
+                   "GetWindowTextW", "IsWindowVisible"):
+            getattr(user32, fn).argtypes = [wintypes.HWND] + {
+                "ShowWindow": [ctypes.c_int], "GetClassNameW": [wintypes.LPWSTR, ctypes.c_int],
+                "GetWindowTextW": [wintypes.LPWSTR, ctypes.c_int]}.get(fn, [])
+        proc = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+        found: list = []
+
+        def visit(hwnd, _):
+            buf = ctypes.create_unicode_buffer(512)
+            if user32.IsWindowVisible(hwnd) and user32.GetClassNameW(hwnd, buf, 512) and buf.value == "CabinetWClass":
+                user32.GetWindowTextW(hwnd, buf, 512)
+                if _explorer_title_matches(buf.value, path):
+                    found.append(hwnd)
+                    return False
+            return True
+
+        cb = proc(visit)
+        deadline = time.monotonic() + wait
+        while True:
+            user32.EnumWindows(cb, 0)
+            if found or time.monotonic() > deadline:
+                break
+            time.sleep(0.1)
+        if not found:
+            return
+        hwnd = found[0]
+        if user32.IsIconic(hwnd):
+            user32.ShowWindow(hwnd, 9)  # SW_RESTORE
+        me = kernel32.GetCurrentThreadId()
+        fg = user32.GetWindowThreadProcessId(user32.GetForegroundWindow(), None)
+        attached = bool(fg and fg != me and user32.AttachThreadInput(me, fg, True))
+        try:
+            user32.BringWindowToTop(hwnd)
+            user32.SetForegroundWindow(hwnd)
+        finally:
+            if attached:
+                user32.AttachThreadInput(me, fg, False)
+    except (OSError, AttributeError, ValueError):
+        return
 
 
 FONT_DIR = Path(__file__).resolve().parent.parent / "web" / "fonts"
