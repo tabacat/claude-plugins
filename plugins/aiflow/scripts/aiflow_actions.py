@@ -124,7 +124,7 @@ def remote_projects(stores: dict, project_state) -> list[dict]:
 
 def remote_state(stores: dict, project_state, seq: int) -> dict:
     """Снимок состояния ноды для PUT /node/v1/state."""
-    return {"plugin_version": aiflow.BUILD, "lang": aiflow.lang(), "now": zulu(), "seq": int(seq),
+    return {"plugin_version": aiflow.VERSION, "lang": aiflow.lang(), "now": zulu(), "seq": int(seq),
             "projects": remote_projects(stores, project_state)}
 
 

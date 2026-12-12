@@ -41,16 +41,17 @@ def install_rank(root: Path) -> str:
     Номер из plugin.json, если он там есть. Без него Claude Code ставит плагин в папку с именем по SHA коммита —
     по имени не понять, какая новее. Тогда порядок — время установки: «0.3.<секунды>», больше любой 0.2.x.
     Время — файла plugin.json, а не папки: в папку старой установки Claude Code потом кладёт .orphaned_at.
-    Запуск из репозитория (не из кэша плагинов) — «0»: он не новее ни одной установки."""
+    Запуск из репозитория (не из кэша плагинов) — «0.0.0»: он не новее ни одной установки. Всегда X.Y.Z:
+    так его требует протокол aiflow-server (plugin_version)."""
     num = _manifest_version(root) or root.name
     if num and all(part.isdigit() for part in num.split(".")):
         return num  # номер из plugin.json или папка установки с номером в имени (так ставились версии до 0.3)
     if not in_plugin_cache(root):
-        return "0"
+        return "0.0.0"
     try:
         return f"0.3.{int((root / '.claude-plugin' / 'plugin.json').stat().st_mtime)}"
     except OSError:
-        return "0"
+        return "0.0.0"
 
 
 # VERSION — для сравнения служб и установок между собой (install_rank); BUILD — что показать человеку:

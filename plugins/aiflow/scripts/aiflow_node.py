@@ -353,7 +353,7 @@ def join(origin: str, name: str | None = None, fresh: bool = False) -> int:
             raise AiflowError(_error_text(code, data))
         challenge = str(data["challenge"])
         code, data = request("POST", origin, "/node/v1/enroll", {
-            "public_key": public_pem(), "name": name, "plugin_version": aiflow.BUILD, "challenge": challenge,
+            "public_key": public_pem(), "name": name, "plugin_version": aiflow.VERSION, "challenge": challenge,
             "signature": sign(signing_string("enroll", origin, nid, challenge))})
     except NetError as e:
         raise AiflowError(L(f"сервер {origin} недоступен: {e}", f"server {origin} is unreachable: {e}")) from e

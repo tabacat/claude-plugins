@@ -1815,7 +1815,7 @@ class ServiceVersion(ProjectCase):
         repo = self.tmp / "repo" / "plugins" / "aiflow"
         (repo / ".claude-plugin").mkdir(parents=True)
         (repo / ".claude-plugin" / "plugin.json").write_text('{"name": "aiflow"}', encoding="utf-8")
-        self.assertEqual(aiflow.install_rank(repo), "0")
+        self.assertEqual(aiflow.install_rank(repo), "0.0.0")
 
     def test_running_service_older_than_the_newest_install_is_outdated(self):
         svc, cache = self.install("0.2.18", "0.2.46")
