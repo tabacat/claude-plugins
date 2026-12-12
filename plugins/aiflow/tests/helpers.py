@@ -118,6 +118,9 @@ class FakeGH:
     def forget(self, n) -> None:
         pass
 
+    def seen(self, n):
+        return None if self.down else self.prs.get(int(n))
+
     def pr(self, n, fields):
         if self.down or int(n) not in self.prs:
             raise aiflow.AiflowError(f"gh pr view {n}: нет ответа")

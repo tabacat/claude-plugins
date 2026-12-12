@@ -345,7 +345,7 @@ def _save_repo_url(root: str, url: str) -> None:
 
 
 APP_PREVIEW = """<!doctype html><html lang="__LANG__"><head><meta charset="utf-8"><title>__TITLE__</title>
-<style>body{margin:0;padding:24px;font:14px system-ui,sans-serif;background:#f4f4f1;color:#222}
+<style>body{margin:0;padding:24px;font:14px "Mona Sans VF","Inter Variable",-apple-system,BlinkMacSystemFont,"Segoe UI","Noto Sans",Helvetica,Arial,sans-serif,"Apple Color Emoji","Segoe UI Emoji";background:#f4f4f1;color:#222}
 @media (prefers-color-scheme: dark){body{background:#111;color:#ddd}iframe{background:#1a1a19!important;border-color:#333!important}}
 p{max-width:760px;margin:0 auto 12px;color:#777}iframe{display:block;width:100%;max-width:760px;margin:0 auto;border:1px solid #ddd;border-radius:12px;background:#fcfcfb}</style>
 </head><body><p>__NOTE__</p><iframe id="f" sandbox="allow-scripts"></iframe>
@@ -387,6 +387,33 @@ def open_url(url: str) -> bool:
     return bool(webbrowser.open(url))  # Windows: os.startfile — обработчик ссылок, выбранный в системе
 
 
+def open_folder(path) -> bool:
+    """Папка проекта — в файловом менеджере системы. Путь не проходит через оболочку."""
+    path = Path(path)
+    if not path.is_dir():
+        return False
+    try:
+        if sys.platform == "win32":
+            os.startfile(str(path))  # noqa: S606
+        else:
+            subprocess.Popen(["open" if sys.platform == "darwin" else "xdg-open", str(path)],
+                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except OSError:
+        return False
+    return True
+
+
+FONT_DIR = Path(__file__).resolve().parent.parent / "web" / "fonts"
+
+
+def font_file(name: str) -> bytes | None:
+    """Файл шрифта из web/fonts по имени: только .woff2 прямо в этой папке."""
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*\.woff2", name):
+        return None
+    p = FONT_DIR / name
+    return p.read_bytes() if p.is_file() else None
+
+
 def start_server(provider, port: int, wake: threading.Event, service: bool = False):
     """provider() — список Store проектов панели. service=True — общая панель службы."""
     import aiflow_service as svc
@@ -423,13 +450,14 @@ def start_server(provider, port: int, wake: threading.Event, service: bool = Fal
         def log_message(self, *a):  # тишина в stdout монитора
             pass
 
-        def _send(self, code: int, body: bytes, ctype: str, headers: dict | None = None) -> None:
+        def _send(self, code: int, body: bytes, ctype: str, headers: dict | None = None,
+                  cache_control: str = "no-store") -> None:
             self.send_response(code)
             self.send_header("Content-Type", ctype)
             for name, value in (headers or {}).items():
                 self.send_header(name, value)
             self.send_header("Content-Length", str(len(body)))
-            self.send_header("Cache-Control", "no-store")
+            self.send_header("Cache-Control", cache_control)
             self.send_header("X-Content-Type-Options", "nosniff")
             self.send_header("Referrer-Policy", "no-referrer")
             self.end_headers()
@@ -461,6 +489,11 @@ def start_server(provider, port: int, wake: threading.Event, service: bool = Fal
             if self.path in ("/", "/index.html"):
                 return self._page()
             url = urlsplit(self.path)
+            if url.path.startswith("/fonts/"):
+                data = font_file(url.path[len("/fonts/"):])
+                if data is None:
+                    return self._send(404, b"not found", "text/plain")
+                return self._send(200, data, "font/woff2", cache_control="public, max-age=86400")
             if url.path in ("/manifest.webmanifest", "/sw.js", "/offline.html", "/icon-192.png", "/icon-512.png"):
                 # панель как устанавливаемое приложение (PWA)
                 import aiflow_pwa

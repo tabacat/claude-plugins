@@ -56,11 +56,12 @@ OFFLINE_PAGE = """<!doctype html>
 <title>aiflow</title>
 <style>
   body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: #EDF0EC; color: #18211C;
-         font: 15px/1.5 "Segoe UI", system-ui, sans-serif; }
+         font: 15px/1.5 "Mona Sans VF", "Inter Variable", -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif, "Apple Color Emoji", "Segoe UI Emoji"; }
   main { max-width: 460px; padding: 24px; }
   h1 { font-size: 22px; margin: 0 0 8px; }
   p { margin: 0 0 12px; color: #5B675F; }
-  code { background: #F7F8F5; border: 1px solid #CDD5CE; border-radius: 4px; padding: 1px 6px; color: #18211C; }
+  code { font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+         background: #F7F8F5; border: 1px solid #CDD5CE; border-radius: 4px; padding: 1px 6px; color: #18211C; }
 </style>
 </head>
 <body>

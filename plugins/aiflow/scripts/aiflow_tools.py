@@ -279,6 +279,10 @@ class GH:
                 if isinstance(node, dict):
                     self._prs[n] = pr_from_graphql(node)
 
+    def seen(self, n: int) -> dict | None:
+        """PR из ответа prefetch этого прохода; без вызова gh. None — прохода с этим PR не было."""
+        return self._prs.get(int(n))
+
     def forget(self, n: int) -> None:
         self._prs.pop(int(n), None)
 

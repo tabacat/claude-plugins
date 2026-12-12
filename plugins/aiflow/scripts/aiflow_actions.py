@@ -222,6 +222,13 @@ class Actions:
             return 400, {"error": L("ссылку не открыть", "cannot open the link")}
         return 200, {"ok": True}
 
+    def open_folder(self, store, body, origin):
+        # только корень проекта из реестра: путь из запроса не берётся
+        import aiflow_ui
+        if not aiflow_ui.open_folder(store.root):
+            return 400, {"error": L("папку проекта не открыть", "cannot open the project folder")}
+        return 200, {"ok": True}
+
     def set_lang(self, store, body, origin):
         # язык интерфейса — один на всю службу, не на проект
         import aiflow_service as svc
@@ -509,6 +516,7 @@ REGISTRY: dict[str, tuple] = {
     "enqueue": (Actions.enqueue, True, INIT),
     "get_settings": (Actions.get_settings, True, INIT),
     "open_url": (Actions.open_url, False, NONE),
+    "open_folder": (Actions.open_folder, False, STORE),
     "set_lang": (Actions.set_lang, False, NONE),
     "forget": (Actions.forget, False, STORE),
     "open_session": (Actions.open_session, False, INIT),

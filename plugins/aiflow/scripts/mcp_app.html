@@ -15,8 +15,9 @@
   --track: #e1e0d9;
   --s1: #2a78d6; --s2: #eb6834; --s3: #1baf7a; --s4: #eda100; --s5: #e87ba4; --s6: #008300;
   --warn: #fab219; --crit: #d03b3b; --good: #0ca30c;
-  --font: var(--font-sans, system-ui, -apple-system, "Segoe UI", sans-serif);
-  --mono: var(--font-mono, ui-monospace, Consolas, monospace);
+  --font: var(--font-sans, "Mona Sans VF", "Inter Variable", -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif, "Apple Color Emoji", "Segoe UI Emoji");
+  --mono: var(--font-mono, ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace);
+  --pr: #1F883D; --pr-h: #1A7F37;
 }
 :root[data-theme="dark"] {
   --bg: var(--color-background-primary, #1a1a19);
@@ -34,11 +35,16 @@ button { font: inherit; color: var(--ink2); background: none; border: 1px solid 
 button:hover { color: var(--ink); border-color: var(--axis); }
 button:focus-visible, a:focus-visible { outline: 2px solid var(--s1); outline-offset: 2px; }
 a { color: inherit; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
-/* ссылка на PR — зелёная кнопка, как у GitHub */
-a.pr-btn { display: inline-block; background: #1F883D; color: #fff; border: 1px solid rgba(31, 35, 40, .15); border-radius: 6px; padding: 0 8px; line-height: 20px; text-decoration: none; white-space: nowrap; }
-a.pr-btn:hover { background: #1A7F37; }
-:root[data-theme="dark"] a.pr-btn { background: #238636; border-color: rgba(240, 246, 252, .1); }
-:root[data-theme="dark"] a.pr-btn:hover { background: #2EA043; }
+/* ссылка на PR — кнопка цвета состояния PR, как у GitHub */
+a.pr-btn { display: inline-flex; align-items: center; background: var(--pr); color: #fff; border: 1px solid rgba(31, 35, 40, .15); border-radius: 6px; padding: 0 8px; line-height: 20px; text-decoration: none; white-space: nowrap; }
+a.pr-btn:hover { background: var(--pr-h); }
+a.pr-btn.pr-draft { --pr: #59636E; --pr-h: #4D5762; }
+a.pr-btn.pr-merged { --pr: #8250DF; --pr-h: #6E40C9; }
+a.pr-btn.pr-closed { --pr: #CF222E; --pr-h: #B91C28; }
+:root[data-theme="dark"] a.pr-btn { --pr: #238636; --pr-h: #2EA043; border-color: rgba(240, 246, 252, .1); }
+:root[data-theme="dark"] a.pr-btn.pr-draft { --pr: #656C76; --pr-h: #7A828E; }
+:root[data-theme="dark"] a.pr-btn.pr-merged { --pr: #8957E5; --pr-h: #A371F7; }
+:root[data-theme="dark"] a.pr-btn.pr-closed { --pr: #DA3633; --pr-h: #F85149; }
 .top { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 10px; }
 .top h1 { font-size: 15px; font-weight: 600; margin: 0; }
 .top .meta { color: var(--muted); font-size: 12.5px; display: flex; gap: 10px; align-items: center; }
@@ -199,13 +205,23 @@ function renderTasks(d) {
   }).join(""));
 }
 
+const PR_CLASS = { draft: " pr-draft", merged: " pr-merged", closed: " pr-closed" };
+function prTitle(state) {
+  return state === "open" ? T("открыт", "open") : state === "draft" ? T("черновик", "draft")
+    : state === "merged" ? T("смержен", "merged") : state === "closed" ? T("закрыт", "closed") : "";
+}
+function prLink(t) {
+  const title = prTitle(t.pr_state);
+  return `<a class="pr-btn${PR_CLASS[t.pr_state] || ""}"${title ? ` title="${title}"` : ""} data-link="${esc(t.pr_url)}">PR #${esc(t.pr)}</a>`;
+}
+
 function taskRow(t) {
   const done = DONE.has(t.state);
   const stage = typeof t.stage === "number" ? t.stage : -1;
   const steps = Array.from({ length: STEPS }, (_, i) => `<i class="${i <= stage ? "on" : ""}"></i>`).join("");
   const note = t.needs ? `<div class="note wait"><i class="dot ${t.state === "needs_human" ? "fail" : ""}"></i>${T("Ждёт вас", "Waiting for you")}: ${esc(t.needs)}</div>`
     : t.activity ? `<div class="note">${esc(t.activity)}</div>` : "";
-  const meta = [t.pr_url ? `<a class="pr-btn" data-link="${esc(t.pr_url)}">PR #${esc(t.pr)}</a>` : "", t.cost ? money(t.cost) : "",
+  const meta = [t.pr_url ? prLink(t) : "", t.cost ? money(t.cost) : "",
     t.updated_at ? ago(t.updated_at) : ""].filter(Boolean).join(" · ");
   return `<div class="task ${done ? "done" : ""}">
     <div><div class="id">${esc(t.id)}</div><div class="title" title="${esc(t.title)}">${esc(t.title)}</div>${note}</div>
