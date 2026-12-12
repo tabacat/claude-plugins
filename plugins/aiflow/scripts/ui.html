@@ -813,6 +813,35 @@ async function amendTask(key, id) {
   await act("amend", key, id, value);
 }
 
+// Файлы — base64 в теле действия: панель и служба на одной машине, отдельный приём файлов не нужен
+function fileData(f) {
+  return new Promise((res, rej) => {
+    const r = new FileReader();
+    r.onload = () => res(String(r.result).replace(/^data:[^,]*,/, ""));
+    r.onerror = () => rej(r.error);
+    r.readAsDataURL(f);
+  });
+}
+
+function addFiles(key, id) {
+  const input = document.createElement("input");
+  input.type = "file";
+  input.multiple = true;
+  input.addEventListener("change", async () => {
+    const list = Array.from(input.files || []);
+    if (!list.length) return;
+    const names = list.map(f => f.name).join(", ");
+    const note = prompt(T(`Файлы для задачи ${id}: ${names}.\nЧто с ними сделать? (можно оставить пустым)`,
+      `Files for task ${id}: ${names}.\nWhat to do with them? (may be empty)`), "");
+    if (note === null) return;
+    let files;
+    try { files = await Promise.all(list.map(async f => ({ name: f.name, data: await fileData(f) }))); }
+    catch (e) { return toast(T("Не удалось прочитать файл: ", "Could not read a file: ") + e); }
+    await act("add_files", key, id, { files, note });
+  });
+  input.click();
+}
+
 async function cancelTask(key, id) {
   const t = findTask(key, id);
   const parts = [T(`Снять задачу ${id}?`, `Cancel task ${id}?`)];
@@ -926,8 +955,8 @@ async function act(action, key, id, value, later) {
       return;
     }
     if (action === "cancel" && d.warnings && d.warnings.length) { toast(T("Снята, но: ", "Cancelled, but: ") + d.warnings.join("; ")); setTimeout(load, 600); return; }
-    toast(T({ after: "Порядок задач изменён", amend: "Дополнение принято — его получит сессия задачи", allow_paths: "Пути разрешены, задача продолжит работу", cancel: "Задача снята", hold: "Задача на паузе", unhold: "Задача продолжает", approve: "План одобрен", retry: "Повтор поставлен", pause: "Очередь на паузе", forget: "Проект убран из службы" },
-      { after: "Task order changed", amend: "Amendment accepted — the task session will get it", allow_paths: "Paths allowed, the task continues", cancel: "Task cancelled", hold: "Task paused", unhold: "Task resumed", approve: "Plan approved", retry: "Retry queued", pause: "Queue paused", forget: "Project removed from the service" })[action]
+    toast(T({ add_files: "Файлы приложены — их пути получит сессия задачи", after: "Порядок задач изменён", amend: "Дополнение принято — его получит сессия задачи", allow_paths: "Пути разрешены, задача продолжит работу", cancel: "Задача снята", hold: "Задача на паузе", unhold: "Задача продолжает", approve: "План одобрен", retry: "Повтор поставлен", pause: "Очередь на паузе", forget: "Проект убран из службы" },
+      { add_files: "Files attached — the task session will get their paths", after: "Task order changed", amend: "Amendment accepted — the task session will get it", allow_paths: "Paths allowed, the task continues", cancel: "Task cancelled", hold: "Task paused", unhold: "Task resumed", approve: "Plan approved", retry: "Retry queued", pause: "Queue paused", forget: "Project removed from the service" })[action]
       || (action === "resume" ? resumeToast(key) : T("Готово", "Done")));
     setTimeout(load, 600);
   } catch (e) {
@@ -1251,6 +1280,7 @@ function renderBoard(p) {
       if (items.length) items.push(`<div class="menu-sep" role="separator"></div>`);
       if (t.asks_paths && !SERVER) items.push(mi(`data-allow="${id}" data-project="${k}"`, T("Разрешить пути…", "Allow paths…"), T("Задаче нужен защищённый путь", "The task needs a protected path") + (t.wants_paths && t.wants_paths.length ? ": " + esc(t.wants_paths.join(", ")) : "")));
       if (["new", "planning", "plan_check", "plan_review", "approved", "discussing", "needs_human"].includes(t.state)) items.push(mi(`data-after="${id}" data-project="${k}"`, T("После…", "After…"), T("Начать задачу после другой", "Start the task after another one") + (t.depends_on && t.depends_on.length ? T(". Сейчас ждёт: ", ". Now waits for: ") + esc(t.depends_on.join(", ")) : "")));
+      if (!SERVER) items.push(mi(`data-files="${id}" data-project="${k}"`, T("Добавить файлы…", "Add files…"), T("Приложить файлы с этого компьютера: они лягут в папку задачи, а её сессия получит их пути", "Attach files from this computer: they go to the task folder, and its session gets their paths")));
       items.push(mi(`data-amend="${id}" data-project="${k}"`, T("Дополнить", "Amend") + (t.amend_pending ? " (" + esc(t.amend_pending) + T(" ждёт)", " pending)") : ""), T("Добавить правку к идущей задаче", "Add a change to the running task")));
       items.push(mi(`data-act="${t.hold ? "unhold" : "hold"}" data-project="${k}" data-id="${id}"${dis(p.key, t.id)}`, t.hold ? T("Продолжить", "Resume") : T("Пауза", "Pause"), t.hold ? T("Снять задачу с паузы: очередь продолжит её с того же места", "Resume the task: the queue continues it from where it stopped") : T("Поставить задачу на паузу: очередь не запускает и не будит её сессии, идущий ход доработает", "Pause the task: the queue does not start or wake its sessions, a running turn finishes")));
       items.push(`<div class="menu-sep" role="separator"></div>`);
@@ -1486,6 +1516,8 @@ document.addEventListener("click", (e) => {
   if (aft) return afterTask(aft.dataset.project, aft.dataset.after);
   const vs = e.target.closest("[data-sessions]");
   if (vs) return openSessions(vs.dataset.project, vs.dataset.sessions);
+  const fls = e.target.closest("[data-files]");
+  if (fls) return addFiles(fls.dataset.project, fls.dataset.files);
   const amd = e.target.closest("[data-amend]");
   if (amd) return amendTask(amd.dataset.project, amd.dataset.amend);
   const al = e.target.closest("[data-allow]");

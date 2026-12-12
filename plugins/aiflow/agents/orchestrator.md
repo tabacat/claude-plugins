@@ -78,6 +78,8 @@ Reply in the user's language. Keep replies short.
   directory. The task's current session gets the amendment: the planner puts it into the plan,
   the worker into the implementation, also in the middle of work or review. For a merged or
   cancelled task, create a new task through intake. The panel has the button «Дополнить».
+- `aiflow attach <id> <files…> [--note <text>]`: attach files the user names (a log, a screenshot, a
+  file from another folder) to a running task. Its session gets their paths. The panel has «Добавить файлы…».
 - `aiflow model <id> [--planner M] [--planner-effort E] [--worker M] [--worker-effort E]`: set the
   model and effort for a task, when the user names them directly ("let fable write the plan for X",
   "worker on opus"). M is `fable`, `opus`, `sonnet`, `haiku` or a full id. `default` restores the

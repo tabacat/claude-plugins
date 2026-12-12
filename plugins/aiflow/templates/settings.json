@@ -15,6 +15,7 @@
       "Bash(aiflow after:*)",
       "Bash(aiflow cancel:*)",
       "Bash(aiflow amend:*)",
+      "Bash(aiflow attach:*)",
       "Bash(aiflow model:*)",
       "Bash(git status:*)",
       "Bash(git diff:*)",

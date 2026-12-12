@@ -941,6 +941,103 @@ def cmd_notify(args, root: Path | None) -> int:
     return 0
 
 
+FILE_MAX = 50 << 20  # байт на один приложенный файл
+FILES_MAX = 200 << 20  # байт за один раз
+_BAD_NAME = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
+
+
+def task_files_dir(store: Store, tid: str) -> Path:
+    return store.runs / tid / "files"
+
+
+def safe_file_name(name: str) -> str:
+    """Имя приложенного файла без папок и символов, которых Windows не терпит."""
+    base = _BAD_NAME.sub("_", str(name).replace("\\", "/").rsplit("/", 1)[-1]).strip(" .")
+    if len(base) > 120:
+        stem, dot, ext = base.rpartition(".")
+        base = (stem[:110] + dot + ext[:9]) if dot and len(ext) <= 9 else base[:120]
+    return base or "file"
+
+
+def save_task_files(store: Store, tid: str, files: list[tuple[str, bytes]]) -> list[Path]:
+    """Положить файлы в .aiflow/<id>/files: имена без папок, совпавшее имя получает « (2)», « (3)»…
+    Файлы лежат вне рабочей копии: сессии задачи читают их по полному пути (чтение ограда не запрещает), а
+    PR они не попадают. → пути сохранённых файлов."""
+    if not files:
+        raise AiflowError(L("нет файлов", "no files"))
+    big = [n for n, data in files if len(data) > FILE_MAX]
+    if big:
+        raise AiflowError(L(f"файл больше {FILE_MAX >> 20} МБ: ", f"a file is larger than {FILE_MAX >> 20} MB: ") + ", ".join(big))
+    if sum(len(d) for _, d in files) > FILES_MAX:
+        raise AiflowError(L(f"больше {FILES_MAX >> 20} МБ за раз", f"more than {FILES_MAX >> 20} MB at once"))
+    folder = task_files_dir(store, tid)
+    folder.mkdir(parents=True, exist_ok=True)
+    saved = []
+    for name, data in files:
+        clean = safe_file_name(name)
+        stem, dot, ext = clean.rpartition(".")
+        if not dot or not stem:
+            stem, dot, ext = clean, "", ""
+        path, n = folder / clean, 1
+        while path.exists():
+            n += 1
+            path = folder / f"{stem} ({n}){dot}{ext}"
+        path.write_bytes(data)
+        saved.append(path)
+    return saved
+
+
+def files_amendment(paths: list[Path], note: str, keep_days: float) -> str:
+    """Текст дополнения о приложенных файлах: что приложено, где лежит и что с этим делать."""
+    lines = [L("Пользователь приложил файлы к задаче. Они лежат вне рабочей копии: читай их по этим путям, в PR их не "
+               "клади (нужен файл в репозитории — скопируй его туда сам).",
+               "The user attached files to the task. They are outside the working copy: read them at these paths, do not "
+               "put them into the PR (if the repository needs a file, copy it there yourself).")]
+    lines += [f"- {p}" for p in paths]
+    if keep_days > 0:
+        lines.append(L(f"Файлы удалятся через {keep_days:g} дн. после конца задачи.",
+                       f"The files are deleted {keep_days:g} days after the task ends."))
+    if note.strip():
+        lines += ["", note.strip()]
+    return "\n".join(lines)
+
+
+def attach_files(store: Store, tid: str, files: list[tuple[str, bytes]], note: str = "", source: str = "cli",
+                 extra: dict | None = None) -> list[Path]:
+    """Приложить файлы к идущей задаче: сохранить и дополнить задачу их путями (дополнение получит её сессия)."""
+    t = store.task(tid)
+    if not t:
+        raise AiflowError(L(f"задача {tid} не найдена", f"task {tid} is not found"))
+    if t.get("state") in TERMINAL:
+        raise AiflowError(L(f"задача {tid} уже завершена — поставьте новую", f"task {tid} is already finished: queue a new one"))
+    paths = save_task_files(store, tid, files)
+    text = files_amendment(paths, note, float(store.config().get("files_keep_days") or 0))
+    store.command({"cmd": "amend", "id": tid, "text": text, "source": source, **(extra or {})})
+    return paths
+
+
+def cmd_attach(args, root: Path) -> int:
+    store, tid = task_ref(Store(root), args.id)  # "проект/id" — задача соседнего проекта
+    files = []
+    for f in args.files:
+        p = Path(f)
+        if not p.is_file():
+            raise AiflowError(L(f"нет файла {f}", f"no file {f}"))
+        files.append((p.name, p.read_bytes()))
+    paths = attach_files(store, tid, files, args.note or "")
+    if not FileLock(store.runs / "monitor.lock").owner():
+        for ev in run_tick_now(store):
+            print(ev["text"])
+    else:
+        import aiflow_service as svc
+        svc.poke(store.root)
+    print(L(f"{args.id}: приложено файлов — {len(paths)}, их пути получит сессия задачи:",
+            f"{args.id}: {len(paths)} files attached; the task session gets their paths:"))
+    for p in paths:
+        print(f"  {p}")
+    return 0
+
+
 def cmd_amend(args, root: Path) -> int:
     # "проект/id" — задача соседнего проекта: так было, координатор и планировщик не могли дополнить задачу
     # соседнего репозитория, которую сами туда и поставили, и просили человека вставить текст в панели
@@ -1871,6 +1968,11 @@ def main(argv: list[str] | None = None) -> int:
     sw = sub.add_parser("setup-worktree", help=argparse.SUPPRESS)  # подготовка рабочей копии: запускает очередь
     sw.add_argument("--id", required=True)
     sw.add_argument("--dir", required=True)
+    at = sub.add_parser("attach", help=L("приложить файлы к задаче: копии в .aiflow/<id>/files, пути — её сессии",
+                                         "attach files to a task: copies in .aiflow/<id>/files, the paths go to its session"))
+    at.add_argument("id")
+    at.add_argument("files", nargs="+")
+    at.add_argument("--note", help=L("что это за файлы и что с ними делать", "what the files are and what to do with them"))
     am = sub.add_parser("after-merge", help=argparse.SUPPRESS)  # команды after_merge: запускает очередь
     am.add_argument("--id", required=True)
     dw = sub.add_parser("drop-worktree", help=argparse.SUPPRESS)  # удаление рабочей копии законченной задачи
@@ -1916,7 +2018,7 @@ def main(argv: list[str] | None = None) -> int:
         handlers = {
             "init": cmd_init, "enqueue": cmd_enqueue, "report": cmd_report, "status": cmd_status, "stats": cmd_stats,
             "tick": cmd_tick, "run": cmd_run, "pause": cmd_pause, "resume": cmd_resume, "hold": cmd_hold, "unhold": cmd_hold,
-            "retry": cmd_retry, "cancel": cmd_cancel, "allow-path": cmd_allow_path, "after": cmd_after, "model": cmd_model, "approve": cmd_approve, "amend": cmd_amend, "reply": cmd_reply, "review": cmd_review, "review-plan": cmd_review_plan, "setup-worktree": cmd_setup_worktree, "after-merge": cmd_after_merge, "drop-worktree": cmd_drop_worktree, "serve": aiflow_serve.cmd_serve,
+            "retry": cmd_retry, "cancel": cmd_cancel, "allow-path": cmd_allow_path, "after": cmd_after, "model": cmd_model, "approve": cmd_approve, "amend": cmd_amend, "reply": cmd_reply, "review": cmd_review, "review-plan": cmd_review_plan, "setup-worktree": cmd_setup_worktree, "after-merge": cmd_after_merge, "attach": cmd_attach, "drop-worktree": cmd_drop_worktree, "serve": aiflow_serve.cmd_serve,
             "ui": cmd_ui, "chat": cmd_chat, "stop": cmd_stop,
         }
         return handlers[args.cmd](args, root)

@@ -71,6 +71,25 @@ class ActionsTests(ProjectCase):
         self.patch("a", state="merged")
         self.assertEqual(self.run_action(origin="panel", action="hold", id="a")[0], 400)
 
+    def test_add_files_saves_them_and_amends_the_task_with_their_paths(self):
+        import base64
+        self.add("a")
+        b64 = base64.b64encode(b"log line").decode()
+        files = [{"name": "../build.log", "data": b64}, {"name": "build.log", "data": b64}]
+        code, out = self.run_action(origin="panel", action="add_files", id="a", value={"files": files, "note": "see the error"})
+        self.assertEqual((code, out["files"]), (200, ["build.log", "build (2).log"]))
+        folder = self.root / ".aiflow" / "a" / "files"
+        self.assertEqual((folder / "build.log").read_bytes(), b"log line")
+        cmd = self.store.take_commands()[0]
+        self.assertEqual((cmd["cmd"], cmd["id"], cmd["source"]), ("amend", "a", "panel"))
+        self.assertIn(str(folder / "build (2).log"), cmd["text"])
+        self.assertIn("see the error", cmd["text"])
+        self.assertIn("30", cmd["text"])  # срок хранения
+        bad = self.run_action(origin="panel", action="add_files", id="a", value={"files": [{"name": "x", "data": "%%%"}]})
+        self.assertEqual(bad[0], 400)
+        self.patch("a", state="merged")
+        self.assertEqual(self.run_action(origin="panel", action="add_files", id="a", value={"files": files})[0], 400)
+
     def test_enqueue_ids(self):
         def enqueue(title):
             code, data = self.run_action(action="enqueue", value={"title": title, "text": "сделать"})
