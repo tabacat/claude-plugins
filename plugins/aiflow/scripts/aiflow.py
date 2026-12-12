@@ -1719,14 +1719,16 @@ def cmd_setup_worktree(args, root: Path) -> int:
 
 
 # Обёртка команды пользователя в PowerShell. Вывод — в UTF-8 без BOM (лог читается как UTF-8). Код выхода процесса —
-# код последней команды: без явного exit `-Command` отдаёт 1 на любой сбой, а 0 — даже когда упала внешняя
-# программа. Сбой командлета без кода программы — 1.
+# код последней внешней программы, даже если после неё шёл успешный командлет (`python x.py; Write-Host done`):
+# без явного exit PowerShell отдаёт 0, хотя программа упала. Сбой командлета без кода программы — 1.
 PS_WRAPPER = """$ProgressPreference = 'SilentlyContinue'
 try {{ $OutputEncoding = [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false }} catch {{ }}
 try {{ $PSStyle.OutputRendering = 'PlainText' }} catch {{ }}
 $global:LASTEXITCODE = 0
 {cmd}
-if (-not $?) {{ if ($LASTEXITCODE) {{ exit $LASTEXITCODE }} else {{ exit 1 }} }}
+$ok = $?
+if ($LASTEXITCODE) {{ exit $LASTEXITCODE }}
+if (-not $ok) {{ exit 1 }}
 exit 0
 """
 

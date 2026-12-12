@@ -4984,6 +4984,9 @@ class RunCommands(unittest.TestCase):
         self.assertEqual(res.get("code"), 1)
         # успешная программа после упавшей в той же строке: итог — последней
         self.assertEqual(self.run_quiet([f'{shell_python()} -c "raise SystemExit(5)"; {shell_python()} -c "pass"'])[0], {})
+        # упавшая программа и успешный командлет после неё: код программы, а не успех
+        res, _ = self.run_quiet([f'{shell_python()} -c "raise SystemExit(5)"; Write-Output ok'])
+        self.assertEqual(res.get("code"), 5)
 
     @unittest.skipUnless(os.name == "nt", "Windows: cmd.exe не находил программы в длинном PATH")
     def test_python_is_found_with_a_long_repeated_path(self):
