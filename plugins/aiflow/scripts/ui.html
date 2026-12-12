@@ -38,6 +38,16 @@ button.primary { background: var(--ink); color: var(--bg); border-color: var(--i
 button.danger { color: var(--fail); }
 button.danger:hover { border-color: var(--fail); }
 button.link { background: none; border: 0; padding: 0; font-size: 12.5px; margin-top: 2px; text-decoration: underline; text-underline-offset: 3px; }
+/* ссылка на PR — зелёная кнопка, как у GitHub */
+a.pr-btn {
+  display: inline-block; background: #1F883D; color: #fff; border: 1px solid rgba(31, 35, 40, .15); border-radius: 6px;
+  padding: 2px 10px; font-size: 13px; font-weight: 600; line-height: 20px; text-decoration: none; white-space: nowrap;
+}
+a.pr-btn:hover { background: #1A7F37; }
+@media (prefers-color-scheme: dark) {
+  a.pr-btn { background: #238636; border-color: rgba(240, 246, 252, .1); }
+  a.pr-btn:hover { background: #2EA043; }
+}
 .num { font-variant-numeric: tabular-nums; }
 
 header { display: flex; align-items: flex-end; justify-content: space-between; gap: 24px; flex-wrap: wrap; margin-bottom: 28px; }
@@ -1156,7 +1166,7 @@ function renderWaiting() {
     if (answers) acts.push(`<button class="primary" data-act="open_session" data-project="${k}" data-id="${id}" title="${T("Откроет чат планировщика: ответьте там или напишите «реши сам»", "Opens the planner chat: answer there or write “decide yourself”")}">${T("Ответить", "Answer")}</button>`);
     if (t.state === "needs_human") acts.push(`<button class="primary" data-act="retry" data-project="${k}" data-id="${id}"${d}>${T("Повторить", "Retry")}</button>`);
     if (!SERVER && (t.asks_paths || (/защищ|protected|allow-path/i.test(t.needs || "") && !/classifier (denied|blocked)|auto[- ]mode classifier|permission (rule )?denied/i.test(t.needs || "")))) acts.push(`<button data-allow="${id}" data-project="${k}"${d}>${T("Разрешить пути…", "Allow paths…")}</button>`);
-    if (t.pr_url) acts.push(`<a href="${esc(t.pr_url)}" target="_blank" rel="noopener noreferrer">PR #${esc(t.pr)}</a>`);
+    if (t.pr_url) acts.push(`<a class="pr-btn" href="${esc(t.pr_url)}" target="_blank" rel="noopener noreferrer">PR #${esc(t.pr)}</a>`);
     for (const s of (t.serve || []).filter(s => s.alive)) acts.push(`<a href="${esc(s.url)}" target="_blank" rel="noopener noreferrer">${esc(s.name)} :${esc(s.port)}</a>`);
     if (!SERVER && t.session && t.session.id && !answers) acts.push(`<button data-act="open_session" data-project="${k}" data-id="${id}">${T("Открыть сессию", "Open session")}</button>`);
     acts.push(`<button class="danger" data-cancel="${id}" data-project="${k}"${d}>${T("Снять", "Cancel")}</button>`);
@@ -1229,7 +1239,7 @@ function renderBoard(p) {
       html += `<div class="cell ${edge} ${pos}"${spent ? ` data-tip="${spent}"` : ""}>${dot}</div>`;
     });
     const srv = (t.serve || []).filter(s => s.alive).map(s => `<a href="${esc(s.url)}" target="_blank" rel="noopener noreferrer" title="${T("Процесс задачи (aiflow serve)", "Task process (aiflow serve)")}">${esc(s.name)} :${esc(s.port)}</a>`).join(" ");
-    const pr = (t.pr ? (t.pr_url ? `<a href="${esc(t.pr_url)}" target="_blank" rel="noopener noreferrer">#${esc(t.pr)}</a>` : "#" + esc(t.pr)) : "—") + (srv ? " · " + srv : "");
+    const pr = (t.pr ? (t.pr_url ? `<a class="pr-btn" href="${esc(t.pr_url)}" target="_blank" rel="noopener noreferrer">PR #${esc(t.pr)}</a>` : "#" + esc(t.pr)) : "—") + (srv ? " · " + srv : "");
     const rounds = t.rounds ? `${T("раунд", "round")} ${esc(t.rounds)}/${esc(t.max_rounds)}` : (t.review_lock ? T("на ревью", "in review") : "");
     // Все действия задачи — в меню «⋯»: в строке их стало столько, что узкая колонка разъезжалась
     const mi = (attrs, label, title, extra = "") => `<button type="button" role="menuitem" class="menu-item${extra}" ${attrs} title="${title}">${label}</button>`;
