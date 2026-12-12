@@ -209,6 +209,16 @@ def panel_url(data: dict | None = None) -> str:
     return f"http://127.0.0.1:{port}/"
 
 
+def task_open_url(key: str, tid: str, base: str | None = None) -> str:
+    """Ссылка, по которой панель открывает сессию задачи (#open=…, см. openFromLink в ui.html); key — ключ проекта,
+    который панель шлёт в действиях. "" — у службы нет порта панели. Токена в ссылке нет: открытие его не требует."""
+    from urllib.parse import urlencode
+    base = panel_url() if base is None else base
+    if not base:
+        return ""
+    return f"{base}#" + urlencode({"open": tid, "project": key})
+
+
 def _toast_panel(store) -> dict | None:
     """Для системного уведомления: панель службы, проект события и то, что нужно его кнопкам."""
     url = panel_url()

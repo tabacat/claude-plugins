@@ -618,7 +618,60 @@ def cmd_enqueue(args, root: Path) -> int:
     if not FileLock(store.runs / "monitor.lock").owner():
         print(L("Монитор не запущен: в сессии оркестратора выполните /aiflow:resume.",
                 "The monitor is not running: run /aiflow:resume in the orchestrator session."))
+    # ссылки для ответа оркестратора: сессия называется в ответе, и к его появлению она уже должна идти
+    if not split_of and not goal_id:
+        print_open_links(root, ids, wait=not getattr(args, "no_wait", False))
     return 0
+
+
+ENQUEUE_WAIT_SECONDS = 60.0
+
+
+def wait_planner_sessions(root: Path, ids: list[str], limit: float = ENQUEUE_WAIT_SECONDS, poll: float = 1.0,
+                          sleep=time.sleep, clock=time.monotonic) -> set[str]:
+    """Ждать, пока у задач появится первая сессия (планировщик записывает её при запуске). Не ждём задачу,
+    которую очередь сейчас не запустит: снята, на паузе, ждёт зависимость, на удержании. Замок очереди тут
+    не держим: ему нужна служба, чтобы запустить сессию. → задачи, у которых сессия есть."""
+    store = Store(root)
+    pending, started = set(ids), set()
+    deadline = clock() + limit
+    while pending:
+        tasks = {t["id"]: t for t in store.tasks()}
+        paused = store.queue().get("paused")
+        for i in sorted(pending):
+            t = tasks.get(i)
+            if t and any((t.get("sessions") or {}).get(r) for r in ("planner", "worker")):
+                started.add(i)
+                pending.discard(i)
+            elif (not t or t.get("state") in TERMINAL or t.get("hold") or paused
+                  or waiting_deps(store, t, tasks)):
+                pending.discard(i)
+        if not pending or clock() >= deadline:
+            break
+        sleep(poll)
+    return started
+
+
+def print_open_links(root: Path, ids: list[str], wait: bool = True, limit: float | None = None,
+                     poll: float = 1.0) -> None:
+    """Строка со ссылкой на сессию каждой поставленной задачи. Без службы с панелью ссылок нет. Ожидание
+    сессий никогда не ломает постановку: любая ошибка просто оставляет «запустится позже»."""
+    import aiflow_service as svc
+    base = svc.panel_url()
+    if not base:
+        return
+    key = svc.project_key(root)
+    started: set[str] = set()
+    if wait:
+        try:
+            ok, _, _ = svc.panel_action(base, "tick", "", key)  # пройти очередь проекта сразу, не ждать круга
+            if ok:
+                started = wait_planner_sessions(root, ids, ENQUEUE_WAIT_SECONDS if limit is None else limit, poll)
+        except Exception:  # noqa: BLE001
+            pass
+    for i in ids:
+        state = L("сессия запущена", "session started") if i in started else L("сессия запустится позже", "the session starts later")
+        print(f"  {i}: {svc.task_open_url(key, i, base)} ({state})")
 
 
 def cmd_report(args, root: Path) -> int:
@@ -1868,6 +1921,8 @@ def main(argv: list[str] | None = None) -> int:
     e.add_argument("--goal", metavar="ID",
                    help=L("задачи цели ID (их ставит сессия цели): круг цели, планы одобряет очередь",
                           "tasks of the goal ID (its session queues them): a round of the goal, the queue approves the plans"))
+    e.add_argument("--no-wait", action="store_true", dest="no_wait",
+                   help=L("не ускорять очередь и не ждать запуска сессий планировщика", "do not hurry the queue and do not wait for the planner sessions"))
     e.add_argument("--title", help=L("с --split-of: новое название задачи ID — того, что осталось в ней как первая часть", "with --split-of: the new title of the task ID, for what stays in it as the first part"))
     af = sub.add_parser("after", help=L("поставить задачу после другой: id или проект/id", "make a task wait for another: id or project/id"))
     af.add_argument("id")
