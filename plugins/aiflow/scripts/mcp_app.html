@@ -205,11 +205,14 @@ function renderTasks(d) {
   }).join(""));
 }
 
-const PR_STATES = { open: ["", "открыт", "open"], draft: [" pr-draft", "черновик", "draft"],
-  merged: [" pr-merged", "смержен", "merged"], closed: [" pr-closed", "закрыт", "closed"] };
+const PR_CLASS = { draft: " pr-draft", merged: " pr-merged", closed: " pr-closed" };
+function prTitle(state) {
+  return state === "open" ? T("открыт", "open") : state === "draft" ? T("черновик", "draft")
+    : state === "merged" ? T("смержен", "merged") : state === "closed" ? T("закрыт", "closed") : "";
+}
 function prLink(t) {
-  const s = PR_STATES[t.pr_state];
-  return `<a class="pr-btn${s ? s[0] : ""}"${s ? ` title="${T(s[1], s[2])}"` : ""} data-link="${esc(t.pr_url)}">PR #${esc(t.pr)}</a>`;
+  const title = prTitle(t.pr_state);
+  return `<a class="pr-btn${PR_CLASS[t.pr_state] || ""}"${title ? ` title="${title}"` : ""} data-link="${esc(t.pr_url)}">PR #${esc(t.pr)}</a>`;
 }
 
 function taskRow(t) {
