@@ -89,6 +89,16 @@ def _win_focus(title: str, wait: float = 0.0, exact: bool = False) -> bool:
     title: короткое имя вроде названия проекта встречается и в заголовках чужих окон).
     Служба — фоновый процесс, и Windows не даёт ему просто так забрать фокус: перед
     SetForegroundWindow нажимаем и отпускаем Alt — это снимает блокировку переднего плана."""
+    hwnd = _win_find(lambda text: (text == title) if exact else (title in text), wait)
+    if not hwnd:
+        return False
+    _win_raise(hwnd)
+    return True
+
+
+def _win_find(match, wait: float = 0.0, cls: str = "") -> int:
+    """Windows: первое видимое окно верхнего уровня, чей заголовок подходит под match(заголовок), а класс —
+    cls (пустой — любой). Ждёт его появления до wait секунд. 0 — окна нет."""
     import ctypes
     from ctypes import wintypes
     user32 = ctypes.windll.user32  # type: ignore[attr-defined]
@@ -97,11 +107,15 @@ def _win_focus(title: str, wait: float = 0.0, exact: bool = False) -> bool:
     @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
     def each(hwnd, _):
         if user32.IsWindowVisible(hwnd):
+            if cls:
+                buf = ctypes.create_unicode_buffer(256)
+                if not user32.GetClassNameW(hwnd, buf, 256) or buf.value != cls:
+                    return True
             n = user32.GetWindowTextLengthW(hwnd)
             if n:
                 buf = ctypes.create_unicode_buffer(n + 1)
                 user32.GetWindowTextW(hwnd, buf, n + 1)
-                if (buf.value == title) if exact else (title in buf.value):
+                if match(buf.value):
                     found.append(hwnd)
                     return False
         return True
@@ -112,11 +126,8 @@ def _win_focus(title: str, wait: float = 0.0, exact: bool = False) -> bool:
         user32.EnumWindows(each, 0)
         if found or time.time() >= deadline:
             break
-        time.sleep(0.25)
-    if not found:
-        return False
-    _win_raise(found[0])
-    return True
+        time.sleep(0.1)
+    return found[0] if found else 0
 
 
 def _win_raise(hwnd: int) -> None:
@@ -395,12 +406,36 @@ def open_folder(path) -> bool:
     try:
         if sys.platform == "win32":
             os.startfile(str(path))  # noqa: S606
+            threading.Thread(target=_raise_explorer, args=(path,), daemon=True).start()
         else:
             subprocess.Popen(["open" if sys.platform == "darwin" else "xdg-open", str(path)],
                              stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     except OSError:
         return False
     return True
+
+
+def _explorer_title_matches(title: str, path: Path) -> bool:
+    """Заголовок окна Проводника — имя папки или полный путь (настройка Проводника), в Windows 11 с хвостом
+    « - Проводник» / « - File Explorer»."""
+    title = title.strip().lower()
+    for t in {(path.name or str(path)).lower(), str(path).lower()}:
+        if title == t or any(title.startswith(t + sep) for sep in (" - ", " — ", " – ")):
+            return True
+    return False
+
+
+def _raise_explorer(path: Path, wait: float = 5.0) -> None:
+    """Окно Проводника с папкой — на передний план. Панель служит фоновый процесс: окно, которое открыл
+    os.startfile, Windows оставляет за браузером и только мигает кнопкой на панели задач; уже открытая папка
+    тоже не выходит вперёд. Окно ищется по классу и заголовку, пока не появится (до wait секунд), и выходит
+    вперёд так же, как окна терминала (_win_raise)."""
+    try:
+        hwnd = _win_find(lambda text: _explorer_title_matches(text, path), wait, cls="CabinetWClass")
+        if hwnd:
+            _win_raise(hwnd)
+    except (OSError, AttributeError, ValueError):
+        return
 
 
 FONT_DIR = Path(__file__).resolve().parent.parent / "web" / "fonts"
