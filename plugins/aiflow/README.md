@@ -360,6 +360,7 @@ The **Statistics** tab:
 - **Charts by day** for the last 7, 30 or 90 days, for all projects or one:
   - cost in dollars per day, stacked by role (planner, worker, reviewer, coordinator);
   - tokens per day by the same roles;
+  - tokens per task: the average tokens of the tasks finished that day, by role (planner, worker, reviewer);
   - tasks per day: created, finished, cancelled.
 
   Above the charts are the period's totals; hovering over a day shows every series for it; “Table by

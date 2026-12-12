@@ -49,7 +49,7 @@ stage, with the green PR button. The “⋯” menu of a task has its sessions, 
 
 ![Statistics tab: cost, tokens and tasks per day](docs/img/stats.png)
 
-<sub>**Statistics**: cost and tokens by role and tasks per day, for 7, 30 or 90 days.</sub>
+<sub>**Statistics**: cost and tokens by role, tokens per task and tasks per day, for 7, 30 or 90 days.</sub>
 
 ![Session viewer with a subagent transcript](docs/img/sessions.png)
 

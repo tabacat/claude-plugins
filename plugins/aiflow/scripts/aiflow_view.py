@@ -16,7 +16,7 @@ import aiflow_serve
 from aiflow_store import FileLock, Store
 from aiflow_usage import (
     CYCLE_ROLES, add_usage, coordinator_sessions, coordinator_state, done_note, message_usage, price_table, priced,
-    reviewer_runs, session_messages, task_cycles, task_steps, task_tokens, task_usage, usage_cost,
+    reviewer_runs, session_messages, task_cycles, task_steps, task_tokens, task_tokens_by_role, task_usage, usage_cost,
 )
 from aiflow_prompts import goal_rounds, waiting_deps
 
@@ -686,7 +686,8 @@ def build_daily(store: Store, days: int = 30, tasks: list[dict] | None = None) -
     first = today - dt.timedelta(days=max(1, days) - 1)
     dates = [(first + dt.timedelta(days=i)).isoformat() for i in range((today - first).days + 1)]
     rows = {d: {"date": d, "created": 0, "finished": 0, "cancelled": 0,
-                "cost": dict.fromkeys(DAILY_ROLES, 0.0), "tokens": dict.fromkeys(DAILY_ROLES, 0)} for d in dates}
+                "cost": dict.fromkeys(DAILY_ROLES, 0.0), "tokens": dict.fromkeys(DAILY_ROLES, 0),
+                "finished_tokens": {"planner": 0, "worker": 0, "reviewer": 0}} for d in dates}
     prices = price_table()
     unpriced: set[str] = set()
     seen: set[str] = set()  # возобновлённая сессия копирует историю прошлой: сообщение считается один раз
@@ -713,6 +714,9 @@ def build_daily(store: Store, days: int = 30, tasks: list[dict] | None = None) -
         r = rows.get(local_day(end or (t.get("state_at") if t.get("state") in TERMINAL else None)) or "")
         if r and t.get("state") in TERMINAL and t.get("kind") not in TALK_KINDS:
             r["cancelled" if t.get("state") == "cancelled" else "finished"] += 1
+            if t.get("state") != "cancelled":  # все токены задачи — в день её окончания
+                for role, n in task_tokens_by_role(t).items():
+                    r["finished_tokens"][role] += n
         for role, lst in (t.get("sessions") or {}).items():
             for e in lst or []:
                 for mid, (model, u, at) in session_messages(e.get("session_id"), since).items():
