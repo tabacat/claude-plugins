@@ -72,7 +72,8 @@ html, body { margin: 0; background: var(--bg); color: var(--ink); font-family: v
 body { --pad: clamp(16px, 2.5vw, 48px); padding: 0 var(--pad) 40px; }
 main { max-width: 1760px; margin: 0 auto; }
 a { color: inherit; text-underline-offset: 3px; }
-:focus-visible { outline: none; box-shadow: var(--focus); }
+/* кольцо фокуса — outline: box-shadow чипов и кирпичей его бы перекрыл */
+:focus-visible { outline: 2px solid var(--run); outline-offset: 2px; }
 input, select, textarea { font: inherit; font-size: 13.5px; color: var(--ink); background: var(--surface); border: 1px solid var(--line-strong); border-radius: 8px; }
 input:focus-visible, select:focus-visible, textarea:focus-visible { border-color: var(--run); }
 /* кнопки: primary, secondary (по умолчанию), danger, ghost, quiet; размеры m и s */
@@ -510,9 +511,9 @@ button.brick.more:hover { background: var(--surface-2); }
 </div></header>
 
 <main>
-<div class="banner" id="offline" role="alert" hidden>
+<div class="banner" id="offline" hidden>
   <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.8l6.6 11.7H1.4z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><path d="M8 6.2v3.6M8 11.6v.1" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
-  <span class="txt" id="offtext"></span>
+  <span class="txt"><span id="offtext" role="alert"></span> <span id="offcount"></span></span>
   <button type="button" class="s" id="offretry" data-en="Retry now">Повторить сейчас</button>
 </div>
 
@@ -1579,7 +1580,7 @@ function bricks(p, t) {
     const tip = done.map(i => stepTitle(t, i) || STATIONS[i]).join("\n");
     out.push(`<button type="button" class="brick fold" data-unfold="${esc(me)}" aria-expanded="false" aria-label="${T(`Пройдено шагов: ${done.length}. Развернуть`, `${done.length} steps passed. Unfold`)}" data-tip="${esc(tip)}"><b>${esc(STATIONS[done[0]])} … ${esc(STATIONS[done[done.length - 1]])}</b></button>`);
   } else {
-    if (done.length >= 3) out.push(`<button type="button" class="brick more" data-unfold="${esc(me)}" aria-expanded="true" title="${T("Сложить пройденные шаги", "Fold the passed steps")}">${CHEV}</button>`);
+    if (done.length >= 3) out.push(`<button type="button" class="brick more" data-unfold="${esc(me)}" aria-expanded="true" title="${T("Сложить пройденные шаги", "Fold the passed steps")}" aria-label="${T("Сложить пройденные шаги", "Fold the passed steps")}">${CHEV}</button>`);
     for (let i = 0; i < stage && i < STATIONS.length; i++) {
       out.push(skipped.has(i) ? `<span class="brick skip" data-tip="${T("Шаг пропущен", "Step skipped")}">${esc(STATIONS[i])}</span>` : brick(i, "done"));
     }
@@ -1846,6 +1847,8 @@ function render(s) {
     $("sub").innerHTML = `<span class="offline">${T("панель одного проекта, служба не запущена — aiflow up запустит её для всех проектов",
       "single-project panel, the service is not running — aiflow up starts it for all projects")}</span>`;
   }
+  // перерисовка без связи (меню, сворачивание) не должна возвращать «служба работает»: успешная загрузка снимает is-off раньше
+  if (document.body.classList.contains("is-off")) $("sub").textContent = T("нет связи", "no connection");
   renderWaiting();
   setBadge(s.projects.reduce((sum, p) => sum + (p.tasks || []).filter(t => t.needs).length, 0));
   setHTML($("projects"), !n ? `<section class="project empty-card"><h2>${T("Проектов пока нет", "No projects yet")}</h2><p>${SERVER
@@ -2576,11 +2579,14 @@ function showOffline(text) {
   tickOffline();
   if (!offTimer) offTimer = setInterval(tickOffline, 1000);
 }
+// Ошибка и время данных — в role="alert" и меняются, только когда меняется текст; отсчёт — рядом, вне живой
+// области: иначе экранный диктор читал бы баннер заново каждую секунду.
 function tickOffline() {
   const left = Math.max(0, Math.ceil((lastLoad + (document.hidden ? 15000 : 5000) - Date.now()) / 1000));
-  $("offtext").textContent = [$("offline").dataset.text,
-    lastOk ? T(`Показаны данные на ${new Date(lastOk).toLocaleTimeString(LOC())}.`, `Showing the data as of ${new Date(lastOk).toLocaleTimeString(LOC())}.`) : "",
-    T(`Новая попытка через ${left} с.`, `Next try in ${left} s.`)].filter(Boolean).join(" ");
+  const text = [$("offline").dataset.text,
+    lastOk ? T(`Показаны данные на ${new Date(lastOk).toLocaleTimeString(LOC())}.`, `Showing the data as of ${new Date(lastOk).toLocaleTimeString(LOC())}.`) : ""].filter(Boolean).join(" ");
+  if ($("offtext").textContent !== text) $("offtext").textContent = text;
+  $("offcount").textContent = T(`Новая попытка через ${left} с.`, `Next try in ${left} s.`);
 }
 function hideOffline() {
   lastOk = Date.now();
