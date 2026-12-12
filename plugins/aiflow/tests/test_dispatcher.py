@@ -4891,7 +4891,9 @@ class TaskFiles(ProjectCase):
         src = self.tmp / "report.txt"
         src.write_text("data", encoding="utf-8")
         out = io.StringIO()
-        with contextlib.redirect_stdout(out):
+        # проход после команды идёт с подставными claude и gh: на CI настоящего claude в PATH нет
+        tick = lambda store, wait=60: aiflow.Dispatcher(store, self.claude, self.gh).tick()  # noqa: E731
+        with mock.patch.object(aiflow, "run_tick_now", tick), contextlib.redirect_stdout(out):
             aiflow.cmd_attach(argparse.Namespace(id="a", files=[str(src)], note="read it"), self.root)
         self.assertEqual((self.root / ".aiflow" / "a" / "files" / "report.txt").read_text(encoding="utf-8"), "data")
         self.assertIn("report.txt", out.getvalue())
