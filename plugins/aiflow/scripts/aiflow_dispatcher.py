@@ -858,6 +858,7 @@ class Dispatcher:
         tasks = self.tasks = self.store.tasks()
         by_id = self.by_id = {t["id"]: t for t in tasks}
         self.gh.prefetch(t.get("pr") for t in tasks if t.get("state") not in TERMINAL)
+        self.record_pr_states(tasks)
         self.process_commands(by_id)
         self.check_pause_timer()
         self.resume_after_limit(tasks)
@@ -2080,6 +2081,22 @@ class Dispatcher:
                                   "the session was stopped and continued"), key=f"hung:{job['id']}")
         return True
 
+    def record_pr_states(self, tasks: list[dict]) -> None:
+        """Последнее увиденное состояние PR задачи (pr_state) — для цвета кнопки PR в панели. Берётся из ответа
+        prefetch, новых вызовов GitHub нет; пишется только при смене."""
+        for t in tasks:
+            if not t.get("pr") or t.get("state") in TERMINAL:
+                continue
+            pr = self.gh.seen(t["pr"])
+            if not pr:
+                continue
+            state = {"MERGED": "merged", "CLOSED": "closed"}.get(pr.get("state") or "")
+            if state is None and pr.get("state") == "OPEN":
+                state = "draft" if pr.get("isDraft") else "open"
+            if state and t.get("pr_state") != state:
+                t["pr_state"] = state
+                self.store.save_task(t)
+
     def adv_ready(self, t: dict) -> None:
         pr = self.gh.pr(t["pr"], "state,headRefOid,statusCheckRollup")
         t["ci"] = ci_summary(pr.get("statusCheckRollup"), pr.get("headRefOid"))
@@ -2411,6 +2428,7 @@ class Dispatcher:
     def finish_merged(self, t: dict) -> None:
         self.release_lock(t)
         self.set_state(t, "merged")
+        t["pr_state"] = "merged"
         if [c for c in self.cfg.get("after_merge") or [] if str(c).strip()]:
             t["after_merge"] = {"wanted": iso()}  # запустит run_after_merge, когда до задачи дойдёт черёд
         self.emit(t, "merged", L(f"{t['id']}: смержено в {self.cfg['base_branch']} — PR #{t['pr']}",

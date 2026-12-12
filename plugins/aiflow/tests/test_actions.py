@@ -31,6 +31,20 @@ class ActionsTests(ProjectCase):
     def test_remote_list_is_the_protocol_list(self):
         self.assertEqual(set(act.REMOTE_ACTIONS), REMOTE)
 
+    def test_open_folder_opens_the_project_root_and_is_local_only(self):
+        import aiflow_ui
+        self.assertNotIn("open_folder", act.REMOTE_ACTIONS)
+        opened = []
+        real = aiflow_ui.open_folder
+        aiflow_ui.open_folder = lambda path: opened.append(Path(path)) or True
+        self.addCleanup(setattr, aiflow_ui, "open_folder", real)
+        self.assertEqual(self.run_action(origin="panel", action="open_folder", value="/elsewhere"), (200, {"ok": True}))
+        self.assertEqual(opened, [self.store.root])
+        aiflow_ui.open_folder = lambda path: False
+        code, data = self.run_action(origin="panel", action="open_folder")
+        self.assertEqual(code, 400)
+        self.assertIn("error", data)
+
     def test_local_only_actions_refuse_remote_calls(self):
         for name in sorted(set(act.REGISTRY) - REMOTE):
             with self.subTest(name):

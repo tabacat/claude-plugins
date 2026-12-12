@@ -110,7 +110,7 @@ def model_family(model: str) -> str:
 
 
 def task_row(t: dict) -> dict:
-    return {k: t.get(k) for k in ("id", "title", "state", "label", "kind", "stage", "complexity", "pr", "pr_url",
+    return {k: t.get(k) for k in ("id", "title", "state", "label", "kind", "stage", "complexity", "pr", "pr_state", "pr_url",
                                   "needs", "action", "activity", "tokens", "cost", "created_at", "updated_at")}
 
 

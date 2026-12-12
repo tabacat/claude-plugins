@@ -78,6 +78,19 @@ class LocalService(ProjectCase):
         self.assertTrue(again)
         self.assertNotEqual(nonce, again)
 
+    def test_fonts_are_served_from_the_fonts_folder_only(self):
+        import urllib.error
+        for name in ("mona-sans-vf.woff2", "inter-variable.woff2"):
+            with self.subTest(name):
+                with urllib.request.urlopen(f"http://127.0.0.1:{self.srv.server_address[1]}/fonts/{name}", timeout=10) as r:
+                    self.assertEqual(r.headers.get("Content-Type"), "font/woff2")
+                    self.assertTrue(r.read().startswith(b"wOF2"))
+        for bad in ("nope.woff2", "..%2Fmanifest.en.webmanifest", "%2e%2e/icon-192.png", "mona-sans-vf.woff2/.."):
+            with self.subTest(bad):
+                with self.assertRaises(urllib.error.HTTPError) as cm:
+                    self.get(f"/fonts/{bad}")
+                self.assertEqual(cm.exception.code, 404)
+
     def test_the_server_csp_has_no_worker_rule(self):
         import aiflow_ui
         self.assertNotIn("worker-src", aiflow_ui.panel_csp("n", worker=False))

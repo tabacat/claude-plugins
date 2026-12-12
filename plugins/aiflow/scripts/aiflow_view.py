@@ -412,6 +412,7 @@ def build_state(store: Store, sessions: dict[str, dict] | None = None, repo_url:
             "kind": t.get("kind") or "task", "answer": (t.get("answer") or {}).get("summary") if st == "answered" else done_note(t) if st == "done" else None,
             "stage": stage, "skipped": skipped,
             "complexity": t.get("complexity"), "pr": pr,
+            "pr_state": (("merged" if st == "merged" else t.get("pr_state")) or None) if pr else None,
             "pr_url": f"{repo_url}/pull/{pr}" if pr and repo_url else None,
             "rounds": review.get("round"), "max_rounds": int(cfg["max_rounds"]) + int(t.get("extra_rounds") or 0),
             "allowed_paths": t.get("allowed_protected_paths") or [],

@@ -205,6 +205,34 @@ class ReportChecks(ProjectCase):
         self.tick()
         self.assertEqual(self.state("a"), "merged")
 
+    def pr_state(self) -> str | None:
+        return self.store.task("a").get("pr_state")
+
+    def test_pr_state_follows_the_pull_request(self):
+        self.implementing()
+        self.assertEqual(self.pr_state(), "open")
+        self.gh.prs[7]["isDraft"] = True
+        self.tick()
+        self.assertEqual(self.pr_state(), "draft")
+        self.assertEqual(aiflow.build_state(self.store)["tasks"][0]["pr_state"], "draft")
+        self.gh.prs[7]["isDraft"] = False
+        self.gh.prs[7]["state"] = "CLOSED"
+        self.tick()
+        self.assertEqual(self.pr_state(), "closed")
+
+    def test_merge_sets_pr_state_merged_and_the_view_shows_merged_without_it(self):
+        self.implementing()
+        self.gh.prs[7]["state"] = "MERGED"
+        self.report("a", "worker", "done")
+        self.tick()
+        self.assertEqual(self.pr_state(), "merged")
+        self.patch("a", pr_state=None)
+        self.assertEqual(aiflow.build_state(self.store)["tasks"][0]["pr_state"], "merged")
+
+    def test_pr_state_is_null_without_a_pr(self):
+        self.start()
+        self.assertIsNone(aiflow.build_state(self.store)["tasks"][0]["pr_state"])
+
     def test_report_after_the_pr_was_closed_cancels_the_task(self):
         self.implementing()
         self.gh.prs[7]["state"] = "CLOSED"
