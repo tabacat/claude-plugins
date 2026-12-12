@@ -292,9 +292,15 @@ FALLBACK = {fallback!r}
 
 
 def ver(p):
+    # как install_rank в aiflow_core: папка с номером версии — по номеру; папка по SHA коммита — по времени установки
+    d = p.parent.parent
     try:
-        return tuple(int(x) for x in p.parent.parent.name.split("."))
+        return tuple(int(x) for x in d.name.split("."))
     except ValueError:
+        pass
+    try:
+        return (0, 3, int((d / ".claude-plugin" / "plugin.json").stat().st_mtime))
+    except OSError:
         return (0,)
 
 

@@ -136,3 +136,26 @@ class Upgrade(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Launchers(unittest.TestCase):
+    """Запускалки в ~/.aiflow выбирают самую новую установку по тому же правилу, что служба."""
+
+    def test_launcher_picks_the_install_by_commit_installed_last(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            cache = Path(d) / "cache" / "m" / "aiflow"
+            for name, at in (("0.2.223", None), ("bbbbbbbbbbbb", 1_800_000_000), ("aaaaaaaaaaaa", 1_800_000_600)):
+                (cache / name / "scripts").mkdir(parents=True)
+                (cache / name / "scripts" / "aiflow.py").write_text("", encoding="utf-8")
+                if at:
+                    (cache / name / ".claude-plugin").mkdir()
+                    pj = cache / name / ".claude-plugin" / "plugin.json"
+                    pj.write_text("{}", encoding="utf-8")
+                    os.utime(pj, (at, at))
+            src = svc.LAUNCHER.format(cache=str(cache), fallback="x", path="")
+            head = src.split("found = ")[0]
+            ns: dict = {}
+            exec(head, ns)
+            found = sorted(cache.glob("*/scripts/aiflow.py"), key=ns["ver"])
+            self.assertEqual(found[-1].parent.parent.name, "aaaaaaaaaaaa")

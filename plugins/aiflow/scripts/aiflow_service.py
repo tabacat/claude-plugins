@@ -708,6 +708,12 @@ def serve() -> int:
             except OSError as e:
                 print(f"{iso()} адреса aiflow://… не зарегистрированы: {e}", flush=True)
         try:
+            fresh = refresh_launchers()
+            if fresh:
+                print(f"{iso()} запускалки обновлены: {', '.join(fresh)}", flush=True)
+        except OSError as e:
+            print(f"{iso()} запускалки не обновлены: {e}", flush=True)
+        try:
             healed = heal_autostart()
             if healed:
                 print(f"{iso()} {healed}", flush=True)
@@ -936,9 +942,15 @@ FALLBACK = {fallback!r}
 
 
 def ver(p):
+    # как install_rank в aiflow_core: папка с номером версии — по номеру; папка по SHA коммита — по времени установки
+    d = p.parent.parent
     try:
-        return tuple(int(x) for x in p.parent.parent.name.split("."))
+        return tuple(int(x) for x in d.name.split("."))
     except ValueError:
+        pass
+    try:
+        return (0, 3, int((d / ".claude-plugin" / "plugin.json").stat().st_mtime))
+    except OSError:
         return (0,)
 
 
@@ -1232,6 +1244,26 @@ def autostart_missing() -> list[str]:
     if not startup_lnk().is_file():
         missing.append(str(startup_lnk()))
     return missing
+
+
+def refresh_launchers() -> list[str]:
+    """При старте службы: переписать запускалки в ~/.aiflow, если их шаблон с тех пор изменился. Они лежат вне
+    плагина и сами по себе не обновляются: launcher.py выбирал бы самую новую установку по старому правилу.
+    Пишем только те, что уже есть: их ставили автозапуск, команда aiflow и подключение к приложению Claude.
+    → какие переписаны."""
+    done = []
+    launcher = home() / "launcher.py"
+    if launcher.is_file() and aiflow.in_plugin_cache(Path(aiflow.__file__).resolve().parent.parent):
+        old = launcher.read_text(encoding="utf-8")
+        if _write_launcher().read_text(encoding="utf-8") != old:
+            done.append(launcher.name)
+    mcp = home() / "mcp_launcher.py"
+    if mcp.is_file() and aiflow.in_plugin_cache(Path(aiflow.__file__).resolve().parent.parent):
+        import aiflow_mcp
+        old = mcp.read_text(encoding="utf-8")
+        if aiflow_mcp.write_launcher().read_text(encoding="utf-8") != old:
+            done.append(mcp.name)
+    return done
 
 
 def heal_autostart() -> str:
