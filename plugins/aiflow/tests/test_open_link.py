@@ -23,6 +23,10 @@ class OpenLinkTests(ProjectCase):
         super().setUp()
         self.key = svc.project_key(self.root)
         self.hurried: list[tuple] = []
+        # адрес aiflow:// не зарегистрирован, если тест не скажет иначе: на машине разработчика он есть в реестре
+        patcher = unittest.mock.patch.object(svc, "protocol_registered", return_value=False)
+        self.registered = patcher.start()
+        self.addCleanup(patcher.stop)
 
     def start_session(self, tid: str) -> None:
         t = self.store.task(tid)
@@ -56,6 +60,32 @@ class OpenLinkTests(ProjectCase):
         with unittest.mock.patch.object(svc, "panel_url", return_value=""):
             self.assertEqual(svc.task_open_url("k1", "x"), "")
         self.assertEqual(svc.task_open_url("k1", "x", base=""), "")
+
+    def test_registered_protocol_gives_an_app_link(self):
+        # ссылка http://…/#open=… открывалась вкладкой браузера; aiflow://open открывает сессию службой
+        self.registered.return_value = True
+        self.assertEqual(svc.task_open_url("a b", "t&1", BASE), "aiflow://open?id=t%261&project=a+b")
+        self.assertEqual(svc.task_open_url("k1", "x", BASE, app=False), BASE + "#open=x&project=k1")
+        self.assertEqual(svc.task_open_url("k1", "x", ""), "")  # служба не запущена: ссылки нет
+        self.add("t1")
+        with unittest.mock.patch.object(svc, "panel_url", return_value=BASE):
+            task = aiflow_view.build_state(self.store)["tasks"][0]
+        self.assertEqual(task["open_url"], svc.task_open_url(self.key, "t1", BASE, app=True))
+        self.assertTrue(task["open_url"].startswith("aiflow://open?id=t1&project="))
+
+    def test_link_with_a_fragment_skips_the_installed_app_shortcut(self):
+        # ярлык PWA не передаёт #open=…: панель не узнала бы, какую сессию ждать
+        import aiflow_tray
+        started: list[str] = []
+        with unittest.mock.patch.object(aiflow_tray, "installed_app", return_value=self.tmp / "aiflow.lnk"), \
+                unittest.mock.patch.object(svc.os, "startfile", started.append, create=True), \
+                unittest.mock.patch.object(svc, "_browser", return_value=["browser"]), \
+                unittest.mock.patch.object(svc.subprocess, "Popen") as popen:
+            svc.open_window(BASE + "#open=a&project=p1")
+            self.assertEqual(started, [])
+            self.assertIn(f"--app={BASE}#open=a&project=p1", popen.call_args[0][0])
+            svc.open_window(BASE)
+            self.assertEqual(started, [str(self.tmp / "aiflow.lnk")])
 
     def test_enqueue_prints_a_link_line_per_task_and_keeps_the_summary(self):
         out = self.enqueue([{"id": "a", "text": "A"}, {"id": "b", "text": "B"}], start=("a", "b"))
