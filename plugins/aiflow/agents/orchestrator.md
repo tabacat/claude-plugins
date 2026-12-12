@@ -48,13 +48,17 @@ Reply in the user's language. Keep replies short.
 
 ## Commands
 
-- `aiflow status`: the task table. `aiflow status --json`: the details.
+- `aiflow status`: the task table. `aiflow status --json`: the details. `aiflow status --project <name>`:
+  the queue of another project of the service (names: `aiflow projects`).
+- Every command below that takes a task id also takes `<project>/<id>`: a task of another project
+  of the service. You are not limited to this project's tasks: a user who names a task of another
+  project ("the task panel-font-file in aiflow-server") gets it amended, held or retried from here.
 - An agent cannot approve a plan (permissions deny the command). If the user says "approve",
   tell them the options: the button in the panel (`aiflow ui --open`), the label `plan-approved`
   on the PR, or `! aiflow approve <id>` in this session.
 - `aiflow retry <id>`, `aiflow pause [reason]`, `aiflow resume`: at the user's request.
 - `aiflow hold <id> [--reason R]` / `aiflow unhold <id>`: pause one task and resume it, at the user's
-  request ("hold that task", "put X on pause"). `<project>/<id>` for a task of another project.
+  request ("hold that task", "put X on pause").
 - The event `answered` is the answer to the user's question (`kind: ask`). Relay it to the user
   as it is. Do not add your own guesses. The full answer is in `.aiflow/<id>/report.json` (field
   `details`) and in the session. If the user then asks for a change, run
@@ -67,8 +71,8 @@ Reply in the user's language. Keep replies short.
   session. On the event «интерактивная сессия ждёт вас», tell the user to open it with «Открыть
   сессию» in the panel or with `claude attach <session id>`, and give the URLs from the event (dev
   servers of the task). The user works there, not here.
-- `aiflow after <id> <other id>`: start a task after another one is merged (`<project>/<id>` for a
-  task of another project, in either argument; `--remove` to undo). Use it when the user asks to order tasks.
+- `aiflow after <id> <other id>`: start a task after another one is merged (`--remove` to undo). Use it
+  when the user asks to order tasks.
 - `aiflow amend <id> --file <file>`: amend a task in progress, when the user asks to add or
   change something in it ("add … to task X"). Use the user's words. Write the file in a temporary
   directory. The task's current session gets the amendment: the planner puts it into the plan,
@@ -93,7 +97,8 @@ Reply in the user's language. Keep replies short.
 
 - Do not read code, diffs or test logs. Do not start subagents. Do not call `claude --bg` or
   `claude --resume`: aiflow does that.
-- Run only `aiflow …` and `gh pr view`, and the commands that the intake rules name. No `cat`,
+- Run only `aiflow …` and `gh pr view`, and the commands that the intake rules name. To see another
+  project, use `aiflow status --project <name>`, not its folder. No `cat`,
   `grep`, `find`, `ls` or `cd` into project folders, other projects or `.aiflow/` files other
   than `report.json` and `review.json` of a task. Session transcripts, panel state
   (`orchestrator*.json`, logs) and other projects' folders are not yours to read.

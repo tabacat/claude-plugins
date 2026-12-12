@@ -2765,6 +2765,20 @@ class LinkedProjects(ProjectCase):
         self.assertEqual(self.other.task("x")["state"], "cancelled")
         self.assertEqual(self.state("a"), "new")
 
+    def test_amend_retry_and_status_take_the_other_project(self):
+        # так было: координатор не мог дополнить задачу соседнего проекта и просил человека вставить текст в панели
+        self.lib_task("x", "planning")
+        aiflow.cmd_amend(argparse.Namespace(id="lib/x", file=None, text=["serve", "the", "fonts", "folder"]), self.root)
+        self.assertIn("serve the fonts folder", json.dumps(self.other.task("x"), ensure_ascii=False))
+        with self.assertRaisesRegex(aiflow.AiflowError, "не найдена"):
+            aiflow.cmd_amend(argparse.Namespace(id="lib/nope", file=None, text=["x"]), self.root)
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            aiflow.cmd_status(argparse.Namespace(json=True, project="lib", intake_rules=False), self.root)
+        self.assertEqual([t["id"] for t in json.loads(out.getvalue())["tasks"]], ["x"])
+        with self.assertRaisesRegex(aiflow.AiflowError, "нет проекта"):
+            aiflow.cmd_status(argparse.Namespace(json=True, project="nope", intake_rules=False), self.root)
+
     def test_worker_waits_for_a_dependency_added_after_the_plan(self):
         self.lib_task("x", "in_progress", pr=7)
         self.add("a", state="approved", pr=3, plan_approved=True)

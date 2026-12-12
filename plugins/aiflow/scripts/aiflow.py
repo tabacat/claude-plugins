@@ -79,7 +79,8 @@ ORCHESTRATOR_NAME = "aiflow"
 # открытого чата не доходит — он неделями принимал задачи по правилам intake, с которыми стартовал.
 # 4: правила чата — в системном промпте, сессия стартует без первого хода модели.
 # 5: просьба разобраться — задача, а не вопрос об очереди; сам координатор не расследует.
-ORCHESTRATOR_REV = 5
+# 6: команды с id задачи принимают <проект>/<id>, status --project — очередь соседнего проекта.
+ORCHESTRATOR_REV = 6
 
 
 def orchestrator_prompt(name: str) -> str:
@@ -637,6 +638,8 @@ def cmd_status(args, root: Path) -> int:
     if getattr(args, "intake_rules", False):
         # под командой status: она уже разрешена фоновым сессиям во всех подготовленных проектах
         return cmd_intake_rules(args, root)
+    if getattr(args, "project", None):  # очередь соседнего проекта службы
+        root = task_ref(Store(root), f"{args.project}/-")[0].root
     store = Store(root)
     sessions = {}
     try:
@@ -728,10 +731,10 @@ def cmd_resume(args, root: Path) -> int:
 
 
 def cmd_retry(args, root: Path) -> int:
-    store = Store(root)
-    if not store.task(args.id):
+    store, tid = task_ref(Store(root), args.id)  # "проект/id" — задача соседнего проекта
+    if not store.task(tid):
         raise AiflowError(L(f"нет задачи {args.id}", f"no task {args.id}"))
-    queue_or_apply(store, {"cmd": "retry", "id": args.id})
+    queue_or_apply(store, {"cmd": "retry", "id": tid})
     print(L(f"Повтор {args.id} поставлен.", f"Retry of {args.id} is queued."))
     return 0
 
@@ -887,9 +890,9 @@ def cmd_after(args, root: Path) -> int:
 
 
 def cmd_allow_path(args, root: Path) -> int:
-    store = Store(root)
-    allow_paths(store, args.id, args.paths)
-    t = store.task(args.id) or {}
+    store, tid = task_ref(Store(root), args.id)
+    allow_paths(store, tid, args.paths)
+    t = store.task(tid) or {}
     print(L(f"{args.id}: разрешены ", f"{args.id}: allowed: ") + ", ".join(t.get('allowed_protected_paths') or [])
           + (L(" — задача продолжит работу.", ". The task continues.") if t.get("state") != "needs_human" or t.get("retry_requested") else ""))
     return 0
@@ -939,8 +942,10 @@ def cmd_notify(args, root: Path | None) -> int:
 
 
 def cmd_amend(args, root: Path) -> int:
-    store = Store(root)
-    t = store.task(args.id)
+    # "проект/id" — задача соседнего проекта: так было, координатор и планировщик не могли дополнить задачу
+    # соседнего репозитория, которую сами туда и поставили, и просили человека вставить текст в панели
+    store, tid = task_ref(Store(root), args.id)
+    t = store.task(tid)
     if not t:
         raise AiflowError(L(f"задача {args.id} не найдена", f"task {args.id} is not found"))
     if t.get("state") in TERMINAL:
@@ -953,7 +958,7 @@ def cmd_amend(args, root: Path) -> int:
     if not text.strip():
         raise AiflowError(L("пустое дополнение: передайте текст аргументом или --file",
                             "empty amendment: give the text as an argument or with --file"))
-    queue_or_apply(store, {"cmd": "amend", "id": args.id, "text": text, "source": "cli"})
+    queue_or_apply(store, {"cmd": "amend", "id": tid, "text": text, "source": "cli"})
     forget_user_prompts(root)
     who = ("talk" if t.get("state") in ("discussing", "answered") else
            "planner" if t.get("state") in ("new", "planning", "plan_check", "plan_review") and not t.get("plan_approved")
@@ -1005,7 +1010,7 @@ def set_models(store: Store, tid: str, changes: dict) -> tuple[dict, list[str]]:
 def cmd_model(args, root: Path) -> int:
     changes = {f: v for f, v in (("planner_model", args.planner), ("planner_effort", args.planner_effort),
                                  ("worker_model", args.worker), ("worker_effort", args.worker_effort)) if v is not None}
-    now_set, notes = set_models(Store(root), args.id, changes)
+    now_set, notes = set_models(*task_ref(Store(root), args.id), changes)
     shown = ", ".join(f"{f} = {v}" for f, v in now_set.items() if v) or L("всё по настройкам проекта",
                                                                           "all from the project settings")
     print(f"{args.id}: {shown}")
@@ -1020,7 +1025,7 @@ def approve_plan(store: Store, tid: str, gh=None, check_only: bool = False) -> i
 
 
 def cmd_approve(args, root: Path) -> int:
-    pr = approve_plan(Store(root), args.id)
+    pr = approve_plan(*task_ref(Store(root), args.id))
     print(L(f"План {args.id} одобрен (PR #{pr}).", f"Plan {args.id} is approved (PR #{pr})."))
     return 0
 
@@ -1787,6 +1792,8 @@ def main(argv: list[str] | None = None) -> int:
                                       "the effort of the interactive session (with --status session)"))
     s = sub.add_parser("status", help=L("состояние очереди", "queue state"))
     s.add_argument("--json", action="store_true")
+    s.add_argument("--project", help=L("очередь другого проекта службы (имя из aiflow projects)",
+                                       "the queue of another project of the service (a name from aiflow projects)"))
     s.add_argument("--intake-rules", action="store_true", help=argparse.SUPPRESS)
     sts = sub.add_parser("stats", help=L("статистика: причины ухода к человеку, раунды ревью, время по стадиям, цена", "statistics: why tasks went to a human, review rounds, time by stage, cost"))
     sts.add_argument("--days", type=int, default=STATS_DAYS, help=L("задачи, созданные за столько дней; 0 — за всё время", "tasks created in this many days; 0 for all time"))

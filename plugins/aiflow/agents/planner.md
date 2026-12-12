@@ -87,6 +87,9 @@ from this session, and you do not read their code to plan their part.
   stdin: `{"id": "<new id>", "title": "…", "text": "…"}`. Write the text in the user's language:
   what to change, why, and the contract that this task expects (names, signatures, the version).
   That repository's planner reads its own code and decides how.
+- A task there is already queued and needs a change (a new requirement, a corrected contract): add
+  to it with `aiflow amend <name>/<id> --file <file>`. Its queue: `aiflow status --project <name>`.
+  Do not ask the user to paste it in the panel.
 - Then plan the part in this repository as a complex task (a draft PR with a plan). Do not do it
   yourself: the dependency is not published yet. Name the other task in the plan. The worker
   starts when that task is merged and its publish workflows are complete, and gets its result.
