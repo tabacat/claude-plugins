@@ -25,7 +25,7 @@ from aiflow_core import (
     AMEND_MARKER, AiflowError, BOT_LOGINS, CI_FAIL, CI_PASS, COMPLEXITIES, DEFAULT_CONFIG, EFFORTS, ENTRY, FINISHED,
     GH_NET_ANY, GH_NET_SAFE, GH_RETRY_DELAYS, HERE, HISTORY_KEEP, HUMAN_CODES, HUMAN_CODE_WORDS, HUMAN_MARKER,
     IMPLEMENTING, L, LANGS, LDict, forget_lang, lang, LIMIT_HITS_MAX, LIMIT_LOG_TAIL, LIMIT_RE, MANUAL_PAUSES, MARKERS, MODEL_FIELDS, MODEL_NAME_RE,
-    LOUD_KINDS, NOTIFY_KINDS, NO_TOAST_KINDS, NO_WINDOW, PATH_ASK_RE, PAUSE_LIFTS, PAUSE_NAMES, PLANNER_PLAN_MD, PLANNER_TALK_MD,
+    LOUD_KINDS, NOTIFY_KINDS, NO_TOAST_KINDS, NO_WINDOW, UNTAGGED_TOAST_KINDS, PATH_ASK_RE, PAUSE_LIFTS, PAUSE_NAMES, PLANNER_PLAN_MD, PLANNER_TALK_MD,
     PLUGIN_ROOT, REVIEW_PAUSES, amendment_numbers, blocking_pauses, kept_pause_text, kept_pauses, plan_questions,
     queue_pauses, unplanned_amendments, approve_plan as _core_approve_plan,
     REVIEW_ACTIONS, SIDE_STATES, STAGES, STAGE_LABEL, STATION, TALK_KINDS, TASK_ID_RE, TEMPLATES, TERMINAL, TickBusy,
@@ -1346,7 +1346,8 @@ def toast_items(cfg: dict, events: list[dict], project: str | None = None, panel
     title = f"aiflow · {project}" if project else "aiflow"
     key = (panel or {}).get("project") or ""
     return [{"title": title, "text": ev.get("text", ""), "link": toast_link(panel), "actions": toast_actions(panel, ev),
-             "loud": ev.get("kind") in LOUD_KINDS, "tag": toast_tag(key, ev.get("task"))}
+             "loud": ev.get("kind") in LOUD_KINDS,
+             "tag": None if ev.get("kind") in UNTAGGED_TOAST_KINDS else toast_tag(key, ev.get("task"))}
             for ev in events if ev.get("kind") in NOTIFY_KINDS - NO_TOAST_KINDS]
 
 

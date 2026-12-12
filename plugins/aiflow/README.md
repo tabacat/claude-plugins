@@ -216,7 +216,8 @@ task from going on, pause the queue or close the PR.
 The service tells you what waits for you through desktop notifications (Windows, macOS, Linux with
 `notify-send`) and in the panel: a plan is ready or updated, a question has an answer, a session waits
 for an answer, a task needs you, merged, pause and its end, errors, batch done. To turn notifications
-off: `desktop_notify: false` in `.aiflow/config.json`.
+off: `desktop_notify: false` in `.aiflow/config.json`. A failure of the `after_merge` commands comes
+with a sound, and it stays in the notification center when you work on that task in the panel.
 
 On Windows a task notification has buttons: “Approve plan”, “Retry”, “Open chat”, “Open PR”. The first
 three lead to an `aiflow://…` address: the service does the action itself and reports the result in

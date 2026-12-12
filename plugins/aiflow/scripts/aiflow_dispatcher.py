@@ -648,15 +648,16 @@ class Dispatcher:
             if not pid:
                 am["status"] = "failed"
                 self.after_merging = False
-                self.emit(t, "error", L(f"{t['id']}: команды после мержа не запустились",
-                                        f"{t['id']}: the after-merge commands did not start"), key="after_merge")
+                self.emit(t, "after_merge_failed", L(f"{t['id']}: команды после мержа не запустились",
+                                                     f"{t['id']}: the after-merge commands did not start"),
+                          key="after_merge")
             return True
         res = read_json(self.store.runs / t["id"] / "after_merge.json", {}) or {}
         if res.get("status") and not after(am.get("at"), res.get("at")):
             am.update(status=res["status"], done_at=res.get("at"))
             self.after_merging = False
             if res["status"] != "done":
-                self.emit(t, "error", L(f"{t['id']}: команда после мержа «{res.get('command') or '?'}» не удалась "
+                self.emit(t, "after_merge_failed", L(f"{t['id']}: команда после мержа «{res.get('command') or '?'}» не удалась "
                                         f"(код {res.get('code')}); журнал — .aiflow/{t['id']}/after_merge.log",
                                         f"{t['id']}: the after-merge command `{res.get('command') or '?'}` failed "
                                         f"(exit code {res.get('code')}); log: .aiflow/{t['id']}/after_merge.log"),
@@ -665,6 +666,10 @@ class Dispatcher:
         if not owner_alive(am) and age_minutes(am.get("at")) > 1:
             am["status"] = "lost"  # процесс исчез без итога (выключение машины): второй раз не запускаем
             self.after_merging = False
+            self.emit(t, "after_merge_failed", L(f"{t['id']}: команды после мержа прервались без итога; журнал — "
+                                                 f".aiflow/{t['id']}/after_merge.log",
+                                                 f"{t['id']}: the after-merge commands stopped without a result; "
+                                                 f"log: .aiflow/{t['id']}/after_merge.log"), key="after_merge")
             return True
         return False
 

@@ -4909,10 +4909,22 @@ class AfterMerge(ProjectCase):
         aiflow.write_json(self.root / ".aiflow" / "a" / "after_merge.json",
                           {"status": "failed", "at": aiflow.iso(), "command": "deploy", "code": 2})
         events = self.tick()
-        text = " ".join(e["text"] for e in events if e["kind"] == "error")
-        self.assertIn("«deploy»", text)
-        self.assertNotIn("error", self.kinds(self.tick()))
+        failed = [e for e in events if e["kind"] == "after_merge_failed"]
+        self.assertIn("«deploy»", " ".join(e["text"] for e in failed))
+        self.assertNotIn("after_merge_failed", self.kinds(self.tick()))
         self.assertEqual(self.after_merges, ["a"])
+        # уведомление со звуком и без метки задачи: действие с задачей в панели его не убирает
+        toast = aiflow.toast_items({}, failed)
+        self.assertEqual([(x["loud"], x["tag"]) for x in toast], [(True, None)])
+
+    def test_lost_commands_are_told(self):
+        self.merge("a", 1)
+        self.tick()  # запуск
+        with mock.patch.object(aiflow_dispatcher, "owner_alive", return_value=False), \
+                mock.patch.object(aiflow_dispatcher, "age_minutes", return_value=5):
+            events = self.tick()  # процесс исчез, итога нет
+        self.assertEqual(self.task("a")["after_merge"]["status"], "lost")
+        self.assertIn("after_merge_failed", self.kinds(events))
 
     def test_no_commands_nothing_runs(self):
         aiflow.write_json(self.root / ".aiflow" / "config.json", {"plan_check": "off"})
