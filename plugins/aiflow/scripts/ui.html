@@ -486,6 +486,14 @@ button:disabled:hover { border-color: var(--rule); }
     </div>
     <div class="hint" data-en="For the whole service: the panel, notifications and queue events of all projects.">Для всей службы: панель, уведомления и события очереди всех проектов.</div>
   </div>
+  <div class="setting" id="verrow">
+    <label data-en="aiflow version">Версия aiflow</label>
+    <div class="row">
+      <span id="vertext"></span>
+      <button type="button" id="verbtn" hidden data-en="Check for updates">Проверить обновление</button>
+    </div>
+    <div class="hint" id="verhint" style="white-space:pre-line"></div>
+  </div>
   <form class="setting" id="rmform" autocomplete="off">
     <div class="row" id="rmprojrow" hidden>
       <label for="rmproj" class="inline" data-en="Project">Проект</label>
@@ -1317,7 +1325,7 @@ function renderBoard(p) {
     }
     const mk = p.key + "|" + t.id, open = openMenu === mk;
     const cancel = items.length ? `<div class="acts-row menu-wrap"><button type="button" class="menu-btn" data-menu="${esc(mk)}" aria-haspopup="menu" aria-expanded="${open}" title="${T("Действия задачи", "Task actions")}" aria-label="${T("Действия задачи", "Task actions")} ${id}">⋯</button>${open ? `<div class="task-menu" role="menu">${items.join("")}</div>` : ""}</div>` : "";
-    html += `<div class="meta"><div class="num">${pr}${rounds ? ", " + rounds : ""}</div><div class="line2 num"${cyclesTotal(t) ? ` data-tip="${T("Всего циклов", "Total cycles")}: ${num(cyclesTotal(t))}. ${esc(cyclesTitle(t))}"` : ""}>${t.tokens ? tokens(t.tokens) + T(" токенов", " tokens") + (t.cost ? " · " + money(t.cost) : "") : "—"}</div>${cancel}</div>`;
+    html += `<div class="meta"><div class="num">${pr}${rounds ? " " + rounds : ""}</div><div class="line2 num"${cyclesTotal(t) ? ` data-tip="${T("Всего циклов", "Total cycles")}: ${num(cyclesTotal(t))}. ${esc(cyclesTitle(t))}"` : ""}>${t.tokens ? tokens(t.tokens) + T(" токенов", " tokens") + (t.cost ? " · " + money(t.cost) : "") : "—"}</div>${cancel}</div>`;
     return html;
   };
   html += active.map(row).join("");
@@ -1561,6 +1569,41 @@ document.addEventListener("click", (e) => {
   if (b) act(b.dataset.act, b.dataset.project, b.dataset.id);
 });
 
+// Версия плагина и обновление: только локальная панель (can_update). Состояние кнопки: check → update.
+let verMode = "check", verLatest = "";
+function showVersion(v) {
+  if (!v) return;
+  const t = $("vertext"), b = $("verbtn"), h = $("verhint");
+  t.innerHTML = v.commit_url ? `<a href="${esc(v.commit_url)}" target="_blank" rel="noopener">${esc(v.build)}</a>` : esc(v.build);
+  b.hidden = SERVER || !v.can_update;
+  b.title = "";
+  h.className = "hint";
+  h.textContent = !SERVER && !v.can_update && v.reason ? T("Проверка обновления недоступна: ", "Update check unavailable: ") + v.reason : "";
+}
+function setVerMode(mode, latest) {
+  verMode = mode; verLatest = latest || "";
+  $("verbtn").textContent = mode === "update" ? T("Обновить до ", "Update to ") + verLatest.slice(0, 7) : T("Проверить обновление", "Check for updates");
+}
+$("verbtn").addEventListener("click", async () => {
+  const b = $("verbtn"), h = $("verhint");
+  b.disabled = true; h.className = "hint";
+  try {
+    if (verMode === "update") {
+      h.textContent = T("Обновляю…", "Updating…");
+      const d = await postAction({ action: "update_plugin" });
+      setVerMode("check");
+      h.textContent = T("Обновлено: служба перейдёт на новую версию", "Updated: the service will switch to the new version") + (d.output ? "\n" + d.output : "");
+    } else {
+      h.textContent = T("Проверяю…", "Checking…");
+      const d = await postAction({ action: "check_update" });
+      if (d.update) { setVerMode("update", d.latest); h.textContent = T("Доступна новая версия: ", "A new version is available: ") + d.latest.slice(0, 7); }
+      else h.textContent = T("Установлена последняя версия", "You have the latest version");
+    }
+  } catch (e) { if (!e.silent) { h.className = "hint err"; h.textContent = e.message; } }
+  finally { b.disabled = false; }
+});
+setVerMode("check");
+
 let settingsFor = null;
 async function loadSettings(refresh) {
   const st = $("rmstatus");
@@ -1578,6 +1621,7 @@ async function loadSettings(refresh) {
     cm.value = cmv;
     $("ceffort").value = d.coordinator_effort || "";
     $("projdesc").value = d.description || "";
+    showVersion(d.version);
     $("testcmd").value = d.test_command || "";
     input.dataset.saved = d.reviewer_model;
     $("rmodels").innerHTML = d.models.map(m => `<option value="${esc(m)}"></option>`).join("");

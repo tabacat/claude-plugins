@@ -1088,6 +1088,63 @@ def need(name: str) -> str:
     return path
 
 
+GITHUB_REPO_RE = re.compile(r"github\.com[:/]([\w.-]+)/([\w.-]+?)(?:\.git)?/?$", re.I)
+SHA_RE = re.compile(r"[0-9a-f]{7,40}")
+
+
+def known_marketplaces_file() -> Path:
+    return Path.home() / ".claude" / "plugins" / "known_marketplaces.json"
+
+
+def github_repo_of(url: str) -> str | None:
+    """owner/repo из адреса github.com (https или ssh); иной хост — None."""
+    m = GITHUB_REPO_RE.search((url or "").strip())
+    return f"{m.group(1)}/{m.group(2)}" if m else None
+
+
+def marketplace_repo(name: str, known: Path | None = None) -> str | None:
+    """owner/repo маркетплейса на GitHub по known_marketplaces.json Claude Code; None — не определить
+    (нет файла, нет записи, источник не на GitHub)."""
+    data = read_json(known or known_marketplaces_file(), {})
+    src = (data.get(name) or {}).get("source") if isinstance(data, dict) and isinstance(data.get(name), dict) else None
+    if not isinstance(src, dict):
+        return None
+    kind = src.get("source")
+    if kind == "github" and isinstance(src.get("repo"), str):
+        return github_repo_of("github.com/" + src["repo"])
+    if kind == "git" and isinstance(src.get("url"), str):
+        return github_repo_of(src["url"])
+    if kind == "directory" and isinstance(src.get("path"), str) and Path(src["path"]).is_dir():
+        try:
+            p = run(["git", "-C", src["path"], "remote", "get-url", "origin"], timeout=20)
+        except AiflowError:
+            return None
+        return github_repo_of(p.stdout) if p.returncode == 0 else None
+    return None
+
+
+def version_info(root: Path | None = None, build: str | None = None, known: Path | None = None) -> dict:
+    """Что за установка запущена: {build, marketplace, repo, commit_url, reason}. reason — почему нельзя
+    проверить обновление (пусто, если можно). Запуск из репозитория и установка по номеру — без ссылки."""
+    root = root or PLUGIN_ROOT
+    build = BUILD if build is None else build
+    out = {"build": build, "marketplace": None, "repo": None, "commit_url": None, "reason": ""}
+    if not in_plugin_cache(root):
+        out["reason"] = L("запуск из репозитория, не из установленного плагина", "running from a repository, not an installed plugin")
+        return out
+    out["marketplace"] = root.parents[1].name
+    if not SHA_RE.fullmatch(build):
+        out["reason"] = L("версия установки — не коммит", "the install version is not a commit")
+        return out
+    repo = marketplace_repo(out["marketplace"], known)
+    if not repo:
+        out["reason"] = L("репозиторий маркетплейса на GitHub не определён", "the marketplace's GitHub repository is unknown")
+        return out
+    out["repo"] = repo
+    out["commit_url"] = f"https://github.com/{repo}/commit/{build}"
+    return out
+
+
 def write_json(path: Path, data) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
