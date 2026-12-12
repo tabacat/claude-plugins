@@ -957,6 +957,18 @@ CACHE = Path({cache!r})
 FALLBACK = {fallback!r}
 
 
+def clean_path(path):
+    # как dedupe_path в aiflow_tools: без повторов и пустых элементов, первое вхождение остаётся. Иначе PATH
+    # рос на копию унаследованного при каждом перезапуске службы
+    seen, out = set(), []
+    for x in path.split(os.pathsep):
+        key = os.path.normcase(x.strip().rstrip("\\\\/")) or x
+        if x.strip() and key not in seen:
+            seen.add(key)
+            out.append(x)
+    return os.pathsep.join(out)
+
+
 def ver(p):
     # как install_rank в aiflow_core: папка с номером версии — по номеру; папка по SHA коммита — по времени установки
     d = p.parent.parent
@@ -978,7 +990,7 @@ if not Path(script).is_file():
 home = Path(os.environ.get("AIFLOW_HOME") or Path.home() / ".aiflow")
 home.mkdir(parents=True, exist_ok=True)
 os.environ["PYTHONUTF8"] = "1"
-os.environ["PATH"] = {path!r} + os.pathsep + os.environ.get("PATH", "")
+os.environ["PATH"] = clean_path({path!r} + os.pathsep + os.environ.get("PATH", ""))
 if cli:
     try:
         sys.exit(subprocess.call([sys.executable, "-X", "utf8", script, *sys.argv[2:]]))
@@ -1144,8 +1156,7 @@ def _write_launcher() -> Path:
     # .../plugins/cache/<маркетплейс>/aiflow/<версия>/scripts/aiflow.py → .../cache/<маркетплейс>/aiflow
     cache = script.parent.parent.parent
     env = aiflow.claude_env()
-    raw = next((v for k, v in env.items() if k.upper() == "PATH"), "")
-    path = os.pathsep.join(x for x in raw.split(os.pathsep) if x)
+    path = aiflow.dedupe_path(next((v for k, v in env.items() if k.upper() == "PATH"), ""))
     launcher = home() / "launcher.py"
     home().mkdir(parents=True, exist_ok=True)
     launcher.write_text(LAUNCHER.format(cache=str(cache), fallback=str(script), path=path), encoding="utf-8")

@@ -25,7 +25,7 @@ from aiflow_core import (
     AMEND_MARKER, AiflowError, BOT_LOGINS, CI_FAIL, CI_PASS, COMPLEXITIES, DEFAULT_CONFIG, EFFORTS, ENTRY, FINISHED,
     GH_NET_ANY, GH_NET_SAFE, GH_RETRY_DELAYS, HERE, HISTORY_KEEP, HUMAN_CODES, HUMAN_CODE_WORDS, HUMAN_MARKER,
     IMPLEMENTING, L, LANGS, LDict, forget_lang, lang, LIMIT_HITS_MAX, LIMIT_LOG_TAIL, LIMIT_RE, MANUAL_PAUSES, MARKERS, MODEL_FIELDS, MODEL_NAME_RE,
-    LOUD_KINDS, NOTIFY_KINDS, NO_TOAST_KINDS, NO_WINDOW, PATH_ASK_RE, PAUSE_LIFTS, PAUSE_NAMES, PLANNER_PLAN_MD, PLANNER_TALK_MD,
+    LOUD_KINDS, NOTIFY_KINDS, NO_TOAST_KINDS, NO_WINDOW, UNTAGGED_TOAST_KINDS, PATH_ASK_RE, PAUSE_LIFTS, PAUSE_NAMES, PLANNER_PLAN_MD, PLANNER_TALK_MD,
     PLUGIN_ROOT, REVIEW_PAUSES, amendment_numbers, blocking_pauses, kept_pause_text, kept_pauses, plan_questions,
     queue_pauses, unplanned_amendments, approve_plan as _core_approve_plan,
     REVIEW_ACTIONS, SIDE_STATES, STAGES, STAGE_LABEL, STATION, TALK_KINDS, TASK_ID_RE, TEMPLATES, TERMINAL, TickBusy,
@@ -44,7 +44,8 @@ from aiflow_store import (
     write_report,
 )
 from aiflow_tools import (
-    Claude, GH, PLUGIN_BIN_RE, PR_FIELDS_QUERY, claude_env, failed_tests, gh_repo, pr_from_graphql, settled_session,
+    Claude, GH, PLUGIN_BIN_RE, PR_FIELDS_QUERY, claude_env, dedupe_path, failed_tests, gh_repo, pr_from_graphql,
+    settled_session,
 )
 from aiflow_usage import (
     CACHE_WRITE_1H, CACHE_WRITE_5M, PRICES, TOKEN_KINDS, _file_msgs, _usage_cache, add_usage,
@@ -1345,7 +1346,8 @@ def toast_items(cfg: dict, events: list[dict], project: str | None = None, panel
     title = f"aiflow · {project}" if project else "aiflow"
     key = (panel or {}).get("project") or ""
     return [{"title": title, "text": ev.get("text", ""), "link": toast_link(panel), "actions": toast_actions(panel, ev),
-             "loud": ev.get("kind") in LOUD_KINDS, "tag": toast_tag(key, ev.get("task"))}
+             "loud": ev.get("kind") in LOUD_KINDS,
+             "tag": None if ev.get("kind") in UNTAGGED_TOAST_KINDS else toast_tag(key, ev.get("task"))}
             for ev in events if ev.get("kind") in NOTIFY_KINDS - NO_TOAST_KINDS]
 
 
@@ -1716,17 +1718,68 @@ def cmd_setup_worktree(args, root: Path) -> int:
     return 0 if result["status"] == "done" else 1
 
 
+# Обёртка команды пользователя в PowerShell. Вывод — в UTF-8 без BOM (лог читается как UTF-8). Код выхода процесса —
+# код последней внешней программы, даже если после неё шёл успешный командлет (`python x.py; Write-Host done`):
+# без явного exit PowerShell отдаёт 0, хотя программа упала. Сбой командлета без кода программы — 1.
+PS_WRAPPER = """$ProgressPreference = 'SilentlyContinue'
+try {{ $OutputEncoding = [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false }} catch {{ }}
+try {{ $PSStyle.OutputRendering = 'PlainText' }} catch {{ }}
+$global:LASTEXITCODE = 0
+{cmd}
+$ok = $?
+if ($LASTEXITCODE) {{ exit $LASTEXITCODE }}
+if (-not $ok) {{ exit 1 }}
+exit 0
+"""
+
+
+def powershell(env: dict | None = None) -> str | None:
+    """PowerShell для команд пользователя в Windows: pwsh (7), иначе powershell.exe (5.1). None — другие системы или
+    PowerShell не найден: тогда команды идут через системную оболочку (shell=True)."""
+    if os.name != "nt":
+        return None
+    src = env if env is not None else os.environ
+    path = next((v for k, v in src.items() if k.upper() == "PATH"), None)
+    return shutil.which("pwsh", path=path) or shutil.which("powershell.exe", path=path)
+
+
+def command_argv(cmd: str, script: Path, env: dict | None = None) -> list[str] | None:
+    """Чем запустить команду пользователя. Windows — файл script с обёрткой PS_WRAPPER через -File: так ошибки
+    идут в лог текстом (с -EncodedCommand PowerShell пишет их в stderr как CLIXML), а кавычки в команде не нужно
+    экранировать. Файл в UTF-8 с BOM: без BOM Windows PowerShell 5.1 читает его в кодировке ANSI.
+    None — через системную оболочку."""
+    exe = powershell(env)
+    if not exe:
+        return None
+    script.write_text(PS_WRAPPER.format(cmd=cmd), encoding="utf-8-sig")
+    return [exe, "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", str(script)]
+
+
 def run_commands(cmds: list[str], cwd: str, env: dict | None = None) -> dict:
-    """Выполнить команды по очереди через оболочку; после сбоя следующие не идут.
-    → {} или {status: failed, command, code}."""
+    """Выполнить команды по очереди: в Windows — в PowerShell, в других системах — в системной оболочке; после
+    сбоя следующие не идут. → {} или {status: failed, command, code}."""
+    env = dict(os.environ if env is None else env)
+    key = next((k for k in env if k.upper() == "PATH"), "PATH")
+    env[key] = dedupe_path(env.get(key, ""))  # длинный PATH с повторами: cmd.exe не находил в нём python
+    import tempfile
+    with tempfile.TemporaryDirectory(prefix="aiflow-cmd-") as tmp:
+        return _run_commands(cmds, cwd, env, Path(tmp) / "command.ps1")
+
+
+def _run_commands(cmds: list[str], cwd: str, env: dict, script: Path) -> dict:
     for cmd in cmds:
         print(f"{iso()} $ {cmd}", flush=True)
         try:
-            # через оболочку: команды пишет пользователь в настройках проекта, как написал бы в терминале
-            code = subprocess.run(cmd, shell=True, cwd=cwd, stdin=subprocess.DEVNULL, env=env,
-                                  timeout=SETUP_COMMAND_TIMEOUT, **NO_WINDOW).returncode
-        except subprocess.TimeoutExpired:
-            code = -1
+            argv = command_argv(cmd, script, env)
+            # команды пишет пользователь в настройках проекта, как написал бы в терминале
+            kw = {"start_new_session": True} if os.name != "nt" else {}
+            proc = subprocess.Popen(argv or cmd, shell=argv is None, cwd=cwd, stdin=subprocess.DEVNULL, env=env,
+                                    **NO_WINDOW, **kw)
+            try:
+                code = proc.wait(timeout=SETUP_COMMAND_TIMEOUT)
+            except subprocess.TimeoutExpired:
+                kill_tree(proc)
+                code = -1
         except OSError as e:
             print(f"{iso()} {e}", flush=True)
             code = -2
