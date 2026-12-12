@@ -71,9 +71,34 @@ class Daily(ProjectCase):
         self.assertGreater(one["cost"]["worker"], 0)
         self.assertEqual(sum(r["created"] for r in d["rows"]), 2)
 
+    def finished_task(self, tid: str, days_ago: int, usage: dict, **extra) -> None:
+        self.add(tid, **({"kind": extra.pop("kind")} if "kind" in extra else {}))
+        self.patch(tid, state=extra.pop("state", "merged"), history=[{"at": at(days_ago), "to": extra.get("to", "merged")}],
+                   usage=usage)
+
+    def test_finished_tokens_by_role(self):
+        tok = lambda i, o, c=0: {"input": i, "output": o, "cache_read": 5, "cache_write": c}  # noqa: E731
+        self.finished_task("a", 1, {
+            "s1": {"role": "planner", **tok(100, 10, 5)},
+            "s2": {"role": "worker", "models": {"m": tok(1000, 100), "n": tok(10, 1)}},
+            "reviewer": {"role": "reviewer", "models": {"o": tok(300, 30)}}})
+        self.finished_task("b", 1, {"s3": {"role": "session", **tok(50, 5)}})
+        self.finished_task("c", 2, {"s4": {"role": "worker", **tok(7000, 0)}})  # другой день
+        self.finished_task("d", 1, {"s5": {"role": "worker", **tok(9000, 0)}}, state="cancelled", to="cancelled")
+        self.finished_task("q", 1, {"s6": {"role": "worker", **tok(9000, 0)}}, kind="ask")
+        d = aiflow_view.build_daily(self.store, 7)
+        one = self.row(d, 1)
+        self.assertEqual(one["finished"], 2)
+        self.assertEqual(one["finished_tokens"], {"planner": 115, "worker": 1111 + 55, "reviewer": 330})
+        self.assertEqual(self.row(d, 2)["finished_tokens"]["worker"], 7000)
+        from aiflow_usage import task_tokens, task_tokens_by_role
+        t = self.task("a")
+        self.assertEqual(sum(task_tokens_by_role(t).values()), task_tokens(t))
+
     def test_the_panel_sums_the_projects(self):
         self.add("a")
-        self.patch("a", created_at=at(0))
+        self.patch("a", created_at=at(0), state="merged", history=[{"at": at(0), "to": "merged"}],
+                   usage={"s": {"role": "worker", "input": 40, "output": 2, "cache_write": 0}})
         other = self.root.parent / "other"
         import shutil
         shutil.copytree(self.root, other)
@@ -87,7 +112,9 @@ class Daily(ProjectCase):
             d = json.loads(r.read())
         self.assertEqual(len(d["rows"]), 3)
         self.assertEqual(d["rows"][-1]["created"], 2)
+        self.assertEqual(d["rows"][-1]["finished_tokens"]["worker"], 84)
         self.assertEqual(len(d["projects"]), 2)
         key = d["projects"][0]["key"]
         with urllib.request.urlopen(base + "&project=" + key, timeout=30) as r:
-            self.assertEqual(json.loads(r.read())["rows"][-1]["created"], 1)
+            one = json.loads(r.read())["rows"][-1]
+        self.assertEqual((one["created"], one["finished_tokens"]["worker"]), (1, 42))

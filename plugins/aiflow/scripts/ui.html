@@ -436,6 +436,7 @@ button:disabled:hover { border-color: var(--rule); }
   <div class="charts" id="dcharts">
     <figure id="ch-cost"></figure>
     <figure id="ch-tokens"></figure>
+    <figure id="ch-tpt"></figure>
     <figure id="ch-tasks"></figure>
   </div>
   <details class="dtable"><summary data-en="Table by day">Таблица по дням</summary><div class="wrap" id="dtable"></div></details>
@@ -2026,6 +2027,11 @@ function renderDaily(d) {
     stacked: true, fmt: usd, axis: v => "$" + compact(v), total: true });
   barChart($("ch-tokens"), { title: T("Токены по дням", "Tokens by day"), rows, series: ROLES, get: (r, k) => r.tokens[k] || 0,
     stacked: true, fmt: compact, axis: compact, total: true });
+  // среднее на задачу: токены закончившихся в этот день задач / их число; без закончившихся столбика нет
+  barChart($("ch-tpt"), { title: T("Токены на задачу", "Tokens per task"), rows, series: ROLES.filter(s => s[0] !== "coordinator"),
+    get: (r, k) => r.finished > 0 ? ((r.finished_tokens || {})[k] || 0) / r.finished : 0,
+    stacked: true, fmt: compact, axis: compact, total: true,
+    extra: r => [String(r.finished), T("задач закончено", "tasks finished"), null, ""] });
   barChart($("ch-tasks"), { title: T("Задачи по дням", "Tasks by day"), rows, series: TASK_SERIES, get: (r, k) => r[k] || 0,
     stacked: false, fmt: v => String(v), axis: v => String(v), integer: true });
   // таблица: те же числа без наведения
@@ -2150,6 +2156,7 @@ function barChart(fig, o) {
     };
     o.series.forEach(([, c, name], j) => row(o.fmt(vals[j]), name(), c));
     if (o.total) row(o.fmt(vals.reduce((a, b) => a + b, 0)), T("всего", "total"), null, "tot");
+    if (o.extra) row(...o.extra(r));
     tipEl.hidden = false;
     const fw = fig.clientWidth, tw = tipEl.offsetWidth;
     const px = (cx / W) * (fw - 28) + 14;

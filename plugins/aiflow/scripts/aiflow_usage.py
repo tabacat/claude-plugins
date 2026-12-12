@@ -763,3 +763,14 @@ def task_steps(t: dict) -> list[dict]:
 
 def task_tokens(t: dict) -> int:
     return sum(u["input"] + u["output"] + u["cache_write"] for u in task_usage(t).values())
+
+
+def task_tokens_by_role(t: dict) -> dict[str, int]:
+    """Токены задачи (вход + выход + запись в кэш) по ролям planner / worker / reviewer; сумма равна task_tokens.
+    Роль вне этих трёх (например, session) считается исполнителем."""
+    out = {"planner": 0, "worker": 0, "reviewer": 0}
+    for u in (t.get("usage") or {}).values():
+        role = u.get("role") if u.get("role") in out else "worker"
+        out[role] += sum(m["input"] + m["output"] + m["cache_write"]
+                         for m in add_usage({}, u.get("models") or {u.get("model") or "?": u}).values())
+    return out
