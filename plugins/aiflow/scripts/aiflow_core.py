@@ -24,14 +24,39 @@ PLUGIN_ROOT = HERE.parent
 TEMPLATES = PLUGIN_ROOT / "templates"
 
 
-def _plugin_version() -> str:
+def _manifest_version(root: Path) -> str:
     try:
-        return json.loads((PLUGIN_ROOT / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))["version"]
-    except (OSError, ValueError, KeyError):
-        return "unknown"
+        return str(json.loads((root / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8")).get("version") or "")
+    except (OSError, ValueError, AttributeError):
+        return ""
 
 
-VERSION = _plugin_version()
+def in_plugin_cache(root: Path) -> bool:
+    """Папка — установка плагина Claude Code: …/plugins/cache/<маркетплейс>/aiflow/<версия>."""
+    return len(root.parents) >= 3 and root.parents[2].name == "cache"
+
+
+def install_rank(root: Path) -> str:
+    """Порядок установок плагина: чем больше, тем новее (сравнивать как числа через точку).
+    Номер из plugin.json, если он там есть. Без него Claude Code ставит плагин в папку с именем по SHA коммита —
+    по имени не понять, какая новее. Тогда порядок — время установки: «0.3.<секунды>», больше любой 0.2.x.
+    Время — файла plugin.json, а не папки: в папку старой установки Claude Code потом кладёт .orphaned_at.
+    Запуск из репозитория (не из кэша плагинов) — «0»: он не новее ни одной установки."""
+    num = _manifest_version(root) or root.name
+    if num and all(part.isdigit() for part in num.split(".")):
+        return num  # номер из plugin.json или папка установки с номером в имени (так ставились версии до 0.3)
+    if not in_plugin_cache(root):
+        return "0"
+    try:
+        return f"0.3.{int((root / '.claude-plugin' / 'plugin.json').stat().st_mtime)}"
+    except OSError:
+        return "0"
+
+
+# VERSION — для сравнения служб и установок между собой (install_rank); BUILD — что показать человеку:
+# номер из plugin.json или SHA коммита (имя папки установки), из репозитория — «dev».
+VERSION = install_rank(PLUGIN_ROOT)
+BUILD = _manifest_version(PLUGIN_ROOT) or (PLUGIN_ROOT.name if in_plugin_cache(PLUGIN_ROOT) else "dev")
 
 
 # ---------------------------------------------------------------- interface language

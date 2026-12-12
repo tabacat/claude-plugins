@@ -29,7 +29,7 @@ from aiflow_core import (
     PLUGIN_ROOT, REVIEW_PAUSES, amendment_numbers, blocking_pauses, kept_pause_text, kept_pauses, plan_questions,
     queue_pauses, unplanned_amendments, approve_plan as _core_approve_plan,
     REVIEW_ACTIONS, SIDE_STATES, STAGES, STAGE_LABEL, STATION, TALK_KINDS, TASK_ID_RE, TEMPLATES, TERMINAL, TickBusy,
-    VERSION, WHAT_TO_DO, WORKER_MD, WORKER_STAGES, _BOOT, _plugin_version, after, age_minutes, aiflow_home,
+    BUILD, VERSION, WHAT_TO_DO, WORKER_MD, WORKER_STAGES, _BOOT, after, install_rank, age_minutes, aiflow_home,
     boot_time, by_complexity, check_model_field, ci_summary, ci_text, context_choice, gh_account_for, gh_is_read,
     gh_account_env, gh_token, gh_with_retry, GH_LOGIN_RE, LABEL_SPECS, label_spec,
     glob_to_re, inbox_dirs, is_direct, is_human_comment, iso, kill_tree, need, notify_level, notify_status, now,
@@ -1245,8 +1245,8 @@ def cmd_up(args, root: Path | None) -> int:
         return svc.serve()
     data = svc.ensure()
     url = svc.panel_url(data)
-    print(L(f"Служба aiflow {data.get('version', '?')} работает (pid {data['pid']}); проектов: {len(svc.projects())}",
-            f"The aiflow service {data.get('version', '?')} is running (pid {data['pid']}); projects: {len(svc.projects())}")
+    print(L(f"Служба aiflow {svc.build_of(data)} работает (pid {data['pid']}); проектов: {len(svc.projects())}",
+            f"The aiflow service {svc.build_of(data)} is running (pid {data['pid']}); projects: {len(svc.projects())}")
           + (L(f"; панель: {url}", f"; panel: {url}") if url else ""))
     if args.open and url:
         svc.open_window(url)
@@ -1298,8 +1298,8 @@ def cmd_app(args, root: Path | None) -> int:
         svc.drop_old_shortcut()
     data = svc.ensure()
     url = svc.panel_url(data)
-    print(L(f"Служба aiflow {data.get('version', '?')} работает (pid {data['pid']})",
-            f"The aiflow service {data.get('version', '?')} is running (pid {data['pid']})")
+    print(L(f"Служба aiflow {svc.build_of(data)} работает (pid {data['pid']})",
+            f"The aiflow service {svc.build_of(data)} is running (pid {data['pid']})")
           + (L(f"; панель: {url}", f"; panel: {url}") if url else ""))
     if not url:
         return 0
@@ -1337,8 +1337,8 @@ def cmd_projects(args, root: Path | None) -> int:
     data = svc.info()
     on = svc.autostart_enabled()
     if data:
-        state = L(f"работает, pid {data['pid']}, версия {data.get('version', '?')}",
-                  f"running, pid {data['pid']}, version {data.get('version', '?')}")
+        state = L(f"работает, pid {data['pid']}, версия {svc.build_of(data)}",
+                  f"running, pid {data['pid']}, version {svc.build_of(data)}")
     else:
         state = L("не запущена", "not running")
     print(L(f"Служба: {state}; автозапуск: {'включён' if on else 'выключен'}",
@@ -1747,7 +1747,7 @@ def main(argv: list[str] | None = None) -> int:
     except Exception:
         pass
     ap = argparse.ArgumentParser(prog="aiflow", description=L("Очередь задач для фоновых сессий Claude Code", "A task queue for background Claude Code sessions"))
-    ap.add_argument("--version", action="version", version=f"aiflow {VERSION}")
+    ap.add_argument("--version", action="version", version=f"aiflow {BUILD}")
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("init", help=L("подготовить репозиторий", "set up the repository"))
     d = sub.add_parser("doctor", help=L("проверить среду", "check the environment"))

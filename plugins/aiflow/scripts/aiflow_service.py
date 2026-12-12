@@ -173,12 +173,16 @@ def newest_install(plugin_root: Path | None = None) -> tuple[str, Path]:
     own = (aiflow.VERSION, root / "scripts" / "aiflow.py")
     best = own
     for script in root.parent.glob("*/scripts/aiflow.py"):
-        name = script.parent.parent.name
-        if _version_tuple(name) == (0,) or not all(part.isdigit() for part in name.split(".")):
-            continue
-        if _version_tuple(name) > _version_tuple(best[0]):
-            best = (name, script)
+        rank = aiflow.install_rank(script.parent.parent)
+        if _version_tuple(rank) > _version_tuple(best[0]):
+            best = (rank, script)
     return best
+
+
+def build_of(data: dict | None) -> str:
+    """Версия работающей службы для человека: SHA или номер. Служба до 0.3 пишет в lock только номер."""
+    data = data or {}
+    return str(data.get("build") or data.get("version") or "?")
 
 
 def _lock() -> FileLock:
@@ -401,7 +405,7 @@ def drop_old_shortcut() -> bool:
 
 def _write_info(panel: _Panel) -> None:
     write_json(home() / "service.json", {
-        "pid": os.getpid(), "version": aiflow.VERSION, "script": str(Path(aiflow.__file__).resolve()),
+        "pid": os.getpid(), "version": aiflow.VERSION, "build": aiflow.BUILD, "script": str(Path(aiflow.__file__).resolve()),
         "port": panel.port if panel.srv else 0, "panel_error": panel.error, "started_at": iso()})
 
 
@@ -664,17 +668,17 @@ def serve() -> int:
     home().mkdir(parents=True, exist_ok=True)
     settle_lang()
     lock = _lock()
-    if not lock.acquire(extra={"version": aiflow.VERSION}):
+    if not lock.acquire(extra={"version": aiflow.VERSION, "build": aiflow.BUILD}):
         other = lock.data() or {}
         older = other.get("version") and _version_tuple(other["version"]) < _version_tuple(aiflow.VERSION)
         if older:
             # работает служба старой версии (её поднял монитор давней сессии): заменяем её собой
-            print(f"{iso()} служба aiflow {other.get('version')} (pid {other.get('pid', '?')}) старше {aiflow.VERSION}: "
+            print(f"{iso()} служба aiflow {build_of(other)} (pid {other.get('pid', '?')}) старше {aiflow.BUILD}: "
                   "останавливаю её и запускаюсь", flush=True)
             stop(mark_down=False)
-        if not older or not lock.acquire(wait_seconds=10, extra={"version": aiflow.VERSION}):
+        if not older or not lock.acquire(wait_seconds=10, extra={"version": aiflow.VERSION, "build": aiflow.BUILD}):
             other = lock.data() or other
-            print(f"{iso()} служба aiflow уже работает (pid {other.get('pid', '?')}, версия {other.get('version', '?')})",
+            print(f"{iso()} служба aiflow уже работает (pid {other.get('pid', '?')}, версия {build_of(other)})",
                   flush=True)
             return 0
     import signal
@@ -715,7 +719,7 @@ def serve() -> int:
         started_at = iso()
         # клиент aiflow-server — свои потоки: проходы очереди сети не ждут; без node.json он только ждёт join
         node = aiflow_node.start(wake)
-        print(f"{iso()} служба aiflow {aiflow.VERSION} запущена, панель: {panel_url(info()) or panel.error or 'выключена'}",
+        print(f"{iso()} служба aiflow {aiflow.BUILD} запущена, панель: {panel_url(info()) or panel.error or 'выключена'}",
               flush=True)
         migrated: set[str] = set()
         upgrade: dict = {}
@@ -726,7 +730,7 @@ def serve() -> int:
                 newer = newer_install(upgrade)
                 if newer:
                     # новая служба остановит эту, когда займёт lock: перерыва в работе нет
-                    print(f"{iso()} установлена версия {newer}: запускаю её вместо {aiflow.VERSION}", flush=True)
+                    print(f"{iso()} установлена версия {newer}: запускаю её вместо {aiflow.BUILD}", flush=True)
                     spawn()
             had_panel = bool(panel.srv)
             panel.ensure()
@@ -781,8 +785,8 @@ def _migrate_config(root) -> None:
         st = Store(Path(root))
         added = st.migrate_config()
         if added:
-            st.event("config", None, L(f"aiflow {aiflow.VERSION}: в .aiflow/config.json добавлены настройки ",
-                                       f"aiflow {aiflow.VERSION}: new settings added to .aiflow/config.json: ")
+            st.event("config", None, L(f"aiflow {aiflow.BUILD}: в .aiflow/config.json добавлены настройки ",
+                                       f"aiflow {aiflow.BUILD}: new settings added to .aiflow/config.json: ")
                      + ", ".join(added))
             print(f"{iso()} {Path(root).name}: в .aiflow/config.json добавлено {', '.join(added)}", flush=True)
         for text in st.new_advice().values():

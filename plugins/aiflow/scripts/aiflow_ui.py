@@ -505,7 +505,7 @@ def start_server(provider, port: int, wake: threading.Event, service: bool = Fal
                 return self._json(200, {"waiting": waiting, "projects": names, "active": active, "paused": paused})
             if url.path == "/api/state":
                 import aiflow_node
-                return self._json(200, {"version": aiflow.VERSION, "lang": aiflow.lang(), "service": service, "now": aiflow.iso(),
+                return self._json(200, {"version": aiflow.BUILD, "lang": aiflow.lang(), "service": service, "now": aiflow.iso(),
                                         "node": aiflow_node.panel_info(),
                                         "projects": [project_state(k, st) for k, st in stores().items()]})
             if url.path == "/api/daily":

@@ -1780,6 +1780,43 @@ class ServiceVersion(ProjectCase):
         with mock.patch.object(aiflow, "VERSION", "0.3.0"):  # запуск из репозитория: соседних версий нет
             self.assertEqual(svc.newest_install(self.tmp / "repo" / "plugins" / "aiflow")[0], "0.3.0")
 
+    def sha_install(self, cache: Path, name: str, at: float) -> Path:
+        d = cache / name
+        (d / "scripts").mkdir(parents=True)
+        (d / "scripts" / "aiflow.py").write_text("", encoding="utf-8")
+        (d / ".claude-plugin").mkdir()
+        (d / ".claude-plugin" / "plugin.json").write_text('{"name": "aiflow"}', encoding="utf-8")
+        os.utime(d / ".claude-plugin" / "plugin.json", (at, at))
+        return d
+
+    def test_installs_named_by_commit_are_ordered_by_install_time(self):
+        svc, _ = self.install()
+        cache = self.tmp / "plugins" / "cache" / "market" / "aiflow"
+        old = self.sha_install(cache, "bbbbbbbbbbbb", 1_800_000_000)
+        new = self.sha_install(cache, "aaaaaaaaaaaa", 1_800_000_600)
+        (old / ".orphaned_at").write_text("", encoding="utf-8")  # папка старой установки меняется и после неё
+        self.assertEqual(aiflow.install_rank(new), "0.3.1800000600")
+        with mock.patch.object(aiflow, "VERSION", aiflow.install_rank(old)):
+            version, script = svc.newest_install(old)
+        self.assertEqual((version, script), ("0.3.1800000600", new / "scripts" / "aiflow.py"))
+
+    def test_install_by_commit_is_newer_than_any_numbered_one(self):
+        # служба 0.2.x не трогает службу без номера: для неё «0.3.…» новее, чем любая её установка
+        svc, _ = self.install()
+        cache = self.tmp / "plugins" / "cache" / "market" / "aiflow"
+        (cache / "0.2.223" / "scripts").mkdir(parents=True)
+        (cache / "0.2.223" / "scripts" / "aiflow.py").write_text("", encoding="utf-8")
+        new = self.sha_install(cache, "aaaaaaaaaaaa", 1_800_000_000)
+        with mock.patch.object(aiflow, "VERSION", "0.2.223"):
+            self.assertEqual(svc.newest_install(cache / "0.2.223")[1], new / "scripts" / "aiflow.py")
+        self.assertGreater(svc._version_tuple(aiflow.install_rank(new)), svc._version_tuple("0.2.223"))
+
+    def test_checkout_without_a_version_is_never_newer(self):
+        repo = self.tmp / "repo" / "plugins" / "aiflow"
+        (repo / ".claude-plugin").mkdir(parents=True)
+        (repo / ".claude-plugin" / "plugin.json").write_text('{"name": "aiflow"}', encoding="utf-8")
+        self.assertEqual(aiflow.install_rank(repo), "0")
+
     def test_running_service_older_than_the_newest_install_is_outdated(self):
         svc, cache = self.install("0.2.18", "0.2.46")
         with mock.patch.object(aiflow, "VERSION", "0.2.18"), mock.patch.object(aiflow, "PLUGIN_ROOT", cache / "0.2.18"):

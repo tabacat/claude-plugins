@@ -9,7 +9,7 @@ from aiflow_core import (
     DENIED_RE, GOAL_STATES, PAUSE_NAMES,
     FINISHED, HUMAN_CODES, HUMAN_CODE_WORDS, MODEL_FIELDS, PATH_ASK_RE, PAUSE_LIFTS, STAGE_LABEL, STATION, TALK_KINDS,
     TERMINAL, amendment_numbers, blocking_pauses, kept_pauses, L, lang, queue_pauses, unplanned_amendments,
-    VERSION, age_minutes, ci_text, is_interactive, iso, now, owner_alive, parse_iso, read_json, short_reason, visited_stations,
+    BUILD, age_minutes, ci_text, is_interactive, iso, now, owner_alive, parse_iso, read_json, short_reason, visited_stations,
     wanted_paths,
 )
 import aiflow_serve
@@ -470,7 +470,7 @@ def build_state(store: Store, sessions: dict[str, dict] | None = None, repo_url:
     add_usage(project_usage, coordinator.pop("raw"))
     total_usage, total_cost, unpriced = priced(project_usage, prices)
     return {
-        "version": VERSION, "lang": lang(), "repo": store.root.name, "repo_url": repo_url, "base": cfg["base_branch"],
+        "version": BUILD, "lang": lang(), "repo": store.root.name, "repo_url": repo_url, "base": cfg["base_branch"],
         "paused": paused_state(q), "review_hold": review_hold_state(q, cfg, by_id), "review_lock": q.get("review_lock"), "concurrency": cfg["concurrency"],
         "monitor_pid": FileLock(store.runs / "monitor.lock").owner(),
         "tick_error": read_json(store.runs / "tick_error.json", None),  # проход очереди падает: пишет служба

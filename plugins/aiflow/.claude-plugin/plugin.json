@@ -1,9 +1,15 @@
 {
   "name": "aiflow",
   "displayName": "aiflow",
-  "version": "0.2.223",
   "description": "Очередь задач для фоновых сессий Claude Code: оркестратор, планировщик, исполнитель, AI-ревью DeepSeek и мерж в master. Состояние в runs/, очередь ведёт монитор.",
-  "author": { "name": "aiflow" },
+  "author": {
+    "name": "aiflow"
+  },
   "license": "MIT",
-  "keywords": ["agents", "orchestration", "review", "background-sessions"]
+  "keywords": [
+    "agents",
+    "orchestration",
+    "review",
+    "background-sessions"
+  ]
 }

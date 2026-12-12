@@ -241,7 +241,7 @@ def handle(msg: dict) -> dict | None:
         want = params.get("protocolVersion")
         result = {"protocolVersion": want if want in PROTOCOLS else PROTOCOLS[0],
                   "capabilities": {"tools": {}, "resources": {}},
-                  "serverInfo": {"name": "aiflow", "title": "aiflow", "version": aiflow.VERSION}}
+                  "serverInfo": {"name": "aiflow", "title": "aiflow", "version": aiflow.BUILD}}
     elif method == "ping":
         result = {}
     elif method == "tools/list":

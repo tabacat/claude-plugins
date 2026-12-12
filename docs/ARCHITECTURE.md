@@ -5,7 +5,7 @@
 
 ## Модули
 - `.claude-plugin/` — маркетплейс репозитория; единственный плагин — `plugins/aiflow`.
-- `plugins/aiflow/.claude-plugin/plugin.json` — манифест плагина (версия).
+- `plugins/aiflow/.claude-plugin/plugin.json` — манифест плагина. Версии в нём нет: версия — SHA коммита, каждый смерженный коммит ставится как новая версия.
 - `plugins/aiflow/scripts/` — вся логика, Python без внешних зависимостей:
   - `aiflow.py` — CLI `aiflow` (init, doctor, enqueue, status, review, up, ui …), входная точка.
   - `aiflow_core.py` — версия и пути, состояния задачи, настройки по умолчанию (`DEFAULT_CONFIG`), выбор моделей, запуск процессов.
