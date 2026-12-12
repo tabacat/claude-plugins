@@ -16,115 +16,171 @@
 @font-face { font-family: "Mona Sans VF"; src: url("fonts/mona-sans-vf.woff2") format("woff2"); font-weight: 200 900; font-style: normal; font-display: swap; }
 @font-face { font-family: "Inter Variable"; src: url("fonts/inter-variable.woff2") format("woff2"); font-weight: 100 900; font-style: normal; font-display: swap;
   unicode-range: U+0400-052F, U+1C80-1C8F, U+2DE0-2DFF, U+A640-A69F; }
+/* Токены дизайна панели (v1.0.0): нейтральные, семьи состояний (заливка / кольцо / текст), радиусы 6/8/10/12,
+   тени и кольцо фокуса. Тёмная тема выведена из той же палитры: те же оттенки, контраст текста не ниже 4.5:1. */
 :root {
   color-scheme: light;
-  --pr-open: #1F883D; --pr-open-h: #1A7F37; --pr-draft: #59636E; --pr-draft-h: #4D5762;
-  --pr-merged: #8250DF; --pr-merged-h: #6E40C9; --pr-closed: #CF222E; --pr-closed-h: #B91C28;
   --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
-  --bg: #EDF0EC; --surface: #F7F8F5; --ink: #0E1511; --muted: #3F4A43; --rule: #B4BFB7;
-  --track: #98A59C; --move: #1F52A3; --wait: #8F5600; --wait-bg: #FBF1DC; --done: #1F6A3E; --fail: #A32C22;
   --font: "Mona Sans VF", "Inter Variable", -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif, "Apple Color Emoji", "Segoe UI Emoji";
+  --bg: #EEF0ED; --surface: #FFFFFF; --surface-2: #F2F3F1; --ink: #1C211D; --ink-2: #3F4741; --muted: #5B635D; --faint: #6B736D;
+  --line: #ECEEEB; --line-strong: #C7CCC8; --rule: #DDE1DD; --track: #C3C9C4; --step: #E4E8E4; --focus-bg: #F5F8FD;
+  --stack-1: #D2D7D2; --stack-2: #DDE1DD; --btn-hover: #343B36; --ctl-hover: #AAB2AC;
+  --run: #1F4FA8; --on-run: #FFFFFF;
+  --wait-fill: #F6E3C4; --wait-ring: #A86A12; --wait-text: #5C3A06; --wait-soft: #FCF4E6;
+  --fail-fill: #FBE1DF; --fail-ring: #B3261E; --fail-text: #8C1D18; --fail-soft: #FDF0EF; --fail-line: #E3A7A2;
+  --ok-fill: #E3F0E6; --ok-text: #1F5E33; --goal-fill: #E6E1F3; --goal-text: #4B3A86; --serve-fill: #E3ECFA;
+  --hold-a: #ECEEEB; --hold-b: #E4E7E3; --blocked-bg: #FBF7F6;
+  /* слова состояний в строке задачи */
+  --w-run: #1F4FA8; --w-wait: #8A520A; --w-fail: #B3261E; --w-idle: #5B635D; --w-merged: #6F42C1; --w-done: #1F6E3A;
+  --count-bg: #8A520A; --count-ink: #FFFFFF;
+  --pr-open: #1F7A3A; --pr-draft: #E4E8E4; --pr-draft-ink: #3F4741; --pr-merged: #6F42C1; --pr-closed: #B3261E;
+  /* прежние имена: ими пользуются вкладки, у которых меняются только токены */
+  --move: var(--w-run); --wait: var(--w-wait); --wait-bg: var(--wait-soft); --done: var(--w-done); --fail: var(--w-fail);
+  --focus: 0 0 0 3px rgba(31, 79, 168, .35), 0 0 0 1px #1F4FA8;
+  --sh-head: 0 2px 10px rgba(20, 30, 22, .06);
+  --sh-menu: 0 8px 28px rgba(20, 30, 22, .18), 0 0 0 1px #DDE1DD;
+  --sh-dialog: 0 24px 64px rgba(20, 30, 22, .28), 0 0 0 1px #DDE1DD;
+  --sh-toast: 0 8px 28px rgba(20, 30, 22, .25);
+  --scrim: rgba(28, 33, 29, .45); --tip-bg: #1C211D; --tip-ink: #FFFFFF; --toast-bg: #1C211D; --toast-err: #8C1D18; --toast-link: #9FC0FF;
 }
 @media (prefers-color-scheme: dark) {
   :root {
     color-scheme: dark;
-    --pr-open: #238636; --pr-open-h: #2EA043; --pr-draft: #656C76; --pr-draft-h: #7A828E;
-    --pr-merged: #8957E5; --pr-merged-h: #A371F7; --pr-closed: #DA3633; --pr-closed-h: #F85149;
-    --bg: #111613; --surface: #18201B; --ink: #F2F6F3; --muted: #B6C2BA; --rule: #3A463F;
-    --track: #55645A; --move: #7AA4EE; --wait: #E3A23A; --wait-bg: #2A2414; --done: #62B686; --fail: #E3705F;
+    --bg: #111613; --surface: #1A211C; --surface-2: #232B25; --ink: #EEF2EF; --ink-2: #C9D1CB; --muted: #A9B3AC; --faint: #98A29B;
+    --line: #2A332D; --line-strong: #46524A; --rule: #333D36; --track: #56625A; --step: #2C352F; --focus-bg: #1C2533;
+    --stack-1: #3A443D; --stack-2: #323B35; --btn-hover: #D6DDD8; --ctl-hover: #6B786F;
+    --run: #2F5FB8; --on-run: #FFFFFF;
+    --wait-fill: #3B2D12; --wait-ring: #D29A3A; --wait-text: #F3D9A8; --wait-soft: #2A2414;
+    --fail-fill: #3F1C19; --fail-ring: #E3705F; --fail-text: #F6C2BB; --fail-soft: #2E1715; --fail-line: #8C3B33;
+    --ok-fill: #183222; --ok-text: #A6DCB8; --goal-fill: #2C2542; --goal-text: #CFC3F5; --serve-fill: #1C2A44;
+    --hold-a: #232B25; --hold-b: #1E2620; --blocked-bg: #221D1C;
+    --w-run: #8FB3F5; --w-wait: #E3A23A; --w-fail: #F08A7C; --w-idle: #A9B3AC; --w-merged: #B794F6; --w-done: #62B686;
+    --count-bg: #E3A23A; --count-ink: #111613;
+    --pr-open: #238636; --pr-draft: #2C352F; --pr-draft-ink: #C9D1CB; --pr-merged: #8957E5; --pr-closed: #DA3633;
+    --focus: 0 0 0 3px rgba(143, 179, 245, .45), 0 0 0 1px #8FB3F5;
+    --sh-head: 0 2px 10px rgba(0, 0, 0, .35);
+    --sh-menu: 0 8px 28px rgba(0, 0, 0, .5), 0 0 0 1px #333D36;
+    --sh-dialog: 0 24px 64px rgba(0, 0, 0, .6), 0 0 0 1px #333D36;
+    --sh-toast: 0 8px 28px rgba(0, 0, 0, .5), 0 0 0 1px #333D36;
+    --scrim: rgba(0, 0, 0, .6); --tip-bg: #EEF2EF; --tip-ink: #111613; --toast-bg: #232B25; --toast-err: #8C1D18; --toast-link: #9FC0FF;
   }
 }
 * { box-sizing: border-box; }
-html, body { margin: 0; background: var(--bg); color: var(--ink); font-family: var(--font); font-size: 15px; line-height: 1.45; }
-body { padding: 28px clamp(16px, 4vw, 48px) 48px; max-width: 1360px; margin: 0 auto; }
+/* атрибут hidden сильнее любого display из классов: кнопки и вкладки другого режима прячутся им */
+[hidden] { display: none !important; }
+html, body { margin: 0; background: var(--bg); color: var(--ink); font-family: var(--font); font-size: 14px; line-height: 1.45; }
+body { --pad: clamp(16px, 2.5vw, 48px); padding: 0 var(--pad) 40px; }
+main { max-width: 1760px; margin: 0 auto; }
 a { color: inherit; text-underline-offset: 3px; }
+:focus-visible { outline: none; box-shadow: var(--focus); }
+input, select, textarea { font: inherit; font-size: 13.5px; color: var(--ink); background: var(--surface); border: 1px solid var(--line-strong); border-radius: 8px; }
+input:focus-visible, select:focus-visible, textarea:focus-visible { border-color: var(--run); }
+/* кнопки: primary, secondary (по умолчанию), danger, ghost, quiet; размеры m и s */
 button {
-  font: inherit; font-size: 14px; color: var(--ink); background: var(--surface); border: 1px solid var(--rule);
-  border-radius: 6px; padding: 5px 12px; cursor: pointer;
+  font: inherit; font-size: 13px; font-weight: 500; line-height: 1; color: var(--ink); background: var(--surface);
+  border: 1px solid var(--line-strong); border-radius: 8px; min-height: 34px; padding: 0 14px; cursor: pointer;
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px; white-space: nowrap;
 }
-button:hover { border-color: var(--muted); }
-button:focus-visible, a:focus-visible { outline: 2px solid var(--move); outline-offset: 2px; }
-button.primary { background: var(--ink); color: var(--bg); border-color: var(--ink); }
-button.danger { color: var(--fail); }
-button.danger:hover { border-color: var(--fail); }
-button.link { background: none; border: 0; padding: 0; font-size: 12.5px; margin-top: 2px; text-decoration: underline; text-underline-offset: 3px; }
-/* ссылка на PR — кнопка цвета состояния PR, как у GitHub: открыт — зелёная, черновик — серая, смержен — фиолетовая,
-   закрыт — красная. Текст по центру выравнивает flex, а не line-height: метрики шрифта его не сдвигают */
-a.pr-btn {
-  --pr: var(--pr-open); --pr-h: var(--pr-open-h);
-  display: inline-flex; align-items: center; justify-content: center; align-self: stretch; background: var(--pr); color: #fff;
-  border: 1px solid rgba(31, 35, 40, .15); border-radius: 6px;
-  padding: 2px 10px; font-size: 13px; line-height: 20px; text-decoration: none; white-space: nowrap;
-}
-a.pr-btn:hover { background: var(--pr-h); }
-a.pr-btn.pr-draft { --pr: var(--pr-draft); --pr-h: var(--pr-draft-h); }
-a.pr-btn.pr-merged { --pr: var(--pr-merged); --pr-h: var(--pr-merged-h); }
-a.pr-btn.pr-closed { --pr: var(--pr-closed); --pr-h: var(--pr-closed-h); }
-@media (prefers-color-scheme: dark) {
-  a.pr-btn { border-color: rgba(240, 246, 252, .1); }
-}
-.pfolder { border: 0; background: none; padding: 2px 4px; color: var(--muted); line-height: 1; display: inline-flex; align-items: center; }
-.pfolder:hover { color: var(--ink); }
-.pfolder svg { width: 16px; height: 16px; fill: currentColor; }
+button:hover { background: var(--surface-2); border-color: var(--ctl-hover); }
+button.primary { background: var(--ink); color: var(--surface); border-color: var(--ink); }
+button.primary:hover { background: var(--btn-hover); border-color: var(--btn-hover); }
+button.danger { color: var(--w-fail); border-color: var(--fail-line); }
+button.danger:hover { background: var(--fail-fill); border-color: var(--fail-ring); }
+button.ghost { background: transparent; color: inherit; border-color: currentColor; }
+button.ghost:hover { background: rgba(127, 127, 127, .14); border-color: currentColor; }
+button.quiet { background: transparent; color: var(--ink-2); border-color: transparent; }
+button.quiet:hover { background: var(--step); border-color: transparent; }
+button.s { min-height: 28px; padding: 0 12px; font-size: 12.5px; border-radius: 6px; }
+button:disabled, button:disabled:hover { opacity: .45; cursor: not-allowed; }
+button.link { background: none; border: 0; padding: 0; min-height: 0; font-size: 12.5px; text-decoration: underline; text-underline-offset: 3px; }
+.icon-btn { border: 0; background: transparent; padding: 6px; min-height: 0; color: var(--muted); border-radius: 6px; }
+.icon-btn:hover { background: var(--surface-2); color: var(--ink); }
+.icon-btn svg { width: 16px; height: 16px; display: block; }
 .num { font-variant-numeric: tabular-nums; }
-code { font-family: var(--mono); }
+code { font-family: var(--mono); font-size: .92em; }
+/* метки: PR, зависимости, «держит…», цель, процесс задачи, состояние очереди, счётчик */
+.chip { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; border: 0; line-height: 1.35; text-decoration: none;
+  border-radius: 6px; padding: 3px 8px; font-size: 12px; font-weight: 500; min-height: 0; color: var(--ink-2); background: var(--surface-2); }
+button.chip { cursor: pointer; }
+button.chip:hover { filter: brightness(.96); }
+.chip.on { outline: 2px solid var(--ink); outline-offset: 1px; }
+.chip.pill { border-radius: 9px; padding: 1px 8px; font-size: 11.5px; font-weight: 400; }
+.chip.pr { padding: 3px 9px; font-weight: 600; background: var(--pr-open); color: #fff; }
+.chip.pr.pr-draft { background: var(--pr-draft); color: var(--pr-draft-ink); }
+.chip.pr.pr-merged { background: var(--pr-merged); color: #fff; }
+.chip.pr.pr-closed { background: var(--pr-closed); color: #fff; }
+a.chip.pr:hover { filter: brightness(1.08); }
+.chip.goal { background: var(--goal-fill); color: var(--goal-text); }
+.chip.holds { background: var(--surface); color: var(--ink-2); box-shadow: inset 0 0 0 1px var(--track); }
+.chip.serve { background: var(--serve-fill); color: var(--w-run); font-weight: 400; }
+.chip.dep-run { background: var(--run); color: var(--on-run); }
+.chip.dep-wait { background: var(--wait-fill); color: var(--wait-text); box-shadow: inset 0 0 0 1px var(--wait-ring); }
+.chip.dep-fail { background: var(--fail-fill); color: var(--fail-text); box-shadow: inset 0 0 0 1px var(--fail-ring); }
+.chip.dep-hold { background: var(--hold-a); color: var(--ink-2); }
+.chip.dep-done { background: var(--step); color: var(--muted); }
+.chip.dep-none { background: var(--surface); color: var(--ink-2); box-shadow: inset 0 0 0 1px var(--line-strong); }
+.chip.q-on { border-radius: 10px; padding: 3px 9px; font-size: 12.5px; font-weight: 400; background: var(--ok-fill); color: var(--ok-text); }
+.chip.q-paused { border-radius: 10px; padding: 3px 9px; font-size: 12.5px; font-weight: 400; background: var(--wait-fill); color: var(--wait-text); }
+.chip.q-paused a { color: inherit; }
+.chip.q-none { background: var(--surface-2); color: var(--ink-2); }
+.cnt { display: inline-block; min-width: 18px; border-radius: 9px; padding: 0 6px; font-size: 12px; font-weight: 600; line-height: 18px;
+  text-align: center; background: var(--count-bg); color: var(--count-ink); }
+.cnt[hidden] { display: none; }
 
-header { display: flex; align-items: flex-end; justify-content: space-between; gap: 24px; flex-wrap: wrap; margin-bottom: 28px; }
-header h1 { font-size: 26px; font-weight: 650; letter-spacing: -0.01em; margin: 0; }
-header .sub { color: var(--muted); margin-top: 2px; }
-header .tools { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-header .tools label { color: var(--muted); font-size: 13px; }
-header .tools select { font: inherit; font-size: 13px; color: var(--ink); background: var(--surface); border: 1px solid var(--rule); border-radius: 6px; padding: 4px 8px; }
-header .sub b { font-weight: 600; color: var(--ink); }
-.queue { display: flex; align-items: center; gap: 12px; }
-.queue .state { color: var(--muted); }
-.queue .state.paused { color: var(--wait); font-weight: 600; }
-.phead .sub.pausenote { color: var(--wait); max-width: 760px; }
-.phead .sub.tickerr { color: var(--fail); max-width: 760px; }
-
-#waiting { margin-bottom: 32px; }
-#waiting h2, #usage h2, #stats h2, #events h2 { font-size: 15px; font-weight: 650; margin: 0 0 10px; }
-.project { margin-bottom: 40px; }
-.phead { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px 24px; flex-wrap: wrap; margin-bottom: 12px; }
-.phead h2 { font-size: 19px; font-weight: 650; margin: 0; letter-spacing: -0.005em; }
-.phead h2 a { color: inherit; text-decoration: none; }
-.phead h2 a:hover { text-decoration: underline; text-underline-offset: 4px; }
-.phead h2 { display: flex; align-items: center; gap: 4px; }
-.pfold { border: 0; background: none; padding: 0 2px; margin-left: -4px; color: var(--muted); font: inherit; font-size: 15px; cursor: pointer; line-height: 1; }
-.pfold:hover { color: var(--ink); }
-.pfold .chev { display: inline-block; width: 1em; transition: transform .15s; }
-.pfold[aria-expanded="true"] .chev { transform: rotate(90deg); }
-.project.folded { margin-bottom: 20px; }
-.project.folded .phead { margin-bottom: 0; }
-.phead .sub { color: var(--muted); font-size: 13.5px; margin-top: 2px; }
-.phead .sub b { font-weight: 600; color: var(--ink); }
-.phead .sub.path { font-size: 12.5px; }
-.phead .queue button.link { margin-top: 0; }
-.proj { display: inline-block; font-size: 12px; font-weight: 600; color: var(--muted); border: 1px solid var(--rule); border-radius: 4px; padding: 0 5px; margin-right: 2px; vertical-align: 1px; }
-.wait-item {
-  display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px 20px; align-items: center;
-  background: var(--wait-bg); border-left: 4px solid var(--wait); padding: 12px 16px; margin-bottom: 8px; border-radius: 0 6px 6px 0;
-}
-.wait-item .what { font-weight: 600; }
-.wait-item .why { color: var(--muted); }
-button:disabled { opacity: .45; cursor: default; }
-button:disabled:hover { border-color: var(--rule); }
-.wait-item .busy-note { color: var(--muted); font-size: 12.5px; margin-top: 4px; }
-.wait-item .acts { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
-.wait-item.fail { border-left-color: var(--fail); }
-
-#usage { margin-bottom: 36px; }
-/* вкладки: задачи, расход, статистика, события, настройки */
-.tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--rule); margin: -12px 0 24px; flex-wrap: wrap; }
-.tabs button { background: none; border: 0; border-bottom: 2px solid transparent; border-radius: 0; padding: 8px 12px 7px;
-  color: var(--muted); font-size: 14.5px; }
-.tabs button:hover { color: var(--ink); }
-.tabs button[aria-selected="true"] { color: var(--ink); border-bottom-color: var(--ink); font-weight: 600; }
-.tabs .cnt { display: inline-block; min-width: 18px; padding: 0 5px; margin-left: 4px; border-radius: 9px; background: var(--wait);
-  color: var(--bg); font-size: 12px; font-weight: 600; line-height: 18px; text-align: center; }
+/* шапка: название и строка состояния службы, вкладки, «Ждут вас · N», порядок задач */
+header.top { position: sticky; top: 0; z-index: 30; background: var(--surface); border-bottom: 1px solid var(--rule); box-shadow: var(--sh-head);
+  margin: 0 calc(-1 * var(--pad)) 24px; padding: 0 var(--pad); }
+.top-in { max-width: 1760px; margin: 0 auto; min-height: 64px; display: flex; align-items: center; gap: 8px 24px; flex-wrap: wrap; padding: 8px 0; }
+.brand h1 { font-size: 22px; font-weight: 700; margin: 0; line-height: 1.2; }
+.brand .sub { font-size: 12.5px; color: var(--muted); }
+.brand .sub.off, .offline { color: var(--w-fail); }
+.tabs { display: flex; gap: 4px; flex-wrap: wrap; }
+.tabs button { border: 0; background: transparent; color: var(--ink-2); font-size: 14px; padding: 6px 12px; min-height: 32px; border-radius: 6px; }
+.tabs button:hover { background: var(--surface-2); }
+.tabs button[aria-selected="true"] { background: var(--ink); color: var(--surface); }
+.tabs .cnt { margin-left: 2px; }
+.tools { margin-left: auto; display: flex; align-items: center; gap: 8px 12px; flex-wrap: wrap; }
+.tools label { color: var(--muted); font-size: 13px; }
+.tools select { font-size: 13px; padding: 6px 8px; border-radius: 6px; }
+.waitpill { min-height: 34px; background: var(--wait-fill); color: var(--wait-text); border: 0; box-shadow: inset 0 0 0 1px var(--wait-ring); gap: 8px; }
+.waitpill:hover { background: var(--wait-fill); filter: brightness(.97); }
+.waitpill::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--wait-ring); }
+.waitpill[hidden] { display: none; }
 .tabpanel[hidden] { display: none; }
-.tabs .cnt[hidden], #daily .ctip[hidden] { display: none; }
+#daily .ctip[hidden] { display: none; }
 .empty-tab { color: var(--muted); }
+#usage h2, #stats h2, #events h2 { font-size: 15px; font-weight: 650; margin: 0 0 10px; }
+#usage { margin-bottom: 36px; }
+
+/* служба не отвечает: красная полоса над доской, прежние данные — бледнее */
+.banner { display: flex; align-items: center; gap: 12px; background: var(--fail-fill); color: var(--fail-text); box-shadow: inset 0 0 0 1px var(--fail-line);
+  border-radius: 10px; padding: 10px 12px 10px 16px; font-size: 13.5px; margin-bottom: 18px; }
+.banner[hidden] { display: none; }
+.banner svg { width: 16px; height: 16px; flex: none; }
+.banner .txt { flex: 1; min-width: 0; }
+.stale { opacity: .55; }
+
+/* «Ждут вас — N» */
+.card { background: var(--surface); border-radius: 12px; }
+#waits { padding: 12px 16px; display: flex; flex-direction: column; gap: 6px; margin-bottom: 18px; scroll-margin-top: 90px; }
+#waits[hidden] { display: none; }
+#waits h2 { font-size: 14px; font-weight: 600; margin: 0 0 2px; }
+.wait-item { display: grid; grid-template-columns: 10px minmax(140px, 250px) minmax(0, 1fr) auto; gap: 6px 12px; align-items: center;
+  min-height: 44px; padding: 6px 8px 6px 12px; border-radius: 8px; font-size: 13px; background: var(--wait-soft); }
+.wait-item.fail { background: var(--fail-soft); }
+.wait-item .wdot { width: 10px; height: 10px; border-radius: 50%; background: var(--wait-ring); }
+.wait-item.fail .wdot { background: var(--fail-ring); }
+.wait-item .wid { border: 0; background: transparent; padding: 0; min-height: 0; font-size: 13px; font-weight: 400; color: var(--ink); justify-content: flex-start;
+  overflow: hidden; text-overflow: ellipsis; display: block; text-align: left; }
+.wait-item .wid:hover { background: transparent; text-decoration: underline; }
+.wait-item .wid b { font-weight: 600; }
+.wait-item .wid span { color: var(--muted); }
+.wait-item .wtext { color: var(--ink-2); min-width: 0; overflow-wrap: anywhere; }
+.wait-item .impact, .wait-item .busy-note { color: var(--faint); }
+.wait-item .acts { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; align-items: center; }
+.wait-item .todo { margin-top: 2px; }
+.wait-item .questions { margin: 4px 0 2px; padding-left: 20px; }
+.wait-item .questions li { margin: 2px 0; }
 /* статистика по дням */
 #daily { margin-bottom: 36px; --s1: #257de0; --s2: #f47230; --s3: #00b894; --s4: #f2a600; }
 @media (prefers-color-scheme: dark) { #daily { --s1: #338ced; --s2: #e76624; --s3: #00a888; --s4: #d28e05; } }
@@ -172,77 +228,120 @@ button:disabled:hover { border-color: var(--rule); }
 #stats td { padding: 2px 10px 2px 0; vertical-align: top; }
 #stats td.n { text-align: right; font-weight: 600; white-space: nowrap; }
 #stats .note { color: var(--muted); font-size: 13px; max-width: 760px; }
-.grid { display: grid; grid-template-columns: minmax(200px, 280px) repeat(8, minmax(60px, 1fr)) minmax(150px, 190px); }
-.grid > div { min-width: 0; }
-.head { color: var(--muted); font-size: 12.5px; padding: 0 4px 8px; text-align: center; border-bottom: 1px solid var(--rule); hyphens: auto; overflow-wrap: anywhere; }
-.head.left { text-align: left; padding-left: 0; }
-.head.right { text-align: right; }
-.cell { position: relative; min-height: 58px; border-bottom: 1px solid var(--rule); }
-.cell::before { content: ""; position: absolute; left: 0; right: 0; top: 50%; height: 2px; background: var(--track); transform: translateY(-50%); }
-.cell.first::before { left: 50%; }
-.cell.last::before { right: 50%; }
-.cell.passed::before { background: var(--ink); opacity: .55; }
-.cell.half::before { background: linear-gradient(to right, color-mix(in srgb, var(--ink) 55%, transparent) 50%, var(--track) 50%); opacity: 1; }
-.cell.first.half::before { background: var(--track); }
-/* шаг, который задача пропустила (вопрос не идёт на ревью, простая задача — без обсуждения плана): бледный пунктир и пустая точка */
-.cell.skipped::before { background: repeating-linear-gradient(to right, var(--track) 0 4px, transparent 4px 8px); opacity: 1; }
-.dot.skipped { background: var(--surface); box-shadow: inset 0 0 0 1.5px var(--track); opacity: 1; }
-.dot { position: absolute; left: 50%; top: 50%; width: 12px; height: 12px; border-radius: 50%; transform: translate(-50%, -50%); background: var(--track); }
-/* тот же цвет, что у пройденной линии, но сплошной: полупрозрачная точка показывала линию под собой */
-.dot.passed { background: color-mix(in srgb, var(--ink) 55%, var(--bg)); }
-.dot.here { width: 20px; height: 20px; border: 3px solid var(--surface); box-shadow: 0 0 0 2px currentColor; background: currentColor; opacity: 1; }
-/* подсказка шага: появляется сразу, без задержки системной подсказки (title) */
-#tip { position: fixed; z-index: 60; max-width: 360px; background: var(--ink); color: var(--bg); padding: 6px 10px; border-radius: 6px;
-  font-size: 13px; line-height: 1.4; white-space: pre-line; pointer-events: none; box-shadow: 0 2px 10px rgb(0 0 0 / .25); }
-.here.moving, .halo { color: var(--move); }
-.halo { position: absolute; left: 50%; top: 50%; width: 30px; height: 30px; margin: -15px 0 0 -15px; border-radius: 50%;
-  background: currentColor; opacity: .25; transform: scale(.733); will-change: transform; pointer-events: none; }
-.here.waiting { color: var(--wait); }
-.here.done { color: var(--done); }
-.here.idle { color: var(--muted); }
-.here.fail { color: var(--fail); background: var(--surface); }
+/* проект: заголовок очереди и доска задач */
+.project { background: var(--surface); border-radius: 12px; padding: 4px 16px 10px; margin-bottom: 18px; }
+.project.folded { padding-bottom: 4px; }
+.phead { display: flex; align-items: center; gap: 6px 10px; flex-wrap: wrap; min-height: 48px; padding: 6px 0; }
+.phead h2 { font-size: 19px; font-weight: 700; margin: 0; display: flex; align-items: center; gap: 4px; }
+.phead h2 a { color: inherit; text-decoration: none; }
+.phead h2 a:hover { text-decoration: underline; text-underline-offset: 4px; }
+.pfold svg { width: 12px; height: 12px; transition: transform .15s; }
+.pfold[aria-expanded="true"] svg { transform: rotate(90deg); }
+.phead .base { font-size: 13px; color: var(--muted); }
+.phead .base b { color: var(--ink); font-weight: 600; }
+.alert { display: inline-flex; align-items: flex-start; gap: 6px; font-size: 12.5px; color: var(--fail-text); max-width: 760px; }
+.alert.warn { color: var(--wait-text); }
+.alert svg { width: 14px; height: 14px; flex: none; margin-top: 2px; }
+.alert a { color: inherit; }
+.phead .summary { font-size: 12.5px; color: var(--muted); }
+.phead .summary b { color: var(--ink); font-weight: 600; }
+.phead .pacts { margin-left: auto; display: flex; gap: 8px; flex-wrap: wrap; }
+.proj { display: inline-block; font-size: 12px; font-weight: 600; color: var(--muted); border: 1px solid var(--rule); border-radius: 4px; padding: 0 5px; margin-right: 2px; vertical-align: 1px; }
+/* строка задачи: первая строка — кто и что, вторая — цепочка шагов и от кого задача зависит */
+.trows { border-top: 1px solid var(--line); }
+.trow { display: flex; flex-direction: column; gap: 8px; padding: 10px 8px; margin: 0 -8px; border-bottom: 1px solid var(--line); border-radius: 8px; transition: opacity .15s, background .15s; }
+.trow:last-child { border-bottom: 0; }
+.trow.dim { opacity: .32; }
+.trow.focus { background: var(--focus-bg); }
+.tl1 { display: flex; align-items: center; gap: 6px 10px; flex-wrap: wrap; min-height: 28px; }
+.tdot { position: relative; display: inline-block; width: 10px; height: 10px; border-radius: 50%; flex: none; background: var(--w-idle); }
+.tdot.moving { background: var(--run); }
+.tdot.waiting { background: var(--wait-ring); }
+.tdot.fail { background: var(--fail-ring); }
+.tdot.done { background: var(--w-done); }
+.tdot.merged { background: var(--w-merged); }
+.halo { position: absolute; left: 50%; top: 50%; width: 24px; height: 24px; margin: -12px 0 0 -12px; border-radius: 50%;
+  background: var(--run); opacity: .25; transform: scale(.42); will-change: transform; pointer-events: none; }
 @media (prefers-reduced-motion: no-preference) {
-  /* тот же пульс, что раньше давал box-shadow (кольцо до 6px, 25% цвета), но масштабом отдельного
-     круга под точкой: transform анимируется на GPU, без перерисовки и без ступенек по пикселю */
+  /* пульс масштабом отдельного круга под точкой: transform анимируется на GPU, без перерисовки */
   .halo { animation: halo 2.4s ease-in-out infinite; }
   @keyframes halo { 50% { transform: scale(1); } }
 }
-.task { padding: 9px 12px 9px 0; border-bottom: 1px solid var(--rule); min-height: 58px; display: flex; flex-direction: column; justify-content: center; }
-.task .id { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.task .title { color: var(--muted); font-size: 13.5px; }
-.task .dates { color: var(--muted); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.task .phase { color: var(--move); font-size: 13px; }
-/* описание, статус и итог задачи: до трёх строк, дальше обрезаются (полный текст — во всплывающей подсказке) */
-.task .title, .task .phase, .task .why { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; white-space: normal; overflow-wrap: anywhere; }
-.task .open { all: unset; display: block; min-width: 0; cursor: pointer; border-radius: 4px; }
-.task .open:hover .id { text-decoration: underline; text-underline-offset: 3px; }
-.task .open:focus-visible { outline: 2px solid var(--move); outline-offset: 2px; }
-.meta { border-bottom: 1px solid var(--rule); min-height: 58px; padding-top: 6px; padding-bottom: 6px; display: flex; flex-direction: column; justify-content: center; align-items: flex-end; font-size: 13.5px; padding-left: 12px; }
-.meta .line2 { color: var(--muted); }
-.meta .acts-row { display: flex; flex-wrap: wrap; gap: 0 12px; justify-content: flex-end; }
-.meta .acts-row button.link { white-space: nowrap; }
-.meta .acts-row button.link { margin-top: 2px; }
+.tid { border: 0; background: transparent; padding: 0 2px; min-height: 0; font-size: 14px; font-weight: 600; color: var(--ink); border-radius: 4px; white-space: nowrap; }
+button.tid:hover { background: transparent; text-decoration: underline; text-underline-offset: 3px; }
+.ttitle { color: var(--ink-2); min-width: 0; max-width: 64ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tword { font-size: 12.5px; font-weight: 500; color: var(--w-idle); }
+.tword.moving { color: var(--w-run); }
+.tword.waiting { color: var(--w-wait); }
+.tword.fail { color: var(--w-fail); }
+.tword.done { color: var(--w-done); }
+.tword.merged { color: var(--w-merged); }
+.tdates { font-size: 12px; color: var(--faint); white-space: nowrap; }
+.tright { margin-left: auto; display: flex; align-items: center; gap: 6px 10px; flex-wrap: wrap; justify-content: flex-end; }
+.tuse, .trounds { font-size: 12.5px; color: var(--muted); white-space: nowrap; }
+.tl2 { display: flex; align-items: center; gap: 6px 12px; flex-wrap: wrap; padding-left: 20px; }
+.tnote { padding-left: 20px; font-size: 12.5px; color: var(--muted); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
+.bricks { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; min-width: 0; }
+.brick { display: inline-flex; align-items: center; gap: 6px; height: 26px; min-height: 26px; padding: 0 10px; border: 0; border-radius: 6px; font-size: 12px; font-weight: 400;
+  white-space: nowrap; background: var(--step); color: var(--muted); min-width: 0; }
+.brick.next { background: var(--surface); color: var(--faint); box-shadow: inset 0 0 0 1px var(--track); }
+.brick.skip { background: transparent; color: var(--faint); outline: 1px dashed var(--track); outline-offset: -1px; }
+.brick.more { background: transparent; color: var(--faint); padding: 0 6px; }
+button.brick { cursor: pointer; }
+button.brick:hover { background: var(--line-strong); color: var(--ink); }
+button.brick.more:hover { background: var(--surface-2); }
+.brick.fold { box-shadow: 3px 3px 0 -1px var(--stack-1), 6px 6px 0 -2px var(--stack-2); margin-right: 6px; }
+.brick.fold b { font-weight: 600; }
+.brick.cur { font-weight: 600; overflow: hidden; max-width: 100%; }
+.brick.cur.moving { background: var(--run); color: var(--on-run); }
+.brick.cur.waiting { background: var(--wait-fill); color: var(--wait-text); box-shadow: inset 0 0 0 1px var(--wait-ring); }
+.brick.cur.fail { background: var(--fail-fill); color: var(--fail-text); box-shadow: inset 0 0 0 1px var(--fail-ring); }
+.brick.cur.idle { background: var(--surface-2); color: var(--ink-2); box-shadow: inset 0 0 0 1px var(--line-strong); }
+.brick.cur.done { background: var(--ok-fill); color: var(--ok-text); }
+.brick .note { font-weight: 400; overflow: hidden; text-overflow: ellipsis; max-width: 52ch; }
+.deps { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+.deps .lbl { font-size: 12px; color: var(--faint); margin-right: 2px; }
+/* меню «⋯» задачи */
 .menu-wrap { position: relative; }
-.menu-btn { background: none; border: 1px solid transparent; padding: 0 8px; font-size: 18px; line-height: 22px; color: var(--muted); }
-.menu-btn:hover, .menu-btn[aria-expanded="true"] { border-color: var(--rule); color: var(--ink); }
-.task-menu { position: absolute; right: 0; top: calc(100% + 4px); z-index: 20; min-width: 180px; display: flex; flex-direction: column;
-  background: var(--surface); border: 1px solid var(--rule); border-radius: 8px; padding: 4px; box-shadow: 0 6px 20px rgba(0,0,0,.15); }
-.task-menu .menu-item { background: none; border: 0; border-radius: 5px; padding: 6px 10px; text-align: left; font-size: 13.5px; white-space: nowrap; }
-.task-menu .menu-item:hover:not(:disabled), .task-menu .menu-item:focus-visible { background: var(--bg); }
-.task-menu .menu-item:disabled { color: var(--muted); cursor: default; opacity: .6; }
-.task-menu .menu-item.danger { color: var(--fail); }
-.menu-sep { height: 1px; background: var(--rule); margin: 4px 2px; }
-.state-label { display: none; }
-.empty { padding: 28px 0; color: var(--muted); border-bottom: 1px solid var(--rule); }
+.menu-btn { min-height: 28px; padding: 0 8px; font-size: 18px; color: var(--muted); background: transparent; border-color: transparent; border-radius: 6px; }
+.menu-btn:hover, .menu-btn[aria-expanded="true"] { background: var(--step); border-color: transparent; color: var(--ink); }
+.task-menu { position: absolute; right: 0; top: calc(100% + 4px); z-index: 20; width: 240px; display: flex; flex-direction: column;
+  background: var(--surface); border-radius: 10px; padding: 6px; box-shadow: var(--sh-menu); }
+.task-menu .menu-item { justify-content: space-between; background: none; border: 0; border-radius: 6px; padding: 8px 10px; min-height: 36px;
+  font-size: 13.5px; font-weight: 400; color: var(--ink); text-align: left; white-space: normal; line-height: 1.3; }
+.task-menu .menu-item .mmeta { font-size: 12px; color: var(--faint); }
+.task-menu .menu-item:hover:not(:disabled) { background: var(--surface-2); }
+.task-menu .menu-item:focus-visible { background: var(--focus-bg); box-shadow: inset 0 0 0 2px rgba(31, 79, 168, .35); }
+.task-menu .menu-item.danger { color: var(--w-fail); }
+.task-menu .menu-item:disabled { color: var(--faint); }
+.menu-sep { height: 1px; background: var(--line); margin: 4px 0; }
+/* подсказка: появляется сразу, без задержки системной (title) */
+#tip { position: fixed; z-index: 90; max-width: 360px; background: var(--tip-bg); color: var(--tip-ink); padding: 6px 10px; border-radius: 6px;
+  font-size: 12.5px; line-height: 1.4; white-space: pre-line; pointer-events: none; box-shadow: var(--sh-toast); }
+.empty { padding: 18px 0 10px; color: var(--muted); }
 .empty code { color: var(--ink); }
-.wait-item .todo { margin-top: 4px; font-size: 13.5px; }
-.wait-item .questions { margin: 6px 0 2px; padding-left: 22px; font-size: 13.5px; max-width: 760px; }
-.wait-item .questions li { margin: 2px 0; }
-.ended-toggle { margin-top: 10px; padding: 4px 0; border: 0; background: none; color: var(--muted); font: inherit; font-size: 13px; cursor: pointer; }
-.ended-toggle:hover { color: inherit; }
-.ended-toggle .chev { display: inline-block; width: 1em; transition: transform .15s; }
-.ended-toggle[aria-expanded="true"] .chev { transform: rotate(90deg); }
-.grid.ended { margin-top: 4px; opacity: .9; }
+.ended-toggle { margin-top: 6px; min-height: 30px; padding: 0 4px; border: 0; background: none; color: var(--muted); font-size: 13px; font-weight: 400; }
+.ended-toggle:hover { background: var(--surface-2); color: var(--ink); }
+.ended-toggle svg { width: 12px; height: 12px; transition: transform .15s; }
+.ended-toggle[aria-expanded="true"] svg { transform: rotate(90deg); }
+.trows.ended { border-top: 0; }
+/* первая загрузка и пустая служба */
+.skel .sk { height: 14px; border-radius: 6px; background: var(--step); margin: 16px 0; }
+.skel .sk.w1 { width: 28%; height: 20px; }
+.skel .sk.w2 { width: 72%; }
+.skel .sk.w3 { width: 54%; }
+@media (prefers-reduced-motion: no-preference) {
+  .skel .sk { animation: skp 1.4s ease-in-out infinite; }
+  @keyframes skp { 50% { opacity: .45; } }
+}
+.skel p, .empty-card p { color: var(--muted); font-size: 13px; margin: 8px 0; }
+.empty-card { padding: 24px; }
+.empty-card h2 { font-size: 17px; font-weight: 700; margin: 0 0 4px; }
+.empty-card code { color: var(--ink); }
+/* легенда под доской */
+.tlegend { margin-top: 24px; display: flex; flex-direction: column; gap: 10px; color: var(--muted); font-size: 12.5px; }
+.tlegend .sw { display: flex; flex-wrap: wrap; gap: 6px 16px; align-items: center; }
+.tlegend .sw > span { display: inline-flex; align-items: center; gap: 6px; }
 
 #usage .wrap { overflow-x: auto; }  /* во всю ширину содержимого: 980px резали столбцы цены и кэша */
 #usage table { border-collapse: collapse; width: 100%; font-size: 13.5px; font-variant-numeric: tabular-nums; }
@@ -274,14 +373,12 @@ button:disabled:hover { border-color: var(--rule); }
 .nodehead .sub { color: var(--muted); font-size: 13.5px; }
 .ndot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: var(--track); flex: none; }
 .ndot.on { background: var(--done); }
-/* сервер: новая задача, ноды, журнал */
-.newtask { max-width: 760px; margin: 0 0 28px; background: var(--surface); border: 1px solid var(--rule); border-radius: 8px; padding: 2px 16px 14px; }
+/* сервер: ноды, журнал */
 .setting textarea {
   font: inherit; font-size: 14px; color: var(--ink); background: var(--bg); border: 1px solid var(--rule);
   border-radius: 6px; padding: 5px 10px; flex: 1 1 100%; min-width: 0; resize: vertical;
 }
 .setting textarea:focus-visible { outline: 2px solid var(--move); outline-offset: 1px; border-color: var(--move); }
-.newtask input { background: var(--bg); }
 .dtab h2 { font-size: 15px; font-weight: 650; margin: 0 0 10px; }
 .dtab .wrap { overflow-x: auto; }
 .dtab table { border-collapse: collapse; width: 100%; font-size: 13.5px; font-variant-numeric: tabular-nums; }
@@ -295,21 +392,20 @@ button:disabled:hover { border-color: var(--rule); }
 .dtab .muted { color: var(--muted); }
 #auditmore { margin-top: 12px; }
 /* переписка сессии задачи — только чтение */
-#viewer { position: fixed; inset: 0; z-index: 50; background: rgb(0 0 0 / .35); display: flex; justify-content: center; padding: 3vh 2vw; }
+#viewer { position: fixed; inset: 0; z-index: 60; background: var(--scrim); display: flex; justify-content: center; padding: 3vh 2vw; }
 #viewer[hidden] { display: none; }
-#viewer .box { background: var(--bg); border: 1px solid var(--rule); border-radius: 10px; width: min(980px, 100%); display: flex; flex-direction: column; overflow: hidden; }
-#viewer header { display: flex; gap: 10px; align-items: center; padding: 12px 16px; border-bottom: 1px solid var(--rule); flex-wrap: wrap; }
-#viewer header .ttl { font-weight: 650; margin-right: auto; }
-#viewer select { font: inherit; font-size: 14px; color: var(--ink); background: var(--surface); border: 1px solid var(--rule); border-radius: 6px; padding: 4px 8px; max-width: 420px; }
-#viewer .msgs { overflow-y: auto; padding: 14px 16px 24px; display: flex; flex-direction: column; gap: 10px; }
-#viewer .msg { white-space: pre-wrap; overflow-wrap: anywhere; border-radius: 8px; padding: 8px 12px; font-size: 14px; }
-#viewer .msg.user { background: var(--wait-bg); border: 1px solid var(--rule); }
-#viewer .msg.assistant { background: var(--surface); border: 1px solid var(--rule); }
+#viewer .box { background: var(--surface); border-radius: 12px; box-shadow: var(--sh-dialog); width: min(980px, 100%); display: flex; flex-direction: column; overflow: hidden; }
+#viewer .vhead { display: flex; gap: 10px; align-items: center; padding: 16px 20px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+#viewer .vhead .ttl { font-size: 17px; font-weight: 700; margin: 0 auto 0 0; }
+#viewer select { font-size: 13px; padding: 6px 8px; max-width: 420px; }
+#viewer .msgs { overflow-y: auto; padding: 14px 20px 24px; display: flex; flex-direction: column; gap: 10px; background: var(--bg); flex: 1; }
+#viewer .msg { white-space: pre-wrap; overflow-wrap: anywhere; border-radius: 8px; padding: 8px 12px; font-size: 13.5px; }
+#viewer .msg.user { background: var(--wait-soft); box-shadow: inset 0 0 0 1px var(--rule); }
+#viewer .msg.assistant { background: var(--surface); box-shadow: inset 0 0 0 1px var(--rule); }
 #viewer .msg.tool { color: var(--muted); font-size: 12.5px; padding: 0 12px; font-family: var(--mono); }
 #viewer .msg .when { display: block; color: var(--muted); font-size: 12px; margin-bottom: 2px; }
 #viewer .msg details summary { cursor: pointer; }
-#viewer .sub-btn { margin-left: 8px; font: inherit; font-size: 12px; padding: 0 8px; border-radius: 6px; cursor: pointer;
-  border: 1px solid var(--rule); background: var(--surface); color: var(--ink); }
+#viewer .sub-btn { margin-left: 8px; font-size: 12px; min-height: 22px; padding: 0 8px; border-radius: 6px; }
 #viewer .sub { margin: 4px 0 6px 12px; padding-left: 10px; border-left: 2px solid var(--rule); display: flex;
   flex-direction: column; gap: 6px; }
 #viewer .sub[hidden] { display: none; }  /* display: flex перебивал атрибут hidden: «Скрыть» не скрывал */
@@ -331,31 +427,73 @@ button:disabled:hover { border-color: var(--rule); }
 .setting .hint code { color: var(--ink); }
 .setting .hint.err { color: var(--fail); }
 
-.foot { margin-top: 36px; padding-top: 14px; border-top: 1px solid var(--rule); color: var(--muted); font-size: 13.5px; max-width: 760px; }
+.foot { margin: 0; max-width: 860px; }
 .foot code { color: var(--ink); }
-.toast { position: fixed; right: 20px; bottom: 20px; background: var(--ink); color: var(--bg); padding: 10px 14px; border-radius: 6px; font-size: 14px; opacity: 0; transition: opacity .2s; pointer-events: none; }
+/* уведомление: одно, внизу по центру; ошибка — красная */
+.toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 80; width: min(420px, calc(100vw - 32px)); min-height: 48px;
+  display: flex; align-items: center; gap: 12px; padding: 8px 10px 8px 16px; border-radius: 10px; background: var(--toast-bg); color: #fff;
+  font-size: 13.5px; box-shadow: var(--sh-toast); opacity: 0; transition: opacity .2s; pointer-events: none; }
+.toast.err { background: var(--toast-err); }
 .toast.on { opacity: 1; }
 .toast.on:has(button) { pointer-events: auto; }
-.toast button { margin-left: 12px; background: none; border: 1px solid currentColor; color: inherit; border-radius: 4px; padding: 2px 8px; font: inherit; cursor: pointer; }
-.offline { color: var(--fail); }
+.toast span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.toast button { background: none; border: 0; color: var(--toast-link); font-size: 13px; font-weight: 600; min-height: 32px; padding: 0 8px; }
+.toast button:hover { background: rgba(255, 255, 255, .1); }
+/* окна: подтверждение и ввод вместо системных prompt/confirm */
+.scrim { position: fixed; inset: 0; z-index: 70; background: var(--scrim); display: flex; justify-content: center; align-items: flex-start;
+  padding: min(240px, 16vh) 16px 16px; overflow-y: auto; }
+.dialog { width: min(520px, 100%); background: var(--surface); border-radius: 12px; box-shadow: var(--sh-dialog); padding: 22px 24px 20px;
+  display: flex; flex-direction: column; gap: 14px; }
+.dialog .dh { display: flex; align-items: flex-start; gap: 12px; }
+.dialog h2 { font-size: 17px; font-weight: 700; margin: 0; flex: 1; overflow-wrap: anywhere; }
+.dialog .dh .icon-btn { margin: -4px -6px 0 0; }
+.dialog p { margin: 0; color: var(--ink-2); font-size: 13.5px; }
+.dialog p.hint { color: var(--muted); font-size: 12.5px; }
+.dialog .note { background: var(--surface-2); border-radius: 8px; padding: 10px 12px; font-size: 13px; color: var(--ink-2); overflow-wrap: anywhere; }
+.dialog label.f { display: flex; flex-direction: column; gap: 6px; font-size: 12.5px; font-weight: 600; }
+.dialog textarea, .dialog select, .dialog label.f input { padding: 10px 12px; width: 100%; font-weight: 400; }
+.dialog textarea { resize: vertical; min-height: 96px; }
+.dialog .checks { display: flex; flex-direction: column; gap: 2px; max-height: 280px; overflow-y: auto; margin: 0 -8px; }
+.dialog .checks label { display: flex; align-items: center; gap: 10px; padding: 6px 8px; border-radius: 6px; font-size: 13.5px; cursor: pointer; min-width: 0; }
+.dialog .checks label:hover { background: var(--surface-2); }
+.dialog .checks input { width: 16px; height: 16px; margin: 0; flex: none; accent-color: var(--ink); }
+.dialog .checks .tt { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.dialog .checks .st { margin-left: auto; font-size: 12px; color: var(--faint); white-space: nowrap; padding-left: 8px; }
+.dialog .err { color: var(--w-fail); font-size: 12.5px; }
+.dialog .err[hidden] { display: none; }
+.dialog .df { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }
+.offline { color: var(--w-fail); }
+.is-off .tabpanel { opacity: .55; }
 
 @media (max-width: 860px) {
-  .grid { grid-template-columns: minmax(0, 1fr) auto; }
-  .head:not(.left):not(.right), .cell { display: none; }
-  .state-label { display: block; font-size: 13.5px; background: none; }
-  .task, .meta { height: auto; min-height: 58px; }
-  .wait-item { grid-template-columns: 1fr; }
+  .top-in { padding: 8px 0; }
+  .tools { margin-left: 0; }
+  .wait-item { grid-template-columns: 10px minmax(0, 1fr); }
+  .wait-item .wtext, .wait-item .acts { grid-column: 2; }
   .wait-item .acts { justify-content: flex-start; }
+  .tright { margin-left: 20px; width: 100%; justify-content: flex-start; }
+  .ttitle { white-space: normal; }
+  .phead .pacts { margin-left: 0; }
 }
 </style>
 </head>
 <body>
-<header>
-  <div>
+<header class="top"><div class="top-in">
+  <div class="brand">
     <h1 id="title">aiflow</h1>
-    <div class="sub" id="sub" data-en="loading…">загрузка…</div>
+    <div class="sub" id="sub" role="status" data-en="connecting to the service…">подключение к службе…</div>
   </div>
+<nav class="tabs" role="tablist" aria-label="Разделы панели" data-en-aria="Panel sections">
+  <button type="button" role="tab" data-tab="tasks" aria-selected="true"><span data-en="Tasks">Задачи</span><span class="cnt" id="tabwait" hidden></span></button>
+  <button type="button" role="tab" data-tab="usage" aria-selected="false"><span data-en="Usage">Расход</span></button>
+  <button type="button" role="tab" data-tab="stats" aria-selected="false"><span data-en="Statistics">Статистика</span></button>
+  <button type="button" role="tab" data-tab="events" aria-selected="false"><span data-en="Events">События</span></button>
+  <button type="button" role="tab" data-tab="nodes" aria-selected="false" hidden><span data-en="Nodes">Ноды</span></button>
+  <button type="button" role="tab" data-tab="audit" aria-selected="false" hidden><span data-en="Audit log">Журнал</span></button>
+  <button type="button" role="tab" data-tab="settings" aria-selected="false"><span data-en="Settings">Настройки</span></button>
+</nav>
   <div class="tools">
+    <button type="button" class="waitpill" id="waitpill" hidden></button>
     <label for="sortby" data-en="Task order">Порядок задач</label>
     <select id="sortby" title="Порядок задач на доске и в расходе токенов" data-en-title="Order of tasks on the board and in token usage">
       <option value="auto" data-en="default">обычный</option>
@@ -369,44 +507,37 @@ button:disabled:hover { border-color: var(--rule); }
   <button type="button" id="install" hidden title="Панель станет отдельным приложением: своё окно, значок на панели задач и в меню «Пуск», счётчик задач, которые ждут вас" data-en-title="The panel becomes a separate app: its own window, an icon on the taskbar and in the Start menu, a count of tasks waiting for you" data-en="Install app">Установить приложение</button>
     <button type="button" id="logout" hidden data-en="Log out">Выйти</button>
   </div>
-</header>
+</div></header>
 
-<nav class="tabs" role="tablist" aria-label="Разделы панели" data-en-aria="Panel sections">
-  <button type="button" role="tab" data-tab="tasks" aria-selected="true"><span data-en="Tasks">Задачи</span><span class="cnt" id="tabwait" hidden></span></button>
-  <button type="button" role="tab" data-tab="usage" aria-selected="false"><span data-en="Usage">Расход</span></button>
-  <button type="button" role="tab" data-tab="stats" aria-selected="false"><span data-en="Statistics">Статистика</span></button>
-  <button type="button" role="tab" data-tab="events" aria-selected="false"><span data-en="Events">События</span></button>
-  <button type="button" role="tab" data-tab="nodes" aria-selected="false" hidden><span data-en="Nodes">Ноды</span></button>
-  <button type="button" role="tab" data-tab="audit" aria-selected="false" hidden><span data-en="Audit log">Журнал</span></button>
-  <button type="button" role="tab" data-tab="settings" aria-selected="false"><span data-en="Settings">Настройки</span></button>
-</nav>
+<main>
+<div class="banner" id="offline" role="alert" hidden>
+  <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.8l6.6 11.7H1.4z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><path d="M8 6.2v3.6M8 11.6v.1" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+  <span class="txt" id="offtext"></span>
+  <button type="button" class="s" id="offretry" data-en="Retry now">Повторить сейчас</button>
+</div>
 
 <div class="tabpanel" data-panel="tasks" role="tabpanel">
-<form class="setting newtask" id="taskform" autocomplete="off" hidden>
-  <div class="setting row">
-    <label for="tfproj" class="inline" data-en="Project">Проект</label>
-    <select id="tfproj"></select>
-  </div>
-  <div class="setting">
-    <label for="tftitle" data-en="Task title">Название задачи</label>
-    <div class="row"><input id="tftitle" maxlength="200" required></div>
-  </div>
-  <div class="setting">
-    <label for="tftext" data-en="What to do">Что сделать</label>
-    <div class="row"><textarea id="tftext" rows="5" required></textarea></div>
-  </div>
-  <div class="setting row">
-    <button type="submit" class="primary" id="tfsave" data-en="Give the task">Поставить задачу</button>
-    <button type="button" id="tfclose" data-en="Close">Закрыть</button>
-  </div>
-  <div class="hint" id="tfstatus"></div>
-</form>
-<section id="waiting" hidden>
-  <h2 data-en="Waiting for you">Ждут вас</h2>
+<section id="waits" class="card" hidden aria-labelledby="waitsttl">
+  <h2 id="waitsttl"></h2>
   <div id="waitlist"></div>
 </section>
 
-<div id="projects"></div>
+<div id="projects"><section class="project skel" aria-busy="true">
+  <div class="sk w1"></div><div class="sk w2"></div><div class="sk w3"></div><div class="sk w2"></div>
+  <p data-en="connecting to the service…">подключение к службе…</p>
+</section></div>
+
+<footer class="tlegend">
+  <div class="sw">
+    <span><i class="tdot moving"></i><span data-en="running">идёт</span></span>
+    <span><i class="tdot waiting"></i><span data-en="waiting for you">ждёт вас</span></span>
+    <span><i class="tdot fail"></i><span data-en="needs a human">нужен человек</span></span>
+    <span><i class="tdot idle"></i><span data-en="queued or paused">в очереди или на паузе</span></span>
+    <span><i class="tdot done"></i><span data-en="done">готово</span></span>
+    <span><span class="brick fold" data-en="Plan … Coding">План … Реализация</span><span data-en="passed steps, folded: a click unfolds them">пройденные шаги сложены: щелчок разворачивает</span></span>
+  </div>
+  <p class="foot" id="foot" data-en="Pause is per project: running sessions finish their turn, new ones do not start. To add a project, run <code>aiflow up</code> in its folder; to stop the service and this panel, <code>aiflow down</code>. Background Claude sessions keep running then; to stop them, press <code>Ctrl+X</code> in <code>claude agents</code>.">Пауза — у каждого проекта своя: работающие сессии доделают ход, новые не стартуют. Добавить проект — <code>aiflow up</code> в его каталоге; остановить службу и эту панель — <code>aiflow down</code>; фоновые сессии Claude при этом продолжат работать, остановить их — <code>Ctrl+X</code> в <code>claude agents</code>.</p>
+</footer>
 </div>
 
 <div class="tabpanel" data-panel="usage" role="tabpanel" hidden>
@@ -559,17 +690,16 @@ button:disabled:hover { border-color: var(--rule); }
 </details>
 
 </div>
-
-<footer class="foot" id="foot" data-en="Pause is per project: running sessions finish their turn, new ones do not start. To add a project, run <code>aiflow up</code> in its folder; to stop the service and this panel, <code>aiflow down</code>. Background Claude sessions keep running then; to stop them, press <code>Ctrl+X</code> in <code>claude agents</code>.">Пауза — у каждого проекта своя: работающие сессии доделают ход, новые не стартуют. Добавить проект — <code>aiflow up</code> в его каталоге; остановить службу и эту панель — <code>aiflow down</code>; фоновые сессии Claude при этом продолжат работать, остановить их — <code>Ctrl+X</code> в <code>claude agents</code>.</footer>
+</main>
 
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 <div id="viewer" hidden role="dialog" aria-modal="true" aria-labelledby="vttl">
   <div class="box">
-    <header>
-      <span class="ttl" id="vttl"></span>
+    <div class="vhead">
+      <h2 class="ttl" id="vttl"></h2>
       <select id="vsel" aria-label="Session"></select>
-      <button id="vclose" data-en="Close">Закрыть</button>
-    </header>
+      <button type="button" id="vclose" data-en="Close">Закрыть</button>
+    </div>
     <div class="msgs" id="vmsgs"></div>
   </div>
 </div>
@@ -666,28 +796,97 @@ const PR_STATES = {open: ["", "открыт", "open"], draft: ["pr-draft", "че
   merged: ["pr-merged", "смержен", "merged"], closed: ["pr-closed", "закрыт", "closed"]};
 function folderBtn(k) {
   const tip = T("Открыть папку проекта", "Open the project folder");
-  return `<button class="pfolder" data-act="open_folder" data-project="${k}" title="${tip}" aria-label="${tip}"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M1.75 1A1.75 1.75 0 0 0 0 2.75v10.5C0 14.216.784 15 1.75 15h12.5A1.75 1.75 0 0 0 16 13.25v-8.5A1.75 1.75 0 0 0 14.25 3H7.5a.25.25 0 0 1-.2-.1l-.9-1.2C6.07 1.26 5.55 1 5 1H1.75Z"/></svg></button>`;
+  return `<button type="button" class="icon-btn" data-act="open_folder" data-project="${k}" title="${tip}" aria-label="${tip}"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M1.5 4.2v8.3a1 1 0 0 0 1 1h11a1 1 0 0 0 1-1V6.2a1 1 0 0 0-1-1H7.8L6.3 3.2H2.5a1 1 0 0 0-1 1z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg></button>`;
 }
+// ссылка на PR — метка цвета состояния PR: открыт — зелёная, черновик — серая, смержен — фиолетовая, закрыт — красная
 function prButton(t) {
   const s = PR_STATES[t.pr_state];  // состояние не известно — зелёная, как была
-  return `<a class="pr-btn${s && s[0] ? " " + s[0] : ""}" href="${esc(t.pr_url)}" target="_blank" rel="noopener noreferrer"${s ? ` title="${T(s[1], s[2])}"` : ""}>PR #${esc(t.pr)}</a>`;
+  return `<a class="chip pr${s && s[0] ? " " + s[0] : ""}" href="${esc(t.pr_url)}" target="_blank" rel="noopener noreferrer"${s ? ` title="${T(s[1], s[2])}"` : ""}>PR #${esc(t.pr)}</a>`;
 }
+const CHEV = `<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M4 2l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+const WARN = `<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.8l6.6 11.7H1.4z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><path d="M8 6.2v3.6M8 11.6v.1" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>`;
+const CLOSE = `<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 3.5l9 9M12.5 3.5l-9 9" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>`;
 function pname(p) { return SERVER && p.node ? `${p.node.name || p.node.id} / ${p.name}` : p.name; }
 
 const esc =(s) => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 let last = null;
 const showEnded = new Set();  // проекты, у которых список завершённых развёрнут
 
-// undo — {label, run}: кнопка в сообщении (оно тогда держится дольше, чтобы успеть нажать)
-function toast(text, undo) {
-  const t = $("toast"); t.textContent = text; t.classList.add("on");
+// undo — {label, run}: кнопка в сообщении (оно тогда держится дольше, чтобы успеть нажать); err — красное сообщение
+function toast(text, undo, err) {
+  const t = $("toast"), s = document.createElement("span");
+  s.textContent = text;
+  t.replaceChildren(s);
+  t.classList.toggle("err", !!err);
+  t.classList.add("on");
   if (undo) {
-    const b = document.createElement("button"); b.textContent = undo.label;
-    b.onclick = () => { t.classList.remove("on"); undo.run(); };
+    const b = document.createElement("button"); b.type = "button"; b.textContent = undo.label;
+    b.addEventListener("click", () => { t.classList.remove("on"); undo.run(); });
     t.append(b);
   }
-  clearTimeout(toast.h); toast.h = setTimeout(() => t.classList.remove("on"), undo ? 15000 : 2600);
+  clearTimeout(toast.h); toast.h = setTimeout(() => t.classList.remove("on"), undo ? 15000 : err ? 6000 : 2600);
 }
+const toastErr = (text) => toast(text, null, true);
+
+// ---------- окна ----------
+// Фокус не уходит из окна по Tab; после закрытия возвращается туда, откуда окно открыли.
+const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled])';
+function trapTab(e, box) {
+  if (e.key !== "Tab") return;
+  const list = [...box.querySelectorAll(FOCUSABLE)].filter(el => el.offsetParent !== null);
+  if (!list.length) return;
+  const first = list[0], end = list[list.length - 1];
+  if (!box.contains(document.activeElement)) { e.preventDefault(); first.focus(); }
+  else if (e.shiftKey && document.activeElement === first) { e.preventDefault(); end.focus(); }
+  else if (!e.shiftKey && document.activeElement === end) { e.preventDefault(); first.focus(); }
+}
+// Пункт меню исчезает вместе с меню: тогда фокус вернётся на кнопку «⋯» той задачи (её селектор)
+let focusBack = null;
+function restoreFocus(el) {
+  // пункт меню исчезает при перерисовке, и фокус уходит на body: тогда — на запомненную кнопку «⋯»
+  const to = el && el.isConnected && el !== document.body ? el : focusBack && document.querySelector(focusBack);
+  focusBack = null;
+  if (to) to.focus();
+}
+// Окно вместо prompt/confirm. o: title, body (разметка), ok, danger, cancel; read(form) — значение или {error}.
+// Возвращает значение, true (окно без полей) или null (отмена: Esc, «Отмена», щелчок мимо окна).
+let dialogs = 0;
+function dialog(o) {
+  return new Promise(resolve => {
+    const opener = document.activeElement, hid = "dlg" + (++dialogs);
+    const scrim = document.createElement("div");
+    scrim.className = "scrim";
+    scrim.innerHTML = `<form class="dialog" role="dialog" aria-modal="true" aria-labelledby="${hid}" novalidate autocomplete="off">
+      <div class="dh"><h2 id="${hid}">${esc(o.title)}</h2><button type="button" class="icon-btn" data-dlg-close aria-label="${T("Закрыть", "Close")}">${CLOSE}</button></div>
+      ${o.body || ""}<div class="err" role="alert" hidden></div>
+      <div class="df"><button type="button" data-dlg-close>${esc(o.cancel || T("Отмена", "Cancel"))}</button><button type="submit" class="${o.danger ? "danger" : "primary"}">${esc(o.ok)}</button></div></form>`;
+    document.body.append(scrim);
+    const form = scrim.firstElementChild, err = form.querySelector(".err");
+    const keys = (e) => {
+      if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); return done(null); }
+      if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && e.target.tagName === "TEXTAREA") { e.preventDefault(); return form.requestSubmit(); }
+      trapTab(e, form);
+    };
+    const done = (v) => {
+      scrim.remove();
+      document.removeEventListener("keydown", keys, true);
+      restoreFocus(opener);
+      resolve(v);
+    };
+    document.addEventListener("keydown", keys, true);
+    scrim.addEventListener("mousedown", e => { if (e.target === scrim) done(null); });
+    form.addEventListener("click", e => { if (e.target.closest("[data-dlg-close]")) done(null); });
+    form.addEventListener("submit", e => {
+      e.preventDefault();
+      const v = o.read ? o.read(form) : true;
+      if (v && v.error) { err.textContent = v.error; err.hidden = false; return; }
+      done(v);
+    });
+    (form.querySelector("textarea, label.f input, select") || form.querySelector('button[type="submit"]')).focus();
+  });
+}
+const field = (f, name) => f.elements.namedItem(name);
+const listOf = (text) => String(text || "").split(",").map(x => x.trim()).filter(Boolean);
 
 function project(key) { return last && last.projects.find(p => p.key === key); }
 function findTask(key, id) { const p = project(key); return p && p.tasks.find(t => t.id === id); }
@@ -705,27 +904,44 @@ function suggestPaths(text) {
 
 async function allowPaths(key, id) {
   const t = findTask(key, id);
-  const value = prompt(
-    T(`Разрешить задаче ${id} менять защищённые пути.
-Glob относительно корня репозитория, через запятую. После этого задача продолжит работу.`,
-      `Let task ${id} change protected paths.
-Globs relative to the repository root, comma-separated. The task then continues.`) +
-    (t && t.allowed_paths.length ? "\n" + T("Уже разрешено: ", "Already allowed: ") + t.allowed_paths.join(", ") : ""),
-    (t && t.wants_paths && t.wants_paths.length ? t.wants_paths : suggestPaths(t && t.needs)).join(", "));
-  if (value === null || !value.trim()) return;
-  await act("allow_paths", key, id, value);
+  const cand = t && t.wants_paths && t.wants_paths.length ? t.wants_paths : suggestPaths(t && t.needs);
+  const had = t && t.allowed_paths && t.allowed_paths.length
+    ? `<p class="hint">${T("Уже разрешено: ", "Already allowed: ")}${t.allowed_paths.map(x => `<code>${esc(x)}</code>`).join(", ")}</p>` : "";
+  const value = await dialog({
+    title: T(`Разрешить пути для ${id}`, `Allow paths for ${id}`), ok: T("Разрешить", "Allow"),
+    body: `<p>${T("Задаче нужны защищённые пути. Разрешение действует только для неё, и задача продолжит работу.",
+      "The task needs protected paths. The permission applies to this task only, and the task then continues.")}</p>`
+      + (cand.length ? `<div class="checks">${cand.map(x => `<label><input type="checkbox" name="p" value="${esc(x)}" checked><code>${esc(x)}</code></label>`).join("")}</div>` : "")
+      + `<label class="f">${cand.length ? T("Другие пути", "Other paths") : T("Пути", "Paths")}<input name="more" spellcheck="false" placeholder="${T("glob от корня репозитория, через запятую", "globs from the repository root, comma-separated")}"></label>${had}`,
+    read: f => {
+      const list = [...f.querySelectorAll('input[name="p"]:checked')].map(x => x.value).concat(listOf(field(f, "more").value));
+      return list.length ? list.join(", ") : { error: T("Отметьте или впишите хотя бы один путь.", "Tick or type at least one path.") };
+    },
+  });
+  if (value) await act("allow_paths", key, id, value);
 }
 
+// «После…»: отмеченные задачи — те, после которых начнётся эта. Изменения уходят по одной: id или -id.
 async function afterTask(key, id) {
-  const t = findTask(key, id);
-  const cur = t && t.depends_on && t.depends_on.length ? "\n" + T(
-    `Сейчас ждёт: ${t.depends_on.join(", ")}. Чтобы убрать, впишите со знаком минус: -${t.depends_on[0]}`,
-    `Now waits for: ${t.depends_on.join(", ")}. To remove, enter it with a minus: -${t.depends_on[0]}`) : "";
-  const value = prompt(T(`Задача ${id} начнётся после другой: после её мержа, а для задачи другого проекта — ещё и после публикации.
-Впишите id задачи этого проекта или проект/id.`, `Task ${id} will start after another one: once that one is merged, and for a task of another project, also published.
-Enter a task id of this project or project/id.`) + cur, "");
-  if (value === null || !value.trim()) return;
-  await act("after", key, id, value.trim());
+  const p = project(key), t = findTask(key, id);
+  if (!p || !t) return;
+  const cur = new Set(t.depends_on || []);
+  const local = p.tasks.filter(x => x.id !== id && (!isEnded(x) || cur.has(x.id))).sort(newestCreatedFirst);
+  const rows = local.map(x => `<label><input type="checkbox" name="d" value="${esc(x.id)}"${cur.has(x.id) ? " checked" : ""}><b>${esc(x.id)}</b><span class="tt">${esc(x.title || "")}</span><span class="st">${esc(x.label)}</span></label>`)
+    .concat([...cur].filter(d => !local.some(x => x.id === d)).map(d => `<label><input type="checkbox" name="d" value="${esc(d)}" checked><b>${esc(d)}</b><span class="st">${depTask(p, d) ? esc(depTask(p, d).label) : T("не найдена", "not found")}</span></label>`));
+  const value = await dialog({
+    title: T(`Начать ${id} после…`, `Start ${id} after…`), ok: T("Сохранить", "Save"),
+    body: `<p>${T("Задача начнётся, когда все отмеченные будут смержены; задача другого проекта — ещё и опубликована.",
+      "The task starts when all the ticked ones are merged; a task of another project must also be published.")}</p>`
+      + (rows.length ? `<div class="checks">${rows.join("")}</div>` : "")
+      + `<label class="f">${T("Задача другого проекта", "A task of another project")}<input name="ext" spellcheck="false" placeholder="${T("проект/id, через запятую", "project/id, comma-separated")}"></label>`,
+    read: f => {
+      const on = new Set([...f.querySelectorAll('input[name="d"]:checked')].map(x => x.value).concat(listOf(field(f, "ext").value)));
+      const changes = [...on].filter(d => !cur.has(d)).concat([...cur].filter(d => !on.has(d)).map(d => "-" + d));
+      return changes.length ? changes : { error: T("Ничего не изменилось.", "Nothing changed.") };
+    },
+  });
+  if (value) for (const v of value) await act("after", key, id, v);
 }
 
 // Переписка любой сессии задачи — только чтение: панель не пишет в сессию и не будит её.
@@ -744,7 +960,7 @@ function openSessions(key, id) {
   const t = findTask(key, id);
   const list = (t && t.sessions) || [];
   if (!list.length) return toast(T("У задачи ещё нет сессий", "The task has no sessions yet"));
-  Object.assign(viewer, { key, id, shown: "", open: new Set(), subs: {} });
+  Object.assign(viewer, { key, id, shown: "", open: new Set(), subs: {}, back: document.activeElement });
   $("vttl").textContent = `${id}: ${t.title || ""}`;
   $("vsel").innerHTML = list.map(s => `<option value="${esc(s.id)}">${esc(sessionLabel(s))}</option>`).join("");
   viewer.sid = list[list.length - 1].id;
@@ -763,6 +979,7 @@ function closeSessions() {
   clearInterval(viewer.timer);
   $("viewer").hidden = true;
   $("vmsgs").innerHTML = "";
+  restoreFocus(viewer.back);
 }
 
 async function loadTranscript(scroll) {
@@ -840,16 +1057,23 @@ $("vmsgs").addEventListener("click", e => {
 $("vsel").addEventListener("change", e => { viewer.sid = e.target.value; viewer.shown = ""; viewer.open = new Set(); viewer.subs = {}; loadTranscript(true); });
 $("vclose").addEventListener("click", closeSessions);
 $("viewer").addEventListener("click", e => { if (e.target.id === "viewer") closeSessions(); });
-document.addEventListener("keydown", e => { if (e.key === "Escape" && !$("viewer").hidden) closeSessions(); });
+document.addEventListener("keydown", e => {
+  if ($("viewer").hidden) return;
+  if (e.key === "Escape") return closeSessions();
+  trapTab(e, $("viewer").querySelector(".box"));
+});
 
 async function amendTask(key, id) {
   const t = findTask(key, id);
   const who = t && ["new", "planning", "plan_check", "plan_review"].includes(t.state)
-    ? T("планировщик учтёт его в плане", "the planner will take it into the plan")
-    : T("исполнитель получит его сразу после текущего шага", "the worker gets it right after the current step");
-  const value = prompt(T(`Дополнить задачу ${id}: ${who}. Текст дополнения:`, `Amend task ${id}: ${who}. Amendment text:`), "");
-  if (value === null || !value.trim()) return;
-  await act("amend", key, id, value);
+    ? T("Правка уйдёт планировщику: он учтёт её в плане.", "The amendment goes to the planner: it takes it into the plan.")
+    : T("Правка уйдёт в сессию задачи: исполнитель получит её сразу после текущего шага.", "The amendment goes to the task session: the worker gets it right after the current step.");
+  const value = await dialog({
+    title: T(`Дополнить ${id}`, `Amend ${id}`), ok: T("Отправить правку", "Send the amendment"),
+    body: `<p class="hint">${who}</p><label class="f">${T("Что дополнить", "What to add")}<textarea name="text" rows="5"></textarea></label>`,
+    read: f => field(f, "text").value.trim() || { error: T("Напишите текст правки.", "Write the amendment text.") },
+  });
+  if (value) await act("amend", key, id, value);
 }
 
 // Файлы — base64 в теле действия: панель и служба на одной машине, отдельный приём файлов не нужен
@@ -869,33 +1093,44 @@ function addFiles(key, id) {
   input.addEventListener("change", async () => {
     const list = Array.from(input.files || []);
     if (!list.length) return;
-    const names = list.map(f => f.name).join(", ");
-    const note = prompt(T(`Файлы для задачи ${id}: ${names}.\nЧто с ними сделать? (можно оставить пустым)`,
-      `Files for task ${id}: ${names}.\nWhat to do with them? (may be empty)`), "");
-    if (note === null) return;
+    const got = await dialog({
+      title: T(`Файлы для ${id}`, `Files for ${id}`), ok: T("Приложить", "Attach"),
+      body: `<div class="note">${list.map(f => esc(f.name)).join("<br>")}</div>
+        <p class="hint">${T("Файлы лягут в папку задачи, а её сессия получит их пути.", "The files go to the task folder, and its session gets their paths.")}</p>
+        <label class="f">${T("Что с ними сделать (можно оставить пустым)", "What to do with them (may be empty)")}<textarea name="note" rows="3"></textarea></label>`,
+      read: f => ({ note: field(f, "note").value }),
+    });
+    if (!got) return;
     let files;
     try { files = await Promise.all(list.map(async f => ({ name: f.name, data: await fileData(f) }))); }
-    catch (e) { return toast(T("Не удалось прочитать файл: ", "Could not read a file: ") + e); }
-    await act("add_files", key, id, { files, note });
+    catch (e) { return toastErr(T("Не удалось прочитать файл: ", "Could not read a file: ") + e); }
+    await act("add_files", key, id, { files, note: got.note });
   });
   input.click();
 }
 
 async function cancelTask(key, id) {
   const t = findTask(key, id);
-  const parts = [T(`Снять задачу ${id}?`, `Cancel task ${id}?`)];
+  const parts = [];
   if (t && t.session && t.session.id) parts.push(T("Её сессии будут остановлены.", "Its sessions will be stopped."));
   if (t && t.pr) parts.push(T(`PR #${t.pr} будет закрыт, ветка останется.`, `PR #${t.pr} will be closed, the branch stays.`));
   parts.push(T("Вернуть задачу можно только поставив её заново.", "To bring the task back, give it again."));
-  if (confirm(parts.join("\n"))) await act("cancel", key, id);
+  const ok = await dialog({
+    title: T(`Снять задачу ${id}?`, `Cancel task ${id}?`), ok: T("Снять задачу", "Cancel the task"), cancel: T("Не снимать", "Keep it"), danger: true,
+    body: `${t && t.title ? `<p><b>${esc(t.title)}</b></p>` : ""}<p>${esc(parts.join(" "))}</p>`,
+  });
+  if (ok) await act("cancel", key, id);
 }
 
 async function forgetProject(key) {
   const p = project(key);
   if (!p) return;
-  if (confirm(T(`Убрать проект ${p.name} из службы?\nОчередь проекта перестанет обрабатываться, задачи и PR не трогаются. Вернуть: aiflow up в каталоге проекта.`,
-    `Remove project ${p.name} from the service?\nIts queue will no longer be processed; tasks and PRs are not touched. To bring it back: aiflow up in the project folder.`)))
-    await act("forget", key);
+  const ok = await dialog({
+    title: T(`Убрать проект ${p.name} из службы?`, `Remove project ${p.name} from the service?`), ok: T("Убрать проект", "Remove project"), danger: true,
+    body: `<p>${T("Очередь проекта перестанет обрабатываться, задачи и PR не трогаются.", "Its queue will no longer be processed; tasks and PRs are not touched.")}</p>
+      <div class="note">${T("Вернуть проект: <code>aiflow up</code> в его каталоге.", "To bring the project back: <code>aiflow up</code> in its folder.")}</div>`,
+  });
+  if (ok) await act("forget", key);
 }
 
 // Страница со старым токеном (служба перезапускалась на старой версии) — перезагрузить один раз.
@@ -1004,10 +1239,10 @@ async function act(action, key, id, value, later) {
     const t = action === "open_session" && findTask(key, id);
     if (t && t.session && t.session.id) {
       navigator.clipboard?.writeText("claude attach " + t.session.id);
-      return toast(T(`Не открылось (${e.message}). Команда скопирована: claude attach ${t.session.id}`,
+      return toastErr(T(`Не открылось (${e.message}). Команда скопирована: claude attach ${t.session.id}`,
         `Did not open (${e.message}). Command copied: claude attach ${t.session.id}`));
     }
-    toast(T("Не получилось: ", "Failed: ") + e.message);
+    toastErr(T("Не получилось: ", "Failed: ") + e.message);
   }
 }
 
@@ -1073,7 +1308,7 @@ function stepTitle(t, i) {
   if (s.minutes) parts.push(dur(s.minutes) + (s.human_minutes >= 1
     ? T(` (из них ждала вас ${dur(s.human_minutes)})`, ` (${dur(s.human_minutes)} of it waiting for you)`) : ""));
   const c = Object.entries(s.cycles || {});
-  if (c.length) parts.push(T("циклов модели: ", "model cycles: ") + c.map(([k, n]) => `${cycleRole(k)} ${n}`).join(", "));
+  if (c.length) parts.push(T("циклы модели — ", "model cycles: ") + c.map(([k, n]) => `${cycleRole(k)} ${n}`).join(", "));
   return parts.length ? `${STATIONS[i]}: ${parts.join(" · ")}` : "";
 }
 function cyclesTitle(t) {
@@ -1230,22 +1465,26 @@ function renderWaiting() {
     const qs = t.state === "plan_review" ? (t.questions || []) : [];
     // сервер не открывает сессии в терминале: «Ответить» и «Открыть сессию» — только у службы
     const answers = !SERVER && qs.length && t.session && t.session.id;
-    if (t.state === "plan_review" && !qs.length) acts.push(`<button class="primary" data-act="approve" data-project="${k}" data-id="${id}"${d}>${T("Одобрить план", "Approve plan")}</button>`);
-    if (answers) acts.push(`<button class="primary" data-act="open_session" data-project="${k}" data-id="${id}" title="${T("Откроет чат планировщика: ответьте там или напишите «реши сам»", "Opens the planner chat: answer there or write “decide yourself”")}">${T("Ответить", "Answer")}</button>`);
-    if (t.state === "needs_human") acts.push(`<button class="primary" data-act="retry" data-project="${k}" data-id="${id}"${d}>${T("Повторить", "Retry")}</button>`);
-    if (!SERVER && (t.asks_paths || (/защищ|protected|allow-path/i.test(t.needs || "") && !/classifier (denied|blocked)|auto[- ]mode classifier|permission (rule )?denied/i.test(t.needs || "")))) acts.push(`<button data-allow="${id}" data-project="${k}"${d}>${T("Разрешить пути…", "Allow paths…")}</button>`);
+    if (t.state === "plan_review" && !qs.length) acts.push(`<button type="button" class="s primary" data-act="approve" data-project="${k}" data-id="${id}"${d}>${T("Одобрить план", "Approve plan")}</button>`);
+    if (answers) acts.push(`<button type="button" class="s primary" data-act="open_session" data-project="${k}" data-id="${id}" title="${T("Откроет чат планировщика: ответьте там или напишите «реши сам»", "Opens the planner chat: answer there or write “decide yourself”")}">${T("Ответить", "Answer")}</button>`);
+    if (t.state === "needs_human") acts.push(`<button type="button" class="s primary" data-act="retry" data-project="${k}" data-id="${id}"${d}>${T("Повторить", "Retry")}</button>`);
+    if (!SERVER && (t.asks_paths || (/защищ|protected|allow-path/i.test(t.needs || "") && !/classifier (denied|blocked)|auto[- ]mode classifier|permission (rule )?denied/i.test(t.needs || "")))) acts.push(`<button type="button" class="s" data-allow="${id}" data-project="${k}"${d}>${T("Разрешить пути…", "Allow paths…")}</button>`);
     if (t.pr_url) acts.push(prButton(t));
-    for (const s of (t.serve || []).filter(s => s.alive)) acts.push(`<a href="${esc(s.url)}" target="_blank" rel="noopener noreferrer">${esc(s.name)} :${esc(s.port)}</a>`);
-    if (!SERVER && t.session && t.session.id && !answers) acts.push(`<button data-act="open_session" data-project="${k}" data-id="${id}">${T("Открыть сессию", "Open session")}</button>`);
-    acts.push(`<button class="danger" data-cancel="${id}" data-project="${k}"${d}>${T("Снять", "Cancel")}</button>`);
-    const proj = many() ? `<span class="proj">${esc(pname(p))}</span> ` : "";
+    for (const s of (t.serve || []).filter(s => s.alive)) acts.push(serveChip(s));
+    if (!SERVER && t.session && t.session.id && !answers) acts.push(`<button type="button" class="s" data-act="open_session" data-project="${k}" data-id="${id}">${T("Открыть сессию", "Open session")}</button>`);
+    acts.push(`<button type="button" class="s danger" data-cancel="${id}" data-project="${k}"${d}>${T("Снять", "Cancel")}</button>`);
     const asked = qs.length ? `<ol class="questions">${qs.map(q => `<li>${esc(q)}</li>`).join("")}</ol>` : "";
-    items.push(`<div class="wait-item ${t.state === "needs_human" ? "fail" : ""}">
-      <div><div class="what">${proj}${id} <span class="why">— ${esc(t.title)}</span></div><div class="why">${esc(t.needs)}</div>${asked}${t.action ? `<div class="todo"><b>${T("Что сделать:", "What to do:")}</b> ${esc(t.action)}</div>` : ""}${d ? `<div class="busy-note">${T("Принято, ждёт прохода очереди…", "Accepted, waiting for the queue pass…")}</div>` : ""}</div>
+    items.push(`<div class="wait-item${t.state === "needs_human" ? " fail" : ""}"><span class="wdot"></span>
+      <button type="button" class="wid" data-goto="${esc(p.key + "|" + t.id)}" title="${T("Показать задачу на доске", "Show the task on the board")}"><b>${id}</b> <span>· ${esc(pname(p))}</span></button>
+      <div class="wtext">${esc(t.needs)} <span class="impact">· ${esc(t.title)}</span>${asked}${t.action ? `<div class="todo"><b>${T("Что сделать:", "What to do:")}</b> ${esc(t.action)}</div>` : ""}${d ? `<div class="busy-note">${T("Принято, ждёт прохода очереди…", "Accepted, waiting for the queue pass…")}</div>` : ""}</div>
       <div class="acts">${acts.join("")}</div></div>`);
   }
-  $("waiting").hidden = items.length === 0;
+  $("waits").hidden = items.length === 0;
+  $("waitsttl").textContent = T(`Ждут вас — ${items.length}`, `Waiting for you — ${items.length}`);
   setHTML($("waitlist"), items.join(""));
+}
+function serveChip(s) {
+  return `<a class="chip pill serve" href="${esc(s.url)}" target="_blank" rel="noopener noreferrer" title="${T("Процесс задачи (aiflow serve)", "Task process (aiflow serve)")}">${esc(s.name)} :${esc(s.port)}</a>`;
 }
 
 // Задача закончена (снята, смержена, выполнена) / ушла в «Завершённые задачи» (ещё и отвеченный вопрос).
@@ -1258,107 +1497,197 @@ function goalTag(t) {
   if (t.goal_info) {
     const g = t.goal_info;
     const log = (g.log || []).map(x => `${T("круг", "round")} ${x.round}: ${x.summary || (x.tasks || []).join(", ")}`).join("\n");
-    return `<div class="dates goal" title="${esc(log)}">${T("цель", "goal")} · ${T("круг", "round")} ${g.round} ${T("из", "of")} ${g.max} · ${T("сделано задач", "tasks done")} ${g.finished}/${g.tasks}</div>`;
+    return `<span class="chip pill goal" data-tip="${esc(log)}">${T("цель", "goal")} · ${T("круг", "round")} ${g.round} ${T("из", "of")} ${g.max} · ${T("сделано", "done")} ${g.finished}/${g.tasks}</span>`;
   }
-  return t.goal ? `<div class="dates goal">${T("цель", "goal")} ${esc(t.goal)} · ${T("круг", "round")} ${t.goal_round || 1}</div>` : "";
+  return t.goal ? `<span class="chip pill goal">${T("цель", "goal")} ${esc(t.goal)} · ${T("круг", "round")} ${t.goal_round || 1}</span>` : "";
+}
+
+// ---------- зависимости между задачами ----------
+// depends_on: «id» — задача этого проекта, «проект/id» — другого (проект — имя папки репозитория).
+function depRef(p, d) {
+  const i = d.lastIndexOf("/");
+  if (i < 0) return { key: p.key, id: d };
+  const name = d.slice(0, i), id = d.slice(i + 1);
+  const q = last.projects.find(x => x.name === name || x.repo === name);
+  return q ? { key: q.key, id } : { key: null, id, name };
+}
+function depTask(p, d) { const r = depRef(p, d); return r.key ? findTask(r.key, r.id) : null; }
+const refOf = (key, id) => key + "|" + id;
+function taskAt(ref) { const i = ref.lastIndexOf("|"); return findTask(ref.slice(0, i), ref.slice(i + 1)); }
+// граф «ждёт» (up) и «держит» (down): строится при каждой отрисовке по всем загруженным проектам
+let depGraph = { up: new Map(), down: new Map() };
+function buildDeps() {
+  const up = new Map(), down = new Map();
+  const add = (m, a, b) => { if (!m.has(a)) m.set(a, []); m.get(a).push(b); };
+  for (const p of last.projects) for (const t of p.tasks || []) for (const d of t.depends_on || []) {
+    const r = depRef(p, d);
+    if (!r.key) continue;
+    add(up, refOf(p.key, t.id), refOf(r.key, r.id));
+    add(down, refOf(r.key, r.id), refOf(p.key, t.id));
+  }
+  depGraph = { up, down };
+}
+// подсветка: выбранная задача и всё, что с ней связано зависимостями в обе стороны
+let hl = null;
+function related(start) {
+  const seen = new Set([start]);
+  for (const dir of [depGraph.up, depGraph.down]) {
+    const stack = [start];
+    while (stack.length) for (const n of dir.get(stack.pop()) || []) if (!seen.has(n)) { seen.add(n); stack.push(n); }
+  }
+  return seen;
+}
+function depKind(t) {
+  if (!t) return "none";
+  if (t.state === "cancelled" || t.state === "needs_human") return "fail";
+  const tn = tone(t);
+  return tn === "done" ? "done" : tn === "waiting" ? "wait" : tn === "moving" && !t.hold ? "run" : "hold";
+}
+function depChips(p, t) {
+  const deps = t.depends_on || [];
+  if (!deps.length) return "";
+  const chips = deps.map(d => {
+    const r = depRef(p, d);
+    if (!r.key) return `<span class="chip pill dep-none" data-tip="${T("Проект не загружен в панели", "The project is not loaded in the panel")}">${esc(r.name)} / ${esc(r.id)}</span>`;
+    const dt = findTask(r.key, r.id), ref = refOf(r.key, r.id);
+    const label = r.key === p.key ? r.id : d;
+    const tip = dt ? `${dt.title || ""}\n${dt.label}${dt.needs ? ": " + dt.needs : ""}` : T("Задача не найдена", "The task is not found");
+    return `<button type="button" class="chip pill dep-${depKind(dt)}${hl === ref ? " on" : ""}" data-hl="${esc(ref)}" data-tip="${esc(tip)}">${esc(label)}</button>`;
+  });
+  return `<div class="deps"><span class="lbl">${T("после", "after")}</span>${chips.join("")}</div>`;
+}
+function holdsChip(p, t) {
+  const me = refOf(p.key, t.id);
+  const held = (depGraph.down.get(me) || []).map(taskAt).filter(x => x && !isEnded(x));
+  if (!held.length) return "";
+  return `<button type="button" class="chip pill holds${hl === me ? " on" : ""}" data-hl="${esc(me)}" data-tip="${esc(T("Ждут эту задачу: ", "Waiting for this task: ") + held.map(x => x.id).join(", "))}">${T(`держит ${held.length}`, `holds ${held.length}`)}</button>`;
+}
+
+// ---------- цепочка шагов ----------
+// Пройденные шаги (от трёх) сложены в один кирпич, щелчок разворачивает; больше четырёх будущих — «ещё N».
+const unfolded = new Set();
+function bricks(p, t) {
+  const stage = t.stage ?? 0, skipped = new Set(t.skipped || []), me = refOf(p.key, t.id), tn = tone(t);
+  const brick = (i, cls) => {
+    const spent = esc(stepTitle(t, i));  // время и циклы шага — по наведению, чтобы не занимать строку
+    return `<span class="brick ${cls}"${spent ? ` data-tip="${spent}"` : ""}>${esc(STATIONS[i])}</span>`;
+  };
+  const done = [], next = [];
+  for (let i = 0; i < STATIONS.length; i++) if (!skipped.has(i)) { if (i < stage) done.push(i); else if (i > stage) next.push(i); }
+  const out = [];
+  if (done.length >= 3 && !unfolded.has(me)) {
+    const tip = done.map(i => stepTitle(t, i) || STATIONS[i]).join("\n");
+    out.push(`<button type="button" class="brick fold" data-unfold="${esc(me)}" aria-expanded="false" aria-label="${T(`Пройдено шагов: ${done.length}. Развернуть`, `${done.length} steps passed. Unfold`)}" data-tip="${esc(tip)}"><b>${esc(STATIONS[done[0]])} … ${esc(STATIONS[done[done.length - 1]])}</b></button>`);
+  } else {
+    if (done.length >= 3) out.push(`<button type="button" class="brick more" data-unfold="${esc(me)}" aria-expanded="true" title="${T("Сложить пройденные шаги", "Fold the passed steps")}">${CHEV}</button>`);
+    for (let i = 0; i < stage && i < STATIONS.length; i++) {
+      out.push(skipped.has(i) ? `<span class="brick skip" data-tip="${T("Шаг пропущен", "Step skipped")}">${esc(STATIONS[i])}</span>` : brick(i, "done"));
+    }
+  }
+  if (stage < STATIONS.length) {
+    const spent = stepTitle(t, stage);
+    const tip = `${t.label}${t.needs ? ": " + t.needs : ""}${spent ? "\n" + spent : ""}`;
+    const kind = t.state === "cancelled" ? "idle" : tn;
+    const note = t.activity && !isEnded(t) ? `<span class="note">${esc(t.activity)}</span>` : "";
+    out.push(`<span class="brick cur ${kind}" data-tip="${esc(tip)}">${esc(STATIONS[stage])}${t.state === "cancelled" ? " · " + T("снята", "cancelled") : ""}${note}</span>`);
+  }
+  if (!isEnded(t)) {
+    if (next.length > 4) {
+      const rest = next.slice(1);
+      out.push(brick(next[0], "next"));
+      out.push(`<span class="brick more" data-tip="${esc(rest.map(i => STATIONS[i]).join(" → "))}">${T(`ещё ${rest.length}: ${STATIONS[rest[0]]} – ${STATIONS[rest[rest.length - 1]]}`, `${rest.length} more: ${STATIONS[rest[0]]} – ${STATIONS[rest[rest.length - 1]]}`)}</span>`);
+    } else for (const i of next) out.push(brick(i, "next"));
+  }
+  return out.join("");
 }
 
 function renderBoard(p) {
   const k = esc(p.key);
-  let html = `<div class="head left">${T("Задача", "Task")}</div>` + STATIONS.map(n => `<div class="head">${n}</div>`).join("")
-    + `<div class="head right">${T("PR, раунды, токены", "PR, rounds, tokens")}</div>`;
+  let html = "";
   // завершённые задачи (смержено, выполнено, снято) — свёрнутым списком под активными
   // вопрос с ответом ничего не ждёт: он сворачивается вместе с завершёнными, но его ещё можно дополнить
   const active = p.tasks.filter(t => !isEnded(t)).sort(taskOrder(newestCreatedFirst)), ended = p.tasks.filter(isEnded).sort(taskOrder(newestFirst));
   if (!p.tasks.length) {
-    html += `<div class="empty" style="grid-column: 1 / -1">${SERVER ? T("Задач нет. Нажмите «Дать задачу» и заполните форму.",
+    html += `<div class="empty">${SERVER ? T("Задач нет. Нажмите «Дать задачу» и заполните форму.",
       "No tasks. Press “Give a task” and fill in the form.") : T("Задач нет. Нажмите «Дать задачу» и напишите в открывшемся чате, что сделать.",
       "No tasks. Press “Give a task” and write in the chat that opens what to do.")}</div>`;
   } else if (!active.length) {
-    html += `<div class="empty" style="grid-column: 1 / -1">${T("Активных задач нет.", "No active tasks.")}</div>`;
+    html += `<div class="empty">${T("Активных задач нет.", "No active tasks.")}</div>`;
   }
+  const rel = hl ? related(hl) : null;
   const row = (t) => {
-    let html = "";
-    const tn = tone(t), id = esc(t.id);
-    const stage = t.stage ?? 0;
-    const skipped = new Set(t.skipped || []);
-    const phase = t.activity ? `<div class="phase" title="${esc(t.activity)}">${esc(t.activity)}</div>` : "";
+    const tn = tone(t), id = esc(t.id), me = refOf(p.key, t.id);
+    const look = t.state === "merged" ? "merged" : tn;
+    const live = tn === "moving" && t.session && t.session.state === "working";
+    const dot = `<span class="tdot ${look}">${live ? `<span class="halo"></span>` : ""}</span>`;
+    const idEl = !SERVER && t.session && t.session.id
+      ? `<button type="button" class="tid" data-act="open_session" data-project="${k}" data-id="${id}" title="${T(`Открыть сессию ${esc(t.session.role || "")} в терминале`, `Open the ${esc(t.session.role || "")} session in a terminal`)}">${id}</button>`
+      : `<span class="tid">${id}</span>`;
+    const word = `<span class="tword ${look}"${t.needs ? ` data-tip="${esc(t.needs)}"` : ""}>${esc(t.label)}${t.hold ? T(" · на паузе", " · paused") : ""}</span>`;
     // у задачи из очень старой версии даты создания может не быть: тогда только обновление
     const upd = t.updated_at || t.created_at;
     const dates = !upd ? ""
-      : t.created_at ? `<div class="dates" title="${T("Создана", "Created")} ${esc(fullTime(t.created_at))}; ${T("обновлена", "updated")} ${esc(fullTime(upd))}">${T("создана", "created")} ${esc(time(t.created_at))} · ${T("обновлена", "updated")} ${esc(time(upd))}</div>`
-      : `<div class="dates" title="${T("Обновлена", "Updated")} ${esc(fullTime(upd))}">${T("обновлена", "updated")} ${esc(time(upd))}</div>`;
-    const name = `<div class="id">${id}</div><div class="title" title="${esc(t.title)}">${esc(t.title)}</div>${goalTag(t)}${dates}${phase}`;
-    const head = !SERVER && t.session && t.session.id
-      ? `<button class="open" data-act="open_session" data-project="${k}" data-id="${id}" title="${T(`Открыть сессию ${esc(t.session.role || "")} в терминале`, `Open the ${esc(t.session.role || "")} session in a terminal`)}">${name}</button>`
-      : name;
-    html += `<div class="task">${head}<div class="state-label here ${tn}">${esc(t.label)}${t.hold ? T(" · на паузе", " · paused") : ""}${t.needs ? " — " + esc(t.needs) : ""}</div>${t.answer ? `<div class="why" title="${esc(t.answer)}">${esc(t.answer)}</div>` : ""}</div>`;
-    STATIONS.forEach((_, i) => {
-      // пропущенный шаг (t.skipped): задача через него не шла — рисуется бледным
-      const skip = skipped.has(i);
-      const pos = skip ? "skipped" : i < stage ? "passed" : i === stage ? "half" : "";
-      const edge = i === 0 ? "first" : i === STATIONS.length - 1 ? "last" : "";
-      const spent = esc(stepTitle(t, i));  // время и циклы шага — по наведению, чтобы не занимать строку
-      let dot = skip ? `<span class="dot skipped" data-tip="${T("Шаг пропущен", "Step skipped")}"></span>` : `<span class="dot ${i < stage ? "passed" : ""}"></span>`;
-      if (i === stage && t.state !== "cancelled") {
-        const live = t.session && t.session.state === "working" ? "live" : "";
-        dot = (live && tn === "moving" ? `<span class="halo"></span>` : "") + `<span class="dot here ${tn} ${live}" data-tip="${esc(t.label)}${t.needs ? ": " + esc(t.needs) : ""}${spent ? "&#10;" + spent : ""}"></span>`;
-      }
-      html += `<div class="cell ${edge} ${pos}"${spent ? ` data-tip="${spent}"` : ""}>${dot}</div>`;
-    });
-    const srv = (t.serve || []).filter(s => s.alive).map(s => `<a href="${esc(s.url)}" target="_blank" rel="noopener noreferrer" title="${T("Процесс задачи (aiflow serve)", "Task process (aiflow serve)")}">${esc(s.name)} :${esc(s.port)}</a>`).join(" ");
-    const pr = (t.pr ? (t.pr_url ? prButton(t) : "#" + esc(t.pr)) : "—") + (srv ? " · " + srv : "");
-    const rounds = t.rounds ? `${T("раунд", "round")} ${esc(t.rounds)}/${esc(t.max_rounds)}` : (t.review_lock ? T("на ревью", "in review") : "");
-    // Все действия задачи — в меню «⋯»: в строке их стало столько, что узкая колонка разъезжалась
-    const mi = (attrs, label, title, extra = "") => `<button type="button" role="menuitem" class="menu-item${extra}" ${attrs} title="${title}">${label}</button>`;
+      : t.created_at ? `<span class="tdates" title="${T("Создана", "Created")} ${esc(fullTime(t.created_at))}; ${T("обновлена", "updated")} ${esc(fullTime(upd))}">${T("создана", "created")} ${esc(time(t.created_at))} · ${T("обновлена", "updated")} ${esc(time(upd))}</span>`
+      : `<span class="tdates" title="${T("Обновлена", "Updated")} ${esc(fullTime(upd))}">${T("обновлена", "updated")} ${esc(time(upd))}</span>`;
+    const srv = (t.serve || []).filter(s => s.alive).map(serveChip).join("");
+    const use = t.tokens ? `<span class="tuse num"${cyclesTotal(t) ? ` data-tip="${T("Всего циклов", "Total cycles")}: ${num(cyclesTotal(t))}. ${esc(cyclesTitle(t))}"` : ""}>${tokens(t.tokens)}${T(" токенов", " tokens")}${t.cost ? " · " + money(t.cost) : ""}</span>` : "";
+    const rounds = t.rounds ? `<span class="trounds num">${T("раунд", "round")} ${esc(t.rounds)}/${esc(t.max_rounds)}</span>` : (t.review_lock ? `<span class="trounds">${T("на ревью", "in review")}</span>` : "");
+    const pr = t.pr ? (t.pr_url ? prButton(t) : `<span class="chip pr pr-draft">#${esc(t.pr)}</span>`) : "";
+    // Все действия задачи — в меню «⋯»
+    const mi = (attrs, label, title, extra = "", meta = "") => `<button type="button" role="menuitem" class="menu-item${extra}" ${attrs} title="${title}"><span>${label}</span>${meta ? `<span class="mmeta">${meta}</span>` : ""}</button>`;
     const items = [];
     const nses = SERVER ? 0 : (t.sessions || []).length;  // переписку читает только служба: журналы на её диске
-    if (nses) items.push(mi(`data-sessions="${id}" data-project="${k}"`, `${T("Сессии", "Sessions")} (${nses})`, T("Переписка сессий задачи — только чтение", "The task's session transcripts — read only")));
+    if (nses) items.push(mi(`data-sessions="${id}" data-project="${k}"`, T("Сессии", "Sessions"), T("Переписка сессий задачи — только чтение", "The task's session transcripts — read only"), "", nses));
     if (!SERVER && t.reviewer_session) items.push(mi(`data-act="open_reviewer" data-project="${k}" data-id="${id}"`, T("Ревьюер", "Reviewer"), T("Открыть сессию ревьюера opencode в терминале", "Open the opencode reviewer session in a terminal")));
     if (!isClosed(t)) {
       if (items.length) items.push(`<div class="menu-sep" role="separator"></div>`);
       if (t.asks_paths && !SERVER) items.push(mi(`data-allow="${id}" data-project="${k}"`, T("Разрешить пути…", "Allow paths…"), T("Задаче нужен защищённый путь", "The task needs a protected path") + (t.wants_paths && t.wants_paths.length ? ": " + esc(t.wants_paths.join(", ")) : "")));
       if (["new", "planning", "plan_check", "plan_review", "approved", "discussing", "needs_human"].includes(t.state)) items.push(mi(`data-after="${id}" data-project="${k}"`, T("После…", "After…"), T("Начать задачу после другой", "Start the task after another one") + (t.depends_on && t.depends_on.length ? T(". Сейчас ждёт: ", ". Now waits for: ") + esc(t.depends_on.join(", ")) : "")));
       if (!SERVER) items.push(mi(`data-files="${id}" data-project="${k}"`, T("Добавить файлы…", "Add files…"), T("Приложить файлы с этого компьютера: они лягут в папку задачи, а её сессия получит их пути", "Attach files from this computer: they go to the task folder, and its session gets their paths")));
-      items.push(mi(`data-amend="${id}" data-project="${k}"`, T("Дополнить", "Amend") + (t.amend_pending ? " (" + esc(t.amend_pending) + T(" ждёт)", " pending)") : ""), T("Добавить правку к идущей задаче", "Add a change to the running task")));
+      items.push(mi(`data-amend="${id}" data-project="${k}"`, T("Дополнить…", "Amend…"), T("Добавить правку к идущей задаче", "Add a change to the running task"), "", t.amend_pending ? esc(t.amend_pending) + T(" ждёт", " pending") : ""));
       items.push(mi(`data-act="${t.hold ? "unhold" : "hold"}" data-project="${k}" data-id="${id}"${dis(p.key, t.id)}`, t.hold ? T("Продолжить", "Resume") : T("Пауза", "Pause"), t.hold ? T("Снять задачу с паузы: очередь продолжит её с того же места", "Resume the task: the queue continues it from where it stopped") : T("Поставить задачу на паузу: очередь не запускает и не будит её сессии, идущий ход доработает", "Pause the task: the queue does not start or wake its sessions, a running turn finishes")));
       items.push(`<div class="menu-sep" role="separator"></div>`);
       items.push(mi(`data-cancel="${id}" data-project="${k}"${dis(p.key, t.id)}`, T("Снять", "Cancel"), T("Остановить сессии задачи и закрыть её PR", "Stop the task's sessions and close its PR"), " danger"));
     }
-    const mk = p.key + "|" + t.id, open = openMenu === mk;
-    const cancel = items.length ? `<div class="acts-row menu-wrap"><button type="button" class="menu-btn" data-menu="${esc(mk)}" aria-haspopup="menu" aria-expanded="${open}" title="${T("Действия задачи", "Task actions")}" aria-label="${T("Действия задачи", "Task actions")} ${id}">⋯</button>${open ? `<div class="task-menu" role="menu">${items.join("")}</div>` : ""}</div>` : "";
-    html += `<div class="meta"><div class="num">${pr}${rounds ? " " + rounds : ""}</div><div class="line2 num"${cyclesTotal(t) ? ` data-tip="${T("Всего циклов", "Total cycles")}: ${num(cyclesTotal(t))}. ${esc(cyclesTitle(t))}"` : ""}>${t.tokens ? tokens(t.tokens) + T(" токенов", " tokens") + (t.cost ? " · " + money(t.cost) : "") : "—"}</div>${cancel}</div>`;
-    return html;
+    const mk = me, open = openMenu === mk;
+    const menu = items.length ? `<div class="menu-wrap"><button type="button" class="menu-btn" data-menu="${esc(mk)}" aria-haspopup="menu" aria-expanded="${open}" title="${T("Действия задачи", "Task actions")}" aria-label="${T("Действия задачи", "Task actions")} ${id}">⋯</button>${open ? `<div class="task-menu" role="menu" aria-label="${T("Действия задачи", "Task actions")} ${id}">${items.join("")}</div>` : ""}</div>` : "";
+    const cls = rel ? (me === hl ? " focus" : rel.has(me) ? "" : " dim") : "";
+    const answer = t.answer ? `<div class="tnote" title="${esc(t.answer)}">${esc(t.answer)}</div>` : "";
+    return `<div class="trow${cls}" data-row="${esc(me)}">
+      <div class="tl1">${dot}${idEl}<span class="ttitle" title="${esc(t.title)}">${esc(t.title)}</span>${goalTag(t)}${holdsChip(p, t)}${word}${dates}
+        <div class="tright">${srv}${use}${rounds}${pr}${menu}</div></div>
+      <div class="tl2"><div class="bricks">${bricks(p, t)}</div>${depChips(p, t)}</div>${answer}</div>`;
   };
-  html += active.map(row).join("");
+  html += active.length ? `<div class="trows">${active.map(row).join("")}</div>` : "";
   let tail = "";
   if (ended.length) {
     const open = showEnded.has(p.key);
     const count = (state) => ended.filter(t => t.state === state).length;
     const parts = [["merged", T("смержено", "merged")], ["done", T("выполнено", "done")], ["answered", T("ответ дан", "answered")], ["cancelled", T("снято", "cancelled")]]
       .filter(([st]) => count(st)).map(([st, name]) => `${name} ${count(st)}`).join(", ");
-    tail = `<button class="ended-toggle" data-toggle-ended="${k}" aria-expanded="${open}"><span class="chev">▸</span> ${T("Завершённые задачи", "Finished tasks")}: ${ended.length} (${parts})</button>`
-      + (open ? `<div class="grid ended">${ended.map(row).join("")}</div>` : "");
+    tail = `<button type="button" class="ended-toggle" data-toggle-ended="${k}" aria-expanded="${open}">${CHEV} ${T("Завершённые задачи", "Finished tasks")}: ${ended.length} (${parts})</button>`
+      + (open ? `<div class="trows ended">${ended.map(row).join("")}</div>` : "");
   }
-  return `<div class="grid">${html}</div>${tail}`;
+  return html + tail;
 }
 
 // что сказать про очередь без паузы: «идёт» — только когда в ней есть незавершённые задачи
-function queueLabel(p) {
+function queueChip(p) {
   const open = (p.tasks || []).filter(t => !["merged", "done", "cancelled"].includes(t.state));
-  if (!open.length) return T("Задач в работе нет", "No tasks in progress");
+  if (!open.length) return `<span class="chip q-on q-none">${T("Задач в работе нет", "No tasks in progress")}</span>`;
   const waiting = open.filter(t => t.needs).length;
-  return waiting === open.length ? T("Очередь ждёт вас", "The queue is waiting for you") : T("Очередь идёт", "Queue running");
+  return waiting === open.length ? `<span class="chip q-paused">${T("Очередь ждёт вас", "The queue is waiting for you")}</span>`
+    : `<span class="chip q-on">${T("Очередь идёт", "Queue running")}</span>`;
 }
 
 function renderProject(p) {
   const k = esc(p.key);
-  const forget = last.service && !SERVER ? `<button class="link" data-forget="${k}" title="${T("Убрать проект из службы", "Remove the project from the service")}">${T("Убрать", "Remove")}</button>` : "";
+  const forget = last.service && !SERVER ? `<button type="button" class="danger" data-forget="${k}" title="${T("Убрать проект из службы", "Remove the project from the service")}">${T("Убрать", "Remove")}</button>` : "";
   if (p.error) {
-    return `<section class="project"><div class="phead"><div><h2>${esc(p.name)}</h2><div class="sub offline">${esc(p.error)}</div>
-      <div class="sub path">${esc(p.root)}</div></div><div class="queue">${forget}</div></div></section>`;
+    return `<section class="project"><div class="phead"><h2>${esc(p.name)}</h2><span class="alert">${WARN}${esc(p.error)}</span>
+      <span class="summary">${esc(p.root)}</span><div class="pacts">${forget}</div></div></section>`;
   }
-  const mon = p.monitor_pid ? "" : `, <span class="offline">${T("очередь не обрабатывается — выполните aiflow up", "the queue is not being processed — run aiflow up")}</span>`;
+  const mon = p.monitor_pid ? "" : `<span class="alert">${WARN}${T("Очередь не обрабатывается — выполните aiflow up", "The queue is not being processed — run aiflow up")}</span>`;
   const pz = p.paused;
   const reason = pz ? (pz.reasons || [pz.reason]).map(reasonName).join(", ") : "";
   // kept — причины паузы, которые кнопка не снимает (нет базовой ветки): они уходят сами
@@ -1371,33 +1700,34 @@ function renderProject(p) {
   const redUrl = hold && (/^https?:\/\//.test(hold.url || "") ? hold.url
     : /^https?:\/\//.test(p.repo_url || "") ? `${p.repo_url}/actions?query=${encodeURIComponent("branch:" + p.base)}` : "");
   // rerun — упавшие задания уже перезапущены: ветка не «красная», а ждёт итога перезапуска
-  const holdState = hold ? `<span class="state paused" title="${esc(hold.lifts)}">${T("Ревью и мерж ждут: ", "Review and merge wait: ")}${
+  const holdState = hold ? `<span class="chip q-paused" title="${esc(hold.lifts)}">${T("Ревью и мерж ждут: ", "Review and merge wait: ")}${
     hold.rerun ? T(`перезапуск сборки ${esc(p.base)}`, `rerun of the ${esc(p.base)} build`) : T(`ветка ${esc(p.base)} красная`, `${esc(p.base)} is red`)}${
     redUrl ? ` · <a href="${esc(redUrl)}" target="_blank" rel="noopener noreferrer">${hold.rerun ? T("сборка", "build") : T("упавшая сборка", "failed build")}</a>` : ""}</span>` : "";
-  const qstate = pz ? `<span class="state paused"${kept.length ? ` title="${esc(keptHint)}"` : ""}>${T("Пауза", "Paused")}: ${esc(reason)}${pz.until ? T(", до ", ", until ") + time(pz.until) : ""}</span>`
-    : holdState || `<span class="state">${queueLabel(p)}</span>`;
-  // сервер: «Дать задачу» — форма (действие enqueue); служба — чат с координатором в терминале
-  const give = SERVER ? `<button class="primary" data-newtask="${k}">${T("Дать задачу", "Give a task")}</button> `
-    : `<button class="primary" data-act="open_orchestrator" data-project="${k}" title="${T("Открыть чат с координатором проекта: просто напишите там, что сделать", "Open the chat with the project coordinator: just write there what to do")}">${T("Дать задачу", "Give a task")}</button> `;
+  const qstate = pz ? `<span class="chip q-paused"${kept.length ? ` title="${esc(keptHint)}"` : ""}>${T("Очередь на паузе", "Queue paused")}: ${esc(reason)}${pz.until ? T(", до ", ", until ") + time(pz.until) : ""}</span>`
+    : holdState || queueChip(p);
+  // сервер: «Дать задачу» — окно с формой (действие enqueue); служба — чат с координатором в терминале
+  const give = SERVER ? `<button type="button" class="primary" data-newtask="${k}">${T("Дать задачу", "Give a task")}</button>`
+    : `<button type="button" class="primary" data-act="open_orchestrator" data-project="${k}" title="${T("Открыть чат с координатором проекта: просто напишите там, что сделать", "Open the chat with the project coordinator: just write there what to do")}">${T("Дать задачу", "Give a task")}</button>`;
   const resumeLabel = T("Продолжить очередь", "Resume queue");
   const qbtn = give + (stuck
-    ? `<button disabled title="${esc(T("Кнопка эту паузу не снимает: ", "The button does not lift this pause: ") + keptHint)}">${resumeLabel}</button>`
-    : `<button data-act="${pz ? "resume" : "pause"}" data-project="${k}"${dis(p.key, null)}>${pz ? resumeLabel : T("Поставить на паузу", "Pause queue")}</button>`);
-  const pauseNote = (kept.length ? `<div class="sub pausenote">${T("Очередь стоит", "The queue is stopped")}: ${esc(keptHint)}.${stuck ? T(" Кнопка «Продолжить очередь» эту паузу не снимает.", " The “Resume queue” button does not lift this pause.") : ""}</div>` : "")
-    + (p.tick_error ? `<div class="sub tickerr">${esc(p.tick_error.text)}${Number(p.tick_error.count) > 1 ? T(` — ${p.tick_error.count} раз подряд с ${time(p.tick_error.since)}`, ` — ${p.tick_error.count} times in a row since ${time(p.tick_error.since)}`) : ""}.${T(" Служба повторяет проход сама; надпись исчезнет, когда он пройдёт.", " The service retries the pass itself; this line goes away when it passes.")}</div>` : "")
-    + (hold ? `<div class="sub pausenote">${hold.title ? esc(hold.title[0].toUpperCase() + hold.title.slice(1)) : hold.rerun ? T(`Сборка ветки ${esc(p.base)} перезапущена`, `The ${esc(p.base)} build was rerun`) : T(`Ветка ${esc(p.base)} красная`, `${esc(p.base)} is red`)}${T(": задачи планируются и пишутся как обычно, ", ": tasks are planned and written as usual, ")}${esc(hold.lifts)}.</div>` : "");
+    ? `<button type="button" disabled title="${esc(T("Кнопка эту паузу не снимает: ", "The button does not lift this pause: ") + keptHint)}">${resumeLabel}</button>`
+    : `<button type="button" data-act="${pz ? "resume" : "pause"}" data-project="${k}"${dis(p.key, null)}>${pz ? resumeLabel : T("Пауза очереди", "Pause queue")}</button>`);
+  const alerts = mon + (kept.length ? `<span class="alert warn">${WARN}${T("Очередь стоит", "The queue is stopped")}: ${esc(keptHint)}.${stuck ? T(" Кнопка «Продолжить очередь» эту паузу не снимает.", " The “Resume queue” button does not lift this pause.") : ""}</span>` : "")
+    + (p.tick_error ? `<span class="alert">${WARN}${esc(p.tick_error.text)}${Number(p.tick_error.count) > 1 ? T(` — ${p.tick_error.count} раз подряд с ${time(p.tick_error.since)}`, ` — ${p.tick_error.count} times in a row since ${time(p.tick_error.since)}`) : ""}.${T(" Служба повторяет проход сама; надпись исчезнет, когда он пройдёт.", " The service retries the pass itself; this line goes away when it passes.")}</span>` : "")
+    + (hold ? `<span class="alert warn">${WARN}${hold.title ? esc(hold.title[0].toUpperCase() + hold.title.slice(1)) : hold.rerun ? T(`Сборка ветки ${esc(p.base)} перезапущена`, `The ${esc(p.base)} build was rerun`) : T(`Ветка ${esc(p.base)} красная`, `${esc(p.base)} is red`)}${T(": задачи планируются и пишутся как обычно, ", ": tasks are planned and written as usual, ")}${esc(hold.lifts)}.</span>` : "");
   const open = !projClosed.has(p.key);
-  const fold = `<button class="pfold" data-toggle-project="${k}" aria-expanded="${open}" title="${open ? T("Свернуть проект", "Collapse the project") : T("Развернуть проект", "Expand the project")}"><span class="chev">▸</span></button>`;
+  const fold = `<button type="button" class="icon-btn pfold" data-toggle-project="${k}" aria-expanded="${open}" title="${open ? T("Свернуть проект", "Collapse the project") : T("Развернуть проект", "Expand the project")}" aria-label="${open ? T("Свернуть проект", "Collapse the project") : T("Развернуть проект", "Expand the project")} ${esc(p.name)}">${CHEV}</button>`;
   // свёрнутый проект: вместо доски — сколько задач идёт и сколько ждёт вас
   const live = (p.tasks || []).filter(t => !isEnded(t));  // как доска: «Завершённые задачи» сюда не входят
   const waits = live.filter(t => t.needs).length;
-  const folded = open ? "" : `, ${T("задач в работе", pl(live.length, "task", "tasks") + " in progress")}: ${live.length}${waits ? T(`, ждут вас: <b>${waits}</b>`, `, <b>${waits}</b> waiting for you`) : ""}`;
+  const folded = open ? "" : `<span class="summary">${T("задач в работе", pl(live.length, "task", "tasks") + " in progress")}: ${live.length}${waits ? T(`, ждут вас: <b>${waits}</b>`, `, <b>${waits}</b> waiting for you`) : ""}</span>`;
   return `<section class="project${open ? "" : " folded"}">
     <div class="phead">
-      <div><h2>${fold}${/^https?:\/\//.test(p.repo_url || "") ? `<a href="${esc(p.repo_url)}" target="_blank" rel="noopener noreferrer" title="${T("Открыть репозиторий", "Open the repository")}">${esc(p.name)}</a>` : esc(p.name)}${SERVER ? "" : folderBtn(k)}</h2>
-        <div class="sub">${T(`база <b>${esc(p.base)}</b>, до ${esc(p.concurrency)} сессий параллельно`,
-          `base <b>${esc(p.base)}</b>, up to ${esc(p.concurrency)} ${pl(Number(p.concurrency), "session", "sessions")} in parallel`)}${mon}${folded}</div>${pauseNote}</div>
-      <div class="queue">${qstate}${qbtn}${forget}</div>
+      <h2>${fold}${/^https?:\/\//.test(p.repo_url || "") ? `<a href="${esc(p.repo_url)}" target="_blank" rel="noopener noreferrer" title="${T("Открыть репозиторий", "Open the repository")}">${esc(p.name)}</a>` : esc(p.name)}${SERVER ? "" : folderBtn(k)}</h2>
+      <span class="base">${T(`база <b>${esc(p.base)}</b> · до ${esc(p.concurrency)} сессий параллельно`,
+        `base <b>${esc(p.base)}</b> · up to ${esc(p.concurrency)} ${pl(Number(p.concurrency), "session", "sessions")} in parallel`)}</span>
+      ${qstate}${alerts}${folded}
+      <div class="pacts">${qbtn}${forget}</div>
     </div>
     ${open ? renderBoard(p) : ""}
   </section>`;
@@ -1420,11 +1750,6 @@ function renderSettingsProjects() {
   setHTML(sel, last.projects.filter(p => !p.error).map(p => `<option value="${esc(p.key)}">${esc(pname(p))}</option>`).join(""));
   if (keys.includes(cur)) sel.value = cur;
   $("rmprojrow").hidden = keys.length < 2;
-  if (SERVER) {  // проект формы новой задачи
-    const tf = $("tfproj"), was = tf.value;
-    setHTML(tf, last.projects.filter(p => !p.error).map(p => `<option value="${esc(p.key)}">${esc(pname(p))}</option>`).join(""));
-    if (keys.includes(was)) tf.value = was;
-  }
 }
 
 // Сервер: проекты — под заголовком своей ноды, в прежнем порядке внутри группы
@@ -1464,7 +1789,18 @@ let pendingState = null;
 // Открытое меню «⋯» задачи ("проект|id"): переживает фоновые перерисовки панели
 let openMenu = null;
 function setMenu(mk) { openMenu = mk; if (last) render(last); if (mk) document.querySelector(".task-menu .menu-item:not(:disabled)")?.focus(); }
-document.addEventListener("keydown", e => { if (e.key === "Escape" && openMenu) { const mk = openMenu; setMenu(null); document.querySelector(`[data-menu="${CSS.escape(mk)}"]`)?.focus(); } });
+document.addEventListener("keydown", e => {
+  if (e.key === "Escape" && openMenu) { const mk = openMenu; setMenu(null); document.querySelector(`[data-menu="${CSS.escape(mk)}"]`)?.focus(); return; }
+  if (e.key === "Escape" && hl && $("viewer").hidden) { hl = null; if (last) render(last); return; }
+  // стрелки, Home и End ходят по пунктам открытого меню
+  if (!openMenu || !["ArrowDown", "ArrowUp", "Home", "End"].includes(e.key)) return;
+  const items = [...document.querySelectorAll(".task-menu .menu-item:not(:disabled)")];
+  if (!items.length) return;
+  e.preventDefault();
+  const i = items.indexOf(document.activeElement), n = items.length;
+  const to = e.key === "Home" ? 0 : e.key === "End" ? n - 1 : e.key === "ArrowDown" ? (i + 1) % n : (i - 1 + n) % n;
+  items[to].focus();
+});
 // Подсказка у элементов с data-tip: показывается сразу при наведении. Системная (title) ждёт около секунды,
 // а по шагам доски водят курсором подряд.
 const tip = $("tip");
@@ -1488,6 +1824,8 @@ document.addEventListener("selectionchange", () => {
 function render(s) {
   last = s;
   const n = s.projects.length;
+  buildDeps();
+  if (hl && !taskAt(hl)) hl = null;
   if (SERVER) {
     const nn = new Set(s.projects.map(p => (p.node || {}).id)).size;
     $("title").textContent = "aiflow";
@@ -1505,12 +1843,28 @@ function render(s) {
   }
   renderWaiting();
   setBadge(s.projects.reduce((sum, p) => sum + (p.tasks || []).filter(t => t.needs).length, 0));
-  setHTML($("projects"), SERVER ? renderNodeGroups(s.projects) : s.projects.map(renderProject).join(""));
+  setHTML($("projects"), !n ? `<section class="project empty-card"><h2>${T("Проектов пока нет", "No projects yet")}</h2><p>${SERVER
+    ? T("Ноды ещё не прислали проекты: запустите <code>aiflow up</code> в каталоге проекта на ноде.", "The nodes have not sent any projects yet: run <code>aiflow up</code> in a project folder on a node.")
+    : T("Добавьте проект: <code>aiflow up</code> в его каталоге.", "Add a project: <code>aiflow up</code> in its folder.")}</p></section>`
+    : SERVER ? renderNodeGroups(s.projects) : s.projects.map(renderProject).join(""));
   renderUsage();
   renderStats();
   renderEvents();
   renderSettingsProjects();
   renderTabs();
+}
+
+// «Ждут вас» → строка задачи на доске: вкладка задач, проект развёрнут, задача и её связи подсвечены
+function gotoTask(ref) {
+  const i = ref.lastIndexOf("|"), key = ref.slice(0, i), t = taskAt(ref);
+  if (!t) return;
+  showTab("tasks");
+  if (projClosed.has(key)) toggleProject(key);
+  if (isEnded(t)) showEnded.add(key);
+  hl = ref;
+  if (last) render(last);
+  const row = document.querySelector(`[data-row="${CSS.escape(ref)}"]`);
+  if (row) { row.scrollIntoView({ block: "center", behavior: "smooth" }); row.querySelector(".tid")?.focus?.({ preventScroll: true }); }
 }
 
 // Ссылки наружу открывает служба, в браузере по умолчанию: панель — окно приложения Edge или Chrome, и ссылка из
@@ -1529,9 +1883,33 @@ document.addEventListener("click", (e) => {
   if (openMenu) {  // клик по пункту выполняет его, клик мимо — просто закрывает меню
     const inMenu = e.target.closest(".task-menu");
     if (inMenu && e.target.closest(".menu-item:disabled")) return;
+    // окно пункта вернёт фокус на кнопку «⋯»: сам пункт исчезнет при перерисовке
+    if (inMenu) focusBack = `[data-menu="${CSS.escape(openMenu)}"]`;
     openMenu = null; if (last) render(last);
     if (!inMenu) return;
   }
+  const hb = e.target.closest("[data-hl]");
+  if (hb) {
+    const ref = hb.dataset.hl;
+    hl = hl === ref ? null : ref;
+    if (last) render(last);
+    if (hl && hl !== hb.closest("[data-row]")?.dataset.row) document.querySelector(`[data-row="${CSS.escape(hl)}"]`)?.scrollIntoView({ block: "center", behavior: "smooth" });
+    return;
+  }
+  const uf = e.target.closest("[data-unfold]");
+  if (uf) {
+    const ref = uf.dataset.unfold;
+    unfolded.has(ref) ? unfolded.delete(ref) : unfolded.add(ref);
+    if (last) render(last);
+    return document.querySelector(`[data-unfold="${CSS.escape(ref)}"]`)?.focus();
+  }
+  const gt = e.target.closest("[data-goto]");
+  if (gt) return gotoTask(gt.dataset.goto);
+  if (e.target.closest("#waitpill")) {
+    showTab("tasks");
+    return $("waits").scrollIntoView({ block: "start", behavior: "smooth" });
+  }
+  if (e.target.closest("#offretry")) return loadStamped();
   const out = !SERVER && e.target.closest('a[target="_blank"]');
   if (out && /^https?:\/\//.test(out.href) && e.button === 0 && !(e.ctrlKey || e.shiftKey || e.metaKey || e.altKey)) {
     e.preventDefault();
@@ -1650,7 +2028,10 @@ $("rmform").addEventListener("submit", async (e) => {
   const key = $("rmproj").value;
   const value = $("rmodel").value.trim();
   const known = [...$("rmodels").options].map(o => o.value);
-  if (value && known.length && !known.includes(value) && !confirm(T(`Модели «${value}» нет в списке opencode models. Сохранить всё равно?`, `Model “${value}” is not in the opencode models list. Save anyway?`))) return;
+  if (value && known.length && !known.includes(value) && !await dialog({
+    title: T("Модели нет в списке", "The model is not in the list"), ok: T("Сохранить всё равно", "Save anyway"),
+    body: `<p>${T(`Модели «${esc(value)}» нет в списке opencode models.`, `Model “${esc(value)}” is not in the opencode models list.`)}</p>`,
+  })) return;
   const btn = $("rmsave"); btn.disabled = true;
   try {
     const d = await postAction({ action: "set_reviewer_model", project: key, value });
@@ -1663,7 +2044,7 @@ $("rmform").addEventListener("submit", async (e) => {
   finally { btn.disabled = false; }
 });
 
-function failToast(err) { if (!err.silent) toast(T("Не получилось: ", "Failed: ") + err.message); }
+function failToast(err) { if (!err.silent) toastErr(T("Не получилось: ", "Failed: ") + err.message); }
 
 $("descform").addEventListener("submit", async (e) => {
   e.preventDefault();
@@ -1702,34 +2083,31 @@ $("explorer").addEventListener("change", async () => {
   } catch (err) { failToast(err); loadSettings(false); }
 });
 
-// Сервер: новая задача формой — действие enqueue в проект ноды
-function openTaskForm(key) {
-  $("taskform").hidden = false;
-  if (key) $("tfproj").value = key;
-  $("tfstatus").textContent = "";
-  $("tftitle").focus();
-}
-$("tfclose").addEventListener("click", () => { $("taskform").hidden = true; });
-$("taskform").addEventListener("submit", async (e) => {
-  e.preventDefault();
-  const st = $("tfstatus"), key = $("tfproj").value, title = $("tftitle").value.trim(), text = $("tftext").value.trim();
-  if (!key || !title || !text) {
-    st.className = "hint err";
-    st.textContent = T("Нужны проект, название и текст задачи.", "A project, a title and the task text are needed.");
-    return;
-  }
-  const btn = $("tfsave"); btn.disabled = true;
-  st.className = "hint"; st.textContent = "";
+// Сервер: новая задача окном с формой — действие enqueue в проект ноды
+async function openTaskForm(key) {
+  const list = (last ? last.projects : []).filter(p => !p.error);
+  const p = project(key) || list[0];
+  if (!p) return;
+  const pick = list.length > 1 ? `<label class="f">${T("Проект", "Project")}<select name="proj">${list.map(q =>
+    `<option value="${esc(q.key)}"${q.key === p.key ? " selected" : ""}>${esc(pname(q))}</option>`).join("")}</select></label>` : "";
+  const got = await dialog({
+    title: T(`Новая задача в ${p.name}`, `New task in ${p.name}`), ok: T("Дать задачу", "Give the task"),
+    body: `${pick}<label class="f">${T("Название", "Title")}<input name="ttl" maxlength="200" autocomplete="off"></label>
+      <label class="f">${T("Что сделать", "What to do")}<textarea name="text" rows="6"></textarea></label>
+      <p class="hint">${T("Задача уйдёт планировщику ноды. Ctrl+Enter — отправить.", "The task goes to the node's planner. Ctrl+Enter sends it.")}</p>`,
+    read: f => {
+      const title = field(f, "ttl").value.trim(), text = field(f, "text").value.trim();
+      if (!title || !text) return { error: T("Нужны название и текст задачи.", "A title and the task text are needed.") };
+      return { key: field(f, "proj") ? field(f, "proj").value : p.key, title, text };
+    },
+  });
+  if (!got) return;
   try {
-    await postAction({ action: "enqueue", project: key, value: { title, text } });
-    $("tftitle").value = ""; $("tftext").value = "";
-    $("taskform").hidden = true;
+    await postAction({ action: "enqueue", project: got.key, value: { title: got.title, text: got.text } });
     toast(T("Задача поставлена", "Task given"));
     setTimeout(load, 600);
-  } catch (err) {
-    if (!err.silent) { st.className = "hint err"; st.textContent = T("Не получилось: ", "Failed: ") + err.message; }
-  } finally { btn.disabled = false; }
-});
+  } catch (err) { failToast(err); }
+}
 
 // ---------- сервер: ноды ----------
 const nodesView = { list: null, error: "", renaming: null };
@@ -1798,7 +2176,11 @@ async function nodeAction(what, id) {
     body = { name };
     what = "rename";
   }
-  if (what === "revoke" && !confirm(T(`Отозвать ноду ${n ? n.name || n.id : id}?`, `Revoke node ${n ? n.name || n.id : id}?`))) return;
+  if (what === "revoke" && !await dialog({
+    title: T(`Отозвать ноду ${n ? n.name || n.id : id}?`, `Revoke node ${n ? n.name || n.id : id}?`),
+    ok: T("Отозвать", "Revoke"), cancel: T("Не отзывать", "Keep it"), danger: true,
+    body: `<p>${T("Нода больше не сможет присылать состояние и получать действия.", "The node can no longer send its state or receive actions.")}</p>`,
+  })) return;
   try {
     await api("POST", `/api/nodes/${encodeURIComponent(id)}/${what}`, body);
   } catch (e) { return failToast(e); }
@@ -1948,6 +2330,8 @@ function renderTabs() {
   $("tabwait").hidden = !waiting;
   $("tabwait").textContent = waiting;
   $("tabwait").title = T(`Ждут вас: ${waiting}`, `Waiting for you: ${waiting}`);
+  $("waitpill").hidden = !waiting;
+  $("waitpill").textContent = T(`Ждут вас · ${waiting}`, `Waiting for you · ${waiting}`);
   $("usage-empty").hidden = !$("usage").hidden;
   const keys = (last ? last.projects : []).map(p => p.key).join(",");
   if (keys !== daily.keys) { daily.keys = keys; fillProjects(); }
@@ -2176,9 +2560,35 @@ function niceTicks(max, integer) {
   return out.length > 1 ? out : [0, step];
 }
 
+// Нет связи: баннер над доской, данные остаются последними полученными и приглушены
+let lastOk = 0, offTimer = null;
+function showOffline(text) {
+  document.body.classList.add("is-off");
+  $("sub").classList.add("off");
+  $("sub").textContent = T("нет связи", "no connection");
+  $("offline").dataset.text = text;
+  $("offline").hidden = false;
+  tickOffline();
+  if (!offTimer) offTimer = setInterval(tickOffline, 1000);
+}
+function tickOffline() {
+  const left = Math.max(0, Math.ceil((lastLoad + (document.hidden ? 15000 : 5000) - Date.now()) / 1000));
+  $("offtext").textContent = [$("offline").dataset.text,
+    lastOk ? T(`Показаны данные на ${new Date(lastOk).toLocaleTimeString(LOC())}.`, `Showing the data as of ${new Date(lastOk).toLocaleTimeString(LOC())}.`) : "",
+    T(`Новая попытка через ${left} с.`, `Next try in ${left} s.`)].filter(Boolean).join(" ");
+}
+function hideOffline() {
+  lastOk = Date.now();
+  if (offTimer) { clearInterval(offTimer); offTimer = null; }
+  document.body.classList.remove("is-off");
+  $("sub").classList.remove("off");
+  $("offline").hidden = true;
+}
+
 async function load() {
   try {
     const s = (await api("GET", "/api/state")).data;
+    hideOffline();
     if (s.lang && s.lang !== LANG) {  // язык сменили: в этой панели, в другой вкладке или командой
       applyLang(s.lang);
       syncSort();
@@ -2197,7 +2607,7 @@ async function load() {
     const text = e.status ? e.message : SERVER ? T("Сервер aiflow не отвечает.", "The aiflow server does not respond.")
       : T("Панель не отвечает: служба остановлена (aiflow up) или порт занят.",
         "The panel does not respond: the service is stopped (aiflow up) or the port is busy.");
-    $("sub").innerHTML = `<span class="offline">${esc(text)}</span>`;
+    showOffline(text);
   }
 }
 // Кнопки системного уведомления ведут сюда: #open=<задача> открывает её сессию, #approve и #retry одобряют
