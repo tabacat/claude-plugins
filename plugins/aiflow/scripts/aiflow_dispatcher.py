@@ -85,6 +85,22 @@ def spawn_setup_process(store: "Store", t: dict, cwd: str) -> int | None:
         return None
 
 
+def spawn_after_merge_process(store: "Store", t: dict) -> int | None:
+    """Запустить `aiflow after-merge` отдельным процессом: он выполнит команды after_merge в папке проекта."""
+    log = store.runs / t["id"] / "after_merge.log"
+    try:
+        log.parent.mkdir(parents=True, exist_ok=True)
+        out = open(log, "ab")
+        flags = {"creationflags": 0x08000000 | 0x00000200} if os.name == "nt" else {"start_new_session": True}
+        proc = subprocess.Popen([sys.executable, "-X", "utf8", str(ENTRY), "after-merge", "--id", t["id"]],
+                                cwd=str(store.root), stdin=subprocess.DEVNULL, stdout=out, stderr=out,
+                                env=dict(os.environ, PYTHONUTF8="1"), **flags)
+        out.close()
+        return proc.pid
+    except OSError:
+        return None
+
+
 def open_tab_process(root: Path, t: dict, sid: str) -> None:
     """Открыть сессию задачи во вкладке терминала, как кнопка панели."""
     import aiflow_ui
@@ -133,13 +149,15 @@ DROP_TRIES = 3  # столько раз пробуем удалить рабоч
 
 class Dispatcher:
     def __init__(self, store: Store, claude=None, gh=None, spawn_review=None, spawn_plan_check=None, spawn_setup=None,
-                 spawn_drop=None, open_tab=None):
+                 spawn_drop=None, open_tab=None, spawn_after_merge=None):
         """claude, gh и запуск фоновых процессов можно подменить (тесты): по умолчанию — настоящие."""
         self.spawn_review = spawn_review or spawn_review_process
         self.spawn_plan_check = spawn_plan_check or spawn_plan_check_process
         self.spawn_setup = spawn_setup or spawn_setup_process
         self.spawn_drop = spawn_drop or spawn_drop_process
         self.open_tab = open_tab or open_tab_process
+        self.spawn_after_merge = spawn_after_merge or spawn_after_merge_process
+        self.after_merging = False  # в этом проекте уже идут команды after_merge: по одной задаче за раз
         self.dropping = False  # в этом проекте уже удаляется рабочая копия: по одной за раз
         self.store = store
         self.root = store.root
@@ -593,6 +611,42 @@ class Dispatcher:
         elif not owner_alive(setup) and age_minutes(setup.get("at")) > 1:
             setup["status"] = "lost"  # процесс исчез без итога (выключение машины): второй раз не запускаем
 
+    def run_after_merge(self, t: dict) -> bool:
+        """Команды after_merge для смерженной задачи — в фоне, по одной задаче за раз: две выкатки подряд не должны
+        идти одновременно. Итог пишет `aiflow after-merge` в .aiflow/<id>/after_merge.json; о сбое говорим один раз.
+        → изменилась ли задача."""
+        am = t.get("after_merge")
+        if not am or am.get("status"):
+            return False
+        if "at" not in am:
+            if self.after_merging:
+                return False
+            pid = self.spawn_after_merge(self.store, t)
+            am.update(pid=pid, at=iso())
+            self.after_merging = True
+            if not pid:
+                am["status"] = "failed"
+                self.after_merging = False
+                self.emit(t, "error", L(f"{t['id']}: команды после мержа не запустились",
+                                        f"{t['id']}: the after-merge commands did not start"), key="after_merge")
+            return True
+        res = read_json(self.store.runs / t["id"] / "after_merge.json", {}) or {}
+        if res.get("status") and not after(am.get("at"), res.get("at")):
+            am.update(status=res["status"], done_at=res.get("at"))
+            self.after_merging = False
+            if res["status"] != "done":
+                self.emit(t, "error", L(f"{t['id']}: команда после мержа «{res.get('command') or '?'}» не удалась "
+                                        f"(код {res.get('code')}); журнал — .aiflow/{t['id']}/after_merge.log",
+                                        f"{t['id']}: the after-merge command `{res.get('command') or '?'}` failed "
+                                        f"(exit code {res.get('code')}); log: .aiflow/{t['id']}/after_merge.log"),
+                          key="after_merge")
+            return True
+        if not owner_alive(am) and age_minutes(am.get("at")) > 1:
+            am["status"] = "lost"  # процесс исчез без итога (выключение машины): второй раз не запускаем
+            self.after_merging = False
+            return True
+        return False
+
     def drop_worktree(self, t: dict) -> bool:
         """Удалить рабочую копию законченной задачи (.claude/worktrees/<id>). Так было: 76 смерженных задач
         держали 95 ГБ — сборка и node_modules в каждой копии, а убиралась копия только вместе с сессиями через
@@ -813,7 +867,11 @@ class Dispatcher:
         self.check_runners()
         self.check_github()
         self.dropping = any((t.get("worktree_drop") or {}).get("at") for t in tasks)
+        self.after_merging = any((t.get("after_merge") or {}).get("at") and not (t.get("after_merge") or {}).get("status")
+                                 for t in tasks)
         for t in tasks:
+            if self.run_after_merge(t):
+                self.store.save_task(t)
             self.check_serves(t)  # до удаления рабочей копии: сервер держит её файлы
             if t.get("state") in TERMINAL and not t.get("worktree_dropped"):
                 try:
@@ -2353,6 +2411,8 @@ class Dispatcher:
     def finish_merged(self, t: dict) -> None:
         self.release_lock(t)
         self.set_state(t, "merged")
+        if [c for c in self.cfg.get("after_merge") or [] if str(c).strip()]:
+            t["after_merge"] = {"wanted": iso()}  # запустит run_after_merge, когда до задачи дойдёт черёд
         self.emit(t, "merged", L(f"{t['id']}: смержено в {self.cfg['base_branch']} — PR #{t['pr']}",
                                  f"{t['id']}: merged into {self.cfg['base_branch']} — PR #{t['pr']}"), key="merged")
         self.adv_merged(t)

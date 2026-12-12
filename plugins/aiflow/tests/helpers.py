@@ -197,6 +197,7 @@ class ProjectCase(unittest.TestCase):
         self.plan_checks: list[dict] = []  # запуски aiflow review-plan
         self.setups: list[dict] = []  # запуски aiflow setup-worktree
         self.drops: list[dict] = []  # запуски aiflow drop-worktree
+        self.after_merges: list[str] = []  # запуски aiflow after-merge
         self.tabs: list[dict] = []  # вкладки терминала, открытые для сессий задач
 
     def _restore_env(self):
@@ -233,10 +234,15 @@ class ProjectCase(unittest.TestCase):
         self.drops.append({"task": t["id"], "dir": path})
         return self.spawn_pid
 
+    def spawn_after_merge(self, store, t):
+        self.after_merges.append(t["id"])
+        return self.spawn_pid
+
     def tick(self) -> list[dict]:
         return aiflow.Dispatcher(self.store, self.claude, self.gh, spawn_review=self.spawn,
                                  spawn_plan_check=self.spawn_plan, spawn_setup=self.spawn_setup,
-                                 spawn_drop=self.spawn_drop, open_tab=self.open_tab).tick()
+                                 spawn_drop=self.spawn_drop, open_tab=self.open_tab,
+                                 spawn_after_merge=self.spawn_after_merge).tick()
 
     def report(self, tid: str, role: str, status: str, pr: int | None = None, **kw) -> None:
         aiflow.write_report(self.root, tid, role, status, pr, kw.get("summary", ""), kw.get("details", ""),
