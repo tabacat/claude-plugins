@@ -30,7 +30,6 @@
 - `plugins/aiflow/prompts/` — промпты планировщика; `templates/` — файлы, которые раскладывает `aiflow init`, и промпты ревьюера.
 - `plugins/aiflow/hooks/hooks.json`, `monitors/monitors.json` — регистрация хуков и мониторов плагина.
 - `plugins/aiflow/protocol/` — контракт протокола нода ↔ сервер v1: JSON Schema, примеры, вектор подписи (проверяет `tests/test_protocol.py`).
-- `.github/workflows/release.yml` — ставит тег `v<версия плагина>` на каждую новую версию в master.
 - `docs/` — документация и скриншоты для README.
 
 ## Соглашения
