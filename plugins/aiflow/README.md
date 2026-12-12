@@ -640,7 +640,7 @@ several independent parts), the planner says so in the plan and proposes parts. 
 with the same id, branch and PR; the plan in it narrows to that part, and the task title changes to
 the part's title. The planner queues the other parts itself (`aiflow enqueue --split-of <id>`): into
 each it carries the decisions of the original plan that concern it, and into `depends_on` the parts
-after whose merge it starts. Each part has its own plan and PR; the design (`ui`) and the model choice
+after whose merge it starts. Each part has its own plan and PR; the design (`ui`, a link to a design artifact) and the model choice
 pass to it from the original task.
 
 Review is fail-closed: an unknown finding severity counts as blocking, a truncated diff without the

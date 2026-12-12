@@ -80,7 +80,7 @@ def task_text(store: Store, t: dict) -> str:
     if said and said not in str(t.get("text") or ""):
         parts.append(f"user_message (the user's own messages, as written):\n{said}")
     if t.get("ui"):
-        parts.append(f"ui (the design for the interface): {t['ui']}")
+        parts.append(f"ui (link to the design artifact for the interface):{t['ui']}")
     body = "\n\n".join(parts)
     if len(body) > TASK_INLINE_MAX:
         return (f"Task file: {store.task_path(t['id'])}. The task is too long for this message: read its fields "

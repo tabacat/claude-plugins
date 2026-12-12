@@ -91,7 +91,7 @@ its own part.
 4. Do not assess complexity and do not set the field `complexity`. The planner (Opus) gets every
    task first. It studies the code and decides: a plan for discussion, a delegation to the worker
    (the model depends on its assessment), or its own work. Also put "start the container" in as an ordinary task.
-5. For tasks with an interface, fill in `ui`: the link to the Claude Design artboard if the user
+5. For tasks with an interface, fill in `ui`: the link to the design artifact if the user
    gave one; if not, `"нет макета"`.
 6. Models and effort come from the project settings. If the user directly named a model for a
    task ("let fable write the plan", "worker on opus", "think at max"), put it into the task:
