@@ -310,6 +310,9 @@ shows how many tasks wait for you. The panel remembers the open tab, and the add
 (`#tasks`, `#usage`, `#stats`, `#events`, `#settings`), so a tab can be bookmarked; the arrow keys,
 Home and End move between tabs. Clicking a notification opens the “Tasks” tab.
 
+The header with the tabs stays on top while you scroll. Its “Waiting for you · N” pill shows how many
+tasks need you.
+
 The **Tasks** tab:
 
 - **Waiting for you**: tasks of all projects that need your decision. A “needs you” item has the cause
@@ -327,7 +330,16 @@ The **Tasks** tab:
     base branch.
   - The last step is “Done”. Every finished task stands on it, including an answered question and a
     task done without a PR.
-  - Steps a task skipped are drawn as a pale dashed line.
+  - Steps a task skipped are drawn as a pale dashed line. Three or more passed steps fold into one
+    brick; a click unfolds it.
+  - A task that starts after another one has an “after …” chip with that task; a task that others wait
+    for has a “holds N” chip. A click on a chip highlights the related tasks. A task with a PR shows
+    a CI chip (passed, running or failed checks).
+  - The actions of a task are in its “⋯” menu: Sessions, Reviewer, Allow paths…, After…, Add files…,
+    Amend…, Pause / Resume and Cancel. Questions that used to be browser prompts (amend, add files,
+    after, cancel, remove a project) open as panel dialogs.
+  - When the service stops answering, a banner shows the time of the last data and a “Retry now”
+    button.
   - Under the task name: when it was created and when it last changed. The same dates are in the
     “created” and “updated” columns of `aiflow status`.
   - Hover over a step of a task on the board: the tooltip says how long the task spent on that step
@@ -342,9 +354,9 @@ The **Tasks** tab:
     many checks passed; the opencode reviewer is working (what it reads or runs, which step, how many
     tokens, how many CI checks passed meanwhile); the reviewer answered and CI is still running;
     merging; the worker is fixing the code.
-  - Clicking the task name opens its session in a terminal; the “Reviewer” link opens the reviewer's
+  - Clicking the task name opens its session in a terminal; “Reviewer” in the menu opens the reviewer's
     session (`opencode -s <id>`). “Cancel” stops the task's sessions and closes the PR.
-  - “Sessions (N)” opens a read-only view of any of the task's Claude sessions: the planner, the
+  - “Sessions” (with the number of sessions) opens a read-only view of any of the task's Claude sessions: the planner, the
     worker, earlier attempts. It shows the messages and tool calls from the session's transcript (the
     last 400 messages), so you can read what the planner answered without attaching to it. The panel
     reads it through `GET /api/transcript?project=<key>&id=<task>&sid=<session>` with the page token.
@@ -441,7 +453,7 @@ aiflow after app-icons shared-lib/icon-set   # after a task of another project
 aiflow after readme-update tag-colors --remove  # remove the link
 ```
 
-The “After…” button of a task in the panel does the same, and so does the coordinator if you write
+“After…” in the “⋯” menu of a task in the panel does the same, and so does the coordinator if you write
 "after such-and-such".
 
 A task of another project counts as done when it is merged and the workflows on its merge commit have

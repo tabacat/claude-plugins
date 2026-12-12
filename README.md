@@ -10,7 +10,7 @@ task → plan (draft PR) → your approval → implementation → AI review → 
 The queue, the review order, restarts and merges are run by the `aiflow` program, not by a model.
 You do two things: approve plans and answer when a task is stuck.
 
-![aiflow panel: what waits for you and the task board by stage](docs/img/panel.png)
+![aiflow panel: the “Waiting for you” pill, what waits for you, and task rows with step chains and dependency chips](docs/img/panel.png)
 
 <sub>All screenshots show a made-up project, `shop-api`. To retake them:
 `python plugins/aiflow/tests/readme_demo.py --port 18765`, see the script's docstring.</sub>
@@ -43,9 +43,12 @@ When something needs you, a desktop notification comes with buttons (“Approve 
 
 ## The panel
 
-The **Tasks** tab (the picture above) shows what waits for you and the board of every task by
-stage, with the green PR button. The “⋯” menu of a task has its sessions, “After…”, “Amend”,
-“Pause” and “Cancel”.
+The header with the tabs stays on top; its “Waiting for you · N” pill counts the tasks that need you.
+The **Tasks** tab (the picture above) lists them first, then the board of every task: a state
+dot, the title, the state, tokens and the green PR button, and below it a chain of step bricks
+(passed steps fold into one) with “after …” and “holds N” chips that highlight related tasks.
+The “⋯” menu of a task has its sessions, “After…”, “Add files…”, “Amend…”, “Pause” and “Cancel”;
+questions open as dialogs in the panel.
 
 ![Statistics tab: cost, tokens and tasks per day](docs/img/stats.png)
 

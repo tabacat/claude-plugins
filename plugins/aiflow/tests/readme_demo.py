@@ -7,7 +7,7 @@ real ~/.aiflow and ~/.claude are never read or written) and serves the local pan
 the running service are not touched. Timestamps are relative to "now": the charts always show the last 30 days.
 
 How the README screenshots are retaken (viewport about 1800 px wide, light theme, English):
-  * http://127.0.0.1:<port>/#tasks   panel.png (open the "⋯" menu of one task first)
+  * http://127.0.0.1:<port>/#tasks   panel.png (open the "⋯" menu of `csv-export` first: it shows the "after …" chip)
   * http://127.0.0.1:<port>/#stats   stats.png (30 days)
   * "Sessions" in the "⋯" menu of `api-pagination-fix`, then open the subagent call: sessions.png
   * http://127.0.0.1:<port>/app-preview?view=tasks and ?view=usage   chat-tasks.png, chat-usage.png
@@ -136,6 +136,7 @@ def build(tmp: Path) -> Path:
     # 1. waits for the plan approval
     store.save_task(task("csv-export", "CSV export of orders", state="plan_review", pr=56, created_at=at(hours=3),
                          state_at=at(minutes=25), complexity="complex",
+                         depends_on=["api-pagination-fix"],  # the "after …" chip; api-pagination-fix gets the "holds 1" chip
                          history=[{"at": at(hours=3), "from": "new", "to": "planning"},
                                   {"at": at(minutes=25), "from": "planning", "to": "plan_review"}]))
     # 2. stuck, needs a human
