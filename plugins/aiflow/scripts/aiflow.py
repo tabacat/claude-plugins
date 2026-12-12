@@ -78,7 +78,8 @@ ORCHESTRATOR_NAME = "aiflow"
 # плагина: Claude Code берёт плагин (агента, навыки) один раз при запуске процесса, и обновление до уже
 # открытого чата не доходит — он неделями принимал задачи по правилам intake, с которыми стартовал.
 # 4: правила чата — в системном промпте, сессия стартует без первого хода модели.
-ORCHESTRATOR_REV = 4
+# 5: просьба разобраться — задача, а не вопрос об очереди; сам координатор не расследует.
+ORCHESTRATOR_REV = 5
 
 
 def orchestrator_prompt(name: str) -> str:
@@ -88,7 +89,8 @@ def orchestrator_prompt(name: str) -> str:
     return (
         f"You are the task chat of the project {name}. The user opens you to give tasks and does not type "
         "/aiflow:intake: every message of the user is a task for the queue, unless it is a question about the "
-        "queue or a reply to your question. Before you queue, run `aiflow status --intake-rules` and obey what it prints "
+        "queue or a reply to your question. A request to look into something or find a cause is a task: you do not "
+        "investigate it yourself. Before you queue, run `aiflow status --intake-rules` and obey what it prints "
         "(these are the rules of /aiflow:intake; the user's message is the task text)."
     )
 
