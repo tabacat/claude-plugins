@@ -1633,6 +1633,11 @@ function renderBoard(p) {
     const use = t.tokens ? `<span class="tuse num"${cyclesTotal(t) ? ` data-tip="${T("Всего циклов", "Total cycles")}: ${num(cyclesTotal(t))}. ${esc(cyclesTitle(t))}"` : ""}>${tokens(t.tokens)}${T(" токенов", " tokens")}${t.cost ? " · " + money(t.cost) : ""}</span>` : "";
     const rounds = t.rounds ? `<span class="trounds num">${T("раунд", "round")} ${esc(t.rounds)}/${esc(t.max_rounds)}</span>` : (t.review_lock ? `<span class="trounds">${T("на ревью", "in review")}</span>` : "");
     const pr = t.pr ? (t.pr_url ? prButton(t) : `<span class="chip pr pr-draft">#${esc(t.pr)}</span>`) : "";
+    // сводка CI последнего коммита PR (t.ci); подробности по задачам CI — отдельной задачей
+    const c = !isEnded(t) && t.ci && Number(t.ci.total) ? t.ci : null;
+    const ci = !c ? "" : `<span class="chip pill dep-${c.failed ? "fail" : c.pending ? "wait" : "done"}" data-tip="${esc(T(
+      `CI: прошло ${c.passed}, упало ${c.failed}, идёт ${c.pending} из ${c.total}`, `CI: ${c.passed} passed, ${c.failed} failed, ${c.pending} running of ${c.total}`))}">${
+      c.failed ? T(`CI: упало ${c.failed}`, `CI: ${c.failed} failed`) : c.pending ? T("CI идёт", "CI running") : T("CI прошёл", "CI passed")}</span>`;
     // Все действия задачи — в меню «⋯»
     const mi = (attrs, label, title, extra = "", meta = "") => `<button type="button" role="menuitem" class="menu-item${extra}" ${attrs} title="${title}"><span>${label}</span>${meta ? `<span class="mmeta">${meta}</span>` : ""}</button>`;
     const items = [];
@@ -1655,7 +1660,7 @@ function renderBoard(p) {
     const answer = t.answer ? `<div class="tnote" title="${esc(t.answer)}">${esc(t.answer)}</div>` : "";
     return `<div class="trow${cls}" data-row="${esc(me)}">
       <div class="tl1">${dot}${idEl}<span class="ttitle" title="${esc(t.title)}">${esc(t.title)}</span>${goalTag(t)}${holdsChip(p, t)}${word}${dates}
-        <div class="tright">${srv}${use}${rounds}${pr}${menu}</div></div>
+        <div class="tright">${srv}${use}${rounds}${ci}${pr}${menu}</div></div>
       <div class="tl2"><div class="bricks">${bricks(p, t)}</div>${depChips(p, t)}</div>${answer}</div>`;
   };
   html += active.length ? `<div class="trows">${active.map(row).join("")}</div>` : "";
