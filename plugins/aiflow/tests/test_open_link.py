@@ -103,6 +103,18 @@ class OpenLinkTests(ProjectCase):
         aiflow.wait_planner_sessions(self.root, [talk["id"]], limit=30, poll=5, sleep=sleeps.append, clock=lambda: next(clock))
         self.assertEqual(len(sleeps), 1)
 
+    def test_task_that_takes_the_last_slot_keeps_being_waited_for(self):
+        self.set_config(concurrency=1)
+        self.add("mine", launching=True)  # сессия запускается в последний свободный слот
+        sleeps: list[float] = []
+        clock = iter([0, 0, 100])
+        aiflow.wait_planner_sessions(self.root, ["mine"], limit=30, poll=5, sleep=sleeps.append, clock=lambda: next(clock))
+        self.assertEqual(len(sleeps), 1)
+        # слот занят другой задачей, своя не запускается: не ждём
+        self.add("other", state="in_progress")
+        self.add("queued")
+        self.assertEqual(aiflow.wait_planner_sessions(self.root, ["queued"], limit=30, poll=5), set())
+
     def test_wait_returns_at_once_when_the_session_exists(self):
         self.add("s")
         self.start_session("s")

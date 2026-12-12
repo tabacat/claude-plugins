@@ -641,16 +641,19 @@ def wait_planner_sessions(root: Path, ids: list[str], limit: float = ENQUEUE_WAI
         tasks = {t["id"]: t for t in store.tasks()}
         paused = store.queue().get("paused")
         # как Dispatcher.schedule: все слоты заняты — задача, которой слот нужен, на этом проходе не стартует
-        full = bool(conc) and sum(1 for t in tasks.values() if (t.get("state") in IMPLEMENTING or t.get("launching"))
-                                  and not holds_no_slot(t) and not t.get("hold")) >= conc
+        busy = {k for k, t in tasks.items() if (t.get("state") in IMPLEMENTING or t.get("launching"))
+                and not holds_no_slot(t) and not t.get("hold")}
         for i in sorted(pending):
             t = tasks.get(i)
             if t and any((t.get("sessions") or {}).get(r) for r in ("planner", "worker")):
                 started.add(i)
                 pending.discard(i)
+            elif t and t.get("launching"):
+                continue  # сессия запускается прямо сейчас (в том числе в слот, который заняла сама задача)
             elif (not t or t.get("state") in TERMINAL or t.get("hold") or paused
                   or waiting_deps(store, t, tasks)
-                  or (full and t.get("kind") not in TALK_KINDS + ("goal",) and not holds_no_slot(t))):
+                  or (conc and len(busy - {i}) >= conc and t.get("kind") not in TALK_KINDS + ("goal",)
+                      and not holds_no_slot(t))):
                 pending.discard(i)
         if not pending or clock() >= deadline:
             break
