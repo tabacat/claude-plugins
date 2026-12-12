@@ -46,7 +46,7 @@ class Task(TypedDict, total=False):
     interactive: bool                    # исполнитель работает вместе с пользователем в своей сессии (kind session — всегда)
     items: int                           # сколько независимых мелких пунктов в задаче
     depends_on: list[str]                # после чьего мержа стартует: "<id>" или "<проект>/<id>"
-    ui: str | None                       # дизайн для задачи с интерфейсом; переходит к частям при разбиении
+    ui: str | None                       # ссылка на design-артефакт для задачи с интерфейсом; переходит к частям при разбиении
     planner_model: str | None            # модель и effort для этой задачи вместо настроек проекта
     planner_effort: str | None
     worker_model: str | None
