@@ -632,19 +632,25 @@ def wait_planner_sessions(root: Path, ids: list[str], limit: float = ENQUEUE_WAI
     """Ждать, пока у задач появится первая сессия (планировщик записывает её при запуске). Не ждём задачу,
     которую очередь сейчас не запустит: снята, на паузе, ждёт зависимость, на удержании. Замок очереди тут
     не держим: ему нужна служба, чтобы запустить сессию. → задачи, у которых сессия есть."""
+    from aiflow_core import holds_no_slot
     store = Store(root)
     pending, started = set(ids), set()
     deadline = clock() + limit
+    conc = int(store.config().get("concurrency") or 0)
     while pending:
         tasks = {t["id"]: t for t in store.tasks()}
         paused = store.queue().get("paused")
+        # как Dispatcher.schedule: все слоты заняты — задача, которой слот нужен, на этом проходе не стартует
+        full = bool(conc) and sum(1 for t in tasks.values() if (t.get("state") in IMPLEMENTING or t.get("launching"))
+                                  and not holds_no_slot(t) and not t.get("hold")) >= conc
         for i in sorted(pending):
             t = tasks.get(i)
             if t and any((t.get("sessions") or {}).get(r) for r in ("planner", "worker")):
                 started.add(i)
                 pending.discard(i)
             elif (not t or t.get("state") in TERMINAL or t.get("hold") or paused
-                  or waiting_deps(store, t, tasks)):
+                  or waiting_deps(store, t, tasks)
+                  or (full and t.get("kind") not in TALK_KINDS + ("goal",) and not holds_no_slot(t))):
                 pending.discard(i)
         if not pending or clock() >= deadline:
             break

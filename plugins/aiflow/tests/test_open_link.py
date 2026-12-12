@@ -89,6 +89,20 @@ class OpenLinkTests(ProjectCase):
         self.assertEqual(aiflow.wait_planner_sessions(self.root, ["h"], limit=30, poll=5), set())
         self.assertLess(time.monotonic() - t0, 2)
 
+    def test_full_queue_is_not_waited_for(self):
+        self.set_config(concurrency=1)
+        self.add("busy", state="in_progress")
+        self.add("next")
+        talk = self.add("chat", kind="discuss")
+        t0 = time.monotonic()
+        self.assertEqual(aiflow.wait_planner_sessions(self.root, ["next"], limit=30, poll=5), set())
+        self.assertLess(time.monotonic() - t0, 2)
+        # разговор слота не требует: его ждём, пока не кончится лимит
+        sleeps: list[float] = []
+        clock = iter([0, 0, 100])
+        aiflow.wait_planner_sessions(self.root, [talk["id"]], limit=30, poll=5, sleep=sleeps.append, clock=lambda: next(clock))
+        self.assertEqual(len(sleeps), 1)
+
     def test_wait_returns_at_once_when_the_session_exists(self):
         self.add("s")
         self.start_session("s")
