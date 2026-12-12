@@ -1545,11 +1545,21 @@ def cmd_setup_worktree(args, root: Path) -> int:
         print(f"{iso()} " + L(f"git не закончил выкладку файлов в {args.dir} за {SETUP_CHECKOUT_WAIT} с — запускаю как есть",
                               f"git did not finish the checkout in {args.dir} in {SETUP_CHECKOUT_WAIT} s; running anyway"),
               flush=True)
+    result.update(run_commands(cmds, args.dir))
+    result["at"] = iso()
+    write_json(store.runs / args.id / "setup.json", result)
+    print(f"{iso()} " + L("подготовка рабочей копии: ", "worktree setup: ") + result["status"], flush=True)
+    return 0 if result["status"] == "done" else 1
+
+
+def run_commands(cmds: list[str], cwd: str, env: dict | None = None) -> dict:
+    """Выполнить команды по очереди через оболочку; после сбоя следующие не идут.
+    → {} или {status: failed, command, code}."""
     for cmd in cmds:
         print(f"{iso()} $ {cmd}", flush=True)
         try:
             # через оболочку: команды пишет пользователь в настройках проекта, как написал бы в терминале
-            code = subprocess.run(cmd, shell=True, cwd=args.dir, stdin=subprocess.DEVNULL,
+            code = subprocess.run(cmd, shell=True, cwd=cwd, stdin=subprocess.DEVNULL, env=env,
                                   timeout=SETUP_COMMAND_TIMEOUT, **NO_WINDOW).returncode
         except subprocess.TimeoutExpired:
             code = -1
@@ -1557,11 +1567,24 @@ def cmd_setup_worktree(args, root: Path) -> int:
             print(f"{iso()} {e}", flush=True)
             code = -2
         if code != 0:
-            result.update(status="failed", command=cmd, code=code)
-            break
+            return {"status": "failed", "command": cmd, "code": code}
+    return {}
+
+
+def cmd_after_merge(args, root: Path) -> int:
+    """Выполнить команды after_merge в папке проекта после мержа задачи. Запускает очередь
+    (Dispatcher.run_after_merge); вывод — в .aiflow/<id>/after_merge.log, итог — в .aiflow/<id>/after_merge.json."""
+    store = Store(root)
+    cfg = store.config()
+    cmds = [str(c) for c in cfg.get("after_merge") or [] if str(c).strip()]
+    t = next((x for x in store.tasks() if x["id"] == args.id), {})
+    env = dict(os.environ, AIFLOW_TASK=args.id, AIFLOW_PR=str(t.get("pr") or ""),
+               AIFLOW_BASE=str(cfg.get("base_branch") or ""))
+    result = {"status": "done", "at": iso(), "commands": len(cmds)}
+    result.update(run_commands(cmds, str(root), env))
     result["at"] = iso()
-    write_json(store.runs / args.id / "setup.json", result)
-    print(f"{iso()} " + L("подготовка рабочей копии: ", "worktree setup: ") + result["status"], flush=True)
+    write_json(store.runs / args.id / "after_merge.json", result)
+    print(f"{iso()} " + L("команды после мержа: ", "after-merge commands: ") + result["status"], flush=True)
     return 0 if result["status"] == "done" else 1
 
 
@@ -1841,6 +1864,8 @@ def main(argv: list[str] | None = None) -> int:
     sw = sub.add_parser("setup-worktree", help=argparse.SUPPRESS)  # подготовка рабочей копии: запускает очередь
     sw.add_argument("--id", required=True)
     sw.add_argument("--dir", required=True)
+    am = sub.add_parser("after-merge", help=argparse.SUPPRESS)  # команды after_merge: запускает очередь
+    am.add_argument("--id", required=True)
     dw = sub.add_parser("drop-worktree", help=argparse.SUPPRESS)  # удаление рабочей копии законченной задачи
     dw.add_argument("--id", required=True)
     dw.add_argument("--dir", required=True)
@@ -1884,7 +1909,7 @@ def main(argv: list[str] | None = None) -> int:
         handlers = {
             "init": cmd_init, "enqueue": cmd_enqueue, "report": cmd_report, "status": cmd_status, "stats": cmd_stats,
             "tick": cmd_tick, "run": cmd_run, "pause": cmd_pause, "resume": cmd_resume, "hold": cmd_hold, "unhold": cmd_hold,
-            "retry": cmd_retry, "cancel": cmd_cancel, "allow-path": cmd_allow_path, "after": cmd_after, "model": cmd_model, "approve": cmd_approve, "amend": cmd_amend, "reply": cmd_reply, "review": cmd_review, "review-plan": cmd_review_plan, "setup-worktree": cmd_setup_worktree, "drop-worktree": cmd_drop_worktree, "serve": aiflow_serve.cmd_serve,
+            "retry": cmd_retry, "cancel": cmd_cancel, "allow-path": cmd_allow_path, "after": cmd_after, "model": cmd_model, "approve": cmd_approve, "amend": cmd_amend, "reply": cmd_reply, "review": cmd_review, "review-plan": cmd_review_plan, "setup-worktree": cmd_setup_worktree, "after-merge": cmd_after_merge, "drop-worktree": cmd_drop_worktree, "serve": aiflow_serve.cmd_serve,
             "ui": cmd_ui, "chat": cmd_chat, "stop": cmd_stop,
         }
         return handlers[args.cmd](args, root)

@@ -70,7 +70,7 @@ def task_id_for(store, title: str) -> str:
 
 # ---------------------------------------------------------------- снимок для сервера
 
-DROP_KEYS = {"root", "env", "test_command", "worktree_setup", "panel_token", "token"}
+DROP_KEYS = {"root", "env", "test_command", "worktree_setup", "after_merge", "panel_token", "token"}
 # события config, в тексте которых — значение команды тестов или подготовки рабочей копии
 SECRET_CONFIG_RE = re.compile(r"^(команда тестов|test command|подготовка рабочей копии|worktree setup)\s*:", re.I)
 

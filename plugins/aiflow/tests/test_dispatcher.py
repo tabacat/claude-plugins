@@ -4742,3 +4742,69 @@ class PanelHurry(ProjectCase):
             self.assertTrue(self.post({"action": "allow_paths", "project": key, "id": "a", "value": "docs/x.md"})["ok"])
         tick.assert_called_once()
         self.assertEqual(self.svc.take_urgent(), [key])
+
+
+class AfterMerge(ProjectCase):
+    """Команды after_merge идут после мержа задачи: в фоне, по одной задаче за раз в проекте."""
+
+    config = {"after_merge": ["deploy"]}
+
+    def merge(self, tid: str, pr: int) -> None:
+        self.to_ready(tid, pr, files=[f"{tid}.py"])
+        self.tick()
+        self.gh.prs[pr]["state"] = "MERGED"
+        self.tick()
+        self.assertEqual(self.state(tid), "merged")
+
+    def test_runs_once_after_the_merge(self):
+        self.merge("a", 1)
+        self.tick()
+        self.tick()
+        self.assertEqual(self.after_merges, ["a"])
+
+    def test_one_task_at_a_time(self):
+        self.merge("a", 1)
+        self.merge("b", 2)
+        self.tick()
+        self.assertEqual(self.after_merges, ["a"])
+        aiflow.write_json(self.root / ".aiflow" / "a" / "after_merge.json", {"status": "done", "at": aiflow.iso()})
+        self.tick()
+        self.tick()
+        self.assertEqual(self.after_merges, ["a", "b"])
+        self.assertEqual(self.task("a")["after_merge"]["status"], "done")
+
+    def test_failure_is_told_once(self):
+        self.merge("a", 1)
+        self.tick()  # запуск
+        aiflow.write_json(self.root / ".aiflow" / "a" / "after_merge.json",
+                          {"status": "failed", "at": aiflow.iso(), "command": "deploy", "code": 2})
+        events = self.tick()
+        text = " ".join(e["text"] for e in events if e["kind"] == "error")
+        self.assertIn("«deploy»", text)
+        self.assertNotIn("error", self.kinds(self.tick()))
+        self.assertEqual(self.after_merges, ["a"])
+
+    def test_no_commands_nothing_runs(self):
+        aiflow.write_json(self.root / ".aiflow" / "config.json", {"plan_check": "off"})
+        self.merge("a", 1)
+        self.tick()
+        self.assertEqual(self.after_merges, [])
+        self.assertNotIn("after_merge", self.task("a"))
+
+
+class AfterMergeCommand(unittest.TestCase):
+    def test_runs_in_the_project_with_the_task_in_env(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            out = root / "out.txt"
+            cmd = f'"{sys.executable}" -c "import os; open(r\'{out}\', \'w\').write(os.environ[\'AIFLOW_TASK\'] + os.getcwd())"'
+            aiflow.write_json(root / ".aiflow" / "config.json", {"after_merge": [cmd]})
+            args = type("A", (), {"id": "t1"})()
+            self.assertEqual(aiflow.cmd_after_merge(args, root), 0)
+            self.assertTrue(out.read_text().startswith("t1"))
+            self.assertEqual(aiflow.read_json(root / ".aiflow" / "t1" / "after_merge.json", {})["status"], "done")
+            aiflow.write_json(root / ".aiflow" / "config.json", {"after_merge": ["exit 3"]})
+            self.assertEqual(aiflow.cmd_after_merge(args, root), 1)
+            res = aiflow.read_json(root / ".aiflow" / "t1" / "after_merge.json", {})
+            self.assertEqual((res["status"], res["command"], res["code"]), ("failed", "exit 3", 3))

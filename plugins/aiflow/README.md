@@ -709,6 +709,19 @@ is in `.aiflow/<id>/setup.log`. The language server itself cannot be started in 
 Code session starts its own, and its state lives in that process's memory. Only what is on disk can be
 prepared.
 
+After the merge. aiflow runs the commands from `after_merge` in `.aiflow/config.json` in the project
+folder after each merged task, for example to install the merged result on this machine:
+
+```json
+{ "after_merge": ["python tools/release-local.py"] }
+```
+
+They run in the background, one task at a time in a project, one command after another; after a
+failure the next ones do not run, and an event in the panel reports it. The environment has
+`AIFLOW_TASK`, `AIFLOW_PR` and `AIFLOW_BASE`. The output is in `.aiflow/<id>/after_merge.log`. The
+project folder is the user's own checkout: a command that changes files there should work in a
+temporary worktree instead.
+
 Together with the plan the planner writes notes for the worker (`.aiflow/<id>/notes.md`): where things
 are in the code, signatures, working build and test commands, pitfalls. The worker reads them first and
 does not repeat the planner's search. The notes do not go into the PR.

@@ -727,6 +727,9 @@ DEFAULT_CONFIG = {
     # В свежей копии нет ни пакетов, ни node_modules: языковой сервер (LSP) там отвечает неполно или не стартует,
     # а первая сборка исполнителя начинается с восстановления. Пример: ["dotnet restore", "npm ci --prefix frontend"]
     "worktree_setup": [],
+    # Команды после мержа задачи: выполняются по очереди в папке проекта, в фоне, по одной задаче за раз в проекте.
+    # Например, выкатить смерженное на свою машину. В окружении — AIFLOW_TASK, AIFLOW_PR, AIFLOW_BASE.
+    "after_merge": [],
     "labels": {"approved": "plan-approved", "needs_human": "needs-human", "retry": "retry"},
     "protected_paths": [
         ".github/**", ".claude/**", ".opencode/**", ".aiflow/**",
