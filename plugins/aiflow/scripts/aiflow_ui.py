@@ -89,6 +89,16 @@ def _win_focus(title: str, wait: float = 0.0, exact: bool = False) -> bool:
     title: короткое имя вроде названия проекта встречается и в заголовках чужих окон).
     Служба — фоновый процесс, и Windows не даёт ему просто так забрать фокус: перед
     SetForegroundWindow нажимаем и отпускаем Alt — это снимает блокировку переднего плана."""
+    hwnd = _win_find(lambda text: (text == title) if exact else (title in text), wait)
+    if not hwnd:
+        return False
+    _win_raise(hwnd)
+    return True
+
+
+def _win_find(match, wait: float = 0.0, cls: str = "") -> int:
+    """Windows: первое видимое окно верхнего уровня, чей заголовок подходит под match(заголовок), а класс —
+    cls (пустой — любой). Ждёт его появления до wait секунд. 0 — окна нет."""
     import ctypes
     from ctypes import wintypes
     user32 = ctypes.windll.user32  # type: ignore[attr-defined]
@@ -97,11 +107,15 @@ def _win_focus(title: str, wait: float = 0.0, exact: bool = False) -> bool:
     @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
     def each(hwnd, _):
         if user32.IsWindowVisible(hwnd):
+            if cls:
+                buf = ctypes.create_unicode_buffer(256)
+                if not user32.GetClassNameW(hwnd, buf, 256) or buf.value != cls:
+                    return True
             n = user32.GetWindowTextLengthW(hwnd)
             if n:
                 buf = ctypes.create_unicode_buffer(n + 1)
                 user32.GetWindowTextW(hwnd, buf, n + 1)
-                if (buf.value == title) if exact else (title in buf.value):
+                if match(buf.value):
                     found.append(hwnd)
                     return False
         return True
@@ -112,11 +126,8 @@ def _win_focus(title: str, wait: float = 0.0, exact: bool = False) -> bool:
         user32.EnumWindows(each, 0)
         if found or time.time() >= deadline:
             break
-        time.sleep(0.25)
-    if not found:
-        return False
-    _win_raise(found[0])
-    return True
+        time.sleep(0.1)
+    return found[0] if found else 0
 
 
 def _win_raise(hwnd: int) -> None:
@@ -417,53 +428,12 @@ def _explorer_title_matches(title: str, path: Path) -> bool:
 def _raise_explorer(path: Path, wait: float = 5.0) -> None:
     """Окно Проводника с папкой — на передний план. Панель служит фоновый процесс: окно, которое открыл
     os.startfile, Windows оставляет за браузером и только мигает кнопкой на панели задач; уже открытая папка
-    тоже не выходит вперёд. Окно ищется по классу и заголовку, пока не появится (до wait секунд).
-    SetForegroundWindow срабатывает, когда поток подключён к вводу окна, которое сейчас впереди."""
+    тоже не выходит вперёд. Окно ищется по классу и заголовку, пока не появится (до wait секунд), и выходит
+    вперёд так же, как окна терминала (_win_raise)."""
     try:
-        import ctypes
-        from ctypes import wintypes
-        user32 = ctypes.WinDLL("user32")
-        kernel32 = ctypes.WinDLL("kernel32")
-        user32.GetForegroundWindow.restype = wintypes.HWND
-        user32.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.c_void_p]
-        for fn in ("IsIconic", "ShowWindow", "BringWindowToTop", "SetForegroundWindow", "GetClassNameW",
-                   "GetWindowTextW", "IsWindowVisible"):
-            getattr(user32, fn).argtypes = [wintypes.HWND] + {
-                "ShowWindow": [ctypes.c_int], "GetClassNameW": [wintypes.LPWSTR, ctypes.c_int],
-                "GetWindowTextW": [wintypes.LPWSTR, ctypes.c_int]}.get(fn, [])
-        proc = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
-        found: list = []
-
-        def visit(hwnd, _):
-            buf = ctypes.create_unicode_buffer(512)
-            if user32.IsWindowVisible(hwnd) and user32.GetClassNameW(hwnd, buf, 512) and buf.value == "CabinetWClass":
-                user32.GetWindowTextW(hwnd, buf, 512)
-                if _explorer_title_matches(buf.value, path):
-                    found.append(hwnd)
-                    return False
-            return True
-
-        cb = proc(visit)
-        deadline = time.monotonic() + wait
-        while True:
-            user32.EnumWindows(cb, 0)
-            if found or time.monotonic() > deadline:
-                break
-            time.sleep(0.1)
-        if not found:
-            return
-        hwnd = found[0]
-        if user32.IsIconic(hwnd):
-            user32.ShowWindow(hwnd, 9)  # SW_RESTORE
-        me = kernel32.GetCurrentThreadId()
-        fg = user32.GetWindowThreadProcessId(user32.GetForegroundWindow(), None)
-        attached = bool(fg and fg != me and user32.AttachThreadInput(me, fg, True))
-        try:
-            user32.BringWindowToTop(hwnd)
-            user32.SetForegroundWindow(hwnd)
-        finally:
-            if attached:
-                user32.AttachThreadInput(me, fg, False)
+        hwnd = _win_find(lambda text: _explorer_title_matches(text, path), wait, cls="CabinetWClass")
+        if hwnd:
+            _win_raise(hwnd)
     except (OSError, AttributeError, ValueError):
         return
 
