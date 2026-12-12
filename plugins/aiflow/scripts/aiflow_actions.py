@@ -357,6 +357,25 @@ class Actions:
                        **({"author": f"remote: {user}"} if user is not None else {})})
         return self._done(store)
 
+    def add_files(self, store, body, origin):
+        """Файлы с компьютера пользователя — к задаче (aiflow.attach_files). value: {files: [{name, data}], note},
+        data — содержимое в base64. Только локальная панель: файлы ложатся на диск этой машины."""
+        import base64
+        import binascii
+        tid = body.get("id")
+        if not tid:
+            return _unknown()
+        value = body.get("value") if isinstance(body.get("value"), dict) else {}
+        items = value.get("files") if isinstance(value.get("files"), list) else []
+        try:
+            files = [(str(f.get("name") or "file"), base64.b64decode(str(f.get("data") or ""), validate=True))
+                     for f in items if isinstance(f, dict)]
+        except (binascii.Error, ValueError):
+            return 400, {"error": L("файл повреждён при передаче", "a file was damaged in transfer")}
+        paths = aiflow.attach_files(store, tid, files, str(value.get("note") or "")[:20000], source="panel")
+        code, out = self._done(store)
+        return code, {**out, "files": [p.name for p in paths]}
+
     def allow_paths(self, store, body, origin):
         tid = body.get("id")
         if not tid:
@@ -476,7 +495,7 @@ class Actions:
 
 # имя → (обработчик, можно ли удалённо, что нужно). Удалённый список — протокол v1 (§4.7)
 # действия, которыми пользователь занялся задачей: её системные уведомления больше не нужны (aiflow_service.handled)
-HANDLES_TASK = {"retry", "approve", "cancel", "hold", "amend", "after", "open_session", "open_reviewer", "allow_paths"}
+HANDLES_TASK = {"retry", "approve", "cancel", "hold", "amend", "add_files", "after", "open_session", "open_reviewer", "allow_paths"}
 
 REGISTRY: dict[str, tuple] = {
     "tick": (Actions.tick, True, NONE),
@@ -504,6 +523,7 @@ REGISTRY: dict[str, tuple] = {
     "open_orchestrator": (Actions.open_orchestrator, False, INIT),
     "open_reviewer": (Actions.open_reviewer, False, INIT),
     "allow_paths": (Actions.allow_paths, False, INIT),
+    "add_files": (Actions.add_files, False, INIT),  # файлы — на диск этой машины: только локальная панель
     "set_test_command": (Actions.set_test_command, False, INIT),
 }
 

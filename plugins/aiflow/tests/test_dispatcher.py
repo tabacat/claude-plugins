@@ -4890,3 +4890,46 @@ class AfterMergeCommand(unittest.TestCase):
             self.assertEqual(aiflow.cmd_after_merge(args, root), 1)
             res = aiflow.read_json(root / ".aiflow" / "t1" / "after_merge.json", {})
             self.assertEqual((res["status"], res["command"], res["code"]), ("failed", "exit 3", 3))
+
+
+class TaskFiles(ProjectCase):
+    """Файлы, приложенные к задаче, удаляются через files_keep_days после её конца."""
+
+    def test_files_are_dropped_after_the_keep_days(self):
+        self.add("a", state="merged", state_at=ago(24 * 29 * 60))
+        aiflow.save_task_files(self.store, "a", [("shot.png", b"png")])
+        folder = self.root / ".aiflow" / "a" / "files"
+        self.tick()
+        self.assertTrue((folder / "shot.png").is_file())
+        self.patch("a", state_at=ago(24 * 31 * 60))
+        self.tick()
+        self.assertFalse(folder.exists())
+        self.assertTrue(self.task("a")["files_dropped"])
+
+    def test_running_task_keeps_its_files_and_a_task_without_files_is_marked(self):
+        self.add("a", state="planning")
+        aiflow.save_task_files(self.store, "a", [("x.txt", b"x")])
+        self.add("b", state="cancelled", state_at=ago(60))
+        self.tick()
+        self.assertTrue((self.root / ".aiflow" / "a" / "files" / "x.txt").is_file())
+        self.assertTrue(self.task("b").get("files_dropped"))
+
+    def test_attach_command_copies_the_files(self):
+        self.add("a", state="planning")
+        src = self.tmp / "report.txt"
+        src.write_text("data", encoding="utf-8")
+        out = io.StringIO()
+        # проход после команды идёт с подставными claude и gh: на CI настоящего claude в PATH нет
+        tick = lambda store, wait=60: aiflow.Dispatcher(store, self.claude, self.gh).tick()  # noqa: E731
+        with mock.patch.object(aiflow, "run_tick_now", tick), contextlib.redirect_stdout(out):
+            aiflow.cmd_attach(argparse.Namespace(id="a", files=[str(src)], note="read it"), self.root)
+        self.assertEqual((self.root / ".aiflow" / "a" / "files" / "report.txt").read_text(encoding="utf-8"), "data")
+        self.assertIn("report.txt", out.getvalue())
+        with self.assertRaisesRegex(aiflow.AiflowError, "нет файла"):
+            aiflow.cmd_attach(argparse.Namespace(id="a", files=[str(self.tmp / "nope")], note=None), self.root)
+
+    def test_size_limit(self):
+        self.add("a", state="planning")
+        with mock.patch.object(aiflow, "FILE_MAX", 3):
+            with self.assertRaisesRegex(aiflow.AiflowError, "big.bin"):
+                aiflow.save_task_files(self.store, "a", [("big.bin", b"1234")])

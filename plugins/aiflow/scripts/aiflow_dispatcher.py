@@ -611,6 +611,27 @@ class Dispatcher:
         elif not owner_alive(setup) and age_minutes(setup.get("at")) > 1:
             setup["status"] = "lost"  # процесс исчез без итога (выключение машины): второй раз не запускаем
 
+    def drop_files(self, t: dict) -> bool:
+        """Удалить файлы, приложенные к задаче (.aiflow/<id>/files), через files_keep_days после её конца.
+        Приложить файлы к законченной задаче нельзя: после удаления (или если их не было) проверять больше нечего.
+        → изменилась ли задача."""
+        if t.get("state") not in TERMINAL or t.get("files_dropped"):
+            return False
+        days = float(self.cfg.get("files_keep_days") or 0)
+        folder = self.store.runs / t["id"] / "files"
+        if not folder.is_dir():
+            t["files_dropped"] = True
+            return True
+        if days <= 0 or age_minutes(t.get("state_at")) <= days * 24 * 60:
+            return False
+        import shutil
+        shutil.rmtree(folder, ignore_errors=True)
+        if folder.exists():
+            return False  # файл занят: попробуем в следующий проход
+        t["files_dropped"] = True
+        self.store.log(t["id"], {"files_dropped": iso()})
+        return True
+
     def run_after_merge(self, t: dict) -> bool:
         """Команды after_merge для смерженной задачи — в фоне, по одной задаче за раз: две выкатки подряд не должны
         идти одновременно. Итог пишет `aiflow after-merge` в .aiflow/<id>/after_merge.json; о сбое говорим один раз.
@@ -871,7 +892,7 @@ class Dispatcher:
         self.after_merging = any((t.get("after_merge") or {}).get("at") and not (t.get("after_merge") or {}).get("status")
                                  for t in tasks)
         for t in tasks:
-            if self.run_after_merge(t):
+            if self.run_after_merge(t) | self.drop_files(t):
                 self.store.save_task(t)
             self.check_serves(t)  # до удаления рабочей копии: сервер держит её файлы
             if t.get("state") in TERMINAL and not t.get("worktree_dropped"):
