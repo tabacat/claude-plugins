@@ -736,7 +736,8 @@ def serve() -> int:
                 newer = newer_install(upgrade)
                 if newer:
                     # новая служба остановит эту, когда займёт lock: перерыва в работе нет
-                    print(f"{iso()} установлена версия {newer}: запускаю её вместо {aiflow.BUILD}", flush=True)
+                    shown = newest_install()[1].parent.parent.name  # имя папки установки: SHA или номер, а не ранг
+                    print(f"{iso()} установлена версия {shown}: запускаю её вместо {aiflow.BUILD}", flush=True)
                     spawn()
             had_panel = bool(panel.srv)
             panel.ensure()
