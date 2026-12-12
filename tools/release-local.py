@@ -88,7 +88,9 @@ def claude(*args: str) -> None:
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description="Install the current aiflow from origin/master on this machine.")
+    for stream in (sys.stdout, sys.stderr):
+        stream.reconfigure(errors="replace")  # type: ignore[union-attr]  # a cp1251 console cannot print some of claude's output
+    ap =argparse.ArgumentParser(description="Install the current aiflow from origin/master on this machine.")
     ap.add_argument("--marketplace", default="aiflow-local")
     ap.add_argument("--remote", default="origin")
     ap.add_argument("--branch", default="master")
