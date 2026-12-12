@@ -37,10 +37,8 @@ a { color: inherit; text-decoration: underline; text-underline-offset: 3px; curs
 /* ссылка на PR — зелёная кнопка, как у GitHub */
 a.pr-btn { display: inline-block; background: #1F883D; color: #fff; border: 1px solid rgba(31, 35, 40, .15); border-radius: 6px; padding: 0 8px; font-weight: 600; line-height: 20px; text-decoration: none; white-space: nowrap; }
 a.pr-btn:hover { background: #1A7F37; }
-@media (prefers-color-scheme: dark) {
-  a.pr-btn { background: #238636; border-color: rgba(240, 246, 252, .1); }
-  a.pr-btn:hover { background: #2EA043; }
-}
+:root[data-theme="dark"] a.pr-btn { background: #238636; border-color: rgba(240, 246, 252, .1); }
+:root[data-theme="dark"] a.pr-btn:hover { background: #2EA043; }
 .top { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 10px; }
 .top h1 { font-size: 15px; font-weight: 600; margin: 0; }
 .top .meta { color: var(--muted); font-size: 12.5px; display: flex; gap: 10px; align-items: center; }
