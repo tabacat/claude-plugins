@@ -4413,6 +4413,12 @@ class AppAddress(ProjectCase):
         self.assertEqual(self.actions, [("http://127.0.0.1:8765/", "open_session", "a", "p1", {})])
         self.assertEqual(self.toasts, [])
 
+    def test_open_chat_without_a_session_opens_the_panel_that_waits_for_it(self):
+        self.answer = (False, "у задачи ещё нет сессии", {})
+        self.assertEqual(self.svc.open_url("aiflow://open?id=a&project=p1"), 0)
+        self.assertEqual(self.opened, ["http://127.0.0.1:8765/#open=a&project=p1"])
+        self.assertEqual(self.toasts, [])
+
     def test_failure_is_said_with_the_reason(self):
         self.answer = (False, "у задачи есть открытые вопросы планировщика", {})
         self.assertEqual(self.svc.open_url("aiflow://approve?id=a&project=p1&k=tok"), 1)

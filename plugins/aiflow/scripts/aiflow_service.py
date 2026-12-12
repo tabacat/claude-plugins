@@ -209,13 +209,18 @@ def panel_url(data: dict | None = None) -> str:
     return f"http://127.0.0.1:{port}/"
 
 
-def task_open_url(key: str, tid: str, base: str | None = None) -> str:
-    """Ссылка, по которой панель открывает сессию задачи (#open=…, см. openFromLink в ui.html); key — ключ проекта,
-    который панель шлёт в действиях. "" — у службы нет порта панели. Токена в ссылке нет: открытие его не требует."""
+def task_open_url(key: str, tid: str, base: str | None = None, app: bool | None = None) -> str:
+    """Ссылка, по которой открывается сессия задачи; key — ключ проекта, который панель шлёт в действиях.
+    "" — у службы нет порта панели. Токена в ссылке нет: открытие его не требует.
+    app (None — посмотреть в реестре): адрес aiflow://open?… зарегистрирован в системе — сессию по клику открывает
+    служба (open_url), без браузера. Так было: ссылка http://127.0.0.1:…/#open=… из ответа координатора
+    открывалась вкладкой браузера с панелью вместо сессии. Иначе — адрес панели (#open=…, openFromLink в ui.html)."""
     from urllib.parse import urlencode
     base = panel_url() if base is None else base
     if not base:
         return ""
+    if protocol_registered() if app is None else app:
+        return f"{aiflow.APP_SCHEME}://open?" + urlencode({"id": tid, "project": key})
     return f"{base}#" + urlencode({"open": tid, "project": key})
 
 
@@ -1116,6 +1121,10 @@ def open_url(url: str) -> int:
         return 0
     extra = {"later": True} if action == "approve" else {}
     ok, error, data = panel_action(base, name, tid, q.get("project", ""), **extra)
+    if not ok and action == "open":
+        # сессии ещё нет (задача только поставлена): панель сама дождётся её и откроет (openFromLink в ui.html)
+        open_window(task_open_url(q.get("project", ""), tid, base, app=False))
+        return 0
     if not ok:
         aiflow._toast("aiflow", L(f"{tid}: не получилось — {error}", f"{tid}: failed: {error}"), link)
         return 1
