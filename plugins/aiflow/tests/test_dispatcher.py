@@ -2768,7 +2768,10 @@ class LinkedProjects(ProjectCase):
     def test_amend_retry_and_status_take_the_other_project(self):
         # так было: координатор не мог дополнить задачу соседнего проекта и просил человека вставить текст в панели
         self.lib_task("x", "planning")
-        aiflow.cmd_amend(argparse.Namespace(id="lib/x", file=None, text=["serve", "the", "fonts", "folder"]), self.root)
+        # проход после команды идёт с подставными claude и gh: на CI настоящего claude в PATH нет
+        tick = lambda store, wait=60: aiflow.Dispatcher(store, self.claude, self.gh).tick()  # noqa: E731
+        with mock.patch.object(aiflow, "run_tick_now", tick), contextlib.redirect_stdout(io.StringIO()):
+            aiflow.cmd_amend(argparse.Namespace(id="lib/x", file=None, text=["serve", "the", "fonts", "folder"]), self.root)
         self.assertIn("serve the fonts folder", json.dumps(self.other.task("x"), ensure_ascii=False))
         with self.assertRaisesRegex(aiflow.AiflowError, "не найдена"):
             aiflow.cmd_amend(argparse.Namespace(id="lib/nope", file=None, text=["x"]), self.root)
