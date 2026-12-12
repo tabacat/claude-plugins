@@ -32,8 +32,25 @@ OUTAGE_COMPONENTS = ("Actions", "Webhooks", "Pull Requests")  # их сбой �
 PLUGIN_BIN_RE = re.compile(r"[\\/]plugins[\\/]cache[\\/][^\\/]+[\\/]aiflow[\\/][^\\/]+[\\/]bin[\\/]?$", re.I)
 
 
+def dedupe_path(path: str, sep: str = os.pathsep) -> str:
+    """PATH без повторов и пустых элементов; порядок и написание первого вхождения сохраняются. Одинаковыми
+    считаются пути, что различаются только регистром (Windows) или косой чертой в конце. Так было: launcher.py
+    дописывал свой PATH к унаследованному при каждом перезапуске службы, PATH вырос до 14 тысяч символов,
+    и cmd.exe перестал находить python — команды после мержа падали."""
+    seen: set[str] = set()
+    out: list[str] = []
+    for x in (path or "").split(sep):
+        if not x.strip():
+            continue
+        key = os.path.normcase(x.strip().rstrip("\\/")) or x
+        if key not in seen:
+            seen.add(key)
+            out.append(x)
+    return sep.join(out)
+
+
 def claude_env() -> dict:
-    """Окружение для вызовов `claude`: без каталогов bin плагина aiflow в PATH.
+    """Окружение для вызовов `claude`: без каталогов bin плагина aiflow в PATH и без повторов в нём.
 
     Монитор живёт в окружении сессии, где в PATH уже стоит bin той версии плагина, что была
     при её запуске. Фоновый сервис Claude, поднятый из такого окружения, передаёт этот PATH
@@ -42,7 +59,7 @@ def claude_env() -> dict:
     env = dict(os.environ)
     key = next((k for k in env if k.upper() == "PATH"), "PATH")
     parts = env.get(key, "").split(os.pathsep)
-    env[key] = os.pathsep.join(x for x in parts if not PLUGIN_BIN_RE.search(x))
+    env[key] = dedupe_path(os.pathsep.join(x for x in parts if not PLUGIN_BIN_RE.search(x)))
     return env
 
 

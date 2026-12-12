@@ -159,3 +159,43 @@ class Launchers(unittest.TestCase):
             exec(head, ns)
             found = sorted(cache.glob("*/scripts/aiflow.py"), key=ns["ver"])
             self.assertEqual(found[-1].parent.parent.name, "aaaaaaaaaaaa")
+
+
+def joined(*parts: str) -> str:
+    return os.pathsep.join(parts)
+
+
+class PathRepeats(ProjectCase):
+    """PATH службы не растёт: так было — launcher.py дописывал свой PATH к унаследованному при каждом перезапуске,
+    PATH дорос до 333 элементов, и cmd.exe перестал находить python."""
+
+    def test_dedupe_keeps_the_first_of_each_entry_in_order(self):
+        sep = os.pathsep
+        self.assertEqual(svc.aiflow.dedupe_path(joined("/a", "/b", "", "/a", "/c", "/b", "/c")), joined("/a", "/b", "/c"))
+        self.assertEqual(svc.aiflow.dedupe_path(joined("/a/", "/a", "/b")), joined("/a/", "/b"))  # косая черта в конце
+        self.assertEqual(svc.aiflow.dedupe_path(""), "")
+        self.assertEqual(svc.aiflow.dedupe_path(sep + sep), "")
+        if os.name == "nt":
+            self.assertEqual(svc.aiflow.dedupe_path(r"C:\Tools;c:\tools\;D:\x"), r"C:\Tools;D:\x")
+
+    def test_claude_env_gives_each_entry_once(self):
+        block = joined("/opt/one", "/opt/two")
+        with unittest.mock.patch.dict(os.environ, {"PATH": joined(block, block, block)}):
+            env = svc.aiflow.claude_env()
+        self.assertEqual(next(v for k, v in env.items() if k.upper() == "PATH"), block)
+
+    def test_launcher_path_does_not_grow_on_restarts(self):
+        import ast
+        import re
+        inherited = joined("/opt/one", "/opt/two")
+        with unittest.mock.patch.dict(os.environ, {"PATH": joined(inherited, "/opt/extra", inherited)}):
+            text = svc._write_launcher().read_text(encoding="utf-8")
+        self.assertEqual(text.count("/opt/one"), 1)
+        ns: dict = {}
+        exec(text.split("found = ")[0], ns)
+        baked = ast.literal_eval(re.search(r'clean_path\((.+?) \+ os\.pathsep', text).group(1))
+        first = ns["clean_path"](baked + os.pathsep + inherited)  # что получает служба при запуске
+        # перезапуск: служба переписывает launcher.py своим PATH и запускается снова с тем же унаследованным
+        second = ns["clean_path"](svc.aiflow.dedupe_path(first) + os.pathsep + inherited)
+        self.assertEqual(first, second)
+        self.assertEqual(first, joined("/opt/one", "/opt/two", "/opt/extra"))

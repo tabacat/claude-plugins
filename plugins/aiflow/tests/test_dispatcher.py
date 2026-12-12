@@ -3856,7 +3856,7 @@ class WorktreeSetup(ProjectCase):
         timer = threading.Timer(1.5, lambda: git("checkout", "-q", "-f", "ai/a", cwd=wt))
         timer.start()
         self.addCleanup(timer.cancel)
-        py = '"' + aiflow.sys.executable + '"'
+        py = shell_python()
         aiflow.write_json(self.root / ".aiflow" / "config.json",
                           {"worktree_setup": [f'{py} -c "open(\'App.slnx\').read()"']})
         with contextlib.redirect_stdout(io.StringIO()):
@@ -3869,7 +3869,7 @@ class WorktreeSetup(ProjectCase):
         aiflow.SETUP_CHECKOUT_WAIT = 0  # здесь папка без git: ждать выкладки нечего
         wt = self.worktree("a")
         self.add("a")
-        py = '"' + aiflow.sys.executable + '"'
+        py = shell_python()
         cmds = [f'{py} -c "open(\'one.txt\', \'w\').write(\'1\')"', f'{py} -c "raise SystemExit(3)"',
                 f'{py} -c "open(\'three.txt\', \'w\').write(\'3\')"']
         aiflow.write_json(self.root / ".aiflow" / "config.json", {"worktree_setup": cmds})
@@ -4922,7 +4922,7 @@ class AfterMergeCommand(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             root = Path(d)
             out = root / "out.txt"
-            cmd = f'"{sys.executable}" -c "import os; open(r\'{out}\', \'w\').write(os.environ[\'AIFLOW_TASK\'] + os.getcwd())"'
+            cmd = f'{shell_python()} -c "import os; open(r\'{out}\', \'w\').write(os.environ[\'AIFLOW_TASK\'] + os.getcwd())"'
             aiflow.write_json(root / ".aiflow" / "config.json", {"after_merge": [cmd]})
             args = type("A", (), {"id": "t1"})()
             self.assertEqual(aiflow.cmd_after_merge(args, root), 0)
@@ -4932,6 +4932,48 @@ class AfterMergeCommand(unittest.TestCase):
             self.assertEqual(aiflow.cmd_after_merge(args, root), 1)
             res = aiflow.read_json(root / ".aiflow" / "t1" / "after_merge.json", {})
             self.assertEqual((res["status"], res["command"], res["code"]), ("failed", "exit 3", 3))
+
+
+def shell_python() -> str:
+    """Python этого прогона в тексте команды пользователя. В Windows команды идут в PowerShell: программу по пути
+    в кавычках там вызывают через &."""
+    return ("& " if os.name == "nt" else "") + '"' + sys.executable + '"'
+
+
+class RunCommands(unittest.TestCase):
+    """Команды worktree_setup и after_merge: в Windows — в PowerShell, с настоящим кодом выхода."""
+
+    def run_quiet(self, cmds, env=None) -> tuple[dict, str]:
+        import tempfile
+        out = io.StringIO()
+        with tempfile.TemporaryDirectory() as d, contextlib.redirect_stdout(out):
+            res = aiflow.run_commands(cmds, d, env)
+        return res, out.getvalue()
+
+    def test_exit_code_of_the_program_and_the_command_text_in_the_log(self):
+        cmd = f'{shell_python()} -c "raise SystemExit(3)"'
+        res, log = self.run_quiet([cmd, f'{shell_python()} -c "pass"'])
+        self.assertEqual(res, {"status": "failed", "command": cmd, "code": 3})
+        self.assertIn(f"$ {cmd}\n", log)
+        self.assertEqual(log.count(" $ "), 1)  # после сбоя следующая не идёт
+        self.assertEqual(self.run_quiet([f'{shell_python()} -c "pass"'])[0], {})
+
+    @unittest.skipUnless(os.name == "nt", "Windows: команды идут в PowerShell")
+    def test_powershell_on_windows(self):
+        self.assertIn(Path(aiflow.powershell() or "").stem.lower(), ("pwsh", "powershell"))
+        # сбой командлета без кода программы — 1, а не 0
+        res, _ = self.run_quiet(["Get-Item -LiteralPath 'Z:\\no\\such\\aiflow-file' -ErrorAction Continue"])
+        self.assertEqual(res.get("code"), 1)
+        # успешная программа после упавшей в той же строке: итог — последней
+        self.assertEqual(self.run_quiet([f'{shell_python()} -c "raise SystemExit(5)"; {shell_python()} -c "pass"'])[0], {})
+
+    @unittest.skipUnless(os.name == "nt", "Windows: cmd.exe не находил программы в длинном PATH")
+    def test_python_is_found_with_a_long_repeated_path(self):
+        # так было: PATH службы вырос до 14 тысяч символов из повторов, и `python` переставал находиться
+        env = dict(os.environ)
+        key = next(k for k in env if k.upper() == "PATH")
+        env[key] = os.pathsep.join([str(Path(sys.executable).parent)] + [env[key]] * 15)
+        self.assertEqual(self.run_quiet(['python -c "pass"'], env)[0], {})
 
 
 class TaskFiles(ProjectCase):

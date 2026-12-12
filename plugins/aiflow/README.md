@@ -704,8 +704,12 @@ worktree folder once, in the background, right after the task's first session st
 { "worktree_setup": ["dotnet restore", "npm ci --prefix frontend"] }
 ```
 
-The commands run one after another through the system shell; after a failure the next ones do not
-run. A setup failure does not stop the task: an event in the panel reports it, and the commands' output
+The commands run one after another; after a failure the next ones do not run. On Windows each command
+runs in PowerShell (`pwsh` when it is on PATH, otherwise Windows PowerShell 5.1), on other systems in
+the system shell. Write commands for PowerShell: `cmd.exe` syntax (`set X=1 && …`, `%VAR%`) does not
+work, a program by a quoted path is called with `&` (`& "C:\Tools\x.exe" --flag`), and Windows
+PowerShell 5.1 has no `&&`: use `;` or separate commands. The exit code of a command is the exit code
+of its last program; a failed cmdlet gives 1. A setup failure does not stop the task: an event in the panel reports it, and the commands' output
 is in `.aiflow/<id>/setup.log`. The language server itself cannot be started in advance: every Claude
 Code session starts its own, and its state lives in that process's memory. Only what is on disk can be
 prepared.
@@ -717,8 +721,9 @@ folder after each merged task, for example to install the merged result on this 
 { "after_merge": ["python tools/release-local.py"] }
 ```
 
-They run in the background, one task at a time in a project, one command after another; after a
-failure the next ones do not run, and an event in the panel reports it. The environment has
+They run in the background, one task at a time in a project, one command after another, in the same
+shell as `worktree_setup` (PowerShell on Windows); after a failure the next ones do not run, and an
+event in the panel reports it. The environment has
 `AIFLOW_TASK`, `AIFLOW_PR` and `AIFLOW_BASE`. The output is in `.aiflow/<id>/after_merge.log`. The
 project folder is the user's own checkout: a command that changes files there should work in a
 temporary worktree instead.
