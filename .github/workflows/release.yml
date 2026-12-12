@@ -1,0 +1,30 @@
+name: release
+
+on:
+  push:
+    branches: [master]
+
+permissions:
+  contents: write
+
+jobs:
+  tag:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tag the plugin version
+        run: |
+          # The aiflow version is the commit SHA: plugin.json has no "version", so there is nothing to tag.
+          # A green run is still needed: the failed runs of this workflow keep the base red until a newer one passes.
+          version=$(python3 -c "import json; print(json.load(open('plugins/aiflow/.claude-plugin/plugin.json', encoding='utf-8')).get('version', ''))")
+          if [ -z "${version}" ]; then
+            echo "plugin.json has no version: nothing to tag"
+            exit 0
+          fi
+          tag="v${version}"
+          if git ls-remote --exit-code --tags origin "refs/tags/${tag}" >/dev/null 2>&1; then
+            echo "Tag ${tag} already exists"
+            exit 0
+          fi
+          git tag "${tag}"
+          git push origin "refs/tags/${tag}"
