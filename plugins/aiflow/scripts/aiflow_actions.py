@@ -14,6 +14,8 @@ import threading
 from pathlib import Path
 
 import aiflow
+import aiflow_core as core
+import aiflow_tools as tools
 from aiflow import L
 
 PANEL = "panel"
@@ -490,7 +492,38 @@ class Actions:
                "description": cfg.get("description") or ""}
         if origin == PANEL:
             out["test_command"] = aiflow.test_command(cfg)
-        return 200, {**out, "models": items, "models_error": error}
+        return 200, {**out, "models": items, "models_error": error, "version": self._version(origin)}
+
+    @staticmethod
+    def _version(origin):
+        info = core.version_info()
+        can = origin == PANEL and bool(info["repo"])
+        reason = info["reason"] if origin == PANEL else L("обновление — только в локальной панели", "updating is only in the local panel")
+        return {"build": info["build"], "commit_url": info["commit_url"], "marketplace": info["marketplace"],
+                "can_update": can, "reason": "" if can else reason}
+
+    def check_update(self, store, body, origin):
+        """Есть ли в репозитории маркетплейса коммит новее установленного."""
+        info = core.version_info()
+        if not info["repo"]:
+            return 400, {"error": info["reason"]}
+        try:
+            latest = tools.latest_commit(info["repo"])
+        except aiflow.AiflowError as e:
+            return 400, {"error": str(e)}
+        build = info["build"]
+        return 200, {"latest": latest, "current": build, "update": not (latest.startswith(build) or build.startswith(latest)),
+                     "latest_url": f"https://github.com/{info['repo']}/commit/{latest}"}
+
+    def update_plugin(self, store, body, origin):
+        info = core.version_info()
+        if not info["marketplace"]:
+            return 400, {"error": info["reason"]}
+        try:
+            output = tools.update_plugin(info["marketplace"])
+        except aiflow.AiflowError as e:
+            return 400, {"error": str(e)}
+        return 200, {"ok": True, "output": output}
 
 
 # имя → (обработчик, можно ли удалённо, что нужно). Удалённый список — протокол v1 (§4.7)
@@ -525,6 +558,8 @@ REGISTRY: dict[str, tuple] = {
     "allow_paths": (Actions.allow_paths, False, INIT),
     "add_files": (Actions.add_files, False, INIT),  # файлы — на диск этой машины: только локальная панель
     "set_test_command": (Actions.set_test_command, False, INIT),
+    "check_update": (Actions.check_update, False, NONE),  # плагин этой машины: только локальная панель
+    "update_plugin": (Actions.update_plugin, False, NONE),
 }
 
 REMOTE_ACTIONS = frozenset(name for name, (_, ok, _) in REGISTRY.items() if ok)
