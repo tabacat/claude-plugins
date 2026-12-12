@@ -944,8 +944,8 @@ def open_window(url: str) -> str:
             return L("окно приложения", "an app window")
         except OSError:
             pass
-    import webbrowser
-    webbrowser.open(url)
+    import aiflow_ui
+    aiflow_ui.open_url(url)  # не webbrowser: он слушает BROWSER, а в сессии Claude Code там `true`
     return L("браузер", "the browser")
 
 

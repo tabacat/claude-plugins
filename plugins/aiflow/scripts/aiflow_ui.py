@@ -391,11 +391,20 @@ def panel_csp(nonce: str, worker: bool = True) -> str:
 def open_url(url: str) -> bool:
     """Ссылка из панели — в браузере по умолчанию. Панель открыта окном приложения Edge или Chrome, и ссылка
     из него открылась бы в том же браузере. Так было: браузер по умолчанию Firefox, а PR открывались в Edge.
-    Открываются только адреса http и https."""
+    Открываются только адреса http и https. Не через webbrowser: он слушает переменную BROWSER. Так было: службу
+    перезапустили из сессии Claude Code, где BROWSER=true, webbrowser.open запускал `true` и отвечал «открыто»,
+    а ссылки PR в панели перестали открываться совсем."""
     if urlsplit(url).scheme not in ("http", "https"):
         return False
-    import webbrowser
-    return bool(webbrowser.open(url))  # Windows: os.startfile — обработчик ссылок, выбранный в системе
+    try:
+        if sys.platform == "win32":
+            os.startfile(url)  # noqa: S606 — обработчик ссылок, выбранный в системе
+        else:
+            subprocess.Popen(["open" if sys.platform == "darwin" else "xdg-open", url],
+                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except OSError:
+        return False
+    return True
 
 
 def open_folder(path) -> bool:
