@@ -17,6 +17,11 @@ import aiflow_tools as tools
 SHA = "a" * 40
 
 
+class FakeModels:
+    def get(self, refresh: bool = False):
+        return [], None
+
+
 class VersionInfoTests(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp())
@@ -56,7 +61,7 @@ class UpdateActionsTests(ProjectCase):
     def setUp(self):
         super().setUp()
         self.key = svc.project_key(self.root)
-        self.actions = act.Actions(lambda: {self.key: self.store}, threading.Event())
+        self.actions = act.Actions(lambda: {self.key: self.store}, threading.Event(), models={self.key: FakeModels()})
         self.info = {"build": "abcdef123456", "marketplace": "acme-market", "repo": "acme/webshop",
                      "commit_url": "https://github.com/acme/webshop/commit/abcdef123456", "reason": ""}
         self.patches = {}
@@ -109,7 +114,38 @@ class UpdateActionsTests(ProjectCase):
         self.assertEqual(self.run_action(action="update_plugin"), (400, {"error": "claude: failed"}))
 
 
+class GithubUrlTests(unittest.TestCase):
+    def test_only_github_com_hosts_count(self):
+        for url in ("https://github.com/acme/webshop", "https://github.com/acme/webshop.git", "git@github.com:acme/webshop.git",
+                    "ssh://git@github.com/acme/webshop"):
+            self.assertEqual(core.github_repo_of(url), "acme/webshop", url)
+        for url in ("https://notgithub.com/acme/webshop", "https://example.org/github.com/acme/webshop", ""):
+            self.assertIsNone(core.github_repo_of(url), url)
+
+
 class ToolsTests(unittest.TestCase):
+    def fake_run(self, rc, out):
+        class P:
+            returncode, stdout, stderr = rc, out, ""
+        calls = []
+        real_run, real_need = tools.run, tools.need
+        tools.need = lambda name: name
+        tools.run = lambda cmd, **kw: calls.append(cmd) or P()
+        self.addCleanup(setattr, tools, "run", real_run)
+        self.addCleanup(setattr, tools, "need", real_need)
+        return calls
+
+    def test_latest_commit_parses_ls_remote(self):
+        calls = self.fake_run(0, f"{SHA}\tHEAD\n")
+        self.assertEqual(tools.latest_commit("acme/webshop"), SHA)
+        self.assertEqual(calls[0], ["git", "ls-remote", "https://github.com/acme/webshop.git", "HEAD"])
+
+    def test_latest_commit_failure_raises(self):
+        for rc, out in ((1, "fatal: unable to access"), (0, "")):
+            self.fake_run(rc, out)
+            with self.assertRaises(core.AiflowError):
+                tools.latest_commit("acme/webshop")
+
     def test_update_runs_both_commands_in_order_and_stops_on_failure(self):
         calls = []
 

@@ -1088,7 +1088,7 @@ def need(name: str) -> str:
     return path
 
 
-GITHUB_REPO_RE = re.compile(r"github\.com[:/]([\w.-]+)/([\w.-]+?)(?:\.git)?/?$", re.I)
+GITHUB_REPO_RE = re.compile(r"^(?:(?:https?|ssh|git)://(?:[^/@]+@)?|[\w.-]+@)?(?:www\.)?github\.com[:/]([\w.-]+)/([\w.-]+?)(?:\.git)?/?$", re.I)
 SHA_RE = re.compile(r"[0-9a-f]{7,40}")
 
 

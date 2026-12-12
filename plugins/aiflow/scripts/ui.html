@@ -490,7 +490,7 @@ button:disabled:hover { border-color: var(--rule); }
     <label data-en="aiflow version">Версия aiflow</label>
     <div class="row">
       <span id="vertext"></span>
-      <button type="button" id="verbtn" hidden data-en="Check for updates">Проверить обновление</button>
+      <button type="button" id="verbtn" hidden>Проверить обновление</button>
     </div>
     <div class="hint" id="verhint" style="white-space:pre-line"></div>
   </div>
@@ -603,6 +603,7 @@ function applyLang(value) {
     el.setAttribute(attr, T(el.getAttribute("data-ru-" + attr), el.getAttribute("data-en-" + attr)));
   }
   $("langsel").value = LANG;
+  setVerMode(verMode, verLatest);  // кнопка обновления не в data-en: её подпись зависит от режима
   // страница «служба не запущена» из кэша приложения берёт язык отсюда
   try { localStorage.setItem("aiflow.lang", LANG); } catch (e) {}
 }
@@ -1570,7 +1571,7 @@ document.addEventListener("click", (e) => {
 });
 
 // Версия плагина и обновление: только локальная панель (can_update). Состояние кнопки: check → update.
-let verMode = "check", verLatest = "";
+var verMode = "check", verLatest = "";  // var: applyLang вызывает setVerMode раньше этой строки
 function showVersion(v) {
   if (!v) return;
   const t = $("vertext"), b = $("verbtn"), h = $("verhint");
