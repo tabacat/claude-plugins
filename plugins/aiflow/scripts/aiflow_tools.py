@@ -173,6 +173,29 @@ class Claude:
         return run([self.bin, "rm", sid], cwd=self.root, timeout=60, env=self.env).returncode == 0
 
 
+def latest_commit(repo: str) -> str:
+    """Полный SHA головы репозитория на GitHub: git ls-remote, без входа в аккаунт. AiflowError — не вышло."""
+    p = run([need("git"), "ls-remote", f"https://github.com/{repo}.git", "HEAD"], timeout=60,
+            env={**os.environ, "GIT_TERMINAL_PROMPT": "0"})
+    m = re.match(r"([0-9a-f]{40})\s+HEAD", (p.stdout or "").strip())
+    if p.returncode != 0 or not m:
+        raise AiflowError((p.stderr or p.stdout or "").strip()[:300] or f"git ls-remote: exit {p.returncode}")
+    return m.group(1)
+
+
+def update_plugin(marketplace: str, plugin: str = "aiflow") -> str:
+    """Поставить свежую версию плагина: те же две команды, что в tools/release-local.py. → вывод `claude`;
+    AiflowError с выводом команды, если одна из них упала."""
+    exe = need("claude")
+    out: list[str] = []
+    for args in (["plugin", "marketplace", "update", marketplace], ["plugin", "update", f"{plugin}@{marketplace}"]):
+        p = run([exe, *args], timeout=180, env=claude_env())
+        out.append(((p.stdout or "") + (p.stderr or "")).strip())
+        if p.returncode != 0:
+            raise AiflowError("\n".join(x for x in out if x)[-1500:] or f"claude {' '.join(args)}: exit {p.returncode}")
+    return "\n".join(x for x in out if x)[-1500:]
+
+
 def attach_running(sid: str) -> bool:
     if not re.fullmatch(r"[A-Za-z0-9][\w\-]{0,100}", sid or ""):
         return False

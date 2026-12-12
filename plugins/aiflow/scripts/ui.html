@@ -436,6 +436,7 @@ button:disabled:hover { border-color: var(--rule); }
   <div class="charts" id="dcharts">
     <figure id="ch-cost"></figure>
     <figure id="ch-tokens"></figure>
+    <figure id="ch-tpt"></figure>
     <figure id="ch-tasks"></figure>
   </div>
   <details class="dtable"><summary data-en="Table by day">Таблица по дням</summary><div class="wrap" id="dtable"></div></details>
@@ -485,6 +486,14 @@ button:disabled:hover { border-color: var(--rule); }
       </select>
     </div>
     <div class="hint" data-en="For the whole service: the panel, notifications and queue events of all projects.">Для всей службы: панель, уведомления и события очереди всех проектов.</div>
+  </div>
+  <div class="setting" id="verrow">
+    <label data-en="aiflow version">Версия aiflow</label>
+    <div class="row">
+      <span id="vertext"></span>
+      <button type="button" id="verbtn" hidden>Проверить обновление</button>
+    </div>
+    <div class="hint" id="verhint" style="white-space:pre-line"></div>
   </div>
   <form class="setting" id="rmform" autocomplete="off">
     <div class="row" id="rmprojrow" hidden>
@@ -595,6 +604,7 @@ function applyLang(value) {
     el.setAttribute(attr, T(el.getAttribute("data-ru-" + attr), el.getAttribute("data-en-" + attr)));
   }
   $("langsel").value = LANG;
+  setVerMode(verMode, verLatest);  // кнопка обновления не в data-en: её подпись зависит от режима
   // страница «служба не запущена» из кэша приложения берёт язык отсюда
   try { localStorage.setItem("aiflow.lang", LANG); } catch (e) {}
 }
@@ -1317,7 +1327,7 @@ function renderBoard(p) {
     }
     const mk = p.key + "|" + t.id, open = openMenu === mk;
     const cancel = items.length ? `<div class="acts-row menu-wrap"><button type="button" class="menu-btn" data-menu="${esc(mk)}" aria-haspopup="menu" aria-expanded="${open}" title="${T("Действия задачи", "Task actions")}" aria-label="${T("Действия задачи", "Task actions")} ${id}">⋯</button>${open ? `<div class="task-menu" role="menu">${items.join("")}</div>` : ""}</div>` : "";
-    html += `<div class="meta"><div class="num">${pr}${rounds ? ", " + rounds : ""}</div><div class="line2 num"${cyclesTotal(t) ? ` data-tip="${T("Всего циклов", "Total cycles")}: ${num(cyclesTotal(t))}. ${esc(cyclesTitle(t))}"` : ""}>${t.tokens ? tokens(t.tokens) + T(" токенов", " tokens") + (t.cost ? " · " + money(t.cost) : "") : "—"}</div>${cancel}</div>`;
+    html += `<div class="meta"><div class="num">${pr}${rounds ? " " + rounds : ""}</div><div class="line2 num"${cyclesTotal(t) ? ` data-tip="${T("Всего циклов", "Total cycles")}: ${num(cyclesTotal(t))}. ${esc(cyclesTitle(t))}"` : ""}>${t.tokens ? tokens(t.tokens) + T(" токенов", " tokens") + (t.cost ? " · " + money(t.cost) : "") : "—"}</div>${cancel}</div>`;
     return html;
   };
   html += active.map(row).join("");
@@ -1561,6 +1571,41 @@ document.addEventListener("click", (e) => {
   if (b) act(b.dataset.act, b.dataset.project, b.dataset.id);
 });
 
+// Версия плагина и обновление: только локальная панель (can_update). Состояние кнопки: check → update.
+var verMode = "check", verLatest = "";  // var: applyLang вызывает setVerMode раньше этой строки
+function showVersion(v) {
+  if (!v) return;
+  const t = $("vertext"), b = $("verbtn"), h = $("verhint");
+  t.innerHTML = v.commit_url ? `<a href="${esc(v.commit_url)}" target="_blank" rel="noopener">${esc(v.build)}</a>` : esc(v.build);
+  b.hidden = SERVER || !v.can_update;
+  b.title = "";
+  h.className = "hint";
+  h.textContent = !SERVER && !v.can_update && v.reason ? T("Проверка обновления недоступна: ", "Update check unavailable: ") + v.reason : "";
+}
+function setVerMode(mode, latest) {
+  verMode = mode; verLatest = latest || "";
+  $("verbtn").textContent = mode === "update" ? T("Обновить до ", "Update to ") + verLatest.slice(0, 7) : T("Проверить обновление", "Check for updates");
+}
+$("verbtn").addEventListener("click", async () => {
+  const b = $("verbtn"), h = $("verhint");
+  b.disabled = true; h.className = "hint";
+  try {
+    if (verMode === "update") {
+      h.textContent = T("Обновляю…", "Updating…");
+      const d = await postAction({ action: "update_plugin" });
+      setVerMode("check");
+      h.textContent = T("Обновлено: служба перейдёт на новую версию", "Updated: the service will switch to the new version") + (d.output ? "\n" + d.output : "");
+    } else {
+      h.textContent = T("Проверяю…", "Checking…");
+      const d = await postAction({ action: "check_update" });
+      if (d.update) { setVerMode("update", d.latest); h.textContent = T("Доступна новая версия: ", "A new version is available: ") + d.latest.slice(0, 7); }
+      else h.textContent = T("Установлена последняя версия", "You have the latest version");
+    }
+  } catch (e) { if (!e.silent) { h.className = "hint err"; h.textContent = e.message; } }
+  finally { b.disabled = false; }
+});
+setVerMode("check");
+
 let settingsFor = null;
 async function loadSettings(refresh) {
   const st = $("rmstatus");
@@ -1578,6 +1623,7 @@ async function loadSettings(refresh) {
     cm.value = cmv;
     $("ceffort").value = d.coordinator_effort || "";
     $("projdesc").value = d.description || "";
+    showVersion(d.version);
     $("testcmd").value = d.test_command || "";
     input.dataset.saved = d.reviewer_model;
     $("rmodels").innerHTML = d.models.map(m => `<option value="${esc(m)}"></option>`).join("");
@@ -1981,6 +2027,11 @@ function renderDaily(d) {
     stacked: true, fmt: usd, axis: v => "$" + compact(v), total: true });
   barChart($("ch-tokens"), { title: T("Токены по дням", "Tokens by day"), rows, series: ROLES, get: (r, k) => r.tokens[k] || 0,
     stacked: true, fmt: compact, axis: compact, total: true });
+  // среднее на задачу: токены закончившихся в этот день задач / их число; без закончившихся столбика нет
+  barChart($("ch-tpt"), { title: T("Токены на задачу", "Tokens per task"), rows, series: ROLES.filter(s => s[0] !== "coordinator"),
+    get: (r, k) => r.finished > 0 ? ((r.finished_tokens || {})[k] || 0) / r.finished : 0,
+    stacked: true, fmt: compact, axis: compact, total: true,
+    extra: r => [String(r.finished), T("задач закончено", "tasks finished"), null, ""] });
   barChart($("ch-tasks"), { title: T("Задачи по дням", "Tasks by day"), rows, series: TASK_SERIES, get: (r, k) => r[k] || 0,
     stacked: false, fmt: v => String(v), axis: v => String(v), integer: true });
   // таблица: те же числа без наведения
@@ -2105,6 +2156,7 @@ function barChart(fig, o) {
     };
     o.series.forEach(([, c, name], j) => row(o.fmt(vals[j]), name(), c));
     if (o.total) row(o.fmt(vals.reduce((a, b) => a + b, 0)), T("всего", "total"), null, "tot");
+    if (o.extra) row(...o.extra(r));
     tipEl.hidden = false;
     const fw = fig.clientWidth, tw = tipEl.offsetWidth;
     const px = (cx / W) * (fw - 28) + 14;
