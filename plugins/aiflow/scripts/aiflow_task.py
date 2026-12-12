@@ -126,7 +126,8 @@ class Task(TypedDict, total=False):
     extra_rounds: int                    # раунды ревью сверх max_rounds: их дал человек кнопкой «Повторить» после лимита
     files_cache: dict                    # файлы PR на коммите sha: чтобы не спрашивать GitHub каждый проход
     ci: dict                             # сводка проверок CI на последнем коммите
-    ci_wake: str                         # коммит, из-за красного CI на котором исполнителя уже будили
+    pr_state: str                        # последнее увиденное состояние PR: open, draft, merged, closed (цвет кнопки PR в панели)
+    ci_wake: str                      # коммит, из-за красного CI на котором исполнителя уже будили
     approved_sha: str                    # коммит, который одобрил ревьюер
     approved_at: str
     awaiting_merge: bool                 # одобрен ровно этот коммит и CI не красный: шаг доски «Мерж»
