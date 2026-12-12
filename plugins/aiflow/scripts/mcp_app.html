@@ -205,7 +205,12 @@ function renderTasks(d) {
   }).join(""));
 }
 
-const PR_CLASS = { draft: " pr-draft", merged: " pr-merged", closed: " pr-closed" };
+const PR_STATES = { open: ["", "открыт", "open"], draft: [" pr-draft", "черновик", "draft"],
+  merged: [" pr-merged", "смержен", "merged"], closed: [" pr-closed", "закрыт", "closed"] };
+function prLink(t) {
+  const s = PR_STATES[t.pr_state];
+  return `<a class="pr-btn${s ? s[0] : ""}"${s ? ` title="${T(s[1], s[2])}"` : ""} data-link="${esc(t.pr_url)}">PR #${esc(t.pr)}</a>`;
+}
 
 function taskRow(t) {
   const done = DONE.has(t.state);
@@ -213,7 +218,7 @@ function taskRow(t) {
   const steps = Array.from({ length: STEPS }, (_, i) => `<i class="${i <= stage ? "on" : ""}"></i>`).join("");
   const note = t.needs ? `<div class="note wait"><i class="dot ${t.state === "needs_human" ? "fail" : ""}"></i>${T("Ждёт вас", "Waiting for you")}: ${esc(t.needs)}</div>`
     : t.activity ? `<div class="note">${esc(t.activity)}</div>` : "";
-  const meta = [t.pr_url ? `<a class="pr-btn${PR_CLASS[t.pr_state] || ""}" data-link="${esc(t.pr_url)}">PR #${esc(t.pr)}</a>` : "", t.cost ? money(t.cost) : "",
+  const meta = [t.pr_url ? prLink(t) : "", t.cost ? money(t.cost) : "",
     t.updated_at ? ago(t.updated_at) : ""].filter(Boolean).join(" · ");
   return `<div class="task ${done ? "done" : ""}">
     <div><div class="id">${esc(t.id)}</div><div class="title" title="${esc(t.title)}">${esc(t.title)}</div>${note}</div>
