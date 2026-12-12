@@ -4,10 +4,15 @@
 export PYTHONUTF8=1
 DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 # Сессия Claude держит в PATH ту версию плагина, с которой стартовала. Чтобы обновление доходило и до
-# уже работающих сессий, берём самую новую версию из установленных рядом (…/aiflow/<версия>/).
+# уже работающих сессий, берём самую новую из установленных рядом (…/plugins/cache/<маркетплейс>/aiflow/<версия>/).
+# Новее та, что поставлена позже (время plugin.json, как install_rank в scripts/aiflow_core.py): папки по SHA
+# по имени не сравнить. Из репозитория рядом лежат другие плагины, там берём свои скрипты.
 SCRIPTS="$DIR/../scripts"
-NEWEST=$(ls -d "$DIR"/../../[0-9]*.[0-9]*.[0-9]*/scripts 2>/dev/null | sort -V | tail -n 1)
-[ -n "$NEWEST" ] && [ -f "$NEWEST/aiflow.py" ] && SCRIPTS="$NEWEST"
+case "$DIR" in */plugins/cache/*/aiflow/*/bin)
+  NEWEST=$(ls -td "$DIR"/../../*/.claude-plugin/plugin.json 2>/dev/null | head -n 1)
+  NEWEST="${NEWEST%/.claude-plugin/plugin.json}/scripts"
+  [ -f "$NEWEST/aiflow.py" ] && SCRIPTS="$NEWEST" ;;
+esac
 for p in python3 python py; do
   if command -v "$p" >/dev/null 2>&1 && "$p" -c 'import sys; sys.exit(0 if sys.version_info >= (3, 9) else 1)' >/dev/null 2>&1; then
     exec "$p" "$SCRIPTS/aiflow.py" "$@"
