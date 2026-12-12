@@ -926,9 +926,9 @@ def _browser() -> list[str] | None:
 
 def open_window(url: str) -> str:
     """Открыть панель: установленное приложение (PWA), иначе отдельным окном (режим приложения Edge/Chrome),
-    иначе — в браузере."""
+    иначе — в браузере. Адрес с #… (#open=…) ярлык приложения не передаёт: он открывается окном браузера."""
     import aiflow_tray
-    app = aiflow_tray.installed_app(home())
+    app = None if "#" in url else aiflow_tray.installed_app(home())
     if app:
         try:
             os.startfile(str(app))  # noqa: S606 — ярлык из меню «Пуск» пользователя

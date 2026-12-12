@@ -73,6 +73,20 @@ class OpenLinkTests(ProjectCase):
         self.assertEqual(task["open_url"], svc.task_open_url(self.key, "t1", BASE, app=True))
         self.assertTrue(task["open_url"].startswith("aiflow://open?id=t1&project="))
 
+    def test_link_with_a_fragment_skips_the_installed_app_shortcut(self):
+        # ярлык PWA не передаёт #open=…: панель не узнала бы, какую сессию ждать
+        import aiflow_tray
+        started: list[str] = []
+        with unittest.mock.patch.object(aiflow_tray, "installed_app", return_value=self.tmp / "aiflow.lnk"), \
+                unittest.mock.patch.object(svc.os, "startfile", started.append, create=True), \
+                unittest.mock.patch.object(svc, "_browser", return_value=["browser"]), \
+                unittest.mock.patch.object(svc.subprocess, "Popen") as popen:
+            svc.open_window(BASE + "#open=a&project=p1")
+            self.assertEqual(started, [])
+            self.assertIn(f"--app={BASE}#open=a&project=p1", popen.call_args[0][0])
+            svc.open_window(BASE)
+            self.assertEqual(started, [str(self.tmp / "aiflow.lnk")])
+
     def test_enqueue_prints_a_link_line_per_task_and_keeps_the_summary(self):
         out = self.enqueue([{"id": "a", "text": "A"}, {"id": "b", "text": "B"}], start=("a", "b"))
         self.assertIn("В очереди: 2 — a, b", out)
