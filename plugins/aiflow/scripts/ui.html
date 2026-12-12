@@ -2136,6 +2136,7 @@ async function load() {
     if (selecting()) { pendingState = s; return; }
     render(s);
     syncPulse();
+    checkPendingOpen();
     // сессии подтягиваются в фоне: пока их нет, спросить ещё раз через секунду
     if ((s.projects || []).some(p => p.sessions_loading)) setTimeout(load, 1000);
   } catch (e) {
@@ -2150,6 +2151,19 @@ async function load() {
 // Кнопки системного уведомления ведут сюда: #open=<задача> открывает её сессию, #approve и #retry одобряют
 // план и повторяют задачу. Одобрение и повтор — только с токеном панели в адресе (k): иначе любая страница
 // могла бы выполнить их, открыв такой адрес.
+// Ссылка #open= на задачу без сессии: одна ожидающая, в странице (не на диске); проверяется при каждом обновлении
+let pendingOpen = null;
+function checkPendingOpen() {
+  if (!pendingOpen) return;
+  const { proj, id, since } = pendingOpen;
+  const t = findTask(proj, id);
+  if (t && t.session && t.session.id) { pendingOpen = null; return act("open_session", proj, id); }
+  const ended = !t || ["merged", "cancelled", "done", "answered"].includes(t.state);
+  if (ended || Date.now() - since > 15 * 60 * 1000) {
+    pendingOpen = null;
+    toast(T(`Сессия задачи ${id} так и не запустилась — ссылка больше не ждёт`, `The session of task ${id} never started — the link no longer waits`));
+  }
+}
 function openFromLink() {
   const h = new URLSearchParams(location.hash.slice(1));
   const proj = h.get("project") || "";
@@ -2157,7 +2171,16 @@ function openFromLink() {
   if (!open && !approve && !retry) return;
   history.replaceState(null, "", location.pathname);
   showTab("tasks");  // кнопка уведомления — про задачу: её доска на вкладке задач
-  if (open) return SERVER ? undefined : act("open_session", proj, open);  // сервер сессий не открывает
+  if (open && SERVER) return;  // сервер сессий не открывает
+  if (open) {
+    const t = findTask(proj, open);
+    if (t && !(t.session && t.session.id)) {  // задачу только что поставили: сессия запустится на проходе очереди
+      pendingOpen = { proj, id: open, since: Date.now() };
+      return toast(T("Сессия задачи ещё не запущена — откроется, как только запустится", "The task session has not started yet — it opens as soon as it starts"));
+    }
+    pendingOpen = null;
+    return act("open_session", proj, open);
+  }
   if (h.get("k") !== TOKEN) return toast(T("Кнопка уведомления устарела — действие не выполнено, сделайте его здесь",
     "The notification button is out of date — nothing was done; do it here"));
   act(approve ? "approve" : "retry", proj, approve || retry, undefined, true);

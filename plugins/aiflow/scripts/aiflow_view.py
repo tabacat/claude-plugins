@@ -306,9 +306,11 @@ def hold_text(t: dict) -> str:
 
 
 def build_state(store: Store, sessions: dict[str, dict] | None = None, repo_url: str = "") -> dict:
+    import aiflow_service as svc  # импорт здесь: aiflow → aiflow_view → aiflow_service → aiflow
     cfg = store.config()
     q = store.queue()
     tasks = store.tasks()
+    panel, project = svc.panel_url(), svc.project_key(store.root)
     prices = price_table()
     project_usage: dict[str, dict] = {}
     out = []
@@ -449,6 +451,7 @@ def build_state(store: Store, sessions: dict[str, dict] | None = None, repo_url:
             "split_of": t.get("split_of"), "split_into": t.get("split_into") or [],
             "goal": t.get("goal"), "goal_round": t.get("goal_round") if t.get("goal") else None, "goal_info": goal,
             "created_at": t.get("created_at"), "updated_at": task_updated_at(t),
+            "open_url": svc.task_open_url(project, t["id"], panel) if panel else None,
             "launching": bool(t.get("launching")), "review_lock": t["id"] in (q.get("review_locks") or []),
             "amendments": len(t.get("amendments") or []),
             "amend_pending": sum(1 for a in t.get("amendments") or [] if not a.get("delivered_at")),

@@ -116,3 +116,8 @@ its own part.
    happens to them (a plan for discussion, or work immediately). If you put several things into
    one task, say so. If there are two or more tasks, say in one sentence why you split them. If the user disagrees, `aiflow cancel <id>…`
    cancels tasks that have not started; then put them in again as one task.
+   `aiflow enqueue` prints a line `  <id>: <link> (<session state>)` for each task. Write every task id
+   that your reply names as a Markdown link labelled with the id: `[<task id>](<link>)`. One click opens
+   the task's session in a terminal. The link is the `open_url` field in `aiflow status --json` too: use it
+   when you name a task later. No link (the service is not running): write the plain id, and
+   `claude attach <session>` or the panel button open the session.
