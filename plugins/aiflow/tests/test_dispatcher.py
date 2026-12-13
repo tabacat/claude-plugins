@@ -5472,10 +5472,13 @@ class RunCommands(unittest.TestCase):
         import tempfile
         with tempfile.TemporaryDirectory() as d:
             (Path(d) / "y").mkdir()
+            probe = subprocess.run(["cmd", "/c", "mklink", "/J", str(Path(d) / "probe"), str(Path(d) / "y")],
+                                   capture_output=True)
+            if probe.returncode != 0:
+                self.skipTest("junction не создаётся")
             cmd = "if not exist x mklink /J x y"
             res, log = self.run_in(d, cmd)
-            if res:
-                self.skipTest("junction не создаётся")
+            self.assertEqual(res, {}, log)
             self.assertTrue((Path(d) / "x").exists())
             self.assertIn("cmd.exe", log)
             self.assertEqual(self.run_in(d, cmd)[0], {})  # папка x уже есть — команда ничего не делает
