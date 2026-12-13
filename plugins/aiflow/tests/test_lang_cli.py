@@ -41,7 +41,8 @@ class English(ProjectCase):
         self.assertIn("The queue is paused", out)
         code, _, err = self.run_cli("amend", "a")
         self.assertIn("empty amendment", err)
-        code, _, err = self.run_cli("approve", "a")
+        with mock.patch.object(aiflow, "GH", lambda root: self.gh):
+            code, _, err = self.run_cli("approve", "a")
         self.assertIn("task a has no PR with a plan", err)
 
     def test_help_is_english(self):

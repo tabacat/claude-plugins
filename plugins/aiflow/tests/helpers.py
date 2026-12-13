@@ -8,6 +8,7 @@ from __future__ import annotations
 import datetime as dt
 import os
 import shutil
+import subprocess
 import sys
 import tempfile
 import time
@@ -20,7 +21,48 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
 os.environ["AIFLOW_LANG"] = "ru"
 import aiflow  # noqa: E402
 
-PLAN = "<!-- ai-plan v1 -->\n## Цель и границы\nплан"
+# Тесты не доходят до настоящих claude, gh и opencode: для них этих программ нет, как на машине CI.
+# Так было: тест команды запускал настоящий проход очереди, на машине разработчика с claude в PATH проходил,
+# а в CI падал («claude не найден в PATH») — и base-ветка краснела уже после мержа. Теперь такой тест
+# падает одинаково везде. Тесту нужен инструмент — он подменяет его сам: подделки Dispatcher (ProjectCase.tick),
+# mock.patch на shutil.which или на вызов.
+REAL_TOOLS = {"claude", "gh", "opencode", "opencode-cli"}
+
+
+def _tool_name(cmd) -> str:
+    """Имя программы из команды: первый аргумент списка или первое слово строки, без папки и расширения."""
+    line = isinstance(cmd, (str, bytes))  # строка — командная строка для оболочки либо путь к программе
+    if not isinstance(cmd, (str, bytes, os.PathLike)):
+        cmd = cmd[0] if cmd else ""
+    first = os.fsdecode(cmd).strip()
+    if line and first.startswith('"') and first.count('"') > 1:
+        first = first.split('"')[1]
+    elif line and not os.path.exists(first):
+        first = first.split(" ")[0]
+    name = first.replace("\\", "/").rsplit("/", 1)[-1].lower()
+    return name.rsplit(".", 1)[0] if name.endswith((".exe", ".cmd", ".bat")) else name
+
+
+_which = shutil.which
+_Popen = subprocess.Popen
+
+
+def _which_without_real_tools(cmd, *args, **kw):
+    return None if _tool_name(cmd) in REAL_TOOLS else _which(cmd, *args, **kw)
+
+
+class _PopenWithoutRealTools(_Popen):
+    def __init__(self, args, *rest, **kw):
+        name = _tool_name(args)
+        if name in REAL_TOOLS:
+            raise FileNotFoundError(f"тест запускает настоящий {name}: подмените его (см. tests/helpers.py, REAL_TOOLS)")
+        super().__init__(args, *rest, **kw)
+
+
+shutil.which = _which_without_real_tools
+subprocess.Popen = _PopenWithoutRealTools
+
+PLAN ="<!-- ai-plan v1 -->\n## Цель и границы\nплан"
 
 
 def ago(minutes: float) -> str:

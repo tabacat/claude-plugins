@@ -34,7 +34,8 @@
 
 ## Соглашения
 - Тесты: `python -X utf8 -m unittest discover -s plugins/aiflow/tests`. `tests/helpers.py` даёт подделки
-  `claude` и `gh`, временный проект и сдвиг времени; реальные Claude и GitHub тесты не вызывают.
+  `claude` и `gh`, временный проект и сдвиг времени; реальные Claude и GitHub тесты не вызывают: для тестов `claude`,
+  `gh` и `opencode` скрыты (`REAL_TOOLS`), как на машине CI, — тест, которому нужен инструмент, подменяет его сам.
 - Линт: `python -m ruff check plugins` (настройки в `ruff.toml`). CI (`.github/workflows/ci.yml`) гоняет
   линт и тесты на Windows и Linux.
 - Интерфейс двуязычный (ru/en, `AIFLOW_LANG`): новые строки — через `L(ru, en)`; тесты по умолчанию на русском.
