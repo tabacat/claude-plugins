@@ -518,6 +518,7 @@ def build_state(store: Store, sessions: dict[str, dict] | None = None, repo_url:
     total_usage, total_cost, unpriced = priced(project_usage, prices)
     return {
         "version": BUILD, "lang": lang(), "repo": store.root.name, "repo_url": repo_url, "base": cfg["base_branch"],
+        **({"base_ci": q["base_ci"]} if q.get("base_ci") else {}),  # CI/CD базовой ветки: нет данных — нет поля
         "paused": paused_state(q), "review_hold": review_hold_state(q, cfg, by_id), "review_lock": q.get("review_lock"), "concurrency": cfg["concurrency"],
         "monitor_pid": FileLock(store.runs / "monitor.lock").owner(),
         "tick_error": read_json(store.runs / "tick_error.json", None),  # проход очереди падает: пишет служба

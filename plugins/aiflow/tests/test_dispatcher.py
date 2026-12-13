@@ -3508,6 +3508,142 @@ class PauseTheButtonCannotLift(ProjectCase):
         self.assertIn("Очередь возобновлена", out.getvalue())
 
 
+class BaseBranchCi(ProjectCase):
+    """CI/CD базовой ветки в заголовке проекта: q["base_ci"]."""
+
+    @staticmethod
+    def run_of(name, conclusion="success", status="completed", url=None, at="2026-01-01T10:00:00Z"):
+        return {"workflowName": name, "status": status, "conclusion": conclusion, "createdAt": at, "headSha": "abc1234def",
+                "url": url or f"https://example.test/runs/{name}"}
+
+    def list_calls(self) -> int:
+        return sum(1 for c in self.gh.calls if c[:2] == ("run", "list"))
+
+    def base_ci(self):
+        return self.store.queue().get("base_ci")
+
+    def test_red_workflow_makes_the_state_red_and_points_at_it(self):
+        self.gh.runs = [self.run_of("ci"), self.run_of("deploy", "failure")]
+        self.tick()
+        b = self.base_ci()
+        self.assertEqual((b["branch"], b["state"], b["url"]), ("master", "fail", "https://example.test/runs/deploy"))
+        self.assertEqual([(w["name"], w["state"]) for w in b["workflows"]], [("ci", "ok"), ("deploy", "fail")])
+        self.assertTrue(b["checked_at"])
+
+    def test_running_workflow_and_green(self):
+        self.gh.runs = [self.run_of("ci"), self.run_of("deploy", None, "in_progress")]
+        self.tick()
+        self.assertEqual(self.base_ci()["state"], "run")
+        self.assertEqual(self.base_ci()["url"], "https://example.test/runs/deploy")
+        self.gh.runs = [self.run_of("ci"), self.run_of("deploy", "cancelled")]
+        self.tick()
+        self.assertEqual(self.base_ci()["state"], "ok")
+
+    def test_no_push_workflows_no_field(self):
+        self.tick()
+        self.assertNotIn("base_ci", self.store.queue())
+        self.gh.runs = [self.run_of("ci")]
+        self.tick()
+        self.assertIsNotNone(self.base_ci())
+        self.gh.runs = []
+        self.tick()
+        self.assertIsNone(self.base_ci())
+
+    def test_gh_failure_keeps_the_last_value(self):
+        self.gh.runs = [self.run_of("ci")]
+        self.tick()
+        checked = self.base_ci()["checked_at"]
+        self.gh.runs_down = True
+        self.tick()
+        self.assertEqual(self.base_ci()["checked_at"], checked)
+        self.assertEqual(self.base_ci()["state"], "ok")
+
+    def test_watching_integration_reads_once_per_tick(self):
+        self.gh.runs = [self.run_of("ci")]
+        self.tick()
+        self.tick()
+        self.assertEqual(self.list_calls(), 2)
+
+    def test_without_watching_the_green_state_is_read_at_most_every_two_minutes(self):
+        self.set_config(watch_integration=False)
+        self.gh.runs = [self.run_of("ci")]
+        self.tick()
+        self.tick()
+        self.assertEqual(self.list_calls(), 1)
+        q = self.store.queue()
+        q["base_ci_read_at"] = ago(3)
+        self.store.save_queue(q)
+        self.tick()
+        self.assertEqual(self.list_calls(), 2)
+
+    def test_without_watching_a_running_state_is_read_every_tick(self):
+        self.set_config(watch_integration=False)
+        self.gh.runs = [self.run_of("ci", None, "in_progress")]
+        self.tick()
+        self.tick()
+        self.assertEqual(self.list_calls(), 2)
+        self.assertEqual(self.pauses_of_queue(), [])
+
+    def pauses_of_queue(self):
+        return sorted(self.store.queue().get("pauses") or {})
+
+    def test_renamed_base_branch_drops_the_old_value(self):
+        self.gh.runs = [self.run_of("ci")]
+        self.tick()
+        self.gh.runs_down = True
+        self.set_config(base_branch="main")
+        self.tick()
+        self.assertIsNone(self.base_ci())
+
+    def test_state_and_node_snapshot_carry_it(self):
+        import aiflow_actions
+        import aiflow_view
+        self.assertNotIn("base_ci", aiflow_view.build_state(self.store))
+        self.gh.runs = [self.run_of("ci", "failure")]
+        self.tick()
+        state = aiflow_view.build_state(self.store)
+        self.assertEqual(state["base_ci"]["state"], "fail")
+        self.assertEqual(aiflow_actions.sanitize(state, self.root)["base_ci"]["url"], "https://example.test/runs/ci")
+
+
+class PushRunsFromGh(unittest.TestCase):
+    """GH.push_runs и last_push_run на сыром ответе gh run list."""
+
+    @staticmethod
+    def gh(stdout: str, code: int = 0):
+        gh = aiflow.GH.__new__(aiflow.GH)
+        gh.call = lambda *a, **k: mock.Mock(returncode=code, stdout=stdout, stderr="")
+        return gh
+
+    RUNS = json.dumps([  # gh отдаёт от новых к старым
+        {"workflowName": "pr-only", "event": "pull_request", "status": "completed", "conclusion": "failure", "createdAt": "5"},
+        {"workflowName": "ci", "event": "workflow_dispatch", "status": "completed", "conclusion": "success", "createdAt": "4"},
+        {"workflowName": "deploy", "event": "push", "status": "completed", "conclusion": "failure", "createdAt": "3", "url": "u3"},
+        {"workflowName": "ci", "event": "push", "status": "completed", "conclusion": "failure", "createdAt": "2"},
+    ])
+
+    def test_only_push_workflows_and_their_newest_push_or_dispatch_run(self):
+        runs = self.gh(self.RUNS).push_runs("master")
+        self.assertEqual([(r["workflowName"], r["createdAt"]) for r in runs], [("ci", "4"), ("deploy", "3")])
+
+    def test_pull_request_only_workflows_give_nothing(self):
+        only = json.dumps([{"workflowName": "pr", "event": "pull_request", "status": "completed", "createdAt": "1"}])
+        self.assertEqual(self.gh(only).push_runs("master"), [])
+        self.assertIsNone(self.gh(only).last_push_run("master"))
+
+    def test_failed_call_and_broken_json_give_none(self):
+        self.assertIsNone(self.gh("", 1).push_runs("master"))
+        self.assertIsNone(self.gh("{not json").push_runs("master"))
+
+    def test_last_push_run_keeps_its_result_with_or_without_the_list(self):
+        gh = self.gh(self.RUNS)
+        red = gh.last_push_run("master")
+        self.assertEqual((red["workflowName"], red["url"]), ("deploy", "u3"))
+        self.assertEqual(gh.last_push_run("master", gh.push_runs("master")), red)
+        running = [{"workflowName": "ci", "status": "in_progress"}]
+        self.assertEqual(gh.last_push_run("master", running), {"status": "in_progress"})
+
+
 class RedBaseHoldsOnlyReviews(ProjectCase):
     """Красная базовая ветка: задачи планируются и пишутся, ждут только ревью и мерж."""
 

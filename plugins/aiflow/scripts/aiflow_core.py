@@ -439,6 +439,29 @@ def ci_checks(rollup: list | None, sha: str | None = None, url: str | None = Non
     return {"sha": sha, "started_at": starts[0] if starts else None, "url": url or "", "jobs": jobs}
 
 
+BASE_CI_FAIL = {"failure", "timed_out", "startup_failure"}
+
+
+def base_ci_summary(branch: str, runs: list[dict] | None, checked_at: str) -> dict | None:
+    """CI/CD базовой ветки одним словарём для заголовка проекта: по прогону на каждый workflow, запускаемый
+    на push. Красный — если упал хоть один; идёт — если хоть один не завершён; иначе зелёный. Отменённый и
+    пропущенный упавшими не считаются. Нет таких workflow — None. В словаре нет путей и текста логов."""
+    if not runs:
+        return None
+    flows = []
+    for r in runs:
+        done = r.get("status") == "completed"
+        state = "run" if not done else "fail" if r.get("conclusion") in BASE_CI_FAIL else "ok"
+        flows.append({"name": str(r.get("workflowName") or ""), "state": state, "url": str(r.get("url") or ""),
+                      "at": r.get("createdAt") or None})
+    state = "fail" if any(f["state"] == "fail" for f in flows) else "run" if any(f["state"] == "run" for f in flows) else "ok"
+    deciding = next((f for f in flows if f["state"] == state), None)
+    newest = max(runs, key=lambda r: r.get("createdAt") or "")
+    url = deciding["url"] if deciding and state != "ok" else str(newest.get("url") or "")
+    return {"branch": branch, "state": state, "sha": str(newest.get("headSha") or ""), "url": url,
+            "workflows": flows, "checked_at": checked_at}
+
+
 def ci_text(ci: dict | None) -> str:
     if not ci or not ci.get("total"):
         return ""
