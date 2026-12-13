@@ -1,8 +1,10 @@
 # aiflow на .NET: одно приложение — служба, нода и hub
 
-План переноса aiflow на C#. Итог — одно приложение `aiflow` на .NET 10. Оно работает как локальная служба
-(очередь, панель, CLI для агентов), как нода и как сервер (`aiflow hub`). Код лежит в одном репозитории
-и выходит одним релизом, `ui.html` один.
+План переноса aiflow на C#. Итог — одно приложение `aiflow` на .NET 10 с одним веб-сервером. Локальная
+служба и hub — это один и тот же сервер с одним кодом, запущенный с разными флагами:
+`aiflow up` — локальная служба со своими проектами, `aiflow up --hub` — сервер, который показывает
+проекты нод. Нода — тоже флаг той же службы (`aiflow node join`). Код лежит в одном репозитории и
+выходит одним релизом, `ui.html` один.
 
 Что есть сейчас:
 
@@ -32,8 +34,10 @@
 
 ## 1. Цель
 
-- Одна кодовая база на C#. Нода и hub — режимы одного приложения с общим кодом: действия, состояние
-  проекта для панели, протокол, тексты. Панель — один файл `plugins/aiflow/scripts/ui.html`, его
+- Одна кодовая база на C#. Локальная служба, нода и hub — режимы одного приложения. Веб-сервер
+  (панель, `/api/*`, `/node/v1/*`), действия, состояние проекта для панели, протокол и тексты
+  существуют в одном экземпляре. Режим лишь выбирает, откуда берутся проекты, куда идут действия
+  и как входит пользователь (раздел 6). Панель — один файл `plugins/aiflow/scripts/ui.html`, его
   вшивает сборка. Копий и вендоринга нет.
 - Пользователь читает и правит код сам. C# он знает лучше Python.
 - Локальное состояние со временем переедет в SQLite (EF Core), как у hub (задача `local-db`).
@@ -63,10 +67,10 @@
 | --- | --- |
 | Платформа | .NET 10, C#. SDK закреплён в `global.json`, версии пакетов — в `Directory.Packages.props` |
 | Репозиторий | `claude-plugins`, папка `dotnet/` (решение `dotnet/Aiflow.slnx`). Сервер переезжает сюда с историей (`hub-move`). Репозиторий `aiflow-server` после переезда архивируется |
-| Приложение | Один исполняемый файл `aiflow`. `aiflow hub` — режим сервера, остальные команды — как у Python-CLI |
+| Приложение | Один исполняемый файл `aiflow`, один веб-сервер. Команды — как у Python-CLI. `aiflow up` — локальная служба, `aiflow up --foreground --hub` — сервер (так его запускает Docker-образ). Отдельного кода «сервера» и «локальной панели» нет (раздел 6) |
 | Сборка | self-contained single-file + ReadyToRun для win-x64, linux-x64, linux-arm64, osx-arm64. Native AOT не цель: с ним не работают EF Core и OIDC hub. Hub — Docker-образ того же приложения |
 | Данные | EF Core + SQLite (как в hub). Локальная очередь до `local-db` остаётся в файлах `.aiflow/` |
-| HTTP | Kestrel minimal API: локальная панель на `127.0.0.1`, hub — за nginx (как сейчас) |
+| HTTP | Kestrel minimal API, один набор маршрутов. Локальная служба слушает `127.0.0.1`, hub — адрес из `ASPNETCORE_URLS` за nginx (как сейчас) |
 | JSON | System.Text.Json; имена полей и форма — как у Python (`snake_case`, те же ключи) |
 | Тексты | Пары `(ru, en)` в месте использования, как `L("…", "…")` в Python. Язык — тот же выбор, что у Python (`AIFLOW_LANG`, настройка, система) |
 | Тесты | xUnit. Тесты Python переносятся по сценариям (раздел 5). Подделки `claude`, `gh`, `opencode` — через интерфейсы в конструкторе, как в Python |
@@ -86,15 +90,19 @@ dotnet/
     Aiflow.Tools/      внешние программы: Claude, GH, opencode; расход токенов и цена
     Aiflow.Queue/      тексты для сессий, Dispatcher, раунд ревью
     Aiflow.View/       состояние для панели и `aiflow status`, статистика
-    Aiflow.Service/    служба, локальная панель, действия, dev-серверы, нода, PWA, трей, MCP
-    Aiflow.Hub/        сервер (бывший Aiflow.Server): OIDC, ноды, снимки, команды, панель
-    Aiflow/            исполняемый файл: разбор CLI, хуки, `aiflow hub`
+    Aiflow.Web/        веб-сервер (вырастает из Aiflow.Server): панель, /api/*, /node/v1/*, вход,
+                       источники проектов и цели действий (раздел 6), реестр действий, аудит, база hub
+    Aiflow.Service/    служба: проходы очереди по проектам, локальный источник проектов, локальные
+                       действия, dev-серверы, клиент ноды, PWA, трей, MCP
+    Aiflow/            исполняемый файл: разбор CLI, хуки, сборка режима из флагов
   tests/
     Aiflow.*.Tests/    по проекту тестов на проект
 ```
 
-Слои — как у Python: нижний проект не знает о верхних. `Aiflow.Hub` зависит от `Aiflow.Core`
-(протокол, список удалённых действий, тексты), но не от `Aiflow.Queue` и `Aiflow.Service`.
+Слои — как у Python: нижний проект не знает о верхних. `Aiflow.Web` зависит от `Aiflow.Core` и
+`Aiflow.View`, но не от `Aiflow.Queue` и `Aiflow.Service`: служба подключает к нему свой источник
+проектов и свою цель действий через интерфейсы (раздел 6). Поэтому образ hub может не содержать
+очереди, а локальная служба — не включать вход через OIDC.
 
 Соответствие модулей:
 
@@ -104,7 +112,8 @@ dotnet/
 | `aiflow_tools.py`, `aiflow_usage.py` | `Aiflow.Tools` |
 | `aiflow_prompts.py`, `aiflow_dispatcher.py`, `review.py` | `Aiflow.Queue` |
 | `aiflow_view.py` | `Aiflow.View` |
-| `aiflow_service.py`, `aiflow_ui.py`, `aiflow_actions.py`, `aiflow_serve.py`, `aiflow_pwa.py`, `aiflow_tray.py`, `aiflow_mcp.py`, `aiflow_agentation.py`, `aiflow_node.py` | `Aiflow.Service` |
+| `aiflow_ui.py` (HTTP-часть), реестр из `aiflow_actions.py` | `Aiflow.Web` (рядом с кодом сервера) |
+| `aiflow_service.py`, `aiflow_actions.py` (обработчики), `aiflow_serve.py`, `aiflow_pwa.py`, `aiflow_tray.py`, `aiflow_mcp.py`, `aiflow_agentation.py`, `aiflow_node.py` | `Aiflow.Service` |
 | `aiflow.py`, `search_guard.py`, `write_fence.py`, `prompt_hook.py`, `inbox_hook.py` | `Aiflow` |
 
 Проекты можно объединить или разделить иначе, если так проще. Слои и правило «нижний не знает
@@ -136,20 +145,44 @@ dotnet/
 - **Python не трогать**, кроме правок, которых требует задача (обёртки `bin/*`, тест совпадения
   вывода). Python-тесты в CI остаются зелёными.
 
-## 6. Hub
+## 6. Один сервер, режимы флагами
 
-Сервер уже работает. Его поведение, API, настройки, аудит и тесты описаны в README и
-`docs/ARCHITECTURE.md` репозитория сервера. После `hub-move` они лежат в `dotnet/`. Что меняется:
+Сервер hub уже работает. Его поведение, API, настройки, аудит и тесты описаны в README и
+`docs/ARCHITECTURE.md` репозитория сервера; после `hub-move` они лежат в `dotnet/`. Его код становится
+веб-сервером `Aiflow.Web` для всех режимов: локальная панель не пишется отдельно, а подключается к
+нему.
 
-- Код — проект `Aiflow.Hub` в `dotnet/`. Запуск — `aiflow hub` (настройки — те же переменные
-  окружения: `Aiflow__PublicOrigin`, `Oidc__*`, `Aiflow__KnownProxies`, `Aiflow__DataDir`,
-  `Aiflow__Lang`, `ASPNETCORE_URLS`). Образ, том `/data`, база и миграции — прежние: обновление
-  развёрнутого сервера не теряет нод и журнала.
+Веб-сервер один. Режим выбирают три вещи, и каждая — интерфейс с двумя реализациями:
+
+| Что | Локальная служба (`aiflow up`) | Hub (`aiflow up --hub`) |
+| --- | --- | --- |
+| Источник проектов (`IProjectSource`) | `LocalProjects`: проекты службы, состояние из `Aiflow.View` (как `/api/state` Python) | `NodeProjects`: последние снимки нод; ключ `<node_id>/<project>`, у проекта поле `node` |
+| Цель действий (`IActionTarget`) | `LocalActions`: обработчик сразу, `origin = panel` | `NodeCommands`: команда ноде, ожидание до 15 с, иначе `202` и `/api/commands/<id>` |
+| Вход (`AuthMode`) | `local`: только `127.0.0.1`, токен страницы, как сейчас у Python | `oidc`: OIDC (Authelia), cookie, antiforgery, политика групп |
+
+- **Маршруты одни.** `/`, `/api/state`, `/api/action`, `/api/settings`, PWA-файлы, шрифты — один код
+  для обоих режимов. `/api/state` собирает проекты со всех подключённых источников. `/node/v1/*`,
+  `/api/nodes*`, `/api/audit`, `/api/commands/*` включаются только с `--hub`.
+- **Реестр действий один** (`Aiflow.Web`): имя, `remote_ok`, «только локально». Обработчики локальных
+  действий даёт служба. Hub проверяет действие по тому же реестру, прежде чем ставить команду; нода
+  проверяет по нему же, прежде чем исполнить. Отдельного списка у hub нет.
+- **Только локально** (открыть сессию, терминал, ссылку, убрать проект, `test_command`,
+  `worktree_setup`, `allow-path`) работает только для проектов `LocalProjects` и только в режиме
+  входа `local`.
+- **`ui.html`** получает режим `server`, если включён `--hub`, иначе `local`. Сама страница не меняется.
+- **Флаги.** `aiflow up [--foreground]` — служба со своими проектами, панель на `127.0.0.1:<ui_port>`.
+  `aiflow up --foreground --hub` — hub: настройки из тех же переменных окружения, что сейчас
+  (`Aiflow__PublicOrigin`, `Oidc__*`, `Aiflow__KnownProxies`, `Aiflow__DataDir`, `Aiflow__Lang`,
+  `ASPNETCORE_URLS`), проходов очереди нет, своих проектов нет. Запуск hub вместе с собственными
+  проектами не цель, но устройство его не запрещает: источники — список.
+- **Нода** — не режим веб-сервера, а клиент в службе. Он работает при любом режиме, если есть
+  `~/.aiflow/node/node.json`.
+- **База hub** (ноды, токены, снимки, команды, аудит; EF Core, миграции) создаётся только с `--hub`.
+  Образ, том `/data`, база и миграции — прежние: обновление развёрнутого сервера не теряет нод и
+  журнала.
 - `ui.html`, `web/*` и JSON-схемы протокола берутся из `plugins/aiflow/` того же коммита. Папка
   `vendor/`, `scripts/fetch-plugin.sh` и CI-задание `vendor-check` удаляются. Панель на сервере
   всегда той же версии, что у нод из этого релиза.
-- Список удалённых действий, форма команды и снимка — общие типы `Aiflow.Core` для hub и ноды
-  (задача `hub-shared`).
 - **CI в публичном репозитории.** `claude-plugins` публичный. Задания на `self-hosted` раннере
   запускаются только на `push` в `master` и на теги, никогда на `pull_request`: иначе PR из форка
   исполнит свой код на домашней машине. Сборка и тесты PR — на раннерах GitHub. Публикация образа
@@ -159,15 +192,17 @@ dotnet/
 
 Порядок: `hub-move` → `dotnet-skeleton` → `dotnet-core` → `dotnet-tools` → (`dotnet-view`,
 `dotnet-review`, `dotnet-dispatch-sessions` одновременно) → `dotnet-dispatch-flow` → `dotnet-cli` →
-(`dotnet-service`, `dotnet-hooks` одновременно) → (`dotnet-node`, `hub-shared`) → `switch` →
-`python-removal` → `local-db`. `dotnet-dist` идёт параллельно после `dotnet-skeleton`.
+(`dotnet-service`, `dotnet-hooks` одновременно) → `dotnet-node` → `switch` → `python-removal` →
+`local-db`. Параллельно основной цепочке: `dotnet-dist` после `dotnet-skeleton`; `web-modes` после
+`dotnet-view` (нужна до `dotnet-service`).
 
 ### hub-move — сервер в `claude-plugins/dotnet` · без зависимостей
 
 Перенести репозиторий сервера (`git@github-tabacat:tabacat/aiflow-server.git`, ветка `main`) в
 `dotnet/` с историей (`git subtree add --prefix=dotnet …` или подобное; без `.aiflow/` сервера).
 
-- `Aiflow.Server` → `Aiflow.Hub`, решение → `dotnet/Aiflow.slnx`. Пространства имён можно оставить.
+- `Aiflow.Server` → `Aiflow.Web`, решение → `dotnet/Aiflow.slnx`. Пространства имён можно оставить.
+  Устройство кода не менять: режимы делает `web-modes`.
 - `ui.html`, `web/*`, `web/fonts/*` и схемы протокола — из `plugins/aiflow/` (относительные пути в
   `.csproj` и тестах). Удалить `vendor/`, `scripts/fetch-plugin.sh`, задание `vendor-check` и
   упоминания вендоринга в README и `docs/ARCHITECTURE.md`.
@@ -189,9 +224,10 @@ dotnet/
 
 ### dotnet-skeleton — проекты и исполняемый файл · после hub-move
 
-- Проекты раздела 4 (пустые, кроме нужного ниже) и проекты тестов. `Aiflow.Hub` становится
-  библиотекой. Исполняемый файл `Aiflow` (имя сборки `aiflow`) запускает hub командой `aiflow hub`;
-  образ Docker запускает `aiflow hub`.
+- Проекты раздела 4 (пустые, кроме нужного ниже) и проекты тестов. `Aiflow.Web` становится
+  библиотекой. Исполняемый файл `Aiflow` (имя сборки `aiflow`) запускает hub командой
+  `aiflow up --foreground --hub`; образ Docker запускает её же. Без `--hub` команда `up` пока
+  отвечает «не перенесено» с кодом ошибки.
 - `aiflow --version` печатает версию так же, как Python (`BUILD` из `aiflow_core.py`: версия из
   манифеста, папка версии в кэше плагинов или `dev`).
 - Тексты: помощник `L(ru, en)` и выбор языка, как в `aiflow_core.py`. Перенести его тесты.
@@ -202,7 +238,7 @@ dotnet/
   менять самой задачей).
 - `dotnet/PORTED.md` с таблицей раздела 4 (пока всё «не перенесено»), `dotnet/README.md`.
 
-Приёмка: CI зелёный; `aiflow hub` поднимает hub, e2e проходит; бинарники четырёх платформ
+Приёмка: CI зелёный; `aiflow up --foreground --hub` поднимает hub, e2e проходит; бинарники четырёх платформ
 собираются; замер записан.
 
 ### dotnet-core — ядро и Store · после dotnet-skeleton
@@ -245,6 +281,27 @@ JSON-файлы, `FileLock`, `Store`, отчёты сессий, события.
 пересобирает эталоны из Python, — рядом.
 
 Приёмка: тесты и сравнение с эталонами зелёные.
+
+### web-modes — один веб-сервер для службы и hub · после dotnet-view
+
+Разложить `Aiflow.Web` (бывший сервер) по разделу 6: интерфейсы `IProjectSource`, `IActionTarget`,
+режим входа `AuthMode` и один реестр действий.
+
+- Код hub становится реализациями `NodeProjects`, `NodeCommands` и режима входа `oidc`. Поведение hub
+  не меняется.
+- Реестр действий: имена, `remote_ok` и «только локально» — по `aiflow_actions.py`. Реестр
+  описывает действия, обработчики локальных действий в него подставляет служба (`dotnet-service`).
+  `RemoteActions` hub заменяется этим реестром.
+- Режим входа `local`: слушать только `127.0.0.1`, токен страницы и проверки запросов — как в
+  `aiflow_ui.py` (токен в странице, заголовок `X-Aiflow-Token`, проверка заголовка `Host`). OIDC и база hub в этом режиме не регистрируются.
+- Маршруты `/node/v1/*`, `/api/nodes*`, `/api/audit`, `/api/commands/*` — только с `--hub`.
+- `LocalProjects` на `Store` и `Aiflow.View` (состояние проектов для `/api/state`), `/api/settings`
+  локального проекта. `LocalActions` пока без обработчиков: отвечает «не перенесено».
+
+Приёмка: тесты hub зелёные без изменения проверок; новые тесты — сервер в режиме `local` с
+подделанными источником и целью отдаёт `/api/state` и исполняет `/api/action`; в режиме `local` нет
+`/node/v1/*` и входа OIDC; в режиме hub действие «только локально» отклоняется до постановки
+команды; `/api/state` в режиме `local` на фикстурах `dotnet-view` совпадает с Python.
 
 ### dotnet-review — раунд ревью · после dotnet-tools
 
@@ -307,13 +364,14 @@ base-ветка и задача её починки, связанные прое
 Приёмка: тесты зелёные; агент, у которого `bin/aiflow` указывает на .NET (`AIFLOW_ENGINE=dotnet`),
 проходит сценарий «отчёт планировщика → план → отчёт исполнителя» на подделках.
 
-### dotnet-service — служба и локальная панель · после dotnet-cli
+### dotnet-service — служба и локальная панель · после dotnet-cli, web-modes
 
-Перенести `aiflow_service.py`, `aiflow_ui.py`, `aiflow_actions.py`, `aiflow_pwa.py` в
-`Aiflow.Service`: служба на несколько проектов, автозапуск, регистрация `aiflow://`, локальная
-панель на Kestrel (`127.0.0.1`, токен страницы, тот же `ui.html` в режиме `local`), действия панели
-с `remote_ok`, приложение-панель. Команды `up`, `down`, `stop`, `ui`, `app`, `projects`, `forget`,
-`tick`.
+Перенести `aiflow_service.py`, `aiflow_actions.py` (обработчики), `aiflow_pwa.py` в `Aiflow.Service`,
+а то, что осталось от `aiflow_ui.py` после `web-modes`, — в `Aiflow.Web`: служба на несколько
+проектов, проходы очереди, автозапуск, регистрация `aiflow://`, приложение-панель, обработчики
+действий в `LocalActions`. Локальная панель — это `Aiflow.Web` в режиме `local` (раздел 6): своего
+HTTP-сервера у службы нет. Команды `up` (без `--hub`), `down`, `stop`, `ui`, `app`, `projects`,
+`forget`, `tick`.
 
 Тесты: `test_actions.py`, `test_app.py`, `test_open_link.py`, `test_panel_sessions.py`,
 `test_panel_wait.py`, `test_toast_sync.py`, `test_lang_panel.py`, `test_lang_service.py`,
@@ -339,7 +397,9 @@ base-ветка и задача её починки, связанные прое
 ### dotnet-node — клиент ноды · после dotnet-service
 
 Перенести `aiflow_node.py` в `Aiflow.Service`: `aiflow node join|status|leave`, потоки службы
-(токен, снимок, долгий опрос команд, исполнение через действия с `origin=remote:<user>`, повторы).
+(токен, снимок, долгий опрос команд, исполнение через `LocalActions` и общий реестр действий с
+`origin=remote:<user>`, повторы). Снимок — то же состояние, что `LocalProjects` отдаёт панели, после
+очистки (как `remote_state()` в Python).
 Ключ и подпись — `ECDsa` без `openssl` (раздел 3); вектор `protocol/examples/signature/` должен
 проверяться.
 
@@ -349,14 +409,6 @@ base-ветка и задача её починки, связанные прое
 
 Приёмка: тесты зелёные; e2e hub проходит с .NET-нодой; второй прогон e2e — со старой Python-нодой
 (обе должны работать с одним hub).
-
-### hub-shared — общие типы hub и ноды · после dotnet-service
-
-Hub берёт из `Aiflow.Core` то, что сейчас повторяет у себя: список удалённых действий (`RemoteActions`
-и `remote_ok` действий), форму команды, результата и снимка, тексты. Своих копий у hub не остаётся.
-
-Приёмка: тесты hub зелёные без изменения проверок; тест, что список удалённых действий hub и ноды —
-один и тот же объект кода.
 
 ### dotnet-dist — бинарники и обёртки · после dotnet-skeleton
 
@@ -378,7 +430,7 @@ Hub берёт из `Aiflow.Core` то, что сейчас повторяет �
 Приёмка: тест обёрток (sh и cmd) на подделанном релизе — выбор движка, скачивание, проверка суммы,
 отказ при чужой сумме, переход на Python. Релиз `build-<sha>` появляется после мержа.
 
-### switch — .NET по умолчанию · после dotnet-node, dotnet-hooks, hub-shared, dotnet-dist
+### switch — .NET по умолчанию · после dotnet-node, dotnet-hooks, dotnet-dist
 
 - Неделя «в тени» — человеку: на своей машине включить `engine: dotnet`, работать как обычно,
   расхождения ставить задачами.
