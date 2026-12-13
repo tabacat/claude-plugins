@@ -1862,16 +1862,24 @@ async function amLog(ref, index) {
   $("viewer").hidden = false;
   $("vclose").focus();
   clearInterval(viewer.timer);
+  const mine = `${key}|${id}|${index}`;
+  const same = () => viewer.mode === "log" && !$("viewer").hidden && `${viewer.key}|${viewer.id}|${viewer.index}` === mine;
   const again = async () => {
-    const cur = (taskAt(base) && amHook(taskAt(base)) || { scripts: [] }).scripts[index];
+    if (!same()) return;
+    const h = taskAt(base) && amHook(taskAt(base));
+    const cur = h && h.scripts[index];
     await loadAmLog();
-    if (!cur || cur.status !== "run") clearInterval(viewer.timer);
+    // опрос идёт, пока строка не станет итоговой (ждёт — тоже ждём); нет задачи или скрипта — хватит
+    if (same() && (!cur || ["ok", "fail", "skip"].includes(cur.status))) clearInterval(viewer.timer);
   };
   await again();
+  if (!same()) return;  // пока читали, окно закрыли или открыли другой вывод
+  clearInterval(viewer.timer);
   viewer.timer = setInterval(again, 3000);
 }
 async function loadAmLog() {
   const box = $("vmsgs"), mine = `${viewer.key}|${viewer.id}|${viewer.index}`;
+  if (viewer.mode !== "log" || $("viewer").hidden) return;
   let data;
   try {
     data = (await api("GET", `/api/script_log?project=${encodeURIComponent(viewer.key)}&id=${encodeURIComponent(viewer.id)}&hook=after_merge&index=${viewer.index}`)).data;

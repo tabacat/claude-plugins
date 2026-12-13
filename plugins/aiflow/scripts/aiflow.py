@@ -1865,7 +1865,8 @@ def _run_commands(cmds: list[str], cwd: str, env: dict, script: Path, on_command
 
 def cmd_after_merge(args, root: Path) -> int:
     """Выполнить команды after_merge в папке проекта после мержа задачи. Запускает очередь
-    (Dispatcher.run_after_merge); вывод — в .aiflow/<id>/after_merge.log, итог — в .aiflow/<id>/after_merge.json."""
+    (Dispatcher.run_after_merge); вывод каждой команды — в .aiflow/<id>/after_merge/<i>.log, заголовки команд и коды — в
+    .aiflow/<id>/after_merge.log, итог — в .aiflow/<id>/after_merge.json."""
     store = Store(root)
     cfg = store.config()
     cmds = [str(c) for c in cfg.get("after_merge") or [] if str(c).strip()]

@@ -489,7 +489,7 @@ def build_state(store: Store, sessions: dict[str, dict] | None = None, repo_url:
             "serve": aiflow_serve.view(store, t["id"]) if st not in TERMINAL else [],
             "ci": t.get("ci") if st in ("ready", "in_review") else None,
             "ci_checks": t.get("ci_checks") or None,
-            "step_scripts": step_scripts(t, cfg, store.runs),"scripts_pending": scripts_pending(t, cfg),
+            "step_scripts": step_scripts(t, cfg, store.runs), "scripts_pending": scripts_pending(t, cfg),
             "models": {f: t[f] for f in MODEL_FIELDS if t.get(f)},
             "reviewer_session": (reviewer_session(store, t["id"]) or {}).get("session"),
             "depends_on": t.get("depends_on") or [], "state_at": t.get("state_at"),
