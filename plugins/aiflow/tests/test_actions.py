@@ -59,7 +59,7 @@ class ActionsTests(ProjectCase):
         self.add("a", state="in_review", sessions={
             "planner": [{"id": "p1", "name": "planner: a", "session_id": "uuid-p1"}],
             "worker": [{"id": "w1", "name": "worker: a", "session_id": "uuid-w1"}]})
-        agents = {"w1": {"state": "working"}, "p1": {"state": "stopped"}}
+        agents = {"w1": {"state": "working"}, "p1": {"state": "failed"}}  # a crashed session is resumed, like a stopped one
         class FakeClaude:  # без настоящего claude: на CI его нет
             def __init__(self, root):
                 pass

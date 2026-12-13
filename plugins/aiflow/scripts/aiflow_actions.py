@@ -300,7 +300,7 @@ class Actions:
             except aiflow.AiflowError:
                 live = None
             conversation = aiflow_ui._resume_id(t, sid)
-            if not conversation and live in (None, "stopped"):
+            if not conversation and live not in ("working", "done", "blocked"):  # failed, stopped, unknown: not alive
                 conversation = str(entry.get("session_id") or "") or None
                 if not conversation:
                     return 400, {"error": L("сессию нельзя открыть", "the session cannot be opened")}
