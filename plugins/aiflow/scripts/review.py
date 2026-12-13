@@ -1264,6 +1264,17 @@ def pause_message(reasons: list[str]) -> str:
             "one line. aiflow wakes you when the queue continues")
 
 
+def task_held(store: "aiflow.Store", task: dict | None) -> bool:
+    """Задача на паузе (флаг hold): мержить её нельзя. Читаем свежий файл задачи: пауза могла встать за время ревью."""
+    fresh = store.task(task["id"]) if task else None
+    return bool((fresh or task or {}).get("hold"))
+
+
+def hold_message() -> str:
+    return ("the task is on hold (paused by the user): the merge is postponed and auto-merge is off. End your turn "
+            "with one line. aiflow wakes you when the task is resumed")
+
+
 # ------------------------------------------------------------------ main
 
 PLAN_REVIEW_MARKER = "<!-- aiflow:plan-review -->"  # начинается с «<!-- aiflow»: очередь не считает его комментарием человека
@@ -1615,12 +1626,18 @@ def main(argv: list[str] | None = None) -> int:
             reasons = aiflow.blocking_pauses(store.queue().get("pauses"), task)
             if reasons:
                 finish("paused", **result, reasons=reasons, message="approved, but " + pause_message(reasons))
+            if task_held(store, task):
+                finish("paused", **result, reasons=["task_hold"], message="approved, but " + hold_message())
             if behind_base(r, cfg["base_branch"], head) > 0:
                 finish("merge_conflict", **result,
                        message="approved, but the base branch moved ahead: git fetch, git merge of the base "
                                "branch (no rebase, no force push), tests, push and aiflow review again. "
                                "The same changes get no second review")
             merge = try_merge(r, args.pr, head)
+            if merge == "auto_merge_enabled" and task_held(store, task):
+                # человек поставил задачу на паузу, пока шёл мерж: автомерж снимаем, GitHub не должен смержить сам
+                r.gh_run("pr", "merge", str(args.pr), "--disable-auto", check=False)
+                finish("paused", **result, reasons=["task_hold"], message="approved, but " + hold_message())
         finally:
             gate.release()
         if merge == "conflict":

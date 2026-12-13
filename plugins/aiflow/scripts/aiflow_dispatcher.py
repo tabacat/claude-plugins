@@ -912,7 +912,11 @@ class Dispatcher:
                 self.fill_session_ids(t)
                 self.resolve_launching(t)
                 if t.get("hold") and t.get("state") not in TERMINAL:
-                    # задача на паузе: очередь её не двигает — отчёты, ревью, пробуждения ждут «Продолжить»
+                    # задача на паузе: очередь её не двигает — отчёты, ревью, пробуждения ждут «Продолжить».
+                    # Смерженный PR — факт: задача становится merged и без «Продолжить»
+                    seen = self.gh.seen(t["pr"]) if t.get("pr") else None
+                    if seen and seen.get("state") == "MERGED":
+                        self.finish_merged(t)
                     self.store.save_task(t)
                     continue
                 self.retire_forks(t)
@@ -952,6 +956,12 @@ class Dispatcher:
         if on and not t.get("hold"):
             t["hold"] = {"at": iso(), **({"reason": reason} if reason else {})}
             self.emit(t, "held", L(f"{t['id']}: задача на паузе", f"{t['id']}: task paused") + (f" — {reason}" if reason else ""))
+            if t.get("pr") and t.get("pr_state") != "draft":
+                # автомерж, включённый раньше, иначе смержил бы PR на GitHub, пока задача на паузе
+                try:
+                    self.gh.call("pr", "merge", str(t["pr"]), "--disable-auto")
+                except (AiflowError, OSError) as e:
+                    self.store.log(t["id"], {"disable_auto_failed": str(e)[:300]})
         elif not on and t.pop("hold", None):
             self.emit(t, "unheld", L(f"{t['id']}: задача продолжает", f"{t['id']}: task resumed"))
         self.store.save_task(t)
@@ -2303,7 +2313,8 @@ class Dispatcher:
             self.emit(t, "amend_lost", L(f"{t['id']}: смержено раньше, чем дошли дополнения "
                                          f"{', '.join('№' + str(a['n']) for a in lost)} — поставьте их новой задачей",
                                          f"{t['id']}: merged before additions {', '.join('#' + str(a['n']) for a in lost)} "
-                                         "reached it — add them as a new task"))
+                                         "reached it — add them as a new task")
+                      + " | " + " | ".join(f"№{a['n']}: {short_reason(a.get('text') or '', 300)}" for a in lost))
         if t.get("cleaned"):
             return
         self.settle(t)

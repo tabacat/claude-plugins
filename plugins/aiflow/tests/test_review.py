@@ -155,6 +155,34 @@ class ReviewMain(ProjectCase):
         self.assertEqual(self.r.merges, [])
         self.assertEqual(self.last_report()["status"], "paused")
 
+    def hold_task(self) -> None:
+        t = self.store.task("a")
+        t["hold"] = {"at": aiflow.iso()}
+        self.store.save_task(t)
+
+    def test_held_task_is_approved_but_not_merged(self):
+        self.hold_task()
+        res = self.run_review()
+        self.assertEqual(res["status"], "paused")
+        self.assertEqual(self.r.merges, [])  # ни --auto, ни прямого мержа
+        self.assertIn("task is on hold", res["message"])
+        self.assertNotIn("queue is paused", res["message"])
+        self.assertTrue(self.store.approved_path("a").exists())  # одобрение сохранено
+
+    def test_hold_that_arrives_during_the_merge_disables_auto_merge(self):
+        real = review.try_merge
+
+        def merge_then_hold(r, pr, head=None):
+            res = real(r, pr, head)
+            self.hold_task()  # пауза встала, пока шёл мерж
+            return res
+
+        with mock.patch.object(review, "try_merge", merge_then_hold):
+            res = self.run_review()
+        self.assertEqual(res["status"], "paused")
+        self.assertIn("--auto", self.r.merges[0])
+        self.assertEqual(self.r.merges[1], ("1", "--disable-auto"))
+
     # -- замечание к строке вне диффа: свой тред у файла, а не пункт списка
     FINDINGS = [
         {"severity": "blocking", "file": "src/a.py", "line": 2, "text": "в строке диффа"},
