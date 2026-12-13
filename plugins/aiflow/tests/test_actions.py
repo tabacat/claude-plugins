@@ -7,6 +7,7 @@ from pathlib import Path
 
 from helpers import ProjectCase
 
+import aiflow
 import aiflow_actions as act
 import aiflow_service as svc
 
@@ -44,6 +45,52 @@ class ActionsTests(ProjectCase):
         code, data = self.run_action(origin="panel", action="open_folder")
         self.assertEqual(code, 400)
         self.assertIn("error", data)
+
+    def _open_terminal_calls(self):
+        import aiflow_ui
+        calls = []
+        real = aiflow_ui.open_terminal
+        aiflow_ui.open_terminal = lambda root, sid, title, **kw: calls.append((sid, kw.get("tool"))) or "tab"
+        self.addCleanup(setattr, aiflow_ui, "open_terminal", real)
+        return calls
+
+    def test_open_session_with_sid_attaches_alive_and_resumes_stopped(self):
+        calls = self._open_terminal_calls()
+        self.add("a", state="in_review", sessions={
+            "planner": [{"id": "p1", "name": "planner: a", "session_id": "uuid-p1"}],
+            "worker": [{"id": "w1", "name": "worker: a", "session_id": "uuid-w1"}]})
+        agents = {"w1": {"state": "working"}, "p1": {"state": "stopped"}}
+        real = aiflow.Claude.agents
+        aiflow.Claude.agents = lambda self: agents
+        self.addCleanup(setattr, aiflow.Claude, "agents", real)
+        self.assertEqual(self.run_action(origin="panel", action="open_session", id="a", sid="w1")[0], 200)
+        self.assertEqual(self.run_action(origin="panel", action="open_session", id="a", sid="p1")[0], 200)
+        self.assertEqual(calls, [("w1", None), ("uuid-p1", "resume")])
+        self.assertEqual(self.run_action(origin="panel", action="open_session", id="a")[0], 200)  # без sid — как раньше
+        self.assertEqual(calls[-1], ("w1", None))
+
+    def test_open_session_with_a_foreign_sid_opens_nothing(self):
+        calls = self._open_terminal_calls()
+        self.add("a", state="in_review", sessions={"worker": [{"id": "w1", "name": "worker: a"}]})
+        code, data = self.run_action(origin="panel", action="open_session", id="a", sid="other")
+        self.assertEqual(code, 400)
+        self.assertIn("error", data)
+        self.assertEqual(calls, [])
+
+    def test_open_reviewer_with_sid(self):
+        import aiflow_view
+        calls = self._open_terminal_calls()
+        self.add("a", state="in_review")
+        real = (aiflow_view.reviewer_sessions, aiflow_view.reviewer_runs, aiflow_view.reviewer_session)
+        aiflow_view.reviewer_sessions = lambda store, tid: [{"id": "r1"}, {"id": "r2"}]
+        aiflow_view.reviewer_runs = lambda store, tid: [{"session": "r1", "dir": str(self.root)}, {"session": "r2", "dir": str(self.root)}]
+        aiflow_view.reviewer_session = lambda store, tid: {"session": "r2", "dir": str(self.root)}
+        self.addCleanup(lambda: (setattr(aiflow_view, "reviewer_sessions", real[0]), setattr(aiflow_view, "reviewer_runs", real[1]),
+                                 setattr(aiflow_view, "reviewer_session", real[2])))
+        self.assertEqual(self.run_action(origin="panel", action="open_reviewer", id="a", sid="r1")[0], 200)
+        self.assertEqual(calls, [("r1", "opencode")])
+        self.assertEqual(self.run_action(origin="panel", action="open_reviewer", id="a", sid="zzz")[0], 400)
+        self.assertEqual(len(calls), 1)
 
     def test_explorer_window_is_found_by_folder_name_or_full_path(self):
         import aiflow_ui
