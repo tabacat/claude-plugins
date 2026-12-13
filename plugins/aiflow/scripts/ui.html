@@ -1621,7 +1621,8 @@ function serveChip(s) {
 // Задача закончена (снята, смержена, выполнена) / ушла в «Завершённые задачи» (ещё и отвеченный вопрос).
 // Одно определение для доски и для свёрнутой строки проекта: прежде строка считала «ответ дан» задачей в работе.
 const isClosed = t => t.state === "merged" || t.state === "done" || t.state === "cancelled";
-const isEnded = t => isClosed(t) || t.state === "answered";
+// смерженная задача, у которой не прошли команды after_merge, ещё стоит на шаге «Мерж»: она не завершена
+const isEnded = t => (isClosed(t) && !t.scripts_pending) || t.state === "answered";
 
 // цель (kind: goal) и её задачи: круг, сколько сделано; по наведению — что решала сессия цели в каждом круге
 function goalTag(t) {
@@ -1813,7 +1814,49 @@ function ciAgo(iso) {
   return T(`запущен ${d} назад`, `started ${d} ago`);
 }
 const ciBusy = new Set();
+// Метка скриптов шага (after_merge) — того же вида, что метка CI; её ref — ref задачи с суффиксом
+const AM_SUFFIX = "#am";
+const baseRef = ref => ref.endsWith(AM_SUFFIX) ? ref.slice(0, -AM_SUFFIX.length) : ref;
+const amHook = t => (t.step_scripts || []).find(s => s.hook === "after_merge");
+const AM_MARK = { ok: "✓", fail: "✗", run: "…", wait: "?" };
+function amText(h) {
+  return h.status === "ok" ? T("скрипты прошли", "scripts passed") : h.status === "fail" ? T("скрипт не прошёл", "a script failed")
+    : h.status === "run" ? T("скрипты идут", "scripts are running") : T("скрипты ждут запуска", "scripts are waiting to start");
+}
+function amChip(me, t) {
+  const h = amHook(t);
+  if (!h) return "";
+  const label = T(`Скрипты шага: ${amText(h)}`, `Step scripts: ${amText(h)}`);
+  return `<button type="button" class="ci-chip ci-${h.status}" data-ci="${esc(me + AM_SUFFIX)}" aria-haspopup="dialog" aria-label="${esc(label)}">after_merge <b aria-hidden="true">${AM_MARK[h.status] || "?"}</b></button>`;
+}
+const AM_BUCKET = { ok: "ok", fail: "fail", run: "run", wait: "queue", skip: "skip" };
+const AM_WORDS = { ok: ["выполнен", "done"], fail: ["не прошёл", "failed"], run: ["выполняется…", "running…"], wait: ["ждёт", "waiting"], skip: ["пропущен", "skipped"] };
+function amPopHTML(ref) {
+  const t = taskAt(baseRef(ref)), h = t && amHook(t);
+  if (!h) return "";
+  const rows = h.scripts.map((s, i) => {
+    const b = AM_BUCKET[s.status] || "queue", w = AM_WORDS[s.status] || AM_WORDS.wait;
+    const meta = [T(...w), s.status === "fail" && s.code != null ? T("код ", "code ") + s.code : "", s.at && s.status !== "wait" ? time(s.at) : ""].filter(Boolean).join(" · ");
+    const dis = h.busy || amBusy.has(ref) ? " disabled" : "";
+    const btn = `<button type="button" class="s" data-am-rerun="${esc(ref)}" data-am-index="${i}"${dis}>${h.legacy ? T("Запустить все заново", "Rerun all") : T("Запустить", "Rerun")}</button>`;
+    return `<div class="ci-job is-${b}"><span class="ic">${ciIcon(b)}</span><span><span class="nm" title="${esc(s.cmd)}"><code>${esc(s.cmd)}</code></span><span class="nt">${esc(meta)}</span></span><span class="st">${btn}</span></div>`;
+  }).join("");
+  return `<div class="ci-head"><div class="ci-title"><b>after_merge</b><span class="when">${esc(amText(h))}</span></div></div><div class="ci-list">${rows}</div>`;
+}
+const amBusy = new Set();
+async function amRerun(ref, index) {
+  const base = baseRef(ref), i = base.lastIndexOf("|");
+  amBusy.add(ref); ciRefresh();
+  try {
+    await postAction({ action: "rerun_script", project: base.slice(0, i), id: base.slice(i + 1), hook: "after_merge", index }, null);
+    toast(T("Скрипты запущены заново", "Scripts rerun requested"));
+    setTimeout(load, 1500);
+  } catch (e) {
+    if (!e.silent) toastErr(T("Не запустилось: ", "Could not rerun: ") + e.message);
+  } finally { amBusy.delete(ref); ciRefresh(); }
+}
 function ciPopHTML(ref) {
+  if (ref.endsWith(AM_SUFFIX)) return amPopHTML(ref);
   const t = taskAt(ref);
   if (!t) return "";
   const cc = t.ci_checks || {}, jobs = cc.jobs || [], counts = {};
@@ -1867,7 +1910,7 @@ function ciBusyRender(ref) { setHTML(cipop, ciPopHTML(ref)); }
 function ciClose() { clearTimeout(ciTimer); ciRef = null; ciPinned = false; cipop.hidden = true; }
 function ciRefresh() {
   if (!ciRef) return;
-  if (!taskAt(ciRef)) return ciClose();
+  if (!taskAt(baseRef(ciRef))) return ciClose();
   ciBusyRender(ciRef);
   ciPlace();
 }
@@ -2008,7 +2051,8 @@ function renderBoard(p) {
     const use = t.tokens ? `<span class="tuse num"${cyclesTotal(t) ? ` data-tip="${T("Всего циклов", "Total cycles")}: ${num(cyclesTotal(t))}. ${esc(cyclesTitle(t))}"` : ""}>${tokens(t.tokens)}${T(" токенов", " tokens")}${t.cost ? " · " + money(t.cost) : ""}</span>` : "";
     const pr = t.pr ? (t.pr_url ? prButton(t) : `<span class="chip pr pr-draft">PR #${esc(t.pr)}</span>`) : "";
     // метка CI — в бруске шага «Ждёт ревью» и «Ревью»; окно проверок открывается по ней
-    const ci = !isEnded(t) && [4, 5].includes(t.stage ?? 0) ? ciChip(me, t) : "";
+    const ci = (!isEnded(t) && [4, 5].includes(t.stage ?? 0) ? ciChip(me, t) : "")
+      + (t.scripts_pending && amHook(t) && (t.stage ?? 0) === amHook(t).step ? amChip(me, t) : "");
     // Все действия задачи — в меню «⋯»
     const mi = (attrs, label, title, extra = "", meta = "") => `<button type="button" role="menuitem" class="menu-item${extra}" ${attrs} title="${title}"><span>${label}</span>${meta ? `<span class="mmeta">${meta}</span>` : ""}</button>`;
     const items = [];
@@ -2189,10 +2233,10 @@ document.addEventListener("mouseover", (e) => {
   if (!el) { tip.hidden = true; return; }
   tip.textContent = el.dataset.tip;
   tip.hidden = false;
-  const r = el.getBoundingClientRect(), w = tip.offsetWidth, h = tip.offsetHeight, mid = r.top + r.height / 2;
-  const gap = Math.min(r.height / 2, 14) + 4;  // у высокой ячейки шага — над точкой, а не над всей ячейкой
+  const r = el.getBoundingClientRect(), w = tip.offsetWidth, h = tip.offsetHeight, gap = 6;
+  // над всем элементом, а не над его серединой: иначе подсказка закрывает название шага, по которому кликают
   tip.style.left = Math.max(8, Math.min(window.innerWidth - w - 8, r.left + r.width / 2 - w / 2)) + "px";
-  tip.style.top = (mid - gap - h < 8 ? mid + gap : mid - gap - h) + "px";
+  tip.style.top = (r.top - gap - h < 8 ? r.bottom + gap : r.top - gap - h) + "px";
 });
 document.addEventListener("scroll", () => { tip.hidden = true; }, true);
 document.addEventListener("mouseleave", () => { tip.hidden = true; });
@@ -2263,6 +2307,8 @@ async function openOutside(href) {
 document.addEventListener("click", (e) => {
   const cr = e.target.closest("[data-ci-rerun]");
   if (cr) return ciRerun(cr.dataset.ciRerun);
+  const ar = e.target.closest("[data-am-rerun]");
+  if (ar) return ar.disabled ? undefined : amRerun(ar.dataset.amRerun, Number(ar.dataset.amIndex));
   const cc = e.target.closest("[data-ci]");
   if (cc) {  // щелчок закрепляет окно, второй — закрывает
     const ref = cc.dataset.ci;

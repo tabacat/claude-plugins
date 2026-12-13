@@ -127,6 +127,26 @@ STATION = {"new": 0, "planning": 1, "plan_check": 1, "discussing": 1, "answered"
 HISTORY_KEEP = 60  # столько последних переходов хранит задача (защита от роста файла, если стадии зациклятся)
 
 
+def after_merge_rerun(t: dict, cmds: list[str], index) -> tuple[str, dict]:
+    """Повторный запуск after_merge с скрипта index. → (причина отказа или "", новое значение t["after_merge"]).
+    Причины: state (задача не смержена или нет команд), busy (запуск ждёт или идёт), index (нет такого скрипта).
+    Скрипты до index и успешные после него сохраняют итог, остальные — «ждёт»."""
+    am = t.get("after_merge")
+    if t.get("state") != "merged" or not am or not cmds:
+        return "state", {}
+    if not am.get("status"):
+        return "busy", {}
+    if not isinstance(index, int) or isinstance(index, bool) or not 0 <= index < len(cmds):
+        return "index", {}
+    stored = am.get("scripts") or []
+    scripts = []
+    for i, cmd in enumerate(cmds):
+        s = stored[i] if i < len(stored) and isinstance(stored[i], dict) and stored[i].get("cmd") == cmd else None
+        keep = s is not None and (i < index or (i > index and s.get("status") == "ok"))
+        scripts.append(dict(s) if keep else {"cmd": cmd, "status": "wait", "code": None, "at": None})
+    return "", {"wanted": iso(), "from": index, "scripts": scripts}
+
+
 def visited_stations(t: dict) -> set[int]:
     """Шаги доски, через которые задача прошла. Хранятся в самой задаче (stations) и от длины истории не
     зависят. У задачи из прежней версии их нет: тогда считаются по истории, а если её начало уже обрезано,

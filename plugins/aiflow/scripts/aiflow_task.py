@@ -86,7 +86,7 @@ class Task(TypedDict, total=False):
     waits: dict                          # сессия ждёт ответа человека: sid и её последние слова
     setup: dict                          # подготовка рабочей копии командами worktree_setup: wanted, pid, at, dir, status
     files_dropped: bool                  # приложенные файлы (.aiflow/<id>/files) удалены или их не было
-    after_merge: dict                    # команды after_merge после мержа: wanted, pid, at, status, done_at
+    after_merge: dict                    # команды after_merge после мержа: wanted, from, scripts, pid, at, status, done_at
 
     # -- отчёты сессий (aiflow report)
     report_seen: str | None              # rid последнего разобранного отчёта
