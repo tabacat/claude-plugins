@@ -287,11 +287,29 @@ class Actions:
         if not tid:
             return _unknown()
         t = store.task(tid)
-        sid = aiflow_ui._task_session(t) if t else None
-        if not sid:
-            return 400, {"error": L("у задачи ещё нет сессии", "the task has no session yet")}
+        want = body.get("sid")
+        if want:
+            # конкретная сессия шага: она должна принадлежать задаче; живую открываем через attach, остановленную — resume
+            entry = next((e for r in ("planner", "worker") for e in ((t or {}).get("sessions") or {}).get(r) or []
+                          if e.get("id") == want), None)
+            if not entry:
+                return 400, {"error": L("такой сессии у задачи нет", "the task has no such session")}
+            sid = str(want)
+            try:
+                live = (aiflow.Claude(store.root).agents().get(sid) or {}).get("state")
+            except aiflow.AiflowError:
+                live = None
+            conversation = aiflow_ui._resume_id(t, sid)
+            if not conversation and live not in ("working", "done", "blocked"):  # failed, stopped, unknown: not alive
+                conversation = str(entry.get("session_id") or "") or None
+                if not conversation:
+                    return 400, {"error": L("сессию нельзя открыть", "the session cannot be opened")}
+        else:
+            sid = aiflow_ui._task_session(t) if t else None
+            if not sid:
+                return 400, {"error": L("у задачи ещё нет сессии", "the task has no session yet")}
+            conversation = aiflow_ui._resume_id(t, sid)
         title = aiflow_ui.task_tab_title(t, sid)
-        conversation = aiflow_ui._resume_id(t, sid)
         if conversation:
             where = aiflow_ui.open_terminal(store.root, conversation, title, tool="resume")
             return 200, {"ok": True, "where": where, "command": f"claude --resume {conversation}"}
@@ -318,6 +336,13 @@ class Actions:
             return _unknown()
         t = store.task(tid)
         run = aiflow_view.reviewer_session(store, tid) if t else None
+        want = body.get("sid")
+        if want and t:
+            # конкретная сессия ревьюера шага; каталог — прогона, где она шла
+            if not any(s["id"] == want for s in aiflow_view.reviewer_sessions(store, tid)):
+                return 400, {"error": L("такой сессии ревьюера у задачи нет", "the task has no such reviewer session")}
+            dirs = [r.get("dir") for r in aiflow_view.reviewer_runs(store, tid) if r.get("session") == want and r.get("dir")]
+            run = {"session": want, "dir": dirs[-1] if dirs else (run or {}).get("dir")}
         if not run:
             return 400, {"error": L("у задачи ещё нет сессии ревьюера", "the task has no reviewer session yet")}
         where = Path(str(run.get("dir") or ""))  # opencode ищет сессию по проекту, где она шла
