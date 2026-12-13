@@ -3030,6 +3030,7 @@ class TrayAndApp(ProjectCase):
         self.add("a", state="needs_human", human_reason="упал тест")
         self.add("b", state="in_progress")
         self.add("c", state="merged")
+        self.add("d", state="answered")
         srv, url = aiflow_ui.start_server(lambda: [self.store], 0, threading.Event())
         self.addCleanup(srv.server_close)
         self.addCleanup(srv.shutdown)
