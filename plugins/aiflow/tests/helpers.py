@@ -101,6 +101,7 @@ class FakeGH:
         self.calls: list[tuple] = []
         self.batches: list[list[int]] = []  # запросы добора строк (lines_batch)
         self.down = False  # GitHub не отвечает
+        self.call_rc = 0  # код возврата gh-вызовов через call()
         self.behind_by: int | None = None  # на сколько ветки PR отстают от базовой; None — неизвестно
         self.reruns: list = []  # сборки, упавшие задания которых перезапущены
         self.rerun_ok = True
@@ -148,7 +149,7 @@ class FakeGH:
 
     def call(self, *args, timeout=60):
         self.calls.append(args)
-        return SimpleNamespace(returncode=0, stdout="", stderr="")
+        return SimpleNamespace(returncode=self.call_rc, stdout="", stderr="gh failed" if self.call_rc else "")
 
     def last_push_run(self, branch):
         return self.push_run

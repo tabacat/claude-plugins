@@ -913,7 +913,11 @@ class Dispatcher:
                 self.fill_session_ids(t)
                 self.resolve_launching(t)
                 if t.get("hold") and t.get("state") not in TERMINAL:
-                    # задача на паузе: очередь её не двигает — отчёты, ревью, пробуждения ждут «Продолжить»
+                    # задача на паузе: очередь её не двигает — отчёты, ревью, пробуждения ждут «Продолжить».
+                    # Смерженный PR — факт: задача становится merged и без «Продолжить»
+                    seen = self.gh.seen(t["pr"]) if t.get("pr") else None
+                    if seen and seen.get("state") == "MERGED":
+                        self.finish_merged(t)
                     self.store.save_task(t)
                     continue
                 self.retire_forks(t)
@@ -953,6 +957,15 @@ class Dispatcher:
         if on and not t.get("hold"):
             t["hold"] = {"at": iso(), **({"reason": reason} if reason else {})}
             self.emit(t, "held", L(f"{t['id']}: задача на паузе", f"{t['id']}: task paused") + (f" — {reason}" if reason else ""))
+            self.store.save_task(t)  # пауза видна aiflow review сразу, до медленного вызова gh
+            if t.get("pr") and t.get("pr_state") not in ("draft", "merged", "closed"):
+                # автомерж, включённый раньше, иначе смержил бы PR на GitHub, пока задача на паузе
+                try:
+                    p = self.gh.call("pr", "merge", str(t["pr"]), "--disable-auto")
+                    if p.returncode != 0:
+                        self.store.log(t["id"], {"disable_auto_failed": ((p.stderr or p.stdout or "").strip())[:300]})
+                except (AiflowError, OSError) as e:
+                    self.store.log(t["id"], {"disable_auto_failed": str(e)[:300]})
         elif not on and t.pop("hold", None):
             self.emit(t, "unheld", L(f"{t['id']}: задача продолжает", f"{t['id']}: task resumed"))
         self.store.save_task(t)
@@ -2243,7 +2256,10 @@ class Dispatcher:
                 self.release_lock(t)
                 t.pop("approved_sha", None)
                 t.pop("approved_at", None)
-                self.set_state(t, "ready", L("ревью отложено: очередь на паузе", "review postponed: queue paused"))
+                if "task_hold" in ((self.store.review(t["id"]) or {}).get("reasons") or []):  # причины — в review.json
+                    self.set_state(t, "ready", L("ревью отложено: задача была на паузе", "review postponed: the task was on hold"))
+                else:
+                    self.set_state(t, "ready", L("ревью отложено: очередь на паузе", "review postponed: queue paused"))
                 return
             elif st == "ci_rerun":
                 # CI упал на раннере, а не на коде: ревью перезапустило упавшие задания. Исполнителя не будим —
@@ -2353,13 +2369,7 @@ class Dispatcher:
 
     def adv_merged(self, t: dict) -> None:
         self.add_reviewer_usage(t)  # последний раунд ревью заканчивается мержем: забрать его расход до уборки
-        lost = [a for a in t.get("amendments") or [] if not a.get("delivered_at")]
-        if lost and not t.get("amend_lost_told"):
-            t["amend_lost_told"] = True
-            self.emit(t, "amend_lost", L(f"{t['id']}: смержено раньше, чем дошли дополнения "
-                                         f"{', '.join('№' + str(a['n']) for a in lost)} — поставьте их новой задачей",
-                                         f"{t['id']}: merged before additions {', '.join('#' + str(a['n']) for a in lost)} "
-                                         "reached it — add them as a new task"))
+        self.tell_lost_amendments(t)
         if t.get("cleaned"):
             return
         self.settle(t)
@@ -2376,7 +2386,20 @@ class Dispatcher:
 
     adv_done = adv_merged  # задача без PR: итог в событии, в report.json и в её сессии
 
+    def tell_lost_amendments(self, t: dict) -> None:
+        """Задача закончилась раньше, чем дошли дополнения: одно событие с их текстами, чтобы они не пропали молча."""
+        lost = [a for a in t.get("amendments") or [] if not a.get("delivered_at")]
+        if not lost or t.get("amend_lost_told"):
+            return
+        t["amend_lost_told"] = True
+        self.emit(t, "amend_lost", L(f"{t['id']}: задача закончилась раньше, чем дошли дополнения "
+                                     f"{', '.join('№' + str(a['n']) for a in lost)} — поставьте их новой задачей",
+                                     f"{t['id']}: finished before additions {', '.join('#' + str(a['n']) for a in lost)} "
+                                     "reached it — add them as a new task")
+                  + " | " + " | ".join(f"№{a['n']}: {short_reason(a.get('text') or '', 300)}" for a in lost))
+
     def adv_cancelled(self, t: dict) -> None:
+        self.tell_lost_amendments(t)
         self.release_lock(t)
         t["cleaned"] = True
 
