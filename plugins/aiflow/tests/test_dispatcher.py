@@ -533,6 +533,91 @@ class ReviewQueue(ProjectCase):
         self.assertEqual(self.state("a"), "in_review")
         self.assertNotIn("hold", self.task("a"))
 
+    def test_hold_turns_auto_merge_off(self):
+        self.to_ready("a", 1, files=["a.py"])
+        self.store.command({"cmd": "hold", "id": "a"})
+        self.tick()
+        self.assertIn(("pr", "merge", "1", "--disable-auto"), self.gh.calls)
+
+    def test_review_postponed_by_a_task_hold_is_noted_as_such(self):
+        self.to_ready("a", 1, files=["a.py"])
+        self.tick()
+        self.assertEqual(self.state("a"), "in_review")
+        aiflow.write_json(self.store.runs / "a" / "review.json", {"status": "paused", "reasons": ["task_hold"]})
+        self.report("a", "worker", "paused", 1)
+        self.tick()
+        self.assertEqual(self.state("a"), "ready")
+        self.assertIn("задача была на паузе", self.task("a")["history"][-1]["note"])
+
+    def test_failed_disable_auto_is_logged_and_hold_still_holds(self):
+        self.to_ready("a", 1, files=["a.py"])
+        self.gh.call_rc = 1
+        self.store.command({"cmd": "hold", "id": "a"})
+        self.tick()
+        self.assertTrue(self.task("a").get("hold"))
+        log = (self.store.runs / "a" / "log.jsonl").read_text(encoding="utf-8")
+        self.assertIn("disable_auto_failed", log)
+        self.assertIn("gh failed", log)
+
+    def test_cancelled_task_names_its_undelivered_amendments(self):
+        self.to_ready("a", 1, files=["a.py"])
+        t = self.task("a")
+        t["amendments"] = [{"n": 1, "at": aiflow.iso(), "text": "добавить тест", "source": "panel",
+                            "author": None, "delivered_at": None}]
+        self.store.save_task(t)
+        d = aiflow.Dispatcher(self.store, self.claude, self.gh, spawn_review=self.spawn)
+        d.events = []
+        d.cfg = self.store.config()
+        d.q = self.store.queue()
+        d.adv_cancelled(self.task("a"))
+        self.assertIn("добавить тест", "".join(e["text"] for e in d.events if e["kind"] == "amend_lost"))
+
+    def test_held_task_whose_pr_is_merged_becomes_merged_and_resume_is_not_needed(self):
+        self.to_ready("a", 1, files=["a.py"])
+        self.tick()
+        self.assertEqual(self.state("a"), "in_review")
+        t = self.task("a")
+        t["amendments"] = [{"n": 1, "at": aiflow.iso(), "text": "поправить шапку", "source": "panel",
+                            "author": None, "delivered_at": None}]
+        self.store.save_task(t)
+        self.store.command({"cmd": "hold", "id": "a"})
+        self.tick()
+        self.assertEqual(self.state("a"), "in_review")
+        self.gh.prs[1]["state"] = "MERGED"
+        events = self.tick()
+        self.assertEqual(self.state("a"), "merged")
+        self.assertIn("merged", [e["kind"] for e in events])
+        lost = [e for e in events if e["kind"] == "amend_lost"]
+        self.assertEqual(len(lost), 1)
+        self.assertIn("поправить шапку", lost[0]["text"] if "text" in lost[0] else str(lost[0]))
+
+    def test_held_task_with_a_closed_pr_stays_until_resumed(self):
+        self.to_ready("a", 1, files=["a.py"])
+        self.tick()
+        self.store.command({"cmd": "hold", "id": "a"})
+        self.tick()
+        self.gh.prs[1]["state"] = "CLOSED"
+        self.tick()
+        self.assertEqual(self.state("a"), "in_review")
+        self.assertTrue(self.task("a").get("hold"))
+
+    def test_resume_of_a_held_task_with_a_merged_pr_goes_through_the_actions_chain(self):
+        # цепочка из панели: Actions.hold (action «unhold») → store.command → take_commands → Dispatcher.hold
+        from aiflow_actions import Actions
+        self.to_ready("a", 1, files=["a.py"])
+        self.tick()
+        t = self.task("a")
+        t["hold"] = {"at": aiflow.iso()}
+        t["pr_state"] = "merged"
+        self.store.save_task(t)
+        self.gh.prs[1]["state"] = "MERGED"
+        import threading
+        status, body = Actions({}, threading.Event()).hold(self.store, {"action": "unhold", "id": "a"}, "panel")
+        self.assertEqual(status, 200, body)
+        self.tick()
+        self.assertEqual(self.state("a"), "merged")
+        self.assertNotIn("hold", self.task("a"))
+
     def test_held_new_task_starts_no_planner_and_keeps_no_slot(self):
         self.add("a")
         self.store.command({"cmd": "hold", "id": "a"})
