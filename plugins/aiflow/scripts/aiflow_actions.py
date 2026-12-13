@@ -482,6 +482,32 @@ class Actions:
         self.hurry(store)
         return 200, {"ok": True, "id": tid}
 
+    def gh_for(self, store):
+        return tools.GH(store.root)
+
+    def rerun_ci(self, store, body, origin):
+        """Перезапустить упавшие задания CI задачи: `gh run rerun <run> --failed` для каждой сборки с упавшим
+        заданием. Только сборки PR, который очередь уже ведёт, — как «Повторить»."""
+        tid = body.get("id")
+        t = store.task(tid) if tid else None
+        if not t:
+            return _unknown()
+        runs = []
+        for j in (t.get("ci_checks") or {}).get("jobs") or []:
+            if j.get("status") in core.CI_RERUN_STATUSES and j.get("run_id") and j["run_id"] not in runs:
+                runs.append(j["run_id"])
+        if not runs:
+            return 409, {"error": L("нет упавших заданий, которые можно перезапустить",
+                                    "no failed jobs that can be rerun")}
+        gh = self.gh_for(store)
+        for run_id in runs:
+            p = gh.call("run", "rerun", str(run_id), "--failed")
+            if p.returncode != 0:
+                msg = (p.stderr or p.stdout or "").strip()[:300] or f"gh run rerun {run_id}"
+                return 502, {"error": msg}
+        self.hurry(store)
+        return 200, {"ok": True, "runs": runs}
+
     def get_settings(self, store, body, origin):
         """Настройки проекта для формы; команда тестов — только локальной панели."""
         items, error = self.model_list(store).get(bool(body.get("refresh")))
@@ -537,6 +563,7 @@ REGISTRY: dict[str, tuple] = {
     "retry": (Actions.retry, True, INIT),
     "approve": (Actions.approve, True, INIT),
     "undo": (Actions.undo, True, INIT),
+    "rerun_ci": (Actions.rerun_ci, True, INIT),  # перезапускает CI PR, который очередь уже ведёт, как retry
     "cancel": (Actions.cancel, True, INIT),
     "hold": (Actions.hold, True, INIT),
     "unhold": (Actions.hold, True, INIT),

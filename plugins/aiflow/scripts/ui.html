@@ -33,6 +33,8 @@
   /* слова состояний в строке задачи */
   --w-run: #1F4FA8; --w-wait: #8A520A; --w-fail: #B3261E; --w-idle: #5B635D; --w-merged: #6F42C1; --w-done: #1F6E3A;
   --count-bg: #8A520A; --count-ink: #FFFFFF;
+  /* результат CI: точка на шаге, значок в кирпиче, полоса и значки окна проверок */
+  --hook-ok: #2F8A4A; --hook-fail: #B3261E; --hook-run: #4F7FD6; --hook-wait: #A86A12; --hook-on: #FFFFFF;
   --pr-open: #1F7A3A; --pr-draft: #E4E8E4; --pr-draft-ink: #3F4741; --pr-merged: #6F42C1; --pr-closed: #B3261E;
   /* заливка смерженного бруска и его образца в легенде — одна в обеих темах: на ней белый текст */
   --merged-fill: #6F42C1;
@@ -58,6 +60,7 @@
     --hold-a: #232B25; --hold-b: #1E2620; --blocked-bg: #221D1C;
     --w-run: #8FB3F5; --w-wait: #E3A23A; --w-fail: #F08A7C; --w-idle: #A9B3AC; --w-merged: #B794F6; --w-done: #62B686;
     --count-bg: #E3A23A; --count-ink: #111613;
+    --hook-ok: #4DB36F; --hook-fail: #F08A7C; --hook-run: #7FA6EE; --hook-wait: #E3A23A; --hook-on: #111613;
     --pr-open: #238636; --pr-draft: #2C352F; --pr-draft-ink: #C9D1CB; --pr-merged: #8957E5; --pr-closed: #DA3633;
     --focus: 0 0 0 3px rgba(143, 179, 245, .45), 0 0 0 1px #8FB3F5;
     --sh-head: 0 2px 10px rgba(0, 0, 0, .35);
@@ -287,6 +290,56 @@ button.tid:hover { background: transparent; text-decoration: underline; text-und
 .tright { margin-left: auto; display: flex; align-items: center; gap: 6px 12px; flex-wrap: wrap; justify-content: flex-end; }
 .tuse { font-size: 12.5px; color: var(--muted); white-space: nowrap; }
 .tnote { padding-left: 20px; font-size: 12.5px; color: var(--muted); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
+/* CI: метка «CI ✓» в текущем кирпиче ревью и точка 7 px на пройденном */
+.ci-chip { display: inline-flex; align-items: center; gap: 4px; flex: none; min-height: 0; height: 18px; padding: 0 7px; border: 0; border-radius: 9px;
+  font-size: 11.5px; font-weight: 600; line-height: 1; background: var(--surface); color: var(--ink); box-shadow: inset 0 0 0 1px var(--line-strong); }
+.ci-chip:hover { background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--ctl-hover); }
+.ci-chip b { font-weight: 700; font-size: 12px; }
+.ci-chip.ci-ok b { color: var(--hook-ok); } .ci-chip.ci-fail b { color: var(--hook-fail); }
+.ci-chip.ci-run b { color: var(--hook-run); } .ci-chip.ci-wait b { color: var(--hook-wait); }
+.cidot { display: inline-block; vertical-align: middle; margin-left: 6px; width: 7px; height: 7px; border-radius: 50%; flex: none; }
+.cidot.ci-ok { background: var(--hook-ok); } .cidot.ci-fail { background: var(--hook-fail); }
+.cidot.ci-run { background: var(--hook-run); } .cidot.ci-wait { background: var(--hook-wait); }
+/* окно проверок CI: свой элемент, а не #tip — в него можно перевести указатель */
+.cipop { position: fixed; z-index: 80; width: 400px; max-width: calc(100vw - 16px); box-sizing: border-box; background: var(--surface); color: var(--ink);
+  border-radius: 10px; box-shadow: var(--sh-menu); display: flex; flex-direction: column; text-align: left; font-size: 12.5px; font-weight: 400; }
+.cipop[hidden] { display: none; }
+.ci-head { padding: 12px 14px 10px; border-bottom: 1px solid var(--line); display: flex; flex-direction: column; gap: 6px; }
+.ci-title { display: flex; align-items: baseline; gap: 8px; }
+.ci-title b { font-size: 13.5px; font-weight: 600; }
+.ci-title code { font-size: 11.5px; color: var(--muted); }
+.ci-title .when { margin-left: auto; font-size: 11.5px; color: var(--muted); }
+.ci-bar { display: flex; height: 6px; border-radius: 3px; overflow: hidden; gap: 2px; background: var(--step); }
+.ci-counts { display: flex; gap: 4px 10px; flex-wrap: wrap; color: var(--ink-2); font-size: 12px; }
+.ci-cnt { display: inline-flex; align-items: center; gap: 4px; }
+.b-fail { background: var(--hook-fail); } .b-action { background: var(--hook-wait); } .b-run { background: var(--hook-run); }
+.b-queue { background: color-mix(in srgb, var(--hook-wait) 55%, var(--surface)); } .b-ok { background: var(--hook-ok); }
+.b-cancel { background: var(--faint); } .b-skip { background: var(--track); }
+.ci-sw { width: 8px; height: 8px; border-radius: 4px; display: inline-block; }
+.ci-list { padding: 4px 0; max-height: 360px; overflow-y: auto; }
+.ci-gh { display: flex; align-items: center; gap: 6px; padding: 8px 14px 4px; font-size: 11.5px; color: var(--muted); }
+.ci-gh b { font-weight: 600; color: var(--ink-2); }
+.ci-job { display: grid; grid-template-columns: 16px minmax(0, 1fr) auto; gap: 8px; align-items: start; padding: 5px 14px; }
+.ci-job .ic { display: flex; padding-top: 1px; }
+.ci-job .nm { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ci-job .nt { display: block; font-size: 11.5px; color: var(--muted); line-height: 1.4; overflow-wrap: anywhere; }
+.ci-job.is-fail .nt { color: var(--fail-text); }
+.ci-job.is-skip .nm, .ci-job.is-cancel .nm { color: var(--muted); }
+.ci-job .st { font-size: 11.5px; color: var(--muted); white-space: nowrap; text-align: right; }
+.ci-none { padding: 14px; color: var(--muted); }
+.ci-foot { display: flex; align-items: center; gap: 8px; padding: 10px 14px; border-top: 1px solid var(--line); }
+.ci-foot a { color: var(--run); font-size: 12.5px; }
+.ci-foot button { margin-left: auto; }
+.cji { width: 16px; height: 16px; display: block; }
+.cji .m { fill: none; stroke: var(--hook-on); stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.cji.ok circle { fill: var(--hook-ok); } .cji.fail circle { fill: var(--hook-fail); } .cji.action circle { fill: var(--hook-wait); }
+.cji.run .t { fill: none; stroke: var(--line-strong); stroke-width: 2; } .cji.run .a { fill: none; stroke: var(--hook-run); stroke-width: 2; stroke-linecap: round; transform-origin: 8px 8px; }
+@media (prefers-reduced-motion: no-preference) { .cji.run .a { animation: cispin 1s linear infinite; } }
+@keyframes cispin { to { transform: rotate(360deg); } }
+.cji.queue .d { stroke: none; }
+.cji.queue circle { fill: none; stroke: var(--hook-wait); stroke-width: 1.6; stroke-dasharray: 2.4 2.4; } .cji.queue .d { fill: var(--hook-wait); }
+.cji.cancel circle { fill: none; stroke: var(--faint); stroke-width: 1.6; } .cji.cancel path, .cji.skip path { fill: none; stroke: var(--faint); stroke-width: 1.6; stroke-linecap: round; }
+.cji.skip circle { fill: none; stroke: var(--track); stroke-width: 1.6; }
 /* цепочка шагов: пройденные, текущий (широкий, до трёх строк) и все будущие; переносится, не прокручивается */
 .bricks { display: flex; align-items: stretch; gap: 4px; flex-wrap: wrap; min-width: 0; padding-left: 20px; }
 .brick { position: relative; display: flex; flex-direction: column; justify-content: flex-start; gap: 3px; flex: 0 0 auto; min-width: 88px; min-height: 46px;
@@ -746,6 +799,7 @@ button.brick:hover { filter: brightness(.96); }
   </div>
 </div>
 <div id="tip" role="tooltip" hidden></div>
+<div id="cipop" class="cipop" role="dialog" aria-label="CI" hidden></div>
 
 <script nonce="__AIFLOW_NONCE__">
 const TOKEN = document.querySelector('meta[name="aiflow-token"]').content;
@@ -1663,14 +1717,176 @@ function holdsChip(p, t) {
 // Пройденные шаги (от трёх) сложены в один брусок, щелчок разворачивает. Будущие шаги — каждый своим бруском.
 // Брусок текущего шага — широкий, до трёх строк: шаг и время на нём; что происходит; метки и кнопки.
 const unfolded = new Set();
+
+// ---------- проверки CI ----------
+// Состояние проверки по статусам заданий последнего коммита PR (t.ci_checks, его собирает служба).
+const CI_BUCKETS = ["fail", "action", "run", "queue", "ok", "cancel", "skip"];
+const CI_WORDS = { fail: ["упало", "failed"], action: ["ждёт действия", "needs action"], run: ["идёт", "running"], queue: ["в очереди", "queued"],
+  ok: ["прошло", "passed"], cancel: ["отменено", "cancelled"], skip: ["пропущено", "skipped"] };
+const CI_FAIL = new Set(["failure", "timed_out", "startup_failure"]);
+function ciBucket(s) {
+  s = String(s || "").toLowerCase();
+  return CI_FAIL.has(s) ? "fail" : s === "in_progress" ? "run" : s === "action_required" ? "action" : s === "success" ? "ok"
+    : s === "cancelled" ? "cancel" : ["skipped", "neutral", "stale"].includes(s) ? "skip" : "queue";
+}
+function ciWord(b) { return T(...CI_WORDS[b]); }
+// слово у задания — по статусу, счётчики и полоса — по группе
+const CI_STATUS_WORDS = { success: ["прошла", "passed"], failure: ["упала", "failed"], timed_out: ["время вышло", "timed out"],
+  startup_failure: ["не запустилась", "failed to start"], in_progress: ["идёт", "running"], queued: ["в очереди", "queued"],
+  waiting: ["ждёт", "waiting"], pending: ["ожидает", "pending"], requested: ["запрошена", "requested"],
+  action_required: ["нужно действие", "action required"], cancelled: ["отменена", "cancelled"], skipped: ["пропущена", "skipped"],
+  neutral: ["нейтрально", "neutral"], stale: ["устарела", "stale"] };
+function ciStatusWord(s) { const w = CI_STATUS_WORDS[String(s || "").toLowerCase()]; return w ? T(...w) : String(s || ""); }
+// ok ✓, fail ✗, run … (что-то идёт или ждёт), wait ? (проверок ещё нет)
+function ciHook(t) {
+  const jobs = (t.ci_checks && t.ci_checks.jobs) || [];
+  if (!jobs.length) return { cls: "wait", mark: "?", text: T("проверок пока нет", "no checks yet") };
+  const bs = jobs.map(j => ciBucket(j.status));
+  if (bs.includes("fail")) return { cls: "fail", mark: "✗", text: T("есть упавшие проверки", "some checks failed") };
+  if (bs.some(b => b === "run" || b === "queue" || b === "action")) return { cls: "run", mark: "…", text: T("проверки идут", "checks are running") };
+  return { cls: "ok", mark: "✓", text: T("проверки прошли", "checks passed") };
+}
+function ciChip(me, t) {
+  const h = ciHook(t), label = T(`Проверки CI: ${h.text}`, `CI checks: ${h.text}`);
+  return `<button type="button" class="ci-chip ci-${h.cls}" data-ci="${esc(me)}" aria-haspopup="dialog" aria-label="${esc(label)}">CI <b aria-hidden="true">${h.mark}</b></button>`;
+}
+function ciDot(t) {
+  if (!t.ci_checks) return "";
+  const h = ciHook(t);
+  return `<span class="cidot ci-${h.cls}" data-tip="${esc(T(`CI: ${h.text}`, `CI: ${h.text}`))}" role="img" aria-label="${esc(T(`CI: ${h.text}`, `CI: ${h.text}`))}"></span>`;
+}
+const CI_ICONS = {
+  ok: `<circle cx="8" cy="8" r="7"/><path class="m" d="M4.8 8.2l2.2 2.2 4.2-4.6"/>`,
+  fail: `<circle cx="8" cy="8" r="7"/><path class="m" d="M5.6 5.6l4.8 4.8M10.4 5.6l-4.8 4.8"/>`,
+  action: `<circle cx="8" cy="8" r="7"/><path class="m" d="M8 4.5v4M8 11v.1"/>`,
+  run: `<circle class="t" cx="8" cy="8" r="6"/><path class="a" d="M8 2a6 6 0 0 1 6 6"/>`,
+  queue: `<circle cx="8" cy="8" r="6.2"/><circle class="d" cx="8" cy="8" r="1.7"/>`,
+  cancel: `<circle cx="8" cy="8" r="6.2"/><path d="M5 11l6-6"/>`,
+  skip: `<circle cx="8" cy="8" r="6.2"/><path d="M5.5 8h5"/>`,
+};
+function ciIcon(b) { return `<svg class="cji ${b}" viewBox="0 0 16 16" aria-hidden="true">${CI_ICONS[b]}</svg>`; }
+function ciSecs(j) {
+  const a = Date.parse(j.started_at), z = Date.parse(j.completed_at);
+  if (isNaN(a) || isNaN(z) || z < a) return "";
+  const s = Math.round((z - a) / 1000);
+  return s < 60 ? s + T(" с", " s") : Math.floor(s / 60) + T(" мин ", " min ") + (s % 60 ? (s % 60) + T(" с", " s") : "");
+}
+// «запущен N мин назад»: от начала самого раннего задания до сейчас
+function ciAgo(iso) {
+  const ms = Date.now() - Date.parse(iso);
+  if (isNaN(ms)) return "";
+  const d = dur(Math.max(0, ms / 60000));
+  return T(`запущен ${d} назад`, `started ${d} ago`);
+}
+const ciBusy = new Set();
+function ciPopHTML(ref) {
+  const t = taskAt(ref);
+  if (!t) return "";
+  const cc = t.ci_checks || {}, jobs = cc.jobs || [], counts = {};
+  jobs.forEach(j => { const b = ciBucket(j.status); counts[b] = (counts[b] || 0) + 1; });
+  const head = `<div class="ci-title"><b>CI${t.pr ? " · PR #" + esc(t.pr) : ""}</b>${cc.sha ? `<code>${esc(String(cc.sha).slice(0, 7))}</code>` : ""}${cc.started_at ? `<span class="when">${esc(ciAgo(cc.started_at))}</span>` : ""}</div>`;
+  if (!jobs.length) return `<div class="ci-head">${head}</div><div class="ci-none">${T("проверок нет", "no checks")}</div>`
+    + (cc.url && /^https?:\/\//.test(cc.url) ? `<div class="ci-foot"><a href="${esc(cc.url)}" target="_blank" rel="noopener">${T("Открыть на GitHub", "Open on GitHub")}</a></div>` : "");
+  const bar = CI_BUCKETS.filter(b => counts[b]).map(b => `<span class="b-${b}" style="flex:${counts[b]}"></span>`).join("");
+  const cnt = CI_BUCKETS.filter(b => counts[b]).map(b => `<span class="ci-cnt"><span class="ci-sw b-${b}"></span>${counts[b]} ${esc(ciWord(b))}</span>`).join("");
+  const groups = new Map();
+  jobs.forEach(j => {
+    const g = [j.workflow, j.event].filter(Boolean).join(" · ") || T("статусы", "statuses");
+    if (!groups.has(g)) groups.set(g, []);
+    groups.get(g).push(j);
+  });
+  let list = "";
+  for (const [g, js] of groups) {
+    list += `<div class="ci-gh"><b>${esc(g)}</b></div>`;
+    for (const j of js) {
+      const b = ciBucket(j.status), secs = ciSecs(j);
+      list += `<div class="ci-job is-${b}">${`<span class="ic">${ciIcon(b)}</span>`}<span><span class="nm" title="${esc(j.name)}">${esc(j.name)}</span>${j.note ? `<span class="nt">${esc(j.note)}</span>` : ""}</span>`
+        + `<span class="st">${esc(ciStatusWord(j.status))}${secs ? " · " + esc(secs) : ""}</span></div>`;
+    }
+  }
+  const canRerun = jobs.some(j => ciBucket(j.status) === "fail" && j.run_id), busy = ciBusy.has(ref);
+  const link = cc.url && /^https?:\/\//.test(cc.url) ? `<a href="${esc(cc.url)}" target="_blank" rel="noopener">${T("Открыть на GitHub", "Open on GitHub")}</a>` : "";
+  const rerun = canRerun ? `<button type="button" class="s" data-ci-rerun="${esc(ref)}"${busy ? " disabled" : ""}>${busy ? T("Перезапуск…", "Rerunning…") : T("Перезапустить упавшие", "Rerun failed")}</button>` : "";
+  return `<div class="ci-head">${head}<div class="ci-bar" aria-hidden="true">${bar}</div><div class="ci-counts">${cnt}</div></div>`
+    + `<div class="ci-list">${list}</div>` + (link || rerun ? `<div class="ci-foot">${link}${rerun}</div>` : "");
+}
+// одно окно за раз: открывается наведением или щелчком по метке; щелчок закрепляет его
+const cipop = $("cipop");
+let ciRef = null, ciPinned = false, ciTimer = 0;
+function ciPlace() {
+  const a = ciRef && document.querySelector(`[data-ci="${CSS.escape(ciRef)}"]`);
+  if (!a) return ciClose();
+  const r = a.getBoundingClientRect(), w = cipop.offsetWidth, h = cipop.offsetHeight;
+  cipop.style.left = Math.max(8, Math.min(window.innerWidth - w - 8, r.left)) + "px";
+  const below = r.bottom + 6, above = r.top - 6 - h;
+  cipop.style.top = (below + h > window.innerHeight - 8 && above >= 8 ? above : Math.max(8, below)) + "px";
+}
+function ciOpen(ref, pin) {
+  clearTimeout(ciTimer);
+  ciPinned = (ciPinned && ciRef === ref) || pin;
+  ciRef = ref;
+  ciBusyRender(ref);
+  cipop.hidden = false;
+  ciPlace();
+}
+function ciBusyRender(ref) { setHTML(cipop, ciPopHTML(ref)); }
+function ciClose() { clearTimeout(ciTimer); ciRef = null; ciPinned = false; cipop.hidden = true; }
+function ciRefresh() {
+  if (!ciRef) return;
+  if (!taskAt(ciRef)) return ciClose();
+  ciBusyRender(ciRef);
+  ciPlace();
+}
+function ciLater() { clearTimeout(ciTimer); if (!ciPinned) ciTimer = setTimeout(ciClose, 180); }
+async function ciRerun(ref) {
+  const i = ref.lastIndexOf("|");
+  ciBusy.add(ref); ciRefresh();
+  try {
+    await postAction({ action: "rerun_ci", project: ref.slice(0, i), id: ref.slice(i + 1) }, null);
+    toast(T("Упавшие проверки перезапущены", "Failed checks rerun"));
+    setTimeout(load, 1500);
+  } catch (e) {
+    if (!e.silent) toastErr(T("Не перезапустилось: ", "Could not rerun: ") + e.message);
+  } finally { ciBusy.delete(ref); ciRefresh(); }
+}
+document.addEventListener("mouseover", e => {
+  const c = e.target.closest && e.target.closest("[data-ci]");
+  if (c) return ciOpen(c.dataset.ci, false);
+  if (e.target.closest && e.target.closest("#cipop")) clearTimeout(ciTimer);
+});
+document.addEventListener("mouseout", e => {
+  if (!ciRef || ciPinned) return;
+  const to = e.relatedTarget;
+  if (to && to.closest && to.closest("[data-ci], #cipop")) return;
+  if (e.target.closest && e.target.closest("[data-ci], #cipop")) ciLater();
+});
+document.addEventListener("focusin", e => {
+  const c = e.target.closest && e.target.closest("[data-ci]");
+  if (c) ciOpen(c.dataset.ci, false);
+});
+document.addEventListener("focusout", e => {
+  if (!ciRef || ciPinned) return;
+  const to = e.relatedTarget;
+  if (!to || !(to.closest && to.closest("[data-ci], #cipop"))) ciLater();
+});
+document.addEventListener("keydown", e => {
+  if (e.key !== "Escape" || !ciRef) return;
+  const ref = ciRef;
+  ciClose();
+  document.querySelector(`[data-ci="${CSS.escape(ref)}"]`)?.focus({ preventScroll: true });
+});
+window.addEventListener("resize", () => { if (ciRef) ciPlace(); });
+document.addEventListener("scroll", e => { if (ciRef && !(e.target.closest && e.target.closest("#cipop"))) ciPlace(); }, true);
+
 const WIDE = new Set(["run", "wait", "fail", "hold", "queue", "blocked", "cancelled"]);
 function stepMin(t, i) { const s = (t.steps || []).find(x => x.step === i); return s && s.minutes ? s.minutes : 0; }
 function bricks(p, t, st, extra) {
   const stage = t.stage ?? 0, skipped = new Set(t.skipped || []), me = refOf(p.key, t.id);
+  const REVIEW = 5;  // «Ревью»: точка CI остаётся на нём после ревью; метка CI стоит на шагах 4 и 5
   const brick = (i, cls) => {
     const spent = esc(stepTitle(t, i));  // время и циклы шага — по наведению
     const m = cls === "done" ? stepMin(t, i) : 0;
-    return `<span class="brick ${cls}"${spent ? ` data-tip="${spent}"` : ""}><span class="bh"><span class="bn">${esc(STATIONS[i])}</span>${m ? `<span class="bt">${esc(dur(m))}</span>` : ""}</span></span>`;
+    return `<span class="brick ${cls}"${spent ? ` data-tip="${spent}"` : ""}><span class="bh"><span class="bn">${esc(STATIONS[i])}</span>${m ? `<span class="bt">${esc(dur(m))}</span>` : ""}${cls === "done" && i === REVIEW ? ciDot(t) : ""}</span></span>`;
   };
   const done = [], next = [];
   for (let i = 0; i < STATIONS.length; i++) if (!skipped.has(i)) { if (i < stage) done.push(i); else if (i > stage) next.push(i); }
@@ -1680,7 +1896,7 @@ function bricks(p, t, st, extra) {
     const total = done.reduce((a, i) => a + stepMin(t, i), 0);
     out.push(`<button type="button" class="brick fold" data-unfold="${esc(me)}" aria-expanded="false" aria-label="${T(`Пройдено шагов: ${n}. Развернуть`, `${n} steps passed. Unfold`)}" data-tip="${esc(tip)}">`
       + `<span class="bn">${T(`${n} ${n < 5 ? "шага" : "шагов"}`, `${n} steps`)}: ${esc(STATIONS[done[0]])} … ${esc(STATIONS[done[n - 1]])}</span>`
-      + `<span class="bt">${T("пройдены", "passed")}${total ? " · " + esc(dur(total)) : ""}</span></button>`);
+      + `<span class="bt">${T("пройдены", "passed")}${total ? " · " + esc(dur(total)) : ""}${done.includes(REVIEW) ? ciDot(t) : ""}</span></button>`);
   } else {
     if (done.length >= 3) out.push(`<button type="button" class="brick refold" data-unfold="${esc(me)}" aria-expanded="true" title="${T("Сложить пройденные шаги", "Fold the passed steps")}" aria-label="${T("Сложить пройденные шаги", "Fold the passed steps")}">${CHEV}</button>`);
     for (let i = 0; i < stage && i < STATIONS.length; i++) {
@@ -1735,11 +1951,8 @@ function renderBoard(p) {
     const srv = (t.serve || []).filter(s => s.alive).map(serveChip).join("");
     const use = t.tokens ? `<span class="tuse num"${cyclesTotal(t) ? ` data-tip="${T("Всего циклов", "Total cycles")}: ${num(cyclesTotal(t))}. ${esc(cyclesTitle(t))}"` : ""}>${tokens(t.tokens)}${T(" токенов", " tokens")}${t.cost ? " · " + money(t.cost) : ""}</span>` : "";
     const pr = t.pr ? (t.pr_url ? prButton(t) : `<span class="chip pr pr-draft">PR #${esc(t.pr)}</span>`) : "";
-    // сводка CI последнего коммита PR (t.ci); подробности по задачам CI — отдельной задачей
-    const c = !isEnded(t) && t.ci && Number(t.ci.total) ? t.ci : null;
-    const ci = !c ? "" : `<span class="chip pill dep-${c.failed ? "fail" : c.pending ? "wait" : "done"}" data-tip="${esc(T(
-      `CI: прошло ${c.passed}, упало ${c.failed}, идёт ${c.pending} из ${c.total}`, `CI: ${c.passed} passed, ${c.failed} failed, ${c.pending} running of ${c.total}`))}">${
-      c.failed ? T(`CI: упало ${c.failed}`, `CI: ${c.failed} failed`) : c.pending ? T("CI идёт", "CI running") : T("CI прошёл", "CI passed")}</span>`;
+    // метка CI — в бруске шага «Ждёт ревью» и «Ревью»; окно проверок открывается по ней
+    const ci = !isEnded(t) && [4, 5].includes(t.stage ?? 0) ? ciChip(me, t) : "";
     // Все действия задачи — в меню «⋯»
     const mi = (attrs, label, title, extra = "", meta = "") => `<button type="button" role="menuitem" class="menu-item${extra}" ${attrs} title="${title}"><span>${label}</span>${meta ? `<span class="mmeta">${meta}</span>` : ""}</button>`;
     const items = [];
@@ -1916,7 +2129,7 @@ document.addEventListener("keydown", e => {
 // а по шагам доски водят курсором подряд.
 const tip = $("tip");
 document.addEventListener("mouseover", (e) => {
-  const el = e.target.closest ? e.target.closest("[data-tip]") : null;
+  const el = e.target.closest && !e.target.closest(".ci-chip, #cipop") ? e.target.closest("[data-tip]") : null;
   if (!el) { tip.hidden = true; return; }
   tip.textContent = el.dataset.tip;
   tip.hidden = false;
@@ -1965,6 +2178,7 @@ function render(s) {
   renderEvents();
   renderSettingsProjects();
   renderTabs();
+  ciRefresh();
 }
 
 // «Ждут вас» → строка задачи на доске: вкладка задач, проект развёрнут, задача и её связи подсвечены
@@ -1991,6 +2205,15 @@ async function openOutside(href) {
 }
 
 document.addEventListener("click", (e) => {
+  const cr = e.target.closest("[data-ci-rerun]");
+  if (cr) return ciRerun(cr.dataset.ciRerun);
+  const cc = e.target.closest("[data-ci]");
+  if (cc) {  // щелчок закрепляет окно, второй — закрывает
+    const ref = cc.dataset.ci;
+    if (ciRef === ref && ciPinned) ciClose(); else ciOpen(ref, true);
+    return;
+  }
+  if (ciRef && !e.target.closest("#cipop")) ciClose();
   const mb = e.target.closest("[data-menu]");
   if (mb) return setMenu(openMenu === mb.dataset.menu ? null : mb.dataset.menu);
   if (openMenu) {  // клик по пункту выполняет его, клик мимо — просто закрывает меню

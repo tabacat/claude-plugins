@@ -383,6 +383,42 @@ def ci_summary(rollup: list | None, sha: str | None = None) -> dict:
     return out
 
 
+CI_RERUN_STATUSES = {"failure", "timed_out", "startup_failure"}  # корзина «упало» окна CI: их и перезапускает rerun_ci
+CI_CONTEXT_STATUS = {"SUCCESS": "success", "FAILURE": "failure", "ERROR": "failure", "PENDING": "pending", "EXPECTED": "pending"}
+CI_RUN_URL_RE = re.compile(r"/actions/runs/(\d+)")
+
+
+def ci_job(c: dict) -> dict:
+    """Одна проверка коммита → задание для окна CI. Читает и узел GraphQL (после pr_from_graphql), и ответ
+    gh pr view --json. В заданиях нет путей и текста логов: список уходит на сервер."""
+    ctx = "context" in c and "name" not in c
+    name = str(c.get("context") if ctx else c.get("name") or "")
+    if ctx:
+        status = CI_CONTEXT_STATUS.get(str(c.get("state") or "").upper(), str(c.get("state") or "pending").lower())
+    else:
+        done = str(c.get("conclusion") or "")
+        status = (done or str(c.get("status") or "queued")).lower()
+    url = str(c.get("detailsUrl") or c.get("targetUrl") or "")
+    run_id = c.get("runId")
+    if not run_id:
+        m = CI_RUN_URL_RE.search(url)
+        run_id = m.group(1) if m else None
+    flow = str(c.get("workflowFile") or "")
+    flow = flow.replace("\\", "/").rsplit("/", 1)[-1] or str(c.get("workflowName") or "")
+    note = str(c.get("title") or c.get("description") or "")
+    return {"name": name, "status": status, "workflow": flow, "event": str(c.get("event") or "").lower(),
+            "run_id": int(run_id) if run_id else None,
+            "started_at": c.get("startedAt") or c.get("createdAt") or None, "completed_at": c.get("completedAt") or None,
+            "url": url, "note": "" if note == name else note[:300]}
+
+
+def ci_checks(rollup: list | None, sha: str | None = None, url: str | None = None) -> dict:
+    """Проверки CI головного коммита PR по заданиям — для окна проверок в панели. ci_summary остаётся как был."""
+    jobs = [ci_job(c) for c in rollup or [] if isinstance(c, dict)]
+    starts = sorted(j["started_at"] for j in jobs if j["started_at"])
+    return {"sha": sha, "started_at": starts[0] if starts else None, "url": url or "", "jobs": jobs}
+
+
 def ci_text(ci: dict | None) -> str:
     if not ci or not ci.get("total"):
         return ""

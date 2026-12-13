@@ -30,7 +30,7 @@ from aiflow_core import (
     queue_pauses, unplanned_amendments, approve_plan as _core_approve_plan,
     REVIEW_ACTIONS, SIDE_STATES, STAGES, STAGE_LABEL, STATION, TALK_KINDS, TASK_ID_RE, TEMPLATES, TERMINAL, TickBusy,
     BUILD, VERSION, WHAT_TO_DO, WORKER_MD, WORKER_STAGES, _BOOT, after, in_plugin_cache, install_rank, age_minutes, aiflow_home,
-    boot_time, by_complexity, check_model_field, ci_summary, ci_text, context_choice, gh_account_for, gh_is_read,
+    boot_time, by_complexity, check_model_field, ci_checks, ci_summary, ci_text, context_choice, gh_account_for, gh_is_read,
     gh_account_env, gh_token, gh_with_retry, GH_LOGIN_RE, LABEL_SPECS, label_spec,
     glob_to_re, inbox_dirs, is_direct, is_human_comment, iso, kill_tree, need, notify_level, notify_status, now,
     owner_alive, parse_iso, path_matches, pid_alive, planner_choice, process_start, read_json, repo_root, run,

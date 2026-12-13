@@ -11,7 +11,7 @@ import aiflow_actions as act
 import aiflow_service as svc
 
 REMOTE = {"tick", "pause", "resume", "retry", "approve", "undo", "cancel", "hold", "unhold", "amend", "after", "set_description",
-          "set_explorer", "set_reviewer_model", "enqueue", "get_settings"}
+          "set_explorer", "set_reviewer_model", "enqueue", "get_settings", "rerun_ci"}
 
 
 class FakeModels:
@@ -83,6 +83,41 @@ class ActionsTests(ProjectCase):
         texts = [e["text"] for e in self.store.events() if e["kind"] == "config"]
         self.assertTrue(texts[-2].endswith("(из панели)"), texts)
         self.assertTrue(texts[-1].endswith("(remote: alice)"), texts)
+
+    def fake_gh(self, code=0, stderr=""):
+        from types import SimpleNamespace
+        calls = []
+        self.actions.gh_for = lambda store: SimpleNamespace(
+            call=lambda *args, timeout=60: calls.append(args) or SimpleNamespace(returncode=code, stdout="", stderr=stderr))
+        return calls
+
+    def checks(self, *jobs):
+        return {"sha": "s", "url": "u", "started_at": None, "jobs": [
+            {"name": n, "status": st, "run_id": run, "workflow": "ci.yml", "event": "pull_request", "note": ""}
+            for n, st, run in jobs]}
+
+    def test_rerun_ci_reruns_each_failed_run_once(self):
+        self.add("a", ci_checks=self.checks(("unit", "failure", 7), ("e2e", "timed_out", 7), ("build", "startup_failure", 8),
+                                            ("lint", "success", 9), ("ext", "failure", None)))
+        calls = self.fake_gh()
+        self.assertEqual(self.run_action(action="rerun_ci", id="a"), (200, {"ok": True, "runs": [7, 8]}))
+        self.assertEqual(calls, [("run", "rerun", "7", "--failed"), ("run", "rerun", "8", "--failed")])
+
+    def test_rerun_ci_without_failed_jobs_is_a_conflict(self):
+        self.add("a", ci_checks=self.checks(("unit", "success", 7), ("ext", "failure", None), ("x", "cancelled", 7)))
+        self.add("b")
+        calls = self.fake_gh()
+        for tid in ("a", "b"):
+            code, data = self.run_action(action="rerun_ci", id=tid)
+            self.assertEqual(code, 409, tid)
+            self.assertIn("error", data)
+        self.assertEqual(calls, [])
+
+    def test_rerun_ci_reports_the_gh_message(self):
+        self.add("a", ci_checks=self.checks(("unit", "failure", 7)))
+        self.fake_gh(code=1, stderr="run 7 cannot be rerun; it is still in progress\n")
+        self.assertEqual(self.run_action(origin="panel", action="rerun_ci", id="a"),
+                         (502, {"error": "run 7 cannot be rerun; it is still in progress"}))
 
     def test_hold_and_unhold_queue_a_command(self):
         self.add("a")
