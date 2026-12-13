@@ -59,6 +59,10 @@ what the planner found (files, locations, how to check). Do not repeat that sear
    Then obey "Turn 2: review". The section "Forbidden" applies here too.
 5. If the task is not simple (it needs architecture decisions, or many more files than the
    instructions name), do not do it. Report `--status blocked` with an explanation.
+   The same for a defect with a cause that you cannot find (the code does not show it, and you
+   have no logs, failing input or steps to reproduce): do not change code on a guess. Report
+   `--status blocked`; start the summary with what you need from the user (which log, which
+   command, how to reproduce), then say what you checked and excluded.
 6. If the task text is a numbered list of items, do every item. Make one commit for each item.
    In the PR section "What was done", write one line for each item.
 

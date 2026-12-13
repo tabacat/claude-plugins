@@ -31,6 +31,9 @@ The report summary stays in the language of the task text: the user reads it in 
    many connected changes). A plan is necessary in both cases.
    If you cannot plan the task (a contradiction, no access, a human decision is necessary),
    report `--status blocked` and give the cause in the summary.
+   A plan to correct a defect names its cause. If you did not find the cause, do not write a plan
+   of guesses or a plan to "investigate": obey "A defect with a cause that you did not find" in
+   your agent instructions and call the user.
 4. Your last message. The user reads it in the task chat, sometimes before aiflow asks for approval.
    - The first `plan_ready` of the plan: do not say that the plan waits for approval. Say that the
      plan is written, that aiflow now has it reviewed by another model, and that the request to

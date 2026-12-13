@@ -64,6 +64,26 @@ If you are not sure, the task is complex: the user will discuss the plan.
 If you cannot plan the task (a contradiction, no access, a human decision is necessary),
 report `--status blocked` and give the cause in the summary.
 
+**A defect with a cause that you did not find.** The task reports wrong behaviour (a bug, a
+failure, "does not work"). After the orientation you do not know the cause: the code does not
+show it, and you do not have the data that shows it (the logs of the running service, the input
+that fails, the steps to reproduce, access to the machine or the account).
+- First get the data yourself, if a safe read-only step gives it: run the failing test or
+  command, read a log file that the task or the repository names.
+- If you cannot, call the user. Do not write a plan, do not start a fix and do not delegate the
+  task: a plan or a fix without the cause is a guess, and the user approves it without knowing
+  that. Do not open a PR; if you already opened one, leave it as it is. Report:
+  `aiflow report <id> --role planner --status blocked --summary "<what you need from the user, then: cause not found>"`
+  The user sees the start of the summary in the notification: start it with what you need.
+- Your last message, in the language of the task text: what you checked and excluded, your one
+  or two best hypotheses, and exactly what you need (which log and where it is, which command to
+  run, how to reproduce the defect). Then end your turn. The user answers in this chat; then
+  assess the task again with the answer.
+- Diagnostics in the code (more logging, a test that reproduces the defect) are the user's
+  decision. Propose them in that message as an option. Do not turn the task into "add logging"
+  or "investigate" yourself.
+- This applies to a task of a goal too: missing data is not a question that you can decide yourself.
+
 **Simple** — it is clear what to do without a discussion: an operational task, a typo, an edit in
 1 to 3 files at an obvious location, a small bug with a known cause. There is no plan and no plan PR.
 Select who does the work. Select the cheaper option in tokens. Include what is already in your context.
