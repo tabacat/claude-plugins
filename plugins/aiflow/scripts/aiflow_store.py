@@ -287,10 +287,18 @@ class Store:
             return []  # замок держит отмена или запись: команды заберёт следующий проход
         try:
             cmds = self.pending_commands()
-            p.unlink(missing_ok=True)
+            # На Windows файл не удаляется, пока его читает другой поток: панель и снимок для сервера смотрят
+            # ждущие команды без замка. Так было: проход падал с PermissionError. Повторяем; если файл всё ещё
+            # занят, команды остаются в нём до следующего прохода — вернуть их сейчас значило бы применить дважды.
+            for _attempt in range(20):
+                try:
+                    p.unlink(missing_ok=True)
+                    return cmds
+                except PermissionError:
+                    time.sleep(0.05)
+            return []
         finally:
             lock.release()
-        return cmds
 
     def drop_command(self, cid: str) -> dict | None:
         """Отменить команду, которую очередь ещё не применила. → отменённая команда; None — её уже нет

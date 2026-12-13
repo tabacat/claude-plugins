@@ -4,12 +4,14 @@ from __future__ import annotations
 import threading
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from helpers import ProjectCase
 
 import aiflow
 import aiflow_actions as act
 import aiflow_service as svc
+import aiflow_store
 
 REMOTE = {"tick", "pause", "resume", "retry", "approve", "undo", "cancel", "hold", "unhold", "amend", "after", "set_description",
           "set_explorer", "set_reviewer_model", "enqueue", "get_settings", "rerun_ci"}
@@ -260,6 +262,35 @@ class ActionsTests(ProjectCase):
         self.assertEqual(out["tasks"][0], {"id": "a", "worktree": "<project>/wt", "log": "~/x.log"})
         self.assertEqual([e["text"] for e in out["events"]],
                          ["команда тестов", "test command", "описание проекта: магазин (из панели)"])
+
+
+class BusyCommandsFile(ProjectCase):
+    """Windows не удаляет commands.jsonl, пока его читает другой поток (панель, снимок для сервера)."""
+
+    def busy(self, times: int):
+        real, left = Path.unlink, [times]
+
+        def unlink(path, missing_ok=False):
+            if path.name == "commands.jsonl" and left[0] > 0:
+                left[0] -= 1
+                raise PermissionError(32, "The process cannot access the file because it is being used by another process")
+            return real(path, missing_ok=missing_ok)
+
+        return mock.patch.object(Path, "unlink", unlink), mock.patch.object(aiflow_store.time, "sleep", lambda s: None)
+
+    def test_a_file_that_is_read_for_a_moment_is_taken_after_a_retry(self):
+        self.store.command({"cmd": "pause", "reason": "x"})
+        a, b = self.busy(3)
+        with a, b:
+            self.assertEqual([c["cmd"] for c in self.store.take_commands()], ["pause"])
+        self.assertEqual(self.store.pending_commands(), [])
+
+    def test_a_file_that_stays_busy_keeps_its_commands_for_the_next_pass(self):
+        self.store.command({"cmd": "pause", "reason": "x"})
+        a, b = self.busy(1000)
+        with a, b:
+            self.assertEqual(self.store.take_commands(), [])  # не PermissionError на весь проход и не команда дважды
+        self.assertEqual([c["cmd"] for c in self.store.take_commands()], ["pause"])
 
 
 if __name__ == "__main__":
