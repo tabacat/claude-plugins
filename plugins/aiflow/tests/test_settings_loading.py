@@ -30,7 +30,14 @@ class SettingsLoading(unittest.TestCase):
     def test_version_state_survives_settings_reload(self):
         shown = self.body("function showVersion(v)")
         self.assertIn("const first = !t.dataset.loaded", shown)
-        self.assertRegex(shown, r"if \(first\) \{[^}]*verhint|if \(first\) \{[^}]*h\.textContent")
+        self.assertIn("if (first) {", shown)
+        self.assertIn("paintVerHint();", shown)
+        self.assertIn("function paintVerHint()", self.html)
+        self.assertIn("paintVerHint();\n}", self.body("function setVerMode("))  # смена языка перерисовывает подсказку
+
+    def test_empty_project_list_still_loads_the_version(self):
+        self.assertNotIn("if (!key ||", self.body("function ensureSettings("))
+        self.assertIn("settingsTried = key;\n    st.className = \"hint err\"", self.html)
 
     def test_loaders_are_muted(self):
         self.assertTrue(re.search(r"\.hint \.ld\s*\{\s*color: var\(--muted\)", self.html))

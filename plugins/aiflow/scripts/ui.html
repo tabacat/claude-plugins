@@ -2474,7 +2474,7 @@ document.addEventListener("click", (e) => {
 });
 
 // Версия плагина и обновление: только локальная панель (can_update). Состояние кнопки: check → update.
-var autoChecked = false, verCan = false;
+var autoChecked = false, verCan = false, verHint = null;
 var verMode = "check", verLatest = "", verBusy = false;  // var: applyLang вызывает setVerMode раньше этой строки
 // Пока версии нет: лоадер и неактивная кнопка, а не пустая строка под заголовком
 function versionLoading() {
@@ -2499,8 +2499,8 @@ function showVersion(v) {
     b.hidden = SERVER || !v.can_update;
     b.disabled = verBusy;
     b.title = "";
-    h.className = "hint";
-    h.textContent = !SERVER && !v.can_update && v.reason ? T("Проверка обновления недоступна: ", "Update check unavailable: ") + v.reason : "";
+    verHint = !SERVER && !v.can_update && v.reason ? { k: "off", s: v.reason } : null;
+    paintVerHint();
   }
   verCan = !SERVER && !!v.can_update;
   maybeAutoCheck();
@@ -2511,9 +2511,21 @@ function maybeAutoCheck() {
   autoChecked = true;
   runVerAction(true);
 }
+// Подсказка под версией хранится как состояние и рисуется заново при смене языка
+function paintVerHint() {
+  if (verBusy) return;  // идёт проверка: лоадер не трогаем
+  const h = $("verhint"), s = verHint;
+  h.className = s && s.k === "err" ? "hint err" : "hint";
+  h.textContent = !s ? "" : s.k === "off" ? T("Проверка обновления недоступна: ", "Update check unavailable: ") + s.s
+    : s.k === "latest" ? T("Установлена последняя версия", "You have the latest version")
+    : s.k === "new" ? T("Доступна новая версия: ", "A new version is available: ") + s.s.slice(0, 7)
+    : s.k === "done" ? T("Обновлено: служба перейдёт на новую версию", "Updated: the service will switch to the new version") + (s.s ? "\n" + s.s : "")
+    : s.s;
+}
 function setVerMode(mode, latest) {
   verMode = mode; verLatest = latest || "";
   $("verbtn").textContent = mode === "update" ? T("Обновить до ", "Update to ") + verLatest.slice(0, 7) : T("Проверить обновление", "Check for updates");
+  paintVerHint();
 }
 async function runVerAction(auto) {
   const b = $("verbtn"), h = $("verhint");
@@ -2522,22 +2534,19 @@ async function runVerAction(auto) {
     if (verMode === "update") {
       h.textContent = T("Обновляю…", "Updating…");
       const d = await postAction({ action: "update_plugin" });
-      setVerMode("check");
-      h.textContent = T("Обновлено: служба перейдёт на новую версию", "Updated: the service will switch to the new version") + (d.output ? "\n" + d.output : "");
+      verHint = { k: "done", s: d.output || "" };
+      verBusy = false; setVerMode("check");
     } else {
       if (auto) { h.className = "hint busy"; h.innerHTML = ciIcon("run") + `<span class="ld">${T("Проверяю обновления…", "Checking for updates…")}</span>`; }
       else h.textContent = T("Проверяю…", "Checking…");
       const d = await postAction({ action: "check_update" });
-      h.className = "hint";
-      if (d.update) { setVerMode("update", d.latest); h.textContent = T("Доступна новая версия: ", "A new version is available: ") + d.latest.slice(0, 7); }
-      else h.textContent = T("Установлена последняя версия", "You have the latest version");
+      verHint = d.update ? { k: "new", s: d.latest } : { k: "latest" };
+      verBusy = false; setVerMode(d.update ? "update" : "check", d.latest);
     }
   } catch (e) {
-    h.className = "hint";
-    h.textContent = "";
-    if (!e.silent) { h.className = "hint err"; h.textContent = e.message; }
+    verHint = e.silent ? null : { k: "err", s: e.message };
   }
-  finally { b.disabled = verBusy = false; }
+  finally { b.disabled = verBusy = false; paintVerHint(); }
 }
 $("verbtn").addEventListener("click", () => runVerAction(false));
 setVerMode("check");
@@ -2546,7 +2555,7 @@ let settingsFor = null, versionSeq = 0, settingsTried = null, settingsLoading = 
 // Настройки проекта: при показе вкладки и когда пришёл список проектов, а не только по toggle (он срабатывает до /api/state)
 function ensureSettings(retry) {
   const key = $("rmproj").value;
-  if (!key || settingsLoading || settingsFor === key || (!retry && settingsTried === key)) return;
+  if (settingsLoading || settingsFor === key || (!retry && settingsTried === key)) return;  // пустой ключ тоже грузим раз: версия и «Нет проектов.»
   loadSettings(false);
 }
 // Версия — отдельным запросом: ответ настроек ждёт список моделей (opencode models), версия не должна
@@ -2564,6 +2573,7 @@ async function loadSettings(refresh) {
   versionLoading();
   const ver = SERVER ? null : loadVersion();
   if (!key) {
+    settingsTried = key;
     st.className = "hint err"; st.textContent = T("Нет проектов.", "No projects.");
     if (!ver || !await ver) versionFailed();
     return;
