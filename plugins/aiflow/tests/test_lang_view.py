@@ -44,8 +44,8 @@ class ViewLanguage(ProjectCase):
         self.assertEqual(self.row("q")["label"], "question")
         # сразу после запуска состояния сессии ещё нет, а пока она работает, вопрос никого не ждёт
         self.assertIsNone(self.row("q")["needs"])
-        live = lambda state: next(r for r in aiflow.build_state(self.store, {"p1": {"state": state}})["tasks"]
-                                  if r["id"] == "q")
+        def live(state):
+            return next(r for r in aiflow.build_state(self.store, {"p1": {"state": state}})["tasks"] if r["id"] == "q")
         self.assertIsNone(live("working")["needs"])
         self.assertEqual(live("done")["needs"], "the question is waiting for you — open the session")
         self.assertEqual(live("blocked")["needs"], "the question is waiting for you — open the session")
