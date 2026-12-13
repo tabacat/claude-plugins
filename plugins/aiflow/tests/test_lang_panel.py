@@ -58,7 +58,9 @@ class PanelLanguage(ProjectCase):
         # так было: панель — окно приложения Edge, браузер по умолчанию Firefox, а PR открывались в Edge
         import aiflow_ui
         from unittest import mock
-        with mock.patch("webbrowser.open", return_value=True) as opened:
+        with mock.patch.object(aiflow_ui.sys, "platform", "win32"), \
+                mock.patch.object(aiflow_ui.os, "startfile", create=True) as opened, \
+                mock.patch.dict(aiflow_ui.os.environ, {"BROWSER": "true"}):
             self.assertEqual(self.post({"action": "open_url", "value": "https://github.com/o/r/pull/1"}),
                              (200, {"ok": True}))
             self.assertEqual(self.post({"action": "open_url", "value": "file:///C:/Windows/notepad.exe"})[0], 400)

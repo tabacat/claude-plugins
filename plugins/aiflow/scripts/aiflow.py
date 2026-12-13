@@ -1427,8 +1427,8 @@ def cmd_url(args, root: Path | None) -> int:
 
 def cmd_app(args, root: Path | None) -> int:
     """aiflow как приложение: автозапуск службы при входе в систему и установка панели приложением (PWA)."""
-    import webbrowser
     import aiflow_service as svc
+    import aiflow_ui
     if args.remove:
         print(L("Автозапуск выключен: ", "Start at sign-in is off: ") + svc.autostart(False))
         if svc.install_cli(False):
@@ -1480,7 +1480,7 @@ def cmd_app(args, root: Path | None) -> int:
             "Install the app: in the panel that opens, press \"Install the app\" (Edge or Chrome). "
             "It appears in the Start menu with its own icon and window."))
     if not args.no_open:
-        webbrowser.open(url)  # обычная вкладка: в окне без адресной строки браузер установку не предлагает
+        aiflow_ui.open_url(url)  # обычная вкладка: в окне без адресной строки браузер установку не предлагает
     return 0
 
 
