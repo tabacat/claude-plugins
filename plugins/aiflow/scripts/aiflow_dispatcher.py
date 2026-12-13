@@ -2128,7 +2128,7 @@ class Dispatcher:
         по нему на пройденном шаге рисуется точка CI. Проверок ещё не было — поля нет."""
         rollup = pr.get("statusCheckRollup")
         t["ci"] = ci_summary(rollup, pr.get("headRefOid"))
-        if not rollup and not t.get("ci_checks"):
+        if not rollup:  # проверок в этот проход нет: прежние (если были) остаются
             return
         base = self.gh.repo_url()
         t["ci_checks"] = ci_checks(rollup, pr.get("headRefOid"), f"{base}/pull/{t['pr']}/checks" if base else None)

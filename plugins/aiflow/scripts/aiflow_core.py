@@ -384,7 +384,7 @@ def ci_summary(rollup: list | None, sha: str | None = None) -> dict:
 
 
 CI_RERUN_STATUSES = {"failure", "timed_out", "startup_failure"}  # корзина «упало» окна CI: их и перезапускает rerun_ci
-CI_CONTEXT_STATUS ={"SUCCESS": "success", "FAILURE": "failure", "ERROR": "failure", "PENDING": "pending", "EXPECTED": "pending"}
+CI_CONTEXT_STATUS = {"SUCCESS": "success", "FAILURE": "failure", "ERROR": "failure", "PENDING": "pending", "EXPECTED": "pending"}
 CI_RUN_URL_RE = re.compile(r"/actions/runs/(\d+)")
 
 

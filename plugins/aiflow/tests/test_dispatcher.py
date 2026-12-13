@@ -661,6 +661,10 @@ class InReview(ProjectCase):
                          [("unit", "failure", 77), ("lint", "success", None)])
         shown = next(x for x in aiflow.build_state(self.store, [])["tasks"] if x["id"] == "a")
         self.assertEqual(shown["ci_checks"]["jobs"][0]["name"], "unit")
+        # проход без проверок (gh ответил пусто) не стирает последние известные задания
+        self.gh.prs[1]["statusCheckRollup"] = []
+        self.tick()
+        self.assertEqual([j["name"] for j in self.task("a")["ci_checks"]["jobs"]], ["unit", "lint"])
 
     def test_task_without_any_checks_has_no_ci_checks(self):
         self.to_ready("a", 1, files=["a.py"])

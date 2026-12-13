@@ -1771,20 +1771,27 @@ function ciSecs(j) {
   const s = Math.round((z - a) / 1000);
   return s < 60 ? s + T(" с", " s") : Math.floor(s / 60) + T(" мин ", " min ") + (s % 60 ? (s % 60) + T(" с", " s") : "");
 }
+// «запущен N мин назад»: от начала самого раннего задания до сейчас
+function ciAgo(iso) {
+  const ms = Date.now() - Date.parse(iso);
+  if (isNaN(ms)) return "";
+  const d = dur(Math.max(0, ms / 60000));
+  return T(`запущен ${d} назад`, `started ${d} ago`);
+}
 const ciBusy = new Set();
 function ciPopHTML(ref) {
   const t = taskAt(ref);
   if (!t) return "";
   const cc = t.ci_checks || {}, jobs = cc.jobs || [], counts = {};
   jobs.forEach(j => { const b = ciBucket(j.status); counts[b] = (counts[b] || 0) + 1; });
-  const head = `<div class="ci-title"><b>CI${t.pr ? " · PR #" + esc(t.pr) : ""}</b>${cc.sha ? `<code>${esc(String(cc.sha).slice(0, 7))}</code>` : ""}${cc.started_at ? `<span class="when">${esc(time(cc.started_at))}</span>` : ""}</div>`;
+  const head = `<div class="ci-title"><b>CI${t.pr ? " · PR #" + esc(t.pr) : ""}</b>${cc.sha ? `<code>${esc(String(cc.sha).slice(0, 7))}</code>` : ""}${cc.started_at ? `<span class="when">${esc(ciAgo(cc.started_at))}</span>` : ""}</div>`;
   if (!jobs.length) return `<div class="ci-head">${head}</div><div class="ci-none">${T("проверок нет", "no checks")}</div>`
     + (cc.url && /^https?:\/\//.test(cc.url) ? `<div class="ci-foot"><a href="${esc(cc.url)}" target="_blank" rel="noopener">${T("Открыть на GitHub", "Open on GitHub")}</a></div>` : "");
   const bar = CI_BUCKETS.filter(b => counts[b]).map(b => `<span class="b-${b}" style="flex:${counts[b]}"></span>`).join("");
   const cnt = CI_BUCKETS.filter(b => counts[b]).map(b => `<span class="ci-cnt"><span class="ci-sw b-${b}"></span>${counts[b]} ${esc(ciWord(b))}</span>`).join("");
   const groups = new Map();
   jobs.forEach(j => {
-    const g = [j.workflow, j.event].filter(Boolean).join(" · ") || T("без workflow", "no workflow");
+    const g = [j.workflow, j.event].filter(Boolean).join(" · ") || T("статусы", "statuses");
     if (!groups.has(g)) groups.set(g, []);
     groups.get(g).push(j);
   });

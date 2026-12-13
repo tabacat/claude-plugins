@@ -46,6 +46,10 @@ class FromGraphql(unittest.TestCase):
         rollup = self.rollup(run_node("a", None, "IN_PROGRESS"), run_node("b", None, "QUEUED"))
         self.assertEqual([j["status"] for j in core.ci_checks(rollup)["jobs"]], ["in_progress", "queued"])
 
+    def test_waiting_pending_and_requested_use_the_status(self):
+        rollup = self.rollup(*(run_node(s, None, s.upper()) for s in ("waiting", "pending", "requested")))
+        self.assertEqual([j["status"] for j in core.ci_checks(rollup)["jobs"]], ["waiting", "pending", "requested"])
+
     def test_note_equal_to_the_name_is_dropped(self):
         job = core.ci_checks(self.rollup(run_node("lint", "SUCCESS", title="lint")))["jobs"][0]
         self.assertEqual(job["note"], "")
