@@ -618,7 +618,7 @@ def start_server(provider, port: int, wake: threading.Event, service: bool = Fal
                             into[k] += add[k]
                         for k, v in add["lines"].items():
                             into["lines"][k] += v
-                        for k in ("cost", "tokens", "finished_tokens"):
+                        for k in ("cost", "tokens", "finished_tokens", "cache"):
                             for role, v in add[k].items():
                                 into[k][role] = round(into[k][role] + v, 4)
                 if total is None:

@@ -653,7 +653,7 @@ button.bh.go:hover .bn { text-decoration: underline; text-underline-offset: 3px;
 <section id="usage" hidden>
   <h2 data-en="Token usage">Расход токенов</h2>
   <div class="wrap"><table>
-    <thead><tr><th data-en="Project, task">Проект, задача</th><th data-en="Model">Модель</th><th title="Сколько раз весь контекст ушёл на сервер и вернулся ответ" data-en-title="How many times the whole context went to the server and a reply came back" data-en="Cycles">Циклы</th><th data-en="Input">Вход</th><th data-en="Output">Выход</th><th data-en="Cache read">Кэш: чтение</th><th data-en="Cache write">Кэш: запись</th><th data-en="Cost">Цена</th></tr></thead>
+    <thead><tr><th data-en="Project, task">Проект, задача</th><th data-en="Model">Модель</th><th title="Сколько раз весь контекст ушёл на сервер и вернулся ответ" data-en-title="How many times the whole context went to the server and a reply came back" data-en="Cycles">Циклы</th><th data-en="Input">Вход</th><th data-en="Output">Выход</th><th data-en="Cache read">Кэш: чтение</th><th data-en="Cache write">Кэш: запись</th><th title="Доля входных токенов, взятых из кэша: чтение / (вход + чтение + запись)" data-en-title="Share of input tokens served from the cache: read / (input + read + write)" data-en="Cache hit %">Кэш, %</th><th data-en="Cost">Цена</th></tr></thead>
     <tbody id="usagebody"></tbody>
   </table></div>
   <div class="note"><span data-en="Counts the task's sessions and their subagents; the opencode reviewer is not included. “Cycles” is how many times the model got the whole session context and answered (with text or tool calls); for the reviewer these are opencode steps. Tasks finished before version 0.2.124 have no cycles. “Tokens” on the board are input + output + cache write. Cost is an estimate at Anthropic API prices, by model and cache (cache reads cost less than input, cache writes more): on a subscription you do not pay per token. Your own prices: <code>prices</code> in <code>~/.aiflow/config.json</code>.">Учитываются сессии задачи и их сабагенты; ревьюер opencode сюда не входит. «Циклы» — сколько раз модель получила весь контекст сессии и ответила (текстом или вызовами инструментов); у ревьюера это шаги opencode. У задач, законченных до версии 0.2.124, циклов нет. «Токены» на доске — вход + выход + запись в кэш. Цена — оценка по тарифам API Anthropic с учётом модели и кэша (чтение из кэша дешевле входа, запись дороже): на подписке вы платите не за токены. Свои тарифы — <code>prices</code> в <code>~/.aiflow/config.json</code>.</span><span id="unpriced"></span></div>
@@ -1419,7 +1419,13 @@ function toggleUsage(key) {
 }
 
 const USAGE_KEYS = ["input", "output", "cache_read", "cache_write"];
-function usageCells(u) { return `<td>${u.cycles ? num(u.cycles) : "—"}</td>` + USAGE_KEYS.map(k => `<td>${num(u[k])}</td>`).join(""); }
+// доля входных токенов из кэша, %: чтение / (вход + чтение + запись); та же формула, что cache_hit_rate в aiflow_usage.py
+function cacheHit(u) {
+  const read = (u && u.cache_read) || 0, total = ((u && u.input) || 0) + read + ((u && u.cache_write) || 0);
+  return total > 0 ? read / total * 100 : null;
+}
+function hitText(u) { const r = cacheHit(u); return r == null ? "—" : Math.round(r) + "%"; }
+function usageCells(u) { return `<td>${u.cycles ? num(u.cycles) : "—"}</td>` + USAGE_KEYS.map(k => `<td>${num(u[k])}</td>`).join("") + `<td class="hit">${hitText(u)}</td>`; }
 function usageSum(models) {
   const s = { input: 0, output: 0, cache_read: 0, cache_write: 0, cycles: 0 };
   for (const u of Object.values(models || {})) {
@@ -3021,12 +3027,12 @@ function renderDaily(d) {
   barChart($("ch-lines"), { title: T("Строки кода по дням", "Lines of code by day"), rows, series: LINE_SERIES, get: (r, k) => linesOf(r)[k] || 0,
     stacked: false, fmt: compact, axis: compact, integer: true });
   // таблица: те же числа без наведения
-  const head = [T("День", "Day"), ...TASK_SERIES.map(s => s[2]()), ...ROLES.map(s => s[2]() + ", $"), T("Цена, $", "Cost, $"), T("Токены", "Tokens"),
+  const head = [T("День", "Day"), ...TASK_SERIES.map(s => s[2]()), ...ROLES.map(s => s[2]() + ", $"), T("Цена, $", "Cost, $"), T("Токены", "Tokens"), T("Кэш, %", "Cache hit %"),
     T("Строк +", "Lines +"), T("Строк −", "Lines −")];
   setHTML($("dtable"), `<table><thead><tr>${head.map(h => `<th>${esc(h)}</th>`).join("")}</tr></thead><tbody>`
     + rows.slice().reverse().map(r => `<tr><td>${esc(dayLabel(r.date, true))}</td>${TASK_SERIES.map(s => `<td>${r[s[0]]}</td>`).join("")}`
       + ROLES.map(s => `<td>${(r.cost[s[0]] || 0).toFixed(2)}</td>`).join("")
-      + `<td><b>${sumOf(r.cost).toFixed(2)}</b></td><td>${num(sumOf(r.tokens))}</td><td>${num(linesOf(r).added)}</td><td>${num(linesOf(r).deleted)}</td></tr>`).join("") + `</tbody></table>`);
+      + `<td><b>${sumOf(r.cost).toFixed(2)}</b></td><td>${num(sumOf(r.tokens))}</td><td>${hitText(r.cache)}</td><td>${num(linesOf(r).added)}</td><td>${num(linesOf(r).deleted)}</td></tr>`).join("") + `</tbody></table>`);
   $("dnote").textContent = T("Цена — оценка по тарифам API Anthropic для сессий Claude и цена от самого opencode для ревьюера; на подписке вы платите не за токены. "
     + "Дни — по местному времени. Задачи без вопросов и обсуждений; «закончено» — смержено или выполнено.",
     "Cost is an estimate at Anthropic API prices for Claude sessions and opencode's own price for the reviewer; on a subscription you do not pay per token. "
