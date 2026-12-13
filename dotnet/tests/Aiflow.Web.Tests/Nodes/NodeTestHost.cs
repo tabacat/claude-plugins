@@ -90,7 +90,7 @@ public sealed class NodeTestHost : IDisposable
 
     public CommandTimings Timings { get; } = new();
 
-    public WebApplicationFactory<Program> App { get; }
+    public WebApplicationFactory<HubEntry> App { get; }
 
     public HttpClient Client { get; }
 

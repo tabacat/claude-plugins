@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The service: queue passes over the projects, local projects and actions, dev servers, node client, PWA, tray, MCP. -->
+  <ItemGroup>
+    <ProjectReference Include="..\Aiflow.Core\Aiflow.Core.csproj" />
+    <ProjectReference Include="..\Aiflow.Tools\Aiflow.Tools.csproj" />
+    <ProjectReference Include="..\Aiflow.Queue\Aiflow.Queue.csproj" />
+    <ProjectReference Include="..\Aiflow.View\Aiflow.View.csproj" />
+    <ProjectReference Include="..\Aiflow.Web\Aiflow.Web.csproj" />
+  </ItemGroup>
+</Project>

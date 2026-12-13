@@ -2,11 +2,45 @@
 
 Server for aiflow nodes: ASP.NET Core (.NET 10) minimal API with SQLite storage. It lives in `dotnet/` of
 `claude-plugins` next to the plugin (`plugins/aiflow/`) and is built from the plugin files of the same commit; its
-history came over from the former `aiflow-server` repository. The project is `src/Aiflow.Web` (solution
-`Aiflow.slnx`; the C# namespaces are still `Aiflow.Server`).
+history came over from the former `aiflow-server` repository. The hub is the library `src/Aiflow.Web` (the C#
+namespaces are still `Aiflow.Server`); the executable `aiflow` (`src/Aiflow`) starts it with
+`aiflow up --foreground --hub`. The Python engine of the plugin is being ported into the same solution
+(`docs/aiflow-dotnet-plan.md`); what is ported is listed in [`PORTED.md`](PORTED.md).
 Done so far: settings, database schema, `GET /healthz`, Docker image and CI (S1); user sign-in through OIDC,
 group policy, antiforgery and the audit log (S2); node authentication (S3); node snapshots, commands and the
 user state/action API (S4); the server panel (S5); the end-to-end test with a real node (S6).
+
+## Code
+
+Solution `Aiflow.slnx`. A lower project never references a higher one; `Aiflow.Web` references only `Aiflow.Core`
+and `Aiflow.View`. Each project has its test project `tests/<project>.Tests`.
+
+| Project | Contents | Python modules |
+| --- | --- | --- |
+| `src/Aiflow.Core` | `Lang` (interface language, `L(ru, en)`), `LDict`, `AiflowPaths` (aiflow home), `BuildInfo` (`BUILD`); later paths, states, settings, models, Store, events | `aiflow_core.py`, `aiflow_task.py`, `aiflow_store.py`, `aiflow_events.py` |
+| `src/Aiflow.Tools` | empty; later Claude, GH, opencode, token usage and price | `aiflow_tools.py`, `aiflow_usage.py` |
+| `src/Aiflow.Queue` | empty; later session prompts, the Dispatcher, the review round | `aiflow_prompts.py`, `aiflow_dispatcher.py`, `review.py` |
+| `src/Aiflow.View` | empty; later the panel state and `aiflow status` | `aiflow_view.py` |
+| `src/Aiflow.Web` | the hub: panel, `/api/*`, `/node/v1/*`, sign-in, audit, database; entry `HubHost.Run(args)` | `aiflow_ui.py` (HTTP part), the action registry of `aiflow_actions.py` |
+| `src/Aiflow.Service` | empty; later the local service, dev servers, node client, PWA, tray, MCP | `aiflow_service.py`, `aiflow_actions.py` (handlers), `aiflow_serve.py`, `aiflow_pwa.py`, `aiflow_tray.py`, `aiflow_mcp.py`, `aiflow_agentation.py`, `aiflow_node.py` |
+| `src/Aiflow` | the executable `aiflow`: `--version`, `up --hub`; other commands answer "not ported" (exit 1) | `aiflow.py`, `search_guard.py`, `write_fence.py`, `prompt_hook.py`, `inbox_hook.py` |
+
+`aiflow --version` prints `aiflow <BUILD>`: the version from `.claude-plugin/plugin.json` of the plugin root, else the
+install folder name in the Claude Code plugin cache, else `dev`. The plugin root is `AIFLOW_PLUGIN_ROOT`, else the
+nearest folder above the executable with `.claude-plugin/plugin.json`.
+
+### Binaries and start time
+
+`dotnet publish src/Aiflow -c Release -r <rid>` builds a self-contained single-file ReadyToRun `aiflow` for `win-x64`,
+`linux-x64`, `linux-arm64` and `osx-arm64` (the settings apply only with a runtime identifier; the Docker image
+publishes without one and runs on the runtime of its base image).
+
+Start time of `aiflow --version` (median of 20 runs after 2 warm-up runs):
+
+| Platform | .NET `aiflow --version` | Python `aiflow.py --version` |
+| --- | --- | --- |
+| Windows 11, x64 (local machine) | 28 ms | 90 ms (Python 3.12) |
+| Linux x64 (Docker on the same machine, `python:3.12-slim`) | 16 ms | 62 ms (Python 3.12) |
 
 ## Node protocol v1
 
@@ -93,7 +127,7 @@ dotnet test
 ```
 
 The image builds from the repository root (it needs the plugin panel); `Dockerfile.dockerignore` lets in only the
-build inputs:
+build inputs. Its entrypoint is `dotnet aiflow.dll up --foreground --hub`:
 
 ```
 docker build -f dotnet/Dockerfile .

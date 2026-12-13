@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- External programs: Claude, GH, opencode; token usage and price. -->
+  <ItemGroup>
+    <ProjectReference Include="..\Aiflow.Core\Aiflow.Core.csproj" />
+  </ItemGroup>
+</Project>

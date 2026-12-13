@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The state for the panel and `aiflow status`, statistics. -->
+  <ItemGroup>
+    <ProjectReference Include="..\Aiflow.Core\Aiflow.Core.csproj" />
+    <ProjectReference Include="..\Aiflow.Tools\Aiflow.Tools.csproj" />
+  </ItemGroup>
+</Project>

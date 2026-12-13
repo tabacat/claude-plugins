@@ -1,0 +1,79 @@
+using Aiflow.Core;
+
+namespace Aiflow.Tests;
+
+/// <summary>Argument dispatch of <c>aiflow</c>. The tests set <c>AIFLOW_LANG</c>: they stay in one class.</summary>
+public sealed class CliTests : IDisposable
+{
+    private readonly string? _savedLang = Environment.GetEnvironmentVariable("AIFLOW_LANG");
+    private readonly StringWriter _stdout = new();
+    private readonly StringWriter _stderr = new();
+    private string[]? _hubArgs;
+
+    public CliTests() => Environment.SetEnvironmentVariable("AIFLOW_LANG", "en");
+
+    public void Dispose()
+    {
+        Environment.SetEnvironmentVariable("AIFLOW_LANG", _savedLang);
+        _stdout.Dispose();
+        _stderr.Dispose();
+    }
+
+    [Fact]
+    public void VersionPrintsTheBuild()
+    {
+        Assert.Equal(0, Run("--version"));
+        Assert.Equal($"aiflow {BuildInfo.Current}{Environment.NewLine}", _stdout.ToString());
+        Assert.Equal(string.Empty, _stderr.ToString());
+        Assert.Null(_hubArgs);
+    }
+
+    [Fact]
+    public void UpWithoutHubIsNotPorted()
+    {
+        Assert.Equal(1, Run("up", "--foreground"));
+        Assert.Equal("\"aiflow up\" is not ported to .NET yet: run the Python version of aiflow", _stderr.ToString().Trim());
+        Assert.Equal(string.Empty, _stdout.ToString());
+        Assert.Null(_hubArgs);
+    }
+
+    [Fact]
+    public void NotPortedSpeaksRussian()
+    {
+        Environment.SetEnvironmentVariable("AIFLOW_LANG", "ru");
+        Assert.Equal(1, Run("up"));
+        Assert.Equal("«aiflow up» ещё не перенесена в .NET: запускайте Python-версию aiflow", _stderr.ToString().Trim());
+    }
+
+    [Fact]
+    public void OtherCommandsAreNotPorted()
+    {
+        Assert.Equal(1, Run("status"));
+        Assert.Contains("\"aiflow status\" is not ported", _stderr.ToString());
+    }
+
+    [Fact]
+    public void UpHubRunsTheHubWithTheRestOfTheArguments()
+    {
+        Assert.Equal(0, Run("up", "--foreground", "--hub", "--urls=http://127.0.0.1:5000"));
+        Assert.Equal(["--urls=http://127.0.0.1:5000"], _hubArgs!);
+
+        _hubArgs = null;
+        Assert.Equal(0, Run("up", "--hub"));
+        Assert.Equal([], _hubArgs!);
+    }
+
+    [Fact]
+    public void NoArgumentsIsAUsageError()
+    {
+        Assert.Equal(2, Run());
+        Assert.StartsWith("usage: aiflow", _stderr.ToString());
+        Assert.Contains("the following arguments are required: cmd", _stderr.ToString());
+    }
+
+    private int Run(params string[] args) => Cli.Run(args, _stdout, _stderr, hostArgs =>
+    {
+        _hubArgs = hostArgs;
+        return 0;
+    });
+}

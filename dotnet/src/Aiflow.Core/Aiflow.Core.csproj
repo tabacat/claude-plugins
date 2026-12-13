@@ -1,0 +1,3 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The lowest layer: paths, states, settings, models, time, JSON, language, Store, events. -->
+</Project>
