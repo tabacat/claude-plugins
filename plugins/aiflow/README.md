@@ -28,6 +28,8 @@ decision through desktop notifications and the panel.
 | `scripts/review.py` | One review round: CI gate, protected paths, the reviewer model, inline review, automerge |
 | `scripts/ui.html` | The panel: tabs with what waits for you and the task board, usage, charts by day, events, settings |
 
+The aiflow server (hub) that nodes connect to lives in [`dotnet/`](../../dotnet/README.md) of this repository and embeds this panel and `protocol/`.
+
 ## Requirements
 
 Claude Code with agent view (`claude agents` opens the full-screen list), Python 3.10+, `git`, `gh`

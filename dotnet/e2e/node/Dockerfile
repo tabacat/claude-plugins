@@ -1,20 +1,13 @@
-# A headless aiflow node: the plugin from the pinned commit (vendor/aiflow-plugin/VERSION) and a stub project.
+# A headless aiflow node: the plugin from plugins/aiflow/ of the working tree and a stub project.
+# Build context: the repository root (Dockerfile.dockerignore next to this file lets in only the plugin).
 FROM python:3.12-slim
 
 RUN apt-get update \
     && apt-get install -y --no-install-recommends git openssl ca-certificates \
     && rm -rf /var/lib/apt/lists/*
 
-ARG PLUGIN_COMMIT
-ARG PLUGIN_REPO=tabacat/claude-plugins
-RUN test -n "$PLUGIN_COMMIT" || (echo "PLUGIN_COMMIT is required" >&2; exit 1)
-
-# The same tarball as scripts/fetch-plugin.sh: codeload serves any commit of a public repository.
-ADD https://codeload.github.com/${PLUGIN_REPO}/tar.gz/${PLUGIN_COMMIT} /tmp/plugin.tgz
-RUN mkdir -p /opt/aiflow \
-    && tar -xzf /tmp/plugin.tgz -C /opt/aiflow --strip-components=1 \
-    && rm /tmp/plugin.tgz \
-    && printf '#!/bin/sh\nexec python3 /opt/aiflow/plugins/aiflow/scripts/aiflow.py "$@"\n' > /usr/local/bin/aiflow \
+COPY plugins/aiflow /opt/aiflow/plugins/aiflow
+RUN printf '#!/bin/sh\nexec python3 /opt/aiflow/plugins/aiflow/scripts/aiflow.py "$@"\n' > /usr/local/bin/aiflow \
     && chmod 755 /usr/local/bin/aiflow
 
 ENV AIFLOW_LANG=en \
@@ -35,5 +28,5 @@ RUN git config --global user.name "aiflow e2e" \
     && git add -A \
     && git commit -qm "aiflow init"
 
-COPY entrypoint.sh /usr/local/bin/entrypoint.sh
+COPY dotnet/e2e/node/entrypoint.sh /usr/local/bin/entrypoint.sh
 ENTRYPOINT ["sh", "/usr/local/bin/entrypoint.sh"]

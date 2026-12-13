@@ -1,5 +1,5 @@
-# End-to-end test: the server behind nginx with TLS, and a real aiflow node from the pinned plugin tag.
-# Run it through e2e/run.py (it sets PLUGIN_COMMIT from vendor/aiflow-plugin/VERSION and cleans up).
+# End-to-end test: the server behind nginx with TLS, and a real aiflow node from plugins/aiflow/ of the working tree.
+# Run it through dotnet/e2e/run.py (it sets the variables below and cleans up). Both images build from the repository root.
 name: aiflow-e2e
 
 networks:
@@ -29,8 +29,8 @@ services:
 
   server:
     build:
-      context: ..
-      dockerfile: Dockerfile
+      context: ../..
+      dockerfile: dotnet/Dockerfile
     environment:
       ASPNETCORE_ENVIRONMENT: E2E
       Aiflow__TestAuth: "true"
@@ -64,10 +64,9 @@ services:
 
   node:
     build:
-      context: ./node
-      args:
-        PLUGIN_COMMIT: ${PLUGIN_COMMIT:?set PLUGIN_COMMIT to the commit in vendor/aiflow-plugin/VERSION}
-    # Tagged by the plugin commit: parallel runs on one host share it and never overwrite each other's image.
+      context: ../..
+      dockerfile: dotnet/e2e/node/Dockerfile
+    # Named after the compose project (the certs service reuses it); run.py removes it after the test.
     image: ${E2E_NODE_IMAGE:?run the test through e2e/run.py}
     depends_on:
       certs:

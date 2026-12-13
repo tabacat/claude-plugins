@@ -1,14 +1,15 @@
 #!/usr/bin/env python3
 """End-to-end test: the server behind nginx (TLS) and a real aiflow node in docker compose.
 
-    python3 e2e/run.py
+    python3 dotnet/e2e/run.py
 
-Needs Docker with compose v2 and Python 3.10+ (standard library only). The plugin commit for the node image
-comes from vendor/aiflow-plugin/VERSION. E2E_PORT changes the host port of nginx (default 8443; in GitHub Actions
-a free port); E2E_KEEP=1 leaves the containers running after the test for a look around (clean up with
-`docker compose -p aiflow-e2e down -v`). The network takes a /24 that no Docker network on the host uses.
-In GitHub Actions the compose project is named after the run, so that parallel runs on one self-hosted
-runner host do not share containers, ports or networks. Exit code 0: every step passed.
+Needs Docker with compose v2 and Python 3.10+ (standard library only). The node image is built from
+plugins/aiflow/ of the working tree, the server image from dotnet/ (both from the repository root context).
+E2E_PORT changes the host port of nginx (default 8443; in GitHub Actions a free port); E2E_KEEP=1 leaves the
+containers and the node image for a look around (clean up with `docker compose -p aiflow-e2e down -v --rmi local`
+and `docker image rm aiflow-e2e-node`). The network takes a /24 that no Docker network on the host uses.
+In GitHub Actions the compose project is named after the run, so that parallel runs on one Docker host do not
+share containers, ports, networks or images. Exit code 0: every step passed.
 """
 from __future__ import annotations
 
@@ -35,6 +36,8 @@ IN_CI = bool(os.environ.get("GITHUB_RUN_ID"))
 PROJECT = (f"aiflow-e2e-{os.environ['GITHUB_RUN_ID']}-{os.environ.get('GITHUB_RUN_ATTEMPT') or '1'}"
            if IN_CI else "aiflow-e2e")
 COMPOSE = ["docker", "compose", "-f", str(E2E / "docker-compose.yml"), "-p", PROJECT]
+# The node image has an explicit name (the certs service runs it too), so `down --rmi local` keeps it: removed below.
+NODE_IMAGE = f"{PROJECT}-node"
 SUBNET_POOL = ipaddress.ip_network("10.213.0.0/16")  # the /24 of the test network is picked from it
 ORIGIN = "https://aiflow.test"  # what the node signs; equals Aiflow__PublicOrigin of the server
 NODE_NAME = "e2e-node"
@@ -59,13 +62,6 @@ class StepFailed(Exception):
 
 def log(text: str) -> None:
     print(f"[{time.strftime('%H:%M:%S')}] {text}", flush=True)
-
-
-def plugin_commit() -> str:
-    for line in (ROOT / "vendor" / "aiflow-plugin" / "VERSION").read_text(encoding="utf-8").splitlines():
-        if line.startswith("commit: "):
-            return line[len("commit: "):].strip()
-    raise StepFailed("vendor/aiflow-plugin/VERSION has no commit line")
 
 
 def docker_subnets() -> list[ipaddress.IPv4Network]:
@@ -110,9 +106,7 @@ def node_no_proxy() -> str:
 
 
 def compose(*args: str, check: bool = True, capture: bool = True, timeout: float = 120) -> subprocess.CompletedProcess:
-    commit = plugin_commit()
-    env = dict(os.environ, PLUGIN_COMMIT=commit, E2E_PORT=str(PORT), E2E_NODE_IMAGE=f"aiflow-e2e-node:{commit[:12]}",
-               E2E_NO_PROXY=node_no_proxy(), **NET)
+    env = dict(os.environ, E2E_PORT=str(PORT), E2E_NODE_IMAGE=NODE_IMAGE, E2E_NO_PROXY=node_no_proxy(), **NET)
     p = subprocess.run([*COMPOSE, *args], env=env, text=True, encoding="utf-8", errors="replace",
                        capture_output=capture, timeout=timeout)
     if check and p.returncode != 0:
@@ -278,7 +272,7 @@ def step(n: int, title: str) -> None:
 
 
 def scenario() -> None:
-    log(f"plugin commit {plugin_commit()}; building and starting the services (project {PROJECT}, port {PORT})")
+    log(f"building and starting the services (project {PROJECT}, port {PORT}, node image {NODE_IMAGE})")
     start_services()
     join_test_network()
 
@@ -420,6 +414,7 @@ def main() -> int:
         else:
             # --rmi local: the server image is named after the project; a run-named project would leave one per run.
             compose("down", "-v", "--remove-orphans", "--rmi", "local", check=False)
+            subprocess.run(["docker", "image", "rm", "-f", NODE_IMAGE], capture_output=True)
     return 0 if ok else 1
 
 

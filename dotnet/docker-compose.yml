@@ -1,6 +1,7 @@
 services:
   aiflow-server:
-    build: .
+    # Published from master by .github/workflows/hub-image.yml. `edge` follows master; a `sha-<short>` tag pins one build.
+    image: ghcr.io/tabacat/aiflow:edge
     restart: unless-stopped
     ports:
       - "127.0.0.1:${AIFLOW_PORT:-8080}:8080"

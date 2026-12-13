@@ -1,27 +1,22 @@
-# aiflow-server
+# aiflow hub
 
-Server for aiflow nodes: ASP.NET Core (.NET 10) minimal API with SQLite storage.
+Server for aiflow nodes: ASP.NET Core (.NET 10) minimal API with SQLite storage. It lives in `dotnet/` of
+`claude-plugins` next to the plugin (`plugins/aiflow/`) and is built from the plugin files of the same commit; its
+history came over from the former `aiflow-server` repository. The project is `src/Aiflow.Web` (solution
+`Aiflow.slnx`; the C# namespaces are still `Aiflow.Server`).
 Done so far: settings, database schema, `GET /healthz`, Docker image and CI (S1); user sign-in through OIDC,
 group policy, antiforgery and the audit log (S2); node authentication (S3); node snapshots, commands and the
 user state/action API (S4); the server panel (S5); the end-to-end test with a real node (S6).
 
 ## Node protocol v1
 
-The contract lives in the plugin repository (`plugins/aiflow/protocol/` of `claude-plugins`) and is vendored
-into [`vendor/aiflow-plugin/`](vendor/aiflow-plugin) from a plugin tag; `VERSION` records the tag and commit:
+The contract is [`plugins/aiflow/protocol/`](../plugins/aiflow/protocol). The test project links it by a relative
+path; tests validate every example and every server response against the schemas.
 
-```
-scripts/fetch-plugin.sh v0.2.196
-```
-
-Commit the result. Tests validate every vendored example and every server response against the schemas.
-
-The same tag provides the panel: `ui.html` (from `plugins/aiflow/scripts/`) and the PWA files `web/icon-192.png`,
-`web/icon-512.png`, `web/manifest.{ru,en}.webmanifest`, and the fonts folder `web/fonts/*` (woff2 files and their
-OFL texts). They are embedded into the server; never edit them by hand.
-`scripts/fetch-plugin.sh --check` (CI job `vendor-check`) fails unless the `VERSION` ref is a `vX.Y.Z` tag or a full
-commit id, `commit:` equals the tag's commit (or the id itself) and the vendored files equal that ref. A commit id is
-used when no tag has the files yet.
+The panel comes from the plugin too: [`plugins/aiflow/scripts/ui.html`](../plugins/aiflow/scripts/ui.html) and the PWA
+files `web/icon-192.png`, `web/icon-512.png`, `web/manifest.{ru,en}.webmanifest`, and the fonts folder `web/fonts/*`
+(woff2 files and their OFL texts) of [`plugins/aiflow/web/`](../plugins/aiflow/web). `Aiflow.Web.csproj` embeds them
+from there at build time, so a plugin change to the panel or the protocol runs the hub tests in the same PR.
 
 ## Panel
 
@@ -89,37 +84,51 @@ at once when a user issues a command for the node. One answer has at most 20 com
 
 ## Build and test
 
+From `dotnet/`:
+
 ```
 dotnet build -warnaserror
 dotnet format --verify-no-changes
 dotnet test
 ```
 
+The image builds from the repository root (it needs the plugin panel); `Dockerfile.dockerignore` lets in only the
+build inputs:
+
+```
+docker build -f dotnet/Dockerfile .
+```
+
+CI: [`.github/workflows/dotnet.yml`](../.github/workflows/dotnet.yml) runs format, build and tests on Ubuntu and
+Windows, `docker build` and the end-to-end test on every PR and push to `master` (GitHub-hosted runners).
+[`.github/workflows/hub-image.yml`](../.github/workflows/hub-image.yml) publishes `ghcr.io/tabacat/aiflow` on a push to
+`master` (tags `edge` and `sha-<short>`) and on `v*` tags (`<version>`, `<major>.<minor>`, `latest`).
+
 ## End-to-end test
 
 `e2e/` runs the whole chain in docker compose: the server image behind nginx with TLS, and a real aiflow node
-(the plugin at the commit in `vendor/aiflow-plugin/VERSION`, with Python, `git`, `openssl` and a stub project).
+(the plugin from `plugins/aiflow/` of the working tree, with Python, `git`, `openssl` and a stub project).
 The scenario: `aiflow node join` → approve through `/api/nodes/<id>/approve` → the snapshot in `/api/state` →
 `pause` through `/api/action` and the node's queue is paused → `enqueue` and the task is in the snapshot → stop the
 server, the node keeps making queue passes → start the server, the node reconnects → revoke the node, it reports
 `revoked` and makes no more requests (checked in the nginx access log for 30 s). CI job `e2e` runs it on every PR.
 
-Prerequisites: Docker with compose v2, Python 3.10+ (standard library only), access to GitHub (the node image
-downloads the plugin tarball from codeload). Run from the repository root:
+Prerequisites: Docker with compose v2, Python 3.10+ (standard library only). Run from the repository root:
 
 ```
-python3 e2e/run.py
+python3 dotnet/e2e/run.py
 ```
 
-It builds the images, runs every step with a deadline (a failure names the step), prints `docker compose logs` of all
-services on failure and always ends with `docker compose down -v`. A run takes a few minutes. `E2E_PORT` changes the
-host port of nginx (default `8443`, bound to `127.0.0.1`; in GitHub Actions a free port); `E2E_KEEP=1` leaves the
-containers running for a look around (then `docker compose -p aiflow-e2e down -v`). The test network takes a `/24` of
-`10.213.0.0/16` that no Docker network on the host uses, and in GitHub Actions the compose project is named after the
-run: CI runs on a shared self-hosted runner host, where parallel runs must not collide.
+It builds the images (both from the repository root context), runs every step with a deadline (a failure names the
+step), prints `docker compose logs` of all services on failure and always ends with `docker compose down -v` and the
+removal of the node image. A run takes a few minutes. `E2E_PORT` changes the host port of nginx (default `8443`, bound
+to `127.0.0.1`; in GitHub Actions a free port); `E2E_KEEP=1` leaves the containers and the node image for a look around
+(then `docker compose -p aiflow-e2e down -v --rmi local` and `docker image rm aiflow-e2e-node`). The test network takes
+a `/24` of `10.213.0.0/16` that no Docker network on the host uses, and in GitHub Actions the compose project is named
+after the run, so parallel runs on one Docker host do not collide.
 
-Bump the plugin tag: `scripts/fetch-plugin.sh <tag>`, commit `vendor/aiflow-plugin/`. That one tag is the protocol
-contract, the panel and the node of the end-to-end test; the test reads the commit from `VERSION`.
+The protocol contract, the panel and the node of the end-to-end test all come from `plugins/aiflow/` of the same
+commit: there is nothing to bump.
 
 Test sign-in: the server in the test runs with `ASPNETCORE_ENVIRONMENT=E2E` and `Aiflow__TestAuth=true`.
 `POST /e2e/login {"user": "<name>", "groups": ["aiflow"]}` then signs in the normal cookie session (`204`); the rest is
@@ -156,11 +165,12 @@ Persist `/data`: it holds the database and the DataProtection keys (`/data/keys`
 
 ```
 printf '%s' '<client secret>' > oidc_client_secret.txt   # readable by UID 1654 in the container; do not commit it
-docker compose up --build -d
+docker compose up -d
 curl http://127.0.0.1:8080/healthz
 ```
 
-See [`docker-compose.yml`](docker-compose.yml). It publishes the port on `127.0.0.1` only: put a reverse proxy in front. `AIFLOW_PORT` changes the host port.
+See [`docker-compose.yml`](docker-compose.yml). It runs the published image `ghcr.io/tabacat/aiflow:edge` (the latest
+build of `master`); put a `sha-<short>` tag there to pin one build. It publishes the port on `127.0.0.1` only: put a reverse proxy in front. `AIFLOW_PORT` changes the host port.
 The image has no shell and no curl, so the compose file has no `healthcheck`; use `/healthz` from the proxy or a monitor.
 
 ### nginx

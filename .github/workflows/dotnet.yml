@@ -1,0 +1,63 @@
+name: dotnet
+
+# The hub server in dotnet/. It embeds the panel of plugins/aiflow/ and its e2e node runs plugins/aiflow/,
+# so the workflow has no path filter: a plugin change can break the hub.
+on:
+  pull_request:
+  push:
+    branches: [master]
+
+permissions:
+  contents: read
+
+jobs:
+  build-test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    env:
+      DOTNET_NOLOGO: true
+      DOTNET_CLI_TELEMETRY_OPTOUT: true
+    defaults:
+      run:
+        working-directory: dotnet
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: dotnet/global.json
+
+      - name: Restore
+        run: dotnet restore
+
+      - name: Format check
+        run: dotnet format --verify-no-changes --no-restore
+
+      - name: Build
+        run: dotnet build --no-restore --configuration Release -warnaserror
+
+      - name: Test
+        run: dotnet test --no-build --configuration Release --verbosity normal
+
+  docker-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      # Build only: no push, no registry login. The context is the repository root (the panel of plugins/aiflow/).
+      - name: Docker build
+        run: docker build -f dotnet/Dockerfile .
+
+  # End-to-end: the server behind nginx with TLS and a real aiflow node built from plugins/aiflow/ of this commit.
+  # On failure the driver prints `docker compose logs` of all services itself and always runs `down -v`.
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: End-to-end scenario
+        run: python3 dotnet/e2e/run.py
