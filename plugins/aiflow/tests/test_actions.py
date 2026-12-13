@@ -172,6 +172,27 @@ class ActionsTests(ProjectCase):
         self.assertEqual(self.run_action(origin="panel", action="rerun_ci", id="a"),
                          (502, {"error": "run 7 cannot be rerun; it is still in progress"}))
 
+    def test_rerun_script_queues_a_command_and_checks_conditions(self):
+        self.store.set_config("after_merge", ["x", "y"])
+        am = {"wanted": "w", "status": "failed", "scripts": []}
+        self.add("a", state="merged", after_merge=am)
+        self.add("b", state="in_review")
+        self.add("c", state="merged", after_merge={"wanted": "w"})  # ещё идёт
+
+        def run(tid, index):
+            return self.run_action(origin="panel", action="rerun_script", id=tid, hook="after_merge", index=index)
+
+        self.assertEqual(run("a", 1), (200, {"ok": True}))
+        self.assertEqual([(c["cmd"], c["id"], c["index"]) for c in self.store.take_commands()], [("rerun_script", "a", 1)])
+        for tid, index in (("a", 2), ("a", -1), ("b", 0), ("c", 0)):
+            self.assertEqual(run(tid, index)[0], 409, (tid, index))
+        self.assertEqual(self.store.take_commands(), [])
+
+    def test_rerun_script_is_not_remote_and_step_scripts_are_not_sent(self):
+        self.assertFalse(act.REGISTRY["rerun_script"][1])
+        out = act.sanitize({"tasks": [{"id": "a", "step_scripts": [{"scripts": [{"cmd": "x"}]}], "scripts_pending": True}]})
+        self.assertEqual(out, {"tasks": [{"id": "a"}]})
+
     def test_hold_and_unhold_queue_a_command(self):
         self.add("a")
         self.assertEqual(self.run_action(origin="panel", action="hold", id="a"), (200, {"ok": True}))

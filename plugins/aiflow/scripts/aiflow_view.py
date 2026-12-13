@@ -102,7 +102,43 @@ def goal_view(t: dict, tasks: list[dict], cfg: dict) -> dict:
                     for x in (t.get("goal_log") or [])][-20:]}
 
 
-def board_position(t: dict, has_pr: bool) -> tuple[int | None, list[int]]:
+def after_merge_cmds(cfg: dict) -> list[str]:
+    return [str(c) for c in cfg.get("after_merge") or [] if str(c).strip()]
+
+
+def scripts_pending(t: dict, cfg: dict) -> bool:
+    """Смерженная задача, у которой команды after_merge ещё не прошли: на доске она остаётся на шаге «Мерж»."""
+    am = t.get("after_merge")
+    return bool(t.get("state") == "merged" and am and after_merge_cmds(cfg) and am.get("status") != "done")
+
+
+def step_scripts(t: dict, cfg: dict) -> list[dict]:
+    """Скрипты шагов задачи с состоянием: сейчас только after_merge на шаге «Мерж». Результат, у которого команда
+    не совпала с настроенной на этом месте, показывается как «ждёт»; у старого результата без скриптов — одна строка."""
+    am = t.get("after_merge")
+    cmds = after_merge_cmds(cfg)
+    if not am or not cmds:
+        return []
+    st = am.get("status")
+    whole = {"done": "ok", "failed": "fail", "lost": "fail"}.get(st) or ("run" if am.get("at") else "wait")
+    stored = am.get("scripts") or []
+    legacy = not stored
+    if legacy:
+        rows = [{"cmd": L("все команды", "all commands"), "status": whole, "code": None, "at": am.get("done_at")}]
+    else:
+        rows = []
+        for i, cmd in enumerate(cmds):
+            s = stored[i] if i < len(stored) and isinstance(stored[i], dict) and stored[i].get("cmd") == cmd else None
+            status = (s or {}).get("status") or "wait"
+            if status == "run" and st in ("failed", "lost"):
+                status = "fail"
+            rows.append({"cmd": cmd, "status": "run" if status == "run" and not st else status if s else "wait",
+                         "code": (s or {}).get("code"), "at": (s or {}).get("at")})
+    return [{"hook": "after_merge", "step": STATION["merged"], "status": whole, "busy": not st, "legacy": legacy,
+             "scripts": rows}]
+
+
+def board_position(t: dict, has_pr: bool, scripts_pending: bool = False) -> tuple[int | None, list[int]]:
     """Где задача на доске и какие шаги она пропустила. → (шаг, пропущенные шаги).
     Законченная задача (смержено, выполнено, ответ дан) стоит на последнем шаге «Готово»; шаги, через
     которые она не проходила, панель рисует бледными. Вопрос или обсуждение без PR идёт «план → готово»:
@@ -113,7 +149,9 @@ def board_position(t: dict, has_pr: bool) -> tuple[int | None, list[int]]:
     visited = visited_stations(t)
     if t.get("route") == "self" or t.get("self_executed"):
         visited.add(STATION["in_progress"])  # планировщик делал сам: состояние было planning, шаг — реализация
-    if st in ("merged", "done", "answered"):
+    if st == "merged" and scripts_pending:
+        stage = STATION["merged"]  # команды after_merge ещё не прошли: шаг «Мерж», не «Готово»
+    elif st in ("merged", "done", "answered"):
         stage = final
     elif st == "planning" and t.get("route") == "self":
         stage = STATION["in_progress"]
@@ -407,7 +445,7 @@ def build_state(store: Store, sessions: dict[str, dict] | None = None, repo_url:
                     needs = L(f"сессия ждёт ответа ({what})", f"the session is waiting for your answer ({what})")
         doing_self = st == "planning" and t.get("route") == "self"
         goal = goal_view(t, tasks, cfg) if t.get("kind") == "goal" else None
-        stage, skipped = board_position(t, bool(pr))
+        stage, skipped = board_position(t, bool(pr), scripts_pending(t, cfg))
         out.append({
             "id": t["id"], "title": t.get("title", ""), "state": st,
             "label": L("планировщик делает сам", "the planner does it") if doing_self else
@@ -449,6 +487,7 @@ def build_state(store: Store, sessions: dict[str, dict] | None = None, repo_url:
             "serve": aiflow_serve.view(store, t["id"]) if st not in TERMINAL else [],
             "ci": t.get("ci") if st in ("ready", "in_review") else None,
             "ci_checks": t.get("ci_checks") or None,
+            "step_scripts": step_scripts(t, cfg), "scripts_pending": scripts_pending(t, cfg),
             "models": {f: t[f] for f in MODEL_FIELDS if t.get(f)},
             "reviewer_session": (reviewer_session(store, t["id"]) or {}).get("session"),
             "depends_on": t.get("depends_on") or [], "state_at": t.get("state_at"),

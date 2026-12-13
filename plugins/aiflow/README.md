@@ -738,7 +738,10 @@ folder after each merged task, for example to install the merged result on this 
 They run in the background, one task at a time in a project, one command after another, in the same
 shell as `worktree_setup` (PowerShell on Windows); after a failure the next ones do not run, and an
 event in the panel reports it. The environment has
-`AIFLOW_TASK`, `AIFLOW_PR` and `AIFLOW_BASE`. The output is in `.aiflow/<id>/after_merge.log`. The
+`AIFLOW_TASK`, `AIFLOW_PR` and `AIFLOW_BASE`. Until they succeed the task stays on the step "Merge"
+with an `after_merge` chip (like the CI chip): its window lists every script with a status and a
+rerun button; a rerun starts at the chosen script and continues with the later ones that are not
+done. The output is in `.aiflow/<id>/after_merge.log`. The
 project folder is the user's own checkout: a command that changes files there should work in a
 temporary worktree instead.
 
