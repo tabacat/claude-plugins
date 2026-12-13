@@ -314,6 +314,14 @@ def add_usage(into: dict[str, dict], models: dict[str, dict]) -> dict[str, dict]
     return into
 
 
+def cache_hit_rate(u: dict) -> float | None:
+    """Доля входных токенов, взятых из кэша, в процентах: cache_read / (input + cache_read + cache_write).
+    cache_write уже включает cache_write_1h. Считать от сумм, а не усреднять проценты. Нет входа — None."""
+    read = int(u.get("cache_read") or 0)
+    total = int(u.get("input") or 0) + read + int(u.get("cache_write") or 0)
+    return read / total * 100 if total > 0 else None
+
+
 def transcript_usage(session_id: str, seen: set[str] | None = None, step=None) -> dict | None:
     """Расход сессии по моделям, вместе с её сабагентами (explorer, researcher и т. п.).
     seen — id сообщений, уже посчитанных в других сессиях задачи: возобновлённая через
