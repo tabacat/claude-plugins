@@ -3508,6 +3508,142 @@ class PauseTheButtonCannotLift(ProjectCase):
         self.assertIn("Очередь возобновлена", out.getvalue())
 
 
+class BaseBranchCi(ProjectCase):
+    """CI/CD базовой ветки в заголовке проекта: q["base_ci"]."""
+
+    @staticmethod
+    def run_of(name, conclusion="success", status="completed", url=None, at="2026-01-01T10:00:00Z"):
+        return {"workflowName": name, "status": status, "conclusion": conclusion, "createdAt": at, "headSha": "abc1234def",
+                "url": url or f"https://example.test/runs/{name}"}
+
+    def list_calls(self) -> int:
+        return sum(1 for c in self.gh.calls if c[:2] == ("run", "list"))
+
+    def base_ci(self):
+        return self.store.queue().get("base_ci")
+
+    def test_red_workflow_makes_the_state_red_and_points_at_it(self):
+        self.gh.runs = [self.run_of("ci"), self.run_of("deploy", "failure")]
+        self.tick()
+        b = self.base_ci()
+        self.assertEqual((b["branch"], b["state"], b["url"]), ("master", "fail", "https://example.test/runs/deploy"))
+        self.assertEqual([(w["name"], w["state"]) for w in b["workflows"]], [("ci", "ok"), ("deploy", "fail")])
+        self.assertTrue(b["checked_at"])
+
+    def test_running_workflow_and_green(self):
+        self.gh.runs = [self.run_of("ci"), self.run_of("deploy", None, "in_progress")]
+        self.tick()
+        self.assertEqual(self.base_ci()["state"], "run")
+        self.assertEqual(self.base_ci()["url"], "https://example.test/runs/deploy")
+        self.gh.runs = [self.run_of("ci"), self.run_of("deploy", "cancelled")]
+        self.tick()
+        self.assertEqual(self.base_ci()["state"], "ok")
+
+    def test_no_push_workflows_no_field(self):
+        self.tick()
+        self.assertNotIn("base_ci", self.store.queue())
+        self.gh.runs = [self.run_of("ci")]
+        self.tick()
+        self.assertIsNotNone(self.base_ci())
+        self.gh.runs = []
+        self.tick()
+        self.assertIsNone(self.base_ci())
+
+    def test_gh_failure_keeps_the_last_value(self):
+        self.gh.runs = [self.run_of("ci")]
+        self.tick()
+        checked = self.base_ci()["checked_at"]
+        self.gh.runs_down = True
+        self.tick()
+        self.assertEqual(self.base_ci()["checked_at"], checked)
+        self.assertEqual(self.base_ci()["state"], "ok")
+
+    def test_watching_integration_reads_once_per_tick(self):
+        self.gh.runs = [self.run_of("ci")]
+        self.tick()
+        self.tick()
+        self.assertEqual(self.list_calls(), 2)
+
+    def test_without_watching_the_green_state_is_read_at_most_every_two_minutes(self):
+        self.set_config(watch_integration=False)
+        self.gh.runs = [self.run_of("ci")]
+        self.tick()
+        self.tick()
+        self.assertEqual(self.list_calls(), 1)
+        q = self.store.queue()
+        q["base_ci_read_at"] = ago(3)
+        self.store.save_queue(q)
+        self.tick()
+        self.assertEqual(self.list_calls(), 2)
+
+    def test_without_watching_a_running_state_is_read_every_tick(self):
+        self.set_config(watch_integration=False)
+        self.gh.runs = [self.run_of("ci", None, "in_progress")]
+        self.tick()
+        self.tick()
+        self.assertEqual(self.list_calls(), 2)
+        self.assertEqual(self.pauses_of_queue(), [])
+
+    def pauses_of_queue(self):
+        return sorted(self.store.queue().get("pauses") or {})
+
+    def test_renamed_base_branch_drops_the_old_value(self):
+        self.gh.runs = [self.run_of("ci")]
+        self.tick()
+        self.gh.runs_down = True
+        self.set_config(base_branch="main")
+        self.tick()
+        self.assertIsNone(self.base_ci())
+
+    def test_state_and_node_snapshot_carry_it(self):
+        import aiflow_actions
+        import aiflow_view
+        self.assertNotIn("base_ci", aiflow_view.build_state(self.store))
+        self.gh.runs = [self.run_of("ci", "failure")]
+        self.tick()
+        state = aiflow_view.build_state(self.store)
+        self.assertEqual(state["base_ci"]["state"], "fail")
+        self.assertEqual(aiflow_actions.sanitize(state, self.root)["base_ci"]["url"], "https://example.test/runs/ci")
+
+
+class PushRunsFromGh(unittest.TestCase):
+    """GH.push_runs и last_push_run на сыром ответе gh run list."""
+
+    @staticmethod
+    def gh(stdout: str, code: int = 0):
+        gh = aiflow.GH.__new__(aiflow.GH)
+        gh.call = lambda *a, **k: mock.Mock(returncode=code, stdout=stdout, stderr="")
+        return gh
+
+    RUNS = json.dumps([  # gh отдаёт от новых к старым
+        {"workflowName": "pr-only", "event": "pull_request", "status": "completed", "conclusion": "failure", "createdAt": "5"},
+        {"workflowName": "ci", "event": "workflow_dispatch", "status": "completed", "conclusion": "success", "createdAt": "4"},
+        {"workflowName": "deploy", "event": "push", "status": "completed", "conclusion": "failure", "createdAt": "3", "url": "u3"},
+        {"workflowName": "ci", "event": "push", "status": "completed", "conclusion": "failure", "createdAt": "2"},
+    ])
+
+    def test_only_push_workflows_and_their_newest_push_or_dispatch_run(self):
+        runs = self.gh(self.RUNS).push_runs("master")
+        self.assertEqual([(r["workflowName"], r["createdAt"]) for r in runs], [("ci", "4"), ("deploy", "3")])
+
+    def test_pull_request_only_workflows_give_nothing(self):
+        only = json.dumps([{"workflowName": "pr", "event": "pull_request", "status": "completed", "createdAt": "1"}])
+        self.assertEqual(self.gh(only).push_runs("master"), [])
+        self.assertIsNone(self.gh(only).last_push_run("master"))
+
+    def test_failed_call_and_broken_json_give_none(self):
+        self.assertIsNone(self.gh("", 1).push_runs("master"))
+        self.assertIsNone(self.gh("{not json").push_runs("master"))
+
+    def test_last_push_run_keeps_its_result_with_or_without_the_list(self):
+        gh = self.gh(self.RUNS)
+        red = gh.last_push_run("master")
+        self.assertEqual((red["workflowName"], red["url"]), ("deploy", "u3"))
+        self.assertEqual(gh.last_push_run("master", gh.push_runs("master")), red)
+        running = [{"workflowName": "ci", "status": "in_progress"}]
+        self.assertEqual(gh.last_push_run("master", running), {"status": "in_progress"})
+
+
 class RedBaseHoldsOnlyReviews(ProjectCase):
     """Красная базовая ветка: задачи планируются и пишутся, ждут только ревью и мерж."""
 
@@ -5069,6 +5205,12 @@ class AfterMerge(ProjectCase):
         self.tick()
         self.assertEqual(self.state(tid), "merged")
 
+    def test_merge_creates_waiting_script_rows(self):
+        self.merge("a", 1)
+        scripts = self.task("a")["after_merge"]["scripts"]
+        self.assertEqual([(s["cmd"], s["status"], s["code"], s["at"], s["started"]) for s in scripts],
+                         [("deploy", "wait", None, None, None)])
+
     def test_runs_once_after_the_merge(self):
         self.merge("a", 1)
         self.tick()
@@ -5090,10 +5232,12 @@ class AfterMerge(ProjectCase):
         self.merge("a", 1)
         self.tick()  # запуск
         aiflow.write_json(self.root / ".aiflow" / "a" / "after_merge.json",
-                          {"status": "failed", "at": aiflow.iso(), "command": "deploy", "code": 2})
+                          {"status": "failed", "at": aiflow.iso(), "command": "deploy", "code": 2,
+                           "scripts": [{"cmd": "deploy", "status": "fail", "code": 2, "at": aiflow.iso()}]})
         events = self.tick()
         failed = [e for e in events if e["kind"] == "after_merge_failed"]
         self.assertIn("«deploy»", " ".join(e["text"] for e in failed))
+        self.assertIn(".aiflow/a/after_merge/0.log", " ".join(e["text"] for e in failed))
         self.assertNotIn("after_merge_failed", self.kinds(self.tick()))
         self.assertEqual(self.after_merges, ["a"])
         # уведомление со звуком и без метки задачи: действие с задачей в панели его не убирает
@@ -5185,6 +5329,29 @@ class AfterMergeCommand(unittest.TestCase):
             self.assertEqual([s["status"] for s in res["scripts"]], ["ok", "ok", "ok"])
             self.assertEqual(res["scripts"][0]["at"], scripts[0]["at"])  # скрипт до N не запускался
 
+    def test_output_goes_to_a_file_per_command_and_a_rerun_rewrites_only_its_own(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            py = shell_python()
+            cmds = [f'{py} -c "print(\'first\')"', f'{py} -c "import sys; print(\'second\'); sys.stderr.write(\'err\')"']
+            aiflow.write_json(root / ".aiflow" / "config.json", {"after_merge": cmds})
+            args = type("A", (), {"id": "t1", "from_index": 0})()
+            self.assertEqual(aiflow.cmd_after_merge(args, root), 0)
+            logs = root / ".aiflow" / "t1" / "after_merge"
+            self.assertIn("first", (logs / "0.log").read_text(encoding="utf-8", errors="replace"))
+            second = (logs / "1.log").read_text(encoding="utf-8", errors="replace")
+            self.assertTrue("second" in second and "err" in second)
+            res = aiflow.read_json(root / ".aiflow" / "t1" / "after_merge.json", {})
+            self.assertTrue(all(s["started"] for s in res["scripts"]))
+            (logs / "0.log").write_text("kept", encoding="utf-8")
+            aiflow.write_json(root / ".aiflow" / "t1" / "task.json",
+                              {"id": "t1", "state": "merged", "after_merge": {"scripts": res["scripts"]}})
+            args.from_index = 1
+            self.assertEqual(aiflow.cmd_after_merge(args, root), 0)
+            self.assertEqual((logs / "0.log").read_text(encoding="utf-8"), "kept")
+            self.assertIn("second", (logs / "1.log").read_text(encoding="utf-8", errors="replace"))
+
     def test_from_skips_later_scripts_that_are_already_ok(self):
         import tempfile
         with tempfile.TemporaryDirectory() as d:
@@ -5211,30 +5378,50 @@ class AfterMergeCommand(unittest.TestCase):
 class StepScriptsView(unittest.TestCase):
     CFG = {"after_merge": ["a", "b"]}
 
+    SCRIPTS = [{"cmd": "a", "status": "wait", "code": None, "at": None}, {"cmd": "b", "status": "wait", "code": None, "at": None}]
+
     def test_merged_with_pending_scripts_stays_on_merge(self):
         import aiflow_view
-        t = {"id": "x", "state": "merged", "after_merge": {"wanted": aiflow.iso(), "status": "failed"}}
+        t = {"id": "x", "state": "merged", "after_merge": {"wanted": aiflow.iso(), "status": "failed", "scripts": self.SCRIPTS}}
         merge, final = aiflow.STAGES.index("merged"), aiflow.STAGES.index("done")
         self.assertTrue(aiflow_view.scripts_pending(t, self.CFG))
         self.assertEqual(aiflow.board_position(t, True, True)[0], merge)
         self.assertEqual(aiflow.board_position(t, True)[0], final)
-        for am, cfg in (({"status": "done"}, self.CFG), ({"status": "failed"}, {}), (None, self.CFG)):
+        for am, cfg in (({"status": "done", "scripts": self.SCRIPTS}, self.CFG), ({"status": "failed", "scripts": self.SCRIPTS}, {}),
+                        (None, self.CFG)):
             self.assertFalse(aiflow_view.scripts_pending(dict(t, after_merge=am), cfg))
 
-    def test_step_scripts_per_script_and_legacy(self):
+    def test_task_without_scripts_is_not_tracked(self):
         import aiflow_view
-        done = {"cmd": "a", "status": "ok", "code": 0, "at": "x"}
+        t = {"id": "x", "state": "merged", "after_merge": {"wanted": aiflow.iso(), "status": "failed"}}
+        self.assertFalse(aiflow_view.scripts_pending(t, self.CFG))
+        self.assertEqual(aiflow_view.step_scripts(t, self.CFG), [])
+        self.assertEqual(aiflow.board_position(t, True, aiflow_view.scripts_pending(t, self.CFG))[0], aiflow.STAGES.index("done"))
+
+    def test_step_scripts_per_script_and_legacy(self):
+        import tempfile
+        import aiflow_view
+        done = {"cmd": "a", "status": "ok", "code": 0, "at": "x", "started": "w"}
         am = {"status": "failed", "scripts": [done, {"cmd": "b", "status": "fail", "code": 2, "at": "y"}]}
-        [h] = aiflow_view.step_scripts({"after_merge": am}, self.CFG)
-        self.assertEqual((h["hook"], h["status"], h["busy"], h["legacy"]), ("after_merge", "fail", False, False))
-        self.assertEqual([s["status"] for s in h["scripts"]], ["ok", "fail"])
-        # команда на месте изменилась: результат не показывается
-        [h] = aiflow_view.step_scripts({"after_merge": am}, {"after_merge": ["a", "c"]})
-        self.assertEqual([s["status"] for s in h["scripts"]], ["ok", "wait"])
-        [h] = aiflow_view.step_scripts({"after_merge": {"status": "failed"}}, self.CFG)
-        self.assertEqual((h["legacy"], h["status"], len(h["scripts"])), (True, "fail", 1))
-        [h] = aiflow_view.step_scripts({"after_merge": {"wanted": "x", "at": "y"}}, self.CFG)
-        self.assertEqual((h["status"], h["busy"]), ("run", True))
+        with tempfile.TemporaryDirectory() as d:
+            runs = Path(d)
+            (runs / "x" / "after_merge").mkdir(parents=True)
+            (runs / "x" / "after_merge" / "0.log").write_text("out", encoding="utf-8")
+            (runs / "x" / "after_merge" / "1.log").write_text("old", encoding="utf-8")
+            t = {"id": "x", "state": "merged", "after_merge": am}
+            [h] = aiflow_view.step_scripts(t, self.CFG, runs)
+            self.assertEqual((h["hook"], h["status"], h["busy"]), ("after_merge", "fail", False))
+            self.assertNotIn("legacy", h)
+            self.assertEqual([s["status"] for s in h["scripts"]], ["ok", "fail"])
+            self.assertEqual([(s["started"], s["log"]) for s in h["scripts"]], [("w", True), (None, True)])
+            # команда на месте изменилась: результат и вывод старой команды не показываются
+            [h] = aiflow_view.step_scripts(t, {"after_merge": ["a", "c"]}, runs)
+            self.assertEqual([(s["status"], s["log"]) for s in h["scripts"]], [("ok", True), ("wait", False)])
+            [h] = aiflow_view.step_scripts({"id": "x", "state": "merged", "after_merge": {"wanted": "x", "at": "y", "scripts": []}},
+                                           self.CFG, runs)
+            self.assertEqual((h["status"], h["busy"]), ("run", True))
+            self.assertEqual([s["log"] for s in h["scripts"]], [False, False])
+        self.assertEqual(aiflow_view.step_scripts({"id": "x", "state": "merged", "after_merge": {"status": "failed"}}, self.CFG), [])
 
 
 def shell_python() -> str:

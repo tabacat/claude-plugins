@@ -1815,27 +1815,34 @@ def command_argv(cmd: str, script: Path, env: dict | None = None) -> list[str] |
     return [exe, "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", str(script)]
 
 
-def run_commands(cmds: list[str], cwd: str, env: dict | None = None, on_command=None) -> dict:
+def run_commands(cmds: list[str], cwd: str, env: dict | None = None, on_command=None, outputs=None) -> dict:
     """Выполнить команды по очереди: в Windows — в PowerShell, в других системах — в системной оболочке; после
     сбоя следующие не идут. on_command(индекс, команда, код или None) — до (None) и после каждой команды.
+    outputs — файлы вывода (stdout и stderr) по одному на команду: файл пересоздаётся при её запуске.
     → {} или {status: failed, command, code}."""
     env = dict(os.environ if env is None else env)
     key = next((k for k in env if k.upper() == "PATH"), "PATH")
     env[key] = dedupe_path(env.get(key, ""))  # длинный PATH с повторами: cmd.exe не находил в нём python
     import tempfile
     with tempfile.TemporaryDirectory(prefix="aiflow-cmd-") as tmp:
-        return _run_commands(cmds, cwd, env, Path(tmp) / "command.ps1", on_command)
+        return _run_commands(cmds, cwd, env, Path(tmp) / "command.ps1", on_command, outputs)
 
 
-def _run_commands(cmds: list[str], cwd: str, env: dict, script: Path, on_command=None) -> dict:
+def _run_commands(cmds: list[str], cwd: str, env: dict, script: Path, on_command=None, outputs=None) -> dict:
     for index, cmd in enumerate(cmds):
         print(f"{iso()} $ {cmd}", flush=True)
         if on_command:
             on_command(index, cmd, None)
+        out = None
         try:
+            if outputs and index < len(outputs) and outputs[index]:
+                outputs[index].parent.mkdir(parents=True, exist_ok=True)
+                out = open(outputs[index], "wb")
             argv = command_argv(cmd, script, env)
             # команды пишет пользователь в настройках проекта, как написал бы в терминале
             kw = {"start_new_session": True} if os.name != "nt" else {}
+            if out:
+                kw.update(stdout=out, stderr=subprocess.STDOUT)
             proc = subprocess.Popen(argv or cmd, shell=argv is None, cwd=cwd, stdin=subprocess.DEVNULL, env=env,
                                     **NO_WINDOW, **kw)
             try:
@@ -1846,6 +1853,9 @@ def _run_commands(cmds: list[str], cwd: str, env: dict, script: Path, on_command
         except OSError as e:
             print(f"{iso()} {e}", flush=True)
             code = -2
+        finally:
+            if out:
+                out.close()
         if on_command:
             on_command(index, cmd, code)
         if code != 0:
@@ -1855,7 +1865,8 @@ def _run_commands(cmds: list[str], cwd: str, env: dict, script: Path, on_command
 
 def cmd_after_merge(args, root: Path) -> int:
     """Выполнить команды after_merge в папке проекта после мержа задачи. Запускает очередь
-    (Dispatcher.run_after_merge); вывод — в .aiflow/<id>/after_merge.log, итог — в .aiflow/<id>/after_merge.json."""
+    (Dispatcher.run_after_merge); вывод каждой команды — в .aiflow/<id>/after_merge/<i>.log, заголовки команд и коды — в
+    .aiflow/<id>/after_merge.log, итог — в .aiflow/<id>/after_merge.json."""
     store = Store(root)
     cfg = store.config()
     cmds = [str(c) for c in cfg.get("after_merge") or [] if str(c).strip()]
@@ -1868,18 +1879,22 @@ def cmd_after_merge(args, root: Path) -> int:
     for i, cmd in enumerate(cmds):
         p = prior[i] if i < len(prior) and isinstance(prior[i], dict) and prior[i].get("cmd") == cmd else None
         keep = p is not None and (i < start or (i > start and p.get("status") == "ok"))
-        scripts.append(dict(p) if keep else {"cmd": cmd, "status": "wait", "code": None, "at": None})
+        scripts.append(dict(p) if keep else {"cmd": cmd, "status": "wait", "code": None, "at": None, "started": None})
     todo = [i for i in range(start, len(scripts)) if i == start or scripts[i]["status"] != "ok"]
     progress = store.runs / args.id / "after_merge.json"
+    logs = store.runs / args.id / "after_merge"
 
     def on_command(k: int, _cmd: str, code) -> None:
         s = scripts[todo[k]]
         s.update(status="run" if code is None else ("ok" if code == 0 else "fail"), code=code, at=iso())
+        if code is None:
+            s["started"] = s["at"]
         write_json(progress, {"at": iso(), "scripts": scripts})
 
     write_json(progress, {"at": iso(), "scripts": scripts})
     result = {"status": "done", "commands": len(cmds)}
-    result.update(run_commands([cmds[i] for i in todo], str(root), env, on_command))
+    result.update(run_commands([cmds[i] for i in todo], str(root), env, on_command,
+                               [logs / f"{i}.log" for i in todo]))
     for i in todo:
         if scripts[i]["status"] == "wait":
             scripts[i]["status"] = "skip"

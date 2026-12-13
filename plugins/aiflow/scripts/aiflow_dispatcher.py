@@ -18,7 +18,7 @@ from aiflow_core import (
     DENIED_RE, LIMIT_LOG_TAIL, LIMIT_RE, MANUAL_PAUSES, MARKERS, PATH_ASK_RE, PAUSE_LIFTS, requested_paths, REVIEW_ACTIONS, STAGE_LABEL, STATION,
     TALK_KINDS, amendment_numbers, approve_plan, blocking_pauses, kept_pause_text, kept_pauses, plan_questions, queue_pauses,
     unplanned_amendments, active_amendments, amend_marker,
-    TERMINAL, WHAT_TO_DO, WORKER_STAGES, after, age_minutes, ci_checks, ci_summary, context_choice, inbox_dirs, is_direct,
+    TERMINAL, WHAT_TO_DO, WORKER_STAGES, after, age_minutes, base_ci_summary, ci_checks, ci_summary, context_choice, inbox_dirs, is_direct,
     holds_no_slot, is_human_comment, is_interactive, iso, now, owner_alive, parse_iso, pid_alive, planner_choice, read_json, run, short_reason,
     aiflow_home, step_finder, visited_stations, worker_choice, write_json,
 )
@@ -59,6 +59,7 @@ def spawn_review_process(store: "Store", t: dict, cwd: str, command: str = "revi
 
 BASE_RERUN_WAIT = 10  # минут: столько ждём, пока GitHub покажет перезапущенную сборку как идущую
 BASE_INFRA_RERUN_WAIT = 15  # минут между перезапусками сборки, упавшей из-за раннера или сети
+BASE_CI_MINUTES = 2  # как часто читать CI/CD базовой ветки для заголовка проекта, пока ничего не идёт и watch_integration выключен
 GITHUB_STATUS_MINUTES = 2  # как часто читать githubstatus.com, пока стоит пауза github_outage
 RUNNERS_CHECK_MINUTES = 3  # как часто читать список раннеров CI, пока они в порядке
 RUNNERS_OFFLINE_MINUTES = 5  # столько раннеры должны быть офлайн подряд, чтобы встала пауза runners_offline
@@ -633,6 +634,17 @@ class Dispatcher:
         self.store.log(t["id"], {"files_dropped": iso()})
         return True
 
+    def after_merge_output(self, t: dict, am: dict, command=None) -> str:
+        """Путь к файлу вывода упавшей команды after_merge (в тексте события): строка с этой командой, иначе первая
+        упавшая; без списка скриптов — общий журнал."""
+        rows = [(k, s) for k, s in enumerate(am.get("scripts") or []) if isinstance(s, dict) and s.get("status") == "fail"]
+        i = next((k for k, s in rows if command and s.get("cmd") == command), rows[0][0] if rows else None)
+        try:
+            base = self.store.runs.relative_to(self.store.root).as_posix()
+        except ValueError:
+            base = ".aiflow"
+        return f"{base}/{t['id']}/after_merge/{i}.log" if i is not None else f"{base}/{t['id']}/after_merge.log"
+
     def run_after_merge(self, t: dict) -> bool:
         """Команды after_merge для смерженной задачи — в фоне, по одной задаче за раз: две выкатки подряд не должны
         идти одновременно. Итог пишет `aiflow after-merge` в .aiflow/<id>/after_merge.json; о сбое говорим один раз.
@@ -665,10 +677,11 @@ class Dispatcher:
             am.update(status=res["status"], done_at=res.get("at"))
             self.after_merging = False
             if res["status"] != "done":
+                out = self.after_merge_output(t, am, res.get("command"))
                 self.emit(t, "after_merge_failed", L(f"{t['id']}: команда после мержа «{res.get('command') or '?'}» не удалась "
-                                        f"(код {res.get('code')}); журнал — .aiflow/{t['id']}/after_merge.log",
+                                        f"(код {res.get('code')}); вывод — {out}, кнопка «Вывод» в панели",
                                         f"{t['id']}: the after-merge command `{res.get('command') or '?'}` failed "
-                                        f"(exit code {res.get('code')}); log: .aiflow/{t['id']}/after_merge.log"),
+                                        f"(exit code {res.get('code')}); output: {out}, the \"Output\" button in the panel"),
                           key=key)
             return True
         if not owner_alive(am) and age_minutes(am.get("at")) > 1:
@@ -901,8 +914,7 @@ class Dispatcher:
         self.check_pause_timer()
         self.resume_after_limit(tasks)
         self.check_base()
-        if self.cfg.get("watch_integration"):
-            self.check_integration()
+        self.check_base_ci()
         self.check_runners()
         self.check_github()
         self.dropping = any((t.get("worktree_drop") or {}).get("at") for t in tasks)
@@ -1146,8 +1158,35 @@ class Dispatcher:
                     self.store.save_task(t)
         return False
 
-    def check_integration(self) -> None:
-        r = self.gh.last_push_run(self.cfg["base_branch"])
+    def check_base_ci(self) -> None:
+        """CI/CD базовой ветки для заголовка проекта (q["base_ci"]) и, при watch_integration, для паузы
+        integration_red: один gh run list на проход кормит оба. Без watch_integration читаем не чаще раза в
+        BASE_CI_MINUTES, а пока что-то идёт — каждый проход. Сбой gh прежнее значение не трогает."""
+        q, branch = self.q, self.cfg["base_branch"]
+        cur = q.get("base_ci")
+        if cur and cur.get("branch") != branch:  # базовую ветку переименовали: старое значение не про неё
+            q.pop("base_ci", None)
+            q.pop("base_ci_read_at", None)
+            cur = None
+        watch = bool(self.cfg.get("watch_integration"))
+        if not watch and not (cur and cur.get("state") == "run") and age_minutes(q.get("base_ci_read_at")) < BASE_CI_MINUTES:
+            return
+        q["base_ci_read_at"] = iso()
+        try:
+            runs = self.gh.push_runs(branch)
+        except (AiflowError, OSError):
+            runs = None
+        if runs is None:
+            return
+        summary = base_ci_summary(branch, runs, iso())
+        if summary:
+            q["base_ci"] = summary
+        else:
+            q.pop("base_ci", None)
+        if watch:
+            self.check_integration(self.gh.last_push_run(branch, runs))
+
+    def check_integration(self, r: dict | None) -> None:
         if not r or r.get("status") != "completed":
             return
         if r.get("conclusion") in ("failure", "timed_out", "startup_failure"):
@@ -2571,8 +2610,11 @@ class Dispatcher:
                 except AiflowError:
                     pr = None  # не вышло — доберёт backfill_lines
             self.record_lines(t, pr)
-        if [c for c in self.cfg.get("after_merge") or [] if str(c).strip()]:
-            t["after_merge"] = {"wanted": iso()}  # запустит run_after_merge, когда до задачи дойдёт черёд
+        cmds = [str(c) for c in self.cfg.get("after_merge") or [] if str(c).strip()]
+        if cmds:
+            # запустит run_after_merge, когда до задачи дойдёт черёд; список scripts — метка задачи новой версии
+            t["after_merge"] = {"wanted": iso(), "scripts": [
+                {"cmd": c, "status": "wait", "code": None, "at": None, "started": None} for c in cmds]}
         self.emit(t, "merged", L(f"{t['id']}: смержено в {self.cfg['base_branch']} — PR #{t['pr']}",
                                  f"{t['id']}: merged into {self.cfg['base_branch']} — PR #{t['pr']}"), key="merged")
         self.adv_merged(t)

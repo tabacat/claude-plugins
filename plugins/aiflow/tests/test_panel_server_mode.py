@@ -34,6 +34,12 @@ class PageContract(unittest.TestCase):
             self.assertIn(name, self.html)
         self.assertIn('<meta name="aiflow-mode" content="__AIFLOW_MODE__">', self.html)
 
+    def test_base_branch_ci_chip_and_legend_row(self):
+        self.assertIn('const BASE_SUFFIX = "#base"', self.html)
+        self.assertIn("data-ci=\"${esc(p.key + BASE_SUFFIX)}\"", self.html)
+        self.assertIn("function basePopHTML", self.html)
+        self.assertIn('data-en="CI/CD of the main branch', self.html)
+
     def test_every_script_carries_the_nonce(self):
         tags = re.findall(r"<script\b[^>]*>", self.html)
         self.assertTrue(tags)
