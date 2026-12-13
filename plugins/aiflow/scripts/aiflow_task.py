@@ -128,7 +128,8 @@ class Task(TypedDict, total=False):
     files_cache: dict                    # файлы PR на коммите sha: чтобы не спрашивать GitHub каждый проход
     ci: dict                             # сводка проверок CI на последнем коммите
     ci_checks: dict                      # проверки CI головного коммита по заданиям (окно проверок в панели); остаётся после ревью
-    pr_state: str                        # последнее увиденное состояние PR: open, draft, merged, closed (цвет кнопки PR в панели)
+    pr_lines: dict                       # строки смерженного PR: {pr, additions, deletions, merged_at}; или {pr, none: closed|not_found, at}; или {pr, open: true, at}. Верно, пока pr совпадает с pr задачи
+    pr_state: str                        #последнее увиденное состояние PR: open, draft, merged, closed (цвет кнопки PR в панели)
     ci_wake: str                      # коммит, из-за красного CI на котором исполнителя уже будили
     approved_sha: str                    # коммит, который одобрил ревьюер
     approved_at: str

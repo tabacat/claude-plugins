@@ -213,7 +213,7 @@ def attach_running(sid: str) -> bool:
 
 
 PR_FIELDS_QUERY = (
-    "state isDraft headRefOid headRefName body "
+    "state isDraft headRefOid headRefName body additions deletions mergedAt "
     "labels(first: 50) { nodes { name } } "
     "comments(last: 100) { nodes { author { login } body createdAt } } "
     "commits(last: 1) { nodes { commit { statusCheckRollup { contexts(first: 100) { nodes { __typename "
@@ -242,6 +242,7 @@ def pr_from_graphql(node: dict) -> dict:
     return {
         "state": node.get("state"), "isDraft": bool(node.get("isDraft")),
         "headRefOid": node.get("headRefOid"), "headRefName": node.get("headRefName"), "body": node.get("body") or "",
+        "additions": node.get("additions"), "deletions": node.get("deletions"), "mergedAt": node.get("mergedAt"),
         "labels": [x for x in ((node.get("labels") or {}).get("nodes") or []) if x],
         "comments": [x for x in ((node.get("comments") or {}).get("nodes") or []) if x],
         "statusCheckRollup": [check_from_graphql(x) for x in ((rollup.get("contexts") or {}).get("nodes") or []) if x],
@@ -332,6 +333,36 @@ class GH:
                 node = repo.get(f"p{n}")
                 if isinstance(node, dict):
                     self._prs[n] = pr_from_graphql(node)
+
+    def lines_batch(self, numbers) -> dict[int, dict | None]:
+        """Свой пакетный запрос для добора статистики строк по PR; кэш прохода (self._prs) не трогает.
+        {номер: PR в виде gh pr view} — найден, {номер: None} — PR нет в репозитории. Номер, которого в ответе нет
+        (сбой сети, лимит, авторизация, не JSON), не попадает в результат: его спросят в другой проход."""
+        out: dict[int, dict | None] = {}
+        nums = sorted({int(n) for n in numbers if n})
+        if not nums:
+            return out
+        if self._slug is None:
+            self._slug = gh_repo(self.root)
+        owner, _, name = self._slug.partition("/")
+        if not name or "{" in self._slug:
+            return out
+        query = ("query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) { "
+                 + " ".join(f"p{n}: pullRequest(number: {n}) {{ state additions deletions mergedAt }}" for n in nums) + " } }")
+        try:
+            p = self.call("api", "graphql", "-f", f"query={query}", "-F", f"owner={owner}", "-F", f"name={name}")
+            repo = (json.loads(p.stdout or "{}").get("data") or {}).get("repository") if p.returncode == 0 else None
+        except (ValueError, AiflowError, AttributeError):
+            return out
+        if not isinstance(repo, dict):
+            return out
+        for n in nums:
+            node = repo.get(f"p{n}", False)
+            if isinstance(node, dict):
+                out[n] = pr_from_graphql(node)
+            elif node is None:
+                out[n] = None
+        return out
 
     def seen(self, n: int) -> dict | None:
         """PR из ответа prefetch этого прохода; без вызова gh. None — прохода с этим PR не было."""

@@ -688,7 +688,8 @@ def build_daily(store: Store, days: int = 30, tasks: list[dict] | None = None) -
     dates = [(first + dt.timedelta(days=i)).isoformat() for i in range((today - first).days + 1)]
     rows = {d: {"date": d, "created": 0, "finished": 0, "cancelled": 0,
                 "cost": dict.fromkeys(DAILY_ROLES, 0.0), "tokens": dict.fromkeys(DAILY_ROLES, 0),
-                "finished_tokens": {"planner": 0, "worker": 0, "reviewer": 0}} for d in dates}
+                "finished_tokens": {"planner": 0, "worker": 0, "reviewer": 0},
+                "lines": {"added": 0, "deleted": 0, "prs": 0}} for d in dates}
     prices = price_table()
     unpriced: set[str] = set()
     seen: set[str] = set()  # возобновлённая сессия копирует историю прошлой: сообщение считается один раз
@@ -718,6 +719,13 @@ def build_daily(store: Store, days: int = 30, tasks: list[dict] | None = None) -
             if t.get("state") != "cancelled":  # все токены задачи — в день её окончания
                 for role, n in task_tokens_by_role(t).items():
                     r["finished_tokens"][role] += n
+        pl = t.get("pr_lines") or {}
+        r = rows.get(local_day(pl.get("merged_at")) or "")
+        if (r and t.get("kind") not in TALK_KINDS and pl.get("pr") == t.get("pr")
+                and isinstance(pl.get("additions"), int) and isinstance(pl.get("deletions"), int)):
+            r["lines"]["added"] += pl["additions"]
+            r["lines"]["deleted"] += pl["deletions"]
+            r["lines"]["prs"] += 1
         for role, lst in (t.get("sessions") or {}).items():
             for e in lst or []:
                 for mid, (model, u, at) in session_messages(e.get("session_id"), since).items():

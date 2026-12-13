@@ -230,6 +230,78 @@ class ReportChecks(ProjectCase):
         self.patch("a", pr_state=None)
         self.assertEqual(aiflow.build_state(self.store)["tasks"][0]["pr_state"], "merged")
 
+    def finished_with_pr(self, tid: str, n: int, state: str = "merged", pr_state: str = "MERGED", **fields) -> dict:
+        self.add(tid)
+        self.patch(tid, pr=n, state=state)
+        pr = self.gh.add_pr(n, tid, state=pr_state)
+        pr.update(additions=30, deletions=8, mergedAt="2026-12-10T09:00:00Z", **fields)
+        return pr
+
+    def lines(self, tid: str) -> dict | None:
+        return self.store.task(tid).get("pr_lines")
+
+    def test_merge_records_the_lines_of_the_pr(self):
+        self.implementing()
+        self.gh.prs[7].update(state="MERGED", additions=12, deletions=3, mergedAt="2026-12-11T10:00:00Z")
+        self.tick()
+        self.assertEqual(self.lines("a"), {"pr": 7, "additions": 12, "deletions": 3, "merged_at": "2026-12-11T10:00:00Z"})
+        self.assertEqual(self.gh.batches, [])  # числа из обычного прохода, без добора
+
+    def test_backfill_fills_old_merged_and_done_tasks(self):
+        self.finished_with_pr("old", 21)
+        self.finished_with_pr("later", 22, state="done")  # интерактивная сессия оставила PR, его смержили позже
+        self.tick()
+        for tid, n in (("old", 21), ("later", 22)):
+            self.assertEqual(self.lines(tid), {"pr": n, "additions": 30, "deletions": 8, "merged_at": "2026-12-10T09:00:00Z"})
+        self.tick()
+        self.assertEqual(len(self.gh.batches), 1)  # итог есть — больше не спрашивается
+
+    def test_backfill_failed_batch_marks_nothing(self):
+        self.finished_with_pr("old", 21)
+        self.gh.down = True
+        self.tick()
+        self.assertIsNone(self.lines("old"))
+        self.gh.down = False
+        self.tick()
+        self.assertEqual(self.lines("old")["additions"], 30)
+
+    def test_backfill_marks_missing_and_closed_prs_final(self):
+        self.add("gone")
+        self.patch("gone", pr=31, state="merged")  # PR в GitHub нет
+        self.finished_with_pr("shut", 32, state="cancelled", pr_state="CLOSED")
+        self.tick()
+        self.assertEqual(self.lines("gone")["none"], "not_found")
+        self.assertEqual(self.lines("shut")["none"], "closed")
+        self.tick()
+        self.assertEqual(len(self.gh.batches), 1)
+
+    def test_backfill_asks_an_open_pr_again_after_an_hour(self):
+        self.finished_with_pr("later", 22, state="done", pr_state="OPEN")
+        self.tick()
+        self.assertTrue(self.lines("later")["open"])
+        self.tick()
+        self.assertEqual(len(self.gh.batches), 1)
+        self.patch("later", pr_lines={"pr": 22, "open": True, "at": ago(61)})
+        self.gh.prs[22]["state"] = "MERGED"
+        self.tick()
+        self.assertEqual(len(self.gh.batches), 2)
+        self.assertEqual(self.lines("later")["additions"], 30)
+
+    def test_backfill_captures_a_changed_pr_again(self):
+        self.finished_with_pr("old", 21)
+        self.patch("old", pr_lines={"pr": 5, "additions": 1, "deletions": 1, "merged_at": "2026-12-01T09:00:00Z"})
+        self.tick()
+        self.assertEqual(self.lines("old")["pr"], 21)
+        self.assertEqual(self.lines("old")["additions"], 30)
+
+    def test_backfill_takes_at_most_three_batches_a_tick(self):
+        for i in range(70):
+            self.finished_with_pr(f"t{i}", 100 + i)
+        self.tick()
+        self.assertEqual([len(b) for b in self.gh.batches], [20, 20, 20])
+        self.tick()
+        self.assertEqual(sum(len(b) for b in self.gh.batches), 70)
+
     def test_pr_state_is_null_without_a_pr(self):
         self.start()
         self.assertIsNone(aiflow.build_state(self.store)["tasks"][0]["pr_state"])

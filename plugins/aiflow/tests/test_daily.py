@@ -95,9 +95,29 @@ class Daily(ProjectCase):
         t = self.task("a")
         self.assertEqual(sum(task_tokens_by_role(t).values()), task_tokens(t))
 
+    def test_lines_by_the_day_of_the_merge(self):
+        lines = lambda n, a, d, day: {"pr": n, "additions": a, "deletions": d, "merged_at": at(day)}  # noqa: E731
+        self.add("a")
+        self.patch("a", pr=7, state="merged", pr_lines=lines(7, 10, 4, 1))
+        self.add("b")
+        self.patch("b", pr=8, state="merged", pr_lines=lines(8, 5, 1, 1))
+        self.add("c")
+        self.patch("c", pr=9, state="merged", pr_lines=lines(3, 100, 100, 1))  # чужой PR: не считается
+        self.add("d")
+        self.patch("d", pr=10, state="done", pr_lines={"pr": 10, "none": "closed", "at": at(1)})
+        self.add("e")
+        self.patch("e", pr=11, state="merged", pr_lines=lines(11, 7, 7, 40))  # вне периода
+        self.add("q", kind="ask")
+        self.patch("q", pr=12, state="merged", pr_lines=lines(12, 9, 9, 1))
+        d = aiflow_view.build_daily(self.store, 7)
+        self.assertEqual(self.row(d, 1)["lines"], {"added": 15, "deleted": 5, "prs": 2})
+        self.assertEqual(self.row(d, 0)["lines"], {"added": 0, "deleted": 0, "prs": 0})
+        self.assertEqual(sum(r["lines"]["prs"] for r in d["rows"]), 2)
+
     def test_the_panel_sums_the_projects(self):
         self.add("a")
-        self.patch("a", created_at=at(0), state="merged", history=[{"at": at(0), "to": "merged"}],
+        self.patch("a", created_at=at(0), state="merged", history=[{"at": at(0), "to": "merged"}], pr=7,
+                   pr_lines={"pr": 7, "additions": 3, "deletions": 1, "merged_at": at(0)},
                    usage={"s": {"role": "worker", "input": 40, "output": 2, "cache_write": 0}})
         other = self.root.parent / "other"
         import shutil
@@ -118,3 +138,5 @@ class Daily(ProjectCase):
         with urllib.request.urlopen(base + "&project=" + key, timeout=30) as r:
             one = json.loads(r.read())["rows"][-1]
         self.assertEqual((one["created"], one["finished_tokens"]["worker"]), (1, 42))
+        self.assertEqual(d["rows"][-1]["lines"], {"added": 6, "deleted": 2, "prs": 2})
+        self.assertEqual(one["lines"], {"added": 3, "deleted": 1, "prs": 1})
