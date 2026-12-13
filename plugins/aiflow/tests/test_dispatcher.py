@@ -539,6 +539,29 @@ class ReviewQueue(ProjectCase):
         self.tick()
         self.assertIn(("pr", "merge", "1", "--disable-auto"), self.gh.calls)
 
+    def test_failed_disable_auto_is_logged_and_hold_still_holds(self):
+        self.to_ready("a", 1, files=["a.py"])
+        self.gh.call_rc = 1
+        self.store.command({"cmd": "hold", "id": "a"})
+        self.tick()
+        self.assertTrue(self.task("a").get("hold"))
+        log = (self.store.runs / "a" / "log.jsonl").read_text(encoding="utf-8")
+        self.assertIn("disable_auto_failed", log)
+        self.assertIn("gh failed", log)
+
+    def test_cancelled_task_names_its_undelivered_amendments(self):
+        self.to_ready("a", 1, files=["a.py"])
+        t = self.task("a")
+        t["amendments"] = [{"n": 1, "at": aiflow.iso(), "text": "добавить тест", "source": "panel",
+                            "author": None, "delivered_at": None}]
+        self.store.save_task(t)
+        d = aiflow.Dispatcher(self.store, self.claude, self.gh, spawn_review=self.spawn)
+        d.events = []
+        d.cfg = self.store.config()
+        d.q = self.store.queue()
+        d.adv_cancelled(self.task("a"))
+        self.assertIn("добавить тест", "".join(e["text"] for e in d.events if e["kind"] == "amend_lost"))
+
     def test_held_task_whose_pr_is_merged_becomes_merged_and_resume_is_not_needed(self):
         self.to_ready("a", 1, files=["a.py"])
         self.tick()
