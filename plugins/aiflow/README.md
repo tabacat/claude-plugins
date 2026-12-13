@@ -244,6 +244,9 @@ aiflow node status            # one line; --json for scripts
 aiflow node leave             # delete the key and the node settings
 ```
 
+The local panel does the same in Settings → “aiflow server” (address, Connect, fingerprint, Disconnect); once
+joined, the server address is shown under the aiflow title.
+
 `join` is non-interactive. It makes a P-256 key with `openssl` (on Windows the one that comes with Git
 works too), signs in and exits 0 when the node waits for approval (`202`) or is already approved (`409`);
 otherwise it exits non-zero. Compare the fingerprint with the one the server shows, then approve the node
