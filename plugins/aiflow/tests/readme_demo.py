@@ -4,7 +4,8 @@
 
 Builds a made-up project `shop-api` in temporary folders (its own AIFLOW_HOME and CLAUDE_CONFIG_DIR, so the
 real ~/.aiflow and ~/.claude are never read or written) and serves the local panel on it. `claude`, `gh` and
-the running service are not touched. Timestamps are relative to "now": the charts always show the last 30 days.
+the running service are not touched. The data that `gh` gives in real use (CI jobs, the base-branch CI chip,
+lines of code of merged PRs) is made up in build(). Timestamps are relative to "now": the charts always show the last 30 days.
 
 How the README screenshots are retaken (viewport about 1800 px wide, light theme, English):
   * http://127.0.0.1:<port>/#tasks   panel.png (open the "⋯" menu of `csv-export` first: it shows the "after …" chip)
@@ -130,6 +131,9 @@ def build(tmp: Path) -> Path:
         runs = [{"at": at(days=ago - 0.3, minutes=i * 7), "model": "go/deepseek-v4-flash", "input": rnd.randint(30, 90) * 1000,
                  "output": rnd.randint(2, 8) * 1000, "cost": round(rnd.uniform(0.02, 0.12), 4)} for i in range(rnd.randint(1, 3))]
         aiflow.write_json(store.runs / tid / "reviewer.json", {"runs": runs})
+        # lines of code per day in Statistics: the panel reads them from the merged PR (gh fills this in real use)
+        t["pr_lines"] = {"pr": pr, "additions": rnd.randint(20, 400), "deletions": rnd.randint(5, 150),
+                         "merged_at": utc(days=ago - 0.5)}
         saved(t)
 
     # ---- tasks on the board
@@ -197,6 +201,15 @@ def build(tmp: Path) -> Path:
     aiflow.write_json(store.runs / "api-pagination-fix" / "reviewer.json",
                       {"runs": [{"at": at(hours=2), "model": "go/deepseek-v4-flash", "input": 52000, "output": 3100, "cost": 0.05}]})
     aiflow.write_json(store.runs / "api-pagination-fix" / "review.json", {"status": "changes_requested", "round": 2})
+    # CI chip and per-step checks (the panel reads the jobs from the task; gh fills them in real use)
+    def job(name: str, status: str, **kw) -> dict:
+        return {"name": name, "status": status, "workflow": "ci.yml", "event": "pull_request",
+                "run_id": 9001, "started_at": at(hours=2), "url": "", "note": "", **kw}
+
+    pag["ci_checks"] = {"sha": "3f9c2ab", "started_at": at(hours=2), "url": "https://github.com/acme/shop-api/pull/58/checks",
+                        "jobs": [job("lint", "success", completed_at=at(hours=1, minutes=55)),
+                                 job("build", "success", completed_at=at(hours=1, minutes=50)),
+                                 job("test", "success", completed_at=at(hours=1, minutes=40))]}
     saved(pag)
     # 4. the worker is writing code
     cart = task("cart-total-rounding", "Fix the rounding of cart totals", state="in_progress", created_at=at(hours=2),
@@ -230,6 +243,13 @@ def build(tmp: Path) -> Path:
     aiflow.write_json(home / "repo_urls.json", {str(root): "https://github.com/acme/shop-api"})
     # the queue has a live owner: no "the queue is not being processed" warning
     (store.runs / "monitor.lock").write_text(json.dumps({"pid": os.getpid(), "at": aiflow.iso()}), encoding="utf-8")
+    # CI/CD indicator of the base branch in the project header (the service fills it from `gh run list`)
+    q = store.queue()
+    q["base_ci"] = {"branch": "main", "state": "ok", "sha": "9d1e07c", "url": "https://github.com/acme/shop-api/actions/runs/9000",
+                    "workflows": [{"name": "CI", "state": "ok", "url": "", "at": at(hours=8)},
+                                  {"name": "Deploy", "state": "ok", "url": "", "at": at(hours=8)}], "checked_at": at()}
+    q["base_ci_read_at"] = at()
+    store.save_queue(q)
     events = [("enqueued", "csv-export", "Task csv-export queued", dict(hours=3)),
               ("plan", "csv-export", "csv-export: the plan is ready, waiting for your approval", dict(minutes=25)),
               ("needs", "login-rate-limit", "login-rate-limit needs you: CI fails on a test outside the task", dict(hours=1)),
