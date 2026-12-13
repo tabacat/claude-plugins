@@ -47,13 +47,15 @@ The header with the tabs stays on top; its “Waiting for you · N” pill count
 The **Tasks** tab (the picture above) lists them first, then the board of every task: a state
 dot, the title, the state, tokens and the green PR button, and below it a chain of step bricks
 (passed steps fold into one) with “after …” and “holds N” chips that highlight related tasks, and a
-CI chip (passed, running or failed checks) for a task with a PR.
+CI chip (passed, running or failed checks) for a task with a PR. The project header has a CI chip
+for the base branch; the “?” button in the header explains the indicators.
 The “⋯” menu of a task has its sessions, “After…”, “Add files…”, “Amend…”, “Pause” and “Cancel”;
 questions open as dialogs in the panel.
 
-![Statistics tab: cost, tokens and tasks per day](docs/img/stats.png)
+![Statistics tab: cost, tokens, tasks and lines of code per day](docs/img/stats.png)
 
-<sub>**Statistics**: cost and tokens by role, tokens per task and tasks per day, for 7, 30 or 90 days.</sub>
+<sub>**Statistics**: cost and tokens by role, tokens per task, tasks per day and lines of code added and
+deleted by merged PRs, for 7, 30 or 90 days.</sub>
 
 ![Session viewer with a subagent transcript](docs/img/sessions.png)
 
