@@ -351,7 +351,7 @@ button.tid:hover { background: transparent; text-decoration: underline; text-und
 .brick.next { background: transparent; color: var(--muted); box-shadow: inset 0 0 0 1px var(--track); justify-content: center; }
 button.brick { cursor: pointer; align-items: stretch; }
 button.brick:hover { filter: brightness(.96); }
-.brick.fold { min-width: 130px; margin: 8px 10px 0 0; box-shadow: 4px -4px 0 -1px var(--stack-1), 8px -8px 0 -2px var(--stack-2); }
+.brick.fold { min-width: 130px; padding-top: 4px; padding-bottom: 4px; /* две строки умещаются в 46px, как у остальных брусков */ margin: 8px 10px 0 0; box-shadow: 4px -4px 0 -1px var(--stack-1), 8px -8px 0 -2px var(--stack-2); }
 .brick.refold { min-width: 0; margin-top: 8px; /* как у .fold: строка не меняет высоту при сворачивании */ padding: 0 8px; justify-content: center; align-items: center; background: transparent; color: var(--muted); }
 .brick.refold svg { width: 12px; height: 12px; transform: rotate(180deg); }
 .brick.wide { flex: 1 1 380px; min-width: 0; }
