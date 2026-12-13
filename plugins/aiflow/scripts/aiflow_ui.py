@@ -659,6 +659,8 @@ def start_server(provider, port: int, wake: threading.Event, service: bool = Fal
                     return self._json(404, {"error": L("нет такого проекта", "no such project")})
                 return self._json(*actions.run({"action": "get_settings", "project": project,
                                                 "refresh": q.get("refresh") == ["1"]}, origin=aiflow_actions.PANEL))
+            if url.path == "/api/version":
+                return self._json(*actions.run({"action": "get_version"}, origin=aiflow_actions.PANEL))
             self._send(404, b"not found", "text/plain")
 
         def _cors(self) -> None:
