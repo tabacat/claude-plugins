@@ -2118,7 +2118,7 @@ def main(argv: list[str] | None = None) -> int:
     am = sub.add_parser("after-merge", help=argparse.SUPPRESS)  # команды after_merge: запускает очередь
     am.add_argument("--id", required=True)
     am.add_argument("--from", dest="from_index", type=int, default=0)  # с какого скрипта начать
-    dw =sub.add_parser("drop-worktree", help=argparse.SUPPRESS)  # удаление рабочей копии законченной задачи
+    dw = sub.add_parser("drop-worktree", help=argparse.SUPPRESS)  # удаление рабочей копии законченной задачи
     dw.add_argument("--id", required=True)
     dw.add_argument("--dir", required=True)
     rp = sub.add_parser("review-plan", help=argparse.SUPPRESS)  # ревью плана: запускает очередь

@@ -5185,6 +5185,28 @@ class AfterMergeCommand(unittest.TestCase):
             self.assertEqual([s["status"] for s in res["scripts"]], ["ok", "ok", "ok"])
             self.assertEqual(res["scripts"][0]["at"], scripts[0]["at"])  # скрипт до N не запускался
 
+    def test_from_skips_later_scripts_that_are_already_ok(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            ok, bad = f'{shell_python()} -c "pass"', f'{shell_python()} -c "raise SystemExit(4)"'
+            # третий скрипт упал бы, если бы его запустили: он уже ok и повторно не идёт
+            aiflow.write_json(root / ".aiflow" / "config.json", {"after_merge": [ok, ok, bad]})
+            prior = [{"cmd": ok, "status": "ok", "code": 0, "at": "A0"}, {"cmd": ok, "status": "fail", "code": 1, "at": "A1"},
+                     {"cmd": bad, "status": "ok", "code": 0, "at": "A2"}]
+            aiflow.write_json(root / ".aiflow" / "t1" / "task.json",
+                              {"id": "t1", "state": "merged", "after_merge": {"scripts": prior}})
+            args = type("A", (), {"id": "t1", "from_index": 1})()
+            self.assertEqual(aiflow.cmd_after_merge(args, root), 0)
+            res = aiflow.read_json(root / ".aiflow" / "t1" / "after_merge.json", {})
+            self.assertEqual(res["status"], "done")
+            self.assertEqual([(s["status"], s["at"] == p["at"]) for s, p in zip(res["scripts"], prior, strict=True)],
+                             [("ok", True), ("ok", False), ("ok", True)])  # ran only the script 1
+            # то же правило в повторе из панели
+            why, am = aiflow_core.after_merge_rerun({"state": "merged", "after_merge": {"status": "failed", "scripts": prior}},
+                                                    [ok, ok, bad], 1)
+            self.assertEqual((why, [s["status"] for s in am["scripts"]]), ("", ["ok", "wait", "ok"]))
+
 
 class StepScriptsView(unittest.TestCase):
     CFG = {"after_merge": ["a", "b"]}
