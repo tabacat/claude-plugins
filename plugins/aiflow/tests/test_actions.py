@@ -60,9 +60,15 @@ class ActionsTests(ProjectCase):
             "planner": [{"id": "p1", "name": "planner: a", "session_id": "uuid-p1"}],
             "worker": [{"id": "w1", "name": "worker: a", "session_id": "uuid-w1"}]})
         agents = {"w1": {"state": "working"}, "p1": {"state": "stopped"}}
-        real = aiflow.Claude.agents
-        aiflow.Claude.agents = lambda self: agents
-        self.addCleanup(setattr, aiflow.Claude, "agents", real)
+        class FakeClaude:  # без настоящего claude: на CI его нет
+            def __init__(self, root):
+                pass
+
+            def agents(self):
+                return agents
+        real = aiflow.Claude
+        aiflow.Claude = FakeClaude
+        self.addCleanup(setattr, aiflow, "Claude", real)
         self.assertEqual(self.run_action(origin="panel", action="open_session", id="a", sid="w1")[0], 200)
         self.assertEqual(self.run_action(origin="panel", action="open_session", id="a", sid="p1")[0], 200)
         self.assertEqual(calls, [("w1", None), ("uuid-p1", "resume")])
