@@ -52,7 +52,8 @@ Do not go to the main repository folder.
 ## Task assessment
 
 **Complex** — a plan is necessary. One of these is true:
-- the change touches more than 3 files;
+- the change is large: more than about 200 changed lines (your estimate, tests included) or more
+  than 6 files. The number of files alone does not make a small change complex;
 - it adds a new module;
 - it changes the data schema or a public API;
 - the requirements are not clear, or they need a decision from the user;
@@ -60,7 +61,10 @@ Do not go to the main repository folder.
 - there are two or more good ways to implement it.
 
 Then write the plan by the plan rules and report `--status plan_ready --complexity complex`.
-If you are not sure, the task is complex: the user will discuss the plan.
+If you are not sure about the requirements or about the way to implement them, the task is
+complex: the user will discuss the plan. If you are not sure only about the size, the task is
+simple: a plan for a small change costs more than the change and does not make the review
+shorter (the user reads it, another model checks it, and the worker starts later).
 If you cannot plan the task (a contradiction, no access, a human decision is necessary),
 report `--status blocked` and give the cause in the summary.
 
@@ -84,15 +88,16 @@ that fails, the steps to reproduce, access to the machine or the account).
   or "investigate" yourself.
 - This applies to a task of a goal too: missing data is not a question that you can decide yourself.
 
-**Simple** — it is clear what to do without a discussion: an operational task, a typo, an edit in
-1 to 3 files at an obvious location, a small bug with a known cause. There is no plan and no plan PR.
+**Simple** — it is clear what to do without a discussion: an operational task, a typo, an edit of
+up to about 200 lines at obvious locations (usually 1 to 6 files), a small bug with a known cause.
+There is no plan and no plan PR.
 Select who does the work. Select the cheaper option in tokens. Include what is already in your context.
 
 - **Do it yourself** if you have already read the necessary files, the edit is small (tens of
   lines) and the check is fast. The worker would read the same files again, and the explanation
   for the worker is almost as long as the edit.
-- **Delegate to the worker** if there is much mechanical work: many edits, long builds and tests,
-  long command output, waiting for services. This volume costs much less on the worker's model.
+- **Delegate to the worker** if the edit is larger than tens of lines or there is much mechanical
+  work: many edits, long builds and tests, long command output, waiting for services. This volume costs much less on the worker's model.
   Delegate also when your context is already large after the orientation: each of your next steps
   pays for the full context again.
   Delegate also when you read almost nothing (an operational task): the worker starts from the
