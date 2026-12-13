@@ -5100,6 +5100,33 @@ class AfterMerge(ProjectCase):
         toast = aiflow.toast_items({}, failed)
         self.assertEqual([(x["loud"], x["tag"]) for x in toast], [(True, None)])
 
+    def test_progress_file_updates_scripts_and_does_not_finish(self):
+        self.merge("a", 1)
+        self.tick()  # запуск
+        scripts = [{"cmd": "deploy", "status": "run", "code": None, "at": aiflow.iso()}]
+        aiflow.write_json(self.root / ".aiflow" / "a" / "after_merge.json", {"at": aiflow.iso(), "scripts": scripts})
+        self.tick()
+        am = self.task("a")["after_merge"]
+        self.assertEqual(am["scripts"], scripts)
+        self.assertNotIn("status", am)
+
+    def test_failed_rerun_is_told_again(self):
+        self.merge("a", 1)
+        self.patch("a", after_merge={"wanted": "2020-01-01T00:00:00+00:00"})  # ключ запуска — время запроса, в секундах
+        self.tick()
+        failed = {"status": "failed", "at": aiflow.iso(), "command": "deploy", "code": 2}
+        aiflow.write_json(self.root / ".aiflow" / "a" / "after_merge.json", failed)
+        self.assertIn("after_merge_failed", self.kinds(self.tick()))
+        t = self.task("a")
+        why, am = aiflow_core.after_merge_rerun(t, ["deploy"], 0)
+        self.assertEqual(why, "")
+        t["after_merge"] = am
+        self.store.save_task(t)
+        self.tick()  # запуск повтора
+        self.assertEqual(self.after_merges, ["a", "a"])
+        aiflow.write_json(self.root / ".aiflow" / "a" / "after_merge.json", dict(failed, at=aiflow.iso()))
+        self.assertIn("after_merge_failed", self.kinds(self.tick()))
+
     def test_lost_commands_are_told(self):
         self.merge("a", 1)
         self.tick()  # запуск
@@ -5133,6 +5160,59 @@ class AfterMergeCommand(unittest.TestCase):
             self.assertEqual(aiflow.cmd_after_merge(args, root), 1)
             res = aiflow.read_json(root / ".aiflow" / "t1" / "after_merge.json", {})
             self.assertEqual((res["status"], res["command"], res["code"]), ("failed", "exit 3", 3))
+
+    def test_result_per_script_and_from(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            ok, bad = f'{shell_python()} -c "pass"', f'{shell_python()} -c "raise SystemExit(4)"'
+            aiflow.write_json(root / ".aiflow" / "config.json", {"after_merge": [ok, bad, ok]})
+            res_file = root / ".aiflow" / "t1" / "after_merge.json"
+            args = type("A", (), {"id": "t1", "from_index": 0})()
+            self.assertEqual(aiflow.cmd_after_merge(args, root), 1)
+            scripts = aiflow.read_json(res_file, {})["scripts"]
+            self.assertEqual([(s["status"], s["code"]) for s in scripts], [("ok", 0), ("fail", 4), ("skip", None)])
+            # повтор с 1-го скрипта: 0-й не идёт и сохраняет итог
+            fixed = f'{shell_python()} -c "pass"'
+            aiflow.write_json(root / ".aiflow" / "config.json", {"after_merge": [ok, fixed, ok]})
+            scripts[1]["cmd"] = fixed
+            aiflow.write_json(root / ".aiflow" / "t1" / "task.json",
+                              {"id": "t1", "state": "merged", "after_merge": {"scripts": scripts}})
+            args.from_index = 1
+            self.assertEqual(aiflow.cmd_after_merge(args, root), 0)
+            res = aiflow.read_json(res_file, {})
+            self.assertEqual(res["status"], "done")
+            self.assertEqual([s["status"] for s in res["scripts"]], ["ok", "ok", "ok"])
+            self.assertEqual(res["scripts"][0]["at"], scripts[0]["at"])  # скрипт до N не запускался
+
+
+class StepScriptsView(unittest.TestCase):
+    CFG = {"after_merge": ["a", "b"]}
+
+    def test_merged_with_pending_scripts_stays_on_merge(self):
+        import aiflow_view
+        t = {"id": "x", "state": "merged", "after_merge": {"wanted": aiflow.iso(), "status": "failed"}}
+        merge, final = aiflow.STAGES.index("merged"), aiflow.STAGES.index("done")
+        self.assertTrue(aiflow_view.scripts_pending(t, self.CFG))
+        self.assertEqual(aiflow.board_position(t, True, True)[0], merge)
+        self.assertEqual(aiflow.board_position(t, True)[0], final)
+        for am, cfg in (({"status": "done"}, self.CFG), ({"status": "failed"}, {}), (None, self.CFG)):
+            self.assertFalse(aiflow_view.scripts_pending(dict(t, after_merge=am), cfg))
+
+    def test_step_scripts_per_script_and_legacy(self):
+        import aiflow_view
+        done = {"cmd": "a", "status": "ok", "code": 0, "at": "x"}
+        am = {"status": "failed", "scripts": [done, {"cmd": "b", "status": "fail", "code": 2, "at": "y"}]}
+        [h] = aiflow_view.step_scripts({"after_merge": am}, self.CFG)
+        self.assertEqual((h["hook"], h["status"], h["busy"], h["legacy"]), ("after_merge", "fail", False, False))
+        self.assertEqual([s["status"] for s in h["scripts"]], ["ok", "fail"])
+        # команда на месте изменилась: результат не показывается
+        [h] = aiflow_view.step_scripts({"after_merge": am}, {"after_merge": ["a", "c"]})
+        self.assertEqual([s["status"] for s in h["scripts"]], ["ok", "wait"])
+        [h] = aiflow_view.step_scripts({"after_merge": {"status": "failed"}}, self.CFG)
+        self.assertEqual((h["legacy"], h["status"], len(h["scripts"])), (True, "fail", 1))
+        [h] = aiflow_view.step_scripts({"after_merge": {"wanted": "x", "at": "y"}}, self.CFG)
+        self.assertEqual((h["status"], h["busy"]), ("run", True))
 
 
 def shell_python() -> str:

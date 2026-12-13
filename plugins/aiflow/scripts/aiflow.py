@@ -1755,20 +1755,23 @@ def command_argv(cmd: str, script: Path, env: dict | None = None) -> list[str] |
     return [exe, "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", str(script)]
 
 
-def run_commands(cmds: list[str], cwd: str, env: dict | None = None) -> dict:
+def run_commands(cmds: list[str], cwd: str, env: dict | None = None, on_command=None) -> dict:
     """Выполнить команды по очереди: в Windows — в PowerShell, в других системах — в системной оболочке; после
-    сбоя следующие не идут. → {} или {status: failed, command, code}."""
+    сбоя следующие не идут. on_command(индекс, команда, код или None) — до (None) и после каждой команды.
+    → {} или {status: failed, command, code}."""
     env = dict(os.environ if env is None else env)
     key = next((k for k in env if k.upper() == "PATH"), "PATH")
     env[key] = dedupe_path(env.get(key, ""))  # длинный PATH с повторами: cmd.exe не находил в нём python
     import tempfile
     with tempfile.TemporaryDirectory(prefix="aiflow-cmd-") as tmp:
-        return _run_commands(cmds, cwd, env, Path(tmp) / "command.ps1")
+        return _run_commands(cmds, cwd, env, Path(tmp) / "command.ps1", on_command)
 
 
-def _run_commands(cmds: list[str], cwd: str, env: dict, script: Path) -> dict:
-    for cmd in cmds:
+def _run_commands(cmds: list[str], cwd: str, env: dict, script: Path, on_command=None) -> dict:
+    for index, cmd in enumerate(cmds):
         print(f"{iso()} $ {cmd}", flush=True)
+        if on_command:
+            on_command(index, cmd, None)
         try:
             argv = command_argv(cmd, script, env)
             # команды пишет пользователь в настройках проекта, как написал бы в терминале
@@ -1783,6 +1786,8 @@ def _run_commands(cmds: list[str], cwd: str, env: dict, script: Path) -> dict:
         except OSError as e:
             print(f"{iso()} {e}", flush=True)
             code = -2
+        if on_command:
+            on_command(index, cmd, code)
         if code != 0:
             return {"status": "failed", "command": cmd, "code": code}
     return {}
@@ -1797,10 +1802,30 @@ def cmd_after_merge(args, root: Path) -> int:
     t = next((x for x in store.tasks() if x["id"] == args.id), {})
     env = dict(os.environ, AIFLOW_TASK=args.id, AIFLOW_PR=str(t.get("pr") or ""),
                AIFLOW_BASE=str(cfg.get("base_branch") or ""))
-    result = {"status": "done", "at": iso(), "commands": len(cmds)}
-    result.update(run_commands(cmds, str(root), env))
+    start = max(0, int(getattr(args, "from_index", 0) or 0))
+    prior = (t.get("after_merge") or {}).get("scripts") or []
+    scripts = []
+    for i, cmd in enumerate(cmds):
+        p = prior[i] if i < len(prior) and isinstance(prior[i], dict) and prior[i].get("cmd") == cmd else None
+        keep = p is not None and (i < start or (i > start and p.get("status") == "ok"))
+        scripts.append(dict(p) if keep else {"cmd": cmd, "status": "wait", "code": None, "at": None})
+    todo = [i for i in range(start, len(scripts)) if i == start or scripts[i]["status"] != "ok"]
+    progress = store.runs / args.id / "after_merge.json"
+
+    def on_command(k: int, _cmd: str, code) -> None:
+        s = scripts[todo[k]]
+        s.update(status="run" if code is None else ("ok" if code == 0 else "fail"), code=code, at=iso())
+        write_json(progress, {"at": iso(), "scripts": scripts})
+
+    write_json(progress, {"at": iso(), "scripts": scripts})
+    result = {"status": "done", "commands": len(cmds)}
+    result.update(run_commands([cmds[i] for i in todo], str(root), env, on_command))
+    for i in todo:
+        if scripts[i]["status"] == "wait":
+            scripts[i]["status"] = "skip"
     result["at"] = iso()
-    write_json(store.runs / args.id / "after_merge.json", result)
+    result["scripts"] = scripts
+    write_json(progress, result)
     print(f"{iso()} " + L("команды после мержа: ", "after-merge commands: ") + result["status"], flush=True)
     return 0 if result["status"] == "done" else 1
 
@@ -2092,7 +2117,8 @@ def main(argv: list[str] | None = None) -> int:
     at.add_argument("--note", help=L("что это за файлы и что с ними делать", "what the files are and what to do with them"))
     am = sub.add_parser("after-merge", help=argparse.SUPPRESS)  # команды after_merge: запускает очередь
     am.add_argument("--id", required=True)
-    dw = sub.add_parser("drop-worktree", help=argparse.SUPPRESS)  # удаление рабочей копии законченной задачи
+    am.add_argument("--from", dest="from_index", type=int, default=0)  # с какого скрипта начать
+    dw =sub.add_parser("drop-worktree", help=argparse.SUPPRESS)  # удаление рабочей копии законченной задачи
     dw.add_argument("--id", required=True)
     dw.add_argument("--dir", required=True)
     rp = sub.add_parser("review-plan", help=argparse.SUPPRESS)  # ревью плана: запускает очередь

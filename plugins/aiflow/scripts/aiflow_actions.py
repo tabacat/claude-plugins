@@ -72,7 +72,7 @@ def task_id_for(store, title: str) -> str:
 
 # ---------------------------------------------------------------- снимок для сервера
 
-DROP_KEYS = {"root", "env", "test_command", "worktree_setup", "after_merge", "panel_token", "token", "open_url"}
+DROP_KEYS = {"root", "env", "test_command", "worktree_setup", "after_merge", "step_scripts", "scripts_pending", "panel_token", "token", "open_url"}
 # события config, в тексте которых — значение команды тестов или подготовки рабочей копии
 SECRET_CONFIG_RE = re.compile(r"^(команда тестов|test command|подготовка рабочей копии|worktree setup)\s*:", re.I)
 
@@ -508,6 +508,26 @@ class Actions:
         self.hurry(store)
         return 200, {"ok": True, "runs": runs}
 
+    def rerun_script(self, store, body, origin):
+        """Повторить скрипты шага задачи с выбранного (сейчас — after_merge на шаге «Мерж»). Условия проверяются
+        здесь, чтобы панель получила ответ, и ещё раз в проходе очереди, который применяет команду."""
+        tid = body.get("id")
+        t = store.task(tid) if tid else None
+        if not t:
+            return _unknown()
+        if body.get("hook") != "after_merge":
+            return 400, {"error": L("неизвестный скрипт шага", "unknown step script")}
+        cmds = [str(c) for c in store.config().get("after_merge") or [] if str(c).strip()]
+        why, _ = core.after_merge_rerun(t, cmds, body.get("index"))
+        if why:
+            return 409, {"error": {
+                "state": L("повторить можно только после мержа, и только если заданы команды after_merge",
+                           "a rerun is possible only after the merge, and only when after_merge commands are set"),
+                "busy": L("команды after_merge уже ждут запуска или идут", "the after_merge commands are already wanted or running"),
+                "index": L("нет скрипта с таким номером", "there is no script with this number")}[why]}
+        store.command({"cmd": "rerun_script", "id": tid, "hook": "after_merge", "index": body.get("index")})
+        return self._done(store)
+
     def get_settings(self, store, body, origin):
         """Настройки проекта для формы; команда тестов — только локальной панели."""
         items, error = self.model_list(store).get(bool(body.get("refresh")))
@@ -568,6 +588,7 @@ REGISTRY: dict[str, tuple] = {
     "approve": (Actions.approve, True, INIT),
     "undo": (Actions.undo, True, INIT),
     "rerun_ci": (Actions.rerun_ci, True, INIT),  # перезапускает CI PR, который очередь уже ведёт, как retry
+    "rerun_script": (Actions.rerun_script, False, INIT),  # команды — локальный текст, возможно с путями: только панель
     "cancel": (Actions.cancel, True, INIT),
     "hold": (Actions.hold, True, INIT),
     "unhold": (Actions.hold, True, INIT),
