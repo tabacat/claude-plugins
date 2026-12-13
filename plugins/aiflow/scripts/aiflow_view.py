@@ -8,7 +8,7 @@ import math
 from aiflow_core import (
     DENIED_RE, GOAL_STATES, PAUSE_NAMES,
     FINISHED, HUMAN_CODES, HUMAN_CODE_WORDS, MODEL_FIELDS, PATH_ASK_RE, PAUSE_LIFTS, STAGE_LABEL, STATION, TALK_KINDS,
-    TERMINAL, amendment_numbers, blocking_pauses, kept_pauses, L, lang, queue_pauses, unplanned_amendments,
+    TERMINAL, active_amendments, amendment_numbers, blocking_pauses, kept_pauses, L, lang, queue_pauses, unplanned_amendments,
     BUILD, age_minutes, ci_text, is_interactive, iso, now, owner_alive, parse_iso, read_json, short_reason, visited_stations,
     wanted_paths,
 )
@@ -497,7 +497,7 @@ def build_state(store: Store, sessions: dict[str, dict] | None = None, repo_url:
             "open_url": svc.task_open_url(project, t["id"], panel, app=app_links) if panel else None,
             "launching": bool(t.get("launching")), "review_lock": t["id"] in (q.get("review_locks") or []),
             "amendments": len(t.get("amendments") or []),
-            "amend_pending": sum(1 for a in t.get("amendments") or [] if not a.get("delivered_at")),
+            "amend_pending": sum(1 for a in active_amendments(t) if not a.get("delivered_at")),
             # защищённые пути, которые задаче нужны и не разрешены: кнопка «Разрешить пути…» держится до разрешения
             "wants_paths": wanted_paths(t, review, cfg),
             # открытые вопросы планировщика из плана: панель показывает их вместо кнопки «Одобрить план»

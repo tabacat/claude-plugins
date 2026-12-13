@@ -17,7 +17,7 @@ from aiflow_core import (
     AMEND_MARKER, AiflowError, ENTRY, FINISHED, HISTORY_KEEP, HUMAN_CODES, HUMAN_MARKER, IMPLEMENTING, L, LIMIT_HITS_MAX,
     DENIED_RE, LIMIT_LOG_TAIL, LIMIT_RE, MANUAL_PAUSES, MARKERS, PATH_ASK_RE, PAUSE_LIFTS, requested_paths, REVIEW_ACTIONS, STAGE_LABEL, STATION,
     TALK_KINDS, amendment_numbers, approve_plan, blocking_pauses, kept_pause_text, kept_pauses, plan_questions, queue_pauses,
-    unplanned_amendments,
+    unplanned_amendments, active_amendments, amend_marker,
     TERMINAL, WHAT_TO_DO, WORKER_STAGES, after, age_minutes, ci_checks, ci_summary, context_choice, inbox_dirs, is_direct,
     holds_no_slot, is_human_comment, is_interactive, iso, now, owner_alive, parse_iso, pid_alive, planner_choice, read_json, run, short_reason,
     aiflow_home, step_finder, visited_stations, worker_choice, write_json,
@@ -1288,7 +1288,7 @@ class Dispatcher:
             return
         tmp = self.store.runs / t["id"] / f"amend-{item['n']}.md"
         head = L(f"**Дополнение к задаче №{item['n']}**", f"**Addition to the task, #{item['n']}**")
-        tmp.write_text(f"{HUMAN_MARKER}\n{AMEND_MARKER}\n{head}\n\n{item['text']}\n", encoding="utf-8")
+        tmp.write_text(f"{HUMAN_MARKER}\n{AMEND_MARKER}\n{amend_marker(item['n'])}\n{head}\n\n{item['text']}\n", encoding="utf-8")
         self.gh.call("pr", "comment", str(t["pr"]), "--body-file", str(tmp))
         tmp.unlink(missing_ok=True)
 
@@ -1346,7 +1346,7 @@ class Dispatcher:
         except AiflowError as e:
             self.store.log(t["id"], {"scan_comments_failed": str(e)[:300]})
         self.sync_inbox(t)
-        pending = [a for a in t.get("amendments") or [] if not a.get("delivered_at")]
+        pending = [a for a in active_amendments(t) if not a.get("delivered_at")]
         if not pending and t.get("amendments"):
             self.drop_inbox(t)
         if not pending or st in ("new", "approved"):
@@ -2407,7 +2407,7 @@ class Dispatcher:
 
     def tell_lost_amendments(self, t: dict) -> None:
         """Задача закончилась раньше, чем дошли дополнения: одно событие с их текстами, чтобы они не пропали молча."""
-        lost = [a for a in t.get("amendments") or [] if not a.get("delivered_at")]
+        lost = [a for a in active_amendments(t) if not a.get("delivered_at")]
         if not lost or t.get("amend_lost_told"):
             return
         t["amend_lost_told"] = True
