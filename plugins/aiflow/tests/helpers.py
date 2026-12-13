@@ -99,6 +99,7 @@ class FakeGH:
         self.runner_state = None
         self.outage_state: list | None = []  # сбой GitHub по githubstatus.com; None — статус не прочитать
         self.calls: list[tuple] = []
+        self.batches: list[list[int]] = []  # запросы добора строк (lines_batch)
         self.down = False  # GitHub не отвечает
         self.behind_by: int | None = None  # на сколько ветки PR отстают от базовой; None — неизвестно
         self.reruns: list = []  # сборки, упавшие задания которых перезапущены
@@ -117,6 +118,12 @@ class FakeGH:
 
     def forget(self, n) -> None:
         pass
+
+    def lines_batch(self, numbers):
+        """Пакетный запрос добора строк: {номер: PR} или {номер: None} (нет такого PR); при сбое — пусто."""
+        nums = sorted({int(n) for n in numbers})
+        self.batches.append(nums)
+        return {} if self.down else {n: self.prs.get(n) for n in nums}
 
     def seen(self, n):
         return None if self.down else self.prs.get(int(n))

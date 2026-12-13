@@ -24,6 +24,31 @@ def run_node(name, conclusion=None, status="COMPLETED", run_id=11, **extra):
             **extra}
 
 
+class LinesFromGraphql(unittest.TestCase):
+    def test_pr_from_graphql_maps_the_line_counts(self):
+        pr = tools.pr_from_graphql({"state": "MERGED", "additions": 12, "deletions": 3, "mergedAt": "2026-12-12T10:00:00Z"})
+        self.assertEqual((pr["additions"], pr["deletions"], pr["mergedAt"]), (12, 3, "2026-12-12T10:00:00Z"))
+
+    def gh(self, stdout, code=0):
+        gh = tools.GH.__new__(tools.GH)
+        gh.root, gh._slug, gh._repo_url = None, "o/r", None
+        gh._prs = {5: {"state": "OPEN"}}
+        gh.call = lambda *a, **k: type("P", (), {"stdout": stdout, "stderr": "", "returncode": code})()
+        return gh
+
+    def test_lines_batch_keeps_the_tick_cache_and_tells_found_from_missing(self):
+        import json
+        gh = self.gh(json.dumps({"data": {"repository": {"p7": {"state": "MERGED", "additions": 2, "deletions": 1, "mergedAt": "x"},
+                                                          "p8": None}}}))
+        out = gh.lines_batch([7, 8])
+        self.assertEqual((out[7]["additions"], out[8]), (2, None))
+        self.assertEqual(gh._prs, {5: {"state": "OPEN"}})
+
+    def test_failed_calls_return_nothing(self):
+        for stdout, code in (("not json", 0), ("{}", 0), ('{"data": null, "errors": []}', 0), ("", 1)):
+            self.assertEqual(self.gh(stdout, code).lines_batch([7]), {}, stdout)
+
+
 class FromGraphql(unittest.TestCase):
     def rollup(self, *nodes):
         node = {"state": "OPEN", "commits": {"nodes": [{"commit": {"statusCheckRollup": {"contexts": {"nodes": list(nodes)}}}}]}}

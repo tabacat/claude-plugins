@@ -885,6 +885,7 @@ class Dispatcher:
         by_id = self.by_id = {t["id"]: t for t in tasks}
         self.gh.prefetch(t.get("pr") for t in tasks if t.get("state") not in TERMINAL)
         self.record_pr_states(tasks)
+        self.backfill_lines(tasks)
         self.process_commands(by_id)
         self.check_pause_timer()
         self.resume_after_limit(tasks)
@@ -2119,8 +2120,63 @@ class Dispatcher:
             state = {"MERGED": "merged", "CLOSED": "closed"}.get(pr.get("state") or "")
             if state is None and pr.get("state") == "OPEN":
                 state = "draft" if pr.get("isDraft") else "open"
+            changed = self.record_lines(t, pr)
             if state and t.get("pr_state") != state:
                 t["pr_state"] = state
+                changed = True
+            if changed:
+                self.store.save_task(t)
+
+    @staticmethod
+    def lines_known(t: dict) -> bool:
+        """У задачи есть итог по строкам её нынешнего PR: числа или пометка «чисел не будет»."""
+        pl = t.get("pr_lines") or {}
+        return pl.get("pr") == t.get("pr") and ("additions" in pl or bool(pl.get("none")))
+
+    def record_lines(self, t: dict, pr: dict | None) -> bool:
+        """Строки смерженного PR (additions, deletions, mergedAt) → t["pr_lines"]. True — поле изменилось."""
+        if not pr or pr.get("state") != "MERGED" or not t.get("pr"):
+            return False
+        add, dele, at = pr.get("additions"), pr.get("deletions"), pr.get("mergedAt")
+        if not isinstance(add, int) or not isinstance(dele, int) or not at:
+            return False
+        new = {"pr": int(t["pr"]), "additions": add, "deletions": dele, "merged_at": at}
+        if t.get("pr_lines") == new:
+            return False
+        t["pr_lines"] = new
+        return True
+
+    def backfill_lines(self, tasks: list[dict]) -> None:
+        """Строки кода для законченных задач с PR, у которых pr_lines нет: смерженные до появления поля и «done»
+        с PR, который пользователь смержил позже. Свой пакетный запрос (до 3 по 20 PR за проход), кэш прохода
+        не трогает. Сбой запроса ничего не помечает. Ещё открытый PR спрашивается не чаще раза в час."""
+        todo = []
+        for t in tasks:
+            if t.get("state") not in TERMINAL or not t.get("pr") or self.lines_known(t):
+                continue
+            pl = t.get("pr_lines") or {}
+            if pl.get("pr") == t["pr"] and pl.get("open") and age_minutes(pl.get("at")) < 60:
+                continue
+            todo.append(t)
+        for i in range(0, min(len(todo), 60), 20):
+            part = todo[i:i + 20]
+            res = self.gh.lines_batch(t["pr"] for t in part)
+            if not res:
+                return
+            for t in part:
+                n = int(t["pr"])
+                if n not in res:
+                    continue
+                pr = res[n]
+                if pr is None:
+                    t["pr_lines"] = {"pr": n, "none": "not_found", "at": iso()}
+                elif pr.get("state") == "MERGED":
+                    if not self.record_lines(t, pr):
+                        continue
+                elif pr.get("state") == "CLOSED":
+                    t["pr_lines"] = {"pr": n, "none": "closed", "at": iso()}
+                else:
+                    t["pr_lines"] = {"pr": n, "open": True, "at": iso()}
                 self.store.save_task(t)
 
     def record_ci(self, t: dict, pr: dict) -> None:
@@ -2465,6 +2521,14 @@ class Dispatcher:
         self.release_lock(t)
         self.set_state(t, "merged")
         t["pr_state"] = "merged"
+        if t.get("pr") and not self.lines_known(t):
+            pr = self.gh.seen(t["pr"])
+            if not pr or pr.get("additions") is None:
+                try:
+                    pr = self.gh.pr(t["pr"], "state,additions,deletions,mergedAt")
+                except AiflowError:
+                    pr = None  # не вышло — доберёт backfill_lines
+            self.record_lines(t, pr)
         if [c for c in self.cfg.get("after_merge") or [] if str(c).strip()]:
             t["after_merge"] = {"wanted": iso()}  # запустит run_after_merge, когда до задачи дойдёт черёд
         self.emit(t, "merged", L(f"{t['id']}: смержено в {self.cfg['base_branch']} — PR #{t['pr']}",

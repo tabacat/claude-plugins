@@ -662,6 +662,7 @@ button.brick:hover { filter: brightness(.96); }
     <figure id="ch-tokens"></figure>
     <figure id="ch-tpt"></figure>
     <figure id="ch-tasks"></figure>
+    <figure id="ch-lines"></figure>
   </div>
   <details class="dtable"><summary data-en="Table by day">Таблица по дням</summary><div class="wrap" id="dtable"></div></details>
   <div class="note" id="dnote"></div>
@@ -2731,6 +2732,10 @@ function renderDaily(d) {
   const made = rows.reduce((s, r) => s + r.created, 0), done = rows.reduce((s, r) => s + r.finished, 0);
   const gone = rows.reduce((s, r) => s + r.cancelled, 0);
   const active = rows.filter(r => sumOf(r.cost) > 0).length;
+  const linesOf = r => r.lines || { added: 0, deleted: 0, prs: 0 };
+  const added = rows.reduce((s, r) => s + linesOf(r).added, 0), deleted = rows.reduce((s, r) => s + linesOf(r).deleted, 0);
+  const merges = rows.reduce((s, r) => s + linesOf(r).prs, 0);
+  const LINE_SERIES = [["added", "--done", () => T("Добавлено", "Added")], ["deleted", "--fail", () => T("Удалено", "Deleted")]];
   const tile = (lbl, val, sub) => `<div class="tile"><div class="lbl">${esc(lbl)}</div><div class="val">${esc(val)}</div>${sub ? `<div class="sub2">${esc(sub)}</div>` : ""}</div>`;
   setHTML($("dtiles"), [
     tile(T(`Цена за ${rows.length} дн.`, `Cost over ${rows.length} days`), usd(cost),
@@ -2738,6 +2743,7 @@ function renderDaily(d) {
     tile(T("Токенов", "Tokens"), compact(toks), T("вход + выход + запись в кэш", "input + output + cache write")),
     tile(T("Задач поставлено", "Tasks given"), String(made), ""),
     tile(T("Закончено", "Finished"), String(done), gone ? T(`ещё снято: ${gone}`, `cancelled: ${gone}`) : ""),
+    tile(T("Строки кода", "Lines of code"), `+${compact(added)} / −${compact(deleted)}`, T(`смержено PR: ${merges}`, `merged PRs: ${merges}`)),
   ].join(""));
   barChart($("ch-cost"), { title: T("Цена по дням, $", "Cost by day, $"), rows, series: ROLES, get: (r, k) => r.cost[k] || 0,
     stacked: true, fmt: usd, axis: v => "$" + compact(v), total: true });
@@ -2750,12 +2756,15 @@ function renderDaily(d) {
     extra: r => [String(r.finished), T("задач закончено", "tasks finished"), null, ""] });
   barChart($("ch-tasks"), { title: T("Задачи по дням", "Tasks by day"), rows, series: TASK_SERIES, get: (r, k) => r[k] || 0,
     stacked: false, fmt: v => String(v), axis: v => String(v), integer: true });
+  barChart($("ch-lines"), { title: T("Строки кода по дням", "Lines of code by day"), rows, series: LINE_SERIES, get: (r, k) => linesOf(r)[k] || 0,
+    stacked: false, fmt: compact, axis: compact, integer: true });
   // таблица: те же числа без наведения
-  const head = [T("День", "Day"), ...TASK_SERIES.map(s => s[2]()), ...ROLES.map(s => s[2]() + ", $"), T("Цена, $", "Cost, $"), T("Токены", "Tokens")];
+  const head = [T("День", "Day"), ...TASK_SERIES.map(s => s[2]()), ...ROLES.map(s => s[2]() + ", $"), T("Цена, $", "Cost, $"), T("Токены", "Tokens"),
+    T("Строк +", "Lines +"), T("Строк −", "Lines −")];
   setHTML($("dtable"), `<table><thead><tr>${head.map(h => `<th>${esc(h)}</th>`).join("")}</tr></thead><tbody>`
     + rows.slice().reverse().map(r => `<tr><td>${esc(dayLabel(r.date, true))}</td>${TASK_SERIES.map(s => `<td>${r[s[0]]}</td>`).join("")}`
       + ROLES.map(s => `<td>${(r.cost[s[0]] || 0).toFixed(2)}</td>`).join("")
-      + `<td><b>${sumOf(r.cost).toFixed(2)}</b></td><td>${num(sumOf(r.tokens))}</td></tr>`).join("") + `</tbody></table>`);
+      + `<td><b>${sumOf(r.cost).toFixed(2)}</b></td><td>${num(sumOf(r.tokens))}</td><td>${num(linesOf(r).added)}</td><td>${num(linesOf(r).deleted)}</td></tr>`).join("") + `</tbody></table>`);
   $("dnote").textContent = T("Цена — оценка по тарифам API Anthropic для сессий Claude и цена от самого opencode для ревьюера; на подписке вы платите не за токены. "
     + "Дни — по местному времени. Задачи без вопросов и обсуждений; «закончено» — смержено или выполнено.",
     "Cost is an estimate at Anthropic API prices for Claude sessions and opencode's own price for the reviewer; on a subscription you do not pay per token. "
