@@ -1995,7 +1995,7 @@ function renderBoard(p) {
 
 // что сказать про очередь без паузы: «идёт» — только когда в ней есть незавершённые задачи
 function queueChip(p) {
-  const open = (p.tasks || []).filter(t => !["merged", "done", "cancelled"].includes(t.state));
+  const open = (p.tasks || []).filter(t => !isEnded(t));
   if (!open.length) return `<span class="chip q-on q-none">${T("Задач в работе нет", "No tasks in progress")}</span>`;
   const waiting = open.filter(t => t.needs).length;
   return waiting === open.length ? `<span class="chip q-paused">${T("Очередь ждёт вас", "The queue is waiting for you")}</span>`

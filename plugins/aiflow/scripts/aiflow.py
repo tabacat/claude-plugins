@@ -1519,7 +1519,7 @@ def cmd_projects(args, root: Path | None) -> int:
             note = L("нет .aiflow/config.json", "no .aiflow/config.json")
         else:
             tasks = st.tasks()
-            live = sum(1 for t in tasks if t.get("state") not in TERMINAL)
+            live = sum(1 for t in tasks if t.get("state") not in TERMINAL and t.get("state") != "answered")
             note = L(f"задач в работе: {live}", f"tasks in work: {live}") + (L(", пауза", ", paused") if st.queue().get("paused") else "")
         print(f"  {Path(r).name:<24} {note:<28} {r}")
     return 0
