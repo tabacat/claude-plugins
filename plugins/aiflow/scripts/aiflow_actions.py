@@ -618,7 +618,7 @@ class Actions:
 
     def node_leave(self, store, body, origin):
         import aiflow_node
-        aiflow_node.leave()
+        aiflow_node.leave(quiet=True)
         return 200, {"ok": True}
 
     def get_version(self, store, body, origin):

@@ -2678,7 +2678,7 @@ $("rmform").addEventListener("submit", async (e) => {
 // Сервер aiflow: подключение этой машины как ноды. Состояние приходит в /api/state (поле node)
 function showNode(n) {
   const joined = !!(n && n.origin);
-  $("nodeform").hidden = joined && n.status !== "revoked";
+  $("nodeform").hidden = joined && !["revoked", "not_joined"].includes(n.status);
   $("nodejoined").hidden = !joined;
   if (!joined) return;
   $("nodeinfo").innerHTML = `<b>${esc(n.origin)}</b> — ${esc(n.state || "")}`;

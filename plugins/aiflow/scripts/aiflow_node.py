@@ -392,10 +392,11 @@ def join(origin: str, name: str | None = None, fresh: bool = False) -> int:
     return r["code"]
 
 
-def leave() -> int:
+def leave(quiet: bool = False) -> int:
     for f in (key_path(), _file("node.json"), _file("status.json")):
         f.unlink(missing_ok=True)
-    print(L("нода вышла из сервера: ключ и настройки удалены", "the node left the server: the key and settings are removed"))
+    if not quiet:
+        print(L("нода вышла из сервера: ключ и настройки удалены", "the node left the server: the key and settings are removed"))
     return 0
 
 
