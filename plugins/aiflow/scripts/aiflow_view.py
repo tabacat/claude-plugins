@@ -723,6 +723,7 @@ def build_stats(store: Store, days: int = STATS_DAYS, tasks: list[dict] | None =
 
 
 DAILY_ROLES = ("planner", "worker", "reviewer", "coordinator")
+DAILY_CACHE = ("cache", "cache_claude", "cache_reviewer")  # суммы токенов для доли попаданий в кэш: все, Claude, ревьюер
 
 
 def local_day(at: str | None) -> str | None:
@@ -741,7 +742,9 @@ def build_daily(store: Store, days: int = 30, tasks: list[dict] | None = None) -
     rows = {d: {"date": d, "created": 0, "finished": 0, "cancelled": 0,
                 "cost": dict.fromkeys(DAILY_ROLES, 0.0), "tokens": dict.fromkeys(DAILY_ROLES, 0),
                 "finished_tokens": {"planner": 0, "worker": 0, "reviewer": 0},
-                "cache": {"input": 0, "cache_read": 0, "cache_write": 0},  # для доли попаданий в кэш: суммы, не проценты
+                # для доли попаданий в кэш: суммы, не проценты. Всё вместе и отдельно сессии Claude (планировщик,
+                # исполнитель, координатор) и ревьюер opencode: у него другая модель и свой кэш, а входа больше всех
+                **{k: {"input": 0, "cache_read": 0, "cache_write": 0} for k in DAILY_CACHE},
                 "lines": {"added": 0, "deleted": 0, "prs": 0}} for d in dates}
     prices = price_table()
     unpriced: set[str] = set()
@@ -760,8 +763,9 @@ def build_daily(store: Store, days: int = 30, tasks: list[dict] | None = None) -
                 cost = 0.0
         r["cost"][role] += cost
         r["tokens"][role] += int(u.get("input") or 0) + int(u.get("output") or 0) + int(u.get("cache_write") or 0)
-        for k in r["cache"]:
-            r["cache"][k] += int(u.get(k) or 0)
+        for part in ("cache", "cache_reviewer" if role == "reviewer" else "cache_claude"):
+            for k in r[part]:
+                r[part][k] += int(u.get(k) or 0)
 
     for t in tasks if tasks is not None else store.tasks():
         r = rows.get(local_day(t.get("created_at")) or "")

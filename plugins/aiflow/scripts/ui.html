@@ -3001,8 +3001,14 @@ function renderDaily(d) {
   const made = rows.reduce((s, r) => s + r.created, 0), done = rows.reduce((s, r) => s + r.finished, 0);
   const gone = rows.reduce((s, r) => s + r.cancelled, 0);
   const active = rows.filter(r => sumOf(r.cost) > 0).length;
-  const cacheSum = { input: 0, cache_read: 0, cache_write: 0 };
-  for (const r of rows) for (const k in cacheSum) cacheSum[k] += (r.cache && r.cache[k]) || 0;
+  // попадание в кэш: всё вместе и отдельно сессии Claude и ревьюер opencode — у него другая модель и свой кэш
+  const CACHE_SERIES = [["cache_claude", "--s1", () => "Claude"], ["cache_reviewer", "--s3", () => T("Ревьюер", "Reviewer")]];
+  const cacheOver = key => {
+    const sum = { input: 0, cache_read: 0, cache_write: 0 };
+    for (const r of rows) for (const k in sum) sum[k] += (r[key] && r[key][k]) || 0;
+    return sum;
+  };
+  const cacheSum = cacheOver("cache");
   const linesOf = r => r.lines || { added: 0, deleted: 0, prs: 0 };
   const added = rows.reduce((s, r) => s + linesOf(r).added, 0), deleted = rows.reduce((s, r) => s + linesOf(r).deleted, 0);
   const merges = rows.reduce((s, r) => s + linesOf(r).prs, 0);
@@ -3012,7 +3018,7 @@ function renderDaily(d) {
     tile(T(`Цена за ${rows.length} дн.`, `Cost over ${rows.length} days`), usd(cost),
       active ? T(`в среднем ${usd(cost / active)} в рабочий день`, `${usd(cost / active)} per working day on average`) : ""),
     tile(T("Токенов", "Tokens"), compact(toks), T("вход + выход + запись в кэш", "input + output + cache write")),
-    tile(T("Попадание в кэш", "Cache hit rate"), hitText(cacheSum), T("за выбранный период", "over the selected period")),
+    tile(T("Попадание в кэш", "Cache hit rate"), hitText(cacheSum), CACHE_SERIES.map(s => `${s[2]()} ${hitText(cacheOver(s[0]))}`).join(" · ")),
     tile(T("Задач поставлено", "Tasks given"), String(made), ""),
     tile(T("Закончено", "Finished"), String(done), gone ? T(`ещё снято: ${gone}`, `cancelled: ${gone}`) : ""),
     tile(T("Строки кода", "Lines of code"), `+${compact(added)} / −${compact(deleted)}`, T(`смержено PR: ${merges}`, `merged PRs: ${merges}`)),
@@ -3028,7 +3034,7 @@ function renderDaily(d) {
     extra: r => [String(r.finished), T("задач закончено", "tasks finished"), null, ""] });
   // доля чтения из кэша за день; день без входных токенов — без столбика, в подсказке «—»
   barChart($("ch-cache"), { title: T("Попадание в кэш по дням, %", "Cache hit rate by day, %"), rows,
-    series: [["hit", "--s1", () => T("Попадание в кэш", "Cache hit rate")]], get: r => cacheHit(r.cache),
+    series: CACHE_SERIES, get: (r, k) => cacheHit(r[k]),
     stacked: false, max: 100, fmt: v => v == null ? "—" : Math.round(v) + "%", axis: v => v + "%" });
   barChart($("ch-tasks"), { title: T("Задачи по дням", "Tasks by day"), rows, series: TASK_SERIES, get: (r, k) => r[k] || 0,
     stacked: false, fmt: v => String(v), axis: v => String(v), integer: true });
@@ -3036,11 +3042,11 @@ function renderDaily(d) {
     stacked: false, fmt: compact, axis: compact, integer: true });
   // таблица: те же числа без наведения
   const head = [T("День", "Day"), ...TASK_SERIES.map(s => s[2]()), ...ROLES.map(s => s[2]() + ", $"), T("Цена, $", "Cost, $"), T("Токены", "Tokens"), T("Кэш, %", "Cache hit %"),
-    T("Строк +", "Lines +"), T("Строк −", "Lines −")];
+    T("Кэш Claude, %", "Claude cache hit %"), T("Кэш ревьюера, %", "Reviewer cache hit %"), T("Строк +", "Lines +"), T("Строк −", "Lines −")];
   setHTML($("dtable"), `<table><thead><tr>${head.map(h => `<th>${esc(h)}</th>`).join("")}</tr></thead><tbody>`
     + rows.slice().reverse().map(r => `<tr><td>${esc(dayLabel(r.date, true))}</td>${TASK_SERIES.map(s => `<td>${r[s[0]]}</td>`).join("")}`
       + ROLES.map(s => `<td>${(r.cost[s[0]] || 0).toFixed(2)}</td>`).join("")
-      + `<td><b>${sumOf(r.cost).toFixed(2)}</b></td><td>${num(sumOf(r.tokens))}</td><td>${hitText(r.cache)}</td><td>${num(linesOf(r).added)}</td><td>${num(linesOf(r).deleted)}</td></tr>`).join("") + `</tbody></table>`);
+      + `<td><b>${sumOf(r.cost).toFixed(2)}</b></td><td>${num(sumOf(r.tokens))}</td><td>${hitText(r.cache)}</td>${CACHE_SERIES.map(s => `<td>${hitText(r[s[0]])}</td>`).join("")}<td>${num(linesOf(r).added)}</td><td>${num(linesOf(r).deleted)}</td></tr>`).join("") + `</tbody></table>`);
   $("dnote").textContent = T("Цена — оценка по тарифам API Anthropic для сессий Claude и цена от самого opencode для ревьюера; на подписке вы платите не за токены. "
     + "Дни — по местному времени. Задачи без вопросов и обсуждений; «закончено» — смержено или выполнено.",
     "Cost is an estimate at Anthropic API prices for Claude sessions and opencode's own price for the reviewer; on a subscription you do not pay per token. "

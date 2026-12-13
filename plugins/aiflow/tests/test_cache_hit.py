@@ -95,6 +95,19 @@ class Daily(ProjectCase):
         self.assertEqual(yesterday["cache"], {"input": 15, "cache_read": 95, "cache_write": 10})
         self.assertEqual(today["cache"], {"input": 0, "cache_read": 0, "cache_write": 0})
 
+    def test_claude_and_the_reviewer_are_counted_apart(self):
+        self.add("a")
+        self.patch("a", created_at=at(1), sessions={"worker": [{"id": "w", "session_id": "s-work"}]})
+        f = self.claude_dir / "projects" / "C--repo" / "s-work.jsonl"
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_text(transcript_message("m1", at(1), 10, 80, 10) + "\n", encoding="utf-8")
+        aiflow.write_json(self.store.runs / "a" / "reviewer.json", {"runs": [
+            {"at": at(1), "model": "opencode-go/some-model", "input": 40, "output": 5, "cache_read": 60, "cache_write": 0, "cost": 0.0}]})
+        row = dt_row(aiflow_view.build_daily(self.store, 3), 1)
+        self.assertEqual(row["cache_claude"], {"input": 10, "cache_read": 80, "cache_write": 10})
+        self.assertEqual(row["cache_reviewer"], {"input": 40, "cache_read": 60, "cache_write": 0})
+        self.assertEqual(row["cache"], {"input": 50, "cache_read": 140, "cache_write": 10})  # вместе — как раньше
+
 
 def dt_row(d: dict, days_ago: int) -> dict:
     import datetime as dt
@@ -119,6 +132,12 @@ class Panel(unittest.TestCase):
     def test_statistics_table_has_the_column(self):
         self.assertIn('T("Кэш, %", "Cache hit %")', self.html)
         self.assertIn("${hitText(r.cache)}", self.html)
+
+    def test_statistics_show_claude_and_the_reviewer_apart(self):
+        self.assertIn('["cache_claude", "--s1", () => "Claude"], ["cache_reviewer", "--s3", () => T("Ревьюер", "Reviewer")]', self.html)
+        self.assertIn("series: CACHE_SERIES, get: (r, k) => cacheHit(r[k])", self.html)       # график: два ряда
+        self.assertIn("hitText(cacheOver(s[0]))", self.html)                                  # плитка: обе цифры под общей
+        self.assertIn('T("Кэш Claude, %", "Claude cache hit %"), T("Кэш ревьюера, %", "Reviewer cache hit %")', self.html)
 
 
 if __name__ == "__main__":
