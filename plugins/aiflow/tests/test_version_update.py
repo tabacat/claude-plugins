@@ -89,6 +89,23 @@ class UpdateActionsTests(ProjectCase):
         _, remote = self.run_action(origin="remote:bob", action="get_settings")
         self.assertFalse(remote["version"]["can_update"])
 
+    def test_get_version_does_not_need_the_model_list(self):
+        class BrokenModels:
+            def get(self, refresh=False):
+                raise AssertionError("model list must not be touched")
+        self.actions = act.Actions(lambda: {self.key: self.store}, threading.Event(), models={self.key: BrokenModels()})
+        code, data = self.actions.run({"action": "get_version"}, origin="panel")
+        self.assertEqual(code, 200)
+        self.assertEqual(data["version"]["build"], "abcdef123456")
+        self.assertTrue(data["version"]["can_update"])
+
+    def test_get_version_is_local_only(self):
+        self.assertIn("get_version", act.REGISTRY)
+        self.assertNotIn("get_version", act.REMOTE_ACTIONS)
+        code, data = self.actions.run({"action": "get_version"}, origin="remote:bob")
+        self.assertNotEqual(code, 200)
+        self.assertNotIn("version", data)
+
     def test_check_update_compares_by_prefix(self):
         self.fake(tools, "latest_commit", lambda repo: "abcdef123456" + "0" * 28)
         self.assertFalse(self.run_action(action="check_update")[1]["update"])
@@ -112,6 +129,23 @@ class UpdateActionsTests(ProjectCase):
             raise core.AiflowError("claude: failed")
         self.fake(tools, "update_plugin", boom)
         self.assertEqual(self.run_action(action="update_plugin"), (400, {"error": "claude: failed"}))
+
+
+class VersionRouteTests(unittest.TestCase):
+    def test_api_version_answers_with_no_projects(self):
+        import urllib.request
+        import aiflow_ui
+        real = core.version_info
+        core.version_info = lambda *a, **k: {"build": "abc", "marketplace": "m", "repo": "a/b", "commit_url": None, "reason": ""}
+        self.addCleanup(setattr, core, "version_info", real)
+        srv, _ = aiflow_ui.start_server(lambda: [], 0, threading.Event(), service=True)
+        self.addCleanup(srv.server_close)
+        self.addCleanup(srv.shutdown)
+        with urllib.request.urlopen(f"http://127.0.0.1:{srv.server_address[1]}/api/version", timeout=10) as r:
+            self.assertEqual(r.status, 200)
+            data = json.loads(r.read())
+        self.assertEqual(data["version"]["build"], "abc")
+        self.assertTrue(data["version"]["can_update"])
 
 
 class GithubUrlTests(unittest.TestCase):

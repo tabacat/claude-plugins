@@ -545,6 +545,10 @@ class Actions:
             out["test_command"] = aiflow.test_command(cfg)
         return 200, {**out, "models": items, "models_error": error, "version": self._version(origin)}
 
+    def get_version(self, store, body, origin):
+        """Версия плагина отдельно от настроек: без списка моделей (opencode models бывает долгим)."""
+        return 200, {"version": self._version(origin)}
+
     @staticmethod
     def _version(origin):
         info = core.version_info()
@@ -600,6 +604,7 @@ REGISTRY: dict[str, tuple] = {
     "set_coordinator_model": (Actions.set_coordinator_model, False, INIT),  # чат — только у локальной службы
     "enqueue": (Actions.enqueue, True, INIT),
     "get_settings": (Actions.get_settings, True, INIT),
+    "get_version": (Actions.get_version, False, NONE),  # плагин этой машины: только локальная панель
     "open_url": (Actions.open_url, False, NONE),
     "open_folder": (Actions.open_folder, False, STORE),
     "set_lang": (Actions.set_lang, False, NONE),
