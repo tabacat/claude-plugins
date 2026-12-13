@@ -5460,6 +5460,43 @@ class RunCommands(unittest.TestCase):
         res, _ = self.run_quiet([f'{shell_python()} -c "raise SystemExit(5)"; Write-Output ok'])
         self.assertEqual(res.get("code"), 5)
 
+    def run_in(self, d, cmd) -> tuple[dict, str]:
+        """Команда в папке d; вывод процесса — из файла вывода команды."""
+        out_file = Path(d) / "out" / "0.log"
+        with contextlib.redirect_stdout(io.StringIO()):
+            res = aiflow.run_commands([cmd], d, outputs=[out_file])
+        return res, out_file.read_text(encoding="utf-8", errors="replace")
+
+    @unittest.skipUnless(os.name == "nt", "Windows: команда cmd.exe запускается в cmd.exe")
+    def test_cmd_command_that_powershell_cannot_parse_runs_in_cmd(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            (Path(d) / "y").mkdir()
+            cmd = "if not exist x mklink /J x y"
+            res, log = self.run_in(d, cmd)
+            if res:
+                self.skipTest("junction не создаётся")
+            self.assertTrue((Path(d) / "x").exists())
+            self.assertIn("cmd.exe", log)
+            self.assertEqual(self.run_in(d, cmd)[0], {})  # папка x уже есть — команда ничего не делает
+
+    @unittest.skipUnless(os.name == "nt", "Windows: PowerShell и cmd.exe")
+    def test_command_that_both_shells_reject_fails_with_the_error_in_the_log(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            res, log = self.run_in(d, "if (")
+            self.assertEqual(res.get("status"), "failed")
+            self.assertNotEqual(res.get("code"), 0)
+            self.assertIn("cmd.exe", log)
+            self.assertGreater(len(log.strip().splitlines()), 1)  # и пояснение, и текст ошибки cmd
+
+    @unittest.skipUnless(os.name == "nt", "Windows: PowerShell")
+    def test_no_ansi_codes_in_the_log(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            for cmd in ("Get-Item -LiteralPath 'Z:\\no\\such\\aiflow-file'", "if not exist x mklink /J x y"):
+                self.assertNotIn("\x1b[", self.run_in(d, cmd)[1])
+
     @unittest.skipUnless(os.name == "nt", "Windows: cmd.exe не находил программы в длинном PATH")
     def test_python_is_found_with_a_long_repeated_path(self):
         # так было: PATH службы вырос до 14 тысяч символов из повторов, и `python` переставал находиться

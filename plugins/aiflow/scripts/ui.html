@@ -676,6 +676,7 @@ button.bh.go:hover .bn { text-decoration: underline; text-underline-offset: 3px;
     <figure id="ch-cost"></figure>
     <figure id="ch-tokens"></figure>
     <figure id="ch-tpt"></figure>
+    <figure id="ch-cache"></figure>
     <figure id="ch-tasks"></figure>
     <figure id="ch-lines"></figure>
   </div>
@@ -3000,6 +3001,8 @@ function renderDaily(d) {
   const made = rows.reduce((s, r) => s + r.created, 0), done = rows.reduce((s, r) => s + r.finished, 0);
   const gone = rows.reduce((s, r) => s + r.cancelled, 0);
   const active = rows.filter(r => sumOf(r.cost) > 0).length;
+  const cacheSum = { input: 0, cache_read: 0, cache_write: 0 };
+  for (const r of rows) for (const k in cacheSum) cacheSum[k] += (r.cache && r.cache[k]) || 0;
   const linesOf = r => r.lines || { added: 0, deleted: 0, prs: 0 };
   const added = rows.reduce((s, r) => s + linesOf(r).added, 0), deleted = rows.reduce((s, r) => s + linesOf(r).deleted, 0);
   const merges = rows.reduce((s, r) => s + linesOf(r).prs, 0);
@@ -3009,6 +3012,7 @@ function renderDaily(d) {
     tile(T(`Цена за ${rows.length} дн.`, `Cost over ${rows.length} days`), usd(cost),
       active ? T(`в среднем ${usd(cost / active)} в рабочий день`, `${usd(cost / active)} per working day on average`) : ""),
     tile(T("Токенов", "Tokens"), compact(toks), T("вход + выход + запись в кэш", "input + output + cache write")),
+    tile(T("Попадание в кэш", "Cache hit rate"), hitText(cacheSum), T("за выбранный период", "over the selected period")),
     tile(T("Задач поставлено", "Tasks given"), String(made), ""),
     tile(T("Закончено", "Finished"), String(done), gone ? T(`ещё снято: ${gone}`, `cancelled: ${gone}`) : ""),
     tile(T("Строки кода", "Lines of code"), `+${compact(added)} / −${compact(deleted)}`, T(`смержено PR: ${merges}`, `merged PRs: ${merges}`)),
@@ -3022,6 +3026,10 @@ function renderDaily(d) {
     get: (r, k) => r.finished > 0 ? ((r.finished_tokens || {})[k] || 0) / r.finished : 0,
     stacked: true, fmt: compact, axis: compact, total: true,
     extra: r => [String(r.finished), T("задач закончено", "tasks finished"), null, ""] });
+  // доля чтения из кэша за день; день без входных токенов — без столбика, в подсказке «—»
+  barChart($("ch-cache"), { title: T("Попадание в кэш по дням, %", "Cache hit rate by day, %"), rows,
+    series: [["hit", "--s1", () => T("Попадание в кэш", "Cache hit rate")]], get: r => cacheHit(r.cache),
+    stacked: false, max: 100, fmt: v => v == null ? "—" : Math.round(v) + "%", axis: v => v + "%" });
   barChart($("ch-tasks"), { title: T("Задачи по дням", "Tasks by day"), rows, series: TASK_SERIES, get: (r, k) => r[k] || 0,
     stacked: false, fmt: v => String(v), axis: v => String(v), integer: true });
   barChart($("ch-lines"), { title: T("Строки кода по дням", "Lines of code by day"), rows, series: LINE_SERIES, get: (r, k) => linesOf(r)[k] || 0,
@@ -3060,7 +3068,7 @@ function barChart(fig, o) {
   const pw = W - L - R, ph = H - Tp - B, n = Math.max(1, o.rows.length);
   const totals = o.rows.map(r => o.series.map(s => o.get(r, s[0])));
   const peak = Math.max(0, ...totals.map(v => o.stacked ? v.reduce((a, b) => a + b, 0) : Math.max(...v)));
-  const ticks = niceTicks(peak, o.integer);
+  const ticks = o.max ? [0, 0.25, 0.5, 0.75, 1].map(f => f * o.max) : niceTicks(peak, o.integer);  // max — ось фиксирована
   const top = ticks[ticks.length - 1] || 1;
   const y = v => Tp + ph - (v / top) * ph;
   const svg = document.createElementNS(NS, "svg");
