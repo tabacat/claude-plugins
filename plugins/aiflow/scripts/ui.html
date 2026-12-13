@@ -2837,7 +2837,8 @@ function barChart(fig, o) {
       const gw = bw * k + 2 * (k - 1);
       vals.forEach((v, j) => {
         if (v <= 0) return;
-        bar(cx - gw / 2 + j * (bw + 2), y(v), bw, y(0) - y(v), `var(${o.series[j][1]})`, true);
+        const hgt = Math.max(2, y(0) - y(v));  // малое число рядом с пиком — не меньше 2px: день не выглядит пустым
+        bar(cx - gw / 2 + j * (bw + 2), y(0) - hgt, bw, hgt, `var(${o.series[j][1]})`, true);
       });
     }
     const hit = el("rect", { x: L + band * i, y: Tp, width: band, height: ph, class: "hit" });

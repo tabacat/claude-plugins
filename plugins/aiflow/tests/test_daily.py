@@ -107,12 +107,12 @@ class Daily(ProjectCase):
         self.patch("d", pr=10, state="done", pr_lines={"pr": 10, "none": "closed", "at": at(1)})
         self.add("e")
         self.patch("e", pr=11, state="merged", pr_lines=lines(11, 7, 7, 40))  # вне периода
-        self.add("q", kind="ask")
+        self.add("q", kind="ask")  # вопрос, чей PR смержен: его строки считаются
         self.patch("q", pr=12, state="merged", pr_lines=lines(12, 9, 9, 1))
         d = aiflow_view.build_daily(self.store, 7)
-        self.assertEqual(self.row(d, 1)["lines"], {"added": 15, "deleted": 5, "prs": 2})
+        self.assertEqual(self.row(d, 1)["lines"], {"added": 24, "deleted": 14, "prs": 3})
         self.assertEqual(self.row(d, 0)["lines"], {"added": 0, "deleted": 0, "prs": 0})
-        self.assertEqual(sum(r["lines"]["prs"] for r in d["rows"]), 2)
+        self.assertEqual(sum(r["lines"]["prs"] for r in d["rows"]), 3)
 
     def test_the_panel_sums_the_projects(self):
         self.add("a")
