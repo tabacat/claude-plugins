@@ -16,7 +16,7 @@ from aiflow_core import (
 import aiflow_serve
 from aiflow_store import FileLock, Store
 from aiflow_usage import (
-    CYCLE_ROLES, add_usage, coordinator_sessions, coordinator_state, done_note, message_usage, price_table, priced,
+    CYCLE_ROLES, add_usage, cache_hit_rate, coordinator_sessions, coordinator_state, done_note, message_usage, price_table, priced,
     reviewer_runs, session_messages, task_cycles, task_steps, task_tokens, task_tokens_by_role, task_usage, usage_cost,
 )
 from aiflow_prompts import goal_rounds, waiting_deps
@@ -555,6 +555,13 @@ def fmt_tokens(n: int) -> str:
     return f"{n / 1_000_000:.1f}M" if n >= 1_000_000 else f"{n / 1000:.0f}k" if n >= 1000 else str(n)
 
 
+def fmt_hit(models: dict | None) -> str:
+    """Доля попаданий в кэш по расходу (словарь по моделям): сначала суммы, потом деление; нет входа — «—»."""
+    total = {k: sum(int(u.get(k) or 0) for u in (models or {}).values()) for k in ("input", "cache_read", "cache_write")}
+    rate = cache_hit_rate(total)
+    return "—" if rate is None else f"{rate:.1f}%"
+
+
 def print_status(state: dict) -> None:
     p = state["paused"]
     head = f"aiflow · {state['repo']} · " + L("база ", "base ") + state["base"]
@@ -569,7 +576,7 @@ def print_status(state: dict) -> None:
         print(L("Задач нет. Добавьте их через /aiflow:intake.", "No tasks. Add them with /aiflow:intake."))
         return
     rows = [(L("задача", "task"), L("состояние", "state"), "PR", L("раунды", "rounds"), L("токены", "tokens"),
-             L("циклы", "cycles"), L("цена", "cost"), L("создана", "created"), L("обновлена", "updated"),
+             L("кэш", "cache hit"), L("циклы", "cycles"), L("цена", "cost"), L("создана", "created"), L("обновлена", "updated"),
              L("сессия", "session"))]
     for t in state["tasks"]:
         s = t["session"]
@@ -577,7 +584,7 @@ def print_status(state: dict) -> None:
                      + (f" · {t['activity']}" if t.get("activity") and t["state"] == "in_review" else ""),
                      f"#{t['pr']}" if t["pr"] else "—",
                      f"{t['rounds']}/{t['max_rounds']}" if t["rounds"] else "—",
-                     fmt_tokens(t["tokens"]), str(sum((t.get("cycles") or {}).values()) or "—"),
+                     fmt_tokens(t["tokens"]), fmt_hit(t.get("usage")), str(sum((t.get("cycles") or {}).values()) or "—"),
                      f"${t['cost']:.2f}" if t.get("cost") else "—",
                      fmt_when(t.get("created_at")), fmt_when(t.get("updated_at")),
                      f"{s.get('role')} {s.get('id')} {s.get('state') or ''}".strip() if s else "—"))
@@ -587,6 +594,7 @@ def print_status(state: dict) -> None:
     co = state.get("coordinator") or {}
     if co.get("tokens"):
         print(L(f"Координатор: {fmt_tokens(co['tokens'])} токенов", f"Coordinator: {fmt_tokens(co['tokens'])} tokens")
+              + L(f", кэш {fmt_hit(co.get('usage'))}", f", cache hit {fmt_hit(co.get('usage'))}")
               + (f", ${co['cost']:.2f}" if co.get("cost") else ""))
     if state.get("cost"):
         print(L(f"Всего по проекту: ${state['cost']:.2f} по ценам API", f"Project total: ${state['cost']:.2f} at API prices")
@@ -733,6 +741,7 @@ def build_daily(store: Store, days: int = 30, tasks: list[dict] | None = None) -
     rows = {d: {"date": d, "created": 0, "finished": 0, "cancelled": 0,
                 "cost": dict.fromkeys(DAILY_ROLES, 0.0), "tokens": dict.fromkeys(DAILY_ROLES, 0),
                 "finished_tokens": {"planner": 0, "worker": 0, "reviewer": 0},
+                "cache": {"input": 0, "cache_read": 0, "cache_write": 0},  # для доли попаданий в кэш: суммы, не проценты
                 "lines": {"added": 0, "deleted": 0, "prs": 0}} for d in dates}
     prices = price_table()
     unpriced: set[str] = set()
@@ -751,6 +760,8 @@ def build_daily(store: Store, days: int = 30, tasks: list[dict] | None = None) -
                 cost = 0.0
         r["cost"][role] += cost
         r["tokens"][role] += int(u.get("input") or 0) + int(u.get("output") or 0) + int(u.get("cache_write") or 0)
+        for k in r["cache"]:
+            r["cache"][k] += int(u.get(k) or 0)
 
     for t in tasks if tasks is not None else store.tasks():
         r = rows.get(local_day(t.get("created_at")) or "")
