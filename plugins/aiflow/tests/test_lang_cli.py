@@ -7,6 +7,7 @@ import contextlib
 import io
 import os
 import unittest
+from pathlib import Path
 from unittest import mock
 
 from helpers import ProjectCase, aiflow
@@ -58,6 +59,25 @@ class English(ProjectCase):
         with contextlib.redirect_stdout(out):
             aiflow.cmd_statusline(argparse.Namespace(), self.root)
         self.assertEqual(out.getvalue().strip(), "aiflow: 1 in work, monitor stopped")
+
+    def test_projects_do_not_count_answered_tasks(self):
+        import aiflow_service as svc
+        self.add("a", state="answered")
+        self.add("b", state="merged")
+        with mock.patch.object(svc, "projects", lambda: [str(self.root)]), \
+                mock.patch.object(svc, "info", lambda: None), \
+                mock.patch.object(svc, "autostart_enabled", lambda: False):
+            _, out, _ = self.run_cli("projects")
+            self.assertIn("tasks in work: 0", out)
+            self.add("c", state="in_progress")
+            _, out, _ = self.run_cli("projects")
+            self.assertIn("tasks in work: 1", out)
+
+    def test_queue_chip_uses_the_ended_rule(self):
+        html = (Path(aiflow.__file__).parent / "ui.html").read_text(encoding="utf-8")
+        chip = html[html.index("function queueChip"):]
+        chip = chip[:chip.index("\n}\n")]
+        self.assertIn("filter(t => !isEnded(t))", chip)
 
     def test_toast_buttons(self):
         panel = {"url": "http://127.0.0.1:8765/", "project": "p", "token": "tok",

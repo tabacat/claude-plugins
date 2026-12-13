@@ -349,12 +349,10 @@ button.tid:hover { background: transparent; text-decoration: underline; text-und
 .brick .bn { font-size: 12.5px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
 .brick .bt { font-size: 11.5px; opacity: .85; }
 .brick.next { background: transparent; color: var(--muted); box-shadow: inset 0 0 0 1px var(--track); justify-content: center; }
-.brick.skip { background: transparent; color: var(--faint); border: 1px dashed var(--track); justify-content: center; }
-.brick.skip .bn { text-decoration: line-through; }
 button.brick { cursor: pointer; align-items: stretch; }
 button.brick:hover { filter: brightness(.96); }
-.brick.fold { min-width: 130px; margin: 8px 10px 0 0; box-shadow: 4px -4px 0 -1px var(--stack-1), 8px -8px 0 -2px var(--stack-2); }
-.brick.refold { min-width: 0; padding: 0 8px; justify-content: center; align-items: center; background: transparent; color: var(--muted); }
+.brick.fold { min-width: 130px; padding-top: 4px; padding-bottom: 4px; /* две строки умещаются в 46px, как у остальных брусков */ margin: 8px 10px 0 0; box-shadow: 4px -4px 0 -1px var(--stack-1), 8px -8px 0 -2px var(--stack-2); }
+.brick.refold { min-width: 0; margin-top: 8px; /* как у .fold: строка не меняет высоту при сворачивании */ padding: 0 8px; justify-content: center; align-items: center; background: transparent; color: var(--muted); }
 .brick.refold svg { width: 12px; height: 12px; transform: rotate(180deg); }
 .brick.wide { flex: 1 1 380px; min-width: 0; }
 .brick.run { background: var(--run); color: var(--on-run); }
@@ -1900,7 +1898,7 @@ function bricks(p, t, st, extra) {
   } else {
     if (done.length >= 3) out.push(`<button type="button" class="brick refold" data-unfold="${esc(me)}" aria-expanded="true" title="${T("Сложить пройденные шаги", "Fold the passed steps")}" aria-label="${T("Сложить пройденные шаги", "Fold the passed steps")}">${CHEV}</button>`);
     for (let i = 0; i < stage && i < STATIONS.length; i++) {
-      out.push(skipped.has(i) ? `<span class="brick skip" data-tip="${T("Шаг пропущен", "Step skipped")}"><span class="bn">${esc(STATIONS[i])}</span></span>` : brick(i, "done"));
+      if (!skipped.has(i)) out.push(brick(i, "done"));  // пропущенные шаги не показываем
     }
   }
   if (stage < STATIONS.length) {
@@ -1997,7 +1995,7 @@ function renderBoard(p) {
 
 // что сказать про очередь без паузы: «идёт» — только когда в ней есть незавершённые задачи
 function queueChip(p) {
-  const open = (p.tasks || []).filter(t => !["merged", "done", "cancelled"].includes(t.state));
+  const open = (p.tasks || []).filter(t => !isEnded(t));
   if (!open.length) return `<span class="chip q-on q-none">${T("Задач в работе нет", "No tasks in progress")}</span>`;
   const waiting = open.filter(t => t.needs).length;
   return waiting === open.length ? `<span class="chip q-paused">${T("Очередь ждёт вас", "The queue is waiting for you")}</span>`

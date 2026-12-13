@@ -577,7 +577,7 @@ def start_server(provider, port: int, wake: threading.Event, service: bool = Fal
                         if t.get("needs"):
                             waiting.append({"key": k, "project": ps["name"], "id": t["id"], "title": t.get("title") or "",
                                             "needs": str(t["needs"])[:160]})
-                        elif t.get("state") not in aiflow.TERMINAL:
+                        elif t.get("state") not in aiflow.TERMINAL and t.get("state") != "answered":
                             active += 1
                 return self._json(200, {"waiting": waiting, "projects": names, "active": active, "paused": paused})
             if url.path == "/api/state":
