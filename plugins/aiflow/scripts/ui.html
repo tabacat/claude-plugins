@@ -1634,6 +1634,13 @@ function ciBucket(s) {
     : s === "cancelled" ? "cancel" : ["skipped", "neutral", "stale"].includes(s) ? "skip" : "queue";
 }
 function ciWord(b) { return T(...CI_WORDS[b]); }
+// слово у задания — по статусу, счётчики и полоса — по группе
+const CI_STATUS_WORDS = { success: ["прошла", "passed"], failure: ["упала", "failed"], timed_out: ["время вышло", "timed out"],
+  startup_failure: ["не запустилась", "failed to start"], in_progress: ["идёт", "running"], queued: ["в очереди", "queued"],
+  waiting: ["ждёт", "waiting"], pending: ["ожидает", "pending"], requested: ["запрошена", "requested"],
+  action_required: ["нужно действие", "action required"], cancelled: ["отменена", "cancelled"], skipped: ["пропущена", "skipped"],
+  neutral: ["нейтрально", "neutral"], stale: ["устарела", "stale"] };
+function ciStatusWord(s) { const w = CI_STATUS_WORDS[String(s || "").toLowerCase()]; return w ? T(...w) : String(s || ""); }
 // ok ✓, fail ✗, run … (что-то идёт или ждёт), wait ? (проверок ещё нет)
 function ciHook(t) {
   const jobs = (t.ci_checks && t.ci_checks.jobs) || [];
@@ -1691,7 +1698,7 @@ function ciPopHTML(ref) {
     for (const j of js) {
       const b = ciBucket(j.status), secs = ciSecs(j);
       list += `<div class="ci-job is-${b}">${`<span class="ic">${ciIcon(b)}</span>`}<span><span class="nm" title="${esc(j.name)}">${esc(j.name)}</span>${j.note ? `<span class="nt">${esc(j.note)}</span>` : ""}</span>`
-        + `<span class="st">${esc(ciWord(b))}${secs ? " · " + esc(secs) : ""}</span></div>`;
+        + `<span class="st">${esc(ciStatusWord(j.status))}${secs ? " · " + esc(secs) : ""}</span></div>`;
     }
   }
   const canRerun = jobs.some(j => ciBucket(j.status) === "fail" && j.run_id), busy = ciBusy.has(ref);
