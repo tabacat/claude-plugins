@@ -705,7 +705,7 @@ The planner's estimate picks the worker's model (`worker_model` and `worker_effo
 | --- | --- | --- |
 | `trivial` | an easy task without a plan: a mechanical edit by the planner's exact instructions | Haiku, effort `high` |
 | `simple` | a simple task without a plan, or a plan that leaves only routine work | Sonnet, effort `medium` |
-| `complex` | a plan whose implementation is hard in itself | Opus, effort `worker_opus_effort` (`medium`) |
+| `complex` | a plan whose implementation is hard in itself or large (more than about 600 changed lines) | Opus, effort `worker_opus_effort` (`medium`) |
 
 The model of a single task: `aiflow model <id> --worker M`.
 

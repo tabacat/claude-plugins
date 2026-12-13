@@ -28,7 +28,10 @@ The report summary stays in the language of the task text: the user reads it in 
    `--complexity` is your estimate of the implementation, the same value as in the last line of
    the plan. It selects the worker's model: `simple` — the plan leaves only routine work;
    `complex` — the implementation itself is hard (subtle logic, concurrency, a large refactoring,
-   many connected changes). A plan is necessary in both cases.
+   many connected changes), or it is large: more than about 600 changed lines (your estimate,
+   tests included). A large implementation is `complex` even if each part is routine: the plan
+   does not list every caller and every test, and on that volume the cheaper model misses more of
+   them and needs more review rounds. A plan is necessary in both cases.
    If you cannot plan the task (a contradiction, no access, a human decision is necessary),
    report `--status blocked` and give the cause in the summary.
    A plan to correct a defect names its cause. If you did not find the cause, do not write a plan
