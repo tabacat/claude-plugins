@@ -27,7 +27,7 @@ from aiflow_core import (
     IMPLEMENTING, L, LANGS, LDict, forget_lang, lang, LIMIT_HITS_MAX, LIMIT_LOG_TAIL, LIMIT_RE, MANUAL_PAUSES, MARKERS, MODEL_FIELDS, MODEL_NAME_RE,
     LOUD_KINDS, NOTIFY_KINDS, NO_TOAST_KINDS, NO_WINDOW, UNTAGGED_TOAST_KINDS, PATH_ASK_RE, PAUSE_LIFTS, PAUSE_NAMES, PLANNER_PLAN_MD, PLANNER_TALK_MD,
     PLUGIN_ROOT, REVIEW_PAUSES, amendment_numbers, blocking_pauses, kept_pause_text, kept_pauses, plan_questions,
-    queue_pauses, unplanned_amendments, approve_plan as _core_approve_plan,
+    queue_pauses, unplanned_amendments, active_amendments, moved_amendments, amend_marker, amend_marker_n, approve_plan as _core_approve_plan,
     REVIEW_ACTIONS, SIDE_STATES, STAGES, STAGE_LABEL, STATION, TALK_KINDS, TASK_ID_RE, TEMPLATES, TERMINAL, TickBusy,
     BUILD, VERSION, WHAT_TO_DO, WORKER_MD, WORKER_STAGES, _BOOT, after, in_plugin_cache, install_rank, age_minutes, aiflow_home,
     boot_time, by_complexity, check_model_field, ci_checks, ci_summary, ci_text, context_choice, gh_account_for, gh_is_read,
@@ -1101,10 +1101,70 @@ def cmd_attach(args, root: Path) -> int:
     return 0
 
 
+def move_amendments(store: Store, tid: str, numbers: list[int], target: str) -> None:
+    """Пометить дополнения задачи как вынесенные в другую задачу: они перестают быть частью этой (ревьюер их не
+    требует, сессия не получает). Пишет сразу, под tick.lock: ошибки синхронные, при ошибке ничего не меняется."""
+    lock = FileLock(store.runs / "tick.lock", stale_minutes=15)
+    if not lock.acquire(wait_seconds=120):
+        raise AiflowError(L("очередь занята дольше 2 минут, повторите позже", "the queue is busy for more than 2 minutes, try again later"))
+    try:
+        t = store.task(tid)
+        if not t:
+            raise AiflowError(L(f"задача {tid} не найдена", f"task {tid} is not found"))
+        if t.get("state") in TERMINAL:
+            raise AiflowError(L(f"задача {tid} уже завершена", f"task {tid} is already finished"))
+        if split_dep(target)[0]:
+            other = dep_task(store, target)[1]
+            same = split_dep(target)[0] == store.root.name and split_dep(target)[1] == tid
+        else:
+            other = store.task(target)
+            same = target == tid
+        if same:
+            raise AiflowError(L("нельзя вынести дополнение в ту же задачу", "an amendment cannot be moved to the same task"))
+        if not other:
+            raise AiflowError(L(f"задачи {target} нет", f"there is no task {target}"))
+        items = {a.get("n"): a for a in t.get("amendments") or []}
+        for n in numbers:
+            if n not in items:
+                raise AiflowError(L(f"у задачи {tid} нет дополнения №{n}", f"task {tid} has no amendment #{n}"))
+            if items[n].get("moved_to"):
+                raise AiflowError(L(f"дополнение №{n} уже вынесено в задачу {items[n]['moved_to']}",
+                                    f"amendment #{n} is already moved to task {items[n]['moved_to']}"))
+        stamp = iso()
+        for n in numbers:
+            items[n]["moved_to"], items[n]["moved_at"] = target, stamp
+        t.setdefault("history", []).append({"at": stamp, "event": "amendment_moved", "n": numbers, "to": target})
+        store.save_task(t)
+        nums = ", ".join(str(n) for n in numbers)
+        store.event("amend_moved", tid, L(f"{tid}: дополнение {nums} вынесено в задачу {target}",
+                                          f"{tid}: amendment {nums} moved to task {target}"))
+    finally:
+        lock.release()
+
+
 def cmd_amend(args, root: Path) -> int:
     # "проект/id" — задача соседнего проекта: так было, координатор и планировщик не могли дополнить задачу
     # соседнего репозитория, которую сами туда и поставили, и просили человека вставить текст в панели
     store, tid = task_ref(Store(root), args.id)
+    moved, to = getattr(args, "moved", None), getattr(args, "to", None)
+    if moved or to:
+        if not (moved and to):
+            raise AiflowError(L("--moved и --to задаются вместе", "--moved and --to go together"))
+        if getattr(args, "text", None) or getattr(args, "file", None):
+            raise AiflowError(L("--moved не сочетается с текстом дополнения", "--moved cannot be combined with amendment text"))
+        try:
+            numbers = sorted({int(x) for x in moved.split(",") if x.strip()})
+        except ValueError:
+            raise AiflowError(L("--moved: номера дополнений через запятую, например 1,2",
+                                "--moved: amendment numbers separated by commas, for example 1,2")) from None
+        if not numbers:
+            raise AiflowError(L("--moved: нет номеров", "--moved: no numbers"))
+        move_amendments(store, tid, numbers, to)
+        print(L(f"{args.id}: дополнение {', '.join(map(str, numbers))} вынесено в задачу {to}: оно больше не часть этой задачи. "
+                "Назовите новую задачу в отчёте и в ответе в PR",
+                f"{args.id}: amendment {', '.join(map(str, numbers))} is moved to task {to}: it is no longer a part of this "
+                "task. Name the new task in the report and in the PR reply"))
+        return 0
     t = store.task(tid)
     if not t:
         raise AiflowError(L(f"задача {args.id} не найдена", f"task {args.id} is not found"))
@@ -2075,6 +2135,9 @@ def main(argv: list[str] | None = None) -> int:
     am.add_argument("id")
     am.add_argument("text", nargs="*")
     am.add_argument("--file", help=L("файл с текстом дополнения; - — stdin", "file with the amendment text; - for stdin"))
+    am.add_argument("--moved", help=L("номера дополнений (1,2), вынесенных в другую задачу: они больше не часть этой; нужен --to",
+                                      "numbers of amendments (1,2) moved to another task: no longer a part of this one; needs --to"))
+    am.add_argument("--to", help=L("задача (id или проект/id), в которую вынесены дополнения", "the task (id or project/id) the amendments are moved to"))
     nt = sub.add_parser("notify", help=L("внешнее событие → сессия задачи (как дополнение); задачу находит по признакам",
                                          "an external event → the task session (as an amendment); finds the task by hints"))
     nt.add_argument("text", nargs="*")

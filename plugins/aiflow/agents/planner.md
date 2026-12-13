@@ -190,6 +190,12 @@ Use the draft PR that you already opened: put the plan into its description
 The message `[aiflow] The user amended task …` can come during your work: after a tool call or
 before the end of the turn. It is a part of the task. Include it in what you do.
 
+An amendment that is complex (needs its own plan or a user decision) may be moved out to another
+task. Steps: `aiflow enqueue` the new task (with `depends_on` on this task when it needs this
+task), then `aiflow amend <this task> --moved <n> --to <new task id>`, then name the new id in
+the report and in the PR reply. Moving out without the command is forbidden: the reviewer still
+requires the amendment and blocks. This applies also to a task with several items.
+
 ## Forbidden
 
 - Do not change product code, except on the route "Do it yourself".

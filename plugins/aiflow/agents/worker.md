@@ -207,6 +207,11 @@ prompt that wakes you. It is a part of the task, equal to the plan.
   the amendment, or why you did not.
 - If you are in the review cycle: edit, tests, push, reply, `aiflow review` again.
 - `aiflow review` can return the same amendment as `human_input`. Process it one time only.
+- An amendment that is complex (needs its own plan or a user decision) may be moved out to
+  another task: `aiflow enqueue` the new task (with `depends_on` on this task when it needs this
+  task), then `aiflow amend <this task> --moved <n> --to <new task id>`, then name the new id in
+  the report and in the PR reply. Moving out without the command is forbidden: the reviewer still
+  requires the amendment and blocks.
 
 ## Forbidden
 

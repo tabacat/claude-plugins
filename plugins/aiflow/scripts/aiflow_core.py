@@ -469,12 +469,36 @@ def ci_text(ci: dict | None) -> str:
     return text + (L(f", упало {ci['failed']}", f", {ci['failed']} failed") if ci.get("failed") else "")
 
 
+def active_amendments(t: dict) -> list[dict]:
+    """Дополнения задачи, которые остаются её частью: без moved_to (вынесенное в другую задачу — не здесь)."""
+    return [a for a in t.get("amendments") or [] if not a.get("moved_to")]
+
+
+def moved_amendments(t: dict) -> list[dict]:
+    return [a for a in t.get("amendments") or [] if a.get("moved_to")]
+
+
+def amend_marker(n: int) -> str:
+    """Номер дополнения в его комментарии в PR: по нему aiflow review узнаёт комментарий вынесенного дополнения."""
+    return f"<!-- aiflow:amend n={n} -->"
+
+
+def amend_marker_n(body: str) -> int | None:
+    m = re.search(r"<!-- aiflow:amend n=(\d+) -->", body or "")
+    if m:
+        return int(m.group(1))
+    if AMEND_MARKER in (body or ""):  # комментарий старого формата: номер только в заголовке
+        m = re.search(r"\*\*(?:Addition to the task, #|Дополнение к задаче №)(\d+)\*\*", body)
+        return int(m.group(1)) if m else None
+    return None
+
+
 def unplanned_amendments(t: dict) -> list[dict]:
     """Дополнения пользователя, которых ещё нет в плане: планировщик их не получил или получил позже своего
     последнего отчёта plan_ready (plan_at) — в том отчёте их быть не могло. Такой план не готов: его не
-    объявляют пользователю и не одобряют."""
+    объявляют пользователю и не одобряют. Вынесенные в другую задачу не считаются."""
     plan_at = t.get("plan_at")
-    return [a for a in t.get("amendments") or [] if not a.get("delivered_at") or after(a["delivered_at"], plan_at)]
+    return [a for a in active_amendments(t) if not a.get("delivered_at") or after(a["delivered_at"], plan_at)]
 
 
 def amendment_numbers(items: list[dict]) -> str:
