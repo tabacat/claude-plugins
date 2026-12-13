@@ -1123,6 +1123,11 @@ URL_ACTIONS = {"approve": ("approve", ("план будет одобрен на 
                                        "the plan will be approved on the next queue pass")),
                "retry": ("retry", ("повтор поставлен в очередь", "retry queued")),
                "open": ("open_session", None), "undo": ("undo", None)}
+# действия над проектом, а не над задачей: ответ на вопрос о красной базовой ветке
+PROJECT_URL_ACTIONS = {"fixbase": ("fix_base", ("задача на починку базовой ветки будет поставлена на ближайшем проходе очереди",
+                                                "the task that fixes the base branch is added on the next queue pass")),
+                       "acceptred": ("accept_red", ("ревью и мерж продолжают, хотя базовая ветка красная",
+                                                    "review and merge continue though the base branch is red"))}
 UNDONE = {"approve": ("одобрение плана отменено", "plan approval cancelled"),
           "retry": ("повтор отменён", "retry cancelled")}
 
@@ -1147,11 +1152,20 @@ def open_url(url: str) -> int:
     if action in ("", "panel"):
         open_window(base)
         return 0
+    link = f"{aiflow.APP_SCHEME}://panel"
+    if action in PROJECT_URL_ACTIONS:
+        name, done = PROJECT_URL_ACTIONS[action]
+        if not hmac.compare_digest(q.get("k", "").encode("utf-8"), panel_token().encode("utf-8")):
+            aiflow._toast("aiflow", L("Кнопка уведомления устарела — действие не выполнено, сделайте его в панели",
+                                      "This notification button is out of date: nothing was done, do it in the panel"), link)
+            return 1
+        ok, error, _data = panel_action(base, name, "", q.get("project", ""))
+        aiflow._toast("aiflow", L(*done) if ok else L(f"не получилось — {error}", f"failed: {error}"), link)
+        return 0 if ok else 1
     if action not in URL_ACTIONS or not q.get("id"):
         return 2
     name, done = URL_ACTIONS[action]
     tid = q["id"]
-    link = f"{aiflow.APP_SCHEME}://panel"
     if action != "open" and not hmac.compare_digest(q.get("k", "").encode("utf-8"), panel_token().encode("utf-8")):
         aiflow._toast("aiflow", L("Кнопка уведомления устарела — действие не выполнено, сделайте его в панели",
                                   "This notification button is out of date: nothing was done, do it in the panel"), link)

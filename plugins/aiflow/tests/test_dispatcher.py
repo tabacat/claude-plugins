@@ -4029,7 +4029,8 @@ class BaseFix(ProjectCase):
         self.patch("fix-base-abc1234", state="needs_human")
         self.assertIn("ей нужны вы", note())
         self.patch("fix-base-abc1234", state="cancelled")
-        self.assertIn("почините ветку", note())
+        self.assertIn("решите: поставить задачу на починку или продолжить ревью и мерж", note())  # задачу сняли: выбор за человеком
+        self.assertTrue(aiflow.build_state(self.store)["review_hold"]["can_fix"])
 
     def test_off_means_only_the_pause(self):
         aiflow.write_json(self.root / ".aiflow" / "config.json", {"base_fix": "off"})

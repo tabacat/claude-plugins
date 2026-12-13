@@ -516,6 +516,8 @@ Status line in Claude Code (`~/.claude/settings.json`):
 | `aiflow serve <id> [--name N] [--port P] [-- <command>]` / `--list` / `--stop` | A long-running process of a task (dev server): started apart from the session, kept by the service, stopped when the task is finished; `{port}` in the command is a free port |
 | `aiflow after <id> <other> [--remove]` | Start a task after another one (`<project>/<id>` for another project, in either argument) |
 | `aiflow pause [reason]` / `resume` | Pause the queue / resume it |
+| `aiflow resume --red` | Continue review and merge though the base branch is red |
+| `aiflow fix-base` | Add a task that fixes the red base branch |
 | `aiflow hold <id> [--reason R]` / `unhold <id>` | Pause one task / resume it; in the panel: “Pause” / “Resume”. The queue does not start or wake its sessions and does not take its reports and reviews; a running session turn finishes. The task keeps no concurrency slot |
 | `aiflow up [--open] [--autostart\|--no-autostart]` | Start the service, add the current project to it |
 | `aiflow down [--no-autostart]` / `aiflow stop` | Stop the service and the panel |
@@ -548,23 +550,31 @@ continue by themselves when the `master` build turns green; “Resume queue” a
 affect this. A worker started meanwhile is told that another task fixes the base branch's failing
 tests.
 
-aiflow fixes `master` itself (`base_fix: auto` in `.aiflow/config.json`, the default):
+What aiflow does then is the `base_fix` setting in `.aiflow/config.json` (`ask` by default):
 
 1. It reruns the failed build jobs (`gh run rerun --failed`): a flaky test usually passes the second
-   time, and that costs no tokens. How many times: `base_fix_reruns` (1 by default; `0`: a task at
-   once).
-2. If the jobs fail again, it queues a `fix-base-<commit>` task: its text has the build address, the
-   failed part of the log and the tasks merged last. It has no plan; the worker starts at once.
-3. The red branch does not hold this task's review and merge. A manual pause and the usage limit stop
-   it too.
-4. After the fix is merged, the `master` build turns green, and the other PRs go to review. A new red
+   time, and that costs no tokens. How many times: `base_fix_reruns` (1 by default; `0`: no rerun).
+2. If the jobs fail again, it asks you in a loud notification. You answer with a button in the
+   notification or in the panel, or with a command:
+   - “Add a fix task” (`aiflow fix-base`): aiflow queues a `fix-base-<commit>` task. Its text has the
+     build address, the failed part of the log and the tasks merged last. It has no plan; the worker
+     starts at once. The red branch does not hold this task's review and merge. A manual pause and
+     the usage limit stop it too.
+   - “Continue review and merge” (`aiflow resume --red`): review and merge go on though the branch
+     is red. Use it when the PR of another task already has the fix, or when the build fails for a
+     reason outside the code. The decision is for this red commit: if the next commit turns red, the
+     pause returns.
+3. After the fix is merged, the `master` build turns green, and the other PRs go to review. A new red
    commit starts it all over.
+
+`base_fix: auto`: aiflow does not ask and queues the fix task itself after the rerun. If you cancel
+that task while the branch is still red, the two buttons and the two commands are there as well.
 
 Next to the queue the panel shows what is going on. While the rerun is running: “Review and merge
 wait: rerunning the master build”, the failed test (“failed test CycleTests.Two_concurrent_…
 (TimeoutException)”) and a link to the build. After that: “master is red”, which task is fixing it,
 and a link to the failed build. If the fix task needs you, it appears in “Waiting for you” like any
-other. `base_fix: off`: aiflow only waits, a human fixes it.
+other. `base_fix: off`: aiflow reruns nothing and asks nothing; the buttons and the commands work.
 
 Plan review. The code reviewer checks the code against the plan and does not argue with the plan's
 decisions, so a code review does not catch a mistake in the plan itself. Before you see the plan, the

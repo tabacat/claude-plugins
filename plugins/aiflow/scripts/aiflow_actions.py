@@ -257,6 +257,20 @@ class Actions:
         store.command({"cmd": "resume"})
         return self._done(store)
 
+    def accept_red(self, store, body, origin):
+        """Продолжить ревью и мерж при красной базовой ветке: её уже чинит другая задача."""
+        if "integration_red" not in (store.queue().get("pauses") or {}):
+            return 409, {"error": L("базовая ветка не держит ревью и мерж", "the base branch does not hold review and merge")}
+        store.command({"cmd": "accept_red"})
+        return self._done(store)
+
+    def fix_base(self, store, body, origin):
+        """Поставить задачу на починку красной базовой ветки (при base_fix "ask" очередь сама её не ставит)."""
+        if "integration_red" not in (store.queue().get("pauses") or {}):
+            return 409, {"error": L("базовая ветка не держит ревью и мерж", "the base branch does not hold review and merge")}
+        store.command({"cmd": "fix_base"})
+        return self._done(store)
+
     def retry(self, store, body, origin):
         tid = body.get("id")
         if not tid:
@@ -613,6 +627,9 @@ REGISTRY: dict[str, tuple] = {
     "tick": (Actions.tick, True, NONE),
     "pause": (Actions.pause, True, INIT),
     "resume": (Actions.resume, True, INIT),
+    # ответ на вопрос о красной базовой ветке; в протоколе v1 их нет: только панель этой машины
+    "accept_red": (Actions.accept_red, False, INIT),
+    "fix_base": (Actions.fix_base, False, INIT),
     "retry": (Actions.retry, True, INIT),
     "approve": (Actions.approve, True, INIT),
     "undo": (Actions.undo, True, INIT),

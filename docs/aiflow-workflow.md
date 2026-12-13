@@ -231,7 +231,7 @@ There is no `integration` branch: an approved PR with green CI goes straight int
 - **Branch protection (if available):** required PR and required CI checks, "Require branches to be up to date". Turn on required approval only with `review_identity: bot` — you cannot approve your own PR; do not turn on CODEOWNERS or "Require approval of the most recent push".
 - **Review queue:** up to `review_concurrency` PRs in review, shared files included; merge is always one at a time, only from a branch that is not behind `master`.
 - **A pause stops the merge too:** `aiflow review` checks the pause before the review and again before the merge.
-- **CI after merge** (`on: push: branches: [master]`, `watch_integration`): if `master` turns red, aiflow reviews and merges nothing until it is green (planning and implementation go on). With `base_fix: auto` it fixes `master` itself: it reruns the failed jobs (`base_fix_reruns`, 1), and if they fail again it queues a task `fix-base-<commit>` without a plan; the red branch does not hold that task. `base_fix: off` — aiflow only waits.
+- **CI after merge** (`on: push: branches: [master]`, `watch_integration`): if `master` turns red, aiflow reviews and merges nothing until it is green (planning and implementation go on). With `base_fix: ask` (the default) it reruns the failed jobs (`base_fix_reruns`, 1), and if they fail again it asks the user in a loud notification: add a task `fix-base-<commit>` without a plan (`aiflow fix-base`; the red branch does not hold that task) or continue review and merge on the red branch (`aiflow resume --red`; the decision is for this red commit). `base_fix: auto` — it queues the fix task itself and does not ask. `base_fix: off` — no rerun and no question; the two commands work.
 - **Squash merge:** each task is one commit; one `git revert` undoes it.
 
 Trade-off: changes reach `master` before your manual check. Your acceptance happens after the merge, and problems become new tasks or a revert. For a manual merge, turn off auto-merge in the repository settings: the PR stays approved and you merge it; after `merge_wait_minutes` the task goes to "needs human" and closes by itself when the PR is merged.
@@ -271,6 +271,7 @@ Trade-off: changes reach `master` before your manual check. Your acceptance happ
 | `aiflow model <id> [--planner M] [--worker M] [--planner-effort E] [--worker-effort E]` | Model and effort of a task; `default` — the project setting |
 | `aiflow cancel <id>… [--keep-pr]` | Cancel tasks at any stage: stop their sessions, close the PR (the branch stays) |
 | `aiflow pause [reason]` / `resume` | Pause the queue: no new sessions, running ones finish their turn |
+| `aiflow resume --red` / `fix-base` | Red base branch: continue review and merge on it / add a task that fixes it |
 | `aiflow up [--open] [--autostart]` | Start the service (all projects and the panel), add the current project |
 | `aiflow down` / `aiflow stop` | Stop the service and the panel; `aiflow up` continues |
 | `aiflow projects` / `forget [path]` | Service projects / remove a project |

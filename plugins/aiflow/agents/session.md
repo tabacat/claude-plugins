@@ -100,6 +100,11 @@ link), tell the user in the chat and ask for the design. Never publish, update o
 
 - Do not merge and do not approve: no `gh pr merge`, no `gh pr review`. Do not change PR labels.
 - Do not rewrite pushed history and do not force-push.
+- Do not start or rerun a build of the base branch or of another branch: no `gh run rerun` and no
+  `gh workflow run` for a run that is not of your PR branch. A rerun of an old build of the base
+  branch can fail on today's runner, and then the base branch is red and the whole queue waits. If
+  you think that the same job fails on the base branch too, read its last runs (`gh run list`,
+  `gh run view`) and say what you found in the report.
 - Do not change protected paths without permission. If the task needs one, report `blocked`
   with `protected path <glob>: <why>`; the user allows it in the panel.
 - Do not edit files in `.aiflow/`.

@@ -1281,7 +1281,9 @@ function staleToken() {
 
 // Действия, которые очередь применит на ближайшем проходе: до тех пор кнопки задачи
 // (или очереди проекта) заблокированы, чтобы не нажать дважды и не гадать, сработало ли.
-const QUEUED = new Set(["approve", "retry", "allow_paths", "cancel", "pause", "resume", "hold", "unhold"]);
+const QUEUED = new Set(["approve", "retry", "allow_paths", "cancel", "pause", "resume", "accept_red", "fix_base", "hold", "unhold"]);
+// действия над очередью проекта, а не над задачей: блокировка кнопок — одна на проект
+const QUEUE_ACTS = ["pause", "resume", "accept_red", "fix_base"];
 const BUSY_MS = 3 * 60 * 1000;
 // Блокировка переживает перезагрузку страницы и другие окна панели: хранится в localStorage.
 // Так было: после перезагрузки кнопки снова становились активными, пока очередь ещё выполняла нажатое.
@@ -1346,14 +1348,14 @@ function resumeToast(key) {
 
 async function act(action, key, id, value, later, sid) {
   const queued = QUEUED.has(action);
-  const bk = busyKey(key, ["pause", "resume"].includes(action) ? null : id);
+  const bk = busyKey(key, QUEUE_ACTS.includes(action) ? null : id);
   if (queued) {
-    busy.set(bk, { sig: sigOf(key, ["pause", "resume"].includes(action) ? null : id), until: Date.now() + BUSY_MS });
+    busy.set(bk, { sig: sigOf(key, QUEUE_ACTS.includes(action) ? null : id), until: Date.now() + BUSY_MS });
     if (last) render(last);
   }
   try {
     const d = await postAction({ action, project: key, id, value, later: later || undefined, sid: sid || undefined },
-      id || ["pause", "resume"].includes(action) ? bk : null);
+      id || QUEUE_ACTS.includes(action) ? bk : null);
     const focused = /уже открыт|already open/.test(d.where || "");  // вкладка уже была: её окно выведено вперёд
     if (action === "open_orchestrator") return toast(focused ? T("Чат с координатором уже открыт — вывел его на передний план", "The coordinator chat is already open — brought it to the front")
       : (d.started ? T("Запустил координатора и открыл чат", "Started the coordinator and opened the chat") : T("Открыл чат с координатором", "Opened the coordinator chat"))
@@ -1369,7 +1371,10 @@ async function act(action, key, id, value, later, sid) {
     if (action === "cancel" && d.warnings && d.warnings.length) { toast(T("Снята, но: ", "Cancelled, but: ") + d.warnings.join("; ")); setTimeout(load, 600); return; }
     toast(T({ add_files: "Файлы приложены — их пути получит сессия задачи", after: "Порядок задач изменён", amend: "Дополнение принято — его получит сессия задачи", allow_paths: "Пути разрешены, задача продолжит работу", cancel: "Задача снята", hold: "Задача на паузе", unhold: "Задача продолжает", approve: "План одобрен", retry: "Повтор поставлен", pause: "Очередь на паузе", forget: "Проект убран из службы" },
       { add_files: "Files attached — the task session will get their paths", after: "Task order changed", amend: "Amendment accepted — the task session will get it", allow_paths: "Paths allowed, the task continues", cancel: "Task cancelled", hold: "Task paused", unhold: "Task resumed", approve: "Plan approved", retry: "Retry queued", pause: "Queue paused", forget: "Project removed from the service" })[action]
-      || (action === "resume" ? resumeToast(key) : T("Готово", "Done")));
+      || (action === "resume" ? resumeToast(key)
+        : action === "accept_red" ? T("Ревью и мерж продолжают: покраснеет следующий коммит — пауза вернётся", "Review and merge continue: if the next commit turns red, the pause returns")
+        : action === "fix_base" ? T("Задача на починку будет поставлена на ближайшем проходе очереди", "The fix task is added on the next queue pass")
+        : T("Готово", "Done")));
     setTimeout(load, 600);
   } catch (e) {
     if (queued) { busy.delete(bk); if (last) render(last); }
@@ -2225,7 +2230,11 @@ function renderProject(p) {
   const give = SERVER ? `<button type="button" class="primary" data-newtask="${k}">${T("Дать задачу", "Give a task")}</button>`
     : `<button type="button" class="primary" data-act="open_orchestrator" data-project="${k}" title="${T("Открыть чат с координатором проекта: просто напишите там, что сделать", "Open the chat with the project coordinator: just write there what to do")}">${T("Дать задачу", "Give a task")}</button>`;
   const resumeLabel = T("Продолжить очередь", "Resume queue");
-  const qbtn = give + (stuck
+  // красная базовая ветка: решение за пользователем — поставить починку или продолжить ревью и мерж поверх неё
+  const red = !SERVER && hold && (hold.reasons || []).includes("integration_red");  // сервер этих действий не передаёт
+  const redBtns = !red ? "" : (hold.can_fix ? `<button type="button" data-act="fix_base" data-project="${k}"${dis(p.key, null)} title="${T("Поставить задачу, которая починит сборку ветки", "Add a task that fixes the branch build")} ${esc(p.base)}">${T("Поставить починку", "Add a fix task")}</button>` : "")
+    + `<button type="button" data-act="accept_red" data-project="${k}"${dis(p.key, null)} title="${T(`Ревью и мерж пойдут, хотя ветка ${esc(p.base)} красная: её уже чинит другая задача или сборка падает не из-за кода. Покраснеет следующий коммит — пауза вернётся`, `Review and merge go on though ${esc(p.base)} is red: another task already fixes it, or the build fails for a reason outside the code. If the next commit turns red, the pause returns`)}">${T("Продолжить ревью и мерж", "Continue review and merge")}</button>`;
+  const qbtn = give + redBtns + (stuck
     ? `<button type="button" disabled title="${esc(T("Кнопка эту паузу не снимает: ", "The button does not lift this pause: ") + keptHint)}">${resumeLabel}</button>`
     : `<button type="button" data-act="${pz ? "resume" : "pause"}" data-project="${k}"${dis(p.key, null)}>${pz ? resumeLabel : T("Пауза очереди", "Pause queue")}</button>`);
   const alerts = mon + (kept.length ? `<span class="alert warn">${WARN}${T("Очередь стоит", "The queue is stopped")}: ${esc(keptHint)}.${stuck ? T(" Кнопка «Продолжить очередь» эту паузу не снимает.", " The “Resume queue” button does not lift this pause.") : ""}</span>` : "")
@@ -3258,7 +3267,8 @@ function openFromLink() {
   const h = new URLSearchParams(location.hash.slice(1));
   const proj = h.get("project") || "";
   const open = h.get("open"), approve = h.get("approve"), retry = h.get("retry");
-  if (!open && !approve && !retry) return;
+  const redAct = h.get("fixbase") ? "fix_base" : h.get("acceptred") ? "accept_red" : "";  // ответ на вопрос о красной ветке
+  if (!open && !approve && !retry && !redAct) return;
   history.replaceState(null, "", location.pathname);
   showTab("tasks");  // кнопка уведомления — про задачу: её доска на вкладке задач
   if (open && SERVER) return;  // сервер сессий не открывает
@@ -3273,6 +3283,7 @@ function openFromLink() {
   }
   if (h.get("k") !== TOKEN) return toast(T("Кнопка уведомления устарела — действие не выполнено, сделайте его здесь",
     "The notification button is out of date — nothing was done; do it here"));
+  if (redAct) return act(redAct, proj);
   act(approve ? "approve" : "retry", proj, approve || retry, undefined, true);
 }
 load().then(openFromLink, openFromLink);

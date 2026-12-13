@@ -227,3 +227,8 @@ requires the amendment and blocks. This applies also to a task with several item
 - Do not add or remove PR labels (this includes `plan-approved`).
 - Do not merge or approve a PR.
 - Do not change a plan PR from draft to ready.
+- Do not start or rerun a build of the base branch or of another branch: no `gh run rerun` and no
+  `gh workflow run` for a run that is not of your PR branch. A rerun of an old build of the base
+  branch can fail on today's runner, and then the base branch is red and the whole queue waits. If
+  you think that the same job fails on the base branch too, read its last runs (`gh run list`,
+  `gh run view`) and say what you found in the report.

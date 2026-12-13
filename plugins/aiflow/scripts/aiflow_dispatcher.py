@@ -19,7 +19,7 @@ from aiflow_core import (
     DENIED_RE, LIMIT_LOG_TAIL, LIMIT_RE, MANUAL_PAUSES, MARKERS, PATH_ASK_RE, PAUSE_LIFTS, requested_paths, REVIEW_ACTIONS, STAGE_LABEL, STATION,
     TALK_KINDS, amendment_numbers, approve_plan, blocking_pauses, kept_pause_text, kept_pauses, plan_questions, queue_pauses,
     unplanned_amendments, active_amendments, amend_marker,
-    TERMINAL, TaskErrors, WHAT_TO_DO, WORKER_STAGES, after, age_minutes, base_ci_summary, ci_checks, ci_summary, context_choice, inbox_dirs, is_direct,
+    TERMINAL, TaskErrors, WHAT_TO_DO, WORKER_STAGES, after, age_minutes, base_ci_summary, base_fix_mode, ci_checks, ci_summary, context_choice, inbox_dirs, is_direct,
     holds_no_slot, is_human_comment, is_interactive, iso, now, owner_alive, parse_iso, pid_alive, planner_choice, read_json, run, short_reason,
     aiflow_home, step_finder, visited_stations, worker_choice, write_json,
 )
@@ -551,8 +551,8 @@ class Dispatcher:
             # иначе исполнитель, увидев упавшие тесты базовой ветки, чинит их у себя: вторая починка того же
             prompt += (f"\nThe CI of the base branch {self.cfg['base_branch']} is red now"
                        + (f" ({red['note']})" if str(red.get("note") or "").startswith("http") else "")
-                       + ". Another task corrects it: do not correct that failure in your PR. Tests that fail on "
-                         "the base branch for the same cause are not your regression.")
+                       + ". Its repair is a separate task or the user's decision: do not correct that failure in "
+                         "your PR. Tests that fail on the base branch for the same cause are not your regression.")
         name = f"{role}: {t['id']}"
         t["launching"] = {"role": role, "name": name, "at": iso()}
         self.store.save_task(t)
@@ -1044,6 +1044,10 @@ class Dispatcher:
                     self.emit(None, "pause_kept", L("«Продолжить очередь» эту паузу не снимает: ",
                                                     '"Resume queue" does not lift this pause: ') + kept_pause_text(kept))
                 self.unpause(MANUAL_PAUSES, L("очередь возобновлена", "queue resumed"))
+            elif kind == "accept_red":
+                self.accept_red()
+            elif kind == "fix_base":
+                self.want_base_fix()
             elif kind == "amend" and c.get("id") in by_id:
                 t = by_id[c["id"]]
                 if t.get("state") in TERMINAL:
@@ -1227,7 +1231,13 @@ class Dispatcher:
         if not r or r.get("status") != "completed":
             return
         if r.get("conclusion") in ("failure", "timed_out", "startup_failure"):
-            auto = str(self.cfg.get("base_fix") or "off").lower() != "off"
+            mode = base_fix_mode(self.cfg)
+            sha = str(r.get("headSha") or r.get("url") or "")
+            self.q["base_red"] = {"sha": sha, "url": r.get("url") or ""}
+            # адрес сборки — запасной ключ: решение могло быть принято, когда коммит ещё не был записан
+            if (self.q.get("base_red_ok") or {}).get("sha") in (sha, r.get("url") or sha):
+                return  # пользователь продолжил ревью и мерж поверх этой красной сборки (accept_red)
+            self.q.pop("base_red_ok", None)  # красный уже другой коммит: прежнее «продолжить» не про него
             # note — адрес красной сборки: панель ведёт на неё ссылкой
             self.pause("integration_red", None, L(f"ветка {self.cfg['base_branch']} покраснела после мержа: "
                                                   f"{r.get('url', '')}. Задачи планируются и пишутся как обычно; "
@@ -1235,15 +1245,61 @@ class Dispatcher:
                                                   f"the branch {self.cfg['base_branch']} turned red after a merge: "
                                                   f"{r.get('url', '')}. Tasks are planned and written as usual; "
                                                   f"{PAUSE_LIFTS['integration_red']}")
-                       + (L(". Чиню сам: перезапускаю упавшие задания, а если упадут снова — ставлю задачу на починку",
-                            ". I fix it myself: I rerun the failed jobs, and if they fail again, I add a task to fix it")
-                          if auto else ""), note=r.get("url") or "")
-            if auto:
+                       + {"auto": L(". Чиню сам: перезапускаю упавшие задания, а если упадут снова — ставлю задачу на починку",
+                                    ". I fix it myself: I rerun the failed jobs, and if they fail again, I add a task to fix it"),
+                          "ask": L(". Перезапускаю упавшие задания, а если упадут снова — спрошу вас, что делать",
+                                   ". I rerun the failed jobs, and if they fail again, I ask you what to do")}.get(mode, ""),
+                       note=r.get("url") or "")
+            if mode != "off" or (self.q.get("base_fix") or {}).get("wanted"):
                 self.fix_base(r)
         else:
-            self.q.pop("base_fix", None)
+            for key in ("base_fix", "base_red", "base_red_ok"):
+                self.q.pop(key, None)
             self.unpause("integration_red", L(f"ветка {self.cfg['base_branch']} снова зелёная: ревью и мерж продолжают",
                                               f"the branch {self.cfg['base_branch']} is green again: review and merge continue"))
+
+    def red_build(self) -> dict:
+        """Красная сборка базовой ветки, которая держит ревью и мерж: {sha, url}. Запись base_red появляется на
+        проверке сборки; до неё (очередь записана прежней версией) — из base_fix или из адреса в паузе."""
+        red = self.q.get("base_red") or {}
+        if red.get("sha"):
+            return red
+        fix = self.q.get("base_fix") or {}
+        note = str(((self.q.get("pauses") or {}).get("integration_red") or {}).get("note") or "")
+        return {"sha": fix.get("sha") or note, "url": fix.get("url") or (note if note.startswith("http") else "")}
+
+    def accept_red(self) -> None:
+        """Пользователь продолжил ревью и мерж при красной базовой ветке: её уже чинит другая задача, или сборка
+        падает не из-за кода. Решение — про этот коммит: покраснеет следующий — пауза вернётся."""
+        base = self.cfg["base_branch"]
+        if "integration_red" not in (self.q.get("pauses") or {}):
+            self.emit(None, "pause_kept", L(f"ветка {base} не держит ревью и мерж: продолжать нечего",
+                                            f"branch {base} does not hold review and merge: nothing to continue"))
+            return
+        self.q["base_red_ok"] = {"sha": self.red_build()["sha"], "at": iso()}
+        self.unpause("integration_red", L(f"ревью и мерж продолжены вручную, хотя ветка {base} красная. Покраснеет "
+                                          "следующий коммит — пауза вернётся",
+                                          f"review and merge continue by hand, though the branch {base} is red. If the "
+                                          "next commit turns red, the pause returns"))
+
+    def want_base_fix(self) -> None:
+        """Пользователь попросил задачу на починку красной базовой ветки. Её поставит ближайшая проверка сборки
+        (fix_base): ей нужна сама сборка, а здесь её нет."""
+        base, red = self.cfg["base_branch"], self.red_build()
+        if "integration_red" not in (self.q.get("pauses") or {}) or not red.get("sha"):
+            self.emit(None, "pause_kept", L(f"ветка {base} сейчас не держит ревью и мерж: чинить нечего",
+                                            f"branch {base} does not hold review and merge now: nothing to fix"))
+            return
+        fix = self.q.get("base_fix") or {}
+        if fix.get("sha") != red["sha"]:
+            fix = {"sha": red["sha"], "url": red.get("url") or "", "reruns": 0}
+        busy = next((t for t in self.tasks if t.get("base_fix") and t.get("state") not in TERMINAL), None)
+        if busy:
+            self.emit(None, "pause_kept", L(f"ветку {base} уже чинит задача {busy['id']}: вторую не ставлю",
+                                            f"the task {busy['id']} already fixes the branch {base}: no second task"))
+            return
+        fix["wanted"] = True
+        self.q["base_fix"] = fix
 
     def fix_base(self, r: dict) -> None:
         """Красная базовая ветка чинится без человека. Сначала перезапускаются упавшие задания сборки:
@@ -1255,8 +1311,10 @@ class Dispatcher:
             fix = {"sha": sha, "url": r.get("url") or "", "reruns": 0}  # покраснел другой коммит: всё заново
         self.q["base_fix"] = fix
         # задачу на починку сняли: вторую на ту же сборку не ставим, но сбой раннера перезапускать продолжаем
-        dropped = (self.by_id.get(fix.get("task")) or {}).get("state") == "cancelled" if fix.get("task") else False
-        if fix.get("task") and not dropped:
+        state = (self.by_id.get(fix.get("task")) or {}).get("state") if fix.get("task") else None
+        dropped = state == "cancelled"
+        wanted = bool(fix.get("wanted"))  # пользователь сам попросил задачу на починку (fix_base)
+        if fix.get("task") and not dropped and not (wanted and state in TERMINAL):
             return
         base, attempt = self.cfg["base_branch"], int(r.get("attempt") or 1)
         if fix.get("rerun_attempt") == attempt and age_minutes(fix.get("rerun_at")) < BASE_RERUN_WAIT:
@@ -1264,7 +1322,7 @@ class Dispatcher:
         if r.get("databaseId") and (fix.get("infra") or fix.get("infra_attempt") != attempt):
             # каждая попытка сборки — своя причина: раннер мог упасть на повторе, а мог вернуться и упасть уже код
             fix.update(infra=self.gh.infra_failure(r["databaseId"]) or "", infra_attempt=attempt)
-        if fix.get("infra"):
+        if fix.get("infra") and not wanted:
             # код ни при чём: задачу не ставим, а перезапускаем упавшие задания раз в BASE_INFRA_RERUN_WAIT минут —
             # пока раннер или сеть не вернутся. Перезапуск, который стоит в очереди GitHub, сюда не доходит:
             # check_integration смотрит только завершённые сборки
@@ -1281,24 +1339,44 @@ class Dispatcher:
                                                   f"every {BASE_INFRA_RERUN_WAIT} min until the build passes. If the "
                                                   f"runners are offline, bring them back. {fix['url']}"))
             return
-        if dropped:
+        if dropped and not wanted:
             return
         try:
             limit = int(self.cfg.get("base_fix_reruns") or 0)
         except (TypeError, ValueError):
             limit = 0
-        if fix["reruns"] < limit and r.get("databaseId") and fix.get("rerun_attempt") != attempt:
+        if not wanted and fix["reruns"] < limit and r.get("databaseId") and fix.get("rerun_attempt") != attempt:
             # что упало — до перезапуска: потом GitHub отдаёт лог новой, ещё идущей попытки
             failed = failed_tests(self.gh.failed_log(r["databaseId"]))
             if self.gh.rerun_failed(r["databaseId"]):
                 fix.update(reruns=fix["reruns"] + 1, rerun_at=iso(), rerun_attempt=attempt, failed=failed)
                 self.emit(None, "base_fix", L(f"ветка {base}: в сборке упал{'и' if failed[:1].isdigit() else ''} "
                                               f"{failed or 'задания'} — перезапустил упавшие задания {fix['url']}: случайный сбой "
-                                              "второй раз обычно проходит. Упадут снова — поставлю задачу на починку",
+                                              "второй раз обычно проходит. Упадут снова — "
+                                              + ("поставлю задачу на починку" if base_fix_mode(self.cfg) == "auto"
+                                                 else "спрошу вас, что делать"),
                                               f"branch {base}: the build failed" + (f" ({failed})" if failed else "")
                                               + f" — reran the failed jobs {fix['url']}: a random failure usually passes "
-                                              "the second time. If they fail again, I will add a task to fix it"))
+                                              "the second time. If they fail again, "
+                                              + ("I will add a task to fix it" if base_fix_mode(self.cfg) == "auto"
+                                                 else "I will ask you what to do")))
                 return
+        if base_fix_mode(self.cfg) == "ask" and not wanted:
+            # Задачу не ставим сами: ветку может уже чинить другая задача, а сборка — падать не из-за кода.
+            # Так было: исполнитель перезапустил вчерашнюю сборку базовой ветки, она упала из-за раннера, и
+            # очередь поставила вторую починку того, что он уже чинил в своём PR.
+            if not fix.get("asked"):
+                fix["asked"] = iso()
+                rerun = fix.get("reruns")
+                self.emit(None, "base_red", L(
+                    f"ветка {base} красная" + (" и после перезапуска сборки" if rerun else "") + ": ревью и мерж ждут. "
+                    "Решите в панели: поставить задачу на починку (aiflow fix-base) или продолжить ревью и мерж "
+                    f"(aiflow resume --red), если её уже чинит другая задача. Сборка: {fix['url']}",
+                    f"branch {base} is red" + (" after the build rerun too" if rerun else "") + ": review and merge wait. "
+                    "Decide in the panel: add a task to fix it (aiflow fix-base) or continue review and merge "
+                    f"(aiflow resume --red) if another task already fixes it. Build: {fix['url']}"))
+            return
+        fix.pop("wanted", None)
         fix["task"] = self.enqueue_base_fix(r, fix)
 
     def enqueue_base_fix(self, r: dict, fix: dict) -> str:
@@ -1315,8 +1393,12 @@ class Dispatcher:
                                           f"Build: {r.get('url', '')}"))
             return busy["id"]
         tid = "fix-base-" +(sha[:7].lower() if re.fullmatch(r"[0-9a-fA-F]{7,}", sha) else now().strftime("%m%d%H%M"))
-        if self.store.task(tid):
+        old = self.store.task(tid)
+        if old and old.get("state") not in TERMINAL:
             return tid  # задача для этого коммита уже есть (queue.json потерял запись о ней)
+        if old:  # прежнюю починку этого коммита сняли, а пользователь попросил новую: у неё свой номер
+            n = next(i for i in range(2, 100) if not self.store.task(f"{tid}-{i}"))
+            tid = f"{tid}-{n}"
         recent = sorted((t for t in self.by_id.values() if t.get("state") == "merged" and t.get("pr")),
                         key=lambda t: t.get("state_at") or "", reverse=True)[:3]
         log = self.gh.failed_log(r["databaseId"]) if r.get("databaseId") else ""

@@ -9,7 +9,8 @@ from pathlib import Path
 from aiflow_core import (
     DENIED_RE, GOAL_STATES, PAUSE_NAMES,
     FINISHED, HUMAN_CODES, HUMAN_CODE_WORDS, MODEL_FIELDS, PATH_ASK_RE, PAUSE_LIFTS, STAGE_LABEL, STATION, TALK_KINDS,
-    TERMINAL, active_amendments, amendment_numbers, blocking_pauses, kept_pauses, L, lang, queue_pauses, unplanned_amendments,
+    TERMINAL, active_amendments, amendment_numbers, base_fix_mode, blocking_pauses, kept_pauses, L, lang, queue_pauses,
+    unplanned_amendments,
     BUILD, age_minutes, ci_text, is_interactive, iso, now, owner_alive, parse_iso, read_json, short_reason, visited_stations,
     wanted_paths,
 )
@@ -274,9 +275,12 @@ def phase_progress(ph: dict) -> list[str]:
 def base_fix_note(q: dict, cfg: dict | None, by_id: dict[str, dict] | None) -> str:
     """Что aiflow делает с красной базовой веткой — или что сделать человеку, если сам он не чинит."""
     by_hand = L("почините ветку или перезапустите упавшую сборку", "fix the branch or rerun the failed build")
-    if str((cfg or {}).get("base_fix") or "off").lower() == "off":
-        return by_hand
+    mode = base_fix_mode(cfg)
     fix = q.get("base_fix") or {}
+    if mode == "off" and not fix.get("wanted") and not fix.get("task"):
+        return by_hand
+    decide = L("решите: поставить задачу на починку или продолжить ревью и мерж, если ветку уже чинит другая задача",
+               "decide: add a task to fix it, or continue review and merge if another task already fixes the branch")
     if fix.get("infra"):
         at = fmt_when(fix["rerun_at"]) if fix.get("rerun_at") else ""
         return L(f"{fix['infra']}; aiflow перезапускает упавшие задания сам" + (f" (последний раз в {at})" if at else "")
@@ -286,23 +290,33 @@ def base_fix_note(q: dict, cfg: dict | None, by_id: dict[str, dict] | None) -> s
     if fix.get("task"):
         state = ((by_id or {}).get(fix["task"]) or {}).get("state")
         if state in TERMINAL:
-            return L(f"задача {fix['task']} закончилась, а ветка всё ещё красная — {by_hand}",
-                     f"task {fix['task']} has ended, but the branch is still red — {by_hand}")
+            return L(f"задача {fix['task']} закончилась, а ветка всё ещё красная — {decide}",
+                     f"task {fix['task']} has ended, but the branch is still red — {decide}")
         if state == "needs_human":
             return L(f"чинит задача {fix['task']}, и ей нужны вы", f"task {fix['task']} is fixing it and needs you")
         return L(f"чинит задача {fix['task']}", f"task {fix['task']} is fixing it")
+    if fix.get("wanted"):
+        return L("задача на починку будет поставлена на ближайшем проходе очереди",
+                 "the task to fix it is added on the next queue pass")
+    if fix.get("asked"):
+        return L(f"сборка упала и после перезапуска — {decide}", f"the build failed after the rerun too — {decide}")
+    then = (L("поставит задачу на починку", "it queues a task to fix them") if mode == "auto"
+            else L("спросит вас, что делать", "it asks you what to do"))
     if fix.get("reruns"):
         failed = str(fix.get("failed") or "")
         at = fmt_when(fix["rerun_at"]) if fix.get("rerun_at") else ""
         if lang() == "en":
             what = f"{failed} failed, " if failed else ""
             return (f"{what}aiflow reran the failed build jobs{' at ' + at if at else ''} and waits for the result; "
-                    "if they fail again, it queues a task to fix them")
+                    f"if they fail again, {then}")
         what = f"упал{'и' if failed[:1].isdigit() else ''} {failed}, " if failed else ""
         return (f"{what}aiflow перезапустил упавшие задания сборки{' в ' + at if at else ''}"
-                " и ждёт их итога; упадут снова — поставит задачу на починку")
-    return L("aiflow чинит сам: перезапускает упавшие задания сборки, а если они падают снова — ставит задачу на починку",
-             "aiflow fixes it on its own: it reruns the failed build jobs, and if they fail again, it queues a task to fix them")
+                f" и ждёт их итога; упадут снова — {then}")
+    if mode == "auto":
+        return L("aiflow чинит сам: перезапускает упавшие задания сборки, а если они падают снова — ставит задачу на починку",
+                 "aiflow fixes it on its own: it reruns the failed build jobs, and if they fail again, it queues a task to fix them")
+    return L("aiflow перезапускает упавшие задания сборки, а если они падают снова — спросит вас, что делать",
+             "aiflow reruns the failed build jobs, and if they fail again, it asks you what to do")
 
 
 def paused_state(q: dict) -> dict | None:
@@ -332,8 +346,13 @@ def review_hold_state(q: dict, cfg: dict | None = None, by_id: dict[str, dict] |
                 "lifts": "; ".join(PAUSE_LIFTS.get(r, "") for r in reasons)}
     return {"reasons": reasons, "at": hold.get("at"),
             # перезапуск идёт: на GitHub сборка уже не красная, а идущая — панель так и пишет
-            "rerun": bool(fix.get("reruns") and not fix.get("task")
-                          and str((cfg or {}).get("base_fix") or "off").lower() != "off"),
+            "rerun": bool(fix.get("reruns") and not fix.get("task") and not fix.get("asked") and not fix.get("wanted")
+                          and base_fix_mode(cfg) != "off"),
+            # ask — очередь ждёт вашего решения; can_fix — задачу на починку можно поставить кнопкой: её ещё нет
+            # или прежняя закончилась, а ветка так и красная
+            "ask": bool(fix.get("asked") and not fix.get("task") and not fix.get("wanted")),
+            "can_fix": not fix.get("wanted") and (
+                not fix.get("task") or ((by_id or {}).get(fix["task"]) or {}).get("state") in TERMINAL),
             "lifts": PAUSE_LIFTS["integration_red"] + ": " + base_fix_note(q, cfg, by_id),
             "url": note if note.startswith("http") else ""}
 

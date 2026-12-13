@@ -98,6 +98,13 @@ def stale_settings(user: dict) -> dict[str, str]:
                                 'default before version 0.2.57). A model by task complexity: "worker_model": '
                                 '{"trivial": "haiku", "simple": "sonnet", "complex": "opus"} and "worker_effort": '
                                 '{"trivial": "high", "simple": "medium", "complex": "high"}')
+    if str(user.get("base_fix") or "").lower() == "auto":
+        out["base_fix"] = L('"base_fix": "auto" — умолчание прежних версий: когда базовая ветка красная и после '
+                            'перезапуска сборки, aiflow сам ставит задачу на починку. Теперь умолчание — "ask": aiflow '
+                            'спрашивает вас уведомлением, поставить такую задачу или продолжить ревью и мерж',
+                            '"base_fix": "auto" was the default of earlier versions: when the base branch is red after '
+                            'the build rerun too, aiflow adds a fix task itself. The default is now "ask": aiflow asks '
+                            'you in a notification whether to add that task or to continue review and merge')
     if "**/auth/**" in (user.get("protected_paths") or []):
         out["auth_path"] = L('"**/auth/**" в protected_paths — умолчание до версии 0.2.107: под него попадает и папка '
                              'экрана входа во фронтенде. Если защищать нужно серверный код, замените на его путь',

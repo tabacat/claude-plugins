@@ -253,6 +253,13 @@ PAUSE_NAMES = LDict({"integration_red": ("базовая ветка красна
                      "base_missing": ("нет базовой ветки", "no base branch")})
 
 
+def base_fix_mode(cfg: dict | None) -> str:
+    """Что делать с красной базовой веткой: ask (перезапустить сборку, потом спросить), auto (перезапустить,
+    потом поставить задачу самому) или off (только пауза). Незнакомое значение — ask: спросить безопаснее."""
+    v = str((cfg or {}).get("base_fix") or "off").lower()
+    return v if v in ("auto", "off") else "ask"
+
+
 def queue_pauses(pauses: dict | None) -> list[str]:
     """Причины, по которым очередь стоит целиком: новые сессии не запускаются."""
     return sorted(r for r in pauses or {} if r not in REVIEW_PAUSES)
@@ -850,9 +857,12 @@ DEFAULT_CONFIG = {
     "ci_timeout_minutes": 45,
     "rate_limit_pause_minutes": 30,
     "watch_integration": True,
-    # Базовая ветка покраснела после мержа. auto — aiflow чинит её сам: перезапускает упавшие задания сборки, а
-    # если они падают снова, ставит задачу на починку; эта задача идёт несмотря на паузу. off — только пауза.
-    "base_fix": "auto",
+    # Базовая ветка покраснела. ask — aiflow перезапускает упавшие задания сборки, а если они падают снова,
+    # спрашивает вас громким уведомлением: поставить задачу на починку или продолжить ревью и мерж (кнопки в
+    # панели, aiflow fix-base и aiflow resume --red). auto — задачу на починку ставит сам, не спрашивая; она
+    # идёт несмотря на паузу. off — только пауза. Так было: значение по умолчанию — auto, и задача на починку
+    # появлялась, когда ветку уже чинила другая задача или когда сборка упала не из-за кода.
+    "base_fix": "ask",
     "base_fix_reruns": 1,  # сколько раз перезапустить упавшие задания, прежде чем ставить задачу; 0 — сразу задача
     # Команды, которые готовят новую рабочую копию задачи (.claude/worktrees/<id>): восстановить пакеты, поставить
     # зависимости. Выполняются по очереди в её папке один раз, в фоне, сразу после запуска первой сессии задачи.
@@ -878,12 +888,12 @@ DEFAULT_CONFIG = {
 
 
 # события, которые ждут пользователя: системные уведомления и строки монитора при notify: important
-NOTIFY_KINDS = {"goal_done", "answered", "plan_ready", "plan_updated", "needs_input", "needs_human", "merged", "done", "amend_lost", "paused", "unpaused", "error", "batch_done", "cancelled", "plan_questions", "after_merge_failed"}
+NOTIFY_KINDS = {"goal_done", "answered", "plan_ready", "plan_updated", "needs_input", "needs_human", "merged", "done", "amend_lost", "paused", "unpaused", "error", "batch_done", "cancelled", "plan_questions", "after_merge_failed", "base_red"}
 # Снятие задачи при notify: important будит оркестратора (чтобы закрыть его вопрос по ней), но без системного уведомления.
 NO_TOAST_KINDS = {"cancelled"}
 # Уведомление со звуком — только когда от вас ждут решения или ответа: одобрить план, ответить на вопрос,
 # зайти в сессию, выкатить смерженное вручную. Остальные (смержено, выполнено, пауза, сбой) приходят беззвучно.
-LOUD_KINDS = {"plan_ready", "plan_updated", "plan_questions", "needs_input", "needs_human", "after_merge_failed"}
+LOUD_KINDS = {"plan_ready", "plan_updated", "plan_questions", "needs_input", "needs_human", "after_merge_failed", "base_red"}
 # Уведомления, которые не убираются, когда задачей занялись в панели: сбой команд после мержа к самой задаче
 # уже не относится. Так было: сбой выкатки после мержа приходил беззвучным уведомлением с меткой задачи,
 # и его не замечали — смерженное после нескольких мержей подряд так и не поставилось на машину.

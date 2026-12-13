@@ -781,6 +781,17 @@ def cmd_pause(args, root: Path) -> int:
 def cmd_resume(args, root: Path) -> int:
     store = Store(root)
     pauses = store.queue().get("pauses")
+    if getattr(args, "red", False):
+        # красная базовая ветка: ревью и мерж продолжают по решению пользователя — её уже чинит другая задача
+        # или сборка падает не из-за кода
+        if "integration_red" not in (pauses or {}):
+            print(L("Базовая ветка не держит ревью и мерж: продолжать нечего.",
+                    "The base branch does not hold review and merge: nothing to continue."))
+            return 0
+        queue_or_apply(store, {"cmd": "accept_red"})
+        print(L("Ревью и мерж продолжают, хотя базовая ветка красная. Покраснеет следующий коммит — пауза вернётся.",
+                "Review and merge continue though the base branch is red. If the next commit turns red, the pause returns."))
+        return 0
     kept = [r for r in kept_pauses(pauses) if r in queue_pauses(pauses)]
     held = [r for r in pauses or {} if r in REVIEW_PAUSES]
     queue_or_apply(store, {"cmd": "resume"})
@@ -789,7 +800,23 @@ def cmd_resume(args, root: Path) -> int:
                 "The queue is still paused, this command does not lift it: ") + kept_pause_text(kept) + ".")
     else:
         print(L("Очередь возобновлена.", "The queue continues.")
-              + (L(" Ревью и мерж ждут: ", " The review and the merge wait: ") + kept_pause_text(held) + "." if held else ""))
+              + (L(" Ревью и мерж ждут: ", " The review and the merge wait: ") + kept_pause_text(held) + "." if held else "")
+              + (L(" Продолжить их при красной ветке: aiflow resume --red; поставить задачу на починку: aiflow fix-base.",
+                   " To continue them with the red branch: aiflow resume --red; to add a task that fixes it: aiflow fix-base.")
+                 if "integration_red" in held else ""))
+    return 0
+
+
+def cmd_fix_base(args, root: Path) -> int:
+    """Поставить задачу на починку красной базовой ветки: при base_fix "ask" очередь сама её не ставит."""
+    store = Store(root)
+    if "integration_red" not in (store.queue().get("pauses") or {}):
+        print(L("Базовая ветка не держит ревью и мерж: чинить нечего.",
+                "The base branch does not hold review and merge: nothing to fix."))
+        return 0
+    queue_or_apply(store, {"cmd": "fix_base"})
+    print(L("Задача на починку базовой ветки будет поставлена на ближайшем проходе очереди.",
+            "The task that fixes the base branch is added on the next queue pass."))
     return 0
 
 
@@ -1377,12 +1404,23 @@ def toast_actions(panel: dict | None, ev: dict | None) -> list[tuple[str, str]]:
     открыть PR. Действие выполняет страница панели по адресу с #…; одобрение и повтор несут токен панели:
     без него посторонняя страница могла бы одобрить план, просто открыв такой адрес."""
     base = toast_link(panel)
-    if not base or not ev or not ev.get("task"):
+    if not base or not ev:
         return []
     from urllib.parse import quote
-    tid, kind = str(ev["task"]), ev.get("kind")
+    kind = ev.get("kind")
     project = quote(str(panel.get("project") or ""), safe="")
     key = f"&k={quote(str(panel.get('token') or ''), safe='')}"
+    if kind == "base_red" and panel.get("token"):
+        # вопрос про красную базовую ветку — про проект, а не про задачу: в адресе вместо задачи стоит проект
+        def ask(action: str) -> str:
+            if panel.get("app_links"):
+                return f"{APP_SCHEME}://{action}?project={project}{key}"
+            return f"{base}#{action}=1&project={project}{key}"
+        return [(L("Поставить починку", "Add a fix task"), ask("fixbase")),
+                (L("Продолжить ревью", "Continue review"), ask("acceptred"))]
+    if not ev.get("task"):
+        return []
+    tid = str(ev["task"])
 
     def link(action: str, signed: bool) -> str:
         if panel.get("app_links"):  # действие выполнит служба (aiflow url): ни браузер, ни страница не нужны
@@ -2167,7 +2205,10 @@ def main(argv: list[str] | None = None) -> int:
     fg.add_argument("path", nargs="?")
     p = sub.add_parser("pause")
     p.add_argument("reason", nargs="?")
-    sub.add_parser("resume")
+    rs = sub.add_parser("resume")
+    rs.add_argument("--red", action="store_true",
+                    help=L("продолжить ревью и мерж при красной базовой ветке", "continue review and merge though the base branch is red"))
+    sub.add_parser("fix-base", help=L("поставить задачу на починку красной базовой ветки", "add a task that fixes the red base branch"))
     hd = sub.add_parser("hold", help=L("поставить задачу на паузу", "pause one task"))
     hd.add_argument("id")
     hd.add_argument("--reason")
@@ -2270,7 +2311,7 @@ def main(argv: list[str] | None = None) -> int:
             raise AiflowError(L("запустите aiflow внутри git-репозитория", "run aiflow inside a git repository"))
         handlers = {
             "init": cmd_init, "enqueue": cmd_enqueue, "report": cmd_report, "status": cmd_status, "stats": cmd_stats,
-            "tick": cmd_tick, "run": cmd_run, "pause": cmd_pause, "resume": cmd_resume, "hold": cmd_hold, "unhold": cmd_hold,
+            "tick": cmd_tick, "run": cmd_run, "pause": cmd_pause, "resume": cmd_resume, "fix-base": cmd_fix_base, "hold": cmd_hold, "unhold": cmd_hold,
             "retry": cmd_retry, "cancel": cmd_cancel, "allow-path": cmd_allow_path, "after": cmd_after, "model": cmd_model, "approve": cmd_approve, "amend": cmd_amend, "reply": cmd_reply, "review": cmd_review, "review-plan": cmd_review_plan, "setup-worktree": cmd_setup_worktree, "after-merge": cmd_after_merge, "attach": cmd_attach, "drop-worktree": cmd_drop_worktree, "serve": aiflow_serve.cmd_serve,
             "ui": cmd_ui, "chat": cmd_chat, "stop": cmd_stop,
         }

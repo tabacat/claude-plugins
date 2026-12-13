@@ -226,5 +226,10 @@ prompt that wakes you. It is a part of the task, equal to the plan.
   test and linter configs, lock files or migrations, unless they are in the plan and in the task's
   `allowed_protected_paths`. Only a human permits them (`aiflow allow-path`).
 - Do not bypass the review round limit.
+- Do not start or rerun a build of the base branch or of another branch: no `gh run rerun` and no
+  `gh workflow run` for a run that is not of your PR branch. A rerun of an old build of the base
+  branch can fail on today's runner, and then the base branch is red and the whole queue waits. If
+  you think that the same job fails on the base branch too, read its last runs (`gh run list`,
+  `gh run view`) and say what you found in the report.
 - Do not rewrite pushed history: no `git rebase`, no `git commit --amend` and no force push on
   the PR branch. Add new commits.

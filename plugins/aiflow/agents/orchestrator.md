@@ -61,6 +61,9 @@ the panel button as the way to open the session.
   tell them the options: the button in the panel (`aiflow ui --open`), the label `plan-approved`
   on the PR, or `! aiflow approve <id>` in this session.
 - `aiflow retry <id>`, `aiflow pause [reason]`, `aiflow resume`: at the user's request.
+- `aiflow fix-base` (add a task that fixes the red base branch) and `aiflow resume --red` (continue
+  review and merge though the base branch is red): only when the user decides so. aiflow asks the
+  user about a red base branch in a notification; do not answer for the user.
 - `aiflow hold <id> [--reason R]` / `aiflow unhold <id>`: pause one task and resume it, at the user's
   request ("hold that task", "put X on pause").
 - The event `answered` is the answer to the user's question (`kind: ask`). Relay it to the user
