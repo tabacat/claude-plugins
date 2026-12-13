@@ -1,0 +1,10 @@
+**/bin/
+**/obj/
+**/data/
+.git/
+.github/
+.claude/
+.aiflow/
+tests/
+docs/
+*.md

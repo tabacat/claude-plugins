@@ -1,0 +1,61 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "state request",
+  "description": "PUT /node/v1/state with 'Authorization: Bearer'. The node's snapshot of its projects; the body may be gzip ('Content-Encoding: gzip'), at most 10 MB after decompression. 204 on success. A snapshot whose seq is not greater than the last accepted one is ignored. Sent after a queue pass when the snapshot changed and at least every heartbeat (60 s by default).",
+  "type": "object",
+  "properties": {
+    "plugin_version": {
+      "type": "string",
+      "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$"
+    },
+    "lang": {
+      "type": "string",
+      "enum": ["ru", "en"],
+      "description": "Interface language of the node: the language of event texts."
+    },
+    "now": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "Z$",
+      "description": "Node clock, ISO 8601 UTC."
+    },
+    "seq": {
+      "type": "integer",
+      "description": "Strictly increasing, also across node restarts: max(last seq + 1, unix time in ms)."
+    },
+    "projects": {
+      "type": "array",
+      "description": "Projects without \"remote\": false in their .aiflow/config.json.",
+      "items": {
+        "type": "object",
+        "description": "The project object of the local panel's /api/state (tasks, events, paused, base, concurrency, …), sanitized: no root, env, test_command, worktree_setup, panel_token or token keys at any depth; the project folder is '<project>' and the user home is '~' in strings. Its other fields follow the panel and are not fixed by v1.",
+        "properties": {
+          "key": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{10}$",
+            "description": "Local project key: stable for the same folder on this node."
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "tasks": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "events": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          }
+        },
+        "required": ["key", "name", "tasks", "events"]
+      }
+    }
+  },
+  "required": ["plugin_version", "lang", "now", "seq", "projects"],
+  "additionalProperties": false
+}

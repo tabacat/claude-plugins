@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <PropertyGroup>
+    <InvariantGlobalization>true</InvariantGlobalization>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.Authentication.OpenIdConnect" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Design">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers</IncludeAssets>
+    </PackageReference>
+    <PackageReference Include="Microsoft.Extensions.Diagnostics.HealthChecks.EntityFrameworkCore" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- The panel of the plugin tag; vendored by scripts/fetch-plugin.sh, never edited by hand. -->
+    <EmbeddedResource Include="..\..\vendor\aiflow-plugin\ui.html" LogicalName="panel/ui.html" />
+    <EmbeddedResource Include="..\..\vendor\aiflow-plugin\web\*" WithCulture="false" LogicalName="panel/web/%(Filename)%(Extension)" />
+    <EmbeddedResource Include="..\..\vendor\aiflow-plugin\web\fonts\*" WithCulture="false" LogicalName="panel/web/fonts/%(Filename)%(Extension)" />
+  </ItemGroup>
+</Project>

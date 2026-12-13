@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "token request",
+  "description": "POST /node/v1/token. The signature covers the signing string with purpose 'token'.",
+  "type": "object",
+  "properties": {
+    "node_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]{43}$"
+    },
+    "challenge": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]{43}$"
+    },
+    "signature": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]{11,96}$",
+      "description": "base64url without '=' of the DER SEQUENCE{r,s}."
+    }
+  },
+  "required": ["node_id", "challenge", "signature"],
+  "additionalProperties": false
+}

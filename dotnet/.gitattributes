@@ -1,0 +1,4 @@
+# Fixtures and vendored files are compared byte for byte: never convert line endings.
+tests/**/Fixtures/** -text
+vendor/** -text
+*.sh text eol=lf

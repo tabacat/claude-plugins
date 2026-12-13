@@ -1,0 +1,29 @@
+services:
+  aiflow-server:
+    build: .
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${AIFLOW_PORT:-8080}:8080"
+    environment:
+      # Public origin behind the reverse proxy (no path, no trailing slash).
+      Aiflow__PublicOrigin: "https://aiflow.example.com"
+      # IPs or CIDRs of the reverse proxy; only these may set X-Forwarded-* headers.
+      Aiflow__KnownProxies: "172.16.0.0/12"
+      # OIDC (Authelia). Authority, ClientId and ClientSecretFile are required: the app does not start without them.
+      Oidc__Authority: "https://auth.example.com"
+      Oidc__ClientId: "aiflow"
+      Oidc__ClientSecretFile: "/run/secrets/oidc_client_secret"
+      # Oidc__AllowedGroups: "aiflow"
+      # Oidc__GroupsClaim: "groups"
+    secrets:
+      - oidc_client_secret
+    volumes:
+      - aiflow-data:/data
+
+secrets:
+  # A file with the client secret only; it must be readable by UID 1654 (the user in the image). Do not commit it.
+  oidc_client_secret:
+    file: ./oidc_client_secret.txt
+
+volumes:
+  aiflow-data:

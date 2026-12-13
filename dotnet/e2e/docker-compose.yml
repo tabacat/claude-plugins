@@ -1,0 +1,93 @@
+# End-to-end test: the server behind nginx with TLS, and a real aiflow node from the pinned plugin tag.
+# Run it through e2e/run.py (it sets PLUGIN_COMMIT from vendor/aiflow-plugin/VERSION and cleans up).
+name: aiflow-e2e
+
+networks:
+  e2e:
+    ipam:
+      config:
+        # A known subnet: Aiflow__KnownProxies names it, and the driver tells node requests apart in the nginx log.
+        # run.py picks a /24 that no Docker network on the host uses (a shared runner has other networks).
+        - subnet: ${E2E_SUBNET:?run the test through e2e/run.py}
+
+volumes:
+  certs:
+  server-data:
+
+services:
+  # One shot: a CA and a server certificate for aiflow.test and localhost.
+  certs:
+    image: ${E2E_NODE_IMAGE:?run the test through e2e/run.py}
+    pull_policy: never
+    entrypoint: ["sh", "/e2e/make-certs.sh"]
+    environment:
+      E2E_PROXY_IP: ${E2E_PROXY_IP:?run the test through e2e/run.py}
+    volumes:
+      - certs:/certs
+      - ./make-certs.sh:/e2e/make-certs.sh:ro
+    networks: [e2e]
+
+  server:
+    build:
+      context: ..
+      dockerfile: Dockerfile
+    environment:
+      ASPNETCORE_ENVIRONMENT: E2E
+      Aiflow__TestAuth: "true"
+      Aiflow__PublicOrigin: "https://aiflow.test"
+      Aiflow__KnownProxies: "${E2E_SUBNET}"
+    volumes:
+      - server-data:/data
+    networks:
+      e2e:
+        # Fixed, so that nginx reaches the server again after `docker compose stop/start server`.
+        ipv4_address: ${E2E_SERVER_IP:?run the test through e2e/run.py}
+
+  proxy:
+    image: nginx:1.27-alpine
+    depends_on:
+      certs:
+        condition: service_completed_successfully
+      server:
+        condition: service_started
+    volumes:
+      - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
+      - certs:/certs:ro
+    ports:
+      - "127.0.0.1:${E2E_PORT:-8443}:443"
+    networks:
+      e2e:
+        aliases: [aiflow.test]
+        # Fixed: a runner that is itself a container of this Docker daemon joins the network and calls this address
+        # (the published port is on the daemon's host, not in the runner's network).
+        ipv4_address: ${E2E_PROXY_IP:?run the test through e2e/run.py}
+
+  node:
+    build:
+      context: ./node
+      args:
+        PLUGIN_COMMIT: ${PLUGIN_COMMIT:?set PLUGIN_COMMIT to the commit in vendor/aiflow-plugin/VERSION}
+    # Tagged by the plugin commit: parallel runs on one host share it and never overwrite each other's image.
+    image: ${E2E_NODE_IMAGE:?run the test through e2e/run.py}
+    depends_on:
+      certs:
+        condition: service_completed_successfully
+      proxy:
+        condition: service_started
+    environment:
+      SSL_CERT_FILE: /certs/ca.crt
+      # A runner can give every container its proxy (docker config `proxies`). The proxy stays; only aiflow.test, which
+      # exists only in this network, goes past it. run.py adds the runner's own NO_PROXY list to the value.
+      NO_PROXY: ${E2E_NO_PROXY:?run the test through e2e/run.py}
+      no_proxy: ${E2E_NO_PROXY:?run the test through e2e/run.py}
+      AIFLOW_LANG: en
+      # Short intervals (plugin README, "A node of aiflow-server").
+      AIFLOW_NODE_HEARTBEAT: "5"
+      AIFLOW_NODE_PENDING_RETRY: "2"
+      AIFLOW_NODE_WAIT: "5"
+      AIFLOW_NODE_RETRY: "1"
+    volumes:
+      - certs:/certs:ro
+    networks:
+      e2e:
+        ipv4_address: ${E2E_NODE_IP:?run the test through e2e/run.py}

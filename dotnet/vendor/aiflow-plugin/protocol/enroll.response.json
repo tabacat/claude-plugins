@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "enroll response",
+  "description": "202 for POST /node/v1/enroll. Also returned when the node is already pending.",
+  "type": "object",
+  "properties": {
+    "node_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]{43}$"
+    },
+    "status": {
+      "const": "pending"
+    }
+  },
+  "required": ["node_id", "status"],
+  "additionalProperties": false
+}

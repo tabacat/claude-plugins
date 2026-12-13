@@ -1,0 +1,20 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "token response",
+  "description": "200 for POST /node/v1/token. The token lives one hour; send it as 'Authorization: Bearer <token>'.",
+  "type": "object",
+  "properties": {
+    "token": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]{43}$"
+    },
+    "expires_at": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "Z$",
+      "description": "ISO 8601 UTC."
+    }
+  },
+  "required": ["token", "expires_at"],
+  "additionalProperties": false
+}

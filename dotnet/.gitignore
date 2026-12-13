@@ -1,0 +1,11 @@
+.aiflow/
+.claude/worktrees/
+
+# .NET
+bin/
+obj/
+*.user
+*.suo
+.vs/
+TestResults/
+*.trx

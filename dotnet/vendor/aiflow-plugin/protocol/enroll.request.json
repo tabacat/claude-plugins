@@ -1,0 +1,35 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "enroll request",
+  "description": "POST /node/v1/enroll. Registers a node public key; the signature covers the signing string with purpose 'enroll'.",
+  "type": "object",
+  "properties": {
+    "public_key": {
+      "type": "string",
+      "pattern": "^-----BEGIN PUBLIC KEY-----\\n[A-Za-z0-9+/=\\n]+-----END PUBLIC KEY-----\\n?$",
+      "description": "ECDSA P-256 public key, SPKI PEM."
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "description": "Human-readable node name."
+    },
+    "plugin_version": {
+      "type": "string",
+      "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$",
+      "description": "MAJOR.MINOR.PATCH of the aiflow plugin."
+    },
+    "challenge": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]{43}$"
+    },
+    "signature": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]{11,96}$",
+      "description": "base64url without '=' of the DER SEQUENCE{r,s}."
+    }
+  },
+  "required": ["public_key", "name", "plugin_version", "challenge", "signature"],
+  "additionalProperties": false
+}
