@@ -354,7 +354,7 @@ button.tid:hover { background: transparent; text-decoration: underline; text-und
 button.brick { cursor: pointer; align-items: stretch; }
 button.brick:hover { filter: brightness(.96); }
 .brick.fold { min-width: 130px; margin: 8px 10px 0 0; box-shadow: 4px -4px 0 -1px var(--stack-1), 8px -8px 0 -2px var(--stack-2); }
-.brick.refold { min-width: 0; padding: 0 8px; justify-content: center; align-items: center; background: transparent; color: var(--muted); }
+.brick.refold { min-width: 0; margin-top: 8px; /* как у .fold: строка не меняет высоту при сворачивании */ padding: 0 8px; justify-content: center; align-items: center; background: transparent; color: var(--muted); }
 .brick.refold svg { width: 12px; height: 12px; transform: rotate(180deg); }
 .brick.wide { flex: 1 1 380px; min-width: 0; }
 .brick.run { background: var(--run); color: var(--on-run); }
