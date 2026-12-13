@@ -462,7 +462,12 @@ def amend_marker(n: int) -> str:
 
 def amend_marker_n(body: str) -> int | None:
     m = re.search(r"<!-- aiflow:amend n=(\d+) -->", body or "")
-    return int(m.group(1)) if m else None
+    if m:
+        return int(m.group(1))
+    if AMEND_MARKER in (body or ""):  # комментарий старого формата: номер только в заголовке
+        m = re.search(r"\*\*(?:Addition to the task, #|Дополнение к задаче №)(\d+)\*\*", body)
+        return int(m.group(1)) if m else None
+    return None
 
 
 def unplanned_amendments(t: dict) -> list[dict]:

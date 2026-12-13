@@ -95,11 +95,14 @@ class MovedIsIgnored(ProjectCase):
         plain_moved = f"{review.HUMAN_MARKER}\nindicator\nmore"
         plain_other = f"{review.HUMAN_MARKER}\nplease rename it"
         comments = [{"body": b, "createdAt": at, "author": {"login": "u"}} for b in (numbered, active, plain_moved, plain_other)]
+        for head in ("**Addition to the task, #1**", "**Дополнение к задаче №1**"):  # формат до номера в маркере
+            old = f"{review.HUMAN_MARKER}\n{aiflow.AMEND_MARKER}\n{head}\n\nindicator\nmore\n"
+            comments.append({"body": old, "createdAt": at, "author": {"login": "u"}})
         got = review.human_comments(comments, [], None, task)
         self.assertEqual(len(got), 2)
         self.assertTrue(got[0]["text"].endswith("keep it"))
         self.assertTrue(got[1]["text"].endswith("rename it"))
-        self.assertEqual(len(review.human_comments(comments, [], None)), 4)
+        self.assertEqual(len(review.human_comments(comments, [], None)), 6)
 
 
 class PanelCount(ProjectCase):
