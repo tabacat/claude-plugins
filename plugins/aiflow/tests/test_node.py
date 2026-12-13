@@ -153,6 +153,53 @@ class JoinTests(NodeCase):
         self.assertIsNone(aiflow_node.load_node())
         self.assertEqual(aiflow_node.status()["status"], "not_joined")
 
+    def test_enroll_returns_the_result_without_printing(self):
+        stub = self.stub()
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            r = aiflow_node.enroll(stub.origin, "box")
+        self.assertEqual(out.getvalue(), "")
+        self.assertEqual((r["code"], r["status"], r["origin"]), (0, "pending", stub.origin))
+        self.assertEqual(r["fingerprint"], aiflow_node.fingerprint(r["node_id"]))
+        stub.nodes[r["node_id"]]["status"] = "revoked"
+        self.assertEqual(aiflow_node.enroll(stub.origin)["code"], 3)
+        with self.assertRaises(aiflow.AiflowError):
+            aiflow_node.enroll("not an address")
+
+    def actions(self) -> aiflow_actions.Actions:
+        return aiflow_actions.Actions(self.stores, threading.Event())
+
+    def test_panel_joins_and_leaves_and_a_remote_cannot(self):
+        stub = self.stub()
+        act = self.actions()
+        code, data = act.run({"action": "node_join", "value": stub.origin, "name": "box"})
+        self.assertEqual(code, 200, data)
+        self.assertEqual((data["status"], data["origin"]), ("pending", stub.origin))
+        self.assertEqual(aiflow_node.load_node()["origin"], stub.origin)
+        code, data = act.run({"action": "node_join", "value": "https://127.0.0.1:1"})
+        self.assertEqual(code, 400)
+        self.assertIn("127.0.0.1", data["error"])
+        for action in ("node_join", "node_leave"):
+            code, data = act.run({"action": action, "value": stub.origin, "project": self.key}, origin="alice")
+            self.assertEqual((code, data["error"]), (403, "local_only"))
+        self.assertIsNotNone(aiflow_node.load_node())
+        code, data = act.run({"action": "node_leave"})
+        self.assertEqual((code, data), (200, {"ok": True}))
+        self.assertIsNone(aiflow_node.load_node())
+
+    def test_settings_carry_the_node_only_for_the_local_panel(self):
+        stub = self.stub()
+        act = self.actions()
+        act.run({"action": "node_join", "value": stub.origin})
+        model_list = mock.Mock(get=lambda refresh=False: ([], None))
+        with mock.patch.object(aiflow_actions.Actions, "model_list", return_value=model_list):
+            code, local = act.run({"action": "get_settings", "project": self.key})
+            code2, remote = act.run({"action": "get_settings", "project": self.key}, origin="alice")
+        self.assertEqual((code, code2), (200, 200))
+        self.assertEqual((local["node"]["origin"], local["node"]["status"]), (stub.origin, "pending"))
+        self.assertRegex(local["node"]["fingerprint"], r"^(\S{4} ){4}\S{4}$")
+        self.assertNotIn("node", remote)
+        self.assertEqual(aiflow_node.panel_info()["fingerprint"], local["node"]["fingerprint"])
+
     def test_running_client_picks_up_join(self):
         stub = self.stub(enroll_status="approved")
         self.client()

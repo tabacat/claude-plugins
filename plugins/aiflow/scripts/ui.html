@@ -139,7 +139,7 @@ header.top { position: sticky; top: 0; z-index: 30; background: var(--surface); 
 .top-in { max-width: 1760px; margin: 0 auto; min-height: 64px; display: flex; align-items: center; gap: 8px 24px; flex-wrap: wrap; padding: 8px 0; }
 .brand h1 { font-size: 22px; font-weight: 700; margin: 0; line-height: 1.2; }
 .brand .sub { font-size: 12.5px; color: var(--muted); }
-.brand .sub.off, .offline { color: var(--w-fail); }
+.brand .sub.off, .offline, .brand .sub.err { color: var(--w-fail); }
 .tabs { display: flex; gap: 4px; flex-wrap: wrap; }
 .tabs button { border: 0; background: transparent; color: var(--ink-2); font-size: 14px; padding: 6px 12px; min-height: 32px; border-radius: 6px; }
 .tabs button:hover { background: var(--surface-2); }
@@ -520,7 +520,7 @@ button.bh.go:hover .bn { text-decoration: underline; text-underline-offset: 3px;
 .setting input:focus-visible { outline: 2px solid var(--move); outline-offset: 1px; border-color: var(--move); }
 .setting .hint { color: var(--muted); font-size: 13.5px; margin-top: 6px; }
 .setting .hint code { color: var(--ink); }
-.setting .hint.err { color: var(--fail); }
+.setting .hint.err, .setting #nodeinfo.err { color: var(--fail); }
 
 .foot { margin: 0; max-width: 860px; }
 .foot code { color: var(--ink); }
@@ -578,6 +578,7 @@ button.bh.go:hover .bn { text-decoration: underline; text-underline-offset: 3px;
 <header class="top"><div class="top-in">
   <div class="brand">
     <h1 id="title">aiflow</h1>
+    <div class="sub" id="nodeaddr" hidden></div>
     <div class="sub" id="sub" role="status" data-en="connecting to the service…">подключение к службе…</div>
   </div>
 <nav class="tabs" role="tablist" aria-label="Разделы панели" data-en-aria="Panel sections">
@@ -736,6 +737,18 @@ button.bh.go:hover .bn { text-decoration: underline; text-underline-offset: 3px;
     </div>
     <div class="hint" id="verhint" style="white-space:pre-line"></div>
   </div>
+  <div class="setting" id="noderow">
+    <label for="nodein" data-en="aiflow server">Сервер aiflow</label>
+    <form class="row" id="nodeform" autocomplete="off">
+      <input id="nodein" type="url" placeholder="https://aiflow.example.com" spellcheck="false">
+      <button type="submit" class="primary" id="nodebtn" data-en="Connect">Подключить</button>
+    </form>
+    <div id="nodejoined" hidden>
+      <div class="row"><span id="nodeinfo"></span><button type="button" class="danger" id="nodeleave" data-en="Disconnect">Отключить</button></div>
+      <div class="hint" id="nodefp"></div>
+    </div>
+    <div class="hint" id="nodehint" data-en="Connects this computer to an aiflow server as a node. The server's owner approves it there; compare the fingerprint before approving.">Подключает этот компьютер к серверу aiflow как ноду. Владелец сервера одобряет её у себя; перед одобрением сверьте отпечаток.</div>
+  </div>
   <form class="setting" id="rmform" autocomplete="off">
     <div class="row" id="rmprojrow" hidden>
       <label for="rmproj" class="inline" data-en="Project">Проект</label>
@@ -852,7 +865,7 @@ function applyLang(value) {
 applyLang(LANG);
 if (SERVER) {
   // локальное прячется атрибутом hidden, а не удаляется: код, который их читает (applyLang → langsel), не ломается
-  for (const el of [$("langrow"), $("testform"), $("foot"), document.querySelector('.tabs [data-tab="stats"]')]) el.hidden = true;
+  for (const el of [$("langrow"), $("testform"), $("noderow"), $("foot"), document.querySelector('.tabs [data-tab="stats"]')]) el.hidden = true;
   for (const el of [$("logout"), document.querySelector('.tabs [data-tab="nodes"]'), document.querySelector('.tabs [data-tab="audit"]')]) el.hidden = false;
 }
 
@@ -2362,12 +2375,17 @@ function render(s) {
     $("title").textContent = "aiflow";
     $("sub").textContent = T(`служба работает, проектов: ${n}`, `service running, projects: ${n}`)
       + (n ? "" : T(" — добавьте проект: aiflow up в его каталоге", " — add a project: aiflow up in its folder"))
-      + (s.node && s.node.text ? " · " + s.node.text : "");
+      + (s.node && s.node.state ? " · " + s.node.state : "");  // адрес — отдельной строкой под названием
   } else {
     $("title").textContent = n ? s.projects[0].name : "aiflow";
     $("sub").innerHTML = `<span class="offline">${T("панель одного проекта, служба не запущена — aiflow up запустит её для всех проектов",
       "single-project panel, the service is not running — aiflow up starts it for all projects")}</span>`;
   }
+  const na = $("nodeaddr"), nd = !SERVER && s.service ? s.node : null;
+  na.hidden = !(nd && nd.origin);
+  na.textContent = nd && nd.origin ? nd.origin : "";
+  na.classList.toggle("err", !!(nd && (nd.error || nd.status === "revoked")));
+  if (!SERVER) showNode(s.node);
   // перерисовка без связи (меню, сворачивание) не должна возвращать «служба работает»: успешная загрузка снимает is-off раньше
   if (document.body.classList.contains("is-off")) $("sub").textContent = T("нет связи", "no connection");
   renderWaiting();
@@ -2655,6 +2673,42 @@ $("rmform").addEventListener("submit", async (e) => {
     setTimeout(load, 300);
   } catch (err) { failToast(err); }
   finally { btn.disabled = false; }
+});
+
+// Сервер aiflow: подключение этой машины как ноды. Состояние приходит в /api/state (поле node)
+function showNode(n) {
+  const joined = !!(n && n.origin);
+  $("nodeform").hidden = joined && !["revoked", "not_joined"].includes(n.status);
+  $("nodejoined").hidden = !joined;
+  if (!joined) return;
+  $("nodeinfo").innerHTML = `<b>${esc(n.origin)}</b> — ${esc(n.state || "")}`;
+  $("nodeinfo").className = n.error || n.status === "revoked" ? "err" : "";
+  $("nodefp").textContent = n.fingerprint ? T(`Отпечаток: ${n.fingerprint} — сверьте его на сервере при одобрении.`,
+    `Fingerprint: ${n.fingerprint} — compare it on the server when approving.`) : "";
+}
+$("nodeform").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const value = $("nodein").value.trim();
+  if (!value) return;
+  const btn = $("nodebtn"); btn.disabled = true;
+  try {
+    const d = await postAction({ action: "node_join", value });
+    $("nodein").value = "";
+    toast(d.status === "approved" ? T("Подключено к серверу", "Connected to the server") : T("Заявка отправлена: ждёт одобрения на сервере", "Request sent: waits for approval on the server"));
+    load();
+  } catch (err) { failToast(err); }
+  finally { btn.disabled = false; }
+});
+$("nodeleave").addEventListener("click", async () => {
+  if (!await dialog({
+    title: T("Отключиться от сервера?", "Disconnect from the server?"), ok: T("Отключить", "Disconnect"), danger: true,
+    body: `<p>${T("Ключ ноды будет удалён. Чтобы подключиться снова, нужно новое одобрение на сервере.", "The node key is removed. Connecting again needs a new approval on the server.")}</p>`,
+  })) return;
+  try {
+    await postAction({ action: "node_leave" });
+    toast(T("Отключено от сервера", "Disconnected from the server"));
+    load();
+  } catch (err) { failToast(err); }
 });
 
 function failToast(err) { if (!err.silent) toastErr(T("Не получилось: ", "Failed: ") + err.message); }

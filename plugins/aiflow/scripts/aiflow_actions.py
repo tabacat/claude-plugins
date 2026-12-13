@@ -593,7 +593,33 @@ class Actions:
                "description": cfg.get("description") or ""}
         if origin == PANEL:
             out["test_command"] = aiflow.test_command(cfg)
+            out["node"] = self._node_view()
         return 200, {**out, "models": items, "models_error": error, "version": self._version(origin)}
+
+    @staticmethod
+    def _node_view() -> dict:
+        """Связь этой машины с aiflow-server для формы настроек: без путей и ключей."""
+        import aiflow_node
+        s = aiflow_node.status()
+        nid = s.get("node_id")
+        err = s.get("last_error") or {}
+        return {"origin": s.get("origin"), "name": s.get("name"), "status": s["status"],
+                "fingerprint": aiflow_node.fingerprint(nid) if nid else None,
+                "error": str(err.get("message") or "")[:160] if aiflow_node._failing(s) else ""}
+
+    def node_join(self, store, body, origin):
+        """Войти в сервер: то же, что `aiflow node join`. Нода одна на машину, проект не нужен."""
+        import aiflow_node
+        name = " ".join(str(body.get("name") or "").split()) or None
+        r = aiflow_node.enroll(str(body.get("value") or "").strip(), name)
+        if r["code"] != 0:
+            return 400, {"error": r["message"]}
+        return 200, {"ok": True, "status": r["status"], "origin": r["origin"], "fingerprint": r["fingerprint"]}
+
+    def node_leave(self, store, body, origin):
+        import aiflow_node
+        aiflow_node.leave(quiet=True)
+        return 200, {"ok": True}
 
     def get_version(self, store, body, origin):
         """Версия плагина отдельно от настроек: без списка моделей (opencode models бывает долгим)."""
@@ -669,6 +695,8 @@ REGISTRY: dict[str, tuple] = {
     "allow_paths": (Actions.allow_paths, False, INIT),
     "add_files": (Actions.add_files, False, INIT),  # файлы — на диск этой машины: только локальная панель
     "set_test_command": (Actions.set_test_command, False, INIT),
+    "node_join": (Actions.node_join, False, NONE),  # нода — одна на машину: удалённо не входит и не выходит
+    "node_leave": (Actions.node_leave, False, NONE),
     "check_update": (Actions.check_update, False, NONE),  # плагин этой машины: только локальная панель
     "update_plugin": (Actions.update_plugin, False, NONE),
 }

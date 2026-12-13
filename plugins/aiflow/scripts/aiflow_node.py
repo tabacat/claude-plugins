@@ -334,7 +334,10 @@ def _key_id() -> str | None:
     return node_id_of(public_der()) if key_path().is_file() else None
 
 
-def join(origin: str, name: str | None = None, fresh: bool = False) -> int:
+def enroll(origin: str, name: str | None = None, fresh: bool = False, announce=None) -> dict:
+    """Войти в сервер без вывода в терминал. Возвращает {code, status, node_id, fingerprint, origin, message}:
+    code 0 — ждёт одобрения или одобрена, 3 — отозвана, 2 — иной отказ сервера. Адрес не годится или сервер
+    недоступен — AiflowError. announce(node_id, fingerprint) вызывается, как только ключ готов, до запросов."""
     origin = normalize_origin(origin)
     name = " ".join(str(name or socket.gethostname() or "node").split())[:64] or "node"
     node_dir().mkdir(parents=True, exist_ok=True)
@@ -345,8 +348,10 @@ def join(origin: str, name: str | None = None, fresh: bool = False) -> int:
         nid = _key_id()
     if not nid:
         raise AiflowError(L("ключ ноды не создан", "the node key was not made"))
-    print(f"node_id: {nid}")
-    print(f"fingerprint: {fingerprint(nid)}")
+    fp = fingerprint(nid)
+    if announce:
+        announce(nid, fp)
+    out = {"node_id": nid, "fingerprint": fp, "origin": origin}
     try:
         code, data = request("POST", origin, "/node/v1/challenge", {"node_id": nid})
         if code != 200 or not isinstance(data, dict) or not data.get("challenge"):
@@ -366,22 +371,32 @@ def join(origin: str, name: str | None = None, fresh: bool = False) -> int:
         save_status(node_id=nid, status=status, last_ok_at=zulu(), last_error=None,
                     last_state_at=prev.get("last_state_at") if prev.get("node_id") == nid else None,
                     seq=int(prev.get("seq") or 0))
-        print(L("нода ждёт одобрения на сервере" if status == "pending" else "нода уже одобрена на сервере",
-                "the node waits for approval on the server" if status == "pending" else "the node is already approved"))
-        return 0
+        return {**out, "code": 0, "status": status,
+                "message": L("нода ждёт одобрения на сервере" if status == "pending" else "нода уже одобрена на сервере",
+                             "the node waits for approval on the server" if status == "pending" else "the node is already approved")}
     if status == "revoked":
         save_status(node_id=nid, status="revoked", last_error={"at": zulu(), "message": "revoked"})
-        print(L("сервер отозвал эту ноду; следующий join создаст новый ключ",
-                "the server revoked this node; the next join makes a new key"), file=sys.stderr)
-        return 3
-    print(L("вход не выполнен: ", "join failed: ") + _error_text(code, data), file=sys.stderr)
-    return 2
+        return {**out, "code": 3, "status": "revoked",
+                "message": L("сервер отозвал эту ноду; следующий join создаст новый ключ",
+                             "the server revoked this node; the next join makes a new key")}
+    return {**out, "code": 2, "status": "failed", "message": L("вход не выполнен: ", "join failed: ") + _error_text(code, data)}
 
 
-def leave() -> int:
+def join(origin: str, name: str | None = None, fresh: bool = False) -> int:
+    def announce(nid: str, fp: str) -> None:
+        print(f"node_id: {nid}")
+        print(f"fingerprint: {fp}")
+
+    r = enroll(origin, name, fresh, announce)
+    print(r["message"], file=sys.stderr if r["code"] else sys.stdout)
+    return r["code"]
+
+
+def leave(quiet: bool = False) -> int:
     for f in (key_path(), _file("node.json"), _file("status.json")):
         f.unlink(missing_ok=True)
-    print(L("нода вышла из сервера: ключ и настройки удалены", "the node left the server: the key and settings are removed"))
+    if not quiet:
+        print(L("нода вышла из сервера: ключ и настройки удалены", "the node left the server: the key and settings are removed"))
     return 0
 
 
@@ -422,10 +437,16 @@ def status_line(s: dict | None = None) -> str | None:
     s = s or status()
     if not s["origin"]:
         return None
+    text = state_text(s)
+    return L(f"сервер {s['origin']}: {text}", f"server {s['origin']}: {text}")
+
+
+def state_text(s: dict) -> str:
+    """Состояние связи словами, без адреса: «ждёт одобрения», «подключена: ошибка — …»."""
     text = L(*STATUS_TEXT.get(s["status"], (s["status"], s["status"])))
     if _failing(s) and s["status"] != "revoked":
         text += L(": ошибка — ", ": error: ") + str(s["last_error"].get("message") or "")[:160]
-    return L(f"сервер {s['origin']}: {text}", f"server {s['origin']}: {text}")
+    return text
 
 
 def panel_info() -> dict | None:
@@ -437,7 +458,8 @@ def panel_info() -> dict | None:
         return None
     if not line:
         return None
-    return {"origin": s["origin"], "status": s["status"], "error": _failing(s), "text": line}
+    return {"origin": s["origin"], "status": s["status"], "error": _failing(s), "text": line, "state": state_text(s),
+            "name": s["name"], "fingerprint": fingerprint(s["node_id"]) if s["node_id"] else None}
 
 
 def cli(args) -> int:
