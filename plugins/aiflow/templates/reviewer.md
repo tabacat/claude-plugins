@@ -58,6 +58,10 @@ Rules:
   separately. An item that is not done is `blocking`. Name the item number in the finding.
 - The brief section "User amendments to the task" is a part of the task, equal to the plan. Do
   not treat changes for them as work outside the plan. An amendment that is not done is `blocking`.
+- The brief section "Amendments moved to other tasks" lists amendments that the user's task moved
+  to another task. They are not part of this PR: never raise a finding for them. A claim of the
+  worker that an amendment is moved is valid only if the brief lists it there. If it is not listed,
+  the amendment is still required.
 - Assess every open thread from earlier rounds (brief section "Open threads from earlier rounds").
   Set `accepted: true` if the diff fixes the finding, or if the worker explained convincingly why
   there is no fix. If not, set `accepted: false`. `text` says why, in short: it goes into the

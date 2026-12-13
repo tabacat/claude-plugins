@@ -307,9 +307,23 @@ def diff_lines(diff: str) -> dict[str, set[int]]:
     return out
 
 
-def human_comments(comments: list[dict], reviews: list[dict], floor: str | None) -> list[dict]:
+def moved_comment(body: str, moved: list[dict]) -> bool:
+    """Комментарий — это дополнение, вынесенное в другую задачу: по номеру в маркере, а у старых комментариев
+    и у дополнений из обычного комментария PR — по совпадению текста."""
+    if not moved:
+        return False
+    n = aiflow.amend_marker_n(body)
+    if n is not None:
+        return any(a.get("n") == n for a in moved)
+    text = strip_markers(body)
+    return any(text == (a.get("text") or "").strip() for a in moved)
+
+
+def human_comments(comments: list[dict], reviews: list[dict], floor: str | None, task: dict | None = None) -> list[dict]:
     """Комментарии человека (с маркером <!-- human --> или обычные, не от бота), на которые worker ещё не
-    ответил: позже последнего раунда ревью, последнего ответа worker'а и начала реализации."""
+    ответил: позже последнего раунда ревью, последнего ответа worker'а и начала реализации. Комментарий
+    дополнения, вынесенного в другую задачу (task), не возвращается: исполнитель его уже не выполняет."""
+    moved = aiflow.moved_amendments(task or {})
     marks = [rv.get("submitted_at") or "" for rv in reviews]
     marks += [c.get("createdAt") or "" for c in comments if REPLY_MARKER in (c.get("body") or "")]
     if floor:
@@ -319,15 +333,23 @@ def human_comments(comments: list[dict], reviews: list[dict], floor: str | None)
              "at": c.get("createdAt")}
             for c in comments
             if ((c.get("body") or "").lstrip().startswith(HUMAN_MARKER) or aiflow.is_human_comment(c))
-            and aiflow.after(c.get("createdAt"), watermark)]
+            and aiflow.after(c.get("createdAt"), watermark)
+            and not moved_comment(c.get("body") or "", moved)]
 
 
 def format_amendments(task: dict | None) -> str:
-    items = (task or {}).get("amendments") or []
-    if not items:
-        return ""
-    return ("# User amendments to the task\n\nThey are a part of the task, equal to the plan: changes for them are "
-            "not work outside the plan. Check that they are done.\n\n" + aiflow.amend_list(items) + "\n")
+    items = aiflow.active_amendments(task or {})
+    moved = aiflow.moved_amendments(task or {})
+    out = ""
+    if items:
+        out = ("# User amendments to the task\n\nThey are a part of the task, equal to the plan: changes for them are "
+               "not work outside the plan. Check that they are done.\n\n" + aiflow.amend_list(items) + "\n")
+    if moved:
+        lines = "\n".join(f"Amendment {a['n']} → task {a['moved_to']}: {((a.get('text') or '').strip().splitlines() or [''])[0]}"
+                          for a in moved)
+        out += ("\n# Amendments moved to other tasks\n\nNot part of this PR. Do not require them: a finding that "
+                "asks for the work of a moved amendment is not valid.\n\n" + lines + "\n")
+    return out
 
 
 BIG_DIFF_CHARS = 30000  # больше — вывод gh pr diff у ревьюера может обрезаться: требуем подтверждения
@@ -1465,7 +1487,7 @@ def main(argv: list[str] | None = None) -> int:
         # комментарии и дополнения человека, на которые worker ещё не ответил
         comments = pr.get("comments") or []
         floor = (task or {}).get("comments_floor")
-        human = human_comments(comments, reviews, floor)
+        human = human_comments(comments, reviews, floor, task)
         if human:
             CTX["round"] = done
             if tid and bump_streak(root, tid, "human_input", str(human[-1].get("at") or "")) > HUMAN_INPUT_REPEATS:
@@ -1601,7 +1623,7 @@ def main(argv: list[str] | None = None) -> int:
             if verdict == "approve":
                 # пока работал ревьюер, человек мог дописать правку: не одобряем и не мержим мимо неё
                 late = human_comments(r.gh_json("pr", "view", str(args.pr), "--json", "comments").get("comments") or [],
-                                      reviews, floor)
+                                      reviews, floor, fresh_task or task)
                 if late:
                     CTX["round"] = done
                     finish("human_input", comments=late,

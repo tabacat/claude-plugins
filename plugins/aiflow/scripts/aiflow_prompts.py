@@ -9,7 +9,7 @@ import re
 from pathlib import Path
 
 from aiflow_core import (
-    AiflowError, FINISHED, L, PLANNER_PLAN_MD, PLANNER_TALK_MD, TERMINAL, WORKER_MD, age_minutes, aiflow_home, iso,
+    AiflowError, FINISHED, L, PLANNER_PLAN_MD, PLANNER_TALK_MD, TERMINAL, WORKER_MD, active_amendments, age_minutes, aiflow_home, iso,
     is_interactive, read_json, run,
 )
 from aiflow_store import FileLock, Store, state_dir
@@ -560,7 +560,7 @@ def amend_prompt(t: dict, role: str, state: str, items: list[dict], live: bool) 
 
 def launch_amendments(t: dict) -> str:
     """Недоставленные дополнения — в промпт запуска новой сессии."""
-    items = [a for a in t.get("amendments") or [] if not a.get("delivered_at")]
+    items = [a for a in active_amendments(t) if not a.get("delivered_at")]
     if not items:
         return ""
     return ("\n\nUser amendments to the task (a part of the task, equal to its text and plan):\n\n" + amend_list(items)
@@ -569,7 +569,7 @@ def launch_amendments(t: dict) -> str:
 
 
 def mark_delivered(t: dict, via: str) -> None:
-    for a in t.get("amendments") or []:
+    for a in active_amendments(t):
         if not a.get("delivered_at"):
             a["delivered_at"], a["via"] = iso(), via
 
