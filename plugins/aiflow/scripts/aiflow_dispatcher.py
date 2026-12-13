@@ -18,7 +18,7 @@ from aiflow_core import (
     DENIED_RE, LIMIT_LOG_TAIL, LIMIT_RE, MANUAL_PAUSES, MARKERS, PATH_ASK_RE, PAUSE_LIFTS, requested_paths, REVIEW_ACTIONS, STAGE_LABEL, STATION,
     TALK_KINDS, amendment_numbers, approve_plan, blocking_pauses, kept_pause_text, kept_pauses, plan_questions, queue_pauses,
     unplanned_amendments, active_amendments, amend_marker,
-    TERMINAL, WHAT_TO_DO, WORKER_STAGES, after, age_minutes, ci_checks, ci_summary, context_choice, inbox_dirs, is_direct,
+    TERMINAL, WHAT_TO_DO, WORKER_STAGES, after, age_minutes, base_ci_summary, ci_checks, ci_summary, context_choice, inbox_dirs, is_direct,
     holds_no_slot, is_human_comment, is_interactive, iso, now, owner_alive, parse_iso, pid_alive, planner_choice, read_json, run, short_reason,
     aiflow_home, step_finder, visited_stations, worker_choice, write_json,
 )
@@ -59,6 +59,7 @@ def spawn_review_process(store: "Store", t: dict, cwd: str, command: str = "revi
 
 BASE_RERUN_WAIT = 10  # минут: столько ждём, пока GitHub покажет перезапущенную сборку как идущую
 BASE_INFRA_RERUN_WAIT = 15  # минут между перезапусками сборки, упавшей из-за раннера или сети
+BASE_CI_MINUTES = 2  # как часто читать CI/CD базовой ветки для заголовка проекта, пока ничего не идёт и watch_integration выключен
 GITHUB_STATUS_MINUTES = 2  # как часто читать githubstatus.com, пока стоит пауза github_outage
 RUNNERS_CHECK_MINUTES = 3  # как часто читать список раннеров CI, пока они в порядке
 RUNNERS_OFFLINE_MINUTES = 5  # столько раннеры должны быть офлайн подряд, чтобы встала пауза runners_offline
@@ -913,8 +914,7 @@ class Dispatcher:
         self.check_pause_timer()
         self.resume_after_limit(tasks)
         self.check_base()
-        if self.cfg.get("watch_integration"):
-            self.check_integration()
+        self.check_base_ci()
         self.check_runners()
         self.check_github()
         self.dropping = any((t.get("worktree_drop") or {}).get("at") for t in tasks)
@@ -1158,8 +1158,35 @@ class Dispatcher:
                     self.store.save_task(t)
         return False
 
-    def check_integration(self) -> None:
-        r = self.gh.last_push_run(self.cfg["base_branch"])
+    def check_base_ci(self) -> None:
+        """CI/CD базовой ветки для заголовка проекта (q["base_ci"]) и, при watch_integration, для паузы
+        integration_red: один gh run list на проход кормит оба. Без watch_integration читаем не чаще раза в
+        BASE_CI_MINUTES, а пока что-то идёт — каждый проход. Сбой gh прежнее значение не трогает."""
+        q, branch = self.q, self.cfg["base_branch"]
+        cur = q.get("base_ci")
+        if cur and cur.get("branch") != branch:  # базовую ветку переименовали: старое значение не про неё
+            q.pop("base_ci", None)
+            q.pop("base_ci_read_at", None)
+            cur = None
+        watch = bool(self.cfg.get("watch_integration"))
+        if not watch and not (cur and cur.get("state") == "run") and age_minutes(q.get("base_ci_read_at")) < BASE_CI_MINUTES:
+            return
+        q["base_ci_read_at"] = iso()
+        try:
+            runs = self.gh.push_runs(branch)
+        except (AiflowError, OSError):
+            runs = None
+        if runs is None:
+            return
+        summary = base_ci_summary(branch, runs, iso())
+        if summary:
+            q["base_ci"] = summary
+        else:
+            q.pop("base_ci", None)
+        if watch:
+            self.check_integration(self.gh.last_push_run(branch, runs))
+
+    def check_integration(self, r: dict | None) -> None:
         if not r or r.get("status") != "completed":
             return
         if r.get("conclusion") in ("failure", "timed_out", "startup_failure"):

@@ -95,6 +95,8 @@ class FakeGH:
         self.prs: dict[int, dict] = {}
         self.files: dict[int, set | None] = {}
         self.push_run: dict | None = None
+        self.runs: list[dict] = []  # push_runs: последний прогон каждого workflow, запускаемого на push
+        self.runs_down = False  # gh run list не ответил
         self.infra: str | None = None
         self.runner_state = None
         self.outage_state: list | None = []  # сбой GitHub по githubstatus.com; None — статус не прочитать
@@ -151,7 +153,12 @@ class FakeGH:
         self.calls.append(args)
         return SimpleNamespace(returncode=self.call_rc, stdout="", stderr="gh failed" if self.call_rc else "")
 
-    def last_push_run(self, branch):
+    def push_runs(self, branch):
+        """Последние push-прогоны по workflow'ам (как gh.push_runs); None — gh не ответил."""
+        self.calls.append(("run", "list", branch))
+        return None if self.runs_down else self.runs
+
+    def last_push_run(self, branch, runs=None):
         return self.push_run
 
     def rerun_failed(self, run_id):

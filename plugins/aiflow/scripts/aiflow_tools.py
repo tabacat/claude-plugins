@@ -418,27 +418,36 @@ class GH:
             self._repo_url = p.stdout.strip() if p.returncode == 0 else ""
         return self._repo_url
 
-    def last_push_run(self, branch: str) -> dict | None:
-        """Состояние CI ветки: для каждого workflow, который запускается на push, — его самый свежий
-        завершённый прогон, push или ручной перезапуск (workflow_dispatch). Красный, если красный хоть
-        один такой workflow. Ручной зелёный перезапуск снимает паузу integration_red."""
+    def push_runs(self, branch: str) -> list[dict] | None:
+        """Для каждого workflow, который запускается на push, — его самый свежий прогон, push или ручной
+        перезапуск (workflow_dispatch). [] — таких workflow нет; None — gh не ответил или ответ не разобрать."""
         p = self.call("run", "list", "--branch", branch, "--limit", "40",
                       "--json", "conclusion,status,url,headSha,event,workflowName,createdAt,databaseId,attempt,displayTitle")
         if p.returncode != 0:
             return None
-        runs = json.loads(p.stdout or "[]")
+        try:
+            runs = json.loads(p.stdout or "[]")
+        except ValueError:
+            return None
         on_push = {r.get("workflowName") for r in runs if r.get("event") == "push"}
         latest: dict[str, dict] = {}
         for r in runs:  # gh отдаёт от новых к старым
             wf = r.get("workflowName")
             if wf in on_push and r.get("event") in ("push", "workflow_dispatch") and wf not in latest:
                 latest[wf] = r
-        if not latest:
+        return list(latest.values())
+
+    def last_push_run(self, branch: str, runs: list[dict] | None = None) -> dict | None:
+        """Состояние CI ветки: красный, если красный хоть один workflow из push_runs. Ручной зелёный
+        перезапуск снимает паузу integration_red. runs — уже прочитанный push_runs (один вызов gh на двоих)."""
+        if runs is None:
+            runs = self.push_runs(branch)
+        if not runs:
             return None
-        if any(r.get("status") != "completed" for r in latest.values()):
+        if any(r.get("status") != "completed" for r in runs):
             return {"status": "in_progress"}
-        red = [r for r in latest.values() if r.get("conclusion") in ("failure", "timed_out", "startup_failure")]
-        return red[0] if red else max(latest.values(), key=lambda r: r.get("createdAt") or "")
+        red = [r for r in runs if r.get("conclusion") in ("failure", "timed_out", "startup_failure")]
+        return red[0] if red else max(runs, key=lambda r: r.get("createdAt") or "")
 
     def outage(self) -> list[str] | None:
         """Сбой GitHub, из-за которого CI не запускается: части GitHub со сбоем по githubstatus.com (Actions,
