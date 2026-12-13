@@ -336,6 +336,8 @@ button.tid:hover { background: transparent; text-decoration: underline; text-und
 .cji.run .t { fill: none; stroke: var(--line-strong); stroke-width: 2; } .cji.run .a { fill: none; stroke: var(--hook-run); stroke-width: 2; stroke-linecap: round; transform-origin: 8px 8px; }
 @media (prefers-reduced-motion: no-preference) { .cji.run .a { animation: cispin 1s linear infinite; } }
 @keyframes cispin { to { transform: rotate(360deg); } }
+#vertext { display: inline-flex; align-items: center; gap: 6px; }
+#vertext .ld { color: var(--muted); }
 .cji.queue .d { stroke: none; }
 .cji.queue circle { fill: none; stroke: var(--hook-wait); stroke-width: 1.6; stroke-dasharray: 2.4 2.4; } .cji.queue .d { fill: var(--hook-wait); }
 .cji.cancel circle { fill: none; stroke: var(--faint); stroke-width: 1.6; } .cji.cancel path, .cji.skip path { fill: none; stroke: var(--faint); stroke-width: 1.6; stroke-linecap: round; }
@@ -2331,12 +2333,27 @@ document.addEventListener("click", (e) => {
 });
 
 // Версия плагина и обновление: только локальная панель (can_update). Состояние кнопки: check → update.
-var verMode = "check", verLatest = "";  // var: applyLang вызывает setVerMode раньше этой строки
+var verMode = "check", verLatest = "", verBusy = false;  // var: applyLang вызывает setVerMode раньше этой строки
+// Пока версии нет: лоадер и неактивная кнопка, а не пустая строка под заголовком
+function versionLoading() {
+  const t = $("vertext"), b = $("verbtn");
+  if (t.dataset.loaded) return;  // уже показана: повторная загрузка настроек её не стирает
+  t.innerHTML = ciIcon("run") + `<span class="ld">${T("Загрузка…", "Loading…")}</span>`;
+  b.hidden = SERVER; b.disabled = true;
+}
+function versionFailed() {
+  const t = $("vertext");
+  if (t.dataset.loaded) return;
+  t.innerHTML = `<span class="ld">${T("не удалось узнать", "unknown")}</span>`;
+  $("verbtn").hidden = true;
+}
 function showVersion(v) {
-  if (!v) return;
+  if (!v) return versionFailed();
   const t = $("vertext"), b = $("verbtn"), h = $("verhint");
   t.innerHTML = v.commit_url ? `<a href="${esc(v.commit_url)}" target="_blank" rel="noopener">${esc(v.build)}</a>` : esc(v.build);
+  t.dataset.loaded = "1";
   b.hidden = SERVER || !v.can_update;
+  b.disabled = verBusy;
   b.title = "";
   h.className = "hint";
   h.textContent = !SERVER && !v.can_update && v.reason ? T("Проверка обновления недоступна: ", "Update check unavailable: ") + v.reason : "";
@@ -2347,7 +2364,7 @@ function setVerMode(mode, latest) {
 }
 $("verbtn").addEventListener("click", async () => {
   const b = $("verbtn"), h = $("verhint");
-  b.disabled = true; h.className = "hint";
+  b.disabled = verBusy = true; h.className = "hint";
   try {
     if (verMode === "update") {
       h.textContent = T("Обновляю…", "Updating…");
@@ -2361,7 +2378,7 @@ $("verbtn").addEventListener("click", async () => {
       else h.textContent = T("Установлена последняя версия", "You have the latest version");
     }
   } catch (e) { if (!e.silent) { h.className = "hint err"; h.textContent = e.message; } }
-  finally { b.disabled = false; }
+  finally { b.disabled = verBusy = false; }
 });
 setVerMode("check");
 
@@ -2378,8 +2395,13 @@ async function loadVersion() {
 async function loadSettings(refresh) {
   const st = $("rmstatus");
   const key = $("rmproj").value;
+  versionLoading();
   const ver = SERVER ? null : loadVersion();
-  if (!key) { st.className = "hint err"; st.textContent = T("Нет проектов.", "No projects."); return; }
+  if (!key) {
+    st.className = "hint err"; st.textContent = T("Нет проектов.", "No projects.");
+    if (!ver || !await ver) versionFailed();
+    return;
+  }
   st.className = "hint"; st.textContent = refresh ? T("Запрашиваю opencode models…", "Running opencode models…") : T("Загрузка…", "Loading…");
   try {
     const d = (await api("GET", `/api/settings?project=${encodeURIComponent(key)}` + (refresh ? "&refresh=1" : ""))).data;
@@ -2404,7 +2426,10 @@ async function loadSettings(refresh) {
     }
     else st.textContent = T(`Сейчас: ${d.reviewer_model || "по умолчанию opencode"}. Доступно моделей: ${d.models.length}.`,
       `Now: ${d.reviewer_model || "opencode default"}. Models available: ${d.models.length}.`);
-  } catch (e) { if (!e.silent) { st.className = "hint err"; st.textContent = T("Не удалось загрузить настройки: ", "Could not load settings: ") + e.message; } }
+  } catch (e) {
+    if (!e.silent) { st.className = "hint err"; st.textContent = T("Не удалось загрузить настройки: ", "Could not load settings: ") + e.message; }
+    if (!ver || !await ver) versionFailed();
+  }
 }
 
 $("settings").addEventListener("toggle", () => { if ($("settings").open && settingsFor !== $("rmproj").value) loadSettings(false); });
