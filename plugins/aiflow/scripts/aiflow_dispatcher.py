@@ -13,7 +13,7 @@ import time
 from pathlib import Path
 
 from aiflow_core import (
-    apply_allowed_paths,
+    apply_allowed_paths, after_merge_rerun,
     AMEND_MARKER, AiflowError, ENTRY, FINISHED, HISTORY_KEEP, HUMAN_CODES, HUMAN_MARKER, IMPLEMENTING, L, LIMIT_HITS_MAX,
     DENIED_RE, LIMIT_LOG_TAIL, LIMIT_RE, MANUAL_PAUSES, MARKERS, PATH_ASK_RE, PAUSE_LIFTS, requested_paths, REVIEW_ACTIONS, STAGE_LABEL, STATION,
     TALK_KINDS, amendment_numbers, approve_plan, blocking_pauses, kept_pause_text, kept_pauses, plan_questions, queue_pauses,
@@ -92,7 +92,8 @@ def spawn_after_merge_process(store: "Store", t: dict) -> int | None:
         log.parent.mkdir(parents=True, exist_ok=True)
         out = open(log, "ab")
         flags = {"creationflags": 0x08000000 | 0x00000200} if os.name == "nt" else {"start_new_session": True}
-        proc = subprocess.Popen([sys.executable, "-X", "utf8", str(ENTRY), "after-merge", "--id", t["id"]],
+        proc = subprocess.Popen([sys.executable, "-X", "utf8", str(ENTRY), "after-merge", "--id", t["id"],
+                                 "--from", str(int((t.get("after_merge") or {}).get("from") or 0))],
                                 cwd=str(store.root), stdin=subprocess.DEVNULL, stdout=out, stderr=out,
                                 env=dict(os.environ, PYTHONUTF8="1"), **flags)
         out.close()
@@ -639,6 +640,7 @@ class Dispatcher:
         am = t.get("after_merge")
         if not am or am.get("status"):
             return False
+        key = f"after_merge:{am.get('wanted') or ''}"  # у каждого запуска (первого, повторного) свой ключ: о сбое — один раз
         if "at" not in am:
             if self.after_merging:
                 return False
@@ -650,10 +652,16 @@ class Dispatcher:
                 self.after_merging = False
                 self.emit(t, "after_merge_failed", L(f"{t['id']}: команды после мержа не запустились",
                                                      f"{t['id']}: the after-merge commands did not start"),
-                          key="after_merge")
+                          key=key)
             return True
         res = read_json(self.store.runs / t["id"] / "after_merge.json", {}) or {}
-        if res.get("status") and not after(am.get("at"), res.get("at")):
+        mine = bool(res.get("at")) and not after(am.get("at"), res.get("at"))
+        if mine and not res.get("status") and res.get("scripts") and res["scripts"] != am.get("scripts"):
+            am["scripts"] = res["scripts"]  # промежуточный итог: скрипты идут по одному
+            return True
+        if res.get("status") and mine:
+            if res.get("scripts"):
+                am["scripts"] = res["scripts"]
             am.update(status=res["status"], done_at=res.get("at"))
             self.after_merging = False
             if res["status"] != "done":
@@ -661,15 +669,18 @@ class Dispatcher:
                                         f"(код {res.get('code')}); журнал — .aiflow/{t['id']}/after_merge.log",
                                         f"{t['id']}: the after-merge command `{res.get('command') or '?'}` failed "
                                         f"(exit code {res.get('code')}); log: .aiflow/{t['id']}/after_merge.log"),
-                          key="after_merge")
+                          key=key)
             return True
         if not owner_alive(am) and age_minutes(am.get("at")) > 1:
             am["status"] = "lost"  # процесс исчез без итога (выключение машины): второй раз не запускаем
+            for s in am.get("scripts") or []:
+                if s.get("status") == "run":
+                    s["status"] = "fail"
             self.after_merging = False
             self.emit(t, "after_merge_failed", L(f"{t['id']}: команды после мержа прервались без итога; журнал — "
                                                  f".aiflow/{t['id']}/after_merge.log",
                                                  f"{t['id']}: the after-merge commands stopped without a result; "
-                                                 f"log: .aiflow/{t['id']}/after_merge.log"), key="after_merge")
+                                                 f"log: .aiflow/{t['id']}/after_merge.log"), key=key)
             return True
         return False
 
@@ -1022,6 +1033,14 @@ class Dispatcher:
                     self.store.save_task(t)
                 else:
                     self.paths_allowed(t, paths)
+            elif kind == "rerun_script" and c.get("id") in by_id:
+                # повтор скриптов шага из панели: условия проверяются ещё раз под замком прохода
+                t = by_id[c["id"]]
+                why, am = after_merge_rerun(t, [str(x) for x in self.cfg.get("after_merge") or [] if str(x).strip()],
+                                            c.get("index"))
+                if not why:
+                    t["after_merge"] = am
+                    self.store.save_task(t)
             elif kind == "paths_allowed" and c.get("id") in by_id:
                 self.paths_allowed(by_id[c["id"]], c.get("paths") or [])
 
