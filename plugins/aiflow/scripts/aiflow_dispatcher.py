@@ -2200,7 +2200,7 @@ class Dispatcher:
                 self.release_lock(t)
                 t.pop("approved_sha", None)
                 t.pop("approved_at", None)
-                if "task_hold" in (rep.get("reasons") or []):
+                if "task_hold" in ((self.store.review(t["id"]) or {}).get("reasons") or []):  # причины — в review.json
                     self.set_state(t, "ready", L("ревью отложено: задача была на паузе", "review postponed: the task was on hold"))
                 else:
                     self.set_state(t, "ready", L("ревью отложено: очередь на паузе", "review postponed: queue paused"))

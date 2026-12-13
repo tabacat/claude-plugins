@@ -539,6 +539,16 @@ class ReviewQueue(ProjectCase):
         self.tick()
         self.assertIn(("pr", "merge", "1", "--disable-auto"), self.gh.calls)
 
+    def test_review_postponed_by_a_task_hold_is_noted_as_such(self):
+        self.to_ready("a", 1, files=["a.py"])
+        self.tick()
+        self.assertEqual(self.state("a"), "in_review")
+        aiflow.write_json(self.store.runs / "a" / "review.json", {"status": "paused", "reasons": ["task_hold"]})
+        self.report("a", "worker", "paused", 1)
+        self.tick()
+        self.assertEqual(self.state("a"), "ready")
+        self.assertIn("задача была на паузе", self.task("a")["history"][-1]["note"])
+
     def test_failed_disable_auto_is_logged_and_hold_still_holds(self):
         self.to_ready("a", 1, files=["a.py"])
         self.gh.call_rc = 1
