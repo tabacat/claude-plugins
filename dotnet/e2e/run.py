@@ -381,7 +381,9 @@ def scenario() -> None:
         raise StepFailed(f"revoke answered {revoked}")
     wait_for("node status revoked on the node",
              lambda: node_json("node", "status", "--json").get("status") == "revoked", 90)
-    time.sleep(3)  # a long-poll that was already open may still finish
+    # A long-poll that was already open may still finish: nginx logs it at its end, up to AIFLOW_NODE_WAIT (5 s in
+    # docker-compose.yml) after the revoke. Wait past it with a margin before counting.
+    time.sleep(10)
     count = node_requests()
     log(f"watching the nginx log for 30 s ({count} node requests so far)")
     time.sleep(30)
