@@ -1781,15 +1781,37 @@ def cmd_setup_worktree(args, root: Path) -> int:
 # Обёртка команды пользователя в PowerShell. Вывод — в UTF-8 без BOM (лог читается как UTF-8). Код выхода процесса —
 # код последней внешней программы, даже если после неё шёл успешный командлет (`python x.py; Write-Host done`):
 # без явного exit PowerShell отдаёт 0, хотя программа упала. Сбой командлета без кода программы — 1.
+# Команда лежит в отдельном файле user.ps1 рядом и в текст обёртки не вставляется: иначе её ошибка разбора ломала бы
+# загрузку самой обёртки (так было с командой cmd.exe `if not exist x mklink /J x y`). Обёртка сперва разбирает
+# команду парсером PowerShell: нет ошибок — запускает её в PowerShell, есть — в cmd.exe (старые настройки с
+# командами cmd.exe продолжают работать). Строку-пояснение для лога передаёт Python в AIFLOW_CMD_NOTE.
 PS_WRAPPER = """$ProgressPreference = 'SilentlyContinue'
-try {{ $OutputEncoding = [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false }} catch {{ }}
-try {{ $PSStyle.OutputRendering = 'PlainText' }} catch {{ }}
-$global:LASTEXITCODE = 0
-{cmd}
+try { $OutputEncoding = [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false } catch { }
+try { $PSStyle.OutputRendering = 'PlainText' } catch { }
+$userFile = Join-Path $PSScriptRoot 'user.ps1'
+$text = [System.IO.File]::ReadAllText($userFile, (New-Object System.Text.UTF8Encoding $true))
+$tokens = $null
+$errs = $null
+[void][System.Management.Automation.Language.Parser]::ParseInput($text, [ref]$tokens, [ref]$errs)
+if ($errs -and $errs.Count -gt 0) {
+  Write-Host $env:AIFLOW_CMD_NOTE
+  $psi = New-Object System.Diagnostics.ProcessStartInfo
+  $psi.FileName = 'cmd.exe'
+  $psi.Arguments = '/d /s /c "' + $text + '"'
+  $psi.UseShellExecute = $false
+  $p = [System.Diagnostics.Process]::Start($psi)
+  $p.WaitForExit()
+  exit $p.ExitCode
+}
+# команда и проверка кода идут одним блоком: $? после команды видит последний оператор самой команды
+$tail = @'
+
 $ok = $?
-if ($LASTEXITCODE) {{ exit $LASTEXITCODE }}
-if (-not $ok) {{ exit 1 }}
+if ($LASTEXITCODE) { exit $LASTEXITCODE }
+if (-not $ok) { exit 1 }
 exit 0
+'@
+. ([scriptblock]::Create('$global:LASTEXITCODE = 0' + "`n" + $text + "`n" + $tail))
 """
 
 
@@ -1811,7 +1833,8 @@ def command_argv(cmd: str, script: Path, env: dict | None = None) -> list[str] |
     exe = powershell(env)
     if not exe:
         return None
-    script.write_text(PS_WRAPPER.format(cmd=cmd), encoding="utf-8-sig")
+    script.with_name("user.ps1").write_text(cmd, encoding="utf-8-sig")
+    script.write_text(PS_WRAPPER, encoding="utf-8-sig")
     return [exe, "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", str(script)]
 
 
@@ -1823,6 +1846,9 @@ def run_commands(cmds: list[str], cwd: str, env: dict | None = None, on_command=
     env = dict(os.environ if env is None else env)
     key = next((k for k in env if k.upper() == "PATH"), "PATH")
     env[key] = dedupe_path(env.get(key, ""))  # длинный PATH с повторами: cmd.exe не находил в нём python
+    env["NO_COLOR"] = "1"  # в логе нет escape-кодов цвета
+    env["AIFLOW_CMD_NOTE"] = L("PowerShell не разбирает команду; запускаю её в cmd.exe",
+                               "PowerShell cannot parse the command; running it in cmd.exe")
     import tempfile
     with tempfile.TemporaryDirectory(prefix="aiflow-cmd-") as tmp:
         return _run_commands(cmds, cwd, env, Path(tmp) / "command.ps1", on_command, outputs)

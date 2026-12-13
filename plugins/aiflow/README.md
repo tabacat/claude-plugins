@@ -723,7 +723,9 @@ runs in PowerShell (`pwsh` when it is on PATH, otherwise Windows PowerShell 5.1)
 the system shell. Write commands for PowerShell: `cmd.exe` syntax (`set X=1 && …`, `%VAR%`) does not
 work, a program by a quoted path is called with `&` (`& "C:\Tools\x.exe" --flag`), and Windows
 PowerShell 5.1 has no `&&`: use `;` or separate commands. The exit code of a command is the exit code
-of its last program; a failed cmdlet gives 1. A setup failure does not stop the task: an event in the panel reports it, and the commands' output
+of its last program; a failed cmdlet gives 1. A command that PowerShell cannot parse (an old `cmd.exe`
+command such as `if not exist node_modules mklink /J node_modules frontend\node_modules`) runs in
+`cmd.exe` instead, and the log says so; a valid PowerShell command always runs in PowerShell. A setup failure does not stop the task: an event in the panel reports it, and the commands' output
 is in `.aiflow/<id>/setup.log`. The language server itself cannot be started in advance: every Claude
 Code session starts its own, and its state lives in that process's memory. Only what is on disk can be
 prepared.
