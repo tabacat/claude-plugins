@@ -34,6 +34,8 @@
   --w-run: #1F4FA8; --w-wait: #8A520A; --w-fail: #B3261E; --w-idle: #5B635D; --w-merged: #6F42C1; --w-done: #1F6E3A;
   --count-bg: #8A520A; --count-ink: #FFFFFF;
   --pr-open: #1F7A3A; --pr-draft: #E4E8E4; --pr-draft-ink: #3F4741; --pr-merged: #6F42C1; --pr-closed: #B3261E;
+  /* заливка смерженного бруска и его образца в легенде — одна в обеих темах: на ней белый текст */
+  --merged-fill: #6F42C1;
   /* прежние имена: ими пользуются вкладки, у которых меняются только токены */
   --move: var(--w-run); --wait: var(--w-wait); --wait-bg: var(--wait-soft); --done: var(--w-done); --fail: var(--w-fail);
   --focus: 0 0 0 3px rgba(31, 79, 168, .35), 0 0 0 1px #1F4FA8;
@@ -311,10 +313,9 @@ button.brick:hover { filter: brightness(.96); }
 .brick.blocked.by-fail { border-color: var(--fail-ring); }
 .brick.blocked.by-wait { border-color: var(--wait-ring); }
 .brick.blocked.by-run { border-color: var(--run); }
-.brick.merged { background: var(--w-merged); color: #fff; }
+.brick.merged { background: var(--merged-fill); color: #fff; }
 .brick.ok { background: var(--ok-fill); color: var(--ok-text); }
 .brick.cancelled { background: var(--surface); color: var(--fail-text); box-shadow: inset 0 0 0 1px var(--fail-line); }
-@media (prefers-color-scheme: dark) { .brick.merged { background: #6F42C1; } }
 .brick .note { font-size: 12.5px; line-height: 1.4; white-space: pre-line; overflow-wrap: anywhere; overflow: hidden;
   display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; line-clamp: 4; }
 .brick .bchips { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; margin-top: 2px; }
@@ -373,7 +374,7 @@ button.brick:hover { filter: brightness(.96); }
 .lsw.hold { background: repeating-linear-gradient(135deg, var(--hold-a) 0 3px, var(--hold-b) 3px 6px); box-shadow: inset 0 0 0 1px var(--track); }
 .lsw.queue { background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--track); }
 .lsw.blocked { background: var(--blocked-bg); border: 1.5px dashed var(--faint); }
-.lsw.merged { background: #6F42C1; }
+.lsw.merged { background: var(--merged-fill); }
 .lsw.ok { background: var(--ok-fill); box-shadow: inset 0 0 0 1px var(--w-done); }
 .lsw.fold { background: var(--step); box-shadow: 2px -2px 0 -1px var(--stack-1), 4px -4px 0 -2px var(--stack-2); }
 
@@ -573,6 +574,7 @@ button.brick:hover { filter: brightness(.96); }
     <span><i class="lsw queue"></i><span data-en="queued: waiting for a free slot">в очереди: ждёт свободного места</span></span>
     <span><i class="lsw blocked"></i><span data-en="waiting for other tasks">ждёт другие задачи</span></span>
     <span><i class="lsw merged"></i><span data-en="merged">смержена</span></span>
+    <span><i class="lsw ok"></i><span data-en="done or answered without a PR">выполнена или ответ дан, без PR</span></span>
     <span><i class="lsw fold"></i><span data-en="passed steps folded: a click unfolds them">пройденные шаги сложены: щелчок разворачивает</span></span>
   </div>
   <div data-en="The “holds…” chip and the dependencies in a brick highlight the related tasks.">Метка «держит…» и зависимости в бруске подсвечивают связанные задачи.</div>
@@ -1584,13 +1586,16 @@ function depKind(t) {
   const tn = tone(t);
   return tn === "done" ? "done" : tn === "waiting" ? "wait" : tn === "moving" && !t.hold ? "run" : "hold";
 }
-// Чего задача в очереди ждёт сейчас (waits_for): незаконченные задачи, после которых она начнётся.
-// Метки — в бруске текущего шага; самая тревожная (упала → ждёт вас → идёт) красит его пунктир.
+// Чего задача в очереди ждёт сейчас (waits_for): каждая запись держит задачу, в том числе снятая зависимость.
+// Служба дописывает к записи пояснение в скобках («x (снята)», «lib/x (идёт Publish)»): ссылка — до него,
+// пояснение уходит в подсказку метки. Метки — в бруске текущего шага; самая тревожная (упала → ждёт вас → идёт)
+// красит его пунктир.
 function blockersOf(p, t) {
-  return (t.waits_for || []).map(d => {
+  return (t.waits_for || []).map(raw => {
+    const m = /^(.*?) \(([^()]*)\)$/.exec(String(raw)), d = m ? m[1] : String(raw), note = m ? m[2] : "";
     const r = depRef(p, d), dt = r.key ? findTask(r.key, r.id) : null;
-    return { d, r, dt, kind: r.key ? depKind(dt) : "none" };
-  }).filter(b => !(b.dt && isEnded(b.dt)));
+    return { d, note, r, dt, kind: r.key ? depKind(dt) : "none" };
+  });
 }
 const BLOCK_RANK = { fail: 3, wait: 2, run: 1 };
 function worstBlocker(list) {
@@ -1599,10 +1604,11 @@ function worstBlocker(list) {
   return w;
 }
 function blockerChip(p, b) {
-  if (!b.r.key) return `<span class="chip pill dep-none" data-tip="${T("Проект не загружен в панели", "The project is not loaded in the panel")}">${esc(b.r.name)} / ${esc(b.r.id)}</span>`;
+  const note = b.note ? "\n" + b.note : "";
+  if (!b.r.key) return `<span class="chip pill dep-none" data-tip="${esc(T("Проект не загружен в панели", "The project is not loaded in the panel") + note)}">${esc(b.r.name)} / ${esc(b.r.id)}</span>`;
   const ref = refOf(b.r.key, b.r.id), dt = b.dt;
   const label = b.r.key === p.key ? b.r.id : b.d;
-  const tip = dt ? `${dt.title || ""}\n${dt.label}${dt.needs ? ": " + dt.needs : ""}` : T("Задача не найдена", "The task is not found");
+  const tip = (dt ? `${dt.title || ""}\n${dt.label}${dt.needs ? ": " + dt.needs : ""}` : T("Задача не найдена", "The task is not found")) + note;
   return `<button type="button" class="chip pill dep-${b.kind}${hl === ref ? " on" : ""}" data-hl="${esc(ref)}" data-tip="${esc(tip)}">${esc(label)}</button>`;
 }
 
