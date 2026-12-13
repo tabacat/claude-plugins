@@ -1361,6 +1361,7 @@ async function act(action, key, id, value, later, sid) {
       : (d.started ? T("Запустил координатора и открыл чат", "Started the coordinator and opened the chat") : T("Открыл чат с координатором", "Opened the coordinator chat"))
         + T(": напишите в нём, что сделать", ": write there what to do"));
     if (action === "open_session" || action === "open_reviewer") return toast(focused ? T("Вкладка сессии уже открыта — вывел её на передний план", "The session tab is already open — brought it to the front")
+      : d.moved ? T(`Эта сессия остановлена: открыто её продолжение — ${d.where}`, `That session is stopped: its continuation is opened — ${d.where}`)
       : T(`Сессия открыта: ${d.where}`, `Session opened: ${d.where}`));
     if (later && d.undo) {  // кнопка уведомления: до прохода очереди действие можно отменить
       toast(action === "approve" ? T("План будет одобрен на ближайшем проходе очереди", "The plan will be approved on the next queue pass")

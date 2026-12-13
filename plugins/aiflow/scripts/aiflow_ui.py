@@ -70,6 +70,34 @@ def _task_session(t: dict) -> str | None:
     return None
 
 
+def continued_by(t: dict, sid: str) -> dict | None:
+    """Запись сессии, которой продолжился разговор сессии sid, или она сама. Очередь будит сессию через
+    `claude --resume`: это новая сессия с копией разговора, а прежняя остановлена. Писать в прежнюю нельзя: она
+    не знает, что сделала новая. Так было: вкладку планировщика закрыло дополнение, человек открыл ту же
+    сессию заново — ответ на вопросы ушёл в остановленную копию, запущенную к тому же в корне проекта.
+    Записи без continues (сделаны прежней версией): продолжение — следующая сессия роли с причиной пробуждения."""
+    for lst in (t.get("sessions") or {}).values():
+        i = next((n for n, e in enumerate(lst) if e.get("id") == sid), None)
+        if i is None:
+            continue
+        cur = lst[i]
+        for e in lst[i + 1:]:
+            if e.get("continues") == cur.get("id") or ("continues" not in e and e.get("why")):
+                cur = e
+            else:
+                break
+        return cur
+    return None
+
+
+def session_dir(root: Path, t: dict, entry: dict) -> Path:
+    """Папка, в которой продолжать разговор сессии задачи: её рабочая копия, пока она есть, иначе корень."""
+    for p in (entry.get("cwd"), root / ".claude" / "worktrees" / str(t.get("id") or "")):
+        if p and Path(p).is_dir():
+            return Path(p)
+    return root
+
+
 def _resume_id(t: dict, sid: str) -> str | None:
     """Полный id разговора, если сессию задачи открывать через `claude --resume`, а не `claude attach`: рабочую
     копию законченной задачи aiflow удалил. Фоновая сессия числится за удалённой папкой, а разговор по полному id
@@ -189,7 +217,7 @@ def open_task_tab(root: Path, t: dict, sid: str) -> str:
 
 
 def open_terminal(root: Path, sid: str, title: str | None = None, tool: str = "claude", exact: bool = False,
-                  focus: bool = True, reuse: bool = True) -> str:
+                  focus: bool = True, reuse: bool = True, cwd: Path | None = None) -> str:
     """Открыть сессию в терминале: `claude attach <sid>` или, для ревьюера, `opencode -s <sid>`.
     В Windows Terminal — вкладкой общего окна aiflow с заголовком задачи. Если вкладка этой сессии уже
     на виду — вывести её окно на передний план. reuse=False — сессия только что запущена: вкладка с тем же
@@ -202,8 +230,8 @@ def open_terminal(root: Path, sid: str, title: str | None = None, tool: str = "c
             raise aiflow.AiflowError(L("opencode не найден", "opencode is not found"))
         return _open_tab(root, [exe, "-s", sid], title or L(f"ревьюер {sid}", f"reviewer {sid}"), f"opencode -s {sid}")
     claude = shutil.which("claude") or "claude"
-    if tool == "resume":  # разговор законченной задачи, чьей рабочей копии уже нет
-        return _open_tab(root, [claude, "--resume", sid], title or f"aiflow {sid}", f"claude --resume {sid}", exact)
+    if tool == "resume":  # разговор остановленной сессии; cwd — рабочая копия задачи, пока она есть
+        return _open_tab(cwd or root, [claude, "--resume", sid], title or f"aiflow {sid}", f"claude --resume {sid}", exact)
     return _open_tab(root, [claude, "attach", sid], title or f"aiflow {sid}", f"claude attach {sid}", exact, focus, reuse)
 
 

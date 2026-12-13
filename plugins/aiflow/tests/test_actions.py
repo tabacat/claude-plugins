@@ -56,6 +56,52 @@ class ActionsTests(ProjectCase):
         self.addCleanup(setattr, aiflow_ui, "open_terminal", real)
         return calls
 
+    def _agents(self, agents: dict) -> None:
+        class FakeClaude:  # без настоящего claude: на CI его нет
+            def __init__(self, root):
+                pass
+
+            def agents(self):
+                return agents
+        real = aiflow.Claude
+        aiflow.Claude = FakeClaude
+        self.addCleanup(setattr, aiflow, "Claude", real)
+
+    def test_stopped_session_opens_the_session_that_continues_it(self):
+        # так было: дополнение разбудило планировщика новой сессией, прежнюю очередь остановила; страница панели
+        # прислала id прежней, и ответ человека ушёл в остановленную копию разговора
+        calls = self._open_terminal_calls()
+        self.add("a", state="plan_review", sessions={"planner": [
+            {"id": "p1", "session_id": "uuid-p1"},
+            {"id": "p2", "session_id": "uuid-p2", "why": "plan_check"},  # запись прежней версии: без continues
+            {"id": "p3", "session_id": "uuid-p3", "why": "amend", "continues": "p2"}]})
+        self._agents({"p1": {"state": "stopped"}, "p2": {"state": "stopped"}, "p3": {"state": "done"}})
+        code, data = self.run_action(origin="panel", action="open_session", id="a", sid="p2")
+        self.assertEqual((code, data["moved"], data["command"]), (200, "p3", "claude attach p3"))
+        self.assertEqual(self.run_action(origin="panel", action="open_session", id="a", sid="p1")[1]["moved"], "p3")
+        self.assertNotIn("moved", self.run_action(origin="panel", action="open_session", id="a", sid="p3")[1])
+        self.assertEqual(calls, [("p3", None)] * 3)
+
+    def test_session_that_nothing_continues_is_resumed_in_the_task_worktree(self):
+        import aiflow_ui
+        seen = []
+        real = aiflow_ui.open_terminal
+        aiflow_ui.open_terminal = lambda root, sid, title, **kw: seen.append((sid, kw.get("tool"), kw.get("cwd"))) or "tab"
+        self.addCleanup(setattr, aiflow_ui, "open_terminal", real)
+        self.add("a", state="in_progress", sessions={
+            "planner": [{"id": "p1", "session_id": "uuid-p1"}],
+            "worker": [{"id": "w1", "session_id": "uuid-w1"},
+                       {"id": "w2", "session_id": "uuid-w2"}]})  # запущен заново, а не разбужен: другой разговор
+        self._agents({})
+        tree = self.root / ".claude" / "worktrees" / "a"
+        self.run_action(origin="panel", action="open_session", id="a", sid="w1")
+        self.assertEqual(seen[-1], ("uuid-w1", "resume", self.root))  # рабочей копии нет: из корня проекта
+        tree.mkdir(parents=True)
+        self.run_action(origin="panel", action="open_session", id="a", sid="w1")
+        self.assertEqual(seen[-1], ("uuid-w1", "resume", tree))
+        self.assertEqual(aiflow_ui.continued_by(self.task("a"), "w1")["id"], "w1")
+        self.assertIsNone(aiflow_ui.continued_by(self.task("a"), "zzz"))
+
     def test_open_session_with_sid_attaches_alive_and_resumes_stopped(self):
         calls = self._open_terminal_calls()
         self.add("a", state="in_review", sessions={

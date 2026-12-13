@@ -145,8 +145,8 @@ class InteractiveSession(ProjectCase):
         self.assertEqual(self.claude.stopped, [old])
         self.assertEqual(self.tabs, [])
 
-    def test_woken_ordinary_task_opens_no_tab_even_if_it_was_open(self):
-        # так было: вкладку, открытую раз, очередь переоткрывала при каждом пробуждении задачи
+    def test_woken_ordinary_task_reopens_the_tab_that_was_open(self):
+        # так было: человек отвечал планировщику на вопросы, приложил файл — вкладка закрылась и не открылась
         self.add("plain")
         self.tick()
         old = self.sid("plain", "planner")
@@ -159,7 +159,25 @@ class InteractiveSession(ProjectCase):
         t["amendments"] = [{"n": 1, "text": "и ещё README", "at": aiflow.iso(), "source": "cli"}]
         self.store.save_task(t)
         self.tick()
-        self.assertNotEqual(self.sid("plain", "planner"), old)  # пробуждение было
+        new = self.sid("plain", "planner")
+        self.assertNotEqual(new, old)  # пробуждение было
+        self.assertEqual(self.tabs, [{"task": "plain", "sid": new}])
+        self.assertEqual(self.task("plain")["sessions"]["planner"][-1]["continues"], old)
+
+    def test_woken_ordinary_task_opens_no_tab_nobody_watched(self):
+        # так было: вкладку, открытую раз, очередь открывала при каждом пробуждении, даже когда её уже закрыли
+        self.add("plain")
+        self.tick()
+        old = self.sid("plain", "planner")
+        self.claude.finish_turn(old)
+        self.claude.sessions[old]["pid"] = 4242
+        self.claude.fork_on_resume = True
+        self.age("plain", 5, role="planner")
+        t = self.task("plain")
+        t["amendments"] = [{"n": 1, "text": "и ещё README", "at": aiflow.iso(), "source": "cli"}]
+        self.store.save_task(t)
+        self.tick()
+        self.assertNotEqual(self.sid("plain", "planner"), old)
         self.assertEqual(self.tabs, [])
 
     def test_tab_the_queue_opens_leaves_the_foreground_to_the_user(self):

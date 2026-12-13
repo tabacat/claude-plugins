@@ -302,22 +302,34 @@ class Actions:
             return _unknown()
         t = store.task(tid)
         want = body.get("sid")
+        cwd, moved = None, {}
         if want:
             # конкретная сессия шага: она должна принадлежать задаче; живую открываем через attach, остановленную — resume
             entry = next((e for r in ("planner", "worker") for e in ((t or {}).get("sessions") or {}).get(r) or []
                           if e.get("id") == want), None)
             if not entry:
                 return 400, {"error": L("такой сессии у задачи нет", "the task has no such session")}
-            sid = str(want)
             try:
-                live = (aiflow.Claude(store.root).agents().get(sid) or {}).get("state")
+                agents = aiflow.Claude(store.root).agents()
             except aiflow.AiflowError:
-                live = None
+                agents = {}
+
+            def alive(e: dict) -> bool:  # failed, stopped, unknown: not alive
+                return (agents.get(str(e.get("id"))) or {}).get("state") in ("working", "done", "blocked")
+
+            if not alive(entry):
+                # разговор остановленной сессии продолжился в новой (очередь будила её): открываем новую. Страница
+                # панели могла ещё не знать о новой и прислать id прежней
+                last = aiflow_ui.continued_by(t, str(want)) or entry
+                if last is not entry:
+                    entry, moved = last, {"moved": str(last.get("id"))}
+            sid = str(entry.get("id"))
             conversation = aiflow_ui._resume_id(t, sid)
-            if not conversation and live not in ("working", "done", "blocked"):  # failed, stopped, unknown: not alive
+            if not conversation and not alive(entry):
                 conversation = str(entry.get("session_id") or "") or None
                 if not conversation:
                     return 400, {"error": L("сессию нельзя открыть", "the session cannot be opened")}
+                cwd = aiflow_ui.session_dir(store.root, t, entry)
         else:
             sid = aiflow_ui._task_session(t) if t else None
             if not sid:
@@ -325,10 +337,10 @@ class Actions:
             conversation = aiflow_ui._resume_id(t, sid)
         title = aiflow_ui.task_tab_title(t, sid)
         if conversation:
-            where = aiflow_ui.open_terminal(store.root, conversation, title, tool="resume")
-            return 200, {"ok": True, "where": where, "command": f"claude --resume {conversation}"}
+            where = aiflow_ui.open_terminal(store.root, conversation, title, tool="resume", cwd=cwd)
+            return 200, {"ok": True, "where": where, "command": f"claude --resume {conversation}", **moved}
         where = aiflow_ui.open_terminal(store.root, sid, title)
-        return 200, {"ok": True, "where": where, "command": f"claude attach {sid}"}
+        return 200, {"ok": True, "where": where, "command": f"claude attach {sid}", **moved}
 
     def open_orchestrator(self, store, body, origin):
         # чат с координатором проекта: вкладка названа именем проекта
