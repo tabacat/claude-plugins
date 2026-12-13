@@ -28,7 +28,7 @@ from aiflow_core import (
     LOUD_KINDS, NOTIFY_KINDS, NO_TOAST_KINDS, NO_WINDOW, UNTAGGED_TOAST_KINDS, PATH_ASK_RE, PAUSE_LIFTS, PAUSE_NAMES, PLANNER_PLAN_MD, PLANNER_TALK_MD,
     PLUGIN_ROOT, REVIEW_PAUSES, amendment_numbers, blocking_pauses, kept_pause_text, kept_pauses, plan_questions,
     queue_pauses, unplanned_amendments, active_amendments, moved_amendments, amend_marker, amend_marker_n, approve_plan as _core_approve_plan,
-    REVIEW_ACTIONS, SIDE_STATES, STAGES, STAGE_LABEL, STATION, TALK_KINDS, TASK_ID_RE, TEMPLATES, TERMINAL, TickBusy,
+    REVIEW_ACTIONS, SIDE_STATES, STAGES, STAGE_LABEL, STATION, TALK_KINDS, TASK_ID_RE, TEMPLATES, TERMINAL, TaskErrors, TickBusy,
     BUILD, VERSION, WHAT_TO_DO, WORKER_MD, WORKER_STAGES, _BOOT, after, in_plugin_cache, install_rank, age_minutes, aiflow_home,
     boot_time, by_complexity, check_model_field, ci_checks, ci_summary, ci_text, context_choice, gh_account_for, gh_is_read,
     gh_account_env, gh_token, gh_with_retry, GH_LOGIN_RE, LABEL_SPECS, label_spec,
@@ -1262,7 +1262,13 @@ def cmd_reply(args, root: Path) -> int:
 
 
 def cmd_tick(args, root: Path) -> int:
-    for ev in run_tick_now(Store(root)):
+    try:
+        events = run_tick_now(Store(root))
+    except TaskErrors as e:  # проход прошёл, упала обработка отдельных задач: события остальных всё равно показать
+        for ev in e.events:
+            print(f"[aiflow] {ev['text']}")
+        raise
+    for ev in events:
         print(f"[aiflow] {ev['text']}")
     return 0
 

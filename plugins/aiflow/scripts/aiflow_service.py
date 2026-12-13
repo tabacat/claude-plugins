@@ -560,6 +560,13 @@ def _tick_project(root: str, held: dict, next_at: dict, errors: dict, warned: se
     except Exception as e:  # ошибка проекта не должна останавливать службу и другие проекты
         reason = str(e) if isinstance(e, AiflowError) else repr(e)
         text = L(f"сбой прохода очереди: {reason}", f"queue pass failed: {reason}")
+        if isinstance(e, aiflow.TaskErrors):
+            # проход дошёл до конца, упала обработка отдельных задач: события остальных показываем, как обычно,
+            # а сбой висит на карточке проекта, пока задача не пройдёт
+            text = reason
+            if e.events:
+                changed()
+            toasts.add(aiflow.toast_items(cfg, e.events, store.root.name if many else None, _toast_panel(store)))
         prev = errors.get(k) or {}
         err = errors[k] = {"text": text, "count": int(prev.get("count") or 0) + 1, "since": prev.get("since") or aiflow.iso(),
                            "at": aiflow.iso(), "notified": bool(prev.get("notified"))}

@@ -917,6 +917,15 @@ class TickBusy(AiflowError):
     """Проход по проекту уже идёт в другом процессе."""
 
 
+class TaskErrors(AiflowError):
+    """Проход очереди дошёл до конца, но обработка отдельных задач упала с ошибкой в коде aiflow. Остальные
+    задачи проход провёл и состояние сохранил. events — события этого прохода: их надо показать, как обычно."""
+
+    def __init__(self, text: str, events: list[dict]):
+        super().__init__(text)
+        self.events = events
+
+
 def aiflow_home() -> Path:
     return Path(os.environ.get("AIFLOW_HOME") or Path.home() / ".aiflow")
 

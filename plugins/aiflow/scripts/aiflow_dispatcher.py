@@ -10,6 +10,7 @@ import re
 import subprocess
 import sys
 import time
+import traceback
 from pathlib import Path
 
 from aiflow_core import (
@@ -18,7 +19,7 @@ from aiflow_core import (
     DENIED_RE, LIMIT_LOG_TAIL, LIMIT_RE, MANUAL_PAUSES, MARKERS, PATH_ASK_RE, PAUSE_LIFTS, requested_paths, REVIEW_ACTIONS, STAGE_LABEL, STATION,
     TALK_KINDS, amendment_numbers, approve_plan, blocking_pauses, kept_pause_text, kept_pauses, plan_questions, queue_pauses,
     unplanned_amendments, active_amendments, amend_marker,
-    TERMINAL, WHAT_TO_DO, WORKER_STAGES, after, age_minutes, base_ci_summary, ci_checks, ci_summary, context_choice, inbox_dirs, is_direct,
+    TERMINAL, TaskErrors, WHAT_TO_DO, WORKER_STAGES, after, age_minutes, base_ci_summary, ci_checks, ci_summary, context_choice, inbox_dirs, is_direct,
     holds_no_slot, is_human_comment, is_interactive, iso, now, owner_alive, parse_iso, pid_alive, planner_choice, read_json, run, short_reason,
     aiflow_home, step_finder, visited_stations, worker_choice, write_json,
 )
@@ -146,6 +147,7 @@ def _tool(cls, root):
         return MissingTool(e)
 
 
+_CRASHED: dict[tuple[str, str], str] = {}  # (проект, задача) → ошибка в коде aiflow, уже записанная в журнал задачи
 DROP_TRIES = 3  # столько раз пробуем удалить рабочую копию (файлы бывают заняты процессами), потом сдаёмся
 
 
@@ -920,37 +922,12 @@ class Dispatcher:
         self.dropping = any((t.get("worktree_drop") or {}).get("at") for t in tasks)
         self.after_merging = any((t.get("after_merge") or {}).get("at") and not (t.get("after_merge") or {}).get("status")
                                  for t in tasks)
+        crashed: list[str] = []
         for t in tasks:
-            if self.run_after_merge(t) | self.drop_files(t):
-                self.store.save_task(t)
-            self.check_serves(t)  # до удаления рабочей копии: сервер держит её файлы
-            if t.get("state") in TERMINAL and not t.get("worktree_dropped"):
-                try:
-                    if self.drop_worktree(t):
-                        self.store.save_task(t)
-                except OSError as e:
-                    self.store.log(t["id"], {"worktree_drop_error": str(e)})
-            if t.get("state") in TERMINAL and t.get("cleaned"):
-                continue
             try:
-                self.fill_session_ids(t)
-                self.resolve_launching(t)
-                if t.get("hold") and t.get("state") not in TERMINAL:
-                    # задача на паузе: очередь её не двигает — отчёты, ревью, пробуждения ждут «Продолжить».
-                    # Смерженный PR — факт: задача становится merged и без «Продолжить»
-                    seen = self.gh.seen(t["pr"]) if t.get("pr") else None
-                    if seen and seen.get("state") == "MERGED":
-                        self.finish_merged(t)
-                    self.store.save_task(t)
-                    continue
-                self.retire_forks(t)
-                self.setup_worktree(t)
-                self.forget_answered_wait(t)
-                self.advance(t)
-            except AiflowError as e:
-                self.store.log(t["id"], {"error": str(e)})
-                self.emit(t, "error", f"{t['id']}: {e}", key=f"err:{str(e)[:60]}")
-            self.store.save_task(t)
+                self.tick_task(t)
+            except Exception as e:  # ошибка в коде aiflow на одной задаче не останавливает остальные задачи проекта
+                crashed.append(self.task_crashed(t, e))
         pauses = self.q.get("pauses") or {}
         if not queue_pauses(pauses):
             # Красная базовая ветка держит только ревью и мерж: планирование и реализация идут. Задачу,
@@ -961,7 +938,67 @@ class Dispatcher:
         collect_coordinator_usage(self.store)
         self.check_batch_done(tasks)
         self.store.save_queue(self.q)
+        if crashed:
+            raise TaskErrors("; ".join(crashed), self.events)
         return self.events
+
+    def tick_task(self, t: dict) -> None:
+        """Одна задача в проходе: уборка после конца задачи и шаг по её стадии."""
+        if self.run_after_merge(t) | self.drop_files(t):
+            self.store.save_task(t)
+        self.check_serves(t)  # до удаления рабочей копии: сервер держит её файлы
+        if t.get("state") in TERMINAL and not t.get("worktree_dropped"):
+            try:
+                if self.drop_worktree(t):
+                    self.store.save_task(t)
+            except OSError as e:
+                self.store.log(t["id"], {"worktree_drop_error": str(e)})
+        if t.get("state") in TERMINAL and t.get("cleaned"):
+            return
+        try:
+            self.fill_session_ids(t)
+            self.resolve_launching(t)
+            if t.get("hold") and t.get("state") not in TERMINAL:
+                # задача на паузе: очередь её не двигает — отчёты, ревью, пробуждения ждут «Продолжить».
+                # Смерженный PR — факт: задача становится merged и без «Продолжить»
+                seen = self.gh.seen(t["pr"]) if t.get("pr") else None
+                if seen and seen.get("state") == "MERGED":
+                    self.finish_merged(t)
+                self.store.save_task(t)
+                return
+            self.retire_forks(t)
+            self.setup_worktree(t)
+            self.forget_answered_wait(t)
+            self.advance(t)
+        except AiflowError as e:
+            self.store.log(t["id"], {"error": str(e)})
+            self.emit(t, "error", f"{t['id']}: {e}", key=f"err:{str(e)[:60]}")
+        self.store.save_task(t)
+
+    def task_crashed(self, t: dict, e: Exception) -> str:
+        """Обработка задачи упала с ошибкой в коде aiflow (не AiflowError). → строка о сбое для итога прохода.
+        Задача возвращается к состоянию на диске, как будто проход её не трогал: дальше проход (расписание,
+        расход) работает с остальными задачами, а не с наполовину изменённой. Раньше такая ошибка обрывала
+        проход: расписание и очередь не сохранялись, и из-за одной задачи стояли все задачи проекта."""
+        tid = t.get("id") or "?"
+        why = f"{type(e).__name__}: {e}"[:300]
+        key = (str(self.root), tid)
+        if _CRASHED.get(key) != why:  # трассировку — один раз на причину, а не каждый проход
+            _CRASHED[key] = why
+            try:
+                self.store.log(tid, {"crash": why, "traceback": traceback.format_exc()[-4000:]})
+            except Exception:
+                pass
+        try:
+            saved = self.store.task(tid)
+        except Exception:
+            saved = None
+        if saved:
+            t.clear()
+            t.update(saved)
+        return L(f"задача {tid}: ошибка в коде aiflow ({why}); остальные задачи идут, трассировка — "
+                 f".aiflow/{tid}/log.jsonl", f"task {tid}: an error in the aiflow code ({why}); the other tasks go "
+                 f"on, the traceback is in .aiflow/{tid}/log.jsonl")
 
     def fill_session_ids(self, t: dict) -> None:
         for lst in (t.get("sessions") or {}).values():

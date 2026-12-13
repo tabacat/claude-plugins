@@ -5591,3 +5591,54 @@ class TaskFiles(ProjectCase):
         with mock.patch.object(aiflow, "FILE_MAX", 3):
             with self.assertRaisesRegex(aiflow.AiflowError, "big.bin"):
                 aiflow.save_task_files(self.store, "a", [("big.bin", b"1234")])
+
+
+class TaskCrash(ProjectCase):
+    """Ошибка в коде aiflow на одной задаче не останавливает остальные задачи проекта. Так было: проход ловил
+    только AiflowError, KeyError в обработке одной задачи обрывал его до расписания и сохранения очереди — и так
+    каждый проход, пока задачу не снимут."""
+
+    def crash_on(self, tid: str) -> None:
+        real = aiflow.Dispatcher.advance
+
+        def advance(d, t):
+            if t["id"] == tid:
+                t["title"] = "изменено наполовину"
+                raise KeyError("pr")
+            return real(d, t)
+
+        p = mock.patch.object(aiflow.Dispatcher, "advance", advance)
+        p.start()
+        self.addCleanup(p.stop)
+
+    def test_the_other_tasks_go_on_and_the_pass_reports_the_crash(self):
+        self.add("a", title="как было")
+        self.add("b")
+        self.crash_on("a")
+        for _ in range(2):
+            with self.assertRaises(aiflow.TaskErrors) as cm:
+                self.tick()
+        self.assertIn("задача a: ошибка в коде aiflow (KeyError: 'pr')", str(cm.exception))
+        self.assertIsInstance(cm.exception.events, list)
+        self.assertEqual(self.state("b"), "planning")            # расписание до b дошло
+        self.assertEqual(self.task("a")["title"], "как было")    # наполовину изменённая задача на диск не попала
+        log = (self.store.runs / "a" / "log.jsonl").read_text(encoding="utf-8")
+        self.assertEqual(log.count('"traceback"'), 1)            # трассировка — один раз на причину, не каждый проход
+        self.assertIn("KeyError", log)
+
+    def test_service_shows_the_crash_on_the_project_and_passes_the_events_on(self):
+        import aiflow_service as svc
+        self.add("a")
+        self.add("b")
+        self.crash_on("a")
+        held, errors = {}, {}
+        self.addCleanup(lambda: [lk.release() for lk in held.values()])
+        with mock.patch.object(aiflow, "run_tick_now", lambda store, wait=0: self.tick()):
+            for _ in range(2):
+                self.assertTrue(svc._tick_project(str(self.root), held, {}, errors, set(), True, False, svc.Toasts()))
+        shown = aiflow.read_json(self.store.runs / svc.TICK_ERROR)
+        self.assertTrue(shown["text"].startswith("задача a: ошибка в коде aiflow"), shown)
+        self.assertNotIn("сбой прохода", shown["text"])           # проход прошёл: упала одна задача
+        self.assertEqual(shown["count"], 2)
+        self.assertEqual(len([e for e in self.store.events() if e["kind"] == "error"]), 1)  # в ленте — один раз
+        self.assertEqual(self.state("b"), "planning")
