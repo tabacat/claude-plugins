@@ -321,7 +321,11 @@ class Actions:
         import aiflow_ui
         sid, started = aiflow.open_orchestrator(store)
         title = aiflow_ui.session_title({"id": store.root.name}, sid)
-        place = aiflow_ui.open_terminal(store.root, sid, title, exact=True)
+        # Новый чат (после обновления плагина или смены модели) заменяет прежний с тем же заголовком вкладки.
+        # Вкладка прежнего ещё открыта, пока её `claude attach` не заметил остановку сессии. Поиск вкладки по
+        # заголовку нашёл бы её: она вышла бы вперёд и тут же закрылась, а новый чат открылся бы только со
+        # второго нажатия.
+        place = aiflow_ui.open_terminal(store.root, sid, title, exact=True, reuse=not started)
         return 200, {"ok": True, "where": place, "started": started, "command": f"claude attach {sid}"}
 
     def open_reviewer(self, store, body, origin):

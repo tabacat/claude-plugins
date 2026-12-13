@@ -167,7 +167,7 @@ class InteractiveSession(ProjectCase):
         import aiflow_ui
         seen = []
         real = aiflow_ui._open_tab
-        aiflow_ui._open_tab = lambda root, command, title, manual, exact=False, focus=True: seen.append(focus) or "tab"
+        aiflow_ui._open_tab = lambda root, command, title, manual, exact=False, focus=True, reuse=True: seen.append(focus) or "tab"
         self.addCleanup(setattr, aiflow_ui, "_open_tab", real)
         aiflow_ui.open_task_tab(self.store.root, {"id": "live", "title": "x"}, "abcdef12")
         aiflow_ui.open_terminal(self.store.root, "abcdef12", "x")  # кнопка панели — окно выходит вперёд

@@ -189,10 +189,11 @@ def open_task_tab(root: Path, t: dict, sid: str) -> str:
 
 
 def open_terminal(root: Path, sid: str, title: str | None = None, tool: str = "claude", exact: bool = False,
-                  focus: bool = True) -> str:
+                  focus: bool = True, reuse: bool = True) -> str:
     """Открыть сессию в терминале: `claude attach <sid>` или, для ревьюера, `opencode -s <sid>`.
     В Windows Terminal — вкладкой общего окна aiflow с заголовком задачи. Если вкладка этой сессии уже
-    на виду — вывести её окно на передний план. Возвращает, где открыли."""
+    на виду — вывести её окно на передний план. reuse=False — сессия только что запущена: вкладка с тем же
+    заголовком принадлежит прежней сессии, и её не выводим, а открываем новую. Возвращает, где открыли."""
     if not re.fullmatch(r"[A-Za-z0-9][\w\-]{0,100}", sid):
         raise aiflow.AiflowError(L("некорректный id сессии", "invalid session id"))
     if tool == "opencode":
@@ -203,11 +204,13 @@ def open_terminal(root: Path, sid: str, title: str | None = None, tool: str = "c
     claude = shutil.which("claude") or "claude"
     if tool == "resume":  # разговор законченной задачи, чьей рабочей копии уже нет
         return _open_tab(root, [claude, "--resume", sid], title or f"aiflow {sid}", f"claude --resume {sid}", exact)
-    return _open_tab(root, [claude, "attach", sid], title or f"aiflow {sid}", f"claude attach {sid}", exact, focus)
+    return _open_tab(root, [claude, "attach", sid], title or f"aiflow {sid}", f"claude attach {sid}", exact, focus, reuse)
 
 
-def _open_tab(root: Path, command: list[str], title: str, manual: str, exact: bool = False, focus: bool = True) -> str:
-    """focus=False — открывает очередь, а не человек: передний план остаётся у окна, где человек работает."""
+def _open_tab(root: Path, command: list[str], title: str, manual: str, exact: bool = False, focus: bool = True,
+              reuse: bool = True) -> str:
+    """focus=False — открывает очередь, а не человек: передний план остаётся у окна, где человек работает.
+    reuse=False — не искать открытую вкладку с этим заголовком: она от прежней сессии."""
     claude, sid = command[0], command[-1]
     attach = command[1:-1]
     if os.name == "nt":
@@ -215,7 +218,7 @@ def _open_tab(root: Path, command: list[str], title: str, manual: str, exact: bo
         if not focus:
             import ctypes
             prev = ctypes.windll.user32.GetForegroundWindow()  # type: ignore[attr-defined]
-        elif _win_focus(title, exact=exact):
+        elif reuse and _win_focus(title, exact=exact):
             return L("уже открытой вкладке", "the tab that was already open")
         flags = getattr(subprocess, "CREATE_NEW_CONSOLE", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
         wt = shutil.which("wt.exe") or shutil.which("wt")
