@@ -93,3 +93,41 @@ class Transcript(ProjectCase):
         self.assertEqual(get("p1", "wrong")[0], 403)
         self.assertEqual(get("other", svc.panel_token())[0], 404)
         self.assertTrue(Path(aiflow_usage.transcript_path(SID) or "").is_file())
+
+    def test_script_log_needs_the_panel_token(self):
+        self.add("a")
+        aiflow.write_json(self.root / ".aiflow" / "config.json", {"plan_check": "off", "after_merge": ["deploy", "notify"]})
+        self.patch("a", state="merged", after_merge={"wanted": "x", "scripts": [
+            {"cmd": "deploy", "status": "ok", "code": 0, "at": "x", "started": "x"},
+            {"cmd": "notify", "status": "ok", "code": 0, "at": "x", "started": "x"}]})
+        logs = self.store.runs / "a" / "after_merge"
+        logs.mkdir(parents=True)
+        (logs / "0.log").write_text("x" * 300_000 + "tail-end", encoding="utf-8")
+        import aiflow_service as svc
+        import aiflow_ui
+        srv, _ = aiflow_ui.start_server(lambda: [self.store], 0, threading.Event(), service=True)
+        self.addCleanup(srv.server_close)
+        self.addCleanup(srv.shutdown)
+        key = svc.project_key(self.store.root)
+
+        def get(query: str, token: str | None) -> tuple[int, dict]:
+            url = f"http://127.0.0.1:{srv.server_address[1]}/api/script_log?project={key}&id={query}"
+            req = urllib.request.Request(url, headers={"X-Aiflow-Token": token} if token else {})
+            try:
+                with urllib.request.urlopen(req, timeout=10) as r:
+                    return r.status, json.loads(r.read())
+            except urllib.error.HTTPError as e:
+                return e.code, json.loads(e.read() or b"{}")
+
+        ok = "a&hook=after_merge&index="
+        self.assertEqual(get(ok + "0", None)[0], 403)
+        self.assertEqual(get(ok + "0", "wrong")[0], 403)
+        code, data = get(ok + "0", svc.panel_token())
+        self.assertEqual(code, 200)
+        self.assertTrue(data["truncated"] and data["text"].endswith("tail-end"))
+        self.assertEqual((len(data["text"]), data["size"], data["status"]), (200 * 1024, 300_008, "ok"))
+        code, data = get(ok + "1", svc.panel_token())
+        self.assertEqual((code, data["text"], data["missing"]), (200, "", True))
+        self.assertEqual(get(ok + "5", svc.panel_token())[0], 404)
+        self.assertEqual(get("zzz&hook=after_merge&index=0", svc.panel_token())[0], 404)
+        self.assertEqual(get("a&hook=other&index=0", svc.panel_token())[0], 404)

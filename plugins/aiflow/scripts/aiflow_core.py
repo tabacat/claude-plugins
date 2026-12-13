@@ -143,7 +143,7 @@ def after_merge_rerun(t: dict, cmds: list[str], index) -> tuple[str, dict]:
     for i, cmd in enumerate(cmds):
         s = stored[i] if i < len(stored) and isinstance(stored[i], dict) and stored[i].get("cmd") == cmd else None
         keep = s is not None and (i < index or (i > index and s.get("status") == "ok"))
-        scripts.append(dict(s) if keep else {"cmd": cmd, "status": "wait", "code": None, "at": None})
+        scripts.append(dict(s) if keep else {"cmd": cmd, "status": "wait", "code": None, "at": None, "started": None})
     return "", {"wanted": iso(), "from": index, "scripts": scripts}
 
 

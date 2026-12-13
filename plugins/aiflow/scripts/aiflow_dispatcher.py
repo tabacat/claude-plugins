@@ -634,6 +634,17 @@ class Dispatcher:
         self.store.log(t["id"], {"files_dropped": iso()})
         return True
 
+    def after_merge_output(self, t: dict, am: dict, command=None) -> str:
+        """Путь к файлу вывода упавшей команды after_merge (в тексте события): строка с этой командой, иначе первая
+        упавшая; без списка скриптов — общий журнал."""
+        rows = [(k, s) for k, s in enumerate(am.get("scripts") or []) if isinstance(s, dict) and s.get("status") == "fail"]
+        i = next((k for k, s in rows if command and s.get("cmd") == command), rows[0][0] if rows else None)
+        try:
+            base = self.store.runs.relative_to(self.store.root).as_posix()
+        except ValueError:
+            base = ".aiflow"
+        return f"{base}/{t['id']}/after_merge/{i}.log" if i is not None else f"{base}/{t['id']}/after_merge.log"
+
     def run_after_merge(self, t: dict) -> bool:
         """Команды after_merge для смерженной задачи — в фоне, по одной задаче за раз: две выкатки подряд не должны
         идти одновременно. Итог пишет `aiflow after-merge` в .aiflow/<id>/after_merge.json; о сбое говорим один раз.
@@ -666,10 +677,11 @@ class Dispatcher:
             am.update(status=res["status"], done_at=res.get("at"))
             self.after_merging = False
             if res["status"] != "done":
+                out = self.after_merge_output(t, am, res.get("command"))
                 self.emit(t, "after_merge_failed", L(f"{t['id']}: команда после мержа «{res.get('command') or '?'}» не удалась "
-                                        f"(код {res.get('code')}); журнал — .aiflow/{t['id']}/after_merge.log",
+                                        f"(код {res.get('code')}); вывод — {out}, кнопка «Вывод» в панели",
                                         f"{t['id']}: the after-merge command `{res.get('command') or '?'}` failed "
-                                        f"(exit code {res.get('code')}); log: .aiflow/{t['id']}/after_merge.log"),
+                                        f"(exit code {res.get('code')}); output: {out}, the \"Output\" button in the panel"),
                           key=key)
             return True
         if not owner_alive(am) and age_minutes(am.get("at")) > 1:
@@ -2598,8 +2610,11 @@ class Dispatcher:
                 except AiflowError:
                     pr = None  # не вышло — доберёт backfill_lines
             self.record_lines(t, pr)
-        if [c for c in self.cfg.get("after_merge") or [] if str(c).strip()]:
-            t["after_merge"] = {"wanted": iso()}  # запустит run_after_merge, когда до задачи дойдёт черёд
+        cmds = [str(c) for c in self.cfg.get("after_merge") or [] if str(c).strip()]
+        if cmds:
+            # запустит run_after_merge, когда до задачи дойдёт черёд; список scripts — метка задачи новой версии
+            t["after_merge"] = {"wanted": iso(), "scripts": [
+                {"cmd": c, "status": "wait", "code": None, "at": None, "started": None} for c in cmds]}
         self.emit(t, "merged", L(f"{t['id']}: смержено в {self.cfg['base_branch']} — PR #{t['pr']}",
                                  f"{t['id']}: merged into {self.cfg['base_branch']} — PR #{t['pr']}"), key="merged")
         self.adv_merged(t)

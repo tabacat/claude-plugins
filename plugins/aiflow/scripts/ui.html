@@ -1092,7 +1092,8 @@ function openSessions(key, id) {
   const t = findTask(key, id);
   const list = (t && t.sessions) || [];
   if (!list.length) return toast(T("У задачи ещё нет сессий", "The task has no sessions yet"));
-  Object.assign(viewer, { key, id, shown: "", open: new Set(), subs: {}, back: document.activeElement });
+  $("vsel").hidden = false;
+  Object.assign(viewer, { mode: "", key, id, shown: "", open: new Set(), subs: {}, back: document.activeElement });
   $("vttl").textContent = `${id}: ${t.title || ""}`;
   $("vsel").innerHTML = list.map(s => `<option value="${esc(s.id)}">${esc(sessionLabel(s))}</option>`).join("");
   viewer.sid = list[list.length - 1].id;
@@ -1109,6 +1110,8 @@ function openSessions(key, id) {
 
 function closeSessions() {
   clearInterval(viewer.timer);
+  viewer.mode = "";
+  $("vsel").hidden = false;
   $("viewer").hidden = true;
   $("vmsgs").innerHTML = "";
   restoreFocus(viewer.back);
@@ -1862,12 +1865,63 @@ function amPopHTML(ref) {
   if (!h) return "";
   const rows = h.scripts.map((s, i) => {
     const b = AM_BUCKET[s.status] || "queue", w = AM_WORDS[s.status] || AM_WORDS.wait;
-    const meta = [T(...w), s.status === "fail" && s.code != null ? T("код ", "code ") + s.code : "", s.at && s.status !== "wait" ? time(s.at) : ""].filter(Boolean).join(" · ");
+    const fin = s.status === "ok" || s.status === "fail";
+    const meta = [T(...w), s.code != null && fin ? T("код ", "code ") + s.code : "", s.at && s.status !== "wait" ? time(s.at) : "",
+      fin ? ciSecs({ started_at: s.started, completed_at: s.at }) : ""].filter(Boolean).join(" · ");
     const dis = h.busy || amBusy.has(ref) ? " disabled" : "";
-    const btn = `<button type="button" class="s" data-am-rerun="${esc(ref)}" data-am-index="${i}"${dis}>${h.legacy ? T("Запустить все заново", "Rerun all") : T("Запустить", "Rerun")}</button>`;
+    const out = s.status === "wait" ? "" : `<button type="button" class="s" data-am-log="${esc(ref)}" data-am-index="${i}">${T("Вывод", "Output")}</button> `;
+    const btn = out + `<button type="button" class="s" data-am-rerun="${esc(ref)}" data-am-index="${i}"${dis}>${T("Запустить", "Rerun")}</button>`;
     return `<div class="ci-job is-${b}"><span class="ic">${ciIcon(b)}</span><span><span class="nm" title="${esc(s.cmd)}"><code>${esc(s.cmd)}</code></span><span class="nt">${esc(meta)}</span></span><span class="st">${btn}</span></div>`;
   }).join("");
-  return `<div class="ci-head"><div class="ci-title"><b>after_merge</b><span class="when">${esc(amText(h))}</span></div></div><div class="ci-list">${rows}</div>`;
+  const passed = h.scripts.filter(s => s.status === "ok").length;
+  const count = T(`${passed}/${h.scripts.length} прошли`, `${passed}/${h.scripts.length} passed`);
+  return `<div class="ci-head"><div class="ci-title"><b>after_merge</b><span class="when">${esc(count)} · ${esc(amText(h))}</span></div></div><div class="ci-list">${rows}</div>`;
+}
+// Вывод команды after_merge — в окне просмотра (#viewer) вместо переписки сессии; пока команда идёт, текст обновляется
+async function amLog(ref, index) {
+  const base = baseRef(ref), i = base.lastIndexOf("|"), key = base.slice(0, i), id = base.slice(i + 1);
+  const t = taskAt(base), s = t && amHook(t) && amHook(t).scripts[index];
+  Object.assign(viewer, { mode: "log", key, id, index, shown: "", back: document.activeElement });
+  $("vttl").textContent = `${id}: ${s ? s.cmd : "after_merge"}`;
+  $("vsel").hidden = true;
+  $("vmsgs").innerHTML = `<div class="empty">${esc(T("Загрузка…", "Loading…"))}</div>`;
+  $("viewer").hidden = false;
+  $("vclose").focus();
+  clearInterval(viewer.timer);
+  const mine = `${key}|${id}|${index}`;
+  const same = () => viewer.mode === "log" && !$("viewer").hidden && `${viewer.key}|${viewer.id}|${viewer.index}` === mine;
+  const again = async () => {
+    if (!same()) return;
+    const h = taskAt(base) && amHook(taskAt(base));
+    const cur = h && h.scripts[index];
+    await loadAmLog();
+    // опрос идёт, пока строка не станет итоговой (ждёт — тоже ждём); нет задачи или скрипта — хватит
+    if (same() && (!cur || ["ok", "fail", "skip"].includes(cur.status))) clearInterval(viewer.timer);
+  };
+  await again();
+  if (!same()) return;  // пока читали, окно закрыли или открыли другой вывод
+  clearInterval(viewer.timer);
+  viewer.timer = setInterval(again, 3000);
+}
+async function loadAmLog() {
+  const box = $("vmsgs"), mine = `${viewer.key}|${viewer.id}|${viewer.index}`;
+  if (viewer.mode !== "log" || $("viewer").hidden) return;
+  let data;
+  try {
+    data = (await api("GET", `/api/script_log?project=${encodeURIComponent(viewer.key)}&id=${encodeURIComponent(viewer.id)}&hook=after_merge&index=${viewer.index}`)).data;
+  } catch (e) {
+    toastErr(T("Не удалось прочитать вывод: ", "Could not read the output: ") + e.message);
+    box.innerHTML = `<div class="empty">${esc(T("Не удалось прочитать вывод: ", "Could not read the output: ") + e.message)}</div>`;
+    return;
+  }
+  if (viewer.mode !== "log" || mine !== `${viewer.key}|${viewer.id}|${viewer.index}` || $("viewer").hidden) return;
+  const note = data.truncated ? `<div class="empty">${esc(T("показан конец вывода", "showing the end of the output"))}</div>` : "";
+  const body = data.missing ? `<div class="empty">${esc(T("Вывод не сохранён", "No output saved"))}</div>`
+    : data.text ? `<pre style="white-space:pre-wrap;word-break:break-word;font-family:var(--mono,monospace);margin:0">${esc(data.text)}</pre>`
+    : `<div class="empty">${esc(T("Скрипт ничего не вывел", "The script printed nothing"))}</div>`;
+  const atEnd = box.scrollHeight - box.scrollTop - box.clientHeight < 40;
+  box.innerHTML = note + body;
+  if (atEnd) box.scrollTop = box.scrollHeight;
 }
 const amBusy = new Set();
 async function amRerun(ref, index) {
@@ -2079,7 +2133,7 @@ function renderBoard(p) {
     const pr = t.pr ? (t.pr_url ? prButton(t) : `<span class="chip pr pr-draft">PR #${esc(t.pr)}</span>`) : "";
     // метка CI — в бруске шага «Ждёт ревью» и «Ревью»; окно проверок открывается по ней
     const ci = (!isEnded(t) && [4, 5].includes(t.stage ?? 0) ? ciChip(me, t) : "")
-      + (t.scripts_pending && amHook(t) && (t.stage ?? 0) === amHook(t).step ? amChip(me, t) : "");
+      + (amHook(t) ? amChip(me, t) : "");  // после мержа: на шаге «Мерж», пока скрипты идут, и на «Готово», чтобы вывод остался доступен
     // Все действия задачи — в меню «⋯»
     const mi = (attrs, label, title, extra = "", meta = "") => `<button type="button" role="menuitem" class="menu-item${extra}" ${attrs} title="${title}"><span>${label}</span>${meta ? `<span class="mmeta">${meta}</span>` : ""}</button>`;
     const items = [];
@@ -2336,6 +2390,8 @@ document.addEventListener("click", (e) => {
   if (cr) return ciRerun(cr.dataset.ciRerun);
   const ar = e.target.closest("[data-am-rerun]");
   if (ar) return ar.disabled ? undefined : amRerun(ar.dataset.amRerun, Number(ar.dataset.amIndex));
+  const al = e.target.closest("[data-am-log]");
+  if (al) return amLog(al.dataset.amLog, Number(al.dataset.amIndex));
   const cc = e.target.closest("[data-ci]");
   if (cc) {  // щелчок закрепляет окно, второй — закрывает
     const ref = cc.dataset.ci;
