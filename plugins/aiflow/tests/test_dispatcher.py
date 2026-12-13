@@ -22,6 +22,7 @@ import aiflow_core
 import aiflow_dispatcher
 import aiflow_prompts
 import aiflow_tools
+import aiflow_view
 
 
 class Planning(ProjectCase):
@@ -319,6 +320,35 @@ class ReportChecks(ProjectCase):
         self.report("a", "worker", "done")
         self.tick()
         self.assertEqual(self.state("a"), "ready")
+
+    def test_ready_implementation_is_told_in_the_feed(self):
+        # так было: между «план одобрен» и «смержено» лента молчала, и задача выглядела зависшей
+        self.implementing()
+        self.report("a", "worker", "ready_for_review", 7)
+        events = self.tick()
+        self.assertEqual([e["text"] for e in events if e["kind"] == "ready"],
+                         ["a: реализация готова — PR #7 в очереди на ревью"])
+        self.assertNotIn("ready", aiflow_core.NOTIFY_KINDS)  # в ленте есть, системного уведомления нет
+
+    def test_last_activity_is_the_last_write_of_a_working_session(self):
+        self.implementing()
+        row = lambda: aiflow.build_state(self.store, self.claude.agents())["tasks"][0]  # noqa: E731
+        self.assertIsNone(row()["active_at"])  # транскрипта ещё нет
+        e = self.task("a")["sessions"]["worker"][-1]
+        e["session_id"] = e.get("session_id") or "uuid-worker-a"
+        self.patch("a", sessions=self.task("a")["sessions"] | {"worker": [e]})
+        f = Path(os.environ["CLAUDE_CONFIG_DIR"]) / "projects" / "C--repo" / f"{e['session_id']}.jsonl"
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_text("{}\n", encoding="utf-8")
+        os.utime(f, (time.time() - 240, time.time() - 240))
+        self.claude.sessions[e["id"]]["state"] = "working"
+        self.assertAlmostEqual(aiflow.age_minutes(row()["active_at"]), 4, delta=0.5)
+        self.claude.sessions[e["id"]]["state"] = "done"
+        self.assertIsNone(row()["active_at"])  # сессия закончила ход: работа не идёт
+        # ревьюер читает PR, пока сессия молчит: работа — его последний шаг
+        aiflow.write_json(self.store.runs / "a" / "phase.json", {"pid": os.getpid(), "at": ago(1), "phase": "reviewer"})
+        with mock.patch.object(aiflow_view, "owner_alive", lambda ph: True):
+            self.assertAlmostEqual(aiflow.age_minutes(row()["active_at"]), 1, delta=0.5)
 
     def test_pr_of_another_branch_is_sent_back_then_to_human(self):
         self.start()
@@ -1872,6 +1902,41 @@ class AutoReview(ProjectCase):
         self.assertNotIn("auto_review", self.task("a"))
         self.tick()
         self.assertEqual(len(self.claude.resumed), 1)  # дальше цикл ведёт исполнитель
+
+    def review_news(self, events: list[dict]) -> list[str]:
+        return [e["text"] for e in events if e["kind"] == "review"]
+
+    def test_each_review_result_is_told_in_the_feed_once(self):
+        self.ready()
+        self.gh.behind_by = 0
+        self.tick()
+        aiflow.write_json(self.root / ".aiflow" / "a" / "review.json", {
+            "at": ago(-0.05), "pr": 1, "round": 1, "status": "changes_requested",
+            "comments": [{"severity": "blocking", "text": "x"}, {"severity": "nit", "text": "y"}]})
+        self.assertEqual(self.review_news(self.tick()),
+                         ["a: ревью, раунд 1: замечаний 2, из них блокирующих 1 — исполнитель правит"])
+        self.assertEqual(self.review_news(self.tick()), [])
+        # второй заход ведёт исполнитель: его итог приходит тем же файлом
+        aiflow.write_json(self.root / ".aiflow" / "a" / "review.json",
+                          {"at": ago(-0.1), "pr": 1, "round": 2, "status": "approved"})
+        self.report("a", "worker", "approved", 1)
+        self.assertEqual(self.review_news(self.tick()), ["a: ревьюер одобрил PR #1, раунд 2"])
+        self.assertNotIn("review", aiflow_core.NOTIFY_KINDS)
+
+    def test_red_build_of_the_pr_is_told_in_the_feed(self):
+        self.ready()
+        self.gh.behind_by = 0
+        self.tick()
+        aiflow.write_json(self.root / ".aiflow" / "a" / "review.json",
+                          {"at": ago(-0.05), "pr": 1, "round": 0, "status": "ci_failed", "failed": ["backend"]})
+        self.assertEqual(self.review_news(self.tick()), ["a: сборка PR #1 красная (backend) — исполнитель чинит"])
+
+    def test_result_of_an_earlier_review_visit_is_not_told(self):
+        self.ready()
+        self.gh.behind_by = 0
+        aiflow.write_json(self.root / ".aiflow" / "a" / "review.json",
+                          {"at": ago(10), "pr": 1, "round": 1, "status": "changes_requested", "comments": []})
+        self.assertEqual(self.review_news(self.tick()) + self.review_news(self.tick()), [])
 
     def test_terminal_failure_goes_to_human_without_a_wake(self):
         self.ready()

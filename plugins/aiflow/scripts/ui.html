@@ -2134,9 +2134,11 @@ function renderBoard(p) {
     const word = `<span class="tword ${st.wcls}" data-tip="${esc(t.label)}">${esc(st.word)}</span>`;
     // у задачи из очень старой версии даты создания может не быть: тогда только обновление
     const upd = t.updated_at || t.created_at;
+    // когда по задаче последний раз шла работа (сессия писала, ревьюер читал): «обновлена» — только смена стадии
+    const worked = t.active_at ? ` · <span title="${T("Сессия или ревью последний раз работали", "The session or the review last worked")} ${esc(fullTime(t.active_at))}">${T("работа в", "active at")} ${esc(time(t.active_at))}</span>` : "";
     const dates = !upd ? ""
-      : t.created_at ? `<span class="tdates" title="${T("Создана", "Created")} ${esc(fullTime(t.created_at))}; ${T("обновлена", "updated")} ${esc(fullTime(upd))}">${T("создана", "created")} ${esc(time(t.created_at))} · ${T("обновлена", "updated")} ${esc(time(upd))}</span>`
-      : `<span class="tdates" title="${T("Обновлена", "Updated")} ${esc(fullTime(upd))}">${T("обновлена", "updated")} ${esc(time(upd))}</span>`;
+      : t.created_at ? `<span class="tdates" title="${T("Создана", "Created")} ${esc(fullTime(t.created_at))}; ${T("обновлена", "updated")} ${esc(fullTime(upd))}">${T("создана", "created")} ${esc(time(t.created_at))} · ${T("обновлена", "updated")} ${esc(time(upd))}${worked}</span>`
+      : `<span class="tdates" title="${T("Обновлена", "Updated")} ${esc(fullTime(upd))}">${T("обновлена", "updated")} ${esc(time(upd))}${worked}</span>`;
     const srv = (t.serve || []).filter(s => s.alive).map(serveChip).join("");
     const use = t.tokens ? `<span class="tuse num"${cyclesTotal(t) ? ` data-tip="${T("Всего циклов", "Total cycles")}: ${num(cyclesTotal(t))}. ${esc(cyclesTitle(t))}"` : ""}>${tokens(t.tokens)}${T(" токенов", " tokens")}${t.cost ? " · " + money(t.cost) : ""}</span>` : "";
     const pr = t.pr ? (t.pr_url ? prButton(t) : `<span class="chip pr pr-draft">PR #${esc(t.pr)}</span>`) : "";

@@ -438,6 +438,14 @@ def pending_background(session_id: str | None) -> list[dict]:
     return [v for k, v in started.items() if k not in done]
 
 
+def transcript_written_at(session_id: str | None) -> str | None:
+    """Когда сессия последний раз что-то записала в свой транскрипт (ISO, UTC); None — транскрипта нет."""
+    age = transcript_age_minutes(session_id)
+    if age is None:
+        return None
+    return (dt.datetime.now(dt.timezone.utc) - dt.timedelta(minutes=age)).isoformat(timespec="seconds")
+
+
 def transcript_path(session_id: str | None) -> str | None:
     if not session_id:
         return None

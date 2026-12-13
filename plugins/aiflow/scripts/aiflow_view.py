@@ -17,7 +17,8 @@ import aiflow_serve
 from aiflow_store import FileLock, Store
 from aiflow_usage import (
     CYCLE_ROLES, add_usage, cache_hit_rate, coordinator_sessions, coordinator_state, done_note, message_usage, price_table, priced,
-    reviewer_runs, session_messages, task_cycles, task_steps, task_tokens, task_tokens_by_role, task_usage, usage_cost,
+    reviewer_runs, session_messages, task_cycles, task_steps, task_tokens, task_tokens_by_role, task_usage,
+    transcript_written_at, usage_cost,
 )
 from aiflow_prompts import goal_rounds, waiting_deps
 
@@ -496,6 +497,7 @@ def build_state(store: Store, sessions: dict[str, dict] | None = None, repo_url:
             "split_of": t.get("split_of"), "split_into": t.get("split_into") or [],
             "goal": t.get("goal"), "goal_round": t.get("goal_round") if t.get("goal") else None, "goal_info": goal,
             "created_at": t.get("created_at"), "updated_at": task_updated_at(t),
+            "active_at": last_activity(store, t, cur.get("state")),
             "open_url": svc.task_open_url(project, t["id"], panel, app=app_links) if panel else None,
             "launching": bool(t.get("launching")), "review_lock": t["id"] in (q.get("review_locks") or []),
             "amendments": len(t.get("amendments") or []),
@@ -529,6 +531,26 @@ def build_state(store: Store, sessions: dict[str, dict] | None = None, repo_url:
         "tasks": out, "events": list(reversed(store.events(40))), "now": iso(),
         "stats": build_stats(store, STATS_DAYS, tasks),
     }
+
+
+def last_activity(store: Store, t: dict, session_state: str | None) -> str | None:
+    """Когда по незаконченной задаче последний раз шла работа: сессия писала в свой транскрипт или ревью
+    обновляло свою фазу (ревьюер читает PR, пока сессия исполнителя молчит). None — сейчас никто не работает.
+    Так было: «обновлена» — время смены стадии, и задача, которая час шла по раундам ревью, выглядела зависшей."""
+    if t.get("state") in TERMINAL:
+        return None
+    marks = []
+    if session_state == "working":
+        for role in ("worker", "planner"):
+            lst = (t.get("sessions") or {}).get(role) or []
+            if lst:
+                marks.append(transcript_written_at(lst[-1].get("session_id")))
+                break
+    ph = read_json(store.runs / t["id"] / "phase.json", {}) or {}
+    if ph and owner_alive(ph):
+        marks.append(ph.get("at"))
+    times = [(d, m) for d, m in ((parse_iso(m), m) for m in marks) if d]
+    return max(times)[1] if times else None
 
 
 def task_updated_at(t: dict) -> str | None:
@@ -587,7 +609,9 @@ def print_status(state: dict) -> None:
                      fmt_tokens(t["tokens"]), fmt_hit(t.get("usage")), str(sum((t.get("cycles") or {}).values()) or "—"),
                      f"${t['cost']:.2f}" if t.get("cost") else "—",
                      fmt_when(t.get("created_at")), fmt_when(t.get("updated_at")),
-                     f"{s.get('role')} {s.get('id')} {s.get('state') or ''}".strip() if s else "—"))
+                     (f"{s.get('role')} {s.get('id')} {s.get('state') or ''}".strip()
+                      + (L(f", работа в {fmt_when(t['active_at'])}", f", active at {fmt_when(t['active_at'])}")
+                         if t.get("active_at") else "")) if s else "—"))
     widths = [max(len(str(r[i])) for r in rows) for i in range(len(rows[0]))]
     for r in rows:
         print("  ".join(str(c).ljust(w) for c, w in zip(r, widths, strict=True)))

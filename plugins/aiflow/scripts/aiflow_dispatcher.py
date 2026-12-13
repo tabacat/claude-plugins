@@ -2125,6 +2125,9 @@ class Dispatcher:
                 t["pr"] = int(n)
                 t["ready_at"] = iso()
                 self.set_state(t, "ready", L("реализация готова", "implementation ready"))
+                self.emit(t, "ready", L(f"{t['id']}: реализация готова — PR #{t['pr']} в очереди на ревью",
+                                        f"{t['id']}: implementation ready — PR #{t['pr']} is queued for review"),
+                          key=f"ready:{rep.get('rid')}")
                 return
             if rep.get("status") in ("error", "blocked", "limit_reached"):
                 return self.to_human(t, rep.get("summary") or f"worker: {rep.get('status')}", "asks")
@@ -2335,6 +2338,7 @@ class Dispatcher:
                                         f"{t['id']}: PR #{t['pr']} closed, task cancelled"), key="cancelled")
             return
         labels = {lb.get("name") for lb in pr.get("labels") or []}
+        self.note_review_round(t)
         if self.watch_auto_review(t):
             return
         rep = self.new_report(t, "worker")
@@ -2433,6 +2437,39 @@ class Dispatcher:
                 self.to_human(t, L(f"ревью не двигается {int(min(quiet))} мин, хотя сессия числится занятой",
                                    f"the review has not moved for {int(min(quiet))} min, though the session is marked busy"),
                               "stall")
+
+    def note_review_round(self, t: dict) -> None:
+        """Событие в ленту об итоге захода ревью: красная сборка PR, замечания ревьюера, одобрение. Так было:
+        между «план одобрен» и «смержено» лента молчала час и больше, и задача, которая шла по раундам ревью,
+        выглядела зависшей. Итог, после которого задача уходит к человеку или ревью повторяется само, пишет
+        своё событие (needs_human, retry). Без системного уведомления: от пользователя тут ничего не нужно."""
+        rv = self.store.review(t["id"]) or {}
+        at, status = rv.get("at"), rv.get("status")
+        if not at or not after(at, t.get("state_at")):
+            return  # итог прошлого захода в ревью: задача с тех пор возвращалась в очередь
+        tid, pr, rnd = t["id"], t.get("pr"), rv.get("round")
+        ru, en = (f", раунд {rnd}", f", round {rnd}") if rnd else ("", "")
+        if status == "changes_requested":
+            comments = [c for c in rv.get("comments") or [] if isinstance(c, dict)]
+            blocking = sum(1 for c in comments if c.get("severity") == "blocking")
+            text = L(f"{tid}: ревью{ru}: замечаний {len(comments)}, из них блокирующих {blocking} — исполнитель правит",
+                     f"{tid}: review{en}: {len(comments)} findings, {blocking} of them blocking — the worker corrects them")
+        elif status == "ci_failed":
+            failed = ", ".join(str(n) for n in (rv.get("failed") or [])[:3] if n)
+            ru, en = (f" ({failed})", f" ({failed})") if failed else ("", "")
+            text = L(f"{tid}: сборка PR #{pr} красная{ru} — исполнитель чинит",
+                     f"{tid}: the build of PR #{pr} is red{en} — the worker corrects it")
+        elif status == "merge_conflict":
+            text = L(f"{tid}: PR #{pr} конфликтует с базовой веткой — исполнитель обновляет ветку",
+                     f"{tid}: PR #{pr} conflicts with the base branch — the worker updates the branch")
+        elif status == "human_input":
+            text = L(f"{tid}: в PR #{pr} комментарий человека — исполнитель отвечает на него",
+                     f"{tid}: PR #{pr} has a comment from a human — the worker answers it")
+        elif status == "approved":
+            text = L(f"{tid}: ревьюер одобрил PR #{pr}{ru}", f"{tid}: the reviewer approved PR #{pr}{en}")
+        else:
+            return
+        self.emit(t, "review", text, key=f"review:{at}")
 
     def adv_needs_human(self, t: dict) -> None:
         if self.continued_by_human(t):
