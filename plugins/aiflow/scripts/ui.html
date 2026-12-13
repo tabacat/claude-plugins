@@ -418,9 +418,11 @@ button.bh.go:hover .bn { text-decoration: underline; text-underline-offset: 3px;
 .empty-card svg { width: 40px; height: 40px; color: var(--muted); }
 .empty-card h2 { font-size: 18px; font-weight: 700; margin: 8px 0 4px; }
 .empty-card code { color: var(--ink); }
-/* легенда под доской: цвет бруска и слово состояния — одного цвета */
-.tlegend { margin-top: 24px; padding-top: 14px; border-top: 1px solid var(--rule); display: flex; flex-direction: column; gap: 10px; color: var(--muted); font-size: 12px; }
-.tlegend .sw { display: flex; flex-wrap: wrap; gap: 6px 16px; align-items: center; }
+/* легенда индикаторов — в окне по кнопке «?» в шапке; цвет бруска и слово состояния — одного цвета */
+.helpbtn { width: 34px; padding: 0; border-radius: 50%; font-size: 15px; font-weight: 650; }
+.dialog.tlegend { width: min(560px, 100%); }
+.tlegend p.lgnote { color: var(--muted); font-size: 12.5px; }
+.tlegend .sw { display: flex; flex-direction: column; gap: 8px; font-size: 13.5px; color: var(--ink-2); }
 .tlegend .sw > span { display: inline-flex; align-items: center; gap: 6px; }
 .tlegend .lsw { display: inline-block; width: 18px; height: 10px; border-radius: 3px; flex: none; }
 .lsw.done { background: var(--step); }
@@ -593,6 +595,7 @@ button.bh.go:hover .bn { text-decoration: underline; text-underline-offset: 3px;
       <option value="status" data-en="Last status change">по обновлению статусов</option>
       <option value="newest" data-en="Newest task">по новой задаче</option>
     </select>
+    <button type="button" class="helpbtn" id="helpbtn" aria-haspopup="dialog" title="Что значат индикаторы" data-en-title="What the indicators mean" aria-label="Что значат индикаторы" data-en-aria-label="What the indicators mean">?</button>
   <button type="button" id="install" hidden title="Панель станет отдельным приложением: своё окно, значок на панели задач и в меню «Пуск», счётчик задач, которые ждут вас" data-en-title="The panel becomes a separate app: its own window, an icon on the taskbar and in the Start menu, a count of tasks waiting for you" data-en="Install app">Установить приложение</button>
     <button type="button" id="logout" hidden data-en="Log out">Выйти</button>
   </div>
@@ -620,7 +623,11 @@ button.bh.go:hover .bn { text-decoration: underline; text-underline-offset: 3px;
   <p data-en="connecting to the service…">подключение к службе…</p>
 </section></div>
 
-<footer class="tlegend">
+</div>
+
+<div class="scrim" id="legend" hidden>
+<div class="dialog tlegend" role="dialog" aria-modal="true" aria-labelledby="legendttl">
+  <div class="dh"><h2 id="legendttl" data-en="What the indicators mean">Что значат индикаторы</h2><button type="button" class="icon-btn" data-legend-close aria-label="Закрыть" data-en-aria-label="Close"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 3.5l9 9M12.5 3.5l-9 9" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></button></div>
   <div class="sw">
     <span><i class="lsw done"></i><span data-en="step passed">шаг пройден</span></span>
     <span><i class="lsw run"></i><span data-en="running: a session is working">идёт: сессия работает</span></span>
@@ -633,9 +640,9 @@ button.bh.go:hover .bn { text-decoration: underline; text-underline-offset: 3px;
     <span><i class="lsw ok"></i><span data-en="done or answered without a PR">выполнена или ответ дан, без PR</span></span>
     <span><i class="lsw fold"></i><span data-en="passed steps folded: a click unfolds them">пройденные шаги сложены: щелчок разворачивает</span></span>
   </div>
-  <div data-en="The “holds…” chip and the dependencies in a brick highlight the related tasks.">Метка «держит…» и зависимости в бруске подсвечивают связанные задачи.</div>
+  <p class="lgnote" data-en="The “holds…” chip and the dependencies in a brick highlight the related tasks.">Метка «держит…» и зависимости в бруске подсвечивают связанные задачи.</p>
   <p class="foot" id="foot" data-en="Pause is per project: running sessions finish their turn, new ones do not start. To add a project, run <code>aiflow up</code> in its folder; to stop the service and this panel, <code>aiflow down</code>. Background Claude sessions keep running then; to stop them, press <code>Ctrl+X</code> in <code>claude agents</code>.">Пауза — у каждого проекта своя: работающие сессии доделают ход, новые не стартуют. Добавить проект — <code>aiflow up</code> в его каталоге; остановить службу и эту панель — <code>aiflow down</code>; фоновые сессии Claude при этом продолжат работать, остановить их — <code>Ctrl+X</code> в <code>claude agents</code>.</p>
-</footer>
+</div>
 </div>
 
 <div class="tabpanel" data-panel="usage" role="tabpanel" hidden>
@@ -829,7 +836,7 @@ function applyLang(value) {
     if (!el.hasAttribute("data-ru")) el.setAttribute("data-ru", el.innerHTML);
     el.innerHTML = T(el.getAttribute("data-ru"), el.getAttribute("data-en"));
   }
-  for (const attr of ["title", "placeholder"]) for (const el of document.querySelectorAll(`[data-en-${attr}]`)) {
+  for (const attr of ["title", "placeholder", "aria-label"]) for (const el of document.querySelectorAll(`[data-en-${attr}]`)) {
     if (!el.hasAttribute("data-ru-" + attr)) el.setAttribute("data-ru-" + attr, el.getAttribute(attr) || "");
     el.setAttribute(attr, T(el.getAttribute("data-ru-" + attr), el.getAttribute("data-en-" + attr)));
   }
@@ -986,6 +993,29 @@ function dialog(o) {
     (form.querySelector("textarea, label.f input, select") || form.querySelector('button[type="submit"]')).focus();
   });
 }
+// Легенда индикаторов: окно по кнопке «?». Закрывают Esc, крестик и щелчок мимо окна; фокус — как у dialog().
+{
+  const box = $("legend"), win = box.firstElementChild;
+  let opener = null;
+  const keys = (e) => {
+    if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); return close(); }
+    trapTab(e, win);
+  };
+  const close = () => {
+    box.hidden = true;
+    document.removeEventListener("keydown", keys, true);
+    restoreFocus(opener);
+  };
+  $("helpbtn").addEventListener("click", () => {
+    opener = document.activeElement;
+    box.hidden = false;
+    document.addEventListener("keydown", keys, true);
+    win.querySelector("[data-legend-close]").focus();
+  });
+  box.addEventListener("mousedown", e => { if (e.target === box) close(); });
+  win.addEventListener("click", e => { if (e.target.closest("[data-legend-close]")) close(); });
+}
+
 const field = (f, name) => f.elements.namedItem(name);
 const listOf = (text) => String(text || "").split(",").map(x => x.trim()).filter(Boolean);
 
