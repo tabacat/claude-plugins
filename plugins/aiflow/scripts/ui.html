@@ -2319,10 +2319,20 @@ $("verbtn").addEventListener("click", async () => {
 });
 setVerMode("check");
 
-let settingsFor = null;
+let settingsFor = null, versionSeq = 0;
+// Версия — отдельным запросом: ответ настроек ждёт список моделей (opencode models), версия не должна
+async function loadVersion() {
+  const seq = ++versionSeq;
+  try {
+    const v = (await api("GET", "/api/version")).data.version;
+    if (seq === versionSeq) showVersion(v);
+    return true;
+  } catch (e) { return false; }
+}
 async function loadSettings(refresh) {
   const st = $("rmstatus");
   const key = $("rmproj").value;
+  const ver = SERVER ? null : loadVersion();
   if (!key) { st.className = "hint err"; st.textContent = T("Нет проектов.", "No projects."); return; }
   st.className = "hint"; st.textContent = refresh ? T("Запрашиваю opencode models…", "Running opencode models…") : T("Загрузка…", "Loading…");
   try {
@@ -2336,7 +2346,7 @@ async function loadSettings(refresh) {
     cm.value = cmv;
     $("ceffort").value = d.coordinator_effort || "";
     $("projdesc").value = d.description || "";
-    showVersion(d.version);
+    if (!ver || !await ver) showVersion(d.version);  // запрос версии не удался: берём из настроек
     $("testcmd").value = d.test_command || "";
     input.dataset.saved = d.reviewer_model;
     $("rmodels").innerHTML = d.models.map(m => `<option value="${esc(m)}"></option>`).join("");
