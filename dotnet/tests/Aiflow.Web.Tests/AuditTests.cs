@@ -35,7 +35,7 @@ public sealed class AuditTests : IDisposable
         Assert.Equal("bob", entries[0].GetProperty("actor").GetString());
         Assert.Equal(JsonValueKind.Null, page.GetProperty("next").ValueKind);
 
-        // The vendored panel reads "rows": keep the alias so the panel/API contract cannot regress.
+        // The plugin panel reads "rows": keep the alias so the panel/API contract cannot regress.
         Assert.Equal(entries.Count, page.GetProperty("rows").GetArrayLength());
     }
 

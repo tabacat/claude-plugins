@@ -5,7 +5,7 @@ using System.Text.RegularExpressions;
 namespace Aiflow.Server.Tests.Nodes;
 
 /// <summary>
-/// The vendored protocol schemas and a validator for the keyword subset they declare to use
+/// The protocol schemas of the plugin (<c>plugins/aiflow/protocol/</c>) and a validator for the keyword subset they declare to use
 /// (protocol README: type, properties, required, additionalProperties, const, enum, pattern, minLength,
 /// maxLength, format, items, minItems, contains and annotations). Any other keyword fails the test, so a
 /// schema update that needs more is noticed instead of silently passing.

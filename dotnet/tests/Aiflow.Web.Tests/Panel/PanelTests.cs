@@ -13,7 +13,8 @@ public sealed partial class PanelTests : IDisposable
 
     public void Dispose() => _host.Dispose();
 
-    private static string Vendored(string path) => Path.Combine(AppContext.BaseDirectory, "vendor", path);
+    /// <summary>A panel file of <c>plugins/aiflow/</c> (<c>scripts/ui.html</c>, <c>web/*</c>), copied next to the tests.</summary>
+    private static string PluginFile(string path) => Path.Combine(AppContext.BaseDirectory, "plugin", path);
 
     [GeneratedRegex("<script\\b[^>]*>")]
     private static partial Regex ScriptTag();
@@ -82,7 +83,20 @@ public sealed partial class PanelTests : IDisposable
 
         Assert.Contains("<html lang=\"ru\">", html, StringComparison.Ordinal);
         var manifest = await (await host.Client.GetAsync("/manifest.webmanifest")).Content.ReadAsByteArrayAsync();
-        Assert.Equal(await File.ReadAllBytesAsync(Vendored("web/manifest.ru.webmanifest")), manifest);
+        Assert.Equal(await File.ReadAllBytesAsync(PluginFile("web/manifest.ru.webmanifest")), manifest);
+    }
+
+    [Fact]
+    public async Task Page_is_the_current_ui_html_of_the_plugin()
+    {
+        // The node settings form came after the last vendored copy: the page is built from plugins/aiflow/scripts/ui.html.
+        const string Marker = "id=\"nodeform\"";
+        Assert.Contains(Marker, File.ReadAllText(PluginFile("ui.html")), StringComparison.Ordinal);
+        using var user = await _host.UserAsync();
+
+        var html = await user.GetStringAsync("/");
+
+        Assert.Contains(Marker, html, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -161,7 +175,7 @@ public sealed partial class PanelTests : IDisposable
     [InlineData("/manifest.webmanifest", "web/manifest.en.webmanifest", "application/manifest+json")]
     [InlineData("/icon-192.png", "web/icon-192.png", "image/png")]
     [InlineData("/icon-512.png", "web/icon-512.png", "image/png")]
-    public async Task Pwa_files_are_anonymous_and_equal_to_the_vendored_files(string path, string file, string type)
+    public async Task Pwa_files_are_anonymous_and_equal_to_the_plugin_files(string path, string file, string type)
     {
         using var client = _host.App.CreateClient(new Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactoryClientOptions
         {
@@ -173,13 +187,13 @@ public sealed partial class PanelTests : IDisposable
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Equal(type, response.Content.Headers.ContentType!.MediaType);
         Assert.Contains("max-age=86400", response.Headers.CacheControl!.ToString(), StringComparison.Ordinal);
-        Assert.Equal(await File.ReadAllBytesAsync(Vendored(file)), await response.Content.ReadAsByteArrayAsync());
+        Assert.Equal(await File.ReadAllBytesAsync(PluginFile(file)), await response.Content.ReadAsByteArrayAsync());
     }
 
     [Fact]
-    public async Task Every_vendored_font_file_is_served_anonymously_with_its_type_and_a_long_cache()
+    public async Task Every_plugin_font_file_is_served_anonymously_with_its_type_and_a_long_cache()
     {
-        var files = Directory.GetFiles(Vendored("web/fonts"));
+        var files = Directory.GetFiles(PluginFile("web/fonts"));
         Assert.Contains(files, f => Path.GetFileName(f) == "mona-sans-vf.woff2");
         Assert.Contains(files, f => Path.GetFileName(f) == "inter-variable.woff2");
         Assert.Contains(files, f => Path.GetExtension(f) == ".txt");
@@ -213,9 +227,9 @@ public sealed partial class PanelTests : IDisposable
     }
 
     [Fact]
-    public void Vendored_page_loads_fonts_from_the_served_folder()
+    public void Plugin_page_loads_fonts_from_the_served_folder()
     {
-        Assert.Contains("fonts/", File.ReadAllText(Vendored("ui.html")), StringComparison.Ordinal);
+        Assert.Contains("fonts/", File.ReadAllText(PluginFile("ui.html")), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -244,7 +258,7 @@ public sealed partial class PanelTests : IDisposable
     [InlineData("__AIFLOW_NONCE__")]
     public void Assets_reject_a_template_without_a_placeholder(string missing)
     {
-        var template = File.ReadAllText(Vendored("ui.html")).Replace(missing, "x", StringComparison.Ordinal);
+        var template = File.ReadAllText(PluginFile("ui.html")).Replace(missing, "x", StringComparison.Ordinal);
 
         var error = Assert.Throws<InvalidOperationException>(() => PanelAssets.Create(template, [], [], []));
 
@@ -252,8 +266,8 @@ public sealed partial class PanelTests : IDisposable
     }
 
     [Fact]
-    public void Vendored_template_has_all_placeholders()
+    public void Plugin_template_has_all_placeholders()
     {
-        PanelAssets.Create(File.ReadAllText(Vendored("ui.html")), [], [], []);
+        PanelAssets.Create(File.ReadAllText(PluginFile("ui.html")), [], [], []);
     }
 }

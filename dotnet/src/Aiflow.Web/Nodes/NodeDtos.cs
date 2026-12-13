@@ -4,7 +4,7 @@ namespace Aiflow.Server.Nodes;
 
 /// <summary>
 /// Request and response bodies of protocol v1. Requests are checked by <c>Validate</c>, which mirrors the
-/// vendored JSON schemas (the schemas themselves are enforced in tests). Unknown request fields are ignored.
+/// plugin's JSON schemas (<c>plugins/aiflow/protocol/</c>) (the schemas themselves are enforced in tests). Unknown request fields are ignored.
 /// </summary>
 public static partial class NodeDtos
 {

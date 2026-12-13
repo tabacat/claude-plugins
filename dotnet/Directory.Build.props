@@ -5,7 +5,8 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <LangVersion>latest</LangVersion>
-    <!-- The repository uses SHA-256 object ids (64 hex chars); SourceLink only accepts SHA-1 and fails the build. -->
+    <!-- No SourceLink: the image builds without .git in its context, and a missing repository would be a warning,
+         i.e. an error under TreatWarningsAsErrors. The package is not published, so there is nothing to link. -->
     <EnableSourceLink>false</EnableSourceLink>
     <EnableSourceControlManagerQueries>false</EnableSourceControlManagerQueries>
   </PropertyGroup>
