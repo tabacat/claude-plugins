@@ -381,7 +381,9 @@ def build_state(store: Store, sessions: dict[str, dict] | None = None, repo_url:
             needs = short_reason(t.get("human_reason")) or L("нужен человек", "needs you")
         elif st == "in_progress" and is_interactive(t) and cur.get("state") in ("done", "blocked"):
             needs = L("интерактивная сессия ждёт вас — откройте её", "the interactive session needs you — open it")
-        elif st == "discussing" and cur.get("state") != "working":
+        elif st == "discussing" and cur.get("state") in ("done", "blocked"):
+            # ждёт вас разговор, чья сессия закончила ход. Сразу после запуска её состояния в `claude agents`
+            # ещё нет — так вопрос висел в «Ждут вас», пока сессия читала задачу
             needs = (L("вопрос ждёт вас — откройте сессию", "the question is waiting for you — open the session")
                      if t.get("kind") == "ask"
                      else L("обсуждение ждёт вас — откройте сессию", "the discussion is waiting for you — open the session"))

@@ -40,9 +40,15 @@ class ViewLanguage(ProjectCase):
         self.patch("a", plan_questions=["Which colour?"])
         self.assertEqual(self.row("a")["needs"],
                          "answer the planner's questions (1): the plan cannot be approved while they are open")
-        self.add("q", kind="ask", state="discussing")
+        self.add("q", kind="ask", state="discussing", sessions={"planner": [{"id": "p1", "session_id": "s1"}]})
         self.assertEqual(self.row("q")["label"], "question")
-        self.assertEqual(self.row("q")["needs"], "the question is waiting for you — open the session")
+        # сразу после запуска состояния сессии ещё нет, а пока она работает, вопрос никого не ждёт
+        self.assertIsNone(self.row("q")["needs"])
+        live = lambda state: next(r for r in aiflow.build_state(self.store, {"p1": {"state": state}})["tasks"]
+                                  if r["id"] == "q")
+        self.assertIsNone(live("working")["needs"])
+        self.assertEqual(live("done")["needs"], "the question is waiting for you — open the session")
+        self.assertEqual(live("blocked")["needs"], "the question is waiting for you — open the session")
         self.add("h", state="needs_human")
         row = self.row("h")
         self.assertEqual((row["label"], row["needs"]), ("needs you", "needs you"))
