@@ -22,6 +22,7 @@ import subprocess
 import sys
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 import zlib
 from pathlib import Path
@@ -101,10 +102,17 @@ def pick_subnet(skip: tuple[str, ...] = ()) -> None:
     raise StepFailed(f"every /24 of {SUBNET_POOL} overlaps a Docker network on this host")
 
 
+def node_no_proxy() -> str:
+    """NO_PROXY of the node: the test host goes directly to nginx, the rest keeps the runner's proxy and its list."""
+    own = os.environ.get("NO_PROXY") or os.environ.get("no_proxy") or ""
+    hosts = [urllib.parse.urlsplit(ORIGIN).hostname, "localhost", "127.0.0.1"]
+    return ",".join(hosts + [h.strip() for h in own.split(",") if h.strip() and h.strip() not in hosts])
+
+
 def compose(*args: str, check: bool = True, capture: bool = True, timeout: float = 120) -> subprocess.CompletedProcess:
     commit = plugin_commit()
     env = dict(os.environ, PLUGIN_COMMIT=commit, E2E_PORT=str(PORT), E2E_NODE_IMAGE=f"aiflow-e2e-node:{commit[:12]}",
-               **NET)
+               E2E_NO_PROXY=node_no_proxy(), **NET)
     p = subprocess.run([*COMPOSE, *args], env=env, text=True, encoding="utf-8", errors="replace",
                        capture_output=capture, timeout=timeout)
     if check and p.returncode != 0:

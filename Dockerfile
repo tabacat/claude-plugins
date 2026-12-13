@@ -15,6 +15,15 @@ RUN dotnet publish src/Aiflow.Server/Aiflow.Server.csproj -c Release --no-restor
 RUN mkdir -p /data/keys
 
 FROM mcr.microsoft.com/dotnet/aspnet:10.0-noble-chiseled AS runtime
+
+# OCI metadata for local builds. The publish workflow sets the same keys and adds version, revision and created.
+LABEL org.opencontainers.image.title="aiflow-server" \
+      org.opencontainers.image.description="Server for aiflow nodes: node authentication, state snapshots, remote commands and the web panel (ASP.NET Core, SQLite)" \
+      org.opencontainers.image.source="https://github.com/tabacat/aiflow-server" \
+      org.opencontainers.image.url="https://github.com/tabacat/aiflow-server" \
+      org.opencontainers.image.documentation="https://github.com/tabacat/aiflow-server#readme" \
+      org.opencontainers.image.vendor="tabacat"
+
 WORKDIR /app
 COPY --from=build /app .
 COPY --from=build --chown=1654:1654 /data /data
