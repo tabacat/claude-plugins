@@ -338,6 +338,8 @@ button.tid:hover { background: transparent; text-decoration: underline; text-und
 @keyframes cispin { to { transform: rotate(360deg); } }
 #vertext { display: inline-flex; align-items: center; gap: 6px; }
 #vertext .ld { color: var(--muted); }
+.hint .ld { color: var(--muted); }
+.hint.busy { display: flex; align-items: center; gap: 6px; }
 .cji.queue .d { stroke: none; }
 .cji.queue circle { fill: none; stroke: var(--hook-wait); stroke-width: 1.6; stroke-dasharray: 2.4 2.4; } .cji.queue .d { fill: var(--hook-wait); }
 .cji.cancel circle { fill: none; stroke: var(--faint); stroke-width: 1.6; } .cji.cancel path, .cji.skip path { fill: none; stroke: var(--faint); stroke-width: 1.6; stroke-linecap: round; }
@@ -2255,6 +2257,7 @@ function renderSettingsProjects() {
   setHTML(sel, last.projects.filter(p => !p.error).map(p => `<option value="${esc(p.key)}">${esc(pname(p))}</option>`).join(""));
   if (keys.includes(cur)) sel.value = cur;
   $("rmprojrow").hidden = keys.length < 2;
+  if (tab === "settings") ensureSettings(false);
 }
 
 // Сервер: проекты — под заголовком своей ноды; группы — в порядке нод, внутри группы — выбранный порядок проектов
@@ -2458,8 +2461,8 @@ document.addEventListener("click", (e) => {
   if (fls) return addFiles(fls.dataset.project, fls.dataset.files);
   const amd = e.target.closest("[data-amend]");
   if (amd) return amendTask(amd.dataset.project, amd.dataset.amend);
-  const al = e.target.closest("[data-allow]");
-  if (al) return allowPaths(al.dataset.project, al.dataset.allow);
+  const alw = e.target.closest("[data-allow]");
+  if (alw) return allowPaths(alw.dataset.project, alw.dataset.allow);
   const nt = e.target.closest("[data-newtask]");
   if (nt) return openTaskForm(nt.dataset.newtask);
   const na = e.target.closest("[data-node-act]");
@@ -2471,6 +2474,7 @@ document.addEventListener("click", (e) => {
 });
 
 // Версия плагина и обновление: только локальная панель (can_update). Состояние кнопки: check → update.
+var autoChecked = false, verCan = false;
 var verMode = "check", verLatest = "", verBusy = false;  // var: applyLang вызывает setVerMode раньше этой строки
 // Пока версии нет: лоадер и неактивная кнопка, а не пустая строка под заголовком
 function versionLoading() {
@@ -2488,19 +2492,30 @@ function versionFailed() {
 function showVersion(v) {
   if (!v) return versionFailed();
   const t = $("vertext"), b = $("verbtn"), h = $("verhint");
+  const first = !t.dataset.loaded;
   t.innerHTML = v.commit_url ? `<a href="${esc(v.commit_url)}" target="_blank" rel="noopener">${esc(v.build)}</a>` : esc(v.build);
   t.dataset.loaded = "1";
-  b.hidden = SERVER || !v.can_update;
-  b.disabled = verBusy;
-  b.title = "";
-  h.className = "hint";
-  h.textContent = !SERVER && !v.can_update && v.reason ? T("Проверка обновления недоступна: ", "Update check unavailable: ") + v.reason : "";
+  if (first) {  // повторная загрузка настроек не стирает результат проверки и подсказку
+    b.hidden = SERVER || !v.can_update;
+    b.disabled = verBusy;
+    b.title = "";
+    h.className = "hint";
+    h.textContent = !SERVER && !v.can_update && v.reason ? T("Проверка обновления недоступна: ", "Update check unavailable: ") + v.reason : "";
+  }
+  verCan = !SERVER && !!v.can_update;
+  maybeAutoCheck();
+}
+// Сама проверка обновления: один раз за загрузку страницы, когда открыта вкладка настроек и известно can_update
+function maybeAutoCheck() {
+  if (SERVER || autoChecked || !verCan || verBusy || tab !== "settings") return;
+  autoChecked = true;
+  runVerAction(true);
 }
 function setVerMode(mode, latest) {
   verMode = mode; verLatest = latest || "";
   $("verbtn").textContent = mode === "update" ? T("Обновить до ", "Update to ") + verLatest.slice(0, 7) : T("Проверить обновление", "Check for updates");
 }
-$("verbtn").addEventListener("click", async () => {
+async function runVerAction(auto) {
   const b = $("verbtn"), h = $("verhint");
   b.disabled = verBusy = true; h.className = "hint";
   try {
@@ -2510,17 +2525,30 @@ $("verbtn").addEventListener("click", async () => {
       setVerMode("check");
       h.textContent = T("Обновлено: служба перейдёт на новую версию", "Updated: the service will switch to the new version") + (d.output ? "\n" + d.output : "");
     } else {
-      h.textContent = T("Проверяю…", "Checking…");
+      if (auto) { h.className = "hint busy"; h.innerHTML = ciIcon("run") + `<span class="ld">${T("Проверяю обновления…", "Checking for updates…")}</span>`; }
+      else h.textContent = T("Проверяю…", "Checking…");
       const d = await postAction({ action: "check_update" });
+      h.className = "hint";
       if (d.update) { setVerMode("update", d.latest); h.textContent = T("Доступна новая версия: ", "A new version is available: ") + d.latest.slice(0, 7); }
       else h.textContent = T("Установлена последняя версия", "You have the latest version");
     }
-  } catch (e) { if (!e.silent) { h.className = "hint err"; h.textContent = e.message; } }
+  } catch (e) {
+    h.className = "hint";
+    h.textContent = "";
+    if (!e.silent) { h.className = "hint err"; h.textContent = e.message; }
+  }
   finally { b.disabled = verBusy = false; }
-});
+}
+$("verbtn").addEventListener("click", () => runVerAction(false));
 setVerMode("check");
 
-let settingsFor = null, versionSeq = 0;
+let settingsFor = null, versionSeq = 0, settingsTried = null, settingsLoading = false;
+// Настройки проекта: при показе вкладки и когда пришёл список проектов, а не только по toggle (он срабатывает до /api/state)
+function ensureSettings(retry) {
+  const key = $("rmproj").value;
+  if (!key || settingsLoading || settingsFor === key || (!retry && settingsTried === key)) return;
+  loadSettings(false);
+}
 // Версия — отдельным запросом: ответ настроек ждёт список моделей (opencode models), версия не должна
 async function loadVersion() {
   const seq = ++versionSeq;
@@ -2540,7 +2568,9 @@ async function loadSettings(refresh) {
     if (!ver || !await ver) versionFailed();
     return;
   }
-  st.className = "hint"; st.textContent = refresh ? T("Запрашиваю opencode models…", "Running opencode models…") : T("Загрузка…", "Loading…");
+  st.className = "hint busy";
+  st.innerHTML = ciIcon("run") + `<span class="ld">${refresh ? T("Запрашиваю opencode models…", "Running opencode models…") : T("Загрузка…", "Loading…")}</span>`;
+  settingsTried = key; settingsLoading = true;
   try {
     const d = (await api("GET", `/api/settings?project=${encodeURIComponent(key)}` + (refresh ? "&refresh=1" : ""))).data;
     const input = $("rmodel");
@@ -2557,6 +2587,7 @@ async function loadSettings(refresh) {
     input.dataset.saved = d.reviewer_model;
     $("rmodels").innerHTML = d.models.map(m => `<option value="${esc(m)}"></option>`).join("");
     settingsFor = key;
+    st.className = "hint";
     if (d.models_error) {
       st.className = "hint err";
       st.textContent = T("Список моделей недоступен: ", "Model list unavailable: ") + d.models_error
@@ -2565,12 +2596,13 @@ async function loadSettings(refresh) {
     else st.textContent = T(`Сейчас: ${d.reviewer_model || "по умолчанию opencode"}. Доступно моделей: ${d.models.length}.`,
       `Now: ${d.reviewer_model || "opencode default"}. Models available: ${d.models.length}.`);
   } catch (e) {
+    st.className = "hint"; st.textContent = "";
     if (!e.silent) { st.className = "hint err"; st.textContent = T("Не удалось загрузить настройки: ", "Could not load settings: ") + e.message; }
     if (!ver || !await ver) versionFailed();
-  }
+  } finally { settingsLoading = false; }
 }
 
-$("settings").addEventListener("toggle", () => { if ($("settings").open && settingsFor !== $("rmproj").value) loadSettings(false); });
+$("settings").addEventListener("toggle", () => { if ($("settings").open) ensureSettings(false); });
 $("projsort").addEventListener("change", () => setProjSort($("projsort").value));
 $("projsort").value = projSort;
 $("rmproj").addEventListener("change", () => loadSettings(false));
@@ -2862,6 +2894,7 @@ function showTab(name, focus) {
   if (name === "stats") loadDaily();
   if (name === "nodes") loadNodes();
   if (name === "audit") loadAudit(true);
+  if (name === "settings") { ensureSettings(true); maybeAutoCheck(); }
 }
 
 document.querySelector(".tabs").addEventListener("click", e => {
