@@ -349,8 +349,6 @@ button.tid:hover { background: transparent; text-decoration: underline; text-und
 .brick .bn { font-size: 12.5px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
 .brick .bt { font-size: 11.5px; opacity: .85; }
 .brick.next { background: transparent; color: var(--muted); box-shadow: inset 0 0 0 1px var(--track); justify-content: center; }
-.brick.skip { background: transparent; color: var(--faint); border: 1px dashed var(--track); justify-content: center; }
-.brick.skip .bn { text-decoration: line-through; }
 button.brick { cursor: pointer; align-items: stretch; }
 button.brick:hover { filter: brightness(.96); }
 .brick.fold { min-width: 130px; margin: 8px 10px 0 0; box-shadow: 4px -4px 0 -1px var(--stack-1), 8px -8px 0 -2px var(--stack-2); }
@@ -1900,7 +1898,7 @@ function bricks(p, t, st, extra) {
   } else {
     if (done.length >= 3) out.push(`<button type="button" class="brick refold" data-unfold="${esc(me)}" aria-expanded="true" title="${T("Сложить пройденные шаги", "Fold the passed steps")}" aria-label="${T("Сложить пройденные шаги", "Fold the passed steps")}">${CHEV}</button>`);
     for (let i = 0; i < stage && i < STATIONS.length; i++) {
-      out.push(skipped.has(i) ? `<span class="brick skip" data-tip="${T("Шаг пропущен", "Step skipped")}"><span class="bn">${esc(STATIONS[i])}</span></span>` : brick(i, "done"));
+      if (!skipped.has(i)) out.push(brick(i, "done"));  // пропущенные шаги не показываем
     }
   }
   if (stage < STATIONS.length) {
