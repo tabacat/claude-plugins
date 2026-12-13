@@ -583,6 +583,13 @@ def start_server(provider, port: int, wake: threading.Event, service: bool = Fal
                         elif t.get("state") not in aiflow.TERMINAL and t.get("state") != "answered":
                             active += 1
                 return self._json(200, {"waiting": waiting, "projects": names, "active": active, "paused": paused})
+            if url.path == "/api/wait":
+                # долгий опрос: ответ приходит, как только служба сообщила об изменении очереди (или через 25 с)
+                try:
+                    gen = int(parse_qs(url.query).get("gen", [""])[-1])
+                except ValueError:
+                    return self._json(200, {"gen": svc.wait_changed(-1, 0)})
+                return self._json(200, {"gen": svc.wait_changed(gen, 25)})
             if url.path == "/api/state":
                 import aiflow_node
                 return self._json(200, {"version": aiflow.BUILD, "lang": aiflow.lang(), "service": service, "now": aiflow.iso(),

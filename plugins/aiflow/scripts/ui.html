@@ -3266,6 +3266,23 @@ window.addEventListener("hashchange", openFromLink);
 let lastLoad = 0;
 const loadStamped = () => { lastLoad = Date.now(); return load(); };
 setInterval(() => { if (!document.hidden || Date.now() - lastLoad >= 15000) loadStamped(); }, 5000);
+// Панель отставала от системного уведомления до 5 секунд: о событии она узнавала только своим опросом. Служба
+// отвечает на /api/wait, как только очередь изменилась, — обновляемся сразу. Опрос выше остаётся запасным.
+if (!SERVER) (async () => {
+  let gen = null;
+  for (;;) {
+    try {
+      const r = await fetch(gen === null ? "/api/wait" : "/api/wait?gen=" + gen, { cache: "no-store" });
+      if (!r.ok) throw new Error(r.status);
+      const g = (await r.json()).gen;
+      if (gen !== null && g !== gen) loadStamped();
+      gen = g;
+    } catch (e) {  // служба перезапущена или недоступна: баннер офлайна покажет обычный опрос
+      gen = null;
+      await new Promise(res => setTimeout(res, 5000));
+    }
+  }
+})();
 showTab(tab);
 document.addEventListener("visibilitychange", () => { if (!document.hidden) loadStamped(); });
 window.addEventListener("focus", () => { if (Date.now() - lastLoad > 1000) loadStamped(); });

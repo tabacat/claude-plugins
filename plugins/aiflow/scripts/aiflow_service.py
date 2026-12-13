@@ -430,6 +430,27 @@ WAKE_GAP = 120  # проход цикла занял больше (обычно 
 WAKE_QUIET = 90  # столько после пробуждения уведомления копятся и потом приходят одним
 
 
+# Сигнал «очередь изменилась» для панели (долгий опрос /api/wait): панель отставала от системного уведомления
+# до 5 секунд, потому что узнавала о событии только своим опросом.
+_CHANGES = threading.Condition()
+_GEN = 0
+
+
+def changed() -> None:
+    """Состояние очереди изменилось (проход дал события): разбудить панели, ждущие в /api/wait."""
+    global _GEN
+    with _CHANGES:
+        _GEN += 1
+        _CHANGES.notify_all()
+
+
+def wait_changed(gen: int, timeout: float) -> int:
+    """Ждать, пока счётчик не станет отличаться от gen, но не дольше timeout; → текущий счётчик."""
+    with _CHANGES:
+        _CHANGES.wait_for(lambda: _GEN != gen, timeout=timeout)
+        return _GEN
+
+
 class Toasts:
     """Уведомления всех проектов за проход цикла службы показываются вместе: больше трёх — одно общее.
     После сна компьютера проходы всех проектов разом догоняют пропущенное, а сеть ещё не поднялась
@@ -461,6 +482,7 @@ class Toasts:
             # пока уведомление ждало конца круга (или тишины после сна), задачей уже занялись в панели — не показывать
             items, self.items = [it for it in self.items if not handled_since(it.get("tag"), it["at"])], []
             if items:
+                changed()  # до показа: show_toasts запускает PowerShell, панель не должна идти позже уведомления
                 aiflow.show_toasts(items)
                 with _HANDLED_LOCK:
                     _SHOWN.update(it["tag"] for it in items if it.get("tag"))
@@ -530,6 +552,8 @@ def _tick_project(root: str, held: dict, next_at: dict, errors: dict, warned: se
         errors.pop(k, None)
         # всегда, а не только когда сбой помнит эта служба: после перезапуска службы надпись иначе висела бы вечно
         (store.runs / TICK_ERROR).unlink(missing_ok=True)
+        if events:
+            changed()  # панель обновится сразу, не дожидаясь конца круга
         toasts.add(aiflow.toast_items(cfg, events, store.root.name if many else None, _toast_panel(store)))
     except aiflow.TickBusy:
         ran = False  # проход уже идёт (aiflow tick вручную) — в следующий раз
@@ -544,6 +568,7 @@ def _tick_project(root: str, held: dict, next_at: dict, errors: dict, warned: se
             aiflow.write_json(store.runs / TICK_ERROR, err)
             if prev.get("text") != text:  # в журнал — один раз, пока ошибка не сменится
                 store.event("error", None, text)
+            changed()  # карточка проекта показывает сбой
             # уведомление — только если сбой повторился: разовое зависание gh проходит само на следующем проходе,
             # и уведомление вело в панель, где уже всё в порядке. Сразу после сна компьютера — не уведомлять:
             # сеть ещё поднимается, сбой пройдёт сам; не прошёл — уведомим, когда тишина кончится
