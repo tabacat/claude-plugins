@@ -646,6 +646,27 @@ class InReview(ProjectCase):
         aiflow.write_json(self.root / ".aiflow" / "a" / "phase.json",
                           {"pid": os.getpid(), "at": aiflow.iso(), "since": ago(minutes_ago), "phase": kind, **detail})
 
+    def test_ci_checks_are_stored_with_the_summary_and_kept_after_the_review(self):
+        self.to_ready("a", 1, files=["a.py"])
+        self.gh.prs[1]["statusCheckRollup"] = [
+            {"name": "unit", "conclusion": "FAILURE", "status": "COMPLETED", "startedAt": "2026-12-12T10:00:00Z",
+             "detailsUrl": "https://example.test/o/r/actions/runs/77/job/5", "workflowName": "ci"},
+            {"context": "lint", "state": "SUCCESS"}]
+        self.tick()
+        t = self.task("a")
+        self.assertEqual((t["ci"]["failed"], t["ci"]["passed"]), (1, 1))
+        self.assertEqual(t["ci_checks"]["sha"], "sha1")
+        self.assertEqual(t["ci_checks"]["url"], "https://example.test/o/r/pull/1/checks")
+        self.assertEqual([(j["name"], j["status"], j["run_id"]) for j in t["ci_checks"]["jobs"]],
+                         [("unit", "failure", 77), ("lint", "success", None)])
+        shown = next(x for x in aiflow.build_state(self.store, [])["tasks"] if x["id"] == "a")
+        self.assertEqual(shown["ci_checks"]["jobs"][0]["name"], "unit")
+
+    def test_task_without_any_checks_has_no_ci_checks(self):
+        self.to_ready("a", 1, files=["a.py"])
+        self.tick()
+        self.assertNotIn("ci_checks", self.task("a"))
+
     def test_activity_tells_ci_from_the_reviewer(self):
         self.to_ready("a", 1, files=["a.py"])
         self.gh.prs[1]["statusCheckRollup"] = [{"name": "backend", "conclusion": "SUCCESS"},

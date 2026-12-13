@@ -217,8 +217,22 @@ PR_FIELDS_QUERY = (
     "labels(first: 50) { nodes { name } } "
     "comments(last: 100) { nodes { author { login } body createdAt } } "
     "commits(last: 1) { nodes { commit { statusCheckRollup { contexts(first: 100) { nodes { __typename "
-    "... on CheckRun { name conclusion status } ... on StatusContext { context state } } } } } } }"
+    "... on CheckRun { name conclusion status startedAt completedAt detailsUrl title checkSuite { workflowRun "
+    "{ databaseId event file { path } workflow { name } } } } "
+    "... on StatusContext { context state targetUrl createdAt description } } } } } } }"
 )
+
+
+def check_from_graphql(x: dict) -> dict:
+    """Узел проверки GraphQL: вложенный запуск сборки — в плоские поля (runId, event, workflowFile, workflowName)."""
+    run = (((x.get("checkSuite") or {}).get("workflowRun")) or {})
+    if not run:
+        return x
+    out = {k: v for k, v in x.items() if k != "checkSuite"}
+    out.update({"runId": run.get("databaseId"), "event": run.get("event"),
+                "workflowFile": ((run.get("file") or {}).get("path")),
+                "workflowName": ((run.get("workflow") or {}).get("name"))})
+    return out
 
 
 def pr_from_graphql(node: dict) -> dict:
@@ -230,7 +244,7 @@ def pr_from_graphql(node: dict) -> dict:
         "headRefOid": node.get("headRefOid"), "headRefName": node.get("headRefName"), "body": node.get("body") or "",
         "labels": [x for x in ((node.get("labels") or {}).get("nodes") or []) if x],
         "comments": [x for x in ((node.get("comments") or {}).get("nodes") or []) if x],
-        "statusCheckRollup": [x for x in ((rollup.get("contexts") or {}).get("nodes") or []) if x],
+        "statusCheckRollup": [check_from_graphql(x) for x in ((rollup.get("contexts") or {}).get("nodes") or []) if x],
     }
 
 

@@ -446,6 +446,7 @@ def build_state(store: Store, sessions: dict[str, dict] | None = None, repo_url:
             "waits_for": waits_for,
             "serve": aiflow_serve.view(store, t["id"]) if st not in TERMINAL else [],
             "ci": t.get("ci") if st in ("ready", "in_review") else None,
+            "ci_checks": t.get("ci_checks") or None,
             "models": {f: t[f] for f in MODEL_FIELDS if t.get(f)},
             "reviewer_session": (reviewer_session(store, t["id"]) or {}).get("session"),
             "depends_on": t.get("depends_on") or [], "state_at": t.get("state_at"),

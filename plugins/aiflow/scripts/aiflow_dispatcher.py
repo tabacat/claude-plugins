@@ -18,7 +18,7 @@ from aiflow_core import (
     DENIED_RE, LIMIT_LOG_TAIL, LIMIT_RE, MANUAL_PAUSES, MARKERS, PATH_ASK_RE, PAUSE_LIFTS, requested_paths, REVIEW_ACTIONS, STAGE_LABEL, STATION,
     TALK_KINDS, amendment_numbers, approve_plan, blocking_pauses, kept_pause_text, kept_pauses, plan_questions, queue_pauses,
     unplanned_amendments,
-    TERMINAL, WHAT_TO_DO, WORKER_STAGES, after, age_minutes, ci_summary, context_choice, inbox_dirs, is_direct,
+    TERMINAL, WHAT_TO_DO, WORKER_STAGES, after, age_minutes, ci_checks, ci_summary, context_choice, inbox_dirs, is_direct,
     holds_no_slot, is_human_comment, is_interactive, iso, now, owner_alive, parse_iso, pid_alive, planner_choice, read_json, run, short_reason,
     aiflow_home, step_finder, visited_stations, worker_choice, write_json,
 )
@@ -2123,9 +2123,19 @@ class Dispatcher:
                 t["pr_state"] = state
                 self.store.save_task(t)
 
+    def record_ci(self, t: dict, pr: dict) -> None:
+        """Сводка CI (ci) и задания по одному (ci_checks, для окна проверок). ci_checks остаётся и после ревью:
+        по нему на пройденном шаге рисуется точка CI. Проверок ещё не было — поля нет."""
+        rollup = pr.get("statusCheckRollup")
+        t["ci"] = ci_summary(rollup, pr.get("headRefOid"))
+        if not rollup and not t.get("ci_checks"):
+            return
+        base = self.gh.repo_url()
+        t["ci_checks"] = ci_checks(rollup, pr.get("headRefOid"), f"{base}/pull/{t['pr']}/checks" if base else None)
+
     def adv_ready(self, t: dict) -> None:
         pr = self.gh.pr(t["pr"], "state,headRefOid,statusCheckRollup")
-        t["ci"] = ci_summary(pr.get("statusCheckRollup"), pr.get("headRefOid"))
+        self.record_ci(t, pr)
         if pr.get("state") == "MERGED":
             self.finish_merged(t)
         elif pr.get("state") == "CLOSED":
@@ -2148,7 +2158,7 @@ class Dispatcher:
 
     def adv_in_review(self, t: dict) -> None:
         pr = self.gh.pr(t["pr"], "state,labels,headRefOid,statusCheckRollup")
-        t["ci"] = ci_summary(pr.get("statusCheckRollup"), pr.get("headRefOid"))
+        self.record_ci(t, pr)
         # Шаг доски «Мерж»: ревьюер одобрил ровно этот коммит, и его CI не красный. approved_sha для этого мало:
         # он остаётся и тогда, когда после одобрения упал CI и исполнитель снова правит код.
         t.pop("awaiting_merge", None)
