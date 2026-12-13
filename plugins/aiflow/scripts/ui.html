@@ -638,6 +638,7 @@ button.bh.go:hover .bn { text-decoration: underline; text-underline-offset: 3px;
     <span><i class="lsw blocked"></i><span data-en="waiting for other tasks">ждёт другие задачи</span></span>
     <span><i class="lsw merged"></i><span data-en="merged">смержена</span></span>
     <span><i class="lsw ok"></i><span data-en="done or answered without a PR">выполнена или ответ дан, без PR</span></span>
+    <span><button type="button" class="ci-chip ci-ok" tabindex="-1" aria-hidden="true">CI <b aria-hidden="true">✓</b></button><span data-en="CI/CD of the main branch — the CI chip next to its name in the project header: green — passed, red — failed, amber — running; hover shows the workflows">CI/CD основной ветки — метка CI рядом с её именем в заголовке проекта: зелёная — прошёл, красная — упал, жёлтая — идёт; наведение показывает workflow</span></span>
     <span><i class="lsw fold"></i><span data-en="passed steps folded: a click unfolds them">пройденные шаги сложены: щелчок разворачивает</span></span>
   </div>
   <p class="lgnote" data-en="The “holds…” chip and the dependencies in a brick highlight the related tasks.">Метка «держит…» и зависимости в бруске подсвечивают связанные задачи.</p>
@@ -1816,7 +1817,32 @@ function ciAgo(iso) {
 const ciBusy = new Set();
 // Метка скриптов шага (after_merge) — того же вида, что метка CI; её ref — ref задачи с суффиксом
 const AM_SUFFIX = "#am";
-const baseRef = ref => ref.endsWith(AM_SUFFIX) ? ref.slice(0, -AM_SUFFIX.length) : ref;
+// Метка CI/CD базовой ветки в заголовке проекта: её ref — ключ проекта с суффиксом
+const BASE_SUFFIX = "#base";
+const baseRef = ref => ref.endsWith(AM_SUFFIX) ? ref.slice(0, -AM_SUFFIX.length) : ref.endsWith(BASE_SUFFIX) ? ref.slice(0, -BASE_SUFFIX.length) : ref;
+const projectAt = key => ((last && last.projects) || []).find(p => p.key === key);
+const BASE_CI_MARK = { ok: "✓", fail: "✗", run: "…" };
+const BASE_CI_WORDS = { ok: ["зелёный", "green"], fail: ["красный", "red"], run: ["идёт", "running"] };
+const BASE_CI_BUCKET = { ok: "ok", fail: "fail", run: "run" };
+function baseCiChip(p) {
+  const b = p.base_ci;
+  if (!b || !BASE_CI_MARK[b.state]) return "";
+  const label = T(`CI/CD ветки ${b.branch}: ${BASE_CI_WORDS[b.state][0]}`, `CI/CD of branch ${b.branch}: ${BASE_CI_WORDS[b.state][1]}`);
+  return ` <button type="button" class="ci-chip ci-${b.state}" data-ci="${esc(p.key + BASE_SUFFIX)}" aria-haspopup="dialog" aria-label="${esc(label)}">CI <b aria-hidden="true">${BASE_CI_MARK[b.state]}</b></button>`;
+}
+function basePopHTML(ref) {
+  const p = projectAt(baseRef(ref)), b = p && p.base_ci;
+  if (!b) return "";
+  const head = `<div class="ci-title"><b>CI/CD · ${esc(b.branch)}</b>${b.sha ? `<code>${esc(String(b.sha).slice(0, 7))}</code>` : ""}${b.checked_at ? `<span class="when">${T("проверено ", "checked ")}${esc(time(b.checked_at))}</span>` : ""}</div>`;
+  const rows = (b.workflows || []).map(w => {
+    const k = BASE_CI_BUCKET[w.state] || "queue", word = (BASE_CI_WORDS[w.state] || ["", ""]);
+    const when = w.at ? ciAgo(w.at) : "";
+    const nm = /^https?:\/\//.test(w.url || "") ? `<a href="${esc(w.url)}" target="_blank" rel="noopener">${esc(w.name)}</a>` : esc(w.name);
+    return `<div class="ci-job is-${k}"><span class="ic">${ciIcon(k)}</span><span><span class="nm" title="${esc(w.name)}">${nm}</span>${when ? `<span class="nt">${esc(when)}</span>` : ""}</span><span class="st">${esc(T(...word))}</span></div>`;
+  }).join("");
+  const link = /^https?:\/\//.test(b.url || "") ? `<div class="ci-foot"><a href="${esc(b.url)}" target="_blank" rel="noopener">${T("Открыть на GitHub", "Open on GitHub")}</a></div>` : "";
+  return `<div class="ci-head">${head}</div><div class="ci-list">${rows}</div>${link}`;
+}
 const amHook = t => (t.step_scripts || []).find(s => s.hook === "after_merge");
 const AM_MARK = { ok: "✓", fail: "✗", run: "…", wait: "?" };
 function amText(h) {
@@ -1857,6 +1883,7 @@ async function amRerun(ref, index) {
 }
 function ciPopHTML(ref) {
   if (ref.endsWith(AM_SUFFIX)) return amPopHTML(ref);
+  if (ref.endsWith(BASE_SUFFIX)) return basePopHTML(ref);
   const t = taskAt(ref);
   if (!t) return "";
   const cc = t.ci_checks || {}, jobs = cc.jobs || [], counts = {};
@@ -1910,7 +1937,7 @@ function ciBusyRender(ref) { setHTML(cipop, ciPopHTML(ref)); }
 function ciClose() { clearTimeout(ciTimer); ciRef = null; ciPinned = false; cipop.hidden = true; }
 function ciRefresh() {
   if (!ciRef) return;
-  if (!taskAt(baseRef(ciRef))) return ciClose();
+  if (ciRef.endsWith(BASE_SUFFIX) ? !(projectAt(baseRef(ciRef)) || {}).base_ci : !taskAt(baseRef(ciRef))) return ciClose();
   ciBusyRender(ciRef);
   ciPlace();
 }
@@ -2149,7 +2176,7 @@ function renderProject(p) {
     <div class="phead">
       <h2>${fold}${/^https?:\/\//.test(p.repo_url || "") ? `<a href="${esc(p.repo_url)}" target="_blank" rel="noopener noreferrer" title="${T("Открыть репозиторий", "Open the repository")}">${esc(p.name)}</a>` : esc(p.name)}${SERVER ? "" : folderBtn(k)}</h2>
       <span class="base">${T(`база <b>${esc(p.base)}</b> · до ${esc(p.concurrency)} сессий параллельно`,
-        `base <b>${esc(p.base)}</b> · up to ${esc(p.concurrency)} ${pl(Number(p.concurrency), "session", "sessions")} in parallel`)}</span>
+        `base <b>${esc(p.base)}</b> · up to ${esc(p.concurrency)} ${pl(Number(p.concurrency), "session", "sessions")} in parallel`)}${baseCiChip(p)}</span>
       ${qstate}${alerts}${folded}
       <div class="pacts">${qbtn}${forget}</div>
     </div>
