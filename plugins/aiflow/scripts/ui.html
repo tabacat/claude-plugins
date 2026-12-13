@@ -2159,10 +2159,10 @@ document.addEventListener("mouseover", (e) => {
   if (!el) { tip.hidden = true; return; }
   tip.textContent = el.dataset.tip;
   tip.hidden = false;
-  const r = el.getBoundingClientRect(), w = tip.offsetWidth, h = tip.offsetHeight, mid = r.top + r.height / 2;
-  const gap = Math.min(r.height / 2, 14) + 4;  // у высокой ячейки шага — над точкой, а не над всей ячейкой
+  const r = el.getBoundingClientRect(), w = tip.offsetWidth, h = tip.offsetHeight, gap = 6;
+  // над всем элементом, а не над его серединой: иначе подсказка закрывает название шага, по которому кликают
   tip.style.left = Math.max(8, Math.min(window.innerWidth - w - 8, r.left + r.width / 2 - w / 2)) + "px";
-  tip.style.top = (mid - gap - h < 8 ? mid + gap : mid - gap - h) + "px";
+  tip.style.top = (r.top - gap - h < 8 ? r.bottom + gap : r.top - gap - h) + "px";
 });
 document.addEventListener("scroll", () => { tip.hidden = true; }, true);
 document.addEventListener("mouseleave", () => { tip.hidden = true; });
