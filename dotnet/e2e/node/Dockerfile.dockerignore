@@ -1,0 +1,6 @@
+# The build context is the repository root: let in only the plugin and the entrypoint.
+*
+!plugins/aiflow/
+!dotnet/e2e/node/entrypoint.sh
+plugins/aiflow/tests/
+**/__pycache__/

@@ -1,0 +1,64 @@
+name: hub-image
+
+# Publishes the hub server image (dotnet/) to ghcr.io/<owner>/aiflow.
+on:
+  push:
+    branches: [master]
+    tags: ['v*']
+
+concurrency:
+  group: hub-image-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Log in to ghcr.io
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Image tags
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ghcr.io/${{ github.repository_owner }}/aiflow
+          # A push to master is an unreleased build: it gets `edge`. `latest` comes only with a
+          # release tag (v*): the default flavor latest=auto adds it to the semver tags.
+          tags: |
+            type=edge,branch=master
+            type=sha,format=short
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+          # The action fills source, url, version, revision and created from the repository. It takes the
+          # description from the GitHub repository and would override the Dockerfile label: set it here.
+          labels: |
+            org.opencontainers.image.title=aiflow
+            org.opencontainers.image.description=Server for aiflow nodes: node authentication, state snapshots, remote commands and the web panel (ASP.NET Core, SQLite)
+            org.opencontainers.image.documentation=https://github.com/${{ github.repository }}/blob/master/dotnet/README.md
+            org.opencontainers.image.vendor=tabacat
+          annotations: |
+            org.opencontainers.image.title=aiflow
+            org.opencontainers.image.description=Server for aiflow nodes: node authentication, state snapshots, remote commands and the web panel (ASP.NET Core, SQLite)
+            org.opencontainers.image.documentation=https://github.com/${{ github.repository }}/blob/master/dotnet/README.md
+            org.opencontainers.image.vendor=tabacat
+
+      - name: Build and push
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: dotnet/Dockerfile
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          annotations: ${{ steps.meta.outputs.annotations }}

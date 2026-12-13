@@ -1,0 +1,10 @@
+# The build context is the repository root: let in only what dotnet/Dockerfile copies.
+*
+!dotnet/global.json
+!dotnet/Directory.Build.props
+!dotnet/Directory.Packages.props
+!dotnet/src/
+!plugins/aiflow/scripts/ui.html
+!plugins/aiflow/web/
+**/bin/
+**/obj/
