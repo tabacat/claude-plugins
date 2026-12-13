@@ -202,8 +202,10 @@ def build(tmp: Path) -> Path:
                       {"runs": [{"at": at(hours=2), "model": "go/deepseek-v4-flash", "input": 52000, "output": 3100, "cost": 0.05}]})
     aiflow.write_json(store.runs / "api-pagination-fix" / "review.json", {"status": "changes_requested", "round": 2})
     # CI chip and per-step checks (the panel reads the jobs from the task; gh fills them in real use)
-    job = lambda name, status, **kw: {"name": name, "status": status, "workflow": "ci.yml", "event": "pull_request",
-                                      "run_id": 9001, "started_at": at(hours=2), "url": "", "note": "", **kw}
+    def job(name: str, status: str, **kw) -> dict:
+        return {"name": name, "status": status, "workflow": "ci.yml", "event": "pull_request",
+                "run_id": 9001, "started_at": at(hours=2), "url": "", "note": "", **kw}
+
     pag["ci_checks"] = {"sha": "3f9c2ab", "started_at": at(hours=2), "url": "https://github.com/acme/shop-api/pull/58/checks",
                         "jobs": [job("lint", "success", completed_at=at(hours=1, minutes=55)),
                                  job("build", "success", completed_at=at(hours=1, minutes=50)),
