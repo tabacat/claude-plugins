@@ -21,6 +21,7 @@ from helpers import PLAN, ProjectCase, ago, aiflow
 import aiflow_core
 import aiflow_dispatcher
 import aiflow_prompts
+import aiflow_tools
 
 
 class Planning(ProjectCase):
@@ -4022,6 +4023,46 @@ class FailedBuildLog(unittest.TestCase):
         self.assertEqual(aiflow.failed_tests(many), "3 теста: tests/test_a.py::test_one, tests/test_a.py::test_two и ещё 1")
         self.assertEqual(aiflow.failed_tests("Passed!  - Failed:     0\nFailed!  - Failed: 1"), "")
         self.assertEqual(aiflow.failed_tests(""), "")
+
+    # лог unittest с двух ОС: шум потоков до итогов, блок упавшего теста, итог «FAILED (errors=1)»
+    UNITTEST = "\n".join(f"test ({os_})\tRun python -m unittest\t2026-12-12T10:30:{i:02d}.0127700Z {text}"
+                         for os_ in ("windows-latest", "ubuntu-latest") for i, text in enumerate([
+                             "..........Exception in thread aiflow-ui:",
+                             "..Traceback (most recent call last):",
+                             "    self.run()",
+                             "======================================================================",
+                             "ERROR: test_attach_copies_the_file (test_dispatcher.AttachTests.test_attach_copies_the_file)",
+                             "----------------------------------------------------------------------",
+                             "Traceback (most recent call last):",
+                             f'  File "{os_}/tests/test_dispatcher.py", line 5551, in test_attach_copies_the_file',
+                             "    code = aiflow.cmd_attach(args, self.root)",
+                             "aiflow_core.AiflowError: 'claude' не найден в PATH",
+                             "",
+                             "----------------------------------------------------------------------",
+                             "Ran 867 tests in 96.412s",
+                             "",
+                             "FAILED (errors=1, skipped=6)",
+                             "##[error]Process completed with exit code 1.",
+                         ]))
+
+    def test_unittest_summary_is_not_a_test_name(self):
+        log = self.gh(self.UNITTEST).failed_log(7)
+        self.assertEqual(aiflow.failed_tests(log), "тест AttachTests.test_attach_copies_the_file (AiflowError)")
+        self.assertEqual(aiflow.failed_tests("FAILED (errors=1, skipped=6)"), "")
+        old = "FAIL: test_one (pkg.test_mod.Cases)\nERROR: test_two (pkg.test_mod.Cases.test_two)"  # до и после 3.11
+        self.assertEqual(aiflow.failed_tests(old), "2 теста: Cases.test_one, Cases.test_two")
+
+    def test_unittest_failure_goes_first_with_its_traceback(self):
+        log = self.gh(self.UNITTEST).failed_log(7)
+        self.assertTrue(log.startswith("ERROR: test_attach_copies_the_file"), log)
+        self.assertIn("AiflowError: 'claude' не найден в PATH", log)
+        self.assertEqual(log.count("ERROR: test_attach_copies_the_file"), 1)  # тот же тест на второй ОС — один раз
+        self.assertLess(log.index("AiflowError"), log.index("Exception in thread"))
+        long = "\n".join(["ERROR: test_x (m.C.test_x)", *(f"  frame {i}" for i in range(200)), "ValueError: the cause",
+                          "Ran 1 test in 0.1s"])
+        cut = aiflow_tools.failed_excerpt(long.splitlines())
+        self.assertIn("ValueError: the cause", cut)  # причина — в конце трассировки: длинную режем в середине
+        self.assertNotIn("frame 100", cut)
 
 
 class EntryModuleNames(unittest.TestCase):

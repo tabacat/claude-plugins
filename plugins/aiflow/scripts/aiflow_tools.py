@@ -253,10 +253,52 @@ def pr_from_graphql(node: dict) -> dict:
 FAILED_LOG_RE = re.compile(r"\[FAIL\]|\bFAIL\b|\bFAILED\b|Failed!|^\s*Failed \S|Error Message|[Ee]xception|[Aa]ssert|"
                            r"##\[error\]|✗|✕|\b[Ee]rror\b")
 # имя упавшего теста: dotnet test («  Failed Ns.Class.Method [38 s]»), pytest («FAILED tests/x.py::test - …»),
-# vitest и jest («FAIL  src/a.test.ts > группа > тест»)
-FAILED_TEST_RES = (re.compile(r"^\s*Failed\s+(\S+)\s+\[\d"), re.compile(r"^\s*FAILED\s+(\S+)"),
+# vitest и jest («FAIL  src/a.test.ts > группа > тест»). Итог unittest «FAILED (errors=1)» — не имя теста.
+FAILED_TEST_RES = (re.compile(r"^\s*Failed\s+(\S+)\s+\[\d"), re.compile(r"^\s*FAILED\s+(?!\()(\S+)"),
                    re.compile(r"^\s*FAIL\s+(\S.*?)\s*$"))
+# unittest: «ERROR: test_x (pkg.mod.Class.test_x)», до Python 3.11 — «FAIL: test_x (pkg.mod.Class)»
+UNITTEST_FAILED_RE = re.compile(r"^(?:ERROR|FAIL): (\w+) \(([\w.]+)\)")
+UNITTEST_END_RE = re.compile(r"^(?:={20,}|Ran \d+ tests? in |FAILED \(|OK\b)")
+UNITTEST_BLOCK_ROWS = 40  # столько строк блока упавшего теста unittest идёт в выдержку: заголовок и трассировка
 EXCEPTION_RE = re.compile(r"\b([A-Z]\w*(?:Exception|Error))\b\s*:")
+
+
+def unittest_name(m: re.Match) -> str:
+    """«Class.test_x» из заголовка блока unittest."""
+    method, parts = m.group(1), m.group(2).split(".")
+    if parts[-1] == method:
+        parts = parts[:-1]
+    return f"{parts[-1]}.{method}"
+
+
+def failed_excerpt(rows: list[str], budget: int = 3000) -> str:
+    """Выдержка из лога упавших заданий сборки, не длиннее budget. Сначала блоки упавших тестов unittest: заголовок
+    «ERROR: тест» и трассировка до конца (тот же тест на другой ОС — один раз). Потом строки с ошибками и по три
+    следующие за каждой: упавший тест бывает далеко от конца, после него идут итоги остальных. Нет ни тех, ни
+    других — конец лога. Так было: в выдержку шли только строки со словами об ошибках, заголовок unittest
+    («ERROR» прописными) к ним не относился, и чинящая задача получала «FAILED (errors=1)» без имени и причины."""
+    blocks: dict[str, str] = {}
+    used: set[int] = set()
+    i = 0
+    while i < len(rows):
+        if not UNITTEST_FAILED_RE.search(rows[i]):
+            i += 1
+            continue
+        end = i + 1
+        while end < len(rows) and not UNITTEST_END_RE.search(rows[end]) and not UNITTEST_FAILED_RE.search(rows[end]):
+            end += 1
+        used.update(range(i, end))
+        body = [r for r in rows[i:end] if r.strip() and not re.fullmatch(r"-{20,}", r)]
+        if len(body) > UNITTEST_BLOCK_ROWS:  # причина — в конце трассировки: середину длинной пропускаем
+            body = body[:3] + ["…"] + body[-(UNITTEST_BLOCK_ROWS - 4):]
+        blocks.setdefault(rows[i], "\n".join(body))
+        i = end
+    keep: set[int] = set()
+    for i, row in enumerate(rows):
+        if i not in used and FAILED_LOG_RE.search(row):
+            keep.update(j for j in range(i, min(i + 4, len(rows))) if j not in used)
+    picked = list(blocks.values()) + [rows[i] for i in sorted(keep)]
+    return "\n".join(picked)[:budget] if picked else "\n".join(rows)[-budget:]
 
 
 def failed_tests(log: str) -> str:
@@ -264,6 +306,12 @@ def failed_tests(log: str) -> str:
     ещё 1». Пусто, если имён тестов в логе нет. Из полного имени dotnet остаются класс и метод."""
     names: list[str] = []
     for row in (log or "").splitlines():
+        m = UNITTEST_FAILED_RE.search(row)
+        if m:
+            name = unittest_name(m)
+            if name not in names:
+                names.append(name)
+            continue
         for rx in FAILED_TEST_RES:
             m = rx.search(row)
             if m:
@@ -515,14 +563,7 @@ class GH:
         # строка лога: «задание<TAB>шаг<TAB>время сообщение». Задание и шаг повторяются в каждой строке и съедают
         # место, поэтому остаётся только сообщение.
         rows = [re.sub(r"^[^\t]*\t[^\t]*\t(\d{4}-\d\d-\d\dT[\d:.]+Z ?)?", "", x).rstrip() for x in (p.stdout or "").splitlines()]
-        # Упавший тест бывает далеко от конца: после него идут итоги остальных. Берём строки с ошибками и по три
-        # следующие за каждой; если таких нет — просто конец лога.
-        keep: list[int] = []
-        for i, row in enumerate(rows):
-            if FAILED_LOG_RE.search(row):
-                keep += [j for j in range(i, min(i + 4, len(rows))) if j not in keep]
-        picked = [rows[i] for i in sorted(keep)]
-        return "\n".join(picked)[:budget] if picked else "\n".join(rows)[-budget:]
+        return failed_excerpt(rows, budget)
 
 
 def gh_repo(cwd, env=None) -> str:
