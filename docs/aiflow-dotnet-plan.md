@@ -183,10 +183,10 @@ dotnet/
 - `ui.html`, `web/*` и JSON-схемы протокола берутся из `plugins/aiflow/` того же коммита. Папка
   `vendor/`, `scripts/fetch-plugin.sh` и CI-задание `vendor-check` удаляются. Панель на сервере
   всегда той же версии, что у нод из этого релиза.
-- **CI в публичном репозитории.** `claude-plugins` публичный. Задания на `self-hosted` раннере
-  запускаются только на `push` в `master` и на теги, никогда на `pull_request`: иначе PR из форка
-  исполнит свой код на домашней машине. Сборка и тесты PR — на раннерах GitHub. Публикация образа
-  в домашний реестр — на `self-hosted`, только после пуша в `master` или тега.
+- **CI и образ — только на GitHub.** `claude-plugins` публичный, поэтому всё идёт на раннерах GitHub,
+  без `self-hosted`. Образ hub публикуется в GitHub Container Registry (`ghcr.io/<владелец>/aiflow`)
+  с `GITHUB_TOKEN` (`permissions: packages: write`) после пуша в `master` (тег `edge`) и тега `v*`
+  (тег версии и `latest`). Пакет публичный: сервер тянет образ без входа в реестр.
 
 ## Задачи
 
@@ -209,14 +209,16 @@ dotnet/
 - Сквозной тест (`e2e/`): нода собирается из `plugins/aiflow/` того же коммита, а не из коммита
   из `VERSION`.
 - CI: новый workflow `dotnet.yml` в `.github/workflows/` — формат, сборка, тесты, `docker build`,
-  e2e на раннерах GitHub, на `pull_request` и `push`. Публикация образа — отдельный workflow на
-  `self-hosted`, только `push` в `master` и теги `v*` (раздел 6). Python-CI не меняется.
+  e2e на раннерах GitHub, на `pull_request` и `push`. Публикация образа — отдельный workflow в
+  `ghcr.io` на раннерах GitHub, только `push` в `master` и теги `v*` (раздел 6); метки OCI и теги
+  образа — как в `publish.yml` сервера, кроме реестра. `self-hosted` и секретов `REGISTRY*` в
+  `claude-plugins` нет. Python-CI не меняется.
 - `docs/ARCHITECTURE.md` сервера → `dotnet/ARCHITECTURE.md`. В README плагина — строка о том, где
   лежит hub.
 
-Человеку: зарегистрировать раннер для `claude-plugins`, перенести переменные и секреты реестра
-(`REGISTRY*`), в настройках репозитория включить подтверждение запуска workflow для PR из форков.
-После мержа — архивировать `aiflow-server`.
+Человеку: после первой публикации сделать пакет `aiflow` в GitHub публичным (настройки пакета) и
+перевести развёрнутый сервер на образ из `ghcr.io` (тот же том `/data`). После мержа — архивировать
+`aiflow-server`.
 
 Приёмка: тесты hub проходят в новом месте без изменения проверок. `docker build` и e2e зелёные.
 Панель hub отдаёт текущий `ui.html` из `plugins/aiflow/scripts/` (тест: страница содержит строку,
