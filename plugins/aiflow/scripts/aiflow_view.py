@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import datetime as dt
 import math
+from pathlib import Path
 
 from aiflow_core import (
     DENIED_RE, GOAL_STATES, PAUSE_NAMES,
@@ -109,33 +110,34 @@ def after_merge_cmds(cfg: dict) -> list[str]:
 def scripts_pending(t: dict, cfg: dict) -> bool:
     """Смерженная задача, у которой команды after_merge ещё не прошли: на доске она остаётся на шаге «Мерж»."""
     am = t.get("after_merge")
-    return bool(t.get("state") == "merged" and am and after_merge_cmds(cfg) and am.get("status") != "done")
+    return bool(t.get("state") == "merged" and am and isinstance(am.get("scripts"), list) and after_merge_cmds(cfg)
+                and am.get("status") != "done")
 
 
-def step_scripts(t: dict, cfg: dict) -> list[dict]:
-    """Скрипты шагов задачи с состоянием: сейчас только after_merge на шаге «Мерж». Результат, у которого команда
-    не совпала с настроенной на этом месте, показывается как «ждёт»; у старого результата без скриптов — одна строка."""
+def step_scripts(t: dict, cfg: dict, runs_dir: Path | None = None) -> list[dict]:
+    """Скрипты шагов задачи с состоянием: сейчас только after_merge у смерженной задачи (шаг «Мерж», после
+    конца — «Готово»). Результат, у которого команда не совпала с настроенной на этом месте, показывается как
+    «ждёт». Запись без списка scripts — от задачи прежней версии: не отслеживается. log — есть файл вывода
+    команды (runs_dir/<id>/after_merge/<i>.log) от этой же команды."""
     am = t.get("after_merge")
     cmds = after_merge_cmds(cfg)
-    if not am or not cmds:
+    if t.get("state") != "merged" or not am or not cmds or not isinstance(am.get("scripts"), list):
         return []
     st = am.get("status")
     whole = {"done": "ok", "failed": "fail", "lost": "fail"}.get(st) or ("run" if am.get("at") else "wait")
-    stored = am.get("scripts") or []
-    legacy = not stored
-    if legacy:
-        rows = [{"cmd": L("все команды", "all commands"), "status": whole, "code": None, "at": am.get("done_at")}]
-    else:
-        rows = []
-        for i, cmd in enumerate(cmds):
-            s = stored[i] if i < len(stored) and isinstance(stored[i], dict) and stored[i].get("cmd") == cmd else None
-            status = (s or {}).get("status") or "wait"
-            if status == "run" and st in ("failed", "lost"):
-                status = "fail"
-            rows.append({"cmd": cmd, "status": "run" if status == "run" and not st else status if s else "wait",
-                         "code": (s or {}).get("code"), "at": (s or {}).get("at")})
-    return [{"hook": "after_merge", "step": STATION["merged"], "status": whole, "busy": not st, "legacy": legacy,
-             "scripts": rows}]
+    stored = am["scripts"]
+    rows = []
+    for i, cmd in enumerate(cmds):
+        s = stored[i] if i < len(stored) and isinstance(stored[i], dict) and stored[i].get("cmd") == cmd else None
+        status = (s or {}).get("status") or "wait"
+        if status == "run" and st in ("failed", "lost"):
+            status = "fail"
+        status = "run" if status == "run" and not st else status if s else "wait"
+        rows.append({"cmd": cmd, "status": status, "code": (s or {}).get("code"), "at": (s or {}).get("at"),
+                     "started": (s or {}).get("started"),
+                     "log": bool(s and status != "wait" and runs_dir is not None
+                                 and (runs_dir / t["id"] / "after_merge" / f"{i}.log").is_file())})
+    return [{"hook": "after_merge", "step": STATION["merged"], "status": whole, "busy": not st, "scripts": rows}]
 
 
 def board_position(t: dict, has_pr: bool, scripts_pending: bool = False) -> tuple[int | None, list[int]]:
@@ -487,7 +489,7 @@ def build_state(store: Store, sessions: dict[str, dict] | None = None, repo_url:
             "serve": aiflow_serve.view(store, t["id"]) if st not in TERMINAL else [],
             "ci": t.get("ci") if st in ("ready", "in_review") else None,
             "ci_checks": t.get("ci_checks") or None,
-            "step_scripts": step_scripts(t, cfg), "scripts_pending": scripts_pending(t, cfg),
+            "step_scripts": step_scripts(t, cfg, store.runs),"scripts_pending": scripts_pending(t, cfg),
             "models": {f: t[f] for f in MODEL_FIELDS if t.get(f)},
             "reviewer_session": (reviewer_session(store, t["id"]) or {}).get("session"),
             "depends_on": t.get("depends_on") or [], "state_at": t.get("state_at"),

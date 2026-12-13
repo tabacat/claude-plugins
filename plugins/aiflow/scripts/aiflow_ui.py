@@ -654,6 +654,33 @@ def start_server(provider, port: int, wake: threading.Event, service: bool = Fal
                 return self._json(200, {"id": entry["id"], "name": entry.get("name") or "", "model": entry.get("model"),
                                         "started_at": entry.get("started_at"), "messages": messages, "total": total,
                                         "found": bool(aiflow_usage.transcript_path(entry.get("session_id")))})
+            if url.path == "/api/script_log":
+                # вывод команды after_merge: только локально, с токеном панели; в снимок для сервера не идёт
+                if self.headers.get("X-Aiflow-Token") != token:
+                    return self._json(403, {"error": "forbidden"})
+                q = {k: v[-1] for k, v in parse_qs(url.query).items()}
+                st = stores().get(q.get("project") or "")
+                t = st.task(q.get("id") or "") if st else None
+                am = (t or {}).get("after_merge")
+                cmds = [str(c) for c in ((st.config() if st else {}).get("after_merge") or []) if str(c).strip()]
+                idx = q.get("index") or ""
+                if (not st or not t or not isinstance(am, dict) or q.get("hook") != "after_merge"
+                        or not idx.isdigit() or int(idx) >= len(cmds)):
+                    return self._json(404, {"error": L("нет такого скрипта у задачи", "the task has no such script")})
+                i = int(idx)
+                rows = am.get("scripts") or []
+                status = rows[i].get("status") if i < len(rows) and isinstance(rows[i], dict) else None
+                path = st.runs / t["id"] / "after_merge" / f"{i}.log"
+                if not path.is_file():
+                    return self._json(200, {"text": "", "truncated": False, "size": 0, "status": status, "missing": True})
+                size = path.stat().st_size
+                cap = 200 * 1024
+                with open(path, "rb") as f:
+                    if size > cap:
+                        f.seek(size - cap)
+                    data = f.read(cap)
+                return self._json(200, {"text": data.decode("utf-8", errors="replace"), "truncated": size > cap,
+                                        "size": size, "status": status})
             if url.path == "/api/settings":
                 q = parse_qs(url.query)
                 project = (q.get("project") or [""])[0]
