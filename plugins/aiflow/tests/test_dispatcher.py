@@ -3606,6 +3606,44 @@ class BaseBranchCi(ProjectCase):
         self.assertEqual(aiflow_actions.sanitize(state, self.root)["base_ci"]["url"], "https://example.test/runs/ci")
 
 
+class PushRunsFromGh(unittest.TestCase):
+    """GH.push_runs и last_push_run на сыром ответе gh run list."""
+
+    @staticmethod
+    def gh(stdout: str, code: int = 0):
+        gh = aiflow.GH.__new__(aiflow.GH)
+        gh.call = lambda *a, **k: mock.Mock(returncode=code, stdout=stdout, stderr="")
+        return gh
+
+    RUNS = json.dumps([  # gh отдаёт от новых к старым
+        {"workflowName": "pr-only", "event": "pull_request", "status": "completed", "conclusion": "failure", "createdAt": "5"},
+        {"workflowName": "ci", "event": "workflow_dispatch", "status": "completed", "conclusion": "success", "createdAt": "4"},
+        {"workflowName": "deploy", "event": "push", "status": "completed", "conclusion": "failure", "createdAt": "3", "url": "u3"},
+        {"workflowName": "ci", "event": "push", "status": "completed", "conclusion": "failure", "createdAt": "2"},
+    ])
+
+    def test_only_push_workflows_and_their_newest_push_or_dispatch_run(self):
+        runs = self.gh(self.RUNS).push_runs("master")
+        self.assertEqual([(r["workflowName"], r["createdAt"]) for r in runs], [("ci", "4"), ("deploy", "3")])
+
+    def test_pull_request_only_workflows_give_nothing(self):
+        only = json.dumps([{"workflowName": "pr", "event": "pull_request", "status": "completed", "createdAt": "1"}])
+        self.assertEqual(self.gh(only).push_runs("master"), [])
+        self.assertIsNone(self.gh(only).last_push_run("master"))
+
+    def test_failed_call_and_broken_json_give_none(self):
+        self.assertIsNone(self.gh("", 1).push_runs("master"))
+        self.assertIsNone(self.gh("{not json").push_runs("master"))
+
+    def test_last_push_run_keeps_its_result_with_or_without_the_list(self):
+        gh = self.gh(self.RUNS)
+        red = gh.last_push_run("master")
+        self.assertEqual((red["workflowName"], red["url"]), ("deploy", "u3"))
+        self.assertEqual(gh.last_push_run("master", gh.push_runs("master")), red)
+        running = [{"workflowName": "ci", "status": "in_progress"}]
+        self.assertEqual(gh.last_push_run("master", running), {"status": "in_progress"})
+
+
 class RedBaseHoldsOnlyReviews(ProjectCase):
     """Красная базовая ветка: задачи планируются и пишутся, ждут только ревью и мерж."""
 

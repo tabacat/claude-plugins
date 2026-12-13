@@ -2175,8 +2175,8 @@ function renderProject(p) {
   return `<section class="project${open ? "" : " folded"}">
     <div class="phead">
       <h2>${fold}${/^https?:\/\//.test(p.repo_url || "") ? `<a href="${esc(p.repo_url)}" target="_blank" rel="noopener noreferrer" title="${T("Открыть репозиторий", "Open the repository")}">${esc(p.name)}</a>` : esc(p.name)}${SERVER ? "" : folderBtn(k)}</h2>
-      <span class="base">${T(`база <b>${esc(p.base)}</b> · до ${esc(p.concurrency)} сессий параллельно`,
-        `base <b>${esc(p.base)}</b> · up to ${esc(p.concurrency)} ${pl(Number(p.concurrency), "session", "sessions")} in parallel`)}${baseCiChip(p)}</span>
+      <span class="base">${T("база", "base")} <b>${esc(p.base)}</b>${baseCiChip(p)} ${T(`· до ${esc(p.concurrency)} сессий параллельно`,
+        `· up to ${esc(p.concurrency)} ${pl(Number(p.concurrency), "session", "sessions")} in parallel`)}</span>
       ${qstate}${alerts}${folded}
       <div class="pacts">${qbtn}${forget}</div>
     </div>
