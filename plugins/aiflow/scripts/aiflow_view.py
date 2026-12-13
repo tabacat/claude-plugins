@@ -719,9 +719,10 @@ def build_daily(store: Store, days: int = 30, tasks: list[dict] | None = None) -
             if t.get("state") != "cancelled":  # все токены задачи — в день её окончания
                 for role, n in task_tokens_by_role(t).items():
                     r["finished_tokens"][role] += n
+        # строки — в день мержа PR; вопрос или обсуждение, чей PR смержен, тоже меняли код
         pl = t.get("pr_lines") or {}
         r = rows.get(local_day(pl.get("merged_at")) or "")
-        if (r and t.get("kind") not in TALK_KINDS and pl.get("pr") == t.get("pr")
+        if (r and pl.get("pr") == t.get("pr")
                 and isinstance(pl.get("additions"), int) and isinstance(pl.get("deletions"), int)):
             r["lines"]["added"] += pl["additions"]
             r["lines"]["deleted"] += pl["deletions"]
