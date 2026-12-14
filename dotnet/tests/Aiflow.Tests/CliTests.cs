@@ -16,11 +16,11 @@ public sealed class CliTests() : CliCase("en")
     }
 
     [Fact]
-    public void AppIsNotPorted()
+    public void UrlIsNotPorted()
     {
-        var (code, stdout, stderr) = Run("app");
+        var (code, stdout, stderr) = Run("url", "aiflow://panel");
         Assert.Equal(1, code);
-        Assert.Equal("\"aiflow app\" is not ported to .NET yet: run the Python version of aiflow\n", stderr);
+        Assert.Equal("\"aiflow url\" is not ported to .NET yet: run the Python version of aiflow\n", stderr);
         Assert.Equal(string.Empty, stdout);
         Assert.Empty(HubRuns);
     }
@@ -29,17 +29,9 @@ public sealed class CliTests() : CliCase("en")
     public void NotPortedSpeaksRussian()
     {
         SetLang("ru");
-        var (code, _, stderr) = Run("app");
-        Assert.Equal(1, code);
-        Assert.Equal("«aiflow app» ещё не перенесена в .NET: запускайте Python-версию aiflow\n", stderr);
-    }
-
-    [Fact]
-    public void OtherCommandsAreNotPorted()
-    {
         var (code, _, stderr) = Run("url", "aiflow://panel");
         Assert.Equal(1, code);
-        Assert.Equal("\"aiflow url\" is not ported to .NET yet: run the Python version of aiflow\n", stderr);
+        Assert.Equal("«aiflow url» ещё не перенесена в .NET: запускайте Python-версию aiflow\n", stderr);
     }
 
     [Fact]

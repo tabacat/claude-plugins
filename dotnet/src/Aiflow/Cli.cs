@@ -65,6 +65,7 @@ public static class Cli
         ["down"] = ServiceCommands.Down,
         ["projects"] = ServiceCommands.Projects,
         ["forget"] = ServiceCommands.Forget,
+        ["app"] = ServiceCommands.App,
     };
 
     /// <summary>The context of a command class for a rootless run: <see cref="CliContext.RepositoryRoot"/> may be null.</summary>
@@ -144,16 +145,9 @@ public static class Cli
 
             if (Rootless.Contains(cmd))
             {
-                // up --autostart / down --no-autostart change the start at sign-in: a later part of the port
-                var autostart = cmd switch
-                {
-                    "up" when parsed["autostart"] is not null => parsed.Flag("autostart") ? "--autostart" : "--no-autostart",
-                    "down" when parsed.Flag("no_autostart") => "--no-autostart",
-                    _ => null,
-                };
-                return autostart is null && RootlessHandlers.TryGetValue(cmd, out var rootless)
+                return RootlessHandlers.TryGetValue(cmd, out var rootless)
                     ? rootless(new RootlessContext(parsed, root, stdin, stdout, stderr, seams))
-                    : NotPorted(autostart is null ? $"aiflow {cmd}" : $"aiflow {cmd} {autostart}", stderr);
+                    : NotPorted($"aiflow {cmd}", stderr);
             }
 
             if (root is null)

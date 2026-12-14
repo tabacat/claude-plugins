@@ -2,6 +2,7 @@ using System.Net.Sockets;
 using System.Text.Json.Nodes;
 using Aiflow.Core;
 using Aiflow.Service;
+using Aiflow.Service.Desktop;
 
 namespace Aiflow.Commands;
 
@@ -26,7 +27,20 @@ public static class ServiceCommands
             Tick = store => TickCommand.RunTickNow(c, store, wait: 0),
             QueueOrApply = (store, cmd) => TickCommand.QueueOrApply(c, store, cmd),
         };
-        seams = seams with { StartTray = Tray.Starter(seams.PluginRoot) };
+        var places = PlacesOf(c);
+        Func<string?> installedApp = () => Tray.InstalledApp(ServiceClient.Home());
+        seams = seams with
+        {
+            StartTray = Tray.Starter(seams.PluginRoot),
+            SpawnWmi = () => Autostart.SpawnWmi(places),
+            RegisterProtocol = enable => AppProtocol.Register(places, enable),
+            RefreshLaunchers = () => Autostart.RefreshLaunchers(places),
+            HealAutostart = () => Autostart.Heal(places),
+            DropOldShortcut = () => Tray.DropOldShortcut(ServiceClient.Home()),
+            InstalledApp = installedApp,
+            AppLinks = () => AppProtocol.Registered(places),
+            OpenWindow = url => ServiceState.OpenWindow(url, installedApp, Launcher.ShellOpen),
+        };
         if (c.Seams.Claude is { } claude)
         {
             seams = seams with { Claude = claude };
@@ -69,7 +83,7 @@ public static class ServiceCommands
         return host.Serve();
     }
 
-    /// <summary><c>cmd_up</c>: adds the project to the service and starts it (<c>--autostart</c> is not ported yet).</summary>
+    /// <summary><c>cmd_up</c>: adds the project to the service and starts it; <c>--autostart</c>/<c>--no-autostart</c> turn the start at sign-in on or off.</summary>
     public static int Up(RootlessContext r)
     {
         var (c, root) = (In(r), r.Root);
@@ -84,6 +98,14 @@ public static class ServiceCommands
         {
             c.Print(Lang.L($"{CliContext.Name(root)} не инициализирован (aiflow init) — в службу не добавлен.",
                 $"{CliContext.Name(root)} is not set up (aiflow init): not added to the service."));
+        }
+
+        if (c.Args["autostart"] is not null)
+        {
+            var on = c.Args.Flag("autostart");
+            var where = SetAutostart(c, on);
+            c.Print((on ? Lang.L("Автозапуск при входе в систему включён: ", "Start at sign-in is on: ")
+                : Lang.L("Автозапуск выключен: ", "Start at sign-in is off: ")) + where);
         }
 
         var host = new ServiceHost(SeamsOf(c));
@@ -106,10 +128,121 @@ public static class ServiceCommands
         return 0;
     }
 
-    /// <summary><c>cmd_down</c>: stops the service (its children too) and marks it stopped by the user.</summary>
+    /// <summary>
+    /// <c>cmd_app</c>: aiflow as an app: the start of the service at sign-in, the terminal command and the panel
+    /// installed as an app (PWA); <c>--remove</c> takes back what aiflow wrote.
+    /// </summary>
+    public static int App(RootlessContext r)
+    {
+        var (c, root) = (In(r), r.Root);
+        var places = PlacesOf(c);
+        var seams = SeamsOf(c);
+        if (c.Args.Flag("remove"))
+        {
+            c.Print(Lang.L("Автозапуск выключен: ", "Start at sign-in is off: ") + SetAutostart(c, false));
+            if (InstallCli(c, false) is not null)
+            {
+                c.Print(Lang.L("Команда aiflow убрана из терминала: ", "The aiflow command is removed from the terminal: ")
+                    + TerminalCommand.CliPath(places));
+            }
+
+            if (places.Windows)
+            {
+                seams.DropOldShortcut();
+                if (seams.RegisterProtocol(false))
+                {
+                    c.Print(Lang.L("Адреса aiflow://… больше не открываются службой.",
+                        "aiflow://… addresses are no longer opened by the service."));
+                }
+            }
+
+            c.Print(Lang.L("Само приложение удаляется в его окне: меню «…» → «Параметры приложения» → «Удалить», "
+                + "либо в параметрах Windows, раздел «Приложения».",
+                "To remove the app itself, use its window: menu \"…\" → \"App settings\" → \"Uninstall\", "
+                + "or Windows Settings, section \"Apps\"."));
+            c.Print(Lang.L("Служба продолжает работать до aiflow down. Значок рядом с часами: \"tray\": false в ",
+                "The service keeps running until aiflow down. To hide the icon near the clock: \"tray\": false in ")
+                + Path.Combine(places.Home(), "config.json") + ".");
+            return 0;
+        }
+
+        if (root is not null && c.Store(root).Initialized && c.Seams.Service.Register(root))
+        {
+            c.Print(Lang.L($"Проект {CliContext.Name(root)} добавлен в службу.", $"The project {CliContext.Name(root)} is added to the service."));
+        }
+
+        c.Print(Lang.L("Автозапуск при входе в систему включён: ", "Start at sign-in is on: ") + SetAutostart(c, true));
+        try
+        {
+            if (InstallCli(c, true) is not null)
+            {
+                c.Print(Lang.L("Команда aiflow для терминала: ", "The aiflow command for the terminal: ") + TerminalCommand.CliPath(places)
+                    + (places.Windows
+                        ? Lang.L(" (в уже открытых терминалах — после их перезапуска)", " (in terminals already open: after a restart)")
+                        : string.Empty));
+            }
+
+            if (!places.Windows && !TerminalCommand.CliOnPath(places))
+            {
+                var dir = Path.GetDirectoryName(TerminalCommand.CliPath(places));
+                c.Print(Lang.L($"Добавьте {dir} в PATH, чтобы команда aiflow работала в терминале.",
+                    $"Add {dir} to PATH for the aiflow command to work in the terminal."));
+            }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Security.SecurityException)
+        {
+            c.Print(Lang.L($"Команда aiflow для терминала не установлена: {e.Message}", $"The aiflow command for the terminal is not set up: {e.Message}"));
+        }
+
+        if (places.Windows)
+        {
+            seams.DropOldShortcut();
+        }
+
+        var data = new ServiceState(seams).Ensure();
+        var url = ServiceState.PanelUrl(data);
+        c.Print(Lang.L($"Служба aiflow {ServiceState.BuildOf(data)} работает (pid {Py.Str(data["pid"])})",
+            $"The aiflow service {ServiceState.BuildOf(data)} is running (pid {Py.Str(data["pid"])})")
+            + (url.Length > 0 ? Lang.L($"; панель: {url}", $"; panel: {url}") : string.Empty));
+        if (url.Length == 0)
+        {
+            return 0;
+        }
+
+        var noOpen = c.Args.Flag("no_open");
+        if (seams.InstalledApp() is not null)
+        {
+            c.Print(Lang.L("Приложение aiflow уже установлено", "The aiflow app is already installed")
+                + (noOpen ? "." : Lang.L(": открываю.", ": opening it.")));
+            if (!noOpen)
+            {
+                seams.OpenWindow(url);
+            }
+
+            return 0;
+        }
+
+        c.Print(Lang.L("Установите приложение: в открывшейся панели нажмите «Установить приложение» (Edge или Chrome). "
+            + "Оно появится в меню «Пуск» со своим значком и окном.",
+            "Install the app: in the panel that opens, press \"Install the app\" (Edge or Chrome). "
+            + "It appears in the Start menu with its own icon and window."));
+        if (!noOpen)
+        {
+            seams.ShellOpen(url); // a normal tab: a window without the address bar does not offer the install
+        }
+
+        return 0;
+    }
+
+    /// <summary><c>cmd_down</c>: stops the service (its children too) and marks it stopped by the user; <c>--no-autostart</c> also turns the start at sign-in off.</summary>
     public static int Down(RootlessContext r)
     {
         var c = In(r);
+        if (c.Args.Flag("no_autostart"))
+        {
+            c.Print(Lang.L("Автозапуск выключен: ", "Start at sign-in is off: ") + SetAutostart(c, false));
+        }
+
         var state = new ServiceState(SeamsOf(c));
         c.Print(state.Stop()
             ? Lang.L("Служба aiflow остановлена. Фоновые сессии Claude продолжают работать; продолжить очередь — aiflow up или /aiflow:resume.",
@@ -321,7 +454,15 @@ public static class ServiceCommands
     // the context of the shared helpers; outside a repository its Root is empty and the command uses the null root
     private static CliContext In(RootlessContext r) => r.In(r.Root ?? string.Empty);
 
-    private static bool AutostartOf(CliContext c) => c.Seams.AutostartEnabled is { } f ? f() : ServiceState.AutostartEnabled();
+    private static bool AutostartOf(CliContext c) => c.Seams.AutostartEnabled is { } f ? f() : Autostart.Enabled(PlacesOf(c));
+
+    private static DesktopPlaces PlacesOf(CliContext c) => c.Seams.Desktop ?? new DesktopPlaces();
+
+    private static string SetAutostart(CliContext c, bool enable) =>
+        c.Seams.SetAutostart is { } f ? f(enable) : Autostart.Enable(PlacesOf(c), enable);
+
+    private static string? InstallCli(CliContext c, bool enable) =>
+        c.Seams.InstallCli is { } f ? f(enable) : TerminalCommand.Install(PlacesOf(c), enable);
 
     // _port_busy
     private static bool PortBusy(int port)

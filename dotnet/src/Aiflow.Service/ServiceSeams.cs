@@ -71,14 +71,44 @@ public sealed record ServiceSeams
     /// <summary><c>clear_toasts</c>: removes the shown notifications of a tag. No-op until <c>dotnet-service-app</c>.</summary>
     public Action<(string Tag, string Group)> ClearToasts { get; init; } = _ => { };
 
-    /// <summary><c>protocol_registered</c>: <c>aiflow://</c> addresses open the service. False until <c>dotnet-service-app</c>.</summary>
+    /// <summary>
+    /// <c>protocol_registered</c>: <c>aiflow://</c> addresses open the service. False by default; the executable
+    /// composes <see cref="PanelLinksProvider.ProtocolRegistered"/>.
+    /// </summary>
     public Func<bool> AppLinks { get; init; } = () => false;
 
     /// <summary><c>_start_tray</c>: the tray icon of the panel port (0: no panel). False by default; the executable composes <see cref="Tray.Starter"/>.</summary>
     public Func<int, bool> StartTray { get; init; } = _ => false;
 
-    /// <summary><c>heal_autostart</c>: the line to log, or empty. No-op until <c>dotnet-service-app</c>.</summary>
+    /// <summary>
+    /// <c>heal_autostart</c>: the line to log, or empty. No-op by default; the executable composes
+    /// <see cref="Autostart.Heal"/>.
+    /// </summary>
     public Func<string> HealAutostart { get; init; } = () => string.Empty;
+
+    /// <summary>
+    /// <c>_spawn_wmi</c>: starts the service through WMI (Windows), outside the job object of the caller; false: not
+    /// started that way. False by default; the executable composes <see cref="Autostart.SpawnWmi"/>.
+    /// </summary>
+    public Func<bool> SpawnWmi { get; init; } = () => false;
+
+    /// <summary>
+    /// <c>register_protocol(enable)</c>: writes or removes <c>aiflow://</c> in <c>HKCU</c>; true: something changed.
+    /// No-op by default; the executable composes <see cref="AppProtocol.Register"/>.
+    /// </summary>
+    public Func<bool, bool> RegisterProtocol { get; init; } = _ => false;
+
+    /// <summary>
+    /// <c>refresh_launchers</c>: the launchers of the home rewritten because their template changed. None by default;
+    /// the executable composes <see cref="Autostart.RefreshLaunchers"/>.
+    /// </summary>
+    public Func<List<string>> RefreshLaunchers { get; init; } = () => [];
+
+    /// <summary><c>drop_old_shortcut</c>: removes the Start menu shortcut of aiflow before 0.2.91. No-op by default.</summary>
+    public Func<bool> DropOldShortcut { get; init; } = () => false;
+
+    /// <summary><c>app_installed</c>: the Start menu shortcut of the installed aiflow app, or null. None by default.</summary>
+    public Func<string?> InstalledApp { get; init; } = () => null;
 
     /// <summary><c>aiflow_node.record_pass</c> and <c>node.poke</c> after a pass. No-op until <c>dotnet-node</c>.</summary>
     public Action<string> RecordPass { get; init; } = _ => { };
@@ -86,8 +116,11 @@ public sealed record ServiceSeams
     /// <summary>The event sources by type (<c>aiflow_events.adapters</c>). Empty until <c>dotnet-hooks</c>.</summary>
     public IReadOnlyDictionary<string, EventSource> Sources { get; init; } = new Dictionary<string, EventSource>();
 
-    /// <summary><c>open_window</c>: opens the panel; → how. The browser of this machine by default.</summary>
-    public Func<string, string> OpenWindow { get; init; } = ServiceState.OpenWindow;
+    /// <summary>
+    /// <c>open_window</c>: opens the panel; → how. An app window of the browser of this machine by default; the
+    /// executable composes the one that opens the installed app first.
+    /// </summary>
+    public Func<string, string> OpenWindow { get; init; } = url => ServiceState.OpenWindow(url, () => null, Launcher.ShellOpen);
 
     /// <summary>Starts a terminal or another desktop program and does not wait (<c>subprocess.Popen</c> of the tabs).</summary>
     public Action<DesktopLaunch> Launch { get; init; } = Launcher.Start;

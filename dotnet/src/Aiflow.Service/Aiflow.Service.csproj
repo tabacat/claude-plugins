@@ -12,5 +12,8 @@
   <ItemGroup>
     <!-- The page of the MCP board: one source with the plugin, embedded so the binary needs no plugin folder. -->
     <EmbeddedResource Include="..\..\..\plugins\aiflow\scripts\mcp_app.html" LogicalName="mcp/mcp_app.html" />
+    <!-- The launcher templates of ~/.aiflow: Python reads the same files, so both write the same launcher. -->
+    <EmbeddedResource Include="..\..\..\plugins\aiflow\lib\launcher.py.tmpl" LogicalName="launchers/launcher.py.tmpl" />
+    <EmbeddedResource Include="..\..\..\plugins\aiflow\lib\mcp_launcher.py.tmpl" LogicalName="launchers/mcp_launcher.py.tmpl" />
   </ItemGroup>
 </Project>

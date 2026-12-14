@@ -5,6 +5,7 @@ using System.Text.Json.Nodes;
 using Aiflow.Core;
 using Aiflow.Queue.Dispatch;
 using Aiflow.Service;
+using Aiflow.Service.Desktop;
 using Aiflow.Testing;
 using Aiflow.View;
 
@@ -109,6 +110,16 @@ public abstract class CliCase : IDisposable
         Env = new TempEnv();
         Project = new TempProject();
         RepoRoot = () => Project.Root;
+        Desktop = new DesktopPlaces
+        {
+            Platform = "linux",
+            Home = () => Env.AiflowHome,
+            UserHome = Path.Combine(Project.Tmp, "user"),
+            Python = () => null,
+            PathVariable = () => string.Empty,
+            Run = (cmd, _, _, _) => throw new InvalidOperationException("no program runs in the CLI tests: " + cmd[0]),
+            Which = _ => null,
+        };
         // the base branch is on origin, as helpers.py seeds it for every case: no pass runs git ls-remote
         Dispatcher.SeeBase(Project.Store.Root, "master", true, DateTimeOffset.UtcNow);
     }
@@ -224,7 +235,38 @@ public abstract class CliCase : IDisposable
             return AttachCode;
         },
         Command = () => CommandLine,
+        Desktop = Desktop,
+        SetAutostart = enable =>
+        {
+            Autostarts.Add(enable);
+            return "autostart-place";
+        },
+        InstallCli = enable =>
+        {
+            CliInstalls.Add(enable);
+            if (CliError is { } error)
+            {
+                throw error;
+            }
+
+            return CliChanged ? TerminalCommand.CliPath(Desktop) : null;
+        },
     };
+
+    /// <summary>The places of the start at sign-in of the runs: Linux folders in the temporary folder, no Python.</summary>
+    protected DesktopPlaces Desktop { get; set; }
+
+    /// <summary>The calls of <c>autostart(enable)</c> of the runs.</summary>
+    protected List<bool> Autostarts { get; } = [];
+
+    /// <summary>The calls of <c>install_cli(enable)</c> of the runs.</summary>
+    protected List<bool> CliInstalls { get; } = [];
+
+    /// <summary><c>install_cli</c> of the runs changes the terminal command.</summary>
+    protected bool CliChanged { get; set; } = true;
+
+    /// <summary>The error of <c>install_cli</c> of the runs; null: none.</summary>
+    protected Exception? CliError { get; set; }
 
     /// <summary>The seams of the service commands; null: the real ones.</summary>
     protected Func<Commands.CliContext, ServiceSeams>? ServiceSeams { get; set; }
