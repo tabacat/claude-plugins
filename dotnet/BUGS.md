@@ -1,0 +1,68 @@
+# Bugs of the Python engine found during the port
+
+Each entry is a bug that the Python engine had while the port was running. The .NET engine must not have it.
+An entry says what went wrong, how Python was fixed, where the fix is in C# and which test holds it in both engines.
+
+Rules:
+
+- A fix of a bug in a Python module adds an entry here in the same PR.
+- If the module is already ported (`PORTED.md`), the same PR fixes C# and adds the C# test (plan, section 5).
+  Otherwise the entry has "C#: not ported yet", and the task that ports the module fixes it there and updates the entry.
+- `switch` checks that no entry is left with "C#: not ported yet" or "C#: open".
+
+## 1. Workers ignored the project's protected paths
+
+- **What happened.** The project had `protected_paths: []`. A worker still stopped with
+  `protected path .github/workflows/dotnet.yml` and waited for a human: its rules (`agents/worker.md`) listed the
+  default protected paths as text (`.github/`, configs, lock files, migrations), and nothing told it the project's own list.
+  The review used the setting; the worker did not.
+- **Fix.** The prompts of the worker, of a task without a plan and of an interactive session name the project's list and
+  the paths the task may change, or say that the project has none (`protected_note`). The rules no longer list paths.
+- **Python:** `aiflow_prompts.protected_note`; test `test_dispatcher.ProtectedNote`.
+- **C#:** `Prompts.Search.cs` `ProtectedNote`. Ported.
+- **Lesson.** Rules of an agent never copy a value of the configuration: the prompt carries the value.
+
+## 2. A plan of a goal task was never approved after an addition
+
+- **What happened.** During the plan check another task's planner added an addition to the task (`aiflow amend`). The queue
+  woke the planner with it and set `revising` ("the planner is revising the plan"). The planner reported `plan_ready`;
+  the plan check stage consumed that report, but only the plan review stage cleared `revising`, and it never saw the
+  report again. With `revising` set the queue does not approve, so the plan of a goal task waited for a human all night.
+- **Fix.** Every stage that consumes a planner's `plan_ready` clears `revising`.
+- **Python:** `aiflow_dispatcher.adv_plan_check`; test
+  `test_goal.Goal.test_plan_revised_during_the_plan_check_is_still_approved_by_the_queue`.
+- **C#:** `Dispatch/Dispatcher.Plan.cs` (plan check). Ported.
+- **Lesson.** A flag set by one stage and cleared by another is cleared wherever the event that ends it is consumed.
+
+## 3. A conflicting PR was reported as "no CI"
+
+- **What happened.** A PR got a conflict with the base branch after another PR was merged. GitHub runs no
+  `pull_request` workflow for a conflicting PR, so no check appeared. The review round waited 10 minutes, pushed an
+  empty commit "Start CI again", waited again and called a human with "no CI check appeared", though the worker only had
+  to merge the base branch.
+- **Fix.** Before it waits for the checks, the round asks GitHub for `mergeable`. `CONFLICTING` ends the round at once
+  with `merge_conflict`, which goes back to the worker; the round is not spent.
+- **Python:** `review.pr_conflicting`, used in `main` before `checks_appear`; test
+  `test_review.ReviewMain.test_conflict_goes_back_to_the_worker_without_waiting_for_ci`.
+- **C#:** `Review/MergeHelpers.PrConflicting`, used in `ReviewRound` before `ChecksAppear`; test
+  `ReviewMainTests.ConflictGoesBackToTheWorkerWithoutWaitingForCi`. Ported.
+- **Lesson.** "No CI" has a cause on GitHub's side that the queue can read; read it before asking a human.
+
+## 4. A CI job that never gets a runner kept the queue in a loop
+
+- **What happened.** The `publish` job for `osx-arm64` on `macos-latest` was not acquired by a GitHub runner
+  ("The job was not acquired by Runner of type hosted even after multiple attempts"). It failed after 15 minutes without a
+  failed step. The queue took it for a runner failure: it rerun the job on every PR and paused the queue on every merge
+  to master ("master is red"), again and again.
+- **Fix (CI).** macOS is not built: it is not needed. CI builds win-x64, linux-x64 and linux-arm64 only.
+- **Open.** The queue still reruns a job without a failed step every time. It should stop after a few reruns of the same
+  job and tell a human that the runner does not come, instead of pausing the queue again.
+- **C#:** open (the same logic is in `Review/CiChecks.CiInfra` and the base-branch check of the Dispatcher).
+
+## 5. The hub served an old panel
+
+- **What happened.** The hub took `ui.html` from a pinned commit of the plugin (vendoring). Until somebody moved the pin
+  and rebuilt the image, the hub showed an old panel.
+- **Fix.** The hub is in this repository and builds the panel from `plugins/aiflow/` (`hub-move`); one web server serves
+  both modes (plan, section 6).
+- **C#:** fixed by the design.
