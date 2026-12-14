@@ -83,3 +83,15 @@ Rules:
   `CiChecksTests.DiffOfAPrWithTooManyFilesComesFromGit`, `ReviewerOfAPrWithTooManyFilesReadsTheDiffFromGit`. Ported.
 - **Lesson.** A limit of an outside service is an input of the code, not a "tool failure": the queue has the same data
   locally.
+
+## 7. The root help shows `==SUPPRESS==` lines
+
+- **What happened.** `aiflow.py` hides service sub-commands (`gh-env`, `service`, `url`, `setup-worktree`,
+  `after-merge`, `drop-worktree`, `review-plan`, `intake-rules`) with `help=argparse.SUPPRESS`. argparse does not drop
+  such a sub-command from the list of `aiflow -h`: it prints its name with the help text `==SUPPRESS==`, one line each.
+  The user sees eight lines of internal names with a placeholder instead of a description.
+- **Python:** open, not fixed in this port (the port does not change Python). A fix would build the sub-parsers of the
+  hidden commands without `help=` and remove their entries from the choices list of the help, or set a custom `metavar`.
+- **C#:** the parser in `Args/` leaves a sub-command with hidden help out of the list, so the help shows only the
+  commands a user calls; the hidden commands still parse. Test `CliHelpTests.HiddenCommandsAreNotListed`. Fixed.
+- **Lesson.** A placeholder value of a library (`SUPPRESS`) is checked in the output, not only in the code that sets it.

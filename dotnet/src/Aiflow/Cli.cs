@@ -1,104 +1,154 @@
+using System.Globalization;
+using Aiflow.Args;
+using Aiflow.Commands;
 using Aiflow.Core;
 
 namespace Aiflow;
 
-/// <summary>Argument dispatch of <c>aiflow</c>. Only <c>--version</c> and <c>up --hub</c> are ported so far.</summary>
+/// <summary>
+/// <c>main()</c> of <c>aiflow.py</c>: the parser of every command, the dispatch and the errors. Commands that are not
+/// ported yet answer <see cref="NotPorted"/> after the parser has checked their arguments.
+/// </summary>
 public static class Cli
 {
-    public const string Usage = "usage: aiflow [-h] [--version] <command> ...";
-
-    /// <summary>Runs one command line and returns the exit code.</summary>
-    /// <param name="runHub">Starts the hub with the host arguments; returns the exit code.</param>
-    public static int Run(IReadOnlyList<string> args, TextWriter stdout, TextWriter stderr, Func<string[], int> runHub)
+    /// <summary>The commands that work outside a git repository (<c>rootless</c>).</summary>
+    public static readonly IReadOnlySet<string> Rootless = new HashSet<string>(StringComparer.Ordinal)
     {
-        if (args.Count == 0)
-        {
-            // As argparse with a required sub-command.
-            stderr.WriteLine(Usage);
-            stderr.WriteLine("aiflow: error: the following arguments are required: cmd");
-            return 2;
-        }
+        "doctor", "statusline", "service", "up", "app", "url", "intake-rules", "down", "notify", "projects", "forget",
+        "gh-env", "node",
+    };
 
-        switch (args[0])
-        {
-            case "--version":
-                stdout.WriteLine($"aiflow {BuildInfo.Current}");
-                return 0;
-            case "-h" or "--help":
-                stdout.WriteLine(Usage);
-                return 0;
-            case "up":
-                return Up(args.Skip(1).ToList(), stderr, runHub);
-            case "review-plan":
-                return Aiflow.Queue.Review.PlanReview.Main(args.Skip(1).ToList(), stdout, stderr);
-            case "review":
-                return Aiflow.Queue.Review.ReviewRound.Main(args.Skip(1).ToList(), stdout, stderr);
-            case "setup-worktree" or "after-merge" or "drop-worktree":
-                return Errors(stderr, () => WorktreeCommands.Command(args[0], args.Skip(1).ToList(), ProjectRoot, stdout, stderr));
-            default:
-                return NotPorted($"aiflow {args[0]}", stderr);
-        }
-    }
+    private static readonly Dictionary<string, Func<CliContext, int>> Handlers = new(StringComparer.Ordinal)
+    {
+        ["enqueue"] = EnqueueCommand.Run,
+        ["report"] = AgentCommands.Report,
+        ["status"] = AgentCommands.Status,
+        ["stats"] = AgentCommands.Stats,
+        ["tick"] = TickCommand.Run,
+        ["after"] = AgentCommands.After,
+        ["model"] = ModelCommand.Run,
+        ["approve"] = AgentCommands.Approve,
+        ["amend"] = AmendCommand.Run,
+        ["reply"] = AgentCommands.Reply,
+        ["review"] = c => Aiflow.Queue.Review.ReviewRound.Main(c.PrArgs(), c.Stdout, c.Stderr),
+        ["review-plan"] = c => Aiflow.Queue.Review.PlanReview.Main(c.PrArgs(), c.Stdout, c.Stderr),
+        ["setup-worktree"] = c => WorktreeCommands.SetupWorktree(c.Args.Str("id")!, c.Args.Str("dir")!, c.Root, c.Stdout),
+        ["after-merge"] = c => WorktreeCommands.AfterMerge(c.Args.Str("id")!, (int)(c.Args.Int("from_index") ?? 0), c.Root, c.Stdout),
+        ["drop-worktree"] = c => WorktreeCommands.DropWorktree(c.Args.Str("id")!, c.Args.Str("dir")!, c.Root, c.Stdout),
+    };
 
     /// <summary>
-    /// <c>up --hub [--foreground] [host args…]</c> runs the hub in the foreground; the other arguments go to the
-    /// ASP.NET Core host. <c>up</c> without <c>--hub</c> is the local service: not ported yet.
+    /// Runs one command line and returns the exit code. Output is written with <c>\n</c> line ends; the caller gives
+    /// UTF-8 writers.
     /// </summary>
-    private static int Up(List<string> args, TextWriter stderr, Func<string[], int> runHub)
+    public static int Run(IReadOnlyList<string> args, Stream stdin, TextWriter stdout, TextWriter stderr, CliSeams seams)
     {
-        var hub = false;
-        var hostArgs = new List<string>();
-        foreach (var arg in args)
+        if (args is ["--version"])
         {
-            switch (arg)
+            // cheap: no parser, no state of the machine
+            stdout.Write($"aiflow {BuildInfo.Current}\n");
+            return 0;
+        }
+
+        if (args.Count > 0 && args[0] == "up" && args.Contains("--hub"))
+        {
+            // The hub (the server image runs `up --foreground --hub`): the rest are ASP.NET Core host arguments, which
+            // the parser of `up` does not know. The hub always runs in the foreground.
+            return seams.RunHub([.. args.Skip(1).Where(a => a is not "--hub" and not "--foreground")]);
+        }
+
+        var argv = args.ToList();
+        List<string>? tail = null;
+        if (argv.Count > 0 && argv[0] == "serve" && argv.IndexOf("--") is var cut and >= 0)
+        {
+            // the command of the process is everything after the first "--", with its own options
+            tail = argv[(cut + 1)..];
+            argv = argv[..cut];
+        }
+
+        ParsedArgs parsed;
+        try
+        {
+            parsed = AiflowArgs.Build().Parse(argv, HelpWidth(seams));
+        }
+        catch (ArgExit e)
+        {
+            stdout.Write(e.Stdout);
+            stderr.Write(e.Stderr);
+            return e.Code;
+        }
+
+        if (tail is not null)
+        {
+            parsed["command"] = tail;
+        }
+
+        var cmd = parsed.Str("cmd")!;
+        try
+        {
+            string? root;
+            try
             {
-                case "--hub":
-                    hub = true;
-                    break;
-                case "--foreground":
-                    // The hub always runs in the foreground.
-                    break;
-                default:
-                    hostArgs.Add(arg);
-                    break;
+                root = seams.RepoRoot();
             }
-        }
+            catch (AiflowError)
+            {
+                root = null;
+            }
 
-        return hub ? runHub([.. hostArgs]) : NotPorted("aiflow up", stderr);
-    }
+            if (Rootless.Contains(cmd))
+            {
+                return NotPorted($"aiflow {cmd}", stderr);
+            }
 
-    /// <summary>The project of a command: the repository of the current folder (<c>repo_root</c>).</summary>
-    private static string ProjectRoot()
-    {
-        try
-        {
-            return ProcessRunner.RepoRoot();
-        }
-        catch (AiflowError)
-        {
-            throw new AiflowError(Lang.L("запустите aiflow внутри git-репозитория", "run aiflow inside a git repository"));
-        }
-    }
+            if (root is null)
+            {
+                throw new AiflowError(Lang.L("запустите aiflow внутри git-репозитория", "run aiflow inside a git repository"));
+            }
 
-    /// <summary>A command that fails with an <see cref="AiflowError"/>: the message goes to stderr and the code is 1.</summary>
-    private static int Errors(TextWriter stderr, Func<int> command)
-    {
-        try
-        {
-            return command();
+            if (cmd == "status" && parsed.Flag("intake_rules"))
+            {
+                return NotPorted("aiflow status --intake-rules", stderr);
+            }
+
+            return Handlers.TryGetValue(cmd, out var handler)
+                ? handler(new CliContext(parsed, root, stdin, stdout, stderr, seams))
+                : NotPorted($"aiflow {cmd}", stderr);
         }
         catch (AiflowError e)
         {
-            stderr.WriteLine($"aiflow: {e.Message}");
+            stderr.Write($"aiflow: {e.Message}\n");
+            return 1;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            // Python ends with a traceback here (a file that cannot be read); one line is enough
+            stderr.Write($"aiflow: {e.Message}\n");
             return 1;
         }
     }
 
-    private static int NotPorted(string command, TextWriter stderr)
+    /// <summary>
+    /// The width of the help (argparse: <c>shutil.get_terminal_size().columns - 2</c>): <c>COLUMNS</c> when it is a
+    /// positive number, else the terminal of stdout, else 80.
+    /// </summary>
+    public static int HelpWidth(CliSeams seams)
     {
-        stderr.WriteLine(Lang.L(
+        if (int.TryParse(Environment.GetEnvironmentVariable("COLUMNS"), NumberStyles.Integer, CultureInfo.InvariantCulture, out var n)
+            && n > 0)
+        {
+            return n - 2;
+        }
+
+        return (seams.TerminalColumns() is int columns and > 0 ? columns : 80) - 2;
+    }
+
+    /// <summary>The answer of a command that is not ported to .NET yet: exit 1.</summary>
+    public static int NotPorted(string command, TextWriter stderr)
+    {
+        stderr.Write(Lang.L(
             $"«{command}» ещё не перенесена в .NET: запускайте Python-версию aiflow",
-            $"\"{command}\" is not ported to .NET yet: run the Python version of aiflow"));
+            $"\"{command}\" is not ported to .NET yet: run the Python version of aiflow") + "\n");
         return 1;
     }
 }
