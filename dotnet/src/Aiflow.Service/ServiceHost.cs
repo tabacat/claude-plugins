@@ -201,7 +201,7 @@ public sealed class ServiceHost : IEventSink
         catch (Exception e)
 #pragma warning restore CA1031
         {
-            Failed(store, k, cfg, e);
+            Failed(store, k, cfg, e, project);
         }
 
         long interval;
@@ -704,11 +704,11 @@ public sealed class ServiceHost : IEventSink
         }
     }
 
-    private void Failed(Store store, string k, JsonObject cfg, Exception e)
+    // project: the name in the toast title, null when the service runs one project
+    private void Failed(Store store, string k, JsonObject cfg, Exception e, string? project)
     {
         var reason = e is AiflowError ? e.Message : $"{e.GetType().Name}: {e.Message}";
         var text = Lang.L($"сбой прохода очереди: {reason}", $"queue pass failed: {reason}");
-        var project = CliName(store.Root);
         if (e is TaskErrors te)
         {
             // the pass went to the end, single tasks failed: the events of the others are shown as usual, and the failure
@@ -719,7 +719,7 @@ public sealed class ServiceHost : IEventSink
                 Feed.Changed();
             }
 
-            Toasts.Add(ToastTexts.Items(cfg, te.Events, _held.Count > 1 ? project : null, ToastPanelOf(store)));
+            Toasts.Add(ToastTexts.Items(cfg, te.Events, project, ToastPanelOf(store)));
         }
 
         var prev = Errors.GetValueOrDefault(k) ?? [];
@@ -792,14 +792,15 @@ public sealed class PanelHost(ServiceHost host) : IDisposable
 
     /// <summary>
     /// The web app of a panel: the projects of <paramref name="roots"/>, the <c>tick</c> action, the session cache and
-    /// the event sink of <paramref name="host"/> (null: the one-project panel of <c>aiflow ui</c>, without sessions).
+    /// the event sink of <paramref name="host"/> (null: the one-project panel of <c>aiflow ui</c>). <paramref name="sessions"/>:
+    /// the session cache of a panel without the service (the service panel uses the cache of its host).
     /// </summary>
     public static WebApplication Build(string token, int port, bool service, Func<IEnumerable<string>> roots, TimeProvider clock,
-        ServiceHost? host, Action? wake = null)
+        ServiceHost? host, Action? wake = null, ISessionCache? sessions = null)
     {
         var builder = WebHost.CreateBuilder([]);
         builder.Logging.ClearProviders();
-        var projects = new LocalProjects(roots, clock, sessions: host?.Sessions);
+        var projects = new LocalProjects(roots, clock, sessions: sessions ?? host?.Sessions);
         var handlers = new Dictionary<string, ActionHandler>(StringComparer.Ordinal)
         {
             ["tick"] = (store, body, origin) =>

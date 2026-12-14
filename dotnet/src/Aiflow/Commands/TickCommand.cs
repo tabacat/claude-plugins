@@ -34,11 +34,14 @@ public static class TickCommand
         return 0;
     }
 
-    /// <summary><c>run_tick_now</c>: a queue pass under <c>tick.lock</c>; <see cref="TickBusy"/> when another one runs.</summary>
-    public static List<JsonObject> RunTickNow(CliContext c, Store store, double wait = 60)
+    /// <summary>
+    /// <c>run_tick_now</c>: a queue pass under <c>tick.lock</c>; <see cref="TickBusy"/> when another one runs longer
+    /// than <paramref name="wait"/> seconds (null: <see cref="CliSeams.TickWait"/>).
+    /// </summary>
+    public static List<JsonObject> RunTickNow(CliContext c, Store store, double? wait = null)
     {
         var tickLock = new FileLock(Path.Combine(store.Runs, "tick.lock"), staleMinutes: 15, c.Clock);
-        if (!tickLock.Acquire(wait))
+        if (!tickLock.Acquire(wait ?? c.Seams.TickWait))
         {
             throw new TickBusy(Lang.L("tick уже выполняется", "a tick is already running"));
         }

@@ -2,7 +2,6 @@ using System.Collections.Concurrent;
 using System.Text.Json.Nodes;
 using Aiflow.Core;
 using Aiflow.Server.Modes;
-using Aiflow.Tools;
 
 namespace Aiflow.Service;
 
@@ -118,7 +117,7 @@ public sealed class SessionCache(ServiceSeams seams) : ISessionCache
         // _adopt: an answer of `claude agents` read later than ours (by a queue pass)
         private void Adopt()
         {
-            if (Claude.RecentAgents(_root) is { } recent && recent.At > SessionsAt)
+            if (_seams.RecentAgents(_root) is { } recent && recent.At > SessionsAt)
             {
                 (SessionsAt, Sessions, Loaded) = (recent.At, recent.Sessions, true);
             }

@@ -35,6 +35,24 @@ public sealed class ServiceRoundTests : ServiceCase
     }
 
     [Fact]
+    public void Project_hurried_after_its_pass_is_passed_again_at_the_end_of_the_round()
+    {
+        var host = new ServiceHost(Seams);
+        var order = new List<(string Root, bool Forced)>();
+
+        host.TickRound(["/r/a", "/r/b"], forced: false, (root, forced) =>
+        {
+            order.Add((root, forced));
+            if (root == "/r/b")
+            {
+                host.Hurry("/r/a");
+            }
+        });
+
+        Assert.Equal([("/r/a", false), ("/r/b", false), ("/r/a", true)], order);
+    }
+
+    [Fact]
     public void Hurry_of_a_project_outside_the_round_is_dropped()
     {
         var host = new ServiceHost(Seams);
@@ -165,6 +183,32 @@ public sealed class TickProjectTests : ServiceCase
     }
 
     [Fact]
+    public void Failure_that_outlives_the_quiet_time_is_notified_once_and_silently()
+    {
+        var host = new ServiceHost(Seams with { Tick = _ => throw new AiflowError("offline") });
+        host.Toasts.Loop();
+        Clock.Now += TimeSpan.FromSeconds(ToastQueue.WakeGap + 1);
+        host.Toasts.Loop();
+        host.TickProject(Root, forced: true, many: false);
+        host.TickProject(Root, forced: true, many: false);
+        host.Toasts.Flush();
+        Assert.Empty(Shown);
+
+        Clock.Now += TimeSpan.FromSeconds(ToastQueue.WakeQuiet + 1);
+        host.Toasts.Loop();
+        host.TickProject(Root, forced: true, many: false);
+        host.Toasts.Flush();
+        host.TickProject(Root, forced: true, many: false);
+        host.Toasts.Flush();
+
+        var item = Assert.Single(Assert.Single(Shown));
+        Assert.Equal("сбой прохода очереди: offline", item.Text);
+        Assert.False(item.Loud);
+        Assert.True(Py.Truthy(host.Errors.Values.Single()["notified"]));
+        host.ReleaseProjects();
+    }
+
+    [Fact]
     public void Successful_pass_removes_the_failure()
     {
         var fail = true;
@@ -189,7 +233,23 @@ public sealed class TickProjectTests : ServiceCase
         host.Toasts.Flush();
 
         Assert.Equal("задача a: сбой", Py.Str(host.Errors.Values.Single()["text"]));
-        Assert.Equal(["b: план готов"], Assert.Single(Shown).Select(i => i.Text));
+        var item = Assert.Single(Assert.Single(Shown));
+        Assert.Equal("b: план готов", item.Text);
+        Assert.Equal("aiflow", item.Title);
+        host.ReleaseProjects();
+    }
+
+    [Fact]
+    public void Task_crash_events_carry_the_project_name_when_there_are_many()
+    {
+        var events = new List<JsonObject> { new() { ["kind"] = "plan_ready", ["task"] = "b", ["text"] = "b: план готов" } };
+        var host = new ServiceHost(Seams with { Tick = _ => throw new TaskErrors("задача a: сбой", events) });
+
+        host.TickProject(Root, forced: true, many: true);
+        host.Toasts.Flush();
+
+        Assert.Equal("aiflow · repo", Assert.Single(Assert.Single(Shown)).Title);
+        host.ReleaseProjects();
     }
 
     [Fact]
@@ -308,6 +368,52 @@ public sealed class ServicePanelTests : ServiceCase
     }
 
     [Fact]
+    public async Task Rounds_of_the_loop_reach_the_panel_and_clear_a_failure()
+    {
+        new ServiceClient(clock: Clock).Register(Root);
+        var calls = 0;
+        var host = new ServiceHost(Seams with
+        {
+            Tick = _ => ++calls switch
+            {
+                1 => [new JsonObject { ["kind"] = "plan_ready", ["task"] = "a", ["text"] = "a: план готов" }],
+                2 => throw new AiflowError("boom"),
+                _ => [],
+            },
+        });
+        await using var app = PanelHost.Build("tok", 0, service: true, () => [Root], TimeProvider.System, host);
+        await app.StartAsync();
+        var address = app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.First();
+        using var client = new HttpClient { BaseAddress = new Uri(address) };
+        client.DefaultRequestHeaders.Add(LocalAuth.TokenHeader, "tok");
+        var key = PanelLinks.ProjectKey(Root);
+        var errorFile = Path.Combine(Store.Runs, ServiceHost.TickError);
+        var gen0 = Gen(await client.GetStringAsync("/api/wait"));
+
+        host.Round(Time.Iso());
+
+        var monitor = (JsonObject)PyJson.Read(Path.Combine(Store.Runs, "monitor.lock"))!;
+        Assert.Equal(Environment.ProcessId, Py.Int(monitor["pid"]));
+        Assert.True(Gen(await client.GetStringAsync($"/api/wait?gen={gen0}")) > gen0);
+        Assert.Contains(key, await client.GetStringAsync("/api/state"), StringComparison.Ordinal);
+
+        Clock.Now += TimeSpan.FromSeconds(46);
+        host.Round(Time.Iso());
+        Assert.True(File.Exists(errorFile));
+        Assert.Contains("boom", await client.GetStringAsync("/api/state"), StringComparison.Ordinal);
+
+        Clock.Now += TimeSpan.FromSeconds(46);
+        host.Round(Time.Iso());
+        Assert.False(File.Exists(errorFile));
+        Assert.Equal(3, calls);
+
+        host.ReleaseProjects();
+        await app.StopAsync();
+    }
+
+    private static int Gen(string json) => (int)JsonNode.Parse(json)!["gen"]!;
+
+    [Fact]
     public void Panel_port_zero_is_off()
     {
         PyJson.Write(Path.Combine(Home, "config.json"), new JsonObject { ["ui_port"] = 0 });
@@ -350,6 +456,25 @@ public sealed class SessionCacheTests : ServiceCase
 
         var (sessions, _, _) = cache.Get("k", Store);
 
+        Assert.Equal("working", Py.Str(sessions!["s1"]!["state"]));
+        Assert.Equal(0, reads);
+    }
+
+    [Fact]
+    public void Answer_of_a_queue_pass_is_adopted_without_reading_again()
+    {
+        var reads = 0;
+        var cache = new SessionCache(Seams with
+        {
+            Clock = TimeProvider.System,
+            Claude = _ => { reads++; return Claude; },
+            RecentAgents = _ => (DateTimeOffset.UtcNow,
+                new Dictionary<string, JsonObject> { ["s1"] = new() { ["state"] = "working" } }),
+        });
+
+        var (sessions, _, loaded) = cache.Get("k", Store);
+
+        Assert.True(loaded);
         Assert.Equal("working", Py.Str(sessions!["s1"]!["state"]));
         Assert.Equal(0, reads);
     }

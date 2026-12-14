@@ -35,6 +35,13 @@ public sealed record ServiceSeams
     /// <summary><c>Claude(root)</c> of the panel sessions.</summary>
     public Func<string, IClaude> Claude { get; init; } = Tools.Claude.Create;
 
+    /// <summary>
+    /// <c>recent_agents(root)</c>: the last answer of <c>claude agents</c> in this process (a queue pass reads it too), or
+    /// null; the panel adopts it instead of asking again.
+    /// </summary>
+    public Func<string, (DateTimeOffset At, IReadOnlyDictionary<string, JsonObject> Sessions)?> RecentAgents { get; init; } =
+        Tools.Claude.RecentAgents;
+
     /// <summary><c>GH(root)</c> of the repository address.</summary>
     public Func<string, IGh> Gh { get; init; } = GH.Create;
 

@@ -47,10 +47,8 @@ public sealed class CliDispatchTests() : CliCase("en")
     }
 
     [Theory]
-    [InlineData("pause")]
-    [InlineData("cancel", "a")]
-    [InlineData("hold", "a")]
     [InlineData("app")]
+    [InlineData("init")]
     public void CommandsOfOtherTasksAreNotPorted(params string[] args)
     {
         var (code, stdout, stderr) = Run(args);

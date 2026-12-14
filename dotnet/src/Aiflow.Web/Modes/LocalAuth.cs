@@ -139,13 +139,14 @@ public sealed class LocalAuth(string token, int port, bool service = true) : Aut
         var query = context.Request.Query.ToDictionary(q => q.Key, q => q.Value.LastOrDefault() ?? string.Empty, StringComparer.Ordinal);
         var header = context.Request.Headers[TokenHeader].ToString();
         var given = header.Length > 0 ? header : query.GetValueOrDefault("token", string.Empty);
-        using var buffer = new MemoryStream();
-        await context.Request.Body.CopyToAsync(buffer, context.RequestAborted);
         if (!CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(given), Encoding.UTF8.GetBytes(sink.NotifyToken())))
         {
+            // the token first: the body of a stranger is not read (Kestrel drains or drops the rest of it)
             return Results.Json(new { error = "forbidden" }, statusCode: StatusCodes.Status403Forbidden);
         }
 
+        using var buffer = new MemoryStream();
+        await context.Request.Body.CopyToAsync(buffer, context.RequestAborted);
         JsonNode? body;
         try
         {

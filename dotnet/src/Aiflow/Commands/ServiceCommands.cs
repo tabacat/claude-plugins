@@ -49,8 +49,9 @@ public static class ServiceCommands
     }
 
     /// <summary><c>cmd_service</c>: the service; <c>--spawn</c> starts it detached and returns.</summary>
-    public static int Service(CliContext c, string? root)
+    public static int Service(RootlessContext r)
     {
+        var c = In(r);
         var host = new ServiceHost(SeamsOf(c));
         if (c.Args.Flag("spawn"))
         {
@@ -62,8 +63,9 @@ public static class ServiceCommands
     }
 
     /// <summary><c>cmd_up</c>: adds the project to the service and starts it (<c>--autostart</c> is not ported yet).</summary>
-    public static int Up(CliContext c, string? root)
+    public static int Up(RootlessContext r)
     {
+        var (c, root) = (In(r), r.Root);
         if (root is not null && c.Store(root).Initialized)
         {
             if (c.Seams.Service.Register(root))
@@ -98,8 +100,9 @@ public static class ServiceCommands
     }
 
     /// <summary><c>cmd_down</c>: stops the service (its children too) and marks it stopped by the user.</summary>
-    public static int Down(CliContext c, string? root)
+    public static int Down(RootlessContext r)
     {
+        var c = In(r);
         var state = new ServiceState(SeamsOf(c));
         c.Print(state.Stop()
             ? Lang.L("Служба aiflow остановлена. Фоновые сессии Claude продолжают работать; продолжить очередь — aiflow up или /aiflow:resume.",
@@ -109,8 +112,9 @@ public static class ServiceCommands
     }
 
     /// <summary><c>cmd_projects</c>: the service state and its projects with the tasks in work.</summary>
-    public static int Projects(CliContext c, string? root)
+    public static int Projects(RootlessContext r)
     {
+        var c = In(r);
         var data = ServiceState.Info();
         var on = AutostartOf(c);
         var state = data is not null
@@ -126,9 +130,9 @@ public static class ServiceCommands
             c.Print(Lang.L("Проектов нет: aiflow up в каталоге проекта.", "No projects: run aiflow up in a project folder."));
         }
 
-        foreach (var r in roots)
+        foreach (var project in roots)
         {
-            var st = c.Store(r);
+            var st = c.Store(project);
             string note;
             if (!st.Initialized)
             {
@@ -145,15 +149,16 @@ public static class ServiceCommands
                     + (Py.Truthy(st.Queue()["paused"]) ? Lang.L(", пауза", ", paused") : string.Empty);
             }
 
-            c.Print($"  {CliContext.Name(r),-24} {note,-28} {r}");
+            c.Print($"  {CliContext.Name(project),-24} {note,-28} {project}");
         }
 
         return 0;
     }
 
     /// <summary><c>cmd_forget</c>: removes a project (the path or the current repository) from the service.</summary>
-    public static int Forget(CliContext c, string? root)
+    public static int Forget(RootlessContext r)
     {
+        var (c, root) = (In(r), r.Root);
         var path = c.Args.Str("path");
         var target = path is { Length: > 0 } ? Path.GetFullPath(c.FilePath(path)) : root;
         if (target is null)
@@ -215,7 +220,8 @@ public static class ServiceCommands
         }
 
         using var stop = new ManualResetEventSlim(false);
-        var app = PanelHost.Build(ServiceClient.PanelToken(), own, service: false, () => [c.Root], c.Clock, host: null);
+        var app = PanelHost.Build(ServiceClient.PanelToken(), own, service: false, () => [c.Root], c.Clock, host: null,
+            sessions: new SessionCache(seams));
         app.StartAsync().GetAwaiter().GetResult();
         var pidFile = Path.Combine(store.Runs, "ui.pid");
         try
@@ -304,6 +310,9 @@ public static class ServiceCommands
         File.Delete(path);
         return ok;
     }
+
+    // the context of the shared helpers; outside a repository its Root is empty and the command uses the null root
+    private static CliContext In(RootlessContext r) => r.In(r.Root ?? string.Empty);
 
     private static bool AutostartOf(CliContext c) => c.Seams.AutostartEnabled is { } f ? f() : ServiceState.AutostartEnabled();
 
