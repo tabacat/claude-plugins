@@ -50,8 +50,9 @@ jobs:
         run: dotnet test --no-build --configuration Release --verbosity normal
 
   # The executable `aiflow` for the four platforms: self-contained single-file ReadyToRun (settings in
-  # src/Aiflow/Aiflow.csproj), built on a native runner (the osx-arm64 apphost must be signed on macOS), run once
-  # and uploaded as a workflow artifact. No release. The step summary has the start time of .NET and Python.
+  # src/Aiflow/Aiflow.csproj), built on a native runner (the osx-arm64 apphost must be signed on macOS), run once,
+  # packed into its release archive here (workflow artifacts drop the exec bit) and uploaded as a workflow artifact.
+  # The job `release` publishes the archives on a push to master. The step summary has the start time of .NET and Python.
   publish:
     strategy:
       fail-fast: false
@@ -60,15 +61,19 @@ jobs:
           - rid: win-x64
             os: windows-latest
             exe: aiflow.exe
+            archive: aiflow-win-x64.zip
           - rid: linux-x64
             os: ubuntu-latest
             exe: aiflow
+            archive: aiflow-linux-x64.tar.gz
           - rid: linux-arm64
             os: ubuntu-24.04-arm
             exe: aiflow
+            archive: aiflow-linux-arm64.tar.gz
           - rid: osx-arm64
             os: macos-latest
             exe: aiflow
+            archive: aiflow-osx-arm64.tar.gz
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     env:
@@ -123,11 +128,75 @@ jobs:
               summary.write("| --- | --- | --- |\n")
               summary.write(line + "\n")
 
+      # Only the binary, at the root of the archive; tar keeps its exec bit. The wrappers in plugins/aiflow/bin/
+      # (lib/engine.sh, lib/engine.cmd) unpack exactly this layout.
+      - name: Pack
+        shell: bash
+        working-directory: dotnet/publish/${{ matrix.rid }}
+        run: |
+          if [ "${{ matrix.rid }}" = win-x64 ]; then
+            7z a -tzip "../${{ matrix.archive }}" "${{ matrix.exe }}"
+          else
+            chmod +x "${{ matrix.exe }}"
+            tar -czf "../${{ matrix.archive }}" "${{ matrix.exe }}"
+          fi
+
       - uses: actions/upload-artifact@v4
         with:
           name: aiflow-${{ matrix.rid }}
-          path: dotnet/publish/${{ matrix.rid }}/${{ matrix.exe }}
+          path: dotnet/publish/${{ matrix.archive }}
           if-no-files-found: error
+
+  # A push to master: the GitHub release build-<first 12 hex of the commit> (the folder name Claude Code gives the
+  # plugin install, which is all the wrappers know) with the four archives and SHA256SUMS. A prerelease, never
+  # "latest". Builds older than 30 days are deleted with their tags, except the newest one.
+  release:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+    needs: [build-test, publish]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: aiflow-*
+          path: release
+          merge-multiple: true
+
+      - name: Checksums
+        working-directory: release
+        run: |
+          sha256sum aiflow-* > SHA256SUMS
+          cat SHA256SUMS
+
+      - name: Publish the release
+        run: |
+          tag="build-${GITHUB_SHA::12}"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            # A re-run of the workflow: replace the assets.
+            gh release upload "$tag" release/* --clobber
+          else
+            gh release create "$tag" release/* --target "$GITHUB_SHA" --title "$tag" --prerelease --latest=false \
+              --notes "aiflow .NET binaries of $GITHUB_SHA for the plugin wrappers (engine \"dotnet\", see plugins/aiflow/README.md)."
+          fi
+
+      - name: Prune old builds
+        run: |
+          cutoff=$(date -u -d '30 days ago' +%Y-%m-%dT%H:%M:%SZ)
+          # All releases, page by page: `gh release list --limit N` would miss old builds past the first N.
+          gh api --paginate "repos/$GH_REPO/releases?per_page=100" \
+            --jq '.[] | select(.tag_name | startswith("build-")) | "\(.created_at) \(.tag_name)"' \
+            | sort -r | tail -n +2 \
+            | while read -r created tag; do
+                if [[ "$created" < "$cutoff" ]]; then
+                  echo "delete $tag ($created)"
+                  gh release delete "$tag" --cleanup-tag --yes
+                fi
+              done
 
   docker-build:
     runs-on: ubuntu-latest

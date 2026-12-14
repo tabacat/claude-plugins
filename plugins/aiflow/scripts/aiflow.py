@@ -29,7 +29,7 @@ from aiflow_core import (
     PLUGIN_ROOT, REVIEW_PAUSES, amendment_numbers, blocking_pauses, kept_pause_text, kept_pauses, plan_questions,
     queue_pauses, unplanned_amendments, active_amendments, moved_amendments, amend_marker, amend_marker_n, approve_plan as _core_approve_plan,
     REVIEW_ACTIONS, SIDE_STATES, STAGES, STAGE_LABEL, STATION, TALK_KINDS, TASK_ID_RE, TEMPLATES, TERMINAL, TaskErrors, TickBusy,
-    BUILD, VERSION, WHAT_TO_DO, WORKER_MD, WORKER_STAGES, _BOOT, after, in_plugin_cache, install_rank, age_minutes, aiflow_home,
+    BUILD, ENGINES, VERSION, WHAT_TO_DO, dotnet_expected, engine, WORKER_MD, WORKER_STAGES, _BOOT, after, in_plugin_cache, install_rank, age_minutes, aiflow_home,
     boot_time, by_complexity, check_model_field, ci_checks, ci_summary, ci_text, context_choice, gh_account_for, gh_is_read,
     gh_account_env, gh_token, gh_with_retry, GH_LOGIN_RE, LABEL_SPECS, label_spec,
     glob_to_re, inbox_dirs, is_direct, is_human_comment, iso, kill_tree, need, notify_level, notify_status, now,
@@ -279,9 +279,34 @@ def check(label: str, ok: bool, hint: str = "") -> tuple[bool, str]:
     return ok, ("✓ " if ok else "✗ ") + label + ("" if ok or not hint else f" — {hint}")
 
 
-def doctor_checks(root: Path | None, quick: bool) -> list[tuple[bool, str]]:
+def engine_check() -> tuple[bool, str]:
+    """Строка doctor о движке обёрток bin/. doctor в .NET ещё не перенесён: под dotnet обёртка сама находит или
+    скачивает сборку и запускает Python-doctor с её путём в AIFLOW_DOTNET_BIN (нет сборки — переменной нет)."""
+    if engine() != "dotnet":
+        return check(L("движок: python", "engine: python"), True)
+    path = os.environ.get("AIFLOW_DOTNET_BIN", "")
+    if path and Path(path).is_file():
+        version = "?"
+        try:
+            # Без AIFLOW_PLUGIN_ROOT сборка из ~/.aiflow/bin/<sha>/ не найдёт plugin.json и скажет «dev».
+            p = subprocess.run([path, "--version"], capture_output=True, text=True, encoding="utf-8", errors="replace",
+                               timeout=5, stdin=subprocess.DEVNULL, env={**os.environ, "AIFLOW_PLUGIN_ROOT": str(PLUGIN_ROOT)})
+            out = p.stdout.strip()
+            if p.returncode == 0 and out:
+                version = out.removeprefix("aiflow ").strip() or "?"
+        except (OSError, subprocess.SubprocessError):
+            pass
+        return check(L(f"движок: dotnet — {path} (aiflow {version})", f"engine: dotnet — {path} (aiflow {version})"), True)
+    expected = dotnet_expected()
+    return check(L(f"движок: dotnet — нет {expected}, работает Python",
+                   f"engine: dotnet — {expected} not found, running Python"), False)
+
+
+def doctor_checks(root: Path | None, quick: bool, with_engine: bool = False) -> list[tuple[bool, str]]:
     res = []
     res.append(check(f"python {sys.version.split()[0]}", sys.version_info >= (3, 10), L("нужен 3.10+", "3.10+ is needed")))
+    if with_engine:
+        res.append(engine_check())
     for tool in ("git", "gh", "claude"):
         res.append(check(tool, bool(shutil.which(tool)), L("не найден в PATH", "not found in PATH")))
     oc = opencode_exe()
@@ -355,7 +380,7 @@ def cmd_doctor(args, root: Path | None) -> int:
             print(json.dumps({"systemMessage": L("aiflow: среда не готова", "aiflow: the environment is not ready") + "\n"
                               + "\n".join(bad)}, ensure_ascii=False))
         return 0
-    results = doctor_checks(root, quick=args.quick)
+    results = doctor_checks(root, quick=args.quick, with_engine=True)
     for _, m in results:
         print(m)
     return 0 if all(ok for ok, _ in results) else 1

@@ -7,7 +7,8 @@ What of the Python engine (`plugins/aiflow/scripts/`) is ported to `dotnet/`, by
 
 | Python module | .NET project | Status |
 | --- | --- | --- |
-| `aiflow_core.py` | `Aiflow.Core` | partly. Interface language (`lang`, `forget_lang`, `L`, `LDict`, `aiflow_home`) → `Lang`, `LDict`, `AiflowPaths`; `BUILD` → `BuildInfo`. Time (`now`, `iso`, `parse_iso`, `after`, `age_minutes`) → `Time`. `read_json`, `write_json`, JSON lines → `PyJson`. `pid_alive`, `boot_time`, `process_start`, `owner_alive` → `ProcessInfo`. `run_tree`, `run`, `kill_tree` → `ProcessRunner`. `glob_to_re`, `path_matches` → `Globs`. `AiflowError`, `TickBusy`, `TaskErrors` → `AiflowError.cs`. States, kinds, stations, pauses (`STAGES`, `STATION`, `KINDS`, `TERMINAL`, `PAUSE_*`, `STAGE_LABEL`, `TASK_ID_RE`, `base_fix_mode`, `queue_pauses`, `kept_pauses`, `blocking_pauses`, `kept_pause_text`, `visited_stations`, `step_spans`, `step_finder`, `is_interactive`, `holds_no_slot`, `is_direct`) → `TaskStates`. `DEFAULT_CONFIG`, `NOTIFY_KINDS` and the other notification sets, `notify_level`, `should_notify`, `notify_status` → `Settings`. `EFFORTS`, `MODEL_FIELDS`, `by_complexity`, `check_model_field`, `planner_choice`, `worker_choice`, `context_choice` → `Models`. Plugin paths (inbox, plugin root, scripts, templates, prompt files) → `AiflowPaths`. The other helpers → `dotnet-core-rest`; the `gh` and `opencode` helpers → `dotnet-tools` |
+<<<<<<< HEAD
+| `aiflow_core.py` | `Aiflow.Core` | partly. Interface language (`lang`, `forget_lang`, `L`, `LDict`, `aiflow_home`) → `Lang`, `LDict`, `AiflowPaths`; `BUILD` → `BuildInfo`. Time (`now`, `iso`, `parse_iso`, `after`, `age_minutes`) → `Time`. `read_json`, `write_json`, JSON lines → `PyJson`. `pid_alive`, `boot_time`, `process_start`, `owner_alive` → `ProcessInfo`. `run_tree`, `run`, `kill_tree` → `ProcessRunner`. `glob_to_re`, `path_matches` → `Globs`. `AiflowError`, `TickBusy`, `TaskErrors` → `AiflowError.cs`. States, kinds, stations, pauses (`STAGES`, `STATION`, `KINDS`, `TERMINAL`, `PAUSE_*`, `STAGE_LABEL`, `TASK_ID_RE`, `base_fix_mode`, `queue_pauses`, `kept_pauses`, `blocking_pauses`, `kept_pause_text`, `visited_stations`, `step_spans`, `step_finder`, `is_interactive`, `holds_no_slot`, `is_direct`) → `TaskStates`. `DEFAULT_CONFIG`, `NOTIFY_KINDS` and the other notification sets, `notify_level`, `should_notify`, `notify_status` → `Settings`. `EFFORTS`, `MODEL_FIELDS`, `by_complexity`, `check_model_field`, `planner_choice`, `worker_choice`, `context_choice` → `Models`. Plugin paths (inbox, plugin root, scripts, templates, prompt files) → `AiflowPaths`. The other helpers → `dotnet-core-rest`; the `gh` and `opencode` helpers → `dotnet-tools`. The engine setting (`ENGINES`, `engine`, `dotnet_expected`) is not ported |
 | `aiflow_task.py` | `Aiflow.Core` | ported: the keys of `class Task`, `HISTORY_KEYS`, `SESSION_KEYS` → `TaskKeys` (a constant and an XML doc per key; the data stays `JsonObject`) |
 | `aiflow_store.py` | `Aiflow.Core` | ported: `Store` → `Store`, `FileLock` → `FileLock`, `write_report` → `Reports.WriteReport`, `normalize_task` → `TaskIntake.NormalizeTask`, `stale_settings` → `Settings.StaleSettings`, `sync_queue`, `state_dir`, `migrate_state_dir` → static members of `Store` |
 | `aiflow_events.py` | `Aiflow.Core` | not ported → `dotnet-core-rest` |
@@ -26,11 +27,20 @@ What of the Python engine (`plugins/aiflow/scripts/`) is ported to `dotnet/`, by
 | `aiflow_mcp.py` | `Aiflow.Service` | not ported |
 | `aiflow_agentation.py` | `Aiflow.Service` | not ported |
 | `aiflow_node.py` | `Aiflow.Service` | not ported |
-| `aiflow.py` | `Aiflow` | partly: `--version`; `up --hub` starts the hub. Every other command answers "not ported" with exit code 1 |
-| `search_guard.py` | `Aiflow` | not ported |
+| `aiflow.py` | `Aiflow` | partly: `--version`; `up --hub` starts the hub. Every other command answers "not ported" with exit code 1. `doctor` (with the engine line `engine_check`) is not ported |
+| `search_guard.py` | `Aiflow` | not ported; the wrapper `bin/aiflow-guard` calls it as `aiflow hook search-guard` |
 | `write_fence.py` | `Aiflow` | not ported |
-| `prompt_hook.py` | `Aiflow` | not ported |
-| `inbox_hook.py` | `Aiflow` | not ported |
+| `prompt_hook.py` | `Aiflow` | not ported; the wrapper `bin/aiflow-prompt` calls it as `aiflow hook prompt` |
+| `inbox_hook.py` | `Aiflow` | not ported; the wrapper `bin/aiflow-inbox` calls it as `aiflow hook inbox` |
+
+## Wrappers
+
+`plugins/aiflow/lib/engine.sh` and `lib/engine.cmd` choose the engine for the commands in `plugins/aiflow/bin/`
+(see `dotnet/README.md`). Temporary routing to remove when the command is ported:
+
+- `aiflow doctor` under the `dotnet` engine: the wrapper finds or downloads the binary, then runs the Python
+  `aiflow.py doctor` with `AIFLOW_DOTNET_BIN=<binary>` (the engine line shows it). When the .NET CLI ports `doctor`,
+  remove this routing from both wrappers and port the engine line (`engine_check`, `engine`, `dotnet_expected`).
 
 ## Tests
 
