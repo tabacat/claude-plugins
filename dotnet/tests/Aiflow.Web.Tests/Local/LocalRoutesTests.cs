@@ -97,9 +97,13 @@ public sealed class LocalRoutesTests() : LocalCase("en"), IDisposable
     [Fact]
     public async Task Tray_counts_the_running_tasks_and_names_the_projects()
     {
-        Save(_one.Store, NewTask("a", "in_progress"));
-        Save(_one.Store, NewTask("b", "merged"));
-        Save(_one.Store, NewTask("c", "cancelled"));
+        // test_tray_summary_counts_waiting_tasks: a waiting task is in waiting, not in active; answered is not active
+        var reason = "test failed " + new string('x', 300);
+        Save(_one.Store, NewTask("a", "needs_human", new JsonObject { ["human_reason"] = reason }));
+        Save(_one.Store, NewTask("b", "in_progress"));
+        Save(_one.Store, NewTask("c", "merged"));
+        Save(_one.Store, NewTask("d", "answered"));
+        Save(_one.Store, NewTask("e", "cancelled"));
         await using var host = await StartAsync();
 
         var reply = await host.GetAsync("/api/tray");
@@ -107,7 +111,14 @@ public sealed class LocalRoutesTests() : LocalCase("en"), IDisposable
         Assert.Equal(HttpStatusCode.OK, reply.Status);
         Assert.Equal(1, reply.Json.GetProperty("active").GetInt32());
         Assert.False(reply.Json.GetProperty("paused").GetBoolean());
-        Assert.Equal(0, reply.Json.GetProperty("waiting").GetArrayLength());
+        var waiting = Assert.Single(reply.Json.GetProperty("waiting").EnumerateArray());
+        Assert.Equal("a", waiting.GetProperty("id").GetString());
+        Assert.Equal("a", waiting.GetProperty("title").GetString());
+        Assert.Equal(Key(_one), waiting.GetProperty("key").GetString());
+        Assert.Equal("repo", waiting.GetProperty("project").GetString());
+        var needs = waiting.GetProperty("needs").GetString()!;
+        Assert.Equal(160, needs.Length);
+        Assert.Contains("test failed", needs, StringComparison.Ordinal);
         var project = Assert.Single(reply.Json.GetProperty("projects").EnumerateArray());
         Assert.Equal(Key(_one), project.GetProperty("key").GetString());
         Assert.Equal("repo", project.GetProperty("name").GetString());

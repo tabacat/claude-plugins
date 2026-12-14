@@ -24,13 +24,17 @@ public sealed class ServeCommandTests : CliCase
         base.Dispose();
     }
 
-    /// <summary>The Python of the tests, quoted for a command line.</summary>
-    private static string Python()
+    /// <summary>The Python of the tests as separate arguments; skips the test without Python.</summary>
+    private static IReadOnlyList<string> PythonParts()
     {
         Skip.If(TestPython.Command is null && !TestPython.Required, "no Python 3.10+");
         Assert.True(TestPython.Command is not null, TestPython.MissingInCi);
-        return string.Join(' ', TestPython.Command!.Select(p => p.Contains(' ', StringComparison.Ordinal) ? $"\"{p}\"" : p));
+        return TestPython.Command!;
     }
+
+    /// <summary>The Python of the tests, quoted for a command line.</summary>
+    private static string Python() =>
+        string.Join(' ', PythonParts().Select(p => p.Contains(' ', StringComparison.Ordinal) ? $"\"{p}\"" : p));
 
     private static string Server() => $"{Python()} -m http.server {{port}} --bind 127.0.0.1";
 
@@ -105,7 +109,7 @@ public sealed class ServeCommandTests : CliCase
     [SkippableFact]
     public void The_command_after_the_separator_keeps_its_own_options()
     {
-        var python = Python().Split(' ');
+        var python = PythonParts();
 
         // the process prints its arguments and exits: the log shows what it got
         var (code, output, _) = Run(["serve", "live", "--name", "web", "--wait", "20", "--", .. python, "-c",
