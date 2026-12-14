@@ -1,0 +1,298 @@
+using System.Net;
+using System.Text.Json.Nodes;
+using Aiflow.Core;
+using Aiflow.Server.Modes;
+using Aiflow.Server.Tests.Nodes;
+using Aiflow.Testing;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace Aiflow.Server.Tests.Local;
+
+/// <summary>The tools of the service panel: records the requests and answers fixed bodies.</summary>
+public sealed class FakeTools : IPanelTools
+{
+    public List<(string Root, string Task, string Sid, string? Agent)> Transcripts { get; } = [];
+
+    public List<(string Name, string Args)> Calls { get; } = [];
+
+    public string AppPage { get; set; } = "<p>app</p>";
+
+    public (int Status, JsonObject Body) Transcript(Store store, string taskId, string sid, string? agent)
+    {
+        Transcripts.Add((store.Root, taskId, sid, agent));
+        return (200, new JsonObject { ["messages"] = new JsonArray(), ["total"] = 0 });
+    }
+
+    public JsonObject CallTool(string name, JsonObject args)
+    {
+        Calls.Add((name, args.ToJsonString()));
+        return new JsonObject { ["structuredContent"] = new JsonObject { ["tool"] = name } };
+    }
+}
+
+/// <summary>
+/// The GET routes of the local panel (<c>do_GET</c> of <c>aiflow_ui.py</c>): tray, daily, transcript, script log,
+/// version and the preview of the chat interface.
+/// </summary>
+[Collection(LocalCollection.Name)]
+public sealed class LocalRoutesTests() : LocalCase("en"), IDisposable
+{
+    private readonly TempProject _one = new();
+    private readonly TempProject _two = new();
+
+    public new void Dispose()
+    {
+        _one.Dispose();
+        _two.Dispose();
+        base.Dispose();
+    }
+
+    private Task<LocalHost> StartAsync(IPanelTools? tools = null, FakeTarget? target = null, params string[] roots)
+    {
+        var projects = new LocalProjects(() => roots.Length > 0 ? roots : [_one.Root], TimeProvider.System, NoPanel.Instance);
+        return LocalHost.StartAsync(s =>
+        {
+            s.AddSingleton<IProjectSource>(projects);
+            s.AddSingleton<IActionTarget>(target ?? new FakeTarget());
+            if (tools is not null)
+            {
+                s.AddSingleton(tools);
+            }
+        });
+    }
+
+    private static void Save(Store store, JsonObject task)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(store.TaskPath(Py.Str(task["id"])))!);
+        store.SaveTask(task);
+    }
+
+    private static JsonObject NewTask(string id, string? state, JsonObject? extra = null)
+    {
+        var t = new JsonObject
+        {
+            ["id"] = id,
+            ["title"] = id,
+            ["text"] = "do " + id,
+            ["kind"] = "task",
+            ["state"] = state,
+            ["history"] = new JsonArray(),
+            ["sessions"] = new JsonObject(),
+            ["usage"] = new JsonObject(),
+            ["created_at"] = Time.Iso(),
+        };
+        foreach (var (k, v) in extra ?? [])
+        {
+            t[k] = v?.DeepClone();
+        }
+
+        return t;
+    }
+
+    private static string Key(TempProject p) => PanelLinks.ProjectKey(p.Root);
+
+    private static Task<Reply> GetWithToken(LocalHost host, string path, string? token = LocalHost.Token) =>
+        host.SendAsync(HttpMethod.Get, path, token: token);
+
+    [Fact]
+    public async Task Tray_counts_the_running_tasks_and_names_the_projects()
+    {
+        // test_tray_summary_counts_waiting_tasks: a waiting task is in waiting, not in active; answered is not active
+        var reason = "test failed " + new string('x', 300);
+        Save(_one.Store, NewTask("a", "needs_human", new JsonObject { ["human_reason"] = reason }));
+        Save(_one.Store, NewTask("b", "in_progress"));
+        Save(_one.Store, NewTask("c", "merged"));
+        Save(_one.Store, NewTask("d", "answered"));
+        Save(_one.Store, NewTask("e", "cancelled"));
+        await using var host = await StartAsync();
+
+        var reply = await host.GetAsync("/api/tray");
+
+        Assert.Equal(HttpStatusCode.OK, reply.Status);
+        Assert.Equal(1, reply.Json.GetProperty("active").GetInt32());
+        Assert.False(reply.Json.GetProperty("paused").GetBoolean());
+        var waiting = Assert.Single(reply.Json.GetProperty("waiting").EnumerateArray());
+        Assert.Equal("a", waiting.GetProperty("id").GetString());
+        Assert.Equal("a", waiting.GetProperty("title").GetString());
+        Assert.Equal(Key(_one), waiting.GetProperty("key").GetString());
+        Assert.Equal("repo", waiting.GetProperty("project").GetString());
+        var needs = waiting.GetProperty("needs").GetString()!;
+        Assert.Equal(160, needs.Length);
+        Assert.Contains("test failed", needs, StringComparison.Ordinal);
+        var project = Assert.Single(reply.Json.GetProperty("projects").EnumerateArray());
+        Assert.Equal(Key(_one), project.GetProperty("key").GetString());
+        Assert.Equal("repo", project.GetProperty("name").GetString());
+    }
+
+    [Fact]
+    public async Task The_panel_sums_the_projects()
+    {
+        var now = Time.Iso();
+        foreach (var p in new[] { _one, _two })
+        {
+            Save(p.Store, NewTask("a", "merged", new JsonObject
+            {
+                ["history"] = new JsonArray(new JsonObject { ["at"] = now, ["to"] = "merged" }),
+                ["pr"] = 7,
+                ["pr_lines"] = new JsonObject { ["pr"] = 7, ["additions"] = 3, ["deletions"] = 1, ["merged_at"] = now },
+                ["usage"] = new JsonObject { ["s"] = new JsonObject { ["role"] = "worker", ["input"] = 40, ["output"] = 2, ["cache_write"] = 0 } },
+            }));
+        }
+
+        await using var host = await StartAsync(roots: [_one.Root, _two.Root]);
+
+        var all = (await host.GetAsync("/api/daily?days=3")).Json;
+        Assert.Equal(3, all.GetProperty("rows").GetArrayLength());
+        var last = all.GetProperty("rows")[2];
+        Assert.Equal(2, last.GetProperty("created").GetInt32());
+        Assert.Equal(84, last.GetProperty("finished_tokens").GetProperty("worker").GetInt32());
+        Assert.Equal("""{"added":6,"deleted":2,"prs":2}""", last.GetProperty("lines").GetRawText());
+        Assert.Equal(2, all.GetProperty("projects").GetArrayLength());
+
+        var key = all.GetProperty("projects")[0].GetProperty("key").GetString();
+        var one = (await host.GetAsync("/api/daily?days=3&project=" + key)).Json.GetProperty("rows")[2];
+        Assert.Equal((1, 42), (one.GetProperty("created").GetInt32(), one.GetProperty("finished_tokens").GetProperty("worker").GetInt32()));
+        Assert.Equal("""{"added":3,"deleted":1,"prs":1}""", one.GetProperty("lines").GetRawText());
+    }
+
+    [Fact]
+    public async Task Daily_days_are_clamped_and_default_to_30()
+    {
+        await using var host = await StartAsync();
+
+        Assert.Equal(30, (await host.GetAsync("/api/daily?days=abc")).Json.GetProperty("days").GetInt32());
+        Assert.Equal(365, (await host.GetAsync("/api/daily?days=9999")).Json.GetProperty("days").GetInt32());
+        Assert.Equal(1, (await host.GetAsync("/api/daily?days=-5")).Json.GetProperty("days").GetInt32());
+    }
+
+    [Fact]
+    public async Task Transcript_needs_the_panel_token()
+    {
+        var tools = new FakeTools();
+        await using var host = await StartAsync(tools);
+        var path = $"/api/transcript?project={Key(_one)}&id=a&sid=p1";
+
+        LocalAssert.Error(await GetWithToken(host, path, token: null), HttpStatusCode.Forbidden, "forbidden");
+        LocalAssert.Error(await GetWithToken(host, path, token: "wrong"), HttpStatusCode.Forbidden, "forbidden");
+        Assert.Empty(tools.Transcripts);
+
+        var ok = await GetWithToken(host, path + "&agent=a1b2");
+        Assert.Equal(HttpStatusCode.OK, ok.Status);
+        Assert.Equal((_one.Root, "a", "p1", "a1b2"), Assert.Single(tools.Transcripts));
+    }
+
+    [Fact]
+    public async Task Transcript_of_an_unknown_project_is_404()
+    {
+        var tools = new FakeTools();
+        await using var host = await StartAsync(tools);
+
+        LocalAssert.Error(await GetWithToken(host, "/api/transcript?project=0123456789&id=a&sid=p1"), HttpStatusCode.NotFound,
+            "no such project");
+        Assert.Empty(tools.Transcripts);
+    }
+
+    [Fact]
+    public async Task Without_the_tools_the_transcript_and_the_chat_interface_are_404()
+    {
+        await using var host = await StartAsync();
+        const string none = "this panel shows no transcripts and no chat interface";
+
+        LocalAssert.Error(await GetWithToken(host, $"/api/transcript?project={Key(_one)}&id=a&sid=p1"), HttpStatusCode.NotFound, none);
+        LocalAssert.Error(await host.GetAsync("/app-preview"), HttpStatusCode.NotFound, none);
+        LocalAssert.Error(await host.GetAsync("/app-data"), HttpStatusCode.NotFound, none);
+    }
+
+    [Fact]
+    public async Task Script_log_needs_the_panel_token_and_gives_the_end_of_the_log()
+    {
+        var cfgPath = Path.Combine(_one.Root, ".aiflow", "config.json");
+        var cfg = PyJson.Read(cfgPath) as JsonObject ?? [];
+        cfg["after_merge"] = new JsonArray("deploy", "notify");
+        PyJson.Write(cfgPath, cfg);
+        Save(_one.Store, NewTask("a", "merged", new JsonObject
+        {
+            ["after_merge"] = new JsonObject
+            {
+                ["wanted"] = "x",
+                ["scripts"] = new JsonArray(
+                    new JsonObject { ["cmd"] = "deploy", ["status"] = "ok" },
+                    new JsonObject { ["cmd"] = "notify", ["status"] = "failed" }),
+            },
+        }));
+        var logs = Path.Combine(_one.Store.Runs, "a", "after_merge");
+        Directory.CreateDirectory(logs);
+        File.WriteAllText(Path.Combine(logs, "0.log"), new string('x', 300_000) + "tail-end");
+        await using var host = await StartAsync();
+        var ok = $"/api/script_log?project={Key(_one)}&id=a&hook=after_merge&index=";
+
+        Assert.Equal(HttpStatusCode.Forbidden, (await GetWithToken(host, ok + "0", token: null)).Status);
+        Assert.Equal(HttpStatusCode.Forbidden, (await GetWithToken(host, ok + "0", token: "wrong")).Status);
+
+        var log = (await GetWithToken(host, ok + "0")).Json;
+        Assert.True(log.GetProperty("truncated").GetBoolean());
+        Assert.EndsWith("tail-end", log.GetProperty("text").GetString());
+        Assert.Equal((200 * 1024, 300_008L, "ok"),
+            (log.GetProperty("text").GetString()!.Length, log.GetProperty("size").GetInt64(), log.GetProperty("status").GetString()));
+
+        var missing = await GetWithToken(host, ok + "1");
+        Assert.Equal(HttpStatusCode.OK, missing.Status);
+        Assert.Equal(("", true, "failed"), (missing.Json.GetProperty("text").GetString(), missing.Json.GetProperty("missing").GetBoolean(),
+            missing.Json.GetProperty("status").GetString()));
+
+        foreach (var bad in new[] { ok + "5", ok + "-1", $"/api/script_log?project={Key(_one)}&id=zzz&hook=after_merge&index=0",
+            $"/api/script_log?project={Key(_one)}&id=a&hook=other&index=0", "/api/script_log?project=0123456789&id=a&hook=after_merge&index=0" })
+        {
+            LocalAssert.Error(await GetWithToken(host, bad), HttpStatusCode.NotFound, "the task has no such script");
+        }
+    }
+
+    [Fact]
+    public async Task Version_runs_get_version_of_the_panel()
+    {
+        var target = new FakeTarget();
+        await using var host = await StartAsync(target: target);
+
+        var reply = await host.GetAsync("/api/version");
+
+        Assert.Equal(HttpStatusCode.OK, reply.Status);
+        Assert.Equal("""{"action":"get_version"}""", Assert.Single(target.Bodies));
+    }
+
+    [Fact]
+    public async Task Chat_preview_page_follows_the_language()
+    {
+        var tools = new FakeTools { AppPage = "<script>x()</script>" };
+        await using var host = await StartAsync(tools);
+
+        var page = (await host.GetAsync("/app-preview?view=usage&project=k&days=7")).Body;
+        Assert.Contains("<html lang=\"en\">", page, StringComparison.Ordinal);
+        Assert.Contains("chat interface preview", page, StringComparison.Ordinal);
+        Assert.DoesNotContain("__NOTE__", page, StringComparison.Ordinal);
+        Assert.Contains("view = \"usage\", args = {\"project\": \"k\", \"days\": \"7\"};", page, StringComparison.Ordinal);
+        // the interface is a JS string: its </script> does not close the script of the page
+        Assert.Contains("f.srcdoc = \"<script>x()<\\/script>\";", page, StringComparison.Ordinal);
+
+        Environment.SetEnvironmentVariable("AIFLOW_LANG", "ru");
+        Lang.Forget();
+        var ru = (await host.GetAsync("/app-preview")).Body;
+        Assert.Contains("<html lang=\"ru\">", ru, StringComparison.Ordinal);
+        Assert.Contains("просмотр интерфейса для чата", ru, StringComparison.Ordinal);
+        Assert.Contains("view = \"tasks\", args = {};", ru, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task App_data_gives_the_result_of_the_tool_of_the_view()
+    {
+        var tools = new FakeTools();
+        await using var host = await StartAsync(tools);
+
+        var usage = await host.GetAsync("/app-data?view=usage&scope=all&days=30&project=");
+        var tasks = await host.GetAsync("/app-data?view=other");
+
+        Assert.Equal(HttpStatusCode.OK, usage.Status);
+        Assert.Equal("aiflow_usage", usage.Json.GetProperty("structuredContent").GetProperty("tool").GetString());
+        Assert.Equal([("aiflow_usage", """{"scope":"all","days":"30"}"""), ("aiflow_tasks", "{}")], tools.Calls);
+        Assert.Equal("aiflow_tasks", tasks.Json.GetProperty("structuredContent").GetProperty("tool").GetString());
+    }
+}

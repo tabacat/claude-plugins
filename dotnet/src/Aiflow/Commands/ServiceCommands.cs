@@ -26,6 +26,7 @@ public static class ServiceCommands
             Sleep = c.Seams.Sleep,
             Tick = store => TickCommand.RunTickNow(c, store, wait: 0),
             QueueOrApply = (store, cmd) => TickCommand.QueueOrApply(c, store, cmd),
+            Sources = EventSources(),
         };
         var places = PlacesOf(c);
         Func<string?> installedApp = () => Tray.InstalledApp(ServiceClient.Home());
@@ -48,6 +49,16 @@ public static class ServiceCommands
 
         return c.Seams.Gh is { } gh ? seams with { Gh = gh } : seams;
     }
+
+    /// <summary>
+    /// The event sources of the service (<c>aiflow_events.adapters()</c>): each adapter of <see cref="EventAdapters.All"/>
+    /// runs on its own thread for the life of the service.
+    /// </summary>
+    public static IReadOnlyDictionary<string, EventSource> EventSources() =>
+        EventAdapters.All.ToDictionary(
+            kv => kv.Key,
+            kv => (EventSource)((cfg, roots, submit, log) => kv.Value.Run(cfg, () => roots(), submit, log, CancellationToken.None)),
+            StringComparer.Ordinal);
 
     /// <summary><c>cmd_run</c>: the session monitor (<c>--events</c>); without it the service in the foreground.</summary>
     public static int Run(CliContext c)

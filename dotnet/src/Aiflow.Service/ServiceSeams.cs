@@ -8,7 +8,8 @@ namespace Aiflow.Service;
 
 /// <summary>
 /// An external event source of the service (an adapter of <c>aiflow_events</c>): it runs on its own thread with its
-/// settings, the project roots, the submit function and the log. None is ported yet: <c>dotnet-hooks</c> adds them.
+/// settings, the project roots, the submit function and the log. The commands of the CLI fill them from
+/// <see cref="EventAdapters.All"/>.
 /// </summary>
 public delegate void EventSource(JsonObject settings, Func<List<string>> roots, Func<JsonObject, JsonObject> submit,
     Action<string> log);
@@ -113,7 +114,7 @@ public sealed record ServiceSeams
     /// <summary><c>aiflow_node.record_pass</c> and <c>node.poke</c> after a pass. No-op until <c>dotnet-node</c>.</summary>
     public Action<string> RecordPass { get; init; } = _ => { };
 
-    /// <summary>The event sources by type (<c>aiflow_events.adapters</c>). Empty until <c>dotnet-hooks</c>.</summary>
+    /// <summary>The event sources by type (<c>aiflow_events.adapters</c>). Empty by default: tests start no source.</summary>
     public IReadOnlyDictionary<string, EventSource> Sources { get; init; } = new Dictionary<string, EventSource>();
 
     /// <summary>

@@ -50,6 +50,7 @@ public static class Cli
         ["run"] = ServiceCommands.Run,
         ["ui"] = ServiceCommands.Ui,
         ["stop"] = ServiceCommands.Stop,
+        ["serve"] = ServeCommand.Run,
     };
 
     /// <summary>The ported commands of <see cref="Rootless"/>: they get the root or null.</summary>

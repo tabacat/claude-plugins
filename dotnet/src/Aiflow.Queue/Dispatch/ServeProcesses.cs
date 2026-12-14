@@ -14,8 +14,8 @@ namespace Aiflow.Queue.Dispatch;
 /// restarts a dead process up to <see cref="RestartsMax"/> times and stops all of them when the task is over,
 /// <see cref="Stop"/>, <see cref="Spawn"/>, <see cref="Kill"/> and <see cref="LogTail"/> with their helpers. The files
 /// (<c>serve.json</c>, <c>serve.lock</c>) are the Python ones, so either engine can keep a process the other started.
-/// The command <c>aiflow serve</c> itself (<c>cmd_serve</c>, <c>start</c>, <c>wait_ready</c>, <c>free_port</c>, the
-/// port range) is ported by <c>dotnet-service</c>; it calls <see cref="Spawn"/> and <see cref="Kill"/>, so they are public.
+/// The start of a process for the command <c>aiflow serve</c> (<c>start</c>, <c>wait_ready</c>, <c>free_port</c>, the
+/// port range) is in <c>ServeProcesses.Start.cs</c>.
 /// </summary>
 public static partial class ServeProcesses
 {

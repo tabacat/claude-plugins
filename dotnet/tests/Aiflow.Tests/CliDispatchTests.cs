@@ -89,7 +89,7 @@ public sealed class CliDispatchTests() : CliCase("en")
         // the options after "--" belong to the process: the parser does not see them
         var (code, _, stderr) = Run("serve", "a", "--name", "web", "--", "npm", "run", "dev", "--port", "{port}", "--host");
         Assert.Equal(1, code);
-        Assert.Equal("\"aiflow serve\" is not ported to .NET yet: run the Python version of aiflow\n", stderr);
+        Assert.Equal("aiflow: no task a\n", stderr);
         // before "--" the parser checks the options as usual
         var mistake = Run("serve", "a", "--name", "web", "--host");
         Assert.Equal(2, mistake.Code);
