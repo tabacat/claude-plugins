@@ -5,6 +5,7 @@
 !dotnet/Directory.Packages.props
 !dotnet/src/
 !plugins/aiflow/scripts/ui.html
+!plugins/aiflow/scripts/mcp_app.html
 !plugins/aiflow/web/
 **/bin/
 **/obj/

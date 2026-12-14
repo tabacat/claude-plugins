@@ -2,6 +2,7 @@ using System.Globalization;
 using Aiflow.Args;
 using Aiflow.Commands;
 using Aiflow.Core;
+using Aiflow.Service.Mcp;
 
 namespace Aiflow;
 
@@ -93,6 +94,13 @@ public static class Cli
         {
             // the hooks of Claude Code: JSON on stdin, JSON (or nothing) on stdout, always exit 0; no parser, no state
             return Hooks.HookCommand.Run([.. args.Skip(1)], stdin, stdout, stderr, seams);
+        }
+
+        if (args.Count > 0 && args[0] == "mcp")
+        {
+            // the MCP server of the Claude app (aiflow_mcp.py): JSON-RPC lines on stdin and stdout until stdin ends; it is
+            // no command of aiflow.py, so there is no parser and no help for it
+            return new McpServer(new McpProjects(seams.Service, seams.Links, seams.Time), seams.Time).Serve(stdin, stdout);
         }
 
         var argv = args.ToList();

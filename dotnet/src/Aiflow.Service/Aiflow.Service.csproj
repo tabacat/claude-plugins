@@ -9,4 +9,8 @@
     <ProjectReference Include="..\Aiflow.View\Aiflow.View.csproj" />
     <ProjectReference Include="..\Aiflow.Web\Aiflow.Web.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <!-- The page of the MCP board: one source with the plugin, embedded so the binary needs no plugin folder. -->
+    <EmbeddedResource Include="..\..\..\plugins\aiflow\scripts\mcp_app.html" LogicalName="mcp/mcp_app.html" />
+  </ItemGroup>
 </Project>
