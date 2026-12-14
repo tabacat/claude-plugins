@@ -3,4 +3,8 @@
   <ItemGroup>
     <ProjectReference Include="..\Aiflow.Core\Aiflow.Core.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <!-- opencode's database, read only (OpencodeMessages) -->
+    <PackageReference Include="Microsoft.Data.Sqlite" />
+  </ItemGroup>
 </Project>
