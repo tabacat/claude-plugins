@@ -1,0 +1,8 @@
+Round 2 of the goal goal-1 is finished. Its tasks:
+- step-a (Шаг A): needs_human, PR #50 — stopped: нужен токен
+- step-b (Шаг Б): done — сделано без PR
+- step-c (): merged, PR #52
+- step-d (Шаг Д): needs_human — stopped: needs a human
+Your goal notes from the last report: <ROOT>/.aiflow/goal-1/goal-notes.md.
+A task that needs a human will not get one tonight. Decide for each: cancel it (aiflow cancel <id>) and queue a replacement that avoids the cause, or go on without it.
+Now check the result on the base branch (git fetch origin; git switch --detach origin/master; build, tests, run the app) against the criteria, and continue as in your first message: the next round (aiflow enqueue --goal goal-1, then report --status round), or report done, or blocked. Rounds left: 3.

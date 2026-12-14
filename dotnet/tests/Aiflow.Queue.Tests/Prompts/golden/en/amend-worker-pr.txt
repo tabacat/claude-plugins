@@ -1,0 +1,12 @@
+The user amended task amended:
+
+Amendment 1 (user, 2026-12-13 08:00):
+Добавь тест.
+
+Amendment 3 (alice, 2026-12-13 10:15):
+Уже доставлено
+
+Amendment 4 (bob, 2026-12-13 11:00):
+И документацию
+
+This is a part of the task, equal to the plan. Include the amendment in the implementation. If finished work contradicts it, redo that work. When it is done, reply in the PR with a comment whose first line is <!-- ai-review-reply -->: what you did for the amendment, or why you did not. Run the checks of the change (not the full suite), commit, git push, then run aiflow report amended --role worker --status ready_for_review --pr 61 --summary "<1-2 lines>" and end your turn. Do not start the review yourself: aiflow wakes you when it is your turn.
