@@ -447,17 +447,26 @@ public sealed class Store
 
     private static JsonArray Strings(IEnumerable<string> items) => new([.. items.Select(s => (JsonNode)JsonValue.Create(s))]);
 
-    // read_text(encoding="utf-8", errors="replace").splitlines(); a missing file has no lines
+    // read_text(encoding="utf-8", errors="replace").splitlines(); a missing file has no lines. The file is shared for
+    // writing as in Python, so an append of the other engine goes on; a file being replaced (drop_command) is read
+    // again. After 40 tries the error goes up: an empty answer would let take_commands delete unread commands.
     private static List<string> ReadLines(string path)
     {
-        try
+        for (var attempt = 0; ; attempt++)
         {
-            var text = Utf8.GetString(File.ReadAllBytes(path));
-            return Py.SplitLines(text.Replace("\r\n", "\n", StringComparison.Ordinal));
-        }
-        catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException)
-        {
-            return [];
+            try
+            {
+                var text = Utf8.GetString(PyJson.ReadShared(path));
+                return Py.SplitLines(text.Replace("\r\n", "\n", StringComparison.Ordinal));
+            }
+            catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException)
+            {
+                return [];
+            }
+            catch (Exception e) when ((e is IOException or UnauthorizedAccessException) && attempt < 39)
+            {
+                Thread.Sleep(50);
+            }
         }
     }
 

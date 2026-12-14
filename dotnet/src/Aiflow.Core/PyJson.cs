@@ -92,7 +92,7 @@ public static partial class PyJson
         {
             try
             {
-                var bytes = File.ReadAllBytes(path);
+                var bytes = ReadShared(path);
                 // Python's json.loads refuses a text that starts with a BOM.
                 if (bytes.Length >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF)
                 {
@@ -116,6 +116,20 @@ public static partial class PyJson
                 Thread.Sleep(50);
             }
         }
+    }
+
+    /// <summary>
+    /// All bytes of the file, opened as Python's <c>open()</c> opens it on Windows: other handles may read, write,
+    /// append (and here also delete or replace) while it is read. <c>File.ReadAllBytes</c> would deny them writing,
+    /// so a Python append to <c>events.jsonl</c> during a .NET read would fail.
+    /// </summary>
+    public static byte[] ReadShared(string path)
+    {
+        using var stream = new FileStream(path, FileMode.Open, FileAccess.Read,
+            FileShare.ReadWrite | FileShare.Delete, bufferSize: 1, FileOptions.SequentialScan);
+        using var buffer = new MemoryStream();
+        stream.CopyTo(buffer);
+        return buffer.ToArray();
     }
 
     /// <summary><c>json.loads</c>: a repeated key keeps its first place and its last value. Throws <see cref="JsonException"/>.</summary>

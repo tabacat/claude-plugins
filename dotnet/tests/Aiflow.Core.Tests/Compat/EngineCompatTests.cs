@@ -182,7 +182,9 @@ public sealed class EngineCompatTests : IDisposable
         var dotnetLock = new FileLock(path);
         Assert.True(dotnetLock.Acquire());
         Assert.False(Py("lock-try", path)!.GetValue<bool>());
+        Assert.Equal(Environment.ProcessId, Py("lock-owner", path)!.GetValue<int>());
         dotnetLock.Release();
+        Assert.Equal(0, Py("lock-owner", path)!.GetValue<int>());
         Assert.True(Py("lock-try", path)!.GetValue<bool>());
 
         // Python holds: .NET does not get it until Python lets go
@@ -192,6 +194,7 @@ public sealed class EngineCompatTests : IDisposable
             {
                 Assert.Equal("\"held\"", holder.StandardOutput.ReadLine());
                 Assert.False(new FileLock(path).Acquire());
+                Assert.Equal(holder.Id, new FileLock(path).Owner());
                 holder.StandardInput.Close();
                 Assert.True(holder.WaitForExit(TimeSpan.FromSeconds(30)));
             }

@@ -68,6 +68,8 @@ def main(argv: list[str]) -> None:
         held = lock.acquire(0)
         lock.release()
         out(held)
+    elif cmd == "lock-owner":
+        out(FileLock(Path(args[0])).owner())
     elif cmd == "lock-hold":
         # takes the lock, says so and holds it until stdin closes
         lock = FileLock(Path(args[0]))

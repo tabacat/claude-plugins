@@ -107,6 +107,44 @@ public sealed class StoreTests : IDisposable
     }
 
     [Fact]
+    public async Task FilesAreReadWhileAnotherHandleAppends()
+    {
+        var store = _p.Store;
+        store.Event("start", null, "0");
+        var path = Path.Combine(store.Runs, "events.jsonl");
+
+        // Python's open("a") shares reading and writing, not deleting: an open appender must not stop a read, and a
+        // read must not stop the appender.
+        using (var appender = new FileStream(path, FileMode.Append, FileAccess.Write, FileShare.ReadWrite))
+        {
+            var writer = Task.Run(() =>
+            {
+                for (var i = 1; i <= 200; i++)
+                {
+                    appender.Write(PyJson.TextModeBytes(PyJson.Line(new JsonObject { ["kind"] = "n", ["text"] = $"{i}" }) + "\n"));
+                    appender.Flush();
+                }
+            });
+            while (!writer.IsCompleted)
+            {
+                Assert.NotEmpty(store.Events());
+            }
+
+            await writer;
+        }
+
+        var texts = store.Events(limit: 1000).Select(e => (string)e!["text"]!);
+        Assert.Equal(Enumerable.Range(0, 201).Select(i => $"{i}"), texts);
+
+        var json = Path.Combine(_p.Tmp, "held.json");
+        File.WriteAllText(json, "{\"a\": 1}");
+        using (new FileStream(json, FileMode.Open, FileAccess.ReadWrite, FileShare.ReadWrite))
+        {
+            Assert.Equal(1, (int)PyJson.Read(json)!["a"]!);
+        }
+    }
+
+    [Fact]
     public void CommandsAreTakenOnceAndCanBeDroppedBefore()
     {
         var first = _p.Store.Command(new JsonObject { ["cmd"] = "pause" });
