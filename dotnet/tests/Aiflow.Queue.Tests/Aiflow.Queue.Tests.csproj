@@ -9,6 +9,7 @@
     <PackageReference Include="Xunit.SkippableFact" />
   </ItemGroup>
   <ItemGroup>
+    <None Include="Parity/review_parity.py" CopyToOutputDirectory="PreserveNewest" />
     <None Include="Prompts/prompt_goldens.py" CopyToOutputDirectory="PreserveNewest" />
     <None Include="Prompts/prompt_cases.json" CopyToOutputDirectory="PreserveNewest" />
     <None Include="Prompts/golden/**" CopyToOutputDirectory="PreserveNewest" />
@@ -16,6 +17,8 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\Aiflow.Queue\Aiflow.Queue.csproj" />
     <ProjectReference Include="..\Aiflow.Testing\Aiflow.Testing.csproj" />
+    <!-- The fake opencode is started from the output folder of the tests. -->
+    <ProjectReference Include="..\Aiflow.FakeOpencode\Aiflow.FakeOpencode.csproj" />
   </ItemGroup>
   <ItemGroup>
     <Using Include="Xunit" />

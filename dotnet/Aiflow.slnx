@@ -10,6 +10,7 @@
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Aiflow.Testing/Aiflow.Testing.csproj" />
+    <Project Path="tests/Aiflow.FakeOpencode/Aiflow.FakeOpencode.csproj" />
     <Project Path="tests/Aiflow.Core.Tests/Aiflow.Core.Tests.csproj" />
     <Project Path="tests/Aiflow.Tools.Tests/Aiflow.Tools.Tests.csproj" />
     <Project Path="tests/Aiflow.Queue.Tests/Aiflow.Queue.Tests.csproj" />
