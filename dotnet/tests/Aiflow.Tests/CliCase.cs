@@ -158,6 +158,24 @@ public abstract class CliCase : IDisposable
     /// <summary>The terminal tabs opened for task sessions: task ids.</summary>
     protected List<string> Tabs { get; } = [];
 
+    /// <summary>The programs on PATH of the runs (<c>shutil.which</c>): name → path. None by default.</summary>
+    protected Dictionary<string, string> Tools { get; } = [];
+
+    /// <summary>The environment variables the runs read through <c>CliSeams.Environment</c>. None by default.</summary>
+    protected Dictionary<string, string> Variables { get; } = [];
+
+    /// <summary>Stdin of the runs is a terminal (<c>sys.stdin.isatty()</c>).</summary>
+    protected bool StdinIsTerminal { get; set; }
+
+    /// <summary>The interactive runs (<c>aiflow chat</c>): the argv, the folder, the environment.</summary>
+    protected List<(IReadOnlyList<string> Argv, string Cwd, IReadOnlyDictionary<string, string> Env)> Attached { get; } = [];
+
+    /// <summary>The exit code of the interactive runs.</summary>
+    protected int AttachCode { get; set; }
+
+    /// <summary>The command line of this aiflow (<c>CliSeams.Command</c>).</summary>
+    protected IReadOnlyList<string>? CommandLine { get; set; } = [Path.Combine("opt", "aiflow", "aiflow")];
+
     private const double EnqueueWaitDefault = 60;
 
     protected DispatchSpawners Spawners => new()
@@ -197,6 +215,15 @@ public abstract class CliCase : IDisposable
         TerminalColumns = () => null,
         ServiceSeams = ServiceSeams,
         AutostartEnabled = () => false,
+        Which = name => Tools.GetValueOrDefault(name),
+        StdinIsTerminal = () => StdinIsTerminal,
+        Environment = name => Variables.GetValueOrDefault(name),
+        Attach = (argv, cwd, env) =>
+        {
+            Attached.Add((argv, cwd, env));
+            return AttachCode;
+        },
+        Command = () => CommandLine,
     };
 
     /// <summary>The seams of the service commands; null: the real ones.</summary>

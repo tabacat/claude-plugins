@@ -2,8 +2,7 @@
 rem aiflow: the engine of bin\aiflow.cmd: python (scripts\aiflow.py) or dotnet (the .NET binary aiflow.exe).
 rem aiflow.cmd hands over to this file without `call`: control does not come back, the exit code is this file's.
 rem The rules are those of lib/engine.sh, except that aiflow.cmd keeps its own plugin root (no newest install).
-rem Engine: AIFLOW_ENGINE, else "engine" in %AIFLOW_HOME%\config.json, else python. `aiflow doctor` is not ported to
-rem .NET yet: under dotnet it gets the binary and runs the Python doctor with AIFLOW_DOTNET_BIN (see dotnet/PORTED.md).
+rem Engine: AIFLOW_ENGINE, else "engine" in %AIFLOW_HOME%\config.json, else python.
 rem No parenthesised blocks around paths: a folder like "Program Files (x86)" would break them.
 setlocal EnableExtensions DisableDelayedExpansion
 set "PYTHONUTF8=1"
@@ -21,16 +20,13 @@ goto python
 
 :dotnet
 set "AF_BIN="
+rem The Python fallback runs without a binary: a stale AIFLOW_DOTNET_BIN must not reach its doctor line.
+set "AIFLOW_DOTNET_BIN="
 call :ensure
-if "%~1"=="doctor" goto doctor
 if not defined AF_BIN goto python
 set "AIFLOW_PLUGIN_ROOT=%AF_ROOT%"
 "%AF_BIN%" %*
 exit /b %ERRORLEVEL%
-
-:doctor
-set "AIFLOW_DOTNET_BIN=%AF_BIN%"
-goto python
 
 :python
 set "AF_PY=%AF_ROOT%\scripts\aiflow.py"

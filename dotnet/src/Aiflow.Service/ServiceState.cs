@@ -73,27 +73,50 @@ public sealed class ServiceState(ServiceSeams? seams = null)
     }
 
     /// <summary><c>_version_tuple</c>: compares two versions as numbers between dots; one that is not is <c>(0,)</c>.</summary>
-    public static int CompareVersions(string? a, string? b)
+    public static int CompareVersions(string? a, string? b) => ServiceClient.CompareVersions(a ?? string.Empty, b ?? string.Empty);
+
+    /// <summary>
+    /// <c>newest_install</c> for the service: the newest installed plugin version next to this one and its <c>bin/aiflow</c>
+    /// wrapper (<c>aiflow.cmd</c> on Windows), not its <c>scripts/aiflow.py</c> as in
+    /// <see cref="ServiceClient.NewestInstall(string?, string?)"/>: the service runs through the wrapper. Installs lie
+    /// side by side, <c>…/aiflow/&lt;version&gt;/</c>, ordered by <see cref="BuildInfo.InstallRank"/>, of this install
+    /// too. Without a plugin root the rank is <see cref="BuildInfo.Version"/> and the script this executable. The
+    /// service must be one and the newest, whoever starts it.
+    /// </summary>
+    public (string Rank, string Script) NewestInstall()
     {
-        var x = VersionTuple(a);
-        var y = VersionTuple(b);
-        for (var i = 0; i < Math.Min(x.Count, y.Count); i++)
+        var root = Seams.PluginRoot ?? BuildInfo.FindPluginRoot(
+            Environment.GetEnvironmentVariable(BuildInfo.PluginRootVariable), AppContext.BaseDirectory);
+        var wrapper = OperatingSystem.IsWindows() ? "aiflow.cmd" : "aiflow";
+        if (string.IsNullOrEmpty(root))
         {
-            if (x[i] != y[i])
+            return (BuildInfo.Version, Environment.ProcessPath ?? "aiflow");
+        }
+
+        var best = (Rank: BuildInfo.InstallRank(root), Script: Path.Combine(root, "bin", wrapper));
+        var parent = Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(Path.GetFullPath(root)));
+        if (parent is null || !Directory.Exists(parent))
+        {
+            return best;
+        }
+
+        foreach (var dir in Directory.EnumerateDirectories(parent).Order(StringComparer.Ordinal))
+        {
+            var script = Path.Combine(dir, "bin", wrapper);
+            if (!File.Exists(script))
             {
-                return x[i].CompareTo(y[i]);
+                continue;
+            }
+
+            var rank = BuildInfo.InstallRank(dir);
+            if (CompareVersions(rank, best.Rank) > 0)
+            {
+                best = (rank, script);
             }
         }
 
-        return x.Count.CompareTo(y.Count);
+        return best;
     }
-
-    /// <summary>
-    /// <c>newest_install</c>: the newest installed plugin version next to this one and its <c>bin/aiflow</c> wrapper
-    /// (installs lie side by side: <c>…/aiflow/&lt;version&gt;/</c>). The service must be one and the newest, whoever
-    /// starts it.
-    /// </summary>
-    public (string Rank, string Script) NewestInstall() => ServiceClient.NewestInstall(Seams.PluginRoot);
 
     /// <summary><c>build_of</c>: the version of a running service for a person: the SHA or the number.</summary>
     public static string BuildOf(JsonObject? data)
@@ -349,23 +372,5 @@ public sealed class ServiceState(ServiceSeams? seams = null)
         }
 
         return Lang.L("браузер", "the browser");
-    }
-
-    private static List<long> VersionTuple(string? v)
-    {
-        var parts = (v ?? string.Empty).Split('.');
-        var output = new List<long>();
-        foreach (var part in parts)
-        {
-            if (!long.TryParse(part.Trim(), System.Globalization.NumberStyles.AllowLeadingSign,
-                System.Globalization.CultureInfo.InvariantCulture, out var n))
-            {
-                return [0];
-            }
-
-            output.Add(n);
-        }
-
-        return output;
     }
 }

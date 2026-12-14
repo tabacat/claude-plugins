@@ -323,7 +323,7 @@ build `dotnet/artifacts/aiflow/aiflow` instead: from `dotnet/`,
 `dotnet publish src/Aiflow -c Release -r <platform> -o artifacts/aiflow`.
 
 Commands not ported yet answer "not ported" in .NET: the `dotnet` engine is for trying the port out.
-`aiflow doctor` stays in Python and shows the engine line (`engine: dotnet — <binary> (aiflow <version>)`). The
+`aiflow doctor` runs in the binary too and shows the engine line (`engine: dotnet — <binary> (aiflow <version>)`). The
 hooks keep their fast exit and never fail a Claude turn: with no binary and no Python they exit 0.
 `AIFLOW_RELEASE_URL` replaces `https://github.com/tabacat/claude-plugins/releases/download` (for tests).
 

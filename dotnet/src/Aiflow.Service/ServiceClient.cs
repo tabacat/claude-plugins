@@ -75,47 +75,6 @@ public sealed class ServiceClient
             : null);
     }
 
-    /// <summary>
-    /// <c>newest_install</c>: the newest installed plugin version and its <c>bin/aiflow</c> wrapper (<c>aiflow.cmd</c>
-    /// on Windows). Installs lie side by side, <c>…/aiflow/&lt;version&gt;/</c>; the order is
-    /// <see cref="BuildInfo.InstallRank"/>, of this install too. <paramref name="pluginRoot"/>: this install (default: of this executable);
-    /// without one the rank is <see cref="BuildInfo.Version"/> and the script this executable.
-    /// </summary>
-    public static (string Rank, string Script) NewestInstall(string? pluginRoot = null)
-    {
-        var root = pluginRoot ?? BuildInfo.FindPluginRoot(
-            Environment.GetEnvironmentVariable(BuildInfo.PluginRootVariable), AppContext.BaseDirectory);
-        var wrapper = OperatingSystem.IsWindows() ? "aiflow.cmd" : "aiflow";
-        if (string.IsNullOrEmpty(root))
-        {
-            return (BuildInfo.Version, Environment.ProcessPath ?? "aiflow");
-        }
-
-        var best = (Rank: BuildInfo.InstallRank(root), Script: Path.Combine(root, "bin", wrapper));
-        var parent = Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(Path.GetFullPath(root)));
-        if (parent is null || !Directory.Exists(parent))
-        {
-            return best;
-        }
-
-        foreach (var dir in Directory.EnumerateDirectories(parent).Order(StringComparer.Ordinal))
-        {
-            var script = Path.Combine(dir, "bin", wrapper);
-            if (!File.Exists(script))
-            {
-                continue;
-            }
-
-            var rank = BuildInfo.InstallRank(dir);
-            if (ServiceState.CompareVersions(rank, best.Rank) > 0)
-            {
-                best = (rank, script);
-            }
-        }
-
-        return best;
-    }
-
     /// <summary><c>global_config</c>:<c>{"ui_port": 8765}</c> updated with <c>config.json</c> of the home.</summary>
     public static JsonObject GlobalConfig()
     {
@@ -129,6 +88,79 @@ public sealed class ServiceClient
         }
 
         return cfg;
+    }
+
+    /// <summary>
+    /// <c>newest_install</c>: the newest installed version of the plugin and its <c>scripts/aiflow.py</c>. The versions
+    /// lie next to each other (<c>…/aiflow/&lt;version&gt;/scripts/aiflow.py</c>); this one is
+    /// <paramref name="pluginRoot"/> (default: the plugin root of this executable) with the rank
+    /// <paramref name="ownVersion"/> (default: <see cref="BuildInfo.Version"/>). Another install wins only with a larger
+    /// rank, compared as numbers between dots; a rank that is not numbers counts as 0.
+    /// </summary>
+    public static (string Rank, string Script) NewestInstall(string? pluginRoot = null, string? ownVersion = null)
+    {
+        var root = pluginRoot ?? AiflowPaths.PluginRoot()
+            ?? throw new AiflowError(Lang.L("не найдена папка плагина aiflow: задайте AIFLOW_PLUGIN_ROOT",
+                "the aiflow plugin folder is not found: set AIFLOW_PLUGIN_ROOT"));
+        var best = (Rank: ownVersion ?? BuildInfo.Version, Script: Path.Combine(root, "scripts", "aiflow.py"));
+        var parent = Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(Path.GetFullPath(root)));
+        if (parent is null || !Directory.Exists(parent))
+        {
+            return best;
+        }
+
+        foreach (var dir in Directory.GetDirectories(parent).Order(StringComparer.Ordinal))
+        {
+            var script = Path.Combine(dir, "scripts", "aiflow.py");
+            if (!File.Exists(script))
+            {
+                continue;
+            }
+
+            var rank = BuildInfo.InstallRank(dir);
+            if (CompareVersions(rank, best.Rank) > 0)
+            {
+                best = (rank, script);
+            }
+        }
+
+        return best;
+    }
+
+    /// <summary>
+    /// <c>_version_tuple</c> compared as Python tuples: the numbers between dots in order, a longer tuple is larger when
+    /// the shorter one is its start; a version with a part that is not a number is <c>(0,)</c>.
+    /// </summary>
+    public static int CompareVersions(string a, string b)
+    {
+        var x = VersionTuple(a);
+        var y = VersionTuple(b);
+        for (var i = 0; i < Math.Min(x.Count, y.Count); i++)
+        {
+            if (x[i] != y[i])
+            {
+                return x[i].CompareTo(y[i]);
+            }
+        }
+
+        return x.Count.CompareTo(y.Count);
+    }
+
+    private static List<System.Numerics.BigInteger> VersionTuple(string v)
+    {
+        var parts = new List<System.Numerics.BigInteger>();
+        foreach (var part in v.Split('.'))
+        {
+            if (!System.Numerics.BigInteger.TryParse(part.Trim(), System.Globalization.NumberStyles.AllowLeadingSign,
+                    System.Globalization.CultureInfo.InvariantCulture, out var n))
+            {
+                return [System.Numerics.BigInteger.Zero];
+            }
+
+            parts.Add(n);
+        }
+
+        return parts;
     }
 
     /// <summary><c>panel_token</c>: the token of the panel, kept between restarts of the service.</summary>

@@ -37,9 +37,9 @@ public sealed class CliTests() : CliCase("en")
     [Fact]
     public void OtherCommandsAreNotPorted()
     {
-        var (code, _, stderr) = Run("init");
+        var (code, _, stderr) = Run("url", "aiflow://panel");
         Assert.Equal(1, code);
-        Assert.Equal("\"aiflow init\" is not ported to .NET yet: run the Python version of aiflow\n", stderr);
+        Assert.Equal("\"aiflow url\" is not ported to .NET yet: run the Python version of aiflow\n", stderr);
     }
 
     [Fact]
