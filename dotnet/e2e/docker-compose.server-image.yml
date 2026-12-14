@@ -1,0 +1,6 @@
+# Added by run.py when E2E_SERVER_IMAGE is set: the server runs this prebuilt image of dotnet/Dockerfile, without a
+# build, so that several runs (a .NET node, then a Python node) test one server build.
+services:
+  server:
+    image: ${E2E_SERVER_IMAGE:?set by run.py}
+    pull_policy: never

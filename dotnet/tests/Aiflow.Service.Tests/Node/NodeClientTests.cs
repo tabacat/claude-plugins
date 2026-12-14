@@ -383,11 +383,12 @@ public sealed class NodeCommandTests : NodeClientCase
     }
 }
 
-/// <summary>A running client without <c>node.json</c> waits silently and picks the join up without a restart.</summary>
+/// <summary>A running client without <c>node.json</c> waits silently, picks the join up without a restart, and stops
+/// connecting after a leave.</summary>
 public sealed class NodeClientJoinTests : NodeClientCase
 {
     [Fact]
-    public async Task Running_client_picks_up_a_join()
+    public async Task Running_client_picks_up_a_join_and_a_leave()
     {
         await using var stub = await NodeServerStub.StartAsync();
         stub.EnrollStatus = "approved";
@@ -399,5 +400,12 @@ public sealed class NodeClientJoinTests : NodeClientCase
 
         var state = Wait(() => stub.States.FirstOrDefault() as JsonObject);
         Assert.Equal([Key], state["projects"]!.AsArray().Select(p => Py.Str(p!["key"])));
+
+        // node leave: both loops go idle (a long poll of 1 s may still end, then a check every 2 s at most).
+        Assert.Equal(0, NodeCli.Leave(quiet: true));
+        Thread.Sleep(3000);
+        var count = stub.Requests.Count();
+        Thread.Sleep(2500);
+        Assert.Equal(count, stub.Requests.Count());
     }
 }
