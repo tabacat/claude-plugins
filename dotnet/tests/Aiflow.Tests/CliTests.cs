@@ -2,7 +2,8 @@ using Aiflow.Core;
 
 namespace Aiflow.Tests;
 
-/// <summary>Argument dispatch of <c>aiflow</c>. The tests set <c>AIFLOW_LANG</c>: they stay in one class.</summary>
+/// <summary>Argument dispatch of <c>aiflow</c>. The tests set <c>AIFLOW_LANG</c>: they do not run beside other such tests.</summary>
+[Collection(ProcessStateCollection.Name)]
 public sealed class CliTests : IDisposable
 {
     private readonly string? _savedLang = Environment.GetEnvironmentVariable("AIFLOW_LANG");
@@ -78,6 +79,40 @@ public sealed class CliTests : IDisposable
         Assert.StartsWith("usage: aiflow review [-h] --pr PR", _stderr.ToString());
         Assert.Contains("aiflow review: error: the following arguments are required: --pr", _stderr.ToString());
         Assert.Equal(string.Empty, _stdout.ToString());
+    }
+
+    [Fact]
+    public void WorktreeCommandsCheckTheirArguments()
+    {
+        Assert.Equal(2, Run("drop-worktree", "--id", "a"));
+        Assert.StartsWith("usage: aiflow drop-worktree [-h] --id ID --dir DIR", _stderr.ToString(), StringComparison.Ordinal);
+        Assert.Contains("aiflow drop-worktree: error: the following arguments are required: --dir", _stderr.ToString(), StringComparison.Ordinal);
+        _stderr.GetStringBuilder().Clear();
+        Assert.Equal(2, Run("after-merge", "--id", "a", "--from", "x"));
+        Assert.Contains("aiflow after-merge: error: argument --from: invalid int value: 'x'", _stderr.ToString(), StringComparison.Ordinal);
+        _stderr.GetStringBuilder().Clear();
+        Assert.Equal(2, Run("setup-worktree"));
+        Assert.Contains("the following arguments are required: --id, --dir", _stderr.ToString(), StringComparison.Ordinal);
+        _stderr.GetStringBuilder().Clear();
+        Assert.Equal(2, Run("drop-worktree", "--id", "a", "--dir", "b", "--force", "x"));
+        Assert.Equal("usage: aiflow drop-worktree [-h] --id ID --dir DIR" + Environment.NewLine
+            + "aiflow drop-worktree: error: unrecognized arguments: --force x" + Environment.NewLine, _stderr.ToString());
+        Assert.Equal(string.Empty, _stdout.ToString());
+    }
+
+    [Fact]
+    public void WorktreeCommandHelpListsTheOptions()
+    {
+        Assert.Equal(0, Run("after-merge", "--help"));
+        Assert.Equal(string.Join(Environment.NewLine,
+            "usage: aiflow after-merge [-h] --id ID [--from FROM_INDEX]",
+            "",
+            "options:",
+            "  -h, --help         show this help message and exit",
+            "  --id ID",
+            "  --from FROM_INDEX",
+            ""), _stdout.ToString());
+        Assert.Equal(string.Empty, _stderr.ToString());
     }
 
     private int Run(params string[] args) => Cli.Run(args, _stdout, _stderr, hostArgs =>
