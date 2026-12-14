@@ -20,6 +20,7 @@ public static class ServiceCommands
         }
 
         var seams = new ServiceSeams { Clock = c.Clock, Sleep = c.Seams.Sleep, Tick = store => TickCommand.RunTickNow(c, store, wait: 0) };
+        seams = seams with { StartTray = Tray.Starter(seams.PluginRoot) };
         if (c.Seams.Claude is { } claude)
         {
             seams = seams with { Claude = claude };
