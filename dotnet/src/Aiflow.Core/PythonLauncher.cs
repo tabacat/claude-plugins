@@ -45,7 +45,8 @@ public static class PythonLauncher
                     return path;
                 }
             }
-            catch (Exception e) when (e is IOException or RunTimeoutException or InvalidOperationException
+            // ProcessRunner.Default turns a missing file and a timeout into AiflowError
+            catch (Exception e) when (e is AiflowError or IOException or RunTimeoutException or InvalidOperationException
                 or System.ComponentModel.Win32Exception or UnauthorizedAccessException)
             {
                 // this one does not run: the next

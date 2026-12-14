@@ -61,9 +61,16 @@ public sealed class PythonLauncherTests : IDisposable
     [Fact]
     public void Find_skips_missing_and_failing_candidates()
     {
-        RunProcess run = (cmd, _, _, _) => throw new RunTimeoutException(cmd, 20);
+        // the real runner reports a program that does not start or does not end as AiflowError
+        RunProcess run = (cmd, _, _, _) => throw new AiflowError("cannot run " + cmd[0]);
+        var python = Path.Combine(_dir, "python");
+        File.WriteAllText(python, string.Empty);
+        RunProcess firstFails = (cmd, _, _, _) => cmd[0] == "/bin/python3"
+            ? throw new AiflowError("timeout")
+            : new ProcessResult(cmd, 0, python + "\n", string.Empty);
 
         Assert.Null(PythonLauncher.Find(run, name => name == "python3" ? "/usr/bin/python3" : null, windows: false));
+        Assert.Equal(python, PythonLauncher.Find(firstFails, name => "/bin/" + name, windows: false));
         Assert.Null(PythonLauncher.Find((cmd, _, _, _) => new ProcessResult(cmd, 0, Path.Combine(_dir, "gone"), string.Empty),
             name => "/bin/" + name, windows: false));
     }

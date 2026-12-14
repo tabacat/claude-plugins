@@ -207,7 +207,9 @@ public sealed partial class LocalModeTests() : LocalCase("ru")
         Environment.SetEnvironmentVariable("AIFLOW_LANG", "en");
         Lang.Forget();
 
-        Assert.Equal(await File.ReadAllTextAsync(Path.Combine(web, "manifest.en.webmanifest")), (await host.GetAsync("/manifest.webmanifest")).Body);
+        var manifest = await host.GetAsync("/manifest.webmanifest");
+        Assert.Equal(await File.ReadAllTextAsync(Path.Combine(web, "manifest.en.webmanifest")), manifest.Body);
+        Assert.True(manifest.Response.Headers.CacheControl?.NoStore, "the browser must not keep the manifest of the old language");
         offline = await host.GetAsync("/offline.html");
         Assert.Contains("<html lang=\"en\">", offline.Body, StringComparison.Ordinal);
         Assert.Contains("<main lang=\"ru\" hidden>", offline.Body, StringComparison.Ordinal);

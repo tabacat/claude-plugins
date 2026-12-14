@@ -15,7 +15,7 @@ public static class PanelEndpoints
     public static IEndpointRouteBuilder MapPanel(this IEndpointRouteBuilder app)
     {
         app.MapGet("/", PageAsync).RequireAuthorization(AuthSetup.UserPolicy);
-        return app.MapStatic(assets => assets.Manifest);
+        return app.MapStatic(assets => assets.Manifest, StaticCache);
     }
 
     /// <summary>
@@ -36,7 +36,8 @@ public static class PanelEndpoints
             context.Response.Headers.CacheControl = "no-cache";
             return Results.Content(PwaFiles.OfflinePage(Lang.Current), "text/html; charset=utf-8");
         });
-        return app.MapStatic(assets => assets.ManifestOf(Lang.Current));
+        // no-store as in Python: a cached manifest would keep the old language after the service changes it
+        return app.MapStatic(assets => assets.ManifestOf(Lang.Current), "no-store");
     }
 
     /// <summary>
@@ -48,11 +49,17 @@ public static class PanelEndpoints
         + "img-src 'self' data:; connect-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'none'; "
         + "frame-ancestors 'none'";
 
-    private static IEndpointRouteBuilder MapStatic(this IEndpointRouteBuilder app, Func<PanelAssets, byte[]> manifest)
+    private const string StaticCache = "public, max-age=86400";
+
+    private static IEndpointRouteBuilder MapStatic(
+        this IEndpointRouteBuilder app, Func<PanelAssets, byte[]> manifest, string manifestCache)
     {
         // Browsers fetch the manifest and the icons without cookies.
         app.MapGet("/manifest.webmanifest", (PanelAssets assets, HttpContext context) =>
-            Static(context, manifest(assets), "application/manifest+json")).AllowAnonymous();
+        {
+            context.Response.Headers.CacheControl = manifestCache;
+            return Results.Bytes(manifest(assets), "application/manifest+json");
+        }).AllowAnonymous();
         app.MapGet("/icon-192.png", (PanelAssets assets, HttpContext context) =>
             Static(context, assets.Icon192, "image/png")).AllowAnonymous();
         app.MapGet("/icon-512.png", (PanelAssets assets, HttpContext context) =>
@@ -116,7 +123,7 @@ public static class PanelEndpoints
 
     private static IResult Static(HttpContext context, byte[] bytes, string contentType)
     {
-        context.Response.Headers.CacheControl = "public, max-age=86400";
+        context.Response.Headers.CacheControl = StaticCache;
         return Results.Bytes(bytes, contentType);
     }
 }
