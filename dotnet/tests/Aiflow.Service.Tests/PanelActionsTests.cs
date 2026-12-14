@@ -148,6 +148,27 @@ public sealed class PanelActionsTests : PanelCase
     }
 
     [Fact]
+    public void Task_action_of_the_service_panel_clears_the_notification_of_the_task()
+    {
+        var host = new ServiceHost(Seams);
+        var actions = PanelHost.ActionsOf(new LocalProjects(() => [Root], Clock), host, null, Seams);
+        Add("a");
+        Add("b");
+        host.Toasts.Add([
+            new ToastItem("aiflow", "a: план готов", null, [], true, ("a", Key)),
+            new ToastItem("aiflow", "b: план готов", null, [], true, ("b", Key)),
+        ]);
+        host.Toasts.Flush();
+
+        Assert.Equal(200, Run("hold", new JsonObject { ["id"] = "a" }, actions: actions).Status);
+        Assert.Equal(200, Run("get_settings", new JsonObject { ["id"] = "b" }, actions: actions).Status); // not a task action
+        Patch("b", new JsonObject { ["state"] = "merged" });
+        Assert.Equal(400, Run("hold", new JsonObject { ["id"] = "b" }, actions: actions).Status); // a refusal does not count
+
+        Assert.Equal([("a", Key)], Cleared);
+    }
+
+    [Fact]
     public void Amend_of_a_remote_user_names_the_author()
     {
         Add("a");

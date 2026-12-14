@@ -179,6 +179,33 @@ public sealed class SessionTabsTests : PanelCase
     }
 
     [Fact]
+    public void Reviewer_session_with_sid_opens_opencode_in_the_folder_of_its_run()
+    {
+        Add("a", new JsonObject { ["state"] = "in_review" });
+        var first = Path.Combine(Root, ".claude", "worktrees", "a");
+        Directory.CreateDirectory(first);
+        Directory.CreateDirectory(Path.Combine(Store.Runs, "a"));
+        File.WriteAllText(Path.Combine(Store.Runs, "a", "reviewer.json"), new JsonObject
+        {
+            ["runs"] = new JsonArray(
+                new JsonObject { ["session"] = "r1", ["dir"] = first },
+                new JsonObject { ["session"] = "r2", ["dir"] = Path.Combine(Root, "gone") }),
+        }.ToJsonString());
+
+        var (status, body) = Run("open_reviewer", new JsonObject { ["id"] = "a", ["sid"] = "r1" });
+        Assert.Equal((200, "opencode -s r1"), (status, Py.AsString(body["command"])));
+        Assert.Equal(first, Launched[^1].Cwd);
+        Assert.Equal(["opencode", "-s", "r1"], Launched[^1].Args.TakeLast(3));
+
+        // the folder of the run is gone: the project root
+        Assert.Equal(200, Run("open_reviewer", new JsonObject { ["id"] = "a", ["sid"] = "r2" }).Status);
+        Assert.Equal((Root, "r2"), (Launched[^1].Cwd, Launched[^1].Args[^1]));
+
+        Assert.Equal(400, Run("open_reviewer", new JsonObject { ["id"] = "a", ["sid"] = "zzz" }).Status);
+        Assert.Equal(2, Launched.Count);
+    }
+
+    [Fact]
     public void Session_of_a_task_with_its_worktree_removed_opens_with_resume()
     {
         Add("a", new JsonObject
