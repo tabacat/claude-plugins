@@ -117,6 +117,91 @@ public static class ProcessRunner
         }
     }
 
+    /// <summary><c>need</c>: the full path of a program on <c>PATH</c>; throws <see cref="AiflowError"/> when there is none.</summary>
+    public static string Need(string name) =>
+        Which(name) ?? throw new AiflowError(Lang.L($"'{name}' не найден в PATH", $"'{name}' not found in PATH"));
+
+    /// <summary>
+    /// <c>shutil.which</c>: the first <c>PATH</c> folder that has the program. On Windows a name without an extension
+    /// of <c>PATHEXT</c> is tried with each of them; elsewhere the file must be executable. A name with a folder is
+    /// checked as it is.
+    /// </summary>
+    public static string? Which(string name)
+    {
+        var candidates = new List<string>();
+        if (OperatingSystem.IsWindows())
+        {
+            var exts = (Environment.GetEnvironmentVariable("PATHEXT") is { Length: > 0 } pathext ? pathext : ".COM;.EXE;.BAT;.CMD")
+                .Split(';', StringSplitOptions.RemoveEmptyEntries);
+            if (exts.Any(e => name.EndsWith(e, StringComparison.OrdinalIgnoreCase)))
+            {
+                candidates.Add(name);
+            }
+            else
+            {
+                candidates.AddRange(exts.Select(e => name + e));
+            }
+        }
+        else
+        {
+            candidates.Add(name);
+        }
+
+        if (Path.GetDirectoryName(name) is { Length: > 0 })
+        {
+            return candidates.FirstOrDefault(IsProgram);
+        }
+
+        var dirs = (Environment.GetEnvironmentVariable("PATH") ?? string.Empty)
+            .Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries);
+        foreach (var dir in dirs)
+        {
+            foreach (var candidate in candidates)
+            {
+                var path = Path.Combine(dir, candidate);
+                if (IsProgram(path))
+                {
+                    return path;
+                }
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// <c>repo_root</c>: the main folder of the git repository of <paramref name="start"/> (default the current folder):
+    /// from a worktree too, it is the folder that holds the common <c>.git</c>. Throws <see cref="AiflowError"/> outside
+    /// a repository.
+    /// </summary>
+    public static string RepoRoot(string? start = null)
+    {
+        var p = Run(["git", "rev-parse", "--path-format=absolute", "--git-common-dir"], start);
+        string common;
+        if (p.ExitCode != 0)
+        {
+            // git before 2.31 has no --path-format
+            p = Run(["git", "rev-parse", "--git-common-dir"], start);
+            if (p.ExitCode != 0)
+            {
+                throw new AiflowError(Lang.L("это не git-репозиторий", "this is not a git repository"));
+            }
+
+            common = PyPath.Resolve(Path.Combine(start ?? Directory.GetCurrentDirectory(), p.Stdout.Trim()));
+        }
+        else
+        {
+            common = PyPath.Pure(p.Stdout.Trim());
+        }
+
+        if (Path.GetFileName(common) == ".git")
+        {
+            return Path.GetDirectoryName(common)!;
+        }
+
+        return PyPath.Pure(Run(["git", "rev-parse", "--show-toplevel"], start).Stdout.Trim());
+    }
+
     /// <summary>
     /// <c>kill_tree</c>: kills the process with its children. A command often runs through a wrapper (a <c>.cmd</c>
     /// file runs <c>cmd.exe</c>, which runs the program): killing only the wrapper leaves the child holding the output
@@ -132,6 +217,22 @@ public static class ProcessRunner
         {
             // already exited, or not ours to kill
         }
+    }
+
+    private static bool IsProgram(string path)
+    {
+        if (!File.Exists(path))
+        {
+            return false;
+        }
+
+        if (OperatingSystem.IsWindows())
+        {
+            return true;
+        }
+
+        const UnixFileMode execute = UnixFileMode.UserExecute | UnixFileMode.GroupExecute | UnixFileMode.OtherExecute;
+        return (File.GetUnixFileMode(path) & execute) != 0;
     }
 
     // text=True of subprocess: universal newlines

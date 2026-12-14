@@ -109,6 +109,27 @@ public static partial class Models
         return size > 0 ? Math.Max(100000, Math.Min(size, 1000000)) : 0;
     }
 
+    /// <summary>
+    /// <c>unknown_model_note</c>: the explanation when the reviewer model is not in the <c>opencode models</c> list;
+    /// most often a typo, so the two nearest names are offered. Empty when the model is known or the list is empty.
+    /// </summary>
+    public static string UnknownModelNote(string? model, IReadOnlyCollection<string>? known)
+    {
+        if (string.IsNullOrEmpty(model) || known is null || known.Count == 0 || known.Contains(model))
+        {
+            return string.Empty;
+        }
+
+        var near = Py.CloseMatches(model, known, n: 2, cutoff: 0.6);
+        return Lang.L(
+            $"модели «{model}» нет в списке opencode models"
+            + (near.Count > 0 ? $" — возможно, вы имели в виду {string.Join(" или ", near)}" : string.Empty)
+            + ". Поправьте модель ревьюера в панели («Настройки») или reviewer_model в .aiflow/config.json",
+            $"model \"{model}\" is not in the opencode models list"
+            + (near.Count > 0 ? $" — did you mean {string.Join(" or ", near)}?" : string.Empty)
+            + " Fix the reviewer model in the panel (Settings) or reviewer_model in .aiflow/config.json");
+    }
+
     /// <summary><c>MODEL_NAME_RE</c>: an alias (fable, opus, sonnet, haiku) or a full id.</summary>
     [GeneratedRegex(@"^[A-Za-z0-9][A-Za-z0-9._\-\[\]]{0,63}$")]
     private static partial Regex ModelName();

@@ -12,6 +12,7 @@ from pathlib import Path
 
 sys.path.insert(0, os.environ["AIFLOW_SCRIPTS"])
 
+import aiflow_events  # noqa: E402
 from aiflow_core import DEFAULT_CONFIG, write_json  # noqa: E402
 from aiflow_store import FileLock, Store, normalize_task, write_report  # noqa: E402
 
@@ -83,6 +84,19 @@ def main(argv: list[str]) -> None:
         # takes the lock and dies without releasing it: the file keeps a dead pid
         FileLock(Path(args[0])).acquire(0)
         os._exit(0)
+    elif cmd == "events-submit":
+        out(aiflow_events.submit(json.loads(args[0]), json.loads(args[1]), Path(args[2])))
+    elif cmd == "events-seen":
+        out(aiflow_events.was_seen(Path(args[0]), args[1]))
+    elif cmd == "events-lock-hold":
+        # holds the lock of events-seen.json as submit takes it, until stdin closes
+        lock = FileLock(Path(args[0]) / "events-seen.lock", stale_minutes=1)
+        if not lock.acquire(10):
+            out("busy")
+            return
+        out("held")
+        sys.stdin.read()
+        lock.release()
     else:
         raise SystemExit(f"unknown command: {cmd}")
 
