@@ -67,6 +67,7 @@ public static class Cli
         ["projects"] = ServiceCommands.Projects,
         ["forget"] = ServiceCommands.Forget,
         ["app"] = ServiceCommands.App,
+        ["url"] = ServiceCommands.Url,
     };
 
     /// <summary>The context of a command class for a rootless run: <see cref="CliContext.RepositoryRoot"/> may be null.</summary>

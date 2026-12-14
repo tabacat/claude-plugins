@@ -548,6 +548,7 @@ public sealed class PanelActionsTests : PanelCase
                 ["worktree"] = $"{Root}/wt",
                 ["log"] = $"{home}/x.log",
                 ["token"] = "t",
+                ["open_url"] = "http://127.0.0.1:8765/#open=a&project=p",
                 ["step_scripts"] = new JsonArray(),
                 ["scripts_pending"] = true,
             }),

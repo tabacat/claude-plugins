@@ -66,10 +66,16 @@ public sealed record ServiceSeams
     /// <summary>The lines of the service log (<c>print(…, flush=True)</c>).</summary>
     public TextWriter Log { get; init; } = Console.Out;
 
-    /// <summary><c>show_toasts</c>: shows desktop notifications. No-op until <c>dotnet-service-links</c>.</summary>
+    /// <summary>
+    /// <c>show_toasts</c>: shows desktop notifications. No-op by default (tests show nothing); the executable composes
+    /// <see cref="Notifier.Show"/>.
+    /// </summary>
     public Action<IReadOnlyList<ToastItem>> ShowToasts { get; init; } = _ => { };
 
-    /// <summary><c>clear_toasts</c>: removes the shown notifications of a tag. No-op until <c>dotnet-service-links</c>.</summary>
+    /// <summary>
+    /// <c>clear_toasts</c>: removes the shown notifications of a tag. No-op by default; the executable composes
+    /// <see cref="Notifier.Clear"/>.
+    /// </summary>
     public Action<(string Tag, string Group)> ClearToasts { get; init; } = _ => { };
 
     /// <summary>
