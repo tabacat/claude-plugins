@@ -114,6 +114,9 @@ public abstract class CliCase : IDisposable
     /// <summary><c>ENQUEUE_WAIT_SECONDS</c> of the runs.</summary>
     protected double EnqueueWait { get; set; } = EnqueueWaitDefault;
 
+    /// <summary>The clock of the runs (<c>CliSeams.Time</c>).</summary>
+    protected TimeProvider SeamsTime { get; set; } = TimeProvider.System;
+
     /// <summary>The waits of the runs (<c>time.sleep</c>): recorded, not slept.</summary>
     protected List<TimeSpan> Sleeps { get; } = [];
 
@@ -154,6 +157,7 @@ public abstract class CliCase : IDisposable
         Claude = _ => Claude,
         Gh = _ => Gh,
         Spawners = Spawners,
+        Time = SeamsTime,
         Sleep = Sleeps.Add,
         EnqueueWait = EnqueueWait,
         Service = new ServiceClient(Panel, () => PanelUrl),

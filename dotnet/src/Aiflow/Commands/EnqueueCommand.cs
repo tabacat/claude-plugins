@@ -234,7 +234,14 @@ public static partial class EnqueueCommand
                     // a finished task with the same id goes to the archive with its reports
                     var arch = Path.Combine(store.Runs, ".archive", $"{tid}-{Time.Now(c.Clock):yyyyMMdd-HHmmss}");
                     Directory.CreateDirectory(Path.GetDirectoryName(arch)!);
-                    Directory.Move(old, arch);
+                    if (Directory.Exists(old))
+                    {
+                        Directory.Move(old, arch);
+                    }
+                    else
+                    {
+                        File.Move(old, arch); // os.replace moves a file too
+                    }
                 }
 
                 store.SaveTask(t);
@@ -542,7 +549,9 @@ public static partial class EnqueueCommand
                 // pass the queue of the project now, not in its turn
                 if (service.PanelAction(baseUrl, "tick", string.Empty, key).Ok)
                 {
-                    started = WaitPlannerSessions(root, ids, limit ?? WaitSeconds, poll, c.Seams.Sleep);
+                    var time = c.Seams.Time;
+                    started = WaitPlannerSessions(root, ids, limit ?? WaitSeconds, poll, c.Seams.Sleep,
+                        () => time.GetTimestamp() / (double)time.TimestampFrequency);
                 }
             }
             catch (Exception e) when (e is not OutOfMemoryException)

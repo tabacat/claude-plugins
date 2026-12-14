@@ -119,6 +119,69 @@ public sealed class EnqueueCommandTests : CliCase
     }
 
     [Fact]
+    public void FinishedTaskWhoseFolderIsAFileGoesToTheArchiveToo()
+    {
+        Add("a", new JsonObject { ["state"] = "merged" });
+        var old = Path.Combine(Store.Runs, "a");
+        Directory.Delete(old, recursive: true);
+        File.WriteAllText(old, "x");
+        Assert.Equal(0, Run("enqueue", WriteTasks(new JsonObject { ["id"] = "a", ["text"] = "again" })).Code);
+        Assert.Equal("new", State("a"));
+        var archived = Assert.Single(Directory.GetFiles(Path.Combine(Store.Runs, ".archive")));
+        Assert.Equal("x", File.ReadAllText(archived));
+    }
+
+    [Fact]
+    public void SplitQueuesTheOtherPartsOfATask()
+    {
+        // Dependencies.test_split_queues_the_other_parts_of_a_task of test_dispatcher.py (the enqueue half; the
+        // build_state and split_note halves are in the View and Queue tests)
+        var parts = WriteTasks(new JsonArray(
+            new JsonObject { ["id"] = "p2", ["text"] = "вторая часть", ["depends_on"] = new JsonArray("big") },
+            new JsonObject { ["id"] = "p3", ["text"] = "третья часть", ["depends_on"] = new JsonArray("p2") }));
+        var missing = Run("enqueue", "--split-of", "big", parts);
+        Assert.Equal(1, missing.Code);
+        Assert.Contains("no task big", missing.Err);
+        Assert.Empty(Store.Tasks());
+        Add("big");
+        Patch("big", new JsonObject { ["ui"] = "docs/design", ["worker_model"] = "opus", ["pr"] = 7 });
+        // the parts need no --separate
+        Assert.Equal(0, Run("enqueue", "--split-of", "big", "--title", "Первая часть", parts).Code);
+        var (p2, p3, big) = (Task("p2"), Task("p3"), Task("big"));
+        Assert.Equal(("big", "docs/design", "opus"), (Py.Str(p2["split_of"]), Py.Str(p2["ui"]), Py.Str(p2["worker_model"])));
+        Assert.Equal(["big"], ((JsonArray)p2["depends_on"]!).Select(Py.Str));
+        Assert.Equal("big", Py.Str(p3["split_of"]));
+        Assert.Equal(["p2"], ((JsonArray)p3["depends_on"]!).Select(Py.Str));
+        Assert.Equal(["p2", "p3"], ((JsonArray)big["split_into"]!).Select(Py.Str));
+        Assert.Equal("Первая часть", Py.Str(big["title"]));
+        var split = (JsonObject)((JsonArray)big["history"]!)[^1]!;
+        Assert.Equal("split", Py.Str(split["event"]));
+        Assert.Equal(["p2", "p3"], ((JsonArray)split["into"]!).Select(Py.Str));
+        Patch("big", new JsonObject { ["state"] = "merged" });
+        var merged = Run("enqueue", "--split-of", "big", WriteTasks(new JsonObject { ["id"] = "p4", ["text"] = "ещё" }));
+        Assert.Equal(1, merged.Code);
+        Assert.Contains("no task big", merged.Err);
+        Assert.Null(Store.Task("p4"));
+    }
+
+    [Fact]
+    public void OnlyOneTaskFixesTheBaseBranch()
+    {
+        // Dependencies.test_only_one_task_fixes_the_base_branch of test_dispatcher.py
+        Assert.Equal(0, Run("enqueue", "--separate", WriteTasks(new JsonArray(
+            new JsonObject { ["id"] = "fix-ci", ["text"] = "почини CI на master", ["base_fix"] = true },
+            new JsonObject { ["id"] = "talk", ["text"] = "обсудим", ["kind"] = "discuss", ["base_fix"] = true },
+            new JsonObject { ["id"] = "plain", ["text"] = "обычная", ["base_fix"] = "yes" }))).Code);
+        Assert.True(Py.Truthy(Task("fix-ci")["base_fix"]));
+        Assert.False(Task("talk").ContainsKey("base_fix")); // a discussion fixes nothing
+        Assert.False(Task("plain").ContainsKey("base_fix"));
+        var second = Run("enqueue", WriteTasks(new JsonObject { ["id"] = "fix-ci-2", ["text"] = "поправь CI", ["base_fix"] = true }));
+        Assert.Equal(1, second.Code);
+        Assert.Contains("fix-ci already fixes the red base branch", second.Err);
+        Assert.Null(Store.Task("fix-ci-2"));
+    }
+
+    [Fact]
     public void UsersMessageIsAttachedWhenTheCoordinatorRetoldIt()
     {
         // UserMessageGoesWhole.test_the_users_message_is_attached_when_the_coordinator_retold_it of test_dispatcher.py

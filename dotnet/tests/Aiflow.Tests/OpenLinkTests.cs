@@ -56,6 +56,18 @@ public sealed class OpenLinkTests : CliCase
     }
 
     [Fact]
+    public void WaitOfTheCommandRunsOnTheClockOfTheSeams()
+    {
+        // the full minute of ENQUEUE_WAIT_SECONDS passes on a clock that steps one second per reading: the command
+        // gives up without waiting a real minute
+        EnqueueWait = 60;
+        SeamsTime = new SteppingClock();
+        var output = Enqueue(["a"]);
+        Assert.Contains("(сессия запустится позже)", output);
+        Assert.InRange(Sleeps.Count, 1, 60);
+    }
+
+    [Fact]
     public void BlockedTaskIsNotWaitedFor()
     {
         Add("base");
@@ -139,6 +151,16 @@ public sealed class OpenLinkTests : CliCase
         var (code, stdout, stderr) = Run(["enqueue", WriteTasks(items), "--separate", .. more]);
         Assert.True(code == 0, stderr);
         return stdout;
+    }
+
+    // a monotonic clock that moves one second on each reading
+    private sealed class SteppingClock : TimeProvider
+    {
+        private long _seconds;
+
+        public override long TimestampFrequency => 1;
+
+        public override long GetTimestamp() => _seconds++;
     }
 
     private void StartSession(string tid)
