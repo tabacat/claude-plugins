@@ -66,3 +66,20 @@ Rules:
 - **Fix.** The hub is in this repository and builds the panel from `plugins/aiflow/` (`hub-move`); one web server serves
   both modes (plan, section 6).
 - **C#:** fixed by the design.
+
+## 6. A PR with more than 300 files could not be reviewed
+
+- **What happened.** A PR added the expected outputs of the parity tests: 487 files. GitHub gives no diff of such a PR
+  (`gh pr diff`: HTTP 406, "the diff exceeded the maximum number of files (300)"). The review round takes the diff
+  and the list of files from `gh pr diff`, so it ended with "tool failure" twice and called a human. The reviewer could
+  not read the diff either: its brief told it to call `gh pr diff`.
+- **Fix.** When GitHub refuses the diff for its size, the round takes it from the working copy
+  (`git diff origin/<base>...<head>`, the same as the PR shows), and the brief tells the reviewer to read the diff from
+  git and not to read generated files line by line. Another failure of `gh pr diff` is still an error.
+- **Python:** `review.pr_diff`, `build_brief(local_diff=True)`; tests
+  `test_review.ReviewMain.test_diff_of_a_pr_with_too_many_files_comes_from_git`,
+  `test_reviewer_of_a_pr_with_too_many_files_reads_the_diff_from_git`.
+- **C#:** `Review/MergeHelpers.PrDiff`, `ReviewTexts.BuildBrief(localDiff: true)`; tests
+  `CiChecksTests.DiffOfAPrWithTooManyFilesComesFromGit`, `ReviewerOfAPrWithTooManyFilesReadsTheDiffFromGit`. Ported.
+- **Lesson.** A limit of an outside service is an input of the code, not a "tool failure": the queue has the same data
+  locally.

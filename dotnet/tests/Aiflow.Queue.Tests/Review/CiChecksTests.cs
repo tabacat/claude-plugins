@@ -146,6 +146,44 @@ public sealed class CiChecksTests
     }
 
     [Fact]
+    public void DiffOfAPrWithTooManyFilesComesFromGit()
+    {
+        // GitHub gives no diff of a PR with more than 300 files: such a PR ended in "tool failure" and waited for a human
+        const string big = "gh pr diff: could not find pull request diff: HTTP 406: Sorry, the diff exceeded the maximum "
+            + "number of files (300).";
+        FakeRunner Refusing(string error) => new("/tmp", cmd => cmd[0] == "gh"
+            ? throw new ReviewError(error)
+            : Out(cmd.Contains("--name-only") ? "a.py\nb.py\n" : Diff));
+
+        var runner = Refusing(big);
+        var (diff, files, local) = MergeHelpers.PrDiff(runner, 7, "main", "sha1");
+        Assert.Equal((Diff, true), (diff, local));
+        Assert.Equal(["a.py", "b.py"], files);
+        string[][] expected =
+        [
+            ["fetch", "-q", "origin", "main", "refs/pull/7/head"],
+            ["diff", "origin/main...sha1"],
+            ["diff", "--name-only", "origin/main...sha1"],
+        ];
+        Assert.Equal(expected, runner.Calls.Where(c => c[0] != "gh").Select(c => c.Skip(1).ToArray()));
+        // another failure of gh is no reason to take the diff from git silently
+        Assert.Throws<ReviewError>(() => MergeHelpers.PrDiff(Refusing("gh pr diff: HTTP 502"), 7, "main", "sha1"));
+
+        var plain = new FakeRunner("/tmp", cmd => Out(cmd.Contains("--name-only") ? "src/a.py\n" : Diff));
+        Assert.Equal((Diff, false), (MergeHelpers.PrDiff(plain, 1, "main", "sha1").Diff, MergeHelpers.PrDiff(plain, 1, "main", "sha1").Local));
+    }
+
+    [Fact]
+    public void ReviewerOfAPrWithTooManyFilesReadsTheDiffFromGit()
+    {
+        var pr = new JsonObject { ["title"] = "t" };
+        var text = ReviewTexts.BuildBrief(7, pr, "main", string.Empty, true, localDiff: true);
+        Assert.Contains("do not call `gh pr diff`", text, StringComparison.Ordinal);
+        Assert.Contains("git diff --name-only origin/main...HEAD", text, StringComparison.Ordinal);
+        Assert.Contains("gh pr diff 7", ReviewTexts.BuildBrief(7, pr, "main", string.Empty, true), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void DiffLines()
     {
         var lines = MergeHelpers.DiffLines(Diff);
