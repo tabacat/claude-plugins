@@ -42,6 +42,9 @@ public sealed record CliSeams
     /// <summary><c>ENQUEUE_WAIT_SECONDS</c>: how long <c>aiflow enqueue</c> waits for the planner sessions.</summary>
     public double EnqueueWait { get; init; } = Commands.EnqueueCommand.WaitSeconds;
 
+    /// <summary>How long a command waits for a running queue pass (<c>run_tick_now(wait=60)</c>) before <see cref="TickBusy"/>.</summary>
+    public double TickWait { get; init; } = 60;
+
     /// <summary>The aiflow service on this machine: the panel address and its actions.</summary>
     public ServiceClient Service { get; init; } = new();
 
