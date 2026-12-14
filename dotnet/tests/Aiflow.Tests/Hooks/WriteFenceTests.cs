@@ -1,0 +1,191 @@
+using System.Text.Json.Nodes;
+using Aiflow.Core;
+using Aiflow.Hooks;
+
+namespace Aiflow.Tests.Hooks;
+
+/// <summary>The write fence: a task session writes only inside its worktree and the temp folders (<c>test_write_fence.py</c>).</summary>
+public sealed class WriteFenceTests : HookCase
+{
+    private readonly string _root;
+    private readonly string _outside;
+
+    public WriteFenceTests()
+    {
+        _root = Path.GetFullPath(Path.Combine(Tmp, "aiflow-fence", "repo", ".claude", "worktrees", "a"));
+        _outside = Path.GetFullPath(Path.Combine(_root, "..", "..", "..", "..", "elsewhere.txt"));
+    }
+
+    private string Wt => Path.Combine(Root, ".claude", "worktrees", "a");
+
+    [Fact]
+    public void ClimbingOutOfTheWorktreeWithDotsIsRefused()
+    {
+        // so it was: Write with <worktree>\..\..\…\tmp\placeholder created C:\tmp\placeholder
+        var climb = Path.Combine([_root, .. Enumerable.Repeat("..", 12), "tmp", "placeholder"]);
+        Assert.NotNull(Write(climb));
+        Assert.NotNull(Write(_outside, "Edit"));
+        Assert.NotNull(Write(_outside, "NotebookEdit"));
+    }
+
+    [Fact]
+    public void TheWorktreeAndTempFoldersAreFine()
+    {
+        Assert.Null(Write(Path.Combine(_root, "src", "a.cs")));
+        Assert.Null(Write("src/a.cs"));
+        Assert.Null(Write(Path.Combine(Elsewhere, "pr-body.md")));
+        Assert.Null(Write(Path.Combine(Env.ClaudeDir, "jobs", "fb0b3669", "tmp", "pr-body.md")));
+        Assert.Null(Write(Path.Combine(Env.ClaudeDir, "plans", "p.md")));
+        Assert.NotNull(Write(Path.Combine(Env.ClaudeDir, "settings.json"))); // the Claude folder itself is not
+    }
+
+    [Fact]
+    public void WithoutClaudeConfigDirTheClaudeFolderOfTheHomeCounts()
+    {
+        var old = Environment.GetEnvironmentVariable("CLAUDE_CONFIG_DIR");
+        Environment.SetEnvironmentVariable("CLAUDE_CONFIG_DIR", null);
+        try
+        {
+            Assert.Null(Write(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".claude", "jobs", "fb0b3669", "tmp", "pr-body.md")));
+            Assert.NotNull(Write(Path.Combine(Env.ClaudeDir, "jobs", "x.md")));
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("CLAUDE_CONFIG_DIR", old);
+        }
+    }
+
+    [Fact]
+    public void ASiblingFolderWithTheSamePrefixIsOutside() =>
+        Assert.NotNull(Write(Path.Combine(_root + "-other", "x.txt")));
+
+    [Fact]
+    public void BashWritesOutsideAreRefused()
+    {
+        var output = _outside.Replace('\\', '/');
+        var dir = Path.GetDirectoryName(_outside)!.Replace('\\', '/');
+        foreach (var cmd in new[]
+        {
+            $"echo x > {output}", $"echo x >>{output}", $"rm -f {output}", $"cp a.txt {output}", $"mkdir -p {output}",
+            $"cat a | tee {output}", $"sed -i 's/a/b/' {output}", $"cd {dir} && touch x", "touch ../../../../../../../../x",
+            $"dd if=a of={output}", $"timeout 5m cp a {output}", $"X=1 rm {output}", $"chmod 755 {output}",
+        })
+        {
+            Assert.True(Bash(cmd) is not null, cmd);
+        }
+    }
+
+    [Fact]
+    public void BashInsideTempAndReadsAreFine()
+    {
+        var output = _outside.Replace('\\', '/');
+        var commands = new List<string>
+        {
+            "echo x > build.log 2>&1", "dotnet build > \"$CLAUDE_JOB_DIR/tmp/build.log\" 2>&1", "echo x > /dev/null",
+            "rm -rf bin obj", $"cat {output}", $"grep -n foo {output}", "git commit -m 'a > b'",
+            "cat <<'EOF' > notes.md\nrm /etc/x\nEOF", "cp $SRC $DST", "chmod +x scripts/run.sh", "ls 2>&1 | head",
+            "rm 'unclosed", $"echo x > {Elsewhere.Replace('\\', '/')}/a.txt", "echo x > ${TEMP}/a.txt",
+        };
+        if (OperatingSystem.IsWindows())
+        {
+            commands.Add("echo x > /tmp/a.txt"); // /tmp of Git Bash is the temp folder; elsewhere a real path
+        }
+
+        foreach (var cmd in commands)
+        {
+            Assert.True(Bash(cmd) is null, cmd);
+        }
+    }
+
+    [Fact]
+    public void ReasonNamesThePathAndTheWorktree()
+    {
+        var why = WriteFence.Reason(_outside, _root);
+        Assert.Contains($"`{_outside}` is outside it", why);
+        Assert.Contains($"Write inside {_root}.", why);
+        Assert.Contains("$CLAUDE_JOB_DIR/tmp", why);
+    }
+
+    [Fact]
+    public void TaskSessionAndItsSubagentsCannotWriteOutside()
+    {
+        GuardOfTheWorktree();
+        foreach (var agent in new[] { false, true })
+        {
+            var payload = Payload("Write", new JsonObject { ["file_path"] = Path.Combine(Root, "README.md"), ["content"] = "x" });
+            if (agent)
+            {
+                payload["agent_id"] = "sub1";
+            }
+
+            var output = Specific(Hook("search-guard", payload));
+            Assert.Equal("PreToolUse", Py.Str(output["hookEventName"]));
+            Assert.Equal("deny", Py.Str(output["permissionDecision"]));
+            Assert.Contains("README.md", Py.Str(output["permissionDecisionReason"]));
+        }
+
+        Assert.Null(Hook("search-guard", Payload("Write", new JsonObject { ["file_path"] = Path.Combine(Wt, "README.md"), ["content"] = "x" })));
+        Assert.NotNull(Hook("search-guard", Payload("Bash", new JsonObject { ["command"] = $"rm {Path.Combine(Root, "README.md").Replace('\\', '/')}" })));
+        Assert.Null(Hook("search-guard", Payload("Bash", new JsonObject { ["command"] = "rm README.md" }))); // cwd is the worktree
+    }
+
+    [Fact]
+    public void OtherSessionsAreNotFenced()
+    {
+        GuardOfTheWorktree();
+        var payload = Payload("Write", new JsonObject { ["file_path"] = Path.Combine(Root, "README.md") });
+        payload["session_id"] = "ffffffff-0000-4000-8000-000000000000";
+        Assert.Null(Hook("search-guard", payload));
+    }
+
+    [Fact]
+    public void AfterTheCallTheFenceIsSilent()
+    {
+        GuardOfTheWorktree();
+        var payload = Payload("Write", new JsonObject { ["file_path"] = Path.Combine(Root, "README.md") });
+        payload["hook_event_name"] = "PostToolUse";
+        Assert.Null(Hook("search-guard", payload));
+    }
+
+    [Fact]
+    public void EveryTaskSessionIsListedWithItsWorktreeEvenWithTheSearchGuardOff()
+    {
+        SetConfig(new JsonObject { ["search_guard"] = "off" });
+        const string sid = "1a24845c-704c-4d4d-b326-19b4e636e3d2";
+        Add("a", new JsonObject
+        {
+            ["state"] = "in_progress",
+            ["sessions"] = new JsonObject
+            {
+                ["worker"] = new JsonArray(new JsonObject { ["id"] = "s1", ["session_id"] = sid, ["cwd"] = Wt }),
+            },
+        });
+        Tick();
+        var info = (JsonObject)PyJson.Read(Path.Combine(Home, "guard", $"{sid}.json"))!;
+        Assert.Equal((Wt, "off"), (Py.Str(info["root"]), Py.Str(info["mode"])));
+    }
+
+    private string? Write(string path, string tool = "Write") =>
+        WriteFence.Offending(tool, new JsonObject { [WriteFence.WriteTools[tool]] = path }, _root, _root);
+
+    private string? Bash(string command) => WriteFence.Offending("Bash", new JsonObject { ["command"] = command }, _root, _root);
+
+    private void GuardOfTheWorktree() => Guard(new JsonObject
+    {
+        ["project"] = Root,
+        ["task"] = "a",
+        ["role"] = "worker",
+        ["mode"] = "off",
+        ["explorer"] = "project",
+        ["root"] = Wt,
+    });
+
+    private JsonObject Payload(string tool, JsonObject input) => new()
+    {
+        ["session_id"] = SessionId,
+        ["hook_event_name"] = "PreToolUse",
+        ["tool_name"] = tool,
+        ["tool_input"] = input,
+        ["cwd"] = Wt,
+    };
+}
