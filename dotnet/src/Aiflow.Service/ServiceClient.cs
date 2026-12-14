@@ -66,7 +66,57 @@ public sealed class ServiceClient
             : [.. es, new JsonObject { ["root"] = Norm(root), ["added_at"] = Time.Iso(_clock) }]);
     }
 
-    /// <summary><c>global_config</c>: <c>{"ui_port": 8765}</c> updated with <c>config.json</c> of the home.</summary>
+    /// <summary><c>forget</c>: removes the project from the registry; true when it was there.</summary>
+    public bool Forget(string root)
+    {
+        var key = PanelLinks.ProjectKey(root);
+        return EditRegistry(es => es.Any(e => PanelLinks.ProjectKey(Py.Str(e["root"])) == key)
+            ? [.. es.Where(e => PanelLinks.ProjectKey(Py.Str(e["root"])) != key)]
+            : null);
+    }
+
+    /// <summary>
+    /// <c>newest_install</c>: the newest installed plugin version and its <c>bin/aiflow</c> wrapper (<c>aiflow.cmd</c>
+    /// on Windows). Installs lie side by side, <c>…/aiflow/&lt;version&gt;/</c>; the order is
+    /// <see cref="BuildInfo.InstallRank"/>, of this install too. <paramref name="pluginRoot"/>: this install (default: of this executable);
+    /// without one the rank is <see cref="BuildInfo.Version"/> and the script this executable.
+    /// </summary>
+    public static (string Rank, string Script) NewestInstall(string? pluginRoot = null)
+    {
+        var root = pluginRoot ?? BuildInfo.FindPluginRoot(
+            Environment.GetEnvironmentVariable(BuildInfo.PluginRootVariable), AppContext.BaseDirectory);
+        var wrapper = OperatingSystem.IsWindows() ? "aiflow.cmd" : "aiflow";
+        if (string.IsNullOrEmpty(root))
+        {
+            return (BuildInfo.Version, Environment.ProcessPath ?? "aiflow");
+        }
+
+        var best = (Rank: BuildInfo.InstallRank(root), Script: Path.Combine(root, "bin", wrapper));
+        var parent = Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(Path.GetFullPath(root)));
+        if (parent is null || !Directory.Exists(parent))
+        {
+            return best;
+        }
+
+        foreach (var dir in Directory.EnumerateDirectories(parent).Order(StringComparer.Ordinal))
+        {
+            var script = Path.Combine(dir, "bin", wrapper);
+            if (!File.Exists(script))
+            {
+                continue;
+            }
+
+            var rank = BuildInfo.InstallRank(dir);
+            if (ServiceState.CompareVersions(rank, best.Rank) > 0)
+            {
+                best = (rank, script);
+            }
+        }
+
+        return best;
+    }
+
+    /// <summary><c>global_config</c>:<c>{"ui_port": 8765}</c> updated with <c>config.json</c> of the home.</summary>
     public static JsonObject GlobalConfig()
     {
         var cfg = new JsonObject { ["ui_port"] = DefaultPort };

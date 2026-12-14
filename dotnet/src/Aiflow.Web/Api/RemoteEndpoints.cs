@@ -45,7 +45,7 @@ public static class RemoteEndpoints
         {
             ["version"] = mode.StateVersion,
             ["lang"] = mode.StateLang(context.RequestServices),
-            ["service"] = true,
+            ["service"] = mode.StateService,
             ["now"] = mode.StateNow(time.GetUtcNow()),
             ["projects"] = projects,
         });

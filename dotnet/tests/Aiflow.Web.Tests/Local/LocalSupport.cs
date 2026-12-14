@@ -102,12 +102,12 @@ public sealed class LocalHost : IAsyncDisposable
     public HttpClient Client { get; }
 
     /// <summary>Starts the server with the services of <paramref name="services"/> (the source and the target).</summary>
-    public static async Task<LocalHost> StartAsync(Action<IServiceCollection> services)
+    public static async Task<LocalHost> StartAsync(Action<IServiceCollection> services, bool service = true)
     {
         var builder = WebHost.CreateBuilder([]);
         builder.Logging.ClearProviders();
         services(builder.Services);
-        var app = WebHost.Build(builder, AuthMode.Local(Token, 0));
+        var app = WebHost.Build(builder, AuthMode.Local(Token, 0, service));
         await app.StartAsync();
         var addresses = app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!
             .Addresses.ToList();

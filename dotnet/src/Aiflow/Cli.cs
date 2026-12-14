@@ -35,6 +35,19 @@ public static class Cli
         ["setup-worktree"] = c => WorktreeCommands.SetupWorktree(c.Args.Str("id")!, c.Args.Str("dir")!, c.Root, c.Stdout),
         ["after-merge"] = c => WorktreeCommands.AfterMerge(c.Args.Str("id")!, (int)(c.Args.Int("from_index") ?? 0), c.Root, c.Stdout),
         ["drop-worktree"] = c => WorktreeCommands.DropWorktree(c.Args.Str("id")!, c.Args.Str("dir")!, c.Root, c.Stdout),
+        ["run"] = ServiceCommands.Run,
+        ["ui"] = ServiceCommands.Ui,
+        ["stop"] = ServiceCommands.Stop,
+    };
+
+    // the rootless commands ported so far: the root is null outside a repository (the context then has an empty Root)
+    private static readonly Dictionary<string, Func<CliContext, string?, int>> RootlessHandlers = new(StringComparer.Ordinal)
+    {
+        ["service"] = ServiceCommands.Service,
+        ["up"] = ServiceCommands.Up,
+        ["down"] = ServiceCommands.Down,
+        ["projects"] = ServiceCommands.Projects,
+        ["forget"] = ServiceCommands.Forget,
     };
 
     /// <summary>
@@ -98,7 +111,11 @@ public static class Cli
 
             if (Rootless.Contains(cmd))
             {
-                return NotPorted($"aiflow {cmd}", stderr);
+                // up --autostart / down --no-autostart change the start at sign-in: a later part of the port
+                var autostart = (cmd == "up" && parsed["autostart"] is not null) || (cmd == "down" && parsed.Flag("no_autostart"));
+                return !autostart && RootlessHandlers.TryGetValue(cmd, out var rootless)
+                    ? rootless(new CliContext(parsed, root ?? string.Empty, stdin, stdout, stderr, seams), root)
+                    : NotPorted(autostart ? $"aiflow {cmd} --{(cmd == "up" ? "[no-]" : "no-")}autostart" : $"aiflow {cmd}", stderr);
             }
 
             if (root is null)

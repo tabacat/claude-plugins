@@ -161,7 +161,12 @@ public abstract class CliCase : IDisposable
             return 0;
         },
         TerminalColumns = () => null,
+        ServiceSeams = ServiceSeams,
+        AutostartEnabled = () => false,
     };
+
+    /// <summary>The seams of the service commands; null: the real ones.</summary>
+    protected Func<Commands.CliContext, ServiceSeams>? ServiceSeams { get; set; }
 
     /// <summary>One <c>aiflow</c> command line: the exit code, stdout and stderr.</summary>
     protected (int Code, string Out, string Err) Run(params string[] args) => RunWithInput(string.Empty, args);

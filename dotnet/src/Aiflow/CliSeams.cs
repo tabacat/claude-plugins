@@ -51,6 +51,13 @@ public sealed record CliSeams
     /// <summary>Starts the hub with the host arguments (<c>up --hub</c>); returns the exit code.</summary>
     public Func<string[], int> RunHub { get; init; } = _ => throw new InvalidOperationException("the hub is not available");
 
+    /// <summary>The seams of the service of <c>run</c>, <c>up</c>, <c>down</c>, <c>ui</c>, <c>stop</c>; null: the real
+    /// ones with the queue pass of <c>tick</c> and <see cref="Claude"/>, <see cref="Gh"/>, <see cref="Time"/>.</summary>
+    public Func<Commands.CliContext, ServiceSeams>? ServiceSeams { get; init; }
+
+    /// <summary><c>autostart_enabled</c> of <c>aiflow projects</c>; null: the real setting of this machine.</summary>
+    public Func<bool>? AutostartEnabled { get; init; }
+
     /// <summary>The width of the terminal of stdout; null when stdout is not a terminal.</summary>
     public Func<int?> TerminalColumns { get; init; } = ConsoleColumns;
 

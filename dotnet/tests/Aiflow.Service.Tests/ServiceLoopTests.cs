@@ -1,0 +1,393 @@
+using System.Net;
+using System.Text;
+using System.Text.Json.Nodes;
+using Aiflow.Core;
+using Aiflow.Server;
+using Aiflow.Server.Modes;
+using Aiflow.Testing;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting.Server;
+using Microsoft.AspNetCore.Hosting.Server.Features;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace Aiflow.Service.Tests;
+
+public sealed class ServiceRoundTests : ServiceCase
+{
+    [Fact]
+    public void Hurried_project_is_passed_between_the_others_and_not_again()
+    {
+        var host = new ServiceHost(Seams);
+        var order = new List<(string Root, bool Forced)>();
+        host.Hurry("/r/c");
+
+        var done = host.TickRound(["/r/a", "/r/b", "/r/c"], forced: false, (root, forced) =>
+        {
+            order.Add((root, forced));
+            if (root == "/r/a")
+            {
+                host.Hurry("/r/b");
+            }
+        });
+
+        Assert.Equal([("/r/c", true), ("/r/a", false), ("/r/b", true)], order);
+        Assert.Equal(3, done.Count);
+    }
+
+    [Fact]
+    public void Hurry_of_a_project_outside_the_round_is_dropped()
+    {
+        var host = new ServiceHost(Seams);
+        host.Hurry("/r/gone");
+        var order = new List<string>();
+
+        host.TickRound(["/r/a"], forced: true, (root, _) => order.Add(root));
+
+        Assert.Equal(["/r/a"], order);
+        Assert.Empty(host.TakeUrgent());
+    }
+
+    [Fact]
+    public void Take_urgent_gives_sorted_keys_once_and_hurry_wakes_the_loop()
+    {
+        var host = new ServiceHost(Seams);
+        host.Hurry("/r/a");
+        host.Hurry("/r/b");
+
+        var keys = host.TakeUrgent();
+
+        Assert.Equal(keys.Order(StringComparer.Ordinal), keys);
+        Assert.Equal(2, keys.Count);
+        Assert.Empty(host.TakeUrgent());
+        Assert.True(host.Wake.IsSet);
+    }
+}
+
+public sealed class TickProjectTests : ServiceCase
+{
+    [Fact]
+    public void Pass_runs_once_per_interval_unless_forced()
+    {
+        var passes = 0;
+        var host = new ServiceHost(Seams with { Tick = _ => { passes++; return []; } });
+
+        Assert.True(host.TickProject(Root, forced: false, many: false));
+        Assert.False(host.TickProject(Root, forced: false, many: false));
+        Assert.True(host.TickProject(Root, forced: true, many: false));
+        Clock.Now += TimeSpan.FromSeconds(46);
+        Assert.True(host.TickProject(Root, forced: false, many: false));
+
+        Assert.Equal(3, passes);
+        host.ReleaseProjects();
+    }
+
+    [Fact]
+    public void Project_without_config_is_not_passed()
+    {
+        File.Delete(Path.Combine(Root, ".aiflow", "config.json"));
+        var host = new ServiceHost(Seams with { Tick = _ => throw new InvalidOperationException("must not run") });
+
+        Assert.False(host.TickProject(Root, forced: true, many: false));
+    }
+
+    [Fact]
+    public void Events_of_a_pass_become_notifications_with_the_project_name_when_there_are_many()
+    {
+        var host = new ServiceHost(Seams with
+        {
+            Tick = _ => [new JsonObject { ["kind"] = "plan_ready", ["task"] = "a", ["text"] = "a: план готов" }],
+        });
+
+        host.TickProject(Root, forced: true, many: true);
+        host.Toasts.Flush();
+
+        var item = Assert.Single(Assert.Single(Shown));
+        Assert.Equal("aiflow · repo", item.Title);
+        Assert.Equal("a: план готов", item.Text);
+        Assert.True(host.Feed.Current > 0);
+        host.ReleaseProjects();
+    }
+
+    [Fact]
+    public void Failed_pass_is_written_logged_once_and_notified_from_the_second_time_once()
+    {
+        var host = new ServiceHost(Seams with { Tick = _ => throw new AiflowError("boom") });
+        var errorFile = Path.Combine(Store.Runs, ServiceHost.TickError);
+
+        host.TickProject(Root, forced: true, many: false);
+        host.Toasts.Flush();
+        Assert.Empty(Shown);
+        var first = (JsonObject)PyJson.Read(errorFile)!;
+        Assert.Equal("сбой прохода очереди: boom", Py.Str(first["text"]));
+        Assert.Equal(1, Py.Int(first["count"]));
+
+        host.TickProject(Root, forced: true, many: false);
+        host.Toasts.Flush();
+        host.TickProject(Root, forced: true, many: false);
+        host.Toasts.Flush();
+
+        var item = Assert.Single(Assert.Single(Shown));
+        Assert.Equal("сбой прохода очереди: boom", item.Text);
+        var third = (JsonObject)PyJson.Read(errorFile)!;
+        Assert.Equal(3, Py.Int(third["count"]));
+        Assert.True(Py.Truthy(third["notified"]));
+        Assert.Equal(Py.Str(first["since"]), Py.Str(third["since"]));
+        Assert.Single(LoggedEvents(), e => Py.Str(e["kind"]) == "error");
+        host.ReleaseProjects();
+    }
+
+    [Fact]
+    public void Unexpected_exception_is_told_with_its_type()
+    {
+        var host = new ServiceHost(Seams with { Tick = _ => throw new InvalidOperationException("bad state") });
+
+        host.TickProject(Root, forced: true, many: false);
+
+        Assert.Equal("сбой прохода очереди: InvalidOperationException: bad state",
+            Py.Str(host.Errors.Values.Single()["text"]));
+        host.ReleaseProjects();
+    }
+
+    [Fact]
+    public void Failure_after_a_sleep_is_not_notified()
+    {
+        var host = new ServiceHost(Seams with { Tick = _ => throw new AiflowError("offline") });
+        host.Toasts.Loop();
+        Clock.Now += TimeSpan.FromSeconds(ToastQueue.WakeGap + 1);
+        host.Toasts.Loop();
+
+        host.TickProject(Root, forced: true, many: false);
+        host.TickProject(Root, forced: true, many: false);
+
+        Assert.Empty(host.Toasts.Items);
+        Assert.False(Py.Truthy(host.Errors.Values.Single()["notified"]));
+        host.ReleaseProjects();
+    }
+
+    [Fact]
+    public void Successful_pass_removes_the_failure()
+    {
+        var fail = true;
+        var host = new ServiceHost(Seams with { Tick = _ => fail ? throw new AiflowError("boom") : [] });
+        host.TickProject(Root, forced: true, many: false);
+        fail = false;
+
+        host.TickProject(Root, forced: true, many: false);
+
+        Assert.False(File.Exists(Path.Combine(Store.Runs, ServiceHost.TickError)));
+        Assert.Empty(host.Errors);
+        host.ReleaseProjects();
+    }
+
+    [Fact]
+    public void Task_crash_keeps_the_events_of_the_other_tasks()
+    {
+        var events = new List<JsonObject> { new() { ["kind"] = "plan_ready", ["task"] = "b", ["text"] = "b: план готов" } };
+        var host = new ServiceHost(Seams with { Tick = _ => throw new TaskErrors("задача a: сбой", events) });
+
+        host.TickProject(Root, forced: true, many: false);
+        host.Toasts.Flush();
+
+        Assert.Equal("задача a: сбой", Py.Str(host.Errors.Values.Single()["text"]));
+        Assert.Equal(["b: план готов"], Assert.Single(Shown).Select(i => i.Text));
+    }
+
+    [Fact]
+    public void Busy_pass_is_not_counted_as_a_pass()
+    {
+        var host = new ServiceHost(Seams with { Tick = _ => throw new TickBusy("busy") });
+
+        Assert.False(host.TickProject(Root, forced: true, many: false));
+        Assert.Empty(host.Errors);
+        host.ReleaseProjects();
+    }
+
+    [Fact]
+    public void Project_held_by_another_monitor_is_left_alone_and_told_once()
+    {
+        // a live process that is not this one stands for the monitor of an old session
+        var other = System.Diagnostics.Process.GetProcesses().Select(p => (long)p.Id)
+            .First(id => id > 4 && id != Environment.ProcessId && ProcessInfo.PidAlive(id));
+        PyJson.Write(Path.Combine(Store.Runs, "monitor.lock"), new JsonObject { ["pid"] = other, ["at"] = Time.Iso() });
+        var host = new ServiceHost(Seams with { Tick = _ => throw new InvalidOperationException("must not run") });
+
+        Assert.False(host.TickProject(Root, forced: true, many: false));
+        Assert.False(host.TickProject(Root, forced: true, many: false));
+
+        var told = Assert.Single(LoggedEvents(), e => Py.Str(e["kind"]) == "error");
+        Assert.Contains($"pid {other}", Py.Str(told["text"]), StringComparison.Ordinal);
+    }
+}
+
+public sealed class ServiceMigrationTests : ServiceCase
+{
+    [Fact]
+    public void New_settings_are_added_and_told_in_the_project_log()
+    {
+        var host = new ServiceHost(Seams);
+
+        host.MigrateConfig(Root);
+
+        var config = (JsonObject)PyJson.Read(Path.Combine(Root, ".aiflow", "config.json"))!;
+        Assert.True(config.ContainsKey("tick_seconds"));
+        var told = Assert.Single(LoggedEvents(), e => Py.Str(e["kind"]) == "config");
+        Assert.StartsWith($"aiflow {BuildInfo.Current}: в .aiflow/config.json добавлены настройки ", Py.Str(told["text"]), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Old_setting_is_told_once()
+    {
+        var cfg = (JsonObject)PyJson.Read(Path.Combine(Root, ".aiflow", "config.json"))!;
+        cfg["base_fix"] = "auto";
+        PyJson.Write(Path.Combine(Root, ".aiflow", "config.json"), cfg);
+        var host = new ServiceHost(Seams);
+
+        host.MigrateConfig(Root);
+        host.MigrateConfig(Root);
+
+        var advice = LoggedEvents().Where(e => Py.Str(e["text"]).StartsWith("настройка из прежней версии — ", StringComparison.Ordinal));
+        Assert.Single(advice);
+    }
+
+    [Fact]
+    public void Delivered_annotations_move_into_the_seen_events()
+    {
+        PyJson.Write(Path.Combine(Home, "agentation.json"), new JsonObject { ["seen"] = new JsonObject { ["x1"] = "t1", ["x2"] = "t2" } });
+        PyJson.Write(Path.Combine(Home, "events-seen.json"),
+            new JsonObject { ["seen"] = new JsonObject { ["agentation:x1"] = "kept", ["other:y"] = "t3" } });
+
+        ServiceHost.MigrateSeen();
+
+        var seen = (JsonObject)((JsonObject)PyJson.Read(Path.Combine(Home, "events-seen.json"))!)["seen"]!;
+        Assert.Equal("kept", Py.Str(seen["agentation:x1"]));
+        Assert.Equal("t2", Py.Str(seen["agentation:x2"]));
+        Assert.Equal("t3", Py.Str(seen["other:y"]));
+        Assert.False(File.Exists(Path.Combine(Home, "agentation.json")));
+    }
+
+    [Fact]
+    public void Sources_default_to_agentation_and_follow_the_old_url_setting()
+    {
+        Assert.Equal("agentation", Py.Str(Assert.Single(ServiceHost.SourcesConfig())["type"]));
+
+        PyJson.Write(Path.Combine(Home, "config.json"), new JsonObject { ["agentation_url"] = "" });
+        Assert.Empty(ServiceHost.SourcesConfig());
+
+        PyJson.Write(Path.Combine(Home, "config.json"), new JsonObject { ["agentation_url"] = "http://a" });
+        Assert.Equal("http://a", Py.Str(Assert.Single(ServiceHost.SourcesConfig())["url"]));
+
+        PyJson.Write(Path.Combine(Home, "config.json"),
+            new JsonObject { ["sources"] = new JsonArray(new JsonObject { ["type"] = "x" }, new JsonObject { ["url"] = "no type" }) });
+        Assert.Equal("x", Py.Str(Assert.Single(ServiceHost.SourcesConfig())["type"]));
+    }
+}
+
+public sealed class ServicePanelTests : ServiceCase
+{
+    [Fact]
+    public async Task Tick_from_the_panel_hurries_that_project()
+    {
+        new ServiceClient(clock: Clock).Register(Root);
+        var host = new ServiceHost(Seams);
+        await using var app = PanelHost.Build("tok", 0, service: true, () => [Root], TimeProvider.System, host);
+        await app.StartAsync();
+        var address = app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.First();
+        using var client = new HttpClient { BaseAddress = new Uri(address) };
+        var key = PanelLinks.ProjectKey(Root);
+        using var request = new HttpRequestMessage(HttpMethod.Post, "/api/action")
+        {
+            Content = new StringContent($$"""{"action": "tick", "project": "{{key}}"}""", Encoding.UTF8, "application/json"),
+        };
+        request.Headers.Add(LocalAuth.TokenHeader, "tok");
+
+        using var response = await client.SendAsync(request);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal([key], host.TakeUrgent());
+        await app.StopAsync();
+    }
+
+    [Fact]
+    public void Panel_port_zero_is_off()
+    {
+        PyJson.Write(Path.Combine(Home, "config.json"), new JsonObject { ["ui_port"] = 0 });
+        using var panel = new PanelHost(new ServiceHost(Seams));
+
+        panel.Ensure();
+
+        Assert.False(panel.Running);
+        Assert.Equal(string.Empty, panel.Error);
+    }
+}
+
+public sealed class SessionCacheTests : ServiceCase
+{
+    [Fact]
+    public void Stale_sessions_are_read_again_before_the_answer()
+    {
+        Claude.Sessions["s1"] = new JsonObject { ["state"] = "done" };
+        var cache = new SessionCache(Seams with { Clock = TimeProvider.System });
+        var entry = cache.Of("k", Store);
+        entry.Sessions = new Dictionary<string, JsonObject> { ["s1"] = new() { ["state"] = "working" } };
+        entry.SessionsAt = DateTimeOffset.UtcNow - SessionCache.SessionsTtl - TimeSpan.FromSeconds(1);
+        entry.Loaded = true;
+
+        var (sessions, _, loaded) = cache.Get("k", Store);
+
+        Assert.True(loaded);
+        Assert.Equal("done", Py.Str(sessions!["s1"]!["state"]));
+    }
+
+    [Fact]
+    public void Fresh_sessions_are_answered_without_reading()
+    {
+        var reads = 0;
+        var cache = new SessionCache(Seams with { Clock = TimeProvider.System, Claude = _ => { reads++; return Claude; } });
+        var entry = cache.Of("k", Store);
+        entry.Sessions = new Dictionary<string, JsonObject> { ["s1"] = new() { ["state"] = "working" } };
+        entry.SessionsAt = DateTimeOffset.UtcNow;
+        entry.Loaded = true;
+
+        var (sessions, _, _) = cache.Get("k", Store);
+
+        Assert.Equal("working", Py.Str(sessions!["s1"]!["state"]));
+        Assert.Equal(0, reads);
+    }
+
+    [Fact]
+    public void First_load_does_not_wait()
+    {
+        using var gate = new ManualResetEventSlim(false);
+        var cache = new SessionCache(Seams with
+        {
+            Clock = TimeProvider.System,
+            Claude = _ =>
+            {
+                gate.Wait(TimeSpan.FromSeconds(10));
+                return Claude;
+            },
+        });
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+
+        var (_, _, loaded) = cache.Get("k", Store);
+
+        Assert.False(loaded);
+        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(0.5));
+        gate.Set();
+        Assert.True(cache.Of("k", Store).Done.Wait(TimeSpan.FromSeconds(10)));
+        Assert.True(cache.Of("k", Store).Loaded);
+    }
+
+    [Fact]
+    public void Repository_address_is_kept_between_restarts()
+    {
+        var cache = new SessionCache(Seams with { Clock = TimeProvider.System });
+        cache.Get("k", Store);
+        Assert.True(cache.Of("k", Store).Done.Wait(TimeSpan.FromSeconds(10)));
+        SpinWait.SpinUntil(() => File.Exists(Path.Combine(Home, "repo_urls.json")), TimeSpan.FromSeconds(5));
+
+        var again = new SessionCache(Seams with { Clock = TimeProvider.System, Gh = _ => throw new InvalidOperationException("no gh") });
+
+        Assert.Equal("https://example.test/o/r", again.Of("k", Store).State().RepoUrl);
+    }
+}

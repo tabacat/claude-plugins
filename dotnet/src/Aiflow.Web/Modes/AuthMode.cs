@@ -10,13 +10,20 @@ namespace Aiflow.Server.Modes;
 public abstract class AuthMode
 {
     /// <summary>The local panel: Kestrel on <c>127.0.0.1:<paramref name="port"/></c>, the panel token on POST.</summary>
-    public static AuthMode Local(string token, int port) => new LocalAuth(token, port);
+    /// <paramref name="service"/>: the panel of the service (<c>service</c> of <c>/api/state</c>, <c>/api/notify</c>);
+    /// false: the one-project panel of <c>aiflow ui</c>.
+    public static AuthMode Local(string token, int port, bool service = true) => new LocalAuth(token, port, service);
 
     /// <summary>The hub: reads and checks its settings from the configuration of <paramref name="builder"/>.</summary>
     public static AuthMode Oidc(WebApplicationBuilder builder) => OidcAuth.FromConfiguration(builder);
 
     /// <summary><c>version</c> of <c>/api/state</c>.</summary>
     public abstract string StateVersion { get; }
+
+    /// <summary>
+    /// <c>service</c> of <c>/api/state</c>: the panel runs in the service (all its projects). The hub answers true.
+    /// </summary>
+    public virtual bool StateService => true;
 
     /// <summary><c>lang</c> of <c>/api/state</c>.</summary>
     public abstract string StateLang(IServiceProvider services);
