@@ -1,0 +1,11 @@
+The CI of the base branch main is red after a merge. The aiflow queue is stopped until it is green again. Make it green.
+
+Failed run: 
+Commit: 
+
+What to do:
+1. Read the full log: gh run view <run id> --log-failed
+2. Find the cause in the code of main and correct it. Run the failed tests locally before the push.
+3. If a test fails without a relation to the last changes (it is unstable), make it stable. Do not delete it, do not skip it and do not weaken what it checks.
+4. Change only what the correction needs.
+If the cause is outside the repository (a service that does not respond, a secret, the runner), report blocked and say what is necessary.

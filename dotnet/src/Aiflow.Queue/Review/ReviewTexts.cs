@@ -105,7 +105,7 @@ public static class ReviewTexts
         if (items.Count > 0)
         {
             output = "# User amendments to the task\n\nThey are a part of the task, equal to the plan: changes for them are "
-                + "not work outside the plan. Check that they are done.\n\n" + Amendments.List(items) + "\n";
+                + "not work outside the plan. Check that they are done.\n\n" + Aiflow.Queue.Prompts.Prompts.AmendList(items) + "\n";
         }
 
         if (moved.Count > 0)

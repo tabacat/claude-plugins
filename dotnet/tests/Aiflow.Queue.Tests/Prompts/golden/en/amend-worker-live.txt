@@ -1,0 +1,12 @@
+The user amended task amended:
+
+Amendment 1 (user, 2026-12-13 08:00):
+Добавь тест.
+
+Amendment 3 (alice, 2026-12-13 10:15):
+Уже доставлено
+
+Amendment 4 (bob, 2026-12-13 11:00):
+И документацию
+
+This is a part of the task, equal to the plan. Include the amendment in the implementation. If finished work contradicts it, redo that work. When it is done, reply in the PR with a comment whose first line is <!-- ai-review-reply -->: what you did for the amendment, or why you did not. If you are in the review cycle now: edit, run the checks of the change, push, reply and run aiflow review again. If aiflow review already returned the same amendment as human_input, do not process it a second time. Then continue by your instructions.

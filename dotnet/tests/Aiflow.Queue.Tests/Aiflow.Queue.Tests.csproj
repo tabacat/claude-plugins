@@ -10,6 +10,9 @@
   </ItemGroup>
   <ItemGroup>
     <None Include="Parity/review_parity.py" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="Prompts/prompt_goldens.py" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="Prompts/prompt_cases.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="Prompts/golden/**" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\src\Aiflow.Queue\Aiflow.Queue.csproj" />
