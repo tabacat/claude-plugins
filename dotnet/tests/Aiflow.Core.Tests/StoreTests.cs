@@ -1,0 +1,231 @@
+using System.Text;
+using System.Text.Json.Nodes;
+
+namespace Aiflow.Core.Tests;
+
+/// <summary>Store, FileLock, write_report and normalize_task on a temporary project.</summary>
+public sealed class StoreTests : IDisposable
+{
+    private static readonly DateTimeOffset Noon = new(2026, 12, 13, 12, 0, 0, TimeSpan.Zero);
+
+    private readonly TempProject _p = new();
+
+    public void Dispose() => _p.Dispose();
+
+    [Fact]
+    public void ConfigMergesDictionariesOneLevelAndMigrateAddsMissingKeys()
+    {
+        _p.Store.SetConfig("labels", new JsonObject { ["retry"] = "again" });
+        var cfg = _p.Store.Config();
+        Assert.Equal("again", (string)cfg["labels"]!["retry"]!);
+        Assert.Equal("plan-approved", (string)cfg["labels"]!["approved"]!);
+        Assert.Equal("off", (string)cfg["base_fix"]!);
+
+        var added = _p.Store.MigrateConfig();
+        Assert.Contains("concurrency", added);
+        Assert.Contains("labels.approved", added);
+        Assert.DoesNotContain("base_fix", added);
+        Assert.Empty(_p.Store.MigrateConfig());
+        var file = Assert.IsType<JsonObject>(PyJson.Read(Path.Combine(_p.Root, ".aiflow", "config.json")));
+        Assert.Equal("off", (string)file["base_fix"]!);
+    }
+
+    [Fact]
+    public void SetConfigRefusesAMissingConfig()
+    {
+        File.Delete(Path.Combine(_p.Root, ".aiflow", "config.json"));
+        Assert.False(_p.Store.Initialized);
+        Assert.Throws<AiflowError>(() => _p.Store.SetConfig("concurrency", 3));
+    }
+
+    [Fact]
+    public void QueueOfAnOldVersionIsConverted()
+    {
+        PyJson.Write(Path.Combine(_p.Store.Runs, "queue.json"), new JsonObject
+        {
+            ["paused"] = new JsonObject { ["reason"] = "rate_limit", ["at"] = "2026-12-13T10:00:00+00:00" },
+            ["review_lock"] = "a",
+        });
+        var q = _p.Store.Queue();
+        Assert.Equal("rate_limit", (string)q["paused"]!["reason"]!);
+        Assert.Equal("[\"rate_limit\"]", PyJson.Line(q["paused"]!["reasons"]));
+        Assert.Equal("[\"a\"]", PyJson.Line(q["review_locks"]));
+        Assert.Equal("a", (string)q["review_lock"]!);
+        Assert.Null(q["review_hold"]);
+    }
+
+    [Fact]
+    public void SyncQueuePutsPausesWithoutAnEndFirstAndReviewPausesApart()
+    {
+        var q = new JsonObject
+        {
+            ["pauses"] = new JsonObject
+            {
+                ["rate_limit"] = new JsonObject { ["at"] = "2026-12-13T09:00:00+00:00", ["until"] = "2026-12-13T13:00:00+00:00" },
+                ["manual"] = new JsonObject { ["at"] = "2026-12-13T11:00:00+00:00", ["until"] = null },
+                ["integration_red"] = new JsonObject { ["at"] = "2026-12-13T08:00:00+00:00" },
+            },
+            ["review_locks"] = new JsonArray(),
+        };
+        Store.SyncQueue(q);
+        Assert.Equal("manual", (string)q["paused"]!["reason"]!);
+        Assert.Equal("[\"manual\", \"rate_limit\"]", PyJson.Line(q["paused"]!["reasons"]));
+        Assert.Equal("[\"integration_red\"]", PyJson.Line(q["review_hold"]!["reasons"]));
+        Assert.Null(q["review_lock"]);
+    }
+
+    [Fact]
+    public void TasksAreSortedByCreationThenId()
+    {
+        var clock = new FixedClock(Noon);
+        foreach (var (id, minutes) in new[] { ("b", 0), ("a", 0), ("c", -5) })
+        {
+            clock.Now = Noon.AddMinutes(minutes);
+            _p.Store.SaveTask(TaskIntake.NormalizeTask(new JsonObject { ["id"] = id, ["text"] = "x" }, clock));
+        }
+
+        Directory.CreateDirectory(Path.Combine(_p.Store.Runs, "broken"));
+        File.WriteAllText(Path.Combine(_p.Store.Runs, "broken", "task.json"), "{");
+        Assert.Equal(new[] { "c", "a", "b" }, _p.Store.Tasks().Select(t => (string)t["id"]!));
+        Assert.Null(_p.Store.Task("broken"));
+    }
+
+    [Fact]
+    public void EventsSkipBrokenLinesAndKeepTheLast()
+    {
+        var store = new Store(_p.Root, new FixedClock(Noon));
+        var ev = store.Event("merged", "a", "готово");
+        Assert.Equal("{\"at\": \"2026-12-13T12:00:00+00:00\", \"kind\": \"merged\", \"task\": \"a\", \"text\": \"готово\"}",
+            PyJson.Line(ev));
+        File.AppendAllText(Path.Combine(store.Runs, "events.jsonl"), "not json\n");
+        store.Event("done", null, "2");
+        store.Event("done", null, "3");
+
+        Assert.Equal(new[] { "готово", "2", "3" }, store.Events().Select(e => (string)e!["text"]!));
+        Assert.Equal(new[] { "2", "3" }, store.Events(limit: 2).Select(e => (string)e!["text"]!));
+        Assert.Null(store.Events()[1]!["task"]);
+    }
+
+    [Fact]
+    public void CommandsAreTakenOnceAndCanBeDroppedBefore()
+    {
+        var first = _p.Store.Command(new JsonObject { ["cmd"] = "pause" });
+        var second = _p.Store.Command(new JsonObject { ["cmd"] = "resume", ["note"] = "я" });
+        Assert.Equal(12, first.Length);
+        Assert.Equal(2, _p.Store.PendingCommands().Count);
+
+        var dropped = _p.Store.DropCommand(first);
+        Assert.Equal("pause", (string)dropped!["cmd"]!);
+        Assert.Null(_p.Store.DropCommand(first));
+        Assert.Null(_p.Store.DropCommand(""));
+
+        var taken = _p.Store.TakeCommands();
+        Assert.Equal(second, (string)Assert.Single(taken)!["cid"]!);
+        Assert.Empty(_p.Store.TakeCommands());
+        Assert.Empty(_p.Store.PendingCommands());
+        Assert.False(File.Exists(Path.Combine(_p.Store.Runs, "commands.lock")));
+    }
+
+    [Fact]
+    public void LogAndReportWritePythonsKeysInOrder()
+    {
+        var clock = new FixedClock(Noon);
+        _p.Store.SaveTask(TaskIntake.NormalizeTask(new JsonObject { ["id"] = "a", ["text"] = "x" }, clock));
+        var rep = Reports.WriteReport(_p.Root, "a", "worker", "done", pr: 7, summary: " ok ", model: "Default",
+            effort: "HIGH", clock: clock);
+        Assert.Equal(new[] { "rid", "at", "role", "status", "pr", "summary", "details", "effort" }, rep.Select(p => p.Key));
+        Assert.Equal("ok", (string)rep["summary"]!);
+        Assert.Equal(32, ((string)rep["rid"]!).Length);
+        Assert.Equal(PyJson.Text(rep), PyJson.Text(_p.Store.Report("a")));
+
+        var log = File.ReadAllText(Path.Combine(_p.Store.Runs, "a", "log.jsonl"), Encoding.UTF8);
+        Assert.StartsWith("{\"at\": \"", log, StringComparison.Ordinal);
+        Assert.Contains("\"report\": {\"rid\": ", log, StringComparison.Ordinal);
+        Assert.EndsWith(OperatingSystem.IsWindows() ? "}\r\n" : "}\n", log, StringComparison.Ordinal);
+
+        Assert.Throws<AiflowError>(() => Reports.WriteReport(_p.Root, "missing", "worker", "done"));
+    }
+
+    [Fact]
+    public void NormalizeTaskBuildsPythonsTask()
+    {
+        var t = TaskIntake.NormalizeTask(new JsonObject
+        {
+            ["id"] = " Fix-1 ",
+            ["text"] = " do it ",
+            ["kind"] = "session",
+            ["depends_on"] = "ab",
+            ["worker_effort"] = "High",
+            ["items"] = "3",
+        }, new FixedClock(Noon));
+
+        Assert.Equal(
+            "{\"id\": \"fix-1\", \"title\": \"fix-1\", \"text\": \"do it\", \"complexity\": null, \"kind\": \"session\", "
+            + "\"items\": 3, \"direct\": true, \"interactive\": true, \"depends_on\": [\"a\", \"b\"], \"ui\": null, "
+            + "\"planner_model\": null, \"planner_effort\": null, \"worker_model\": null, \"worker_effort\": \"high\", "
+            + "\"allowed_protected_paths\": [], \"state\": \"new\", \"pr\": null, "
+            + "\"sessions\": {\"planner\": [], \"worker\": []}, \"usage\": {}, "
+            + "\"created_at\": \"2026-12-13T12:00:00+00:00\", \"state_at\": \"2026-12-13T12:00:00+00:00\", "
+            + "\"history\": [{\"at\": \"2026-12-13T12:00:00+00:00\", \"event\": \"created\", \"by\": \"intake\"}]}",
+            PyJson.Line(t));
+
+        var goal = TaskIntake.NormalizeTask(new JsonObject
+        {
+            ["id"] = "g",
+            ["text"] = "x",
+            ["kind"] = "goal",
+            ["goal_rounds"] = 0,
+            ["base_fix"] = true,
+        });
+        Assert.Equal(1, (long)goal["goal_max_rounds"]!);
+        Assert.False(goal.ContainsKey("base_fix"));
+    }
+
+    [Theory]
+    [InlineData("{\"id\": \"-x\", \"text\": \"x\"}")]
+    [InlineData("{\"id\": \"a\", \"text\": \"  \"}")]
+    [InlineData("{\"id\": \"a\", \"text\": \"x\", \"kind\": \"chore\"}")]
+    [InlineData("{\"id\": \"a\", \"text\": \"x\", \"complexity\": \"huge\"}")]
+    [InlineData("{\"id\": \"a\", \"text\": \"x\", \"worker_effort\": \"huge\"}")]
+    [InlineData("{\"id\": \"a\", \"text\": \"x\", \"items\": \"many\"}")]
+    [InlineData("{\"id\": \"a\", \"text\": \"x\", \"kind\": \"goal\", \"goal_rounds\": \"many\"}")]
+    public void NormalizeTaskRefusesBadInput(string raw) =>
+        Assert.Throws<AiflowError>(() => TaskIntake.NormalizeTask((JsonObject)PyJson.Parse(raw)!));
+
+    [Fact]
+    public void FileLockIsTakenOnceAndTakenOverFromADeadOwner()
+    {
+        var path = Path.Combine(_p.Tmp, "locks", "x.lock");
+        var first = new FileLock(path);
+        Assert.True(first.Acquire(extra: new JsonObject { ["role"] = "tick" }));
+        Assert.Equal(Environment.ProcessId, first.Owner());
+        Assert.Equal("tick", (string)first.Data()!["role"]!);
+        Assert.StartsWith("{\"pid\": " + Environment.ProcessId + ", \"at\": \"", File.ReadAllText(path), StringComparison.Ordinal);
+
+        var second = new FileLock(path);
+        Assert.False(second.Acquire());
+        Assert.False(second.Held);
+        second.Release(); // not held: the file stays
+        Assert.True(File.Exists(path));
+
+        first.Release();
+        Assert.False(File.Exists(path));
+        Assert.Equal(0, first.Owner());
+        Assert.Null(first.Data());
+
+        File.WriteAllText(path, "{\"pid\": 0, \"at\": \"2026-12-13T12:00:00+00:00\"}");
+        Assert.True(second.Acquire());
+        second.Release();
+    }
+
+    [Fact]
+    public void AnOldEmptyLockFileIsStale()
+    {
+        var path = Path.Combine(_p.Tmp, "empty.lock");
+        File.WriteAllBytes(path, []);
+        File.SetLastWriteTimeUtc(path, DateTime.UtcNow.AddMinutes(-5));
+        var fileLock = new FileLock(path);
+        Assert.True(fileLock.Acquire());
+        fileLock.Release();
+    }
+}

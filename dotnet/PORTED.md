@@ -7,10 +7,10 @@ What of the Python engine (`plugins/aiflow/scripts/`) is ported to `dotnet/`, by
 
 | Python module | .NET project | Status |
 | --- | --- | --- |
-| `aiflow_core.py` | `Aiflow.Core` | partly: interface language (`lang`, `forget_lang`, `L`, `LDict`, `aiflow_home`) → `Lang`, `LDict`, `AiflowPaths`; `BUILD` → `BuildInfo`. The rest is not ported |
-| `aiflow_task.py` | `Aiflow.Core` | not ported |
-| `aiflow_store.py` | `Aiflow.Core` | not ported |
-| `aiflow_events.py` | `Aiflow.Core` | not ported |
+| `aiflow_core.py` | `Aiflow.Core` | partly. Interface language (`lang`, `forget_lang`, `L`, `LDict`, `aiflow_home`) → `Lang`, `LDict`, `AiflowPaths`; `BUILD` → `BuildInfo`. Time (`now`, `iso`, `parse_iso`, `after`, `age_minutes`) → `Time`. `read_json`, `write_json`, JSON lines → `PyJson`. `pid_alive`, `boot_time`, `process_start`, `owner_alive` → `ProcessInfo`. `run_tree`, `run`, `kill_tree` → `ProcessRunner`. `glob_to_re`, `path_matches` → `Globs`. `AiflowError`, `TickBusy`, `TaskErrors` → `AiflowError.cs`. States, kinds, stations, pauses (`STAGES`, `STATION`, `KINDS`, `TERMINAL`, `PAUSE_*`, `STAGE_LABEL`, `TASK_ID_RE`, `base_fix_mode`, `queue_pauses`, `kept_pauses`, `blocking_pauses`, `kept_pause_text`, `visited_stations`, `step_spans`, `step_finder`, `is_interactive`, `holds_no_slot`, `is_direct`) → `TaskStates`. `DEFAULT_CONFIG`, `NOTIFY_KINDS` and the other notification sets, `notify_level`, `should_notify`, `notify_status` → `Settings`. `EFFORTS`, `MODEL_FIELDS`, `by_complexity`, `check_model_field`, `planner_choice`, `worker_choice`, `context_choice` → `Models`. Plugin paths (inbox, plugin root, scripts, templates, prompt files) → `AiflowPaths`. The other helpers → `dotnet-core-rest`; the `gh` and `opencode` helpers → `dotnet-tools` |
+| `aiflow_task.py` | `Aiflow.Core` | ported: the keys of `class Task`, `HISTORY_KEYS`, `SESSION_KEYS` → `TaskKeys` (a constant and an XML doc per key; the data stays `JsonObject`) |
+| `aiflow_store.py` | `Aiflow.Core` | ported: `Store` → `Store`, `FileLock` → `FileLock`, `write_report` → `Reports.WriteReport`, `normalize_task` → `TaskIntake.NormalizeTask`, `stale_settings` → `Settings.StaleSettings`, `sync_queue`, `state_dir`, `migrate_state_dir` → static members of `Store` |
+| `aiflow_events.py` | `Aiflow.Core` | not ported → `dotnet-core-rest` |
 | `aiflow_tools.py` | `Aiflow.Tools` | not ported |
 | `aiflow_usage.py` | `Aiflow.Tools` | not ported |
 | `aiflow_prompts.py` | `Aiflow.Queue` | not ported |
@@ -39,6 +39,14 @@ What of the Python engine (`plugins/aiflow/scripts/`) is ported to `dotnet/`, by
 | `test_lang.py` | `Aiflow.Core.Tests/LanguageTests`: `test_english_by_default_and_the_setting_switches` → `EnglishByDefaultAndTheSettingSwitches`, `test_env_overrides` → `EnvOverrides`; added: `UnknownOrBrokenSettingIsEnglish`, `ChangedFileIsReadAgainWithoutForget`, `ForgetDropsTheCachedLanguage`, `LDictGivesTheTextOfTheLanguage` | `test_installation_from_before_the_choice_stays_russian`, `test_new_installation_is_english`: they check `settle_lang` of the service start (`aiflow_service.py`), ported with `dotnet-service`. The setting in the ported tests is written to `config.json` directly, not through `set_lang` (service code) |
 | — | `Aiflow.Core.Tests/BuildTests` (manifest version, folder in the plugin cache, `dev`, plugin root lookup) | Python has no test of `BUILD` |
 | — | `Aiflow.Tests/CliTests` (`--version`, `up` with and without `--hub`, other commands, no arguments) | — |
+| `test_dispatcher.py` `StateDir` | `Aiflow.Core.Tests/StateDirTests`: `test_old_folder_works_until_the_project_moves` → `OldFolderWorksUntilTheProjectMoves`, `test_move_waits_for_running_tasks` → `MoveWaitsForRunningTasks` | — |
+| `test_dispatcher.py` `OldSettings` | `Aiflow.Core.Tests/OldSettingsTests`: `test_old_defaults_are_named` → `OldDefaultsAreNamed`, `test_each_advice_is_given_once_and_the_settings_stay` → `EachAdviceIsGivenOnceAndTheSettingsStay` | `test_service_tells_about_them_in_the_panel_once` checks the service start (`aiflow_service.py`) → `dotnet-service` |
+| `test_dispatcher.py` `TaskSchema` | `Aiflow.Core.Tests/TaskSchemaTests`: `test_a_new_task_has_only_described_keys` → `ANewTaskHasOnlyDescribedKeys`; added: `KeysAreThePythonTaskFields` (`TaskKeys.All` equals the fields of `class Task` in `aiflow_task.py`) | `test_every_key_the_code_touches_is_described`, `test_every_described_key_is_in_the_code`: AST tests of the Python source, they stay Python-only |
+| `test_dispatcher.py` `TaskDates` | — | all three tests call `aiflow_view.py` → `dotnet-view` |
+| `test_events.py` | — | `aiflow_events.py` is not ported yet → `dotnet-core-rest` |
+| `test_settings_loading.py` | — | not ported: it checks `ui.html` only |
+| — | `Aiflow.Core.Tests/PyJsonTests`, `TimeAndGlobTests`, `ModelsAndStatesTests`, `StoreTests`, `ProcessRunnerTests` | unit tests of the new types; the expected JSON texts are the output of Python's `json.dumps` |
+| — | `Aiflow.Core.Tests/Compat/EngineCompatTests` with `Compat/engine_driver.py` | both engines on the same files: byte-identical JSON, tasks, queue and config; each reads the other's tasks, events, commands and reports; a lock of one holds the other, a dead owner's lock is taken over. Skipped without Python 3.10+, fails without it when `AIFLOW_REQUIRE_PYTHON=1` (CI) |
 | every other `plugins/aiflow/tests/test_*.py` | — | not ported: their modules are not ported yet |
 
 ## Known divergences
@@ -50,4 +58,22 @@ What of the Python engine (`plugins/aiflow/scripts/`) is ported to `dotnet/`, by
 - `BUILD` when `version` in `plugin.json` is not a string: Python takes `str(value)` of any truthy value, .NET takes the
   JSON text of a number (`1.0` stays `1.0`, `1e2` stays `1e2`, Python gives `100.0`; `0` gives `0`, for Python it is no
   version), `True` for `true` and nothing for an array or an object. Real manifests have a string version.
+- `normalize_task` takes the time once: `created_at`, `state_at` and the `at` of the first history entry are always
+  equal. Python calls `iso()` three times, and a second boundary between the calls gives different values.
+- `parse_iso` reads what the engine writes (a date, a time with `T` or a space, a fraction up to 6 digits, `Z` or an
+  offset `±HH:MM`/`±HHMM`); other forms of `datetime.fromisoformat` (week dates, `24:00`, offsets with seconds) are
+  null.
+- `read_json` of a file with a UTF-8 BOM, or with bytes that are not UTF-8, is null; Python is null for the BOM too, and
+  for invalid UTF-8 raises `UnicodeDecodeError`. `NaN`, `Infinity` and `-Infinity` in a file are not read (null);
+  Python reads them as floats. The engine never writes them.
+- A float is written as Python's `repr` (shortest round trip, exponent below `1e-4` and from `1e16`), an integer with
+  all its digits; `-0` is `0`, `1E+2` is `100.0`, as in Python. Checked against Python output in `PyJsonTests` and
+  `EngineCompatTests`; a value at the edge of `double` precision may differ in the last digit.
+- `FileLock.acquire` on a file that another process is deleting (Windows "delete pending") tries again 20 times and
+  then raises; Python raises `PermissionError` at once. A lock file with an empty body is waited for by the age of the
+  file on the real clock, not by the injected clock.
+- `queue.json` or `config.json` that holds JSON but not an object is read as `{}`; Python fails on it.
+- `str.strip` and .NET `Trim` differ for the characters U+001C..U+001F (Python strips them, .NET does not).
+- `ProcessInfo.ProcessStart` is Windows-only, as in Python; `kill_tree` is `Process.Kill(entireProcessTree: true)`
+  instead of `taskkill /T` and `killpg`.
 - Errors in Python: none found.

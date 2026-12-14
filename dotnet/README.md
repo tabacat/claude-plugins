@@ -17,7 +17,7 @@ and `Aiflow.View`. Each project has its test project `tests/<project>.Tests`.
 
 | Project | Contents | Python modules |
 | --- | --- | --- |
-| `src/Aiflow.Core` | `Lang` (interface language, `L(ru, en)`), `LDict`, `AiflowPaths` (aiflow home), `BuildInfo` (`BUILD`); later paths, states, settings, models, Store, events | `aiflow_core.py`, `aiflow_task.py`, `aiflow_store.py`, `aiflow_events.py` |
+| `src/Aiflow.Core` | `Lang` (interface language, `L(ru, en)`), `LDict`, `AiflowPaths` (aiflow home, plugin paths), `BuildInfo` (`BUILD`); `Time`, `PyJson` (JSON byte for byte as Python writes it), `ProcessInfo`, `ProcessRunner`, `Globs`, `AiflowError`; `TaskStates`, `Settings`, `Models`, `TaskKeys`, `TaskIntake`; `Store`, `FileLock`, `Reports`. Later events and the other helpers | `aiflow_core.py`, `aiflow_task.py`, `aiflow_store.py`, `aiflow_events.py` |
 | `src/Aiflow.Tools` | empty; later Claude, GH, opencode, token usage and price | `aiflow_tools.py`, `aiflow_usage.py` |
 | `src/Aiflow.Queue` | empty; later session prompts, the Dispatcher, the review round | `aiflow_prompts.py`, `aiflow_dispatcher.py`, `review.py` |
 | `src/Aiflow.View` | empty; later the panel state and `aiflow status` | `aiflow_view.py` |
