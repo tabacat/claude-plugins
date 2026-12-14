@@ -217,7 +217,7 @@ public static partial class CiChecks
         var result = new Dictionary<string, string>();
         foreach (var c in failed)
         {
-            var m = RunId().Match(Py.Str(Py.Or(c["link"], JsonValue.Create(string.Empty))));
+            var m = Ci.RunUrlRegex().Match(Py.Str(Py.Or(c["link"], JsonValue.Create(string.Empty))));
             if (!m.Success)
             {
                 return [];
@@ -263,7 +263,7 @@ public static partial class CiChecks
         var seen = new HashSet<string>();
         foreach (var c in failed)
         {
-            var m = RunId().Match(Py.Str(Py.Or(c["link"], JsonValue.Create(string.Empty))));
+            var m = Ci.RunUrlRegex().Match(Py.Str(Py.Or(c["link"], JsonValue.Create(string.Empty))));
             if (!m.Success || !seen.Add(m.Groups[1].Value))
             {
                 continue;
@@ -280,9 +280,6 @@ public static partial class CiChecks
     private static string Tail(string s, int n) => s.Length <= n ? s : s[^n..];
 
     private static string? Bucket(JsonObject c) => Py.AsString(c["bucket"]);
-
-    [GeneratedRegex(@"/actions/runs/([0-9]+)", RegexOptions.CultureInvariant)]
-    private static partial Regex RunId();
 
     [GeneratedRegex(@"^.*\.y.*ml$", RegexOptions.CultureInvariant | RegexOptions.Singleline)]
     private static partial Regex WorkflowName();
