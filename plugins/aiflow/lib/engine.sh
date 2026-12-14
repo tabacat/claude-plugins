@@ -36,7 +36,6 @@ _af_rid() {
         x86_64|amd64) echo linux-x64 ;;
         aarch64|arm64) echo linux-arm64 ;;
       esac ;;
-    Darwin) [ "$(uname -m 2>/dev/null)" = arm64 ] && echo osx-arm64 ;;
     MINGW*|MSYS*|CYGWIN*) echo win-x64 ;;
   esac
 }

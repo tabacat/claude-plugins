@@ -35,13 +35,13 @@ nearest folder above the executable with `.claude-plugin/plugin.json`.
 ### Binaries and start time
 
 `dotnet publish src/Aiflow -c Release -r <rid>` builds a self-contained single-file ReadyToRun `aiflow` for `win-x64`,
-`linux-x64`, `linux-arm64` and `osx-arm64` (the settings apply only with a runtime identifier; the Docker image
-publishes without one and runs on the runtime of its base image). The CI job `publish` builds the four on native
+`linux-x64` and `linux-arm64`; macOS is not built (the settings apply only with a runtime identifier; the Docker image
+publishes without one and runs on the runtime of its base image). The CI job `publish` builds the three on native
 runners, runs each with `--version`, measures the start time and packs each binary alone at the root of its archive
 (`aiflow-win-x64.zip`, `aiflow-<rid>.tar.gz` for the others, with the exec bit), uploaded as the workflow artifact
 `aiflow-<rid>`.
 
-On a push to `master` the job `release` publishes the four archives and `SHA256SUMS` (`sha256sum` format) as the
+On a push to `master` the job `release` publishes the three archives and `SHA256SUMS` (`sha256sum` format) as the
 GitHub prerelease `build-<first 12 hex of the commit>`, never marked latest; the tag is the folder name Claude Code
 gives the plugin install, which is all the wrappers know. `build-*` releases older than 30 days are deleted with
 their tags, except the newest one.
@@ -67,7 +67,6 @@ Start time of `aiflow --version` (median of 20 runs after 2 warm-up runs):
 | Windows x64 (CI `windows-latest`) | 85 ms | 164 ms (Python 3.12) |
 | Linux x64 (CI `ubuntu-latest`) | 37 ms | 125 ms (Python 3.12) |
 | Linux arm64 (CI `ubuntu-24.04-arm`) | 32 ms | 109 ms (Python 3.12) |
-| macOS arm64 (CI `macos-latest`) | 163 ms | 167 ms (Python 3.12) |
 
 The CI numbers come from the job `publish` (its step summary has them for every run); shared runners vary from run
 to run.
