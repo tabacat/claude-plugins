@@ -30,8 +30,11 @@ public static class ServiceCommands
         };
         var places = PlacesOf(c);
         Func<string?> installedApp = () => Tray.InstalledApp(ServiceClient.Home());
+        var notifier = Notifier.Real();
         seams = seams with
         {
+            ShowToasts = notifier.Show,
+            ClearToasts = notifier.Clear,
             StartTray = Tray.Starter(seams.PluginRoot),
             SpawnWmi = () => Autostart.SpawnWmi(places),
             RegisterProtocol = enable => AppProtocol.Register(places, enable),
@@ -243,6 +246,16 @@ public static class ServiceCommands
         }
 
         return 0;
+    }
+
+    /// <summary>
+    /// <c>cmd_url</c>: an <c>aiflow://…</c> address, the click or a button of a system notification (the system starts it,
+    /// not a person). The exit code is the answer of <see cref="AppAddress.Open"/>.
+    /// </summary>
+    public static int Url(RootlessContext r)
+    {
+        var c = In(r);
+        return AppAddress.Create(SeamsOf(c)).Open(c.Args.Str("url") ?? string.Empty);
     }
 
     /// <summary><c>cmd_down</c>: stops the service (its children too) and marks it stopped by the user; <c>--no-autostart</c> also turns the start at sign-in off.</summary>

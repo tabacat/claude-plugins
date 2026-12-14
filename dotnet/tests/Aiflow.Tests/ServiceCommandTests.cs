@@ -58,6 +58,25 @@ public sealed class ServiceCommandTests : CliCase
     private string? _installedApp;
 
     [Fact]
+    public void Url_of_another_scheme_is_ignored_with_code_2()
+    {
+        var (code, _, _) = Run("url", "file:///c:/x");
+
+        Assert.Equal(2, code);
+    }
+
+    [Fact]
+    public void Url_panel_opens_the_window_of_the_running_service()
+    {
+        FakeRunning();
+
+        var (code, _, _) = Run("url", "aiflow://panel");
+
+        Assert.Equal(0, code);
+        Assert.Equal(["window http://127.0.0.1:8765/"], _desktop);
+    }
+
+    [Fact]
     public void Up_in_a_project_adds_it_and_starts_the_service()
     {
         var (code, output, _) = Run("up");
