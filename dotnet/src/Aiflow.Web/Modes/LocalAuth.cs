@@ -37,6 +37,8 @@ public sealed class LocalAuth(string token, int port, bool service = true) : Aut
 
     public override bool StateService => service;
 
+    public override bool StateHasNode => true;
+
     public override string StateVersion => BuildInfo.Current;
 
     public override string StateLang(IServiceProvider services) => Lang.Current;

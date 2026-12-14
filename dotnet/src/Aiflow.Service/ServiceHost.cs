@@ -869,6 +869,7 @@ public sealed class PanelHost(ServiceHost host) : IDisposable
         builder.Services.AddSingleton<IProjectSource>(projects);
         builder.Services.AddSingleton<IActionTarget>(ActionsOf(projects, host, wake, seams ?? host?.Seams ?? new ServiceSeams { Clock = clock }));
         builder.Services.AddSingleton<IPanelTools>(new PanelTools(clock));
+        builder.Services.AddSingleton<IPanelNode>(new Node.PanelNode());
         if (host is not null)
         {
             builder.Services.AddSingleton(host.Feed);

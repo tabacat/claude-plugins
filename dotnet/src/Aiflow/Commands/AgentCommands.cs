@@ -69,8 +69,21 @@ public static class AgentCommands
         }
         else
         {
-            // the line about the server node belongs to `aiflow node` (not ported yet)
             c.Stdout.Write(View.Status.Text(state, c.Clock));
+            string? line = null;
+            try
+            {
+                line = Service.Node.NodeCli.StatusLine();
+            }
+            catch (Exception e) when (e is not OutOfMemoryException)
+            {
+                // the queue table is shown also when the node files cannot be read
+            }
+
+            if (line is not null)
+            {
+                c.Print(line);
+            }
         }
 
         return 0;

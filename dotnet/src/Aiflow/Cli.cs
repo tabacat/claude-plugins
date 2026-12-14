@@ -67,6 +67,8 @@ public static class Cli
         ["projects"] = ServiceCommands.Projects,
         ["forget"] = ServiceCommands.Forget,
         ["app"] = ServiceCommands.App,
+        ["node"] = c => Service.Node.NodeCli.Run(c.Args.Str("node_cmd"), c.Args.Str("origin"), c.Args.Str("name"),
+            c.Args.Flag("new_key"), c.Args.Flag("json"), c.Stdout, c.Stderr, c.Seams.Time),
     };
 
     /// <summary>The context of a command class for a rootless run: <see cref="CliContext.RepositoryRoot"/> may be null.</summary>

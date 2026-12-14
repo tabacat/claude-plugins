@@ -41,14 +41,34 @@ public static class RemoteEndpoints
             }
         }
 
-        return Results.Json(new JsonObject
+        var state = new JsonObject
         {
             ["version"] = mode.StateVersion,
             ["lang"] = mode.StateLang(context.RequestServices),
             ["service"] = mode.StateService,
             ["now"] = mode.StateNow(time.GetUtcNow()),
-            ["projects"] = projects,
-        });
+        };
+        if (mode.StateHasNode)
+        {
+            state["node"] = NodeInfo(context.RequestServices.GetService<IPanelNode>());
+        }
+
+        state["projects"] = projects;
+        return Results.Json(state);
+    }
+
+    /// <summary>The <c>node</c> of the local state: null without <see cref="IPanelNode"/> or when it fails.</summary>
+    private static JsonNode? NodeInfo(IPanelNode? node)
+    {
+        try
+        {
+            return node?.Info();
+        }
+        catch (Exception e) when (e is not OutOfMemoryException)
+        {
+            // the panel works without the node
+            return null;
+        }
     }
 
     private static async Task<IResult> ActionAsync(HttpContext context, AuthMode mode, IActionTarget target)

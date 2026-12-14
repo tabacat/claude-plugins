@@ -3,6 +3,7 @@ using System.Text.Json.Nodes;
 using Aiflow.Core;
 using Aiflow.Service;
 using Aiflow.Service.Desktop;
+using Aiflow.Service.Node;
 
 namespace Aiflow.Commands;
 
@@ -41,6 +42,8 @@ public static class ServiceCommands
             InstalledApp = installedApp,
             AppLinks = () => AppProtocol.Registered(places),
             OpenWindow = url => ServiceState.OpenWindow(url, installedApp, Launcher.ShellOpen),
+            RecordPass = startedAt => NodeFiles.RecordPass(startedAt, c.Clock),
+            NodeView = NodeCli.SettingsView,
         };
         if (c.Seams.Claude is { } claude)
         {
