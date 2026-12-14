@@ -8,63 +8,10 @@ namespace Aiflow.Queue.Dispatch;
 /// </summary>
 public partial class Dispatcher
 {
-    // -- dotnet-dispatch-control: limits, pauses, commands, dependencies, usage
+    // -- dotnet-dispatch-serve: the dev servers of interactive sessions
 
-    /// <summary><c>check_limit</c> (→ dotnet-dispatch-control): the session hit the usage limit; here never.</summary>
-    internal bool CheckLimit(JsonObject? entry, JsonObject? t = null) => false;
-
-    /// <summary><c>stopped_by_limit</c> (→ dotnet-dispatch-control): the turn ended with a limit error; here never.</summary>
-    internal bool StoppedByLimit(JsonObject t, string role, JsonObject? e) => false;
-
-    /// <summary><c>stopped_by_api_error</c> (→ dotnet-dispatch-control): the turn ended with an API failure; here never.</summary>
-    internal bool StoppedByApiError(JsonObject t, string role, JsonObject e) => false;
-
-    /// <summary><c>resume_after_limit</c> (→ dotnet-dispatch-control).</summary>
-    internal void ResumeAfterLimit(List<JsonObject> tasks)
-    {
-    }
-
-    /// <summary><c>process_commands</c> (→ dotnet-dispatch-control): the commands of the panel and the CLI.</summary>
-    internal void ProcessCommands(Dictionary<string, JsonObject> byId)
-    {
-    }
-
-    /// <summary><c>check_pause_timer</c> (→ dotnet-dispatch-control).</summary>
-    internal void CheckPauseTimer()
-    {
-    }
-
-    /// <summary><c>deps_ok</c> (→ dotnet-dispatch-control): every dependency is done; here always.</summary>
-    internal bool DepsOk(JsonObject t, Dictionary<string, JsonObject> byId) => true;
-
-    /// <summary><c>wait_for_deps</c> (→ dotnet-dispatch-control): the task goes back to wait for a dependency; here never.</summary>
-    internal bool WaitForDeps(JsonObject t, string why) => false;
-
-    /// <summary><c>deps_broken</c> (→ dotnet-dispatch-control): a dependency was cancelled; here never.</summary>
-    internal bool DepsBroken(JsonObject t) => false;
-
-    /// <summary><c>collect_usage</c> (→ dotnet-dispatch-control).</summary>
-    internal void CollectUsage(List<JsonObject> tasks)
-    {
-    }
-
-    /// <summary><c>collect_coordinator_usage</c> (→ dotnet-dispatch-control).</summary>
-    internal void CollectCoordinatorUsage()
-    {
-    }
-
-    /// <summary><c>check_batch_done</c> (→ dotnet-dispatch-control).</summary>
-    internal void CheckBatchDone(List<JsonObject> tasks)
-    {
-    }
-
-    /// <summary><c>check_serves</c> (→ dotnet-dispatch-control): restarts the dev servers of the task that died.</summary>
+    /// <summary><c>check_serves</c> (→ dotnet-dispatch-serve): restarts the dev servers of the task that died.</summary>
     internal void CheckServes(JsonObject t)
-    {
-    }
-
-    /// <summary><c>sync_search_guard</c> (→ dotnet-dispatch-control): the search rule of the running sessions.</summary>
-    internal void SyncSearchGuard(List<JsonObject> tasks)
     {
     }
 
