@@ -1,5 +1,3 @@
-using System.Text.Json.Nodes;
-
 namespace Aiflow.Queue.Dispatch;
 
 /// <summary>
@@ -17,19 +15,6 @@ public partial class Dispatcher
 
     /// <summary><c>want_base_fix</c> (→ dotnet-dispatch-flow): the user asks for a task that repairs the base branch.</summary>
     internal void WantBaseFix()
-    {
-    }
-
-    // -- dotnet-dispatch-plan: amendments
-
-    /// <summary>
-    /// <c>add_amendment</c> (→ dotnet-dispatch-plan): the amendment item added to the task; here none, and the
-    /// <c>amend</c> command is consumed without effect.
-    /// </summary>
-    internal JsonObject? AddAmendment(JsonObject t, string text, string source, string? author = null) => null;
-
-    /// <summary><c>post_amendment</c> (→ dotnet-dispatch-plan): the amendment as a PR comment.</summary>
-    internal void PostAmendment(JsonObject t, JsonObject item)
     {
     }
 }

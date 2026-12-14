@@ -401,10 +401,7 @@ public partial class Dispatcher
         }
 
         var source = Py.AsString(Py.Or(c["source"], null)) ?? "cli";
-        if (AddAmendment(t, text, source, Py.AsString(c["author"])) is not { } item)
-        {
-            return; // the amendments are not ported yet: the command is consumed without effect
-        }
+        var item = AddAmendment(t, text, source, author: Py.AsString(c["author"]));
 
         try
         {

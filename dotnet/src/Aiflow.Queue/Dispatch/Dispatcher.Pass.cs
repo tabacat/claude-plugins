@@ -227,13 +227,21 @@ public partial class Dispatcher
             case "planning":
                 AdvPlanning(t);
                 break;
+            case "plan_check":
+                AdvPlanCheck(t);
+                break;
+            case "plan_review":
+                AdvPlanReview(t);
+                break;
+            case "approved":
+                AdvApproved(t);
+                break;
             case "in_progress":
                 AdvInProgress(t);
                 break;
             default:
-                // the other stages are ported by dotnet-dispatch-plan (plan_check, plan_review),
-                // dotnet-dispatch-flow (ready, in_review, merged, cancelled) and dotnet-dispatch-tasks
-                // (needs_human, discussing, answered, goal_*); approved has no handler of its own here
+                // the other stages are ported by dotnet-dispatch-flow (ready, in_review, merged, cancelled) and
+                // dotnet-dispatch-tasks (needs_human, discussing, answered, goal_*)
                 break;
         }
     }

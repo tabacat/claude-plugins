@@ -1,0 +1,9 @@
+== pass 1
+launch s1 planner: a (aiflow:planner, opus, medium)
+== pass 2
+event plan_ready: a: план готов к обсуждению — PR #7
+== pass 3
+event approve_hold: a: план одобрен, но планировщик ещё дорабатывает его — жду конца его хода
+== pass 4
+event plan_updated: a: план изменён после одобрения — посмотрите и одобрите снова, PR #7
+task a: plan_review, pr 7
