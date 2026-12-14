@@ -1,0 +1,5 @@
+== pass 1
+launch s1 worker: live (aiflow:session, sonnet, medium)
+== pass 2
+event needs_input: live: the interactive session needs you — open it (panel or claude attach s1)
+task live: in_progress, pr None

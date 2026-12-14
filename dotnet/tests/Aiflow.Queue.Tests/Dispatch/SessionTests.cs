@@ -1,0 +1,384 @@
+using System.Text.Json.Nodes;
+using Aiflow.Queue.Dispatch;
+using Aiflow.Tools;
+
+namespace Aiflow.Queue.Tests.Dispatch;
+
+/// <summary><c>InteractiveSession</c> of <c>test_session.py</c>: a task the user works on together with a session.</summary>
+public sealed class InteractiveSessionTests : ProjectCase
+{
+    [Fact]
+    public void SessionStartsTheSessionAgentWithoutThePlanner()
+    {
+        Add("live", new JsonObject { ["kind"] = "session", ["worker_model"] = "sonnet" });
+        Tick();
+        var t = Task("live");
+        Assert.Equal("in_progress", Py.Str(t["state"]));
+        Assert.True(Py.Truthy(t["direct"]) && Py.Truthy(t["interactive"]));
+        var run = LastLaunched;
+        Assert.Equal("aiflow:session", Py.Str(run["agent"]));
+        Assert.Equal("worker: live", Py.Str(run["name"]));
+        Assert.Equal("sonnet", Py.Str(run["model"]));
+        Assert.Contains("aiflow serve live", Py.Str(run["prompt"]));
+        Assert.Empty((JsonArray)t["sessions"]!["planner"]!);
+    }
+
+    [Fact]
+    public void SessionTakesNoConcurrencySlot()
+    {
+        SetConfig(new JsonObject { ["concurrency"] = 1 });
+        Add("live", new JsonObject { ["kind"] = "session" });
+        Add("work");
+        Tick();
+        var names = Claude.Launched.Select(x => Py.Str(x["name"])).ToList();
+        Assert.Contains("worker: live", names);
+        Assert.Contains("planner: work", names); // the slot is free: the session does not hold it
+    }
+
+    [Fact]
+    public void EndOfTurnWaitsForTheUserWithoutANudge()
+    {
+        Add("live", new JsonObject { ["kind"] = "session" });
+        Tick();
+        Claude.FinishTurn(Sid("live", "worker"));
+        Age("live", 30, "worker");
+        var events = Tick();
+        Assert.Equal("in_progress", State("live"));
+        Assert.Empty(Claude.Resumed); // no reminder to report
+        Assert.Contains("needs_input", Kinds(events));
+        Assert.DoesNotContain("needs_input", Kinds(Tick())); // once a session
+    }
+
+    [Fact]
+    public void ReadyForReviewGoesToTheUsualReview()
+    {
+        Add("live", new JsonObject { ["kind"] = "session" });
+        Tick();
+        Gh.AddPr(7, "live");
+        Report("live", "worker", "ready_for_review", 7);
+        Claude.FinishTurn(Sid("live", "worker"));
+        Tick();
+        Assert.Contains(State("live"), new[] { "ready", "in_review" });
+        Assert.Equal(7, Py.Int(Task("live")["pr"]));
+    }
+
+    [Fact]
+    public void DoneWithAPrLeavesThePrOpen()
+    {
+        Add("live", new JsonObject { ["kind"] = "session" });
+        Tick();
+        Gh.AddPr(8, "live");
+        Report("live", "worker", "done", 8, summary: "PR оставлен вам");
+        Claude.FinishTurn(Sid("live", "worker"));
+        Tick();
+        var t = Task("live");
+        Assert.Equal("done", Py.Str(t["state"]));
+        Assert.Equal(8, Py.Int(t["pr"]));
+        Assert.DoesNotContain(Gh.Calls, c => c.Count >= 2 && c[0] == "pr" && c[1] == "close");
+    }
+
+    [Fact]
+    public void WokenSessionReplacesTheIdleOneItContinues()
+    {
+        // claude --resume --bg continues the conversation in a new session: the old one must not live beside it
+        Add("live", new JsonObject { ["kind"] = "session" });
+        Tick();
+        var old = Sid("live", "worker");
+        Claude.FinishTurn(old, state: "blocked");
+        Claude.Sessions[old]["pid"] = 4242;
+        Claude.Sessions["s9"] = new JsonObject
+        {
+            ["id"] = "s9",
+            ["name"] = "worker: live",
+            ["state"] = "working",
+            ["sessionId"] = "uuid-s9",
+            ["updatedAt"] = Ago(0),
+            ["pid"] = 4343,
+        };
+        var t = Task("live");
+        ((JsonArray)t["sessions"]!["worker"]!).Add(new JsonObject
+        {
+            ["id"] = "s9",
+            ["name"] = "worker: live",
+            ["started_at"] = Ago(0),
+            ["session_id"] = null,
+        });
+        Store.SaveTask(t);
+        Tick();
+        Assert.Equal([old], Claude.Stopped);
+        Assert.Equal("working", Py.Str(Claude.Sessions["s9"]["state"]));
+        Tick();
+        Assert.Equal([old], Claude.Stopped); // the stopped one is not touched again
+    }
+
+    [Fact]
+    public void InteractiveOrdinaryTaskTellsTheWorkerToWait()
+    {
+        Add("ui", new JsonObject { ["complexity"] = "trivial", ["interactive"] = true });
+        Tick();
+        Assert.Equal("aiflow:worker", Py.Str(LastLaunched["agent"]));
+        Assert.Contains("This task is interactive", Py.Str(LastLaunched["prompt"]));
+    }
+
+    [Fact]
+    public void PlannerOfAnInteractiveTaskHoldsASlot()
+    {
+        SetConfig(new JsonObject { ["concurrency"] = 1 });
+        Add("a", new JsonObject { ["interactive"] = true });
+        Add("b", new JsonObject { ["interactive"] = true });
+        Tick();
+        Assert.Equal(["planner: a"], Claude.Launched.Select(x => Py.Str(x["name"])));
+        Assert.Contains("interactive", Py.Str(Claude.Launched[0]["prompt"]));
+    }
+
+    [Fact]
+    public void NewAttemptContinuesTheBranch()
+    {
+        Add("live", new JsonObject { ["kind"] = "session" });
+        Tick();
+        var prompt = Py.Str(LastLaunched["prompt"]);
+        Assert.Contains("git branch --list ai/live", prompt);
+        Assert.Contains("do not start the scenario again", prompt);
+    }
+}
+
+/// <summary><c>BlockedSessionSaysWhy</c> of <c>test_dispatcher.py</c>: the last words of a session that waits.</summary>
+public sealed class BlockedSessionSaysWhyTests : ProjectCase
+{
+    private string Start()
+    {
+        Add("a");
+        Tick();
+        return Sid("a", "planner");
+    }
+
+    private void Says(string sid, string text)
+    {
+        var row = new JsonObject
+        {
+            ["type"] = "assistant",
+            ["message"] = new JsonObject
+            {
+                ["content"] = new JsonArray(new JsonObject { ["type"] = "text", ["text"] = text }),
+            },
+        };
+        Env.Transcript($"{Py.Str(Claude.Sessions[sid]["sessionId"])}.jsonl", row.ToJsonString() + "\n", "p");
+    }
+
+    [Fact]
+    public void EventTellsWhatTheBlockedSessionAsks()
+    {
+        var sid = Start();
+        Claude.Sessions[sid]["state"] = "blocked";
+        Claude.Sessions[sid]["waitingFor"] = "ответ";
+        Says(sid, "Разрешите защищённый путь .claude/skills/x");
+        var events = Tick();
+        Assert.Contains("защищённый путь", string.Join(" ", events.Select(e => Py.Str(e["text"]))));
+    }
+
+    [Fact]
+    public void BlockedReportWithAProtectedPathIsAPathRequest()
+    {
+        Start();
+        Report("a", "planner", "blocked",
+            summary: "protected path .github/workflows/ci.yml: the plan needs the memory sampler in ci.yml");
+        Claude.FinishTurn(Sid("a", "planner"));
+        Tick();
+        var t = Task("a");
+        Assert.Equal("needs_human", Py.Str(t["state"]));
+        Assert.Equal("paths", Py.Str(((JsonArray)t["history"]!)[^1]!["code"]));
+    }
+
+    [Fact]
+    public void ActionDeniedByClaudeCodeIsNotAPathRequest()
+    {
+        Start();
+        Report("a", "planner", "blocked",
+            summary: "Amendment 2 needs a new file .github/workflows/codeql.yml (listed in allowed_protected_paths), "
+                + "but the Claude Code auto-mode classifier denied the Write (Undermining Oversight).");
+        Claude.FinishTurn(Sid("a", "planner"));
+        Tick();
+        var t = Task("a");
+        Assert.Equal("needs_human", Py.Str(t["state"]));
+        Assert.Contains("Claude Code", Py.Str(t["human_action"]));
+    }
+}
+
+/// <summary><c>Stats</c> of <c>test_dispatcher.py</c>: the reason code of the move to a human.</summary>
+public sealed class StatsTests : ProjectCase
+{
+    [Fact]
+    public void TheReasonCodeIsWrittenToTheHistory()
+    {
+        var d = NewDispatcher();
+        var t = Add("a", new JsonObject { ["state"] = "in_review" });
+        d.ToHuman(t, "ревьюер не вернул валидный JSON", "tool");
+        Assert.Equal("tool", Py.Str(((JsonArray)t["history"]!)[^1]!["code"]));
+        t = Add("b", new JsonObject { ["state"] = "in_progress" });
+        d.ToHuman(t, "Blocked: src/x.ts is a protected path", "asks");
+        Assert.Equal("paths", Py.Str(((JsonArray)t["history"]!)[^1]!["code"])); // the path matters more than who said it
+        t = Add("c", new JsonObject { ["state"] = "in_progress" });
+        d.ToHuman(t, "что-то ещё");
+        Assert.Equal("other", Py.Str(((JsonArray)t["history"]!)[^1]!["code"]));
+    }
+}
+
+/// <summary>
+/// <c>TaskCrash</c> of <c>test_dispatcher.py</c>: an error in the aiflow code on one task does not stop the other
+/// tasks of the project.
+/// </summary>
+public sealed class TaskCrashTests : ProjectCase
+{
+    private sealed class Crashing(Store store, IClaude claude, IGh gh, DispatchSpawners spawners, string tid)
+        : Dispatcher(store, claude, gh, spawners)
+    {
+        protected override void Advance(JsonObject t)
+        {
+            if (Py.Str(t["id"]) == tid)
+            {
+                t["title"] = "изменено наполовину";
+                throw new KeyNotFoundException("pr");
+            }
+
+            base.Advance(t);
+        }
+    }
+
+    protected override Dispatcher NewDispatcher() => new Crashing(Store, Claude, Gh, Spawners, "a");
+
+    [Fact]
+    public void TheOtherTasksGoOnAndThePassReportsTheCrash()
+    {
+        Add("a", new JsonObject { ["title"] = "как было" });
+        Add("b");
+        TaskErrors? error = null;
+        for (var i = 0; i < 2; i++)
+        {
+            error = Assert.Throws<TaskErrors>(Tick);
+        }
+
+        Assert.Contains("задача a: ошибка в коде aiflow (KeyNotFoundException: pr)", error!.Message);
+        Assert.NotNull(error.Events);
+        Assert.Equal("planning", State("b")); // the schedule reached b
+        Assert.Equal("как было", Py.Str(Task("a")["title"])); // the half-changed task did not reach the disk
+        var log = File.ReadAllText(Path.Combine(Project.Root, ".aiflow", "a", "log.jsonl"));
+        Assert.Single(log.Split('\n'), l => l.Contains("\"traceback\"", StringComparison.Ordinal)); // once a cause
+        Assert.Contains("KeyNotFoundException", log);
+    }
+}
+
+/// <summary>
+/// <c>HungBackground</c> of <c>test_dispatcher.py</c>: the worker ended its turn and waits for a background command,
+/// and the command hung: for claude agents the session is "busy".
+/// </summary>
+public sealed class HungBackgroundTests : ProjectCase
+{
+    private string Transcript(string sid) =>
+        Path.Combine(Env.ClaudeDir, "projects", "p", $"{Py.Str(Claude.Sessions[sid]["sessionId"])}.jsonl");
+
+    private string WorkerWaits(double minutes = 45, double outputAge = 45, bool finished = false)
+    {
+        ToDelegated("a");
+        var sid = Sid("a", "worker");
+        Assert.Equal("working", Py.Str(Claude.Sessions[sid]["state"]));
+        var output = Path.Combine(Env.Dir, "tasks", "bg1.output");
+        Directory.CreateDirectory(Path.GetDirectoryName(output)!);
+        File.WriteAllText(output, string.Empty);
+        var rows = new List<JsonObject>
+        {
+            Row("assistant", new JsonArray(new JsonObject
+            {
+                ["type"] = "tool_use",
+                ["id"] = "toolu_1",
+                ["name"] = "Bash",
+                ["input"] = new JsonObject { ["command"] = "bash tools/check.sh" },
+            })),
+            Row("user", new JsonArray(new JsonObject
+            {
+                ["type"] = "tool_result",
+                ["tool_use_id"] = "toolu_1",
+                ["content"] = "Command did not complete within its 120s timeout and was moved to the background "
+                    + $"(ID: bg1). Output is being written to: {output}. You will be notified when it completes.",
+            })),
+            Row("assistant", new JsonArray(new JsonObject { ["type"] = "text", ["text"] = "The check runs in the background." })),
+        };
+        if (finished)
+        {
+            rows.Add(Row("user", "<task-notification>\n<task-id>bg1</task-id>\n<status>completed</status>\n</task-notification>"));
+        }
+
+        var path = Env.Transcript($"{Py.Str(Claude.Sessions[sid]["sessionId"])}.jsonl",
+            string.Concat(rows.Select(r => r.ToJsonString() + "\n")), "p");
+        File.SetLastWriteTimeUtc(path, DateTime.UtcNow - TimeSpan.FromMinutes(minutes));
+        File.SetLastWriteTimeUtc(output, DateTime.UtcNow - TimeSpan.FromMinutes(outputAge));
+        Transcripts.ForgetCaches();
+        Age("a", minutes);
+        return sid;
+    }
+
+    private static JsonObject Row(string type, JsonNode content) =>
+        new() { ["type"] = type, ["message"] = new JsonObject { ["content"] = content } };
+
+    [Fact]
+    public void HungCommandStopsTheSessionAndContinuesItWithTheReason()
+    {
+        var sid = WorkerWaits();
+        var events = Tick();
+        Assert.Equal("in_progress", State("a"));
+        Assert.Single(Claude.Resumed);
+        Assert.Contains("background command bg1", LastResumed);
+        Assert.Contains("bash tools/check.sh", LastResumed);
+        Assert.Contains("timeout 20m", LastResumed);
+        Assert.Contains("resumed", Kinds(events));
+        Assert.Equal("working", Py.Str(Claude.Sessions[sid]["state"])); // continued
+    }
+
+    [Fact]
+    public void CommandThatStillWritesOutputIsLeftAlone()
+    {
+        WorkerWaits(outputAge: 3);
+        Tick();
+        Assert.Equal("in_progress", State("a"));
+        Assert.Empty(Claude.Resumed);
+    }
+
+    [Fact]
+    public void FinishedCommandIsNotTakenForAHungOne()
+    {
+        WorkerWaits(finished: true);
+        Tick();
+        Assert.Empty(Claude.Resumed);
+    }
+
+    [Fact]
+    public void QuietSessionShorterThanTheLimitIsLeftAlone()
+    {
+        WorkerWaits(minutes: 20, outputAge: 20);
+        Tick();
+        Assert.Empty(Claude.Resumed);
+    }
+
+    [Fact]
+    public void TheSameCommandHungAgainGoesToHuman()
+    {
+        WorkerWaits();
+        Tick();
+        Assert.Equal(["bg1"], ((JsonArray)Task("a")["hung_jobs"]!).Select(x => Py.Str(x)));
+        File.SetLastWriteTimeUtc(Transcript(Sid("a", "worker")), DateTime.UtcNow - TimeSpan.FromMinutes(45));
+        Transcripts.ForgetCaches();
+        Age("a", 45);
+        Tick();
+        Assert.Equal("needs_human", State("a"));
+        Assert.Contains("фоновую команду", Py.Str(Task("a")["human_reason"]));
+        Assert.Single(Claude.Resumed);
+    }
+
+    [Fact]
+    public void WatchingCanBeTurnedOff()
+    {
+        SetConfig(new JsonObject { ["background_idle_minutes"] = 0 });
+        WorkerWaits();
+        Tick();
+        Assert.Empty(Claude.Resumed);
+    }
+}

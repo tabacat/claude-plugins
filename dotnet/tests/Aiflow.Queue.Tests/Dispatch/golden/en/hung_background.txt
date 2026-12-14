@@ -1,0 +1,15 @@
+== pass 1
+launch s1 planner: a (aiflow:planner, opus, medium)
+== pass 2
+event delegated: a: simple — the planner handed it to the worker: поручаю
+launch s2 worker: a (aiflow:worker, sonnet, medium)
+== pass 3
+event resumed: a: worker waited 45 min for a hung background command (bash tools/check.sh) — the session was stopped and continued
+resume s2 (sonnet, medium):
+The work on task a was interrupted (your background command bg1 had no new output for 45 minutes and you were waiting for it, so it hung. The queue stopped your session and the command with it. The command: bash tools/check.sh
+Its output so far is in <TMP>/tasks/bg1.output. Find why it did not finish (a test that never ends, a watcher, a prompt waiting for input) and fix the cause if it is in your change. Run long checks with a time limit, for example `timeout 20m <command>`). The base branch now is master: if a different one was given before, use this one. Continue from where you stopped: check git status and git log in your working directory. Uncommitted edits are still there. Complete what you started. Do not start again. Complete the implementation and report aiflow report a --role worker --status ready_for_review (or --status done for a task without a plan and without repository changes), as in your instructions.
+== pass 4
+event needs_human: a: needs you — worker waits for a background command that has been silent for 45 min: bash tools/check.sh. What to do: The session is marked busy, but the review has not moved for a long time: most likely its command hung. Open session, stop the command (Esc) and write "continue"; or press Retry.
+task a: needs_human, pr None
+  human_reason: worker waits for a background command that has been silent for 45 min: bash tools/check.sh
+  human_action: The session is marked busy, but the review has not moved for a long time: most likely its command hung. Open session, stop the command (Esc) and write "continue"; or press Retry.
