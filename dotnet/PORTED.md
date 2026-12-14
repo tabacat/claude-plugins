@@ -7,7 +7,7 @@ What of the Python engine (`plugins/aiflow/scripts/`) is ported to `dotnet/`, by
 
 | Python module | .NET project | Status |
 | --- | --- | --- |
-| `aiflow_core.py` | `Aiflow.Core` | partly: interface language (`lang`, `forget_lang`, `L`, `LDict`, `aiflow_home`) → `Lang`, `LDict`, `AiflowPaths`; `BUILD` → `BuildInfo`. The rest is not ported |
+| `aiflow_core.py` | `Aiflow.Core` | partly: interface language (`lang`, `forget_lang`, `L`, `LDict`, `aiflow_home`) → `Lang`, `LDict`, `AiflowPaths`; `BUILD` → `BuildInfo`. The rest is not ported, also the engine setting (`ENGINES`, `engine`, `dotnet_expected`) |
 | `aiflow_task.py` | `Aiflow.Core` | not ported |
 | `aiflow_store.py` | `Aiflow.Core` | not ported |
 | `aiflow_events.py` | `Aiflow.Core` | not ported |
@@ -26,11 +26,20 @@ What of the Python engine (`plugins/aiflow/scripts/`) is ported to `dotnet/`, by
 | `aiflow_mcp.py` | `Aiflow.Service` | not ported |
 | `aiflow_agentation.py` | `Aiflow.Service` | not ported |
 | `aiflow_node.py` | `Aiflow.Service` | not ported |
-| `aiflow.py` | `Aiflow` | partly: `--version`; `up --hub` starts the hub. Every other command answers "not ported" with exit code 1 |
-| `search_guard.py` | `Aiflow` | not ported |
+| `aiflow.py` | `Aiflow` | partly: `--version`; `up --hub` starts the hub. Every other command answers "not ported" with exit code 1. `doctor` (with the engine line `engine_check`) is not ported |
+| `search_guard.py` | `Aiflow` | not ported; the wrapper `bin/aiflow-guard` calls it as `aiflow hook search-guard` |
 | `write_fence.py` | `Aiflow` | not ported |
-| `prompt_hook.py` | `Aiflow` | not ported |
-| `inbox_hook.py` | `Aiflow` | not ported |
+| `prompt_hook.py` | `Aiflow` | not ported; the wrapper `bin/aiflow-prompt` calls it as `aiflow hook prompt` |
+| `inbox_hook.py` | `Aiflow` | not ported; the wrapper `bin/aiflow-inbox` calls it as `aiflow hook inbox` |
+
+## Wrappers
+
+`plugins/aiflow/lib/engine.sh` and `lib/engine.cmd` choose the engine for the commands in `plugins/aiflow/bin/`
+(see `dotnet/README.md`). Temporary routing to remove when the command is ported:
+
+- `aiflow doctor` under the `dotnet` engine: the wrapper finds or downloads the binary, then runs the Python
+  `aiflow.py doctor` with `AIFLOW_DOTNET_BIN=<binary>` (the engine line shows it). When the .NET CLI ports `doctor`,
+  remove this routing from both wrappers and port the engine line (`engine_check`, `engine`, `dotnet_expected`).
 
 ## Tests
 
