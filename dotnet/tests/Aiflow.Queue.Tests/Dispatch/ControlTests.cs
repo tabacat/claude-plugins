@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json.Nodes;
+using Aiflow.Queue.Dispatch;
 using Aiflow.Tools;
 
 namespace Aiflow.Queue.Tests.Dispatch;
@@ -397,18 +398,62 @@ public sealed class DependenciesTests : ProjectCase
         Assert.Contains("needs_human", Kinds(events));
         Assert.Contains("a", Py.Str(Task("b")["human_reason"]));
     }
+
+    [Fact]
+    public void OnlyOneTaskFixesTheBaseBranch()
+    {
+        // the dispatcher part: a fix task at work keeps a second one out (the refusal of enqueue is in the CLI)
+        SetConfig(new JsonObject { ["base_fix"] = "ask" });
+        Add("fix-ci", new JsonObject { ["base_fix"] = true });
+        Gh.PushRun = new JsonObject
+        {
+            ["status"] = "completed",
+            ["conclusion"] = "failure",
+            ["url"] = "https://example.test/runs/7",
+            ["headSha"] = "abc1234def5678",
+            ["databaseId"] = 7,
+        };
+        Tick();
+        Store.Command(new JsonObject { ["cmd"] = "fix_base" });
+        var events = Tick();
+        Assert.Contains("уже чинит задача fix-ci", string.Join(" ", Texts(events, "pause_kept")));
+        Assert.Equal(["fix-ci"], Store.Tasks().Where(t => Py.Truthy(t["base_fix"])).Select(t => Py.Str(t["id"])));
+    }
 }
 
 /// <summary><c>PauseTheButtonCannotLift</c> of <c>test_dispatcher.py</c>: "Resume queue" does not lift a kept pause.</summary>
 public sealed class PauseTheButtonCannotLiftTests : ProjectCase
 {
+    /// <summary><c>no_base</c>: what check_base found on origin, then a pass.</summary>
+    private void NoBase(bool missing = true)
+    {
+        Dispatcher.SeeBase(Store.Root, "master", !missing, DateTimeOffset.UtcNow);
+        Tick();
+    }
+
+    [Fact]
+    public void PanelKnowsTheButtonIsUselessAndWhatToDo()
+    {
+        NoBase();
+        var paused = (JsonObject)PanelState()["paused"]!;
+        Assert.Equal(["base_missing"], ((JsonArray)paused["reasons"]!).Select(x => Py.Str(x)));
+        var kept = (JsonArray)paused["kept"]!;
+        Assert.Equal(["base_missing"], kept.Select(k => Py.Str(k!["reason"])));
+        Assert.Contains("появится на origin", Py.Str(kept[0]!["lifts"]));
+    }
+
+    [Fact]
+    public void BranchOnOriginLiftsThePause()
+    {
+        NoBase();
+        NoBase(missing: false);
+        Assert.False(((JsonObject?)Store.Queue()["pauses"] ?? []).ContainsKey("base_missing"));
+    }
+
     [Fact]
     public void ResumeSaysWhyTheQueueStillStands()
     {
-        // check_base is not ported yet (dotnet-dispatch-flow): the pause it would put is written into queue.json
-        var q = Store.Queue();
-        q["pauses"] = new JsonObject { ["base_missing"] = new JsonObject { ["at"] = Ago(1), ["until"] = null, ["note"] = "" } };
-        Store.SaveQueue(q);
+        NoBase();
         Store.Command(new JsonObject { ["cmd"] = "resume" });
         var events = Tick();
         var kept = Assert.Single(events, e => Py.Str(e["kind"]) == "pause_kept");
