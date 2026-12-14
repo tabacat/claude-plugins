@@ -44,9 +44,15 @@ jobs:
       - name: Build
         run: dotnet build --no-restore --configuration Release -warnaserror
 
+      # The build that plugins/aiflow/bin/aiflow runs with AIFLOW_ENGINE=dotnet in a working copy: the wrapper
+      # step test (tests/Aiflow.Tests/WrapperStepTests.cs) runs an agent command through it.
+      - name: Publish for the wrapper test
+        run: dotnet publish src/Aiflow --configuration Release --runtime ${{ runner.os == 'Windows' && 'win-x64' || 'linux-x64' }} --output artifacts/aiflow
+
       - name: Test
         env:
           AIFLOW_REQUIRE_PYTHON: 1
+          AIFLOW_REQUIRE_DOTNET_BUILD: 1
         run: dotnet test --no-build --configuration Release --verbosity normal
 
   # The executable `aiflow` for Windows and Linux: self-contained single-file ReadyToRun (settings in
