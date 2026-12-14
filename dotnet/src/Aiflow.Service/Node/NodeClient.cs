@@ -218,7 +218,7 @@ public sealed class NodeClient : INodeClient
             _logged[where] = text;
         }
 
-        _log($"node: {where}: {text}");
+        Try(() => _log($"node: {where}: {text}"));
     }
 
     private void Fail(string where, Exception e)
@@ -244,9 +244,9 @@ public sealed class NodeClient : INodeClient
         {
             write();
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ObjectDisposedException)
         {
-            // the status file is a report: a failed write never stops the thread
+            // the status file and the log are reports: a failed write never stops the thread
         }
     }
 

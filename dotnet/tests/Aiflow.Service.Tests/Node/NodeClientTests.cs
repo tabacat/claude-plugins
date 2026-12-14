@@ -46,6 +46,9 @@ public abstract class NodeClientCase : ServiceCase
     /// <summary>The lines the clients logged.</summary>
     protected List<string> Logged { get; } = [];
 
+    /// <summary>The log writer throws an <see cref="IOException"/> after it records the line.</summary>
+    protected bool LogFails { get; set; }
+
     protected static void SetEnv(string name, string value) => Environment.SetEnvironmentVariable(name, value);
 
     /// <summary>A client over the projects and the actions of the panel without the service.</summary>
@@ -58,6 +61,11 @@ public abstract class NodeClientCase : ServiceCase
             lock (Logged)
             {
                 Logged.Add(line);
+            }
+
+            if (LogFails)
+            {
+                throw new IOException("the log is on a full disk");
             }
         });
         _clients.Add(client);
@@ -407,5 +415,28 @@ public sealed class NodeClientJoinTests : NodeClientCase
         var count = stub.Requests.Count();
         Thread.Sleep(2500);
         Assert.Equal(count, stub.Requests.Count());
+    }
+
+    [Fact]
+    public async Task Failing_log_does_not_end_the_threads()
+    {
+        await using var stub = await NodeServerStub.StartAsync();
+        stub.EnrollStatus = "approved";
+        Join(stub);
+        var nodeFile = NodeFiles.FileOf("node.json");
+        var node = (JsonObject)PyJson.Read(nodeFile)!;
+        node["origin"] = "http://127.0.0.1:1";
+        PyJson.Write(nodeFile, node);
+        LogFails = true;
+        Client();
+
+        // both loops fail to connect and the log write throws
+        Wait(() => Logged.Count >= 2 ? Logged : null);
+
+        node["origin"] = stub.Origin;
+        PyJson.Write(nodeFile, node);
+
+        Wait(() => stub.States.FirstOrDefault());
+        Wait(() => stub.Requests.FirstOrDefault(r => r.Path.StartsWith("/node/v1/commands", StringComparison.Ordinal)));
     }
 }
