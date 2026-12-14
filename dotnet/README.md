@@ -43,6 +43,13 @@ Start time of `aiflow --version` (median of 20 runs after 2 warm-up runs):
 | --- | --- | --- |
 | Windows 11, x64 (local machine) | 28 ms | 90 ms (Python 3.12) |
 | Linux x64 (Docker on the same machine, `python:3.12-slim`) | 16 ms | 62 ms (Python 3.12) |
+| Windows x64 (CI `windows-latest`) | 85 ms | 164 ms (Python 3.12) |
+| Linux x64 (CI `ubuntu-latest`) | 37 ms | 125 ms (Python 3.12) |
+| Linux arm64 (CI `ubuntu-24.04-arm`) | 32 ms | 109 ms (Python 3.12) |
+| macOS arm64 (CI `macos-latest`) | 163 ms | 167 ms (Python 3.12) |
+
+The CI numbers come from the job `publish` (its step summary has them for every run); shared runners vary from run
+to run.
 
 ## Node protocol v1
 
