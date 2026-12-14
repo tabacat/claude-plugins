@@ -355,14 +355,23 @@ def format_amendments(task: dict | None) -> str:
 BIG_DIFF_CHARS = 30000  # больше — вывод gh pr diff у ревьюера может обрезаться: требуем подтверждения
 
 
-def build_brief(n: int, pr: dict, base: str, history: str, big_diff: bool) -> str:
+def build_brief(n: int, pr: dict, base: str, history: str, big_diff: bool, local_diff: bool = False) -> str:
     """Задание ревьюеру. План и дифф он читает сам (gh pr view / gh pr diff): так aiflow не гоняет
     через себя сотни килобайт, а модель читает столько, сколько нужно. Здесь — только то, чего в PR
-    не видно напрямую: раунд, история ревью, дополнения и открытые треды."""
-    read = (f"# PR #{n}: {pr.get('title', '')}\n\nBase branch: {base}. The current directory is the PR branch.\n"
-            f"Read yourself: the PR description with the plan (`gh pr view {n}`) and the changes (`gh pr diff {n}`). "
-            f"If the output is truncated, read file by file: `gh pr diff {n} --name-only`, then "
-            f"`git diff origin/{base}...HEAD -- <file>`. For the code around the changes, read the repository files.\n")
+    не видно напрямую: раунд, история ревью, дополнения и открытые треды.
+    local_diff — GitHub дифф этого PR не отдаёт (больше 300 файлов): ревьюер читает его из git."""
+    read = f"# PR #{n}: {pr.get('title', '')}\n\nBase branch: {base}. The current directory is the PR branch.\n"
+    if local_diff:
+        read += (f"Read yourself: the PR description with the plan (`gh pr view {n}`). GitHub does not give the diff of "
+                 f"this PR (it has more than 300 files), so do not call `gh pr diff`: list the changed files with "
+                 f"`git diff --name-only origin/{base}...HEAD` and read each with `git diff origin/{base}...HEAD -- "
+                 "<file>`. Files that a test or a script generates (expected outputs, fixtures) need no reading line "
+                 "by line: check how they are made and look at a few of them. For the code around the changes, read "
+                 "the repository files.\n")
+    else:
+        read += (f"Read yourself: the PR description with the plan (`gh pr view {n}`) and the changes (`gh pr diff {n}`). "
+                 f"If the output is truncated, read file by file: `gh pr diff {n} --name-only`, then "
+                 f"`git diff origin/{base}...HEAD -- <file>`. For the code around the changes, read the repository files.\n")
     if big_diff:
         read += ("The diff is large: read all of it (file by file) and return \"diff_fully_read\": true. "
                  "If you could not, return false.\n")
@@ -448,7 +457,7 @@ def followup_brief(n: int, pr: dict, base: str, rnd: int, max_rounds: int, seen:
                    f"- See what changed after your last round: `git diff {seen} {head} --stat`, then "
                    f"`git diff {seen} {head} -- <file>`. If the base branch was merged into the PR branch, this output "
                    f"also has changes that came from {base}: they are not a part of the PR. `gh pr diff {n}` shows "
-                   "the PR as a whole.\n"
+                   f"the PR as a whole (`git diff origin/{base}...HEAD` if GitHub refuses a PR that large).\n"
                    "- The file contents in your earlier messages can be out of date. Before you quote or judge code "
                    "that changed, read its current version.")
     text = (f"# PR #{n}: {pr.get('title', '')}: round {rnd} of {max_rounds}, the continuation of your review\n\n"
@@ -478,6 +487,28 @@ def extract_json(text: str) -> dict | None:
         if isinstance(data, dict):
             return data
     return None
+
+
+TOO_BIG_DIFF = ("maximum number of files", "too_large", "diff exceeded", "http 406")
+
+
+def pr_diff(r: Runner, pr: int, base: str, head: str | None) -> tuple[str, list[str], bool]:
+    """Дифф PR и его файлы. → (дифф, файлы, взят ли он из git). GitHub не отдаёт дифф PR больше 300 файлов
+    (HTTP 406): тогда он берётся из рабочей копии, `git diff origin/<base>...<head>` — то же, что показывает PR.
+    Так было: PR с эталонными данными тестов (487 файлов) падал с «сбой инструмента» и ждал человека."""
+    try:
+        diff = r.gh_run("pr", "diff", str(pr)).stdout
+        names = r.gh_run("pr", "diff", str(pr), "--name-only").stdout
+        return diff, [f for f in names.splitlines() if f.strip()], False
+    except RuntimeError as e:
+        if not any(mark in str(e).lower() for mark in TOO_BIG_DIFF):
+            raise
+    git = shutil.which("git") or "git"
+    r.run([git, "fetch", "-q", "origin", base, f"refs/pull/{pr}/head"], env=r.plain_env, check=False, timeout=300)
+    span = f"origin/{base}...{head or 'HEAD'}"
+    diff = r.run([git, "diff", span], env=r.plain_env, timeout=300).stdout
+    names = r.run([git, "diff", "--name-only", span], env=r.plain_env, timeout=300).stdout
+    return diff, [f for f in names.splitlines() if f.strip()], True
 
 
 AGENT = "aiflow-reviewer"
@@ -1471,9 +1502,8 @@ def main(argv: list[str] | None = None) -> int:
         reviews = bot_reviews(r, args.pr, login)
         done = len(reviews)
         head = pr.get("headRefOid")
-        diff = r.gh_run("pr", "diff", str(args.pr)).stdout
+        diff, files, local_diff = pr_diff(r, args.pr, cfg["base_branch"], head)
         lines = diff_lines(diff)
-        files = [f for f in r.gh_run("pr", "diff", str(args.pr), "--name-only").stdout.splitlines() if f.strip()]
 
         # тот же дифф, что ревьюер уже одобрил (после rebase на ушедшую вперёд базу): второй раз не ревьюим
         pid = patch_id(r, diff)
@@ -1596,7 +1626,7 @@ def main(argv: list[str] | None = None) -> int:
             pending = open_threads(thread_comments, review_threads(r, args.pr), login) if reviews else []
             truncated = len(diff) > BIG_DIFF_CHARS  # ревьюер должен подтвердить, что дочитал
             fresh_task = store.task(tid) if tid else None
-            brief = build_brief(args.pr, pr, cfg["base_branch"], history, truncated)
+            brief = build_brief(args.pr, pr, cfg["base_branch"], history, truncated, local_diff)
             brief += ("\n" + task_contract(fresh_task) + "\n" + format_amendments(fresh_task) + "\n"
                       + format_open_threads(pending))
             (tmp / "review-brief.md").write_text(brief, encoding="utf-8")  # для разбора, ревьюеру не нужен
