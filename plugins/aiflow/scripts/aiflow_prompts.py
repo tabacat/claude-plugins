@@ -107,6 +107,22 @@ def test_rule(cfg: dict) -> str:
             "linter and the type check run as usual.")
 
 
+def protected_note(t: dict, cfg: dict) -> str:
+    """Какие пути проекта защищены и какие из них разрешены задаче: список берётся из настройки проекта.
+
+    Без этой строки исполнитель держится списка по умолчанию из своих правил и встаёт на «protected path» даже
+    в проекте, где protected_paths пустой."""
+    prot = [str(g) for g in (cfg.get("protected_paths") or [])]
+    allowed = [str(g) for g in (t.get("allowed_protected_paths") or [])]
+    if not prot:
+        return ("The project has no protected paths (protected_paths is empty): change any file the plan needs, "
+                "also .github/, configs, lock files and migrations, without asking.\n")
+    note = "Protected paths of the project (protected_paths): " + ", ".join(prot) + "."
+    if allowed:
+        note += " This task may change: " + ", ".join(allowed) + "."
+    return note + " Other files are not protected.\n"
+
+
 def with_search_rule(prompt: str, cfg: dict) -> str:
     """Вставить правило поиска (и правило тестов) сразу после задачи: до описания путей и отчётов.
     В конце длинного сообщения его не замечали — сессия начинала искать раньше, чем дочитывала."""
@@ -622,7 +638,7 @@ def worker_prompt(store: Store, t: dict, cfg: dict, retry: bool = False) -> str:
             "Search only for what the notes do not answer. The notes name the commit they were written at: files "
             "that changed in the base branch after it can differ from the notes.\n"
         )
-    base += deps_note(store, t).lstrip("\n") + goal_note(store, t, cfg, "worker")
+    base += deps_note(store, t).lstrip("\n") + goal_note(store, t, cfg, "worker") + protected_note(t, cfg)
     if retry:
         rep = store.report(t["id"]) or {}
         base += (
@@ -672,7 +688,7 @@ def direct_prompt(store: Store, t: dict, cfg: dict) -> str:
         f"aiflow task {t['id']}: {t.get('title', '')}\n"
         + task_text(store, t) + user_message_note(t) +
         "There is no plan: do the task now by the section \"Task without a plan\" of your instructions.\n" + head
-        + goal_note(store, t, cfg, "worker") +
+        + goal_note(store, t, cfg, "worker") + protected_note(t, cfg) +
         f"Base branch: {cfg['base_branch']}. Task branch, if the repository must change: ai/{t['id']}.\n"
         f"If the repository does not have to change, when the work is done run: aiflow report {t['id']} --role worker "
         "--status done --summary \"<what was done and how it was checked>\" and end your turn.\n"
@@ -723,7 +739,7 @@ def session_prompt(store: Store, t: dict, cfg: dict) -> str:
         f"branch does not exist, create it before the first edit: git switch -c ai/{tid} origin/{base}. If it exists, "
         "this is a new attempt after a stop: git switch to it, read git log and git status, keep the work that is "
         "there, tell the user where the work stopped and ask how to continue — do not start the scenario again.\n"
-        + deps_note(store, t).lstrip("\n") + serve_note(t, cfg)
+        + deps_note(store, t).lstrip("\n") + serve_note(t, cfg) + protected_note(t, cfg)
         + (f"The planner looked at the task first and sent it here. Its notes:\n\n{t['brief'].strip()}\n\n"
            if str(t.get("brief") or "").strip() else "") +
         f"Worker instructions (read the sections \"Tool calls\" and \"Turn 2: review\" when you need them): {WORKER_MD}.\n"

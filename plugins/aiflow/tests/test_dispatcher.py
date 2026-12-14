@@ -2102,6 +2102,26 @@ class ServiceVersion(ProjectCase):
             self.assertFalse(svc.outdated(None))
 
 
+class ProtectedNote(ProjectCase):
+    """Исполнитель узнаёт защищённые пути из настройки проекта, а не из списка по умолчанию в своих правилах."""
+
+    def worker_texts(self, t: dict, **cfg) -> list[str]:
+        aiflow.write_json(self.root / ".aiflow" / "config.json", cfg)
+        conf = self.store.config()
+        return [aiflow.worker_prompt(self.store, {**t, "pr": 7}, conf), aiflow.direct_prompt(self.store, t, conf),
+                aiflow_prompts.session_prompt(self.store, t, conf)]
+
+    def test_empty_setting_allows_every_file(self):
+        for text in self.worker_texts(self.add("a"), protected_paths=[]):
+            self.assertIn("The project has no protected paths", text)
+
+    def test_names_the_project_paths_and_the_allowed_ones(self):
+        t = {**self.add("a"), "allowed_protected_paths": ["infra/**"]}
+        for text in self.worker_texts(t, protected_paths=["infra/**", "db/**"]):
+            self.assertIn("Protected paths of the project (protected_paths): infra/**, db/**.", text)
+            self.assertIn("This task may change: infra/**.", text)
+
+
 class SearchRule(ProjectCase):
     """Кто ищет по коду: подагент aiflow или сам проект — настройка explorer."""
 
