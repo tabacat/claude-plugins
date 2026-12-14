@@ -70,6 +70,36 @@ public sealed class PyJsonTests : IDisposable
     }
 
     [Fact]
+    public void IndentedOfAnyWidthIsPythons()
+    {
+        // json.dumps(data, ensure_ascii=False, indent=1): opencode.json of the reviewer; no final newline
+        var data = PyJson.Parse("""
+            {"agent": {"aiflow-reviewer": {"cost": 0.002, "tools": {}, "list": [], "deep": [1, {"a": null, "b": true}]}}, "имя": "ревьюер"}
+            """);
+        var expected = """
+            {
+             "agent": {
+              "aiflow-reviewer": {
+               "cost": 0.002,
+               "tools": {},
+               "list": [],
+               "deep": [
+                1,
+                {
+                 "a": null,
+                 "b": true
+                }
+               ]
+              }
+             },
+             "имя": "ревьюер"
+            }
+            """.ReplaceLineEndings("\n");
+        Assert.Equal(expected, PyJson.Indented(data, 1));
+        Assert.Equal(PyJson.Text(data), PyJson.Indented(data, 2) + "\n");
+    }
+
+    [Fact]
     public void LineAndAsciiDumpsArePythons()
     {
         Assert.Equal("{\"a\": [1, 2.5, \"я\"], \"b\": {}, \"c\": null}",

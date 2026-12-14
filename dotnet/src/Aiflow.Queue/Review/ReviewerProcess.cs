@@ -85,7 +85,8 @@ public static partial class ReviewerProcess
 
         using (process)
         {
-            using var lines = new BlockingCollection<string?>();
+            // not disposed: a reader that outlives this method (a surviving child holds the pipe) still adds to it
+            var lines = new BlockingCollection<string?>();
             var err = new StringBuilder();
             var pumps = new[]
             {
@@ -235,7 +236,14 @@ public static partial class ReviewerProcess
         }
         finally
         {
-            sink(null);
+            try
+            {
+                sink(null);
+            }
+            catch (Exception e) when (e is ObjectDisposedException or InvalidOperationException)
+            {
+                // nobody reads any more: an exception on this background thread would end the process
+            }
         }
     }
 }
