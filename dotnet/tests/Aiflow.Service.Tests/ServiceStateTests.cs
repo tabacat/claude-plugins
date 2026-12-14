@@ -147,12 +147,14 @@ public sealed class ServiceStateTests : ServiceCase
         Assert.Null(host.NewerInstall(seen));
     }
 
-    // a plugin install <tmp>/installs/<version>/ with its manifest and wrapper
+    // a plugin install <tmp>/installs/<version>/ as a real one: its manifest, scripts/aiflow.py and the wrapper
     private string Install(string version)
     {
         var dir = Path.Combine(Project.Tmp, "installs", version);
         Directory.CreateDirectory(Path.Combine(dir, ".claude-plugin"));
         Directory.CreateDirectory(Path.Combine(dir, "bin"));
+        Directory.CreateDirectory(Path.Combine(dir, "scripts"));
+        File.WriteAllText(Path.Combine(dir, "scripts", "aiflow.py"), "");
         PyJson.Write(Path.Combine(dir, ".claude-plugin", "plugin.json"), new JsonObject { ["name"] = "aiflow", ["version"] = version });
         File.WriteAllText(Path.Combine(dir, "bin", OperatingSystem.IsWindows() ? "aiflow.cmd" : "aiflow"), "");
         return dir;

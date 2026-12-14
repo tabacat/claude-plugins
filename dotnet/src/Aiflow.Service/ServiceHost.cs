@@ -704,7 +704,7 @@ public sealed class ServiceHost : IEventSink
         }
     }
 
-    // project: the name in the toast title, null when the service runs one project
+    // project: the name in the title of the task-event toasts, null when the service runs one project
     private void Failed(Store store, string k, JsonObject cfg, Exception e, string? project)
     {
         var reason = e is AiflowError ? e.Message : $"{e.GetType().Name}: {e.Message}";
@@ -746,7 +746,9 @@ public sealed class ServiceHost : IEventSink
             {
                 err["notified"] = true;
                 PyJson.Write(Path.Combine(store.Runs, TickError), err);
-                Toasts.Add(ToastTexts.Items(cfg, [new JsonObject { ["kind"] = "error", ["text"] = text }], project, ToastPanelOf(store)));
+                // the failure toast names the project always, even when the service runs one project
+                Toasts.Add(ToastTexts.Items(cfg, [new JsonObject { ["kind"] = "error", ["text"] = text }], CliName(store.Root),
+                    ToastPanelOf(store)));
             }
         }
 #pragma warning disable CA1031 // as in Python: the note of a failure must not fail the loop

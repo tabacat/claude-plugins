@@ -203,6 +203,7 @@ public sealed class TickProjectTests : ServiceCase
 
         var item = Assert.Single(Assert.Single(Shown));
         Assert.Equal("сбой прохода очереди: offline", item.Text);
+        Assert.Equal("aiflow · repo", item.Title);
         Assert.False(item.Loud);
         Assert.True(Py.Truthy(host.Errors.Values.Single()["notified"]));
         host.ReleaseProjects();
