@@ -1932,7 +1932,9 @@ class Dispatcher:
             pc["findings"] = len(findings)
             if self.sstate(e) == "working":
                 return
-            self.new_report(t, "planner")  # отчёт, пришедший во время ревью (дополнение), — не ответ на замечания
+            # отчёт, пришедший во время ревью (дополнение), — не ответ на замечания
+            if (self.new_report(t, "planner") or {}).get("status") == "plan_ready":
+                t["revising"] = False
             again = int(pc.get("runs") or 0) < int(self.cfg.get("plan_check_rounds") or 1)
             if not self.wake(t, "planner", plan_check_prompt(t, res, again), why="plan_check"):
                 return self.plan_checked(t, L(f"замечаний: {len(findings)}, планировщика разбудить не удалось — "
@@ -1945,6 +1947,9 @@ class Dispatcher:
             n = pc.get("findings") or 0
             rep = self.new_report(t, "planner")
             if rep and rep.get("status") == "plan_ready":
+                # Отчёт забирает эта стадия, а «revising» снимает только стадия обсуждения плана: так было — планировщика
+                # разбудили с дополнением во время ревью плана, флаг остался, и план задачи цели очередь не одобряла.
+                t["revising"] = False
                 if rep.get("complexity") in ("simple", "complex"):
                     t["complexity"] = rep["complexity"]
                 self.save_notes(t, rep)
