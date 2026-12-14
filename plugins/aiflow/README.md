@@ -304,6 +304,29 @@ installation starts in English; an installation from before the setting existed 
 Texts already written (events, PR comments, task history) stay in the language they were written in.
 Prompts to the models are always in English.
 
+### Engine: Python or .NET
+
+aiflow is being ported to .NET (`dotnet/`, what is done is listed in `dotnet/PORTED.md`). The commands in
+`bin/` (`aiflow`, `aiflow.cmd` and the hooks `aiflow-guard`, `aiflow-prompt`, `aiflow-inbox`) run one of two
+engines: `python` (the default, `scripts/*.py`) or `dotnet` (the single-file binary `aiflow`). The choice is the
+environment variable `AIFLOW_ENGINE` (`python` or `dotnet`), else `engine` in `~/.aiflow/config.json`, else
+`python`; the variable wins. Another value prints `aiflow: unknown engine "<value>", using python`.
+
+With `dotnet`, the wrapper runs `~/.aiflow/bin/<version>/aiflow` (`aiflow.exe` on Windows), where `<version>` is
+the folder of the newest plugin install (the commit SHA). If it is missing, the wrapper downloads
+`aiflow-<platform>.tar.gz` (`.zip` on Windows) of the GitHub release `build-<version>` of this repository, checks it
+against the release's `SHA256SUMS`, unpacks it and runs it with the same arguments and input. Platforms:
+`win-x64`, `linux-x64`, `linux-arm64`, `osx-arm64`. Any failure (no network, a wrong checksum, a version without a
+release, another platform) prints one line and runs Python; after a failed download the next attempt waits 10
+minutes (the marker `~/.aiflow/bin/<version>.failed`). In the repository working copy the wrapper takes the local
+build `dotnet/artifacts/aiflow/aiflow` instead: from `dotnet/`,
+`dotnet publish src/Aiflow -c Release -r <platform> -o artifacts/aiflow`.
+
+Commands not ported yet answer "not ported" in .NET: the `dotnet` engine is for trying the port out.
+`aiflow doctor` stays in Python and shows the engine line (`engine: dotnet — <binary> (aiflow <version>)`). The
+hooks keep their fast exit and never fail a Claude turn: with no binary and no Python they exit 0.
+`AIFLOW_RELEASE_URL` replaces `https://github.com/tabacat/claude-plugins/releases/download` (for tests).
+
 ## The panel
 
 The service serves it: `http://127.0.0.1:8765/`. `aiflow ui --open --detach` (or `/aiflow:ui`) starts

@@ -940,6 +940,32 @@ def aiflow_home() -> Path:
     return Path(os.environ.get("AIFLOW_HOME") or Path.home() / ".aiflow")
 
 
+ENGINES = ("python", "dotnet")
+
+
+def engine() -> str:
+    """Engine the wrappers in bin/ run (lib/engine.sh, lib/engine.cmd): AIFLOW_ENGINE, else "engine" in
+    ~/.aiflow/config.json, else python. An unknown value is python, as in the wrappers."""
+    value = os.environ.get("AIFLOW_ENGINE", "").strip()
+    if not value:
+        try:
+            value = str((json.loads((aiflow_home() / "config.json").read_text(encoding="utf-8")) or {}).get("engine") or "")
+        except (OSError, ValueError, AttributeError):
+            value = ""
+    return value if value in ENGINES else "python"
+
+
+def dotnet_expected(root: Path = PLUGIN_ROOT) -> Path:
+    """Where the wrappers take the .NET binary for this plugin root: in the repository working copy the local build
+    dotnet/artifacts/aiflow/, else the downloaded release ~/.aiflow/bin/<install folder name>/ (the commit SHA, which
+    is BUILD of an install without a version in plugin.json; the wrappers go by the folder name)."""
+    exe = "aiflow.exe" if os.name == "nt" else "aiflow"
+    repo = root.parent.parent
+    if not in_plugin_cache(root) and (repo / "dotnet" / "src" / "Aiflow").is_dir():
+        return repo / "dotnet" / "artifacts" / "aiflow" / exe
+    return aiflow_home() / "bin" / root.name / exe
+
+
 def desktop_opencode() -> Path | None:
     """CLI, который OpenCode Desktop ставит рядом с собой (Windows). Приложение обновляет его само."""
     base = os.environ.get("LOCALAPPDATA")

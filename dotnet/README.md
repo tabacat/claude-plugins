@@ -34,8 +34,26 @@ nearest folder above the executable with `.claude-plugin/plugin.json`.
 `dotnet publish src/Aiflow -c Release -r <rid>` builds a self-contained single-file ReadyToRun `aiflow` for `win-x64`,
 `linux-x64`, `linux-arm64` and `osx-arm64` (the settings apply only with a runtime identifier; the Docker image
 publishes without one and runs on the runtime of its base image). The CI job `publish` builds the four on native
-runners, runs each with `--version`, measures the start time and uploads the binaries as workflow artifacts
-`aiflow-<rid>` (no release).
+runners, runs each with `--version`, measures the start time and packs each binary alone at the root of its archive
+(`aiflow-win-x64.zip`, `aiflow-<rid>.tar.gz` for the others, with the exec bit), uploaded as the workflow artifact
+`aiflow-<rid>`.
+
+On a push to `master` the job `release` publishes the four archives and `SHA256SUMS` (`sha256sum` format) as the
+GitHub prerelease `build-<first 12 hex of the commit>`, never marked latest; the tag is the folder name Claude Code
+gives the plugin install, which is all the wrappers know. `build-*` releases older than 30 days are deleted with
+their tags, except the newest one.
+
+The plugin wrappers in `plugins/aiflow/bin/` (`lib/engine.sh`, `lib/engine.cmd`) run this binary when the engine is
+`dotnet` (`AIFLOW_ENGINE` or `engine` in `~/.aiflow/config.json`, see the plugin README): from
+`~/.aiflow/bin/<sha>/`, downloaded and verified on first use, with `AIFLOW_PLUGIN_ROOT` set to the newest plugin
+install. In the repository working copy they take the local build instead, made from `dotnet/` with
+
+```
+dotnet publish src/Aiflow -c Release -r <rid> -o artifacts/aiflow
+```
+
+(`dotnet/artifacts/` is ignored by git). The hooks call the binary as `aiflow hook search-guard`,
+`aiflow hook prompt` and `aiflow hook inbox`: the names the .NET port of the hooks must implement.
 
 Start time of `aiflow --version` (median of 20 runs after 2 warm-up runs):
 
