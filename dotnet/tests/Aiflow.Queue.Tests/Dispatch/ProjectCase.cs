@@ -163,10 +163,13 @@ public abstract class ProjectCase : PromptTests
         return sessions;
     }
 
+    /// <summary>The panel state (<c>build_state</c>) with the given live sessions (default: none).</summary>
+    protected JsonObject PanelState(JsonObject? sessions = null) =>
+        ViewState.BuildState(Store, sessions, links: NoPanel.Instance, version: "test");
+
     /// <summary>The row of a task in <c>build_state</c>, with the given live sessions (default: none).</summary>
     protected JsonObject Row(string tid = "a", JsonObject? sessions = null) =>
-        (JsonObject)((JsonArray)ViewState.BuildState(Store, sessions, links: NoPanel.Instance, version: "test")["tasks"]!)
-            .First(r => (string?)r!["id"] == tid)!;
+        (JsonObject)((JsonArray)PanelState(sessions)["tasks"]!).First(r => (string?)r!["id"] == tid)!;
 
     /// <summary>The row of a task with the live sessions of the fake claude.</summary>
     protected JsonObject LiveRow(string tid = "a") => Row(tid, Live());

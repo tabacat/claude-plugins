@@ -239,9 +239,32 @@ public partial class Dispatcher
             case "in_progress":
                 AdvInProgress(t);
                 break;
+            case "needs_human":
+                AdvNeedsHuman(t);
+                break;
+            case "discussing":
+                AdvDiscussing(t);
+                break;
+            case "answered":
+                AdvAnswered(t);
+                break;
+            case "goal_working":
+                AdvGoalWorking(t);
+                break;
+            case "goal_waiting":
+                AdvGoalWaiting(t);
+                break;
+            case "merged":
+                AdvMerged(t);
+                break;
+            case "done":
+                AdvDone(t);
+                break;
+            case "cancelled":
+                AdvCancelled(t);
+                break;
             default:
-                // the other stages are ported by dotnet-dispatch-flow (ready, in_review, merged, cancelled) and
-                // dotnet-dispatch-tasks (needs_human, discussing, answered, goal_*)
+                // the stages ready and in_review are ported by dotnet-dispatch-flow
                 break;
         }
     }

@@ -25,10 +25,16 @@ public partial class Dispatcher
     {
     }
 
-    /// <summary><c>finish_merged</c> (→ dotnet-dispatch-flow): the task closes as merged; here the task stays as it is.</summary>
+    /// <summary>
+    /// <c>finish_merged</c> (→ dotnet-dispatch-flow): the task closes as merged; here the task stays as it is. So
+    /// <see cref="AdvNeedsHuman"/> on a merged PR leaves the task in needs_human until then.
+    /// </summary>
     internal void FinishMerged(JsonObject t)
     {
     }
+
+    /// <summary><c>review_free</c> (→ dotnet-dispatch-flow): the review lock can be taken; here always.</summary>
+    internal bool ReviewFree(JsonObject t, JsonArray locks) => true;
 
     /// <summary><c>record_pr_states</c> (→ dotnet-dispatch-flow).</summary>
     internal void RecordPrStates(List<JsonObject> tasks)
@@ -60,18 +66,6 @@ public partial class Dispatcher
 
     /// <summary><c>schedule_reviews</c> (→ dotnet-dispatch-flow).</summary>
     internal void ScheduleReviews(List<JsonObject> tasks, Dictionary<string, JsonObject> byId)
-    {
-    }
-
-    // -- dotnet-dispatch-tasks: needs_human, retry, interactive sessions
-
-    /// <summary><c>do_retry</c> (→ dotnet-dispatch-tasks).</summary>
-    internal void DoRetry(JsonObject t)
-    {
-    }
-
-    /// <summary><c>to_session</c> (→ dotnet-dispatch-tasks): the planner turns the task into an interactive session.</summary>
-    internal void ToSession(JsonObject t, JsonObject rep)
     {
     }
 }
