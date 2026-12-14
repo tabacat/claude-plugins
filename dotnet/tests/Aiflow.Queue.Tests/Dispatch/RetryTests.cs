@@ -83,8 +83,7 @@ public sealed class RetryTests : ProjectCase
 /// <summary>
 /// <c>RetryAfterTheReviewLimit</c> of <c>test_dispatcher.py</c>: a retry after the review round limit gives more
 /// rounds. The task reaches needs_human through the review: <c>to_ready</c>, a pass, the review result in
-/// <c>review.json</c> and a <c>limit_reached</c> report. The <c>max_rounds</c> of the panel (build_state) →
-/// dotnet-view-state.
+/// <c>review.json</c> and a <c>limit_reached</c> report.
 /// </summary>
 public sealed class RetryAfterTheReviewLimitTests : ProjectCase
 {
@@ -123,6 +122,7 @@ public sealed class RetryAfterTheReviewLimitTests : ProjectCase
         var events = Retry();
         Assert.Equal(2, Py.Int(Task("a")["extra_rounds"])); // retry_rounds: two more rounds, the sixth and the seventh
         Assert.Contains("повтор даёт ещё 2", string.Join(" ", events.Select(e => Py.Str(e["text"]))));
+        Assert.Equal(7, Py.Int(LiveRow()["max_rounds"]));
     }
 
     [Fact]

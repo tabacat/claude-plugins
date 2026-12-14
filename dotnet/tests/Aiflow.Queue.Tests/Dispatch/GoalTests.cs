@@ -140,7 +140,7 @@ public sealed class GoalTests : ProjectCase
     [Fact]
     public void GoalReached()
     {
-        // the toast of the event (toast_items) is ported by dotnet-view-state
+        // the toast of the event (toast_items of the service) is ported by dotnet-service
         StartGoal();
         QueueRound("a");
         Tick();
@@ -193,6 +193,21 @@ public sealed class GoalTests : ProjectCase
         Tick();
         Assert.Equal("goal_working", State("g"));
         Assert.Contains("without a final report", LastResumed);
+    }
+
+    [Fact]
+    public void PanelShowsTheRound()
+    {
+        StartGoal();
+        QueueRound();
+        Tick();
+        var g = LiveRow("g");
+        Assert.Equal(1, Py.Int(g["goal_info"]!["round"]));
+        Assert.Equal(2, Py.Int(g["goal_info"]!["tasks"]));
+        Assert.Contains("круг 1 из 10", Py.Str(g["activity"]));
+        var a = LiveRow("a");
+        Assert.Equal("g", Py.Str(a["goal"]));
+        Assert.Equal(1, Py.Int(a["goal_round"]));
     }
 
     [Fact]

@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json.Nodes;
 using Aiflow.Queue.Review;
+using Aiflow.View;
 
 namespace Aiflow.Queue.Tests.Review;
 
@@ -761,7 +762,6 @@ public sealed class ReviewMainTests : RussianTests
     [Fact]
     public void PanelSeesThatTheReviewerAnsweredAndCiStillRuns()
     {
-        // the phase part of the Python test; the panel text (review_activity) is not ported yet
         using var answered = new ManualResetEventSlim();
         var seen = new List<JsonObject>();
         void WaitForThePhase()
@@ -798,6 +798,21 @@ public sealed class ReviewMainTests : RussianTests
         Assert.Equal("approved", Status());
         Assert.Equal("reviewer", Py.Str(seen[0]["phase"]));
         Assert.Equal(("ci", true), (Py.Str(seen[1]["phase"]), Py.Truthy(seen[1]["reviewed"])));
+        // the panel text (review_activity) of each phase, while CI still runs
+        Patch("a", new JsonObject { ["ci"] = J("""{"total": 3, "passed": 2, "failed": 0, "pending": 1}""") });
+        void Phase(JsonObject ph)
+        {
+            var now = JsonObject.Parse(ph.ToJsonString())!.AsObject();
+            now["at"] = Time.Iso();
+            now["since"] = Time.Iso();
+            PyJson.Write(PhaseFile, now);
+        }
+
+        Phase(seen[1]);
+        Assert.Equal("ревьюер ответил, ждёт CI: прошло 2 из 3", ViewState.ReviewActivity(Store, Store.Task("a")!, null, 5));
+        Phase(seen[0]);
+        Assert.Equal("ревьюер opencode, раунд 1/5; CI: прошло 2 из 3",
+            ViewState.ReviewActivity(Store, Store.Task("a")!, null, 5));
     }
 
     [Fact]

@@ -205,9 +205,9 @@ public partial class Dispatcher
         if (Py.AsString(t["kind"]) == "goal")
         {
             // a goal: the rounds ran out — as many again; the session stopped — the same session, else the round result again
-            if (Py.Truthy(t["goal_round"]) && Count(t, "goal_round") >= P.GoalRounds(t, Cfg))
+            if (Py.Truthy(t["goal_round"]) && Count(t, "goal_round") >= Goals.Rounds(t, Cfg))
             {
-                t["goal_extra_rounds"] = Count(t, "goal_extra_rounds") + P.GoalRounds([], Cfg);
+                t["goal_extra_rounds"] = Count(t, "goal_extra_rounds") + Goals.Rounds([], Cfg);
             }
 
             if (prev == "goal_working" && TryResume(t, "planner", prev, why, auto: false))

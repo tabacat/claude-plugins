@@ -119,8 +119,7 @@ public sealed class CoordinatorTests : ProjectCase
 
 /// <summary>
 /// <c>CoordinatorUsage</c> of <c>test_dispatcher.py</c>: the usage of the coordinator chats counts with the project.
-/// The dispatcher half: the pass reads the transcripts into <c>coordinator.json</c>; the panel sum (build_state) is
-/// ported by dotnet-view-state.
+/// The pass reads the transcripts into <c>coordinator.json</c>, and the panel (build_state) adds them to the project.
 /// </summary>
 public sealed class CoordinatorUsageTests : ProjectCase
 {
@@ -158,6 +157,13 @@ public sealed class CoordinatorUsageTests : ProjectCase
         Add("a", new JsonObject { ["state"] = "merged" });
         Tick();
         Assert.Equal(150, Tokens());
+        var state = PanelState();
+        var co = (JsonObject)state["coordinator"]!;
+        Assert.Equal(150, Py.Int(co["tokens"]));
+        Assert.Equal(50, Py.Int(co["usage"]!["claude-sonnet-5-5"]!["output"]));
+        Assert.Equal(50, Py.Int(state["usage"]!["claude-sonnet-5-5"]!["output"]));
+        Assert.Single((JsonArray)co["chats"]!);
+        Assert.False(co.ContainsKey("raw"));
     }
 
     [Fact]
@@ -175,5 +181,6 @@ public sealed class CoordinatorUsageTests : ProjectCase
         Coordinator.Open(Store, Claude);
         Tick();
         Assert.Equal(170, Tokens());
+        Assert.Equal(170, Py.Int(PanelState()["coordinator"]!["tokens"]));
     }
 }
