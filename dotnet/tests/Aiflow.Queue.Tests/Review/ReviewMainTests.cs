@@ -329,6 +329,26 @@ public sealed class ReviewMainTests : RussianTests
     }
 
     [Fact]
+    public void ConflictGoesBackToTheWorkerWithoutWaitingForCi()
+    {
+        Workflow();
+        _r.Mergeable = "CONFLICTING";
+        _r.Checks = [[]];
+        var kicks = new List<string>();
+        KickCi = (_, _, head) =>
+        {
+            kicks.Add(head);
+            return "sha2";
+        };
+        var res = RunReview();
+        Assert.Equal("merge_conflict", Py.Str(res["status"]));
+        Assert.Contains("merge the base branch", Py.Str(res["message"]), StringComparison.Ordinal);
+        Assert.Empty(kicks);
+        Assert.Empty(_reviewerCalls);
+        Assert.Empty(_r.Merges);
+    }
+
+    [Fact]
     public void NoChecksIsNotAPassWhenCiIsRequired()
     {
         Workflow();
