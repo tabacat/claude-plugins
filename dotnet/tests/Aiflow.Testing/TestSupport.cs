@@ -1,6 +1,7 @@
 using System.Text.Json.Nodes;
+using Aiflow.Core;
 
-namespace Aiflow.Core.Tests;
+namespace Aiflow.Testing;
 
 /// <summary>A temporary project as <c>ProjectCase</c> of the Python tests: <c>repo/.aiflow/config.json</c>.</summary>
 public sealed class TempProject : IDisposable

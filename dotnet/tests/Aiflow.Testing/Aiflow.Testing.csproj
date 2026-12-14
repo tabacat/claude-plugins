@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Aiflow.Core\Aiflow.Core.csproj" />
+    <ProjectReference Include="..\..\src\Aiflow.Tools\Aiflow.Tools.csproj" />
+  </ItemGroup>
+</Project>

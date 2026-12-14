@@ -16,18 +16,58 @@ public sealed class RunTimeoutException(IReadOnlyList<string> args, double secon
     public double Seconds { get; } = seconds;
 }
 
+/// <summary>
+/// How the ported classes run a program: <see cref="ProcessRunner.Run"/> by default, a fake in tests. Python's
+/// tests patch <c>run</c>; this is the same seam as a constructor argument.
+/// </summary>
+public delegate ProcessResult RunProcess(IReadOnlyList<string> cmd, string? cwd, int timeoutSeconds,
+    IReadOnlyDictionary<string, string>? env);
+
 /// <summary>Runs programs with a real time limit (<c>run_tree</c>, <c>run</c>, <c>kill_tree</c> of <c>aiflow_core.py</c>).</summary>
 public static class ProcessRunner
 {
+    /// <summary><see cref="Run"/> as a <see cref="RunProcess"/>.</summary>
+    public static readonly RunProcess Default = (cmd, cwd, timeoutSeconds, env) => Run(cmd, cwd, timeoutSeconds, env);
+
+    /// <summary>
+    /// Programs that must not run (the test library refuses <c>claude</c>, <c>gh</c> and <c>opencode</c>, as
+    /// <c>REAL_TOOLS</c> of the Python tests): <see cref="Which"/> does not find them and starting one throws
+    /// <see cref="FileNotFoundException"/>, the same as a program that is not installed.
+    /// </summary>
+    public static Func<string, bool>? Refuse { get; set; }
+
     /// <summary>
     /// <c>run_tree</c>: runs <paramref name="cmd"/> and waits; past <paramref name="timeoutSeconds"/> the whole
     /// process tree is killed and <see cref="RunTimeoutException"/> is thrown. A program that is not found throws
     /// <see cref="FileNotFoundException"/>. <paramref name="env"/>, when given, is the whole environment of the program.
-    /// Output is UTF-8 text with <c>\n</c> line ends; no console window opens on Windows.
+    /// Output is UTF-8 text with <c>\n</c> line ends; no console window opens on Windows. A <c>gh</c> call in a project
+    /// with <c>gh_account</c> runs as that account (<see cref="GhAccount.Env"/>); when the account is not signed in,
+    /// gh is not started and the result is exit 1 with the hint in stderr.
     /// </summary>
     public static ProcessResult RunTree(IReadOnlyList<string> cmd, string? cwd = null, double timeoutSeconds = 120,
         IReadOnlyDictionary<string, string>? env = null, string? input = null)
     {
+        var (accountEnv, error) = GhAccount.Env(cmd, cwd, env);
+        if (error.Length > 0)
+        {
+            return new ProcessResult(cmd, 1, string.Empty, error);
+        }
+
+        return Start(cmd, cwd, timeoutSeconds, accountEnv, input);
+    }
+
+    /// <summary>
+    /// <see cref="RunTree"/> without the <c>gh</c> account layer: <c>subprocess.run</c> of the Python helpers that call
+    /// it directly (<c>gh_token</c>, <c>opencode_major</c>).
+    /// </summary>
+    public static ProcessResult Start(IReadOnlyList<string> cmd, string? cwd = null, double timeoutSeconds = 120,
+        IReadOnlyDictionary<string, string>? env = null, string? input = null)
+    {
+        if (IsRefused(cmd[0]))
+        {
+            throw new FileNotFoundException(cmd[0], cmd[0]);
+        }
+
         var info = new ProcessStartInfo(cmd[0])
         {
             UseShellExecute = false,
@@ -128,6 +168,11 @@ public static class ProcessRunner
     /// </summary>
     public static string? Which(string name)
     {
+        if (IsRefused(name))
+        {
+            return null;
+        }
+
         var candidates = new List<string>();
         if (OperatingSystem.IsWindows())
         {
@@ -218,6 +263,8 @@ public static class ProcessRunner
             // already exited, or not ours to kill
         }
     }
+
+    private static bool IsRefused(string program) => Refuse?.Invoke(program) == true;
 
     private static bool IsProgram(string path)
     {
