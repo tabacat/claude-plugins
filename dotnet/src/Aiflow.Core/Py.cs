@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Numerics;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -215,6 +216,102 @@ public static class Py
             .Select(r => r.Word)
             .ToList();
     }
+
+    /// <summary><c>float(x)</c> of a JSON value: numbers, bools and number strings; null when Python raises.</summary>
+    public static double? Float(JsonNode? node)
+    {
+        if (node is not JsonValue v)
+        {
+            return null;
+        }
+
+        switch (v.GetValueKind())
+        {
+            case JsonValueKind.True:
+                return 1;
+            case JsonValueKind.False:
+                return 0;
+            case JsonValueKind.Number:
+                return double.Parse(PyJson.NumberText(v), NumberStyles.Float, CultureInfo.InvariantCulture);
+            case JsonValueKind.String:
+                var s = v.GetValue<string>().Trim().Replace("_", string.Empty, StringComparison.Ordinal);
+                return s.ToLowerInvariant() switch
+                {
+                    "inf" or "+inf" or "infinity" or "+infinity" => double.PositiveInfinity,
+                    "-inf" or "-infinity" => double.NegativeInfinity,
+                    "nan" or "+nan" or "-nan" => double.NaN,
+                    _ => double.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out var d) ? d : null,
+                };
+            default:
+                return null;
+        }
+    }
+
+    /// <summary>
+    /// <c>f"{x:.{digits}f}"</c>: fixed-point text of the exact binary value, a tie goes to the even last digit, the
+    /// point is always <c>.</c>, whatever the current culture is. <c>nan</c>, <c>inf</c> and <c>-inf</c> as Python prints them.
+    /// </summary>
+    public static string Fixed(double x, int digits)
+    {
+        if (double.IsNaN(x))
+        {
+            return "nan";
+        }
+
+        if (double.IsInfinity(x))
+        {
+            return x > 0 ? "inf" : "-inf";
+        }
+
+        ArgumentOutOfRangeException.ThrowIfNegative(digits);
+        var bits = BitConverter.DoubleToInt64Bits(x);
+        var exponent = (int)((bits >> 52) & 0x7FF);
+        var mantissa = bits & 0xFFFFFFFFFFFFFL;
+        if (exponent == 0)
+        {
+            exponent = 1;
+        }
+        else
+        {
+            mantissa |= 1L << 52;
+        }
+
+        // |x| = mantissa × 2^exponent, exactly
+        exponent -= 1075;
+        var numerator = new BigInteger(mantissa) * BigInteger.Pow(10, digits);
+        var denominator = BigInteger.One;
+        if (exponent >= 0)
+        {
+            numerator <<= exponent;
+        }
+        else
+        {
+            denominator <<= -exponent;
+        }
+
+        var quotient = BigInteger.DivRem(numerator, denominator, out var rest);
+        var tie = (rest * 2).CompareTo(denominator);
+        if (tie > 0 || (tie == 0 && !quotient.IsEven))
+        {
+            quotient += 1;
+        }
+
+        var text = quotient.ToString(CultureInfo.InvariantCulture);
+        if (digits > 0)
+        {
+            text = text.PadLeft(digits + 1, '0');
+            text = text[..^digits] + "." + text[^digits..];
+        }
+
+        return (bits < 0 ? "-" : string.Empty) + text;
+    }
+
+    /// <summary><c>round(x, digits)</c> of a float: the exact binary value rounded half to even; a float again.</summary>
+    public static double Round(double x, int digits) =>
+        double.IsFinite(x) ? double.Parse(Fixed(x, digits), NumberStyles.Float, CultureInfo.InvariantCulture) : x;
+
+    /// <summary><c>round(x)</c> of a float: an integer, a tie goes to the even one.</summary>
+    public static long RoundInt(double x) => (long)Math.Round(x, MidpointRounding.ToEven);
 
     /// <summary>A JSON number as a double, whether it was parsed or created from a CLR value.</summary>
     internal static double Number(JsonValue v)

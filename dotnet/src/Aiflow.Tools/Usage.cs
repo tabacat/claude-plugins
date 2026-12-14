@@ -403,8 +403,7 @@ public static class Usage
         }
     }
 
-    // round(x, n): half to even on the binary value
-    private static double Round(double x, int digits) => Math.Round(x, digits, MidpointRounding.ToEven);
+    private static double Round(double x, int digits) => Py.Round(x, digits);
 
     private static string CoordinatorPath(Store store) => Path.Combine(store.Runs, "coordinator.json");
 
