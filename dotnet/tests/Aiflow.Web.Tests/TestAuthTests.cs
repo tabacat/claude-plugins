@@ -100,7 +100,7 @@ public sealed class TestAuthTests
         Assert.Contains("Oidc:Authority", error.ToString(), StringComparison.Ordinal);
     }
 
-    private static HttpClient HttpsClient(WebApplicationFactory<Program> host) =>
+    private static HttpClient HttpsClient(WebApplicationFactory<HubEntry> host) =>
         host.CreateClient(new WebApplicationFactoryClientOptions
         {
             BaseAddress = new Uri("https://localhost"),

@@ -19,7 +19,7 @@ namespace Aiflow.Server.Tests;
 /// <c>/test/signin?user=&amp;groups=a,b</c> signs in through the real cookie scheme;
 /// <c>/node/v1/test-probe</c> tells whether the request has an authenticated user.
 /// </summary>
-public sealed class AiflowFactory : WebApplicationFactory<Program>
+public sealed class AiflowFactory : WebApplicationFactory<HubEntry>
 {
     public const string Authority = "https://auth.test";
     public const string AuthorizationEndpoint = Authority + "/api/oidc/authorization";
@@ -60,6 +60,9 @@ public sealed class AiflowFactory : WebApplicationFactory<Program>
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
+        // The entry point is in the test assembly (HubEntry): without this the factory guesses a folder next to the
+        // solution that does not exist.
+        builder.UseContentRoot(AppContext.BaseDirectory);
         builder.UseSetting("Aiflow:DataDir", DataDir);
         builder.UseSetting("Oidc:Authority", Authority);
         builder.UseSetting("Oidc:ClientId", "aiflow");

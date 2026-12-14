@@ -4,13 +4,20 @@ FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
 WORKDIR /src/dotnet
 
 COPY dotnet/global.json dotnet/Directory.Build.props dotnet/Directory.Packages.props ./
+COPY dotnet/src/Aiflow/Aiflow.csproj src/Aiflow/
+COPY dotnet/src/Aiflow.Core/Aiflow.Core.csproj src/Aiflow.Core/
+COPY dotnet/src/Aiflow.Tools/Aiflow.Tools.csproj src/Aiflow.Tools/
+COPY dotnet/src/Aiflow.Queue/Aiflow.Queue.csproj src/Aiflow.Queue/
+COPY dotnet/src/Aiflow.View/Aiflow.View.csproj src/Aiflow.View/
 COPY dotnet/src/Aiflow.Web/Aiflow.Web.csproj src/Aiflow.Web/
-RUN dotnet restore src/Aiflow.Web/Aiflow.Web.csproj
+COPY dotnet/src/Aiflow.Service/Aiflow.Service.csproj src/Aiflow.Service/
+RUN dotnet restore src/Aiflow/Aiflow.csproj
 
 COPY dotnet/src/ src/
 COPY plugins/aiflow/scripts/ui.html /src/plugins/aiflow/scripts/ui.html
 COPY plugins/aiflow/web/ /src/plugins/aiflow/web/
-RUN dotnet publish src/Aiflow.Web/Aiflow.Web.csproj -c Release --no-restore -o /app
+# No runtime identifier: the image gets the framework-dependent build, the runtime is in the base image.
+RUN dotnet publish src/Aiflow/Aiflow.csproj -c Release --no-restore -o /app
 
 # The chiseled image has no shell: create /data here and copy it with the app user (UID 1654) as the owner,
 # so a fresh named volume mounted on /data is writable.
@@ -36,4 +43,4 @@ ENV ASPNETCORE_URLS=http://+:8080 \
 USER 1654
 EXPOSE 8080
 VOLUME /data
-ENTRYPOINT ["dotnet", "Aiflow.Web.dll"]
+ENTRYPOINT ["dotnet", "aiflow.dll", "up", "--foreground", "--hub"]

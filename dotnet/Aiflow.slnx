@@ -1,4 +1,20 @@
 <Solution>
-  <Project Path="src/Aiflow.Web/Aiflow.Web.csproj" />
-  <Project Path="tests/Aiflow.Web.Tests/Aiflow.Web.Tests.csproj" />
+  <Folder Name="/src/">
+    <Project Path="src/Aiflow.Core/Aiflow.Core.csproj" />
+    <Project Path="src/Aiflow.Tools/Aiflow.Tools.csproj" />
+    <Project Path="src/Aiflow.Queue/Aiflow.Queue.csproj" />
+    <Project Path="src/Aiflow.View/Aiflow.View.csproj" />
+    <Project Path="src/Aiflow.Web/Aiflow.Web.csproj" />
+    <Project Path="src/Aiflow.Service/Aiflow.Service.csproj" />
+    <Project Path="src/Aiflow/Aiflow.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Aiflow.Core.Tests/Aiflow.Core.Tests.csproj" />
+    <Project Path="tests/Aiflow.Tools.Tests/Aiflow.Tools.Tests.csproj" />
+    <Project Path="tests/Aiflow.Queue.Tests/Aiflow.Queue.Tests.csproj" />
+    <Project Path="tests/Aiflow.View.Tests/Aiflow.View.Tests.csproj" />
+    <Project Path="tests/Aiflow.Web.Tests/Aiflow.Web.Tests.csproj" />
+    <Project Path="tests/Aiflow.Service.Tests/Aiflow.Service.Tests.csproj" />
+    <Project Path="tests/Aiflow.Tests/Aiflow.Tests.csproj" />
+  </Folder>
 </Solution>

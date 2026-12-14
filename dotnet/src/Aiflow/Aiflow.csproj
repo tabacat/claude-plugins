@@ -1,0 +1,33 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The executable `aiflow`: CLI dispatch, hooks, the mode from the flags. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>aiflow</AssemblyName>
+    <RootNamespace>Aiflow</RootNamespace>
+    <!-- The hub image is chiseled (no ICU), as the hub always ran. -->
+    <InvariantGlobalization>true</InvariantGlobalization>
+  </PropertyGroup>
+  <!-- A publish for a platform (`dotnet publish -r <rid>`) gives one self-contained ReadyToRun file. Without a RID
+       (the Docker image) the publish stays framework-dependent. -->
+  <PropertyGroup Condition="'$(RuntimeIdentifier)' != ''">
+    <SelfContained>true</SelfContained>
+    <PublishSingleFile>true</PublishSingleFile>
+    <PublishReadyToRun>true</PublishReadyToRun>
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+  </PropertyGroup>
+  <!-- The EF Core design package of Aiflow.Web (for `dotnet ef`) brings MSBuild hosts; the app never runs them. -->
+  <Target Name="DropEfDesignHosts" AfterTargets="ComputeResolvedFilesToPublishList">
+    <ItemGroup>
+      <ResolvedFileToPublish Remove="@(ResolvedFileToPublish)"
+                             Condition="$([System.String]::Copy('%(ResolvedFileToPublish.RelativePath)').StartsWith('BuildHost-'))" />
+    </ItemGroup>
+  </Target>
+  <ItemGroup>
+    <ProjectReference Include="..\Aiflow.Core\Aiflow.Core.csproj" />
+    <ProjectReference Include="..\Aiflow.Tools\Aiflow.Tools.csproj" />
+    <ProjectReference Include="..\Aiflow.Queue\Aiflow.Queue.csproj" />
+    <ProjectReference Include="..\Aiflow.View\Aiflow.View.csproj" />
+    <ProjectReference Include="..\Aiflow.Web\Aiflow.Web.csproj" />
+    <ProjectReference Include="..\Aiflow.Service\Aiflow.Service.csproj" />
+  </ItemGroup>
+</Project>
