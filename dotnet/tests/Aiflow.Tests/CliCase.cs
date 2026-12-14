@@ -29,18 +29,46 @@ public sealed class NoPanel : IPanelLinks
     public bool ProtocolRegistered() => false;
 }
 
-/// <summary>The panel of the service over HTTP: records the actions and answers <c>{"ok": true}</c>.</summary>
+/// <summary>
+/// The panel of the service over HTTP: records every request and the actions; answers <c>{"ok": true}</c>, and
+/// <c>/api/notify</c> with <see cref="NotifyStatus"/> and <see cref="NotifyAnswer"/>.
+/// </summary>
 public sealed class FakePanel : HttpMessageHandler
 {
     /// <summary>The actions in order: name and project key.</summary>
     public List<(string Action, string Project)> Actions { get; } = [];
 
+    /// <summary>Every request: its path, its token header, its content type and its body.</summary>
+    public List<(string Path, string? Token, string? ContentType, JsonObject Body)> Requests { get; } = [];
+
     /// <summary>Runs on each action, e.g. to start the sessions the pass would start.</summary>
     public Action? OnAction { get; set; }
 
+    /// <summary>The status of the answers to <c>/api/notify</c>.</summary>
+    public HttpStatusCode NotifyStatus { get; set; } = HttpStatusCode.OK;
+
+    /// <summary>The body of the answers to <c>/api/notify</c>.</summary>
+    public string NotifyAnswer { get; set; } = "{\"ok\": true}";
+
+    /// <summary>The panel does not answer: every request fails as a refused connection.</summary>
+    public bool Down { get; set; }
+
     protected override HttpResponseMessage Send(HttpRequestMessage request, CancellationToken cancellationToken)
     {
+        if (Down)
+        {
+            throw new HttpRequestException("connection refused");
+        }
+
         var body = PyJson.Parse(request.Content!.ReadAsStringAsync(cancellationToken).GetAwaiter().GetResult()) as JsonObject ?? [];
+        var path = request.RequestUri!.AbsolutePath;
+        Requests.Add((path, request.Headers.TryGetValues("X-Aiflow-Token", out var tokens) ? tokens.Single() : null,
+            request.Content.Headers.ContentType?.MediaType, body));
+        if (path == "/api/notify")
+        {
+            return new HttpResponseMessage(NotifyStatus) { Content = new StringContent(NotifyAnswer, Encoding.UTF8, "application/json") };
+        }
+
         Actions.Add((Py.Str(body["action"]), Py.Str(body["project"])));
         OnAction?.Invoke();
         return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("{\"ok\": true}", Encoding.UTF8, "application/json") };
@@ -109,6 +137,9 @@ public abstract class CliCase : IDisposable
     /// <summary><c>ENQUEUE_WAIT_SECONDS</c> of the runs.</summary>
     protected double EnqueueWait { get; set; } = EnqueueWaitDefault;
 
+    /// <summary>How long the runs wait for a running queue pass (<c>CliSeams.TickWait</c>).</summary>
+    protected double TickWait { get; set; } = 60;
+
     /// <summary>The clock of the runs (<c>CliSeams.Time</c>).</summary>
     protected TimeProvider SeamsTime { get; set; } = TimeProvider.System;
 
@@ -126,6 +157,24 @@ public abstract class CliCase : IDisposable
 
     /// <summary>The terminal tabs opened for task sessions: task ids.</summary>
     protected List<string> Tabs { get; } = [];
+
+    /// <summary>The programs on PATH of the runs (<c>shutil.which</c>): name → path. None by default.</summary>
+    protected Dictionary<string, string> Tools { get; } = [];
+
+    /// <summary>The environment variables the runs read through <c>CliSeams.Environment</c>. None by default.</summary>
+    protected Dictionary<string, string> Variables { get; } = [];
+
+    /// <summary>Stdin of the runs is a terminal (<c>sys.stdin.isatty()</c>).</summary>
+    protected bool StdinIsTerminal { get; set; }
+
+    /// <summary>The interactive runs (<c>aiflow chat</c>): the argv, the folder, the environment.</summary>
+    protected List<(IReadOnlyList<string> Argv, string Cwd, IReadOnlyDictionary<string, string> Env)> Attached { get; } = [];
+
+    /// <summary>The exit code of the interactive runs.</summary>
+    protected int AttachCode { get; set; }
+
+    /// <summary>The command line of this aiflow (<c>CliSeams.Command</c>).</summary>
+    protected IReadOnlyList<string>? CommandLine { get; set; } = [Path.Combine("opt", "aiflow", "aiflow")];
 
     private const double EnqueueWaitDefault = 60;
 
@@ -155,6 +204,7 @@ public abstract class CliCase : IDisposable
         Time = SeamsTime,
         Sleep = Sleeps.Add,
         EnqueueWait = EnqueueWait,
+        TickWait = TickWait,
         Service = new ServiceClient(Panel, () => PanelUrl),
         Links = NoPanel.Instance,
         RunHub = args =>
@@ -163,6 +213,15 @@ public abstract class CliCase : IDisposable
             return 0;
         },
         TerminalColumns = () => null,
+        Which = name => Tools.GetValueOrDefault(name),
+        StdinIsTerminal = () => StdinIsTerminal,
+        Environment = name => Variables.GetValueOrDefault(name),
+        Attach = (argv, cwd, env) =>
+        {
+            Attached.Add((argv, cwd, env));
+            return AttachCode;
+        },
+        Command = () => CommandLine,
     };
 
     /// <summary>One <c>aiflow</c> command line: the exit code, stdout and stderr.</summary>

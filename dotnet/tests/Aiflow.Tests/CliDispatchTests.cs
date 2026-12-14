@@ -21,9 +21,9 @@ public sealed class CliDispatchTests() : CliCase("en")
     public void RootlessCommandDoesNotNeedARepository()
     {
         RepoRoot = () => throw new AiflowError("not a git repository");
-        var (code, _, stderr) = Run("doctor");
+        var (code, _, stderr) = Run("projects");
         Assert.Equal(1, code);
-        Assert.Equal("\"aiflow doctor\" is not ported to .NET yet: run the Python version of aiflow\n", stderr);
+        Assert.Equal("\"aiflow projects\" is not ported to .NET yet: run the Python version of aiflow\n", stderr);
     }
 
     [Fact]
@@ -47,10 +47,8 @@ public sealed class CliDispatchTests() : CliCase("en")
     }
 
     [Theory]
-    [InlineData("pause")]
-    [InlineData("cancel", "a")]
-    [InlineData("hold", "a")]
     [InlineData("ui")]
+    [InlineData("projects")]
     public void CommandsOfOtherTasksAreNotPorted(params string[] args)
     {
         var (code, stdout, stderr) = Run(args);
@@ -60,12 +58,13 @@ public sealed class CliDispatchTests() : CliCase("en")
     }
 
     [Fact]
-    public void StatusIntakeRulesIsNotPorted()
+    public void StatusIntakeRulesPrintsTheIntakeRules()
     {
         var (code, stdout, stderr) = Run("status", "--intake-rules");
-        Assert.Equal(1, code);
-        Assert.Equal(string.Empty, stdout);
-        Assert.Equal("\"aiflow status --intake-rules\" is not ported to .NET yet: run the Python version of aiflow\n", stderr);
+        Assert.Equal(0, code);
+        Assert.Equal(string.Empty, stderr);
+        Assert.Equal(Run("intake-rules").Out, stdout);
+        Assert.Contains("(the user's last message in this chat)", stdout, StringComparison.Ordinal);
     }
 
     [Fact]

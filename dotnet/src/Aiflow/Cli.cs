@@ -21,6 +21,8 @@ public static class Cli
 
     private static readonly Dictionary<string, Func<CliContext, int>> Handlers = new(StringComparer.Ordinal)
     {
+        ["init"] = InitCommand.Run,
+        ["chat"] = ChatCommand.Run,
         ["enqueue"] = EnqueueCommand.Run,
         ["report"] = AgentCommands.Report,
         ["status"] = AgentCommands.Status,
@@ -36,7 +38,29 @@ public static class Cli
         ["setup-worktree"] = c => WorktreeCommands.SetupWorktree(c.Args.Str("id")!, c.Args.Str("dir")!, c.Root, c.Stdout),
         ["after-merge"] = c => WorktreeCommands.AfterMerge(c.Args.Str("id")!, (int)(c.Args.Int("from_index") ?? 0), c.Root, c.Stdout),
         ["drop-worktree"] = c => WorktreeCommands.DropWorktree(c.Args.Str("id")!, c.Args.Str("dir")!, c.Root, c.Stdout),
+        ["pause"] = QueueControlCommands.Pause,
+        ["resume"] = QueueControlCommands.Resume,
+        ["fix-base"] = QueueControlCommands.FixBase,
+        ["hold"] = QueueControlCommands.Hold,
+        ["unhold"] = QueueControlCommands.Hold,
+        ["retry"] = QueueControlCommands.Retry,
+        ["cancel"] = TaskControlCommands.Cancel,
+        ["allow-path"] = TaskControlCommands.AllowPath,
+        ["attach"] = TaskControlCommands.Attach,
     };
+
+    /// <summary>The ported commands of <see cref="Rootless"/>: they get the root or null.</summary>
+    private static readonly Dictionary<string, Func<RootlessContext, int>> RootlessHandlers = new(StringComparer.Ordinal)
+    {
+        ["notify"] = RootlessCommands.Notify,
+        ["statusline"] = RootlessCommands.Statusline,
+        ["doctor"] = c => DoctorCommand.Run(AsCliContext(c)),
+        ["gh-env"] = c => GhEnvCommand.Run(AsCliContext(c)),
+        ["intake-rules"] = c => IntakeRulesCommand.Run(AsCliContext(c)),
+    };
+
+    /// <summary>The context of a command class for a rootless run: <see cref="CliContext.RepositoryRoot"/> may be null.</summary>
+    private static CliContext AsCliContext(RootlessContext c) => new(c.Args, c.Root, c.Stdin, c.Stdout, c.Stderr, c.Seams);
 
     /// <summary>
     /// Runs one command line and returns the exit code. Output is written with <c>\n</c> line ends; the caller gives
@@ -112,7 +136,9 @@ public static class Cli
 
             if (Rootless.Contains(cmd))
             {
-                return NotPorted($"aiflow {cmd}", stderr);
+                return RootlessHandlers.TryGetValue(cmd, out var rootless)
+                    ? rootless(new RootlessContext(parsed, root, stdin, stdout, stderr, seams))
+                    : NotPorted($"aiflow {cmd}", stderr);
             }
 
             if (root is null)
@@ -120,14 +146,13 @@ public static class Cli
                 throw new AiflowError(Lang.L("запустите aiflow внутри git-репозитория", "run aiflow inside a git repository"));
             }
 
+            var context = new CliContext(parsed, root, stdin, stdout, stderr, seams);
             if (cmd == "status" && parsed.Flag("intake_rules"))
             {
-                return NotPorted("aiflow status --intake-rules", stderr);
+                return IntakeRulesCommand.Run(context);
             }
 
-            return Handlers.TryGetValue(cmd, out var handler)
-                ? handler(new CliContext(parsed, root, stdin, stdout, stderr, seams))
-                : NotPorted($"aiflow {cmd}", stderr);
+            return Handlers.TryGetValue(cmd, out var handler) ? handler(context) : NotPorted($"aiflow {cmd}", stderr);
         }
         catch (AiflowError e)
         {
