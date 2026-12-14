@@ -13,8 +13,9 @@ namespace Aiflow.Queue.Dispatch;
 /// calls a human. Tasks, the queue and the config stay <see cref="JsonObject"/>, as the dictionaries of Python.
 /// </summary>
 /// <remarks>
-/// This is the first part of the port: the pass, the sessions, the reports and the scheduling. The parts that other
-/// tasks port are stubs in <c>Dispatcher.Stubs.cs</c>, each with the task that replaces it.
+/// The partial files split the dispatcher by subject: the pass, the sessions, the reports and the scheduling; the
+/// review queue, the review and the merge; the worktrees and after_merge; the base branch and its repair
+/// (<c>Dispatcher.Base.cs</c>, <c>Dispatcher.BaseFix.cs</c>).
 /// </remarks>
 public partial class Dispatcher
 {
