@@ -106,6 +106,20 @@ print("python-hook", Path(__file__).name)
 """
 
 
+# The fake binary on Windows is findstr: `aiflow doctor` prints the lines of stdin that contain "doctor".
+DOCTOR_STDIN = "doctor-stdin\n"
+
+
+def assert_doctor_ran_the_binary(case: unittest.TestCase, p: subprocess.CompletedProcess) -> None:
+    """aiflow doctor under dotnet runs the .NET binary like any other command: no Python, no AIFLOW_DOTNET_BIN."""
+    out = p.stdout.decode("utf-8", "replace")
+    case.assertEqual(p.returncode, 0, p.stderr.decode("utf-8", "replace"))
+    case.assertNotIn("python", out)
+    case.assertIn("doctor-stdin", out)
+    if not WINDOWS:
+        case.assertIn("dotnet doctor", out)
+
+
 class Release:
     """Поддельные релизы: GET /build-<sha>/<файл> — 302 на /files/…, оттуда файл; чего нет — 404."""
 
@@ -377,14 +391,11 @@ class ShWrappers(WrapperCase):
         self.assert_dotnet(self.sh("aiflow", *DOTNET_ARGS, root=root, env=env), root=root)
         self.assertEqual(self.release.hits, [])
 
-    def test_doctor_goes_to_python_with_the_binary(self):
+    def test_doctor_runs_the_binary_like_any_command(self):
         self.release.publish(NEW)
-        p = self.sh("aiflow", "doctor", env=self.env(AIFLOW_ENGINE="dotnet"))
-        self.assert_python(p, args="doctor")
-        given = self.out(p).split("dotnet_bin=", 1)[1].splitlines()[0]
-        self.assertTrue(Path(given).is_file(), given)
-        self.assertEqual(Path(given).resolve(), self.installed().resolve())
-        # No binary to be had (no release of OLD, another home): a stale AIFLOW_DOTNET_BIN is not passed on.
+        p = self.sh("aiflow", "doctor", env=self.env(AIFLOW_ENGINE="dotnet"), input=DOCTOR_STDIN)
+        assert_doctor_ran_the_binary(self, p)
+        # No binary to be had (no release of OLD, another home): Python runs, a stale AIFLOW_DOTNET_BIN is not passed on.
         (self.tmp / "home2").mkdir()
         later = time.time() + 100
         os.utime(self.old / ".claude-plugin" / "plugin.json", (later, later))
@@ -466,12 +477,16 @@ class CmdWrapper(WrapperCase):
         self.assert_dotnet(self.cmd(*DOTNET_ARGS, root=root, env=env))
         self.assertEqual(self.release.hits, [])
 
-    def test_doctor_goes_to_python_with_the_binary(self):
+    def test_doctor_runs_the_binary_like_any_command(self):
         self.release.publish(NEW)
-        p = self.cmd("doctor", env=self.env(AIFLOW_ENGINE="dotnet"))
+        p = self.cmd("doctor", env=self.env(AIFLOW_ENGINE="dotnet"), input=DOCTOR_STDIN)
+        assert_doctor_ran_the_binary(self, p)
+        # No binary to be had (no release, another home): Python runs, a stale AIFLOW_DOTNET_BIN is not passed on.
+        (self.tmp / "home2").mkdir()
+        p = self.cmd("doctor", env=self.env(AIFLOW_ENGINE="dotnet", AIFLOW_DOTNET_BIN="x", AIFLOW_HOME=str(self.tmp / "home2"),
+                                            AIFLOW_RELEASE_URL=self.release.url + "/none"))
         self.assert_python(p, args="doctor")
-        given = self.out(p).split("dotnet_bin=", 1)[1].splitlines()[0]
-        self.assertEqual(Path(given).resolve(), self.installed().resolve())
+        self.assertIn("dotnet_bin=\n", self.out(p))
 
 
 class DoctorEngineLine(ProjectCase):

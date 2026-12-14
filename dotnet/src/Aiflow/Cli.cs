@@ -18,8 +18,18 @@ public static class Cli
         "gh-env", "node",
     };
 
+    /// <summary>The rootless commands that are ported: their context has a null root outside a repository.</summary>
+    private static readonly Dictionary<string, Func<CliContext, int>> RootlessHandlers = new(StringComparer.Ordinal)
+    {
+        ["doctor"] = DoctorCommand.Run,
+        ["gh-env"] = GhEnvCommand.Run,
+        ["intake-rules"] = IntakeRulesCommand.Run,
+    };
+
     private static readonly Dictionary<string, Func<CliContext, int>> Handlers = new(StringComparer.Ordinal)
     {
+        ["init"] = InitCommand.Run,
+        ["chat"] = ChatCommand.Run,
         ["enqueue"] = EnqueueCommand.Run,
         ["report"] = AgentCommands.Report,
         ["status"] = AgentCommands.Status,
@@ -98,7 +108,9 @@ public static class Cli
 
             if (Rootless.Contains(cmd))
             {
-                return NotPorted($"aiflow {cmd}", stderr);
+                return RootlessHandlers.TryGetValue(cmd, out var rootless)
+                    ? rootless(new CliContext(parsed, root, stdin, stdout, stderr, seams))
+                    : NotPorted($"aiflow {cmd}", stderr);
             }
 
             if (root is null)
@@ -106,14 +118,13 @@ public static class Cli
                 throw new AiflowError(Lang.L("запустите aiflow внутри git-репозитория", "run aiflow inside a git repository"));
             }
 
+            var context = new CliContext(parsed, root, stdin, stdout, stderr, seams);
             if (cmd == "status" && parsed.Flag("intake_rules"))
             {
-                return NotPorted("aiflow status --intake-rules", stderr);
+                return IntakeRulesCommand.Run(context);
             }
 
-            return Handlers.TryGetValue(cmd, out var handler)
-                ? handler(new CliContext(parsed, root, stdin, stdout, stderr, seams))
-                : NotPorted($"aiflow {cmd}", stderr);
+            return Handlers.TryGetValue(cmd, out var handler) ? handler(context) : NotPorted($"aiflow {cmd}", stderr);
         }
         catch (AiflowError e)
         {

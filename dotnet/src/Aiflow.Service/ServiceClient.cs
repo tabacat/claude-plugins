@@ -81,6 +81,79 @@ public sealed class ServiceClient
         return cfg;
     }
 
+    /// <summary>
+    /// <c>newest_install</c>: the newest installed version of the plugin and its <c>scripts/aiflow.py</c>. The versions
+    /// lie next to each other (<c>…/aiflow/&lt;version&gt;/scripts/aiflow.py</c>); this one is
+    /// <paramref name="pluginRoot"/> (default: the plugin root of this executable) with the rank
+    /// <paramref name="ownVersion"/> (default: <see cref="BuildInfo.Version"/>). Another install wins only with a larger
+    /// rank, compared as numbers between dots; a rank that is not numbers counts as 0.
+    /// </summary>
+    public static (string Rank, string Script) NewestInstall(string? pluginRoot = null, string? ownVersion = null)
+    {
+        var root = pluginRoot ?? AiflowPaths.PluginRoot()
+            ?? throw new AiflowError(Lang.L("не найдена папка плагина aiflow: задайте AIFLOW_PLUGIN_ROOT",
+                "the aiflow plugin folder is not found: set AIFLOW_PLUGIN_ROOT"));
+        var best = (Rank: ownVersion ?? BuildInfo.Version, Script: Path.Combine(root, "scripts", "aiflow.py"));
+        var parent = Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(Path.GetFullPath(root)));
+        if (parent is null || !Directory.Exists(parent))
+        {
+            return best;
+        }
+
+        foreach (var dir in Directory.GetDirectories(parent).Order(StringComparer.Ordinal))
+        {
+            var script = Path.Combine(dir, "scripts", "aiflow.py");
+            if (!File.Exists(script))
+            {
+                continue;
+            }
+
+            var rank = BuildInfo.InstallRank(dir);
+            if (CompareVersions(rank, best.Rank) > 0)
+            {
+                best = (rank, script);
+            }
+        }
+
+        return best;
+    }
+
+    /// <summary>
+    /// <c>_version_tuple</c> compared as Python tuples: the numbers between dots in order, a longer tuple is larger when
+    /// the shorter one is its start; a version with a part that is not a number is <c>(0,)</c>.
+    /// </summary>
+    public static int CompareVersions(string a, string b)
+    {
+        var x = VersionTuple(a);
+        var y = VersionTuple(b);
+        for (var i = 0; i < Math.Min(x.Count, y.Count); i++)
+        {
+            if (x[i] != y[i])
+            {
+                return x[i].CompareTo(y[i]);
+            }
+        }
+
+        return x.Count.CompareTo(y.Count);
+    }
+
+    private static List<System.Numerics.BigInteger> VersionTuple(string v)
+    {
+        var parts = new List<System.Numerics.BigInteger>();
+        foreach (var part in v.Split('.'))
+        {
+            if (!System.Numerics.BigInteger.TryParse(part.Trim(), System.Globalization.NumberStyles.AllowLeadingSign,
+                    System.Globalization.CultureInfo.InvariantCulture, out var n))
+            {
+                return [System.Numerics.BigInteger.Zero];
+            }
+
+            parts.Add(n);
+        }
+
+        return parts;
+    }
+
     /// <summary><c>panel_token</c>: the token of the panel, kept between restarts of the service.</summary>
     public static string PanelToken() => Token("panel.token");
 

@@ -54,6 +54,47 @@ public sealed record CliSeams
     /// <summary>The width of the terminal of stdout; null when stdout is not a terminal.</summary>
     public Func<int?> TerminalColumns { get; init; } = ConsoleColumns;
 
+    /// <summary><c>shutil.which</c>: the path of a program on PATH, or null.</summary>
+    public Func<string, string?> Which { get; init; } = ProcessRunner.Which;
+
+    /// <summary><c>sys.stdin.isatty()</c>.</summary>
+    public Func<bool> StdinIsTerminal { get; init; } = () => !Console.IsInputRedirected;
+
+    /// <summary><c>os.environ.get</c>: a variable of the environment, or null.</summary>
+    public Func<string, string?> Environment { get; init; } = System.Environment.GetEnvironmentVariable;
+
+    /// <summary>
+    /// An interactive program in this console (<c>subprocess.call</c>: the argv, the folder, the whole environment);
+    /// returns its exit code. <c>aiflow chat</c> runs <c>claude attach</c> with it.
+    /// </summary>
+    public Func<IReadOnlyList<string>, string, IReadOnlyDictionary<string, string>, int> Attach { get; init; } = RunInConsole;
+
+    /// <summary>
+    /// The command line that starts this aiflow (the apphost, or <c>dotnet aiflow.dll</c>); null when it is not known
+    /// (a test host).
+    /// </summary>
+    public Func<IReadOnlyList<string>?> Command { get; init; } = AiflowProcess.Command;
+
+    private static int RunInConsole(IReadOnlyList<string> argv, string cwd, IReadOnlyDictionary<string, string> env)
+    {
+        var info = new System.Diagnostics.ProcessStartInfo(argv[0]) { WorkingDirectory = cwd, UseShellExecute = false };
+        foreach (var arg in argv.Skip(1))
+        {
+            info.ArgumentList.Add(arg);
+        }
+
+        info.Environment.Clear();
+        foreach (var (key, value) in env)
+        {
+            info.Environment[key] = value;
+        }
+
+        using var process = System.Diagnostics.Process.Start(info)
+            ?? throw new AiflowError(Lang.L($"не удалось запустить {argv[0]}", $"could not start {argv[0]}"));
+        process.WaitForExit();
+        return process.ExitCode;
+    }
+
     private static int? ConsoleColumns()
     {
         if (Console.IsOutputRedirected)
