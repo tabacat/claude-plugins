@@ -36,7 +36,13 @@ public abstract class ProjectCase : PromptTests
     /// <summary><c>plan_checks</c>: the <c>aiflow review-plan</c> runs: task, PR and folder.</summary>
     protected List<(string Task, long? Pr, string Cwd)> PlanChecks { get; } = [];
 
-    /// <summary><c>spawn_pid</c>: the pid the plan check gets; a dead pid or null tests a reviewer that died or never started.</summary>
+    /// <summary><c>spawned</c>: the <c>aiflow review</c> runs that aiflow started itself: task, PR and folder.</summary>
+    protected List<(string Task, long? Pr, string Cwd)> Spawned { get; } = [];
+
+    /// <summary>
+    /// <c>spawn_pid</c>: the pid the review and the plan check get; a dead pid or null tests a reviewer that died or
+    /// never started.
+    /// </summary>
     protected long? SpawnPid { get; set; } = Environment.ProcessId;
 
     protected DispatchSpawners Spawners => new()
@@ -47,7 +53,11 @@ public abstract class ProjectCase : PromptTests
             Setups.Add(Py.Str(t["id"]));
             return Environment.ProcessId;
         },
-        SpawnReview = (_, _, _) => Environment.ProcessId,
+        SpawnReview = (_, t, cwd) =>
+        {
+            Spawned.Add((Py.Str(t["id"]), Py.Int(t["pr"]), cwd));
+            return SpawnPid;
+        },
         SpawnPlanCheck = (_, t, cwd) =>
         {
             PlanChecks.Add((Py.Str(t["id"]), Py.Int(t["pr"]), cwd));
@@ -190,6 +200,54 @@ public abstract class ProjectCase : PromptTests
         Claude.FinishTurn(Sid(tid, "planner"));
         Tick();
     }
+
+    /// <summary><c>to_ready</c>: a task whose PR waits for the review queue (the worker ended its turn).</summary>
+    protected void ToReady(string tid, int pr, IEnumerable<string>? files = null, double readyMinutesAgo = 0)
+    {
+        var t = Add(tid);
+        Gh.AddPr(pr, tid, files: files);
+        Claude.Sessions[$"w-{tid}"] = new JsonObject
+        {
+            ["id"] = $"w-{tid}",
+            ["name"] = $"worker: {tid}",
+            ["state"] = "done",
+            ["sessionId"] = $"uuid-w-{tid}",
+            ["updatedAt"] = Ago(0),
+        };
+        t["state"] = "ready";
+        t["pr"] = pr;
+        t["plan_approved"] = true;
+        t["ready_at"] = Ago(readyMinutesAgo);
+        t["comments_seen_at"] = Ago(0);
+        t["comments_floor"] = Ago(0);
+        t["sessions"] = new JsonObject
+        {
+            ["planner"] = new JsonArray(),
+            ["worker"] = new JsonArray(new JsonObject
+            {
+                ["id"] = $"w-{tid}",
+                ["name"] = $"worker: {tid}",
+                ["session_id"] = $"uuid-w-{tid}",
+                ["started_at"] = Ago(30),
+            }),
+        };
+        Store.SaveTask(t);
+    }
+
+    /// <summary>The worker entry of the task's last session (<c>t["sessions"]["worker"][-1]</c>).</summary>
+    protected static JsonObject LastWorker(JsonObject t) => (JsonObject)((JsonArray)t["sessions"]!["worker"]!)[^1]!;
+
+    /// <summary>The events of the kind, their texts.</summary>
+    protected static List<string> Texts(IEnumerable<JsonObject> events, string kind) =>
+        [.. events.Where(e => Py.Str(e["kind"]) == kind).Select(e => Py.Str(e["text"]))];
+
+    /// <summary>Writes <c>review.json</c> of the task, as <c>aiflow review</c> does.</summary>
+    protected void WriteReview(string tid, JsonObject review) =>
+        PyJson.Write(Path.Combine(Project.Root, ".aiflow", tid, "review.json"), review);
+
+    /// <summary>The review lock list of the queue.</summary>
+    protected List<string> ReviewLocks =>
+        [.. (Store.Queue()["review_locks"] as JsonArray ?? []).Select(x => Py.Str(x))];
 
     /// <summary>A worker at work on a task without a plan: the planner delegated it.</summary>
     protected void ToDelegated(string tid)

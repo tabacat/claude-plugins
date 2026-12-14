@@ -91,7 +91,6 @@ public sealed class PlanningTests : ProjectCase
     [Fact]
     public void PlannerDoingTheTaskItselfStaysInPlanning()
     {
-        // the in_review end (the label is no longer "планировщик делает сам") → dotnet-dispatch-flow
         Add("a");
         Tick();
         var row = Row();
@@ -106,6 +105,12 @@ public sealed class PlanningTests : ProjectCase
         Assert.Equal(TaskStates.Stages.ToList().IndexOf("in_progress"), Py.Int(row["stage"]));
         Assert.Equal("планировщик делает сам, PR появится по готовности. Что делает: переношу кнопку влево",
             Py.Str(row["activity"]));
+        Gh.AddPr(7, "a", body: "Что сделано");
+        Report("a", "planner", "ready_for_review", 7);
+        Claude.FinishTurn(Sid("a", "planner"));
+        Tick();
+        Assert.Equal("in_review", State("a"));
+        Assert.NotEqual("планировщик делает сам", Py.Str(Row()["label"]));
     }
 
     [Fact]
@@ -261,6 +266,46 @@ public sealed class EnglishEventsTests : ProjectCase
         Assert.Equal(["queue resumed"],
             Tick().Where(e => Py.Str(e["kind"]) == "unpaused").Select(e => Py.Str(e["text"])));
     }
+
+    [Fact]
+    public void NeedsHumanWithAReason()
+    {
+        Environment.SetEnvironmentVariable("AIFLOW_LANG", "en");
+        Lang.Forget();
+        ToReady("a", 1, files: ["a.py"]);
+        Tick();
+        Report("a", "worker", "approved", 1);
+        Claude.FinishTurn("w-a");
+        Tick();
+        Patch("a", new JsonObject { ["approved_at"] = Ago(61) });
+        var text = Assert.Single(Texts(Tick(), "needs_human"));
+        Assert.StartsWith("a: needs you — PR #1 is approved but not merged within 60 min.", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("Что сделать", text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Merged()
+    {
+        Environment.SetEnvironmentVariable("AIFLOW_LANG", "en");
+        Lang.Forget();
+        ToReady("a", 1, files: ["a.py"]);
+        Tick();
+        Gh.Prs[1]["state"] = "MERGED";
+        Assert.Equal(["a: merged into master — PR #1"], Texts(Tick(), "merged"));
+    }
+}
+
+/// <summary><c>RussianStaysRussian</c> of <c>test_lang_dispatcher.py</c>: without AIFLOW_LANG=en the events stay Russian.</summary>
+public sealed class RussianStaysRussianTests : ProjectCase
+{
+    [Fact]
+    public void Merged()
+    {
+        ToReady("a", 1, files: ["a.py"]);
+        Tick();
+        Gh.Prs[1]["state"] = "MERGED";
+        Assert.Equal(["a: смержено в master — PR #1"], Texts(Tick(), "merged"));
+    }
 }
 
 /// <summary><c>SearchRule</c> of <c>test_dispatcher.py</c>: the rule of the code search in the launch prompt.</summary>
@@ -405,6 +450,187 @@ public sealed class ReportChecksTests : ProjectCase
             events.Where(e => Py.Str(e["kind"]) == "ready").Select(e => Py.Str(e["text"])));
         Assert.DoesNotContain("ready", Settings.NotifyKinds); // in the feed, no system notification
     }
+
+    [Fact]
+    public void DoneAfterThePrWasMergedFinishesTheTask()
+    {
+        // the PR was merged while the task was with the worker again: done of a task with a PR must finish it
+        Implementing();
+        Gh.Prs[7]["state"] = "MERGED";
+        Report("a", "worker", "done");
+        Tick();
+        Assert.Equal("merged", State("a"));
+    }
+
+    [Fact]
+    public void ApprovedReviewThatMergedThePrFinishesTheTask()
+    {
+        Implementing();
+        Gh.Prs[7]["state"] = "MERGED";
+        Report("a", "worker", "approved", 7);
+        Tick();
+        Assert.Equal("merged", State("a"));
+    }
+
+    [Fact]
+    public void ReadyAfterThePrWasMergedFinishesTheTask()
+    {
+        Implementing();
+        Gh.Prs[7]["state"] = "MERGED";
+        Report("a", "worker", "ready_for_review", 7);
+        Tick();
+        Assert.Equal("merged", State("a"));
+    }
+
+    private string? PrState() => Py.AsString(Task("a")["pr_state"]);
+
+    [Fact]
+    public void PrStateFollowsThePullRequest()
+    {
+        Implementing();
+        Tick(); // the PR came with the report of the last pass: the states are read at the start of a pass
+        Assert.Equal("open", PrState());
+        Gh.Prs[7]["isDraft"] = true;
+        Tick();
+        Assert.Equal("draft", PrState());
+        Gh.Prs[7]["isDraft"] = false;
+        Gh.Prs[7]["state"] = "CLOSED";
+        Tick();
+        Assert.Equal("closed", PrState());
+    }
+
+    [Fact]
+    public void MergeSetsPrStateMerged()
+    {
+        Implementing();
+        Gh.Prs[7]["state"] = "MERGED";
+        Report("a", "worker", "done");
+        Tick();
+        Assert.Equal("merged", PrState());
+    }
+
+    private JsonObject FinishedWithPr(string tid, int n, string state = "merged", string prState = "MERGED")
+    {
+        Add(tid);
+        Patch(tid, new JsonObject { ["pr"] = n, ["state"] = state });
+        var pr = Gh.AddPr(n, tid, state: prState);
+        pr["additions"] = 30;
+        pr["deletions"] = 8;
+        pr["mergedAt"] = "2026-12-10T09:00:00Z";
+        return pr;
+    }
+
+    private JsonObject? Lines(string tid) => Task(tid)["pr_lines"] as JsonObject;
+
+    private static JsonObject Counted(int n) => new()
+    {
+        ["pr"] = n,
+        ["additions"] = 30,
+        ["deletions"] = 8,
+        ["merged_at"] = "2026-12-10T09:00:00Z",
+    };
+
+    [Fact]
+    public void MergeRecordsTheLinesOfThePr()
+    {
+        Implementing();
+        var pr = Gh.Prs[7];
+        pr["state"] = "MERGED";
+        pr["additions"] = 12;
+        pr["deletions"] = 3;
+        pr["mergedAt"] = "2026-12-11T10:00:00Z";
+        Tick();
+        Assert.True(JsonNode.DeepEquals(new JsonObject
+        {
+            ["pr"] = 7,
+            ["additions"] = 12,
+            ["deletions"] = 3,
+            ["merged_at"] = "2026-12-11T10:00:00Z",
+        }, Lines("a")));
+        Assert.Empty(Gh.Batches); // the numbers come from the usual pass, without a backfill
+    }
+
+    [Fact]
+    public void BackfillFillsOldMergedAndDoneTasks()
+    {
+        FinishedWithPr("old", 21);
+        FinishedWithPr("later", 22, state: "done"); // an interactive session left the PR, it was merged later
+        Tick();
+        foreach (var (tid, n) in new[] { ("old", 21), ("later", 22) })
+        {
+            Assert.True(JsonNode.DeepEquals(Counted(n), Lines(tid)), tid);
+        }
+
+        Tick();
+        Assert.Single(Gh.Batches); // the result is there: not asked again
+    }
+
+    [Fact]
+    public void BackfillFailedBatchMarksNothing()
+    {
+        FinishedWithPr("old", 21);
+        Gh.Down = true;
+        Tick();
+        Assert.Null(Lines("old"));
+        Gh.Down = false;
+        Tick();
+        Assert.Equal(30, Py.Int(Lines("old")!["additions"]));
+    }
+
+    [Fact]
+    public void BackfillMarksMissingAndClosedPrsFinal()
+    {
+        Add("gone");
+        Patch("gone", new JsonObject { ["pr"] = 31, ["state"] = "merged" }); // no such PR in GitHub
+        FinishedWithPr("shut", 32, state: "cancelled", prState: "CLOSED");
+        Tick();
+        Assert.Equal("not_found", Py.Str(Lines("gone")!["none"]));
+        Assert.Equal("closed", Py.Str(Lines("shut")!["none"]));
+        Tick();
+        Assert.Single(Gh.Batches);
+    }
+
+    [Fact]
+    public void BackfillAsksAnOpenPrAgainAfterAnHour()
+    {
+        FinishedWithPr("later", 22, state: "done", prState: "OPEN");
+        Tick();
+        Assert.True(Py.Truthy(Lines("later")!["open"]));
+        Tick();
+        Assert.Single(Gh.Batches);
+        Patch("later", new JsonObject { ["pr_lines"] = new JsonObject { ["pr"] = 22, ["open"] = true, ["at"] = Ago(61) } });
+        Gh.Prs[22]["state"] = "MERGED";
+        Tick();
+        Assert.Equal(2, Gh.Batches.Count);
+        Assert.Equal(30, Py.Int(Lines("later")!["additions"]));
+    }
+
+    [Fact]
+    public void BackfillCapturesAChangedPrAgain()
+    {
+        FinishedWithPr("old", 21);
+        Patch("old", new JsonObject
+        {
+            ["pr_lines"] = new JsonObject { ["pr"] = 5, ["additions"] = 1, ["deletions"] = 1, ["merged_at"] = "2026-12-01T09:00:00Z" },
+        });
+        Tick();
+        Assert.Equal(21, Py.Int(Lines("old")!["pr"]));
+        Assert.Equal(30, Py.Int(Lines("old")!["additions"]));
+    }
+
+    [Fact]
+    public void BackfillTakesAtMostThreeBatchesATick()
+    {
+        for (var i = 0; i < 70; i++)
+        {
+            FinishedWithPr($"t{i}", 100 + i);
+        }
+
+        Tick();
+        Assert.Equal([20, 20, 20], Gh.Batches.Select(b => b.Count));
+        Tick();
+        Assert.Equal(70, Gh.Batches.Sum(b => b.Count));
+    }
 }
 
 /// <summary><c>TurnWithoutReport</c> of <c>test_dispatcher.py</c>.</summary>
@@ -531,8 +757,24 @@ public sealed class SessionModelTests : ProjectCase
         Claude.FinishTurn(Sid("a", "planner"));
         Tick();
         var t = Task("a");
-        Assert.Contains(Py.Str(t["state"]), new[] { "ready", "in_review" });
+        Assert.Equal("in_review", Py.Str(t["state"]));
         Assert.Equal((7L, "simple", true), (Py.Int(t["pr"]), Py.Str(t["complexity"]), Py.Truthy(t["self_executed"])));
+        Assert.Equal("opus", Py.Str(Claude.Resumed[^1]["model"])); // the review wakes it on its own model
+    }
+
+    [Fact]
+    public void SessionsRecordedBeforeThisVersionGetTheConfiguredModel()
+    {
+        ToReady("a", 1, files: ["a.py"]); // a worker entry without the field model
+        Tick();
+        Assert.Equal("sonnet", Py.Str(Claude.Resumed[^1]["model"]));
+        ToReady("b", 2, files: ["b.py"]);
+        var t = Task("b");
+        t["self_executed"] = true;
+        LastWorker(t)["name"] = "planner: b"; // the session of the planner that did the task itself
+        Store.SaveTask(t);
+        Tick();
+        Assert.Equal("opus", Py.Str(Claude.Resumed[^1]["model"]));
     }
 
     [Fact]

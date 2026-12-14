@@ -545,6 +545,74 @@
       ]
     },
     {
+      "name": "review_approved_then_merged",
+      "steps": [
+        {"do": "add", "id": "a"},
+        {"do": "tick"},
+        {"do": "report", "id": "a", "role": "planner", "status": "delegate", "summary": "поручаю"},
+        {"do": "tick"},
+        {"do": "pr", "n": 7, "id": "a", "body": "Что сделано"},
+        {"do": "report", "id": "a", "role": "worker", "status": "ready_for_review", "pr": 7},
+        {"do": "finish", "id": "a", "role": "worker"},
+        {"do": "tick"},
+        {"do": "tick"},
+        {"do": "review", "id": "a", "pr": 7, "result": {"round": 1, "status": "approved"}},
+        {"do": "report", "id": "a", "role": "worker", "status": "approved", "pr": 7},
+        {"do": "tick"},
+        {"do": "pr", "n": 7, "id": "a", "body": "Что сделано", "state": "MERGED"},
+        {"do": "tick"}
+      ]
+    },
+    {
+      "name": "review_findings_wake_the_worker",
+      "steps": [
+        {"do": "add", "id": "a"},
+        {"do": "tick"},
+        {"do": "report", "id": "a", "role": "planner", "status": "delegate", "summary": "поручаю"},
+        {"do": "tick"},
+        {"do": "pr", "n": 7, "id": "a", "body": "Что сделано"},
+        {"do": "report", "id": "a", "role": "worker", "status": "ready_for_review", "pr": 7},
+        {"do": "finish", "id": "a", "role": "worker"},
+        {"do": "tick"},
+        {"do": "review", "id": "a", "pr": 7, "result": {"round": 1, "status": "changes_requested", "comments": [
+          {"severity": "blocking", "text": "нет теста"}, {"severity": "nit", "text": "опечатка"}]}},
+        {"do": "tick"},
+        {"do": "tick"}
+      ]
+    },
+    {
+      "name": "review_red_build",
+      "steps": [
+        {"do": "add", "id": "a"},
+        {"do": "tick"},
+        {"do": "report", "id": "a", "role": "planner", "status": "delegate", "summary": "поручаю"},
+        {"do": "tick"},
+        {"do": "pr", "n": 7, "id": "a", "body": "Что сделано"},
+        {"do": "report", "id": "a", "role": "worker", "status": "ready_for_review", "pr": 7},
+        {"do": "finish", "id": "a", "role": "worker"},
+        {"do": "tick"},
+        {"do": "review", "id": "a", "pr": 7, "result": {"round": 0, "status": "ci_failed", "failed": ["backend"]}},
+        {"do": "tick"}
+      ]
+    },
+    {
+      "name": "review_limit_reached",
+      "steps": [
+        {"do": "add", "id": "a"},
+        {"do": "tick"},
+        {"do": "report", "id": "a", "role": "planner", "status": "delegate", "summary": "поручаю"},
+        {"do": "tick"},
+        {"do": "pr", "n": 7, "id": "a", "body": "Что сделано"},
+        {"do": "report", "id": "a", "role": "worker", "status": "ready_for_review", "pr": 7},
+        {"do": "finish", "id": "a", "role": "worker"},
+        {"do": "tick"},
+        {"do": "review", "id": "a", "pr": 7, "result": {"round": 3, "status": "limit_reached"}},
+        {"do": "report", "id": "a", "role": "worker", "status": "limit_reached", "pr": 7,
+         "summary": "блокирующее замечание осталось"},
+        {"do": "tick"}
+      ]
+    },
+    {
       "name": "retry_with_pr",
       "steps": [
         {"do": "add", "id": "a"},

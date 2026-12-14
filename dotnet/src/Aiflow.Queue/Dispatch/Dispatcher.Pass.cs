@@ -239,6 +239,12 @@ public partial class Dispatcher
             case "in_progress":
                 AdvInProgress(t);
                 break;
+            case "ready":
+                AdvReady(t);
+                break;
+            case "in_review":
+                AdvInReview(t);
+                break;
             case "needs_human":
                 AdvNeedsHuman(t);
                 break;
@@ -264,7 +270,6 @@ public partial class Dispatcher
                 AdvCancelled(t);
                 break;
             default:
-                // the stages ready and in_review are ported by dotnet-dispatch-flow
                 break;
         }
     }
