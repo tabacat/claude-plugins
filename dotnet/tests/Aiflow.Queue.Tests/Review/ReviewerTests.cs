@@ -243,9 +243,23 @@ public sealed class ReviewerTests : RussianTests
     [Fact]
     public void OtherNamesOfTheSameKeysAreAccepted()
     {
-        // only the plan part: normalize of the code review is ported with the review round
+        // a reply from life: findings instead of comments, issue instead of text, an own severity
+        var reply = Json("""{"summary": "s", "findings": [{"severity": "must", "file": "a.sh", "line": 3, "issue": "сломано"}]}""");
+        var (verdict, comments, _) = ReviewPublish.Normalize(Reviewer.CoerceReply(reply, "comments")!, false);
+        Assert.Equal("changes", verdict);
+        Assert.Equal("""[{"severity": "blocking", "file": "a.sh", "line": 3, "text": "сломано"}]""", PyJson.Line(new JsonArray([.. comments])));
         var plan = Reviewer.CoerceReply(Json("""{"comments": [{"severity": "advice", "message": "уточнить"}]}"""), "findings")!;
         Assert.Equal("уточнить", Py.Str(PlanReview.NormalizePlan(plan).Findings[0]["text"]));
+    }
+
+    // test_review.py Pieces
+    [Fact]
+    public void UnknownSeverityIsBlocking()
+    {
+        var (verdict, cs, _) = ReviewPublish.Normalize(Json("""{"comments": [{"severity": "wat", "text": "x"}]}"""), false);
+        Assert.Equal(("changes", "blocking"), (verdict, Py.Str(cs[0]["severity"])));
+        Assert.Equal("changes", ReviewPublish.Normalize(Json("""{"comments": []}"""), true).Verdict); // a big diff without the confirmation that it was read
+        Assert.Equal("approve", ReviewPublish.Normalize(Json("""{"comments": [], "diff_fully_read": true}"""), true).Verdict);
     }
 
     [Fact]
