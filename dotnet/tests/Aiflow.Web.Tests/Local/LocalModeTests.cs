@@ -69,12 +69,60 @@ public sealed partial class LocalModeTests() : LocalCase("ru")
 
         Assert.Equal(HttpStatusCode.OK, reply.Status);
         var state = reply.Json;
-        Assert.Equal(["version", "lang", "service", "now", "projects"], state.EnumerateObject().Select(p => p.Name));
+        Assert.Equal(["version", "lang", "service", "now", "node", "projects"], state.EnumerateObject().Select(p => p.Name));
+        Assert.Equal(JsonValueKind.Null, state.GetProperty("node").ValueKind);
         Assert.Equal(BuildInfo.Current, state.GetProperty("version").GetString());
         Assert.Equal("ru", state.GetProperty("lang").GetString());
         Assert.True(state.GetProperty("service").GetBoolean());
         Assert.NotNull(Time.ParseIso(state.GetProperty("now").GetString()));
         Assert.Equal(["a", "b", "c"], state.GetProperty("projects").EnumerateArray().Select(p => p.GetProperty("key").GetString()));
+    }
+
+    private sealed class FakeNode(System.Text.Json.Nodes.JsonNode? info) : IPanelNode
+    {
+        public System.Text.Json.Nodes.JsonNode? Info() => info?.DeepClone();
+    }
+
+    private sealed class BrokenNode : IPanelNode
+    {
+        public System.Text.Json.Nodes.JsonNode? Info() => throw new IOException("status.json");
+    }
+
+    [Fact]
+    public async Task State_carries_the_node_of_this_machine()
+    {
+        await using var host = await LocalHost.StartAsync(s =>
+        {
+            s.AddSingleton<IProjectSource>(new FakeSource("a"));
+            s.AddSingleton<IActionTarget>(new FakeTarget());
+            s.AddSingleton<IPanelNode>(new FakeNode(new System.Text.Json.Nodes.JsonObject
+            {
+                ["origin"] = "https://hub.example",
+                ["status"] = "approved",
+                ["text"] = "сервер https://hub.example: подключена",
+            }));
+        });
+
+        var node = (await host.GetAsync("/api/state")).Json.GetProperty("node");
+
+        Assert.Equal(("https://hub.example", "approved", "сервер https://hub.example: подключена"),
+            (node.GetProperty("origin").GetString(), node.GetProperty("status").GetString(), node.GetProperty("text").GetString()));
+    }
+
+    [Fact]
+    public async Task Broken_node_files_do_not_break_the_state()
+    {
+        await using var host = await LocalHost.StartAsync(s =>
+        {
+            s.AddSingleton<IProjectSource>(new FakeSource("a"));
+            s.AddSingleton<IActionTarget>(new FakeTarget());
+            s.AddSingleton<IPanelNode>(new BrokenNode());
+        });
+
+        var reply = await host.GetAsync("/api/state");
+
+        Assert.Equal(HttpStatusCode.OK, reply.Status);
+        Assert.Equal(JsonValueKind.Null, reply.Json.GetProperty("node").ValueKind);
     }
 
     [Fact]

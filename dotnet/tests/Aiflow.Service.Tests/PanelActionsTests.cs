@@ -30,13 +30,11 @@ public sealed class PanelActionsTests : PanelCase
     };
 
     [Fact]
-    public void Every_action_of_the_registry_has_a_handler_but_the_node_ones()
+    public void Every_action_of_the_registry_has_a_handler()
     {
         var handlers = PanelActions.Handlers(new PanelContext(Seams, new LocalProjects(() => [Root], Clock)));
 
-        Assert.Equal(
-            ActionRegistry.All.Select(a => a.Name).Where(n => n is not ("node_join" or "node_leave")).Order(),
-            handlers.Keys.Order());
+        Assert.Equal(ActionRegistry.All.Select(a => a.Name).Order(), handlers.Keys.Order());
         Assert.Equal(Remote.Order(), ActionRegistry.All.Where(a => a.RemoteOk).Select(a => a.Name).Order());
     }
 

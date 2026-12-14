@@ -25,6 +25,12 @@ public abstract class AuthMode
     /// </summary>
     public virtual bool StateService => true;
 
+    /// <summary>
+    /// <c>/api/state</c> has <c>node</c> (the link of this machine to the server, <see cref="IPanelNode"/>): the local
+    /// panel only. The hub has none.
+    /// </summary>
+    public virtual bool StateHasNode => false;
+
     /// <summary><c>lang</c> of <c>/api/state</c>.</summary>
     public abstract string StateLang(IServiceProvider services);
 

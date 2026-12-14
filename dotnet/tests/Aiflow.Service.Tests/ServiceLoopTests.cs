@@ -412,6 +412,36 @@ public sealed class ServicePanelTests : ServiceCase
         await app.StopAsync();
     }
 
+    [Fact]
+    public void Pass_count_that_cannot_be_written_does_not_stop_the_round()
+    {
+        new ServiceClient(clock: Clock).Register(Root);
+        var ticks = 0;
+        var records = 0;
+        var host = new ServiceHost(Seams with
+        {
+            Tick = _ =>
+            {
+                ticks++;
+                return [];
+            },
+            RecordPass = _ =>
+            {
+                records++;
+                throw new IOException("passes.json is locked");
+            },
+        });
+
+        host.Round(Time.Iso());
+        Clock.Now += TimeSpan.FromSeconds(46);
+        host.Round(Time.Iso());
+
+        Assert.Equal(2, ticks);
+        Assert.Equal(2, records);
+        Assert.False(File.Exists(Path.Combine(Store.Runs, ServiceHost.TickError)));
+        host.ReleaseProjects();
+    }
+
     private static int Gen(string json) => (int)JsonNode.Parse(json)!["gen"]!;
 
     [Fact]

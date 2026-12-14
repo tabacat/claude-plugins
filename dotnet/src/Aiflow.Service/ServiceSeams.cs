@@ -117,7 +117,10 @@ public sealed record ServiceSeams
     /// <summary><c>app_installed</c>: the Start menu shortcut of the installed aiflow app, or null. None by default.</summary>
     public Func<string?> InstalledApp { get; init; } = () => null;
 
-    /// <summary><c>aiflow_node.record_pass</c> and <c>node.poke</c> after a pass. No-op until <c>dotnet-node</c>.</summary>
+    /// <summary>
+    /// <c>aiflow_node.record_pass</c> and <c>node.poke</c> after a pass. No-op by default; the executable sets
+    /// <c>NodeFiles.RecordPass</c> (the poke of the node client is not ported yet).
+    /// </summary>
     public Action<string> RecordPass { get; init; } = _ => { };
 
     /// <summary>The event sources by type (<c>aiflow_events.adapters</c>). Empty by default: tests start no source.</summary>
@@ -163,8 +166,8 @@ public sealed record ServiceSeams
     public Func<string, string> UpdatePlugin { get; init; } = marketplace => PluginUpdate.UpdatePlugin(marketplace);
 
     /// <summary>
-    /// <c>_node_view</c>: the link of this machine to the server for the settings form. "Not joined" until
-    /// <c>dotnet-node</c> ports the node client.
+    /// <c>_node_view</c>: the link of this machine to the server for the settings form. "Not joined" by default, so
+    /// tests read no node files; the executable sets <c>NodeCli.SettingsView</c>.
     /// </summary>
     public Func<JsonObject> NodeView { get; init; } = () => new JsonObject
     {

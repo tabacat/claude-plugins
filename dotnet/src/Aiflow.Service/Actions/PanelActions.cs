@@ -5,6 +5,7 @@ using Aiflow.Queue;
 using Aiflow.Queue.Prompts;
 using Aiflow.Server.Modes;
 using Aiflow.Service.Desktop;
+using Aiflow.Service.Node;
 using Aiflow.Tools;
 using Aiflow.View;
 using static Aiflow.Core.Lang;
@@ -13,7 +14,7 @@ namespace Aiflow.Service.Actions;
 
 /// <summary>
 /// The handlers of the panel actions (the methods of <c>Actions</c> of <c>aiflow_actions.py</c>): every action of
-/// <see cref="ActionRegistry"/> except <c>node_join</c> and <c>node_leave</c> (they come with the node client).
+/// <see cref="ActionRegistry"/>; <c>node_join</c> and <c>node_leave</c> call the node client (<see cref="NodeCli"/>).
 /// <see cref="LocalActions"/> finds and checks the project first; a handler gets the store (null for an action that
 /// needs none), the request and its origin.
 /// </summary>
@@ -65,7 +66,26 @@ public sealed partial class PanelActions
             ["set_test_command"] = (s, b, o) => a.SetTestCommand(s!, b, o),
             ["check_update"] = (_, _, _) => a.CheckUpdate(),
             ["update_plugin"] = (_, _, _) => a.UpdatePlugin(),
+            ["node_join"] = (_, b, _) => a.NodeJoin(b),
+            ["node_leave"] = (_, _, _) => NodeLeave(),
         };
+    }
+
+    /// <summary><c>node_join</c>: <c>aiflow node join</c> from the panel. One node per machine: no project.</summary>
+    private (int, JsonObject) NodeJoin(JsonObject body)
+    {
+        var name = OneLine(Py.Truthy(body["name"]) ? Py.Str(body["name"]) : string.Empty, int.MaxValue);
+        var r = NodeCli.Enroll(Value(body).Trim(), name.Length > 0 ? name : null, fresh: false, _c.Clock);
+        return r.Code != 0
+            ? Error(400, r.Message)
+            : (200, new JsonObject { ["ok"] = true, ["status"] = r.Status, ["origin"] = r.Origin, ["fingerprint"] = r.Fingerprint });
+    }
+
+    /// <summary><c>node_leave</c>: the key and the settings of the node are removed.</summary>
+    private static (int, JsonObject) NodeLeave()
+    {
+        NodeCli.Leave(quiet: true);
+        return Ok();
     }
 
     private static (int, JsonObject) Ok(JsonObject? extra = null)

@@ -67,6 +67,8 @@ public static class Cli
         ["projects"] = ServiceCommands.Projects,
         ["forget"] = ServiceCommands.Forget,
         ["app"] = ServiceCommands.App,
+        ["node"] = c => Service.Node.NodeCli.Run(c.Args.Str("node_cmd"), c.Args.Str("origin"), c.Args.Str("name"),
+            c.Args.Flag("new_key"), c.Args.Flag("json"), c.Stdout, c.Stderr, c.Seams.Time),
         ["url"] = ServiceCommands.Url,
     };
 
