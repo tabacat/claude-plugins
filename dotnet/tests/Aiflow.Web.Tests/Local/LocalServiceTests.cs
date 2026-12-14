@@ -13,6 +13,9 @@ public sealed class FakeSink(string token) : IEventSink
 {
     public List<JsonObject> Events { get; } = [];
 
+    /// <summary>The webhook of a source: null (the default) is an unknown source.</summary>
+    public Func<string, JsonObject, IReadOnlyDictionary<string, string>, List<JsonObject>?>? Hook { get; set; }
+
     public string NotifyToken() => token;
 
     public JsonObject Submit(JsonObject ev)
@@ -20,6 +23,9 @@ public sealed class FakeSink(string token) : IEventSink
         Events.Add(ev);
         return new JsonObject { ["ok"] = true };
     }
+
+    public List<JsonObject>? Webhook(string source, JsonObject body, IReadOnlyDictionary<string, string> query) =>
+        Hook?.Invoke(source, body, query);
 }
 
 /// <summary>The routes of the panel of the service: <c>/api/wait</c> and <c>/api/notify</c>.</summary>
@@ -96,6 +102,40 @@ public sealed class LocalServiceTests() : LocalCase("en")
         Assert.Equal("fix it", Py.Str(ev["text"]));
         Assert.Equal("a", Py.Str(ev["task"]));
         Assert.False(ev.ContainsKey("token"));
+    }
+
+    [Fact]
+    public async Task Notify_of_a_source_submits_the_events_of_its_webhook()
+    {
+        var sink = new FakeSink(NotifyToken);
+        var seen = new List<(string Source, string Body, string Token)>();
+        sink.Hook = (source, body, query) =>
+        {
+            seen.Add((source, body.ToJsonString(), query.GetValueOrDefault("token", "")));
+            return [new JsonObject { ["text"] = "one" }, new JsonObject { ["text"] = "two" }];
+        };
+        await using var host = await Start(new ChangeFeed(), sink);
+
+        var reply = await host.SendAsync(HttpMethod.Post, $"/api/notify?source=agentation&token={NotifyToken}",
+            """{"event": "submit"}""", token: null);
+
+        Assert.Equal(HttpStatusCode.OK, reply.Status);
+        Assert.Equal(2, reply.Json.GetProperty("results").GetArrayLength());
+        Assert.Equal(("agentation", """{"event":"submit"}""", NotifyToken), Assert.Single(seen));
+        Assert.Equal(["one", "two"], sink.Events.Select(e => Py.Str(e["text"])));
+    }
+
+    [Fact]
+    public async Task Notify_of_an_unknown_source_takes_the_body_as_events()
+    {
+        var sink = new FakeSink(NotifyToken);
+        await using var host = await Start(new ChangeFeed(), sink);
+
+        var reply = await host.SendAsync(HttpMethod.Post, "/api/notify?source=ci", """{"text": "red"}""", token: NotifyToken);
+
+        Assert.Equal(HttpStatusCode.OK, reply.Status);
+        var ev = Assert.Single(sink.Events);
+        Assert.Equal(("red", "ci"), (Py.Str(ev["text"]), Py.Str(ev["source"])));
     }
 
     [Fact]

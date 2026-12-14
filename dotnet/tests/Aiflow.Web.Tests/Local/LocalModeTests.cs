@@ -18,6 +18,43 @@ public sealed partial class LocalModeTests() : LocalCase("ru")
     [GeneratedRegex("nonce-([^']+)'")]
     private static partial Regex CspNonce();
 
+    [GeneratedRegex("\\son\\w+\\s*=\\s*[\"']")]
+    private static partial Regex HandlerAttribute();
+
+    [GeneratedRegex("(?:src|href)\\s*=\\s*[\"']https?:|url\\(\\s*[\"']?https?:|@import")]
+    private static partial Regex ForeignAddress();
+
+    [Fact]
+    public async Task Served_page_has_nothing_the_strict_csp_blocks()
+    {
+        await using var host = await LocalHost.StartAsync(new FakeSource(), new FakeTarget());
+
+        var page = (await host.GetAsync("/")).Body;
+
+        // a handler attribute (in the markup and in the strings for innerHTML); the property el.onclick = fn is allowed
+        Assert.Empty(HandlerAttribute().Matches(page));
+        foreach (var bad in new[] { "javascript:", "eval(", "new Function", "setTimeout(\"", "setTimeout('", "setInterval(\"" })
+        {
+            Assert.DoesNotContain(bad, page, StringComparison.Ordinal);
+        }
+
+        // no scripts, fonts or pictures from other addresses
+        Assert.Empty(ForeignAddress().Matches(page));
+    }
+
+    [Fact]
+    public async Task Served_page_has_the_ci_chip_of_the_base_branch()
+    {
+        await using var host = await LocalHost.StartAsync(new FakeSource(), new FakeTarget());
+
+        var page = (await host.GetAsync("/")).Body;
+
+        Assert.Contains("const BASE_SUFFIX = \"#base\"", page, StringComparison.Ordinal);
+        Assert.Contains("data-ci=\"${esc(p.key + BASE_SUFFIX)}\"", page, StringComparison.Ordinal);
+        Assert.Contains("function basePopHTML", page, StringComparison.Ordinal);
+        Assert.Contains("data-en=\"CI/CD of the main branch", page, StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task State_lists_the_projects_of_every_source_in_order()
     {

@@ -189,6 +189,14 @@ public sealed class ServiceCommandTests : CliCase
         Assert.Equal("Отдельно запущенной панели нет. Общая панель останавливается вместе со службой: aiflow down.\n", output);
     }
 
+    [Fact]
+    public void The_service_of_up_follows_the_agentation_source()
+    {
+        // _start_sources: every adapter of aiflow_events is a source the service can start
+        Assert.Equal(EventAdapters.All.Keys.Order(StringComparer.Ordinal), Commands.ServiceCommands.EventSources().Keys.Order(StringComparer.Ordinal));
+        Assert.Contains("agentation", Commands.ServiceCommands.EventSources().Keys);
+    }
+
     // a running service of this process (the lock time is real: older than the process it would be a stale pid)
     private void FakeRunning()
     {
