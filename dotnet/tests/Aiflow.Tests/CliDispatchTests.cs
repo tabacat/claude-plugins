@@ -21,9 +21,9 @@ public sealed class CliDispatchTests() : CliCase("en")
     public void RootlessCommandDoesNotNeedARepository()
     {
         RepoRoot = () => throw new AiflowError("not a git repository");
-        var (code, _, stderr) = Run("app");
+        var (code, _, stderr) = Run("url", "aiflow://panel");
         Assert.Equal(1, code);
-        Assert.Equal("\"aiflow app\" is not ported to .NET yet: run the Python version of aiflow\n", stderr);
+        Assert.Equal("\"aiflow url\" is not ported to .NET yet: run the Python version of aiflow\n", stderr);
     }
 
     [Fact]
@@ -47,7 +47,6 @@ public sealed class CliDispatchTests() : CliCase("en")
     }
 
     [Theory]
-    [InlineData("app")]
     [InlineData("url", "aiflow://panel")]
     public void CommandsOfOtherTasksAreNotPorted(params string[] args)
     {

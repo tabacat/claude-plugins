@@ -17,6 +17,7 @@ COPY dotnet/src/ src/
 COPY plugins/aiflow/scripts/ui.html /src/plugins/aiflow/scripts/ui.html
 COPY plugins/aiflow/scripts/mcp_app.html /src/plugins/aiflow/scripts/mcp_app.html
 COPY plugins/aiflow/web/ /src/plugins/aiflow/web/
+COPY plugins/aiflow/lib/launcher.py.tmpl plugins/aiflow/lib/mcp_launcher.py.tmpl /src/plugins/aiflow/lib/
 # No runtime identifier: the image gets the framework-dependent build, the runtime is in the base image.
 RUN dotnet publish src/Aiflow/Aiflow.csproj -c Release --no-restore -o /app
 

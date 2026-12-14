@@ -160,6 +160,91 @@ class Launchers(unittest.TestCase):
             found = sorted(cache.glob("*/scripts/aiflow.py"), key=ns["ver"])
             self.assertEqual(found[-1].parent.parent.name, "aaaaaaaaaaaa")
 
+    def test_written_launchers_have_lf_line_ends_and_compile(self):
+        import tempfile
+        import aiflow_mcp
+        with tempfile.TemporaryDirectory() as d, unittest.mock.patch.dict(os.environ, {"AIFLOW_HOME": d}):
+            for path in (svc._write_launcher(), aiflow_mcp.write_launcher()):
+                data = path.read_bytes()
+                self.assertNotIn(b"\r", data, path.name)
+                compile(data.decode("utf-8"), path.name, "exec")
+
+
+class Engine(ProjectCase):
+    """Запускалка выбирает движок по правилу lib/engine.*: двоичный файл .NET, без него обёртка установки
+    (только служба и ярлык) или Python."""
+
+    EXE = "aiflow.exe" if os.name == "nt" else "aiflow"
+    NO_WINDOW = 0x08000000 if os.name == "nt" else 0
+
+    def setUp(self):
+        super().setUp()
+        self.cache = self.tmp / "plugins" / "cache" / "m" / "aiflow"
+        self.root = self.cache / "abcdef123456"
+        (self.root / "scripts").mkdir(parents=True)
+        self.script = self.root / "scripts" / "aiflow.py"
+        self.script.write_text("", encoding="utf-8")
+        (self.root / "bin").mkdir()
+        self.wrapper = self.root / "bin" / ("aiflow.cmd" if os.name == "nt" else "aiflow")
+        self.wrapper.write_text("", encoding="utf-8")
+        self.exe = svc.home() / "bin" / self.root.name / self.EXE
+        self.text = svc.LAUNCHER.format(cache=str(self.cache), fallback="x", path="")
+        p = unittest.mock.patch.dict(os.environ, {"AIFLOW_ENGINE": "dotnet"})
+        p.start()
+        self.addCleanup(p.stop)
+
+    def run_launcher(self, *argv: str) -> tuple[list, int, str | None]:
+        """→ (команда, флаги создания процесса, AIFLOW_PLUGIN_ROOT) — что запускалка запустила бы."""
+        calls = []
+
+        def call(cmd, **kw):
+            calls.append((cmd, kw.get("creationflags", 0), os.environ.get("AIFLOW_PLUGIN_ROOT")))
+            return 0
+        with unittest.mock.patch("subprocess.call", call), unittest.mock.patch.object(sys, "argv", ["launcher.py", *argv]), \
+                unittest.mock.patch.dict(os.environ, {}), self.assertRaises(SystemExit):
+            exec(self.text, {"__name__": "__main__"})
+        return calls[0]
+
+    def test_dotnet_binary_runs_every_mode_and_only_the_terminal_keeps_its_console(self):
+        self.exe.parent.mkdir(parents=True)
+        self.exe.write_bytes(b"")
+        for argv, args, flags in (([], ["service"], self.NO_WINDOW), (["open"], ["up", "--open"], self.NO_WINDOW),
+                                  (["url", "aiflow://panel"], ["url", "aiflow://panel"], self.NO_WINDOW),
+                                  (["cli", "status", "--json"], ["status", "--json"], 0)):
+            self.assertEqual(self.run_launcher(*argv), ([str(self.exe), *args], flags, str(self.root)), argv)
+        self.assertIn(f"(dotnet {self.exe})", (svc.home() / "service.log").read_text(encoding="utf-8"))
+
+    def test_without_the_binary_the_wrapper_starts_the_service_and_python_the_rest(self):
+        run = ["cmd", "/d", "/c", str(self.wrapper)] if os.name == "nt" else [str(self.wrapper)]
+        self.assertEqual(self.run_launcher()[:2], ([*run, "service"], self.NO_WINDOW))
+        self.assertEqual(self.run_launcher("open")[:2], ([*run, "up", "--open"], self.NO_WINDOW))
+        python = [sys.executable, "-X", "utf8", str(self.script)]
+        # адрес с & cmd разрезал бы, а команде в терминале нужны её аргументы как есть
+        self.assertEqual(self.run_launcher("url", "aiflow://approve?id=a&k=t")[:2],
+                         ([*python, "url", "aiflow://approve?id=a&k=t"], self.NO_WINDOW))
+        self.assertEqual(self.run_launcher("cli", "status")[:2], ([*python, "status"], 0))
+
+    def test_python_engine_by_default_and_from_the_config(self):
+        self.exe.parent.mkdir(parents=True)
+        self.exe.write_bytes(b"")
+        python = [sys.executable, "-X", "utf8", str(self.script), "service"]
+        for env, config in (("python", None), ("", None), ("", {"engine": "python"}), ("", {"engine": "other"})):
+            if config is not None:
+                svc.write_json(svc.home() / "config.json", config)
+            with unittest.mock.patch.dict(os.environ, {"AIFLOW_ENGINE": env}):
+                self.assertEqual(self.run_launcher()[0], python, (env, config))
+        svc.write_json(svc.home() / "config.json", {"engine": "dotnet"})
+        with unittest.mock.patch.dict(os.environ, {"AIFLOW_ENGINE": ""}):
+            self.assertEqual(self.run_launcher()[0], [str(self.exe), "service"])
+
+    def test_working_copy_uses_its_own_build(self):
+        ns: dict = {}
+        exec(self.text.split("found = ")[0], ns)
+        root = self.tmp / "repo" / "plugins" / "aiflow"
+        self.assertEqual(ns["binary"](root, svc.home()),
+                         self.tmp / "repo" / "dotnet" / "artifacts" / "aiflow" / self.EXE)
+        self.assertEqual(ns["binary"](self.root, svc.home()), self.exe)
+
 
 def joined(*parts: str) -> str:
     return os.pathsep.join(parts)

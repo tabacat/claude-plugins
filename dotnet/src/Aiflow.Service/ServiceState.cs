@@ -119,11 +119,17 @@ public sealed class ServiceState(ServiceSeams? seams = null)
     /// <summary>
     /// <c>spawn</c>: starts the service as a separate process. <paramref name="viaHelper"/>: through the newest
     /// installed wrapper with <c>service --spawn</c>, which starts its own executable and exits at once, so the service
-    /// has no living parent; otherwise this executable's <c>service</c>, detached.
+    /// has no living parent; otherwise this executable's <c>service</c>, detached. On Windows the helper start goes
+    /// through WMI first (<see cref="ServiceSeams.SpawnWmi"/>): the process is not in the job object of the caller.
     /// </summary>
     public void Spawn(bool viaHelper = true)
     {
         Directory.CreateDirectory(Home);
+        if (viaHelper && OperatingSystem.IsWindows() && Seams.SpawnWmi())
+        {
+            return;
+        }
+
         var exe = Seams.Executable ?? throw new AiflowError(Lang.L("не найден исполняемый файл aiflow", "the aiflow executable is not found"));
         var command = viaHelper ? $"\"{NewestInstall().Script}\" service --spawn" : $"\"{exe}\" service";
         var env = new SortedDictionary<string, string>(ClaudeEnv.Env(), StringComparer.OrdinalIgnoreCase)
@@ -226,20 +232,7 @@ public sealed class ServiceState(ServiceSeams? seams = null)
     /// <c>autostart_enabled</c> (read only): the service starts at sign-in. Windows: the <c>Run</c> value or the startup
     /// shortcut; macOS: the launch agent; elsewhere: the autostart desktop file.
     /// </summary>
-    public static bool AutostartEnabled()
-    {
-        var userHome = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-        if (OperatingSystem.IsWindows())
-        {
-            using var key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run");
-            var startup = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), "Startup", "aiflow service.lnk");
-            return key?.GetValue("aiflow") is not null || File.Exists(startup);
-        }
-
-        return OperatingSystem.IsMacOS()
-            ? File.Exists(Path.Combine(userHome, "Library/LaunchAgents/dev.aiflow.service.plist"))
-            : File.Exists(Path.Combine(userHome, ".config/autostart/aiflow.desktop"));
-    }
+    public static bool AutostartEnabled() => Desktop.Autostart.Enabled(new Desktop.DesktopPlaces());
 
     /// <summary><c>_kill</c>: <paramref name="tree"/> false kills only the process: its children finish without it.</summary>
     public static bool KillProcess(long pid, bool tree)
@@ -316,39 +309,46 @@ public sealed class ServiceState(ServiceSeams? seams = null)
     }
 
     /// <summary>
-    /// <c>open_window</c>: the panel in an app window of Edge or Chrome, else in the default browser; → how it opened.
-    /// The installed app (PWA) is <c>dotnet-service-app</c>.
+    /// <c>open_window</c>: the installed app (PWA) through its Start menu shortcut, else the panel in an app window of
+    /// Edge or Chrome, else in the default browser; → how it opened. An address with <c>#…</c> (<c>#open=…</c>) does not
+    /// go to the app: its shortcut does not pass the address. <paramref name="installedApp"/> gives the shortcut,
+    /// <paramref name="shellOpen"/> opens a file or an address, <paramref name="browser"/> finds the browser of the
+    /// app window (<see cref="Browser"/> by default).
     /// </summary>
-    public static string OpenWindow(string url)
+    public static string OpenWindow(string url, Func<string?> installedApp, Func<string, bool> shellOpen,
+        Func<List<string>?>? browser = null)
     {
-        if (Browser() is { } browser)
+        if (!url.Contains('#', StringComparison.Ordinal) && installedApp() is { } app && shellOpen(app))
         {
-            try
-            {
-                var info = new ProcessStartInfo(browser[0]) { UseShellExecute = false };
-                foreach (var arg in browser.Skip(1).Concat([$"--app={url}", "--window-size=1320,900"]))
-                {
-                    info.ArgumentList.Add(arg);
-                }
-
-                Process.Start(info)?.Dispose();
-                return Lang.L("окно приложения", "an app window");
-            }
-            catch (Exception e) when (e is System.ComponentModel.Win32Exception or IOException)
-            {
-                // the browser did not start: the default one
-            }
+            return Lang.L("приложение aiflow", "the aiflow app");
         }
 
+        if ((browser ?? Browser)() is { } command && StartBrowser(command, url))
+        {
+            return Lang.L("окно приложения", "an app window");
+        }
+
+        // not webbrowser: in a session of Claude Code BROWSER is `true`
+        shellOpen(url);
+        return Lang.L("браузер", "the browser");
+    }
+
+    private static bool StartBrowser(List<string> browser, string url)
+    {
         try
         {
-            Process.Start(new ProcessStartInfo(url) { UseShellExecute = true })?.Dispose();
-        }
-        catch (Exception e) when (e is System.ComponentModel.Win32Exception or IOException or InvalidOperationException)
-        {
-            // nothing opens addresses here
-        }
+            var info = new ProcessStartInfo(browser[0]) { UseShellExecute = false };
+            foreach (var arg in browser.Skip(1).Concat([$"--app={url}", "--window-size=1320,900"]))
+            {
+                info.ArgumentList.Add(arg);
+            }
 
-        return Lang.L("браузер", "the browser");
+            Process.Start(info)?.Dispose();
+            return true;
+        }
+        catch (Exception e) when (e is System.ComponentModel.Win32Exception or IOException)
+        {
+            return false; // the browser did not start: the default one
+        }
     }
 }

@@ -21,13 +21,19 @@ public sealed class PanelAssets
 
     private const string FontsPrefix = "panel/web/fonts/";
 
-    private PanelAssets(string template, byte[] manifest, byte[] icon192, byte[] icon512, IReadOnlyDictionary<string, byte[]> fonts)
+    private static readonly string[] Languages = ["ru", "en"];
+
+    private readonly IReadOnlyDictionary<string, byte[]> _manifests;
+
+    private PanelAssets(string template, byte[] manifest, byte[] icon192, byte[] icon512, IReadOnlyDictionary<string, byte[]> fonts,
+        IReadOnlyDictionary<string, byte[]> manifests)
     {
         Template = template;
         Manifest = manifest;
         Icon192 = icon192;
         Icon512 = icon512;
         Fonts = fonts;
+        _manifests = manifests;
     }
 
     /// <summary>The files of the plugin fonts folder by file name (exact, ordinal). Empty when the folder has none.</summary>
@@ -35,8 +41,14 @@ public sealed class PanelAssets
 
     public string Template { get; }
 
-    /// <summary>The manifest of the service language.</summary>
+    /// <summary>The manifest of the language given at load (the hub: the language of its options).</summary>
     public byte[] Manifest { get; }
+
+    /// <summary>
+    /// The manifest in <paramref name="lang"/> (<c>manifest_json(lang)</c>): the local panel follows a language change
+    /// of the service. A language without its own file gets <see cref="Manifest"/>.
+    /// </summary>
+    public byte[] ManifestOf(string lang) => _manifests.TryGetValue(lang, out var bytes) ? bytes : Manifest;
 
     public byte[] Icon192 { get; }
 
@@ -46,18 +58,21 @@ public sealed class PanelAssets
     public static PanelAssets Load(string lang)
     {
         var assembly = typeof(PanelAssets).Assembly;
+        var manifests = Languages.ToDictionary(lg => lg, lg => Read(assembly, $"panel/web/manifest.{lg}.webmanifest"), StringComparer.Ordinal);
         return Create(
             Encoding.UTF8.GetString(Read(assembly, "panel/ui.html")),
-            Read(assembly, $"panel/web/manifest.{lang}.webmanifest"),
+            manifests.TryGetValue(lang, out var own) ? own : Read(assembly, $"panel/web/manifest.{lang}.webmanifest"),
             Read(assembly, "panel/web/icon-192.png"),
             Read(assembly, "panel/web/icon-512.png"),
             assembly.GetManifestResourceNames()
                 .Where(name => name.StartsWith(FontsPrefix, StringComparison.Ordinal))
-                .ToDictionary(name => name[FontsPrefix.Length..], name => Read(assembly, name), StringComparer.Ordinal));
+                .ToDictionary(name => name[FontsPrefix.Length..], name => Read(assembly, name), StringComparer.Ordinal),
+            manifests);
     }
 
     public static PanelAssets Create(
-        string template, byte[] manifest, byte[] icon192, byte[] icon512, IReadOnlyDictionary<string, byte[]>? fonts = null)
+        string template, byte[] manifest, byte[] icon192, byte[] icon512, IReadOnlyDictionary<string, byte[]>? fonts = null,
+        IReadOnlyDictionary<string, byte[]>? manifests = null)
     {
         foreach (var placeholder in Placeholders)
         {
@@ -68,7 +83,8 @@ public sealed class PanelAssets
         }
 
         return new PanelAssets(
-            template, manifest, icon192, icon512, fonts ?? new Dictionary<string, byte[]>(StringComparer.Ordinal));
+            template, manifest, icon192, icon512, fonts ?? new Dictionary<string, byte[]>(StringComparer.Ordinal),
+            manifests ?? new Dictionary<string, byte[]>(StringComparer.Ordinal));
     }
 
     private static byte[] Read(Assembly assembly, string name)

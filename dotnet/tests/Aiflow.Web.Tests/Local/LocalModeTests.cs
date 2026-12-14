@@ -229,6 +229,44 @@ public sealed partial class LocalModeTests() : LocalCase("ru")
     }
 
     [Fact]
+    public async Task Installable_app_texts_follow_the_language()
+    {
+        await using var host = await LocalHost.StartAsync(new FakeSource(), new FakeTarget());
+        var web = Path.Combine(AppContext.BaseDirectory, "plugin", "web");
+
+        var offline = await host.GetAsync("/offline.html");
+        Assert.Equal(HttpStatusCode.OK, offline.Status);
+        Assert.Contains("<html lang=\"ru\">", offline.Body, StringComparison.Ordinal);
+        Assert.Contains("<main lang=\"en\" hidden>", offline.Body, StringComparison.Ordinal);
+        Assert.Contains("<main lang=\"ru\">", offline.Body, StringComparison.Ordinal);
+
+        // the service changes its language: the next requests get the other one, without a restart
+        Environment.SetEnvironmentVariable("AIFLOW_LANG", "en");
+        Lang.Forget();
+
+        var manifest = await host.GetAsync("/manifest.webmanifest");
+        Assert.Equal(await File.ReadAllTextAsync(Path.Combine(web, "manifest.en.webmanifest")), manifest.Body);
+        Assert.True(manifest.Response.Headers.CacheControl?.NoStore, "the browser must not keep the manifest of the old language");
+        offline = await host.GetAsync("/offline.html");
+        Assert.Contains("<html lang=\"en\">", offline.Body, StringComparison.Ordinal);
+        Assert.Contains("<main lang=\"ru\" hidden>", offline.Body, StringComparison.Ordinal);
+        Assert.Contains("The aiflow service is not running", offline.Body, StringComparison.Ordinal);
+        Assert.DoesNotContain('\r', offline.Body);
+    }
+
+    [Fact]
+    public async Task Service_worker_is_served_to_cache_the_offline_page()
+    {
+        await using var host = await LocalHost.StartAsync(new FakeSource(), new FakeTarget());
+
+        var worker = await host.GetAsync("/sw.js");
+
+        Assert.Equal(HttpStatusCode.OK, worker.Status);
+        Assert.StartsWith("const CACHE = \"aiflow-v1\";\n", worker.Body, StringComparison.Ordinal);
+        Assert.Contains("caches.match(\"/offline.html\")", worker.Body, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task Server_listens_on_the_loopback_address_only()
     {
         await using var host = await LocalHost.StartAsync(new FakeSource(), new FakeTarget());

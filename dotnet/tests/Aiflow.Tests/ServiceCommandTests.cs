@@ -30,9 +30,32 @@ public sealed class ServiceCommandTests : CliCase
                 _killed.Add((pid, tree));
                 return true;
             },
-            OpenWindow = _ => "браузер",
+            OpenWindow = url =>
+            {
+                _desktop.Add("window " + url);
+                return "браузер";
+            },
+            ShellOpen = url =>
+            {
+                _desktop.Add("tab " + url);
+                return true;
+            },
+            InstalledApp = () => _installedApp,
+            DropOldShortcut = () =>
+            {
+                _desktop.Add("drop shortcut");
+                return false;
+            },
+            RegisterProtocol = enable =>
+            {
+                _desktop.Add($"protocol {enable}");
+                return true;
+            },
         };
     }
+
+    private readonly List<string> _desktop = [];
+    private string? _installedApp;
 
     [Fact]
     public void Up_in_a_project_adds_it_and_starts_the_service()
@@ -69,13 +92,145 @@ public sealed class ServiceCommandTests : CliCase
     }
 
     [Fact]
-    public void Up_with_autostart_is_not_ported_yet()
+    public void Up_with_autostart_turns_it_on_before_the_service_starts()
     {
-        var (code, _, err) = Run("up", "--autostart");
+        var (code, output, _) = Run("up", "--autostart");
 
-        Assert.Equal(1, code);
-        Assert.Contains("ещё не перенесена в .NET", err, StringComparison.Ordinal);
+        Assert.Equal(0, code);
+        Assert.StartsWith("Проект repo добавлен в службу.\nАвтозапуск при входе в систему включён: autostart-place\nСлужба aiflow",
+            output, StringComparison.Ordinal);
+        Assert.Equal([true], Autostarts);
+        Assert.Single(_started);
+    }
+
+    [Fact]
+    public void Up_with_no_autostart_turns_it_off()
+    {
+        var (_, output, _) = Run("up", "--no-autostart");
+
+        Assert.Contains("\nАвтозапуск выключен: autostart-place\n", output, StringComparison.Ordinal);
+        Assert.Equal([false], Autostarts);
+    }
+
+    [Fact]
+    public void Up_without_the_option_leaves_the_autostart()
+    {
+        Run("up");
+
+        Assert.Empty(Autostarts);
+    }
+
+    [Fact]
+    public void Down_with_no_autostart_turns_it_off_first()
+    {
+        var (_, output, _) = Run("down", "--no-autostart");
+
+        Assert.Equal("Автозапуск выключен: autostart-place\nСлужба aiflow не запущена.\n", output);
+        Assert.Equal([false], Autostarts);
+    }
+
+    [Fact]
+    public void App_sets_everything_up_and_asks_to_install_the_app()
+    {
+        var (code, output, _) = Run("app");
+
+        Assert.Equal(0, code);
+        var bin = Path.Combine(Tmp, "user", ".local", "bin");
+        Assert.Equal(
+            "Проект repo добавлен в службу.\n"
+            + "Автозапуск при входе в систему включён: autostart-place\n"
+            + $"Команда aiflow для терминала: {Path.Combine(bin, "aiflow")}\n"
+            + $"Добавьте {bin} в PATH, чтобы команда aiflow работала в терминале.\n"
+            + $"Служба aiflow 1.0.0 работает (pid {Environment.ProcessId}); панель: {Base}\n"
+            + "Установите приложение: в открывшейся панели нажмите «Установить приложение» (Edge или Chrome). "
+            + "Оно появится в меню «Пуск» со своим значком и окном.\n",
+            output);
+        Assert.Equal([true], Autostarts);
+        Assert.Equal([true], CliInstalls);
+        Assert.Equal(["tab " + Base], _desktop); // a normal tab: only there the browser offers the install
+    }
+
+    [Fact]
+    public void App_with_the_app_installed_opens_it()
+    {
+        _installedApp = "aiflow.lnk";
+        CliChanged = false;
+        Desktop = Desktop with { PathVariable = () => Path.Combine(Tmp, "user", ".local", "bin") };
+
+        var (_, output, _) = Run("app");
+
+        Assert.EndsWith($"; панель: {Base}\nПриложение aiflow уже установлено: открываю.\n", output, StringComparison.Ordinal);
+        Assert.DoesNotContain("Команда aiflow", output, StringComparison.Ordinal);
+        Assert.DoesNotContain("PATH", output, StringComparison.Ordinal);
+        Assert.Equal(["window " + Base], _desktop);
+    }
+
+    [Fact]
+    public void App_with_no_open_opens_nothing()
+    {
+        _installedApp = "aiflow.lnk";
+
+        var (_, output, _) = Run("app", "--no-open");
+
+        Assert.EndsWith("Приложение aiflow уже установлено.\n", output, StringComparison.Ordinal);
+        Assert.Empty(_desktop);
+    }
+
+    [Fact]
+    public void App_on_windows_drops_the_old_shortcut()
+    {
+        Desktop = Desktop with { Platform = "windows" };
+
+        var (_, output, _) = Run("app", "--no-open");
+
+        Assert.Contains($"Команда aiflow для терминала: {Path.Combine(Env.AiflowHome, "bin", "aiflow.cmd")} (в уже открытых терминалах — после их перезапуска)\n",
+            output, StringComparison.Ordinal);
+        Assert.DoesNotContain("PATH", output, StringComparison.Ordinal);
+        Assert.Equal(["drop shortcut"], _desktop);
+    }
+
+    [Fact]
+    public void App_tells_when_the_terminal_command_cannot_be_written()
+    {
+        CliError = new IOException("read-only");
+
+        var (code, output, _) = Run("app", "--no-open");
+
+        Assert.Equal(0, code);
+        Assert.Contains("\nКоманда aiflow для терминала не установлена: read-only\nСлужба aiflow", output, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void App_remove_takes_back_what_it_wrote()
+    {
+        Desktop = Desktop with { Platform = "windows" };
+
+        var (code, output, _) = Run("app", "--remove");
+
+        Assert.Equal(0, code);
+        Assert.Equal(
+            "Автозапуск выключен: autostart-place\n"
+            + $"Команда aiflow убрана из терминала: {Path.Combine(Env.AiflowHome, "bin", "aiflow.cmd")}\n"
+            + "Адреса aiflow://… больше не открываются службой.\n"
+            + "Само приложение удаляется в его окне: меню «…» → «Параметры приложения» → «Удалить», либо в параметрах Windows, раздел «Приложения».\n"
+            + $"Служба продолжает работать до aiflow down. Значок рядом с часами: \"tray\": false в {Path.Combine(Env.AiflowHome, "config.json")}.\n",
+            output);
+        Assert.Equal([false], Autostarts);
+        Assert.Equal([false], CliInstalls);
+        Assert.Equal(["drop shortcut", "protocol False"], _desktop);
         Assert.Empty(_started);
+    }
+
+    [Fact]
+    public void App_remove_elsewhere_has_no_registry_step()
+    {
+        CliChanged = false;
+
+        var (_, output, _) = Run("app", "--remove");
+
+        Assert.DoesNotContain("aiflow://", output, StringComparison.Ordinal);
+        Assert.DoesNotContain("убрана из терминала", output, StringComparison.Ordinal);
+        Assert.Empty(_desktop);
     }
 
     [Fact]

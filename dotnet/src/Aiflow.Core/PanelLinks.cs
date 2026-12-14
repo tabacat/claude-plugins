@@ -96,26 +96,46 @@ public static class PanelLinks
     }
 
     /// <summary>
-    /// <c>protocol_registered</c>: the command of <c>aiflow://</c> in <c>HKCU</c> is <paramref name="expectedCommand"/>.
-    /// Windows only; <c>false</c> without a command to compare with.
+    /// <c>protocol_command</c>: what the system runs for an <c>aiflow://</c> address: the windowless Python with
+    /// <c>launcher.py</c> of the home and <c>url "%1"</c>. Null when no Python is found.
     /// </summary>
-    public static bool ProtocolRegistered(string? expectedCommand)
+    public static string? ProtocolCommand(string? python = null, string? home = null)
     {
-        if (!OperatingSystem.IsWindows() || string.IsNullOrEmpty(expectedCommand))
+        python ??= PythonLauncher.Current();
+        if (python is null)
         {
-            return false;
+            return null;
+        }
+
+        var launcher = Path.Combine(home ?? AiflowPaths.Home(), "launcher.py");
+        return $"\"{PythonLauncher.Windowless(python, OperatingSystem.IsWindows())}\" \"{launcher}\" url \"%1\"";
+    }
+
+    /// <summary>The command of <c>aiflow://</c> in <c>HKCU</c> under <paramref name="key"/>, or null. Windows only.</summary>
+    public static string? RegisteredCommand(string key = ProtocolKey)
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            return null;
         }
 
         try
         {
-            using var key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(ProtocolKey + @"\shell\open\command");
-            return key?.GetValue(string.Empty) is string value && value == expectedCommand;
+            using var command = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(key + @"\shell\open\command");
+            return command?.GetValue(string.Empty) as string;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Security.SecurityException)
         {
-            return false;
+            return null;
         }
     }
+
+    /// <summary>
+    /// <c>protocol_registered</c>: the command of <c>aiflow://</c> in <c>HKCU</c> is <paramref name="expectedCommand"/>.
+    /// Windows only; <c>false</c> without a command to compare with.
+    /// </summary>
+    public static bool ProtocolRegistered(string? expectedCommand) =>
+        !string.IsNullOrEmpty(expectedCommand) && RegisteredCommand() == expectedCommand;
 
     // urllib.parse.quote_plus: letters, digits and "_.-~" stay, a space is "+", the rest is %XX of UTF-8
     private static string QuotePlus(string s)
@@ -144,11 +164,13 @@ public static class PanelLinks
 
 /// <summary>
 /// The links of the running service on this machine. <paramref name="expectedCommand"/> is the command the service
-/// registers for <c>aiflow://</c> (<c>protocol_command</c>); without it the addresses are taken as not registered.
+/// registers for <c>aiflow://</c>; null: <see cref="PanelLinks.ProtocolCommand"/> of this machine, looked up only when
+/// the registry has a command at all (the Python lookup runs a program).
 /// </summary>
 public sealed class PanelLinksProvider(string? expectedCommand = null) : IPanelLinks
 {
     public string PanelUrl() => PanelLinks.PanelUrl(PanelLinks.ServiceInfo());
 
-    public bool ProtocolRegistered() => PanelLinks.ProtocolRegistered(expectedCommand);
+    public bool ProtocolRegistered() =>
+        PanelLinks.RegisteredCommand() is { } registered && registered == (expectedCommand ?? PanelLinks.ProtocolCommand());
 }

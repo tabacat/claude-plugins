@@ -68,6 +68,18 @@ public sealed record CliSeams
     /// <summary><c>autostart_enabled</c> of <c>aiflow projects</c>; null: the real setting of this machine.</summary>
     public Func<bool>? AutostartEnabled { get; init; }
 
+    /// <summary>
+    /// Where the start of the service lives (the home, the user folders, the registry keys, Python) for <c>aiflow app</c>,
+    /// <c>up --autostart</c> and the composed service seams; null: the real places of this machine.
+    /// </summary>
+    public DesktopPlaces? Desktop { get; init; }
+
+    /// <summary><c>autostart(enable)</c> → where; null: <see cref="Service.Desktop.Autostart.Enable"/> with <see cref="Desktop"/>.</summary>
+    public Func<bool, string>? SetAutostart { get; init; }
+
+    /// <summary><c>install_cli(enable)</c> → the path when it changed; null: <see cref="TerminalCommand.Install"/> with <see cref="Desktop"/>.</summary>
+    public Func<bool, string?>? InstallCli { get; init; }
+
     /// <summary>The width of the terminal of stdout; null when stdout is not a terminal.</summary>
     public Func<int?> TerminalColumns { get; init; } = ConsoleColumns;
 

@@ -415,11 +415,7 @@ public sealed class ServiceHost : IEventSink
         {
             Panel.Ensure();
             WriteInfo();
-            if (Seams.HealAutostart() is { Length: > 0 } healed)
-            {
-                LogLine(healed);
-            }
-
+            StartUpSteps();
             var tray = Seams.StartTray(Panel.Running ? Panel.Port : 0);
             StartSources();
             LogLine($"служба aiflow {BuildInfo.Current} запущена, панель: "
@@ -761,6 +757,65 @@ public sealed class ServiceHost : IEventSink
 #pragma warning restore CA1031
         {
         }
+    }
+
+    /// <summary>
+    /// The steps of <c>serve</c> after <c>service.json</c> is written: on Windows the old Start menu shortcut goes and
+    /// <c>aiflow://</c> is registered (the buttons of the notifications: an http address would open the browser, not the
+    /// app); everywhere the launchers in the home are rewritten when their template changed and a removed autostart comes
+    /// back. Each failure is one line of the log, and the service starts anyway.
+    /// </summary>
+    public void StartUpSteps()
+    {
+#pragma warning disable CA1031 // as in Python: no start-up step may stop the service
+        if (Seams.Platform == "windows")
+        {
+            try
+            {
+                Seams.DropOldShortcut();
+            }
+            catch (Exception e)
+            {
+                LogLine($"старый ярлык aiflow не удалён: {e.Message}");
+            }
+
+            try
+            {
+                if (Seams.RegisterProtocol(true))
+                {
+                    LogLine($@"адреса aiflow://… открывает эта служба (HKCU\{PanelLinks.ProtocolKey})");
+                }
+            }
+            catch (Exception e)
+            {
+                LogLine($"адреса aiflow://… не зарегистрированы: {e.Message}");
+            }
+        }
+
+        try
+        {
+            if (Seams.RefreshLaunchers() is { Count: > 0 } fresh)
+            {
+                LogLine("запускалки обновлены: " + string.Join(", ", fresh));
+            }
+        }
+        catch (Exception e)
+        {
+            LogLine($"запускалки не обновлены: {e.Message}");
+        }
+
+        try
+        {
+            if (Seams.HealAutostart() is { Length: > 0 } healed)
+            {
+                LogLine(healed);
+            }
+        }
+        catch (Exception e)
+        {
+            LogLine($"автозапуск не восстановлен: {e.Message}");
+        }
+#pragma warning restore CA1031
     }
 
     private ToastPanel? ToastPanelOf(Store store) =>

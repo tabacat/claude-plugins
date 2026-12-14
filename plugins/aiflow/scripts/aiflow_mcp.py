@@ -283,32 +283,8 @@ def serve(stdin=None, stdout=None) -> int:
 
 # -- подключение к приложению Claude
 
-LAUNCHER = '''"""MCP-сервер aiflow: самая новая версия плагина из того же маркетплейса."""
-import runpy, sys
-from pathlib import Path
-
-CACHE = Path({cache!r})
-FALLBACK = {fallback!r}
-
-
-def ver(p):
-    # как install_rank в aiflow_core: папка с номером версии — по номеру; папка по SHA коммита — по времени установки
-    d = p.parent.parent
-    try:
-        return tuple(int(x) for x in d.name.split("."))
-    except ValueError:
-        pass
-    try:
-        return (0, 3, int((d / ".claude-plugin" / "plugin.json").stat().st_mtime))
-    except OSError:
-        return (0,)
-
-
-found = sorted(CACHE.glob("*/scripts/aiflow_mcp.py"), key=ver)
-script = str(found[-1]) if found else FALLBACK
-sys.argv = [script]
-runpy.run_path(script, run_name="__main__")
-'''
+# шаблон в lib/ плагина, общий с .NET: обе реализации пишут одинаковый файл с LF
+LAUNCHER = (HERE.parent / "lib" / "mcp_launcher.py.tmpl").read_text(encoding="utf-8")
 
 
 def write_launcher() -> Path:
@@ -316,8 +292,8 @@ def write_launcher() -> Path:
     home = svc.home()
     home.mkdir(parents=True, exist_ok=True)
     path = home / "mcp_launcher.py"
-    path.write_text(LAUNCHER.format(cache=str(aiflow.PLUGIN_ROOT.parent), fallback=str(HERE / "aiflow_mcp.py")),
-                    encoding="utf-8")
+    with open(path, "w", encoding="utf-8", newline="\n") as f:
+        f.write(LAUNCHER.format(cache=str(aiflow.PLUGIN_ROOT.parent), fallback=str(HERE / "aiflow_mcp.py")))
     return path
 
 

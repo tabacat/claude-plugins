@@ -15,17 +15,29 @@ public static class PanelEndpoints
     public static IEndpointRouteBuilder MapPanel(this IEndpointRouteBuilder app)
     {
         app.MapGet("/", PageAsync).RequireAuthorization(AuthSetup.UserPolicy);
-        return app.MapStatic();
+        return app.MapStatic(assets => assets.Manifest, StaticCache);
     }
 
     /// <summary>
     /// The local page (mode <c>local</c>, the panel token, the language of this machine) and the PWA files. The
-    /// local middleware already allowed the request; the page itself needs no sign-in.
+    /// local middleware already allowed the request; the page itself needs no sign-in. The manifest and the offline
+    /// page follow the current language of the service, and only here are the service worker and the offline page.
     /// </summary>
     public static IEndpointRouteBuilder MapLocalPanel(this IEndpointRouteBuilder app, string token)
     {
         app.MapGet("/", (HttpContext context, PanelAssets assets) => LocalPage(context, assets, token));
-        return app.MapStatic();
+        app.MapGet("/sw.js", (HttpContext context) =>
+        {
+            context.Response.Headers.CacheControl = "no-cache";
+            return Results.Text(PwaFiles.ServiceWorker, "text/javascript; charset=utf-8");
+        });
+        app.MapGet("/offline.html", (HttpContext context) =>
+        {
+            context.Response.Headers.CacheControl = "no-cache";
+            return Results.Content(PwaFiles.OfflinePage(Lang.Current), "text/html; charset=utf-8");
+        });
+        // no-store as in Python: a cached manifest would keep the old language after the service changes it
+        return app.MapStatic(assets => assets.ManifestOf(Lang.Current), "no-store");
     }
 
     /// <summary>
@@ -37,11 +49,17 @@ public static class PanelEndpoints
         + "img-src 'self' data:; connect-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'none'; "
         + "frame-ancestors 'none'";
 
-    private static IEndpointRouteBuilder MapStatic(this IEndpointRouteBuilder app)
+    private const string StaticCache = "public, max-age=86400";
+
+    private static IEndpointRouteBuilder MapStatic(
+        this IEndpointRouteBuilder app, Func<PanelAssets, byte[]> manifest, string manifestCache)
     {
         // Browsers fetch the manifest and the icons without cookies.
         app.MapGet("/manifest.webmanifest", (PanelAssets assets, HttpContext context) =>
-            Static(context, assets.Manifest, "application/manifest+json")).AllowAnonymous();
+        {
+            context.Response.Headers.CacheControl = manifestCache;
+            return Results.Bytes(manifest(assets), "application/manifest+json");
+        }).AllowAnonymous();
         app.MapGet("/icon-192.png", (PanelAssets assets, HttpContext context) =>
             Static(context, assets.Icon192, "image/png")).AllowAnonymous();
         app.MapGet("/icon-512.png", (PanelAssets assets, HttpContext context) =>
@@ -105,7 +123,7 @@ public static class PanelEndpoints
 
     private static IResult Static(HttpContext context, byte[] bytes, string contentType)
     {
-        context.Response.Headers.CacheControl = "public, max-age=86400";
+        context.Response.Headers.CacheControl = StaticCache;
         return Results.Bytes(bytes, contentType);
     }
 }
