@@ -92,7 +92,7 @@ public sealed class McpServerTests : CliCase
 
         var none = (JsonObject)server.CallTool("aiflow_tasks", new JsonObject { ["project"] = "zzz" })["structuredContent"]!;
         Assert.Empty((JsonArray)none["projects"]!);
-        Assert.True(server.CallTool("nope", []) ["isError"]!.GetValue<bool>());
+        Assert.True(server.CallTool("nope", [])["isError"]!.GetValue<bool>());
         Assert.Equal("unknown tool: nope", server.CallTool("nope", [])["content"]![0]!["text"]!.GetValue<string>());
     }
 
@@ -387,7 +387,11 @@ public sealed class McpServerTests : CliCase
     {
         [model] = new JsonObject
         {
-            ["input"] = input, ["output"] = output, ["cache_read"] = cacheRead, ["cache_write"] = cacheWrite, ["cost"] = cost,
+            ["input"] = input,
+            ["output"] = output,
+            ["cache_read"] = cacheRead,
+            ["cache_write"] = cacheWrite,
+            ["cost"] = cost,
         },
     };
 
