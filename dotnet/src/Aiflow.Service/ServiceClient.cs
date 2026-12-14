@@ -133,6 +133,47 @@ public sealed class ServiceClient
     }
 
     /// <summary>
+    /// The service half of <c>cmd_notify</c>: <c>POST /api/notify</c> with the event; the service delivers it and wakes
+    /// the session at once. Returns the first result of its answer (<c>{ok, project, task}</c>, <c>{ok, duplicate}</c> or
+    /// <c>{ok: false, error}</c>), or null when the service is not there or did not answer with a result: no address, a
+    /// network error, a status that is not 2xx, a body that is not JSON, no <c>results</c>.
+    /// </summary>
+    public JsonObject? Notify(JsonObject ev)
+    {
+        var baseUrl = PanelUrl();
+        if (baseUrl.Length == 0)
+        {
+            return null;
+        }
+
+        using var http = _handler is null ? new HttpClient() : new HttpClient(_handler, disposeHandler: false);
+        http.Timeout = TimeSpan.FromSeconds(30);
+        using var request = new HttpRequestMessage(HttpMethod.Post, baseUrl.TrimEnd('/') + "/api/notify")
+        {
+            Content = new ByteArrayContent(Encoding.UTF8.GetBytes(PyJson.Dumps(ev))),
+        };
+        request.Content.Headers.ContentType = new MediaTypeHeaderValue("application/json");
+        request.Headers.Add("X-Aiflow-Token", NotifyToken());
+        try
+        {
+            using var response = http.Send(request);
+            if (!response.IsSuccessStatusCode)
+            {
+                return null;
+            }
+
+            var bytes = response.Content.ReadAsByteArrayAsync().GetAwaiter().GetResult();
+            var data = bytes.Length == 0 ? null : PyJson.Parse(Encoding.UTF8.GetString(bytes)) as JsonObject;
+            return Py.Or(data?["results"], null) is JsonArray { Count: > 0 } results ? results[0] as JsonObject : null;
+        }
+        catch (Exception e) when (e is HttpRequestException or TaskCanceledException or IOException or System.Text.Json.JsonException
+            or InvalidOperationException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
     /// <c>poke</c>: a command went into the queue of the project and the service runs the passes: ask it to pass this
     /// project now (the panel action <c>tick</c>). Any failure is ignored: the usual pass takes the command.
     /// </summary>
