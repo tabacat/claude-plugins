@@ -543,6 +543,104 @@
         {"do": "amend", "id": "a", "text": "и ещё тест"},
         {"do": "tick"}
       ]
+    },
+    {
+      "name": "retry_with_pr",
+      "steps": [
+        {"do": "add", "id": "a"},
+        {"do": "tick"},
+        {"do": "report", "id": "a", "role": "planner", "status": "delegate", "summary": "мелочь", "details": "указания"},
+        {"do": "tick"},
+        {"do": "pr", "n": 5, "id": "a", "body": "Что сделано"},
+        {"do": "patch", "id": "a", "set": {"pr": 5}},
+        {"do": "report", "id": "a", "role": "worker", "status": "blocked", "summary": "не могу"},
+        {"do": "tick"},
+        {"do": "claude", "fail_resume": true},
+        {"do": "command", "cmd": {"cmd": "retry", "id": "a"}},
+        {"do": "tick"}
+      ]
+    },
+    {
+      "name": "retry_without_pr",
+      "steps": [
+        {"do": "add", "id": "a"},
+        {"do": "tick"},
+        {"do": "report", "id": "a", "role": "planner", "status": "blocked", "summary": "нет доступа"},
+        {"do": "tick"},
+        {"do": "command", "cmd": {"cmd": "retry", "id": "a"}},
+        {"do": "tick"}
+      ]
+    },
+    {
+      "name": "needs_human_continued_by_the_human",
+      "steps": [
+        {"do": "add", "id": "a"},
+        {"do": "tick"},
+        {"do": "report", "id": "a", "role": "planner", "status": "blocked", "summary": "нет доступа"},
+        {"do": "finish", "id": "a", "role": "planner"},
+        {"do": "tick"},
+        {"do": "session", "id": "a", "role": "planner", "set": {"state": "working"}},
+        {"do": "tick"}
+      ]
+    },
+    {
+      "name": "discussion_becomes_a_session",
+      "steps": [
+        {"do": "add", "id": "ui", "fields": {"kind": "discuss", "planner_model": "opus"}},
+        {"do": "tick"},
+        {"do": "finish", "id": "ui", "role": "planner"},
+        {"do": "tick"},
+        {"do": "report", "id": "ui", "role": "planner", "status": "session", "summary": "нужна живая правка UI",
+         "details": "фронт: npm run dev"},
+        {"do": "tick"}
+      ]
+    },
+    {
+      "name": "answered_then_closed",
+      "steps": [
+        {"do": "add", "id": "q", "fields": {"kind": "ask"}},
+        {"do": "tick"},
+        {"do": "report", "id": "q", "role": "planner", "status": "answered", "summary": "кнопка в шапке",
+         "details": "src/Header.tsx"},
+        {"do": "finish", "id": "q", "role": "planner"},
+        {"do": "tick"},
+        {"do": "tick"},
+        {"do": "age", "id": "q", "minutes": 1500},
+        {"do": "tick"}
+      ]
+    },
+    {
+      "name": "goal_round_then_reached",
+      "steps": [
+        {"do": "add", "id": "g", "fields": {"kind": "goal", "title": "Приложение заметок"}},
+        {"do": "tick"},
+        {"do": "add", "id": "a", "fields": {"goal": "g", "goal_round": 1}},
+        {"do": "report", "id": "g", "role": "planner", "status": "round", "summary": "каркас",
+         "details": "критерии: 1) собирается"},
+        {"do": "finish", "id": "g", "role": "planner"},
+        {"do": "tick"},
+        {"do": "patch", "id": "a", "set": {"state": "merged", "pr": 21}},
+        {"do": "tick"},
+        {"do": "report", "id": "g", "role": "planner", "status": "done", "summary": "заметки работают",
+         "details": "как запустить: npm start"},
+        {"do": "tick"}
+      ]
+    },
+    {
+      "name": "goal_rounds_run_out",
+      "steps": [
+        {"do": "add", "id": "g", "fields": {"kind": "goal", "title": "Приложение заметок", "goal_max_rounds": 1}},
+        {"do": "tick"},
+        {"do": "add", "id": "a", "fields": {"goal": "g", "goal_round": 1}},
+        {"do": "report", "id": "g", "role": "planner", "status": "round", "summary": "каркас"},
+        {"do": "finish", "id": "g", "role": "planner"},
+        {"do": "tick"},
+        {"do": "patch", "id": "a", "set": {"state": "merged", "pr": 21}},
+        {"do": "tick"},
+        {"do": "command", "cmd": {"cmd": "retry", "id": "g"}},
+        {"do": "tick"},
+        {"do": "tick"}
+      ]
     }
   ]
 }

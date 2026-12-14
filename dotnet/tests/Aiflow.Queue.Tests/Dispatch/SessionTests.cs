@@ -142,6 +142,59 @@ public sealed class InteractiveSessionTests : ProjectCase
     }
 
     [Fact]
+    public void DiscussionMovesToASessionWithTheNamedModel()
+    {
+        Add("ui", new JsonObject { ["kind"] = "discuss", ["planner_model"] = "opus" });
+        Tick();
+        var planner = Sid("ui", "planner");
+        Report("ui", "planner", "session", summary: "нужна живая правка UI", details: "фронт: npm run dev");
+        Claude.FinishTurn(planner);
+        var events = Tick();
+        var t = Task("ui");
+        Assert.Equal("session", Py.Str(t["kind"]));
+        Assert.Equal("in_progress", Py.Str(t["state"]));
+        Assert.Equal("opus", Py.Str(t["worker_model"]));
+        Assert.Contains(planner, Claude.Stopped);
+        var run = LastLaunched;
+        Assert.Equal("aiflow:session", Py.Str(run["agent"]));
+        Assert.Equal("opus", Py.Str(run["model"]));
+        Assert.Contains("npm run dev", Py.Str(run["prompt"]));
+        Assert.Contains("session", Kinds(events));
+    }
+
+    [Fact]
+    public void TheModelNamedToThePlannerGoesToTheSession()
+    {
+        Add("ui", new JsonObject { ["kind"] = "discuss" }); // intake of an older version: the model only in the text
+        Tick();
+        Assert.Contains("--model", Py.Str(LastLaunched["prompt"]));
+        Reports.WriteReport(Project.Root, "ui", "planner", "session", summary: "живая правка", model: "opus", effort: "high");
+        Claude.FinishTurn(Sid("ui", "planner"));
+        Tick();
+        var t = Task("ui");
+        Assert.Equal("opus", Py.Str(t["worker_model"]));
+        Assert.Equal("high", Py.Str(t["worker_effort"]));
+        Assert.Equal("aiflow:session", Py.Str(LastLaunched["agent"]));
+        Assert.Equal("opus", Py.Str(LastLaunched["model"]));
+        var error = Assert.Throws<AiflowError>(() =>
+            Reports.WriteReport(Project.Root, "ui", "planner", "session", effort: "huge"));
+        Assert.Contains("effort", error.Message);
+    }
+
+    [Fact]
+    public void PlannerMovesATaskToASession()
+    {
+        Add("ui");
+        Tick();
+        Report("ui", "planner", "session");
+        Claude.FinishTurn(Sid("ui", "planner"));
+        Tick();
+        Assert.Equal("session", Py.Str(Task("ui")["kind"]));
+        Assert.Equal("aiflow:session", Py.Str(LastLaunched["agent"]));
+        Assert.Contains("--status session", Py.Str(Claude.Launched[0]["prompt"]));
+    }
+
+    [Fact]
     public void AmendmentAsksForTheNextStepNotAReport()
     {
         Add("live", new JsonObject { ["kind"] = "session" });

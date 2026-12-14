@@ -1,0 +1,11 @@
+== pass 1
+launch s1 planner: a (aiflow:planner, opus, medium)
+== pass 2
+event delegated: a: simple — the planner handed it to the worker: мелочь
+launch s2 worker: a (aiflow:worker, sonnet, medium)
+== pass 3
+event needs_human: a: needs you — не могу. What to do: The session asks for your decision. Open session and answer it in the chat: the task continues on its own, no need to press Retry.
+== pass 4
+event retry: a: retry queued
+launch s3 worker: a (aiflow:worker, sonnet, medium)
+task a: in_progress, pr 5

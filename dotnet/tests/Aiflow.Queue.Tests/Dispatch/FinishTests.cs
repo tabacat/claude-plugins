@@ -1,0 +1,128 @@
+using System.Text.Json.Nodes;
+
+namespace Aiflow.Queue.Tests.Dispatch;
+
+/// <summary>
+/// <c>Misc</c> of <c>test_dispatcher.py</c>: the sessions of a finished task stay for <c>session_keep_days</c>. The
+/// panel half of <c>test_session_of_a_task_done_without_pr_stays_to_be_read</c> (build_state) is ported by
+/// dotnet-view-state.
+/// </summary>
+public sealed class FinishTests : ProjectCase
+{
+    private const double Day = 24 * 60;
+
+    private void Merged()
+    {
+        Add("a", new JsonObject
+        {
+            ["state"] = "merged",
+            ["pr"] = 1,
+            ["sessions"] = new JsonObject
+            {
+                ["planner"] = new JsonArray(new JsonObject { ["id"] = "p-a" }),
+                ["worker"] = new JsonArray(new JsonObject { ["id"] = "w-a" }),
+            },
+        });
+        foreach (var sid in new[] { "p-a", "w-a" })
+        {
+            Claude.Sessions[sid] = new JsonObject { ["id"] = sid, ["name"] = sid, ["state"] = "done", ["sessionId"] = "uuid-" + sid };
+        }
+    }
+
+    [Fact]
+    public void SessionsOfAMergedTaskStayToo()
+    {
+        Merged();
+        Tick();
+        Assert.Empty(Claude.Removed);
+        Assert.False(Task("a").ContainsKey("cleaned"));
+        Patch("a", new JsonObject { ["state_at"] = Ago(15 * Day) });
+        Tick();
+        Assert.Equal(["p-a", "w-a"], Claude.Removed);
+    }
+
+    [Fact]
+    public void KeepDaysZeroNeverRemovesSessions()
+    {
+        PyJson.Write(Path.Combine(Store.Runs, "config.json"), new JsonObject { ["session_keep_days"] = 0 });
+        Merged();
+        Patch("a", new JsonObject { ["state_at"] = Ago(400 * Day) });
+        Tick();
+        Assert.Empty(Claude.Removed);
+    }
+
+    [Fact]
+    public void SessionOfATaskDoneWithoutPrStaysToBeRead()
+    {
+        Add("a");
+        Tick();
+        var sid = Sid("a", "planner");
+        Report("a", "planner", "done", summary: "обзор готов");
+        Tick();
+        Tick();
+        Assert.Equal("done", State("a"));
+        Assert.Empty(Claude.Removed);
+        Patch("a", new JsonObject { ["state_at"] = Ago(15 * Day) });
+        Tick();
+        Assert.Equal([sid], Claude.Removed);
+        Assert.True(Py.Truthy(Task("a")["cleaned"]));
+    }
+
+    /// <summary>
+    /// <c>ReviewQueue.test_cancelled_task_names_its_undelivered_amendments</c>: one <c>amend_lost</c> event with the
+    /// texts of the amendments that did not reach the task; a delivered or a moved amendment is not in it.
+    /// </summary>
+    [Fact]
+    public void CancelledTaskNamesItsUndeliveredAmendments()
+    {
+        Add("a", new JsonObject
+        {
+            ["state"] = "cancelled",
+            ["pr"] = 1,
+            ["amendments"] = new JsonArray(
+                Amendment(1, "добавить тест", delivered: false),
+                Amendment(2, "уже дошло", delivered: true),
+                Amendment(3, "вынесено", delivered: false, moved: true)),
+        });
+        var lost = Tick().Where(e => Py.Str(e["kind"]) == "amend_lost").ToList();
+        var text = Assert.Single(lost)["text"]!.ToString();
+        Assert.Contains("добавить тест", text);
+        Assert.Contains("№1", text);
+        Assert.DoesNotContain("уже дошло", text);
+        Assert.DoesNotContain("вынесено", text);
+        Assert.True(Py.Truthy(Task("a")["amend_lost_told"]));
+        Assert.True(Py.Truthy(Task("a")["cleaned"]));
+        Patch("a", new JsonObject { ["cleaned"] = null });
+        Assert.DoesNotContain(Tick(), e => Py.Str(e["kind"]) == "amend_lost"); // said once
+    }
+
+    private static JsonObject Amendment(int n, string text, bool delivered, bool moved = false)
+    {
+        var a = new JsonObject
+        {
+            ["n"] = n,
+            ["at"] = "2026-01-01T00:00:00+00:00",
+            ["text"] = text,
+            ["source"] = "panel",
+            ["author"] = null,
+            ["delivered_at"] = delivered ? "2026-01-01T00:01:00+00:00" : null,
+        };
+        if (moved)
+        {
+            a["moved_to"] = "b";
+        }
+
+        return a;
+    }
+
+    /// <summary><c>SettleWaitingSessions.test_waiting_sessions_of_a_finished_task_are_closed</c>.</summary>
+    [Fact]
+    public void WaitingSessionsOfAFinishedTaskAreClosed()
+    {
+        Merged();
+        Claude.Sessions["p-a"]!["state"] = "blocked";
+        Tick();
+        Assert.Equal("stopped", Py.Str(Claude.Sessions["p-a"]!["state"]));
+        Assert.Empty(Claude.Removed);
+    }
+}

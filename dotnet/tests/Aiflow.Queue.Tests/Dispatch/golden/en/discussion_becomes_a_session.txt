@@ -1,0 +1,8 @@
+== pass 1
+launch s1 planner: ui (aiflow:planner, opus, high)
+== pass 2
+event needs_input: ui: the discussion needs you — open the session (panel or claude attach s1)
+== pass 3
+event session: ui: moved to an interactive session — it starts shortly
+launch s2 worker: ui (aiflow:session, opus, medium)
+task ui: in_progress, pr None
