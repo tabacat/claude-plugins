@@ -394,8 +394,16 @@ public static partial class ServeProcesses
     private static int SpawnPosix(string command, string cwd, string log, IDictionary<string, string> env)
     {
         // setsid makes the shell the leader of its own session and group: Kill ends the group by this pid.
-        const string Script = "if command -v setsid >/dev/null 2>&1; then exec setsid /bin/sh -c \"$1\" >>\"$2\" 2>&1 </dev/null; "
-            + "else exec /bin/sh -c \"$1\" >>\"$2\" 2>&1 </dev/null; fi";
+        // Without setsid the shell would stay in the caller's group and Kill could not end it: fail instead.
+        const string Script = "exec setsid /bin/sh -c \"$1\" >>\"$2\" 2>&1 </dev/null";
+        var onPath = (Environment.GetEnvironmentVariable("PATH") ?? "")
+            .Split(':', StringSplitOptions.RemoveEmptyEntries)
+            .Any(dir => File.Exists(Path.Combine(dir, "setsid")));
+        if (!onPath)
+        {
+            throw new IOException("setsid is not found: cannot start the process in its own session");
+        }
+
         var info = new System.Diagnostics.ProcessStartInfo("/bin/sh")
         {
             WorkingDirectory = cwd,
