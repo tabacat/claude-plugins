@@ -23,6 +23,9 @@ public abstract class ProjectCase : PromptTests
 {
     private static readonly HashSet<string> Normalized = ["depends_on", "kind", "complexity"];
 
+    /// <summary>The base branch is on origin: a pass runs no <c>git ls-remote</c> (the <c>_BASE_SEEN</c> seed of Python).</summary>
+    protected ProjectCase() => Dispatcher.SeeBase(Store.Root, "master", true, DateTimeOffset.UtcNow);
+
     protected FakeClaude Claude { get; } = new();
 
     protected FakeGh Gh { get; } = new();
