@@ -17,8 +17,53 @@ public static class BuildInfo
     private static readonly Lazy<string> CurrentBuild = new(() =>
         Of(FindPluginRoot(Environment.GetEnvironmentVariable(PluginRootVariable), AppContext.BaseDirectory)));
 
+    private static readonly Lazy<string> CurrentVersion = new(() =>
+        FindPluginRoot(Environment.GetEnvironmentVariable(PluginRootVariable), AppContext.BaseDirectory) is { } root
+            ? InstallRank(root)
+            : "0.0.0");
+
     /// <summary><c>BUILD</c> of this executable. Reads only the plugin manifest: no aiflow home, no network.</summary>
     public static string Current => CurrentBuild.Value;
+
+    /// <summary><c>VERSION</c>: <see cref="InstallRank"/> of this executable's plugin root; no root is <c>0.0.0</c>.</summary>
+    public static string Version => CurrentVersion.Value;
+
+    /// <summary>
+    /// <c>install_rank</c>: the order of plugin installs, newer is larger (compare as numbers between dots). The number
+    /// of <c>plugin.json</c> (or of the install folder name) when there is one. Without it Claude Code names the folder
+    /// by the commit SHA, and the order is the install time: <c>0.3.&lt;seconds&gt;</c> of <c>plugin.json</c>'s time,
+    /// larger than any 0.2.x. A run from a repository (not from the plugin cache) is <c>0.0.0</c>. Always X.Y.Z.
+    /// </summary>
+    public static string InstallRank(string root)
+    {
+        var manifest = ManifestVersion(root);
+        var num = manifest.Length > 0 ? manifest : Path.GetFileName(Normalize(root));
+        if (num.Length > 0 && num.Split('.').All(part => part.Length > 0 && part.All(char.IsDigit)))
+        {
+            return num;
+        }
+
+        if (!InPluginCache(root))
+        {
+            return "0.0.0";
+        }
+
+        try
+        {
+            var file = new FileInfo(ManifestPath(root));
+            if (!file.Exists)
+            {
+                return "0.0.0";
+            }
+
+            var seconds = (file.LastWriteTimeUtc - DateTime.UnixEpoch).Ticks / TimeSpan.TicksPerSecond;
+            return $"0.3.{seconds}";
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return "0.0.0";
+        }
+    }
 
     /// <summary><c>BUILD</c> for a plugin root; no root is <c>dev</c>.</summary>
     public static string Of(string? root)

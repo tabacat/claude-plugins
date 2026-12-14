@@ -1,0 +1,335 @@
+using System.Text.Json.Nodes;
+
+namespace Aiflow.Core.Tests;
+
+/// <summary>
+/// The rest of <c>aiflow_core.py</c>: plan questions and approval, amendments, protected paths, reason codes, comments,
+/// limits and <c>after_merge_rerun</c> (<c>test_dispatcher.py</c>, <c>test_amend_moved.py</c>, <c>test_gh_account.py</c>).
+/// Texts that depend on the language are checked in <see cref="RussianTextTests"/>.
+/// </summary>
+public sealed class CoreHelpersTests : IDisposable
+{
+    internal const string Plan = "<!-- ai-plan v1 -->\n## Цель и границы\nплан";
+
+    internal const string Asks = Plan + "\n\n## Open questions\n"
+        + "- Фон берётся из баннера или из обложки? Варианты: баннер, обложка, оба. Рекомендую обложку.\n"
+        + "- [ ] Настройка включена по умолчанию?\n  Рекомендую: да.\n"
+        + "- [x] Закрытый вопрос: решено в «Edge cases».\n\n## Acceptance criteria\n- [ ] готово\n";
+
+    private readonly TempProject _p = new();
+
+    public void Dispose() => _p.Dispose();
+
+    [Fact]
+    public void QuestionsAreReadFromThePlan()
+    {
+        Assert.Equal(
+            ["Фон берётся из баннера или из обложки? Варианты: баннер, обложка, оба. Рекомендую обложку.",
+                "Настройка включена по умолчанию? Рекомендую: да."],
+            PlanApproval.PlanQuestions(Asks));
+        Assert.Empty(PlanApproval.PlanQuestions(Plan));
+        Assert.Empty(PlanApproval.PlanQuestions(null));
+        Assert.Empty(PlanApproval.PlanQuestions("## Open questions\n\nNone.\n\n## Files\n- a.py"));
+        Assert.Empty(PlanApproval.PlanQuestions("## Open questions\n- none\n"));
+        Assert.Empty(PlanApproval.PlanQuestions("## Open questions\n## Files\n- a.py\n"));
+        Assert.Equal(["Один?", "Два?"], PlanApproval.PlanQuestions("### open questions for the user\n1. Один?\n2) Два?\n"));
+    }
+
+    [Fact]
+    public void ApprovalAddsTheLabelOnlyWithoutQuestions()
+    {
+        AddTask("a", pr: 3);
+        var gh = new FakeGh(Asks);
+        Assert.Throws<AiflowError>(() => PlanApproval.ApprovePlan(_p.Store, "a", gh));
+        Assert.Empty(gh.Labels);
+
+        gh = new FakeGh(Plan);
+        Assert.Equal(3, PlanApproval.ApprovePlan(_p.Store, "a", gh, checkOnly: true));
+        Assert.Empty(gh.Labels);
+        Assert.Equal(3, PlanApproval.ApprovePlan(_p.Store, "a", gh));
+        Assert.Equal([(3, "plan-approved")], gh.Labels);
+    }
+
+    [Fact]
+    public void ApprovalWithoutAPrOrWithAnAmendmentNotInThePlanIsRefused()
+    {
+        AddTask("nopr", pr: null);
+        Assert.Throws<AiflowError>(() => PlanApproval.ApprovePlan(_p.Store, "nopr", new FakeGh(Plan)));
+        Assert.Throws<AiflowError>(() => PlanApproval.ApprovePlan(_p.Store, "missing", new FakeGh(Plan)));
+
+        var t = AddTask("a", pr: 3);
+        t["amendments"] = new JsonArray(Amendment(1, "x"));
+        _p.Store.SaveTask(t);
+        var gh = new FakeGh(Plan);
+        Assert.Throws<AiflowError>(() => PlanApproval.ApprovePlan(_p.Store, "a", gh));
+        Assert.Empty(gh.Labels);
+    }
+
+    [Fact]
+    public void ApprovalFailsLoudlyWhenTheLabelCannotBeSet()
+    {
+        AddTask("a", pr: 1);
+        var gh = new FakeGh("## Goal\nx\n") { FailLabel = true };
+        Assert.Throws<AiflowError>(() => PlanApproval.ApprovePlan(_p.Store, "a", gh));
+    }
+
+    [Fact]
+    public void MovedAmendmentIsNotUnplanned()
+    {
+        var t = new JsonObject { ["id"] = "panel-x", ["amendments"] = new JsonArray(Amendment(1, "moved one", "panel-y")) };
+        Assert.Empty(Amendments.Unplanned(t));
+        Assert.Single(Amendments.Moved(t));
+        Assert.Empty(Amendments.Active(t));
+    }
+
+    [Fact]
+    public void AmendmentIsUnplannedUntilThePlanerReportsAfterIt()
+    {
+        var a = Amendment(1, "x");
+        var t = new JsonObject { ["id"] = "a", ["amendments"] = new JsonArray(a) };
+        Assert.Single(Amendments.Unplanned(t));
+        a["delivered_at"] = "2026-12-13T09:00:00+00:00";
+        t["plan_at"] = "2026-12-13T08:30:00+00:00";
+        Assert.Single(Amendments.Unplanned(t));
+        t["plan_at"] = "2026-12-13T09:30:00+00:00";
+        Assert.Empty(Amendments.Unplanned(t));
+    }
+
+    [Fact]
+    public void AmendMarkerNumberInBothFormats()
+    {
+        Assert.Equal("<!-- aiflow:amend n=4 -->", Amendments.Marker(4));
+        Assert.Equal(4, Amendments.MarkerNumber("x\n<!-- aiflow:amend n=4 -->\n**Дополнение к задаче №9**"));
+        Assert.Equal(2, Amendments.MarkerNumber("<!-- aiflow:amend -->\n**Дополнение к задаче №2**\nтекст"));
+        Assert.Equal(3, Amendments.MarkerNumber("<!-- aiflow:amend -->\n**Addition to the task, #3**\ntext"));
+        Assert.Null(Amendments.MarkerNumber("<!-- aiflow:amend -->\nбез заголовка"));
+        Assert.Null(Amendments.MarkerNumber("**Дополнение к задаче №2**"));
+        Assert.Null(Amendments.MarkerNumber(null));
+    }
+
+    [Fact]
+    public void ShortReasonIsTheFirstLineCut()
+    {
+        Assert.Equal("первая строка", HumanCodes.ShortReason("\n\n  первая строка \nвторая"));
+        Assert.Equal(220, HumanCodes.ShortReason(new string('я', 500)).Length);
+        Assert.EndsWith("…", HumanCodes.ShortReason(new string('я', 500)), StringComparison.Ordinal);
+        Assert.Equal("", HumanCodes.ShortReason(null));
+    }
+
+    [Fact]
+    public void BareNumberIsNotALimit()
+    {
+        Assert.DoesNotMatch(Comments.LimitRegex(), "порт 4290, код 429 в таблице");
+        Assert.Matches(Comments.LimitRegex(), "API Error: 429 too many");
+        Assert.Matches(Comments.LimitRegex(), "usage limit reached");
+        Assert.Matches(Comments.LimitRegex(), "Rate-Limit");
+    }
+
+    [Fact]
+    public void PathsAreReadFromTheRequestText()
+    {
+        Assert.Equal(["src/Data/Migrations/*"], ProtectedPaths.RequestedPaths("protected path src/Data/Migrations/*: new column"));
+        Assert.Equal(["frontend/eslint.config.js", "src/a/b.cs"],
+            ProtectedPaths.RequestedPaths("protected paths frontend/eslint.config.js, src/a/b.cs: why"));
+        Assert.Equal([".claude/skills/x/SKILL.md"],
+            ProtectedPaths.RequestedPaths("нужен защищённый путь `.claude/skills/x/SKILL.md` — для навыка"));
+        Assert.Empty(ProtectedPaths.RequestedPaths("protected path docs/x/: folder"));
+        Assert.Empty(ProtectedPaths.RequestedPaths("Изменение защищённого пути без явного разрешения"));
+        Assert.Equal(["a/b.py"], ProtectedPaths.RequestedPaths("see './a/b.py' and \"./a/b.py\""));
+    }
+
+    [Fact]
+    public void ReviewFindingOnAProtectedFileAsksForThePath()
+    {
+        var t = new JsonObject { ["id"] = "a", ["state"] = "in_review", ["allowed_protected_paths"] = new JsonArray() };
+        var review = new JsonObject
+        {
+            ["comments"] = new JsonArray(
+                new JsonObject { ["file"] = ".claude/skills/x/SKILL.md" },
+                new JsonObject { ["file"] = "src/a.py" }),
+        };
+        var cfg = new JsonObject { ["protected_paths"] = new JsonArray(".claude/**") };
+        Assert.Equal([".claude/skills/x/SKILL.md"], ProtectedPaths.WantedPaths(t, review, cfg));
+        t["path_request"] = new JsonArray("docs/a.md", ".claude/skills/x/SKILL.md");
+        Assert.Equal([".claude/skills/x/SKILL.md", "docs/a.md"], ProtectedPaths.WantedPaths(t, review, cfg));
+        t.Remove("path_request");
+        t["allowed_protected_paths"] = new JsonArray(".claude/skills/**");
+        Assert.Empty(ProtectedPaths.WantedPaths(t, review, cfg));
+        t["allowed_protected_paths"] = new JsonArray();
+        t["state"] = "merged";
+        Assert.Empty(ProtectedPaths.WantedPaths(t, review, cfg));
+    }
+
+    [Fact]
+    public void AllowedPathsAreRecorded()
+    {
+        var t = AddTask("a", pr: 1);
+        t["state"] = "needs_human";
+        t["allowed_protected_paths"] = new JsonArray(".github/**");
+        t["path_request"] = new JsonArray("src/a.cs");
+        t["path_asked"] = true;
+        Assert.True(ProtectedPaths.ApplyAllowedPaths(_p.Store, t, ["src/a.cs", ".github/**"]));
+        var saved = _p.Store.Task("a")!;
+        Assert.Equal([".github/**", "src/a.cs"], saved["allowed_protected_paths"]!.AsArray().Select(x => (string)x!));
+        Assert.False(saved.ContainsKey("path_request"));
+        Assert.False(saved.ContainsKey("path_asked"));
+        Assert.Equal("человек разрешил защищённые пути: .github/**, src/a.cs", (string)saved["retry_note"]!);
+        var last = saved["history"]!.AsArray()[^1]!;
+        Assert.Equal(("needs_human", "needs_human"), ((string)last["from"]!, (string)last["to"]!));
+        Assert.EndsWith("src/a.cs, .github/**", (string)last["note"]!, StringComparison.Ordinal);
+        Assert.Equal("config", (string)_p.Store.Events()[^1]!["kind"]!);
+
+        var b = AddTask("b", pr: 2);
+        b["state"] = "in_review";
+        Assert.False(ProtectedPaths.ApplyAllowedPaths(_p.Store, b, ["x/y"]));
+        Assert.False(_p.Store.Task("b")!.ContainsKey("retry_note"));
+    }
+
+    [Fact]
+    public void EveryAdviceHasAStatisticsLabel()
+    {
+        Assert.Subset(HumanCodes.Codes.Keys.ToHashSet(), HumanCodes.WhatToDo.Keys.ToHashSet());
+        Assert.Subset(HumanCodes.Codes.Keys.ToHashSet(), HumanCodes.CodeWords.Select(c => c.Code).ToHashSet());
+        Assert.Subset(HumanCodes.WhatToDo.Keys.ToHashSet(), HumanCodes.ReviewActions.Values.ToHashSet());
+    }
+
+    [Fact]
+    public void HumanCommentIsNotMarkedAndNotOfABot()
+    {
+        Assert.True(Comments.IsHumanComment(Comment("поправь", "alice")));
+        Assert.True(Comments.IsHumanComment(new JsonObject { ["body"] = "x" }));
+        Assert.False(Comments.IsHumanComment(Comment("  ", "alice")));
+        Assert.False(Comments.IsHumanComment(Comment("<!-- ai-review-reply -->\nfixed", "alice")));
+        Assert.False(Comments.IsHumanComment(Comment(Comments.HumanMarker + " x", "alice")));
+        Assert.False(Comments.IsHumanComment(Comment("x", "renovate[bot]")));
+        Assert.False(Comments.IsHumanComment(Comment("x", "Codecov")));
+    }
+
+    [Fact]
+    public void AfterMergeRerunReasonsAndKeptScripts()
+    {
+        string[] cmds = ["a", "b", "c", "d"];
+        var am = new JsonObject
+        {
+            ["status"] = "fail",
+            ["scripts"] = new JsonArray(
+                Script("a", "ok"), Script("b", "fail"), Script("c", "ok"), Script("other", "ok")),
+        };
+        var t = new JsonObject { ["state"] = "merged", ["after_merge"] = am };
+        var clock = new FixedClock(new DateTimeOffset(2026, 12, 13, 10, 0, 0, TimeSpan.Zero));
+
+        Assert.Equal("state", AfterMerge.AfterMergeRerun(new JsonObject { ["state"] = "done", ["after_merge"] = am.DeepClone() }, cmds, 0).Reason);
+        Assert.Equal("state", AfterMerge.AfterMergeRerun(t, [], 0).Reason);
+        // an empty after_merge is falsy in Python: "state", not "busy"
+        Assert.Equal("state", AfterMerge.AfterMergeRerun(new JsonObject { ["state"] = "merged", ["after_merge"] = new JsonObject() }, cmds, 0).Reason);
+        Assert.Equal("busy", AfterMerge.AfterMergeRerun(new JsonObject { ["state"] = "merged", ["after_merge"] = new JsonObject { ["status"] = "" } }, cmds, 0).Reason);
+        Assert.Equal("index", AfterMerge.AfterMergeRerun(t, cmds, 4).Reason);
+        Assert.Equal("index", AfterMerge.AfterMergeRerun(t, cmds, -1).Reason);
+        Assert.Equal("index", AfterMerge.AfterMergeRerun(t, cmds, true).Reason);
+        Assert.Equal("index", AfterMerge.AfterMergeRerun(t, cmds, JsonNode.Parse("1.0")).Reason);
+        Assert.Equal("index", AfterMerge.AfterMergeRerun(t, cmds, "1").Reason);
+
+        var (reason, value) = AfterMerge.AfterMergeRerun(t, cmds, JsonNode.Parse("1"), clock);
+        Assert.Equal("", reason);
+        Assert.Equal("2026-12-13T10:00:00+00:00", (string)value["wanted"]!);
+        Assert.Equal(1L, (long)value["from"]!);
+        // before the index: kept; the index: waits; after it: kept only when ok; another command: waits
+        Assert.Equal(["ok", "wait", "ok", "wait"], value["scripts"]!.AsArray().Select(s => (string)s!["status"]!));
+        Assert.Equal(cmds, value["scripts"]!.AsArray().Select(s => (string)s!["cmd"]!));
+        Assert.Equal("{\"cmd\": \"b\", \"status\": \"wait\", \"code\": null, \"at\": null, \"started\": null}",
+            PyJson.Line(value["scripts"]![1]));
+        Assert.Equal("{\"cmd\": \"a\", \"status\": \"ok\", \"code\": 0}", PyJson.Line(value["scripts"]![0]));
+    }
+
+    [Fact]
+    public void CloseMatchesRepeatDifflib()
+    {
+        string[] known = ["opencode-go/deepseek-v4.1-flash", "opencode-go/deepseek-v4-pro", "opencode/deepseek-v4.1-flash"];
+        Assert.Equal(["opencode-go/deepseek-v4.1-flash", "opencode/deepseek-v4.1-flash"],
+            Py.CloseMatches("opencode-gp/deepseek-v4.1-flash", known, 2));
+        Assert.Equal(["opencode-go/deepseek-v4-pro", "opencode/deepseek-v4.1-flash"],
+            Py.CloseMatches("opencode/deepseek-v4-pro", known, 2));
+        Assert.Equal(["apply", "appel"], Py.CloseMatches("apple", ["ape", "apple pie", "peach", "puppy", "apply", "appel"], 2));
+        Assert.Equal(["wheels", "wheal"], Py.CloseMatches("wheel", ["while", "wheal", "whale", "hello", "wheels"], 2));
+        Assert.Equal(["abf", "abe"], Py.CloseMatches("abc", ["abd", "abe", "abf"], 2));
+        Assert.Equal([new string('a', 110) + "c"],
+            Py.CloseMatches(new string('a', 109) + "b", [new string('a', 110) + "c", "b"], 2));
+        Assert.Empty(Py.CloseMatches("x", ["y"], 2));
+        Assert.Equal(["sonnnet", "sonet"], Py.CloseMatches("sonnet", ["sonet", "sonnet-4", "opus", "haiku", "sonnnet"], 2));
+    }
+
+    [Fact]
+    public void CloseMatchesWithAPopularElementInALongWord()
+    {
+        // 250 characters: "a" is on more than 1% of the places and is junk for the lookup (autojunk)
+        var word = new string('a', 240) + "bcdefghijk";
+        Assert.Equal([word + "x"], Py.CloseMatches(word, [word + "x", "bcdefghijk"], 2));
+    }
+
+    [Fact]
+    public void UnknownModelNoteIsEmptyForAKnownModelOrNoList()
+    {
+        string[] known = ["opencode-go/deepseek-v4.1-flash"];
+        Assert.Equal("", Models.UnknownModelNote("opencode-go/deepseek-v4.1-flash", known));
+        Assert.Equal("", Models.UnknownModelNote("x/y", []));
+        Assert.Equal("", Models.UnknownModelNote("", known));
+        Assert.Contains("opencode-go/deepseek-v4.1-flash", Models.UnknownModelNote("opencode-gp/deepseek-v4.1-flash", known),
+            StringComparison.Ordinal);
+    }
+
+    private static JsonObject Script(string cmd, string status) => new() { ["cmd"] = cmd, ["status"] = status, ["code"] = 0 };
+
+    private static JsonObject Comment(string body, string login) =>
+        new() { ["body"] = body, ["author"] = new JsonObject { ["login"] = login } };
+
+    internal static JsonObject Amendment(int n, string text, string? movedTo = null)
+    {
+        var a = new JsonObject
+        {
+            ["n"] = n,
+            ["at"] = "2026-12-13T08:00:00+00:00",
+            ["text"] = text,
+            ["source"] = "cli",
+            ["author"] = null,
+            ["delivered_at"] = null,
+        };
+        if (movedTo is not null)
+        {
+            a["moved_to"] = movedTo;
+        }
+
+        return a;
+    }
+
+    private JsonObject AddTask(string tid, int? pr)
+    {
+        var t = TaskIntake.NormalizeTask(new JsonObject { ["id"] = tid, ["text"] = "x" });
+        if (pr is not null)
+        {
+            t["pr"] = pr;
+        }
+
+        _p.Store.SaveTask(t);
+        return t;
+    }
+}
+
+/// <summary>A fake <c>GH</c> for <see cref="PlanApproval.ApprovePlan"/>: a fixed PR body and the labels set.</summary>
+internal sealed class FakeGh(string body) : IPlanGh
+{
+    public List<(int, string)> Labels { get; } = [];
+
+    public bool FailLabel { get; init; }
+
+    public JsonObject Pr(int number, string fields) => new() { ["number"] = number, ["body"] = body };
+
+    public void AddLabel(int number, string label)
+    {
+        if (FailLabel)
+        {
+            throw new AiflowError("gh: label failed");
+        }
+
+        Labels.Add((number, label));
+    }
+}

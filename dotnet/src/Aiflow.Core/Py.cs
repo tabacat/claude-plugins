@@ -180,6 +180,42 @@ public static class Py
         return list;
     }
 
+    /// <summary>
+    /// <c>difflib.get_close_matches(word, possibilities, n, cutoff)</c>: the best <paramref name="n"/> candidates whose
+    /// <c>SequenceMatcher(None, x, word).ratio()</c> is at least <paramref name="cutoff"/>, best first; equal scores
+    /// in reverse code point order of the candidate (<c>heapq.nlargest</c> of <c>(score, x)</c>).
+    /// </summary>
+    public static List<string> CloseMatches(string word, IEnumerable<string> possibilities, int n = 3, double cutoff = 0.6)
+    {
+        if (n <= 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(n), n, "n must be > 0");
+        }
+
+        if (cutoff is < 0 or > 1)
+        {
+            throw new ArgumentOutOfRangeException(nameof(cutoff), cutoff, "cutoff must be in [0.0, 1.0]");
+        }
+
+        var matcher = new SequenceMatcher(CodePoints(word));
+        var result = new List<(double Score, string Word)>();
+        foreach (var x in possibilities)
+        {
+            matcher.SetSeq1(CodePoints(x));
+            if (matcher.RealQuickRatio() >= cutoff && matcher.QuickRatio() >= cutoff && matcher.Ratio() >= cutoff)
+            {
+                result.Add((matcher.Ratio(), x));
+            }
+        }
+
+        return result
+            .OrderByDescending(r => r.Score)
+            .ThenByDescending(r => r.Word, StringComparer.Ordinal)
+            .Take(n)
+            .Select(r => r.Word)
+            .ToList();
+    }
+
     /// <summary>A JSON number as a double, whether it was parsed or created from a CLR value.</summary>
     internal static double Number(JsonValue v)
     {
@@ -219,4 +255,160 @@ public static class Py
     private static bool IsLineBreak(char c) =>
         c is '\n' or '\r' or '\v' or '\f' or (char)0x1c or (char)0x1d or (char)0x1e or (char)0x85 or LineSeparator
             or ParagraphSeparator;
+
+    // a Python str is a sequence of code points, not of UTF-16 units
+    private static int[] CodePoints(string s) => s.EnumerateRunes().Select(r => r.Value).ToArray();
+
+    /// <summary>
+    /// <c>difflib.SequenceMatcher</c> with <c>isjunk=None</c> and <c>autojunk=True</c>, as far as
+    /// <c>get_close_matches</c> uses it: <c>b</c> is fixed, <c>a</c> changes.
+    /// </summary>
+    private sealed class SequenceMatcher
+    {
+        private readonly int[] _b;
+        private readonly Dictionary<int, List<int>> _b2j = [];
+        private readonly Dictionary<int, int> _fullBCount = [];
+        private int[] _a = [];
+        private double? _ratio;
+
+        public SequenceMatcher(int[] b)
+        {
+            _b = b;
+            for (var i = 0; i < b.Length; i++)
+            {
+                if (!_b2j.TryGetValue(b[i], out var list))
+                {
+                    _b2j[b[i]] = list = [];
+                }
+
+                list.Add(i);
+                _fullBCount[b[i]] = _fullBCount.GetValueOrDefault(b[i]) + 1;
+            }
+
+            // autojunk: in a long b, an element on more than 1% of the places is "popular" and not looked up
+            if (b.Length >= 200)
+            {
+                var ntest = (b.Length / 100) + 1;
+                foreach (var (elt, idxs) in _b2j.ToList())
+                {
+                    if (idxs.Count > ntest)
+                    {
+                        _b2j.Remove(elt);
+                    }
+                }
+            }
+        }
+
+        public void SetSeq1(int[] a)
+        {
+            _a = a;
+            _ratio = null;
+        }
+
+        public double RealQuickRatio() => Calculate(Math.Min(_a.Length, _b.Length));
+
+        public double QuickRatio()
+        {
+            var avail = new Dictionary<int, int>();
+            var matches = 0;
+            foreach (var elt in _a)
+            {
+                var numb = avail.TryGetValue(elt, out var left) ? left : _fullBCount.GetValueOrDefault(elt);
+                avail[elt] = numb - 1;
+                if (numb > 0)
+                {
+                    matches++;
+                }
+            }
+
+            return Calculate(matches);
+        }
+
+        public double Ratio()
+        {
+            if (_ratio is { } cached)
+            {
+                return cached;
+            }
+
+            var matches = 0;
+            var queue = new Stack<(int Alo, int Ahi, int Blo, int Bhi)>();
+            queue.Push((0, _a.Length, 0, _b.Length));
+            while (queue.Count > 0)
+            {
+                var (alo, ahi, blo, bhi) = queue.Pop();
+                var (i, j, k) = FindLongestMatch(alo, ahi, blo, bhi);
+                if (k == 0)
+                {
+                    continue;
+                }
+
+                matches += k;
+                if (alo < i && blo < j)
+                {
+                    queue.Push((alo, i, blo, j));
+                }
+
+                if (i + k < ahi && j + k < bhi)
+                {
+                    queue.Push((i + k, ahi, j + k, bhi));
+                }
+            }
+
+            _ratio = Calculate(matches);
+            return _ratio.Value;
+        }
+
+        private double Calculate(int matches)
+        {
+            var length = _a.Length + _b.Length;
+            return length > 0 ? 2.0 * matches / length : 1.0;
+        }
+
+        private (int I, int J, int K) FindLongestMatch(int alo, int ahi, int blo, int bhi)
+        {
+            var (besti, bestj, bestsize) = (alo, blo, 0);
+            var j2len = new Dictionary<int, int>();
+            for (var i = alo; i < ahi; i++)
+            {
+                var newj2len = new Dictionary<int, int>();
+                if (_b2j.TryGetValue(_a[i], out var js))
+                {
+                    foreach (var j in js)
+                    {
+                        if (j < blo)
+                        {
+                            continue;
+                        }
+
+                        if (j >= bhi)
+                        {
+                            break;
+                        }
+
+                        var k = newj2len[j] = j2len.GetValueOrDefault(j - 1) + 1;
+                        if (k > bestsize)
+                        {
+                            (besti, bestj, bestsize) = (i - k + 1, j - k + 1, k);
+                        }
+                    }
+                }
+
+                j2len = newj2len;
+            }
+
+            // no junk: the match grows over equal popular elements on both sides
+            while (besti > alo && bestj > blo && _a[besti - 1] == _b[bestj - 1])
+            {
+                (besti, bestj, bestsize) = (besti - 1, bestj - 1, bestsize + 1);
+            }
+
+            while (besti + bestsize < ahi && bestj + bestsize < bhi && _a[besti + bestsize] == _b[bestj + bestsize])
+            {
+                bestsize++;
+            }
+
+            return (besti, bestj, bestsize);
+        }
+    }
 }

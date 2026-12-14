@@ -216,6 +216,63 @@ public sealed class EngineCompatTests : IDisposable
         takeover.Release();
     }
 
+    [SkippableFact]
+    public void AnEventOfOneEngineIsADuplicateForTheOther()
+    {
+        var root = Project("events");
+        new Store(root).SaveTask(TaskIntake.NormalizeTask(new JsonObject { ["id"] = "a", ["text"] = "x" }));
+        var home = Path.Combine(_tmp, "events-home");
+        var roots = new JsonArray(root);
+        JsonObject Ev(string source, string key) =>
+            new() { ["text"] = "сделай кнопку синей", ["task"] = "a", ["source"] = source, ["key"] = key };
+
+        // .NET delivers, Python sees a repeat
+        var first = Events.Submit([root], Ev("ci", "run-1"), home);
+        Assert.Equal("a", (string)first["task"]!);
+        Assert.True(Py("events-submit", PyJson.Dumps(roots), PyJson.Dumps(Ev("ci", "run-1")), home)!["duplicate"]!.GetValue<bool>());
+
+        // Python delivers, .NET sees a repeat
+        var second = Assert.IsType<JsonObject>(Py("events-submit", PyJson.Dumps(roots), PyJson.Dumps(Ev("lint", "run-2")), home));
+        Assert.True(second["ok"]!.GetValue<bool>());
+        Assert.False(second.ContainsKey("duplicate"));
+        Assert.True(Events.Submit([root], Ev("lint", "run-2"), home)["duplicate"]!.GetValue<bool>());
+
+        // the seen file and the amend commands are read by both
+        Assert.True(Events.WasSeen(home, "lint:run-2"));
+        Assert.True(Py("events-seen", home, "ci:run-1")!.GetValue<bool>());
+        Assert.False(Py("events-seen", home, "ci:run-2")!.GetValue<bool>());
+        var expected = "[[\"amend\", \"a\", \"ci\", \"сделай кнопку синей\"], [\"amend\", \"a\", \"lint\", \"сделай кнопку синей\"]]";
+        Assert.Equal(expected, PyJson.Line(new JsonArray([.. new Store(root).PendingCommands().Select(c => AmendShape((JsonObject)c!))])));
+        Assert.Equal(expected, PyJson.Line(new JsonArray([.. Py("pending", root)!.AsArray().Select(c => AmendShape((JsonObject)c!))])));
+    }
+
+    [SkippableFact]
+    public void AHeldSeenLockOfPythonMakesDotnetBusy()
+    {
+        var root = Project("events");
+        new Store(root).SaveTask(TaskIntake.NormalizeTask(new JsonObject { ["id"] = "a", ["text"] = "x" }));
+        var home = Path.Combine(_tmp, "events-home");
+        using var holder = StartPython("events-lock-hold", home);
+        try
+        {
+            Assert.Equal("\"held\"", holder.StandardOutput.ReadLine());
+            var result = Events.Submit([root], new JsonObject { ["text"] = "x", ["task"] = "a", ["key"] = "k" }, home);
+            Assert.Equal("events-seen.json is busy", (string)result["error"]!);
+            holder.StandardInput.Close();
+            Assert.True(holder.WaitForExit(TimeSpan.FromSeconds(30)));
+        }
+        finally
+        {
+            ProcessRunner.KillTree(holder);
+        }
+
+        Assert.True(Events.Submit([root], new JsonObject { ["text"] = "x", ["task"] = "a", ["key"] = "k" }, home)["ok"]!
+            .GetValue<bool>());
+    }
+
+    private static JsonArray AmendShape(JsonObject c) =>
+        new(c["cmd"]!.DeepClone(), c["id"]!.DeepClone(), c["source"]!.DeepClone(), c["text"]!.DeepClone());
+
     private static void AssertSameFile(string[] roots, params string[] parts) =>
         Assert.Equal(File.ReadAllBytes(Path.Combine([roots[1], .. parts])), File.ReadAllBytes(Path.Combine([roots[0], .. parts])));
 
