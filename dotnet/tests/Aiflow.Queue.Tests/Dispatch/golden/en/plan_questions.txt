@@ -1,0 +1,12 @@
+== pass 1
+launch s1 planner: a (aiflow:planner, opus, medium)
+== pass 2
+event plan_ready: a: plan ready — PR #7. The planner has questions for you: 2. Until you answer them (in the PR or in the task chat), the plan cannot be approved
+== pass 3
+event plan_questions: a: plan not approved — the planner has questions for you: 2. Answer in PR #7 or in the task chat; once the planner puts the answers into the plan, approve it again
+== pass 4
+event plan_updated: a: plan updated — PR #7
+== pass 5
+launch s2 worker: a (aiflow:worker, opus, medium)
+== pass 6
+task a: in_progress, pr 7

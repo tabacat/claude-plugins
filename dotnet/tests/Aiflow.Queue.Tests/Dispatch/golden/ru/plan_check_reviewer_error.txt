@@ -1,0 +1,7 @@
+== pass 1
+launch s1 planner: a (aiflow:planner, opus, medium)
+== pass 2
+== pass 3
+== pass 4
+event plan_ready: a: план готов к обсуждению — PR #7. Ревью плана: не удалось — opencode: модель недоступна
+task a: plan_review, pr 7

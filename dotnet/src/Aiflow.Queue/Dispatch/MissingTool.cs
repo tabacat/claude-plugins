@@ -77,16 +77,17 @@ public sealed class MissingTool(AiflowError error) : IClaude, IGh
 /// <summary>
 /// The background processes the Dispatcher starts (the <c>spawn_*</c> and <c>open_tab</c> arguments of Python's
 /// <c>Dispatcher</c>); tests pass their own. A launcher is a pid, or null when the process did not start. The real
-/// launchers are ported with the commands they start: until then the default is "did not start" (null), and
-/// <see cref="OpenTab"/> raises.
+/// launchers are ported with the commands they start: <see cref="SpawnPlanCheck"/> starts <c>aiflow review-plan</c>;
+/// the defaults not ported yet are "did not start" (null), and <see cref="OpenTab"/> raises.
 /// </summary>
 public sealed record DispatchSpawners
 {
     /// <summary><c>spawn_review</c>: <c>aiflow review --pr N</c> in the folder (→ <c>dotnet-dispatch-flow</c>).</summary>
     public Func<Store, JsonObject, string, long?> SpawnReview { get; init; } = (_, _, _) => null;
 
-    /// <summary><c>spawn_plan_check</c>: <c>aiflow review-plan --pr N</c> (→ <c>dotnet-dispatch-plan</c>).</summary>
-    public Func<Store, JsonObject, string, long?> SpawnPlanCheck { get; init; } = (_, _, _) => null;
+    /// <summary><c>spawn_plan_check</c> (<c>spawn_plan_check_process</c>): <c>aiflow review-plan --pr N</c> in the folder.</summary>
+    public Func<Store, JsonObject, string, long?> SpawnPlanCheck { get; init; } =
+        (store, t, cwd) => AiflowProcess.Spawn(store, t, cwd, "review-plan");
 
     /// <summary><c>spawn_setup</c>: <c>aiflow setup-worktree</c> (→ <c>dotnet-dispatch-flow</c>).</summary>
     public Func<Store, JsonObject, string, long?> SpawnSetup { get; init; } = (_, _, _) => null;
@@ -100,4 +101,96 @@ public sealed record DispatchSpawners
 
     /// <summary><c>spawn_after_merge</c>: <c>aiflow after-merge</c> (→ <c>dotnet-dispatch-flow</c>).</summary>
     public Func<Store, JsonObject, long?> SpawnAfterMerge { get; init; } = (_, _) => null;
+}
+
+/// <summary>
+/// <c>spawn_review_process</c>: starts a command of this <c>aiflow</c> executable as a background process that outlives
+/// the pass. Python starts <c>sys.executable aiflow.py</c>; here it is the running .NET executable.
+/// </summary>
+public static class AiflowProcess
+{
+    /// <summary>
+    /// <c>aiflow &lt;command&gt; --pr N</c> in <paramref name="cwd"/>: stdin empty, stdout and stderr appended to
+    /// <c>runs/&lt;id&gt;/auto-review.log</c>, no window. Returns the pid, or null when the process did not start.
+    /// <paramref name="aiflow"/> replaces the program and its first arguments (tests); by default
+    /// <see cref="Command"/>.
+    /// </summary>
+    public static long? Spawn(Store store, JsonObject t, string cwd, string command, IReadOnlyList<string>? aiflow = null)
+    {
+        aiflow ??= Command();
+        if (aiflow is null || aiflow.Count == 0)
+        {
+            return null;
+        }
+
+        try
+        {
+            var log = Path.Combine(store.Runs, Py.Str(t["id"]), "auto-review.log");
+            Directory.CreateDirectory(Path.GetDirectoryName(log)!);
+            List<string> cmd = [.. aiflow, command, "--pr", Py.Str(t["pr"])];
+            var info = new System.Diagnostics.ProcessStartInfo
+            {
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                RedirectStandardInput = true,
+                WorkingDirectory = cwd,
+            };
+            if (OperatingSystem.IsWindows())
+            {
+                // cmd appends both streams to the log: the process keeps writing after this one exits
+                info.FileName = Environment.GetEnvironmentVariable("ComSpec") ?? "cmd.exe";
+                info.Arguments = "/d /s /c \"" + string.Join(' ', cmd.Select(a => $"\"{a}\"")) + $" >> \"{log}\" 2>&1\"";
+            }
+            else
+            {
+                info.FileName = "/bin/sh";
+                foreach (var arg in (string[])["-c", "log=$1; shift; exec \"$@\" >>\"$log\" 2>&1 </dev/null", "sh", log, .. cmd])
+                {
+                    info.ArgumentList.Add(arg);
+                }
+            }
+
+            using var process = System.Diagnostics.Process.Start(info);
+            if (process is null)
+            {
+                return null;
+            }
+
+            process.StandardInput.Close();
+            return process.Id;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// The running <c>aiflow</c>: its apphost (or single file), or <c>dotnet aiflow.dll</c> when the process is the
+    /// <c>dotnet</c> host. Null when this process is not <c>aiflow</c> and none is next to it (a test host).
+    /// </summary>
+    public static IReadOnlyList<string>? Command()
+    {
+        var host = Environment.ProcessPath;
+        if (host is null)
+        {
+            return null;
+        }
+
+        if (string.Equals(Path.GetFileNameWithoutExtension(host), "aiflow", StringComparison.OrdinalIgnoreCase))
+        {
+            return [host];
+        }
+
+        var dir = AppContext.BaseDirectory;
+        var apphost = Path.Combine(dir, OperatingSystem.IsWindows() ? "aiflow.exe" : "aiflow");
+        if (File.Exists(apphost))
+        {
+            return [apphost];
+        }
+
+        var dll = Path.Combine(dir, "aiflow.dll");
+        return File.Exists(dll) && string.Equals(Path.GetFileNameWithoutExtension(host), "dotnet",
+            StringComparison.OrdinalIgnoreCase) ? [host, dll] : null;
+    }
 }

@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Aiflow.Core;
@@ -138,32 +137,5 @@ public static class Prices
     }
 
     /// <summary><c>float(x)</c> of a JSON value: numbers, bools and number strings; null when Python raises.</summary>
-    internal static double? Float(JsonNode? node)
-    {
-        if (node is not JsonValue v)
-        {
-            return null;
-        }
-
-        switch (v.GetValueKind())
-        {
-            case JsonValueKind.True:
-                return 1;
-            case JsonValueKind.False:
-                return 0;
-            case JsonValueKind.Number:
-                return double.Parse(PyJson.NumberText(v), NumberStyles.Float, CultureInfo.InvariantCulture);
-            case JsonValueKind.String:
-                var s = v.GetValue<string>().Trim().Replace("_", string.Empty, StringComparison.Ordinal);
-                return s.ToLowerInvariant() switch
-                {
-                    "inf" or "+inf" or "infinity" or "+infinity" => double.PositiveInfinity,
-                    "-inf" or "-infinity" => double.NegativeInfinity,
-                    "nan" or "+nan" or "-nan" => double.NaN,
-                    _ => double.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out var d) ? d : null,
-                };
-            default:
-                return null;
-        }
-    }
+    internal static double? Float(JsonNode? node) => Py.Float(node);
 }

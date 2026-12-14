@@ -112,6 +112,102 @@ public sealed class PlanningTests : ProjectCase
         Assert.Single(Claude.Resumed);
         Assert.Equal("planning", State("a"));
     }
+
+    [Fact]
+    public void PlanReadyThenLabelThenWorker()
+    {
+        ToPlanReview("a", 7);
+        Assert.Equal("plan_review", State("a"));
+        Gh.AddLabel(7, "plan-approved");
+        Tick();
+        Assert.Equal("in_progress", State("a")); // approved → waits for a worker → the slot is free
+        Assert.Equal("aiflow:worker", Py.Str(LastLaunched["agent"]));
+        var history = ((JsonArray)Task("a")["history"]!).Select(h => Py.AsString(h?["to"]));
+        Assert.Contains("approved", history);
+    }
+
+    [Fact]
+    public void ApprovedWaitsForASlot()
+    {
+        ToPlanReview("a", 7);
+        Add("b");
+        Add("c");
+        Tick(); // b and c took both slots with planning
+        Gh.AddLabel(7, "plan-approved");
+        Tick();
+        Assert.Equal("approved", State("a"));
+        Report("b", "planner", "done", summary: "готово");
+        Tick();
+        Assert.Equal("in_progress", State("a"));
+    }
+
+    [Fact]
+    public void ComplexPlanGoesToOpusAndSimplePlanToSonnet()
+    {
+        foreach (var (tid, pr, cx, model) in new[] { ("a", 7, "complex", "opus"), ("b", 8, "simple", "sonnet") })
+        {
+            Add(tid);
+            Tick();
+            Gh.AddPr(pr, tid);
+            Report(tid, "planner", "plan_ready", pr, complexity: cx);
+            Claude.FinishTurn(Sid(tid, "planner"));
+            Tick();
+            Gh.AddLabel(pr, "plan-approved");
+            Tick();
+            var last = LastLaunched;
+            Assert.Equal(("aiflow:worker", model, "medium"),
+                (Py.Str(last["agent"]), Py.Str(last["model"]), Py.Str(last["effort"])));
+        }
+    }
+
+    [Fact]
+    public void PlannerNotesReachTheWorker()
+    {
+        Add("a");
+        Tick();
+        Gh.AddPr(7, "a");
+        Report("a", "planner", "plan_ready", 7, complexity: "simple", details: "Base commit: abc\n## Code map");
+        Tick();
+        Report("a", "planner", "plan_ready", 7); // the plan is reworked without new notes
+        Tick();
+        Assert.Contains("## Code map", File.ReadAllText(Store.NotesPath("a")));
+        Claude.FinishTurn(Sid("a", "planner"));
+        Gh.AddLabel(7, "plan-approved");
+        Tick();
+        Assert.Contains(Store.NotesPath("a"), Py.Str(LastLaunched["prompt"]));
+    }
+
+    [Fact]
+    public void WorkerPromptHasNoNotesLineWithoutNotes()
+    {
+        ToPlanReview("a", 7);
+        Gh.AddLabel(7, "plan-approved");
+        Tick();
+        Assert.DoesNotContain("notes", Py.Str(LastLaunched["prompt"]));
+    }
+
+    [Fact]
+    public void OldHiddenStateBecomesApproved()
+    {
+        // a record of an older version: plan_review with the flag plan_approved
+        ToPlanReview("a", 7);
+        Patch("a", new JsonObject { ["plan_approved"] = true });
+        Claude.FailLaunch = true;
+        Tick();
+        Assert.Equal("approved", State("a"));
+    }
+
+    [Fact]
+    public void ClosedPrWhileWaitingForWorkerCancels()
+    {
+        ToPlanReview("a", 7);
+        Claude.FailLaunch = true;
+        Gh.AddLabel(7, "plan-approved");
+        Tick();
+        Gh.Prs[7]["state"] = "CLOSED";
+        Tick();
+        Assert.Equal("cancelled", State("a"));
+    }
 }
 
 /// <summary><c>ContextWindow</c> of <c>test_dispatcher.py</c>: the launch passes the context window.</summary>
@@ -324,6 +420,34 @@ public sealed class TurnWithoutReportTests : ProjectCase
         Tick();
         Assert.Equal("needs_human", State("a"));
         Assert.Single(Claude.Resumed);
+    }
+
+    [Fact]
+    public void ReportResetsTheReminder()
+    {
+        ToPlanReview("a", 7);
+        Gh.AddLabel(7, "plan-approved");
+        Tick();
+        Claude.FinishTurn(Sid("a", "worker"), minutesAgo: 5);
+        Age("a", 5);
+        Tick();
+        Assert.Single(Claude.Resumed);
+        Report("a", "worker", "ready_for_review", 7);
+        Tick();
+        Assert.False((Task("a")["nudged"] as JsonObject)?.ContainsKey("worker") ?? false);
+    }
+
+    [Fact]
+    public void WorkerThatCannotBeWokenGoesToHuman()
+    {
+        ToPlanReview("a", 7);
+        Gh.AddLabel(7, "plan-approved");
+        Tick();
+        Claude.FinishTurn(Sid("a", "worker"), minutesAgo: 5);
+        Age("a", 5);
+        Claude.FailResume = true;
+        Tick();
+        Assert.Equal("needs_human", State("a"));
     }
 }
 
