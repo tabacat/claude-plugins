@@ -1,5 +1,6 @@
 using System.Buffers.Text;
 using System.Collections.Concurrent;
+using System.IO.Compression;
 using System.Net;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
@@ -21,12 +22,15 @@ public sealed record StubRequest(string Method, string Path, IReadOnlyDictionary
 /// <summary>
 /// A node server of protocol v1 for the tests of the node client, on a real Kestrel at <c>127.0.0.1</c> and a free
 /// port, plain HTTP or TLS with the given certificate. Challenges, enroll with a chosen status, tokens with a TTL,
-/// snapshots and commands; every request is logged. Signatures are checked with <see cref="ECDsa"/> alone: the stub
+/// snapshots (gzip bodies unpacked) and commands (a long poll: up to <c>wait</c> seconds, then 204); the snapshot and
+/// command routes need a bearer token the stub issued, else 401. Every request is logged. Signatures are checked with <see cref="ECDsa"/> alone: the stub
 /// does not use the code of the hub. Subclass or set the public fields to change the answers.
 /// </summary>
 public class NodeServerStub : IAsyncDisposable
 {
     private readonly ConcurrentDictionary<string, DateTimeOffset> _challenges = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, string> _tokens = new(StringComparer.Ordinal);
+    private readonly CancellationTokenSource _closing = new();
     private WebApplication? _app;
 
     /// <summary>The status a new node gets at enroll: <c>pending</c>, <c>approved</c> or <c>revoked</c>.</summary>
@@ -125,10 +129,72 @@ public class NodeServerStub : IAsyncDisposable
         }
     }
 
+    /// <summary>Forgets every issued token: the next authed request gets 401 (a revoked or expired token).</summary>
+    public void ClearTokens() => _tokens.Clear();
+
+    /// <summary>Waits until <paramref name="condition"/> holds; false after <paramref name="timeout"/>.</summary>
+    public static bool WaitFor(Func<bool> condition, TimeSpan timeout)
+    {
+        var deadline = DateTime.UtcNow + timeout;
+        while (!condition())
+        {
+            if (DateTime.UtcNow >= deadline)
+            {
+                return false;
+            }
+
+            Thread.Sleep(20);
+        }
+
+        return true;
+    }
+
+    private bool Authorized(HttpRequest request)
+    {
+        var header = request.Headers.Authorization.ToString();
+        return header.StartsWith("Bearer ", StringComparison.Ordinal) && _tokens.ContainsKey(header["Bearer ".Length..]);
+    }
+
+    private static bool Authed(string method, string path) =>
+        (method, path) is ("PUT", "/node/v1/state") or ("GET", "/node/v1/commands")
+        || (method == "POST" && path.StartsWith("/node/v1/commands/", StringComparison.Ordinal));
+
+    private async Task<string> ReadBodyAsync(HttpRequest request)
+    {
+        Stream body = request.Body;
+        if (request.Headers.ContentEncoding.ToString().Contains("gzip", StringComparison.OrdinalIgnoreCase))
+        {
+            body = new GZipStream(request.Body, CompressionMode.Decompress);
+        }
+
+        await using (body)
+        {
+            using var reader = new StreamReader(body, Encoding.UTF8);
+            return await reader.ReadToEndAsync();
+        }
+    }
+
+    /// <summary>The long poll: waits up to <c>wait</c> seconds (at most 30) for a command.</summary>
+    private async Task WaitForCommandsAsync(HttpRequest request)
+    {
+        var wait = int.TryParse(request.Query["wait"], out var w) ? Math.Clamp(w, 0, 30) : 0;
+        var deadline = DateTime.UtcNow.AddSeconds(wait);
+        while (Commands.IsEmpty && DateTime.UtcNow < deadline && !_closing.IsCancellationRequested)
+        {
+            try
+            {
+                await Task.Delay(20, _closing.Token);
+            }
+            catch (OperationCanceledException)
+            {
+                break;
+            }
+        }
+    }
+
     private async Task HandleAsync(HttpContext context)
     {
-        using var reader = new StreamReader(context.Request.Body, Encoding.UTF8);
-        var text = await reader.ReadToEndAsync();
+        var text = await ReadBodyAsync(context.Request);
         Requests.Enqueue(new StubRequest(
             context.Request.Method,
             context.Request.Path.Value ?? string.Empty,
@@ -144,7 +210,24 @@ public class NodeServerStub : IAsyncDisposable
             body = [];
         }
 
-        var (status, answer) = Answer(context.Request.Method, context.Request.Path.Value ?? string.Empty, body, context.Request);
+        var method = context.Request.Method;
+        var path = context.Request.Path.Value ?? string.Empty;
+        (int, JsonNode?) reply;
+        if (Authed(method, path) && !Authorized(context.Request))
+        {
+            reply = Error(401, "invalid_token");
+        }
+        else
+        {
+            if ((method, path) == ("GET", "/node/v1/commands"))
+            {
+                await WaitForCommandsAsync(context.Request);
+            }
+
+            reply = Answer(method, path, body, context.Request);
+        }
+
+        var (status, answer) = reply;
         context.Response.StatusCode = status;
         if (answer is not null)
         {
@@ -227,9 +310,11 @@ public class NodeServerStub : IAsyncDisposable
         }
 
         TokensIssued++;
+        var token = Base64Url.EncodeToString(RandomNumberGenerator.GetBytes(32));
+        _tokens[token] = nodeId;
         return (200, new JsonObject
         {
-            ["token"] = Base64Url.EncodeToString(RandomNumberGenerator.GetBytes(32)),
+            ["token"] = token,
             ["expires_at"] = Zulu(DateTimeOffset.UtcNow + TokenTtl),
         });
     }
@@ -248,7 +333,7 @@ public class NodeServerStub : IAsyncDisposable
             list.Add(command);
         }
 
-        return (200, new JsonObject { ["commands"] = list });
+        return list.Count == 0 ? (204, null) : (200, new JsonObject { ["commands"] = list });
     }
 
     private (int, JsonNode?) Result(JsonObject body)
@@ -259,6 +344,7 @@ public class NodeServerStub : IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
+        await _closing.CancelAsync();
         if (_app is not null)
         {
             await _app.StopAsync();
@@ -270,6 +356,7 @@ public class NodeServerStub : IAsyncDisposable
             node.Key.Dispose();
         }
 
+        _closing.Dispose();
         GC.SuppressFinalize(this);
     }
 }

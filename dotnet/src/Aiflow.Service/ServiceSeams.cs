@@ -2,6 +2,7 @@ using System.Text.Json.Nodes;
 using Aiflow.Core;
 using Aiflow.Queue.Dispatch;
 using Aiflow.Service.Desktop;
+using Aiflow.Service.Node;
 using Aiflow.Tools;
 
 namespace Aiflow.Service;
@@ -118,10 +119,17 @@ public sealed record ServiceSeams
     public Func<string?> InstalledApp { get; init; } = () => null;
 
     /// <summary>
-    /// <c>aiflow_node.record_pass</c> and <c>node.poke</c> after a pass. No-op by default; the executable sets
-    /// <c>NodeFiles.RecordPass</c> (the poke of the node client is not ported yet).
+    /// <c>aiflow_node.record_pass</c> after a pass (the service pokes its node client after it). No-op by default; the
+    /// executable sets <c>NodeFiles.RecordPass</c>.
     /// </summary>
     public Action<string> RecordPass { get; init; } = _ => { };
+
+    /// <summary>
+    /// <c>aiflow_node.start(wake)</c>: the node client of the service, started once after the event sources, poked after
+    /// each pass and closed when the service stops. None by default (tests start no node threads); the executable
+    /// composes <see cref="NodeClient.ForHost"/>.
+    /// </summary>
+    public Func<ServiceHost, INodeClient?> StartNode { get; init; } = _ => null;
 
     /// <summary>The event sources by type (<c>aiflow_events.adapters</c>). Empty by default: tests start no source.</summary>
     public IReadOnlyDictionary<string, EventSource> Sources { get; init; } = new Dictionary<string, EventSource>();

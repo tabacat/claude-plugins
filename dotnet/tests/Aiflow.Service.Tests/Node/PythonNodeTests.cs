@@ -10,9 +10,9 @@ namespace Aiflow.Service.Tests.Node;
 /// <summary>
 /// A node that the Python engine joined: its <c>key.pem</c> (PKCS#8 of <c>openssl genpkey</c> or SEC1 of
 /// <c>openssl ecparam</c>), <c>node.json</c> and <c>status.json</c> in Python's shape. The .NET code reads the files
-/// and signs a token request that the server accepts; no join happens.
+/// and signs a token request that the server accepts; no join happens. Its <c>seen.json</c> answers a redelivered command.
 /// </summary>
-public sealed class PythonNodeTests : ServiceCase
+public sealed class PythonNodeTests : NodeClientCase
 {
     [Theory]
     [InlineData("pkcs8")]
@@ -57,5 +57,31 @@ public sealed class PythonNodeTests : ServiceCase
         Assert.Equal(0, NodeCli.Run("status", null, null, false, false, stdout, TextWriter.Null, Clock));
         Assert.Contains($"сервер {stub.Origin}: подключена\n", stdout.ToString(), StringComparison.Ordinal);
         Assert.Contains($"  node_id: {nid}\n", stdout.ToString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Seen_json_of_the_python_engine_answers_a_redelivery_without_running_it()
+    {
+        await using var stub = await NodeServerStub.StartAsync();
+        stub.EnrollStatus = "approved";
+        Join(stub);
+        File.WriteAllText(NodeFiles.FileOf("seen.json"),
+            "{\n  \"results\": [\n    [\n      \"cmd-1\",\n      {\n        \"ok\": true,\n        \"data\": {\n"
+            + "          \"id\": \"add-a-dark-theme\"\n        },\n        \"error\": null\n      }\n    ]\n  ]\n}\n");
+        stub.Commands.Enqueue(new JsonObject
+        {
+            ["id"] = "cmd-1",
+            ["project"] = Key,
+            ["action"] = "enqueue",
+            ["value"] = new JsonObject { ["title"] = "Add a dark theme", ["text"] = "Тёмная тема в настройках." },
+        });
+
+        Client();
+
+        var result = Wait(() => stub.Results.FirstOrDefault());
+        Assert.True(JsonNode.DeepEquals(JsonNode.Parse("""{"ok":true,"data":{"id":"add-a-dark-theme"},"error":null}"""), result));
+        Assert.Equal("/node/v1/commands/cmd-1/result", stub.Requests.Last(r => r.Path.EndsWith("/result", StringComparison.Ordinal)).Path);
+        Assert.Empty(Store.Tasks());
+        Assert.Empty(Logged);
     }
 }

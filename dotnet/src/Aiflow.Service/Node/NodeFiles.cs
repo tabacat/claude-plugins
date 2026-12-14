@@ -106,6 +106,32 @@ public static class NodeFiles
         PyJson.Write(path, data);
     }
 
+    /// <summary>
+    /// <c>env_seconds</c>: an interval of the node from the environment in seconds (the server test shortens them),
+    /// at least 0.05, at most <paramref name="cap"/>; empty or not a number: <paramref name="defaultValue"/>.
+    /// </summary>
+    public static double EnvSeconds(string name, double defaultValue, double? cap = null)
+    {
+        var text = Environment.GetEnvironmentVariable(name);
+        var value = string.IsNullOrEmpty(text) ? defaultValue
+            : double.TryParse(text.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out var v) && !double.IsNaN(v) ? v
+            : defaultValue;
+        value = Math.Max(value, 0.05);
+        return cap is { } c ? Math.Min(value, c) : value;
+    }
+
+    /// <summary><c>heartbeat</c>: an unchanged snapshot is sent again after this many seconds.</summary>
+    public static double Heartbeat() => EnvSeconds("AIFLOW_NODE_HEARTBEAT", 60);
+
+    /// <summary><c>pending_retry</c>: a node that waits for approval asks for a token again after this many seconds.</summary>
+    public static double PendingRetry() => EnvSeconds("AIFLOW_NODE_PENDING_RETRY", 60);
+
+    /// <summary><c>poll_wait</c>: the <c>wait</c> of the long poll of the commands, whole seconds up to 30.</summary>
+    public static int PollWait() => Math.Max(0, (int)EnvSeconds("AIFLOW_NODE_WAIT", 25, cap: 30));
+
+    /// <summary><c>retry_start</c>: the first pause after a failure; it doubles up to 60 s.</summary>
+    public static double RetryStart() => EnvSeconds("AIFLOW_NODE_RETRY", 5);
+
     /// <summary><c>str(x)[:n]</c> by code points.</summary>
     public static string Cut(string text, int max)
     {

@@ -210,12 +210,30 @@ jobs:
         run: docker build -f dotnet/Dockerfile .
 
   # End-to-end: the server behind nginx with TLS and a real aiflow node built from plugins/aiflow/ of this commit.
+  # One server image, two runs: a node on the .NET engine, then on the Python engine.
   # On failure the driver prints `docker compose logs` of all services itself and always runs `down -v`.
   e2e:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 45
+    env:
+      E2E_SERVER_IMAGE: aiflow-e2e-hub:${{ github.run_id }}-${{ github.run_attempt }}
     steps:
       - uses: actions/checkout@v5
 
-      - name: End-to-end scenario
+      - name: Build the server image
+        run: docker build -f dotnet/Dockerfile -t "$E2E_SERVER_IMAGE" .
+
+      - name: End-to-end scenario, .NET node
+        env:
+          E2E_NODE_ENGINE: dotnet
         run: python3 dotnet/e2e/run.py
+
+      - name: End-to-end scenario, Python node
+        if: ${{ !cancelled() }}
+        env:
+          E2E_NODE_ENGINE: python
+        run: python3 dotnet/e2e/run.py
+
+      - name: Remove the server image
+        if: always()
+        run: docker image rm -f "$E2E_SERVER_IMAGE" || true

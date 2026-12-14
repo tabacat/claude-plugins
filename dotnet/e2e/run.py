@@ -2,12 +2,17 @@
 """End-to-end test: the server behind nginx (TLS) and a real aiflow node in docker compose.
 
     python3 dotnet/e2e/run.py
+    E2E_NODE_ENGINE=dotnet python3 dotnet/e2e/run.py
 
 Needs Docker with compose v2 and Python 3.10+ (standard library only). The node image is built from
 plugins/aiflow/ of the working tree, the server image from dotnet/ (both from the repository root context).
+E2E_NODE_ENGINE picks the engine of the node: python (default) or dotnet (the .NET build of dotnet/src/Aiflow
+through the plugin wrapper); the run fails when `aiflow doctor` in the node names another engine.
+E2E_SERVER_IMAGE names a prebuilt image of dotnet/Dockerfile: the server runs it without a build, and the run
+leaves it in place (CI builds it once for two runs).
 E2E_PORT changes the host port of nginx (default 8443; in GitHub Actions a free port); E2E_KEEP=1 leaves the
 containers and the node image for a look around (clean up with `docker compose -p aiflow-e2e down -v --rmi local`
-and `docker image rm aiflow-e2e-node`). The network takes a /24 that no Docker network on the host uses.
+and `docker image rm aiflow-e2e-node-<engine>`). The network takes a /24 that no Docker network on the host uses.
 In GitHub Actions the compose project is named after the run, so that parallel runs on one Docker host do not
 share containers, ports, networks or images. Exit code 0: every step passed.
 """
@@ -35,9 +40,14 @@ WORK = E2E / ".work"
 IN_CI = bool(os.environ.get("GITHUB_RUN_ID"))
 PROJECT = (f"aiflow-e2e-{os.environ['GITHUB_RUN_ID']}-{os.environ.get('GITHUB_RUN_ATTEMPT') or '1'}"
            if IN_CI else "aiflow-e2e")
-COMPOSE = ["docker", "compose", "-f", str(E2E / "docker-compose.yml"), "-p", PROJECT]
+ENGINE = os.environ.get("E2E_NODE_ENGINE") or "python"
+if ENGINE not in ("python", "dotnet"):
+    sys.exit(f"E2E_NODE_ENGINE must be python or dotnet, not {ENGINE!r}")
+SERVER_IMAGE = os.environ.get("E2E_SERVER_IMAGE") or ""
+COMPOSE = ["docker", "compose", "-f", str(E2E / "docker-compose.yml"),
+           *(["-f", str(E2E / "docker-compose.server-image.yml")] if SERVER_IMAGE else []), "-p", PROJECT]
 # The node image has an explicit name (the certs service runs it too), so `down --rmi local` keeps it: removed below.
-NODE_IMAGE = f"{PROJECT}-node"
+NODE_IMAGE = f"{PROJECT}-node-{ENGINE}"
 SUBNET_POOL = ipaddress.ip_network("10.213.0.0/16")  # the /24 of the test network is picked from it
 ORIGIN = "https://aiflow.test"  # what the node signs; equals Aiflow__PublicOrigin of the server
 NODE_NAME = "e2e-node"
@@ -106,7 +116,8 @@ def node_no_proxy() -> str:
 
 
 def compose(*args: str, check: bool = True, capture: bool = True, timeout: float = 120) -> subprocess.CompletedProcess:
-    env = dict(os.environ, E2E_PORT=str(PORT), E2E_NODE_IMAGE=NODE_IMAGE, E2E_NO_PROXY=node_no_proxy(), **NET)
+    env = dict(os.environ, E2E_PORT=str(PORT), E2E_NODE_IMAGE=NODE_IMAGE, E2E_NODE_ENGINE=ENGINE,
+               E2E_NO_PROXY=node_no_proxy(), **NET)
     p = subprocess.run([*COMPOSE, *args], env=env, text=True, encoding="utf-8", errors="replace",
                        capture_output=capture, timeout=timeout)
     if check and p.returncode != 0:
@@ -224,13 +235,19 @@ def node_requests() -> int:
 
 
 def start_services() -> None:
-    """docker compose up; when the network was not created (another run took the subnet meanwhile), another subnet."""
+    """docker compose up; when the network was not created (another run took the subnet meanwhile), another subnet.
+    With a prebuilt server image only the node is built: `up --build` would build the server and tag it with that name."""
+    if SERVER_IMAGE:
+        compose("build", "node", check=True, capture=False, timeout=1800)
+        up = ("up", "-d", "--no-build")
+    else:
+        up = ("up", "-d", "--build")
     for attempt in range(3):
-        if compose("up", "-d", "--build", check=False, capture=False, timeout=1200).returncode == 0:
+        if compose(*up, check=False, capture=False, timeout=1800).returncode == 0:
             return
         network = subprocess.run(["docker", "network", "inspect", f"{PROJECT}_e2e"], capture_output=True)
         if network.returncode == 0 or attempt == 2:
-            raise StepFailed("docker compose up -d --build failed (its output is above)")
+            raise StepFailed(f"docker compose {' '.join(up)} failed (its output is above)")
         log(f"the network on {NET['E2E_SUBNET']} was not created: trying another subnet")
         compose("down", "-v", "--remove-orphans", check=False)
         pick_subnet(skip=(NET["E2E_SUBNET"],))
@@ -271,10 +288,27 @@ def step(n: int, title: str) -> None:
     log(f"step {n}: {title}")
 
 
+def check_engine() -> None:
+    """The engine line of `aiflow doctor` in the node names ENGINE. The wrapper falls back to Python without a word
+    to the service when the .NET binary is missing, so AIFLOW_ENGINE alone proves nothing."""
+    out = node_cli("doctor", check=False).stdout
+    # The line has a status mark in front ("✓ engine: dotnet — …").
+    line = next((s[s.index("engine:"):].strip() for s in out.splitlines() if "engine:" in s), "")
+    if ENGINE == "dotnet":
+        ok = line.startswith("engine: dotnet") and "Python" not in line
+    else:
+        ok = line.startswith("engine: python")
+    if not ok:
+        raise StepFailed(f"the node should run the {ENGINE} engine, aiflow doctor says: {line or out[-1500:]}")
+    log(line)
+
+
 def scenario() -> None:
-    log(f"building and starting the services (project {PROJECT}, port {PORT}, node image {NODE_IMAGE})")
+    log(f"building and starting the services (project {PROJECT}, port {PORT}, node image {NODE_IMAGE}"
+        + (f", server image {SERVER_IMAGE}" if SERVER_IMAGE else "") + ")")
     start_services()
     join_test_network()
+    check_engine()
 
     WORK.mkdir(exist_ok=True)
     cafile = WORK / "ca.crt"
@@ -415,6 +449,7 @@ def main() -> int:
             log("E2E_KEEP=1: the containers keep running")
         else:
             # --rmi local: the server image is named after the project; a run-named project would leave one per run.
+            # A prebuilt E2E_SERVER_IMAGE has a custom name, which --rmi local keeps.
             compose("down", "-v", "--remove-orphans", "--rmi", "local", check=False)
             subprocess.run(["docker", "image", "rm", "-f", NODE_IMAGE], capture_output=True)
     return 0 if ok else 1

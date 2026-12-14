@@ -442,6 +442,57 @@ public sealed class ServicePanelTests : ServiceCase
         host.ReleaseProjects();
     }
 
+    [Fact]
+    public void Node_client_is_poked_after_each_pass_also_when_the_count_fails()
+    {
+        PyJson.Write(Path.Combine(Home, "config.json"), new JsonObject { ["ui_port"] = 0 });
+        new ServiceClient(clock: Clock).Register(Root);
+        var node = new FakeNode();
+        var started = 0;
+        var host = new ServiceHost(Seams with
+        {
+            RecordPass = _ => throw new IOException("passes.json is locked"),
+            StartNode = _ =>
+            {
+                started++;
+                return node;
+            },
+        });
+        var serve = new Thread(() => host.Serve()) { IsBackground = true };
+        serve.Start();
+
+        Assert.True(Aiflow.Testing.NodeServerStub.WaitFor(() => node.Pokes >= 1, TimeSpan.FromSeconds(20)));
+        host.RequestStop();
+        Assert.True(serve.Join(TimeSpan.FromSeconds(20)));
+
+        Assert.Equal(1, started);
+        Assert.Equal([TimeSpan.Zero], node.Closed);
+    }
+
+    [Fact]
+    public void Round_without_a_pass_does_not_poke()
+    {
+        var node = new FakeNode();
+        var host = new ServiceHost(Seams with { StartNode = _ => node });
+
+        host.Round(Time.Iso());
+
+        Assert.Equal(0, node.Pokes);
+    }
+
+    private sealed class FakeNode : Aiflow.Service.Node.INodeClient
+    {
+        private int _pokes;
+
+        public int Pokes => Volatile.Read(ref _pokes);
+
+        public List<TimeSpan> Closed { get; } = [];
+
+        public void Poke() => Interlocked.Increment(ref _pokes);
+
+        public void Close(TimeSpan wait) => Closed.Add(wait);
+    }
+
     private static int Gen(string json) => (int)JsonNode.Parse(json)!["gen"]!;
 
     [Fact]
