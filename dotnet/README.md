@@ -33,7 +33,9 @@ nearest folder above the executable with `.claude-plugin/plugin.json`.
 
 `dotnet publish src/Aiflow -c Release -r <rid>` builds a self-contained single-file ReadyToRun `aiflow` for `win-x64`,
 `linux-x64`, `linux-arm64` and `osx-arm64` (the settings apply only with a runtime identifier; the Docker image
-publishes without one and runs on the runtime of its base image).
+publishes without one and runs on the runtime of its base image). The CI job `publish` builds the four on native
+runners, runs each with `--version`, measures the start time and uploads the binaries as workflow artifacts
+`aiflow-<rid>` (no release).
 
 Start time of `aiflow --version` (median of 20 runs after 2 warm-up runs):
 
