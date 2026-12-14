@@ -74,7 +74,7 @@ public sealed record ServiceSeams
     /// <summary><c>protocol_registered</c>: <c>aiflow://</c> addresses open the service. False until <c>dotnet-service-app</c>.</summary>
     public Func<bool> AppLinks { get; init; } = () => false;
 
-    /// <summary><c>_start_tray</c>: the tray icon. No-op until <c>dotnet-service-app</c>.</summary>
+    /// <summary><c>_start_tray</c>: the tray icon of the panel port (0: no panel). False by default; the executable composes <see cref="Tray.Starter"/>.</summary>
     public Func<int, bool> StartTray { get; init; } = _ => false;
 
     /// <summary><c>heal_autostart</c>: the line to log, or empty. No-op until <c>dotnet-service-app</c>.</summary>

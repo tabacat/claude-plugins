@@ -26,6 +26,7 @@ public static class ServiceCommands
             Tick = store => TickCommand.RunTickNow(c, store, wait: 0),
             QueueOrApply = (store, cmd) => TickCommand.QueueOrApply(c, store, cmd),
         };
+        seams = seams with { StartTray = Tray.Starter(seams.PluginRoot) };
         if (c.Seams.Claude is { } claude)
         {
             seams = seams with { Claude = claude };

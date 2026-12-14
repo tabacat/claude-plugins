@@ -1,0 +1,149 @@
+using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
+using Aiflow.Core;
+
+namespace Aiflow.Service.Tests;
+
+public sealed class TrayTests : ServiceCase
+{
+    private static readonly Regex Cyrillic = new("[А-Яа-яЁё]");
+
+    [SkippableFact]
+    public void Tray_command_names_the_panel_and_the_service()
+    {
+        Skip.IfNot(OperatingSystem.IsWindows(), "the tray exists on Windows only");
+        Skip.If(Tray.PowerShell() is null, "no PowerShell");
+
+        var cmd = Tray.TrayCommand("tray.ps1", "http://127.0.0.1:8765/", 42, "home", "br.exe", "py", "aiflow.py");
+
+        Assert.Equal("http://127.0.0.1:8765", cmd[cmd.IndexOf("-Url") + 1]);
+        Assert.Equal("42", cmd[cmd.IndexOf("-ServicePid") + 1]);
+        Assert.Equal("home", cmd[cmd.IndexOf("-HomeDir") + 1]);
+        Assert.Equal("br.exe", cmd[cmd.IndexOf("-Browser") + 1]);
+        Assert.Equal("py", cmd[cmd.IndexOf("-Python") + 1]);
+        Assert.Equal("aiflow.py", cmd[cmd.IndexOf("-Script") + 1]);
+        Assert.Contains("/api/tray", Tray.TrayPs);
+    }
+
+    [Fact]
+    public void Menu_and_tooltip_follow_the_language()
+    {
+        foreach (var en in new[]
+                 {
+                     "'Open panel'", "'Stop aiflow'", "\"Give a task: ", "'Waiting for you: open the task chat'",
+                     "'aiflow: queue is empty'", "\"aiflow: waiting for you: $n\"",
+                 })
+        {
+            Assert.Contains(en, Tray.TrayPs);
+        }
+
+        Assert.Contains("function Get-Lang", Tray.TrayPs);
+        Assert.Contains("$env:AIFLOW_LANG", Tray.TrayPs);
+        foreach (var line in Tray.TrayPs.Split('\n').Select(l => l.TrimEnd('\r')))
+        {
+            if (Cyrillic.IsMatch(line) && !line.TrimStart().StartsWith('#'))
+            {
+                Assert.Matches(@"\(?T ['""]", line);
+            }
+        }
+    }
+
+    [Fact]
+    public void Script_ends_with_one_newline_after_the_last_command()
+    {
+        var text = Tray.TrayPs.Replace("\r\n", "\n");
+
+        Assert.EndsWith("$mutex.ReleaseMutex()\n", text);
+        Assert.False(text.EndsWith("\n\n", StringComparison.Ordinal));
+        Assert.StartsWith("param([string]$Url,", text);
+    }
+
+    [Fact]
+    public void Own_shortcut_is_not_taken_for_the_installed_app()
+    {
+        File.WriteAllText(Path.Combine(Home, "aiflow.ico"), "x");
+
+        Assert.Null(Tray.InstalledApp(Home, Path.Combine(Project.Tmp, "programs")));
+    }
+
+    [Fact]
+    public void Start_without_an_address_shows_nothing()
+    {
+        var started = false;
+
+        Assert.False(Tray.StartTray("", 1, Home, "", "py", "aiflow.py", (_, _) => started = true));
+        Assert.False(started);
+        Assert.False(File.Exists(Path.Combine(Home, "tray.ps1")));
+    }
+
+    [SkippableFact]
+    public void Start_writes_the_script_with_a_BOM_and_runs_its_command_in_the_home()
+    {
+        Skip.IfNot(OperatingSystem.IsWindows(), "the tray exists on Windows only");
+        Skip.If(Tray.PowerShell() is null, "no PowerShell");
+        List<string>? command = null;
+        string? cwd = null;
+
+        var ok = Tray.StartTray("http://127.0.0.1:9/", 7, Home, "b", "py", "aiflow.py", (c, d) =>
+        {
+            command = c;
+            cwd = d;
+            return true;
+        });
+
+        Assert.True(ok);
+        var bytes = File.ReadAllBytes(Path.Combine(Home, "tray.ps1"));
+        Assert.Equal(new byte[] { 0xEF, 0xBB, 0xBF }, bytes[..3]);
+        Assert.Contains("Открыть панель", System.Text.Encoding.UTF8.GetString(bytes[3..]));
+        Assert.Equal(Home, cwd);
+        Assert.Equal(Path.Combine(Home, "tray.ps1"), command![command.IndexOf("-File") + 1]);
+        Assert.Equal("http://127.0.0.1:9", command[command.IndexOf("-Url") + 1]);
+    }
+
+    [SkippableFact]
+    public void Installed_app_is_the_first_shortcut_in_a_nested_programs_folder()
+    {
+        Skip.IfNot(OperatingSystem.IsWindows(), "the tray exists on Windows only");
+        var programs = Path.Combine(Project.Tmp, "programs");
+        Directory.CreateDirectory(Path.Combine(programs, "b", "Chrome Apps"));
+        Directory.CreateDirectory(Path.Combine(programs, "a"));
+        File.WriteAllText(Path.Combine(programs, "b", "Chrome Apps", "aiflow.lnk"), "");
+        File.WriteAllText(Path.Combine(programs, "a", "aiflow.lnk"), "");
+
+        Assert.Equal(Path.Combine(programs, "a", "aiflow.lnk"), Tray.InstalledApp(Home, programs));
+        Assert.Null(Tray.InstalledApp(Home, Path.Combine(programs, "none")));
+    }
+
+    [Fact]
+    public void Old_shortcut_goes_with_its_icon_and_only_when_the_icon_is_there()
+    {
+        var programs = Path.Combine(Project.Tmp, "programs");
+        Directory.CreateDirectory(programs);
+        var lnk = Path.Combine(programs, "aiflow.lnk");
+        File.WriteAllText(lnk, "");
+
+        Assert.False(Tray.DropOldShortcut(Home, programs));
+        Assert.True(File.Exists(lnk));
+
+        var ico = Path.Combine(Home, "aiflow.ico");
+        File.WriteAllText(ico, "x");
+
+        Assert.True(Tray.DropOldShortcut(Home, programs));
+        Assert.False(File.Exists(lnk));
+        Assert.False(File.Exists(ico));
+    }
+
+    [Fact]
+    public void Starter_shows_nothing_without_a_panel_or_when_the_config_turns_it_off()
+    {
+        var started = false;
+        var starter = Tray.Starter(null, (_, _) => started = true);
+
+        Assert.False(starter(0));
+
+        PyJson.Write(Path.Combine(Home, "config.json"), new JsonObject { ["tray"] = false });
+
+        Assert.False(starter(8765));
+        Assert.False(started);
+    }
+}
