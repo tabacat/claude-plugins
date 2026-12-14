@@ -3,9 +3,7 @@ using System.Text.Json.Nodes;
 namespace Aiflow.Queue.Tests.Dispatch;
 
 /// <summary>
-/// <c>Misc</c> of <c>test_dispatcher.py</c>: the sessions of a finished task stay for <c>session_keep_days</c>. The
-/// panel half of <c>test_session_of_a_task_done_without_pr_stays_to_be_read</c> (build_state) is ported by
-/// dotnet-view-state.
+/// <c>Misc</c> of <c>test_dispatcher.py</c>: the sessions of a finished task stay for <c>session_keep_days</c>.
 /// </summary>
 public sealed class FinishTests : ProjectCase
 {
@@ -62,6 +60,7 @@ public sealed class FinishTests : ProjectCase
         Tick();
         Assert.Equal("done", State("a"));
         Assert.Empty(Claude.Removed);
+        Assert.Equal("обзор готов", Py.Str(Row()["answer"]));
         Patch("a", new JsonObject { ["state_at"] = Ago(15 * Day) });
         Tick();
         Assert.Equal([sid], Claude.Removed);

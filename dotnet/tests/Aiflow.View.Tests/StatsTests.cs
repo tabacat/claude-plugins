@@ -80,6 +80,7 @@ public sealed class StatsTests : ViewCase
         var hours = s["hours"]!;
         Assert.Equal("""{"median":1.5,"p90":2.0,"tasks":2}""", Compact(hours));
         Assert.Equal(5L, N(Stats.Build(Store, 0, null, Clock)["tasks"]));  // 0: all time
+        Assert.Equal(4L, N(State()["stats"]!["tasks"]));
     }
 
     [Fact]

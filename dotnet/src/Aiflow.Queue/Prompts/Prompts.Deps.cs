@@ -1,5 +1,6 @@
 using System.Text.Json.Nodes;
 using Aiflow.Core;
+using static Aiflow.Core.Deps;
 
 namespace Aiflow.Queue.Prompts;
 
@@ -7,64 +8,6 @@ public static partial class Prompts
 {
     private static readonly StringComparison PathComparison =
         OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
-
-    /// <summary>
-    /// <c>neighbours</c>: the other projects of the aiflow service on this machine (<c>projects.json</c> of the aiflow
-    /// home): folder name → repository root. The first project of a name wins; a folder that is gone, this project
-    /// and a folder without <c>.aiflow/config.json</c> are skipped.
-    /// </summary>
-    public static Dictionary<string, string> Neighbours(string root)
-    {
-        var data = Py.Or(PyJson.Read(Path.Combine(AiflowPaths.Home(), "projects.json")), null) as JsonObject;
-        var me = PyPath.Resolve(root);
-        var output = new Dictionary<string, string>();
-        foreach (var e in Items(data?["projects"]))
-        {
-            var r = PathOf(Py.Str(Py.Or((e as JsonObject)?["root"], string.Empty)));
-            try
-            {
-                if (!Directory.Exists(r) || string.Equals(PyPath.Resolve(r), me, PathComparison))
-                {
-                    continue;
-                }
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException
-                or NotSupportedException)
-            {
-                continue;
-            }
-
-            if (File.Exists(Path.Combine(Store.StateDir(r), "config.json")))
-            {
-                output.TryAdd(Name(r), r);
-            }
-        }
-
-        return output;
-    }
-
-    /// <summary><c>split_dep</c>: a dependency <c>"id"</c> is a task of this project, <c>"project/id"</c> of a neighbour.</summary>
-    public static (string? Project, string Id) SplitDep(string d)
-    {
-        var at = d.LastIndexOf('/');
-        return at == -1 ? (null, d) : (at == 0 ? null : d[..at], d[(at + 1)..]);
-    }
-
-    /// <summary>
-    /// <c>dep_task</c>: the store and the task of a dependency. A task of this project is looked up in
-    /// <paramref name="byId"/> when it is given; a neighbour that is not in the service has no store.
-    /// </summary>
-    public static (Store? Store, JsonObject? Task) DepTask(Store store, string d, IReadOnlyDictionary<string, JsonObject>? byId = null)
-    {
-        var (project, tid) = SplitDep(d);
-        if (project is null)
-        {
-            return (store, byId is not null ? byId.GetValueOrDefault(tid) : store.Task(tid));
-        }
-
-        var other = Neighbours(store.Root).TryGetValue(project, out var root) ? new Store(root) : null;
-        return (other, other?.Task(tid));
-    }
 
     /// <summary>
     /// <c>task_ref</c>: the task of a command: <c>"id"</c> of this project, <c>"project/id"</c> of a neighbour (or of
@@ -97,32 +40,6 @@ public static partial class Prompts
 
         project ??= Name(here.Root);
         return project == Name(there.Root) ? did : $"{project}/{did}";
-    }
-
-    /// <summary><c>waiting_deps</c>: the dependencies the task still waits for, for the panel.</summary>
-    public static List<string> WaitingDeps(Store store, JsonObject t, IReadOnlyDictionary<string, JsonObject> byId)
-    {
-        var output = new List<string>();
-        foreach (var d in Items(t["depends_on"]).Select(Py.Str))
-        {
-            var (_, other) = DepTask(store, d, byId);
-            var st = other?["state"];
-            if (!IsIn(st, TaskStates.Finished))
-            {
-                var gone = st is null || Py.AsString(st) == "cancelled";
-                output.Add(d + (gone ? Lang.L(" (снята)", " (cancelled)") : string.Empty));
-            }
-            else if (SplitDep(d).Project is not null && !Items(t["deps_published"]).Any(x => Py.AsString(x) == d))
-            {
-                var note = ((Py.Or(t["deps_checked"], null) as JsonObject)?[d] as JsonObject)?["note"];
-                if (Py.Truthy(note))
-                {
-                    output.Add($"{d} ({Py.Str(note)})");
-                }
-            }
-        }
-
-        return output;
     }
 
     /// <summary><c>deps_note</c>: what the tasks this one waited for did, for the launch prompt.</summary>
@@ -341,9 +258,6 @@ public static partial class Prompts
 
     private static bool IsIn(JsonNode? state, IReadOnlySet<string> states) =>
         Py.AsString(state) is { } s && states.Contains(s);
-
-    // Path(s): an empty string is "."
-    private static string PathOf(string s) => s.Length == 0 ? "." : PyPath.Pure(s);
 
     // Path(s).name: the last part; "." and a root have none
     private static string Name(string path)

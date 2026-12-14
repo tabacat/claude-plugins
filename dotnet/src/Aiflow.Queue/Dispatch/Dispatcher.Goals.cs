@@ -134,9 +134,9 @@ public partial class Dispatcher
             return; // the session still works (an amendment of the user): the round result waits for the end of its turn
         }
 
-        if (n >= P.GoalRounds(t, Cfg))
+        if (n >= Goals.Rounds(t, Cfg))
         {
-            var more = P.GoalRounds([], Cfg);
+            var more = Goals.Rounds([], Cfg);
             ToHuman(t, Lang.L($"цель прошла все {n} кругов и не отчиталась о результате. «Повторить» даст ещё {more}",
                 $"the goal went through all {n} rounds and did not report a result. Retry gives {more} more"), "goal_rounds");
             return;

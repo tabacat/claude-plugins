@@ -275,7 +275,7 @@ public static partial class ServeProcesses
             {
                 var e = (JsonObject)data[n]!;
                 data.Remove(n);
-                Kill(IntOf(e["pid"]), PortOf(e), ServeView.Alive(e));
+                Kill(IntOf(e["pid"]), PortOf(e), ServeFile.Alive(e));
             }
 
             if (data.Count > 0)
@@ -325,7 +325,7 @@ public static partial class ServeProcesses
             foreach (var (n, node) in data)
             {
                 var e = (JsonObject)node!;
-                if (Py.AsString(e["status"]) != "running" || ServeView.Alive(e))
+                if (Py.AsString(e["status"]) != "running" || ServeFile.Alive(e))
                 {
                     continue;
                 }

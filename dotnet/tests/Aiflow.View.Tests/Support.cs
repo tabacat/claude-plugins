@@ -15,6 +15,16 @@ internal static class Guard
 #pragma warning restore CA2255
 }
 
+/// <summary>No aiflow service runs: the panel has no address and <c>aiflow://</c> is not registered.</summary>
+public sealed class NoPanel : IPanelLinks
+{
+    public static readonly NoPanel Instance = new();
+
+    public string PanelUrl() => string.Empty;
+
+    public bool ProtocolRegistered() => false;
+}
+
 /// <summary>Tests that change the process language or environment: not run in parallel with each other.</summary>
 [CollectionDefinition(Name, DisableParallelization = true)]
 public sealed class ProcessStateCollection
@@ -32,8 +42,7 @@ public abstract class ViewCase : IDisposable
 
     protected ViewCase(string lang = "ru")
     {
-        Environment.SetEnvironmentVariable("AIFLOW_LANG", lang);
-        Lang.Forget();
+        UseLanguage(lang);
         Env = new TempEnv();
         Project = new TempProject();
         Clock = new FixedClock(
@@ -96,6 +105,44 @@ public abstract class ViewCase : IDisposable
         Store.SaveTask(t);
         return t;
     }
+
+    /// <summary>
+    /// <c>ProjectCase.add</c>: a task made by <c>normalize_task</c> (state <c>new</c>) from the id, a text and the intake
+    /// fields among <paramref name="fields"/> (<c>depends_on</c>, <c>kind</c>, <c>complexity</c>); the other fields are
+    /// set over it.
+    /// </summary>
+    public JsonObject AddNew(string tid, JsonObject? fields = null)
+    {
+        var raw = new JsonObject { ["id"] = tid, ["text"] = $"сделать {tid}" };
+        foreach (var key in (string[])["depends_on", "kind", "complexity"])
+        {
+            if (fields is not null && fields.Remove(key, out var value))
+            {
+                raw[key] = value;
+            }
+        }
+
+        var t = TaskIntake.NormalizeTask(raw, Clock);
+        Merge(t, fields);
+        Directory.CreateDirectory(Path.GetDirectoryName(Store.TaskPath(tid))!);
+        Store.SaveTask(t);
+        return t;
+    }
+
+    /// <summary><c>os.environ["AIFLOW_LANG"] = lang</c> in the middle of a test; the case restores the old value.</summary>
+    protected static void UseLanguage(string lang)
+    {
+        Environment.SetEnvironmentVariable("AIFLOW_LANG", lang);
+        Lang.Forget();
+    }
+
+    /// <summary><c>build_state</c> at the clock of the case, without a running service.</summary>
+    public JsonObject State(JsonObject? sessions = null) =>
+        ViewState.BuildState(Store, sessions, clock: Clock, links: NoPanel.Instance, version: "test");
+
+    /// <summary>The row of a task in <see cref="State"/>.</summary>
+    public JsonObject Row(string tid = "a", JsonObject? sessions = null) =>
+        (JsonObject)((JsonArray)State(sessions)["tasks"]!).First(r => (string?)r!["id"] == tid)!;
 
     public void Patch(string tid, JsonObject fields)
     {

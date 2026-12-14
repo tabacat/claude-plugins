@@ -19,7 +19,7 @@ public partial class Dispatcher
     /// </summary>
     internal (string Status, string Note) DepStatus(JsonObject t, string d, Dictionary<string, JsonObject>? byId = null)
     {
-        var (otherStore, other) = P.DepTask(Store, d, byId ?? ById);
+        var (otherStore, other) = Deps.DepTask(Store, d, byId ?? ById);
         var st = Py.AsString(other?["state"]);
         if (st is null or "cancelled")
         {
@@ -32,7 +32,7 @@ public partial class Dispatcher
         }
 
         var published = Py.Or(t["deps_published"], null) as JsonArray ?? [];
-        if (string.IsNullOrEmpty(P.SplitDep(d).Project) || st == "done" || !Py.Truthy(other!["pr"])
+        if (string.IsNullOrEmpty(Deps.SplitDep(d).Project) || st == "done" || !Py.Truthy(other!["pr"])
             || published.Any(x => Py.AsString(x) == d))
         {
             return ("ok", "");
@@ -115,7 +115,7 @@ public partial class Dispatcher
         t.Remove("human_watch");
         SetState(t, "new", Lang.L($"{why}: ждёт {names}", $"{why}: waits for {names}"));
         Settle(t, "planner"); // the question of the stopped planner no longer waits for anyone
-        var published = waits.Any(d => !string.IsNullOrEmpty(P.SplitDep(d).Project));
+        var published = waits.Any(d => !string.IsNullOrEmpty(Deps.SplitDep(d).Project));
         Emit(t, "deps", Lang.L($"{id}: ждёт задачу {names} — начнётся после её мержа" + (published ? " и публикации" : ""),
             $"{id}: waits for the task {names} — starts after it is merged" + (published ? " and published" : "")),
             key: $"deps_wait:{string.Join(",", waits)}");

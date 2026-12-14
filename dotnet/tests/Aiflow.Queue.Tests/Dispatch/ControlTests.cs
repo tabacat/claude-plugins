@@ -109,19 +109,23 @@ public sealed class RateLimitTests : ProjectCase
     [Fact]
     public void BlockedSessionWithAQuestionWaitsForTheUser()
     {
-        // the tick half of test_session_that_only_ended_its_turn_is_not_shown_as_waiting; the panel row → dotnet-view-state
+        // test_session_that_only_ended_its_turn_is_not_shown_as_waiting. This happened: the planner reported its plan,
+        // its session became "blocked", and until the pass that read the report "Waiting for you" showed a question
         var sid = Start();
+        Assert.Null(Row(sessions: new JsonObject { [sid] = new JsonObject { ["state"] = "blocked" } })["needs"]);
+        // no report, the session stands: the pass records its question, now the task waits for the user
         Claude.Sessions[sid]["state"] = "blocked";
         Claude.LogText = "Which of the two layouts do you want?";
         Says(sid, "Which of the two layouts do you want?");
         Assert.Contains("needs_input", Kinds(Tick()));
         Assert.Equal("Which of the two layouts do you want?", Py.Str(Task("a")["waits"]!["text"]));
+        Assert.Equal("сессия ждёт ответа: Which of the two layouts do you want?", Py.Str(LiveRow()["needs"]));
     }
 
     [Fact]
     public void AnsweredQuestionIsForgottenWhenTheSessionGoesOn()
     {
-        // the tick half of test_answered_question_is_not_shown_again_when_the_session_ends_its_next_turn
+        // test_answered_question_is_not_shown_again_when_the_session_ends_its_next_turn
         var sid = Start();
         Claude.Sessions[sid]["state"] = "blocked";
         Says(sid, "Which layout?");
@@ -130,6 +134,18 @@ public sealed class RateLimitTests : ProjectCase
         Claude.Sessions[sid]["state"] = "working"; // the user answered, the session went on
         Tick();
         Assert.False(Task("a").ContainsKey("waits"));
+        // it ended its next turn: the old question does not come back
+        Assert.Null(Row(sessions: new JsonObject { [sid] = new JsonObject { ["state"] = "blocked" } })["needs"]);
+    }
+
+    [Fact]
+    public void BlockedSessionOfAFinishedTaskDoesNotWaitForTheUser()
+    {
+        var sid = Start();
+        var live = new JsonObject { [sid] = new JsonObject { ["state"] = "blocked", ["waitingFor"] = "ответ" } };
+        Assert.Contains("ждёт ответа", Py.Str(Row(sessions: live)["needs"]));
+        Patch("a", new JsonObject { ["state"] = "merged" });
+        Assert.Null(Row(sessions: live)["needs"]);
     }
 
     [Fact]
@@ -251,6 +267,9 @@ public sealed class UsageLimitInTheJournalTests : ProjectCase
             Assert.True(Task(tid).ContainsKey("limit_stopped"));
         }
 
+        var row = LiveRow();
+        Assert.Contains("остановилась на лимите использования — продолжит сама в", Py.Str(row["activity"]));
+        Assert.Null(row["needs"]);
         Tick(); // nothing is woken during the pause
         Assert.Empty(Claude.Resumed);
         q["pauses"]!["rate_limit"]!["until"] = Ago(1); // the reset time passed
@@ -532,6 +551,12 @@ public sealed class ModelCyclesTests : ProjectCase
         var t = Task("a");
         Assert.Equal((3L, 2L), (Py.Int(t["usage"]![planner]!["cycles"]), Py.Int(t["usage"]![planner]!["sub_cycles"])));
         Assert.Equal(new Dictionary<string, long> { ["planner"] = 3, ["reviewer"] = 47, ["subagents"] = 2 }, Cycles(t));
+        var row = LiveRow();
+        Assert.Equal(new Dictionary<string, long> { ["planner"] = 3, ["reviewer"] = 47, ["subagents"] = 2 },
+            ((JsonObject)row["cycles"]!).ToDictionary(kv => kv.Key, kv => Py.Int(kv.Value) ?? 0));
+        // the "Cycles" column by model
+        Assert.Equal(new Dictionary<string, long> { ["claude-opus-5-5"] = 3, ["claude-haiku-5-5"] = 2, ["m/deepseek"] = 47 },
+            ((JsonObject)row["usage"]!).ToDictionary(kv => kv.Key, kv => Py.Int(kv.Value!["cycles"]) ?? 0));
     }
 
     [Fact]

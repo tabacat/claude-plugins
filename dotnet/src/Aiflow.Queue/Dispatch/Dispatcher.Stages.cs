@@ -289,7 +289,7 @@ public partial class Dispatcher
             {
                 var id = Py.Str(t["id"]);
                 var sid = Py.Str(e!["id"]);
-                var srv = ServeView.View(Store, id).Where(s => Py.Truthy(s["alive"])).Select(s => Py.Str(s["url"])).ToList();
+                var srv = ServeFile.View(Store, id).Where(s => Py.Truthy(s["alive"])).Select(s => Py.Str(s["url"])).ToList();
                 Emit(t, "needs_input", Lang.L($"{id}: интерактивная сессия ждёт вас — откройте её (панель или "
                         + $"claude attach {sid})", $"{id}: the interactive session needs "
                         + $"you — open it (panel or claude attach {sid})")

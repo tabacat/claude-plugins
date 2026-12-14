@@ -40,7 +40,7 @@ public static partial class Prompts
     public static string GoalPrompt(Store store, JsonObject t, JsonObject cfg)
     {
         var gid = Py.Str(t["id"]);
-        var rounds = GoalRounds(t, cfg);
+        var rounds = Goals.Rounds(t, cfg);
         var bb = Py.Str(cfg["base_branch"]);
         return WithSearchRule(
             $"aiflow goal {gid}: {Get(t, "title")}\n"
@@ -76,16 +76,6 @@ public static partial class Prompts
             cfg);
     }
 
-    /// <summary>
-    /// <c>goal_rounds</c>: the rounds of a goal: its own setting or the project's (10 when neither is a number), plus
-    /// the rounds given by "Retry" after they ran out.
-    /// </summary>
-    public static long GoalRounds(JsonObject t, JsonObject cfg)
-    {
-        var setting = Py.Or(Py.Or(t["goal_max_rounds"], cfg["goal_max_rounds"]), 10);
-        return (Py.Int(setting) ?? 10) + (Py.Int(Py.Or(t["goal_extra_rounds"], 0)) ?? 0);
-    }
-
     /// <summary><c>goal_round_prompt</c>: a round of the goal is finished: the result of its tasks and what to do next.</summary>
     public static string GoalRoundPrompt(Store store, JsonObject t, JsonObject cfg, IReadOnlyList<JsonObject> children)
     {
@@ -116,7 +106,7 @@ public static partial class Prompts
         }
 
         var notes = Path.Combine(store.Runs, gid, "goal-notes.md");
-        var left = GoalRounds(t, cfg) - n;
+        var left = Goals.Rounds(t, cfg) - n;
         var bb = Py.Str(cfg["base_branch"]);
         return $"Round {n} of the goal {gid} is finished. Its tasks:\n" + (rows.Count > 0 ? string.Join("\n", rows) : "- (none)") + "\n"
             + (File.Exists(notes) ? $"Your goal notes from the last report: {notes}.\n" : string.Empty)

@@ -20,6 +20,8 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\src\Aiflow.Queue\Aiflow.Queue.csproj" />
+    <!-- The panel state (build_state) checks of the dispatcher tests. -->
+    <ProjectReference Include="..\..\src\Aiflow.View\Aiflow.View.csproj" />
     <ProjectReference Include="..\Aiflow.Testing\Aiflow.Testing.csproj" />
     <!-- The fake opencode is started from the output folder of the tests. -->
     <ProjectReference Include="..\Aiflow.FakeOpencode\Aiflow.FakeOpencode.csproj" />

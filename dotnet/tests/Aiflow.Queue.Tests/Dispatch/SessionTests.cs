@@ -47,6 +47,10 @@ public sealed class InteractiveSessionTests : ProjectCase
         Assert.Empty(Claude.Resumed); // no reminder to report
         Assert.Contains("needs_input", Kinds(events));
         Assert.DoesNotContain("needs_input", Kinds(Tick())); // once a session
+        var row = LiveRow("live");
+        Assert.Contains("ждёт вас", Py.Str(row["needs"]));
+        Assert.Equal("интерактивная сессия", Py.Str(row["label"]));
+        Assert.Empty((JsonArray)row["serve"]!);
     }
 
     [Fact]
@@ -319,7 +323,13 @@ public sealed class BlockedSessionSaysWhyTests : ProjectCase
         Says(sid, "Разрешите защищённый путь .claude/skills/x");
         var events = Tick();
         Assert.Contains("защищённый путь", string.Join(" ", events.Select(e => Py.Str(e["text"]))));
+        Assert.Equal("сессия ждёт ответа: Разрешите защищённый путь .claude/skills/x", Py.Str(LiveRow()["needs"]));
     }
+
+    private static (bool, List<string>) Asks(JsonObject row) =>
+        (Py.Truthy(row["asks_paths"]), [.. (row["wants_paths"] as JsonArray ?? []).Select(x => Py.Str(x))]);
+
+    private static string Text((bool Asks, List<string> Paths) a) => $"{a.Asks} [{string.Join(", ", a.Paths)}]";
 
     [Fact]
     public void BlockedReportWithAProtectedPathIsAPathRequest()
@@ -332,6 +342,7 @@ public sealed class BlockedSessionSaysWhyTests : ProjectCase
         var t = Task("a");
         Assert.Equal("needs_human", Py.Str(t["state"]));
         Assert.Equal("paths", Py.Str(((JsonArray)t["history"]!)[^1]!["code"]));
+        Assert.Equal("True [.github/workflows/ci.yml]", Text(Asks(Row())));
     }
 
     [Fact]
@@ -346,6 +357,7 @@ public sealed class BlockedSessionSaysWhyTests : ProjectCase
         var t = Task("a");
         Assert.Equal("needs_human", Py.Str(t["state"]));
         Assert.Contains("Claude Code", Py.Str(t["human_action"]));
+        Assert.False(Py.Truthy(Row()["asks_paths"]));
     }
 
     private static List<string> Paths(JsonObject t) =>
@@ -354,7 +366,6 @@ public sealed class BlockedSessionSaysWhyTests : ProjectCase
     [Fact]
     public void PlanThatAsksForAProtectedPathShowsTheAllowButton()
     {
-        // the dispatcher half: the request is remembered on the task; the panel row (asks_paths) → dotnet-view-state
         var sid = Start();
         Says(sid, "До ревью нужно ещё одно действие от вас: разрешить задаче менять .github/. Разрешение может дать "
             + "только человек, иначе ревью заблокирует PR:\naiflow allow-path a .github/**");
@@ -365,13 +376,18 @@ public sealed class BlockedSessionSaysWhyTests : ProjectCase
         Assert.Equal("plan_review", Py.Str(t["state"]));
         Assert.True(Py.Truthy(t["path_asked"]));
         Assert.Equal([".github/**"], Paths(t));
+        Assert.Equal("True [.github/**]", Text(Asks(LiveRow())));
+        // aiflow allow-path (→ dotnet-cli) queues this command while a pass runs
+        Store.Command(new JsonObject { ["cmd"] = "allow_paths", ["id"] = "a", ["paths"] = new JsonArray(".github/**") });
+        Tick();
+        Assert.Equal("False []", Text(Asks(LiveRow())));
     }
 
     [Fact]
     public void PathRequestStaysUntilThePathIsAllowed()
     {
-        // the dispatcher half: the answered wait goes, the request stays until the allow_paths command; the panel row
-        // (asks_paths, wants_paths) → dotnet-view-state, the aiflow allow-path command → dotnet-cli
+        // the answered wait goes, the request stays until the allow_paths command (the aiflow allow-path command →
+        // dotnet-cli)
         var sid = Start();
         Claude.Sessions[sid]["state"] = "blocked";
         Claude.Sessions[sid]["waitingFor"] = "ответ";
@@ -379,6 +395,7 @@ public sealed class BlockedSessionSaysWhyTests : ProjectCase
         Tick();
         Assert.Equal([".claude/skills/x/SKILL.md"], Paths(Task("a")));
         Assert.NotNull(Task("a")["waits"]);
+        Assert.Equal("True [.claude/skills/x/SKILL.md]", Text(Asks(LiveRow())));
         Claude.Sessions[sid]["state"] = "working";
         Claude.Sessions[sid]["waitingFor"] = null;
         Says(sid, "Понял, жду");
@@ -388,11 +405,15 @@ public sealed class BlockedSessionSaysWhyTests : ProjectCase
         Assert.Null(t["waits"]);
         Assert.True(Py.Truthy(t["path_asked"]));
         Assert.Equal([".claude/skills/x/SKILL.md"], Paths(t));
+        var row = LiveRow();
+        Assert.Null(row["needs"]); // the session works: it does not wait for an answer
+        Assert.True(Py.Truthy(row["asks_paths"])); // the button stays until the path is allowed
         Store.Command(new JsonObject { ["cmd"] = "allow_paths", ["id"] = "a", ["paths"] = new JsonArray(".claude/skills/x/SKILL.md") });
         Tick();
         t = Task("a");
         Assert.Empty(Paths(t));
         Assert.False(Py.Truthy(t["path_asked"]));
+        Assert.Equal("False []", Text(Asks(LiveRow())));
     }
 
     [Fact]
