@@ -1,0 +1,9 @@
+== pass 1
+launch s1 planner: a (aiflow:planner, opus, medium)
+== pass 2
+event delegated: a: простая — планировщик поручил исполнителю: поручаю
+launch s2 worker: a (aiflow:worker, sonnet, medium)
+== pass 3
+== pass 4
+event cancelled: a: PR #7 закрыт, задача снята
+task a: cancelled, pr 7

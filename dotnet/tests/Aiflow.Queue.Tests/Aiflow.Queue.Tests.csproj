@@ -14,6 +14,9 @@
     <None Include="Prompts/prompt_goldens.py" CopyToOutputDirectory="PreserveNewest" />
     <None Include="Prompts/prompt_cases.json" CopyToOutputDirectory="PreserveNewest" />
     <None Include="Prompts/golden/**" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="Dispatch/dispatcher_goldens.py" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="Dispatch/dispatch_cases.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="Dispatch/golden/**" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\src\Aiflow.Queue\Aiflow.Queue.csproj" />

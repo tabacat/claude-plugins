@@ -1,0 +1,15 @@
+== pass 1
+launch s1 planner: a (aiflow:planner, opus, medium)
+== pass 2
+event delegated: a: простая — планировщик поручил исполнителю: поручаю
+launch s2 worker: a (aiflow:worker, sonnet, medium)
+== pass 3
+event resumed: a: worker 45 мин ждал зависшую фоновую команду (bash tools/check.sh) — сессию остановили и продолжили
+resume s2 (sonnet, medium):
+The work on task a was interrupted (your background command bg1 had no new output for 45 minutes and you were waiting for it, so it hung. The queue stopped your session and the command with it. The command: bash tools/check.sh
+Its output so far is in <TMP>/tasks/bg1.output. Find why it did not finish (a test that never ends, a watcher, a prompt waiting for input) and fix the cause if it is in your change. Run long checks with a time limit, for example `timeout 20m <command>`). The base branch now is master: if a different one was given before, use this one. Continue from where you stopped: check git status and git log in your working directory. Uncommitted edits are still there. Complete what you started. Do not start again. Complete the implementation and report aiflow report a --role worker --status ready_for_review (or --status done for a task without a plan and without repository changes), as in your instructions.
+== pass 4
+event needs_human: a: нужен человек — worker ждёт фоновую команду, которая молчит 45 мин: bash tools/check.sh. Что сделать: Сессия числится занятой, но ревью давно не двигается: скорее всего, зависла её команда. «Открыть сессию», остановите команду (Esc) и напишите «продолжай»; либо «Повторить».
+task a: needs_human, pr None
+  human_reason: worker ждёт фоновую команду, которая молчит 45 мин: bash tools/check.sh
+  human_action: Сессия числится занятой, но ревью давно не двигается: скорее всего, зависла её команда. «Открыть сессию», остановите команду (Esc) и напишите «продолжай»; либо «Повторить».

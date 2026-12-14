@@ -1,0 +1,278 @@
+using System.Text.Json.Nodes;
+using Aiflow.Core;
+
+namespace Aiflow.Queue.Dispatch;
+
+/// <summary>The queue pass: <see cref="Tick"/> over the tasks of the project.</summary>
+public partial class Dispatcher
+{
+    /// <summary>
+    /// <c>tick</c>: one pass of the queue. Returns the events of the pass. Throws <see cref="TaskErrors"/> when some
+    /// tasks failed with an error in the aiflow code: the other tasks were handled and the state is saved.
+    /// </summary>
+    public List<JsonObject> Tick()
+    {
+        Events = [];
+        Cfg = Store.Config();
+        Q = Store.Queue();
+        var missing = (Claude as MissingTool ?? Gh as MissingTool)?.Error;
+        if (missing is not null)
+        {
+            // no claude or gh (a node without Claude Code, a project without GitHub): the commands of the panel and
+            // of the server still run, and the service shows the failed pass with its cause
+            Tasks = Store.Tasks();
+            ById = ByIdOf(Tasks);
+            ProcessCommands(ById);
+            CheckPauseTimer();
+            Store.SaveQueue(Q);
+            throw new AiflowError(missing.Message);
+        }
+
+        try
+        {
+            Sessions = Claude.Agents().ToDictionary(x => x.Key, x => x.Value);
+        }
+        catch (AiflowError e)
+        {
+            Emit(null, "error", Lang.L($"не удалось прочитать состояние сессий: {e.Message}",
+                $"could not read the session states: {e.Message}"));
+            Store.SaveQueue(Q);
+            return Events;
+        }
+
+        var tasks = Tasks = Store.Tasks();
+        var byId = ById = ByIdOf(tasks);
+        Gh.Prefetch(tasks.Where(t => !TaskStates.Terminal.Contains(Py.AsString(t["state"]) ?? string.Empty))
+            .Select(t => (int)(Py.Int(t["pr"]) ?? 0)));
+        RecordPrStates(tasks);
+        BackfillLines(tasks);
+        ProcessCommands(byId);
+        CheckPauseTimer();
+        ResumeAfterLimit(tasks);
+        CheckBase();
+        CheckBaseCi();
+        CheckRunners();
+        CheckGithub();
+        Dropping = tasks.Any(t => Py.Truthy((Py.Or(t["worktree_drop"], null) as JsonObject)?["at"]));
+        AfterMerging = tasks.Any(t => Py.Or(t["after_merge"], null) is JsonObject am && Py.Truthy(am["at"])
+            && !Py.Truthy(am["status"]));
+        var crashed = new List<string>();
+        foreach (var t in tasks)
+        {
+            try
+            {
+                TickTask(t);
+            }
+            catch (Exception e) when (e is not OutOfMemoryException)
+            {
+                // an error in the aiflow code on one task does not stop the other tasks of the project
+                crashed.Add(TaskCrashed(t, e));
+            }
+        }
+
+        var pauses = Py.Or(Q["pauses"], null) as JsonObject ?? [];
+        if (TaskStates.QueuePauses(pauses).Count == 0)
+        {
+            // A red base branch holds only review and merge: planning and implementation go on. The task that
+            // repairs the branch is not held by it either.
+            Schedule(tasks, [.. tasks.Where(t => TaskStates.BlockingPauses(pauses, t).Count == 0)]);
+        }
+
+        CollectUsage(tasks);
+        SyncSearchGuard(tasks);
+        CollectCoordinatorUsage();
+        CheckBatchDone(tasks);
+        Store.SaveQueue(Q);
+        if (crashed.Count > 0)
+        {
+            throw new TaskErrors(string.Join("; ", crashed), Events);
+        }
+
+        return Events;
+    }
+
+    /// <summary><c>tick_task</c>: one task in the pass: the cleanup after the end of the task and a step by its stage.</summary>
+    public void TickTask(JsonObject t)
+    {
+        var id = Py.Str(t["id"]);
+        if (RunAfterMerge(t) | DropFiles(t))
+        {
+            Store.SaveTask(t);
+        }
+
+        CheckServes(t); // before the worktree is removed: the server holds its files
+        var terminal = TaskStates.Terminal.Contains(Py.AsString(t["state"]) ?? string.Empty);
+        if (terminal && !Py.Truthy(t["worktree_dropped"]))
+        {
+            try
+            {
+                if (DropWorktree(t))
+                {
+                    Store.SaveTask(t);
+                }
+            }
+            catch (IOException e)
+            {
+                Store.Log(id, new JsonObject { ["worktree_drop_error"] = e.Message });
+            }
+        }
+
+        if (terminal && Py.Truthy(t["cleaned"]))
+        {
+            return;
+        }
+
+        try
+        {
+            FillSessionIds(t);
+            ResolveLaunching(t);
+            if (Py.Truthy(t["hold"]) && !TaskStates.Terminal.Contains(Py.AsString(t["state"]) ?? string.Empty))
+            {
+                // the task is paused: the queue does not move it: reports, review, wakes wait for "Continue".
+                // A merged PR is a fact: the task becomes merged without "Continue"
+                var seen = Py.Truthy(t["pr"]) ? Gh.Seen(PrNumber(t)) : null;
+                if (seen is not null && Py.AsString(seen["state"]) == "MERGED")
+                {
+                    FinishMerged(t);
+                }
+
+                Store.SaveTask(t);
+                return;
+            }
+
+            RetireForks(t);
+            SetupWorktree(t);
+            ForgetAnsweredWait(t);
+            Advance(t);
+        }
+        catch (AiflowError e)
+        {
+            Store.Log(id, new JsonObject { ["error"] = e.Message });
+            Emit(t, "error", $"{id}: {e.Message}", key: $"err:{Head(e.Message, 60)}");
+        }
+
+        Store.SaveTask(t);
+    }
+
+    /// <summary>
+    /// <c>task_crashed</c>: the task failed with an error in the aiflow code (not <see cref="AiflowError"/>); returns
+    /// the line about it for the result of the pass. The task goes back to its state on disk, as if the pass did not
+    /// touch it: the rest of the pass (schedule, usage) works with the other tasks, not with a half-changed one.
+    /// </summary>
+    public string TaskCrashed(JsonObject t, Exception e)
+    {
+        var tid = Py.Truthy(t["id"]) ? Py.Str(t["id"]) : "?";
+        var why = Head($"{e.GetType().Name}: {e.Message}", 300);
+        var key = (Root, tid);
+        if (!Crashed.TryGetValue(key, out var known) || known != why)
+        {
+            // the trace once for a cause, not in each pass
+            Crashed[key] = why;
+            try
+            {
+                Store.Log(tid, new JsonObject { ["crash"] = why, ["traceback"] = Tail(e.ToString(), 4000) });
+            }
+            catch (Exception) // the log is a convenience: the pass goes on
+            {
+            }
+        }
+
+        JsonObject? saved;
+        try
+        {
+            saved = Store.Task(tid);
+        }
+        catch (Exception)
+        {
+            saved = null;
+        }
+
+        if (saved is not null && saved.Count > 0)
+        {
+            t.Clear();
+            foreach (var (k, v) in saved)
+            {
+                t[k] = v?.DeepClone();
+            }
+        }
+
+        return Lang.L($"задача {tid}: ошибка в коде aiflow ({why}); остальные задачи идут, трассировка — "
+            + $".aiflow/{tid}/log.jsonl", $"task {tid}: an error in the aiflow code ({why}); the other tasks go "
+            + $"on, the traceback is in .aiflow/{tid}/log.jsonl");
+    }
+
+    /// <summary>
+    /// <c>advance</c>: the step of the task by its stage. Tests override it to make a task fail with an error in the
+    /// aiflow code.
+    /// </summary>
+    protected internal virtual void Advance(JsonObject t)
+    {
+        var st = Py.AsString(t["state"]) ?? "new";
+        if (Py.Truthy(t["retry_requested"]) && st == "needs_human")
+        {
+            DoRetry(t);
+            return;
+        }
+
+        if (HandleAmendments(t))
+        {
+            return; // the session was just woken with an amendment: its snapshot in this pass is old
+        }
+
+        switch (st)
+        {
+            case "new":
+                AdvNew(t);
+                break;
+            case "planning":
+                AdvPlanning(t);
+                break;
+            case "in_progress":
+                AdvInProgress(t);
+                break;
+            default:
+                // the other stages are ported by dotnet-dispatch-plan (plan_check, plan_review),
+                // dotnet-dispatch-flow (ready, in_review, merged, cancelled) and dotnet-dispatch-tasks
+                // (needs_human, discussing, answered, goal_*); approved has no handler of its own here
+                break;
+        }
+    }
+
+    /// <summary>
+    /// <c>unpause</c>: removes the reasons to pause. The queue goes on when no reason that holds the whole queue is left.
+    /// </summary>
+    public void Unpause(IEnumerable<string> reasons, string text)
+    {
+        var pauses = SetDefaultObject(Q, "pauses");
+        var gone = reasons.Where(r => pauses.Remove(r)).ToList();
+        if (gone.Count == 0)
+        {
+            return;
+        }
+
+        Store.SyncQueue(Q);
+        var left = TaskStates.QueuePauses(pauses);
+        if (left.Count > 0)
+        {
+            Emit(null, "pause_kept", Lang.L($"{text}; очередь всё ещё на паузе: {string.Join(", ", left)}",
+                $"{text}; the queue is still paused: {string.Join(", ", left)}"));
+        }
+        else
+        {
+            Emit(null, "unpaused", text + (pauses.Count > 0
+                ? Lang.L("; ревью и мерж ждут: базовая ветка красная", "; review and merge wait: the base branch is red")
+                : string.Empty));
+        }
+    }
+
+    private static Dictionary<string, JsonObject> ByIdOf(List<JsonObject> tasks)
+    {
+        var byId = new Dictionary<string, JsonObject>();
+        foreach (var t in tasks)
+        {
+            byId[Py.Str(t["id"])] = t;
+        }
+
+        return byId;
+    }
+}
