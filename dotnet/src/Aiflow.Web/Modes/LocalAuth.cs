@@ -99,6 +99,7 @@ public sealed class LocalAuth(string token, int port, bool service = true) : Aut
             api.MapPost("/notify", NotifyAsync);
         }
 
+        LocalRoutes.Map(app, api, TokenOk);
         api.Map("/{**path}", () => Results.Json(new { error = "not found" }, statusCode: StatusCodes.Status404NotFound));
         app.MapLocalPanel(token);
     }
@@ -157,9 +158,27 @@ public sealed class LocalAuth(string token, int port, bool service = true) : Aut
             return Results.Json(new { error = e.Message }, statusCode: StatusCodes.Status400BadRequest);
         }
 
-        IEnumerable<JsonNode?> items = body is JsonArray list ? list : [body];
+        // ?source=<adapter>: the body is the webhook of that source; otherwise an aiflow event or a list of them
+        var source = query.GetValueOrDefault("source", string.Empty);
+        var events = source.Length > 0 ? sink.Webhook(source, body as JsonObject ?? [], query) : null;
+        events ??= EventsOf(body, query);
         var results = new JsonArray();
         var ok = true;
+        foreach (var ev in events)
+        {
+            var result = sink.Submit(ev);
+            ok &= Py.Truthy(result["ok"]);
+            results.Add(result);
+        }
+
+        return Results.Json(new JsonObject { ["ok"] = ok, ["results"] = results });
+    }
+
+    // the events of a plain body: the query, without the token, fills the fields of each event
+    private static List<JsonObject> EventsOf(JsonNode? body, Dictionary<string, string> query)
+    {
+        IEnumerable<JsonNode?> items = body is JsonArray list ? list : [body];
+        var events = new List<JsonObject>();
         foreach (var item in items.OfType<JsonObject>())
         {
             var ev = new JsonObject();
@@ -173,12 +192,10 @@ public sealed class LocalAuth(string token, int port, bool service = true) : Aut
                 ev[key] = value?.DeepClone();
             }
 
-            var result = sink.Submit(ev);
-            ok &= Py.Truthy(result["ok"]);
-            results.Add(result);
+            events.Add(ev);
         }
 
-        return Results.Json(new JsonObject { ["ok"] = ok, ["results"] = results });
+        return events;
     }
 
     private bool TokenOk(string given) => CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(given), _token);

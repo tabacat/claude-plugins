@@ -345,6 +345,10 @@ public sealed class ServiceHost : IEventSink
     public JsonObject Submit(JsonObject ev) =>
         Events.Submit(Client.Projects(), ev, ServiceClient.Home(), Wake.Set, Seams.Clock);
 
+    /// <summary><c>?source=</c> of <c>/api/notify</c>: the webhook of the adapter, null when the source has none.</summary>
+    public List<JsonObject>? Webhook(string source, JsonObject body, IReadOnlyDictionary<string, string> query) =>
+        EventAdapters.Of(source)?.Webhook(body, query, () => Client.Projects());
+
     /// <summary><c>_warm_daily</c>: reads the session logs of the charts while nobody waits for them.</summary>
     public void WarmDaily(int days = 90)
     {
@@ -809,6 +813,7 @@ public sealed class PanelHost(ServiceHost host) : IDisposable
         builder.Services.AddSingleton(clock);
         builder.Services.AddSingleton<IProjectSource>(projects);
         builder.Services.AddSingleton<IActionTarget>(ActionsOf(projects, host, wake, seams ?? host?.Seams ?? new ServiceSeams { Clock = clock }));
+        builder.Services.AddSingleton<IPanelTools>(new PanelTools(clock));
         if (host is not null)
         {
             builder.Services.AddSingleton(host.Feed);
