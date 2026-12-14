@@ -1,0 +1,115 @@
+using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
+
+namespace Aiflow.Core;
+
+/// <summary>Which model and effort a session gets (<c>by_complexity</c>, <c>check_model_field</c>, <c>*_choice</c> of <c>aiflow_core.py</c>).</summary>
+public static partial class Models
+{
+    /// <summary><c>EFFORTS</c>.</summary>
+    public static readonly IReadOnlyList<string> Efforts = ["low", "medium", "high", "xhigh", "max"];
+
+    /// <summary><c>MODEL_FIELDS</c>: the model settings a task may have.</summary>
+    public static readonly IReadOnlyList<string> ModelFields = ["planner_model", "planner_effort", "worker_model", "worker_effort"];
+
+    /// <summary>
+    /// <c>by_complexity</c>: a model or effort setting is a dictionary <c>{"simple": …, "complex": …}</c> or one value for
+    /// every task. Empty is null.
+    /// </summary>
+    public static JsonNode? ByComplexity(JsonNode? value, string cx)
+    {
+        if (value is JsonObject o)
+        {
+            return Py.Or(Py.Or(o[cx], o["simple"]), null);
+        }
+
+        return Py.Or(value, null);
+    }
+
+    /// <summary>
+    /// <c>check_model_field</c>: checks a model setting of a task. Empty and "default" mean "as the project settings
+    /// say" (null). Throws <see cref="AiflowError"/> for an unknown effort or a string that is not a model name.
+    /// </summary>
+    public static string? CheckModelField(string field, JsonNode? value)
+    {
+        var v = Py.Str(Py.Or(value, JsonValue.Create(string.Empty))).Trim();
+        if (v.Length == 0 || v.ToLowerInvariant() is "default" or "по умолчанию" or "none")
+        {
+            return null;
+        }
+
+        if (field.EndsWith("_effort", StringComparison.Ordinal))
+        {
+            if (!Efforts.Contains(v.ToLowerInvariant()))
+            {
+                var all = string.Join(", ", Efforts);
+                throw new AiflowError(Lang.L($"{field}: effort должен быть одним из {all}", $"{field}: effort must be one of {all}"));
+            }
+
+            return v.ToLowerInvariant();
+        }
+
+        if (!ModelName().IsMatch(v))
+        {
+            var r = Py.Repr(v);
+            throw new AiflowError(Lang.L(
+                $"{field}: {r} не похоже на имя модели (fable, opus, sonnet, haiku или полный id)",
+                $"{field}: {r} does not look like a model name (fable, opus, sonnet, haiku or a full id)"));
+        }
+
+        return v;
+    }
+
+    /// <summary><see cref="CheckModelField(string, JsonNode?)"/> for a string.</summary>
+    public static string? CheckModelField(string field, string? value) =>
+        CheckModelField(field, value is null ? null : JsonValue.Create(value));
+
+    /// <summary>
+    /// <c>planner_choice</c>: the planner's model and effort: the task's, then the project's. The complexity is not
+    /// known before the planner, so an old dictionary setting gives its <c>complex</c> value. <paramref name="kindDefault"/>
+    /// are the settings of a question or a discussion (<c>ask_*</c>, <c>discuss_*</c>).
+    /// </summary>
+    public static (JsonNode? Model, JsonNode? Effort) PlannerChoice(JsonObject cfg, JsonObject t,
+        (JsonNode? Model, JsonNode? Effort)? kindDefault = null)
+    {
+        var (model, effort) = kindDefault ?? (ByComplexity(cfg["planner_model"], "complex"),
+            ByComplexity(cfg["planner_effort"], "complex"));
+        return (Py.Or(t["planner_model"], model), Py.Or(t["planner_effort"], effort));
+    }
+
+    /// <summary><c>worker_choice</c>: the worker's model and effort: the task's, then the Opus effort, then by complexity.</summary>
+    public static (JsonNode? Model, JsonNode? Effort) WorkerChoice(JsonObject cfg, JsonObject t)
+    {
+        var cx = Py.Str(Py.Or(t["complexity"], JsonValue.Create("simple")));
+        var model = Py.Or(t["worker_model"], ByComplexity(cfg["worker_model"], cx));
+        var effort = t["worker_effort"];
+        if (!Py.Truthy(effort) && Py.Str(Py.Or(model, JsonValue.Create(string.Empty))).ToLowerInvariant().Contains("opus", StringComparison.Ordinal))
+        {
+            effort = Py.Or(cfg["worker_opus_effort"], null);
+        }
+
+        return (model, Py.Or(effort, ByComplexity(cfg["worker_effort"], cx)));
+    }
+
+    /// <summary>
+    /// <c>context_choice</c>: the context window of the role's session in tokens (<c>planner_context</c>,
+    /// <c>worker_context</c>), within 100 000..1 000 000; 0 is "do not set".
+    /// </summary>
+    public static long ContextChoice(JsonObject cfg, JsonObject t, string role)
+    {
+        var value = role == "planner"
+            ? cfg["planner_context"]
+            : ByComplexity(cfg["worker_context"], Py.Str(Py.Or(t["complexity"], JsonValue.Create("simple"))));
+        var n = Py.Int(Py.Or(value, JsonValue.Create(0)));
+        if (n is not { } size)
+        {
+            return 0;
+        }
+
+        return size > 0 ? Math.Max(100000, Math.Min(size, 1000000)) : 0;
+    }
+
+    /// <summary><c>MODEL_NAME_RE</c>: an alias (fable, opus, sonnet, haiku) or a full id.</summary>
+    [GeneratedRegex(@"^[A-Za-z0-9][A-Za-z0-9._\-\[\]]{0,63}$")]
+    private static partial Regex ModelName();
+}

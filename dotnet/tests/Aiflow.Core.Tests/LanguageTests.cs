@@ -4,9 +4,10 @@ namespace Aiflow.Core.Tests;
 
 /// <summary>
 /// Interface language: <c>Lang.Current</c>, <c>L</c>, <c>LDict</c> (<c>test_lang.py</c>, class <c>Language</c>).
-/// Every test of this class changes process environment variables: they stay in one class, which xUnit runs one
-/// test at a time.
+/// Every test of this class changes process environment variables and the cached language, which every other test
+/// reads through <c>L</c>: the class runs alone, after the parallel tests (<see cref="LanguageCollection"/>).
 /// </summary>
+[Collection(LanguageCollection.Name)]
 public sealed class LanguageTests : IDisposable
 {
     private readonly string? _savedHome = Environment.GetEnvironmentVariable("AIFLOW_HOME");
@@ -123,4 +124,11 @@ public sealed class LanguageTests : IDisposable
         File.WriteAllText(ConfigPath, $"{{\"lang\": \"{value}\"}}");
         Lang.Forget();
     }
+}
+
+/// <summary>Tests that change the process language state: not run in parallel with any other test.</summary>
+[CollectionDefinition(Name, DisableParallelization = true)]
+public sealed class LanguageCollection
+{
+    public const string Name = "Process language";
 }

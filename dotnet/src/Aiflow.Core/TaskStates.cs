@@ -1,0 +1,284 @@
+using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
+
+namespace Aiflow.Core;
+
+/// <summary>A stretch of time a task spent on one board step (<c>step_spans</c>).</summary>
+public readonly record struct StepSpan(DateTimeOffset Start, DateTimeOffset End, int Station, bool Human);
+
+/// <summary>Task states, kinds, board steps and queue pauses (<c>aiflow_core.py</c>).</summary>
+public static partial class TaskStates
+{
+    /// <summary><c>STAGES</c>: the main path of a task.</summary>
+    public static readonly IReadOnlyList<string> Stages =
+        ["new", "planning", "plan_review", "in_progress", "ready", "in_review", "merged", "done"];
+
+    /// <summary><c>STATION</c>: the board step of each state; done is the last step, where every finished task stands.</summary>
+    public static readonly IReadOnlyDictionary<string, int> Station = new Dictionary<string, int>
+    {
+        ["new"] = 0,
+        ["planning"] = 1,
+        ["plan_check"] = 1,
+        ["discussing"] = 1,
+        ["answered"] = 1,
+        ["goal_working"] = 1,
+        ["goal_waiting"] = 3,
+        ["plan_review"] = 2,
+        ["approved"] = 2,
+        ["in_progress"] = 3,
+        ["ready"] = 4,
+        ["in_review"] = 5,
+        ["merged"] = 6,
+        ["done"] = 7,
+    };
+
+    /// <summary><c>HISTORY_KEEP</c>: how many last transitions a task keeps.</summary>
+    public const int HistoryKeep = 60;
+
+    /// <summary><c>SIDE_STATES</c>.</summary>
+    public static readonly IReadOnlyList<string> SideStates = ["needs_human", "cancelled", "discussing", "answered", "approved"];
+
+    /// <summary><c>TALK_KINDS</c>: a talk in the planner session; a PR only by agreement.</summary>
+    public static readonly IReadOnlyList<string> TalkKinds = ["discuss", "ask"];
+
+    /// <summary><c>GOAL_STATES</c>.</summary>
+    public static readonly IReadOnlySet<string> GoalStates = new HashSet<string> { "goal_working", "goal_waiting" };
+
+    /// <summary><c>KINDS</c>, in Python's order.</summary>
+    public static readonly IReadOnlyList<string> Kinds = ["task", "discuss", "ask", "session", "goal"];
+
+    /// <summary><c>IMPLEMENTING</c>.</summary>
+    public static readonly IReadOnlySet<string> Implementing = new HashSet<string> { "planning", "in_progress" };
+
+    /// <summary><c>TERMINAL</c>.</summary>
+    public static readonly IReadOnlySet<string> Terminal = new HashSet<string> { "merged", "done", "cancelled" };
+
+    /// <summary><c>FINISHED</c>: the task is done, the tasks after it may start.</summary>
+    public static readonly IReadOnlySet<string> Finished = new HashSet<string> { "merged", "done" };
+
+    /// <summary><c>COMPLEXITIES</c>, in Python's order.</summary>
+    public static readonly IReadOnlyList<string> Complexities = ["trivial", "simple", "complex"];
+
+    /// <summary><c>WORKER_STAGES</c>.</summary>
+    public static readonly IReadOnlySet<string> WorkerStages = new HashSet<string> { "in_progress", "ready", "in_review" };
+
+    /// <summary><c>MANUAL_PAUSES</c>: pause reasons a person lifts with <c>aiflow resume</c>.</summary>
+    public static readonly IReadOnlyList<string> ManualPauses = ["manual", "rate_limit", "trust"];
+
+    /// <summary><c>REVIEW_PAUSES</c>: reasons that hold only review and merge.</summary>
+    public static readonly IReadOnlyList<string> ReviewPauses = ["integration_red", "runners_offline", "github_outage"];
+
+    /// <summary><c>PAUSE_LIFTS</c>: what lifts a pause that <c>aiflow resume</c> does not lift.</summary>
+    public static readonly LDict<string> PauseLifts = new()
+    {
+        { "integration_red", "ревью и мерж продолжатся сами, когда сборка базовой ветки позеленеет",
+            "review and merge resume on their own when the base branch build turns green" },
+        { "runners_offline", "ревью и мерж продолжатся сами, когда хоть один раннер CI будет онлайн: поднимите раннеры",
+            "review and merge resume on their own when a CI runner is online: bring the runners back" },
+        { "github_outage", "ревью и мерж продолжатся сами, когда GitHub устранит сбой (githubstatus.com)",
+            "review and merge resume on their own when GitHub ends the outage (githubstatus.com)" },
+        { "base_missing", "пауза снимется сама, когда базовая ветка появится на origin: создайте её или поправьте "
+            + "base_branch в .aiflow/config.json",
+            "the pause lifts on its own when the base branch appears on origin: create it or fix "
+            + "base_branch in .aiflow/config.json" },
+    };
+
+    /// <summary><c>PAUSE_NAMES</c>.</summary>
+    public static readonly LDict<string> PauseNames = new()
+    {
+        { "integration_red", "базовая ветка красная", "base branch is red" },
+        { "runners_offline", "все раннеры CI офлайн", "all CI runners are offline" },
+        { "github_outage", "сбой GitHub Actions", "GitHub Actions outage" },
+        { "base_missing", "нет базовой ветки", "no base branch" },
+    };
+
+    /// <summary><c>STAGE_LABEL</c>: the name of each state for a person.</summary>
+    public static readonly LDict<string> StageLabel = new()
+    {
+        { "new", "в очереди", "queued" },
+        { "discussing", "обсуждение идеи", "discussing the idea" },
+        { "goal_working", "цель: решает, что дальше", "goal: deciding what is next" },
+        { "goal_waiting", "цель: идёт круг задач", "goal: a round of tasks runs" },
+        { "answered", "ответ дан", "answered" },
+        { "planning", "планирование", "planning" },
+        { "plan_check", "ревью плана", "plan review" },
+        { "plan_review", "обсуждение плана", "discussing the plan" },
+        { "approved", "ждёт исполнителя", "waiting for a worker" },
+        { "in_progress", "реализация", "in progress" },
+        { "ready", "ждёт ревью", "waiting for review" },
+        { "in_review", "ревью", "in review" },
+        { "merged", "смержено", "merged" },
+        { "done", "выполнено", "done" },
+        { "needs_human", "нужен человек", "needs you" },
+        { "cancelled", "снята", "cancelled" },
+    };
+
+    /// <summary><c>TASK_ID_RE</c>: Latin letters, digits and hyphens, up to 48 characters.</summary>
+    [GeneratedRegex("^[a-z0-9][a-z0-9-]{0,47}$")]
+    public static partial Regex TaskIdRegex();
+
+    /// <summary>
+    /// <c>base_fix_mode</c>: what to do with a red base branch: <c>ask</c>, <c>auto</c> or <c>off</c>. An unknown
+    /// value is <c>ask</c>: asking is safer.
+    /// </summary>
+    public static string BaseFixMode(JsonObject? cfg)
+    {
+        var v = Py.Str(Py.Or(cfg?["base_fix"], JsonValue.Create("off"))).ToLowerInvariant();
+        return v is "auto" or "off" ? v : "ask";
+    }
+
+    /// <summary><c>queue_pauses</c>: reasons that stop the whole queue.</summary>
+    public static List<string> QueuePauses(JsonObject? pauses) =>
+        Py.Sorted(Keys(pauses).Where(r => !ReviewPauses.Contains(r)));
+
+    /// <summary><c>kept_pauses</c>: reasons that "resume" does not lift.</summary>
+    public static List<string> KeptPauses(JsonObject? pauses) =>
+        Py.Sorted(Keys(pauses).Where(r => !ManualPauses.Contains(r)));
+
+    /// <summary>
+    /// <c>blocking_pauses</c>: why review and merge of this task wait. A red base branch does not hold the task that
+    /// fixes it (<c>base_fix</c>).
+    /// </summary>
+    public static List<string> BlockingPauses(JsonObject? pauses, JsonObject? task = null)
+    {
+        var reasons = Py.Sorted(Keys(pauses));
+        if (task is not null && Py.Truthy(task["base_fix"]))
+        {
+            reasons.Remove("integration_red");
+        }
+
+        return reasons;
+    }
+
+    /// <summary><c>kept_pause_text</c>: why the queue still stands and what to do, in one line.</summary>
+    public static string KeptPauseText(IEnumerable<string> reasons)
+    {
+        var lifts = Lang.L("пауза снимется сама", "the pause lifts on its own");
+        return string.Join("; ", reasons.Select(r =>
+            (PauseNames.TryGetValue(r, out var name) ? name : r) + " — "
+            + (PauseLifts.TryGetValue(r, out var lift) ? lift : lifts)));
+    }
+
+    /// <summary>
+    /// <c>visited_stations</c>: the board steps the task went through. Kept in the task (<c>stations</c>); a task of an
+    /// earlier version counts them by its history, and when its start was cut off, every step up to the farthest one.
+    /// </summary>
+    public static SortedSet<int> VisitedStations(JsonObject t)
+    {
+        if (t["stations"] is JsonArray stations)
+        {
+            var kept = new SortedSet<int> { 0 };
+            foreach (var s in stations)
+            {
+                kept.Add((int)(Py.Int(s) ?? throw new FormatException($"stations: {Py.Str(s)}")));
+            }
+
+            return kept;
+        }
+
+        var history = t["history"] as JsonArray ?? [];
+        var visited = new SortedSet<int> { 0 };
+        foreach (var h in history.OfType<JsonObject>())
+        {
+            foreach (var key in new[] { "from", "to" })
+            {
+                if (Py.AsString(h[key]) is { } state && Station.TryGetValue(state, out var station) && state != "done")
+                {
+                    visited.Add(station);
+                }
+            }
+        }
+
+        if (history.Count >= HistoryKeep)
+        {
+            for (var i = 0; i <= visited.Max; i++)
+            {
+                visited.Add(i);
+            }
+        }
+
+        return visited;
+    }
+
+    /// <summary>
+    /// <c>step_spans</c>: the stretches of the task's time by board step, from the history of transitions. "Needs a
+    /// person" belongs to the step where the task stopped. An unfinished stretch lasts until now.
+    /// </summary>
+    public static List<StepSpan> StepSpans(JsonObject t, TimeProvider? clock = null)
+    {
+        var hist = (t["history"] as JsonArray ?? [])
+            .OfType<JsonObject>()
+            .Select(h => (Entry: h, At: Time.ParseIso(HistoryAt(h))))
+            .Where(h => h.At is not null)
+            .OrderBy(h => h.At!.Value)
+            .ToList();
+        var output = new List<StepSpan>();
+        string? state = null;
+        var human = false;
+        for (var i = 0; i < hist.Count; i++)
+        {
+            var h = hist[i].Entry;
+            if (Py.Truthy(h["to"]))
+            {
+                var to = Py.AsString(h["to"]);
+                human = to == "needs_human";
+                state = human ? Py.AsString(h["from"]) : to;
+            }
+            else if (Py.AsString(h["event"]) == "created")
+            {
+                state = "new";
+                human = false;
+            }
+
+            var start = hist[i].At!.Value;
+            var end = i + 1 < hist.Count ? hist[i + 1].At : null;
+            if (state is null || !Station.TryGetValue(state, out var station) || Terminal.Contains(state))
+            {
+                continue;
+            }
+
+            output.Add(new StepSpan(start, end ?? Time.Now(clock), station, human));
+        }
+
+        return output;
+    }
+
+    /// <summary><c>step_finder</c>: time → the board step the task stood on then (a number as a string), or null.</summary>
+    public static Func<string?, string?> StepFinder(JsonObject t, TimeProvider? clock = null)
+    {
+        var spans = StepSpans(t, clock);
+        return at =>
+        {
+            var when = Time.ParseIso(at);
+            if (when is null)
+            {
+                return null;
+            }
+
+            foreach (var s in spans)
+            {
+                if (s.Start <= when && when < s.End)
+                {
+                    return s.Station.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                }
+            }
+
+            return null;
+        };
+    }
+
+    /// <summary><c>is_interactive</c>: the worker works with the user in its session and waits for them.</summary>
+    public static bool IsInteractive(JsonObject t) => Py.Truthy(t["interactive"]) || Py.AsString(t["kind"]) == "session";
+
+    /// <summary><c>holds_no_slot</c>: the task waits for a person and holds no concurrency slot.</summary>
+    public static bool HoldsNoSlot(JsonObject t) =>
+        Py.AsString(t["kind"]) == "session"
+        || (Py.Truthy(t["interactive"]) && Py.AsString(t["state"]) is "approved" or "in_progress");
+
+    /// <summary><c>is_direct</c>: a task without a plan, the worker does it at once.</summary>
+    public static bool IsDirect(JsonObject t) => Py.Truthy(t["direct"]) || Py.AsString(t["complexity"]) == "trivial";
+
+    private static string? HistoryAt(JsonObject h) => Py.Truthy(h["at"]) ? Py.Str(h["at"]) : null;
+
+    private static IEnumerable<string> Keys(JsonObject? o) => o is null ? [] : o.Select(p => p.Key);
+}

@@ -1,0 +1,496 @@
+using System.Text;
+using System.Text.Json.Nodes;
+
+namespace Aiflow.Core;
+
+/// <summary>
+/// The queue state on disk: the project's <c>.aiflow</c> folder (<c>Store</c> of <c>aiflow_store.py</c>). Same files,
+/// same bytes as the Python engine: either engine reads what the other wrote.
+/// </summary>
+public sealed class Store
+{
+    /// <summary><c>STATE_DIR</c>.</summary>
+    public const string StateDirName = ".aiflow";
+
+    /// <summary><c>LEGACY_STATE_DIR</c>: the folder name before 0.2.85.</summary>
+    public const string LegacyStateDirName = "runs";
+
+    private static readonly UTF8Encoding Utf8 = new(encoderShouldEmitUTF8Identifier: false);
+
+    private readonly TimeProvider? _clock;
+
+    public Store(string root, TimeProvider? clock = null)
+    {
+        Root = root;
+        Runs = StateDir(root);
+        _clock = clock;
+    }
+
+    public string Root { get; }
+
+    /// <summary>The state folder: <c>.aiflow</c>, or the old <c>runs</c> until the project moves.</summary>
+    public string Runs { get; }
+
+    public bool Initialized => File.Exists(ConfigPath);
+
+    private string ConfigPath => Path.Combine(Runs, "config.json");
+
+    private string CommandsPath => Path.Combine(Runs, "commands.jsonl");
+
+    /// <summary><c>state_dir</c>: the state folder of the repository. The old <c>runs/</c> works until the project moves.</summary>
+    public static string StateDir(string root)
+    {
+        var fresh = Path.Combine(root, StateDirName);
+        var old = Path.Combine(root, LegacyStateDirName);
+        return !Exists(fresh) && File.Exists(Path.Combine(old, "config.json")) ? old : fresh;
+    }
+
+    /// <summary>
+    /// <c>migrate_state_dir</c>: moves <c>runs/</c> to <c>.aiflow/</c>, only when no task is running: live sessions
+    /// already have the old paths in their prompts. Returns a line for the journal, or null when there is nothing to
+    /// move or it cannot move yet.
+    /// </summary>
+    public static string? MigrateStateDir(string root, TimeProvider? clock = null)
+    {
+        var fresh = Path.Combine(root, StateDirName);
+        var old = Path.Combine(root, LegacyStateDirName);
+        if (Exists(fresh) || !File.Exists(Path.Combine(old, "config.json")))
+        {
+            return null;
+        }
+
+        if (new Store(root, clock).Tasks().Any(t => Py.AsString(t["state"]) is not { } s || !TaskStates.Terminal.Contains(s)))
+        {
+            return null;
+        }
+
+        Directory.Move(old, fresh);
+        var store = new Store(root, clock);
+        var configPath = Path.Combine(fresh, "config.json");
+        if (PyJson.Read(configPath) is JsonObject cfg && cfg["protected_paths"] is JsonArray paths
+            && paths.Any(p => Py.AsString(p) == "runs/**"))
+        {
+            var renamed = new JsonArray();
+            foreach (var p in paths)
+            {
+                renamed.Add(Py.AsString(p) == "runs/**" ? JsonValue.Create(".aiflow/**") : p?.DeepClone());
+            }
+
+            cfg["protected_paths"] = renamed;
+            PyJson.Write(configPath, cfg);
+        }
+
+        var gitignore = Path.Combine(root, ".gitignore");
+        if (Exists(gitignore))
+        {
+            var raw = new UTF8Encoding(false, throwOnInvalidBytes: true).GetString(File.ReadAllBytes(gitignore));
+            var eol = raw.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n";
+            var lines = Py.SplitLines(raw);
+            if (!lines.Contains(".aiflow/"))
+            {
+                lines = lines.Select(x => x.Trim() is "runs/" or "runs" or "/runs/" or "/runs" ? ".aiflow/" : x).ToList();
+                if (!lines.Contains(".aiflow/"))
+                {
+                    lines.Add(".aiflow/");
+                }
+
+                File.WriteAllBytes(gitignore, Utf8.GetBytes(string.Join(eol, lines) + eol));
+            }
+        }
+
+        store.Event("config", null, Lang.L("папка состояния переименована: runs/ → .aiflow/",
+            "state folder renamed: runs/ → .aiflow/"));
+        return "runs/ → .aiflow/";
+    }
+
+    /// <summary>
+    /// <c>sync_queue</c>: recomputes the derived fields of the queue: <c>paused</c> is the main reason that stops the
+    /// whole queue (reasons without an end first), <c>review_hold</c> the reasons that hold only review and merge,
+    /// <c>review_lock</c> the first PR in review.
+    /// </summary>
+    public static JsonObject SyncQueue(JsonObject q)
+    {
+        var every = Py.Or(q["pauses"], null) as JsonObject ?? [];
+        var pauses = every.Where(p => !TaskStates.ReviewPauses.Contains(p.Key)).ToList();
+        if (pauses.Count > 0)
+        {
+            var reason = pauses
+                .OrderBy(p => Py.Truthy((p.Value as JsonObject)?["until"]))
+                .ThenBy(p => Py.Str(Py.Or((p.Value as JsonObject)?["at"], JsonValue.Create(string.Empty))), StringComparer.Ordinal)
+                .First();
+            var paused = Copy(reason.Value);
+            paused["reason"] = reason.Key;
+            paused["reasons"] = Strings(Py.Sorted(pauses.Select(p => p.Key)));
+            q["paused"] = paused;
+        }
+        else
+        {
+            q["paused"] = null;
+        }
+
+        var hold = Py.Sorted(every.Select(p => p.Key).Where(TaskStates.ReviewPauses.Contains));
+        if (hold.Count > 0)
+        {
+            var reviewHold = Copy(every[hold[0]]);
+            reviewHold["reasons"] = Strings(hold);
+            q["review_hold"] = reviewHold;
+        }
+        else
+        {
+            q["review_hold"] = null;
+        }
+
+        var locks = Py.Or(q["review_locks"], null);
+        q["review_lock"] = locks is JsonArray { Count: > 0 } list ? list[0]?.DeepClone() : null;
+        return q;
+    }
+
+    /// <summary><c>config</c>: the defaults with the project's values over them; a dictionary over a dictionary is merged one level.</summary>
+    public JsonObject Config()
+    {
+        var user = PyJson.Read(ConfigPath) as JsonObject ?? [];
+        var cfg = Settings.DefaultConfig();
+        foreach (var (key, value) in user)
+        {
+            if (value is JsonObject update && cfg[key] is JsonObject current)
+            {
+                foreach (var (sub, subValue) in update)
+                {
+                    current[sub] = subValue?.DeepClone();
+                }
+            }
+            else
+            {
+                cfg[key] = value?.DeepClone();
+            }
+        }
+
+        return cfg;
+    }
+
+    /// <summary>
+    /// <c>migrate_config</c>: adds to <c>.aiflow/config.json</c> the keys a new version brought. Set values stay: a
+    /// string in place of a dictionary stays, lists are not extended. Returns the added keys.
+    /// </summary>
+    public List<string> MigrateConfig()
+    {
+        if (PyJson.Read(ConfigPath) is not JsonObject user)
+        {
+            return [];
+        }
+
+        var added = new List<string>();
+        foreach (var (key, value) in Settings.DefaultConfig())
+        {
+            if (!user.ContainsKey(key))
+            {
+                user[key] = value?.DeepClone();
+                added.Add(key);
+            }
+            else if (value is JsonObject defaults && user[key] is JsonObject current)
+            {
+                foreach (var (sub, subValue) in defaults)
+                {
+                    if (!current.ContainsKey(sub))
+                    {
+                        current[sub] = subValue?.DeepClone();
+                        added.Add($"{key}.{sub}");
+                    }
+                }
+            }
+        }
+
+        if (added.Count > 0)
+        {
+            PyJson.Write(ConfigPath, user);
+        }
+
+        return added;
+    }
+
+    /// <summary><c>advice</c>: advice about project settings left from the defaults of earlier versions: key → text.</summary>
+    public Dictionary<string, string> Advice() =>
+        PyJson.Read(ConfigPath) is JsonObject user ? Settings.StaleSettings(user) : [];
+
+    /// <summary><c>new_advice</c>: advice the project has not heard yet. Each is given once: <c>advice.json</c> remembers.</summary>
+    public Dictionary<string, string> NewAdvice()
+    {
+        var path = Path.Combine(Runs, "advice.json");
+        var seen = (Py.Or((PyJson.Read(path) as JsonObject)?["seen"], null) as JsonArray ?? [])
+            .Select(Py.AsString).OfType<string>().ToList();
+        var fresh = Advice().Where(a => !seen.Contains(a.Key)).ToDictionary(a => a.Key, a => a.Value);
+        if (fresh.Count > 0)
+        {
+            PyJson.Write(path, new JsonObject { ["seen"] = Strings(Py.Sorted(seen.Concat(fresh.Keys).Distinct())) });
+        }
+
+        return fresh;
+    }
+
+    /// <summary><c>set_config</c>: changes one key of <c>.aiflow/config.json</c> and keeps the rest of the file as it is.</summary>
+    public void SetConfig(string key, JsonNode? value)
+    {
+        if (PyJson.Read(ConfigPath) is not JsonObject user)
+        {
+            throw new AiflowError(Lang.L(".aiflow/config.json не найден или повреждён — выполните aiflow init",
+                ".aiflow/config.json is missing or damaged — run aiflow init"));
+        }
+
+        user[key] = value?.DeepClone();
+        PyJson.Write(ConfigPath, user);
+    }
+
+    /// <summary>
+    /// <c>queue</c>: <c>pauses</c> are the pause reasons <c>{reason: {at, until, note}}</c>, <c>review_locks</c> the tasks
+    /// whose PRs are in review. A file of an old version (one pause, one lock) is converted.
+    /// </summary>
+    public JsonObject Queue()
+    {
+        var q = Py.Or(PyJson.Read(Path.Combine(Runs, "queue.json")), null) as JsonObject ?? [];
+        if (q["pauses"] is not JsonObject)
+        {
+            var old = q["paused"];
+            q["pauses"] = old is JsonObject o
+                ? new JsonObject { [Py.Str(Py.Or(o["reason"], JsonValue.Create("manual")))] = o.DeepClone() }
+                : new JsonObject();
+        }
+
+        if (q["review_locks"] is not JsonArray)
+        {
+            q["review_locks"] = Py.Truthy(q["review_lock"]) ? new JsonArray(q["review_lock"]!.DeepClone()) : new JsonArray();
+        }
+
+        return SyncQueue(q);
+    }
+
+    /// <summary><c>save_queue</c>.</summary>
+    public void SaveQueue(JsonObject q) => PyJson.Write(Path.Combine(Runs, "queue.json"), SyncQueue(q));
+
+    /// <summary>The fingerprint of the diff the reviewer approved.</summary>
+    public string ApprovedPath(string tid) => Path.Combine(Runs, tid, "approved.json");
+
+    public string TaskPath(string tid) => Path.Combine(Runs, tid, "task.json");
+
+    /// <summary>The result of the plan review (<c>aiflow review-plan</c>).</summary>
+    public string PlanReviewPath(string tid) => Path.Combine(Runs, tid, "plan-review.json");
+
+    /// <summary>The planner's notes about the code for the worker.</summary>
+    public string NotesPath(string tid) => Path.Combine(Runs, tid, "notes.md");
+
+    public JsonObject? Task(string tid) => PyJson.Read(TaskPath(tid)) as JsonObject;
+
+    /// <summary><c>tasks</c>: every task with an id, by <c>(created_at, id)</c>.</summary>
+    public List<JsonObject> Tasks()
+    {
+        if (!Directory.Exists(Runs))
+        {
+            return [];
+        }
+
+        var output = new List<JsonObject>();
+        foreach (var dir in Directory.GetDirectories(Runs).Order(StringComparer.Ordinal))
+        {
+            if (PyJson.Read(Path.Combine(dir, "task.json")) is JsonObject t && Py.Truthy(t["id"]))
+            {
+                output.Add(t);
+            }
+        }
+
+        return output
+            .OrderBy(t => Py.Truthy(t["created_at"]) ? Py.Str(t["created_at"]) : string.Empty, StringComparer.Ordinal)
+            .ThenBy(t => Py.Str(t["id"]), StringComparer.Ordinal)
+            .ToList();
+    }
+
+    public void SaveTask(JsonObject t) => PyJson.Write(TaskPath(Py.Str(t["id"])), t);
+
+    public JsonNode? Report(string tid) => PyJson.Read(Path.Combine(Runs, tid, "report.json"));
+
+    public JsonNode? Review(string tid) => PyJson.Read(Path.Combine(Runs, tid, "review.json"));
+
+    /// <summary><c>log</c>: a line <c>{"at", …entry}</c> in <c>&lt;id&gt;/log.jsonl</c>.</summary>
+    public void Log(string tid, JsonObject entry)
+    {
+        var dir = Path.Combine(Runs, tid);
+        Directory.CreateDirectory(dir);
+        var line = new JsonObject { ["at"] = Time.Iso(_clock) };
+        foreach (var (key, value) in entry)
+        {
+            line[key] = value?.DeepClone();
+        }
+
+        PyJson.AppendLine(Path.Combine(dir, "log.jsonl"), PyJson.Line(line));
+    }
+
+    /// <summary><c>event</c>: a line of the project journal <c>events.jsonl</c>.</summary>
+    public JsonObject Event(string kind, string? tid, string text)
+    {
+        var ev = new JsonObject { ["at"] = Time.Iso(_clock), ["kind"] = kind, ["task"] = tid, ["text"] = text };
+        Directory.CreateDirectory(Runs);
+        PyJson.AppendLine(Path.Combine(Runs, "events.jsonl"), PyJson.Line(ev));
+        return ev;
+    }
+
+    /// <summary><c>events</c>: the last <paramref name="limit"/> lines of the journal; lines that do not parse are skipped.</summary>
+    public List<JsonNode?> Events(int limit = 50) =>
+        ParseLines(Py.Last(ReadLines(Path.Combine(Runs, "events.jsonl")), limit));
+
+    /// <summary><c>command</c>: queues a command for the next queue pass. Returns its id: it can be dropped until then.</summary>
+    public string Command(JsonObject cmd)
+    {
+        var cid = Guid.NewGuid().ToString("N")[..12];
+        var lockFile = CommandsLock();
+        try
+        {
+            var line = new JsonObject { ["at"] = Time.Iso(_clock), ["cid"] = cid };
+            foreach (var (key, value) in cmd)
+            {
+                line[key] = value?.DeepClone();
+            }
+
+            PyJson.AppendLine(CommandsPath, PyJson.Line(line));
+        }
+        finally
+        {
+            lockFile.Release();
+        }
+
+        return cid;
+    }
+
+    /// <summary><c>pending_commands</c>: the commands not taken yet, without the lock.</summary>
+    public List<JsonNode?> PendingCommands() => ParseLines(ReadLines(CommandsPath));
+
+    /// <summary>
+    /// <c>take_commands</c>: takes every queued command and deletes the file. On Windows the file cannot be deleted
+    /// while another thread reads it: 20 tries; if it is still busy, the commands stay for the next pass (returning
+    /// them now would apply them twice).
+    /// </summary>
+    public List<JsonNode?> TakeCommands()
+    {
+        if (!File.Exists(CommandsPath))
+        {
+            return [];
+        }
+
+        var lockFile = CommandsLock();
+        if (!lockFile.Held)
+        {
+            return []; // a drop or a write holds the lock: the next pass takes the commands
+        }
+
+        try
+        {
+            var cmds = PendingCommands();
+            for (var attempt = 0; attempt < 20; attempt++)
+            {
+                try
+                {
+                    File.Delete(CommandsPath);
+                    return cmds;
+                }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+                {
+                    Thread.Sleep(50);
+                }
+            }
+
+            return [];
+        }
+        finally
+        {
+            lockFile.Release();
+        }
+    }
+
+    /// <summary>
+    /// <c>drop_command</c>: drops a command the queue has not applied yet. Returns the dropped command; null when it is
+    /// gone (a queue pass took it) or never was.
+    /// </summary>
+    public JsonObject? DropCommand(string? cid)
+    {
+        if (string.IsNullOrEmpty(cid))
+        {
+            return null;
+        }
+
+        var lockFile = CommandsLock();
+        if (!lockFile.Held)
+        {
+            return null;
+        }
+
+        try
+        {
+            var cmds = PendingCommands();
+            var gone = cmds.OfType<JsonObject>().FirstOrDefault(c => Py.AsString(c["cid"]) == cid);
+            if (gone is null)
+            {
+                return null;
+            }
+
+            var rest = cmds.Where(c => !ReferenceEquals(c, gone));
+            var tmp = Path.Combine(Runs, $".commands.{Environment.ProcessId}.tmp");
+            File.WriteAllBytes(tmp, PyJson.TextModeBytes(string.Concat(rest.Select(c => PyJson.Line(c) + "\n"))));
+            File.Move(tmp, CommandsPath, overwrite: true);
+            return gone;
+        }
+        finally
+        {
+            lockFile.Release();
+        }
+    }
+
+    private static bool Exists(string path) => File.Exists(path) || Directory.Exists(path);
+
+    private static JsonObject Copy(JsonNode? node) => node is JsonObject o ? (JsonObject)o.DeepClone() : [];
+
+    private static JsonArray Strings(IEnumerable<string> items) => new([.. items.Select(s => (JsonNode)JsonValue.Create(s))]);
+
+    // read_text(encoding="utf-8", errors="replace").splitlines(); a missing file has no lines. The file is shared for
+    // writing as in Python, so an append of the other engine goes on; a file being replaced (drop_command) is read
+    // again. After 40 tries the error goes up: an empty answer would let take_commands delete unread commands.
+    private static List<string> ReadLines(string path)
+    {
+        for (var attempt = 0; ; attempt++)
+        {
+            try
+            {
+                var text = Utf8.GetString(PyJson.ReadShared(path));
+                return Py.SplitLines(text.Replace("\r\n", "\n", StringComparison.Ordinal));
+            }
+            catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException)
+            {
+                return [];
+            }
+            catch (Exception e) when ((e is IOException or UnauthorizedAccessException) && attempt < 39)
+            {
+                Thread.Sleep(50);
+            }
+        }
+    }
+
+    private static List<JsonNode?> ParseLines(IEnumerable<string> lines)
+    {
+        var output = new List<JsonNode?>();
+        foreach (var line in lines)
+        {
+            if (PyJson.TryParse(line, out var node))
+            {
+                output.Add(node);
+            }
+        }
+
+        return output;
+    }
+
+    // Writing, taking and dropping commands go under one lock: otherwise a drop that rewrites the file could bring back
+    // a command a pass already took.
+    private FileLock CommandsLock()
+    {
+        Directory.CreateDirectory(Runs);
+        var lockFile = new FileLock(Path.Combine(Runs, "commands.lock"), staleMinutes: 1, _clock);
+        lockFile.Acquire(waitSeconds: 10);
+        return lockFile;
+    }
+}

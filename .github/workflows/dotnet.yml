@@ -30,6 +30,11 @@ jobs:
         with:
           global-json-file: dotnet/global.json
 
+      # The engine compatibility tests (tests/Aiflow.Core.Tests/Compat) run the Python engine of this commit.
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
       - name: Restore
         run: dotnet restore
 
@@ -40,6 +45,8 @@ jobs:
         run: dotnet build --no-restore --configuration Release -warnaserror
 
       - name: Test
+        env:
+          AIFLOW_REQUIRE_PYTHON: 1
         run: dotnet test --no-build --configuration Release --verbosity normal
 
   # The executable `aiflow` for the four platforms: self-contained single-file ReadyToRun (settings in
