@@ -43,7 +43,7 @@ public sealed class CliHelpTests() : CliCase("en")
         // argparse 3.12 prints "==SUPPRESS==" lines for them: a bug that the port does not keep
         Assert.DoesNotContain("SUPPRESS", stdout);
         // they still parse: a hidden command is a command
-        Assert.Equal(1, Run("pause").Code);
+        Assert.Equal(0, Run("pause").Code);
     }
 
     [Fact]

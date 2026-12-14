@@ -63,6 +63,22 @@ public sealed class LinkedProjectsTests : CliCase
     }
 
     [Fact]
+    public void CancelTakesATaskOfANeighbour()
+    {
+        // the cancel part of test_after_and_cancel_take_a_task_of_the_other_project
+        LibTask("x", "in_progress", pr: 5);
+        Gh.AddPr(5, "x");
+        Add("a");
+        var (code, stdout, _) = Run("cancel", "lib/x", "a");
+        Assert.Equal(0, code);
+        Assert.Equal("Сняты: lib/x, a\n", stdout);
+        Assert.Equal("cancelled", State("x", _other));
+        Assert.Equal("cancelled", State("a"));
+        Assert.Equal("5", Gh.Calls.Single()[2]);
+        Assert.Contains("нет проекта", Run("cancel", "zzz/x").Err);
+    }
+
+    [Fact]
     public void StatusOfANeighbour()
     {
         LibTask("x", "new");

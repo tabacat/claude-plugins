@@ -35,6 +35,22 @@ public static class Cli
         ["setup-worktree"] = c => WorktreeCommands.SetupWorktree(c.Args.Str("id")!, c.Args.Str("dir")!, c.Root, c.Stdout),
         ["after-merge"] = c => WorktreeCommands.AfterMerge(c.Args.Str("id")!, (int)(c.Args.Int("from_index") ?? 0), c.Root, c.Stdout),
         ["drop-worktree"] = c => WorktreeCommands.DropWorktree(c.Args.Str("id")!, c.Args.Str("dir")!, c.Root, c.Stdout),
+        ["pause"] = QueueControlCommands.Pause,
+        ["resume"] = QueueControlCommands.Resume,
+        ["fix-base"] = QueueControlCommands.FixBase,
+        ["hold"] = QueueControlCommands.Hold,
+        ["unhold"] = QueueControlCommands.Hold,
+        ["retry"] = QueueControlCommands.Retry,
+        ["cancel"] = TaskControlCommands.Cancel,
+        ["allow-path"] = TaskControlCommands.AllowPath,
+        ["attach"] = TaskControlCommands.Attach,
+    };
+
+    /// <summary>The ported commands of <see cref="Rootless"/>: they get the root or null.</summary>
+    private static readonly Dictionary<string, Func<RootlessContext, int>> RootlessHandlers = new(StringComparer.Ordinal)
+    {
+        ["notify"] = RootlessCommands.Notify,
+        ["statusline"] = RootlessCommands.Statusline,
     };
 
     /// <summary>
@@ -98,7 +114,9 @@ public static class Cli
 
             if (Rootless.Contains(cmd))
             {
-                return NotPorted($"aiflow {cmd}", stderr);
+                return RootlessHandlers.TryGetValue(cmd, out var rootless)
+                    ? rootless(new RootlessContext(parsed, root, stdin, stdout, stderr, seams))
+                    : NotPorted($"aiflow {cmd}", stderr);
             }
 
             if (root is null)
