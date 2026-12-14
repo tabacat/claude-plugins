@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json;
+using System.Text.Json.Serialization.Metadata;
 
 namespace Aiflow.Server.Nodes;
 
@@ -17,10 +18,22 @@ public static class NodeProtocol
     /// <summary>Request bodies of challenge, enroll and token are capped at 16 KB.</summary>
     public const int MaxBodyBytes = 16 * 1024;
 
-    public static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
+    /// <summary>
+    /// Read-only from the start, with its resolver set: <c>Results.Json</c> otherwise sets the resolver
+    /// on the shared instance, and that throws when a parallel request has already used it.
+    /// </summary>
+    public static readonly JsonSerializerOptions Json = CreateJson();
+
+    private static JsonSerializerOptions CreateJson()
     {
-        PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower,
-    };
+        var options = new JsonSerializerOptions(JsonSerializerDefaults.Web)
+        {
+            PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower,
+            TypeInfoResolver = new DefaultJsonTypeInfoResolver(),
+        };
+        options.MakeReadOnly();
+        return options;
+    }
 
     /// <summary>ISO 8601 UTC ending with <c>Z</c>, as the protocol schemas require.</summary>
     public static string FormatTime(DateTimeOffset value) =>
