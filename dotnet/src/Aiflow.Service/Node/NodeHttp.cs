@@ -91,7 +91,18 @@ public static class NodeHttp
         string method, string origin, string path, JsonNode? body = null, string? token = null, bool compress = false,
         double timeout = 30)
     {
-        using var request = new HttpRequestMessage(new HttpMethod(method), origin + path);
+        HttpRequestMessage request;
+        try
+        {
+            request = new HttpRequestMessage(new HttpMethod(method), origin + path);
+        }
+        catch (Exception e) when (e is UriFormatException or InvalidOperationException or ArgumentException)
+        {
+            // urllib's ValueError of a bad address is a NetError too
+            throw new NetError(e.Message, e);
+        }
+
+        using var owned = request;
         request.Headers.TryAddWithoutValidation("X-Aiflow-Protocol", Protocol);
         request.Headers.TryAddWithoutValidation("Accept", "application/json");
         request.Headers.TryAddWithoutValidation("User-Agent", $"aiflow/{BuildInfo.Current}");

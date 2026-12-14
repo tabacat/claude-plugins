@@ -496,7 +496,14 @@ public sealed class ServiceHost : IEventSink
 
             if (TickProject(root, force, many))
             {
-                Seams.RecordPass(startedAt);
+                try
+                {
+                    Seams.RecordPass(startedAt);
+                }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+                {
+                    // `except OSError: pass`: the pass count of the node never stops the service
+                }
             }
         });
         Toasts.Flush();

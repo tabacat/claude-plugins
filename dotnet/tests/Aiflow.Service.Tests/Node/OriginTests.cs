@@ -81,6 +81,14 @@ public sealed class OriginTests : ServiceCase
         Assert.Throws<NetError>(() => NodeHttp.Request("POST", "http://127.0.0.1:1", "/node/v1/challenge", new JsonObject(), timeout: 10));
     }
 
+    [Theory]
+    [InlineData("http://[::1")]
+    [InlineData("hub.example")]
+    public void Broken_address_of_a_hand_edited_node_file_is_a_net_error(string origin)
+    {
+        Assert.Throws<NetError>(() => NodeHttp.Request("GET", origin, "/node/v1/ping", timeout: 10));
+    }
+
     [Fact]
     public void Host_name_mismatch_is_never_accepted()
     {
