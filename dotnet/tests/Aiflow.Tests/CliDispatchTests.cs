@@ -21,9 +21,10 @@ public sealed class CliDispatchTests() : CliCase("en")
     public void RootlessCommandDoesNotNeedARepository()
     {
         RepoRoot = () => throw new AiflowError("not a git repository");
-        var (code, _, stderr) = Run("node", "status");
-        Assert.Equal(1, code);
-        Assert.Equal("\"aiflow node\" is not ported to .NET yet: run the Python version of aiflow\n", stderr);
+        var (code, stdout, stderr) = Run("node", "status", "--json");
+        Assert.Equal(0, code);
+        Assert.Equal(string.Empty, stderr);
+        Assert.Contains("\"status\": \"not_joined\"", stdout, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -44,16 +45,6 @@ public sealed class CliDispatchTests() : CliCase("en")
         Assert.StartsWith("aiflow: ", stderr);
         Assert.Contains("missing.md", stderr);
         Assert.False(File.Exists(Path.Combine(Store.Runs, "a", "report.json")));
-    }
-
-    [Theory]
-    [InlineData("node", "status")]
-    public void CommandsOfOtherTasksAreNotPorted(params string[] args)
-    {
-        var (code, stdout, stderr) = Run(args);
-        Assert.Equal(1, code);
-        Assert.Equal(string.Empty, stdout);
-        Assert.Equal($"\"aiflow {args[0]}\" is not ported to .NET yet: run the Python version of aiflow\n", stderr);
     }
 
     [Fact]
