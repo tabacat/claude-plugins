@@ -156,6 +156,46 @@ public sealed class LocalActionsTests() : LocalCase("en"), IDisposable
         AssertError(Actions().Run(null), 400, "unknown action");
     }
 
+    [Fact]
+    public void Remote_call_gets_fixed_codes()
+    {
+        var project = AddProject();
+        var key = PanelLinks.ProjectKey(project.Root);
+        var actions = Actions("pause", "tick", "open_folder");
+        const string Remote = "remote:bob";
+
+        AssertError(actions.Run(JsonNode.Parse("[1]"), Remote), 400, "bad_command");
+        AssertError(actions.Run(Body($$"""{"action": "nope", "project": "{{key}}"}"""), Remote), 400, "bad_command");
+        AssertError(actions.Run(Body($$"""{"action": "open_folder", "project": "{{key}}"}"""), Remote), 403, "local_only");
+        AssertError(actions.Run(Body("""{"action": "tick"}"""), Remote), 404, "unknown_project");
+        AssertError(actions.Run(Body("""{"action": "pause", "project": "0123456789"}"""), Remote), 404, "unknown_project");
+        Assert.Empty(_calls);
+
+        Assert.Equal(200, actions.Run(Body($$"""{"action": "tick", "project": "{{key}}"}"""), Remote).Status);
+        Assert.Equal((project.Root, Remote), (Assert.Single(_calls).Store!.Root, Assert.Single(_calls).Origin));
+    }
+
+    [Fact]
+    public void Remote_call_is_refused_for_a_closed_or_uninitialized_project()
+    {
+        var closed = AddProject();
+        closed.Store.SetConfig("remote", false);
+        var bare = AddUninitialized();
+        var actions = Actions("pause", "tick");
+
+        foreach (var root in new[] { closed.Root, bare })
+        {
+            foreach (var action in new[] { "pause", "tick" })
+            {
+                AssertError(actions.Run(Body($$"""{"action": "{{action}}", "project": "{{PanelLinks.ProjectKey(root)}}"}"""), "remote:bob"),
+                    404, "unknown_project");
+            }
+        }
+
+        Assert.Empty(_calls);
+        Assert.Equal(200, actions.Run(Body($$"""{"action": "pause", "project": "{{PanelLinks.ProjectKey(closed.Root)}}"}""")).Status);
+    }
+
     [Theory]
     [InlineData("argument")]
     [InlineData("io")]

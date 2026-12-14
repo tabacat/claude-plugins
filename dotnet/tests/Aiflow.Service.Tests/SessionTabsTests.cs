@@ -1,0 +1,254 @@
+using System.Text.Json.Nodes;
+using Aiflow.Core;
+using Aiflow.Service.Desktop;
+
+namespace Aiflow.Service.Tests;
+
+/// <summary>The session tabs and windows of the desktop: what is started where, and which window comes forward.</summary>
+public sealed class SessionTabsTests : PanelCase
+{
+    private SessionTabs Tabs => new(Seams);
+
+    private string LastSession => Launched[^1].Args[^1];
+
+    private static JsonObject Sessions(string json) => (JsonObject)JsonNode.Parse(json)!;
+
+    [Fact]
+    public void Title_is_the_task_name_and_safe_for_the_terminal()
+    {
+        var title = SessionTabs.SessionTitle(new JsonObject { ["id"] = "csv-export", ["title"] = "Экспорт; в \"CSV\" & <b>" }, "abc123");
+
+        Assert.StartsWith("csv-export: Экспорт", title, StringComparison.Ordinal);
+        foreach (var ch in ";\"&<>|")
+        {
+            Assert.DoesNotContain(ch, title);
+        }
+
+        Assert.Equal("a", SessionTabs.SessionTitle(new JsonObject { ["id"] = "a", ["title"] = "a" }, "s1"));
+        Assert.Equal("aiflow s1", SessionTabs.SessionTitle(null, "s1"));
+        Assert.Equal("webshop", SessionTabs.SessionTitle(new JsonObject { ["id"] = "webshop" }, "abc"));
+        Assert.True(SessionTabs.SessionTitle(new JsonObject { ["id"] = "a", ["title"] = new string('я', 200) }, "s1").Length <= 60);
+        Assert.Equal("a: b · s12345", SessionTabs.TaskTabTitle(new JsonObject { ["id"] = "a", ["title"] = "b" }, "s1234567"));
+    }
+
+    [Fact]
+    public void Tab_of_the_queue_keeps_the_window_of_the_person_in_front()
+    {
+        Windows.Open.Add("a · s1");
+
+        Assert.Equal("вкладке Windows Terminal", Tabs.OpenTaskTab(Root, new JsonObject { ["id"] = "a" }, "s1"));
+
+        Assert.Empty(Windows.Focused); // no window is looked for: the queue opened it
+        Assert.Equal(["a · s1"], Windows.Kept);
+        var launch = Assert.Single(Launched);
+        Assert.Equal(
+            ["wt.exe", "-w", "aiflow", "new-tab", "-d", Root, "--title", "a · s1", "--suppressApplicationTitle", "claude", "attach", "s1"],
+            launch.Args);
+        Assert.Equal("1", launch.Env!["CLAUDE_CODE_DISABLE_TERMINAL_TITLE"]);
+    }
+
+    [Fact]
+    public void Tab_of_the_person_comes_forward_when_it_is_open()
+    {
+        Windows.Open.Add("a · s1");
+
+        Assert.Equal("уже открытой вкладке", Tabs.OpenTerminal(Root, "s1", "a · s1"));
+        Assert.Empty(Launched);
+
+        Assert.Equal("вкладке Windows Terminal", Tabs.OpenTerminal(Root, "s2", "a · s2"));
+        Assert.Equal([("a · s1", false), ("a · s2", false), ("a · s2", false)], Windows.Focused);
+    }
+
+    [Fact]
+    public void Without_windows_terminal_a_cmd_window_opens()
+    {
+        Programs.Clear();
+
+        Assert.Equal("cmd", Tabs.OpenTerminal(Root, "s1", "a · s1", reuse: false));
+
+        Assert.Equal(["cmd", "/c", "start", "a · s1", "/D", Root, "claude", "attach", "s1"], Assert.Single(Launched).Args);
+    }
+
+    [Fact]
+    public void Linux_and_macos_open_their_terminals()
+    {
+        Programs.Clear();
+        Programs.Add("xterm");
+        var linux = new SessionTabs(Seams with { Platform = "linux" });
+
+        Assert.Equal("xterm", linux.OpenTerminal("/work/my shop", "s1"));
+        Assert.Equal(["xterm", "-e", "sh", "-c", "cd '/work/my shop' && claude attach s1"], Launched[^1].Args);
+
+        Assert.Equal("Terminal", new SessionTabs(Seams with { Platform = "macos" }).OpenTerminal("/work", "s1", focus: false));
+        Assert.Equal(["osascript", "-e", "tell application \"Terminal\" to do script \"cd /work && claude attach s1\""], Launched[^1].Args);
+
+        Programs.Clear();
+        var error = Assert.Throws<AiflowError>(() => linux.OpenTerminal("/work", "s1"));
+        Assert.Equal("не нашёл терминал; выполните вручную: claude attach s1", error.Message);
+    }
+
+    [Fact]
+    public void Session_id_and_reviewer_need_their_checks()
+    {
+        Assert.Throws<AiflowError>(() => Tabs.OpenTerminal(Root, "s1 & del"));
+
+        OpencodeFound = false;
+        Assert.Throws<AiflowError>(() => Tabs.OpenTerminal(Root, "r1", tool: "opencode"));
+        OpencodeFound = true;
+        Tabs.OpenTerminal(Root, "r1", "ревьюер a", tool: "opencode");
+        Assert.Equal(["opencode", "-s", "r1"], Launched[^1].Args.TakeLast(3));
+    }
+
+    [Fact]
+    public void Stopped_session_opens_the_session_that_continues_it()
+    {
+        Add("a", new JsonObject
+        {
+            ["state"] = "plan_review",
+            ["sessions"] = Sessions("""
+                {"planner": [{"id": "p1", "session_id": "uuid-p1"},
+                             {"id": "p2", "session_id": "uuid-p2", "why": "plan_check"},
+                             {"id": "p3", "session_id": "uuid-p3", "why": "amend", "continues": "p2"}]}
+                """),
+        });
+        Claude.Sessions["p1"] = new JsonObject { ["state"] = "stopped" };
+        Claude.Sessions["p2"] = new JsonObject { ["state"] = "stopped" };
+        Claude.Sessions["p3"] = new JsonObject { ["state"] = "done" };
+
+        var (status, body) = Run("open_session", new JsonObject { ["id"] = "a", ["sid"] = "p2" });
+        Assert.Equal((200, "p3", "claude attach p3"), (status, Py.AsString(body["moved"]), Py.AsString(body["command"])));
+        Assert.Equal("p3", Py.AsString(Run("open_session", new JsonObject { ["id"] = "a", ["sid"] = "p1" }).Body["moved"]));
+        Assert.False(Run("open_session", new JsonObject { ["id"] = "a", ["sid"] = "p3" }).Body.ContainsKey("moved"));
+        Assert.Equal(["p3", "p3", "p3"], Launched.Select(l => l.Args[^1]));
+    }
+
+    [Fact]
+    public void Session_that_nothing_continues_is_resumed_in_the_task_worktree()
+    {
+        Add("a", new JsonObject
+        {
+            ["state"] = "in_progress",
+            ["sessions"] = Sessions("""
+                {"planner": [{"id": "p1", "session_id": "uuid-p1"}],
+                 "worker": [{"id": "w1", "session_id": "uuid-w1"}, {"id": "w2", "session_id": "uuid-w2"}]}
+                """),
+        });
+        var tree = Path.Combine(Root, ".claude", "worktrees", "a");
+
+        Run("open_session", new JsonObject { ["id"] = "a", ["sid"] = "w1" });
+        Assert.Equal((Root, "uuid-w1", "--resume"), (Launched[^1].Cwd, LastSession, Launched[^1].Args[^2]));
+
+        Directory.CreateDirectory(tree);
+        Run("open_session", new JsonObject { ["id"] = "a", ["sid"] = "w1" });
+        Assert.Equal((tree, "uuid-w1"), (Launched[^1].Cwd, LastSession));
+        Assert.Equal("w1", Py.AsString(SessionTabs.ContinuedBy(Store.Task("a"), "w1")!["id"]));
+        Assert.Null(SessionTabs.ContinuedBy(Store.Task("a"), "zzz"));
+    }
+
+    [Fact]
+    public void Open_session_with_sid_attaches_alive_and_resumes_stopped()
+    {
+        Add("a", new JsonObject
+        {
+            ["state"] = "in_review",
+            ["sessions"] = Sessions("""
+                {"planner": [{"id": "p1", "name": "planner: a", "session_id": "uuid-p1"}],
+                 "worker": [{"id": "w1", "name": "worker: a", "session_id": "uuid-w1"}]}
+                """),
+        });
+        Claude.Sessions["w1"] = new JsonObject { ["state"] = "working" };
+        Claude.Sessions["p1"] = new JsonObject { ["state"] = "failed" }; // a crashed session is resumed, like a stopped one
+
+        Assert.Equal(200, Run("open_session", new JsonObject { ["id"] = "a", ["sid"] = "w1" }).Status);
+        Assert.Equal(200, Run("open_session", new JsonObject { ["id"] = "a", ["sid"] = "p1" }).Status);
+        Assert.Equal([("attach", "w1"), ("--resume", "uuid-p1")], Launched.Select(l => (l.Args[^2], l.Args[^1])));
+        Assert.Equal(200, Run("open_session", new JsonObject { ["id"] = "a" }).Status); // without sid: the last session
+        Assert.Equal("w1", LastSession);
+    }
+
+    [Fact]
+    public void Open_session_with_a_foreign_sid_or_without_sessions_opens_nothing()
+    {
+        Add("a", new JsonObject { ["state"] = "in_review", ["sessions"] = Sessions("""{"worker": [{"id": "w1"}]}""") });
+        Add("b");
+
+        Assert.Equal(400, Run("open_session", new JsonObject { ["id"] = "a", ["sid"] = "other" }).Status);
+        Assert.Equal(400, Run("open_session", new JsonObject { ["id"] = "b" }).Status);
+        Assert.Equal(400, Run("open_reviewer", new JsonObject { ["id"] = "b" }).Status);
+        Assert.Empty(Launched);
+    }
+
+    [Fact]
+    public void Session_of_a_task_with_its_worktree_removed_opens_with_resume()
+    {
+        Add("a", new JsonObject
+        {
+            ["state"] = "merged",
+            ["worktree_dropped"] = "2026-03-01T09:00:00Z",
+            ["sessions"] = Sessions("""{"worker": [{"id": "w1", "session_id": "uuid-w1"}]}"""),
+        });
+
+        var (status, body) = Run("open_session", new JsonObject { ["id"] = "a" });
+
+        Assert.Equal((200, "claude --resume uuid-w1"), (status, Py.AsString(body["command"])));
+        Assert.Equal(("--resume", "uuid-w1"), (Launched[^1].Args[^2], LastSession));
+    }
+
+    [Fact]
+    public void Orchestrator_chat_opens_a_new_tab_and_a_running_one_reuses_its_tab()
+    {
+        var (status, body) = Run("open_orchestrator");
+        Assert.Equal((200, true), (status, (bool)body["started"]!));
+        var sid = LastSession;
+        var title = SessionTabs.SessionTitle(new JsonObject { ["id"] = Path.GetFileName(Root) }, sid);
+        Assert.Equal([(title, true)], Windows.Focused); // only the focus after the start, not a search for an old tab
+
+        Windows.Open.Add(title);
+        var again = Run("open_orchestrator");
+        Assert.Equal((200, false, "уже открытой вкладке"), (again.Status, (bool)again.Body["started"]!, Py.Str(again.Body["where"])));
+        Assert.Single(Launched);
+    }
+
+    [Fact]
+    public void Real_launch_refuses_a_terminal_that_would_run_a_refused_tool()
+    {
+        var error = Assert.Throws<FileNotFoundException>(() =>
+            Launcher.Start(new DesktopLaunch(["wt.exe", "-w", "aiflow", "new-tab", "claude", "attach", "s1"], Root)));
+
+        Assert.Equal("claude", error.FileName);
+    }
+
+    [Fact]
+    public void Explorer_window_is_found_by_folder_name_or_full_path()
+    {
+        var p = Path.Combine("C:", "work", "web-shop");
+        foreach (var title in new[] { "web-shop", "web-shop - File Explorer", "Web-Shop — Проводник", p, $"{p} - File Explorer" })
+        {
+            Assert.True(Opener.ExplorerTitleMatches(title, p), title);
+        }
+
+        foreach (var title in new[] { "web", "web-shop2", "web-shop-old - File Explorer", "Downloads - File Explorer" })
+        {
+            Assert.False(Opener.ExplorerTitleMatches(title, p), title);
+        }
+    }
+
+    [Fact]
+    public void Model_list_takes_the_names_from_the_opencode_output()
+    {
+        ModelsOutput = "\u001b[1mopenai/gpt-5\u001b[0m\nnot a model\ndeepseek/deepseek-chat\nopenai/gpt-5\n";
+        var models = new OpencodeModels(Root, Seams);
+
+        var (found, none) = models.Get();
+        Assert.Equal(["deepseek/deepseek-chat", "openai/gpt-5"], found);
+        Assert.Equal(string.Empty, none);
+
+        var failing = new OpencodeModels(Root, Seams with
+        {
+            Run = (cmd, _, _, _) => new ProcessResult(cmd, 1, string.Empty, "no providers configured"),
+        });
+        var (items, error) = failing.Get();
+        Assert.Empty(items);
+        Assert.Equal("opencode models завершился с ошибкой: no providers configured", error);
+    }
+}

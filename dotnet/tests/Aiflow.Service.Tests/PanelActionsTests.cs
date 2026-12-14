@@ -1,0 +1,563 @@
+using System.Text.Json.Nodes;
+using Aiflow.Core;
+using Aiflow.Server.Modes;
+using Aiflow.Service.Actions;
+
+namespace Aiflow.Service.Tests;
+
+/// <summary>The handlers of the panel actions through <see cref="LocalActions"/>, on a real project store.</summary>
+public sealed class PanelActionsTests : PanelCase
+{
+    private static readonly string[] Remote =
+    [
+        "tick", "pause", "resume", "retry", "approve", "undo", "cancel", "hold", "unhold", "amend", "after", "set_description",
+        "set_explorer", "set_reviewer_model", "enqueue", "get_settings", "rerun_ci",
+    ];
+
+    private static JsonObject Checks(params (string Name, string Status, int? Run)[] jobs) => new()
+    {
+        ["sha"] = "s",
+        ["url"] = "u",
+        ["jobs"] = new JsonArray([.. jobs.Select(j => (JsonNode?)new JsonObject
+        {
+            ["name"] = j.Name,
+            ["status"] = j.Status,
+            ["run_id"] = j.Run,
+            ["workflow"] = "ci.yml",
+            ["event"] = "pull_request",
+            ["note"] = string.Empty,
+        })]),
+    };
+
+    [Fact]
+    public void Every_action_of_the_registry_has_a_handler_but_the_node_ones()
+    {
+        var handlers = PanelActions.Handlers(new PanelContext(Seams, new LocalProjects(() => [Root], Clock)));
+
+        Assert.Equal(
+            ActionRegistry.All.Select(a => a.Name).Where(n => n is not ("node_join" or "node_leave")).Order(),
+            handlers.Keys.Order());
+        Assert.Equal(Remote.Order(), ActionRegistry.All.Where(a => a.RemoteOk).Select(a => a.Name).Order());
+    }
+
+    [Fact]
+    public void Local_only_actions_refuse_remote_calls()
+    {
+        foreach (var name in ActionRegistry.All.Where(a => !a.RemoteOk).Select(a => a.Name))
+        {
+            var (status, body) = Run(name, new JsonObject { ["id"] = "x" }, "remote:bob");
+            Assert.Equal((403, "local_only"), (status, Py.AsString(body["error"])));
+        }
+    }
+
+    [Fact]
+    public void Unknown_action_and_project_of_a_remote_call()
+    {
+        Assert.Equal("bad_command", Py.AsString(Run("nope", origin: "remote:bob").Body["error"]));
+        Assert.Equal(400, Actions().Run(Json("""{"action": ["pause"]}"""), "remote:bob").Status);
+        Assert.Equal(400, Actions().Run(JsonNode.Parse("[1]"), "remote:bob").Status);
+        foreach (var name in (string[])["pause", "tick"])
+        {
+            var (status, body) = Run(name, new JsonObject { ["project"] = "0123456789" }, "remote:bob");
+            Assert.Equal((404, "unknown_project"), (status, Py.AsString(body["error"])));
+        }
+
+        Assert.Equal(200, Run("tick", origin: "remote:bob").Status);
+        Assert.Equal(1, Wakes);
+
+        Store.SetConfig("remote", false);
+        Assert.Equal(404, Run("pause", origin: "remote:bob").Status);
+        Assert.Equal(404, Run("tick", origin: "remote:bob").Status);
+        Assert.Equal(1, Wakes);
+        Assert.Equal(200, Run("pause").Status); // the panel of this machine may
+    }
+
+    [Fact]
+    public void Remote_pause_names_the_user_and_the_events_say_where_from()
+    {
+        Assert.Equal(200, Run("pause", origin: "remote:alice").Status);
+        Assert.Equal("remote: alice", Py.AsString(TakeCommands()[0]["reason"]));
+        Run("set_description", new JsonObject { ["value"] = "магазин" });
+        Run("set_description", new JsonObject { ["value"] = "витрина" }, "remote:alice");
+
+        var texts = ConfigTexts();
+        Assert.EndsWith("(из панели)", texts[^2], StringComparison.Ordinal);
+        Assert.EndsWith("(remote: alice)", texts[^1], StringComparison.Ordinal);
+        Assert.Equal("витрина", Py.AsString(Store.Config()["description"]));
+    }
+
+    [Fact]
+    public void Description_is_one_line_and_its_event_is_in_the_language_of_the_interface()
+    {
+        Environment.SetEnvironmentVariable("AIFLOW_LANG", "en");
+        Lang.Forget();
+
+        var (status, body) = Run("set_description", new JsonObject { ["value"] = "shared\n  packages" });
+
+        Assert.Equal((200, "shared packages"), (status, Py.AsString(body["description"])));
+        Assert.Equal("project description: shared packages (from the panel)", ConfigTexts()[^1]);
+    }
+
+    [Fact]
+    public void Tick_of_the_panel_without_the_service_wakes_the_queue()
+    {
+        Assert.Equal(200, Actions().Run(Json("""{"action": "tick"}""")).Status);
+        Assert.Equal(1, Wakes);
+    }
+
+    [Fact]
+    public void Retry_can_be_taken_back_until_the_queue_takes_it()
+    {
+        Add("a");
+        var (_, retry) = Run("retry", new JsonObject { ["id"] = "a" });
+        var undo = Py.Str(retry["undo"]);
+
+        var (status, body) = Run("undo", new JsonObject { ["value"] = undo });
+        Assert.Equal((200, "retry"), (status, Py.AsString(body["cmd"])));
+        Assert.Empty(TakeCommands());
+
+        Assert.Equal(409, Run("undo", new JsonObject { ["value"] = undo }).Status);
+        Assert.Equal(400, Run("retry").Status); // without a task id
+    }
+
+    [Fact]
+    public void Red_base_actions_need_the_red_base_pause()
+    {
+        Assert.Equal(409, Run("accept_red").Status);
+        var q = Store.Queue();
+        ((JsonObject)q["pauses"]!)["integration_red"] = new JsonObject { ["at"] = Time.Iso(Clock), ["until"] = null };
+        Store.SaveQueue(q);
+
+        Assert.Equal(200, Run("fix_base").Status);
+        Assert.Equal("fix_base", Py.AsString(Assert.Single(TakeCommands())["cmd"]));
+        Assert.Equal(1, Wakes);
+    }
+
+    [Fact]
+    public void Hold_and_unhold_queue_a_command()
+    {
+        Add("a");
+        Assert.Equal(200, Run("hold", new JsonObject { ["id"] = "a" }).Status);
+        Assert.Equal(200, Run("unhold", new JsonObject { ["id"] = "a" }, "remote:alice").Status);
+
+        Assert.Equal(
+            [("hold", "a", "из панели"), ("unhold", "a", string.Empty)],
+            TakeCommands().Select(c => (Py.Str(c["cmd"]), Py.Str(c["id"]), Py.Str(c["reason"]))));
+        Patch("a", new JsonObject { ["state"] = "merged" });
+        Assert.Equal(400, Run("hold", new JsonObject { ["id"] = "a" }).Status);
+    }
+
+    [Fact]
+    public void Amend_of_a_remote_user_names_the_author()
+    {
+        Add("a");
+        Assert.Equal(400, Run("amend", new JsonObject { ["id"] = "a", ["value"] = "  " }).Status);
+        Assert.Equal(200, Run("amend", new JsonObject { ["id"] = "a", ["value"] = " more " }, "remote:alice").Status);
+
+        var cmd = Assert.Single(TakeCommands());
+        Assert.Equal(("amend", "more", "remote: alice"), (Py.Str(cmd["cmd"]), Py.Str(cmd["text"]), Py.Str(cmd["author"])));
+    }
+
+    [Fact]
+    public void Add_files_saves_them_and_amends_the_task_with_their_paths()
+    {
+        Add("a");
+        var b64 = Convert.ToBase64String("log line"u8.ToArray());
+        var files = new JsonArray(
+            new JsonObject { ["name"] = "../build.log", ["data"] = b64 },
+            new JsonObject { ["name"] = "build.log", ["data"] = b64 });
+
+        var (status, body) = Run("add_files", new JsonObject
+        {
+            ["id"] = "a",
+            ["value"] = new JsonObject { ["files"] = files.DeepClone(), ["note"] = "see the error" },
+        });
+
+        Assert.Equal(200, status);
+        Assert.Equal(["build.log", "build (2).log"], ((JsonArray)body["files"]!).Select(x => Py.Str(x)));
+        var folder = Path.Combine(Store.Runs, "a", "files");
+        Assert.Equal("log line", File.ReadAllText(Path.Combine(folder, "build.log")));
+        var cmd = Assert.Single(TakeCommands());
+        Assert.Equal(("amend", "a", "panel"), (Py.Str(cmd["cmd"]), Py.Str(cmd["id"]), Py.Str(cmd["source"])));
+        Assert.Contains(Path.Combine(folder, "build (2).log"), Py.Str(cmd["text"]), StringComparison.Ordinal);
+        Assert.Contains("see the error", Py.Str(cmd["text"]), StringComparison.Ordinal);
+
+        var bad = Run("add_files", new JsonObject
+        {
+            ["id"] = "a",
+            ["value"] = new JsonObject { ["files"] = new JsonArray(new JsonObject { ["name"] = "x", ["data"] = "%%%" }) },
+        });
+        Assert.Equal((400, "файл повреждён при передаче"), (bad.Status, Py.AsString(bad.Body["error"])));
+        Patch("a", new JsonObject { ["state"] = "merged" });
+        Assert.Equal(400, Run("add_files", new JsonObject { ["id"] = "a", ["value"] = new JsonObject { ["files"] = files } }).Status);
+    }
+
+    [Fact]
+    public void Enqueue_makes_the_id_from_the_title()
+    {
+        string Enqueue(string title)
+        {
+            var (status, body) = Run("enqueue", new JsonObject { ["value"] = new JsonObject { ["title"] = title, ["text"] = "сделать" } },
+                "remote:bob");
+            Assert.Equal(200, status);
+            return Py.Str(body["id"]);
+        }
+
+        Assert.Equal("fix-the-cart-total", Enqueue("Fix the Cart total!"));
+        Assert.Equal("fix-the-cart-total-2", Enqueue("Fix the cart total"));
+        Assert.Matches("^task-[0-9a-f]{6}$", Enqueue("Починить корзину"));
+        var longId = Enqueue(string.Concat(Enumerable.Repeat("word ", 30)));
+        Assert.True(longId.Length <= 40);
+        Assert.False(longId.EndsWith('-'));
+        Assert.Equal("сделать", Py.AsString(Store.Task("fix-the-cart-total")!["text"]));
+        Assert.Contains("remote: bob", Py.Str(LoggedEvents().Last(e => Py.AsString(e["kind"]) == "enqueued")["text"]),
+            StringComparison.Ordinal);
+        Assert.Equal(400, Run("enqueue", new JsonObject { ["value"] = new JsonObject { ["title"] = "x", ["text"] = " " } }).Status);
+        Assert.Equal(400, Run("enqueue", new JsonObject { ["value"] = "text" }).Status);
+    }
+
+    [Fact]
+    public void Task_id_of_a_title_cuts_and_numbers()
+    {
+        Assert.Matches("^task-[0-9a-f]{6}$", ActionTexts.TaskIdFor(Store, string.Empty));
+        var forty = new string('a', 45);
+        Assert.Equal(new string('a', 40), ActionTexts.TaskIdFor(Store, forty));
+        Add(new string('a', 40));
+        Assert.Equal(new string('a', 38) + "-2", ActionTexts.TaskIdFor(Store, forty));
+        Directory.CreateDirectory(Path.Combine(Store.Runs, "taken"));
+        Assert.Equal("taken-2", ActionTexts.TaskIdFor(Store, "Taken"));
+    }
+
+    [Fact]
+    public void Get_settings_hides_the_test_command_and_the_node_from_remote()
+    {
+        Store.SetConfig("test_command", "pytest -q");
+
+        var (status, remote) = Run("get_settings", origin: "remote:bob");
+        Assert.Equal(200, status);
+        Assert.False(remote.ContainsKey("test_command"));
+        Assert.False(remote.ContainsKey("node"));
+        Assert.Equal(["deepseek/deepseek-chat", "openai/gpt-5"], ((JsonArray)remote["models"]!).Select(x => Py.Str(x)));
+
+        var (_, local) = Run("get_settings");
+        Assert.Equal("pytest -q", Py.AsString(local["test_command"]));
+        Assert.Equal("not_joined", Py.AsString(local["node"]!["status"]));
+        Assert.Equal("sonnet", Py.AsString(local["coordinator_model"]));
+    }
+
+    [Fact]
+    public void Model_list_is_kept_ten_minutes_and_refresh_reloads_it()
+    {
+        var actions = Actions();
+        Run("get_settings", actions: actions);
+        Run("get_settings", actions: actions);
+        Assert.Equal(1, ModelRuns);
+
+        Clock.Now += TimeSpan.FromSeconds(601);
+        Run("get_settings", actions: actions);
+        Assert.Equal(2, ModelRuns);
+
+        Run("get_settings", new JsonObject { ["refresh"] = true }, actions: actions);
+        Assert.Equal(3, ModelRuns);
+    }
+
+    [Fact]
+    public void Model_list_without_opencode_is_an_error_text()
+    {
+        OpencodeFound = false;
+
+        var (_, body) = Run("get_settings");
+
+        Assert.Empty((JsonArray)body["models"]!);
+        Assert.Equal("opencode не найден", Py.AsString(body["models_error"]));
+    }
+
+    [Fact]
+    public void Reviewer_model_is_checked_against_the_opencode_list_when_there_is_one()
+    {
+        Assert.Equal(400, Run("set_reviewer_model", new JsonObject { ["value"] = "deepseek" }).Status);
+        Assert.Equal(400, Run("set_reviewer_model", new JsonObject { ["value"] = "deepseek/deepseek-chta" }).Status);
+        Assert.Equal(200, Run("set_reviewer_model", new JsonObject { ["value"] = "deepseek/deepseek-chat" }).Status);
+        Assert.Equal("deepseek/deepseek-chat", Py.AsString(Store.Config()["reviewer_model"]));
+
+        OpencodeFound = false;
+        Assert.Equal(200, Run("set_reviewer_model", new JsonObject { ["value"] = "acme/any-model" }).Status);
+        Assert.Equal(200, Run("set_reviewer_model", new JsonObject { ["value"] = string.Empty }).Status);
+        Assert.Equal(string.Empty, Py.AsString(Store.Config()["reviewer_model"]));
+    }
+
+    [Fact]
+    public void Explorer_coordinator_and_test_command_settings()
+    {
+        Assert.Equal(400, Run("set_explorer", new JsonObject { ["value"] = "other" }).Status);
+        Assert.Equal(200, Run("set_explorer", new JsonObject { ["value"] = "project" }).Status);
+        Assert.Equal("project", Py.AsString(Store.Config()["explorer"]));
+
+        var (status, body) = Run("set_coordinator_model", new JsonObject { ["model"] = "opus", ["effort"] = "high" });
+        Assert.Equal((200, "opus", "high"), (status, Py.AsString(body["coordinator_model"]), Py.AsString(body["coordinator_effort"])));
+
+        Assert.Equal(200, Run("set_test_command", new JsonObject { ["value"] = "make  check" }).Status);
+        Assert.Equal("make check", Py.AsString(Store.Config()["test_command"]));
+        Assert.Equal(1, Wakes);
+    }
+
+    [Fact]
+    public void After_needs_a_task()
+    {
+        Add("a");
+        Add("b");
+        Assert.Equal(400, Run("after", new JsonObject { ["id"] = "a", ["value"] = " - " }).Status);
+        Assert.Equal(200, Run("after", new JsonObject { ["id"] = "a", ["value"] = "b" }).Status);
+        Assert.Equal(1, Wakes);
+    }
+
+    [Fact]
+    public void Rerun_ci_reruns_each_failed_run_once()
+    {
+        Add("a", new JsonObject
+        {
+            ["ci_checks"] = Checks(("unit", "failure", 7), ("e2e", "timed_out", 7), ("build", "startup_failure", 8),
+                ("lint", "success", 9), ("ext", "failure", null)),
+        });
+
+        var (status, body) = Run("rerun_ci", new JsonObject { ["id"] = "a" }, "remote:bob");
+
+        Assert.Equal((200, "[7,8]"), (status, body["runs"]!.ToJsonString()));
+        Assert.Equal([["run", "rerun", "7", "--failed"], ["run", "rerun", "8", "--failed"]], Gh.Calls.Select(c => c.ToList()));
+    }
+
+    [Fact]
+    public void Rerun_ci_without_failed_jobs_is_a_conflict_and_a_gh_failure_is_502()
+    {
+        Add("a", new JsonObject { ["ci_checks"] = Checks(("unit", "success", 7), ("ext", "failure", null), ("x", "cancelled", 7)) });
+        Add("b");
+        Assert.Equal(409, Run("rerun_ci", new JsonObject { ["id"] = "a" }).Status);
+        Assert.Equal(409, Run("rerun_ci", new JsonObject { ["id"] = "b" }).Status);
+        Assert.Empty(Gh.Calls);
+
+        Add("c", new JsonObject { ["ci_checks"] = Checks(("unit", "failure", 7)) });
+        Gh.CallRc = 1;
+        var (status, body) = Run("rerun_ci", new JsonObject { ["id"] = "c" });
+        Assert.Equal((502, "gh failed"), (status, Py.AsString(body["error"])));
+    }
+
+    [Fact]
+    public void Rerun_script_queues_a_command_and_checks_conditions()
+    {
+        Store.SetConfig("after_merge", new JsonArray("x", "y"));
+        Add("a", new JsonObject
+        {
+            ["state"] = "merged",
+            ["after_merge"] = new JsonObject { ["wanted"] = "w", ["status"] = "failed", ["scripts"] = new JsonArray() },
+        });
+        Add("b", new JsonObject { ["state"] = "in_review" });
+        Add("c", new JsonObject { ["state"] = "merged", ["after_merge"] = new JsonObject { ["wanted"] = "w" } });
+
+        (int, JsonObject) Rerun(string tid, int index) =>
+            Run("rerun_script", new JsonObject { ["id"] = tid, ["hook"] = "after_merge", ["index"] = index });
+
+        Assert.Equal(200, Rerun("a", 1).Item1);
+        Assert.Equal(("rerun_script", "a", 1),
+            TakeCommands().Select(c => (Py.Str(c["cmd"]), Py.Str(c["id"]), (int)c["index"]!)).Single());
+        foreach (var (tid, index) in new[] { ("a", 2), ("a", -1), ("b", 0), ("c", 0) })
+        {
+            Assert.Equal(409, Rerun(tid, index).Item1);
+        }
+
+        Assert.Empty(TakeCommands());
+    }
+
+    [Fact]
+    public void Cancel_finishes_the_task_and_hurries_the_queue()
+    {
+        Add("a");
+
+        var (status, body) = Run("cancel", new JsonObject { ["id"] = "a" });
+
+        Assert.Equal(200, status);
+        Assert.NotNull(body["warnings"]);
+        Assert.Contains(Py.Str(Store.Task("a")!["state"]), TaskStates.Terminal);
+        Assert.Equal(1, Wakes);
+    }
+
+    [Fact]
+    public void Allow_paths_applies_at_once_and_hurries_the_queue()
+    {
+        Add("a", new JsonObject { ["state"] = "in_progress" });
+
+        var (status, _) = Run("allow_paths", new JsonObject { ["id"] = "a", ["value"] = ".github/workflows/ci.yml,\n docs/**" });
+
+        Assert.Equal(200, status);
+        Assert.Equal([".github/workflows/ci.yml", "docs/**"],
+            ((JsonArray)Store.Task("a")!["allowed_protected_paths"]!).Select(x => Py.Str(x)));
+        Assert.Equal("paths_allowed", Py.AsString(Assert.Single(TakeCommands())["cmd"]));
+        Assert.True(Wakes >= 1);
+    }
+
+    [Fact]
+    public void Allow_paths_goes_through_the_queue_or_apply_seam_and_refuses_bad_paths()
+    {
+        Add("a", new JsonObject { ["state"] = "in_progress" });
+        var queued = new List<JsonObject>();
+        var actions = Actions(Seams with { QueueOrApply = (_, cmd) => queued.Add(cmd) });
+
+        Assert.Equal(200, Run("allow_paths", new JsonObject { ["id"] = "a", ["value"] = new JsonArray("src/a.cs") }, actions: actions).Status);
+        Assert.Equal("paths_allowed", Py.AsString(Assert.Single(queued)["cmd"]));
+        Assert.Empty(TakeCommands());
+
+        Assert.Equal(400, Run("allow_paths", new JsonObject { ["id"] = "a", ["value"] = "**" }, actions: actions).Status);
+        Assert.Equal(400, Run("allow_paths", new JsonObject { ["id"] = "a", ["value"] = "../x" }, actions: actions).Status);
+    }
+
+    [Fact]
+    public void Open_url_takes_only_web_links()
+    {
+        Assert.Equal(200, Run("open_url", new JsonObject { ["value"] = "https://example.test/pr/1" }).Status);
+        Assert.Equal(400, Run("open_url", new JsonObject { ["value"] = "file:///C:/Windows/notepad.exe" }).Status);
+        Assert.Equal(400, Run("open_url", new JsonObject { ["value"] = "javascript:alert(1)" }).Status);
+        Assert.Equal(400, Run("open_url", new JsonObject { ["value"] = "example.test" }).Status);
+        Assert.Equal(["https://example.test/pr/1"], Opened);
+    }
+
+    [Fact]
+    public void Open_folder_opens_the_project_root_only()
+    {
+        Assert.Equal(200, Run("open_folder", new JsonObject { ["value"] = "/elsewhere" }).Status);
+        Assert.Equal([Root], Opened);
+        Assert.Equal([Root], Windows.Explorers);
+
+        ShellOk = false;
+        Assert.Equal(400, Run("open_folder").Status);
+    }
+
+    [Fact]
+    public void Set_lang_changes_the_language_of_the_service()
+    {
+        Environment.SetEnvironmentVariable("AIFLOW_LANG", null); // the variable would win over the saved choice
+        Lang.Forget();
+
+        var (status, body) = Run("set_lang", new JsonObject { ["value"] = "en" });
+        Assert.Equal((200, "en"), (status, Py.AsString(body["lang"])));
+
+        var bad = Run("set_lang", new JsonObject { ["value"] = "de" });
+        Assert.Equal(400, bad.Status);
+        Assert.Contains("de", Py.Str(bad.Body["error"]), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Forget_is_only_for_the_service_panel()
+    {
+        Assert.Equal(400, Run("forget").Status);
+
+        var forgotten = new List<string>();
+        var context = new PanelContext(Seams, new LocalProjects(() => [Root], Clock), wake: () => { }) { Forget = forgotten.Add };
+        Assert.Equal(400, new LocalActions(PanelActions.Handlers(context), new LocalProjects(() => [Root], Clock))
+            .Run(new JsonObject { ["action"] = "forget", ["project"] = Key }).Status);
+        Assert.Empty(forgotten);
+    }
+
+    [Fact]
+    public void Version_can_be_updated_only_from_the_panel()
+    {
+        var info = new JsonObject
+        {
+            ["build"] = "abcdef123456",
+            ["marketplace"] = "acme-market",
+            ["repo"] = "acme/webshop",
+            ["commit_url"] = "https://github.com/acme/webshop/commit/abcdef123456",
+            ["reason"] = string.Empty,
+        };
+        var latest = "abcdef123456" + new string('0', 28);
+        var updated = new List<string>();
+        var actions = Actions(Seams with
+        {
+            VersionInfo = () => (JsonObject)info.DeepClone(),
+            LatestCommit = _ => latest,
+            UpdatePlugin = m =>
+            {
+                updated.Add(m);
+                return "done";
+            },
+        });
+
+        Assert.True((bool)Run("get_version", actions: actions).Body["version"]!["can_update"]!);
+        Assert.False((bool)Run("get_settings", origin: "remote:bob", actions: actions).Body["version"]!["can_update"]!);
+        Assert.False((bool)Run("check_update", actions: actions).Body["update"]!);
+
+        latest = new string('f', 40);
+        var (status, body) = Run("check_update", actions: actions);
+        Assert.Equal((200, true, $"https://github.com/acme/webshop/commit/{latest}"),
+            (status, (bool)body["update"]!, Py.Str(body["latest_url"])));
+
+        Assert.Equal("done", Py.AsString(Run("update_plugin", actions: actions).Body["output"]));
+        Assert.Equal(["acme-market"], updated);
+
+        info["repo"] = null;
+        info["reason"] = "not installed from a marketplace";
+        Assert.Equal((400, "not installed from a marketplace"),
+            Run("check_update", actions: actions) is var r ? (r.Status, Py.Str(r.Body["error"])) : default);
+    }
+
+    [Fact]
+    public void Check_update_failure_is_400()
+    {
+        var actions = Actions(Seams with
+        {
+            VersionInfo = () => new JsonObject { ["build"] = "abc", ["repo"] = "acme/webshop", ["marketplace"] = "m" },
+            LatestCommit = _ => throw new AiflowError("no network"),
+        });
+
+        var (status, body) = Run("check_update", actions: actions);
+
+        Assert.Equal((400, "no network"), (status, Py.AsString(body["error"])));
+    }
+
+    [Fact]
+    public void Remote_state_has_no_paths_tokens_or_commands()
+    {
+        var home = Path.Combine(Project.Tmp, "home");
+        var data = new JsonObject
+        {
+            ["root"] = Root,
+            ["name"] = "repo",
+            ["env"] = new JsonObject { ["A"] = "1" },
+            ["tasks"] = new JsonArray(new JsonObject
+            {
+                ["id"] = "a",
+                ["worktree"] = $"{Root}/wt",
+                ["log"] = $"{home}/x.log",
+                ["token"] = "t",
+                ["step_scripts"] = new JsonArray(),
+                ["scripts_pending"] = true,
+            }),
+            ["events"] = new JsonArray(
+                new JsonObject { ["kind"] = "config", ["text"] = "команда тестов: pytest --secret (из панели)" },
+                new JsonObject { ["kind"] = "config", ["text"] = "test command: make check (remote: bob)" },
+                new JsonObject { ["kind"] = "config", ["text"] = "описание проекта: магазин (из панели)" }),
+        };
+
+        var output = (JsonObject)RemoteState.Sanitize(data, Root, home)!;
+
+        Assert.False(output.ContainsKey("root"));
+        Assert.False(output.ContainsKey("env"));
+        var task = (JsonObject)output["tasks"]![0]!;
+        Assert.Equal(["id", "worktree", "log"], task.Select(p => p.Key));
+        Assert.Equal(("<project>/wt", "~/x.log"), (Py.Str(task["worktree"]), Py.Str(task["log"])));
+        Assert.Equal(["команда тестов", "test command", "описание проекта: магазин (из панели)"],
+            ((JsonArray)output["events"]!).Select(e => Py.Str(e!["text"])));
+    }
+
+    [Fact]
+    public void Remote_snapshot_leaves_out_the_closed_projects()
+    {
+        var stores = new[] { new KeyValuePair<string, Store>(Key, Store) };
+        JsonObject State(string key, Store store) => new() { ["key"] = key, ["root"] = store.Root };
+
+        var open = RemoteState.State(stores, State, 5, Clock);
+        Assert.Equal(("2026-03-01T10:00:00Z", 5L), (Py.Str(open["now"]), (long)open["seq"]!));
+        Assert.Equal($$"""[{"key":"{{Key}}"}]""", open["projects"]!.ToJsonString());
+
+        Store.SetConfig("remote", false);
+        Assert.Empty((JsonArray)RemoteState.State(stores, State, 6, Clock)["projects"]!);
+    }
+}

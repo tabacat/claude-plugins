@@ -19,7 +19,13 @@ public static class ServiceCommands
             return make(c);
         }
 
-        var seams = new ServiceSeams { Clock = c.Clock, Sleep = c.Seams.Sleep, Tick = store => TickCommand.RunTickNow(c, store, wait: 0) };
+        var seams = new ServiceSeams
+        {
+            Clock = c.Clock,
+            Sleep = c.Seams.Sleep,
+            Tick = store => TickCommand.RunTickNow(c, store, wait: 0),
+            QueueOrApply = (store, cmd) => TickCommand.QueueOrApply(c, store, cmd),
+        };
         if (c.Seams.Claude is { } claude)
         {
             seams = seams with { Claude = claude };
@@ -221,7 +227,7 @@ public static class ServiceCommands
 
         using var stop = new ManualResetEventSlim(false);
         var app = PanelHost.Build(ServiceClient.PanelToken(), own, service: false, () => [c.Root], c.Clock, host: null,
-            sessions: new SessionCache(seams));
+            sessions: new SessionCache(seams), seams: seams);
         app.StartAsync().GetAwaiter().GetResult();
         var pidFile = Path.Combine(store.Runs, "ui.pid");
         try

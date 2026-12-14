@@ -1,0 +1,769 @@
+using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
+using Aiflow.Core;
+using Aiflow.Queue;
+using Aiflow.Queue.Prompts;
+using Aiflow.Server.Modes;
+using Aiflow.Service.Desktop;
+using Aiflow.Tools;
+using Aiflow.View;
+using static Aiflow.Core.Lang;
+
+namespace Aiflow.Service.Actions;
+
+/// <summary>
+/// The handlers of the panel actions (the methods of <c>Actions</c> of <c>aiflow_actions.py</c>): every action of
+/// <see cref="ActionRegistry"/> except <c>node_join</c> and <c>node_leave</c> (they come with the node client).
+/// <see cref="LocalActions"/> finds and checks the project first; a handler gets the store (null for an action that
+/// needs none), the request and its origin.
+/// </summary>
+public sealed partial class PanelActions
+{
+    private static readonly string[] Alive = ["working", "done", "blocked"];
+
+    private readonly PanelContext _c;
+
+    private PanelActions(PanelContext context) => _c = context;
+
+    /// <summary>The handlers by action name.</summary>
+    public static IReadOnlyDictionary<string, ActionHandler> Handlers(PanelContext context)
+    {
+        var a = new PanelActions(context);
+        return new Dictionary<string, ActionHandler>(StringComparer.Ordinal)
+        {
+            ["tick"] = a.Tick,
+            ["pause"] = (s, b, o) => a.Pause(s!, o),
+            ["resume"] = (s, _, _) => a.Command(s!, new JsonObject { ["cmd"] = "resume" }),
+            ["accept_red"] = (s, _, _) => a.RedBase(s!, "accept_red"),
+            ["fix_base"] = (s, _, _) => a.RedBase(s!, "fix_base"),
+            ["retry"] = (s, b, _) => a.Retry(s!, b),
+            ["approve"] = (s, b, _) => a.Approve(s!, b),
+            ["undo"] = (s, b, _) => Undo(s!, b),
+            ["rerun_ci"] = (s, b, _) => a.RerunCi(s!, b),
+            ["rerun_script"] = (s, b, _) => a.RerunScript(s!, b),
+            ["cancel"] = (s, b, o) => a.Cancel(s!, b, o),
+            ["hold"] = (s, b, o) => a.Hold(s!, b, o),
+            ["unhold"] = (s, b, o) => a.Hold(s!, b, o),
+            ["amend"] = (s, b, o) => a.Amend(s!, b, o),
+            ["after"] = (s, b, _) => a.After(s!, b),
+            ["set_description"] = (s, b, o) => SetDescription(s!, b, o),
+            ["set_explorer"] = (s, b, o) => SetExplorer(s!, b, o),
+            ["set_reviewer_model"] = (s, b, o) => a.SetReviewerModel(s!, b, o),
+            ["set_coordinator_model"] = (s, b, o) => SetCoordinatorModel(s!, b, o),
+            ["enqueue"] = (s, b, o) => a.Enqueue(s!, b, o),
+            ["get_settings"] = (s, b, o) => a.GetSettings(s!, b, o),
+            ["get_version"] = (_, _, o) => (200, new JsonObject { ["version"] = a.Version(o) }),
+            ["open_url"] = (_, b, _) => a.OpenUrl(b),
+            ["open_folder"] = (s, _, _) => a.OpenFolder(s!),
+            ["set_lang"] = (_, b, _) => a.SetLang(b),
+            ["forget"] = (s, _, _) => a.Forget(s!),
+            ["open_session"] = (s, b, _) => a.OpenSession(s!, b),
+            ["open_orchestrator"] = (s, _, _) => a.OpenOrchestrator(s!),
+            ["open_reviewer"] = (s, b, _) => a.OpenReviewer(s!, b),
+            ["allow_paths"] = (s, b, _) => a.AllowPaths(s!, b),
+            ["add_files"] = (s, b, _) => a.AddFiles(s!, b),
+            ["set_test_command"] = (s, b, o) => a.SetTestCommand(s!, b, o),
+            ["check_update"] = (_, _, _) => a.CheckUpdate(),
+            ["update_plugin"] = (_, _, _) => a.UpdatePlugin(),
+        };
+    }
+
+    private static (int, JsonObject) Ok(JsonObject? extra = null)
+    {
+        var output = new JsonObject { ["ok"] = true };
+        foreach (var (k, v) in extra ?? [])
+        {
+            output[k] = v?.DeepClone();
+        }
+
+        return (200, output);
+    }
+
+    private static (int, JsonObject) Error(int status, string message) => (status, new JsonObject { ["error"] = message });
+
+    /// <summary><c>_unknown</c>.</summary>
+    private static (int, JsonObject) Unknown() => Error(400, L("неизвестное действие", "unknown action"));
+
+    private static string? Id(JsonObject body) => Py.Truthy(body["id"]) ? Py.Str(body["id"]) : null;
+
+    private static string Value(JsonObject body) => Py.Truthy(body["value"]) ? Py.Str(body["value"]) : string.Empty;
+
+    /// <summary><c>" ".join(text.split())</c>, cut to <paramref name="max"/>.</summary>
+    private static string OneLine(string text, int max)
+    {
+        var line = string.Join(' ', text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+        return line.Length > max ? line[..max] : line;
+    }
+
+    /// <summary><c>_done</c>: the project is hurried, the answer is <c>{ok}</c>.</summary>
+    private (int, JsonObject) Done(Store store)
+    {
+        _c.Hurry(store);
+        return Ok();
+    }
+
+    private (int, JsonObject) Command(Store store, JsonObject cmd)
+    {
+        store.Command(cmd);
+        return Done(store);
+    }
+
+    private (int, JsonObject) Tick(Store? store, JsonObject body, string origin)
+    {
+        // the command was written by aiflow in a terminal: this project at once
+        var key = Py.Truthy(body["project"]) ? Py.Str(body["project"]) : string.Empty;
+        if (_c.Service && (store is not null || _c.Projects.TryGetStore(key, out store)))
+        {
+            _c.Hurry(store);
+        }
+        else
+        {
+            _c.Wake();
+        }
+
+        return Ok();
+    }
+
+    private (int, JsonObject) OpenUrl(JsonObject body) =>
+        _c.Opener.OpenUrl(Value(body)) ? Ok() : Error(400, L("ссылку не открыть", "cannot open the link"));
+
+    // only the root of the project from the registry: no path is taken from the request
+    private (int, JsonObject) OpenFolder(Store store) =>
+        _c.Opener.OpenFolder(store.Root) ? Ok() : Error(400, L("папку проекта не открыть", "cannot open the project folder"));
+
+    // the language of the interface: one for the whole service, not per project
+    private (int, JsonObject) SetLang(JsonObject body)
+    {
+        _c.SetLang(Value(body));
+        return Ok(new JsonObject { ["lang"] = Lang.Current });
+    }
+
+    private (int, JsonObject) Forget(Store store)
+    {
+        if (!_c.Service)
+        {
+            return Error(400, L("проекты убираются только из общей панели службы", "projects are removed only from the service panel"));
+        }
+
+        _c.Forget(store.Root);
+        return Ok();
+    }
+
+    private (int, JsonObject) Pause(Store store, string origin) =>
+        Command(store, new JsonObject { ["cmd"] = "pause", ["reason"] = ActionTexts.By(origin) });
+
+    /// <summary>
+    /// <c>accept_red</c>: review and merge go on while the base branch is red (another task fixes it); <c>fix_base</c>:
+    /// a task that fixes the base branch (with <c>base_fix: "ask"</c> the queue does not add it itself).
+    /// </summary>
+    private (int, JsonObject) RedBase(Store store, string cmd)
+    {
+        if ((store.Queue()["pauses"] as JsonObject)?.ContainsKey("integration_red") != true)
+        {
+            return Error(409, L("базовая ветка не держит ревью и мерж", "the base branch does not hold review and merge"));
+        }
+
+        return Command(store, new JsonObject { ["cmd"] = cmd });
+    }
+
+    private (int, JsonObject) Retry(Store store, JsonObject body)
+    {
+        var tid = Id(body);
+        return tid is null ? Unknown() : Ok(new JsonObject { ["undo"] = store.Command(new JsonObject { ["cmd"] = "retry", ["id"] = tid }) });
+    }
+
+    private (int, JsonObject) Approve(Store store, JsonObject body)
+    {
+        var tid = Id(body);
+        if (tid is null)
+        {
+            return Unknown();
+        }
+
+        var gh = _c.Seams.Gh(store.Root);
+        if (Py.Truthy(body["later"]))
+        {
+            // the button of a notification: a queue pass approves, until then it can be taken back (undo)
+            PlanApproval.ApprovePlan(store, tid, gh, checkOnly: true); // a refusal with its reason at once
+            return Ok(new JsonObject { ["undo"] = store.Command(new JsonObject { ["cmd"] = "approve", ["id"] = tid }) });
+        }
+
+        PlanApproval.ApprovePlan(store, tid, gh); // open questions of the planner: refused with their list
+        return Done(store);
+    }
+
+    private static (int, JsonObject) Undo(Store store, JsonObject body)
+    {
+        var gone = store.DropCommand(Value(body));
+        return gone is null
+            ? Error(409, L("очередь уже выполнила действие — отменять нечего", "the queue has already done it, there is nothing to cancel"))
+            : Ok(new JsonObject { ["cmd"] = gone["cmd"]?.DeepClone() });
+    }
+
+    private (int, JsonObject) OpenSession(Store store, JsonObject body)
+    {
+        var tid = Id(body);
+        if (tid is null)
+        {
+            return Unknown();
+        }
+
+        var t = store.Task(tid);
+        var want = Py.Truthy(body["sid"]) ? Py.Str(body["sid"]) : null;
+        string? cwd = null;
+        JsonObject moved = [];
+        string sid;
+        string? conversation;
+        if (want is not null)
+        {
+            // a session of a step: it must belong to the task; a live one opens with attach, a stopped one with resume
+            var entry = ((string[])["planner", "worker"])
+                .SelectMany(r => ((t?["sessions"] as JsonObject)?[r] as JsonArray)?.OfType<JsonObject>() ?? [])
+                .FirstOrDefault(e => Py.AsString(e["id"]) == want);
+            if (t is null || entry is null)
+            {
+                return Error(400, L("такой сессии у задачи нет", "the task has no such session"));
+            }
+
+            IReadOnlyDictionary<string, JsonObject> agents;
+            try
+            {
+                agents = _c.Seams.Claude(store.Root).Agents();
+            }
+            catch (AiflowError)
+            {
+                agents = new Dictionary<string, JsonObject>();
+            }
+
+            bool IsAlive(JsonObject e) => // failed, stopped, unknown: not alive
+                agents.TryGetValue(Py.Str(e["id"]), out var a) && Alive.Contains(Py.AsString(a["state"]));
+
+            if (!IsAlive(entry))
+            {
+                // the conversation of a stopped session went on in a new one (the queue woke it): the new one opens. The
+                // page may not know the new one yet and send the id of the old one
+                var last = SessionTabs.ContinuedBy(t, want) ?? entry;
+                if (!ReferenceEquals(last, entry))
+                {
+                    entry = last;
+                    moved["moved"] = Py.Str(last["id"]);
+                }
+            }
+
+            sid = Py.Str(entry["id"]);
+            conversation = SessionTabs.ResumeId(t, sid);
+            if (conversation is null && !IsAlive(entry))
+            {
+                conversation = Py.Truthy(entry["session_id"]) ? Py.Str(entry["session_id"]) : null;
+                if (conversation is null)
+                {
+                    return Error(400, L("сессию нельзя открыть", "the session cannot be opened"));
+                }
+
+                cwd = SessionTabs.SessionDir(store.Root, t, entry);
+            }
+        }
+        else
+        {
+            var last = t is null ? null : SessionTabs.TaskSession(t);
+            if (t is null || last is null)
+            {
+                return Error(400, L("у задачи ещё нет сессии", "the task has no session yet"));
+            }
+
+            sid = last;
+            conversation = SessionTabs.ResumeId(t, sid);
+        }
+
+        var title = SessionTabs.TaskTabTitle(t, sid);
+        var answer = conversation is not null
+            ? new JsonObject
+            {
+                ["where"] = _c.Tabs.OpenTerminal(store.Root, conversation, title, tool: "resume", cwd: cwd),
+                ["command"] = $"claude --resume {conversation}",
+            }
+            : new JsonObject { ["where"] = _c.Tabs.OpenTerminal(store.Root, sid, title), ["command"] = $"claude attach {sid}" };
+        foreach (var (k, v) in moved)
+        {
+            answer[k] = v?.DeepClone();
+        }
+
+        return Ok(answer);
+    }
+
+    // the coordinator chat of the project: the tab is named after the project
+    private (int, JsonObject) OpenOrchestrator(Store store)
+    {
+        var (sid, started) = Coordinator.Open(store, _c.Seams.Claude(store.Root));
+        var title = SessionTabs.SessionTitle(new JsonObject { ["id"] = ProjectName(store.Root) }, sid);
+        // A new chat (after a plugin update or a model change) replaces the old one with the same tab title. The tab of
+        // the old one is still open until its `claude attach` notices the stop. Looking for the tab by its title would
+        // find it: it would come forward and close at once, and the new chat would open only at the second click.
+        var place = _c.Tabs.OpenTerminal(store.Root, sid, title, exact: true, reuse: !started);
+        return Ok(new JsonObject { ["where"] = place, ["started"] = started, ["command"] = $"claude attach {sid}" });
+    }
+
+    private (int, JsonObject) OpenReviewer(Store store, JsonObject body)
+    {
+        var tid = Id(body);
+        if (tid is null)
+        {
+            return Unknown();
+        }
+
+        var t = store.Task(tid);
+        var run = t is null ? null : ViewState.ReviewerSession(store, tid);
+        var want = Py.Truthy(body["sid"]) ? Py.Str(body["sid"]) : null;
+        if (want is not null && t is not null)
+        {
+            // a reviewer session of a step; the folder is the one of the run where it went
+            if (!ViewState.ReviewerSessions(store, tid).Any(s => Py.AsString(s["id"]) == want))
+            {
+                return Error(400, L("такой сессии ревьюера у задачи нет", "the task has no such reviewer session"));
+            }
+
+            var dirs = Usage.ReviewerRuns(store, tid)
+                .Where(r => Py.AsString(r["session"]) == want && Py.Truthy(r["dir"]))
+                .Select(r => Py.Str(r["dir"])).ToList();
+            run = new JsonObject { ["session"] = want, ["dir"] = dirs.Count > 0 ? dirs[^1] : run?["dir"]?.DeepClone() };
+        }
+
+        if (run is null)
+        {
+            return Error(400, L("у задачи ещё нет сессии ревьюера", "the task has no reviewer session yet"));
+        }
+
+        // opencode finds the session by the project where it went
+        var dir = Py.Truthy(run["dir"]) ? Py.Str(run["dir"]) : string.Empty;
+        var where = dir.Length > 0 && Directory.Exists(dir) ? dir : store.Root;
+        var session = Py.Str(run["session"]);
+        var title = L("ревьюер ", "reviewer ") + SessionTabs.SessionTitle(t, session);
+        var tab = $"{(title.Length > 50 ? title[..50] : title)} · {(session.Length > 6 ? session[^6..] : session)}";
+        var place = _c.Tabs.OpenTerminal(where, session, tab, tool: "opencode");
+        return Ok(new JsonObject { ["where"] = place, ["command"] = $"opencode -s {session}" });
+    }
+
+    private (int, JsonObject) Cancel(Store store, JsonObject body, string origin)
+    {
+        var tid = Id(body);
+        if (tid is null)
+        {
+            return Unknown();
+        }
+
+        var warnings = TaskControl.CancelTasks(store, [tid], () => _c.Seams.Claude(store.Root), () => _c.Seams.Gh(store.Root),
+            note: ActionTexts.By(origin), clock: _c.Clock);
+        _c.Hurry(store);
+        return Ok(new JsonObject { ["warnings"] = new JsonArray([.. warnings.Select(w => (JsonNode?)w)]) });
+    }
+
+    /// <summary><c>hold</c>: the pause of one task (<c>hold</c>) or its end (<c>unhold</c>); a queue pass applies it.</summary>
+    private (int, JsonObject) Hold(Store store, JsonObject body, string origin)
+    {
+        var tid = Id(body);
+        if (tid is null)
+        {
+            return Unknown();
+        }
+
+        if (!Open(store, tid))
+        {
+            return Error(400, L("задача уже завершена", "the task is already finished"));
+        }
+
+        var on = Py.AsString(body["action"]) == "hold";
+        return Command(store, new JsonObject
+        {
+            ["cmd"] = on ? "hold" : "unhold",
+            ["id"] = tid,
+            ["reason"] = on ? ActionTexts.By(origin) : string.Empty,
+        });
+    }
+
+    private (int, JsonObject) Amend(Store store, JsonObject body, string origin)
+    {
+        var tid = Id(body);
+        if (tid is null)
+        {
+            return Unknown();
+        }
+
+        var text = Value(body).Trim();
+        if (!Open(store, tid))
+        {
+            return Error(400, L("задача уже завершена — поставьте новую", "the task is already finished — give a new one"));
+        }
+
+        if (text.Length == 0 || text.Length > 20000)
+        {
+            return Error(400, L("пустое или слишком длинное дополнение", "the amendment is empty or too long"));
+        }
+
+        var cmd = new JsonObject { ["cmd"] = "amend", ["id"] = tid, ["text"] = text, ["source"] = "panel" };
+        if (ActionTexts.RemoteUser(origin) is { } user)
+        {
+            cmd["author"] = $"remote: {user}";
+        }
+
+        return Command(store, cmd);
+    }
+
+    /// <summary>
+    /// <c>add_files</c>: files of the user's computer to the task (<see cref="TaskControl.AttachFiles"/>). The value is
+    /// <c>{files: [{name, data}], note}</c>, data in base64. The local panel only: the files land on this machine.
+    /// </summary>
+    private (int, JsonObject) AddFiles(Store store, JsonObject body)
+    {
+        var tid = Id(body);
+        if (tid is null)
+        {
+            return Unknown();
+        }
+
+        var value = body["value"] as JsonObject ?? [];
+        var items = value["files"] as JsonArray ?? [];
+        var files = new List<(string Name, byte[] Data)>();
+        try
+        {
+            foreach (var f in items.OfType<JsonObject>())
+            {
+                var name = Py.Truthy(f["name"]) ? Py.Str(f["name"]) : "file";
+                files.Add((name, Convert.FromBase64String(Py.Truthy(f["data"]) ? Py.Str(f["data"]) : string.Empty)));
+            }
+        }
+        catch (FormatException)
+        {
+            return Error(400, L("файл повреждён при передаче", "a file was damaged in transfer"));
+        }
+
+        var note = Py.Truthy(value["note"]) ? Py.Str(value["note"]) : string.Empty;
+        var paths = TaskControl.AttachFiles(store, tid, files, note.Length > 20000 ? note[..20000] : note, source: "panel");
+        var (code, output) = Done(store);
+        output["files"] = new JsonArray([.. paths.Select(p => (JsonNode?)Path.GetFileName(p))]);
+        return (code, output);
+    }
+
+    private (int, JsonObject) AllowPaths(Store store, JsonObject body)
+    {
+        var tid = Id(body);
+        if (tid is null)
+        {
+            return Unknown();
+        }
+
+        var paths = body["value"] is JsonArray list
+            ? list.Select(x => Py.Str(x)).ToList()
+            : ListSplitRegex().Split(Value(body)).ToList();
+        TaskControl.AllowPaths(store, tid, paths.Where(p => p.Trim().Length > 0), cmd => _c.QueueOrApply(store, cmd), _c.Clock);
+        return Done(store);
+    }
+
+    private (int, JsonObject) After(Store store, JsonObject body)
+    {
+        var tid = Id(body);
+        if (tid is null)
+        {
+            return Unknown();
+        }
+
+        var value = Value(body).Trim();
+        var dep = value.TrimStart('-').Trim();
+        if (dep.Length == 0)
+        {
+            return Error(400, L("впишите id задачи или проект/id", "enter a task id or project/id"));
+        }
+
+        Prompts.SetAfter(store, tid, dep, remove: value.StartsWith('-'), clock: _c.Clock);
+        return Done(store);
+    }
+
+    private static (int, JsonObject) SetDescription(Store store, JsonObject body, string origin)
+    {
+        var value = OneLine(Value(body), 160);
+        var (ru, en) = ActionTexts.Source(origin);
+        store.SetConfig("description", value);
+        store.Event("config", null, L("описание проекта: " + (value.Length > 0 ? value : "убрано") + $" ({ru})",
+            "project description: " + (value.Length > 0 ? value : "removed") + $" ({en})"));
+        return Ok(new JsonObject { ["description"] = value });
+    }
+
+    private (int, JsonObject) SetTestCommand(Store store, JsonObject body, string origin)
+    {
+        var value = OneLine(Value(body), 1000);
+        var (ru, en) = ActionTexts.Source(origin);
+        store.SetConfig("test_command", value);
+        store.Event("config", null, L("команда тестов: " + (value.Length > 0 ? value : "убрана — тесты как обычно") + $" ({ru})",
+            "test command: " + (value.Length > 0 ? value : "removed — tests as usual") + $" ({en})"));
+        _c.Hurry(store); // the session list of the hook is updated at the next pass
+        return Ok(new JsonObject { ["test_command"] = value });
+    }
+
+    private static (int, JsonObject) SetExplorer(Store store, JsonObject body, string origin)
+    {
+        var value = Value(body);
+        if (!Prompts.Explorers.Contains(value))
+        {
+            return Error(400, L("агент поиска: aiflow или project", "search agent: aiflow or project"));
+        }
+
+        var (ru, en) = ActionTexts.Source(origin);
+        store.SetConfig("explorer", value);
+        store.Event("config", null, L("поиск по коду: " + (value == "project" ? "агент проекта" : "aiflow:explorer") + $" ({ru})",
+            "code search: " + (value == "project" ? "the project's agents" : "aiflow:explorer") + $" ({en})"));
+        return Ok(new JsonObject { ["explorer"] = value });
+    }
+
+    /// <summary>
+    /// <c>set_coordinator_model</c>: the model and effort of the "Give a task" chat. From the next click: the open chat is
+    /// replaced by a new one.
+    /// </summary>
+    private static (int, JsonObject) SetCoordinatorModel(Store store, JsonObject body, string origin)
+    {
+        var model = Models.CheckModelField("coordinator_model", body["model"]);
+        var effort = Models.CheckModelField("coordinator_effort", body["effort"]);
+        var (ru, en) = ActionTexts.Source(origin);
+        var m = string.IsNullOrEmpty(model) ? "sonnet" : model;
+        var e = effort ?? string.Empty;
+        store.SetConfig("coordinator_model", m);
+        store.SetConfig("coordinator_effort", e);
+        var what = m + (e.Length > 0 ? $", effort {e}" : string.Empty);
+        store.Event("config", null, L($"модель координатора: {what} ({ru})", $"coordinator model: {what} ({en})"));
+        return Ok(new JsonObject { ["coordinator_model"] = m, ["coordinator_effort"] = e });
+    }
+
+    private (int, JsonObject) SetReviewerModel(Store store, JsonObject body, string origin)
+    {
+        var value = body["value"] is JsonValue v && v.TryGetValue<string>(out var s) ? s.Trim() : null;
+        if (value is null || value.Length > 200 || (value.Length > 0 && !OpencodeModels.ModelRegex().IsMatch(value)))
+        {
+            return Error(400, L("модель указывается как provider/model, например deepseek/deepseek-chat",
+                "give the model as provider/model, e.g. deepseek/deepseek-chat"));
+        }
+
+        if (value.Length > 0)
+        {
+            // a typo in the name costs two failed reviews: checked against the opencode list when there is one
+            var note = Models.UnknownModelNote(value, _c.Models(store).Get().Items);
+            if (note.Length > 0)
+            {
+                return Error(400, note);
+            }
+        }
+
+        var (ru, en) = ActionTexts.Source(origin);
+        store.SetConfig("reviewer_model", value);
+        store.Event("config", null, L($"модель ревьюера: {(value.Length > 0 ? value : "по умолчанию opencode")} ({ru})",
+            $"reviewer model: {(value.Length > 0 ? value : "opencode default")} ({en})"));
+        return Ok(new JsonObject { ["reviewer_model"] = value });
+    }
+
+    /// <summary><c>enqueue</c>: the value is <c>{title, text}</c>: a new task with an id from the title.</summary>
+    private (int, JsonObject) Enqueue(Store store, JsonObject body, string origin)
+    {
+        if (body["value"] is not JsonObject value)
+        {
+            return Error(400, L("нужны название и текст задачи", "a task title and text are needed"));
+        }
+
+        var title = OneLine(Py.Truthy(value["title"]) ? Py.Str(value["title"]) : string.Empty, 200);
+        var text = (Py.Truthy(value["text"]) ? Py.Str(value["text"]) : string.Empty).Trim();
+        if (text.Length == 0 || text.Length > 20000)
+        {
+            return Error(400, L("пустой или слишком длинный текст задачи", "the task text is empty or too long"));
+        }
+
+        var tickLock = new FileLock(Path.Combine(store.Runs, "tick.lock"), staleMinutes: 15, _c.Clock);
+        if (!tickLock.Acquire(120))
+        {
+            return Error(400, L("очередь занята дольше 2 минут, повторите позже", "the queue is busy for more than 2 minutes, try again later"));
+        }
+
+        string tid;
+        try
+        {
+            tid = ActionTexts.TaskIdFor(store, title.Length > 0 ? title : Py.SplitLines(text)[0]);
+            store.SaveTask(TaskIntake.NormalizeTask(new JsonObject
+            {
+                ["id"] = tid,
+                ["title"] = title.Length > 0 ? title : tid,
+                ["text"] = text,
+            }, _c.Clock));
+            var (ru, en) = ActionTexts.Source(origin);
+            store.Event("enqueued", tid, L($"{tid}: поставлена в очередь ({ru})", $"{tid}: queued ({en})"));
+        }
+        finally
+        {
+            tickLock.Release();
+        }
+
+        _c.Hurry(store);
+        return Ok(new JsonObject { ["id"] = tid });
+    }
+
+    /// <summary>
+    /// <c>rerun_ci</c>: the failed jobs of the task's CI again: <c>gh run rerun &lt;run&gt; --failed</c> for each run with a
+    /// failed job. Only the runs of the PR the queue already leads, like "Retry".
+    /// </summary>
+    private (int, JsonObject) RerunCi(Store store, JsonObject body)
+    {
+        var tid = Id(body);
+        var t = tid is null ? null : store.Task(tid);
+        if (t is null)
+        {
+            return Unknown();
+        }
+
+        var runs = new List<JsonNode>();
+        foreach (var j in ((t["ci_checks"] as JsonObject)?["jobs"] as JsonArray)?.OfType<JsonObject>() ?? [])
+        {
+            if (Ci.RerunStatuses.Contains(Py.AsString(j["status"]) ?? string.Empty) && Py.Truthy(j["run_id"])
+                && !runs.Any(r => Py.Str(r) == Py.Str(j["run_id"])))
+            {
+                runs.Add(j["run_id"]!.DeepClone());
+            }
+        }
+
+        if (runs.Count == 0)
+        {
+            return Error(409, L("нет упавших заданий, которые можно перезапустить", "no failed jobs that can be rerun"));
+        }
+
+        var gh = _c.Seams.Gh(store.Root);
+        foreach (var runId in runs)
+        {
+            var p = gh.Call(["run", "rerun", Py.Str(runId), "--failed"]);
+            if (p.ExitCode != 0)
+            {
+                var msg = (string.IsNullOrEmpty(p.Stderr) ? p.Stdout ?? string.Empty : p.Stderr).Trim();
+                return Error(502, msg.Length > 0 ? (msg.Length > 300 ? msg[..300] : msg) : $"gh run rerun {Py.Str(runId)}");
+            }
+        }
+
+        _c.Hurry(store);
+        return Ok(new JsonObject { ["runs"] = new JsonArray([.. runs]) });
+    }
+
+    /// <summary>
+    /// <c>rerun_script</c>: the scripts of a step again from the chosen one (now <c>after_merge</c> at the Merge step).
+    /// The conditions are checked here for the answer of the panel and again by the queue pass that applies the command.
+    /// </summary>
+    private (int, JsonObject) RerunScript(Store store, JsonObject body)
+    {
+        var tid = Id(body);
+        var t = tid is null ? null : store.Task(tid);
+        if (t is null)
+        {
+            return Unknown();
+        }
+
+        if (Py.AsString(body["hook"]) != "after_merge")
+        {
+            return Error(400, L("неизвестный скрипт шага", "unknown step script"));
+        }
+
+        var cmds = (store.Config()["after_merge"] as JsonArray ?? []).Select(c => Py.Str(c)).Where(c => c.Trim().Length > 0).ToList();
+        var (why, _) = AfterMerge.AfterMergeRerun(t, cmds, body["index"], _c.Clock);
+        if (why.Length > 0)
+        {
+            return Error(409, why switch
+            {
+                "state" => L("повторить можно только после мержа, и только если заданы команды after_merge",
+                    "a rerun is possible only after the merge, and only when after_merge commands are set"),
+                "busy" => L("команды after_merge уже ждут запуска или идут", "the after_merge commands are already wanted or running"),
+                _ => L("нет скрипта с таким номером", "there is no script with this number"),
+            });
+        }
+
+        return Command(store, new JsonObject
+        {
+            ["cmd"] = "rerun_script",
+            ["id"] = tid,
+            ["hook"] = "after_merge",
+            ["index"] = body["index"]?.DeepClone(),
+        });
+    }
+
+    /// <summary><c>get_settings</c>: the settings of the project for the form; the test command only for the local panel.</summary>
+    private (int, JsonObject) GetSettings(Store store, JsonObject body, string origin)
+    {
+        var (items, error) = _c.Models(store).Get(Py.Truthy(body["refresh"]));
+        var cfg = store.Config();
+        var output = new JsonObject
+        {
+            ["reviewer_model"] = Py.Truthy(cfg["reviewer_model"]) ? cfg["reviewer_model"]!.DeepClone() : string.Empty,
+            ["explorer"] = Prompts.ExplorerMode(cfg),
+            ["coordinator_model"] = Py.Truthy(cfg["coordinator_model"]) ? cfg["coordinator_model"]!.DeepClone() : "sonnet",
+            ["coordinator_effort"] = Py.Truthy(cfg["coordinator_effort"]) ? cfg["coordinator_effort"]!.DeepClone() : string.Empty,
+            ["description"] = Py.Truthy(cfg["description"]) ? cfg["description"]!.DeepClone() : string.Empty,
+        };
+        if (origin == LocalActions.Panel)
+        {
+            output["test_command"] = Prompts.TestCommand(cfg);
+            output["node"] = _c.Seams.NodeView();
+        }
+
+        output["models"] = new JsonArray([.. items.Select(x => (JsonNode?)x)]);
+        output["models_error"] = error;
+        output["version"] = Version(origin);
+        return (200, output);
+    }
+
+    /// <summary><c>_version</c>: the plugin of this machine; only the local panel may update it.</summary>
+    private JsonObject Version(string origin)
+    {
+        var info = _c.Seams.VersionInfo();
+        var panel = origin == LocalActions.Panel;
+        var can = panel && Py.Truthy(info["repo"]);
+        var reason = panel ? Py.Str(Py.Or(info["reason"], string.Empty))
+            : L("обновление — только в локальной панели", "updating is only in the local panel");
+        return new JsonObject
+        {
+            ["build"] = info["build"]?.DeepClone(),
+            ["commit_url"] = info["commit_url"]?.DeepClone(),
+            ["marketplace"] = info["marketplace"]?.DeepClone(),
+            ["can_update"] = can,
+            ["reason"] = can ? string.Empty : reason,
+        };
+    }
+
+    /// <summary><c>check_update</c>: whether the marketplace repository has a commit newer than the installed one.</summary>
+    private (int, JsonObject) CheckUpdate()
+    {
+        var info = _c.Seams.VersionInfo();
+        if (!Py.Truthy(info["repo"]))
+        {
+            return Error(400, Py.Str(Py.Or(info["reason"], string.Empty)));
+        }
+
+        var repo = Py.Str(info["repo"]);
+        var latest = _c.Seams.LatestCommit(repo);
+        var build = Py.Str(Py.Or(info["build"], string.Empty));
+        return (200, new JsonObject
+        {
+            ["latest"] = latest,
+            ["current"] = build,
+            ["update"] = !(latest.StartsWith(build, StringComparison.Ordinal) || build.StartsWith(latest, StringComparison.Ordinal)),
+            ["latest_url"] = $"https://github.com/{repo}/commit/{latest}",
+        });
+    }
+
+    private (int, JsonObject) UpdatePlugin()
+    {
+        var info = _c.Seams.VersionInfo();
+        if (!Py.Truthy(info["marketplace"]))
+        {
+            return Error(400, Py.Str(Py.Or(info["reason"], string.Empty)));
+        }
+
+        return Ok(new JsonObject { ["output"] = _c.Seams.UpdatePlugin(Py.Str(info["marketplace"])) });
+    }
+
+    /// <summary>The task is there and not finished.</summary>
+    private static bool Open(Store store, string tid) =>
+        store.Task(tid) is { } t && !TaskStates.Terminal.Contains(Py.AsString(t["state"]) ?? string.Empty);
+
+    private static string ProjectName(string root) => Path.GetFileName(Path.TrimEndingDirectorySeparator(root));
+
+    [GeneratedRegex(@"[,\n]+")]
+    private static partial Regex ListSplitRegex();
+}

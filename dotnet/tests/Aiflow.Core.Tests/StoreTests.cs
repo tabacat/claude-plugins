@@ -165,6 +165,25 @@ public sealed class StoreTests : IDisposable
     }
 
     [Fact]
+    public void BusyCommandsFileKeepsItsCommandsForTheNextPass()
+    {
+        // the panel drops a command while a pass takes them: the pass does not fail and takes no command twice
+        _p.Store.Command(new JsonObject { ["cmd"] = "pause", ["reason"] = "x" });
+        var busy = new FileLock(Path.Combine(_p.Store.Runs, "commands.lock"), staleMinutes: 1);
+        Assert.True(busy.Acquire());
+        try
+        {
+            Assert.Empty(_p.Store.TakeCommands());
+        }
+        finally
+        {
+            busy.Release();
+        }
+
+        Assert.Equal("pause", (string)Assert.Single(_p.Store.TakeCommands())!["cmd"]!);
+    }
+
+    [Fact]
     public void LogAndReportWritePythonsKeysInOrder()
     {
         var clock = new FixedClock(Noon);

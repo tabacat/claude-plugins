@@ -2,6 +2,7 @@ using System.Text.Json.Nodes;
 using Aiflow.Core;
 using Aiflow.Server;
 using Aiflow.Server.Modes;
+using Aiflow.Service.Actions;
 using Aiflow.View;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.Extensions.DependencyInjection;
@@ -793,41 +794,21 @@ public sealed class PanelHost(ServiceHost host) : IDisposable
     public bool Running => _app is not null;
 
     /// <summary>
-    /// The web app of a panel: the projects of <paramref name="roots"/>, the <c>tick</c> action, the session cache and
-    /// the event sink of <paramref name="host"/> (null: the one-project panel of <c>aiflow ui</c>). <paramref name="sessions"/>:
-    /// the session cache of a panel without the service (the service panel uses the cache of its host).
+    /// The web app of a panel: the projects of <paramref name="roots"/>, the actions (<see cref="PanelActions"/>), the
+    /// session cache and the event sink of <paramref name="host"/> (null: the one-project panel of <c>aiflow ui</c>).
+    /// <paramref name="sessions"/>: the session cache of a panel without the service (the service panel uses the cache of
+    /// its host). <paramref name="seams"/>: the programs and the desktop of the actions (null: those of the host, else the
+    /// real ones).
     /// </summary>
     public static WebApplication Build(string token, int port, bool service, Func<IEnumerable<string>> roots, TimeProvider clock,
-        ServiceHost? host, Action? wake = null, ISessionCache? sessions = null)
+        ServiceHost? host, Action? wake = null, ISessionCache? sessions = null, ServiceSeams? seams = null)
     {
         var builder = WebHost.CreateBuilder([]);
         builder.Logging.ClearProviders();
         var projects = new LocalProjects(roots, clock, sessions: sessions ?? host?.Sessions);
-        var handlers = new Dictionary<string, ActionHandler>(StringComparer.Ordinal)
-        {
-            ["tick"] = (store, body, origin) =>
-            {
-                // the command was written by aiflow in a terminal: this project at once
-                var key = Py.Truthy(body["project"]) ? Py.Str(body["project"]) : string.Empty;
-                if (host is not null && (store is not null || projects.TryGetStore(key, out store)))
-                {
-                    host.Hurry(store.Root);
-                }
-                else if (host is not null)
-                {
-                    host.Wake.Set();
-                }
-                else
-                {
-                    wake?.Invoke();
-                }
-
-                return (200, new JsonObject { ["ok"] = true });
-            },
-        };
         builder.Services.AddSingleton(clock);
         builder.Services.AddSingleton<IProjectSource>(projects);
-        builder.Services.AddSingleton<IActionTarget>(new LocalActions(handlers, projects, host is null ? null : host.Toasts.Handled));
+        builder.Services.AddSingleton<IActionTarget>(ActionsOf(projects, host, wake, seams ?? host?.Seams ?? new ServiceSeams { Clock = clock }));
         if (host is not null)
         {
             builder.Services.AddSingleton(host.Feed);
@@ -835,6 +816,18 @@ public sealed class PanelHost(ServiceHost host) : IDisposable
         }
 
         return WebHost.Build(builder, AuthMode.Local(token, port, service));
+    }
+
+    /// <summary>
+    /// The actions of a panel: the handlers of <see cref="PanelActions"/> over <paramref name="projects"/>; the service
+    /// panel hurries its projects, forgets them in its registry and is told which tasks the user took up.
+    /// </summary>
+    public static LocalActions ActionsOf(LocalProjects projects, ServiceHost? host, Action? wake, ServiceSeams seams)
+    {
+        var context = host is null
+            ? new PanelContext(seams, projects, wake: wake)
+            : new PanelContext(seams, projects, host) { Forget = root => host.State.Client.Forget(root) };
+        return new LocalActions(PanelActions.Handlers(context), projects, host is null ? null : host.Toasts.Handled);
     }
 
     /// <summary><c>ensure</c>: starts the panel when it is off, the port is set and the last try was 30 s ago.</summary>
