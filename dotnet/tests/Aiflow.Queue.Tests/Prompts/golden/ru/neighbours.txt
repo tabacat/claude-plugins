@@ -1,0 +1,2 @@
+near=<TMP>/near
+other=<OTHER>

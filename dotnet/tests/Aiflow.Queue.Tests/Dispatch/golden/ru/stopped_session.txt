@@ -1,0 +1,7 @@
+== pass 1
+launch s1 planner: a (aiflow:planner, opus, medium)
+== pass 2
+event resumed: a: сессия planner возобновлена автоматически (сессия stopped)
+resume s1 (opus, medium):
+The work on task a was interrupted (сессия stopped). The base branch now is master: if a different one was given before, use this one. Continue from where you stopped: check git status and git log in your working directory. Uncommitted edits are still there. Complete what you started. Do not start again. Complete the route that you selected and report aiflow report a --role planner (plan_ready, delegate, ready_for_review or done), as in the first message of this session.
+task a: planning, pr None

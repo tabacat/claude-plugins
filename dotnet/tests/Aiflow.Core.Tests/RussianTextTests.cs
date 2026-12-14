@@ -35,6 +35,8 @@ public sealed class RussianTextTests : IDisposable
             new JsonObject { ["status"] = "IN_PROGRESS" });
         Assert.Equal("прошло 1 из 2", Ci.CiText(Ci.Summary(rollup)));
         Assert.Equal("прошло 1 из 3, упало 1", Ci.CiText(new JsonObject { ["total"] = 3, ["passed"] = 1, ["failed"] = 1 }));
+        var skipped = new JsonArray(new JsonObject { ["conclusion"] = "SKIPPED" }, new JsonObject { ["conclusion"] = "SKIPPED" });
+        Assert.Equal("", Ci.CiText(Ci.Summary(skipped))); // only skipped jobs: no summary at all
     }
 
     [Fact]

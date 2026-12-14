@@ -1,0 +1,4 @@
+Round 9 of the goal goal-2 is finished. Its tasks:
+- (none)
+A task that needs a human will not get one tonight. Decide for each: cancel it (aiflow cancel <id>) and queue a replacement that avoids the cause, or go on without it.
+Now check the result on the base branch (git fetch origin; git switch --detach origin/master; build, tests, run the app) against the criteria, and continue as in your first message: the next round (aiflow enqueue --goal goal-2, then report --status round), or report done, or blocked. Rounds left: 1. This is the last round: make it the one that finishes the most important criteria, and in the report say what is still left.

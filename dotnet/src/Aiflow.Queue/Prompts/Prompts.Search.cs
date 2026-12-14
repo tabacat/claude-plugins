@@ -1,0 +1,216 @@
+using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
+using Aiflow.Core;
+
+namespace Aiflow.Queue.Prompts;
+
+/// <summary>
+/// The texts that start and wake the sessions of tasks, and what goes into them: the search rule, the task text, the
+/// dependencies of the task, the neighbour projects, the user's amendments (<c>aiflow_prompts.py</c>). Every builder
+/// gives the same text as its Python function, character for character; the method names are the Python names.
+/// </summary>
+public static partial class Prompts
+{
+    /// <summary><c>EXPLORERS</c>: who answers questions about the code.</summary>
+    public static readonly IReadOnlyList<string> Explorers = ["aiflow", "project"];
+
+    /// <summary><c>SEARCH_HEAD</c>.</summary>
+    public const string SearchHead =
+        "How to search the code. There are two cases. "
+        + "1) A file that you change, or that your decision depends on: read it yourself, one time, in full, with Read. "
+        + "2) A question about the code base (where is X declared, who calls or creates X, every usage of a symbol, "
+        + "how many places; for example \"every place that creates TaxonRefDto\"): do not answer it with grep, git grep, "
+        + "sed or cat through Bash. Their full output stays in your context and you pay for it in each later request. ";
+
+    /// <summary><c>LSP_RULE</c>.</summary>
+    public const string LspRule =
+        "For one symbol (where it is declared, its signature, who calls or implements it, every usage) use the "
+        + "LSP tool first: workspaceSymbol, goToDefinition, findReferences, documentSymbol give a few exact lines "
+        + "in one call. It is deferred: load it one time with ToolSearch, `select:LSP`. ";
+
+    /// <summary><c>TASK_INLINE_MAX</c>: characters (code points); a longer task goes as the path of its file.</summary>
+    public const int TaskInlineMax = 12000;
+
+    /// <summary><c>TASK_END</c>.</summary>
+    public const string TaskEnd = "(end of the task)";
+
+    /// <summary><c>USER_MESSAGE_RULE</c>.</summary>
+    public const string UserMessageRule =
+        "The field user_message is the user's own messages, as written, from which the coordinator made this task; "
+        + "the field text is the coordinator's wording and can omit things. The task is what the user asked in "
+        + "user_message (text adds the coordinator's clarifications): do not drop a request because text does not have it. "
+        + "Ignore only what is clearly not about this task (a question about the queue state, a greeting).";
+
+    /// <summary><c>explorer_mode</c>: <c>aiflow</c> or <c>project</c>; an unknown value is <c>aiflow</c>.</summary>
+    public static string ExplorerMode(JsonObject cfg)
+    {
+        var v = Py.Str(Py.Or(cfg["explorer"], "aiflow")).ToLowerInvariant();
+        return Explorers.Contains(v) ? v : "aiflow";
+    }
+
+    /// <summary>
+    /// <c>guard_mode</c>: the search hook mode <c>note</c>, <c>deny</c> or <c>off</c>. <c>true</c> of an old version is
+    /// the default (<c>deny</c>), <c>false</c> is off.
+    /// </summary>
+    public static string GuardMode(JsonObject cfg)
+    {
+        var node = cfg.TryGetPropertyValue("search_guard", out var value) ? value : "deny";
+        if (node is JsonValue v && v.GetValueKind() == System.Text.Json.JsonValueKind.False)
+        {
+            return "off";
+        }
+
+        var s = Py.Str(node).ToLowerInvariant();
+        return s is "off" or "false" or "none" ? "off" : s == "note" ? "note" : "deny";
+    }
+
+    /// <summary><c>guard_note</c>: the session is told in advance that a symbol search over the tree is refused.</summary>
+    public static string GuardNote(JsonObject cfg) =>
+        GuardMode(cfg) != "deny"
+            ? string.Empty
+            : " aiflow refuses a search for a symbol over a directory or the whole tree in this session (git grep, "
+              + "grep -r, rg, the Grep tool): the refusal names what still works.";
+
+    /// <summary>
+    /// <c>search_rule</c>: the code search rule of the first message of a session. With <c>explorer: project</c> the
+    /// tools of aiflow are not named: the project's CLAUDE.md and agents decide.
+    /// </summary>
+    public static string SearchRule(JsonObject cfg)
+    {
+        if (ExplorerMode(cfg) == "project")
+        {
+            return SearchHead + LspRule + "A bigger question (several symbols, how a flow goes through the "
+                + "code): the way the project CLAUDE.md says, to the subagent or the tool that "
+                + "it names (several questions in parallel)." + GuardNote(cfg);
+        }
+
+        return SearchHead + LspRule + "A bigger question (several symbols, how a flow goes through the code): the "
+            + "aiflow:explorer subagent, several in parallel." + GuardNote(cfg);
+    }
+
+    /// <summary>
+    /// <c>task_text</c>: the task right in the first message: its text, the user's messages, the design link. A task
+    /// longer than <see cref="TaskInlineMax"/> code points goes as the path of its file.
+    /// </summary>
+    public static string TaskText(Store store, JsonObject t)
+    {
+        var text = StrOr(t["text"]);
+        var parts = new List<string> { $"Task text:\n{text.Trim()}" };
+        var said = ServiceBlocks().Replace(StrOr(t["user_message"]), string.Empty).Trim();
+        if (said.Length > 0 && !text.Contains(said, StringComparison.Ordinal))
+        {
+            parts.Add($"user_message (the user's own messages, as written):\n{said}");
+        }
+
+        if (Py.Truthy(t["ui"]))
+        {
+            parts.Add($"ui (link to the design artifact for the interface): {Py.Str(t["ui"])}");
+        }
+
+        var body = string.Join("\n\n", parts);
+        if (CodePoints(body) > TaskInlineMax)
+        {
+            return $"Task file: {store.TaskPath(Py.Str(t["id"]))}. The task is too long for this message: read its fields "
+                + "text, user_message and ui.\n";
+        }
+
+        return $"{body}\n{TaskEnd}\n";
+    }
+
+    /// <summary><c>test_command</c>: the test command of the project, its whitespace collapsed; empty when not set.</summary>
+    public static string TestCommand(JsonObject cfg) => string.Join(' ', SplitWords(StrOr(cfg["test_command"])));
+
+    /// <summary><c>test_rule</c>: tests run only with <c>test_command</c>; empty without the setting.</summary>
+    public static string TestRule(JsonObject cfg)
+    {
+        var cmd = TestCommand(cfg);
+        if (cmd.Length == 0)
+        {
+            return string.Empty;
+        }
+
+        var where = cmd.Contains("{args}", StringComparison.Ordinal)
+            ? "In place of {args} put what you would give the test runner (a test project, a filter)"
+            : "Add what you would give the test runner (a test project, a filter) at its end";
+        return $"Tests of this project run only with this command (test_command in .aiflow/config.json): `{cmd}`. "
+            + $"{where}; with nothing it runs all the tests. Never run a test runner directly (dotnet test, pytest, "
+            + "npm test, vitest, go test and the like), also not for one test: aiflow refuses it. The build, the "
+            + "linter and the type check run as usual.";
+    }
+
+    /// <summary>
+    /// <c>protected_note</c>: the protected paths of the project and those this task may change, from the project
+    /// setting (not the default list of the worker's rules).
+    /// </summary>
+    public static string ProtectedNote(JsonObject t, JsonObject cfg)
+    {
+        var prot = Items(cfg["protected_paths"]).Select(Py.Str).ToList();
+        var allowed = Items(t["allowed_protected_paths"]).Select(Py.Str).ToList();
+        if (prot.Count == 0)
+        {
+            return "The project has no protected paths (protected_paths is empty): change any file the plan needs, "
+                + "also .github/, configs, lock files and migrations, without asking.\n";
+        }
+
+        var note = "Protected paths of the project (protected_paths): " + string.Join(", ", prot) + ".";
+        if (allowed.Count > 0)
+        {
+            note += " This task may change: " + string.Join(", ", allowed) + ".";
+        }
+
+        return note + " Other files are not protected.\n";
+    }
+
+    /// <summary>
+    /// <c>with_search_rule</c>: puts the search rule (and the test rule) right after the task, before the paths and
+    /// the reports: at the end of a long message it was not noticed.
+    /// </summary>
+    public static string WithSearchRule(string prompt, JsonObject cfg)
+    {
+        var rule = string.Join("\n", new[] { SearchRule(cfg), TestRule(cfg) }.Where(x => x.Length > 0));
+        if (rule.Length == 0)
+        {
+            return prompt;
+        }
+
+        var at = prompt.IndexOf(TaskEnd, StringComparison.Ordinal);
+        if (at == -1)
+        {
+            at = prompt.IndexOf("Task file", StringComparison.Ordinal);
+        }
+
+        var end = at != -1 ? prompt.IndexOf('\n', at) : -1;
+        if (end == -1)
+        {
+            return rule + "\n" + prompt;
+        }
+
+        return prompt[..(end + 1)] + rule + "\n" + prompt[(end + 1)..];
+    }
+
+    /// <summary><c>user_message_note</c>: <see cref="UserMessageRule"/> for a task with <c>user_message</c>.</summary>
+    public static string UserMessageNote(JsonObject t) => Py.Truthy(t["user_message"]) ? UserMessageRule + "\n" : string.Empty;
+
+    // str(x or "")
+    private static string StrOr(JsonNode? node) => Py.Truthy(node) ? Py.Str(node) : string.Empty;
+
+    // t.get(key, default): a missing key is the default, a present null is "None"
+    private static string Get(JsonObject t, string key, string fallback = "") =>
+        t.TryGetPropertyValue(key, out var value) ? Py.Str(value) : fallback;
+
+    // the items of a list setting; a value that is not a list is no items
+    private static IEnumerable<JsonNode?> Items(JsonNode? node) => Py.Or(node, null) as JsonArray ?? [];
+
+    // str.split() without arguments
+    private static string[] SplitWords(string s) => s.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+
+    // len() of a Python str: code points, not UTF-16 units
+    private static int CodePoints(string s) => s.EnumerateRunes().Count();
+
+    // s[:n] of a Python str
+    private static string HeadCodePoints(string s, int n) => string.Concat(s.EnumerateRunes().Take(n).Select(r => r.ToString()));
+
+    // Claude Code service blocks are not the user's words (tasks before 0.2.165)
+    [GeneratedRegex(@"<(task-notification|system-reminder)>.*?</\1>\s*", RegexOptions.Singleline | RegexOptions.CultureInvariant)]
+    private static partial Regex ServiceBlocks();
+}

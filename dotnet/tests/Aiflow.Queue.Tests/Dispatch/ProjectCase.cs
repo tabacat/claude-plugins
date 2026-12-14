@@ -1,0 +1,159 @@
+using System.Text.Json.Nodes;
+using Aiflow.Queue.Dispatch;
+
+namespace Aiflow.Queue.Tests.Dispatch;
+
+/// <summary>
+/// <c>ProjectCase</c> of <c>tests/helpers.py</c> for the Dispatcher: a temporary project, <see cref="FakeClaude"/> and
+/// <see cref="FakeGh"/> in place of claude and gh, and the background processes recorded in lists. Each
+/// <see cref="Tick"/> is a new Dispatcher, as a pass of the service.
+/// </summary>
+public abstract class ProjectCase : PromptTests
+{
+    private static readonly HashSet<string> Normalized = ["depends_on", "kind", "complexity"];
+
+    protected FakeClaude Claude { get; } = new();
+
+    protected FakeGh Gh { get; } = new();
+
+    /// <summary>The terminal tabs opened for task sessions: (task, sid).</summary>
+    protected List<(string Task, string Sid)> Tabs { get; } = [];
+
+    /// <summary>The <c>aiflow setup-worktree</c> runs: task ids.</summary>
+    protected List<string> Setups { get; } = [];
+
+    protected DispatchSpawners Spawners => new()
+    {
+        OpenTab = (_, t, sid) => Tabs.Add((Py.Str(t["id"]), sid)),
+        SpawnSetup = (_, t, _) =>
+        {
+            Setups.Add(Py.Str(t["id"]));
+            return Environment.ProcessId;
+        },
+        SpawnReview = (_, _, _) => Environment.ProcessId,
+        SpawnPlanCheck = (_, _, _) => Environment.ProcessId,
+        SpawnDrop = (_, _, _) => Environment.ProcessId,
+        SpawnAfterMerge = (_, _) => Environment.ProcessId,
+    };
+
+    /// <summary><c>ago</c>: the time <paramref name="minutes"/> minutes ago.</summary>
+    protected static string Ago(double minutes) => Time.Iso(DateTimeOffset.UtcNow - TimeSpan.FromMinutes(minutes));
+
+    /// <summary>
+    /// <c>add</c>: <c>depends_on</c>, <c>kind</c> and <c>complexity</c> go through the normalization of the task, the
+    /// other fields are set as they are.
+    /// </summary>
+    protected new JsonObject Add(string tid, JsonObject? fields = null)
+    {
+        var raw = new JsonObject { ["id"] = tid, ["text"] = $"сделать {tid}" };
+        foreach (var (key, value) in fields ?? [])
+        {
+            if (Normalized.Contains(key))
+            {
+                raw[key] = value?.DeepClone();
+            }
+        }
+
+        var t = TaskIntake.NormalizeTask(raw);
+        foreach (var (key, value) in fields ?? [])
+        {
+            if (!Normalized.Contains(key))
+            {
+                t[key] = value?.DeepClone();
+            }
+        }
+
+        Store.SaveTask(t);
+        return t;
+    }
+
+    /// <summary><c>set_config</c>: changes the given settings and keeps the others.</summary>
+    protected void SetConfig(JsonObject values)
+    {
+        var path = Path.Combine(Project.Root, ".aiflow", "config.json");
+        var cfg = PyJson.Read(path) as JsonObject ?? [];
+        foreach (var (key, value) in values)
+        {
+            cfg[key] = value?.DeepClone();
+        }
+
+        PyJson.Write(path, cfg);
+    }
+
+    protected virtual Dispatcher NewDispatcher() => new(Store, Claude, Gh, Spawners);
+
+    protected List<JsonObject> Tick() => NewDispatcher().Tick();
+
+    protected void Report(string tid, string role, string status, long? pr = null, string summary = "",
+        string details = "", string? complexity = null) =>
+        Reports.WriteReport(Project.Root, tid, role, status, pr, summary, details, complexity);
+
+    protected JsonObject Task(string tid) => Store.Task(tid) ?? throw new InvalidOperationException(tid);
+
+    protected string State(string tid) => Py.Str(Task(tid)["state"]);
+
+    protected void Patch(string tid, JsonObject fields)
+    {
+        var t = Task(tid);
+        foreach (var (key, value) in fields)
+        {
+            t[key] = value?.DeepClone();
+        }
+
+        Store.SaveTask(t);
+    }
+
+    protected string Sid(string tid, string role) => Py.Str(((JsonArray)Task(tid)["sessions"]![role]!)[^1]!["id"]);
+
+    /// <summary>
+    /// <c>age</c>: the task (and the last session of the role) gets older: the "ended the turn" and "just woken" counts.
+    /// </summary>
+    protected void Age(string tid, double minutes, string? role = null)
+    {
+        var t = Task(tid);
+        t["state_at"] = Ago(minutes);
+        foreach (var (_, list) in t["sessions"] as JsonObject ?? [])
+        {
+            foreach (var e in list as JsonArray ?? [])
+            {
+                if (e is JsonObject entry && Py.Truthy(entry["resumed_at"]))
+                {
+                    entry["resumed_at"] = Ago(minutes);
+                }
+            }
+        }
+
+        Store.SaveTask(t);
+        if (role is not null)
+        {
+            Claude.Sessions[Sid(tid, role)]["updatedAt"] = Ago(minutes);
+        }
+    }
+
+    protected static List<string> Kinds(IEnumerable<JsonObject> events) => [.. events.Select(e => Py.Str(e["kind"]))];
+
+    protected string LastResumed => Py.Str(Claude.Resumed[^1]["prompt"]);
+
+    protected JsonObject LastLaunched => Claude.Launched[^1];
+
+    /// <summary><c>to_plan_review</c>: a task whose plan waits for approval.</summary>
+    protected void ToPlanReview(string tid, int pr)
+    {
+        Add(tid);
+        Tick();
+        Gh.AddPr(pr, tid);
+        Report(tid, "planner", "plan_ready", pr, complexity: "complex");
+        Claude.FinishTurn(Sid(tid, "planner"));
+        Tick();
+    }
+
+    /// <summary>A worker at work on a task without a plan: the planner delegated it.</summary>
+    protected void ToDelegated(string tid)
+    {
+        Add(tid);
+        Tick();
+        Report(tid, "planner", "delegate", summary: "поручаю");
+        Tick();
+        Assert.Equal("in_progress", State(tid));
+    }
+}

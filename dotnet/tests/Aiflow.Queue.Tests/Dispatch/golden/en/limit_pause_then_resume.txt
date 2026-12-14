@@ -1,0 +1,11 @@
+== pass 1
+launch s1 planner: a (aiflow:planner, opus, medium)
+== pass 2
+event paused: usage limit: queue paused for 30 min, then the stopped sessions continue
+== pass 3
+== pass 4
+event unpaused: the limit pause is over, the queue continues
+event resumed: a: the planner session resumed (the usage limit was reset)
+resume s1 (opus, medium):
+The work on task a was interrupted (the usage limit was reset). The base branch now is master: if a different one was given before, use this one. Continue from where you stopped: check git status and git log in your working directory. Uncommitted edits are still there. Complete what you started. Do not start again. Complete the route that you selected and report aiflow report a --role planner (plan_ready, delegate, ready_for_review or done), as in the first message of this session.
+task a: planning, pr None

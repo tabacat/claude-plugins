@@ -22,11 +22,11 @@ holds what the test projects share: `FakeClaude`, `FakeGh`, `RecordingRunner`, `
 | --- | --- | --- |
 | `src/Aiflow.Core` | `Lang` (interface language, `L(ru, en)`), `LDict`, `AiflowPaths` (aiflow home, plugin paths), `BuildInfo` (`BUILD`); `Time`, `PyJson` (JSON byte for byte as Python writes it), `ProcessInfo`, `ProcessRunner`, `Globs`, `AiflowError`; `TaskStates`, `Settings`, `Models`, `TaskKeys`, `TaskIntake`; `Store`, `FileLock`, `Reports`; `Events` (event routing and the seen file), `ServeFile` (`serve.json` of a task), `PyPath` (Python `Path.resolve` and `is_relative_to`), `Ci` (CI summaries), `Amendments`, `PlanApproval` with `IPlanGh`, `ProtectedPaths`, `HumanCodes`, `Comments` (markers, bot logins, the limit regex), `AfterMerge`, `VersionInfo` (plugin version and marketplace source); `BuildInfo.Version`, `ProcessRunner.Need`/`RepoRoot`, `Models.UnknownModelNote`, `Py.CloseMatches`; `RunProcess` (the injectable process run), `GhAccount` (the `gh` account of a project and its token), `GhRetry` (retries of `gh` after network failures), `Opencode` (which opencode, its major version, its own server), `Labels` (queue labels) | `aiflow_core.py`, `aiflow_task.py`, `aiflow_store.py`, `aiflow_events.py` |
 | `src/Aiflow.Tools` | `IClaude`/`Claude` (Claude Code background sessions), `ClaudeEnv`, `AttachProbe`, `PluginUpdate`; `IGh`/`GH` (`gh` calls, PR GraphQL batches, CI runs, labels), `PrGraphql`, `FailedTests` (the failed tests of a CI log); `Prices` (model prices and the cost of usage), `Usage` (token usage of tasks, the reviewer and the coordinator), `Transcripts` (Claude transcripts: usage, the conversation, background commands), `ApiErrors` (the usage limit and API errors at the end of a session), `OpencodeMessages` (the reviewer's conversation from opencode's database) | `aiflow_tools.py`, `aiflow_usage.py` |
-| `src/Aiflow.Queue` | empty; later session prompts, the Dispatcher, the review round | `aiflow_prompts.py`, `aiflow_dispatcher.py`, `review.py` |
+| `src/Aiflow.Queue` | `Prompts` (the texts of every session: planner, worker, review, CI fix, resume, amendments, goals, the search rule, dependencies between tasks and projects, `set_after`); `MergeWorkflows` (the workflows of a merge commit); `Review`: `ReviewContext` (the state of a review run and `phase.json`), `ReviewRunner` (`gh` and opencode of the reviewer), `ReviewerProcess` (the event stream of `opencode run`), `Reviewer` (the opencode reviewer: config, prompt, usage records, repair and resumed sessions), `ReviewTexts` (markers, human comments, amendments in the brief), `PlanReview` (`aiflow review-plan`), `CiChecks` (the checks of CI, the wait, `CiWatch`, infrastructure failures, logs), `MergeHelpers` (merge, `patch_id`, `diff_lines`, the final verdict, the streak of equal outcomes), `Threads` (the bot's reviews, the code threads and their verdicts), `ReviewPublish` (findings, the review body and its comments), `ReviewRound` (`aiflow review`: one round with CI, the reviewer, the verdict and the merge); `Dispatcher` (the queue pass, sessions, reports, the planner and implementation stages, the scheduler; the rest are stubs of later tasks, see `PORTED.md`), `DispatchSpawners`, `MissingTool`, `ServeView` (the dev servers of a task, read-only) | `aiflow_prompts.py`, `aiflow_dispatcher.py` (part), `aiflow_serve.py` (`alive`, `view`), `review.py` |
 | `src/Aiflow.View` | the statistics (`Stats`, `Daily`) and the formatters (`Formats`); later the panel state and `aiflow status` | `aiflow_view.py` |
 | `src/Aiflow.Web` | the hub: panel, `/api/*`, `/node/v1/*`, sign-in, audit, database; entry `HubHost.Run(args)` | `aiflow_ui.py` (HTTP part), the action registry of `aiflow_actions.py` |
 | `src/Aiflow.Service` | empty; later the local service, dev servers, node client, PWA, tray, MCP | `aiflow_service.py`, `aiflow_actions.py` (handlers), `aiflow_serve.py`, `aiflow_pwa.py`, `aiflow_tray.py`, `aiflow_mcp.py`, `aiflow_agentation.py`, `aiflow_node.py` |
-| `src/Aiflow` | the executable `aiflow`: `--version`, `up --hub`; other commands answer "not ported" (exit 1) | `aiflow.py`, `search_guard.py`, `write_fence.py`, `prompt_hook.py`, `inbox_hook.py` |
+| `src/Aiflow` | the executable `aiflow`: `--version`, `up --hub`, `review-plan --pr N`, `review --pr N`; other commands answer "not ported" (exit 1) | `aiflow.py`, `search_guard.py`, `write_fence.py`, `prompt_hook.py`, `inbox_hook.py` |
 
 `aiflow --version` prints `aiflow <BUILD>`: the version from `.claude-plugin/plugin.json` of the plugin root, else the
 install folder name in the Claude Code plugin cache, else `dev`. The plugin root is `AIFLOW_PLUGIN_ROOT`, else the
@@ -35,13 +35,13 @@ nearest folder above the executable with `.claude-plugin/plugin.json`.
 ### Binaries and start time
 
 `dotnet publish src/Aiflow -c Release -r <rid>` builds a self-contained single-file ReadyToRun `aiflow` for `win-x64`,
-`linux-x64`, `linux-arm64` and `osx-arm64` (the settings apply only with a runtime identifier; the Docker image
-publishes without one and runs on the runtime of its base image). The CI job `publish` builds the four on native
+`linux-x64` and `linux-arm64`; macOS is not built (the settings apply only with a runtime identifier; the Docker image
+publishes without one and runs on the runtime of its base image). The CI job `publish` builds the three on native
 runners, runs each with `--version`, measures the start time and packs each binary alone at the root of its archive
 (`aiflow-win-x64.zip`, `aiflow-<rid>.tar.gz` for the others, with the exec bit), uploaded as the workflow artifact
 `aiflow-<rid>`.
 
-On a push to `master` the job `release` publishes the four archives and `SHA256SUMS` (`sha256sum` format) as the
+On a push to `master` the job `release` publishes the three archives and `SHA256SUMS` (`sha256sum` format) as the
 GitHub prerelease `build-<first 12 hex of the commit>`, never marked latest; the tag is the folder name Claude Code
 gives the plugin install, which is all the wrappers know. `build-*` releases older than 30 days are deleted with
 their tags, except the newest one.
@@ -67,7 +67,6 @@ Start time of `aiflow --version` (median of 20 runs after 2 warm-up runs):
 | Windows x64 (CI `windows-latest`) | 85 ms | 164 ms (Python 3.12) |
 | Linux x64 (CI `ubuntu-latest`) | 37 ms | 125 ms (Python 3.12) |
 | Linux arm64 (CI `ubuntu-24.04-arm`) | 32 ms | 109 ms (Python 3.12) |
-| macOS arm64 (CI `macos-latest`) | 163 ms | 167 ms (Python 3.12) |
 
 The CI numbers come from the job `publish` (its step summary has them for every run); shared runners vary from run
 to run.

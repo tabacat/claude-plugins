@@ -49,8 +49,8 @@ jobs:
           AIFLOW_REQUIRE_PYTHON: 1
         run: dotnet test --no-build --configuration Release --verbosity normal
 
-  # The executable `aiflow` for the four platforms: self-contained single-file ReadyToRun (settings in
-  # src/Aiflow/Aiflow.csproj), built on a native runner (the osx-arm64 apphost must be signed on macOS), run once,
+  # The executable `aiflow` for Windows and Linux: self-contained single-file ReadyToRun (settings in
+  # src/Aiflow/Aiflow.csproj), built on a native runner, run once,
   # packed into its release archive here (workflow artifacts drop the exec bit) and uploaded as a workflow artifact.
   # The job `release` publishes the archives on a push to master. The step summary has the start time of .NET and Python.
   publish:
@@ -70,10 +70,6 @@ jobs:
             os: ubuntu-24.04-arm
             exe: aiflow
             archive: aiflow-linux-arm64.tar.gz
-          - rid: osx-arm64
-            os: macos-latest
-            exe: aiflow
-            archive: aiflow-osx-arm64.tar.gz
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     env:
@@ -148,7 +144,7 @@ jobs:
           if-no-files-found: error
 
   # A push to master: the GitHub release build-<first 12 hex of the commit> (the folder name Claude Code gives the
-  # plugin install, which is all the wrappers know) with the four archives and SHA256SUMS. A prerelease, never
+  # plugin install, which is all the wrappers know) with the three archives and SHA256SUMS. A prerelease, never
   # "latest". Builds older than 30 days are deleted with their tags, except the newest one.
   release:
     if: github.event_name == 'push' && github.ref == 'refs/heads/master'

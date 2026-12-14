@@ -1,0 +1,571 @@
+using System.Globalization;
+using System.Text.Json.Nodes;
+using Aiflow.Tools;
+
+namespace Aiflow.Queue.Tests.Dispatch;
+
+/// <summary><c>Pauses</c> of <c>test_dispatcher.py</c>: the reasons to pause the queue.</summary>
+public sealed class PausesTests : ProjectCase
+{
+    private List<string> PauseNames() => [.. ((JsonObject)Store.Queue()["pauses"]!).Select(p => p.Key).Order(StringComparer.Ordinal)];
+
+    [Fact]
+    public void ReasonsDoNotOverwriteEachOther()
+    {
+        Store.Command(new JsonObject { ["cmd"] = "pause" });
+        Tick();
+        Add("a");
+        Tick();
+        Assert.Equal("new", State("a"));
+        var q = Store.Queue();
+        q["pauses"]!["rate_limit"] = new JsonObject { ["at"] = Ago(40), ["until"] = Ago(10), ["note"] = "" };
+        Store.SaveQueue(q);
+        var events = Tick();
+        Assert.Equal(["manual"], PauseNames()); // the limit is over, the manual pause stays
+        Assert.DoesNotContain("unpaused", Kinds(events));
+        Assert.Equal("new", State("a"));
+    }
+
+    [Fact]
+    public void QueueFileOfTheOldVersion()
+    {
+        PyJson.Write(Path.Combine(Project.Root, ".aiflow", "queue.json"), new JsonObject
+        {
+            ["paused"] = new JsonObject { ["reason"] = "manual", ["at"] = Ago(5), ["until"] = null },
+            ["review_lock"] = "x",
+        });
+        var q = Store.Queue();
+        Assert.Equal(["manual"], ((JsonObject)q["pauses"]!).Select(p => p.Key));
+        Assert.Equal(["x"], ((JsonArray)q["review_locks"]!).Select(x => Py.Str(x)));
+        Assert.Equal("manual", Py.Str(q["paused"]!["reason"]));
+    }
+
+    [Fact]
+    public void PrimaryPauseForThePanel()
+    {
+        var q = Store.SyncQueue(new JsonObject
+        {
+            ["pauses"] = new JsonObject
+            {
+                ["rate_limit"] = new JsonObject { ["at"] = Ago(9), ["until"] = Ago(-20) },
+                ["manual"] = new JsonObject { ["at"] = Ago(1), ["until"] = null },
+            },
+            ["review_locks"] = new JsonArray("a", "b"),
+        });
+        Assert.Equal("manual", Py.Str(q["paused"]!["reason"]));
+        Assert.Equal(["manual", "rate_limit"], ((JsonArray)q["paused"]!["reasons"]!).Select(x => Py.Str(x)));
+        Assert.Equal("a", Py.Str(q["review_lock"]));
+        Assert.Null(Store.SyncQueue(new JsonObject { ["pauses"] = new JsonObject() })["paused"]);
+    }
+}
+
+/// <summary><c>RateLimit</c> of <c>test_dispatcher.py</c>: the usage limit told by the session log.</summary>
+public sealed class RateLimitTests : ProjectCase
+{
+    private string Start()
+    {
+        Add("a");
+        Tick();
+        return Sid("a", "planner");
+    }
+
+    private void Says(string sid, string text)
+    {
+        var row = new JsonObject
+        {
+            ["type"] = "assistant",
+            ["message"] = new JsonObject
+            {
+                ["content"] = new JsonArray(new JsonObject { ["type"] = "text", ["text"] = text }),
+            },
+        };
+        Env.Transcript($"{Py.Str(Claude.Sessions[sid]["sessionId"])}.jsonl", row.ToJsonString() + "\n", "p");
+        Transcripts.ForgetCaches();
+    }
+
+    private JsonObject Pauses() => (JsonObject)Store.Queue()["pauses"]!;
+
+    [Fact]
+    public void StoppedSessionWithLimitTextPausesTheQueue()
+    {
+        var sid = Start();
+        Claude.LogText = "You've hit your usage limit. Resets at 5pm.";
+        Claude.FinishTurn(sid, "stopped");
+        Tick();
+        Assert.True(Pauses().ContainsKey("rate_limit"));
+        Assert.Equal("planning", State("a"));
+    }
+
+    [Fact]
+    public void BlockedSessionStillTellsTheUser()
+    {
+        var sid = Start();
+        Claude.LogText = "the rate limit middleware returns 429";
+        Claude.Sessions[sid]["state"] = "blocked";
+        Claude.Sessions[sid]["waitingFor"] = "разрешение на команду";
+        Assert.Contains("needs_input", Kinds(Tick()));
+    }
+
+    [Fact]
+    public void BlockedSessionWithAQuestionWaitsForTheUser()
+    {
+        // the tick half of test_session_that_only_ended_its_turn_is_not_shown_as_waiting; the panel row → dotnet-view-state
+        var sid = Start();
+        Claude.Sessions[sid]["state"] = "blocked";
+        Claude.LogText = "Which of the two layouts do you want?";
+        Says(sid, "Which of the two layouts do you want?");
+        Assert.Contains("needs_input", Kinds(Tick()));
+        Assert.Equal("Which of the two layouts do you want?", Py.Str(Task("a")["waits"]!["text"]));
+    }
+
+    [Fact]
+    public void AnsweredQuestionIsForgottenWhenTheSessionGoesOn()
+    {
+        // the tick half of test_answered_question_is_not_shown_again_when_the_session_ends_its_next_turn
+        var sid = Start();
+        Claude.Sessions[sid]["state"] = "blocked";
+        Says(sid, "Which layout?");
+        Tick();
+        Assert.Equal("Which layout?", Py.Str(Task("a")["waits"]!["text"]));
+        Claude.Sessions[sid]["state"] = "working"; // the user answered, the session went on
+        Tick();
+        Assert.False(Task("a").ContainsKey("waits"));
+    }
+
+    [Fact]
+    public void WordsFarAboveTheEndOfTheLogAreIgnored()
+    {
+        var sid = Start();
+        Claude.LogText = "реализуем rate limit для API\n" + new string('x', 5000);
+        Claude.FinishTurn(sid, "stopped");
+        Tick();
+        Assert.Empty(Pauses());
+        Assert.Single(Claude.Resumed); // the usual auto-resume
+    }
+
+    [Fact]
+    public void SameSessionCannotPauseForever()
+    {
+        // the "limit" is told by words in the output, and these are words of the task itself: after the pauses the
+        // session is woken, stops again with the same words, and after LimitHitsMax times it is no longer a limit
+        var sid = Start();
+        Claude.LogText = "rate limit";
+        for (var n = 0; n < Comments.LimitHitsMax; n++)
+        {
+            Claude.FinishTurn(sid, "stopped");
+            Tick();
+            var q = Store.Queue();
+            Assert.True(((JsonObject)q["pauses"]!).ContainsKey("rate_limit"));
+            q["pauses"] = new JsonObject();
+            Store.SaveQueue(q);
+            Tick();
+            Assert.Equal(n + 1, Claude.Resumed.Count); // the pause is gone: the session was woken
+        }
+
+        Claude.FinishTurn(sid, "stopped");
+        var t = Task("a");
+        ((JsonArray)t["sessions"]!["planner"]!)[^1]!["resumed_at"] = Ago(5); // time passed after the last wake
+        Store.SaveTask(t);
+        Tick();
+        Assert.Empty(Pauses());
+        Assert.Equal(Comments.LimitHitsMax + 1, Claude.Resumed.Count); // the usual auto-resume
+    }
+}
+
+/// <summary>
+/// <c>UsageLimitInTheJournal</c> of <c>test_dispatcher.py</c>: the five-hour limit, as Claude Code writes it in the
+/// session journal (an API error record with <c>rate_limit</c> and status 429).
+/// </summary>
+public sealed class UsageLimitInTheJournalTests : ProjectCase
+{
+    private void Journal(string sessionId, IEnumerable<JsonObject> lines)
+    {
+        var dir = Path.Combine(Env.ClaudeDir, "projects", "p");
+        Directory.CreateDirectory(dir);
+        File.WriteAllText(Path.Combine(dir, $"{sessionId}.jsonl"), string.Concat(lines.Select(x => x.ToJsonString() + "\n")));
+        Transcripts.ForgetCaches();
+    }
+
+    private static JsonObject LimitLine(string at, string text) => new()
+    {
+        ["type"] = "assistant",
+        ["timestamp"] = at,
+        ["isApiErrorMessage"] = true,
+        ["error"] = "rate_limit",
+        ["apiErrorStatus"] = 429,
+        ["message"] = new JsonObject
+        {
+            ["model"] = "<synthetic>",
+            ["role"] = "assistant",
+            ["content"] = new JsonArray(new JsonObject { ["type"] = "text", ["text"] = text }),
+        },
+    };
+
+    private static JsonObject UserLine(string at) => new()
+    {
+        ["type"] = "user",
+        ["timestamp"] = at,
+        ["message"] = new JsonObject { ["role"] = "user", ["content"] = "go" },
+    };
+
+    private string Start(string tid = "a")
+    {
+        Add(tid);
+        Tick();
+        return Sid(tid, "planner");
+    }
+
+    private void StopOnLimit(string sid, double resetInMinutes = 120, string state = "done", double saidMinutesAgo = 1)
+    {
+        var at = DateTimeOffset.UtcNow - TimeSpan.FromMinutes(saidMinutesAgo);
+        var reset = TimeZoneInfo.ConvertTime(at + TimeSpan.FromMinutes(resetInMinutes), TimeZoneInfo.Local);
+        var hour = reset.ToString("h:mmtt", CultureInfo.InvariantCulture).ToLowerInvariant();
+        Journal(Py.Str(Claude.Sessions[sid]["sessionId"]),
+        [
+            UserLine(Time.Iso(at - TimeSpan.FromMinutes(5))),
+            LimitLine(Time.Iso(at), $"You've hit your session limit · resets {hour}"),
+        ]);
+        Claude.FinishTurn(sid, state, minutesAgo: 5);
+    }
+
+    private JsonObject Pauses() => (JsonObject)Store.Queue()["pauses"]!;
+
+    [Fact]
+    public void QueueWaitsUntilTheResetAndThenEveryStoppedSessionContinues()
+    {
+        var (a, b) = (Start("a"), Start("b"));
+        StopOnLimit(a, state: "done"); // ended its turn with the error
+        StopOnLimit(b, state: "failed"); // or crashed
+        var events = Tick();
+        var q = Store.Queue();
+        Assert.True(((JsonObject)q["pauses"]!).ContainsKey("rate_limit"));
+        var until = Time.ParseIso(Py.Str(q["pauses"]!["rate_limit"]!["until"]))!.Value;
+        Assert.True(until > DateTimeOffset.UtcNow + TimeSpan.FromMinutes(110)); // until the reset, not for 30 minutes
+        Assert.Contains("очередь на паузе до", string.Join(" ", events.Select(e => Py.Str(e["text"]))));
+        Assert.DoesNotContain("nudged", Kinds(events)); // not a turn without a report
+        Assert.DoesNotContain("needs_human", Kinds(events));
+        Assert.Empty(Claude.Resumed);
+        foreach (var tid in new[] { "a", "b" })
+        {
+            Assert.Equal("planning", State(tid));
+            Assert.True(Task(tid).ContainsKey("limit_stopped"));
+        }
+
+        Tick(); // nothing is woken during the pause
+        Assert.Empty(Claude.Resumed);
+        q["pauses"]!["rate_limit"]!["until"] = Ago(1); // the reset time passed
+        Store.SaveQueue(q);
+        events = Tick();
+        Assert.False(Pauses().ContainsKey("rate_limit"));
+        Assert.Equal(2, Claude.Resumed.Count);
+        Assert.All(Claude.Resumed, r => Assert.Contains("лимит использования восстановился", Py.Str(r["prompt"])));
+        foreach (var tid in new[] { "a", "b" })
+        {
+            Assert.False(Task(tid).ContainsKey("limit_stopped"));
+        }
+
+        Assert.Contains("unpaused", Kinds(events));
+    }
+
+    [Fact]
+    public void ManualResumeAlsoWakesTheStoppedSessions()
+    {
+        StopOnLimit(Start());
+        Tick();
+        Store.Command(new JsonObject { ["cmd"] = "resume" });
+        Tick();
+        Assert.Single(Claude.Resumed);
+    }
+
+    [Fact]
+    public void BlockedSessionOnTheLimitIsNotAQuestion()
+    {
+        StopOnLimit(Start(), state: "blocked");
+        var events = Tick();
+        Assert.DoesNotContain("needs_input", Kinds(events));
+        Assert.True(Pauses().ContainsKey("rate_limit"));
+    }
+
+    [Fact]
+    public void LostConnectionToTheApiIsRetriedNotAsked()
+    {
+        var a = Start();
+
+        void Stop(double minutesAgo)
+        {
+            var at = Time.Iso(DateTimeOffset.UtcNow - TimeSpan.FromMinutes(minutesAgo));
+            var error = new JsonObject
+            {
+                ["type"] = "assistant",
+                ["timestamp"] = at,
+                ["isApiErrorMessage"] = true,
+                ["error"] = "server_error",
+                ["message"] = new JsonObject
+                {
+                    ["model"] = "<synthetic>",
+                    ["role"] = "assistant",
+                    ["content"] = new JsonArray(new JsonObject
+                    {
+                        ["type"] = "text",
+                        ["text"] = "API Error: No response from API (waited 3m, then 10m on the retry).",
+                    }),
+                },
+            };
+            Journal(Py.Str(Claude.Sessions[a]["sessionId"]), [UserLine(at), error]);
+            Claude.FinishTurn(a, "blocked", minutesAgo: minutesAgo);
+        }
+
+        Stop(0.5);
+        var events = Tick();
+        Assert.DoesNotContain("needs_input", Kinds(events));
+        Assert.Empty(Claude.Resumed); // the connection may not be back yet: wait a couple of minutes
+        Stop(Aiflow.Queue.Dispatch.Dispatcher.ApiRetryWait + 1);
+        Tick();
+        Assert.Single(Claude.Resumed);
+        Tick(); // the same error in the journal: not woken twice
+        Assert.Single(Claude.Resumed);
+        Assert.NotEqual("needs_human", State("a"));
+    }
+
+    [Fact]
+    public void LimitThatAlreadyResetResumesAtOnce()
+    {
+        var a = Start();
+        StopOnLimit(a, resetInMinutes: 60, saidMinutesAgo: 120); // the service was off: the reset passed already
+        Claude.Sessions[a]["updatedAt"] = Ago(5);
+        Tick();
+        Tick();
+        Assert.False(Pauses().ContainsKey("rate_limit"));
+        Assert.Single(Claude.Resumed);
+    }
+
+    [Fact]
+    public void LaterResetExtendsThePause()
+    {
+        var (a, b) = (Start("a"), Start("b"));
+        StopOnLimit(a, resetInMinutes: 60);
+        Tick();
+        var first = Time.ParseIso(Py.Str(Pauses()["rate_limit"]!["until"]))!.Value;
+        StopOnLimit(b, resetInMinutes: 180);
+        Tick();
+        Assert.True(Time.ParseIso(Py.Str(Pauses()["rate_limit"]!["until"]))!.Value > first + TimeSpan.FromMinutes(100));
+    }
+}
+
+/// <summary><c>Dependencies</c> of <c>test_dispatcher.py</c>.</summary>
+public sealed class DependenciesTests : ProjectCase
+{
+    [Fact]
+    public void DependentWaitsForMerge()
+    {
+        Add("a");
+        Add("b", new JsonObject { ["depends_on"] = new JsonArray("a") });
+        Tick();
+        Assert.Equal("new", State("b"));
+        Patch("a", new JsonObject { ["state"] = "merged", ["cleaned"] = true });
+        Tick();
+        Assert.Equal("planning", State("b"));
+    }
+
+    [Fact]
+    public void CancelledDependencyIsReported()
+    {
+        Add("a");
+        Add("b", new JsonObject { ["depends_on"] = new JsonArray("a") });
+        Patch("a", new JsonObject { ["state"] = "cancelled", ["cleaned"] = true });
+        var events = Tick();
+        Assert.Equal("needs_human", State("b"));
+        Assert.Contains("needs_human", Kinds(events));
+        Assert.Contains("a", Py.Str(Task("b")["human_reason"]));
+    }
+}
+
+/// <summary><c>PauseTheButtonCannotLift</c> of <c>test_dispatcher.py</c>: "Resume queue" does not lift a kept pause.</summary>
+public sealed class PauseTheButtonCannotLiftTests : ProjectCase
+{
+    [Fact]
+    public void ResumeSaysWhyTheQueueStillStands()
+    {
+        // check_base is not ported yet (dotnet-dispatch-flow): the pause it would put is written into queue.json
+        var q = Store.Queue();
+        q["pauses"] = new JsonObject { ["base_missing"] = new JsonObject { ["at"] = Ago(1), ["until"] = null, ["note"] = "" } };
+        Store.SaveQueue(q);
+        Store.Command(new JsonObject { ["cmd"] = "resume" });
+        var events = Tick();
+        var kept = Assert.Single(events, e => Py.Str(e["kind"]) == "pause_kept");
+        Assert.Contains("эту паузу не снимает", Py.Str(kept["text"]));
+        Assert.Contains("нет базовой ветки", Py.Str(kept["text"]));
+        Assert.DoesNotContain("pause_kept", Kinds(Tick())); // one press, one message
+        Assert.True(((JsonObject)Store.Queue()["pauses"]!).ContainsKey("base_missing"));
+    }
+}
+
+/// <summary><c>Models</c> of <c>test_dispatcher.py</c>: the model named for a task.</summary>
+public sealed class ModelsTests : ProjectCase
+{
+    private Dictionary<string, JsonObject> ByName() => Claude.Launched.ToDictionary(x => Py.Str(x["name"]));
+
+    [Fact]
+    public void ModelNamedAtIntakeIsUsedForThePlanner()
+    {
+        Store.SaveTask(TaskIntake.NormalizeTask(new JsonObject
+        {
+            ["id"] = "a",
+            ["text"] = "t",
+            ["planner_model"] = "fable",
+            ["planner_effort"] = "high",
+        }));
+        Add("b");
+        Tick();
+        var byName = ByName();
+        Assert.Equal(("fable", "high"), (Py.Str(byName["planner: a"]["model"]), Py.Str(byName["planner: a"]["effort"])));
+        Assert.Equal(("opus", "medium"), (Py.Str(byName["planner: b"]["model"]), Py.Str(byName["planner: b"]["effort"])));
+    }
+
+    [Fact]
+    public void QuestionAndDiscussionUseTheNamedModelToo()
+    {
+        Store.SaveTask(TaskIntake.NormalizeTask(new JsonObject
+        {
+            ["id"] = "q",
+            ["text"] = "где у нас экспорт?",
+            ["kind"] = "ask",
+            ["planner_model"] = "fable",
+        }));
+        Add("d", new JsonObject { ["kind"] = "discuss" });
+        Tick();
+        var byName = ByName();
+        Assert.Equal("fable", Py.Str(byName["planner: q"]["model"]));
+        Assert.Equal("opus", Py.Str(byName["planner: d"]["model"])); // discuss_model of the project
+    }
+
+    [Fact]
+    public void BadValuesAreRejected()
+    {
+        // the normalize_task and check_model_field parts; set_models → dotnet-cli
+        var e = Assert.Throws<AiflowError>(() => TaskIntake.NormalizeTask(new JsonObject
+        {
+            ["id"] = "a",
+            ["text"] = "t",
+            ["planner_model"] = "fable; rm -rf",
+        }));
+        Assert.Contains("имя модели", e.Message);
+        e = Assert.Throws<AiflowError>(() => TaskIntake.NormalizeTask(new JsonObject
+        {
+            ["id"] = "a",
+            ["text"] = "t",
+            ["worker_effort"] = "huge",
+        }));
+        Assert.Contains("effort", e.Message);
+        Assert.Equal("claude-sonnet-5-5[1m]", Models.CheckModelField("worker_model", "claude-sonnet-5-5[1m]"));
+    }
+}
+
+/// <summary>
+/// <c>ModelCycles</c> of <c>test_dispatcher.py</c>: a model cycle is one trip of the whole context to the server and
+/// back; the count shows where the task spends its time.
+/// </summary>
+public sealed class ModelCyclesTests : ProjectCase
+{
+    private void Transcript(string sessionId, (string Id, string Model)[] replies, string? subagent = null)
+    {
+        var dir = Path.Combine(Env.ClaudeDir, "projects", "p");
+        var path = subagent is null
+            ? Path.Combine(dir, $"{sessionId}.jsonl")
+            : Path.Combine(dir, sessionId, "subagents", $"{subagent}.jsonl");
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        var lines = new List<string>();
+        foreach (var (id, model) in replies)
+        {
+            var msg = new JsonObject
+            {
+                ["type"] = "assistant",
+                ["message"] = new JsonObject
+                {
+                    ["id"] = id,
+                    ["model"] = model,
+                    ["usage"] = new JsonObject { ["input_tokens"] = 10, ["output_tokens"] = 5 },
+                },
+            }.ToJsonString();
+            lines.AddRange([msg, msg]); // one reply is written once per block: still one cycle
+        }
+
+        File.WriteAllText(path, string.Join("\n", lines) + "\n");
+        Transcripts.ForgetCaches();
+    }
+
+    private string FirstSession()
+    {
+        var t = Task("a");
+        ((JsonArray)t["sessions"]!["planner"]!)[0]!["session_id"] = "uuid-first";
+        Store.SaveTask(t);
+        return "uuid-first";
+    }
+
+    private static JsonObject ReviewerRun(int round, int steps) => new()
+    {
+        ["session"] = "ses_1",
+        ["round"] = round,
+        ["pr"] = 1,
+        ["model"] = "m/deepseek",
+        ["steps"] = steps,
+        ["input"] = 1,
+        ["output"] = 1,
+    };
+
+    private static Dictionary<string, long> Cycles(JsonObject t) =>
+        Usage.TaskCycles(t).ToDictionary(kv => kv.Key, kv => Py.Int(kv.Value) ?? 0);
+
+    [Fact]
+    public void CyclesAreCountedBySessionSubagentsAndReviewer()
+    {
+        Add("a");
+        Tick();
+        var planner = FirstSession();
+        Transcript(planner, [("m1", "claude-opus-5-5"), ("m2", "claude-opus-5-5"), ("m3", "claude-opus-5-5")]);
+        Transcript(planner, [("s1", "claude-haiku-5-5"), ("s2", "claude-haiku-5-5")], subagent: "agent-1");
+        PyJson.Write(Path.Combine(Project.Root, ".aiflow", "a", "reviewer.json"), new JsonObject
+        {
+            ["runs"] = new JsonArray(ReviewerRun(1, 40), ReviewerRun(2, 7)),
+        });
+        Tick();
+        var t = Task("a");
+        Assert.Equal((3L, 2L), (Py.Int(t["usage"]![planner]!["cycles"]), Py.Int(t["usage"]![planner]!["sub_cycles"])));
+        Assert.Equal(new Dictionary<string, long> { ["planner"] = 3, ["reviewer"] = 47, ["subagents"] = 2 }, Cycles(t));
+    }
+
+    [Fact]
+    public void ResumedSessionDoesNotCountTheCopiedHistoryAgain()
+    {
+        Add("a");
+        Tick();
+        var first = FirstSession();
+        var t = Task("a");
+        ((JsonArray)t["sessions"]!["planner"]!).Add(new JsonObject
+        {
+            ["id"] = "p2",
+            ["name"] = "planner: a",
+            ["started_at"] = Time.Iso(),
+            ["session_id"] = "uuid-second",
+        });
+        Store.SaveTask(t);
+        Transcript(first, [("m1", "claude-opus-5-5"), ("m2", "claude-opus-5-5")]);
+        Transcript("uuid-second", [("m1", "claude-opus-5-5"), ("m2", "claude-opus-5-5"), ("m3", "claude-opus-5-5")]);
+        Tick();
+        Assert.Equal(new Dictionary<string, long> { ["planner"] = 3 }, Cycles(Task("a")));
+    }
+}
+
+/// <summary><c>Misc</c> of <c>test_dispatcher.py</c>: the end of a batch.</summary>
+public sealed class BatchDoneTests : ProjectCase
+{
+    [Fact]
+    public void BatchDoneIsAnnouncedOnce()
+    {
+        Add("a");
+        Tick();
+        Report("a", "planner", "done", summary: "сделано");
+        Assert.Contains("batch_done", Kinds(Tick()));
+        Assert.DoesNotContain("batch_done", Kinds(Tick()));
+    }
+}

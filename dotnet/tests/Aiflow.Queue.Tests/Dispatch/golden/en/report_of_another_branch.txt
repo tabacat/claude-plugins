@@ -1,0 +1,15 @@
+== pass 1
+launch s1 planner: a (aiflow:planner, opus, medium)
+== pass 2
+event report_rejected: a: the planner report was rejected — PR #7 is from the branch ai/other, but the task branch is ai/a
+resume s1 (opus, medium):
+The report plan_ready for task a was rejected: PR #7 is from the branch ai/other, but the task branch is ai/a. Correct this and report again with aiflow report a --role planner and the correct PR number.
+== pass 3
+event report_rejected: a: the planner report was rejected — PR #7 is from the branch ai/other, but the task branch is ai/a
+resume s1 (opus, medium):
+The report plan_ready for task a was rejected: PR #7 is from the branch ai/other, but the task branch is ai/a. Correct this and report again with aiflow report a --role planner and the correct PR number.
+== pass 4
+event needs_human: a: needs you — the planner report was rejected: PR #7 is from the branch ai/other, but the task branch is ai/a. What to do: The session names the wrong PR. Open session and correct it; or press Retry.
+task a: needs_human, pr None
+  human_reason: the planner report was rejected: PR #7 is from the branch ai/other, but the task branch is ai/a
+  human_action: The session names the wrong PR. Open session and correct it; or press Retry.

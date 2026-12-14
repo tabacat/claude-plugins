@@ -1,0 +1,413 @@
+using System.Text.Json.Nodes;
+
+namespace Aiflow.Queue.Tests.Dispatch;
+
+/// <summary><c>Planning</c> of <c>test_dispatcher.py</c>: the planner, its reports and the first worker.</summary>
+public sealed class PlanningTests : ProjectCase
+{
+    [Fact]
+    public void NewTaskGetsAPlannerWithinConcurrency()
+    {
+        foreach (var tid in new[] { "a", "b", "c" })
+        {
+            Add(tid);
+        }
+
+        Tick();
+        Assert.Equal(["planning", "planning", "new"], new[] { "a", "b", "c" }.Select(State));
+        Assert.Equal(["aiflow:planner", "aiflow:planner"], Claude.Launched.Select(x => Py.Str(x["agent"])));
+    }
+
+    [Fact]
+    public void PlanReadyWaitsForApproval()
+    {
+        ToPlanReview("a", 7);
+        Assert.Equal("plan_review", State("a"));
+        Assert.Equal(7, Py.Int(Task("a")["pr"]));
+        Assert.Equal("complex", Py.Str(Task("a")["complexity"]));
+    }
+
+    [Fact]
+    public void DelegateStartsAWorkerWithoutAPlan()
+    {
+        Add("a");
+        Tick();
+        Report("a", "planner", "delegate", summary: "мелочь", details: "поправь README.md:3");
+        Tick();
+        Assert.Equal("in_progress", State("a"));
+        Assert.Contains("поправь README.md:3", Py.Str(LastLaunched["prompt"]));
+    }
+
+    [Fact]
+    public void DelegatedTrivialTaskGoesToTheCheapestWorker()
+    {
+        Add("a");
+        Tick();
+        Report("a", "planner", "delegate", summary: "опечатка", details: "README.md:3", complexity: "trivial");
+        Tick();
+        Assert.Equal("trivial", Py.Str(Task("a")["complexity"]));
+        var last = LastLaunched;
+        Assert.Equal(("aiflow:worker", "haiku", "high"),
+            (Py.Str(last["agent"]), Py.Str(last["model"]), Py.Str(last["effort"])));
+    }
+
+    [Fact]
+    public void DelegatedTaskWithoutALevelGoesToSonnet()
+    {
+        Add("a");
+        Tick();
+        Report("a", "planner", "delegate", summary: "мелочь", details: "указания");
+        Tick();
+        Assert.Equal(("sonnet", "medium"), (Py.Str(LastLaunched["model"]), Py.Str(LastLaunched["effort"])));
+    }
+
+    [Fact]
+    public void TrivialIsNotALevelForATaskWithAPlan()
+    {
+        Add("a");
+        Tick();
+        Gh.AddPr(7, "a");
+        Report("a", "planner", "plan_ready", 7, complexity: "trivial");
+        Tick();
+        Assert.Equal("simple", Py.Str(Task("a")["complexity"]));
+        Assert.False(TaskStates.IsDirect(Task("a")));
+    }
+
+    [Fact]
+    public void PlannerNotesSurviveAReportWithoutNotes()
+    {
+        Add("a");
+        Tick();
+        Gh.AddPr(7, "a");
+        Report("a", "planner", "plan_ready", 7, complexity: "simple", details: "Base commit: abc\n## Code map");
+        Tick();
+        var notes = Store.NotesPath("a");
+        Assert.Contains("## Code map", File.ReadAllText(notes));
+        Report("a", "planner", "plan_ready", 7); // the plan is reworked without new notes
+        Tick();
+        Assert.Contains("## Code map", File.ReadAllText(notes));
+    }
+
+    [Fact]
+    public void PlannerDoingTheTaskItselfStaysInPlanning()
+    {
+        Add("a");
+        Tick();
+        Report("a", "planner", "self_execute", summary: "переношу кнопку влево");
+        var events = Tick();
+        Assert.Equal("planning", State("a")); // the result comes with the ready_for_review report
+        Assert.Contains("self_start", Kinds(events));
+    }
+
+    [Fact]
+    public void PlannerThatAnnouncedAndWentSilentIsStillReminded()
+    {
+        Add("a");
+        Tick();
+        Report("a", "planner", "self_execute", summary: "делаю");
+        Tick();
+        Claude.FinishTurn(Sid("a", "planner"), minutesAgo: 5);
+        Age("a", 5);
+        Tick();
+        Assert.Single(Claude.Resumed);
+        Assert.Equal("planning", State("a"));
+    }
+}
+
+/// <summary><c>ContextWindow</c> of <c>test_dispatcher.py</c>: the launch passes the context window.</summary>
+public sealed class ContextWindowTests : ProjectCase
+{
+    [Fact]
+    public void LaunchPassesTheWindow()
+    {
+        Add("a");
+        Tick();
+        Assert.Equal(400000, Py.Int(Claude.Launched[0]["window"])); // the planner starts first
+    }
+}
+
+/// <summary><c>EnglishEvents</c> of <c>test_lang_dispatcher.py</c>: the events of a pass in English.</summary>
+public sealed class EnglishEventsTests : ProjectCase
+{
+    [Fact]
+    public void PlanReady()
+    {
+        Environment.SetEnvironmentVariable("AIFLOW_LANG", "en");
+        Lang.Forget();
+        Add("a");
+        Tick();
+        Gh.AddPr(7, "a");
+        Report("a", "planner", "plan_ready", 7);
+        var events = Tick();
+        var plan = Assert.Single(events, e => Py.Str(e["kind"]) == "plan_ready");
+        Assert.Equal("a: plan ready — PR #7", Py.Str(plan["text"]));
+        Assert.Equal(("plan_review", "complex"), (State("a"), Py.Str(Task("a")["complexity"])));
+    }
+
+    [Fact]
+    public void ManualPauseAndResume()
+    {
+        Environment.SetEnvironmentVariable("AIFLOW_LANG", "en");
+        Lang.Forget();
+        Store.Command(new JsonObject { ["cmd"] = "pause" });
+        Assert.Equal(["queue paused manually"],
+            Tick().Where(e => Py.Str(e["kind"]) == "paused").Select(e => Py.Str(e["text"])));
+        Store.Command(new JsonObject { ["cmd"] = "resume" });
+        Assert.Equal(["queue resumed"],
+            Tick().Where(e => Py.Str(e["kind"]) == "unpaused").Select(e => Py.Str(e["text"])));
+    }
+}
+
+/// <summary><c>SearchRule</c> of <c>test_dispatcher.py</c>: the rule of the code search in the launch prompt.</summary>
+public sealed class SearchRuleTests : ProjectCase
+{
+    [Fact]
+    public void LaunchedSessionGetsNoRuleInProjectMode()
+    {
+        Config(new JsonObject { ["explorer"] = "project" });
+        Add("a");
+        Tick();
+        Assert.DoesNotContain("aiflow:explorer", Py.Str(LastLaunched["prompt"]));
+    }
+}
+
+/// <summary><c>ReportChecks</c> of <c>test_dispatcher.py</c>: a report is checked against its PR before it moves the task.</summary>
+public sealed class ReportChecksTests : ProjectCase
+{
+    private void Start()
+    {
+        Add("a");
+        Tick();
+    }
+
+    [Fact]
+    public void PrOfAnotherBranchIsSentBackThenToHuman()
+    {
+        Start();
+        Gh.AddPr(7, "a", branch: "ai/other");
+        for (var attempt = 1; attempt <= 2; attempt++)
+        {
+            Report("a", "planner", "plan_ready", 7);
+            Claude.FinishTurn(Sid("a", "planner"));
+            var events = Tick();
+            Assert.Equal("planning", State("a"));
+            Assert.Contains("report_rejected", Kinds(events));
+            Assert.Contains("ai/other", LastResumed);
+        }
+
+        Report("a", "planner", "plan_ready", 7);
+        Tick();
+        Assert.Equal("needs_human", State("a"));
+        Assert.Null(Task("a")["pr"]);
+    }
+
+    [Fact]
+    public void PlanWithoutMarkerIsRejected()
+    {
+        Start();
+        Gh.AddPr(7, "a", body: "просто текст");
+        Report("a", "planner", "plan_ready", 7);
+        Claude.FinishTurn(Sid("a", "planner"));
+        Tick();
+        Assert.Equal("planning", State("a"));
+        Assert.Contains("ai-plan", LastResumed);
+    }
+
+    [Fact]
+    public void CorrectReportAfterRejectionIsAccepted()
+    {
+        Start();
+        Gh.AddPr(7, "a", body: "нет плана");
+        Report("a", "planner", "plan_ready", 7);
+        Claude.FinishTurn(Sid("a", "planner"));
+        Tick();
+        Gh.Prs[7]["body"] = FakeGh.Plan;
+        Report("a", "planner", "plan_ready", 7);
+        Tick();
+        Assert.Equal("plan_review", State("a"));
+    }
+
+    [Fact]
+    public void ReportSurvivesGithubOutage()
+    {
+        Start();
+        Gh.AddPr(7, "a");
+        Report("a", "planner", "plan_ready", 7);
+        Gh.Down = true;
+        var events = Tick();
+        Assert.Equal("planning", State("a"));
+        Assert.Contains("error", Kinds(events));
+        Gh.Down = false;
+        Tick();
+        Assert.Equal("plan_review", State("a"));
+    }
+
+    [Fact]
+    public void WorkerReportForDraftPrIsRejected()
+    {
+        ToDelegated("a");
+        Gh.AddPr(7, "a", body: "Что сделано", draft: true);
+        Report("a", "worker", "ready_for_review", 7);
+        Claude.FinishTurn(Sid("a", "worker"));
+        Tick();
+        Assert.Equal("in_progress", State("a"));
+        Assert.Contains("gh pr ready", LastResumed);
+        Gh.Prs[7]["isDraft"] = false;
+        Report("a", "worker", "ready_for_review", 7);
+        Tick();
+        Assert.Contains(State("a"), new[] { "ready", "in_review" });
+    }
+
+    [Fact]
+    public void ReportAfterThePrWasClosedCancelsTheTask()
+    {
+        ToDelegated("a");
+        Gh.AddPr(7, "a", draft: true);
+        Report("a", "worker", "started", 7);
+        Tick();
+        Gh.Prs[7]["state"] = "CLOSED";
+        Report("a", "worker", "done");
+        Tick();
+        Assert.Equal("cancelled", State("a"));
+    }
+
+    // Python's `implementing`: a worker with the open PR #7; here the worker comes from delegation
+    private void Implementing()
+    {
+        ToDelegated("a");
+        Gh.AddPr(7, "a");
+        Report("a", "worker", "started", 7);
+        Tick();
+        Assert.Equal(7, Py.Int(Task("a")["pr"]));
+    }
+
+    [Fact]
+    public void DoneWithAnOpenPrMeansReadyForReview()
+    {
+        Implementing();
+        Report("a", "worker", "done");
+        Tick();
+        Assert.Equal("ready", State("a"));
+    }
+
+    [Fact]
+    public void ReadyImplementationIsToldInTheFeed()
+    {
+        Implementing();
+        Report("a", "worker", "ready_for_review", 7);
+        var events = Tick();
+        Assert.Equal(["a: реализация готова — PR #7 в очереди на ревью"],
+            events.Where(e => Py.Str(e["kind"]) == "ready").Select(e => Py.Str(e["text"])));
+        Assert.DoesNotContain("ready", Settings.NotifyKinds); // in the feed, no system notification
+    }
+}
+
+/// <summary><c>TurnWithoutReport</c> of <c>test_dispatcher.py</c>.</summary>
+public sealed class TurnWithoutReportTests : ProjectCase
+{
+    [Fact]
+    public void PlannerIsRemindedOnceThenHuman()
+    {
+        Add("a");
+        Tick();
+        var sid = Sid("a", "planner");
+        Claude.FinishTurn(sid, minutesAgo: 5);
+        var events = Tick();
+        Assert.Equal("planning", State("a"));
+        Assert.Contains("nudged", Kinds(events));
+        Assert.Contains("aiflow report a --role planner", LastResumed);
+        // the session snapshot is still old: no human yet
+        Claude.FinishTurn(sid, minutesAgo: 5);
+        Tick();
+        Assert.Equal("planning", State("a"));
+        Age("a", 5, "planner");
+        Tick();
+        Assert.Equal("needs_human", State("a"));
+        Assert.Single(Claude.Resumed);
+    }
+}
+
+/// <summary><c>EarlyPr</c> of <c>test_dispatcher.py</c>: a draft PR is shown before the result.</summary>
+public sealed class EarlyPrTests : ProjectCase
+{
+    private static JsonObject Draft(string branch) => new()
+    {
+        ["state"] = "OPEN",
+        ["headRefName"] = branch,
+        ["isDraft"] = true,
+        ["body"] = string.Empty,
+        ["labels"] = new JsonArray(),
+    };
+
+    [Fact]
+    public void PlannerThatDoesTheTaskItselfShowsItsDraftPrAtOnce()
+    {
+        Add("a");
+        Tick();
+        Gh.Prs[7] = Draft("ai/a");
+        Report("a", "planner", "self_execute", 7, summary: "делаю");
+        Tick();
+        Assert.Equal(("planning", 7L), (State("a"), Py.Int(Task("a")["pr"])));
+    }
+
+    [Fact]
+    public void PrOfAnotherBranchIsNotTaken()
+    {
+        Add("a");
+        Tick();
+        Gh.Prs[7] = Draft("ai/other");
+        Report("a", "planner", "self_execute", 7, summary: "делаю");
+        Tick();
+        Assert.Null(Task("a")["pr"]);
+    }
+
+    [Fact]
+    public void WorkerWithoutAPlanReportsItsDraftPr()
+    {
+        ToDelegated("a");
+        Gh.Prs[8] = Draft("ai/a");
+        Report("a", "worker", "started", 8);
+        Tick();
+        Assert.Equal(("in_progress", 8L), (State("a"), Py.Int(Task("a")["pr"])));
+    }
+}
+
+/// <summary><c>SessionModel</c> of <c>test_dispatcher.py</c>: a woken session keeps its model.</summary>
+public sealed class SessionModelTests : ProjectCase
+{
+    [Fact]
+    public void WokenSessionKeepsTheModelItWasStartedWith()
+    {
+        Add("a");
+        Tick();
+        var entry = (JsonObject)((JsonArray)Task("a")["sessions"]!["planner"]!)[^1]!;
+        Assert.Equal(("opus", "medium"), (Py.Str(entry["model"]), Py.Str(entry["effort"])));
+        Claude.FinishTurn(Sid("a", "planner"), minutesAgo: 5);
+        Tick(); // the reminder to report is a wake
+        Assert.Equal(("opus", "medium"), (Py.Str(Claude.Resumed[^1]["model"]), Py.Str(Claude.Resumed[^1]["effort"])));
+    }
+
+    [Fact]
+    public void PlannerThatDidTheTaskGoesToReviewWithItsPr()
+    {
+        Add("a");
+        Tick();
+        Gh.AddPr(7, "a", body: "Что сделано");
+        Report("a", "planner", "ready_for_review", 7);
+        Claude.FinishTurn(Sid("a", "planner"));
+        Tick();
+        var t = Task("a");
+        Assert.Contains(Py.Str(t["state"]), new[] { "ready", "in_review" });
+        Assert.Equal((7L, "simple", true), (Py.Int(t["pr"]), Py.Str(t["complexity"]), Py.Truthy(t["self_executed"])));
+    }
+
+    [Fact]
+    public void NamedModelSurvivesAWake()
+    {
+        Add("a", new JsonObject { ["planner_model"] = "fable", ["planner_effort"] = "high" });
+        Tick();
+        Claude.FinishTurn(Sid("a", "planner"), minutesAgo: 5);
+        Tick();
+        Assert.Equal(("fable", "high"), (Py.Str(Claude.Resumed[^1]["model"]), Py.Str(Claude.Resumed[^1]["effort"])));
+    }
+}

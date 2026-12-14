@@ -1,0 +1,11 @@
+
+
+User amendments to the task (a part of the task, equal to its text and plan):
+
+Amendment 1 (user, 2026-12-13 08:00):
+Добавь тест.
+
+Amendment 4 (bob, 2026-12-13 11:00):
+И документацию
+
+If the task has a PR, after the implementation reply in it with a comment whose first line is <!-- ai-review-reply -->: what you did for the amendments.

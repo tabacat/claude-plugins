@@ -1,0 +1,10 @@
+== pass 1
+event needs_human: b: needs you — dependency cancelled or not found: a. What to do: Fix what the task depends on and press Retry. Or remove the dependency: aiflow after <task> <dependency> --remove. Or cancel this task.
+event needs_human: c: needs you — dependency cancelled or not found: x. What to do: Fix what the task depends on and press Retry. Or remove the dependency: aiflow after <task> <dependency> --remove. Or cancel this task.
+task a: cancelled, pr None
+task b: needs_human, pr None
+  human_reason: dependency cancelled or not found: a
+  human_action: Fix what the task depends on and press Retry. Or remove the dependency: aiflow after <task> <dependency> --remove. Or cancel this task.
+task c: needs_human, pr None
+  human_reason: dependency cancelled or not found: x
+  human_action: Fix what the task depends on and press Retry. Or remove the dependency: aiflow after <task> <dependency> --remove. Or cancel this task.

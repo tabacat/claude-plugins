@@ -71,7 +71,7 @@
 | Платформа | .NET 10, C#. SDK закреплён в `global.json`, версии пакетов — в `Directory.Packages.props` |
 | Репозиторий | `claude-plugins`, папка `dotnet/` (решение `dotnet/Aiflow.slnx`). Сервер переезжает сюда с историей (`hub-move`). Репозиторий `aiflow-server` после переезда архивируется |
 | Приложение | Один исполняемый файл `aiflow`, один веб-сервер. Команды — как у Python-CLI. `aiflow up` — локальная служба, `aiflow up --foreground --hub` — сервер (так его запускает Docker-образ). Отдельного кода «сервера» и «локальной панели» нет (раздел 6) |
-| Сборка | self-contained single-file + ReadyToRun для win-x64, linux-x64, linux-arm64, osx-arm64. Native AOT не цель: с ним не работают EF Core и OIDC hub. Hub — Docker-образ того же приложения |
+| Сборка | self-contained single-file + ReadyToRun для win-x64, linux-x64, linux-arm64. macOS не собирается: не нужна. Native AOT не цель: с ним не работают EF Core и OIDC hub. Hub — Docker-образ того же приложения |
 | Данные | EF Core + SQLite (как в hub). Локальная очередь до `local-db` остаётся в файлах `.aiflow/` |
 | HTTP | Kestrel minimal API, один набор маршрутов. Локальная служба слушает `127.0.0.1`, hub — адрес из `ASPNETCORE_URLS` за nginx (как сейчас) |
 | JSON | System.Text.Json; имена полей и форма — как у Python (`snake_case`, те же ключи) |
@@ -430,7 +430,7 @@ HTTP-сервера у службы нет. Команды `up` (без `--hub`)
   движков.
 - `aiflow doctor` показывает движок, путь к бинарнику и его версию.
 
-`osx-arm64` собирать; если человек позже скажет, что macOS не нужна, его уберут отдельной правкой.
+macOS не собирать: человек сказал, что она не нужна (раннеры macOS arm64 на GitHub часто не выдаются).
 
 Приёмка: тест обёрток (sh и cmd) на подделанном релизе — выбор движка, скачивание, проверка суммы,
 отказ при чужой сумме, переход на Python. Релиз `build-<sha>` появляется после мержа.

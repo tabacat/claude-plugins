@@ -1,0 +1,303 @@
+{
+  "config": {"watch_integration": true, "plan_check": "off", "base_fix": "off"},
+  "cases": [
+    {
+      "name": "plan_ready",
+      "steps": [
+        {"do": "add", "id": "a"},
+        {"do": "tick"},
+        {"do": "pr", "n": 7, "id": "a"},
+        {"do": "report", "id": "a", "role": "planner", "status": "plan_ready", "pr": 7, "complexity": "complex"},
+        {"do": "finish", "id": "a", "role": "planner"},
+        {"do": "tick"}
+      ]
+    },
+    {
+      "name": "delegate",
+      "steps": [
+        {"do": "add", "id": "a"},
+        {"do": "tick"},
+        {"do": "report", "id": "a", "role": "planner", "status": "delegate", "summary": "мелочь",
+         "details": "поправь README.md:3", "complexity": "trivial"},
+        {"do": "tick"}
+      ]
+    },
+    {
+      "name": "self_execute",
+      "steps": [
+        {"do": "add", "id": "a"},
+        {"do": "tick"},
+        {"do": "report", "id": "a", "role": "planner", "status": "self_execute", "summary": "переношу кнопку влево"},
+        {"do": "tick"}
+      ]
+    },
+    {
+      "name": "nudge_then_human",
+      "steps": [
+        {"do": "add", "id": "a"},
+        {"do": "tick"},
+        {"do": "finish", "id": "a", "role": "planner", "minutes": 5},
+        {"do": "tick"},
+        {"do": "finish", "id": "a", "role": "planner", "minutes": 5},
+        {"do": "age", "id": "a", "minutes": 5, "role": "planner"},
+        {"do": "tick"}
+      ]
+    },
+    {
+      "name": "report_of_another_branch",
+      "steps": [
+        {"do": "add", "id": "a"},
+        {"do": "tick"},
+        {"do": "pr", "n": 7, "id": "a", "branch": "ai/other"},
+        {"do": "report", "id": "a", "role": "planner", "status": "plan_ready", "pr": 7},
+        {"do": "finish", "id": "a", "role": "planner"},
+        {"do": "tick"},
+        {"do": "report", "id": "a", "role": "planner", "status": "plan_ready", "pr": 7},
+        {"do": "finish", "id": "a", "role": "planner"},
+        {"do": "tick"},
+        {"do": "report", "id": "a", "role": "planner", "status": "plan_ready", "pr": 7},
+        {"do": "tick"}
+      ]
+    },
+    {
+      "name": "plan_without_marker",
+      "steps": [
+        {"do": "add", "id": "a"},
+        {"do": "tick"},
+        {"do": "pr", "n": 7, "id": "a", "body": "просто текст"},
+        {"do": "report", "id": "a", "role": "planner", "status": "plan_ready", "pr": 7},
+        {"do": "finish", "id": "a", "role": "planner"},
+        {"do": "tick"}
+      ]
+    },
+    {
+      "name": "github_down",
+      "steps": [
+        {"do": "add", "id": "a"},
+        {"do": "tick"},
+        {"do": "pr", "n": 7, "id": "a"},
+        {"do": "report", "id": "a", "role": "planner", "status": "plan_ready", "pr": 7},
+        {"do": "gh", "down": true},
+        {"do": "tick"},
+        {"do": "gh", "down": false},
+        {"do": "tick"}
+      ]
+    },
+    {
+      "name": "draft_pr_for_review",
+      "steps": [
+        {"do": "add", "id": "a"},
+        {"do": "tick"},
+        {"do": "report", "id": "a", "role": "planner", "status": "delegate", "summary": "поручаю"},
+        {"do": "tick"},
+        {"do": "pr", "n": 7, "id": "a", "body": "Что сделано", "draft": true},
+        {"do": "report", "id": "a", "role": "worker", "status": "ready_for_review", "pr": 7},
+        {"do": "finish", "id": "a", "role": "worker"},
+        {"do": "tick"}
+      ]
+    },
+    {
+      "name": "closed_pr",
+      "steps": [
+        {"do": "add", "id": "a"},
+        {"do": "tick"},
+        {"do": "report", "id": "a", "role": "planner", "status": "delegate", "summary": "поручаю"},
+        {"do": "tick"},
+        {"do": "pr", "n": 7, "id": "a", "draft": true},
+        {"do": "report", "id": "a", "role": "worker", "status": "started", "pr": 7},
+        {"do": "tick"},
+        {"do": "pr", "n": 7, "id": "a", "draft": true, "state": "CLOSED"},
+        {"do": "report", "id": "a", "role": "worker", "status": "done"},
+        {"do": "tick"}
+      ]
+    },
+    {
+      "name": "blocked_session_asks",
+      "steps": [
+        {"do": "add", "id": "a"},
+        {"do": "tick"},
+        {"do": "session", "id": "a", "role": "planner", "set": {"state": "blocked", "waitingFor": "ответ"}},
+        {"do": "says", "id": "a", "role": "planner", "text": "Разрешите защищённый путь .claude/skills/x"},
+        {"do": "tick"}
+      ]
+    },
+    {
+      "name": "blocked_protected_path",
+      "steps": [
+        {"do": "add", "id": "a"},
+        {"do": "tick"},
+        {"do": "report", "id": "a", "role": "planner", "status": "blocked",
+         "summary": "protected path .github/workflows/ci.yml: the plan needs the memory sampler in ci.yml"},
+        {"do": "finish", "id": "a", "role": "planner"},
+        {"do": "tick"}
+      ]
+    },
+    {
+      "name": "blocked_by_claude_code",
+      "steps": [
+        {"do": "add", "id": "a"},
+        {"do": "tick"},
+        {"do": "report", "id": "a", "role": "planner", "status": "blocked",
+         "summary": "Amendment 2 needs a new file .github/workflows/codeql.yml (listed in allowed_protected_paths), but the Claude Code auto-mode classifier denied the Write (Undermining Oversight)."},
+        {"do": "finish", "id": "a", "role": "planner"},
+        {"do": "tick"}
+      ]
+    },
+    {
+      "name": "stopped_session",
+      "steps": [
+        {"do": "add", "id": "a"},
+        {"do": "tick"},
+        {"do": "age", "id": "a", "minutes": 10, "role": "planner"},
+        {"do": "session", "id": "a", "role": "planner", "set": {"state": "stopped"}},
+        {"do": "tick"}
+      ]
+    },
+    {
+      "name": "gone_session",
+      "steps": [
+        {"do": "add", "id": "a"},
+        {"do": "tick"},
+        {"do": "age", "id": "a", "minutes": 15, "role": "planner", "started": true},
+        {"do": "session", "id": "a", "role": "planner", "drop": true},
+        {"do": "tick"}
+      ]
+    },
+    {
+      "name": "hung_background",
+      "steps": [
+        {"do": "add", "id": "a"},
+        {"do": "tick"},
+        {"do": "report", "id": "a", "role": "planner", "status": "delegate", "summary": "поручаю"},
+        {"do": "tick"},
+        {"do": "hung", "id": "a", "role": "worker", "minutes": 45, "output_age": 45},
+        {"do": "age", "id": "a", "minutes": 45},
+        {"do": "tick"},
+        {"do": "hung", "id": "a", "role": "worker", "minutes": 45, "output_age": 45},
+        {"do": "age", "id": "a", "minutes": 45},
+        {"do": "tick"}
+      ]
+    },
+    {
+      "name": "session_waits_for_the_user",
+      "steps": [
+        {"do": "add", "id": "live", "fields": {"kind": "session"}},
+        {"do": "tick"},
+        {"do": "finish", "id": "live", "role": "worker"},
+        {"do": "age", "id": "live", "minutes": 30, "role": "worker"},
+        {"do": "tick"}
+      ]
+    },
+    {
+      "name": "launch_failed",
+      "steps": [
+        {"do": "claude", "fail_launch": true},
+        {"do": "add", "id": "a"},
+        {"do": "tick"}
+      ]
+    },
+    {
+      "name": "manual_pause_and_resume",
+      "steps": [
+        {"do": "command", "cmd": {"cmd": "pause", "reason": "обед"}},
+        {"do": "add", "id": "a"},
+        {"do": "tick"},
+        {"do": "command", "cmd": {"cmd": "resume"}},
+        {"do": "tick"}
+      ]
+    },
+    {
+      "name": "resume_cannot_lift_a_kept_pause",
+      "steps": [
+        {"do": "pause", "reason": "base_missing"},
+        {"do": "add", "id": "a"},
+        {"do": "command", "cmd": {"cmd": "resume"}},
+        {"do": "tick"},
+        {"do": "tick"}
+      ]
+    },
+    {
+      "name": "limit_pause_then_resume",
+      "steps": [
+        {"do": "add", "id": "a"},
+        {"do": "tick"},
+        {"do": "limit", "id": "a", "role": "planner", "minutes": 6},
+        {"do": "tick"},
+        {"do": "tick"},
+        {"do": "pause", "reason": "rate_limit", "until": 1},
+        {"do": "tick"}
+      ]
+    },
+    {
+      "name": "api_failure_wakes_the_session",
+      "steps": [
+        {"do": "add", "id": "a"},
+        {"do": "tick"},
+        {"do": "limit", "id": "a", "role": "planner", "api": true, "minutes": 3, "state": "blocked"},
+        {"do": "tick"},
+        {"do": "tick"}
+      ]
+    },
+    {
+      "name": "hold_and_unhold",
+      "steps": [
+        {"do": "add", "id": "a"},
+        {"do": "tick"},
+        {"do": "command", "cmd": {"cmd": "hold", "id": "a", "reason": "жду дизайн"}},
+        {"do": "command", "cmd": {"cmd": "hold", "id": "a"}},
+        {"do": "tick"},
+        {"do": "command", "cmd": {"cmd": "unhold", "id": "a"}},
+        {"do": "tick"}
+      ]
+    },
+    {
+      "name": "amend_a_finished_task",
+      "steps": [
+        {"do": "add", "id": "a", "fields": {"state": "merged", "cleaned": true}},
+        {"do": "command", "cmd": {"cmd": "amend", "id": "a", "text": "и ещё кнопку"}},
+        {"do": "command", "cmd": {"cmd": "retry", "id": "nope"}},
+        {"do": "tick"}
+      ]
+    },
+    {
+      "name": "approve_fails",
+      "steps": [
+        {"do": "add", "id": "a"},
+        {"do": "tick"},
+        {"do": "command", "cmd": {"cmd": "approve", "id": "a"}},
+        {"do": "tick"}
+      ]
+    },
+    {
+      "name": "dependency_wait_then_merged",
+      "steps": [
+        {"do": "add", "id": "a"},
+        {"do": "add", "id": "b", "fields": {"depends_on": ["a"]}},
+        {"do": "tick"},
+        {"do": "deps", "id": "a", "state": "merged"},
+        {"do": "tick"}
+      ]
+    },
+    {
+      "name": "dependency_gone",
+      "steps": [
+        {"do": "add", "id": "a"},
+        {"do": "add", "id": "b", "fields": {"depends_on": ["a"]}},
+        {"do": "deps", "id": "a", "state": "cancelled"},
+        {"do": "add", "id": "c"},
+        {"do": "deps", "id": "c", "depends_on": ["x"]},
+        {"do": "tick"}
+      ]
+    },
+    {
+      "name": "batch_finished",
+      "steps": [
+        {"do": "add", "id": "a"},
+        {"do": "tick"},
+        {"do": "report", "id": "a", "role": "planner", "status": "done", "summary": "сделано"},
+        {"do": "tick"},
+        {"do": "tick"}
+      ]
+    }
+  ]
+}

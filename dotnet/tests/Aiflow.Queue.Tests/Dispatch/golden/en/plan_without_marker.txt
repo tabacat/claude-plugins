@@ -1,0 +1,7 @@
+== pass 1
+launch s1 planner: a (aiflow:planner, opus, medium)
+== pass 2
+event report_rejected: a: the planner report was rejected — the description of PR #7 has no plan by the template (marker <!-- ai-plan v1 -->)
+resume s1 (opus, medium):
+The report plan_ready for task a was rejected: the description of PR #7 has no plan by the template (marker <!-- ai-plan v1 -->). Correct this and report again with aiflow report a --role planner and the correct PR number.
+task a: planning, pr None
