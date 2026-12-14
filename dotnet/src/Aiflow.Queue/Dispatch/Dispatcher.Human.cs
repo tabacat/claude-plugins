@@ -21,7 +21,7 @@ public partial class Dispatcher
         var pr = Gh.Pr(PrNumber(t), "state,labels");
         if (Py.AsString(pr["state"]) == "MERGED")
         {
-            FinishMerged(t); // a stub until dotnet-dispatch-flow: the task stays in needs_human until then
+            FinishMerged(t);
             return;
         }
 

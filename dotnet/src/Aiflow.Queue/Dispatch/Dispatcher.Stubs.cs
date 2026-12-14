@@ -8,64 +8,36 @@ namespace Aiflow.Queue.Dispatch;
 /// </summary>
 public partial class Dispatcher
 {
+    // -- dotnet-dispatch-worktree: the worktree of a task, its files and after_merge
 
-    // -- dotnet-dispatch-flow: review, merge, worktree, base branch, after_merge
-
-    /// <summary><c>run_after_merge</c> (→ dotnet-dispatch-flow).</summary>
+    /// <summary><c>run_after_merge</c> (→ dotnet-dispatch-worktree).</summary>
     internal bool RunAfterMerge(JsonObject t) => false;
 
-    /// <summary><c>drop_files</c> (→ dotnet-dispatch-flow).</summary>
+    /// <summary><c>drop_files</c> (→ dotnet-dispatch-worktree).</summary>
     internal bool DropFiles(JsonObject t) => false;
 
-    /// <summary><c>drop_worktree</c> (→ dotnet-dispatch-flow).</summary>
+    /// <summary><c>drop_worktree</c> (→ dotnet-dispatch-worktree).</summary>
     internal bool DropWorktree(JsonObject t) => false;
 
-    /// <summary><c>setup_worktree</c> (→ dotnet-dispatch-flow).</summary>
+    /// <summary><c>setup_worktree</c> (→ dotnet-dispatch-worktree).</summary>
     internal void SetupWorktree(JsonObject t)
     {
     }
 
-    /// <summary>
-    /// <c>finish_merged</c> (→ dotnet-dispatch-flow): the task closes as merged; here the task stays as it is. So
-    /// <see cref="AdvNeedsHuman"/> on a merged PR leaves the task in needs_human until then.
-    /// </summary>
-    internal void FinishMerged(JsonObject t)
-    {
-    }
+    // -- dotnet-dispatch-base: the base branch, its CI and the runners
 
-    /// <summary><c>review_free</c> (→ dotnet-dispatch-flow): the review lock can be taken; here always.</summary>
-    internal bool ReviewFree(JsonObject t, JsonArray locks) => true;
-
-    /// <summary><c>record_pr_states</c> (→ dotnet-dispatch-flow).</summary>
-    internal void RecordPrStates(List<JsonObject> tasks)
-    {
-    }
-
-    /// <summary><c>backfill_lines</c> (→ dotnet-dispatch-flow).</summary>
-    internal void BackfillLines(List<JsonObject> tasks)
-    {
-    }
-
-    /// <summary><c>check_base</c> (→ dotnet-dispatch-flow).</summary>
+    /// <summary><c>check_base</c> (→ dotnet-dispatch-base).</summary>
     internal void CheckBase()
     {
     }
 
-    /// <summary><c>check_base_ci</c> (→ dotnet-dispatch-flow).</summary>
+    /// <summary><c>check_base_ci</c> (→ dotnet-dispatch-base).</summary>
     internal void CheckBaseCi()
     {
     }
 
-    /// <summary><c>check_runners</c> (→ dotnet-dispatch-flow).</summary>
+    /// <summary><c>check_runners</c> (→ dotnet-dispatch-base).</summary>
     internal void CheckRunners()
-    {
-    }
-
-    /// <summary><c>check_github</c> (→ dotnet-dispatch-flow): GitHub works; here always.</summary>
-    internal bool CheckGithub(bool force = false) => true;
-
-    /// <summary><c>schedule_reviews</c> (→ dotnet-dispatch-flow).</summary>
-    internal void ScheduleReviews(List<JsonObject> tasks, Dictionary<string, JsonObject> byId)
     {
     }
 }

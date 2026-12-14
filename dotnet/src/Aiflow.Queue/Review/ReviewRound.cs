@@ -300,10 +300,8 @@ public static class ReviewRound
             var reviews = Threads.BotReviews(r, prNumber, login);
             long done = reviews.Count;
             var head = Py.AsString(pr["headRefOid"]);
-            var diff = r.GhRun(["pr", "diff", n]).Stdout;
+            var (diff, files, localDiff) = MergeHelpers.PrDiff(r, prNumber, Py.Str(cfg["base_branch"]), head);
             var lines = MergeHelpers.DiffLines(diff);
-            var files = Py.SplitLines(r.GhRun(["pr", "diff", n, "--name-only"]).Stdout)
-                .Where(f => f.Trim(Reviewer.PyWhitespace).Length > 0).ToList();
 
             // the same diff the reviewer has approved (after a rebase on a base that moved ahead): no second review
             var pid = seams.PatchId(r, diff);
@@ -526,7 +524,7 @@ public static class ReviewRound
             else
             {
                 result = Review(r, root, store, cfg, task, tid, pr, login, reviews, comments, floor, diff, lines, head, done, rnd,
-                    maxRounds, identity, tmp, watch, CiGate);
+                    maxRounds, identity, tmp, watch, CiGate, localDiff);
                 if (approvedFile is not null && !string.IsNullOrEmpty(pid))
                 {
                     PyJson.Write(approvedFile, new JsonObject
@@ -604,7 +602,7 @@ public static class ReviewRound
         JsonObject Review(IReviewRunner r, string root, Store store, JsonObject cfg, JsonObject? task, string? tid, JsonObject pr,
             string login, List<JsonObject> reviews, List<JsonObject> comments, string? floor, string diff, Dictionary<string, HashSet<int>> lines,
             string? head, long done, long rnd, long maxRounds, string identity, string tmp, CiWatch? watch,
-            Action<(string, List<JsonObject>)> ciGate)
+            Action<(string, List<JsonObject>)> ciGate, bool localDiff)
         {
             var n = prNumber.ToString(CultureInfo.InvariantCulture);
             var baseBranch = Py.Str(cfg["base_branch"]);
@@ -613,7 +611,7 @@ public static class ReviewRound
             var pending = reviews.Count > 0 ? Threads.OpenThreads(threadComments, Threads.ReviewThreads(r, prNumber), login) : [];
             var truncated = diff.Length > ReviewTexts.BigDiffChars; // the reviewer must confirm that it read all of it
             var freshTask = tid is null ? null : store.Task(tid);
-            var brief = ReviewTexts.BuildBrief(prNumber, pr, baseBranch, history, truncated);
+            var brief = ReviewTexts.BuildBrief(prNumber, pr, baseBranch, history, truncated, localDiff);
             brief += "\n" + ReviewTexts.TaskContract(freshTask) + "\n" + ReviewTexts.FormatAmendments(freshTask) + "\n"
                 + Threads.FormatOpenThreads(pending);
             // for the analysis; the reviewer does not need it

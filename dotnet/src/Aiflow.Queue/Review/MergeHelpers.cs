@@ -50,6 +50,35 @@ public static partial class MergeHelpers
         return text.Length == 0 ? 0 : int.Parse(text, CultureInfo.InvariantCulture);
     }
 
+    /// <summary>
+    /// <c>pr_diff</c>: the diff of the PR and its files; <c>Local</c> says that it came from git. GitHub gives no diff of a
+    /// PR with more than 300 files (HTTP 406): then it is <c>git diff origin/&lt;base&gt;...&lt;head&gt;</c>, the same as
+    /// the PR shows. So it was: a PR with the expected outputs of tests ended in "tool failure" and waited for a human.
+    /// </summary>
+    public static (string Diff, List<string> Files, bool Local) PrDiff(IReviewRunner r, long pr, string baseBranch, string? head)
+    {
+        var number = pr.ToString(CultureInfo.InvariantCulture);
+        static List<string> Names(string text) =>
+            [.. Py.SplitLines(text).Where(f => f.Trim(Reviewer.PyWhitespace).Length > 0)];
+        try
+        {
+            var diff = r.GhRun(["pr", "diff", number]).Stdout;
+            return (diff, Names(r.GhRun(["pr", "diff", number, "--name-only"]).Stdout), false);
+        }
+        catch (ReviewError e) when (TooBigDiff.Any(mark => e.Message.Contains(mark, StringComparison.OrdinalIgnoreCase)))
+        {
+            // the diff comes from the working copy below
+        }
+
+        var git = ProcessRunner.Which("git") ?? "git";
+        r.Run([git, "fetch", "-q", "origin", baseBranch, $"refs/pull/{number}/head"], r.PlainEnv, check: false, timeout: 300);
+        var span = $"origin/{baseBranch}...{(string.IsNullOrEmpty(head) ? "HEAD" : head)}";
+        var local = r.Run([git, "diff", span], r.PlainEnv, timeout: 300).Stdout;
+        return (local, Names(r.Run([git, "diff", "--name-only", span], r.PlainEnv, timeout: 300).Stdout), true);
+    }
+
+    private static readonly string[] TooBigDiff = ["maximum number of files", "too_large", "diff exceeded", "http 406"];
+
     /// <summary><c>patch_id</c>: the fingerprint of a diff that does not depend on line numbers or the base commit (<c>git patch-id --stable</c>).</summary>
     public static string? PatchId(IReviewRunner r, string diff)
     {
