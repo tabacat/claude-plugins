@@ -1,0 +1,595 @@
+using System.Diagnostics;
+using System.Globalization;
+using System.Net.Http.Headers;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
+using Aiflow.Core;
+
+namespace Aiflow.Service;
+
+/// <summary>
+/// <c>aiflow_agentation.py</c>: the agentation source of <see cref="Events"/>. agentation is a toolbar of annotations in
+/// the browser and an MCP server (<c>agentation-mcp server</c>) with an HTTP API and an SSE stream. Events come two
+/// ways, both give the same aiflow events (a repeat is cut by the annotation's key):
+/// <list type="bullet">
+/// <item><see cref="Run"/>: the service follows the SSE stream of the agentation server: new annotations and the
+/// human replies in their threads. The address is <c>url</c> of the source's settings, else the MCP configuration of
+/// agentation (<c>--port</c> / <c>--http-url</c>), else <c>:4747</c>;</item>
+/// <item><see cref="Webhook"/>: the webhooks of the toolbar and of the server on <c>POST /api/notify?source=agentation</c>
+/// of the service. They work without the agentation server too.</item>
+/// </list>
+/// The task is found by the port of the page (<c>aiflow serve</c>) and by the annotation's <c>sourceFile</c> when it
+/// is absolute. The agent answers in the annotation's thread with the agentation MCP tools.
+/// </summary>
+public static partial class Agentation
+{
+    /// <summary><c>SOURCE</c>.</summary>
+    public const string Source = "agentation";
+
+    /// <summary><c>DEFAULT_URL</c>.</summary>
+    public const string DefaultUrl = "http://localhost:4747";
+
+    /// <summary><c>RETRY_SECONDS</c>: the pause before the next connection to the stream.</summary>
+    public const int RetrySeconds = 20;
+
+    /// <summary><c>READ_TIMEOUT</c>: the server pings every 30 s; a longer silence is a dead connection.</summary>
+    public const int ReadTimeoutSeconds = 90;
+
+    /// <summary><c>WEBHOOK_WAIT</c>: the toolbar sends the webhook and saves the annotation on the server at once.</summary>
+    public const double WebhookWait = 4.0;
+
+    /// <summary><c>REPLY_RULES</c>, with the annotation id in place of <c>{0}</c>.</summary>
+    public const string ReplyRules =
+        "Answer in the thread of this annotation with the agentation MCP tools, not only in this chat: "
+        + "agentation_reply(annotationId=\"{0}\") with what you changed and where to look, or with your question. "
+        + "agentation_resolve when the user accepts the change; agentation_dismiss with a reason if you will not do it. "
+        + "Do not start agentation_watch_annotations: aiflow brings new annotations and replies to you itself.";
+
+    private static readonly HttpClient Http = new(new SocketsHttpHandler { UseProxy = false })
+    {
+        Timeout = Timeout.InfiniteTimeSpan,
+    };
+
+    /// <summary><c>page_port</c>: the port of the page's address (80 and 443 by the scheme); null when there is none.</summary>
+    public static long? PagePort(string? url)
+    {
+        if (!Uri.TryCreate(url ?? string.Empty, UriKind.Absolute, out var u) || u.IsFile)
+        {
+            return null;
+        }
+
+        if (!u.IsDefaultPort)
+        {
+            return u.Port;
+        }
+
+        return u.Scheme switch
+        {
+            "http" => 80,
+            "https" => 443,
+            _ => null,
+        };
+    }
+
+    /// <summary>
+    /// <c>discover_url</c>: the address of the agentation server from the MCP configuration: <c>.claude.json</c> of the
+    /// Claude folder and of the home (common and project servers) and <c>.mcp.json</c> of the projects. A server
+    /// started with <c>--port N</c> or <c>--http-url</c> does not listen on :4747. <paramref name="configFiles"/>
+    /// replaces the two <c>.claude.json</c> files (tests).
+    /// </summary>
+    public static string DiscoverUrl(IEnumerable<string> roots, IEnumerable<string>? configFiles = null)
+    {
+        var files = configFiles?.ToList() ?? ClaudeJsonFiles();
+        var servers = new List<JsonNode?>();
+        foreach (var f in files)
+        {
+            var d = PyJson.Read(f) as JsonObject;
+            servers.AddRange(Values(d?["mcpServers"]));
+            foreach (var p in Values(d?["projects"]))
+            {
+                servers.AddRange(Values((p as JsonObject)?["mcpServers"]));
+            }
+        }
+
+        foreach (var r in roots)
+        {
+            servers.AddRange(Values((PyJson.Read(Path.Combine(r, ".mcp.json")) as JsonObject)?["mcpServers"]));
+        }
+
+        var found = new List<string>();
+        foreach (var s in servers.OfType<JsonObject>())
+        {
+            var args = new List<JsonNode?> { s["command"] };
+            args.AddRange(Py.Or(s["args"], null) as JsonArray ?? []);
+            if (UrlFromArgs(args) is { Length: > 0 } u)
+            {
+                found.Add(u);
+            }
+        }
+
+        return found.FirstOrDefault(u => u != DefaultUrl) ?? DefaultUrl;
+    }
+
+    /// <summary><c>annotation_text</c>: what the session gets for a new annotation.</summary>
+    public static string AnnotationText(JsonObject a, string pageUrl)
+    {
+        var aid = Or(a["id"], "?");
+        var kind = Or(a["kind"], "feedback");
+        var sb = new StringBuilder($"Annotation {aid} from agentation on {(pageUrl.Length > 0 ? pageUrl : "?")}");
+        if (kind != "feedback")
+        {
+            sb.Append($" ({kind})");
+        }
+
+        var comment = Or(a["comment"], string.Empty).Trim();
+        sb.Append(":\n\n").Append(comment.Length > 0 ? comment : "(no comment)").Append("\n\n");
+        sb.Append(Line("Element", a["element"])).Append(Line("Path", a["elementPath"]))
+            .Append(Line("Selected text", a["selectedText"])).Append(Line("React components", a["reactComponents"]))
+            .Append(Line("Source file", a["sourceFile"])).Append(Line("Nearby text", a["nearbyText"]));
+        if (kind != "feedback")
+        {
+            sb.Append("The structured data of this annotation: agentation_get_session with its session.\n");
+        }
+
+        return sb.Append('\n').Append(Rules(aid)).ToString();
+    }
+
+    /// <summary><c>reply_text</c>: what the session gets for a human reply in the thread of an annotation.</summary>
+    public static string ReplyText(JsonObject a, JsonObject message)
+    {
+        var aid = Or(a["id"], "?");
+        var comment = Or(a["comment"], string.Empty).Trim();
+        return $"The user replied in the thread of agentation annotation {aid}"
+            + (comment.Length > 0 ? $" (\"{Head(comment, 200)}\")" : string.Empty) + ":\n\n"
+            + Or(message["content"], string.Empty).Trim() + "\n\n" + Rules(aid);
+    }
+
+    /// <summary>
+    /// <c>annotation_key</c>: one annotation comes twice, by the toolbar's webhook with its id and from the server's SSE
+    /// with another id. What they share is the toolbar's <c>timestamp</c>: the server keeps it.
+    /// </summary>
+    public static string AnnotationKey(JsonObject a) =>
+        Py.Truthy(a["timestamp"]) ? $"a:t{Py.Str(a["timestamp"])}" : $"a:{Py.Str(a["id"])}";
+
+    /// <summary><c>annotation_event</c>: the event of a pending annotation; null for one without an id or not pending.</summary>
+    public static JsonObject? AnnotationEvent(JsonObject a, string pageUrl)
+    {
+        var status = a["status"];
+        if (!Py.Truthy(a["id"]) || !(status is null || Py.AsString(status) == "pending"
+                || (status is JsonValue sv && sv.GetValueKind() == JsonValueKind.Null)))
+        {
+            return null;
+        }
+
+        return new JsonObject
+        {
+            ["source"] = Source,
+            ["key"] = AnnotationKey(a),
+            ["aliases"] = new JsonArray($"a:{Py.Str(a["id"])}"), // the key of 0.2.170–0.2.172
+            ["text"] = AnnotationText(a, pageUrl),
+            ["port"] = PagePort(pageUrl),
+            ["path"] = SourcePath(a),
+            ["created"] = a["timestamp"]?.DeepClone(),
+        };
+    }
+
+    /// <summary><c>reply_event</c>: the event of a human reply in a thread; null for an agent's reply or one without an id.</summary>
+    public static JsonObject? ReplyEvent(JsonObject a, JsonObject message, string pageUrl)
+    {
+        if (!Py.Truthy(message["id"]) || Py.AsString(message["role"]) != "human")
+        {
+            return null;
+        }
+
+        return new JsonObject
+        {
+            ["source"] = Source,
+            ["key"] = $"m:{Py.Str(message["id"])}",
+            ["text"] = ReplyText(a, message),
+            ["port"] = PagePort(pageUrl),
+            ["path"] = SourcePath(a),
+            ["created"] = message["timestamp"]?.DeepClone(),
+        };
+    }
+
+    /// <summary>
+    /// <c>webhook</c>: a webhook of the toolbar (<c>{event, url, annotation | annotations}</c>) or of the server
+    /// (<c>{sessionId, annotations, output}</c>: the "send to the agent" button). A change or removal of an annotation
+    /// is not for the session. With the agentation server running the event takes the server's copy of the annotation
+    /// (its id is what the agentation MCP needs); while the copy is not there yet, nothing: SSE brings it. Without the
+    /// server, the event of the toolbar's data. <paramref name="getJson"/> reads a URL (tests).
+    /// </summary>
+    public static List<JsonObject> Webhook(JsonObject body, IReadOnlyDictionary<string, string>? query = null,
+        Func<IReadOnlyList<string>>? roots = null, double wait = WebhookWait, Func<string, JsonNode?>? getJson = null)
+    {
+        var evt = body["event"];
+        var url = Py.Truthy(body["url"]) ? Py.Str(body["url"])
+            : query is not null && query.TryGetValue("url", out var q) ? q : string.Empty;
+        var noEvent = evt is null || (evt is JsonValue ev && ev.GetValueKind() == JsonValueKind.Null);
+        List<JsonObject> items;
+        if (Py.AsString(evt) == "annotation.add" && body["annotation"] is JsonObject one)
+        {
+            items = [one];
+        }
+        else if ((Py.AsString(evt) == "submit" || noEvent) && body["annotations"] is JsonArray all)
+        {
+            items = [.. all.OfType<JsonObject>()];
+        }
+        else
+        {
+            return [];
+        }
+
+        var server = DiscoverUrl(roots is null ? [] : roots());
+        var output = new List<JsonObject>();
+        foreach (var item in items)
+        {
+            var a = item;
+            if (IsNone(a["sessionId"]) && Py.Truthy(a["timestamp"]))
+            {
+                // an annotation of the toolbar, not of the server
+                var (reached, copy) = ServerCopy(server, a, wait, getJson ?? GetUrl);
+                if (reached && copy is null)
+                {
+                    continue;
+                }
+
+                a = copy ?? a;
+            }
+
+            if (AnnotationEvent(a, url) is { } e)
+            {
+                output.Add(e);
+            }
+        }
+
+        return output;
+    }
+
+    /// <summary>
+    /// <c>run</c>: follows the SSE stream of the agentation server until <paramref name="stop"/>. The address is
+    /// <c>url</c> of <paramref name="cfg"/>, else <see cref="DiscoverUrl"/> of the projects, asked again at each connection.
+    /// </summary>
+    public static void Run(JsonObject cfg, Func<IReadOnlyList<string>> roots, Func<JsonObject, JsonObject> submit,
+        Action<string> log, CancellationToken stop)
+    {
+        var url = cfg["url"];
+        Func<string> urlOf = Py.Truthy(url) ? () => Py.Str(url) : () => DiscoverUrl(roots());
+        new Watcher(urlOf, submit, log).Run(stop);
+    }
+
+    /// <summary>
+    /// <c>_server_copy</c>: the server's copy of a toolbar annotation (the same <c>timestamp</c> and comment); it has
+    /// the id that <c>agentation_reply</c> and <c>agentation_resolve</c> work with. (false, null): the server did not
+    /// answer; (true, null): there is no copy.
+    /// </summary>
+    internal static (bool Reached, JsonObject? Copy) ServerCopy(string url, JsonObject a, double wait, Func<string, JsonNode?> getJson)
+    {
+        var watch = Stopwatch.StartNew();
+        while (true)
+        {
+            JsonArray items;
+            try
+            {
+                items = Py.Or((Py.Or(getJson(url + "/pending"), null) as JsonObject)?["annotations"], null) as JsonArray ?? [];
+            }
+            catch (Exception e) when (IsNetError(e))
+            {
+                return (false, null);
+            }
+
+            foreach (var x in items.OfType<JsonObject>())
+            {
+                if (SameValue(x["timestamp"], a["timestamp"]) && Or(x["comment"], string.Empty) == Or(a["comment"], string.Empty))
+                {
+                    return (true, x);
+                }
+            }
+
+            if (watch.Elapsed.TotalSeconds >= wait)
+            {
+                return (true, null);
+            }
+
+            Thread.Sleep(500);
+        }
+    }
+
+    /// <summary>A failure of the network or of the answer: <c>OSError</c>, <c>ValueError</c>, <c>URLError</c> of Python.</summary>
+    internal static bool IsNetError(Exception e) =>
+        e is IOException or HttpRequestException or JsonException or TaskCanceledException or InvalidOperationException
+            or UriFormatException or ArgumentException or OperationCanceledException;
+
+    /// <summary><c>_get</c>: the JSON of a URL, 5 s at most.</summary>
+    internal static JsonNode? GetUrl(string url) => GetJson(url, TimeSpan.FromSeconds(5));
+
+    internal static JsonNode? GetJson(string url, TimeSpan timeout)
+    {
+        using var cts = new CancellationTokenSource(timeout);
+        using var response = Http.GetAsync(url, cts.Token).GetAwaiter().GetResult();
+        response.EnsureSuccessStatusCode();
+        var bytes = response.Content.ReadAsByteArrayAsync(cts.Token).GetAwaiter().GetResult();
+        return PyJson.Parse(Encoding.UTF8.GetString(bytes));
+    }
+
+    /// <summary>The SSE stream of the server, read line by line; each read waits <see cref="ReadTimeoutSeconds"/> at most.</summary>
+    internal static IEnumerable<string> StreamLines(string url, Action connected, CancellationToken stop)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Get, url);
+        request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("text/event-stream"));
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(stop);
+        cts.CancelAfter(TimeSpan.FromSeconds(ReadTimeoutSeconds));
+        using var response = Http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cts.Token).GetAwaiter().GetResult();
+        response.EnsureSuccessStatusCode();
+        using var stream = response.Content.ReadAsStreamAsync(cts.Token).GetAwaiter().GetResult();
+        using var reader = new StreamReader(stream, new UTF8Encoding(false, false));
+        connected();
+        while (true)
+        {
+            cts.CancelAfter(TimeSpan.FromSeconds(ReadTimeoutSeconds));
+            var line = reader.ReadLineAsync(cts.Token).AsTask().GetAwaiter().GetResult();
+            if (line is null)
+            {
+                yield break;
+            }
+
+            yield return line;
+        }
+    }
+
+    // _url_from_args: the address of a server entry of the MCP configuration, or null when it is not agentation
+    private static string? UrlFromArgs(List<JsonNode?> raw)
+    {
+        var args = raw.Select(Py.Str).ToList();
+        if (!args.Any(a => a.Contains("agentation-mcp", StringComparison.Ordinal)))
+        {
+            return null;
+        }
+
+        foreach (var flag in new[] { "--http-url", "--port" })
+        {
+            var i = args.IndexOf(flag);
+            if (i >= 0 && i + 1 < args.Count)
+            {
+                var v = args[i + 1];
+                return flag == "--http-url" ? v.TrimEnd('/') : $"http://localhost:{v}";
+            }
+        }
+
+        return DefaultUrl;
+    }
+
+    private static List<string> ClaudeJsonFiles()
+    {
+        var files = new List<string>();
+        if (Environment.GetEnvironmentVariable("CLAUDE_CONFIG_DIR") is { Length: > 0 } dir)
+        {
+            files.Add(Path.Combine(dir, ".claude.json"));
+        }
+
+        files.Add(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".claude.json"));
+        return files;
+    }
+
+    // (d.get(key) or {}).values()
+    private static IEnumerable<JsonNode?> Values(JsonNode? node) =>
+        Py.Or(node, null) is JsonObject o ? o.Select(p => p.Value) : [];
+
+    // _line: "label: value\n" (400 characters at most), nothing for an empty value
+    private static string Line(string label, JsonNode? value)
+    {
+        var v = Or(value, string.Empty).Trim();
+        return v.Length > 0 ? $"{label}: {Head(v, 400)}\n" : string.Empty;
+    }
+
+    // _source_path: the absolute path of sourceFile without :line[:column]; null for a relative one
+    private static string? SourcePath(JsonObject a)
+    {
+        var f = LineColumn().Replace(Or(a["sourceFile"], string.Empty).Trim(), string.Empty);
+        return f.Length > 0 && Path.IsPathFullyQualified(f) ? f : null;
+    }
+
+    private static string Rules(string aid) => string.Format(CultureInfo.InvariantCulture, ReplyRules, aid);
+
+    // str(x or fallback)
+    private static string Or(JsonNode? node, string fallback) => Py.Truthy(node) ? Py.Str(node) : fallback;
+
+    private static bool IsNone(JsonNode? node) => node is null || (node is JsonValue v && v.GetValueKind() == JsonValueKind.Null);
+
+    // ==: numbers by value (1796218831653 == 1796218831653.0), the rest as JSON
+    private static bool SameValue(JsonNode? x, JsonNode? y)
+    {
+        if (IsNone(x) || IsNone(y))
+        {
+            return IsNone(x) && IsNone(y);
+        }
+
+        if (x is JsonValue xv && y is JsonValue yv && xv.GetValueKind() == JsonValueKind.Number && yv.GetValueKind() == JsonValueKind.Number)
+        {
+            return Py.Float(xv) == Py.Float(yv);
+        }
+
+        return JsonNode.DeepEquals(x, y);
+    }
+
+    // s[:n]: n code points, as Python counts them (a character outside the BMP is one, not two UTF-16 units)
+    private static string Head(string s, int n)
+    {
+        if (s.Length <= n)
+        {
+            return s;
+        }
+
+        var sb = new StringBuilder();
+        var count = 0;
+        foreach (var rune in s.EnumerateRunes())
+        {
+            if (count++ == n)
+            {
+                break;
+            }
+
+            sb.Append(rune.ToString());
+        }
+
+        return sb.ToString();
+    }
+
+    [GeneratedRegex(@"(:\d+){1,2}$")]
+    private static partial Regex LineColumn();
+}
+
+/// <summary>
+/// <c>Watcher</c>: the subscription to the SSE stream of the agentation server. <see cref="Handle"/> turns one SSE
+/// event into aiflow events (to <c>submit</c>).
+/// </summary>
+public sealed class Watcher
+{
+    private readonly Func<string> _urlOf;
+    private readonly Func<JsonObject, JsonObject> _submit;
+    private readonly Action<string> _log;
+    private readonly Func<string, JsonNode?> _getJson;
+    private readonly Dictionary<string, JsonObject> _sessions = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _unmatched = new(StringComparer.Ordinal);
+
+    /// <param name="url">The address of the server, asked again at each connection.</param>
+    /// <param name="submit">Delivers an event: <c>Events.Submit</c> of the service.</param>
+    /// <param name="log">The log of the service.</param>
+    /// <param name="getJson">Reads a path of the server API (tests); null: HTTP, 15 s at most.</param>
+    public Watcher(Func<string> url, Func<JsonObject, JsonObject> submit, Action<string> log, Func<string, JsonNode?>? getJson = null)
+    {
+        _urlOf = url;
+        Url = url().TrimEnd('/');
+        _submit = submit;
+        _log = log;
+        _getJson = getJson ?? (path => Agentation.GetJson(Url + path, TimeSpan.FromSeconds(15)));
+    }
+
+    /// <summary>The address of the server, without the final <c>/</c>.</summary>
+    public string Url { get; private set; }
+
+    /// <summary><c>handle</c>: one SSE event; true when it delivered a new event to a task.</summary>
+    public bool Handle(JsonObject ev)
+    {
+        var kind = Py.AsString(ev["type"]);
+        var sidNode = ev["sessionId"];
+        if (!Py.Truthy(sidNode) || Py.Or(ev["payload"], new JsonObject()) is not JsonObject p)
+        {
+            return false;
+        }
+
+        var sid = Py.Str(sidNode);
+        if (kind == "annotation.created")
+        {
+            return Send(sid, Agentation.AnnotationEvent(p, PageUrl(sid)));
+        }
+
+        if (kind == "thread.message" && Py.AsString(p["role"]) == "human")
+        {
+            var annotations = Py.Or(Session(sid, fresh: true)["annotations"], null) as JsonArray ?? [];
+            var ann = annotations.OfType<JsonObject>().FirstOrDefault(a =>
+                (Py.Or(a["thread"], null) as JsonArray ?? []).OfType<JsonObject>()
+                    .Any(m => JsonNode.DeepEquals(m["id"], p["id"])));
+            return Send(sid, ann is null ? null : Agentation.ReplyEvent(ann, p, PageUrl(sid)));
+        }
+
+        return false;
+    }
+
+    /// <summary><c>stream</c>: one connection to the stream, until it ends or fails.</summary>
+    public void Stream(CancellationToken stop)
+    {
+        Url = _urlOf().TrimEnd('/');
+        var lines = Agentation.StreamLines(Url + "/events?agent=true", () =>
+        {
+            _log($"agentation: connected to {Url}");
+            _unmatched.Clear();
+        }, stop);
+        foreach (var line in lines)
+        {
+            if (!line.StartsWith("data: ", StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            try
+            {
+                if (PyJson.Parse(line[6..]) is JsonObject ev)
+                {
+                    Handle(ev);
+                }
+            }
+            catch (Exception e) when (Agentation.IsNetError(e))
+            {
+                _log($"agentation: event not handled: {e.Message}");
+            }
+        }
+    }
+
+    /// <summary><c>run</c>: connects again <see cref="Agentation.RetrySeconds"/> after each end, until <paramref name="stop"/>.</summary>
+    public void Run(CancellationToken stop)
+    {
+        var down = string.Empty;
+        while (!stop.IsCancellationRequested)
+        {
+            try
+            {
+                Stream(stop);
+                down = string.Empty;
+            }
+            catch (Exception e) when (Agentation.IsNetError(e))
+            {
+                if (stop.IsCancellationRequested)
+                {
+                    return;
+                }
+
+                if (down != Url)
+                {
+                    _log($"agentation: {Url} unavailable ({e.Message}); retrying every {Agentation.RetrySeconds} s");
+                    down = Url;
+                }
+            }
+
+            stop.WaitHandle.WaitOne(TimeSpan.FromSeconds(Agentation.RetrySeconds));
+        }
+    }
+
+    private JsonObject Session(string sid, bool fresh = false)
+    {
+        if (fresh || !_sessions.ContainsKey(sid))
+        {
+            _sessions[sid] = Py.Or(_getJson($"/sessions/{sid}"), null) as JsonObject ?? [];
+        }
+
+        return _sessions[sid];
+    }
+
+    private string PageUrl(string sid) => Py.Truthy(Session(sid)["url"]) ? Py.Str(Session(sid)["url"]) : string.Empty;
+
+    private bool Send(string sid, JsonObject? ev)
+    {
+        if (ev is null)
+        {
+            return false;
+        }
+
+        var res = _submit(ev);
+        var ok = Py.Truthy(res["ok"]);
+        var duplicate = Py.Truthy(res["duplicate"]);
+        if (ok && !duplicate)
+        {
+            var project = Path.GetFileName(Path.TrimEndingDirectorySeparator(Py.Str(res["project"])));
+            _log($"agentation: {Py.Str(ev["key"])} → {project}/{Py.Str(res["task"])}");
+        }
+        else if (!ok && _unmatched.Add(sid))
+        {
+            var page = Session(sid)["url"];
+            _log($"agentation: {(Py.Truthy(page) ? Py.Str(page) : sid)}: {Py.Str(res["error"])}; the annotation waits");
+        }
+
+        return ok && !duplicate;
+    }
+}

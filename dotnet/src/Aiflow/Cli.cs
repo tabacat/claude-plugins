@@ -67,6 +67,12 @@ public static class Cli
             return seams.RunHub([.. args.Skip(1).Where(a => a is not "--hub" and not "--foreground")]);
         }
 
+        if (args.Count > 0 && args[0] == "hook")
+        {
+            // the hooks of Claude Code: JSON on stdin, JSON (or nothing) on stdout, always exit 0; no parser, no state
+            return Hooks.HookCommand.Run([.. args.Skip(1)], stdin, stdout, stderr, seams);
+        }
+
         var argv = args.ToList();
         List<string>? tail = null;
         if (argv.Count > 0 && argv[0] == "serve" && argv.IndexOf("--") is var cut and >= 0)
