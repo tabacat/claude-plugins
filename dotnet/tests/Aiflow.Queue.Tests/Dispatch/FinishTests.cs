@@ -68,6 +68,53 @@ public sealed class FinishTests : ProjectCase
         Assert.True(Py.Truthy(Task("a")["cleaned"]));
     }
 
+    /// <summary>
+    /// <c>ReviewQueue.test_cancelled_task_names_its_undelivered_amendments</c>: one <c>amend_lost</c> event with the
+    /// texts of the amendments that did not reach the task; a delivered or a moved amendment is not in it.
+    /// </summary>
+    [Fact]
+    public void CancelledTaskNamesItsUndeliveredAmendments()
+    {
+        Add("a", new JsonObject
+        {
+            ["state"] = "cancelled",
+            ["pr"] = 1,
+            ["amendments"] = new JsonArray(
+                Amendment(1, "добавить тест", delivered: false),
+                Amendment(2, "уже дошло", delivered: true),
+                Amendment(3, "вынесено", delivered: false, moved: true)),
+        });
+        var lost = Tick().Where(e => Py.Str(e["kind"]) == "amend_lost").ToList();
+        var text = Assert.Single(lost)["text"]!.ToString();
+        Assert.Contains("добавить тест", text);
+        Assert.Contains("№1", text);
+        Assert.DoesNotContain("уже дошло", text);
+        Assert.DoesNotContain("вынесено", text);
+        Assert.True(Py.Truthy(Task("a")["amend_lost_told"]));
+        Assert.True(Py.Truthy(Task("a")["cleaned"]));
+        Patch("a", new JsonObject { ["cleaned"] = null });
+        Assert.DoesNotContain(Tick(), e => Py.Str(e["kind"]) == "amend_lost"); // said once
+    }
+
+    private static JsonObject Amendment(int n, string text, bool delivered, bool moved = false)
+    {
+        var a = new JsonObject
+        {
+            ["n"] = n,
+            ["at"] = "2026-01-01T00:00:00+00:00",
+            ["text"] = text,
+            ["source"] = "panel",
+            ["author"] = null,
+            ["delivered_at"] = delivered ? "2026-01-01T00:01:00+00:00" : null,
+        };
+        if (moved)
+        {
+            a["moved_to"] = "b";
+        }
+
+        return a;
+    }
+
     /// <summary><c>SettleWaitingSessions.test_waiting_sessions_of_a_finished_task_are_closed</c>.</summary>
     [Fact]
     public void WaitingSessionsOfAFinishedTaskAreClosed()
