@@ -40,6 +40,9 @@ internal sealed class FakeReviewRunner(string cwd) : IReviewRunner
     /// <summary>The answers of <c>gh pr checks --json</c> in turn; the last one stays.</summary>
     public List<JsonArray> Checks { get; set; } = [Bucket("pass")];
 
+    /// <summary>The answer of <c>gh pr view --json mergeable</c>.</summary>
+    public string Mergeable { get; set; } = "MERGEABLE";
+
     public int Behind { get; set; }
 
     public List<List<string>> Merges { get; } = [];
@@ -121,7 +124,7 @@ internal sealed class FakeReviewRunner(string cwd) : IReviewRunner
         if (a.Take(2).SequenceEqual(["pr", "view"]))
         {
             var fields = a[a.IndexOf("--json") + 1];
-            return fields == "mergeable" ? Out("""{"mergeable": "MERGEABLE"}""") : Out(PyJson.Line(Pr));
+            return fields == "mergeable" ? Out($$"""{"mergeable": "{{Mergeable}}"}""") : Out(PyJson.Line(Pr));
         }
 
         if (a.Take(2).SequenceEqual(["pr", "diff"]))

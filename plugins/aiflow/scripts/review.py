@@ -1196,17 +1196,22 @@ def failed_logs(r: Runner, failed: list[dict], budget: int = 3000) -> str:
     return text[-budget:]
 
 
+def pr_conflicting(r: Runner, pr: int) -> bool:
+    """PR в конфликте с базовой веткой (mergeable: CONFLICTING). UNKNOWN — GitHub ещё считает: не конфликт."""
+    return r.gh_json("pr", "view", str(pr), "--json", "mergeable").get("mergeable") == "CONFLICTING"
+
+
 def try_merge(r: Runner, pr: int, head: str | None = None) -> str:
     """Смержить PR. head — проверенный коммит: если в ветке уже другой, GitHub мерж отклонит."""
     pin = ["--match-head-commit", head] if head else []
-    if r.gh_json("pr", "view", str(pr), "--json", "mergeable").get("mergeable") == "CONFLICTING":
+    if pr_conflicting(r, pr):
         return "conflict"
     if r.gh_run("pr", "merge", str(pr), "--auto", "--squash", *pin, check=False).returncode == 0:
         return "auto_merge_enabled"
     direct = r.gh_run("pr", "merge", str(pr), "--squash", *pin, check=False)
     if direct.returncode == 0:
         return "merged"
-    if r.gh_json("pr", "view", str(pr), "--json", "mergeable").get("mergeable") == "CONFLICTING":
+    if pr_conflicting(r, pr):
         return "conflict"
     raise RuntimeError(L("не удалось смержить: ", "could not merge: ") + (direct.stderr or "").strip()[:300])
 
@@ -1550,6 +1555,13 @@ def main(argv: list[str] | None = None) -> int:
 
         # CI. Появления проверок ждём до ревьюера: без них мержа не будет, и ревьюер работал бы зря. Конца — вместе
         # с ревьюером, если он нужен: сборка и чтение диффа занимают по 5–10 минут, и по очереди это вдвое дольше.
+        if pr_conflicting(r, args.pr):
+            # Для PR в конфликте с базовой веткой GitHub не запускает workflow pull_request: проверки не появятся.
+            # Так было: очередь ждала их 10 минут, слала пустой коммит и звала человека «CI не появился».
+            CTX["round"] = done
+            finish("merge_conflict", message="there is a conflict with the base branch, and GitHub runs no CI for the PR "
+                                             "until it is resolved: merge the base branch into the PR branch and resolve "
+                                             "it (no rebase, no force push), tests, push and aiflow review again")
         checks = checks_appear(r, args.pr, required, appear * 60)
         if not checks and required and appear and head:
             kicked = kick_ci(r, args.pr, head)  # событие о PR могло потеряться у GitHub: один пустой коммит

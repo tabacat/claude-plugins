@@ -447,6 +447,19 @@ public static class ReviewRound
             // CI. The checks must appear before the reviewer starts: without them there is no merge, and the reviewer would
             // work in vain. Their end is awaited together with the reviewer when it is needed: the build and the reading of
             // the diff take 5–10 minutes each, and one after the other is twice as long.
+            if (MergeHelpers.PrConflicting(r, prNumber))
+            {
+                // GitHub runs no pull_request workflow for a PR that conflicts with the base branch: the checks never appear.
+                // So it was: the queue waited for them, pushed an empty commit and called a human "no CI".
+                ctx.Round = done;
+                Finish("merge_conflict", data: new JsonObject
+                {
+                    ["message"] = "there is a conflict with the base branch, and GitHub runs no CI for the PR until it is "
+                        + "resolved: merge the base branch into the PR branch and resolve it (no rebase, no force push), "
+                        + "tests, push and aiflow review again",
+                });
+            }
+
             var checks = ChecksAppear();
             if (checks.Count == 0 && required && appear != 0 && head is not null && head.Length > 0)
             {

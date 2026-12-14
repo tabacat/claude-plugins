@@ -157,6 +157,9 @@ public static partial class MergeHelpers
 
     private static string StreakPath(string root, string tid) => Path.Combine(Store.StateDir(root), tid, "review_state.json");
 
+    /// <summary><c>pr_conflicting</c>: the PR conflicts with the base branch (mergeable: CONFLICTING); UNKNOWN is not a conflict.</summary>
+    public static bool PrConflicting(IReviewRunner r, long pr) => Conflicting(r, pr.ToString(CultureInfo.InvariantCulture));
+
     private static bool Conflicting(IReviewRunner r, string number) =>
         (r.GhJson("pr", "view", number, "--json", "mergeable") as JsonObject)?["mergeable"] is JsonValue v
         && Py.AsString(v) == "CONFLICTING";

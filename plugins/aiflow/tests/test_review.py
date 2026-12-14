@@ -52,6 +52,7 @@ class FakeRunner:
         self.file_comments: list[dict] = []  # комментарии к файлу целиком (subject_type: file)
         self.file_comment_ok = True
         self.labels: list[str] = []
+        self.mergeable = "MERGEABLE"
 
     def gh_run(self, *args, check=True, timeout=180):
         a = [str(x) for x in args]
@@ -60,7 +61,7 @@ class FakeRunner:
         if a[:2] == ["pr", "view"]:
             fields = a[a.index("--json") + 1]
             if fields == "mergeable":
-                return out(json.dumps({"mergeable": "MERGEABLE"}))
+                return out(json.dumps({"mergeable": self.mergeable}))
             return out(json.dumps(self.pr))
         if a[:2] == ["pr", "diff"]:
             return out("\n".join(self.files) + "\n" if "--name-only" in a else self.diff)
@@ -305,6 +306,20 @@ class ReviewMain(ProjectCase):
         self.assertIn("repos/o/r/git/refs/heads/ai/a", patch)
         self.assertIn("force=false", patch)
         self.assertIn(("git", "update-ref", "refs/heads/ai/a", "sha2", "sha1"), calls)
+
+    def test_conflict_goes_back_to_the_worker_without_waiting_for_ci(self):
+        """GitHub не запускает CI для PR в конфликте. Так было: очередь ждала проверок, слала пустой коммит и звала
+        человека «CI не появился», хотя исполнителю надо было влить базовую ветку."""
+        (self.root / ".github" / "workflows").mkdir(parents=True)
+        (self.root / ".github" / "workflows" / "ci.yml").write_text("name: CI\n", encoding="utf-8")
+        self.r.mergeable = "CONFLICTING"
+        self.r.checks = [[]]
+        kicks = []
+        with mock.patch.object(review, "kick_ci", lambda r, pr, head: kicks.append(head) or "sha2"):
+            res = self.run_review()
+        self.assertEqual(res["status"], "merge_conflict")
+        self.assertIn("merge the base branch", res["message"])
+        self.assertEqual((kicks, self.reviewer_calls, self.r.merges), ([], [], []))
 
     def test_no_checks_is_not_a_pass_when_ci_is_required(self):
         (self.root / ".github" / "workflows").mkdir(parents=True)
