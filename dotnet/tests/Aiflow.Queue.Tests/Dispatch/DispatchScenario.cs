@@ -191,6 +191,39 @@ public sealed partial class DispatchScenario : IDisposable
                 })).ToJsonString() + "\n");
                 Transcripts.ForgetCaches();
                 break;
+            case "command":
+                _store.Command(s["cmd"]!.AsObject().DeepClone().AsObject());
+                break;
+            case "pause":
+                var q = _store.Queue();
+                var pauses = q["pauses"] as JsonObject ?? [];
+                q["pauses"] = pauses;
+                pauses[Py.Str(s["reason"])] = new JsonObject
+                {
+                    ["at"] = Ago(5),
+                    ["until"] = s.ContainsKey("until") ? Ago((double)Py.Int(s["until"])!) : null,
+                    ["note"] = "",
+                };
+                _store.SaveQueue(q); // base_missing: check_base is not ported yet, the pause stays as in Python
+                break;
+            case "limit":
+                Limit(id, role!, Py.Truthy(s["api"]), (double)(Py.Int(s["minutes"]) ?? 1), Py.AsString(s["state"]) ?? "done");
+                break;
+            case "deps":
+                var t = _store.Task(id)!;
+                if (s.ContainsKey("depends_on"))
+                {
+                    t["depends_on"] = s["depends_on"]?.DeepClone();
+                }
+
+                if (s.ContainsKey("state"))
+                {
+                    t["state"] = s["state"]?.DeepClone(); // the other task ended: it is cleaned up and no longer moves
+                    t["cleaned"] = true;
+                }
+
+                _store.SaveTask(t);
+                break;
             case "hung":
                 Hung(id, role!, (double)Py.Int(s["minutes"])!, (double)Py.Int(s["output_age"])!);
                 break;
@@ -246,6 +279,41 @@ public sealed partial class DispatchScenario : IDisposable
         {
             _claude.Sessions[Sid(tid, role)]["updatedAt"] = Ago(minutes);
         }
+    }
+
+    /// <summary>The last turn of the session ended with a usage-limit error without a reset time, or an API failure.</summary>
+    private void Limit(string tid, string role, bool api, double minutes, string state)
+    {
+        var at = DateTimeOffset.UtcNow - TimeSpan.FromMinutes(minutes);
+        var error = api
+            ? new JsonObject { ["error"] = "server_error" }
+            : new JsonObject { ["error"] = "rate_limit", ["apiErrorStatus"] = 429 };
+        var text = api ? "API Error: No response from API." : "You've hit your usage limit";
+        var last = new JsonObject { ["type"] = "assistant", ["timestamp"] = Time.Iso(at), ["isApiErrorMessage"] = true };
+        foreach (var (key, value) in error)
+        {
+            last[key] = value?.DeepClone();
+        }
+
+        last["message"] = new JsonObject
+        {
+            ["model"] = "<synthetic>",
+            ["role"] = "assistant",
+            ["content"] = new JsonArray(new JsonObject { ["type"] = "text", ["text"] = text }),
+        };
+        JsonObject[] rows =
+        [
+            new()
+            {
+                ["type"] = "user",
+                ["timestamp"] = Time.Iso(at - TimeSpan.FromMinutes(5)),
+                ["message"] = new JsonObject { ["role"] = "user", ["content"] = "go" },
+            },
+            last,
+        ];
+        Write(TranscriptPath(tid, role), string.Concat(rows.Select(r => r.ToJsonString() + "\n")));
+        Transcripts.ForgetCaches();
+        _claude.FinishTurn(Sid(tid, role), state, minutes);
     }
 
     private void Hung(string tid, string role, double minutes, double outputAge)
