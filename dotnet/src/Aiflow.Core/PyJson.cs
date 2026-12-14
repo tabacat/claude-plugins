@@ -28,6 +28,17 @@ public static partial class PyJson
         return sb.Append('\n').ToString();
     }
 
+    /// <summary>
+    /// <c>json.dumps(x, ensure_ascii=False, indent=width)</c> without a final newline (<c>opencode.json</c> of the
+    /// reviewer has <c>indent=1</c>).
+    /// </summary>
+    public static string Indented(JsonNode? node, int width)
+    {
+        var sb = new StringBuilder();
+        WriteNode(sb, node, 0, indented: true, ascii: false, width);
+        return sb.ToString();
+    }
+
     /// <summary>One line, non-ASCII as is: a line of <c>events.jsonl</c>, <c>commands.jsonl</c>, <c>log.jsonl</c>.</summary>
     public static string Line(JsonNode? node)
     {
@@ -300,7 +311,7 @@ public static partial class PyJson
         }
     }
 
-    private static void WriteNode(StringBuilder sb, JsonNode? node, int level, bool indented, bool ascii)
+    private static void WriteNode(StringBuilder sb, JsonNode? node, int level, bool indented, bool ascii, int width = 2)
     {
         switch (node)
         {
@@ -318,13 +329,13 @@ public static partial class PyJson
                 var firstKey = true;
                 foreach (var (key, value) in obj)
                 {
-                    Separator(sb, ref firstKey, level + 1, indented);
+                    Separator(sb, ref firstKey, level + 1, indented, width);
                     WriteString(sb, key, ascii);
                     sb.Append(": ");
-                    WriteNode(sb, value, level + 1, indented, ascii);
+                    WriteNode(sb, value, level + 1, indented, ascii, width);
                 }
 
-                Close(sb, level, indented).Append('}');
+                Close(sb, level, indented, width).Append('}');
                 return;
             case JsonArray arr:
                 if (arr.Count == 0)
@@ -337,11 +348,11 @@ public static partial class PyJson
                 var firstItem = true;
                 foreach (var item in arr)
                 {
-                    Separator(sb, ref firstItem, level + 1, indented);
-                    WriteNode(sb, item, level + 1, indented, ascii);
+                    Separator(sb, ref firstItem, level + 1, indented, width);
+                    WriteNode(sb, item, level + 1, indented, ascii, width);
                 }
 
-                Close(sb, level, indented).Append(']');
+                Close(sb, level, indented, width).Append(']');
                 return;
             case JsonValue v:
                 switch (v.GetValueKind())
@@ -365,7 +376,7 @@ public static partial class PyJson
         }
     }
 
-    private static void Separator(StringBuilder sb, ref bool first, int level, bool indented)
+    private static void Separator(StringBuilder sb, ref bool first, int level, bool indented, int width)
     {
         if (!first)
         {
@@ -375,12 +386,12 @@ public static partial class PyJson
         first = false;
         if (indented)
         {
-            sb.Append('\n').Append(' ', level * 2);
+            sb.Append('\n').Append(' ', level * width);
         }
     }
 
-    private static StringBuilder Close(StringBuilder sb, int level, bool indented) =>
-        indented ? sb.Append('\n').Append(' ', level * 2) : sb;
+    private static StringBuilder Close(StringBuilder sb, int level, bool indented, int width) =>
+        indented ? sb.Append('\n').Append(' ', level * width) : sb;
 
     private static void WriteString(StringBuilder sb, string s, bool ascii)
     {

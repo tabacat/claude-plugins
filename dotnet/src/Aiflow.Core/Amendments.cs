@@ -58,6 +58,18 @@ public static partial class Amendments
         return string.Join(", ", items.Select(a => sign + Py.Str(a["n"])));
     }
 
+    /// <summary>
+    /// <c>amend_list</c> of <c>aiflow_prompts.py</c>: the amendments as the prompts and the reviewer brief list them,
+    /// "Amendment 2 (user, 2026-12-13 08:00):" and the text.
+    /// </summary>
+    public static string List(IEnumerable<JsonObject> items) => string.Join("\n\n", items.Select(a =>
+    {
+        var at = Py.Str(a["at"]);
+        at = (at.Length > 16 ? at[..16] : at).Replace('T', ' ');
+        var author = Py.Truthy(a["author"]) ? Py.Str(a["author"]) : "user";
+        return $"Amendment {Py.Str(a["n"])} ({author}, {at}):\n{Py.Str(a["text"]).Trim()}";
+    }));
+
     private static IEnumerable<JsonObject> All(JsonObject t) =>
         (Py.Or(t["amendments"], null) as JsonArray ?? []).OfType<JsonObject>();
 

@@ -170,6 +170,19 @@ public sealed class GhTests
         latest[0]["status"] = "queued";
         Assert.Equal("""{"status": "in_progress"}""", PyJson.Line(gh.LastPushRun("master", latest)));
         Assert.Null(gh.LastPushRun("master", []));
+
+        // only pull_request workflows: no push run at all
+        var prOnly = new JsonArray(Run("pr-only", "pull_request", "completed", "failure", "2026-12-13T10:04:00Z"));
+        var none = new GH(".", "gh", new RecordingRunner(call => RecordingRunner.Result(call, stdout: PyJson.Line(prOnly))), _ => { });
+        Assert.Empty(none.PushRuns("master")!);
+        Assert.Null(none.LastPushRun("master", none.PushRuns("master")!));
+
+        // a push run that still goes: the base branch is in progress
+        var going = new JsonArray(
+            Run("ci", "push", "in_progress", string.Empty, "2026-12-13T10:05:00Z"),
+            Run("lint", "push", "completed", "success", "2026-12-13T10:01:00Z"));
+        var running = new GH(".", "gh", new RecordingRunner(call => RecordingRunner.Result(call, stdout: PyJson.Line(going))), _ => { });
+        Assert.Equal("""{"status": "in_progress"}""", PyJson.Line(running.LastPushRun("master", running.PushRuns("master")!)));
     }
 
     [Fact]
