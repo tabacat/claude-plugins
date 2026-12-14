@@ -229,7 +229,8 @@ $mutex.ReleaseMutex()
             RedirectStandardError = true,
         };
         foreach (var a in command.Skip(1)) info.ArgumentList.Add(a);
-        using var process = Process.Start(info);
+        // not disposed: the async readers keep draining the pipes until the tray exits
+        var process = Process.Start(info);
         if (process is null) return false;
         process.StandardInput.Close();
         // nobody reads the pipes: drain them so the icon never blocks on a full buffer

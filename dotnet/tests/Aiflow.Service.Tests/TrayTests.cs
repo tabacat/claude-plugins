@@ -49,6 +49,16 @@ public sealed class TrayTests : ServiceCase
     }
 
     [Fact]
+    public void Script_ends_with_one_newline_after_the_last_command()
+    {
+        var text = Tray.TrayPs.Replace("\r\n", "\n");
+
+        Assert.EndsWith("$mutex.ReleaseMutex()\n", text);
+        Assert.False(text.EndsWith("\n\n", StringComparison.Ordinal));
+        Assert.StartsWith("param([string]$Url,", text);
+    }
+
+    [Fact]
     public void Own_shortcut_is_not_taken_for_the_installed_app()
     {
         File.WriteAllText(Path.Combine(Home, "aiflow.ico"), "x");
