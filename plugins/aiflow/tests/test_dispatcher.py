@@ -4882,7 +4882,7 @@ class AppAddress(ProjectCase):
         text = self.svc._write_launcher().read_text(encoding="utf-8")
         compile(text, "launcher.py", "exec")
         self.assertIn('sys.argv[1] == "url"', text)
-        self.assertIn('script, "url", sys.argv[2]', text)
+        self.assertIn('["url", sys.argv[2]]', text)
         self.assertEqual(aiflow.main(["url", "aiflow://panel"]), 0)  # команда, которую запускает launcher
         self.assertEqual(self.opened, ["http://127.0.0.1:8765/"])
 
