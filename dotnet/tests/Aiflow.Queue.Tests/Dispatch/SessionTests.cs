@@ -317,7 +317,8 @@ public sealed class BlockedSessionSaysWhyTests : ProjectCase
     [Fact]
     public void PathRequestStaysUntilThePathIsAllowed()
     {
-        // the dispatcher half: the answered wait goes, the request stays; allow_paths → dotnet-dispatch-control
+        // the dispatcher half: the answered wait goes, the request stays until the allow_paths command; the panel row
+        // (asks_paths, wants_paths) → dotnet-view-state, the aiflow allow-path command → dotnet-cli
         var sid = Start();
         Claude.Sessions[sid]["state"] = "blocked";
         Claude.Sessions[sid]["waitingFor"] = "ответ";
@@ -334,6 +335,23 @@ public sealed class BlockedSessionSaysWhyTests : ProjectCase
         Assert.Null(t["waits"]);
         Assert.True(Py.Truthy(t["path_asked"]));
         Assert.Equal([".claude/skills/x/SKILL.md"], Paths(t));
+        Store.Command(new JsonObject { ["cmd"] = "allow_paths", ["id"] = "a", ["paths"] = new JsonArray(".claude/skills/x/SKILL.md") });
+        Tick();
+        t = Task("a");
+        Assert.Empty(Paths(t));
+        Assert.False(Py.Truthy(t["path_asked"]));
+    }
+
+    [Fact]
+    public void AllowedPathWakesTheSessionThatAsked()
+    {
+        var sid = Start();
+        Claude.Sessions[sid]["state"] = "blocked";
+        Claude.Sessions[sid]["waitingFor"] = "ответ";
+        Tick();
+        Store.Command(new JsonObject { ["cmd"] = "paths_allowed", ["id"] = "a", ["paths"] = new JsonArray(".claude/skills/x/SKILL.md") });
+        Tick();
+        Assert.Contains("allowed these protected paths", LastResumed);
     }
 }
 

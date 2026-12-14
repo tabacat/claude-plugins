@@ -239,6 +239,19 @@ public sealed class EnglishEventsTests : ProjectCase
         Assert.Equal("a: plan ready — PR #7", Py.Str(plan["text"]));
         Assert.Equal(("plan_review", "complex"), (State("a"), Py.Str(Task("a")["complexity"])));
     }
+
+    [Fact]
+    public void ManualPauseAndResume()
+    {
+        Environment.SetEnvironmentVariable("AIFLOW_LANG", "en");
+        Lang.Forget();
+        Store.Command(new JsonObject { ["cmd"] = "pause" });
+        Assert.Equal(["queue paused manually"],
+            Tick().Where(e => Py.Str(e["kind"]) == "paused").Select(e => Py.Str(e["text"])));
+        Store.Command(new JsonObject { ["cmd"] = "resume" });
+        Assert.Equal(["queue resumed"],
+            Tick().Where(e => Py.Str(e["kind"]) == "unpaused").Select(e => Py.Str(e["text"])));
+    }
 }
 
 /// <summary><c>SearchRule</c> of <c>test_dispatcher.py</c>: the rule of the code search in the launch prompt.</summary>

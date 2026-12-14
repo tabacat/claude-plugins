@@ -272,6 +272,25 @@ public sealed class PlanQuestionsTests : ProjectCase
         Assert.Equal("in_progress", State("a"));
     }
 
+    [Fact]
+    public void ApproveFromTheQueueAndItsRefusal()
+    {
+        WithQuestions();
+        Tick();
+        Store.Command(new JsonObject { ["cmd"] = "approve", ["id"] = "a" });
+        var events = Tick();
+        Assert.DoesNotContain("plan-approved", Gh.Labels(3));
+        Assert.Contains(events, e => Py.Str(e["kind"]) == "error" && Py.Str(e["text"]).Contains("план не одобрен"));
+        Gh.Prs[3]["body"] = FakeGh.Plan;
+        var cid = Store.Command(new JsonObject { ["cmd"] = "approve", ["id"] = "a" });
+        Assert.NotNull(Store.DropCommand(cid)); // cancelled before the pass
+        Tick();
+        Assert.DoesNotContain("plan-approved", Gh.Labels(3));
+        Store.Command(new JsonObject { ["cmd"] = "approve", ["id"] = "a" });
+        Tick();
+        Assert.Contains("plan-approved", Gh.Labels(3));
+    }
+
     private void WithQuestions()
     {
         Add("a");
@@ -453,19 +472,18 @@ public sealed class AmendmentNotInThePlanYetTests : ProjectCase
 /// <summary>
 /// The amendments of a running task: a PR comment, the hook inbox of a working session and the wake of a session that
 /// ended its turn (<c>handle_amendments</c>, <c>scan_comments</c>, <c>sync_inbox</c>, <c>post_amendment</c>).
-/// <c>EventReachesAWorkingSessionThroughTheHook</c> is the dispatcher half of the test of <c>test_events.py</c>.
+/// <c>EventReachesAWorkingSessionThroughTheHook</c> is the test of <c>test_events.py</c>.
 /// </summary>
 public sealed class AmendmentTests : ProjectCase
 {
     [Fact]
     public void EventReachesAWorkingSessionThroughTheHook()
     {
-        // Events.Submit queues the command amend (its own tests); process_commands adds the amendment (AddAmendment)
         Add("live", new JsonObject { ["kind"] = "session" });
         Tick();
-        var t = Task("live");
-        NewDispatcher().AddAmendment(t, "сделай кнопку синей", "ci");
-        Store.SaveTask(t);
+        var result = Events.Submit([Store.Root],
+            new JsonObject { ["text"] = "сделай кнопку синей", ["task"] = "live", ["source"] = "ci" }, Env.AiflowHome);
+        Assert.True(Py.Truthy(result["ok"]));
         Tick();
         var inbox = Path.Combine(Env.AiflowHome, "inbox", $"uuid-{Sid("live", "worker")}.json");
         Assert.Contains("сделай кнопку синей", Py.Str((PyJson.Read(inbox) as JsonObject)?["text"]));

@@ -141,6 +141,34 @@ class Case:
         elif do == "says":
             write(self.transcript(s["id"], s["role"]),
                   json.dumps(row("assistant", [{"type": "text", "text": s["text"]}])) + "\n")
+        elif do == "command":
+            self.store.command(s["cmd"])
+        elif do == "pause":
+            q = self.store.queue()
+            q.setdefault("pauses", {})[s["reason"]] = {"at": ago(5), "until": ago(s["until"]) if "until" in s else None,
+                                                     "note": ""}
+            self.store.save_queue(q)
+            if s["reason"] == "base_missing":  # check_base finds no base branch either (no git ls-remote)
+                aiflow._BASE_SEEN[(str(self.root), "master")] = (time.time(), False)
+        elif do == "limit":
+            at = aiflow.now() - dt.timedelta(minutes=s.get("minutes", 1))
+            error = ({"error": "server_error", "text": "API Error: No response from API."} if s.get("api") else
+                     {"error": "rate_limit", "apiErrorStatus": 429, "text": "You've hit your usage limit"})
+            text = error.pop("text")
+            rows = [{"type": "user", "timestamp": aiflow.iso(at - dt.timedelta(minutes=5)),
+                     "message": {"role": "user", "content": "go"}},
+                    {"type": "assistant", "timestamp": aiflow.iso(at), "isApiErrorMessage": True, **error,
+                     "message": {"model": "<synthetic>", "role": "assistant", "content": [{"type": "text", "text": text}]}}]
+            write(self.transcript(s["id"], s["role"]), "".join(json.dumps(r) + "\n" for r in rows))
+            self.claude.finish_turn(self.sid(s["id"], s["role"]), s.get("state", "done"), s.get("minutes", 1))
+        elif do == "deps":
+            t = self.store.task(s["id"])
+            if "depends_on" in s:
+                t["depends_on"] = s["depends_on"]
+            if "state" in s:  # the other task ended: it is cleaned up and no longer moves
+                t["state"] = s["state"]
+                t["cleaned"] = True
+            self.store.save_task(t)
         elif do == "hung":
             output = self.base / "tasks" / "bg1.output"
             write(output, "")

@@ -1,0 +1,4 @@
+== pass 1
+event pause_kept: «Продолжить очередь» эту паузу не снимает: нет базовой ветки — пауза снимется сама, когда базовая ветка появится на origin: создайте её или поправьте base_branch в .aiflow/config.json
+== pass 2
+task a: new, pr None

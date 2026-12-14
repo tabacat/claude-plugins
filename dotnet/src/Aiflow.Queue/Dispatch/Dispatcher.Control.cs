@@ -1,0 +1,475 @@
+using System.Globalization;
+using System.Text.Json.Nodes;
+using Aiflow.Core;
+using Aiflow.Tools;
+
+namespace Aiflow.Queue.Dispatch;
+
+/// <summary>
+/// The control of the queue: the usage limit and API failures, the queue pauses, the commands of the panel and the
+/// CLI, and the pause of one task (<c>aiflow_dispatcher.py</c>).
+/// </summary>
+public partial class Dispatcher
+{
+    /// <summary><c>API_RETRY_WAIT</c>: minutes after an API failure before the session is woken.</summary>
+    public const int ApiRetryWait = 2;
+
+    /// <summary><c>API_RETRY_MAX</c>: in a row for one session; a new report of the session resets the count.</summary>
+    public const int ApiRetryMax = 5;
+
+    /// <summary>
+    /// <c>check_limit</c>: the session hit the usage limit, then the queue pauses. The sign is a text at the end of
+    /// the log, so the same session without progress pauses the queue at most <see cref="Comments.LimitHitsMax"/>
+    /// times in a row: after that these are most likely words of the task itself, and the session is handled as usual.
+    /// </summary>
+    internal bool CheckLimit(JsonObject? entry, JsonObject? t = null)
+    {
+        if (entry is null || entry.Count == 0)
+        {
+            return false;
+        }
+
+        var id = Py.Str(entry["id"]);
+        var text = Tail(Claude.Logs(id), Comments.LimitLogTail);
+        var s = Sess(entry) ?? [];
+        if (!(Comments.LimitRegex().IsMatch(text) || Comments.LimitRegex().IsMatch(PyJson.Line(s))))
+        {
+            return false;
+        }
+
+        if ((Py.Or(Q["pauses"], null) as JsonObject)?.ContainsKey("rate_limit") == true)
+        {
+            return true;
+        }
+
+        if (t is not null)
+        {
+            if (StoppedByLimit(t, RoleOf(t, entry), entry))
+            {
+                return true;
+            }
+
+            var hits = Py.Or(t["limit_hits"], null) as JsonObject ?? [];
+            var n = JsonNode.DeepEquals(hits["sid"], entry["id"]) ? (Py.Int(hits["n"]) ?? 0) + 1 : 1;
+            if (n > Comments.LimitHitsMax)
+            {
+                return false;
+            }
+
+            t["limit_hits"] = new JsonObject { ["sid"] = entry["id"]?.DeepClone(), ["n"] = n };
+            t["limit_stopped"] = new JsonObject
+            {
+                ["sid"] = entry["id"]?.DeepClone(),
+                ["role"] = RoleOf(t, entry),
+                ["at"] = Iso(),
+            };
+        }
+
+        LimitPause(null);
+        return true;
+    }
+
+    /// <summary>
+    /// <c>stopped_by_limit</c>: the turn of the session ended with a usage-limit error (the session journal). Then it
+    /// is not a turn without a report, not a question and not a lost session: the queue pauses until the limit
+    /// resets, remembers the session and wakes it after the reset itself (<see cref="ResumeAfterLimit"/>).
+    /// </summary>
+    internal bool StoppedByLimit(JsonObject t, string role, JsonObject? e)
+    {
+        if (e is null || e.Count == 0)
+        {
+            return false;
+        }
+
+        var hit = ApiErrors.LimitError(SessionUuid(e), _clock);
+        if (hit is null)
+        {
+            return StoppedByApiError(t, role, e);
+        }
+
+        if (!JsonNode.DeepEquals((Py.Or(t["limit_stopped"], null) as JsonObject)?["sid"], e["id"]))
+        {
+            t["limit_stopped"] = new JsonObject { ["sid"] = e["id"]?.DeepClone(), ["role"] = role, ["at"] = hit.At };
+            Store.Log(Py.Str(t["id"]), new JsonObject { ["limit"] = Head(hit.Text, 200), ["role"] = role });
+        }
+
+        if (hit.Reset is not { } reset || reset > Now())
+        {
+            LimitPause(hit.Reset);
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// <c>stopped_by_api_error</c>: the turn ended with an API connection failure (no response, 5xx, overload). It is
+    /// not a question to a human: after <see cref="ApiRetryWait"/> minutes the queue wakes the session itself. At most
+    /// <see cref="ApiRetryMax"/> times in a row; then to a human as usual.
+    /// </summary>
+    internal bool StoppedByApiError(JsonObject t, string role, JsonObject e)
+    {
+        var hit = ApiErrors.TransientApiError(SessionUuid(e), _clock);
+        if (hit is null)
+        {
+            return false;
+        }
+
+        var tries = SetDefaultObject(t, "api_retries");
+        var eid = Py.Str(e["id"]);
+        var mine = Py.Or(tries[eid], null) as JsonObject ?? [];
+        if (JsonNode.DeepEquals(mine["error_at"], hit["at"]))
+        {
+            return true; // this error is handled already: the session was woken, its new turn is awaited
+        }
+
+        var n = Count(mine, "n");
+        if (n >= ApiRetryMax)
+        {
+            return false;
+        }
+
+        if (AgeMinutes(hit["at"]) < ApiRetryWait)
+        {
+            return true; // wait: the connection may not be back yet
+        }
+
+        tries[eid] = new JsonObject { ["n"] = n + 1, ["error_at"] = hit["at"]?.DeepClone() };
+        var text = Py.Str(hit["text"]);
+        Store.Log(Py.Str(t["id"]), new JsonObject { ["api_error"] = Head(text, 200), ["role"] = role });
+        var state = Py.AsString(t["state"]) ?? "in_progress";
+        if (TryResume(t, role, state, Lang.L("сбой связи с API: " + HumanCodes.ShortReason(text, 120),
+                "API connection failure: " + HumanCodes.ShortReason(text, 120)), auto: false))
+        {
+            Touch(t, role);
+            return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// <c>limit_pause</c>: the queue pauses until the limit resets (and two minutes more); an unknown reset time is
+    /// <c>rate_limit_pause_minutes</c>. A new stop with a later reset extends the pause.
+    /// </summary>
+    internal void LimitPause(DateTimeOffset? reset)
+    {
+        DateTimeOffset until;
+        string text;
+        if (reset is { } r)
+        {
+            until = r + TimeSpan.FromMinutes(2);
+            var local = TimeZoneInfo.ConvertTime(until, TimeZoneInfo.Local).ToString("HH:mm", CultureInfo.InvariantCulture);
+            text = Lang.L($"лимит использования: очередь на паузе до {local}, потом остановленные сессии продолжат",
+                $"usage limit: queue paused until {local}, then the stopped sessions continue");
+        }
+        else
+        {
+            var mins = Float(Cfg["rate_limit_pause_minutes"]) is { } m && m != 0 ? m : 30;
+            until = Now() + TimeSpan.FromMinutes(mins);
+            var g = mins.ToString("G", CultureInfo.InvariantCulture);
+            text = Lang.L($"лимит использования: очередь на паузе на {g} мин, потом остановленные сессии продолжат",
+                $"usage limit: queue paused for {g} min, then the stopped sessions continue");
+        }
+
+        var pauses = SetDefaultObject(Q, "pauses");
+        if (!pauses.ContainsKey("rate_limit"))
+        {
+            Pause("rate_limit", null, text);
+            pauses["rate_limit"]!["until"] = Time.Iso(until);
+        }
+        else if (pauses["rate_limit"] is JsonObject cur && Py.Truthy(cur["until"])
+                 && (Time.ParseIso(Py.AsString(cur["until"])) ?? Now()) < until)
+        {
+            cur["until"] = Time.Iso(until); // another project or session learnt a later reset
+        }
+    }
+
+    /// <summary>
+    /// <c>resume_after_limit</c>: the limit pause is gone (the time passed or "Resume queue"): wake every session that
+    /// stopped on it.
+    /// </summary>
+    internal void ResumeAfterLimit(List<JsonObject> tasks)
+    {
+        if ((Py.Or(Q["pauses"], null) as JsonObject)?.ContainsKey("rate_limit") == true)
+        {
+            return;
+        }
+
+        foreach (var t in tasks)
+        {
+            if (Py.Or(t["limit_stopped"], null) is not JsonObject ls || ls.Count == 0 || Py.Truthy(t["hold"]))
+            {
+                continue; // a held task: its session is woken after "Resume"
+            }
+
+            t.Remove("limit_stopped");
+            var role = Py.AsString(Py.Or(ls["role"], null)) ?? "worker";
+            var e = Cur(t, role);
+            if (TaskStates.Terminal.Contains(Py.AsString(t["state"]) ?? string.Empty) || e is null || e.Count == 0
+                || !JsonNode.DeepEquals(e["id"], ls["sid"]) || SState(e) == "working")
+            {
+                Store.SaveTask(t); // the task moved on, or the session is awake already
+                continue;
+            }
+
+            // limit_hits stay: if the "limit" was words of the task itself, the session stops with them again, and
+            // after LimitHitsMax times it is no longer a limit (only a new report resets them)
+            var state = Py.AsString(t["state"]) ?? "in_progress";
+            if (TryResume(t, role, state, Lang.L("лимит использования восстановился", "the usage limit was reset"),
+                    auto: false))
+            {
+                Touch(t, role);
+            }
+            else
+            {
+                ToHuman(t, Lang.L("после сброса лимита использования сессию не удалось возобновить",
+                    "the usage limit was reset, but the session could not be resumed"), "session");
+            }
+
+            Store.SaveTask(t);
+        }
+    }
+
+    /// <summary><c>check_pause_timer</c>: the pauses whose time is over are lifted.</summary>
+    internal void CheckPauseTimer()
+    {
+        var now = Now();
+        var due = (Py.Or(Q["pauses"], null) as JsonObject ?? [])
+            .Where(p => Py.Truthy(p.Value?["until"]) && now >= (Time.ParseIso(Py.AsString(p.Value!["until"])) ?? now))
+            .Select(p => p.Key)
+            .ToList();
+        if (due.Count > 0)
+        {
+            Unpause(due, Lang.L("пауза по лимиту закончилась, очередь продолжает",
+                "the limit pause is over, the queue continues"));
+        }
+    }
+
+    /// <summary>
+    /// <c>hold</c>: the pause of one task (the "Pause" button, <c>aiflow hold</c>): the queue does not start or wake its
+    /// sessions and does not handle its reports and review; the running turn finishes. <c>aiflow unhold</c> goes on
+    /// from the same place.
+    /// </summary>
+    internal void Hold(JsonObject t, bool on, string reason = "")
+    {
+        if (TaskStates.Terminal.Contains(Py.AsString(t["state"]) ?? string.Empty))
+        {
+            return;
+        }
+
+        var id = Py.Str(t["id"]);
+        if (on && !Py.Truthy(t["hold"]))
+        {
+            var hold = new JsonObject { ["at"] = Iso() };
+            if (reason.Length > 0)
+            {
+                hold["reason"] = reason;
+            }
+
+            t["hold"] = hold;
+            Emit(t, "held", Lang.L($"{id}: задача на паузе", $"{id}: task paused") + (reason.Length > 0 ? $" — {reason}" : ""));
+            Store.SaveTask(t); // aiflow review sees the pause at once, before the slow gh call
+            if (Py.Truthy(t["pr"]) && Py.AsString(t["pr_state"]) is not ("draft" or "merged" or "closed"))
+            {
+                // auto-merge enabled before would merge the PR on GitHub while the task is held
+                try
+                {
+                    var p = Gh.Call(["pr", "merge", Py.Str(t["pr"]), "--disable-auto"]);
+                    if (p.ExitCode != 0)
+                    {
+                        var why = (p.Stderr.Length > 0 ? p.Stderr : p.Stdout).Trim();
+                        Store.Log(id, new JsonObject { ["disable_auto_failed"] = Head(why, 300) });
+                    }
+                }
+                catch (Exception e) when (e is AiflowError or IOException)
+                {
+                    Store.Log(id, new JsonObject { ["disable_auto_failed"] = Head(e.Message, 300) });
+                }
+            }
+        }
+        else if (!on && t.Remove("hold", out var was) && Py.Truthy(was))
+        {
+            Emit(t, "unheld", Lang.L($"{id}: задача продолжает", $"{id}: task resumed"));
+        }
+
+        Store.SaveTask(t);
+    }
+
+    /// <summary><c>process_commands</c>: the commands of the panel and the CLI (<c>commands.jsonl</c>).</summary>
+    internal void ProcessCommands(Dictionary<string, JsonObject> byId)
+    {
+        foreach (var node in Store.TakeCommands())
+        {
+            if (node is not JsonObject c)
+            {
+                continue;
+            }
+
+            var kind = Py.AsString(c["cmd"]);
+            var t = Py.AsString(c["id"]) is { } cid ? byId.GetValueOrDefault(cid) : null;
+            switch (kind)
+            {
+                case "pause":
+                    Pause("manual", null, Lang.L("очередь поставлена на паузу вручную", "queue paused manually"),
+                        note: Py.AsString(c["reason"]) ?? string.Empty);
+                    break;
+                case "resume":
+                    Resume();
+                    break;
+                case "accept_red":
+                    AcceptRed();
+                    break;
+                case "fix_base":
+                    WantBaseFix();
+                    break;
+                case "amend" when t is not null:
+                    Amend(t, c);
+                    break;
+                case "retry" when t is not null:
+                    t["retry_requested"] = true;
+                    Store.SaveTask(t);
+                    break;
+                case "hold" or "unhold" when t is not null:
+                    Hold(t, kind == "hold", Py.AsString(Py.Or(c["reason"], null)) ?? string.Empty);
+                    break;
+                case "approve" when t is not null:
+                    // the approval by the button of a notification waits for the pass, so that it can be taken back
+                    try
+                    {
+                        PlanApproval.ApprovePlan(Store, Py.Str(t["id"]), Gh);
+                    }
+                    catch (AiflowError e)
+                    {
+                        var id = Py.Str(t["id"]);
+                        Emit(t, "error", Lang.L($"{id}: план не одобрен — {e.Message}",
+                            $"{id}: the plan is not approved: {e.Message}"));
+                    }
+
+                    break;
+                case "allow_paths" when t is not null:
+                    AllowPaths(t, c);
+                    break;
+                case "rerun_script" when t is not null:
+                    // the rerun of the step scripts from the panel: the conditions are checked again under the pass lock
+                    var cmds = (Py.Or(Cfg["after_merge"], null) as JsonArray ?? [])
+                        .Select(x => Py.Str(x)).Where(x => x.Trim().Length > 0).ToList();
+                    var (why, am) = AfterMerge.AfterMergeRerun(t, cmds, c["index"], _clock);
+                    if (why.Length == 0)
+                    {
+                        t["after_merge"] = am;
+                        Store.SaveTask(t);
+                    }
+
+                    break;
+                case "paths_allowed" when t is not null:
+                    PathsAllowed(t, [.. (Py.Or(c["paths"], null) as JsonArray ?? []).Select(x => Py.Str(x))]);
+                    break;
+            }
+        }
+    }
+
+    private void Resume()
+    {
+        // the pauses "no base branch" and "red branch" are lifted only by their condition
+        var pauses = Py.Or(Q["pauses"], null) as JsonObject;
+        var queued = TaskStates.QueuePauses(pauses);
+        var kept = TaskStates.KeptPauses(pauses).Where(queued.Contains).ToList();
+        if (kept.Count > 0 && !(pauses ?? []).Any(p => TaskStates.ManualPauses.Contains(p.Key)))
+        {
+            // nothing to lift, and the queue stands: a "resume" swallowed silently looks like a failure
+            Emit(null, "pause_kept", Lang.L("«Продолжить очередь» эту паузу не снимает: ",
+                "\"Resume queue\" does not lift this pause: ") + TaskStates.KeptPauseText(kept));
+        }
+
+        Unpause(TaskStates.ManualPauses, Lang.L("очередь возобновлена", "queue resumed"));
+    }
+
+    private void Amend(JsonObject t, JsonObject c)
+    {
+        var id = Py.Str(t["id"]);
+        if (TaskStates.Terminal.Contains(Py.AsString(t["state"]) ?? string.Empty))
+        {
+            Emit(t, "error", Lang.L($"{id}: задача уже завершена — дополнение не принято, поставьте новую задачу",
+                $"{id}: the task is already finished — the addition was not accepted; add a new task"));
+            return;
+        }
+
+        var text = Py.AsString(Py.Or(c["text"], null)) ?? string.Empty;
+        if (text.Trim().Length == 0)
+        {
+            return;
+        }
+
+        var source = Py.AsString(Py.Or(c["source"], null)) ?? "cli";
+        var item = AddAmendment(t, text, source, author: Py.AsString(c["author"]));
+
+        try
+        {
+            if (Py.AsString(item["source"]) is "cli" or "panel")
+            {
+                PostAmendment(t, item); // external events keep their history in their source
+            }
+        }
+        catch (Exception e) when (e is AiflowError or IOException)
+        {
+            Store.Log(id, new JsonObject { ["amend_comment_failed"] = Head(e.Message, 300) });
+        }
+
+        Store.SaveTask(t);
+    }
+
+    private void AllowPaths(JsonObject t, JsonObject c)
+    {
+        // the permission from the panel while a pass ran: applied here, under the pass lock
+        var paths = (Py.Or(c["paths"], null) as JsonArray ?? [])
+            .Select(x => Py.Str(x)).Where(x => x.Trim().Length > 0).ToList();
+        if (TaskStates.Terminal.Contains(Py.AsString(t["state"]) ?? string.Empty) || paths.Count == 0)
+        {
+            return;
+        }
+
+        if (ProtectedPaths.ApplyAllowedPaths(Store, t, paths, _clock))
+        {
+            t["retry_requested"] = true;
+            Store.SaveTask(t);
+        }
+        else
+        {
+            PathsAllowed(t, paths);
+        }
+    }
+
+    /// <summary>
+    /// <c>paths_allowed</c>: the task is not in "needs human": its session asked for a permission and waits for the
+    /// answer in the chat, so it is told.
+    /// </summary>
+    internal void PathsAllowed(JsonObject t, IReadOnlyList<string> paths)
+    {
+        var role = Cur(t, "worker") is not null ? "worker" : "planner";
+        if (!TaskStates.Terminal.Contains(Py.AsString(t["state"]) ?? string.Empty) && SState(Cur(t, role)) != "working")
+        {
+            Wake(t, role, $"The user allowed these protected paths for task {Py.Str(t["id"])}: "
+                + string.Join(", ", paths) + ". You can change them now. Continue the work.", why: "paths");
+            t.Remove("waits");
+            Store.SaveTask(t);
+        }
+    }
+
+    /// <summary><c>float(x)</c> of a config value; null when it is empty or not a number.</summary>
+    private static double? Float(JsonNode? node)
+    {
+        if (!Py.Truthy(node))
+        {
+            return null;
+        }
+
+        if (node is JsonValue v && v.TryGetValue<double>(out var d))
+        {
+            return d;
+        }
+
+        return double.TryParse(Py.Str(node), NumberStyles.Float, CultureInfo.InvariantCulture, out var parsed)
+            ? parsed
+            : null;
+    }
+}

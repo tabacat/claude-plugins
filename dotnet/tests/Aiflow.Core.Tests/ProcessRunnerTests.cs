@@ -46,4 +46,20 @@ public sealed class ProcessRunnerTests
         Assert.Equal(0, ok.ExitCode);
         Assert.Equal("hello", ok.Stdout.Trim());
     }
+
+    [Fact]
+    public void AnExitedChildIsNotAlive()
+    {
+        // test_an_exited_child_is_not_alive of test_session.py: on POSIX an exited child stays a zombie until its
+        // parent waits for it, and kill(pid, 0) still reaches it; on Windows the open handle keeps the exited process
+        using var proc = Process.Start(new ProcessStartInfo("dotnet", "--version") { RedirectStandardOutput = true })!;
+        var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(10);
+        while (ProcessInfo.PidAlive(proc.Id) && DateTime.UtcNow < deadline)
+        {
+            Thread.Sleep(50);
+        }
+
+        Assert.False(ProcessInfo.PidAlive(proc.Id));
+        proc.WaitForExit();
+    }
 }
