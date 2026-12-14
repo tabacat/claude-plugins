@@ -31,6 +31,8 @@ public static class Cli
                 return Up(args.Skip(1).ToList(), stderr, runHub);
             case "review-plan":
                 return Aiflow.Queue.Review.PlanReview.Main(args.Skip(1).ToList(), stdout, stderr);
+            case "review":
+                return Aiflow.Queue.Review.ReviewRound.Main(args.Skip(1).ToList(), stdout, stderr);
             default:
                 return NotPorted($"aiflow {args[0]}", stderr);
         }
