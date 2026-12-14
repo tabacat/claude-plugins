@@ -29,25 +29,52 @@ public sealed class LocalActions(IReadOnlyDictionary<string, ActionHandler> hand
         "retry", "approve", "cancel", "hold", "amend", "add_files", "after", "open_session", "open_reviewer", "allow_paths",
     };
 
-    /// <summary><c>run</c>: the status and the JSON answer of the action in <paramref name="body"/>.</summary>
+    /// <summary>
+    /// <c>run</c>: the status and the JSON answer of the action in <paramref name="body"/>. An <paramref name="origin"/>
+    /// other than <see cref="Panel"/> (<c>remote:&lt;user&gt;</c>, a command through the server) gets fixed, untranslated
+    /// codes: <c>bad_command</c> (400) for a body that is not an object or an unknown action, <c>local_only</c> (403) for
+    /// an action of this machine only, <c>unknown_project</c> (404) when the project is not named, not initialized or
+    /// closed to the server (<c>"remote": false</c>), also for an action that needs no project.
+    /// </summary>
     public (int Status, JsonObject Body) Run(JsonNode? body, string origin = Panel)
     {
+        var remote = origin != Panel;
         if (body is not JsonObject request)
         {
-            return Unknown();
+            return remote ? Error(400, "bad_command") : Unknown();
         }
 
         var name = request["action"] is JsonValue value && value.TryGetValue<string>(out var s) ? s : null;
         ActionRegistry.TryGet(name, out var entry);
+        if (remote && entry is null)
+        {
+            return Error(400, "bad_command");
+        }
+
+        if (remote && !entry!.RemoteOk)
+        {
+            return Error(403, "local_only");
+        }
+
         try
         {
             Store? store = null;
             var storeKey = string.Empty;
             var need = entry?.Need ?? ActionNeed.Init;
-            if (need != ActionNeed.None)
+            var key = request["project"] is JsonValue p && p.TryGetValue<string>(out var k) ? k : string.Empty;
+            if (remote)
+            {
+                // the server always names the project, and the project must be open to it
+                if (!projects.TryGetStore(key, out var named) || !named.Initialized || Closed(named))
+                {
+                    return Error(404, "unknown_project");
+                }
+
+                (storeKey, store) = (key, named);
+            }
+            else if (need != ActionNeed.None)
             {
                 var all = projects.Stores();
-                var key = request["project"] is JsonValue p && p.TryGetValue<string>(out var k) ? k : string.Empty;
                 store = all.FirstOrDefault(e => e.Key == key).Value;
                 storeKey = key;
                 if (store is null && all.Count == 1 && !Py.Truthy(request["project"]))
@@ -108,6 +135,9 @@ public sealed class LocalActions(IReadOnlyDictionary<string, ActionHandler> hand
         var body = new JsonObject { ["action"] = ActionRegistry.GetSettings, ["project"] = project, ["refresh"] = refresh };
         return Task.FromResult(ToResult(Run(body)));
     }
+
+    /// <summary>The project is closed to the server: <c>"remote": false</c> in its config.</summary>
+    private static bool Closed(Store store) => store.Config()["remote"] is JsonValue v && v.GetValueKind() == JsonValueKind.False;
 
     private static (int Status, JsonObject Body) Unknown() => Error(400, Lang.L("неизвестное действие", "unknown action"));
 

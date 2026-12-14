@@ -1,6 +1,7 @@
 using Aiflow.Core;
 using Aiflow.Queue.Dispatch;
 using Aiflow.Service;
+using Aiflow.Service.Desktop;
 using Aiflow.Tools;
 
 namespace Aiflow;
@@ -30,8 +31,14 @@ public sealed record CliSeams
     /// <summary><c>GH(root)</c>; null: the <c>gh</c> program on PATH.</summary>
     public Func<string, IGh>? Gh { get; init; }
 
-    /// <summary>The background processes of a queue pass; null: the real ones.</summary>
-    public DispatchSpawners? Spawners { get; init; }
+    /// <summary>
+    /// The background processes of a queue pass: the real ones, with the session tabs of the desktop as <c>open_tab</c>
+    /// (<see cref="SessionTabs.OpenTaskTab"/>); null: the defaults of the Dispatcher.
+    /// </summary>
+    public DispatchSpawners? Spawners { get; init; } = new()
+    {
+        OpenTab = (root, t, sid) => new SessionTabs(new ServiceSeams()).OpenTaskTab(root, t, sid),
+    };
 
     /// <summary>The clock of the state files and the waits.</summary>
     public TimeProvider Time { get; init; } = TimeProvider.System;

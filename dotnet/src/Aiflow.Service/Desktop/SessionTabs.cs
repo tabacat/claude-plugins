@@ -1,0 +1,284 @@
+using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
+using Aiflow.Core;
+using Aiflow.Tools;
+using static Aiflow.Core.Lang;
+
+namespace Aiflow.Service.Desktop;
+
+/// <summary>
+/// The sessions of a task in terminal tabs (<c>_task_session</c>, <c>continued_by</c>, <c>session_dir</c>,
+/// <c>_resume_id</c>, <c>session_title</c>, <c>task_tab_title</c>, <c>open_task_tab</c>, <c>open_terminal</c>,
+/// <c>_open_tab</c> of <c>aiflow_ui.py</c>). On Windows a tab of the shared Windows Terminal window <see cref="WtWindow"/>
+/// named after the task, else a <c>cmd</c> window; Terminal on macOS; the first terminal found on Linux. Programs,
+/// windows and the platform come from <paramref name="seams"/>.
+/// </summary>
+public sealed partial class SessionTabs(ServiceSeams seams)
+{
+    /// <summary><c>WT_WINDOW</c>: the name of the Windows Terminal window the sessions open in as tabs.</summary>
+    public const string WtWindow = "aiflow";
+
+    private static readonly (string Name, string Arg)[] LinuxTerminals =
+        [("x-terminal-emulator", "-e"), ("gnome-terminal", "--"), ("konsole", "-e"), ("xterm", "-e")];
+
+    /// <summary><c>_task_session</c>: the last session of the task: the worker once there was one, else the planner.</summary>
+    public static string? TaskSession(JsonObject t)
+    {
+        foreach (var role in (string[])["worker", "planner"])
+        {
+            var list = (t["sessions"] as JsonObject)?[role] as JsonArray;
+            if (list is { Count: > 0 } && list[^1] is JsonObject last && Py.Truthy(last["id"]))
+            {
+                return Py.Str(last["id"]);
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// <c>continued_by</c>: the record of the session in which the conversation of <paramref name="sid"/> went on, or
+    /// that record itself. The queue wakes a session with <c>claude --resume</c>: a new session with a copy of the
+    /// conversation, the old one stopped. Writing into the old one goes nowhere: it does not know what the new one did.
+    /// Records without <c>continues</c> (older versions): the next session of the role with a wake reason.
+    /// </summary>
+    public static JsonObject? ContinuedBy(JsonObject? t, string sid)
+    {
+        if ((t?["sessions"]) is not JsonObject sessions)
+        {
+            return null;
+        }
+
+        foreach (var (_, node) in sessions)
+        {
+            var list = (node as JsonArray)?.OfType<JsonObject>().ToList() ?? [];
+            var i = list.FindIndex(e => Py.AsString(e["id"]) == sid);
+            if (i < 0)
+            {
+                continue;
+            }
+
+            var cur = list[i];
+            foreach (var e in list.Skip(i + 1))
+            {
+                var continues = e["continues"];
+                if ((continues is not null && Py.AsString(continues) == Py.AsString(cur["id"]))
+                    || (!e.ContainsKey("continues") && Py.Truthy(e["why"])))
+                {
+                    cur = e;
+                }
+                else
+                {
+                    break;
+                }
+            }
+
+            return cur;
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// <c>session_dir</c>: the folder in which the conversation of a task session goes on: its worktree while it is
+    /// there, else the project root.
+    /// </summary>
+    public static string SessionDir(string root, JsonObject t, JsonObject entry)
+    {
+        foreach (var p in new[] { Py.AsString(entry["cwd"]), Path.Combine(root, ".claude", "worktrees", Py.Str(Py.Or(t["id"], string.Empty))) })
+        {
+            if (!string.IsNullOrEmpty(p) && Directory.Exists(p))
+            {
+                return p;
+            }
+        }
+
+        return root;
+    }
+
+    /// <summary>
+    /// <c>_resume_id</c>: the full id of the conversation when the session must be opened with
+    /// <c>claude --resume</c> and not <c>claude attach</c>: aiflow removed the worktree of the finished task. The
+    /// background session belongs to the removed folder; the conversation goes on from the root by its full id.
+    /// </summary>
+    public static string? ResumeId(JsonObject t, string sid)
+    {
+        var dropped = t["worktree_dropped"];
+        if (!Py.Truthy(dropped) || Py.AsString(dropped) == "kept" || t["sessions"] is not JsonObject sessions)
+        {
+            return null;
+        }
+
+        foreach (var (_, node) in sessions)
+        {
+            foreach (var e in (node as JsonArray)?.OfType<JsonObject>() ?? [])
+            {
+                if (Py.AsString(e["id"]) == sid && Py.Truthy(e["session_id"]))
+                {
+                    return Py.Str(e["session_id"]);
+                }
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// <c>session_title</c>: the title of a session tab: the task id and its title, without the characters a terminal or
+    /// a command line reads its own way (<c>;</c> separates the commands of <c>wt</c>); at most 60 characters.
+    /// </summary>
+    public static string SessionTitle(JsonObject? t, string sid)
+    {
+        var tid = Py.Str(Py.Or(t?["id"], string.Empty));
+        var name = Py.Str(Py.Or(t?["title"], string.Empty));
+        var text = tid.Length > 0 ? tid + (name.Length > 0 && name != tid ? $": {name}" : string.Empty) : $"aiflow {sid}";
+        text = UnsafeTitleRegex().Replace(text, " ");
+        text = BlankRegex().Replace(text, " ").Trim();
+        text = text.Length <= 60 ? text : text[..59].TrimEnd() + "…";
+        return text.Length > 0 ? text : $"aiflow {sid}";
+    }
+
+    /// <summary>
+    /// <c>task_tab_title</c>: the session title and the start of the session id: a task has several sessions (the queue
+    /// wakes the worker with a new one), and by the task title alone the tab of an old, finished one was found.
+    /// </summary>
+    public static string TaskTabTitle(JsonObject t, string sid)
+    {
+        var title = SessionTitle(t, sid);
+        return $"{(title.Length > 52 ? title[..52] : title)} · {(sid.Length > 6 ? sid[..6] : sid)}";
+    }
+
+    /// <summary>
+    /// <c>open_task_tab</c>: the tab of a task session opened by the queue, not by the person: the window the person works
+    /// in stays in the foreground. The <c>open_tab</c> of the Dispatcher.
+    /// </summary>
+    public string OpenTaskTab(string root, JsonObject t, string sid) => OpenTerminal(root, sid, TaskTabTitle(t, sid), focus: false);
+
+    /// <summary>
+    /// <c>open_terminal</c>: the session in a terminal: <c>claude attach</c>, <c>claude --resume</c> (<paramref name="tool"/>
+    /// <c>resume</c>: the conversation of a stopped session, in <paramref name="cwd"/>) or <c>opencode -s</c> (the
+    /// reviewer). When the tab of the session is already open, its window comes forward. <paramref name="reuse"/> false:
+    /// the session was just started, a tab with the same title belongs to the old one. → where it was opened.
+    /// </summary>
+    public string OpenTerminal(string root, string sid, string? title = null, string tool = "claude", bool exact = false,
+        bool focus = true, bool reuse = true, string? cwd = null)
+    {
+        if (!SessionIdRegex().IsMatch(sid))
+        {
+            throw new AiflowError(L("некорректный id сессии", "invalid session id"));
+        }
+
+        if (tool == "opencode")
+        {
+            var exe = seams.OpencodeExe();
+            if (string.IsNullOrEmpty(exe))
+            {
+                throw new AiflowError(L("opencode не найден", "opencode is not found"));
+            }
+
+            return OpenTab(root, [exe, "-s", sid], title ?? L($"ревьюер {sid}", $"reviewer {sid}"), $"opencode -s {sid}");
+        }
+
+        var claude = seams.Which("claude") ?? "claude";
+        if (tool == "resume")
+        {
+            return OpenTab(cwd ?? root, [claude, "--resume", sid], title ?? $"aiflow {sid}", $"claude --resume {sid}", exact);
+        }
+
+        return OpenTab(root, [claude, "attach", sid], title ?? $"aiflow {sid}", $"claude attach {sid}", exact, focus, reuse);
+    }
+
+    /// <summary>
+    /// <c>_open_tab</c>: <paramref name="focus"/> false: the queue opens it, the foreground stays with the window the person
+    /// works in. <paramref name="reuse"/> false: an open tab with this title is not looked for.
+    /// </summary>
+    private string OpenTab(string root, IReadOnlyList<string> command, string title, string manual, bool exact = false,
+        bool focus = true, bool reuse = true)
+    {
+        var (program, sid) = (command[0], command[^1]);
+        var attach = command.Skip(1).Take(command.Count - 2).ToList();
+        if (seams.Platform == "windows")
+        {
+            nint previous = 0;
+            if (!focus)
+            {
+                previous = seams.Windows.Foreground();
+            }
+            else if (reuse && seams.Windows.Focus(title, exact: exact))
+            {
+                return L("уже открытой вкладке", "the tab that was already open");
+            }
+
+            string where;
+            var wt = seams.Which("wt.exe") ?? seams.Which("wt");
+            if (wt is not null)
+            {
+                // -w aiflow: a tab in the window of this name (created when there is none).
+                // --suppressApplicationTitle: Claude Code changes the title, and the tab is found by it next time.
+                var env = ClaudeEnv.Env();
+                env["CLAUDE_CODE_DISABLE_TERMINAL_TITLE"] = "1";
+                seams.Launch(new DesktopLaunch(
+                    [wt, "-w", WtWindow, "new-tab", "-d", root, "--title", title, "--suppressApplicationTitle", program, .. attach, sid],
+                    root, env));
+                where = L("вкладке Windows Terminal", "a Windows Terminal tab");
+            }
+            else
+            {
+                seams.Launch(new DesktopLaunch(["cmd", "/c", "start", title, "/D", root, program, .. attach, sid], root, ClaudeEnv.Env()));
+                where = "cmd";
+            }
+
+            if (focus)
+            {
+                seams.Background(() => seams.Windows.Focus(title, 8, exact));
+            }
+            else
+            {
+                seams.Background(() => seams.Windows.KeepFocus(previous, title));
+            }
+
+            return where;
+        }
+
+        var shell = $"cd {ShQuote(root)} && {ShQuote(program)} {string.Join(' ', attach)} {sid}";
+        if (seams.Platform == "macos")
+        {
+            var esc = shell.Replace("\\", "\\\\").Replace("\"", "\\\"");
+            List<string> args = ["osascript", "-e", $"tell application \"Terminal\" to do script \"{esc}\""];
+            if (focus)
+            {
+                args.AddRange(["-e", "tell application \"Terminal\" to activate"]);
+            }
+
+            seams.Launch(new DesktopLaunch(args, root));
+            return "Terminal";
+        }
+
+        foreach (var (name, arg) in LinuxTerminals)
+        {
+            if (seams.Which(name) is { } exe)
+            {
+                seams.Launch(new DesktopLaunch([exe, arg, "sh", "-c", shell], root));
+                return name;
+            }
+        }
+
+        throw new AiflowError(L("не нашёл терминал; выполните вручную: ", "no terminal found; run it yourself: ") + manual);
+    }
+
+    /// <summary><c>shlex.quote</c>.</summary>
+    public static string ShQuote(string s) =>
+        s.Length == 0 ? "''" : ShellSafeRegex().IsMatch(s) ? s : "'" + s.Replace("'", "'\"'\"'") + "'";
+
+    [GeneratedRegex(@"^[A-Za-z0-9][\w\-]{0,100}\z")]
+    private static partial Regex SessionIdRegex();
+
+    [GeneratedRegex(@"[^\w .,:()#№+\-—]")]
+    private static partial Regex UnsafeTitleRegex();
+
+    [GeneratedRegex(@"\s+")]
+    private static partial Regex BlankRegex();
+
+    [GeneratedRegex(@"^[A-Za-z0-9_@%+=:,./\-]+\z")]
+    private static partial Regex ShellSafeRegex();
+}

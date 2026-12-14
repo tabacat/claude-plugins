@@ -1,6 +1,7 @@
 using System.Text.Json.Nodes;
 using Aiflow.Core;
 using Aiflow.Queue.Dispatch;
+using Aiflow.Service.Desktop;
 using Aiflow.Tools;
 
 namespace Aiflow.Service;
@@ -87,4 +88,57 @@ public sealed record ServiceSeams
 
     /// <summary><c>open_window</c>: opens the panel; → how. The browser of this machine by default.</summary>
     public Func<string, string> OpenWindow { get; init; } = ServiceState.OpenWindow;
+
+    /// <summary>Starts a terminal or another desktop program and does not wait (<c>subprocess.Popen</c> of the tabs).</summary>
+    public Action<DesktopLaunch> Launch { get; init; } = Launcher.Start;
+
+    /// <summary><c>os.startfile</c> / <c>open</c> / <c>xdg-open</c> of an address or a folder; false when it failed.</summary>
+    public Func<string, bool> ShellOpen { get; init; } = Launcher.ShellOpen;
+
+    /// <summary><c>shutil.which</c> of the tabs: <c>wt</c>, <c>claude</c>, the terminals of Linux.</summary>
+    public Func<string, string?> Which { get; init; } = ProcessRunner.Which;
+
+    /// <summary>The windows of the desktop (Windows only).</summary>
+    public IWindowFocus Windows { get; init; } = WindowFocus.Instance;
+
+    /// <summary>The operating system of the tabs: <c>windows</c>, <c>macos</c> or <c>linux</c>.</summary>
+    public string Platform { get; init; } = Launcher.CurrentPlatform;
+
+    /// <summary>Runs a wait for a window on a background thread; tests run it at once.</summary>
+    public Action<Action> Background { get; init; } = Launcher.Background;
+
+    /// <summary><c>opencode_exe</c>: the opencode program, or null.</summary>
+    public Func<string?> OpencodeExe { get; init; } = () => Opencode.Exe();
+
+    /// <summary><c>run</c> of the programs the panel waits for (<c>opencode models</c>).</summary>
+    public RunProcess Run { get; init; } = ProcessRunner.Default;
+
+    /// <summary><c>version_info</c>: the installed plugin (<c>{build, marketplace, repo, commit_url, reason}</c>).</summary>
+    public Func<JsonObject> VersionInfo { get; init; } = () => Core.VersionInfo.Of();
+
+    /// <summary><c>latest_commit(repo)</c>: the newest commit of the marketplace repository.</summary>
+    public Func<string, string> LatestCommit { get; init; } = repo => PluginUpdate.LatestCommit(repo);
+
+    /// <summary><c>update_plugin(marketplace)</c>: updates the plugin; → the output of Claude Code.</summary>
+    public Func<string, string> UpdatePlugin { get; init; } = marketplace => PluginUpdate.UpdatePlugin(marketplace);
+
+    /// <summary>
+    /// <c>_node_view</c>: the link of this machine to the server for the settings form. "Not joined" until
+    /// <c>dotnet-node</c> ports the node client.
+    /// </summary>
+    public Func<JsonObject> NodeView { get; init; } = () => new JsonObject
+    {
+        ["origin"] = null,
+        ["name"] = null,
+        ["status"] = "not_joined",
+        ["fingerprint"] = null,
+        ["error"] = string.Empty,
+    };
+
+    /// <summary>
+    /// <c>queue_or_apply</c> of the panel actions (<c>allow_paths</c>): puts a command into the queue and has it applied.
+    /// Null: the command is written and the project is hurried (the loop of the service applies it); the executable
+    /// gives the one of the CLI.
+    /// </summary>
+    public Action<Store, JsonObject>? QueueOrApply { get; init; }
 }
