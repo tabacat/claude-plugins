@@ -1,0 +1,99 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Aiflow.Core;
+
+namespace Aiflow.Server.Modes;
+
+/// <summary>
+/// The handler of one action (a function of <c>REGISTRY</c>): the store of the project (<c>null</c> for an action that
+/// needs none), the body of the request and its origin; it answers an HTTP status and a JSON body.
+/// </summary>
+public delegate (int Status, JsonObject Body) ActionHandler(Store? store, JsonObject body, string origin);
+
+/// <summary>
+/// The actions of the local panel (<c>Actions.run</c> of <c>aiflow_actions.py</c>, origin <see cref="Panel"/>): the
+/// project is found and checked as <see cref="ActionRegistry"/> says, then the handler of the action runs. An action of
+/// the registry without a handler answers 501: it is not ported yet.
+/// </summary>
+public sealed class LocalActions(IReadOnlyDictionary<string, ActionHandler> handlers, LocalProjects projects) : IActionTarget
+{
+    /// <summary><c>PANEL</c>: the origin of the actions of the local panel.</summary>
+    public const string Panel = "panel";
+
+    /// <summary><c>run</c>: the status and the JSON answer of the action in <paramref name="body"/>.</summary>
+    public (int Status, JsonObject Body) Run(JsonNode? body, string origin = Panel)
+    {
+        if (body is not JsonObject request)
+        {
+            return Unknown();
+        }
+
+        var name = request["action"] is JsonValue value && value.TryGetValue<string>(out var s) ? s : null;
+        ActionRegistry.TryGet(name, out var entry);
+        try
+        {
+            Store? store = null;
+            var need = entry?.Need ?? ActionNeed.Init;
+            if (need != ActionNeed.None)
+            {
+                var all = projects.Stores();
+                var key = request["project"] is JsonValue p && p.TryGetValue<string>(out var k) ? k : string.Empty;
+                store = all.FirstOrDefault(e => e.Key == key).Value;
+                if (store is null && all.Count == 1 && !Py.Truthy(request["project"]))
+                {
+                    store = all[0].Value;
+                }
+
+                if (store is null)
+                {
+                    return Error(400, Lang.L("не указан проект", "no project given"));
+                }
+
+                if (need == ActionNeed.Init && !store.Initialized)
+                {
+                    return Error(400, Lang.L("проект не инициализирован", "project is not initialized"));
+                }
+            }
+
+            if (entry is null)
+            {
+                return Unknown();
+            }
+
+            if (!handlers.TryGetValue(entry.Name, out var handler))
+            {
+                return Error(501, Lang.L(
+                    $"действие «{entry.Name}» ещё не перенесено в .NET", $"action \"{entry.Name}\" is not ported to .NET yet"));
+            }
+
+            return handler(store, request, origin);
+        }
+        catch (Exception e) when (e is ArgumentException or IOException or AiflowError)
+        {
+            return Error(400, e.Message);
+        }
+    }
+
+    public Task<IResult> RunAsync(HttpContext context, JsonElement body, CancellationToken ct) =>
+        Task.FromResult(ToResult(Run(JsonSerializer.SerializeToNode(body))));
+
+    /// <summary>
+    /// <c>GET /api/settings</c>: 404 for an unknown or uninitialized project, otherwise the action <c>get_settings</c>.
+    /// </summary>
+    public Task<IResult> SettingsAsync(HttpContext context, string? project, bool refresh, CancellationToken ct)
+    {
+        if (string.IsNullOrEmpty(project) || !projects.TryGetStore(project, out var store) || !store.Initialized)
+        {
+            return Task.FromResult(ToResult(Error(404, Lang.L("нет такого проекта", "no such project"))));
+        }
+
+        var body = new JsonObject { ["action"] = ActionRegistry.GetSettings, ["project"] = project, ["refresh"] = refresh };
+        return Task.FromResult(ToResult(Run(body)));
+    }
+
+    private static (int Status, JsonObject Body) Unknown() => Error(400, Lang.L("неизвестное действие", "unknown action"));
+
+    private static (int Status, JsonObject Body) Error(int status, string message) => (status, new JsonObject { ["error"] = message });
+
+    private static IResult ToResult((int Status, JsonObject Body) reply) => Results.Json(reply.Body, statusCode: reply.Status);
+}

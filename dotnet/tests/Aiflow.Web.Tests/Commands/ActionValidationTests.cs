@@ -23,6 +23,8 @@ public sealed class ActionValidationTests : IDisposable
     [InlineData("delete_task")]
     [InlineData("set_test_command")]
     [InlineData("TICK")]
+    [InlineData("open_session")]
+    [InlineData("rerun_ci")]
     public async Task Action_outside_the_remote_list_is_local_only(string action)
     {
         var token = await _host.NodeWithProjectsAsync(_node, "proj");

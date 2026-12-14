@@ -24,7 +24,7 @@ holds what the test projects share: `FakeClaude`, `FakeGh`, `RecordingRunner`, `
 | `src/Aiflow.Tools` | `IClaude`/`Claude` (Claude Code background sessions), `ClaudeEnv`, `AttachProbe`, `PluginUpdate`; `IGh`/`GH` (`gh` calls, PR GraphQL batches, CI runs, labels), `PrGraphql`, `FailedTests` (the failed tests of a CI log); `Prices` (model prices and the cost of usage), `Usage` (token usage of tasks, the reviewer and the coordinator), `Transcripts` (Claude transcripts: usage, the conversation, background commands), `ApiErrors` (the usage limit and API errors at the end of a session), `OpencodeMessages` (the reviewer's conversation from opencode's database) | `aiflow_tools.py`, `aiflow_usage.py` |
 | `src/Aiflow.Queue` | `Prompts` (the texts of every session: planner, worker, review, CI fix, resume, amendments, goals, the search rule, dependencies between tasks and projects, `set_after`); `MergeWorkflows` (the workflows of a merge commit); `Review`: `ReviewContext` (the state of a review run and `phase.json`), `ReviewRunner` (`gh` and opencode of the reviewer), `ReviewerProcess` (the event stream of `opencode run`), `Reviewer` (the opencode reviewer: config, prompt, usage records, repair and resumed sessions), `ReviewTexts` (markers, human comments, amendments in the brief), `PlanReview` (`aiflow review-plan`), `CiChecks` (the checks of CI, the wait, `CiWatch`, infrastructure failures, logs), `MergeHelpers` (merge, `patch_id`, `diff_lines`, the final verdict, the streak of equal outcomes), `Threads` (the bot's reviews, the code threads and their verdicts), `ReviewPublish` (findings, the review body and its comments), `ReviewRound` (`aiflow review`: one round with CI, the reviewer, the verdict and the merge); `Dispatcher` (the queue pass, sessions, reports, the planner and implementation stages, the scheduler, needs_human and the retry, discussions and questions, goals, the review queue and the review stages, the merge, PR states and lines, the GitHub outage check, the finished tasks; the rest are stubs of later tasks, see `PORTED.md`), `DispatchSpawners`, `MissingTool`, `Coordinator` (the coordinator chat) | `aiflow_prompts.py`, `aiflow_dispatcher.py` (part), `review.py`, `aiflow.py` (`open_orchestrator`) |
 | `src/Aiflow.View` | the statistics (`Stats`, `Daily`), the formatters (`Formats`), the panel state (`ViewState`) and the text of `aiflow status` (`Status`) | `aiflow_view.py` |
-| `src/Aiflow.Web` | the hub: panel, `/api/*`, `/node/v1/*`, sign-in, audit, database; entry `HubHost.Run(args)` | `aiflow_ui.py` (HTTP part), the action registry of `aiflow_actions.py` |
+| `src/Aiflow.Web` | one web server in two modes (see "Web server modes"): the hub (panel, `/api/*`, `/node/v1/*`, sign-in, audit, database; entry `HubHost.Run(args)`) and the local mode of the service; the action registry `ActionRegistry` | `aiflow_ui.py` (HTTP part), the action registry and `run` of `aiflow_actions.py` |
 | `src/Aiflow.Service` | empty; later the local service, dev servers, node client, PWA, tray, MCP | `aiflow_service.py`, `aiflow_actions.py` (handlers), `aiflow_serve.py`, `aiflow_pwa.py`, `aiflow_tray.py`, `aiflow_mcp.py`, `aiflow_agentation.py`, `aiflow_node.py` |
 | `src/Aiflow` | the executable `aiflow`: `--version`, `up --hub`, `review-plan --pr N`, `review --pr N`, `setup-worktree`, `after-merge`, `drop-worktree`; other commands answer "not ported" (exit 1) | `aiflow.py`, `search_guard.py`, `write_fence.py`, `prompt_hook.py`, `inbox_hook.py` |
 
@@ -70,6 +70,29 @@ Start time of `aiflow --version` (median of 20 runs after 2 warm-up runs):
 
 The CI numbers come from the job `publish` (its step summary has them for every run); shared runners vary from run
 to run.
+
+## Web server modes
+
+`WebHost.Build(builder, mode)` builds the one web server of `Aiflow.Web`. A mode has three parts: the sign-in mode
+(`AuthMode`), the project sources (every `IProjectSource` in DI; `GET /api/state` lists their projects in the order
+of registration) and the action target (`IActionTarget`, one per mode; `POST /api/action` and `GET /api/settings`
+only read the request and call it).
+
+- Hub (`AuthMode.Oidc`, `HubHost.Run`): OIDC, cookies, antiforgery, the database, `/node/v1/*`; the projects come
+  from the node snapshots (`NodeProjects`), the actions become node commands (`NodeCommands`). Everything below.
+- Local (`AuthMode.Local(token, port)`, for the local service of `dotnet-service`): Kestrel listens on
+  `127.0.0.1:<port>` only. A request whose `Host` (without the port) is not `127.0.0.1` or `localhost` gets `403`
+  (`{"error":"forbidden"}` on `/api/*`, the text `forbidden` elsewhere); a `POST` without the header `X-Aiflow-Token`
+  equal to the token of the service gets `403 {"error":"forbidden"}`. `GET /` is anonymous: `ui.html` in `local` mode
+  with the token, the language of this machine (`AIFLOW_LANG`, else `lang` of `~/.aiflow/config.json`) and the CSP
+  with `worker-src 'self'`. No sign-in, database, health check, rate limits or node routes: they answer `404`. The
+  body of `/api/action` has no 64 KB cap; bad JSON is `400 {"error": "<parser message>"}`. The projects come from
+  their folders (`LocalProjects`, the panel state of `Aiflow.View`), the actions run in-process (`LocalActions`:
+  errors are `{"error": "<text>"}` in the language of the machine; an action without its handler answers `501`).
+
+The registry of the panel actions (`ActionRegistry`, 36 names in the order of `aiflow_actions.py`) says for each
+whether the hub may send it to a node (`RemoteOk`) and what it needs locally (nothing, a known project, an initialized
+project).
 
 ## Node protocol v1
 
@@ -301,7 +324,7 @@ not on a plain `http://` local run.
 | `GET /api/nodes` | `{"nodes": [{"id", "fingerprint", "name", "status", "created_at", "approved_at", "approved_by", "last_seen", "online", "plugin_version"}]}`; `fingerprint` = first 20 characters of `id` in groups of 4. Order: pending, approved, revoked, then name. Expired pending requests are not listed. |
 | `POST /api/nodes/{id}/approve` · `/revoke` · `/rename` `{"name"}` | `200` with the node. `404 not_found` (unknown or expired); `409 conflict` (approve: not pending; revoke: already revoked); rename: name trimmed, 1–64 characters, no control characters, else `400 bad_request`. A revoked node's tokens are deleted at once. Audit: `node.approve`, `node.revoke` (`{node_id, name}`), `node.rename` (`{node_id, from, to}`) with the user and IP. |
 | `GET /api/state` | `{"version", "lang", "service": true, "now", "projects": [...]}`: the projects of every approved node with a snapshot, `key` = `<node_id>/<project_key>`, each with `node: {"id", "name", "online", "last_seen", "plugin_version", "snapshot_at"}`; `online` = seen within 90 s. An offline node keeps its last snapshot. |
-| `POST /api/action` `{"project": "<node_id>/<key>", "action", "id", "value", "later"}` | Only the actions `tick, pause, resume, retry, approve, undo, cancel, amend, after, set_description, set_explorer, set_reviewer_model, enqueue, get_settings`; others: `400 local_only`. `enqueue` needs `value.title` and `value.text`. Unknown node or project: `404 unknown_project`. Waits up to 15 s for the node: `200` with the node's data, `400 {"error": "<node error>"}`, or `202 {"queued": true, "command": "<id>"}`. Body ≤ 64 KB. |
+| `POST /api/action` `{"project": "<node_id>/<key>", "action", "id", "value", "later"}` | Only the actions `tick, pause, resume, retry, approve, undo, cancel, hold, unhold, amend, after, set_description, set_explorer, set_reviewer_model, enqueue, get_settings` (the remote actions of the registry that the node protocol v1 carries); others: `400 local_only`. `enqueue` needs `value.title` and `value.text`. Unknown node or project: `404 unknown_project`. Waits up to 15 s for the node: `200` with the node's data, `400 {"error": "<node error>"}`, or `202 {"queued": true, "command": "<id>"}`. Body ≤ 64 KB. |
 | `GET /api/commands/{id}` | `{"id", "status", "project", "action", "task", "created_at", "expires_at", "delivered_at", "issued_by", "result"}`; `result` is `{"ok", "data", "error"}` or `null`. |
 | `GET /api/settings?project=<node_id>/<key>` | `get_settings` through the node, answered like `POST /api/action`. `test_command` and `worktree_setup` are always removed. |
 

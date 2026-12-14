@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Aiflow.Server.Data;
+using Aiflow.Server.Modes;
 using Aiflow.Server.Nodes;
 
 namespace Aiflow.Server.Commands;
@@ -63,7 +64,7 @@ public static class CommandDtos
 
     /// <summary>
     /// The data of a result as the user may see it: for <c>get_settings</c> the keys of
-    /// <see cref="RemoteActions.HiddenSettings"/> are removed, whatever the node sent.
+    /// <see cref="NodeCommands.HiddenSettings"/> are removed, whatever the node sent.
     /// </summary>
     public static JsonNode? VisibleData(string action, JsonElement? data)
     {
@@ -73,9 +74,9 @@ public static class CommandDtos
         }
 
         var node = JsonSerializer.SerializeToNode(element);
-        if (action == RemoteActions.GetSettings && node is JsonObject settings)
+        if (action == ActionRegistry.GetSettings && node is JsonObject settings)
         {
-            foreach (var key in RemoteActions.HiddenSettings)
+            foreach (var key in NodeCommands.HiddenSettings)
             {
                 settings.Remove(key);
             }

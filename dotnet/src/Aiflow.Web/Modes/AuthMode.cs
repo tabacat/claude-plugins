@@ -1,0 +1,41 @@
+using System.Text.Json;
+
+namespace Aiflow.Server.Modes;
+
+/// <summary>
+/// How the web server is reached and who may use it: <see cref="Local"/> (this machine only, the panel token) or
+/// <see cref="Oidc"/> (the hub: OIDC sign-in, nodes, database). The mode also gives the top of <c>/api/state</c>
+/// and reads the body of <c>POST /api/action</c>, because the two modes answer those differently.
+/// </summary>
+public abstract class AuthMode
+{
+    /// <summary>The local panel: Kestrel on <c>127.0.0.1:<paramref name="port"/></c>, the panel token on POST.</summary>
+    public static AuthMode Local(string token, int port) => new LocalAuth(token, port);
+
+    /// <summary>The hub: reads and checks its settings from the configuration of <paramref name="builder"/>.</summary>
+    public static AuthMode Oidc(WebApplicationBuilder builder) => OidcAuth.FromConfiguration(builder);
+
+    /// <summary><c>version</c> of <c>/api/state</c>.</summary>
+    public abstract string StateVersion { get; }
+
+    /// <summary><c>lang</c> of <c>/api/state</c>.</summary>
+    public abstract string StateLang(IServiceProvider services);
+
+    /// <summary><c>now</c> of <c>/api/state</c>.</summary>
+    public abstract string StateNow(DateTimeOffset now);
+
+    /// <summary>Registers the services of the mode, before the app is built.</summary>
+    public abstract void AddServices(WebApplicationBuilder builder);
+
+    /// <summary>After the build: preparation (database) and the middleware of the mode.</summary>
+    public abstract void UseMiddleware(WebApplication app);
+
+    /// <summary>The access rules of the shared <c>/api</c> group.</summary>
+    public abstract void ConfigureApi(RouteGroupBuilder api);
+
+    /// <summary>The routes only this mode has, and the panel page.</summary>
+    public abstract void MapRoutes(WebApplication app, RouteGroupBuilder api);
+
+    /// <summary>The body of <c>POST /api/action</c>, or the error answer.</summary>
+    public abstract Task<(JsonElement Body, IResult? Error)> ReadActionAsync(HttpContext context);
+}

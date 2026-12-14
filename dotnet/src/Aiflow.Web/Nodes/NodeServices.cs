@@ -1,5 +1,5 @@
-using Aiflow.Server.Api;
 using Aiflow.Server.Commands;
+using Aiflow.Server.Modes;
 using Aiflow.Server.State;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -22,7 +22,10 @@ public static class NodeServices
         services.AddSingleton<CommandSignals>();
         services.AddScoped<CommandStore>();
         services.AddScoped<SnapshotStore>();
-        services.AddScoped<RemoteEndpoints.Issuer>();
+        // The hub mode: projects from the node snapshots, actions as commands to the nodes.
+        services.AddScoped<IProjectSource, NodeProjects>();
+        services.AddScoped<NodeCommands>();
+        services.AddScoped<IActionTarget>(sp => sp.GetRequiredService<NodeCommands>());
         services.AddSingleton<NodeCleanupService>();
         services.AddHostedService(sp => sp.GetRequiredService<NodeCleanupService>());
 
