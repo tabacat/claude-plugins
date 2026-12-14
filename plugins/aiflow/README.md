@@ -316,8 +316,8 @@ With `dotnet`, the wrapper runs `~/.aiflow/bin/<version>/aiflow` (`aiflow.exe` o
 the folder of the newest plugin install (the commit SHA). If it is missing, the wrapper downloads
 `aiflow-<platform>.tar.gz` (`.zip` on Windows) of the GitHub release `build-<version>` of this repository, checks it
 against the release's `SHA256SUMS`, unpacks it and runs it with the same arguments and input. Platforms:
-`win-x64`, `linux-x64`, `linux-arm64`, `osx-arm64`. Any failure (no network, a wrong checksum, a version without a
-release, another platform) prints one line and runs Python; after a failed download the next attempt waits 10
+`win-x64`, `linux-x64`, `linux-arm64`; macOS has no binary. Any failure (no network, a wrong checksum, a version
+without a release, another platform, macOS) prints one line and runs Python; after a failed download the next attempt waits 10
 minutes (the marker `~/.aiflow/bin/<version>.failed`). In the repository working copy the wrapper takes the local
 build `dotnet/artifacts/aiflow/aiflow` instead: from `dotnet/`,
 `dotnet publish src/Aiflow -c Release -r <platform> -o artifacts/aiflow`.
