@@ -285,6 +285,23 @@ public sealed class RunCommandsTests : CommandTests
         Assert.Empty(RunQuiet(["exit 0"]).Result);
     }
 
+    [SkippableFact]
+    public void WithoutPowerShellTheCommandRunsInCmd()
+    {
+        Skip.IfNot(OperatingSystem.IsWindows(), "cmd.exe is the system shell of Windows");
+        var empty = Directory.CreateTempSubdirectory("aiflow-test-");
+        try
+        {
+            // a PATH without pwsh and powershell.exe: the system shell runs the command, as shell=True of Python
+            var (res, _) = RunQuiet(["exit 3"], new Dictionary<string, string> { ["PATH"] = empty.FullName });
+            Assert.True(JsonNode.DeepEquals(new JsonObject { ["status"] = "failed", ["command"] = "exit 3", ["code"] = 3 }, res));
+        }
+        finally
+        {
+            TempDirs.Delete(empty.FullName);
+        }
+    }
+
     [Fact]
     public void OutputGoesToTheFileOfTheCommand()
     {

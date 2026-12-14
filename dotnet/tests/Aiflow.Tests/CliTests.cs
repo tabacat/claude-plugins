@@ -93,7 +93,26 @@ public sealed class CliTests : IDisposable
         _stderr.GetStringBuilder().Clear();
         Assert.Equal(2, Run("setup-worktree"));
         Assert.Contains("the following arguments are required: --id, --dir", _stderr.ToString(), StringComparison.Ordinal);
+        _stderr.GetStringBuilder().Clear();
+        Assert.Equal(2, Run("drop-worktree", "--id", "a", "--dir", "b", "--force", "x"));
+        Assert.Equal("usage: aiflow drop-worktree [-h] --id ID --dir DIR" + Environment.NewLine
+            + "aiflow drop-worktree: error: unrecognized arguments: --force x" + Environment.NewLine, _stderr.ToString());
         Assert.Equal(string.Empty, _stdout.ToString());
+    }
+
+    [Fact]
+    public void WorktreeCommandHelpListsTheOptions()
+    {
+        Assert.Equal(0, Run("after-merge", "--help"));
+        Assert.Equal(string.Join(Environment.NewLine,
+            "usage: aiflow after-merge [-h] --id ID [--from FROM_INDEX]",
+            "",
+            "options:",
+            "  -h, --help         show this help message and exit",
+            "  --id ID",
+            "  --from FROM_INDEX",
+            ""), _stdout.ToString());
+        Assert.Equal(string.Empty, _stderr.ToString());
     }
 
     private int Run(params string[] args) => Cli.Run(args, _stdout, _stderr, hostArgs =>

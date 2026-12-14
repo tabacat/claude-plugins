@@ -74,10 +74,12 @@ public static class WorktreeCommands
     /// </summary>
     public static int Command(string command, IReadOnlyList<string> args, Func<string> root, TextWriter stdout, TextWriter stderr)
     {
-        var (usage, required) = command switch
+        var (usage, required, options) = command switch
         {
-            "after-merge" => ("usage: aiflow after-merge [-h] --id ID [--from FROM_INDEX]", new[] { "--id" }),
-            _ => ($"usage: aiflow {command} [-h] --id ID --dir DIR", new[] { "--id", "--dir" }),
+            "after-merge" => ("usage: aiflow after-merge [-h] --id ID [--from FROM_INDEX]", new[] { "--id" },
+                new[] { "  -h, --help         show this help message and exit", "  --id ID", "  --from FROM_INDEX" }),
+            _ => ($"usage: aiflow {command} [-h] --id ID --dir DIR", new[] { "--id", "--dir" },
+                new[] { "  -h, --help  show this help message and exit", "  --id ID", "  --dir DIR" }),
         };
         var known = command == "after-merge" ? new[] { "--id", "--from" } : ["--id", "--dir"];
         var values = new Dictionary<string, string>();
@@ -88,6 +90,13 @@ public static class WorktreeCommands
             if (arg is "-h" or "--help")
             {
                 stdout.WriteLine(usage);
+                stdout.WriteLine();
+                stdout.WriteLine("options:");
+                foreach (var option in options)
+                {
+                    stdout.WriteLine(option);
+                }
+
                 return 0;
             }
 
@@ -121,9 +130,7 @@ public static class WorktreeCommands
 
         if (extra.Count > 0)
         {
-            stderr.WriteLine(Cli.Usage);
-            stderr.WriteLine("aiflow: error: unrecognized arguments: " + string.Join(' ', extra));
-            return 2;
+            return Usage(stderr, usage, command, "unrecognized arguments: " + string.Join(' ', extra));
         }
 
         var from = 0;
@@ -293,7 +300,7 @@ public static class WorktreeCommands
             try
             {
                 // the user writes the commands in the project settings as they would in a terminal
-                var argv = CommandArgv(cmd, script, env) ?? ["/bin/sh", "-c", cmd];
+                var argv = CommandArgv(cmd, script, env) ?? SystemShell(cmd, env);
                 code = RunOne(argv, cwd, env, string.IsNullOrEmpty(output) ? null : output);
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException or Win32Exception)
@@ -310,6 +317,18 @@ public static class WorktreeCommands
         }
 
         return [];
+    }
+
+    // shell=True of Python: COMSPEC (cmd.exe) with /d /s /c on Windows, /bin/sh -c elsewhere
+    private static string[] SystemShell(string cmd, Dictionary<string, string> env)
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            return ["/bin/sh", "-c", cmd];
+        }
+
+        var comspec = env.FirstOrDefault(e => string.Equals(e.Key, "COMSPEC", StringComparison.OrdinalIgnoreCase)).Value;
+        return [string.IsNullOrEmpty(comspec) ? "cmd.exe" : comspec, "/d", "/s", "/c", cmd];
     }
 
     // One command: its output to the file (stdout and stderr together) or to the output of this process. Past the time
@@ -587,6 +606,7 @@ public static class WorktreeCommands
     /// </summary>
     public static int DropWorktree(string id, string dir, string root, TextWriter stdout)
     {
+        dir = PyPath.Pure(dir); // str(Path(dir)): a retry spelled differently is the same folder
         var store = new Store(root);
         var output = Path.Combine(store.Runs, id, "worktree.json");
         var prev = PyJson.Read(output) as JsonObject ?? [];
