@@ -5,13 +5,19 @@ using Aiflow.Core;
 
 namespace Aiflow.Commands;
 
-/// <summary>One run of a command: its arguments, the repository root, the streams and the seams.</summary>
-public sealed class CliContext(ParsedArgs args, string root, Stream stdin, TextWriter stdout, TextWriter stderr, CliSeams seams)
+/// <summary>
+/// One run of a command: its arguments, the repository root, the streams and the seams. A rootless command
+/// (<see cref="Cli.Rootless"/>) may run outside a repository: its root is null.
+/// </summary>
+public sealed class CliContext(ParsedArgs args, string? root, Stream stdin, TextWriter stdout, TextWriter stderr, CliSeams seams)
 {
     public ParsedArgs Args { get; } = args;
 
-    /// <summary>The root of the repository the command runs in.</summary>
-    public string Root { get; } = root;
+    /// <summary>The root of the repository, or null outside one (only rootless commands get null).</summary>
+    public string? RepositoryRoot { get; } = root;
+
+    /// <summary>The root of the repository the command runs in; a command that needs one is never run without it.</summary>
+    public string Root => RepositoryRoot ?? throw new InvalidOperationException("the command runs outside a repository");
 
     public Stream Stdin { get; } = stdin;
 

@@ -10,8 +10,7 @@
 # <marker> is the file under scripts/ that a newer install must have to be taken.
 #
 # The engine: AIFLOW_ENGINE, else "engine" in $AIFLOW_HOME/config.json, else python. The default lives here and in
-# lib/engine.cmd. `aiflow doctor` is not ported to .NET yet: under dotnet the wrapper gets the binary and runs the
-# Python doctor with AIFLOW_DOTNET_BIN (remove that when the .NET CLI ports doctor, see dotnet/PORTED.md).
+# lib/engine.cmd.
 
 # A string value of a key of $AIFLOW_HOME/config.json, without Python or jq.
 _af_config_value() {
@@ -190,14 +189,9 @@ aiflow_main() {
       _af_engine=python ;;
   esac
   if [ "$_af_engine" = dotnet ]; then
-    if [ "$_af_mode" = cli ] && [ "${1:-}" = doctor ]; then
-      # doctor is not ported to .NET: the Python doctor shows the binary it is given.
-      unset AIFLOW_DOTNET_BIN
-      if _af_dotnet; then
-        AIFLOW_DOTNET_BIN=$(_af_native "$_af_bin")
-        export AIFLOW_DOTNET_BIN
-      fi
-    elif _af_dotnet; then
+    # The Python fallback runs without a binary: a stale AIFLOW_DOTNET_BIN must not reach its doctor line.
+    unset AIFLOW_DOTNET_BIN
+    if _af_dotnet; then
       AIFLOW_PLUGIN_ROOT=$(_af_native "$_af_root")
       export AIFLOW_PLUGIN_ROOT
       exec "$_af_bin" "$@"
