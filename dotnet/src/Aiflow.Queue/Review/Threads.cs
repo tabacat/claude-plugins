@@ -1,0 +1,235 @@
+using System.Globalization;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
+using Aiflow.Core;
+
+namespace Aiflow.Queue.Review;
+
+/// <summary>
+/// The reviews and the code threads of a PR (<c>review.py</c>): the rounds of the bot, the review comments, the state
+/// of the threads, the open threads of earlier rounds and the verdicts the reviewer gives on them.
+/// </summary>
+public static partial class Threads
+{
+    /// <summary><c>THREADS_QUERY</c>: the review threads of a PR, a page of 100.</summary>
+    public const string ThreadsQuery = "\n"
+        + "query($owner: String!, $name: String!, $number: Int!, $after: String) {\n"
+        + "  repository(owner: $owner, name: $name) {\n"
+        + "    pullRequest(number: $number) {\n"
+        + "      reviewThreads(first: 100, after: $after) {\n"
+        + "        pageInfo { hasNextPage endCursor }\n"
+        + "        nodes { id isResolved comments(first: 1) { nodes { databaseId author { login } } } }\n"
+        + "      }\n"
+        + "    }\n"
+        + "  }\n"
+        + "}";
+
+    /// <summary><c>RESOLVE_MUTATION</c>.</summary>
+    public const string ResolveMutation = "mutation($id: ID!) { resolveReviewThread(input: {threadId: $id}) { thread { id } } }";
+
+    /// <summary><c>SEVERITY_TAG.match</c>: a finding of the reviewer starts with its severity in bold.</summary>
+    [GeneratedRegex(@"^\*\*(blocking|nit|блокирующее|необязательное)\*\*", RegexOptions.CultureInvariant)]
+    public static partial Regex SeverityTag();
+
+    /// <summary><c>bot_reviews</c>: the review rounds of <paramref name="login"/> (with <see cref="ReviewTexts.ReviewMarker"/>).</summary>
+    public static List<JsonObject> BotReviews(IReviewRunner r, long pr, string login)
+    {
+        var output = r.GhRun(["api", $"repos/{r.Repo}/pulls/{N(pr)}/reviews", "--paginate",
+            "--jq", $".[] | select(.user.login == \"{login}\") | {{id, state, body, submitted_at, commit_id}}"]).Stdout;
+        return [.. JsonLines(output).Where(i => Text(i["body"]).Contains(ReviewTexts.ReviewMarker, StringComparison.Ordinal))];
+    }
+
+    /// <summary><c>review_comments</c>: every review comment of the PR.</summary>
+    public static List<JsonObject> ReviewComments(IReviewRunner r, long pr)
+    {
+        var output = r.GhRun(["api", $"repos/{r.Repo}/pulls/{N(pr)}/comments", "--paginate",
+            "--jq", ".[] | {id, in_reply_to_id, path, line, body, created_at, user: .user.login}"]).Stdout;
+        return JsonLines(output);
+    }
+
+    /// <summary><c>review_threads</c>: {the id of the first comment of a thread: (the thread node id, resolved)}.</summary>
+    public static Dictionary<long, (string Thread, bool Resolved)> ReviewThreads(IReviewRunner r, long pr)
+    {
+        var slash = r.Repo.IndexOf('/', StringComparison.Ordinal);
+        var (owner, name) = slash < 0 ? (r.Repo, string.Empty) : (r.Repo[..slash], r.Repo[(slash + 1)..]);
+        var output = new Dictionary<long, (string, bool)>();
+        string? after = null;
+        for (var page = 0; page < 20; page++)
+        {
+            List<string> args = ["api", "graphql", "-f", $"query={ThreadsQuery}", "-F", $"owner={owner}", "-F", $"name={name}",
+                "-F", $"number={N(pr)}"];
+            if (!string.IsNullOrEmpty(after))
+            {
+                args.AddRange(["-F", $"after={after}"]);
+            }
+
+            var stdout = r.GhRun(args).Stdout;
+            var data = PyJson.Parse(stdout.Length > 0 ? stdout : "{}") as JsonObject ?? [];
+            var rt = Obj(Obj(Obj(Obj(data["data"])["repository"])["pullRequest"])["reviewThreads"]);
+            foreach (var n in (Py.Or(rt["nodes"], null) as JsonArray ?? []).OfType<JsonObject>())
+            {
+                var nodes = Py.Or(Obj(n["comments"])["nodes"], null) as JsonArray;
+                var first = nodes is { Count: > 0 } ? Obj(nodes[0]) : [];
+                if (Py.Truthy(first["databaseId"]) && Py.Int(first["databaseId"]) is { } id)
+                {
+                    output[id] = (Py.Str(n["id"]), Py.Truthy(n["isResolved"]));
+                }
+            }
+
+            var info = Obj(rt["pageInfo"]);
+            if (!Py.Truthy(info["hasNextPage"]))
+            {
+                break;
+            }
+
+            after = Py.Truthy(info["endCursor"]) ? Py.Str(info["endCursor"]) : null;
+        }
+
+        return output;
+    }
+
+    /// <summary><c>open_threads</c>: the unresolved threads of the reviewer's findings from earlier rounds, with their replies.</summary>
+    public static List<JsonObject> OpenThreads(IReadOnlyList<JsonObject> threads, IReadOnlyDictionary<long, (string Thread, bool Resolved)> states,
+        string login)
+    {
+        var result = new List<JsonObject>();
+        foreach (var c in threads)
+        {
+            if (Py.Truthy(c["in_reply_to_id"]) || Py.AsString(c["user"]) != login || !SeverityTag().IsMatch(Text(c["body"])))
+            {
+                continue;
+            }
+
+            if (Py.Int(c["id"]) is not { } id || !states.TryGetValue(id, out var st) || st.Resolved)
+            {
+                continue;
+            }
+
+            var replies = threads.Where(x => Py.Int(x["in_reply_to_id"]) == id && x["in_reply_to_id"] is JsonValue);
+            result.Add(new JsonObject
+            {
+                ["comment_id"] = c["id"]?.DeepClone(),
+                ["thread"] = st.Thread,
+                ["path"] = c["path"]?.DeepClone(),
+                ["line"] = c["line"]?.DeepClone(),
+                ["body"] = ReviewTexts.StripMarkers(Text(c["body"])),
+                ["replies"] = new JsonArray([.. replies.Select(x =>
+                    (JsonNode)$"{Py.Str(x["user"])}: {ReviewTexts.StripMarkers(Text(x["body"]))}")]),
+            });
+        }
+
+        return result;
+    }
+
+    /// <summary><c>format_open_threads</c>: the open threads for the reviewer's brief.</summary>
+    public static string FormatOpenThreads(IReadOnlyList<JsonObject> items)
+    {
+        if (items.Count == 0)
+        {
+            return string.Empty;
+        }
+
+        var parts = new List<string>
+        {
+            "# Open threads from earlier rounds", string.Empty,
+            "For each thread, return a verdict in the field threads (comment_id is the number in square brackets).", string.Empty,
+        };
+        foreach (var t in items)
+        {
+            parts.Add($"[{Py.Str(t["comment_id"])}] `{ReviewTexts.Place(t["path"], t["line"])}` {Py.Str(t["body"])}");
+            var replies = (t["replies"] as JsonArray ?? []).Select(x => $"  ↳ {Py.Str(x)}").ToList();
+            parts.AddRange(replies.Count > 0 ? replies : ["  ↳ (no reply from the worker)"]);
+            parts.Add(string.Empty);
+        }
+
+        return string.Join("\n", parts);
+    }
+
+    /// <summary>
+    /// <c>answer_threads</c>: replies in each open thread: "Accepted: …" and resolves it, or "Not accepted: …" and leaves
+    /// it open. → the threads that stay open: they block the approval.
+    /// </summary>
+    public static List<JsonObject> AnswerThreads(IReviewRunner r, long pr, IReadOnlyList<JsonObject> items,
+        IReadOnlyList<JsonObject> verdicts, string tmp)
+    {
+        var byId = new Dictionary<long, JsonObject>();
+        foreach (var v in verdicts)
+        {
+            byId[(long)Py.Int(v["comment_id"])!] = v;
+        }
+
+        var stillOpen = new List<JsonObject>();
+        foreach (var t in items)
+        {
+            var cid = Py.Int(t["comment_id"]) ?? throw new ReviewError("invalid comment_id: " + Py.Str(t["comment_id"]));
+            if (!byId.TryGetValue(cid, out var v))
+            {
+                stillOpen.Add(With(t, "reason", Lang.L("ревьюер не дал вердикт по треду", "the reviewer gave no verdict on the thread")));
+                continue;
+            }
+
+            var accepted = Py.Truthy(v["accepted"]);
+            var text = Py.Str(v["text"]);
+            if (text.Length == 0)
+            {
+                text = accepted ? Lang.L("исправлено", "fixed") : Lang.L("замечание остаётся в силе", "the finding stands");
+            }
+
+            var p = Path.Combine(tmp, $"reply-{N(cid)}.md");
+            File.WriteAllText(p, PyJson.TextMode((accepted ? "Accepted: " : "Not accepted: ") + text), new UTF8Encoding(false));
+            r.GhRun(["api", "--method", "POST", $"repos/{r.Repo}/pulls/{N(pr)}/comments/{N(cid)}/replies", "-F", $"body=@{p}"],
+                check: false);
+            if (accepted)
+            {
+                r.GhRun(["api", "graphql", "-f", $"query={ResolveMutation}", "-F", $"id={Py.Str(t["thread"])}"], check: false);
+            }
+            else
+            {
+                stillOpen.Add(With(t, "reason", text));
+            }
+        }
+
+        return stillOpen;
+    }
+
+    /// <summary><c>thread_verdicts</c>: the reviewer's verdicts on the open threads: comment_id, accepted, text.</summary>
+    public static List<JsonObject> ThreadVerdicts(JsonObject data)
+    {
+        var output = new List<JsonObject>();
+        foreach (var item in Py.Or(data["threads"], null) as JsonArray ?? [])
+        {
+            if (item is not JsonObject v || Py.Int(v["comment_id"]) is not { } cid)
+            {
+                continue;
+            }
+
+            output.Add(new JsonObject
+            {
+                ["comment_id"] = cid,
+                ["accepted"] = v["accepted"] is JsonValue a && a.GetValueKind() == JsonValueKind.True,
+                ["text"] = Text(v["text"]).Trim(Reviewer.PyWhitespace),
+            });
+        }
+
+        return output;
+    }
+
+    internal static string N(long n) => n.ToString(CultureInfo.InvariantCulture);
+
+    /// <summary><c>{**item, key: value}</c>.</summary>
+    internal static JsonObject With(JsonObject item, string key, JsonNode? value)
+    {
+        var copy = (JsonObject)item.DeepClone();
+        copy[key] = value;
+        return copy;
+    }
+
+    private static List<JsonObject> JsonLines(string output) =>
+        [.. Py.SplitLines(output).Where(x => x.Trim(Reviewer.PyWhitespace).Length > 0).Select(x => PyJson.Parse(x) as JsonObject ?? [])];
+
+    private static JsonObject Obj(JsonNode? node) => Py.Or(node, null) as JsonObject ?? [];
+
+    private static string Text(JsonNode? node) => Py.Truthy(node) ? Py.Str(node) : string.Empty;
+}

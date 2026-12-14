@@ -1,0 +1,807 @@
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json.Nodes;
+using Aiflow.Queue.Review;
+
+namespace Aiflow.Queue.Tests.Review;
+
+/// <summary>A call of the fake reviewer: the full brief, the cancel of the background CI wait, the resumed session.</summary>
+internal sealed record ReviewerCallInfo(string Brief, Func<bool>? Cancel, (string Session, string Input)? Resume);
+
+/// <summary><c>test_review.py</c> <c>ReviewMain</c>: a whole round of <c>aiflow review</c> with a fake gh and reviewer.</summary>
+[Collection(ProcessStateCollection.Name)]
+public sealed class ReviewMainTests : RussianTests
+{
+    private static readonly string[] Findings =
+    [
+        """{"severity": "blocking", "file": "src/a.py", "line": 2, "text": "в строке диффа"}""",
+        """{"severity": "blocking", "file": "src/a.py", "line": 640, "text": "в файле из PR, но строка не в диффе"}""",
+        """{"severity": "nit", "file": "src/a.py", "line": null, "text": "к файлу без строки"}""",
+        """{"severity": "nit", "file": "src/other.py", "line": 7, "text": "файла в PR нет"}""",
+    ];
+
+    private readonly TempProject _p = new();
+    private readonly FakeReviewRunner _r;
+    private readonly List<string> _reviewerCalls = [];
+    private JsonObject _answer = J("""{"summary": "ок", "comments": [], "threads": []}""");
+
+    public ReviewMainTests()
+    {
+        Probe.AddTask(Store, "a", new JsonObject
+        {
+            ["state"] = "in_review",
+            ["pr"] = 1,
+            ["plan_approved"] = true,
+            ["comments_floor"] = Time.Iso(TimeProvider.System),
+        });
+        _r = new FakeReviewRunner(_p.Root);
+        Reviewer = c =>
+        {
+            _reviewerCalls.Add(c.Brief);
+            return _answer;
+        };
+    }
+
+    private Store Store => _p.Store;
+
+    private string Root => _p.Root;
+
+    private string PhaseFile => Path.Combine(Root, ".aiflow", "a", "phase.json");
+
+    /// <summary><c>call_reviewer</c> of the round.</summary>
+    private Func<ReviewerCallInfo, JsonObject> Reviewer { get; set; }
+
+    private Func<IReviewRunner, long, string?, string> TryMerge { get; set; } = MergeHelpers.TryMerge;
+
+    private Func<IReviewRunner, long, bool, double, List<JsonObject>>? ChecksAppear { get; set; }
+
+    private Func<IReviewRunner, long, string, string?> KickCi { get; set; } = CiChecks.KickCi;
+
+    private Func<IReviewRunner, string, bool>? CommitExists { get; set; }
+
+    private Action<TimeSpan> Sleep { get; set; } = _ => { };
+
+    public override void Dispose()
+    {
+        _p.Dispose();
+        base.Dispose();
+    }
+
+    /// <summary>The stable <c>patch_id</c> of the tests (Python patches it with the hash of the diff).</summary>
+    internal static string? PatchId(IReviewRunner r, string diff) =>
+        "pid-" + Convert.ToHexStringLower(SHA1.HashData(Encoding.UTF8.GetBytes(diff)));
+
+    private static JsonObject J(string json) => (JsonObject)PyJson.Parse(json)!;
+
+    private static JsonObject MarkerReview(long id, string? commit = null)
+    {
+        var review = new JsonObject
+        {
+            ["id"] = id,
+            ["state"] = "COMMENTED",
+            ["body"] = ReviewTexts.ReviewMarker,
+            ["submitted_at"] = "2026-01-01T00:00:00Z",
+        };
+        if (commit is not null)
+        {
+            review["commit_id"] = commit;
+        }
+
+        return review;
+    }
+
+    private ReviewRoundSeams Seams() => new()
+    {
+        RepoRoot = () => Root,
+        Which = name => name,
+        OpencodeExe = () => "opencode",
+        WorkTop = () => Root,
+        Runner = (_, _, _, _) => _r,
+        CallReviewer = (r, ctx, pr, rnd, maxRounds, model, brief, tmp, idle, timeout, cancel, resume) =>
+            Reviewer(new ReviewerCallInfo(brief, cancel, resume)),
+        PatchId = PatchId,
+        CommitExists = CommitExists,
+        ChecksAppear = ChecksAppear,
+        KickCi = KickCi,
+        TryMerge = TryMerge,
+        Sleep = Sleep,
+        CiPollSeconds = 0.01, // the background wait for CI sleeps for real
+    };
+
+    /// <summary><c>run_review</c>; also checks the exit code: 1 for an error and no CI, else 0.</summary>
+    private JsonObject RunReview()
+    {
+        var stdout = new StringWriter();
+        var code = ReviewRound.Main(["--pr", "1"], stdout, new StringWriter(), Seams());
+        var res = J(stdout.ToString());
+        Assert.Equal(Py.Str(res["status"]) is "error" or "no_ci" ? 1 : 0, code);
+        return res;
+    }
+
+    private string Status() => Py.Str(RunReview()["status"]);
+
+    private JsonObject LastReport() => Store.Report("a") as JsonObject ?? [];
+
+    private void Config(string json) => PyJson.Write(Path.Combine(Root, ".aiflow", "config.json"), J(json));
+
+    private void Patch(string tid, JsonObject fields)
+    {
+        var t = Store.Task(tid)!;
+        foreach (var (key, value) in fields)
+        {
+            t[key] = value?.DeepClone();
+        }
+
+        Store.SaveTask(t);
+    }
+
+    private void Pause(string reason)
+    {
+        var q = Store.Queue();
+        if (q["pauses"] is not JsonObject pauses)
+        {
+            q["pauses"] = pauses = [];
+        }
+
+        pauses[reason] = new JsonObject { ["at"] = Time.Iso(TimeProvider.System), ["until"] = null };
+        Store.SaveQueue(q);
+    }
+
+    private void HoldTask() => Patch("a", new JsonObject { ["hold"] = new JsonObject { ["at"] = Time.Iso(TimeProvider.System) } });
+
+    private void Workflow()
+    {
+        var dir = Directory.CreateDirectory(Path.Combine(Root, ".github", "workflows")).FullName;
+        File.WriteAllText(Path.Combine(dir, "ci.yml"), "name: CI\n");
+    }
+
+    private static List<string> Strings(JsonNode? array) => (array as JsonArray ?? []).Select(Py.Str).ToList();
+
+    [Fact]
+    public void CleanReviewMergesExactlyTheReviewedCommit()
+    {
+        var res = RunReview();
+        Assert.Equal("approved", Py.Str(res["status"]));
+        Assert.Single(_r.Merges);
+        Assert.Contains("--match-head-commit", _r.Merges[0]);
+        Assert.Contains("sha1", _r.Merges[0]);
+        Assert.Equal("approved", Py.Str(LastReport()["status"]));
+        Assert.True(File.Exists(Store.ApprovedPath("a")));
+    }
+
+    [Fact]
+    public void PausedQueueBlocksReviewAndMerge()
+    {
+        Pause("integration_red");
+        Assert.Equal("paused", Status());
+        Assert.Empty(_reviewerCalls);
+        Assert.Empty(_r.Merges);
+        Assert.Equal("paused", Py.Str(LastReport()["status"]));
+    }
+
+    [Fact]
+    public void HeldTaskIsApprovedButNotMerged()
+    {
+        HoldTask();
+        var res = RunReview();
+        Assert.Equal("paused", Py.Str(res["status"]));
+        Assert.Empty(_r.Merges); // neither --auto nor a direct merge
+        Assert.Contains("task is on hold", Py.Str(res["message"]), StringComparison.Ordinal);
+        Assert.DoesNotContain("queue is paused", Py.Str(res["message"]), StringComparison.Ordinal);
+        Assert.True(File.Exists(Store.ApprovedPath("a"))); // the approval is kept
+    }
+
+    [Fact]
+    public void HoldThatArrivesDuringTheMergeDisablesAutoMerge()
+    {
+        TryMerge = (r, pr, head) =>
+        {
+            var res = MergeHelpers.TryMerge(r, pr, head);
+            HoldTask(); // the pause came while the merge ran
+            return res;
+        };
+        Assert.Equal("paused", Status());
+        Assert.Contains("--auto", _r.Merges[0]);
+        Assert.Equal(["1", "--disable-auto"], _r.Merges[1]);
+    }
+
+    private List<JsonObject> Publish()
+    {
+        var lines = MergeHelpers.DiffLines(_r.DiffText);
+        Assert.Contains(2, lines["src/a.py"]);
+        return ReviewPublish.Publish(_r, 1, "sha1", "changes", 1, 5, "итог", [.. Findings.Select(J)], lines, _p.Tmp, "self");
+    }
+
+    [Fact]
+    public void FindingOutsideTheDiffGetsAThreadOnItsFile()
+    {
+        var posted = Publish();
+        Assert.Equal([2L], ((JsonArray)_r.Published[0]["comments"]!).Select(c => Py.Int(c!["line"]))); // a line one, as before
+        Assert.Equal(2, _r.FileComments.Count);
+        var (first, second) = (_r.FileComments[0], _r.FileComments[1]);
+        Assert.Equal(("file", "src/a.py", "sha1"), (Py.Str(first["subject_type"]), Py.Str(first["path"]), Py.Str(first["commit_id"])));
+        Assert.False(first.ContainsKey("line"));
+        Assert.Equal("**blocking**: (строка 640, вне диффа) в файле из PR, но строка не в диффе", Py.Str(first["body"]));
+        Assert.Equal("**nit**: (вне диффа) к файлу без строки", Py.Str(second["body"]));
+        Assert.Matches(Threads.SeverityTag(), Py.Str(first["body"])); // the reviewer finds the thread by this tag later
+        var body = Py.Str(_r.Published[0]["body"]);
+        Assert.Contains("Замечаний в тредах к коду: 3.", body, StringComparison.Ordinal);
+        Assert.Contains("`src/other.py:7` файла в PR нет", body, StringComparison.Ordinal); // nothing to attach to: stays in the list
+        Assert.DoesNotContain("строка не в диффе", body, StringComparison.Ordinal);
+        // the worker replies in the thread by comment_id; a list item has none
+        Assert.Equal([901L, 902L], posted.Where(c => Py.Int(c["line"]) is 640 or null).Select(c => Py.Int(c["comment_id"])));
+        Assert.Null(posted.First(c => Py.Str(c["file"]) == "src/other.py")["comment_id"]);
+    }
+
+    [Fact]
+    public void FileCommentThatGithubRefusedStaysInTheList()
+    {
+        _r.FileCommentOk = false;
+        var posted = Publish();
+        var body = Py.Str(_r.Published[0]["body"]);
+        Assert.Contains("Замечаний в тредах к коду: 1.", body, StringComparison.Ordinal);
+        Assert.Contains("`src/a.py:640` в файле из PR, но строка не в диффе", body, StringComparison.Ordinal);
+        Assert.Contains("`src/a.py` к файлу без строки", body, StringComparison.Ordinal);
+        Assert.All(posted, c => Assert.Null(c["comment_id"]));
+        Assert.Equal(4, posted.Count);
+    }
+
+    [Fact]
+    public void ProtectedPathFindingsStayOneList()
+    {
+        // a protected path violation is not a finding in the code: no threads on files
+        _r.Files = ["src/a.py", ".github/workflows/ci.yml"];
+        Assert.Equal("changes_requested", Status());
+        Assert.Empty(_r.FileComments);
+    }
+
+    [Fact]
+    public void ThreadOnAFileIsShownWithoutALine()
+    {
+        var text = Threads.FormatOpenThreads([J("""{"comment_id": 5, "path": "src/a.py", "line": null, "body": "b", "replies": []}""")]);
+        Assert.Contains("[5] `src/a.py` b", text, StringComparison.Ordinal);
+        Assert.Equal("src/a.py:7", ReviewTexts.Place("src/a.py", 7));
+    }
+
+    [Fact]
+    public void RedBaseBranchDoesNotStopTheTaskThatFixesIt()
+    {
+        Patch("a", new JsonObject { ["base_fix"] = true });
+        Pause("integration_red");
+        Assert.Equal("approved", Status());
+        Assert.Single(_r.Merges);
+        Pause("manual"); // and a manual pause stops it too
+        Assert.Equal("paused", Status());
+    }
+
+    [Fact]
+    public void PauseThatArrivesDuringReviewBlocksTheMerge()
+    {
+        Reviewer = _ =>
+        {
+            Pause("manual");
+            return _answer;
+        };
+        Assert.Equal("paused", Status());
+        Assert.Empty(_r.Merges);
+        Assert.True(File.Exists(Store.ApprovedPath("a"))); // the approval is kept: no second review
+    }
+
+    [Fact]
+    public void LostPrEventGetsOneEmptyCommitAndTheMergeTakesIt()
+    {
+        Workflow();
+        var seen = new Queue<List<JsonObject>>([[], [J("""{"name": "build", "bucket": "pass"}""")]]);
+        var kicks = new List<string>();
+        ChecksAppear = (_, _, _, _) => seen.Dequeue();
+        KickCi = (_, _, head) =>
+        {
+            kicks.Add(head);
+            return "sha2";
+        };
+        var res = RunReview();
+        Assert.Equal(["sha1"], kicks);
+        Assert.NotEqual("no_ci", Py.Str(res["status"]));
+        Assert.Contains(_r.Merges, m => m.Any(x => x.Contains("sha2", StringComparison.Ordinal)));
+    }
+
+    [Fact]
+    public void EmptyCommitGoesOnTopOfThePrHead()
+    {
+        _r.Before = a =>
+        {
+            if (a.Take(2).SequenceEqual(["pr", "view"]))
+            {
+                return FakeReviewRunner.Out("""{"headRefName": "ai/a"}""");
+            }
+
+            return FakeReviewRunner.Out(a[^1].EndsWith("/commits/sha1", StringComparison.Ordinal)
+                ? """{"tree": {"sha": "tree1"}}""" : """{"sha": "sha2"}""");
+        };
+        Assert.Equal("sha2", CiChecks.KickCi(_r, 1, "sha1"));
+        var post = _r.Calls.First(c => c.Contains("POST"));
+        Assert.Contains("tree=tree1", post);
+        Assert.Contains("parents[]=sha1", post);
+        var patch = _r.Calls.First(c => c.Contains("PATCH"));
+        Assert.Contains("repos/o/r/git/refs/heads/ai/a", patch);
+        Assert.Contains("force=false", patch);
+        Assert.Contains(_r.Calls, c => c.SequenceEqual(["git", "update-ref", "refs/heads/ai/a", "sha2", "sha1"]));
+    }
+
+    [Fact]
+    public void NoChecksIsNotAPassWhenCiIsRequired()
+    {
+        Workflow();
+        Config("""{"ci_appear_minutes": 0.005}""");
+        _r.Checks = [[]];
+        var res = RunReview();
+        Assert.Equal("no_ci", Py.Str(res["status"]));
+        Assert.Contains("ни одной проверки CI", Py.Str(res["message"]), StringComparison.Ordinal);
+        Assert.Equal("no_ci", Py.Str(LastReport()["status"]));
+        Assert.Empty(_reviewerCalls);
+        Assert.Empty(_r.Merges);
+    }
+
+    [Fact]
+    public void ChecksThatAppearLateAreWaitedFor()
+    {
+        Workflow();
+        _r.Checks = [[], [], FakeReviewRunner.Bucket("pass")];
+        Assert.Equal("approved", Status());
+    }
+
+    [Fact]
+    public void DefaultWaitCoversASlowGithub()
+    {
+        // GitHub made the CI run 3.5 minutes after the push: the default wait must be clearly longer
+        var defaults = Settings.DefaultConfig();
+        Assert.True(Py.Int(defaults["ci_appear_minutes"]) >= 8);
+        Assert.False(defaults.ContainsKey("ci_appear_seconds"));
+    }
+
+    [Fact]
+    public void RepositoryWithoutCiStillWorks()
+    {
+        _r.Checks = [[]];
+        Assert.Equal("approved", Status());
+    }
+
+    [Fact]
+    public void RedCiIsCapped()
+    {
+        Config("""{"max_ci_fixes": 2}""");
+        _r.Checks = [FakeReviewRunner.Bucket("fail")];
+        Assert.Equal("ci_failed", Status());
+        Assert.Equal("ci_failed", Status());
+        Assert.Equal("limit_reached", Status());
+        Assert.Equal("limit_reached", Py.Str(LastReport()["status"]));
+        Assert.Empty(_reviewerCalls);
+    }
+
+    [Fact]
+    public void GreenCiResetsTheCap()
+    {
+        Config("""{"max_ci_fixes": 1}""");
+        _r.Checks = [FakeReviewRunner.Bucket("fail")];
+        Assert.Equal("ci_failed", Status());
+        _r.Checks = [FakeReviewRunner.Bucket("pass")];
+        _answer = J("""{"summary": "плохо", "comments": [{"severity": "blocking", "file": "src/a.py", "line": 2, "text": "x"}]}""");
+        Assert.Equal("changes_requested", Status());
+        _r.Checks = [FakeReviewRunner.Bucket("fail")];
+        Assert.Equal("ci_failed", Status());
+    }
+
+    [Fact]
+    public void UnansweredHumanCommentIsCapped()
+    {
+        _r.Pr["comments"] = new JsonArray(J("""{"author": {"login": "me"}, "body": "<!-- human -->\nпоправь", "createdAt": "2099-01-01T00:00:00Z"}"""));
+        for (var i = 0; i < ReviewRound.HumanInputRepeats; i++)
+        {
+            Assert.Equal("human_input", Status());
+        }
+
+        Assert.Equal("error", Status());
+    }
+
+    [Fact]
+    public void BranchBehindBaseIsNotMerged()
+    {
+        _r.Behind = 2;
+        Assert.Equal("merge_conflict", Status());
+        Assert.Empty(_r.Merges);
+        Assert.Single(_r.Published);
+    }
+
+    [Fact]
+    public void SameDiffAfterRebaseIsNotReviewedAgain()
+    {
+        _r.Behind = 1;
+        Assert.Equal("merge_conflict", Status());
+        _r.Behind = 0;
+        _r.Pr["headRefOid"] = "sha2"; // rebase: a new commit, the same changes
+        _r.Reviews = [MarkerReview(1)];
+        var res = RunReview();
+        Assert.Equal("approved", Py.Str(res["status"]));
+        Assert.True(Py.Truthy(res["reused_approval"]));
+        Assert.Single(_reviewerCalls);
+        Assert.Single(_r.Published);
+        Assert.Contains("sha2", _r.Merges[0]);
+    }
+
+    [Fact]
+    public void ReusedApprovalIsNotStoppedByTheRoundLimit()
+    {
+        Config("""{"max_rounds": 1}""");
+        _r.Behind = 1;
+        Assert.Equal("merge_conflict", Status());
+        _r.Behind = 0;
+        _r.Reviews = [MarkerReview(1)];
+        Assert.Equal("approved", Status());
+    }
+
+    [Fact]
+    public void ChangedDiffAfterApprovalIsReviewedAgain()
+    {
+        _r.Behind = 1;
+        RunReview();
+        _r.Behind = 0;
+        _r.DiffText = FakeReviewRunner.Diff + "+another line\n";
+        Assert.Equal("approved", Status());
+        Assert.Equal(2, _reviewerCalls.Count);
+    }
+
+    [Fact]
+    public void RoundLimit()
+    {
+        Config("""{"max_rounds": 2}""");
+        _r.Reviews = [MarkerReview(1), MarkerReview(2)];
+        Assert.Equal("limit_reached", Status());
+        Assert.Empty(_reviewerCalls);
+    }
+
+    [Fact]
+    public void ProtectedPathBlocksWithoutTheReviewer()
+    {
+        _r.Files = ["src/a.py", ".github/workflows/ci.yml"];
+        Assert.Equal("changes_requested", Status());
+        Assert.Empty(_reviewerCalls);
+    }
+
+    [Fact]
+    public void TaskWithoutPlanGetsItsTextAsTheContract()
+    {
+        Patch("a", new JsonObject { ["direct"] = true, ["brief"] = "правь src/a.py:2", ["text"] = "переименуй old в new" });
+        Assert.Equal("approved", Status());
+        Assert.Contains("переименуй old в new", _reviewerCalls[0], StringComparison.Ordinal);
+        Assert.Contains("правь src/a.py:2", _reviewerCalls[0], StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void TaskWithPlanHasNoExtraContract()
+    {
+        RunReview();
+        Assert.DoesNotContain("Task without a plan", _reviewerCalls[0], StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void NitsBlockOnlyTheFirstRound()
+    {
+        _answer = J("""{"summary": "мелочи", "comments": [{"severity": "nit", "file": "src/a.py", "line": 2, "text": "имя"}]}""");
+        Assert.Equal("changes_requested", Status());
+        _r.Reviews = [MarkerReview(1)];
+        Assert.Equal("approved", Status());
+        Assert.Contains("необязательны", Py.Str(_r.Published[^1]["body"]), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void PhaseIsWrittenWhileTheRoundRunsAndRemovedAfter()
+    {
+        var seen = new List<JsonObject>();
+        Reviewer = _ =>
+        {
+            seen.Add((JsonObject)PyJson.Read(PhaseFile)!);
+            return _answer;
+        };
+        _r.Before = a =>
+        {
+            if ((a.Take(2).SequenceEqual(["pr", "checks"]) || a.Take(2).SequenceEqual(["pr", "merge"])) && File.Exists(PhaseFile))
+            {
+                seen.Add((JsonObject)PyJson.Read(PhaseFile)!);
+            }
+
+            return null;
+        };
+        // the reviewer after CI: then the order of the phases is known in advance
+        Config("""{"review_during_ci": false}""");
+        _r.Checks = [FakeReviewRunner.Bucket("pending"), FakeReviewRunner.Bucket("pass")];
+        Assert.Equal("approved", Status());
+        Assert.Equal(["ci", "reviewer", "merge"], seen.Take(3).Select(p => Py.Str(p["phase"])));
+        Assert.Equal(1L, Py.Int(seen[1]["round"]));
+        Assert.Equal(Environment.ProcessId, Py.Int(seen[0]["pid"]));
+        Assert.False(File.Exists(PhaseFile));
+    }
+
+    [Fact]
+    public void PhaseSaysWhenGithubHasNotStartedCiYet()
+    {
+        Workflow();
+        var seen = new List<string>();
+        _r.Checks = [[], [], FakeReviewRunner.Bucket("pass")];
+        Sleep = _ => seen.Add(Py.Str(PyJson.Read(PhaseFile)!["phase"]));
+        Assert.Equal("approved", Status());
+        Assert.Equal(["ci_appear", "ci_appear"], seen);
+    }
+
+    [Fact]
+    public void ClosedPr()
+    {
+        _r.Pr["state"] = "MERGED";
+        Assert.Equal("already_closed", Status());
+    }
+
+    [Fact]
+    public void RoundsTheHumanAddedLiftTheLimit()
+    {
+        _r.Reviews = [.. Enumerable.Range(0, 5).Select(i => MarkerReview(i))];
+        Assert.Equal("limit_reached", Status());
+        Assert.Empty(_reviewerCalls);
+        Patch("a", new JsonObject { ["extra_rounds"] = 2 }); // the human pressed "Retry"
+        var res = RunReview();
+        Assert.Equal(("approved", 6L, 7L), (Py.Str(res["status"]), Py.Int(res["round"]), Py.Int(res["max_rounds"])));
+        Assert.Single(_reviewerCalls);
+    }
+
+    // ---- rounds after the first go on in the session of the last round
+
+    /// <summary>The PR after the first round: the review is published on the commit, the session of the reviewer is recorded.</summary>
+    private List<ReviewerCallInfo> SecondRound(string? session = "ses_round1", string commit = "c0ffee1")
+    {
+        _r.Reviews = [MarkerReview(1, commit)];
+        _r.Pr["headRefOid"] = "beef002";
+        if (session is not null)
+        {
+            PyJson.Write(Path.Combine(Root, ".aiflow", "a", "reviewer.json"), new JsonObject
+            {
+                ["runs"] = new JsonArray(
+                    J("""{"session": "ses_plan", "round": 1, "pr": 1, "kind": "plan"}"""),
+                    new JsonObject { ["session"] = session, ["round"] = 1, ["pr"] = 1 }),
+            });
+        }
+
+        var calls = new List<ReviewerCallInfo>();
+        Reviewer = c =>
+        {
+            calls.Add(c);
+            return _answer;
+        };
+        CommitExists = (_, sha) => sha == "c0ffee1";
+        return calls;
+    }
+
+    [Fact]
+    public void SecondRoundGoesOnInTheSessionOfTheFirst()
+    {
+        var calls = SecondRound();
+        Assert.Equal("approved", Status());
+        var (session, brief) = calls[0].Resume!.Value;
+        Assert.Equal("ses_round1", session); // the session of the code review, not of the plan review
+        Assert.Contains("round 2 of 5, the continuation of your review", brief, StringComparison.Ordinal);
+        Assert.Contains("git diff c0ffee1 beef002 --stat", brief, StringComparison.Ordinal);
+        Assert.Contains("do not read again what did not change", brief, StringComparison.Ordinal);
+        Assert.DoesNotContain("Read yourself: the PR description", brief, StringComparison.Ordinal); // in the full brief, for a new session
+        Assert.Contains("Read yourself: the PR description", calls[0].Brief, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void RoundWithoutNewCommitsSaysSo()
+    {
+        var calls = SecondRound();
+        _r.Pr["headRefOid"] = "c0ffee1"; // the worker only replied in the threads
+        Assert.Equal("approved", Status());
+        Assert.Contains("There are no new commits after your last round", calls[0].Resume!.Value.Input, StringComparison.Ordinal);
+        Assert.DoesNotContain("git diff", calls[0].Resume!.Value.Input, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void RoundStartsANewSessionWhenTheLastOneCannotBeContinued()
+    {
+        var cases = new (string Why, Func<List<ReviewerCallInfo>> Setup)[]
+        {
+            ("the session of the last round is not recorded", () => SecondRound(session: null)),
+            ("the commit of the last round is not in the work copy", () => SecondRound(commit: "deadbee")),
+            ("so configured", () =>
+            {
+                Config("""{"reviewer_session": "fresh"}""");
+                return SecondRound();
+            }),
+        };
+        foreach (var (why, setup) in cases)
+        {
+            var calls = setup();
+            Assert.True("approved" == Status(), why);
+            Assert.True(calls[0].Resume is null, why);
+            File.Delete(Store.ApprovedPath("a")); // the next case is a real round again
+        }
+    }
+
+    // ---- the reviewer works while CI runs
+
+    /// <summary>The CI checks "run" until <paramref name="gate"/> is set, then end with <paramref name="final"/>.</summary>
+    private void CiRunsUntil(ManualResetEventSlim gate, string final, Action? beforeFinal = null) =>
+        _r.Before = a =>
+        {
+            if (!a.Take(2).SequenceEqual(["pr", "checks"]))
+            {
+                return null;
+            }
+
+            if (gate.IsSet)
+            {
+                beforeFinal?.Invoke();
+            }
+
+            return FakeReviewRunner.Out(PyJson.Line(FakeReviewRunner.Bucket(gate.IsSet ? final : "pending")));
+        };
+
+    [Fact]
+    public void ReviewerWorksWhileCiRuns()
+    {
+        // so it was in life: three rounds, and in each the reviewer waited 8–10 minutes for the build before it read
+        using var ciDone = new ManualResetEventSlim();
+        CiRunsUntil(ciDone, "pass");
+        var startedBeforeCiEnded = new List<bool>();
+        Reviewer = _ =>
+        {
+            startedBeforeCiEnded.Add(!ciDone.IsSet);
+            ciDone.Set();
+            return _answer;
+        };
+        Assert.Equal("approved", Status());
+        Assert.Equal([true], startedBeforeCiEnded);
+        Assert.Single(_r.Merges);
+    }
+
+    [Fact]
+    public void CiThatTurnsRedStopsTheReviewerAndSpendsNoRound()
+    {
+        using var ciDone = new ManualResetEventSlim();
+        CiRunsUntil(ciDone, "fail");
+        var stopped = new List<bool>();
+        Reviewer = c =>
+        {
+            ciDone.Set();
+            for (var i = 0; i < 1000; i++) // a real reviewer would read for minutes: cancel stops it
+            {
+                if (c.Cancel!())
+                {
+                    stopped.Add(true);
+                    throw new ReviewCancelled();
+                }
+
+                Thread.Sleep(10);
+            }
+
+            return _answer;
+        };
+        var res = RunReview();
+        Assert.Equal("ci_failed", Py.Str(res["status"]));
+        Assert.Equal(["build"], Strings(res["failed"]));
+        Assert.Equal([true], stopped);
+        Assert.Empty(_r.Published);
+        Assert.Equal(0L, Py.Int(Store.Review("a")!["round"])); // the round is not spent
+        Assert.Equal("ci_failed", Py.Str(Store.Review("a")!["status"]));
+    }
+
+    [Fact]
+    public void ReviewerAnswerIsNotPublishedWhenCiEndsRed()
+    {
+        // the reviewer answered before the build failed: its findings are not published, the outcome is as without it
+        using var ciDone = new ManualResetEventSlim();
+        CiRunsUntil(ciDone, "fail");
+        _answer = J("""{"summary": "плохо", "comments": [{"severity": "blocking", "file": "src/a.py", "line": 2, "text": "x"}]}""");
+        Reviewer = _ =>
+        {
+            ciDone.Set();
+            return _answer;
+        };
+        Assert.Equal("ci_failed", Status());
+        Assert.Empty(_r.Published);
+        Assert.Empty(_r.Merges);
+    }
+
+    [Fact]
+    public void ReviewerFailureDoesNotHideARedCi()
+    {
+        using var ciDone = new ManualResetEventSlim();
+        CiRunsUntil(ciDone, "fail");
+        Reviewer = c =>
+        {
+            ciDone.Set();
+            for (var i = 0; i < 1000 && !c.Cancel!(); i++)
+            {
+                Thread.Sleep(10);
+            }
+
+            throw new ReviewError("ревьюер не вернул валидный JSON");
+        };
+        Assert.Equal("ci_failed", Status());
+    }
+
+    [Fact]
+    public void ReviewerFailureWithCiStillRunningIsAnError()
+    {
+        using var never = new ManualResetEventSlim(); // CI never ends
+        CiRunsUntil(never, "pass");
+        Reviewer = _ => throw new ReviewError("ревьюер не вернул валидный JSON");
+        var res = RunReview();
+        Assert.Equal("error", Py.Str(res["status"]));
+        Assert.Contains("валидный JSON", Py.Str(res["message"]), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void PanelSeesThatTheReviewerAnsweredAndCiStillRuns()
+    {
+        // the phase part of the Python test; the panel text (review_activity) is not ported yet
+        using var answered = new ManualResetEventSlim();
+        var seen = new List<JsonObject>();
+        void WaitForThePhase()
+        {
+            JsonObject ph = [];
+            for (var i = 0; i < 500; i++)
+            {
+                ph = PyJson.Read(PhaseFile) as JsonObject ?? [];
+                if (Py.AsString(ph["phase"]) == "ci")
+                {
+                    break;
+                }
+
+                Thread.Sleep(10);
+            }
+
+            lock (seen)
+            {
+                seen.Add(ph);
+            }
+        }
+
+        CiRunsUntil(answered, "pass", WaitForThePhase);
+        Reviewer = _ =>
+        {
+            lock (seen)
+            {
+                seen.Add((JsonObject)PyJson.Read(PhaseFile)!);
+            }
+
+            answered.Set();
+            return _answer;
+        };
+        Assert.Equal("approved", Status());
+        Assert.Equal("reviewer", Py.Str(seen[0]["phase"]));
+        Assert.Equal(("ci", true), (Py.Str(seen[1]["phase"]), Py.Truthy(seen[1]["reviewed"])));
+    }
+
+    [Fact]
+    public void ReviewerCanBeToldToWaitForCi()
+    {
+        Config("""{"review_during_ci": false}""");
+        _r.Checks = [FakeReviewRunner.Bucket("pending"), FakeReviewRunner.Bucket("pending"), FakeReviewRunner.Bucket("pass")];
+        var left = new List<int>();
+        Reviewer = _ =>
+        {
+            left.Add(_r.Checks.Count);
+            return _answer;
+        };
+        Assert.Equal("approved", Status());
+        Assert.Equal([1], left); // the reviewer started when the checks had ended
+    }
+
+    [Fact]
+    public void ProtectedPathWaitsForCiWithoutTheReviewer()
+    {
+        _r.Files = ["src/a.py", ".github/workflows/ci.yml"];
+        _r.Checks = [FakeReviewRunner.Bucket("pending"), FakeReviewRunner.Bucket("pass")];
+        Assert.Equal("changes_requested", Status());
+        Assert.Empty(_reviewerCalls);
+        Assert.Single(_r.Checks);
+    }
+}

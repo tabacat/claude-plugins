@@ -1,0 +1,223 @@
+using System.Text.Json.Nodes;
+using Aiflow.Queue.Review;
+
+namespace Aiflow.Queue.Tests.Review;
+
+/// <summary>
+/// <c>FakeRunner</c> of <c>test_review.py</c>: answers the gh calls of <c>aiflow review</c> by their arguments and
+/// records the merges and the publications. <see cref="Before"/> answers a call first (the spies of the tests).
+/// </summary>
+internal sealed class FakeReviewRunner(string cwd) : IReviewRunner
+{
+    /// <summary><c>DIFF</c>.</summary>
+    public const string Diff = "diff --git a/src/a.py b/src/a.py\n--- a/src/a.py\n+++ b/src/a.py\n@@ -1,2 +1,3 @@\n keep\n-old\n+new\n+more\n";
+
+    private readonly Lock _lock = new();
+
+    public string Gh => "gh";
+
+    public string Opencode => "opencode";
+
+    public string Cwd => cwd;
+
+    public IReadOnlyDictionary<string, string> GhEnv { get; } = new Dictionary<string, string>();
+
+    public IReadOnlyDictionary<string, string> PlainEnv { get; } = new Dictionary<string, string>();
+
+    public IReadOnlyList<string> Private { get; } = [];
+
+    public string Repo => "o/r";
+
+    public JsonObject Pr { get; } = (JsonObject)PyJson.Parse(
+        """{"state": "OPEN", "title": "t", "body": "", "comments": [], "headRefOid": "sha1", "author": {"login": "me"}}""")!;
+
+    public List<JsonObject> Reviews { get; set; } = [];
+
+    public string DiffText { get; set; } = Diff;
+
+    public List<string> Files { get; set; } = ["src/a.py"];
+
+    /// <summary>The answers of <c>gh pr checks --json</c> in turn; the last one stays.</summary>
+    public List<JsonArray> Checks { get; set; } = [Bucket("pass")];
+
+    public int Behind { get; set; }
+
+    public List<List<string>> Merges { get; } = [];
+
+    public List<JsonObject> Published { get; } = [];
+
+    /// <summary>The comments on a whole file (<c>subject_type: file</c>).</summary>
+    public List<JsonObject> FileComments { get; } = [];
+
+    public bool FileCommentOk { get; set; } = true;
+
+    public List<string> Labels { get; } = [];
+
+    /// <summary>
+    /// Every gh call, without "gh", and every other command, whole. A file argument (the <c>--input</c> and
+    /// <c>--body-file</c> of the round) is "&lt;file&gt;", and its text is in <see cref="Bodies"/>.
+    /// </summary>
+    public List<List<string>> Calls { get; } = [];
+
+    /// <summary>The texts of the file arguments of <see cref="Calls"/>, with LF line ends.</summary>
+    public List<string> Bodies { get; } = [];
+
+    /// <summary>Answers a gh call before the fake (null: the fake answers); the arguments are without "gh".</summary>
+    public Func<List<string>, ProcessResult?>? Before { get; set; }
+
+    /// <summary>One check "build" in the bucket.</summary>
+    public static JsonArray Bucket(string bucket) => [new JsonObject { ["name"] = "build", ["bucket"] = bucket, ["link"] = string.Empty }];
+
+    public static ProcessResult Out(string stdout = "", int rc = 0, string stderr = "") => new(["gh"], rc, stdout, stderr);
+
+    public ProcessResult Run(IReadOnlyList<string> cmd, IReadOnlyDictionary<string, string>? env, bool check = true,
+        double timeout = 180, string? input = null)
+    {
+        if (cmd.Count > 0 && cmd[0] == Gh)
+        {
+            return GhRun(cmd.Skip(1).ToList(), check, timeout);
+        }
+
+        lock (_lock)
+        {
+            Calls.Add([.. cmd]);
+        }
+
+        return Out();
+    }
+
+    public ProcessResult GhRun(IReadOnlyList<string> args, bool check = true, double timeout = 180)
+    {
+        var a = args.ToList();
+        lock (_lock)
+        {
+            Calls.Add([.. a.Select(Logged)]);
+        }
+
+        if (Before?.Invoke(a) is { } early)
+        {
+            return early;
+        }
+
+        lock (_lock)
+        {
+            return Answer(a);
+        }
+    }
+
+    public JsonNode? GhJson(params string[] args)
+    {
+        var stdout = GhRun(args).Stdout;
+        return PyJson.Parse(stdout.Length > 0 ? stdout : "null");
+    }
+
+    private ProcessResult Answer(List<string> a)
+    {
+        if (a.Take(2).SequenceEqual(["api", "user"]))
+        {
+            return Out("me\n");
+        }
+
+        if (a.Take(2).SequenceEqual(["pr", "view"]))
+        {
+            var fields = a[a.IndexOf("--json") + 1];
+            return fields == "mergeable" ? Out("""{"mergeable": "MERGEABLE"}""") : Out(PyJson.Line(Pr));
+        }
+
+        if (a.Take(2).SequenceEqual(["pr", "diff"]))
+        {
+            return Out(a.Contains("--name-only") ? string.Join("\n", Files) + "\n" : DiffText);
+        }
+
+        if (a.Take(2).SequenceEqual(["pr", "checks"]))
+        {
+            if (a.Contains("--watch"))
+            {
+                return Out();
+            }
+
+            JsonArray cur;
+            if (Checks.Count == 1)
+            {
+                cur = Checks[0];
+            }
+            else
+            {
+                cur = Checks[0];
+                Checks.RemoveAt(0);
+            }
+
+            return cur.Count > 0 ? Out(PyJson.Line(cur)) : Out(string.Empty, 1, "no checks reported on the 'ai/a' branch");
+        }
+
+        if (a.Take(2).SequenceEqual(["pr", "merge"]))
+        {
+            Merges.Add(a.Skip(2).ToList());
+            return Out();
+        }
+
+        if (a.Take(2).SequenceEqual(["pr", "edit"]))
+        {
+            Labels.Add(a[^1]);
+            return Out();
+        }
+
+        if (a[0] == "label")
+        {
+            return Out();
+        }
+
+        var path = a.FirstOrDefault(x => x.StartsWith("repos/", StringComparison.Ordinal)) ?? string.Empty;
+        if (path.Contains("/compare/", StringComparison.Ordinal))
+        {
+            return Out($"{Behind}\n");
+        }
+
+        if (path.EndsWith("/pulls/1/comments", StringComparison.Ordinal) && a.Contains("--method"))
+        {
+            if (!FileCommentOk)
+            {
+                return Out(string.Empty, 1, "HTTP 422: path could not be resolved");
+            }
+
+            FileComments.Add(ReadInput(a));
+            return Out(PyJson.Line(new JsonObject { ["id"] = 900 + FileComments.Count }));
+        }
+
+        if (path.EndsWith("/reviews", StringComparison.Ordinal) && !a.Contains("--method"))
+        {
+            return Out(string.Join("\n", Reviews.Select(x => PyJson.Line(x))));
+        }
+
+        if (path.EndsWith("/reviews", StringComparison.Ordinal))
+        {
+            Published.Add(ReadInput(a));
+            return Out("""{"id": 1}""");
+        }
+
+        if (a[0] == "api" && a[1] == "graphql")
+        {
+            return Out("{}");
+        }
+
+        if (a[0] == "api")
+        {
+            return Out();
+        }
+
+        throw new InvalidOperationException("unexpected gh call: " + string.Join(' ', a));
+    }
+
+    private string Logged(string arg)
+    {
+        if (!Path.IsPathFullyQualified(arg) || !File.Exists(arg))
+        {
+            return arg;
+        }
+
+        Bodies.Add(File.ReadAllText(arg).Replace("\r\n", "\n", StringComparison.Ordinal));
+        return "<file>";
+    }
+
+    private static JsonObject ReadInput(List<string> a) => (JsonObject)PyJson.Parse(File.ReadAllText(a[a.IndexOf("--input") + 1]))!;
+}

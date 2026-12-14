@@ -71,6 +71,15 @@ public sealed class CliTests : IDisposable
         Assert.Contains("the following arguments are required: cmd", _stderr.ToString());
     }
 
+    [Fact]
+    public void ReviewWithoutPrIsAUsageError()
+    {
+        Assert.Equal(2, Run("review"));
+        Assert.StartsWith("usage: aiflow review [-h] --pr PR", _stderr.ToString());
+        Assert.Contains("aiflow review: error: the following arguments are required: --pr", _stderr.ToString());
+        Assert.Equal(string.Empty, _stdout.ToString());
+    }
+
     private int Run(params string[] args) => Cli.Run(args, _stdout, _stderr, hostArgs =>
     {
         _hubArgs = hostArgs;
