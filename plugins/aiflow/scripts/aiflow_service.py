@@ -981,67 +981,9 @@ def open_window(url: str) -> str:
     return L("браузер", "the browser")
 
 
-LAUNCHER = '''"""Автозапуск службы aiflow: самая новая версия плагина из того же маркетплейса."""
-import os, subprocess, sys
-from pathlib import Path
-
-CACHE = Path({cache!r})
-FALLBACK = {fallback!r}
-
-
-def clean_path(path):
-    # как dedupe_path в aiflow_tools: без повторов и пустых элементов, первое вхождение остаётся. Иначе PATH
-    # рос на копию унаследованного при каждом перезапуске службы
-    seen, out = set(), []
-    for x in path.split(os.pathsep):
-        key = os.path.normcase(x.strip().rstrip("\\\\/")) or x
-        if x.strip() and key not in seen:
-            seen.add(key)
-            out.append(x)
-    return os.pathsep.join(out)
-
-
-def ver(p):
-    # как install_rank в aiflow_core: папка с номером версии — по номеру; папка по SHA коммита — по времени установки
-    d = p.parent.parent
-    try:
-        return tuple(int(x) for x in d.name.split("."))
-    except ValueError:
-        pass
-    try:
-        return (0, 3, int((d / ".claude-plugin" / "plugin.json").stat().st_mtime))
-    except OSError:
-        return (0,)
-
-
-found = sorted(CACHE.glob("*/scripts/aiflow.py"), key=ver)
-script = str(found[-1]) if found else FALLBACK
-cli = sys.argv[1:2] == ["cli"]  # команда aiflow в терминале: обёртка из aiflow app
-if not Path(script).is_file():
-    sys.exit("aiflow: the plugin is not installed (claude plugin install aiflow)" if cli else 0)
-home = Path(os.environ.get("AIFLOW_HOME") or Path.home() / ".aiflow")
-home.mkdir(parents=True, exist_ok=True)
-os.environ["PYTHONUTF8"] = "1"
-os.environ["PATH"] = clean_path({path!r} + os.pathsep + os.environ.get("PATH", ""))
-if cli:
-    try:
-        sys.exit(subprocess.call([sys.executable, "-X", "utf8", script, *sys.argv[2:]]))
-    except KeyboardInterrupt:
-        sys.exit(130)
-import time
-with open(home / "service.log", "ab") as log:
-    stamp = time.strftime("%Y-%m-%dT%H:%M:%S%z")
-    flags = 0x08000000 if os.name == "nt" else 0  # CREATE_NO_WINDOW
-    if sys.argv[1:] == ["open"]:  # ярлык в меню «Пуск»: поднять службу, если её нет, и открыть окно панели
-        sys.exit(subprocess.call([sys.executable, "-X", "utf8", script, "up", "--open"], cwd=str(home), stdout=log,
-                                 stderr=log, stdin=subprocess.DEVNULL, creationflags=flags))
-    if len(sys.argv) == 3 and sys.argv[1] == "url":  # адрес aiflow://… из системного уведомления
-        sys.exit(subprocess.call([sys.executable, "-X", "utf8", script, "url", sys.argv[2]], cwd=str(home), stdout=log,
-                                 stderr=log, stdin=subprocess.DEVNULL, creationflags=flags))
-    log.write(f"{{stamp}} автозапуск: {{script}}\\n".encode("utf-8"))
-    log.flush()
-    sys.exit(subprocess.call([sys.executable, "-X", "utf8", script, "service"], stdout=log, stderr=log))
-'''
+# Запускалка ~/.aiflow/launcher.py: шаблон str.format в lib/ плагина. Его же читает служба .NET — обе пишут
+# одинаковый файл (строки с LF: refresh_launchers сравнивает текст и иначе переписывал бы его на каждом старте)
+LAUNCHER = (Path(__file__).resolve().parent.parent / "lib" / "launcher.py.tmpl").read_text(encoding="utf-8")
 
 RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
 PROTOCOL_KEY = r"Software\Classes\aiflow"  # в HKCU: вид адреса aiflow://… для текущего пользователя
@@ -1205,7 +1147,8 @@ def _write_launcher() -> Path:
     path = aiflow.dedupe_path(next((v for k, v in env.items() if k.upper() == "PATH"), ""))
     launcher = home() / "launcher.py"
     home().mkdir(parents=True, exist_ok=True)
-    launcher.write_text(LAUNCHER.format(cache=str(cache), fallback=str(script), path=path), encoding="utf-8")
+    with open(launcher, "w", encoding="utf-8", newline="\n") as f:
+        f.write(LAUNCHER.format(cache=str(cache), fallback=str(script), path=path))
     return launcher
 
 

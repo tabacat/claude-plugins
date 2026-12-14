@@ -1,0 +1,56 @@
+"""MCP-сервер aiflow: самая новая версия плагина из того же маркетплейса."""
+import json, os, runpy, subprocess, sys
+from pathlib import Path
+
+CACHE = Path({cache!r})
+FALLBACK = {fallback!r}
+
+
+def ver(p):
+    # как install_rank в aiflow_core: папка с номером версии — по номеру; папка по SHA коммита — по времени установки
+    d = p.parent.parent
+    try:
+        return tuple(int(x) for x in d.name.split("."))
+    except ValueError:
+        pass
+    try:
+        return (0, 3, int((d / ".claude-plugin" / "plugin.json").stat().st_mtime))
+    except OSError:
+        return (0,)
+
+
+def engine(home):
+    # как lib/engine.cmd и engine.sh: AIFLOW_ENGINE, иначе "engine" в config.json, иначе python
+    name = os.environ.get("AIFLOW_ENGINE") or ""
+    if not name:
+        try:
+            with open(home / "config.json", encoding="utf-8") as f:
+                cfg = json.load(f)
+            name = cfg.get("engine") if isinstance(cfg, dict) else ""
+        except (OSError, ValueError):
+            name = ""
+    return "dotnet" if name == "dotnet" else "python"
+
+
+def binary(root, home):
+    # двоичный файл .NET этой установки: у установки из маркетплейса — в <home>/bin/<папка установки>,
+    # у рабочей копии репозитория — её сборка dotnet/artifacts/aiflow
+    exe = "aiflow.exe" if os.name == "nt" else "aiflow"
+    if "/plugins/cache/" in str(root).replace("\\", "/"):
+        return home / "bin" / root.name / exe
+    return root.parent.parent / "dotnet" / "artifacts" / "aiflow" / exe
+
+
+found = sorted(CACHE.glob("*/scripts/aiflow_mcp.py"), key=ver)
+script = str(found[-1]) if found else FALLBACK
+home = Path(os.environ.get("AIFLOW_HOME") or Path.home() / ".aiflow")
+root = Path(script).parent.parent
+exe = binary(root, home) if engine(home) == "dotnet" else None
+if exe is not None and exe.is_file():
+    # stdout — канал MCP: строка о движке идёт в stderr, приложение Claude пишет её в журнал сервера
+    print(f"aiflow mcp: dotnet {{exe}}", file=sys.stderr, flush=True)
+    os.environ["AIFLOW_PLUGIN_ROOT"] = str(root)
+    sys.exit(subprocess.call([str(exe), "mcp"]))
+print(f"aiflow mcp: python {{script}}", file=sys.stderr, flush=True)
+sys.argv = [script]
+runpy.run_path(script, run_name="__main__")

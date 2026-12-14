@@ -1,0 +1,101 @@
+"""Автозапуск службы aiflow: самая новая версия плагина из того же маркетплейса."""
+import json, os, subprocess, sys
+from pathlib import Path
+
+CACHE = Path({cache!r})
+FALLBACK = {fallback!r}
+
+
+def clean_path(path):
+    # как dedupe_path в aiflow_tools: без повторов и пустых элементов, первое вхождение остаётся. Иначе PATH
+    # рос на копию унаследованного при каждом перезапуске службы
+    seen, out = set(), []
+    for x in path.split(os.pathsep):
+        key = os.path.normcase(x.strip().rstrip("\\/")) or x
+        if x.strip() and key not in seen:
+            seen.add(key)
+            out.append(x)
+    return os.pathsep.join(out)
+
+
+def ver(p):
+    # как install_rank в aiflow_core: папка с номером версии — по номеру; папка по SHA коммита — по времени установки
+    d = p.parent.parent
+    try:
+        return tuple(int(x) for x in d.name.split("."))
+    except ValueError:
+        pass
+    try:
+        return (0, 3, int((d / ".claude-plugin" / "plugin.json").stat().st_mtime))
+    except OSError:
+        return (0,)
+
+
+def engine(home):
+    # как lib/engine.cmd и engine.sh: AIFLOW_ENGINE, иначе "engine" в config.json, иначе python
+    name = os.environ.get("AIFLOW_ENGINE") or ""
+    if not name:
+        try:
+            with open(home / "config.json", encoding="utf-8") as f:
+                cfg = json.load(f)
+            name = cfg.get("engine") if isinstance(cfg, dict) else ""
+        except (OSError, ValueError):
+            name = ""
+    return "dotnet" if name == "dotnet" else "python"
+
+
+def binary(root, home):
+    # двоичный файл .NET этой установки: у установки из маркетплейса — в <home>/bin/<папка установки>,
+    # у рабочей копии репозитория — её сборка dotnet/artifacts/aiflow
+    exe = "aiflow.exe" if os.name == "nt" else "aiflow"
+    if "/plugins/cache/" in str(root).replace("\\", "/"):
+        return home / "bin" / root.name / exe
+    return root.parent.parent / "dotnet" / "artifacts" / "aiflow" / exe
+
+
+def command(script, home, args):
+    # → (команда, движок для журнала). Без двоичного файла: обёртка bin/aiflow установки (она скачает его или
+    # возьмёт Python) — только для команд с постоянными аргументами; адрес aiflow://… (cmd ломает его &),
+    # команда в терминале и всё прочее — Python
+    root = Path(script).parent.parent
+    if engine(home) == "dotnet":
+        exe = binary(root, home)
+        if exe.is_file():
+            os.environ["AIFLOW_PLUGIN_ROOT"] = str(root)
+            return [str(exe), *args], "dotnet " + str(exe)
+        wrapper = root / "bin" / ("aiflow.cmd" if os.name == "nt" else "aiflow")
+        if args in (["service"], ["up", "--open"]) and wrapper.is_file():
+            run = ["cmd", "/d", "/c", str(wrapper)] if os.name == "nt" else [str(wrapper)]
+            return [*run, *args], "dotnet " + str(wrapper)
+    return [sys.executable, "-X", "utf8", script, *args], "python " + script
+
+
+found = sorted(CACHE.glob("*/scripts/aiflow.py"), key=ver)
+script = str(found[-1]) if found else FALLBACK
+cli = sys.argv[1:2] == ["cli"]  # команда aiflow в терминале: обёртка из aiflow app
+if not Path(script).is_file():
+    sys.exit("aiflow: the plugin is not installed (claude plugin install aiflow)" if cli else 0)
+home = Path(os.environ.get("AIFLOW_HOME") or Path.home() / ".aiflow")
+home.mkdir(parents=True, exist_ok=True)
+os.environ["PYTHONUTF8"] = "1"
+os.environ["PATH"] = clean_path({path!r} + os.pathsep + os.environ.get("PATH", ""))
+if cli:
+    try:
+        sys.exit(subprocess.call(command(script, home, sys.argv[2:])[0]))
+    except KeyboardInterrupt:
+        sys.exit(130)
+import time
+with open(home / "service.log", "ab") as log:
+    stamp = time.strftime("%Y-%m-%dT%H:%M:%S%z")
+    flags = 0x08000000 if os.name == "nt" else 0  # CREATE_NO_WINDOW
+    if sys.argv[1:] == ["open"]:  # ярлык в меню «Пуск»: поднять службу, если её нет, и открыть окно панели
+        args, label = ["up", "--open"], "ярлык"
+    elif len(sys.argv) == 3 and sys.argv[1] == "url":  # адрес aiflow://… из системного уведомления
+        args, label = ["url", sys.argv[2]], "адрес"
+    else:
+        args, label = ["service"], "автозапуск"
+    run, name = command(script, home, args)
+    log.write(f"{{stamp}} {{label}}: {{script}} ({{name}})\n".encode("utf-8"))
+    log.flush()
+    sys.exit(subprocess.call(run, cwd=str(home), stdout=log, stderr=log, stdin=subprocess.DEVNULL,
+                             creationflags=flags))
