@@ -78,8 +78,8 @@ public sealed class MissingTool(AiflowError error) : IClaude, IGh
 /// The background processes the Dispatcher starts (the <c>spawn_*</c> and <c>open_tab</c> arguments of Python's
 /// <c>Dispatcher</c>); tests pass their own. A launcher is a pid, or null when the process did not start. The real
 /// launchers are ported with the commands they start: <see cref="SpawnReview"/> starts <c>aiflow review</c>,
-/// <see cref="SpawnPlanCheck"/> <c>aiflow review-plan</c>; the defaults not ported yet are "did not start" (null), and
-/// <see cref="OpenTab"/> raises.
+/// <see cref="SpawnPlanCheck"/> <c>aiflow review-plan</c>, <see cref="SpawnSetup"/>, <see cref="SpawnAfterMerge"/> and
+/// <see cref="SpawnDrop"/> the worktree commands; <see cref="OpenTab"/> (not ported yet) raises.
 /// </summary>
 public sealed record DispatchSpawners
 {
@@ -91,18 +91,42 @@ public sealed record DispatchSpawners
     public Func<Store, JsonObject, string, long?> SpawnPlanCheck { get; init; } =
         (store, t, cwd) => AiflowProcess.Spawn(store, t, cwd, "review-plan");
 
-    /// <summary><c>spawn_setup</c>: <c>aiflow setup-worktree</c> (→ <c>dotnet-dispatch-worktree</c>).</summary>
-    public Func<Store, JsonObject, string, long?> SpawnSetup { get; init; } = (_, _, _) => null;
+    /// <summary>
+    /// <c>spawn_setup</c> (<c>spawn_setup_process</c>): <c>aiflow setup-worktree --id &lt;id&gt; --dir &lt;worktree&gt;</c>
+    /// in the project folder, output to <c>runs/&lt;id&gt;/setup.log</c>.
+    /// </summary>
+    public Func<Store, JsonObject, string, long?> SpawnSetup { get; init; } =
+        (store, t, dir) => AiflowProcess.Spawn(store, t, store.Root,
+            ["setup-worktree", "--id", Py.Str(t["id"]), "--dir", dir], "setup.log");
 
-    /// <summary><c>spawn_drop</c>: <c>aiflow drop-worktree</c> (→ <c>dotnet-dispatch-worktree</c>).</summary>
-    public Func<Store, JsonObject, string, long?> SpawnDrop { get; init; } = (_, _, _) => null;
+    /// <summary>
+    /// <c>spawn_drop</c> (<c>spawn_drop_process</c>): <c>aiflow drop-worktree --id &lt;id&gt; --dir &lt;worktree&gt;</c>
+    /// in the project folder, output to <c>runs/&lt;id&gt;/worktree.log</c>.
+    /// </summary>
+    public Func<Store, JsonObject, string, long?> SpawnDrop { get; init; } =
+        (store, t, dir) => AiflowProcess.Spawn(store, t, store.Root,
+            ["drop-worktree", "--id", Py.Str(t["id"]), "--dir", dir], "worktree.log");
 
     /// <summary><c>open_tab</c>: opens the session in a terminal tab, as the panel button (→ <c>dotnet-service</c>).</summary>
     public Action<string, JsonObject, string> OpenTab { get; init; } =
         (_, _, _) => throw new AiflowError("open_tab is not ported");
 
-    /// <summary><c>spawn_after_merge</c>: <c>aiflow after-merge</c> (→ <c>dotnet-dispatch-worktree</c>).</summary>
-    public Func<Store, JsonObject, long?> SpawnAfterMerge { get; init; } = (_, _) => null;
+    /// <summary>
+    /// <c>spawn_after_merge</c> (<c>spawn_after_merge_process</c>): <c>aiflow after-merge --id &lt;id&gt; --from &lt;n&gt;</c>
+    /// in the project folder (<c>n</c> is <c>after_merge.from</c>, 0 by default), output to
+    /// <c>runs/&lt;id&gt;/after_merge.log</c>.
+    /// </summary>
+    public Func<Store, JsonObject, long?> SpawnAfterMerge { get; init; } =
+        (store, t) => AiflowProcess.Spawn(store, t, store.Root,
+            ["after-merge", "--id", Py.Str(t["id"]), "--from", AfterMergeFrom(t)], "after_merge.log");
+
+    // int((t.get("after_merge") or {}).get("from") or 0)
+    private static string AfterMergeFrom(JsonObject t)
+    {
+        var from = (Py.Or(t["after_merge"], null) as JsonObject)?["from"];
+        var n = Py.Truthy(from) ? Py.Int(from) ?? (long)(Py.Float(from) ?? 0) : 0;
+        return n.ToString(System.Globalization.CultureInfo.InvariantCulture);
+    }
 }
 
 /// <summary>
@@ -117,7 +141,15 @@ public static class AiflowProcess
     /// <paramref name="aiflow"/> replaces the program and its first arguments (tests); by default
     /// <see cref="Command"/>.
     /// </summary>
-    public static long? Spawn(Store store, JsonObject t, string cwd, string command, IReadOnlyList<string>? aiflow = null)
+    public static long? Spawn(Store store, JsonObject t, string cwd, string command, IReadOnlyList<string>? aiflow = null) =>
+        Spawn(store, t, cwd, [command, "--pr", Py.Str(t["pr"])], "auto-review.log", aiflow);
+
+    /// <summary>
+    /// <c>aiflow &lt;args&gt;</c> in <paramref name="cwd"/>: stdin empty, stdout and stderr appended to
+    /// <c>runs/&lt;id&gt;/&lt;log&gt;</c>, no window. Returns the pid, or null when the process did not start.
+    /// </summary>
+    public static long? Spawn(Store store, JsonObject t, string cwd, IReadOnlyList<string> args, string log,
+        IReadOnlyList<string>? aiflow = null)
     {
         aiflow ??= Command();
         if (aiflow is null || aiflow.Count == 0)
@@ -127,9 +159,9 @@ public static class AiflowProcess
 
         try
         {
-            var log = Path.Combine(store.Runs, Py.Str(t["id"]), "auto-review.log");
+            log = Path.Combine(store.Runs, Py.Str(t["id"]), log);
             Directory.CreateDirectory(Path.GetDirectoryName(log)!);
-            List<string> cmd = [.. aiflow, command, "--pr", Py.Str(t["pr"])];
+            List<string> cmd = [.. aiflow, .. args];
             var info = new System.Diagnostics.ProcessStartInfo
             {
                 UseShellExecute = false,

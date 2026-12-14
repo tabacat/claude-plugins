@@ -22,15 +22,52 @@ public sealed class TempProject : IDisposable
 
     public Store Store { get; }
 
-    public void Dispose()
+    public void Dispose() => TempDirs.Delete(Tmp);
+}
+
+/// <summary>Removal of a temporary folder that tests filled with git objects (read-only) and junctions.</summary>
+public static class TempDirs
+{
+    /// <summary>
+    /// Removes <paramref name="path"/>: a read-only file loses the attribute first, a link or junction goes as itself
+    /// without what it points to. What cannot be removed stays: a temporary folder is not worth a failed test.
+    /// </summary>
+    public static void Delete(string path)
     {
         try
         {
-            Directory.Delete(Tmp, recursive: true);
+            Remove(new DirectoryInfo(path));
         }
-        catch (IOException)
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
         }
+    }
+
+    private static void Remove(DirectoryInfo dir)
+    {
+        if (!dir.Exists)
+        {
+            return;
+        }
+
+        if (dir.LinkTarget is null && !dir.Attributes.HasFlag(FileAttributes.ReparsePoint))
+        {
+            foreach (var entry in dir.EnumerateFileSystemInfos())
+            {
+                if (entry is DirectoryInfo sub)
+                {
+                    Remove(sub);
+                }
+                else
+                {
+                    entry.Attributes = FileAttributes.Normal;
+                    entry.Delete();
+                }
+            }
+        }
+
+        dir.Attributes = FileAttributes.Directory;
+        dir.Delete();
     }
 }
 

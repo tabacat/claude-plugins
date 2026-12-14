@@ -50,7 +50,7 @@ public partial class Dispatcher
             return (Py.AsString(Py.Or(last["status"], null)) ?? "wait", Py.AsString(Py.Or(last["note"], null)) ?? "");
         }
 
-        var (status, note) = MergeWorkflows.Check(otherStore.Root, other, clock: _clock);
+        var (status, note) = _mergeWorkflows(otherStore.Root, other);
         if (status == "ok")
         {
             SetDefaultArray(t, "deps_published").Add(d);

@@ -19,13 +19,6 @@ internal static class Guard
 #pragma warning restore CA2255
 }
 
-/// <summary>Tests that change the process language or environment: not run in parallel with each other.</summary>
-[CollectionDefinition(Name, DisableParallelization = true)]
-public sealed class ProcessStateCollection
-{
-    public const string Name = "Process state";
-}
-
 /// <summary>No running service: the panel state of a test reads nothing of this machine.</summary>
 public sealed class NoPanel : IPanelLinks
 {

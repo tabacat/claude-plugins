@@ -69,4 +69,41 @@ public sealed class CliTests() : CliCase("en")
         Assert.Contains("aiflow review: error: the following arguments are required: --pr", stderr);
         Assert.Equal(string.Empty, stdout);
     }
+
+    [Fact]
+    public void WorktreeCommandsCheckTheirArguments()
+    {
+        var drop = Run("drop-worktree", "--id", "a");
+        Assert.Equal(2, drop.Code);
+        Assert.StartsWith("usage: aiflow drop-worktree [-h] --id ID --dir DIR", drop.Err);
+        Assert.Contains("aiflow drop-worktree: error: the following arguments are required: --dir", drop.Err);
+        var merge = Run("after-merge", "--id", "a", "--from", "x");
+        Assert.Equal(2, merge.Code);
+        Assert.Contains("aiflow after-merge: error: argument --from: invalid int value: 'x'", merge.Err);
+        var setup = Run("setup-worktree");
+        Assert.Equal(2, setup.Code);
+        Assert.Contains("the following arguments are required: --id, --dir", setup.Err);
+        var extra = Run("drop-worktree", "--id", "a", "--dir", "b", "--force", "x");
+        Assert.Equal(2, extra.Code);
+        // argparse: the sub-parser hands the unknown arguments back, the root parser reports them with its own usage
+        Assert.StartsWith("usage: aiflow [-h]", extra.Err);
+        Assert.EndsWith("\naiflow: error: unrecognized arguments: --force x\n", extra.Err);
+        Assert.Equal(string.Empty, extra.Out);
+    }
+
+    [Fact]
+    public void WorktreeCommandHelpListsTheOptions()
+    {
+        var (code, stdout, stderr) = Run("after-merge", "--help");
+        Assert.Equal(0, code);
+        Assert.Equal(string.Join("\n",
+            "usage: aiflow after-merge [-h] --id ID [--from FROM_INDEX]",
+            "",
+            "options:",
+            "  -h, --help         show this help message and exit",
+            "  --id ID",
+            "  --from FROM_INDEX",
+            ""), stdout);
+        Assert.Equal(string.Empty, stderr);
+    }
 }

@@ -49,7 +49,6 @@ public sealed class CliDispatchTests() : CliCase("en")
     [Theory]
     [InlineData("pause")]
     [InlineData("cancel", "a")]
-    [InlineData("setup-worktree", "--id", "a", "--dir", "x")]
     [InlineData("hold", "a")]
     [InlineData("ui")]
     public void CommandsOfOtherTasksAreNotPorted(params string[] args)

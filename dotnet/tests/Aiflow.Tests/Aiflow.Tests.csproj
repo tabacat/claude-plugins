@@ -14,5 +14,6 @@
   </ItemGroup>
   <ItemGroup>
     <Using Include="Xunit" />
+    <Using Include="Aiflow.Testing" />
   </ItemGroup>
 </Project>

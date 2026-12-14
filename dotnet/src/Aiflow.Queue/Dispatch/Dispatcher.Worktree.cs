@@ -1,0 +1,273 @@
+using System.Text.Json.Nodes;
+using Aiflow.Core;
+
+namespace Aiflow.Queue.Dispatch;
+
+/// <summary>The worktree of a task: its setup after the first launch and its removal after the end.</summary>
+public partial class Dispatcher
+{
+    /// <summary><c>DROP_TRIES</c>: after this many failed removals the worktree is kept and the user is told.</summary>
+    public const int DropTries = 3;
+
+    /// <summary>
+    /// <c>setup_worktree</c>: prepares the worktree of the task with the <c>worktree_setup</c> commands, once, in the
+    /// background. Claude Code creates the worktree when it starts the first session; while the folder is not there,
+    /// the next pass tries again. <c>aiflow setup-worktree</c> writes the result to <c>runs/&lt;id&gt;/setup.json</c>;
+    /// a failure is told once, and the task goes on without a prepared worktree.
+    /// </summary>
+    internal void SetupWorktree(JsonObject t)
+    {
+        if (Py.Or(t["setup"], null) is not JsonObject setup || Py.Truthy(setup["status"]))
+        {
+            return;
+        }
+
+        var id = Py.Str(t["id"]);
+        if (!setup.ContainsKey("at"))
+        {
+            // the setup is wanted (launch) but not started: wait for the worktree folder
+            var wt = WorktreeOf(id);
+            if (!Directory.Exists(wt))
+            {
+                if (AgeMinutes(setup["wanted"]) > 10)
+                {
+                    t.Remove("setup"); // still no worktree: the session does not work in .claude/worktrees
+                }
+
+                return;
+            }
+
+            var pid = Spawners.SpawnSetup(Store, t, wt);
+            setup["pid"] = pid;
+            setup["at"] = Iso();
+            setup["dir"] = wt;
+            if (pid is null or 0)
+            {
+                setup["status"] = "failed";
+                Emit(t, "error", Lang.L($"{id}: подготовка рабочей копии не запустилась",
+                    $"{id}: the worktree setup did not start"), key: "setup");
+            }
+
+            return;
+        }
+
+        var res = PyJson.Read(Path.Combine(Store.Runs, id, "setup.json")) as JsonObject ?? [];
+        if (Py.Truthy(res["status"]) && !Time.After(Py.AsString(setup["at"]), Py.AsString(res["at"])))
+        {
+            var status = Py.Str(res["status"]);
+            setup["status"] = status;
+            setup["done_at"] = res["at"]?.DeepClone();
+            if (status != "done")
+            {
+                var command = Py.Truthy(res["command"]) ? Py.Str(res["command"]) : "?";
+                var code = Py.Str(res["code"]);
+                Emit(t, "error", Lang.L(
+                    $"{id}: подготовка рабочей копии не удалась на команде «{command}» (код {code}). Задача идёт дальше; "
+                    + $"журнал — .aiflow/{id}/setup.log",
+                    $"{id}: the worktree setup failed on the command `{command}` (exit code {code}). The task goes on; "
+                    + $"log: .aiflow/{id}/setup.log"), key: "setup");
+            }
+        }
+        else if (ProcessInfo.OwnerAlive(setup) == 0 && AgeMinutes(setup["at"]) > 1)
+        {
+            setup["status"] = "lost"; // the process is gone without a result (the machine was off): no second start
+        }
+    }
+
+    /// <summary>
+    /// <c>drop_worktree</c>: removes the worktree of a finished task (<c>.claude/worktrees/&lt;id&gt;</c>)
+    /// <c>worktree_keep_hours</c> after its end, when no session of the task works and no review runs; by a
+    /// background process, one worktree at a time in the project. The branch stays, uncommitted work goes to
+    /// <c>git stash</c>. Returns whether the task changed.
+    /// </summary>
+    internal bool DropWorktree(JsonObject t)
+    {
+        var id = Py.Str(t["id"]);
+        var job = Py.Or(t["worktree_drop"], null) as JsonObject;
+        if (job is not null && Py.Truthy(job["at"]))
+        {
+            var res = PyJson.Read(Path.Combine(Store.Runs, id, "worktree.json")) as JsonObject ?? [];
+            var status = Py.AsString(res["status"]);
+            if (status is "done" or "failed" && !Time.After(Py.AsString(job["at"]), Py.AsString(res["at"])))
+            {
+                if (status == "done")
+                {
+                    t.Remove("worktree_drop");
+                    t["worktree_dropped"] = Iso();
+                    Store.Log(id, new JsonObject { ["worktree_dropped"] = res.DeepClone() });
+                    Dropping = false; // the next worktree can start in this pass
+                    return true;
+                }
+
+                return DropFailed(t, Py.Truthy(res["error"])
+                    ? Py.Str(res["error"])
+                    : Lang.L("ошибка без текста", "error with no message"));
+            }
+
+            if (ProcessInfo.OwnerAlive(job) == 0 && AgeMinutes(job["at"]) > 2)
+            {
+                return DropFailed(t, Lang.L("процесс удаления пропал без итога",
+                    "the removal process disappeared without a result"));
+            }
+
+            Dropping = true;
+            return false;
+        }
+
+        var wt = WorktreeOf(id);
+        if (!Directory.Exists(wt))
+        {
+            t.Remove("worktree_drop");
+            t["worktree_dropped"] = Iso(); // no worktree (the task ran without one, or it was removed by hand)
+            return true;
+        }
+
+        var hours = Cfg.TryGetPropertyValue("worktree_keep_hours", out var h) ? h is null ? 1.0 : Py.Float(h) ?? 1.0 : 1.0;
+        if (hours < 0 || Dropping || AgeMinutes(t["state_at"]) < hours * 60)
+        {
+            return false;
+        }
+
+        if (job is not null && Py.Truthy(job["next_at"]) && !Time.After(Iso(), Py.AsString(job["next_at"])))
+        {
+            return false; // the last try failed: wait until the processes let the files go
+        }
+
+        foreach (var (_, list) in Py.Or(t["sessions"], null) as JsonObject ?? [])
+        {
+            if ((list as JsonArray ?? []).Any(e => SState(e as JsonObject) == "working"))
+            {
+                return false; // a session still works in the worktree: its files are open
+            }
+        }
+
+        var holders = WorktreeHolders(t, wt);
+        if (holders.Any(s => Py.AsString(s["state"]) == "working"))
+        {
+            return false; // another session works in the worktree (a fork, opened by a human): wait for it
+        }
+
+        if (ReviewRunning(t) || ProcessInfo.OwnerAlive(t["auto_review"]) != 0)
+        {
+            return false;
+        }
+
+        if (holders.Count > 0)
+        {
+            // An idle session is alive and holds the worktree as its current folder: the removal failed with
+            // "file in use". Stopping does not erase the conversation; the removal runs in the next pass, when the
+            // processes have exited.
+            foreach (var s in holders)
+            {
+                Claude.Stop(Py.Str(s["id"]));
+            }
+
+            return false;
+        }
+
+        var pid = Spawners.SpawnDrop(Store, t, wt);
+        if (pid is null or 0)
+        {
+            return DropFailed(t, Lang.L("процесс удаления не запустился", "the removal process did not start"));
+        }
+
+        var next = job?.DeepClone() as JsonObject ?? [];
+        next["pid"] = pid;
+        next["at"] = Iso();
+        next.Remove("next_at");
+        t["worktree_drop"] = next;
+        Dropping = true;
+        return true;
+    }
+
+    /// <summary>
+    /// <c>worktree_holders</c>: the live session processes that sit in the worktree: the sessions of the task
+    /// (<c>claude --worktree</c> starts them from the root, they work in the worktree) and any session whose folder
+    /// is in the worktree (a fork opened by a human).
+    /// </summary>
+    internal List<JsonObject> WorktreeHolders(JsonObject t, string wt)
+    {
+        var own = new HashSet<string>();
+        foreach (var (_, list) in Py.Or(t["sessions"], null) as JsonObject ?? [])
+        {
+            foreach (var e in list as JsonArray ?? [])
+            {
+                own.Add(Py.Str(e?["id"]));
+            }
+        }
+
+        var @base = NormPath(wt);
+        var sep = Path.DirectorySeparatorChar.ToString();
+        var found = new List<JsonObject>();
+        foreach (var (sid, s) in Sessions)
+        {
+            if (!Py.Truthy(s["pid"]))
+            {
+                continue; // no process: it holds no folder
+            }
+
+            var cwd = Py.Truthy(s["cwd"]) ? NormPath(Py.Str(s["cwd"])) : string.Empty;
+            if (own.Contains(sid) || (cwd.Length > 0 && (cwd == @base || cwd.StartsWith(@base + sep, StringComparison.Ordinal))))
+            {
+                found.Add(s);
+            }
+        }
+
+        return found;
+    }
+
+    /// <summary>
+    /// <c>drop_failed</c>: a removal failed. After <see cref="DropTries"/> tries the worktree is kept and the user is
+    /// told; before that the next try is <c>30 × tries</c> minutes later.
+    /// </summary>
+    internal bool DropFailed(JsonObject t, string why)
+    {
+        var id = Py.Str(t["id"]);
+        var job = Py.Or(t["worktree_drop"], null) as JsonObject;
+        var tries = (Py.Int(Py.Or(job?["tries"], null)) ?? 0) + 1;
+        if (tries >= DropTries)
+        {
+            t.Remove("worktree_drop");
+            t["worktree_dropped"] = "kept"; // no more tries: the worktree stays, the user is told
+            var reason = HumanCodes.ShortReason(why, 160);
+            Emit(t, "error", Lang.L(
+                $"{id}: рабочую копию .claude/worktrees/{id} удалить не удалось ({reason}). Удалите её сами, когда "
+                + $"закроете программы, которые держат её файлы: git worktree remove --force .claude/worktrees/{id}",
+                $"{id}: could not remove the worktree .claude/worktrees/{id} ({reason}). Remove it yourself after you "
+                + $"close the programs that hold its files: git worktree remove --force .claude/worktrees/{id}"),
+                key: "worktree_drop");
+        }
+        else
+        {
+            t["worktree_drop"] = new JsonObject
+            {
+                ["tries"] = tries,
+                ["next_at"] = Time.Iso(Now() + TimeSpan.FromMinutes(30 * tries)),
+                ["error"] = why,
+            };
+        }
+
+        Store.Log(id, new JsonObject { ["worktree_drop_failed"] = why, ["tries"] = tries });
+        return true;
+    }
+
+    private string WorktreeOf(string id) => Path.Combine(Root, ".claude", "worktrees", id);
+
+    // os.path.normcase(os.path.normpath(p)): one separator, no "." and "..", and on Windows the case of the letters
+    // does not count
+    private static string NormPath(string p)
+    {
+        string full;
+        try
+        {
+            full = Path.GetFullPath(p);
+        }
+        catch (Exception e) when (e is ArgumentException or NotSupportedException or PathTooLongException)
+        {
+            full = p;
+        }
+
+        full = Path.TrimEndingDirectorySeparator(full);
+        return OperatingSystem.IsWindows() ? full.ToLowerInvariant() : full;
+    }
+}
