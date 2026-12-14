@@ -220,6 +220,8 @@ public sealed class CoreHelpersTests : IDisposable
 
         Assert.Equal("state", AfterMerge.AfterMergeRerun(new JsonObject { ["state"] = "done", ["after_merge"] = am.DeepClone() }, cmds, 0).Reason);
         Assert.Equal("state", AfterMerge.AfterMergeRerun(t, [], 0).Reason);
+        // an empty after_merge is falsy in Python: "state", not "busy"
+        Assert.Equal("state", AfterMerge.AfterMergeRerun(new JsonObject { ["state"] = "merged", ["after_merge"] = new JsonObject() }, cmds, 0).Reason);
         Assert.Equal("busy", AfterMerge.AfterMergeRerun(new JsonObject { ["state"] = "merged", ["after_merge"] = new JsonObject { ["status"] = "" } }, cmds, 0).Reason);
         Assert.Equal("index", AfterMerge.AfterMergeRerun(t, cmds, 4).Reason);
         Assert.Equal("index", AfterMerge.AfterMergeRerun(t, cmds, -1).Reason);

@@ -17,7 +17,7 @@ public static class AfterMerge
         TimeProvider? clock = null)
     {
         var am = Py.Or(t["after_merge"], null) as JsonObject;
-        if (Py.AsString(t["state"]) != "merged" || am is null || cmds.Count == 0)
+        if (Py.AsString(t["state"]) != "merged" || am is null || am.Count == 0 || cmds.Count == 0)
         {
             return ("state", []);
         }
