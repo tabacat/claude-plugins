@@ -195,6 +195,251 @@
         {"do": "add", "id": "a"},
         {"do": "tick"}
       ]
+    },
+    {
+      "name": "plan_check_clean",
+      "config": {"plan_check": "advisory"},
+      "steps": [
+        {"do": "add", "id": "a"},
+        {"do": "tick"},
+        {"do": "pr", "n": 7, "id": "a"},
+        {"do": "report", "id": "a", "role": "planner", "status": "plan_ready", "pr": 7, "complexity": "complex"},
+        {"do": "finish", "id": "a", "role": "planner"},
+        {"do": "tick"},
+        {"do": "tick"},
+        {"do": "plan_review", "id": "a", "pr": 7, "result": {"status": "ok", "summary": "план в порядке", "findings": []}},
+        {"do": "tick"}
+      ]
+    },
+    {
+      "name": "plan_check_findings",
+      "config": {"plan_check": "advisory"},
+      "steps": [
+        {"do": "add", "id": "a"},
+        {"do": "tick"},
+        {"do": "pr", "n": 7, "id": "a"},
+        {"do": "report", "id": "a", "role": "planner", "status": "plan_ready", "pr": 7, "complexity": "complex"},
+        {"do": "finish", "id": "a", "role": "planner"},
+        {"do": "tick"},
+        {"do": "tick"},
+        {"do": "plan_review", "id": "a", "pr": 7, "result": {"status": "findings", "summary": "есть ошибка", "findings": [
+          {"severity": "blocking", "section": "Files", "text": "функции parse_x нет в src/a.py"},
+          {"severity": "question", "section": "Files", "text": "а так?"}]}},
+        {"do": "tick"},
+        {"do": "report", "id": "a", "role": "planner", "status": "plan_ready", "pr": 7, "summary": "исправил файл"},
+        {"do": "finish", "id": "a", "role": "planner"},
+        {"do": "tick"}
+      ]
+    },
+    {
+      "name": "plan_check_reviewer_error",
+      "config": {"plan_check": "advisory"},
+      "steps": [
+        {"do": "add", "id": "a"},
+        {"do": "tick"},
+        {"do": "pr", "n": 7, "id": "a"},
+        {"do": "report", "id": "a", "role": "planner", "status": "plan_ready", "pr": 7, "complexity": "complex"},
+        {"do": "finish", "id": "a", "role": "planner"},
+        {"do": "tick"},
+        {"do": "tick"},
+        {"do": "plan_review", "id": "a", "pr": 7, "result": {"status": "error", "message": "opencode: модель недоступна"}},
+        {"do": "tick"}
+      ]
+    },
+    {
+      "name": "plan_check_not_started",
+      "config": {"plan_check": "advisory"},
+      "steps": [
+        {"do": "spawn_pid", "pid": null},
+        {"do": "add", "id": "a"},
+        {"do": "tick"},
+        {"do": "pr", "n": 7, "id": "a"},
+        {"do": "report", "id": "a", "role": "planner", "status": "plan_ready", "pr": 7, "complexity": "complex"},
+        {"do": "finish", "id": "a", "role": "planner"},
+        {"do": "tick"},
+        {"do": "tick"}
+      ]
+    },
+    {
+      "name": "plan_check_closed_pr",
+      "config": {"plan_check": "advisory"},
+      "steps": [
+        {"do": "add", "id": "a"},
+        {"do": "tick"},
+        {"do": "pr", "n": 7, "id": "a"},
+        {"do": "report", "id": "a", "role": "planner", "status": "plan_ready", "pr": 7, "complexity": "complex"},
+        {"do": "finish", "id": "a", "role": "planner"},
+        {"do": "tick"},
+        {"do": "pr", "n": 7, "id": "a", "state": "CLOSED"},
+        {"do": "tick"}
+      ]
+    },
+    {
+      "name": "plan_approved",
+      "steps": [
+        {"do": "add", "id": "a"},
+        {"do": "tick"},
+        {"do": "pr", "n": 7, "id": "a"},
+        {"do": "report", "id": "a", "role": "planner", "status": "plan_ready", "pr": 7, "complexity": "complex"},
+        {"do": "finish", "id": "a", "role": "planner"},
+        {"do": "tick"},
+        {"do": "label", "n": 7, "label": "plan-approved"},
+        {"do": "tick"},
+        {"do": "tick"}
+      ]
+    },
+    {
+      "name": "plan_questions",
+      "steps": [
+        {"do": "add", "id": "a"},
+        {"do": "tick"},
+        {"do": "pr", "n": 7, "id": "a", "body": "<!-- ai-plan v1 -->\n## Цель и границы\nплан\n\n## Open questions\n- Фон берётся из баннера или из обложки? Рекомендую обложку.\n- [ ] Настройка включена по умолчанию?\n  Рекомендую: да.\n"},
+        {"do": "report", "id": "a", "role": "planner", "status": "plan_ready", "pr": 7, "complexity": "complex"},
+        {"do": "finish", "id": "a", "role": "planner"},
+        {"do": "tick"},
+        {"do": "label", "n": 7, "label": "plan-approved"},
+        {"do": "tick"},
+        {"do": "pr", "n": 7, "id": "a"},
+        {"do": "report", "id": "a", "role": "planner", "status": "plan_ready", "pr": 7, "complexity": "complex"},
+        {"do": "tick"},
+        {"do": "label", "n": 7, "label": "plan-approved"},
+        {"do": "tick"},
+        {"do": "tick"}
+      ]
+    },
+    {
+      "name": "plan_comments_wake_the_planner",
+      "steps": [
+        {"do": "add", "id": "a"},
+        {"do": "tick"},
+        {"do": "pr", "n": 7, "id": "a"},
+        {"do": "report", "id": "a", "role": "planner", "status": "plan_ready", "pr": 7, "complexity": "complex"},
+        {"do": "finish", "id": "a", "role": "planner"},
+        {"do": "tick"},
+        {"do": "comment", "n": 7, "body": "Сделайте фон из обложки", "author": "alice"},
+        {"do": "tick"},
+        {"do": "report", "id": "a", "role": "planner", "status": "plan_ready", "pr": 7, "summary": "фон из обложки"},
+        {"do": "finish", "id": "a", "role": "planner"},
+        {"do": "tick"}
+      ]
+    },
+    {
+      "name": "approve_while_the_planner_works",
+      "steps": [
+        {"do": "add", "id": "a"},
+        {"do": "tick"},
+        {"do": "pr", "n": 7, "id": "a"},
+        {"do": "report", "id": "a", "role": "planner", "status": "plan_ready", "pr": 7, "complexity": "complex"},
+        {"do": "finish", "id": "a", "role": "planner"},
+        {"do": "tick"},
+        {"do": "session", "id": "a", "role": "planner", "set": {"state": "working"}},
+        {"do": "label", "n": 7, "label": "plan-approved"},
+        {"do": "tick"},
+        {"do": "sleep", "seconds": 1.1},
+        {"do": "report", "id": "a", "role": "planner", "status": "plan_ready", "pr": 7, "summary": "учёл ответ"},
+        {"do": "finish", "id": "a", "role": "planner"},
+        {"do": "tick"}
+      ]
+    },
+    {
+      "name": "amendment_not_in_the_plan_yet",
+      "steps": [
+        {"do": "add", "id": "a"},
+        {"do": "tick"},
+        {"do": "pr", "n": 7, "id": "a"},
+        {"do": "amend", "id": "a", "text": "ещё пункт"},
+        {"do": "report", "id": "a", "role": "planner", "status": "plan_ready", "pr": 7, "complexity": "complex"},
+        {"do": "tick"},
+        {"do": "label", "n": 7, "label": "plan-approved"},
+        {"do": "tick"},
+        {"do": "deliver", "id": "a"},
+        {"do": "sleep", "seconds": 1.1},
+        {"do": "report", "id": "a", "role": "planner", "status": "plan_ready", "pr": 7, "complexity": "complex"},
+        {"do": "finish", "id": "a", "role": "planner"},
+        {"do": "tick"}
+      ]
+    },
+    {
+      "name": "goal_plan_approved",
+      "steps": [
+        {"do": "add", "id": "a", "fields": {"goal": "g"}},
+        {"do": "tick"},
+        {"do": "pr", "n": 7, "id": "a"},
+        {"do": "report", "id": "a", "role": "planner", "status": "plan_ready", "pr": 7, "complexity": "complex"},
+        {"do": "finish", "id": "a", "role": "planner"},
+        {"do": "tick"},
+        {"do": "tick"},
+        {"do": "tick"}
+      ]
+    },
+    {
+      "name": "goal_questions_wake_the_planner",
+      "steps": [
+        {"do": "add", "id": "a", "fields": {"goal": "g"}},
+        {"do": "tick"},
+        {"do": "pr", "n": 7, "id": "a", "body": "<!-- ai-plan v1 -->\n## Цель и границы\nплан\n\n## Open questions\n- Синий или зелёный?\n"},
+        {"do": "report", "id": "a", "role": "planner", "status": "plan_ready", "pr": 7, "complexity": "complex"},
+        {"do": "finish", "id": "a", "role": "planner"},
+        {"do": "tick"},
+        {"do": "tick"},
+        {"do": "report", "id": "a", "role": "planner", "status": "plan_ready", "pr": 7, "complexity": "complex"},
+        {"do": "finish", "id": "a", "role": "planner"},
+        {"do": "tick"},
+        {"do": "tick"},
+        {"do": "report", "id": "a", "role": "planner", "status": "plan_ready", "pr": 7, "complexity": "complex"},
+        {"do": "finish", "id": "a", "role": "planner"},
+        {"do": "tick"},
+        {"do": "tick"}
+      ]
+    },
+    {
+      "name": "amendment_from_a_pr_comment",
+      "steps": [
+        {"do": "add", "id": "a"},
+        {"do": "tick"},
+        {"do": "pr", "n": 7, "id": "a"},
+        {"do": "report", "id": "a", "role": "planner", "status": "plan_ready", "pr": 7, "complexity": "complex"},
+        {"do": "finish", "id": "a", "role": "planner"},
+        {"do": "tick"},
+        {"do": "label", "n": 7, "label": "plan-approved"},
+        {"do": "tick"},
+        {"do": "tick"},
+        {"do": "comment", "n": 7, "body": "И кнопку сделайте синей", "author": "alice"},
+        {"do": "tick"},
+        {"do": "finish", "id": "a", "role": "worker"},
+        {"do": "tick"}
+      ]
+    },
+    {
+      "name": "amendment_wakes_the_planner",
+      "steps": [
+        {"do": "add", "id": "a"},
+        {"do": "tick"},
+        {"do": "pr", "n": 7, "id": "a"},
+        {"do": "report", "id": "a", "role": "planner", "status": "plan_ready", "pr": 7, "complexity": "complex"},
+        {"do": "finish", "id": "a", "role": "planner"},
+        {"do": "tick"},
+        {"do": "amend", "id": "a", "text": "ещё пункт"},
+        {"do": "tick"}
+      ]
+    },
+    {
+      "name": "amendment_wakes_the_worker_in_review",
+      "steps": [
+        {"do": "add", "id": "a"},
+        {"do": "tick"},
+        {"do": "pr", "n": 7, "id": "a"},
+        {"do": "report", "id": "a", "role": "planner", "status": "plan_ready", "pr": 7, "complexity": "complex"},
+        {"do": "finish", "id": "a", "role": "planner"},
+        {"do": "tick"},
+        {"do": "label", "n": 7, "label": "plan-approved"},
+        {"do": "tick"},
+        {"do": "tick"},
+        {"do": "patch", "id": "a", "set": {"state": "in_review", "approved_sha": "sha7"}},
+        {"do": "finish", "id": "a", "role": "worker"},
+        {"do": "amend", "id": "a", "text": "и ещё тест"},
+        {"do": "tick"}
+      ]
     }
   ]
 }

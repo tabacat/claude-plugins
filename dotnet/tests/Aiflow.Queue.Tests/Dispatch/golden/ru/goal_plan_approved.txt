@@ -1,0 +1,9 @@
+== pass 1
+launch s1 planner: a (aiflow:planner, opus, medium)
+== pass 2
+event goal_plan: a: план готов к обсуждению — PR #7
+== pass 3
+event goal_plan: a: план одобрен очередью (задача цели g) — PR #7
+launch s2 worker: a (aiflow:worker, opus, medium)
+== pass 4
+task a: in_progress, pr 7

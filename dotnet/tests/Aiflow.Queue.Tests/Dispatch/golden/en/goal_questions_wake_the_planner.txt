@@ -1,0 +1,21 @@
+== pass 1
+launch s1 planner: a (aiflow:planner, opus, medium)
+== pass 2
+event goal_plan: a: plan ready — PR #7. The planner has questions for you: 1. Until you answer them (in the PR or in the task chat), the plan cannot be approved
+== pass 3
+resume s1 (opus, medium):
+Nobody will answer the Open questions of the plan of task a: it is a step of the goal g, which runs unattended, and aiflow approves its plan by itself. Decide each question yourself: take the option you recommend, record the decision and its reason in "Options considered", and leave the section "Open questions" empty. Update the PR description (gh pr edit 7 --body-file <file>), then run aiflow report a --role planner --status plan_ready --pr 7 and end your turn. The questions:
+1. Синий или зелёный?
+== pass 4
+event goal_plan: a: plan updated — PR #7. Questions left for you: 1
+== pass 5
+resume s1 (opus, medium):
+Nobody will answer the Open questions of the plan of task a: it is a step of the goal g, which runs unattended, and aiflow approves its plan by itself. Decide each question yourself: take the option you recommend, record the decision and its reason in "Options considered", and leave the section "Open questions" empty. Update the PR description (gh pr edit 7 --body-file <file>), then run aiflow report a --role planner --status plan_ready --pr 7 and end your turn. The questions:
+1. Синий или зелёный?
+== pass 6
+event goal_plan: a: plan updated — PR #7. Questions left for you: 1
+== pass 7
+event needs_human: a: needs you — the planner of a goal task left questions in the plan (1) though it had to decide them itself. What to do: The session asks for your decision. Open session and answer it in the chat: the task continues on its own, no need to press Retry.
+task a: needs_human, pr 7
+  human_reason: the planner of a goal task left questions in the plan (1) though it had to decide them itself
+  human_action: The session asks for your decision. Open session and answer it in the chat: the task continues on its own, no need to press Retry.

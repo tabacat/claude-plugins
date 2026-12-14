@@ -8,7 +8,8 @@ runs in its own folder <tmp>/<case> (project <case>/repo, aiflow home <case>/hom
 each language (ru, en) and case the record of the passes goes to <out>/<lang>/<case>.txt (UTF-8, LF): the events of
 each pass, the sessions it launched and the prompts it woke them with, then the state of each task. The folders are
 replaced: the plugin root by <PLUGIN>, the project by <ROOT>, the Claude folder by <CLAUDE>, the aiflow home by <HOME>,
-the rest of the case folder by <TMP>, and "\\" by "/" in the rest of such a path.
+the rest of the case folder by <TMP>, and "\\" by "/" in the rest of such a path; the times of the comments and the
+amendments by <TIME>.
 
 To refresh the goldens after a change of aiflow_dispatcher.py (from dotnet/):
     AIFLOW_SCRIPTS=../plugins/aiflow/scripts python tests/Aiflow.Queue.Tests/Dispatch/dispatcher_goldens.py \
@@ -33,6 +34,7 @@ import aiflow_core  # noqa: E402
 LANGS = ("ru", "en")
 NORMALIZED = ("depends_on", "kind", "complexity")
 PATH_TAIL = re.compile(r"<(?:PLUGIN|ROOT|CLAUDE|HOME|TMP)>[^\s;,()`'\"]*")
+TIME = re.compile(r"\d{4}-\d\d-\d\d[T ]\d\d:\d\d(?::\d\d(?:\.\d+)?)?(?:Z|[+-]\d\d:\d\d)?")  # comment and amendment times
 
 
 def ago(minutes: float) -> str:
@@ -70,6 +72,7 @@ class Case:
         self.gh = FakeGH()
         self.out: list[str] = []
         self.passes = 0
+        self.spawn_pid = os.getpid()  # the pid of the plan check; None: it did not start
 
     def sid(self, tid: str, role: str) -> str:
         return self.store.task(tid)["sessions"][role][-1]["id"]
@@ -83,7 +86,7 @@ class Case:
         launched, resumed = len(self.claude.launched), len(self.claude.resumed)
         pid = os.getpid()
         events = aiflow.Dispatcher(self.store, self.claude, self.gh, spawn_review=lambda s, t, c: pid,
-                                   spawn_plan_check=lambda s, t, c: pid, spawn_setup=lambda s, t, c: pid,
+                                   spawn_plan_check=lambda s, t, c: self.spawn_pid, spawn_setup=lambda s, t, c: pid,
                                    spawn_drop=lambda s, t, p: pid, open_tab=lambda r, t, s: None,
                                    spawn_after_merge=lambda s, t: pid).tick()
         self.out.append(f"== pass {self.passes}")
@@ -152,6 +155,34 @@ class Case:
             write(path, "".join(json.dumps(r) + "\n" for r in rows))
             back(path, s["minutes"])
             back(output, s["output_age"])
+        elif do == "label":
+            self.gh.add_label(s["n"], s["label"])
+        elif do == "comment":
+            # a minute ahead: after every "seen" mark of the passes before
+            self.gh.prs[s["n"]]["comments"].append({"body": s["body"], "createdAt": ago(-1),
+                                                     "author": {"login": s.get("author", "someone")}})
+        elif do == "plan_review":
+            aiflow.write_json(self.store.plan_review_path(s["id"]), {"at": aiflow.iso(), "pr": s["pr"], **s["result"]})
+        elif do == "spawn_pid":
+            self.spawn_pid = s["pid"]
+        elif do == "patch":
+            t = self.store.task(s["id"])
+            t.update(s["set"])
+            self.store.save_task(t)
+        elif do == "amend":
+            t = self.store.task(s["id"])
+            am = t.setdefault("amendments", [])
+            am.append({"n": len(am) + 1, "at": aiflow.iso(), "text": s["text"], "source": "cli", "author": None,
+                       "delivered_at": None})
+            self.store.save_task(t)
+        elif do == "deliver":
+            t = self.store.task(s["id"])
+            for a in t.get("amendments") or []:
+                if not a.get("delivered_at"):
+                    a.update(delivered_at=aiflow.iso(), via="hook")
+            self.store.save_task(t)
+        elif do == "sleep":
+            time.sleep(s["seconds"])  # report times are to the second
         else:
             raise ValueError(f"unknown step {do}")
 
@@ -168,7 +199,7 @@ def normalize(text: str, base: Path) -> str:
     for path, mark in ((aiflow_core.PLUGIN_ROOT, "<PLUGIN>"), (base / "repo", "<ROOT>"), (base / "claude", "<CLAUDE>"),
                        (base / "home", "<HOME>"), (base, "<TMP>")):
         text = text.replace(str(path), mark)
-    return PATH_TAIL.sub(lambda m: m.group(0).replace("\\", "/"), text)
+    return TIME.sub("<TIME>", PATH_TAIL.sub(lambda m: m.group(0).replace("\\", "/"), text))
 
 
 def main() -> None:

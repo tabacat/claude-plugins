@@ -22,6 +22,7 @@ public sealed partial class DispatchScenario : IDisposable
     private readonly FakeGh _gh = new();
     private readonly StringBuilder _out = new();
     private int _passes;
+    private long? _spawnPid = Environment.ProcessId; // the pid of the plan check; null: it did not start
 
     public DispatchScenario(JsonObject config)
     {
@@ -110,7 +111,7 @@ public sealed partial class DispatchScenario : IDisposable
         var spawners = new DispatchSpawners
         {
             SpawnReview = (_, _, _) => pid,
-            SpawnPlanCheck = (_, _, _) => pid,
+            SpawnPlanCheck = (_, _, _) => _spawnPid,
             SpawnSetup = (_, _, _) => pid,
             SpawnDrop = (_, _, _) => pid,
             OpenTab = (_, _, _) => { },
@@ -194,6 +195,68 @@ public sealed partial class DispatchScenario : IDisposable
             case "hung":
                 Hung(id, role!, (double)Py.Int(s["minutes"])!, (double)Py.Int(s["output_age"])!);
                 break;
+            case "label":
+                _gh.AddLabel((int)Py.Int(s["n"])!, Py.Str(s["label"]));
+                break;
+            case "comment":
+                ((JsonArray)_gh.Prs[(int)Py.Int(s["n"])!]["comments"]!).Add(new JsonObject
+                {
+                    ["body"] = Py.Str(s["body"]),
+                    ["createdAt"] = Ago(-1), // a minute ahead: after every "seen" mark of the passes before
+                    ["author"] = new JsonObject { ["login"] = Py.AsString(s["author"]) ?? "someone" },
+                });
+                break;
+            case "plan_review":
+                var result = new JsonObject { ["at"] = Time.Iso(TimeProvider.System), ["pr"] = s["pr"]?.DeepClone() };
+                foreach (var (key, value) in (JsonObject)s["result"]!)
+                {
+                    result[key] = value?.DeepClone();
+                }
+
+                PyJson.Write(_store.PlanReviewPath(id), result);
+                break;
+            case "spawn_pid":
+                _spawnPid = Py.Int(s["pid"]);
+                break;
+            case "patch":
+                Patch(id, t =>
+                {
+                    foreach (var (key, value) in (JsonObject)s["set"]!)
+                    {
+                        t[key] = value?.DeepClone();
+                    }
+                });
+                break;
+            case "amend":
+                Patch(id, t =>
+                {
+                    var am = t["amendments"] as JsonArray ?? [];
+                    t["amendments"] = am;
+                    am.Add(new JsonObject
+                    {
+                        ["n"] = am.Count + 1,
+                        ["at"] = Time.Iso(TimeProvider.System),
+                        ["text"] = Py.Str(s["text"]),
+                        ["source"] = "cli",
+                        ["author"] = null,
+                        ["delivered_at"] = null,
+                    });
+                });
+                break;
+            case "deliver":
+                Patch(id, t =>
+                {
+                    foreach (var a in (t["amendments"] as JsonArray ?? []).OfType<JsonObject>()
+                        .Where(a => !Py.Truthy(a["delivered_at"])))
+                    {
+                        a["delivered_at"] = Time.Iso(TimeProvider.System);
+                        a["via"] = "hook";
+                    }
+                });
+                break;
+            case "sleep":
+                Thread.Sleep(TimeSpan.FromSeconds(s["seconds"]!.GetValue<double>())); // report times are to the second
+                break;
             default:
                 throw new InvalidOperationException("unknown step " + Py.Str(s["do"]));
         }
@@ -213,6 +276,13 @@ public sealed partial class DispatchScenario : IDisposable
             t[key] = value?.DeepClone();
         }
 
+        _store.SaveTask(t);
+    }
+
+    private void Patch(string tid, Action<JsonObject> change)
+    {
+        var t = _store.Task(tid)!;
+        change(t);
         _store.SaveTask(t);
     }
 
@@ -309,9 +379,13 @@ public sealed partial class DispatchScenario : IDisposable
             text = text.Replace(PyPath.Pure(path), mark, StringComparison.Ordinal);
         }
 
-        return PathTail().Replace(text, m => m.Value.Replace('\\', '/'));
+        return TimeMark().Replace(PathTail().Replace(text, m => m.Value.Replace('\\', '/')), "<TIME>");
     }
 
     [GeneratedRegex("""<(?:PLUGIN|ROOT|CLAUDE|HOME|TMP)>[^\s;,()`'"]*""", RegexOptions.CultureInvariant)]
     private static partial Regex PathTail();
+
+    // the times of the comments and the amendments
+    [GeneratedRegex(@"\d{4}-\d\d-\d\d[T ]\d\d:\d\d(?::\d\d(?:\.\d+)?)?(?:Z|[+-]\d\d:\d\d)?", RegexOptions.CultureInvariant)]
+    private static partial Regex TimeMark();
 }

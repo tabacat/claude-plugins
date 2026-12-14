@@ -140,6 +140,98 @@ public sealed class InteractiveSessionTests : ProjectCase
         Assert.Contains("git branch --list ai/live", prompt);
         Assert.Contains("do not start the scenario again", prompt);
     }
+
+    [Fact]
+    public void AmendmentAsksForTheNextStepNotAReport()
+    {
+        Add("live", new JsonObject { ["kind"] = "session" });
+        Tick();
+        Claude.FinishTurn(Sid("live", "worker"));
+        Age("live", 5, "worker");
+        Amend("live", "сделай кнопку синей", "cli");
+        Tick();
+        Assert.Contains("next step of the session", LastResumed);
+        Assert.DoesNotContain("ready_for_review", LastResumed);
+        Assert.Equal("in_progress", State("live"));
+    }
+
+    [Fact]
+    public void WokenSessionReopensTheTabTheUserHadOpen()
+    {
+        // This happened: an annotation woke the session, the old one was stopped, and the user's tab with
+        // claude attach closed. Now the tab opens for the new session.
+        Add("live", new JsonObject { ["kind"] = "session" });
+        Tick();
+        var old = WokenByAnAmendment("live", "worker", attached: true, "сдвинь иконку", "agentation");
+        var sid = Sid("live", "worker");
+        Assert.NotEqual(old, sid);
+        Assert.Equal([old], Claude.Stopped);
+        Assert.Equal([("live", sid)], Tabs);
+    }
+
+    [Fact]
+    public void WokenSessionOpensNoTabNobodyWatched()
+    {
+        Add("live", new JsonObject { ["kind"] = "session" });
+        Tick();
+        var old = WokenByAnAmendment("live", "worker", attached: false, "сдвинь иконку", "agentation");
+        Assert.Equal([old], Claude.Stopped);
+        Assert.Empty(Tabs);
+    }
+
+    [Fact]
+    public void WokenOrdinaryTaskReopensTheTabThatWasOpen()
+    {
+        // this happened: the user answered the planner's questions with a file attached: the tab closed and did not open
+        Add("plain");
+        Tick();
+        var old = WokenByAnAmendment("plain", "planner", attached: true, "и ещё README", "cli");
+        var sid = Sid("plain", "planner");
+        Assert.NotEqual(old, sid); // the session was woken
+        Assert.Equal([("plain", sid)], Tabs);
+        Assert.Equal(old, Py.Str(((JsonArray)Task("plain")["sessions"]!["planner"]!)[^1]!["continues"]));
+    }
+
+    [Fact]
+    public void WokenOrdinaryTaskOpensNoTabNobodyWatched()
+    {
+        // this happened: a tab opened once was opened again at each wake, even after the user closed it
+        Add("plain");
+        Tick();
+        var old = WokenByAnAmendment("plain", "planner", attached: false, "и ещё README", "cli");
+        Assert.NotEqual(old, Sid("plain", "planner"));
+        Assert.Empty(Tabs);
+    }
+
+    // the session ended its turn, claude --resume --bg forks it, and an amendment wakes it; the old sid
+    private string WokenByAnAmendment(string tid, string role, bool attached, string text, string source)
+    {
+        var old = Sid(tid, role);
+        Claude.FinishTurn(old);
+        Claude.Sessions[old]["pid"] = 4242;
+        Claude.ForkOnResume = true;
+        if (attached)
+        {
+            Claude.AttachedIds.Add(old);
+        }
+
+        Age(tid, 5, role);
+        Amend(tid, text, source);
+        Tick();
+        return old;
+    }
+
+    private void Amend(string tid, string text, string source) =>
+        Patch(tid, new JsonObject
+        {
+            ["amendments"] = new JsonArray(new JsonObject
+            {
+                ["n"] = 1,
+                ["text"] = text,
+                ["at"] = Ago(0),
+                ["source"] = source,
+            }),
+        });
 }
 
 /// <summary><c>BlockedSessionSaysWhy</c> of <c>test_dispatcher.py</c>: the last words of a session that waits.</summary>
