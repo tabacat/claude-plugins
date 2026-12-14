@@ -6,14 +6,14 @@ namespace Aiflow.Queue.Dispatch;
 /// </summary>
 public partial class Dispatcher
 {
-    // -- dotnet-dispatch-flow: the red base branch
+    // -- dotnet-dispatch-base: the red base branch
 
-    /// <summary><c>accept_red</c> (→ dotnet-dispatch-flow): the user lets the queue go on with a red base branch.</summary>
+    /// <summary><c>accept_red</c> (→ dotnet-dispatch-base): the user lets the queue go on with a red base branch.</summary>
     internal void AcceptRed()
     {
     }
 
-    /// <summary><c>want_base_fix</c> (→ dotnet-dispatch-flow): the user asks for a task that repairs the base branch.</summary>
+    /// <summary><c>want_base_fix</c> (→ dotnet-dispatch-base): the user asks for a task that repairs the base branch.</summary>
     internal void WantBaseFix()
     {
     }

@@ -81,11 +81,10 @@ public sealed class RetryTests : ProjectCase
 }
 
 /// <summary>
-/// <c>RetryAfterTheReviewLimit</c> of <c>test_dispatcher.py</c>, the <c>lift_review_limit</c> half: a retry after the
-/// review round limit gives more rounds. Python reaches needs_human through the review stages (<c>to_ready</c>, a
-/// <c>limit_reached</c> report in review, → dotnet-dispatch-flow); here the task goes to the human from planning, and
-/// the review result is written to <c>review.json</c> as the review leaves it. The <c>max_rounds</c> of the panel
-/// (build_state) → dotnet-view-state.
+/// <c>RetryAfterTheReviewLimit</c> of <c>test_dispatcher.py</c>: a retry after the review round limit gives more
+/// rounds. The task reaches needs_human through the review: <c>to_ready</c>, a pass, the review result in
+/// <c>review.json</c> and a <c>limit_reached</c> report. The <c>max_rounds</c> of the panel (build_state) →
+/// dotnet-view-state.
 /// </summary>
 public sealed class RetryAfterTheReviewLimitTests : ProjectCase
 {
@@ -93,14 +92,14 @@ public sealed class RetryAfterTheReviewLimitTests : ProjectCase
 
     private void ToLimit(JsonObject review)
     {
-        Add("a");
+        ToReady("a", 1, files: ["a.py"]);
         Tick();
-        Report("a", "planner", "blocked", summary: Py.Str(review["message"]));
+        review["at"] = Ago(0);
+        review["pr"] = 1;
+        WriteReview("a", review);
+        Report("a", "worker", "limit_reached", 1, summary: Py.Str(review["message"]));
         Tick();
         Assert.Equal("needs_human", State("a"));
-        review["at"] = DateTimeOffset.UtcNow.ToString("yyyy-MM-ddTHH:mm:sszzz");
-        review["pr"] = 1;
-        PyJson.Write(Path.Combine(Store.Runs, "a", "review.json"), review);
     }
 
     private List<JsonObject> Retry()
@@ -164,7 +163,13 @@ public sealed class RetryAfterTheReviewLimitTests : ProjectCase
     [Fact]
     public void RetryForAnotherReasonGivesNoRounds()
     {
-        ToLimit(new JsonObject { ["status"] = "error", ["rounds_done"] = 5, ["message"] = "сбой ревьюера" });
+        ToReady("a", 1, files: ["a.py"]);
+        Tick();
+        WriteReview("a", new JsonObject { ["at"] = Ago(0), ["pr"] = 1, ["status"] = "error", ["message"] = "x" });
+        Patch("a", new JsonObject { ["review_retried"] = true });
+        Report("a", "worker", "error", 1, summary: "сбой ревьюера");
+        Tick();
+        Assert.Equal("needs_human", State("a"));
         PyJson.Write(ReviewState, new JsonObject { ["status"] = "error", ["key"] = "", ["n"] = 1 });
         Retry();
         Assert.False(Task("a").ContainsKey("extra_rounds"));
@@ -172,9 +177,152 @@ public sealed class RetryAfterTheReviewLimitTests : ProjectCase
     }
 }
 
-/// <summary><c>NeedsHuman</c> of <c>test_dispatcher.py</c>: the advice of the task that waits for a human.</summary>
+/// <summary>
+/// <c>NeedsHuman</c> of <c>test_dispatcher.py</c>: the task that waits for a human, its reason and advice. The panel
+/// halves (build_state: <c>activity</c>, <c>action</c>) → dotnet-view-state.
+/// </summary>
 public sealed class NeedsHumanTests : ProjectCase
 {
+    private void Retry() => Store.Command(new JsonObject { ["cmd"] = "retry", ["id"] = "a" });
+
+    [Fact]
+    public void ReportWrittenWhileWaitingDoesNotFireAfterRetry()
+    {
+        ToReady("a", 1, files: ["a.py"]);
+        Tick();
+        Patch("a", new JsonObject { ["review_retried"] = true });
+        Report("a", "worker", "error", 1, summary: "ревьюер не вернул валидный JSON");
+        Claude.FinishTurn("w-a");
+        Tick();
+        Assert.Equal("needs_human", State("a"));
+        Report("a", "worker", "error", 1, summary: "та же ошибка ещё раз"); // the task already waits for a human
+        Patch("a", new JsonObject { ["human_watch"] = null }); // the human did not answer the session
+        Retry();
+        Tick();
+        Assert.Equal("in_review", State("a"));
+        Tick();
+        Assert.Equal("in_review", State("a")); // the old report did not bring the task back to the human
+        Patch("a", new JsonObject { ["review_retried"] = true }); // otherwise aiflow retries a new failure first
+        Report("a", "worker", "error", 1, summary: "новая ошибка");
+        Tick();
+        Assert.Equal("needs_human", State("a"));
+        Assert.Equal("новая ошибка", Py.Str(Task("a")["human_reason"]));
+    }
+
+    // the task in review went to a human, and its session goes on working
+    private void ToHumanWithWorkingSession()
+    {
+        ToReady("a", 1, files: ["a.py"]);
+        Tick();
+        Patch("a", new JsonObject { ["review_retried"] = true });
+        Report("a", "worker", "error", 1, summary: "сбой ревьюера");
+        Tick();
+        Assert.Equal("needs_human", State("a"));
+        Assert.Equal("working", Py.Str(Claude.Sessions["w-a"]["state"]));
+        Patch("a", new JsonObject { ["human_watch"] = null });
+    }
+
+    [Fact]
+    public void RetryWithAWorkingSessionGoesStraightBackToReview()
+    {
+        SetConfig(new JsonObject { ["review_shared_files"] = "in_turn" });
+        ToHumanWithWorkingSession();
+        var woken = Claude.Resumed.Count;
+        Retry();
+        Tick();
+        Assert.Equal("in_review", State("a"));
+        Assert.Equal(["a"], ReviewLocks);
+        Assert.Equal(woken, Claude.Resumed.Count); // a working session is not woken
+        ToReady("b", 2, files: ["a.py"]); // a PR with the same files waits: the place is taken
+        Tick();
+        Assert.Equal("ready", State("b"));
+    }
+
+    [Fact]
+    public void RetryWithAWorkingSessionWaitsWhenReviewIsTaken()
+    {
+        SetConfig(new JsonObject { ["review_shared_files"] = "in_turn" });
+        ToHumanWithWorkingSession();
+        ToReady("b", 2, files: ["a.py"]);
+        Tick();
+        Assert.Equal("in_review", State("b"));
+        Retry();
+        Tick();
+        Assert.Equal("ready", State("a")); // the same files under review: to the queue
+        Assert.Equal(["b"], ReviewLocks);
+    }
+
+    [Fact]
+    public void PrWithSharedFilesWaitsForTheReviewItShares()
+    {
+        SetConfig(new JsonObject { ["review_shared_files"] = "in_turn" });
+        ToReady("a", 1, files: ["a.py", "x.py"]);
+        Tick();
+        ToReady("b", 2, files: ["a.py"]);
+        Tick();
+        Assert.Equal("ready", State("b"));
+        Assert.Equal("a", Py.Str(Task("b")["review_wait"])); // the panel text from it → dotnet-view-state
+    }
+
+    [Fact]
+    public void ReviewToolFailureIsRetriedOnceBeforeAHuman()
+    {
+        ToReady("a", 1, files: ["a.py"]);
+        Tick();
+        Report("a", "worker", "error", 1, summary: "ревьюер не вернул валидный JSON");
+        var events = Tick();
+        Assert.Equal("ready", State("a"));
+        Assert.Contains("retry", Kinds(events));
+        Claude.FinishTurn("w-a");
+        Tick();
+        Assert.Equal("in_review", State("a"));
+        Report("a", "worker", "error", 1, summary: "ревьюер не вернул валидный JSON");
+        Tick();
+        Assert.Equal("needs_human", State("a"));
+    }
+
+    [Fact]
+    public void ReasonIsOneLineAndSaysWhatToDo()
+    {
+        ToReady("a", 1, files: ["a.py"]);
+        Tick();
+        Patch("a", new JsonObject { ["review_retried"] = true });
+        Report("a", "worker", "error", 1, summary: "ревьюер не вернул валидный JSON. Конец вывода:\n(пусто)\n"
+            + "stderr opencode: ! permission requested " + new string('x', 400));
+        var events = Tick();
+        var t = Task("a");
+        Assert.Equal("ревьюер не вернул валидный JSON. Конец вывода:", Py.Str(t["human_reason"]));
+        Assert.Contains("сбой инструмента", Py.Str(t["human_action"]));
+        var text = Texts(events, "needs_human")[0];
+        Assert.Contains("Что сделать:", text);
+        Assert.DoesNotContain("permission requested", text);
+    }
+
+    [Fact]
+    public void EachCauseHasItsOwnAdvice()
+    {
+        var advice = new Dictionary<string, string>();
+        foreach (var (status, summary) in new[]
+        {
+            ("limit_reached", "лимит раундов исчерпан"), ("limit_reached", "CI красный 5 раз подряд"),
+            ("blocked", "нужен доступ к базе"),
+        })
+        {
+            var tid = $"t{advice.Count}";
+            var pr = 10 + advice.Count;
+            ToReady(tid, pr, files: [$"{tid}.py"]);
+            Tick();
+            Report(tid, "worker", status, pr, summary: summary);
+            Tick();
+            advice[summary] = Py.Str(Task(tid)["human_action"]);
+        }
+
+        Assert.Equal(3, advice.Values.Distinct().Count());
+        Assert.Contains("не договорились", advice["лимит раундов исчерпан"]);
+        Assert.Contains("CI", advice["CI красный 5 раз подряд"]);
+        Assert.Contains("ответьте ей", advice["нужен доступ к базе"]);
+    }
+
     [Fact]
     public void ProtectedPathReasonPointsToTheButton()
     {

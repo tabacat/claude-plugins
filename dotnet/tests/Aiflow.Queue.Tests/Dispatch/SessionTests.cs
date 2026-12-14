@@ -58,7 +58,7 @@ public sealed class InteractiveSessionTests : ProjectCase
         Report("live", "worker", "ready_for_review", 7);
         Claude.FinishTurn(Sid("live", "worker"));
         Tick();
-        Assert.Contains(State("live"), new[] { "ready", "in_review" });
+        Assert.Equal("in_review", State("live"));
         Assert.Equal(7, Py.Int(Task("live")["pr"]));
     }
 

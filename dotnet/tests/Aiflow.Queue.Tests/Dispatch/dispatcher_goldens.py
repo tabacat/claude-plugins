@@ -191,6 +191,9 @@ class Case:
                                                      "author": {"login": s.get("author", "someone")}})
         elif do == "plan_review":
             aiflow.write_json(self.store.plan_review_path(s["id"]), {"at": aiflow.iso(), "pr": s["pr"], **s["result"]})
+        elif do == "review":  # the result of `aiflow review`, a few seconds after the start of the review
+            aiflow.write_json(self.root / ".aiflow" / s["id"] / "review.json",
+                              {"at": ago(-0.05), "pr": s["pr"], **s["result"]})
         elif do == "spawn_pid":
             self.spawn_pid = s["pid"]
         elif do == "patch":

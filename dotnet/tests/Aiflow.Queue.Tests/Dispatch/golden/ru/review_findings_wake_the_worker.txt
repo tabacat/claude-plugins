@@ -1,0 +1,13 @@
+== pass 1
+launch s1 planner: a (aiflow:planner, opus, medium)
+== pass 2
+event delegated: a: простая — планировщик поручил исполнителю: поручаю
+launch s2 worker: a (aiflow:worker, sonnet, medium)
+== pass 3
+event ready: a: реализация готова — PR #7 в очереди на ревью
+resume s2 (sonnet, medium):
+It is your turn for the review of PR #7 (task a). git fetch origin, then git merge origin/master as separate commands (do not rebase and do not force-push); resolve the conflicts; if there were conflicts, run the checks of the changed files; git push. Then run aiflow review --pr 7 and act on the status as your instructions tell you, until a final status.
+== pass 4
+event review: a: ревью, раунд 1: замечаний 2, из них блокирующих 1 — исполнитель правит
+== pass 5
+task a: in_review, pr 7

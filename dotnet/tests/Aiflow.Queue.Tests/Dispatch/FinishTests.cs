@@ -115,6 +115,19 @@ public sealed class FinishTests : ProjectCase
         return a;
     }
 
+    /// <summary><c>SettleWaitingSessions.test_planner_question_is_closed_when_the_plan_is_approved</c>.</summary>
+    [Fact]
+    public void PlannerQuestionIsClosedWhenThePlanIsApproved()
+    {
+        ToPlanReview("a", 1);
+        var sid = Sid("a", "planner");
+        Claude.Sessions[sid]["state"] = "blocked"; // ended its turn with "approve the plan"
+        Gh.AddLabel(1, "plan-approved");
+        Tick();
+        Assert.Equal("stopped", Py.Str(Claude.Sessions[sid]["state"]));
+        Assert.Empty(Claude.Removed); // the conversation stays
+    }
+
     /// <summary><c>SettleWaitingSessions.test_waiting_sessions_of_a_finished_task_are_closed</c>.</summary>
     [Fact]
     public void WaitingSessionsOfAFinishedTaskAreClosed()

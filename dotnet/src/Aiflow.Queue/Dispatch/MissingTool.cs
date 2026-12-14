@@ -77,29 +77,31 @@ public sealed class MissingTool(AiflowError error) : IClaude, IGh
 /// <summary>
 /// The background processes the Dispatcher starts (the <c>spawn_*</c> and <c>open_tab</c> arguments of Python's
 /// <c>Dispatcher</c>); tests pass their own. A launcher is a pid, or null when the process did not start. The real
-/// launchers are ported with the commands they start: <see cref="SpawnPlanCheck"/> starts <c>aiflow review-plan</c>;
-/// the defaults not ported yet are "did not start" (null), and <see cref="OpenTab"/> raises.
+/// launchers are ported with the commands they start: <see cref="SpawnReview"/> starts <c>aiflow review</c>,
+/// <see cref="SpawnPlanCheck"/> <c>aiflow review-plan</c>; the defaults not ported yet are "did not start" (null), and
+/// <see cref="OpenTab"/> raises.
 /// </summary>
 public sealed record DispatchSpawners
 {
-    /// <summary><c>spawn_review</c>: <c>aiflow review --pr N</c> in the folder (→ <c>dotnet-dispatch-flow</c>).</summary>
-    public Func<Store, JsonObject, string, long?> SpawnReview { get; init; } = (_, _, _) => null;
+    /// <summary><c>spawn_review</c> (<c>spawn_review_process</c>): <c>aiflow review --pr N</c> in the folder.</summary>
+    public Func<Store, JsonObject, string, long?> SpawnReview { get; init; } =
+        (store, t, cwd) => AiflowProcess.Spawn(store, t, cwd, "review");
 
     /// <summary><c>spawn_plan_check</c> (<c>spawn_plan_check_process</c>): <c>aiflow review-plan --pr N</c> in the folder.</summary>
     public Func<Store, JsonObject, string, long?> SpawnPlanCheck { get; init; } =
         (store, t, cwd) => AiflowProcess.Spawn(store, t, cwd, "review-plan");
 
-    /// <summary><c>spawn_setup</c>: <c>aiflow setup-worktree</c> (→ <c>dotnet-dispatch-flow</c>).</summary>
+    /// <summary><c>spawn_setup</c>: <c>aiflow setup-worktree</c> (→ <c>dotnet-dispatch-worktree</c>).</summary>
     public Func<Store, JsonObject, string, long?> SpawnSetup { get; init; } = (_, _, _) => null;
 
-    /// <summary><c>spawn_drop</c>: <c>aiflow drop-worktree</c> (→ <c>dotnet-dispatch-flow</c>).</summary>
+    /// <summary><c>spawn_drop</c>: <c>aiflow drop-worktree</c> (→ <c>dotnet-dispatch-worktree</c>).</summary>
     public Func<Store, JsonObject, string, long?> SpawnDrop { get; init; } = (_, _, _) => null;
 
     /// <summary><c>open_tab</c>: opens the session in a terminal tab, as the panel button (→ <c>dotnet-service</c>).</summary>
     public Action<string, JsonObject, string> OpenTab { get; init; } =
         (_, _, _) => throw new AiflowError("open_tab is not ported");
 
-    /// <summary><c>spawn_after_merge</c>: <c>aiflow after-merge</c> (→ <c>dotnet-dispatch-flow</c>).</summary>
+    /// <summary><c>spawn_after_merge</c>: <c>aiflow after-merge</c> (→ <c>dotnet-dispatch-worktree</c>).</summary>
     public Func<Store, JsonObject, long?> SpawnAfterMerge { get; init; } = (_, _) => null;
 }
 

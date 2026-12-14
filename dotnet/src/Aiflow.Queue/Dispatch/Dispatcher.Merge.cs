@@ -1,0 +1,280 @@
+using System.Globalization;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Aiflow.Core;
+
+namespace Aiflow.Queue.Dispatch;
+
+/// <summary>The merged task, the PR states and lines of the tasks, and the GitHub outage pause.</summary>
+public partial class Dispatcher
+{
+    /// <summary><c>GITHUB_STATUS_MINUTES</c>: the GitHub status is read at most this often while the outage pause stands.</summary>
+    public const double GithubStatusMinutes = 2;
+
+    /// <summary>
+    /// <c>finish_merged</c>: the PR is merged: the review lock is released, the task is merged, the lines of the PR are
+    /// recorded, the after-merge commands are queued, and the cleanup of <see cref="AdvMerged"/> runs.
+    /// </summary>
+    public void FinishMerged(JsonObject t)
+    {
+        ReleaseLock(t);
+        SetState(t, "merged");
+        t["pr_state"] = "merged";
+        if (Py.Truthy(t["pr"]) && !LinesKnown(t))
+        {
+            var pr = Gh.Seen(PrNumber(t));
+            if (pr is null || pr["additions"] is null)
+            {
+                try
+                {
+                    pr = Gh.Pr(PrNumber(t), "state,additions,deletions,mergedAt");
+                }
+                catch (AiflowError)
+                {
+                    pr = null; // did not work: backfill_lines takes it later
+                }
+            }
+
+            RecordLines(t, pr);
+        }
+
+        var cmds = (Py.Or(Cfg["after_merge"], null) as JsonArray ?? [])
+            .Select(Py.Str)
+            .Where(c => c.Trim().Length > 0)
+            .ToList();
+        if (cmds.Count > 0)
+        {
+            // run_after_merge runs them when the task's turn comes; the scripts list marks a task of the new version
+            t["after_merge"] = new JsonObject
+            {
+                ["wanted"] = Iso(),
+                ["scripts"] = new JsonArray([.. cmds.Select(c => (JsonNode)new JsonObject
+                {
+                    ["cmd"] = c,
+                    ["status"] = "wait",
+                    ["code"] = null,
+                    ["at"] = null,
+                    ["started"] = null,
+                })]),
+            };
+        }
+
+        var id = Py.Str(t["id"]);
+        Emit(t, "merged", Lang.L($"{id}: смержено в {BaseBranch} — PR #{Py.Str(t["pr"])}",
+            $"{id}: merged into {BaseBranch} — PR #{Py.Str(t["pr"])}"), key: "merged");
+        AdvMerged(t);
+    }
+
+    /// <summary>
+    /// <c>record_pr_states</c>: the last seen state of the task's PR (<c>pr_state</c>), for the colour of the PR button
+    /// of the panel. Taken from the prefetch answer, no new GitHub calls; written only when it changes.
+    /// </summary>
+    public void RecordPrStates(List<JsonObject> tasks)
+    {
+        foreach (var t in tasks)
+        {
+            if (!Py.Truthy(t["pr"]) || TaskStates.Terminal.Contains(Py.AsString(t["state"]) ?? string.Empty))
+            {
+                continue;
+            }
+
+            var pr = Gh.Seen(PrNumber(t));
+            if (!Py.Truthy(pr))
+            {
+                continue;
+            }
+
+            var raw = Py.AsString(pr!["state"]);
+            var state = raw switch
+            {
+                "MERGED" => "merged",
+                "CLOSED" => "closed",
+                "OPEN" => Py.Truthy(pr["isDraft"]) ? "draft" : "open",
+                _ => null,
+            };
+            var changed = RecordLines(t, pr);
+            if (state is not null && Py.AsString(t["pr_state"]) != state)
+            {
+                t["pr_state"] = state;
+                changed = true;
+            }
+
+            if (changed)
+            {
+                Store.SaveTask(t);
+            }
+        }
+    }
+
+    /// <summary><c>lines_known</c>: the task has the lines of its current PR: the numbers, or a mark that there are none.</summary>
+    public static bool LinesKnown(JsonObject t)
+    {
+        var pl = Py.Or(t["pr_lines"], null) as JsonObject ?? [];
+        return JsonNode.DeepEquals(pl["pr"], t["pr"]) && (pl.ContainsKey("additions") || Py.Truthy(pl["none"]));
+    }
+
+    /// <summary>
+    /// <c>record_lines</c>: the lines of a merged PR (additions, deletions, mergedAt) → <c>t["pr_lines"]</c>. True: the
+    /// field changed.
+    /// </summary>
+    public static bool RecordLines(JsonObject t, JsonObject? pr)
+    {
+        if (!Py.Truthy(pr) || Py.AsString(pr!["state"]) != "MERGED" || !Py.Truthy(t["pr"]))
+        {
+            return false;
+        }
+
+        var (add, dele, at) = (pr["additions"], pr["deletions"], pr["mergedAt"]);
+        if (!IsPyInt(add) || !IsPyInt(dele) || !Py.Truthy(at))
+        {
+            return false;
+        }
+
+        var fresh = new JsonObject
+        {
+            ["pr"] = Py.Int(t["pr"]),
+            ["additions"] = add!.DeepClone(),
+            ["deletions"] = dele!.DeepClone(),
+            ["merged_at"] = at!.DeepClone(),
+        };
+        if (JsonNode.DeepEquals(t["pr_lines"], fresh))
+        {
+            return false;
+        }
+
+        t["pr_lines"] = fresh;
+        return true;
+    }
+
+    /// <summary>
+    /// <c>backfill_lines</c>: the lines of finished tasks with a PR and no <c>pr_lines</c>: merged before the field
+    /// came, and "done" with a PR the user merged later. Its own batch request (up to 3 of 20 PRs a pass); the cache of
+    /// the pass stays. A failed request marks nothing. A PR that is still open is asked at most once an hour.
+    /// </summary>
+    public void BackfillLines(List<JsonObject> tasks)
+    {
+        var todo = new List<JsonObject>();
+        foreach (var t in tasks)
+        {
+            if (!TaskStates.Terminal.Contains(Py.AsString(t["state"]) ?? string.Empty) || !Py.Truthy(t["pr"])
+                || LinesKnown(t))
+            {
+                continue;
+            }
+
+            var pl = Py.Or(t["pr_lines"], null) as JsonObject ?? [];
+            if (JsonNode.DeepEquals(pl["pr"], t["pr"]) && Py.Truthy(pl["open"]) && AgeMinutes(pl["at"]) < 60)
+            {
+                continue;
+            }
+
+            todo.Add(t);
+        }
+
+        for (var i = 0; i < Math.Min(todo.Count, 60); i += 20)
+        {
+            var part = todo.Skip(i).Take(20).ToList();
+            var res = Gh.LinesBatch(part.Select(PrNumber));
+            if (res.Count == 0)
+            {
+                return;
+            }
+
+            foreach (var t in part)
+            {
+                var n = PrNumber(t);
+                if (!res.TryGetValue(n, out var pr))
+                {
+                    continue;
+                }
+
+                if (pr is null)
+                {
+                    t["pr_lines"] = new JsonObject { ["pr"] = n, ["none"] = "not_found", ["at"] = Iso() };
+                }
+                else if (Py.AsString(pr["state"]) == "MERGED")
+                {
+                    if (!RecordLines(t, pr))
+                    {
+                        continue;
+                    }
+                }
+                else if (Py.AsString(pr["state"]) == "CLOSED")
+                {
+                    t["pr_lines"] = new JsonObject { ["pr"] = n, ["none"] = "closed", ["at"] = Iso() };
+                }
+                else
+                {
+                    t["pr_lines"] = new JsonObject { ["pr"] = n, ["open"] = true, ["at"] = Iso() };
+                }
+
+                Store.SaveTask(t);
+            }
+        }
+    }
+
+    /// <summary>
+    /// <c>check_github</c>: a GitHub outage (Actions, webhooks): review and merge wait (the pause
+    /// <c>github_outage</c>) instead of going to a human. The status is read only when CI did not come
+    /// (<paramref name="force"/>) and while the pause stands. When the pause is lifted, the tasks that went to a human
+    /// without CI are retried by themselves. True: there is an outage.
+    /// </summary>
+    public bool CheckGithub(bool force = false)
+    {
+        var paused = (Py.Or(Q["pauses"], null) as JsonObject)?.ContainsKey("github_outage") ?? false;
+        if (!(paused || force))
+        {
+            return false;
+        }
+
+        if (!force && AgeMinutes(Q["github_checked_at"]) < GithubStatusMinutes)
+        {
+            return paused;
+        }
+
+        Q["github_checked_at"] = Iso();
+        var down = Gh.Outage();
+        if (down is null)
+        {
+            return paused; // the status cannot be read: it stays as it was
+        }
+
+        if (down.Count > 0)
+        {
+            if (!paused)
+            {
+                var what = string.Join(", ", down);
+                var lift = TaskStates.PauseLifts["github_outage"];
+                Pause("github_outage", null, Lang.L(
+                    $"сбой GitHub ({what}): сборки CI не запускаются, ревью и мерж ждут; задачи планируются "
+                    + $"и пишутся как обычно; {lift}",
+                    $"GitHub outage ({what}): CI builds do not start, review and merge wait; tasks are "
+                    + $"planned and written as usual; {lift}"));
+            }
+
+            return true;
+        }
+
+        if (paused)
+        {
+            Unpause(["github_outage"], Lang.L("GitHub снова работает: ревью и мерж продолжают",
+                "GitHub works again: review and merge continue"));
+            foreach (var t in Tasks)
+            {
+                var last = (Py.Or(t["history"], null) as JsonArray)?[^1] as JsonObject;
+                if (Py.AsString(t["state"]) == "needs_human" && Py.AsString(last?["code"]) == "noci")
+                {
+                    t["retry_requested"] = true;
+                    Store.SaveTask(t);
+                }
+            }
+        }
+
+        return false;
+    }
+
+    // isinstance(x, int) of a JSON value: a number without a fraction or an exponent
+    private static bool IsPyInt(JsonNode? x) =>
+        x is JsonValue v && v.GetValueKind() == JsonValueKind.Number
+        && long.TryParse(PyJson.NumberText(v), NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out _);
+}

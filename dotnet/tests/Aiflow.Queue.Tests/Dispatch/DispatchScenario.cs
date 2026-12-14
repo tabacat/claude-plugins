@@ -248,6 +248,15 @@ public sealed partial class DispatchScenario : IDisposable
 
                 PyJson.Write(_store.PlanReviewPath(id), result);
                 break;
+            case "review": // the result of `aiflow review`, a few seconds after the start of the review
+                var review = new JsonObject { ["at"] = Ago(-0.05), ["pr"] = s["pr"]?.DeepClone() };
+                foreach (var (key, value) in (JsonObject)s["result"]!)
+                {
+                    review[key] = value?.DeepClone();
+                }
+
+                PyJson.Write(Path.Combine(_root, ".aiflow", id, "review.json"), review);
+                break;
             case "spawn_pid":
                 _spawnPid = Py.Int(s["pid"]);
                 break;
