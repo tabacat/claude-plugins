@@ -103,7 +103,7 @@ public static partial class Agentation
         {
             var args = new List<JsonNode?> { s["command"] };
             args.AddRange(Py.Or(s["args"], null) as JsonArray ?? []);
-            if (UrlFromArgs(args) is { } u)
+            if (UrlFromArgs(args) is { Length: > 0 } u)
             {
                 found.Add(u);
             }
@@ -414,8 +414,28 @@ public static partial class Agentation
         return JsonNode.DeepEquals(x, y);
     }
 
-    // s[:n]
-    private static string Head(string s, int n) => s.Length <= n ? s : s[..n];
+    // s[:n]: n code points, as Python counts them (a character outside the BMP is one, not two UTF-16 units)
+    private static string Head(string s, int n)
+    {
+        if (s.Length <= n)
+        {
+            return s;
+        }
+
+        var sb = new StringBuilder();
+        var count = 0;
+        foreach (var rune in s.EnumerateRunes())
+        {
+            if (count++ == n)
+            {
+                break;
+            }
+
+            sb.Append(rune.ToString());
+        }
+
+        return sb.ToString();
+    }
 
     [GeneratedRegex(@"(:\d+){1,2}$")]
     private static partial Regex LineColumn();

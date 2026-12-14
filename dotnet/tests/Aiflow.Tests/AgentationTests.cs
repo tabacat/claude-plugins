@@ -185,6 +185,29 @@ public sealed class AgentationTests : IDisposable
             ["projects"] = new JsonObject { ["C:/x"] = Mcp("agentation-mcp", "server", "--port", "4900") },
         });
         Assert.Equal("http://localhost:4900", Agentation.DiscoverUrl([], [claudeJson]));
+        // an empty address is skipped: the next server, else the default
+        PyJson.Write(claudeJson, new JsonObject
+        {
+            ["projects"] = new JsonObject { ["C:/x"] = Mcp("agentation-mcp", "server", "--http-url", "/") },
+        });
+        PyJson.Write(mcp, Mcp("-y", "agentation-mcp", "server", "--port", "4800"));
+        Assert.Equal("http://localhost:4800", Agentation.DiscoverUrl([_p.Root], [claudeJson]));
+        Assert.Equal(Agentation.DefaultUrl, Agentation.DiscoverUrl([], [claudeJson]));
+    }
+
+    [Fact]
+    public void LongTextsAreCutByCharactersNotByUtf16Units()
+    {
+        // 199 letters, then an emoji (two UTF-16 units, one character) at position 200, then more
+        var comment = new string('a', 199) + "😀" + "tail";
+        var reply = Agentation.ReplyText(new JsonObject { ["id"] = "A1", ["comment"] = comment }, new JsonObject { ["content"] = "ok" });
+        Assert.Contains($"(\"{new string('a', 199)}😀\")", reply);
+        var selected = new string('b', 399) + "😀" + "tail";
+        var text = Agentation.AnnotationText(new JsonObject { ["id"] = "A1", ["selectedText"] = selected }, Page);
+        Assert.Contains($"Selected text: {new string('b', 399)}😀\n", text);
+        var shorter = new string('c', 198) + "😀😀" + "x";
+        var cut = Agentation.ReplyText(new JsonObject { ["id"] = "A1", ["comment"] = shorter }, new JsonObject { ["content"] = "ok" });
+        Assert.Contains($"(\"{new string('c', 198)}😀😀\")", cut); // 200 characters, 202 UTF-16 units
     }
 
     [Fact]
