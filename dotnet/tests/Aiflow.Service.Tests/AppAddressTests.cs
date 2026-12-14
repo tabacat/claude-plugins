@@ -284,6 +284,38 @@ public sealed class AppAddressEnglishTests() : AddressCase("en")
         Assert.Equal("Cancel", Shown[0][0].Actions![0].Label);
     }
 
+    private sealed class Refusing : HttpMessageHandler
+    {
+        protected override HttpResponseMessage Send(HttpRequestMessage request, CancellationToken cancellationToken) =>
+            throw new HttpRequestException("refused");
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+            throw new HttpRequestException("refused");
+    }
+
+    [Fact]
+    public void Panel_not_answering_is_told_in_english()
+    {
+        var (ok, error, _) = new ServiceClient(new Refusing()).PanelAction("http://127.0.0.1:1/", "retry", "a", "p");
+
+        Assert.Equal((false, "the panel does not answer: refused"), (ok, error));
+    }
+
+    [Fact]
+    public void New_settings_event_is_in_english()
+    {
+        var path = Path.Combine(Root, ".aiflow", "config.json");
+        var cfg = (JsonObject)Aiflow.Core.PyJson.Read(path)!;
+        cfg["base_fix"] = "auto";
+        Aiflow.Core.PyJson.Write(path, cfg);
+
+        new ServiceHost(Seams).MigrateConfig(Root);
+
+        var texts = LoggedEvents().Where(e => (string?)e["kind"] == "config").Select(e => (string)e["text"]!).ToList();
+        Assert.Contains(texts, t => t.Contains("a setting from an earlier version", StringComparison.Ordinal));
+        Assert.DoesNotContain(texts, t => System.Text.RegularExpressions.Regex.IsMatch(t.Split(':')[0], "[А-Яа-яЁё]"));
+    }
+
     [Fact]
     public void Russian_stays_when_the_language_is_set_to_russian()
     {

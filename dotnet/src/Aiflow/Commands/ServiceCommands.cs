@@ -255,7 +255,7 @@ public static class ServiceCommands
     public static int Url(RootlessContext r)
     {
         var c = In(r);
-        return AppAddress.Create(SeamsOf(c)).Open(c.Args.Str("url") ?? string.Empty);
+        return AppAddress.Create(SeamsOf(c), c.Seams.Service).Open(c.Args.Str("url") ?? string.Empty);
     }
 
     /// <summary><c>cmd_down</c>: stops the service (its children too) and marks it stopped by the user; <c>--no-autostart</c> also turns the start at sign-in off.</summary>

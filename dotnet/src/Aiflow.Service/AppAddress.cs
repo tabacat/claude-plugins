@@ -49,9 +49,9 @@ public sealed class AppAddress(ServiceSeams seams, Func<string> panelBase, Panel
         };
 
     /// <summary>The address of this service: the real service (started when it is not running), the real panel client.</summary>
-    public static AppAddress Create(ServiceSeams seams)
+    public static AppAddress Create(ServiceSeams seams, ServiceClient? client = null)
     {
-        var client = new ServiceClient();
+        client ??= new ServiceClient();
         return new AppAddress(seams, () => ServiceState.PanelUrl(new ServiceState(seams).Ensure()),
             (baseUrl, action, tid, project, extra) => client.PanelAction(baseUrl, action, tid, project, extra), ServiceClient.PanelToken);
     }
