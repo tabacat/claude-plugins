@@ -1,0 +1,82 @@
+using System.Diagnostics.CodeAnalysis;
+
+namespace Aiflow.Server.Modes;
+
+/// <summary>What an action needs before its handler runs (<c>NONE</c>, <c>STORE</c>, <c>INIT</c> of <c>aiflow_actions.py</c>).</summary>
+public enum ActionNeed
+{
+    /// <summary>No project.</summary>
+    None,
+
+    /// <summary>A known project, initialized or not.</summary>
+    Store,
+
+    /// <summary>An initialized project.</summary>
+    Init,
+}
+
+/// <summary>An action of the panel: its name, whether the hub may send it to a node, and what it needs.</summary>
+public sealed record ActionInfo(string Name, bool RemoteOk, ActionNeed Need);
+
+/// <summary>
+/// The actions of the panel (<c>REGISTRY</c> of <c>aiflow_actions.py</c>, in its order) for both modes: the hub
+/// accepts only the remote ones, the local panel runs every one that has a handler. Names are ordinal.
+/// </summary>
+public static class ActionRegistry
+{
+    public const string GetSettings = "get_settings";
+
+    public const string Enqueue = "enqueue";
+
+    public static readonly IReadOnlyList<ActionInfo> All =
+    [
+        new("tick", true, ActionNeed.None),
+        new("pause", true, ActionNeed.Init),
+        new("resume", true, ActionNeed.Init),
+        new("accept_red", false, ActionNeed.Init),
+        new("fix_base", false, ActionNeed.Init),
+        new("retry", true, ActionNeed.Init),
+        new("approve", true, ActionNeed.Init),
+        new("undo", true, ActionNeed.Init),
+        new("rerun_ci", true, ActionNeed.Init),
+        new("rerun_script", false, ActionNeed.Init),
+        new("cancel", true, ActionNeed.Init),
+        new("hold", true, ActionNeed.Init),
+        new("unhold", true, ActionNeed.Init),
+        new("amend", true, ActionNeed.Init),
+        new("after", true, ActionNeed.Init),
+        new("set_description", true, ActionNeed.Init),
+        new("set_explorer", true, ActionNeed.Init),
+        new("set_reviewer_model", true, ActionNeed.Init),
+        new("set_coordinator_model", false, ActionNeed.Init),
+        new(Enqueue, true, ActionNeed.Init),
+        new(GetSettings, true, ActionNeed.Init),
+        new("get_version", false, ActionNeed.None),
+        new("open_url", false, ActionNeed.None),
+        new("open_folder", false, ActionNeed.Store),
+        new("set_lang", false, ActionNeed.None),
+        new("forget", false, ActionNeed.Store),
+        new("open_session", false, ActionNeed.Init),
+        new("open_orchestrator", false, ActionNeed.Init),
+        new("open_reviewer", false, ActionNeed.Init),
+        new("allow_paths", false, ActionNeed.Init),
+        new("add_files", false, ActionNeed.Init),
+        new("set_test_command", false, ActionNeed.Init),
+        new("node_join", false, ActionNeed.None),
+        new("node_leave", false, ActionNeed.None),
+        new("check_update", false, ActionNeed.None),
+        new("update_plugin", false, ActionNeed.None),
+    ];
+
+    private static readonly Dictionary<string, ActionInfo> ByName = All.ToDictionary(a => a.Name, StringComparer.Ordinal);
+
+    /// <summary>The entry of <paramref name="name"/>; false for an unknown name or <c>null</c>.</summary>
+    public static bool TryGet(string? name, [NotNullWhen(true)] out ActionInfo? info)
+    {
+        info = null;
+        return name is not null && ByName.TryGetValue(name, out info);
+    }
+
+    /// <summary>The action is known and a remote user may send it (<c>REMOTE_ACTIONS</c>).</summary>
+    public static bool IsRemote(string? name) => TryGet(name, out var info) && info.RemoteOk;
+}
