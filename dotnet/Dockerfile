@@ -15,7 +15,8 @@ RUN dotnet restore src/Aiflow/Aiflow.csproj
 
 COPY dotnet/src/ src/
 COPY plugins/aiflow/scripts/ui.html /src/plugins/aiflow/scripts/ui.html
-COPY plugins/aiflow/web/ /src/plugins/aiflow/web/
+COPY plugins/aiflow/scripts/mcp_app.html /src/plugins/aiflow/scripts/mcp_app.html
+COPY plugins/aiflow/web//src/plugins/aiflow/web/
 # No runtime identifier: the image gets the framework-dependent build, the runtime is in the base image.
 RUN dotnet publish src/Aiflow/Aiflow.csproj -c Release --no-restore -o /app
 
