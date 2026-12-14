@@ -116,7 +116,12 @@ public partial class Dispatcher
                 return;
             }
 
-            NewReport(t, "planner"); // a report that came during the review (an amendment) is not the answer to the findings
+            // a report that came during the review (an amendment) is not the answer to the findings
+            if (Py.AsString(NewReport(t, "planner")?["status"]) == "plan_ready")
+            {
+                t["revising"] = false;
+            }
+
             var again = Count(pc, "runs") < rounds;
             if (!Wake(t, "planner", P.PlanCheckPrompt(t, res, again), why: "plan_check"))
             {
@@ -137,6 +142,9 @@ public partial class Dispatcher
             var status = Py.AsString(rep?["status"]);
             if (rep is not null && status == "plan_ready")
             {
+                // This stage takes the report, and only the plan review stage clears "revising": the planner was woken
+                // with an amendment during the plan check, the flag stayed, and the queue did not approve a goal task's plan.
+                t["revising"] = false;
                 if (Py.AsString(rep["complexity"]) is "simple" or "complex")
                 {
                     t["complexity"] = rep["complexity"]!.DeepClone();

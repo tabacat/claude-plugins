@@ -639,6 +639,35 @@ public sealed class GoalApprovalTests : ProjectCase
     }
 
     [Fact]
+    public void PlanRevisedDuringThePlanCheckIsStillApprovedByTheQueue()
+    {
+        SetConfig(new JsonObject { ["plan_check"] = "advisory" });
+        Add("a", new JsonObject { ["goal"] = "g" });
+        Tick();
+        Gh.AddPr(7, "a");
+        Report("a", "planner", "plan_ready", 7, complexity: "complex");
+        Claude.FinishTurn(Sid("a", "planner"));
+        Tick();
+        Tick();
+        PyJson.Write(Store.PlanReviewPath("a"), new JsonObject
+        {
+            ["at"] = Ago(0),
+            ["pr"] = 7,
+            ["status"] = "findings",
+            ["findings"] = new JsonArray(new JsonObject { ["severity"] = "blocking", ["section"] = "Files", ["text"] = "нет такого файла" }),
+        });
+        Tick(); // the planner answers the findings
+        var t = Task("a");
+        t["revising"] = true; // it was also woken with an amendment
+        Store.SaveTask(t);
+        Report("a", "planner", "plan_ready", 7, complexity: "complex");
+        Claude.FinishTurn(Sid("a", "planner"));
+        Tick();
+        Tick();
+        Assert.Contains(State("a"), new[] { "approved", "in_progress" });
+    }
+
+    [Fact]
     public void QuestionsWakeThePlannerTwiceThenAHuman()
     {
         Add("a", new JsonObject { ["goal"] = "g" });
