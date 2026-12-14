@@ -243,6 +243,19 @@ public sealed class ReviewQueueTests : ProjectCase
         Assert.Equal("merged", State("a"));
         Assert.False(Task("a").ContainsKey("hold"));
     }
+
+    [Fact]
+    public void HeldNewTaskStartsNoPlannerAndKeepsNoSlot()
+    {
+        Add("a");
+        Hold("a");
+        Tick();
+        Assert.Equal("new", State("a"));
+        Assert.Empty(Claude.Launched);
+        Store.Command(new JsonObject { ["cmd"] = "unhold", ["id"] = "a" });
+        Tick();
+        Assert.Equal("planning", State("a"));
+    }
 }
 
 /// <summary>
