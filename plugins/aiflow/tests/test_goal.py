@@ -93,6 +93,29 @@ class Goal(ProjectCase):
         self.tick()
         self.assertIn(self.state("a"), ("approved", "in_progress"))
 
+    def test_plan_revised_during_the_plan_check_is_still_approved_by_the_queue(self):
+        """Так было: планировщика разбудили с дополнением во время ревью плана, его «план готов» забрала стадия ревью,
+        флаг «дорабатывает план» остался, и план задачи цели ждал человека."""
+        self.set_config(plan_check="advisory")
+        self.start_goal()
+        self.queue_round(("a",))
+        self.tick()
+        self.plan("a", 14)
+        self.tick()
+        self.tick()
+        aiflow.write_json(self.store.plan_review_path("a"), {
+            "at": aiflow.iso(), "pr": 14, "status": "findings",
+            "findings": [{"severity": "blocking", "section": "Files", "text": "нет такого файла"}]})
+        self.tick()  # планировщик отвечает на замечания
+        t = self.task("a")
+        t["revising"] = True  # его же разбудили с дополнением
+        self.store.save_task(t)
+        self.report("a", "planner", "plan_ready", 14, complexity="complex")
+        self.claude.finish_turn(self.sid("a", "planner"))
+        self.tick()
+        self.tick()
+        self.assertIn(self.state("a"), ("approved", "in_progress"))
+
     def test_questions_left_twice_go_to_a_human(self):
         self.start_goal()
         self.queue_round(("a",))
