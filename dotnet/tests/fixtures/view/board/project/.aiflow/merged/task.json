@@ -1,0 +1,49 @@
+{
+  "id": "merged",
+  "title": "Title of merged",
+  "text": "do merged",
+  "kind": "task",
+  "state": "merged",
+  "created_at": "2026-12-13T10:00:00Z",
+  "history": [
+    {
+      "at": "2026-12-13T10:00:00Z",
+      "event": "created"
+    },
+    {
+      "at": "2026-12-13T10:05:00Z",
+      "from": "new",
+      "to": "planning",
+      "note": ""
+    },
+    {
+      "at": "2026-12-13T11:00:00Z",
+      "from": "planning",
+      "to": "in_progress",
+      "note": ""
+    },
+    {
+      "at": "2026-12-13T15:00:00Z",
+      "from": "in_progress",
+      "to": "ready",
+      "note": ""
+    },
+    {
+      "at": "2026-12-13T15:10:00Z",
+      "from": "ready",
+      "to": "in_review",
+      "note": ""
+    },
+    {
+      "at": "2026-12-14T06:00:00Z",
+      "from": "in_review",
+      "to": "merged",
+      "note": ""
+    }
+  ],
+  "sessions": {},
+  "usage": {},
+  "pr": 31,
+  "pr_state": "open",
+  "state_at": "2026-12-14T06:00:00Z"
+}

@@ -1,0 +1,18 @@
+{
+  "id": "ask-open",
+  "title": "Title of ask-open",
+  "text": "do ask-open",
+  "kind": "ask",
+  "state": "discussing",
+  "created_at": "2026-12-13T10:03:00Z",
+  "history": [
+    {
+      "at": "2026-12-13T12:00:00Z",
+      "from": "new",
+      "to": "discussing",
+      "note": ""
+    }
+  ],
+  "sessions": {},
+  "usage": {}
+}

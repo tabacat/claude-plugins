@@ -1,0 +1,4 @@
+{"type": "assistant", "timestamp": "2026-12-10T14:00:00Z", "message": {"id": "m-w1", "model": "claude-sonnet-4-5", "usage": {"input_tokens": 2000, "output_tokens": 9000, "cache_read_input_tokens": 300000, "cache_creation_input_tokens": 40000, "cache_creation": {"ephemeral_1h_input_tokens": 0}}}}
+{"type": "user", "message": {"content": "no usage"}}
+{"type": "assistant", "timestamp": "2026-12-10T14:01:00Z", "message": {"id": "m-w2", "model": "<synthetic>", "usage": {"input_tokens": 1, "output_tokens": 1, "cache_read_input_tokens": 0, "cache_creation_input_tokens": 0, "cache_creation": {"ephemeral_1h_input_tokens": 0}}}}
+{"type": "assistant", "timestamp": "2026-12-10T14:02:00Z", "message": {"id": "m-w3", "model": "mystery-model", "usage": {"input_tokens": 7, "output_tokens": 8, "cache_read_input_tokens": 0, "cache_creation_input_tokens": 0, "cache_creation": {"ephemeral_1h_input_tokens": 0}}}}

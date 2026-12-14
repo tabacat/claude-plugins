@@ -1,0 +1,4 @@
+aiflow · project · stats for 30 days
+Tasks: 4 — 1 done, 0 cancelled, 3 active
+Needed you: 0 of 4 (0%), 0 times in all
+From queued to done: median 22.4 h, 90% of tasks within 22.4 h

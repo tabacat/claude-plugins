@@ -1,0 +1,13 @@
+{
+  "runs": [
+    {
+      "session": "ses_u",
+      "at": "2026-12-11T10:00:00Z",
+      "model": "opencode/big-model",
+      "input": 5000,
+      "output": 600,
+      "cache_read": 1000,
+      "cost": 0.0321
+    }
+  ]
+}

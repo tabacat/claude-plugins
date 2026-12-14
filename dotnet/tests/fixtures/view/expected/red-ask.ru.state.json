@@ -1,0 +1,64 @@
+{
+  "version": "0.0.0-parity",
+  "lang": "ru",
+  "repo": "project",
+  "repo_url": "https://github.com/acme/webshop",
+  "base": "main",
+  "paused": null,
+  "review_hold": {
+    "reasons": [
+      "integration_red"
+    ],
+    "at": "2026-12-14T08:00:00Z",
+    "rerun": false,
+    "ask": false,
+    "can_fix": true,
+    "lifts": "ревью и мерж продолжатся сами, когда сборка базовой ветки позеленеет: aiflow перезапускает упавшие задания сборки, а если они падают снова — спросит вас, что делать",
+    "url": ""
+  },
+  "review_lock": null,
+  "concurrency": 2,
+  "monitor_pid": 0,
+  "tick_error": null,
+  "usage": {},
+  "cost": 0.0,
+  "unpriced": [],
+  "coordinator": {
+    "usage": {},
+    "cost": 0.0,
+    "chats": [],
+    "tokens": 0
+  },
+  "tasks": [],
+  "events": [],
+  "now": "2026-12-14T09:00:00+00:00",
+  "stats": {
+    "days": 30,
+    "tasks": 0,
+    "finished": 0,
+    "cancelled": 0,
+    "active": 0,
+    "human": {
+      "tasks": 0,
+      "times": 0,
+      "codes": []
+    },
+    "rounds": {
+      "by_round": {},
+      "reviewed": 0,
+      "average": null
+    },
+    "hours": {
+      "median": null,
+      "p90": null,
+      "tasks": 0
+    },
+    "stages": [],
+    "cost": {
+      "total": 0,
+      "median": null,
+      "tasks": 0
+    },
+    "cycles": []
+  }
+}

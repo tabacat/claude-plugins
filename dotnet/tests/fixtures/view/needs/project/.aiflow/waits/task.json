@@ -1,0 +1,22 @@
+{
+  "id": "waits",
+  "title": "Title of waits",
+  "text": "do waits",
+  "kind": "task",
+  "state": "in_progress",
+  "created_at": "2026-12-13T10:18:00Z",
+  "history": [],
+  "sessions": {
+    "worker": [
+      {
+        "id": "w-waits",
+        "session_id": "uuid-w-waits"
+      }
+    ]
+  },
+  "usage": {},
+  "waits": {
+    "sid": "w-waits",
+    "text": "Should I drop the old table?"
+  }
+}

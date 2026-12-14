@@ -1,0 +1,15 @@
+{
+  "id": "am-open",
+  "title": "Title of am-open",
+  "text": "do am-open",
+  "kind": "task",
+  "state": "in_review",
+  "created_at": "2026-12-13T10:06:00Z",
+  "history": [],
+  "sessions": {},
+  "usage": {},
+  "pr": 97,
+  "after_merge": {
+    "scripts": []
+  }
+}

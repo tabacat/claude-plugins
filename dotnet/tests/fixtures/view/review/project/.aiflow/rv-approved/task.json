@@ -1,0 +1,17 @@
+{
+  "id": "rv-approved",
+  "title": "Title of rv-approved",
+  "text": "do rv-approved",
+  "kind": "task",
+  "state": "in_review",
+  "created_at": "2026-12-13T10:03:00Z",
+  "history": [],
+  "sessions": {},
+  "usage": {},
+  "pr": 44,
+  "approved_sha": "abc123",
+  "ci": {
+    "total": 3,
+    "passed": 3
+  }
+}

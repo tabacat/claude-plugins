@@ -1,0 +1,19 @@
+{
+  "id": "cancelled-early",
+  "title": "Title of cancelled-early",
+  "text": "do cancelled-early",
+  "kind": "task",
+  "state": "cancelled",
+  "created_at": "2026-12-13T10:07:00Z",
+  "history": [
+    {
+      "at": "2026-12-13T11:00:00Z",
+      "from": "new",
+      "to": "cancelled",
+      "note": ""
+    }
+  ],
+  "sessions": {},
+  "usage": {},
+  "state_at": "2026-12-13T11:00:00Z"
+}

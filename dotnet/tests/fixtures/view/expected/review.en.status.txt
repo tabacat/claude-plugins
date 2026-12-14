@@ -1,0 +1,14 @@
+aiflow · project · base main · monitor is not running
+task               state                                                             PR   rounds  tokens  cache hit  cycles  cost  created  updated  session                 
+rv-wait            waiting for review                                                #41  —       0       —          —       —     13.12    13.12    —                       
+rv-queued          waiting for review                                                #42  —       0       —          —       —     13.12    13.12    —                       
+rv-queued-ci       waiting for review                                                #43  —       0       —          —       —     13.12    13.12    —                       
+rv-approved        in review · approved, waiting for merge; CI: 3 of 3 passed        #44  —       0       —          —       —     13.12    13.12    —                       
+rv-approved-noci   in review · approved, waiting for merge                           #45  —       0       —          —       —     13.12    13.12    —                       
+rv-auto            in review · aiflow is starting the review                         #46  —       0       —          —       —     13.12    13.12    —                       
+rv-ci-failed       in review · CI failed: build, lint — the worker is fixing it      #47  1/5     0       —          —       —     13.12    13.12    worker w-fix working    
+rv-ci-failed-bare  in review · CI failed — the worker is fixing it                   #48  —       0       —          —       —     13.12    13.12    worker w-fix working    
+rv-changes         in review · the worker is addressing review comments (round 2/3)  #49  2/3     0       —          —       —     13.12    13.12    worker w-changes working
+rv-merging         in review · worker: merging the base branch, tests or fixes       #50  —       0       —          —       —     13.12    13.12    worker w-merge working  
+rv-idle            in review                                                         #51  —       0       —          —       —     13.12    13.12    worker w-idle done      
+rv-reviewer        in review 🔒                                                       #52  2/3     0       —          —       —     13.12    13.12    —                       

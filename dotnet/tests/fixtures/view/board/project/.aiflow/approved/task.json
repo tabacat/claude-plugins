@@ -1,0 +1,31 @@
+{
+  "id": "approved",
+  "title": "Title of approved",
+  "text": "do approved",
+  "kind": "task",
+  "state": "approved",
+  "created_at": "2026-12-13T10:11:00Z",
+  "history": [
+    {
+      "at": "2026-12-13T11:00:00Z",
+      "from": "new",
+      "to": "planning",
+      "note": ""
+    },
+    {
+      "at": "2026-12-13T12:00:00Z",
+      "from": "planning",
+      "to": "plan_review",
+      "note": ""
+    },
+    {
+      "at": "2026-12-13T13:00:00Z",
+      "from": "plan_review",
+      "to": "approved",
+      "note": ""
+    }
+  ],
+  "sessions": {},
+  "usage": {},
+  "pr": 34
+}

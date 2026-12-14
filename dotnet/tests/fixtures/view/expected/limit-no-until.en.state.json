@@ -1,0 +1,121 @@
+{
+  "version": "0.0.0-parity",
+  "lang": "en",
+  "repo": "project",
+  "repo_url": "https://github.com/acme/webshop",
+  "base": "main",
+  "paused": {
+    "at": "2026-12-14T08:02:00Z",
+    "reason": "rate_limit",
+    "reasons": [
+      "rate_limit"
+    ],
+    "kept": []
+  },
+  "review_hold": null,
+  "review_lock": null,
+  "concurrency": 2,
+  "monitor_pid": 0,
+  "tick_error": null,
+  "usage": {},
+  "cost": 0.0,
+  "unpriced": [],
+  "coordinator": {
+    "usage": {},
+    "cost": 0.0,
+    "chats": [],
+    "tokens": 0
+  },
+  "tasks": [
+    {
+      "id": "stopped-limit",
+      "title": "Title of stopped-limit",
+      "state": "ready",
+      "label": "waiting for review",
+      "kind": "task",
+      "answer": null,
+      "stage": 4,
+      "skipped": [
+        1,
+        2,
+        3
+      ],
+      "complexity": null,
+      "pr": 72,
+      "pr_state": null,
+      "pr_url": "https://github.com/acme/webshop/pull/72",
+      "rounds": null,
+      "max_rounds": 3,
+      "allowed_paths": [],
+      "tokens": 0,
+      "cycles": {},
+      "steps": [],
+      "usage": {},
+      "cost": 0.0,
+      "session": {},
+      "sessions": [],
+      "pending": [],
+      "needs": null,
+      "action": null,
+      "hold": null,
+      "activity": "stopped at the usage limit — resumes on its own after the reset",
+      "waits_for": [],
+      "serve": [],
+      "ci": null,
+      "ci_checks": null,
+      "step_scripts": [],
+      "scripts_pending": false,
+      "models": {},
+      "reviewer_session": null,
+      "depends_on": [],
+      "state_at": null,
+      "split_of": null,
+      "split_into": [],
+      "goal": null,
+      "goal_round": null,
+      "goal_info": null,
+      "created_at": "2026-12-13T10:00:00Z",
+      "updated_at": "2026-12-13T10:00:00Z",
+      "active_at": null,
+      "open_url": "http://127.0.0.1:7777/#open=stopped-limit&project=<KEY>",
+      "launching": false,
+      "review_lock": false,
+      "amendments": 0,
+      "amend_pending": 0,
+      "wants_paths": [],
+      "questions": [],
+      "asks_paths": false
+    }
+  ],
+  "events": [],
+  "now": "2026-12-14T09:00:00+00:00",
+  "stats": {
+    "days": 30,
+    "tasks": 1,
+    "finished": 0,
+    "cancelled": 0,
+    "active": 1,
+    "human": {
+      "tasks": 0,
+      "times": 0,
+      "codes": []
+    },
+    "rounds": {
+      "by_round": {},
+      "reviewed": 0,
+      "average": null
+    },
+    "hours": {
+      "median": null,
+      "p90": null,
+      "tasks": 0
+    },
+    "stages": [],
+    "cost": {
+      "total": 0,
+      "median": null,
+      "tasks": 0
+    },
+    "cycles": []
+  }
+}

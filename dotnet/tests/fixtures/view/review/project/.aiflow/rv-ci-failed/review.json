@@ -1,0 +1,8 @@
+{
+  "status": "ci_failed",
+  "failed": [
+    "build",
+    "lint"
+  ],
+  "round": 1
+}

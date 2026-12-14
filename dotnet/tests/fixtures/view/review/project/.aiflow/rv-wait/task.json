@@ -1,0 +1,18 @@
+{
+  "id": "rv-wait",
+  "title": "Title of rv-wait",
+  "text": "do rv-wait",
+  "kind": "task",
+  "state": "ready",
+  "created_at": "2026-12-13T10:00:00Z",
+  "history": [],
+  "sessions": {},
+  "usage": {},
+  "pr": 41,
+  "review_wait": "rv-reviewer",
+  "ci": {
+    "total": 4,
+    "passed": 3,
+    "failed": 1
+  }
+}

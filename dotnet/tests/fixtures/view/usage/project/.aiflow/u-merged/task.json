@@ -1,0 +1,197 @@
+{
+  "id": "u-merged",
+  "title": "Title of u-merged",
+  "text": "do u-merged",
+  "kind": "task",
+  "state": "merged",
+  "created_at": "2026-12-10T10:00:00Z",
+  "history": [
+    {
+      "at": "2026-12-10T10:00:00Z",
+      "event": "created"
+    },
+    {
+      "at": "2026-12-10T10:01:00Z",
+      "from": "new",
+      "to": "planning",
+      "note": ""
+    },
+    {
+      "at": "2026-12-10T11:00:00Z",
+      "from": "planning",
+      "to": "plan_check",
+      "note": ""
+    },
+    {
+      "at": "2026-12-10T11:30:00Z",
+      "from": "plan_check",
+      "to": "plan_review",
+      "note": ""
+    },
+    {
+      "at": "2026-12-10T13:00:00Z",
+      "from": "plan_review",
+      "to": "approved",
+      "note": ""
+    },
+    {
+      "at": "2026-12-10T13:05:00Z",
+      "from": "approved",
+      "to": "in_progress",
+      "note": ""
+    },
+    {
+      "at": "2026-12-11T09:00:00Z",
+      "from": "in_progress",
+      "to": "ready",
+      "note": ""
+    },
+    {
+      "at": "2026-12-11T09:10:00Z",
+      "from": "ready",
+      "to": "in_review",
+      "note": ""
+    },
+    {
+      "at": "2026-12-11T12:00:00Z",
+      "from": "in_review",
+      "to": "needs_human",
+      "note": "Ревьюер не ответил"
+    },
+    {
+      "at": "2026-12-12T09:00:00Z",
+      "from": "needs_human",
+      "to": "in_review",
+      "note": ""
+    },
+    {
+      "at": "2026-12-12T09:30:00Z",
+      "note": "split"
+    },
+    {
+      "at": "2026-12-12T16:00:00Z",
+      "from": "in_review",
+      "to": "merged",
+      "note": ""
+    }
+  ],
+  "sessions": {
+    "planner": [
+      {
+        "id": "p1",
+        "session_id": "uuid-u-p1",
+        "started_at": "2026-12-10T10:01:00Z",
+        "model": "opus"
+      }
+    ],
+    "worker": [
+      {
+        "id": "w1",
+        "session_id": "uuid-u-w1",
+        "started_at": "2026-12-10T13:05:00Z",
+        "model": "sonnet"
+      },
+      {
+        "id": "w2",
+        "session_id": "uuid-u-w2",
+        "started_at": "2026-12-11T12:05:00Z",
+        "why": "ci"
+      },
+      {
+        "id": "w3",
+        "session_id": "uuid-u-w3",
+        "started_at": "2026-12-11T09:10:02Z"
+      },
+      {
+        "id": "w4",
+        "started_at": "2026-12-11T09:20:00Z"
+      }
+    ]
+  },
+  "usage": {
+    "p1": {
+      "role": "planner",
+      "model": "claude-opus-4-1",
+      "input": 1200,
+      "output": 3400,
+      "cache_read": 50000,
+      "cache_write": 8000,
+      "models": {
+        "claude-opus-4-1": {
+          "input": 1200,
+          "output": 3400,
+          "cache_read": 50000,
+          "cache_write": 8000,
+          "cache_write_1h": 8000,
+          "cycles": 12
+        }
+      },
+      "cycles": 12,
+      "sub_cycles": 3
+    },
+    "w1": {
+      "role": "worker",
+      "model": "claude-sonnet-4-5",
+      "input": 2000,
+      "output": 9000,
+      "cache_read": 300000,
+      "cache_write": 40000,
+      "models": {
+        "claude-sonnet-4-5": {
+          "input": 2000,
+          "output": 9000,
+          "cache_read": 300000,
+          "cache_write": 40000,
+          "cache_write_1h": 0,
+          "cycles": 40
+        },
+        "claude-haiku-4-5-2025": {
+          "input": 10,
+          "output": 20,
+          "cache_read": 0,
+          "cache_write": 0,
+          "cycles": 2
+        }
+      },
+      "cycles": 40,
+      "sub_cycles": 10
+    },
+    "rv": {
+      "role": "reviewer",
+      "model": "opencode/big-model",
+      "input": 5000,
+      "output": 600,
+      "cache_read": 1000,
+      "cache_write": 0,
+      "models": {
+        "opencode/big-model": {
+          "input": 5000,
+          "output": 600,
+          "cache_read": 1000,
+          "cache_write": 0,
+          "reported_cost": 0.0321,
+          "cycles": 4
+        }
+      },
+      "cycles": 4
+    },
+    "old": {
+      "model": "claude-sonnet-4",
+      "input": 100,
+      "output": 200,
+      "cache_read": 0,
+      "cache_write": 300
+    }
+  },
+  "pr": 101,
+  "complexity": "complex",
+  "state_at": "2026-12-12T16:00:00Z",
+  "planner_model": "opus",
+  "worker_effort": "high",
+  "pr_lines": {
+    "pr": 101,
+    "additions": 120,
+    "deletions": 30,
+    "merged_at": "2026-12-12T16:00:00Z"
+  }
+}

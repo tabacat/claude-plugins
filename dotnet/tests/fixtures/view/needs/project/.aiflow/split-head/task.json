@@ -1,0 +1,16 @@
+{
+  "id": "split-head",
+  "title": "Title of split-head",
+  "text": "do split-head",
+  "kind": "task",
+  "state": "plan_review",
+  "created_at": "2026-12-13T10:08:00Z",
+  "history": [],
+  "sessions": {},
+  "usage": {},
+  "pr": 18,
+  "split_into": [
+    "split-b",
+    "split-c"
+  ]
+}

@@ -1,0 +1,11 @@
+{
+  "id": "no-history",
+  "title": "Title of no-history",
+  "text": "do no-history",
+  "kind": "task",
+  "state": "needs_human",
+  "created_at": "2026-12-13T10:08:00Z",
+  "history": [],
+  "sessions": {},
+  "usage": {}
+}

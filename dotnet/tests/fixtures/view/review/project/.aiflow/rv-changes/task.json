@@ -1,0 +1,19 @@
+{
+  "id": "rv-changes",
+  "title": "Title of rv-changes",
+  "text": "do rv-changes",
+  "kind": "task",
+  "state": "in_review",
+  "created_at": "2026-12-13T10:08:00Z",
+  "history": [],
+  "sessions": {
+    "worker": [
+      {
+        "id": "w-changes",
+        "session_id": "uuid-w-changes"
+      }
+    ]
+  },
+  "usage": {},
+  "pr": 49
+}

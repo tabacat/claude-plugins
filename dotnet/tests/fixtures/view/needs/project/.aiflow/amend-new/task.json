@@ -1,0 +1,19 @@
+{
+  "id": "amend-new",
+  "title": "Title of amend-new",
+  "text": "do amend-new",
+  "kind": "task",
+  "state": "plan_review",
+  "created_at": "2026-12-13T10:05:00Z",
+  "history": [],
+  "sessions": {},
+  "usage": {},
+  "pr": 15,
+  "amendments": [
+    {
+      "n": 1,
+      "text": "one more thing",
+      "at": "2026-12-14T08:55:00Z"
+    }
+  ]
+}

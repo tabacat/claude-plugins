@@ -1,0 +1,11 @@
+{
+  "sessions": {
+    "w-live": {
+      "state": "working"
+    },
+    "p-live": {
+      "state": "working"
+    }
+  },
+  "repo_url": ""
+}

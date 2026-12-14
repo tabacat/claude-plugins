@@ -1,0 +1,20 @@
+{
+  "id": "await-merge",
+  "title": "Title of await-merge",
+  "text": "do await-merge",
+  "kind": "task",
+  "state": "in_review",
+  "created_at": "2026-12-13T10:05:00Z",
+  "history": [],
+  "sessions": {},
+  "usage": {},
+  "pr": 33,
+  "awaiting_merge": true,
+  "stations": [
+    1,
+    2,
+    3,
+    4,
+    5
+  ]
+}

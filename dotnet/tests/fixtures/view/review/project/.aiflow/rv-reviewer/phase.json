@@ -1,0 +1,11 @@
+{
+  "pid": 2147483646,
+  "at": "2026-12-14T08:50:00Z",
+  "since": "2026-12-14T08:40:00Z",
+  "phase": "reviewer",
+  "round": 2,
+  "session": "ses_dead",
+  "doing": "reads the diff",
+  "steps": 5,
+  "tokens": 12345
+}

@@ -1,0 +1,23 @@
+{
+  "id": "answering",
+  "title": "Title of answering",
+  "text": "do answering",
+  "kind": "task",
+  "state": "plan_check",
+  "created_at": "2026-12-13T10:20:00Z",
+  "history": [],
+  "sessions": {
+    "planner": [
+      {
+        "id": "p-answer",
+        "session_id": "uuid-p-answer"
+      }
+    ]
+  },
+  "usage": {},
+  "pr": 21,
+  "plan_check": {
+    "phase": "answering",
+    "findings": 4
+  }
+}

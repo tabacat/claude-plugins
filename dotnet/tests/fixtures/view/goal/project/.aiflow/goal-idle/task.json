@@ -1,0 +1,13 @@
+{
+  "id": "goal-idle",
+  "title": "Title of goal-idle",
+  "text": "do goal-idle",
+  "kind": "goal",
+  "state": "goal_waiting",
+  "created_at": "2026-12-13T10:04:00Z",
+  "history": [],
+  "sessions": {},
+  "usage": {},
+  "goal_round": 1,
+  "goal_max_rounds": 2
+}

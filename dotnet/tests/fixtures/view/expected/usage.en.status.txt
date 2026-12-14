@@ -1,0 +1,14 @@
+aiflow · project · base main · monitor is not running
+task         state        PR    rounds  tokens  cache hit  cycles  cost   created  updated  session                               
+u-old        merged       #102  —       0       —          —       —      01.10    02.10    —                                     
+u-merged     merged       #101  2/3     70k     86.1%      69      $0.61  10.12    12.12    worker w4                             
+u-cancel     cancelled    —     —       0       —          —       —      11.12    11.12    —                                     
+u-done       done         —     —       300     0.0%       3       $0.00  12.12    12.12    —                                     
+u-ask        answered     #104  —       0       —          —       —      13.12    13.12    —                                     
+u-merged2    merged       #105  1/3     7k      85.7%      7       $0.04  13.12    13.12    —                                     
+u-sess       done         —     —       0       —          —       —      13.12    13.12    —                                     
+u-merged3    merged       #106  1/3     0       —          —       —      13.12    01:00    —                                     
+u-live       in progress  #103  —       20      0.0%       1       —      06:00    06:30    worker w-live working, active at 08:00
+u-plan-live  planning     —     —       0       —          —       —      07:00    07:00    planner p-live working                
+Coordinator: 1k tokens, cache hit 80.8%, $0.02
+Project total: $0.68 at API prices (no price: unknown-model)

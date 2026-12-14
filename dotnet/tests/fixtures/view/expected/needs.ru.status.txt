@@ -1,0 +1,48 @@
+aiflow · project · база main · монитор не запущен
+задача             состояние               PR   раунды  токены  кэш  циклы  цена  создана  обновлена  сессия                   
+hold-approve       обсуждение плана        #11  —       0       —    —      —     13.12    13.12      —                        
+rework-q           обсуждение плана        #12  —       0       —    —      —     13.12    13.12      planner p-rework working 
+rework             обсуждение плана        #13  —       0       —    —      —     13.12    13.12      planner p-rework2 working
+amend-old          обсуждение плана        #14  —       0       —    —      —     13.12    08:12      planner p-amend-old done 
+amend-new          обсуждение плана        #15  —       0       —    —      —     13.12    08:55      —                        
+plan               обсуждение плана        #16  —       0       —    —      —     13.12    13.12      —                        
+plan-q             обсуждение плана        #17  —       0       —    —      —     13.12    13.12      —                        
+split-head         обсуждение плана        #18  —       0       —    —      —     13.12    13.12      —                        
+split-b            обсуждение плана        #19  —       0       —    —      —     13.12    13.12      —                        
+human              нужен человек           #20  —       0       —    —      —     13.12    07:30      —                        
+human-empty        нужен человек           —    —       0       —    —      —     13.12    06:00      —                        
+human-paths        нужен человек           —    —       0       —    —      —     13.12    06:00      —                        
+human-denied       нужен человек           —    —       0       —    —      —     13.12    06:00      —                        
+inter              интерактивная сессия    —    —       0       —    —      —     13.12    13.12      worker w-inter done      
+session-kind       интерактивная сессия    —    —       0       —    —      —     13.12    13.12      —                        
+ask                вопрос                  —    —       0       —    —      —     13.12    13.12      planner p-ask done       
+discuss            обсуждение идеи         —    —       0       —    —      —     13.12    13.12      planner p-discuss blocked
+waits              реализация              —    —       0       —    —      —     13.12    13.12      worker w-waits blocked   
+waitfor            реализация              —    —       0       —    —      —     13.12    13.12      worker w-waitfor blocked 
+answering          ревью плана             #21  —       0       —    —      —     13.12    13.12      planner p-answer blocked 
+quiet              реализация              —    —       0       —    —      —     13.12    13.12      worker w-quiet blocked   
+new-blocked        в очереди               —    —       0       —    —      —     13.12    13.12      planner p-newblk blocked 
+cancelled-blocked  снята                   —    —       0       —    —      —     13.12    05:00      worker w-cancel blocked  
+self               планировщик делает сам  —    —       0       —    —      —     13.12    13.12      —                        
+self-plain         планировщик делает сам  —    —       0       —    —      —     13.12    13.12      —                        
+deps               в очереди               —    —       0       —    —      —     13.12    13.12      —                        
+plan-check         ревью плана             #22  —       0       —    —      —     13.12    13.12      —                        
+plan-wait          ревью плана             #23  —       0       —    —      —     13.12    13.12      —                        
+
+Ждут вас:
+  amend-old: дополнение №1, №2 не попало в план: планировщик не работает — откройте его сессию — https://github.com/acme/webshop/pull/14
+  plan: обсудить и одобрить план — https://github.com/acme/webshop/pull/16
+  plan-q: ответить на вопросы планировщика (1): пока они открыты, план не одобрить — https://github.com/acme/webshop/pull/17
+  split-head: обсудить и одобрить план первой части (всего частей: 3; остальные: split-b, split-c) — https://github.com/acme/webshop/pull/18
+  split-b: обсудить и одобрить план этой части задачи split-head — https://github.com/acme/webshop/pull/19
+  human: CI could not be fixed after 3 attempts — https://github.com/acme/webshop/pull/20
+    что сделать: Open the PR and fix the test by hand
+  human-empty: нужен человек
+  human-paths: needs the protected path deploy/app.yaml
+  human-denied: protected path: auto-mode classifier denied the write
+  inter: интерактивная сессия ждёт вас — откройте её
+  ask: вопрос ждёт вас — откройте сессию
+  discuss: обсуждение ждёт вас — откройте сессию
+  waits: сессия ждёт ответа: Should I drop the old table?
+  waitfor: сессия ждёт ответа (permission)
+  answering: сессия ждёт ответа (вопрос) — https://github.com/acme/webshop/pull/21

@@ -1,0 +1,42 @@
+{
+  "sessions": {
+    "p-rework": {
+      "state": "working"
+    },
+    "p-rework2": {
+      "state": "working"
+    },
+    "p-amend-old": {
+      "state": "done"
+    },
+    "w-inter": {
+      "state": "done"
+    },
+    "p-ask": {
+      "state": "done"
+    },
+    "p-discuss": {
+      "state": "blocked"
+    },
+    "w-waits": {
+      "state": "blocked"
+    },
+    "w-waitfor": {
+      "state": "blocked",
+      "waitingFor": "permission"
+    },
+    "p-answer": {
+      "state": "blocked"
+    },
+    "w-quiet": {
+      "state": "blocked"
+    },
+    "p-newblk": {
+      "state": "blocked"
+    },
+    "w-cancel": {
+      "state": "blocked"
+    }
+  },
+  "repo_url": "https://github.com/acme/webshop"
+}

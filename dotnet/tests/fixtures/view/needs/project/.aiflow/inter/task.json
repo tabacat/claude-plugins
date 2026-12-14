@@ -1,0 +1,19 @@
+{
+  "id": "inter",
+  "title": "Title of inter",
+  "text": "do inter",
+  "kind": "task",
+  "state": "in_progress",
+  "created_at": "2026-12-13T10:14:00Z",
+  "history": [],
+  "sessions": {
+    "worker": [
+      {
+        "id": "w-inter",
+        "session_id": "uuid-w-inter"
+      }
+    ]
+  },
+  "usage": {},
+  "interactive": true
+}

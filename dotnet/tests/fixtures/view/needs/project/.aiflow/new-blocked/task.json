@@ -1,0 +1,18 @@
+{
+  "id": "new-blocked",
+  "title": "Title of new-blocked",
+  "text": "do new-blocked",
+  "kind": "task",
+  "state": "new",
+  "created_at": "2026-12-13T10:22:00Z",
+  "history": [],
+  "sessions": {
+    "planner": [
+      {
+        "id": "p-newblk",
+        "session_id": "uuid-p-newblk"
+      }
+    ]
+  },
+  "usage": {}
+}

@@ -1,3 +1,4 @@
 # Fixtures are compared byte for byte: never convert line endings.
 tests/**/Fixtures/** -text
+tests/fixtures/** -text
 *.sh text eol=lf

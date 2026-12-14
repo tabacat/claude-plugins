@@ -1,0 +1,16 @@
+{
+  "id": "plan-check",
+  "title": "Title of plan-check",
+  "text": "do plan-check",
+  "kind": "task",
+  "state": "plan_check",
+  "created_at": "2026-12-13T10:27:00Z",
+  "history": [],
+  "sessions": {},
+  "usage": {},
+  "pr": 22,
+  "plan_check": {
+    "phase": "reviewing",
+    "started_at": "2026-12-14T08:40:00Z"
+  }
+}

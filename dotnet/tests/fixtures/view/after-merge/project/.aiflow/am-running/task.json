@@ -1,0 +1,30 @@
+{
+  "id": "am-running",
+  "title": "Title of am-running",
+  "text": "do am-running",
+  "kind": "task",
+  "state": "merged",
+  "created_at": "2026-12-13T10:01:00Z",
+  "history": [],
+  "sessions": {},
+  "usage": {},
+  "pr": 92,
+  "state_at": "2026-12-14T07:00:00Z",
+  "after_merge": {
+    "at": "2026-12-14T07:01:00Z",
+    "scripts": [
+      {
+        "cmd": "make deploy",
+        "status": "ok",
+        "code": 0,
+        "at": "2026-12-14T07:02:00Z",
+        "started": "2026-12-14T07:01:00Z"
+      },
+      {
+        "cmd": "make notify",
+        "status": "run",
+        "started": "2026-12-14T07:02:00Z"
+      }
+    ]
+  }
+}

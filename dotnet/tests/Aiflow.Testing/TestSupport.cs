@@ -63,4 +63,7 @@ public static class RepoPaths
     public static string Root => RootValue.Value;
 
     public static string Scripts => Path.Combine(Root, "plugins", "aiflow", "scripts");
+
+    /// <summary>The shared test fixtures (<c>dotnet/tests/fixtures</c>), used by the .NET tests and the Python generators.</summary>
+    public static string Fixtures => Path.Combine(Root, "dotnet", "tests", "fixtures");
 }

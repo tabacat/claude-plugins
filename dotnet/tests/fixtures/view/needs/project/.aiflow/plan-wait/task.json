@@ -1,0 +1,13 @@
+{
+  "id": "plan-wait",
+  "title": "Title of plan-wait",
+  "text": "do plan-wait",
+  "kind": "task",
+  "state": "plan_check",
+  "created_at": "2026-12-13T10:28:00Z",
+  "history": [],
+  "sessions": {},
+  "usage": {},
+  "pr": 23,
+  "plan_check": {}
+}

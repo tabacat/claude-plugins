@@ -1,0 +1,13 @@
+{
+  "id": "rv-auto",
+  "title": "Title of rv-auto",
+  "text": "do rv-auto",
+  "kind": "task",
+  "state": "in_review",
+  "created_at": "2026-12-13T10:05:00Z",
+  "history": [],
+  "sessions": {},
+  "usage": {},
+  "pr": 46,
+  "auto_review": true
+}

@@ -1,0 +1,15 @@
+{
+  "id": "held",
+  "title": "Title of held",
+  "text": "do held",
+  "kind": "task",
+  "state": "in_progress",
+  "created_at": "2026-12-13T10:01:00Z",
+  "history": [],
+  "sessions": {},
+  "usage": {},
+  "hold": {
+    "at": "2026-12-14T08:00:00Z",
+    "reason": "waiting for the designer"
+  }
+}

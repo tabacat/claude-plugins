@@ -1,0 +1,19 @@
+{
+  "id": "rv-merging",
+  "title": "Title of rv-merging",
+  "text": "do rv-merging",
+  "kind": "task",
+  "state": "in_review",
+  "created_at": "2026-12-13T10:09:00Z",
+  "history": [],
+  "sessions": {
+    "worker": [
+      {
+        "id": "w-merge",
+        "session_id": "uuid-w-merge"
+      }
+    ]
+  },
+  "usage": {},
+  "pr": 50
+}

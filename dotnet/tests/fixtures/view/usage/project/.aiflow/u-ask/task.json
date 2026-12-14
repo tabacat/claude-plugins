@@ -1,0 +1,22 @@
+{
+  "id": "u-ask",
+  "title": "Title of u-ask",
+  "text": "do u-ask",
+  "kind": "ask",
+  "state": "answered",
+  "created_at": "2026-12-13T08:00:00Z",
+  "history": [],
+  "sessions": {},
+  "usage": {},
+  "state_at": "2026-12-13T09:00:00Z",
+  "answer": {
+    "summary": "yes"
+  },
+  "pr": 104,
+  "pr_lines": {
+    "pr": 104,
+    "additions": 5,
+    "deletions": 0,
+    "merged_at": "2026-12-13T09:00:00+03:00"
+  }
+}

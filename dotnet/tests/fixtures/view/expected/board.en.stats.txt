@@ -1,0 +1,13 @@
+aiflow · project · stats for 30 days
+Tasks: 10 — 3 done, 1 cancelled, 6 active
+Needed you: 1 of 10 (10%), 1 times in all
+    1  session stopped and did not continue
+From queued to done: median 19.0 h, 90% of tasks within 20.0 h
+Time in stage (median over the tasks that were in it):
+     1.0 h  planning (5)
+     1.0 h  discussing the plan (1)
+    20.0 h  waiting for a worker (1)
+     4.0 h  in progress (3)
+     2.6 h  waiting for review (2)
+    14.8 h  in review (1)
+    19.0 h  needs you (1)

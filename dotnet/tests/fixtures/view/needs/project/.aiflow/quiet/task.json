@@ -1,0 +1,22 @@
+{
+  "id": "quiet",
+  "title": "Title of quiet",
+  "text": "do quiet",
+  "kind": "task",
+  "state": "in_progress",
+  "created_at": "2026-12-13T10:21:00Z",
+  "history": [],
+  "sessions": {
+    "worker": [
+      {
+        "id": "w-quiet",
+        "session_id": "uuid-w-quiet"
+      }
+    ]
+  },
+  "usage": {},
+  "waits": {
+    "sid": "someone-else",
+    "text": "old"
+  }
+}

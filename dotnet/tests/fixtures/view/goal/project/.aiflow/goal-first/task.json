@@ -1,0 +1,11 @@
+{
+  "id": "goal-first",
+  "title": "Title of goal-first",
+  "text": "do goal-first",
+  "kind": "goal",
+  "state": "goal_working",
+  "created_at": "2026-12-13T10:05:00Z",
+  "history": [],
+  "sessions": {},
+  "usage": {}
+}

@@ -1,0 +1,25 @@
+{
+  "id": "ask-pr",
+  "title": "Title of ask-pr",
+  "text": "do ask-pr",
+  "kind": "discuss",
+  "state": "in_progress",
+  "created_at": "2026-12-13T10:04:00Z",
+  "history": [
+    {
+      "at": "2026-12-13T12:00:00Z",
+      "from": "new",
+      "to": "discussing",
+      "note": ""
+    },
+    {
+      "at": "2026-12-13T13:00:00Z",
+      "from": "discussing",
+      "to": "in_progress",
+      "note": ""
+    }
+  ],
+  "sessions": {},
+  "usage": {},
+  "pr": 32
+}

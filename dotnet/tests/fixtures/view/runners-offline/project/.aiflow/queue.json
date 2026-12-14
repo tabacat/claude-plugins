@@ -1,0 +1,19 @@
+{
+  "pauses": {
+    "runners_offline": {
+      "at": "2026-12-14T08:00:00Z"
+    },
+    "github_outage": {
+      "at": "2026-12-14T08:00:00Z"
+    }
+  },
+  "review_hold": {
+    "reasons": [
+      "runners_offline",
+      "github_outage"
+    ],
+    "at": "2026-12-14T08:00:00Z",
+    "note": ""
+  },
+  "base_fix": {}
+}

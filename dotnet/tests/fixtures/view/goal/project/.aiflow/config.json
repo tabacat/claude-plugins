@@ -1,0 +1,10 @@
+{
+  "base_branch": "main",
+  "concurrency": 2,
+  "max_rounds": 3,
+  "protected_paths": [
+    "deploy/**"
+  ],
+  "base_fix": "off",
+  "goal_max_rounds": 4
+}

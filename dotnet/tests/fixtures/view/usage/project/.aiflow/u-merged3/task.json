@@ -1,0 +1,20 @@
+{
+  "id": "u-merged3",
+  "title": "Title of u-merged3",
+  "text": "do u-merged3",
+  "kind": "task",
+  "state": "merged",
+  "created_at": "2026-12-13T09:00:00Z",
+  "history": [
+    {
+      "at": "2026-12-14T01:00:00Z",
+      "from": "in_review",
+      "to": "merged",
+      "note": ""
+    }
+  ],
+  "sessions": {},
+  "usage": {},
+  "pr": 106,
+  "state_at": "2026-12-14T01:00:00Z"
+}

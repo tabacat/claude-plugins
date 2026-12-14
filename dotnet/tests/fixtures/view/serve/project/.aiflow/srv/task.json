@@ -1,0 +1,15 @@
+{
+  "id": "srv",
+  "title": "Title of srv",
+  "text": "do srv",
+  "kind": "task",
+  "state": "in_progress",
+  "created_at": "2026-12-13T10:00:00Z",
+  "history": [],
+  "sessions": {},
+  "usage": {},
+  "planner_model": "opus",
+  "planner_effort": "max",
+  "worker_model": "",
+  "worker_effort": "low"
+}

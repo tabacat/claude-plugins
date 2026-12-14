@@ -1,0 +1,9 @@
+aiflow · project · base main · monitor is not running
+task        state      PR   rounds  tokens  cache hit  cycles  cost  created  updated  session
+am-pending  merged     #91  —       0       —          —       —     13.12    07:00    —      
+am-running  merged     #92  —       0       —          —       —     13.12    07:00    —      
+am-done     merged     #93  —       0       —          —       —     13.12    07:00    —      
+am-failed   merged     #94  —       0       —          —       —     13.12    07:00    —      
+am-lost     merged     #95  —       0       —          —       —     13.12    07:00    —      
+am-legacy   merged     #96  —       0       —          —       —     13.12    07:00    —      
+am-open     in review  #97  —       0       —          —       —     13.12    13.12    —      

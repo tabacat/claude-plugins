@@ -1,0 +1,26 @@
+{
+  "id": "self-done",
+  "title": "Title of self-done",
+  "text": "do self-done",
+  "kind": "task",
+  "state": "done",
+  "created_at": "2026-12-13T10:09:00Z",
+  "history": [
+    {
+      "at": "2026-12-13T11:00:00Z",
+      "from": "new",
+      "to": "planning",
+      "note": ""
+    },
+    {
+      "at": "2026-12-13T12:00:00Z",
+      "from": "planning",
+      "to": "done",
+      "note": "done by the planner"
+    }
+  ],
+  "sessions": {},
+  "usage": {},
+  "self_executed": true,
+  "state_at": "2026-12-13T12:00:00Z"
+}

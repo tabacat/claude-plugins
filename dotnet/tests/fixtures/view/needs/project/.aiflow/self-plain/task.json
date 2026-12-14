@@ -1,0 +1,12 @@
+{
+  "id": "self-plain",
+  "title": "Title of self-plain",
+  "text": "do self-plain",
+  "kind": "task",
+  "state": "planning",
+  "created_at": "2026-12-13T10:25:00Z",
+  "history": [],
+  "sessions": {},
+  "usage": {},
+  "route": "self"
+}

@@ -1,0 +1,13 @@
+{
+  "id": "stopped-limit",
+  "title": "Title of stopped-limit",
+  "text": "do stopped-limit",
+  "kind": "task",
+  "state": "ready",
+  "created_at": "2026-12-13T10:00:00Z",
+  "history": [],
+  "sessions": {},
+  "usage": {},
+  "pr": 72,
+  "limit_stopped": true
+}

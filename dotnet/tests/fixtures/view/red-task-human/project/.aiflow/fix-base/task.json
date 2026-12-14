@@ -1,0 +1,12 @@
+{
+  "id": "fix-base",
+  "title": "Title of fix-base",
+  "text": "do fix-base",
+  "kind": "task",
+  "state": "needs_human",
+  "created_at": "2026-12-13T10:00:00Z",
+  "history": [],
+  "sessions": {},
+  "usage": {},
+  "human_reason": "stuck"
+}

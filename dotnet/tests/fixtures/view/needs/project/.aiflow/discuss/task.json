@@ -1,0 +1,18 @@
+{
+  "id": "discuss",
+  "title": "Title of discuss",
+  "text": "do discuss",
+  "kind": "discuss",
+  "state": "discussing",
+  "created_at": "2026-12-13T10:17:00Z",
+  "history": [],
+  "sessions": {
+    "planner": [
+      {
+        "id": "p-discuss",
+        "session_id": "uuid-p-discuss"
+      }
+    ]
+  },
+  "usage": {}
+}

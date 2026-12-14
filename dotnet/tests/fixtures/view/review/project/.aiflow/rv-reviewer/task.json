@@ -1,0 +1,18 @@
+{
+  "id": "rv-reviewer",
+  "title": "Title of rv-reviewer",
+  "text": "do rv-reviewer",
+  "kind": "task",
+  "state": "in_review",
+  "created_at": "2026-12-13T10:11:00Z",
+  "history": [],
+  "sessions": {},
+  "usage": {},
+  "pr": 52,
+  "path_request": [
+    "deploy/run.sh"
+  ],
+  "allowed_protected_paths": [
+    "deploy/ok/**"
+  ]
+}

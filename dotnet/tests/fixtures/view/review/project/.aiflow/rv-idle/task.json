@@ -1,0 +1,19 @@
+{
+  "id": "rv-idle",
+  "title": "Title of rv-idle",
+  "text": "do rv-idle",
+  "kind": "task",
+  "state": "in_review",
+  "created_at": "2026-12-13T10:10:00Z",
+  "history": [],
+  "sessions": {
+    "worker": [
+      {
+        "id": "w-idle",
+        "session_id": "uuid-w-idle"
+      }
+    ]
+  },
+  "usage": {},
+  "pr": 51
+}

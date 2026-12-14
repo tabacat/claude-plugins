@@ -1,0 +1,17 @@
+{
+  "sessions": {
+    "w-fix": {
+      "state": "working"
+    },
+    "w-changes": {
+      "state": "working"
+    },
+    "w-merge": {
+      "state": "working"
+    },
+    "w-idle": {
+      "state": "done"
+    }
+  },
+  "repo_url": "https://github.com/acme/webshop"
+}

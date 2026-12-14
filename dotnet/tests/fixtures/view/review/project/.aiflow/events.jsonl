@@ -1,0 +1,3 @@
+{"at": "2026-12-14T08:00:00Z", "kind": "review", "task": "rv-wait", "text": "first"}
+{"at": "2026-12-14T08:30:00Z", "kind": "merge", "task": null, "text": "second — ok"}
+broken line

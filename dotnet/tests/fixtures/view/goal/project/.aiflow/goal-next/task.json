@@ -1,0 +1,12 @@
+{
+  "id": "goal-next",
+  "title": "Title of goal-next",
+  "text": "do goal-next",
+  "kind": "goal",
+  "state": "goal_working",
+  "created_at": "2026-12-13T10:06:00Z",
+  "history": [],
+  "sessions": {},
+  "usage": {},
+  "goal_round": 3
+}

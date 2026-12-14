@@ -1,0 +1,19 @@
+{
+  "id": "u-old",
+  "title": "Title of u-old",
+  "text": "do u-old",
+  "kind": "task",
+  "state": "merged",
+  "created_at": "2026-10-01T08:00:00Z",
+  "history": [],
+  "sessions": {},
+  "usage": {},
+  "pr": 102,
+  "state_at": "2026-10-02T08:00:00Z",
+  "pr_lines": {
+    "pr": 999,
+    "additions": 1,
+    "deletions": 1,
+    "merged_at": "2026-12-13T08:00:00Z"
+  }
+}

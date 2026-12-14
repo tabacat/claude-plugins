@@ -1,0 +1,18 @@
+aiflow · project · stats for 30 days
+Tasks: 7 — 4 done, 1 cancelled, 2 active
+Needed you: 2 of 7 (28%), 2 times in all
+    1  session report rejected
+    1  tool failure: reviewer, opencode, network
+Review rounds before approval: 1 — 2, 2 — 1 (average 1.3)
+From queued to done: median 15.8 h, 90% of tasks within 2.2 d
+Time in stage (median over the tasks that were in it):
+    25 min  planning (4)
+    30 min  plan review (1)
+     1.5 h  discussing the plan (1)
+     5 min  waiting for a worker (1)
+    15.5 h  in progress (3)
+    10 min  waiting for review (1)
+     3.3 h  in review (1)
+    10.7 h  needs you (2)
+Cost of a done task at API prices: median $0.04, total $0.66
+Model cycles per done task (median): planner — 8, worker — 24, reviewer — 4, subagents — 13

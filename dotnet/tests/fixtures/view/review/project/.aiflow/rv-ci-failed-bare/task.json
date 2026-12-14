@@ -1,0 +1,19 @@
+{
+  "id": "rv-ci-failed-bare",
+  "title": "Title of rv-ci-failed-bare",
+  "text": "do rv-ci-failed-bare",
+  "kind": "task",
+  "state": "in_review",
+  "created_at": "2026-12-13T10:07:00Z",
+  "history": [],
+  "sessions": {
+    "worker": [
+      {
+        "id": "w-fix",
+        "session_id": "uuid-w-fix"
+      }
+    ]
+  },
+  "usage": {},
+  "pr": 48
+}

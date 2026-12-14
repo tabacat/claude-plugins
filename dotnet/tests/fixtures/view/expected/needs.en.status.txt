@@ -1,0 +1,48 @@
+aiflow · project · base main · monitor is not running
+task               state                PR   rounds  tokens  cache hit  cycles  cost  created  updated  session                  
+hold-approve       discussing the plan  #11  —       0       —          —       —     13.12    13.12    —                        
+rework-q           discussing the plan  #12  —       0       —          —       —     13.12    13.12    planner p-rework working 
+rework             discussing the plan  #13  —       0       —          —       —     13.12    13.12    planner p-rework2 working
+amend-old          discussing the plan  #14  —       0       —          —       —     13.12    08:12    planner p-amend-old done 
+amend-new          discussing the plan  #15  —       0       —          —       —     13.12    08:55    —                        
+plan               discussing the plan  #16  —       0       —          —       —     13.12    13.12    —                        
+plan-q             discussing the plan  #17  —       0       —          —       —     13.12    13.12    —                        
+split-head         discussing the plan  #18  —       0       —          —       —     13.12    13.12    —                        
+split-b            discussing the plan  #19  —       0       —          —       —     13.12    13.12    —                        
+human              needs you            #20  —       0       —          —       —     13.12    07:30    —                        
+human-empty        needs you            —    —       0       —          —       —     13.12    06:00    —                        
+human-paths        needs you            —    —       0       —          —       —     13.12    06:00    —                        
+human-denied       needs you            —    —       0       —          —       —     13.12    06:00    —                        
+inter              interactive session  —    —       0       —          —       —     13.12    13.12    worker w-inter done      
+session-kind       interactive session  —    —       0       —          —       —     13.12    13.12    —                        
+ask                question             —    —       0       —          —       —     13.12    13.12    planner p-ask done       
+discuss            discussing the idea  —    —       0       —          —       —     13.12    13.12    planner p-discuss blocked
+waits              in progress          —    —       0       —          —       —     13.12    13.12    worker w-waits blocked   
+waitfor            in progress          —    —       0       —          —       —     13.12    13.12    worker w-waitfor blocked 
+answering          plan review          #21  —       0       —          —       —     13.12    13.12    planner p-answer blocked 
+quiet              in progress          —    —       0       —          —       —     13.12    13.12    worker w-quiet blocked   
+new-blocked        queued               —    —       0       —          —       —     13.12    13.12    planner p-newblk blocked 
+cancelled-blocked  cancelled            —    —       0       —          —       —     13.12    05:00    worker w-cancel blocked  
+self               the planner does it  —    —       0       —          —       —     13.12    13.12    —                        
+self-plain         the planner does it  —    —       0       —          —       —     13.12    13.12    —                        
+deps               queued               —    —       0       —          —       —     13.12    13.12    —                        
+plan-check         plan review          #22  —       0       —          —       —     13.12    13.12    —                        
+plan-wait          plan review          #23  —       0       —          —       —     13.12    13.12    —                        
+
+Waiting for you:
+  amend-old: addition #1, #2 is not in the plan: the planner is not working — open its session — https://github.com/acme/webshop/pull/14
+  plan: discuss and approve the plan — https://github.com/acme/webshop/pull/16
+  plan-q: answer the planner's questions (1): the plan cannot be approved while they are open — https://github.com/acme/webshop/pull/17
+  split-head: discuss and approve the plan of the first part (parts in all: 3; the others: split-b, split-c) — https://github.com/acme/webshop/pull/18
+  split-b: discuss and approve the plan of this part of task split-head — https://github.com/acme/webshop/pull/19
+  human: CI could not be fixed after 3 attempts — https://github.com/acme/webshop/pull/20
+    what to do: Open the PR and fix the test by hand
+  human-empty: needs you
+  human-paths: needs the protected path deploy/app.yaml
+  human-denied: protected path: auto-mode classifier denied the write
+  inter: the interactive session needs you — open it
+  ask: the question is waiting for you — open the session
+  discuss: the discussion is waiting for you — open the session
+  waits: the session is waiting for your answer: Should I drop the old table?
+  waitfor: the session is waiting for your answer (permission)
+  answering: the session is waiting for your answer (question) — https://github.com/acme/webshop/pull/21

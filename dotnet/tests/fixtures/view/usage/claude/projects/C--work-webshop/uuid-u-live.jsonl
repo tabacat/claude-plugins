@@ -1,0 +1,1 @@
+{"type": "assistant", "timestamp": "2026-12-14T07:00:00Z", "message": {"id": "m-live", "model": "claude-sonnet-4-5", "usage": {"input_tokens": 1, "output_tokens": 2, "cache_read_input_tokens": 3, "cache_creation_input_tokens": 4, "cache_creation": {"ephemeral_1h_input_tokens": 0}}}}

@@ -1,0 +1,127 @@
+{
+  "version": "0.0.0-parity",
+  "lang": "ru",
+  "repo": "project",
+  "repo_url": "https://github.com/acme/webshop",
+  "base": "main",
+  "paused": null,
+  "review_hold": {
+    "reasons": [
+      "integration_red"
+    ],
+    "at": "2026-12-14T08:00:00Z",
+    "rerun": false,
+    "ask": false,
+    "can_fix": true,
+    "lifts": "ревью и мерж продолжатся сами, когда сборка базовой ветки позеленеет: задача fix-base закончилась, а ветка всё ещё красная — решите: поставить задачу на починку или продолжить ревью и мерж, если ветку уже чинит другая задача",
+    "url": ""
+  },
+  "review_lock": null,
+  "concurrency": 2,
+  "monitor_pid": 0,
+  "tick_error": null,
+  "usage": {},
+  "cost": 0.0,
+  "unpriced": [],
+  "coordinator": {
+    "usage": {},
+    "cost": 0.0,
+    "chats": [],
+    "tokens": 0
+  },
+  "tasks": [
+    {
+      "id": "fix-base",
+      "title": "Title of fix-base",
+      "state": "merged",
+      "label": "смержено",
+      "kind": "task",
+      "answer": null,
+      "stage": 7,
+      "skipped": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ],
+      "complexity": null,
+      "pr": 62,
+      "pr_state": "merged",
+      "pr_url": "https://github.com/acme/webshop/pull/62",
+      "rounds": null,
+      "max_rounds": 3,
+      "allowed_paths": [],
+      "tokens": 0,
+      "cycles": {},
+      "steps": [],
+      "usage": {},
+      "cost": 0.0,
+      "session": {},
+      "sessions": [],
+      "pending": [],
+      "needs": null,
+      "action": null,
+      "hold": null,
+      "activity": null,
+      "waits_for": [],
+      "serve": [],
+      "ci": null,
+      "ci_checks": null,
+      "step_scripts": [],
+      "scripts_pending": false,
+      "models": {},
+      "reviewer_session": null,
+      "depends_on": [],
+      "state_at": "2026-12-14T07:00:00Z",
+      "split_of": null,
+      "split_into": [],
+      "goal": null,
+      "goal_round": null,
+      "goal_info": null,
+      "created_at": "2026-12-13T10:00:00Z",
+      "updated_at": "2026-12-14T07:00:00Z",
+      "active_at": null,
+      "open_url": "http://127.0.0.1:7777/#open=fix-base&project=<KEY>",
+      "launching": false,
+      "review_lock": false,
+      "amendments": 0,
+      "amend_pending": 0,
+      "wants_paths": [],
+      "questions": [],
+      "asks_paths": false
+    }
+  ],
+  "events": [],
+  "now": "2026-12-14T09:00:00+00:00",
+  "stats": {
+    "days": 30,
+    "tasks": 1,
+    "finished": 1,
+    "cancelled": 0,
+    "active": 0,
+    "human": {
+      "tasks": 0,
+      "times": 0,
+      "codes": []
+    },
+    "rounds": {
+      "by_round": {},
+      "reviewed": 0,
+      "average": null
+    },
+    "hours": {
+      "median": 21.0,
+      "p90": 21.0,
+      "tasks": 1
+    },
+    "stages": [],
+    "cost": {
+      "total": 0,
+      "median": null,
+      "tasks": 0
+    },
+    "cycles": []
+  }
+}

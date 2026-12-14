@@ -1,0 +1,18 @@
+{
+  "pauses": {
+    "integration_red": {
+      "at": "2026-12-14T08:00:00Z"
+    },
+    "manual": {
+      "at": "2026-12-14T08:10:00Z"
+    }
+  },
+  "review_hold": {
+    "reasons": [
+      "integration_red"
+    ],
+    "at": "2026-12-14T08:00:00Z",
+    "note": "https://github.com/acme/webshop/actions/runs/7"
+  },
+  "base_fix": {}
+}

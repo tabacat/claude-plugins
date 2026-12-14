@@ -1,0 +1,23 @@
+{
+  "id": "am-lost",
+  "title": "Title of am-lost",
+  "text": "do am-lost",
+  "kind": "task",
+  "state": "merged",
+  "created_at": "2026-12-13T10:04:00Z",
+  "history": [],
+  "sessions": {},
+  "usage": {},
+  "pr": 95,
+  "state_at": "2026-12-14T07:00:00Z",
+  "after_merge": {
+    "status": "lost",
+    "scripts": [
+      {
+        "cmd": "make old-deploy",
+        "status": "ok"
+      },
+      "bad"
+    ]
+  }
+}

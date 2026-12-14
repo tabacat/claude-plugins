@@ -1,0 +1,29 @@
+{
+  "id": "am-failed",
+  "title": "Title of am-failed",
+  "text": "do am-failed",
+  "kind": "task",
+  "state": "merged",
+  "created_at": "2026-12-13T10:03:00Z",
+  "history": [],
+  "sessions": {},
+  "usage": {},
+  "pr": 94,
+  "state_at": "2026-12-14T07:00:00Z",
+  "after_merge": {
+    "status": "failed",
+    "at": "2026-12-14T07:01:00Z",
+    "scripts": [
+      {
+        "cmd": "make deploy",
+        "status": "fail",
+        "code": 2,
+        "at": "2026-12-14T07:02:00Z"
+      },
+      {
+        "cmd": "make notify",
+        "status": "run"
+      }
+    ]
+  }
+}

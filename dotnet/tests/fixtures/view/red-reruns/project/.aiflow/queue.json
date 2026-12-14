@@ -1,0 +1,19 @@
+{
+  "pauses": {
+    "integration_red": {
+      "at": "2026-12-14T08:00:00Z"
+    }
+  },
+  "review_hold": {
+    "reasons": [
+      "integration_red"
+    ],
+    "at": "2026-12-14T08:00:00Z",
+    "note": "https://github.com/acme/webshop/actions/runs/7"
+  },
+  "base_fix": {
+    "reruns": 1,
+    "failed": "2 jobs",
+    "rerun_at": "2026-12-13T20:00:00Z"
+  }
+}

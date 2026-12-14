@@ -1,0 +1,46 @@
+{
+  "id": "u-merged2",
+  "title": "Title of u-merged2",
+  "text": "do u-merged2",
+  "kind": "task",
+  "state": "merged",
+  "created_at": "2026-12-13T08:00:00Z",
+  "history": [
+    {
+      "at": "2026-12-13T08:00:00Z",
+      "from": "new",
+      "to": "in_progress",
+      "note": ""
+    },
+    {
+      "at": "2026-12-13T23:30:00Z",
+      "from": "in_review",
+      "to": "merged",
+      "note": ""
+    }
+  ],
+  "sessions": {},
+  "usage": {
+    "w": {
+      "role": "worker",
+      "model": "claude-sonnet-5-5",
+      "input": 1000,
+      "output": 2000,
+      "cache_read": 30000,
+      "cache_write": 4000,
+      "models": {
+        "claude-sonnet-5-5": {
+          "input": 1000,
+          "output": 2000,
+          "cache_read": 30000,
+          "cache_write": 4000,
+          "cache_write_1h": 4000,
+          "cycles": 7
+        }
+      },
+      "cycles": 7
+    }
+  },
+  "pr": 105,
+  "state_at": "2026-12-13T23:30:00Z"
+}

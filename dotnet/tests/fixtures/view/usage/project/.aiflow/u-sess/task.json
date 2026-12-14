@@ -1,0 +1,12 @@
+{
+  "id": "u-sess",
+  "title": "Title of u-sess",
+  "text": "do u-sess",
+  "kind": "session",
+  "state": "done",
+  "created_at": "2026-12-13T08:00:00Z",
+  "history": [],
+  "sessions": {},
+  "usage": {},
+  "state_at": "2026-12-13T09:00:00Z"
+}

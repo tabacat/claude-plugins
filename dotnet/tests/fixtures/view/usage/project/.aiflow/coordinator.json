@@ -1,0 +1,25 @@
+{
+  "sessions": {
+    "uuid-coord": {
+      "sid": "c1",
+      "started_at": "2026-12-13T12:00:00Z",
+      "at": "2026-12-13T13:00:00Z",
+      "usage": {
+        "models": {
+          "claude-opus-5": {
+            "input": 50,
+            "output": 500,
+            "cache_read": 4000,
+            "cache_write": 900,
+            "cache_write_1h": 900,
+            "cycles": 6
+          }
+        }
+      }
+    },
+    "uuid-coord-empty": {
+      "sid": "c2",
+      "started_at": "2026-12-14T08:00:00Z"
+    }
+  }
+}

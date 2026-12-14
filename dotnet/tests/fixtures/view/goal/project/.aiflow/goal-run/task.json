@@ -1,0 +1,169 @@
+{
+  "id": "goal-run",
+  "title": "Title of goal-run",
+  "text": "do goal-run",
+  "kind": "goal",
+  "state": "goal_waiting",
+  "created_at": "2026-12-13T10:00:00Z",
+  "history": [],
+  "sessions": {},
+  "usage": {},
+  "goal_round": 2,
+  "goal_extra_rounds": 1,
+  "goal_log": [
+    {
+      "round": 1,
+      "summary": "round 1 done",
+      "tasks": [
+        "g-1"
+      ]
+    },
+    {
+      "round": 2,
+      "summary": "round 2 done",
+      "tasks": [
+        "g-2"
+      ]
+    },
+    {
+      "round": 3,
+      "summary": "round 3 done",
+      "tasks": [
+        "g-3"
+      ]
+    },
+    {
+      "round": 4,
+      "summary": "round 4 done",
+      "tasks": [
+        "g-4"
+      ]
+    },
+    {
+      "round": 5,
+      "summary": "round 5 done",
+      "tasks": [
+        "g-5"
+      ]
+    },
+    {
+      "round": 6,
+      "summary": "round 6 done",
+      "tasks": [
+        "g-6"
+      ]
+    },
+    {
+      "round": 7,
+      "summary": "round 7 done",
+      "tasks": [
+        "g-7"
+      ]
+    },
+    {
+      "round": 8,
+      "summary": "round 8 done",
+      "tasks": [
+        "g-8"
+      ]
+    },
+    {
+      "round": 9,
+      "summary": "round 9 done",
+      "tasks": [
+        "g-9"
+      ]
+    },
+    {
+      "round": 10,
+      "summary": "round 10 done",
+      "tasks": [
+        "g-10"
+      ]
+    },
+    {
+      "round": 11,
+      "summary": "round 11 done",
+      "tasks": [
+        "g-11"
+      ]
+    },
+    {
+      "round": 12,
+      "summary": "round 12 done",
+      "tasks": [
+        "g-12"
+      ]
+    },
+    {
+      "round": 13,
+      "summary": "round 13 done",
+      "tasks": [
+        "g-13"
+      ]
+    },
+    {
+      "round": 14,
+      "summary": "round 14 done",
+      "tasks": [
+        "g-14"
+      ]
+    },
+    {
+      "round": 15,
+      "summary": "round 15 done",
+      "tasks": [
+        "g-15"
+      ]
+    },
+    {
+      "round": 16,
+      "summary": "round 16 done",
+      "tasks": [
+        "g-16"
+      ]
+    },
+    {
+      "round": 17,
+      "summary": "round 17 done",
+      "tasks": [
+        "g-17"
+      ]
+    },
+    {
+      "round": 18,
+      "summary": "round 18 done",
+      "tasks": [
+        "g-18"
+      ]
+    },
+    {
+      "round": 19,
+      "summary": "round 19 done",
+      "tasks": [
+        "g-19"
+      ]
+    },
+    {
+      "round": 20,
+      "summary": "round 20 done",
+      "tasks": [
+        "g-20"
+      ]
+    },
+    {
+      "round": 21,
+      "summary": "round 21 done",
+      "tasks": [
+        "g-21"
+      ]
+    },
+    {
+      "round": 22,
+      "summary": "round 22 done",
+      "tasks": [
+        "g-22"
+      ]
+    }
+  ]
+}

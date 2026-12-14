@@ -1,0 +1,14 @@
+aiflow · project · base main · monitor is not running
+task        state                        PR   rounds  tokens  cache hit  cycles  cost  created  updated  session
+goal-run    goal: a round of tasks runs  —    —       0       —          —       —     13.12    13.12    —      
+g-a         in progress                  —    —       0       —          —       —     13.12    13.12    —      
+g-b         merged                       #81  —       0       —          —       —     13.12    07:00    —      
+g-c         done                         —    —       0       —          —       —     13.12    13.12    —      
+goal-idle   goal: a round of tasks runs  —    —       0       —          —       —     13.12    13.12    —      
+goal-first  goal: deciding what is next  —    —       0       —          —       —     13.12    13.12    —      
+goal-next   goal: deciding what is next  —    —       0       —          —       —     13.12    13.12    —      
+goal-human  needs you                    —    —       0       —          —       —     13.12    07:00    —      
+goal-done   done                         —    —       0       —          —       —     13.12    07:00    —      
+
+Waiting for you:
+  goal-human: the goal used all its rounds

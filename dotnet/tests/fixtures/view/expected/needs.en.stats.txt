@@ -1,0 +1,10 @@
+aiflow · project · stats for 30 days
+Tasks: 25 — 0 done, 1 cancelled, 24 active
+Needed you: 4 of 25 (16%), 4 times in all
+    1  CI could not be fixed
+    1  Claude Code denied an action
+    1  other
+    1  protected paths
+Time in stage (median over the tasks that were in it):
+    30 min  waiting for review (1)
+     3.0 h  needs you (4)

@@ -1,5 +1,8 @@
 .aiflow/
 .claude/worktrees/
+# the view parity fixtures are projects with queue state: keep their .aiflow/ (a pattern for the folder and its files)
+!tests/fixtures/view/*/project/.aiflow/
+!tests/fixtures/view/*/project/.aiflow/**
 
 # .NET
 bin/

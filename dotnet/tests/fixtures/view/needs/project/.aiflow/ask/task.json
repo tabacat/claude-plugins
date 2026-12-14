@@ -1,0 +1,18 @@
+{
+  "id": "ask",
+  "title": "Title of ask",
+  "text": "do ask",
+  "kind": "ask",
+  "state": "discussing",
+  "created_at": "2026-12-13T10:16:00Z",
+  "history": [],
+  "sessions": {
+    "planner": [
+      {
+        "id": "p-ask",
+        "session_id": "uuid-p-ask"
+      }
+    ]
+  },
+  "usage": {}
+}

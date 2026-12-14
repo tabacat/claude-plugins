@@ -1,0 +1,5 @@
+{"id": "rv-wait", "cmd": "retry"}
+{"id": "rv-wait", "cmd": "cancel"}
+{"id": "rv-queued"}
+{"cmd": "no id"}
+"not an object"

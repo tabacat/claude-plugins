@@ -1,0 +1,18 @@
+{
+  "id": "human-empty",
+  "title": "Title of human-empty",
+  "text": "do human-empty",
+  "kind": "task",
+  "state": "needs_human",
+  "created_at": "2026-12-13T10:11:00Z",
+  "history": [
+    {
+      "at": "2026-12-14T06:00:00Z",
+      "from": "planning",
+      "to": "needs_human",
+      "note": ""
+    }
+  ],
+  "sessions": {},
+  "usage": {}
+}

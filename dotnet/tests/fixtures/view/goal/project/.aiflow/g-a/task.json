@@ -1,0 +1,13 @@
+{
+  "id": "g-a",
+  "title": "Title of g-a",
+  "text": "do g-a",
+  "kind": "task",
+  "state": "in_progress",
+  "created_at": "2026-12-13T10:01:00Z",
+  "history": [],
+  "sessions": {},
+  "usage": {},
+  "goal": "goal-run",
+  "goal_round": 2
+}

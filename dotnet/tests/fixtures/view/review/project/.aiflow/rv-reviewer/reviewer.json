@@ -1,0 +1,35 @@
+{
+  "runs": [
+    {
+      "session": "ses_one",
+      "at": "2026-12-14T07:00:00Z",
+      "model": "opencode/big-model",
+      "kind": "plan",
+      "input": 1000,
+      "output": 200,
+      "cache_read": 5000,
+      "cache_write": 0,
+      "cost": 0.0123
+    },
+    {
+      "session": "ses_one",
+      "at": "2026-12-14T07:30:00Z",
+      "model": "opencode/big-model",
+      "kind": "plan",
+      "input": 500,
+      "output": 100,
+      "cost": 0.004
+    },
+    {
+      "session": "ses_two",
+      "at": "2026-12-14T08:00:00Z",
+      "model": "small-model",
+      "input": 300,
+      "output": 50
+    },
+    {
+      "at": "2026-12-14T08:10:00Z",
+      "model": "no-session"
+    }
+  ]
+}

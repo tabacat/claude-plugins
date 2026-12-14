@@ -1,0 +1,18 @@
+{
+  "id": "u-plan-live",
+  "title": "Title of u-plan-live",
+  "text": "do u-plan-live",
+  "kind": "task",
+  "state": "planning",
+  "created_at": "2026-12-14T07:00:00Z",
+  "history": [],
+  "sessions": {
+    "planner": [
+      {
+        "id": "p-live",
+        "session_id": "uuid-missing"
+      }
+    ]
+  },
+  "usage": {}
+}
