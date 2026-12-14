@@ -3,18 +3,9 @@ using static Aiflow.Queue.Prompts.Prompts;
 
 namespace Aiflow.Queue.Tests.Prompts;
 
-/// <summary>Dependencies of tasks: <c>split_dep</c>, <c>dep_from</c>, <c>task_ref</c> and <c>set_after</c>.</summary>
+/// <summary>Dependencies of tasks: <c>dep_from</c>, <c>task_ref</c> and <c>set_after</c> (<c>split_dep</c>: <c>Aiflow.Core.Tests</c>).</summary>
 public sealed class DepsTests : PromptTests
 {
-    [Theory]
-    [InlineData("a", null, "a")]
-    [InlineData("p/a", "p", "a")]
-    [InlineData("/a", null, "a")]
-    [InlineData("p/", "p", "")]
-    [InlineData("a/b/c", "a/b", "c")]
-    public void SplitDepTakesTheProjectBeforeTheLastSlash(string dep, string? project, string id) =>
-        Assert.Equal((project, id), SplitDep(dep));
-
     [Fact]
     public void DepFromWritesTheDependencyAsTheOtherProjectDoes()
     {

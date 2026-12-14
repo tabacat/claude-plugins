@@ -1,7 +1,18 @@
 using System.Text.Json.Nodes;
 using Aiflow.Queue.Dispatch;
+using Aiflow.View;
 
 namespace Aiflow.Queue.Tests.Dispatch;
+
+/// <summary>No running service: the panel state of a test reads nothing of this machine.</summary>
+public sealed class NoPanel : IPanelLinks
+{
+    public static readonly NoPanel Instance = new();
+
+    public string PanelUrl() => string.Empty;
+
+    public bool ProtocolRegistered() => false;
+}
 
 /// <summary>
 /// <c>ProjectCase</c> of <c>tests/helpers.py</c> for the Dispatcher: a temporary project, <see cref="FakeClaude"/> and
@@ -139,6 +150,26 @@ public abstract class ProjectCase : PromptTests
             Claude.Sessions[Sid(tid, role)]["updatedAt"] = Ago(minutes);
         }
     }
+
+    /// <summary><c>self.claude.agents()</c> as the live sessions <c>build_state</c> takes.</summary>
+    protected JsonObject Live()
+    {
+        var sessions = new JsonObject();
+        foreach (var (sid, s) in Claude.Agents())
+        {
+            sessions[sid] = s.DeepClone();
+        }
+
+        return sessions;
+    }
+
+    /// <summary>The row of a task in <c>build_state</c>, with the given live sessions (default: none).</summary>
+    protected JsonObject Row(string tid = "a", JsonObject? sessions = null) =>
+        (JsonObject)((JsonArray)ViewState.BuildState(Store, sessions, links: NoPanel.Instance, version: "test")["tasks"]!)
+            .First(r => (string?)r!["id"] == tid)!;
+
+    /// <summary>The row of a task with the live sessions of the fake claude.</summary>
+    protected JsonObject LiveRow(string tid = "a") => Row(tid, Live());
 
     protected static List<string> Kinds(IEnumerable<JsonObject> events) => [.. events.Select(e => Py.Str(e["kind"]))];
 

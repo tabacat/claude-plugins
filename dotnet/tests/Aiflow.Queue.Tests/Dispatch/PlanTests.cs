@@ -19,6 +19,29 @@ public sealed class PlanCheckTests : ProjectCase
         Tick();
         Assert.Equal(["a"], PlanChecks.Select(c => c.Task));
         Assert.Equal(7, PlanChecks[0].Pr);
+        var row = Row();
+        Assert.Equal(("ревью плана", "ревьюер проверяет план, одобрение — после ревью", (string?)null),
+            (Py.Str(row["label"]), Py.Str(row["activity"]), (string?)row["needs"]));
+        var phase = Path.Combine(Store.Runs, "a", "phase.json");
+        PyJson.Write(phase, new JsonObject
+        {
+            ["phase"] = "plan_reviewer",
+            ["since"] = Time.Iso(),
+            ["steps"] = 12,
+            ["tokens"] = 150000,
+            ["doing"] = "ищет parse_x",
+        });
+        Assert.Matches("^ревьюер проверяет план: ищет parse_x, шаг 12, .* токенов; одобрение — после ревью$",
+            Py.Str(Row()["activity"]));
+        File.Delete(phase);
+        // the planner ended its turn and idles: this is not a question to the user
+        var sid = Sid("a", "planner");
+        Assert.Null(Row(sessions: new JsonObject { [sid] = new JsonObject { ["state"] = "blocked" } })["needs"]);
+        row = Row(sessions: new JsonObject
+        {
+            [sid] = new JsonObject { ["state"] = "blocked", ["waitingFor"] = "разрешение на команду" },
+        });
+        Assert.Contains("ждёт ответа", Py.Str(row["needs"]));
     }
 
     [Fact]
@@ -57,6 +80,7 @@ public sealed class PlanCheckTests : ProjectCase
         // there is no second review: the planner must not promise one
         Assert.Contains("does not look at the plan again", prompt);
         Assert.Contains("waits for the user's approval", prompt);
+        Assert.Equal("планировщик отвечает на замечания ревьюера (2)", Py.Str(Row()["activity"]));
         Report("a", "planner", "plan_ready", 7, summary: "исправил файл");
         Claude.FinishTurn(Sid("a", "planner"));
         events = Tick();
@@ -238,6 +262,11 @@ public sealed class PlanQuestionsTests : ProjectCase
         var text = Py.Str(Tick().First(e => Py.Str(e["kind"]) == "plan_ready")["text"]);
         Assert.Contains("вопросов к вам: 2", text);
         Assert.Contains("одобрить нельзя", text);
+        var row = LiveRow();
+        Assert.Equal(2, ((JsonArray)row["questions"]!).Count);
+        Assert.Contains("ответить на вопросы планировщика (2)", Py.Str(row["needs"]));
+        // and in the row of the task on the board: without it a task on "Discussion" looks stuck
+        Assert.StartsWith("ждёт вас: ответить на вопросы планировщика (2)", Py.Str(row["activity"]));
     }
 
     [Fact]
@@ -370,10 +399,16 @@ public sealed class AmendmentNotInThePlanYetTests : ProjectCase
         Assert.DoesNotContain("plan_ready", Kinds(events)); // no notification with "approve the plan"
         Assert.Contains("ещё нет дополнения №1", Py.Str(events.First(e => Py.Str(e["kind"]) == "plan_wait")["text"]));
         Assert.DoesNotContain("plan_wait", Settings.NotifyKinds);
+        var row = LiveRow();
+        Assert.Null(row["needs"]); // the task is not in "Waiting for you": nothing to approve yet
+        Assert.Contains("вносит в план дополнение №1", Py.Str(row["activity"]));
 
         events = DeliverAndReportAgain();
         Assert.Contains("ваше дополнение в нём", Py.Str(events.First(e => Py.Str(e["kind"]) == "plan_ready")["text"]));
         Assert.False(Task("a").ContainsKey("plan_owed"));
+        row = LiveRow();
+        Assert.Equal("обсудить и одобрить план", Py.Str(row["needs"]));
+        Assert.Equal("ждёт вас: обсудить и одобрить план", Py.Str(row["activity"]));
     }
 
     [Fact]
@@ -430,6 +465,7 @@ public sealed class AmendmentNotInThePlanYetTests : ProjectCase
         Store.SaveTask(t);
         Tick();
         Assert.Empty(Amendments.Unplanned(Task("a")));
+        Assert.Equal("обсудить и одобрить план", Py.Str(LiveRow()["needs"]));
     }
 
     private void Amend(string? delivered = null) => Patch("a", new JsonObject

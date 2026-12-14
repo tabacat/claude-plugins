@@ -91,12 +91,21 @@ public sealed class PlanningTests : ProjectCase
     [Fact]
     public void PlannerDoingTheTaskItselfStaysInPlanning()
     {
+        // the in_review end (the label is no longer "планировщик делает сам") → dotnet-dispatch-flow
         Add("a");
         Tick();
+        var row = Row();
+        Assert.Equal(("планирование", (long)TaskStates.Stages.ToList().IndexOf("planning")),
+            (Py.Str(row["label"]), Py.Int(row["stage"]) ?? -1));
         Report("a", "planner", "self_execute", summary: "переношу кнопку влево");
         var events = Tick();
         Assert.Equal("planning", State("a")); // the result comes with the ready_for_review report
         Assert.Contains("self_start", Kinds(events));
+        row = Row();
+        Assert.Equal("планировщик делает сам", Py.Str(row["label"]));
+        Assert.Equal(TaskStates.Stages.ToList().IndexOf("in_progress"), Py.Int(row["stage"]));
+        Assert.Equal("планировщик делает сам, PR появится по готовности. Что делает: переношу кнопку влево",
+            Py.Str(row["activity"]));
     }
 
     [Fact]
@@ -472,6 +481,7 @@ public sealed class EarlyPrTests : ProjectCase
         Report("a", "planner", "self_execute", 7, summary: "делаю");
         Tick();
         Assert.Equal(("planning", 7L), (State("a"), Py.Int(Task("a")["pr"])));
+        Assert.Equal(7, Py.Int(Row()["pr"]));
     }
 
     [Fact]
