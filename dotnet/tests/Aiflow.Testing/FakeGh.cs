@@ -1,0 +1,163 @@
+using System.Text.Json.Nodes;
+using Aiflow.Core;
+using Aiflow.Tools;
+
+namespace Aiflow.Testing;
+
+/// <summary><c>FakeGH</c> of <c>tests/helpers.py</c>: PRs in memory in the form <c>gh pr view --json</c> gives them.</summary>
+public sealed class FakeGh : IGh
+{
+    /// <summary><c>PLAN</c> of <c>tests/helpers.py</c>: the default PR body.</summary>
+    public const string Plan = "<!-- ai-plan v1 -->\n## Цель и границы\nплан";
+
+    public Dictionary<int, JsonObject> Prs { get; } = [];
+
+    /// <summary>The files of each PR; null: unknown.</summary>
+    public Dictionary<int, HashSet<string>?> Files { get; } = [];
+
+    public JsonObject? PushRun { get; set; }
+
+    /// <summary>push_runs: the last run of each workflow that runs on push.</summary>
+    public List<JsonObject> Runs { get; set; } = [];
+
+    /// <summary>gh run list did not answer.</summary>
+    public bool RunsDown { get; set; }
+
+    public string? Infra { get; set; }
+
+    public (int Online, List<string> Offline)? RunnerState { get; set; }
+
+    /// <summary>The outage of GitHub by githubstatus.com; null: the status cannot be read.</summary>
+    public List<string>? OutageState { get; set; } = [];
+
+    public List<IReadOnlyList<string>> Calls { get; } = [];
+
+    /// <summary>The requests of lines_batch.</summary>
+    public List<List<int>> Batches { get; } = [];
+
+    /// <summary>GitHub does not answer.</summary>
+    public bool Down { get; set; }
+
+    /// <summary>The exit code of the gh calls through <see cref="Call"/>.</summary>
+    public int CallRc { get; set; }
+
+    /// <summary>How many commits PR branches are behind the base; null: unknown.</summary>
+    public int? BehindBy { get; set; }
+
+    /// <summary>Runs whose failed jobs were rerun.</summary>
+    public List<long> Reruns { get; } = [];
+
+    public bool RerunOk { get; set; } = true;
+
+    public string FailLog { get; set; } = "FAIL Tests.Login_is_limited";
+
+    /// <summary><c>add_pr</c>.</summary>
+    public JsonObject AddPr(int n, string tid, string body = Plan, bool draft = false, string state = "OPEN",
+        string? branch = null, IEnumerable<string>? files = null)
+    {
+        Prs[n] = new JsonObject
+        {
+            ["state"] = state,
+            ["isDraft"] = draft,
+            ["headRefName"] = branch ?? $"ai/{tid}",
+            ["headRefOid"] = $"sha{n}",
+            ["body"] = body,
+            ["labels"] = new JsonArray(),
+            ["comments"] = new JsonArray(),
+            ["statusCheckRollup"] = new JsonArray(),
+        };
+        Files[n] = [.. files ?? []];
+        return Prs[n];
+    }
+
+    public void Prefetch(IEnumerable<int> numbers)
+    {
+    }
+
+    public void Forget(int number)
+    {
+    }
+
+    public Dictionary<int, JsonObject?> LinesBatch(IEnumerable<int> numbers)
+    {
+        var nums = numbers.Distinct().Order().ToList();
+        Batches.Add(nums);
+        return Down ? [] : nums.ToDictionary(n => n, n => Prs.GetValueOrDefault(n));
+    }
+
+    public JsonObject? Seen(int number) => Down ? null : Prs.GetValueOrDefault(number);
+
+    public JsonObject Pr(int number, string fields) =>
+        !Down && Prs.TryGetValue(number, out var pr) ? pr : throw new AiflowError($"gh pr view {number}: нет ответа");
+
+    public HashSet<string>? PrFiles(int number) => Files.GetValueOrDefault(number);
+
+    public int? Behind(string @base, string head) => BehindBy;
+
+    public void AddLabel(int number, string label) => ((JsonArray)Prs[number]["labels"]!).Add(new JsonObject { ["name"] = label });
+
+    public void RemoveLabel(int number, string label)
+    {
+        var pr = Prs[number];
+        pr["labels"] = new JsonArray([.. ((JsonArray)pr["labels"]!)
+            .Where(x => Py.AsString(x?["name"]) != label)
+            .Select(x => x?.DeepClone())]);
+    }
+
+    public ProcessResult Call(IReadOnlyList<string> args, int timeout = 60)
+    {
+        Calls.Add([.. args]);
+        return new ProcessResult(["gh", .. args], CallRc, string.Empty, CallRc != 0 ? "gh failed" : string.Empty);
+    }
+
+    public JsonNode? Json(params string[] args)
+    {
+        var p = Call(args);
+        if (p.ExitCode != 0)
+        {
+            throw new AiflowError("gh " + string.Join(' ', args.Take(3)) + ": " + p.Stderr);
+        }
+
+        return null;
+    }
+
+    public ProcessResult CreateLabel(string name) => Call(["label", "create", name]);
+
+    public List<JsonObject>? PushRuns(string branch)
+    {
+        Calls.Add(["run", "list", branch]);
+        return RunsDown ? null : Runs;
+    }
+
+    public JsonObject? LastPushRun(string branch, IReadOnlyList<JsonObject>? runs = null) => PushRun;
+
+    public bool RerunFailed(long runId)
+    {
+        if (RerunOk)
+        {
+            Reruns.Add(runId);
+        }
+
+        return RerunOk;
+    }
+
+    public string FailedLog(long runId, int budget = 3000) => FailLog;
+
+    public List<string>? Outage()
+    {
+        Calls.Add(["outage"]);
+        return OutageState;
+    }
+
+    /// <summary>null: no self-hosted runners; (online, [offline]).</summary>
+    public (int Online, List<string> Offline)? Runners() => RunnerState;
+
+    /// <summary>null: the code failed; a text: the runner or the network.</summary>
+    public string? InfraFailure(long runId) => Infra;
+
+    public string RepoUrl() => "https://example.test/o/r";
+
+    /// <summary><c>labels</c>: the label names of a PR.</summary>
+    public HashSet<string> Labels(int number) =>
+        [.. ((JsonArray)Prs[number]["labels"]!).Select(x => Py.Str(x?["name"]))];
+}

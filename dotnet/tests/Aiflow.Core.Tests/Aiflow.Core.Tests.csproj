@@ -13,8 +13,10 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\src\Aiflow.Core\Aiflow.Core.csproj" />
+    <ProjectReference Include="..\Aiflow.Testing\Aiflow.Testing.csproj" />
   </ItemGroup>
   <ItemGroup>
     <Using Include="Xunit" />
+    <Using Include="Aiflow.Testing" />
   </ItemGroup>
 </Project>

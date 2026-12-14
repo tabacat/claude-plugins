@@ -13,12 +13,15 @@ user state/action API (S4); the server panel (S5); the end-to-end test with a re
 ## Code
 
 Solution `Aiflow.slnx`. A lower project never references a higher one; `Aiflow.Web` references only `Aiflow.Core`
-and `Aiflow.View`. Each project has its test project `tests/<project>.Tests`.
+and `Aiflow.View`. Each project has its test project `tests/<project>.Tests`. The class library `tests/Aiflow.Testing`
+holds what the test projects share: `FakeClaude`, `FakeGh`, `RecordingRunner`, `TempProject`, `FixedClock`,
+`RepoPaths`, `TestPython`, and the guard that makes a test fail when it would start a real `claude`, `gh`,
+`opencode` or `opencode-cli`.
 
 | Project | Contents | Python modules |
 | --- | --- | --- |
-| `src/Aiflow.Core` | `Lang` (interface language, `L(ru, en)`), `LDict`, `AiflowPaths` (aiflow home, plugin paths), `BuildInfo` (`BUILD`); `Time`, `PyJson` (JSON byte for byte as Python writes it), `ProcessInfo`, `ProcessRunner`, `Globs`, `AiflowError`; `TaskStates`, `Settings`, `Models`, `TaskKeys`, `TaskIntake`; `Store`, `FileLock`, `Reports`; `Events` (event routing and the seen file), `ServeFile` (`serve.json` of a task), `PyPath` (Python `Path.resolve` and `is_relative_to`), `Ci` (CI summaries), `Amendments`, `PlanApproval` with `IPlanGh`, `ProtectedPaths`, `HumanCodes`, `Comments` (markers, bot logins, the limit regex), `AfterMerge`, `VersionInfo` (plugin version and marketplace source); `BuildInfo.Version`, `ProcessRunner.Need`/`RepoRoot`, `Models.UnknownModelNote`, `Py.CloseMatches` | `aiflow_core.py`, `aiflow_task.py`, `aiflow_store.py`, `aiflow_events.py` |
-| `src/Aiflow.Tools` | empty; later Claude, GH, opencode, token usage and price | `aiflow_tools.py`, `aiflow_usage.py` |
+| `src/Aiflow.Core` | `Lang` (interface language, `L(ru, en)`), `LDict`, `AiflowPaths` (aiflow home, plugin paths), `BuildInfo` (`BUILD`); `Time`, `PyJson` (JSON byte for byte as Python writes it), `ProcessInfo`, `ProcessRunner`, `Globs`, `AiflowError`; `TaskStates`, `Settings`, `Models`, `TaskKeys`, `TaskIntake`; `Store`, `FileLock`, `Reports`; `Events` (event routing and the seen file), `ServeFile` (`serve.json` of a task), `PyPath` (Python `Path.resolve` and `is_relative_to`), `Ci` (CI summaries), `Amendments`, `PlanApproval` with `IPlanGh`, `ProtectedPaths`, `HumanCodes`, `Comments` (markers, bot logins, the limit regex), `AfterMerge`, `VersionInfo` (plugin version and marketplace source); `BuildInfo.Version`, `ProcessRunner.Need`/`RepoRoot`, `Models.UnknownModelNote`, `Py.CloseMatches`; `RunProcess` (the injectable process run), `GhAccount` (the `gh` account of a project and its token), `GhRetry` (retries of `gh` after network failures), `Opencode` (which opencode, its major version, its own server), `Labels` (queue labels) | `aiflow_core.py`, `aiflow_task.py`, `aiflow_store.py`, `aiflow_events.py` |
+| `src/Aiflow.Tools` | `IClaude`/`Claude` (Claude Code background sessions), `ClaudeEnv`, `AttachProbe`, `PluginUpdate`; `IGh`/`GH` (`gh` calls, PR GraphQL batches, CI runs, labels), `PrGraphql`, `FailedTests` (the failed tests of a CI log); later token usage and price | `aiflow_tools.py`, `aiflow_usage.py` |
 | `src/Aiflow.Queue` | empty; later session prompts, the Dispatcher, the review round | `aiflow_prompts.py`, `aiflow_dispatcher.py`, `review.py` |
 | `src/Aiflow.View` | empty; later the panel state and `aiflow status` | `aiflow_view.py` |
 | `src/Aiflow.Web` | the hub: panel, `/api/*`, `/node/v1/*`, sign-in, audit, database; entry `HubHost.Run(args)` | `aiflow_ui.py` (HTTP part), the action registry of `aiflow_actions.py` |

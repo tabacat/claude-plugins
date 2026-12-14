@@ -1,4 +1,3 @@
-using System.Collections;
 using System.Diagnostics;
 using System.Text;
 using System.Text.Json.Nodes;
@@ -12,8 +11,6 @@ namespace Aiflow.Core.Tests.Compat;
 /// </summary>
 public sealed class EngineCompatTests : IDisposable
 {
-    private static readonly Lazy<string[]?> PythonCommand = new(FindPython);
-
     private readonly string _tmp = Path.Combine(Path.GetTempPath(), "aiflow-compat-" + Guid.NewGuid().ToString("N"));
 
     public EngineCompatTests() => Directory.CreateDirectory(_tmp);
@@ -300,41 +297,12 @@ public sealed class EngineCompatTests : IDisposable
         return PyJson.Line(copy);
     }
 
-    private static string[]? FindPython()
-    {
-        var candidates = new List<string[]>();
-        if (Environment.GetEnvironmentVariable("AIFLOW_PYTHON") is { Length: > 0 } own)
-        {
-            candidates.Add([own]);
-        }
-
-        candidates.AddRange([["python3"], ["python"], ["py", "-3"]]);
-        foreach (var candidate in candidates)
-        {
-            try
-            {
-                var r = ProcessRunner.RunTree([.. candidate, "-c", "import sys; print(sys.version_info >= (3, 10))"],
-                    timeoutSeconds: 30);
-                if (r.ExitCode == 0 && r.Stdout.Trim() == "True")
-                {
-                    return candidate;
-                }
-            }
-            catch (Exception e) when (e is FileNotFoundException or RunTimeoutException)
-            {
-                // the next candidate
-            }
-        }
-
-        return null;
-    }
-
     private static string[] RequirePython()
     {
-        var python = PythonCommand.Value;
-        if (python is null && Environment.GetEnvironmentVariable("AIFLOW_REQUIRE_PYTHON") == "1")
+        var python = TestPython.Command;
+        if (python is null && TestPython.Required)
         {
-            Assert.Fail("AIFLOW_REQUIRE_PYTHON=1, but no Python 3.10+ was found (AIFLOW_PYTHON, python3, python, py -3)");
+            Assert.Fail(TestPython.MissingInCi);
         }
 
         Skip.If(python is null, "no Python 3.10+: the compatibility tests need the Python engine");
@@ -343,22 +311,7 @@ public sealed class EngineCompatTests : IDisposable
 
     private static string Driver => Path.Combine(AppContext.BaseDirectory, "Compat", "engine_driver.py");
 
-    private Dictionary<string, string> Env()
-    {
-        var env = new Dictionary<string, string>();
-        foreach (DictionaryEntry e in Environment.GetEnvironmentVariables())
-        {
-            env[(string)e.Key] = (string?)e.Value ?? string.Empty;
-        }
-
-        env["AIFLOW_SCRIPTS"] = RepoPaths.Scripts;
-        env["AIFLOW_HOME"] = Path.Combine(_tmp, "home");
-        env["AIFLOW_LANG"] = "ru";
-        env["PYTHONUTF8"] = "1";
-        env["PYTHONIOENCODING"] = "utf-8";
-        env["PYTHONDONTWRITEBYTECODE"] = "1";
-        return env;
-    }
+    private Dictionary<string, string> Env() => TestPython.DriverEnvironment(Path.Combine(_tmp, "home"));
 
     private JsonNode? Py(params string[] args)
     {
