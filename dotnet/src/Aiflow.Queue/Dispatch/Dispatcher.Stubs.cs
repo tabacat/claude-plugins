@@ -8,13 +8,6 @@ namespace Aiflow.Queue.Dispatch;
 /// </summary>
 public partial class Dispatcher
 {
-    // -- dotnet-dispatch-serve: the dev servers of interactive sessions
-
-    /// <summary><c>check_serves</c> (→ dotnet-dispatch-serve): restarts the dev servers of the task that died.</summary>
-    internal void CheckServes(JsonObject t)
-    {
-    }
-
     // -- dotnet-dispatch-plan: plan check and amendments
 
     /// <summary><c>handle_amendments</c> (→ dotnet-dispatch-plan): the session was woken with an amendment; here never.</summary>
