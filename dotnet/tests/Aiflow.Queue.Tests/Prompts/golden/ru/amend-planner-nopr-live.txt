@@ -1,0 +1,6 @@
+The user amended task amended-nopr:
+
+Amendment 1 (user, 2026-12-13 08:00):
+Добавь тест.
+
+Include this in the plan that you write now (or in the work, if you do the task yourself).

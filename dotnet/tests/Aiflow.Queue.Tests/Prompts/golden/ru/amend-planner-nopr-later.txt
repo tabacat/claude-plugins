@@ -1,0 +1,6 @@
+The user amended task amended-nopr:
+
+Amendment 1 (user, 2026-12-13 08:00):
+Добавь тест.
+
+Include this in the plan, complete the plan and report aiflow report amended-nopr --role planner --status plan_ready --pr <number> --summary "<one line>", as in your instructions.

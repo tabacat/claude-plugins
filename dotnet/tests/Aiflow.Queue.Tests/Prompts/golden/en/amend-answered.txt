@@ -1,0 +1,12 @@
+The user amended task amended:
+
+Amendment 1 (user, 2026-12-13 08:00):
+Добавь тест.
+
+Amendment 3 (alice, 2026-12-13 10:15):
+Уже доставлено
+
+Amendment 4 (bob, 2026-12-13 11:00):
+И документацию
+
+This continues your answer to the question. If the user asks for a code change, write a plan by the plan rules (<PLUGIN>/prompts/planner-plan.md; branch ai/amended, draft PR) and run aiflow report amended --role planner --status plan_ready --pr <number> --complexity simple|complex --summary "<one line>". If it is a new question, answer it and run aiflow report amended --role planner --status answered --summary "<the answer in 1-3 lines>". If the user wants to discuss, discuss and end your turn.

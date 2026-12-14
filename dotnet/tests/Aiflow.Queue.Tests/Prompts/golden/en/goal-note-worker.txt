@@ -1,0 +1,1 @@
+This task is a step of the goal goal-1 (Цель: релиз), round 1. The goal runs unattended: nobody answers questions until the morning, so do not wait for a human. Decide yourself where the plan is silent and record it in the section "Decisions" of the PR. Report blocked only for what no decision can solve (a missing secret or account).

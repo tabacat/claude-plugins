@@ -1,0 +1,12 @@
+The user amended task amended:
+
+Amendment 1 (user, 2026-12-13 08:00):
+Добавь тест.
+
+Amendment 3 (alice, 2026-12-13 10:15):
+Уже доставлено
+
+Amendment 4 (bob, 2026-12-13 11:00):
+И документацию
+
+Include the amendment in the plan: update the PR description (gh pr edit --body-file), add a line to "Plan change history", and reply in the PR with one comment whose first line is <!-- aiflow:planner -->. Then continue by your instructions.
