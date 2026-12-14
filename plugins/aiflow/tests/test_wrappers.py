@@ -44,8 +44,6 @@ def current_rid() -> str | None:
     system, machine = platform.system(), platform.machine().lower()
     if system == "Linux":
         return {"x86_64": "linux-x64", "amd64": "linux-x64", "aarch64": "linux-arm64", "arm64": "linux-arm64"}.get(machine)
-    if system == "Darwin" and machine == "arm64":
-        return "osx-arm64"
     return None
 
 
