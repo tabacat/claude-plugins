@@ -180,8 +180,9 @@ jobs:
       - name: Prune old builds
         run: |
           cutoff=$(date -u -d '30 days ago' +%Y-%m-%dT%H:%M:%SZ)
-          gh release list --limit 200 --json tagName,createdAt \
-            --jq '.[] | select(.tagName | startswith("build-")) | "\(.createdAt) \(.tagName)"' \
+          # All releases, page by page: `gh release list --limit N` would miss old builds past the first N.
+          gh api --paginate "repos/$GH_REPO/releases?per_page=100" \
+            --jq '.[] | select(.tag_name | startswith("build-")) | "\(.created_at) \(.tag_name)"' \
             | sort -r | tail -n +2 \
             | while read -r created tag; do
                 if [[ "$created" < "$cutoff" ]]; then
