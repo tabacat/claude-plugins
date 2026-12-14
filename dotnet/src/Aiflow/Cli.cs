@@ -33,6 +33,8 @@ public static class Cli
                 return Aiflow.Queue.Review.PlanReview.Main(args.Skip(1).ToList(), stdout, stderr);
             case "review":
                 return Aiflow.Queue.Review.ReviewRound.Main(args.Skip(1).ToList(), stdout, stderr);
+            case "setup-worktree" or "after-merge" or "drop-worktree":
+                return Errors(stderr, () => WorktreeCommands.Command(args[0], args.Skip(1).ToList(), ProjectRoot, stdout, stderr));
             default:
                 return NotPorted($"aiflow {args[0]}", stderr);
         }
@@ -63,6 +65,33 @@ public static class Cli
         }
 
         return hub ? runHub([.. hostArgs]) : NotPorted("aiflow up", stderr);
+    }
+
+    /// <summary>The project of a command: the repository of the current folder (<c>repo_root</c>).</summary>
+    private static string ProjectRoot()
+    {
+        try
+        {
+            return ProcessRunner.RepoRoot();
+        }
+        catch (AiflowError)
+        {
+            throw new AiflowError(Lang.L("запустите aiflow внутри git-репозитория", "run aiflow inside a git repository"));
+        }
+    }
+
+    /// <summary>A command that fails with an <see cref="AiflowError"/>: the message goes to stderr and the code is 1.</summary>
+    private static int Errors(TextWriter stderr, Func<int> command)
+    {
+        try
+        {
+            return command();
+        }
+        catch (AiflowError e)
+        {
+            stderr.WriteLine($"aiflow: {e.Message}");
+            return 1;
+        }
     }
 
     private static int NotPorted(string command, TextWriter stderr)

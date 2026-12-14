@@ -26,7 +26,7 @@ holds what the test projects share: `FakeClaude`, `FakeGh`, `RecordingRunner`, `
 | `src/Aiflow.View` | the statistics (`Stats`, `Daily`), the formatters (`Formats`), the panel state (`ViewState`) and the text of `aiflow status` (`Status`) | `aiflow_view.py` |
 | `src/Aiflow.Web` | the hub: panel, `/api/*`, `/node/v1/*`, sign-in, audit, database; entry `HubHost.Run(args)` | `aiflow_ui.py` (HTTP part), the action registry of `aiflow_actions.py` |
 | `src/Aiflow.Service` | empty; later the local service, dev servers, node client, PWA, tray, MCP | `aiflow_service.py`, `aiflow_actions.py` (handlers), `aiflow_serve.py`, `aiflow_pwa.py`, `aiflow_tray.py`, `aiflow_mcp.py`, `aiflow_agentation.py`, `aiflow_node.py` |
-| `src/Aiflow` | the executable `aiflow`: `--version`, `up --hub`, `review-plan --pr N`, `review --pr N`; other commands answer "not ported" (exit 1) | `aiflow.py`, `search_guard.py`, `write_fence.py`, `prompt_hook.py`, `inbox_hook.py` |
+| `src/Aiflow` | the executable `aiflow`: `--version`, `up --hub`, `review-plan --pr N`, `review --pr N`, `setup-worktree`, `after-merge`, `drop-worktree`; other commands answer "not ported" (exit 1) | `aiflow.py`, `search_guard.py`, `write_fence.py`, `prompt_hook.py`, `inbox_hook.py` |
 
 `aiflow --version` prints `aiflow <BUILD>`: the version from `.claude-plugin/plugin.json` of the plugin root, else the
 install folder name in the Claude Code plugin cache, else `dev`. The plugin root is `AIFLOW_PLUGIN_ROOT`, else the

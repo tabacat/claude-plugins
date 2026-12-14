@@ -30,8 +30,14 @@ public abstract class ProjectCase : PromptTests
     /// <summary>The terminal tabs opened for task sessions: (task, sid).</summary>
     protected List<(string Task, string Sid)> Tabs { get; } = [];
 
-    /// <summary>The <c>aiflow setup-worktree</c> runs: task ids.</summary>
-    protected List<string> Setups { get; } = [];
+    /// <summary><c>setups</c>: the <c>aiflow setup-worktree</c> runs: task and worktree folder.</summary>
+    protected List<(string Task, string Cwd)> Setups { get; } = [];
+
+    /// <summary><c>drops</c>: the <c>aiflow drop-worktree</c> runs: task and worktree folder.</summary>
+    protected List<(string Task, string Dir)> Drops { get; } = [];
+
+    /// <summary><c>after_merges</c>: the <c>aiflow after-merge</c> runs: task ids.</summary>
+    protected List<string> AfterMerges { get; } = [];
 
     /// <summary><c>plan_checks</c>: the <c>aiflow review-plan</c> runs: task, PR and folder.</summary>
     protected List<(string Task, long? Pr, string Cwd)> PlanChecks { get; } = [];
@@ -48,10 +54,10 @@ public abstract class ProjectCase : PromptTests
     protected DispatchSpawners Spawners => new()
     {
         OpenTab = (_, t, sid) => Tabs.Add((Py.Str(t["id"]), sid)),
-        SpawnSetup = (_, t, _) =>
+        SpawnSetup = (_, t, cwd) =>
         {
-            Setups.Add(Py.Str(t["id"]));
-            return Environment.ProcessId;
+            Setups.Add((Py.Str(t["id"]), cwd));
+            return SpawnPid;
         },
         SpawnReview = (_, t, cwd) =>
         {
@@ -63,8 +69,16 @@ public abstract class ProjectCase : PromptTests
             PlanChecks.Add((Py.Str(t["id"]), Py.Int(t["pr"]), cwd));
             return SpawnPid;
         },
-        SpawnDrop = (_, _, _) => Environment.ProcessId,
-        SpawnAfterMerge = (_, _) => Environment.ProcessId,
+        SpawnDrop = (_, t, dir) =>
+        {
+            Drops.Add((Py.Str(t["id"]), dir));
+            return SpawnPid;
+        },
+        SpawnAfterMerge = (_, t) =>
+        {
+            AfterMerges.Add(Py.Str(t["id"]));
+            return SpawnPid;
+        },
     };
 
     /// <summary><c>ago</c>: the time <paramref name="minutes"/> minutes ago.</summary>
