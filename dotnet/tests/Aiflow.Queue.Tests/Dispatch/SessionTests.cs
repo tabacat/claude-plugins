@@ -202,6 +202,47 @@ public sealed class BlockedSessionSaysWhyTests : ProjectCase
         Assert.Equal("needs_human", Py.Str(t["state"]));
         Assert.Contains("Claude Code", Py.Str(t["human_action"]));
     }
+
+    private static List<string> Paths(JsonObject t) =>
+        [.. (t["path_request"] as JsonArray ?? []).Select(x => Py.Str(x))];
+
+    [Fact]
+    public void PlanThatAsksForAProtectedPathShowsTheAllowButton()
+    {
+        // the dispatcher half: the request is remembered on the task; the panel row (asks_paths) → dotnet-view-state
+        var sid = Start();
+        Says(sid, "До ревью нужно ещё одно действие от вас: разрешить задаче менять .github/. Разрешение может дать "
+            + "только человек, иначе ревью заблокирует PR:\naiflow allow-path a .github/**");
+        Gh.AddPr(7, "a");
+        Report("a", "planner", "plan_ready", 7);
+        Tick();
+        var t = Task("a");
+        Assert.Equal("plan_review", Py.Str(t["state"]));
+        Assert.True(Py.Truthy(t["path_asked"]));
+        Assert.Equal([".github/**"], Paths(t));
+    }
+
+    [Fact]
+    public void PathRequestStaysUntilThePathIsAllowed()
+    {
+        // the dispatcher half: the answered wait goes, the request stays; allow_paths → dotnet-dispatch-control
+        var sid = Start();
+        Claude.Sessions[sid]["state"] = "blocked";
+        Claude.Sessions[sid]["waitingFor"] = "ответ";
+        Says(sid, "Нужен защищённый путь `.claude/skills/x/SKILL.md`");
+        Tick();
+        Assert.Equal([".claude/skills/x/SKILL.md"], Paths(Task("a")));
+        Assert.NotNull(Task("a")["waits"]);
+        Claude.Sessions[sid]["state"] = "working";
+        Claude.Sessions[sid]["waitingFor"] = null;
+        Says(sid, "Понял, жду");
+        Transcripts.ForgetCaches();
+        Tick();
+        var t = Task("a");
+        Assert.Null(t["waits"]);
+        Assert.True(Py.Truthy(t["path_asked"]));
+        Assert.Equal([".claude/skills/x/SKILL.md"], Paths(t));
+    }
 }
 
 /// <summary><c>Stats</c> of <c>test_dispatcher.py</c>: the reason code of the move to a human.</summary>

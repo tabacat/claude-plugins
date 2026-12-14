@@ -158,7 +158,7 @@
       "steps": [
         {"do": "add", "id": "a"},
         {"do": "tick"},
-        {"do": "age", "id": "a", "minutes": 10, "role": "planner"},
+        {"do": "age", "id": "a", "minutes": 15, "role": "planner", "started": true},
         {"do": "session", "id": "a", "role": "planner", "drop": true},
         {"do": "tick"}
       ]

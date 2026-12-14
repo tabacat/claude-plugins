@@ -1,4 +1,7 @@
 == pass 1
 launch s1 planner: a (aiflow:planner, opus, medium)
 == pass 2
-task a: planning, pr None
+event needs_human: a: нужен человек — сессия планировщика пропала из claude agents. Что сделать: Сессия остановилась и сама не продолжила. «Повторить» возобновит её с того же места; «Открыть сессию» покажет, на чём она встала.
+task a: needs_human, pr None
+  human_reason: сессия планировщика пропала из claude agents
+  human_action: Сессия остановилась и сама не продолжила. «Повторить» возобновит её с того же места; «Открыть сессию» покажет, на чём она встала.

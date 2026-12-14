@@ -257,6 +257,36 @@ public sealed class ReportChecksTests : ProjectCase
         Tick();
         Assert.Equal("cancelled", State("a"));
     }
+
+    // Python's `implementing`: a worker with the open PR #7; here the worker comes from delegation
+    private void Implementing()
+    {
+        ToDelegated("a");
+        Gh.AddPr(7, "a");
+        Report("a", "worker", "started", 7);
+        Tick();
+        Assert.Equal(7, Py.Int(Task("a")["pr"]));
+    }
+
+    [Fact]
+    public void DoneWithAnOpenPrMeansReadyForReview()
+    {
+        Implementing();
+        Report("a", "worker", "done");
+        Tick();
+        Assert.Equal("ready", State("a"));
+    }
+
+    [Fact]
+    public void ReadyImplementationIsToldInTheFeed()
+    {
+        Implementing();
+        Report("a", "worker", "ready_for_review", 7);
+        var events = Tick();
+        Assert.Equal(["a: реализация готова — PR #7 в очереди на ревью"],
+            events.Where(e => Py.Str(e["kind"]) == "ready").Select(e => Py.Str(e["text"])));
+        Assert.DoesNotContain("ready", Settings.NotifyKinds); // in the feed, no system notification
+    }
 }
 
 /// <summary><c>TurnWithoutReport</c> of <c>test_dispatcher.py</c>.</summary>

@@ -159,7 +159,7 @@ public sealed partial class DispatchScenario : IDisposable
                 _claude.FinishTurn(Sid(id, role!), Py.AsString(s["state"]) ?? "done", (double)(Py.Int(s["minutes"]) ?? 0));
                 break;
             case "age":
-                Age(id, (double)Py.Int(s["minutes"])!, role);
+                Age(id, (double)Py.Int(s["minutes"])!, role, Py.Truthy(s["started"]));
                 break;
             case "session":
                 var sid = Sid(id, role!);
@@ -216,7 +216,7 @@ public sealed partial class DispatchScenario : IDisposable
         _store.SaveTask(t);
     }
 
-    private void Age(string tid, double minutes, string? role)
+    private void Age(string tid, double minutes, string? role, bool started)
     {
         var t = _store.Task(tid)!;
         t["state_at"] = Ago(minutes);
@@ -224,9 +224,19 @@ public sealed partial class DispatchScenario : IDisposable
         {
             foreach (var e in list as JsonArray ?? [])
             {
-                if (e is JsonObject entry && Py.Truthy(entry["resumed_at"]))
+                if (e is not JsonObject entry)
+                {
+                    continue;
+                }
+
+                if (Py.Truthy(entry["resumed_at"]))
                 {
                     entry["resumed_at"] = Ago(minutes);
+                }
+
+                if (started)
+                {
+                    entry["started_at"] = Ago(minutes); // the session entry itself is old too (for `lost`)
                 }
             }
         }

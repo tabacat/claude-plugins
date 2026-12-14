@@ -465,8 +465,9 @@ public partial class Dispatcher
     {
         var id = Py.Str(t["id"]);
         SetState(t, "done", summary.Length > 0 ? summary : Lang.L("выполнено", "done"));
-        Emit(t, "done", Lang.L($"{id}: выполнено — {(summary.Length > 0 ? summary : "без изменений в репозитории")}",
-            $"{id}: done — {(summary.Length > 0 ? summary : "no changes in the repository")}"), key: "done");
+        // the fallback is not translated in Python either: the event text stays equal in both engines
+        var said = summary.Length > 0 ? summary : "без изменений в репозитории";
+        Emit(t, "done", Lang.L($"{id}: выполнено — {said}", $"{id}: done — {said}"), key: "done");
     }
 
     // dict.setdefault(key, value) for a string value

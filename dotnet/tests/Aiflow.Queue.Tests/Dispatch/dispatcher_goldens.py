@@ -119,6 +119,8 @@ class Case:
                 for e in lst:
                     if e.get("resumed_at"):
                         e["resumed_at"] = ago(s["minutes"])
+                    if s.get("started"):  # the session entry itself is old too (for `lost`)
+                        e["started_at"] = ago(s["minutes"])
             self.store.save_task(t)
             if s.get("role"):
                 self.claude.sessions[self.sid(s["id"], s["role"])]["updatedAt"] = ago(s["minutes"])
