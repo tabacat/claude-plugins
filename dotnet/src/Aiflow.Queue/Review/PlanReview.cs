@@ -1,0 +1,325 @@
+using System.Globalization;
+using System.Text;
+using System.Text.Json.Nodes;
+using Aiflow.Core;
+
+namespace Aiflow.Queue.Review;
+
+/// <summary>The seam of the reviewer call of <see cref="PlanReview.Main"/>.</summary>
+public delegate JsonObject PlanReviewerCall(IReviewRunner r, ReviewContext ctx, long pr, string model, string brief,
+    string tmp, double idleMinutes);
+
+/// <summary>What <see cref="PlanReview.Main"/> takes from outside; the tests give fakes.</summary>
+public sealed class PlanReviewSeams
+{
+    /// <summary><c>repo_root</c>: throws <see cref="AiflowError"/> outside a repository.</summary>
+    public Func<string> RepoRoot { get; init; } = () => ProcessRunner.RepoRoot();
+
+    /// <summary><c>shutil.which</c>.</summary>
+    public Func<string, string?> Which { get; init; } = ProcessRunner.Which;
+
+    /// <summary><c>opencode_exe</c>.</summary>
+    public Func<string?> OpencodeExe { get; init; } = () => Opencode.Exe();
+
+    /// <summary><c>work_top</c>.</summary>
+    public Func<string> WorkTop { get; init; } = () => Reviewer.WorkTop();
+
+    /// <summary>Makes the runner of gh and opencode: (gh, opencode, cwd).</summary>
+    public Func<string, string, string, IReviewRunner> Runner { get; init; } = (gh, oc, cwd) => new ReviewRunner(gh, oc, null, cwd);
+
+    /// <summary><c>call_reviewer</c> with <c>plan=True</c>; null: the real one.</summary>
+    public PlanReviewerCall? CallReviewer { get; init; }
+
+    /// <summary>The clock of the result and the phase.</summary>
+    public TimeProvider Clock { get; init; } = TimeProvider.System;
+}
+
+/// <summary>
+/// The review of the plan before the user sees it (<c>aiflow review-plan --pr N</c>, started by the queue). The result
+/// goes to <c>.aiflow/&lt;id&gt;/plan-review.json</c> and to a PR comment. Nothing blocks: a failure is a result too.
+/// </summary>
+public static class PlanReview
+{
+    /// <summary><c>PLAN_REVIEW_MARKER</c>: starts with "&lt;!-- aiflow": the queue does not take it for a human comment.</summary>
+    public const string Marker = "<!-- aiflow:plan-review -->";
+
+    /// <summary><c>PLAN_SEVERITIES</c>.</summary>
+    public static readonly IReadOnlyList<string> Severities = ["blocking", "question", "nit"];
+
+    private const string Usage = "usage: aiflow review-plan [-h] --pr PR";
+
+    /// <summary><c>plan_brief</c>: the brief of the plan reviewer: it reads the plan and the code itself.</summary>
+    public static string PlanBrief(long n, JsonObject pr, string baseBranch, JsonObject? task, IEnumerable<JsonObject> others)
+    {
+        var title = pr.ContainsKey("title") ? Py.Str(pr["title"]) : string.Empty;
+        var output = new StringBuilder(
+            $"# Plan in PR #{n}: {title}\n\nBase branch: {baseBranch}. The current directory is the repository. "
+            + $"The PR has no code changes yet: it carries only the plan. Read the plan: `gh pr view {n}`. Then read "
+            + "the repository files that the plan names, to check its statements about the code.\n");
+        var text = (Py.Truthy(task?["text"]) ? Py.Str(task!["text"]) : string.Empty).Trim(Reviewer.PyWhitespace);
+        if (text.Length > 0)
+        {
+            output.Append("\n# Task text (what the user asked for)\n\n").Append(text).Append('\n')
+                .Append(ReviewTexts.UserMessageSection(task));
+        }
+
+        var amend = ReviewTexts.FormatAmendments(task);
+        if (amend.Length > 0)
+        {
+            output.Append('\n').Append(amend);
+        }
+
+        var list = others.ToList();
+        if (list.Count > 0)
+        {
+            output.Append("\n# Other tasks in work\n\nA plan that changes the same area as one of them needs a note in ")
+                .Append("\"Risks and overlaps\".\n\n")
+                .Append(string.Join("\n", list.Select(o =>
+                    $"- {Py.Str(o["id"])}: {(o.ContainsKey("title") ? Py.Str(o["title"]) : string.Empty)}")))
+                .Append('\n');
+        }
+
+        return output.ToString();
+    }
+
+    /// <summary>
+    /// <c>normalize_plan</c>: the findings of the plan reviewer and its summary. An unknown severity is blocking: the
+    /// planner answers it.
+    /// </summary>
+    public static (List<JsonObject> Findings, string Summary) NormalizePlan(JsonObject data)
+    {
+        var findings = new List<JsonObject>();
+        if (Py.Truthy(data["findings"]) && data["findings"] is JsonArray items)
+        {
+            foreach (var item in items)
+            {
+                if (item is not JsonObject f || Text(f["text"]).Length == 0)
+                {
+                    continue;
+                }
+
+                var sev = Text(f["severity"]).ToLowerInvariant();
+                findings.Add(new JsonObject
+                {
+                    ["severity"] = Severities.Contains(sev) ? sev : "blocking",
+                    ["section"] = Text(f["section"]),
+                    ["text"] = Py.Str(f["text"]).Trim(Reviewer.PyWhitespace),
+                });
+            }
+        }
+
+        return (findings, Text(data["summary"]));
+    }
+
+    /// <summary><c>format_plan_findings</c>: "1. [blocking] (Files) text".</summary>
+    public static string FormatPlanFindings(IReadOnlyList<JsonObject> findings) =>
+        string.Join("\n", findings.Select((f, i) =>
+        {
+            var section = Py.Str(f["section"]);
+            return $"{(i + 1).ToString(CultureInfo.InvariantCulture)}. [{Py.Str(f["severity"])}]"
+                + (section.Length > 0 ? $" ({section})" : string.Empty) + $" {Py.Str(f["text"])}";
+        }));
+
+    /// <summary><c>format_plan_body</c>: the PR comment of the plan review.</summary>
+    public static string FormatPlanBody(IReadOnlyList<JsonObject> findings, string summary)
+    {
+        var head = findings.Count == 0
+            ? Lang.L("замечаний нет", "no findings")
+            : Lang.L($"замечаний: {findings.Count}", $"findings: {findings.Count}");
+        var parts = new List<string> { Marker, Lang.L($"**AI-ревью плана**: {head}", $"**AI plan review**: {head}"), string.Empty };
+        if (summary.Length > 0)
+        {
+            parts.AddRange([summary, string.Empty]);
+        }
+
+        if (findings.Count > 0)
+        {
+            parts.AddRange([FormatPlanFindings(findings), string.Empty,
+                Lang.L("Замечания советующие: планировщик ответит на каждое, решение об одобрении плана — за вами.",
+                    "The findings are advice: the planner answers each one, and you decide whether to approve the plan.")]);
+        }
+
+        return string.Join("\n", parts);
+    }
+
+    /// <summary>
+    /// <c>plan_main</c>: <c>aiflow review-plan --pr N</c>. Writes the result as JSON to <paramref name="stdout"/>; the
+    /// exit code is 1 for the status "error", 2 for wrong arguments, else 0.
+    /// </summary>
+    public static int Main(IReadOnlyList<string> argv, TextWriter stdout, TextWriter stderr, PlanReviewSeams? seams = null)
+    {
+        seams ??= new PlanReviewSeams();
+        if (ParseArgs(argv, stdout, stderr) is not { } parsed)
+        {
+            return argv.Any(a => a is "-h" or "--help") ? 0 : 2;
+        }
+
+        var prNumber = parsed;
+        var ctx = new ReviewContext(seams.Clock) { Pr = prNumber };
+        string root;
+        try
+        {
+            root = seams.RepoRoot();
+        }
+        catch (AiflowError e)
+        {
+            stdout.Write(PyJson.Line(new JsonObject { ["status"] = "error", ["message"] = e.Message }) + "\n");
+            return 1;
+        }
+
+        ctx.Root = root;
+        var store = new Store(root, seams.Clock);
+        var cfg = store.Config();
+        var task = Reviewer.FindTask(root, prNumber);
+        ctx.Task = task;
+
+        int Done(string status, JsonObject? data = null)
+        {
+            var output = new JsonObject { ["at"] = Time.Iso(seams.Clock), ["pr"] = prNumber, ["status"] = status };
+            foreach (var (key, value) in data ?? [])
+            {
+                output[key] = value?.DeepClone();
+            }
+
+            ctx.SetPhase(null);
+            if (task is not null)
+            {
+                try
+                {
+                    PyJson.Write(store.PlanReviewPath(Py.Str(task["id"])), output);
+                }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+                {
+                    output["write_error"] = e.Message;
+                }
+            }
+
+            stdout.Write(PyJson.Text(output));
+            return status != "error" ? 0 : 1;
+        }
+
+        var gh = seams.Which("gh");
+        var oc = seams.OpencodeExe();
+        if (string.IsNullOrEmpty(gh) || string.IsNullOrEmpty(oc))
+        {
+            return Done("error", new JsonObject { ["message"] = Lang.L("нужны gh и opencode", "gh and opencode are needed") });
+        }
+
+        var r = seams.Runner(gh, oc, seams.WorkTop());
+        var tmp = Directory.CreateTempSubdirectory("aiflow-plan-review-").FullName;
+        try
+        {
+            var pr = r.GhJson("pr", "view", prNumber.ToString(CultureInfo.InvariantCulture), "--json", "state,title") as JsonObject
+                ?? throw new ReviewError("'NoneType' object has no attribute 'get'");
+            var state = Py.AsString(pr["state"]);
+            if (state != "OPEN")
+            {
+                var shown = pr.ContainsKey("state") ? Py.Str(pr["state"]) : "None";
+                return Done("error", new JsonObject
+                {
+                    ["message"] = Lang.L($"PR #{prNumber} не открыт: {shown}", $"PR #{prNumber} is not open: {shown}"),
+                });
+            }
+
+            var tid = task is null ? null : Py.Str(task["id"]);
+            var others = store.Tasks().Where(o => Py.Str(o["id"]) != tid
+                && !(Py.AsString(o["state"]) is { } s && TaskStates.Terminal.Contains(s))
+                && !(Py.AsString(o["kind"]) is { } k && TaskStates.TalkKinds.Contains(k)));
+            var brief = PlanBrief(prNumber, pr, Py.Str(cfg["base_branch"]), task, others);
+            var model = Py.Truthy(cfg["reviewer_model"]) ? Py.Str(cfg["reviewer_model"]) : string.Empty;
+            var idle = Py.Truthy(cfg["reviewer_idle_minutes"])
+                ? double.Parse(Py.Str(cfg["reviewer_idle_minutes"]), NumberStyles.Float, CultureInfo.InvariantCulture)
+                : 5;
+            var call = seams.CallReviewer ?? ((runner, c, n, m, b, t, i) =>
+                Reviewer.CallReviewer(runner, c, n, 1, 1, m, b, t, idleMinutes: i, plan: true));
+            var data = call(r, ctx, prNumber, model, brief, tmp, idle);
+            var (findings, summary) = NormalizePlan(data);
+            var body = Path.Combine(tmp, "plan-review.md");
+            File.WriteAllText(body, PyJson.TextMode(FormatPlanBody(findings, summary)), new UTF8Encoding(false));
+            var posted = r.GhRun(["pr", "comment", prNumber.ToString(CultureInfo.InvariantCulture), "--body-file", body],
+                check: false).ExitCode == 0;
+            return Done(findings.Count > 0 ? "findings" : "ok", new JsonObject
+            {
+                ["summary"] = summary,
+                ["findings"] = new JsonArray([.. findings]),
+                ["posted"] = posted,
+                ["session"] = ctx.ReviewerSession,
+            });
+        }
+        catch (Exception e)
+        {
+            // a failed plan review must not hold the task: the queue shows the plan to the user
+            return Done("error", new JsonObject { ["message"] = Reviewer.Head(e.Message, 600) });
+        }
+        finally
+        {
+            try
+            {
+                Directory.Delete(tmp, recursive: true);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                // ignore_errors
+            }
+        }
+    }
+
+    /// <summary>argparse of <c>--pr N</c>: null after an error or <c>-h</c> (already written).</summary>
+    private static long? ParseArgs(IReadOnlyList<string> argv, TextWriter stdout, TextWriter stderr)
+    {
+        long? pr = null;
+        for (var i = 0; i < argv.Count; i++)
+        {
+            var arg = argv[i];
+            if (arg is "-h" or "--help")
+            {
+                stdout.WriteLine(Usage);
+                stdout.WriteLine();
+                stdout.WriteLine(Lang.L("AI-ревью плана в pull request'е", "AI review of the plan in a pull request"));
+                stdout.WriteLine();
+                stdout.WriteLine("options:");
+                stdout.WriteLine("  -h, --help  show this help message and exit");
+                stdout.WriteLine("  --pr PR");
+                return null;
+            }
+
+            string? value;
+            if (arg == "--pr")
+            {
+                if (i + 1 >= argv.Count || argv[i + 1].StartsWith('-') && !long.TryParse(argv[i + 1], CultureInfo.InvariantCulture, out _))
+                {
+                    return Error(stderr, "argument --pr: expected one argument");
+                }
+
+                value = argv[++i];
+            }
+            else if (arg.StartsWith("--pr=", StringComparison.Ordinal))
+            {
+                value = arg["--pr=".Length..];
+            }
+            else
+            {
+                return Error(stderr, "unrecognized arguments: " + string.Join(' ', argv.Skip(i)));
+            }
+
+            if (!long.TryParse(value.Trim().Replace("_", string.Empty, StringComparison.Ordinal), NumberStyles.AllowLeadingSign,
+                    CultureInfo.InvariantCulture, out var n))
+            {
+                return Error(stderr, $"argument --pr: invalid int value: {Py.Repr(value)}");
+            }
+
+            pr = n;
+        }
+
+        return pr ?? Error(stderr, "the following arguments are required: --pr");
+    }
+
+    private static long? Error(TextWriter stderr, string message)
+    {
+        stderr.WriteLine(Usage);
+        stderr.WriteLine($"aiflow review-plan: error: {message}");
+        return null;
+    }
+
+    private static string Text(JsonNode? node) => (Py.Truthy(node) ? Py.Str(node) : string.Empty).Trim(Reviewer.PyWhitespace);
+}

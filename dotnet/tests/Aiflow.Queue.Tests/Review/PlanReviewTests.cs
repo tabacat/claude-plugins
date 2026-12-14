@@ -1,0 +1,172 @@
+using System.Text.Json.Nodes;
+using Aiflow.Queue.Review;
+
+namespace Aiflow.Queue.Tests.Review;
+
+/// <summary>A project for <c>aiflow review-plan</c> on fakes of gh and opencode (<c>PlanReviewMain.setUp</c>).</summary>
+internal sealed class PlanReviewFixture : IDisposable
+{
+    public PlanReviewFixture(TimeProvider? clock = null)
+    {
+        Clock = clock ?? TimeProvider.System;
+        Probe.AddTask(P.Store, "a", new JsonObject { ["state"] = "plan_check", ["pr"] = 1, ["text"] = "сделать экспорт в CSV" });
+        Probe.AddTask(P.Store, "b", new JsonObject { ["state"] = "in_progress", ["title"] = "Импорт" });
+        Probe.AddTask(P.Store, "c", new JsonObject { ["state"] = "merged" });
+        Runner = new FakeRunner(P.Root, Gh);
+    }
+
+    public TempProject P { get; } = new();
+
+    public TimeProvider Clock { get; }
+
+    public FakeRunner Runner { get; }
+
+    /// <summary>The answer of <c>gh pr view</c>.</summary>
+    public JsonObject Pr { get; } = new() { ["state"] = "OPEN", ["title"] = "t", ["body"] = string.Empty };
+
+    /// <summary>The bodies of <c>gh pr comment</c>.</summary>
+    public List<string> Comments { get; } = [];
+
+    /// <summary>What the fake reviewer returns, or throws.</summary>
+    public object Answer { get; set; } = PyJson.Parse("""{"summary": "ок", "findings": []}""")!;
+
+    /// <summary>The calls of the reviewer: the brief and the model.</summary>
+    public List<(string Brief, string Model, double Idle)> Calls { get; } = [];
+
+    public PlanReviewSeams Seams() => new()
+    {
+        RepoRoot = () => P.Root,
+        Which = name => name,
+        OpencodeExe = () => "opencode",
+        WorkTop = () => P.Root,
+        Runner = (_, _, _) => Runner,
+        CallReviewer = (r, ctx, pr, model, brief, tmp, idle) =>
+        {
+            Calls.Add((brief, model, idle));
+            return Answer is Exception e ? throw e : (JsonObject)((JsonNode)Answer).DeepClone();
+        },
+        Clock = Clock,
+    };
+
+    /// <summary><c>run_plan</c>: the exit code and the parsed stdout.</summary>
+    public (int Code, JsonObject Result, string Stdout) Run()
+    {
+        var stdout = new StringWriter();
+        var code = PlanReview.Main(["--pr", "1"], stdout, new StringWriter(), Seams());
+        return (code, (JsonObject)PyJson.Parse(stdout.ToString())!, stdout.ToString());
+    }
+
+    public void Dispose() => P.Dispose();
+
+    private ProcessResult Gh(IReadOnlyList<string> cmd)
+    {
+        var a = cmd.Skip(1).ToList();
+        if (a.Take(2).SequenceEqual(["pr", "view"]))
+        {
+            return new ProcessResult(cmd, 0, PyJson.Line(Pr), string.Empty);
+        }
+
+        if (a.Take(2).SequenceEqual(["pr", "comment"]))
+        {
+            Comments.Add(File.ReadAllText(a[a.IndexOf("--body-file") + 1]).Replace("\r\n", "\n", StringComparison.Ordinal));
+            return new ProcessResult(cmd, 0, string.Empty, string.Empty);
+        }
+
+        throw new InvalidOperationException("unexpected gh call: " + string.Join(' ', a));
+    }
+}
+
+/// <summary><c>test_review.py</c> <c>PlanReviewMain</c>: <c>aiflow review-plan</c> on fakes of gh and opencode.</summary>
+[Collection(ProcessStateCollection.Name)]
+public sealed class PlanReviewMainTests : RussianTests
+{
+    private readonly PlanReviewFixture _f = new();
+
+    public override void Dispose()
+    {
+        _f.Dispose();
+        base.Dispose();
+    }
+
+    [Fact]
+    public void CleanPlan()
+    {
+        var (code, res, _) = _f.Run();
+        Assert.Equal((0, "ok", "[]"), (code, Py.Str(res["status"]), PyJson.Line(res["findings"])));
+        Assert.Equal("ok", Py.Str(PyJson.Read(_f.P.Store.PlanReviewPath("a"))!["status"]));
+        var brief = _f.Calls[0].Brief;
+        Assert.Contains("сделать экспорт в CSV", brief, StringComparison.Ordinal); // the reviewer checks the plan against it
+        Assert.Contains("- b: Импорт", brief, StringComparison.Ordinal); // the tasks in work, for overlaps
+        Assert.DoesNotContain("- c:", brief, StringComparison.Ordinal); // finished ones do not matter
+        Assert.StartsWith(PlanReview.Marker, _f.Comments[0], StringComparison.Ordinal);
+        Assert.Contains(Comments.Markers, m => _f.Comments[0].Contains(m, StringComparison.Ordinal)); // not a human comment
+    }
+
+    [Fact]
+    public void FindingsAreWrittenAndPosted()
+    {
+        _f.Answer = PyJson.Parse("""
+            {"summary": "есть ошибка", "findings": [
+              {"severity": "blocking", "section": "Files", "text": "нет src/x.py"},
+              {"severity": "странное", "text": "без раздела"}, {"severity": "nit", "text": "  "}, "мусор"]}
+            """)!;
+        var (code, res, _) = _f.Run();
+        Assert.Equal((0, "findings"), (code, Py.Str(res["status"])));
+        var saved = (JsonArray)PyJson.Read(_f.P.Store.PlanReviewPath("a"))!["findings"]!;
+        Assert.Equal(["blocking", "blocking"], saved.Select(f => Py.Str(f!["severity"]))); // an unknown severity is blocking
+        Assert.Contains("1. [blocking] (Files) нет src/x.py", _f.Comments[0], StringComparison.Ordinal);
+        Assert.Contains("замечаний: 2", _f.Comments[0], StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ReviewerErrorIsAResultToo()
+    {
+        _f.Answer = new ReviewError("ревьюер не вернул валидный JSON");
+        var (code, res, _) = _f.Run();
+        Assert.Equal((1, "error"), (code, Py.Str(res["status"])));
+        Assert.Contains("валидный JSON", Py.Str(PyJson.Read(_f.P.Store.PlanReviewPath("a"))!["message"]), StringComparison.Ordinal);
+        Assert.Empty(_f.Comments);
+    }
+
+    [Fact]
+    public void ClosedPrIsAnError()
+    {
+        _f.Pr["state"] = "CLOSED";
+        var (_, res, _) = _f.Run();
+        Assert.Equal("error", Py.Str(res["status"]));
+        Assert.Empty(_f.Calls);
+    }
+
+    [Fact]
+    public void WrongArgumentsAreAnArgparseError()
+    {
+        var stderr = new StringWriter();
+        Assert.Equal(2, PlanReview.Main([], new StringWriter(), stderr, _f.Seams()));
+        Assert.Contains("the following arguments are required: --pr", stderr.ToString(), StringComparison.Ordinal);
+        stderr = new StringWriter();
+        Assert.Equal(2, PlanReview.Main(["--pr", "x"], new StringWriter(), stderr, _f.Seams()));
+        Assert.Contains("argument --pr: invalid int value: 'x'", stderr.ToString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void NoRepositoryIsOneLineOfJson()
+    {
+        var stdout = new StringWriter();
+        var seams = new PlanReviewSeams { RepoRoot = () => throw new AiflowError("not a git repository") };
+        Assert.Equal(1, PlanReview.Main(["--pr", "1"], stdout, new StringWriter(), seams));
+        Assert.Equal("""{"status": "error", "message": "not a git repository"}""" + "\n", stdout.ToString());
+    }
+}
+
+/// <summary><c>test_review.py</c> <c>PlanReviewerFiles</c>.</summary>
+public sealed class PlanReviewerFilesTests
+{
+    [Fact]
+    public void ThePlanReviewerHasItsOwnInstructionsAndAgent()
+    {
+        var text = Reviewer.ReviewerPrompt("/nonexistent", "plan-reviewer", FakeOpencode.Templates);
+        Assert.Contains("findings", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("permission:", text, StringComparison.Ordinal); // the frontmatter is dropped
+        Assert.NotEqual(text, Reviewer.ReviewerPrompt("/nonexistent", templates: FakeOpencode.Templates));
+    }
+}
