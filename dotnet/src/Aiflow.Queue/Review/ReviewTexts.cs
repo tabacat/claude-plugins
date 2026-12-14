@@ -205,13 +205,27 @@ public static partial class ReviewTexts
     /// <c>build_brief</c>: the reviewer's brief. It reads the plan and the diff itself (<c>gh pr view</c>, <c>gh pr diff</c>);
     /// here is only what the PR does not show: the round, the review history, the amendments and the open threads.
     /// </summary>
-    public static string BuildBrief(long n, JsonObject pr, string baseBranch, string history, bool bigDiff)
+    public static string BuildBrief(long n, JsonObject pr, string baseBranch, string history, bool bigDiff, bool localDiff = false)
     {
         var title = pr.ContainsKey("title") ? Py.Str(pr["title"]) : string.Empty;
-        var read = $"# PR #{n}: {title}\n\nBase branch: {baseBranch}. The current directory is the PR branch.\n"
-            + $"Read yourself: the PR description with the plan (`gh pr view {n}`) and the changes (`gh pr diff {n}`). "
-            + $"If the output is truncated, read file by file: `gh pr diff {n} --name-only`, then "
-            + $"`git diff origin/{baseBranch}...HEAD -- <file>`. For the code around the changes, read the repository files.\n";
+        var read = $"# PR #{n}: {title}\n\nBase branch: {baseBranch}. The current directory is the PR branch.\n";
+        if (localDiff)
+        {
+            // GitHub gives no diff of this PR (more than 300 files): the reviewer reads it from git
+            read += $"Read yourself: the PR description with the plan (`gh pr view {n}`). GitHub does not give the diff of "
+                + "this PR (it has more than 300 files), so do not call `gh pr diff`: list the changed files with "
+                + $"`git diff --name-only origin/{baseBranch}...HEAD` and read each with `git diff origin/{baseBranch}...HEAD -- "
+                + "<file>`. Files that a test or a script generates (expected outputs, fixtures) need no reading line "
+                + "by line: check how they are made and look at a few of them. For the code around the changes, read "
+                + "the repository files.\n";
+        }
+        else
+        {
+            read += $"Read yourself: the PR description with the plan (`gh pr view {n}`) and the changes (`gh pr diff {n}`). "
+                + $"If the output is truncated, read file by file: `gh pr diff {n} --name-only`, then "
+                + $"`git diff origin/{baseBranch}...HEAD -- <file>`. For the code around the changes, read the repository files.\n";
+        }
+
         if (bigDiff)
         {
             read += "The diff is large: read all of it (file by file) and return \"diff_fully_read\": true. "
@@ -240,7 +254,7 @@ public static partial class ReviewTexts
                 + $"- See what changed after your last round: `git diff {seen} {head} --stat`, then "
                 + $"`git diff {seen} {head} -- <file>`. If the base branch was merged into the PR branch, this output "
                 + $"also has changes that came from {baseBranch}: they are not a part of the PR. `gh pr diff {n}` shows "
-                + "the PR as a whole.\n"
+                + $"the PR as a whole (`git diff origin/{baseBranch}...HEAD` if GitHub refuses a PR that large).\n"
                 + "- The file contents in your earlier messages can be out of date. Before you quote or judge code "
                 + "that changed, read its current version.";
         }

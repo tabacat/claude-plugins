@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text.Encodings.Web;
+using Aiflow.Core;
 using Aiflow.Server.Auth;
 using Aiflow.Server.Options;
 using Microsoft.AspNetCore.Antiforgery;
@@ -10,10 +11,34 @@ namespace Aiflow.Server.Panel;
 /// <summary>The panel page and the anonymous PWA files.</summary>
 public static class PanelEndpoints
 {
+    /// <summary>The hub page (signed-in users only, mode <c>server</c>) and the PWA files.</summary>
     public static IEndpointRouteBuilder MapPanel(this IEndpointRouteBuilder app)
     {
         app.MapGet("/", PageAsync).RequireAuthorization(AuthSetup.UserPolicy);
+        return app.MapStatic();
+    }
 
+    /// <summary>
+    /// The local page (mode <c>local</c>, the panel token, the language of this machine) and the PWA files. The
+    /// local middleware already allowed the request; the page itself needs no sign-in.
+    /// </summary>
+    public static IEndpointRouteBuilder MapLocalPanel(this IEndpointRouteBuilder app, string token)
+    {
+        app.MapGet("/", (HttpContext context, PanelAssets assets) => LocalPage(context, assets, token));
+        return app.MapStatic();
+    }
+
+    /// <summary>
+    /// <c>panel_csp(nonce)</c> of the local panel: the CSP of the hub without <c>form-action</c>, with
+    /// <c>worker-src 'self'</c> for the service worker of the local panel.
+    /// </summary>
+    public static string LocalContentSecurityPolicy(string nonce) =>
+        "default-src 'self'; script-src 'nonce-" + nonce + "'; worker-src 'self'; style-src 'self' 'unsafe-inline'; "
+        + "img-src 'self' data:; connect-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'none'; "
+        + "frame-ancestors 'none'";
+
+    private static IEndpointRouteBuilder MapStatic(this IEndpointRouteBuilder app)
+    {
         // Browsers fetch the manifest and the icons without cookies.
         app.MapGet("/manifest.webmanifest", (PanelAssets assets, HttpContext context) =>
             Static(context, assets.Manifest, "application/manifest+json")).AllowAnonymous();
@@ -47,16 +72,27 @@ public static class PanelEndpoints
     {
         var nonce = Convert.ToBase64String(RandomNumberGenerator.GetBytes(16));
         var token = antiforgery.GetAndStoreTokens(context).RequestToken ?? string.Empty;
-        var encoder = HtmlEncoder.Default;
+        return Page(context, assets, "server", AiflowOptions.EffectiveLang(options.Value.Lang), nonce, token, ContentSecurityPolicy(nonce));
+    }
 
+    private static IResult LocalPage(HttpContext context, PanelAssets assets, string token)
+    {
+        var nonce = Convert.ToBase64String(RandomNumberGenerator.GetBytes(16));
+        return Page(context, assets, "local", Lang.Current, nonce, token, LocalContentSecurityPolicy(nonce));
+    }
+
+    private static IResult Page(
+        HttpContext context, PanelAssets assets, string mode, string lang, string nonce, string token, string csp)
+    {
+        var encoder = HtmlEncoder.Default;
         var html = assets.Template
-            .Replace(PanelAssets.Mode, "server", StringComparison.Ordinal)
-            .Replace(PanelAssets.Lang, encoder.Encode(AiflowOptions.EffectiveLang(options.Value.Lang)), StringComparison.Ordinal)
+            .Replace(PanelAssets.Mode, mode, StringComparison.Ordinal)
+            .Replace(PanelAssets.Lang, encoder.Encode(lang), StringComparison.Ordinal)
             .Replace(PanelAssets.Nonce, encoder.Encode(nonce), StringComparison.Ordinal)
             .Replace(PanelAssets.Token, encoder.Encode(token), StringComparison.Ordinal);
 
         context.Response.Headers.CacheControl = "no-store";
-        context.Response.Headers.ContentSecurityPolicy = ContentSecurityPolicy(nonce);
+        context.Response.Headers.ContentSecurityPolicy = csp;
         return Results.Content(html, "text/html; charset=utf-8");
     }
 

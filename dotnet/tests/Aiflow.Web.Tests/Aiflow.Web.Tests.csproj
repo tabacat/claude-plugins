@@ -12,6 +12,8 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\src\Aiflow.Web\Aiflow.Web.csproj" />
+    <!-- Temporary projects and aiflow home folders for the local mode. -->
+    <ProjectReference Include="..\Aiflow.Testing\Aiflow.Testing.csproj" />
   </ItemGroup>
   <ItemGroup>
     <Using Include="Xunit" />

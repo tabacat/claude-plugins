@@ -1,0 +1,244 @@
+using System.Net;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using Aiflow.Core;
+using Aiflow.Server.Data;
+using Aiflow.Server.Modes;
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace Aiflow.Server.Tests.Local;
+
+[Collection(LocalCollection.Name)]
+public sealed partial class LocalModeTests() : LocalCase("ru")
+{
+    [GeneratedRegex("<script\\b[^>]*>")]
+    private static partial Regex ScriptTag();
+
+    [GeneratedRegex("nonce-([^']+)'")]
+    private static partial Regex CspNonce();
+
+    [Fact]
+    public async Task State_lists_the_projects_of_every_source_in_order()
+    {
+        await using var host = await LocalHost.StartAsync(s =>
+        {
+            s.AddSingleton<IProjectSource>(new FakeSource("a", "b"));
+            s.AddSingleton<IProjectSource>(new FakeSource("c"));
+            s.AddSingleton<IActionTarget>(new FakeTarget());
+        });
+
+        var reply = await host.GetAsync("/api/state");
+
+        Assert.Equal(HttpStatusCode.OK, reply.Status);
+        var state = reply.Json;
+        Assert.Equal(["version", "lang", "service", "now", "projects"], state.EnumerateObject().Select(p => p.Name));
+        Assert.Equal(BuildInfo.Current, state.GetProperty("version").GetString());
+        Assert.Equal("ru", state.GetProperty("lang").GetString());
+        Assert.True(state.GetProperty("service").GetBoolean());
+        Assert.NotNull(Time.ParseIso(state.GetProperty("now").GetString()));
+        Assert.Equal(["a", "b", "c"], state.GetProperty("projects").EnumerateArray().Select(p => p.GetProperty("key").GetString()));
+    }
+
+    [Fact]
+    public async Task Action_with_the_token_goes_to_the_target()
+    {
+        var target = new FakeTarget();
+        await using var host = await LocalHost.StartAsync(new FakeSource(), target);
+
+        var reply = await host.ActionAsync("""{"action": "tick", "project": "p"}""");
+
+        Assert.Equal(HttpStatusCode.OK, reply.Status);
+        Assert.True(reply.Json.GetProperty("ok").GetBoolean());
+        Assert.Equal("""{"action": "tick", "project": "p"}""", Assert.Single(target.Bodies));
+    }
+
+    [Fact]
+    public async Task Action_without_the_right_token_is_403_and_never_reaches_the_target()
+    {
+        var target = new FakeTarget();
+        await using var host = await LocalHost.StartAsync(new FakeSource(), target);
+
+        foreach (var token in new[] { null, string.Empty, "wrong", LocalHost.Token + "x", LocalHost.Token.ToUpperInvariant() })
+        {
+            var reply = await host.ActionAsync("""{"action": "tick"}""", token);
+            LocalAssert.Error(reply, HttpStatusCode.Forbidden, "forbidden");
+        }
+
+        Assert.Empty(target.Bodies);
+    }
+
+    [Fact]
+    public async Task Foreign_host_is_403_json_on_the_api_and_text_elsewhere()
+    {
+        var target = new FakeTarget();
+        await using var host = await LocalHost.StartAsync(new FakeSource("a"), target);
+
+        LocalAssert.Error(await host.GetAsync("/api/state", host: "evil.example"), HttpStatusCode.Forbidden, "forbidden");
+        LocalAssert.Error(
+            await host.SendAsync(HttpMethod.Post, "/api/action", """{"action": "tick"}""", host: "attacker.test:80"),
+            HttpStatusCode.Forbidden, "forbidden");
+
+        var page = await host.GetAsync("/", host: "127.0.0.1.evil.example");
+        Assert.Equal(HttpStatusCode.Forbidden, page.Status);
+        Assert.Equal("forbidden", page.Body);
+        Assert.StartsWith("text/plain", page.Response.Content.Headers.ContentType!.ToString(), StringComparison.Ordinal);
+        Assert.Empty(target.Bodies);
+
+        Assert.Equal(HttpStatusCode.OK, (await host.GetAsync("/api/state", host: "localhost:1")).Status);
+        Assert.Equal(HttpStatusCode.OK, (await host.GetAsync("/api/state", host: "127.0.0.1")).Status);
+    }
+
+    [Theory]
+    [InlineData("/node/v1/ping")]
+    [InlineData("/node/v1/commands")]
+    [InlineData("/api/nodes")]
+    [InlineData("/api/nodes/abc/approve")]
+    [InlineData("/api/audit")]
+    [InlineData("/api/commands/00000000-0000-0000-0000-000000000000")]
+    [InlineData("/api/session")]
+    [InlineData("/healthz")]
+    [InlineData("/signin-oidc")]
+    public async Task Hub_routes_do_not_exist(string path)
+    {
+        await using var host = await LocalHost.StartAsync(new FakeSource(), new FakeTarget());
+
+        Assert.Equal(HttpStatusCode.NotFound, (await host.GetAsync(path)).Status);
+    }
+
+    [Fact]
+    public async Task Unknown_api_path_is_404_json()
+    {
+        await using var host = await LocalHost.StartAsync(new FakeSource(), new FakeTarget());
+
+        LocalAssert.Error(await host.GetAsync("/api/nothing"), HttpStatusCode.NotFound, "not found");
+        LocalAssert.Error(await host.SendAsync(HttpMethod.Post, "/api/nothing", "{}"), HttpStatusCode.NotFound, "not found");
+    }
+
+    [Fact]
+    public async Task No_database_and_no_sign_in_are_registered()
+    {
+        await using var host = await LocalHost.StartAsync(new FakeSource(), new FakeTarget());
+
+        Assert.Null(host.App.Services.GetService<AiflowDbContext>());
+        var schemes = host.App.Services.GetService<IAuthenticationSchemeProvider>();
+        if (schemes is not null)
+        {
+            Assert.Empty(await schemes.GetAllSchemesAsync());
+        }
+    }
+
+    [Fact]
+    public async Task Page_has_the_token_the_local_mode_and_the_language_of_this_machine()
+    {
+        await using var host = await LocalHost.StartAsync(new FakeSource(), new FakeTarget());
+
+        var reply = await host.GetAsync("/");
+
+        Assert.Equal(HttpStatusCode.OK, reply.Status);
+        Assert.Equal("text/html; charset=utf-8", reply.Response.Content.Headers.ContentType!.ToString());
+        Assert.Contains("no-store", reply.Response.Headers.CacheControl!.ToString(), StringComparison.Ordinal);
+        Assert.Equal("nosniff", reply.Response.Headers.GetValues("X-Content-Type-Options").Single());
+        Assert.DoesNotContain("__AIFLOW_", reply.Body, StringComparison.Ordinal);
+        Assert.Contains("<meta name=\"aiflow-mode\" content=\"local\">", reply.Body, StringComparison.Ordinal);
+        Assert.Contains($"name=\"aiflow-token\" content=\"{LocalHost.Token}\"", reply.Body, StringComparison.Ordinal);
+        Assert.Contains("<html lang=\"ru\">", reply.Body, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Page_runs_under_the_local_csp_with_a_fresh_nonce()
+    {
+        await using var host = await LocalHost.StartAsync(new FakeSource(), new FakeTarget());
+
+        var nonces = new List<string>();
+        for (var i = 0; i < 2; i++)
+        {
+            var reply = await host.GetAsync("/");
+            var csp = reply.Response.Headers.GetValues("Content-Security-Policy").Single();
+            var nonce = CspNonce().Match(csp).Groups[1].Value;
+
+            Assert.NotEmpty(nonce);
+            Assert.Equal(
+                $"default-src 'self'; script-src 'nonce-{nonce}'; worker-src 'self'; style-src 'self' 'unsafe-inline'; "
+                + "img-src 'self' data:; connect-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'none'; "
+                + "frame-ancestors 'none'",
+                csp);
+            var scripts = ScriptTag().Matches(reply.Body);
+            Assert.NotEmpty(scripts);
+            foreach (Match script in scripts)
+            {
+                // The attribute is HTML-encoded; the browser compares the decoded value.
+                Assert.Contains($"nonce=\"{nonce}\"", WebUtility.HtmlDecode(script.Value), StringComparison.Ordinal);
+            }
+
+            nonces.Add(nonce);
+        }
+
+        Assert.NotEqual(nonces[0], nonces[1]);
+    }
+
+    [Fact]
+    public async Task Pwa_files_and_fonts_are_served_without_the_token()
+    {
+        await using var host = await LocalHost.StartAsync(new FakeSource(), new FakeTarget());
+
+        var manifest = await host.GetAsync("/manifest.webmanifest");
+        Assert.Equal(HttpStatusCode.OK, manifest.Status);
+        Assert.Equal(
+            await File.ReadAllTextAsync(Path.Combine(AppContext.BaseDirectory, "plugin", "web", "manifest.ru.webmanifest")),
+            manifest.Body);
+        Assert.Equal(HttpStatusCode.OK, (await host.GetAsync("/icon-192.png")).Status);
+        Assert.Equal(HttpStatusCode.NotFound, (await host.GetAsync("/fonts/missing.woff2")).Status);
+    }
+
+    [Fact]
+    public async Task Server_listens_on_the_loopback_address_only()
+    {
+        await using var host = await LocalHost.StartAsync(new FakeSource(), new FakeTarget());
+
+        Assert.NotEmpty(host.Addresses);
+        foreach (var address in host.Addresses)
+        {
+            Assert.Equal("127.0.0.1", new Uri(address).Host);
+        }
+    }
+
+    [Fact]
+    public async Task Bad_json_is_400_with_the_parser_message()
+    {
+        var target = new FakeTarget();
+        await using var host = await LocalHost.StartAsync(new FakeSource(), target);
+
+        var reply = await host.ActionAsync("{not json");
+
+        Assert.Equal(HttpStatusCode.BadRequest, reply.Status);
+        Assert.False(string.IsNullOrWhiteSpace(reply.Error));
+        Assert.Empty(target.Bodies);
+    }
+
+    [Fact]
+    public async Task Large_body_and_any_json_value_reach_the_target()
+    {
+        var target = new FakeTarget();
+        await using var host = await LocalHost.StartAsync(new FakeSource(), target);
+        var big = JsonSerializer.Serialize(new { action = "amend", value = new string('x', 100 * 1024) });
+
+        Assert.Equal(HttpStatusCode.OK, (await host.ActionAsync(big)).Status);
+        Assert.Equal(HttpStatusCode.OK, (await host.ActionAsync("[1, 2]")).Status);
+        Assert.Equal(HttpStatusCode.OK, (await host.ActionAsync(string.Empty)).Status);
+
+        Assert.Equal([big, "[1, 2]", "{}"], target.Bodies);
+    }
+
+    [Fact]
+    public async Task Settings_go_to_the_target_with_the_refresh_flag()
+    {
+        var target = new FakeTarget();
+        await using var host = await LocalHost.StartAsync(new FakeSource(), target);
+
+        Assert.Equal(HttpStatusCode.OK, (await host.GetAsync("/api/settings?project=k&refresh=1")).Status);
+        Assert.Equal(HttpStatusCode.OK, (await host.GetAsync("/api/settings?project=k")).Status);
+
+        Assert.Equal([("k", true), ("k", false)], target.Settings);
+    }
+}

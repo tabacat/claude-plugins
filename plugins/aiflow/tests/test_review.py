@@ -321,6 +321,39 @@ class ReviewMain(ProjectCase):
         self.assertIn("merge the base branch", res["message"])
         self.assertEqual((kicks, self.reviewer_calls, self.r.merges), ([], [], []))
 
+    def test_diff_of_a_pr_with_too_many_files_comes_from_git(self):
+        """GitHub не отдаёт дифф PR больше 300 файлов. Так было: PR с эталонными данными тестов падал со «сбоем
+        инструмента» и ждал человека."""
+        calls = []
+
+        class R:
+            plain_env: dict = {}
+
+            def __init__(self, error):
+                self.error = error
+
+            def gh_run(self, *a, **k):
+                raise RuntimeError(self.error)
+
+            def run(self, cmd, **k):
+                calls.append(tuple(cmd[1:]))
+                return out("a.py\nb.py\n" if "--name-only" in cmd else DIFF)
+
+        big = ("gh pr diff: could not find pull request diff: HTTP 406: Sorry, the diff exceeded the maximum number "
+               "of files (300).")
+        self.assertEqual(review.pr_diff(R(big), 7, "main", "sha1"), (DIFF, ["a.py", "b.py"], True))
+        self.assertEqual(calls, [("fetch", "-q", "origin", "main", "refs/pull/7/head"), ("diff", "origin/main...sha1"),
+                                 ("diff", "--name-only", "origin/main...sha1")])
+        with self.assertRaises(RuntimeError):  # другой сбой gh — не повод молча брать дифф из git
+            review.pr_diff(R("gh pr diff: HTTP 502"), 7, "main", "sha1")
+        self.assertEqual(review.pr_diff(self.r, 1, "main", "sha1"), (DIFF, ["src/a.py"], False))
+
+    def test_reviewer_of_a_pr_with_too_many_files_reads_the_diff_from_git(self):
+        text = review.build_brief(7, {"title": "t"}, "main", "", True, local_diff=True)
+        self.assertIn("do not call `gh pr diff`", text)
+        self.assertIn("git diff --name-only origin/main...HEAD", text)
+        self.assertIn("gh pr diff 7", review.build_brief(7, {"title": "t"}, "main", "", True))
+
     def test_no_checks_is_not_a_pass_when_ci_is_required(self):
         (self.root / ".github" / "workflows").mkdir(parents=True)
         (self.root / ".github" / "workflows" / "ci.yml").write_text("name: CI\n", encoding="utf-8")
