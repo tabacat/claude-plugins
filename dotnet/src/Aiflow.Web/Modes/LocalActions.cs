@@ -14,11 +14,20 @@ public delegate (int Status, JsonObject Body) ActionHandler(Store? store, JsonOb
 /// The actions of the local panel (<c>Actions.run</c> of <c>aiflow_actions.py</c>, origin <see cref="Panel"/>): the
 /// project is found and checked as <see cref="ActionRegistry"/> says, then the handler of the action runs. An action of
 /// the registry without a handler answers 501: it is not ported yet.
+/// <paramref name="handled"/>: the service panel is told (project key, task id) when an action of
+/// <see cref="HandlesTask"/> succeeded: the user took up the task, its desktop notifications are no longer needed.
 /// </summary>
-public sealed class LocalActions(IReadOnlyDictionary<string, ActionHandler> handlers, LocalProjects projects) : IActionTarget
+public sealed class LocalActions(IReadOnlyDictionary<string, ActionHandler> handlers, LocalProjects projects,
+    Action<string, string>? handled = null) : IActionTarget
 {
     /// <summary><c>PANEL</c>: the origin of the actions of the local panel.</summary>
     public const string Panel = "panel";
+
+    /// <summary><c>HANDLES_TASK</c>: the actions with which the user takes up a task.</summary>
+    public static readonly IReadOnlySet<string> HandlesTask = new HashSet<string>(StringComparer.Ordinal)
+    {
+        "retry", "approve", "cancel", "hold", "amend", "add_files", "after", "open_session", "open_reviewer", "allow_paths",
+    };
 
     /// <summary><c>run</c>: the status and the JSON answer of the action in <paramref name="body"/>.</summary>
     public (int Status, JsonObject Body) Run(JsonNode? body, string origin = Panel)
@@ -33,15 +42,17 @@ public sealed class LocalActions(IReadOnlyDictionary<string, ActionHandler> hand
         try
         {
             Store? store = null;
+            var storeKey = string.Empty;
             var need = entry?.Need ?? ActionNeed.Init;
             if (need != ActionNeed.None)
             {
                 var all = projects.Stores();
                 var key = request["project"] is JsonValue p && p.TryGetValue<string>(out var k) ? k : string.Empty;
                 store = all.FirstOrDefault(e => e.Key == key).Value;
+                storeKey = key;
                 if (store is null && all.Count == 1 && !Py.Truthy(request["project"]))
                 {
-                    store = all[0].Value;
+                    (storeKey, store) = all[0];
                 }
 
                 if (store is null)
@@ -66,7 +77,14 @@ public sealed class LocalActions(IReadOnlyDictionary<string, ActionHandler> hand
                     $"действие «{entry.Name}» ещё не перенесено в .NET", $"action \"{entry.Name}\" is not ported to .NET yet"));
             }
 
-            return handler(store, request, origin);
+            var reply = handler(store, request, origin);
+            if (reply.Status < 400 && handled is not null && store is not null && HandlesTask.Contains(entry.Name)
+                && Py.Truthy(request["id"]))
+            {
+                handled(storeKey, Py.Str(request["id"]));
+            }
+
+            return reply;
         }
         catch (Exception e) when (e is ArgumentException or IOException or AiflowError)
         {

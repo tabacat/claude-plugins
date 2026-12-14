@@ -213,6 +213,8 @@ public abstract class CliCase : IDisposable
             return 0;
         },
         TerminalColumns = () => null,
+        ServiceSeams = ServiceSeams,
+        AutostartEnabled = () => false,
         Which = name => Tools.GetValueOrDefault(name),
         StdinIsTerminal = () => StdinIsTerminal,
         Environment = name => Variables.GetValueOrDefault(name),
@@ -223,6 +225,9 @@ public abstract class CliCase : IDisposable
         },
         Command = () => CommandLine,
     };
+
+    /// <summary>The seams of the service commands; null: the real ones.</summary>
+    protected Func<Commands.CliContext, ServiceSeams>? ServiceSeams { get; set; }
 
     /// <summary>One <c>aiflow</c> command line: the exit code, stdout and stderr.</summary>
     protected (int Code, string Out, string Err) Run(params string[] args) => RunWithInput(string.Empty, args);

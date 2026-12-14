@@ -47,6 +47,9 @@ public static class Cli
         ["cancel"] = TaskControlCommands.Cancel,
         ["allow-path"] = TaskControlCommands.AllowPath,
         ["attach"] = TaskControlCommands.Attach,
+        ["run"] = ServiceCommands.Run,
+        ["ui"] = ServiceCommands.Ui,
+        ["stop"] = ServiceCommands.Stop,
     };
 
     /// <summary>The ported commands of <see cref="Rootless"/>: they get the root or null.</summary>
@@ -57,6 +60,11 @@ public static class Cli
         ["doctor"] = c => DoctorCommand.Run(AsCliContext(c)),
         ["gh-env"] = c => GhEnvCommand.Run(AsCliContext(c)),
         ["intake-rules"] = c => IntakeRulesCommand.Run(AsCliContext(c)),
+        ["service"] = ServiceCommands.Service,
+        ["up"] = ServiceCommands.Up,
+        ["down"] = ServiceCommands.Down,
+        ["projects"] = ServiceCommands.Projects,
+        ["forget"] = ServiceCommands.Forget,
     };
 
     /// <summary>The context of a command class for a rootless run: <see cref="CliContext.RepositoryRoot"/> may be null.</summary>
@@ -136,9 +144,16 @@ public static class Cli
 
             if (Rootless.Contains(cmd))
             {
-                return RootlessHandlers.TryGetValue(cmd, out var rootless)
+                // up --autostart / down --no-autostart change the start at sign-in: a later part of the port
+                var autostart = cmd switch
+                {
+                    "up" when parsed["autostart"] is not null => parsed.Flag("autostart") ? "--autostart" : "--no-autostart",
+                    "down" when parsed.Flag("no_autostart") => "--no-autostart",
+                    _ => null,
+                };
+                return autostart is null && RootlessHandlers.TryGetValue(cmd, out var rootless)
                     ? rootless(new RootlessContext(parsed, root, stdin, stdout, stderr, seams))
-                    : NotPorted($"aiflow {cmd}", stderr);
+                    : NotPorted(autostart is null ? $"aiflow {cmd}" : $"aiflow {cmd} {autostart}", stderr);
             }
 
             if (root is null)

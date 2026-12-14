@@ -66,7 +66,16 @@ public sealed class ServiceClient
             : [.. es, new JsonObject { ["root"] = Norm(root), ["added_at"] = Time.Iso(_clock) }]);
     }
 
-    /// <summary><c>global_config</c>: <c>{"ui_port": 8765}</c> updated with <c>config.json</c> of the home.</summary>
+    /// <summary><c>forget</c>: removes the project from the registry; true when it was there.</summary>
+    public bool Forget(string root)
+    {
+        var key = PanelLinks.ProjectKey(root);
+        return EditRegistry(es => es.Any(e => PanelLinks.ProjectKey(Py.Str(e["root"])) == key)
+            ? [.. es.Where(e => PanelLinks.ProjectKey(Py.Str(e["root"])) != key)]
+            : null);
+    }
+
+    /// <summary><c>global_config</c>:<c>{"ui_port": 8765}</c> updated with <c>config.json</c> of the home.</summary>
     public static JsonObject GlobalConfig()
     {
         var cfg = new JsonObject { ["ui_port"] = DefaultPort };

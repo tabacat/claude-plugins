@@ -95,6 +95,17 @@ public static partial class ServeProcesses
         return OperatingSystem.IsWindows() ? SpawnWindows(command, cwd, log, env) : SpawnPosix(command, cwd, log, env);
     }
 
+    /// <summary>
+    /// A shell command apart from the calling process, as <see cref="Spawn"/> starts it (own group or session, the job
+    /// left on Windows when allowed, output appended to <paramref name="log"/>), but with the environment
+    /// <paramref name="env"/> as given and no header line: the start of the aiflow service. → the pid.
+    /// </summary>
+    public static int SpawnDetached(string command, string cwd, string log, IDictionary<string, string> env)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(log))!);
+        return OperatingSystem.IsWindows() ? SpawnWindows(command, cwd, log, env) : SpawnPosix(command, cwd, log, env);
+    }
+
     /// <summary><c>port_pids</c>: who listens on the port (Windows, netstat): a child that outlived its shell holds the port itself.</summary>
     public static HashSet<int> PortPids(int port)
     {

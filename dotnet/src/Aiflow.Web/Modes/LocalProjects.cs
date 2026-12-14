@@ -8,8 +8,11 @@ namespace Aiflow.Server.Modes;
 /// The projects of this machine for the local panel. <paramref name="roots"/> gives the project folders (the service's
 /// list); a folder whose key (<see cref="PanelLinks.ProjectKey"/>) repeats an earlier one is dropped.
 /// <paramref name="links"/>: the panel of the running service (default: read on this machine).
+/// <paramref name="sessions"/>: the sessions and repository addresses of the projects (the service's cache); null:
+/// none, and <c>sessions_loading</c> is false.
 /// </summary>
-public sealed class LocalProjects(Func<IEnumerable<string>> roots, TimeProvider time, IPanelLinks? links = null) : IProjectSource
+public sealed class LocalProjects(Func<IEnumerable<string>> roots, TimeProvider time, IPanelLinks? links = null,
+    ISessionCache? sessions = null) : IProjectSource
 {
     /// <summary>The stores of the projects by key, in the order of <c>roots</c>.</summary>
     public IReadOnlyList<KeyValuePair<string, Store>> Stores()
@@ -64,8 +67,9 @@ public sealed class LocalProjects(Func<IEnumerable<string>> roots, TimeProvider 
 
         try
         {
-            var state = ViewState.BuildState(store, clock: time, links: links);
-            state["sessions_loading"] = false;
+            var (known, repoUrl, loaded) = sessions?.Get(key, store) ?? (null, string.Empty, true);
+            var state = ViewState.BuildState(store, known, repoUrl, clock: time, links: links);
+            state["sessions_loading"] = !loaded;
             foreach (var (k, v) in baseKeys)
             {
                 state[k] = v?.DeepClone();

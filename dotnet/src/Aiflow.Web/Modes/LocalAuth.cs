@@ -1,10 +1,13 @@
+using System.Globalization;
 using System.Net;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Aiflow.Core;
 using Aiflow.Server.Auth;
 using Aiflow.Server.Panel;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace Aiflow.Server.Modes;
 
@@ -12,17 +15,27 @@ namespace Aiflow.Server.Modes;
 /// The local panel of the service (the HTTP part of <c>aiflow_ui.py</c>): Kestrel listens on <c>127.0.0.1</c> only,
 /// every request must name <c>127.0.0.1</c> or <c>localhost</c> as its host, and every POST carries the panel token in
 /// <c>X-Aiflow-Token</c>. No sign-in, cookies, antiforgery, database or node protocol.
+/// <paramref name="service"/>: the panel of the service. Only it has <c>POST /api/notify</c> (with CORS and the notify
+/// token instead of the panel token) and answers <c>service: true</c> in <c>/api/state</c>.
 /// </summary>
-public sealed class LocalAuth(string token, int port) : AuthMode
+public sealed class LocalAuth(string token, int port, bool service = true) : AuthMode
 {
     /// <summary>The header of the panel token (the same name the hub gives its antiforgery token).</summary>
     public const string TokenHeader = AuthSetup.AntiforgeryHeader;
+
+    /// <summary>The path of the external events.</summary>
+    public const string NotifyPath = "/api/notify";
+
+    /// <summary>How long <c>/api/wait</c> waits for a change.</summary>
+    public static readonly TimeSpan WaitTimeout = TimeSpan.FromSeconds(25);
 
     private readonly byte[] _token = Encoding.UTF8.GetBytes(token);
 
     public string Token => token;
 
     public int Port => port;
+
+    public override bool StateService => service;
 
     public override string StateVersion => BuildInfo.Current;
 
@@ -41,17 +54,30 @@ public sealed class LocalAuth(string token, int port) : AuthMode
     {
         builder.WebHost.ConfigureKestrel(o => o.Listen(IPAddress.Loopback, port));
         builder.Services.AddSingleton(PanelAssets.Load(Lang.Current));
+        builder.Services.TryAddSingleton<ChangeFeed>();
     }
 
     public override void UseMiddleware(WebApplication app) => app.Use(async (context, next) =>
     {
+        var notify = service && context.Request.Path.Equals(NotifyPath, StringComparison.Ordinal);
+        if (notify)
+        {
+            // a webhook from a page in the browser: fetch with JSON asks CORS first, and every answer carries it
+            var headers = context.Response.Headers;
+            headers["Access-Control-Allow-Origin"] = "*";
+            headers["Access-Control-Allow-Methods"] = "POST, OPTIONS";
+            headers["Access-Control-Allow-Headers"] = "Content-Type, X-Aiflow-Token";
+            headers["Access-Control-Allow-Private-Network"] = "true";
+        }
+
         if (!HostOk(context.Request.Headers.Host.ToString()))
         {
             await ForbidAsync(context, json: context.Request.Path.StartsWithSegments("/api"));
             return;
         }
 
-        if (HttpMethods.IsPost(context.Request.Method) && !TokenOk(context.Request.Headers[TokenHeader].ToString()))
+        // /api/notify checks its own token (the notify token): a tool's webhook does not know the panel token
+        if (!notify && HttpMethods.IsPost(context.Request.Method) && !TokenOk(context.Request.Headers[TokenHeader].ToString()))
         {
             await ForbidAsync(context, json: true);
             return;
@@ -66,6 +92,13 @@ public sealed class LocalAuth(string token, int port) : AuthMode
 
     public override void MapRoutes(WebApplication app, RouteGroupBuilder api)
     {
+        api.MapGet("/wait", WaitAsync);
+        if (service)
+        {
+            api.MapMethods("/notify", [HttpMethods.Options], () => Results.StatusCode(StatusCodes.Status204NoContent));
+            api.MapPost("/notify", NotifyAsync);
+        }
+
         api.Map("/{**path}", () => Results.Json(new { error = "not found" }, statusCode: StatusCodes.Status404NotFound));
         app.MapLocalPanel(token);
     }
@@ -85,6 +118,67 @@ public sealed class LocalAuth(string token, int port) : AuthMode
         {
             return (default, Results.Json(new { error = e.Message }, statusCode: StatusCodes.Status400BadRequest));
         }
+    }
+
+    // /api/wait?gen=N: the answer comes as soon as the queue changed, or after 25 s; without a number at once
+    private static async Task<IResult> WaitAsync(HttpContext context, ChangeFeed feed)
+    {
+        var given = context.Request.Query["gen"].LastOrDefault();
+        if (!int.TryParse(given, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var gen))
+        {
+            return Results.Json(new { gen = feed.Current });
+        }
+
+        return Results.Json(new { gen = await feed.WaitAsync(gen, WaitTimeout, context.RequestAborted) });
+    }
+
+    // _notify: an external event becomes an amendment of a task. The token is notify.token, in the header or ?token=
+    // (the webhook of another tool sets no headers); the query, without the token, fills the fields of each event
+    private static async Task<IResult> NotifyAsync(HttpContext context, IEventSink sink)
+    {
+        var query = context.Request.Query.ToDictionary(q => q.Key, q => q.Value.LastOrDefault() ?? string.Empty, StringComparer.Ordinal);
+        var header = context.Request.Headers[TokenHeader].ToString();
+        var given = header.Length > 0 ? header : query.GetValueOrDefault("token", string.Empty);
+        if (!CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(given), Encoding.UTF8.GetBytes(sink.NotifyToken())))
+        {
+            // the token first: the body of a stranger is not read (Kestrel drains or drops the rest of it)
+            return Results.Json(new { error = "forbidden" }, statusCode: StatusCodes.Status403Forbidden);
+        }
+
+        using var buffer = new MemoryStream();
+        await context.Request.Body.CopyToAsync(buffer, context.RequestAborted);
+        JsonNode? body;
+        try
+        {
+            body = buffer.Length == 0 ? new JsonObject() : JsonNode.Parse(buffer.ToArray());
+        }
+        catch (JsonException e)
+        {
+            return Results.Json(new { error = e.Message }, statusCode: StatusCodes.Status400BadRequest);
+        }
+
+        IEnumerable<JsonNode?> items = body is JsonArray list ? list : [body];
+        var results = new JsonArray();
+        var ok = true;
+        foreach (var item in items.OfType<JsonObject>())
+        {
+            var ev = new JsonObject();
+            foreach (var (key, value) in query.Where(q => q.Key != "token"))
+            {
+                ev[key] = value;
+            }
+
+            foreach (var (key, value) in item)
+            {
+                ev[key] = value?.DeepClone();
+            }
+
+            var result = sink.Submit(ev);
+            ok &= Py.Truthy(result["ok"]);
+            results.Add(result);
+        }
+
+        return Results.Json(new JsonObject { ["ok"] = ok, ["results"] = results });
     }
 
     private bool TokenOk(string given) => CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(given), _token);
