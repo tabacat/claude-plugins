@@ -1,0 +1,816 @@
+using System.Text.Json.Nodes;
+using Aiflow.Queue.Dispatch;
+using Aiflow.View;
+
+namespace Aiflow.Queue.Tests.Dispatch;
+
+/// <summary>What the base-branch tests share: the queue, its pauses and the repair record.</summary>
+public abstract class BaseCase : ProjectCase
+{
+    protected const string Sha = "abc1234def5678";
+
+    protected const string RunUrl = "https://example.test/runs/7";
+
+    /// <summary><c>red</c>: the last build of the base branch failed.</summary>
+    protected void Red(int attempt = 1, string? sha = null) => Gh.PushRun = new JsonObject
+    {
+        ["status"] = "completed",
+        ["conclusion"] = "failure",
+        ["url"] = RunUrl,
+        ["headSha"] = sha ?? Sha,
+        ["databaseId"] = 7,
+        ["attempt"] = attempt,
+        ["displayTitle"] = "Merge ui",
+    };
+
+    /// <summary><c>fix</c>: <c>q["base_fix"]</c>, or an empty object.</summary>
+    protected JsonObject Fix() => Store.Queue()["base_fix"] as JsonObject ?? [];
+
+    /// <summary><c>pauses</c>: the reasons to pause, sorted.</summary>
+    protected List<string> Pauses() =>
+        [.. (Store.Queue()["pauses"] as JsonObject ?? []).Select(p => p.Key).Order(StringComparer.Ordinal)];
+
+    protected List<string> BaseFixTasks() =>
+        [.. Store.Tasks().Where(t => Py.Truthy(t["base_fix"])).Select(t => Py.Str(t["id"]))];
+
+    protected List<string> TaskIds() => [.. Store.Tasks().Select(t => Py.Str(t["id"]))];
+
+    protected JsonObject? Hold() => PanelState()["review_hold"] as JsonObject;
+
+    protected static string Joined(IEnumerable<JsonObject> events, string? kind = null) =>
+        string.Join(" ", events.Where(e => kind is null || Py.Str(e["kind"]) == kind).Select(e => Py.Str(e["text"])));
+
+    protected void ToQueue(Action<JsonObject> change)
+    {
+        var q = Store.Queue();
+        change(q);
+        Store.SaveQueue(q);
+    }
+}
+
+/// <summary>The red base branch of <c>Pauses</c> of <c>test_dispatcher.py</c>.</summary>
+public sealed class RedBranchPausesTests : BaseCase
+{
+    [Fact]
+    public void RedBaseBranchHoldsReviewsAndGreenReleasesThem()
+    {
+        Gh.PushRun = new JsonObject { ["status"] = "completed", ["conclusion"] = "failure", ["url"] = "u" };
+        Add("a");
+        var events = Tick();
+        Assert.Equal(["integration_red"], Pauses());
+        Assert.Contains("paused", Kinds(events));
+        Assert.Equal("planning", State("a")); // the red branch does not hold planning
+        Assert.DoesNotContain("paused", Kinds(Tick())); // not again each pass
+        Store.Command(new JsonObject { ["cmd"] = "resume" });
+        Tick();
+        Assert.Equal(["integration_red"], Pauses()); // a manual "resume" does not lift the red branch
+        Assert.Equal("u", Py.Str(Store.Queue()["pauses"]!["integration_red"]!["note"])); // the build address, for the panel
+        Gh.PushRun = new JsonObject { ["status"] = "completed", ["conclusion"] = "success" };
+        events = Tick();
+        Assert.Empty(Pauses());
+        Assert.Contains("unpaused", Kinds(events));
+    }
+
+    [Fact]
+    public void ManualResumeWithTheRedBranchLeft()
+    {
+        Gh.PushRun = new JsonObject { ["status"] = "completed", ["conclusion"] = "failure" };
+        Store.Command(new JsonObject { ["cmd"] = "pause" });
+        Add("a");
+        Tick();
+        Assert.Equal(["integration_red", "manual"], Pauses());
+        Assert.Equal("new", State("a")); // the manual pause holds everything
+        Store.Command(new JsonObject { ["cmd"] = "resume" });
+        var events = Tick();
+        Assert.Equal(["integration_red"], Pauses());
+        var text = Texts(events, "unpaused")[0]; // the queue goes on: this is not "the pause stays"
+        Assert.Contains("ревью и мерж ждут", text);
+        Assert.Equal("planning", State("a"));
+    }
+}
+
+/// <summary><c>BaseBranchCi</c> of <c>test_dispatcher.py</c>: the CI of the base branch in the project header.</summary>
+public sealed class BaseBranchCiTests : BaseCase
+{
+    private static JsonObject RunOf(string name, string? conclusion = "success", string status = "completed") => new()
+    {
+        ["workflowName"] = name,
+        ["status"] = status,
+        ["conclusion"] = conclusion,
+        ["createdAt"] = "2026-01-01T10:00:00Z",
+        ["headSha"] = "abc1234def",
+        ["url"] = $"https://example.test/runs/{name}",
+    };
+
+    private int ListCalls() => Gh.Calls.Count(c => c.Count >= 2 && c[0] == "run" && c[1] == "list");
+
+    private JsonObject? BaseCi() => Store.Queue()["base_ci"] as JsonObject;
+
+    [Fact]
+    public void RedWorkflowMakesTheStateRedAndPointsAtIt()
+    {
+        Gh.Runs = [RunOf("ci"), RunOf("deploy", "failure")];
+        Tick();
+        var b = BaseCi()!;
+        Assert.Equal(("master", "fail", "https://example.test/runs/deploy"),
+            (Py.Str(b["branch"]), Py.Str(b["state"]), Py.Str(b["url"])));
+        Assert.Equal([("ci", "ok"), ("deploy", "fail")],
+            ((JsonArray)b["workflows"]!).Select(w => (Py.Str(w!["name"]), Py.Str(w["state"]))));
+        Assert.True(Py.Truthy(b["checked_at"]));
+    }
+
+    [Fact]
+    public void RunningWorkflowAndGreen()
+    {
+        Gh.Runs = [RunOf("ci"), RunOf("deploy", null, "in_progress")];
+        Tick();
+        Assert.Equal("run", Py.Str(BaseCi()!["state"]));
+        Assert.Equal("https://example.test/runs/deploy", Py.Str(BaseCi()!["url"]));
+        Gh.Runs = [RunOf("ci"), RunOf("deploy", "cancelled")];
+        Tick();
+        Assert.Equal("ok", Py.Str(BaseCi()!["state"]));
+    }
+
+    [Fact]
+    public void NoPushWorkflowsNoField()
+    {
+        Tick();
+        Assert.False(Store.Queue().ContainsKey("base_ci"));
+        Gh.Runs = [RunOf("ci")];
+        Tick();
+        Assert.NotNull(BaseCi());
+        Gh.Runs = [];
+        Tick();
+        Assert.Null(BaseCi());
+    }
+
+    [Fact]
+    public void GhFailureKeepsTheLastValue()
+    {
+        Gh.Runs = [RunOf("ci")];
+        Tick();
+        var checkedAt = Py.Str(BaseCi()!["checked_at"]);
+        Gh.RunsDown = true;
+        Tick();
+        Assert.Equal(checkedAt, Py.Str(BaseCi()!["checked_at"]));
+        Assert.Equal("ok", Py.Str(BaseCi()!["state"]));
+    }
+
+    [Fact]
+    public void WatchingIntegrationReadsOncePerTick()
+    {
+        Gh.Runs = [RunOf("ci")];
+        Tick();
+        Tick();
+        Assert.Equal(2, ListCalls());
+    }
+
+    [Fact]
+    public void WithoutWatchingTheGreenStateIsReadAtMostEveryTwoMinutes()
+    {
+        SetConfig(new JsonObject { ["watch_integration"] = false });
+        Gh.Runs = [RunOf("ci")];
+        Tick();
+        Tick();
+        Assert.Equal(1, ListCalls());
+        ToQueue(q => q["base_ci_read_at"] = Ago(3));
+        Tick();
+        Assert.Equal(2, ListCalls());
+    }
+
+    [Fact]
+    public void WithoutWatchingARunningStateIsReadEveryTick()
+    {
+        SetConfig(new JsonObject { ["watch_integration"] = false });
+        Gh.Runs = [RunOf("ci", null, "in_progress")];
+        Tick();
+        Tick();
+        Assert.Equal(2, ListCalls());
+        Assert.Empty(Pauses());
+    }
+
+    [Fact]
+    public void RenamedBaseBranchDropsTheOldValue()
+    {
+        Gh.Runs = [RunOf("ci")];
+        Tick();
+        Gh.RunsDown = true;
+        Dispatcher.SeeBase(Store.Root, "main", true, DateTimeOffset.UtcNow);
+        SetConfig(new JsonObject { ["base_branch"] = "main" });
+        Tick();
+        Assert.Null(BaseCi());
+    }
+
+    [Fact]
+    public void StateCarriesIt()
+    {
+        Assert.False(PanelState().ContainsKey("base_ci"));
+        Gh.Runs = [RunOf("ci", "failure")];
+        Tick();
+        Assert.Equal("fail", Py.Str(PanelState()["base_ci"]!["state"]));
+    }
+}
+
+/// <summary><c>RedBaseHoldsOnlyReviews</c> of <c>test_dispatcher.py</c>: tasks are planned and written, only review and merge wait.</summary>
+public sealed class RedBaseHoldsOnlyReviewsTests : BaseCase
+{
+    private const string Url = "https://example.test/runs/1";
+
+    private List<JsonObject> RedTick()
+    {
+        Gh.PushRun = new JsonObject { ["status"] = "completed", ["conclusion"] = "failure", ["url"] = Url };
+        return Tick();
+    }
+
+    private List<JsonObject> GreenTick()
+    {
+        Gh.PushRun = new JsonObject { ["status"] = "completed", ["conclusion"] = "success" };
+        return Tick();
+    }
+
+    [Fact]
+    public void PlanningAndImplementationGoOn()
+    {
+        Add("a");
+        ToPlanReview("p", 3);
+        Gh.AddLabel(3, "plan-approved");
+        RedTick();
+        Tick();
+        Assert.Equal("planning", State("a"));
+        Assert.Equal("in_progress", State("p"));
+        var worker = Claude.Launched.First(x => Py.Str(x["agent"]) == "aiflow:worker");
+        Assert.Contains("The CI of the base branch master is red now", Py.Str(worker["prompt"])); // not to fix it
+        Assert.Contains(Url, Py.Str(worker["prompt"]));
+        var planner = Claude.Launched.First(x => Py.Str(x["name"]) == "planner: a");
+        Assert.DoesNotContain("is red now", Py.Str(planner["prompt"]));
+    }
+
+    [Fact]
+    public void ReadyPrWaitsForTheGreenBranch()
+    {
+        ToReady("a", 5);
+        RedTick();
+        Tick();
+        Assert.Equal("ready", State("a"));
+        Assert.Empty(Spawned);
+        Assert.Equal("ревью начнётся, когда базовая ветка позеленеет", Py.Str(Row("a")["activity"]));
+        GreenTick();
+        Assert.Equal("in_review", State("a"));
+    }
+
+    [Fact]
+    public void QueueIsNotCalledPaused()
+    {
+        var events = RedTick();
+        var text = Texts(events, "paused")[0];
+        Assert.Contains(Url, text);
+        Assert.Contains("Задачи планируются и пишутся как обычно", text);
+        Assert.Contains("продолжатся сами", text);
+        var state = PanelState();
+        Assert.Null(state["paused"]); // the icon, the status line and the chat say "pause" by it
+        var hold = (JsonObject)state["review_hold"]!;
+        Assert.Equal(["integration_red"], ((JsonArray)hold["reasons"]!).Select(x => Py.Str(x)));
+        Assert.Equal(Url, Py.Str(hold["url"]));
+        Assert.Contains("почините ветку", Py.Str(hold["lifts"])); // aiflow does not fix it in these tests (base_fix: off)
+        Assert.Null(PanelState([])["paused"]);
+        GreenTick();
+        Assert.Null(PanelState()["review_hold"]);
+    }
+
+    [Fact]
+    public void ManualPauseOnTopIsAPause()
+    {
+        RedTick();
+        Store.Command(new JsonObject { ["cmd"] = "pause" });
+        Tick();
+        var state = PanelState();
+        Assert.Equal(["manual"], ((JsonArray)state["paused"]!["reasons"]!).Select(x => Py.Str(x)));
+        Assert.Equal(["integration_red"], ((JsonArray)state["review_hold"]!["reasons"]!).Select(x => Py.Str(x)));
+    }
+
+    [Fact]
+    public void ResumePressedWithOnlyTheRedBranchSaysNothingFalse()
+    {
+        RedTick();
+        Store.Command(new JsonObject { ["cmd"] = "resume" });
+        Assert.DoesNotContain("pause_kept", Kinds(Tick())); // the queue works anyway
+    }
+}
+
+/// <summary>
+/// <c>BaseFix</c> of <c>test_dispatcher.py</c>: the base branch turned red after a merge: aiflow reruns the failed jobs,
+/// and when they fail again it adds a fix task, which goes through the pause.
+/// </summary>
+public sealed class BaseFixTests : BaseCase
+{
+    public BaseFixTests() => SetConfig(new JsonObject { ["base_fix"] = "auto" });
+
+    [Fact]
+    public void FailedJobsAreRunAgainFirst()
+    {
+        Red();
+        var events = Tick();
+        Assert.Equal(["integration_red"], Pauses());
+        Assert.Equal([7L], Gh.Reruns);
+        Assert.Contains("base_fix", Kinds(events));
+        Assert.Equal(1, Py.Int(Fix()["reruns"]));
+        Assert.False(Fix().ContainsKey("task"));
+        Tick(); // GitHub still shows the former, failed attempt: no rerun again and no task
+        Assert.Equal([7L], Gh.Reruns);
+        Assert.Empty(TaskIds());
+    }
+
+    [Fact]
+    public void GreenRerunResumesTheQueueWithoutATask()
+    {
+        Red();
+        Add("a");
+        Tick();
+        Gh.PushRun = new JsonObject { ["status"] = "in_progress" };
+        Tick();
+        Assert.Equal(["integration_red"], Pauses());
+        Gh.PushRun = new JsonObject { ["status"] = "completed", ["conclusion"] = "success", ["headSha"] = Sha, ["attempt"] = 2 };
+        Tick();
+        Assert.Empty(Pauses());
+        Assert.Empty(Fix());
+        Assert.Equal(["a"], TaskIds());
+        Assert.Equal("planning", State("a"));
+    }
+
+    [Fact]
+    public void SecondFailureGivesATaskThatTheRedBranchDoesNotHold()
+    {
+        Add("m1", new JsonObject { ["state"] = "merged", ["pr"] = 11, ["title"] = "UI kit", ["state_at"] = Ago(20), ["cleaned"] = true });
+        Add("a");
+        Red();
+        Tick();
+        Red(attempt: 2);
+        var events = Tick();
+        const string tid = "fix-base-abc1234";
+        Assert.Equal(tid, Py.Str(Fix()["task"]));
+        var t = Task(tid);
+        Assert.True(Py.Truthy(t["base_fix"]) && Py.Truthy(t["direct"]));
+        Assert.Equal("complex", Py.Str(t["complexity"]));
+        foreach (var part in new[] { RunUrl, Sha, "FAIL Tests.Login_is_limited", "m1: UI kit, PR #11", "gh run view 7 --log-failed", "failed again" })
+        {
+            Assert.Contains(part, Py.Str(t["text"]));
+        }
+
+        Assert.Contains(tid, Joined(events, "base_fix"));
+
+        // the worker started at once, without a plan; a usual task goes too: the red branch holds only the review
+        Assert.Equal(["integration_red"], Pauses());
+        Assert.Equal("in_progress", Py.Str(t["state"]));
+        var fixer = Claude.Launched.First(x => Py.Str(x["name"]) == $"worker: {tid}");
+        Assert.DoesNotContain("Another task corrects it", Py.Str(fixer["prompt"])); // this is that task
+        Assert.Equal("planning", State("a"));
+        Tick();
+        Assert.Single(BaseFixTasks()); // one build, one task
+        Assert.Equal([7L], Gh.Reruns);
+    }
+
+    [Fact]
+    public void OfflineRunnersHoldReviewAndMergeUntilOneIsBack()
+    {
+        // it happened: the runners fell twice in a night, PR builds stood an hour in the GitHub queue, and the reviews
+        // waited for CI until the timeout and went to a human
+        Gh.RunnerState = (0, ["home-server-2", "home-server-4"]);
+        Add("a");
+        Tick();
+        Assert.DoesNotContain("runners_offline", Pauses()); // a minute offline is no reason
+        ToQueue(q => q["runners_offline_since"] = Ago(Dispatcher.RunnersOfflineMinutes + 1));
+        var events = Tick();
+        Assert.Contains("runners_offline", Pauses());
+        Assert.Contains("home-server-2", Joined(events));
+        Assert.Equal("planning", State("a")); // planning goes on
+        var hold = ViewState.ReviewHoldState(Store.Queue(), [], new Dictionary<string, JsonObject>())!;
+        Assert.Equal("все раннеры CI офлайн", Py.Str(hold["title"]));
+        Assert.Contains("runners_offline", TaskStates.BlockingPauses((JsonObject)Store.Queue()["pauses"]!, new JsonObject { ["id"] = "a" }));
+        Gh.RunnerState = (1, ["home-server-4"]);
+        Tick();
+        Assert.DoesNotContain("runners_offline", Pauses());
+    }
+
+    [Fact]
+    public void RunnerThatDropsOutForAMinuteDoesNotPauseTheQueue()
+    {
+        // it happened: the only runner vanished for GitHub for a minute or two at the start of the builds after a
+        // merge, and the queue stood on the pause "all CI runners are offline", which lifted itself a minute later
+        Gh.RunnerState = (0, ["home-server-1"]);
+        Tick();
+        Gh.RunnerState = (1, []);
+        Tick(); // the runner is back: read at once, not after RUNNERS_CHECK_MINUTES
+        var q = Store.Queue();
+        Assert.DoesNotContain("runners_offline", Pauses());
+        Assert.False(q.ContainsKey("runners_offline_since"));
+        ToQueue(x => x["runners_checked_at"] = Ago(Dispatcher.RunnersCheckMinutes + 1));
+        Gh.RunnerState = (0, ["home-server-1"]);
+        Tick(); // gone again: the count starts from zero, not from the first time
+        Assert.DoesNotContain("runners_offline", Pauses());
+    }
+
+    [Fact]
+    public void RunnerFailureIsRerunEveryFewMinutesAndGetsNoFixTask()
+    {
+        // it happened: the network of the runner server went down, a job failed with no step and no log, and the
+        // queue added a task to fix the code
+        Gh.Infra = "задания analysis упали без единого упавшего шага на раннере home-server-1";
+        Red();
+        var events = Tick();
+        Assert.Equal([7L], Gh.Reruns);
+        Assert.Contains("home-server-1", Joined(events, "base_fix"));
+        Red(attempt: 2);
+        Tick(); // failed the same way again: no task, and a rerun at most every BASE_INFRA_RERUN_WAIT
+        Assert.Equal([7L], Gh.Reruns);
+        Assert.Empty(TaskIds());
+        Assert.Contains("home-server-1", ViewState.BaseFixNote(Store.Queue(), new JsonObject { ["base_fix"] = "auto" },
+            new Dictionary<string, JsonObject>()));
+        ToQueue(q => q["base_fix"]!["rerun_at"] = Ago(Dispatcher.BaseInfraRerunWait + 1));
+        Tick();
+        Assert.Equal([7L, 7L], Gh.Reruns);
+        Gh.Infra = null; // the runner is back, and now the code failed: the usual way, a rerun, then a task
+        Red(attempt: 3);
+        Tick();
+        Assert.Equal([7L, 7L, 7L], Gh.Reruns);
+        Red(attempt: 4);
+        Tick();
+        Assert.NotEmpty(BaseFixTasks());
+    }
+
+    [Fact]
+    public void CancelledFixTaskIsNotQueuedAgainButARunnerFailureIsStillRerun()
+    {
+        Red();
+        Tick();
+        Red(attempt: 2);
+        Tick();
+        var tid = Py.Str(Fix()["task"]);
+        Patch(tid, new JsonObject { ["state"] = "cancelled" }); // the user cancelled it: a runner failed, not the code
+        ToQueue(q => q["base_fix"]!["rerun_at"] = Ago(Dispatcher.BaseInfraRerunWait + 1));
+        Gh.Infra = "задания analysis упали без единого упавшего шага";
+        Red(attempt: 3);
+        Tick();
+        Assert.Equal([7L, 7L], Gh.Reruns);
+        Assert.Single(BaseFixTasks());
+        Gh.Infra = null;
+        Red(attempt: 4);
+        Tick();
+        Assert.Single(BaseFixTasks()); // no second one
+    }
+
+    [Fact]
+    public void TaskTheUserGaveToFixTheBaseIsUsedInsteadOfANewOne()
+    {
+        // it happened: "fix the CI" came 17 seconds before fix-base-<sha>, and two sessions fixed the same thing
+        Add("fix-ci");
+        Patch("fix-ci", new JsonObject { ["base_fix"] = true });
+        Red();
+        Tick();
+        Red(attempt: 2);
+        var events = Tick();
+        Assert.Equal("fix-ci", Py.Str(Fix()["task"]));
+        Assert.Null(Store.Task("fix-base-abc1234"));
+        Assert.Contains("fix-ci", Joined(events, "base_fix"));
+        Tick();
+        Assert.Equal(["fix-ci"], BaseFixTasks());
+    }
+
+    [Fact]
+    public void NoRerunsMeansATaskAtOnce()
+    {
+        Config(new JsonObject { ["base_fix"] = "auto", ["base_fix_reruns"] = 0 });
+        Red();
+        Tick();
+        Assert.Empty(Gh.Reruns);
+        Assert.Equal("fix-base-abc1234", Py.Str(Fix()["task"]));
+        Assert.DoesNotContain("failed again", Py.Str(Task("fix-base-abc1234")["text"]));
+    }
+
+    [Fact]
+    public void RerunThatGithubRefusedGivesATask()
+    {
+        Gh.RerunOk = false;
+        Red();
+        Tick();
+        Assert.Equal("fix-base-abc1234", Py.Str(Fix()["task"]));
+    }
+
+    [Fact]
+    public void RerunThatNeverStartedGivesATaskAfterTheWait()
+    {
+        Red();
+        Tick();
+        ToQueue(q => q["base_fix"]!["rerun_at"] = Ago(Dispatcher.BaseRerunWait + 1));
+        Tick();
+        Assert.Equal([7L], Gh.Reruns);
+        Assert.Equal("fix-base-abc1234", Py.Str(Fix()["task"]));
+    }
+
+    [Fact]
+    public void AnotherRedCommitStartsOver()
+    {
+        Red();
+        Tick();
+        var next = Gh.PushRun!.DeepClone().AsObject();
+        next["headSha"] = "fff0000aaa";
+        next["databaseId"] = 8;
+        next["url"] = "https://example.test/runs/8";
+        Gh.PushRun = next;
+        Tick();
+        Assert.Equal([7L, 8L], Gh.Reruns);
+        Assert.Equal("fff0000aaa", Py.Str(Fix()["sha"]));
+    }
+
+    [Fact]
+    public void PrOfTheFixIsReviewedThroughThePause()
+    {
+        ToReady("fix-base-abc1234", 5);
+        Patch("fix-base-abc1234", new JsonObject { ["base_fix"] = true, ["direct"] = true });
+        ToReady("b", 6);
+        ToQueue(q =>
+        {
+            var pauses = q["pauses"] as JsonObject ?? [];
+            pauses["integration_red"] = new JsonObject { ["at"] = Time.Iso(), ["until"] = null, ["note"] = "" };
+            q["pauses"] = pauses;
+            q["base_fix"] = new JsonObject { ["sha"] = Sha, ["reruns"] = 1, ["task"] = "fix-base-abc1234" };
+        });
+        Red(attempt: 2);
+        Tick();
+        Assert.Equal("in_review", State("fix-base-abc1234"));
+        Assert.Equal("ready", State("b"));
+    }
+
+    [Fact]
+    public void OnlyTheRedBranchPauseLetsTheFixThrough()
+    {
+        var fix = new JsonObject { ["base_fix"] = true };
+        var usual = new JsonObject { ["id"] = "a" };
+        Assert.Empty(TaskStates.BlockingPauses(new JsonObject { ["integration_red"] = new JsonObject() }, fix));
+        Assert.Equal(["manual"], TaskStates.BlockingPauses(
+            new JsonObject { ["integration_red"] = new JsonObject(), ["manual"] = new JsonObject() }, fix));
+        Assert.Equal(["integration_red"], TaskStates.BlockingPauses(new JsonObject { ["integration_red"] = new JsonObject() }, usual));
+        Assert.Equal(["integration_red"], TaskStates.BlockingPauses(new JsonObject { ["integration_red"] = new JsonObject() }, null));
+        Assert.Empty(TaskStates.BlockingPauses(null, fix));
+    }
+
+    [Fact]
+    public void ManualPauseStopsTheFixToo()
+    {
+        Store.Command(new JsonObject { ["cmd"] = "pause" });
+        Config(new JsonObject { ["base_fix"] = "auto", ["base_fix_reruns"] = 0 });
+        Red();
+        Tick();
+        Assert.Equal("new", State("fix-base-abc1234"));
+    }
+
+    [Fact]
+    public void PanelSaysWhatAiflowDoes()
+    {
+        string Note() => Py.Str(Hold()!["lifts"]);
+
+        Red();
+        var events = Tick();
+        Assert.Contains("перезапустил упавшие задания", Note());
+        Assert.Contains("упал тест Tests.Login_is_limited", Note()); // what failed, not only "the branch is red"
+        Assert.True(Py.Truthy(Hold()!["rerun"]));
+        Assert.Contains("упал тест Tests.Login_is_limited", Joined(events, "base_fix"));
+        Red(attempt: 2);
+        Tick();
+        Assert.Contains("чинит задача fix-base-abc1234", Note());
+        Assert.False(Py.Truthy(Hold()!["rerun"])); // the rerun is over: the branch is red
+        Patch("fix-base-abc1234", new JsonObject { ["state"] = "needs_human" });
+        Assert.Contains("ей нужны вы", Note());
+        Patch("fix-base-abc1234", new JsonObject { ["state"] = "cancelled" });
+        Assert.Contains("решите: поставить задачу на починку или продолжить ревью и мерж", Note()); // the user chooses
+        Assert.True(Py.Truthy(Hold()!["can_fix"]));
+    }
+
+    [Fact]
+    public void OffMeansOnlyThePause()
+    {
+        Config(new JsonObject { ["base_fix"] = "off" });
+        Red();
+        var events = Tick();
+        Assert.Equal(["integration_red"], Pauses());
+        Assert.Empty(Gh.Reruns);
+        Assert.Empty(Fix());
+        Assert.Empty(Store.Tasks());
+        Assert.DoesNotContain("Чиню сам", Texts(events, "paused")[0]);
+    }
+}
+
+/// <summary><c>RedBaseAsksTheUser</c> of <c>test_base_red.py</c>: with base_fix "ask" the queue asks the user and adds no task itself.</summary>
+public sealed class RedBaseAsksTheUserTests : BaseCase
+{
+    public RedBaseAsksTheUserTests() => SetConfig(new JsonObject { ["base_fix"] = "ask" });
+
+    /// <summary><c>asked</c>: two builds in a row failed: the rerun did not help, the queue asked the user.</summary>
+    private List<JsonObject> Asked()
+    {
+        Red();
+        Tick();
+        Red(attempt: 2);
+        return Tick();
+    }
+
+    [Fact]
+    public void DefaultIsToAsk()
+    {
+        Assert.Equal("ask", Py.Str(Settings.DefaultConfig()["base_fix"]));
+        Assert.Equal(["ask", "auto", "off", "off", "off", "ask"],
+            new JsonNode?[] { "ask", "auto", "off", "", null, "yes" }.Select(v => TaskStates.BaseFixMode(new JsonObject { ["base_fix"] = v })));
+    }
+
+    [Fact]
+    public void FormerDefaultIsToldOnce()
+    {
+        Assert.Contains("ask", Py.Str(Settings.StaleSettings(new JsonObject { ["base_fix"] = "auto" })["base_fix"]));
+        Assert.False(Settings.StaleSettings(new JsonObject { ["base_fix"] = "ask" }).ContainsKey("base_fix"));
+    }
+
+    [Fact]
+    public void FailedJobsAreRunAgainAndThenTheUserIsAsked()
+    {
+        Red();
+        var events = Tick();
+        Assert.Equal([7L], Gh.Reruns);
+        Assert.Contains("спрошу вас", Joined(events));
+        Assert.False(Py.Truthy(Hold()!["ask"]));
+        Red(attempt: 2);
+        events = Tick();
+        Assert.Empty(TaskIds()); // no task: the user decides
+        var ask = Assert.Single(Texts(events, "base_red"));
+        foreach (var part in new[] { "aiflow fix-base", "aiflow resume --red", RunUrl, "после перезапуска" })
+        {
+            Assert.Contains(part, ask);
+        }
+
+        var hold = Hold()!;
+        Assert.True(Py.Truthy(hold["ask"]) && Py.Truthy(hold["can_fix"]));
+        Assert.False(Py.Truthy(hold["rerun"]));
+        Assert.Contains("решите", Py.Str(hold["lifts"]));
+        Assert.DoesNotContain("base_red", Kinds(Tick())); // the question is asked once
+    }
+
+    [Fact]
+    public void UserAsksForTheFixTask()
+    {
+        Asked();
+        Store.Command(new JsonObject { ["cmd"] = "fix_base" });
+        Tick();
+        const string tid = "fix-base-abc1234";
+        Assert.Equal(tid, Py.Str(Fix()["task"]));
+        Assert.False(Fix().ContainsKey("wanted"));
+        Assert.True(Py.Truthy(Task(tid)["base_fix"]));
+        var hold = Hold()!;
+        Assert.False(Py.Truthy(hold["ask"]) || Py.Truthy(hold["can_fix"]));
+        Assert.Contains(tid, Py.Str(hold["lifts"]));
+    }
+
+    [Fact]
+    public void UserContinuesReviewAndMergeOnTheRedBranch()
+    {
+        ToReady("a", 5);
+        Asked();
+        Assert.Equal("ready", State("a"));
+        Store.Command(new JsonObject { ["cmd"] = "accept_red" });
+        var events = Tick();
+        Assert.Empty(Pauses());
+        Assert.Contains("продолжены вручную", Joined(events, "unpaused"));
+        Assert.Null(Hold());
+        Tick(); // the same build is still red: the pause does not come back, the review goes
+        Assert.Empty(Pauses());
+        Assert.Equal("in_review", State("a"));
+    }
+
+    [Fact]
+    public void NextRedCommitBringsThePauseBack()
+    {
+        Asked();
+        Store.Command(new JsonObject { ["cmd"] = "accept_red" });
+        Tick();
+        Red(sha: "fff0000aaa1111");
+        Tick();
+        Assert.Equal(["integration_red"], Pauses());
+        Assert.False(Store.Queue().ContainsKey("base_red_ok"));
+    }
+
+    [Fact]
+    public void GreenBranchForgetsTheDecision()
+    {
+        Asked();
+        Store.Command(new JsonObject { ["cmd"] = "accept_red" });
+        Tick();
+        Gh.PushRun = new JsonObject { ["status"] = "completed", ["conclusion"] = "success", ["headSha"] = "fff0000aaa1111" };
+        Tick();
+        var q = Store.Queue();
+        foreach (var key in new[] { "base_fix", "base_red", "base_red_ok" })
+        {
+            Assert.False(q.ContainsKey(key), key);
+        }
+    }
+
+    [Fact]
+    public void DecisionMadeOnAQueueOfAnEarlierVersion()
+    {
+        // it happened: the pause was written by a version that did not keep the red commit; "continue" must work at once
+        ToQueue(q => q["pauses"] = new JsonObject
+        {
+            ["integration_red"] = new JsonObject { ["at"] = Time.Iso(), ["until"] = null, ["note"] = RunUrl },
+        });
+        Red(attempt: 3);
+        Store.Command(new JsonObject { ["cmd"] = "accept_red" });
+        Tick();
+        Assert.Empty(Pauses());
+        Tick();
+        Assert.Empty(Pauses());
+    }
+
+    [Fact]
+    public void CancelledFixTaskLeavesTheChoiceToTheUser()
+    {
+        // it happened: the fix task was cancelled, since the PR of another task already fixed the branch, and the
+        // review of that PR waited for a green branch: the queue stood with no way out
+        Asked();
+        Store.Command(new JsonObject { ["cmd"] = "fix_base" });
+        Tick();
+        const string tid = "fix-base-abc1234";
+        Patch(tid, new JsonObject { ["state"] = "cancelled" });
+        Tick();
+        var hold = Hold()!;
+        Assert.True(Py.Truthy(hold["can_fix"]));
+        Assert.Contains("решите", Py.Str(hold["lifts"]));
+        Store.Command(new JsonObject { ["cmd"] = "fix_base" });
+        Tick();
+        Assert.Equal(tid + "-2", Py.Str(Fix()["task"])); // a new task, not the cancelled one
+        Assert.Equal("in_progress", State(tid + "-2"));
+    }
+
+    [Fact]
+    public void SecondFixTaskIsNotAddedWhileOneWorks()
+    {
+        Asked();
+        Store.Command(new JsonObject { ["cmd"] = "fix_base" });
+        Tick();
+        Store.Command(new JsonObject { ["cmd"] = "fix_base" });
+        var events = Tick();
+        Assert.Contains("уже чинит задача fix-base-abc1234", Joined(events));
+        Assert.Single(BaseFixTasks());
+    }
+
+    [Fact]
+    public void CommandsWithoutARedBranchDoNothing()
+    {
+        Store.Command(new JsonObject { ["cmd"] = "accept_red" });
+        Store.Command(new JsonObject { ["cmd"] = "fix_base" });
+        var events = Tick();
+        Assert.Equal(2, Kinds(events).Count(k => k == "pause_kept"));
+        Assert.Empty(Store.Tasks());
+    }
+
+    [Fact]
+    public void FixTaskCanBeAskedForWhenBaseFixIsOff()
+    {
+        Config(new JsonObject { ["base_fix"] = "off" });
+        Red();
+        Tick();
+        Assert.Empty(Gh.Reruns);
+        Assert.True(Py.Truthy(Hold()!["can_fix"]));
+        Store.Command(new JsonObject { ["cmd"] = "fix_base" });
+        Tick(); // the command wrote the wish; the check of the same pass reads the build
+        Assert.Equal("fix-base-abc1234", Py.AsString(Fix()["task"]));
+    }
+}
+
+/// <summary><c>EnglishBaseFix</c> of <c>test_lang_dispatcher.py</c>: the texts of the repair in English.</summary>
+public sealed class EnglishBaseFixTests : BaseCase
+{
+    public EnglishBaseFixTests()
+    {
+        Environment.SetEnvironmentVariable("AIFLOW_LANG", "en");
+        Lang.Forget();
+        SetConfig(new JsonObject { ["base_fix"] = "auto" });
+    }
+
+    [Fact]
+    public void RedBaseBranchIsRerunThenGetsATask()
+    {
+        Red();
+        var events = Tick();
+        var paused = Assert.Single(Texts(events, "paused"));
+        Assert.StartsWith("the branch master turned red after a merge: https://example.test/runs/7.", paused);
+        Assert.Contains("I fix it myself", paused);
+        var rerun = Assert.Single(Texts(events, "base_fix"));
+        Assert.StartsWith("branch master: the build failed", rerun);
+        Assert.Contains("reran the failed jobs https://example.test/runs/7", rerun);
+        Red(attempt: 2);
+        events = Tick();
+        var task = Assert.Single(Texts(events, "base_fix"));
+        Assert.Equal("fix-base-abc1234: branch master is red after the build rerun too — added a task to "
+            + "fix it. Build: https://example.test/runs/7", task);
+        Assert.Equal("Fix master: CI red on abc1234", Py.Str(Task("fix-base-abc1234")["title"]));
+        Gh.PushRun = new JsonObject { ["status"] = "completed", ["conclusion"] = "success", ["headSha"] = Sha, ["attempt"] = 3 };
+        events = Tick();
+        Assert.Equal(["the branch master is green again: review and merge continue"], Texts(events, "unpaused"));
+    }
+}

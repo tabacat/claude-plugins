@@ -23,6 +23,7 @@ public sealed class LinkedProjectsTests : ProjectCase
             ["projects"] = new JsonArray(new JsonObject { ["root"] = Project.Root }, new JsonObject { ["root"] = _lib }),
         });
         Other = new Store(_lib);
+        Dispatcher.SeeBase(Other.Root, "master", true, DateTimeOffset.UtcNow);
     }
 
     private Store Other { get; }
