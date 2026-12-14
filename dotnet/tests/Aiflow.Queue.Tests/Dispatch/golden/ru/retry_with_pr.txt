@@ -1,0 +1,11 @@
+== pass 1
+launch s1 planner: a (aiflow:planner, opus, medium)
+== pass 2
+event delegated: a: простая — планировщик поручил исполнителю: мелочь
+launch s2 worker: a (aiflow:worker, sonnet, medium)
+== pass 3
+event needs_human: a: нужен человек — не могу. Что сделать: Сессия просит вашего решения. «Открыть сессию» и ответьте ей в чате: задача продолжится сама, «Повторить» не нужен.
+== pass 4
+event retry: a: повтор поставлен в очередь
+launch s3 worker: a (aiflow:worker, sonnet, medium)
+task a: in_progress, pr 5

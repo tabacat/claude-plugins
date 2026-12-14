@@ -1,0 +1,18 @@
+== pass 1
+launch s1 planner: g (aiflow:planner, opus, high)
+== pass 2
+event goal_round: g: round 1: a. каркас
+launch s2 planner: a (aiflow:planner, opus, medium)
+== pass 3
+event needs_human: g: needs you — the goal went through all 1 rounds and did not report a result. Retry gives 10 more. What to do: Look at the result of the goal: the merged tasks and the notes of its session (Open session). Retry gives more rounds; an addition to the goal tells its session where to go; Cancel ends the goal.
+event batch_done: batch finished: merged 1, need you: g
+== pass 4
+event retry: g: the goal goes on
+== pass 5
+resume s1 (opus, high):
+Round 1 of the goal g is finished. Its tasks:
+- a (a): merged, PR #21
+A task that needs a human will not get one tonight. Decide for each: cancel it (aiflow cancel <id>) and queue a replacement that avoids the cause, or go on without it.
+Now check the result on the base branch (git fetch origin; git switch --detach origin/master; build, tests, run the app) against the criteria, and continue as in your first message: the next round (aiflow enqueue --goal g, then report --status round), or report done, or blocked. Rounds left: 10.
+task a: merged, pr 21
+task g: goal_working, pr None

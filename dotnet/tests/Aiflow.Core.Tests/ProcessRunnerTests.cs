@@ -48,6 +48,35 @@ public sealed class ProcessRunnerTests
     }
 
     [Fact]
+    public void StaleShellDirectoryIsNotPassedToChildPrograms()
+    {
+        // a shell that started aiflow left its folder in PWD: a child program run in another folder must not get it
+        var stale = Path.Combine(Path.GetTempPath(), "aiflow-stale-shell-folder");
+        var (pwd, oldPwd) = (Environment.GetEnvironmentVariable("PWD"), Environment.GetEnvironmentVariable("OLDPWD"));
+        Environment.SetEnvironmentVariable("PWD", stale);
+        Environment.SetEnvironmentVariable("OLDPWD", stale);
+        try
+        {
+            string[] env = OperatingSystem.IsWindows() ? ["cmd", "/c", "set"] : ["env"];
+            var inherited = ProcessRunner.RunTree(env, cwd: Path.GetTempPath());
+            Assert.DoesNotContain(stale, inherited.Stdout, StringComparison.Ordinal);
+            var given = ProcessRunner.RunTree(env, env: new Dictionary<string, string>
+            {
+                ["PATH"] = Environment.GetEnvironmentVariable("PATH") ?? string.Empty,
+                ["SystemRoot"] = Environment.GetEnvironmentVariable("SystemRoot") ?? string.Empty,
+                ["PWD"] = stale,
+            });
+            Assert.DoesNotContain(stale, given.Stdout, StringComparison.Ordinal);
+            Assert.Equal(stale, Environment.GetEnvironmentVariable("PWD")); // aiflow's own environment stays
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("PWD", pwd);
+            Environment.SetEnvironmentVariable("OLDPWD", oldPwd);
+        }
+    }
+
+    [Fact]
     public void AnExitedChildIsNotAlive()
     {
         // test_an_exited_child_is_not_alive of test_session.py: on POSIX an exited child stays a zombie until its

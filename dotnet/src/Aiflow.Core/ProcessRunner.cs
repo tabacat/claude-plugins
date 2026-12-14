@@ -98,6 +98,12 @@ public static class ProcessRunner
             }
         }
 
+        // A shell that started aiflow keeps its folder in PWD; a child program started in another folder (git in a
+        // worktree, claude in the project) that trusts PWD would work in the shell's folder. The child's own shell
+        // sets them again; the environment of aiflow itself stays as it is.
+        info.Environment.Remove("PWD");
+        info.Environment.Remove("OLDPWD");
+
         Process process;
         try
         {
