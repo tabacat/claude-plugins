@@ -36,6 +36,7 @@ public sealed class ServiceHost : IEventSink
     private readonly HashSet<string> _warned = new(StringComparer.Ordinal);
     private readonly HashSet<string> _migrated = new(StringComparer.Ordinal);
     private volatile bool _stopping;
+    private Node.INodeClient? _node;
 
     public ServiceHost(ServiceSeams? seams = null)
     {
@@ -418,6 +419,9 @@ public sealed class ServiceHost : IEventSink
             StartUpSteps();
             var tray = Seams.StartTray(Panel.Running ? Panel.Port : 0);
             StartSources();
+            // the client of the server has its own threads: queue passes never wait for the network; without
+            // node.json it only waits for a join
+            _node = Seams.StartNode(this);
             LogLine($"служба aiflow {BuildInfo.Current} запущена, панель: "
                 + (ServiceState.PanelUrl(ServiceState.Info()) is { Length: > 0 } url ? url : Panel.Error.Length > 0 ? Panel.Error : "выключена"));
             var startedAt = Time.Iso(Seams.Clock);
@@ -455,6 +459,8 @@ public sealed class ServiceHost : IEventSink
         {
             Console.CancelKeyPress -= OnCancel;
             AppDomain.CurrentDomain.ProcessExit -= OnExit;
+            _node?.Close(TimeSpan.Zero);
+            _node = null;
             foreach (var held in _held.Values)
             {
                 held.Release();
@@ -504,6 +510,8 @@ public sealed class ServiceHost : IEventSink
                 {
                     // `except OSError: pass`: the pass count of the node never stops the service
                 }
+
+                _node?.Poke();
             }
         });
         Toasts.Flush();
@@ -832,7 +840,8 @@ public sealed class ServiceHost : IEventSink
 
     private static string PidOf(JsonObject data) => Py.Truthy(data["pid"]) ? Py.Str(data["pid"]) : "?";
 
-    private void LogLine(string line)
+    /// <summary>One line of the service log, after the time stamp.</summary>
+    public void LogLine(string line)
     {
         lock (Seams.Log)
         {

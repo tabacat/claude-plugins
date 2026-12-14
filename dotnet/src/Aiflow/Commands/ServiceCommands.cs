@@ -46,6 +46,7 @@ public static class ServiceCommands
             AppLinks = () => AppProtocol.Registered(places),
             OpenWindow = url => ServiceState.OpenWindow(url, installedApp, Launcher.ShellOpen),
             RecordPass = startedAt => NodeFiles.RecordPass(startedAt, c.Clock),
+            StartNode = NodeClient.ForHost,
             NodeView = NodeCli.SettingsView,
         };
         if (c.Seams.Claude is { } claude)
