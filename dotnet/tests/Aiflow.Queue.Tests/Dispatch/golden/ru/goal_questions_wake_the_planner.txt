@@ -1,0 +1,21 @@
+== pass 1
+launch s1 planner: a (aiflow:planner, opus, medium)
+== pass 2
+event goal_plan: a: план готов к обсуждению — PR #7. У планировщика вопросов к вам: 1. Пока вы на них не ответили (в PR или в чате задачи), план одобрить нельзя
+== pass 3
+resume s1 (opus, medium):
+Nobody will answer the Open questions of the plan of task a: it is a step of the goal g, which runs unattended, and aiflow approves its plan by itself. Decide each question yourself: take the option you recommend, record the decision and its reason in "Options considered", and leave the section "Open questions" empty. Update the PR description (gh pr edit 7 --body-file <file>), then run aiflow report a --role planner --status plan_ready --pr 7 and end your turn. The questions:
+1. Синий или зелёный?
+== pass 4
+event goal_plan: a: план обновлён — PR #7. Вопросов к вам осталось: 1
+== pass 5
+resume s1 (opus, medium):
+Nobody will answer the Open questions of the plan of task a: it is a step of the goal g, which runs unattended, and aiflow approves its plan by itself. Decide each question yourself: take the option you recommend, record the decision and its reason in "Options considered", and leave the section "Open questions" empty. Update the PR description (gh pr edit 7 --body-file <file>), then run aiflow report a --role planner --status plan_ready --pr 7 and end your turn. The questions:
+1. Синий или зелёный?
+== pass 6
+event goal_plan: a: план обновлён — PR #7. Вопросов к вам осталось: 1
+== pass 7
+event needs_human: a: нужен человек — планировщик задачи цели оставил в плане вопросы (1), хотя решить их должен был сам. Что сделать: Сессия просит вашего решения. «Открыть сессию» и ответьте ей в чате: задача продолжится сама, «Повторить» не нужен.
+task a: needs_human, pr 7
+  human_reason: планировщик задачи цели оставил в плане вопросы (1), хотя решить их должен был сам
+  human_action: Сессия просит вашего решения. «Открыть сессию» и ответьте ей в чате: задача продолжится сама, «Повторить» не нужен.

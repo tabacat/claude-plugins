@@ -22,6 +22,12 @@ public abstract class ProjectCase : PromptTests
     /// <summary>The <c>aiflow setup-worktree</c> runs: task ids.</summary>
     protected List<string> Setups { get; } = [];
 
+    /// <summary><c>plan_checks</c>: the <c>aiflow review-plan</c> runs: task, PR and folder.</summary>
+    protected List<(string Task, long? Pr, string Cwd)> PlanChecks { get; } = [];
+
+    /// <summary><c>spawn_pid</c>: the pid the plan check gets; a dead pid or null tests a reviewer that died or never started.</summary>
+    protected long? SpawnPid { get; set; } = Environment.ProcessId;
+
     protected DispatchSpawners Spawners => new()
     {
         OpenTab = (_, t, sid) => Tabs.Add((Py.Str(t["id"]), sid)),
@@ -31,7 +37,11 @@ public abstract class ProjectCase : PromptTests
             return Environment.ProcessId;
         },
         SpawnReview = (_, _, _) => Environment.ProcessId,
-        SpawnPlanCheck = (_, _, _) => Environment.ProcessId,
+        SpawnPlanCheck = (_, t, cwd) =>
+        {
+            PlanChecks.Add((Py.Str(t["id"]), Py.Int(t["pr"]), cwd));
+            return SpawnPid;
+        },
         SpawnDrop = (_, _, _) => Environment.ProcessId,
         SpawnAfterMerge = (_, _) => Environment.ProcessId,
     };

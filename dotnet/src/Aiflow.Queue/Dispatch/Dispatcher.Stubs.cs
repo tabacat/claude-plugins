@@ -15,14 +15,6 @@ public partial class Dispatcher
     {
     }
 
-    // -- dotnet-dispatch-plan: plan check and amendments
-
-    /// <summary><c>handle_amendments</c> (→ dotnet-dispatch-plan): the session was woken with an amendment; here never.</summary>
-    internal bool HandleAmendments(JsonObject t) => false;
-
-    /// <summary><c>start_plan_check</c> (→ dotnet-dispatch-plan): the plan goes to the AI check first; here never.</summary>
-    internal bool StartPlanCheck(JsonObject t) => false;
-
     // -- dotnet-dispatch-flow: review, merge, worktree, base branch, after_merge
 
     /// <summary><c>run_after_merge</c> (→ dotnet-dispatch-flow).</summary>
