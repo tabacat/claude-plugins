@@ -50,6 +50,7 @@ public sealed class InteractiveSessionTests : ProjectCase
         var row = LiveRow("live");
         Assert.Contains("ждёт вас", Py.Str(row["needs"]));
         Assert.Equal("интерактивная сессия", Py.Str(row["label"]));
+        Assert.Empty((JsonArray)row["serve"]!);
     }
 
     [Fact]

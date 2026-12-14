@@ -342,6 +342,7 @@ public sealed class ApproveWhilePlannerWorksTests : ProjectCase
         Tick();
         Assert.Equal("plan_review", State("a"));
         Assert.True(Py.Truthy(Task("a")["approve_hold"]));
+        Assert.Null(LiveRow()["needs"]);
         Claude.FinishTurn(sid); // the planner only answered, the plan is the same
         Tick();
         Assert.Contains(State("a"), new[] { "approved", "in_progress" });
@@ -360,6 +361,7 @@ public sealed class ApproveWhilePlannerWorksTests : ProjectCase
         Assert.Equal("plan_review", State("a"));
         Assert.DoesNotContain("plan-approved", Gh.Labels(1));
         Assert.Contains("после одобрения", string.Join(" ", events.Select(e => Py.Str(e["text"]))));
+        Assert.Equal("обсудить и одобрить план", Py.Str(Row()["needs"]));
     }
 
     private string PlanReview()

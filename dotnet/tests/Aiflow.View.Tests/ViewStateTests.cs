@@ -171,6 +171,18 @@ public sealed class ViewStateTests : ViewCase
             (string?)Row(sessions: J("""{"w-a": {"state": "done"}}"""))["activity"]);
     }
 
+    // ReviewQueue.test_panel_says_which_review_a_pr_with_shared_files_waits_for: the build_state half; the dispatcher
+    // writes review_wait when a PR with the same files is in review (schedule_reviews, → dotnet-dispatch-flow)
+    [Fact]
+    public void PanelSaysWhichReviewAPrWithSharedFilesWaitsFor()
+    {
+        Ready("a", 1);
+        Patch("a", new JsonObject { ["state"] = "in_review" });
+        Ready("b", 2);
+        Patch("b", new JsonObject { ["review_wait"] = "a" });
+        Assert.Equal("ждёт ревью a: общие файлы", (string?)Row("b", J("""{"w-b": {"state": "done"}}"""))["activity"]);
+    }
+
     // -- BoardSteps
 
     [Fact]
