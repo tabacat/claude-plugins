@@ -34,10 +34,12 @@ public sealed class TempProject : IDisposable
     }
 }
 
-/// <summary>A clock that stands still at the given time.</summary>
-public sealed class FixedClock(DateTimeOffset now) : TimeProvider
+/// <summary>A clock that stands still at the given time; <paramref name="zone"/> is its local zone (default: the machine's).</summary>
+public sealed class FixedClock(DateTimeOffset now, TimeZoneInfo? zone = null) : TimeProvider
 {
     public DateTimeOffset Now { get; set; } = now;
+
+    public override TimeZoneInfo LocalTimeZone => zone ?? base.LocalTimeZone;
 
     public override DateTimeOffset GetUtcNow() => Now;
 }
