@@ -567,10 +567,22 @@ public sealed class AmendmentTests : ProjectCase
         var dispatcher = NewDispatcher();
         var item = dispatcher.AddAmendment(t, "  ещё пункт  ", "cli");
         Assert.Equal("ещё пункт", Py.Str(item["text"]));
+        string? body = null;
+        Gh.OnCall = args =>
+        {
+            if (args.Count > 4 && args[0] == "pr" && args[1] == "comment")
+            {
+                body = File.ReadAllText(args[4]).Replace("\r\n", "\n"); // text mode: CRLF on Windows
+            }
+        };
         dispatcher.PostAmendment(t, item);
         var call = Gh.Calls.Last(c => c.Count > 1 && c[0] == "pr" && c[1] == "comment");
         Assert.Equal(["pr", "comment", "7", "--body-file"], call.Take(4));
         Assert.False(File.Exists(call[4])); // the file is removed after the call
+        Assert.NotNull(body);
+        var lines = body.Split('\n');
+        Assert.Equal([Comments.HumanMarker, Comments.AmendMarker, Amendments.Marker(1)], lines.Take(3));
+        Assert.Contains("\n\nещё пункт\n", body);
     }
 
     [Fact]

@@ -104,9 +104,13 @@ public sealed class FakeGh : IGh
             .Select(x => x?.DeepClone())]);
     }
 
+    /// <summary>Runs on each call through <see cref="Call"/>, e.g. to read a <c>--body-file</c> before it is removed.</summary>
+    public Action<IReadOnlyList<string>>? OnCall { get; set; }
+
     public ProcessResult Call(IReadOnlyList<string> args, int timeout = 60)
     {
         Calls.Add([.. args]);
+        OnCall?.Invoke(args);
         return new ProcessResult(["gh", .. args], CallRc, string.Empty, CallRc != 0 ? "gh failed" : string.Empty);
     }
 

@@ -170,6 +170,7 @@ public sealed class PlanningTests : ProjectCase
         Tick();
         Report("a", "planner", "plan_ready", 7); // the plan is reworked without new notes
         Tick();
+        Assert.Contains("## Code map", File.ReadAllText(Store.NotesPath("a")));
         Claude.FinishTurn(Sid("a", "planner"));
         Gh.AddLabel(7, "plan-approved");
         Tick();
