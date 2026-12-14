@@ -38,6 +38,7 @@ public sealed partial class DispatchScenario : IDisposable
         Directory.CreateDirectory(Path.Combine(_root, ".aiflow"));
         PyJson.Write(Path.Combine(_root, ".aiflow", "config.json"), config);
         _store = new Store(_root);
+        Dispatcher.SeeBase(_store.Root, "master", true, DateTimeOffset.UtcNow); // no git ls-remote in a pass
     }
 
     /// <summary><c>dispatch_cases.json</c> next to the tests.</summary>
@@ -205,7 +206,13 @@ public sealed partial class DispatchScenario : IDisposable
                     ["until"] = s.ContainsKey("until") ? Ago((double)Py.Int(s["until"])!) : null,
                     ["note"] = "",
                 };
-                _store.SaveQueue(q); // base_missing: check_base is not ported yet, the pause stays as in Python
+                _store.SaveQueue(q);
+                if (Py.Str(s["reason"]) == "base_missing")
+                {
+                    // the branch is not on origin: check_base keeps the pause, as the seed of dispatcher_goldens.py
+                    Dispatcher.SeeBase(_store.Root, "master", false, DateTimeOffset.UtcNow);
+                }
+
                 break;
             case "limit":
                 Limit(id, role!, Py.Truthy(s["api"]), (double)(Py.Int(s["minutes"]) ?? 1), Py.AsString(s["state"]) ?? "done");

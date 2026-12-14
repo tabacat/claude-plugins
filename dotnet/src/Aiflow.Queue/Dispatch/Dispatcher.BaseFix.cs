@@ -1,0 +1,307 @@
+using System.Globalization;
+using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
+using Aiflow.Core;
+using Aiflow.Queue.Prompts;
+using Aiflow.Tools;
+
+namespace Aiflow.Queue.Dispatch;
+
+/// <summary>The red base branch: the user's choices (continue, a fix task) and the repair without a human.</summary>
+public partial class Dispatcher
+{
+    /// <summary>
+    /// <c>red_build</c>: the red build of the base branch that holds review and merge: {sha, url}. The record
+    /// <c>base_red</c> comes with the check of the build; before it (a queue written by an earlier version) it is taken
+    /// from <c>base_fix</c> or from the address in the pause.
+    /// </summary>
+    public JsonObject RedBuild()
+    {
+        var red = Py.Or(Q["base_red"], null) as JsonObject ?? [];
+        if (Py.Truthy(red["sha"]))
+        {
+            return red;
+        }
+
+        var fix = Py.Or(Q["base_fix"], null) as JsonObject ?? [];
+        var pause = Py.Or((Py.Or(Q["pauses"], null) as JsonObject)?["integration_red"], null) as JsonObject;
+        var note = Py.Str(Py.Or(pause?["note"], string.Empty));
+        return new JsonObject
+        {
+            ["sha"] = Py.Or(fix["sha"], note)?.DeepClone(),
+            ["url"] = Py.Or(fix["url"], note.StartsWith("http", StringComparison.Ordinal) ? note : string.Empty)?.DeepClone(),
+        };
+    }
+
+    /// <summary>
+    /// <c>accept_red</c>: the user continued review and merge with a red base branch: another task already fixes it, or
+    /// the build fails not because of the code. The decision is about this commit: when the next one turns red, the
+    /// pause returns.
+    /// </summary>
+    public void AcceptRed()
+    {
+        var @base = BaseBranch;
+        if (!RedHolds())
+        {
+            Emit(null, "pause_kept", Lang.L($"ветка {@base} не держит ревью и мерж: продолжать нечего",
+                $"branch {@base} does not hold review and merge: nothing to continue"));
+            return;
+        }
+
+        Q["base_red_ok"] = new JsonObject { ["sha"] = RedBuild()["sha"]?.DeepClone(), ["at"] = Iso() };
+        Unpause(["integration_red"], Lang.L($"ревью и мерж продолжены вручную, хотя ветка {@base} красная. Покраснеет "
+            + "следующий коммит — пауза вернётся",
+            $"review and merge continue by hand, though the branch {@base} is red. If the "
+            + "next commit turns red, the pause returns"));
+    }
+
+    /// <summary>
+    /// <c>want_base_fix</c>: the user asked for a task that fixes the red base branch. The next check of the build
+    /// (<see cref="FixBase"/>) adds it: it needs the build itself, which is not here.
+    /// </summary>
+    public void WantBaseFix()
+    {
+        var @base = BaseBranch;
+        var red = RedBuild();
+        if (!RedHolds() || !Py.Truthy(red["sha"]))
+        {
+            Emit(null, "pause_kept", Lang.L($"ветка {@base} сейчас не держит ревью и мерж: чинить нечего",
+                $"branch {@base} does not hold review and merge now: nothing to fix"));
+            return;
+        }
+
+        var fix = Py.Or(Q["base_fix"], null) as JsonObject ?? [];
+        if (!JsonNode.DeepEquals(fix["sha"], red["sha"]))
+        {
+            fix = new JsonObject
+            {
+                ["sha"] = red["sha"]?.DeepClone(),
+                ["url"] = Py.Or(red["url"], string.Empty)?.DeepClone(),
+                ["reruns"] = 0,
+            };
+        }
+
+        if (BusyBaseFix() is { } busy)
+        {
+            var id = Py.Str(busy["id"]);
+            Emit(null, "pause_kept", Lang.L($"ветку {@base} уже чинит задача {id}: вторую не ставлю",
+                $"the task {id} already fixes the branch {@base}: no second task"));
+            return;
+        }
+
+        fix["wanted"] = true;
+        Q["base_fix"] = fix;
+    }
+
+    /// <summary>
+    /// <c>fix_base</c>: a red base branch is fixed without a human. First the failed jobs of the build are rerun: a
+    /// flaky test usually passes the second time, and that costs no token. When they fail again, a fix task is added.
+    /// What was already done for this build is in <c>queue.json</c> (<c>base_fix</c>): sha, reruns, task.
+    /// </summary>
+    public void FixBase(JsonObject r)
+    {
+        var sha = RunSha(r);
+        var fix = Py.Or(Q["base_fix"], null) as JsonObject ?? [];
+        if (Py.AsString(fix["sha"]) != sha)
+        {
+            // another commit turned red: everything starts over
+            fix = new JsonObject { ["sha"] = sha, ["url"] = Py.Or(r["url"], string.Empty)?.DeepClone(), ["reruns"] = 0 };
+        }
+
+        Q["base_fix"] = fix;
+
+        // the fix task was cancelled: no second one for the same build, but a runner failure is still rerun
+        var task = Py.Truthy(fix["task"]) ? ById.GetValueOrDefault(Py.Str(fix["task"])) : null;
+        var state = task is null ? null : Py.AsString(task["state"]);
+        var dropped = state == "cancelled";
+        var wanted = Py.Truthy(fix["wanted"]); // the user asked for a fix task (fix_base)
+        if (Py.Truthy(fix["task"]) && !dropped && !(wanted && state is not null && TaskStates.Terminal.Contains(state)))
+        {
+            return;
+        }
+
+        var @base = BaseBranch;
+        var attempt = Py.Int(Py.Or(r["attempt"], 1)) ?? 1;
+        if (SameNumber(fix["rerun_attempt"], attempt) && AgeMinutes(fix["rerun_at"]) < BaseRerunWait)
+        {
+            return; // the rerun is asked for, but GitHub still shows the former, failed attempt
+        }
+
+        var runId = Py.Int(r["databaseId"]);
+        if (Py.Truthy(r["databaseId"]) && (Py.Truthy(fix["infra"]) || !SameNumber(fix["infra_attempt"], attempt)))
+        {
+            // each attempt of the build has its own cause: a runner could fail on the rerun, or come back and the code fail
+            fix["infra"] = Gh.InfraFailure(runId ?? 0) is { Length: > 0 } infra ? infra : string.Empty;
+            fix["infra_attempt"] = attempt;
+        }
+
+        if (Py.Truthy(fix["infra"]) && !wanted)
+        {
+            // not the code: no task, the failed jobs are rerun every BASE_INFRA_RERUN_WAIT minutes until the runner or
+            // the network is back. A rerun that waits in the GitHub queue does not come here: check_integration looks
+            // at finished builds only
+            if (AgeMinutes(fix["rerun_at"]) < BaseInfraRerunWait)
+            {
+                return;
+            }
+
+            if (Gh.RerunFailed(runId ?? 0))
+            {
+                var first = !Py.Truthy(fix["rerun_at"]);
+                fix["rerun_at"] = Iso();
+                fix["rerun_attempt"] = attempt;
+                if (first)
+                {
+                    var why = Py.Str(fix["infra"]);
+                    var url = Py.Str(fix["url"]);
+                    var wait = IntText(BaseInfraRerunWait);
+                    Emit(null, "base_fix", Lang.L($"ветка {@base}: {why}. Задачу на починку не ставлю: "
+                        + $"перезапускаю упавшие задания раз в {wait} мин, "
+                        + $"пока сборка не пройдёт. Раннеры офлайн — поднимите их. {url}",
+                        $"branch {@base}: {why}. No fix task: I rerun the failed jobs "
+                        + $"every {wait} min until the build passes. If the "
+                        + $"runners are offline, bring them back. {url}"));
+                }
+            }
+
+            return;
+        }
+
+        if (dropped && !wanted)
+        {
+            return;
+        }
+
+        var limit = Py.Int(Py.Or(Cfg["base_fix_reruns"], 0)) ?? 0;
+        var reruns = Count(fix, "reruns");
+        if (!wanted && reruns < limit && Py.Truthy(r["databaseId"]) && !SameNumber(fix["rerun_attempt"], attempt))
+        {
+            // what failed: before the rerun, since after it GitHub gives the log of the new attempt, still running
+            var failed = FailedTests.Of(Gh.FailedLog(runId ?? 0));
+            if (Gh.RerunFailed(runId ?? 0))
+            {
+                fix["reruns"] = reruns + 1;
+                fix["rerun_at"] = Iso();
+                fix["rerun_attempt"] = attempt;
+                fix["failed"] = failed;
+                var url = Py.Str(fix["url"]);
+                var auto = TaskStates.BaseFixMode(Cfg) == "auto";
+                var plural = failed.Length > 0 && char.IsDigit(failed[0]) ? "и" : string.Empty;
+                Emit(null, "base_fix", Lang.L($"ветка {@base}: в сборке упал{plural} "
+                    + $"{(failed.Length > 0 ? failed : "задания")} — перезапустил упавшие задания {url}: случайный сбой "
+                    + "второй раз обычно проходит. Упадут снова — "
+                    + (auto ? "поставлю задачу на починку" : "спрошу вас, что делать"),
+                    $"branch {@base}: the build failed" + (failed.Length > 0 ? $" ({failed})" : string.Empty)
+                    + $" — reran the failed jobs {url}: a random failure usually passes "
+                    + "the second time. If they fail again, "
+                    + (auto ? "I will add a task to fix it" : "I will ask you what to do")));
+                return;
+            }
+        }
+
+        if (TaskStates.BaseFixMode(Cfg) == "ask" && !wanted)
+        {
+            // No task by itself: another task may already fix the branch, and the build may fail not because of the
+            // code. It happened: a worker reran yesterday's build of the base branch, it failed because of a runner,
+            // and the queue added a second fix of what the worker already fixed in its PR.
+            if (!Py.Truthy(fix["asked"]))
+            {
+                fix["asked"] = Iso();
+                var rerun = Py.Truthy(fix["reruns"]);
+                var url = Py.Str(fix["url"]);
+                Emit(null, "base_red", Lang.L(
+                    $"ветка {@base} красная" + (rerun ? " и после перезапуска сборки" : string.Empty) + ": ревью и мерж ждут. "
+                    + "Решите в панели: поставить задачу на починку (aiflow fix-base) или продолжить ревью и мерж "
+                    + $"(aiflow resume --red), если её уже чинит другая задача. Сборка: {url}",
+                    $"branch {@base} is red" + (rerun ? " after the build rerun too" : string.Empty) + ": review and merge wait. "
+                    + "Decide in the panel: add a task to fix it (aiflow fix-base) or continue review and merge "
+                    + $"(aiflow resume --red) if another task already fixes it. Build: {url}"));
+            }
+
+            return;
+        }
+
+        fix.Remove("wanted");
+        fix["task"] = EnqueueBaseFix(r, fix);
+    }
+
+    /// <summary>
+    /// <c>enqueue_base_fix</c>: adds a task that fixes the base branch. It has no plan: the worker starts at once, and
+    /// the pause "the branch is red" does not stop it (<c>blocking_pauses</c>).
+    /// </summary>
+    public string EnqueueBaseFix(JsonObject r, JsonObject fix)
+    {
+        var @base = BaseBranch;
+        var sha = Py.Str(Py.Or(r["headSha"], string.Empty));
+        var url = Get(r, "url");
+
+        // the base is already being fixed: the user added a task ("base_fix": true) or an earlier fix-base is left.
+        // It happened: "fix the CI" came 17 seconds before fix-base-<sha>, and two sessions fixed the same thing
+        if (BusyBaseFix() is { } busy)
+        {
+            var id = Py.Str(busy["id"]);
+            Emit(busy, "base_fix", Lang.L($"ветка {@base} красная — её уже чинит задача {id}, новую не ставлю. "
+                + $"Сборка: {url}",
+                $"branch {@base} is red; the task {id} already fixes it, no new task. "
+                + $"Build: {url}"));
+            return id;
+        }
+
+        var tid = "fix-base-" + (HexSha().IsMatch(sha)
+            ? Head(sha, 7).ToLowerInvariant()
+            : Now().ToString("MMddHHmm", CultureInfo.InvariantCulture));
+        var old = Store.Task(tid);
+        if (old is not null && !TaskStates.Terminal.Contains(Py.AsString(old["state"]) ?? string.Empty))
+        {
+            return tid; // the task for this commit is already there (queue.json lost the record of it)
+        }
+
+        if (old is not null)
+        {
+            // the former fix of this commit was cancelled, and the user asked for a new one: it gets its own number
+            var n = Enumerable.Range(2, 98).First(i => Store.Task($"{tid}-{i}") is null);
+            tid = $"{tid}-{n}";
+        }
+
+        var recent = ById.Values
+            .Where(t => Py.AsString(t["state"]) == "merged" && Py.Truthy(t["pr"]))
+            .OrderByDescending(t => Py.AsString(Py.Or(t["state_at"], null)) ?? string.Empty, StringComparer.Ordinal)
+            .Take(3)
+            .ToList();
+        var log = Py.Truthy(r["databaseId"]) ? Gh.FailedLog(Py.Int(r["databaseId"]) ?? 0) : string.Empty;
+        var head = Head(sha, 7);
+        var title = Lang.L($"Починить {@base}: CI красный на {(head.Length > 0 ? head : "последнем коммите")}",
+            $"Fix {@base}: CI red on {(head.Length > 0 ? head : "the last commit")}");
+        var t = TaskIntake.NormalizeTask(new JsonObject
+        {
+            ["id"] = tid,
+            ["title"] = title,
+            ["text"] = Prompts.Prompts.BaseFixText(@base, r, log, recent, Count(fix, "reruns")),
+        }, _clock);
+        t["direct"] = true;
+        t["complexity"] = "complex";
+        t["base_fix"] = true;
+        Store.SaveTask(t);
+        Store.Log(tid, new JsonObject { ["created"] = "base_fix", ["run"] = r["url"]?.DeepClone() });
+        ById[tid] = t;
+        Tasks.Add(t);
+        var rerun = Py.Truthy(fix["reruns"]);
+        Emit(t, "base_fix", Lang.L($"{tid}: ветка {@base} красная" + (rerun ? " и после перезапуска сборки" : string.Empty)
+            + $" — поставил задачу на починку. Сборка: {url}",
+            $"{tid}: branch {@base} is red" + (rerun ? " after the build rerun too" : string.Empty)
+            + $" — added a task to fix it. Build: {url}"));
+        return tid;
+    }
+
+    // "integration_red" in q["pauses"]
+    private bool RedHolds() => (Py.Or(Q["pauses"], null) as JsonObject)?.ContainsKey("integration_red") ?? false;
+
+    // a task that fixes the base branch and is not finished
+    private JsonObject? BusyBaseFix() =>
+        Tasks.FirstOrDefault(t => Py.Truthy(t["base_fix"])
+            && !TaskStates.Terminal.Contains(Py.AsString(t["state"]) ?? string.Empty));
+
+    // re.fullmatch(r"[0-9a-fA-F]{7,}", sha)
+    [GeneratedRegex(@"\A[0-9a-fA-F]{7,}\z")]
+    private static partial Regex HexSha();
+}

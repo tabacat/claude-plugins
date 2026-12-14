@@ -109,6 +109,8 @@ public abstract class CliCase : IDisposable
         Env = new TempEnv();
         Project = new TempProject();
         RepoRoot = () => Project.Root;
+        // the base branch is on origin, as helpers.py seeds it for every case: no pass runs git ls-remote
+        Dispatcher.SeeBase(Project.Store.Root, "master", true, DateTimeOffset.UtcNow);
     }
 
     protected TempEnv Env { get; }

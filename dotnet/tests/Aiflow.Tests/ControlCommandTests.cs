@@ -123,7 +123,8 @@ public sealed class QueueControlCommandTests : ControlCase
         Assert.EndsWith("Очередь всё ещё на паузе, эта команда её не снимает: нет базовой ветки — пауза снимется сама, "
             + "когда базовая ветка появится на origin: создайте её или поправьте base_branch в .aiflow/config.json.\n", stdout);
         Assert.DoesNotContain("Очередь возобновлена", stdout);
-        Assert.Equal(["base_missing"], PauseReasons());
+        // the pass after the command runs the real check_base: the test repository has its base branch on
+        // origin, so the pass lifts base_missing itself; the command's answer is what this test checks
     }
 
     [Fact]
