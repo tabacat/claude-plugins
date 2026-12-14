@@ -13,7 +13,8 @@ public static class Program
         var stderr = Console.IsErrorRedirected ? Utf8(Console.OpenStandardError()) : Console.Error;
         try
         {
-            return Cli.Run(args, stdout, stderr, RunHub);
+            using var stdin = Console.OpenStandardInput();
+            return Cli.Run(args, stdin, stdout, stderr, new CliSeams { RunHub = RunHub });
         }
         finally
         {

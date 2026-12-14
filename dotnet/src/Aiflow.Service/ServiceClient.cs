@@ -1,0 +1,237 @@
+using System.Net.Http.Headers;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json.Nodes;
+using Aiflow.Core;
+
+namespace Aiflow.Service;
+
+/// <summary>
+/// What the commands need of the aiflow service on this machine (<c>home</c>, <c>projects</c>, <c>register</c>,
+/// <c>global_config</c>, <c>panel_token</c>, <c>notify_token</c>, <c>panel_action</c> and <c>poke</c> of
+/// <c>aiflow_service.py</c>): the project registry and tokens in the aiflow home, and the actions of the panel over
+/// HTTP. Tests give their own HTTP handler and panel address.
+/// </summary>
+public sealed class ServiceClient
+{
+    /// <summary><c>DEFAULT_PORT</c>: the port of the panel when <c>config.json</c> names none.</summary>
+    public const int DefaultPort = 8765;
+
+    private readonly HttpMessageHandler? _handler;
+    private readonly Func<string> _panelUrl;
+    private readonly TimeProvider? _clock;
+
+    /// <param name="handler">The HTTP handler of the panel requests; null: the system one.</param>
+    /// <param name="panelUrl">The address of the running panel; null: from <c>service.lock</c> (<see cref="PanelLinks"/>).</param>
+    /// <param name="clock">The clock of <c>added_at</c>.</param>
+    public ServiceClient(HttpMessageHandler? handler = null, Func<string>? panelUrl = null, TimeProvider? clock = null)
+    {
+        _handler = handler;
+        _panelUrl = panelUrl ?? (() => PanelLinks.PanelUrl(PanelLinks.ServiceInfo()));
+        _clock = clock;
+    }
+
+    /// <summary><c>home</c>: <c>AIFLOW_HOME</c>, else <c>~/.aiflow</c>.</summary>
+    public static string Home() => AiflowPaths.Home();
+
+    /// <summary><c>norm</c>: the resolved path of a root.</summary>
+    public static string Norm(string root) => PyPath.Resolve(root);
+
+    /// <summary><c>panel_url(info())</c>: the address of the running panel, or <c>""</c>.</summary>
+    public string PanelUrl() => _panelUrl();
+
+    /// <summary><c>projects</c>: the roots in the registry, once per project key.</summary>
+    public List<string> Projects()
+    {
+        var output = new List<string>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var e in Entries())
+        {
+            var root = Py.Str(e["root"]);
+            if (seen.Add(PanelLinks.ProjectKey(root)))
+            {
+                output.Add(Norm(root));
+            }
+        }
+
+        return output;
+    }
+
+    /// <summary><c>register</c>: adds the project to the registry; true when it was not there.</summary>
+    public bool Register(string root)
+    {
+        var key = PanelLinks.ProjectKey(root);
+        return EditRegistry(es => es.Any(e => PanelLinks.ProjectKey(Py.Str(e["root"])) == key)
+            ? null
+            : [.. es, new JsonObject { ["root"] = Norm(root), ["added_at"] = Time.Iso(_clock) }]);
+    }
+
+    /// <summary><c>global_config</c>: <c>{"ui_port": 8765}</c> updated with <c>config.json</c> of the home.</summary>
+    public static JsonObject GlobalConfig()
+    {
+        var cfg = new JsonObject { ["ui_port"] = DefaultPort };
+        if (PyJson.Read(Path.Combine(Home(), "config.json")) is JsonObject file)
+        {
+            foreach (var (key, value) in file)
+            {
+                cfg[key] = value?.DeepClone();
+            }
+        }
+
+        return cfg;
+    }
+
+    /// <summary><c>panel_token</c>: the token of the panel, kept between restarts of the service.</summary>
+    public static string PanelToken() => Token("panel.token");
+
+    /// <summary><c>notify_token</c>: the token of <c>POST /api/notify</c>.</summary>
+    public static string NotifyToken() => Token("notify.token");
+
+    /// <summary>
+    /// <c>panel_action</c>: an action of the panel on behalf of the user of this machine, the same request as the panel
+    /// page sends. Returns whether it worked, the error text and the answer of the panel.
+    /// </summary>
+    public (bool Ok, string Error, JsonObject Data) PanelAction(string baseUrl, string action, string tid, string project,
+        JsonObject? extra = null)
+    {
+        var body = new JsonObject { ["action"] = action, ["id"] = tid, ["project"] = project };
+        foreach (var (key, value) in extra ?? [])
+        {
+            body[key] = value?.DeepClone();
+        }
+
+        using var http = _handler is null ? new HttpClient() : new HttpClient(_handler, disposeHandler: false);
+        http.Timeout = TimeSpan.FromSeconds(30);
+        using var request = new HttpRequestMessage(HttpMethod.Post, baseUrl.TrimEnd('/') + "/api/action")
+        {
+            Content = new ByteArrayContent(Encoding.UTF8.GetBytes(PyJson.Dumps(body))),
+        };
+        request.Content.Headers.ContentType = new MediaTypeHeaderValue("application/json");
+        request.Headers.Add("X-Aiflow-Token", PanelToken());
+        JsonObject data;
+        try
+        {
+            using var response = http.Send(request);
+            var bytes = response.Content.ReadAsByteArrayAsync().GetAwaiter().GetResult();
+            if (!response.IsSuccessStatusCode)
+            {
+                data = TryObject(bytes) ?? [];
+                var code = (int)response.StatusCode;
+                return (false, Py.Truthy(data["error"]) ? Py.Str(data["error"])
+                    : Lang.L($"панель ответила {code}", $"the panel answered {code}"), data);
+            }
+
+            data = bytes.Length == 0 ? [] : PyJson.Parse(Encoding.UTF8.GetString(bytes)) as JsonObject ?? [];
+        }
+        catch (Exception e) when (e is HttpRequestException or TaskCanceledException or IOException or System.Text.Json.JsonException
+            or InvalidOperationException)
+        {
+            return (false, Lang.L($"панель не отвечает: {e.Message}", $"the panel does not answer: {e.Message}"), []);
+        }
+
+        return (!Py.Truthy(data["error"]), Py.Truthy(data["error"]) ? Py.Str(data["error"]) : string.Empty, data);
+    }
+
+    /// <summary>
+    /// <c>poke</c>: a command went into the queue of the project and the service runs the passes: ask it to pass this
+    /// project now (the panel action <c>tick</c>). Any failure is ignored: the usual pass takes the command.
+    /// </summary>
+    public void Poke(string root)
+    {
+        try
+        {
+            var baseUrl = PanelUrl();
+            if (baseUrl.Length > 0)
+            {
+                PanelAction(baseUrl, "tick", string.Empty, PanelLinks.ProjectKey(root));
+            }
+        }
+        catch (Exception e) when (e is not OutOfMemoryException)
+        {
+            // the usual pass takes the command
+        }
+    }
+
+    private static JsonObject? TryObject(byte[] bytes)
+    {
+        try
+        {
+            return bytes.Length == 0 ? [] : PyJson.Parse(Encoding.UTF8.GetString(bytes)) as JsonObject;
+        }
+        catch (System.Text.Json.JsonException)
+        {
+            return null;
+        }
+    }
+
+    private static string RegistryPath() => Path.Combine(Home(), "projects.json");
+
+    private static List<JsonObject> Entries() =>
+        [.. (PyJson.Read(RegistryPath()) as JsonObject)?["projects"] is JsonArray items
+            ? items.OfType<JsonObject>().Where(e => Py.Truthy(e["root"]))
+            : []];
+
+    // _edit_registry: change(entries) under projects.lock; null: nothing to change
+    private bool EditRegistry(Func<List<JsonObject>, List<JsonObject>?> change)
+    {
+        Directory.CreateDirectory(Home());
+        var registryLock = new FileLock(Path.Combine(Home(), "projects.lock"), staleMinutes: 1, _clock);
+        if (!registryLock.Acquire(waitSeconds: 10))
+        {
+            throw new AiflowError(Lang.L("реестр проектов занят, повторите", "the project registry is busy, try again"));
+        }
+
+        try
+        {
+            var next = change(Entries());
+            if (next is null)
+            {
+                return false;
+            }
+
+            PyJson.Write(RegistryPath(), new JsonObject { ["projects"] = new JsonArray([.. next.Select(e => e.DeepClone())]) });
+            return true;
+        }
+        finally
+        {
+            registryLock.Release();
+        }
+    }
+
+    // _token: the token in the file of the home; a new one (token_urlsafe(24)) when there is none
+    private static string Token(string name)
+    {
+        var path = Path.Combine(Home(), name);
+        try
+        {
+            var existing = File.ReadAllText(path, Encoding.UTF8).Trim();
+            if (existing.Length >= 24)
+            {
+                return existing;
+            }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+        }
+
+        var token = Convert.ToBase64String(RandomNumberGenerator.GetBytes(24)).TrimEnd('=').Replace('+', '-').Replace('/', '_');
+        try
+        {
+            Directory.CreateDirectory(Home());
+            var tmp = Path.Combine(Home(), $"{name}.{Environment.ProcessId}");
+            File.WriteAllText(tmp, token, new UTF8Encoding(false));
+            if (!OperatingSystem.IsWindows())
+            {
+                File.SetUnixFileMode(tmp, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+            }
+
+            File.Move(tmp, path, overwrite: true);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            // not written: the token lives until the restart
+        }
+
+        return token;
+    }
+}

@@ -1,0 +1,283 @@
+using System.Net;
+using System.Runtime.CompilerServices;
+using System.Text;
+using System.Text.Json.Nodes;
+using Aiflow.Core;
+using Aiflow.Queue.Dispatch;
+using Aiflow.Service;
+using Aiflow.Testing;
+using Aiflow.View;
+
+namespace Aiflow.Tests;
+
+/// <summary>The real-tool guard is on before the first test of this assembly.</summary>
+internal static class Guard
+{
+#pragma warning disable CA2255 // a test assembly sets the process-wide guard once
+    [ModuleInitializer]
+    internal static void Install() => ToolGuard.Install();
+#pragma warning restore CA2255
+}
+
+/// <summary>Tests that change the process language or environment: not run in parallel with each other.</summary>
+[CollectionDefinition(Name, DisableParallelization = true)]
+public sealed class ProcessStateCollection
+{
+    public const string Name = "Process state";
+}
+
+/// <summary>No running service: the panel state of a test reads nothing of this machine.</summary>
+public sealed class NoPanel : IPanelLinks
+{
+    public static readonly NoPanel Instance = new();
+
+    public string PanelUrl() => string.Empty;
+
+    public bool ProtocolRegistered() => false;
+}
+
+/// <summary>The panel of the service over HTTP: records the actions and answers <c>{"ok": true}</c>.</summary>
+public sealed class FakePanel : HttpMessageHandler
+{
+    /// <summary>The actions in order: name and project key.</summary>
+    public List<(string Action, string Project)> Actions { get; } = [];
+
+    /// <summary>Runs on each action, e.g. to start the sessions the pass would start.</summary>
+    public Action? OnAction { get; set; }
+
+    protected override HttpResponseMessage Send(HttpRequestMessage request, CancellationToken cancellationToken)
+    {
+        var body = PyJson.Parse(request.Content!.ReadAsStringAsync(cancellationToken).GetAwaiter().GetResult()) as JsonObject ?? [];
+        Actions.Add((Py.Str(body["action"]), Py.Str(body["project"])));
+        OnAction?.Invoke();
+        return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("{\"ok\": true}", Encoding.UTF8, "application/json") };
+    }
+
+    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+        Task.FromResult(Send(request, cancellationToken));
+}
+
+/// <summary>
+/// A run of <c>aiflow</c> through <see cref="Cli.Run"/> in a temporary project, as <c>ProjectCase</c> of the Python
+/// tests: Russian texts, a temporary aiflow home, <see cref="FakeClaude"/> and <see cref="FakeGh"/> in place of claude
+/// and gh, the background processes and the panel recorded, a help width of 80 columns. The old environment comes back
+/// on dispose.
+/// </summary>
+[Collection(ProcessStateCollection.Name)]
+public abstract class CliCase : IDisposable
+{
+    /// <summary>The panel address of the tests with a running service.</summary>
+    public const string Base = "http://127.0.0.1:8765/";
+
+    private static readonly string[] Names = ["AIFLOW_LANG", "COLUMNS", "CLAUDE_CODE_SESSION_ID", BuildInfo.PluginRootVariable];
+    private static readonly HashSet<string> Normalized = ["depends_on", "kind", "complexity"];
+    private readonly Dictionary<string, string?> _old = [];
+
+    protected CliCase(string lang = "ru")
+    {
+        foreach (var name in Names)
+        {
+            _old[name] = Environment.GetEnvironmentVariable(name);
+        }
+
+        Environment.SetEnvironmentVariable("AIFLOW_LANG", lang);
+        Environment.SetEnvironmentVariable("COLUMNS", "80");
+        Environment.SetEnvironmentVariable("CLAUDE_CODE_SESSION_ID", null);
+        Environment.SetEnvironmentVariable(BuildInfo.PluginRootVariable, Path.Combine(RepoPaths.Root, "plugins", "aiflow"));
+        Lang.Forget();
+        Env = new TempEnv();
+        Project = new TempProject();
+        RepoRoot = () => Project.Root;
+    }
+
+    protected TempEnv Env { get; }
+
+    protected TempProject Project { get; }
+
+    protected Store Store => Project.Store;
+
+    protected string Root => Project.Root;
+
+    protected string Tmp => Project.Tmp;
+
+    protected FakeClaude Claude { get; } = new();
+
+    protected FakeGh Gh { get; } = new();
+
+    protected RecordingRunner Runner { get; } = new();
+
+    protected FakePanel Panel { get; } = new();
+
+    /// <summary>The address of the running panel; empty: no service.</summary>
+    protected string PanelUrl { get; set; } = string.Empty;
+
+    /// <summary><c>ENQUEUE_WAIT_SECONDS</c> of the runs.</summary>
+    protected double EnqueueWait { get; set; } = EnqueueWaitDefault;
+
+    /// <summary>The waits of the runs (<c>time.sleep</c>): recorded, not slept.</summary>
+    protected List<TimeSpan> Sleeps { get; } = [];
+
+    /// <summary>The host arguments of <c>up --hub</c> runs.</summary>
+    protected List<string[]> HubRuns { get; } = [];
+
+    /// <summary><c>repo_root</c> of the runs: the project, unless a test says otherwise.</summary>
+    protected Func<string> RepoRoot { get; set; }
+
+    /// <summary>The <c>aiflow review</c> runs that the queue started: task ids.</summary>
+    protected List<string> Spawned { get; } = [];
+
+    /// <summary>The terminal tabs opened for task sessions: task ids.</summary>
+    protected List<string> Tabs { get; } = [];
+
+    private const double EnqueueWaitDefault = 60;
+
+    protected DispatchSpawners Spawners => new()
+    {
+        OpenTab = (_, t, _) => Tabs.Add(Py.Str(t["id"])),
+        SpawnSetup = (_, _, _) => Environment.ProcessId,
+        SpawnReview = (_, t, _) =>
+        {
+            Spawned.Add(Py.Str(t["id"]));
+            return Environment.ProcessId;
+        },
+        SpawnPlanCheck = (_, _, _) => Environment.ProcessId,
+        SpawnDrop = (_, _, _) => Environment.ProcessId,
+        SpawnAfterMerge = (_, _) => Environment.ProcessId,
+    };
+
+    protected CliSeams Seams => new()
+    {
+        RepoRoot = RepoRoot,
+        CurrentDirectory = () => Tmp,
+        RunProcess = Runner.Run,
+        Need = program => program,
+        Claude = _ => Claude,
+        Gh = _ => Gh,
+        Spawners = Spawners,
+        Sleep = Sleeps.Add,
+        EnqueueWait = EnqueueWait,
+        Service = new ServiceClient(Panel, () => PanelUrl),
+        Links = NoPanel.Instance,
+        RunHub = args =>
+        {
+            HubRuns.Add(args);
+            return 0;
+        },
+        TerminalColumns = () => null,
+    };
+
+    /// <summary>One <c>aiflow</c> command line: the exit code, stdout and stderr.</summary>
+    protected (int Code, string Out, string Err) Run(params string[] args) => RunWithInput(string.Empty, args);
+
+    /// <summary>One command line with <paramref name="stdin"/> as its input (UTF-8).</summary>
+    protected (int Code, string Out, string Err) RunWithInput(string stdin, params string[] args) =>
+        RunWithBytes(Encoding.UTF8.GetBytes(stdin), args);
+
+    protected (int Code, string Out, string Err) RunWithBytes(byte[] stdin, params string[] args)
+    {
+        using var input = new MemoryStream(stdin);
+        using var stdout = new StringWriter();
+        using var stderr = new StringWriter();
+        var code = Cli.Run(args, input, stdout, stderr, Seams);
+        return (code, stdout.ToString(), stderr.ToString());
+    }
+
+    /// <summary>Changes the interface language of the next runs.</summary>
+    protected static void SetLang(string lang)
+    {
+        Environment.SetEnvironmentVariable("AIFLOW_LANG", lang);
+        Lang.Forget();
+    }
+
+    /// <summary>Writes the tasks (an object or a list) as UTF-8 JSON into the temporary folder; returns the path.</summary>
+    protected string WriteTasks(JsonNode items, string name = "tasks.json")
+    {
+        var path = Path.Combine(Tmp, name);
+        File.WriteAllText(path, PyJson.Dumps(items), new UTF8Encoding(false));
+        return path;
+    }
+
+    /// <summary>
+    /// <c>add</c>: <c>depends_on</c>, <c>kind</c> and <c>complexity</c> go through the normalization of the task, the
+    /// other fields are set as they are.
+    /// </summary>
+    protected JsonObject Add(string tid, JsonObject? fields = null, Store? store = null)
+    {
+        var raw = new JsonObject { ["id"] = tid, ["text"] = $"сделать {tid}" };
+        foreach (var (key, value) in fields ?? [])
+        {
+            if (Normalized.Contains(key))
+            {
+                raw[key] = value?.DeepClone();
+            }
+        }
+
+        var t = TaskIntake.NormalizeTask(raw);
+        foreach (var (key, value) in fields ?? [])
+        {
+            if (!Normalized.Contains(key))
+            {
+                t[key] = value?.DeepClone();
+            }
+        }
+
+        (store ?? Store).SaveTask(t);
+        return t;
+    }
+
+    /// <summary><c>set_config</c>: changes the given settings and keeps the others.</summary>
+    protected void SetConfig(JsonObject values)
+    {
+        var path = Path.Combine(Root, ".aiflow", "config.json");
+        var cfg = PyJson.Read(path) as JsonObject ?? [];
+        foreach (var (key, value) in values)
+        {
+            cfg[key] = value?.DeepClone();
+        }
+
+        PyJson.Write(path, cfg);
+    }
+
+    protected JsonObject Task(string tid, Store? store = null) => (store ?? Store).Task(tid) ?? throw new InvalidOperationException(tid);
+
+    protected string State(string tid, Store? store = null) => Py.Str(Task(tid, store)["state"]);
+
+    protected void Patch(string tid, JsonObject fields)
+    {
+        var t = Task(tid);
+        foreach (var (key, value) in fields)
+        {
+            t[key] = value?.DeepClone();
+        }
+
+        Store.SaveTask(t);
+    }
+
+    protected string Sid(string tid, string role) => Py.Str(((JsonArray)Task(tid)["sessions"]![role]!)[^1]!["id"]);
+
+    /// <summary>A queue pass of the project (or of <paramref name="store"/>) with the fakes, as a pass of the service.</summary>
+    protected List<JsonObject> Tick(Store? store = null) => new Dispatcher(store ?? Store, Claude, Gh, Spawners).Tick();
+
+    protected void Report(string tid, string role, string status, long? pr = null, string summary = "", string details = "",
+        string? complexity = null) =>
+        Reports.WriteReport(Root, tid, role, status, pr, summary, details, complexity);
+
+    protected static List<string> Kinds(IEnumerable<JsonObject> events) => [.. events.Select(e => Py.Str(e["kind"]))];
+
+    /// <summary><c>ago</c>: the time <paramref name="minutes"/> minutes ago.</summary>
+    protected static string Ago(double minutes) => Time.Iso(DateTimeOffset.UtcNow - TimeSpan.FromMinutes(minutes));
+
+    public virtual void Dispose()
+    {
+        Project.Dispose();
+        Env.Dispose();
+        Panel.Dispose();
+        foreach (var (name, value) in _old)
+        {
+            Environment.SetEnvironmentVariable(name, value);
+        }
+
+        Lang.Forget();
+        GC.SuppressFinalize(this);
+    }
+}
