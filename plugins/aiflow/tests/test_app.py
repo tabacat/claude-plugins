@@ -224,18 +224,18 @@ class Engine(ProjectCase):
                          ([*python, "url", "aiflow://approve?id=a&k=t"], self.NO_WINDOW))
         self.assertEqual(self.run_launcher("cli", "status")[:2], ([*python, "status"], 0))
 
-    def test_python_engine_by_default_and_from_the_config(self):
+    def test_dotnet_engine_by_default_and_python_as_the_rollback(self):
         self.exe.parent.mkdir(parents=True)
         self.exe.write_bytes(b"")
         python = [sys.executable, "-X", "utf8", str(self.script), "service"]
-        for env, config in (("python", None), ("", None), ("", {"engine": "python"}), ("", {"engine": "other"})):
+        dotnet = [str(self.exe), "service"]
+        for env, config, want in (("python", None, python), ("", None, dotnet), ("", {"engine": "python"}, python),
+                                  ("", {"engine": "other"}, dotnet), ("", {"engine": "dotnet"}, dotnet),
+                                  ("java", {"engine": "python"}, dotnet)):
             if config is not None:
                 svc.write_json(svc.home() / "config.json", config)
             with unittest.mock.patch.dict(os.environ, {"AIFLOW_ENGINE": env}):
-                self.assertEqual(self.run_launcher()[0], python, (env, config))
-        svc.write_json(svc.home() / "config.json", {"engine": "dotnet"})
-        with unittest.mock.patch.dict(os.environ, {"AIFLOW_ENGINE": ""}):
-            self.assertEqual(self.run_launcher()[0], [str(self.exe), "service"])
+                self.assertEqual(self.run_launcher()[0], want, (env, config))
 
     def test_working_copy_uses_its_own_build(self):
         ns: dict = {}

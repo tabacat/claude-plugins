@@ -132,6 +132,28 @@ public sealed class PanelActionsTests : PanelCase
     }
 
     [Fact]
+    public void Server_texts_follow_the_language()
+    {
+        Environment.SetEnvironmentVariable("AIFLOW_LANG", "en");
+        Lang.Forget();
+        Add("a");
+        Patch("a", new JsonObject { ["state"] = "merged" });
+
+        Assert.Equal((400, "unknown action"), AsPair(Run("nope")));
+        Assert.Equal(
+            (400, "the task is already finished — give a new one"),
+            AsPair(Run("amend", new JsonObject { ["id"] = "a", ["value"] = "x" })));
+
+        Environment.SetEnvironmentVariable("AIFLOW_LANG", "ru");
+        Lang.Forget();
+
+        Assert.Equal((400, "неизвестное действие"), AsPair(Run("nope")));
+    }
+
+    private static (int Status, string Error) AsPair((int Status, JsonObject Body) reply) =>
+        (reply.Status, Py.Str(reply.Body["error"]));
+
+    [Fact]
     public void Hold_and_unhold_queue_a_command()
     {
         Add("a");
@@ -358,6 +380,18 @@ public sealed class PanelActionsTests : PanelCase
         Gh.CallRc = 1;
         var (status, body) = Run("rerun_ci", new JsonObject { ["id"] = "c" });
         Assert.Equal((502, "gh failed"), (status, Py.AsString(body["error"])));
+    }
+
+    [Fact]
+    public void Rerun_ci_answers_with_the_message_of_gh()
+    {
+        Add("a", new JsonObject { ["ci_checks"] = Checks(("unit", "failure", 7)) });
+        Gh.CallRc = 1;
+        Gh.CallError = "run 7 cannot be rerun; it is still in progress";
+
+        var (status, body) = Run("rerun_ci", new JsonObject { ["id"] = "a" });
+
+        Assert.Equal((502, "run 7 cannot be rerun; it is still in progress"), (status, Py.AsString(body["error"])));
     }
 
     [Fact]

@@ -8,7 +8,8 @@ Rules:
 - A fix of a bug in a Python module adds an entry here in the same PR.
 - If the module is already ported (`PORTED.md`), the same PR fixes C# and adds the C# test (plan, section 5).
   Otherwise the entry has "C#: not ported yet", and the task that ports the module fixes it there and updates the entry.
-- `switch` checks that no entry is left with "C#: not ported yet" or "C#: open".
+- `switch` checked that no entry is left with "C#: not ported yet" or "C#: open". A fix that the human defers is
+  written as "C#: deferred by the human — task <id>".
 
 ## 1. Workers ignored the project's protected paths
 
@@ -55,9 +56,11 @@ Rules:
   failed step. The queue took it for a runner failure: it rerun the job on every PR and paused the queue on every merge
   to master ("master is red"), again and again.
 - **Fix (CI).** macOS is not built: it is not needed. CI builds win-x64, linux-x64 and linux-arm64 only.
-- **Open.** The queue still reruns a job without a failed step every time. It should stop after a few reruns of the same
-  job and tell a human that the runner does not come, instead of pausing the queue again.
-- **C#:** open (the same logic is in `Review/CiChecks.CiInfra` and the base-branch check of the Dispatcher).
+- **Not fixed in the queue.** The queue still reruns a job without a failed step every time. It should stop after a few
+  reruns of the same job and tell a human that the runner does not come, instead of pausing the queue again. The human
+  deferred this fix to the task `ci-runner-rerun-limit`, for Python and C# together.
+- **C#:** deferred by the human — task ci-runner-rerun-limit (the same logic is in `Review/CiChecks.CiInfra` and the
+  base-branch check of the Dispatcher).
 
 ## 5. The hub served an old panel
 

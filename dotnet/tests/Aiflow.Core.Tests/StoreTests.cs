@@ -184,6 +184,27 @@ public sealed class StoreTests : IDisposable
     }
 
     [Fact]
+    public async Task CommandsFileThatIsBusyForAMomentIsTakenAfterARetry()
+    {
+        _p.Store.Command(new JsonObject { ["cmd"] = "pause", ["reason"] = "x" });
+        var file = Path.Combine(_p.Store.Runs, "commands.jsonl");
+
+        // another process holds the file for about 200 ms (a virus scanner, an indexer): the pass waits and reads it
+        using var held = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.None);
+        var release = Task.Run(() =>
+        {
+            Thread.Sleep(200);
+            held.Dispose();
+        });
+
+        var taken = _p.Store.TakeCommands();
+        await release;
+
+        Assert.Equal("pause", (string)Assert.Single(taken)!["cmd"]!);
+        Assert.Empty(_p.Store.PendingCommands());
+    }
+
+    [Fact]
     public void LogAndReportWritePythonsKeysInOrder()
     {
         var clock = new FixedClock(Noon);

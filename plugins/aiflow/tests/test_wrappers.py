@@ -257,26 +257,34 @@ class ShWrappers(WrapperCase):
         path = (root or self.new) / "bin" / wrapper
         return self.run_cmd([SH, path.as_posix(), *args], env, **kw)
 
-    def test_default_and_python_engine_run_python(self):
+    def test_default_runs_dotnet_and_python_is_the_rollback(self):
         self.release.publish(NEW)
-        self.assert_python(self.sh("aiflow", "status", "-x"), args="status -x")
+        self.assert_dotnet(self.sh("aiflow", *DOTNET_ARGS))
         self.config(lang="ru")
-        self.assert_python(self.sh("aiflow", "status"), args="status")
+        self.assert_dotnet(self.sh("aiflow", *DOTNET_ARGS))
+        hits = len(self.release.hits)
+        self.config(engine="python")
+        self.assert_python(self.sh("aiflow", "status", "-x"), args="status -x")
         self.config(engine="dotnet")
         self.assert_python(self.sh("aiflow", "status", env=self.env(AIFLOW_ENGINE="python")), args="status")
-        self.assertEqual(self.release.hits, [])
+        self.assertEqual(len(self.release.hits), hits)
 
-    def test_config_selects_dotnet_and_the_variable_beats_it(self):
+    def test_config_selects_the_engine_and_the_variable_beats_it(self):
         self.release.publish(NEW)
+        self.config(engine="python")
+        self.assert_python(self.sh("aiflow", "status"), args="status")
+        self.assert_dotnet(self.sh("aiflow", *DOTNET_ARGS, env=self.env(AIFLOW_ENGINE="dotnet")))
         self.config(engine="dotnet")
         self.assert_dotnet(self.sh("aiflow", *DOTNET_ARGS))
-        self.config(engine="python")
-        self.assert_dotnet(self.sh("aiflow", *DOTNET_ARGS, env=self.env(AIFLOW_ENGINE="dotnet")))
 
-    def test_unknown_engine_runs_python(self):
-        p = self.sh("aiflow", "status", env=self.env(AIFLOW_ENGINE="java"))
-        self.assert_python(p, args="status")
-        self.assertIn('aiflow: unknown engine "java", using python', self.err(p))
+    def test_unknown_engine_runs_dotnet_with_a_message(self):
+        self.release.publish(NEW)
+        p = self.sh("aiflow", *DOTNET_ARGS, env=self.env(AIFLOW_ENGINE="java"))
+        self.assert_dotnet(p)
+        self.assertIn('aiflow: unknown engine "java", using dotnet', self.err(p))
+        self.config(lang="ru")
+        p = self.sh("aiflow", *DOTNET_ARGS, env=self.env(AIFLOW_LANG="", AIFLOW_ENGINE="java"))
+        self.assertIn('aiflow: неизвестный движок "java", работает dotnet', self.err(p))
 
     def test_download_checks_and_runs_the_binary_once_downloaded(self):
         self.release.publish(NEW)
@@ -325,13 +333,13 @@ class ShWrappers(WrapperCase):
     def test_newest_install_wins_for_both_engines(self):
         self.release.publish(NEW)
         self.release.publish(OLD)
-        self.assert_python(self.sh("aiflow", "status", root=self.old), version=NEW, args="status")
+        self.assert_python(self.sh("aiflow", "status", root=self.old, env=self.env(AIFLOW_ENGINE="python")), version=NEW, args="status")
         self.assert_dotnet(self.sh("aiflow", *DOTNET_ARGS, root=self.old, env=self.env(AIFLOW_ENGINE="dotnet")))
         self.assertTrue(self.installed(NEW).is_file())
         self.assertFalse((self.home / "bin" / OLD).exists())
         later = time.time() + 100
         os.utime(self.old / ".claude-plugin" / "plugin.json", (later, later))
-        self.assert_python(self.sh("aiflow", "status", root=self.new), version=OLD, args="status")
+        self.assert_python(self.sh("aiflow", "status", root=self.new, env=self.env(AIFLOW_ENGINE="python")), version=OLD, args="status")
         self.assert_dotnet(self.sh("aiflow", *DOTNET_ARGS, root=self.new, env=self.env(AIFLOW_ENGINE="dotnet")), root=self.old)
         self.assertTrue(self.installed(OLD).is_file())
 
@@ -354,7 +362,7 @@ class ShWrappers(WrapperCase):
         (self.cwd / ".aiflow" / "config.json").write_text("{}", encoding="utf-8")
         for hook, script in (("aiflow-guard", "search_guard.py"), ("aiflow-prompt", "prompt_hook.py"),
                              ("aiflow-inbox", "inbox_hook.py")):
-            p = self.sh(hook)
+            p = self.sh(hook, env=self.env(AIFLOW_ENGINE="python"))
             self.assertEqual((p.returncode, self.out(p).strip()), (0, f"python-hook {script}"), self.err(p))
         # The dotnet engine, no release and no Python: the hooks still exit 0, the CLI says Python is missing.
         env = self.env(AIFLOW_ENGINE="dotnet", PATH=self.tools_without_python())
@@ -410,23 +418,30 @@ class CmdWrapper(WrapperCase):
     def cmd(self, *args, root: Path | None = None, env: dict | None = None, **kw) -> subprocess.CompletedProcess:
         return self.run_cmd([str((root or self.new) / "bin" / "aiflow.cmd"), *args], env or self.env(), **kw)
 
-    def test_default_and_python_engine_run_python(self):
+    def test_default_runs_dotnet_and_python_is_the_rollback(self):
         self.release.publish(NEW)
+        self.assert_dotnet(self.cmd(*DOTNET_ARGS))
+        hits = len(self.release.hits)
+        self.config(engine="python")
         self.assert_python(self.cmd("status", "-x"), args="status -x")
         self.config(engine="dotnet")
         self.assert_python(self.cmd("status", env=self.env(AIFLOW_ENGINE="python")), args="status")
-        self.assertEqual(self.release.hits, [])
+        self.assertEqual(len(self.release.hits), hits)
 
-    def test_config_selects_dotnet_and_the_variable_beats_it(self):
+    def test_config_selects_the_engine_and_the_variable_beats_it(self):
         self.release.publish(NEW)
-        self.config(engine="dotnet", lang="en")
-        self.assert_dotnet(self.cmd(*DOTNET_ARGS))
-        self.config(engine="python")
+        self.config(engine="python", lang="en")
+        self.assert_python(self.cmd("status"), args="status")
         self.assert_dotnet(self.cmd(*DOTNET_ARGS, env=self.env(AIFLOW_ENGINE="dotnet")))
+        self.config(engine="dotnet")
+        self.assert_dotnet(self.cmd(*DOTNET_ARGS))
+
+    def test_unknown_engine_runs_dotnet_with_a_message(self):
+        self.release.publish(NEW)
         self.config(engine="java")
-        p = self.cmd("status")
-        self.assert_python(p, args="status")
-        self.assertIn('aiflow: unknown engine "java", using python', self.err(p))
+        p = self.cmd(*DOTNET_ARGS)
+        self.assert_dotnet(p)
+        self.assertIn('aiflow: unknown engine "java", using dotnet', self.err(p))
 
     def test_download_checks_and_runs_the_binary_once_downloaded(self):
         self.release.publish(NEW)
@@ -440,7 +455,7 @@ class CmdWrapper(WrapperCase):
 
     def test_exit_code_passes_through(self):
         (self.new / "scripts" / "aiflow.py").write_text("import sys\nsys.exit(3)\n", encoding="utf-8")
-        self.assertEqual(self.cmd("status").returncode, 3)
+        self.assertEqual(self.cmd("status", env=self.env(AIFLOW_ENGINE="python")).returncode, 3)
 
     def test_wrong_checksum_runs_python_and_waits_before_the_next_try(self):
         self.release.publish(NEW, good_sum=False)
@@ -512,11 +527,19 @@ class DoctorEngineLine(ProjectCase):
         return path
 
     def test_python(self):
-        self.assertEqual(aiflow.engine_check(), (True, "✓ движок: python"))
-        os.environ["AIFLOW_ENGINE"] = "java"
+        os.environ["AIFLOW_ENGINE"] = "python"
         self.assertEqual(aiflow.engine_check(), (True, "✓ движок: python"))
         os.environ["AIFLOW_LANG"] = "en"
         self.assertEqual(aiflow.engine_check(), (True, "✓ engine: python"))
+
+    def test_a_missing_or_unknown_setting_is_dotnet(self):
+        os.environ["AIFLOW_DOTNET_BIN"] = str(self.tmp / "missing")
+        os.environ["AIFLOW_LANG"] = "en"
+        self.assertEqual(aiflow.engine(), "dotnet")
+        self.assertFalse(aiflow.engine_check()[0])
+        os.environ["AIFLOW_ENGINE"] = "java"
+        self.assertEqual(aiflow.engine(), "dotnet")
+        self.assertFalse(aiflow.engine_check()[0])
 
     def test_dotnet_with_the_binary(self):
         path = self.fake_build()
@@ -546,6 +569,7 @@ class DoctorEngineLine(ProjectCase):
                          repo / "dotnet" / "artifacts" / "aiflow" / exe)
 
     def test_doctor_prints_the_line_but_the_hook_does_not(self):
+        os.environ["AIFLOW_ENGINE"] = "python"
         lines = [m for _, m in aiflow.doctor_checks(None, quick=True, with_engine=True)]
         self.assertEqual(lines[1], "✓ движок: python")
         self.assertFalse(any("движок" in m for _, m in aiflow.doctor_checks(None, quick=True)))

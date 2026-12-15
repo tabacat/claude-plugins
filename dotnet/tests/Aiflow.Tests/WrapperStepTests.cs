@@ -7,8 +7,8 @@ using Aiflow.Testing;
 namespace Aiflow.Tests;
 
 /// <summary>
-/// The launcher of the plugin (<c>bin/aiflow</c>, <c>bin/aiflow.cmd</c> on Windows) with <c>AIFLOW_ENGINE=dotnet</c> runs
-/// the published .NET build of this repository, and an agent step through it writes its report. Needs the build in
+/// The launcher of the plugin (<c>bin/aiflow</c>, <c>bin/aiflow.cmd</c> on Windows) without an engine setting (the default
+/// is <c>dotnet</c>) runs the published .NET build of this repository, and an agent step through it writes its report. Needs the build in
 /// <c>dotnet/artifacts/aiflow</c> (<c>dotnet publish src/Aiflow -r &lt;rid&gt; -o artifacts/aiflow</c>): skipped without it,
 /// failed without it when <c>AIFLOW_REQUIRE_DOTNET_BUILD=1</c> (CI).
 /// </summary>
@@ -68,7 +68,8 @@ public sealed class WrapperStepTests : CliCase
             psi.ArgumentList.Add(a);
         }
 
-        psi.Environment["AIFLOW_ENGINE"] = "dotnet";
+        // no engine setting at all: the wrapper's default is the .NET build
+        psi.Environment.Remove("AIFLOW_ENGINE");
         psi.Environment.Remove(BuildInfo.PluginRootVariable);
         using var p = Process.Start(psi)!;
         var stdout = p.StandardOutput.ReadToEndAsync();

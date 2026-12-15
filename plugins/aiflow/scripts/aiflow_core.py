@@ -945,14 +945,14 @@ ENGINES = ("python", "dotnet")
 
 def engine() -> str:
     """Engine the wrappers in bin/ run (lib/engine.sh, lib/engine.cmd): AIFLOW_ENGINE, else "engine" in
-    ~/.aiflow/config.json, else python. An unknown value is python, as in the wrappers."""
+    ~/.aiflow/config.json, else dotnet. An unknown value is dotnet, as in the wrappers; "python" is the rollback."""
     value = os.environ.get("AIFLOW_ENGINE", "").strip()
     if not value:
         try:
             value = str((json.loads((aiflow_home() / "config.json").read_text(encoding="utf-8")) or {}).get("engine") or "")
         except (OSError, ValueError, AttributeError):
             value = ""
-    return value if value in ENGINES else "python"
+    return value if value in ENGINES else "dotnet"
 
 
 def dotnet_expected(root: Path = PLUGIN_ROOT) -> Path:
