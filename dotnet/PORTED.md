@@ -43,6 +43,16 @@ Since `switch` the default engine is `dotnet`: without a setting the wrappers an
 `"engine": "python"` in `config.json` or `AIFLOW_ENGINE=python` is the rollback; any other value runs `dotnet`
 (the wrappers say so). A failed download or a missing binary still falls back to Python.
 
+Since `dotnet-desktop-launchers` the desktop entries of the `dotnet` engine (Windows and Linux) run the binary, not
+Python: `aiflow desktop --cache <dir> --root <dir> {service|open|url <address>|cli <args…>|mcp}` (`DesktopVerb`) does
+what `launcher.py` and `mcp_launcher.py` do (the newest install of the cache, its binary, else its `bin/aiflow` wrapper
+for `service`/`open`, else Python; the log line in `service.log`). The autostart (`Run` value, startup shortcut, WMI
+start, `.desktop`), `aiflow://`, the terminal wrapper and `Autostart.DesktopEntry` write it; on Windows through
+`conhost.exe --headless`. The tray item "Stop aiflow" runs `<binary> down`. `aiflow mcp --config` replaces
+`aiflow_mcp.py --config`. The templates `launcher.py.tmpl` and `mcp_launcher.py.tmpl` stay for the `python` engine and
+macOS. Tests: `Aiflow.Service.Tests/DesktopVerbTests`, `DesktopTests` (`Dotnet_*`, `Heal_rewrites_*`,
+`Refresh_*wrapper*`), `TrayTests`, `Aiflow.Core.Tests/DesktopCommandsTests`, `Aiflow.Tests/DesktopEntryCommandTests`.
+
 ## Tests
 
 | Python tests | xUnit | Not ported, and why |

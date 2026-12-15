@@ -236,6 +236,7 @@ public abstract class CliCase : IDisposable
         },
         Command = () => CommandLine,
         Desktop = Desktop,
+        DesktopVerb = DesktopVerb,
         SetAutostart = enable =>
         {
             Autostarts.Add(enable);
@@ -255,6 +256,12 @@ public abstract class CliCase : IDisposable
 
     /// <summary>The places of the start at sign-in of the runs: Linux folders in the temporary folder, no Python.</summary>
     protected DesktopPlaces Desktop { get; set; }
+
+    /// <summary>What <c>aiflow desktop</c> of the runs takes: by default no child is started.</summary>
+    protected DesktopVerbSeams DesktopVerb { get; set; } = new()
+    {
+        Spawn = child => throw new InvalidOperationException("no program runs in the CLI tests: " + child.Args[0]),
+    };
 
     /// <summary>The calls of <c>autostart(enable)</c> of the runs.</summary>
     protected List<bool> Autostarts { get; } = [];

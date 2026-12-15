@@ -36,10 +36,10 @@ Claude Code with agent view (`claude agents` opens the full-screen list), `git`,
 (signed in), `opencode` with a connected model for reviews (DeepSeek by default). A separate GitHub
 bot account is needed only in the `review_identity: bot` mode (see below).
 
-Python 3.10+ is needed only for the `python` engine (see “Engine”) and, with the default `dotnet` engine, for the
-desktop launchers: autostart, the `aiflow://` address, the terminal command `aiflow`, the tray item “Остановить
-aiflow” and the MCP launcher. The CLI, the hooks, the service, the panel and the node (it needs no `openssl`
-either) run without Python.
+Python 3.10+ is needed only for the `python` engine (see “Engine”) and on macOS. With the default `dotnet` engine on
+Windows and Linux everything runs without Python: the CLI, the hooks, the service, the panel, the node (it needs no
+`openssl` either) and the desktop launchers (autostart, the `aiflow://` address, the terminal command `aiflow`, the
+tray item “Остановить aiflow”, the MCP entry of the Claude app).
 
 aiflow looks for opencode in this order: the `opencode` path in `~/.aiflow/config.json`, the CLI bundled
 with OpenCode Desktop (`%LOCALAPPDATA%\Programs\@opencode-aidesktop\resources\opencode-cli.exe` on
@@ -508,7 +508,8 @@ plans its own part; the worker starts after the publication. By hand the same wa
 
 `scripts/aiflow_mcp.py` is a read-only MCP server: the tools `aiflow_tasks` (the task board, all
 projects or one) and `aiflow_usage` (token usage by day and model) with a built-in interface (MCP
-Apps) drawn right in the Claude app chat. `python scripts/aiflow_mcp.py --config` prints the entry for
+Apps) drawn right in the Claude app chat. `aiflow mcp --config` (`python scripts/aiflow_mcp.py --config` with the
+`python` engine) prints the entry for
 `mcpServers` in `claude_desktop_config.json` (Settings → Developer → Edit Config); after the edit
 restart the app right away: a running app overwrites the file when it saves its own settings. The same
 interface without the app: `http://127.0.0.1:8765/app-preview?view=tasks` and `?view=usage`. The

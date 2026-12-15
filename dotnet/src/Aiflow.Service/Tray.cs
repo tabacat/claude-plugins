@@ -14,7 +14,7 @@ public static class Tray
 {
     /// <summary><c>TRAY_PS</c>: the PowerShell script of the icon, word for word.</summary>
     public const string TrayPs = """
-param([string]$Url, [int]$ServicePid, [string]$HomeDir, [string]$Browser, [string]$Python, [string]$Script)
+param([string]$Url, [int]$ServicePid, [string]$HomeDir, [string]$Browser, [string]$Exe)
 $ErrorActionPreference = 'SilentlyContinue'
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
@@ -121,7 +121,7 @@ function Build-Menu {
   [void]$menu.Items.Add('-')
   $stop = $menu.Items.Add((T 'Остановить aiflow' 'Stop aiflow'))
   $stop.add_Click({
-    Start-Process -FilePath $Python -ArgumentList '-X', 'utf8', "`"$Script`"", 'down' -WindowStyle Hidden
+    Start-Process -FilePath $Exe -ArgumentList 'down' -WindowStyle Hidden
     Stop-Tray
   })
 }
@@ -167,19 +167,18 @@ $mutex.ReleaseMutex()
     public static string? PowerShell() => ProcessRunner.Which("powershell.exe") ?? ProcessRunner.Which("powershell");
 
     /// <summary><c>tray_command</c>: the command line that runs the icon script.</summary>
-    public static List<string> TrayCommand(string script, string url, int pid, string home, string browser, string python,
-        string aiflowScript) =>
+    public static List<string> TrayCommand(string script, string url, int pid, string home, string browser, string exe) =>
     [
         PowerShell() ?? "powershell.exe", "-NoProfile", "-STA", "-WindowStyle", "Hidden", "-ExecutionPolicy", "Bypass",
         "-File", script, "-Url", url.TrimEnd('/'), "-ServicePid", pid.ToString(System.Globalization.CultureInfo.InvariantCulture),
-        "-HomeDir", home, "-Browser", browser, "-Python", python, "-Script", aiflowScript,
+        "-HomeDir", home, "-Browser", browser, "-Exe", exe,
     ];
 
     /// <summary>
     /// <c>start_tray</c>: starts the icon next to the service. Windows only; false: nothing to show it with. <paramref name="start"/>
     /// starts the command in a folder (a test gives its own); the default starts it hidden and detached.
     /// </summary>
-    public static bool StartTray(string url, int pid, string home, string browser, string python, string aiflowScript,
+    public static bool StartTray(string url, int pid, string home, string browser, string exe,
         Func<List<string>, string, bool>? start = null)
     {
         if (!OperatingSystem.IsWindows() || string.IsNullOrEmpty(url) || PowerShell() is null) return false;
@@ -188,7 +187,7 @@ $mutex.ReleaseMutex()
         {
             // BOM: Windows PowerShell 5.1 reads a file without it as ANSI and breaks Cyrillic
             File.WriteAllText(script, TrayPs, new UTF8Encoding(true));
-            return (start ?? StartDetached)(TrayCommand(script, url, pid, home, browser, python, aiflowScript), home);
+            return (start ?? StartDetached)(TrayCommand(script, url, pid, home, browser, exe), home);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or Win32Exception or InvalidOperationException)
         {
@@ -198,11 +197,10 @@ $mutex.ReleaseMutex()
 
     /// <summary>
     /// <c>_start_tray</c> of the service: the icon of the panel at <c>port</c>. False: not Windows, no panel (port 0), or
-    /// <c>"tray": false</c> in the global config. The menu item "Stop aiflow" runs <c>python -X utf8 aiflow.py down</c>:
-    /// the Python launcher (windowless: <c>pythonw</c> first) and <c>scripts/aiflow.py</c> of the plugin root are passed
-    /// to the script as they are; <c>down</c> reads only <c>service.json</c>, not the engine.
+    /// <c>"tray": false</c> in the global config. The menu item "Stop aiflow" runs <paramref name="executable"/> (the
+    /// binary of this service) with <c>down</c>, hidden; <c>down</c> reads only <c>service.json</c>, no Python.
     /// </summary>
-    public static Func<int, bool> Starter(string? pluginRoot, Func<List<string>, string, bool>? start = null) => port =>
+    public static Func<int, bool> Starter(string? executable, Func<List<string>, string, bool>? start = null) => port =>
     {
         if (!OperatingSystem.IsWindows() || port <= 0) return false;
         if (ServiceClient.GlobalConfig().TryGetPropertyValue("tray", out var tray) && tray is System.Text.Json.Nodes.JsonValue v
@@ -211,10 +209,8 @@ $mutex.ReleaseMutex()
             return false;
         }
 
-        var python = ProcessRunner.Which("pythonw.exe") ?? ProcessRunner.Which("python.exe") ?? ProcessRunner.Which("python") ?? "";
-        var script = pluginRoot is null ? "" : Path.Combine(pluginRoot, "scripts", "aiflow.py");
         return StartTray($"http://127.0.0.1:{port}", Environment.ProcessId, ServiceClient.Home(),
-            ServiceState.Browser()?[0] ?? "", python, script, start);
+            ServiceState.Browser()?[0] ?? "", executable ?? "", start);
     };
 
     private static bool StartDetached(List<string> command, string cwd)

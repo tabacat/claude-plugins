@@ -14,15 +14,40 @@ public sealed class TrayTests : ServiceCase
         Skip.IfNot(OperatingSystem.IsWindows(), "the tray exists on Windows only");
         Skip.If(Tray.PowerShell() is null, "no PowerShell");
 
-        var cmd = Tray.TrayCommand("tray.ps1", "http://127.0.0.1:8765/", 42, "home", "br.exe", "py", "aiflow.py");
+        var cmd = Tray.TrayCommand("tray.ps1", "http://127.0.0.1:8765/", 42, "home", "br.exe", @"C:\bin dir\aiflow.exe");
 
         Assert.Equal("http://127.0.0.1:8765", cmd[cmd.IndexOf("-Url") + 1]);
         Assert.Equal("42", cmd[cmd.IndexOf("-ServicePid") + 1]);
         Assert.Equal("home", cmd[cmd.IndexOf("-HomeDir") + 1]);
         Assert.Equal("br.exe", cmd[cmd.IndexOf("-Browser") + 1]);
-        Assert.Equal("py", cmd[cmd.IndexOf("-Python") + 1]);
-        Assert.Equal("aiflow.py", cmd[cmd.IndexOf("-Script") + 1]);
+        Assert.Equal(@"C:\bin dir\aiflow.exe", cmd[cmd.IndexOf("-Exe") + 1]);
+        Assert.DoesNotContain("-Python", cmd);
         Assert.Contains("/api/tray", Tray.TrayPs);
+    }
+
+    [Fact]
+    public void Stop_item_runs_the_binary_of_the_service_with_down_hidden()
+    {
+        Assert.Contains("[string]$Exe)", Tray.TrayPs, StringComparison.Ordinal);
+        Assert.Contains("Start-Process -FilePath $Exe -ArgumentList 'down' -WindowStyle Hidden", Tray.TrayPs, StringComparison.Ordinal);
+        Assert.DoesNotContain("$Python", Tray.TrayPs, StringComparison.Ordinal);
+        Assert.DoesNotContain("$Script", Tray.TrayPs, StringComparison.Ordinal);
+    }
+
+    [SkippableFact]
+    public void Starter_passes_the_executable_of_the_service()
+    {
+        Skip.IfNot(OperatingSystem.IsWindows(), "the tray exists on Windows only");
+        Skip.If(Tray.PowerShell() is null, "no PowerShell");
+        List<string>? command = null;
+
+        Assert.True(Tray.Starter(@"C:\x\aiflow.exe", (c, _) =>
+        {
+            command = c;
+            return true;
+        })(8765));
+
+        Assert.Equal(@"C:\x\aiflow.exe", command![command.IndexOf("-Exe") + 1]);
     }
 
     [Fact]
@@ -71,7 +96,7 @@ public sealed class TrayTests : ServiceCase
     {
         var started = false;
 
-        Assert.False(Tray.StartTray("", 1, Home, "", "py", "aiflow.py", (_, _) => started = true));
+        Assert.False(Tray.StartTray("", 1, Home, "", "aiflow.exe", (_, _) => started = true));
         Assert.False(started);
         Assert.False(File.Exists(Path.Combine(Home, "tray.ps1")));
     }
@@ -84,7 +109,7 @@ public sealed class TrayTests : ServiceCase
         List<string>? command = null;
         string? cwd = null;
 
-        var ok = Tray.StartTray("http://127.0.0.1:9/", 7, Home, "b", "py", "aiflow.py", (c, d) =>
+        var ok = Tray.StartTray("http://127.0.0.1:9/", 7, Home, "b", "aiflow.exe", (c, d) =>
         {
             command = c;
             cwd = d;
