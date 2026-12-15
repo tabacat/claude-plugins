@@ -76,8 +76,16 @@ function Send-Action($body) {
 }
 
 function Open-Panel {
-  # установленное приложение (PWA): его ярлык в меню «Пуск» создаёт сам браузер
-  $app = Get-ChildItem -Path (Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs') -Recurse -Filter 'aiflow.lnk' | Select-Object -First 1
+  # установленное приложение (PWA): его ярлык в меню «Пуск» создаёт сам браузер; ярлык установщика aiflow
+  # (папка Programs\aiflow, запуск из %LOCALAPPDATA%\aiflow) — не приложение
+  $programs = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs'
+  $installer = Join-Path $programs 'aiflow'
+  $appRoot = (Join-Path $env:LOCALAPPDATA 'aiflow') + '\'
+  $shell = New-Object -ComObject WScript.Shell
+  $app = Get-ChildItem -Path $programs -Recurse -Filter 'aiflow.lnk' | Where-Object {
+    $lnk = $shell.CreateShortcut($_.FullName)
+    $_.DirectoryName -ne $installer -and -not ("$($lnk.TargetPath) $($lnk.Arguments)".ToLowerInvariant().Contains($appRoot.ToLowerInvariant()))
+  } | Select-Object -First 1
   if ($app) { Start-Process -FilePath $app.FullName; return }
   if ($Browser -and (Test-Path $Browser)) { Start-Process -FilePath $Browser -ArgumentList "--app=$Url/", '--window-size=1320,900' }
   else { Start-Process "$Url/" }
@@ -250,7 +258,7 @@ $mutex.ReleaseMutex()
     /// <summary>
     /// <c>drop_old_shortcut</c>: the shortcut that aiflow before 0.2.91 put into the Start menu itself (its sign is the
     /// icon <c>aiflow.ico</c> next to the service). The browser makes the shortcut now, with the same name, when the app
-    /// is installed.
+    /// is installed. The shortcut of the installer (<c>Programs\aiflow\aiflow.lnk</c>) stays.
     /// </summary>
     public static bool DropOldShortcut(string home, string? programs = null)
     {
@@ -261,22 +269,46 @@ $mutex.ReleaseMutex()
         return true;
     }
 
+    /// <summary>The root of the app installed by <c>Setup.exe</c>: <c>%LocalAppData%\aiflow</c>.</summary>
+    public static string InstallRoot() =>
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "aiflow");
+
     /// <summary>
     /// <c>installed_app</c>: the shortcut of the installed aiflow app (a PWA) in the Start menu; null: not installed.
-    /// Windows only.
+    /// The shortcut of the installer is not the app: the one in <c>Programs\aiflow\</c> and any that runs something
+    /// under <paramref name="installRoot"/> (default <see cref="InstallRoot"/>). Windows only (<paramref name="windows"/>).
     /// </summary>
-    public static string? InstalledApp(string home, string? programs = null)
+    public static string? InstalledApp(string home, string? programs = null, string? installRoot = null, bool? windows = null)
     {
-        if (!OperatingSystem.IsWindows() || File.Exists(Path.Combine(home, "aiflow.ico"))) return null;
+        if (!(windows ?? OperatingSystem.IsWindows()) || File.Exists(Path.Combine(home, "aiflow.ico"))) return null;
+        programs ??= Programs();
+        var installerFolder = Path.Combine(programs, "aiflow");
+        var root = Path.TrimEndingDirectorySeparator(installRoot ?? InstallRoot()) + Path.DirectorySeparatorChar;
         try
         {
-            var found = Directory.EnumerateFiles(programs ?? Programs(), "aiflow.lnk", SearchOption.AllDirectories)
+            return Directory.EnumerateFiles(programs, "aiflow.lnk", SearchOption.AllDirectories)
+                .Where(f => !Desktop.UserPath.Same(Path.GetDirectoryName(f)!, installerFolder) && !Names(f, root))
                 .OrderBy(f => f, StringComparer.Ordinal).FirstOrDefault();
-            return found;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
             return null;
+        }
+    }
+
+    // the shortcut names the folder (its target or arguments): the text of a .lnk is ANSI and UTF-16
+    private static bool Names(string lnk, string folder)
+    {
+        try
+        {
+            var bytes = File.ReadAllBytes(lnk);
+            return Encoding.Latin1.GetString(bytes).Contains(folder, StringComparison.OrdinalIgnoreCase)
+                || Encoding.Unicode.GetString(bytes).Contains(folder, StringComparison.OrdinalIgnoreCase)
+                || (bytes.Length > 1 && Encoding.Unicode.GetString(bytes, 1, bytes.Length - 1).Contains(folder, StringComparison.OrdinalIgnoreCase));
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return false;
         }
     }
 }

@@ -1,9 +1,0 @@
-#!/usr/bin/env sh
-# Хук aiflow: дополнения пользователя для работающей сессии (aiflow hook inbox).
-# Срабатывает на каждый вызов инструмента во всех сессиях, поэтому при пустых входящих
-# выходит сразу, не читая настройки и не запуская .NET-сборку.
-INBOX="${AIFLOW_HOME:-$HOME/.aiflow}/inbox"
-[ -d "$INBOX" ] && [ -n "$(ls -A "$INBOX" 2>/dev/null)" ] || { cat >/dev/null; exit 0; }
-DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
-. "$DIR/../lib/engine.sh"
-aiflow_main hook hook inbox

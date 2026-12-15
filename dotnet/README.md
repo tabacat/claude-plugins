@@ -1,11 +1,11 @@
 # aiflow hub
 
 Server for aiflow nodes: ASP.NET Core (.NET 10) minimal API with SQLite storage. It lives in `dotnet/` of
-`claude-plugins` next to the plugin (`plugins/aiflow/`) and is built from the plugin files of the same commit; its
-history came over from the former `aiflow-server` repository. The hub is the library `src/Aiflow.Web` (the C#
-namespaces are still `Aiflow.Server`); the executable `aiflow` (`src/Aiflow`) starts it with
-`aiflow up --foreground --hub`. The same solution is the whole aiflow program that the plugin wrappers run (the
-Python engine it replaced is removed). Hub milestones: settings, database schema, `GET /healthz`, Docker image and CI (S1); user sign-in through OIDC,
+`claude-plugins` next to the plugin (`plugins/aiflow/`); its history came over from the former `aiflow-server`
+repository. The hub is the library `src/Aiflow.Web` (the C# namespaces are still `Aiflow.Server`); the executable
+`aiflow` (`src/Aiflow`) starts it with `aiflow up --foreground --hub`. The same solution is the whole aiflow app that
+the installer puts on the user's machine and that the plugin's hooks call from `PATH` (the Python engine it replaced
+is removed). Hub milestones: settings, database schema, `GET /healthz`, Docker image and CI (S1); user sign-in through OIDC,
 group policy, antiforgery and the audit log (S2); node authentication (S3); node snapshots, commands and the
 user state/action API (S4); the server panel (S5); the end-to-end test with a real node (S6).
 
@@ -19,42 +19,50 @@ holds what the test projects share: `FakeClaude`, `FakeGh`, `RecordingRunner`, `
 
 | Project | Contents |
 | --- | --- |
-| `src/Aiflow.Core` | `Lang` (interface language, `L(ru, en)`), `LDict`, `AiflowPaths` (aiflow home, plugin paths), `BuildInfo` (`BUILD`); `Time`, `PyJson` (JSON byte for byte as Python writes it), `ProcessInfo`, `ProcessRunner`, `Globs`, `AiflowError`; `TaskStates`, `Settings`, `Models`, `TaskKeys`, `TaskIntake`; `Store`, `FileLock`, `Reports`; `Events` (event routing and the seen file), `ServeFile` (`serve.json` of a task, `Alive`, `View`: the dev servers of a task, read-only), `Deps` (dependencies between tasks and projects), `Goals` (`Rounds`), `PanelLinks` with `IPanelLinks` (the panel links of the service: its URL, the link of a task, the registered protocol), `PyPath` (Python `Path.resolve` and `is_relative_to`), `Ci` (CI summaries), `Amendments`, `PlanApproval` with `IPlanGh`, `ProtectedPaths`, `HumanCodes`, `Comments` (markers, bot logins, the limit regex), `AfterMerge`, `VersionInfo` (plugin version and marketplace source); `BuildInfo.Version`, `ProcessRunner.Need`/`RepoRoot`, `Models.UnknownModelNote`, `Py.CloseMatches`; `RunProcess` (the injectable process run), `GhAccount` (the `gh` account of a project and its token), `GhRetry` (retries of `gh` after network failures), `Opencode` (which opencode, its major version, its own server), `Labels` (queue labels) |
-| `src/Aiflow.Tools` | `IClaude`/`Claude` (Claude Code background sessions), `ClaudeEnv`, `AttachProbe`, `PluginUpdate`; `IGh`/`GH` (`gh` calls, PR GraphQL batches, CI runs, labels), `PrGraphql`, `FailedTests` (the failed tests of a CI log); `Prices` (model prices and the cost of usage), `Usage` (token usage of tasks, the reviewer and the coordinator), `Transcripts` (Claude transcripts: usage, the conversation, background commands), `ApiErrors` (the usage limit and API errors at the end of a session), `OpencodeMessages` (the reviewer's conversation from opencode's database) |
+| `src/Aiflow.Core` | `Lang` (interface language, `L(ru, en)`), `LDict`, `AiflowPaths` (aiflow home, the session texts), `AppFiles` (the texts built into the app and their copies in `~/.aiflow/app/<version>/`), `BuildInfo` (the app version); `Time`, `PyJson` (JSON byte for byte as Python writes it), `ProcessInfo`, `ProcessRunner`, `Globs`, `AiflowError`; `TaskStates`, `Settings`, `Models`, `TaskKeys`, `TaskIntake`; `Store`, `FileLock`, `Reports`; `Events` (event routing and the seen file), `ServeFile` (`serve.json` of a task, `Alive`, `View`: the dev servers of a task, read-only), `Deps` (dependencies between tasks and projects), `Goals` (`Rounds`), `PanelLinks` with `IPanelLinks` (the panel links of the service: its URL, the link of a task, the registered protocol), `PyPath` (Python `Path.resolve` and `is_relative_to`), `Ci` (CI summaries), `Amendments`, `PlanApproval` with `IPlanGh`, `ProtectedPaths`, `HumanCodes`, `Comments` (markers, bot logins, the limit regex), `AfterMerge`, `VersionInfo` (the app version for the panel); `BuildInfo.Version`, `ProcessRunner.Need`/`RepoRoot`, `Models.UnknownModelNote`, `Py.CloseMatches`; `RunProcess` (the injectable process run), `GhAccount` (the `gh` account of a project and its token), `GhRetry` (retries of `gh` after network failures), `Opencode` (which opencode, its major version, its own server), `Labels` (queue labels) |
+| `src/Aiflow.Tools` | `IClaude`/`Claude` (Claude Code background sessions), `ClaudeEnv`, `AttachProbe`; `IGh`/`GH` (`gh` calls, PR GraphQL batches, CI runs, labels), `PrGraphql`, `FailedTests` (the failed tests of a CI log); `Prices` (model prices and the cost of usage), `Usage` (token usage of tasks, the reviewer and the coordinator), `Transcripts` (Claude transcripts: usage, the conversation, background commands), `ApiErrors` (the usage limit and API errors at the end of a session), `OpencodeMessages` (the reviewer's conversation from opencode's database) |
 | `src/Aiflow.Queue` | `Prompts` (the texts of every session: planner, worker, review, CI fix, resume, amendments, goals, the search rule, dependencies between tasks and projects, `set_after`); `MergeWorkflows` (the workflows of a merge commit); `Review`: `ReviewContext` (the state of a review run and `phase.json`), `ReviewRunner` (`gh` and opencode of the reviewer), `ReviewerProcess` (the event stream of `opencode run`), `Reviewer` (the opencode reviewer: config, prompt, usage records, repair and resumed sessions), `ReviewTexts` (markers, human comments, amendments in the brief), `PlanReview` (`aiflow review-plan`), `CiChecks` (the checks of CI, the wait, `CiWatch`, infrastructure failures, logs), `MergeHelpers` (merge, `patch_id`, `diff_lines`, the final verdict, the streak of equal outcomes), `Threads` (the bot's reviews, the code threads and their verdicts), `ReviewPublish` (findings, the review body and its comments), `ReviewRound` (`aiflow review`: one round with CI, the reviewer, the verdict and the merge); `Dispatcher` (the queue pass, sessions, reports, the planner and implementation stages, the scheduler, needs_human and the retry, discussions and questions, goals, the review queue and the review stages, the merge, PR states and lines, the GitHub outage check, the finished tasks, the worktrees and after_merge, the base branch: whether it is on origin, its CI, the CI runners, the red-branch pause and its repair), `DispatchSpawners`, `MissingTool`, `Coordinator` (the coordinator chat); `Dispatch/ServeProcesses` (the dev servers of `aiflow serve`: check, stop, spawn, and the start part `ServeProcesses.Start.cs`: `Start`, `WaitReady`, `FreePort`, `CheckName`, `JoinCommand`) |
 | `src/Aiflow.View` | the statistics (`Stats`, `Daily`), the formatters (`Formats`), the panel state (`ViewState`) and the text of `aiflow status` (`Status`) |
 | `src/Aiflow.Web` | one web server in two modes (see "Web server modes"): the hub (panel, `/api/*`, `/node/v1/*`, sign-in, audit, database; entry `HubHost.Run(args)`) and the local mode of the service; the action registry `ActionRegistry`; the GET routes of the local panel `Modes/LocalRoutes` (tray, daily, script log, version, transcript, the chat app preview and data) and the interface `IPanelTools` that the service implements; the panel page `Panel/ui.html` |
-| `src/Aiflow.Service` | `ServiceClient` (the client of the commands: aiflow home, the registered projects, the global config, the panel and notify tokens, `PanelAction`, `Poke`, `Forget`, `NewestInstall`, `CompareVersions`); `Agentation` (the agentation source: its webhook and its event stream) and `EventAdapters` (the event sources of the service); `Mcp/` (`McpServer`, `McpTools`, `McpProjects`: the MCP server of the Claude app, run by `aiflow mcp`); the local service (`dotnet-service`): `ServiceState` (lock, info, spawn, stop, ensure), `ServiceHost` (the loop, the panel host `PanelHost`, the event sink), `ToastTexts`/`ToastQueue`, `SessionCache`, `ServiceSeams`; the panel actions (`dotnet-service-panel`): `Actions/` (`PanelActions`, `PanelContext`, `ActionTexts`, `RemoteState`) and `Desktop/` (`SessionTabs`, `WindowFocus`, `Opener`, `OpencodeModels`, `Launcher`); `PanelTools` (`IPanelTools` of the local panel: transcripts, the MCP tools, the chat app page; `dotnet-service-routes`); the node of a hub (`dotnet-node`): `Node/` (`NodeFiles`, `NodeIdentity`, `NodeHttp`, `NodeCli`, `PanelNode`: the key, `aiflow node join|status|leave`, the node in the panel) and `NodeClient` (the node threads of the service); `Desktop/` also has the desktop entries (`Autostart`, `AppProtocol`, `TerminalCommand`, `DesktopVerb`) |
+| `src/Aiflow.Service` | `ServiceClient` (the client of the commands: aiflow home, the registered projects, the global config, the panel and notify tokens, `PanelAction`, `Poke`, `Forget`, `CompareVersions`); `AppUpdate` (the app releases on GitHub: check, Velopack update on Windows, the `install.sh` command on Linux); `Agentation` (the agentation source: its webhook and its event stream) and `EventAdapters` (the event sources of the service); `Mcp/` (`McpServer`, `McpTools`, `McpProjects`: the MCP server of the Claude app, run by `aiflow mcp`); the local service (`dotnet-service`): `ServiceState` (lock, info, spawn, stop, ensure), `ServiceHost` (the loop, the panel host `PanelHost`, the event sink), `ToastTexts`/`ToastQueue`, `SessionCache`, `ServiceSeams`; the panel actions (`dotnet-service-panel`): `Actions/` (`PanelActions`, `PanelContext`, `ActionTexts`, `RemoteState`) and `Desktop/` (`SessionTabs`, `WindowFocus`, `Opener`, `OpencodeModels`, `Launcher`); `PanelTools` (`IPanelTools` of the local panel: transcripts, the MCP tools, the chat app page; `dotnet-service-routes`); the node of a hub (`dotnet-node`): `Node/` (`NodeFiles`, `NodeIdentity`, `NodeHttp`, `NodeCli`, `PanelNode`: the key, `aiflow node join|status|leave`, the node in the panel) and `NodeClient` (the node threads of the service); `Desktop/` also has the desktop entries (`Autostart`, `AppProtocol`, `DesktopVerb`) and the installer parts (`InstallHooks`, `UserPath`, `LegacyCleanup`) |
 | `src/Aiflow` | the executable `aiflow`: `Cli.Run` with `CliSeams`, the argparse-style parser `Args/` (every command, its help in both languages and its usage errors); `--version`, `up --hub`, `review-plan --pr N`, `review --pr N`, `setup-worktree`, `after-merge`, `drop-worktree` (`WorktreeCommands`); `Commands/`: `report`, `status`, `stats`, `tick`, `after`, `approve`, `reply`, `model`, `amend`, `enqueue`, `init`, `doctor`, `gh-env`, `intake-rules` (and `status --intake-rules`), `chat`, `run`, `service`, `up`, `down`, `stop`, `ui`, `projects`, `forget` (`ServiceCommands`), `serve` (`ServeCommand`); `mcp` (`McpServer`); `Hooks/`: the hooks of Claude Code `aiflow hook search-guard` (the search guard and the write fence), `aiflow hook prompt`, `aiflow hook inbox`; a parsed command without a handler is an internal error (exit 1) |
 
-`aiflow --version` prints `aiflow <BUILD>`: the version from `.claude-plugin/plugin.json` of the plugin root, else the
-install folder name in the Claude Code plugin cache, else `dev`. The plugin root is `AIFLOW_PLUGIN_ROOT`, else the
-nearest folder above the executable with `.claude-plugin/plugin.json`.
+`aiflow --version` prints the app version `MAJOR.MINOR.PATCH`: `AppVersionPrefix` of `Directory.Build.props` and, as
+PATCH, the commit count (`git rev-list --count HEAD`), which CI passes with `-p:Version=`. A local build is
+`0.0.0-dev`: it never asks for an update and `aiflow doctor --hook --min-version` never warns about it. The service
+writes the numeric version to `service.json`, `/api/state.version` and the node's `plugin_version`.
+
+The texts the sessions read are built into `Aiflow.Core` as resources: `AppFiles/prompts/*` (planner rules),
+`AppFiles/templates/*` (`aiflow init`, reviewer prompts) and two files linked from the plugin
+(`agents/worker.md`, `skills/intake/SKILL.md`; `aiflow intake-rules` prints the second). `AppFiles.FilePath` writes
+one to `~/.aiflow/app/<version>/` when a session needs it as a file. Nothing reads the plugin folder at run time.
 
 ### Binaries and start time
 
 `dotnet publish src/Aiflow -c Release -r <rid>` builds a self-contained single-file ReadyToRun `aiflow` for `win-x64`,
 `linux-x64` and `linux-arm64`; macOS is not built (the settings apply only with a runtime identifier; the Docker image
 publishes without one and runs on the runtime of its base image). The CI job `publish` builds the three on native
-runners, runs each with `--version`, measures the start time and packs each binary alone at the root of its archive
-(`aiflow-win-x64.zip`, `aiflow-<rid>.tar.gz` for the others, with the exec bit), uploaded as the workflow artifact
-`aiflow-<rid>`.
+runners with the version of the job `version`, runs each with `--version` and measures the start time. Windows: the
+Velopack package (`vpk pack`, pack id `aiflow`, no Velopack shortcuts): `aiflow-win-Setup.exe`, the full `.nupkg`
+and the update feed. Linux: `aiflow-<rid>.tar.gz` with the binary alone at its root (with the exec bit). The jobs
+`install-linux` and `install-windows` install them (`install.sh` from a local copy of the release; `Setup.exe
+--silent`), check what the install leaves (PATH, the `Run` value, `aiflow://`, the Start menu item) and, on Windows,
+uninstall and check that it is gone and `~/.aiflow` stays.
 
-On a push to `master` the job `release` publishes the three archives and `SHA256SUMS` (`sha256sum` format) as the
-GitHub prerelease `build-<first 12 hex of the commit>`, never marked latest; the tag is the folder name Claude Code
-gives the plugin install, which is all the wrappers know. `build-*` releases older than 30 days are deleted with
-their tags, except the newest one.
+On a push to `master` the job `release` publishes all of it with [`install.sh`](install.sh) and `SHA256SUMS`
+(`sha256sum` format) as the GitHub release `app-v<version>`, marked latest (`install.sh` and the Linux archives are
+taken from `releases/latest/download/`), and deletes the `build-*` releases of the earlier delivery.
 
-The plugin wrappers in `plugins/aiflow/bin/` (`lib/engine.sh`, `lib/engine.cmd`) run this binary (see the plugin
-README, “The .NET binary”): from `~/.aiflow/bin/<sha>/`, downloaded and verified on first use, with `AIFLOW_PLUGIN_ROOT` set to the newest plugin
-install. In the repository working copy they take the local build instead, made from `dotnet/` with
+The Windows installer runs the install hook of the app (`VelopackApp` in `Program.cs`, `Desktop/InstallHooks`): the
+user PATH gets `%LocalAppData%\aiflow\current`, then the `Run` value `aiflow`, `HKCU\Software\Classes\aiflow`, the
+Start menu item `Programs\aiflow\aiflow.lnk` (`aiflow desktop open` through `conhost --headless`), the cleanup of the
+old delivery (`Desktop/LegacyCleanup`, also at every service start) and the service start. The uninstall hook takes
+all of it back; `~/.aiflow` stays. Updates: `aiflow update [--check]`, the panel actions `check_update`/`update_app`
+and the 6-hour check of the service, never silent.
 
-```
-dotnet publish src/Aiflow -c Release -r <rid> -o artifacts/aiflow
-```
-
-(`dotnet/artifacts/` is ignored by git). The hooks call the binary as `aiflow hook search-guard`,
-`aiflow hook prompt` and `aiflow hook inbox` (`src/Aiflow/Hooks`).
+The hooks call the binary as `aiflow hook search-guard`, `aiflow hook prompt` and `aiflow hook inbox`
+(`src/Aiflow/Hooks`). Each exits before it reads any project when it has nothing to do: `search-guard` and `inbox`
+when `guard/` or `inbox/` of the aiflow home is empty, `prompt` when the state folder does not exist.
 
 Start time of `aiflow --version` (median of 20 runs after 2 warm-up runs):
 
@@ -68,6 +76,11 @@ Start time of `aiflow --version` (median of 20 runs after 2 warm-up runs):
 
 The CI numbers come from the job `publish` (its step summary has them for every run); shared runners vary from run
 to run.
+
+Time of a hook call that has nothing to do (an empty aiflow home; the input is piped through `bash`, median of 20
+runs after 2 warm-up runs, Windows 11 x64, a busy local machine where `aiflow --version` took 73 ms in the same
+measure): `aiflow hook search-guard` 65 ms, `aiflow hook prompt` 87 ms, `aiflow hook inbox` 91 ms. A hook costs about
+one start of the binary.
 
 ## Web server modes
 
@@ -108,13 +121,13 @@ project).
 
 ## Node protocol v1
 
-The contract is [`plugins/aiflow/protocol/`](../plugins/aiflow/protocol). The test project links it by a relative
-path; tests validate every example and every server response against the schemas.
+The contract is [`protocol/`](protocol). The test project links it by a relative path; tests validate every example
+and every server response against the schemas.
 
 The panel page is [`src/Aiflow.Web/Panel/ui.html`](src/Aiflow.Web/Panel/ui.html); its PWA files
 `web/icon-192.png`, `web/icon-512.png`, `web/manifest.{ru,en}.webmanifest`, and the fonts folder `web/fonts/*`
-(woff2 files and their OFL texts) come from [`plugins/aiflow/web/`](../plugins/aiflow/web). `Aiflow.Web.csproj` embeds
-them at build time, so a plugin change to the panel files or the protocol runs the hub tests in the same PR.
+(woff2 files and their OFL texts) are in [`src/Aiflow.Web/Panel/web/`](src/Aiflow.Web/Panel/web).
+`Aiflow.Web.csproj` embeds them at build time.
 
 ## Panel
 
@@ -123,7 +136,7 @@ The server replaces `__AIFLOW_MODE__`, `__AIFLOW_TOKEN__` (antiforgery request t
 (`Aiflow__Lang`) and `__AIFLOW_NONCE__` (16 random bytes per request, base64) and sends a strict
 `Content-Security-Policy` with the same nonce (`script-src 'nonce-…'`, `frame-ancestors 'none'`). The start fails
 if `ui.html` lacks one of the placeholders. `/manifest.webmanifest` (language of `Aiflow__Lang`), `/icon-192.png` and
-`/icon-512.png` are anonymous, and so is `GET /fonts/{file}` (the fonts folder of the plugin: `font/woff2` and
+`/icon-512.png` are anonymous, and so is `GET /fonts/{file}` (the embedded fonts folder: `font/woff2` and
 `text/plain` for the OFL texts, cached for 30 days; any other name is `404`). Every response carries `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`
 and `X-Frame-Options: DENY`. There is no service worker: `/sw.js` is `404`.
 
@@ -190,7 +203,7 @@ dotnet format --verify-no-changes
 dotnet test
 ```
 
-The image builds from the repository root (it needs the plugin panel); `Dockerfile.dockerignore` lets in only the
+The image builds from the repository root (it embeds two texts of the plugin); `Dockerfile.dockerignore` lets in only the
 build inputs. Its entrypoint is `dotnet aiflow.dll up --foreground --hub`:
 
 ```
@@ -198,15 +211,16 @@ docker build -f dotnet/Dockerfile .
 ```
 
 CI: [`.github/workflows/dotnet.yml`](../.github/workflows/dotnet.yml) runs format, build and tests on Ubuntu and
-Windows, `docker build` and the end-to-end test on every PR and push to `master` (GitHub-hosted runners).
+Windows, the app packages and their install tests, `docker build` and the end-to-end test on every PR and push to
+`master` (GitHub-hosted runners); a push to `master` also publishes the release `app-v<version>`.
 [`.github/workflows/hub-image.yml`](../.github/workflows/hub-image.yml) publishes `ghcr.io/tabacat/aiflow` on a push to
 `master` (tags `edge` and `sha-<short>`) and on `v*` tags (`<version>`, `<major>.<minor>`, `latest`).
 
 ## End-to-end test
 
 `e2e/` runs the whole chain in docker compose: the server image behind nginx with TLS, and a real aiflow node
-with a stub project. The node is one of two (`E2E_NODE_ENGINE`): `dotnet` (default), the plugin from
-`plugins/aiflow/` of the working tree with the .NET build of `src/Aiflow`, in an image without Python; or
+with a stub project. The node is one of two (`E2E_NODE_ENGINE`): `dotnet` (default), the .NET build of `src/Aiflow`
+of the working tree on `PATH`, as the installed app, in an image without Python; or
 `python-legacy`, an old node with the Python engine: `plugins/aiflow/` of the last commit that had it, which `run.py`
 takes with `git archive` (it needs the full git history). It checks that the current server still serves nodes of
 earlier plugin versions.
@@ -232,8 +246,8 @@ to `127.0.0.1`; in GitHub Actions a free port); `E2E_KEEP=1` leaves the containe
 a `/24` of `10.213.0.0/16` that no Docker network on the host uses, and in GitHub Actions the compose project is named
 after the run, so parallel runs on one Docker host do not collide.
 
-The protocol contract, the panel and the node of the end-to-end test all come from `plugins/aiflow/` of the same
-commit: there is nothing to bump.
+The protocol contract, the panel and the node of the end-to-end test all come from the same commit: there is nothing
+to bump.
 
 Test sign-in: the server in the test runs with `ASPNETCORE_ENVIRONMENT=E2E` and `Aiflow__TestAuth=true`.
 `POST /e2e/login {"user": "<name>", "groups": ["aiflow"]}` then signs in the normal cookie session (`204`); the rest is

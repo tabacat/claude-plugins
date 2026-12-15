@@ -160,7 +160,7 @@ public sealed class PanelRoutesTests : PanelCase
     {
         Seams = Seams with
         {
-            VersionInfo = () => Json("""{"build": "abc", "marketplace": "m", "repo": "a/b", "commit_url": null, "reason": ""}"""),
+            VersionInfo = () => Json("""{"build": "1.0.5", "release_url": null, "can_update": true, "reason": ""}"""),
         };
         var (app, client) = await StartAsync(roots: () => []);
         await using var _ = app;
@@ -169,7 +169,7 @@ public sealed class PanelRoutesTests : PanelCase
         var (code, data) = await GetAsync(client, "/api/version", token: null);
 
         Assert.Equal(HttpStatusCode.OK, code);
-        Assert.Equal("abc", data.GetProperty("version").GetProperty("build").GetString());
+        Assert.Equal("1.0.5", data.GetProperty("version").GetProperty("build").GetString());
         Assert.True(data.GetProperty("version").GetProperty("can_update").GetBoolean());
     }
 

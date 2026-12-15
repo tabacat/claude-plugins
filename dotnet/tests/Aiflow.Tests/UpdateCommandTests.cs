@@ -1,0 +1,63 @@
+using Aiflow.Core;
+using Aiflow.Service;
+
+namespace Aiflow.Tests;
+
+/// <summary><c>aiflow update [--check]</c>: what it says and when it installs.</summary>
+public sealed class UpdateCommandTests : CliCase
+{
+    private int _applied;
+
+    public UpdateCommandTests()
+    {
+        ApplyUpdate = () =>
+        {
+            _applied++;
+            return "installing";
+        };
+    }
+
+    [Fact]
+    public void Check_names_the_newer_release_and_installs_nothing()
+    {
+        CheckUpdate = () => AppUpdate.Compare("1.0.4", "1.0.9");
+
+        var (code, stdout, stderr) = Run("update", "--check");
+
+        Assert.Equal((0, string.Empty), (code, stderr));
+        Assert.Equal($"aiflow 1.0.4 → 1.0.9: {AppUpdate.ReleaseUrl("1.0.9")}\n", stdout);
+        Assert.Equal(0, _applied);
+    }
+
+    [Fact]
+    public void Update_installs_a_newer_release()
+    {
+        CheckUpdate = () => AppUpdate.Compare("1.0.4", "1.0.9");
+
+        var (code, stdout, _) = Run("update");
+
+        Assert.Equal(0, code);
+        Assert.EndsWith("installing\n", stdout, StringComparison.Ordinal);
+        Assert.Equal(1, _applied);
+    }
+
+    [Theory]
+    [InlineData("1.0.9", "1.0.9", "aiflow 1.0.9 — последняя версия\n")]
+    [InlineData("0.0.0-dev", "1.0.9", "aiflow 0.0.0-dev — сборка для разработки; последний выпуск: 1.0.9\n")]
+    [InlineData("1.0.9", null, "aiflow 1.0.9: выпусков приложения на GitHub нет\n")]
+    public void Nothing_to_install_is_said_and_nothing_runs(string current, string? latest, string said)
+    {
+        CheckUpdate = () => AppUpdate.Compare(current, latest);
+
+        Assert.Equal((0, said, string.Empty), Run("update"));
+        Assert.Equal(0, _applied);
+    }
+
+    [Fact]
+    public void A_failed_check_is_an_error()
+    {
+        CheckUpdate = () => throw new AiflowError("GitHub did not answer");
+
+        Assert.Equal((1, string.Empty, "aiflow: GitHub did not answer\n"), Run("update"));
+    }
+}

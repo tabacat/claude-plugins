@@ -1,6 +1,6 @@
 namespace Aiflow.Core;
 
-/// <summary>Folders and files of aiflow on this machine and in the plugin (<c>aiflow_core.py</c>).</summary>
+/// <summary>Folders and files of aiflow on this machine (<c>aiflow_core.py</c>).</summary>
 public static class AiflowPaths
 {
     /// <summary>The aiflow home: <c>AIFLOW_HOME</c>, else <c>~/.aiflow</c> (<c>aiflow_home()</c>).</summary>
@@ -22,22 +22,12 @@ public static class AiflowPaths
         return (Path.Combine(home, "inbox"), Path.Combine(home, "inbox-delivered"));
     }
 
-    /// <summary>The plugin root (<c>PLUGIN_ROOT</c>): <c>AIFLOW_PLUGIN_ROOT</c>, else the folder of the manifest above this executable.</summary>
-    public static string? PluginRoot() =>
-        BuildInfo.FindPluginRoot(Environment.GetEnvironmentVariable(BuildInfo.PluginRootVariable), AppContext.BaseDirectory);
+    /// <summary>The worker agent instructions, as a file of this app version (<see cref="AppFiles.FilePath"/>).</summary>
+    public static string WorkerMd() => AppFiles.FilePath(AppFiles.Worker);
 
-    /// <summary><c>templates/</c> of the plugin.</summary>
-    public static string? Templates() => InPlugin("templates");
+    /// <summary>The planner's instructions for a complex task, as a file of this app version.</summary>
+    public static string PlannerPlanMd() => AppFiles.FilePath(AppFiles.PlannerPlan);
 
-    /// <summary>The worker agent instructions (<c>WORKER_MD</c>).</summary>
-    public static string? WorkerMd() => InPlugin("agents", "worker.md");
-
-    /// <summary>The planner's instructions for a complex task (<c>PLANNER_PLAN_MD</c>).</summary>
-    public static string? PlannerPlanMd() => InPlugin("prompts", "planner-plan.md");
-
-    /// <summary>The planner's instructions for a question or an idea (<c>PLANNER_TALK_MD</c>).</summary>
-    public static string? PlannerTalkMd() => InPlugin("prompts", "planner-talk.md");
-
-    private static string? InPlugin(params string[] parts) =>
-        PluginRoot() is { } root ? Path.Combine([root, .. parts]) : null;
+    /// <summary>The planner's instructions for a question or an idea, as a file of this app version.</summary>
+    public static string PlannerTalkMd() => AppFiles.FilePath(AppFiles.PlannerTalk);
 }

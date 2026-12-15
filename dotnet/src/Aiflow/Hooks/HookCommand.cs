@@ -4,7 +4,7 @@ using Aiflow.Core;
 namespace Aiflow.Hooks;
 
 /// <summary>
-/// <c>aiflow hook &lt;name&gt;</c>: the hooks of Claude Code that the wrappers in <c>bin/</c> run. Each reads one JSON
+/// <c>aiflow hook &lt;name&gt;</c>: the hooks of Claude Code that the plugin's <c>hooks.json</c> runs. Each reads one JSON
 /// object on stdin and writes one JSON object (or nothing) on stdout, as UTF-8 without a final newline. A hook never
 /// breaks the session: the exit code is always 0, and input it cannot read gives no output.
 /// </summary>
@@ -20,6 +20,14 @@ public static class HookCommand
         if (!Names.Contains(name))
         {
             stderr.Write($"aiflow hook: unknown hook `{name}`; known: {string.Join(", ", Names)}\n");
+            return 0;
+        }
+
+        // Fast exit: most calls of a hook have nothing to do. Claude Code still waits for the input to be read, so the
+        // input is drained, and nothing else (no JSON, no settings) is touched.
+        if (NothingToDo(name, AiflowPaths.Home()))
+        {
+            Drain(stdin);
             return 0;
         }
 
@@ -62,5 +70,41 @@ public static class HookCommand
         }
 
         return 0;
+    }
+
+    /// <summary>
+    /// The hook has nothing to do whatever its input is: <c>search-guard</c> without a guarded session
+    /// (<c>&lt;home&gt;/guard/</c> empty or missing), <c>inbox</c> without an amendment (<c>&lt;home&gt;/inbox/</c> empty or
+    /// missing). <c>prompt</c> needs the folder of its input: <see cref="PromptHook.Record"/> checks it first, before
+    /// it reads anything else.
+    /// </summary>
+    public static bool NothingToDo(string name, string home) => name switch
+    {
+        "search-guard" => Empty(Path.Combine(home, "guard")),
+        "inbox" => Empty(Path.Combine(home, "inbox")),
+        _ => false,
+    };
+
+    private static bool Empty(string folder)
+    {
+        try
+        {
+            return !Directory.Exists(folder) || !Directory.EnumerateFileSystemEntries(folder).Any();
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return false; // cannot tell: the full hook decides
+        }
+    }
+
+    private static void Drain(Stream stdin)
+    {
+        try
+        {
+            stdin.CopyTo(Stream.Null);
+        }
+        catch (Exception e) when (SearchGuard.IsReadError(e))
+        {
+        }
     }
 }

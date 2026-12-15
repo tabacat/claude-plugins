@@ -4,17 +4,17 @@ namespace Aiflow.Service.Desktop;
 
 /// <summary>
 /// The <c>aiflow://</c> addresses of this user (<c>register_protocol</c> of <c>aiflow_service.py</c>): the buttons of
-/// the notifications lead to them, and the system gives them to <c>aiflow desktop … url</c>, not to the browser.
+/// the notifications lead to them, and the system gives them to <c>aiflow desktop url</c>, not to the browser.
 /// Windows only.
 /// </summary>
 public static class AppProtocol
 {
     /// <summary>
     /// The command of <c>aiflow://</c> for <paramref name="p"/>: the binary through <c>conhost --headless</c>; null
-    /// without a binary or a plugin root.
+    /// without a binary.
     /// </summary>
     public static string? Command(DesktopPlaces p) =>
-        p.Binary() is { } exe && p.PluginRoot is { } root ? DesktopCommands.ProtocolCommand(p.Conhost(), exe, root) : null;
+        p.Binary() is { } exe ? DesktopCommands.ProtocolCommand(p.Conhost(), exe) : null;
 
     /// <summary><c>protocol_registered</c>: the scheme runs the command of this install.</summary>
     public static bool Registered(DesktopPlaces p) =>
@@ -73,8 +73,7 @@ public static class AppProtocol
             return false;
         }
 
-        p.NeedBinary();
-        var command = Command(p) ?? throw new AiflowError(Lang.L("не найдена папка плагина aiflow", "the aiflow plugin folder is not found"));
+        var command = DesktopCommands.ProtocolCommand(p.Conhost(), p.NeedBinary());
 
         using (var key = hkcu.CreateSubKey(p.ProtocolKey))
         {

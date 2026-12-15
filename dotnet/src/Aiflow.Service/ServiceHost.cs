@@ -23,8 +23,8 @@ public sealed class ServiceHost : IEventSink
     /// <summary><c>TICK_ERROR_NOTIFY_AFTER</c>: notify from the second failure in a row.</summary>
     public const int TickErrorNotifyAfter = 2;
 
-    /// <summary><c>UPGRADE_CHECK</c>: seconds between the checks for a newer install.</summary>
-    public const double UpgradeCheck = 60;
+    /// <summary>Seconds between the checks for a newer app release (6 h). The update itself is never silent.</summary>
+    public const double UpdateCheck = 6 * 3600;
 
     /// <summary><c>PANEL_RETRY_SECONDS</c>: a busy port is tried again after so long.</summary>
     public const double PanelRetrySeconds = 30;
@@ -311,32 +311,32 @@ public sealed class ServiceHost : IEventSink
         return [new JsonObject { ["type"] = "agentation" }];
     }
 
+    /// <summary>The newer app version that the last update check found; null: none or not checked.</summary>
+    public string? NewerRelease { get; private set; }
+
     /// <summary>
-    /// <c>newer_install</c>: a plugin version newer than this service to move to. A new version is taken at the second
-    /// check in a row (the update may still be copying), and started once per version.
+    /// Checks the app releases (<see cref="ServiceSeams.CheckUpdate"/>) and writes one log line for a version not seen
+    /// before. Applies nothing: the user updates from the panel or with <c>aiflow update</c>.
     /// </summary>
-    public string? NewerInstall(Dictionary<string, string> seen)
+    public void CheckRelease()
     {
-        var ver = State.NewestInstall().Rank;
-        if (ServiceState.CompareVersions(ver, BuildInfo.Version) <= 0)
+#pragma warning disable CA1031 // a failed check (no network, not installed) must not stop the service
+        try
         {
-            seen.Clear();
-            return null;
-        }
+            var r = Seams.CheckUpdate();
+            var latest = Py.Truthy(r["update"]) ? Py.Str(r["latest"]) : null;
+            if (latest is not null && latest != NewerRelease)
+            {
+                LogLine($"доступна версия aiflow {latest} (сейчас {BuildInfo.Current}): обновить — в панели или aiflow update");
+            }
 
-        if (seen.GetValueOrDefault("version") != ver)
+            NewerRelease = latest;
+        }
+        catch (Exception e)
         {
-            seen["version"] = ver;
-            return null;
+            LogLine($"проверка обновления не удалась: {e.Message}");
         }
-
-        if (seen.GetValueOrDefault("spawned") == ver)
-        {
-            return null;
-        }
-
-        seen["spawned"] = ver;
-        return ver;
+#pragma warning restore CA1031
     }
 
     /// <summary><c>notify_token</c>.</summary>
@@ -386,7 +386,7 @@ public sealed class ServiceHost : IEventSink
         if (!serviceLock.Acquire(extra: extra))
         {
             var other = serviceLock.Data() ?? [];
-            var older = Py.Truthy(other["version"]) && ServiceState.CompareVersions(Py.Str(other["version"]), BuildInfo.Version) < 0;
+            var older = ServiceState.Older(Py.AsString(other["version"]), Seams.OwnVersion);
             if (older)
             {
                 // a service of an older version runs (a monitor of an old session started it): replace it
@@ -425,20 +425,14 @@ public sealed class ServiceHost : IEventSink
             LogLine($"служба aiflow {BuildInfo.Current} запущена, панель: "
                 + (ServiceState.PanelUrl(ServiceState.Info()) is { Length: > 0 } url ? url : Panel.Error.Length > 0 ? Panel.Error : "выключена"));
             var startedAt = Time.Iso(Seams.Clock);
-            var upgrade = new Dictionary<string, string>(StringComparer.Ordinal);
-            var checkedAt = Now;
+            double? checkedAt = null;
             while (!_stopping)
             {
-                if (Now - checkedAt >= UpgradeCheck)
+                if (!BuildInfo.IsDev && (checkedAt is null || Now - checkedAt >= UpdateCheck))
                 {
+                    // the network must not hold the passes: the check runs beside the loop
                     checkedAt = Now;
-                    if (NewerInstall(upgrade) is not null)
-                    {
-                        // the new service stops this one when it takes the lock: no gap in the work
-                        var shown = Path.GetFileName(Path.GetDirectoryName(Path.GetDirectoryName(State.NewestInstall().Wrapper)));
-                        LogLine($"установлена версия {shown}: запускаю её вместо {BuildInfo.Current}");
-                        State.Spawn();
-                    }
+                    ThreadPool.QueueUserWorkItem(_ => CheckRelease());
                 }
 
                 var hadPanel = Panel.Running;
@@ -609,7 +603,7 @@ public sealed class ServiceHost : IEventSink
 
             if (Now - checkedAt > 60)
             {
-                // the service runs but is older than the installed plugin (updated while this session ran): replace it
+                // the service runs but is older than this app (updated while this session ran): replace it
                 checkedAt = Now;
                 if (State.Outdated(ServiceState.Info()) && !ServiceState.StoppedByUser())
                 {
@@ -777,8 +771,9 @@ public sealed class ServiceHost : IEventSink
     /// <summary>
     /// The steps of <c>serve</c> after <c>service.json</c> is written: on Windows the old Start menu shortcut goes and
     /// <c>aiflow://</c> is registered (the buttons of the notifications: an http address would open the browser, not the
-    /// app); everywhere the launchers in the home are rewritten when their template changed and a removed autostart comes
-    /// back. Each failure is one line of the log, and the service starts anyway.
+    /// app); everywhere the traces of the old delivery go (launchers, the old terminal command) and a removed or stale
+    /// autostart comes back pointing at this executable. Each failure is one line of the log, and the service starts
+    /// anyway.
     /// </summary>
     public void StartUpSteps()
     {
@@ -809,14 +804,14 @@ public sealed class ServiceHost : IEventSink
 
         try
         {
-            if (Seams.RefreshLaunchers() is { Count: > 0 } fresh)
+            if (Seams.CleanLegacy() is { Count: > 0 } gone)
             {
-                LogLine("запускалки обновлены: " + string.Join(", ", fresh));
+                LogLine("убраны следы старой поставки: " + string.Join(", ", gone));
             }
         }
         catch (Exception e)
         {
-            LogLine($"запускалки не обновлены: {e.Message}");
+            LogLine($"следы старой поставки не убраны: {e.Message}");
         }
 
         try

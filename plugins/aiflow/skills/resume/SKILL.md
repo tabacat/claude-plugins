@@ -5,8 +5,8 @@ disable-model-invocation: true
 ---
 Run `aiflow up`, then `aiflow status`. `aiflow up` starts the aiflow service (it runs the queue
 separately from sessions) and adds this project to it. If the service already runs, the command
-changes nothing. If `aiflow up` fails with "command not found", or the service is an old version,
-run `"${CLAUDE_PLUGIN_ROOT}/bin/aiflow" up`: PATH can contain an old aiflow version.
+changes nothing. If `aiflow up` fails with "command not found", the aiflow app is not installed:
+tell the user to install it (see the plugin README) and stop.
 
 Do not start the Monitor tool. Do not run `aiflow run --events` yourself. The user gets the
 events from system notifications and the panel.

@@ -53,15 +53,16 @@ public static partial class PromptHook
     /// <summary>Records the message of one hook call; never answers (null).</summary>
     public static JsonObject? Record(JsonObject data, TimeProvider time)
     {
-        var sid = HookIO.StrOr(data, "session_id");
-        var prompt = HookIO.StrOr(data, "prompt");
-        if (sid.Length == 0 || sid.Contains('/') || sid.Contains('\\') || HookIO.Strip(prompt).Length == 0)
+        // outside an aiflow project first: that is most calls
+        var dir = StateDir(HookIO.StrOr(data, "cwd", "."));
+        if (dir is null)
         {
             return null;
         }
 
-        var dir = StateDir(HookIO.StrOr(data, "cwd", "."));
-        if (dir is null)
+        var sid = HookIO.StrOr(data, "session_id");
+        var prompt = HookIO.StrOr(data, "prompt");
+        if (sid.Length == 0 || sid.Contains('/') || sid.Contains('\\') || HookIO.Strip(prompt).Length == 0)
         {
             return null;
         }

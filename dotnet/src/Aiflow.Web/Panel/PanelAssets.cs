@@ -4,7 +4,7 @@ using System.Text;
 namespace Aiflow.Server.Panel;
 
 /// <summary>
-/// The panel page template and the PWA files of the plugin (embedded from <c>plugins/aiflow/</c> of the same commit).
+/// The panel page template and the PWA files (embedded from <c>Panel/</c> of this project).
 /// The template is checked once at startup.
 /// </summary>
 public sealed class PanelAssets

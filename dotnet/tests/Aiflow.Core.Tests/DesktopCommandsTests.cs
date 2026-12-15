@@ -1,26 +1,16 @@
 namespace Aiflow.Core.Tests;
 
 /// <summary>The command lines of the desktop entries and the platforms that have them.</summary>
-public sealed class DesktopCommandsTests : IDisposable
+public sealed class DesktopCommandsTests
 {
-    private readonly string _dir = Directory.CreateTempSubdirectory("aiflow-desk-").FullName;
-
-    private string Root => Path.Combine(_dir, "cache", "mkt", "aiflow", "1.2.3");
-
-    public void Dispose() => Directory.Delete(_dir, recursive: true);
-
     [Fact]
     public void Protocol_command_runs_the_binary_through_conhost_with_the_address_last()
     {
-        var cache = Path.Combine(_dir, "cache", "mkt", "aiflow");
-
         Assert.Equal(
-            $"\"C:\\W\\conhost.exe\" --headless \"C:\\a b\\aiflow.exe\" desktop --cache \"{cache}\" --root \"{Root}\" url \"%1\"",
-            DesktopCommands.ProtocolCommand(@"C:\W\conhost.exe", @"C:\a b\aiflow.exe", Root + Path.DirectorySeparatorChar));
-        Assert.Equal(
-            $"\"C:\\a b\\aiflow.exe\" desktop --cache \"{cache}\" --root \"{Root}\" service",
-            DesktopCommands.ServiceLine(null, @"C:\a b\aiflow.exe", Root));
-        Assert.Equal(["desktop", "--cache", cache, "--root", Root, "mcp"], DesktopCommands.Args(Root, "mcp"));
+            "\"C:\\W\\conhost.exe\" --headless \"C:\\a b\\aiflow.exe\" desktop url \"%1\"",
+            DesktopCommands.ProtocolCommand(@"C:\W\conhost.exe", @"C:\a b\aiflow.exe"));
+        Assert.Equal("\"C:\\a b\\aiflow.exe\" desktop service", DesktopCommands.ServiceLine(null, @"C:\a b\aiflow.exe"));
+        Assert.Equal(["desktop", "mcp"], DesktopCommands.Args("mcp"));
     }
 
     [Theory]

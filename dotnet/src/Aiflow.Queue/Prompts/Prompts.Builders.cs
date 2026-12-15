@@ -52,7 +52,7 @@ public static partial class Prompts
                   + "route \"do it yourself\": make a plan or delegate.\n"
                 : string.Empty)
             + "First assess the task (section \"Task assessment\" of your instructions) and select one route:\n"
-            + $"- complex: read the plan rules ({PathText(AiflowPaths.PlannerPlanMd())}) and make a draft PR with a plan. Then run "
+            + $"- complex: read the plan rules ({AiflowPaths.PlannerPlanMd()}) and make a draft PR with a plan. Then run "
             + $"aiflow report {tid} --role planner --status plan_ready "
             + "--pr <number> --complexity simple|complex --summary \"<one line>\" "
             + "--details-file <notes for the worker, in $CLAUDE_JOB_DIR/tmp/>"
@@ -70,7 +70,7 @@ public static partial class Prompts
             + "--details-file <instructions for the worker, in $CLAUDE_JOB_DIR/tmp/>;\n"
             + "- simple, do it yourself: obey the section \"Do it yourself\" and report "
             + $"aiflow report {tid} --role planner --status ready_for_review --pr <number> --summary \"<1-2 lines>\" "
-            + $"(or --status done if the repository did not have to change). Worker instructions: {PathText(AiflowPaths.WorkerMd())}. "
+            + $"(or --status done if the repository did not have to change). Worker instructions: {AiflowPaths.WorkerMd()}. "
             + $"When you decide to do it yourself, before the first edit open a draft PR and run aiflow report {tid} "
             + "--role planner --status self_execute --pr <number> --summary \"<what you do, one line>\" and continue: "
             + "then the queue shows work and the PR, not planning.\n"
@@ -264,7 +264,7 @@ public static partial class Prompts
             + "there, tell the user where the work stopped and ask how to continue — do not start the scenario again.\n"
             + DepsNote(store, t).TrimStart('\n') + ServeNote(t, cfg) + ProtectedNote(t, cfg)
             + (brief.Length > 0 ? $"The planner looked at the task first and sent it here. Its notes:\n\n{brief}\n\n" : string.Empty)
-            + $"Worker instructions (read the sections \"Tool calls\" and \"Turn 2: review\" when you need them): {PathText(AiflowPaths.WorkerMd())}.\n"
+            + $"Worker instructions (read the sections \"Tool calls\" and \"Turn 2: review\" when you need them): {AiflowPaths.WorkerMd()}.\n"
             + "Do the first part of the scenario now. Then tell the user what is ready and where to look, and end your turn: "
             + "the user replies in this session. Finish only as your instructions say (section \"Finish\").",
             cfg);
@@ -279,8 +279,8 @@ public static partial class Prompts
             + TaskText(store, t) + UserMessageNote(t)
             + $"Base branch: {Py.Str(cfg["base_branch"])}.\n"
             + DepsNote(store, t) + NeighboursNote(store, tid)
-            + $"Discussion mode: read the talk rules ({PathText(AiflowPaths.PlannerTalkMd())}). When the work becomes a plan, read the plan rules "
-            + $"({PathText(AiflowPaths.PlannerPlanMd())}). The user wants to discuss how to do this, not to get a plan immediately. "
+            + $"Discussion mode: read the talk rules ({AiflowPaths.PlannerTalkMd()}). When the work becomes a plan, read the plan rules "
+            + $"({AiflowPaths.PlannerPlanMd()}). The user wants to discuss how to do this, not to get a plan immediately. "
             + "Study the code and the documentation as much as a useful conversation needs (send documentation questions "
             + "to the aiflow:researcher subagent). Then write to the user: how you understand the task, 2 or 3 options "
             + "with advantages and disadvantages, your recommendation and your questions. Then end your turn: the user "
@@ -310,12 +310,12 @@ public static partial class Prompts
             $"aiflow question {tid}: {Get(t, "title")}\n"
             + TaskText(store, t) + UserMessageNote(t)
             + $"Base branch: {Py.Str(cfg["base_branch"])}.\n"
-            + $"This is a question, not a task: read the talk rules ({PathText(AiflowPaths.PlannerTalkMd())}). Find the answer in the code and the "
+            + $"This is a question, not a task: read the talk rules ({AiflowPaths.PlannerTalkMd()}). Find the answer in the code and the "
             + "documentation (send documentation questions to the aiflow:researcher subagent). Answer the user here: "
             + "directly, with paths and line numbers. Do not create a branch, a PR or files. Then run "
             + $"aiflow report {tid} --role planner --status answered --summary \"<the answer in 1-3 lines>\" "
             + "--details-file <file with the full answer, in $CLAUDE_JOB_DIR/tmp/> and end your turn.\n"
-            + $"If the user then asks for a change, write a plan by the plan rules ({PathText(AiflowPaths.PlannerPlanMd())}; "
+            + $"If the user then asks for a change, write a plan by the plan rules ({AiflowPaths.PlannerPlanMd()}; "
             + $"branch ai/{tid}, draft PR) and run aiflow report {tid} --role planner --status plan_ready "
             + "--pr <number> --complexity simple|complex --summary \"<one line>\". For a new question, answer again and "
             + "report --status answered.",
@@ -326,7 +326,7 @@ public static partial class Prompts
     public static string ReviewPrompt(JsonObject t, JsonObject cfg)
     {
         var where = Py.Truthy(t["self_executed"]) || Py.AsString(t["kind"]) == "session"
-            ? $"by the section \"Turn 2: review\" of the worker instructions ({PathText(AiflowPaths.WorkerMd())}; read it if you did not)"
+            ? $"by the section \"Turn 2: review\" of the worker instructions ({AiflowPaths.WorkerMd()}; read it if you did not)"
             : "as your instructions tell you";
         var pr = Py.Str(t["pr"]);
         return $"It is your turn for the review of PR #{pr} (task {Py.Str(t["id"])}). "
@@ -342,7 +342,7 @@ public static partial class Prompts
     public static string ReviewResultPrompt(Store store, JsonObject t, JsonObject cfg, string status)
     {
         var where = Py.Truthy(t["self_executed"]) || Py.AsString(t["kind"]) == "session"
-            ? $"by the section \"Turn 2: review\" of the worker instructions ({PathText(AiflowPaths.WorkerMd())}; read it if you did not)"
+            ? $"by the section \"Turn 2: review\" of the worker instructions ({AiflowPaths.WorkerMd()}; read it if you did not)"
             : "by the status table in your instructions (\"Turn 2: review\")";
         var pr = Py.Str(t["pr"]);
         var id = Py.Str(t["id"]);
@@ -382,9 +382,6 @@ public static partial class Prompts
             + "Complete what you started. Do not start again. "
             + FormatFields().Replace(finish, m => m.Groups[1].Value == "id" ? id : pr);
     }
-
-    // str(PATH) of a file of the plugin; without the plugin root the path is unknown, Python would print its own
-    private static string PathText(string? path) => path ?? "None";
 
     // the fields of str.format in RESUME_FINISH
     [GeneratedRegex(@"\{(id|pr)\}", RegexOptions.CultureInvariant)]

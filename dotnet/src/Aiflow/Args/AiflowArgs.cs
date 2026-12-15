@@ -21,6 +21,7 @@ public static class AiflowArgs
         var d = ap.AddParser(sub, "doctor", L("проверить среду", "check the environment"));
         d.Add("--quick", kind: ArgKind.StoreTrue);
         d.Add("--hook", kind: ArgKind.StoreTrue, help: S);
+        d.Add("--min-version", S, dest: "min_version");
         var ge = ap.AddParser(sub, "gh-env", S);
         ge.Add("--hook", kind: ArgKind.StoreTrue);
         var e = ap.AddParser(sub, "enqueue", L("поставить задачи в очередь (JSON со stdin)", "queue tasks (JSON on stdin)"));
@@ -162,6 +163,8 @@ public static class AiflowArgs
         serve.Add("--list", kind: ArgKind.StoreTrue);
         serve.Add("command", L("-- <команда>; {port} — свободный порт", "-- <command>; {port} is a free port"), nargs: Nargs.ZeroOrMore);
         ap.AddParser(sub, "intake-rules", S);
+        var upd = ap.AddParser(sub, "update", L("обновить приложение aiflow до последнего выпуска", "update the aiflow app to the latest release"));
+        upd.Add("--check", L("только проверить, есть ли новый выпуск", "only check whether there is a newer release"), ArgKind.StoreTrue);
         ap.AddParser(sub, "chat", L("чат с координатором проекта в этом терминале; вкладка названа именем проекта", "chat with the project coordinator in this terminal; the tab is named after the project"));
         var u = ap.AddParser(sub, "ui", L("панель в браузере", "the panel in the browser"));
         u.Add("--port", type: ArgType.Int);

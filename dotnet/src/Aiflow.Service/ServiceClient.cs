@@ -91,43 +91,6 @@ public sealed class ServiceClient
     }
 
     /// <summary>
-    /// <c>newest_install</c>: the newest installed version of the plugin and its folder. The versions lie next to each
-    /// other (<c>…/aiflow/&lt;version&gt;/</c>), and a folder counts when its <c>.claude-plugin/plugin.json</c> names
-    /// <c>aiflow</c>; this one is <paramref name="pluginRoot"/> (default: the plugin root of this executable) with the
-    /// rank <paramref name="ownVersion"/> (default: <see cref="BuildInfo.Version"/>). Another install wins only with a
-    /// larger rank (<see cref="BuildInfo.InstallRank"/>), compared as numbers between dots; a rank that is not numbers
-    /// counts as 0.
-    /// </summary>
-    public static (string Rank, string Root) NewestInstall(string? pluginRoot = null, string? ownVersion = null)
-    {
-        var root = pluginRoot ?? AiflowPaths.PluginRoot()
-            ?? throw new AiflowError(Lang.L("не найдена папка плагина aiflow: задайте AIFLOW_PLUGIN_ROOT",
-                "the aiflow plugin folder is not found: set AIFLOW_PLUGIN_ROOT"));
-        var best = (Rank: ownVersion ?? BuildInfo.Version, Root: root);
-        var parent = Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(Path.GetFullPath(root)));
-        if (parent is null || !Directory.Exists(parent))
-        {
-            return best;
-        }
-
-        foreach (var dir in Directory.GetDirectories(parent).Order(StringComparer.Ordinal))
-        {
-            if (!Desktop.DesktopVerb.IsAiflow(dir))
-            {
-                continue;
-            }
-
-            var rank = BuildInfo.InstallRank(dir);
-            if (CompareVersions(rank, best.Rank) > 0)
-            {
-                best = (rank, dir);
-            }
-        }
-
-        return best;
-    }
-
-    /// <summary>
     /// <c>_version_tuple</c> compared as Python tuples: the numbers between dots in order, a longer tuple is larger when
     /// the shorter one is its start; a version with a part that is not a number is <c>(0,)</c>.
     /// </summary>

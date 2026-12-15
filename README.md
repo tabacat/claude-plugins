@@ -78,18 +78,30 @@ To connect it: Settings → Developer → Edit Config, add to `mcpServers` the e
 below prints, and restart the app right away.
 
 ```bash
-<plugin folder>/bin/aiflow mcp --config
+aiflow mcp --config
 ```
 
 ## Installation
 
 Requirements: Claude Code, `git`, `gh` (signed in), `opencode` with a model for reviews; Windows x64 or Linux
-x64/arm64 (macOS has no build). No Python: the plugin downloads the `aiflow` binary of its version on first use.
+x64/arm64 (macOS has no build). No Python.
+
+First the app. Windows: run `aiflow-win-Setup.exe` of the
+[latest release](https://github.com/tabacat/claude-plugins/releases/latest); it installs for the current user, puts
+`aiflow` on PATH and adds **aiflow** to the Start menu. Linux:
+
+```bash
+curl -fsSL https://github.com/tabacat/claude-plugins/releases/latest/download/install.sh | sh
+```
+
+Then the plugin (restart Claude Code first, so that it sees the new PATH):
 
 ```bash
 claude plugin marketplace add /path/to/claude-plugins
 claude plugin install aiflow@aiflow-local
 ```
+
+`aiflow update` installs a newer app; the panel shows when one is out.
 
 Then, once, in the project repository:
 
@@ -123,6 +135,7 @@ in `~/.aiflow/config.json`.
 
 ## More
 
-- [Plugin README](plugins/aiflow/README.md): preparing the repository, every command and setting.
+- [Plugin README](plugins/aiflow/README.md): installation, preparing the repository, every command and setting.
 - [Workflow](docs/aiflow-workflow.md): stages, roles and queue rules.
-- [Changelog](plugins/aiflow/CHANGELOG.md).
+- [Changelog](plugins/aiflow/CHANGELOG.md): what changed and what to do on an update.
+- [The app](dotnet/README.md): how it is built, released and installed.

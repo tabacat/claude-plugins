@@ -65,7 +65,7 @@ public static class ActionRegistry
         new("node_join", false, ActionNeed.None),
         new("node_leave", false, ActionNeed.None),
         new("check_update", false, ActionNeed.None),
-        new("update_plugin", false, ActionNeed.None),
+        new("update_app", false, ActionNeed.None),
     ];
 
     private static readonly Dictionary<string, ActionInfo> ByName = All.ToDictionary(a => a.Name, StringComparer.Ordinal);

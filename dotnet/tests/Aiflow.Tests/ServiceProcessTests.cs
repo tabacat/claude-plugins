@@ -113,7 +113,6 @@ public sealed class ServiceProcessTests : CliCase
             psi.ArgumentList.Add(a);
         }
 
-        psi.Environment.Remove(BuildInfo.PluginRootVariable);
         using var p = new Process { StartInfo = psi };
         var stdout = new StringBuilder();
         var stderr = new StringBuilder();

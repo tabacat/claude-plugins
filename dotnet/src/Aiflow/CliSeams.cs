@@ -80,8 +80,11 @@ public sealed record CliSeams
     /// <summary><c>autostart(enable)</c> → where; null: <see cref="Service.Desktop.Autostart.Enable"/> with <see cref="Desktop"/>.</summary>
     public Func<bool, string>? SetAutostart { get; init; }
 
-    /// <summary><c>install_cli(enable)</c> → the path when it changed; null: <see cref="TerminalCommand.Install"/> with <see cref="Desktop"/>.</summary>
-    public Func<bool, string?>? InstallCli { get; init; }
+    /// <summary><c>aiflow update</c>: the check of the newest release (<see cref="AppUpdate.Check"/>).</summary>
+    public Func<System.Text.Json.Nodes.JsonObject> CheckUpdate { get; init; } = AppUpdate.Check;
+
+    /// <summary><c>aiflow update</c>: the update itself (<see cref="AppUpdate.Apply()"/>); the caller exits after it.</summary>
+    public Func<string> ApplyUpdate { get; init; } = () => AppUpdate.Apply(exitAfter: null);
 
     /// <summary>The width of the terminal of stdout; null when stdout is not a terminal.</summary>
     public Func<int?> TerminalColumns { get; init; } = ConsoleColumns;

@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "aiflow": {
+      "command": "aiflow",
+      "args": ["mcp"]
+    }
+  }
+}

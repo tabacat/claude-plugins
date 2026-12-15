@@ -17,7 +17,6 @@ public sealed class ServiceCommandTests : CliCase
             Clock = c.Clock,
             Sleep = _ => { },
             Tick = _ => [],
-            PluginRoot = null,
             Executable = "aiflow.exe",
             Start = (command, _, _, _) =>
             {
@@ -154,18 +153,14 @@ public sealed class ServiceCommandTests : CliCase
         var (code, output, _) = Run("app");
 
         Assert.Equal(0, code);
-        var bin = Path.Combine(Tmp, "user", ".local", "bin");
         Assert.Equal(
             "Проект repo добавлен в службу.\n"
             + "Автозапуск при входе в систему включён: autostart-place\n"
-            + $"Команда aiflow для терминала: {Path.Combine(bin, "aiflow")}\n"
-            + $"Добавьте {bin} в PATH, чтобы команда aiflow работала в терминале.\n"
             + $"Служба aiflow 1.0.0 работает (pid {Environment.ProcessId}); панель: {Base}\n"
             + "Установите приложение: в открывшейся панели нажмите «Установить приложение» (Edge или Chrome). "
             + "Оно появится в меню «Пуск» со своим значком и окном.\n",
             output);
         Assert.Equal([true], Autostarts);
-        Assert.Equal([true], CliInstalls);
         Assert.Equal(["tab " + Base], _desktop); // a normal tab: only there the browser offers the install
     }
 
@@ -173,14 +168,11 @@ public sealed class ServiceCommandTests : CliCase
     public void App_with_the_app_installed_opens_it()
     {
         _installedApp = "aiflow.lnk";
-        CliChanged = false;
-        Desktop = Desktop with { PathVariable = () => Path.Combine(Tmp, "user", ".local", "bin") };
 
         var (_, output, _) = Run("app");
 
         Assert.EndsWith($"; панель: {Base}\nПриложение aiflow уже установлено: открываю.\n", output, StringComparison.Ordinal);
         Assert.DoesNotContain("Команда aiflow", output, StringComparison.Ordinal);
-        Assert.DoesNotContain("PATH", output, StringComparison.Ordinal);
         Assert.Equal(["window " + Base], _desktop);
     }
 
@@ -202,21 +194,9 @@ public sealed class ServiceCommandTests : CliCase
 
         var (_, output, _) = Run("app", "--no-open");
 
-        Assert.Contains($"Команда aiflow для терминала: {Path.Combine(Env.AiflowHome, "bin", "aiflow.cmd")} (в уже открытых терминалах — после их перезапуска)\n",
-            output, StringComparison.Ordinal);
-        Assert.DoesNotContain("PATH", output, StringComparison.Ordinal);
+        // the installer puts the command on PATH: the app writes no terminal command of its own
+        Assert.DoesNotContain("Команда aiflow", output, StringComparison.Ordinal);
         Assert.Equal(["drop shortcut"], _desktop);
-    }
-
-    [Fact]
-    public void App_tells_when_the_terminal_command_cannot_be_written()
-    {
-        CliError = new IOException("read-only");
-
-        var (code, output, _) = Run("app", "--no-open");
-
-        Assert.Equal(0, code);
-        Assert.Contains("\nКоманда aiflow для терминала не установлена: read-only\nСлужба aiflow", output, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -229,13 +209,11 @@ public sealed class ServiceCommandTests : CliCase
         Assert.Equal(0, code);
         Assert.Equal(
             "Автозапуск выключен: autostart-place\n"
-            + $"Команда aiflow убрана из терминала: {Path.Combine(Env.AiflowHome, "bin", "aiflow.cmd")}\n"
             + "Адреса aiflow://… больше не открываются службой.\n"
             + "Само приложение удаляется в его окне: меню «…» → «Параметры приложения» → «Удалить», либо в параметрах Windows, раздел «Приложения».\n"
             + $"Служба продолжает работать до aiflow down. Значок рядом с часами: \"tray\": false в {Path.Combine(Env.AiflowHome, "config.json")}.\n",
             output);
         Assert.Equal([false], Autostarts);
-        Assert.Equal([false], CliInstalls);
         Assert.Equal(["drop shortcut", "protocol False"], _desktop);
         Assert.Empty(_started);
     }
@@ -243,8 +221,6 @@ public sealed class ServiceCommandTests : CliCase
     [Fact]
     public void App_remove_elsewhere_has_no_registry_step()
     {
-        CliChanged = false;
-
         var (_, output, _) = Run("app", "--remove");
 
         Assert.DoesNotContain("aiflow://", output, StringComparison.Ordinal);

@@ -40,7 +40,7 @@ public static partial class Prompts
         if (state == "answered")
         {
             return head + "This continues your answer to the question. If the user asks for a code change, write a plan "
-                + $"by the plan rules ({PathText(AiflowPaths.PlannerPlanMd())}; branch ai/{id}, draft PR) and run "
+                + $"by the plan rules ({AiflowPaths.PlannerPlanMd()}; branch ai/{id}, draft PR) and run "
                 + $"aiflow report {id} --role planner "
                 + "--status plan_ready --pr <number> --complexity simple|complex --summary \"<one line>\". "
                 + $"If it is a new question, answer it and run aiflow report {id} --role planner "

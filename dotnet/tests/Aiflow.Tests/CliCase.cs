@@ -91,7 +91,7 @@ public abstract class CliCase : IDisposable
     /// <summary>The panel address of the tests with a running service.</summary>
     public const string Base = "http://127.0.0.1:8765/";
 
-    private static readonly string[] Names = ["AIFLOW_LANG", "COLUMNS", "CLAUDE_CODE_SESSION_ID", BuildInfo.PluginRootVariable];
+    private static readonly string[] Names = ["AIFLOW_LANG", "COLUMNS", "CLAUDE_CODE_SESSION_ID"];
     private static readonly HashSet<string> Normalized = ["depends_on", "kind", "complexity"];
     private readonly Dictionary<string, string?> _old = [];
 
@@ -105,7 +105,6 @@ public abstract class CliCase : IDisposable
         Environment.SetEnvironmentVariable("AIFLOW_LANG", lang);
         Environment.SetEnvironmentVariable("COLUMNS", "80");
         Environment.SetEnvironmentVariable("CLAUDE_CODE_SESSION_ID", null);
-        Environment.SetEnvironmentVariable(BuildInfo.PluginRootVariable, Path.Combine(RepoPaths.Root, "plugins", "aiflow"));
         Lang.Forget();
         Env = new TempEnv();
         Project = new TempProject();
@@ -115,7 +114,6 @@ public abstract class CliCase : IDisposable
             Platform = "linux",
             Home = () => Env.AiflowHome,
             UserHome = Path.Combine(Project.Tmp, "user"),
-            PathVariable = () => string.Empty,
             Run = (cmd, _, _, _) => throw new InvalidOperationException("no program runs in the CLI tests: " + cmd[0]),
             Which = _ => null,
         };
@@ -241,17 +239,16 @@ public abstract class CliCase : IDisposable
             Autostarts.Add(enable);
             return "autostart-place";
         },
-        InstallCli = enable =>
-        {
-            CliInstalls.Add(enable);
-            if (CliError is { } error)
-            {
-                throw error;
-            }
-
-            return CliChanged ? TerminalCommand.CliPath(Desktop) : null;
-        },
+        CheckUpdate = CheckUpdate,
+        ApplyUpdate = ApplyUpdate,
     };
+
+    /// <summary>The release check of <c>aiflow update</c>: by default no network in the tests.</summary>
+    protected Func<System.Text.Json.Nodes.JsonObject> CheckUpdate { get; set; } =
+        () => throw new InvalidOperationException("no release check in the CLI tests");
+
+    /// <summary>The update of <c>aiflow update</c>: by default nothing is installed in the tests.</summary>
+    protected Func<string> ApplyUpdate { get; set; } = () => throw new InvalidOperationException("no update in the CLI tests");
 
     /// <summary>The places of the start at sign-in of the runs: Linux folders in the temporary folder, no Python.</summary>
     protected DesktopPlaces Desktop { get; set; }
@@ -264,15 +261,6 @@ public abstract class CliCase : IDisposable
 
     /// <summary>The calls of <c>autostart(enable)</c> of the runs.</summary>
     protected List<bool> Autostarts { get; } = [];
-
-    /// <summary>The calls of <c>install_cli(enable)</c> of the runs.</summary>
-    protected List<bool> CliInstalls { get; } = [];
-
-    /// <summary><c>install_cli</c> of the runs changes the terminal command.</summary>
-    protected bool CliChanged { get; set; } = true;
-
-    /// <summary>The error of <c>install_cli</c> of the runs; null: none.</summary>
-    protected Exception? CliError { get; set; }
 
     /// <summary>The seams of the service commands; null: the real ones.</summary>
     protected Func<Commands.CliContext, ServiceSeams>? ServiceSeams { get; set; }

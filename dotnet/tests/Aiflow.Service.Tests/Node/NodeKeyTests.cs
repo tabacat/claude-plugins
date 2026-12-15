@@ -66,7 +66,7 @@ public sealed class NodeKeyTests : ServiceCase
     [Fact]
     public void Signing_vector_of_the_protocol_goes_through_the_client_helpers()
     {
-        var dir = Path.Combine(RepoPaths.Root, "plugins", "aiflow", "protocol", "examples", "signature");
+        var dir = Path.Combine(RepoPaths.Root, "dotnet", "protocol", "examples", "signature");
         var vector = (JsonObject)JsonNode.Parse(File.ReadAllText(Path.Combine(dir, "vector.json")))!;
         string Get(string name) => Py.Str(vector[name]);
 

@@ -1,7 +1,7 @@
 name: dotnet
 
-# The hub server in dotnet/. It embeds the panel of plugins/aiflow/ and its e2e node runs plugins/aiflow/,
-# so the workflow has no path filter: a plugin change can break the hub.
+# The app in dotnet/. It embeds two texts of plugins/aiflow/ (agents/worker.md, skills/intake/SKILL.md) and its tests
+# check the plugin files, so the workflow has no path filter: a plugin change can break the app.
 on:
   pull_request:
   push:
@@ -11,6 +11,26 @@ permissions:
   contents: read
 
 jobs:
+  # The app version MAJOR.MINOR.PATCH: AppVersionPrefix of dotnet/Directory.Build.props and the commit count. The
+  # builds below get it with -p:Version=; a local build stays 0.0.0-dev.
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - id: v
+        run: |
+          set -euo pipefail
+          prefix=$(sed -n 's:.*<AppVersionPrefix>\(.*\)</AppVersionPrefix>.*:\1:p' dotnet/Directory.Build.props)
+          [ -n "$prefix" ] || { echo "no AppVersionPrefix in dotnet/Directory.Build.props"; exit 1; }
+          version="$prefix.$(git rev-list --count HEAD)"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "aiflow $version" >> "$GITHUB_STEP_SUMMARY"
+
   build-test:
     strategy:
       fail-fast: false
@@ -39,21 +59,15 @@ jobs:
       - name: Build
         run: dotnet build --no-restore --configuration Release -warnaserror
 
-      # The build that plugins/aiflow/bin/aiflow runs in a working copy: the wrapper step test
-      # (tests/Aiflow.Tests/WrapperStepTests.cs) runs an agent command through it.
-      - name: Publish for the wrapper test
-        run: dotnet publish src/Aiflow --configuration Release --runtime ${{ runner.os == 'Windows' && 'win-x64' || 'linux-x64' }} --output artifacts/aiflow
-
       - name: Test
-        env:
-          AIFLOW_REQUIRE_DOTNET_BUILD: 1
         run: dotnet test --no-build --configuration Release --verbosity normal
 
   # The executable `aiflow` for Windows and Linux: self-contained single-file ReadyToRun (settings in
-  # src/Aiflow/Aiflow.csproj), built on a native runner, run once,
-  # packed into its release archive here (workflow artifacts drop the exec bit) and uploaded as a workflow artifact.
-  # The job `release` publishes the archives on a push to master. The step summary has the start time.
+  # src/Aiflow/Aiflow.csproj), built on a native runner and run once. Windows: the Velopack package (Setup.exe, the full
+  # package and the update feed); Linux: the release archive, packed here (workflow artifacts drop the exec bit).
+  # The job `release` publishes them on a push to master. The step summary has the start time.
   publish:
+    needs: version
     strategy:
       fail-fast: false
       matrix:
@@ -61,20 +75,18 @@ jobs:
           - rid: win-x64
             os: windows-latest
             exe: aiflow.exe
-            archive: aiflow-win-x64.zip
           - rid: linux-x64
             os: ubuntu-latest
             exe: aiflow
-            archive: aiflow-linux-x64.tar.gz
           - rid: linux-arm64
             os: ubuntu-24.04-arm
             exe: aiflow
-            archive: aiflow-linux-arm64.tar.gz
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     env:
       DOTNET_NOLOGO: true
       DOTNET_CLI_TELEMETRY_OPTOUT: true
+      VERSION: ${{ needs.version.outputs.version }}
     defaults:
       run:
         working-directory: dotnet
@@ -86,11 +98,15 @@ jobs:
           global-json-file: dotnet/global.json
 
       - name: Publish
-        run: dotnet publish src/Aiflow --configuration Release --runtime ${{ matrix.rid }} --output publish/${{ matrix.rid }}
+        run: dotnet publish src/Aiflow --configuration Release --runtime ${{ matrix.rid }} -p:Version=${{ env.VERSION }} --output publish/${{ matrix.rid }}
 
       - name: Run --version
         shell: bash
-        run: publish/${{ matrix.rid }}/${{ matrix.exe }} --version
+        run: |
+          set -euo pipefail
+          got=$(publish/${{ matrix.rid }}/${{ matrix.exe }} --version)
+          echo "$got"
+          case "$got" in *"$VERSION"*) ;; *) echo "expected $VERSION"; exit 1 ;; esac
 
       # Median of 20 runs after 2 warm-up runs, as in dotnet/README.md.
       # Each run in ms from date +%s%N (GNU date: Git for Windows has it too), sorted; the median of 20 is the mean of
@@ -119,31 +135,129 @@ jobs:
             echo "$line"
           } >> "$GITHUB_STEP_SUMMARY"
 
-      # Only the binary, at the root of the archive; tar keeps its exec bit. The wrappers in plugins/aiflow/bin/
-      # (lib/engine.sh, lib/engine.cmd) unpack exactly this layout.
-      - name: Pack
+      # Pack id `aiflow`: the installer puts the app into %LocalAppData%\aiflow\current. No Velopack shortcuts: the
+      # install hook of the app writes its own Start menu item (Programs\aiflow\aiflow.lnk).
+      - name: Velopack package
+        if: matrix.rid == 'win-x64'
         shell: bash
-        working-directory: dotnet/publish/${{ matrix.rid }}
         run: |
-          if [ "${{ matrix.rid }}" = win-x64 ]; then
-            7z a -tzip "../${{ matrix.archive }}" "${{ matrix.exe }}"
-          else
-            chmod +x "${{ matrix.exe }}"
-            tar -czf "../${{ matrix.archive }}" "${{ matrix.exe }}"
-          fi
+          set -euo pipefail
+          dotnet tool install -g vpk --version 1.2.161
+          vpk pack --packId aiflow --packVersion "$VERSION" --packDir publish/win-x64 --mainExe aiflow.exe \
+            --packTitle aiflow --shortcuts "" --noPortable --outputDir out
+          ls -l out
+
+      # Only the binary, at the root of the archive; tar keeps its exec bit. install.sh unpacks exactly this layout.
+      - name: Pack
+        if: matrix.rid != 'win-x64'
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p out
+          chmod +x "publish/${{ matrix.rid }}/${{ matrix.exe }}"
+          tar -czf "out/aiflow-${{ matrix.rid }}.tar.gz" -C "publish/${{ matrix.rid }}" "${{ matrix.exe }}"
 
       - uses: actions/upload-artifact@v4
         with:
           name: aiflow-${{ matrix.rid }}
-          path: dotnet/publish/${{ matrix.archive }}
+          path: dotnet/out/*
           if-no-files-found: error
 
-  # A push to master: the GitHub release build-<first 12 hex of the commit> (the folder name Claude Code gives the
-  # plugin install, which is all the wrappers know) with the three archives and SHA256SUMS. A prerelease, never
-  # "latest". Builds older than 30 days are deleted with their tags, except the newest one.
+  # install.sh from a local copy of the release: the binary lands on PATH and prints the version of this build.
+  install-linux:
+    needs: [version, publish]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          sparse-checkout: dotnet/install.sh
+          sparse-checkout-cone-mode: false
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: aiflow-linux-x64
+          path: rel
+
+      - name: Install and run
+        run: |
+          set -euo pipefail
+          cp dotnet/install.sh rel/
+          (cd rel && sha256sum aiflow-* install.sh > SHA256SUMS)
+          AIFLOW_RELEASE_BASE="file://$PWD/rel" sh rel/install.sh
+          export PATH="$HOME/.local/bin:$PATH"
+          [ "$(command -v aiflow)" = "$HOME/.local/bin/aiflow" ]
+          got=$(aiflow --version)
+          echo "$got"
+          case "$got" in *"$VERSION"*) ;; *) echo "expected $VERSION"; exit 1 ;; esac
+          # A second run replaces the installed binary.
+          AIFLOW_RELEASE_BASE="file://$PWD/rel" sh rel/install.sh
+          aiflow --version
+
+  # Setup.exe silently, then what the install hook leaves (PATH, the start at sign-in, aiflow://, the Start menu item),
+  # then the uninstall: all of it is gone and ~/.aiflow stays.
+  install-windows:
+    needs: [version, publish]
+    runs-on: windows-latest
+    timeout-minutes: 15
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: aiflow-win-x64
+          path: rel
+
+      - name: Install, check, uninstall
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $aiflowHome = Join-Path $env:USERPROFILE '.aiflow'
+          New-Item -ItemType Directory -Force $aiflowHome | Out-Null
+          Set-Content (Join-Path $aiflowHome 'keep.txt') 'keep'
+
+          $p = Start-Process (Resolve-Path 'rel/aiflow-win-Setup.exe') -ArgumentList '--silent' -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "Setup.exe exited with $($p.ExitCode)" }
+
+          $root = Join-Path $env:LOCALAPPDATA 'aiflow'
+          $current = Join-Path $root 'current'
+          $exe = Join-Path $current 'aiflow.exe'
+          if (-not (Test-Path $exe)) { throw "no $exe" }
+          $got = & $exe --version
+          Write-Output $got
+          if ("$got" -notlike "*$env:VERSION*") { throw "expected $env:VERSION" }
+
+          $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
+          if (($userPath -split ';') -notcontains $current) { throw "the user PATH has no ${current}: $userPath" }
+          $runKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+          $run = (Get-ItemProperty $runKey -ErrorAction SilentlyContinue).aiflow
+          if (-not $run) { throw 'no Run value aiflow' }
+          Write-Output "Run: $run"
+          if (-not (Test-Path 'HKCU:\Software\Classes\aiflow')) { throw 'no aiflow:// handler' }
+          $lnk = Join-Path ([Environment]::GetFolderPath('Programs')) 'aiflow\aiflow.lnk'
+          if (-not (Test-Path $lnk)) { throw "no $lnk" }
+
+          $p = Start-Process (Join-Path $root 'Update.exe') -ArgumentList '--uninstall', '--silent' -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "the uninstall exited with $($p.ExitCode)" }
+          Start-Sleep -Seconds 3
+
+          $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
+          if (($userPath -split ';') -contains $current) { throw "the user PATH still has ${current}" }
+          if ((Get-ItemProperty $runKey -ErrorAction SilentlyContinue).aiflow) { throw 'the Run value aiflow stays' }
+          if (Test-Path 'HKCU:\Software\Classes\aiflow') { throw 'the aiflow:// handler stays' }
+          if (Test-Path $lnk) { throw "$lnk stays" }
+          if (Test-Path $exe) { throw "$exe stays" }
+          if (-not (Test-Path (Join-Path $aiflowHome 'keep.txt'))) { throw '~/.aiflow was removed' }
+          Write-Output 'install and uninstall: OK'
+
+  # A push to master: the GitHub release app-v<version>, marked latest (install.sh is taken from releases/latest), with
+  # the Velopack files of Windows, the Linux archives, install.sh and SHA256SUMS. The build-* releases of the earlier
+  # delivery are deleted with their tags.
   release:
     if: github.event_name == 'push' && github.ref == 'refs/heads/master'
-    needs: [build-test, publish]
+    needs: [version, build-test, publish, install-linux, install-windows]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -151,7 +265,13 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
+      VERSION: ${{ needs.version.outputs.version }}
     steps:
+      - uses: actions/checkout@v5
+        with:
+          sparse-checkout: dotnet/install.sh
+          sparse-checkout-cone-mode: false
+
       - uses: actions/download-artifact@v4
         with:
           pattern: aiflow-*
@@ -161,32 +281,30 @@ jobs:
       - name: Checksums
         working-directory: release
         run: |
-          sha256sum aiflow-* > SHA256SUMS
+          set -euo pipefail
+          cp ../dotnet/install.sh .
+          sha256sum -- * > SHA256SUMS
           cat SHA256SUMS
 
       - name: Publish the release
         run: |
-          tag="build-${GITHUB_SHA::12}"
+          set -euo pipefail
+          tag="app-v$VERSION"
           if gh release view "$tag" >/dev/null 2>&1; then
             # A re-run of the workflow: replace the assets.
             gh release upload "$tag" release/* --clobber
           else
-            gh release create "$tag" release/* --target "$GITHUB_SHA" --title "$tag" --prerelease --latest=false \
-              --notes "aiflow .NET binaries of $GITHUB_SHA for the plugin wrappers (see plugins/aiflow/README.md)."
+            gh release create "$tag" release/* --target "$GITHUB_SHA" --title "aiflow $VERSION" --latest \
+              --notes "aiflow $VERSION. Windows: aiflow-win-Setup.exe. Linux: curl -fsSL https://github.com/$GH_REPO/releases/latest/download/install.sh | sh"
           fi
 
-      - name: Prune old builds
+      - name: Delete the build-* releases
         run: |
-          cutoff=$(date -u -d '30 days ago' +%Y-%m-%dT%H:%M:%SZ)
-          # All releases, page by page: `gh release list --limit N` would miss old builds past the first N.
-          gh api --paginate "repos/$GH_REPO/releases?per_page=100" \
-            --jq '.[] | select(.tag_name | startswith("build-")) | "\(.created_at) \(.tag_name)"' \
-            | sort -r | tail -n +2 \
-            | while read -r created tag; do
-                if [[ "$created" < "$cutoff" ]]; then
-                  echo "delete $tag ($created)"
-                  gh release delete "$tag" --cleanup-tag --yes
-                fi
+          set -euo pipefail
+          gh release list --limit 1000 --json tagName --jq '.[].tagName | select(startswith("build-"))' \
+            | while read -r tag; do
+                echo "delete $tag"
+                gh release delete "$tag" --cleanup-tag --yes
               done
 
   docker-build:
@@ -194,7 +312,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
-      # Build only: no push, no registry login. The context is the repository root (the panel of plugins/aiflow/).
+      # Build only: no push, no registry login. The context is the repository root (the texts of plugins/aiflow/).
       - name: Docker build
         run: docker build -f dotnet/Dockerfile .
 

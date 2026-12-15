@@ -12,7 +12,7 @@ decision through desktop notifications and the panel.
 | Component | What it does |
 | --- | --- |
 | `agents/orchestrator.md` | The interface: takes tasks, answers about the queue, reacts to events |
-| `agents/planner.md` | Opus: assesses a task, hands it to the worker or does it itself. The plan and conversation rules are in `prompts/planner-plan.md` and `prompts/planner-talk.md`; the planner reads them only when it needs them |
+| `agents/planner.md` | Opus: assesses a task, hands it to the worker or does it itself. The plan and conversation rules are built into the app (`~/.aiflow/app/<version>/prompts/`); the planner reads them only when it needs them |
 | `agents/worker.md` | The worker: implements the plan and takes the PR through review in its turn. The model follows the planner's estimate: Haiku, Sonnet or Opus |
 | `agents/session.md` | The interactive session (`kind: session`): works with you in its chat, the task text is the scenario; dev servers through `aiflow serve` |
 | `agents/explorer.md`, `agents/researcher.md` | Haiku: answers to specific questions about the code and the documentation |
@@ -21,14 +21,13 @@ decision through desktop notifications and the panel.
 | `skills/discuss` | `/aiflow:discuss <PR>`: discuss a plan in a fresh session |
 | `skills/ui` | `/aiflow:ui`: open the panel in the browser |
 | `monitors/monitors.json` | `aiflow run --events` in the orchestrator session: bring the service up, relay answers to the chat |
-| `bin/aiflow-guard` | Hook: reminds the main session of a task how to search the code tree for a symbol; refuses a test runner run directly when the project has `test_command` |
-| `hooks/hooks.json` | Environment check at session start (only in prepared repositories); delivery of amendments to a running session |
-| `bin/aiflow` | The dispatcher and its subcommands; on the PATH of the sessions' Bash commands |
-| `lib/engine.sh`, `lib/engine.cmd` | The wrappers behind `bin/`: find, download and run the .NET binary `aiflow` (see “The .NET binary”) |
-| `web/`, `protocol/` | The static files of the panel (icons, fonts, manifests) and the node protocol |
+| `hooks/hooks.json` | `aiflow hook …`: the search guard of a task's main session, the record of your messages, the delivery of amendments to a running session; at session start the environment check (`aiflow doctor --hook --min-version …`) and the `gh` account of the project |
+| `.mcp.json` | The MCP server `aiflow mcp` |
 
-The program itself (the CLI, the queue, the review round, the service, the panel, the hub that nodes connect to) is
-the .NET solution in [`dotnet/`](../../dotnet/README.md) of this repository.
+The plugin is text only: no binary and no scripts. Its hooks, monitors and MCP server call the `aiflow` app from
+`PATH`. The app (the CLI, the queue, the review round, the service, the panel, the hub that nodes connect to) is
+the .NET solution in [`dotnet/`](../../dotnet/README.md) of this repository, installed by its own installer (see
+“Installation”).
 
 ## Requirements
 
@@ -37,9 +36,8 @@ Claude Code with agent view (`claude agents` opens the full-screen list), `git`,
 bot account is needed only in the `review_identity: bot` mode (see below).
 
 No Python: the CLI, the hooks, the service, the panel, the node (it needs no `openssl` either) and the desktop
-entries (autostart, the `aiflow://` address, the terminal command `aiflow`, the tray item “Остановить aiflow”, the
-MCP entry of the Claude app) run the .NET binary `aiflow`. It is built for Windows x64 and Linux x64/arm64; macOS has
-no build.
+entries (autostart, the `aiflow://` address, the Start menu item, the tray item “Остановить aiflow”, the MCP entry of
+the Claude app) run the app `aiflow`. It is built for Windows x64 and Linux x64/arm64; macOS has no build.
 
 aiflow looks for opencode in this order: the `opencode` path in `~/.aiflow/config.json`, the CLI bundled
 with OpenCode Desktop (`%LOCALAPPDATA%\Programs\@opencode-aidesktop\resources\opencode-cli.exe` on
@@ -48,13 +46,29 @@ not go through the desktop app's background service and keeps aiflow's own agent
 
 ## Installation
 
-```bash
-claude plugin marketplace add /path/to/aiflow-marketplace
-claude plugin install aiflow@aiflow-local
-```
+Two parts: the app and the plugin.
 
-If you keep the marketplace in git, commit the executable bit:
-`git update-index --chmod=+x plugins/aiflow/bin/aiflow`.
+1. **The app.** Windows: download `aiflow-win-Setup.exe` of the latest `app-v*` release of this repository and run
+   it. It installs into `%LocalAppData%\aiflow` for the current user (no administrator rights), puts `aiflow` on the
+   user's PATH, registers the `aiflow://` address, the autostart of the service at sign-in and the Start menu item
+   **aiflow** (it opens the panel), and starts the service. It is removed in Windows settings (“Apps”); `~/.aiflow`
+   with your settings stays. Linux (x64, arm64):
+
+   ```bash
+   curl -fsSL https://github.com/tabacat/claude-plugins/releases/latest/download/install.sh | sh
+   ```
+
+   It unpacks the app into `~/.local/share/aiflow` (checked against the release's `SHA256SUMS`) and links
+   it as `aiflow` in `~/.local/bin`. Open a new terminal and check: `aiflow --version`.
+2. **The plugin.**
+
+   ```bash
+   claude plugin marketplace add /path/to/aiflow-marketplace
+   claude plugin install aiflow@aiflow-local
+   ```
+
+The plugin needs a minimum app version: when the app is older, every new session says so at start
+(`aiflow update`, see “Updating”).
 
 ## Preparing a repository (once)
 
@@ -193,7 +207,7 @@ The aiflow service runs the queues: one background process per user for all proj
 `~/.aiflow/projects.json`. It does not depend on Claude sessions: closing the orchestrator session
 does not stop it. A project joins the service on `aiflow init` or `aiflow up` in its folder. The
 monitor of the orchestrator session (`/aiflow:intake`, `/aiflow:resume`) starts the service if it is
-not running and restarts it if it is older than the installed plugin; the monitor itself only relays
+not running and restarts it if it is older than the installed app; the monitor itself only relays
 the events of its project to the chat.
 
 ```bash
@@ -208,7 +222,7 @@ With autostart there is nothing to do after a reboot; without it, run `aiflow up
 `/aiflow:resume` in the orchestrator session. Claude Code does not start the plugin's monitor again in
 a session continued with `claude --resume`: `/aiflow:resume` then only brings the service up
 (`aiflow up`), and answers to questions do not come to that session's chat by themselves; ask the
-orchestrator. Autostart takes the newest installed plugin version from the same marketplace. On
+orchestrator. Autostart runs the installed app. On
 Windows it is two entries at once, a value in `HKCU\…\Run` and the `aiflow service` shortcut in the
 Startup folder: other programs sometimes remove the first one at sign-in. The choice is kept in
 `~/.aiflow/config.json` (`"autostart"`), and every service start puts back a part that has gone.
@@ -276,15 +290,13 @@ What the server gets and may do:
   Terminal windows, allowed paths, the test command and the interface language stay local.
 - `"remote": false` in a project's `.aiflow/config.json` hides the project from the server.
 
-A headless node needs only `git`: no Claude Code, `gh` or browser. From a copy of this repository in `/opt/aiflow`
-with the binary in `dotnet/artifacts/aiflow/` (built there, or `aiflow-linux-x64.tar.gz` of a `build-*` release
-unpacked there; the wrapper of a working copy takes it from that folder):
+A headless node needs only `git` and the app (`install.sh`, see “Installation”): no Claude Code, `gh` or browser.
 
 ```bash
 git init webshop && cd webshop
-/opt/aiflow/plugins/aiflow/bin/aiflow init
-/opt/aiflow/plugins/aiflow/bin/aiflow node join https://aiflow.example.com --name ci-node
-/opt/aiflow/plugins/aiflow/bin/aiflow up --foreground
+aiflow init
+aiflow node join https://aiflow.example.com --name ci-node
+aiflow up --foreground
 ```
 
 Without `claude` and `gh` a pass still applies pause, resume, retry and amend; the missing tool is one
@@ -309,27 +321,20 @@ installation starts in English; an installation from before the setting existed 
 Texts already written (events, PR comments, task history) stay in the language they were written in.
 Prompts to the models are always in English.
 
-### The .NET binary
+### The app
 
-The commands in `bin/` (`aiflow`, `aiflow.cmd` and the hooks `aiflow-guard`, `aiflow-prompt`, `aiflow-inbox`) run
-the single-file binary `aiflow` built from `dotnet/`. The Python engine of earlier versions is removed: to go back to
-it, install the previous plugin version. The setting that chose it, `"engine": "python"` in `~/.aiflow/config.json`
-or `AIFLOW_ENGINE=python`, now makes every wrapper print that the Python engine was removed and exit 1; drop the
-setting. Any other value of it is ignored.
+The app `aiflow` is one single-file binary built from `dotnet/` and published with each `app-v<version>` release
+(`MAJOR.MINOR.PATCH`; `aiflow --version` prints it). Platforms: `win-x64`, `linux-x64`, `linux-arm64`; macOS has no
+build. The texts the sessions read (the planner rules, the worker instructions, the project templates) are built
+into the app; it writes them to `~/.aiflow/app/<version>/` when a session needs them. A local build from `dotnet/` is
+the version `0.0.0-dev`: it never asks for an update and the plugin never warns about it.
 
-The wrapper runs `~/.aiflow/bin/<version>/aiflow` (`aiflow.exe` on Windows), where `<version>` is the folder of the
-newest plugin install (the commit SHA; `aiflow.cmd` takes its own install). If it is missing, the wrapper downloads
-`aiflow-<platform>.tar.gz` (`.zip` on Windows) of the GitHub release `build-<version>` of this repository, checks it
-against the release's `SHA256SUMS`, unpacks it and runs it with the same arguments and input. Platforms:
-`win-x64`, `linux-x64`, `linux-arm64`; macOS has no binary. Any failure (no network, a wrong checksum, a version
-without a release, another platform, macOS) prints one line and exits 127; after a failed download the next attempt
-waits 10 minutes (the marker `~/.aiflow/bin/<version>.failed`). In the repository working copy the wrapper takes the
-local build `dotnet/artifacts/aiflow/aiflow` instead: from `dotnet/`,
-`dotnet publish src/Aiflow -c Release -r <platform> -o artifacts/aiflow`.
+`aiflow doctor` shows the binary line (`engine: dotnet — <binary> (aiflow <version>)`). The hooks exit at once when
+they have nothing to do and never fail a Claude turn.
 
-`aiflow doctor` shows the binary line (`engine: dotnet — <binary> (aiflow <version>)`). The hooks keep their fast
-exit and never fail a Claude turn: with no binary they read their input, print one line and exit 0.
-`AIFLOW_RELEASE_URL` replaces `https://github.com/tabacat/claude-plugins/releases/download` (for tests).
+The earlier delivery (the binary in `~/.aiflow/bin/`, the terminal command written by `aiflow app`, the Start menu
+shortcut of the panel window) is removed by the installer and at every service start; `~/.aiflow/config.json`,
+`projects.json` and `node/` stay.
 
 ## The panel
 
@@ -454,11 +459,8 @@ The panel installs as a separate app (PWA) from Edge or Chrome:
 aiflow app
 ```
 
-Once, from any folder. The command turns on the service autostart at login, puts the `aiflow` command
-into the terminal outside Claude Code sessions (`~/.aiflow/bin`, added to the user's PATH, on Windows;
-`~/.local/bin` elsewhere) and opens the panel in a browser tab. Both the autostart and the command run the
-newest installed plugin version, and the running service moves to a newer version within two minutes
-after a plugin update by itself. In the panel press **“Install app”** (the button at the top right; the install icon in the
+Once, from any folder. The command turns on the service autostart at login (the installer already did it on
+Windows) and opens the panel in a browser tab. In the panel press **“Install app”** (the button at the top right; the install icon in the
 address bar does the same). After that:
 
 - **aiflow** is in the Start menu and the app list, with its own window and taskbar icon;
@@ -471,7 +473,7 @@ wait for you (a click opens the task's chat in a terminal), “Give a task” fo
 aiflow”.
 
 A task's chat opens in a terminal tab: from the panel, a notification or the icon menu. To turn
-autostart and the terminal command off: `aiflow app --remove`; the app itself is removed in its window (the “…” menu) or in
+autostart off: `aiflow app --remove`; the panel app itself is removed in its window (the “…” menu) or in
 Windows settings. No icon next to the clock: `"tray": false` in `~/.aiflow/config.json`.
 
 ## Linked tasks and several repositories
@@ -527,7 +529,7 @@ from starting. Background sessions themselves are stopped in `claude agents` (`C
 Status line in Claude Code (`~/.claude/settings.json`):
 
 ```json
-{ "statusLine": { "type": "command", "command": "/path/to/plugin/bin/aiflow statusline" } }
+{ "statusLine": { "type": "command", "command": "aiflow statusline" } }
 ```
 
 ## Commands
@@ -555,6 +557,8 @@ Status line in Claude Code (`~/.claude/settings.json`):
 | `aiflow down [--no-autostart]` / `aiflow stop` | Stop the service and the panel |
 | `aiflow projects` / `forget [path]` | The service's projects / remove a project |
 | `aiflow app [--remove]` | Autostart and the installable panel app |
+| `aiflow update [--check]` | The newest app release: `--check` only names it; without it Windows installs it (the app restarts), Linux prints the `install.sh` command |
+| `aiflow --version` | The app version |
 | `aiflow ui [--open] [--detach]` | Open the panel (as an app window with `--open`) |
 | `aiflow chat` | Chat with the project's coordinator in this terminal; the tab is named after the project and is not renamed |
 | `aiflow tick` | One queue pass by hand |
@@ -810,10 +814,15 @@ dotnet test
 ```
 
 The tests run the queue (`Dispatcher`) and the review round on fakes of `claude` and `gh`: no network and no models
-are needed. The wrapper tests run `bin/aiflow` and `bin/aiflow.cmd` against a fake release. The repository CI
-(`.github/workflows/dotnet.yml`) runs the format check, the build and the tests on Windows and Linux.
+are needed. The repository CI (`.github/workflows/dotnet.yml`) runs the format check, the build and the tests on
+Windows and Linux, installs the app with `Setup.exe` and `install.sh` and checks what the install leaves; on
+`master` it publishes the release `app-v<version>`.
 
 ## Updating
+
+The app: the service looks for a newer release every 6 hours and names it in its log and in the panel (“Settings”);
+nothing is installed by itself. Install it with “Update to …” in the panel or `aiflow update` (Windows); on Linux run
+`install.sh` again. The plugin: `claude plugin update`.
 
 What changed in each version, and what to do when moving from an old one, is in
 [CHANGELOG.md](CHANGELOG.md). Settings that appear in a new version are added to
@@ -840,5 +849,5 @@ change (you might have chosen them yourself); it reports each one once with an e
 - Deny rules protect against accidents, not against malice. In the `self` mode the agents work with
   your `gh`, and only deny rules (`gh pr merge`, `gh api`) and instructions keep them from merging
   around the review; the hard boundary is the `bot` mode with a required approval in branch protection.
-- On Windows the monitor runs `bin/aiflow` through the same shell as Claude Code (Git Bash); from
-  PowerShell use `bin/aiflow.cmd`.
+- The app must be on `PATH` for Claude Code: after the first install, restart Claude Code (and the terminal it
+  runs in) so that it sees the new PATH.

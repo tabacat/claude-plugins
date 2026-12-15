@@ -514,55 +514,57 @@ public sealed class PanelActionsTests : PanelCase
     {
         var info = new JsonObject
         {
-            ["build"] = "abcdef123456",
-            ["marketplace"] = "acme-market",
-            ["repo"] = "acme/webshop",
-            ["commit_url"] = "https://github.com/acme/webshop/commit/abcdef123456",
+            ["build"] = "1.0.57",
+            ["release_url"] = "https://github.com/acme/webshop/releases/tag/app-v1.0.57",
+            ["can_update"] = true,
             ["reason"] = string.Empty,
         };
-        var latest = "abcdef123456" + new string('0', 28);
-        var updated = new List<string>();
+        var check = AppUpdate.Compare("1.0.57", "1.0.57");
+        var applied = 0;
         var actions = Actions(Seams with
         {
             VersionInfo = () => (JsonObject)info.DeepClone(),
-            LatestCommit = _ => latest,
-            UpdatePlugin = m =>
+            CheckUpdate = () => (JsonObject)check.DeepClone(),
+            ApplyUpdate = () =>
             {
-                updated.Add(m);
+                applied++;
                 return "done";
             },
         });
 
-        Assert.True((bool)Run("get_version", actions: actions).Body["version"]!["can_update"]!);
+        var version = Run("get_version", actions: actions).Body["version"]!;
+        Assert.True((bool)version["can_update"]!);
+        Assert.Equal("https://github.com/acme/webshop/releases/tag/app-v1.0.57", Py.Str(version["release_url"]));
         Assert.False((bool)Run("get_settings", origin: "remote:bob", actions: actions).Body["version"]!["can_update"]!);
         Assert.False((bool)Run("check_update", actions: actions).Body["update"]!);
 
-        latest = new string('f', 40);
+        check = AppUpdate.Compare("1.0.57", "1.0.60");
         var (status, body) = Run("check_update", actions: actions);
-        Assert.Equal((200, true, $"https://github.com/acme/webshop/commit/{latest}"),
-            (status, (bool)body["update"]!, Py.Str(body["latest_url"])));
+        Assert.Equal((200, true, "1.0.60"), (status, (bool)body["update"]!, Py.Str(body["latest"])));
 
-        Assert.Equal("done", Py.AsString(Run("update_plugin", actions: actions).Body["output"]));
-        Assert.Equal(["acme-market"], updated);
+        Assert.Equal(403, Run("update_app", origin: "remote:bob", actions: actions).Status);
+        Assert.Equal(0, applied);
+        Assert.Equal("done", Py.AsString(Run("update_app", actions: actions).Body["output"]));
+        Assert.Equal(1, applied);
 
-        info["repo"] = null;
-        info["reason"] = "not installed from a marketplace";
-        Assert.Equal((400, "not installed from a marketplace"),
-            Run("check_update", actions: actions) is var r ? (r.Status, Py.Str(r.Body["error"])) : default);
+        info["can_update"] = false;
+        info["reason"] = "a development build";
+        Assert.Equal("a development build", Py.Str(Run("get_version", actions: actions).Body["version"]!["reason"]));
     }
 
     [Fact]
-    public void Check_update_failure_is_400()
+    public void Check_update_failure_is_502_and_a_failed_update_is_400()
     {
         var actions = Actions(Seams with
         {
-            VersionInfo = () => new JsonObject { ["build"] = "abc", ["repo"] = "acme/webshop", ["marketplace"] = "m" },
-            LatestCommit = _ => throw new AiflowError("no network"),
+            CheckUpdate = () => throw new AiflowError("no network"),
+            ApplyUpdate = () => throw new AiflowError("not installed"),
         });
 
         var (status, body) = Run("check_update", actions: actions);
-
-        Assert.Equal((400, "no network"), (status, Py.AsString(body["error"])));
+        Assert.Equal((502, "no network"), (status, Py.AsString(body["error"])));
+        var update = Run("update_app", actions: actions);
+        Assert.Equal((400, "not installed"), (update.Status, Py.AsString(update.Body["error"])));
     }
 
     [Fact]

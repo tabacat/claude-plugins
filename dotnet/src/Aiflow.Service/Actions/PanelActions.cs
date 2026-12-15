@@ -65,7 +65,7 @@ public sealed partial class PanelActions
             ["add_files"] = (s, b, _) => a.AddFiles(s!, b),
             ["set_test_command"] = (s, b, o) => a.SetTestCommand(s!, b, o),
             ["check_update"] = (_, _, _) => a.CheckUpdate(),
-            ["update_plugin"] = (_, _, _) => a.UpdatePlugin(),
+            ["update_app"] = (_, _, o) => a.UpdateApp(o),
             ["node_join"] = (_, b, _) => a.NodeJoin(b),
             ["node_leave"] = (_, _, _) => NodeLeave(),
         };
@@ -728,54 +728,52 @@ public sealed partial class PanelActions
         return (200, output);
     }
 
-    /// <summary><c>_version</c>: the plugin of this machine; only the local panel may update it.</summary>
+    /// <summary><c>_version</c>: the app of this machine; only the local panel may update it.</summary>
     private JsonObject Version(string origin)
     {
         var info = _c.Seams.VersionInfo();
         var panel = origin == LocalActions.Panel;
-        var can = panel && Py.Truthy(info["repo"]);
+        var can = panel && Py.Truthy(info["can_update"]);
         var reason = panel ? Py.Str(Py.Or(info["reason"], string.Empty))
             : L("обновление — только в локальной панели", "updating is only in the local panel");
         return new JsonObject
         {
             ["build"] = info["build"]?.DeepClone(),
-            ["commit_url"] = info["commit_url"]?.DeepClone(),
-            ["marketplace"] = info["marketplace"]?.DeepClone(),
+            ["release_url"] = info["release_url"]?.DeepClone(),
             ["can_update"] = can,
             ["reason"] = can ? string.Empty : reason,
         };
     }
 
-    /// <summary><c>check_update</c>: whether the marketplace repository has a commit newer than the installed one.</summary>
+    /// <summary><c>check_update</c>: whether GitHub has an app release newer than this one.</summary>
     private (int, JsonObject) CheckUpdate()
     {
-        var info = _c.Seams.VersionInfo();
-        if (!Py.Truthy(info["repo"]))
+        try
         {
-            return Error(400, Py.Str(Py.Or(info["reason"], string.Empty)));
+            return (200, _c.Seams.CheckUpdate());
         }
-
-        var repo = Py.Str(info["repo"]);
-        var latest = _c.Seams.LatestCommit(repo);
-        var build = Py.Str(Py.Or(info["build"], string.Empty));
-        return (200, new JsonObject
+        catch (AiflowError e)
         {
-            ["latest"] = latest,
-            ["current"] = build,
-            ["update"] = !(latest.StartsWith(build, StringComparison.Ordinal) || build.StartsWith(latest, StringComparison.Ordinal)),
-            ["latest_url"] = $"https://github.com/{repo}/commit/{latest}",
-        });
+            return Error(502, e.Message);
+        }
     }
 
-    private (int, JsonObject) UpdatePlugin()
+    /// <summary><c>update_app</c>: installs the newest release (Windows; the app restarts) or gives the Linux command.</summary>
+    private (int, JsonObject) UpdateApp(string origin)
     {
-        var info = _c.Seams.VersionInfo();
-        if (!Py.Truthy(info["marketplace"]))
+        if (origin != LocalActions.Panel)
         {
-            return Error(400, Py.Str(Py.Or(info["reason"], string.Empty)));
+            return Error(403, L("обновление — только в локальной панели", "updating is only in the local panel"));
         }
 
-        return Ok(new JsonObject { ["output"] = _c.Seams.UpdatePlugin(Py.Str(info["marketplace"])) });
+        try
+        {
+            return Ok(new JsonObject { ["output"] = _c.Seams.ApplyUpdate() });
+        }
+        catch (AiflowError e)
+        {
+            return Error(400, e.Message);
+        }
     }
 
     /// <summary>The task is there and not finished.</summary>

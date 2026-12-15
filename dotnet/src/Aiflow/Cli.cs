@@ -16,7 +16,7 @@ public static class Cli
     public static readonly IReadOnlySet<string> Rootless = new HashSet<string>(StringComparer.Ordinal)
     {
         "doctor", "statusline", "service", "up", "app", "url", "intake-rules", "down", "notify", "projects", "forget",
-        "gh-env", "node",
+        "gh-env", "node", "update",
     };
 
     private static readonly Dictionary<string, Func<CliContext, int>> Handlers = new(StringComparer.Ordinal)
@@ -70,6 +70,7 @@ public static class Cli
         ["node"] = c => Service.Node.NodeCli.Run(c.Args.Str("node_cmd"), c.Args.Str("origin"), c.Args.Str("name"),
             c.Args.Flag("new_key"), c.Args.Flag("json"), c.Stdout, c.Stderr, c.Seams.Time),
         ["url"] = ServiceCommands.Url,
+        ["update"] = c => UpdateCommand.Run(AsCliContext(c)),
     };
 
     /// <summary>The context of a command class for a rootless run: <see cref="CliContext.RepositoryRoot"/> may be null.</summary>
@@ -103,8 +104,8 @@ public static class Cli
 
         if (args.Count > 0 && args[0] == DesktopCommands.Verb)
         {
-            // the entries of the desktop (autostart, aiflow://, the terminal command, the MCP entry) run the newest
-            // installed binary; everything after the mode passes to the newest install untouched, so no parser
+            // the entries of the desktop (autostart, aiflow://, the Start menu, the MCP entry) run this binary;
+            // everything after the mode passes untouched, so no parser
             return Service.Desktop.DesktopVerb.Run([.. args.Skip(1)], stderr, seams.DesktopVerb);
         }
 

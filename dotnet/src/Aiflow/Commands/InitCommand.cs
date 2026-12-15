@@ -18,13 +18,6 @@ public static class InitCommand
     public static int Run(CliContext c)
     {
         var root = c.Root;
-        var templates = AiflowPaths.Templates();
-        if (templates is null || !Directory.Exists(templates))
-        {
-            throw new AiflowError(L($"не найдена папка шаблонов плагина aiflow: {templates ?? "templates/"} (задайте AIFLOW_PLUGIN_ROOT)",
-                $"the template folder of the aiflow plugin is not found: {templates ?? "templates/"} (set AIFLOW_PLUGIN_ROOT)"));
-        }
-
         var store = c.Store(root);
         Directory.CreateDirectory(store.Runs);
         var created = new List<string>();
@@ -62,12 +55,12 @@ public static class InitCommand
             if (!File.Exists(d) && !Directory.Exists(d))
             {
                 Directory.CreateDirectory(Path.GetDirectoryName(d)!);
-                File.Copy(Path.Combine(templates, src), d);
+                File.WriteAllText(d, AppFiles.Text("templates/" + src), new UTF8Encoding(false));
                 created.Add(dst);
             }
         }
 
-        MergePermissions(Path.Combine(root, ".claude", "settings.json"), Path.Combine(templates, "settings.json"));
+        MergePermissions(Path.Combine(root, ".claude", "settings.json"), "templates/settings.json");
         created.Add(L(".claude/settings.json (права для фоновых сессий)", ".claude/settings.json (permissions for background sessions)"));
         created.Add(SetupDesktopPreview(root, c.Seams.Command()));
         if (c.Seams.Which("gh") is not null)
@@ -153,11 +146,11 @@ public static class InitCommand
             ".claude/launch.json (the aiflow panel in the Browser pane of Claude Desktop)");
     }
 
-    // the allow and deny rules of the template that the settings do not have yet
+    // the allow and deny rules of the built-in template that the settings do not have yet
     private static void MergePermissions(string path, string template)
     {
         var settings = PyJson.Read(path) as JsonObject ?? [];
-        var tpl = (PyJson.Read(template) as JsonObject)?["permissions"] as JsonObject
+        var tpl = (PyJson.Parse(AppFiles.Text(template)) as JsonObject)?["permissions"] as JsonObject
             ?? throw new AiflowError(L($"шаблон {template} повреждён", $"the template {template} is damaged"));
         if (settings["permissions"] is not JsonObject perms)
         {

@@ -1,4 +1,3 @@
-using System.Text;
 using Aiflow.Commands;
 using Aiflow.Core;
 
@@ -43,12 +42,8 @@ public sealed class ChatAndIntakeTests : CliCase
     [Fact]
     public void IntakeRulesWithoutTheFrontMatter()
     {
-        var install = Path.Combine(Tmp, "cache", "aiflow", "1.2.3");
-        Directory.CreateDirectory(Path.Combine(install, "skills", "intake"));
-        File.WriteAllText(Path.Combine(install, "skills", "intake", "SKILL.md"),
-            "---\r\nname: intake\r\ndescription: x\r\n---\r\nЗадачи:\r\n\r\n$ARGUMENTS\r\n---\r\nконец\r\n", new UTF8Encoding(false));
-        Assert.Equal("Задачи:\n\n(the user's last message in this chat)\n---\nконец\n",
-            IntakeRulesCommand.Text(install));
+        var skill = "---\r\nname: intake\r\ndescription: x\r\n---\r\nЗадачи:\r\n\r\n$ARGUMENTS\r\n---\r\nконец\r\n";
+        Assert.Equal("Задачи:\n\n(the user's last message in this chat)\n---\nконец\n", IntakeRulesCommand.Text(skill));
     }
 
     [Fact]
@@ -60,6 +55,7 @@ public sealed class ChatAndIntakeTests : CliCase
         RepoRoot = () => throw new AiflowError("not a git repository");
         var (code, stdout, stderr) = Run("intake-rules");
         Assert.Equal((0, string.Empty), (code, stderr));
+        Assert.Equal(IntakeRulesCommand.Text(skill), stdout); // the built-in text is the plugin's skill
         Assert.False(stdout.StartsWith("---", StringComparison.Ordinal));
         Assert.DoesNotContain("$ARGUMENTS", stdout, StringComparison.Ordinal);
         Assert.Contains("(the user's last message in this chat)", stdout, StringComparison.Ordinal);
