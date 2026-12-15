@@ -180,6 +180,15 @@ class RedBaseAsksTheUser(ProjectCase):
         self.assertEqual(app[1][1], "aiflow://acceptred?project=C%3A%2Fp%201&k=tok")
         self.assertEqual(aiflow.toast_actions(dict(panel, token=""), {"kind": "base_red"}), [])
 
+    def test_no_runner_notice_is_loud_and_has_no_buttons(self):
+        # «починить» и «продолжить» здесь не к чему: паузы integration_red у такой сборки нет
+        panel = {"url": "http://127.0.0.1:8765/", "project": "C:/p 1", "token": "tok"}
+        ev = {"kind": "ci_no_runner", "text": "задания analysis не получили раннер"}
+        self.assertEqual(aiflow.toast_actions(panel, ev), [])
+        self.assertEqual(aiflow.toast_actions(dict(panel, app_links=True), ev), [])
+        [item] = aiflow.toast_items({}, [ev], "p", panel)
+        self.assertEqual((item["actions"], item["loud"]), ([], True))
+
 
 def aiflow_core_mode(value) -> str:
     import aiflow_core

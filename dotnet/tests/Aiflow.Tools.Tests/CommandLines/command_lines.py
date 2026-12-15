@@ -115,6 +115,7 @@ def main(root: Path, missing: str) -> None:
         "gh push runs": lambda: gh.push_runs("master"),
         "gh runners": lambda: gh.runners(),
         "gh infra failure": lambda: gh.infra_failure(7),
+        "gh infra jobs": lambda: gh.infra_jobs(7),
         "gh rerun failed": lambda: gh.rerun_failed(7),
         "gh failed log": lambda: gh.failed_log(7),
         "gh repo": lambda: aiflow_tools.gh_repo(root),
