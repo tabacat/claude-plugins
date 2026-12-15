@@ -60,11 +60,23 @@ public sealed record DesktopPlaces
     /// <summary>Tells the open programs that the user environment changed (<c>WM_SETTINGCHANGE</c>).</summary>
     public Action BroadcastEnvironment { get; init; } = TerminalCommand.Broadcast;
 
+    /// <summary>The .NET binary that the entries of the <c>dotnet</c> engine run (this executable), or null.</summary>
+    public Func<string?> Exe { get; init; } = () => Environment.ProcessPath;
+
+    /// <summary>Windows: <c>conhost.exe</c> that starts the binary without a window (<see cref="DesktopCommands.Conhost"/>), or null.</summary>
+    public Func<string?> Conhost { get; init; } = DesktopCommands.Conhost;
+
     /// <summary>The platform is Windows.</summary>
     public bool Windows => Platform == "windows";
 
     /// <summary>The Python of the launchers, or the error that names it.</summary>
     public string NeedPython() => Python() ?? throw PythonLauncher.Missing();
+
+    /// <summary>
+    /// The binary the entries run: with the <c>dotnet</c> engine of the home outside macOS, when this executable is
+    /// known; null: the entries run the Python launchers.
+    /// </summary>
+    public string? Binary() => DesktopCommands.UsesBinary(Platform, Home()) ? Exe() : null;
 }
 
 /// <summary>
@@ -122,9 +134,21 @@ public static class Autostart
         }));
     }
 
-    /// <summary><c>desktop_entry</c>: the entry of <c>mcpServers</c> in <c>claude_desktop_config.json</c>.</summary>
+    /// <summary>
+    /// <c>desktop_entry</c>: the entry of <c>mcpServers</c> in <c>claude_desktop_config.json</c>: the binary with
+    /// <c>desktop … mcp</c>, or with the Python launchers the console Python and <c>mcp_launcher.py</c>.
+    /// </summary>
     public static JsonObject DesktopEntry(DesktopPlaces p)
     {
+        if (p.Binary() is { } exe)
+        {
+            return new JsonObject
+            {
+                ["command"] = exe,
+                ["args"] = new JsonArray([.. DesktopCommands.Args(Root(p), "mcp").Select(a => (JsonNode?)a)]),
+            };
+        }
+
         var python = PythonLauncher.Console(p.NeedPython());
         return new JsonObject { ["command"] = python, ["args"] = new JsonArray("-X", "utf8", WriteMcpLauncher(p)) };
     }
@@ -163,19 +187,30 @@ public static class Autostart
     /// <summary>
     /// <c>autostart</c>: starts (or no longer starts) the service at sign-in; → where. Windows: the <c>Run</c> value and
     /// the startup shortcut, both (other programs removed the <c>Run</c> value at sign-in); macOS: a launch agent;
-    /// elsewhere: an autostart desktop file. Each runs <c>launcher.py</c> with Python.
+    /// elsewhere: an autostart desktop file. Each runs the binary with <c>desktop … service</c> (on Windows through
+    /// <c>conhost --headless</c>: no window), or with the Python launchers <c>launcher.py</c> with Python.
     /// </summary>
     public static string Enable(DesktopPlaces p, bool enable)
     {
-        var python = enable ? p.NeedPython() : null;
-        var launcher = enable ? WriteLauncher(p) : Path.Combine(p.Home(), LauncherName);
+        var exe = enable ? p.Binary() : null;
+        var python = enable && exe is null ? p.NeedPython() : null;
+        var launcher = enable && exe is null ? WriteLauncher(p) : Path.Combine(p.Home(), LauncherName);
+        var root = exe is null ? null : Root(p);
         Remember(p, enable);
         if (p.Windows)
         {
-            SetRunValue(p, enable ? $"\"{PythonLauncher.Windowless(python!, windows: true)}\" \"{launcher}\"" : null);
-            if (enable)
+            SetRunValue(p, enable ? ExpectedRunValue(p, exe, python, launcher) : null);
+            if (enable && exe is not null)
             {
-                WriteStartupLnk(p, launcher, PythonLauncher.Windowless(python!, windows: true));
+                // the shortcut: the first program of the Run value as the target, the rest as its arguments
+                var conhost = p.Conhost();
+                var plain = DesktopCommands.ServiceLine(null, exe, root!);
+                var (target, arguments) = conhost is null ? (exe, plain[(exe.Length + 3)..]) : (conhost, "--headless " + plain);
+                WriteStartupLnk(p, arguments, target);
+            }
+            else if (enable)
+            {
+                WriteStartupLnk(p, $"\"{launcher}\"", PythonLauncher.Windowless(python!, windows: true));
             }
             else
             {
@@ -214,9 +249,7 @@ public static class Autostart
         if (enable)
         {
             Directory.CreateDirectory(Path.GetDirectoryName(desktop)!);
-            File.WriteAllText(desktop,
-                $"[Desktop Entry]\nType=Application\nName=aiflow\nExec={DesktopQuote(python!)} {DesktopQuote(launcher)}\n"
-                + "X-GNOME-Autostart-enabled=true\nNoDisplay=true\n", new UTF8Encoding(false));
+            File.WriteAllText(desktop, DesktopFileText(p, exe, python, launcher), new UTF8Encoding(false));
         }
         else
         {
@@ -224,6 +257,41 @@ public static class Autostart
         }
 
         return desktop;
+    }
+
+    /// <summary>
+    /// The parts of the autostart that are there but run another command than the one written now (Windows: the
+    /// <c>Run</c> value; Linux: the desktop file; the startup shortcut and the macOS launch agent are not read back):
+    /// a <c>launcher.py</c> entry after the switch to the binary, an old binary path after an update. Empty when the
+    /// expected command cannot be built (no Python for the Python launchers, no plugin root).
+    /// </summary>
+    public static List<string> Stale(DesktopPlaces p)
+    {
+        if (p.Platform == "macos")
+        {
+            return [];
+        }
+
+        string expected;
+        try
+        {
+            var exe = p.Binary();
+            var python = exe is null ? p.NeedPython() : null;
+            var launcher = Path.Combine(p.Home(), LauncherName);
+            expected = p.Windows ? ExpectedRunValue(p, exe, python, launcher) : DesktopFileText(p, exe, python, launcher);
+        }
+        catch (AiflowError)
+        {
+            return [];
+        }
+
+        if (p.Windows)
+        {
+            return RunValue(p) is { } value && value != expected ? [@"HKCU\" + p.RunKey] : [];
+        }
+
+        var desktop = DesktopFile(p);
+        return File.Exists(desktop) && File.ReadAllText(desktop, Encoding.UTF8) != expected ? [desktop] : [];
     }
 
     /// <summary><c>autostart_missing</c>: the parts of the autostart that are not there.</summary>
@@ -261,8 +329,9 @@ public static class Autostart
 
     /// <summary>
     /// <c>refresh_launchers</c>: at the start of the service, the launchers of the home that exist are rewritten when
-    /// their template changed (they are outside the plugin and do not update themselves). Only for an install in the
-    /// plugin cache; → the names of those rewritten.
+    /// their template changed (they are outside the plugin and do not update themselves), and so is the terminal command
+    /// of <c>aiflow app</c> when it runs another command than the one written now. Only for an install in the plugin
+    /// cache; → the names of those rewritten.
     /// </summary>
     public static List<string> RefreshLaunchers(DesktopPlaces p)
     {
@@ -285,6 +354,11 @@ public static class Autostart
             {
                 done.Add(name);
             }
+        }
+
+        if (TerminalCommand.Refresh(p) is { } wrapper)
+        {
+            done.Add(Path.GetFileName(wrapper));
         }
 
         return done;
@@ -311,13 +385,24 @@ public static class Autostart
             Remember(p, true);
         }
 
-        if (!on || Missing(p) is not { Count: > 0 } missing)
+        if (!on)
         {
             return string.Empty;
         }
 
-        Enable(p, true);
-        return "автозапуск восстановлен, не было: " + string.Join(", ", missing);
+        if (Missing(p) is { Count: > 0 } missing)
+        {
+            Enable(p, true);
+            return "автозапуск восстановлен, не было: " + string.Join(", ", missing);
+        }
+
+        if (Stale(p) is { Count: > 0 } stale)
+        {
+            Enable(p, true);
+            return "автозапуск обновлён: " + string.Join(", ", stale);
+        }
+
+        return string.Empty;
     }
 
     /// <summary>
@@ -328,17 +413,24 @@ public static class Autostart
     /// </summary>
     public static bool SpawnWmi(DesktopPlaces p)
     {
-        if (ConfiguredEngine(p) == "python" || (p.Which("powershell.exe") ?? p.Which("powershell")) is not { } ps
-            || p.Python() is not { } python)
+        if (DesktopCommands.Engine(p.Home()) == "python" || (p.Which("powershell.exe") ?? p.Which("powershell")) is not { } ps)
+        {
+            return false;
+        }
+
+        var exe = p.Binary();
+        var python = exe is null ? p.Python() : null;
+        if (exe is null && python is null)
         {
             return false;
         }
 
         try
         {
-            var launcher = WriteLauncher(p);
             var env = Environ();
-            env["AIFLOW_SPAWN_CMD"] = $"\"{PythonLauncher.Windowless(python, windows: true)}\" \"{launcher}\"";
+            env["AIFLOW_SPAWN_CMD"] = exe is not null
+                ? DesktopCommands.ServiceLine(p.Conhost(), exe, Root(p))
+                : $"\"{PythonLauncher.Windowless(python!, windows: true)}\" \"{WriteLauncher(p)}\"";
             env["AIFLOW_SPAWN_CWD"] = p.Home();
             const string script = "$r = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments "
                 + "@{CommandLine=$env:AIFLOW_SPAWN_CMD; CurrentDirectory=$env:AIFLOW_SPAWN_CWD}; exit [int]$r.ReturnValue";
@@ -389,15 +481,15 @@ public static class Autostart
     }
 
     // _write_startup_lnk: the shortcut through WScript.Shell; the values go through the environment, not the command text
-    private static void WriteStartupLnk(DesktopPlaces p, string launcher, string pythonw)
+    private static void WriteStartupLnk(DesktopPlaces p, string arguments, string target)
     {
         var ps = p.Which("powershell.exe") ?? p.Which("powershell") ?? throw new IOException("powershell.exe not found");
         var lnk = StartupLnk(p);
         Directory.CreateDirectory(Path.GetDirectoryName(lnk)!);
         var env = Environ();
         env["AIFLOW_LNK"] = lnk;
-        env["AIFLOW_LNK_TARGET"] = pythonw;
-        env["AIFLOW_LNK_ARGS"] = $"\"{launcher}\"";
+        env["AIFLOW_LNK_TARGET"] = target;
+        env["AIFLOW_LNK_ARGS"] = arguments;
         env["AIFLOW_LNK_DIR"] = p.Home();
         const string script = "$s = (New-Object -ComObject WScript.Shell).CreateShortcut($env:AIFLOW_LNK); "
             + "$s.TargetPath = $env:AIFLOW_LNK_TARGET; $s.Arguments = $env:AIFLOW_LNK_ARGS; "
@@ -408,6 +500,21 @@ public static class Autostart
             var text = (result.Stderr.Length > 0 ? result.Stderr : result.Stdout).Trim();
             throw new IOException(text.Length > 0 ? text[..Math.Min(300, text.Length)] : $"powershell exit {result.ExitCode}");
         }
+    }
+
+    // the Run value: the binary (through conhost when there is one) or the windowless Python with launcher.py
+    private static string ExpectedRunValue(DesktopPlaces p, string? exe, string? python, string launcher) => exe is not null
+        ? DesktopCommands.ServiceLine(p.Conhost(), exe, Root(p))
+        : $"\"{PythonLauncher.Windowless(python!, windows: true)}\" \"{launcher}\"";
+
+    // the autostart desktop file of Linux
+    private static string DesktopFileText(DesktopPlaces p, string? exe, string? python, string launcher)
+    {
+        var exec = exe is not null
+            ? $"{DesktopQuote(exe)} {DesktopCommands.Verb} --cache {DesktopQuote(DesktopCommands.Cache(Root(p)))} "
+                + $"--root {DesktopQuote(DesktopCommands.Root(Root(p)))} service"
+            : $"{DesktopQuote(python!)} {DesktopQuote(launcher)}";
+        return $"[Desktop Entry]\nType=Application\nName=aiflow\nExec={exec}\nX-GNOME-Autostart-enabled=true\nNoDisplay=true\n";
     }
 
     private static string Root(DesktopPlaces p) => p.PluginRoot is { } root
@@ -425,14 +532,6 @@ public static class Autostart
     private static string Plist(DesktopPlaces p) => Path.Combine(p.UserHome, "Library", "LaunchAgents", "dev.aiflow.service.plist");
 
     private static string DesktopFile(DesktopPlaces p) => Path.Combine(p.UserHome, ".config", "autostart", "aiflow.desktop");
-
-    // "engine" of config.json in the home (what the launcher reads when WMI starts it without an environment): only an
-    // explicit "python" is python, a missing or unknown value is dotnet
-    private static string ConfiguredEngine(DesktopPlaces p) =>
-        (PyJson.Read(Path.Combine(p.Home(), "config.json")) as JsonObject)?["engine"] is JsonValue v && v.TryGetValue<string>(out var s)
-            && s == "python"
-            ? "python"
-            : "dotnet";
 
     private static Dictionary<string, string> Environ()
     {

@@ -36,7 +36,7 @@ public static class ServiceCommands
         {
             ShowToasts = notifier.Show,
             ClearToasts = notifier.Clear,
-            StartTray = Tray.Starter(seams.PluginRoot),
+            StartTray = Tray.Starter(seams.Executable),
             SpawnWmi = () => Autostart.SpawnWmi(places),
             RegisterProtocol = enable => AppProtocol.Register(places, enable),
             RefreshLaunchers = () => Autostart.RefreshLaunchers(places),

@@ -164,13 +164,14 @@ public static class PanelLinks
 
 /// <summary>
 /// The links of the running service on this machine. <paramref name="expectedCommand"/> is the command the service
-/// registers for <c>aiflow://</c>; null: <see cref="PanelLinks.ProtocolCommand"/> of this machine, looked up only when
-/// the registry has a command at all (the Python lookup runs a program).
+/// registers for <c>aiflow://</c>; null: <see cref="DesktopCommands.ExpectedProtocolCommand"/> of this machine (the
+/// binary's with the <c>dotnet</c> engine, else the Python launcher's), looked up only when the registry has a command
+/// at all (the Python lookup runs a program).
 /// </summary>
 public sealed class PanelLinksProvider(string? expectedCommand = null) : IPanelLinks
 {
     public string PanelUrl() => PanelLinks.PanelUrl(PanelLinks.ServiceInfo());
 
     public bool ProtocolRegistered() =>
-        PanelLinks.RegisteredCommand() is { } registered && registered == (expectedCommand ?? PanelLinks.ProtocolCommand());
+        PanelLinks.RegisteredCommand() is { } registered && registered == (expectedCommand ?? DesktopCommands.ExpectedProtocolCommand());
 }

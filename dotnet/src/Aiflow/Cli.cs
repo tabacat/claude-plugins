@@ -101,6 +101,34 @@ public static class Cli
             return Hooks.HookCommand.Run([.. args.Skip(1)], stdin, stdout, stderr, seams);
         }
 
+        if (args.Count > 0 && args[0] == DesktopCommands.Verb)
+        {
+            // the entries of the desktop (autostart, aiflow://, the terminal command, the MCP entry): launcher.py of the
+            // dotnet engine; everything after the mode passes to the newest install untouched, so no parser
+            return Service.Desktop.DesktopVerb.Run([.. args.Skip(1)], stderr, seams.DesktopVerb);
+        }
+
+        if (args is ["mcp", "--config"])
+        {
+            // the entry for claude_desktop_config.json (Settings → Developer → Edit Config), as aiflow_mcp.py --config
+            System.Text.Json.Nodes.JsonObject entry;
+            try
+            {
+                entry = Service.Desktop.Autostart.DesktopEntry(seams.Desktop ?? new Service.Desktop.DesktopPlaces());
+            }
+            catch (AiflowError e)
+            {
+                stderr.Write($"aiflow: {e.Message}\n");
+                return 1;
+            }
+
+            stdout.Write(PyJson.Indented(new System.Text.Json.Nodes.JsonObject
+            {
+                ["mcpServers"] = new System.Text.Json.Nodes.JsonObject { ["aiflow"] = entry },
+            }, 2) + "\n");
+            return 0;
+        }
+
         if (args.Count > 0 && args[0] == "mcp")
         {
             // the MCP server of the Claude app (aiflow_mcp.py): JSON-RPC lines on stdin and stdout until stdin ends; it is

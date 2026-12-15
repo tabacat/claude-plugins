@@ -74,6 +74,9 @@ public sealed record CliSeams
     /// </summary>
     public DesktopPlaces? Desktop { get; init; }
 
+    /// <summary>What <c>aiflow desktop</c> takes from outside (the start of the child, Python, the home).</summary>
+    public DesktopVerbSeams DesktopVerb { get; init; } = new();
+
     /// <summary><c>autostart(enable)</c> → where; null: <see cref="Service.Desktop.Autostart.Enable"/> with <see cref="Desktop"/>.</summary>
     public Func<bool, string>? SetAutostart { get; init; }
 

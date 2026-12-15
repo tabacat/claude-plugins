@@ -7,8 +7,8 @@ namespace Aiflow.Service.Desktop;
 /// <summary>
 /// The <c>aiflow</c> command of an ordinary terminal (<c>CLI_MARK</c>, <c>cli_path</c>, <c>install_cli</c>,
 /// <c>cli_on_path</c>, <c>_user_path</c> of <c>aiflow_service.py</c>): the command of the plugin <c>bin</c> is on PATH
-/// only inside Claude Code sessions. The wrapper goes through <c>launcher.py</c>, as the autostart does: the newest
-/// plugin version without a new wrapper.
+/// only inside Claude Code sessions. The wrapper goes through <c>aiflow desktop … cli</c> (the <c>dotnet</c> engine) or
+/// <c>launcher.py</c>, as the autostart does: the newest plugin version without a new wrapper.
 /// </summary>
 public static class TerminalCommand
 {
@@ -48,20 +48,12 @@ public static class TerminalCommand
             return null;
         }
 
-        var python = PythonLauncherConsole(p);
-        var launcher = Autostart.WriteLauncher(p);
-        var text = p.Windows
-            ? $"@echo off\r\nrem {CliMark}: aiflow from the newest installed plugin version\r\n\"{python}\" \"{launcher}\" cli %*\r\nexit /b %ERRORLEVEL%\r\n"
-            : $"#!/bin/sh\n# {CliMark}: aiflow from the newest installed plugin version\nexec {ShQuote(python)} {ShQuote(launcher)} cli \"$@\"\n";
+        var text = Text(p, writeLauncher: true);
         var changed = !ours || File.ReadAllText(path, Encoding.UTF8) != text;
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         if (changed)
         {
-            File.WriteAllText(path, text, new UTF8Encoding(false));
-            if (!OperatingSystem.IsWindows())
-            {
-                File.SetUnixFileMode(path, (UnixFileMode)0b111_101_101); // 0755
-            }
+            Write(path, text);
         }
 
         if (p.Windows && UserPath(p, Path.GetDirectoryName(path)!, add: true))
@@ -70,6 +62,83 @@ public static class TerminalCommand
         }
 
         return changed ? path : null;
+    }
+
+    /// <summary>
+    /// At the start of the service: the wrapper of <c>aiflow app</c> that exists and runs another command than the one
+    /// written now (a <c>launcher.py</c> wrapper after the switch to the binary, an old binary path) is rewritten. A
+    /// missing wrapper is not created and a command of someone else stays; PATH is not touched. → the path, or null.
+    /// </summary>
+    public static string? Refresh(DesktopPlaces p)
+    {
+        var path = CliPath(p);
+        if (!File.Exists(path))
+        {
+            return null;
+        }
+
+        var old = File.ReadAllText(path, Encoding.UTF8);
+        if (!old.Contains(CliMark, StringComparison.Ordinal))
+        {
+            return null;
+        }
+
+        string text;
+        try
+        {
+            text = Text(p, writeLauncher: false);
+        }
+        catch (Aiflow.Core.AiflowError)
+        {
+            return null; // the Python launchers without Python: nothing to compare with
+        }
+
+        if (text == old)
+        {
+            return null;
+        }
+
+        if (p.Binary() is null)
+        {
+            Autostart.WriteLauncher(p);
+        }
+
+        Write(path, text);
+        return path;
+    }
+
+    /// <summary>
+    /// The text of the wrapper: the binary with <c>desktop … cli</c> (no <c>conhost</c>: the terminal is the console), or
+    /// the console Python with <c>launcher.py cli</c>.
+    /// </summary>
+    private static string Text(DesktopPlaces p, bool writeLauncher)
+    {
+        const string head = CliMark + ": aiflow from the newest installed plugin version";
+        if (p.Binary() is { } exe)
+        {
+            var root = p.PluginRoot is { } r
+                ? Aiflow.Core.DesktopCommands.Root(r)
+                : throw new Aiflow.Core.AiflowError(Aiflow.Core.Lang.L("не найдена папка плагина aiflow", "the aiflow plugin folder is not found"));
+            var cache = Aiflow.Core.DesktopCommands.Cache(root);
+            return p.Windows
+                ? $"@echo off\r\nrem {head}\r\n\"{exe}\" desktop --cache \"{cache}\" --root \"{root}\" cli %*\r\nexit /b %ERRORLEVEL%\r\n"
+                : $"#!/bin/sh\n# {head}\nexec {ShQuote(exe)} desktop --cache {ShQuote(cache)} --root {ShQuote(root)} cli \"$@\"\n";
+        }
+
+        var python = PythonLauncherConsole(p);
+        var launcher = writeLauncher ? Autostart.WriteLauncher(p) : Path.Combine(p.Home(), Autostart.LauncherName);
+        return p.Windows
+            ? $"@echo off\r\nrem {head}\r\n\"{python}\" \"{launcher}\" cli %*\r\nexit /b %ERRORLEVEL%\r\n"
+            : $"#!/bin/sh\n# {head}\nexec {ShQuote(python)} {ShQuote(launcher)} cli \"$@\"\n";
+    }
+
+    private static void Write(string path, string text)
+    {
+        File.WriteAllText(path, text, new UTF8Encoding(false));
+        if (!OperatingSystem.IsWindows())
+        {
+            File.SetUnixFileMode(path, (UnixFileMode)0b111_101_101); // 0755
+        }
     }
 
     /// <summary><c>cli_on_path</c>: the folder of the wrapper is on the PATH of this process.</summary>
