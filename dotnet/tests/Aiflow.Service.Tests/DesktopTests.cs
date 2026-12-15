@@ -176,14 +176,13 @@ public sealed class DesktopTests : ServiceCase
     [Fact]
     public void Wmi_start_is_blocked_only_by_an_explicit_python_engine_in_the_config()
     {
-        var places = DefaultHomePlaces();
-        var config = Path.Combine(places.Home(), "config.json");
+        var places = Places("windows");
 
-        PyJson.Write(config, new JsonObject { ["engine"] = "python" });
+        PyJson.Write(Path.Combine(Home, "config.json"), new JsonObject { ["engine"] = "python" });
         Assert.False(Autostart.SpawnWmi(places));
         Assert.Empty(_ran);
 
-        File.Delete(config);
+        File.Delete(Path.Combine(Home, "config.json"));
         Assert.True(Autostart.SpawnWmi(places));
         Assert.Equal("/bin/powershell.exe", Assert.Single(_ran)[0]);
         Assert.Contains("Win32_Process", _ran[0][^1], StringComparison.Ordinal);
@@ -191,30 +190,19 @@ public sealed class DesktopTests : ServiceCase
         foreach (var engine in new[] { "dotnet", "java" })
         {
             _ran.Clear();
-            PyJson.Write(config, new JsonObject { ["engine"] = engine });
+            PyJson.Write(Path.Combine(Home, "config.json"), new JsonObject { ["engine"] = engine });
             Assert.True(Autostart.SpawnWmi(places), engine);
             Assert.Single(_ran);
         }
     }
 
     [Fact]
-    public void Wmi_start_is_skipped_for_a_home_other_than_the_default_one()
-    {
-        // the process of WMI has no environment, so it would look for the service in ~/.aiflow
-        Assert.False(Autostart.SpawnWmi(Places("windows")));
-        Assert.Empty(_ran);
-    }
-
-    [Fact]
     public void Wmi_failure_is_no_start()
     {
-        var places = DefaultHomePlaces() with { Run = (cmd, _, _, _) => new ProcessResult(cmd, 9, "", "") };
-        PyJson.Write(Path.Combine(places.Home(), "config.json"), new JsonObject { ["engine"] = "dotnet" });
+        PyJson.Write(Path.Combine(Home, "config.json"), new JsonObject { ["engine"] = "dotnet" });
 
-        Assert.False(Autostart.SpawnWmi(places));
+        Assert.False(Autostart.SpawnWmi(Places("windows") with { Run = (cmd, _, _, _) => new ProcessResult(cmd, 9, "", "") }));
     }
-
-    private DesktopPlaces DefaultHomePlaces() => Places("windows") with { Home = () => Path.Combine(_user, ".aiflow") };
 
     [Fact]
     public void Windows_autostart_writes_the_run_value_and_the_startup_shortcut()

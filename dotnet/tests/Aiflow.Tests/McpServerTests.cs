@@ -255,6 +255,73 @@ public sealed class McpServerTests : CliCase
     }
 
     [Fact]
+    public void ToolTitlesAndTheTaskBoardFollowTheLanguage()
+    {
+        Add("a");
+        var state = ViewState.BuildState(Store, clock: _clock, links: NoPanel.Instance);
+        state["key"] = "k1";
+        state["name"] = "demo";
+        _projects = [state];
+        SetLang("en");
+        var titles = ((JsonArray)Result(Server, "tools/list")["tools"]!).ToDictionary(t => t!["name"]!.GetValue<string>(), t => t!["title"]!.GetValue<string>());
+        Assert.Equal(new Dictionary<string, string> { ["aiflow_tasks"] = "aiflow tasks", ["aiflow_usage"] = "aiflow token usage" }, titles);
+        var board = (JsonObject)Server.CallTool("aiflow_tasks", [])["structuredContent"]!;
+        Assert.Equal(("en", "a"), (board["lang"]!.GetValue<string>(), board["projects"]![0]!["tasks"]![0]!["id"]!.GetValue<string>()));
+    }
+
+    [Fact]
+    public void UsageSeriesAndTheCoordinatorAreNamedInEnglish()
+    {
+        var project = Proj("demo", [Spent("a", 3.0, 30, Before(1), Usage("claude-opus-5-5", 1, 2, 0, 0, 2.5), Usage("opencode-go/deepseek", 0, 0, 0, 0, 0.5))]);
+        project["coordinator"] = new JsonObject
+        {
+            ["chats"] = new JsonArray(new JsonObject { ["at"] = Before(5), ["usage"] = Usage("x-model", 0, 5, 0, 0, 1.0) }),
+        };
+        _projects = [project];
+        SetLang("en");
+        var use = (JsonObject)Server.CallTool("aiflow_usage", new JsonObject { ["days"] = 7 })["structuredContent"]!;
+        Assert.Equal("en", use["lang"]!.GetValue<string>());
+        Assert.Equal(["Opus", "Reviewer", "Other"], use["models"]!.AsArray().Select(m => m!.GetValue<string>()));
+        var day = (JsonObject)use["by_day"]![0]!;
+        Assert.Equal(["Opus", "Reviewer", "Other"], day.Select(p => p.Key).Where(k => k != "day"));
+        Assert.Equal("“Give a task” chat", use["top"]!.AsArray().Single(t => t!["id"]!.GetValue<string>() == "coordinator")!["title"]!.GetValue<string>());
+    }
+
+    [Fact]
+    public void WidgetPageTranslatesWithTheFunctionT()
+    {
+        var page = File.ReadAllText(Path.Combine(RepoPaths.Root, "plugins", "aiflow", "scripts", "mcp_app.html"), Encoding.UTF8);
+        Assert.Contains("function T(ru, en)", page, StringComparison.Ordinal);
+        Assert.Contains("setLang(data.lang)", page, StringComparison.Ordinal);
+        foreach (var en in new[] { "\"Refresh\"", "\"Most expensive tasks\"", "\"By model\"", "\"Cache read\"", "\"M\")", "\" min ago\"", "\"waiting for you\"", "\"Reviewer\": \"--s5\"" })
+        {
+            Assert.Contains(en, page, StringComparison.Ordinal);
+        }
+
+        // every Russian line of the script goes through T(), except the series names
+        var script = page.Split("<script>", 2)[1];
+        foreach (var line in script.Split('\n'))
+        {
+            var code = line.Contains("//", StringComparison.Ordinal) && !line.Contains("://", StringComparison.Ordinal) ? line.Split("//", 2)[0] : line;
+            if (System.Text.RegularExpressions.Regex.IsMatch(code, "[А-Яа-яЁё]") && !code.Contains("SERIES", StringComparison.Ordinal))
+            {
+                Assert.True(code.Contains("T(", StringComparison.Ordinal), line);
+            }
+        }
+    }
+
+    [Theory]
+    [InlineData("mcp_app.html", 0)]
+    [InlineData("ui.html", 1)]
+    public void NoLocalNameHidesTheTranslatorOfAPage(string name, int expected)
+    {
+        // once the padding of the chart was called T: the call T(…) inside failed and the usage chart was not drawn at all
+        var script = File.ReadAllText(Path.Combine(RepoPaths.Root, "plugins", "aiflow", "scripts", name), Encoding.UTF8);
+        var hidden = System.Text.RegularExpressions.Regex.Matches(script, @"[^\w.]T\s*=(?!=)[^>]|[(,]\s*T\s*[,)](?!\s*=>)");
+        Assert.Equal(expected, hidden.Count);
+    }
+
+    [Fact]
     public void StdioLoopAnswersLineByLine()
     {
         var input = Bytes("{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"ping\"}\nnot json\n\n[1, 2]\n  \r\n", [0xff, 0xfe, 0x0a],

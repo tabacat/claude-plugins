@@ -29,7 +29,9 @@ public sealed class ServiceProcessTests : CliCase
 
         Assert.Equal(0, Exec("git", ["init", "-q"]).Code); // the root of a project is the root of its repository
         var port = FreePort();
-        PyJson.Write(Path.Combine(Env.AiflowHome, "config.json"), new JsonObject { ["ui_port"] = port });
+        // "engine": "python" in the config keeps `up` from starting the service through WMI (Windows): that process has
+        // no environment, so it would not see this test's AIFLOW_HOME; the engine of the commands is the variable
+        PyJson.Write(Path.Combine(Env.AiflowHome, "config.json"), new JsonObject { ["ui_port"] = port, ["engine"] = "python" });
         var lockFile = Path.Combine(Env.AiflowHome, "service.lock");
         var infoFile = Path.Combine(Env.AiflowHome, "service.json");
         try

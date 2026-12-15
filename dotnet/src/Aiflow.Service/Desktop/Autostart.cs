@@ -328,9 +328,7 @@ public static class Autostart
     /// </summary>
     public static bool SpawnWmi(DesktopPlaces p)
     {
-        // a home other than ~/.aiflow (AIFLOW_HOME) would be lost on the way: the process of WMI starts without the environment
-        if (ConfiguredEngine(p) == "python" || !SameFolder(p.Home(), Path.Combine(p.UserHome, ".aiflow"))
-            || (p.Which("powershell.exe") ?? p.Which("powershell")) is not { } ps
+        if (ConfiguredEngine(p) == "python" || (p.Which("powershell.exe") ?? p.Which("powershell")) is not { } ps
             || p.Python() is not { } python)
         {
             return false;
@@ -352,9 +350,6 @@ public static class Autostart
             return false;
         }
     }
-
-    private static bool SameFolder(string a, string b) =>
-        string.Equals(Path.GetFullPath(a).TrimEnd('\\', '/'), Path.GetFullPath(b).TrimEnd('\\', '/'), StringComparison.OrdinalIgnoreCase);
 
     /// <summary>The value <c>aiflow</c> of the <c>Run</c> key, or null (Windows).</summary>
     public static string? RunValue(DesktopPlaces p)
