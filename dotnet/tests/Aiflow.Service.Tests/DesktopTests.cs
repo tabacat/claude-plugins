@@ -520,7 +520,7 @@ public sealed class DesktopTests : ServiceCase
     [Fact]
     public void Dotnet_wmi_start_runs_the_binary_through_conhost()
     {
-        Assert.True(Autostart.SpawnWmi(Binary("windows")));
+        Assert.True(Autostart.SpawnWmi(Binary("windows") with { Python = () => null }));
 
         Assert.Equal(
             $"\"{Conhost}\" --headless \"{Exe}\" desktop --cache \"{Cache}\" --root \"{CacheRoot}\" service",
@@ -587,7 +587,7 @@ public sealed class DesktopTests : ServiceCase
         try
         {
             Assert.True(AppProtocol.Register(Places("windows"), true));
-            var places = Binary("windows");
+            var places = Binary("windows") with { Python = () => null };
 
             Assert.False(AppProtocol.Registered(places));
             Assert.True(AppProtocol.Register(places, true));
