@@ -1,1 +1,0 @@
-AiflowError: a task cannot wait for itself

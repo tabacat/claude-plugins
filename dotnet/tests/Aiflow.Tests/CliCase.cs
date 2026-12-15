@@ -115,7 +115,6 @@ public abstract class CliCase : IDisposable
             Platform = "linux",
             Home = () => Env.AiflowHome,
             UserHome = Path.Combine(Project.Tmp, "user"),
-            Python = () => null,
             PathVariable = () => string.Empty,
             Run = (cmd, _, _, _) => throw new InvalidOperationException("no program runs in the CLI tests: " + cmd[0]),
             Which = _ => null,

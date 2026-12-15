@@ -1,5 +1,0 @@
-== pass 1
-launch s1 planner: a (aiflow:planner, opus, medium)
-== pass 2
-event error: a: план не одобрен — у задачи a нет PR с планом
-task a: planning, pr None

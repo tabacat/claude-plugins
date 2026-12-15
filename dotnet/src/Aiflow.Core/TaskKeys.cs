@@ -1,9 +1,9 @@
 namespace Aiflow.Core;
 
 /// <summary>
-/// The keys of a queue task, <c>.aiflow/&lt;id&gt;/task.json</c> (<c>class Task</c> of <c>aiflow_task.py</c>). The code
-/// works with a task as a <c>JsonObject</c>; this is the list of its keys, what each means and who writes it. A test
-/// compares <see cref="All"/> with the Python description.
+/// The keys of a queue task, <c>.aiflow/&lt;id&gt;/task.json</c>. The code works with a task as a <c>JsonObject</c>;
+/// this is the list of its keys, what each means and who writes it. A test keeps <see cref="All"/> and the constants
+/// together.
 /// </summary>
 public static class TaskKeys
 {

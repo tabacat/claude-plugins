@@ -4,9 +4,8 @@ Server for aiflow nodes: ASP.NET Core (.NET 10) minimal API with SQLite storage.
 `claude-plugins` next to the plugin (`plugins/aiflow/`) and is built from the plugin files of the same commit; its
 history came over from the former `aiflow-server` repository. The hub is the library `src/Aiflow.Web` (the C#
 namespaces are still `Aiflow.Server`); the executable `aiflow` (`src/Aiflow`) starts it with
-`aiflow up --foreground --hub`. The Python engine of the plugin is being ported into the same solution
-(`docs/aiflow-dotnet-plan.md`); what is ported is listed in [`PORTED.md`](PORTED.md).
-Done so far: settings, database schema, `GET /healthz`, Docker image and CI (S1); user sign-in through OIDC,
+`aiflow up --foreground --hub`. The same solution is the whole aiflow program that the plugin wrappers run (the
+Python engine it replaced is removed). Hub milestones: settings, database schema, `GET /healthz`, Docker image and CI (S1); user sign-in through OIDC,
 group policy, antiforgery and the audit log (S2); node authentication (S3); node snapshots, commands and the
 user state/action API (S4); the server panel (S5); the end-to-end test with a real node (S6).
 
@@ -15,18 +14,18 @@ user state/action API (S4); the server panel (S5); the end-to-end test with a re
 Solution `Aiflow.slnx`. A lower project never references a higher one; `Aiflow.Web` references only `Aiflow.Core`
 and `Aiflow.View`. Each project has its test project `tests/<project>.Tests`. The class library `tests/Aiflow.Testing`
 holds what the test projects share: `FakeClaude`, `FakeGh`, `RecordingRunner`, `TempProject`, `FixedClock`,
-`RepoPaths`, `TestPython`, and the guard that makes a test fail when it would start a real `claude`, `gh`,
+`RepoPaths`, `FakeServer`, and the guard that makes a test fail when it would start a real `claude`, `gh`,
 `opencode` or `opencode-cli`.
 
-| Project | Contents | Python modules |
-| --- | --- | --- |
-| `src/Aiflow.Core` | `Lang` (interface language, `L(ru, en)`), `LDict`, `AiflowPaths` (aiflow home, plugin paths), `BuildInfo` (`BUILD`); `Time`, `PyJson` (JSON byte for byte as Python writes it), `ProcessInfo`, `ProcessRunner`, `Globs`, `AiflowError`; `TaskStates`, `Settings`, `Models`, `TaskKeys`, `TaskIntake`; `Store`, `FileLock`, `Reports`; `Events` (event routing and the seen file), `ServeFile` (`serve.json` of a task, `Alive`, `View`: the dev servers of a task, read-only), `Deps` (dependencies between tasks and projects), `Goals` (`Rounds`), `PanelLinks` with `IPanelLinks` (the panel links of the service: its URL, the link of a task, the registered protocol), `PyPath` (Python `Path.resolve` and `is_relative_to`), `Ci` (CI summaries), `Amendments`, `PlanApproval` with `IPlanGh`, `ProtectedPaths`, `HumanCodes`, `Comments` (markers, bot logins, the limit regex), `AfterMerge`, `VersionInfo` (plugin version and marketplace source); `BuildInfo.Version`, `ProcessRunner.Need`/`RepoRoot`, `Models.UnknownModelNote`, `Py.CloseMatches`; `RunProcess` (the injectable process run), `GhAccount` (the `gh` account of a project and its token), `GhRetry` (retries of `gh` after network failures), `Opencode` (which opencode, its major version, its own server), `Labels` (queue labels) | `aiflow_core.py`, `aiflow_task.py`, `aiflow_store.py`, `aiflow_events.py`, `aiflow_serve.py` (`alive`, `view`), `aiflow_service.py` (the panel links) |
-| `src/Aiflow.Tools` | `IClaude`/`Claude` (Claude Code background sessions), `ClaudeEnv`, `AttachProbe`, `PluginUpdate`; `IGh`/`GH` (`gh` calls, PR GraphQL batches, CI runs, labels), `PrGraphql`, `FailedTests` (the failed tests of a CI log); `Prices` (model prices and the cost of usage), `Usage` (token usage of tasks, the reviewer and the coordinator), `Transcripts` (Claude transcripts: usage, the conversation, background commands), `ApiErrors` (the usage limit and API errors at the end of a session), `OpencodeMessages` (the reviewer's conversation from opencode's database) | `aiflow_tools.py`, `aiflow_usage.py` |
-| `src/Aiflow.Queue` | `Prompts` (the texts of every session: planner, worker, review, CI fix, resume, amendments, goals, the search rule, dependencies between tasks and projects, `set_after`); `MergeWorkflows` (the workflows of a merge commit); `Review`: `ReviewContext` (the state of a review run and `phase.json`), `ReviewRunner` (`gh` and opencode of the reviewer), `ReviewerProcess` (the event stream of `opencode run`), `Reviewer` (the opencode reviewer: config, prompt, usage records, repair and resumed sessions), `ReviewTexts` (markers, human comments, amendments in the brief), `PlanReview` (`aiflow review-plan`), `CiChecks` (the checks of CI, the wait, `CiWatch`, infrastructure failures, logs), `MergeHelpers` (merge, `patch_id`, `diff_lines`, the final verdict, the streak of equal outcomes), `Threads` (the bot's reviews, the code threads and their verdicts), `ReviewPublish` (findings, the review body and its comments), `ReviewRound` (`aiflow review`: one round with CI, the reviewer, the verdict and the merge); `Dispatcher` (the queue pass, sessions, reports, the planner and implementation stages, the scheduler, needs_human and the retry, discussions and questions, goals, the review queue and the review stages, the merge, PR states and lines, the GitHub outage check, the finished tasks, the worktrees and after_merge, the base branch: whether it is on origin, its CI, the CI runners, the red-branch pause and its repair), `DispatchSpawners`, `MissingTool`, `Coordinator` (the coordinator chat); `Dispatch/ServeProcesses` (the dev servers of `aiflow serve`: check, stop, spawn, and the start part `ServeProcesses.Start.cs`: `Start`, `WaitReady`, `FreePort`, `CheckName`, `JoinCommand`) | `aiflow_prompts.py`, `aiflow_dispatcher.py`, `review.py`, `aiflow.py` (`open_orchestrator`) |
-| `src/Aiflow.View` | the statistics (`Stats`, `Daily`), the formatters (`Formats`), the panel state (`ViewState`) and the text of `aiflow status` (`Status`) | `aiflow_view.py` |
-| `src/Aiflow.Web` | one web server in two modes (see "Web server modes"): the hub (panel, `/api/*`, `/node/v1/*`, sign-in, audit, database; entry `HubHost.Run(args)`) and the local mode of the service; the action registry `ActionRegistry`; the GET routes of the local panel `Modes/LocalRoutes` (tray, daily, script log, version, transcript, the chat app preview and data) and the interface `IPanelTools` that the service implements | `aiflow_ui.py` (HTTP part), the action registry and `run` of `aiflow_actions.py` |
-| `src/Aiflow.Service` | `ServiceClient` (the client of the commands: aiflow home, the registered projects, the global config, the panel and notify tokens, `PanelAction`, `Poke`, `Forget`, `NewestInstall`, `CompareVersions`); `Agentation` (the agentation source: its webhook and its event stream) and `EventAdapters` (the event sources of the service); `Mcp/` (`McpServer`, `McpTools`, `McpProjects`: the MCP server of the Claude app, run by `aiflow mcp`); the local service (`dotnet-service`): `ServiceState` (lock, info, spawn, stop, ensure), `ServiceHost` (the loop, the panel host `PanelHost`, the event sink), `ToastTexts`/`ToastQueue`, `SessionCache`, `ServiceSeams`; the panel actions (`dotnet-service-panel`): `Actions/` (`PanelActions`, `PanelContext`, `ActionTexts`, `RemoteState`) and `Desktop/` (`SessionTabs`, `WindowFocus`, `Opener`, `OpencodeModels`, `Launcher`); `PanelTools` (`IPanelTools` of the local panel: transcripts, the MCP tools, the chat app page; `dotnet-service-routes`); the node of a hub (`dotnet-node`): `Node/` (`NodeFiles`, `NodeIdentity`, `NodeHttp`, `NodeCli`, `PanelNode`: the key, `aiflow node join|status|leave`, the node in the panel); later the node client threads | `aiflow_service.py`, `aiflow_actions.py` (handlers), `aiflow_serve.py`, `aiflow_pwa.py`, `aiflow_tray.py`, `aiflow_mcp.py`, `aiflow_agentation.py`, `aiflow_node.py` |
-| `src/Aiflow` | the executable `aiflow`: `Cli.Run` with `CliSeams`, the argparse-compatible parser `Args/` (every command of `aiflow.py`, its help in both languages and its usage errors); `--version`, `up --hub`, `review-plan --pr N`, `review --pr N`, `setup-worktree`, `after-merge`, `drop-worktree` (`WorktreeCommands`); `Commands/`: `report`, `status`, `stats`, `tick`, `after`, `approve`, `reply`, `model`, `amend`, `enqueue`, `init`, `doctor`, `gh-env`, `intake-rules` (and `status --intake-rules`), `chat`, `run`, `service`, `up`, `down`, `stop`, `ui`, `projects`, `forget` (`ServiceCommands`), `serve` (`ServeCommand`); `mcp` (`McpServer`); `Hooks/`: the hooks of Claude Code `aiflow hook search-guard` (the search guard and the write fence), `aiflow hook prompt`, `aiflow hook inbox`; other commands answer "not ported" (exit 1), see `PORTED.md` | `aiflow.py`, `search_guard.py`, `write_fence.py`, `prompt_hook.py`, `inbox_hook.py` |
+| Project | Contents |
+| --- | --- |
+| `src/Aiflow.Core` | `Lang` (interface language, `L(ru, en)`), `LDict`, `AiflowPaths` (aiflow home, plugin paths), `BuildInfo` (`BUILD`); `Time`, `PyJson` (JSON byte for byte as Python writes it), `ProcessInfo`, `ProcessRunner`, `Globs`, `AiflowError`; `TaskStates`, `Settings`, `Models`, `TaskKeys`, `TaskIntake`; `Store`, `FileLock`, `Reports`; `Events` (event routing and the seen file), `ServeFile` (`serve.json` of a task, `Alive`, `View`: the dev servers of a task, read-only), `Deps` (dependencies between tasks and projects), `Goals` (`Rounds`), `PanelLinks` with `IPanelLinks` (the panel links of the service: its URL, the link of a task, the registered protocol), `PyPath` (Python `Path.resolve` and `is_relative_to`), `Ci` (CI summaries), `Amendments`, `PlanApproval` with `IPlanGh`, `ProtectedPaths`, `HumanCodes`, `Comments` (markers, bot logins, the limit regex), `AfterMerge`, `VersionInfo` (plugin version and marketplace source); `BuildInfo.Version`, `ProcessRunner.Need`/`RepoRoot`, `Models.UnknownModelNote`, `Py.CloseMatches`; `RunProcess` (the injectable process run), `GhAccount` (the `gh` account of a project and its token), `GhRetry` (retries of `gh` after network failures), `Opencode` (which opencode, its major version, its own server), `Labels` (queue labels) |
+| `src/Aiflow.Tools` | `IClaude`/`Claude` (Claude Code background sessions), `ClaudeEnv`, `AttachProbe`, `PluginUpdate`; `IGh`/`GH` (`gh` calls, PR GraphQL batches, CI runs, labels), `PrGraphql`, `FailedTests` (the failed tests of a CI log); `Prices` (model prices and the cost of usage), `Usage` (token usage of tasks, the reviewer and the coordinator), `Transcripts` (Claude transcripts: usage, the conversation, background commands), `ApiErrors` (the usage limit and API errors at the end of a session), `OpencodeMessages` (the reviewer's conversation from opencode's database) |
+| `src/Aiflow.Queue` | `Prompts` (the texts of every session: planner, worker, review, CI fix, resume, amendments, goals, the search rule, dependencies between tasks and projects, `set_after`); `MergeWorkflows` (the workflows of a merge commit); `Review`: `ReviewContext` (the state of a review run and `phase.json`), `ReviewRunner` (`gh` and opencode of the reviewer), `ReviewerProcess` (the event stream of `opencode run`), `Reviewer` (the opencode reviewer: config, prompt, usage records, repair and resumed sessions), `ReviewTexts` (markers, human comments, amendments in the brief), `PlanReview` (`aiflow review-plan`), `CiChecks` (the checks of CI, the wait, `CiWatch`, infrastructure failures, logs), `MergeHelpers` (merge, `patch_id`, `diff_lines`, the final verdict, the streak of equal outcomes), `Threads` (the bot's reviews, the code threads and their verdicts), `ReviewPublish` (findings, the review body and its comments), `ReviewRound` (`aiflow review`: one round with CI, the reviewer, the verdict and the merge); `Dispatcher` (the queue pass, sessions, reports, the planner and implementation stages, the scheduler, needs_human and the retry, discussions and questions, goals, the review queue and the review stages, the merge, PR states and lines, the GitHub outage check, the finished tasks, the worktrees and after_merge, the base branch: whether it is on origin, its CI, the CI runners, the red-branch pause and its repair), `DispatchSpawners`, `MissingTool`, `Coordinator` (the coordinator chat); `Dispatch/ServeProcesses` (the dev servers of `aiflow serve`: check, stop, spawn, and the start part `ServeProcesses.Start.cs`: `Start`, `WaitReady`, `FreePort`, `CheckName`, `JoinCommand`) |
+| `src/Aiflow.View` | the statistics (`Stats`, `Daily`), the formatters (`Formats`), the panel state (`ViewState`) and the text of `aiflow status` (`Status`) |
+| `src/Aiflow.Web` | one web server in two modes (see "Web server modes"): the hub (panel, `/api/*`, `/node/v1/*`, sign-in, audit, database; entry `HubHost.Run(args)`) and the local mode of the service; the action registry `ActionRegistry`; the GET routes of the local panel `Modes/LocalRoutes` (tray, daily, script log, version, transcript, the chat app preview and data) and the interface `IPanelTools` that the service implements; the panel page `Panel/ui.html` |
+| `src/Aiflow.Service` | `ServiceClient` (the client of the commands: aiflow home, the registered projects, the global config, the panel and notify tokens, `PanelAction`, `Poke`, `Forget`, `NewestInstall`, `CompareVersions`); `Agentation` (the agentation source: its webhook and its event stream) and `EventAdapters` (the event sources of the service); `Mcp/` (`McpServer`, `McpTools`, `McpProjects`: the MCP server of the Claude app, run by `aiflow mcp`); the local service (`dotnet-service`): `ServiceState` (lock, info, spawn, stop, ensure), `ServiceHost` (the loop, the panel host `PanelHost`, the event sink), `ToastTexts`/`ToastQueue`, `SessionCache`, `ServiceSeams`; the panel actions (`dotnet-service-panel`): `Actions/` (`PanelActions`, `PanelContext`, `ActionTexts`, `RemoteState`) and `Desktop/` (`SessionTabs`, `WindowFocus`, `Opener`, `OpencodeModels`, `Launcher`); `PanelTools` (`IPanelTools` of the local panel: transcripts, the MCP tools, the chat app page; `dotnet-service-routes`); the node of a hub (`dotnet-node`): `Node/` (`NodeFiles`, `NodeIdentity`, `NodeHttp`, `NodeCli`, `PanelNode`: the key, `aiflow node join|status|leave`, the node in the panel) and `NodeClient` (the node threads of the service); `Desktop/` also has the desktop entries (`Autostart`, `AppProtocol`, `TerminalCommand`, `DesktopVerb`) |
+| `src/Aiflow` | the executable `aiflow`: `Cli.Run` with `CliSeams`, the argparse-style parser `Args/` (every command, its help in both languages and its usage errors); `--version`, `up --hub`, `review-plan --pr N`, `review --pr N`, `setup-worktree`, `after-merge`, `drop-worktree` (`WorktreeCommands`); `Commands/`: `report`, `status`, `stats`, `tick`, `after`, `approve`, `reply`, `model`, `amend`, `enqueue`, `init`, `doctor`, `gh-env`, `intake-rules` (and `status --intake-rules`), `chat`, `run`, `service`, `up`, `down`, `stop`, `ui`, `projects`, `forget` (`ServiceCommands`), `serve` (`ServeCommand`); `mcp` (`McpServer`); `Hooks/`: the hooks of Claude Code `aiflow hook search-guard` (the search guard and the write fence), `aiflow hook prompt`, `aiflow hook inbox`; a parsed command without a handler is an internal error (exit 1) |
 
 `aiflow --version` prints `aiflow <BUILD>`: the version from `.claude-plugin/plugin.json` of the plugin root, else the
 install folder name in the Claude Code plugin cache, else `dev`. The plugin root is `AIFLOW_PLUGIN_ROOT`, else the
@@ -46,9 +45,8 @@ GitHub prerelease `build-<first 12 hex of the commit>`, never marked latest; the
 gives the plugin install, which is all the wrappers know. `build-*` releases older than 30 days are deleted with
 their tags, except the newest one.
 
-The plugin wrappers in `plugins/aiflow/bin/` (`lib/engine.sh`, `lib/engine.cmd`) run this binary when the engine is
-`dotnet` (`AIFLOW_ENGINE` or `engine` in `~/.aiflow/config.json`, see the plugin README): from
-`~/.aiflow/bin/<sha>/`, downloaded and verified on first use, with `AIFLOW_PLUGIN_ROOT` set to the newest plugin
+The plugin wrappers in `plugins/aiflow/bin/` (`lib/engine.sh`, `lib/engine.cmd`) run this binary (see the plugin
+README, “The .NET binary”): from `~/.aiflow/bin/<sha>/`, downloaded and verified on first use, with `AIFLOW_PLUGIN_ROOT` set to the newest plugin
 install. In the repository working copy they take the local build instead, made from `dotnet/` with
 
 ```
@@ -60,13 +58,13 @@ dotnet publish src/Aiflow -c Release -r <rid> -o artifacts/aiflow
 
 Start time of `aiflow --version` (median of 20 runs after 2 warm-up runs):
 
-| Platform | .NET `aiflow --version` | Python `aiflow.py --version` |
-| --- | --- | --- |
-| Windows 11, x64 (local machine) | 28 ms | 90 ms (Python 3.12) |
-| Linux x64 (Docker on the same machine, `python:3.12-slim`) | 16 ms | 62 ms (Python 3.12) |
-| Windows x64 (CI `windows-latest`) | 85 ms | 164 ms (Python 3.12) |
-| Linux x64 (CI `ubuntu-latest`) | 37 ms | 125 ms (Python 3.12) |
-| Linux arm64 (CI `ubuntu-24.04-arm`) | 32 ms | 109 ms (Python 3.12) |
+| Platform | `aiflow --version` |
+| --- | --- |
+| Windows 11, x64 (local machine) | 28 ms |
+| Linux x64 (Docker on the same machine) | 16 ms |
+| Windows x64 (CI `windows-latest`) | 85 ms |
+| Linux x64 (CI `ubuntu-latest`) | 37 ms |
+| Linux arm64 (CI `ubuntu-24.04-arm`) | 32 ms |
 
 The CI numbers come from the job `publish` (its step summary has them for every run); shared runners vary from run
 to run.
@@ -104,7 +102,7 @@ only read the request and call it).
   process (`PanelHost`, `127.0.0.1:<ui_port>`); a busy port leaves the service without a panel, `panel_error` in
   `service.json` says why, and it tries again every 30 s.
 
-The registry of the panel actions (`ActionRegistry`, 36 names in the order of `aiflow_actions.py`) says for each
+The registry of the panel actions (`ActionRegistry`, 36 names) says for each
 whether the hub may send it to a node (`RemoteOk`) and what it needs locally (nothing, a known project, an initialized
 project).
 
@@ -113,10 +111,10 @@ project).
 The contract is [`plugins/aiflow/protocol/`](../plugins/aiflow/protocol). The test project links it by a relative
 path; tests validate every example and every server response against the schemas.
 
-The panel comes from the plugin too: [`plugins/aiflow/scripts/ui.html`](../plugins/aiflow/scripts/ui.html) and the PWA
-files `web/icon-192.png`, `web/icon-512.png`, `web/manifest.{ru,en}.webmanifest`, and the fonts folder `web/fonts/*`
-(woff2 files and their OFL texts) of [`plugins/aiflow/web/`](../plugins/aiflow/web). `Aiflow.Web.csproj` embeds them
-from there at build time, so a plugin change to the panel or the protocol runs the hub tests in the same PR.
+The panel page is [`src/Aiflow.Web/Panel/ui.html`](src/Aiflow.Web/Panel/ui.html); its PWA files
+`web/icon-192.png`, `web/icon-512.png`, `web/manifest.{ru,en}.webmanifest`, and the fonts folder `web/fonts/*`
+(woff2 files and their OFL texts) come from [`plugins/aiflow/web/`](../plugins/aiflow/web). `Aiflow.Web.csproj` embeds
+them at build time, so a plugin change to the panel files or the protocol runs the hub tests in the same PR.
 
 ## Panel
 
@@ -207,16 +205,23 @@ Windows, `docker build` and the end-to-end test on every PR and push to `master`
 ## End-to-end test
 
 `e2e/` runs the whole chain in docker compose: the server image behind nginx with TLS, and a real aiflow node
-(the plugin from `plugins/aiflow/` of the working tree, with Python, `git`, `openssl` and a stub project).
+with a stub project. The node is one of two (`E2E_NODE_ENGINE`): `dotnet` (default), the plugin from
+`plugins/aiflow/` of the working tree with the .NET build of `src/Aiflow`, in an image without Python; or
+`python-legacy`, an old node with the Python engine: `plugins/aiflow/` of the last commit that had it, which `run.py`
+takes with `git archive` (it needs the full git history). It checks that the current server still serves nodes of
+earlier plugin versions.
 The scenario: `aiflow node join` → approve through `/api/nodes/<id>/approve` → the snapshot in `/api/state` →
 `pause` through `/api/action` and the node's queue is paused → `enqueue` and the task is in the snapshot → stop the
 server, the node keeps making queue passes → start the server, the node reconnects → revoke the node, it reports
-`revoked` and makes no more requests (checked in the nginx access log for 30 s). CI job `e2e` runs it on every PR.
+`revoked` and makes no more requests (checked in the nginx access log for 30 s). CI job `e2e` runs it on every PR,
+once with each node.
 
-Prerequisites: Docker with compose v2, Python 3.10+ (standard library only). Run from the repository root:
+Prerequisites: Docker with compose v2, `git`, and Python 3.10+ for the driver script only (standard library only).
+Run from the repository root:
 
 ```
 python3 dotnet/e2e/run.py
+E2E_NODE_ENGINE=python-legacy python3 dotnet/e2e/run.py
 ```
 
 It builds the images (both from the repository root context), runs every step with a deadline (a failure names the

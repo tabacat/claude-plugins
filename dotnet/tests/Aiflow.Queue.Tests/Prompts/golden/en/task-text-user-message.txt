@@ -1,8 +1,0 @@
-Task text:
-Сделать форму входа.
-
-user_message (the user's own messages, as written):
-Хочу форму входа с паролем.
-
-ui (link to the design artifact for the interface): https://claude.ai/artifact/abc
-(end of the task)

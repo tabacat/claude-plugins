@@ -1,7 +1,0 @@
-== pass 1
-launch s1 planner: a (aiflow:planner, opus, medium)
-== pass 2
-event held: a: задача на паузе — жду дизайн
-== pass 3
-event unheld: a: задача продолжает
-task a: planning, pr None

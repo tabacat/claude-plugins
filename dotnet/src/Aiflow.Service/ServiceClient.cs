@@ -91,18 +91,19 @@ public sealed class ServiceClient
     }
 
     /// <summary>
-    /// <c>newest_install</c>: the newest installed version of the plugin and its <c>scripts/aiflow.py</c>. The versions
-    /// lie next to each other (<c>…/aiflow/&lt;version&gt;/scripts/aiflow.py</c>); this one is
-    /// <paramref name="pluginRoot"/> (default: the plugin root of this executable) with the rank
-    /// <paramref name="ownVersion"/> (default: <see cref="BuildInfo.Version"/>). Another install wins only with a larger
-    /// rank, compared as numbers between dots; a rank that is not numbers counts as 0.
+    /// <c>newest_install</c>: the newest installed version of the plugin and its folder. The versions lie next to each
+    /// other (<c>…/aiflow/&lt;version&gt;/</c>), and a folder counts when its <c>.claude-plugin/plugin.json</c> names
+    /// <c>aiflow</c>; this one is <paramref name="pluginRoot"/> (default: the plugin root of this executable) with the
+    /// rank <paramref name="ownVersion"/> (default: <see cref="BuildInfo.Version"/>). Another install wins only with a
+    /// larger rank (<see cref="BuildInfo.InstallRank"/>), compared as numbers between dots; a rank that is not numbers
+    /// counts as 0.
     /// </summary>
-    public static (string Rank, string Script) NewestInstall(string? pluginRoot = null, string? ownVersion = null)
+    public static (string Rank, string Root) NewestInstall(string? pluginRoot = null, string? ownVersion = null)
     {
         var root = pluginRoot ?? AiflowPaths.PluginRoot()
             ?? throw new AiflowError(Lang.L("не найдена папка плагина aiflow: задайте AIFLOW_PLUGIN_ROOT",
                 "the aiflow plugin folder is not found: set AIFLOW_PLUGIN_ROOT"));
-        var best = (Rank: ownVersion ?? BuildInfo.Version, Script: Path.Combine(root, "scripts", "aiflow.py"));
+        var best = (Rank: ownVersion ?? BuildInfo.Version, Root: root);
         var parent = Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(Path.GetFullPath(root)));
         if (parent is null || !Directory.Exists(parent))
         {
@@ -111,8 +112,7 @@ public sealed class ServiceClient
 
         foreach (var dir in Directory.GetDirectories(parent).Order(StringComparer.Ordinal))
         {
-            var script = Path.Combine(dir, "scripts", "aiflow.py");
-            if (!File.Exists(script))
+            if (!Desktop.DesktopVerb.IsAiflow(dir))
             {
                 continue;
             }
@@ -120,7 +120,7 @@ public sealed class ServiceClient
             var rank = BuildInfo.InstallRank(dir);
             if (CompareVersions(rank, best.Rank) > 0)
             {
-                best = (rank, script);
+                best = (rank, dir);
             }
         }
 

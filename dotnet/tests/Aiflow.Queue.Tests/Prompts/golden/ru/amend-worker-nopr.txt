@@ -1,6 +1,0 @@
-The user amended task amended-nopr:
-
-Amendment 1 (user, 2026-12-13 08:00):
-Добавь тест.
-
-This is a part of the task, equal to the plan. Include the amendment in the implementation. If finished work contradicts it, redo that work. When it is done, reply in the PR with a comment whose first line is <!-- ai-review-reply -->: what you did for the amendment, or why you did not. Then obey the section "Task without a plan" of your instructions: report done, or open a PR and report ready_for_review.

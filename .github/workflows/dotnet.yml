@@ -30,11 +30,6 @@ jobs:
         with:
           global-json-file: dotnet/global.json
 
-      # The engine compatibility tests (tests/Aiflow.Core.Tests/Compat) run the Python engine of this commit.
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-
       - name: Restore
         run: dotnet restore
 
@@ -44,21 +39,20 @@ jobs:
       - name: Build
         run: dotnet build --no-restore --configuration Release -warnaserror
 
-      # The build that plugins/aiflow/bin/aiflow runs with AIFLOW_ENGINE=dotnet in a working copy: the wrapper
-      # step test (tests/Aiflow.Tests/WrapperStepTests.cs) runs an agent command through it.
+      # The build that plugins/aiflow/bin/aiflow runs in a working copy: the wrapper step test
+      # (tests/Aiflow.Tests/WrapperStepTests.cs) runs an agent command through it.
       - name: Publish for the wrapper test
         run: dotnet publish src/Aiflow --configuration Release --runtime ${{ runner.os == 'Windows' && 'win-x64' || 'linux-x64' }} --output artifacts/aiflow
 
       - name: Test
         env:
-          AIFLOW_REQUIRE_PYTHON: 1
           AIFLOW_REQUIRE_DOTNET_BUILD: 1
         run: dotnet test --no-build --configuration Release --verbosity normal
 
   # The executable `aiflow` for Windows and Linux: self-contained single-file ReadyToRun (settings in
   # src/Aiflow/Aiflow.csproj), built on a native runner, run once,
   # packed into its release archive here (workflow artifacts drop the exec bit) and uploaded as a workflow artifact.
-  # The job `release` publishes the archives on a push to master. The step summary has the start time of .NET and Python.
+  # The job `release` publishes the archives on a push to master. The step summary has the start time.
   publish:
     strategy:
       fail-fast: false
@@ -91,10 +85,6 @@ jobs:
         with:
           global-json-file: dotnet/global.json
 
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-
       - name: Publish
         run: dotnet publish src/Aiflow --configuration Release --runtime ${{ matrix.rid }} --output publish/${{ matrix.rid }}
 
@@ -103,32 +93,31 @@ jobs:
         run: publish/${{ matrix.rid }}/${{ matrix.exe }} --version
 
       # Median of 20 runs after 2 warm-up runs, as in dotnet/README.md.
+      # Each run in ms from date +%s%N (GNU date: Git for Windows has it too), sorted; the median of 20 is the mean of
+      # the 10th and 11th.
       - name: Start time
-        shell: python
+        shell: bash
         env:
           AIFLOW_EXE: publish/${{ matrix.rid }}/${{ matrix.exe }}
           RID: ${{ matrix.rid }}
         run: |
-          import os, statistics, subprocess, sys, time
-
-          def median_ms(cmd):
-              for _ in range(2):
-                  subprocess.run(cmd, check=True, capture_output=True)
-              runs = []
-              for _ in range(20):
-                  start = time.perf_counter()
-                  subprocess.run(cmd, check=True, capture_output=True)
-                  runs.append((time.perf_counter() - start) * 1000)
-              return statistics.median(runs)
-
-          dotnet = median_ms([os.path.abspath(os.environ["AIFLOW_EXE"]), "--version"])
-          python = median_ms([sys.executable, os.path.abspath("../plugins/aiflow/scripts/aiflow.py"), "--version"])
-          line = f"| {os.environ['RID']} | {dotnet:.0f} ms | {python:.0f} ms (Python {sys.version.split()[0]}) |"
-          print(line)
-          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
-              summary.write("| Platform | .NET `aiflow --version` | Python `aiflow.py --version` |\n")
-              summary.write("| --- | --- | --- |\n")
-              summary.write(line + "\n")
+          set -euo pipefail
+          for _ in 1 2; do "$AIFLOW_EXE" --version >/dev/null; done
+          runs=()
+          for _ in $(seq 20); do
+            start=$(date +%s%N)
+            "$AIFLOW_EXE" --version >/dev/null
+            runs+=($(( ($(date +%s%N) - start) / 1000 )))
+          done
+          sorted=($(printf '%s\n' "${runs[@]}" | sort -n))
+          median=$(( (sorted[9] + sorted[10]) / 2000 ))
+          line="| $RID | $median ms |"
+          echo "$line"
+          {
+            echo '| Platform | `aiflow --version` |'
+            echo '| --- | --- |'
+            echo "$line"
+          } >> "$GITHUB_STEP_SUMMARY"
 
       # Only the binary, at the root of the archive; tar keeps its exec bit. The wrappers in plugins/aiflow/bin/
       # (lib/engine.sh, lib/engine.cmd) unpack exactly this layout.
@@ -183,7 +172,7 @@ jobs:
             gh release upload "$tag" release/* --clobber
           else
             gh release create "$tag" release/* --target "$GITHUB_SHA" --title "$tag" --prerelease --latest=false \
-              --notes "aiflow .NET binaries of $GITHUB_SHA for the plugin wrappers (engine \"dotnet\", see plugins/aiflow/README.md)."
+              --notes "aiflow .NET binaries of $GITHUB_SHA for the plugin wrappers (see plugins/aiflow/README.md)."
           fi
 
       - name: Prune old builds
@@ -209,8 +198,9 @@ jobs:
       - name: Docker build
         run: docker build -f dotnet/Dockerfile .
 
-  # End-to-end: the server behind nginx with TLS and a real aiflow node built from plugins/aiflow/ of this commit.
-  # One server image, two runs: a node on the .NET engine, then on the Python engine.
+  # End-to-end: the server behind nginx with TLS and a real aiflow node. One server image, two runs: a node of this
+  # commit (.NET, no Python in its image), then an old node with the Python engine from plugins/aiflow/ of the last
+  # commit that had it (the full history: run.py takes it with `git archive`).
   # On failure the driver prints `docker compose logs` of all services itself and always runs `down -v`.
   e2e:
     runs-on: ubuntu-latest
@@ -219,6 +209,8 @@ jobs:
       E2E_SERVER_IMAGE: aiflow-e2e-hub:${{ github.run_id }}-${{ github.run_attempt }}
     steps:
       - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
 
       - name: Build the server image
         run: docker build -f dotnet/Dockerfile -t "$E2E_SERVER_IMAGE" .
@@ -228,10 +220,10 @@ jobs:
           E2E_NODE_ENGINE: dotnet
         run: python3 dotnet/e2e/run.py
 
-      - name: End-to-end scenario, Python node
+      - name: End-to-end scenario, old Python node
         if: ${{ !cancelled() }}
         env:
-          E2E_NODE_ENGINE: python
+          E2E_NODE_ENGINE: python-legacy
         run: python3 dotnet/e2e/run.py
 
       - name: Remove the server image

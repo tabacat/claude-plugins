@@ -1,6 +1,0 @@
-repo repo x -> x
-repo other x -> repo/x
-repo other other/y -> y
-repo other near/z -> near/z
-other repo repo/x -> x
-other repo x -> other/x

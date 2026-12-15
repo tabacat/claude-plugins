@@ -1,4 +1,0 @@
-== pass 1
-event pause_kept: "Resume queue" does not lift this pause: no base branch — the pause lifts on its own when the base branch appears on origin: create it or fix base_branch in .aiflow/config.json
-== pass 2
-task a: new, pr None

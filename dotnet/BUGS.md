@@ -1,5 +1,8 @@
 # Bugs of the Python engine found during the port
 
+**This journal is closed.** The Python engine is removed from the repository; the entries below are history, and the
+rules below no longer apply. A bug of the .NET engine is fixed with its test like any other bug.
+
 Each entry is a bug that the Python engine had while the port was running. The .NET engine must not have it.
 An entry says what went wrong, how Python was fixed, where the fix is in C# and which test holds it in both engines.
 

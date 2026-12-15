@@ -1,4 +1,0 @@
-== pass 1
-event error: a: the task is already finished — the addition was not accepted; add a new task
-event batch_done: batch finished: merged 1
-task a: merged, pr None

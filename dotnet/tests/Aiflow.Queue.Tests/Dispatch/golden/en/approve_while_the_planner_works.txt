@@ -1,9 +1,0 @@
-== pass 1
-launch s1 planner: a (aiflow:planner, opus, medium)
-== pass 2
-event plan_ready: a: plan ready — PR #7
-== pass 3
-event approve_hold: a: plan approved, but the planner is still revising it — waiting for its turn to end
-== pass 4
-event plan_updated: a: the plan changed after approval — review it and approve again, PR #7
-task a: plan_review, pr 7

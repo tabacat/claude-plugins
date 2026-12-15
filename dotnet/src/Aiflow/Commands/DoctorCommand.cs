@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Text.Json.Nodes;
 using Aiflow.Core;
 using static Aiflow.Core.Lang;
@@ -12,9 +11,6 @@ namespace Aiflow.Commands;
 /// </summary>
 public static class DoctorCommand
 {
-    /// <summary>The Python programs the first check looks for, in order.</summary>
-    public static readonly IReadOnlyList<string> Pythons = ["python3", "python", "py"];
-
     public static int Run(CliContext c)
     {
         var root = c.RepositoryRoot;
@@ -57,31 +53,11 @@ public static class DoctorCommand
         return Check(L($"движок: dotnet — {path} (aiflow {BuildInfo.Current})", $"engine: dotnet — {path} (aiflow {BuildInfo.Current})"), true);
     }
 
-    /// <summary>
-    /// The Python check: .NET aiflow needs no Python, but the plugin hooks and the fallback do. The first of
-    /// <see cref="Pythons"/> on PATH, its <c>--version</c>; 3.10 or newer is OK.
-    /// </summary>
-    public static (bool Ok, string Line) PythonCheck(CliSeams seams)
-    {
-        var exe = Pythons.Select(seams.Which).FirstOrDefault(p => p is not null);
-        if (exe is null)
-        {
-            return Check("python", false, L("не найден в PATH", "not found in PATH"));
-        }
-
-        var p = Call(seams, [exe, "--version"], null, 30);
-        var text = (p.Stdout.Trim().Length > 0 ? p.Stdout : p.Stderr).Trim();
-        var version = p.ExitCode == 0 && text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries) is { Length: > 0 } words
-            ? words[^1]
-            : "?";
-        return Check($"python {version}", AtLeast(version, 3, 10), L("нужен 3.10+", "3.10+ is needed"));
-    }
-
     /// <summary><c>doctor_checks</c>: the checks in order; <paramref name="root"/> null is outside a repository.</summary>
     public static List<(bool Ok, string Line)> Checks(CliContext c, string? root, bool quick, bool withEngine = false)
     {
         var seams = c.Seams;
-        var res = new List<(bool Ok, string Line)> { PythonCheck(seams) };
+        var res = new List<(bool Ok, string Line)>();
         if (withEngine)
         {
             res.Add(EngineCheck(seams));
@@ -228,18 +204,4 @@ public static class DoctorCommand
     }
 
     internal static string Cut(string s, int length) => s.Length <= length ? s : s[..length];
-
-    // sys.version_info >= (major, minor)
-    private static bool AtLeast(string version, int major, int minor)
-    {
-        var parts = version.Split('.');
-        if (parts.Length < 2
-            || !int.TryParse(parts[0], NumberStyles.None, CultureInfo.InvariantCulture, out var a)
-            || !int.TryParse(new string([.. parts[1].TakeWhile(char.IsAsciiDigit)]), NumberStyles.None, CultureInfo.InvariantCulture, out var b))
-        {
-            return false;
-        }
-
-        return a > major || (a == major && b >= minor);
-    }
 }

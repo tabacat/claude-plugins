@@ -81,23 +81,24 @@ public sealed class FixedClock(DateTimeOffset now, TimeZoneInfo? zone = null) : 
     public override DateTimeOffset GetUtcNow() => Now;
 }
 
-/// <summary>Where the repository and its Python scripts are, found from the test output folder.</summary>
+/// <summary>Where the repository is, found from the test output folder.</summary>
 public static class RepoPaths
 {
     private static readonly Lazy<string> RootValue = new(() =>
     {
         for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)
         {
-            if (File.Exists(Path.Combine(dir.FullName, "plugins", "aiflow", "scripts", "aiflow_store.py")))
+            if (File.Exists(Path.Combine(dir.FullName, "dotnet", "Aiflow.slnx"))
+                && Directory.Exists(Path.Combine(dir.FullName, "plugins", "aiflow")))
             {
                 return dir.FullName;
             }
         }
 
-        throw new InvalidOperationException("the repository with plugins/aiflow/scripts is not above " + AppContext.BaseDirectory);
+        throw new InvalidOperationException("the repository with dotnet/Aiflow.slnx is not above " + AppContext.BaseDirectory);
     });
 
     public static string Root => RootValue.Value;
 
-    public static string Scripts => Path.Combine(Root, "plugins", "aiflow", "scripts");
+    public static string Plugin => Path.Combine(Root, "plugins", "aiflow");
 }

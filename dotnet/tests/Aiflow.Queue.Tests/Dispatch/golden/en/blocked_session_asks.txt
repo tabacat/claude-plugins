@@ -1,5 +1,0 @@
-== pass 1
-launch s1 planner: a (aiflow:planner, opus, medium)
-== pass 2
-event needs_input: a: the planner needs you in its session (ответ): Разрешите защищённый путь .claude/skills/x
-task a: planning, pr None

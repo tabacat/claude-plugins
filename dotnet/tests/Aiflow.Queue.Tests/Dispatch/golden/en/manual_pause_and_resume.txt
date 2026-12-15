@@ -1,6 +1,0 @@
-== pass 1
-event paused: queue paused manually
-== pass 2
-event unpaused: queue resumed
-launch s1 planner: a (aiflow:planner, opus, medium)
-task a: planning, pr None

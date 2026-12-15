@@ -26,12 +26,6 @@ public static class AiflowPaths
     public static string? PluginRoot() =>
         BuildInfo.FindPluginRoot(Environment.GetEnvironmentVariable(BuildInfo.PluginRootVariable), AppContext.BaseDirectory);
 
-    /// <summary><c>scripts/</c> of the plugin.</summary>
-    public static string? Scripts() => InPlugin("scripts");
-
-    /// <summary>The Python entry point <c>scripts/aiflow.py</c>.</summary>
-    public static string? Entry() => InPlugin("scripts", "aiflow.py");
-
     /// <summary><c>templates/</c> of the plugin.</summary>
     public static string? Templates() => InPlugin("templates");
 

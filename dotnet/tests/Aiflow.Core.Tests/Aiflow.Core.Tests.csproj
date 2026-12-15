@@ -9,9 +9,6 @@
     <PackageReference Include="Xunit.SkippableFact" />
   </ItemGroup>
   <ItemGroup>
-    <None Include="Compat/engine_driver.py" CopyToOutputDirectory="PreserveNewest" />
-  </ItemGroup>
-  <ItemGroup>
     <ProjectReference Include="..\..\src\Aiflow.Core\Aiflow.Core.csproj" />
     <ProjectReference Include="..\Aiflow.Testing\Aiflow.Testing.csproj" />
   </ItemGroup>

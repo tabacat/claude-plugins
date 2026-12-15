@@ -5,25 +5,22 @@ using Aiflow.Service.Desktop;
 namespace Aiflow.Service.Tests;
 
 /// <summary>
-/// The launchers, the autostart, the <c>aiflow://</c> registration and the terminal command, in temporary folders and
+/// The autostart, the <c>aiflow://</c> registration, the MCP entry and the terminal command, in temporary folders and
 /// under a test key of <c>HKCU</c>: the autostart of this machine is never touched.
 /// </summary>
 public sealed class DesktopTests : ServiceCase
 {
     private readonly string _user;
-    private readonly string _python;
     private readonly string _testKey = @"Software\aiflow-tests\" + Guid.NewGuid().ToString("N");
     private readonly List<IReadOnlyList<string>> _ran = [];
     private readonly List<IReadOnlyDictionary<string, string>> _envs = [];
+    private readonly Dictionary<string, string> _variables = [];
     private int _broadcasts;
 
     public DesktopTests()
     {
         _user = Path.Combine(Project.Tmp, "user");
         Directory.CreateDirectory(_user);
-        _python = Path.Combine(Project.Tmp, "py", "python.exe");
-        Directory.CreateDirectory(Path.GetDirectoryName(_python)!);
-        File.WriteAllText(_python, string.Empty);
     }
 
     private string CacheRoot => Path.Combine(Project.Tmp, "claude", "plugins", "cache", "mkt", "aiflow", "1.2.3");
@@ -34,25 +31,18 @@ public sealed class DesktopTests : ServiceCase
 
     private string Cache => Path.GetDirectoryName(CacheRoot)!;
 
-    /// <summary>The binary shape: the dotnet engine (no config) and this test binary as the running one.</summary>
-    private DesktopPlaces Binary(string platform = "linux", bool conhost = true) =>
-        Places(platform) with { Exe = () => Exe, Conhost = () => conhost ? Conhost : null };
-
-    /// <summary>
-    /// The Python shape: no running binary, so the launchers stay those of <c>launcher.py</c> whatever the engine.
-    /// </summary>
-    private DesktopPlaces Places(string platform = "linux") => new()
+    /// <summary>The places of an install in the plugin cache that runs <see cref="Exe"/>.</summary>
+    private DesktopPlaces Places(string platform = "linux", bool conhost = true) => new()
     {
         Platform = platform,
-        Exe = () => null,
-        Conhost = () => null,
+        Exe = () => Exe,
+        Conhost = () => conhost ? Conhost : null,
         Home = () => Home,
         UserHome = _user,
         Programs = () => Path.Combine(_user, "Programs"),
         RunKey = _testKey + @"\Run",
         ProtocolKey = _testKey + @"\Classes\aiflow",
         EnvironmentKey = _testKey + @"\Environment",
-        Python = () => _python,
         PluginRoot = CacheRoot,
         Which = name => name.StartsWith("powershell", StringComparison.Ordinal) ? "/bin/" + name : null,
         Run = (cmd, _, _, env) =>
@@ -66,36 +56,10 @@ public sealed class DesktopTests : ServiceCase
 
             return new ProcessResult(cmd, 0, string.Empty, string.Empty);
         },
-        LauncherEnv = () => new Dictionary<string, string> { ["Path"] = "/a" + Path.PathSeparator + "/a" + Path.PathSeparator + "/b" },
+        Variable = name => _variables.GetValueOrDefault(name),
         PathVariable = () => Path.Combine(_user, ".local", "bin"),
         BroadcastEnvironment = () => _broadcasts++,
     };
-
-    [Fact]
-    public void Launcher_is_the_template_with_the_install_folders_and_lf_line_ends()
-    {
-        var path = Autostart.WriteLauncher(Places());
-
-        var text = File.ReadAllText(path);
-        Assert.Equal(Path.Combine(Home, "launcher.py"), path);
-        Assert.DoesNotContain('\r', text);
-        Assert.Contains($"CACHE = Path({PythonLauncher.Repr(Path.GetDirectoryName(CacheRoot)!)})", text, StringComparison.Ordinal);
-        Assert.Contains($"FALLBACK = {PythonLauncher.Repr(Path.Combine(CacheRoot, "scripts", "aiflow.py"))}", text, StringComparison.Ordinal);
-        Assert.Contains($"clean_path({PythonLauncher.Repr("/a" + Path.PathSeparator + "/b")} + os.pathsep", text, StringComparison.Ordinal);
-        Assert.Contains("log.write(f\"{stamp} {label}: {script} ({name})\\n\"", text, StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public void Mcp_launcher_and_desktop_entry_use_the_console_python()
-    {
-        var entry = Autostart.DesktopEntry(Places());
-
-        Assert.Equal(_python, entry["command"]!.GetValue<string>());
-        Assert.Equal(["-X", "utf8", Path.Combine(Home, "mcp_launcher.py")], entry["args"]!.AsArray().Select(a => a!.GetValue<string>()));
-        var text = File.ReadAllText(Path.Combine(Home, "mcp_launcher.py"));
-        Assert.DoesNotContain('\r', text);
-        Assert.Contains(PythonLauncher.Repr(Path.Combine(CacheRoot, "scripts", "aiflow_mcp.py")), text, StringComparison.Ordinal);
-    }
 
     [Fact]
     public void Linux_autostart_is_a_desktop_file_and_the_choice_is_remembered()
@@ -106,8 +70,7 @@ public sealed class DesktopTests : ServiceCase
 
         Assert.Equal(Path.Combine(_user, ".config", "autostart", "aiflow.desktop"), where);
         Assert.Equal(
-            $"[Desktop Entry]\nType=Application\nName=aiflow\nExec=\"{_python.Replace("\\", "\\\\", StringComparison.Ordinal)}\" "
-            + $"\"{Path.Combine(Home, "launcher.py").Replace("\\", "\\\\", StringComparison.Ordinal)}\"\n"
+            $"[Desktop Entry]\nType=Application\nName=aiflow\nExec={Dq(Exe)} desktop --cache {Dq(Cache)} --root {Dq(CacheRoot)} service\n"
             + "X-GNOME-Autostart-enabled=true\nNoDisplay=true\n",
             File.ReadAllText(where));
         Assert.True(Autostart.Enabled(places));
@@ -122,22 +85,35 @@ public sealed class DesktopTests : ServiceCase
     }
 
     [Fact]
-    public void Macos_autostart_is_a_launch_agent_with_escaped_paths()
+    public void Macos_has_no_desktop_entries_and_says_why()
     {
-        var where = Autostart.Enable(Places("macos") with { Python = () => "/opt/a&b<c>/python3" }, true);
+        var places = Places("macos");
 
-        Assert.Equal(Path.Combine(_user, "Library", "LaunchAgents", "dev.aiflow.service.plist"), where);
-        var text = File.ReadAllText(where);
-        Assert.Contains("<string>/opt/a&amp;b&lt;c&gt;/python3</string>", text, StringComparison.Ordinal);
-        Assert.Contains("<key>RunAtLoad</key><true/>", text, StringComparison.Ordinal);
+        foreach (var write in new Action[]
+                 {
+                     () => Autostart.Enable(places, true),
+                     () => Autostart.Enable(places, false),
+                     () => Autostart.DesktopEntry(places),
+                     () => TerminalCommand.Install(places, true),
+                 })
+        {
+            var e = Assert.Throws<AiflowError>(write);
+            Assert.Contains("macOS", e.Message, StringComparison.Ordinal);
+        }
+
+        Assert.False(Autostart.Enabled(places));
+        Assert.Equal(string.Empty, Autostart.Heal(places));
+        Assert.Empty(Autostart.Stale(places));
+        Assert.False(File.Exists(Path.Combine(Home, "config.json")));
     }
 
     [Fact]
-    public void Autostart_without_python_says_what_is_missing()
+    public void Autostart_without_the_executable_says_what_is_missing()
     {
-        var e = Assert.Throws<AiflowError>(() => Autostart.Enable(Places() with { Python = () => null }, true));
+        var e = Assert.Throws<AiflowError>(() => Autostart.Enable(Places() with { Exe = () => null }, true));
 
-        Assert.Contains("Python 3.9", e.Message, StringComparison.Ordinal);
+        Assert.Contains("aiflow", e.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("macOS", e.Message, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -171,54 +147,57 @@ public sealed class DesktopTests : ServiceCase
     }
 
     [Fact]
-    public void Refresh_rewrites_only_existing_launchers_that_changed()
+    public void Heal_rewrites_an_autostart_of_an_earlier_install()
     {
-        var places = Places();
-        File.WriteAllText(Path.Combine(Home, "launcher.py"), "old");
+        var where = Autostart.Enable(Places(), true);
+        File.WriteAllText(where, "[Desktop Entry]\nExec=/old/aiflow desktop service\n");
 
-        Assert.Equal(["launcher.py"], Autostart.RefreshLaunchers(places));
-        Assert.False(File.Exists(Path.Combine(Home, "mcp_launcher.py")));
-        Assert.Empty(Autostart.RefreshLaunchers(places));
+        Assert.Equal("автозапуск обновлён: " + where, Autostart.Heal(Places()));
+        Assert.Contains($"{Dq(Exe)} desktop --cache", File.ReadAllText(where), StringComparison.Ordinal);
+        Assert.Equal(string.Empty, Autostart.Heal(Places()));
     }
 
     [Fact]
-    public void Refresh_outside_the_plugin_cache_does_nothing()
+    public void Heal_leaves_a_turned_off_autostart()
     {
-        File.WriteAllText(Path.Combine(Home, "launcher.py"), "old");
+        Autostart.Enable(Places(), true);
+        Autostart.Enable(Places(), false);
 
-        Assert.Empty(Autostart.RefreshLaunchers(Places() with { PluginRoot = Path.Combine(Project.Tmp, "repo", "plugins", "aiflow") }));
-        Assert.Equal("old", File.ReadAllText(Path.Combine(Home, "launcher.py")));
+        Assert.Equal(string.Empty, Autostart.Heal(Places()));
+        Assert.False(Autostart.Enabled(Places()));
     }
 
     [Fact]
-    public void Wmi_start_is_blocked_only_by_an_explicit_python_engine_in_the_config()
+    public void Wmi_start_is_skipped_only_with_an_own_aiflow_home()
     {
         var places = Places("windows");
 
-        PyJson.Write(Path.Combine(Home, "config.json"), new JsonObject { ["engine"] = "python" });
+        _variables["AIFLOW_HOME"] = Home;
         Assert.False(Autostart.SpawnWmi(places));
         Assert.Empty(_ran);
 
-        File.Delete(Path.Combine(Home, "config.json"));
+        _variables.Clear();
+        PyJson.Write(Path.Combine(Home, "config.json"), new JsonObject { ["engine"] = "python" });
         Assert.True(Autostart.SpawnWmi(places));
         Assert.Equal("/bin/powershell.exe", Assert.Single(_ran)[0]);
         Assert.Contains("Win32_Process", _ran[0][^1], StringComparison.Ordinal);
-
-        foreach (var engine in new[] { "dotnet", "java" })
-        {
-            _ran.Clear();
-            PyJson.Write(Path.Combine(Home, "config.json"), new JsonObject { ["engine"] = engine });
-            Assert.True(Autostart.SpawnWmi(places), engine);
-            Assert.Single(_ran);
-        }
     }
 
     [Fact]
-    public void Wmi_failure_is_no_start()
+    public void Wmi_start_runs_the_binary_through_conhost()
     {
-        PyJson.Write(Path.Combine(Home, "config.json"), new JsonObject { ["engine"] = "dotnet" });
+        Assert.True(Autostart.SpawnWmi(Places("windows")));
 
+        Assert.Equal(
+            $"\"{Conhost}\" --headless \"{Exe}\" desktop --cache \"{Cache}\" --root \"{CacheRoot}\" service",
+            Assert.Single(_envs)["AIFLOW_SPAWN_CMD"]);
+    }
+
+    [Fact]
+    public void Wmi_failure_or_no_binary_is_no_start()
+    {
         Assert.False(Autostart.SpawnWmi(Places("windows") with { Run = (cmd, _, _, _) => new ProcessResult(cmd, 9, "", "") }));
+        Assert.False(Autostart.SpawnWmi(Places("windows") with { Exe = () => null }));
     }
 
     [Fact]
@@ -235,8 +214,12 @@ public sealed class DesktopTests : ServiceCase
             var where = Autostart.Enable(places, true);
 
             var lnk = Path.Combine(_user, "Programs", "Startup", "aiflow service.lnk");
+            var plain = $"\"{Exe}\" desktop --cache \"{Cache}\" --root \"{CacheRoot}\" service";
             Assert.Equal($@"HKCU\{_testKey}\Run → aiflow; {lnk}", where);
-            Assert.Equal($"\"{_python}\" \"{Path.Combine(Home, "launcher.py")}\"", Autostart.RunValue(places));
+            Assert.Equal($"\"{Conhost}\" --headless {plain}", Autostart.RunValue(places));
+            var shortcut = Assert.Single(_envs, e => e.ContainsKey("AIFLOW_LNK"));
+            Assert.Equal(Conhost, shortcut["AIFLOW_LNK_TARGET"]);
+            Assert.Equal("--headless " + plain, shortcut["AIFLOW_LNK_ARGS"]);
             Assert.True(File.Exists(lnk));
             Assert.Empty(Autostart.Missing(places));
 
@@ -246,6 +229,30 @@ public sealed class DesktopTests : ServiceCase
             Autostart.Enable(places, false);
             Assert.Null(Autostart.RunValue(places));
             Assert.False(Autostart.Enabled(places));
+        }
+        finally
+        {
+            DropTestKey();
+        }
+    }
+
+    [Fact]
+    public void Windows_autostart_without_conhost_runs_the_binary_itself()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        try
+        {
+            var places = Places("windows", conhost: false);
+            Autostart.Enable(places, true);
+
+            Assert.Equal($"\"{Exe}\" desktop --cache \"{Cache}\" --root \"{CacheRoot}\" service", Autostart.RunValue(places));
+            var lnk = Assert.Single(_envs, e => e.ContainsKey("AIFLOW_LNK"));
+            Assert.Equal(Exe, lnk["AIFLOW_LNK_TARGET"]);
+            Assert.Equal($"desktop --cache \"{Cache}\" --root \"{CacheRoot}\" service", lnk["AIFLOW_LNK_ARGS"]);
         }
         finally
         {
@@ -266,11 +273,13 @@ public sealed class DesktopTests : ServiceCase
         {
             Assert.True(AppProtocol.Register(places, true));
             Assert.True(AppProtocol.Registered(places));
-            Assert.Equal(PanelLinks.ProtocolCommand(_python, Home), PanelLinks.RegisteredCommand(places.ProtocolKey));
+            Assert.Equal(
+                $"\"{Conhost}\" --headless \"{Exe}\" desktop --cache \"{Cache}\" --root \"{CacheRoot}\" url \"%1\"",
+                PanelLinks.RegisteredCommand(places.ProtocolKey));
             Assert.False(AppProtocol.Register(places, true));
 
-            // another home: its command differs, so it neither sees the registration as its own nor removes it
-            var other = places with { Home = () => Path.Combine(Project.Tmp, "other-home") };
+            // another install: its command differs, so it neither sees the registration as its own nor removes it
+            var other = places with { PluginRoot = Path.Combine(Cache, "2.0.0") };
             Assert.False(AppProtocol.Registered(other));
             Assert.False(AppProtocol.Register(other, false));
             Assert.NotNull(PanelLinks.RegisteredCommand(places.ProtocolKey));
@@ -292,6 +301,15 @@ public sealed class DesktopTests : ServiceCase
     }
 
     [Fact]
+    public void Desktop_entry_runs_the_binary_in_mcp_mode()
+    {
+        var entry = Autostart.DesktopEntry(Places());
+
+        Assert.Equal(Exe, entry["command"]!.GetValue<string>());
+        Assert.Equal(["desktop", "--cache", Cache, "--root", CacheRoot, "mcp"], entry["args"]!.AsArray().Select(a => a!.GetValue<string>()));
+    }
+
+    [Fact]
     public void Terminal_command_on_linux_is_a_marked_shell_wrapper()
     {
         var places = Places();
@@ -299,7 +317,7 @@ public sealed class DesktopTests : ServiceCase
 
         Assert.Equal(path, TerminalCommand.Install(places, true));
         Assert.Equal(
-            $"#!/bin/sh\n# aiflow app: aiflow from the newest installed plugin version\nexec '{_python}' '{Path.Combine(Home, "launcher.py")}' cli \"$@\"\n",
+            $"#!/bin/sh\n# aiflow app: aiflow from the newest installed plugin version\nexec '{Exe}' desktop --cache '{Cache}' --root '{CacheRoot}' cli \"$@\"\n",
             File.ReadAllText(path));
         Assert.Null(TerminalCommand.Install(places, true));
         Assert.True(TerminalCommand.CliOnPath(places));
@@ -338,7 +356,7 @@ public sealed class DesktopTests : ServiceCase
 
             Assert.Equal(path, TerminalCommand.Install(places, true));
             Assert.Equal(
-                $"@echo off\r\nrem aiflow app: aiflow from the newest installed plugin version\r\n\"{_python}\" \"{Path.Combine(Home, "launcher.py")}\" cli %*\r\nexit /b %ERRORLEVEL%\r\n",
+                $"@echo off\r\nrem aiflow app: aiflow from the newest installed plugin version\r\n\"{Exe}\" desktop --cache \"{Cache}\" --root \"{CacheRoot}\" cli %*\r\nexit /b %ERRORLEVEL%\r\n",
                 File.ReadAllText(path));
             using (var key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(places.EnvironmentKey)!)
             {
@@ -361,6 +379,44 @@ public sealed class DesktopTests : ServiceCase
         {
             DropTestKey();
         }
+    }
+
+    [Fact]
+    public void Refresh_rewrites_the_wrapper_of_an_earlier_install()
+    {
+        var path = TerminalCommand.Install(Places(), true)!;
+        File.WriteAllText(path, "#!/bin/sh\n# aiflow app: aiflow from the newest installed plugin version\nexec /old/aiflow cli \"$@\"\n");
+
+        Assert.Equal(["aiflow"], Autostart.RefreshLaunchers(Places()));
+        Assert.Contains($"exec '{Exe}' desktop --cache", File.ReadAllText(path), StringComparison.Ordinal);
+        Assert.Empty(Autostart.RefreshLaunchers(Places()));
+    }
+
+    [Fact]
+    public void Refresh_never_creates_the_wrapper_and_leaves_one_of_someone_else()
+    {
+        var places = Places();
+        var path = TerminalCommand.CliPath(places);
+
+        Assert.Empty(Autostart.RefreshLaunchers(places));
+        Assert.False(File.Exists(path));
+
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.WriteAllText(path, "#!/bin/sh\necho mine\n");
+        Assert.Empty(Autostart.RefreshLaunchers(places));
+        Assert.Equal("#!/bin/sh\necho mine\n", File.ReadAllText(path));
+    }
+
+    [Fact]
+    public void Refresh_of_the_wrapper_outside_the_plugin_cache_or_without_a_binary_does_nothing()
+    {
+        var path = TerminalCommand.Install(Places(), true)!;
+        const string old = "#!/bin/sh\n# aiflow app: aiflow from the newest installed plugin version\nexec /old/aiflow cli \"$@\"\n";
+        File.WriteAllText(path, old);
+
+        Assert.Empty(Autostart.RefreshLaunchers(Places() with { PluginRoot = Path.Combine(Project.Tmp, "repo", "plugins", "aiflow") }));
+        Assert.Empty(Autostart.RefreshLaunchers(Places() with { Exe = () => null }));
+        Assert.Equal(old, File.ReadAllText(path));
     }
 
     [Fact]
@@ -397,15 +453,15 @@ public sealed class DesktopTests : ServiceCase
             Platform = "linux",
             DropOldShortcut = () => { calls.Add("drop"); return true; },
             RegisterProtocol = _ => { calls.Add("register"); return true; },
-            RefreshLaunchers = () => ["launcher.py", "mcp_launcher.py"],
-            HealAutostart = () => throw new AiflowError("no python"),
+            RefreshLaunchers = () => ["aiflow"],
+            HealAutostart = () => throw new AiflowError("no .NET build for macOS"),
         };
 
         new ServiceHost(Seams).StartUpSteps();
 
         Assert.Empty(calls);
-        Assert.Contains("запускалки обновлены: launcher.py, mcp_launcher.py\n", LogText.ToString(), StringComparison.Ordinal);
-        Assert.Contains("автозапуск не восстановлен: no python\n", LogText.ToString(), StringComparison.Ordinal);
+        Assert.Contains("запускалки обновлены: aiflow\n", LogText.ToString(), StringComparison.Ordinal);
+        Assert.Contains("автозапуск не восстановлен: no .NET build for macOS\n", LogText.ToString(), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -453,230 +509,6 @@ public sealed class DesktopTests : ServiceCase
 
         Assert.Equal("браузер", how);
         Assert.Equal(["aiflow.lnk", "http://x/"], opened);
-    }
-
-    [Fact]
-    public void Dotnet_desktop_file_runs_the_binary_with_the_desktop_verb()
-    {
-        var where = Autostart.Enable(Binary(), true);
-
-        Assert.Equal(
-            $"[Desktop Entry]\nType=Application\nName=aiflow\nExec={Dq(Exe)} desktop --cache {Dq(Cache)} --root {Dq(CacheRoot)} service\n"
-            + "X-GNOME-Autostart-enabled=true\nNoDisplay=true\n",
-            File.ReadAllText(where));
-        Assert.False(File.Exists(Path.Combine(Home, "launcher.py")));
-    }
-
-    [Fact]
-    public void Dotnet_launchers_need_no_python()
-    {
-        var places = Binary() with { Python = () => null };
-
-        Assert.True(File.Exists(Autostart.Enable(places, true)));
-        Assert.NotNull(TerminalCommand.Install(places, true));
-        Assert.Equal(Exe, Autostart.DesktopEntry(places)["command"]!.GetValue<string>());
-    }
-
-    [Fact]
-    public void Python_engine_in_the_config_keeps_the_python_launchers()
-    {
-        PyJson.Write(Path.Combine(Home, "config.json"), new JsonObject { ["engine"] = "python" });
-
-        var entry = Autostart.DesktopEntry(Binary());
-
-        Assert.Equal(_python, entry["command"]!.GetValue<string>());
-        Assert.Contains("launcher.py", File.ReadAllText(Autostart.Enable(Binary(), true)), StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public void Macos_keeps_the_python_launch_agent_with_the_dotnet_engine()
-    {
-        var text = File.ReadAllText(Autostart.Enable(Binary("macos"), true));
-
-        Assert.Contains($"<string>{_python}</string>", text, StringComparison.Ordinal);
-        Assert.DoesNotContain("desktop", text, StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public void Dotnet_desktop_entry_runs_the_binary_in_mcp_mode()
-    {
-        var entry = Autostart.DesktopEntry(Binary());
-
-        Assert.Equal(Exe, entry["command"]!.GetValue<string>());
-        Assert.Equal(["desktop", "--cache", Cache, "--root", CacheRoot, "mcp"], entry["args"]!.AsArray().Select(a => a!.GetValue<string>()));
-        Assert.False(File.Exists(Path.Combine(Home, "mcp_launcher.py")));
-    }
-
-    [Fact]
-    public void Dotnet_terminal_command_on_linux_runs_the_binary_in_cli_mode()
-    {
-        var path = TerminalCommand.Install(Binary(), true)!;
-
-        Assert.Equal(
-            $"#!/bin/sh\n# aiflow app: aiflow from the newest installed plugin version\nexec '{Exe}' desktop --cache '{Cache}' --root '{CacheRoot}' cli \"$@\"\n",
-            File.ReadAllText(path));
-    }
-
-    [Fact]
-    public void Dotnet_wmi_start_runs_the_binary_through_conhost()
-    {
-        Assert.True(Autostart.SpawnWmi(Binary("windows") with { Python = () => null }));
-
-        Assert.Equal(
-            $"\"{Conhost}\" --headless \"{Exe}\" desktop --cache \"{Cache}\" --root \"{CacheRoot}\" service",
-            Assert.Single(_envs)["AIFLOW_SPAWN_CMD"]);
-    }
-
-    [Fact]
-    public void Dotnet_windows_autostart_runs_the_binary_through_conhost()
-    {
-        if (!OperatingSystem.IsWindows())
-        {
-            return;
-        }
-
-        try
-        {
-            Autostart.Enable(Binary("windows"), true);
-
-            var plain = $"\"{Exe}\" desktop --cache \"{Cache}\" --root \"{CacheRoot}\" service";
-            Assert.Equal($"\"{Conhost}\" --headless {plain}", Autostart.RunValue(Binary("windows")));
-            var lnk = Assert.Single(_envs, e => e.ContainsKey("AIFLOW_LNK"));
-            Assert.Equal(Conhost, lnk["AIFLOW_LNK_TARGET"]);
-            Assert.Equal("--headless " + plain, lnk["AIFLOW_LNK_ARGS"]);
-            Assert.False(File.Exists(Path.Combine(Home, "launcher.py")));
-        }
-        finally
-        {
-            DropTestKey();
-        }
-    }
-
-    [Fact]
-    public void Dotnet_windows_autostart_without_conhost_runs_the_binary_itself()
-    {
-        if (!OperatingSystem.IsWindows())
-        {
-            return;
-        }
-
-        try
-        {
-            var places = Binary("windows", conhost: false);
-            Autostart.Enable(places, true);
-
-            Assert.Equal($"\"{Exe}\" desktop --cache \"{Cache}\" --root \"{CacheRoot}\" service", Autostart.RunValue(places));
-            var lnk = Assert.Single(_envs, e => e.ContainsKey("AIFLOW_LNK"));
-            Assert.Equal(Exe, lnk["AIFLOW_LNK_TARGET"]);
-            Assert.Equal($"desktop --cache \"{Cache}\" --root \"{CacheRoot}\" service", lnk["AIFLOW_LNK_ARGS"]);
-        }
-        finally
-        {
-            DropTestKey();
-        }
-    }
-
-    [Fact]
-    public void Dotnet_protocol_replaces_the_python_command()
-    {
-        if (!OperatingSystem.IsWindows())
-        {
-            return;
-        }
-
-        try
-        {
-            Assert.True(AppProtocol.Register(Places("windows"), true));
-            var places = Binary("windows") with { Python = () => null };
-
-            Assert.False(AppProtocol.Registered(places));
-            Assert.True(AppProtocol.Register(places, true));
-            Assert.Equal(
-                $"\"{Conhost}\" --headless \"{Exe}\" desktop --cache \"{Cache}\" --root \"{CacheRoot}\" url \"%1\"",
-                PanelLinks.RegisteredCommand(places.ProtocolKey));
-            Assert.False(AppProtocol.Register(places, true));
-        }
-        finally
-        {
-            DropTestKey();
-        }
-    }
-
-    [Fact]
-    public void Dotnet_terminal_command_on_windows_runs_the_binary_without_conhost()
-    {
-        if (!OperatingSystem.IsWindows())
-        {
-            return;
-        }
-
-        try
-        {
-            var path = TerminalCommand.Install(Binary("windows"), true)!;
-
-            Assert.Equal(
-                $"@echo off\r\nrem aiflow app: aiflow from the newest installed plugin version\r\n\"{Exe}\" desktop --cache \"{Cache}\" --root \"{CacheRoot}\" cli %*\r\nexit /b %ERRORLEVEL%\r\n",
-                File.ReadAllText(path));
-        }
-        finally
-        {
-            DropTestKey();
-        }
-    }
-
-    [Fact]
-    public void Heal_rewrites_a_python_autostart_for_the_binary()
-    {
-        var where = Autostart.Enable(Places(), true);
-
-        Assert.Equal("автозапуск обновлён: " + where, Autostart.Heal(Binary()));
-        Assert.Contains("desktop --cache", File.ReadAllText(where), StringComparison.Ordinal);
-        Assert.Equal(string.Empty, Autostart.Heal(Binary()));
-    }
-
-    [Fact]
-    public void Heal_leaves_a_turned_off_autostart()
-    {
-        Autostart.Enable(Places(), true);
-        Autostart.Enable(Places(), false);
-
-        Assert.Equal(string.Empty, Autostart.Heal(Binary()));
-        Assert.False(Autostart.Enabled(Binary()));
-    }
-
-    [Fact]
-    public void Refresh_rewrites_an_existing_python_wrapper_for_the_binary()
-    {
-        var path = TerminalCommand.Install(Places(), true)!;
-
-        Assert.Equal(["aiflow"], Autostart.RefreshLaunchers(Binary()));
-        Assert.Contains("desktop --cache", File.ReadAllText(path), StringComparison.Ordinal);
-        Assert.Empty(Autostart.RefreshLaunchers(Binary()));
-    }
-
-    [Fact]
-    public void Refresh_never_creates_the_wrapper_and_leaves_one_of_someone_else()
-    {
-        var places = Binary();
-        var path = TerminalCommand.CliPath(places);
-
-        Assert.Empty(Autostart.RefreshLaunchers(places));
-        Assert.False(File.Exists(path));
-
-        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        File.WriteAllText(path, "#!/bin/sh\necho mine\n");
-        Assert.Empty(Autostart.RefreshLaunchers(places));
-        Assert.Equal("#!/bin/sh\necho mine\n", File.ReadAllText(path));
-    }
-
-    [Fact]
-    public void Refresh_of_the_wrapper_outside_the_plugin_cache_does_nothing()
-    {
-        var path = TerminalCommand.Install(Places(), true)!;
-        var before = File.ReadAllText(path);
-
-        Assert.Empty(Autostart.RefreshLaunchers(Binary() with { PluginRoot = Path.Combine(Project.Tmp, "repo", "plugins", "aiflow") }));
-        Assert.Equal(before, File.ReadAllText(path));
     }
 
     private static string Dq(string s) => "\"" + s.Replace("\\", "\\\\", StringComparison.Ordinal) + "\"";

@@ -1,7 +1,0 @@
-== pass 1
-launch s1 planner: a (aiflow:planner, opus, medium)
-== pass 2
-event error: a: gh pr view 7: нет ответа
-== pass 3
-event plan_ready: a: план готов к обсуждению — PR #7
-task a: plan_review, pr 7

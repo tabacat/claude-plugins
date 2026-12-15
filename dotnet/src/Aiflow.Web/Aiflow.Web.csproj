@@ -18,8 +18,8 @@
     <PackageReference Include="Microsoft.Extensions.Diagnostics.HealthChecks.EntityFrameworkCore" />
   </ItemGroup>
   <ItemGroup>
-    <!-- The panel of the plugin in the same commit (plugins/aiflow/). -->
-    <EmbeddedResource Include="..\..\..\plugins\aiflow\scripts\ui.html" LogicalName="panel/ui.html" />
+    <!-- The panel page, and the static files of the plugin in the same commit (plugins/aiflow/web/). -->
+    <EmbeddedResource Include="Panel\ui.html" LogicalName="panel/ui.html" />
     <EmbeddedResource Include="..\..\..\plugins\aiflow\web\*" WithCulture="false" LogicalName="panel/web/%(Filename)%(Extension)" />
     <EmbeddedResource Include="..\..\..\plugins\aiflow\web\fonts\*" WithCulture="false" LogicalName="panel/web/fonts/%(Filename)%(Extension)" />
   </ItemGroup>

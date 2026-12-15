@@ -1,8 +1,6 @@
-using System.Text.Json.Nodes;
-
 namespace Aiflow.Core.Tests;
 
-/// <summary>The command lines of the desktop entries of the <c>dotnet</c> engine and the choice of the engine.</summary>
+/// <summary>The command lines of the desktop entries and the platforms that have them.</summary>
 public sealed class DesktopCommandsTests : IDisposable
 {
     private readonly string _dir = Directory.CreateTempSubdirectory("aiflow-desk-").FullName;
@@ -26,19 +24,9 @@ public sealed class DesktopCommandsTests : IDisposable
     }
 
     [Theory]
-    [InlineData(null, "dotnet")]
-    [InlineData("python", "python")]
-    [InlineData("dotnet", "dotnet")]
-    [InlineData("java", "dotnet")]
-    public void Engine_of_the_entries_is_python_only_when_the_config_says_so(string? engine, string expected)
-    {
-        if (engine is not null)
-        {
-            PyJson.Write(Path.Combine(_dir, "config.json"), new JsonObject { ["engine"] = engine });
-        }
-
-        Assert.Equal(expected, DesktopCommands.Engine(_dir));
-        Assert.Equal(expected == "dotnet", DesktopCommands.UsesBinary("linux", _dir));
-        Assert.False(DesktopCommands.UsesBinary("macos", _dir));
-    }
+    [InlineData("windows", true)]
+    [InlineData("linux", true)]
+    [InlineData("macos", false)]
+    public void Entries_run_the_binary_everywhere_but_macos(string platform, bool expected) =>
+        Assert.Equal(expected, DesktopCommands.UsesBinary(platform));
 }

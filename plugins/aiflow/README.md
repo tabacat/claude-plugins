@@ -21,14 +21,14 @@ decision through desktop notifications and the panel.
 | `skills/discuss` | `/aiflow:discuss <PR>`: discuss a plan in a fresh session |
 | `skills/ui` | `/aiflow:ui`: open the panel in the browser |
 | `monitors/monitors.json` | `aiflow run --events` in the orchestrator session: bring the service up, relay answers to the chat |
-| `scripts/search_guard.py` | Hook: reminds the main session of a task how to search the code tree for a symbol; refuses a test runner run directly when the project has `test_command` |
+| `bin/aiflow-guard` | Hook: reminds the main session of a task how to search the code tree for a symbol; refuses a test runner run directly when the project has `test_command` |
 | `hooks/hooks.json` | Environment check at session start (only in prepared repositories); delivery of amendments to a running session |
 | `bin/aiflow` | The dispatcher and its subcommands; on the PATH of the sessions' Bash commands |
-| `scripts/aiflow.py` | CLI commands and the common entry point; the queue code is in the `scripts/aiflow_*.py` modules (see "Code") |
-| `scripts/review.py` | One review round: CI gate, protected paths, the reviewer model, inline review, automerge |
-| `scripts/ui.html` | The panel: tabs with what waits for you and the task board, usage, charts by day, events, settings |
+| `lib/engine.sh`, `lib/engine.cmd` | The wrappers behind `bin/`: find, download and run the .NET binary `aiflow` (see “The .NET binary”) |
+| `web/`, `protocol/` | The static files of the panel (icons, fonts, manifests) and the node protocol |
 
-The aiflow server (hub) that nodes connect to lives in [`dotnet/`](../../dotnet/README.md) of this repository and embeds this panel and `protocol/`.
+The program itself (the CLI, the queue, the review round, the service, the panel, the hub that nodes connect to) is
+the .NET solution in [`dotnet/`](../../dotnet/README.md) of this repository.
 
 ## Requirements
 
@@ -36,10 +36,10 @@ Claude Code with agent view (`claude agents` opens the full-screen list), `git`,
 (signed in), `opencode` with a connected model for reviews (DeepSeek by default). A separate GitHub
 bot account is needed only in the `review_identity: bot` mode (see below).
 
-Python 3.10+ is needed only for the `python` engine (see “Engine”) and on macOS. With the default `dotnet` engine on
-Windows and Linux everything runs without Python: the CLI, the hooks, the service, the panel, the node (it needs no
-`openssl` either) and the desktop launchers (autostart, the `aiflow://` address, the terminal command `aiflow`, the
-tray item “Остановить aiflow”, the MCP entry of the Claude app).
+No Python: the CLI, the hooks, the service, the panel, the node (it needs no `openssl` either) and the desktop
+entries (autostart, the `aiflow://` address, the terminal command `aiflow`, the tray item “Остановить aiflow”, the
+MCP entry of the Claude app) run the .NET binary `aiflow`. It is built for Windows x64 and Linux x64/arm64; macOS has
+no build.
 
 aiflow looks for opencode in this order: the `opencode` path in `~/.aiflow/config.json`, the CLI bundled
 with OpenCode Desktop (`%LOCALAPPDATA%\Programs\@opencode-aidesktop\resources\opencode-cli.exe` on
@@ -59,7 +59,7 @@ If you keep the marketplace in git, commit the executable bit:
 ## Preparing a repository (once)
 
 1. **Whose account.** By default (`review_identity: self`) reviews and merges come from your `gh`:
-   the review is posted as a comment (GitHub does not let you approve your own PR), and `review.py`
+   the review is posted as a comment (GitHub does not let you approve your own PR), and `aiflow review`
    merges after an approve verdict and green CI. If you need a hard boundary, where GitHub itself
    requires an approval, set `review_identity: bot` and create a bot: a fine-grained token for the
    repository (Contents, Pull requests, Issues: read/write) in `~/.config/ai-review/token` or in
@@ -254,8 +254,7 @@ aiflow node leave             # delete the key and the node settings
 The local panel does the same in Settings → “aiflow server” (address, Connect, fingerprint, Disconnect); once
 joined, the server address is shown under the aiflow title.
 
-`join` is non-interactive. It makes a P-256 key (the `dotnet` engine needs no `openssl`; the `python` engine
-uses `openssl`, on Windows the one that comes with Git), signs in and exits 0 when the node waits for approval (`202`) or is already approved (`409`);
+`join` is non-interactive. It makes a P-256 key (no `openssl` needed), signs in and exits 0 when the node waits for approval (`202`) or is already approved (`409`);
 otherwise it exits non-zero. Compare the fingerprint with the one the server shows, then approve the node
 there. A running service picks the join up without a restart. A node the server revoked makes a new key
 on the next `join`; `--new-key` makes one on purpose. `https` is required; plain `http` only for
@@ -277,15 +276,15 @@ What the server gets and may do:
   Terminal windows, allowed paths, the test command and the interface language stay local.
 - `"remote": false` in a project's `.aiflow/config.json` hides the project from the server.
 
-A headless node with the `dotnet` engine needs only `git`; with the `python` engine it needs Python 3.10+, `git`
-and `openssl`. No Claude Code, `gh` or browser either way. From an
-unpacked release:
+A headless node needs only `git`: no Claude Code, `gh` or browser. From a copy of this repository in `/opt/aiflow`
+with the binary in `dotnet/artifacts/aiflow/` (built there, or `aiflow-linux-x64.tar.gz` of a `build-*` release
+unpacked there; the wrapper of a working copy takes it from that folder):
 
 ```bash
 git init webshop && cd webshop
-python3 /opt/aiflow/plugins/aiflow/scripts/aiflow.py init
-python3 /opt/aiflow/plugins/aiflow/scripts/aiflow.py node join https://aiflow.example.com --name ci-node
-python3 /opt/aiflow/plugins/aiflow/scripts/aiflow.py up --foreground
+/opt/aiflow/plugins/aiflow/bin/aiflow init
+/opt/aiflow/plugins/aiflow/bin/aiflow node join https://aiflow.example.com --name ci-node
+/opt/aiflow/plugins/aiflow/bin/aiflow up --foreground
 ```
 
 Without `claude` and `gh` a pass still applies pause, resume, retry and amend; the missing tool is one
@@ -310,30 +309,26 @@ installation starts in English; an installation from before the setting existed 
 Texts already written (events, PR comments, task history) stay in the language they were written in.
 Prompts to the models are always in English.
 
-### Engine: Python or .NET
+### The .NET binary
 
-aiflow is ported to .NET (`dotnet/`, the module map is in `dotnet/PORTED.md`). The commands in
-`bin/` (`aiflow`, `aiflow.cmd` and the hooks `aiflow-guard`, `aiflow-prompt`, `aiflow-inbox`) run one of two
-engines: `dotnet` (the default, the single-file binary `aiflow`) or `python` (`scripts/*.py`). The choice is the
-environment variable `AIFLOW_ENGINE`, else `engine` in `~/.aiflow/config.json`, else `dotnet`; the variable wins.
-The way back to Python is `"engine": "python"` in `~/.aiflow/config.json` or `AIFLOW_ENGINE=python`. Any other
-value runs `dotnet` and prints `aiflow: unknown engine "<value>", using dotnet`.
+The commands in `bin/` (`aiflow`, `aiflow.cmd` and the hooks `aiflow-guard`, `aiflow-prompt`, `aiflow-inbox`) run
+the single-file binary `aiflow` built from `dotnet/`. The Python engine of earlier versions is removed: to go back to
+it, install the previous plugin version. The setting that chose it, `"engine": "python"` in `~/.aiflow/config.json`
+or `AIFLOW_ENGINE=python`, now makes every wrapper print that the Python engine was removed and exit 1; drop the
+setting. Any other value of it is ignored.
 
-To switch an existing installation: update the plugin, restart the service (`aiflow down`, then `aiflow up`) so that
-it and its launchers run the binary, and run `aiflow doctor`: the engine line must say `engine: dotnet`.
-
-With `dotnet`, the wrapper runs `~/.aiflow/bin/<version>/aiflow` (`aiflow.exe` on Windows), where `<version>` is
-the folder of the newest plugin install (the commit SHA). If it is missing, the wrapper downloads
+The wrapper runs `~/.aiflow/bin/<version>/aiflow` (`aiflow.exe` on Windows), where `<version>` is the folder of the
+newest plugin install (the commit SHA; `aiflow.cmd` takes its own install). If it is missing, the wrapper downloads
 `aiflow-<platform>.tar.gz` (`.zip` on Windows) of the GitHub release `build-<version>` of this repository, checks it
 against the release's `SHA256SUMS`, unpacks it and runs it with the same arguments and input. Platforms:
 `win-x64`, `linux-x64`, `linux-arm64`; macOS has no binary. Any failure (no network, a wrong checksum, a version
-without a release, another platform, macOS) prints one line and runs Python (macOS therefore runs Python); after a failed download the next attempt waits 10
-minutes (the marker `~/.aiflow/bin/<version>.failed`). In the repository working copy the wrapper takes the local
-build `dotnet/artifacts/aiflow/aiflow` instead: from `dotnet/`,
+without a release, another platform, macOS) prints one line and exits 127; after a failed download the next attempt
+waits 10 minutes (the marker `~/.aiflow/bin/<version>.failed`). In the repository working copy the wrapper takes the
+local build `dotnet/artifacts/aiflow/aiflow` instead: from `dotnet/`,
 `dotnet publish src/Aiflow -c Release -r <platform> -o artifacts/aiflow`.
 
-Every command exists in both engines. `aiflow doctor` runs in the binary too and shows the engine line (`engine: dotnet — <binary> (aiflow <version>)`). The
-hooks keep their fast exit and never fail a Claude turn: with no binary and no Python they exit 0.
+`aiflow doctor` shows the binary line (`engine: dotnet — <binary> (aiflow <version>)`). The hooks keep their fast
+exit and never fail a Claude turn: with no binary they read their input, print one line and exit 0.
 `AIFLOW_RELEASE_URL` replaces `https://github.com/tabacat/claude-plugins/releases/download` (for tests).
 
 ## The panel
@@ -506,10 +501,9 @@ plans its own part; the worker starts after the publication. By hand the same wa
 
 ## In the Claude chat
 
-`scripts/aiflow_mcp.py` is a read-only MCP server: the tools `aiflow_tasks` (the task board, all
+`aiflow mcp` is a read-only MCP server: the tools `aiflow_tasks` (the task board, all
 projects or one) and `aiflow_usage` (token usage by day and model) with a built-in interface (MCP
-Apps) drawn right in the Claude app chat. `aiflow mcp --config` (`python scripts/aiflow_mcp.py --config` with the
-`python` engine) prints the entry for
+Apps) drawn right in the Claude app chat. `aiflow mcp --config` prints the entry for
 `mcpServers` in `claude_desktop_config.json` (Settings → Developer → Edit Config); after the edit
 restart the app right away: a running app overwrites the file when it saves its own settings. The same
 interface without the app: `http://127.0.0.1:8765/app-preview?view=tasks` and `?view=usage`. The
@@ -533,7 +527,7 @@ from starting. Background sessions themselves are stopped in `claude agents` (`C
 Status line in Claude Code (`~/.claude/settings.json`):
 
 ```json
-{ "statusLine": { "type": "command", "command": "python3 /path/to/plugin/scripts/aiflow.py statusline" } }
+{ "statusLine": { "type": "command", "command": "/path/to/plugin/bin/aiflow statusline" } }
 ```
 
 ## Commands
@@ -804,38 +798,20 @@ does not repeat the planner's search. The notes do not go into the PR.
 
 ## Code
 
-Python standard library only. The modules in `scripts/` are layered: a lower one does not know about
-the upper ones.
-
-| Module | What is in it |
-| --- | --- |
-| `aiflow_core.py` | Plugin version and paths, task states, default settings, model choice, time, processes, JSON files, interface language (`L`, `lang`, `LDict`) |
-| `aiflow_task.py` | The inventory of task keys (`.aiflow/<id>/task.json`): what each means and who writes it |
-| `aiflow_store.py` | Queue state on disk: `Store`, project settings, session reports, file lock |
-| `aiflow_tools.py` | External programs: background Claude Code sessions (`Claude`) and GitHub (`GH`) |
-| `aiflow_usage.py` | Token usage and price |
-| `aiflow_prompts.py` | The texts task sessions are started and woken with |
-| `aiflow_dispatcher.py` | `Dispatcher`: one pass takes every task through its stages |
-| `aiflow_view.py` | State for the panel and `aiflow status`, statistics |
-| `aiflow.py` | CLI commands. It also exposes everything from the modules above as `aiflow.<name>`: that is how `review.py`, the service and the panel use them |
-| `review.py` | One review round of a PR, and the plan review |
-| `aiflow_service.py`, `aiflow_ui.py`, `aiflow_tray.py`, `aiflow_pwa.py`, `aiflow_mcp.py` | The service, the panel, the icon next to the clock, the app, the MCP server for the chat |
-
-A user-visible text is written in both languages at the place where it is used: `L("план готов",
-"plan ready")` in Python, `T("…", "…")` in the panel's JavaScript. Module-level text tables are
-`LDict`s of `(ru, en)` pairs.
+The code is the .NET solution `dotnet/Aiflow.slnx`; its projects and what each holds are in
+[`dotnet/README.md`](../../dotnet/README.md) (“Code”). A user-visible text is written in both languages at the place
+where it is used: `L("план готов", "plan ready")` in C#, `T("…", "…")` in the panel's JavaScript.
 
 ## Tests
 
 ```bash
-python -m unittest discover -s plugins/aiflow/tests
+cd dotnet
+dotnet test
 ```
 
-The tests run the queue (`Dispatcher`) and the review round (`review.py`) on fakes of `claude` and
-`gh`: no network and no models are needed. The tests check Russian texts (`tests/helpers.py` sets
-`AIFLOW_LANG=ru`); the `test_lang*.py` files check the English ones. The repository CI
-(`.github/workflows/ci.yml`) runs them on Windows and Linux with Python 3.13 and lints the code:
-`python -m ruff check plugins` (rules in `ruff.toml`).
+The tests run the queue (`Dispatcher`) and the review round on fakes of `claude` and `gh`: no network and no models
+are needed. The wrapper tests run `bin/aiflow` and `bin/aiflow.cmd` against a fake release. The repository CI
+(`.github/workflows/dotnet.yml`) runs the format check, the build and the tests on Windows and Linux.
 
 ## Updating
 
@@ -858,7 +834,7 @@ change (you might have chosen them yourself); it reports each one once with an e
 ## Limitations
 
 - Agent view is in research preview; when CLI flags change, the `Claude` class in
-  `scripts/aiflow_tools.py` needs edits.
+  `dotnet/src/Aiflow.Tools/Claude.cs` needs edits.
 - Background sessions are local: shutting the machine down stops them; after `/aiflow:resume` the
   monitor resumes them.
 - Deny rules protect against accidents, not against malice. In the `self` mode the agents work with

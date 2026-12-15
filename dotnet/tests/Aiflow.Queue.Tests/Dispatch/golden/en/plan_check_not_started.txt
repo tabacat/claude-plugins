@@ -1,6 +1,0 @@
-== pass 1
-launch s1 planner: a (aiflow:planner, opus, medium)
-== pass 2
-== pass 3
-event plan_ready: a: plan ready — PR #7. Plan review: could not start the reviewer
-task a: plan_review, pr 7

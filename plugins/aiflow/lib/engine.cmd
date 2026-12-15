@@ -1,56 +1,47 @@
 @echo off
-rem aiflow: the engine of bin\aiflow.cmd: python (scripts\aiflow.py) or dotnet (the .NET binary aiflow.exe).
+rem aiflow: finds, downloads, verifies and runs the .NET binary aiflow.exe for bin\aiflow.cmd.
 rem aiflow.cmd hands over to this file without `call`: control does not come back, the exit code is this file's.
-rem The rules are those of lib/engine.sh, except that aiflow.cmd keeps its own plugin root (no newest install).
-rem Engine: AIFLOW_ENGINE, else "engine" in %AIFLOW_HOME%\config.json, else dotnet ("python" is the rollback).
+rem The rules are those of the cli mode of lib/engine.sh, except that aiflow.cmd keeps its own plugin root (no newest
+rem install). No binary: the reason on stderr, exit 127.
+rem The engine setting "python" (AIFLOW_ENGINE, else "engine" in %AIFLOW_HOME%\config.json) names the removed Python
+rem engine: a message and exit 1. Any other value is ignored.
 rem No parenthesised blocks around paths: a folder like "Program Files (x86)" would break them.
 setlocal EnableExtensions DisableDelayedExpansion
-set "PYTHONUTF8=1"
 for %%I in ("%~dp0..") do set "AF_ROOT=%%~fI"
 for %%I in ("%AF_ROOT%") do set "AF_SHA=%%~nxI"
 set "AF_HOME=%AIFLOW_HOME%"
 if not defined AF_HOME set "AF_HOME=%USERPROFILE%\.aiflow"
-set "AF_ENGINE=%AIFLOW_ENGINE%"
-if not defined AF_ENGINE call :config_engine
-if not defined AF_ENGINE set "AF_ENGINE=dotnet"
-if "%AF_ENGINE%"=="python" goto python
-if "%AF_ENGINE%"=="dotnet" goto dotnet
-echo aiflow: unknown engine "%AF_ENGINE%", using dotnet 1>&2
-goto dotnet
+set "AF_CFG=%AF_HOME%\config.json"
+if "%AIFLOW_ENGINE%"=="python" goto python_removed
+if defined AIFLOW_ENGINE goto dotnet
+if not exist "%AF_CFG%" goto dotnet
+findstr /r /c:"\"engine\" *: *\"python\"" "%AF_CFG%" >nul 2>nul && goto python_removed
 
 :dotnet
 set "AF_BIN="
-rem The Python fallback runs without a binary: a stale AIFLOW_DOTNET_BIN must not reach its doctor line.
-set "AIFLOW_DOTNET_BIN="
 call :ensure
-if not defined AF_BIN goto python
+if not defined AF_BIN exit /b 127
 set "AIFLOW_PLUGIN_ROOT=%AF_ROOT%"
 "%AF_BIN%" %*
 exit /b %ERRORLEVEL%
 
-:python
-set "AF_PY=%AF_ROOT%\scripts\aiflow.py"
-where py >nul 2>nul || goto python_plain
-py -3 "%AF_PY%" %*
-exit /b %ERRORLEVEL%
-:python_plain
-where python >nul 2>nul || goto no_python
-python "%AF_PY%" %*
-exit /b %ERRORLEVEL%
-:no_python
-echo aiflow: Python 3.9+ not found in PATH 1>&2
-exit /b 127
-
-rem "engine" of config.json without Python: the two known values by pattern, any other value for the message.
-:config_engine
-set "AF_CFG=%AF_HOME%\config.json"
-if not exist "%AF_CFG%" exit /b 0
-findstr /r /c:"\"engine\" *: *\"dotnet\"" "%AF_CFG%" >nul 2>nul && set "AF_ENGINE=dotnet"
-if defined AF_ENGINE exit /b 0
-findstr /r /c:"\"engine\" *: *\"python\"" "%AF_CFG%" >nul 2>nul && set "AF_ENGINE=python"
-if defined AF_ENGINE exit /b 0
-for /f "tokens=2 delims=:, " %%V in ('findstr /r /c:"\"engine\" *:" "%AF_CFG%" 2^>nul') do set "AF_ENGINE=%%~V"
-exit /b 0
+rem The message in the interface language: AIFLOW_LANG, else "lang" in config.json, else English. The Russian line is
+rem UTF-8: the code page is 65001 while cmd reads it, then the one of the console again.
+:python_removed
+set "AF_LANG=%AIFLOW_LANG%"
+if defined AF_LANG goto python_removed_say
+if exist "%AF_CFG%" findstr /r /c:"\"lang\" *: *\"ru\"" "%AF_CFG%" >nul 2>nul && set "AF_LANG=ru"
+:python_removed_say
+if /i "%AF_LANG%"=="ru" goto python_removed_ru
+1>&2 echo aiflow: the Python engine was removed: drop the engine setting (AIFLOW_ENGINE, "engine" in ~/.aiflow/config.json); to go back to it, install the previous plugin version
+exit /b 1
+:python_removed_ru
+set "AF_CP="
+for /f "tokens=2 delims=:." %%C in ('chcp') do set "AF_CP=%%C"
+chcp 65001 >nul
+1>&2 echo aiflow: движок Python удалён: уберите настройку движка (AIFLOW_ENGINE, "engine" в ~/.aiflow/config.json); чтобы вернуться к нему, поставьте предыдущую версию плагина
+if defined AF_CP chcp %AF_CP% >nul
+exit /b 1
 
 rem Sets AF_BIN to the .NET binary; on failure prints the reason and leaves AF_BIN empty.
 :ensure
@@ -60,7 +51,7 @@ if not exist "%AF_ROOT%\..\..\dotnet\src\Aiflow\" goto ensure_release
 for %%I in ("%AF_ROOT%\..\..\dotnet") do set "AF_DN=%%~fI"
 if exist "%AF_DN%\artifacts\aiflow\aiflow.exe" set "AF_BIN=%AF_DN%\artifacts\aiflow\aiflow.exe"
 if defined AF_BIN exit /b 0
-echo aiflow: no .NET build %AF_DN%\artifacts\aiflow\aiflow.exe: build it in dotnet\ with dotnet publish src/Aiflow -c Release -r win-x64 -o artifacts/aiflow, using Python 1>&2
+1>&2 echo aiflow: no .NET build %AF_DN%\artifacts\aiflow\aiflow.exe: build it in dotnet\ with dotnet publish src/Aiflow -c Release -r win-x64 -o artifacts/aiflow
 exit /b 1
 
 :ensure_release
@@ -77,7 +68,7 @@ type nul > "%AF_MARK%" 2>nul
 exit /b 1
 
 :no_binary
-echo aiflow: no .NET binary for %AF_SHA%, using Python 1>&2
+1>&2 echo aiflow: no .NET binary for %AF_SHA%
 exit /b 1
 
 rem 7 to 40 lowercase hex characters: the folder name Claude Code gives an install.
@@ -135,15 +126,15 @@ if exist "%AF_HOME%\bin\%AF_SHA%\aiflow.exe" set "AF_BIN=%AF_HOME%\bin\%AF_SHA%\
 if defined AF_BIN exit /b 0
 exit /b 1
 :install_fetch_failed
-echo aiflow: download failed %AF_GET%, using Python 1>&2
+1>&2 echo aiflow: download failed %AF_GET%
 rmdir /s /q "%AF_TMP%" >nul 2>nul
 exit /b 1
 :install_mismatch
-echo aiflow: checksum mismatch for %AF_ASSET%, using Python 1>&2
+1>&2 echo aiflow: checksum mismatch for %AF_ASSET%
 rmdir /s /q "%AF_TMP%" >nul 2>nul
 exit /b 1
 :install_no_binary
-echo aiflow: no .NET binary for %AF_SHA%, using Python 1>&2
+1>&2 echo aiflow: no .NET binary for %AF_SHA%
 rmdir /s /q "%AF_TMP%" >nul 2>nul
 exit /b 1
 

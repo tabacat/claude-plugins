@@ -179,7 +179,7 @@ public static class Cli
             {
                 return RootlessHandlers.TryGetValue(cmd, out var rootless)
                     ? rootless(new RootlessContext(parsed, root, stdin, stdout, stderr, seams))
-                    : NotPorted($"aiflow {cmd}", stderr);
+                    : NoHandler($"aiflow {cmd}", stderr);
             }
 
             if (root is null)
@@ -193,7 +193,7 @@ public static class Cli
                 return IntakeRulesCommand.Run(context);
             }
 
-            return Handlers.TryGetValue(cmd, out var handler) ? handler(context) : NotPorted($"aiflow {cmd}", stderr);
+            return Handlers.TryGetValue(cmd, out var handler) ? handler(context) : NoHandler($"aiflow {cmd}", stderr);
         }
         catch (AiflowError e)
         {
@@ -202,7 +202,7 @@ public static class Cli
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
-            // Python ends with a traceback here (a file that cannot be read); one line is enough
+            // a file that cannot be read: one line is enough
             stderr.Write($"aiflow: {e.Message}\n");
             return 1;
         }
@@ -223,12 +223,10 @@ public static class Cli
         return (seams.TerminalColumns() is int columns and > 0 ? columns : 80) - 2;
     }
 
-    /// <summary>The answer of a command that is not ported to .NET yet: exit 1.</summary>
-    public static int NotPorted(string command, TextWriter stderr)
+    /// <summary>The answer of a command that the parser knows and no handler runs: exit 1.</summary>
+    public static int NoHandler(string command, TextWriter stderr)
     {
-        stderr.Write(Lang.L(
-            $"«{command}» ещё не перенесена в .NET: запускайте Python-версию aiflow",
-            $"\"{command}\" is not ported to .NET yet: run the Python version of aiflow") + "\n");
+        stderr.Write(Lang.L($"«{command}»: у этой команды нет обработчика", $"\"{command}\": this command has no handler") + "\n");
         return 1;
     }
 }

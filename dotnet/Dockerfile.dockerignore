@@ -4,10 +4,6 @@
 !dotnet/Directory.Build.props
 !dotnet/Directory.Packages.props
 !dotnet/src/
-!plugins/aiflow/scripts/ui.html
-!plugins/aiflow/scripts/mcp_app.html
 !plugins/aiflow/web/
-!plugins/aiflow/lib/launcher.py.tmpl
-!plugins/aiflow/lib/mcp_launcher.py.tmpl
 **/bin/
 **/obj/
