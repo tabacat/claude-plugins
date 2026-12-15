@@ -25,7 +25,7 @@ flowchart TD
     H --> A
     A -->|"claude --bg --agent aiflow:worker"| W["Worker<br/>Haiku / Sonnet / Opus, PR branch"]
     W -->|"aiflow report ready_for_review"| A
-    A -->|"review queue: runs aiflow review<br/>or wakes the worker"| R{{"review.py<br/>CI, path guard, rounds"}}
+    A -->|"review queue: runs aiflow review<br/>or wakes the worker"| R{{"aiflow review<br/>CI, path guard, rounds"}}
     W -->|"aiflow review --pr N"| R
     R -->|"opencode run"| D["Reviewer<br/>DeepSeek"]
     R -->|"changes_requested / ci_failed"| W
@@ -43,7 +43,7 @@ flowchart TD
 | Worker | `agents/worker.md` | `claude --bg --agent aiflow:worker` | by the planner's estimate (below) | Implementation, tests, PR ready, the review cycle in its turn | Does not merge or approve, does not touch protected paths, does not rewrite pushed history |
 | Explorer | `agents/explorer.md` | subagent | Haiku | Answers specific questions about the code | — |
 | Researcher | `agents/researcher.md` | planner's subagent | Haiku | Extracts from the docs of external libraries and APIs | Writes no files |
-| review.py | `scripts/review.py` | `aiflow review --pr N` from the worker or from aiflow itself | — | One round: CI gate, path guard, round counter, reviewer, inline review, auto-merge; also the plan check | Takes no arguments that change limits |
+| Review round | `aiflow review` (`ReviewRound` in `dotnet/src/Aiflow.Queue`) | `aiflow review --pr N` from the worker or from aiflow itself | — | One round: CI gate, path guard, round counter, reviewer, inline review, auto-merge; also the plan check | Takes no arguments that change limits |
 | Reviewer | `templates/reviewer.md` and `templates/plan-reviewer.md` (overrides: `.opencode/aiflow-reviewer.md`, `.opencode/aiflow-plan-reviewer.md`) | `opencode run` | `reviewer_model` (DeepSeek) | Reviews the plan before you see it; reviews the diff against the plan; returns JSON | Does not compare UI with the mockup; read-only |
 | You | — | orchestrator chat, agent view, PR, panel | — | Tasks, plan discussion and approval, answers to the planner's open questions, `needs human` cases, checking `master` | — |
 
@@ -227,7 +227,7 @@ After a chat discussion, ask the planner to update the PR and report: until it r
 
 There is no `integration` branch: an approved PR with green CI goes straight into `master` as a squash merge. What keeps `master` healthy:
 
-- **The merge gate is `review.py`:** it waits for green CI and merges only on an approve verdict. This works without branch protection (not available for private repositories on the free GitHub plan).
+- **The merge gate is `aiflow review`:** it waits for green CI and merges only on an approve verdict. This works without branch protection (not available for private repositories on the free GitHub plan).
 - **Branch protection (if available):** required PR and required CI checks, "Require branches to be up to date". Turn on required approval only with `review_identity: bot` — you cannot approve your own PR; do not turn on CODEOWNERS or "Require approval of the most recent push".
 - **Review queue:** up to `review_concurrency` PRs in review, shared files included; merge is always one at a time, only from a branch that is not behind `master`.
 - **A pause stops the merge too:** `aiflow review` checks the pause before the review and again before the merge.
@@ -285,7 +285,7 @@ Trade-off: changes reach `master` before your manual check. Your acceptance happ
 
 ## 11. Plugin and repository setup
 
-**Plugin contents:** agents `orchestrator`, `planner`, `worker`, `explorer`, `researcher`; planner rules in `prompts/`; skills `intake`, `resume`, `discuss`, `ui`; the monitor; hooks (environment check, amendment delivery, search guard); `bin/aiflow`; `scripts/aiflow.py` (CLI) and the queue modules `scripts/aiflow_*.py`, `review.py`, `ui.html`; templates for the repository.
+**Plugin contents:** agents `orchestrator`, `planner`, `worker`, `explorer`, `researcher`; planner rules in `prompts/`; skills `intake`, `resume`, `discuss`, `ui`; the monitor; hooks (environment check, amendment delivery, search guard); `bin/aiflow` and the wrappers in `lib/` that run the .NET binary `aiflow` (the CLI, the queue, the review round and the panel, built from `dotnet/`); templates for the repository.
 
 **Install:**
 
@@ -344,7 +344,7 @@ A private repository with a small project and real tests in CI. To save tokens: 
 8. **needs_human and retry** — stop the worker, retry from the panel.
 9. **Stop and recovery** — `aiflow down`, `aiflow up` or `/aiflow:resume`.
 
-Tests cover the queue and the review gate with fakes for `claude` and `gh` (no network, no models): `python -m unittest discover -s plugins/aiflow/tests`.
+Tests cover the queue and the review gate with fakes for `claude` and `gh` (no network, no models): `dotnet test` in `dotnet/`.
 
 Where to look for causes: `.aiflow/events.jsonl` → `.aiflow/<id>/log.jsonl` → `report.json` and `review.json` → `claude logs <id>`.
 
@@ -356,12 +356,12 @@ aiflow does not read or pass on subscription tokens and does not call the API di
 
 | Caveat | What it means |
 | --- | --- |
-| Agent view is in research preview | CLI flags can change; all `claude` calls are in the `Claude` class in `scripts/aiflow_tools.py` |
+| Agent view is in research preview | CLI flags can change; all `claude` calls are in the `Claude` class in `dotnet/src/Aiflow.Tools/Claude.cs` |
 | Plugin monitors run only in interactive sessions | A background session is interactive, but check this first. A session continued with `claude --resume` does not start the monitor again |
 | Background sessions are local | Shutdown stops them; the service resumes stopped and lost sessions (`auto_resume`, once in a row by default) |
 | The service is an ordinary user process | Shutdown stops it: with `aiflow up --autostart` it starts at login, otherwise `aiflow up` or `/aiflow:resume`; all state is in `.aiflow/`, so it continues where it stopped |
 | Each monitor line costs orchestrator tokens | By default only answers to questions are relayed; the rest goes to notifications and the panel |
 | Plugin `userConfig` values do not reach agent commands | Settings are in `.aiflow/config.json`; the bot token (`bot` mode) is in a file or an environment variable |
 | Deny rules can be bypassed on purpose | In `self` mode agents use your `gh`, and only deny rules (`gh pr merge`, `gh api`) and instructions keep them from merging past review. The hard boundary is `bot` mode with required approval in branch protection |
-| GitHub accepts inline comments only on diff lines | `review.py` checks lines against the hunks; other findings are attached to the file or go into the review text |
+| GitHub accepts inline comments only on diff lines | `aiflow review` checks lines against the hunks; other findings are attached to the file or go into the review text |
 | Merge without an intermediate branch | Acceptance happens after the merge; protection is CI, the review queue, the red-`master` hold, and squash for revert |

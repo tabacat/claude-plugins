@@ -1,6 +1,0 @@
-The user amended task amended-goal:
-
-Amendment 1 (user, 2026-12-13 08:00):
-Сначала документация.
-
-This changes the course of the goal. Take it into account from now on: in the criteria, in the tasks of the round that runs now (aiflow amend <task id> --file <file> passes it to a task of this goal, aiflow cancel <task id> stops one that is no longer needed) and in the next rounds. If the change needs new tasks now, queue them (aiflow enqueue --goal amended-goal) and report aiflow report amended-goal --role planner --status round; otherwise end your turn without a report: aiflow wakes you when the round is finished.

@@ -1,7 +1,0 @@
-== pass 1
-launch s1 planner: a (aiflow:planner, opus, medium)
-== pass 2
-event needs_human: a: нужен человек — protected path .github/workflows/ci.yml: the plan needs the memory sampler in ci.yml. Что сделать: Задаче нужен защищённый путь: «Разрешить пути…», либо попросите убрать эту правку комментарием в PR.
-task a: needs_human, pr None
-  human_reason: protected path .github/workflows/ci.yml: the plan needs the memory sampler in ci.yml
-  human_action: Задаче нужен защищённый путь: «Разрешить пути…», либо попросите убрать эту правку комментарием в PR.

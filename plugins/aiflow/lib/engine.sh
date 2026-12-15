@@ -1,18 +1,17 @@
 # aiflow: shared code of the sh wrappers in bin/. Sourced with `.` after the wrapper's fast exit; DIR is the bin/
-# folder of the wrapper. It picks the engine (python or dotnet), the newest installed plugin root, and for dotnet
-# finds, downloads, verifies and unpacks the .NET binary; on any failure it falls back to Python.
+# folder of the wrapper. It takes the newest installed plugin root, finds, downloads, verifies and unpacks the .NET
+# binary of that install and runs it.
 # POSIX sh only (dash on Ubuntu): no arrays, no [[ ]], no `local`. Variables start with _af_.
 #
-#   aiflow_main <cli|hook> <marker> <script> [.NET arguments…]
+#   aiflow_main <cli|hook> [.NET arguments…]
 #
-# cli:  Python runs scripts/<script> with the same arguments as .NET; no Python: message, exit 127.
-# hook: Python runs scripts/<script> without arguments; no Python: stdin is read, exit 0 (a hook never fails).
-# <marker> is the file under scripts/ that a newer install must have to be taken.
+# cli:  no binary: the reason on stderr, exit 127.
+# hook: no binary: stdin is read, the reason on stderr, exit 0 (a hook never fails).
 #
-# The engine: AIFLOW_ENGINE, else "engine" in $AIFLOW_HOME/config.json, else dotnet. "python" is the rollback; any other value is
-# dotnet, with a message. The default lives here and in lib/engine.cmd.
+# The engine setting (AIFLOW_ENGINE, else "engine" in $AIFLOW_HOME/config.json) "python" names the removed Python
+# engine: a message and exit 1 in both modes. Any other value is ignored. The same rule lives in lib/engine.cmd.
 
-# A string value of a key of $AIFLOW_HOME/config.json, without Python or jq.
+# A string value of a key of $AIFLOW_HOME/config.json, without jq.
 _af_config_value() {
   [ -f "$_af_home/config.json" ] || return 0
   sed -n "s/.*\"$1\"[[:space:]]*:[[:space:]]*\"\\([^\"]*\\)\".*/\\1/p" "$_af_home/config.json" 2>/dev/null | head -n 1
@@ -39,7 +38,7 @@ _af_rid() {
   esac
 }
 
-# A path for a Windows program (the .NET binary, PowerShell, Python): C:\… under Git Bash, unchanged elsewhere.
+# A path for a Windows program (the .NET binary, PowerShell): C:\… under Git Bash, unchanged elsewhere.
 _af_native() {
   if [ "$_af_rid" = win-x64 ] && command -v cygpath >/dev/null 2>&1; then
     cygpath -w "$1"
@@ -105,7 +104,7 @@ _af_install() {
   mkdir -p "$_af_tmp/pkg" 2>/dev/null || return 1
   for _af_get in SHA256SUMS "$_af_asset"; do
     if ! _af_fetch "$_af_base/$_af_get" "$_af_tmp/$_af_get"; then
-      _af_say "не скачался $_af_base/$_af_get, работает Python" "download failed $_af_base/$_af_get, using Python"
+      _af_say "не скачался $_af_base/$_af_get" "download failed $_af_base/$_af_get"
       rm -rf "$_af_tmp"
       return 1
     fi
@@ -113,12 +112,12 @@ _af_install() {
   _af_want=$(awk -v a="$_af_asset" '$2 == a || $2 == "*" a { print tolower($1); exit }' "$_af_tmp/SHA256SUMS" 2>/dev/null)
   _af_got=$(_af_sha256 "$_af_tmp/$_af_asset")
   if [ -z "$_af_want" ] || [ "$_af_want" != "$_af_got" ]; then
-    _af_say "контрольная сумма $_af_asset не совпала, работает Python" "checksum mismatch for $_af_asset, using Python"
+    _af_say "контрольная сумма $_af_asset не совпала" "checksum mismatch for $_af_asset"
     rm -rf "$_af_tmp"
     return 1
   fi
   if ! _af_unpack "$_af_tmp/$_af_asset" "$_af_tmp/pkg" || [ ! -f "$_af_tmp/pkg/aiflow$_af_exe" ]; then
-    _af_say "нет .NET-сборки для $_af_sha, работает Python" "no .NET binary for $_af_sha, using Python"
+    _af_say "нет .NET-сборки для $_af_sha" "no .NET binary for $_af_sha"
     rm -rf "$_af_tmp"
     return 1
   fi
@@ -138,8 +137,8 @@ _af_dotnet() {
   if [ -z "$_af_cache" ] && [ -d "$_af_root/../../dotnet/src/Aiflow" ]; then
     _af_bin="$(CDPATH= cd -- "$_af_root/../../dotnet" && pwd)/artifacts/aiflow/aiflow$_af_exe"
     [ -f "$_af_bin" ] && return 0
-    _af_say "нет .NET-сборки $_af_bin: соберите её в dotnet/ командой dotnet publish src/Aiflow -c Release -r ${_af_rid:-<rid>} -o artifacts/aiflow, работает Python" \
-      "no .NET build $_af_bin: build it in dotnet/ with dotnet publish src/Aiflow -c Release -r ${_af_rid:-<rid>} -o artifacts/aiflow, using Python"
+    _af_say "нет .NET-сборки $_af_bin: соберите её в dotnet/ командой dotnet publish src/Aiflow -c Release -r ${_af_rid:-<rid>} -o artifacts/aiflow" \
+      "no .NET build $_af_bin: build it in dotnet/ with dotnet publish src/Aiflow -c Release -r ${_af_rid:-<rid>} -o artifacts/aiflow"
     return 1
   fi
   _af_sha=${_af_root##*/}
@@ -148,7 +147,7 @@ _af_dotnet() {
   _af_mark="$_af_home/bin/$_af_sha.failed"
   # No release for this platform or this folder name; or a download failed less than 10 minutes ago.
   if [ -z "$_af_rid" ] || ! _af_is_sha "$_af_sha" || { [ -f "$_af_mark" ] && [ -n "$(find "$_af_mark" -mmin -10 2>/dev/null)" ]; }; then
-    _af_say "нет .NET-сборки для $_af_sha, работает Python" "no .NET binary for $_af_sha, using Python"
+    _af_say "нет .NET-сборки для $_af_sha" "no .NET binary for $_af_sha"
     return 1
   fi
   if _af_install; then
@@ -161,54 +160,35 @@ _af_dotnet() {
 
 aiflow_main() {
   _af_mode=$1
-  _af_marker=$2
-  _af_script=$3
-  shift 3
-  export PYTHONUTF8=1
+  shift
   _af_home=${AIFLOW_HOME:-$HOME/.aiflow}
+  _af_engine=${AIFLOW_ENGINE:-}
+  [ -n "$_af_engine" ] || _af_engine=$(_af_config_value engine)
+  if [ "$_af_engine" = python ]; then
+    [ "$_af_mode" = hook ] && cat >/dev/null
+    _af_say "движок Python удалён: уберите настройку движка (AIFLOW_ENGINE, \"engine\" в ~/.aiflow/config.json); чтобы вернуться к нему, поставьте предыдущую версию плагина" \
+      "the Python engine was removed: drop the engine setting (AIFLOW_ENGINE, \"engine\" in ~/.aiflow/config.json); to go back to it, install the previous plugin version"
+    exit 1
+  fi
   _af_root=$(CDPATH= cd -- "$DIR/.." && pwd)
   _af_cache=
   _af_rid=
   # A Claude session keeps on PATH the plugin version it started with. So that an update reaches sessions already
   # running, take the newest install next to this one (…/plugins/cache/<marketplace>/aiflow/<version>/). Newer is the
-  # one installed later (mtime of plugin.json, as install_rank in scripts/aiflow_core.py): SHA folder names do not
-  # compare. In the repository other plugins lie next to this one: there it takes its own root.
+  # one installed later (mtime of plugin.json, as BuildInfo.InstallRank): SHA folder names do not compare. In the
+  # repository other plugins lie next to this one: there it takes its own root.
   case "$DIR" in */plugins/cache/*/aiflow/*/bin)
     _af_cache=1
     _af_newest=$(ls -td "$DIR"/../../*/.claude-plugin/plugin.json 2>/dev/null | head -n 1)
     _af_newest=${_af_newest%/.claude-plugin/plugin.json}
-    [ -n "$_af_newest" ] && [ -f "$_af_newest/scripts/$_af_marker" ] && _af_root=$(CDPATH= cd -- "$_af_newest" && pwd) ;;
+    [ -n "$_af_newest" ] && [ -d "$_af_newest" ] && _af_root=$(CDPATH= cd -- "$_af_newest" && pwd) ;;
   esac
-  _af_engine=${AIFLOW_ENGINE:-}
-  [ -n "$_af_engine" ] || _af_engine=$(_af_config_value engine)
-  case "$_af_engine" in
-    ''|dotnet) _af_engine=dotnet ;;
-    python) ;;
-    *)
-      _af_say "неизвестный движок \"$_af_engine\", работает dotnet" "unknown engine \"$_af_engine\", using dotnet"
-      _af_engine=dotnet ;;
-  esac
-  if [ "$_af_engine" = dotnet ]; then
-    # The Python fallback runs without a binary: a stale AIFLOW_DOTNET_BIN must not reach its doctor line.
-    unset AIFLOW_DOTNET_BIN
-    if _af_dotnet; then
-      AIFLOW_PLUGIN_ROOT=$(_af_native "$_af_root")
-      export AIFLOW_PLUGIN_ROOT
-      exec "$_af_bin" "$@"
-    fi
+  if _af_dotnet; then
+    AIFLOW_PLUGIN_ROOT=$(_af_native "$_af_root")
+    export AIFLOW_PLUGIN_ROOT
+    exec "$_af_bin" "$@"
   fi
-  [ -n "$_af_rid" ] || _af_rid=$(_af_rid)
-  _af_main=$(_af_native "$_af_root/scripts/$_af_script")
-  for _af_py in python3 python py; do
-    if command -v "$_af_py" >/dev/null 2>&1 && "$_af_py" -c 'import sys; sys.exit(0 if sys.version_info >= (3, 9) else 1)' >/dev/null 2>&1; then
-      [ "$_af_mode" = cli ] && exec "$_af_py" "$_af_main" "$@"
-      exec "$_af_py" "$_af_main"
-    fi
-  done
-  if [ "$_af_mode" = cli ]; then
-    echo "aiflow: нужен Python 3.9+ в PATH" >&2
-    exit 127
-  fi
+  [ "$_af_mode" = cli ] && exit 127
   cat >/dev/null
   exit 0
 }

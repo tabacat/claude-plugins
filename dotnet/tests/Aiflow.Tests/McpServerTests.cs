@@ -290,7 +290,7 @@ public sealed class McpServerTests : CliCase
     [Fact]
     public void WidgetPageTranslatesWithTheFunctionT()
     {
-        var page = File.ReadAllText(Path.Combine(RepoPaths.Root, "plugins", "aiflow", "scripts", "mcp_app.html"), Encoding.UTF8);
+        var page = File.ReadAllText(Page("mcp_app.html"), Encoding.UTF8);
         Assert.Contains("function T(ru, en)", page, StringComparison.Ordinal);
         Assert.Contains("setLang(data.lang)", page, StringComparison.Ordinal);
         foreach (var en in new[] { "\"Refresh\"", "\"Most expensive tasks\"", "\"By model\"", "\"Cache read\"", "\"M\")", "\" min ago\"", "\"waiting for you\"", "\"Reviewer\": \"--s5\"" })
@@ -316,10 +316,14 @@ public sealed class McpServerTests : CliCase
     public void NoLocalNameHidesTheTranslatorOfAPage(string name, int expected)
     {
         // once the padding of the chart was called T: the call T(…) inside failed and the usage chart was not drawn at all
-        var script = File.ReadAllText(Path.Combine(RepoPaths.Root, "plugins", "aiflow", "scripts", name), Encoding.UTF8);
+        var script = File.ReadAllText(Page(name), Encoding.UTF8);
         var hidden = System.Text.RegularExpressions.Regex.Matches(script, @"[^\w.]T\s*=(?!=)[^>]|[(,]\s*T\s*[,)](?!\s*=>)");
         Assert.Equal(expected, hidden.Count);
     }
+
+    // the pages live next to the code that serves them: the widget in Aiflow.Service, the panel in Aiflow.Web
+    private static string Page(string name) => Path.Combine(RepoPaths.Root, "dotnet", "src",
+        name == "ui.html" ? Path.Combine("Aiflow.Web", "Panel") : Path.Combine("Aiflow.Service", "Mcp"), name);
 
     [Fact]
     public void StdioLoopAnswersLineByLine()

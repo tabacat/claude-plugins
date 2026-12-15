@@ -7,8 +7,8 @@ using Aiflow.Testing;
 namespace Aiflow.Tests;
 
 /// <summary>
-/// The launcher of the plugin (<c>bin/aiflow</c>, <c>bin/aiflow.cmd</c> on Windows) without an engine setting (the default
-/// is <c>dotnet</c>) runs the published .NET build of this repository, and an agent step through it writes its report. Needs the build in
+/// The launcher of the plugin (<c>bin/aiflow</c>, <c>bin/aiflow.cmd</c> on Windows) in this working copy runs the
+/// published .NET build of this repository, and an agent step through it writes its report. Needs the build in
 /// <c>dotnet/artifacts/aiflow</c> (<c>dotnet publish src/Aiflow -r &lt;rid&gt; -o artifacts/aiflow</c>): skipped without it,
 /// failed without it when <c>AIFLOW_REQUIRE_DOTNET_BUILD=1</c> (CI).
 /// </summary>
@@ -34,7 +34,7 @@ public sealed class WrapperStepTests : CliCase
         Assert.Equal(0, wrapped.Code);
         Assert.StartsWith("aiflow ", direct.Out);
         Assert.Equal(direct.Out, wrapped.Out);
-        Assert.Equal(string.Empty, wrapped.Err); // no "no .NET build …, using Python"
+        Assert.Equal(string.Empty, wrapped.Err); // no "no .NET build …"
 
         var report = Wrapper("report", "a", "--role", "planner", "--status", "started", "--summary", "s");
         Assert.True(report.Code == 0, report.Err);
@@ -68,7 +68,6 @@ public sealed class WrapperStepTests : CliCase
             psi.ArgumentList.Add(a);
         }
 
-        // no engine setting at all: the wrapper's default is the .NET build
         psi.Environment.Remove("AIFLOW_ENGINE");
         psi.Environment.Remove(BuildInfo.PluginRootVariable);
         using var p = Process.Start(psi)!;

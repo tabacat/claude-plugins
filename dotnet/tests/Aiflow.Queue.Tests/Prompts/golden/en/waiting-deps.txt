@@ -1,4 +1,0 @@
-other/lib-a (ждёт публикации)
-gone-x (cancelled)
-base-cancelled (cancelled)
-other/lib-b

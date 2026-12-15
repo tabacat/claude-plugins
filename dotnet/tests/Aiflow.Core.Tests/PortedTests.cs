@@ -93,11 +93,33 @@ public sealed class OldSettingsTests : IDisposable
 }
 
 /// <summary>
-/// <c>TaskSchema</c> of <c>test_dispatcher.py</c>: a new task has only described keys, and <see cref="TaskKeys.All"/>
-/// is the field list of <c>class Task</c> in <c>aiflow_task.py</c>. The two AST tests stay in Python.
+/// <c>TaskSchema</c>: a new task has only described keys, and <see cref="TaskKeys.All"/> is every key of
+/// <c>task.json</c>, each once, in the order of the description.
 /// </summary>
-public sealed partial class TaskSchemaTests
+public sealed class TaskSchemaTests
 {
+    /// <summary>The keys of <c>task.json</c>: a key added to or dropped from <see cref="TaskKeys"/> changes this list too.</summary>
+    private static readonly string[] Keys =
+    [
+        "id", "title", "text", "user_message", "kind", "interactive", "items", "depends_on", "ui", "planner_model",
+        "planner_effort", "worker_model", "worker_effort", "allowed_protected_paths", "created_at", "split_of",
+        "split_into", "goal", "goal_round", "goal_max_rounds", "goal_extra_rounds", "goal_log", "goal_question_wakes",
+        "goal_questions_left",
+        "state", "state_at", "history", "stations", "pr", "complexity", "plan_approved", "route", "route_note",
+        "self_executed", "direct", "brief", "base_fix", "answer",
+        "sessions", "launching", "usage", "waits", "setup", "files_dropped", "after_merge",
+        "report_seen", "report_prev", "bounced", "nudged", "auto_resumed", "hung_jobs", "limit_hits", "limit_stopped",
+        "api_retries",
+        "plan_check", "plan_seen_at", "plan_questions", "hold", "plan_at", "plan_owed", "revising", "approve_hold",
+        "amendments", "amend_lost_told", "comments_seen_at", "comments_floor",
+        "deps_checked", "deps_published",
+        "ready_at", "review_wait", "auto_review", "review_retried", "extra_rounds", "files_cache", "ci", "ci_checks",
+        "pr_lines", "pr_state", "ci_wake", "approved_sha", "approved_at", "awaiting_merge",
+        "human_reason", "human_action", "human_watch", "retry_requested", "retry_pending", "retry_note", "path_request",
+        "path_asked",
+        "notified", "batch_announced", "cleaned", "worktree_drop", "worktree_dropped",
+    ];
+
     [Fact]
     public void ANewTaskHasOnlyDescribedKeys()
     {
@@ -106,29 +128,18 @@ public sealed partial class TaskSchemaTests
     }
 
     [Fact]
-    public void KeysAreThePythonTaskFields()
+    public void KeysAreTheDescribedOnesEachOnce()
     {
-        var fields = new List<string>();
-        var inside = false;
-        foreach (var line in File.ReadAllLines(Path.Combine(RepoPaths.Scripts, "aiflow_task.py")))
-        {
-            if (line.Length > 0 && !char.IsWhiteSpace(line[0]) && line[0] != '#')
-            {
-                // a line at the left margin ends the class block; only `class Task(` opens the one we read
-                inside = line.StartsWith("class Task(", StringComparison.Ordinal);
-                continue;
-            }
-
-            if (inside && Field().Match(line) is { Success: true } m)
-            {
-                fields.Add(m.Groups[1].Value);
-            }
-        }
-
-        Assert.NotEmpty(fields);
-        Assert.Equal(fields, TaskKeys.All);
+        Assert.Equal(Keys, TaskKeys.All);
+        Assert.Equal(TaskKeys.All.Count, TaskKeys.All.Distinct(StringComparer.Ordinal).Count());
     }
 
-    [GeneratedRegex(@"^    (\w+):")]
-    private static partial Regex Field();
+    [Fact]
+    public void EveryKeyConstantIsInTheList()
+    {
+        var constants = typeof(TaskKeys).GetFields(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static)
+            .Where(f => f.IsLiteral && f.FieldType == typeof(string))
+            .Select(f => (string)f.GetRawConstantValue()!);
+        Assert.Equal(constants.Order(StringComparer.Ordinal), TaskKeys.All.Order(StringComparer.Ordinal));
+    }
 }

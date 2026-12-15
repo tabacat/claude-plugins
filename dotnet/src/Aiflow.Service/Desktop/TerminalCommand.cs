@@ -7,8 +7,8 @@ namespace Aiflow.Service.Desktop;
 /// <summary>
 /// The <c>aiflow</c> command of an ordinary terminal (<c>CLI_MARK</c>, <c>cli_path</c>, <c>install_cli</c>,
 /// <c>cli_on_path</c>, <c>_user_path</c> of <c>aiflow_service.py</c>): the command of the plugin <c>bin</c> is on PATH
-/// only inside Claude Code sessions. The wrapper goes through <c>aiflow desktop … cli</c> (the <c>dotnet</c> engine) or
-/// <c>launcher.py</c>, as the autostart does: the newest plugin version without a new wrapper.
+/// only inside Claude Code sessions. The wrapper goes through <c>aiflow desktop … cli</c>, as the autostart does: the
+/// newest plugin version without a new wrapper.
 /// </summary>
 public static class TerminalCommand
 {
@@ -48,7 +48,7 @@ public static class TerminalCommand
             return null;
         }
 
-        var text = Text(p, writeLauncher: true);
+        var text = Text(p);
         var changed = !ours || File.ReadAllText(path, Encoding.UTF8) != text;
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         if (changed)
@@ -66,7 +66,7 @@ public static class TerminalCommand
 
     /// <summary>
     /// At the start of the service: the wrapper of <c>aiflow app</c> that exists and runs another command than the one
-    /// written now (a <c>launcher.py</c> wrapper after the switch to the binary, an old binary path) is rewritten. A
+    /// written now (a wrapper of an earlier install, an old binary path) is rewritten. A
     /// missing wrapper is not created and a command of someone else stays; PATH is not touched. → the path, or null.
     /// </summary>
     public static string? Refresh(DesktopPlaces p)
@@ -86,11 +86,11 @@ public static class TerminalCommand
         string text;
         try
         {
-            text = Text(p, writeLauncher: false);
+            text = Text(p);
         }
         catch (Aiflow.Core.AiflowError)
         {
-            return null; // the Python launchers without Python: nothing to compare with
+            return null; // no binary or no plugin root: nothing to compare with
         }
 
         if (text == old)
@@ -98,38 +98,25 @@ public static class TerminalCommand
             return null;
         }
 
-        if (p.Binary() is null)
-        {
-            Autostart.WriteLauncher(p);
-        }
-
         Write(path, text);
         return path;
     }
 
     /// <summary>
-    /// The text of the wrapper: the binary with <c>desktop … cli</c> (no <c>conhost</c>: the terminal is the console), or
-    /// the console Python with <c>launcher.py cli</c>.
+    /// The text of the wrapper: the binary with <c>desktop … cli</c> (no <c>conhost</c>: the terminal is the console).
+    /// macOS has no binary: an error.
     /// </summary>
-    private static string Text(DesktopPlaces p, bool writeLauncher)
+    private static string Text(DesktopPlaces p)
     {
         const string head = CliMark + ": aiflow from the newest installed plugin version";
-        if (p.Binary() is { } exe)
-        {
-            var root = p.PluginRoot is { } r
-                ? Aiflow.Core.DesktopCommands.Root(r)
-                : throw new Aiflow.Core.AiflowError(Aiflow.Core.Lang.L("не найдена папка плагина aiflow", "the aiflow plugin folder is not found"));
-            var cache = Aiflow.Core.DesktopCommands.Cache(root);
-            return p.Windows
-                ? $"@echo off\r\nrem {head}\r\n\"{exe}\" desktop --cache \"{cache}\" --root \"{root}\" cli %*\r\nexit /b %ERRORLEVEL%\r\n"
-                : $"#!/bin/sh\n# {head}\nexec {ShQuote(exe)} desktop --cache {ShQuote(cache)} --root {ShQuote(root)} cli \"$@\"\n";
-        }
-
-        var python = PythonLauncherConsole(p);
-        var launcher = writeLauncher ? Autostart.WriteLauncher(p) : Path.Combine(p.Home(), Autostart.LauncherName);
+        var exe = p.NeedBinary();
+        var root = p.PluginRoot is { } r
+            ? Aiflow.Core.DesktopCommands.Root(r)
+            : throw new Aiflow.Core.AiflowError(Aiflow.Core.Lang.L("не найдена папка плагина aiflow", "the aiflow plugin folder is not found"));
+        var cache = Aiflow.Core.DesktopCommands.Cache(root);
         return p.Windows
-            ? $"@echo off\r\nrem {head}\r\n\"{python}\" \"{launcher}\" cli %*\r\nexit /b %ERRORLEVEL%\r\n"
-            : $"#!/bin/sh\n# {head}\nexec {ShQuote(python)} {ShQuote(launcher)} cli \"$@\"\n";
+            ? $"@echo off\r\nrem {head}\r\n\"{exe}\" desktop --cache \"{cache}\" --root \"{root}\" cli %*\r\nexit /b %ERRORLEVEL%\r\n"
+            : $"#!/bin/sh\n# {head}\nexec {ShQuote(exe)} desktop --cache {ShQuote(cache)} --root {ShQuote(root)} cli \"$@\"\n";
     }
 
     private static void Write(string path, string text)
@@ -188,8 +175,6 @@ public static class TerminalCommand
             Native.SendMessageTimeoutW(0xFFFF, 0x001A, 0, "Environment", 0x0002, 5000, out _);
         }
     }
-
-    private static string PythonLauncherConsole(DesktopPlaces p) => Aiflow.Core.PythonLauncher.Console(p.NeedPython());
 
     // os.path.normcase: Windows compares in lower case with backslashes
     private static string NormCase(DesktopPlaces p, string path) =>

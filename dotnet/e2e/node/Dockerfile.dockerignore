@@ -6,8 +6,6 @@
 !dotnet/Directory.Build.props
 !dotnet/Directory.Packages.props
 !dotnet/src/
-plugins/aiflow/tests/
-**/__pycache__/
 # Not **/bin/: plugins/aiflow/bin/ holds the wrapper.
 dotnet/src/**/bin/
 dotnet/src/**/obj/

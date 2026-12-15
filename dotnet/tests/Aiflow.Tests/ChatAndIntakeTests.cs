@@ -48,7 +48,7 @@ public sealed class ChatAndIntakeTests : CliCase
         File.WriteAllText(Path.Combine(install, "skills", "intake", "SKILL.md"),
             "---\r\nname: intake\r\ndescription: x\r\n---\r\nЗадачи:\r\n\r\n$ARGUMENTS\r\n---\r\nконец\r\n", new UTF8Encoding(false));
         Assert.Equal("Задачи:\n\n(the user's last message in this chat)\n---\nконец\n",
-            IntakeRulesCommand.Text(Path.Combine(install, "scripts", "aiflow.py")));
+            IntakeRulesCommand.Text(install));
     }
 
     [Fact]

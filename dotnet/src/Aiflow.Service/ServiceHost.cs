@@ -435,7 +435,7 @@ public sealed class ServiceHost : IEventSink
                     if (NewerInstall(upgrade) is not null)
                     {
                         // the new service stops this one when it takes the lock: no gap in the work
-                        var shown = Path.GetFileName(Path.GetDirectoryName(Path.GetDirectoryName(State.NewestInstall().Script)));
+                        var shown = Path.GetFileName(Path.GetDirectoryName(Path.GetDirectoryName(State.NewestInstall().Wrapper)));
                         LogLine($"установлена версия {shown}: запускаю её вместо {BuildInfo.Current}");
                         State.Spawn();
                     }

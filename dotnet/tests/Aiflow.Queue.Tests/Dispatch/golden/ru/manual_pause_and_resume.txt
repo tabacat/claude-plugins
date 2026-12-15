@@ -1,6 +1,0 @@
-== pass 1
-event paused: очередь поставлена на паузу вручную
-== pass 2
-event unpaused: очередь возобновлена
-launch s1 planner: a (aiflow:planner, opus, medium)
-task a: planning, pr None

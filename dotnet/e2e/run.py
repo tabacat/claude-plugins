@@ -2,12 +2,15 @@
 """End-to-end test: the server behind nginx (TLS) and a real aiflow node in docker compose.
 
     python3 dotnet/e2e/run.py
-    E2E_NODE_ENGINE=dotnet python3 dotnet/e2e/run.py
+    E2E_NODE_ENGINE=python-legacy python3 dotnet/e2e/run.py
 
-Needs Docker with compose v2 and Python 3.10+ (standard library only). The node image is built from
-plugins/aiflow/ of the working tree, the server image from dotnet/ (both from the repository root context).
-E2E_NODE_ENGINE picks the engine of the node: python (default) or dotnet (the .NET build of dotnet/src/Aiflow
-through the plugin wrapper); the run fails when `aiflow doctor` in the node names another engine.
+Needs Docker with compose v2, git and Python 3.10+ (standard library only). The server image is built from dotnet/
+(repository root context). E2E_NODE_ENGINE picks the node:
+  dotnet (default) — plugins/aiflow/ of the working tree with the .NET build of dotnet/src/Aiflow, in an image
+                     without Python;
+  python-legacy    — an old node: plugins/aiflow/ of LEGACY_COMMIT, the last commit with the Python engine, taken with
+                     `git archive` (a shallow clone lacks it: fetch the full history).
+The run fails when `aiflow doctor` in the node names another engine.
 E2E_SERVER_IMAGE names a prebuilt image of dotnet/Dockerfile: the server runs it without a build, and the run
 leaves it in place (CI builds it once for two runs).
 E2E_PORT changes the host port of nginx (default 8443; in GitHub Actions a free port); E2E_KEEP=1 leaves the
@@ -19,13 +22,16 @@ share containers, ports, networks or images. Exit code 0: every step passed.
 from __future__ import annotations
 
 import http.cookiejar
+import io
 import ipaddress
 import json
 import os
+import shutil
 import socket
 import ssl
 import subprocess
 import sys
+import tarfile
 import time
 import urllib.error
 import urllib.parse
@@ -40,9 +46,11 @@ WORK = E2E / ".work"
 IN_CI = bool(os.environ.get("GITHUB_RUN_ID"))
 PROJECT = (f"aiflow-e2e-{os.environ['GITHUB_RUN_ID']}-{os.environ.get('GITHUB_RUN_ATTEMPT') or '1'}"
            if IN_CI else "aiflow-e2e")
-ENGINE = os.environ.get("E2E_NODE_ENGINE") or "python"
-if ENGINE not in ("python", "dotnet"):
-    sys.exit(f"E2E_NODE_ENGINE must be python or dotnet, not {ENGINE!r}")
+ENGINE = os.environ.get("E2E_NODE_ENGINE") or "dotnet"
+if ENGINE not in ("dotnet", "python-legacy"):
+    sys.exit(f"E2E_NODE_ENGINE must be dotnet or python-legacy, not {ENGINE!r}")
+LEGACY_COMMIT = "e7a4c5a"  # the last commit whose plugin has the Python engine
+LEGACY = WORK / "legacy"  # the build context `legacy` of node/Dockerfile
 SERVER_IMAGE = os.environ.get("E2E_SERVER_IMAGE") or ""
 COMPOSE = ["docker", "compose", "-f", str(E2E / "docker-compose.yml"),
            *(["-f", str(E2E / "docker-compose.server-image.yml")] if SERVER_IMAGE else []), "-p", PROJECT]
@@ -117,7 +125,7 @@ def node_no_proxy() -> str:
 
 def compose(*args: str, check: bool = True, capture: bool = True, timeout: float = 120) -> subprocess.CompletedProcess:
     env = dict(os.environ, E2E_PORT=str(PORT), E2E_NODE_IMAGE=NODE_IMAGE, E2E_NODE_ENGINE=ENGINE,
-               E2E_NO_PROXY=node_no_proxy(), **NET)
+               E2E_LEGACY_CONTEXT=str(LEGACY), E2E_NO_PROXY=node_no_proxy(), **NET)
     p = subprocess.run([*COMPOSE, *args], env=env, text=True, encoding="utf-8", errors="replace",
                        capture_output=capture, timeout=timeout)
     if check and p.returncode != 0:
@@ -234,6 +242,26 @@ def node_requests() -> int:
     return sum(1 for line in log_text.splitlines() if line.startswith(node_ip + " ") and "/node/v1/" in line)
 
 
+def legacy_context() -> None:
+    """The build context `legacy`: plugins/aiflow/ of LEGACY_COMMIT for a python-legacy node, else an empty folder
+    (compose needs the folder for any target)."""
+    shutil.rmtree(LEGACY, ignore_errors=True)
+    LEGACY.mkdir(parents=True)
+    if ENGINE != "python-legacy":
+        return
+    p = subprocess.run(["git", "archive", "--format=tar", LEGACY_COMMIT, "plugins/aiflow"],
+                       cwd=ROOT.parent, capture_output=True)
+    if p.returncode != 0:
+        raise StepFailed(f"git archive {LEGACY_COMMIT} plugins/aiflow exited {p.returncode} (a shallow clone? fetch "
+                         f"the full history): {p.stderr.decode('utf-8', 'replace').strip()}")
+    with tarfile.open(fileobj=io.BytesIO(p.stdout)) as tar:
+        if hasattr(tarfile, "data_filter"):
+            tar.extractall(LEGACY, filter="data")
+        else:
+            tar.extractall(LEGACY)  # noqa: S202 — our own repository
+    log(f"legacy node: plugins/aiflow of {LEGACY_COMMIT}")
+
+
 def start_services() -> None:
     """docker compose up; when the network was not created (another run took the subnet meanwhile), another subnet.
     With a prebuilt server image only the node is built: `up --build` would build the server and tag it with that name."""
@@ -289,8 +317,8 @@ def step(n: int, title: str) -> None:
 
 
 def check_engine() -> None:
-    """The engine line of `aiflow doctor` in the node names ENGINE. The wrapper falls back to Python without a word
-    to the service when the .NET binary is missing, so AIFLOW_ENGINE alone proves nothing."""
+    """The engine line of `aiflow doctor` in the node names the engine of ENGINE: the old plugin falls back from one
+    engine to the other without a word to the service, so the image alone proves nothing."""
     out = node_cli("doctor", check=False).stdout
     # The line has a status mark in front ("✓ engine: dotnet — …").
     line = next((s[s.index("engine:"):].strip() for s in out.splitlines() if "engine:" in s), "")
@@ -432,6 +460,7 @@ def main() -> int:
     started = time.monotonic()
     try:
         pick_subnet()
+        legacy_context()
         compose("down", "-v", "--remove-orphans", check=False)
         scenario()
         ok = True

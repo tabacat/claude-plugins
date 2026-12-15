@@ -1,8 +1,0 @@
-Another model reviewed your plan in PR #61 (task amended) before the user sees it. Its findings:
-
-1. [blocking] (Шаги) Нет шага миграции.
-2. [question] Какая версия?
-3. [None] Без важности
-4. [nit] 
-
-Obey the section "Plan check" of the plan rules. For each finding: check it against the code, then fix the plan, or disagree and say why. The reviewer can be wrong. A `question` is for the user: put it into the plan where the user will see it, do not decide it yourself. Update the PR description (gh pr edit --body-file), add a line to "Plan change history", and reply in the PR with one comment whose first line is <!-- aiflow:planner -->: one line for each finding, "fixed: how" or "disagree: why". Then run aiflow report amended --role planner --status plan_ready --pr 61 --summary "<what changed>" and end your turn. Then the reviewer looks at the corrected plan again; the request to approve the plan comes after that. Say so in your last message.

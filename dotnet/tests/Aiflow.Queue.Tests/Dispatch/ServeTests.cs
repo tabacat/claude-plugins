@@ -8,7 +8,7 @@ namespace Aiflow.Queue.Tests.Dispatch;
 /// <summary>
 /// <c>Serve</c> of <c>test_session.py</c>: the processes of <c>aiflow serve</c> that the pass keeps. The process is
 /// started by <see cref="ServeProcesses.Spawn"/> and written to serve.json by the test (the command
-/// <c>aiflow serve</c> is <c>dotnet-service</c>'s); the server is <c>python -m http.server</c>, as in Python.
+/// <c>aiflow serve</c> is <c>dotnet-service</c>'s); the server is <see cref="FakeServer"/>.
 /// </summary>
 public sealed class ServeTests : ProjectCase
 {
@@ -71,18 +71,11 @@ public sealed class ServeTests : ProjectCase
 
     private void Write(JsonObject entry) => PyJson.Write(ServePath, new JsonObject { ["dev"] = entry.DeepClone() });
 
-    /// <summary>A http.server on a free port, started and recorded as <c>start</c> does it.</summary>
+    /// <summary>A server on a free port, started and recorded as <c>start</c> does it.</summary>
     private (int Port, int Pid) StartServer()
     {
-        if (TestPython.Command is null)
-        {
-            Assert.False(TestPython.Required, TestPython.MissingInCi);
-            Skip.If(true, "no Python 3.10+");
-        }
-
         var port = FreePort();
-        var python = string.Join(' ', TestPython.Command!.Select(x => $"\"{x}\""));
-        var cmd = $"{python} -m http.server {port} --bind 127.0.0.1";
+        var cmd = FakeServer.Listen(port.ToString(System.Globalization.CultureInfo.InvariantCulture));
         var entry = Entry(cmd, port, 0, Project.Root);
         var pid = ServeProcesses.Spawn(cmd, Project.Root, port, Py.Str(entry["log"]));
         entry["pid"] = pid;
@@ -93,7 +86,7 @@ public sealed class ServeTests : ProjectCase
 
     private JsonObject Recorded() => (JsonObject)ServeFile.Entries(Store, Tid)["dev"]!;
 
-    [SkippableFact]
+    [Fact]
     public void TheServiceRestartsADeadProcessAndStopsAllAtTheEnd()
     {
         var (port, pid) = StartServer();
@@ -113,7 +106,7 @@ public sealed class ServeTests : ProjectCase
         Assert.True(WaitPort(port, open: false, 10));
     }
 
-    [SkippableFact]
+    [Fact]
     public void StopEndsTheProcessesAndDropsTheFile()
     {
         // the serve half of test_cancel_stops_the_processes: cancel_tasks → the task that ports `aiflow cancel`

@@ -1,1 +1,0 @@
-Protected paths of the project (protected_paths): .github/**, *.lock. This task may change: .github/**. Other files are not protected.

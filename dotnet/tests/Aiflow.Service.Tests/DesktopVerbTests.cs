@@ -15,7 +15,6 @@ public sealed class DesktopVerbTests : IDisposable
     private readonly List<DesktopChild> _children = [];
     private readonly Dictionary<string, string> _variables = [];
     private readonly StringWriter _stderr = new();
-    private string? _python = "py.exe";
 
     private string Home => Path.Combine(_tmp, "home");
 
@@ -30,7 +29,6 @@ public sealed class DesktopVerbTests : IDisposable
             _children.Add(child);
             return 7;
         },
-        Python = () => _python,
         Variable = name => _variables.GetValueOrDefault(name),
         Environ = () => new Dictionary<string, string> { ["PATH"] = "/a" + Path.PathSeparator + "/b" },
         Home = () => Home,
@@ -67,7 +65,7 @@ public sealed class DesktopVerbTests : IDisposable
         Assert.Equal(Home, child.Cwd);
         Assert.Equal(Log, child.LogPath);
         Assert.Equal(newest, child.Env[BuildInfo.PluginRootVariable]);
-        Assert.Equal("1", child.Env["PYTHONUTF8"]);
+        Assert.False(child.Env.ContainsKey("PYTHONUTF8"));
         Assert.Equal($"2026-12-15T10:00:00+0300 адрес: {newest} (dotnet {exe})\n", File.ReadAllText(Log));
     }
 
@@ -86,50 +84,57 @@ public sealed class DesktopVerbTests : IDisposable
     }
 
     [Fact]
-    public void Service_and_open_without_a_binary_use_the_wrapper_of_the_install()
+    public void Service_open_and_mcp_without_a_binary_use_the_wrapper_of_the_install()
     {
         var install = Plugin(Path.Combine(Cache, "1.2.3"));
-        var wrapper = Path.Combine(install, "bin", "aiflow.cmd");
-        Directory.CreateDirectory(Path.GetDirectoryName(wrapper)!);
-        File.WriteAllText(wrapper, "@echo off");
+        var wrapper = Wrapper(install);
 
         Run("--cache", Cache, "service");
         Run("--cache", Cache, "open");
-        Run("--cache", Cache, "url", Address);
+        Run("--cache", Cache, "mcp");
 
         Assert.Equal(["cmd", "/d", "/c", wrapper, "service"], _children[0].Args);
         Assert.Equal(["cmd", "/d", "/c", wrapper, "up", "--open"], _children[1].Args);
-        Assert.Equal(["py.exe", "-X", "utf8", Path.Combine(install, "scripts", "aiflow.py"), "url", Address], _children[2].Args);
+        Assert.Equal(["cmd", "/d", "/c", wrapper, "mcp"], _children[2].Args);
         Assert.Contains($"ярлык: {install} (dotnet {wrapper})\n", File.ReadAllText(Log), StringComparison.Ordinal);
     }
 
     [Fact]
-    public void Python_engine_runs_python_even_with_a_binary()
+    public void Wrapper_outside_windows_runs_itself()
     {
         var install = Plugin(Path.Combine(Cache, "1.2.3"));
-        Binary("1.2.3");
+        var wrapper = Path.Combine(install, "bin", "aiflow");
+        Directory.CreateDirectory(Path.GetDirectoryName(wrapper)!);
+        File.WriteAllText(wrapper, "#!/bin/sh");
+
+        Assert.Equal(7, DesktopVerb.Run(["--cache", Cache, "service"], _stderr, Seams with { Windows = false }));
+
+        Assert.Equal([wrapper, "service"], Assert.Single(_children).Args);
+    }
+
+    [Fact]
+    public void Engine_setting_does_not_change_what_runs()
+    {
+        Plugin(Path.Combine(Cache, "1.2.3"));
+        var exe = Binary("1.2.3");
         PyJson.Write(Path.Combine(Home, "config.json"), new JsonObject { ["engine"] = "python" });
+        _variables["AIFLOW_ENGINE"] = "python";
 
         Run("--cache", Cache, "service");
-        _variables["AIFLOW_ENGINE"] = "dotnet";
-        Run("--cache", Cache, "service");
 
-        Assert.Equal(["py.exe", "-X", "utf8", Path.Combine(install, "scripts", "aiflow.py"), "service"], _children[0].Args);
-        Assert.Equal(Binary("1.2.3"), _children[1].Args[0]);
+        Assert.Equal([exe, "service"], Assert.Single(_children).Args);
     }
 
     [Fact]
     public void Mcp_names_the_engine_on_stderr()
     {
-        var install = Plugin(Path.Combine(Cache, "1.2.3"));
-
-        Run("--cache", Cache, "mcp");
+        Plugin(Path.Combine(Cache, "1.2.3"));
         var exe = Binary("1.2.3");
+
         Run("--cache", Cache, "mcp");
 
-        Assert.Equal(["py.exe", "-X", "utf8", Path.Combine(install, "scripts", "aiflow_mcp.py")], _children[0].Args);
-        Assert.Equal([exe, "mcp"], _children[1].Args);
-        Assert.Null(_children[1].LogPath);
+        Assert.Equal([exe, "mcp"], Assert.Single(_children).Args);
+        Assert.Null(_children[0].LogPath);
         Assert.Contains($"aiflow mcp: dotnet {exe}\n", _stderr.ToString(), StringComparison.Ordinal);
     }
 
@@ -156,23 +161,40 @@ public sealed class DesktopVerbTests : IDisposable
     }
 
     [Fact]
-    public void No_binary_and_no_python_is_said_where_the_mode_writes()
+    public void Url_and_cli_without_a_binary_say_so_where_the_mode_writes()
     {
         var install = Plugin(Path.Combine(Cache, "1.2.3"));
-        _python = null;
+        Wrapper(install); // cmd would break the arguments: the wrapper is not used for these modes
 
         Assert.Equal(1, Run("--cache", Cache, "url", Address));
         Assert.Equal(1, Run("--cache", Cache, "cli", "status"));
 
         Assert.Empty(_children);
-        Assert.Equal($"2026-12-15T10:00:00+0300 адрес: aiflow: no .NET binary for {install} and no Python\n", File.ReadAllText(Log));
-        Assert.Equal($"aiflow: no .NET binary for {install} and no Python\n", _stderr.ToString());
+        // the language of the machine: the line is the same in both
+        var line = Lang.L($"aiflow: нет .NET-бинарника для {install}; запустите aiflow один раз, чтобы скачать его",
+            $"aiflow: no .NET binary for {install}; start aiflow once to download it");
+        Assert.Equal($"2026-12-15T10:00:00+0300 адрес: {line}\n", File.ReadAllText(Log));
+        Assert.Equal(line + "\n", _stderr.ToString());
+    }
+
+    [Fact]
+    public void No_binary_and_no_wrapper_runs_nothing()
+    {
+        var install = Plugin(Path.Combine(Cache, "1.2.3"));
+
+        Assert.Equal(1, Run("--cache", Cache, "service"));
+
+        Assert.Empty(_children);
+        Assert.StartsWith("2026-12-15T10:00:00+0300 автозапуск: aiflow: ", File.ReadAllText(Log), StringComparison.Ordinal);
+        Assert.Contains(".NET", File.ReadAllText(Log), StringComparison.Ordinal);
+        Assert.Contains(install, File.ReadAllText(Log), StringComparison.Ordinal);
     }
 
     [Fact]
     public void Path_of_the_child_is_the_claude_path_then_the_current_one_without_repeats()
     {
         Plugin(Path.Combine(Cache, "1.2.3"));
+        Binary("1.2.3");
         _variables["PATH"] = "/b" + Path.PathSeparator + "/c";
 
         Run("--cache", Cache, "service");
@@ -199,6 +221,14 @@ public sealed class DesktopVerbTests : IDisposable
     {
         PyJson.Write(Path.Combine(dir, ".claude-plugin", "plugin.json"), new JsonObject { ["name"] = name });
         return dir;
+    }
+
+    private static string Wrapper(string install)
+    {
+        var wrapper = Path.Combine(install, "bin", "aiflow.cmd");
+        Directory.CreateDirectory(Path.GetDirectoryName(wrapper)!);
+        File.WriteAllText(wrapper, "@echo off");
+        return wrapper;
     }
 
     private string Binary(string version)

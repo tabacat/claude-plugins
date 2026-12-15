@@ -2,7 +2,7 @@ using Aiflow.Core;
 
 namespace Aiflow.Tests;
 
-/// <summary>The basics of <c>aiflow</c>: the version, the hub, the commands that are not ported, the usage errors.</summary>
+/// <summary>The basics of <c>aiflow</c>: the version, the hub, a command without a handler, the usage errors.</summary>
 public sealed class CliTests() : CliCase("en")
 {
     [Fact]
@@ -16,21 +16,20 @@ public sealed class CliTests() : CliCase("en")
     }
 
     [Fact]
-    public void NotPortedNamesTheCommandAndFails()
+    public void NoHandlerNamesTheCommandAndFails()
     {
-        // `node`, the last example through Cli.Run, is ported; the answer stays for a command declared before its port
         var stderr = new StringWriter();
-        Assert.Equal(1, Cli.NotPorted("aiflow example", stderr));
-        Assert.Equal("\"aiflow example\" is not ported to .NET yet: run the Python version of aiflow\n", stderr.ToString());
+        Assert.Equal(1, Cli.NoHandler("aiflow example", stderr));
+        Assert.Equal("\"aiflow example\": this command has no handler\n", stderr.ToString());
     }
 
     [Fact]
-    public void NotPortedSpeaksRussian()
+    public void NoHandlerSpeaksRussian()
     {
         SetLang("ru");
         var stderr = new StringWriter();
-        Assert.Equal(1, Cli.NotPorted("aiflow example", stderr));
-        Assert.Equal("«aiflow example» ещё не перенесена в .NET: запускайте Python-версию aiflow\n", stderr.ToString());
+        Assert.Equal(1, Cli.NoHandler("aiflow example", stderr));
+        Assert.Equal("«aiflow example»: у этой команды нет обработчика\n", stderr.ToString());
     }
 
     [Fact]

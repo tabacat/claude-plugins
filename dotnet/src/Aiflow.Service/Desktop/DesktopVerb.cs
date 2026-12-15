@@ -20,9 +20,6 @@ public sealed record DesktopVerbSeams
     /// <summary>Starts the child and waits for it; → its exit code.</summary>
     public Func<DesktopChild, int> Spawn { get; init; } = DesktopVerb.SpawnAndWait;
 
-    /// <summary>The Python of the fallback (<see cref="PythonLauncher.Current"/>), or null.</summary>
-    public Func<string?> Python { get; init; } = PythonLauncher.Current;
-
     /// <summary><c>os.environ.get</c>.</summary>
     public Func<string, string?> Variable { get; init; } = Environment.GetEnvironmentVariable;
 
@@ -40,11 +37,12 @@ public sealed record DesktopVerbSeams
 }
 
 /// <summary>
-/// <c>aiflow desktop --cache &lt;dir&gt; --root &lt;dir&gt; &lt;mode&gt; [args…]</c>: what <c>launcher.py</c> and
-/// <c>mcp_launcher.py</c> do, for the entries of the <c>dotnet</c> engine. It takes the newest install of the plugin
-/// from the folder of the installs and runs that install's binary (or, without one, its <c>bin/aiflow</c> wrapper or
-/// Python) as a separate process: the binary that the entry names may belong to an install that is gone. Modes:
-/// <c>service</c>, <c>open</c> (<c>up --open</c>), <c>url &lt;address&gt;</c>, <c>cli &lt;args…&gt;</c>, <c>mcp</c>.
+/// <c>aiflow desktop --cache &lt;dir&gt; --root &lt;dir&gt; &lt;mode&gt; [args…]</c>: the command of the desktop
+/// entries (the autostart, the <c>aiflow://</c> handler, the terminal command, the MCP entry of the Claude app). It
+/// takes the newest install of the plugin from the folder of the installs and runs that install's binary (or, without
+/// one, its <c>bin/aiflow</c> wrapper, which downloads it) as a separate process: the binary that the entry names may
+/// belong to an install that is gone. Modes: <c>service</c>, <c>open</c> (<c>up --open</c>), <c>url &lt;address&gt;</c>,
+/// <c>cli &lt;args…&gt;</c>, <c>mcp</c>.
 /// </summary>
 public static class DesktopVerb
 {
@@ -103,14 +101,14 @@ public static class DesktopVerb
         env[pathKey] = ClaudeEnv.DedupePath(env.GetValueOrDefault(pathKey, string.Empty) + Path.PathSeparator
             + (seams.Variable("PATH") ?? string.Empty));
         env[BuildInfo.PluginRootVariable] = install;
-        env["PYTHONUTF8"] = "1";
 
         var (command, name) = Command(install, home, mode, verbArgs, seams);
         var logged = mode is "service" or "open" or "url";
         var log = Path.Combine(home, "service.log");
         if (command is null)
         {
-            var line = $"aiflow: no .NET binary for {install} and no Python";
+            var line = Lang.L($"aiflow: нет .NET-бинарника для {install}; запустите aiflow один раз, чтобы скачать его",
+                $"aiflow: no .NET binary for {install}; start aiflow once to download it");
             if (logged)
             {
                 AppendLog(log, $"{Stamp(seams)} {Label(mode)}: {line}\n");
@@ -173,7 +171,7 @@ public static class DesktopVerb
     }
 
     /// <summary>
-    /// The .NET binary of an install (<c>binary()</c> of <c>launcher.py</c>): an install of the plugin cache has it in
+    /// The .NET binary of an install: an install of the plugin cache has it in
     /// <c>&lt;home&gt;/bin/&lt;install folder&gt;</c>, a working copy of the repository in <c>dotnet/artifacts/aiflow</c>.
     /// </summary>
     public static string Binary(string install, string home, bool windows)
@@ -186,44 +184,32 @@ public static class DesktopVerb
     }
 
     /// <summary>
-    /// <c>command()</c> of <c>launcher.py</c>: the binary with the <c>dotnet</c> engine; without it the wrapper
-    /// <c>bin/aiflow</c> of the install, only for the modes with constant arguments (it downloads the binary or picks
-    /// Python); else Python directly, never through <c>cmd</c> (it breaks the <c>&amp;</c> of an address). → the argv
-    /// (null: nothing to run) and the engine for the log.
+    /// The program to run: the binary of the install in every mode; without it the wrapper <c>bin/aiflow</c> of the
+    /// install (<c>aiflow.cmd</c> on Windows), which downloads the binary, only for the modes with constant arguments
+    /// (<c>service</c>, <c>open</c>, <c>mcp</c>): <c>cmd</c> breaks the <c>&amp;</c> of an address and the arguments of
+    /// <c>cli</c>. → the argv (null: nothing to run) and its name for the log.
     /// </summary>
     private static (List<string>? Command, string Name) Command(string install, string home, string mode, List<string> verbArgs,
         DesktopVerbSeams seams)
     {
-        if (Engine(home, seams) == "dotnet")
+        var exe = Binary(install, home, seams.Windows);
+        if (File.Exists(exe))
         {
-            var exe = Binary(install, home, seams.Windows);
-            if (File.Exists(exe))
-            {
-                return ([exe, .. verbArgs], "dotnet " + exe);
-            }
-
-            var wrapper = Path.Combine(install, "bin", seams.Windows ? "aiflow.cmd" : "aiflow");
-            if (mode is "service" or "open" && File.Exists(wrapper))
-            {
-                List<string> run = seams.Windows ? ["cmd", "/d", "/c", wrapper] : [wrapper];
-                return ([.. run, .. verbArgs], "dotnet " + wrapper);
-            }
+            return ([exe, .. verbArgs], "dotnet " + exe);
         }
 
-        var script = Path.Combine(install, "scripts", mode == "mcp" ? "aiflow_mcp.py" : "aiflow.py");
-        if (seams.Python() is not { } python)
+        var wrapper = Path.Combine(install, "bin", seams.Windows ? "aiflow.cmd" : "aiflow");
+        if (mode is "service" or "open" or "mcp" && File.Exists(wrapper))
         {
-            return (null, string.Empty);
+            List<string> run = seams.Windows ? ["cmd", "/d", "/c", wrapper] : [wrapper];
+            return ([.. run, .. verbArgs], "dotnet " + wrapper);
         }
 
-        return (mode == "mcp" ? [python, "-X", "utf8", script] : [python, "-X", "utf8", script, .. verbArgs], "python " + script);
+        return (null, string.Empty);
     }
 
-    // engine() of launcher.py: AIFLOW_ENGINE, else "engine" of config.json, else dotnet (python only when it is set)
-    private static string Engine(string home, DesktopVerbSeams seams) =>
-        seams.Variable("AIFLOW_ENGINE") is { Length: > 0 } name ? (name == "python" ? "python" : "dotnet") : DesktopCommands.Engine(home);
-
-    private static bool IsAiflow(string dir)
+    /// <summary>The folder is an install of aiflow: its <c>.claude-plugin/plugin.json</c> names <c>aiflow</c>.</summary>
+    public static bool IsAiflow(string dir)
     {
         try
         {
@@ -245,7 +231,7 @@ public static class DesktopVerb
         _ => "автозапуск",
     };
 
-    // time.strftime("%Y-%m-%dT%H:%M:%S%z") of launcher.py
+    // the local time with its offset: 2026-01-02T03:04:05+0300
     private static string Stamp(DesktopVerbSeams seams)
     {
         var now = seams.Clock.GetLocalNow();

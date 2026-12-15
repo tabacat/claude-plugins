@@ -95,22 +95,6 @@ public static class PanelLinks
             : $"{panelUrl}#open={QuotePlus(tid)}&project={QuotePlus(key)}";
     }
 
-    /// <summary>
-    /// <c>protocol_command</c>: what the system runs for an <c>aiflow://</c> address: the windowless Python with
-    /// <c>launcher.py</c> of the home and <c>url "%1"</c>. Null when no Python is found.
-    /// </summary>
-    public static string? ProtocolCommand(string? python = null, string? home = null)
-    {
-        python ??= PythonLauncher.Current();
-        if (python is null)
-        {
-            return null;
-        }
-
-        var launcher = Path.Combine(home ?? AiflowPaths.Home(), "launcher.py");
-        return $"\"{PythonLauncher.Windowless(python, OperatingSystem.IsWindows())}\" \"{launcher}\" url \"%1\"";
-    }
-
     /// <summary>The command of <c>aiflow://</c> in <c>HKCU</c> under <paramref name="key"/>, or null. Windows only.</summary>
     public static string? RegisteredCommand(string key = ProtocolKey)
     {
@@ -164,9 +148,8 @@ public static class PanelLinks
 
 /// <summary>
 /// The links of the running service on this machine. <paramref name="expectedCommand"/> is the command the service
-/// registers for <c>aiflow://</c>; null: <see cref="DesktopCommands.ExpectedProtocolCommand"/> of this machine (the
-/// binary's with the <c>dotnet</c> engine, else the Python launcher's), looked up only when the registry has a command
-/// at all (the Python lookup runs a program).
+/// registers for <c>aiflow://</c>; null: <see cref="DesktopCommands.ExpectedProtocolCommand"/> of this machine, looked
+/// up only when the registry has a command at all.
 /// </summary>
 public sealed class PanelLinksProvider(string? expectedCommand = null) : IPanelLinks
 {

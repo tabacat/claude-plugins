@@ -1,5 +1,0 @@
-== pass 1
-launch s1 planner: a (aiflow:planner, opus, medium)
-== pass 2
-event self_start: a: simple — the planner does it itself: переношу кнопку влево
-task a: planning, pr None

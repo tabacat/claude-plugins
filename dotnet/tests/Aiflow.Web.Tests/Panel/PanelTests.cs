@@ -13,7 +13,7 @@ public sealed partial class PanelTests : IDisposable
 
     public void Dispose() => _host.Dispose();
 
-    /// <summary>A panel file of <c>plugins/aiflow/</c> (<c>scripts/ui.html</c>, <c>web/*</c>), copied next to the tests.</summary>
+    /// <summary>A panel file (<c>Aiflow.Web/Panel/ui.html</c>, <c>plugins/aiflow/web/*</c>), copied next to the tests.</summary>
     private static string PluginFile(string path) => Path.Combine(AppContext.BaseDirectory, "plugin", path);
 
     [GeneratedRegex("<script\\b[^>]*>")]
@@ -87,9 +87,9 @@ public sealed partial class PanelTests : IDisposable
     }
 
     [Fact]
-    public async Task Page_is_the_current_ui_html_of_the_plugin()
+    public async Task Page_is_the_current_ui_html()
     {
-        // The node settings form came after the last vendored copy: the page is built from plugins/aiflow/scripts/ui.html.
+        // The node settings form came after the last vendored copy: the page is built from Aiflow.Web/Panel/ui.html.
         const string Marker = "id=\"nodeform\"";
         Assert.Contains(Marker, File.ReadAllText(PluginFile("ui.html")), StringComparison.Ordinal);
         using var user = await _host.UserAsync();

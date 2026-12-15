@@ -1,9 +1,0 @@
-== pass 1
-launch s1 planner: a (aiflow:planner, opus, medium)
-== pass 2
-event plan_wait: a: the plan is written, but addition #1 is not in it yet — the planner is adding it. I will tell you when the plan is ready
-== pass 3
-event plan_questions: a: plan not approved — your addition #1 is not in it yet: the planner is adding it. Approve when you get the message that the plan is ready
-== pass 4
-event plan_ready: a: plan ready — PR #7, your addition is in it
-task a: plan_review, pr 7

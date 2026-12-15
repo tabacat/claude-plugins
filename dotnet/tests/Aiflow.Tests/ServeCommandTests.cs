@@ -8,8 +8,7 @@ using Aiflow.Testing;
 namespace Aiflow.Tests;
 
 /// <summary>
-/// <c>aiflow serve</c> (<c>test_session.Serve</c>): real processes of Python's <c>http.server</c> on real ports. Without
-/// Python the tests are skipped (in CI they fail).
+/// <c>aiflow serve</c> (<c>test_session.Serve</c>): real processes of <see cref="FakeServer"/> on real ports.
 /// </summary>
 public sealed class ServeCommandTests : CliCase
 {
@@ -24,19 +23,7 @@ public sealed class ServeCommandTests : CliCase
         base.Dispose();
     }
 
-    /// <summary>The Python of the tests as separate arguments; skips the test without Python.</summary>
-    private static IReadOnlyList<string> PythonParts()
-    {
-        Skip.If(TestPython.Command is null && !TestPython.Required, "no Python 3.10+");
-        Assert.True(TestPython.Command is not null, TestPython.MissingInCi);
-        return TestPython.Command!;
-    }
-
-    /// <summary>The Python of the tests, quoted for a command line.</summary>
-    private static string Python() =>
-        string.Join(' ', PythonParts().Select(p => p.Contains(' ', StringComparison.Ordinal) ? $"\"{p}\"" : p));
-
-    private static string Server() => $"{Python()} -m http.server {{port}} --bind 127.0.0.1";
+    private static string Server() => FakeServer.Listen("{port}");
 
     private static int FreePort()
     {
@@ -47,7 +34,7 @@ public sealed class ServeCommandTests : CliCase
 
     private JsonObject Entry(string name = "dev") => (JsonObject)ServeFile.Entries(Store, "live")[name]!;
 
-    [SkippableFact]
+    [Fact]
     public void Start_list_and_stop()
     {
         var server = Server();
@@ -84,12 +71,10 @@ public sealed class ServeCommandTests : CliCase
         Assert.NotEqual(ServeProcesses.PortFirst, ServeProcesses.FreePort(Store));
     }
 
-    [SkippableFact]
+    [Fact]
     public void A_command_that_exits_reports_the_log_and_returns_1()
     {
-        var python = Python();
-
-        var (code, output, _) = Run("serve", "live", "--wait", "20", "--", $"{python} -c \"print('boom')\"");
+        var (code, output, _) = Run("serve", "live", "--wait", "20", "--", FakeServer.Print("boom"));
 
         Assert.Equal(1, code);
         Assert.StartsWith("Процесс завершился, не открыв порт ", output, StringComparison.Ordinal);
@@ -97,30 +82,28 @@ public sealed class ServeCommandTests : CliCase
         Assert.Empty(ServeFile.Entries(Store, "live"));
     }
 
-    [SkippableFact]
+    [Fact]
     public void Dev_server_setting_is_the_default_command()
     {
         SetConfig(new JsonObject { ["dev_server"] = Server() });
 
         Assert.Equal(0, Run("serve", "live", "--wait", "20").Code);
-        Assert.Contains("http.server", Py.Str(Entry()["cmd"]), StringComparison.Ordinal);
+        Assert.Contains("--listen", Py.Str(Entry()["cmd"]), StringComparison.Ordinal);
     }
 
-    [SkippableFact]
+    [Fact]
     public void The_command_after_the_separator_keeps_its_own_options()
     {
-        var python = PythonParts();
-
         // the process prints its arguments and exits: the log shows what it got
-        var (code, output, _) = Run(["serve", "live", "--name", "web", "--wait", "20", "--", .. python, "-c",
-            "import sys; print(sys.argv[1:])", "--port", "{port}", "--host"]);
+        var (code, output, _) = Run(["serve", "live", "--name", "web", "--wait", "20", "--", FakeServer.Exe, "--print",
+            "--port", "{port}", "--host"]);
 
         Assert.Equal(1, code);
         Assert.Contains("serve-web.log", output, StringComparison.Ordinal);
-        Assert.Matches(@"\['--port', '\d+', '--host'\]", output);
+        Assert.Matches(@"args: --port \d+ --host", output);
     }
 
-    [SkippableFact]
+    [Fact]
     public void Start_twice_without_a_port_keeps_the_port_and_url()
     {
         var server = Server();

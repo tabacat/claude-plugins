@@ -1,5 +1,0 @@
-a -> None|a
-p/a -> p|a
-/a -> None|a
-p/ -> p|
-a/b/c -> a/b|c

@@ -1,8 +1,0 @@
-== pass 1
-launch s1 planner: ui (aiflow:planner, opus, high)
-== pass 2
-event needs_input: ui: обсуждение ждёт вас — откройте сессию (панель или claude attach s1)
-== pass 3
-event session: ui: переведена в интерактивную сессию — она скоро начнётся
-launch s2 worker: ui (aiflow:session, opus, medium)
-task ui: in_progress, pr None

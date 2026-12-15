@@ -1,32 +1,18 @@
-using System.Text.Json.Nodes;
-
 namespace Aiflow.Core;
 
 /// <summary>
-/// The commands that the desktop entry points of the <c>dotnet</c> engine run (the autostart, the <c>aiflow://</c>
-/// handler, the terminal command, the MCP entry of the Claude app): the .NET binary with <c>desktop --cache &lt;dir&gt;
-/// --root &lt;dir&gt; &lt;mode&gt;</c>, no Python. The service writes them and <see cref="PanelLinksProvider"/> compares
-/// with them, so both build them here. With the <c>python</c> engine (or on macOS, which has no binary) the Python
-/// launchers stay.
+/// The commands that the desktop entry points run (the autostart, the <c>aiflow://</c> handler, the terminal command,
+/// the MCP entry of the Claude app): the .NET binary with <c>desktop --cache &lt;dir&gt; --root &lt;dir&gt; &lt;mode&gt;</c>.
+/// The service writes them and <see cref="PanelLinksProvider"/> compares with them, so both build them here. macOS has
+/// no binary and no entries.
 /// </summary>
 public static class DesktopCommands
 {
-    /// <summary>The verb of the binary that replaces <c>launcher.py</c>.</summary>
+    /// <summary>The verb of the binary that the desktop entries run.</summary>
     public const string Verb = "desktop";
 
-    /// <summary>
-    /// The engine of the entries that are written: <c>"engine"</c> of <c>config.json</c> in <paramref name="home"/>;
-    /// only an explicit <c>python</c> is python, a missing or unknown value is <c>dotnet</c>. <c>AIFLOW_ENGINE</c> is not
-    /// read: the entries run later, without the environment of the writer.
-    /// </summary>
-    public static string Engine(string home) =>
-        (PyJson.Read(Path.Combine(home, "config.json")) as JsonObject)?["engine"] is JsonValue v && v.TryGetValue<string>(out var s)
-            && s == "python"
-            ? "python"
-            : "dotnet";
-
-    /// <summary>The entries run the binary: not macOS (no binary is released for it) and not the <c>python</c> engine.</summary>
-    public static bool UsesBinary(string platform, string home) => platform != "macos" && Engine(home) == "dotnet";
+    /// <summary>The entries run the binary: not on macOS, for which no binary is released.</summary>
+    public static bool UsesBinary(string platform) => platform != "macos";
 
     /// <summary>
     /// Windows: <c>conhost.exe</c> of System32 when it starts a console program without a window
@@ -43,7 +29,7 @@ public static class DesktopCommands
         return File.Exists(path) ? path : null;
     }
 
-    /// <summary>The folder of the installs: the parent of the plugin root (the <c>CACHE</c> of <c>launcher.py</c>).</summary>
+    /// <summary>The folder of the installs: the parent of the plugin root.</summary>
     public static string Cache(string root) => Path.GetDirectoryName(Full(root)) ?? Full(root);
 
     /// <summary>The arguments of the binary for <paramref name="mode"/>: <c>desktop --cache … --root … mode</c>.</summary>
@@ -64,20 +50,13 @@ public static class DesktopCommands
     public static string ProtocolCommand(string? conhost, string exe, string root) => WindowsLine(conhost, exe, root, "url \"%1\"");
 
     /// <summary>
-    /// The command that the service of this executable registers for <c>aiflow://</c>: the binary's when the engine of
-    /// the home is <c>dotnet</c> on Windows, else the Python launcher's (<see cref="PanelLinks.ProtocolCommand"/>).
+    /// The command that the service of this executable registers for <c>aiflow://</c> (Windows); null elsewhere or
+    /// without a plugin root.
     /// </summary>
-    public static string? ExpectedProtocolCommand()
-    {
-        var home = AiflowPaths.Home();
-        if (OperatingSystem.IsWindows() && UsesBinary("windows", home) && Environment.ProcessPath is { } exe
-            && AiflowPaths.PluginRoot() is { } root)
-        {
-            return ProtocolCommand(Conhost(), exe, root);
-        }
-
-        return PanelLinks.ProtocolCommand();
-    }
+    public static string? ExpectedProtocolCommand() =>
+        OperatingSystem.IsWindows() && Environment.ProcessPath is { } exe && AiflowPaths.PluginRoot() is { } root
+            ? ProtocolCommand(Conhost(), exe, root)
+            : null;
 
     /// <summary>The plugin root as the entries name it: full, without a separator at the end.</summary>
     public static string Root(string root) => Path.TrimEndingDirectorySeparator(Path.GetFullPath(root));

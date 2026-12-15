@@ -1,3 +1,0 @@
-== pass 1
-event error: a: не удалось запустить planner: launch failed
-task a: new, pr None

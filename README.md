@@ -12,8 +12,7 @@ You do two things: approve plans and answer when a task is stuck.
 
 ![aiflow panel: the “Waiting for you” pill, what waits for you, and task rows with step chains and dependency chips (CI chips appear for tasks with a PR)](docs/img/panel.png)
 
-<sub>All screenshots show a made-up project, `shop-api`. To retake them:
-`python plugins/aiflow/tests/readme_demo.py --port 18765`, see the script's docstring.</sub>
+<sub>All screenshots show a made-up project, `shop-api`.</sub>
 
 ## How it works
 
@@ -79,12 +78,13 @@ To connect it: Settings → Developer → Edit Config, add to `mcpServers` the e
 below prints, and restart the app right away.
 
 ```bash
-python <plugin folder>/scripts/aiflow_mcp.py --config
+<plugin folder>/bin/aiflow mcp --config
 ```
 
 ## Installation
 
-Requirements: Claude Code, Python 3.9+, `git`, `gh` (signed in), `opencode` with a model for reviews.
+Requirements: Claude Code, `git`, `gh` (signed in), `opencode` with a model for reviews; Windows x64 or Linux
+x64/arm64 (macOS has no build). No Python: the plugin downloads the `aiflow` binary of its version on first use.
 
 ```bash
 claude plugin marketplace add /path/to/claude-plugins

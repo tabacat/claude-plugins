@@ -12,17 +12,16 @@ public static partial class IntakeRulesCommand
 {
     public static int Run(CliContext c)
     {
-        c.Stdout.Write(Text(ServiceClient.NewestInstall().Script));
+        c.Stdout.Write(Text(ServiceClient.NewestInstall().Root));
         return 0;
     }
 
     /// <summary>
-    /// The text of <c>skills/intake/SKILL.md</c> of the install whose <c>scripts/aiflow.py</c> is
-    /// <paramref name="script"/>: without the front matter of the skill, <c>$ARGUMENTS</c> replaced.
+    /// The text of <c>skills/intake/SKILL.md</c> of the install in the folder <paramref name="install"/>: without the
+    /// front matter of the skill, <c>$ARGUMENTS</c> replaced.
     /// </summary>
-    public static string Text(string script)
+    public static string Text(string install)
     {
-        var install = Path.GetDirectoryName(Path.GetDirectoryName(script))!;
         var text = File.ReadAllText(Path.Combine(install, "skills", "intake", "SKILL.md"), new UTF8Encoding(false))
             .Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n');
         text = FrontMatter().Replace(text, string.Empty, 1);

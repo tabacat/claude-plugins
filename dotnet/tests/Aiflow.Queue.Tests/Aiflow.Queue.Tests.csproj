@@ -9,16 +9,6 @@
     <PackageReference Include="Xunit.SkippableFact" />
   </ItemGroup>
   <ItemGroup>
-    <None Include="Parity/review_parity.py" CopyToOutputDirectory="PreserveNewest" />
-    <None Include="Parity/review_round_parity.py" CopyToOutputDirectory="PreserveNewest" />
-    <None Include="Prompts/prompt_goldens.py" CopyToOutputDirectory="PreserveNewest" />
-    <None Include="Prompts/prompt_cases.json" CopyToOutputDirectory="PreserveNewest" />
-    <None Include="Prompts/golden/**" CopyToOutputDirectory="PreserveNewest" />
-    <None Include="Dispatch/dispatcher_goldens.py" CopyToOutputDirectory="PreserveNewest" />
-    <None Include="Dispatch/dispatch_cases.json" CopyToOutputDirectory="PreserveNewest" />
-    <None Include="Dispatch/golden/**" CopyToOutputDirectory="PreserveNewest" />
-  </ItemGroup>
-  <ItemGroup>
     <ProjectReference Include="..\..\src\Aiflow.Queue\Aiflow.Queue.csproj" />
     <!-- The panel state (build_state) checks of the dispatcher tests. -->
     <ProjectReference Include="..\..\src\Aiflow.View\Aiflow.View.csproj" />

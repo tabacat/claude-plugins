@@ -1,8 +1,0 @@
-== pass 1
-launch s1 planner: q (aiflow:planner, sonnet, medium)
-== pass 2
-event answered: q: кнопка в шапке
-== pass 3
-== pass 4
-event batch_done: пачка завершена: выполнено без PR 1
-task q: done, pr None

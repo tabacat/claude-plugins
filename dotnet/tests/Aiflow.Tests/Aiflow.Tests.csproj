@@ -11,6 +11,8 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\Aiflow\Aiflow.csproj" />
     <ProjectReference Include="..\Aiflow.Testing\Aiflow.Testing.csproj" />
+    <!-- The fake dev server of the serve tests is started from the output folder of the tests. -->
+    <ProjectReference Include="..\Aiflow.FakeOpencode\Aiflow.FakeOpencode.csproj" />
   </ItemGroup>
   <ItemGroup>
     <Using Include="Xunit" />

@@ -1,4 +1,0 @@
-
-This task was queued after other tasks, and they are finished. Their result is already in the base branch (for another repository: merged and published there):
-- other/lib-a: Новая версия (merged PR #5, repository <OTHER>). Result: Опубликован пакет 2.0
-- base-a: Базовая часть (merged PR #7). Result: Сделано: база.

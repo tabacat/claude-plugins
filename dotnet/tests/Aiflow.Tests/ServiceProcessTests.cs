@@ -8,8 +8,8 @@ using Aiflow.Core;
 namespace Aiflow.Tests;
 
 /// <summary>
-/// The service as a real process: <c>aiflow up</c> through the launcher of the plugin with <c>AIFLOW_ENGINE=dotnet</c>
-/// starts the published .NET build detached, <c>aiflow projects</c> sees it and <c>aiflow down</c> stops it. Needs the
+/// The service as a real process: <c>aiflow up</c> through the wrapper of the plugin starts the published .NET build
+/// detached, <c>aiflow projects</c> sees it and <c>aiflow down</c> stops it. Needs the
 /// build in <c>dotnet/artifacts/aiflow</c>: skipped without it, failed without it when
 /// <c>AIFLOW_REQUIRE_DOTNET_BUILD=1</c> (CI).
 /// </summary>
@@ -29,9 +29,9 @@ public sealed class ServiceProcessTests : CliCase
 
         Assert.Equal(0, Exec("git", ["init", "-q"]).Code); // the root of a project is the root of its repository
         var port = FreePort();
-        // "engine": "python" in the config keeps `up` from starting the service through WMI (Windows): that process has
-        // no environment, so it would not see this test's AIFLOW_HOME; the engine of the commands is the variable
-        PyJson.Write(Path.Combine(Env.AiflowHome, "config.json"), new JsonObject { ["ui_port"] = port, ["engine"] = "python" });
+        // the test's own AIFLOW_HOME keeps `up` from starting the service through WMI (Windows): that process has no
+        // environment and would not see this home
+        PyJson.Write(Path.Combine(Env.AiflowHome, "config.json"), new JsonObject { ["ui_port"] = port });
         var lockFile = Path.Combine(Env.AiflowHome, "service.lock");
         var infoFile = Path.Combine(Env.AiflowHome, "service.json");
         try
@@ -113,7 +113,6 @@ public sealed class ServiceProcessTests : CliCase
             psi.ArgumentList.Add(a);
         }
 
-        psi.Environment["AIFLOW_ENGINE"] = "dotnet";
         psi.Environment.Remove(BuildInfo.PluginRootVariable);
         using var p = new Process { StartInfo = psi };
         var stdout = new StringBuilder();

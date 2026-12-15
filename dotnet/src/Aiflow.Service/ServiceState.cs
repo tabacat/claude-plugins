@@ -78,11 +78,11 @@ public sealed class ServiceState(ServiceSeams? seams = null)
     /// <summary>
     /// <c>newest_install</c> for the service: the install that <see cref="ServiceClient.NewestInstall(string?, string?)"/>
     /// finds (the one scan of the installs, with the rank of this install by <see cref="BuildInfo.InstallRank"/>), and its
-    /// <c>bin/aiflow</c> wrapper (<c>aiflow.cmd</c> on Windows) instead of <c>scripts/aiflow.py</c>: the service runs
-    /// through the wrapper. Without a plugin root the rank is <see cref="BuildInfo.Version"/> and the script this
-    /// executable. The service must be one and the newest, whoever starts it.
+    /// <c>bin/aiflow</c> wrapper (<c>aiflow.cmd</c> on Windows): the service runs through the wrapper. Without a plugin
+    /// root the rank is <see cref="BuildInfo.Version"/> and the wrapper this executable. The service must be one and the
+    /// newest, whoever starts it.
     /// </summary>
-    public (string Rank, string Script) NewestInstall()
+    public (string Rank, string Wrapper) NewestInstall()
     {
         var root = Seams.PluginRoot ?? BuildInfo.FindPluginRoot(
             Environment.GetEnvironmentVariable(BuildInfo.PluginRootVariable), AppContext.BaseDirectory);
@@ -91,8 +91,7 @@ public sealed class ServiceState(ServiceSeams? seams = null)
             return (BuildInfo.Version, Environment.ProcessPath ?? "aiflow");
         }
 
-        var (rank, script) = ServiceClient.NewestInstall(root, BuildInfo.InstallRank(root));
-        var install = Path.GetDirectoryName(Path.GetDirectoryName(script)) ?? root;
+        var (rank, install) = ServiceClient.NewestInstall(root, BuildInfo.InstallRank(root));
         return (rank, Path.Combine(install, "bin", OperatingSystem.IsWindows() ? "aiflow.cmd" : "aiflow"));
     }
 
@@ -131,11 +130,8 @@ public sealed class ServiceState(ServiceSeams? seams = null)
         }
 
         var exe = Seams.Executable ?? throw new AiflowError(Lang.L("не найден исполняемый файл aiflow", "the aiflow executable is not found"));
-        var command = viaHelper ? $"\"{NewestInstall().Script}\" service --spawn" : $"\"{exe}\" service";
-        var env = new SortedDictionary<string, string>(ClaudeEnv.Env(), StringComparer.OrdinalIgnoreCase)
-        {
-            ["PYTHONUTF8"] = "1",
-        };
+        var command = viaHelper ? $"\"{NewestInstall().Wrapper}\" service --spawn" : $"\"{exe}\" service";
+        var env = new SortedDictionary<string, string>(ClaudeEnv.Env(), StringComparer.OrdinalIgnoreCase);
         Seams.Start(command, Home, Path.Combine(Home, "service.log"), env);
     }
 

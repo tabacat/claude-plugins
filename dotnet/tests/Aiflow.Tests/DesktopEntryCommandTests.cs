@@ -21,17 +21,20 @@ public sealed class DesktopEntryCommandTests() : CliCase("en")
                 children.Add(child);
                 return 3;
             },
-            Python = () => "py",
             Home = () => Env.AiflowHome,
             Variable = _ => null,
+            Windows = true,
         };
+        var exe = Path.Combine(Env.AiflowHome, "bin", "1.2.3", "aiflow.exe");
+        Directory.CreateDirectory(Path.GetDirectoryName(exe)!);
+        File.WriteAllText(exe, string.Empty);
         RepoRoot = () => throw new AiflowError("not a git repository");
 
         var (code, stdout, stderr) = Run("desktop", "--cache", cache, "cli", "--help", "--bogus");
 
         Assert.Equal(3, code);
         Assert.Equal(string.Empty, stdout + stderr);
-        Assert.Equal(["py", "-X", "utf8", Path.Combine(install, "scripts", "aiflow.py"), "--help", "--bogus"], Assert.Single(children).Args);
+        Assert.Equal([exe, "--help", "--bogus"], Assert.Single(children).Args);
     }
 
     [Fact]
@@ -60,15 +63,14 @@ public sealed class DesktopEntryCommandTests() : CliCase("en")
     }
 
     [Fact]
-    public void Mcp_config_of_the_python_engine_needs_python()
+    public void Mcp_config_on_macos_says_there_is_no_build()
     {
-        PyJson.Write(Path.Combine(Env.AiflowHome, "config.json"), new JsonObject { ["engine"] = "python" });
-        Desktop = Desktop with { Exe = () => Path.Combine(Tmp, "aiflow.exe"), PluginRoot = Path.Combine(Tmp, "plugin") };
+        Desktop = Desktop with { Platform = "macos", Exe = () => Path.Combine(Tmp, "aiflow.exe"), PluginRoot = Path.Combine(Tmp, "plugin") };
 
         var (code, stdout, stderr) = Run("mcp", "--config");
 
         Assert.Equal(1, code);
         Assert.Equal(string.Empty, stdout);
-        Assert.StartsWith("aiflow: ", stderr, StringComparison.Ordinal);
+        Assert.Equal("aiflow: no .NET build for macOS\n", stderr);
     }
 }
