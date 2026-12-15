@@ -4,6 +4,7 @@
 !dotnet/Directory.Build.props
 !dotnet/Directory.Packages.props
 !dotnet/src/
-!plugins/aiflow/web/
+!plugins/aiflow/agents/worker.md
+!plugins/aiflow/skills/intake/SKILL.md
 **/bin/
 **/obj/

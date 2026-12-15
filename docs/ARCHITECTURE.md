@@ -6,23 +6,24 @@
 ## Модули
 - `.claude-plugin/` — маркетплейс репозитория; единственный плагин — `plugins/aiflow`.
 - `plugins/aiflow/.claude-plugin/plugin.json` — манифест плагина. Версии в нём нет: версия — SHA коммита, каждый смерженный коммит ставится как новая версия.
-- `dotnet/` — вся логика: решение .NET `Aiflow.slnx` (CLI `aiflow`, очередь, ревью, служба, панель, MCP-сервер,
-  нода, hub). Карта проектов — `dotnet/README.md` и `dotnet/ARCHITECTURE.md`.
-- `plugins/aiflow/bin/` — обёртки запуска (`aiflow`, `aiflow.cmd`, хуки `aiflow-guard`, `aiflow-prompt`,
-  `aiflow-inbox`); `lib/engine.sh`, `lib/engine.cmd` — найти, скачать и запустить .NET-сборку `aiflow`.
-- `plugins/aiflow/web/` — файлы панели: значки, шрифты, манифесты PWA (встраиваются в сборку).
-- `plugins/aiflow/agents/` — агенты: orchestrator, planner, worker, session, explorer, researcher.
-- `plugins/aiflow/skills/` — скиллы intake, discuss, resume, ui.
-- `plugins/aiflow/prompts/` — промпты планировщика; `templates/` — файлы, которые раскладывает `aiflow init`, и промпты ревьюера.
-- `plugins/aiflow/hooks/hooks.json`, `monitors/monitors.json` — регистрация хуков и мониторов плагина.
-- `plugins/aiflow/protocol/` — контракт протокола нода ↔ сервер v1: JSON Schema, примеры, вектор подписи (проверяют тесты hub в `dotnet/tests`).
+- `dotnet/` — приложение `aiflow`: решение .NET `Aiflow.slnx` (CLI, очередь, ревью, служба, панель, MCP-сервер,
+  нода, hub), его установщики (Velopack `Setup.exe` для Windows, `dotnet/install.sh` для Linux) и выпуски
+  `app-v<версия>`. Карта проектов — `dotnet/README.md` и `dotnet/ARCHITECTURE.md`.
+- `dotnet/src/Aiflow.Core/AppFiles/` — встроенные тексты: `prompts/` (промпты планировщика), `templates/` (файлы
+  `aiflow init` и промпты ревьюера); `dotnet/src/Aiflow.Web/Panel/web/` — значки, шрифты, манифесты PWA панели.
+- `dotnet/protocol/` — контракт протокола нода ↔ сервер v1: JSON Schema, примеры, вектор подписи (проверяют тесты hub в `dotnet/tests`).
+- `plugins/aiflow/` — плагин, только тексты: без бинарника и скриптов, хуки и мониторы вызывают `aiflow` из PATH.
+- `plugins/aiflow/agents/` — агенты: orchestrator, planner, worker, session, explorer, researcher (`worker.md` встроен в приложение).
+- `plugins/aiflow/skills/` — скиллы intake, discuss, resume, ui (`intake/SKILL.md` встроен в приложение).
+- `plugins/aiflow/hooks/hooks.json`, `monitors/monitors.json`, `.mcp.json` — регистрация хуков, мониторов и MCP-сервера плагина.
 - `docs/` — документация и скриншоты для README.
 
 ## Соглашения
 - Тесты: из `dotnet/` — `dotnet test`. `tests/Aiflow.Testing` даёт подделки `claude` и `gh`, временный проект и
   часы; тест падает, если запустил бы настоящий `claude`, `gh` или `opencode`.
 - Проверки: `dotnet format --verify-no-changes`, `dotnet build -warnaserror`. CI (`.github/workflows/dotnet.yml`)
-  гоняет их и тесты на Windows и Linux, собирает бинарники и сквозной тест `dotnet/e2e`.
+  гоняет их и тесты на Windows и Linux, собирает и устанавливает пакеты приложения, сквозной тест `dotnet/e2e`;
+  push в `master` публикует выпуск `app-v<версия>`.
 - Интерфейс двуязычный (ru/en, `AIFLOW_LANG`): новые строки — через `L(ru, en)`.
 - Публичный репозиторий: никаких личных путей, логинов и почт в файлах и коммитах.
 

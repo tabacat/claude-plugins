@@ -46,17 +46,26 @@ public sealed class ServiceStateTests : ServiceCase
     }
 
     [Fact]
-    public void Service_older_than_the_newest_install_is_outdated()
+    public void Service_older_than_this_app_is_outdated()
     {
-        var own = Install("1.2.0");
-        Install("1.3.0");
-        var state = new ServiceState(Seams with { PluginRoot = own });
+        var state = new ServiceState(Seams with { OwnVersion = "1.3.0" });
 
         Assert.True(state.Outdated(new JsonObject { ["version"] = "1.2.0" }));
         Assert.False(state.Outdated(new JsonObject { ["version"] = "1.3.0" }));
+        Assert.False(state.Outdated(new JsonObject { ["version"] = "1.4.0" }));
         Assert.False(state.Outdated(new JsonObject { ["pid"] = 1 }));
         Assert.False(state.Outdated(null));
     }
+
+    [Theory]
+    [InlineData("1.0.3", "1.0.4", true)]
+    [InlineData("1.0.4", "1.0.4", false)]
+    [InlineData("1.0.5", "1.0.4", false)]
+    [InlineData("0.0.0", "1.0.4", false)]
+    [InlineData("1.0.3", "0.0.0", false)]
+    [InlineData("", "1.0.4", false)]
+    public void A_development_build_never_replaces_and_is_never_replaced(string other, string own, bool older) =>
+        Assert.Equal(older, ServiceState.Older(other, own));
 
     [Fact]
     public void Build_of_prefers_the_build_then_the_version()
@@ -89,7 +98,7 @@ public sealed class ServiceStateTests : ServiceCase
     }
 
     [Fact]
-    public void Ensure_starts_the_service_through_the_newest_wrapper_and_waits_for_it()
+    public void Ensure_starts_the_service_through_its_spawn_helper_and_waits_for_it()
     {
         File.WriteAllText(Path.Combine(Home, ServiceState.DownMarker), "x");
         OnStart = () => FakeRunning();
@@ -104,11 +113,10 @@ public sealed class ServiceStateTests : ServiceCase
     [Fact]
     public void Ensure_replaces_an_outdated_service_without_its_children()
     {
-        var own = Install("1.3.0");
         FakeRunning(version: "1.2.0");
         OnStart = () => FakeRunning(version: "1.3.0");
 
-        var data = new ServiceState(Seams with { PluginRoot = own }).Ensure();
+        var data = new ServiceState(Seams with { OwnVersion = "1.3.0" }).Ensure();
 
         Assert.Equal([(Environment.ProcessId, false)], Killed);
         Assert.Equal("1.3.0", Py.Str(data["version"]));
@@ -135,26 +143,37 @@ public sealed class ServiceStateTests : ServiceCase
     }
 
     [Fact]
-    public void Newer_install_is_taken_at_the_second_sighting_and_started_once()
+    public void A_newer_release_is_logged_once_and_never_applied()
     {
-        var own = Install("0.0.1");
-        Install("999.0.0");
-        var host = new ServiceHost(Seams with { PluginRoot = own });
-        var seen = new Dictionary<string, string>();
+        var latest = "1.0.9";
+        var applied = 0;
+        var host = new ServiceHost(Seams with
+        {
+            CheckUpdate = () => Aiflow.Service.AppUpdate.Compare("1.0.4", latest),
+            ApplyUpdate = () =>
+            {
+                applied++;
+                return string.Empty;
+            },
+        });
 
-        Assert.Null(host.NewerInstall(seen));
-        Assert.Equal("999.0.0", host.NewerInstall(seen));
-        Assert.Null(host.NewerInstall(seen));
+        host.CheckRelease();
+        host.CheckRelease();
+        latest = "1.0.4";
+        host.CheckRelease();
+
+        Assert.Single(LogText.ToString().Split('\n'), l => l.Contains("доступна версия aiflow 1.0.9", StringComparison.Ordinal));
+        Assert.Null(host.NewerRelease);
+        Assert.Equal(0, applied);
     }
 
-    // a plugin install <tmp>/installs/<version>/ as a real one: its manifest and the wrapper
-    private string Install(string version)
+    [Fact]
+    public void A_failed_release_check_is_one_log_line()
     {
-        var dir = Path.Combine(Project.Tmp, "installs", version);
-        Directory.CreateDirectory(Path.Combine(dir, ".claude-plugin"));
-        Directory.CreateDirectory(Path.Combine(dir, "bin"));
-        PyJson.Write(Path.Combine(dir, ".claude-plugin", "plugin.json"), new JsonObject { ["name"] = "aiflow", ["version"] = version });
-        File.WriteAllText(Path.Combine(dir, "bin", OperatingSystem.IsWindows() ? "aiflow.cmd" : "aiflow"), "");
-        return dir;
+        var host = new ServiceHost(Seams with { CheckUpdate = () => throw new AiflowError("no network") });
+
+        host.CheckRelease();
+
+        Assert.Contains("проверка обновления не удалась: no network", LogText.ToString(), StringComparison.Ordinal);
     }
 }

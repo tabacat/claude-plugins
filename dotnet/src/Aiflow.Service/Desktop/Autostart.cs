@@ -37,24 +37,17 @@ public sealed record DesktopPlaces
     /// <summary>The key of the user environment under <c>HKCU</c> (its <c>Path</c>).</summary>
     public string EnvironmentKey { get; init; } = "Environment";
 
-    /// <summary>The plugin root that the entries name; null: none.</summary>
-    public string? PluginRoot { get; init; } =
-        BuildInfo.FindPluginRoot(Environment.GetEnvironmentVariable(BuildInfo.PluginRootVariable), AppContext.BaseDirectory);
-
     /// <summary><c>shutil.which</c>: PowerShell.</summary>
     public Func<string, string?> Which { get; init; } = ProcessRunner.Which;
 
     /// <summary>Runs PowerShell (the startup shortcut, the WMI start).</summary>
     public RunProcess Run { get; init; } = ProcessRunner.Default;
 
-    /// <summary><c>os.environ["PATH"]</c> of this process (<c>cli_on_path</c>).</summary>
-    public Func<string?> PathVariable { get; init; } = () => Environment.GetEnvironmentVariable("PATH");
-
     /// <summary><c>os.environ.get</c>: <c>AIFLOW_HOME</c> of the WMI rule.</summary>
     public Func<string, string?> Variable { get; init; } = Environment.GetEnvironmentVariable;
 
     /// <summary>Tells the open programs that the user environment changed (<c>WM_SETTINGCHANGE</c>).</summary>
-    public Action BroadcastEnvironment { get; init; } = TerminalCommand.Broadcast;
+    public Action BroadcastEnvironment { get; init; } = UserPath.Broadcast;
 
     /// <summary>The .NET binary that the entries run (this executable), or null.</summary>
     public Func<string?> Exe { get; init; } = () => Environment.ProcessPath;
@@ -77,7 +70,7 @@ public sealed record DesktopPlaces
 /// <summary>
 /// The start of the service at sign-in (<c>STARTUP_LNK</c>, <c>_write_startup_lnk</c>, <c>_remember_autostart</c>,
 /// <c>autostart</c>, <c>autostart_missing</c>, <c>heal_autostart</c>, <c>autostart_enabled</c>, <c>_spawn_wmi</c>) and
-/// the MCP entry of the Claude app. Every entry runs the binary with <c>desktop … &lt;mode&gt;</c>.
+/// the MCP entry of the Claude app. Every entry runs the binary with <c>desktop &lt;mode&gt;</c>.
 /// </summary>
 public static class Autostart
 {
@@ -85,13 +78,13 @@ public static class Autostart
     public const string StartupLnkName = "aiflow service.lnk";
 
     /// <summary>
-    /// <c>desktop_entry</c>: the entry of <c>mcpServers</c> in <c>claude_desktop_config.json</c>: the binary with
-    /// <c>desktop … mcp</c>.
+    /// <c>desktop_entry</c>: the entry of <c>mcpServers</c> in <c>claude_desktop_config.json</c>: the installed binary
+    /// with <c>mcp</c>.
     /// </summary>
     public static JsonObject DesktopEntry(DesktopPlaces p) => new()
     {
         ["command"] = p.NeedBinary(),
-        ["args"] = new JsonArray([.. DesktopCommands.Args(Root(p), "mcp").Select(a => (JsonNode?)a)]),
+        ["args"] = new JsonArray("mcp"),
     };
 
     /// <summary><c>startup_lnk</c>: the autostart shortcut in the <c>Startup</c> folder of the user (Windows).</summary>
@@ -128,7 +121,7 @@ public static class Autostart
     /// <summary>
     /// <c>autostart</c>: starts (or no longer starts) the service at sign-in; → where. Windows: the <c>Run</c> value and
     /// the startup shortcut, both (other programs removed the <c>Run</c> value at sign-in); Linux: an autostart desktop
-    /// file. Each runs the binary with <c>desktop … service</c> (on Windows through <c>conhost --headless</c>: no
+    /// file. Each runs the binary with <c>desktop service</c> (on Windows through <c>conhost --headless</c>: no
     /// window). macOS has no binary: an error.
     /// </summary>
     public static string Enable(DesktopPlaces p, bool enable)
@@ -147,9 +140,9 @@ public static class Autostart
             {
                 // the shortcut: the first program of the Run value as the target, the rest as its arguments
                 var conhost = p.Conhost();
-                var plain = DesktopCommands.ServiceLine(null, exe, Root(p));
+                var plain = DesktopCommands.ServiceLine(null, exe);
                 var (target, arguments) = conhost is null ? (exe, plain[(exe.Length + 3)..]) : (conhost, "--headless " + plain);
-                WriteStartupLnk(p, arguments, target);
+                WriteShortcut(p, StartupLnk(p), target, arguments, "aiflow service");
             }
             else
             {
@@ -163,7 +156,7 @@ public static class Autostart
         if (exe is not null)
         {
             Directory.CreateDirectory(Path.GetDirectoryName(desktop)!);
-            File.WriteAllText(desktop, DesktopFileText(p, exe), new UTF8Encoding(false));
+            File.WriteAllText(desktop, DesktopFileText(exe), new UTF8Encoding(false));
         }
         else
         {
@@ -176,8 +169,7 @@ public static class Autostart
     /// <summary>
     /// The parts of the autostart that are there but run another command than the one written now (Windows: the
     /// <c>Run</c> value; Linux: the desktop file; the startup shortcut is not read back): an entry of an earlier
-    /// install, an old binary path after an update. Empty when the expected command cannot be built (no binary, no
-    /// plugin root).
+    /// install, an old binary path. Empty when the expected command cannot be built (no binary).
     /// </summary>
     public static List<string> Stale(DesktopPlaces p)
     {
@@ -189,7 +181,7 @@ public static class Autostart
         string expected;
         try
         {
-            expected = p.Windows ? ExpectedRunValue(p, exe) : DesktopFileText(p, exe);
+            expected = p.Windows ? ExpectedRunValue(p, exe) : DesktopFileText(exe);
         }
         catch (AiflowError)
         {
@@ -236,27 +228,6 @@ public static class Autostart
         }
 
         return p.Platform != "macos" && File.Exists(DesktopFile(p));
-    }
-
-    /// <summary>
-    /// <c>refresh_launchers</c>: at the start of the service, the terminal command of <c>aiflow app</c> is rewritten
-    /// when it runs another command than the one written now. Only for an install in the plugin cache; → the names of
-    /// those rewritten.
-    /// </summary>
-    public static List<string> RefreshLaunchers(DesktopPlaces p)
-    {
-        var done = new List<string>();
-        if (p.PluginRoot is not { } root || !BuildInfo.InPluginCache(root))
-        {
-            return done;
-        }
-
-        if (TerminalCommand.Refresh(p) is { } wrapper)
-        {
-            done.Add(Path.GetFileName(wrapper));
-        }
-
-        return done;
     }
 
     /// <summary>
@@ -322,7 +293,7 @@ public static class Autostart
         try
         {
             var env = Environ();
-            env["AIFLOW_SPAWN_CMD"] = DesktopCommands.ServiceLine(p.Conhost(), exe, Root(p));
+            env["AIFLOW_SPAWN_CMD"] = DesktopCommands.ServiceLine(p.Conhost(), exe);
             env["AIFLOW_SPAWN_CWD"] = p.Home();
             const string script = "$r = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments "
                 + "@{CommandLine=$env:AIFLOW_SPAWN_CMD; CurrentDirectory=$env:AIFLOW_SPAWN_CWD}; exit [int]$r.ReturnValue";
@@ -372,20 +343,26 @@ public static class Autostart
         }
     }
 
-    // _write_startup_lnk: the shortcut through WScript.Shell; the values go through the environment, not the command text
-    private static void WriteStartupLnk(DesktopPlaces p, string arguments, string target)
+    /// <summary>
+    /// <c>_write_startup_lnk</c>: a Windows shortcut through WScript.Shell; the values go through the environment, not
+    /// the command text. <paramref name="icon"/>: the icon file, or null for the one of the target.
+    /// </summary>
+    public static void WriteShortcut(DesktopPlaces p, string lnk, string target, string arguments, string description,
+        string? icon = null)
     {
         var ps = p.Which("powershell.exe") ?? p.Which("powershell") ?? throw new IOException("powershell.exe not found");
-        var lnk = StartupLnk(p);
         Directory.CreateDirectory(Path.GetDirectoryName(lnk)!);
         var env = Environ();
         env["AIFLOW_LNK"] = lnk;
         env["AIFLOW_LNK_TARGET"] = target;
         env["AIFLOW_LNK_ARGS"] = arguments;
         env["AIFLOW_LNK_DIR"] = p.Home();
+        env["AIFLOW_LNK_DESC"] = description;
+        env["AIFLOW_LNK_ICON"] = icon ?? string.Empty;
         const string script = "$s = (New-Object -ComObject WScript.Shell).CreateShortcut($env:AIFLOW_LNK); "
             + "$s.TargetPath = $env:AIFLOW_LNK_TARGET; $s.Arguments = $env:AIFLOW_LNK_ARGS; "
-            + "$s.WorkingDirectory = $env:AIFLOW_LNK_DIR; $s.Description = 'aiflow service'; $s.Save()";
+            + "$s.WorkingDirectory = $env:AIFLOW_LNK_DIR; $s.Description = $env:AIFLOW_LNK_DESC; "
+            + "if ($env:AIFLOW_LNK_ICON) { $s.IconLocation = $env:AIFLOW_LNK_ICON }; $s.Save()";
         var result = p.Run([ps, "-NoProfile", "-NonInteractive", "-Command", script], null, 40, env);
         if (result.ExitCode != 0 || !File.Exists(lnk))
         {
@@ -395,21 +372,21 @@ public static class Autostart
     }
 
     // the Run value: the binary, through conhost when there is one
-    private static string ExpectedRunValue(DesktopPlaces p, string exe) => DesktopCommands.ServiceLine(p.Conhost(), exe, Root(p));
+    /// <summary>The <c>Run</c> value of this executable: the binary, through conhost when there is one.</summary>
+    public static string ExpectedRunValue(DesktopPlaces p, string exe) => DesktopCommands.ServiceLine(p.Conhost(), exe);
+
+    /// <summary>Writes (or removes) the <c>Run</c> value <c>aiflow</c> (Windows).</summary>
+    public static void WriteRunValue(DesktopPlaces p, string? value) => SetRunValue(p, value);
 
     // the autostart desktop file of Linux
-    private static string DesktopFileText(DesktopPlaces p, string exe)
+    private static string DesktopFileText(string exe)
     {
-        var exec = $"{DesktopQuote(exe)} {DesktopCommands.Verb} --cache {DesktopQuote(DesktopCommands.Cache(Root(p)))} "
-            + $"--root {DesktopQuote(DesktopCommands.Root(Root(p)))} service";
+        var exec = $"{DesktopQuote(exe)} {DesktopCommands.Verb} service";
         return $"[Desktop Entry]\nType=Application\nName=aiflow\nExec={exec}\nX-GNOME-Autostart-enabled=true\nNoDisplay=true\n";
     }
 
-    private static string Root(DesktopPlaces p) => p.PluginRoot is { } root
-        ? Path.GetFullPath(root)
-        : throw new AiflowError(Lang.L("не найдена папка плагина aiflow", "the aiflow plugin folder is not found"));
-
-    private static string DesktopFile(DesktopPlaces p) => Path.Combine(p.UserHome, ".config", "autostart", "aiflow.desktop");
+    /// <summary>The autostart desktop file of Linux.</summary>
+    public static string DesktopFile(DesktopPlaces p) => Path.Combine(p.UserHome, ".config", "autostart", "aiflow.desktop");
 
     private static Dictionary<string, string> Environ()
     {

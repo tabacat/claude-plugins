@@ -1,7 +1,6 @@
 using System.Diagnostics;
 using System.Globalization;
 using System.Text;
-using System.Text.Json;
 using Aiflow.Core;
 using Aiflow.Tools;
 
@@ -29,199 +28,67 @@ public sealed record DesktopVerbSeams
     /// <summary>The aiflow home.</summary>
     public Func<string> Home { get; init; } = AiflowPaths.Home;
 
-    /// <summary>The operating system is Windows (<c>aiflow.exe</c>, <c>bin/aiflow.cmd</c>).</summary>
-    public bool Windows { get; init; } = OperatingSystem.IsWindows();
+    /// <summary>The binary that runs the mode: this executable.</summary>
+    public Func<string?> Exe { get; init; } = () => Environment.ProcessPath;
 
     /// <summary>The time of the log line.</summary>
     public TimeProvider Clock { get; init; } = TimeProvider.System;
 }
 
 /// <summary>
-/// <c>aiflow desktop --cache &lt;dir&gt; --root &lt;dir&gt; &lt;mode&gt; [args…]</c>: the command of the desktop
-/// entries (the autostart, the <c>aiflow://</c> handler, the terminal command, the MCP entry of the Claude app). It
-/// takes the newest install of the plugin from the folder of the installs and runs that install's binary (or, without
-/// one, its <c>bin/aiflow</c> wrapper, which downloads it) as a separate process: the binary that the entry names may
-/// belong to an install that is gone. Modes: <c>service</c>, <c>open</c> (<c>up --open</c>), <c>url &lt;address&gt;</c>,
-/// <c>cli &lt;args…&gt;</c>, <c>mcp</c>.
+/// <c>aiflow desktop &lt;mode&gt;</c>: the command of the desktop entries (the autostart, the <c>aiflow://</c> handler,
+/// the Start menu shortcut, the MCP entry of the Claude app). The system starts them with a short environment: the verb
+/// runs this binary again as a separate process with the PATH of a login shell, the output of the background modes
+/// appended to <c>service.log</c>. Modes: <c>service</c>, <c>open</c> (<c>up --open</c>), <c>url &lt;address&gt;</c>,
+/// <c>mcp</c>.
 /// </summary>
 public static class DesktopVerb
 {
-    private static readonly HashSet<string> Modes = new(StringComparer.Ordinal) { "service", "open", "url", "cli", "mcp" };
+    private static readonly HashSet<string> Modes = new(StringComparer.Ordinal) { "service", "open", "url", "mcp" };
 
     /// <summary>Runs the verb with the arguments after <c>desktop</c>; → the exit code.</summary>
     public static int Run(IReadOnlyList<string> args, TextWriter stderr, DesktopVerbSeams? seams = null)
     {
         seams ??= new DesktopVerbSeams();
-        string? cache = null, root = null;
-        var i = 0;
-        for (; i + 1 < args.Count && args[i] is "--cache" or "--root"; i += 2)
+        if (args.Count == 0 || !Modes.Contains(args[0]) || (args[0] == "url" && args.Count != 2)
+            || (args[0] is "service" or "open" or "mcp" && args.Count != 1))
         {
-            if (args[i] == "--cache")
-            {
-                cache = args[i + 1];
-            }
-            else
-            {
-                root = args[i + 1];
-            }
-        }
-
-        if (i >= args.Count || !Modes.Contains(args[i]) || (args[i] == "url" && args.Count != i + 2)
-            || (args[i] is "service" or "open" or "mcp" && args.Count != i + 1))
-        {
-            stderr.Write("usage: aiflow desktop --cache <dir> --root <dir> {service|open|url <address>|cli <args…>|mcp}\n");
+            stderr.Write("usage: aiflow desktop {service|open|url <address>|mcp}\n");
             return 2;
         }
 
-        var mode = args[i];
-        var rest = args.Skip(i + 1).ToList();
-        if (Install(cache, root) is not { } install)
+        var mode = args[0];
+        if (seams.Exe() is not { Length: > 0 } exe)
         {
-            if (mode == "cli")
-            {
-                stderr.Write("aiflow: the plugin is not installed (claude plugin install aiflow)\n");
-                return 1;
-            }
-
-            return 0;
+            stderr.Write("aiflow: the aiflow executable is not found\n");
+            return 1;
         }
 
         var home = seams.Home();
         Directory.CreateDirectory(home);
-        var verbArgs = mode switch
+        List<string> verbArgs = mode switch
         {
             "service" => ["service"],
             "open" => ["up", "--open"],
-            "url" => ["url", rest[0]],
-            "mcp" => ["mcp"],
-            _ => rest,
+            "url" => ["url", args[1]],
+            _ => ["mcp"],
         };
         var env = seams.Environ();
         var pathKey = env.Keys.FirstOrDefault(k => string.Equals(k, "PATH", StringComparison.OrdinalIgnoreCase)) ?? "PATH";
         env[pathKey] = ClaudeEnv.DedupePath(env.GetValueOrDefault(pathKey, string.Empty) + Path.PathSeparator
             + (seams.Variable("PATH") ?? string.Empty));
-        env[BuildInfo.PluginRootVariable] = install;
 
-        var (command, name) = Command(install, home, mode, verbArgs, seams);
-        var logged = mode is "service" or "open" or "url";
-        var log = Path.Combine(home, "service.log");
-        if (command is null)
+        if (mode is "service" or "open" or "url")
         {
-            var line = Lang.L($"aiflow: нет .NET-бинарника для {install}; запустите aiflow один раз, чтобы скачать его",
-                $"aiflow: no .NET binary for {install}; start aiflow once to download it");
-            if (logged)
-            {
-                AppendLog(log, $"{Stamp(seams)} {Label(mode)}: {line}\n");
-            }
-            else
-            {
-                stderr.Write(line + "\n");
-            }
-
-            return 1;
+            var log = Path.Combine(home, "service.log");
+            AppendLog(log, $"{Stamp(seams)} {Label(mode)}: {exe} {BuildInfo.Current}\n");
+            return seams.Spawn(new DesktopChild([exe, .. verbArgs], home, env, log));
         }
 
-        if (logged)
-        {
-            AppendLog(log, $"{Stamp(seams)} {Label(mode)}: {install} ({name})\n");
-            return seams.Spawn(new DesktopChild(command, home, env, log));
-        }
-
-        if (mode == "mcp")
-        {
-            // stdout is the MCP channel: the engine line goes to stderr, the Claude app writes it to the server log
-            stderr.Write($"aiflow mcp: {name}\n");
-            stderr.Flush();
-        }
-
-        return seams.Spawn(new DesktopChild(command, Directory.GetCurrentDirectory(), env, null));
-    }
-
-    /// <summary>
-    /// The install to run: the newest folder of <paramref name="cache"/> with the manifest of aiflow, by
-    /// <see cref="BuildInfo.InstallRank"/>; none: <paramref name="root"/> when it is one; else null.
-    /// </summary>
-    public static string? Install(string? cache, string? root)
-    {
-        string? best = null;
-        var bestRank = string.Empty;
-        if (!string.IsNullOrEmpty(cache) && Directory.Exists(cache))
-        {
-            foreach (var dir in Directory.GetDirectories(cache).Order(StringComparer.Ordinal))
-            {
-                if (!IsAiflow(dir))
-                {
-                    continue;
-                }
-
-                var rank = BuildInfo.InstallRank(dir);
-                if (best is null || ServiceClient.CompareVersions(rank, bestRank) >= 0)
-                {
-                    (best, bestRank) = (dir, rank);
-                }
-            }
-        }
-
-        if (best is not null)
-        {
-            return Path.GetFullPath(best);
-        }
-
-        return !string.IsNullOrEmpty(root) && IsAiflow(root) ? Path.GetFullPath(root) : null;
-    }
-
-    /// <summary>
-    /// The .NET binary of an install: an install of the plugin cache has it in
-    /// <c>&lt;home&gt;/bin/&lt;install folder&gt;</c>, a working copy of the repository in <c>dotnet/artifacts/aiflow</c>.
-    /// </summary>
-    public static string Binary(string install, string home, bool windows)
-    {
-        var exe = windows ? "aiflow.exe" : "aiflow";
-        var full = Path.TrimEndingDirectorySeparator(Path.GetFullPath(install));
-        return BuildInfo.InPluginCache(full)
-            ? Path.Combine(home, "bin", Path.GetFileName(full), exe)
-            : Path.Combine(Path.GetDirectoryName(Path.GetDirectoryName(full)!)!, "dotnet", "artifacts", "aiflow", exe);
-    }
-
-    /// <summary>
-    /// The program to run: the binary of the install in every mode; without it the wrapper <c>bin/aiflow</c> of the
-    /// install (<c>aiflow.cmd</c> on Windows), which downloads the binary, only for the modes with constant arguments
-    /// (<c>service</c>, <c>open</c>, <c>mcp</c>): <c>cmd</c> breaks the <c>&amp;</c> of an address and the arguments of
-    /// <c>cli</c>. → the argv (null: nothing to run) and its name for the log.
-    /// </summary>
-    private static (List<string>? Command, string Name) Command(string install, string home, string mode, List<string> verbArgs,
-        DesktopVerbSeams seams)
-    {
-        var exe = Binary(install, home, seams.Windows);
-        if (File.Exists(exe))
-        {
-            return ([exe, .. verbArgs], "dotnet " + exe);
-        }
-
-        var wrapper = Path.Combine(install, "bin", seams.Windows ? "aiflow.cmd" : "aiflow");
-        if (mode is "service" or "open" or "mcp" && File.Exists(wrapper))
-        {
-            List<string> run = seams.Windows ? ["cmd", "/d", "/c", wrapper] : [wrapper];
-            return ([.. run, .. verbArgs], "dotnet " + wrapper);
-        }
-
-        return (null, string.Empty);
-    }
-
-    /// <summary>The folder is an install of aiflow: its <c>.claude-plugin/plugin.json</c> names <c>aiflow</c>.</summary>
-    public static bool IsAiflow(string dir)
-    {
-        try
-        {
-            using var doc = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(dir, ".claude-plugin", "plugin.json")));
-            return doc.RootElement.ValueKind == JsonValueKind.Object
-                && doc.RootElement.TryGetProperty("name", out var n) && n.ValueKind == JsonValueKind.String && n.GetString() == "aiflow";
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException or ArgumentException
-            or NotSupportedException)
-        {
-            return false;
-        }
+        // stdout is the MCP channel: the engine line goes to stderr, the Claude app writes it to the server log
+        stderr.Write($"aiflow mcp: {exe} {BuildInfo.Current}\n");
+        stderr.Flush();
+        return seams.Spawn(new DesktopChild([exe, .. verbArgs], Directory.GetCurrentDirectory(), env, null));
     }
 
     private static string Label(string mode) => mode switch

@@ -19,10 +19,10 @@
     <Using Include="Xunit" />
   </ItemGroup>
   <ItemGroup>
-    <!-- The plugin's protocol (schemas and examples) and panel, and the openssl fixture are read by the tests. -->
-    <None Include="..\..\..\plugins\aiflow\protocol\**" LinkBase="protocol" CopyToOutputDirectory="PreserveNewest" />
+    <!-- The node protocol (schemas and examples), the panel, and the openssl fixture are read by the tests. -->
+    <None Include="..\..\protocol\**" LinkBase="protocol" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\..\src\Aiflow.Web\Panel\ui.html" LinkBase="plugin" CopyToOutputDirectory="PreserveNewest" />
-    <None Include="..\..\..\plugins\aiflow\web\**" LinkBase="plugin\web" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\src\Aiflow.Web\Panel\web\**" LinkBase="plugin\web" CopyToOutputDirectory="PreserveNewest" />
     <None Update="Fixtures\**" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

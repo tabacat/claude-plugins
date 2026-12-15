@@ -1,8 +1,8 @@
-"""Install the current aiflow from the marketplace repository on this machine.
+"""Install the current aiflow plugin from the marketplace repository on this machine.
 
 plugin.json has no version, so Claude Code takes the commit SHA as the version: every merged change is a
-new version, and `claude plugin update` installs it. The running aiflow service switches to the newest
-installed copy by itself.
+new version, and `claude plugin update` installs it. The plugin is text only; the app it calls is installed
+and updated apart from it (`aiflow update`, see plugins/aiflow/README.md).
 
 Meant for the aiflow setting `after_merge`; it also works by hand.
 

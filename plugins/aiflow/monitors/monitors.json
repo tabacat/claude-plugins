@@ -1,13 +1,13 @@
 [
   {
     "name": "aiflow",
-    "command": "\"${CLAUDE_PLUGIN_ROOT}/bin/aiflow\" run --events",
+    "command": "aiflow run --events",
     "description": "Очередь aiflow: события, требующие реакции",
     "when": "on-skill-invoke:aiflow:intake"
   },
   {
     "name": "aiflow-resume",
-    "command": "\"${CLAUDE_PLUGIN_ROOT}/bin/aiflow\" run --events",
+    "command": "aiflow run --events",
     "description": "Очередь aiflow (перезапуск монитора)",
     "when": "on-skill-invoke:aiflow:resume"
   }

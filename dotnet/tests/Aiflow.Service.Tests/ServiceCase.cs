@@ -32,7 +32,7 @@ public abstract class ServiceCase : IDisposable
 
     protected ServiceCase(string lang = "ru")
     {
-        foreach (var name in new[] { "AIFLOW_LANG", BuildInfo.PluginRootVariable })
+        foreach (var name in new[] { "AIFLOW_LANG" })
         {
             _old[name] = Environment.GetEnvironmentVariable(name);
         }
@@ -60,7 +60,7 @@ public abstract class ServiceCase : IDisposable
                 return true;
             },
             Executable = Path.Combine(Project.Tmp, "aiflow.exe"),
-            PluginRoot = null,
+            OwnVersion = "1.0.0",
             Log = LogText,
             ShowToasts = items => Shown.Add([.. items]),
             ClearToasts = tag => Cleared.Add(tag),

@@ -16,12 +16,19 @@ public static class DoctorCommand
         var root = c.RepositoryRoot;
         if (c.Args.Flag("hook"))
         {
-            if (root is null || !c.Store(root).Initialized)
+            var bad = new List<string>();
+            if (OlderThan(c.Args.Str("min_version"), BuildInfo.Current) is { } needed)
             {
-                return 0;
+                // in any folder: the plugin needs this app version, whatever the project is
+                bad.Add(L($"✗ приложение aiflow {BuildInfo.Current} старше нужной плагину версии {needed} — обновите: aiflow update",
+                    $"✗ the aiflow app {BuildInfo.Current} is older than the version {needed} the plugin needs: run aiflow update"));
             }
 
-            var bad = Checks(c, root, quick: true).Where(r => !r.Ok).Select(r => r.Line).ToList();
+            if (root is not null && c.Store(root).Initialized)
+            {
+                bad.AddRange(Checks(c, root, quick: true).Where(r => !r.Ok).Select(r => r.Line));
+            }
+
             if (bad.Count > 0)
             {
                 var message = L("aiflow: среда не готова", "aiflow: the environment is not ready") + "\n" + string.Join("\n", bad);
@@ -38,6 +45,21 @@ public static class DoctorCommand
         }
 
         return results.All(r => r.Ok) ? 0 : 1;
+    }
+
+    /// <summary>
+    /// <paramref name="needed"/> when the app version <paramref name="own"/> is older than it, else null. A development
+    /// build never is (it runs from the source), and an empty or non-numeric <paramref name="needed"/> asks nothing.
+    /// </summary>
+    public static string? OlderThan(string? needed, string own)
+    {
+        if (string.IsNullOrWhiteSpace(needed) || BuildInfo.IsDevVersion(own) || BuildInfo.IsDevVersion(needed.Trim()))
+        {
+            return null;
+        }
+
+        needed = needed.Trim();
+        return Service.ServiceClient.CompareVersions(BuildInfo.Numeric(own), needed) < 0 ? needed : null;
     }
 
     /// <summary><c>check</c>: <c>✓ label</c>, or <c>✗ label — hint</c>.</summary>

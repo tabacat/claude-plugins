@@ -9,7 +9,7 @@ namespace Aiflow.Tests;
 /// <summary><c>aiflow init</c>: the files it writes, the labels, the registry and the text after it.</summary>
 public sealed class InitTests : CliCase
 {
-    private static readonly string Templates = Path.Combine(RepoPaths.Root, "plugins", "aiflow", "templates");
+    private static readonly string Templates = Path.Combine(RepoPaths.Root, "dotnet", "src", "Aiflow.Core", "AppFiles", "templates");
 
     public InitTests()
     {

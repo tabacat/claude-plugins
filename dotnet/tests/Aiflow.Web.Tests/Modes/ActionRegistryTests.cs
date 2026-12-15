@@ -46,7 +46,7 @@ public sealed class ActionRegistryTests
         ("node_join", LocalOnly, ActionNeed.None),
         ("node_leave", LocalOnly, ActionNeed.None),
         ("check_update", LocalOnly, ActionNeed.None),
-        ("update_plugin", LocalOnly, ActionNeed.None),
+        ("update_app", LocalOnly, ActionNeed.None),
     ];
 
     [Fact]

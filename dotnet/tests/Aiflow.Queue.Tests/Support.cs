@@ -21,14 +21,14 @@ public sealed class ProcessStateCollection
 }
 
 /// <summary>
-/// A test of the session texts, as <c>ProjectCase</c> of the Python tests: a temporary project and aiflow home, Russian
-/// texts (<c>AIFLOW_LANG=ru</c>) and the plugin root of this repository (<c>AIFLOW_PLUGIN_ROOT</c>), where the
-/// instruction files that the prompts name are. The old values come back on dispose.
+/// A test of the session texts, as <c>ProjectCase</c> of the Python tests: a temporary project and aiflow home (where
+/// the instruction files that the prompts name are written) and Russian texts (<c>AIFLOW_LANG=ru</c>). The old values
+/// come back on dispose.
 /// </summary>
 [Collection(ProcessStateCollection.Name)]
 public abstract class PromptTests : IDisposable
 {
-    private static readonly string[] Names = ["AIFLOW_LANG", BuildInfo.PluginRootVariable];
+    private static readonly string[] Names = ["AIFLOW_LANG"];
     private readonly Dictionary<string, string?> _old = [];
 
     protected PromptTests()
@@ -39,14 +39,10 @@ public abstract class PromptTests : IDisposable
         }
 
         Environment.SetEnvironmentVariable("AIFLOW_LANG", "ru");
-        Environment.SetEnvironmentVariable(BuildInfo.PluginRootVariable, PluginRoot);
         Lang.Forget();
         Env = new TempEnv();
         Project = new TempProject();
     }
-
-    /// <summary><c>plugins/aiflow</c> of this repository.</summary>
-    public static string PluginRoot => Path.Combine(RepoPaths.Root, "plugins", "aiflow");
 
     protected TempEnv Env { get; }
 
@@ -115,8 +111,8 @@ internal static class FakeOpencode
     public static string Exe { get; } = Path.Combine(AppContext.BaseDirectory,
         OperatingSystem.IsWindows() ? "Aiflow.FakeOpencode.exe" : "Aiflow.FakeOpencode");
 
-    /// <summary>The plugin templates of this repository.</summary>
-    public static string Templates { get; } = Path.Combine(RepoPaths.Root, "plugins", "aiflow", "templates");
+    /// <summary>The templates of this repository that the app embeds.</summary>
+    public static string Templates { get; } = Path.Combine(RepoPaths.Root, "dotnet", "src", "Aiflow.Core", "AppFiles", "templates");
 
     /// <summary>Writes a script to <paramref name="dir"/> and returns the command that plays it.</summary>
     public static string[] Command(string dir, params string[] lines)

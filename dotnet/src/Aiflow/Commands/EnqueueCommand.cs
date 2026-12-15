@@ -81,12 +81,11 @@ public static partial class EnqueueCommand
         {
             // The coordinator session lives for days and queues tasks by its memory of old rules: the command itself
             // keeps the rule "one message is one task", not only the text of the instructions.
-            var rules = Path.Combine(AiflowPaths.PluginRoot() ?? string.Empty, "skills", "intake", "SKILL.md");
             throw new AiflowError(
                 $"{tasks.Count} tasks in one call, nothing is queued. One user message is one task: put small unrelated "
                 + "things into ONE task and write its text as a numbered list (one PR, one planner session). "
-                + $"The current rules: {rules} (step 3) - read them again, "
-                + "they change with plugin updates. Repeat with --separate only if the user asked for separate tasks, "
+                + "The current rules: /aiflow:intake (step 3), or `aiflow intake-rules` - read them again, "
+                + "they change with updates. Repeat with --separate only if the user asked for separate tasks, "
                 + "or each task is a feature of its own, or the tasks depend on each other (depends_on).");
         }
 

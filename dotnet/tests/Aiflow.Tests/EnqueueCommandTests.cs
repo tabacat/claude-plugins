@@ -57,7 +57,9 @@ public sealed class EnqueueCommandTests : CliCase
         Assert.Equal(1, code);
         Assert.StartsWith("aiflow: 2 tasks in one call, nothing is queued.", stderr);
         Assert.Contains("numbered list", stderr);
-        Assert.Contains(Path.Combine("skills", "intake", "SKILL.md"), stderr);
+        Assert.Contains("/aiflow:intake", stderr);
+        Assert.Contains("`aiflow intake-rules`", stderr);
+        Assert.DoesNotContain("SKILL.md", stderr);
         Assert.Null(Store.Task("x1"));
         Assert.Equal(0, Run("enqueue", two, "--separate").Code);
         Assert.NotNull(Store.Task("x2"));

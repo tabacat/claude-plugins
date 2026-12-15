@@ -39,7 +39,7 @@ public static class ServiceCommands
             StartTray = Tray.Starter(seams.Executable),
             SpawnWmi = () => Autostart.SpawnWmi(places),
             RegisterProtocol = enable => AppProtocol.Register(places, enable),
-            RefreshLaunchers = () => Autostart.RefreshLaunchers(places),
+            CleanLegacy = () => LegacyCleanup.Run(places, rewriteEntries: !BuildInfo.IsDev),
             HealAutostart = () => Autostart.Heal(places),
             DropOldShortcut = () => Tray.DropOldShortcut(ServiceClient.Home()),
             InstalledApp = installedApp,
@@ -147,8 +147,8 @@ public static class ServiceCommands
     }
 
     /// <summary>
-    /// <c>cmd_app</c>: aiflow as an app: the start of the service at sign-in, the terminal command and the panel
-    /// installed as an app (PWA); <c>--remove</c> takes back what aiflow wrote.
+    /// <c>cmd_app</c>: aiflow as an app: the start of the service at sign-in, <c>aiflow://</c> and the panel installed
+    /// as an app (PWA); <c>--remove</c> takes back what aiflow wrote.
     /// </summary>
     public static int App(RootlessContext r)
     {
@@ -158,12 +158,6 @@ public static class ServiceCommands
         if (c.Args.Flag("remove"))
         {
             c.Print(Lang.L("Автозапуск выключен: ", "Start at sign-in is off: ") + SetAutostart(c, false));
-            if (InstallCli(c, false) is not null)
-            {
-                c.Print(Lang.L("Команда aiflow убрана из терминала: ", "The aiflow command is removed from the terminal: ")
-                    + TerminalCommand.CliPath(places));
-            }
-
             if (places.Windows)
             {
                 seams.DropOldShortcut();
@@ -190,28 +184,6 @@ public static class ServiceCommands
         }
 
         c.Print(Lang.L("Автозапуск при входе в систему включён: ", "Start at sign-in is on: ") + SetAutostart(c, true));
-        try
-        {
-            if (InstallCli(c, true) is not null)
-            {
-                c.Print(Lang.L("Команда aiflow для терминала: ", "The aiflow command for the terminal: ") + TerminalCommand.CliPath(places)
-                    + (places.Windows
-                        ? Lang.L(" (в уже открытых терминалах — после их перезапуска)", " (in terminals already open: after a restart)")
-                        : string.Empty));
-            }
-
-            if (!places.Windows && !TerminalCommand.CliOnPath(places))
-            {
-                var dir = Path.GetDirectoryName(TerminalCommand.CliPath(places));
-                c.Print(Lang.L($"Добавьте {dir} в PATH, чтобы команда aiflow работала в терминале.",
-                    $"Add {dir} to PATH for the aiflow command to work in the terminal."));
-            }
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Security.SecurityException)
-        {
-            c.Print(Lang.L($"Команда aiflow для терминала не установлена: {e.Message}", $"The aiflow command for the terminal is not set up: {e.Message}"));
-        }
-
         if (places.Windows)
         {
             seams.DropOldShortcut();
@@ -488,9 +460,6 @@ public static class ServiceCommands
 
     private static string SetAutostart(CliContext c, bool enable) =>
         c.Seams.SetAutostart is { } f ? f(enable) : Autostart.Enable(PlacesOf(c), enable);
-
-    private static string? InstallCli(CliContext c, bool enable) =>
-        c.Seams.InstallCli is { } f ? f(enable) : TerminalCommand.Install(PlacesOf(c), enable);
 
     // _port_busy
     private static bool PortBusy(int port)

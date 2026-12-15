@@ -1,144 +1,51 @@
-using System.Text.Json;
+using System.Reflection;
 
 namespace Aiflow.Core;
 
 /// <summary>
-/// What to show a person as the version (<c>BUILD</c> of <c>aiflow_core.py</c>): the number from
-/// <c>.claude-plugin/plugin.json</c> of the plugin root, or the commit SHA (the name of the install folder in the
-/// plugin cache), or <c>dev</c>.
+/// The version of the app: <c>MAJOR.MINOR.PATCH</c> (SemVer). <c>MAJOR.MINOR</c> is <c>AppVersionPrefix</c> of
+/// <c>Directory.Build.props</c>, <c>PATCH</c> the commit count of the CI build; a local build is <c>0.0.0-dev</c>.
 /// </summary>
 public static class BuildInfo
 {
-    /// <summary>The plugin root given by the wrappers in <c>bin/</c>.</summary>
-    public const string PluginRootVariable = "AIFLOW_PLUGIN_ROOT";
-
-    public const string Dev = "dev";
-
-    private static readonly Lazy<string> CurrentBuild = new(() =>
-        Of(FindPluginRoot(Environment.GetEnvironmentVariable(PluginRootVariable), AppContext.BaseDirectory)));
+    /// <summary>The version of a build that is not released (a local or test build).</summary>
+    public const string DevVersion = "0.0.0-dev";
 
     private static readonly Lazy<string> CurrentVersion = new(() =>
-        FindPluginRoot(Environment.GetEnvironmentVariable(PluginRootVariable), AppContext.BaseDirectory) is { } root
-            ? InstallRank(root)
-            : "0.0.0");
+        Of(typeof(BuildInfo).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion));
 
-    /// <summary><c>BUILD</c> of this executable. Reads only the plugin manifest: no aiflow home, no network.</summary>
-    public static string Current => CurrentBuild.Value;
+    /// <summary>The version to show: <c>1.0.57</c>, or <c>0.0.0-dev</c> for a development build.</summary>
+    public static string Current => CurrentVersion.Value;
 
-    /// <summary><c>VERSION</c>: <see cref="InstallRank"/> of this executable's plugin root; no root is <c>0.0.0</c>.</summary>
-    public static string Version => CurrentVersion.Value;
+    /// <summary>The numeric part of <see cref="Current"/> (<c>0.0.0</c> for a development build): service, panel, node.</summary>
+    public static string Version => Numeric(Current);
 
-    /// <summary>
-    /// <c>install_rank</c>: the order of plugin installs, newer is larger (compare as numbers between dots). The number
-    /// of <c>plugin.json</c> (or of the install folder name) when there is one. Without it Claude Code names the folder
-    /// by the commit SHA, and the order is the install time: <c>0.3.&lt;seconds&gt;</c> of <c>plugin.json</c>'s time,
-    /// larger than any 0.2.x. A run from a repository (not from the plugin cache) is <c>0.0.0</c>. Always X.Y.Z.
-    /// </summary>
-    public static string InstallRank(string root)
-    {
-        var manifest = ManifestVersion(root);
-        var num = manifest.Length > 0 ? manifest : Path.GetFileName(Normalize(root));
-        if (num.Length > 0 && num.Split('.').All(part => part.Length > 0 && part.All(char.IsDigit)))
-        {
-            return num;
-        }
-
-        if (!InPluginCache(root))
-        {
-            return "0.0.0";
-        }
-
-        try
-        {
-            var file = new FileInfo(ManifestPath(root));
-            if (!file.Exists)
-            {
-                return "0.0.0";
-            }
-
-            var seconds = (file.LastWriteTimeUtc - DateTime.UnixEpoch).Ticks / TimeSpan.TicksPerSecond;
-            return $"0.3.{seconds}";
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
-        {
-            return "0.0.0";
-        }
-    }
-
-    /// <summary><c>BUILD</c> for a plugin root; no root is <c>dev</c>.</summary>
-    public static string Of(string? root)
-    {
-        if (string.IsNullOrEmpty(root))
-        {
-            return Dev;
-        }
-
-        var version = ManifestVersion(root);
-        if (version.Length > 0)
-        {
-            return version;
-        }
-
-        return InPluginCache(root) ? Path.GetFileName(Normalize(root)) : Dev;
-    }
-
-    /// <summary><c>version</c> of <c>&lt;root&gt;/.claude-plugin/plugin.json</c>, or empty (<c>_manifest_version</c>).</summary>
-    public static string ManifestVersion(string root)
-    {
-        try
-        {
-            using var document = JsonDocument.Parse(File.ReadAllBytes(ManifestPath(root)));
-            if (document.RootElement.ValueKind != JsonValueKind.Object
-                || !document.RootElement.TryGetProperty("version", out var version))
-            {
-                return string.Empty;
-            }
-
-            return version.ValueKind switch
-            {
-                JsonValueKind.String => version.GetString()!,
-                JsonValueKind.Number => version.GetRawText(),
-                JsonValueKind.True => "True",
-                _ => string.Empty,
-            };
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException or ArgumentException
-            or NotSupportedException)
-        {
-            return string.Empty;
-        }
-    }
-
-    /// <summary>The folder is an install of a Claude Code plugin: <c>…/plugins/cache/&lt;marketplace&gt;/aiflow/&lt;version&gt;</c>.</summary>
-    public static bool InPluginCache(string root)
-    {
-        var grandGrandParent = new DirectoryInfo(Normalize(root)).Parent?.Parent?.Parent;
-        return grandGrandParent is not null && grandGrandParent.Name == "cache";
-    }
+    /// <summary>This is a development build: it never warns about versions and is never outdated.</summary>
+    public static bool IsDev => IsDevVersion(Current);
 
     /// <summary>
-    /// The plugin root: <paramref name="fromEnvironment"/> when set, else the nearest folder from
-    /// <paramref name="start"/> up that holds <c>.claude-plugin/plugin.json</c>, else none.
+    /// The version of an informational version: the build metadata after <c>+</c> is dropped; nothing is
+    /// <see cref="DevVersion"/>.
     /// </summary>
-    public static string? FindPluginRoot(string? fromEnvironment, string start)
+    public static string Of(string? informational)
     {
-        if (!string.IsNullOrEmpty(fromEnvironment))
+        var text = (informational ?? string.Empty).Trim();
+        var plus = text.IndexOf('+', StringComparison.Ordinal);
+        if (plus >= 0)
         {
-            return fromEnvironment;
+            text = text[..plus];
         }
 
-        for (var dir = new DirectoryInfo(Normalize(start)); dir is not null; dir = dir.Parent)
-        {
-            if (File.Exists(ManifestPath(dir.FullName)))
-            {
-                return dir.FullName;
-            }
-        }
-
-        return null;
+        return text.Length > 0 ? text : DevVersion;
     }
 
-    private static string ManifestPath(string root) => Path.Combine(root, ".claude-plugin", "plugin.json");
+    /// <summary>The numeric part of a version: <c>1.0.57-dev</c> → <c>1.0.57</c>.</summary>
+    public static string Numeric(string version)
+    {
+        var cut = version.IndexOfAny(['-', '+']);
+        return cut >= 0 ? version[..cut] : version;
+    }
 
-    private static string Normalize(string path) => Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
+    /// <summary>A version with a pre-release part (<c>-dev</c>) or the zero version is a development build.</summary>
+    public static bool IsDevVersion(string version) => version.Contains('-', StringComparison.Ordinal) || Numeric(version) == "0.0.0";
 }

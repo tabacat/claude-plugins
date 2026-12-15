@@ -8,6 +8,8 @@
     <ProjectReference Include="..\Aiflow.Queue\Aiflow.Queue.csproj" />
     <ProjectReference Include="..\Aiflow.View\Aiflow.View.csproj" />
     <ProjectReference Include="..\Aiflow.Web\Aiflow.Web.csproj" />
+    <!-- The Windows installer and the updates from the GitHub releases (install hooks, UpdateManager). -->
+    <PackageReference Include="Velopack" />
   </ItemGroup>
   <ItemGroup>
     <!-- The page of the MCP board, embedded so the binary needs no plugin folder. -->

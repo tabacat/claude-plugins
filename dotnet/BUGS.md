@@ -81,8 +81,8 @@ Rules:
 
 - **What happened.** The hub took `ui.html` from a pinned commit of the plugin (vendoring). Until somebody moved the pin
   and rebuilt the image, the hub showed an old panel.
-- **Fix.** The hub is in this repository and builds the panel from `plugins/aiflow/` (`hub-move`); one web server serves
-  both modes (plan, section 6).
+- **Fix.** The hub is in this repository and builds the panel from the same commit (`hub-move`; since `app-install`
+  the panel files are in `src/Aiflow.Web/Panel/`); one web server serves both modes (plan, section 6).
 - **C#:** fixed by the design.
 
 ## 6. A PR with more than 300 files could not be reviewed

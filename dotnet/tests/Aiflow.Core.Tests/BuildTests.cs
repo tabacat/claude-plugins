@@ -2,76 +2,39 @@ using Aiflow.Core;
 
 namespace Aiflow.Core.Tests;
 
-/// <summary><c>BUILD</c> of <c>aiflow_core.py</c>: manifest version, install folder in the plugin cache, <c>dev</c>.</summary>
-public sealed class BuildTests : IDisposable
+/// <summary>The app version: <c>MAJOR.MINOR.PATCH</c> of a release, <c>0.0.0-dev</c> of a local build.</summary>
+public sealed class BuildTests
 {
-    private readonly string _temp = Path.Combine(Path.GetTempPath(), "aiflow-build-" + Guid.NewGuid().ToString("N"));
+    [Theory]
+    [InlineData("1.0.57", "1.0.57")]
+    [InlineData("1.0.57+abcdef1", "1.0.57")]
+    [InlineData(" 0.0.0-dev+abcdef1 ", "0.0.0-dev")]
+    [InlineData("", BuildInfo.DevVersion)]
+    [InlineData(null, BuildInfo.DevVersion)]
+    public void TheVersionDropsTheBuildMetadata(string? informational, string expected) =>
+        Assert.Equal(expected, BuildInfo.Of(informational));
 
-    public void Dispose()
-    {
-        if (Directory.Exists(_temp))
-        {
-            Directory.Delete(_temp, recursive: true);
-        }
-    }
+    [Theory]
+    [InlineData("1.0.57", "1.0.57")]
+    [InlineData("0.0.0-dev", "0.0.0")]
+    [InlineData("1.2.3-rc.1", "1.2.3")]
+    public void TheNumericPartIsForTheServiceThePanelAndTheNode(string version, string expected) =>
+        Assert.Equal(expected, BuildInfo.Numeric(version));
 
-    [Fact]
-    public void ManifestVersionWins()
-    {
-        var root = Plugin(Path.Combine(_temp, "plugins", "cache", "market", "aiflow", "3f2a9c1"), "{\"version\": \"0.4.1\"}");
-        Assert.Equal("0.4.1", BuildInfo.Of(root));
-    }
-
-    [Fact]
-    public void InstallFolderInThePluginCacheWithoutVersion()
-    {
-        var root = Plugin(Path.Combine(_temp, "plugins", "cache", "market", "aiflow", "3f2a9c1"), "{\"name\": \"aiflow\"}");
-        Assert.True(BuildInfo.InPluginCache(root));
-        Assert.Equal("3f2a9c1", BuildInfo.Of(root));
-        Assert.Equal("3f2a9c1", BuildInfo.Of(root + Path.DirectorySeparatorChar));
-    }
+    [Theory]
+    [InlineData("0.0.0-dev", true)]
+    [InlineData("0.0.0", true)]
+    [InlineData("1.0.3-dev", true)]
+    [InlineData("1.0.3", false)]
+    public void ADevelopmentBuildHasAPreReleasePartOrTheZeroVersion(string version, bool dev) =>
+        Assert.Equal(dev, BuildInfo.IsDevVersion(version));
 
     [Fact]
-    public void DevOutsideTheCache()
+    public void ALocalBuildIsADevelopmentBuild()
     {
-        var root = Plugin(Path.Combine(_temp, "repo", "plugins", "aiflow"), "{\"name\": \"aiflow\"}");
-        Assert.False(BuildInfo.InPluginCache(root));
-        Assert.Equal("dev", BuildInfo.Of(root));
-        Assert.Equal("dev", BuildInfo.Of(null));
-    }
-
-    [Fact]
-    public void BrokenManifestIsNoVersion()
-    {
-        var root = Plugin(Path.Combine(_temp, "repo", "aiflow"), "{broken");
-        Assert.Equal(string.Empty, BuildInfo.ManifestVersion(root));
-        Assert.Equal(string.Empty, BuildInfo.ManifestVersion(Path.Combine(_temp, "missing")));
-        Assert.Equal("dev", BuildInfo.Of(root));
-    }
-
-    [Fact]
-    public void PluginRootFromTheEnvironmentOrTheNearestManifest()
-    {
-        var root = Plugin(Path.Combine(_temp, "plugin"), "{\"version\": \"1.0.0\"}");
-        var deep = Directory.CreateDirectory(Path.Combine(root, "dotnet", "bin", "Release")).FullName;
-
-        Assert.Equal("/given", BuildInfo.FindPluginRoot("/given", deep));
-        Assert.Equal(Path.GetFullPath(root), BuildInfo.FindPluginRoot(null, deep));
-        Assert.Equal(Path.GetFullPath(root), BuildInfo.FindPluginRoot(string.Empty, deep + Path.DirectorySeparatorChar));
-    }
-
-    [Fact]
-    public void NoManifestAboveIsNoRoot()
-    {
-        var plain = Directory.CreateDirectory(Path.Combine(_temp, "plain", "bin")).FullName;
-        // The temp folder itself has no plugin manifest above it on a test machine.
-        Assert.Null(BuildInfo.FindPluginRoot(null, plain));
-    }
-
-    private static string Plugin(string root, string manifest)
-    {
-        Directory.CreateDirectory(Path.Combine(root, ".claude-plugin"));
-        File.WriteAllText(Path.Combine(root, ".claude-plugin", "plugin.json"), manifest);
-        return root;
+        // the tests run a local build: CI passes -p:Version only to the published app
+        Assert.True(BuildInfo.IsDev);
+        Assert.Equal(BuildInfo.DevVersion, BuildInfo.Current);
+        Assert.Equal("0.0.0", BuildInfo.Version);
     }
 }

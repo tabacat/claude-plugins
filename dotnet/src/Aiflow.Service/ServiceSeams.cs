@@ -60,9 +60,8 @@ public sealed record ServiceSeams
     /// <summary>The running executable (<c>aiflow</c>): what <c>service --spawn</c> starts.</summary>
     public string? Executable { get; init; } = Environment.ProcessPath;
 
-    /// <summary>The plugin root of this executable; null: none (a run from a build folder).</summary>
-    public string? PluginRoot { get; init; } =
-        BuildInfo.FindPluginRoot(Environment.GetEnvironmentVariable(BuildInfo.PluginRootVariable), AppContext.BaseDirectory);
+    /// <summary>The version of this app (<see cref="BuildInfo.Version"/>): an older service is replaced by this one.</summary>
+    public string OwnVersion { get; init; } = BuildInfo.Version;
 
     /// <summary>The lines of the service log (<c>print(…, flush=True)</c>).</summary>
     public TextWriter Log { get; init; } = Console.Out;
@@ -107,10 +106,11 @@ public sealed record ServiceSeams
     public Func<bool, bool> RegisterProtocol { get; init; } = _ => false;
 
     /// <summary>
-    /// <c>refresh_launchers</c>: the launchers of the home rewritten because their template changed. None by default;
-    /// the executable composes <see cref="Autostart.RefreshLaunchers"/>.
+    /// The traces of the old delivery removed at the start of the service (launchers, the old terminal command, entries
+    /// that run something else than this executable). None by default; the executable composes
+    /// <see cref="LegacyCleanup.Run"/>.
     /// </summary>
-    public Func<List<string>> RefreshLaunchers { get; init; } = () => [];
+    public Func<List<string>> CleanLegacy { get; init; } = () => [];
 
     /// <summary><c>drop_old_shortcut</c>: removes the Start menu shortcut of aiflow before 0.2.91. No-op by default.</summary>
     public Func<bool> DropOldShortcut { get; init; } = () => false;
@@ -164,14 +164,14 @@ public sealed record ServiceSeams
     /// <summary><c>run</c> of the programs the panel waits for (<c>opencode models</c>).</summary>
     public RunProcess Run { get; init; } = ProcessRunner.Default;
 
-    /// <summary><c>version_info</c>: the installed plugin (<c>{build, marketplace, repo, commit_url, reason}</c>).</summary>
-    public Func<JsonObject> VersionInfo { get; init; } = () => Core.VersionInfo.Of();
+    /// <summary>The app version for the panel: <c>{build, release_url, can_update, reason}</c> (<see cref="AppUpdate.Info"/>).</summary>
+    public Func<JsonObject> VersionInfo { get; init; } = AppUpdate.Info;
 
-    /// <summary><c>latest_commit(repo)</c>: the newest commit of the marketplace repository.</summary>
-    public Func<string, string> LatestCommit { get; init; } = repo => PluginUpdate.LatestCommit(repo);
+    /// <summary>The newest app release: <c>{current, latest, update, latest_url}</c> (<see cref="AppUpdate.Check"/>).</summary>
+    public Func<JsonObject> CheckUpdate { get; init; } = AppUpdate.Check;
 
-    /// <summary><c>update_plugin(marketplace)</c>: updates the plugin; → the output of Claude Code.</summary>
-    public Func<string, string> UpdatePlugin { get; init; } = marketplace => PluginUpdate.UpdatePlugin(marketplace);
+    /// <summary>Downloads the newest release and restarts the app with it; → what was done (<see cref="AppUpdate.Apply"/>).</summary>
+    public Func<string> ApplyUpdate { get; init; } = AppUpdate.Apply;
 
     /// <summary>
     /// <c>_node_view</c>: the link of this machine to the server for the settings form. "Not joined" by default, so

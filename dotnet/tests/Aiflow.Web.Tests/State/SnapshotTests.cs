@@ -1,6 +1,7 @@
 using System.Net;
 using System.Text;
 using System.Text.Json;
+using Aiflow.Core;
 using Aiflow.Server.Tests.Nodes;
 using Microsoft.AspNetCore.Hosting;
 
@@ -118,7 +119,9 @@ public sealed class SnapshotTests : IDisposable
             state.EnumerateObject().Select(p => p.Name).ToArray());
         Assert.Equal("ru", state.GetProperty("lang").GetString());
         Assert.True(state.GetProperty("service").GetBoolean());
-        Assert.False(string.IsNullOrEmpty(state.GetProperty("version").GetString()));
+        // the numeric app version, also for a dev build (0.0.0-dev → 0.0.0), as in local mode
+        Assert.Equal(BuildInfo.Version, state.GetProperty("version").GetString());
+        Assert.Matches(@"^\d+\.\d+\.\d+$", state.GetProperty("version").GetString());
         Assert.Equal("2026-12-07T12:00:00Z", state.GetProperty("now").GetString());
 
         var projects = state.GetProperty("projects").EnumerateArray().ToList();

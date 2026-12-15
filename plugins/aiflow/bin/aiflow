@@ -1,6 +1,0 @@
-#!/usr/bin/env sh
-# aiflow launcher: запускает .NET-сборку aiflow. Самая новая установка плагина, загрузка и проверка сборки —
-# в lib/engine.sh.
-DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
-. "$DIR/../lib/engine.sh"
-aiflow_main cli "$@"

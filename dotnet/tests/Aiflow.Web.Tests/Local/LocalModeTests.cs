@@ -71,7 +71,7 @@ public sealed partial class LocalModeTests() : LocalCase("ru")
         var state = reply.Json;
         Assert.Equal(["version", "lang", "service", "now", "node", "projects"], state.EnumerateObject().Select(p => p.Name));
         Assert.Equal(JsonValueKind.Null, state.GetProperty("node").ValueKind);
-        Assert.Equal(BuildInfo.Current, state.GetProperty("version").GetString());
+        Assert.Equal(BuildInfo.Version, state.GetProperty("version").GetString()); // numeric, also for a dev build
         Assert.Equal("ru", state.GetProperty("lang").GetString());
         Assert.True(state.GetProperty("service").GetBoolean());
         Assert.NotNull(Time.ParseIso(state.GetProperty("now").GetString()));

@@ -1,11 +1,10 @@
 # A headless aiflow node and a stub project. Two targets, picked by run.py through E2E_NODE_ENGINE:
-#   dotnet        — the plugin from plugins/aiflow/ of the working tree with the .NET build of dotnet/src/Aiflow where
-#                   the plugin wrapper looks for it in a working copy (dotnet/artifacts/aiflow/aiflow beside
-#                   dotnet/src/Aiflow/). The image has no Python.
+#   dotnet        — the .NET build of dotnet/src/Aiflow of the working tree, as the installed app: the binary on PATH.
+#                   The image has no Python.
 #   python-legacy — an old node: plugins/aiflow/ of the last commit with the Python engine, from the build context
 #                   `legacy` that run.py makes with `git archive`. Protocol v1 still has to serve it.
-# Build context: the repository root (Dockerfile.dockerignore next to this file lets in only the plugin and the .NET
-# sources). Both targets keep git and openssl: the certs service runs this image and make-certs.sh needs openssl.
+# Build context: the repository root (Dockerfile.dockerignore next to this file lets in only the .NET build inputs and
+# the entrypoint). Both targets keep git and openssl: the certs service runs this image and make-certs.sh needs openssl.
 
 # The executable as the publish job builds it: self-contained single file for the platform of the image.
 FROM mcr.microsoft.com/dotnet/sdk:10.0 AS dotnet-build
@@ -13,7 +12,8 @@ ARG TARGETARCH
 WORKDIR /src/dotnet
 COPY dotnet/global.json dotnet/Directory.Build.props dotnet/Directory.Packages.props ./
 COPY dotnet/src/ src/
-COPY plugins/aiflow/web/ /src/plugins/aiflow/web/
+COPY plugins/aiflow/agents/worker.md /src/plugins/aiflow/agents/worker.md
+COPY plugins/aiflow/skills/intake/SKILL.md /src/plugins/aiflow/skills/intake/SKILL.md
 RUN case "${TARGETARCH:-amd64}" in arm64) rid=linux-arm64 ;; *) rid=linux-x64 ;; esac \
     && dotnet publish src/Aiflow/Aiflow.csproj -c Release -r "$rid" -o /out
 
@@ -22,12 +22,9 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends git openssl ca-certificates jq \
     && rm -rf /var/lib/apt/lists/*
 
-COPY plugins/aiflow /opt/aiflow/plugins/aiflow
-RUN mkdir -p /opt/aiflow/dotnet/src/Aiflow
-COPY --from=dotnet-build /out/aiflow /opt/aiflow/dotnet/artifacts/aiflow/aiflow
-# A shim, not a symlink: the wrapper finds lib/ and the working copy from its own folder.
-RUN printf '#!/bin/sh\nexec /opt/aiflow/plugins/aiflow/bin/aiflow "$@"\n' > /usr/local/bin/aiflow \
-    && chmod 755 /usr/local/bin/aiflow /opt/aiflow/plugins/aiflow/bin/aiflow
+# The installed app: the single-file binary on PATH, as install.sh puts it.
+COPY --from=dotnet-build /out/aiflow /usr/local/bin/aiflow
+RUN chmod 755 /usr/local/bin/aiflow
 
 ENV AIFLOW_LANG=en
 

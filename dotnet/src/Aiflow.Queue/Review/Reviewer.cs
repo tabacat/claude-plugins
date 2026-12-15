@@ -64,44 +64,50 @@ public static partial class Reviewer
 
     /// <summary>
     /// <c>reviewer_prompt</c>: the instructions of the reviewer: the project's own copy
-    /// (<c>.opencode/aiflow-&lt;name&gt;.md</c>), else the plugin template; the frontmatter is dropped. <paramref name="name"/>
-    /// is <c>reviewer</c> (code) or <c>plan-reviewer</c> (plan). <paramref name="templates"/> replaces the templates
-    /// folder of the plugin.
+    /// (<c>.opencode/aiflow-&lt;name&gt;.md</c>), else the template embedded in the app; the frontmatter is dropped.
+    /// <paramref name="name"/> is <c>reviewer</c> (code) or <c>plan-reviewer</c> (plan). <paramref name="templates"/>
+    /// replaces the embedded templates with a folder.
     /// </summary>
     public static string ReviewerPrompt(string root, string name = "reviewer", string? templates = null)
     {
-        templates ??= AiflowPaths.Templates();
-        var paths = new List<string> { Path.Combine(root, ".opencode", $"aiflow-{name}.md") };
-        if (templates is not null)
+        var text = ReadOrNull(Path.Combine(root, ".opencode", $"aiflow-{name}.md"));
+        if (text is null && templates is not null)
         {
-            paths.Add(Path.Combine(templates, $"{name}.md"));
+            text = ReadOrNull(Path.Combine(templates, $"{name}.md"));
         }
 
-        foreach (var p in paths)
+        if (text is null && templates is null && AppFiles.Names.Contains($"templates/{name}.md"))
         {
-            string text;
-            try
-            {
-                text = File.ReadAllText(p, System.Text.Encoding.UTF8);
-            }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
-            {
-                continue;
-            }
-
-            // read_text translates line ends to \n
-            text = text.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n');
-            if (text.StartsWith("---", StringComparison.Ordinal) && Count(text, "---") >= 2)
-            {
-                var first = text.IndexOf("---", 3, StringComparison.Ordinal);
-                text = text[(first + 3)..];
-            }
-
-            return text.Trim(PyWhitespace) + "\n";
+            text = AppFiles.Text($"templates/{name}.md");
         }
 
-        throw new ReviewError(Lang.L("нет инструкций ревьюера: шаблон плагина не найден",
-            "no reviewer instructions: the plugin template is not found"));
+        if (text is null)
+        {
+            throw new ReviewError(Lang.L("нет инструкций ревьюера: шаблон не найден",
+                "no reviewer instructions: the template is not found"));
+        }
+
+        // read_text translates line ends to \n
+        text = text.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n');
+        if (text.StartsWith("---", StringComparison.Ordinal) && Count(text, "---") >= 2)
+        {
+            var first = text.IndexOf("---", 3, StringComparison.Ordinal);
+            text = text[(first + 3)..];
+        }
+
+        return text.Trim(PyWhitespace) + "\n";
+    }
+
+    private static string? ReadOrNull(string path)
+    {
+        try
+        {
+            return File.ReadAllText(path, System.Text.Encoding.UTF8);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
     }
 
     /// <summary>

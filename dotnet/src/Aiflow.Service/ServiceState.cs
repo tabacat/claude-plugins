@@ -76,26 +76,14 @@ public sealed class ServiceState(ServiceSeams? seams = null)
     public static int CompareVersions(string? a, string? b) => ServiceClient.CompareVersions(a ?? string.Empty, b ?? string.Empty);
 
     /// <summary>
-    /// <c>newest_install</c> for the service: the install that <see cref="ServiceClient.NewestInstall(string?, string?)"/>
-    /// finds (the one scan of the installs, with the rank of this install by <see cref="BuildInfo.InstallRank"/>), and its
-    /// <c>bin/aiflow</c> wrapper (<c>aiflow.cmd</c> on Windows): the service runs through the wrapper. Without a plugin
-    /// root the rank is <see cref="BuildInfo.Version"/> and the wrapper this executable. The service must be one and the
-    /// newest, whoever starts it.
+    /// A service of version <paramref name="other"/> is older than <paramref name="own"/> and is replaced. A
+    /// development build (<c>0.0.0</c>) on either side never replaces and is never replaced.
     /// </summary>
-    public (string Rank, string Wrapper) NewestInstall()
-    {
-        var root = Seams.PluginRoot ?? BuildInfo.FindPluginRoot(
-            Environment.GetEnvironmentVariable(BuildInfo.PluginRootVariable), AppContext.BaseDirectory);
-        if (string.IsNullOrEmpty(root))
-        {
-            return (BuildInfo.Version, Environment.ProcessPath ?? "aiflow");
-        }
+    public static bool Older(string? other, string own) =>
+        !string.IsNullOrEmpty(other) && !BuildInfo.IsDevVersion(other) && !BuildInfo.IsDevVersion(own)
+        && CompareVersions(other, own) < 0;
 
-        var (rank, install) = ServiceClient.NewestInstall(root, BuildInfo.InstallRank(root));
-        return (rank, Path.Combine(install, "bin", OperatingSystem.IsWindows() ? "aiflow.cmd" : "aiflow"));
-    }
-
-    /// <summary><c>build_of</c>: the version of a running service for a person: the SHA or the number.</summary>
+    /// <summary><c>build_of</c>: the version of a running service for a person.</summary>
     public static string BuildOf(JsonObject? data)
     {
         if (data is null)
@@ -116,10 +104,10 @@ public sealed class ServiceState(ServiceSeams? seams = null)
     public static string PanelUrl(JsonObject? data) => PanelLinks.PanelUrl(data);
 
     /// <summary>
-    /// <c>spawn</c>: starts the service as a separate process. <paramref name="viaHelper"/>: through the newest
-    /// installed wrapper with <c>service --spawn</c>, which starts its own executable and exits at once, so the service
-    /// has no living parent; otherwise this executable's <c>service</c>, detached. On Windows the helper start goes
-    /// through WMI first (<see cref="ServiceSeams.SpawnWmi"/>): the process is not in the job object of the caller.
+    /// <c>spawn</c>: starts the service as a separate process. <paramref name="viaHelper"/>: this executable with
+    /// <c>service --spawn</c>, which starts the service and exits at once, so the service has no living parent;
+    /// otherwise this executable's <c>service</c>, detached. On Windows the helper start goes through WMI first
+    /// (<see cref="ServiceSeams.SpawnWmi"/>): the process is not in the job object of the caller.
     /// </summary>
     public void Spawn(bool viaHelper = true)
     {
@@ -130,7 +118,7 @@ public sealed class ServiceState(ServiceSeams? seams = null)
         }
 
         var exe = Seams.Executable ?? throw new AiflowError(Lang.L("не найден исполняемый файл aiflow", "the aiflow executable is not found"));
-        var command = viaHelper ? $"\"{NewestInstall().Wrapper}\" service --spawn" : $"\"{exe}\" service";
+        var command = viaHelper ? $"\"{exe}\" service --spawn" : $"\"{exe}\" service";
         var env = new SortedDictionary<string, string>(ClaudeEnv.Env(), StringComparer.OrdinalIgnoreCase);
         Seams.Start(command, Home, Path.Combine(Home, "service.log"), env);
     }
@@ -173,12 +161,12 @@ public sealed class ServiceState(ServiceSeams? seams = null)
         return ok;
     }
 
-    /// <summary><c>outdated</c>: the running service is older than the newest installed plugin version.</summary>
+    /// <summary><c>outdated</c>: the running service is older than this app (<see cref="Older"/>).</summary>
     public bool Outdated(JsonObject? data) =>
-        data is not null && Py.Truthy(data["version"]) && CompareVersions(Py.Str(data["version"]), NewestInstall().Rank) < 0;
+        data is not null && Py.Truthy(data["version"]) && Older(Py.Str(data["version"]), Seams.OwnVersion);
 
     /// <summary>
-    /// <c>ensure</c>: the service runs and is not older than the newest installed version, else it is (re)started. An
+    /// <c>ensure</c>: the service runs and is not older than this app, else it is (re)started. An
     /// explicit request of the user: removes the "stopped by the user" marker.
     /// </summary>
     public JsonObject Ensure(double wait = 20)

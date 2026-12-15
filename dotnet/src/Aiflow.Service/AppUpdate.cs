@@ -1,0 +1,177 @@
+using System.Net.Http.Headers;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Aiflow.Core;
+using Velopack;
+using Velopack.Sources;
+
+namespace Aiflow.Service;
+
+/// <summary>
+/// The updates of the app from the GitHub releases <c>app-v&lt;version&gt;</c>. A check reads the release list; an
+/// update on Windows downloads the Velopack package and restarts the app with it (the install hook of the new version
+/// starts the service again); on Linux it gives the <c>install.sh</c> command. Never silent: only the user starts it.
+/// </summary>
+public static class AppUpdate
+{
+    /// <summary>The GitHub repository of the releases.</summary>
+    public const string Repo = "tabacat/claude-plugins";
+
+    /// <summary>The tag prefix of the app releases (not <c>v*</c>: that one publishes the hub image).</summary>
+    public const string TagPrefix = "app-v";
+
+    /// <summary>The address of the repository.</summary>
+    public static string RepoUrl => $"https://github.com/{Repo}";
+
+    /// <summary>The Linux install and update command.</summary>
+    public static string LinuxCommand => $"curl -fsSL {RepoUrl}/releases/latest/download/install.sh | sh";
+
+    /// <summary>The page of the release of <paramref name="version"/>.</summary>
+    public static string ReleaseUrl(string version) => $"{RepoUrl}/releases/tag/{TagPrefix}{version}";
+
+    /// <summary>
+    /// Why this app cannot update itself, or null: a development build, Linux (rerun <c>install.sh</c>), or a copy not
+    /// installed by the installer.
+    /// </summary>
+    public static string? Unavailable()
+    {
+        if (BuildInfo.IsDev)
+        {
+            return Lang.L("сборка для разработки, не установленное приложение", "a development build, not the installed app");
+        }
+
+        if (!OperatingSystem.IsWindows())
+        {
+            return Lang.L("на Linux обновление — повторный запуск install.sh: ", "on Linux, update by running install.sh again: ") + LinuxCommand;
+        }
+
+        return Manager().IsInstalled ? null
+            : Lang.L("приложение запущено не из установки (Setup.exe)", "the app does not run from its install (Setup.exe)");
+    }
+
+    /// <summary>The version for the panel: <c>{build, release_url, can_update, reason}</c>.</summary>
+    public static JsonObject Info()
+    {
+        var reason = Unavailable();
+        return new JsonObject
+        {
+            ["build"] = BuildInfo.Current,
+            ["release_url"] = BuildInfo.IsDev ? null : ReleaseUrl(BuildInfo.Current),
+            ["can_update"] = reason is null,
+            ["reason"] = reason ?? string.Empty,
+        };
+    }
+
+    /// <summary>
+    /// The newest release: <c>{current, latest, update, latest_url}</c>. Throws <see cref="AiflowError"/> when GitHub
+    /// does not answer.
+    /// </summary>
+    public static JsonObject Check() => Compare(BuildInfo.Current, Latest(Releases()));
+
+    /// <summary>The answer of a check for <paramref name="current"/> and the newest release <paramref name="latest"/>.</summary>
+    public static JsonObject Compare(string current, string? latest) => new()
+    {
+        ["current"] = current,
+        ["latest"] = latest,
+        ["update"] = latest is not null && !BuildInfo.IsDevVersion(current)
+            && ServiceClient.CompareVersions(latest, BuildInfo.Numeric(current)) > 0,
+        ["latest_url"] = latest is null ? null : ReleaseUrl(latest),
+    };
+
+    /// <summary>
+    /// The newest app version among GitHub releases (the JSON of <c>/repos/…/releases</c>): tags
+    /// <see cref="TagPrefix"/>, not drafts, not pre-releases; null: none.
+    /// </summary>
+    public static string? Latest(JsonNode? releases)
+    {
+        string? best = null;
+        foreach (var r in (releases as JsonArray ?? []).OfType<JsonObject>())
+        {
+            if (Py.Truthy(r["draft"]) || Py.Truthy(r["prerelease"]) || Py.AsString(r["tag_name"]) is not { } tag
+                || !tag.StartsWith(TagPrefix, StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            var version = tag[TagPrefix.Length..];
+            if (version.Split('.') is { Length: 3 } parts && parts.All(p => p.Length > 0 && p.All(char.IsAsciiDigit))
+                && (best is null || ServiceClient.CompareVersions(version, best) > 0))
+            {
+                best = version;
+            }
+        }
+
+        return best;
+    }
+
+    /// <summary>
+    /// Updates the app: Windows downloads the newest release and has Velopack apply it when this process exits (then
+    /// the process exits in a second, so the panel still gets the answer); → what happens. Linux: → the
+    /// <c>install.sh</c> command, nothing is changed. Throws <see cref="AiflowError"/> when it cannot update.
+    /// </summary>
+    public static string Apply() => Apply(exitAfter: TimeSpan.FromSeconds(1));
+
+    /// <summary><see cref="Apply()"/>; <paramref name="exitAfter"/> null: the caller exits itself.</summary>
+    public static string Apply(TimeSpan? exitAfter)
+    {
+        if (!OperatingSystem.IsWindows() && !BuildInfo.IsDev)
+        {
+            return Lang.L("На Linux обновите приложение командой: ", "On Linux, update the app with: ") + LinuxCommand;
+        }
+
+        if (Unavailable() is { } reason)
+        {
+            throw new AiflowError(reason);
+        }
+
+        var manager = Manager();
+        UpdateInfo? update;
+        try
+        {
+            update = manager.CheckForUpdates();
+            if (update is null)
+            {
+                return Lang.L($"Установлена последняя версия: {BuildInfo.Current}", $"You have the latest version: {BuildInfo.Current}");
+            }
+
+            manager.DownloadUpdates(update);
+            manager.WaitExitThenApplyUpdates(update.TargetFullRelease, silent: true, restart: false);
+        }
+        catch (Exception e) when (e is not AiflowError and not OutOfMemoryException)
+        {
+            throw new AiflowError(Lang.L($"обновление не удалось: {e.Message}", $"the update failed: {e.Message}"));
+        }
+
+        if (exitAfter is { } delay)
+        {
+            new Thread(() =>
+            {
+                Thread.Sleep(delay);
+                Environment.Exit(0);
+            })
+            { IsBackground = true }.Start();
+        }
+
+        var version = update.TargetFullRelease.Version.ToString();
+        return Lang.L($"Устанавливаю aiflow {version}: приложение перезапустится само.",
+            $"Installing aiflow {version}: the app restarts by itself.");
+    }
+
+    private static UpdateManager Manager() => new(new GithubSource(RepoUrl, null, prerelease: false));
+
+    private static JsonNode? Releases()
+    {
+        using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(30) };
+        http.DefaultRequestHeaders.UserAgent.Add(new ProductInfoHeaderValue("aiflow", BuildInfo.Version));
+        http.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/vnd.github+json"));
+        try
+        {
+            var text = http.GetStringAsync(new Uri($"https://api.github.com/repos/{Repo}/releases?per_page=30")).GetAwaiter().GetResult();
+            return JsonNode.Parse(text);
+        }
+        catch (Exception e) when (e is HttpRequestException or TaskCanceledException or JsonException)
+        {
+            throw new AiflowError(Lang.L($"GitHub не ответил: {e.Message}", $"GitHub did not answer: {e.Message}"));
+        }
+    }
+}

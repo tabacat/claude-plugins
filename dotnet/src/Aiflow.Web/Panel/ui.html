@@ -2530,7 +2530,7 @@ function showVersion(v) {
   if (!v) return versionFailed();
   const t = $("vertext"), b = $("verbtn"), h = $("verhint");
   const first = !t.dataset.loaded;
-  t.innerHTML = v.commit_url ? `<a href="${esc(v.commit_url)}" target="_blank" rel="noopener">${esc(v.build)}</a>` : esc(v.build);
+  t.innerHTML = v.release_url ? `<a href="${esc(v.release_url)}" target="_blank" rel="noopener">${esc(v.build)}</a>` : esc(v.build);
   t.dataset.loaded = "1";
   if (first) {  // повторная загрузка настроек не стирает результат проверки и подсказку
     b.hidden = SERVER || !v.can_update;
@@ -2555,13 +2555,13 @@ function paintVerHint() {
   h.className = s && s.k === "err" ? "hint err" : "hint";
   h.textContent = !s ? "" : s.k === "off" ? T("Проверка обновления недоступна: ", "Update check unavailable: ") + s.s
     : s.k === "latest" ? T("Установлена последняя версия", "You have the latest version")
-    : s.k === "new" ? T("Доступна новая версия: ", "A new version is available: ") + s.s.slice(0, 7)
-    : s.k === "done" ? T("Обновлено: служба перейдёт на новую версию", "Updated: the service will switch to the new version") + (s.s ? "\n" + s.s : "")
+    : s.k === "new" ? T("Доступна новая версия: ", "A new version is available: ") + s.s
+    : s.k === "done" ? s.s || T("Обновление запущено: приложение перезапустится", "The update has started: the app will restart")
     : s.s;
 }
 function setVerMode(mode, latest) {
   verMode = mode; verLatest = latest || "";
-  $("verbtn").textContent = mode === "update" ? T("Обновить до ", "Update to ") + verLatest.slice(0, 7) : T("Проверить обновление", "Check for updates");
+  $("verbtn").textContent = mode === "update" ? T("Обновить до ", "Update to ") + verLatest : T("Проверить обновление", "Check for updates");
   paintVerHint();
 }
 async function runVerAction(auto) {
@@ -2570,7 +2570,7 @@ async function runVerAction(auto) {
   try {
     if (verMode === "update") {
       h.textContent = T("Обновляю…", "Updating…");
-      const d = await postAction({ action: "update_plugin" });
+      const d = await postAction({ action: "update_app" });
       verHint = { k: "done", s: d.output || "" };
       verBusy = false; setVerMode("check");
     } else {

@@ -1,7 +1,0 @@
-#!/usr/bin/env sh
-# Хук aiflow: сообщения пользователя в чате координатора — к задаче целиком (aiflow hook prompt).
-# Срабатывает на каждое сообщение во всех сессиях, поэтому вне проекта aiflow выходит сразу, не читая настройки.
-[ -f .aiflow/config.json ] || [ -f runs/config.json ] || { cat >/dev/null; exit 0; }
-DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
-. "$DIR/../lib/engine.sh"
-aiflow_main hook hook prompt
