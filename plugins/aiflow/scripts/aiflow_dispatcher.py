@@ -24,7 +24,8 @@ from aiflow_core import (
     aiflow_home, step_finder, visited_stations, worker_choice, write_json,
 )
 import aiflow_serve
-from aiflow_store import Store, normalize_task, sync_queue
+from aiflow_store import (CI_INFRA_RERUNS, Store, bump_infra_reruns, exhausted_infra_jobs, forget_infra_reruns,
+                          infra_reruns, normalize_task, sync_queue, tell_infra_jobs)
 from aiflow_tools import Claude, GH, failed_tests
 from aiflow_usage import (collect_coordinator_usage, last_words, limit_error, pending_background, reviewer_usage,
                           transient_api_error,
@@ -1240,6 +1241,10 @@ class Dispatcher:
             if (self.q.get("base_red_ok") or {}).get("sha") in (sha, r.get("url") or sha):
                 return  # пользователь продолжил ревью и мерж поверх этой красной сборки (accept_red)
             self.q.pop("base_red_ok", None)  # красный уже другой коммит: прежнее «продолжить» не про него
+            fixing = mode != "off" or bool((self.q.get("base_fix") or {}).get("wanted"))
+            fix = self.base_fix_for(r) if fixing else {}
+            if mode != "off" and self.runner_never_comes(r, fix):
+                return  # раннер для упавших заданий не приходит: пауза ничего не дождётся, человеку уже сказано
             # note — адрес красной сборки: панель ведёт на неё ссылкой
             self.pause("integration_red", None, L(f"ветка {self.cfg['base_branch']} покраснела после мержа: "
                                                   f"{r.get('url', '')}. Задачи планируются и пишутся как обычно; "
@@ -1252,11 +1257,13 @@ class Dispatcher:
                           "ask": L(". Перезапускаю упавшие задания, а если упадут снова — спрошу вас, что делать",
                                    ". I rerun the failed jobs, and if they fail again, I ask you what to do")}.get(mode, ""),
                        note=r.get("url") or "")
-            if mode != "off" or (self.q.get("base_fix") or {}).get("wanted"):
-                self.fix_base(r)
+            if fixing:
+                self.fix_base(r, fix)
         else:
             for key in ("base_fix", "base_red", "base_red_ok"):
                 self.q.pop(key, None)
+            if r.get("conclusion") == "success":
+                forget_infra_reruns(self.store.root)  # все задания прошли: счёт перезапусков без раннера заново
             self.unpause("integration_red", L(f"ветка {self.cfg['base_branch']} снова зелёная: ревью и мерж продолжают",
                                               f"the branch {self.cfg['base_branch']} is green again: review and merge continue"))
 
@@ -1303,27 +1310,77 @@ class Dispatcher:
         fix["wanted"] = True
         self.q["base_fix"] = fix
 
-    def fix_base(self, r: dict) -> None:
-        """Красная базовая ветка чинится без человека. Сначала перезапускаются упавшие задания сборки:
-        нестабильный тест второй раз обычно проходит, и это не стоит ни токена. Упали снова — ставится задача
-        на починку. Что уже сделано для этой сборки, помнит queue.json (base_fix): sha, reruns, task."""
+    def base_fix_for(self, r: dict) -> dict:
+        """Запись base_fix для этой красной сборки: sha, reruns, task. Покраснел другой коммит — запись заново."""
         sha = str(r.get("headSha") or r.get("url") or "")
         fix = self.q.get("base_fix") or {}
         if fix.get("sha") != sha:
-            fix = {"sha": sha, "url": r.get("url") or "", "reruns": 0}  # покраснел другой коммит: всё заново
+            fix = {"sha": sha, "url": r.get("url") or "", "reruns": 0}
         self.q["base_fix"] = fix
+        return fix
+
+    def fix_task_busy(self, fix: dict) -> bool:
+        """Сборку уже чинит задача. Снятая (cancelled) не в счёт; кончившаяся — не в счёт, если пользователь
+        попросил новую."""
+        state = (self.by_id.get(fix.get("task")) or {}).get("state") if fix.get("task") else None
+        return bool(fix.get("task")) and state != "cancelled" and not (fix.get("wanted") and state in TERMINAL)
+
+    def read_base_infra(self, r: dict, fix: dict) -> None:
+        """Причина падения сборки: раннер или код. Читается раз на попытку: каждая попытка — своя причина, раннер мог
+        упасть на повторе, а мог вернуться и упасть уже код. infra — текст для человека, infra_jobs — имена заданий."""
+        attempt = int(r.get("attempt") or 1)
+        if not r.get("databaseId") or fix.get("infra_attempt") == attempt:
+            return
+        infra = self.gh.infra_failure(r["databaseId"]) or ""
+        jobs = (self.gh.infra_jobs(r["databaseId"]) or []) if infra else []
+        fix.update(infra=infra, infra_jobs=jobs, infra_attempt=attempt)
+
+    def runner_never_comes(self, r: dict, fix: dict) -> bool:
+        """Сборка упала без раннера, и одно из её заданий перезапускалось уже CI_INFRA_RERUNS раз (запись на
+        проект, общая с ревью). Тогда пауза integration_red ничего не дождётся: её нет (или она снимается), а
+        человеку один раз говорится, что раннер не приходит. Задачу, о которой попросил пользователь, это не
+        останавливает."""
+        if fix.get("wanted") or self.fix_task_busy(fix):
+            return False
+        self.read_base_infra(r, fix)
+        jobs = fix.get("infra_jobs") or []
+        if not fix.get("infra") or not jobs:
+            return False
+        spent = exhausted_infra_jobs(infra_reruns(self.store.root), jobs)
+        if not spent:
+            return False
+        base, what = self.cfg["base_branch"], ", ".join(spent)
+        self.unpause("integration_red", L(f"ветка {base}: раннер для заданий {what} не приходит — ревью и мерж его "
+                                          "больше не ждут",
+                                          f"branch {base}: no runner comes for the jobs {what}; review and merge do not "
+                                          "wait for it any longer"))
+        new = tell_infra_jobs(self.store.root, spent)
+        if new:
+            n = ", ".join(new)
+            self.emit(None, "ci_no_runner", L(
+                f"ветка {base}: задания {n} не получили раннер и после {CI_INFRA_RERUNS} перезапусков. Больше их не "
+                "перезапускаю, а ревью и мерж из-за них не держу. Почините раннер или уберите задание из workflow. "
+                f"Сборка: {fix.get('url') or r.get('url') or ''}",
+                f"branch {base}: the jobs {n} got no runner after {CI_INFRA_RERUNS} reruns. I do not rerun them again "
+                "and do not hold review and merge for them. Fix the runner or remove the job from the workflow. "
+                f"Build: {fix.get('url') or r.get('url') or ''}"))
+        return True
+
+    def fix_base(self, r: dict, fix: dict) -> None:
+        """Красная базовая ветка чинится без человека. Сначала перезапускаются упавшие задания сборки:
+        нестабильный тест второй раз обычно проходит, и это не стоит ни токена. Упали снова — ставится задача
+        на починку. Что уже сделано для этой сборки, помнит queue.json (base_fix): sha, reruns, task."""
         # задачу на починку сняли: вторую на ту же сборку не ставим, но сбой раннера перезапускать продолжаем
         state = (self.by_id.get(fix.get("task")) or {}).get("state") if fix.get("task") else None
         dropped = state == "cancelled"
         wanted = bool(fix.get("wanted"))  # пользователь сам попросил задачу на починку (fix_base)
-        if fix.get("task") and not dropped and not (wanted and state in TERMINAL):
+        if self.fix_task_busy(fix):
             return
         base, attempt = self.cfg["base_branch"], int(r.get("attempt") or 1)
         if fix.get("rerun_attempt") == attempt and age_minutes(fix.get("rerun_at")) < BASE_RERUN_WAIT:
             return  # перезапуск запрошен, но GitHub ещё показывает прежнюю, упавшую попытку
-        if r.get("databaseId") and (fix.get("infra") or fix.get("infra_attempt") != attempt):
-            # каждая попытка сборки — своя причина: раннер мог упасть на повторе, а мог вернуться и упасть уже код
-            fix.update(infra=self.gh.infra_failure(r["databaseId"]) or "", infra_attempt=attempt)
+        if wanted:
+            self.read_base_infra(r, fix)  # без просьбы пользователя её уже прочитал runner_never_comes
         if fix.get("infra") and not wanted:
             # код ни при чём: задачу не ставим, а перезапускаем упавшие задания раз в BASE_INFRA_RERUN_WAIT минут —
             # пока раннер или сеть не вернутся. Перезапуск, который стоит в очереди GitHub, сюда не доходит:
@@ -1333,6 +1390,8 @@ class Dispatcher:
             if self.gh.rerun_failed(r["databaseId"]):
                 first = not fix.get("rerun_at")
                 fix.update(rerun_at=iso(), rerun_attempt=attempt)
+                # счёт на проект: новый коммит базы и PR его не обнуляют, а предел останавливает перезапуски
+                bump_infra_reruns(self.store.root, fix.get("infra_jobs") or [], fix.get("url") or r.get("url") or "")
                 if first:
                     self.emit(None, "base_fix", L(f"ветка {base}: {fix['infra']}. Задачу на починку не ставлю: "
                                                   f"перезапускаю упавшие задания раз в {BASE_INFRA_RERUN_WAIT} мин, "

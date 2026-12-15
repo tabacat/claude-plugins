@@ -71,6 +71,15 @@ public sealed class ToastTextTests : ServiceCase
     }
 
     [Fact]
+    public void No_runner_notice_is_loud_and_has_no_buttons()
+    {
+        // nothing to fix or continue here: such a build has no pause integration_red
+        Assert.Empty(ToastTexts.Actions(Panel, new JsonObject { ["kind"] = "ci_no_runner", ["text"] = "задания analysis не получили раннер" }));
+        Assert.Contains("ci_no_runner", Settings.NotifyKinds);
+        Assert.Contains("ci_no_runner", Settings.LoudKinds);
+    }
+
+    [Fact]
     public void Without_a_token_there_are_no_signed_buttons()
     {
         var actions = ToastTexts.Actions(Panel with { Token = "" }, new JsonObject { ["kind"] = "plan_ready", ["task"] = "a" });

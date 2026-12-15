@@ -140,6 +140,7 @@ class FakeGH:
         self.runs: list[dict] = []  # push_runs: последний прогон каждого workflow, запускаемого на push
         self.runs_down = False  # gh run list не ответил
         self.infra: str | None = None
+        self.infra_names: list[str] = []  # infra_jobs: задания, упавшие без шага (пока infra задан)
         self.runner_state = None
         self.outage_state: list | None = []  # сбой GitHub по githubstatus.com; None — статус не прочитать
         self.calls: list[tuple] = []
@@ -220,6 +221,10 @@ class FakeGH:
 
     def infra_failure(self, run_id):
         return self.infra  # None — упал код; строка — раннер или сеть
+
+    def infra_jobs(self, run_id):
+        self.calls.append(("infra_jobs", run_id))
+        return list(self.infra_names) if self.infra else None  # имена заданий без раннера
 
     def repo_url(self):
         return "https://example.test/o/r"

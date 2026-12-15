@@ -91,7 +91,7 @@ public static class Settings
     {
         "goal_done", "answered", "plan_ready", "plan_updated", "needs_input", "needs_human", "merged", "done",
         "amend_lost", "paused", "unpaused", "error", "batch_done", "cancelled", "plan_questions", "after_merge_failed",
-        "base_red",
+        "base_red", "ci_no_runner",
     };
 
     /// <summary>Wake the orchestrator but show no desktop notification (<c>NO_TOAST_KINDS</c>).</summary>
@@ -101,6 +101,7 @@ public static class Settings
     public static readonly IReadOnlySet<string> LoudKinds = new HashSet<string>
     {
         "plan_ready", "plan_updated", "plan_questions", "needs_input", "needs_human", "after_merge_failed", "base_red",
+        "ci_no_runner",
     };
 
     /// <summary>Notifications that stay when the task is opened in the panel (<c>UNTAGGED_TOAST_KINDS</c>).</summary>

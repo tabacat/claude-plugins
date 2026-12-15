@@ -216,6 +216,13 @@ public partial class Dispatcher
             }
 
             Q.Remove("base_red_ok"); // another commit is red: the former "continue" is not about it
+            var fixing = mode != "off" || Py.Truthy((Py.Or(Q["base_fix"], null) as JsonObject)?["wanted"]);
+            var fix = fixing ? BaseFixFor(r) : [];
+            if (mode != "off" && RunnerNeverComes(r, fix))
+            {
+                return; // no runner comes for the failed jobs: a pause would wait for nothing, and the human was told
+            }
+
             var at = Get(r, "url");
             var lift = TaskStates.PauseLifts["integration_red"];
             var how = mode switch
@@ -233,9 +240,9 @@ public partial class Dispatcher
                     $"the branch {@base} turned red after a merge: "
                     + $"{at}. Tasks are planned and written as usual; {lift}") + how,
                 note: url);
-            if (mode != "off" || Py.Truthy((Py.Or(Q["base_fix"], null) as JsonObject)?["wanted"]))
+            if (fixing)
             {
-                FixBase(r);
+                FixBase(r, fix);
             }
         }
         else
@@ -243,6 +250,11 @@ public partial class Dispatcher
             foreach (var key in new[] { "base_fix", "base_red", "base_red_ok" })
             {
                 Q.Remove(key);
+            }
+
+            if (Py.AsString(r["conclusion"]) == "success")
+            {
+                CiInfraRecord.Forget(Store.Root); // every job passed: the count of reruns without a runner starts over
             }
 
             Unpause(["integration_red"], Lang.L($"ветка {@base} снова зелёная: ревью и мерж продолжают",

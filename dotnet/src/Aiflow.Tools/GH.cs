@@ -62,6 +62,12 @@ public interface IGh : IPlanGh
     /// <summary><c>infra_failure</c>: the build failed not because of the code (no failed step in a failed job).</summary>
     string? InfraFailure(long runId);
 
+    /// <summary>
+    /// <c>infra_jobs</c>: the names of the jobs that failed without a failed step; null by the rule of
+    /// <see cref="InfraFailure"/> (the build failed not only so, or gh did not answer).
+    /// </summary>
+    IReadOnlyList<string>? InfraJobs(long runId);
+
     /// <summary><c>rerun_failed</c>.</summary>
     bool RerunFailed(long runId);
 
@@ -404,17 +410,7 @@ public sealed partial class GH : IGh
 
     public string? InfraFailure(long runId)
     {
-        _slug ??= RepoSlug();
-        var p = Call(["api", $"repos/{_slug}/actions/runs/{runId}/jobs", "--jq",
-            "[.jobs[] | select(.conclusion == \"failure\" or .conclusion == \"cancelled\") | "
-            + "{name, runner: .runner_name, failed: [.steps[]? | select(.conclusion == \"failure\") | .name]}]"]);
-        if (p.ExitCode != 0 || !PyJson.TryParse(p.Stdout.Length > 0 ? p.Stdout : "[]", out var parsed))
-        {
-            return null;
-        }
-
-        var jobs = (parsed as JsonArray)?.OfType<JsonObject>().ToList() ?? [];
-        if (jobs.Count == 0 || jobs.Any(j => Py.Truthy(j["failed"])))
+        if (InfraFailedJobs(runId) is not { } jobs)
         {
             return null;
         }
@@ -426,6 +422,25 @@ public sealed partial class GH : IGh
             + " — сбой раннера или сети, не кода",
             $"the jobs {names} failed without a failed step" + (runners.Length > 0 ? $" on the runner {runners}" : string.Empty)
             + ": a runner or network failure, not the code");
+    }
+
+    public IReadOnlyList<string>? InfraJobs(long runId) =>
+        InfraFailedJobs(runId) is { } jobs ? [.. jobs.Select(j => Py.Str(j["name"]))] : null;
+
+    // _infra_failed_jobs: the failed jobs of the build when none has a failed step; otherwise (or gh did not answer) null
+    private List<JsonObject>? InfraFailedJobs(long runId)
+    {
+        _slug ??= RepoSlug();
+        var p = Call(["api", $"repos/{_slug}/actions/runs/{runId}/jobs", "--jq",
+            "[.jobs[] | select(.conclusion == \"failure\" or .conclusion == \"cancelled\") | "
+            + "{name, runner: .runner_name, failed: [.steps[]? | select(.conclusion == \"failure\") | .name]}]"]);
+        if (p.ExitCode != 0 || !PyJson.TryParse(p.Stdout.Length > 0 ? p.Stdout : "[]", out var parsed))
+        {
+            return null;
+        }
+
+        var jobs = (parsed as JsonArray)?.OfType<JsonObject>().ToList() ?? [];
+        return jobs.Count == 0 || jobs.Any(j => Py.Truthy(j["failed"])) ? null : jobs;
     }
 
     public bool RerunFailed(long runId) =>

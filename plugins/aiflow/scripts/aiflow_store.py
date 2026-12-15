@@ -77,6 +77,71 @@ def migrate_state_dir(root: Path) -> str | None:
     return "runs/ → .aiflow/"
 
 
+# Перезапуски заданий CI, упавших без единого упавшего шага (раннер не пришёл или пропал), — одна запись на проект:
+# {имя задания: {n, at, url, told}}. Её ведут и раунд ревью (свой процесс), и проверка базовой ветки. Так было:
+# счётчик жил в задаче и сбрасывался другим исходом раунда, а у новой задачи и нового коммита базы начинался с
+# нуля, и одно и то же задание без раннера перезапускалось часами.
+CI_INFRA_FILE = "ci_infra_reruns.json"
+CI_INFRA_RERUNS = 3  # перезапусков одного задания: дальше это не разовый сбой раннера, а повод звать человека
+
+
+def _reruns(v) -> int:
+    try:
+        return int((v or {}).get("n") or 0)
+    except (TypeError, ValueError, AttributeError):
+        return 0
+
+
+def infra_reruns(root: Path) -> dict[str, dict]:
+    """Запись перезапусков. Нет файла или он испорчен — запись пустая."""
+    data = read_json(state_dir(root) / CI_INFRA_FILE, {})
+    if not isinstance(data, dict):
+        return {}
+    return {str(k): v for k, v in data.items() if isinstance(v, dict)}
+
+
+def _save_infra_reruns(root: Path, rec: dict) -> None:
+    path = state_dir(root) / CI_INFRA_FILE
+    if rec:
+        write_json(path, rec)  # атомарно: два писателя теряют разве что одно увеличение, но не портят файл
+    else:
+        path.unlink(missing_ok=True)
+
+
+def bump_infra_reruns(root: Path, jobs, url: str) -> dict[str, dict]:
+    """Перезапуск запрошен: +1 каждому заданию. → новая запись."""
+    rec, at = infra_reruns(root), iso()
+    for j in jobs:
+        old = rec.get(j) or {}
+        rec[j] = {**old, "n": _reruns(old) + 1, "at": at, "url": url}
+    _save_infra_reruns(root, rec)
+    return rec
+
+
+def forget_infra_reruns(root: Path, jobs=None) -> None:
+    """Задания прошли: убрать их из записи (None — все)."""
+    rec = infra_reruns(root)
+    keep = {} if jobs is None else {k: v for k, v in rec.items() if k not in set(jobs)}
+    if keep != rec:
+        _save_infra_reruns(root, keep)
+
+
+def exhausted_infra_jobs(rec: dict, jobs, limit: int = CI_INFRA_RERUNS) -> list[str]:
+    """Задания, которые перезапускались уже limit раз."""
+    return [j for j in jobs if _reruns(rec.get(j)) >= limit]
+
+
+def tell_infra_jobs(root: Path, jobs) -> list[str]:
+    """Отметить, что человеку сказали про эти задания. → те, о которых ещё не говорили."""
+    rec, at = infra_reruns(root), iso()
+    new = [j for j in jobs if j in rec and not rec[j].get("told")]
+    for j in new:
+        rec[j]["told"] = at
+    if new:
+        _save_infra_reruns(root, rec)
+    return new
+
+
 def stale_settings(user: dict) -> dict[str, str]:
     """Значения в .aiflow/config.json, которые были умолчаниями прежних версий: ключ совета → текст.
     aiflow их не меняет — пользователь мог выбрать их сам, — а говорит о них: один раз событием в панели

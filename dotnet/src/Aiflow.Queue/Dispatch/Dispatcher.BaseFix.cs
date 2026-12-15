@@ -93,29 +93,83 @@ public partial class Dispatcher
         Q["base_fix"] = fix;
     }
 
-    /// <summary>
-    /// <c>fix_base</c>: a red base branch is fixed without a human. First the failed jobs of the build are rerun: a
-    /// flaky test usually passes the second time, and that costs no token. When they fail again, a fix task is added.
-    /// What was already done for this build is in <c>queue.json</c> (<c>base_fix</c>): sha, reruns, task.
-    /// </summary>
-    public void FixBase(JsonObject r)
+    /// <summary><c>base_fix_for</c>: the record <c>base_fix</c> of this red build: sha, reruns, task. Another commit turned red: a new record.</summary>
+    public JsonObject BaseFixFor(JsonObject r)
     {
         var sha = RunSha(r);
         var fix = Py.Or(Q["base_fix"], null) as JsonObject ?? [];
         if (Py.AsString(fix["sha"]) != sha)
         {
-            // another commit turned red: everything starts over
             fix = new JsonObject { ["sha"] = sha, ["url"] = Py.Or(r["url"], string.Empty)?.DeepClone(), ["reruns"] = 0 };
         }
 
         Q["base_fix"] = fix;
+        return fix;
+    }
 
+    /// <summary>
+    /// <c>runner_never_comes</c>: the build failed without a runner, and one of its jobs was already rerun
+    /// <see cref="CiInfraRecord.Limit"/> times (the record of the project, shared with the review). Then the pause
+    /// <c>integration_red</c> would wait for nothing: there is none (or it is lifted), and the human is told once that no
+    /// runner comes. A task the user asked for is not stopped by this.
+    /// </summary>
+    public bool RunnerNeverComes(JsonObject r, JsonObject fix)
+    {
+        if (Py.Truthy(fix["wanted"]) || FixTaskBusy(fix))
+        {
+            return false;
+        }
+
+        ReadBaseInfra(r, fix);
+        List<string> jobs = [.. (fix["infra_jobs"] as JsonArray ?? []).Select(Py.Str)];
+        if (!Py.Truthy(fix["infra"]) || jobs.Count == 0)
+        {
+            return false;
+        }
+
+        var spent = CiInfraRecord.Exhausted(CiInfraRecord.Read(Store.Root), jobs);
+        if (spent.Count == 0)
+        {
+            return false;
+        }
+
+        var @base = BaseBranch;
+        var what = string.Join(", ", spent);
+        Unpause(["integration_red"], Lang.L($"ветка {@base}: раннер для заданий {what} не приходит — ревью и мерж его "
+            + "больше не ждут",
+            $"branch {@base}: no runner comes for the jobs {what}; review and merge do not "
+            + "wait for it any longer"));
+        var told = CiInfraRecord.Tell(Store.Root, spent);
+        if (told.Count > 0)
+        {
+            var n = string.Join(", ", told);
+            var limit = CiInfraRecord.Limit;
+            var url = Py.Str(Py.Or(fix["url"], Py.Or(r["url"], string.Empty)));
+            Emit(null, "ci_no_runner", Lang.L(
+                $"ветка {@base}: задания {n} не получили раннер и после {limit} перезапусков. Больше их не "
+                + "перезапускаю, а ревью и мерж из-за них не держу. Почините раннер или уберите задание из workflow. "
+                + $"Сборка: {url}",
+                $"branch {@base}: the jobs {n} got no runner after {limit} reruns. I do not rerun them again "
+                + "and do not hold review and merge for them. Fix the runner or remove the job from the workflow. "
+                + $"Build: {url}"));
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// <c>fix_base</c>: a red base branch is fixed without a human. First the failed jobs of the build are rerun: a
+    /// flaky test usually passes the second time, and that costs no token. When they fail again, a fix task is added.
+    /// What was already done for this build is in <c>queue.json</c> (<c>base_fix</c>): sha, reruns, task.
+    /// </summary>
+    public void FixBase(JsonObject r, JsonObject fix)
+    {
         // the fix task was cancelled: no second one for the same build, but a runner failure is still rerun
         var task = Py.Truthy(fix["task"]) ? ById.GetValueOrDefault(Py.Str(fix["task"])) : null;
         var state = task is null ? null : Py.AsString(task["state"]);
         var dropped = state == "cancelled";
         var wanted = Py.Truthy(fix["wanted"]); // the user asked for a fix task (fix_base)
-        if (Py.Truthy(fix["task"]) && !dropped && !(wanted && state is not null && TaskStates.Terminal.Contains(state)))
+        if (FixTaskBusy(fix))
         {
             return;
         }
@@ -128,11 +182,9 @@ public partial class Dispatcher
         }
 
         var runId = Py.Int(r["databaseId"]);
-        if (Py.Truthy(r["databaseId"]) && (Py.Truthy(fix["infra"]) || !SameNumber(fix["infra_attempt"], attempt)))
+        if (wanted)
         {
-            // each attempt of the build has its own cause: a runner could fail on the rerun, or come back and the code fail
-            fix["infra"] = Gh.InfraFailure(runId ?? 0) is { Length: > 0 } infra ? infra : string.Empty;
-            fix["infra_attempt"] = attempt;
+            ReadBaseInfra(r, fix); // without the user's request RunnerNeverComes has already read it
         }
 
         if (Py.Truthy(fix["infra"]) && !wanted)
@@ -150,6 +202,10 @@ public partial class Dispatcher
                 var first = !Py.Truthy(fix["rerun_at"]);
                 fix["rerun_at"] = Iso();
                 fix["rerun_attempt"] = attempt;
+
+                // the count is per project: a new commit of the base and a PR do not reset it, and the limit stops the reruns
+                CiInfraRecord.Bump(Store.Root, [.. (fix["infra_jobs"] as JsonArray ?? []).Select(Py.Str)],
+                    Py.Str(Py.Or(fix["url"], Py.Or(r["url"], string.Empty))));
                 if (first)
                 {
                     var why = Py.Str(fix["infra"]);
@@ -291,6 +347,38 @@ public partial class Dispatcher
             $"{tid}: branch {@base} is red" + (rerun ? " after the build rerun too" : string.Empty)
             + $" — added a task to fix it. Build: {url}"));
         return tid;
+    }
+
+    // fix_task_busy: a task already fixes the build. A cancelled one does not count; a finished one does not count when
+    // the user asked for a new one
+    private bool FixTaskBusy(JsonObject fix)
+    {
+        if (!Py.Truthy(fix["task"]))
+        {
+            return false;
+        }
+
+        var state = ById.GetValueOrDefault(Py.Str(fix["task"])) is { } task ? Py.AsString(task["state"]) : null;
+        return state != "cancelled" && !(Py.Truthy(fix["wanted"]) && state is not null && TaskStates.Terminal.Contains(state));
+    }
+
+    // read_base_infra: why the build failed, the runner or the code. Read once per attempt: each attempt has its own
+    // cause, a runner could fail on the rerun, or come back and the code fail. infra: the text for a human, infra_jobs: the
+    // names of the jobs
+    private void ReadBaseInfra(JsonObject r, JsonObject fix)
+    {
+        var attempt = Py.Int(Py.Or(r["attempt"], 1)) ?? 1;
+        if (!Py.Truthy(r["databaseId"]) || SameNumber(fix["infra_attempt"], attempt))
+        {
+            return;
+        }
+
+        var runId = Py.Int(r["databaseId"]) ?? 0;
+        var infra = Gh.InfraFailure(runId) is { Length: > 0 } text ? text : string.Empty;
+        IReadOnlyList<string> jobs = infra.Length > 0 ? Gh.InfraJobs(runId) ?? [] : [];
+        fix["infra"] = infra;
+        fix["infra_jobs"] = new JsonArray([.. jobs.Select(j => JsonValue.Create(j))]);
+        fix["infra_attempt"] = attempt;
     }
 
     // "integration_red" in q["pauses"]

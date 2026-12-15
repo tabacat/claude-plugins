@@ -1184,11 +1184,12 @@ class CiWatch:
         self._stop.set()
 
 
-def ci_infra(r: Runner, failed: list[dict]) -> dict[str, str]:
+def ci_infra(r: Runner, failed: list[dict]) -> dict[str, dict]:
     """Упавшие сборки, где код ни при чём: у каждого упавшего задания нет ни одного упавшего шага (раннер пропал
-    или потерял связь). → {id сборки: описание}; пусто, если хоть одна сборка упала на шаге. Так было: пропала
-    сеть на сервере с раннерами, и исполнителя будили «чинить» CI, который упал без единого шага."""
-    out: dict[str, str] = {}
+    или потерял связь). → {id сборки: {"text": описание, "jobs": [имена заданий]}}; пусто, если хоть одна сборка
+    упала на шаге. Так было: пропала сеть на сервере с раннерами, и исполнителя будили «чинить» CI, который упал
+    без единого шага."""
+    out: dict[str, dict] = {}
     for c in failed:
         m = re.search(r"/actions/runs/(\d+)", c.get("link") or "")
         if not m:
@@ -1206,11 +1207,26 @@ def ci_infra(r: Runner, failed: list[dict]) -> dict[str, str]:
         if not jobs or any(j.get("failed") for j in jobs):
             return {}
         runners = ", ".join(sorted({str(j["runner"]) for j in jobs if j.get("runner")}))
-        out[m.group(1)] = ", ".join(str(j.get("name")) for j in jobs) + (f" ({runners})" if runners else "")
+        names = [str(j.get("name")) for j in jobs]
+        out[m.group(1)] = {"text": ", ".join(names) + (f" ({runners})" if runners else ""), "jobs": names}
     return out
 
 
-CI_INFRA_RERUNS = 3  # подряд по задаче: потом это уже не разовый сбой раннера, а повод звать человека
+# перезапусков одного задания на весь проект (запись aiflow.infra_reruns): потом это уже не разовый сбой раннера,
+# а повод звать человека
+CI_INFRA_RERUNS = aiflow.CI_INFRA_RERUNS
+
+
+def forget_passed_jobs(r: Runner, root: Path, pr: int) -> None:
+    """CI раунда зелёный: прошедшие задания уходят из записи перезапусков. Запись целиком из PR не чистится:
+    в ней и задания базовой ветки, и других PR."""
+    if not aiflow.infra_reruns(root):
+        return
+    try:
+        passed = [str(c.get("name")) for c in read_checks(r, pr) if c.get("bucket") == "pass"]
+    except (RuntimeError, subprocess.TimeoutExpired, ValueError):
+        return  # прочитать не удалось: уберём в следующий зелёный раунд
+    aiflow.forget_infra_reruns(root, passed)
 
 
 def failed_logs(r: Runner, failed: list[dict], budget: int = 3000) -> str:
@@ -1560,23 +1576,44 @@ def main(argv: list[str] | None = None) -> int:
                                               f"CI did not finish in {cfg['ci_timeout_minutes']} min"))
             if state == "fail":
                 CTX["round"] = done
-                limit = int(cfg.get("max_ci_fixes") or 0)
-                if tid and limit and bump_streak(root, tid, "ci_failed") > limit:
-                    needs_human_label()
-                    finish("limit_reached", failed=[c.get("name") for c in failed],
-                           message=L(f"CI красный {limit} раз подряд: починить не удаётся, PR помечен needs-human",
-                                     f"CI failed {limit} times in a row: it cannot be fixed, the PR is labeled needs-human"))
+                names = [c.get("name") for c in failed]
+                # Сбой раннера — не вина кода: ни счёта ci_failed, ни исполнителя. Перезапуски считает запись на
+                # проект: так было, что счётчик по задаче сбрасывался исходом ci_failed и до предела не доходил
                 infra = ci_infra(r, failed)
-                if infra and (not tid or bump_streak(root, tid, "ci_infra") <= CI_INFRA_RERUNS):
+                if infra:
+                    jobs = sorted({j for v in infra.values() for j in v["jobs"]})
+                    spent = aiflow.exhausted_infra_jobs(aiflow.infra_reruns(root), jobs, CI_INFRA_RERUNS)
+                    if spent:
+                        needs_human_label()
+                        what = ", ".join(spent)
+                        finish("limit_reached", failed=names, jobs=spent,
+                               message=L(f"CI: задания {what} упали без единого упавшего шага и после "
+                                         f"{CI_INFRA_RERUNS} перезапусков — раннер для них не приходит. Больше не "
+                                         "перезапускаю, PR помечен needs-human: поднимите раннер или уберите задание "
+                                         "из workflow",
+                                         f"CI: the jobs {what} failed without a failed step after {CI_INFRA_RERUNS} "
+                                         "reruns too: no runner comes for them. I do not rerun them again, the PR is "
+                                         "labeled needs-human: bring the runner back or remove the job from the "
+                                         "workflow"))
                     for run_id in infra:
                         r.gh_run("run", "rerun", run_id, "--failed", check=False)
-                    what = "; ".join(infra.values())
-                    finish("ci_rerun", failed=[c.get("name") for c in failed],
+                    url = next((str(c.get("link")) for c in failed if c.get("link")), "")
+                    aiflow.bump_infra_reruns(root, jobs, url)
+                    what = "; ".join(v["text"] for v in infra.values())
+                    finish("ci_rerun", failed=names,
                            message=L(f"CI упал не из-за кода — задания без единого упавшего шага: {what}. Упавшие "
                                      "задания перезапущены; ревью повторится само",
                                      f"CI failed not because of the code: jobs without a failed step: {what}. The "
                                      "failed jobs were rerun; the review runs again by itself"))
-                finish("ci_failed", failed=[c.get("name") for c in failed], logs=failed_logs(r, failed))
+                limit = int(cfg.get("max_ci_fixes") or 0)
+                if tid and limit and bump_streak(root, tid, "ci_failed") > limit:
+                    needs_human_label()
+                    finish("limit_reached", failed=names,
+                           message=L(f"CI красный {limit} раз подряд: починить не удаётся, PR помечен needs-human",
+                                     f"CI failed {limit} times in a row: it cannot be fixed, the PR is labeled needs-human"))
+                finish("ci_failed", failed=names, logs=failed_logs(r, failed))
+            if state == "pass":
+                forget_passed_jobs(r, root, args.pr)
             if tid:
                 clear_streak(root, tid)
 

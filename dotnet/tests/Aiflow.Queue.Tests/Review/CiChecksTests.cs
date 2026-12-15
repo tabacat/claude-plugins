@@ -140,7 +140,10 @@ public sealed class CiChecksTests
         var first = Failed("analysis", string.Format(link, 1));
         var second = Failed("backend", string.Format(link, 2));
 
-        Assert.Equal(new Dictionary<string, string> { ["1"] = "analysis (home-server-1)" }, CiChecks.CiInfra(runner, [first]));
+        var infra = CiChecks.CiInfra(runner, [first]);
+        Assert.Equal(["1"], infra.Keys);
+        Assert.Equal("analysis (home-server-1)", infra["1"].Text);
+        Assert.Equal(["analysis"], infra["1"].Jobs);
         Assert.Empty(CiChecks.CiInfra(runner, [first, second])); // the code failed too
         Assert.Empty(CiChecks.CiInfra(runner, [Failed("lint", string.Empty)])); // not GitHub Actions: unknown
     }

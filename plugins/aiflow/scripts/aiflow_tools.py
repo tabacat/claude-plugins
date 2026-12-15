@@ -531,6 +531,24 @@ class GH:
         """Сборка упала не из-за кода: у каждого упавшего задания нет ни одного упавшего шага (раннер пропал,
         потерял связь, не запустился). → описание для человека или None. Так было: пропала сеть на сервере с
         раннерами, задание analysis упало без шагов и без лога, а очередь поставила задачу чинить код."""
+        jobs = self._infra_failed_jobs(run_id)
+        if jobs is None:
+            return None
+        names = ", ".join(str(j.get("name")) for j in jobs)
+        runners = ", ".join(sorted({str(j["runner"]) for j in jobs if j.get("runner")}))
+        return L(f"задания {names} упали без единого упавшего шага" + (f" на раннере {runners}" if runners else "")
+                 + " — сбой раннера или сети, не кода",
+                 f"the jobs {names} failed without a failed step" + (f" on the runner {runners}" if runners else "")
+                 + ": a runner or network failure, not the code")
+
+    def infra_jobs(self, run_id) -> list[str] | None:
+        """Имена заданий, упавших без единого упавшего шага. None — по тому же правилу, что у infra_failure:
+        сборка упала не только так, или gh не ответил."""
+        jobs = self._infra_failed_jobs(run_id)
+        return None if jobs is None else [str(j.get("name")) for j in jobs]
+
+    def _infra_failed_jobs(self, run_id) -> list[dict] | None:
+        """Упавшие задания сборки, если ни у одного нет упавшего шага; иначе (или gh не ответил) None."""
         if self._slug is None:
             self._slug = gh_repo(self.root)
         p = self.call("api", f"repos/{self._slug}/actions/runs/{run_id}/jobs", "--jq",
@@ -544,12 +562,7 @@ class GH:
             return None
         if not jobs or any(j.get("failed") for j in jobs):
             return None
-        names = ", ".join(str(j.get("name")) for j in jobs)
-        runners = ", ".join(sorted({str(j["runner"]) for j in jobs if j.get("runner")}))
-        return L(f"задания {names} упали без единого упавшего шага" + (f" на раннере {runners}" if runners else "")
-                 + " — сбой раннера или сети, не кода",
-                 f"the jobs {names} failed without a failed step" + (f" on the runner {runners}" if runners else "")
-                 + ": a runner or network failure, not the code")
+        return jobs
 
     def rerun_failed(self, run_id) -> bool:
         """Перезапустить упавшие задания сборки. Нестабильный тест второй раз обычно проходит."""

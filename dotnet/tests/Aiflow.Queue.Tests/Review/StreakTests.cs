@@ -31,6 +31,27 @@ public sealed class StreakTests : IDisposable
     }
 
     [Fact]
+    public void RunnerRecordFileIsWrittenAsPythonWritesIt()
+    {
+        // test_runner_record_file of test_review.py checks the same text: both engines keep one file
+        var clock = new FixedUtc(new DateTimeOffset(2026, 12, 15, 10, 0, 0, TimeSpan.Zero));
+        CiInfraRecord.Bump(_p.Root, ["analysis"], "https://x/runs/5", clock);
+        Assert.Equal(["analysis"], CiInfraRecord.Tell(_p.Root, ["analysis"], clock));
+        Assert.Empty(CiInfraRecord.Tell(_p.Root, ["analysis"], clock));
+        var path = Path.Combine(_p.Root, ".aiflow", CiInfraRecord.FileName);
+        Assert.Equal("{\n  \"analysis\": {\n    \"n\": 1,\n    \"at\": \"2026-12-15T10:00:00+00:00\",\n"
+            + "    \"url\": \"https://x/runs/5\",\n    \"told\": \"2026-12-15T10:00:00+00:00\"\n  }\n}\n",
+            File.ReadAllText(path).Replace("\r\n", "\n", StringComparison.Ordinal));
+        File.WriteAllText(path, "не JSON");
+        Assert.Empty(CiInfraRecord.Read(_p.Root));
+        CiInfraRecord.Forget(_p.Root, ["analysis"]);
+        CiInfraRecord.Bump(_p.Root, ["a", "b"], "u");
+        Assert.Equal(["b"], CiInfraRecord.Exhausted(CiInfraRecord.Bump(_p.Root, ["b"], "u"), ["a", "b"], 2));
+        CiInfraRecord.Forget(_p.Root, ["a", "b"]);
+        Assert.False(File.Exists(path));
+    }
+
+    [Fact]
     public void CiRequired()
     {
         static JsonObject Cfg(JsonNode? value) => value is null ? [] : new JsonObject { ["require_ci"] = value };
@@ -42,5 +63,12 @@ public sealed class StreakTests : IDisposable
         Assert.True(CiChecks.CiRequired(Cfg(null), _p.Root));
         Assert.False(CiChecks.CiRequired(Cfg(false), _p.Root));
         Assert.False(CiChecks.CiRequired(Cfg("false"), _p.Root));
+    }
+
+    private sealed class FixedUtc(DateTimeOffset now) : TimeProvider
+    {
+        public override TimeZoneInfo LocalTimeZone => TimeZoneInfo.Utc;
+
+        public override DateTimeOffset GetUtcNow() => now;
     }
 }

@@ -25,6 +25,9 @@ public sealed class FakeGh : IGh
 
     public string? Infra { get; set; }
 
+    /// <summary>The names of the jobs without a runner; given only while <see cref="Infra"/> is set.</summary>
+    public List<string> InfraNames { get; set; } = [];
+
     public (int Online, List<string> Offline)? RunnerState { get; set; }
 
     /// <summary>The outage of GitHub by githubstatus.com; null: the status cannot be read.</summary>
@@ -161,6 +164,8 @@ public sealed class FakeGh : IGh
 
     /// <summary>null: the code failed; a text: the runner or the network.</summary>
     public string? InfraFailure(long runId) => Infra;
+
+    public IReadOnlyList<string>? InfraJobs(long runId) => Infra is null ? null : [.. InfraNames];
 
     public string RepoUrl() => "https://example.test/o/r";
 

@@ -56,6 +56,12 @@ internal sealed class FakeReviewRunner(string cwd) : IReviewRunner
 
     public List<string> Labels { get; } = [];
 
+    /// <summary>The answer of <c>gh api .../actions/runs/N/jobs</c> (after <c>--jq</c>).</summary>
+    public string Jobs { get; set; } = "[]";
+
+    /// <summary>The builds of <c>gh run rerun N --failed</c>.</summary>
+    public List<string> Reruns { get; } = [];
+
     /// <summary>
     /// Every gh call, without "gh", and every other command, whole. A file argument (the <c>--input</c> and
     /// <c>--body-file</c> of the round) is "&lt;file&gt;", and its text is in <see cref="Bodies"/>.
@@ -170,7 +176,23 @@ internal sealed class FakeReviewRunner(string cwd) : IReviewRunner
             return Out();
         }
 
+        if (a.Take(2).SequenceEqual(["run", "rerun"]))
+        {
+            Reruns.Add(a[2]);
+            return Out();
+        }
+
+        if (a.Take(2).SequenceEqual(["run", "view"]))
+        {
+            return Out("FAIL test_login\n");
+        }
+
         var path = a.FirstOrDefault(x => x.StartsWith("repos/", StringComparison.Ordinal)) ?? string.Empty;
+        if (path.EndsWith("/jobs", StringComparison.Ordinal))
+        {
+            return Out(Jobs);
+        }
+
         if (path.Contains("/compare/", StringComparison.Ordinal))
         {
             return Out($"{Behind}\n");

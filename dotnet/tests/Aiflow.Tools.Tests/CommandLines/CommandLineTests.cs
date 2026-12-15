@@ -96,6 +96,7 @@ public sealed class CommandLineTests : IDisposable
             ("gh push runs", () => gh.PushRuns("master")),
             ("gh runners", () => gh.Runners()),
             ("gh infra failure", () => gh.InfraFailure(7)),
+            ("gh infra jobs", () => gh.InfraJobs(7)),
             ("gh rerun failed", () => gh.RerunFailed(7)),
             ("gh failed log", () => gh.FailedLog(7)),
             ("gh repo", () => GH.GhRepo(root, run: runner, need: Need, sleep: _ => { })),
