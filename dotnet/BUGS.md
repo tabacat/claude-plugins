@@ -8,7 +8,8 @@ Rules:
 - A fix of a bug in a Python module adds an entry here in the same PR.
 - If the module is already ported (`PORTED.md`), the same PR fixes C# and adds the C# test (plan, section 5).
   Otherwise the entry has "C#: not ported yet", and the task that ports the module fixes it there and updates the entry.
-- `switch` checks that no entry is left with "C#: not ported yet" or "C#: open".
+- `switch` checked that no entry is left with "C#: not ported yet" or "C#: open". A fix that the human defers is
+  written as "C#: deferred by the human — task <id>".
 
 ## 1. Workers ignored the project's protected paths
 

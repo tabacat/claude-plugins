@@ -174,17 +174,26 @@ public sealed class DesktopTests : ServiceCase
     }
 
     [Fact]
-    public void Wmi_start_needs_the_dotnet_engine_in_the_config()
+    public void Wmi_start_is_blocked_only_by_an_explicit_python_engine_in_the_config()
     {
         var places = Places("windows");
 
+        PyJson.Write(Path.Combine(Home, "config.json"), new JsonObject { ["engine"] = "python" });
         Assert.False(Autostart.SpawnWmi(places));
         Assert.Empty(_ran);
 
-        PyJson.Write(Path.Combine(Home, "config.json"), new JsonObject { ["engine"] = "dotnet" });
+        File.Delete(Path.Combine(Home, "config.json"));
         Assert.True(Autostart.SpawnWmi(places));
         Assert.Equal("/bin/powershell.exe", Assert.Single(_ran)[0]);
         Assert.Contains("Win32_Process", _ran[0][^1], StringComparison.Ordinal);
+
+        foreach (var engine in new[] { "dotnet", "java" })
+        {
+            _ran.Clear();
+            PyJson.Write(Path.Combine(Home, "config.json"), new JsonObject { ["engine"] = engine });
+            Assert.True(Autostart.SpawnWmi(places), engine);
+            Assert.Single(_ran);
+        }
     }
 
     [Fact]

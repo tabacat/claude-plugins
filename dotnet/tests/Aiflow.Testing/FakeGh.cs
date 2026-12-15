@@ -44,6 +44,9 @@ public sealed class FakeGh : IGh
     /// <summary>The exit code of the gh calls through <see cref="Call"/>.</summary>
     public int CallRc { get; set; }
 
+    /// <summary>The stderr of a failed call through <see cref="Call"/>.</summary>
+    public string CallError { get; set; } = "gh failed";
+
     /// <summary>How many commits PR branches are behind the base; null: unknown.</summary>
     public int? BehindBy { get; set; }
 
@@ -114,7 +117,7 @@ public sealed class FakeGh : IGh
     {
         Calls.Add([.. args]);
         OnCall?.Invoke(args);
-        return new ProcessResult(["gh", .. args], CallRc, string.Empty, CallRc != 0 ? "gh failed" : string.Empty);
+        return new ProcessResult(["gh", .. args], CallRc, string.Empty, CallRc != 0 ? CallError : string.Empty);
     }
 
     public JsonNode? Json(params string[] args)

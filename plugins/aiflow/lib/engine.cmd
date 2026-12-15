@@ -2,7 +2,7 @@
 rem aiflow: the engine of bin\aiflow.cmd: python (scripts\aiflow.py) or dotnet (the .NET binary aiflow.exe).
 rem aiflow.cmd hands over to this file without `call`: control does not come back, the exit code is this file's.
 rem The rules are those of lib/engine.sh, except that aiflow.cmd keeps its own plugin root (no newest install).
-rem Engine: AIFLOW_ENGINE, else "engine" in %AIFLOW_HOME%\config.json, else python.
+rem Engine: AIFLOW_ENGINE, else "engine" in %AIFLOW_HOME%\config.json, else dotnet ("python" is the rollback).
 rem No parenthesised blocks around paths: a folder like "Program Files (x86)" would break them.
 setlocal EnableExtensions DisableDelayedExpansion
 set "PYTHONUTF8=1"
@@ -12,11 +12,11 @@ set "AF_HOME=%AIFLOW_HOME%"
 if not defined AF_HOME set "AF_HOME=%USERPROFILE%\.aiflow"
 set "AF_ENGINE=%AIFLOW_ENGINE%"
 if not defined AF_ENGINE call :config_engine
-if not defined AF_ENGINE set "AF_ENGINE=python"
+if not defined AF_ENGINE set "AF_ENGINE=dotnet"
 if "%AF_ENGINE%"=="python" goto python
 if "%AF_ENGINE%"=="dotnet" goto dotnet
-echo aiflow: unknown engine "%AF_ENGINE%", using python 1>&2
-goto python
+echo aiflow: unknown engine "%AF_ENGINE%", using dotnet 1>&2
+goto dotnet
 
 :dotnet
 set "AF_BIN="

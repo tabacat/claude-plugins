@@ -32,7 +32,7 @@ def ver(p):
 
 
 def engine(home):
-    # как lib/engine.cmd и engine.sh: AIFLOW_ENGINE, иначе "engine" в config.json, иначе python
+    # как lib/engine.cmd и engine.sh: AIFLOW_ENGINE, иначе "engine" в config.json, иначе dotnet (python — только если так задано)
     name = os.environ.get("AIFLOW_ENGINE") or ""
     if not name:
         try:
@@ -41,7 +41,7 @@ def engine(home):
             name = cfg.get("engine") if isinstance(cfg, dict) else ""
         except (OSError, ValueError):
             name = ""
-    return "dotnet" if name == "dotnet" else "python"
+    return "python" if name == "python" else "dotnet"
 
 
 def binary(root, home):

@@ -9,8 +9,8 @@
 # hook: Python runs scripts/<script> without arguments; no Python: stdin is read, exit 0 (a hook never fails).
 # <marker> is the file under scripts/ that a newer install must have to be taken.
 #
-# The engine: AIFLOW_ENGINE, else "engine" in $AIFLOW_HOME/config.json, else python. The default lives here and in
-# lib/engine.cmd.
+# The engine: AIFLOW_ENGINE, else "engine" in $AIFLOW_HOME/config.json, else dotnet. "python" is the rollback; any other value is
+# dotnet, with a message. The default lives here and in lib/engine.cmd.
 
 # A string value of a key of $AIFLOW_HOME/config.json, without Python or jq.
 _af_config_value() {
@@ -182,11 +182,11 @@ aiflow_main() {
   _af_engine=${AIFLOW_ENGINE:-}
   [ -n "$_af_engine" ] || _af_engine=$(_af_config_value engine)
   case "$_af_engine" in
-    ''|python) _af_engine=python ;;
-    dotnet) ;;
+    ''|dotnet) _af_engine=dotnet ;;
+    python) ;;
     *)
-      _af_say "неизвестный движок \"$_af_engine\", работает python" "unknown engine \"$_af_engine\", using python"
-      _af_engine=python ;;
+      _af_say "неизвестный движок \"$_af_engine\", работает dotnet" "unknown engine \"$_af_engine\", using dotnet"
+      _af_engine=dotnet ;;
   esac
   if [ "$_af_engine" = dotnet ]; then
     # The Python fallback runs without a binary: a stale AIFLOW_DOTNET_BIN must not reach its doctor line.

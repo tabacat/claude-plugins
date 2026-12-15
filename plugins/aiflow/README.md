@@ -32,9 +32,14 @@ The aiflow server (hub) that nodes connect to lives in [`dotnet/`](../../dotnet/
 
 ## Requirements
 
-Claude Code with agent view (`claude agents` opens the full-screen list), Python 3.10+, `git`, `gh`
+Claude Code with agent view (`claude agents` opens the full-screen list), `git`, `gh`
 (signed in), `opencode` with a connected model for reviews (DeepSeek by default). A separate GitHub
 bot account is needed only in the `review_identity: bot` mode (see below).
+
+Python 3.10+ is needed only for the `python` engine (see “Engine”) and, with the default `dotnet` engine, for the
+desktop launchers: autostart, the `aiflow://` address, the terminal command `aiflow`, the tray item “Остановить
+aiflow” and the MCP launcher. The CLI, the hooks, the service, the panel and the node (it needs no `openssl`
+either) run without Python.
 
 aiflow looks for opencode in this order: the `opencode` path in `~/.aiflow/config.json`, the CLI bundled
 with OpenCode Desktop (`%LOCALAPPDATA%\Programs\@opencode-aidesktop\resources\opencode-cli.exe` on
@@ -249,8 +254,8 @@ aiflow node leave             # delete the key and the node settings
 The local panel does the same in Settings → “aiflow server” (address, Connect, fingerprint, Disconnect); once
 joined, the server address is shown under the aiflow title.
 
-`join` is non-interactive. It makes a P-256 key with `openssl` (on Windows the one that comes with Git
-works too), signs in and exits 0 when the node waits for approval (`202`) or is already approved (`409`);
+`join` is non-interactive. It makes a P-256 key (the `dotnet` engine needs no `openssl`; the `python` engine
+uses `openssl`, on Windows the one that comes with Git), signs in and exits 0 when the node waits for approval (`202`) or is already approved (`409`);
 otherwise it exits non-zero. Compare the fingerprint with the one the server shows, then approve the node
 there. A running service picks the join up without a restart. A node the server revoked makes a new key
 on the next `join`; `--new-key` makes one on purpose. `https` is required; plain `http` only for
@@ -272,7 +277,8 @@ What the server gets and may do:
   Terminal windows, allowed paths, the test command and the interface language stay local.
 - `"remote": false` in a project's `.aiflow/config.json` hides the project from the server.
 
-A headless node needs only Python 3.10+, `git` and `openssl`: no Claude Code, `gh` or browser. From an
+A headless node with the `dotnet` engine needs only `git`; with the `python` engine it needs Python 3.10+, `git`
+and `openssl`. No Claude Code, `gh` or browser either way. From an
 unpacked release:
 
 ```bash
@@ -306,24 +312,27 @@ Prompts to the models are always in English.
 
 ### Engine: Python or .NET
 
-aiflow is being ported to .NET (`dotnet/`, what is done is listed in `dotnet/PORTED.md`). The commands in
+aiflow is ported to .NET (`dotnet/`, the module map is in `dotnet/PORTED.md`). The commands in
 `bin/` (`aiflow`, `aiflow.cmd` and the hooks `aiflow-guard`, `aiflow-prompt`, `aiflow-inbox`) run one of two
-engines: `python` (the default, `scripts/*.py`) or `dotnet` (the single-file binary `aiflow`). The choice is the
-environment variable `AIFLOW_ENGINE` (`python` or `dotnet`), else `engine` in `~/.aiflow/config.json`, else
-`python`; the variable wins. Another value prints `aiflow: unknown engine "<value>", using python`.
+engines: `dotnet` (the default, the single-file binary `aiflow`) or `python` (`scripts/*.py`). The choice is the
+environment variable `AIFLOW_ENGINE`, else `engine` in `~/.aiflow/config.json`, else `dotnet`; the variable wins.
+The way back to Python is `"engine": "python"` in `~/.aiflow/config.json` or `AIFLOW_ENGINE=python`. Any other
+value runs `dotnet` and prints `aiflow: unknown engine "<value>", using dotnet`.
+
+To switch an existing installation: update the plugin, restart the service (`aiflow down`, then `aiflow up`) so that
+it and its launchers run the binary, and run `aiflow doctor`: the engine line must say `engine: dotnet`.
 
 With `dotnet`, the wrapper runs `~/.aiflow/bin/<version>/aiflow` (`aiflow.exe` on Windows), where `<version>` is
 the folder of the newest plugin install (the commit SHA). If it is missing, the wrapper downloads
 `aiflow-<platform>.tar.gz` (`.zip` on Windows) of the GitHub release `build-<version>` of this repository, checks it
 against the release's `SHA256SUMS`, unpacks it and runs it with the same arguments and input. Platforms:
 `win-x64`, `linux-x64`, `linux-arm64`; macOS has no binary. Any failure (no network, a wrong checksum, a version
-without a release, another platform, macOS) prints one line and runs Python; after a failed download the next attempt waits 10
+without a release, another platform, macOS) prints one line and runs Python (macOS therefore runs Python); after a failed download the next attempt waits 10
 minutes (the marker `~/.aiflow/bin/<version>.failed`). In the repository working copy the wrapper takes the local
 build `dotnet/artifacts/aiflow/aiflow` instead: from `dotnet/`,
 `dotnet publish src/Aiflow -c Release -r <platform> -o artifacts/aiflow`.
 
-Commands not ported yet answer "not ported" in .NET: the `dotnet` engine is for trying the port out.
-`aiflow doctor` runs in the binary too and shows the engine line (`engine: dotnet — <binary> (aiflow <version>)`). The
+Every command exists in both engines. `aiflow doctor` runs in the binary too and shows the engine line (`engine: dotnet — <binary> (aiflow <version>)`). The
 hooks keep their fast exit and never fail a Claude turn: with no binary and no Python they exit 0.
 `AIFLOW_RELEASE_URL` replaces `https://github.com/tabacat/claude-plugins/releases/download` (for tests).
 

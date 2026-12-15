@@ -328,7 +328,7 @@ public static class Autostart
     /// </summary>
     public static bool SpawnWmi(DesktopPlaces p)
     {
-        if (ConfiguredEngine(p) != "dotnet" || (p.Which("powershell.exe") ?? p.Which("powershell")) is not { } ps
+        if (ConfiguredEngine(p) == "python" || (p.Which("powershell.exe") ?? p.Which("powershell")) is not { } ps
             || p.Python() is not { } python)
         {
             return false;
@@ -426,11 +426,13 @@ public static class Autostart
 
     private static string DesktopFile(DesktopPlaces p) => Path.Combine(p.UserHome, ".config", "autostart", "aiflow.desktop");
 
-    // "engine" of config.json in the home (what the launcher reads when WMI starts it without an environment)
+    // "engine" of config.json in the home (what the launcher reads when WMI starts it without an environment): only an
+    // explicit "python" is python, a missing or unknown value is dotnet
     private static string ConfiguredEngine(DesktopPlaces p) =>
         (PyJson.Read(Path.Combine(p.Home(), "config.json")) as JsonObject)?["engine"] is JsonValue v && v.TryGetValue<string>(out var s)
-            ? s
-            : "python";
+            && s == "python"
+            ? "python"
+            : "dotnet";
 
     private static Dictionary<string, string> Environ()
     {
