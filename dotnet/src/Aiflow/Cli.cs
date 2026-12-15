@@ -7,8 +7,8 @@ using Aiflow.Service.Mcp;
 namespace Aiflow;
 
 /// <summary>
-/// <c>main()</c> of <c>aiflow.py</c>: the parser of every command, the dispatch and the errors. Commands that are not
-/// ported yet answer <see cref="NotPorted"/> after the parser has checked their arguments.
+/// The entry of the <c>aiflow</c> command: the parser of every command, the dispatch and the errors. A parsed command
+/// without a handler is an internal error (<see cref="NoHandler"/>).
 /// </summary>
 public static class Cli
 {
@@ -103,8 +103,8 @@ public static class Cli
 
         if (args.Count > 0 && args[0] == DesktopCommands.Verb)
         {
-            // the entries of the desktop (autostart, aiflow://, the terminal command, the MCP entry): launcher.py of the
-            // dotnet engine; everything after the mode passes to the newest install untouched, so no parser
+            // the entries of the desktop (autostart, aiflow://, the terminal command, the MCP entry) run the newest
+            // installed binary; everything after the mode passes to the newest install untouched, so no parser
             return Service.Desktop.DesktopVerb.Run([.. args.Skip(1)], stderr, seams.DesktopVerb);
         }
 

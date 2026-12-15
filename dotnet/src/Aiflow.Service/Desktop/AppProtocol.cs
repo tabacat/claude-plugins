@@ -23,9 +23,16 @@ public static class AppProtocol
     /// <summary>
     /// <c>register_protocol</c>: writes the scheme (or removes it) in <c>HKCU</c>; true: something changed. Any other
     /// command (an older one of this install, another install's) is replaced when writing and left alone when removing.
+    /// On macOS writing throws the "no .NET build for macOS" error; removing does nothing there.
     /// </summary>
     public static bool Register(DesktopPlaces p, bool enable)
     {
+        if (enable && p.Platform == "macos")
+        {
+            // like the other desktop entries: no .NET build for macOS, say so instead of a silent no-op
+            p.NeedBinary();
+        }
+
         if (!p.Windows || !OperatingSystem.IsWindows())
         {
             return false;

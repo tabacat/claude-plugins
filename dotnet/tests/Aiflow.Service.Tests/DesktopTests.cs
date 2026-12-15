@@ -95,6 +95,7 @@ public sealed class DesktopTests : ServiceCase
                      () => Autostart.Enable(places, false),
                      () => Autostart.DesktopEntry(places),
                      () => TerminalCommand.Install(places, true),
+                     () => AppProtocol.Register(places, true),
                  })
         {
             var e = Assert.Throws<AiflowError>(write);
