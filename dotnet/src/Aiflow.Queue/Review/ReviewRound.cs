@@ -394,6 +394,53 @@ public static class ReviewRound
                 if (state == "fail")
                 {
                     ctx.Round = done;
+
+                    // A runner failure is not the code's fault: no ci_failed count and no worker. The reruns are counted by
+                    // the record of the project: so it was, the count of the task was reset by the outcome ci_failed and
+                    // never reached the limit
+                    var infra = CiChecks.CiInfra(r, failed);
+                    if (infra.Count > 0)
+                    {
+                        var jobs = Py.Sorted(infra.Values.SelectMany(v => v.Jobs).Distinct()).ToList();
+                        var spent = CiInfraRecord.Exhausted(CiInfraRecord.Read(root), jobs, CiChecks.CiInfraReruns);
+                        if (spent.Count > 0)
+                        {
+                            NeedsHumanLabel();
+                            var jobsText = string.Join(", ", spent);
+                            var n = CiChecks.CiInfraReruns;
+                            Finish("limit_reached", data: new JsonObject
+                            {
+                                ["failed"] = names.DeepClone(),
+                                ["jobs"] = new JsonArray([.. spent.Select(j => JsonValue.Create(j))]),
+                                ["message"] = Lang.L($"CI: задания {jobsText} упали без единого упавшего шага и после "
+                                    + $"{n} перезапусков — раннер для них не приходит. Больше не "
+                                    + "перезапускаю, PR помечен needs-human: поднимите раннер или уберите задание "
+                                    + "из workflow",
+                                    $"CI: the jobs {jobsText} failed without a failed step after {n} "
+                                    + "reruns too: no runner comes for them. I do not rerun them again, the PR is "
+                                    + "labeled needs-human: bring the runner back or remove the job from the "
+                                    + "workflow"),
+                            });
+                        }
+
+                        foreach (var runId in infra.Keys)
+                        {
+                            r.GhRun(["run", "rerun", runId, "--failed"], check: false);
+                        }
+
+                        var url = failed.Select(c => c["link"]).Where(Py.Truthy).Select(Py.Str).FirstOrDefault() ?? string.Empty;
+                        CiInfraRecord.Bump(root, jobs, url);
+                        var what = string.Join("; ", infra.Values.Select(v => v.Text));
+                        Finish("ci_rerun", data: new JsonObject
+                        {
+                            ["failed"] = names.DeepClone(),
+                            ["message"] = Lang.L($"CI упал не из-за кода — задания без единого упавшего шага: {what}. Упавшие "
+                                + "задания перезапущены; ревью повторится само",
+                                $"CI failed not because of the code: jobs without a failed step: {what}. The "
+                                + "failed jobs were rerun; the review runs again by itself"),
+                        });
+                    }
+
                     var limit = Py.Int(Py.Or(cfg["max_ci_fixes"], null)) ?? 0;
                     if (tid is not null && limit != 0 && MergeHelpers.BumpStreak(root, tid, "ci_failed") > limit)
                     {
@@ -406,26 +453,12 @@ public static class ReviewRound
                         });
                     }
 
-                    var infra = CiChecks.CiInfra(r, failed);
-                    if (infra.Count > 0 && (tid is null || MergeHelpers.BumpStreak(root, tid, "ci_infra") <= CiChecks.CiInfraReruns))
-                    {
-                        foreach (var runId in infra.Keys)
-                        {
-                            r.GhRun(["run", "rerun", runId, "--failed"], check: false);
-                        }
-
-                        var what = string.Join("; ", infra.Values);
-                        Finish("ci_rerun", data: new JsonObject
-                        {
-                            ["failed"] = names.DeepClone(),
-                            ["message"] = Lang.L($"CI упал не из-за кода — задания без единого упавшего шага: {what}. Упавшие "
-                                + "задания перезапущены; ревью повторится само",
-                                $"CI failed not because of the code: jobs without a failed step: {what}. The "
-                                + "failed jobs were rerun; the review runs again by itself"),
-                        });
-                    }
-
                     Finish("ci_failed", data: new JsonObject { ["failed"] = names.DeepClone(), ["logs"] = CiChecks.FailedLogs(r, failed) });
+                }
+
+                if (state == "pass")
+                {
+                    CiChecks.ForgetPassedJobs(r, root, prNumber);
                 }
 
                 if (tid is not null)

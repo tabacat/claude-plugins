@@ -437,6 +437,89 @@ public sealed class BaseFixTests : BaseCase
         Assert.NotEmpty(BaseFixTasks());
     }
 
+    private void NoRunner(int reruns = 0)
+    {
+        Gh.Infra = "задания analysis упали без единого упавшего шага на раннере home-server-1";
+        Gh.InfraNames = ["analysis"];
+        for (var i = 0; i < reruns; i++)
+        {
+            CiInfraRecord.Bump(Store.Root, ["analysis"], "https://example.test/runs/1");
+        }
+    }
+
+    [Fact]
+    public void RunnerRerunsAreCountedForTheWholeProject()
+    {
+        NoRunner();
+        Red();
+        Tick();
+        Assert.Equal(["integration_red"], Pauses()); // under the limit: as before
+        Assert.Equal([7L], Gh.Reruns);
+        Assert.Equal(1, Py.Int(CiInfraRecord.Read(Store.Root)["analysis"]?["n"]));
+    }
+
+    [Fact]
+    public void JobWithoutARunnerStopsAtTheLimitAndTheHumanIsToldOnce()
+    {
+        // so it was: a job without a runner was rerun for hours, and each merge gave a new commit and a new pause
+        NoRunner(CiInfraRecord.Limit);
+        Red();
+        var events = Tick();
+        Assert.Empty(Pauses());
+        Assert.Empty(Gh.Reruns);
+        var told = Joined(events, "ci_no_runner");
+        Assert.Single(events, e => Py.Str(e["kind"]) == "ci_no_runner");
+        Assert.Contains("analysis", told);
+        Assert.Contains(RunUrl, told);
+        Assert.DoesNotContain("base_red", Kinds(events));
+        Assert.Empty(TaskIds());
+        Red(sha: "fed9876cba5432"); // the next merge
+        events = Tick();
+        Assert.Empty(Pauses());
+        Assert.Empty(Gh.Reruns);
+        Assert.DoesNotContain("ci_no_runner", Kinds(events));
+    }
+
+    [Fact]
+    public void PauseOfTheBuildIsLiftedWhenTheLimitIsReached()
+    {
+        NoRunner();
+        Red();
+        Tick();
+        Assert.Equal(["integration_red"], Pauses());
+        for (var i = 0; i < CiInfraRecord.Limit - 1; i++)
+        {
+            CiInfraRecord.Bump(Store.Root, ["analysis"], "https://example.test/runs/1"); // more reruns, from PR reviews
+        }
+
+        Red(attempt: 2);
+        var events = Tick();
+        Assert.Empty(Pauses());
+        Assert.Contains("unpaused", Kinds(events));
+        Assert.Contains("ci_no_runner", Kinds(events));
+        Assert.Equal([7L], Gh.Reruns);
+    }
+
+    [Fact]
+    public void UserAskedFixTaskWinsOverTheLimit()
+    {
+        NoRunner(CiInfraRecord.Limit);
+        Red();
+        Tick();
+        ToQueue(q => q["base_fix"]!["wanted"] = true);
+        Tick();
+        Assert.NotEmpty(BaseFixTasks());
+    }
+
+    [Fact]
+    public void GreenBuildClearsTheRunnerRecord()
+    {
+        NoRunner(2);
+        Gh.PushRun = new JsonObject { ["status"] = "completed", ["conclusion"] = "success", ["headSha"] = Sha, ["attempt"] = 1 };
+        Tick();
+        Assert.Empty(CiInfraRecord.Read(Store.Root));
+    }
+
     [Fact]
     public void CancelledFixTaskIsNotQueuedAgainButARunnerFailureIsStillRerun()
     {

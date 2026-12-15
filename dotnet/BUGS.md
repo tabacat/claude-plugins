@@ -55,9 +55,23 @@ Rules:
   failed step. The queue took it for a runner failure: it rerun the job on every PR and paused the queue on every merge
   to master ("master is red"), again and again.
 - **Fix (CI).** macOS is not built: it is not needed. CI builds win-x64, linux-x64 and linux-arm64 only.
-- **Open.** The queue still reruns a job without a failed step every time. It should stop after a few reruns of the same
-  job and tell a human that the runner does not come, instead of pausing the queue again.
-- **C#:** open (the same logic is in `Review/CiChecks.CiInfra` and the base-branch check of the Dispatcher).
+- **Fix (queue).** The reruns of a job without a failed step are counted per project and per job in
+  `.aiflow/ci_infra_reruns.json`, shared by the review round and the base-branch check; a new task or a new commit does
+  not reset them, a green build does. After 3 reruns of a job the review round ends with `limit_reached` (a human, the
+  label needs-human) instead of a rerun, and the base-branch check neither reruns nor pauses, but tells the human once
+  (the event `ci_no_runner`). A runner failure no longer counts in the `ci_failed` streak.
+- **Python:** `aiflow_store.infra_reruns` and helpers, `review.main` (`ci_gate`), `review.forget_passed_jobs`,
+  `aiflow_dispatcher.runner_never_comes`, `GH.infra_jobs`; tests
+  `test_review.ReviewMain.test_runner_failure_is_rerun_up_to_the_limit_and_then_goes_to_a_human`,
+  `test_review.ReviewMain.test_runner_reruns_are_counted_for_the_project_and_a_red_ci_between_does_not_reset_them`,
+  `test_dispatcher.BaseFix.test_job_without_a_runner_stops_at_the_limit_and_the_human_is_told_once`.
+- **C#:** `CiInfraRecord` (Aiflow.Core), `Review/ReviewRound` (CI gate), `Review/CiChecks.ForgetPassedJobs`,
+  `Dispatch/Dispatcher.BaseFix.RunnerNeverComes`, `IGh.InfraJobs`; tests
+  `ReviewMainTests.RunnerFailureIsRerunUpToTheLimitAndThenGoesToAHuman`,
+  `ReviewMainTests.RunnerRerunsAreCountedForTheProjectAndARedCiBetweenDoesNotResetThem`,
+  `BaseFixTests.JobWithoutARunnerStopsAtTheLimitAndTheHumanIsToldOnce`, `StreakTests.RunnerRecordFileIsWrittenAsPythonWritesIt`.
+  C#: fixed.
+- **Lesson.** A count that must survive tasks and commits is kept where they all see it, not in one task.
 
 ## 5. The hub served an old panel
 
