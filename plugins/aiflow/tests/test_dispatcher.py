@@ -3938,6 +3938,69 @@ class BaseFix(ProjectCase):
         self.tick()
         self.assertTrue(any(t.get("base_fix") for t in self.store.tasks()))
 
+    NO_RUNNER = "задания analysis упали без единого упавшего шага на раннере home-server-1"
+
+    def no_runner(self, reruns: int = 0) -> None:
+        self.gh.infra, self.gh.infra_names = self.NO_RUNNER, ["analysis"]
+        for _ in range(reruns):
+            aiflow.bump_infra_reruns(self.root, ["analysis"], "https://example.test/runs/1")
+
+    def test_runner_reruns_are_counted_for_the_whole_project(self):
+        self.no_runner()
+        self.red()
+        self.tick()
+        self.assertEqual(self.pauses(), ["integration_red"])  # под пределом — как раньше
+        self.assertEqual(self.gh.reruns, [7])
+        self.assertEqual(aiflow.infra_reruns(self.root)["analysis"]["n"], 1)
+
+    def test_job_without_a_runner_stops_at_the_limit_and_the_human_is_told_once(self):
+        # так было: задание без раннера перезапускалось часами, а каждый мерж давал новый коммит и новую паузу
+        self.no_runner(aiflow.CI_INFRA_RERUNS)
+        self.red()
+        events = self.tick()
+        self.assertEqual(self.pauses(), [])
+        self.assertEqual(self.gh.reruns, [])
+        told = [e["text"] for e in events if e["kind"] == "ci_no_runner"]
+        self.assertEqual(len(told), 1)
+        self.assertIn("analysis", told[0])
+        self.assertIn("https://example.test/runs/7", told[0])
+        self.assertNotIn("base_red", self.kinds(events))
+        self.assertEqual([t["id"] for t in self.store.tasks()], [])
+        self.gh.push_run = dict(self.gh.push_run, headSha="fed9876cba5432", databaseId=8)  # следующий мерж
+        events = self.tick()
+        self.assertEqual((self.pauses(), self.gh.reruns), ([], []))
+        self.assertNotIn("ci_no_runner", self.kinds(events))
+
+    def test_pause_of_the_build_is_lifted_when_the_limit_is_reached(self):
+        self.no_runner()
+        self.red()
+        self.tick()
+        self.assertEqual(self.pauses(), ["integration_red"])
+        for _ in range(aiflow.CI_INFRA_RERUNS - 1):  # ещё перезапуски — из ревью PR
+            aiflow.bump_infra_reruns(self.root, ["analysis"], "https://example.test/runs/1")
+        self.red(attempt=2)
+        events = self.tick()
+        self.assertEqual(self.pauses(), [])
+        self.assertIn("unpaused", self.kinds(events))
+        self.assertIn("ci_no_runner", self.kinds(events))
+        self.assertEqual(self.gh.reruns, [7])
+
+    def test_user_asked_fix_task_wins_over_the_limit(self):
+        self.no_runner(aiflow.CI_INFRA_RERUNS)
+        self.red()
+        self.tick()
+        q = self.store.queue()
+        q["base_fix"]["wanted"] = True
+        self.store.save_queue(q)
+        self.tick()
+        self.assertTrue(any(t.get("base_fix") for t in self.store.tasks()))
+
+    def test_green_build_clears_the_runner_record(self):
+        self.no_runner(2)
+        self.gh.push_run = {"status": "completed", "conclusion": "success", "headSha": self.SHA, "attempt": 1}
+        self.tick()
+        self.assertEqual(aiflow.infra_reruns(self.root), {})
+
     def test_cancelled_fix_task_is_not_queued_again_but_a_runner_failure_is_still_rerun(self):
         self.red()
         self.tick()

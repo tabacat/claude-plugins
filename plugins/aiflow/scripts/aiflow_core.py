@@ -888,12 +888,13 @@ DEFAULT_CONFIG = {
 
 
 # события, которые ждут пользователя: системные уведомления и строки монитора при notify: important
-NOTIFY_KINDS = {"goal_done", "answered", "plan_ready", "plan_updated", "needs_input", "needs_human", "merged", "done", "amend_lost", "paused", "unpaused", "error", "batch_done", "cancelled", "plan_questions", "after_merge_failed", "base_red"}
+NOTIFY_KINDS = {"goal_done", "answered", "plan_ready", "plan_updated", "needs_input", "needs_human", "merged", "done", "amend_lost", "paused", "unpaused", "error", "batch_done", "cancelled", "plan_questions", "after_merge_failed", "base_red", "ci_no_runner"}
 # Снятие задачи при notify: important будит оркестратора (чтобы закрыть его вопрос по ней), но без системного уведомления.
 NO_TOAST_KINDS = {"cancelled"}
 # Уведомление со звуком — только когда от вас ждут решения или ответа: одобрить план, ответить на вопрос,
 # зайти в сессию, выкатить смерженное вручную. Остальные (смержено, выполнено, пауза, сбой) приходят беззвучно.
-LOUD_KINDS = {"plan_ready", "plan_updated", "plan_questions", "needs_input", "needs_human", "after_merge_failed", "base_red"}
+LOUD_KINDS = {"plan_ready", "plan_updated", "plan_questions", "needs_input", "needs_human", "after_merge_failed", "base_red",
+              "ci_no_runner"}
 # Уведомления, которые не убираются, когда задачей занялись в панели: сбой команд после мержа к самой задаче
 # уже не относится. Так было: сбой выкатки после мержа приходил беззвучным уведомлением с меткой задачи,
 # и его не замечали — смерженное после нескольких мержей подряд так и не поставилось на машину.

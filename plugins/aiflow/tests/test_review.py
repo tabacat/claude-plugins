@@ -53,6 +53,8 @@ class FakeRunner:
         self.file_comment_ok = True
         self.labels: list[str] = []
         self.mergeable = "MERGEABLE"
+        self.jobs = "[]"  # ответ gh api .../actions/runs/N/jobs (после --jq)
+        self.reruns: list[str] = []  # gh run rerun N --failed
 
     def gh_run(self, *args, check=True, timeout=180):
         a = [str(x) for x in args]
@@ -78,7 +80,14 @@ class FakeRunner:
             return out()
         if a[0] == "label":
             return out()
+        if a[:2] == ["run", "rerun"]:
+            self.reruns.append(a[2])
+            return out()
+        if a[:2] == ["run", "view"]:
+            return out("FAIL test_login\n")
         path = next((x for x in a if x.startswith("repos/")), "")
+        if path.endswith("/jobs"):
+            return out(self.jobs)
         if "/compare/" in path:
             return out(f"{self.behind}\n")
         if path.endswith("/pulls/1/comments") and "--method" in a:
@@ -400,6 +409,47 @@ class ReviewMain(ProjectCase):
         self.assertEqual(self.run_review()["status"], "changes_requested")
         self.r.checks = [[{"name": "build", "bucket": "fail", "link": ""}]]
         self.assertEqual(self.run_review()["status"], "ci_failed")
+
+    NO_RUNNER_CHECK = [{"name": "analysis", "bucket": "fail", "link": "https://github.com/o/r/actions/runs/5/job/9"}]
+    NO_RUNNER_JOBS = '[{"name": "analysis", "runner": "home-server-1", "failed": []}]'
+
+    def test_runner_failure_is_rerun_up_to_the_limit_and_then_goes_to_a_human(self):
+        self.r.checks, self.r.jobs = [self.NO_RUNNER_CHECK], self.NO_RUNNER_JOBS
+        for _ in range(review.CI_INFRA_RERUNS):
+            self.assertEqual(self.run_review()["status"], "ci_rerun")
+        self.assertEqual(self.r.reruns, ["5"] * review.CI_INFRA_RERUNS)
+        res = self.run_review()
+        self.assertEqual(res["status"], "limit_reached")
+        self.assertEqual(self.r.reruns, ["5"] * review.CI_INFRA_RERUNS)  # больше не перезапускаем
+        self.assertIn("CI", res["message"])  # очередь по нему выбирает объяснение «CI»
+        self.assertIn("analysis", res["message"])
+        self.assertIn("needs-human", self.r.labels)
+        self.assertEqual(self.last_report()["status"], "limit_reached")
+        self.assertEqual(self.reviewer_calls, [])
+
+    def test_runner_reruns_are_counted_for_the_project_and_a_red_ci_between_does_not_reset_them(self):
+        # так было: ci_failed между двумя сбоями раннера сбрасывал счёт задачи, а новая задача начинала с нуля
+        aiflow.write_json(self.root / ".aiflow" / "config.json", {"max_ci_fixes": 5})
+        self.r.checks, self.r.jobs = [self.NO_RUNNER_CHECK], self.NO_RUNNER_JOBS
+        self.assertEqual(self.run_review()["status"], "ci_rerun")
+        self.r.jobs = '[{"name": "analysis", "runner": "home-server-1", "failed": ["Test"]}]'
+        self.assertEqual(self.run_review()["status"], "ci_failed")
+        self.r.jobs = self.NO_RUNNER_JOBS
+        self.assertEqual(self.run_review()["status"], "ci_rerun")
+        a = self.store.task("a")
+        a.update(state="merged", pr=9)
+        self.store.save_task(a)
+        b = self.add("b")
+        b.update(state="in_review", pr=1, plan_approved=True, comments_floor=aiflow.iso())
+        self.store.save_task(b)
+        self.assertEqual(self.run_review()["status"], "ci_rerun")
+        self.assertEqual(aiflow.infra_reruns(self.root)["analysis"]["n"], 3)
+        self.assertEqual(self.run_review()["status"], "limit_reached")
+
+    def test_green_ci_forgets_only_the_jobs_that_passed(self):
+        aiflow.bump_infra_reruns(self.root, ["build", "deploy"], "https://github.com/o/r/actions/runs/5")
+        self.assertEqual(self.run_review()["status"], "approved")
+        self.assertEqual(list(aiflow.infra_reruns(self.root)), ["deploy"])
 
     def test_unanswered_human_comment_is_capped(self):
         self.r.pr["comments"] = [{"author": {"login": "me"}, "body": "<!-- human -->\nпоправь",
@@ -883,7 +933,7 @@ class Pieces(unittest.TestCase):
         r = SimpleNamespace(gh_run=gh_run)
         link = "https://github.com/o/r/actions/runs/{}/job/9"
         self.assertEqual(review.ci_infra(r, [{"name": "analysis", "link": link.format(1)}]),
-                         {"1": "analysis (home-server-1)"})
+                         {"1": {"text": "analysis (home-server-1)", "jobs": ["analysis"]}})
         self.assertEqual(review.ci_infra(r, [{"name": "analysis", "link": link.format(1)},
                                              {"name": "backend", "link": link.format(2)}]), {})  # упал и код
         self.assertEqual(review.ci_infra(r, [{"name": "lint", "link": ""}]), {})  # не GitHub Actions — не знаем
@@ -1189,6 +1239,24 @@ class Streak(ProjectCase):
         self.assertEqual(review.bump_streak(self.root, "a", "human_input", "t2"), 1)
         review.clear_streak(self.root, "a")
         self.assertEqual(review.bump_streak(self.root, "a", "human_input", "t2"), 1)
+
+    def test_runner_record_file(self):
+        # тот же текст пишет и C# (CiInfraRecordTests): обе версии ведут один файл
+        import aiflow_store
+        with mock.patch.object(aiflow_store, "iso", lambda: "2026-12-15T10:00:00+00:00"):
+            aiflow.bump_infra_reruns(self.root, ["analysis"], "https://x/runs/5")
+            self.assertEqual(aiflow.tell_infra_jobs(self.root, ["analysis"]), ["analysis"])
+            self.assertEqual(aiflow.tell_infra_jobs(self.root, ["analysis"]), [])
+        path = self.root / ".aiflow" / aiflow.CI_INFRA_FILE
+        self.assertEqual(path.read_text(encoding="utf-8"),
+                         '{\n  "analysis": {\n    "n": 1,\n    "at": "2026-12-15T10:00:00+00:00",\n'
+                         '    "url": "https://x/runs/5",\n    "told": "2026-12-15T10:00:00+00:00"\n  }\n}\n')
+        path.write_text("не JSON", encoding="utf-8")
+        self.assertEqual(aiflow.infra_reruns(self.root), {})
+        aiflow.forget_infra_reruns(self.root, ["analysis"])
+        aiflow.bump_infra_reruns(self.root, ["a", "b"], "u")
+        aiflow.forget_infra_reruns(self.root, ["a", "b"])
+        self.assertFalse(path.exists())
 
     def test_ci_required(self):
         self.assertFalse(review.ci_required({"require_ci": "auto"}, self.root))

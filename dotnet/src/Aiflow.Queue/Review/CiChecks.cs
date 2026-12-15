@@ -22,8 +22,11 @@ public static partial class CiChecks
     /// <summary><c>CI_READ_FAILURES</c>: how many reads of the checks in a row may fail before the review gives up.</summary>
     public const int CiReadFailures = 5;
 
-    /// <summary><c>CI_INFRA_RERUNS</c>: in a row for a task; after that it is no longer a one-off failure of a runner.</summary>
-    public const int CiInfraReruns = 3;
+    /// <summary>
+    /// <c>CI_INFRA_RERUNS</c>: reruns of one job for the whole project (<see cref="CiInfraRecord"/>); after that it is no
+    /// longer a one-off failure of a runner but a reason to call a human.
+    /// </summary>
+    public const int CiInfraReruns = CiInfraRecord.Limit;
 
     /// <summary><c>KICK_MESSAGE</c>: the message of the empty commit that starts CI again.</summary>
     public const string KickMessage = "Start CI again: GitHub created no build for the PR";
@@ -210,11 +213,11 @@ public static partial class CiChecks
 
     /// <summary>
     /// <c>ci_infra</c>: failed builds where the code is not to blame: each failed job has no failed step (the runner
-    /// vanished or lost the connection). → {build id: description}; empty if any build failed on a step.
+    /// vanished or lost the connection). → {build id: description and job names}; empty if any build failed on a step.
     /// </summary>
-    public static Dictionary<string, string> CiInfra(IReviewRunner r, IEnumerable<JsonObject> failed)
+    public static Dictionary<string, InfraRun> CiInfra(IReviewRunner r, IEnumerable<JsonObject> failed)
     {
-        var result = new Dictionary<string, string>();
+        var result = new Dictionary<string, InfraRun>();
         foreach (var c in failed)
         {
             var m = Ci.RunUrlRegex().Match(Py.Str(Py.Or(c["link"], JsonValue.Create(string.Empty))));
@@ -250,10 +253,35 @@ public static partial class CiChecks
             }
 
             var runners = string.Join(", ", Py.Sorted(objects.Where(j => Py.Truthy(j["runner"])).Select(j => Py.Str(j["runner"])).Distinct()));
-            result[id] = string.Join(", ", objects.Select(j => Py.Str(j["name"]))) + (runners.Length > 0 ? $" ({runners})" : string.Empty);
+            List<string> names = [.. objects.Select(j => Py.Str(j["name"]))];
+            result[id] = new InfraRun(string.Join(", ", names) + (runners.Length > 0 ? $" ({runners})" : string.Empty), names);
         }
 
         return result;
+    }
+
+    /// <summary>
+    /// <c>forget_passed_jobs</c>: CI of the round is green: the passed jobs leave the record of reruns. The record is not
+    /// cleared whole from a PR: it also holds the jobs of the base branch and of other PRs.
+    /// </summary>
+    public static void ForgetPassedJobs(IReviewRunner r, string root, long pr)
+    {
+        if (CiInfraRecord.Read(root).Count == 0)
+        {
+            return;
+        }
+
+        List<string> passed;
+        try
+        {
+            passed = [.. ReadChecks(r, pr).Where(c => Bucket(c) == "pass").Select(c => Py.Str(c["name"]))];
+        }
+        catch (Exception e) when (e is ReviewError or RunTimeoutException or JsonException)
+        {
+            return; // not read: the next green round removes them
+        }
+
+        CiInfraRecord.Forget(root, passed);
     }
 
     /// <summary><c>failed_logs</c>: the tail of the log of each failed build, in <paramref name="budget"/> characters.</summary>
@@ -284,6 +312,9 @@ public static partial class CiChecks
     [GeneratedRegex(@"^.*\.y.*ml$", RegexOptions.CultureInvariant | RegexOptions.Singleline)]
     private static partial Regex WorkflowName();
 }
+
+/// <summary>A build of <see cref="CiChecks.CiInfra"/>: the description for a human and the names of its failed jobs.</summary>
+public sealed record InfraRun(string Text, IReadOnlyList<string> Jobs);
 
 /// <summary>
 /// <c>CiWatch</c>: the wait for the end of CI in a background thread while the reviewer works. The reviewer reads the diff

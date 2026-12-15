@@ -39,8 +39,9 @@ from aiflow_core import (
     write_json,
 )
 from aiflow_store import (
-    FileLock, LEGACY_STATE_DIR, STATE_DIR, Store, migrate_state_dir, normalize_task, stale_settings, state_dir,
-    sync_queue,
+    CI_INFRA_FILE, CI_INFRA_RERUNS, FileLock, LEGACY_STATE_DIR, STATE_DIR, Store, bump_infra_reruns,
+    exhausted_infra_jobs, forget_infra_reruns, infra_reruns, migrate_state_dir, normalize_task, stale_settings,
+    state_dir, sync_queue, tell_infra_jobs,
     write_report,
 )
 from aiflow_tools import (

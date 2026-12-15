@@ -412,6 +412,65 @@ public sealed class ReviewMainTests : RussianTests
         Assert.Equal("ci_failed", Status());
     }
 
+    private const string NoRunnerJobs = """[{"name": "analysis", "runner": "home-server-1", "failed": []}]""";
+
+    private static JsonArray NoRunnerCheck() =>
+        [new JsonObject { ["name"] = "analysis", ["bucket"] = "fail", ["link"] = "https://github.com/o/r/actions/runs/5/job/9" }];
+
+    [Fact]
+    public void RunnerFailureIsRerunUpToTheLimitAndThenGoesToAHuman()
+    {
+        _r.Checks = [NoRunnerCheck()];
+        _r.Jobs = NoRunnerJobs;
+        for (var i = 0; i < CiChecks.CiInfraReruns; i++)
+        {
+            Assert.Equal("ci_rerun", Status());
+        }
+
+        Assert.Equal(Enumerable.Repeat("5", CiChecks.CiInfraReruns), _r.Reruns);
+        var res = RunReview();
+        Assert.Equal("limit_reached", Py.Str(res["status"]));
+        Assert.Equal(Enumerable.Repeat("5", CiChecks.CiInfraReruns), _r.Reruns); // no more reruns
+        Assert.Contains("CI", Py.Str(res["message"]), StringComparison.Ordinal); // the queue picks the explanation "CI" by it
+        Assert.Contains("analysis", Py.Str(res["message"]), StringComparison.Ordinal);
+        Assert.Contains("needs-human", _r.Labels);
+        Assert.Equal("limit_reached", Py.Str(LastReport()["status"]));
+        Assert.Empty(_reviewerCalls);
+    }
+
+    [Fact]
+    public void RunnerRerunsAreCountedForTheProjectAndARedCiBetweenDoesNotResetThem()
+    {
+        // so it was: ci_failed between two runner failures reset the count of the task, and a new task started from zero
+        Config("""{"max_ci_fixes": 5}""");
+        _r.Checks = [NoRunnerCheck()];
+        _r.Jobs = NoRunnerJobs;
+        Assert.Equal("ci_rerun", Status());
+        _r.Jobs = """[{"name": "analysis", "runner": "home-server-1", "failed": ["Test"]}]""";
+        Assert.Equal("ci_failed", Status());
+        _r.Jobs = NoRunnerJobs;
+        Assert.Equal("ci_rerun", Status());
+        Patch("a", new JsonObject { ["state"] = "merged", ["pr"] = 9 });
+        Probe.AddTask(Store, "b", new JsonObject
+        {
+            ["state"] = "in_review",
+            ["pr"] = 1,
+            ["plan_approved"] = true,
+            ["comments_floor"] = Time.Iso(TimeProvider.System),
+        });
+        Assert.Equal("ci_rerun", Status());
+        Assert.Equal(3, Py.Int(CiInfraRecord.Read(Root)["analysis"]?["n"]));
+        Assert.Equal("limit_reached", Status());
+    }
+
+    [Fact]
+    public void GreenCiForgetsOnlyTheJobsThatPassed()
+    {
+        CiInfraRecord.Bump(Root, ["build", "deploy"], "https://github.com/o/r/actions/runs/5");
+        Assert.Equal("approved", Status());
+        Assert.Equal(["deploy"], CiInfraRecord.Read(Root).Select(kv => kv.Key));
+    }
+
     [Fact]
     public void UnansweredHumanCommentIsCapped()
     {
