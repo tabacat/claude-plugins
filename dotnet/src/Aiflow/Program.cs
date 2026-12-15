@@ -48,18 +48,19 @@ public static class Program
     private static void RunVelopack() =>
         VelopackApp.Build()
             .SetAutoApplyOnStartup(false)
-            .OnAfterInstallFastCallback(_ => AfterInstall())
-            .OnAfterUpdateFastCallback(_ => AfterInstall())
+            .OnAfterInstallFastCallback(_ => AfterInstall(update: false))
+            .OnAfterUpdateFastCallback(_ => AfterInstall(update: true))
             .OnBeforeUninstallFastCallback(_ => BeforeUninstall())
             .Run();
 
-    // the install hook: the entries of the desktop, the cleanup of the old delivery, the service (the new one replaces an older)
-    private static void AfterInstall()
+    // the install hook: the entries of the desktop, the cleanup of the old delivery, the service (the new one replaces an
+    // older); an update keeps the autostart choice of the user
+    private static void AfterInstall(bool update)
     {
         var places = new DesktopPlaces();
         var exe = Environment.ProcessPath ?? throw new InvalidOperationException("the aiflow executable is not found");
         var seams = new ServiceSeams { SpawnWmi = () => Autostart.SpawnWmi(places) };
-        foreach (var line in InstallHooks.Install(places, exe, () => new ServiceState(seams).Ensure()))
+        foreach (var line in InstallHooks.Install(places, exe, () => new ServiceState(seams).Ensure(), update))
         {
             Console.Out.WriteLine("aiflow install: " + line);
         }

@@ -19,9 +19,11 @@ public static class InstallHooks
 
     /// <summary>
     /// The install hook (also after an update): <paramref name="exe"/> is the installed binary. → what was done, for
-    /// the log of the installer. <paramref name="startService"/> starts (or replaces) the service.
+    /// the log of the installer. <paramref name="startService"/> starts (or replaces) the service. A first install
+    /// turns the start at sign-in on; an <paramref name="update"/> keeps the choice of the user (<c>aiflow down
+    /// --no-autostart</c> stays off) and only brings back a missing or stale part of an autostart that is on.
     /// </summary>
-    public static List<string> Install(DesktopPlaces p, string exe, Action startService)
+    public static List<string> Install(DesktopPlaces p, string exe, Action startService, bool update = false)
     {
         var done = new List<string>();
         var folder = Path.GetDirectoryName(Path.GetFullPath(exe))!;
@@ -30,7 +32,14 @@ public static class InstallHooks
             done.Add("PATH: " + folder);
         }
 
-        done.Add(Autostart.Enable(p, true));
+        if (!update)
+        {
+            done.Add(Autostart.Enable(p, true));
+        }
+        else if (Autostart.Heal(p) is { Length: > 0 } healed)
+        {
+            done.Add(healed);
+        }
         if (AppProtocol.Register(p, true))
         {
             done.Add("aiflow://");

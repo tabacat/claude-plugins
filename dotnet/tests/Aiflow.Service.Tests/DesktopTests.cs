@@ -385,8 +385,9 @@ public sealed class DesktopTests : ServiceCase
             Assert.Equal(["start"], calls);
 
             // an update runs the hook again: nothing is added twice
-            InstallHooks.Install(places, Exe, () => calls.Add("start"));
+            InstallHooks.Install(places, Exe, () => calls.Add("start"), update: true);
             Assert.Single(UserPath.Folders(places), f => UserPath.Same(f, folder));
+            Assert.NotNull(Autostart.RunValue(places));
 
             var removed = InstallHooks.Uninstall(places, Exe, () => calls.Add("stop"));
 
@@ -402,6 +403,34 @@ public sealed class DesktopTests : ServiceCase
         }
         finally
         {
+            DropTestKey();
+        }
+    }
+
+    [Fact]
+    public void Update_hook_keeps_an_autostart_the_user_turned_off()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        var places = Places("windows");
+        try
+        {
+            InstallHooks.Install(places, Exe, () => { });
+            Autostart.Enable(places, false);
+
+            var done = InstallHooks.Install(places, Exe, () => { }, update: true);
+
+            Assert.Null(Autostart.RunValue(places));
+            Assert.False(File.Exists(Autostart.StartupLnk(places)));
+            Assert.False(Config()["autostart"]!.GetValue<bool>());
+            Assert.DoesNotContain(done, l => l.Contains("Startup", StringComparison.Ordinal));
+        }
+        finally
+        {
+            InstallHooks.Uninstall(places, Exe, () => { });
             DropTestKey();
         }
     }

@@ -1,5 +1,5 @@
-using System.Reflection;
 using System.Text.Json;
+using Aiflow.Core;
 using Aiflow.Server.Api;
 using Aiflow.Server.Audit;
 using Aiflow.Server.Auth;
@@ -26,10 +26,6 @@ public sealed class OidcAuth : AuthMode
     /// <summary>A <c>POST /api/action</c> body is capped at 64 KB.</summary>
     public const int MaxActionBytes = 64 * 1024;
 
-    private static readonly string Version =
-        typeof(OidcAuth).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion
-        ?? "0.0.0";
-
     private readonly AiflowOptions _aiflow;
     private readonly OidcOptions _oidc;
     private readonly string? _clientSecret;
@@ -51,7 +47,8 @@ public sealed class OidcAuth : AuthMode
         _proxies = proxies;
     }
 
-    public override string StateVersion => Version;
+    /// <summary>The numeric app version (<c>0.0.0</c> for a dev build), as in local mode.</summary>
+    public override string StateVersion => BuildInfo.Version;
 
     /// <summary>Reads and checks the settings of the hub; a bad setting stops the start.</summary>
     public static OidcAuth FromConfiguration(WebApplicationBuilder builder)

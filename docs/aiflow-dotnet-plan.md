@@ -56,7 +56,7 @@
 - `agents/`, `skills/`, `hooks/hooks.json`, `monitors/monitors.json`, `.mcp.json`: после задачи `app-install` они
   вызывают `aiflow` из `PATH` (`bin/*` плагина больше нет); `prompts/` и `templates/` встроены в приложение;
 - `ui.html` и его API (`/api/state`, `/api/action`, …), режимы `local` и `server`;
-- протокол нод v1 (`plugins/aiflow/protocol/`): старые Python-ноды работают с hub до конца переноса;
+- протокол нод v1 (`dotnet/protocol/`): старые Python-ноды работают с hub до конца переноса;
 - тексты интерфейса на обоих языках — слово в слово.
 
 Не входит: новые функции в ходе переноса, смена протокола, несколько пользователей с ролями,
