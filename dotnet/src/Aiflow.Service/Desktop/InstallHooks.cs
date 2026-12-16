@@ -6,8 +6,8 @@ namespace Aiflow.Service.Desktop;
 /// What the Windows installer (Velopack, <c>Setup.exe</c>) does besides copying the files to
 /// <c>%LocalAppData%\aiflow\current</c>: the install hook puts that folder on the PATH of the user, writes the start
 /// at sign-in, <c>aiflow://</c> and the Start menu shortcut <c>Programs\aiflow\aiflow.lnk</c> (the panel, through
-/// <c>conhost --headless</c>), removes the traces of the old delivery and starts the service. The uninstall hook stops
-/// the service and takes those entries back; the aiflow home (<c>~/.aiflow</c>) stays.
+/// <c>conhost --headless</c>), removes the traces of the old delivery and (first install) starts the service. The
+/// uninstall hook stops the service and takes those entries back; the aiflow home (<c>~/.aiflow</c>) stays.
 /// </summary>
 public static class InstallHooks
 {
@@ -19,7 +19,9 @@ public static class InstallHooks
 
     /// <summary>
     /// The install hook (also after an update): <paramref name="exe"/> is the installed binary. → what was done, for
-    /// the log of the installer. <paramref name="startService"/> starts (or replaces) the service. A first install
+    /// the log of the installer. <paramref name="startService"/> starts the service on a first install only: after an
+    /// update Update.exe kills every process of the install folder once the hook is done, so the service is started by
+    /// the restart of Velopack (<see cref="AppUpdate.RestartArgs"/>). A first install
     /// turns the start at sign-in on; an <paramref name="update"/> keeps the choice of the user (<c>aiflow down
     /// --no-autostart</c> stays off) and only brings back a missing or stale part of an autostart that is on.
     /// </summary>
@@ -55,7 +57,11 @@ public static class InstallHooks
         }
 
         done.AddRange(LegacyCleanup.Run(p, rewriteEntries: true));
-        startService();
+        if (!update)
+        {
+            startService();
+        }
+
         return done;
     }
 
