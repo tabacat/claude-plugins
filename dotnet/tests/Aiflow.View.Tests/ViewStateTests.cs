@@ -311,14 +311,15 @@ public sealed class ViewStateTests : ViewCase
     {
         var (review, merge) = (TaskStates.Station["in_review"], TaskStates.Station["merged"]);
         Ready("a", 1);
-        Patch("a", new JsonObject { ["state"] = "in_review" });
-        Assert.Equal(review, (int)N(Row()["stage"]));
+        // the steps the dispatcher records on its transitions: everything before the review is passed
+        Patch("a", new JsonObject { ["state"] = "in_review", ["stations"] = new JsonArray(0, 1, 2, 3, 4, 5) });
+        Assert.Equal(P(review, []), Position());
         PyJson.Write(Path.Combine(Store.Runs, "a", "phase.json"),
             new JsonObject { ["pid"] = Environment.ProcessId, ["at"] = Time.Iso(), ["phase"] = "merge" });
-        Assert.Equal(merge, (int)N(Row()["stage"]));
+        Assert.Equal(P(merge, []), Position()); // the "Review" step is passed, "Merge" is current
         PyJson.Write(Path.Combine(Store.Runs, "a", "phase.json"),
             new JsonObject { ["pid"] = Environment.ProcessId, ["at"] = Time.Iso(), ["phase"] = "ci" });
-        Assert.Equal(review, (int)N(Row()["stage"]));
+        Assert.Equal(P(review, []), Position());
     }
 
     [Fact]
