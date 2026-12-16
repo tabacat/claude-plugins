@@ -119,6 +119,55 @@ public sealed class ToastTextTests : ServiceCase
     }
 
     [Fact]
+    public void Short_removes_markdown_markup()
+    {
+        Assert.Equal("Plan is ready: see the link and code now", ToastTexts.Short("**Plan** is *ready*: see [the link](https://x.y/z) and `code` now"));
+        Assert.Equal("first item", ToastTexts.Short("- first item"));
+        Assert.Equal("Title", ToastTexts.Short("## Title"));
+    }
+
+    [Fact]
+    public void Short_cuts_before_the_questions()
+    {
+        Assert.Equal("План готов", ToastTexts.Short("План готов\n\n## Вопросы\n1. Что делать?"));
+        Assert.Equal("Plan ready", ToastTexts.Short("Plan ready\nWhich option do you want?\nmore"));
+        Assert.Equal("Plan ready", ToastTexts.Short("Plan ready\n\n## Open questions\n1. a"));
+        Assert.Equal("Plan ready", ToastTexts.Short("Plan ready\n\nThe planner has questions for you: 2\n1. a"));
+        Assert.Equal("Plan ready", ToastTexts.Short("Plan ready\n\n1. **Вопрос** про ветку"));
+    }
+
+    [Fact]
+    public void Short_keeps_the_first_paragraph_and_folds_newlines()
+    {
+        Assert.Equal("one two", ToastTexts.Short("one\ntwo\n\nthree"));
+    }
+
+    [Fact]
+    public void Short_falls_back_when_the_text_starts_with_questions()
+    {
+        Assert.Equal("Вопросы к плану", ToastTexts.Short("Вопросы к плану\n1. a\n2. b"));
+        Assert.Equal("Which one?", ToastTexts.Short("Which one?"));
+    }
+
+    [Fact]
+    public void Short_is_at_most_120_characters_at_a_word()
+    {
+        var text = string.Join(' ', Enumerable.Repeat("слово", 60));
+        var result = ToastTexts.Short(text);
+
+        Assert.True(result.Length <= 120);
+        Assert.EndsWith("слово…", result);
+    }
+
+    [Fact]
+    public void Items_use_the_short_text()
+    {
+        var items = ToastTexts.Items([], [new JsonObject { ["kind"] = "plan_ready", ["task"] = "a", ["text"] = "**Готово**\n\nВопросы:\n- a?" }]);
+
+        Assert.Equal("Готово", Assert.Single(items).Text);
+    }
+
+    [Fact]
     public void Items_are_off_with_desktop_notify_false()
     {
         var items = ToastTexts.Items(new JsonObject { ["desktop_notify"] = false },
