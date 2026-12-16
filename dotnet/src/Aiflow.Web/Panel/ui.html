@@ -765,7 +765,7 @@ button.bh.go:hover .bn { text-decoration: underline; text-underline-offset: 3px;
     <div class="row" id="rmcustomrow" hidden>
       <input id="rmodel" placeholder="provider/model" spellcheck="false">
     </div>
-    <div class="hint" id="rmhint"data-en="Format <code>provider/model</code>. Applies from the next review round; an empty field means the opencode default model.">Формат <code>provider/model</code>. Применяется со следующего раунда ревью; пустое поле — модель по умолчанию opencode.</div>
+    <div class="hint" id="rmhint" data-en="Format <code>provider/model</code>. Applies from the next review round; an empty selection means the opencode default model.">Формат <code>provider/model</code>. Применяется со следующего раунда ревью; пустой выбор — модель по умолчанию opencode.</div>
     <div class="hint" id="rmstatus"></div>
   </form>
   <form class="setting" id="descform" autocomplete="off">
@@ -2693,6 +2693,8 @@ async function loadSettings(refresh) {
   st.className = "hint busy";
   st.innerHTML = ciIcon("run") + `<span class="ld">${refresh ? T("Запрашиваю opencode models…", "Running opencode models…") : T("Загрузка…", "Loading…")}</span>`;
   settingsTried = key; settingsLoading = true;
+  const rmLock = [$("rmsel"), $("rmodel"), $("rmrefresh")];
+  rmLock.forEach(el => el.disabled = true);
   try {
     const d = (await api("GET", `/api/settings?project=${encodeURIComponent(key)}` + (refresh ? "&refresh=1" : ""))).data;
     const input = $("rmodel");
@@ -2726,7 +2728,7 @@ async function loadSettings(refresh) {
     st.className = "hint"; st.textContent = "";
     if (!e.silent) { st.className = "hint err"; st.textContent = T("Не удалось загрузить настройки: ", "Could not load settings: ") + e.message; }
     if (!ver || !await ver) versionFailed();
-  } finally { settingsLoading = false; }
+  } finally { settingsLoading = false; rmLock.forEach(el => el.disabled = false); }
 }
 
 $("settings").addEventListener("toggle", () => { if ($("settings").open) ensureSettings(false); });
