@@ -32,6 +32,19 @@ public sealed class AppUpdateTests
         Assert.Null(AppUpdate.Latest(null));
     }
 
+    [Fact]
+    public void Install_check_works_without_VelopackApp_Run()
+    {
+        // the service never calls VelopackApp.Build().Run(): the update manager must find the install by itself
+        // (only Windows asks: Linux updates with install.sh)
+        if (!OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        Assert.False(AppUpdate.IsInstalled());
+    }
+
     [Theory]
     [InlineData("1.0.4", "1.0.10", true)]
     [InlineData("1.0.10", "1.0.10", false)]
