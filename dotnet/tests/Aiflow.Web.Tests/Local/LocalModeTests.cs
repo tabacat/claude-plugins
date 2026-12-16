@@ -50,9 +50,10 @@ public sealed partial class LocalModeTests() : LocalCase("ru")
         var page = (await host.GetAsync("/")).Body;
 
         Assert.Contains("const BASE_SUFFIX = \"#base\"", page, StringComparison.Ordinal);
-        Assert.Contains("data-ci=\"${esc(p.key + BASE_SUFFIX)}\"", page, StringComparison.Ordinal);
+        Assert.Contains("ciChipHTML(b.state, p.key + BASE_SUFFIX,", page, StringComparison.Ordinal);
+        Assert.Contains("function ciRing", page, StringComparison.Ordinal);
         Assert.Contains("function basePopHTML", page, StringComparison.Ordinal);
-        Assert.Contains("data-en=\"CI/CD of the main branch", page, StringComparison.Ordinal);
+        Assert.Contains("data-en=\"CI/CD — the CI chip of a task and of the main branch", page, StringComparison.Ordinal);
     }
 
     [Fact]
