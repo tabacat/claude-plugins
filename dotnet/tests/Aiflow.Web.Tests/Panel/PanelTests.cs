@@ -100,6 +100,24 @@ public sealed partial class PanelTests : IDisposable
     }
 
     [Fact]
+    public async Task Page_has_the_project_settings_modal_and_no_project_selector_in_the_tab()
+    {
+        using var user = await _host.UserAsync();
+
+        var html = await user.GetStringAsync("/");
+
+        Assert.Contains("id=\"pset\"", html, StringComparison.Ordinal);
+        Assert.Contains("data-psettings=", html, StringComparison.Ordinal);
+        Assert.DoesNotContain("id=\"rmproj\"", html, StringComparison.Ordinal);
+        // the per-project forms live inside the modal, after its opening tag
+        var modal = html.IndexOf("id=\"pset\"", StringComparison.Ordinal);
+        foreach (var id in new[] { "rmform", "descform", "testform", "coordset", "explorer" })
+        {
+            Assert.True(html.IndexOf($"id=\"{id}\"", StringComparison.Ordinal) > modal, id);
+        }
+    }
+
+    [Fact]
     public async Task Csp_nonce_is_fresh_and_equals_every_script_nonce()
     {
         using var user = await _host.UserAsync();
