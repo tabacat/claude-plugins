@@ -43,7 +43,7 @@ one to `~/.aiflow/app/<version>/` when a session needs it as a file. Nothing rea
 `linux-x64` and `linux-arm64`; macOS is not built (the settings apply only with a runtime identifier; the Docker image
 publishes without one and runs on the runtime of its base image). The CI job `publish` builds the three on native
 runners with the version of the job `version`, runs each with `--version` and measures the start time. Windows: the
-Velopack package (`vpk pack`, pack id `aiflow`, no Velopack shortcuts): `aiflow-win-Setup.exe`, the full `.nupkg`
+Velopack package (`vpk pack`, pack id `aiflow`, no Velopack shortcuts): `aiflow-<version>-win-x64-Setup.exe` (renamed after `vpk pack`), the full `.nupkg`
 and the update feed. Linux: `aiflow-<rid>.tar.gz` with the binary alone at its root (with the exec bit). The jobs
 `install-linux` and `install-windows` install them (`install.sh` from a local copy of the release; `Setup.exe
 --silent`), check what the install leaves (PATH, the `Run` value, `aiflow://`, the Start menu item) and, on Windows,

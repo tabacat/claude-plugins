@@ -756,14 +756,16 @@ button.bh.go:hover .bn { text-decoration: underline; text-underline-offset: 3px;
       <label for="rmproj" class="inline" data-en="Project">Проект</label>
       <select id="rmproj"></select>
     </div>
-    <label for="rmodel" data-en="Reviewer model (opencode)">Модель ревьюера (opencode)</label>
+    <label for="rmsel" data-en="Reviewer model (opencode)">Модель ревьюера (opencode)</label>
     <div class="row">
-      <input id="rmodel" list="rmodels" placeholder="по умолчанию из конфига opencode" data-en-placeholder="default from the opencode config" spellcheck="false">
-      <datalist id="rmodels"></datalist>
+      <select id="rmsel"></select>
       <button type="submit" class="primary" id="rmsave" data-en="Save">Сохранить</button>
       <button type="button" id="rmrefresh" data-en="Refresh list">Обновить список</button>
     </div>
-    <div class="hint" id="rmhint" data-en="Format <code>provider/model</code>. Applies from the next review round; an empty field means the opencode default model.">Формат <code>provider/model</code>. Применяется со следующего раунда ревью; пустое поле — модель по умолчанию opencode.</div>
+    <div class="row" id="rmcustomrow" hidden>
+      <input id="rmodel" placeholder="provider/model" spellcheck="false">
+    </div>
+    <div class="hint" id="rmhint" data-en="Format <code>provider/model</code>. Applies from the next review round; an empty selection means the opencode default model.">Формат <code>provider/model</code>. Применяется со следующего раунда ревью; пустой выбор — модель по умолчанию opencode.</div>
     <div class="hint" id="rmstatus"></div>
   </form>
   <form class="setting" id="descform" autocomplete="off">
@@ -2652,6 +2654,31 @@ async function loadVersion() {
     return true;
   } catch (e) { return false; }
 }
+// Модель ревьюера: <select> со всем списком; "" — по умолчанию, " other" — ручной ввод в #rmodel
+const RM_OTHER = " other";  // с пробелом: не бывает id модели
+let rmKnown = [];
+function rmChoice() {
+  const sel = $("rmsel");
+  return sel.value === RM_OTHER ? $("rmodel").value.trim() : sel.value;
+}
+function fillModels(models, cur, failed) {
+  const sel = $("rmsel");
+  rmKnown = models;
+  sel.innerHTML = "";
+  sel.add(new Option(T("по умолчанию opencode", "opencode default"), ""));
+  for (const m of models) sel.add(new Option(m, m));
+  if (cur && !models.includes(cur)) sel.add(new Option(cur, cur));  // сохранённой модели нет в списке: не теряем
+  sel.add(new Option(T("Другая…", "Other…"), RM_OTHER));
+  const manual = failed || !models.length;
+  sel.value = manual ? RM_OTHER : cur;
+  $("rmodel").value = manual ? cur : "";
+  $("rmcustomrow").hidden = sel.value !== RM_OTHER;
+}
+$("rmsel").addEventListener("change", () => {
+  const other = $("rmsel").value === RM_OTHER;
+  $("rmcustomrow").hidden = !other;
+  if (other) $("rmodel").focus();
+});
 async function loadSettings(refresh) {
   const st = $("rmstatus");
   const key = $("rmproj").value;
@@ -2666,10 +2693,13 @@ async function loadSettings(refresh) {
   st.className = "hint busy";
   st.innerHTML = ciIcon("run") + `<span class="ld">${refresh ? T("Запрашиваю opencode models…", "Running opencode models…") : T("Загрузка…", "Loading…")}</span>`;
   settingsTried = key; settingsLoading = true;
+  const rmLock = [$("rmsel"), $("rmodel"), $("rmrefresh")];
+  rmLock.forEach(el => el.disabled = true);
   try {
     const d = (await api("GET", `/api/settings?project=${encodeURIComponent(key)}` + (refresh ? "&refresh=1" : ""))).data;
     const input = $("rmodel");
-    if (settingsFor !== key || !refresh) input.value = d.reviewer_model;
+    const cur = settingsFor !== key || !refresh ? d.reviewer_model : rmChoice();
+    fillModels(d.models, cur, !!d.models_error);
     $("explorer").value = d.explorer || "aiflow";
     $("coordset").hidden = SERVER;  // на сервере «Дать задачу» — форма, чата координатора нет
     const cm = $("cmodel"), cmv = d.coordinator_model || "sonnet";
@@ -2680,10 +2710,14 @@ async function loadSettings(refresh) {
     if (!ver || !await ver) showVersion(d.version);  // запрос версии не удался: берём из настроек
     $("testcmd").value = d.test_command || "";
     input.dataset.saved = d.reviewer_model;
-    $("rmodels").innerHTML = d.models.map(m => `<option value="${esc(m)}"></option>`).join("");
     settingsFor = key;
     st.className = "hint";
-    if (d.models_error) {
+    if (!d.models_error && !d.models.length) {
+      st.className = "hint err";
+      st.textContent = T("Список моделей пуст: opencode models не вернул ни одной модели. Модель можно вписать вручную.",
+        "The model list is empty: opencode models returned no models. You can type the model in.");
+    }
+    else if (d.models_error) {
       st.className = "hint err";
       st.textContent = T("Список моделей недоступен: ", "Model list unavailable: ") + d.models_error
         + T(". Модель можно вписать вручную.", ". You can type the model in.");
@@ -2694,7 +2728,7 @@ async function loadSettings(refresh) {
     st.className = "hint"; st.textContent = "";
     if (!e.silent) { st.className = "hint err"; st.textContent = T("Не удалось загрузить настройки: ", "Could not load settings: ") + e.message; }
     if (!ver || !await ver) versionFailed();
-  } finally { settingsLoading = false; }
+  } finally { settingsLoading = false; rmLock.forEach(el => el.disabled = false); }
 }
 
 $("settings").addEventListener("toggle", () => { if ($("settings").open) ensureSettings(false); });
@@ -2705,8 +2739,8 @@ $("rmrefresh").addEventListener("click", () => loadSettings(true));
 $("rmform").addEventListener("submit", async (e) => {
   e.preventDefault();
   const key = $("rmproj").value;
-  const value = $("rmodel").value.trim();
-  const known = [...$("rmodels").options].map(o => o.value);
+  const value = rmChoice();
+  const known = rmKnown;
   if (value && known.length && !known.includes(value) && !await dialog({
     title: T("Модели нет в списке", "The model is not in the list"), ok: T("Сохранить всё равно", "Save anyway"),
     body: `<p>${T(`Модели «${esc(value)}» нет в списке opencode models.`, `Model “${esc(value)}” is not in the opencode models list.`)}</p>`,
@@ -2714,7 +2748,8 @@ $("rmform").addEventListener("submit", async (e) => {
   const btn = $("rmsave"); btn.disabled = true;
   try {
     const d = await postAction({ action: "set_reviewer_model", project: key, value });
-    $("rmodel").value = d.reviewer_model; $("rmodel").dataset.saved = d.reviewer_model;
+    fillModels(rmKnown, d.reviewer_model, false);
+    $("rmodel").dataset.saved = d.reviewer_model;
     $("rmstatus").className = "hint";
     $("rmstatus").textContent = T(`Сейчас: ${d.reviewer_model || "по умолчанию opencode"}.`, `Now: ${d.reviewer_model || "opencode default"}.`);
     toast(T("Модель ревьюера сохранена", "Reviewer model saved"));
