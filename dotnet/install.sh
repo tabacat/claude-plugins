@@ -15,7 +15,7 @@ fail() {
 
 case "$(uname -s)" in
     Linux) ;;
-    *) fail "install.sh is for Linux; on Windows run aiflow-win-Setup.exe of the release" ;;
+    *) fail "install.sh is for Linux; on Windows on Windows run aiflow-<version>-win-x64-Setup.exe from the latest release page (releases/latest)" ;;
 esac
 
 case "$(uname -m)" in

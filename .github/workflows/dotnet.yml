@@ -145,6 +145,9 @@ jobs:
           dotnet tool install -g vpk --version 1.2.161
           vpk pack --packId aiflow --packVersion "$VERSION" --packDir publish/win-x64 --mainExe aiflow.exe \
             --packTitle aiflow --shortcuts "" --noPortable --outputDir out
+          # The installer carries the version and the platform in its name; the other Velopack files keep theirs
+          # (the nupkg name is written in releases.win.json, which the updater reads).
+          mv out/aiflow-win-Setup.exe "out/aiflow-$VERSION-win-x64-Setup.exe"
           ls -l out
 
       # Only the binary, at the root of the archive; tar keeps its exec bit. install.sh unpacks exactly this layout.
@@ -218,7 +221,7 @@ jobs:
           New-Item -ItemType Directory -Force $aiflowHome | Out-Null
           Set-Content (Join-Path $aiflowHome 'keep.txt') 'keep'
 
-          $p = Start-Process (Resolve-Path 'rel/aiflow-win-Setup.exe') -ArgumentList '--silent' -Wait -PassThru
+          $p = Start-Process (Resolve-Path "rel/aiflow-$env:VERSION-win-x64-Setup.exe") -ArgumentList '--silent' -Wait -PassThru
           if ($p.ExitCode -ne 0) { throw "Setup.exe exited with $($p.ExitCode)" }
 
           $root = Join-Path $env:LOCALAPPDATA 'aiflow'
@@ -295,7 +298,7 @@ jobs:
             gh release upload "$tag" release/* --clobber
           else
             gh release create "$tag" release/* --target "$GITHUB_SHA" --title "aiflow $VERSION" --latest \
-              --notes "aiflow $VERSION. Windows: aiflow-win-Setup.exe. Linux: curl -fsSL https://github.com/$GH_REPO/releases/latest/download/install.sh | sh"
+              --notes "aiflow $VERSION. Windows: aiflow-$VERSION-win-x64-Setup.exe. Linux: curl -fsSL https://github.com/$GH_REPO/releases/latest/download/install.sh | sh"
           fi
 
       - name: Delete the build-* releases
