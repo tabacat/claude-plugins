@@ -28,6 +28,9 @@ public enum ArgKind
     Store,
     StoreTrue,
     StoreFalse,
+
+    /// <summary><c>append</c>: every use adds its value to a list.</summary>
+    Append,
     Help,
     Version,
     Parsers,

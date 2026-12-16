@@ -86,6 +86,12 @@ public sealed record CliSeams
     /// <summary><c>aiflow update</c>: the update itself (<see cref="AppUpdate.Apply()"/>); the caller exits after it.</summary>
     public Func<string> ApplyUpdate { get; init; } = () => AppUpdate.Apply(exitAfter: null);
 
+    /// <summary>
+    /// What the harnesses of <c>plugin update</c>, <c>mcp install</c> and <c>update --harness</c> take from outside
+    /// (<see cref="Service.Harness.Harnesses"/>).
+    /// </summary>
+    public Service.Harness.HarnessEnv HarnessEnv { get; init; } = new();
+
     /// <summary>The width of the terminal of stdout; null when stdout is not a terminal.</summary>
     public Func<int?> TerminalColumns { get; init; } = ConsoleColumns;
 

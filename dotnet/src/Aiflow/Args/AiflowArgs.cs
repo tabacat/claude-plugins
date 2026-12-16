@@ -12,6 +12,8 @@ public static class AiflowArgs
 {
     private const string S = ArgParser.Suppress;
 
+    private static string HarnessNames => string.Join(", ", new Service.Harness.Harnesses(new Service.Harness.HarnessEnv()).Known);
+
     public static ArgParser Build()
     {
         var ap = new ArgParser("aiflow", L("Очередь задач для фоновых сессий Claude Code", "A task queue for background Claude Code sessions"));
@@ -165,6 +167,17 @@ public static class AiflowArgs
         ap.AddParser(sub, "intake-rules", S);
         var upd = ap.AddParser(sub, "update", L("обновить приложение aiflow до последнего выпуска", "update the aiflow app to the latest release"));
         upd.Add("--check", L("только проверить, есть ли новый выпуск", "only check whether there is a newer release"), ArgKind.StoreTrue);
+        upd.Add("--harness", L("после приложения обновить и плагин этого харнесса (можно несколько раз): ", "after the app also update the plugin of this harness (repeatable): ")
+            + HarnessNames, ArgKind.Append, metavar: "NAME");
+        var pl = ap.AddParser(sub, "plugin", L("плагин aiflow в харнессе", "the aiflow plugin in a harness"));
+        var pls = pl.AddSubparsers("plugin_cmd", required: true);
+        var plu = pl.AddParser(pls, "update", L("обновить плагин до последней версии его маркетплейса", "update the plugin to the newest version of its marketplace"));
+        plu.Add("--harness", L("харнесс (можно несколько раз): ", "the harness (repeatable): ") + HarnessNames, ArgKind.Append, metavar: "NAME");
+        var mc = ap.AddParser(sub, "mcp", L("MCP-сервер aiflow для чата Claude (mcp --config — запись для конфига)",
+            "the aiflow MCP server for the Claude chat (mcp --config prints the config entry)"));
+        var mcs = mc.AddSubparsers("mcp_cmd", required: true);
+        var mci = mc.AddParser(mcs, "install", L("добавить запись MCP aiflow в харнесс", "add the aiflow MCP entry to a harness"));
+        mci.Add("--harness", L("харнесс (можно несколько раз): ", "the harness (repeatable): ") + HarnessNames, ArgKind.Append, metavar: "NAME");
         ap.AddParser(sub, "chat", L("чат с координатором проекта в этом терминале; вкладка названа именем проекта", "chat with the project coordinator in this terminal; the tab is named after the project"));
         var u = ap.AddParser(sub, "ui", L("панель в браузере", "the panel in the browser"));
         u.Add("--port", type: ArgType.Int);

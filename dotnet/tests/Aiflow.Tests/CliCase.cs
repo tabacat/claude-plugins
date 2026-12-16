@@ -117,6 +117,16 @@ public abstract class CliCase : IDisposable
             Run = (cmd, _, _, _) => throw new InvalidOperationException("no program runs in the CLI tests: " + cmd[0]),
             Which = _ => null,
         };
+        HarnessEnv = new Service.Harness.HarnessEnv
+        {
+            Run = Runner.Run,
+            Which = name => Tools.GetValueOrDefault(name),
+            Variable = name => Variables.GetValueOrDefault(name),
+            Platform = "linux",
+            UserHome = Path.Combine(Project.Tmp, "user"),
+            McpEntry = () => Autostart.DesktopEntry(Desktop),
+            ClaudeEnvironment = () => new Dictionary<string, string>(),
+        };
         // the base branch is on origin, as helpers.py seeds it for every case: no pass runs git ls-remote
         Dispatcher.SeeBase(Project.Store.Root, "master", true, DateTimeOffset.UtcNow);
     }
@@ -241,7 +251,11 @@ public abstract class CliCase : IDisposable
         },
         CheckUpdate = CheckUpdate,
         ApplyUpdate = ApplyUpdate,
+        HarnessEnv = HarnessEnv,
     };
+
+    /// <summary>The harnesses of the runs: the recording runner, <see cref="Tools"/> and <see cref="Variables"/>, Linux places in the temporary folder.</summary>
+    protected Service.Harness.HarnessEnv HarnessEnv { get; set; }
 
     /// <summary>The release check of <c>aiflow update</c>: by default no network in the tests.</summary>
     protected Func<System.Text.Json.Nodes.JsonObject> CheckUpdate { get; set; } =

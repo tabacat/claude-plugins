@@ -66,6 +66,7 @@ public sealed partial class PanelActions
             ["set_test_command"] = (s, b, o) => a.SetTestCommand(s!, b, o),
             ["check_update"] = (_, _, _) => a.CheckUpdate(),
             ["update_app"] = (_, _, o) => a.UpdateApp(o),
+            ["update_plugin"] = (_, b, o) => a.UpdatePlugin(b, o),
             ["node_join"] = (_, b, _) => a.NodeJoin(b),
             ["node_leave"] = (_, _, _) => NodeLeave(),
         };
@@ -736,13 +737,48 @@ public sealed partial class PanelActions
         var can = panel && Py.Truthy(info["can_update"]);
         var reason = panel ? Py.Str(Py.Or(info["reason"], string.Empty))
             : L("обновление — только в локальной панели", "updating is only in the local panel");
+        // the harnesses of this machine: only the local panel updates their plugins
+        var harnesses = panel
+            ? new JsonArray([.. new Harness.Harnesses(_c.Seams.HarnessEnv).All.Select(h => (JsonNode)new JsonObject
+            {
+                ["name"] = h.Name,
+                ["title"] = h.Title,
+                ["installed"] = h.IsInstalled(),
+                ["plugin"] = h.SupportsPluginUpdate,
+            })])
+            : [];
         return new JsonObject
         {
             ["build"] = info["build"]?.DeepClone(),
             ["release_url"] = info["release_url"]?.DeepClone(),
             ["can_update"] = can,
             ["reason"] = can ? string.Empty : reason,
+            ["harnesses"] = harnesses,
         };
+    }
+
+    /// <summary>
+    /// <c>update_plugin</c> <c>{harness}</c>: the plugin of one harness, as <c>aiflow plugin update --harness</c>; only
+    /// the local panel. → <c>{output}</c>, or the error with the text the CLI prints.
+    /// </summary>
+    private (int, JsonObject) UpdatePlugin(JsonObject body, string origin)
+    {
+        if (origin != LocalActions.Panel)
+        {
+            return Error(403, L("обновление — только в локальной панели", "updating is only in the local panel"));
+        }
+
+        try
+        {
+            var name = Py.Truthy(body["harness"]) ? Py.Str(body["harness"]) : string.Empty;
+            var harness = new Harness.Harnesses(_c.Seams.HarnessEnv).Resolve(name.Length > 0 ? [name] : [], pluginUpdate: true)[0];
+            var step = harness.UpdatePlugin();
+            return step.Ok ? Ok(new JsonObject { ["output"] = step.Text() }) : Error(400, step.Text());
+        }
+        catch (AiflowError e)
+        {
+            return Error(400, e.Message);
+        }
     }
 
     /// <summary><c>check_update</c>: whether GitHub has an app release newer than this one.</summary>

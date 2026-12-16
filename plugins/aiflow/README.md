@@ -67,6 +67,9 @@ Two parts: the app and the plugin.
    claude plugin install aiflow@aiflow-local
    ```
 
+   The plugin also declares the read-only MCP server for Claude Code. For the Claude app (Claude Desktop) add it
+   with `aiflow mcp install --harness claude-desktop` (section “In the Claude chat”).
+
 The plugin needs a minimum app version: when the app is older, every new session says so at start
 (`aiflow update`, see “Updating”).
 
@@ -505,11 +508,16 @@ plans its own part; the worker starts after the publication. By hand the same wa
 
 `aiflow mcp` is a read-only MCP server: the tools `aiflow_tasks` (the task board, all
 projects or one) and `aiflow_usage` (token usage by day and model) with a built-in interface (MCP
-Apps) drawn right in the Claude app chat. `aiflow mcp --config` prints the entry for
-`mcpServers` in `claude_desktop_config.json` (Settings → Developer → Edit Config); after the edit
-restart the app right away: a running app overwrites the file when it saves its own settings. The same
-interface without the app: `http://127.0.0.1:8765/app-preview?view=tasks` and `?view=usage`. The
-server is not connected in Claude Code: task sessions do not need its tools.
+Apps) drawn right in the Claude app chat. `aiflow mcp install --harness claude-desktop` adds the entry
+`mcpServers.aiflow` to every `claude_desktop_config.json` it finds (the regular install and the Microsoft Store
+one on Windows, `~/.config/Claude` on Linux) and keeps the rest of the file; a second run changes nothing. When
+no config file exists yet, it lists the searched paths: open the app's Settings → Developer → Edit Config once and
+run it again. Restart the app right away after it: a running app overwrites the file when it saves its own
+settings. `aiflow mcp --config` only prints the entry, for an edit by hand. The same interface without the app:
+`http://127.0.0.1:8765/app-preview?view=tasks` and `?view=usage`.
+
+In Claude Code the plugin declares the server itself: `aiflow mcp install --harness claude-code` then says so and
+changes nothing. Without the plugin it runs `claude mcp add --scope user aiflow -- …`.
 
 ### In Claude Desktop
 
@@ -557,7 +565,9 @@ Status line in Claude Code (`~/.claude/settings.json`):
 | `aiflow down [--no-autostart]` / `aiflow stop` | Stop the service and the panel |
 | `aiflow projects` / `forget [path]` | The service's projects / remove a project |
 | `aiflow app [--remove]` | Autostart and the installable panel app |
-| `aiflow update [--check]` | The newest app release: `--check` only names it; without it Windows installs it (the app restarts), Linux prints the `install.sh` command |
+| `aiflow update [--check] [--harness NAME]…` | The newest app release: `--check` only names it; without it Windows installs it (the app restarts), Linux prints the `install.sh` command. Each `--harness` then updates the plugin there, also when the app is already the latest |
+| `aiflow plugin update --harness NAME` | Update the aiflow plugin in a harness (`claude-code`): the marketplace it came from, then the plugin. Open sessions keep the old hooks until they are restarted |
+| `aiflow mcp install --harness NAME` | Add the MCP server to a harness: `claude-desktop` (its config files) or `claude-code` |
 | `aiflow --version` | The app version |
 | `aiflow ui [--open] [--detach]` | Open the panel (as an app window with `--open`) |
 | `aiflow chat` | Chat with the project's coordinator in this terminal; the tab is named after the project and is not renamed |
@@ -780,7 +790,7 @@ After the merge. aiflow runs the commands from `after_merge` in `.aiflow/config.
 folder after each merged task, for example to install the merged result on this machine:
 
 ```json
-{ "after_merge": ["python tools/release-local.py"] }
+{ "after_merge": ["aiflow plugin update --harness claude-code"] }
 ```
 
 They run in the background, one task at a time in a project, one command after another, in the same
@@ -822,7 +832,12 @@ Windows and Linux, installs the app with `Setup.exe` and `install.sh` and checks
 
 The app: the service looks for a newer release every 6 hours and names it in its log and in the panel (“Settings”);
 nothing is installed by itself. Install it with “Update to …” in the panel or `aiflow update` (Windows); on Linux run
-`install.sh` again. The plugin: `claude plugin update`.
+`install.sh` again. The plugin: `aiflow plugin update --harness claude-code` (or both at once:
+`aiflow update --harness claude-code`), or the button “Update Claude Code plugin” under “Update to …” in the panel.
+The harness is always named: aiflow does not guess where the plugin is installed. An unknown or missing name is
+an error that lists the known ones (`claude-code`, `claude-desktop`); the Claude app has no plugin, so
+`plugin update --harness claude-desktop` is an error too. When `claude` is not on PATH or a step fails, the
+command prints the commands to run by hand and exits with 1; the app update stays applied.
 
 What changed in each version, and what to do when moving from an old one, is in
 [CHANGELOG.md](CHANGELOG.md). Settings that appear in a new version are added to

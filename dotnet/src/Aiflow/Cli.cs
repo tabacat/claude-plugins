@@ -16,7 +16,7 @@ public static class Cli
     public static readonly IReadOnlySet<string> Rootless = new HashSet<string>(StringComparer.Ordinal)
     {
         "doctor", "statusline", "service", "up", "app", "url", "intake-rules", "down", "notify", "projects", "forget",
-        "gh-env", "node", "update",
+        "gh-env", "node", "update", "plugin", "mcp",
     };
 
     private static readonly Dictionary<string, Func<CliContext, int>> Handlers = new(StringComparer.Ordinal)
@@ -71,6 +71,8 @@ public static class Cli
             c.Args.Flag("new_key"), c.Args.Flag("json"), c.Stdout, c.Stderr, c.Seams.Time),
         ["url"] = ServiceCommands.Url,
         ["update"] = c => UpdateCommand.Run(AsCliContext(c)),
+        ["plugin"] = c => HarnessCommands.Plugin(AsCliContext(c)),
+        ["mcp"] = c => HarnessCommands.Mcp(AsCliContext(c)),
     };
 
     /// <summary>The context of a command class for a rootless run: <see cref="CliContext.RepositoryRoot"/> may be null.</summary>
@@ -130,10 +132,10 @@ public static class Cli
             return 0;
         }
 
-        if (args.Count > 0 && args[0] == "mcp")
+        if (args.Count > 0 && args[0] == "mcp" && !(args.Count > 1 && args[1] is "install" or "-h" or "--help"))
         {
-            // the MCP server of the Claude app (aiflow_mcp.py): JSON-RPC lines on stdin and stdout until stdin ends; it is
-            // no command of aiflow.py, so there is no parser and no help for it
+            // the MCP server of the Claude app: JSON-RPC lines on stdin and stdout until stdin ends; it has no parser and no
+            // help. Only `mcp install` and `mcp -h` go to the parser (HarnessCommands.Mcp)
             return new McpServer(new McpProjects(seams.Service, seams.Links, seams.Time), seams.Time).Serve(stdin, stdout);
         }
 
