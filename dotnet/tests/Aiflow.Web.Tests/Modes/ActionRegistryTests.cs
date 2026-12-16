@@ -47,12 +47,13 @@ public sealed class ActionRegistryTests
         ("node_leave", LocalOnly, ActionNeed.None),
         ("check_update", LocalOnly, ActionNeed.None),
         ("update_app", LocalOnly, ActionNeed.None),
+        ("update_plugin", LocalOnly, ActionNeed.None),
     ];
 
     [Fact]
     public void Registry_has_every_action_in_order_with_its_rights_and_needs()
     {
-        Assert.Equal(36, ActionRegistry.All.Count);
+        Assert.Equal(37, ActionRegistry.All.Count);
         Assert.Equal(Expected, ActionRegistry.All.Select(a => (a.Name, a.RemoteOk, a.Need)));
         Assert.Equal(17, ActionRegistry.All.Count(a => a.RemoteOk));
     }

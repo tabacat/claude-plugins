@@ -736,6 +736,7 @@ button.bh.go:hover .bn { text-decoration: underline; text-underline-offset: 3px;
       <button type="button" id="verbtn" hidden>Проверить обновление</button>
     </div>
     <div class="hint" id="verhint" style="white-space:pre-line"></div>
+    <div id="plugrows"></div>
   </div>
   <div class="setting" id="noderow">
     <label for="nodein" data-en="aiflow server">Сервер aiflow</label>
@@ -2540,8 +2541,41 @@ function showVersion(v) {
     paintVerHint();
   }
   verCan = !SERVER && !!v.can_update;
+  // кнопки плагинов: установленные харнессы, у которых есть плагин; только локальная панель
+  plugList = SERVER ? [] : (v.harnesses || []).filter(x => x.installed && x.plugin);
+  paintPlugins();
   maybeAutoCheck();
 }
+// Обновление плагина харнесса: своя кнопка и своя строка результата для каждого, отдельно от обновления приложения
+var plugList = [], plugState = {};  // var: applyLang вызывает setVerMode → paintPlugins раньше этой строки
+function paintPlugins() {
+  const box = $("plugrows");
+  if (!box || !plugList) return;  // до инициализации переменных: рисовать нечего
+  box.innerHTML = plugList.map(x => {
+    const s = plugState[x.name] || {};
+    const label = T("Обновить плагин ", "Update ") + x.title + T("", " plugin");
+    const hint = s.k === "busy" ? T("Обновляю плагин…", "Updating the plugin…")
+      : s.k === "done" ? s.s || T("Плагин обновлён", "The plugin is updated")
+      : s.k === "err" ? s.s : "";
+    return `<div class="row"><button type="button" data-plugin="${esc(x.name)}"${s.k === "busy" ? " disabled" : ""}>${esc(label)}</button></div>`
+      + `<div class="${s.k === "err" ? "hint err" : "hint"}" style="white-space:pre-line">${esc(hint)}</div>`;
+  }).join("");
+}
+async function runPluginUpdate(name) {
+  if ((plugState[name] || {}).k === "busy") return;
+  plugState[name] = { k: "busy" }; paintPlugins();
+  try {
+    const d = await postAction({ action: "update_plugin", harness: name });
+    plugState[name] = { k: "done", s: d.output || "" };
+  } catch (e) {
+    plugState[name] = e.silent ? {} : { k: "err", s: e.message };
+  }
+  paintPlugins();
+}
+$("plugrows").addEventListener("click", e => {
+  const b = e.target.closest("[data-plugin]");
+  if (b) runPluginUpdate(b.dataset.plugin);
+});
 // Сама проверка обновления: один раз за загрузку страницы, когда открыта вкладка настроек и известно can_update
 function maybeAutoCheck() {
   if (SERVER || autoChecked || !verCan || verBusy || tab !== "settings") return;
@@ -2563,6 +2597,7 @@ function setVerMode(mode, latest) {
   verMode = mode; verLatest = latest || "";
   $("verbtn").textContent = mode === "update" ? T("Обновить до ", "Update to ") + verLatest : T("Проверить обновление", "Check for updates");
   paintVerHint();
+  paintPlugins();
 }
 async function runVerAction(auto) {
   const b = $("verbtn"), h = $("verhint");

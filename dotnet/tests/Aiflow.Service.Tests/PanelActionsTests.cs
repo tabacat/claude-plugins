@@ -553,6 +553,44 @@ public sealed class PanelActionsTests : PanelCase
     }
 
     [Fact]
+    public void Plugin_update_runs_the_named_harness_only_from_the_panel()
+    {
+        var runner = new Aiflow.Testing.RecordingRunner(call => call.Cmd.Skip(1).SequenceEqual(["plugin", "list", "--json"])
+            ? Aiflow.Testing.RecordingRunner.Result(call, stdout: """[{"id":"aiflow@local"}]""")
+            : Aiflow.Testing.RecordingRunner.Result(call));
+        var actions = Actions(Seams with
+        {
+            HarnessEnv = new Harness.HarnessEnv
+            {
+                Run = runner.Run,
+                Which = name => name == "claude" ? "claude" : null,
+                Platform = "linux",
+                UserHome = Path.Combine(Project.Tmp, "user"),
+                ClaudeEnvironment = () => new Dictionary<string, string>(),
+            },
+        });
+
+        var harnesses = Run("get_version", actions: actions).Body["version"]!["harnesses"]!.AsArray();
+        Assert.Equal(["claude-code:True:True", "claude-desktop:False:False"],
+            harnesses.Select(h => $"{Py.Str(h!["name"])}:{(bool)h["installed"]!}:{(bool)h["plugin"]!}"));
+        Assert.Empty(Run("get_settings", origin: "remote:bob", actions: actions).Body["version"]!["harnesses"]!.AsArray());
+
+        Assert.Equal(403, Run("update_plugin", new JsonObject { ["harness"] = "claude-code" }, origin: "remote:bob", actions: actions).Status);
+        Assert.Empty(runner.Calls);
+        var desktop = Run("update_plugin", new JsonObject { ["harness"] = "claude-desktop" }, actions: actions);
+        Assert.Equal(400, desktop.Status);
+        Assert.Contains("plugin update", Py.Str(desktop.Body["error"]));
+        Assert.Equal(400, Run("update_plugin", new JsonObject { ["harness"] = "nope" }, actions: actions).Status);
+        Assert.Empty(runner.Calls);
+
+        var (status, body) = Run("update_plugin", new JsonObject { ["harness"] = "claude-code" }, actions: actions);
+        Assert.Equal(200, status);
+        Assert.StartsWith("claude plugin marketplace update local", Py.Str(body["output"]), StringComparison.Ordinal);
+        Assert.Equal(["plugin list --json", "plugin marketplace update local", "plugin update aiflow@local"],
+            runner.Args.Select(a => string.Join(' ', a)));
+    }
+
+    [Fact]
     public void Check_update_failure_is_502_and_a_failed_update_is_400()
     {
         var actions = Actions(Seams with

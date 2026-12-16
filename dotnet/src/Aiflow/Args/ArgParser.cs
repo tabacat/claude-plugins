@@ -87,7 +87,7 @@ public sealed partial class ArgParser
     {
         var option = name.StartsWith('-');
         dest ??= option ? name.TrimStart('-').Replace('-', '_') : name;
-        var count = nargs ?? (kind is ArgKind.Store ? Nargs.One : Nargs.Zero);
+        var count = nargs ?? (kind is ArgKind.Store or ArgKind.Append ? Nargs.One : Nargs.Zero);
         var def = kind switch
         {
             ArgKind.StoreTrue => noneDefault ? null : false,
@@ -460,6 +460,10 @@ public sealed partial class ArgParser
                     break;
                 case ArgKind.StoreFalse:
                     ns.Values[action.Dest] = false;
+                    break;
+                case ArgKind.Append:
+                    // a new list each time, as argparse copies the default
+                    ns.Values[action.Dest] = new List<string>(ns.Values.GetValueOrDefault(action.Dest) as List<string> ?? []) { (string)value! };
                     break;
                 case ArgKind.Help:
                     throw new ArgExit(0, parser.FormatHelp(width), string.Empty);

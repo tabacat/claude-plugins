@@ -173,6 +173,9 @@ public sealed record ServiceSeams
     /// <summary>Downloads the newest release and restarts the app with it; → what was done (<see cref="AppUpdate.Apply"/>).</summary>
     public Func<string> ApplyUpdate { get; init; } = AppUpdate.Apply;
 
+    /// <summary>What the harnesses of the panel take from outside: the plugin buttons and <c>update_plugin</c>.</summary>
+    public Harness.HarnessEnv HarnessEnv { get; init; } = new();
+
     /// <summary>
     /// <c>_node_view</c>: the link of this machine to the server for the settings form. "Not joined" by default, so
     /// tests read no node files; the executable sets <c>NodeCli.SettingsView</c>.
