@@ -53,8 +53,9 @@ public static class Program
             .OnBeforeUninstallFastCallback(_ => BeforeUninstall())
             .Run();
 
-    // the install hook: the entries of the desktop, the cleanup of the old delivery, the service (the new one replaces an
-    // older); an update keeps the autostart choice of the user
+    // the install hook: the entries of the desktop, the cleanup of the old delivery, the service on a first install (after
+    // an update Velopack restarts the app itself: a service started here would be killed); an update keeps the autostart
+    // choice of the user
     private static void AfterInstall(bool update)
     {
         var places = new DesktopPlaces();
