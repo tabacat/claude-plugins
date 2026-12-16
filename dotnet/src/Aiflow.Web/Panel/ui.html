@@ -187,6 +187,23 @@ header.top { position: sticky; top: 0; z-index: 30; background: var(--surface); 
 .wait-item .todo { margin-top: 2px; }
 .wait-item .questions { margin: 4px 0 2px; padding-left: 20px; }
 .wait-item .questions li { margin: 2px 0; }
+#waitlist { display: flex; flex-direction: column; gap: 12px; }
+.wait-item { align-items: start; }
+.wait-item .wdot { margin-top: 4px; }
+.wait-item .wclip { max-height: 6.8em; overflow: hidden; line-height: 1.45; }
+.wait-item.more:not(.open) .wclip { -webkit-mask-image: linear-gradient(#000 65%, transparent); mask-image: linear-gradient(#000 65%, transparent); }
+.wait-item.open .wclip { max-height: none; }
+.wait-item .wmore { display: none; border: 0; background: transparent; padding: 2px 0 0; min-height: 0; font-size: 12px; color: var(--muted); text-decoration: underline; }
+.wait-item.more .wmore, .wait-item.open .wmore { display: inline-block; }
+.wait-item .md > :first-child { margin-top: 0; }
+.wait-item .md > :last-child { margin-bottom: 0; }
+.wait-item .md p { margin: 0 0 6px; }
+.wait-item .md ul, .wait-item .md ol { margin: 0 0 6px; padding-left: 20px; }
+.wait-item .md .mdh { font-weight: 600; margin: 4px 0 4px; }
+.wait-item .md code { background: rgba(127, 127, 127, .18); border-radius: 4px; padding: 0 4px; font-size: 12px; }
+.wait-item .md pre { background: rgba(127, 127, 127, .14); border-radius: 6px; padding: 6px 8px; margin: 0 0 6px; overflow-x: auto; max-width: 100%; }
+.wait-item .md pre code { background: transparent; padding: 0; white-space: pre; }
+.wait-item .md a { color: inherit; text-decoration: underline; }
 /* статистика по дням */
 #daily { margin-bottom: 36px; --s1: #257de0; --s2: #f47230; --s3: #00b894; --s4: #f2a600; }
 @media (prefers-color-scheme: dark) { #daily { --s1: #338ced; --s2: #e76624; --s3: #00a888; --s4: #d28e05; } }
@@ -1628,7 +1645,7 @@ function waitActs(p, t) {
 }
 
 function renderWaiting() {
-  const items = [];
+  const items = [], keys = new Set();
   for (const p of last.projects) for (const t of p.tasks.filter(t => t.needs)) {
     const k = esc(p.key), id = esc(t.id), d = dis(p.key, t.id);
     const { main, open, qs } = waitActs(p, t);
@@ -1637,15 +1654,94 @@ function renderWaiting() {
     for (const s of (t.serve || []).filter(s => s.alive)) acts.push(serveChip(s));
     if (open) acts.push(open);
     acts.push(`<button type="button" class="s danger" data-cancel="${id}" data-project="${k}"${d}>${T("Снять", "Cancel")}</button>`);
-    const asked = qs.length ? `<ol class="questions">${qs.map(q => `<li>${esc(q)}</li>`).join("")}</ol>` : "";
-    items.push(`<div class="wait-item${t.state === "needs_human" ? " fail" : ""}"><span class="wdot"></span>
-      <button type="button" class="wid" data-goto="${esc(p.key + "|" + t.id)}" title="${T("Показать задачу на доске", "Show the task on the board")}"><b>${id}</b> <span>· ${esc(pname(p))}</span></button>
-      <div class="wtext">${esc(t.needs)} <span class="impact">· ${esc(t.title)}</span>${asked}${t.action ? `<div class="todo"><b>${T("Что сделать:", "What to do:")}</b> ${esc(t.action)}</div>` : ""}${d ? `<div class="busy-note">${T("Принято, ждёт прохода очереди…", "Accepted, waiting for the queue pass…")}</div>` : ""}</div>
+    const asked = qs.length ? `<ol class="questions">${qs.map(q => `<li>${md(q, true)}</li>`).join("")}</ol>` : "";
+    const wkey = p.key + "|" + t.id;
+    keys.add(wkey);
+    const isOpen = waitOpen.has(wkey);
+    items.push(`<div class="wait-item${t.state === "needs_human" ? " fail" : ""}${isOpen ? " open" : ""}" data-wkey="${esc(wkey)}"><span class="wdot"></span>
+      <button type="button" class="wid" data-goto="${esc(wkey)}" title="${T("Показать задачу на доске", "Show the task on the board")}"><b>${id}</b> <span>· ${esc(pname(p))}</span></button>
+      <div class="wtext"><div class="wclip"><div class="md">${md(t.needs)}</div><div class="impact">· ${esc(t.title)}</div>${asked}${t.action ? `<div class="todo"><b>${T("Что сделать:", "What to do:")}</b><div class="md">${md(t.action)}</div></div>` : ""}</div><button type="button" class="wmore" data-wmore="${esc(wkey)}" aria-expanded="${isOpen}">${isOpen ? T("Свернуть", "Collapse") : T("Показать полностью", "Show in full")}</button>${d ? `<div class="busy-note">${T("Принято, ждёт прохода очереди…", "Accepted, waiting for the queue pass…")}</div>` : ""}</div>
       <div class="acts">${acts.join("")}</div></div>`);
   }
+  for (const k of [...waitOpen]) if (!keys.has(k)) waitOpen.delete(k);
   $("waits").hidden = items.length === 0;
   $("waitsttl").textContent = T(`Ждут вас — ${items.length}`, `Waiting for you — ${items.length}`);
   setHTML($("waitlist"), items.join(""));
+  measureWaiting();
+}
+// Раскрытые элементы «Ждут вас» ("проект|id"): в памяти страницы, забываются, когда элемент уходит из списка
+const waitOpen = new Set();
+// Кнопка «Показать полностью» нужна, только если текст реально не влез в свёрнутую высоту (скрытая вкладка меряется нулём)
+function measureWaiting() {
+  const list = $("waitlist");
+  if (!list || !list.offsetParent) return;
+  for (const it of list.querySelectorAll(".wait-item:not(.open)")) {
+    const c = it.querySelector(".wclip");
+    it.classList.toggle("more", !!c && c.scrollHeight > c.clientHeight + 1);
+  }
+}
+window.addEventListener("resize", measureWaiting);
+document.addEventListener("click", e => {
+  const b = e.target.closest("[data-wmore]");
+  if (!b) return;
+  const k = b.dataset.wmore;
+  if (waitOpen.has(k)) waitOpen.delete(k); else waitOpen.add(k);
+  renderWaiting();
+});
+
+// Markdown агентских текстов: сначала экранирование, потом безопасное подмножество (абзацы, списки, заголовки, код, ссылки http/https)
+function mdInline(s) {
+  const parts = []; let i = 0;
+  s.replace(/`([^`\n]+)`/g, (m, c, at) => { parts.push(mdFmt(s.slice(i, at)), `<code>${esc(c)}</code>`); i = at + m.length; return m; });
+  parts.push(mdFmt(s.slice(i)));
+  return parts.join("");
+}
+function mdEmph(h) {
+  return h.replace(/\*\*([^*\n]+?)\*\*/g, "<strong>$1</strong>")
+    .replace(/(^|[^\w*])\*([^*\s][^*\n]*?)\*(?![\w*])/g, "$1<em>$2</em>")
+    .replace(/(^|[^\w])_([^_\s][^_\n]*?)_(?!\w)/g, "$1<em>$2</em>");
+}
+function mdFmt(s) {
+  const links = [];
+  const h = esc(s).replace(/\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)/g, (m, text, url) => {
+    links.push(`<a href="${url}" target="_blank" rel="noopener noreferrer">${mdEmph(text)}</a>`);
+    return `\u0000${links.length - 1}\u0000`;
+  });
+  return mdEmph(h).replace(/\u0000(\d+)\u0000/g, (m, n) => links[+n]);
+}
+// inline=true: без блоков (элемент списка вопросов)
+function md(src, inline) {
+  const lines = String(src ?? "").replace(/\r\n?/g, "\n").split("\n");
+  if (inline) return lines.map(mdInline).join("<br>");
+  const out = []; let para = [], list = null, code = null;
+  const flush = () => {
+    if (para.length) out.push(`<p>${para.map(mdInline).join("<br>")}</p>`);
+    para = [];
+    if (list) out.push(`<${list.tag}>${list.items.map(x => `<li>${mdInline(x)}</li>`).join("")}</${list.tag}>`);
+    list = null;
+  };
+  for (const line of lines) {
+    if (code) {
+      if (/^\s*(```|~~~)/.test(line)) { out.push(`<pre><code>${esc(code.join("\n"))}</code></pre>`); code = null; } else code.push(line);
+      continue;
+    }
+    if (/^\s*(```|~~~)/.test(line)) { flush(); code = []; continue; }
+    if (!line.trim()) { flush(); continue; }
+    const h = /^\s*#{1,6}\s+(.*)$/.exec(line);
+    if (h) { flush(); out.push(`<div class="mdh">${mdInline(h[1])}</div>`); continue; }
+    const li = /^\s*([-*+]|\d+[.)])\s+(.*)$/.exec(line);
+    if (li) {
+      const tag = /\d/.test(li[1]) ? "ol" : "ul";
+      if (para.length || (list && list.tag !== tag)) flush();
+      (list = list || { tag, items: [] }).items.push(li[2]);
+      continue;
+    }
+    if (list) flush();
+    para.push(line);
+  }
+  if (code) out.push(`<pre><code>${esc(code.join("\n"))}</code></pre>`);
+  flush();
+  return out.join("");
 }
 function serveChip(s) {
   return `<a class="chip pill serve" href="${esc(s.url)}" target="_blank" rel="noopener noreferrer" title="${T("Процесс задачи (aiflow serve)", "Task process (aiflow serve)")}">${esc(s.name)} :${esc(s.port)}</a>`;
@@ -3009,6 +3105,7 @@ function showTab(name, focus) {
   for (const el of document.querySelectorAll(".tabpanel")) el.hidden = el.dataset.panel !== name;
   try { localStorage.setItem("aiflow.tab", name); } catch (e) {}
   if (location.hash.slice(1) !== name) history.replaceState(null, "", "#" + name);
+  if (name === "tasks") measureWaiting();
   if (name === "stats") loadDaily();
   if (name === "nodes") loadNodes();
   if (name === "audit") loadAudit(true);
