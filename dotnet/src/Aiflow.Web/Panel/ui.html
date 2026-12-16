@@ -2525,9 +2525,11 @@ document.addEventListener("mouseover", (e) => {
   tip.textContent = el.dataset.tip;
   tip.hidden = false;
   const r = el.getBoundingClientRect(), w = tip.offsetWidth, h = tip.offsetHeight, gap = 6;
-  // над всем элементом, а не над его серединой: иначе подсказка закрывает название шага, по которому кликают
-  tip.style.left = Math.max(8, Math.min(window.innerWidth - w - 8, r.left + r.width / 2 - w / 2)) + "px";
-  tip.style.top = (r.top - gap - h < 8 ? r.bottom + gap : r.top - gap - h) + "px";
+  // у карточки шага подсказка всегда над всей карточкой (а не над заголовком или описанием, на которые навели) и
+  // по её левому краю; у остальных элементов — над самим элементом, по центру
+  const card = el.closest(".brick"), a = card ? card.getBoundingClientRect() : r;
+  tip.style.left = Math.max(8, Math.min(window.innerWidth - w - 8, card ? a.left : a.left + a.width / 2 - w / 2)) + "px";
+  tip.style.top = (a.top - gap - h < 8 ? a.bottom + gap : a.top - gap - h) + "px";
 });
 document.addEventListener("scroll", () => { tip.hidden = true; }, true);
 document.addEventListener("mouseleave", () => { tip.hidden = true; });

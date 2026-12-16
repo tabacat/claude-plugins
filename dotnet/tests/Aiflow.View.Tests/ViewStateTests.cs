@@ -307,6 +307,22 @@ public sealed class ViewStateTests : ViewCase
     }
 
     [Fact]
+    public void ReviewThatIsMergingStandsOnTheMergeStep()
+    {
+        var (review, merge) = (TaskStates.Station["in_review"], TaskStates.Station["merged"]);
+        Ready("a", 1);
+        // the steps the dispatcher records on its transitions: everything before the review is passed
+        Patch("a", new JsonObject { ["state"] = "in_review", ["stations"] = new JsonArray(0, 1, 2, 3, 4, 5) });
+        Assert.Equal(P(review, []), Position());
+        PyJson.Write(Path.Combine(Store.Runs, "a", "phase.json"),
+            new JsonObject { ["pid"] = Environment.ProcessId, ["at"] = Time.Iso(), ["phase"] = "merge" });
+        Assert.Equal(P(merge, []), Position()); // the "Review" step is passed, "Merge" is current
+        PyJson.Write(Path.Combine(Store.Runs, "a", "phase.json"),
+            new JsonObject { ["pid"] = Environment.ProcessId, ["at"] = Time.Iso(), ["phase"] = "ci" });
+        Assert.Equal(P(review, []), Position());
+    }
+
+    [Fact]
     public void CancelledTaskStaysWhereItStopped()
     {
         var t = J("""{"state": "cancelled", "history": [{"from": "new", "to": "planning"}, {"from": "planning", "to": "cancelled"}]}""");
