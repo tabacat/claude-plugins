@@ -4,7 +4,7 @@ namespace Aiflow.Core;
 
 /// <summary>
 /// The version of the app: <c>MAJOR.MINOR.PATCH</c> (SemVer). <c>MAJOR.MINOR</c> is <c>AppVersionPrefix</c> of
-/// <c>Directory.Build.props</c>, <c>PATCH</c> the commit count of the CI build; a local build is <c>0.0.0-dev</c>.
+/// <c>Directory.Build.props</c>, <c>PATCH</c> the commits since the prefix changed (CI); a local build is <c>0.0.0-dev</c>.
 /// </summary>
 public static class BuildInfo
 {

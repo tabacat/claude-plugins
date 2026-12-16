@@ -11,8 +11,8 @@ permissions:
   contents: read
 
 jobs:
-  # The app version MAJOR.MINOR.PATCH: AppVersionPrefix of dotnet/Directory.Build.props and the commit count. The
-  # builds below get it with -p:Version=; a local build stays 0.0.0-dev.
+  # The app version MAJOR.MINOR.PATCH (.github/scripts/app-version.sh): AppVersionPrefix of dotnet/Directory.Build.props
+  # and the commits since the prefix changed. The builds below get it with -p:Version=; a local build stays 0.0.0-dev.
   version:
     runs-on: ubuntu-latest
     outputs:
@@ -25,9 +25,7 @@ jobs:
       - id: v
         run: |
           set -euo pipefail
-          prefix=$(sed -n 's:.*<AppVersionPrefix>\(.*\)</AppVersionPrefix>.*:\1:p' dotnet/Directory.Build.props)
-          [ -n "$prefix" ] || { echo "no AppVersionPrefix in dotnet/Directory.Build.props"; exit 1; }
-          version="$prefix.$(git rev-list --count HEAD)"
+          version=$(bash .github/scripts/app-version.sh)
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "aiflow $version" >> "$GITHUB_STEP_SUMMARY"
 

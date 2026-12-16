@@ -21,15 +21,12 @@ jobs:
         with:
           fetch-depth: 0
 
-      # The same version as the app release app-v<version> of dotnet.yml: AppVersionPrefix of
-      # dotnet/Directory.Build.props and the commit count.
+      # The same version as the app release app-v<version> of dotnet.yml: .github/scripts/app-version.sh.
       - name: Version
         id: v
         run: |
           set -euo pipefail
-          prefix=$(sed -n 's:.*<AppVersionPrefix>\(.*\)</AppVersionPrefix>.*:\1:p' dotnet/Directory.Build.props)
-          [ -n "$prefix" ] || { echo "no AppVersionPrefix in dotnet/Directory.Build.props"; exit 1; }
-          version="$prefix.$(git rev-list --count HEAD)"
+          version=$(bash .github/scripts/app-version.sh)
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "image tag $version" >> "$GITHUB_STEP_SUMMARY"
 
