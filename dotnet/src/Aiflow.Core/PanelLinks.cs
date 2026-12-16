@@ -82,6 +82,7 @@ public static class PanelLinks
     /// <summary>
     /// <c>task_open_url</c>: the link that opens the session of a task. <c>""</c> when the service has no panel port.
     /// With <paramref name="app"/> the service opens it (<c>aiflow://open?…</c>), otherwise the panel (<c>#open=…</c>).
+    /// A chat or terminal makes only http(s) links clickable: its output (enqueue, status) uses the panel form.
     /// </summary>
     public static string TaskOpenUrl(string key, string tid, string panelUrl, bool app)
     {

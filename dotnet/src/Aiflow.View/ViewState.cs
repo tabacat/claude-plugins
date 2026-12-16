@@ -24,7 +24,6 @@ public static partial class ViewState
         var tasks = store.Tasks();
         var panel = links.PanelUrl();
         var project = PanelLinks.ProjectKey(store.Root);
-        var appLinks = panel.Length > 0 && links.ProtocolRegistered(); // once a snapshot: it reads the registry
         var prices = Prices.Table();
         var projectUsage = new JsonObject();
         var output = new JsonArray();
@@ -54,7 +53,7 @@ public static partial class ViewState
         foreach (var t in tasks)
         {
             output.Add(TaskRow(store, t, tasks, byId, cfg, q, sessions, repoUrl, clock, prices, projectUsage, waitingCmds,
-                maxRounds, project, panel, appLinks));
+                maxRounds, project, panel));
         }
 
         var coordinator = Usage.CoordinatorState(store, prices);
@@ -97,7 +96,7 @@ public static partial class ViewState
     private static JsonObject TaskRow(Store store, JsonObject t, List<JsonObject> tasks, Dictionary<string, JsonObject> byId,
         JsonObject cfg, JsonObject q, JsonObject? sessions, string repoUrl, TimeProvider? clock,
         IReadOnlyDictionary<string, Price> prices, JsonObject projectUsage, Dictionary<string, JsonArray> waitingCmds,
-        long cfgRounds, string project, string panel, bool appLinks)
+        long cfgRounds, string project, string panel)
     {
         var id = Py.Str(t["id"]);
         var st = State(t);
@@ -168,7 +167,7 @@ public static partial class ViewState
             ["created_at"] = C(t["created_at"]),
             ["updated_at"] = TaskUpdatedAt(t),
             ["active_at"] = LastActivity(store, t, curState, clock),
-            ["open_url"] = panel.Length > 0 ? PanelLinks.TaskOpenUrl(project, id, panel, appLinks) : null,
+            ["open_url"] = panel.Length > 0 ? PanelLinks.TaskOpenUrl(project, id, panel, app: false) : null,
             ["launching"] = Py.Truthy(t["launching"]),
             ["review_lock"] = Items(q["review_locks"]).Any(x => Py.AsString(x) == id),
             ["amendments"] = Items(t["amendments"]).Count(),

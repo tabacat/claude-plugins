@@ -303,6 +303,7 @@ button.tid:hover { background: transparent; text-decoration: underline; text-und
 .tword.fail { color: var(--w-fail); }
 .tword.done { color: var(--w-done); }
 .tword.merged { color: var(--w-merged); }
+.tstep { font-size: 11.5px; color: var(--faint); white-space: nowrap; font-variant-numeric: tabular-nums; margin-left: -6px; }
 .tdates { font-size: 11.5px; color: var(--faint); white-space: nowrap; }
 .tright { margin-left: auto; display: flex; align-items: center; gap: 6px 12px; flex-wrap: wrap; justify-content: flex-end; }
 .tuse { font-size: 12.5px; color: var(--muted); white-space: nowrap; }
@@ -411,8 +412,8 @@ button.bh.go:hover .bn { text-decoration: underline; text-underline-offset: 3px;
 .task-menu .menu-item:disabled { color: var(--faint); }
 .menu-sep { height: 1px; background: var(--line); margin: 4px 0; }
 /* подсказка: появляется сразу, без задержки системной (title) */
-#tip { position: fixed; z-index: 90; max-width: 360px; background: var(--tip-bg); color: var(--tip-ink); padding: 6px 10px; border-radius: 6px;
-  font-size: 12.5px; line-height: 1.4; white-space: pre-line; pointer-events: none; box-shadow: var(--sh-toast); }
+#tip { position: fixed; z-index: 90; background: var(--tip-bg); color: var(--tip-ink); padding: 6px 10px; border-radius: 6px;
+  font-size: 12.5px; line-height: 1.4; white-space: pre-line; overflow-wrap: anywhere; max-width: min(360px, calc(100vw - 16px)); pointer-events: none; box-shadow: var(--sh-toast); }
 .empty { padding: 18px 0 10px; color: var(--muted); }
 .empty code { color: var(--ink); }
 .ended-toggle { align-self: flex-start; min-height: 0; padding: 4px 0; border: 0; background: transparent; color: var(--ink-2); font-size: 13px; font-weight: 400; }
@@ -1829,6 +1830,16 @@ function blockerChip(p, b) {
   const tip = (dt ? `${dt.title || ""}\n${dt.label}${dt.needs ? ": " + dt.needs : ""}` : T("Задача не найдена", "The task is not found")) + note;
   return `<button type="button" class="chip pill dep-${b.kind}${hl === ref ? " on" : ""}" data-hl="${esc(ref)}" data-tip="${esc(tip)}">${esc(label)}</button>`;
 }
+// Номер текущего шага среди не пропущенных и их число: «3/6»; null, если стадия неизвестна
+function stepCount(t) {
+  const stage = t.stage;
+  if (!Number.isInteger(stage) || stage < 0 || stage >= STATIONS.length) return null;
+  const skipped = new Set(t.skipped || []);
+  let total = 0, n = 0;
+  for (let i = 0; i < STATIONS.length; i++) if (!skipped.has(i)) { total++; if (i <= stage) n++; }
+  if (!total || skipped.has(stage)) return null;
+  return { n, total };
+}
 
 // ---------- состояние задачи ----------
 // Вид задачи — одно решение для точки, слова состояния и цвета бруска текущего шага (первое совпадение).
@@ -2217,7 +2228,7 @@ function bricks(p, t, st, extra) {
     const by = st.kind === "blocked" && st.worst ? " by-" + st.worst : "";
     out.push(`<div class="brick cur ${st.kind}${WIDE.has(st.kind) ? " wide" : ""}${by}">`
       + `<${curGo ? `button type="button" class="bh go" ${curGo.attrs}` : "span class=\"bh\""}${spent ? ` data-tip="${esc(spent)}"` : ""}><span class="bn">${esc(STATIONS[stage])}</span>${when ? `<span class="bt">${esc(when)}</span>` : ""}</${curGo ? "button" : "span"}>`
-      + (desc ? `<div class="note"${desc.length > 150 ? ` data-tip="${esc(desc)}"` : ""}>${esc(desc)}</div>` : "")
+      + (desc ? `<div class="note" data-tip="${esc(desc)}">${esc(desc)}</div>` : "")
       + (chips ? `<div class="bchips">${chips}</div>` : "")
       + (extra.acts ? `<div class="bacts">${extra.acts}</div>` : "") + `</div>`);
   }
@@ -2247,7 +2258,9 @@ function renderBoard(p) {
       ? `<button type="button" class="tid" data-act="open_session" data-project="${k}" data-id="${id}" title="${T(`Открыть сессию ${esc(t.session.role || "")} в терминале`, `Open the ${esc(t.session.role || "")} session in a terminal`)}">${id}</button>`
       : `<span class="tid">${id}</span>`;
     // слово состояния — простое и одного цвета с бруском; подробная метка стадии — в подсказке
-    const word = `<span class="tword ${st.wcls}" data-tip="${esc(t.label)}">${esc(st.word)}</span>`;
+    const sc = stepCount(t);
+    const word = `<span class="tword ${st.wcls}" data-tip="${esc(t.label)}">${esc(st.word)}</span>`
+      + (sc ? `<span class="tstep" data-tip="${esc(T(`Шаг ${sc.n} из ${sc.total}: `, `Step ${sc.n} of ${sc.total}: `) + STATIONS[t.stage])}">${sc.n}/${sc.total}</span>` : "");
     // у задачи из очень старой версии даты создания может не быть: тогда только обновление
     const upd = t.updated_at || t.created_at;
     // когда по задаче последний раз шла работа (сессия писала, ревьюер читал): «обновлена» — только смена стадии

@@ -39,6 +39,24 @@ public sealed class OpenLinkTests : CliCase
     }
 
     [Fact]
+    public void RegisteredProtocolStillGivesTheBrowserLink()
+    {
+        // a chat makes only http(s) links clickable: the aiflow:// address is for notifications only
+        Links = new RegisteredProtocol();
+        var output = Enqueue(["a"]);
+        Assert.Contains($"  a: {PanelLinks.TaskOpenUrl(_key, "a", Base, app: false)} ", output);
+        Assert.Contains($"{Base}#open=a&project=", output);
+        Assert.DoesNotContain("aiflow://", output);
+    }
+
+    private sealed class RegisteredProtocol : IPanelLinks
+    {
+        public string PanelUrl() => Base;
+
+        public bool ProtocolRegistered() => true;
+    }
+
+    [Fact]
     public void EnqueueWithoutAPanelHasNoLinkLinesAndNoHurry()
     {
         PanelUrl = string.Empty;
