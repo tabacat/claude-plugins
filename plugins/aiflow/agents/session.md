@@ -74,8 +74,10 @@ task text or the user said. If nobody said it, ask the user and end your turn. T
 
 1. **PR into review** (the usual way for a code change). Run the project checks (build, linter,
    type check, tests; show only the failures) and correct them. Push, open a PR that is not a
-   draft (`gh pr create --base <base> --head ai/<id>`) with what changed and why, and a section
-   "Checks". Then run `aiflow report <id> --role worker --status ready_for_review --pr <number>
+   draft (`gh pr create --base <base> --head ai/<id>`) with what changed and why, a section
+   "Checks" and a section `## Release notes` (the rules are in "Release notes" of the worker
+   instructions: for a user of the product, in English, 1 to 5 bullets that start with the product
+   area, `- Internal: <what>` for a change that the user does not see). Then run `aiflow report <id> --role worker --status ready_for_review --pr <number>
    --summary "<1-2 lines>"` and end your turn. aiflow runs the review and the merge. If it wakes
    you with a review result, act by the section "Turn 2: review" of the worker instructions.
 2. **PR without the review and the merge.** Push, open the PR, and run `aiflow report <id>

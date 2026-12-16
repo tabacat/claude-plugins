@@ -160,7 +160,7 @@ the worker opens a draft PR when it starts, if the repository must change.
 ## Do it yourself
 
 You become the worker for this task. In the worker instructions, read the sections
-"Task without a plan", "Turn 2: review" and "Forbidden". Obey them. In short:
+"Task without a plan", "Release notes", "Turn 2: review" and "Forbidden". Obey them. In short:
 
 0. Immediately, before the first edit, open a draft PR and tell the queue about your decision.
    Then continue. Do not end the turn:
@@ -185,7 +185,11 @@ You become the worker for this task. In the worker instructions, read the sectio
      is not in the session diff.
    - Do not start subagents or Monitor to wait. The result of a subagent comes automatically.
 2. Commit and `git push`. Replace the PR description (`gh pr edit <number> --body-file <file>`)
-   with the sections "What was done", "Decisions" and "Checks". Then `gh pr ready <number>`.
+   with the sections "What was done", "Decisions", "Checks" and `## Release notes`. The last one is
+   for a user of the product, in English: 1 to 5 bullets, each starting with the product area that the
+   user knows (`Panel:`, `CLI:`), what they can now do or what no longer breaks, without file, class or
+   test names; a change that the user does not see is one line `- Internal: <what>`; only what the diff
+   does. Then `gh pr ready <number>`.
 3. `aiflow report <id> --role planner --status ready_for_review --pr <number> --summary "<1-2 lines>"`
    Then end your turn. Do not start the review yourself. The PR goes into the review queue.
    aiflow wakes you if your work is necessary. Then obey "Turn 2: review".
