@@ -4,58 +4,88 @@ using System.Text.RegularExpressions;
 namespace Aiflow.Args;
 
 /// <summary>
-/// argparse's <c>HelpFormatter</c>: the usage line, the help of a parser and the wrapping of both. One difference:
-/// a hidden sub-command (<c>help=SUPPRESS</c>) has no line in the help, where Python 3.12 prints
-/// <c>==SUPPRESS==</c> (see <c>dotnet/BUGS.md</c>).
+/// The help and the usage line of a parser. The layout is not argparse's: <c>Usage:</c>, then the headings
+/// <c>Arguments:</c>, the commands (grouped, or <c>Commands:</c>) and <c>Options:</c>, with the descriptions aligned.
+/// A hidden argument or sub-command (<see cref="ArgParser.Suppress"/>) has no line. The texts are English whatever
+/// the interface language is.
 /// </summary>
 internal static partial class HelpFormatter
 {
     private const int IndentIncrement = 2;
 
-    /// <summary><c>format_usage</c>: <c>usage: …\n</c>.</summary>
-    public static string Usage(ArgParser parser, int width) => Finish(FormatUsage(parser, width));
+    // a choices list longer than this is shown as the upper-case name of the argument, and in full in its description
+    private const int LongChoices = 40;
 
-    /// <summary><c>format_help</c>: usage, description, positional arguments and options.</summary>
+    private const string UsagePrefix = "Usage: ";
+
+    /// <summary>The usage line (the first line of the help), ended with a line end: what a usage error prints.</summary>
+    public static string Usage(ArgParser parser, int width) => Finish(UsageText(parser, width) + "\n");
+
+    /// <summary>The help: usage, description, arguments, commands and options.</summary>
     public static string Help(ArgParser parser, int width)
     {
-        var output = new StringBuilder(FormatUsage(parser, width));
-        if (parser.Description is { } description)
+        var commands = parser.Actions.FirstOrDefault(a => a.Kind == ArgKind.Parsers);
+        var listed = commands?.ChoiceActions.Where(c => !c.Hidden).ToList() ?? [];
+        var grouped = commands is { GroupOrder.Count: > 0 };
+        var positionals = parser.Actions.Where(a => a.OptionStrings.Count == 0 && a.Kind != ArgKind.Parsers && !a.Hidden).ToList();
+        var optionals = parser.Actions.Where(a => a.OptionStrings.Count > 0 && !a.Hidden).ToList();
+
+        var output = new StringBuilder();
+        var description = parser.Description is { } text ? Fill(text, Math.Max(width, 11), string.Empty) : null;
+        if (grouped && description is not null)
         {
-            output.Append(Fill(description, Math.Max(width, 11), string.Empty)).Append("\n\n");
+            // the root: what the program is first, then how to call it
+            output.Append(description).Append("\n\n");
         }
 
-        var positionals = parser.Actions.Where(a => a.OptionStrings.Count == 0).ToList();
-        var optionals = parser.Actions.Where(a => a.OptionStrings.Count > 0).ToList();
-        var maxLength = 0;
-        foreach (var a in positionals.Concat(optionals).Where(a => !a.Hidden))
+        output.Append(UsageText(parser, width)).Append('\n');
+        if (grouped)
         {
-            maxLength = Math.Max(maxLength, Invocation(a).Length + IndentIncrement);
-            foreach (var sub in a.ChoiceActions)
-            {
-                maxLength = Math.Max(maxLength, Invocation(sub).Length + (2 * IndentIncrement));
-            }
+            output.Append(' ', UsagePrefix.Length).Append(parser.Prog).Append(" <command> -h      help of one command\n");
         }
 
+        output.Append('\n');
+        if (!grouped && description is not null)
+        {
+            output.Append(description).Append("\n\n");
+        }
+
+        var maxLength = positionals.Concat(optionals).Concat(listed).Select(a => Invocation(a).Length + IndentIncrement).DefaultIfEmpty(0).Max();
         var layout = new Layout(width, Math.Min(24, Math.Max(width - 20, IndentIncrement * 2)), maxLength);
-        foreach (var (title, actions) in new[] { ("positional arguments", positionals), ("options", optionals) })
+
+        void Section(string title, IEnumerable<ArgAction> actions)
         {
-            var items = string.Concat(actions.Where(a => !a.Hidden).Select(a => FormatAction(a, IndentIncrement, layout)));
+            var items = string.Concat(actions.Select(a => FormatAction(a, IndentIncrement, layout)));
             if (items.Length > 0)
             {
-                output.Append('\n').Append(title).Append(":\n").Append(items).Append('\n');
+                output.Append(title).Append(":\n").Append(items).Append('\n');
             }
         }
 
+        Section("Arguments", positionals);
+        if (grouped)
+        {
+            foreach (var group in commands!.GroupOrder)
+            {
+                Section(group, listed.Where(c => c.Group == group));
+            }
+        }
+        else
+        {
+            Section("Commands", listed);
+        }
+
+        Section("Options", optionals);
         return Finish(output.ToString());
     }
 
-    /// <summary><c>textwrap.fill</c> of the text with its whitespace collapsed (<c>_fill_text</c>).</summary>
+    /// <summary>The text with its whitespace collapsed and wrapped to <paramref name="width"/>.</summary>
     public static string Fill(string text, int width, string indent) =>
         string.Join('\n', TextWrap.Wrap(Collapse(text), width - indent.Length).Select(l => indent + l));
 
     private sealed record Layout(int Width, int MaxHelpPosition, int ActionMaxLength);
 
-    // HelpFormatter.format_help: no runs of blank lines, one line end at the end
+    // no runs of blank lines, one line end at the end
     private static string Finish(string help)
     {
         if (help.Length == 0)
@@ -68,111 +98,67 @@ internal static partial class HelpFormatter
 
     private static string Collapse(string text) => Whitespace().Replace(text, " ").Trim(' ');
 
-    private static string FormatUsage(ArgParser parser, int width)
+    // "Usage: aiflow report <id> --role {planner,worker} --status STATUS [options]": the positional arguments, the
+    // required options, then [options]; wrapped between the parts
+    private static string UsageText(ArgParser parser, int width)
     {
-        const string prefix = "usage: ";
-        var prog = parser.Prog;
-        var optionals = parser.Actions.Where(a => a.OptionStrings.Count > 0).ToList();
-        var positionals = parser.Actions.Where(a => a.OptionStrings.Count == 0).ToList();
-        var actionUsage = ActionsUsage([.. optionals, .. positionals]);
-        var usage = string.Join(' ', new[] { prog, actionUsage }.Where(s => s.Length > 0));
-        var textWidth = width;
-        if (prefix.Length + usage.Length > textWidth)
+        var parts = new List<string> { parser.Prog };
+        foreach (var a in parser.Actions.Where(a => a.OptionStrings.Count == 0 && !a.Hidden))
         {
-            var optParts = UsagePart().Matches(ActionsUsage(optionals)).Select(m => m.Value).ToList();
-            var posParts = UsagePart().Matches(ActionsUsage(positionals)).Select(m => m.Value).ToList();
+            parts.Add(a.Kind == ArgKind.Parsers ? "<command>" : PositionalUsage(a));
+        }
 
-            List<string> Lines(List<string> parts, string indent, string? linePrefix = null)
+        foreach (var a in parser.Actions.Where(a => a.OptionStrings.Count > 0 && a.Required && !a.Hidden))
+        {
+            parts.Add(a.Nargs == Nargs.Zero ? a.OptionStrings[0] : $"{a.OptionStrings[0]} {FormatArgs(a, a.Dest.ToUpperInvariant())}");
+        }
+
+        parts.Add("[options]");
+        var indent = new string(' ', UsagePrefix.Length);
+        var lines = new List<string>();
+        var line = UsagePrefix + parts[0];
+        foreach (var part in parts.Skip(1))
+        {
+            if (line.Length + 1 + part.Length > width)
             {
-                var lines = new List<string>();
-                var line = new List<string>();
-                var lineLength = (linePrefix?.Length ?? indent.Length) - 1;
-                foreach (var part in parts)
-                {
-                    if (lineLength + 1 + part.Length > textWidth && line.Count > 0)
-                    {
-                        lines.Add(indent + string.Join(' ', line));
-                        line = [];
-                        lineLength = indent.Length - 1;
-                    }
-
-                    line.Add(part);
-                    lineLength += part.Length + 1;
-                }
-
-                if (line.Count > 0)
-                {
-                    lines.Add(indent + string.Join(' ', line));
-                }
-
-                if (linePrefix is not null)
-                {
-                    lines[0] = lines[0][indent.Length..];
-                }
-
-                return lines;
-            }
-
-            List<string> result;
-            if (prefix.Length + prog.Length <= 0.75 * textWidth)
-            {
-                var indent = new string(' ', prefix.Length + prog.Length + 1);
-                if (optParts.Count > 0)
-                {
-                    result = Lines([prog, .. optParts], indent, prefix);
-                    result.AddRange(Lines(posParts, indent));
-                }
-                else if (posParts.Count > 0)
-                {
-                    result = Lines([prog, .. posParts], indent, prefix);
-                }
-                else
-                {
-                    result = [prog];
-                }
+                lines.Add(line);
+                line = indent + part;
             }
             else
             {
-                var indent = new string(' ', prefix.Length);
-                result = Lines([.. optParts, .. posParts], indent);
-                if (result.Count > 1)
-                {
-                    result = [.. Lines(optParts, indent), .. Lines(posParts, indent)];
-                }
-
-                result.Insert(0, prog);
+                line += " " + part;
             }
-
-            usage = string.Join('\n', result);
         }
 
-        return prefix + usage + "\n\n";
+        lines.Add(line);
+        return string.Join('\n', lines);
     }
 
-    // _format_actions_usage (aiflow has no mutually exclusive groups)
-    private static string ActionsUsage(List<ArgAction> actions)
+    private static string PositionalUsage(ArgAction a)
     {
-        var parts = new List<string>();
-        foreach (var a in actions.Where(a => !a.Hidden))
+        var m = Metavar(a, a.Dest);
+        return a.Nargs switch
         {
-            if (a.OptionStrings.Count == 0)
-            {
-                parts.Add(FormatArgs(a, a.Dest));
-                continue;
-            }
+            Nargs.Optional => $"[{m}]",
+            Nargs.ZeroOrMore => $"[{m}...]",
+            Nargs.OneOrMore => $"<{m}>...",
+            _ => $"<{m}>",
+        };
+    }
 
-            var part = a.Nargs == Nargs.Zero
-                ? a.OptionStrings[0]
-                : $"{a.OptionStrings[0]} {FormatArgs(a, a.Dest.ToUpperInvariant())}";
-            parts.Add(a.Required ? part : $"[{part}]");
+    // the description of an argument; a long choices list goes here in full
+    private static string? HelpOf(ArgAction a)
+    {
+        if (a.Choices is { } choices && a.Metavar is null && a.Kind != ArgKind.Parsers && ChoicesText(choices).Length > LongChoices)
+        {
+            var list = "one of: " + string.Join(", ", choices);
+            return string.IsNullOrEmpty(a.Help) ? list : $"{a.Help} ({list})";
         }
 
-        var text = string.Join(' ', parts);
-        text = OpenSpace().Replace(text, "$1");
-        text = SpaceClose().Replace(text, "$1");
-        text = EmptyBrackets().Replace(text, string.Empty);
-        return text.Trim();
+        return a.Help;
     }
+
+    private static string ChoicesText(IReadOnlyList<string> choices) => "{" + string.Join(',', choices) + "}";
 
     private static string FormatAction(ArgAction action, int indent, Layout layout)
     {
@@ -180,10 +166,11 @@ internal static partial class HelpFormatter
         var helpWidth = Math.Max(layout.Width - helpPosition, 11);
         var actionWidth = helpPosition - indent - 2;
         var header = Invocation(action);
+        var help = HelpOf(action);
         var pad = new string(' ', indent);
         var output = new StringBuilder();
         var indentFirst = 0;
-        if (string.IsNullOrEmpty(action.Help))
+        if (string.IsNullOrEmpty(help))
         {
             output.Append(pad).Append(header).Append('\n');
         }
@@ -197,9 +184,9 @@ internal static partial class HelpFormatter
             indentFirst = helpPosition;
         }
 
-        if (!string.IsNullOrEmpty(action.Help) && action.Help.Trim().Length > 0)
+        if (!string.IsNullOrEmpty(help) && help.Trim().Length > 0)
         {
-            var lines = TextWrap.Wrap(Collapse(action.Help), helpWidth);
+            var lines = TextWrap.Wrap(Collapse(help), helpWidth);
             output.Append(' ', indentFirst).Append(lines[0]).Append('\n');
             foreach (var line in lines.Skip(1))
             {
@@ -211,15 +198,9 @@ internal static partial class HelpFormatter
             output.Append('\n');
         }
 
-        foreach (var sub in action.ChoiceActions.Where(s => !s.Hidden))
-        {
-            output.Append(FormatAction(sub, indent + IndentIncrement, layout));
-        }
-
         return output.ToString();
     }
 
-    // _format_action_invocation
     private static string Invocation(ArgAction a)
     {
         if (a.OptionStrings.Count == 0)
@@ -236,10 +217,16 @@ internal static partial class HelpFormatter
         return string.Join(", ", a.OptionStrings.Select(s => $"{s} {args}"));
     }
 
-    private static string Metavar(ArgAction a, string fallback) =>
-        a.Metavar ?? (a.Choices is { } c ? "{" + string.Join(',', c) + "}" : fallback);
+    private static string Metavar(ArgAction a, string fallback)
+    {
+        if (a.Metavar is not null)
+        {
+            return a.Metavar;
+        }
 
-    // _format_args
+        return a.Choices is { } c && ChoicesText(c) is var text && text.Length <= LongChoices ? text : fallback;
+    }
+
     private static string FormatArgs(ArgAction a, string fallback)
     {
         var m = Metavar(a, fallback);
@@ -259,16 +246,4 @@ internal static partial class HelpFormatter
 
     [GeneratedRegex(@"[\t\n\x0b\x0c\r ]+")]
     private static partial Regex Whitespace();
-
-    [GeneratedRegex(@"\(.*?\)+(?=\s|$)|\[.*?\]+(?=\s|$)|\S+")]
-    private static partial Regex UsagePart();
-
-    [GeneratedRegex(@"([\[(]) ")]
-    private static partial Regex OpenSpace();
-
-    [GeneratedRegex(@" ([\])])")]
-    private static partial Regex SpaceClose();
-
-    [GeneratedRegex(@"[\[(] *[\])]")]
-    private static partial Regex EmptyBrackets();
 }
