@@ -152,6 +152,9 @@ public abstract class CliCase : IDisposable
     /// <summary>The address of the running panel; empty: no service.</summary>
     protected string PanelUrl { get; set; } = string.Empty;
 
+    /// <summary>The panel links of the runs (<c>CliSeams.Links</c>): by default no service and no <c>aiflow://</c> address.</summary>
+    protected IPanelLinks Links { get; set; } = NoPanel.Instance;
+
     /// <summary><c>ENQUEUE_WAIT_SECONDS</c> of the runs.</summary>
     protected double EnqueueWait { get; set; } = EnqueueWaitDefault;
 
@@ -224,7 +227,7 @@ public abstract class CliCase : IDisposable
         EnqueueWait = EnqueueWait,
         TickWait = TickWait,
         Service = new ServiceClient(Panel, () => PanelUrl),
-        Links = NoPanel.Instance,
+        Links = Links,
         RunHub = args =>
         {
             HubRuns.Add(args);
