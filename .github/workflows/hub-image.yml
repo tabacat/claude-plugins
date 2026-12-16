@@ -21,7 +21,7 @@ jobs:
         with:
           fetch-depth: 0
 
-      # The same version as the app release app-v<version> of dotnet.yml: .github/scripts/app-version.sh.
+      # The same version as the app release <version> of dotnet.yml: .github/scripts/app-version.sh.
       - name: Version
         id: v
         run: |
@@ -44,8 +44,8 @@ jobs:
         uses: docker/metadata-action@v5
         with:
           images: ghcr.io/${{ github.repository_owner }}/aiflow
-          # A push to master is a release (dotnet.yml publishes app-v<version>): the image gets the same
-          # version as its tag, and `latest`. The semver tags stay for the old v* tags.
+          # A push to master is a release (dotnet.yml publishes the release <version>): the image gets the
+          # same tag as the release, and `latest`. The semver tags stay for the old v* tags.
           tags: |
             type=raw,value=${{ steps.v.outputs.version }},enable={{is_default_branch}}
             type=raw,value=latest,enable={{is_default_branch}}

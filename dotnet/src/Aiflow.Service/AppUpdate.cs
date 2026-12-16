@@ -9,7 +9,7 @@ using Velopack.Sources;
 namespace Aiflow.Service;
 
 /// <summary>
-/// The updates of the app from the GitHub releases <c>app-v&lt;version&gt;</c>. A check reads the release list; an
+/// The updates of the app from the GitHub releases <c>&lt;version&gt;</c> (<c>app-v&lt;version&gt;</c> before 2.0). A check reads the release list; an
 /// update on Windows downloads the Velopack package and restarts the app with it (Velopack starts the new
 /// <c>aiflow up</c> at the very end of the apply; the update hook cannot start the service, Update.exe kills it after
 /// the hook); on Linux it gives the <c>install.sh</c> command. Never silent: only the user starts it.
@@ -22,8 +22,11 @@ public static class AppUpdate
     /// <summary>The arguments Velopack starts the new version with after the update: the service starts and the command exits.</summary>
     public static readonly string[] RestartArgs = ["up"];
 
-    /// <summary>The tag prefix of the app releases (not <c>v*</c>: that one publishes the hub image).</summary>
-    public const string TagPrefix = "app-v";
+    /// <summary>
+    /// The tag prefix of the app releases before 2.0 (<c>app-v1.0.397</c>); from 2.0 the tag is the bare version
+    /// (<c>2.0.0</c>). Not <c>v*</c>: that one publishes the hub image.
+    /// </summary>
+    public const string LegacyTagPrefix = "app-v";
 
     /// <summary>The address of the repository.</summary>
     public static string RepoUrl => $"https://github.com/{Repo}";
@@ -31,8 +34,12 @@ public static class AppUpdate
     /// <summary>The Linux install and update command.</summary>
     public static string LinuxCommand => $"curl -fsSL {RepoUrl}/releases/latest/download/install.sh | sh";
 
+    /// <summary>The release tag of <paramref name="version"/>: the version itself, <c>app-v</c> before 2.0.</summary>
+    public static string Tag(string version) =>
+        int.TryParse(version.Split('.')[0], out var major) && major < 2 ? LegacyTagPrefix + version : version;
+
     /// <summary>The page of the release of <paramref name="version"/>.</summary>
-    public static string ReleaseUrl(string version) => $"{RepoUrl}/releases/tag/{TagPrefix}{version}";
+    public static string ReleaseUrl(string version) => $"{RepoUrl}/releases/tag/{Tag(version)}";
 
     /// <summary>
     /// Why this app cannot update itself, or null: a development build, Linux (rerun <c>install.sh</c>), or a copy not
@@ -99,21 +106,20 @@ public static class AppUpdate
     };
 
     /// <summary>
-    /// The newest app version among GitHub releases (the JSON of <c>/repos/…/releases</c>): tags
-    /// <see cref="TagPrefix"/>, not drafts, not pre-releases; null: none.
+    /// The newest app version among GitHub releases (the JSON of <c>/repos/…/releases</c>): tags <c>X.Y.Z</c> or
+    /// <see cref="LegacyTagPrefix"/><c>X.Y.Z</c>, not drafts, not pre-releases; null: none.
     /// </summary>
     public static string? Latest(JsonNode? releases)
     {
         string? best = null;
         foreach (var r in (releases as JsonArray ?? []).OfType<JsonObject>())
         {
-            if (Py.Truthy(r["draft"]) || Py.Truthy(r["prerelease"]) || Py.AsString(r["tag_name"]) is not { } tag
-                || !tag.StartsWith(TagPrefix, StringComparison.Ordinal))
+            if (Py.Truthy(r["draft"]) || Py.Truthy(r["prerelease"]) || Py.AsString(r["tag_name"]) is not { } tag)
             {
                 continue;
             }
 
-            var version = tag[TagPrefix.Length..];
+            var version = tag.StartsWith(LegacyTagPrefix, StringComparison.Ordinal) ? tag[LegacyTagPrefix.Length..] : tag;
             if (version.Split('.') is { Length: 3 } parts && parts.All(p => p.Length > 0 && p.All(char.IsAsciiDigit))
                 && (best is null || ServiceClient.CompareVersions(version, best) > 0))
             {

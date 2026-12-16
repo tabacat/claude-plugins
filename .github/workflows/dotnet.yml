@@ -253,7 +253,7 @@ jobs:
           if (-not (Test-Path (Join-Path $aiflowHome 'keep.txt'))) { throw '~/.aiflow was removed' }
           Write-Output 'install and uninstall: OK'
 
-  # A push to master: the GitHub release app-v<version>, marked latest (install.sh is taken from releases/latest), with
+  # A push to master: the GitHub release <version> (tag and title; app-v<version> before 2.0), marked latest (install.sh is taken from releases/latest), with
   # the Velopack files of Windows, the Linux archives, install.sh and SHA256SUMS. The build-* releases of the earlier
   # delivery are deleted with their tags.
   release:
@@ -269,7 +269,7 @@ jobs:
       GH_REPO: ${{ github.repository }}
       VERSION: ${{ needs.version.outputs.version }}
     steps:
-      # The full history and the tags: the notes cover the commits since the previous app-v* tag.
+      # The full history and the tags: the notes cover the commits since the previous release tag.
       - uses: actions/checkout@v5
         with:
           fetch-depth: 0
@@ -289,30 +289,35 @@ jobs:
           sha256sum -- * > SHA256SUMS
           cat SHA256SUMS
 
-      # The list of changes: the `## Release notes` sections of the PRs since the previous app-v* tag, then the install
-      # line. The script never fails the release; a lookup that fails is a bullet with the commit subject.
+      # The list of changes: the `## Release notes` sections of the PRs since the previous release tag, then the Linux
+      # install line. The script never fails the release; a lookup that fails is a bullet with the commit subject.
+      # The previous tag: the newest bare version tag, else (the first 2.x release) the newest app-v* tag of 1.x.
       - name: Release notes
         run: |
           set -euo pipefail
-          tag="app-v$VERSION"
-          prev=$(git tag --list 'app-v*' --merged "$GITHUB_SHA" --sort=-v:refname | grep -vx "$tag" | head -n 1 || true)
+          tag="$VERSION"
+          prev=$(git tag --list '[0-9]*.[0-9]*.[0-9]*' --merged "$GITHUB_SHA" --sort=-v:refname | grep -vx "$tag" | head -n 1 || true)
+          if [ -z "$prev" ]; then
+            prev=$(git tag --list 'app-v*' --merged "$GITHUB_SHA" --sort=-v:refname | head -n 1 || true)
+          fi
           {
             bash .github/scripts/release-notes.sh "$prev" "$GITHUB_SHA" || echo "- aiflow $VERSION"
             echo
-            echo "Windows: aiflow-$VERSION-win-x64-Setup.exe. Linux: \`curl -fsSL https://github.com/$GH_REPO/releases/latest/download/install.sh | sh\`"
+            echo "Linux: \`curl -fsSL https://github.com/$GH_REPO/releases/latest/download/install.sh | sh\`"
           } > notes.md
           cat notes.md
 
+      # The tag and the title are the bare version (2.0.0), the same as the hub image tag of hub-image.yml.
       - name: Publish the release
         run: |
           set -euo pipefail
-          tag="app-v$VERSION"
+          tag="$VERSION"
           if gh release view "$tag" >/dev/null 2>&1; then
             # A re-run of the workflow: replace the assets and the notes.
             gh release upload "$tag" release/* --clobber
             gh release edit "$tag" --notes-file notes.md
           else
-            gh release create "$tag" release/* --target "$GITHUB_SHA" --title "aiflow $VERSION" --latest \
+            gh release create "$tag" release/* --target "$GITHUB_SHA" --title "$VERSION" --latest \
               --notes-file notes.md
           fi
 

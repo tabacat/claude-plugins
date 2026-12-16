@@ -51,7 +51,7 @@ and the update feed. Linux: `aiflow-<rid>.tar.gz` with the binary alone at its r
 uninstall and check that it is gone and `~/.aiflow` stays.
 
 On a push to `master` the job `release` publishes all of it with [`install.sh`](install.sh) and `SHA256SUMS`
-(`sha256sum` format) as the GitHub release `app-v<version>`, marked latest (`install.sh` and the Linux archives are
+(`sha256sum` format) as the GitHub release `<version>` (tag and title; `app-v<version>` before 2.0), marked latest (`install.sh` and the Linux archives are
 taken from `releases/latest/download/`), and deletes the `build-*` releases of the earlier delivery.
 
 The Windows installer runs the install hook of the app (`VelopackApp` in `Program.cs`, `Desktop/InstallHooks`): the
@@ -213,7 +213,7 @@ docker build -f dotnet/Dockerfile .
 
 CI: [`.github/workflows/dotnet.yml`](../.github/workflows/dotnet.yml) runs format, build and tests on Ubuntu and
 Windows, the app packages and their install tests, `docker build` and the end-to-end test on every PR and push to
-`master` (GitHub-hosted runners); a push to `master` also publishes the release `app-v<version>`.
+`master` (GitHub-hosted runners); a push to `master` also publishes the release `<version>`.
 [`.github/workflows/hub-image.yml`](../.github/workflows/hub-image.yml) publishes `ghcr.io/tabacat/aiflow` on a push to
 `master` (tags `edge` and `sha-<short>`) and on `v*` tags (`<version>`, `<major>.<minor>`, `latest`).
 

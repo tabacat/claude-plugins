@@ -48,7 +48,7 @@ not go through the desktop app's background service and keeps aiflow's own agent
 
 Two parts: the app and the plugin.
 
-1. **The app.** Windows: open the latest `app-v*` release of this repository (`releases/latest`), download `aiflow-<version>-win-x64-Setup.exe` and run
+1. **The app.** Windows: open the latest release of this repository (`releases/latest`), download `aiflow-<version>-win-x64-Setup.exe` and run
    it. It installs into `%LocalAppData%\aiflow` for the current user (no administrator rights), puts `aiflow` on the
    user's PATH, registers the `aiflow://` address, the autostart of the service at sign-in and the Start menu item
    **aiflow** (it opens the panel), and starts the service. It is removed in Windows settings (“Apps”); `~/.aiflow`
@@ -326,7 +326,7 @@ Prompts to the models are always in English.
 
 ### The app
 
-The app `aiflow` is one single-file binary built from `dotnet/` and published with each `app-v<version>` release
+The app `aiflow` is one single-file binary built from `dotnet/` and published with each `<version>` release
 (`MAJOR.MINOR.PATCH`; `aiflow --version` prints it). Platforms: `win-x64`, `linux-x64`, `linux-arm64`; macOS has no
 build. The texts the sessions read (the planner rules, the worker instructions, the project templates) are built
 into the app; it writes them to `~/.aiflow/app/<version>/` when a session needs them. A local build from `dotnet/` is
@@ -826,7 +826,7 @@ dotnet test
 The tests run the queue (`Dispatcher`) and the review round on fakes of `claude` and `gh`: no network and no models
 are needed. The repository CI (`.github/workflows/dotnet.yml`) runs the format check, the build and the tests on
 Windows and Linux, installs the app with `Setup.exe` and `install.sh` and checks what the install leaves; on
-`master` it publishes the release `app-v<version>`.
+`master` it publishes the release `<version>`.
 
 ## Updating
 
