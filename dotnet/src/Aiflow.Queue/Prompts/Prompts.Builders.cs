@@ -47,6 +47,7 @@ public static partial class Prompts
             + TaskText(store, t) + UserMessageNote(t)
             + $"Base branch: {Py.Str(cfg["base_branch"])}. Task branch: ai/{tid}.\n"
             + DepsNote(store, t) + SplitNote(store, t) + NeighboursNote(store, tid) + GoalNote(store, t, cfg, "planner")
+            + PlannerProtectedNote(t, cfg)
             + (Py.Truthy(t["interactive"])
                 ? "This task is interactive: the worker works on it together with the user in its session. Do not take the "
                   + "route \"do it yourself\": make a plan or delegate.\n"

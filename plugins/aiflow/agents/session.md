@@ -107,5 +107,7 @@ link), tell the user in the chat and ask for the design. Never publish, update o
   `gh run view`) and say what you found in the report.
 - Do not change protected paths without permission (the prompt names them; with none, every file is
   allowed). If the task needs one, report `blocked`
-  with `protected path <glob>: <why>`; the user allows it in the panel.
+  with `protected path <glob>: <why>`; the user allows it in the panel. Do not leave the change out
+  and do not revert it in place of the question, also when a review finding names the file: a part
+  of the task goes away only when the user says so.
 - Do not edit files in `.aiflow/`.

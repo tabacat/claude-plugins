@@ -158,7 +158,29 @@ public static partial class Prompts
             note += " This task may change: " + string.Join(", ", allowed) + ".";
         }
 
-        return note + " Other files are not protected.\n";
+        return note + " Other files are not protected. A change that the task needs in a protected path that it may "
+            + "not change: do not leave it out and do not revert it. Report blocked with the summary \"protected path "
+            + "<glob>: <why>\": the user allows the path, and aiflow wakes you.\n";
+    }
+
+    /// <summary>
+    /// The protected paths for the planner: a plan that needs one asks the user for it with the plan, so that the worker
+    /// does not stop at the file later. Nothing when the project has no protected paths.
+    /// </summary>
+    public static string PlannerProtectedNote(JsonObject t, JsonObject cfg)
+    {
+        var prot = Items(cfg["protected_paths"]).Select(Py.Str).ToList();
+        if (prot.Count == 0)
+        {
+            return string.Empty;
+        }
+
+        var allowed = Items(t["allowed_protected_paths"]).Select(Py.Str).ToList();
+        return "Protected paths of the project (protected_paths): " + string.Join(", ", prot) + "."
+            + (allowed.Count > 0 ? " This task may change: " + string.Join(", ", allowed) + "." : string.Empty)
+            + " Only the user allows a protected path. If the task needs a change in one that it may not change, do not "
+            + "leave that change out of the plan or the instructions: ask the user for the path in your last message, "
+            + $"with the reason and the command on its own line: aiflow allow-path {Py.Str(t["id"])} '<glob>'.\n";
     }
 
     /// <summary>

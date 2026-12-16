@@ -173,7 +173,7 @@ and go directly to the table.
 | status | what to do |
 | --- | --- |
 | `ci_failed` | Read `failed` and `logs`. Fix, run the tests, push, run `aiflow review` again. This does not use a review round |
-| `changes_requested` | Fix all findings, `blocking` and `nit`, and the threads in `open_threads` (the reviewer did not accept your last reply: see `reason`). If you disagree, do not fix; explain why. Run the tests, commit, push. Reply to each finding. A finding with a `comment_id`: `aiflow reply --pr <number> --comment-id <id> --body-file <file>`. The other findings: one comment, `gh pr comment <number> --body-file <file>`, first line `<!-- ai-review-reply -->`. Reply format: "fixed: how" or "disagree: why". Run `aiflow review` again. The reviewer answers each thread with "Accepted" (and closes it) or "Not accepted" |
+| `changes_requested` | Fix all findings, `blocking` and `nit`, and the threads in `open_threads` (the reviewer did not accept your last reply: see `reason`). If you disagree, do not fix; explain why. A finding about a protected path: obey the paragraph about protected paths below the table before you revert anything. Run the tests, commit, push. Reply to each finding. A finding with a `comment_id`: `aiflow reply --pr <number> --comment-id <id> --body-file <file>`. The other findings: one comment, `gh pr comment <number> --body-file <file>`, first line `<!-- ai-review-reply -->`. Reply format: "fixed: how" or "disagree: why". Run `aiflow review` again. The reviewer answers each thread with "Accepted" (and closes it) or "Not accepted" |
 | `merge_conflict` | A conflict, or the base branch moved ahead. `git fetch origin`, `git merge origin/<base branch>`, resolve (run the local checks only if there were conflicts), `git push`, run `aiflow review` again. If the changes stay the same, there is no second review: only CI and the merge |
 | `ci_rerun` | CI failed on the runner, not on the code; aiflow reran the jobs. End your turn with one line and change nothing. aiflow wakes you |
 | `paused` | The queue is paused. The review and the merge wait. End your turn with one line and change nothing. aiflow wakes you |
@@ -193,9 +193,16 @@ branch does not have, merge it now by the rule of step 1, then push. Other PRs m
 is in review, also PRs that change the same files. The merge needs a branch that is not behind the
 base branch: a merge together with your fix saves a separate `merge_conflict` round and one more CI run.
 
-If a fix needs a protected path that the task does not allow, do not ask in the chat. Run
+A protected path that the task does not allow: a review finding about your change in such a path,
+or a fix that needs one. Do not ask in the chat. Do not revert or drop the change when the task,
+the plan or an amendment needs it: that is not a fix, it removes a part of the task. Keep the
+change in the branch, run
 `aiflow report <id> --role worker --status blocked --summary "protected path <glob>: <why it is necessary>"`
 and end your turn. The user then sees the cause and a button to allow the path, and aiflow wakes you.
+Revert only a change that the task does not need (a file that you touched by accident), and say so
+in the reply to the finding. So it was: a worker reverted a file that the task had to change, the
+review approved the PR, and it merged without that change. The user learned it from the last
+message, after the merge.
 
 `aiflow review` writes the final statuses into the report itself. A `nit` blocks approval only in
 the first round. After that the PR is approved with open nits, but fix those that you can.
@@ -225,7 +232,16 @@ prompt that wakes you. It is a part of the task, equal to the plan.
 - Do not change the project's protected paths, unless they are in the plan and in the task's
   `allowed_protected_paths`. The prompt names them (the `protected_paths` setting of the project); when
   it says the project has none, every file is allowed. Only a human permits a protected path
-  (`aiflow allow-path`).
+  (`aiflow allow-path`). A change that the task needs in a protected path stays a part of the task:
+  do the rest of the work, commit and push it, then in place of `ready_for_review` report
+  `--status blocked --summary "protected path <glob>: <why it is necessary>"` and end your turn.
+  aiflow wakes you when the user allows the path.
+- Do not remove a part of the task on your own decision. When you cannot make a change that the
+  task, the plan or an amendment needs (a protected path, a refused permission, no access), do not
+  leave it out, do not revert it and do not replace it with a smaller change so that the review or
+  CI passes. Report `--status blocked` and start the summary with what you need from the user. Only
+  the user removes a part of the task. A line about it in "Decisions" or in your last message is
+  not a question: the PR merges before the user reads it.
 - Do not bypass the review round limit.
 - Do not start or rerun a build of the base branch or of another branch: no `gh run rerun` and no
   `gh workflow run` for a run that is not of your PR branch. A rerun of an old build of the base

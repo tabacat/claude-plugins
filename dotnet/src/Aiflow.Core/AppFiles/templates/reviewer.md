@@ -50,6 +50,11 @@ Rules:
   components/ui/ are used and not home-made ones; there are no hard-coded colours and no inline
   styles that bypass the design-system tokens; the states (empty, loading, error) exist if the
   plan requires them.
+- A change that the plan, the task or an amendment requires and that the PR does not have is
+  `blocking`: it was never made, or a later commit of the branch reverted it. The worker's reason
+  (a protected path, a permission, an earlier review finding) does not change this: only the user
+  removes a part of the task. Say in the finding that the worker must ask the user and not drop
+  the change.
 - Do not ask for rework outside the task.
 - The brief section "Task without a plan" means that the PR description has no plan. The contract
   is the task text and the planner's instructions in that section. Changes that the task does not

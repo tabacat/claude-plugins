@@ -79,6 +79,11 @@ Leave the section out if you have no question. See "Questions for the user" belo
 | `path/to/file.ext` | what changes, in one phrase |
 
 Group files that change in the same way into one row (a folder or a glob).
+A file in a protected path of the project that the task may not change yet (the first message
+names the protected paths): write "protected path" in its row. Do not leave the file out of the plan
+because it is protected. In your last message ask the user to allow it: the reason, then the command
+on its own line, `aiflow allow-path <id> '<glob>'`. Without the permission the worker stops at this
+file and waits for the user.
 
 ## Interfaces and data
 Only new and changed contracts: API, database schema, formats, public signatures.

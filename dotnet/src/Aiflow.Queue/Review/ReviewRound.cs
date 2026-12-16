@@ -522,11 +522,7 @@ public static class ReviewRound
                     ["severity"] = "blocking",
                     ["file"] = f,
                     ["line"] = null,
-                    ["text"] = Lang.L("Изменение защищённого пути без явного разрешения в задаче. Откатите или попросите человека "
-                        + $"разрешить путь: aiflow allow-path {id} '<glob>' (кнопка в панели).",
-                        "A change to a protected path without an explicit permission in the task. Revert it or ask a "
-                        + $"human to allow the path: aiflow allow-path {id} '<glob>' "
-                        + "(a button in the panel)."),
+                    ["text"] = ReviewTexts.ProtectedPathFinding(id, f),
                 }).ToList();
                 var violPosted = ReviewPublish.Publish(r, prNumber, head, "changes", rnd, maxRounds,
                     Lang.L("Нарушены защищённые пути.", "Protected paths are changed."), cs, new Dictionary<string, HashSet<int>>(), tmp,

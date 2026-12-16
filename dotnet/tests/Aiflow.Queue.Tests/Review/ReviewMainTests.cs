@@ -548,6 +548,19 @@ public sealed class ReviewMainTests : RussianTests
     }
 
     [Fact]
+    public void ProtectedPathFindingAsksForThePathAndDoesNotOrderARevert()
+    {
+        const string file = ".github/workflows/ci.yml";
+        _r.Files = ["src/a.py", file];
+        var comments = (JsonArray)RunReview()["comments"]!;
+        var text = Py.Str(Assert.Single(comments)!["text"]);
+        Assert.Contains($"aiflow allow-path a '{file}'", text, StringComparison.Ordinal);
+        // a session that repeats the finding in its blocked report gets the "Allow paths…" button with this file
+        Assert.Equal([file], ProtectedPaths.RequestedPaths(text));
+        Assert.Matches(ProtectedPaths.PathAskRegex(), text);
+    }
+
+    [Fact]
     public void TaskWithoutPlanGetsItsTextAsTheContract()
     {
         Patch("a", new JsonObject { ["direct"] = true, ["brief"] = "правь src/a.py:2", ["text"] = "переименуй old в new" });

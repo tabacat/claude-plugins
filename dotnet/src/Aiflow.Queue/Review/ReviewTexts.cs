@@ -277,6 +277,20 @@ public static partial class ReviewTexts
         return text + $"\n# Review history\n\n{history}\n";
     }
 
+    /// <summary>
+    /// The finding for a changed protected path that the task may not change. It tells the session to ask the user and
+    /// not to revert a change the task needs: a revert makes the review pass and the task loses a part without a decision.
+    /// </summary>
+    public static string ProtectedPathFinding(string id, string file) => Lang.L(
+        "Изменение защищённого пути без разрешения в задаче. Если правка нужна задаче, не откатывайте её: оставьте её в "
+        + $"ветке, выполните aiflow report со статусом blocked и текстом `protected path {file}: <зачем правка задаче>` и "
+        + $"завершите ход. Путь разрешает человек: `aiflow allow-path {id} '{file}'` (кнопка в панели). Откатывайте "
+        + "только правку, которая задаче не нужна, и напишите об этом в ответе.",
+        "A change to a protected path without a permission in the task. If the task needs this change, do not revert "
+        + $"it: keep it in the branch, run aiflow report with the status blocked and the summary `protected path {file}: "
+        + $"<why the task needs it>`, and end your turn. A human allows the path: `aiflow allow-path {id} '{file}'` (a "
+        + "button in the panel). Revert only a change that the task does not need, and say so in your reply.");
+
     /// <summary><c>no_plan</c>: the task went without a plan: the planner gave it to the worker or did it itself.</summary>
     public static bool NoPlan(JsonObject? task) => task is not null && (TaskStates.IsDirect(task) || Py.Truthy(task["self_executed"]));
 
