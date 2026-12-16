@@ -55,6 +55,10 @@ Rules:
   (a protected path, a permission, an earlier review finding) does not change this: only the user
   removes a part of the task. Say in the finding that the worker must ask the user and not drop
   the change.
+- The section `## Release notes` of the PR description (a list of changes for a user of the product) is
+  checked like the rest of the PR. A missing section, a bullet that claims what the diff does not do,
+  or an internal change (tests, refactoring, CI) listed as a user change is a `nit`; only a false
+  claim about the product's behaviour is `blocking`.
 - Do not ask for rework outside the task.
 - The brief section "Task without a plan" means that the PR description has no plan. The contract
   is the task text and the planner's instructions in that section. Changes that the task does not
