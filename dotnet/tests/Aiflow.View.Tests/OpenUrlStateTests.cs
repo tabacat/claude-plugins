@@ -27,11 +27,12 @@ public sealed class OpenUrlStateTests : ViewCase
     }
 
     [Fact]
-    public void Registered_protocol_gives_an_app_link()
+    public void Registered_protocol_still_gives_a_browser_link()
     {
+        // a chat makes only http(s) links clickable
         var url = (string?)OpenUrl(new Panel("http://127.0.0.1:8765/", true));
 
-        Assert.StartsWith("aiflow://open?id=t1&project=", url, StringComparison.Ordinal);
+        Assert.StartsWith("http://127.0.0.1:8765/#open=t1&project=", url, StringComparison.Ordinal);
     }
 
     [Fact]
