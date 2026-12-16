@@ -34,12 +34,34 @@ public sealed class CliHelpTests() : CliCase("en")
     public void RootHelpListsEveryVisibleCommandOnce()
     {
         var stdout = Run("-h").Out;
-        var names = Regex.Matches(stdout, @"^  ([a-z-]+) {2,}\S", RegexOptions.Multiline).Select(m => m.Groups[1].Value).ToList();
-        Assert.Equal(names.Count, names.Distinct().Count());
-        foreach (var name in new[] { "enqueue", "report", "up", "init", "plugin", "mcp", "node", "serve" })
+        var expected = new Dictionary<string, string[]>
         {
-            Assert.Contains(name, names);
+            ["Queue"] = ["enqueue", "status", "stats", "tick", "fix-base"],
+            ["Tasks"] = ["after", "report", "hold", "unhold", "cancel", "approve", "allow-path", "amend", "notify", "model", "attach", "reply", "review", "serve"],
+            ["Service"] = ["up", "ui", "app", "down", "stop", "run", "projects", "forget", "chat", "statusline"],
+            ["Setup"] = ["init", "doctor", "update", "plugin", "mcp", "node"],
+        };
+        var actual = new Dictionary<string, List<string>>();
+        string? section = null;
+        foreach (var line in stdout.Split('\n'))
+        {
+            if (line.EndsWith(':') && !line.StartsWith(' '))
+            {
+                section = line[..^1];
+                actual[section] = [];
+            }
+            else if (section is not null && Regex.Match(line, @"^  ([a-z][a-z-]*) {2,}\S") is { Success: true } m)
+            {
+                actual[section].Add(m.Groups[1].Value);
+            }
         }
+
+        foreach (var (group, names) in expected)
+        {
+            Assert.Equal(names.Order(), actual[group].Order());
+        }
+
+        Assert.Empty(actual["Options"]);
     }
 
     [Fact]

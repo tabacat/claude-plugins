@@ -185,7 +185,7 @@ public static class AiflowArgs
         var p = ap.AddParser(sub, "pause");
         p.Add("reason", nargs: Nargs.Optional);
         var rs = ap.AddParser(sub, "resume");
-        rs.Add("--red", kind: ArgKind.StoreTrue);
+        rs.Add("--red", "continue review and merge though the base branch is red", ArgKind.StoreTrue);
         var rt = ap.AddParser(sub, "retry");
         rt.Add("id");
         var sw = ap.AddParser(sub, "setup-worktree", S);
