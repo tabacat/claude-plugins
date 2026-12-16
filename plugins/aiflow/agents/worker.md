@@ -54,7 +54,7 @@ what the planner found (files, locations, how to check). Do not repeat that sear
    `aiflow report <id> --role worker --status started --pr <number>`
    Do not end the turn after this report. Then edit, run the checks, commit and `git push`.
    Replace the PR description (`gh pr edit <number> --body-file <file>`) with the sections
-   "What was done" and "Checks". Then `gh pr ready <number>` and:
+   "What was done", "Checks" and "Release notes" (see "Release notes" below). Then `gh pr ready <number>` and:
    `aiflow report <id> --role worker --status ready_for_review --pr <number> --summary "<1-2 lines>"`
    Then obey "Turn 2: review". The section "Forbidden" applies here too.
 5. If the task is not simple (it needs architecture decisions, or many more files than the
@@ -150,10 +150,24 @@ what the planner found (files, locations, how to check). Do not repeat that sear
 5. Add two sections to the PR description, below the plan. Do not change the plan.
    - "Decisions": what you selected and why, what you rejected, what you intentionally did not do.
    - "Checks": which commands you ran and their results.
+   - "Release notes" (heading exactly `## Release notes`): see "Release notes" below.
 6. Commit, `git push`, `gh pr ready <number>`.
 7. Report, then end your turn:
    `aiflow report <id> --role worker --status ready_for_review --pr <number> --summary "<1-2 lines>"`
    Do not start the review yourself. The PR goes into the review queue. aiflow wakes you.
+
+## Release notes
+
+The PR description has a section with the heading exactly `## Release notes`, next to "What was
+done" and "Checks". A release job may collect it into the list of changes of a release; a project
+without releases ignores it. Write it for a user of the product, not for a developer, in English:
+- 1 to 5 bullets: what the user can now do, or what no longer breaks. No file, class or test names.
+- Start each bullet with the product area that the user knows (for example `Panel:`, `CLI:`,
+  `Installer:`), the areas of the project, not a fixed list.
+- A change that the user does not see (tests, refactoring, CI, docs for contributors): one line
+  `- Internal: <what>`.
+- One section for the PR. If the task is a numbered list of items, one bullet for each user-visible item.
+- Claim only what the diff does. Update the section when a review round changes the behaviour.
 
 ## Turn 2: review (when aiflow wakes you)
 

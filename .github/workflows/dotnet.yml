@@ -265,15 +265,17 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: write
+      pull-requests: read
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
       VERSION: ${{ needs.version.outputs.version }}
     steps:
+      # The full history and the tags: the notes cover the commits since the previous app-v* tag.
       - uses: actions/checkout@v5
         with:
-          sparse-checkout: dotnet/install.sh
-          sparse-checkout-cone-mode: false
+          fetch-depth: 0
+          fetch-tags: true
 
       - uses: actions/download-artifact@v4
         with:
@@ -289,16 +291,31 @@ jobs:
           sha256sum -- * > SHA256SUMS
           cat SHA256SUMS
 
+      # The list of changes: the `## Release notes` sections of the PRs since the previous app-v* tag, then the install
+      # line. The script never fails the release; a lookup that fails is a bullet with the commit subject.
+      - name: Release notes
+        run: |
+          set -euo pipefail
+          tag="app-v$VERSION"
+          prev=$(git tag --list 'app-v*' --merged "$GITHUB_SHA" --sort=-v:refname | grep -vx "$tag" | head -n 1 || true)
+          {
+            bash .github/scripts/release-notes.sh "$prev" "$GITHUB_SHA" || echo "- aiflow $VERSION"
+            echo
+            echo "Windows: aiflow-$VERSION-win-x64-Setup.exe. Linux: \`curl -fsSL https://github.com/$GH_REPO/releases/latest/download/install.sh | sh\`"
+          } > notes.md
+          cat notes.md
+
       - name: Publish the release
         run: |
           set -euo pipefail
           tag="app-v$VERSION"
           if gh release view "$tag" >/dev/null 2>&1; then
-            # A re-run of the workflow: replace the assets.
+            # A re-run of the workflow: replace the assets and the notes.
             gh release upload "$tag" release/* --clobber
+            gh release edit "$tag" --notes-file notes.md
           else
             gh release create "$tag" release/* --target "$GITHUB_SHA" --title "aiflow $VERSION" --latest \
-              --notes "aiflow $VERSION. Windows: aiflow-$VERSION-win-x64-Setup.exe. Linux: curl -fsSL https://github.com/$GH_REPO/releases/latest/download/install.sh | sh"
+              --notes-file notes.md
           fi
 
       - name: Delete the build-* releases
