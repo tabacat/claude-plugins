@@ -10,13 +10,17 @@ namespace Aiflow.Service;
 
 /// <summary>
 /// The updates of the app from the GitHub releases <c>app-v&lt;version&gt;</c>. A check reads the release list; an
-/// update on Windows downloads the Velopack package and restarts the app with it (the install hook of the new version
-/// starts the service again); on Linux it gives the <c>install.sh</c> command. Never silent: only the user starts it.
+/// update on Windows downloads the Velopack package and restarts the app with it (Velopack starts the new
+/// <c>aiflow up</c> at the very end of the apply; the update hook cannot start the service, Update.exe kills it after
+/// the hook); on Linux it gives the <c>install.sh</c> command. Never silent: only the user starts it.
 /// </summary>
 public static class AppUpdate
 {
     /// <summary>The GitHub repository of the releases.</summary>
     public const string Repo = "tabacat/claude-plugins";
+
+    /// <summary>The arguments Velopack starts the new version with after the update: the service starts and the command exits.</summary>
+    public static readonly string[] RestartArgs = ["up"];
 
     /// <summary>The tag prefix of the app releases (not <c>v*</c>: that one publishes the hub image).</summary>
     public const string TagPrefix = "app-v";
@@ -151,7 +155,10 @@ public static class AppUpdate
             }
 
             manager.DownloadUpdates(update);
-            manager.WaitExitThenApplyUpdates(update.TargetFullRelease, silent: true, restart: false);
+            // Update.exe kills every process of the install folder after the update hook, so a service started by the
+            // hook dies at once; the restart is the last step of the apply and runs `aiflow up` (starts the service,
+            // exits, opens no window)
+            manager.WaitExitThenApplyUpdates(update.TargetFullRelease, silent: true, restart: true, restartArgs: RestartArgs);
         }
         catch (Exception e) when (e is not AiflowError and not OutOfMemoryException)
         {

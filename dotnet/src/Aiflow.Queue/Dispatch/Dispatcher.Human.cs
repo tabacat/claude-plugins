@@ -52,7 +52,9 @@ public partial class Dispatcher
         var rid = Py.AsString(rep["rid"]);
         var newReport = Py.AsString(rep["role"]) == role && rid is not null && rid != Py.AsString(w["report"]);
         var seen = Py.AsString(w["seen"]);
-        var woke = st == "working" && seen != "working";
+        // A wake-up once seen stays in human_watch until the task is back at its stage: "seen" follows the session,
+        // so on the next pass the same wake-up would not count as new (and the session may have ended its turn since)
+        var woke = Py.Truthy(w["woke"]) || (st == "working" && seen != "working");
         if (st != seen)
         {
             w["seen"] = st;
@@ -69,13 +71,22 @@ public partial class Dispatcher
             var locks = SetDefaultArray(Q, "review_locks");
             if (!locks.Any(x => Py.AsString(x) == id))
             {
-                if (!ReviewFree(t, locks))
+                // aiflow review of this task already runs (the session started it after the reply): the task takes
+                // its place over the limit, as in adv_ready; otherwise nobody reads the result of the round
+                if (!ReviewRunning(t) && !ReviewFree(t, locks))
                 {
+                    if (woke)
+                    {
+                        w["woke"] = true;
+                    }
+
                     return false; // the review is busy: the task goes back when it is free
                 }
 
                 locks.Add(id);
             }
+
+            t.Remove("review_wait");
         }
 
         t["human_reason"] = null;

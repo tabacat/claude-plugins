@@ -323,6 +323,109 @@ public sealed class NeedsHumanTests : ProjectCase
         Assert.Contains("ответьте ей", advice["нужен доступ к базе"]);
     }
 
+    // review_concurrency 2: the task "a" went from review to a human, its session ended the turn; "b" and "c" took
+    // both review places
+    private void ToHumanWithReviewTaken()
+    {
+        SetConfig(new JsonObject { ["review_concurrency"] = 2 });
+        ToReady("a", 1, files: ["a.py"]);
+        Tick();
+        Assert.Equal("in_review", State("a"));
+        Report("a", "worker", "blocked", 1, summary: "нужен доступ к базе");
+        Tick();
+        Assert.Equal("needs_human", State("a"));
+        Claude.FinishTurn("w-a");
+        Tick();
+        ToReady("b", 2, files: ["b.py"]);
+        ToReady("c", 3, files: ["c.py"]);
+        Tick();
+        Assert.Equal(["b", "c"], ReviewLocks.Order());
+        Assert.Equal("needs_human", State("a"));
+    }
+
+    private void ReviewOfARuns() =>
+        PyJson.Write(Path.Combine(Project.Root, ".aiflow", "a", "phase.json"), new JsonObject
+        {
+            ["pid"] = Environment.ProcessId,
+            ["at"] = Ago(0),
+            ["since"] = Ago(0),
+            ["phase"] = "reviewer",
+            ["pr"] = 1,
+        });
+
+    private void FreeAReviewPlace() => Gh.Prs[2]["state"] = "CLOSED";
+
+    [Fact]
+    public void WakeUpWaitsForAReviewPlaceAndIsNotLost()
+    {
+        ToHumanWithReviewTaken();
+        Claude.Sessions["w-a"]["state"] = "working"; // the human answered the session, it goes on
+        Tick();
+        Assert.Equal("needs_human", State("a")); // no place: it waits
+        Tick();
+        Assert.Equal("needs_human", State("a"));
+        FreeAReviewPlace();
+        var events = Tick().Concat(Tick()).ToList();
+        Assert.Equal("in_review", State("a"));
+        Assert.Contains("continued", Kinds(events));
+        Assert.Contains("a", ReviewLocks);
+    }
+
+    [Fact]
+    public void WakeUpCountsAfterTheSessionEndedItsTurn()
+    {
+        ToHumanWithReviewTaken();
+        Claude.Sessions["w-a"]["state"] = "working";
+        Tick();
+        Claude.FinishTurn("w-a"); // the session ended its turn before the place was free
+        Tick();
+        Assert.Equal("needs_human", State("a"));
+        FreeAReviewPlace();
+        var events = Tick().Concat(Tick()).ToList();
+        Assert.Equal("in_review", State("a"));
+        Assert.Contains("continued", Kinds(events));
+    }
+
+    [Fact]
+    public void RunningReviewBringsTheTaskBackOverTheLimit()
+    {
+        ToHumanWithReviewTaken();
+        Claude.Sessions["w-a"]["state"] = "working";
+        ReviewOfARuns(); // the session started aiflow review itself after the reply
+        var events = Tick();
+        Assert.Equal("in_review", State("a"));
+        Assert.Contains("continued", Kinds(events));
+        Assert.Equal(["a", "b", "c"], ReviewLocks.Order());
+    }
+
+    [Fact]
+    public void WithoutAWakeUpOrAReportTheTaskStaysWithTheHuman()
+    {
+        ToHumanWithReviewTaken();
+        FreeAReviewPlace();
+        Tick();
+        Tick();
+        Assert.Equal("needs_human", State("a"));
+    }
+
+    [Fact]
+    public void RetryWithARunningReviewDoesNotWakeTheWorkerAgain()
+    {
+        ToHumanWithReviewTaken();
+        Claude.Sessions["w-a"]["state"] = "working";
+        Patch("a", new JsonObject { ["human_watch"] = null }); // the human pressed "Retry" instead
+        ReviewOfARuns();
+        var woken = Claude.Resumed.Count;
+        var launched = Claude.Launched.Count;
+        Retry();
+        Tick();
+        Tick();
+        Assert.Equal("in_review", State("a"));
+        Assert.Contains("a", ReviewLocks);
+        Assert.Equal(woken, Claude.Resumed.Count);
+        Assert.Equal(launched, Claude.Launched.Count);
+    }
+
     [Fact]
     public void ProtectedPathReasonPointsToTheButton()
     {

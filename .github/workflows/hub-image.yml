@@ -18,6 +18,20 @@ jobs:
       packages: write
     steps:
       - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      # The same version as the app release app-v<version> of dotnet.yml: AppVersionPrefix of
+      # dotnet/Directory.Build.props and the commit count.
+      - name: Version
+        id: v
+        run: |
+          set -euo pipefail
+          prefix=$(sed -n 's:.*<AppVersionPrefix>\(.*\)</AppVersionPrefix>.*:\1:p' dotnet/Directory.Build.props)
+          [ -n "$prefix" ] || { echo "no AppVersionPrefix in dotnet/Directory.Build.props"; exit 1; }
+          version="$prefix.$(git rev-list --count HEAD)"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "image tag $version" >> "$GITHUB_STEP_SUMMARY"
 
       - uses: docker/setup-buildx-action@v3
 
@@ -33,9 +47,11 @@ jobs:
         uses: docker/metadata-action@v5
         with:
           images: ghcr.io/${{ github.repository_owner }}/aiflow
-          # A push to master is an unreleased build: it gets `edge`. `latest` comes only with a
-          # release tag (v*): the default flavor latest=auto adds it to the semver tags.
+          # A push to master is a release (dotnet.yml publishes app-v<version>): the image gets the same
+          # version as its tag, and `latest`. The semver tags stay for the old v* tags.
           tags: |
+            type=raw,value=${{ steps.v.outputs.version }},enable={{is_default_branch}}
+            type=raw,value=latest,enable={{is_default_branch}}
             type=edge,branch=master
             type=sha,format=short
             type=semver,pattern={{version}}

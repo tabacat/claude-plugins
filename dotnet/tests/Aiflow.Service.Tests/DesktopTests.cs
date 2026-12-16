@@ -391,7 +391,7 @@ public sealed class DesktopTests : ServiceCase
 
             var removed = InstallHooks.Uninstall(places, Exe, () => calls.Add("stop"));
 
-            Assert.Equal(["start", "start", "stop"], calls);
+            Assert.Equal(["start", "stop"], calls); // the update hook does not start the service
             Assert.Contains("aiflow://", removed);
             Assert.Null(Autostart.RunValue(places));
             Assert.Null(PanelLinks.RegisteredCommand(places.ProtocolKey));
