@@ -107,7 +107,9 @@ public sealed partial class PanelTests : IDisposable
         var html = await user.GetStringAsync("/");
 
         Assert.Contains("id=\"pset\"", html, StringComparison.Ordinal);
-        Assert.Contains("data-psettings=", html, StringComparison.Ordinal);
+        // the button is rendered into the project header actions
+        Assert.Matches("class=\"pacts\">\\$\\{qbtn\\}\\$\\{psBtn\\}", html);
+        Assert.Contains("data-psettings=\"${k}\"", html, StringComparison.Ordinal);
         Assert.DoesNotContain("id=\"rmproj\"", html, StringComparison.Ordinal);
         // the per-project forms live inside the modal, after its opening tag
         var modal = html.IndexOf("id=\"pset\"", StringComparison.Ordinal);
