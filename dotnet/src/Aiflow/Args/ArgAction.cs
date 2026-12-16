@@ -84,6 +84,12 @@ public sealed class ArgAction
 
     internal bool Hidden => Help == ArgParser.Suppress;
 
+    /// <summary>The group of a sub-command in the help line of the sub-commands (<see cref="ChoiceActions"/>).</summary>
+    internal string? Group { get; init; }
+
+    /// <summary>The groups of the sub-commands of a <see cref="ArgKind.Parsers"/> argument, in the order of the help.</summary>
+    internal List<string> GroupOrder { get; init; } = [];
+
     /// <summary>The sub-commands of a <see cref="ArgKind.Parsers"/> argument, in the order they were added.</summary>
     internal List<KeyValuePair<string, ArgParser>> Parsers { get; } = [];
 

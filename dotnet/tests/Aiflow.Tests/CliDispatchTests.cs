@@ -67,7 +67,7 @@ public sealed class CliDispatchTests() : CliCase("en")
         // without --hub the parser answers
         var help = Run("up", "-h");
         Assert.Equal(0, help.Code);
-        Assert.StartsWith("usage: aiflow up [-h]", help.Out);
+        Assert.StartsWith("Usage: aiflow up [options]\n", help.Out);
         Assert.Single(HubRuns);
         // --hub somewhere else than after `up` is not the hub
         Assert.Equal(2, Run("status", "--hub").Code);
@@ -93,7 +93,9 @@ public sealed class CliDispatchTests() : CliCase("en")
         var (code, stdout, stderr) = Run("review", "-h");
         Assert.Equal(0, code);
         Assert.Equal(string.Empty, stderr);
-        // the help of the parser, not of ReviewRound.Main: a subcommand has no description, only its options
-        Assert.Equal("usage: aiflow review [-h] --pr PR\n\noptions:\n  -h, --help  show this help message and exit\n  --pr PR\n", stdout);
+        // the help of the parser, not of ReviewRound.Main
+        Assert.Equal(
+            "Usage: aiflow review --pr PR [options]\n\none review round of a PR\n\nOptions:\n  -h, --help  show this help message and exit\n  --pr PR     pull request number\n",
+            stdout);
     }
 }
