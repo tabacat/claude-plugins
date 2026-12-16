@@ -559,11 +559,10 @@ public static partial class EnqueueCommand
             }
         }
 
-        var app = (c.Seams.Links ?? new PanelLinksProvider()).ProtocolRegistered();
         foreach (var i in ids)
         {
             var state = started.Contains(i) ? L("сессия запущена", "session started") : L("сессия запустится позже", "the session starts later");
-            c.Print($"  {i}: {PanelLinks.TaskOpenUrl(key, i, baseUrl, app)} ({state})");
+            c.Print($"  {i}: {PanelLinks.TaskOpenUrl(key, i, baseUrl, app: false)} ({state})");
         }
     }
 
