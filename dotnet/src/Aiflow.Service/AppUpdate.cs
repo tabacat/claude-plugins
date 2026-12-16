@@ -3,6 +3,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Aiflow.Core;
 using Velopack;
+using Velopack.Locators;
 using Velopack.Sources;
 
 namespace Aiflow.Service;
@@ -45,14 +46,29 @@ public static class AppUpdate
             return Lang.L("на Linux обновление — повторный запуск install.sh: ", "on Linux, update by running install.sh again: ") + LinuxCommand;
         }
 
-        return Manager().IsInstalled ? null
+        return IsInstalled() ? null
             : Lang.L("приложение запущено не из установки (Setup.exe)", "the app does not run from its install (Setup.exe)");
     }
 
-    /// <summary>The version for the panel: <c>{build, release_url, can_update, reason}</c>.</summary>
+    /// <summary>This process runs from a Velopack install (Setup.exe).</summary>
+    public static bool IsInstalled() => Manager().IsInstalled;
+
+    /// <summary>
+    /// The version for the panel: <c>{build, release_url, can_update, reason}</c>. Never throws: when the install cannot
+    /// be read, the error is the reason and the panel still shows the version.
+    /// </summary>
     public static JsonObject Info()
     {
-        var reason = Unavailable();
+        string? reason;
+        try
+        {
+            reason = Unavailable();
+        }
+        catch (Exception e) when (e is not OutOfMemoryException)
+        {
+            reason = Lang.L($"не удалось прочитать установку: {e.Message}", $"could not read the install: {e.Message}");
+        }
+
         return new JsonObject
         {
             ["build"] = BuildInfo.Current,
@@ -157,7 +173,10 @@ public static class AppUpdate
             $"Installing aiflow {version}: the app restarts by itself.");
     }
 
-    private static UpdateManager Manager() => new(new GithubSource(RepoUrl, null, prerelease: false));
+    // The locator is explicit: VelopackApp.Build().Run() runs only for the installer hooks (Program.Main), and without
+    // it or a locator the constructor throws "No VelopackLocator has been set".
+    private static UpdateManager Manager() =>
+        new(new GithubSource(RepoUrl, null, prerelease: false), null, VelopackLocator.CreateDefaultForPlatform());
 
     private static JsonNode? Releases()
     {
