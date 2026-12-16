@@ -20,18 +20,19 @@ warn() {
   if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then echo "- warning: release notes: $*" >> "$GITHUB_STEP_SUMMARY"; fi
 }
 
-# The merged PR of a commit as {number,title,body}, empty when there is none. A failed call returns 1.
+# The merged PR of a commit as text: the number on line 1, the title on line 2, the body after them; empty when
+# there is none. A failed call returns 1.
 pr_of_commit() {
   local sha=$1 out
   if out=$(gh api "repos/${GH_REPO:?}/commits/$sha/pulls" \
-    --jq '[.[] | select(.merged_at != null)] | first // empty | {number, title, body}' 2>&1); then
+    --jq '[.[] | select(.merged_at != null)] | first // empty | "\(.number)\n\(.title)\n\(.body // "")"' 2>&1); then
     printf '%s' "$out"
     return 0
   fi
   # The API call failed (a missing permission, a network error): say so, then try the search, which gives the same fields.
   warn "gh api lookup for ${sha:0:7} failed: $out"
   if out2=$(gh pr list --repo "$GH_REPO" --state merged --search "$sha" --json number,title,body \
-    --jq 'first // empty' 2>&1); then
+    --jq 'first // empty | "\(.number)\n\(.title)\n\(.body // "")"' 2>&1); then
     printf '%s' "$out2"
     return 0
   fi
@@ -83,7 +84,7 @@ for sha in "${commits[@]}"; do
   subject=$(git log -1 --format=%s "$sha")
   pr=""
   if pr=$(pr_of_commit "$sha") && [ -n "$pr" ]; then
-    number=$(printf '%s' "$pr" | jq -r '.number // empty')
+    number=$(printf '%s\n' "$pr" | sed -n '1p')
   else
     pr=""
     number=""
@@ -91,11 +92,11 @@ for sha in "${commits[@]}"; do
   if [ -n "$number" ]; then
     case "$seen" in *" $number "*) continue ;; esac
     seen="$seen$number "
-    bullets=$(printf '%s' "$pr" | jq -r '.body // ""' | section_bullets)
+    bullets=$(printf '%s\n' "$pr" | tail -n +3 | section_bullets)
     if [ -n "$bullets" ]; then
       printf '%s\n' "$bullets" | sed "s/\$/ (#$number)/"
     else
-      echo "- $(printf '%s' "$pr" | jq -r '.title') (#$number)"
+      echo "- $(printf '%s\n' "$pr" | sed -n '2p') (#$number)"
     fi
   else
     echo "- $subject"
