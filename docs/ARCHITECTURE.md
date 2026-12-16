@@ -8,7 +8,7 @@
 - `plugins/aiflow/.claude-plugin/plugin.json` — манифест плагина. Версии в нём нет: версия — SHA коммита, каждый смерженный коммит ставится как новая версия.
 - `dotnet/` — приложение `aiflow`: решение .NET `Aiflow.slnx` (CLI, очередь, ревью, служба, панель, MCP-сервер,
   нода, hub), его установщики (Velopack `Setup.exe` для Windows, `dotnet/install.sh` для Linux) и выпуски
-  `app-v<версия>`. Карта проектов — `dotnet/README.md` и `dotnet/ARCHITECTURE.md`.
+  `<версия>` (до 2.0 — `app-v<версия>`). Карта проектов — `dotnet/README.md` и `dotnet/ARCHITECTURE.md`.
 - `dotnet/src/Aiflow.Core/AppFiles/` — встроенные тексты: `prompts/` (промпты планировщика), `templates/` (файлы
   `aiflow init` и промпты ревьюера); `dotnet/src/Aiflow.Web/Panel/web/` — значки, шрифты, манифесты PWA панели.
 - `dotnet/protocol/` — контракт протокола нода ↔ сервер v1: JSON Schema, примеры, вектор подписи (проверяют тесты hub в `dotnet/tests`).
@@ -23,7 +23,7 @@
   часы; тест падает, если запустил бы настоящий `claude`, `gh` или `opencode`.
 - Проверки: `dotnet format --verify-no-changes`, `dotnet build -warnaserror`. CI (`.github/workflows/dotnet.yml`)
   гоняет их и тесты на Windows и Linux, собирает и устанавливает пакеты приложения, сквозной тест `dotnet/e2e`;
-  push в `master` публикует выпуск `app-v<версия>`.
+  push в `master` публикует выпуск `<версия>` (тег и название — сама версия, как и тег образа hub).
 - Интерфейс двуязычный (ru/en, `AIFLOW_LANG`): новые строки — через `L(ru, en)`. Исключение — справка CLI (`aiflow -h`, `aiflow <команда> -h`): только английский, без `L(ru, en)`.
 - Публичный репозиторий: никаких личных путей, логинов и почт в файлах и коммитах.
 

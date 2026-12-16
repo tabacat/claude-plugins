@@ -28,7 +28,8 @@ holds what the test projects share: `FakeClaude`, `FakeGh`, `RecordingRunner`, `
 | `src/Aiflow` | the executable `aiflow`: `Cli.Run` with `CliSeams`, the argparse-style parser `Args/` (every command, its help in English only, grouped by purpose, and its usage errors); `aiflow` with no arguments is `aiflow up --open`; `--version`, `up --hub`, `review-plan --pr N`, `review --pr N`, `setup-worktree`, `after-merge`, `drop-worktree` (`WorktreeCommands`); `Commands/`: `report`, `status`, `stats`, `tick`, `after`, `approve`, `reply`, `model`, `amend`, `enqueue`, `init`, `doctor`, `gh-env`, `intake-rules` (and `status --intake-rules`), `chat`, `run`, `service`, `up`, `down`, `stop`, `ui`, `projects`, `forget` (`ServiceCommands`), `serve` (`ServeCommand`); `mcp` (`McpServer`); `Hooks/`: the hooks of Claude Code `aiflow hook search-guard` (the search guard and the write fence), `aiflow hook prompt`, `aiflow hook inbox`; a parsed command without a handler is an internal error (exit 1) |
 
 `aiflow --version` prints the app version `MAJOR.MINOR.PATCH`: `AppVersionPrefix` of `Directory.Build.props` and, as
-PATCH, the commit count (`git rev-list --count HEAD`), which CI passes with `-p:Version=`. A local build is
+PATCH, the number of commits since the commit that changed the prefix (`.github/scripts/app-version.sh`: that commit
+is `MAJOR.MINOR.0`), which CI passes with `-p:Version=`. A local build is
 `0.0.0-dev`: it never asks for an update and `aiflow doctor --hook --min-version` never warns about it. The service
 writes the numeric version to `service.json`, `/api/state.version` and the node's `plugin_version`.
 
@@ -50,7 +51,7 @@ and the update feed. Linux: `aiflow-<rid>.tar.gz` with the binary alone at its r
 uninstall and check that it is gone and `~/.aiflow` stays.
 
 On a push to `master` the job `release` publishes all of it with [`install.sh`](install.sh) and `SHA256SUMS`
-(`sha256sum` format) as the GitHub release `app-v<version>`, marked latest (`install.sh` and the Linux archives are
+(`sha256sum` format) as the GitHub release `<version>` (tag and title; `app-v<version>` before 2.0), marked latest (`install.sh` and the Linux archives are
 taken from `releases/latest/download/`), and deletes the `build-*` releases of the earlier delivery.
 
 The Windows installer runs the install hook of the app (`VelopackApp` in `Program.cs`, `Desktop/InstallHooks`): the
@@ -212,7 +213,7 @@ docker build -f dotnet/Dockerfile .
 
 CI: [`.github/workflows/dotnet.yml`](../.github/workflows/dotnet.yml) runs format, build and tests on Ubuntu and
 Windows, the app packages and their install tests, `docker build` and the end-to-end test on every PR and push to
-`master` (GitHub-hosted runners); a push to `master` also publishes the release `app-v<version>`.
+`master` (GitHub-hosted runners); a push to `master` also publishes the release `<version>`.
 [`.github/workflows/hub-image.yml`](../.github/workflows/hub-image.yml) publishes `ghcr.io/tabacat/aiflow` on a push to
 `master` (tags `edge` and `sha-<short>`) and on `v*` tags (`<version>`, `<major>.<minor>`, `latest`).
 
