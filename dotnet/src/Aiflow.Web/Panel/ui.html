@@ -193,15 +193,15 @@ header.top { position: sticky; top: 0; z-index: 30; background: var(--surface); 
 .wait-item .wclip { max-height: 6.8em; overflow: hidden; line-height: 1.45; }
 .wait-item.more:not(.open) .wclip { -webkit-mask-image: linear-gradient(#000 65%, transparent); mask-image: linear-gradient(#000 65%, transparent); }
 .wait-item.open .wclip { max-height: none; }
-.wait-item .wmore { display: none; border: 0; background: transparent; padding: 2px 0 0; min-height: 0; font-size: 12px; color: var(--muted); text-decoration: underline; }
+.wait-item .wmore { display: none; padding: 1px 6px; min-height: 0; font-size: 12px; margin-top: 2px; }
 .wait-item.more .wmore, .wait-item.open .wmore { display: inline-block; }
 .wait-item .md > :first-child { margin-top: 0; }
 .wait-item .md > :last-child { margin-bottom: 0; }
 .wait-item .md p { margin: 0 0 6px; }
 .wait-item .md ul, .wait-item .md ol { margin: 0 0 6px; padding-left: 20px; }
 .wait-item .md .mdh { font-weight: 600; margin: 4px 0 4px; }
-.wait-item .md code { background: rgba(127, 127, 127, .18); border-radius: 4px; padding: 0 4px; font-size: 12px; }
-.wait-item .md pre { background: rgba(127, 127, 127, .14); border-radius: 6px; padding: 6px 8px; margin: 0 0 6px; overflow-x: auto; max-width: 100%; }
+.wait-item .md code { background: var(--surface-2); border-radius: 4px; padding: 0 4px; font-size: 12px; }
+.wait-item .md pre { background: var(--surface-2); border-radius: 6px; padding: 6px 8px; margin: 0 0 6px; overflow-x: auto; max-width: 100%; }
 .wait-item .md pre code { background: transparent; padding: 0; white-space: pre; }
 .wait-item .md a { color: inherit; text-decoration: underline; }
 /* статистика по дням */
@@ -1655,13 +1655,13 @@ function renderWaiting() {
     for (const s of (t.serve || []).filter(s => s.alive)) acts.push(serveChip(s));
     if (open) acts.push(open);
     acts.push(`<button type="button" class="s danger" data-cancel="${id}" data-project="${k}"${d}>${T("Снять", "Cancel")}</button>`);
-    const asked = qs.length ? `<ol class="questions">${qs.map(q => `<li>${md(q, true)}</li>`).join("")}</ol>` : "";
+    const asked = qs.length ? `<ol class="questions">${qs.map(q => `<li><div class="md">${md(q)}</div></li>`).join("")}</ol>` : "";
     const wkey = p.key + "|" + t.id;
     keys.add(wkey);
     const isOpen = waitOpen.has(wkey);
     items.push(`<div class="wait-item${t.state === "needs_human" ? " fail" : ""}${isOpen ? " open" : ""}" data-wkey="${esc(wkey)}"><span class="wdot"></span>
       <button type="button" class="wid" data-goto="${esc(wkey)}" title="${T("Показать задачу на доске", "Show the task on the board")}"><b>${id}</b> <span>· ${esc(pname(p))}</span></button>
-      <div class="wtext"><div class="wclip"><div class="md">${md(t.needs)}</div><div class="impact">· ${esc(t.title)}</div>${asked}${t.action ? `<div class="todo"><b>${T("Что сделать:", "What to do:")}</b><div class="md">${md(t.action)}</div></div>` : ""}</div><button type="button" class="wmore" data-wmore="${esc(wkey)}" aria-expanded="${isOpen}">${isOpen ? T("Свернуть", "Collapse") : T("Показать полностью", "Show in full")}</button>${d ? `<div class="busy-note">${T("Принято, ждёт прохода очереди…", "Accepted, waiting for the queue pass…")}</div>` : ""}</div>
+      <div class="wtext"><div class="wclip"><div class="md">${md(t.needs)}</div><div class="impact">· ${esc(t.title)}</div>${asked}${t.action ? `<div class="todo"><b>${T("Что сделать:", "What to do:")}</b><div class="md">${md(t.action)}</div></div>` : ""}</div><button type="button" class="wmore quiet s" data-wmore="${esc(wkey)}" aria-expanded="${isOpen}">${isOpen ? T("Свернуть", "Collapse") : T("Показать полностью", "Show in full")}</button>${d ? `<div class="busy-note">${T("Принято, ждёт прохода очереди…", "Accepted, waiting for the queue pass…")}</div>` : ""}</div>
       <div class="acts">${acts.join("")}</div></div>`);
   }
   for (const k of [...waitOpen]) if (!keys.has(k)) waitOpen.delete(k);

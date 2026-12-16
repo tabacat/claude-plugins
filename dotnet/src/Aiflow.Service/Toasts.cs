@@ -230,7 +230,7 @@ public static class ToastTexts
     /// <summary>The longest text of a desktop notification.</summary>
     public const int ShortMax = 120;
 
-    private static readonly Regex QuestionHead = new(@"^\s*(#{1,6}\s*|[-*]\s+)?(\*\*|__)?\s*(вопрос|question)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+    private static readonly Regex QuestionHead = new(@"^\s*(#{1,6}\s*|[-*+]\s+|\d+[.)]\s+)?(\*\*|__)?[^.\n]{0,40}?(вопрос|question)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
     private static readonly Regex Fence = new(@"^\s*(```|~~~)", RegexOptions.CultureInvariant);
     private static readonly Regex Marker = new(@"^\s*(#{1,6}\s+|[-*+]\s+|\d+[.)]\s+|>\s?)", RegexOptions.CultureInvariant);
     private static readonly Regex MdLink = new(@"\[([^\]]*)\]\([^)]*\)", RegexOptions.CultureInvariant);

@@ -131,6 +131,9 @@ public sealed class ToastTextTests : ServiceCase
     {
         Assert.Equal("План готов", ToastTexts.Short("План готов\n\n## Вопросы\n1. Что делать?"));
         Assert.Equal("Plan ready", ToastTexts.Short("Plan ready\nWhich option do you want?\nmore"));
+        Assert.Equal("Plan ready", ToastTexts.Short("Plan ready\n\n## Open questions\n1. a"));
+        Assert.Equal("Plan ready", ToastTexts.Short("Plan ready\n\nThe planner has questions for you: 2\n1. a"));
+        Assert.Equal("Plan ready", ToastTexts.Short("Plan ready\n\n1. **Вопрос** про ветку"));
     }
 
     [Fact]
