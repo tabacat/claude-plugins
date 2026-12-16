@@ -515,11 +515,13 @@ button.bh.go:hover .bn { text-decoration: underline; text-underline-offset: 3px;
 /* переписка сессии задачи — только чтение */
 #viewer { position: fixed; inset: 0; z-index: 60; background: var(--scrim); display: flex; justify-content: center; padding: 3vh 2vw; }
 #viewer[hidden] { display: none; }
+/* пока открыта переписка, страница под ней не прокручивается: колесо над затемнением и конец списка сообщений не уходят в доску */
+html:has(#viewer:not([hidden])) { overflow: hidden; scrollbar-gutter: stable; }
 #viewer .box { background: var(--surface); border-radius: 12px; box-shadow: var(--sh-dialog); width: min(980px, 100%); display: flex; flex-direction: column; overflow: hidden; }
 #viewer .vhead { display: flex; gap: 10px; align-items: center; padding: 16px 20px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
 #viewer .vhead .ttl { font-size: 17px; font-weight: 700; margin: 0 auto 0 0; }
 #viewer select { font-size: 13px; padding: 6px 8px; max-width: 420px; }
-#viewer .msgs { overflow-y: auto; padding: 14px 20px 24px; display: flex; flex-direction: column; gap: 10px; background: var(--bg); flex: 1; }
+#viewer .msgs { overflow-y: auto; overscroll-behavior: contain; padding: 14px 20px 24px; display: flex; flex-direction: column; gap: 10px; background: var(--bg); flex: 1; }
 #viewer .msg { white-space: pre-wrap; overflow-wrap: anywhere; border-radius: 8px; padding: 8px 12px; font-size: 13.5px; }
 #viewer .msg.user { background: var(--wait-soft); box-shadow: inset 0 0 0 1px var(--rule); }
 #viewer .msg.assistant { background: var(--surface); box-shadow: inset 0 0 0 1px var(--rule); }
@@ -1819,6 +1821,7 @@ function buildDeps() {
 }
 // подсветка: выбранная задача и всё, что с ней связано зависимостями в обе стороны
 let hl = null;
+let gotoHlTimer = 0;
 function related(start) {
   const seen = new Set([start]);
   for (const dir of [depGraph.up, depGraph.down]) {
@@ -2577,6 +2580,9 @@ function gotoTask(ref) {
   if (isEnded(t)) showEnded.add(key);
   hl = ref;
   if (last) render(last);
+  // подсветка после перехода гаснет сама; если пользователь уже выделил другое — не трогаем
+  clearTimeout(gotoHlTimer);
+  gotoHlTimer = setTimeout(() => { if (hl === ref) { hl = null; if (last) render(last); } }, 2500);
   const row = document.querySelector(`[data-row="${CSS.escape(ref)}"]`);
   if (row) { row.scrollIntoView({ block: "center", behavior: "smooth" }); row.querySelector(".tid")?.focus?.({ preventScroll: true }); }
 }
