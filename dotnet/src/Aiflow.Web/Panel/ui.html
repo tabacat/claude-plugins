@@ -763,6 +763,12 @@ html:has(#viewer:not([hidden])) { overflow: hidden; scrollbar-gutter: stable; }
       <span id="vertext"></span>
       <button type="button" id="verbtn" hidden>Проверить обновление</button>
     </div>
+    <div id="verupdrow" hidden>
+      <div class="row">
+        <button type="button" class="primary" id="verupd"></button>
+        <a id="verlink" target="_blank" rel="noopener"></a>
+      </div>
+    </div>
     <div class="hint" id="verhint" style="white-space:pre-line"></div>
     <div id="plugrows"></div>
   </div>
@@ -889,7 +895,7 @@ function applyLang(value) {
     el.setAttribute(attr, T(el.getAttribute("data-ru-" + attr), el.getAttribute("data-en-" + attr)));
   }
   $("langsel").value = LANG;
-  setVerMode(verMode, verLatest);  // кнопка обновления не в data-en: её подпись зависит от режима
+  paintVer();  // кнопка установки не в data-en: её подпись содержит номер новой версии
   // страница «служба не запущена» из кэша приложения берёт язык отсюда
   try { localStorage.setItem("aiflow.lang", LANG); } catch (e) {}
 }
@@ -2668,9 +2674,10 @@ document.addEventListener("click", (e) => {
   if (b) act(b.dataset.act, b.dataset.project, b.dataset.id, undefined, undefined, b.dataset.sid);
 });
 
-// Версия плагина и обновление: только локальная панель (can_update). Состояние кнопки: check → update.
+// Версия плагина и обновление: только локальная панель (can_update).
+// Кнопка проверки доступна всегда; под ней кнопка установки и ссылка на релиз, только когда проверка нашла новую версию.
 var autoChecked = false, verCan = false, verHint = null;
-var verMode = "check", verLatest = "", verBusy = false;  // var: applyLang вызывает setVerMode раньше этой строки
+var verLatest = "", verLatestUrl = "", verBusy = false;  // var: applyLang вызывает paintVer раньше этой строки
 // Пока версии нет: лоадер и неактивная кнопка, а не пустая строка под заголовком
 function versionLoading() {
   const t = $("vertext"), b = $("verbtn");
@@ -2704,7 +2711,7 @@ function showVersion(v) {
   maybeAutoCheck();
 }
 // Обновление плагина харнесса: своя кнопка и своя строка результата для каждого, отдельно от обновления приложения
-var plugList = [], plugState = {};  // var: applyLang вызывает setVerMode → paintPlugins раньше этой строки
+var plugList = [], plugState = {};  // var: applyLang вызывает paintVer → paintPlugins раньше этой строки
 function paintPlugins() {
   const box = $("plugrows");
   if (!box || !plugList) return;  // до инициализации переменных: рисовать нечего
@@ -2737,7 +2744,7 @@ $("plugrows").addEventListener("click", e => {
 function maybeAutoCheck() {
   if (SERVER || autoChecked || !verCan || verBusy || tab !== "settings") return;
   autoChecked = true;
-  runVerAction(true);
+  runVerCheck(true);
 }
 // Подсказка под версией хранится как состояние и рисуется заново при смене языка
 function paintVerHint() {
@@ -2746,39 +2753,56 @@ function paintVerHint() {
   h.className = s && s.k === "err" ? "hint err" : "hint";
   h.textContent = !s ? "" : s.k === "off" ? T("Проверка обновления недоступна: ", "Update check unavailable: ") + s.s
     : s.k === "latest" ? T("Установлена последняя версия", "You have the latest version")
-    : s.k === "new" ? T("Доступна новая версия: ", "A new version is available: ") + s.s
     : s.k === "done" ? s.s || T("Обновление запущено: приложение перезапустится", "The update has started: the app will restart")
     : s.s;
 }
-function setVerMode(mode, latest) {
-  verMode = mode; verLatest = latest || "";
-  $("verbtn").textContent = mode === "update" ? T("Обновить до ", "Update to ") + verLatest : T("Проверить обновление", "Check for updates");
+// Подписи кнопок и ссылки: при смене языка и после проверки
+function paintVer() {
+  $("verbtn").textContent = T("Проверить обновление", "Check for updates");
+  $("verupdrow").hidden = !verLatest;
+  $("verupd").textContent = T("Обновить до ", "Update to ") + verLatest;
+  const a = $("verlink");
+  a.hidden = !verLatestUrl;
+  if (verLatestUrl) a.href = verLatestUrl;
+  a.textContent = T("Что нового в ", "What's new in ") + verLatest;
   paintVerHint();
   paintPlugins();
 }
-async function runVerAction(auto) {
-  const b = $("verbtn"), h = $("verhint");
-  b.disabled = verBusy = true; h.className = "hint";
+function setVerBusy(on) {
+  verBusy = on;
+  $("verbtn").disabled = $("verupd").disabled = on;
+}
+async function runVerCheck(auto) {
+  const h = $("verhint");
+  setVerBusy(true); h.className = "hint";
   try {
-    if (verMode === "update") {
-      h.textContent = T("Обновляю…", "Updating…");
-      const d = await postAction({ action: "update_app" });
-      verHint = { k: "done", s: d.output || "" };
-      verBusy = false; setVerMode("check");
-    } else {
-      if (auto) { h.className = "hint busy"; h.innerHTML = ciIcon("run") + `<span class="ld">${T("Проверяю обновления…", "Checking for updates…")}</span>`; }
-      else h.textContent = T("Проверяю…", "Checking…");
-      const d = await postAction({ action: "check_update" });
-      verHint = d.update ? { k: "new", s: d.latest } : { k: "latest" };
-      verBusy = false; setVerMode(d.update ? "update" : "check", d.latest);
-    }
+    if (auto) { h.className = "hint busy"; h.innerHTML = ciIcon("run") + `<span class="ld">${T("Проверяю обновления…", "Checking for updates…")}</span>`; }
+    else h.textContent = T("Проверяю…", "Checking…");
+    const d = await postAction({ action: "check_update" });
+    verHint = d.update ? null : { k: "latest" };  // новая версия видна в кнопке установки и ссылке
+    verLatest = d.update ? d.latest || "" : "";
+    verLatestUrl = d.update ? d.latest_url || "" : "";
   } catch (e) {
     verHint = e.silent ? null : { k: "err", s: e.message };
   }
-  finally { b.disabled = verBusy = false; paintVerHint(); }
+  finally { setVerBusy(false); paintVer(); }
 }
-$("verbtn").addEventListener("click", () => runVerAction(false));
-setVerMode("check");
+async function runVerUpdate() {
+  const h = $("verhint");
+  setVerBusy(true); h.className = "hint";
+  h.textContent = T("Обновляю…", "Updating…");
+  try {
+    const d = await postAction({ action: "update_app" });
+    verHint = { k: "done", s: d.output || "" };
+    verLatest = verLatestUrl = "";
+  } catch (e) {
+    verHint = e.silent ? null : { k: "err", s: e.message };
+  }
+  finally { setVerBusy(false); paintVer(); }
+}
+$("verbtn").addEventListener("click", () => runVerCheck(false));
+$("verupd").addEventListener("click", () => runVerUpdate());
+paintVer();
 
 let settingsFor = null, versionSeq = 0, settingsTried = null, settingsLoading = false;
 // Настройки проекта: при показе вкладки и когда пришёл список проектов, а не только по toggle (он срабатывает до /api/state)
