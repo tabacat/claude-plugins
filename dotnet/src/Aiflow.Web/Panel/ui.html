@@ -1697,6 +1697,7 @@ function buildDeps() {
 }
 // подсветка: выбранная задача и всё, что с ней связано зависимостями в обе стороны
 let hl = null;
+let gotoHlTimer = 0;
 function related(start) {
   const seen = new Set([start]);
   for (const dir of [depGraph.up, depGraph.down]) {
@@ -2427,6 +2428,9 @@ function gotoTask(ref) {
   if (isEnded(t)) showEnded.add(key);
   hl = ref;
   if (last) render(last);
+  // подсветка после перехода гаснет сама; если пользователь уже выделил другое — не трогаем
+  clearTimeout(gotoHlTimer);
+  gotoHlTimer = setTimeout(() => { if (hl === ref) { hl = null; if (last) render(last); } }, 2500);
   const row = document.querySelector(`[data-row="${CSS.escape(ref)}"]`);
   if (row) { row.scrollIntoView({ block: "center", behavior: "smooth" }); row.querySelector(".tid")?.focus?.({ preventScroll: true }); }
 }
