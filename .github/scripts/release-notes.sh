@@ -28,13 +28,14 @@ pr_of_commit() {
     printf '%s' "$out"
     return 0
   fi
-  # `gh api` can be unavailable (a local run under restricted permissions): the search gives the same fields.
+  # The API call failed (a missing permission, a network error): say so, then try the search, which gives the same fields.
+  warn "gh api lookup for ${sha:0:7} failed: $out"
   if out2=$(gh pr list --repo "$GH_REPO" --state merged --search "$sha" --json number,title,body \
     --jq 'first // empty' 2>&1); then
     printf '%s' "$out2"
     return 0
   fi
-  warn "PR lookup for ${sha:0:7} failed: $out"
+  warn "gh pr list lookup for ${sha:0:7} failed: $out2"
   return 1
 }
 

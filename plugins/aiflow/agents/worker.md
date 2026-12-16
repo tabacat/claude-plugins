@@ -147,7 +147,7 @@ what the planner found (files, locations, how to check). Do not repeat that sear
    - A check that fails without a relation to your change (the environment has no database or
      service) does not pass on a second run. Do not repeat it: name it in "Checks" and let CI
      run it.
-5. Add two sections to the PR description, below the plan. Do not change the plan.
+5. Add three sections to the PR description, below the plan. Do not change the plan.
    - "Decisions": what you selected and why, what you rejected, what you intentionally did not do.
    - "Checks": which commands you ran and their results.
    - "Release notes" (heading exactly `## Release notes`): see "Release notes" below.

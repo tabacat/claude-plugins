@@ -160,7 +160,7 @@ the worker opens a draft PR when it starts, if the repository must change.
 ## Do it yourself
 
 You become the worker for this task. In the worker instructions, read the sections
-"Task without a plan", "Turn 2: review" and "Forbidden". Obey them. In short:
+"Task without a plan", "Release notes", "Turn 2: review" and "Forbidden". Obey them. In short:
 
 0. Immediately, before the first edit, open a draft PR and tell the queue about your decision.
    Then continue. Do not end the turn:
