@@ -108,21 +108,27 @@ public sealed partial class ArgParser
     }
 
     /// <summary><c>add_subparsers(dest=…, required=…)</c>: the argument of the sub-commands.</summary>
-    public ArgAction AddSubparsers(string dest, bool required) =>
-        AddAction(new ArgAction([], dest, ArgKind.Parsers, Nargs.Parser) { Required = required, Choices = [] });
+    public ArgAction AddSubparsers(string dest, bool required, IEnumerable<string>? groups = null) =>
+        AddAction(new ArgAction([], dest, ArgKind.Parsers, Nargs.Parser) { Required = required, Choices = [], GroupOrder = [.. groups ?? []] });
 
     /// <summary>
     /// <c>add_parser</c>: a sub-command of <paramref name="subparsers"/>, with the program name <c>"prog name"</c>.
-    /// <paramref name="help"/> null: not listed in the help; <see cref="Suppress"/>: hidden.
+    /// <paramref name="help"/> null: not listed in the help; <see cref="Suppress"/>: hidden. A listed sub-command of
+    /// subparsers that were given groups names its <paramref name="group"/>.
     /// </summary>
-    public ArgParser AddParser(ArgAction subparsers, string name, string? help = null)
+    public ArgParser AddParser(ArgAction subparsers, string name, string? help = null, string? group = null)
     {
-        var parser = new ArgParser($"{Prog} {name}");
+        var parser = new ArgParser($"{Prog} {name}", help is null or Suppress ? null : help);
         subparsers.Parsers.Add(new(name, parser));
         subparsers.Choices = [.. subparsers.Parsers.Select(p => p.Key)];
         if (help is not null)
         {
-            subparsers.ChoiceActions.Add(new ArgAction([], name, ArgKind.Store, Nargs.Zero) { Help = help, Metavar = name });
+            if (help != Suppress && subparsers.GroupOrder.Count > 0 && (group is null || !subparsers.GroupOrder.Contains(group)))
+            {
+                throw new InvalidOperationException($"The command {name} is in the group {group ?? "(none)"}, which is not declared");
+            }
+
+            subparsers.ChoiceActions.Add(new ArgAction([], name, ArgKind.Store, Nargs.Zero) { Help = help, Metavar = name, Group = group });
         }
 
         return parser;
@@ -655,6 +661,11 @@ public sealed partial class ArgParser
         var list = strings.Select(s => (string)Convert(action, s)).ToList();
         if (action.Nargs == Nargs.Parser)
         {
+            if (action.Choices is { } known && !known.Contains(list[0]))
+            {
+                throw new ArgumentError(null, $"unknown command {Repr(list[0])}\nrun '{Prog} -h' for the list of commands");
+            }
+
             Check(action, list[0]);
         }
         else

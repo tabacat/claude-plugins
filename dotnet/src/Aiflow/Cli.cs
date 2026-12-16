@@ -91,6 +91,12 @@ public static class Cli
             return 0;
         }
 
+        if (args.Count == 0)
+        {
+            // no command: open the panel, as `aiflow up --open` (it starts the service and works outside a repository)
+            args = ["up", "--open"];
+        }
+
         if (args.Count > 0 && args[0] == "up" && args.Contains("--hub"))
         {
             // The hub (the server image runs `up --foreground --hub`): the rest are ASP.NET Core host arguments, which
