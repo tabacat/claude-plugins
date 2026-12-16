@@ -241,7 +241,7 @@ public static partial class ViewState
     /// step "Done"; the panel draws the steps it did not go through pale. A question or a discussion without a PR goes
     /// "plan → done": the steps between them are pale in advance.
     /// </summary>
-    public static (int? Stage, List<int> Skipped) BoardPosition(JsonObject t, bool hasPr, bool scriptsPending = false)
+    public static (int? Stage, List<int> Skipped) BoardPosition(JsonObject t, bool hasPr, bool scriptsPending = false, bool merging = false)
     {
         var st = State(t);
         var station = TaskStates.Station;
@@ -266,7 +266,7 @@ public static partial class ViewState
         {
             stage = station["in_progress"];
         }
-        else if (st == "in_review" && Py.Truthy(t["awaiting_merge"]))
+        else if (st == "in_review" && (merging || Py.Truthy(t["awaiting_merge"])))
         {
             stage = station["merged"];
         }
@@ -713,6 +713,21 @@ public static partial class ViewState
 
     private static string PlanOrCode(JsonNode? kind) =>
         Py.AsString(kind) == "plan" ? Lang.L("план", "plan") : Lang.L("код", "code");
+
+    /// <summary>
+    /// The review process of the task is merging the PR right now (live <c>phase.json</c> with the phase <c>merge</c>):
+    /// <c>awaiting_merge</c> is not set yet, the merge goes straight to <c>merged</c>.
+    /// </summary>
+    public static bool IsMerging(Store store, JsonObject t)
+    {
+        if (State(t) != "in_review")
+        {
+            return false;
+        }
+
+        var ph = Phase(store, Py.Str(t["id"]));
+        return ph.Count > 0 && Py.AsString(ph["phase"]) == "merge" && ProcessInfo.OwnerAlive(ph) != 0;
+    }
 
     // phase.json of the task: {} when there is none
     private static JsonObject Phase(Store store, string tid) =>

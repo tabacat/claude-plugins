@@ -115,7 +115,7 @@ public static partial class ViewState
         var doingSelf = st == "planning" && Py.AsString(t["route"]) == "self";
         var goal = Py.AsString(t["kind"]) == "goal" ? GoalView(t, tasks, cfg) : null;
         var pending = ScriptsPending(t, cfg);
-        var (stage, skipped) = BoardPosition(t, Py.Truthy(pr), pending);
+        var (stage, skipped) = BoardPosition(t, Py.Truthy(pr), pending, IsMerging(store, t));
         var maxRounds = cfgRounds + Count(t["extra_rounds"]);
         var wanted = ProtectedPaths.WantedPaths(t, review, cfg);
         var reason = Text(t["human_reason"]) ?? string.Empty;
