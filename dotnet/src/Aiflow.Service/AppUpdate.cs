@@ -11,7 +11,8 @@ namespace Aiflow.Service;
 /// <summary>
 /// The updates of the app from the GitHub releases <c>app-v&lt;version&gt;</c>. A check reads the release list; an
 /// update on Windows downloads the Velopack package and restarts the app with it (Velopack starts the new
-/// <c>aiflow up</c> at the very end of the apply; the update hook cannot start the service, Update.exe kills it after the hook); on Linux it gives the <c>install.sh</c> command. Never silent: only the user starts it.
+/// <c>aiflow up</c> at the very end of the apply; the update hook cannot start the service, Update.exe kills it after
+/// the hook); on Linux it gives the <c>install.sh</c> command. Never silent: only the user starts it.
 /// </summary>
 public static class AppUpdate
 {

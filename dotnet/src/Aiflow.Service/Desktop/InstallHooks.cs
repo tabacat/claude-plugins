@@ -6,8 +6,8 @@ namespace Aiflow.Service.Desktop;
 /// What the Windows installer (Velopack, <c>Setup.exe</c>) does besides copying the files to
 /// <c>%LocalAppData%\aiflow\current</c>: the install hook puts that folder on the PATH of the user, writes the start
 /// at sign-in, <c>aiflow://</c> and the Start menu shortcut <c>Programs\aiflow\aiflow.lnk</c> (the panel, through
-/// <c>conhost --headless</c>), removes the traces of the old delivery and (first install) starts the service. The uninstall hook stops
-/// the service and takes those entries back; the aiflow home (<c>~/.aiflow</c>) stays.
+/// <c>conhost --headless</c>), removes the traces of the old delivery and (first install) starts the service. The
+/// uninstall hook stops the service and takes those entries back; the aiflow home (<c>~/.aiflow</c>) stays.
 /// </summary>
 public static class InstallHooks
 {
