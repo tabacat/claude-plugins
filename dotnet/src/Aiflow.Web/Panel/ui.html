@@ -538,7 +538,19 @@ html:has(#viewer:not([hidden])) { overflow: hidden; scrollbar-gutter: stable; }
 .setting { margin-top: 14px; }
 .setting label { display: block; font-weight: 600; margin-bottom: 6px; }
 .setting label.inline { display: inline; margin: 0; }
-.setting #rmprojrow { margin-bottom: 12px; }
+body.modal-open { overflow: hidden; }
+#pset { padding-top: min(80px, 8vh); }
+#pset .pwin { width: min(640px, 100%); background: var(--surface); border-radius: 12px; box-shadow: var(--sh-dialog); padding: 22px 24px 20px;
+  display: flex; flex-direction: column; gap: 4px; }
+#pset .pwin { max-height: calc(100vh - min(80px, 8vh) - 16px); }
+#pset #psbody { overflow-y: auto; min-height: 0; }
+#pset .pwin > .hint { color: var(--muted); font-size: 13.5px; margin-top: 6px; }
+#pset .pwin > .hint.err { color: var(--fail); }
+#pset .dh { display: flex; align-items: flex-start; gap: 12px; }
+#pset h2 { font-size: 17px; font-weight: 700; margin: 0; flex: 1; overflow-wrap: anywhere; }
+#pset .dh .icon-btn { margin: -4px -6px 0 0; }
+#pset .row { flex-wrap: wrap; }
+#pset input, #pset select { max-width: 100%; }
 .setting select { font: inherit; font-size: 14px; color: var(--ink); background: var(--surface); border: 1px solid var(--rule); border-radius: 6px; padding: 4px 8px; }
 .setting .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 .setting input {
@@ -784,11 +796,16 @@ html:has(#viewer:not([hidden])) { overflow: hidden; scrollbar-gutter: stable; }
     </div>
     <div class="hint" id="nodehint" data-en="Connects this computer to an aiflow server as a node. The server's owner approves it there; compare the fingerprint before approving.">Подключает этот компьютер к серверу aiflow как ноду. Владелец сервера одобряет её у себя; перед одобрением сверьте отпечаток.</div>
   </div>
+</details>
+
+</div>
+
+<div class="scrim" id="pset" hidden>
+<div class="pwin" role="dialog" aria-modal="true" aria-labelledby="psttl">
+  <div class="dh"><h2 id="psttl"></h2><button type="button" class="icon-btn" id="psclose" aria-label="Закрыть" data-en-aria-label="Close"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 3.5l9 9M12.5 3.5l-9 9" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></button></div>
+  <div class="hint" id="psmsg" hidden></div>
+  <div id="psbody">
   <form class="setting" id="rmform" autocomplete="off">
-    <div class="row" id="rmprojrow" hidden>
-      <label for="rmproj" class="inline" data-en="Project">Проект</label>
-      <select id="rmproj"></select>
-    </div>
     <label for="rmsel" data-en="Reviewer model (opencode)">Модель ревьюера (opencode)</label>
     <div class="row">
       <select id="rmsel"></select>
@@ -815,7 +832,7 @@ html:has(#viewer:not([hidden])) { overflow: hidden; scrollbar-gutter: stable; }
       <input id="testcmd" maxlength="1000" placeholder="например: docker run --rm -v &quot;$(pwd -W)&quot;:/src:ro project-tests {args}" data-en-placeholder="e.g. docker run --rm -v &quot;$(pwd -W)&quot;:/src:ro project-tests {args}" spellcheck="false">
       <button type="submit" class="primary" id="testsave" data-en="Save">Сохранить</button>
     </div>
-    <div class="hint" data-en="For the project chosen above. In place of <code>{args}</code> the session puts what it would give the test runner (a project, a filter). With a command set, a session of a task may run tests only with it: aiflow refuses <code>dotnet test</code>, <code>pytest</code>, <code>npm test</code> and the like run directly — for example so that browser windows of the tests do not open on this computer. Empty — tests as usual.">Для выбранного выше проекта. На место <code>{args}</code> сессия ставит то, что дала бы раннеру тестов (проект, фильтр). Когда команда задана, сессия задачи запускает тесты только ею: прямой <code>dotnet test</code>, <code>pytest</code>, <code>npm test</code> и подобные aiflow отклоняет — например, чтобы окна браузеров из тестов не открывались на этом компьютере. Пусто — тесты как обычно.</div>
+    <div class="hint" data-en="For this project. In place of <code>{args}</code> the session puts what it would give the test runner (a project, a filter). With a command set, a session of a task may run tests only with it: aiflow refuses <code>dotnet test</code>, <code>pytest</code>, <code>npm test</code> and the like run directly — for example so that browser windows of the tests do not open on this computer. Empty — tests as usual.">Для этого проекта. На место <code>{args}</code> сессия ставит то, что дала бы раннеру тестов (проект, фильтр). Когда команда задана, сессия задачи запускает тесты только ею: прямой <code>dotnet test</code>, <code>pytest</code>, <code>npm test</code> и подобные aiflow отклоняет — например, чтобы окна браузеров из тестов не открывались на этом компьютере. Пусто — тесты как обычно.</div>
   </form>
   <div class="setting" id="coordset">
     <label for="cmodel" data-en="Coordinator model — the “Give a task” chat">Модель координатора — чат «Дать задачу»</label>
@@ -835,7 +852,7 @@ html:has(#viewer:not([hidden])) { overflow: hidden; scrollbar-gutter: stable; }
         <option value="max">effort: max</option>
       </select>
     </div>
-    <div class="hint" data-en="For the project chosen above. Applies from the next “Give a task”: the open chat is replaced by a new one. A model picked in the chat itself lasts only until the chat is restarted (for example after a plugin update).">Для выбранного выше проекта. Действует со следующего нажатия «Дать задачу»: открытый чат заменится новым. Модель, выбранная в самом чате, живёт только до его перезапуска (например, после обновления плагина).</div>
+    <div class="hint" data-en="For this project. Applies from the next “Give a task”: the open chat is replaced by a new one. A model picked in the chat itself lasts only until the chat is restarted (for example after a plugin update).">Для этого проекта. Действует со следующего нажатия «Дать задачу»: открытый чат заменится новым. Модель, выбранная в самом чате, живёт только до его перезапуска (например, после обновления плагина).</div>
   </div>
   <div class="setting">
     <label for="explorer" data-en="Code search in task sessions">Поиск по коду в сессиях задач</label>
@@ -845,10 +862,10 @@ html:has(#viewer:not([hidden])) { overflow: hidden; scrollbar-gutter: stable; }
         <option value="project" data-en="The project's own way — its agents and CLAUDE.md">Как принято в проекте — его агенты и CLAUDE.md</option>
       </select>
     </div>
-    <div class="hint" data-en="For the project chosen above. “The project's own way”: aiflow stops pointing the planner and the worker to its search agent, and they use what the project itself describes. Applies to sessions started after the change.">Для выбранного выше проекта. «Как принято в проекте» — aiflow перестаёт подсказывать планировщику и исполнителю своего агента поиска, и они пользуются тем, что описано в самом проекте. Действует на сессии, запущенные после изменения.</div>
+    <div class="hint" data-en="For this project. “The project's own way”: aiflow stops pointing the planner and the worker to its search agent, and they use what the project itself describes. Applies to sessions started after the change.">Для этого проекта. «Как принято в проекте» — aiflow перестаёт подсказывать планировщику и исполнителю своего агента поиска, и они пользуются тем, что описано в самом проекте. Действует на сессии, запущенные после изменения.</div>
   </div>
-</details>
-
+  </div>
+</div>
 </div>
 </main>
 
@@ -965,6 +982,7 @@ function prButton(t) {
   const s = PR_STATES[t.pr_state];  // состояние не известно — зелёная, как была
   return `<a class="chip pr${s && s[0] ? " " + s[0] : ""}" href="${esc(t.pr_url)}" target="_blank" rel="noopener noreferrer"${s ? ` title="${T(s[1], s[2])}"` : ""}>PR #${esc(t.pr)}</a>`;
 }
+const GEAR = `<svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="2.3" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M8 1.6v2.1M8 12.3v2.1M1.6 8h2.1M12.3 8h2.1M3.5 3.5l1.5 1.5M11 11l1.5 1.5M12.5 3.5L11 5M5 11l-1.5 1.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>`;
 const CHEV = `<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M4 2l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
 const WARN = `<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.8l6.6 11.7H1.4z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><path d="M8 6.2v3.6M8 11.6v.1" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>`;
 const CLOSE = `<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 3.5l9 9M12.5 3.5l-9 9" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>`;
@@ -2415,6 +2433,8 @@ function renderProject(p) {
   const alerts = mon + (kept.length ? `<span class="alert warn">${WARN}${T("Очередь стоит", "The queue is stopped")}: ${esc(keptHint)}.${stuck ? T(" Кнопка «Продолжить очередь» эту паузу не снимает.", " The “Resume queue” button does not lift this pause.") : ""}</span>` : "")
     + (p.tick_error ? `<span class="alert">${WARN}${esc(p.tick_error.text)}${Number(p.tick_error.count) > 1 ? T(` — ${p.tick_error.count} раз подряд с ${time(p.tick_error.since)}`, ` — ${p.tick_error.count} times in a row since ${time(p.tick_error.since)}`) : ""}.${T(" Служба повторяет проход сама; надпись исчезнет, когда он пройдёт.", " The service retries the pass itself; this line goes away when it passes.")}</span>` : "")
     + (hold ? `<span class="alert warn">${WARN}${hold.title ? esc(hold.title[0].toUpperCase() + hold.title.slice(1)) : hold.rerun ? T(`Сборка ветки ${esc(p.base)} перезапущена`, `The ${esc(p.base)} build was rerun`) : T(`Ветка ${esc(p.base)} красная`, `${esc(p.base)} is red`)}${T(": задачи планируются и пишутся как обычно, ", ": tasks are planned and written as usual, ")}${esc(hold.lifts)}.</span>` : "");
+  const psTip = T("Настройки проекта", "Project settings");
+  const psBtn = `<button type="button" class="icon-btn" data-psettings="${k}" title="${psTip}" aria-label="${psTip} ${esc(p.name)}">${GEAR}</button>`;
   const open = !projClosed.has(p.key);
   const fold = `<button type="button" class="icon-btn pfold" data-toggle-project="${k}" aria-expanded="${open}" title="${open ? T("Свернуть проект", "Collapse the project") : T("Развернуть проект", "Expand the project")}" aria-label="${open ? T("Свернуть проект", "Collapse the project") : T("Развернуть проект", "Expand the project")} ${esc(p.name)}">${CHEV}</button>`;
   // свёрнутый проект: вместо доски — сколько задач идёт и сколько ждёт вас
@@ -2427,7 +2447,7 @@ function renderProject(p) {
       <span class="base">${T("база", "base")} <b>${esc(p.base)}</b>${baseCiChip(p)} ${T(`· до ${esc(p.concurrency)} сессий параллельно`,
         `· up to ${esc(p.concurrency)} ${pl(Number(p.concurrency), "session", "sessions")} in parallel`)}</span>
       ${qstate}${alerts}${folded}
-      <div class="pacts">${qbtn}${forget}</div>
+      <div class="pacts">${qbtn}${psBtn}${forget}</div>
     </div>
     ${open ? renderBoard(p) : ""}
   </section>`;
@@ -2444,13 +2464,7 @@ function renderEvents() {
 }
 
 function renderSettingsProjects() {
-  const sel = $("rmproj");
-  const keys = last.projects.filter(p => !p.error).map(p => p.key);
-  const cur = sel.value;
-  setHTML(sel, last.projects.filter(p => !p.error).map(p => `<option value="${esc(p.key)}">${esc(pname(p))}</option>`).join(""));
-  if (keys.includes(cur)) sel.value = cur;
-  $("rmprojrow").hidden = keys.length < 2;
-  if (tab === "settings") ensureSettings(false);
+  if (tab === "settings") ensureVersion(verNoProj && last.projects.some(p => !p.error));  // версия может ждать список проектов (запасной источник)
 }
 
 // Сервер: проекты — под заголовком своей ноды; группы — в порядке нод, внутри группы — выбранный порядок проектов
@@ -2664,6 +2678,8 @@ document.addEventListener("click", (e) => {
   if (amd) return amendTask(amd.dataset.project, amd.dataset.amend);
   const alw = e.target.closest("[data-allow]");
   if (alw) return allowPaths(alw.dataset.project, alw.dataset.allow);
+  const ps = e.target.closest("[data-psettings]");
+  if (ps) return openProjSettings(ps.dataset.psettings);
   const nt = e.target.closest("[data-newtask]");
   if (nt) return openTaskForm(nt.dataset.newtask);
   const na = e.target.closest("[data-node-act]");
@@ -2804,12 +2820,28 @@ $("verbtn").addEventListener("click", () => runVerCheck(false));
 $("verupd").addEventListener("click", () => runVerUpdate());
 paintVer();
 
-let settingsFor = null, versionSeq = 0, settingsTried = null, settingsLoading = false;
-// Настройки проекта: при показе вкладки и когда пришёл список проектов, а не только по toggle (он срабатывает до /api/state)
-function ensureSettings(retry) {
-  const key = $("rmproj").value;
-  if (settingsLoading || settingsFor === key || (!retry && settingsTried === key)) return;  // пустой ключ тоже грузим раз: версия и «Нет проектов.»
-  loadSettings(false);
+let versionSeq = 0, verLoading = false, verOk = false, verTried = false, verNoProj = false;
+// Версия во вкладке: при показе вкладки и когда пришёл список проектов, а не только по toggle (он срабатывает до /api/state)
+function ensureVersion(retry) {
+  if (verLoading || verOk || (!retry && verTried)) return;
+  loadVersionRow();
+}
+async function loadVersionRow() {
+  verLoading = true; verTried = true;
+  versionLoading();
+  try {
+    if (await loadVersion()) { verOk = true; return; }
+    // запрос версии не удался: берём её из настроек первого проекта
+    const p = last && last.projects.find(x => !x.error);
+    verNoProj = !p;
+    if (p) {
+      try {
+        const d = (await api("GET", `/api/settings?project=${encodeURIComponent(p.key)}`)).data;
+        if (d.version) { showVersion(d.version); verOk = true; return; }
+      } catch (e) { /* ниже — «не удалось узнать» */ }
+    }
+    versionFailed();
+  } finally { verLoading = false; }
 }
 // Версия — отдельным запросом: ответ настроек ждёт список моделей (opencode models), версия не должна
 async function loadVersion() {
@@ -2845,26 +2877,65 @@ $("rmsel").addEventListener("change", () => {
   $("rmcustomrow").hidden = !other;
   if (other) $("rmodel").focus();
 });
-async function loadSettings(refresh) {
-  const st = $("rmstatus");
-  const key = $("rmproj").value;
-  versionLoading();
-  const ver = SERVER ? null : loadVersion();
-  if (!key) {
-    settingsTried = key;
-    st.className = "hint err"; st.textContent = T("Нет проектов.", "No projects.");
-    if (!ver || !await ver) versionFailed();
-    return;
+// Окно настроек проекта: статический элемент вне #projects, перерисовка доски его не трогает
+let psKey = null, psFor = null, psSeq = 0;
+const psBox = () => $("pset");
+const psKeys = (e) => {
+  if ([...document.querySelectorAll(".scrim")].some(s => s !== psBox() && !s.hidden)) return;  // поверх — другое окно (подтверждение): оно ловит клавиши само
+  if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); return closeProjSettings(); }
+  trapTab(e, psBox().firstElementChild);
+};
+function psTitle() {
+  const p = project(psKey);
+  $("psttl").textContent = T("Настройки проекта", "Project settings") + (p ? " — " + pname(p) : "");
+}
+function openProjSettings(key) {
+  const box = psBox();
+  if (box.hidden) {
+    document.addEventListener("keydown", psKeys, true);
+    document.body.classList.add("modal-open");
   }
+  psKey = key; psFor = null;
+  psTitle();
+  $("psbody").hidden = true;
+  box.hidden = false;
+  $("psclose").focus();
+  loadSettings(false);
+}
+function closeProjSettings() {
+  const key = psKey;
+  psBox().hidden = true;
+  psKey = null; psFor = null; psSeq++;
+  document.removeEventListener("keydown", psKeys, true);
+  document.body.classList.remove("modal-open");
+  // кнопка из доски могла быть перерисована, пока окно было открыто: ищем по ключу проекта
+  const btn = [...document.querySelectorAll("[data-psettings]")].find(b => b.dataset.psettings === key);
+  if (btn) btn.focus();
+}
+$("psclose").addEventListener("click", closeProjSettings);
+psBox().addEventListener("mousedown", e => { if (e.target === psBox()) closeProjSettings(); });
+
+async function loadSettings(refresh) {
+  const key = psKey;
+  if (!key) return;
+  const seq = ++psSeq;
+  const st = $("rmstatus"), msg = $("psmsg"), body = $("psbody");
+  const first = psFor !== key;
+  msg.hidden = true;
   st.className = "hint busy";
   st.innerHTML = ciIcon("run") + `<span class="ld">${refresh ? T("Запрашиваю opencode models…", "Running opencode models…") : T("Загрузка…", "Loading…")}</span>`;
-  settingsTried = key; settingsLoading = true;
-  const rmLock = [$("rmsel"), $("rmodel"), $("rmrefresh")];
-  rmLock.forEach(el => el.disabled = true);
+  if (first) {
+    msg.className = "hint busy"; msg.innerHTML = ciIcon("run") + `<span class="ld">${T("Загрузка…", "Loading…")}</span>`; msg.hidden = false;
+  }
+  const lock = [...body.querySelectorAll("input, select, button")];
+  lock.forEach(el => el.disabled = true);
+  body.hidden = first;
   try {
     const d = (await api("GET", `/api/settings?project=${encodeURIComponent(key)}` + (refresh ? "&refresh=1" : ""))).data;
+    if (seq !== psSeq) return;
+    msg.hidden = true; body.hidden = false;
     const input = $("rmodel");
-    const cur = settingsFor !== key || !refresh ? d.reviewer_model : rmChoice();
+    const cur = psFor !== key || !refresh ? d.reviewer_model : rmChoice();
     fillModels(d.models, cur, !!d.models_error);
     $("explorer").value = d.explorer || "aiflow";
     $("coordset").hidden = SERVER;  // на сервере «Дать задачу» — форма, чата координатора нет
@@ -2873,10 +2944,9 @@ async function loadSettings(refresh) {
     cm.value = cmv;
     $("ceffort").value = d.coordinator_effort || "";
     $("projdesc").value = d.description || "";
-    if (!ver || !await ver) showVersion(d.version);  // запрос версии не удался: берём из настроек
     $("testcmd").value = d.test_command || "";
     input.dataset.saved = d.reviewer_model;
-    settingsFor = key;
+    psFor = key;
     st.className = "hint";
     if (!d.models_error && !d.models.length) {
       st.className = "hint err";
@@ -2891,20 +2961,22 @@ async function loadSettings(refresh) {
     else st.textContent = T(`Сейчас: ${d.reviewer_model || "по умолчанию opencode"}. Доступно моделей: ${d.models.length}.`,
       `Now: ${d.reviewer_model || "opencode default"}. Models available: ${d.models.length}.`);
   } catch (e) {
+    if (seq !== psSeq) return;
     st.className = "hint"; st.textContent = "";
-    if (!e.silent) { st.className = "hint err"; st.textContent = T("Не удалось загрузить настройки: ", "Could not load settings: ") + e.message; }
-    if (!ver || !await ver) versionFailed();
-  } finally { settingsLoading = false; rmLock.forEach(el => el.disabled = false); }
+    const text = e.silent ? "" : T("Не удалось загрузить настройки: ", "Could not load settings: ") + e.message;
+    if (first) { msg.className = "hint err"; msg.textContent = text; msg.hidden = false; }  // формы нечем заполнить: ошибка вместо них
+    else { body.hidden = false; st.className = "hint err"; st.textContent = text; }
+  } finally { if (seq === psSeq) lock.forEach(el => el.disabled = false); }
 }
 
-$("settings").addEventListener("toggle", () => { if ($("settings").open) ensureSettings(false); });
+$("settings").addEventListener("toggle", () => { if ($("settings").open) ensureVersion(false); });
 $("projsort").addEventListener("change", () => setProjSort($("projsort").value));
 $("projsort").value = projSort;
-$("rmproj").addEventListener("change", () => loadSettings(false));
 $("rmrefresh").addEventListener("click", () => loadSettings(true));
 $("rmform").addEventListener("submit", async (e) => {
   e.preventDefault();
-  const key = $("rmproj").value;
+  const key = psKey;
+  if (!key) return;
   const value = rmChoice();
   const known = rmKnown;
   if (value && known.length && !known.includes(value) && !await dialog({
@@ -2964,23 +3036,26 @@ function failToast(err) { if (!err.silent) toastErr(T("Не получилось
 
 $("descform").addEventListener("submit", async (e) => {
   e.preventDefault();
+  if (!psKey) return;
   try {
-    await postAction({ action: "set_description", project: $("rmproj").value, value: $("projdesc").value.trim() });
+    await postAction({ action: "set_description", project: psKey, value: $("projdesc").value.trim() });
     toast(T("Описание проекта сохранено", "Project description saved"));
   } catch (err) { failToast(err); }
 });
 
 $("testform").addEventListener("submit", async (e) => {
   e.preventDefault();
+  if (!psKey || SERVER) return;
   try {
-    const d = await postAction({ action: "set_test_command", project: $("rmproj").value, value: $("testcmd").value.trim() });
+    const d = await postAction({ action: "set_test_command", project: psKey, value: $("testcmd").value.trim() });
     $("testcmd").value = d.test_command;
     toast(d.test_command ? T("Команда тестов сохранена", "Test command saved") : T("Команда тестов убрана", "Test command removed"));
   } catch (err) { failToast(err); }
 });
 
 async function saveCoordinator() {
-  const key = $("rmproj").value;
+  const key = psKey;
+  if (!key) return;
   try {
     const d = await postAction({ action: "set_coordinator_model", project: key, model: $("cmodel").value, effort: $("ceffort").value });
     toast(T(`Модель координатора: ${d.coordinator_model}${d.coordinator_effort ? ", effort " + d.coordinator_effort : ""} — со следующего «Дать задачу»`,
@@ -2991,7 +3066,8 @@ $("cmodel").addEventListener("change", saveCoordinator);
 $("ceffort").addEventListener("change", saveCoordinator);
 
 $("explorer").addEventListener("change", async () => {
-  const sel = $("explorer"), key = $("rmproj").value;
+  const sel = $("explorer"), key = psKey;
+  if (!key) return;
   try {
     const d = await postAction({ action: "set_explorer", project: key, value: sel.value });
     toast(d.explorer === "project" ? T("Поиск по коду: как принято в проекте", "Code search: the project's own way")
@@ -3227,7 +3303,7 @@ function showTab(name, focus) {
   if (name === "stats") loadDaily();
   if (name === "nodes") loadNodes();
   if (name === "audit") loadAudit(true);
-  if (name === "settings") { ensureSettings(true); maybeAutoCheck(); }
+  if (name === "settings") { ensureVersion(true); maybeAutoCheck(); }
 }
 
 document.querySelector(".tabs").addEventListener("click", e => {
@@ -3534,8 +3610,9 @@ async function load() {
     hideOffline();
     if (s.lang && s.lang !== LANG) {  // язык сменили: в этой панели, в другой вкладке или командой
       applyLang(s.lang);
-      settingsFor = null;
-      if ($("settings").open) loadSettings(false);
+      verOk = false;
+      if ($("settings").open) ensureVersion(true);
+      if (psKey) { psTitle(); loadSettings(false); }  // заголовок и статус в окне настроек — на новом языке
     }
     if (selecting()) { pendingState = s; return; }
     render(s);
