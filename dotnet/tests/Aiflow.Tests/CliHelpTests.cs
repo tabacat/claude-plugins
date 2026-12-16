@@ -1,3 +1,6 @@
+using System.Text.RegularExpressions;
+using Aiflow.Core;
+
 namespace Aiflow.Tests;
 
 /// <summary>The help of <c>aiflow</c> and its commands, the hidden commands and options, the width and the usage errors.</summary>
@@ -7,28 +10,73 @@ public sealed class CliHelpTests() : CliCase("en")
         ["gh-env", "service", "url", "pause", "resume", "retry", "setup-worktree", "after-merge", "drop-worktree", "review-plan", "intake-rules"];
 
     [Fact]
-    public void RootHelpIsEnglish()
+    public void RootHelpIsGroupedWithoutArgparseLayout()
     {
-        // test_help_is_english of test_lang_cli.py
         var (code, stdout, stderr) = Run("--help");
         Assert.Equal(0, code);
         Assert.Equal(string.Empty, stderr);
-        Assert.StartsWith("usage: aiflow [-h] [--version]\n", stdout);
-        Assert.Contains("A task queue for background Claude Code sessions", stdout);
-        Assert.Contains("approve the plan (label plan-approved)", stdout);
-        Assert.Contains("\n    enqueue             queue tasks (JSON on stdin)\n", stdout);
-        Assert.Contains("\n  -h, --help            show this help message and exit\n", stdout);
+        Assert.StartsWith($"aiflow {BuildInfo.Current}: a task queue for background Claude Code sessions\n\nUsage: aiflow <command> [options]\n", stdout);
+        Assert.Contains("\n       aiflow <command> -h      help of one command\n", stdout);
+        Assert.DoesNotContain("{", stdout);
+        Assert.DoesNotContain("positional arguments", stdout);
+        Assert.Contains("\nQueue:\n  enqueue ", stdout);
+        Assert.Matches(@"\n  enqueue +queue tasks \(JSON on stdin\)\n", stdout);
+        Assert.Contains("\n  -h, --help ", stdout);
+        var queue = stdout.IndexOf("\nQueue:\n", StringComparison.Ordinal);
+        var tasks = stdout.IndexOf("\nTasks:\n", StringComparison.Ordinal);
+        var service = stdout.IndexOf("\nService:\n", StringComparison.Ordinal);
+        var setup = stdout.IndexOf("\nSetup:\n", StringComparison.Ordinal);
+        var options = stdout.IndexOf("\nOptions:\n", StringComparison.Ordinal);
+        Assert.True(0 < queue && queue < tasks && tasks < service && service < setup && setup < options, stdout);
     }
 
     [Fact]
-    public void RootHelpSpeaksRussian()
+    public void RootHelpListsEveryVisibleCommandOnce()
+    {
+        var stdout = Run("-h").Out;
+        var expected = new Dictionary<string, string[]>
+        {
+            ["Queue"] = ["enqueue", "status", "stats", "tick", "fix-base"],
+            ["Tasks"] = ["after", "report", "hold", "unhold", "cancel", "approve", "allow-path", "amend", "notify", "model", "attach", "reply", "review", "serve"],
+            ["Service"] = ["up", "ui", "app", "down", "stop", "run", "projects", "forget", "chat", "statusline"],
+            ["Setup"] = ["init", "doctor", "update", "plugin", "mcp", "node"],
+        };
+        var actual = new Dictionary<string, List<string>>();
+        string? section = null;
+        foreach (var line in stdout.Split('\n'))
+        {
+            if (line.EndsWith(':') && !line.StartsWith(' '))
+            {
+                section = line[..^1];
+                actual[section] = [];
+            }
+            else if (section is not null && Regex.Match(line, @"^  ([a-z][a-z-]*) {2,}\S") is { Success: true } m)
+            {
+                actual[section].Add(m.Groups[1].Value);
+            }
+        }
+
+        foreach (var (group, names) in expected)
+        {
+            Assert.Equal(names.Order(), actual[group].Order());
+        }
+
+        Assert.Empty(actual["Options"]);
+    }
+
+    [Fact]
+    public void HelpStaysEnglishWhateverTheLanguage()
     {
         SetLang("ru");
-        var (code, stdout, _) = Run("-h");
+        foreach (var args in new[] { new[] { "-h" }, ["report", "-h"], ["node", "-h"], ["status", "-h"] })
+        {
+            var stdout = Run(args).Out;
+            Assert.DoesNotMatch("[А-Яа-яЁё]", stdout);
+        }
+
+        var (code, stdout2, _) = Run("-h");
         Assert.Equal(0, code);
-        Assert.Contains("одобрить план (метка plan-approved)", stdout);
-        Assert.Contains("    enqueue             поставить задачи в очередь (JSON со stdin)\n", stdout);
-        Assert.DoesNotContain("approve the plan", stdout);
+        Assert.Contains("approve the plan (label plan-approved)", stdout2);
     }
 
     [Fact]
@@ -37,10 +85,9 @@ public sealed class CliHelpTests() : CliCase("en")
         var stdout = Run("-h").Out;
         foreach (var name in Hidden)
         {
-            Assert.DoesNotContain($"\n    {name} ", stdout);
+            Assert.DoesNotContain($"\n  {name} ", stdout);
         }
 
-        // argparse 3.12 prints "==SUPPRESS==" lines for them: a bug that the port does not keep
         Assert.DoesNotContain("SUPPRESS", stdout);
         // they still parse: a hidden command is a command
         Assert.Equal(0, Run("pause").Code);
@@ -50,27 +97,50 @@ public sealed class CliHelpTests() : CliCase("en")
     public void HiddenOptionIsNotListed()
     {
         var stdout = Run("status", "-h").Out;
-        Assert.StartsWith("usage: aiflow status [-h] [--json] [--project PROJECT]\n", stdout);
+        Assert.StartsWith("Usage: aiflow status [options]\n\nqueue state\n\nOptions:\n", stdout);
         Assert.DoesNotContain("intake", stdout);
     }
 
     [Fact]
-    public void CommandHelpListsItsOptions()
+    public void CommandHelpListsItsArgumentsAndOptionsAligned()
     {
         var (code, stdout, _) = Run("report", "-h");
         Assert.Equal(0, code);
-        Assert.StartsWith("usage: aiflow report [-h] --role {planner,worker} --status\n", stdout);
-        Assert.Contains("\npositional arguments:\n  id\n", stdout);
-        Assert.Contains("\n  --details-file DETAILS_FILE\n", stdout);
+        Assert.StartsWith("Usage: aiflow report <id> --role {planner,worker} --status STATUS [options]\n\nsession report\n\nArguments:\n", stdout);
+        Assert.Matches(@"\n  id +task id\n", stdout);
+        Assert.Contains("\n  --details-file DETAILS_FILE", stdout);
         Assert.Contains("--complexity {trivial,simple,complex}", stdout);
+        // a long choices list: a name in the usage line, the full list in the description
+        Assert.Contains("one of: plan_ready, delegate", stdout);
+        foreach (var option in new[] { "--role", "--status", "--complexity", "--summary", "--details-file", "--pr" })
+        {
+            // the description is on the same line after two spaces, or on the next line, indented
+            Assert.Matches(@"\n  " + Regex.Escape(option) + @"[^\n]*?\S( {2,}\S|\n {6,}\S)", stdout);
+        }
+    }
+
+    [Fact]
+    public void NestedGroupHelpListsItsCommands()
+    {
+        var stdout = Run("node", "-h").Out;
+        Assert.StartsWith("Usage: aiflow node <command> [options]\n\naiflow-server node: join, status, leave\n\nCommands:\n", stdout);
+        Assert.Matches(@"\n  join +join a server", stdout);
+        Assert.Matches(@"\n  leave +leave: delete the key", stdout);
+        Assert.DoesNotContain("{", stdout);
+        Assert.Contains("\nCommands:\n  ", Run("plugin", "-h").Out);
+        Assert.Contains("\nCommands:\n  ", Run("mcp", "-h").Out);
     }
 
     [Fact]
     public void HelpIsWrappedToTheTerminalWidth()
     {
         Environment.SetEnvironmentVariable("COLUMNS", "60");
+        foreach (var args in new[] { new[] { "stats", "-h" }, ["-h"], ["report", "-h"], ["enqueue", "-h"] })
+        {
+            Assert.All(Run(args).Out.Split('\n'), line => Assert.True(line.Length <= 58, line));
+        }
+
         var narrow = Run("stats", "-h").Out.Split('\n');
-        Assert.All(narrow, line => Assert.True(line.Length <= 58, line));
         Environment.SetEnvironmentVariable("COLUMNS", "200");
         var wide = Run("stats", "-h").Out;
         Assert.Contains("  --days DAYS  tasks created in this many days; 0 for all time\n", wide);
@@ -95,7 +165,7 @@ public sealed class CliHelpTests() : CliCase("en")
         var (code, stdout, stderr) = Run("report", "a");
         Assert.Equal(2, code);
         Assert.Equal(string.Empty, stdout);
-        Assert.StartsWith("usage: aiflow report [-h]", stderr);
+        Assert.StartsWith("Usage: aiflow report <id> --role", stderr);
         Assert.EndsWith("aiflow report: error: the following arguments are required: --role, --status\n", stderr);
         // a positional argument without nargs "?" or "*" is required too
         Assert.EndsWith("aiflow after: error: the following arguments are required: dep\n", Run("after", "a").Err);
@@ -110,11 +180,19 @@ public sealed class CliHelpTests() : CliCase("en")
         var number = Run("stats", "--days", "many");
         Assert.Equal(2, number.Code);
         Assert.EndsWith("aiflow stats: error: argument --days: invalid int value: 'many'\n", number.Err);
-        var command = Run("nope");
-        Assert.Equal(2, command.Code);
-        Assert.Contains("aiflow: error: argument cmd: invalid choice: 'nope'", command.Err);
         var extra = Run("tick", "--fast");
         Assert.Equal(2, extra.Code);
         Assert.EndsWith("aiflow: error: unrecognized arguments: --fast\n", extra.Err);
+    }
+
+    [Fact]
+    public void UnknownCommandGivesAShortErrorWithAHint()
+    {
+        var (code, stdout, stderr) = Run("nope");
+        Assert.Equal(2, code);
+        Assert.Equal(string.Empty, stdout);
+        Assert.Equal("Usage: aiflow <command> [options]\naiflow: error: unknown command 'nope'\nrun 'aiflow -h' for the list of commands\n", stderr);
+        Assert.DoesNotContain("{", stderr);
+        Assert.Contains("run 'aiflow node -h'", Run("node", "nope").Err);
     }
 }

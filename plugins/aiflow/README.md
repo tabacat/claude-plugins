@@ -48,7 +48,7 @@ not go through the desktop app's background service and keeps aiflow's own agent
 
 Two parts: the app and the plugin.
 
-1. **The app.** Windows: download `aiflow-win-Setup.exe` of the latest `app-v*` release of this repository and run
+1. **The app.** Windows: open the latest `app-v*` release of this repository (`releases/latest`), download `aiflow-<version>-win-x64-Setup.exe` and run
    it. It installs into `%LocalAppData%\aiflow` for the current user (no administrator rights), puts `aiflow` on the
    user's PATH, registers the `aiflow://` address, the autostart of the service at sign-in and the Start menu item
    **aiflow** (it opens the panel), and starts the service. It is removed in Windows settings (“Apps”); `~/.aiflow`

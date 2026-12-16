@@ -309,8 +309,16 @@ button.tid:hover { background: transparent; text-decoration: underline; text-und
 .tuse { font-size: 12.5px; color: var(--muted); white-space: nowrap; }
 .tnote { padding-left: 20px; font-size: 12.5px; color: var(--muted); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
 /* CI: метка «CI ✓» в текущем кирпиче ревью и точка 7 px на пройденном */
-.ci-chip { display: inline-flex; align-items: center; gap: 4px; flex: none; min-height: 0; height: 18px; padding: 0 7px; border: 0; border-radius: 9px;
-  font-size: 11.5px; font-weight: 600; line-height: 1; background: var(--surface); color: var(--ink); box-shadow: inset 0 0 0 1px var(--line-strong); }
+.ci-chip { display: inline-flex; align-items: center; gap: 5px; flex: none; min-height: 0; height: 22px; padding: 0 8px; border: 0; border-radius: 11px;
+  font-size: 12px; font-weight: 600; line-height: 1; background: var(--surface); color: var(--ink); box-shadow: inset 0 0 0 1px var(--line-strong); }
+.ci-chip .ci-ring + b { font-variant-numeric: tabular-nums; }
+/* круг прогресса CI: дуги начинаются сверху и идут по часовой стрелке */
+.ci-ring { width: 14px; height: 14px; flex: none; transform: rotate(-90deg); }
+.ci-ring circle { fill: none; stroke-width: 2.6; }
+.ci-ring .tr { stroke: var(--track); }
+.ci-ring .r-ok { stroke: var(--hook-ok); } .ci-ring .r-fail { stroke: var(--hook-fail); } .ci-ring .r-run { stroke: var(--hook-run); }
+.ci-ring .r-action { stroke: var(--hook-wait); } .ci-ring .r-queue { stroke: color-mix(in srgb, var(--hook-wait) 55%, var(--surface)); }
+.ci-ring .r-cancel { stroke: var(--faint); }
 .ci-chip:hover { background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--ctl-hover); }
 .ci-chip b { font-weight: 700; font-size: 12px; }
 .ci-chip.ci-ok b { color: var(--hook-ok); } .ci-chip.ci-fail b { color: var(--hook-fail); }
@@ -659,7 +667,7 @@ button.bh.go:hover .bn { text-decoration: underline; text-underline-offset: 3px;
     <span><i class="lsw blocked"></i><span data-en="waiting for other tasks">ждёт другие задачи</span></span>
     <span><i class="lsw merged"></i><span data-en="merged">смержена</span></span>
     <span><i class="lsw ok"></i><span data-en="done or answered without a PR">выполнена или ответ дан, без PR</span></span>
-    <span><button type="button" class="ci-chip ci-ok" tabindex="-1" aria-hidden="true">CI <b aria-hidden="true">✓</b></button><span data-en="CI/CD of the main branch — the CI chip next to its name in the project header: green — passed, red — failed, amber — running; hover shows the workflows">CI/CD основной ветки — метка CI рядом с её именем в заголовке проекта: зелёная — прошёл, красная — упал, жёлтая — идёт; наведение показывает workflow</span></span>
+    <span><button type="button" class="ci-chip ci-ok" tabindex="-1" aria-hidden="true">CI <svg class="ci-ring" viewBox="0 0 16 16" aria-hidden="true"><circle class="tr" cx="8" cy="8" r="6"/><circle class="r-ok" cx="8" cy="8" r="6" pathLength="100" stroke-dasharray="66.67 33.33"/><circle class="r-run" cx="8" cy="8" r="6" pathLength="100" stroke-dasharray="33.33 66.67" stroke-dashoffset="-66.67"/></svg><b aria-hidden="true">2/3</b></button><span data-en="CI/CD — the CI chip of a task and of the main branch (next to its name in the project header): the ring shows the checks by state like on GitHub (green — passed, red — failed, blue — running), the number — passed of all; hover shows the checks">CI/CD — метка CI у задачи и у основной ветки (рядом с её именем в заголовке проекта): круг показывает проверки по состояниям, как на GitHub (зелёный — прошли, красный — упали, синий — идут), число — прошло из всех; наведение показывает проверки</span></span>
     <span><i class="lsw fold"></i><span data-en="passed steps folded: a click unfolds them">пройденные шаги сложены: щелчок разворачивает</span></span>
   </div>
   <p class="lgnote" data-en="The “holds…” chip and the dependencies in a brick highlight the related tasks.">Метка «держит…» и зависимости в бруске подсвечивают связанные задачи.</p>
@@ -773,14 +781,16 @@ button.bh.go:hover .bn { text-decoration: underline; text-underline-offset: 3px;
       <label for="rmproj" class="inline" data-en="Project">Проект</label>
       <select id="rmproj"></select>
     </div>
-    <label for="rmodel" data-en="Reviewer model (opencode)">Модель ревьюера (opencode)</label>
+    <label for="rmsel" data-en="Reviewer model (opencode)">Модель ревьюера (opencode)</label>
     <div class="row">
-      <input id="rmodel" list="rmodels" placeholder="по умолчанию из конфига opencode" data-en-placeholder="default from the opencode config" spellcheck="false">
-      <datalist id="rmodels"></datalist>
+      <select id="rmsel"></select>
       <button type="submit" class="primary" id="rmsave" data-en="Save">Сохранить</button>
       <button type="button" id="rmrefresh" data-en="Refresh list">Обновить список</button>
     </div>
-    <div class="hint" id="rmhint" data-en="Format <code>provider/model</code>. Applies from the next review round; an empty field means the opencode default model.">Формат <code>provider/model</code>. Применяется со следующего раунда ревью; пустое поле — модель по умолчанию opencode.</div>
+    <div class="row" id="rmcustomrow" hidden>
+      <input id="rmodel" placeholder="provider/model" spellcheck="false">
+    </div>
+    <div class="hint" id="rmhint" data-en="Format <code>provider/model</code>. Applies from the next review round; an empty selection means the opencode default model.">Формат <code>provider/model</code>. Применяется со следующего раунда ревью; пустой выбор — модель по умолчанию opencode.</div>
     <div class="hint" id="rmstatus"></div>
   </form>
   <form class="setting" id="descform" autocomplete="off">
@@ -1921,9 +1931,36 @@ function ciHook(t) {
   if (bs.some(b => b === "run" || b === "queue" || b === "action")) return { cls: "run", mark: "…", text: T("проверки идут", "checks are running") };
   return { cls: "ok", mark: "✓", text: T("проверки прошли", "checks passed") };
 }
+// Круг как на GitHub: дуги по корзинам в порядке RING_ORDER, длина дуги — доля заданий; пустой круг — проверок нет
+const RING_ORDER = ["ok", "fail", "action", "run", "queue", "cancel"];
+function ciRing(counts) {
+  const total = RING_ORDER.reduce((s, b) => s + (counts[b] || 0), 0);
+  let at = 0, arcs = "";
+  if (total) for (const b of RING_ORDER) {
+    const n = counts[b] || 0;
+    if (!n) continue;
+    const len = n / total * 100;
+    arcs += `<circle class="r-${b}" cx="8" cy="8" r="6" pathLength="100" stroke-dasharray="${len.toFixed(2)} ${(100 - len).toFixed(2)}" stroke-dashoffset="${(-at).toFixed(2)}"/>`;
+    at += len;
+  }
+  return `<svg class="ci-ring" viewBox="0 0 16 16" aria-hidden="true"><circle class="tr" cx="8" cy="8" r="6"/>${arcs}</svg>`;
+}
+// Метка: «CI», круг и «прошло/всего»; пропущенные задания в счёт не идут
+function ciChipHTML(cls, ref, label, name, counts) {
+  const total = RING_ORDER.reduce((s, b) => s + (counts[b] || 0), 0);
+  const num = total ? `<b aria-hidden="true">${counts.ok || 0}/${total}</b>` : "";
+  return `<button type="button" class="ci-chip ci-${cls}" data-ci="${esc(ref)}" aria-haspopup="dialog" aria-label="${esc(label)}">${name} ${ciRing(counts)}${num}</button>`;
+}
+function ciCounts(t) {
+  const counts = {};
+  ((t.ci_checks && t.ci_checks.jobs) || []).forEach(j => { const b = ciBucket(j.status); counts[b] = (counts[b] || 0) + 1; });
+  return counts;
+}
 function ciChip(me, t) {
-  const h = ciHook(t), label = T(`Проверки CI: ${h.text}`, `CI checks: ${h.text}`);
-  return `<button type="button" class="ci-chip ci-${h.cls}" data-ci="${esc(me)}" aria-haspopup="dialog" aria-label="${esc(label)}">CI <b aria-hidden="true">${h.mark}</b></button>`;
+  const h = ciHook(t), counts = ciCounts(t);
+  const total = RING_ORDER.reduce((s, b) => s + (counts[b] || 0), 0);
+  const n = total ? T(` (прошло ${counts.ok || 0} из ${total})`, ` (${counts.ok || 0} of ${total} passed)`) : "";
+  return ciChipHTML(h.cls, me, T(`Проверки CI: ${h.text}${n}`, `CI checks: ${h.text}${n}`), "CI", counts);
 }
 function ciDot(t) {
   if (!t.ci_checks) return "";
@@ -1966,8 +2003,13 @@ const BASE_CI_BUCKET = { ok: "ok", fail: "fail", run: "run" };
 function baseCiChip(p) {
   const b = p.base_ci;
   if (!b || !BASE_CI_MARK[b.state]) return "";
-  const label = T(`CI/CD ветки ${b.branch}: ${BASE_CI_WORDS[b.state][0]}`, `CI/CD of branch ${b.branch}: ${BASE_CI_WORDS[b.state][1]}`);
-  return ` <button type="button" class="ci-chip ci-${b.state}" data-ci="${esc(p.key + BASE_SUFFIX)}" aria-haspopup="dialog" aria-label="${esc(label)}">CI <b aria-hidden="true">${BASE_CI_MARK[b.state]}</b></button>`;
+  // счёт по workflow; без списка workflow — один сегмент по общему состоянию
+  const counts = {}, wfs = b.workflows || [];
+  (wfs.length ? wfs.map(w => w.state) : [b.state]).forEach(s => { const k = BASE_CI_BUCKET[s] || "queue"; counts[k] = (counts[k] || 0) + 1; });
+  const total = RING_ORDER.reduce((s, k) => s + (counts[k] || 0), 0);
+  const label = T(`CI/CD ветки ${b.branch}: ${BASE_CI_WORDS[b.state][0]} (прошло ${counts.ok || 0} из ${total})`,
+    `CI/CD of branch ${b.branch}: ${BASE_CI_WORDS[b.state][1]} (${counts.ok || 0} of ${total} passed)`);
+  return " " + ciChipHTML(b.state, p.key + BASE_SUFFIX, label, "CI", counts);
 }
 function basePopHTML(ref) {
   const p = projectAt(baseRef(ref)), b = p && p.base_ci;
@@ -2748,6 +2790,31 @@ async function loadVersion() {
     return true;
   } catch (e) { return false; }
 }
+// Модель ревьюера: <select> со всем списком; "" — по умолчанию, " other" — ручной ввод в #rmodel
+const RM_OTHER = " other";  // с пробелом: не бывает id модели
+let rmKnown = [];
+function rmChoice() {
+  const sel = $("rmsel");
+  return sel.value === RM_OTHER ? $("rmodel").value.trim() : sel.value;
+}
+function fillModels(models, cur, failed) {
+  const sel = $("rmsel");
+  rmKnown = models;
+  sel.innerHTML = "";
+  sel.add(new Option(T("по умолчанию opencode", "opencode default"), ""));
+  for (const m of models) sel.add(new Option(m, m));
+  if (cur && !models.includes(cur)) sel.add(new Option(cur, cur));  // сохранённой модели нет в списке: не теряем
+  sel.add(new Option(T("Другая…", "Other…"), RM_OTHER));
+  const manual = failed || !models.length;
+  sel.value = manual ? RM_OTHER : cur;
+  $("rmodel").value = manual ? cur : "";
+  $("rmcustomrow").hidden = sel.value !== RM_OTHER;
+}
+$("rmsel").addEventListener("change", () => {
+  const other = $("rmsel").value === RM_OTHER;
+  $("rmcustomrow").hidden = !other;
+  if (other) $("rmodel").focus();
+});
 async function loadSettings(refresh) {
   const st = $("rmstatus");
   const key = $("rmproj").value;
@@ -2762,10 +2829,13 @@ async function loadSettings(refresh) {
   st.className = "hint busy";
   st.innerHTML = ciIcon("run") + `<span class="ld">${refresh ? T("Запрашиваю opencode models…", "Running opencode models…") : T("Загрузка…", "Loading…")}</span>`;
   settingsTried = key; settingsLoading = true;
+  const rmLock = [$("rmsel"), $("rmodel"), $("rmrefresh")];
+  rmLock.forEach(el => el.disabled = true);
   try {
     const d = (await api("GET", `/api/settings?project=${encodeURIComponent(key)}` + (refresh ? "&refresh=1" : ""))).data;
     const input = $("rmodel");
-    if (settingsFor !== key || !refresh) input.value = d.reviewer_model;
+    const cur = settingsFor !== key || !refresh ? d.reviewer_model : rmChoice();
+    fillModels(d.models, cur, !!d.models_error);
     $("explorer").value = d.explorer || "aiflow";
     $("coordset").hidden = SERVER;  // на сервере «Дать задачу» — форма, чата координатора нет
     const cm = $("cmodel"), cmv = d.coordinator_model || "sonnet";
@@ -2776,10 +2846,14 @@ async function loadSettings(refresh) {
     if (!ver || !await ver) showVersion(d.version);  // запрос версии не удался: берём из настроек
     $("testcmd").value = d.test_command || "";
     input.dataset.saved = d.reviewer_model;
-    $("rmodels").innerHTML = d.models.map(m => `<option value="${esc(m)}"></option>`).join("");
     settingsFor = key;
     st.className = "hint";
-    if (d.models_error) {
+    if (!d.models_error && !d.models.length) {
+      st.className = "hint err";
+      st.textContent = T("Список моделей пуст: opencode models не вернул ни одной модели. Модель можно вписать вручную.",
+        "The model list is empty: opencode models returned no models. You can type the model in.");
+    }
+    else if (d.models_error) {
       st.className = "hint err";
       st.textContent = T("Список моделей недоступен: ", "Model list unavailable: ") + d.models_error
         + T(". Модель можно вписать вручную.", ". You can type the model in.");
@@ -2790,7 +2864,7 @@ async function loadSettings(refresh) {
     st.className = "hint"; st.textContent = "";
     if (!e.silent) { st.className = "hint err"; st.textContent = T("Не удалось загрузить настройки: ", "Could not load settings: ") + e.message; }
     if (!ver || !await ver) versionFailed();
-  } finally { settingsLoading = false; }
+  } finally { settingsLoading = false; rmLock.forEach(el => el.disabled = false); }
 }
 
 $("settings").addEventListener("toggle", () => { if ($("settings").open) ensureSettings(false); });
@@ -2801,8 +2875,8 @@ $("rmrefresh").addEventListener("click", () => loadSettings(true));
 $("rmform").addEventListener("submit", async (e) => {
   e.preventDefault();
   const key = $("rmproj").value;
-  const value = $("rmodel").value.trim();
-  const known = [...$("rmodels").options].map(o => o.value);
+  const value = rmChoice();
+  const known = rmKnown;
   if (value && known.length && !known.includes(value) && !await dialog({
     title: T("Модели нет в списке", "The model is not in the list"), ok: T("Сохранить всё равно", "Save anyway"),
     body: `<p>${T(`Модели «${esc(value)}» нет в списке opencode models.`, `Model “${esc(value)}” is not in the opencode models list.`)}</p>`,
@@ -2810,7 +2884,8 @@ $("rmform").addEventListener("submit", async (e) => {
   const btn = $("rmsave"); btn.disabled = true;
   try {
     const d = await postAction({ action: "set_reviewer_model", project: key, value });
-    $("rmodel").value = d.reviewer_model; $("rmodel").dataset.saved = d.reviewer_model;
+    fillModels(rmKnown, d.reviewer_model, false);
+    $("rmodel").dataset.saved = d.reviewer_model;
     $("rmstatus").className = "hint";
     $("rmstatus").textContent = T(`Сейчас: ${d.reviewer_model || "по умолчанию opencode"}.`, `Now: ${d.reviewer_model || "opencode default"}.`);
     toast(T("Модель ревьюера сохранена", "Reviewer model saved"));

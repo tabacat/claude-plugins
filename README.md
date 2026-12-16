@@ -86,8 +86,9 @@ aiflow mcp --config
 Requirements: Claude Code, `git`, `gh` (signed in), `opencode` with a model for reviews; Windows x64 or Linux
 x64/arm64 (macOS has no build). No Python.
 
-First the app. Windows: run `aiflow-win-Setup.exe` of the
-[latest release](https://github.com/tabacat/claude-plugins/releases/latest); it installs for the current user, puts
+First the app. Windows: open the
+[latest release](https://github.com/tabacat/claude-plugins/releases/latest) and run
+`aiflow-<version>-win-x64-Setup.exe`; it installs for the current user, puts
 `aiflow` on PATH and adds **aiflow** to the Start menu. Linux:
 
 ```bash

@@ -41,21 +41,14 @@ public sealed class CliTests() : CliCase("en")
         Assert.Equal([], HubRuns[^1]);
     }
 
-    [Fact]
-    public void NoArgumentsIsAUsageError()
-    {
-        var (code, _, stderr) = Run();
-        Assert.Equal(2, code);
-        Assert.StartsWith("usage: aiflow", stderr);
-        Assert.Contains("aiflow: error: the following arguments are required: cmd", stderr);
-    }
+    // `aiflow` with no arguments opens the panel: see No_arguments_opens_the_panel_as_up_open in ServiceCommandTests
 
     [Fact]
     public void ReviewWithoutPrIsAUsageError()
     {
         var (code, stdout, stderr) = Run("review");
         Assert.Equal(2, code);
-        Assert.StartsWith("usage: aiflow review [-h] --pr PR", stderr);
+        Assert.StartsWith("Usage: aiflow review --pr PR [options]\n", stderr);
         Assert.Contains("aiflow review: error: the following arguments are required: --pr", stderr);
         Assert.Equal(string.Empty, stdout);
     }
@@ -65,7 +58,7 @@ public sealed class CliTests() : CliCase("en")
     {
         var drop = Run("drop-worktree", "--id", "a");
         Assert.Equal(2, drop.Code);
-        Assert.StartsWith("usage: aiflow drop-worktree [-h] --id ID --dir DIR", drop.Err);
+        Assert.StartsWith("Usage: aiflow drop-worktree --id ID --dir DIR [options]\n", drop.Err);
         Assert.Contains("aiflow drop-worktree: error: the following arguments are required: --dir", drop.Err);
         var merge = Run("after-merge", "--id", "a", "--from", "x");
         Assert.Equal(2, merge.Code);
@@ -76,7 +69,7 @@ public sealed class CliTests() : CliCase("en")
         var extra = Run("drop-worktree", "--id", "a", "--dir", "b", "--force", "x");
         Assert.Equal(2, extra.Code);
         // argparse: the sub-parser hands the unknown arguments back, the root parser reports them with its own usage
-        Assert.StartsWith("usage: aiflow [-h]", extra.Err);
+        Assert.StartsWith("Usage: aiflow <command> [options]\n", extra.Err);
         Assert.EndsWith("\naiflow: error: unrecognized arguments: --force x\n", extra.Err);
         Assert.Equal(string.Empty, extra.Out);
     }
@@ -87,9 +80,9 @@ public sealed class CliTests() : CliCase("en")
         var (code, stdout, stderr) = Run("after-merge", "--help");
         Assert.Equal(0, code);
         Assert.Equal(string.Join("\n",
-            "usage: aiflow after-merge [-h] --id ID [--from FROM_INDEX]",
+            "Usage: aiflow after-merge --id ID [options]",
             "",
-            "options:",
+            "Options:",
             "  -h, --help         show this help message and exit",
             "  --id ID",
             "  --from FROM_INDEX",

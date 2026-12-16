@@ -76,6 +76,29 @@ public sealed class ServiceCommandTests : CliCase
     }
 
     [Fact]
+    public void No_arguments_opens_the_panel_as_up_open()
+    {
+        var (code, output, _) = Run();
+
+        Assert.Equal(0, code);
+        Assert.Contains("Служба aiflow 1.0.0 работает", output, StringComparison.Ordinal);
+        Assert.Single(_started);
+        Assert.Equal(["window http://127.0.0.1:8765/"], _desktop);
+    }
+
+    [Fact]
+    public void No_arguments_outside_a_repository_opens_the_panel()
+    {
+        RepoRoot = () => throw new AiflowError("not a repository");
+
+        var (code, output, _) = Run();
+
+        Assert.Equal(0, code);
+        Assert.Contains("проектов: 0", output, StringComparison.Ordinal);
+        Assert.Equal(["window http://127.0.0.1:8765/"], _desktop);
+    }
+
+    [Fact]
     public void Up_in_a_project_adds_it_and_starts_the_service()
     {
         var (code, output, _) = Run("up");
