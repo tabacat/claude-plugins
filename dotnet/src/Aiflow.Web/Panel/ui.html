@@ -166,44 +166,107 @@ header.top { position: sticky; top: 0; z-index: 30; background: var(--surface); 
 .banner .txt { flex: 1; min-width: 0; }
 .stale { opacity: .55; }
 
-/* «Ждут вас — N» */
 .card { background: var(--surface); border-radius: 12px; }
-#waits { padding: 12px 16px; display: flex; flex-direction: column; gap: 6px; margin-bottom: 18px; scroll-margin-top: 90px; }
-#waits[hidden] { display: none; }
-#waits h2 { font-size: 14px; font-weight: 600; margin: 0 0 2px; }
-.wait-item { display: grid; grid-template-columns: 10px minmax(140px, 250px) minmax(0, 1fr) auto; gap: 6px 12px; align-items: center;
-  min-height: 44px; padding: 6px 8px 6px 12px; border-radius: 8px; font-size: 13px; background: var(--wait-soft); }
-.wait-item.fail { background: var(--fail-soft); }
-.wait-item .wdot { width: 10px; height: 10px; border-radius: 50%; background: var(--wait-ring); }
-.wait-item.fail .wdot { background: var(--fail-ring); }
-.wait-item .wid { border: 0; background: transparent; padding: 0; min-height: 0; font-size: 13px; font-weight: 400; color: var(--ink); justify-content: flex-start;
-  overflow: hidden; text-overflow: ellipsis; display: block; text-align: left; }
-.wait-item .wid:hover { background: transparent; text-decoration: underline; }
-.wait-item .wid b { font-weight: 600; }
-.wait-item .wid span { color: var(--muted); }
-.wait-item .wtext { color: var(--ink-2); min-width: 0; overflow-wrap: anywhere; }
-.wait-item .impact, .wait-item .busy-note { color: var(--faint); }
-.wait-item .acts { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; align-items: center; }
-.wait-item .todo { margin-top: 2px; }
-.wait-item .questions { margin: 4px 0 2px; padding-left: 20px; }
-.wait-item .questions li { margin: 2px 0; }
-#waitlist { display: flex; flex-direction: column; gap: 12px; }
-.wait-item { align-items: start; }
-.wait-item .wdot { margin-top: 4px; }
-.wait-item .wclip { max-height: 6.8em; overflow: hidden; line-height: 1.45; }
-.wait-item.more:not(.open) .wclip { -webkit-mask-image: linear-gradient(#000 65%, transparent); mask-image: linear-gradient(#000 65%, transparent); }
-.wait-item.open .wclip { max-height: none; }
-.wait-item .wmore { display: none; padding: 1px 6px; min-height: 0; font-size: 12px; margin-top: 2px; }
-.wait-item.more .wmore, .wait-item.open .wmore { display: inline-block; }
-.wait-item .md > :first-child { margin-top: 0; }
-.wait-item .md > :last-child { margin-bottom: 0; }
-.wait-item .md p { margin: 0 0 6px; }
-.wait-item .md ul, .wait-item .md ol { margin: 0 0 6px; padding-left: 20px; }
-.wait-item .md .mdh { font-weight: 600; margin: 4px 0 4px; }
-.wait-item .md code { background: var(--surface-2); border-radius: 4px; padding: 0 4px; font-size: 12px; }
-.wait-item .md pre { background: var(--surface-2); border-radius: 6px; padding: 6px 8px; margin: 0 0 6px; overflow-x: auto; max-width: 100%; }
-.wait-item .md pre code { background: transparent; padding: 0; white-space: pre; }
-.wait-item .md a { color: inherit; text-decoration: underline; }
+/* Вкладка задач (дизайн v2.1.0): три колонки — «Проекты» 248px, доска, «Текущие шаги» 384px. Боковые колонки
+   прилипают под шапкой и прокручиваются сами. Уже 1440px правая колонка — выезжающая панель по кнопке в шапке. */
+body:has(.tabpanel[data-panel="tasks"]:not([hidden])) main { max-width: none; }
+body:has(.tabpanel[data-panel="tasks"]:not([hidden])) header.top { margin-bottom: 0; }
+body:has(.tabpanel[data-panel="tasks"]:not([hidden])) .banner { margin: 12px 0; }
+.split { display: grid; grid-template-columns: 248px minmax(0, 1fr) 384px; margin: 0 calc(-1 * var(--pad)) -40px;
+  min-height: calc(100vh - var(--head-h, 64px)); }
+.board { min-width: 0; padding: 16px 24px 40px; }
+.plist, .steps { position: sticky; top: var(--head-h, 64px); height: calc(100vh - var(--head-h, 64px)); background: var(--surface); }
+.plist { border-right: 1px solid var(--rule); overflow-y: auto; padding: 14px 10px 20px; display: flex; flex-direction: column; gap: 4px; }
+.plist .ph { display: flex; align-items: center; gap: 8px; padding: 0 2px 8px 4px; }
+.plist .ph h2 { font-size: 14px; font-weight: 600; margin: 0; flex: 1; }
+.plist .ph select { font-size: 12px; padding: 3px 6px; border-radius: 6px; max-width: 140px; }
+#plistrows { display: flex; flex-direction: column; gap: 4px; }
+.prow { display: flex; flex-direction: column; gap: 2px; padding: 8px 10px 9px 12px; border-radius: 8px; cursor: pointer; color: var(--ink); }
+.prow:hover { background: var(--surface-2); }
+.prow.sel { background: var(--step); }
+.prow .pr1 { display: flex; align-items: center; gap: 2px; min-height: 24px; }
+.prow .pn { flex: 1; min-width: 0; font-size: 13.5px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.prow .pi { width: 24px; height: 24px; padding: 0; min-height: 0; border: 0; border-radius: 6px; background: transparent; color: var(--faint); font-size: 16px; font-weight: 500; }
+.prow .pi svg { width: 14px; height: 14px; display: block; }
+.prow:hover .pi, .prow.sel .pi { color: var(--ink); }
+.prow .pi:hover { background: var(--surface); }
+.prow .psub { font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.prow .psub.wait { color: var(--w-wait); } .prow .psub.fail { color: var(--w-fail); } .prow .psub.none { color: var(--faint); }
+.pbar { display: flex; gap: 2px; height: 4px; margin-top: 4px; }
+.pbar i { flex: var(--n) 1 0; min-width: 6px; border-radius: 2px; background: var(--track); }
+.pbar i.fail { background: var(--fail-ring); } .pbar i.wait { background: var(--hook-wait); } .pbar i.run { background: var(--hook-run); }
+.pbar i.empty { background: var(--line); }
+.steps { border-left: 1px solid var(--rule); display: flex; flex-direction: column; min-height: 0; }
+.steps .stabs { display: flex; align-items: flex-end; gap: 2px; padding: 6px 8px 0; background: var(--surface-2); border-bottom: 1px solid var(--rule); }
+.steps .stab { height: 32px; min-height: 0; padding: 0 12px; border: 0; border-radius: 8px 8px 0 0; background: transparent; font-size: 13px; color: var(--ink-2); gap: 6px; }
+.steps .stab[aria-selected="true"] { font-weight: 600; color: var(--ink); background: var(--surface); box-shadow: inset 0 0 0 1px var(--rule);
+  border-bottom: 1px solid var(--surface); margin-bottom: -1px; }
+.steps .stab .c { color: var(--faint); font-weight: 400; font-variant-numeric: tabular-nums; }
+.steps .sclose { margin: 0 0 4px auto; display: none; }
+.steps .sbody { flex: 1; min-height: 0; overflow-y: auto; }
+.steps .stop { position: sticky; top: 0; z-index: 2; background: var(--surface); padding: 12px 14px 10px; border-bottom: 1px solid var(--line); }
+.seg { display: flex; border: 1px solid var(--line-strong); border-radius: 8px; overflow: hidden; font-size: 12.5px; }
+.seg button { flex: 1; min-width: 0; min-height: 30px; border: 0; border-radius: 0; background: transparent; font-size: 12.5px; padding: 0 8px; overflow: hidden; text-overflow: ellipsis; }
+.seg button + button { border-left: 1px solid var(--line-strong); }
+.seg button[aria-checked="true"] { background: var(--ink); color: var(--surface); }
+.seg button > span { overflow: hidden; text-overflow: ellipsis; }
+#steplist { padding: 10px 14px 24px; display: flex; flex-direction: column; gap: 14px; }
+#steplist .sgroup { display: flex; flex-direction: column; gap: 6px; }
+#steplist h3 { font-size: 12.5px; font-weight: 600; margin: 0; color: var(--w-idle); }
+#steplist h3.wait { color: var(--w-wait); } #steplist h3.run { color: var(--w-run); }
+#steplist h3 .c { color: var(--faint); font-weight: 400; margin-left: 4px; }
+#steplist .empty { padding: 18px 0; }
+.step { display: flex; flex-direction: column; gap: 3px; padding: 8px 10px 9px; border-radius: 8px; background: var(--surface); box-shadow: inset 0 0 0 1px var(--line); font-size: 13px; }
+.step.wait { background: var(--wait-soft); box-shadow: none; }
+.step.fail { background: var(--fail-soft); box-shadow: none; }
+.step:hover { box-shadow: inset 0 0 0 1px var(--track); }
+.step .s1 { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.step .sdot { width: 10px; height: 10px; border-radius: 50%; flex: none; background: var(--w-idle); }
+.step.wait .sdot { background: var(--wait-ring); } .step.fail .sdot { background: var(--fail-ring); }
+.step.run .sdot { background: var(--run); box-shadow: 0 0 0 4px rgba(31, 79, 168, .18); }
+.step.blocked .sdot { background: var(--surface); box-shadow: inset 0 0 0 2px var(--w-idle); }
+.step .sid { border: 0; background: transparent; padding: 0; min-height: 0; font-size: 13px; font-weight: 600; color: var(--ink); border-radius: 4px; }
+.step .sid:hover { background: transparent; text-decoration: underline; text-underline-offset: 3px; }
+.step .sproj { font-size: 12px; color: var(--muted); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.step .sno { margin-left: auto; font-size: 11.5px; color: var(--faint); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.step .s2 { display: flex; align-items: baseline; gap: 8px; padding-left: 18px; }
+.step .sname { font-size: 12.5px; font-weight: 600; color: var(--ink-2); }
+.step.run .sname { color: var(--w-run); } .step.wait .sname { color: var(--w-wait); } .step.fail .sname { color: var(--w-fail); }
+.step .stime { font-size: 11.5px; color: var(--faint); }
+.step .snote { padding-left: 18px; font-size: 12.5px; line-height: 1.4; color: var(--ink-2); overflow-wrap: anywhere; white-space: pre-line;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
+.step .wtext { padding-left: 18px; font-size: 12.5px; color: var(--ink-2); min-width: 0; overflow-wrap: anywhere; }
+.step .impact, .step .busy-note { color: var(--faint); }
+.step .todo { margin-top: 2px; }
+.step .questions { margin: 4px 0 2px; padding-left: 20px; }
+.step .questions li { margin: 2px 0; }
+.step .wclip { max-height: 6.8em; overflow: hidden; line-height: 1.4; }
+.step.more:not(.open) .wclip { -webkit-mask-image: linear-gradient(#000 65%, transparent); mask-image: linear-gradient(#000 65%, transparent); }
+.step.open .wclip { max-height: none; }
+.step .wmore { display: none; padding: 1px 6px; min-height: 0; font-size: 12px; margin-top: 2px; }
+.step.more .wmore, .step.open .wmore { display: inline-block; }
+.step .sfoot { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding-left: 18px; margin-top: 2px; }
+.step .sfoot .chip.pr { min-height: 28px; padding: 3px 10px; font-size: 12.5px; }
+.step .md > :first-child { margin-top: 0; }
+.step .md > :last-child { margin-bottom: 0; }
+.step .md p { margin: 0 0 6px; }
+.step .md ul, .step .md ol { margin: 0 0 6px; padding-left: 20px; }
+.step .md .mdh { font-weight: 600; margin: 4px 0 4px; }
+.step .md code { background: var(--surface-2); border-radius: 4px; padding: 0 4px; font-size: 12px; }
+.step .md pre { background: var(--surface-2); border-radius: 6px; padding: 6px 8px; margin: 0 0 6px; overflow-x: auto; max-width: 100%; }
+.step .md pre code { background: transparent; padding: 0; white-space: pre; }
+.step .md a { color: inherit; text-decoration: underline; }
+.trow.hover { background: var(--focus-bg); }
+/* кнопка выезжающей панели в шапке: только уже 1440px */
+.stepsbtn { display: none; }
+@media (max-width: 1439px) {
+  .split { grid-template-columns: 248px minmax(0, 1fr); }
+  .steps { position: fixed; top: var(--head-h, 64px); right: 0; bottom: 0; height: auto; width: min(400px, 100vw); z-index: 25;
+    border-left: 0; box-shadow: var(--sh-dialog); }
+  .steps:not(.open) { display: none; }
+  .steps .sclose { display: inline-flex; }
+  body:has(.tabpanel[data-panel="tasks"]:not([hidden])) .stepsbtn { display: inline-flex; }
+}
 /* статистика по дням */
 #daily { margin-bottom: 36px; --s1: #257de0; --s2: #f47230; --s3: #00b894; --s4: #f2a600; }
 @media (prefers-color-scheme: dark) { #daily { --s1: #338ced; --s2: #e76624; --s3: #00a888; --s4: #d28e05; } }
@@ -603,9 +666,9 @@ body.modal-open { overflow: hidden; }
 @media (max-width: 860px) {
   .top-in { padding: 8px 0; }
   .tools { margin-left: 0; }
-  .wait-item { grid-template-columns: 10px minmax(0, 1fr); }
-  .wait-item .wtext, .wait-item .acts { grid-column: 2; }
-  .wait-item .acts { justify-content: flex-start; }
+  .split { grid-template-columns: minmax(0, 1fr); }
+  .plist { position: static; height: auto; max-height: 50vh; border-right: 0; border-bottom: 1px solid var(--rule); }
+  .board { padding: 16px var(--pad) 40px; }
   .tright { margin-left: 20px; width: 100%; justify-content: flex-start; }
   .bricks { padding-left: 0; }
   .brick.wide { flex-basis: 100%; }
@@ -640,13 +703,7 @@ body.modal-open { overflow: hidden; }
   <button type="button" role="tab" data-tab="settings" aria-selected="false"><span data-en="Settings">Настройки</span></button>
 </nav>
   <div class="tools">
-    <button type="button" class="waitpill" id="waitpill" hidden></button>
-    <label for="projsort" data-en="Project order">Порядок проектов</label>
-    <select id="projsort" title="Порядок проектов на доске и в расходе токенов" data-en-title="Order of projects on the board and in token usage">
-      <option value="name" data-en="A–Z">по алфавиту</option>
-      <option value="status" data-en="Last status change">по обновлению статусов</option>
-      <option value="newest" data-en="Newest task">по новой задаче</option>
-    </select>
+    <button type="button" class="waitpill stepsbtn" id="stepsbtn" aria-controls="steps" aria-expanded="false"></button>
     <button type="button" class="helpbtn" id="helpbtn" aria-haspopup="dialog" title="Что значат индикаторы" data-en-title="What the indicators mean" aria-label="Что значат индикаторы" data-en-aria-label="What the indicators mean">?</button>
   <button type="button" id="install" hidden title="Панель станет отдельным приложением: своё окно, значок на панели задач и в меню «Пуск», счётчик задач, которые ждут вас" data-en-title="The panel becomes a separate app: its own window, an icon on the taskbar and in the Start menu, a count of tasks waiting for you" data-en="Install app">Установить приложение</button>
     <button type="button" id="logout" hidden data-en="Log out">Выйти</button>
@@ -661,11 +718,19 @@ body.modal-open { overflow: hidden; }
 </div>
 
 <div class="tabpanel" data-panel="tasks" role="tabpanel">
-<section id="waits" class="card" hidden aria-labelledby="waitsttl">
-  <h2 id="waitsttl"></h2>
-  <div id="waitlist"></div>
-</section>
-
+<div class="split">
+<aside class="plist" aria-labelledby="plistttl">
+  <div class="ph">
+    <h2 id="plistttl" data-en="Projects">Проекты</h2>
+    <select id="projsort" aria-label="Порядок проектов" data-en-aria-label="Project order" title="Порядок проектов в списке, на доске и в расходе токенов" data-en-title="Order of projects in the list, on the board and in token usage">
+      <option value="name" data-en="A–Z">по алфавиту</option>
+      <option value="status" data-en="Last update">по обновлению</option>
+      <option value="newest" data-en="Newest task">по новой задаче</option>
+    </select>
+  </div>
+  <div id="plistrows"></div>
+</aside>
+<div class="board">
 <div id="projects"><section class="project skel" aria-busy="true">
   <div class="sk w1"></div>
   <div class="rows">
@@ -674,6 +739,23 @@ body.modal-open { overflow: hidden; }
   </div>
   <p data-en="connecting to the service…">подключение к службе…</p>
 </section></div>
+</div>
+<aside class="steps" id="steps" aria-label="Текущие шаги и консоли" data-en-aria-label="Current steps and consoles">
+  <div class="stabs" role="tablist" aria-label="Панели" data-en-aria-label="Panels">
+    <button type="button" class="stab" role="tab" id="stepstab" aria-selected="true" aria-controls="stepsbody"><span data-en="Current steps">Текущие шаги</span><span class="c" id="stepscount"></span></button>
+    <button type="button" class="icon-btn sclose" id="stepsclose" aria-label="Закрыть панель" data-en-aria-label="Close the panel" title="Закрыть панель" data-en-title="Close the panel"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 3.5l9 9M12.5 3.5l-9 9" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></button>
+  </div>
+  <div class="sbody" id="stepsbody" role="tabpanel" aria-labelledby="stepstab">
+    <div class="stop">
+      <div class="seg" role="radiogroup" aria-label="Какие задачи показывать" data-en-aria-label="Which tasks to show">
+        <button type="button" role="radio" data-scope="all" aria-checked="true"><span data-en="All projects">Все проекты</span></button>
+        <button type="button" role="radio" data-scope="one" aria-checked="false" id="scopeone"><span id="scopeonelbl"></span></button>
+      </div>
+    </div>
+    <div id="steplist"></div>
+  </div>
+</aside>
+</div>
 
 </div>
 
@@ -1705,50 +1787,213 @@ function waitActs(p, t) {
   return { main, open, qs };
 }
 
-function renderWaiting() {
-  const items = [], keys = new Set();
-  for (const p of last.projects) for (const t of p.tasks.filter(t => t.needs)) {
-    const k = esc(p.key), id = esc(t.id), d = dis(p.key, t.id);
-    const { main, open, qs } = waitActs(p, t);
-    const acts = [...main];
+// ---------- колонки вкладки задач: «Проекты» слева и «Текущие шаги» справа ----------
+// Выбранный проект ("" — все): на доске остаётся только он. Помним между открытиями панели.
+let selProj = "";
+try { selProj = localStorage.getItem("aiflow.selProject") || ""; } catch (e) {}
+// Чьи задачи в «Текущих шагах»: all — всех проектов, one — только выбранного. Выбор проекта ставит one, «Все проекты» — all.
+let stepScope = selProj ? "one" : "all";
+// Выезжающая панель «Текущие шаги» (уже 1440px) открыта: в памяти страницы, фоновые перерисовки её не трогают
+let stepsOpen = false;
+function saveSel() { try { localStorage.setItem("aiflow.selProject", selProj); } catch (e) {} }
+function setSel(key) {
+  selProj = key || "";
+  stepScope = selProj ? "one" : "all";
+  saveSel();
+  if (last) render(last);
+}
+// выбранный проект пропал из состояния (убран из службы, нода ушла): снова «Все проекты»
+function checkSel(s) {
+  if (!selProj || s.projects.some(p => p.key === selProj)) return;
+  selProj = ""; stepScope = "all"; saveSel();
+}
+// Вид задачи в колонках: задача, которая ждёт вас, — в «Ждут вас», даже на паузе: её кнопки не должны теряться
+function stepKind(t, st) { return st.kind === "fail" ? "fail" : t.needs ? "wait" : st.kind; }
+const STEP_REST = new Set(["queue", "hold", "blocked"]);
+function stepGroup(kind) { return kind === "fail" || kind === "wait" ? "wait" : STEP_REST.has(kind) ? "rest" : "run"; }
+// счёт незавершённых задач проекта по группам: подпись строки и полоса состояний
+function projCounts(p) {
+  const c = { fail: 0, wait: 0, run: 0, rest: 0, live: 0, needs: 0 };
+  for (const t of p.tasks || []) {
+    if (isEnded(t)) continue;
+    const st = stateOf(p, t), kind = stepKind(t, st);
+    c.live++;
+    if (t.needs || kind === "fail") c.needs++;
+    if (kind === "fail") c.fail++; else if (kind === "wait") c.wait++; else if (STEP_REST.has(kind)) c.rest++; else c.run++;
+  }
+  return c;
+}
+function projBar(c) {
+  const segs = [["fail", c.fail], ["wait", c.wait], ["run", c.run], ["rest", c.rest]].filter(x => x[1]);
+  const tip = c.live ? T(`застряли: ${c.fail} · ждут вас: ${c.wait} · идут: ${c.run} · в очереди или на паузе: ${c.rest}`,
+    `stuck: ${c.fail} · waiting for you: ${c.wait} · running: ${c.run} · queued or paused: ${c.rest}`) : T("задач нет", "no tasks");
+  return `<div class="pbar" data-tip="${esc(tip)}">${segs.length ? segs.map(([k, n]) => `<i class="${k}" style="--n:${n}"></i>`).join("") : `<i class="empty"></i>`}</div>`;
+}
+// подпись строки проекта: самое важное одно — пауза, красная ветка, ждут вас, сколько задач
+function projSub(p, c) {
+  if (p.error) return ["fail", p.error];
+  if (p.paused) return ["", T("очередь на паузе", "queue paused")];
+  const hold = p.review_hold;
+  if (hold) return hold.rerun ? ["", T(`перезапуск сборки ${p.base}`, `rerun of the ${p.base} build`)] : ["fail", T(`${p.base} красная`, `${p.base} is red`)];
+  if (c.needs) return ["wait", T(`ждут вас: ${c.needs} из ${c.live}`, `waiting for you: ${c.needs} of ${c.live}`)];
+  if (c.live) return ["", T(`задач: ${c.live}`, `tasks: ${c.live}`)];
+  return ["none", T("задач нет", "no tasks")];
+}
+function renderProjList(s) {
+  const list = sortProjects(s.projects), total = { fail: 0, wait: 0, run: 0, rest: 0, live: 0, needs: 0 };
+  const rows = list.map(p => {
+    const c = projCounts(p);
+    for (const k in total) total[k] += c[k];
+    const k = esc(p.key), name = pname(p), sel = selProj === p.key;
+    const giveTip = T(`Дать задачу в ${name}`, `Give a task to ${name}`);
+    const give = p.error ? "" : `<button type="button" class="pi" ${SERVER ? `data-newtask="${k}"` : `data-act="open_orchestrator" data-project="${k}"`} title="${T("Дать задачу", "Give a task")}" aria-label="${esc(giveTip)}">+</button>`;
+    const gear = p.error ? "" : `<button type="button" class="pi" data-psettings="${k}" title="${T("Настройки проекта", "Project settings")}" aria-label="${esc(T(`Настройки проекта ${name}`, `Project settings ${name}`))}">${GEAR}</button>`;
+    const sub = projSub(p, c);
+    return `<div class="prow${sel ? " sel" : ""}" role="button" tabindex="0" data-pick="${k}" aria-pressed="${sel}">`
+      + `<div class="pr1"><span class="pn" title="${esc(name)}">${esc(name)}</span>${give}${gear}</div>`
+      + `<div class="psub ${sub[0]}" title="${esc(sub[1])}">${esc(sub[1])}</div>${projBar(c)}</div>`;
+  });
+  const allSub = T(`задач в работе: ${total.live}`, `tasks in progress: ${total.live}`)
+    + (total.needs ? T(` · ждут вас: ${total.needs}`, ` · waiting for you: ${total.needs}`) : "");
+  const all = `<div class="prow${selProj ? "" : " sel"}" role="button" tabindex="0" data-pick="" aria-pressed="${!selProj}">`
+    + `<div class="pr1"><span class="pn">${T("Все проекты", "All projects")}</span></div>`
+    + `<div class="psub${total.needs ? " wait" : ""}">${esc(allSub)}</div>${projBar(total)}</div>`;
+  setHTML($("plistrows"), list.length ? all + rows.join("") : "");
+}
+
+// Карточка текущего шага: задача, её шаг и что происходит; у задачи, которая ждёт вас, — все её кнопки
+function stepCard(p, t, st, kind, showProj) {
+  const k = esc(p.key), id = esc(t.id), me = refOf(p.key, t.id), d = dis(p.key, t.id);
+  const sc = stepCount(t), stage = t.stage;
+  const name = Number.isInteger(stage) && stage >= 0 && stage < STATIONS.length ? STATIONS[stage] : "";
+  const m = Number.isInteger(stage) ? stepMin(t, stage) : 0;
+  const when = m ? dur(m) : time(t.state_at || t.updated_at);
+  const head = `<div class="s1"><span class="sdot"></span><button type="button" class="sid" data-goto="${esc(me)}" title="${T("Показать задачу на доске", "Show the task on the board")}">${id}</button>`
+    + (showProj ? `<span class="sproj">· ${esc(pname(p))}</span>` : "")
+    + (sc ? `<span class="sno" title="${esc(T(`Шаг ${sc.n} из ${sc.total}`, `Step ${sc.n} of ${sc.total}`))}">${sc.n}/${sc.total}</span>` : "") + `</div>`;
+  const line2 = name ? `<div class="s2"><span class="sname">${esc(name)}</span>${when ? `<span class="stime">${esc(when)}</span>` : ""}</div>` : "";
+  const acts = [];
+  let body = "", open = false;
+  if (t.needs || kind === "fail") {
+    const wa = waitActs(p, t);
+    acts.push(...wa.main);
     if (t.pr_url) acts.push(prButton(t));
     for (const s of (t.serve || []).filter(s => s.alive)) acts.push(serveChip(s));
-    if (open) acts.push(open);
-    acts.push(`<button type="button" class="s danger" data-cancel="${id}" data-project="${k}"${d}>${T("Снять", "Cancel")}</button>`);
-    const asked = qs.length ? `<ol class="questions">${qs.map(q => `<li><div class="md">${md(q)}</div></li>`).join("")}</ol>` : "";
-    const wkey = p.key + "|" + t.id;
-    keys.add(wkey);
-    const isOpen = waitOpen.has(wkey);
-    items.push(`<div class="wait-item${t.state === "needs_human" ? " fail" : ""}${isOpen ? " open" : ""}" data-wkey="${esc(wkey)}"><span class="wdot"></span>
-      <button type="button" class="wid" data-goto="${esc(wkey)}" title="${T("Показать задачу на доске", "Show the task on the board")}"><b>${id}</b> <span>· ${esc(pname(p))}</span></button>
-      <div class="wtext"><div class="wclip"><div class="md">${md(t.needs)}</div><div class="impact">· ${esc(t.title)}</div>${asked}${t.action ? `<div class="todo"><b>${T("Что сделать:", "What to do:")}</b><div class="md">${md(t.action)}</div></div>` : ""}</div><button type="button" class="wmore quiet s" data-wmore="${esc(wkey)}" aria-expanded="${isOpen}">${isOpen ? T("Свернуть", "Collapse") : T("Показать полностью", "Show in full")}</button>${d ? `<div class="busy-note">${T("Принято, ждёт прохода очереди…", "Accepted, waiting for the queue pass…")}</div>` : ""}</div>
-      <div class="acts">${acts.join("")}</div></div>`);
+    if (wa.open) acts.push(wa.open);
+    const asked = wa.qs.length ? `<ol class="questions">${wa.qs.map(q => `<li><div class="md">${md(q)}</div></li>`).join("")}</ol>` : "";
+    open = waitOpen.has(me);
+    body = `<div class="wtext"><div class="wclip"><div class="md">${md(t.needs || describe(t, st))}</div><div class="impact">· ${esc(t.title)}</div>${asked}${t.action ? `<div class="todo"><b>${T("Что сделать:", "What to do:")}</b><div class="md">${md(t.action)}</div></div>` : ""}</div>`
+      + `<button type="button" class="wmore quiet s" data-wmore="${esc(me)}" aria-expanded="${open}">${open ? T("Свернуть", "Collapse") : T("Показать полностью", "Show in full")}</button>`
+      + (d ? `<div class="busy-note">${T("Принято, ждёт прохода очереди…", "Accepted, waiting for the queue pass…")}</div>` : "") + `</div>`;
+  } else {
+    const desc = describe(t, st);
+    body = desc ? `<div class="snote" title="${esc(desc)}">${esc(desc)}</div>` : "";
+    acts.push(...st.blockers.map(b => blockerChip(p, b)));
+  }
+  if (t.hold && !isClosed(t)) acts.push(`<button type="button" class="s${acts.some(a => a.includes(" primary")) ? "" : " primary"}" data-act="unhold" data-project="${k}" data-id="${id}"${d}>${T("Продолжить", "Resume")}</button>`);
+  if (t.needs || kind === "fail") acts.push(`<button type="button" class="s danger" data-cancel="${id}" data-project="${k}"${d}>${T("Снять", "Cancel")}</button>`);
+  const ci = (!isEnded(t) && [4, 5].includes(t.stage ?? 0) ? ciChip(me, t) : "") + (amHook(t) ? amChip(me, t) : "");
+  const foot = ci + acts.join("");
+  return `<div class="step ${kind}${open ? " open" : ""}" data-step="${esc(me)}">${head}${line2}${body}${foot ? `<div class="sfoot">${foot}</div>` : ""}</div>`;
+}
+const STEP_GROUPS = [["wait", ["Ждут вас", "Waiting for you"]], ["run", ["Идут", "Running"]],
+  ["rest", ["В очереди, на паузе, ждут другие задачи", "Queued, paused, waiting for other tasks"]]];
+function renderSteps() {
+  const s = last, one = stepScope === "one" && selProj;
+  const projects = sortProjects(one ? s.projects.filter(p => p.key === selProj) : s.projects).filter(p => !p.error);
+  const items = [], keys = new Set();
+  for (const p of projects) for (const t of (p.tasks || []).filter(t => !isEnded(t))) {
+    const st = stateOf(p, t), kind = stepKind(t, st);
+    items.push({ p, t, st, kind, g: stepGroup(kind) });
+    keys.add(refOf(p.key, t.id));
   }
   for (const k of [...waitOpen]) if (!keys.has(k)) waitOpen.delete(k);
-  $("waits").hidden = items.length === 0;
-  $("waitsttl").textContent = T(`Ждут вас — ${items.length}`, `Waiting for you — ${items.length}`);
-  setHTML($("waitlist"), items.join(""));
-  measureWaiting();
+  // внутри группы: застрявшие раньше ждущих, дальше — новые сверху; проекты — в выбранном порядке
+  const order = new Map(projects.map((p, i) => [p.key, i]));
+  items.sort((a, b) => (a.kind === "fail" ? 0 : 1) - (b.kind === "fail" ? 0 : 1) || order.get(a.p.key) - order.get(b.p.key) || newestCreatedFirst(a.t, b.t));
+  const html = STEP_GROUPS.map(([g, title]) => {
+    const list = items.filter(x => x.g === g);
+    if (!list.length) return "";
+    return `<section class="sgroup"><h3 class="${g}">${T(...title)}<span class="c">${list.length}</span></h3>`
+      + list.map(x => stepCard(x.p, x.t, x.st, x.kind, !one)).join("") + `</section>`;
+  }).join("");
+  setHTML($("steplist"), html || `<div class="empty">${T("Задач в работе нет.", "No tasks in progress.")}</div>`);
+  const waits = items.filter(x => x.g === "wait").length;
+  $("stepscount").textContent = items.length;
+  $("stepsbtn").textContent = T(`Текущие шаги · ${items.length} · ждут вас ${waits}`, `Current steps · ${items.length} · waiting for you ${waits}`);
+  // переключатель охвата: «Только <проект>» доступен, когда проект выбран
+  const sel = selProj && s.projects.find(p => p.key === selProj);
+  $("scopeonelbl").textContent = sel ? T(`Только ${pname(sel)}`, `Only ${pname(sel)}`) : T("Выбранный проект", "Selected project");
+  $("scopeone").disabled = !sel;
+  for (const b of document.querySelectorAll("[data-scope]")) b.setAttribute("aria-checked", String(b.dataset.scope === (one ? "one" : "all")));
+  paintSteps();
+  measureSteps();
 }
-// Раскрытые элементы «Ждут вас» ("проект|id"): в памяти страницы, забываются, когда элемент уходит из списка
+function paintSteps() {
+  $("steps").classList.toggle("open", stepsOpen);
+  $("stepsbtn").setAttribute("aria-expanded", String(stepsOpen));
+}
+function setStepsOpen(on) {
+  stepsOpen = on;
+  if (on && tab !== "tasks") showTab("tasks");
+  paintSteps();
+  measureSteps();
+  if (on) $("stepstab").focus();
+}
+// Раскрытые описания карточек ("проект|id"): в памяти страницы, забываются, когда задача уходит из списка
 const waitOpen = new Set();
-// Кнопка «Показать полностью» нужна, только если текст реально не влез в свёрнутую высоту (скрытая вкладка меряется нулём)
-function measureWaiting() {
-  const list = $("waitlist");
+// Кнопка «Показать полностью» нужна, только если текст реально не влез в свёрнутую высоту (скрытая колонка меряется нулём)
+function measureSteps() {
+  const list = $("steplist");
   if (!list || !list.offsetParent) return;
-  for (const it of list.querySelectorAll(".wait-item:not(.open)")) {
+  for (const it of list.querySelectorAll(".step:not(.open)")) {
     const c = it.querySelector(".wclip");
     it.classList.toggle("more", !!c && c.scrollHeight > c.clientHeight + 1);
   }
 }
-window.addEventListener("resize", measureWaiting);
+window.addEventListener("resize", measureSteps);
 document.addEventListener("click", e => {
   const b = e.target.closest("[data-wmore]");
-  if (!b) return;
-  const k = b.dataset.wmore;
-  if (waitOpen.has(k)) waitOpen.delete(k); else waitOpen.add(k);
-  renderWaiting();
+  if (b) {
+    const k = b.dataset.wmore;
+    if (waitOpen.has(k)) waitOpen.delete(k); else waitOpen.add(k);
+    if (last) renderSteps();
+    return;
+  }
+  const sc = e.target.closest("[data-scope]");
+  if (sc && !sc.disabled) { stepScope = sc.dataset.scope; if (last) renderSteps(); return; }
+  if (e.target.closest("#stepsbtn")) return setStepsOpen(!stepsOpen);
+  if (e.target.closest("#stepsclose")) { setStepsOpen(false); return $("stepsbtn").focus(); }
+  const pk = e.target.closest("[data-pick]");
+  if (pk && !e.target.closest("button, a, select")) setSel(pk.dataset.pick);
 });
+document.addEventListener("keydown", e => {
+  const pk = e.target.closest && e.target.closest("[data-pick]");
+  if (pk && e.target === pk && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); return setSel(pk.dataset.pick); }
+});
+// Escape закрывает выезжающую панель, если не открыто ничего поверх (меню, окно CI, окно, переписка).
+// Слушатель на перехвате: обработчики меню и окна CI, снимающие их по Escape, ещё не сработали.
+document.addEventListener("keydown", e => {
+  if (e.key !== "Escape" || !stepsOpen || openMenu || ciRef || document.querySelector(".scrim:not([hidden]), #viewer:not([hidden])")) return;
+  if (!matchMedia("(max-width: 1439px)").matches) return;
+  setStepsOpen(false);
+  $("stepsbtn").focus();
+}, true);
+// Наведение на карточку подсвечивает строку задачи на доске
+let hoverRow = null;
+document.addEventListener("mouseover", e => {
+  const c = e.target.closest && e.target.closest(".step[data-step]");
+  const row = c ? document.querySelector(`[data-row="${CSS.escape(c.dataset.step)}"]`) : null;
+  if (row === hoverRow) return;
+  if (hoverRow) hoverRow.classList.remove("hover");
+  hoverRow = row;
+  if (row) row.classList.add("hover");
+});
+// Боковые колонки прилипают под шапкой: её высота меняется (перенос вкладок, окно оболочки)
+const headEl = document.querySelector("header.top");
+function setHeadH() { document.documentElement.style.setProperty("--head-h", headEl.offsetHeight + "px"); }
+if (window.ResizeObserver) new ResizeObserver(setHeadH).observe(headEl);
+setHeadH();
 
 // Markdown агентских текстов: сначала экранирование, потом безопасное подмножество (абзацы, списки, заголовки, код, ссылки http/https)
 function mdInline(s) {
@@ -2199,25 +2444,27 @@ function ciPopHTML(ref) {
 }
 // одно окно за раз: открывается наведением или щелчком по метке; щелчок закрепляет его
 const cipop = $("cipop");
-let ciRef = null, ciPinned = false, ciTimer = 0;
+// ciEl — метка, у которой открыто окно: одна и та же метка CI стоит и на доске, и в карточке текущего шага
+let ciRef = null, ciPinned = false, ciTimer = 0, ciEl = null;
 function ciPlace() {
-  const a = ciRef && document.querySelector(`[data-ci="${CSS.escape(ciRef)}"]`);
+  const a = ciEl && ciEl.isConnected && ciEl.dataset.ci === ciRef ? ciEl : ciRef && document.querySelector(`[data-ci="${CSS.escape(ciRef)}"]`);
   if (!a) return ciClose();
   const r = a.getBoundingClientRect(), w = cipop.offsetWidth, h = cipop.offsetHeight;
   cipop.style.left = Math.max(8, Math.min(window.innerWidth - w - 8, r.left)) + "px";
   const below = r.bottom + 6, above = r.top - 6 - h;
   cipop.style.top = (below + h > window.innerHeight - 8 && above >= 8 ? above : Math.max(8, below)) + "px";
 }
-function ciOpen(ref, pin) {
+function ciOpen(ref, pin, el) {
   clearTimeout(ciTimer);
   ciPinned = (ciPinned && ciRef === ref) || pin;
   ciRef = ref;
+  if (el) ciEl = el;
   ciBusyRender(ref);
   cipop.hidden = false;
   ciPlace();
 }
 function ciBusyRender(ref) { setHTML(cipop, ciPopHTML(ref)); }
-function ciClose() { clearTimeout(ciTimer); ciRef = null; ciPinned = false; cipop.hidden = true; }
+function ciClose() { clearTimeout(ciTimer); ciRef = null; ciEl = null; ciPinned = false; cipop.hidden = true; }
 function ciRefresh() {
   if (!ciRef) return;
   if (ciRef.endsWith(BASE_SUFFIX) ? !(projectAt(baseRef(ciRef)) || {}).base_ci : !taskAt(baseRef(ciRef))) return ciClose();
@@ -2238,7 +2485,7 @@ async function ciRerun(ref) {
 }
 document.addEventListener("mouseover", e => {
   const c = e.target.closest && e.target.closest("[data-ci]");
-  if (c) return ciOpen(c.dataset.ci, false);
+  if (c) return ciOpen(c.dataset.ci, false, c);
   if (e.target.closest && e.target.closest("#cipop")) clearTimeout(ciTimer);
 });
 document.addEventListener("mouseout", e => {
@@ -2249,7 +2496,7 @@ document.addEventListener("mouseout", e => {
 });
 document.addEventListener("focusin", e => {
   const c = e.target.closest && e.target.closest("[data-ci]");
-  if (c) ciOpen(c.dataset.ci, false);
+  if (c) ciOpen(c.dataset.ci, false, c);
 });
 document.addEventListener("focusout", e => {
   if (!ciRef || ciPinned) return;
@@ -2589,12 +2836,16 @@ function render(s) {
   if (!SERVER) showNode(s.node);
   // перерисовка без связи (меню, сворачивание) не должна возвращать «служба работает»: успешная загрузка снимает is-off раньше
   if (document.body.classList.contains("is-off")) $("sub").textContent = T("нет связи", "no connection");
-  renderWaiting();
+  checkSel(s);
+  renderProjList(s);
+  renderSteps();
   setBadge(s.projects.reduce((sum, p) => sum + (p.tasks || []).filter(t => t.needs).length, 0));
+  // выбран проект в левой колонке — на доске только он
+  const shown = selProj ? s.projects.filter(p => p.key === selProj) : s.projects;
   setHTML($("projects"), !n ? `<section class="empty-card">${FOLDER}<h2>${T("Проектов пока нет", "No projects yet")}</h2><p>${SERVER
     ? T("Ноды ещё не прислали проекты: запустите <code>aiflow up</code> в каталоге проекта на ноде.", "The nodes have not sent any projects yet: run <code>aiflow up</code> in a project folder on a node.")
     : T("Добавьте проект: <code>aiflow up</code> в его каталоге.", "Add a project: <code>aiflow up</code> in its folder.")}</p></section>`
-    : SERVER ? renderNodeGroups(s.projects) : sortProjects(s.projects).map(renderProject).join(""));
+    : SERVER ? renderNodeGroups(shown) : sortProjects(shown).map(renderProject).join(""));
   renderUsage();
   renderStats();
   renderEvents();
@@ -2603,11 +2854,13 @@ function render(s) {
   ciRefresh();
 }
 
-// «Ждут вас» → строка задачи на доске: вкладка задач, проект развёрнут, задача и её связи подсвечены
+// Карточка «Текущих шагов» → строка задачи на доске: вкладка задач, проект показан и развёрнут, задача и её связи подсвечены
 function gotoTask(ref) {
   const i = ref.lastIndexOf("|"), key = ref.slice(0, i), t = taskAt(ref);
   if (!t) return;
   showTab("tasks");
+  if (selProj && selProj !== key) { selProj = ""; saveSel(); }  // доска показывает другой проект: снова все
+  if (stepsOpen && matchMedia("(max-width: 1439px)").matches) { stepsOpen = false; paintSteps(); }  // панель закрыла бы строку
   if (projClosed.has(key)) toggleProject(key);
   if (isEnded(t)) showEnded.add(key);
   hl = ref;
@@ -2639,7 +2892,7 @@ document.addEventListener("click", (e) => {
   const cc = e.target.closest("[data-ci]");
   if (cc) {  // щелчок закрепляет окно, второй — закрывает
     const ref = cc.dataset.ci;
-    if (ciRef === ref && ciPinned) ciClose(); else ciOpen(ref, true);
+    if (ciRef === ref && ciPinned) ciClose(); else ciOpen(ref, true, cc);
     return;
   }
   if (ciRef && !e.target.closest("#cipop")) ciClose();
@@ -2670,10 +2923,6 @@ document.addEventListener("click", (e) => {
   }
   const gt = e.target.closest("[data-goto]");
   if (gt) return gotoTask(gt.dataset.goto);
-  if (e.target.closest("#waitpill")) {
-    showTab("tasks");
-    return $("waits").scrollIntoView({ block: "start", behavior: "smooth" });
-  }
   if (e.target.closest("#offretry")) return loadStamped();
   const out = !SERVER && e.target.closest('a[target="_blank"]');
   if (out && /^https?:\/\//.test(out.href) && e.button === 0 && !(e.ctrlKey || e.shiftKey || e.metaKey || e.altKey)) {
@@ -3326,7 +3575,7 @@ function showTab(name, focus) {
   for (const el of document.querySelectorAll(".tabpanel")) el.hidden = el.dataset.panel !== name;
   try { localStorage.setItem("aiflow.tab", name); } catch (e) {}
   if (location.hash.slice(1) !== name) history.replaceState(null, "", "#" + name);
-  if (name === "tasks") measureWaiting();
+  if (name === "tasks") measureSteps();
   if (name === "stats") loadDaily();
   if (name === "nodes") loadNodes();
   if (name === "audit") loadAudit(true);
@@ -3351,8 +3600,6 @@ function renderTabs() {
   $("tabwait").hidden = !waiting;
   $("tabwait").textContent = waiting;
   $("tabwait").title = T(`Ждут вас: ${waiting}`, `Waiting for you: ${waiting}`);
-  $("waitpill").hidden = !waiting;
-  $("waitpill").textContent = T(`Ждут вас · ${waiting}`, `Waiting for you · ${waiting}`);
   $("usage-empty").hidden = !$("usage").hidden;
   const keys = (last ? last.projects : []).map(p => p.key).join(",");
   if (keys !== daily.keys) { daily.keys = keys; fillProjects(); }
