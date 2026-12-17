@@ -1,3 +1,5 @@
 * text=auto eol=lf
 *.cmd text eol=crlf
 *.bat text eol=crlf
+# Vendored minified bundles (xterm.js holds raw control characters): kept byte for byte, no text diff.
+dotnet/src/Aiflow.Web/Panel/web/vendor/*.js binary linguist-vendored
