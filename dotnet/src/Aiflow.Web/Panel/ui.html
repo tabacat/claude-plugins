@@ -542,28 +542,27 @@ button.bh.go:hover .bn { text-decoration: underline; text-underline-offset: 3px;
 .brick.cancelled { background: var(--surface); color: var(--fail-text); box-shadow: inset 0 0 0 1px var(--fail-line); }
 /* сессии шага (дизайн v2.1.0): значок консоли со счётчиком, половинки раундов ревью на текущем бруске, точки на пройденном */
 .brick .bcon { margin-left: auto; align-self: center; flex: none; height: 22px; min-height: 0; min-width: 24px; padding: 0 5px; gap: 3px; border: 0; border-radius: 5px;
-  background: rgba(28, 33, 29, .07); color: inherit; font-size: 11px; font-weight: 600; }
-.brick .bcon:hover { background: rgba(28, 33, 29, .14); }
-.brick.run .bcon, .brick.merged .bcon { background: rgba(255, 255, 255, .16); color: #fff; }
-.brick.run .bcon:hover, .brick.merged .bcon:hover { background: rgba(255, 255, 255, .26); }
-@media (prefers-color-scheme: dark) { .brick .bcon { background: rgba(255, 255, 255, .1); } .brick .bcon:hover { background: rgba(255, 255, 255, .18); } }
+  background: color-mix(in srgb, var(--ink) 7%, transparent); color: inherit; font-size: 11px; font-weight: 600; }
+.brick .bcon:hover { background: color-mix(in srgb, var(--ink) 14%, transparent); }
+.brick.run .bcon, .brick.merged .bcon { background: color-mix(in srgb, var(--on-run) 16%, transparent); color: var(--on-run); }
+.brick.run .bcon:hover, .brick.merged .bcon:hover { background: color-mix(in srgb, var(--on-run) 26%, transparent); }
 .brick .rnds { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 3px; }
 .brick .rnd { display: inline-flex; align-items: stretch; border-radius: 6px; overflow: hidden; box-shadow: inset 0 0 0 1px var(--track); }
 .brick .rnd .rn { display: inline-flex; align-items: center; padding: 0 6px; font-size: 11px; font-weight: 600; opacity: .85; }
 .brick .rh { display: inline-flex; align-items: center; min-height: 0; padding: 3px 7px; border: 0; border-radius: 0; font-size: 11.5px; font-weight: 500; line-height: 1.3; }
 .brick .rh.run { font-weight: 650; }
-.brick .rh.done { background: #DFE3DF; color: #3F4741; } .brick .rh.run { background: #1F4FA8; color: #fff; }
-.brick .rh.wait { background: #F6E3C4; color: #5C3A06; } .brick .rh.fail { background: #FBE1DF; color: #8C1D18; }
-.brick .rh.next { background: transparent; color: var(--faint); box-shadow: inset 0 0 0 1px var(--track); } .brick .rh.ok { background: #E3F0E6; color: #1F5E33; }
+.brick .rh.done { background: var(--stack-2); color: var(--ink-2); } .brick .rh.run { background: var(--run); color: var(--on-run); }
+.brick .rh.wait { background: var(--wait-fill); color: var(--wait-text); } .brick .rh.fail { background: var(--fail-fill); color: var(--fail-text); }
+.brick .rh.next { background: transparent; color: var(--faint); box-shadow: inset 0 0 0 1px var(--track); } .brick .rh.ok { background: var(--ok-fill); color: var(--ok-text); }
 .brick button.rh:hover { filter: brightness(.94); }
-.brick.run .rnd { box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .3); }
-.brick.run .rh.done { background: rgba(255, 255, 255, .2); color: #fff; } .brick.run .rh.run { background: #fff; color: #1F4FA8; }
-.brick.run .rh.next { color: rgba(255, 255, 255, .72); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .38); }
+.brick.run .rnd { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--on-run) 30%, transparent); }
+.brick.run .rh.done { background: color-mix(in srgb, var(--on-run) 20%, transparent); color: var(--on-run); } .brick.run .rh.run { background: var(--on-run); color: var(--run); }
+.brick.run .rh.next { color: color-mix(in srgb, var(--on-run) 72%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--on-run) 38%, transparent); }
 .brick .rdots { display: flex; gap: 6px; margin-top: 2px; }
 .brick .rdot { display: inline-flex; gap: 2px; }
-.brick .rdot > * { width: 9px; height: 9px; min-height: 0; padding: 0; border: 0; border-radius: 50%; background: #6B736D; }
-.brick .rdot .run { background: #1F4FA8; } .brick .rdot .wait { background: #A86A12; } .brick .rdot .fail { background: #B3261E; } .brick .rdot .ok { background: #2F8A4A; }
-.brick .rdot .next { background: transparent; box-shadow: inset 0 0 0 1.5px #A7AEA8; }
+.brick .rdot > * { width: 9px; height: 9px; min-height: 0; padding: 0; border: 0; border-radius: 50%; background: var(--faint); }
+.brick .rdot .run { background: var(--run); } .brick .rdot .wait { background: var(--wait-ring); } .brick .rdot .fail { background: var(--fail-ring); } .brick .rdot .ok { background: var(--hook-ok); }
+.brick .rdot .next { background: transparent; box-shadow: inset 0 0 0 1.5px var(--track); }
 .tnow { font-size: 12px; color: var(--muted); white-space: nowrap; }
 .brick .note { font-size: 12.5px; line-height: 1.4; white-space: pre-line; overflow-wrap: anywhere; overflow: hidden;
   display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; line-clamp: 4; }
@@ -2670,8 +2669,8 @@ function ssDots(p, t) {
   const rounds = SERVER ? [] : ((t.session_steps || {}).rounds) || [];
   if (!rounds.length) return "";
   return `<span class="rdots" role="group" aria-label="${T("Раунды ревью", "Review rounds")}">` + rounds.map(r =>
-    `<span class="rdot">` + ssHalves(r).map(([s, key, label]) => {
-      const tip = esc(T(`Раунд ${r.n}, ${label}: ${ssWord(s)}`, `Round ${r.n}, ${label}: ${ssWord(s)}`));
+    `<span class="rdot">` + ssHalves(r).map(([s, key, , full]) => {
+      const tip = esc(full);
       return key ? `<button type="button" class="${s}" ${ssAttrs(p, t, key)} title="${tip}" aria-label="${tip}"></button>` : `<span class="${s}" title="${tip}"></span>`;
     }).join("") + `</span>`).join("") + `</span>`;
 }
@@ -4290,11 +4289,11 @@ async function conText(c, s) {
   box.scrollTop = box.scrollHeight;
 }
 const SS_DOT = { working: "run", waiting: "wait", failed: "fail" };
-// Лента сессий задачи в шапке консоли: все сессии по шагам, активная выделена; только когда сессий больше одной
+// Лента сессий задачи в шапке консоли: все сессии по шагам, активная выделена; нет только у задачи без сессий
 function conStrip(c) {
   const strip = $("cstrip");
   const items = c && c.task ? ssItems(findTask(c.project, c.task)) : [];
-  strip.hidden = items.length < 2;
+  strip.hidden = !items.length;
   if (strip.hidden) return setHTML(strip, "");
   const on = conItemOf(c), p = { key: c.project }, t = { id: c.task };
   setHTML(strip, items.map((s, i) => {
@@ -4427,6 +4426,8 @@ async function conRestore() {
     const c = conAdd(info.project, info.task || null, info.kind);
     const bound = alive(c) && c.terminal !== info.id ? list.find(x => x.id === c.terminal) : null;
     if (bound && bound.state === "running" && info.state !== "running") continue;
+    // сохранённый вид text уступает только идущей консоли службы, не завершённой
+    if (c.view === "text" && info.state !== "running") continue;
     Object.assign(c, { terminal: info.id, sid: info.sid, kind: info.kind, state: info.state, exitCode: info.exitCode ?? null, view: "term", sel: null });
   }
   for (const c of CON.tabs) if (alive(c)) conConnect(c);

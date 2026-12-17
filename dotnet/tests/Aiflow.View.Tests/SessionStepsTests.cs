@@ -1,6 +1,5 @@
 using System.Globalization;
 using System.Text.Json.Nodes;
-using Aiflow.Core;
 
 namespace Aiflow.View.Tests;
 
@@ -104,6 +103,22 @@ public sealed class SessionStepsTests : ViewCase
         Assert.Equal("ses_r#r2", (string?)rounds[1]["review"]!["key"]);
         Assert.Equal("reviewer", (string?)row["session_now"]!["role"]);
         Assert.Equal("ревьюер opencode", (string?)row["session_now"]!["label"]);
+    }
+
+    [Fact]
+    public void AReviewerPhaseWithoutASessionYetWorksNow()
+    {
+        AddNew("a", new JsonObject
+        {
+            ["state"] = "in_review",
+            ["pr"] = 5,
+            ["sessions"] = new JsonObject { ["worker"] = new JsonArray(Entry("w1", 100)) },
+        });
+        LivePhase(new JsonObject { ["phase"] = "reviewer", ["round"] = 1 });
+
+        var row = Row(sessions: J("""{"w1": {"state": "idle"}}"""));
+        Assert.Equal("reviewer", (string?)row["session_now"]!["role"]);
+        Assert.Empty(Rounds(row));
     }
 
     [Fact]

@@ -711,7 +711,8 @@ public static partial class ViewState
     public static JsonObject? SessionNow(Store store, JsonObject t, JsonObject cur, JsonObject? sessions)
     {
         var ph = Phase(store, Py.Str(t["id"]));
-        if (Py.Truthy(ph["session"]) && Py.AsString(ph["phase"]) is "reviewer" or "plan_reviewer" && ProcessInfo.OwnerAlive(ph) != 0)
+        // the reviewer phase is live before opencode reports its session id: the phase and its owner are enough
+        if (Py.AsString(ph["phase"]) is "reviewer" or "plan_reviewer" && ProcessInfo.OwnerAlive(ph) != 0)
         {
             return new JsonObject { ["role"] = "reviewer", ["label"] = Lang.L("ревьюер opencode", "opencode reviewer") };
         }
