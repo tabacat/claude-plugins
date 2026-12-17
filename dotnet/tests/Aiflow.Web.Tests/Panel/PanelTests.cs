@@ -259,6 +259,8 @@ public sealed partial class PanelTests : IDisposable
         foreach (var file in files)
         {
             var name = Path.GetFileName(file);
+            // raw control characters are written as \xNN escapes: the review refuses a diff that holds them
+            Assert.DoesNotContain(await File.ReadAllBytesAsync(file), b => b is < 0x20 and not (0x09 or 0x0A or 0x0D) or 0x7F);
             var response = await _host.Client.GetAsync("/vendor/" + name);
 
             Assert.Equal(HttpStatusCode.OK, response.StatusCode);
