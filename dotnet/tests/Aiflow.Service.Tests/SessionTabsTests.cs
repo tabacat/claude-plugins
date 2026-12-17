@@ -368,6 +368,40 @@ public sealed class SessionTabsTests : PanelCase
         Assert.Empty(Launched);
     }
 
+    [Fact]
+    public void Home_coordinator_opens_in_the_home_folder_without_a_project()
+    {
+        var roots = new List<string>();
+        Seams = Seams with { Claude = root => { roots.Add(root); return Claude; } };
+        var terminals = new FakeTerminals();
+        var actions = PanelActions(terminals);
+        var home = new JsonObject { ["home"] = true, ["target"] = "panel", ["project"] = null };
+
+        var (status, body) = Run("open_orchestrator", (JsonObject)home.DeepClone(), actions: actions);
+        Assert.Equal((200, "coordinator", true), (status, Py.AsString(body["kind"]), (bool)body["started"]!));
+        var sid = Py.Str(body["sid"]);
+        var opened = Assert.Single(terminals.Opened);
+        Assert.Equal(("coordinator", "~home", (string?)null, sid, Home), (opened.Kind, opened.Project, opened.Task, opened.Sid, opened.Cwd));
+        var launch = Assert.Single(Claude.Launched);
+        Assert.Equal(("aiflow-home", null), (Py.AsString(launch["name"]), Py.AsString(launch["agent"])));
+        Assert.Equal([Home], roots.Distinct());
+
+        // the chat runs: the same session, no second launch
+        var again = Run("open_orchestrator", (JsonObject)home.DeepClone(), actions: actions).Body;
+        Assert.Equal((false, sid), ((bool)again["started"]!, Py.Str(again["sid"])));
+        Assert.Single(Claude.Launched);
+    }
+
+    [Fact]
+    public void Home_coordinator_opens_only_in_the_panel()
+    {
+        var (status, _) = Run("open_orchestrator", new JsonObject { ["home"] = true, ["project"] = null },
+            actions: PanelActions(new FakeTerminals()));
+
+        Assert.Equal(400, status);
+        Assert.Empty(Claude.Launched);
+    }
+
     private LocalActions PanelActions(FakeTerminals terminals) =>
         PanelHost.ActionsOf(new LocalProjects(() => [Root], Clock), null, () => { }, Seams, terminals);
 

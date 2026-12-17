@@ -612,6 +612,10 @@ button.bh.go:hover .bn { text-decoration: underline; text-underline-offset: 3px;
 .empty-card code { color: var(--ink); }
 /* легенда индикаторов — в окне по кнопке «?» в шапке; цвет бруска и слово состояния — одного цвета */
 .helpbtn { width: 34px; padding: 0; border-radius: 50%; font-size: 15px; font-weight: 650; }
+/* Чат координатора aiflow: пока открыта его вкладка, кнопка залита тёмным */
+.coordbtn { gap: 7px; padding: 0 12px; }
+.coordbtn svg { width: 16px; height: 16px; flex: none; }
+.coordbtn.on, .coordbtn.on:hover { background: var(--ink); color: var(--surface); border-color: var(--ink); }
 .dialog.tlegend { width: min(560px, 100%); }
 .tlegend p.lgnote { color: var(--muted); font-size: 12.5px; }
 .tlegend .sw { display: flex; flex-direction: column; gap: 8px; font-size: 13.5px; color: var(--ink-2); }
@@ -805,6 +809,7 @@ body.modal-open { overflow: hidden; }
 </nav>
   <div class="tools">
     <button type="button" class="waitpill stepsbtn" id="stepsbtn" aria-controls="steps" aria-expanded="false"></button>
+    <button type="button" class="coordbtn" id="coordbtn" aria-pressed="false" title="Чат координатора: общие задачи aiflow — поставить задачи, спросить о состоянии очереди" data-en-title="Coordinator chat: aiflow-wide tasks — queue tasks, ask about the queue"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 3.5a1 1 0 0 1 1-1h9a1 1 0 0 1 1 1v6.5a1 1 0 0 1-1 1H7l-3 2.5V11h-.5a1 1 0 0 1-1-1z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><path d="M5.5 6h5M5.5 8.2h3" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg><span data-en="Coordinator">Координатор</span></button>
     <button type="button" class="helpbtn" id="helpbtn" aria-haspopup="dialog" title="Что значат индикаторы" data-en-title="What the indicators mean" aria-label="Что значат индикаторы" data-en-aria-label="What the indicators mean">?</button>
   <button type="button" id="install" hidden title="Панель станет отдельным приложением: своё окно, значок на панели задач и в меню «Пуск», счётчик задач, которые ждут вас" data-en-title="The panel becomes a separate app: its own window, an icon on the taskbar and in the Start menu, a count of tasks waiting for you" data-en="Install app">Установить приложение</button>
     <button type="button" id="logout" hidden data-en="Log out">Выйти</button>
@@ -1134,7 +1139,8 @@ function applyLang(value) {
 applyLang(LANG);
 if (SERVER) {
   // локальное прячется атрибутом hidden, а не удаляется: код, который их читает (applyLang → langsel), не ломается
-  for (const el of [$("langrow"), $("testform"), $("noderow"), $("foot"), document.querySelector('.tabs [data-tab="stats"]')]) el.hidden = true;
+  // координатор aiflow — сессия этой машины, в хабе его нет
+  for (const el of [$("langrow"), $("testform"), $("noderow"), $("foot"), $("coordbtn"), document.querySelector('.tabs [data-tab="stats"]')]) el.hidden = true;
   for (const el of [$("logout"), document.querySelector('.tabs [data-tab="nodes"]'), document.querySelector('.tabs [data-tab="audit"]')]) el.hidden = false;
 }
 
@@ -4057,7 +4063,9 @@ async function load() {
 // Вкладка задачи помнит sid и снова зовёт open_session, вкладка координатора — open_orchestrator.
 const CON = { tabs: [], active: null, wide: false };
 const CON_KEY = "aiflow.consoles";
-const conKey = (project, task) => task ? `t|${project}|${task}` : `c|${project}`;
+// Координатор aiflow — один чат в домашней папке aiflow на все проекты: вкладка «h», проект консоли службы «~home»
+const CON_HOME = "~home";
+const conKey = (project, task) => project === CON_HOME ? "h" : task ? `t|${project}|${task}` : `c|${project}`;
 const conAction = (c) => c.task ? "open_session" : "open_orchestrator";
 const conTab = (key) => CON.tabs.find(c => c.key === key);
 const conIcon = (d, size) => `<svg viewBox="0 0 ${size} ${size}" aria-hidden="true"><path d="${d}" fill="none" stroke="currentColor" stroke-width="${size === 10 ? 1.5 : 1.4}" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
@@ -4177,6 +4185,7 @@ async function conCheck(c) {
 // Открыть сессию в консоли панели: действие выбирает сессию (attach или resume) и отдаёт её терминал.
 // quiet — вызов самой вкладки (сессия задачи появилась): активная вкладка не меняется.
 async function conOpen(action, project, task, sid, quiet) {
+  if (project === CON_HOME) return conOpenHome();
   const tid = action === "open_orchestrator" ? null : task || null;
   const had = conTab(conKey(project, tid));
   if (had && had.busy) return quiet ? undefined : conShow(had.key);
@@ -4195,6 +4204,27 @@ async function conOpen(action, project, task, sid, quiet) {
   } catch (e) {
     if (had) had.busy = false;
     if (!e.silent && !quiet) toastErr(T("Консоль не открылась: ", "The console did not open: ") + e.message);
+  }
+}
+// Координатор aiflow: вкладка видна сразу («подключение…»), действие без проекта находит или запускает его чат.
+// Не открылся — вкладка «завершена» с «Продолжить».
+async function conOpenHome() {
+  const c = conAdd(CON_HOME, null, "coordinator");
+  if (c.busy) return conShow(c.key);
+  c.busy = true;
+  if (c.state !== "running") { c.conn = "connecting"; c.state = "exited"; }
+  conShow(c.key);
+  try {
+    const d = await postAction({ action: "open_orchestrator", home: true, target: "panel" });
+    c.busy = false;
+    conBind(c, d.terminal || null, d.sid, d.kind);
+    conShow(c.key);
+    if (d.started) toast(T("Запустил координатора aiflow: напишите в консоли, что сделать", "Started the aiflow coordinator: write in the console what to do"));
+  } catch (e) {
+    c.busy = false;
+    if (c.conn === "connecting") c.conn = "";
+    conPaint();
+    if (!e.silent) toastErr(T("Координатор не открылся: ", "The coordinator did not open: ") + e.message);
   }
 }
 function conShow(key) {
@@ -4340,6 +4370,9 @@ function conPaint() {
       + `<span class="cdot ${dot}"></span><span class="l">${esc(conName(c))}${role ? ` <span class="r">${esc(role)}</span>` : ""}</span></button>`
       + `<button type="button" class="cx" data-cclose="${esc(c.key)}" aria-label="${esc(close)}" title="${T("Закрыть консоль (сессия продолжит работать)", "Close the console (the session keeps running)")}">${conIcon("M2 2l6 6M8 2l-6 6", 10)}</button></span>`;
   }).join(""));
+  const coord = $("coordbtn");
+  coord.classList.toggle("on", CON.active === "h");
+  coord.setAttribute("aria-pressed", String(CON.active === "h"));
   const c = conTab(CON.active);
   const split = $("split");
   split.classList.toggle("con", !!c);
@@ -4359,14 +4392,15 @@ function conPaint() {
   const name = c.task
     ? `<button type="button" class="ctask" data-cgoto="${esc(refOf(c.project, c.task))}" title="${T("Показать задачу на доске", "Show the task on the board")}">${esc(c.task)}</button>`
     : `<span class="ctask">${T("Координатор", "Coordinator")}</span>`;
-  const roleText = [role, !c.task && p ? pname(p) : ""].filter(Boolean).join(" · ");
+  const scope = c.project === CON_HOME ? T("все проекты", "all projects") : !c.task && p ? pname(p) : "";
+  const roleText = [role, scope].filter(Boolean).join(" · ");
   const live = !text && c.state === "running" && c.conn === "open";
   const item = conItemOf(c), readOnly = text && (!item || item.kind === "reviewer");  // ревью opencode не продолжить
   const acts = [];
   if (live) acts.push(`<button type="button" class="cbtn" data-cact="esc" title="${T("Прервать ход сессии (Esc в консоли)", "Interrupt the session's turn (Esc in the console)")}">${T("Прервать", "Interrupt")}</button>`);
   if (c.conn === "error" && !text) acts.push(`<button type="button" class="cbtn" data-cact="reconnect">${T("Переподключиться", "Reconnect")}</button>`);
-  else if (c.state === "exited" && !readOnly) acts.push(`<button type="button" class="cbtn" data-cact="again" title="${T("Открыть эту сессию в терминале и продолжить", "Open this session in the terminal and continue")}">${T("Продолжить", "Continue")}</button>`);
-  if (c.state !== "none" && !readOnly) {
+  else if (c.state === "exited" && !c.busy && !readOnly) acts.push(`<button type="button" class="cbtn" data-cact="again" title="${T("Открыть эту сессию в терминале и продолжить", "Open this session in the terminal and continue")}">${T("Продолжить", "Continue")}</button>`);
+  if (c.state !== "none" && c.project !== CON_HOME && !readOnly) {  // координатор aiflow открывается только в панели
     const ext = T("Открыть во внешнем терминале", "Open in an external terminal");
     acts.push(`<button type="button" class="cic" data-cact="external" aria-label="${ext}" title="${T("Открыть во внешнем терминале (claude attach)", "Open in an external terminal (claude attach)")}">${conIcon(CON_EXT, 16)}</button>`);
   }
@@ -4386,7 +4420,7 @@ function conPaint() {
   }
   const note = $("cnote");
   const ntext = c.state === "none" ? T("У задачи ещё нет сессии — вкладка сама оживёт, когда сессия начнётся.", "The task has no session yet — the tab comes alive by itself when the session starts.")
-    : !c.term && c.state === "exited" ? T("Консоль завершена: служба перезапускалась или процесс закончился. «Продолжить» откроет сессию снова.",
+    : !c.term && c.state === "exited" && !c.busy ? T("Консоль завершена: служба перезапускалась или процесс закончился. «Продолжить» откроет сессию снова.",
       "The console has ended: the service restarted or the process finished. “Continue” opens the session again.")
     : !c.term && c.conn === "error" ? T("Нет связи с консолью службы.", "No connection to the service console.") : "";
   note.hidden = !ntext;
@@ -4442,6 +4476,7 @@ if (!SERVER) {
 }
 document.addEventListener("click", e => {
   if (e.target.closest("#stepstab")) return CON.active && conShow(null);
+  if (e.target.closest("#coordbtn")) return conOpenHome();
   const ct = e.target.closest("[data-ctab]");
   if (ct) return conShow(ct.dataset.ctab);
   const cc = e.target.closest("[data-cclose]");

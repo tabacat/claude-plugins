@@ -72,7 +72,7 @@ public sealed class LocalActions(IReadOnlyDictionary<string, ActionHandler> hand
 
                 (storeKey, store) = (key, named);
             }
-            else if (need != ActionNeed.None)
+            else if (need != ActionNeed.None && !HomeCoordinator(entry, request))
             {
                 var all = projects.Stores();
                 store = all.FirstOrDefault(e => e.Key == key).Value;
@@ -135,6 +135,13 @@ public sealed class LocalActions(IReadOnlyDictionary<string, ActionHandler> hand
         var body = new JsonObject { ["action"] = ActionRegistry.GetSettings, ["project"] = project, ["refresh"] = refresh };
         return Task.FromResult(ToResult(Run(body)));
     }
+
+    /// <summary>
+    /// <c>open_orchestrator</c> with <c>home</c>: the aiflow coordinator of the home folder, which belongs to no project.
+    /// The local panel only: <c>open_orchestrator</c> is not open to the server.
+    /// </summary>
+    private static bool HomeCoordinator(ActionInfo? entry, JsonObject request) =>
+        entry?.Name == "open_orchestrator" && Py.Truthy(request["home"]);
 
     /// <summary>The project is closed to the server: <c>"remote": false</c> in its config.</summary>
     private static bool Closed(Store store) => store.Config()["remote"] is JsonValue v && v.GetValueKind() == JsonValueKind.False;

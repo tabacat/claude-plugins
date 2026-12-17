@@ -37,6 +37,29 @@ public sealed class LaunchTests
     }
 
     [Fact]
+    public void LaunchWithoutAnAgentStartsAPlainSession()
+    {
+        var runner = new RecordingRunner(call => RecordingRunner.Result(call, stdout: "backgrounded · abc12345"));
+        var (sid, _) = new Claude(".", "claude", runner, NoEnv).Launch(null, "aiflow-home", null, system: "rules");
+        Assert.Equal("abc12345", sid);
+        var cmd = runner.Calls[0].Cmd.ToList();
+        Assert.DoesNotContain("--agent", cmd);
+        Assert.Equal(["claude", "--bg", "--name", "aiflow-home"], cmd.Take(4));
+    }
+
+    [Fact]
+    public void ResumeWithoutAPromptAddsNoMessage()
+    {
+        var runner = new RecordingRunner(call => RecordingRunner.Result(call, stdout: "backgrounded · abc12345"));
+        var claude = new Claude(".", "claude", runner, NoEnv);
+        claude.Resume("uuid-1", "hello");
+        claude.Resume("uuid-1", null);
+        var (with, without) = (runner.Calls[0].Cmd.ToList(), runner.Calls[1].Cmd.ToList());
+        Assert.Equal("hello", with[^1]);
+        Assert.Equal(with[..^1], without);
+    }
+
+    [Fact]
     public void ResumeInAFolderThatIsGoneRunsInTheRoot()
     {
         var runner = new RecordingRunner();

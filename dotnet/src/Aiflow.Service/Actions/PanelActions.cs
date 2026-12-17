@@ -59,7 +59,7 @@ public sealed partial class PanelActions
             ["set_lang"] = (_, b, _) => a.SetLang(b),
             ["forget"] = (s, _, _) => a.Forget(s!),
             ["open_session"] = (s, b, _) => a.OpenSession(s!, b),
-            ["open_orchestrator"] = (s, b, _) => a.OpenOrchestrator(s!, b),
+            ["open_orchestrator"] = (s, b, _) => Py.Truthy(b["home"]) ? a.OpenHomeCoordinator(b) : a.OpenOrchestrator(s!, b),
             ["open_reviewer"] = (s, b, _) => a.OpenReviewer(s!, b),
             ["allow_paths"] = (s, b, _) => a.AllowPaths(s!, b),
             ["add_files"] = (s, b, _) => a.AddFiles(s!, b),
@@ -349,17 +349,42 @@ public sealed partial class PanelActions
         _c.Terminals ?? throw new AiflowError(L("эта панель не открывает консоли", "this panel opens no consoles"));
 
     // whether the session still runs when its attach ends with 0: then it was opened in another window
-    private Func<bool> StillAlive(Store store, string sid) => () =>
+    private Func<bool> StillAlive(Store store, string sid) => StillAlive(store.Root, sid);
+
+    private Func<bool> StillAlive(string root, string sid) => () =>
     {
         try
         {
-            return _c.Seams.Claude(store.Root).Agents().TryGetValue(sid, out var a) && Alive.Contains(Py.AsString(a["state"]));
+            return _c.Seams.Claude(root).Agents().TryGetValue(sid, out var a) && Alive.Contains(Py.AsString(a["state"]));
         }
         catch (AiflowError)
         {
             return false;
         }
     };
+
+    // the aiflow coordinator: one chat in the home folder for every project, only in a terminal of the panel
+    private (int, JsonObject) OpenHomeCoordinator(JsonObject body)
+    {
+        if (!InPanel(body))
+        {
+            return Error(400, L("координатор aiflow открывается только в панели", "the aiflow coordinator opens only in the panel"));
+        }
+
+        var terminals = Terminals();
+        var home = AiflowPaths.Home();
+        var (sid, started) = HomeCoordinator.Open(home, _c.Seams.Claude(home));
+        var info = terminals.Open(new TerminalRequest("coordinator", HomeProject, null, sid, home,
+            _c.Tabs.PanelCommand(sid, resume: false))
+        {
+            Environment = SessionTabs.PanelEnv(),
+            StillAlive = StillAlive(home, sid),
+        });
+        return Ok(new JsonObject { ["terminal"] = info.Id, ["kind"] = "coordinator", ["sid"] = sid, ["started"] = started });
+    }
+
+    /// <summary>The project key of the terminal of the aiflow coordinator: it belongs to no project.</summary>
+    public const string HomeProject = "~home";
 
     // the coordinator chat of the project: the tab is named after the project
     private (int, JsonObject) OpenOrchestrator(Store store, JsonObject body)

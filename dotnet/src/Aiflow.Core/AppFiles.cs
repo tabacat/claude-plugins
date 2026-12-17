@@ -22,6 +22,9 @@ public static class AppFiles
     /// <summary>The intake rules (the same file as the plugin's skill <c>/aiflow:intake</c>).</summary>
     public const string Intake = "skills/intake/SKILL.md";
 
+    /// <summary>The skill of the aiflow coordinator in the home folder: the files, commands and errors of aiflow.</summary>
+    public const string HomeSkill = "home/aiflow-home.md";
+
     private static readonly Lock Gate = new();
 
     /// <summary>The names of every built-in text, as <c>folder/file</c>.</summary>
@@ -44,10 +47,20 @@ public static class AppFiles
     /// The path of the built-in text <paramref name="name"/> as a file for a session to read: written under
     /// <see cref="Folder"/> when it is missing or differs (a development build keeps one folder for changing texts).
     /// </summary>
-    public static string FilePath(string name, string? home = null)
+    public static string FilePath(string name, string? home = null) =>
+        WriteIfDifferent(Path.Combine([Folder(home), .. name.Split('/')]), Text(name));
+
+    /// <summary>
+    /// The skill <c>aiflow-home</c> of the aiflow coordinator, written to
+    /// <c>&lt;home&gt;/.claude/skills/aiflow-home/SKILL.md</c> when it is missing or differs: Claude Code finds the skills
+    /// of the project folder of a session there, and the coordinator runs in the home folder. Returns the path.
+    /// </summary>
+    public static string HomeSkillPath(string home) =>
+        WriteIfDifferent(Path.Combine(home, ".claude", "skills", "aiflow-home", "SKILL.md"), Text(HomeSkill));
+
+    // writes text to path unless the file already holds it; a write goes through a temporary file
+    private static string WriteIfDifferent(string path, string text)
     {
-        var path = Path.Combine([Folder(home), .. name.Split('/')]);
-        var text = Text(name);
         lock (Gate)
         {
             try
