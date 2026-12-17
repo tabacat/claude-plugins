@@ -1,0 +1,196 @@
+using System.Text;
+using System.Text.RegularExpressions;
+using Aiflow.Server.Modes;
+using Aiflow.Service.Terminal;
+using Aiflow.Testing;
+
+namespace Aiflow.Service.Tests;
+
+/// <summary>
+/// The terminals of the panel on a real pseudo terminal (ConPTY on Windows, forkpty elsewhere); the program is the fake
+/// of the tests in its pty mode, standing in for <c>claude attach</c>.
+/// </summary>
+public sealed partial class TerminalHostTests : IDisposable
+{
+    private readonly TerminalHost _host = new(TimeProvider.System);
+
+    public void Dispose() => _host.Dispose();
+
+    // the control sequences a pseudo terminal adds around the text (colours, cursor moves, titles)
+    [GeneratedRegex(@"\x1b(\[[0-9;?]*[ -/]*[@-~]|\][^\x07\x1b]*(\x07|\x1b\\)|[()][0-9A-Za-z]|[=>])")]
+    private static partial Regex Escape();
+
+    private static TerminalRequest Fake(string sid = "s1", string kind = "attach", Func<bool>? alive = null) =>
+        new(kind, "proj", "a", sid, AppContext.BaseDirectory, [FakeServer.Exe, "--pty"]) { StillAlive = alive };
+
+    private static byte[] Typed(string line) => Encoding.UTF8.GetBytes(line + "\r");
+
+    [Fact]
+    public async Task Open_runs_the_program_and_a_late_viewer_gets_the_scrollback()
+    {
+        var info = _host.Open(Fake());
+        Assert.Equal(("attach", "a", "proj", "s1", TerminalInfo.Running, (int?)null),
+            (info.Kind, info.Task, info.Project, info.Sid, info.State, info.ExitCode));
+        Assert.Equal(32, info.Id.Length);
+
+        using var first = new Watch(_host.View(info.Id)!);
+        await first.Until("ready");
+        await first.View.WriteAsync(Typed("hello"), CancellationToken.None);
+        await first.Until("echo:hello");
+
+        using var late = new Watch(_host.View(info.Id)!);
+        await late.Until("echo:hello");
+        Assert.Equal([info.Id], _host.List().Select(t => t.Id));
+        Assert.Equal(TerminalInfo.Running, _host.Get(info.Id)!.State);
+    }
+
+    [Fact]
+    public void Running_terminal_of_the_same_session_is_reused()
+    {
+        var first = _host.Open(Fake("s1"));
+
+        Assert.Equal(first.Id, _host.Open(Fake("s1", kind: "resume")).Id);
+        Assert.NotEqual(first.Id, _host.Open(Fake("s2")).Id);
+        Assert.Equal(2, _host.List().Count);
+    }
+
+    [Fact]
+    public async Task Concurrent_opens_of_one_session_give_one_terminal()
+    {
+        var opened = await Task.WhenAll(Enumerable.Range(0, 4).Select(_ => Task.Run(() => _host.Open(Fake("s1")))));
+
+        var only = Assert.Single(_host.List());
+        Assert.All(opened, info => Assert.Equal(only.Id, info.Id));
+    }
+
+    [Fact]
+    public async Task Killed_terminal_ignores_a_viewer_that_is_still_open()
+    {
+        var info = _host.Open(Fake());
+        using var watch = new Watch(_host.View(info.Id)!);
+        await watch.Until("ready");
+
+        Assert.True(_host.Kill(info.Id));
+
+        await watch.View.WriteAsync(Typed("hello"), CancellationToken.None);
+        watch.View.Resize(80, 24);
+    }
+
+    [Fact]
+    public async Task Resize_reaches_the_program()
+    {
+        var info = _host.Open(Fake());
+        using var watch = new Watch(_host.View(info.Id)!);
+        await watch.Until("ready");
+
+        watch.View.Resize(77, 21);
+        await watch.View.WriteAsync(Typed("size"), CancellationToken.None);
+
+        await watch.Until("size 77x21");
+    }
+
+    [Fact]
+    public async Task End_of_the_program_is_the_exit_event_and_a_new_open_replaces_the_terminal()
+    {
+        var info = _host.Open(Fake());
+        using var watch = new Watch(_host.View(info.Id)!);
+        await watch.Until("ready");
+
+        await watch.View.WriteAsync(Typed("exit 3"), CancellationToken.None);
+        var end = await watch.UntilEnd();
+
+        Assert.Equal(("exit", (int?)3), (end.Type, end.Code));
+        Assert.Equal((TerminalInfo.Exited, (int?)3), (_host.Get(info.Id)!.State, _host.Get(info.Id)!.ExitCode));
+        await watch.View.WriteAsync(Typed("ignored"), CancellationToken.None); // input after the end is dropped
+
+        // a viewer that comes later still sees the scrollback and the end
+        using var late = new Watch(_host.View(info.Id)!);
+        await late.Until("ready");
+        Assert.Equal("exit", (await late.UntilEnd()).Type);
+
+        var again = _host.Open(Fake());
+        Assert.NotEqual(info.Id, again.Id);
+        Assert.Null(_host.Get(info.Id));
+    }
+
+    [Fact]
+    public async Task Attach_that_ends_with_0_while_the_session_lives_is_elsewhere()
+    {
+        var moved = _host.Open(Fake("s1", alive: () => true));
+        var ended = _host.Open(Fake("s2", alive: () => false));
+        using var a = new Watch(_host.View(moved.Id)!);
+        using var b = new Watch(_host.View(ended.Id)!);
+        await a.Until("ready");
+        await b.Until("ready");
+
+        await a.View.WriteAsync(Typed("exit 0"), CancellationToken.None);
+        await b.View.WriteAsync(Typed("exit 0"), CancellationToken.None);
+
+        Assert.Equal("elsewhere", (await a.UntilEnd()).Type);
+        Assert.Equal(("exit", (int?)0), ((await b.UntilEnd()).Type, (await b.UntilEnd()).Code));
+        Assert.Equal(TerminalInfo.Elsewhere, _host.Get(moved.Id)!.State);
+        Assert.Equal(TerminalInfo.Exited, _host.Get(ended.Id)!.State);
+    }
+
+    [Fact]
+    public async Task Kill_ends_the_program_and_forgets_the_terminal()
+    {
+        var info = _host.Open(Fake());
+        using (var watch = new Watch(_host.View(info.Id)!))
+        {
+            await watch.Until("ready");
+        }
+
+        Assert.True(_host.Kill(info.Id));
+
+        Assert.Null(_host.Get(info.Id));
+        Assert.Null(_host.View(info.Id));
+        Assert.Empty(_host.List());
+        Assert.False(_host.Kill(info.Id));
+    }
+
+    /// <summary>What a viewer received: the output as text without control sequences, and the end event.</summary>
+    private sealed class Watch(ITerminalView view) : IDisposable
+    {
+        private readonly List<byte> _bytes = [];
+        private TerminalEvent? _end;
+
+        public ITerminalView View => view;
+
+        private string Text => Escape().Replace(Encoding.UTF8.GetString([.. _bytes]), string.Empty);
+
+        public void Dispose() => view.Dispose();
+
+        public Task Until(string text) => Read(() => Text.Contains(text, StringComparison.Ordinal), "the text " + text);
+
+        public async Task<TerminalEvent> UntilEnd()
+        {
+            await Read(() => _end is not null, "the end");
+            return _end!.Value;
+        }
+
+        private async Task Read(Func<bool> done, string what)
+        {
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+            while (!done())
+            {
+                if (!await view.Events.WaitToReadAsync(timeout.Token))
+                {
+                    Assert.Fail($"the terminal ended before {what}; output: {Text}");
+                }
+
+                while (view.Events.TryRead(out var e))
+                {
+                    if (e.Output is { } output)
+                    {
+                        _bytes.AddRange(output);
+                    }
+                    else
+                    {
+                        _end = e;
+                    }
+                }
+            }
+        }
+    }
+}

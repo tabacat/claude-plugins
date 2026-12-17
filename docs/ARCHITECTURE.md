@@ -10,7 +10,8 @@
   нода, hub), его установщики (Velopack `Setup.exe` для Windows, `dotnet/install.sh` для Linux) и выпуски
   `<версия>` (до 2.0 — `app-v<версия>`). Карта проектов — `dotnet/README.md` и `dotnet/ARCHITECTURE.md`.
 - `dotnet/src/Aiflow.Core/AppFiles/` — встроенные тексты: `prompts/` (промпты планировщика), `templates/` (файлы
-  `aiflow init` и промпты ревьюера); `dotnet/src/Aiflow.Web/Panel/web/` — значки, шрифты, манифесты PWA панели.
+  `aiflow init` и промпты ревьюера); `dotnet/src/Aiflow.Web/Panel/web/` — значки, шрифты, манифесты PWA панели,
+  `vendor/` (xterm.js и addon-fit с лицензиями для консоли панели: PTY в службе, `Aiflow.Service/Terminal/`).
 - `desktop/` — окно aiflow для Windows: оболочка Electron над локальной панелью (TypeScript, `npm test`,
   `npm run package`). Окно без рамки, заголовок — шапка панели (`titleBarOverlay`), один экземпляр, страница
   ожидания, пока служба не отвечает, внешние ссылки — в браузер. CI кладёт её в пакет Velopack как

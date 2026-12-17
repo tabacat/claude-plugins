@@ -11,6 +11,8 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\Aiflow.Service\Aiflow.Service.csproj" />
     <ProjectReference Include="..\Aiflow.Testing\Aiflow.Testing.csproj" />
+    <!-- The fake program (its pty mode stands in for claude attach) is started from the output folder of the tests. -->
+    <ProjectReference Include="..\Aiflow.FakeOpencode\Aiflow.FakeOpencode.csproj" />
   </ItemGroup>
   <ItemGroup>
     <Using Include="Xunit" />

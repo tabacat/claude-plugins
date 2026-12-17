@@ -16,6 +16,8 @@
     <PackageVersion Include="Microsoft.Extensions.Diagnostics.HealthChecks.EntityFrameworkCore" Version="10.0.0" />
     <PackageVersion Include="Microsoft.AspNetCore.Mvc.Testing" Version="10.0.0" />
     <PackageVersion Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
+    <!-- the pseudo terminals of the in-panel console (ConPTY on Windows, forkpty elsewhere) -->
+    <PackageVersion Include="Porta.Pty" Version="2.2.5" />
     <!-- the same version as the vpk tool of .github/workflows/dotnet.yml -->
     <PackageVersion Include="Velopack" Version="1.2.161" />
     <PackageVersion Include="xunit" Version="2.9.3" />
