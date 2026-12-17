@@ -2,6 +2,7 @@ using System.Text.Json.Nodes;
 using Aiflow.Core;
 using Aiflow.Server.Modes;
 using Aiflow.Service.Desktop;
+using Aiflow.Tools;
 
 namespace Aiflow.Service.Tests;
 
@@ -433,8 +434,10 @@ public sealed class SessionTabsTests : PanelCase
         var home = new JsonObject { ["home"] = true, ["target"] = "panel", ["project"] = null };
         var config = Directory.CreateTempSubdirectory("aiflow-trust-config-").FullName;
         var old = Environment.GetEnvironmentVariable("CLAUDE_CONFIG_DIR");
+        var oldProfile = ClaudeTrust.ProfileDirectory;
         try
         {
+            ClaudeTrust.ProfileDirectory = Directory.CreateDirectory(Path.Combine(config, "profile")).FullName;
             Environment.SetEnvironmentVariable("CLAUDE_CONFIG_DIR", config);
             Run("open_orchestrator", (JsonObject)home.DeepClone(), actions: actions);
 
@@ -461,6 +464,7 @@ public sealed class SessionTabsTests : PanelCase
         finally
         {
             Environment.SetEnvironmentVariable("CLAUDE_CONFIG_DIR", old);
+            ClaudeTrust.ProfileDirectory = oldProfile;
             Directory.Delete(config, recursive: true);
         }
     }

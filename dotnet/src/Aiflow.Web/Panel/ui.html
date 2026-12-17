@@ -4221,9 +4221,11 @@ async function conConnect(c) {
   };
 }
 async function conCheck(c) {
+  const id = c.terminal;
   let list = null;
   try { list = (await api("GET", "/api/terminals")).data.terminals || []; } catch (e) { /* служба не отвечает */ }
-  const info = list && list.find(x => x.id === c.terminal);
+  if (c.terminal !== id) return;  // пока шёл запрос, вкладку привязали к другой консоли (шаг доверия сменился координатором)
+  const info = list && list.find(x => x.id === id);
   if (list && !info) { c.state = "exited"; c.conn = ""; }  // службу перезапускали: консоли больше нет
   else if (info && info.state !== "running") { c.state = info.state; c.exitCode = info.exitCode; c.conn = ""; }  // конец без события: показать его
   else c.conn = "error";

@@ -11,6 +11,9 @@ public static class ClaudeTrust
 {
     private const string Refusal = "workspace not trusted";
 
+    /// <summary>The folder of the profile config instead of the user profile; for tests, so they never read the real one.</summary>
+    public static string? ProfileDirectory { get; set; }
+
     /// <summary>Whether the output of a refused launch says that the folder is not trusted.</summary>
     public static bool NotTrusted(string? output) =>
         output is not null && output.Contains(Refusal, StringComparison.OrdinalIgnoreCase);
@@ -53,7 +56,7 @@ public static class ClaudeTrust
             files.Add(Path.Combine(dir, ".claude.json"));
         }
 
-        files.Add(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".claude.json"));
+        files.Add(Path.Combine(ProfileDirectory ?? Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".claude.json"));
         return files;
     }
 

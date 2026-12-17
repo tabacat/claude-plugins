@@ -75,8 +75,10 @@ public sealed class ClaudeTrustTests : IDisposable
         var file = Config("""{"projects": {"/a": {"hasTrustDialogAccepted": true}}}""", ".claude.json");
         var before = File.ReadAllText(file);
         var old = Environment.GetEnvironmentVariable("CLAUDE_CONFIG_DIR");
+        var oldProfile = ClaudeTrust.ProfileDirectory;
         try
         {
+            ClaudeTrust.ProfileDirectory = Directory.CreateDirectory(Path.Combine(_dir, "profile")).FullName;
             Environment.SetEnvironmentVariable("CLAUDE_CONFIG_DIR", _dir);
             Assert.True(ClaudeTrust.Accepted("/a"));
             Assert.False(ClaudeTrust.Accepted("/aiflow-trust-test-none"));
@@ -84,6 +86,7 @@ public sealed class ClaudeTrustTests : IDisposable
         finally
         {
             Environment.SetEnvironmentVariable("CLAUDE_CONFIG_DIR", old);
+            ClaudeTrust.ProfileDirectory = oldProfile;
         }
 
         Assert.Equal(before, File.ReadAllText(file));
