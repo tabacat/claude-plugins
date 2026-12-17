@@ -169,6 +169,10 @@ public sealed class CiChecksTests
             ["diff", "--name-only", "origin/main...sha1"],
         ];
         Assert.Equal(expected, runner.Calls.Where(c => c[0] != "gh").Select(c => c.Skip(1).ToArray()));
+        // gh refuses a diff with raw terminal escape sequences: the diff comes from git too
+        var escapes = Refusing("gh pr diff: the diff contains terminal escape sequences; pass --allow-escape-sequences "
+            + "to output it anyway");
+        Assert.Equal((Diff, true), (MergeHelpers.PrDiff(escapes, 7, "main", "sha1").Diff, escapes.Calls.Any(c => c[0] != "gh")));
         // another failure of gh is no reason to take the diff from git silently
         Assert.Throws<ReviewError>(() => MergeHelpers.PrDiff(Refusing("gh pr diff: HTTP 502"), 7, "main", "sha1"));
 
@@ -183,7 +187,11 @@ public sealed class CiChecksTests
         var text = ReviewTexts.BuildBrief(7, pr, "main", string.Empty, true, localDiff: true);
         Assert.Contains("do not call `gh pr diff`", text, StringComparison.Ordinal);
         Assert.Contains("git diff --name-only origin/main...HEAD", text, StringComparison.Ordinal);
-        Assert.Contains("gh pr diff 7", ReviewTexts.BuildBrief(7, pr, "main", string.Empty, true), StringComparison.Ordinal);
+        var plain = ReviewTexts.BuildBrief(7, pr, "main", string.Empty, true);
+        Assert.Contains("gh pr diff 7", plain, StringComparison.Ordinal);
+        // if gh refuses the diff in the reviewer's own call, the brief sends it to git
+        Assert.Contains("If `gh pr diff` refuses the PR", plain, StringComparison.Ordinal);
+        Assert.Contains("git diff --name-only origin/main...HEAD", plain, StringComparison.Ordinal);
     }
 
     [Fact]

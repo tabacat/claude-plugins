@@ -54,6 +54,8 @@ public static partial class MergeHelpers
     /// <c>pr_diff</c>: the diff of the PR and its files; <c>Local</c> says that it came from git. GitHub gives no diff of a
     /// PR with more than 300 files (HTTP 406): then it is <c>git diff origin/&lt;base&gt;...&lt;head&gt;</c>, the same as
     /// the PR shows. So it was: a PR with the expected outputs of tests ended in "tool failure" and waited for a human.
+    /// The same when gh refuses to print a diff with raw terminal escape sequences (a project about terminals keeps
+    /// them in its test files): gh then asks for <c>--allow-escape-sequences</c>, which older gh does not know.
     /// </summary>
     public static (string Diff, List<string> Files, bool Local) PrDiff(IReviewRunner r, long pr, string baseBranch, string? head)
     {
@@ -65,7 +67,7 @@ public static partial class MergeHelpers
             var diff = r.GhRun(["pr", "diff", number]).Stdout;
             return (diff, Names(r.GhRun(["pr", "diff", number, "--name-only"]).Stdout), false);
         }
-        catch (ReviewError e) when (TooBigDiff.Any(mark => e.Message.Contains(mark, StringComparison.OrdinalIgnoreCase)))
+        catch (ReviewError e) when (NoGhDiff.Any(mark => e.Message.Contains(mark, StringComparison.OrdinalIgnoreCase)))
         {
             // the diff comes from the working copy below
         }
@@ -77,7 +79,9 @@ public static partial class MergeHelpers
         return (local, Names(r.Run([git, "diff", "--name-only", span], r.PlainEnv, timeout: 300).Stdout), true);
     }
 
-    private static readonly string[] TooBigDiff = ["maximum number of files", "too_large", "diff exceeded", "http 406"];
+    /// <summary>Marks of a gh refusal to give the diff: a PR too large for GitHub, or escape sequences in the diff.</summary>
+    private static readonly string[] NoGhDiff =
+        ["maximum number of files", "too_large", "diff exceeded", "http 406", "escape sequences", "allow-escape-sequences"];
 
     /// <summary><c>patch_id</c>: the fingerprint of a diff that does not depend on line numbers or the base commit (<c>git patch-id --stable</c>).</summary>
     public static string? PatchId(IReviewRunner r, string diff)

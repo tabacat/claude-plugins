@@ -211,9 +211,10 @@ public static partial class ReviewTexts
         var read = $"# PR #{n}: {title}\n\nBase branch: {baseBranch}. The current directory is the PR branch.\n";
         if (localDiff)
         {
-            // GitHub gives no diff of this PR (more than 300 files): the reviewer reads it from git
-            read += $"Read yourself: the PR description with the plan (`gh pr view {n}`). GitHub does not give the diff of "
-                + "this PR (it has more than 300 files), so do not call `gh pr diff`: list the changed files with "
+            // gh gives no diff of this PR (more than 300 files, or escape sequences in it): the reviewer reads it from git
+            read += $"Read yourself: the PR description with the plan (`gh pr view {n}`). gh does not give the diff of "
+                + "this PR (more than 300 files, or raw terminal escape sequences in the changes), so do not call "
+                + "`gh pr diff`: list the changed files with "
                 + $"`git diff --name-only origin/{baseBranch}...HEAD` and read each with `git diff origin/{baseBranch}...HEAD -- "
                 + "<file>`. Files that a test or a script generates (expected outputs, fixtures) need no reading line "
                 + "by line: check how they are made and look at a few of them. For the code around the changes, read "
@@ -223,7 +224,9 @@ public static partial class ReviewTexts
         {
             read += $"Read yourself: the PR description with the plan (`gh pr view {n}`) and the changes (`gh pr diff {n}`). "
                 + $"If the output is truncated, read file by file: `gh pr diff {n} --name-only`, then "
-                + $"`git diff origin/{baseBranch}...HEAD -- <file>`. For the code around the changes, read the repository files.\n";
+                + $"`git diff origin/{baseBranch}...HEAD -- <file>`. If `gh pr diff` refuses the PR (too large, or escape "
+                + $"sequences in the diff), read it from git the same way: `git diff --name-only origin/{baseBranch}...HEAD`, "
+                + "then file by file. For the code around the changes, read the repository files.\n";
         }
 
         if (bigDiff)
@@ -254,7 +257,7 @@ public static partial class ReviewTexts
                 + $"- See what changed after your last round: `git diff {seen} {head} --stat`, then "
                 + $"`git diff {seen} {head} -- <file>`. If the base branch was merged into the PR branch, this output "
                 + $"also has changes that came from {baseBranch}: they are not a part of the PR. `gh pr diff {n}` shows "
-                + $"the PR as a whole (`git diff origin/{baseBranch}...HEAD` if GitHub refuses a PR that large).\n"
+                + $"the PR as a whole (`git diff origin/{baseBranch}...HEAD` if gh refuses it: a PR that large, or escape sequences in the diff).\n"
                 + "- The file contents in your earlier messages can be out of date. Before you quote or judge code "
                 + "that changed, read its current version.";
         }
