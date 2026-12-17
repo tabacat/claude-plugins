@@ -2,6 +2,7 @@ using System.Text.Json.Nodes;
 using Aiflow.Core;
 using Aiflow.Server.Modes;
 using Aiflow.Service.Desktop;
+using Aiflow.Tools;
 
 namespace Aiflow.Service.Tests;
 
@@ -402,6 +403,86 @@ public sealed class SessionTabsTests : PanelCase
         Assert.Empty(Claude.Launched);
     }
 
+    [Fact]
+    public void Untrusted_home_opens_a_trust_terminal_with_interactive_claude()
+    {
+        Claude.FailLaunch = true;
+        Claude.LaunchOutput = "Workspace not trusted. Run `claude` in the folder once and accept the trust prompt, then retry.";
+        var terminals = new FakeTerminals();
+        var actions = PanelActions(terminals);
+        var home = new JsonObject { ["home"] = true, ["target"] = "panel", ["project"] = null };
+
+        var (status, body) = Run("open_orchestrator", (JsonObject)home.DeepClone(), actions: actions);
+
+        Assert.Equal((200, true, "t1", "trust", Home), (status, (bool)body["trust"]!, Py.AsString(body["terminal"]),
+            Py.AsString(body["kind"]), Py.AsString(body["home"])));
+        var opened = Assert.Single(terminals.Opened);
+        Assert.Equal(("trust", "~home", (string?)null, Home), (opened.Kind, opened.Project, opened.Task, opened.Cwd));
+        Assert.Equal(["claude"], opened.Command);
+        Assert.Equal("1", opened.Environment!["CLAUDE_CODE_DISABLE_TERMINAL_TITLE"]);
+        Assert.Null(opened.StillAlive);
+        Assert.Empty(Claude.Launched);
+    }
+
+    [Fact]
+    public void Home_coordinator_waits_for_the_trust_answer_without_spawning_and_then_opens()
+    {
+        Claude.FailLaunch = true;
+        Claude.LaunchOutput = "Workspace not trusted.";
+        var terminals = new FakeTerminals();
+        var actions = PanelActions(terminals);
+        var home = new JsonObject { ["home"] = true, ["target"] = "panel", ["project"] = null };
+        var config = Directory.CreateTempSubdirectory("aiflow-trust-config-").FullName;
+        var old = Environment.GetEnvironmentVariable("CLAUDE_CONFIG_DIR");
+        var oldProfile = ClaudeTrust.ProfileDirectory;
+        try
+        {
+            ClaudeTrust.ProfileDirectory = Directory.CreateDirectory(Path.Combine(config, "profile")).FullName;
+            Environment.SetEnvironmentVariable("CLAUDE_CONFIG_DIR", config);
+            Run("open_orchestrator", (JsonObject)home.DeepClone(), actions: actions);
+
+            // still untrusted: the same trust terminal, no new terminal and no launch attempt
+            var launches = Claude.LaunchCalls;
+            var again = Run("open_orchestrator", (JsonObject)home.DeepClone(), actions: actions).Body;
+            Assert.Equal((true, "t1"), ((bool)again["trust"]!, Py.AsString(again["terminal"])));
+            Assert.Single(terminals.Opened);
+            Assert.Equal(launches, Claude.LaunchCalls);
+            Assert.False((bool)Run("home_trusted", new JsonObject(), actions: actions).Body["trusted"]!);
+
+            // the user accepted the prompt: the coordinator opens and the trust terminal is killed
+            Claude.FailLaunch = false;
+            File.WriteAllText(Path.Combine(config, ".claude.json"),
+                new JsonObject { ["projects"] = new JsonObject { [Home.Replace('\\', '/')] = new JsonObject { ["hasTrustDialogAccepted"] = true } } }.ToJsonString());
+            Assert.True((bool)Run("home_trusted", new JsonObject(), actions: actions).Body["trusted"]!);
+            var (status, body) = Run("open_orchestrator", (JsonObject)home.DeepClone(), actions: actions);
+
+            Assert.Equal((200, "coordinator", true), (status, Py.AsString(body["kind"]), (bool)body["started"]!));
+            Assert.False(body.ContainsKey("trust"));
+            Assert.Equal(["t1"], terminals.Killed);
+            Assert.Equal(["trust", "coordinator"], terminals.Opened.Select(r => r.Kind));
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("CLAUDE_CONFIG_DIR", old);
+            ClaudeTrust.ProfileDirectory = oldProfile;
+            Directory.Delete(config, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void Home_coordinator_launch_failure_that_is_not_about_trust_is_an_error()
+    {
+        Claude.FailLaunch = true;
+        var terminals = new FakeTerminals();
+
+        var (status, body) = Run("open_orchestrator", new JsonObject { ["home"] = true, ["target"] = "panel", ["project"] = null },
+            actions: PanelActions(terminals));
+
+        Assert.Equal(400, status);
+        Assert.False(body.ContainsKey("trust"));
+        Assert.Empty(terminals.Opened);
+    }
+
     private LocalActions PanelActions(FakeTerminals terminals) =>
         PanelHost.ActionsOf(new LocalProjects(() => [Root], Clock), null, () => { }, Seams, terminals);
 
@@ -410,6 +491,8 @@ public sealed class SessionTabsTests : PanelCase
     {
         public List<TerminalRequest> Opened { get; } = [];
 
+        public List<string> Killed { get; } = [];
+
         public TerminalInfo Open(TerminalRequest request)
         {
             Opened.Add(request);
@@ -417,11 +500,18 @@ public sealed class SessionTabsTests : PanelCase
                 TerminalInfo.Running, null, DateTimeOffset.UnixEpoch);
         }
 
-        public IReadOnlyList<TerminalInfo> List() => [];
+        public IReadOnlyList<TerminalInfo> List() => Opened
+            .Select((r, i) => new TerminalInfo("t" + (i + 1), r.Kind, r.Task, r.Project, r.Sid, TerminalInfo.Running, null, DateTimeOffset.UnixEpoch))
+            .Where(t => !Killed.Contains(t.Id))
+            .ToList();
 
         public TerminalInfo? Get(string id) => null;
 
-        public bool Kill(string id) => false;
+        public bool Kill(string id)
+        {
+            Killed.Add(id);
+            return true;
+        }
 
         public ITerminalView? View(string id) => null;
     }

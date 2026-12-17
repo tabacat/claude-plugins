@@ -39,6 +39,7 @@ public sealed class ActionRegistryTests
         ("forget", LocalOnly, ActionNeed.Store),
         ("open_session", LocalOnly, ActionNeed.Init),
         ("open_orchestrator", LocalOnly, ActionNeed.Init),
+        ("home_trusted", LocalOnly, ActionNeed.None),
         ("open_reviewer", LocalOnly, ActionNeed.Init),
         ("allow_paths", LocalOnly, ActionNeed.Init),
         ("add_files", LocalOnly, ActionNeed.Init),
@@ -53,7 +54,7 @@ public sealed class ActionRegistryTests
     [Fact]
     public void Registry_has_every_action_in_order_with_its_rights_and_needs()
     {
-        Assert.Equal(37, ActionRegistry.All.Count);
+        Assert.Equal(38, ActionRegistry.All.Count);
         Assert.Equal(Expected, ActionRegistry.All.Select(a => (a.Name, a.RemoteOk, a.Need)));
         Assert.Equal(17, ActionRegistry.All.Count(a => a.RemoteOk));
     }

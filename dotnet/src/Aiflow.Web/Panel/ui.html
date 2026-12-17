@@ -4221,9 +4221,11 @@ async function conConnect(c) {
   };
 }
 async function conCheck(c) {
+  const id = c.terminal;
   let list = null;
   try { list = (await api("GET", "/api/terminals")).data.terminals || []; } catch (e) { /* служба не отвечает */ }
-  const info = list && list.find(x => x.id === c.terminal);
+  if (c.terminal !== id) return;  // пока шёл запрос, вкладку привязали к другой консоли (шаг доверия сменился координатором)
+  const info = list && list.find(x => x.id === id);
   if (list && !info) { c.state = "exited"; c.conn = ""; }  // службу перезапускали: консоли больше нет
   else if (info && info.state !== "running") { c.state = info.state; c.exitCode = info.exitCode; c.conn = ""; }  // конец без события: показать его
   else c.conn = "error";
@@ -4257,9 +4259,13 @@ async function conOpen(action, project, task, sid, quiet) {
 }
 // Координатор aiflow: вкладка видна сразу («подключение…»), действие без проекта находит или запускает его чат.
 // Не открылся — вкладка «завершена» с «Продолжить».
-async function conOpenHome() {
+// Папка aiflow не в доверенных у Claude Code: служба отдаёт терминал с интерактивным claude (kind "trust"), там пользователь
+// отвечает на запрос. Пока вкладка в этом шаге, раз в 2 с спрашиваем home_trusted; доверили — одна автоматическая
+// повторная попытка открыть координатора (auto), дальше — только «Продолжить» руками, без цикла запусков.
+async function conOpenHome(auto) {
   const c = conAdd(CON_HOME, null, "coordinator");
   if (c.busy) return conShow(c.key);
+  if (!auto) c.trustRetried = false;
   c.busy = true;
   if (c.state !== "running") { c.conn = "connecting"; c.state = "exited"; }
   conShow(c.key);
@@ -4268,6 +4274,10 @@ async function conOpenHome() {
     c.busy = false;
     if (await conElsewhere(d.terminal)) return conRemove(c);
     conBind(c, d.terminal || null, d.sid, d.kind);
+    if (d.trust) {
+      if (!c.trustRetried) conTrustWatch(c);
+      return conShow(c.key);
+    }
     conShow(c.key);
     if (d.started) toast(T("Запустил координатора aiflow: напишите в консоли, что сделать", "Started the aiflow coordinator: write in the console what to do"));
   } catch (e) {
@@ -4276,6 +4286,22 @@ async function conOpenHome() {
     conPaint();
     if (!e.silent) toastErr(T("Координатор не открылся: ", "The coordinator did not open: ") + e.message);
   }
+}
+function conTrustWatch(c) {
+  if (c.trustTimer) return;
+  c.trustTimer = setInterval(async () => {
+    if (!conTab(c.key) || c.kind !== "trust" || c.busy) {
+      if (!conTab(c.key) || c.kind !== "trust") { clearInterval(c.trustTimer); c.trustTimer = null; }
+      return;
+    }
+    let trusted = false;
+    try { trusted = !!(await postAction({ action: "home_trusted" })).trusted; } catch (e) { return; }
+    if (!trusted || c.kind !== "trust" || !conTab(c.key)) return;
+    clearInterval(c.trustTimer);
+    c.trustTimer = null;
+    c.trustRetried = true;
+    conOpenHome(true);
+  }, 2000);
 }
 function conShow(key) {
   CON.active = conTab(key) ? key : null;
@@ -4559,7 +4585,9 @@ function conPaint() {
     return;
   }
   const note = $("cnote");
-  const ntext = c.state === "none" ? T("У задачи ещё нет сессии — вкладка сама оживёт, когда сессия начнётся.", "The task has no session yet — the tab comes alive by itself when the session starts.")
+  const ntext = c.kind === "trust" && c.state === "running" ? T("Claude Code ещё не доверяет папке aiflow: ответьте на запрос в консоли ниже — координатор откроется сам",
+      "Claude Code does not trust the aiflow folder yet: answer the prompt in the console below — the coordinator opens by itself")
+    : c.state === "none" ?T("У задачи ещё нет сессии — вкладка сама оживёт, когда сессия начнётся.", "The task has no session yet — the tab comes alive by itself when the session starts.")
     : !c.term && c.state === "exited" && !c.busy ? T("Консоль завершена: служба перезапускалась или процесс закончился. «Продолжить» откроет сессию снова.",
       "The console has ended: the service restarted or the process finished. “Continue” opens the session again.")
     : !c.term && c.conn === "error" ? T("Нет связи с консолью службы.", "No connection to the service console.") : "";
@@ -4653,6 +4681,7 @@ async function conRestore() {
     Object.assign(c, { terminal: info.id, sid: info.sid, kind: info.kind, state: info.state, exitCode: info.exitCode ?? null, view: "term", sel: null });
   }
   for (const c of CON.tabs) if (alive(c)) conConnect(c);
+  for (const c of CON.tabs) if (c.kind === "trust" && alive(c) && c.state === "running") conTrustWatch(c);  // шаг доверия после перезагрузки панели
   CON.active = conTab(saved.active) ? saved.active : null;
   CON.wide = !!saved.wide && !!CON.active;
   // окно консоли вернуло её, но ни одна панель не ответила, и панелью стало само окно: показать эту вкладку
