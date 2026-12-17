@@ -15,6 +15,10 @@
     <ProjectReference Include="..\Aiflow.FakeOpencode\Aiflow.FakeOpencode.csproj" />
   </ItemGroup>
   <ItemGroup>
+    <!-- A running service with its guard and channel: the same fake as the tests of the service use. -->
+    <Compile Include="..\Aiflow.Service.Tests\FakeService.cs" Link="FakeService.cs" />
+  </ItemGroup>
+  <ItemGroup>
     <Using Include="Xunit" />
     <Using Include="Aiflow.Testing" />
   </ItemGroup>

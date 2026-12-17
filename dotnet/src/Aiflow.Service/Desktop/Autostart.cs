@@ -55,6 +55,15 @@ public sealed record DesktopPlaces
     /// <summary>Windows: <c>conhost.exe</c> that starts the binary without a window (<see cref="DesktopCommands.Conhost"/>), or null.</summary>
     public Func<string?> Conhost { get; init; } = DesktopCommands.Conhost;
 
+    /// <summary>Writes a Windows shortcut with an AppUserModelId (<see cref="ShellLink.Write"/>); tests record it.</summary>
+    public Action<AppShortcut> WriteLink { get; init; } = link =>
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            ShellLink.Write(link);
+        }
+    };
+
     /// <summary>The platform is Windows.</summary>
     public bool Windows => Platform == "windows";
 
@@ -282,10 +291,17 @@ public static class Autostart
     /// started from there died with the app). WMI passes no environment: with <c>AIFLOW_HOME</c> set this way is not
     /// taken, because the service would lose that home. False: not started.
     /// </summary>
-    public static bool SpawnWmi(DesktopPlaces p)
+    public static bool SpawnWmi(DesktopPlaces p) =>
+        p.Binary() is { } exe && StartWmi(p, DesktopCommands.ServiceLine(p.Conhost(), exe), p.Home());
+
+    /// <summary>
+    /// Starts <paramref name="commandLine"/> in <paramref name="cwd"/> through WMI (<c>Win32_Process.Create</c>, Windows):
+    /// the process is not in the job object nor in the process tree of the caller. Not taken with <c>AIFLOW_HOME</c> set
+    /// (WMI passes no environment) or without PowerShell. False: not started.
+    /// </summary>
+    public static bool StartWmi(DesktopPlaces p, string commandLine, string cwd)
     {
-        if (!string.IsNullOrEmpty(p.Variable("AIFLOW_HOME")) || (p.Which("powershell.exe") ?? p.Which("powershell")) is not { } ps
-            || p.Binary() is not { } exe)
+        if (!string.IsNullOrEmpty(p.Variable("AIFLOW_HOME")) || (p.Which("powershell.exe") ?? p.Which("powershell")) is not { } ps)
         {
             return false;
         }
@@ -293,8 +309,8 @@ public static class Autostart
         try
         {
             var env = Environ();
-            env["AIFLOW_SPAWN_CMD"] = DesktopCommands.ServiceLine(p.Conhost(), exe);
-            env["AIFLOW_SPAWN_CWD"] = p.Home();
+            env["AIFLOW_SPAWN_CMD"] = commandLine;
+            env["AIFLOW_SPAWN_CWD"] = cwd;
             const string script = "$r = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments "
                 + "@{CommandLine=$env:AIFLOW_SPAWN_CMD; CurrentDirectory=$env:AIFLOW_SPAWN_CWD}; exit [int]$r.ReturnValue";
             return p.Run([ps, "-NoProfile", "-NonInteractive", "-Command", script], null, 40, env).ExitCode == 0;

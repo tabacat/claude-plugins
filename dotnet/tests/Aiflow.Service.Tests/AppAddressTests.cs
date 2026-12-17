@@ -46,6 +46,23 @@ public sealed class AppAddressTests() : AddressCase("ru")
     }
 
     [Fact]
+    public void The_window_opens_through_the_show_of_the_service_when_given()
+    {
+        var shown = new List<string>();
+        var address = new AppAddress(Seams, () => "http://127.0.0.1:8765/", (_, _, _, _, _) => _answer, () => "tok",
+            url =>
+            {
+                shown.Add(url);
+                return "окно aiflow";
+            });
+
+        Assert.Equal(0, address.Open("aiflow://panel"));
+
+        Assert.Equal(["http://127.0.0.1:8765/"], shown);
+        Assert.Empty(_windows);
+    }
+
+    [Fact]
     public void Without_a_panel_nothing_is_done()
     {
         Assert.Equal(1, Address("").Open("aiflow://panel"));

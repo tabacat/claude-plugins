@@ -15,6 +15,8 @@
   `npm run package`). Окно без рамки, заголовок — шапка панели (`titleBarOverlay`), один экземпляр, страница
   ожидания, пока служба не отвечает, внешние ссылки — в браузер. CI кладёт её в пакет Velopack как
   `current\desktop\aiflow-desktop.exe`; `ServiceState.OpenWindow` открывает её первой.
+  Одна служба на домашнюю папку: мьютекс `Global\aiflow-service-<ключ>` и канал `aiflow-<ключ>` (ключ — начало
+  SHA-256 пути домашней папки); клиенты и оболочка не открывают окно сами, а шлют службе `show` (`ping`, `stop`).
 - `dotnet/protocol/` — контракт протокола нода ↔ сервер v1: JSON Schema, примеры, вектор подписи (проверяют тесты hub в `dotnet/tests`).
 - `plugins/aiflow/` — плагин, только тексты: без бинарника и скриптов, хуки и мониторы вызывают `aiflow` из PATH.
 - `plugins/aiflow/agents/` — агенты: orchestrator, planner, worker, session, explorer, researcher (`worker.md` встроен в приложение).

@@ -111,9 +111,9 @@ public sealed class ServiceStateTests : ServiceCase
     }
 
     [Fact]
-    public void Ensure_replaces_an_outdated_service_without_its_children()
+    public void Ensure_replaces_an_outdated_service_of_2_0_without_its_children()
     {
-        FakeRunning(version: "1.2.0");
+        FakeRunning(version: "1.2.0", piped: false);
         OnStart = () => FakeRunning(version: "1.3.0");
 
         var data = new ServiceState(Seams with { OwnVersion = "1.3.0" }).Ensure();
@@ -121,6 +121,179 @@ public sealed class ServiceStateTests : ServiceCase
         Assert.Equal([(Environment.ProcessId, false)], Killed);
         Assert.Equal("1.3.0", Py.Str(data["version"]));
         Assert.Single(Started);
+    }
+
+    [Fact]
+    public void Ensure_leaves_an_outdated_service_with_the_guard_to_the_new_one()
+    {
+        FakeRunning(version: "1.2.0");
+        OnStart = () => FakeRunning(version: "1.3.0");
+
+        var data = new ServiceState(Seams with { OwnVersion = "1.3.0" }).Ensure();
+
+        Assert.Empty(Killed); // the new service asks the older one to stop
+        Assert.Equal("1.3.0", Py.Str(data["version"]));
+        Assert.Single(Started);
+    }
+
+    [Fact]
+    public void Ensure_replaces_an_older_service_that_answers_late()
+    {
+        // the guard is held, the pipe answers only after the first wait, with an older version
+        using var release = new ManualResetEventSlim();
+        using var held = new ManualResetEventSlim();
+        var holder = new Thread(() =>
+        {
+            using var guard = ServiceInstance.Acquire(Home, TimeSpan.FromSeconds(10));
+            held.Set();
+            release.Wait();
+            guard?.ReleaseMutex();
+        })
+        { IsBackground = true };
+        holder.Start();
+        held.Wait(TimeSpan.FromSeconds(10));
+        ServiceChannel? older = null;
+        try
+        {
+            Seams = Seams with
+            {
+                Sleep = _ =>
+                {
+                    Clock.Now += TimeSpan.FromMilliseconds(200);
+                    if (older is null)
+                    {
+                        older = new ServiceChannel(ServiceInstance.PipeName(Home), _ => new JsonObject
+                        {
+                            ["ok"] = true,
+                            ["pid"] = Environment.ProcessId,
+                            ["version"] = "1.2.0",
+                            ["session"] = ServiceInstance.Session(),
+                            ["url"] = "http://127.0.0.1:8765/",
+                        });
+                        older.Start();
+                    }
+                },
+            };
+            OnStart = () =>
+            {
+                // the new service: the older one ends (its pipe, then its guard) and the new one answers
+                older?.Dispose();
+                release.Set();
+                holder.Join(TimeSpan.FromSeconds(10));
+                FakeRunning(version: "1.3.0");
+            };
+
+            var data = new ServiceState(Seams with { OwnVersion = "1.3.0" }).Ensure();
+
+            Assert.Equal("1.3.0", Py.Str(data["version"]));
+            Assert.Single(Started);
+            Assert.Empty(Killed);
+        }
+        finally
+        {
+            older?.Dispose();
+            release.Set();
+        }
+    }
+
+    [Fact]
+    public void Ensure_of_a_running_service_starts_nothing()
+    {
+        FakeRunning();
+
+        var data = new ServiceState(Seams).Ensure();
+
+        Assert.Equal(8765, Py.Int(data["port"]));
+        Assert.Empty(Started);
+        Assert.Contains("ping", Running!.Commands);
+    }
+
+    [Fact]
+    public void Two_clients_at_once_start_one_service()
+    {
+        OnStart = () => FakeRunning();
+        var errors = new List<Exception>();
+        var clients = Enumerable.Range(0, 2).Select(_ => new Thread(() =>
+        {
+            try
+            {
+                new ServiceState(Seams).Ensure();
+            }
+            catch (AiflowError e)
+            {
+                lock (errors)
+                {
+                    errors.Add(e);
+                }
+            }
+        })).ToList();
+
+        clients.ForEach(t => t.Start());
+        clients.ForEach(t => t.Join(TimeSpan.FromSeconds(30)));
+
+        Assert.Empty(errors);
+        Assert.Single(Started);
+    }
+
+    [Fact]
+    public void Show_asks_the_running_service_to_open_the_window()
+    {
+        FakeRunning();
+        var opened = new List<string>();
+        var state = new ServiceState(Seams with { OpenWindow = url => { opened.Add(url); return "браузер"; } });
+
+        var how = state.Show();
+
+        Assert.Equal("окно aiflow", how);
+        Assert.Equal(["http://127.0.0.1:8765/"], ShownUrls);
+        Assert.Empty(opened);
+    }
+
+    [Fact]
+    public void Show_with_a_service_of_2_0_opens_the_window_itself()
+    {
+        FakeRunning(piped: false);
+        var opened = new List<string>();
+        var state = new ServiceState(Seams with { OpenWindow = url => { opened.Add(url); return "браузер"; } });
+
+        state.Show("http://127.0.0.1:8765/#task");
+
+        Assert.Equal(["http://127.0.0.1:8765/#task"], opened);
+    }
+
+    [Fact]
+    public void Show_running_needs_a_service_with_the_guard()
+    {
+        Assert.False(ServiceState.ShowRunning(Home, "1.0.0"));
+
+        FakeRunning();
+
+        Assert.True(ServiceState.ShowRunning(Home, "1.0.0"));
+        Assert.False(ServiceState.ShowRunning(Home, "1.1.0")); // older than the caller: the long way replaces it
+        Assert.Equal([string.Empty], ShownUrls);
+    }
+
+    [Fact]
+    public void Command_line_quotes_every_argument_for_the_windows_start()
+    {
+        Assert.Equal(@"""C:\a b\x.exe"" ""--url=http://x/#a"" ""--home=C:\h\\""",
+            ServiceState.CommandLine([@"C:\a b\x.exe", "--url=http://x/#a", @"--home=C:\h\"]));
+        Assert.Equal(@"""say \""hi\"""" ""a\\\""b""", ServiceState.CommandLine(["say \"hi\"", "a\\\"b"]));
+    }
+
+    [Fact]
+    public void Open_window_starts_the_shell_through_its_start_first()
+    {
+        var through = new List<List<string>>();
+        var plain = new List<List<string>>();
+
+        ServiceState.OpenWindow("http://x/", () => null, _ => true, desktop: () => @"C:\d\aiflow-desktop.exe",
+            start: c => { plain.Add(c); return true; }, startShell: c => { through.Add(c); return true; });
+        ServiceState.OpenWindow("http://x/", () => null, _ => true, desktop: () => @"C:\d\aiflow-desktop.exe",
+            start: c => { plain.Add(c); return true; }, startShell: _ => false);
+
+        Assert.Single(through);
+        Assert.Single(plain); // the start that failed falls back to the plain one
     }
 
     [Fact]

@@ -1,6 +1,7 @@
 using System.Text.Json.Nodes;
 using Aiflow.Core;
 using Aiflow.Service;
+using Aiflow.Service.Tests;
 
 namespace Aiflow.Tests;
 
@@ -32,7 +33,8 @@ public sealed class ServiceCommandTests : CliCase
             OpenWindow = url =>
             {
                 _desktop.Add("window " + url);
-                return "браузер";
+                // the foreground panel of `ui --port` waits for Ctrl+C: the test ends it here
+                return _windowEndsPanel ? throw new AiflowError("the test ends the panel") : "браузер";
             },
             ShellOpen = url =>
             {
@@ -55,6 +57,7 @@ public sealed class ServiceCommandTests : CliCase
     }
 
     private readonly List<string> _desktop = [];
+    private bool _windowEndsPanel;
     private string? _installedApp;
     private string? _desktopShell;
 
@@ -74,7 +77,7 @@ public sealed class ServiceCommandTests : CliCase
         var (code, _, _) = Run("url", "aiflow://panel");
 
         Assert.Equal(0, code);
-        Assert.Equal(["window http://127.0.0.1:8765/"], _desktop);
+        Assert.Equal(["show http://127.0.0.1:8765/"], _desktop); // the running service opens the window
     }
 
     [Fact]
@@ -85,7 +88,7 @@ public sealed class ServiceCommandTests : CliCase
         Assert.Equal(0, code);
         Assert.Contains("Служба aiflow 1.0.0 работает", output, StringComparison.Ordinal);
         Assert.Single(_started);
-        Assert.Equal(["window http://127.0.0.1:8765/"], _desktop);
+        Assert.Equal(["show http://127.0.0.1:8765/"], _desktop);
     }
 
     [Fact]
@@ -97,7 +100,7 @@ public sealed class ServiceCommandTests : CliCase
 
         Assert.Equal(0, code);
         Assert.Contains("проектов: 0", output, StringComparison.Ordinal);
-        Assert.Equal(["window http://127.0.0.1:8765/"], _desktop);
+        Assert.Equal(["show http://127.0.0.1:8765/"], _desktop);
     }
 
     [Fact]
@@ -198,7 +201,7 @@ public sealed class ServiceCommandTests : CliCase
 
         Assert.EndsWith($"; панель: {Base}\nПриложение aiflow уже установлено: открываю.\n", output, StringComparison.Ordinal);
         Assert.DoesNotContain("Команда aiflow", output, StringComparison.Ordinal);
-        Assert.Equal(["window " + Base], _desktop);
+        Assert.Equal(["show " + Base], _desktop);
     }
 
     [Fact]
@@ -222,7 +225,7 @@ public sealed class ServiceCommandTests : CliCase
 
         Assert.EndsWith($"; панель: {Base}\nОткрываю окно aiflow.\n", output, StringComparison.Ordinal);
         Assert.DoesNotContain("Установите приложение", output, StringComparison.Ordinal);
-        Assert.Equal(["window " + Base], _desktop);
+        Assert.Equal(["show " + Base], _desktop);
     }
 
     [Fact]
@@ -396,12 +399,71 @@ public sealed class ServiceCommandTests : CliCase
         Assert.Contains("agentation", Commands.ServiceCommands.EventSources().Keys);
     }
 
-    // a running service of this process (the lock time is real: older than the process it would be a stale pid)
-    private void FakeRunning()
+    [Fact]
+    public void Ui_open_with_the_service_asks_it_to_show_the_panel()
+    {
+        FakeRunning();
+
+        var (code, _, _) = Run("ui", "--open");
+
+        Assert.Equal(0, code);
+        Assert.Equal(["show http://127.0.0.1:8765/"], _desktop);
+    }
+
+    [Fact]
+    public void Ui_port_open_opens_its_own_panel_without_the_service()
+    {
+        FakeRunning(); // a running service is not asked: the panel of this project is a window of this process
+        _windowEndsPanel = true;
+        int port;
+        var free = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+        free.Start();
+        try
+        {
+            port = ((System.Net.IPEndPoint)free.LocalEndpoint).Port;
+        }
+        finally
+        {
+            free.Stop();
+        }
+
+        var (code, output, _) = Run("ui", "--port", port.ToString(System.Globalization.CultureInfo.InvariantCulture), "--open");
+
+        Assert.Equal(1, code); // ended by the test through the window seam
+        Assert.Contains($"http://127.0.0.1:{port}/", output, StringComparison.Ordinal);
+        Assert.Equal([$"window http://127.0.0.1:{port}/"], _desktop);
+        Assert.DoesNotContain("show", _service!.Commands);
+    }
+
+    [Fact]
+    public void Up_open_of_a_service_of_2_0_opens_the_window_itself()
+    {
+        FakeRunning(piped: false);
+
+        var (code, _, _) = Run("up", "--open");
+
+        Assert.Equal(0, code);
+        Assert.Equal(["window http://127.0.0.1:8765/"], _desktop);
+        Assert.Empty(_started);
+    }
+
+    // a running service of this process (the lock time is real: older than the process it would be a stale pid) with
+    // its guard and channel; without them a service of 2.0.x
+    private void FakeRunning(bool piped = true)
     {
         PyJson.Write(Path.Combine(Env.AiflowHome, "service.lock"),
             new JsonObject { ["pid"] = Environment.ProcessId, ["at"] = Time.Iso(), ["version"] = "1.0.0", ["build"] = "1.0.0" });
         PyJson.Write(Path.Combine(Env.AiflowHome, "service.json"),
             new JsonObject { ["pid"] = Environment.ProcessId, ["version"] = "1.0.0", ["build"] = "1.0.0", ["port"] = 8765 });
+        _service?.Dispose();
+        _service = piped ? new FakeService(Env.AiflowHome, onShow: url => _desktop.Add("show " + url)) : null;
+    }
+
+    private FakeService? _service;
+
+    public override void Dispose()
+    {
+        _service?.Dispose();
+        base.Dispose();
     }
 }

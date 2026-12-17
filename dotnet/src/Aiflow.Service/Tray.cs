@@ -76,8 +76,8 @@ function Send-Action($body) {
 }
 
 function Open-Panel {
-  # окно оболочки aiflow (desktop\aiflow-desktop.exe рядом с aiflow.exe): его открывает сам aiflow
-  if ($Exe -and (Test-Path (Join-Path (Split-Path -Parent $Exe) 'desktop\aiflow-desktop.exe'))) {
+  # окно открывает работающая служба (команда show): оболочку aiflow, иначе приложение или окно браузера
+  if ($Exe -and (Test-Path $Exe)) {
     Start-Process -FilePath $Exe -ArgumentList 'desktop', 'open' -WindowStyle Hidden
     return
   }

@@ -1,18 +1,160 @@
+using System.Runtime.InteropServices;
+using System.Runtime.InteropServices.ComTypes;
+using System.Runtime.Versioning;
 using Aiflow.Core;
 
 namespace Aiflow.Service.Desktop;
 
+/// <summary>A Windows shortcut with the AppUserModelId of the window it starts.</summary>
+/// <param name="Lnk">The shortcut file.</param>
+/// <param name="Target">The program.</param>
+/// <param name="Arguments">Its arguments (empty: none).</param>
+/// <param name="WorkingDirectory">The folder it starts in.</param>
+/// <param name="Description">The tooltip.</param>
+/// <param name="Icon">The icon file.</param>
+/// <param name="AppId">The <c>System.AppUserModel.ID</c> of the shortcut.</param>
+public sealed record AppShortcut(string Lnk, string Target, string Arguments, string WorkingDirectory, string Description,
+    string Icon, string AppId);
+
+/// <summary>
+/// Writes a shortcut through the shell objects of Windows (<c>IShellLinkW</c>, <c>IPropertyStore</c>): WScript.Shell
+/// cannot set <c>System.AppUserModel.ID</c> (<c>{9F4C2855-9F79-4B39-A8D0-E1D42DE1D5F3},5</c>).
+/// </summary>
+[SupportedOSPlatform("windows")]
+public static class ShellLink
+{
+    private const ushort VtLpwstr = 31;
+
+    /// <summary>Writes <see cref="AppShortcut.Lnk"/>, replacing the file that is there.</summary>
+    public static void Write(AppShortcut link)
+    {
+        var shell = (IShellLinkW)new CShellLink();
+        try
+        {
+            shell.SetPath(link.Target);
+            shell.SetArguments(link.Arguments);
+            shell.SetWorkingDirectory(link.WorkingDirectory);
+            shell.SetDescription(link.Description);
+            shell.SetIconLocation(link.Icon, 0);
+            var store = (IPropertyStore)shell;
+            var key = new PropertyKey(new Guid("9F4C2855-9F79-4B39-A8D0-E1D42DE1D5F3"), 5);
+            var value = new PropVariant { Vt = VtLpwstr, Pointer = Marshal.StringToCoTaskMemUni(link.AppId) };
+            try
+            {
+                store.SetValue(ref key, ref value);
+                store.Commit();
+            }
+            finally
+            {
+                Marshal.FreeCoTaskMem(value.Pointer);
+            }
+
+            ((IPersistFile)shell).Save(link.Lnk, true);
+        }
+        finally
+        {
+            Marshal.FinalReleaseComObject(shell);
+        }
+    }
+
+    [ComImport]
+    [Guid("00021401-0000-0000-C000-000000000046")]
+    private class CShellLink
+    {
+    }
+
+    [ComImport]
+    [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    [Guid("000214F9-0000-0000-C000-000000000046")]
+    private interface IShellLinkW
+    {
+        void GetPath(IntPtr file, int size, IntPtr data, uint flags);
+
+        void GetIDList(out IntPtr list);
+
+        void SetIDList(IntPtr list);
+
+        void GetDescription(IntPtr name, int size);
+
+        void SetDescription([MarshalAs(UnmanagedType.LPWStr)] string name);
+
+        void GetWorkingDirectory(IntPtr dir, int size);
+
+        void SetWorkingDirectory([MarshalAs(UnmanagedType.LPWStr)] string dir);
+
+        void GetArguments(IntPtr args, int size);
+
+        void SetArguments([MarshalAs(UnmanagedType.LPWStr)] string args);
+
+        void GetHotkey(out short hotkey);
+
+        void SetHotkey(short hotkey);
+
+        void GetShowCmd(out int show);
+
+        void SetShowCmd(int show);
+
+        void GetIconLocation(IntPtr path, int size, out int index);
+
+        void SetIconLocation([MarshalAs(UnmanagedType.LPWStr)] string path, int index);
+
+        void SetRelativePath([MarshalAs(UnmanagedType.LPWStr)] string path, uint reserved);
+
+        void Resolve(IntPtr window, uint flags);
+
+        void SetPath([MarshalAs(UnmanagedType.LPWStr)] string file);
+    }
+
+    [ComImport]
+    [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    [Guid("886D8EEB-8CF2-4446-8D02-CDBA1DBDCF99")]
+    private interface IPropertyStore
+    {
+        void GetCount(out uint count);
+
+        void GetAt(uint index, out PropertyKey key);
+
+        void GetValue(ref PropertyKey key, out PropVariant value);
+
+        void SetValue(ref PropertyKey key, ref PropVariant value);
+
+        void Commit();
+    }
+
+    [StructLayout(LayoutKind.Sequential, Pack = 4)]
+    private readonly struct PropertyKey(Guid format, uint id)
+    {
+        public readonly Guid Format = format;
+        public readonly uint Id = id;
+    }
+
+    // PROPVARIANT: the type, three reserved words, then the value (a pointer for VT_LPWSTR); 24 bytes on 64 bits
+    [StructLayout(LayoutKind.Explicit, Size = 24)]
+    private struct PropVariant
+    {
+        [FieldOffset(0)]
+        public ushort Vt;
+
+        [FieldOffset(8)]
+        public IntPtr Pointer;
+    }
+}
+
 /// <summary>
 /// What the Windows installer (Velopack, <c>Setup.exe</c>) does besides copying the files to
 /// <c>%LocalAppData%\aiflow\current</c>: the install hook puts that folder on the PATH of the user, writes the start
-/// at sign-in, <c>aiflow://</c> and the Start menu shortcut <c>Programs\aiflow\aiflow.lnk</c> (the panel, through
-/// <c>conhost --headless</c>), removes the traces of the old delivery and (first install) starts the service. The
-/// uninstall hook stops the service and takes those entries back; the aiflow home (<c>~/.aiflow</c>) stays.
+/// at sign-in, <c>aiflow://</c> and the Start menu shortcut <c>Programs\aiflow\aiflow.lnk</c> (the desktop shell with
+/// its AppUserModelId when it is installed, else the panel through <c>conhost --headless</c>), removes the traces of
+/// the old delivery and (first install) starts the service. The uninstall hook stops the service and takes those
+/// entries back; the aiflow home (<c>~/.aiflow</c>) stays.
 /// </summary>
 public static class InstallHooks
 {
     /// <summary>The folder of the Start menu shortcut, under the programs folder of the user.</summary>
     public const string ShortcutFolder = "aiflow";
+
+    /// <summary>The AppUserModelId of the desktop shell (<c>app.setAppUserModelId</c> of <c>desktop/src/main.ts</c>).</summary>
+    public const string DesktopAppId = "aiflow.desktop";
 
     /// <summary>The Start menu shortcut of the installer.</summary>
     public static string Shortcut(DesktopPlaces p) => Path.Combine(p.Programs(), ShortcutFolder, "aiflow.lnk");
@@ -49,10 +191,20 @@ public static class InstallHooks
 
         if (p.Windows)
         {
-            var conhost = p.Conhost();
-            var plain = DesktopCommands.WindowsLine(null, exe, "open");
-            var (target, arguments) = conhost is null ? (exe, plain[(exe.Length + 3)..]) : (conhost, "--headless " + plain);
-            Autostart.WriteShortcut(p, Shortcut(p), target, arguments, "aiflow", exe);
+            if (ServiceState.DesktopShell(folder) is { } shell)
+            {
+                // the window itself: the taskbar groups the shortcut, the window and its pin under one AppUserModelId
+                Directory.CreateDirectory(Path.GetDirectoryName(Shortcut(p))!);
+                p.WriteLink(new AppShortcut(Shortcut(p), shell, string.Empty, p.Home(), "aiflow", shell, DesktopAppId));
+            }
+            else
+            {
+                var conhost = p.Conhost();
+                var plain = DesktopCommands.WindowsLine(null, exe, "open");
+                var (target, arguments) = conhost is null ? (exe, plain[(exe.Length + 3)..]) : (conhost, "--headless " + plain);
+                Autostart.WriteShortcut(p, Shortcut(p), target, arguments, "aiflow", exe);
+            }
+
             done.Add(Shortcut(p));
         }
 

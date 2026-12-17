@@ -1,13 +1,16 @@
-// The aiflow desktop shell: one window over the panel that the aiflow service serves on 127.0.0.1. aiflow starts it
-// (ServiceState.OpenWindow) with --url, --aiflow-exe and --home; a second start passes its address to the running
-// window and quits. The panel header is the title bar: the native window controls sit over its right edge.
+// The aiflow desktop shell: one window over the panel that the aiflow service serves on 127.0.0.1. The service starts
+// it (ServiceState.OpenWindow) with --url, --aiflow-exe and --home; a second start passes its address to the running
+// window and quits. Started without an address (the Start menu, a pin of the taskbar), the shell asks the service of
+// its home for the panel over its pipe (./channel) and starts `aiflow up` when nothing answers. The panel header is
+// the title bar: the native window controls sit over its right edge.
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { app, BrowserWindow, ipcMain, Menu, nativeTheme, net, screen, session, shell } from "electron";
+import { app, BrowserWindow, ipcMain, Menu, nativeTheme, screen, session, shell } from "electron";
 import { parseArgs } from "./args";
 import { placement } from "./bounds";
+import { nextStep, ping } from "./channel";
 import { isHexColor, isPanel, outside } from "./nav";
 
 const OVERLAY_HEIGHT = 40;
@@ -17,8 +20,9 @@ const LIGHT = { bg: "#EEF0ED", color: "#FFFFFF", symbolColor: "#1C211D" };
 const DARK = { bg: "#111613", color: "#1A211C", symbolColor: "#EEF2EF" };
 
 const args = parseArgs(process.argv);
+const defaultHome = resolve(join(homedir(), ".aiflow"));
 // absolute always: app.setPath throws on a relative path; an empty AIFLOW_HOME counts as unset
-const home = resolve(args.home || process.env.AIFLOW_HOME || join(homedir(), ".aiflow"));
+const home = resolve(args.home || process.env.AIFLOW_HOME || defaultHome);
 // the window bounds and the cache stay in the aiflow home, never in the browser profile of the user
 app.setPath("userData", join(home, "desktop"));
 app.setAppUserModelId("aiflow.desktop");
@@ -35,6 +39,10 @@ let exe = aiflowExe(args.aiflowExe);
 let win: BrowserWindow | null = null;
 let retry: NodeJS.Timeout | null = null;
 let waiting = false;
+// the user opened the shell without an address: it may start the service, once until the panel loads
+let mayStart = false;
+let startedUp = false;
+let checking = false;
 
 function origin(): string {
   return target ? new URL(target).origin : "";
@@ -92,27 +100,64 @@ function load(url: string): void {
   });
 }
 
-/** The service does not answer: the waiting page, and the panel again as soon as the service is back. */
+/** The service does not answer: the waiting page, and the panel again as soon as the service answers its ping. */
 function showWaiting(): void {
   if (!win || waiting) return;
   waiting = true;
   void win.loadFile(join(__dirname, "..", "static", "waiting.html"), { query: { lang: lang() } });
   stopRetry();
-  retry = setInterval(() => {
-    const url = target;
-    if (!url) return;
-    net
-      .fetch(new URL("/api/tray", url).href, { cache: "no-store" })
-      .then((res) => {
-        if (res.ok && waiting && url === target) load(url);
-      })
-      .catch(() => {
-        // still down
-      });
-  }, RETRY_MS);
+  retry = setInterval(() => void check(), RETRY_MS);
 }
 
-function createWindow(url: string): BrowserWindow {
+/** `aiflow up`, hidden and apart from the shell: it starts the service of the home. */
+function startUp(): void {
+  if (!exe || startedUp) return;
+  startedUp = true;
+  const same = process.platform === "win32" ? home.toLowerCase() === defaultHome.toLowerCase() : home === defaultHome;
+  try {
+    spawn(exe, ["up"], {
+      cwd: home,
+      detached: true,
+      stdio: "ignore",
+      windowsHide: true,
+      env: same ? process.env : { ...process.env, AIFLOW_HOME: home },
+    }).unref();
+  } catch {
+    // not started: the waiting page stays, the next open tries again
+  }
+}
+
+/** Asks the service for its panel: loads it, or shows the waiting page (and starts the service when the user may). */
+async function check(): Promise<void> {
+  if (checking) return;
+  checking = true;
+  try {
+    const step = nextStep(await ping(home, RETRY_MS), target, mayStart && !startedUp);
+    if (step.kind === "load") {
+      const changed = step.url !== target;
+      target = step.url;
+      mayStart = false;
+      startedUp = false;
+      if (!win) createWindow(step.url);
+      else if (waiting || changed) load(step.url);
+      return;
+    }
+    if (step.startUp) startUp();
+    if (!win) createWindow(undefined);
+    else showWaiting();
+  } finally {
+    checking = false;
+  }
+}
+
+/** The user opened the shell without an address: the panel of the running service, else the service is started. */
+function userStart(): void {
+  mayStart = true;
+  startedUp = false;
+  void check();
+}
+
+function createWindow(url: string | undefined): BrowserWindow {
   const areas = [screen.getPrimaryDisplay(), ...screen.getAllDisplays()].map((d) => d.workArea);
   const place = placement(readBounds(), areas);
   const t = theme();
@@ -135,11 +180,11 @@ function createWindow(url: string): BrowserWindow {
       additionalArguments: [`--aiflow-desktop-version=${app.getVersion()}`],
     },
   });
-  if (process.platform === "win32" && exe) {
-    // a window pinned to the taskbar opens through aiflow, which starts the service when needed
+  if (process.platform === "win32") {
+    // a window pinned to the taskbar starts the shell itself: it finds the service or starts it
     w.setAppDetails({
       appId: "aiflow.desktop",
-      relaunchCommand: `"${exe}" desktop open`,
+      relaunchCommand: `"${process.execPath}"`,
       relaunchDisplayName: "aiflow",
       appIconPath: process.execPath,
     });
@@ -200,39 +245,41 @@ function createWindow(url: string): BrowserWindow {
   });
 
   win = w;
-  load(url);
+  if (url) load(url);
+  else showWaiting();
   return w;
 }
 
-/** A second open: focus the window; an address with `#…` or of another service port is loaded in it. */
+/**
+ * A second open: focus the window; an address with `#…` or of another service port is loaded in it. Without an
+ * address (the Start menu, the taskbar) a window that waits asks the service again and may start it.
+ */
 function reopen(url: string | undefined): void {
   if (!win) {
-    if (!url) return;
-    target = url;
-    // before ready the whenReady callback creates the window from target
-    if (app.isReady()) createWindow(url);
+    // before ready the whenReady callback creates the window
+    if (!app.isReady()) {
+      target = url ?? target;
+      return;
+    }
+    if (url) {
+      target = url;
+      createWindow(url);
+    } else {
+      userStart();
+    }
     return;
   }
   if (url) {
     const moved = new URL(url).origin !== origin();
     target = url;
     if (moved || waiting || new URL(url).hash.length > 1) load(url);
+  } else {
+    // the panel may be of a service that is gone (aiflow down): ask again; the same address is not reloaded
+    userStart();
   }
   if (win.isMinimized()) win.restore();
   win.show();
   win.focus();
-}
-
-/** Started without an address (a relaunch from the taskbar): aiflow opens the panel and starts the shell again. */
-function relaunchThroughAiflow(): void {
-  if (exe) {
-    try {
-      spawn(exe, ["desktop", "open"], { detached: true, stdio: "ignore", windowsHide: true }).unref();
-    } catch {
-      // nothing to start: the shell just quits
-    }
-  }
-  app.quit();
 }
 
 if (!app.requestSingleInstanceLock()) {
@@ -259,10 +306,7 @@ if (!app.requestSingleInstanceLock()) {
     const allowed = new Set(["clipboard-sanitized-write"]);
     session.defaultSession.setPermissionRequestHandler((_wc, permission, callback) => callback(allowed.has(permission)));
     session.defaultSession.setPermissionCheckHandler((_wc, permission) => allowed.has(permission));
-    if (!target) {
-      relaunchThroughAiflow();
-      return;
-    }
-    createWindow(target);
+    if (target) createWindow(target);
+    else userStart(); // the window opens after the ping: the panel at once when the service runs
   });
 }
