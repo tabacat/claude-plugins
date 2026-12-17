@@ -55,6 +55,28 @@ public sealed partial class TerminalHostTests : IDisposable
     }
 
     [Fact]
+    public async Task Concurrent_opens_of_one_session_give_one_terminal()
+    {
+        var opened = await Task.WhenAll(Enumerable.Range(0, 4).Select(_ => Task.Run(() => _host.Open(Fake("s1")))));
+
+        var only = Assert.Single(_host.List());
+        Assert.All(opened, info => Assert.Equal(only.Id, info.Id));
+    }
+
+    [Fact]
+    public async Task Killed_terminal_ignores_a_viewer_that_is_still_open()
+    {
+        var info = _host.Open(Fake());
+        using var watch = new Watch(_host.View(info.Id)!);
+        await watch.Until("ready");
+
+        Assert.True(_host.Kill(info.Id));
+
+        await watch.View.WriteAsync(Typed("hello"), CancellationToken.None);
+        watch.View.Resize(80, 24);
+    }
+
+    [Fact]
     public async Task Resize_reaches_the_program()
     {
         var info = _host.Open(Fake());

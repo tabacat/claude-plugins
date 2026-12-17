@@ -120,6 +120,11 @@ internal sealed class PtyTerminal : IDisposable
             }
 
             _disposed = true;
+            if (_state == TerminalInfo.Running)
+            {
+                _state = TerminalInfo.Exited; // killed: a viewer that is still open writes and resizes nothing
+            }
+
             foreach (var viewer in _viewers)
             {
                 viewer.Writer.TryComplete();
@@ -236,9 +241,9 @@ internal sealed class PtyTerminal : IDisposable
             await _pty.WriterStream.WriteAsync(input, cancellation).ConfigureAwait(false);
             await _pty.WriterStream.FlushAsync(cancellation).ConfigureAwait(false);
         }
-        catch (IOException)
+        catch (Exception e) when (e is IOException or ObjectDisposedException)
         {
-            // the program ended between the check and the write
+            // the program ended, or the terminal was killed, between the check and the write
         }
         finally
         {
@@ -259,7 +264,7 @@ internal sealed class PtyTerminal : IDisposable
         }
         catch (InvalidOperationException)
         {
-            // the pseudo terminal closed meanwhile
+            // the pseudo terminal closed or was disposed meanwhile (ObjectDisposedException is one too)
         }
     }
 

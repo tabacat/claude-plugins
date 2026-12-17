@@ -40,6 +40,13 @@ public sealed class TerminalHost(TimeProvider clock) : ITerminalHost, IDisposabl
                 throw new ObjectDisposedException(nameof(TerminalHost));
             }
 
+            // another open of the same session (a double click) spawned meanwhile: keep its terminal, drop this one
+            if (_terminals.Values.FirstOrDefault(t => t.Running && t.Project == request.Project && t.Sid == request.Sid) is { } raced)
+            {
+                terminal.Dispose();
+                return raced.Info();
+            }
+
             // the exited and elsewhere terminals of this session are replaced: their tab now shows the new one
             foreach (var old in _terminals.Values.Where(t => !t.Running && t.Project == request.Project && t.Sid == request.Sid).ToList())
             {

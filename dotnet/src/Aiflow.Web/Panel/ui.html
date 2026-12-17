@@ -1045,7 +1045,7 @@ body.modal-open { overflow: hidden; }
 <script nonce="__AIFLOW_NONCE__" src="vendor/xterm.js"></script>
 <script nonce="__AIFLOW_NONCE__" src="vendor/addon-fit.js"></script>
 <script nonce="__AIFLOW_NONCE__">
-const TOKEN =document.querySelector('meta[name="aiflow-token"]').content;
+const TOKEN = document.querySelector('meta[name="aiflow-token"]').content;
 // Одна страница на два режима: local — панель службы на этом компьютере; server — панель aiflow-server с проектами
 // всех нод. На сервере нет терминала, транскриптов и статистики этого компьютера: такие возможности скрыты.
 const SERVER = document.querySelector('meta[name="aiflow-mode"]').content === "server";
@@ -4092,7 +4092,8 @@ async function conCheck(c) {
   try { list = (await api("GET", "/api/terminals")).data.terminals || []; } catch (e) { /* служба не отвечает */ }
   const info = list && list.find(x => x.id === c.terminal);
   if (list && !info) { c.state = "exited"; c.conn = ""; }  // службу перезапускали: консоли больше нет
-  else { if (info) { c.state = info.state; c.exitCode = info.exitCode; } c.conn = "error"; }
+  else if (info && info.state !== "running") { c.state = info.state; c.exitCode = info.exitCode; c.conn = ""; }  // конец без события: показать его
+  else c.conn = "error";
   conPaint();
 }
 
@@ -4114,7 +4115,7 @@ async function conOpen(action, project, task, sid, quiet) {
     else if (action === "open_orchestrator" && d.started) toast(T("Запустил координатора: напишите в консоли, что сделать", "Started the coordinator: write in the console what to do"));
   } catch (e) {
     if (had) had.busy = false;
-    if (!e.silent) toastErr(T("Консоль не открылась: ", "The console did not open: ") + e.message);
+    if (!e.silent && !quiet) toastErr(T("Консоль не открылась: ", "The console did not open: ") + e.message);
   }
 }
 function conShow(key) {
@@ -4238,9 +4239,12 @@ async function conRestore() {
     c.terminal = s.terminal || null;
     c.state = s.kind === "none" && !c.terminal ? "none" : "exited";
   }
+  // список идёт от старых к новым, у одной вкладки их бывает несколько (старый чат координатора, продолжение сессии):
+  // идущая консоль важнее завершённой, из равных — более новая
   for (const info of list) {
     const c = conAdd(info.project, info.task || null, info.kind);
-    if (alive(c) && c.terminal !== info.id) continue;
+    const bound = alive(c) && c.terminal !== info.id ? list.find(x => x.id === c.terminal) : null;
+    if (bound && bound.state === "running" && info.state !== "running") continue;
     Object.assign(c, { terminal: info.id, sid: info.sid, kind: info.kind, state: info.state, exitCode: info.exitCode ?? null });
   }
   for (const c of CON.tabs) if (alive(c)) conConnect(c);
