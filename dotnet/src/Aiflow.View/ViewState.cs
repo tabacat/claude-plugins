@@ -144,6 +144,8 @@ public static partial class ViewState
             ["cost"] = Py.Round(cost, 4),
             ["session"] = cur,
             ["sessions"] = new JsonArray([.. listed]),
+            ["session_steps"] = SessionSteps(store, t, sessions),
+            ["session_now"] = SessionNow(store, t, cur, sessions),
             ["pending"] = waitingCmds.TryGetValue(id, out var cmds) ? cmds : new JsonArray(),
             ["needs"] = needs,
             ["action"] = st == "needs_human" ? C(t["human_action"]) : null,

@@ -1,0 +1,230 @@
+using System.Globalization;
+using System.Text.Json.Nodes;
+using Aiflow.Core;
+
+namespace Aiflow.View.Tests;
+
+/// <summary>
+/// <c>session_steps</c> and <c>session_now</c> of a task row: the sessions of the task by board step, the halves of
+/// the review rounds and who works now.
+/// </summary>
+[Collection(ProcessStateCollection.Name)]
+public sealed class SessionStepsTests : ViewCase
+{
+    [Fact]
+    public void PlannerSessionsGoToPlanAndDiscussion()
+    {
+        AddNew("a", new JsonObject
+        {
+            ["state"] = "plan_review",
+            ["history"] = Hist((100, "planning"), (80, "plan_review")),
+            ["sessions"] = new JsonObject
+            {
+                ["planner"] = new JsonArray(Entry("p1", 100), Entry("p2", 60), Entry("p3", 30)),
+            },
+        });
+        var items = Items();
+        Assert.Equal(["p1 1 План", "p2 2 Обсуждение", "p3 2 Обсуждение · правки плана по комментариям"],
+            items.Select(i => $"{i["key"]} {N(i["step"])} {i["label"]}"));
+        Assert.Equal(2, items.Count(i => N(i["step"]) == TaskStates.Station["plan_review"]));
+        Assert.Empty(Rounds());
+    }
+
+    [Fact]
+    public void ReviewFixSessionsAreTheFixHalvesOfTheirRounds()
+    {
+        AddNew("a", new JsonObject
+        {
+            ["state"] = "in_review",
+            ["pr"] = 5,
+            ["history"] = Hist((100, "in_progress"), (70, "ready"), (65, "in_review")),
+            ["sessions"] = new JsonObject
+            {
+                ["worker"] = new JsonArray(Entry("w1", 100), Entry("w2", 50, "review_fix"), Entry("w3", 20, "review_fix"), Entry("w4", 10, "ci")),
+            },
+        });
+        WriteRuns(Run("ses_r", 1, 60), Run("ses_r", 2, 30));
+
+        var items = Items();
+        Assert.Equal(["w1 3 - Реализация", "ses_r#r1 5 review р1 · ревью", "w2 5 fix р1 · правки", "ses_r#r2 5 review р2 · ревью",
+                "w3 5 fix р2 · правки", "w4 5 - Ревью · чинит CI"],
+            items.Select(i => $"{i["key"]} {N(i["step"])} {(string?)i["half"] ?? "-"} {i["label"]}"));
+        Assert.All(items.Where(i => (string?)i["kind"] == "reviewer"), i => Assert.Equal("ses_r", (string?)i["sid"]));
+
+        var rounds = Rounds();
+        Assert.Equal(["1 ses_r#r1 w2 False", "2 ses_r#r2 w3 False"],
+            rounds.Select(r => $"{N(r["n"])} {r["review"]!["key"]} {r["fix"]?["key"]} {(bool)r["approved"]!}"));
+        Assert.All(rounds, r => Assert.Equal("done", (string?)r["review"]!["state"]));
+    }
+
+    [Fact]
+    public void ARoundWithoutFixesHasNoFixHalf()
+    {
+        AddNew("a", new JsonObject { ["state"] = "in_review", ["pr"] = 5 });
+        WriteRuns(Run("ses_r", 1, 30));
+        var round = Rounds().Single();
+        Assert.Null(round["fix"]);
+        Assert.False((bool)round["approved"]!);
+    }
+
+    [Fact]
+    public void TheApprovedLastRoundHasNoFixHalf()
+    {
+        AddNew("a", new JsonObject
+        {
+            ["state"] = "in_review",
+            ["pr"] = 5,
+            ["sessions"] = new JsonObject { ["worker"] = new JsonArray(Entry("w1", 100), Entry("w2", 40, "review_fix")) },
+        });
+        WriteRuns(Run("ses_r", 1, 50), Run("ses_r", 2, 30));
+        PyJson.Write(Path.Combine(Store.Runs, "a", "review.json"), new JsonObject { ["round"] = 2, ["status"] = "approved" });
+
+        var rounds = Rounds();
+        Assert.Equal("w2", (string?)rounds[0]["fix"]!["key"]);
+        Assert.False((bool)rounds[0]["approved"]!);
+        Assert.True((bool)rounds[1]["approved"]!);
+        Assert.Null(rounds[1]["fix"]);
+    }
+
+    [Fact]
+    public void ALiveReviewerRunsItsRoundAndWorksNow()
+    {
+        AddNew("a", new JsonObject
+        {
+            ["state"] = "in_review",
+            ["pr"] = 5,
+            ["sessions"] = new JsonObject { ["worker"] = new JsonArray(Entry("w1", 100)) },
+        });
+        WriteRuns(Run("ses_r", 1, 50));
+        LivePhase(new JsonObject { ["phase"] = "reviewer", ["session"] = "ses_r", ["round"] = 2 });
+
+        var row = Row();
+        var rounds = Rounds(row);
+        Assert.Equal(["1 done", "2 run"], rounds.Select(r => $"{N(r["n"])} {r["review"]!["state"]}"));
+        Assert.Equal("ses_r#r2", (string?)rounds[1]["review"]!["key"]);
+        Assert.Equal("reviewer", (string?)row["session_now"]!["role"]);
+        Assert.Equal("ревьюер opencode", (string?)row["session_now"]!["label"]);
+    }
+
+    [Fact]
+    public void PlanReviewerRunsAreOnThePlanStep()
+    {
+        AddNew("a", new JsonObject
+        {
+            ["state"] = "plan_review",
+            ["sessions"] = new JsonObject { ["planner"] = new JsonArray(Entry("p1", 100)) },
+        });
+        WriteRuns(Plan("ses_p", 60), Plan("ses_p", 40));
+
+        var items = Items();
+        Assert.Equal(["p1 1 План", "ses_p#plan 1 План · ревью плана"], items.Select(i => $"{i["key"]} {N(i["step"])} {i["label"]}"));
+        Assert.Null(items[1]["half"]);
+        Assert.Empty(Rounds());
+    }
+
+    [Fact]
+    public void ASelfExecutedSessionIsOneItemOnTheWorkStep()
+    {
+        var shared = Entry("p1", 100);
+        AddNew("a", new JsonObject
+        {
+            ["state"] = "ready",
+            ["pr"] = 5,
+            ["self_executed"] = true,
+            ["sessions"] = new JsonObject { ["planner"] = new JsonArray(shared), ["worker"] = new JsonArray(shared.DeepClone()) },
+        });
+        var item = Items().Single();
+        Assert.Equal("planner", (string?)item["role"]);
+        Assert.Equal(TaskStates.Station["in_progress"], N(item["step"]));
+        Assert.Equal("Реализация", (string?)item["label"]);
+    }
+
+    [Fact]
+    public void SessionNowIsTheRoleOfTheCurrentSession()
+    {
+        AddNew("a", new JsonObject
+        {
+            ["state"] = "planning",
+            ["sessions"] = new JsonObject { ["planner"] = new JsonArray(Entry("p1", 10)) },
+        });
+        var planner = Row(sessions: J("""{"p1": {"state": "working"}}"""));
+        Assert.Equal("planner", (string?)planner["session_now"]!["role"]);
+        Assert.Equal("working", (string?)Items(planner)[0]["state"]);
+
+        Patch("a", new JsonObject
+        {
+            ["state"] = "in_progress",
+            ["sessions"] = new JsonObject { ["planner"] = new JsonArray(Entry("p1", 10)), ["worker"] = new JsonArray(Entry("w1", 5)) },
+        });
+        var worker = Row(sessions: J("""{"w1": {"state": "blocked", "waitingFor": "question"}}"""));
+        Assert.Equal("исполнитель", (string?)worker["session_now"]!["label"]);
+        Assert.Equal("waiting", (string?)Items(worker)[1]["state"]);
+
+        Patch("a", new JsonObject { ["state"] = "merged" });
+        Assert.Null(Row()["session_now"]);
+    }
+
+    [Fact]
+    public void ATaskWithoutSessionsHasNoSteps()
+    {
+        AddNew("a", new JsonObject { ["state"] = "new" });
+        var row = Row();
+        Assert.Empty(Items(row));
+        Assert.Empty(Rounds(row));
+        Assert.Null(row["session_now"]);
+    }
+
+    [Fact]
+    public void LabelsAreInEnglish()
+    {
+        UseLanguage("en");
+        AddNew("a", new JsonObject
+        {
+            ["state"] = "in_review",
+            ["pr"] = 5,
+            ["history"] = Hist((100, "in_progress"), (65, "in_review")),
+            ["sessions"] = new JsonObject { ["worker"] = new JsonArray(Entry("w1", 100), Entry("w2", 40, "review_fix")) },
+        });
+        WriteRuns(Run("ses_r", 1, 50));
+        Assert.Equal(["Implementation", "r1 · review", "r1 · fixes"], Items().Select(i => (string?)i["label"]));
+    }
+
+    // -- helpers
+
+    private List<JsonObject> Items(JsonObject? row = null) =>
+        [.. ((JsonArray)(row ?? Row())["session_steps"]!["items"]!).Cast<JsonObject>()];
+
+    private List<JsonObject> Rounds(JsonObject? row = null) =>
+        [.. ((JsonArray)(row ?? Row())["session_steps"]!["rounds"]!).Cast<JsonObject>()];
+
+    private JsonObject Entry(string id, double minutesAgo, string? why = null)
+    {
+        var e = new JsonObject { ["id"] = id, ["session_id"] = "uuid-" + id, ["started_at"] = Ago(minutesAgo) };
+        if (why is not null)
+        {
+            e["why"] = why;
+        }
+
+        return e;
+    }
+
+    private JsonArray Hist(params (double Minutes, string To)[] steps) =>
+        new([.. steps.Select(s => (JsonNode?)new JsonObject { ["at"] = Ago(s.Minutes), ["to"] = s.To })]);
+
+    private JsonObject Run(string session, int round, double minutesAgo) =>
+        new() { ["session"] = session, ["round"] = round, ["at"] = Ago(minutesAgo), ["model"] = "go/flash" };
+
+    private JsonObject Plan(string session, double minutesAgo) =>
+        new() { ["session"] = session, ["round"] = 1, ["kind"] = "plan", ["at"] = Ago(minutesAgo), ["model"] = "go/flash" };
+
+    private void WriteRuns(params JsonObject[] runs) =>
+        PyJson.Write(Path.Combine(Store.Runs, "a", "reviewer.json"), new JsonObject { ["runs"] = new JsonArray([.. runs]) });
+
+    // phase.json of a review that runs now: this test process owns it
+    private void LivePhase(JsonObject ph)
+    {
+        ph["pid"] = Environment.ProcessId;
+        ph["at"] = DateTimeOffset.UtcNow.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture);
+        PyJson.Write(Path.Combine(Store.Runs, "a", "phase.json"), ph);
+    }
+}
