@@ -10,9 +10,9 @@ task → plan (draft PR) → your approval → implementation → AI review → 
 The queue, the review order, restarts and merges are run by the `aiflow` program, not by a model.
 You do two things: approve plans and answer when a task is stuck.
 
-![aiflow panel: the “Waiting for you” pill, what waits for you, and task rows with step chains and dependency chips (CI chips appear for tasks with a PR)](docs/img/panel.png)
+![aiflow panel in three columns: projects with their state bars on the left, task rows with step chains, dependency and CI chips in the centre, and “Current steps” on the right, where the tasks that wait for you come first with their buttons](docs/img/panel.png)
 
-<sub>All screenshots show a made-up project, `shop-api`.</sub>
+<sub>All screenshots show made-up projects: `shop-api` and, in the panel, two neighbours.</sub>
 
 ## How it works
 

@@ -181,21 +181,27 @@ body:has(.tabpanel[data-panel="tasks"]:not([hidden])) .banner { margin: 12px 0; 
 .plist .ph h2 { font-size: 14px; font-weight: 600; margin: 0; flex: 1; }
 .plist .ph select { font-size: 12px; padding: 3px 6px; border-radius: 6px; max-width: 140px; }
 #plistrows { display: flex; flex-direction: column; gap: 4px; }
-.prow { display: flex; flex-direction: column; gap: 2px; padding: 8px 10px 9px 12px; border-radius: 8px; cursor: pointer; color: var(--ink); }
+/* строка проекта: кнопка выбора на всю строку, кнопки «+» и шестерёнки — соседи поверх её правого верхнего угла */
+.prow { display: grid; grid-template-columns: minmax(0, 1fr) auto; border-radius: 8px; color: var(--ink); }
 .prow:hover { background: var(--surface-2); }
 .prow.sel { background: var(--step); }
-.prow .pr1 { display: flex; align-items: center; gap: 2px; min-height: 24px; }
-.prow .pn { flex: 1; min-width: 0; font-size: 13.5px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+button.ppick { grid-area: 1 / 1 / 2 / 3; display: flex; flex-direction: column; align-items: stretch; justify-content: flex-start; gap: 2px;
+  width: 100%; min-height: 0; padding: 8px 10px 9px 12px; border: 0; border-radius: 8px; background: transparent; color: inherit;
+  text-align: left; white-space: normal; line-height: normal; font-weight: 400; }
+button.ppick:hover { background: transparent; }
+.prow .pacts { grid-area: 1 / 2 / 2 / 3; align-self: start; display: flex; gap: 2px; padding: 8px 10px 0 0; position: relative; z-index: 1; }
+.prow .pn { display: block; min-height: 24px; line-height: 24px; font-size: 13.5px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.prow.acts .pn { padding-right: 52px; }
 .prow .pi { width: 24px; height: 24px; padding: 0; min-height: 0; border: 0; border-radius: 6px; background: transparent; color: var(--faint); font-size: 16px; font-weight: 500; }
 .prow .pi svg { width: 14px; height: 14px; display: block; }
 .prow:hover .pi, .prow.sel .pi { color: var(--ink); }
 .prow .pi:hover { background: var(--surface); }
-.prow .psub { font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.prow .psub { display: block; font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .prow .psub.wait { color: var(--w-wait); } .prow .psub.fail { color: var(--w-fail); } .prow .psub.none { color: var(--faint); }
-.pbar { display: flex; gap: 2px; height: 4px; margin-top: 4px; }
-.pbar i { flex: var(--n) 1 0; min-width: 6px; border-radius: 2px; background: var(--track); }
+.pbar { display: flex; flex: none; gap: 2px; height: 4px; margin-top: 4px; }
+.pbar i { flex: var(--n, 1) 1 0; min-width: 6px; border-radius: 2px; background: var(--track); }
 .pbar i.fail { background: var(--fail-ring); } .pbar i.wait { background: var(--hook-wait); } .pbar i.run { background: var(--hook-run); }
-.pbar i.empty { background: var(--line); }
+.pbar i.nil { background: var(--line); }
 .steps { border-left: 1px solid var(--rule); display: flex; flex-direction: column; min-height: 0; }
 .steps .stabs { display: flex; align-items: flex-end; gap: 2px; padding: 6px 8px 0; background: var(--surface-2); border-bottom: 1px solid var(--rule); }
 .steps .stab { height: 32px; min-height: 0; padding: 0 12px; border: 0; border-radius: 8px 8px 0 0; background: transparent; font-size: 13px; color: var(--ink-2); gap: 6px; }
@@ -223,7 +229,7 @@ body:has(.tabpanel[data-panel="tasks"]:not([hidden])) .banner { margin: 12px 0; 
 .step .s1 { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .step .sdot { width: 10px; height: 10px; border-radius: 50%; flex: none; background: var(--w-idle); }
 .step.wait .sdot { background: var(--wait-ring); } .step.fail .sdot { background: var(--fail-ring); }
-.step.run .sdot { background: var(--run); box-shadow: 0 0 0 4px rgba(31, 79, 168, .18); }
+.step.run .sdot { background: var(--run); box-shadow: 0 0 0 4px color-mix(in srgb, var(--run) 18%, transparent); }
 .step.blocked .sdot { background: var(--surface); box-shadow: inset 0 0 0 2px var(--w-idle); }
 .step .sid { border: 0; background: transparent; padding: 0; min-height: 0; font-size: 13px; font-weight: 600; color: var(--ink); border-radius: 4px; }
 .step .sid:hover { background: transparent; text-decoration: underline; text-underline-offset: 3px; }
@@ -1827,7 +1833,7 @@ function projBar(c) {
   const segs = [["fail", c.fail], ["wait", c.wait], ["run", c.run], ["rest", c.rest]].filter(x => x[1]);
   const tip = c.live ? T(`застряли: ${c.fail} · ждут вас: ${c.wait} · идут: ${c.run} · в очереди или на паузе: ${c.rest}`,
     `stuck: ${c.fail} · waiting for you: ${c.wait} · running: ${c.run} · queued or paused: ${c.rest}`) : T("задач нет", "no tasks");
-  return `<div class="pbar" data-tip="${esc(tip)}">${segs.length ? segs.map(([k, n]) => `<i class="${k}" style="--n:${n}"></i>`).join("") : `<i class="empty"></i>`}</div>`;
+  return `<span class="pbar" data-tip="${esc(tip)}">${segs.length ? segs.map(([k, n]) => `<i class="${k}" style="--n:${n}"></i>`).join("") : `<i class="nil"></i>`}</span>`;  // не .empty: это класс пустых состояний страницы
 }
 // подпись строки проекта: самое важное одно — пауза, красная ветка, ждут вас, сколько задач
 function projSub(p, c) {
@@ -1848,16 +1854,18 @@ function renderProjList(s) {
     const giveTip = T(`Дать задачу в ${name}`, `Give a task to ${name}`);
     const give = p.error ? "" : `<button type="button" class="pi" ${SERVER ? `data-newtask="${k}"` : `data-act="open_orchestrator" data-project="${k}"`} title="${T("Дать задачу", "Give a task")}" aria-label="${esc(giveTip)}">+</button>`;
     const gear = p.error ? "" : `<button type="button" class="pi" data-psettings="${k}" title="${T("Настройки проекта", "Project settings")}" aria-label="${esc(T(`Настройки проекта ${name}`, `Project settings ${name}`))}">${GEAR}</button>`;
-    const sub = projSub(p, c);
-    return `<div class="prow${sel ? " sel" : ""}" role="button" tabindex="0" data-pick="${k}" aria-pressed="${sel}">`
-      + `<div class="pr1"><span class="pn" title="${esc(name)}">${esc(name)}</span>${give}${gear}</div>`
-      + `<div class="psub ${sub[0]}" title="${esc(sub[1])}">${esc(sub[1])}</div>${projBar(c)}</div>`;
+    const sub = projSub(p, c), acts = give + gear;
+    // кнопки «+» и шестерёнка — соседи кнопки выбора, не её потомки: внутри кнопки они пропали бы для экранного диктора
+    return `<div class="prow${sel ? " sel" : ""}${acts ? " acts" : ""}"><button type="button" class="ppick" data-pick="${k}" aria-pressed="${sel}">`
+      + `<span class="pn" title="${esc(name)}">${esc(name)}</span>`
+      + `<span class="psub ${sub[0]}" title="${esc(sub[1])}">${esc(sub[1])}</span>${projBar(c)}</button>`
+      + (acts ? `<span class="pacts">${acts}</span>` : "") + `</div>`;
   });
   const allSub = T(`задач в работе: ${total.live}`, `tasks in progress: ${total.live}`)
     + (total.needs ? T(` · ждут вас: ${total.needs}`, ` · waiting for you: ${total.needs}`) : "");
-  const all = `<div class="prow${selProj ? "" : " sel"}" role="button" tabindex="0" data-pick="" aria-pressed="${!selProj}">`
-    + `<div class="pr1"><span class="pn">${T("Все проекты", "All projects")}</span></div>`
-    + `<div class="psub${total.needs ? " wait" : ""}">${esc(allSub)}</div>${projBar(total)}</div>`;
+  const all = `<div class="prow${selProj ? "" : " sel"}"><button type="button" class="ppick" data-pick="" aria-pressed="${!selProj}">`
+    + `<span class="pn">${T("Все проекты", "All projects")}</span>`
+    + `<span class="psub${total.needs ? " wait" : ""}">${esc(allSub)}</span>${projBar(total)}</button></div>`;
   setHTML($("plistrows"), list.length ? all + rows.join("") : "");
 }
 
@@ -1965,11 +1973,7 @@ document.addEventListener("click", e => {
   if (e.target.closest("#stepsbtn")) return setStepsOpen(!stepsOpen);
   if (e.target.closest("#stepsclose")) { setStepsOpen(false); return $("stepsbtn").focus(); }
   const pk = e.target.closest("[data-pick]");
-  if (pk && !e.target.closest("button, a, select")) setSel(pk.dataset.pick);
-});
-document.addEventListener("keydown", e => {
-  const pk = e.target.closest && e.target.closest("[data-pick]");
-  if (pk && e.target === pk && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); return setSel(pk.dataset.pick); }
+  if (pk) setSel(pk.dataset.pick);
 });
 // Escape закрывает выезжающую панель, если не открыто ничего поверх (меню, окно CI, окно, переписка).
 // Слушатель на перехвате: обработчики меню и окна CI, снимающие их по Escape, ещё не сработали.
