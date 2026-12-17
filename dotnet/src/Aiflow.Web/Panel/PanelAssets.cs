@@ -21,23 +21,32 @@ public sealed class PanelAssets
 
     private const string FontsPrefix = "panel/web/fonts/";
 
+    private const string VendorPrefix = "panel/web/vendor/";
+
     private static readonly string[] Languages = ["ru", "en"];
 
     private readonly IReadOnlyDictionary<string, byte[]> _manifests;
 
     private PanelAssets(string template, byte[] manifest, byte[] icon192, byte[] icon512, IReadOnlyDictionary<string, byte[]> fonts,
-        IReadOnlyDictionary<string, byte[]> manifests)
+        IReadOnlyDictionary<string, byte[]> manifests, IReadOnlyDictionary<string, byte[]> vendor)
     {
         Template = template;
         Manifest = manifest;
         Icon192 = icon192;
         Icon512 = icon512;
         Fonts = fonts;
+        Vendor = vendor;
         _manifests = manifests;
     }
 
     /// <summary>The files of the plugin fonts folder by file name (exact, ordinal). Empty when the folder has none.</summary>
     public IReadOnlyDictionary<string, byte[]> Fonts { get; }
+
+    /// <summary>
+    /// The third-party scripts and styles of the panel (<c>Panel/web/vendor/</c>: xterm.js, its fit addon, their
+    /// licences) by file name (exact, ordinal).
+    /// </summary>
+    public IReadOnlyDictionary<string, byte[]> Vendor { get; }
 
     public string Template { get; }
 
@@ -64,15 +73,14 @@ public sealed class PanelAssets
             manifests.TryGetValue(lang, out var own) ? own : Read(assembly, $"panel/web/manifest.{lang}.webmanifest"),
             Read(assembly, "panel/web/icon-192.png"),
             Read(assembly, "panel/web/icon-512.png"),
-            assembly.GetManifestResourceNames()
-                .Where(name => name.StartsWith(FontsPrefix, StringComparison.Ordinal))
-                .ToDictionary(name => name[FontsPrefix.Length..], name => Read(assembly, name), StringComparer.Ordinal),
-            manifests);
+            Folder(assembly, FontsPrefix),
+            manifests,
+            Folder(assembly, VendorPrefix));
     }
 
     public static PanelAssets Create(
         string template, byte[] manifest, byte[] icon192, byte[] icon512, IReadOnlyDictionary<string, byte[]>? fonts = null,
-        IReadOnlyDictionary<string, byte[]>? manifests = null)
+        IReadOnlyDictionary<string, byte[]>? manifests = null, IReadOnlyDictionary<string, byte[]>? vendor = null)
     {
         foreach (var placeholder in Placeholders)
         {
@@ -84,8 +92,14 @@ public sealed class PanelAssets
 
         return new PanelAssets(
             template, manifest, icon192, icon512, fonts ?? new Dictionary<string, byte[]>(StringComparer.Ordinal),
-            manifests ?? new Dictionary<string, byte[]>(StringComparer.Ordinal));
+            manifests ?? new Dictionary<string, byte[]>(StringComparer.Ordinal),
+            vendor ?? new Dictionary<string, byte[]>(StringComparer.Ordinal));
     }
+
+    // the embedded files under one folder, by file name
+    private static Dictionary<string, byte[]> Folder(Assembly assembly, string prefix) => assembly.GetManifestResourceNames()
+        .Where(name => name.StartsWith(prefix, StringComparison.Ordinal))
+        .ToDictionary(name => name[prefix.Length..], name => Read(assembly, name), StringComparer.Ordinal);
 
     private static byte[] Read(Assembly assembly, string name)
     {

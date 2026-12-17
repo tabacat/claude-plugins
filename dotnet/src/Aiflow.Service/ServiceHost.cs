@@ -3,6 +3,7 @@ using Aiflow.Core;
 using Aiflow.Server;
 using Aiflow.Server.Modes;
 using Aiflow.Service.Actions;
+using Aiflow.Service.Terminal;
 using Aiflow.View;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.Extensions.DependencyInjection;
@@ -1003,7 +1004,9 @@ public sealed class PanelHost(ServiceHost host) : IDisposable
     /// session cache and the event sink of <paramref name="host"/> (null: the one-project panel of <c>aiflow ui</c>).
     /// <paramref name="sessions"/>: the session cache of a panel without the service (the service panel uses the cache of
     /// its host). <paramref name="seams"/>: the programs and the desktop of the actions (null: those of the host, else the
-    /// real ones).
+    /// real ones). One terminal host (<see cref="TerminalHost"/>) serves both the terminal routes and the actions that
+    /// open sessions in the panel; the end of the app kills its programs. No request is logged: the address of a
+    /// terminal WebSocket holds the panel token.
     /// </summary>
     public static WebApplication Build(string token, int port, bool service, Func<IEnumerable<string>> roots, TimeProvider clock,
         ServiceHost? host, Action? wake = null, ISessionCache? sessions = null, ServiceSeams? seams = null)
@@ -1011,29 +1014,37 @@ public sealed class PanelHost(ServiceHost host) : IDisposable
         var builder = WebHost.CreateBuilder([]);
         builder.Logging.ClearProviders();
         var projects = new LocalProjects(roots, clock, sessions: sessions ?? host?.Sessions);
+        var terminals = new TerminalHost(clock);
         builder.Services.AddSingleton(clock);
         builder.Services.AddSingleton<IProjectSource>(projects);
-        builder.Services.AddSingleton<IActionTarget>(ActionsOf(projects, host, wake, seams ?? host?.Seams ?? new ServiceSeams { Clock = clock }));
+        builder.Services.AddSingleton<IActionTarget>(ActionsOf(projects, host, wake, seams ?? host?.Seams ?? new ServiceSeams { Clock = clock }, terminals));
         builder.Services.AddSingleton<IPanelTools>(new PanelTools(clock));
         builder.Services.AddSingleton<IPanelNode>(new Node.PanelNode());
+        builder.Services.AddSingleton<ITerminalHost>(terminals);
         if (host is not null)
         {
             builder.Services.AddSingleton(host.Feed);
             builder.Services.AddSingleton<IEventSink>(host);
         }
 
-        return WebHost.Build(builder, AuthMode.Local(token, port, service));
+        var app = WebHost.Build(builder, AuthMode.Local(token, port, service));
+        // an instance given to the container is not disposed by it
+        app.Lifetime.ApplicationStopping.Register(terminals.Dispose);
+        return app;
     }
 
     /// <summary>
     /// The actions of a panel: the handlers of <see cref="PanelActions"/> over <paramref name="projects"/>; the service
     /// panel hurries its projects, forgets them in its registry and is told which tasks the user took up.
+    /// <paramref name="terminals"/>: the terminals of the panel (<c>target: "panel"</c>); null: sessions open only in an
+    /// external terminal.
     /// </summary>
-    public static LocalActions ActionsOf(LocalProjects projects, ServiceHost? host, Action? wake, ServiceSeams seams)
+    public static LocalActions ActionsOf(LocalProjects projects, ServiceHost? host, Action? wake, ServiceSeams seams,
+        ITerminalHost? terminals = null)
     {
         var context = host is null
-            ? new PanelContext(seams, projects, wake: wake)
-            : new PanelContext(seams, projects, host) { Forget = root => host.State.Client.Forget(root) };
+            ? new PanelContext(seams, projects, wake: wake, terminals: terminals)
+            : new PanelContext(seams, projects, host, terminals: terminals) { Forget = root => host.State.Client.Forget(root) };
         return new LocalActions(PanelActions.Handlers(context), projects, host is null ? null : host.Toasts.Handled);
     }
 

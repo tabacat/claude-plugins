@@ -76,6 +76,12 @@ public static class PanelEndpoints
             context.Response.Headers.CacheControl = "public, max-age=2592000";
             return Results.Bytes(bytes, FontContentType(file));
         }).AllowAnonymous();
+
+        // The vendor folder: xterm.js, its fit addon and their licences, by exact name. A day of cache, as the page
+        // assets: a new app version may bring a new xterm under the same name.
+        app.MapGet("/vendor/{file}", (string file, PanelAssets assets, HttpContext context) =>
+            assets.Vendor.TryGetValue(file, out var bytes) ? Static(context, bytes, VendorContentType(file)) : Results.NotFound())
+            .AllowAnonymous();
         return app;
     }
 
@@ -117,6 +123,14 @@ public static class PanelEndpoints
     private static string FontContentType(string file) => Path.GetExtension(file) switch
     {
         ".woff2" => "font/woff2",
+        ".txt" => "text/plain; charset=utf-8",
+        _ => "application/octet-stream",
+    };
+
+    private static string VendorContentType(string file) => Path.GetExtension(file) switch
+    {
+        ".js" => "text/javascript; charset=utf-8",
+        ".css" => "text/css; charset=utf-8",
         ".txt" => "text/plain; charset=utf-8",
         _ => "application/octet-stream",
     };

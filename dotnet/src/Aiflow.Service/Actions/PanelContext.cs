@@ -18,15 +18,21 @@ public sealed class PanelContext
     /// <param name="projects">The projects of the panel.</param>
     /// <param name="host">The service of the panel; null: the one-project panel of <c>aiflow ui</c>.</param>
     /// <param name="wake">The wake of the one-project panel.</param>
-    public PanelContext(ServiceSeams seams, LocalProjects projects, ServiceHost? host = null, Action? wake = null)
+    /// <param name="terminals">The terminals of the panel; null: sessions open only in an external terminal.</param>
+    public PanelContext(ServiceSeams seams, LocalProjects projects, ServiceHost? host = null, Action? wake = null,
+        ITerminalHost? terminals = null)
     {
         Seams = seams;
         Projects = projects;
         Host = host;
         WakeOne = wake;
+        Terminals = terminals;
         Tabs = new SessionTabs(seams);
         Opener = new Opener(seams);
     }
+
+    /// <summary>The terminals of the panel (<c>target: "panel"</c> of the session actions); null: none.</summary>
+    public ITerminalHost? Terminals { get; }
 
     public ServiceSeams Seams { get; }
 

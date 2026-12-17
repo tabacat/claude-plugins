@@ -249,6 +249,57 @@ public sealed partial class PanelTests : IDisposable
     }
 
     [Fact]
+    public async Task Every_vendor_file_is_served_anonymously_with_its_type()
+    {
+        var files = Directory.GetFiles(PluginFile("web/vendor"));
+        Assert.Equal(["LICENSE-addon-fit.txt", "LICENSE-xterm.txt", "addon-fit.js", "xterm.css", "xterm.js"],
+            files.Select(f => Path.GetFileName(f)).Order(StringComparer.Ordinal));
+        Assert.Contains("Permission is hereby granted, free of charge", File.ReadAllText(PluginFile("web/vendor/LICENSE-xterm.txt")), StringComparison.Ordinal);
+
+        foreach (var file in files)
+        {
+            var name = Path.GetFileName(file);
+            var response = await _host.Client.GetAsync("/vendor/" + name);
+
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            var expectedType = Path.GetExtension(name) switch
+            {
+                ".js" => "text/javascript; charset=utf-8",
+                ".css" => "text/css; charset=utf-8",
+                _ => "text/plain; charset=utf-8",
+            };
+            Assert.Equal(expectedType, response.Content.Headers.ContentType!.ToString());
+            Assert.Contains("max-age=86400", response.Headers.CacheControl!.ToString(), StringComparison.Ordinal);
+            Assert.Equal(await File.ReadAllBytesAsync(file), await response.Content.ReadAsByteArrayAsync());
+        }
+
+        Assert.Equal(HttpStatusCode.NotFound, (await _host.Client.GetAsync("/vendor/nope.js")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await _host.Client.GetAsync("/vendor/..%2Fui.html")).StatusCode);
+    }
+
+    [Fact]
+    public void Plugin_page_loads_xterm_and_the_terminal_font_from_its_own_folders()
+    {
+        var page = File.ReadAllText(PluginFile("ui.html"));
+
+        Assert.Contains("<link rel=\"stylesheet\" href=\"vendor/xterm.css\">", page, StringComparison.Ordinal);
+        Assert.Contains("<script nonce=\"__AIFLOW_NONCE__\" src=\"vendor/xterm.js\"></script>", page, StringComparison.Ordinal);
+        Assert.Contains("<script nonce=\"__AIFLOW_NONCE__\" src=\"vendor/addon-fit.js\"></script>", page, StringComparison.Ordinal);
+        Assert.Contains("url(\"fonts/jetbrains-mono-latin-wght-normal.woff2\")", page, StringComparison.Ordinal);
+        Assert.True(File.Exists(PluginFile("web/fonts/jetbrains-mono-latin-wght-normal.woff2")));
+        Assert.True(File.Exists(PluginFile("web/fonts/OFL-JetBrainsMono.txt")));
+    }
+
+    [Fact]
+    public async Task Hub_has_no_terminal_routes()
+    {
+        using var user = await _host.UserAsync();
+
+        Assert.Equal(HttpStatusCode.NotFound, (await user.GetAsync("/api/terminals")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await user.GetAsync("/api/terminal/abc/ws")).StatusCode);
+    }
+
+    [Fact]
     public void Plugin_page_loads_fonts_from_the_served_folder()
     {
         Assert.Contains("fonts/", File.ReadAllText(PluginFile("ui.html")), StringComparison.Ordinal);

@@ -10,12 +10,22 @@
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="icon" type="image/png" href="/icon-192.png">
 <meta name="theme-color" content="#EDF0EC">
+<!-- xterm.js 6.0.0 (MIT, vendor/LICENSE-xterm.txt): терминал консоли сессии; файлы раздаёт сама панель, без CDN -->
+<link rel="stylesheet" href="vendor/xterm.css">
 <style>
 /* Шрифты GitHub: Mona Sans VF (латиница) и Inter (только кириллица: в Mona Sans её нет). Файлы раздаёт сама панель;
    нет файла — работают системные шрифты стека. */
 @font-face { font-family: "Mona Sans VF"; src: url("fonts/mona-sans-vf.woff2") format("woff2"); font-weight: 200 900; font-style: normal; font-display: swap; }
 @font-face { font-family: "Inter Variable"; src: url("fonts/inter-variable.woff2") format("woff2"); font-weight: 100 900; font-style: normal; font-display: swap;
   unicode-range: U+0400-052F, U+1C80-1C8F, U+2DE0-2DFF, U+A640-A69F; }
+/* JetBrains Mono (OFL, fonts/OFL-JetBrainsMono.txt): шрифт консоли сессии, три набора знаков — латиница, расширенная
+   латиница, кириллица */
+@font-face { font-family: "JetBrains Mono"; src: url("fonts/jetbrains-mono-cyrillic-wght-normal.woff2") format("woff2"); font-weight: 100 800; font-style: normal; font-display: swap;
+  unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116; }
+@font-face { font-family: "JetBrains Mono"; src: url("fonts/jetbrains-mono-latin-ext-wght-normal.woff2") format("woff2"); font-weight: 100 800; font-style: normal; font-display: swap;
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF; }
+@font-face { font-family: "JetBrains Mono"; src: url("fonts/jetbrains-mono-latin-wght-normal.woff2") format("woff2"); font-weight: 100 800; font-style: normal; font-display: swap;
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
 /* Токены дизайна панели (v1.0.0): нейтральные, семьи состояний (заливка / кольцо / текст), радиусы 6/8/10/12,
    тени и кольцо фокуса. Тёмная тема выведена из той же палитры: те же оттенки, контраст текста не ниже 4.5:1. */
 :root {
@@ -272,6 +282,52 @@ button.ppick:hover { background: transparent; }
   .steps:not(.open) { display: none; }
   .steps .sclose { display: inline-flex; }
   body:has(.tabpanel[data-panel="tasks"]:not([hidden])) .stepsbtn { display: inline-flex; }
+}
+/* Консоль сессии (дизайн v2.1.0, только локальная панель): вкладки рядом с «Текущими шагами», шапка, полоса «в другом
+   окне» и терминал службы (xterm.js). Пока открыта консоль, колонка шире — 760px; «развернуть» отдаёт ей место доски. */
+.split.con { grid-template-columns: 248px minmax(0, 1fr) 760px; }
+.split.con.wide { grid-template-columns: 248px minmax(0, 1fr); }
+.split.con.wide .board { display: none; }
+.steps .ctabs { display: contents; }
+.steps .ctab { display: inline-flex; align-items: center; min-width: 0; border-radius: 8px 8px 0 0; margin-bottom: -1px; }
+.steps .ctab.on { background: var(--surface); box-shadow: inset 0 0 0 1px var(--rule); border-bottom: 1px solid var(--surface); }
+.steps .ctab > .stab { min-width: 0; padding: 0 2px 0 10px; font-size: 12.5px; }
+.steps .ctab > .stab[aria-selected="true"] { background: transparent; box-shadow: none; border-bottom: 0; margin-bottom: 0; }
+.steps .ctab .l { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.steps .ctab .r { color: var(--faint); font-weight: 400; }
+.steps .ctab .cx { flex: none; width: 22px; height: 22px; min-height: 0; padding: 0; margin-right: 4px; border: 0; border-radius: 6px; background: transparent; color: var(--faint); }
+.steps .ctab .cx:hover { background: var(--surface-2); color: var(--ink); }
+.steps .ctab .cx svg { width: 10px; height: 10px; display: block; margin: auto; }
+.cdot { width: 8px; height: 8px; border-radius: 50%; flex: none; background: #8F978F; }
+.cdot.run { background: var(--run); } .cdot.wait { background: var(--wait-ring); } .cdot.fail { background: var(--fail-ring); } .cdot.coord { background: var(--ink); }
+.cbody { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.chead { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 10px 12px; border-bottom: 1px solid var(--line); }
+.chead .cdot { width: 10px; height: 10px; background: var(--muted); }
+.chead .cdot.run { background: var(--run); box-shadow: 0 0 0 4px color-mix(in srgb, var(--run) 18%, transparent); }
+.chead .cdot.wait { background: var(--wait-ring); } .chead .cdot.fail { background: var(--fail-ring); }
+.chead .ctask { border: 0; background: transparent; padding: 0; min-height: 0; font-size: 14px; font-weight: 650; color: var(--ink); border-radius: 4px; }
+.chead button.ctask:hover { background: transparent; text-decoration: underline; text-underline-offset: 3px; }
+.chead .crole { font-size: 12.5px; color: var(--ink-2); }
+.chead .cstate { font-size: 12px; font-weight: 600; color: var(--muted); }
+.chead .cstate.run { color: var(--w-run); } .chead .cstate.wait { color: var(--w-wait); } .chead .cstate.fail { color: var(--w-fail); }
+.chead .cacts { margin-left: auto; display: flex; align-items: center; gap: 4px; }
+.chead .cbtn { min-height: 28px; padding: 0 8px; border-radius: 6px; border: 1px solid var(--line-strong); font-size: 12.5px; }
+.chead .cic { width: 30px; height: 30px; min-height: 0; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--muted); }
+.chead .cic:hover { background: var(--surface-2); color: var(--ink); }
+.chead .cic svg { width: 16px; height: 16px; display: block; margin: auto; }
+.cbar { display: flex; align-items: center; gap: 10px; padding: 8px 12px; background: var(--wait-soft); border-bottom: 1px solid color-mix(in srgb, var(--wait-ring) 30%, transparent);
+  font-size: 12.5px; color: var(--wait-text); }
+.cbar .txt { flex: 1; min-width: 0; }
+.cbar button { flex: none; min-height: 26px; padding: 0 8px; font-size: 12.5px; }
+/* область терминала тёмная в обеих темах, как в макете */
+.clog { position: relative; flex: 1; min-height: 0; background: #181C19; color: #E3E7E3; }
+.cterm { position: absolute; inset: 0; padding: 12px 14px 8px; }
+.cnote { position: absolute; inset: 0; padding: 12px 14px; font: 12.5px/1.55 "JetBrains Mono", var(--mono); color: #AEB6AF; white-space: pre-line; }
+@media (max-width: 1439px) {
+  .split.con, .split.con.wide { grid-template-columns: 248px minmax(0, 1fr); }
+  .split.con.wide .board { display: block; }
+  .split.con .steps { width: min(760px, 100vw); }
+  .split.con.wide .steps { width: auto; left: 0; }
 }
 /* статистика по дням */
 #daily { margin-bottom: 36px; --s1: #257de0; --s2: #f47230; --s3: #00b894; --s4: #f2a600; }
@@ -724,7 +780,7 @@ body.modal-open { overflow: hidden; }
 </div>
 
 <div class="tabpanel" data-panel="tasks" role="tabpanel">
-<div class="split">
+<div class="split" id="split">
 <aside class="plist" aria-labelledby="plistttl">
   <div class="ph">
     <h2 id="plistttl" data-en="Projects">Проекты</h2>
@@ -749,6 +805,7 @@ body.modal-open { overflow: hidden; }
 <aside class="steps" id="steps" aria-label="Текущие шаги и консоли" data-en-aria-label="Current steps and consoles">
   <div class="stabs" role="tablist" aria-label="Панели" data-en-aria-label="Panels">
     <button type="button" class="stab" role="tab" id="stepstab" aria-selected="true" aria-controls="stepsbody"><span data-en="Current steps">Текущие шаги</span><span class="c" id="stepscount"></span></button>
+    <span class="ctabs" id="ctabs" role="none"></span>
     <button type="button" class="icon-btn sclose" id="stepsclose" aria-label="Закрыть панель" data-en-aria-label="Close the panel" title="Закрыть панель" data-en-title="Close the panel"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 3.5l9 9M12.5 3.5l-9 9" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></button>
   </div>
   <div class="sbody" id="stepsbody" role="tabpanel" aria-labelledby="stepstab">
@@ -759,6 +816,11 @@ body.modal-open { overflow: hidden; }
       </div>
     </div>
     <div id="steplist"></div>
+  </div>
+  <div class="cbody" id="cbody" role="tabpanel" hidden>
+    <div class="chead" id="chead"></div>
+    <div class="cbar" id="cbar" role="status" hidden></div>
+    <div class="clog" id="clog"><div class="cnote" id="cnote" hidden></div></div>
   </div>
 </aside>
 </div>
@@ -980,8 +1042,10 @@ body.modal-open { overflow: hidden; }
 <div id="tip" role="tooltip" hidden></div>
 <div id="cipop" class="cipop" role="dialog" aria-label="CI" hidden></div>
 
+<script nonce="__AIFLOW_NONCE__" src="vendor/xterm.js"></script>
+<script nonce="__AIFLOW_NONCE__" src="vendor/addon-fit.js"></script>
 <script nonce="__AIFLOW_NONCE__">
-const TOKEN = document.querySelector('meta[name="aiflow-token"]').content;
+const TOKEN =document.querySelector('meta[name="aiflow-token"]').content;
 // Одна страница на два режима: local — панель службы на этом компьютере; server — панель aiflow-server с проектами
 // всех нод. На сервере нет терминала, транскриптов и статистики этого компьютера: такие возможности скрыты.
 const SERVER = document.querySelector('meta[name="aiflow-mode"]').content === "server";
@@ -1526,7 +1590,9 @@ function resumeToast(key) {
     : T("Очередь продолжает", "Queue resumed");
 }
 
-async function act(action, key, id, value, later, sid) {
+// external — открыть во внешнем терминале (wt.exe); иначе локальная панель открывает сессию у себя, в консоли справа
+async function act(action, key, id, value, later, sid, external) {
+  if (!SERVER && !external && (action === "open_session" || action === "open_orchestrator")) return conOpen(action, key, id, sid);
   const queued = QUEUED.has(action);
   const bk = busyKey(key, QUEUE_ACTS.includes(action) ? null : id);
   if (queued) {
@@ -1978,7 +2044,8 @@ document.addEventListener("click", e => {
 // Escape закрывает выезжающую панель, если не открыто ничего поверх (меню, окно CI, окно, переписка).
 // Слушатель на перехвате: обработчики меню и окна CI, снимающие их по Escape, ещё не сработали.
 document.addEventListener("keydown", e => {
-  if (e.key !== "Escape" || !stepsOpen || openMenu || ciRef || document.querySelector(".scrim:not([hidden]), #viewer:not([hidden])")) return;
+  // в консоли Escape — клавиша для сессии (прервать ход), а не для панели
+  if (e.key !== "Escape" || !stepsOpen || e.target.closest?.("#clog") || openMenu || ciRef || document.querySelector(".scrim:not([hidden]), #viewer:not([hidden])")) return;
   if (!matchMedia("(max-width: 1439px)").matches) return;
   setStepsOpen(false);
   $("stepsbtn").focus();
@@ -2843,6 +2910,7 @@ function render(s) {
   checkSel(s);
   renderProjList(s);
   renderSteps();
+  if (!SERVER) conTick();
   setBadge(s.projects.reduce((sum, p) => sum + (p.tasks || []).filter(t => t.needs).length, 0));
   // выбран проект в левой колонке — на доске только он
   const shown = selProj ? s.projects.filter(p => p.key === selProj) : s.projects;
@@ -3907,6 +3975,303 @@ async function load() {
     showOffline(text);
   }
 }
+// ---------- консоли сессий ----------
+// Только локальная панель: служба держит терминал (PTY) с claude attach / --resume, панель смотрит в него по WebSocket
+// и рисует xterm.js. Закрытое окно панели консоль не останавливает: открытые вкладки и активная помнятся в
+// localStorage и восстанавливаются вместе с прокруткой. × на вкладке завершает только attach — сессия работает дальше.
+// Вкладка задачи помнит sid и снова зовёт open_session, вкладка координатора — open_orchestrator.
+const CON = { tabs: [], active: null, wide: false };
+const CON_KEY = "aiflow.consoles";
+const conKey = (project, task) => task ? `t|${project}|${task}` : `c|${project}`;
+const conAction = (c) => c.task ? "open_session" : "open_orchestrator";
+const conTab = (key) => CON.tabs.find(c => c.key === key);
+const conIcon = (d, size) => `<svg viewBox="0 0 ${size} ${size}" aria-hidden="true"><path d="${d}" fill="none" stroke="currentColor" stroke-width="${size === 10 ? 1.5 : 1.4}" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+const CON_EXT = "M9 2.5h4.5V7M13.5 2.5L7.5 8.5M12 9.5v3a1 1 0 0 1-1 1H3.5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h3";
+const CON_WIDE = "M9.5 2.5h4v4M6.5 13.5h-4v-4M13.5 2.5l-4 4M2.5 13.5l4-4";
+const CON_NARROW = "M6.5 2.5v4h-4M9.5 13.5v-4h4M2.5 2.5l4 4M13.5 13.5l-4-4";
+const CON_THEME = { background: "#181C19", foreground: "#E3E7E3", cursor: "#E3E7E3", cursorAccent: "#181C19", selectionBackground: "rgba(227, 231, 227, .28)" };
+const conEnc = new TextEncoder();
+
+function conSave() {
+  const tabs = CON.tabs.map(c => ({ project: c.project, task: c.task, sid: c.sid, terminal: c.terminal, kind: c.kind }));
+  try { localStorage.setItem(CON_KEY, JSON.stringify({ tabs, active: CON.active, wide: CON.wide })); } catch (e) {}
+}
+function conAdd(project, task, kind) {
+  const key = conKey(project, task);
+  let c = conTab(key);
+  if (!c) {
+    c = { key, project, task: task || null, kind, sid: null, terminal: null, state: "none", exitCode: null, conn: "", busy: false,
+      term: null, fit: null, el: null, ws: null };
+    CON.tabs.push(c);
+  }
+  return c;
+}
+function conDropWs(c) {
+  const ws = c.ws;
+  c.ws = null;
+  if (!ws) return;
+  ws.onopen = ws.onmessage = ws.onclose = null;
+  try { ws.close(); } catch (e) {}
+}
+// Ответ действия с target "panel": {terminal, kind, sid}; terminal null — у задачи ещё нет сессии (kind "none")
+function conBind(c, terminal, sid, kind) {
+  if (kind) c.kind = kind;
+  if (sid) c.sid = sid;
+  if (!terminal) { conDropWs(c); c.terminal = null; c.state = "none"; c.conn = ""; return; }
+  if (c.terminal === terminal && c.ws && c.state === "running") return;  // та же консоль уже показана
+  c.terminal = terminal;
+  c.state = "running";
+  c.exitCode = null;
+  conConnect(c);
+}
+
+async function conTerm(c) {
+  if (c.term) return c.term;
+  if (!window.Terminal || !window.FitAddon) throw new Error("xterm.js");
+  // xterm меряет знак при открытии: шрифт должен быть уже загружен, иначе сетка разойдётся с текстом
+  try { await document.fonts.load('12.5px "JetBrains Mono"'); } catch (e) {}
+  if (c.term) return c.term;
+  const el = document.createElement("div");
+  el.className = "cterm";
+  el.hidden = CON.active !== c.key;
+  $("clog").append(el);
+  const term = new Terminal({ fontFamily: '"JetBrains Mono", ui-monospace, Consolas, monospace', fontSize: 12.5, lineHeight: 1.2,
+    cursorBlink: true, scrollback: 10000, theme: CON_THEME });
+  const fit = new FitAddon.FitAddon();
+  term.loadAddon(fit);
+  term.open(el);
+  term.onData(d => conSend(c, conEnc.encode(d)));
+  term.onBinary(d => conSend(c, Uint8Array.from(d, ch => ch.charCodeAt(0) & 255)));
+  term.onResize(({ cols, rows }) => conSendText(c, { type: "resize", cols, rows }));
+  Object.assign(c, { term, fit, el });
+  return term;
+}
+function conSend(c, bytes) { if (c.state === "running" && c.ws && c.ws.readyState === WebSocket.OPEN) c.ws.send(bytes); }
+function conSendText(c, o) { if (c.ws && c.ws.readyState === WebSocket.OPEN) c.ws.send(JSON.stringify(o)); }
+function conFit(c) {
+  if (!c || !c.fit || !c.el || c.el.hidden || !c.el.offsetParent) return;
+  try { c.fit.fit(); } catch (e) { /* размер ещё не известен */ }
+}
+
+async function conConnect(c) {
+  conDropWs(c);
+  const id = c.terminal;
+  c.conn = "connecting";
+  conPaint();
+  let term;
+  try { term = await conTerm(c); } catch (e) { c.conn = "error"; return conPaint(); }
+  if (!conTab(c.key) || c.terminal !== id || c.ws) return;  // пока грузился шрифт, вкладку закрыли или переоткрыли
+  term.reset();  // служба пришлёт всю прокрутку заново
+  const ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/api/terminal/${encodeURIComponent(id)}/ws?token=${encodeURIComponent(TOKEN)}`);
+  ws.binaryType = "arraybuffer";
+  c.ws = ws;
+  ws.onopen = () => {
+    c.conn = "open";
+    conFit(c);
+    conSendText(c, { type: "resize", cols: term.cols, rows: term.rows });
+    conPaint();
+  };
+  ws.onmessage = (e) => {
+    if (typeof e.data !== "string") return term.write(new Uint8Array(e.data));
+    let m;
+    try { m = JSON.parse(e.data); } catch (x) { return; }
+    if (m.type === "exit") { c.state = "exited"; c.exitCode = m.code; }
+    else if (m.type === "elsewhere") c.state = "elsewhere";
+    conPaint();
+  };
+  ws.onclose = () => {
+    if (c.ws !== ws) return;
+    c.ws = null;
+    // конец консоли служба сообщает до закрытия; закрытие без него — обрыв связи или консоли уже нет
+    if (c.state === "running") conCheck(c);
+    else { c.conn = ""; conPaint(); }
+  };
+}
+async function conCheck(c) {
+  let list = null;
+  try { list = (await api("GET", "/api/terminals")).data.terminals || []; } catch (e) { /* служба не отвечает */ }
+  const info = list && list.find(x => x.id === c.terminal);
+  if (list && !info) { c.state = "exited"; c.conn = ""; }  // службу перезапускали: консоли больше нет
+  else { if (info) { c.state = info.state; c.exitCode = info.exitCode; } c.conn = "error"; }
+  conPaint();
+}
+
+// Открыть сессию в консоли панели: действие выбирает сессию (attach или resume) и отдаёт её терминал.
+// quiet — вызов самой вкладки (сессия задачи появилась): активная вкладка не меняется.
+async function conOpen(action, project, task, sid, quiet) {
+  const tid = action === "open_orchestrator" ? null : task || null;
+  const had = conTab(conKey(project, tid));
+  if (had && had.busy) return quiet ? undefined : conShow(had.key);
+  if (had) had.busy = true;
+  try {
+    const d = await postAction({ action, project, id: tid || undefined, sid: sid || undefined, target: "panel" });
+    const c = conAdd(project, tid, d.kind);
+    c.busy = false;
+    conBind(c, d.terminal || null, d.sid, d.kind);
+    if (!quiet || CON.active === c.key) conShow(c.key);
+    else { conSave(); conPaint(); }
+    if (d.moved) toast(T("Эта сессия остановлена: открыто её продолжение", "That session is stopped: its continuation is opened"));
+    else if (action === "open_orchestrator" && d.started) toast(T("Запустил координатора: напишите в консоли, что сделать", "Started the coordinator: write in the console what to do"));
+  } catch (e) {
+    if (had) had.busy = false;
+    if (!e.silent) toastErr(T("Консоль не открылась: ", "The console did not open: ") + e.message);
+  }
+}
+function conShow(key) {
+  CON.active = conTab(key) ? key : null;
+  if (CON.active) {
+    if (tab !== "tasks") showTab("tasks");
+    if (!stepsOpen && matchMedia("(max-width: 1439px)").matches) { stepsOpen = true; paintSteps(); }
+  } else CON.wide = false;
+  conSave();
+  conPaint();
+  const c = conTab(CON.active);
+  if (c && c.term) requestAnimationFrame(() => c.term.focus());
+}
+async function conClose(key) {
+  const c = conTab(key);
+  if (!c) return;
+  const i = CON.tabs.indexOf(c);
+  CON.tabs.splice(i, 1);
+  conDropWs(c);
+  if (c.term) c.term.dispose();
+  if (c.el) c.el.remove();
+  if (CON.active === key) CON.active = CON.tabs.length ? CON.tabs[Math.max(0, i - 1)].key : null;
+  if (!CON.active) CON.wide = false;  // последняя вкладка закрыта: колонка снова «Текущие шаги», доска на месте
+  conSave();
+  conPaint();
+  if (!c.terminal) return;
+  try { await api("DELETE", "/api/terminal/" + encodeURIComponent(c.terminal)); }
+  catch (e) { if (!e.silent && e.status !== 404) toastErr(T("Консоль не закрылась: ", "The console did not close: ") + e.message); }
+}
+
+// Роль, слово и цвет состояния вкладки. «Ждёт ответа» — только когда сама сессия ждёт ввода (task.session.waiting).
+function conInfo(c) {
+  const t = c.task ? findTask(c.project, c.task) : null;
+  const cur = t && t.session && t.session.id && t.session.id === c.sid ? t.session : null;
+  const seen = cur || (t && (t.sessions || []).find(x => x.id === c.sid)) || {};
+  const role = c.task ? (ROLE_NAME[seen.role] ? ROLE_NAME[seen.role]().toLowerCase() : "") : T("чат", "chat");
+  if (c.state === "none") return { role, st: T("сессии ещё нет", "no session yet"), cls: "" };
+  if (c.conn === "connecting") return { role, st: T("подключение…", "connecting…"), cls: "" };
+  if (c.conn === "error") return { role, st: T("нет связи", "disconnected"), cls: "fail" };
+  if (c.state === "elsewhere") return { role, st: T("открыта в другом окне", "open in another window"), cls: "" };
+  if (c.state === "exited") return { role, st: T("завершена", "ended"), cls: c.exitCode ? "fail" : "" };
+  if (cur && cur.waiting) return { role, st: T("ждёт ответа", "waiting for your answer"), cls: "wait" };
+  return { role, st: T("идёт", "running"), cls: "run" };
+}
+function conName(c) { return c.task ? c.task : T("Координатор", "Coordinator"); }
+function conPaint() {
+  setHTML($("ctabs"), CON.tabs.map((c, i) => {
+    const { role, cls } = conInfo(c), on = CON.active === c.key;
+    const dot = c.kind === "coordinator" && cls === "run" ? "coord" : cls;
+    const close = T(`Закрыть консоль ${conName(c)}`, `Close console ${conName(c)}`);
+    return `<span class="ctab${on ? " on" : ""}" role="none"><button type="button" class="stab" role="tab" id="ctab${i}" aria-selected="${on}" aria-controls="cbody" data-ctab="${esc(c.key)}">`
+      + `<span class="cdot ${dot}"></span><span class="l">${esc(conName(c))}${role ? ` <span class="r">${esc(role)}</span>` : ""}</span></button>`
+      + `<button type="button" class="cx" data-cclose="${esc(c.key)}" aria-label="${esc(close)}" title="${T("Закрыть консоль (сессия продолжит работать)", "Close the console (the session keeps running)")}">${conIcon("M2 2l6 6M8 2l-6 6", 10)}</button></span>`;
+  }).join(""));
+  const c = conTab(CON.active);
+  const split = $("split");
+  split.classList.toggle("con", !!c);
+  split.classList.toggle("wide", !!c && CON.wide);
+  $("stepstab").setAttribute("aria-selected", String(!c));
+  $("stepsbody").hidden = !!c;
+  $("cbody").hidden = !c;
+  for (const x of CON.tabs) if (x.el) x.el.hidden = x !== c;
+  if (!c) return;
+  $("cbody").setAttribute("aria-labelledby", "ctab" + CON.tabs.indexOf(c));
+  const { role, st, cls } = conInfo(c);
+  const p = project(c.project);
+  const name = c.task
+    ? `<button type="button" class="ctask" data-cgoto="${esc(refOf(c.project, c.task))}" title="${T("Показать задачу на доске", "Show the task on the board")}">${esc(c.task)}</button>`
+    : `<span class="ctask">${T("Координатор", "Coordinator")}</span>`;
+  const roleText = [role, !c.task && p ? pname(p) : ""].filter(Boolean).join(" · ");
+  const live = c.state === "running" && c.conn === "open";
+  const acts = [];
+  if (live) acts.push(`<button type="button" class="cbtn" data-cact="esc" title="${T("Прервать ход сессии (Esc в консоли)", "Interrupt the session's turn (Esc in the console)")}">${T("Прервать", "Interrupt")}</button>`);
+  if (c.conn === "error") acts.push(`<button type="button" class="cbtn" data-cact="reconnect">${T("Переподключиться", "Reconnect")}</button>`);
+  else if (c.state === "exited") acts.push(`<button type="button" class="cbtn" data-cact="again">${T("Продолжить", "Continue")}</button>`);
+  if (c.state !== "none") {
+    const ext = T("Открыть во внешнем терминале", "Open in an external terminal");
+    acts.push(`<button type="button" class="cic" data-cact="external" aria-label="${ext}" title="${T("Открыть во внешнем терминале (claude attach)", "Open in an external terminal (claude attach)")}">${conIcon(CON_EXT, 16)}</button>`);
+  }
+  const wl = CON.wide ? T("Вернуть доску", "Bring the board back") : T("Развернуть консоль на место доски", "Expand the console over the board");
+  acts.push(`<button type="button" class="cic" data-cact="wide" aria-label="${wl}" title="${wl}" aria-pressed="${CON.wide}">${conIcon(CON.wide ? CON_NARROW : CON_WIDE, 16)}</button>`);
+  setHTML($("chead"), `<span class="cdot ${cls}"></span>${name}${roleText ? `<span class="crole">${esc(roleText)}</span>` : ""}`
+    + `<span class="cstate ${cls}">${st}</span><span class="cacts">${acts.join("")}</span>`);
+  const bar = $("cbar");
+  bar.hidden = c.state !== "elsewhere" || c.conn === "error";
+  setHTML(bar, bar.hidden ? "" : `<span class="txt">${T("Сессия открыта в другом окне. Здесь видно, что она делает; писать можно, только забрав её сюда.",
+    "The session is open in another window. You can see here what it does; to write to it, take it over here.")}</span>`
+    + `<button type="button" class="s" data-cact="again">${T("Забрать сюда", "Take it here")}</button>`);
+  const note = $("cnote");
+  const text = c.state === "none" ? T("У задачи ещё нет сессии — вкладка сама оживёт, когда сессия начнётся.", "The task has no session yet — the tab comes alive by itself when the session starts.")
+    : !c.term && c.state === "exited" ? T("Консоль завершена: служба перезапускалась или процесс закончился. «Продолжить» откроет сессию снова.",
+      "The console has ended: the service restarted or the process finished. “Continue” opens the session again.")
+    : !c.term && c.conn === "error" ? T("Нет связи с консолью службы.", "No connection to the service console.") : "";
+  note.hidden = !text;
+  note.textContent = text;
+  if (c.term) {
+    c.term.options.disableStdin = !live;  // в другом окне и после конца консоль только для чтения
+    requestAnimationFrame(() => conFit(c));
+  }
+}
+// После каждой загрузки состояния: слова состояний (ждёт ответа) и вкладки без сессии, у задачи которых она появилась
+function conTick() {
+  for (const c of CON.tabs) {
+    if (c.state !== "none" || c.busy || !c.task) continue;
+    const t = findTask(c.project, c.task);
+    if (t && t.session && t.session.id) conOpen("open_session", c.project, c.task, null, true);
+  }
+  conPaint();
+}
+// Вкладки после открытия окна: сохранённые в localStorage и консоли службы, которых среди них нет
+async function conRestore() {
+  let saved = {};
+  try { saved = JSON.parse(localStorage.getItem(CON_KEY) || "{}") || {}; } catch (e) {}
+  let list = [];
+  try { list = (await api("GET", "/api/terminals")).data.terminals || []; } catch (e) { /* служба не отвечает: вкладки «завершена» */ }
+  const alive = (c) => c.terminal && list.some(x => x.id === c.terminal);
+  for (const s of Array.isArray(saved.tabs) ? saved.tabs : []) {
+    if (!s || !s.project || conTab(conKey(s.project, s.task))) continue;
+    const c = conAdd(s.project, s.task || null, s.kind || (s.task ? "attach" : "coordinator"));
+    c.sid = s.sid || null;
+    c.terminal = s.terminal || null;
+    c.state = s.kind === "none" && !c.terminal ? "none" : "exited";
+  }
+  for (const info of list) {
+    const c = conAdd(info.project, info.task || null, info.kind);
+    if (alive(c) && c.terminal !== info.id) continue;
+    Object.assign(c, { terminal: info.id, sid: info.sid, kind: info.kind, state: info.state, exitCode: info.exitCode ?? null });
+  }
+  for (const c of CON.tabs) if (alive(c)) conConnect(c);
+  CON.active = conTab(saved.active) ? saved.active : null;
+  CON.wide = !!saved.wide && !!CON.active;
+  conSave();
+  conPaint();
+}
+if (!SERVER) {
+  new ResizeObserver(() => conFit(conTab(CON.active))).observe($("clog"));
+  conRestore();
+}
+document.addEventListener("click", e => {
+  if (e.target.closest("#stepstab")) return CON.active && conShow(null);
+  const ct = e.target.closest("[data-ctab]");
+  if (ct) return conShow(ct.dataset.ctab);
+  const cc = e.target.closest("[data-cclose]");
+  if (cc) return conClose(cc.dataset.cclose);
+  const cg = e.target.closest("[data-cgoto]");
+  if (cg) { CON.wide = false; conSave(); conPaint(); return gotoTask(cg.dataset.cgoto); }
+  const ca = e.target.closest("[data-cact]");
+  const c = ca && conTab(CON.active);
+  if (!c) return;
+  const a = ca.dataset.cact;
+  if (a === "esc") { conSend(c, new Uint8Array([27])); c.term?.focus(); }
+  else if (a === "reconnect") conConnect(c);
+  else if (a === "again") conOpen(conAction(c), c.project, c.task, c.sid);
+  else if (a === "external") act(conAction(c), c.project, c.task || undefined, undefined, undefined, c.sid || undefined, true);
+  else if (a === "wide") { CON.wide = !CON.wide; conSave(); conPaint(); }
+});
+
 // Кнопки системного уведомления ведут сюда: #open=<задача> открывает её сессию, #approve и #retry одобряют
 // план и повторяют задачу. Одобрение и повтор — только с токеном панели в адресе (k): иначе любая страница
 // могла бы выполнить их, открыв такой адрес.

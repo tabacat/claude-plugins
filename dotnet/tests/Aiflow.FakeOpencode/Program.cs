@@ -14,11 +14,37 @@ using System.Text;
 // Two more modes stand in for a dev server of `aiflow serve`; they do not read stdin:
 //   --listen <port>       accepts connections on 127.0.0.1:<port> until it is killed
 //   --print <args…>       prints "args: <args…>" and ends with 1
+// One more stands in for `claude attach` in a terminal of the panel:
+//   --pty                 prints "ready", then answers each input line: "size" prints "size <cols>x<rows>" of the
+//                         terminal, "exit <code>" ends with the code, any other line prints "echo:<line>"
 
 if (args.Length == 0)
 {
-    Console.Error.WriteLine("usage: Aiflow.FakeOpencode <script> | --listen <port> | --print <args…>");
+    Console.Error.WriteLine("usage: Aiflow.FakeOpencode <script> | --listen <port> | --print <args…> | --pty");
     return 2;
+}
+
+if (args[0] == "--pty")
+{
+    Console.WriteLine("ready");
+    while (Console.ReadLine() is { } typed)
+    {
+        var line = typed.Trim();
+        if (line == "size")
+        {
+            Console.WriteLine($"size {Console.WindowWidth}x{Console.WindowHeight}");
+        }
+        else if (line.StartsWith("exit ", StringComparison.Ordinal))
+        {
+            return int.Parse(line[5..], CultureInfo.InvariantCulture);
+        }
+        else
+        {
+            Console.WriteLine("echo:" + line);
+        }
+    }
+
+    return 0;
 }
 
 if (args[0] == "--listen" && args.Length == 2)

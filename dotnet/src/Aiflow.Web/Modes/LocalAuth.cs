@@ -13,8 +13,9 @@ namespace Aiflow.Server.Modes;
 
 /// <summary>
 /// The local panel of the service (the HTTP part of <c>aiflow_ui.py</c>): Kestrel listens on <c>127.0.0.1</c> only,
-/// every request must name <c>127.0.0.1</c> or <c>localhost</c> as its host, and every POST carries the panel token in
-/// <c>X-Aiflow-Token</c>. No sign-in, cookies, antiforgery, database or node protocol.
+/// every request must name <c>127.0.0.1</c> or <c>localhost</c> as its host, and every POST and DELETE carries the panel
+/// token in <c>X-Aiflow-Token</c>. No sign-in, cookies, antiforgery, database or node protocol. The terminals of the
+/// panel (<see cref="TerminalRoutes"/>) are only here.
 /// <paramref name="service"/>: the panel of the service. Only it has <c>POST /api/notify</c> (with CORS and the notify
 /// token instead of the panel token) and answers <c>service: true</c> in <c>/api/state</c>.
 /// </summary>
@@ -78,15 +79,18 @@ public sealed class LocalAuth(string token, int port, bool service = true) : Aut
             return;
         }
 
-        // /api/notify checks its own token (the notify token): a tool's webhook does not know the panel token
-        if (!notify && HttpMethods.IsPost(context.Request.Method) && !TokenOk(context.Request.Headers[TokenHeader].ToString()))
+        // /api/notify checks its own token (the notify token): a tool's webhook does not know the panel token. The
+        // WebSocket of a terminal checks its token in the address: a browser sets no headers on a WebSocket
+        var method = context.Request.Method;
+        if (!notify && (HttpMethods.IsPost(method) || HttpMethods.IsDelete(method))
+            && !TokenOk(context.Request.Headers[TokenHeader].ToString()))
         {
             await ForbidAsync(context, json: true);
             return;
         }
 
         await next(context);
-    });
+    }).UseWebSockets();
 
     public override void ConfigureApi(RouteGroupBuilder api)
     {
@@ -102,6 +106,7 @@ public sealed class LocalAuth(string token, int port, bool service = true) : Aut
         }
 
         LocalRoutes.Map(app, api, TokenOk);
+        TerminalRoutes.Map(api, TokenOk);
         api.Map("/{**path}", () => Results.Json(new { error = "not found" }, statusCode: StatusCodes.Status404NotFound));
         app.MapLocalPanel(token);
     }

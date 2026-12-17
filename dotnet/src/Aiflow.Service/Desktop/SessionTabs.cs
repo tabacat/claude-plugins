@@ -189,6 +189,33 @@ public sealed partial class SessionTabs(ServiceSeams seams)
     }
 
     /// <summary>
+    /// The command of a session in a terminal of the panel: <c>claude attach</c>, or <c>claude --resume</c>
+    /// (<paramref name="resume"/>: <paramref name="sid"/> is then the id of the conversation). The same check of the id
+    /// as <see cref="OpenTerminal"/>.
+    /// </summary>
+    public IReadOnlyList<string> PanelCommand(string sid, bool resume)
+    {
+        if (!SessionIdRegex().IsMatch(sid))
+        {
+            throw new AiflowError(L("некорректный id сессии", "invalid session id"));
+        }
+
+        var claude = seams.Which("claude") ?? "claude";
+        return resume ? [claude, "--resume", sid] : [claude, "attach", sid];
+    }
+
+    /// <summary>
+    /// The environment of a session in a terminal of the panel: the one of a terminal tab; Claude Code does not set
+    /// the title (the tab of the panel has its own).
+    /// </summary>
+    public static Dictionary<string, string> PanelEnv()
+    {
+        var env = ClaudeEnv.Env();
+        env["CLAUDE_CODE_DISABLE_TERMINAL_TITLE"] = "1";
+        return env;
+    }
+
+    /// <summary>
     /// <c>_open_tab</c>: <paramref name="focus"/> false: the queue opens it, the foreground stays with the window the person
     /// works in. <paramref name="reuse"/> false: an open tab with this title is not looked for.
     /// </summary>

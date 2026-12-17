@@ -59,7 +59,7 @@ public sealed partial class PanelActions
             ["set_lang"] = (_, b, _) => a.SetLang(b),
             ["forget"] = (s, _, _) => a.Forget(s!),
             ["open_session"] = (s, b, _) => a.OpenSession(s!, b),
-            ["open_orchestrator"] = (s, _, _) => a.OpenOrchestrator(s!),
+            ["open_orchestrator"] = (s, b, _) => a.OpenOrchestrator(s!, b),
             ["open_reviewer"] = (s, b, _) => a.OpenReviewer(s!, b),
             ["allow_paths"] = (s, b, _) => a.AllowPaths(s!, b),
             ["add_files"] = (s, b, _) => a.AddFiles(s!, b),
@@ -287,6 +287,12 @@ public sealed partial class PanelActions
         else
         {
             var last = t is null ? null : SessionTabs.TaskSession(t);
+            if (t is not null && last is null && InPanel(body))
+            {
+                // the tab waits for the session: the page calls again once the state shows one
+                return Ok(new JsonObject { ["terminal"] = null, ["kind"] = "none" });
+            }
+
             if (t is null || last is null)
             {
                 return Error(400, L("у задачи ещё нет сессии", "the task has no session yet"));
@@ -294,6 +300,27 @@ public sealed partial class PanelActions
 
             sid = last;
             conversation = SessionTabs.ResumeId(t, sid);
+        }
+
+        if (InPanel(body))
+        {
+            // the same choice of the session as for an external terminal, in a terminal of the panel
+            var resume = conversation is not null;
+            var kind = resume ? "resume" : "attach";
+            var command = _c.Tabs.PanelCommand(resume ? conversation! : sid, resume);
+            var info = Terminals().Open(new TerminalRequest(kind, PanelLinks.ProjectKey(store.Root), tid, sid,
+                resume ? cwd ?? store.Root : store.Root, command)
+            {
+                Environment = SessionTabs.PanelEnv(),
+                StillAlive = resume ? null : StillAlive(store, sid),
+            });
+            var opened = new JsonObject { ["terminal"] = info.Id, ["kind"] = kind, ["sid"] = sid };
+            foreach (var (k, v) in moved)
+            {
+                opened[k] = v?.DeepClone();
+            }
+
+            return Ok(opened);
         }
 
         var title = SessionTabs.TaskTabTitle(t, sid);
@@ -312,10 +339,44 @@ public sealed partial class PanelActions
         return Ok(answer);
     }
 
+    /// <summary>
+    /// <c>target</c> of <c>open_session</c> and <c>open_orchestrator</c>: <c>panel</c> opens the session in a terminal
+    /// of the panel; anything else (the CLI, MCP and the nodes send none) in an external terminal, as before.
+    /// </summary>
+    private static bool InPanel(JsonObject body) => Py.AsString(body["target"]) == "panel";
+
+    private ITerminalHost Terminals() =>
+        _c.Terminals ?? throw new AiflowError(L("эта панель не открывает консоли", "this panel opens no consoles"));
+
+    // whether the session still runs when its attach ends with 0: then it was opened in another window
+    private Func<bool> StillAlive(Store store, string sid) => () =>
+    {
+        try
+        {
+            return _c.Seams.Claude(store.Root).Agents().TryGetValue(sid, out var a) && Alive.Contains(Py.AsString(a["state"]));
+        }
+        catch (AiflowError)
+        {
+            return false;
+        }
+    };
+
     // the coordinator chat of the project: the tab is named after the project
-    private (int, JsonObject) OpenOrchestrator(Store store)
+    private (int, JsonObject) OpenOrchestrator(Store store, JsonObject body)
     {
         var (sid, started) = Coordinator.Open(store, _c.Seams.Claude(store.Root));
+        if (InPanel(body))
+        {
+            // a new chat has a new sid and so a new terminal; the one of the old chat ends when its attach sees the stop
+            var info = Terminals().Open(new TerminalRequest("coordinator", PanelLinks.ProjectKey(store.Root), null, sid, store.Root,
+                _c.Tabs.PanelCommand(sid, resume: false))
+            {
+                Environment = SessionTabs.PanelEnv(),
+                StillAlive = StillAlive(store, sid),
+            });
+            return Ok(new JsonObject { ["terminal"] = info.Id, ["kind"] = "coordinator", ["sid"] = sid, ["started"] = started });
+        }
+
         var title = SessionTabs.SessionTitle(new JsonObject { ["id"] = ProjectName(store.Root) }, sid);
         // A new chat (after a plugin update or a model change) replaces the old one with the same tab title. The tab of
         // the old one is still open until its `claude attach` notices the stop. Looking for the tab by its title would
