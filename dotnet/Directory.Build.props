@@ -12,7 +12,7 @@
     <!-- The app version is MAJOR.MINOR.PATCH: MAJOR.MINOR here, PATCH = the commits since the commit that changed
          the prefix line (.github/scripts/app-version.sh; CI passes -p:Version=). A new prefix starts at .0.
          A local build is 0.0.0-dev: it never warns and is never outdated. -->
-    <AppVersionPrefix>2.0</AppVersionPrefix>
+    <AppVersionPrefix>2.1</AppVersionPrefix>
     <Version Condition="'$(Version)' == ''">0.0.0-dev</Version>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
   </PropertyGroup>
