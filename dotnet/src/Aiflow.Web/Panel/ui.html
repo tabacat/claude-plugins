@@ -6,6 +6,7 @@
 <meta name="aiflow-token" content="__AIFLOW_TOKEN__">
 <meta name="aiflow-lang" content="__AIFLOW_LANG__">
 <meta name="aiflow-mode" content="__AIFLOW_MODE__">
+<meta name="aiflow-terminal" content="__AIFLOW_TERMINAL__">
 <title>aiflow</title>
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="icon" type="image/png" href="/icon-192.png">
@@ -786,9 +787,18 @@ body.modal-open { overflow: hidden; }
    область перетаскивания: правило — список селекторов, новые кнопки шапки попадают под него сами. */
 .desktop header.top { app-region: drag; -webkit-app-region: drag;
   padding-right: max(var(--pad), calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, calc(100vw - 138px)))); }
-.desktop header.top :is(button, a, input, select, textarea, label, summary, [role="tab"], [role="button"], [tabindex], [data-action]) {
+.desktop :is(header.top, .chead) :is(button, a, input, select, textarea, label, summary, [role="tab"], [role="button"], [tabindex], [data-action]) {
   app-region: no-drag; -webkit-app-region: no-drag; }
 .desktop .top-in { min-height: max(64px, env(titlebar-area-height, 40px)); }
+
+/* Консоль, вынесенная в отдельное окно (/terminal/<id>, класс conwin): только шапка консоли и терминал на всё окно —
+   без шапки панели, доски, боковых колонок и вкладок других консолей. В оболочке aiflow шапка консоли — заголовок окна. */
+html.conwin header.top, html.conwin .plist, html.conwin .board, html.conwin .steps .stabs, html.conwin #offline { display: none; }
+html.conwin, html.conwin body { height: 100%; overflow: hidden; }
+html.conwin .split { display: block; margin: 0; min-height: 0; }
+html.conwin .split .steps { position: fixed; inset: 0; width: auto; height: auto; border-left: 0; box-shadow: none; z-index: auto; display: flex; }
+html.conwin.desktop .chead { app-region: drag; -webkit-app-region: drag; min-height: env(titlebar-area-height, 40px);
+  padding-right: max(12px, calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, calc(100vw - 138px)))); }
 </style>
 </head>
 <body>
@@ -1093,6 +1103,9 @@ const TOKEN = document.querySelector('meta[name="aiflow-token"]').content;
 // Одна страница на два режима: local — панель службы на этом компьютере; server — панель aiflow-server с проектами
 // всех нод. На сервере нет терминала, транскриптов и статистики этого компьютера: такие возможности скрыты.
 const SERVER = document.querySelector('meta[name="aiflow-mode"]').content === "server";
+// Консоль, вынесенная в отдельное окно (/terminal/<id>, только локальная панель): страница показывает только её
+const CON_WIN = SERVER ? "" : (document.querySelector('meta[name="aiflow-terminal"]') || {}).content || "";
+if (CON_WIN) document.documentElement.classList.add("conwin");
 // Язык интерфейса: служба подставляет его в страницу, а /api/state сообщает, если он сменился.
 let LANG = document.querySelector('meta[name="aiflow-lang"]').content === "ru" ? "ru" : "en";
 const T = (ru, en) => LANG === "en" ? en : ru;
@@ -4072,10 +4085,44 @@ const conIcon = (d, size) => `<svg viewBox="0 0 ${size} ${size}" aria-hidden="tr
 const CON_EXT = "M9 2.5h4.5V7M13.5 2.5L7.5 8.5M12 9.5v3a1 1 0 0 1-1 1H3.5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h3";
 const CON_WIDE = "M9.5 2.5h4v4M6.5 13.5h-4v-4M13.5 2.5l-4 4M2.5 13.5l4-4";
 const CON_NARROW = "M6.5 2.5v4h-4M9.5 13.5v-4h4M2.5 2.5l4 4M13.5 13.5l-4-4";
+const CON_OFF = "M6 2.5h7.5V10M2.5 6h7.5v7.5H2.5z";
 const CON_THEME = { background: "#181C19", foreground: "#E3E7E3", cursor: "#E3E7E3", cursorAccent: "#181C19", selectionBackground: "rgba(227, 231, 227, .28)" };
 const conEnc = new TextEncoder();
 
+// Консоль в отдельном окне. Терминал один: он либо во вкладке панели, либо в своём окне. Окно и панели говорят через
+// BroadcastChannel: dock (окно → панель: верни вкладку) и docked (панель → окно), ping (панель: кто держит терминал?)
+// и here (окно: я), focus (панель → окно: покажись). aiflow.consoles.out — терминалы, вынесенные в окна этого профиля
+// браузера: панель после перезагрузки не возвращает себе те, чьё окно ещё отвечает.
+const CON_OUT = "aiflow.consoles.out";
+const CON_BC = !SERVER && window.BroadcastChannel ? new BroadcastChannel("aiflow-terminal") : null;
+function conOut() {
+  try { const v = JSON.parse(localStorage.getItem(CON_OUT) || "[]"); return Array.isArray(v) ? v.filter(x => typeof x === "string") : []; }
+  catch (e) { return []; }
+}
+function conOutSet(ids) { try { localStorage.setItem(CON_OUT, JSON.stringify([...new Set(ids)])); } catch (e) {} }
+const conOutAdd = (id) => { if (id) conOutSet([...conOut(), id]); };
+const conOutDrop = (id) => { if (id) conOutSet(conOut().filter(x => x !== id)); };
+// Какие из терминалов сейчас держат окна: ответ here за полсекунды
+function conHeld(ids) {
+  if (!ids.length || !CON_BC) return Promise.resolve(new Set());
+  return new Promise(done => {
+    const held = new Set();
+    const on = (e) => { const m = e.data || {}; if (m.type === "here" && ids.includes(m.terminal)) held.add(m.terminal); };
+    CON_BC.addEventListener("message", on);
+    for (const id of ids) CON_BC.postMessage({ type: "ping", terminal: id });
+    setTimeout(() => { CON_BC.removeEventListener("message", on); done(held); }, 500);
+  });
+}
+// Терминал, который служба отдала панели, уже открыт в своём окне: окно выходит вперёд, вкладка не открывается
+async function conElsewhere(terminal, quiet) {
+  if (CON_WIN || !terminal || !conOut().includes(terminal) || !(await conHeld([terminal])).has(terminal)) return false;
+  CON_BC.postMessage({ type: "focus", terminal });
+  if (!quiet) toast(T("Эта консоль открыта в отдельном окне", "This console is open in its own window"));
+  return true;
+}
+
 function conSave() {
+  if (CON_WIN) return;  // окно консоли не трогает вкладки панели
   const tabs = CON.tabs.map(c => ({ project: c.project, task: c.task, sid: c.sid, terminal: c.terminal, kind: c.kind, key: c.sel, view: c.view }));
   try { localStorage.setItem(CON_KEY, JSON.stringify({ tabs, active: CON.active, wide: CON.wide })); } catch (e) {}
 }
@@ -4100,6 +4147,7 @@ function conDropWs(c) {
 }
 // Ответ действия с target "panel": {terminal, kind, sid}; terminal null — у задачи ещё нет сессии (kind "none")
 function conBind(c, terminal, sid, kind) {
+  if (CON_WIN && c.terminal !== terminal) conWinMove(c.terminal, terminal);
   if (kind) c.kind = kind;
   if (sid) c.sid = sid;
   if (!terminal) { conDropWs(c); c.terminal = null; c.state = "none"; c.conn = ""; return; }
@@ -4192,6 +4240,7 @@ async function conOpen(action, project, task, sid, quiet) {
   if (had) had.busy = true;
   try {
     const d = await postAction({ action, project, id: tid || undefined, sid: sid || undefined, target: "panel" });
+    if (await conElsewhere(d.terminal, quiet)) { if (had) had.busy = false; return; }
     const c = conAdd(project, tid, d.kind);
     c.busy = false;
     c.view = "term";
@@ -4217,6 +4266,7 @@ async function conOpenHome() {
   try {
     const d = await postAction({ action: "open_orchestrator", home: true, target: "panel" });
     c.busy = false;
+    if (await conElsewhere(d.terminal)) return conRemove(c);
     conBind(c, d.terminal || null, d.sid, d.kind);
     conShow(c.key);
     if (d.started) toast(T("Запустил координатора aiflow: напишите в консоли, что сделать", "Started the aiflow coordinator: write in the console what to do"));
@@ -4237,22 +4287,102 @@ function conShow(key) {
   const c = conTab(CON.active);
   if (c && c.term) requestAnimationFrame(() => c.term.focus());
 }
-async function conClose(key) {
-  const c = conTab(key);
-  if (!c) return;
+// Убрать вкладку из панели, не закрывая её терминал службы
+function conRemove(c) {
   const i = CON.tabs.indexOf(c);
+  if (i < 0) return;
   CON.tabs.splice(i, 1);
   conDropWs(c);
   if (c.term) c.term.dispose();
   if (c.el) c.el.remove();
-  if (CON.active === key) CON.active = CON.tabs.length ? CON.tabs[Math.max(0, i - 1)].key : null;
+  if (CON.active === c.key) CON.active = CON.tabs.length ? CON.tabs[Math.max(0, i - 1)].key : null;
   if (!CON.active) CON.wide = false;  // последняя вкладка закрыта: колонка снова «Текущие шаги», доска на месте
   conSave();
   conPaint();
+}
+async function conClose(key) {
+  const c = conTab(key);
+  if (!c) return;
+  conRemove(c);
   if (!c.terminal) return;
   try { await api("DELETE", "/api/terminal/" + encodeURIComponent(c.terminal)); }
   catch (e) { if (!e.silent && e.status !== 404) toastErr(T("Консоль не закрылась: ", "The console did not close: ") + e.message); }
 }
+
+// «Вынести в окно»: тот же терминал службы открывается в окне /terminal/<id> (оно снова получает всю прокрутку),
+// вкладка уходит из панели без DELETE. Только у идущей консоли.
+function conTearOff(c) {
+  if (CON_WIN || !c.terminal || c.state !== "running") return;
+  const id = c.terminal, box = $("cbody");
+  const size = `width=${Math.max(480, box.offsetWidth || 760)},height=${Math.max(360, box.offsetHeight || 640)}`;
+  const w = window.open("/terminal/" + encodeURIComponent(id), "aiflow-terminal-" + id, "popup," + size);
+  if (!w) return toast(T("Окно не открылось: браузер не разрешил всплывающее окно", "The window did not open: the browser blocked the popup"));
+  conOutAdd(id);
+  conRemove(c);
+}
+// Панель: окно возвращает свою консоль. Вкладка задачи (или координатора) берётся та же или новая, в виде терминала.
+async function conDocked(m) {
+  if (!m.project) return;
+  const c = conAdd(m.project, m.task || null, m.kind || (m.task ? "attach" : "coordinator"));
+  if (m.terminal) {
+    if (c.terminal && c.terminal !== m.terminal) await conDetach(c);  // у вкладки была другая консоль: её attach не нужен
+    c.view = "term";
+    c.sel = null;
+    conBind(c, m.terminal, m.sid, m.kind);
+  } else if (m.view === "text" && m.sel && c.task) {  // в окне был текст завершённой сессии
+    if (c.terminal) await conDetach(c);
+    Object.assign(c, { view: "text", sel: m.sel, sid: m.sid || c.sid, state: "exited" });
+  }
+  conOutDrop(m.terminal);
+  conShow(c.key);
+  CON_BC.postMessage({ type: "docked", ref: m.ref, terminal: m.terminal || null });
+}
+// Окно: терминал сменился («Продолжить», другая сессия из ленты) — список вынесенных и адрес окна идут за ним
+function conWinMove(old, next) {
+  conOutDrop(old);
+  if (!next) return;
+  conOutAdd(next);
+  try { history.replaceState(null, "", "/terminal/" + encodeURIComponent(next)); } catch (e) {}
+}
+// Окно: «Вернуть в панель». Нет панели, которая ответит за 1,5 с, — окно само становится панелью и подхватит консоль.
+let conDocking = null, conDockTimer = 0;
+const CON_DOCK_KEY = "aiflow.consoles.dock";
+function conDock() {
+  const c = CON.tabs[0];
+  if (!c || conDocking) return;
+  conDocking = Math.random().toString(36).slice(2);  // пока идёт возврат, закрытие окна не закрывает консоль
+  conOutDrop(c.terminal);
+  // если панелью станет само окно, она откроет эту вкладку (conRestore), а не список без активной вкладки
+  try { sessionStorage.setItem(CON_DOCK_KEY, c.key); } catch (e) {}
+  if (!CON_BC) return location.replace("/");
+  CON_BC.postMessage({ type: "dock", ref: conDocking, terminal: c.terminal, project: c.project, task: c.task, kind: c.kind, sid: c.sid, view: c.view, sel: c.sel });
+  conDockTimer = setTimeout(() => location.replace("/"), 1500);
+  conPaint();
+}
+if (CON_BC) CON_BC.addEventListener("message", (e) => {
+  const m = e.data || {};
+  if (!CON_WIN) { if (m.type === "dock") conDocked(m); return; }
+  const c = CON.tabs[0];
+  if (m.type === "ping" && c && m.terminal && m.terminal === c.terminal && !conDocking) CON_BC.postMessage({ type: "here", terminal: m.terminal });
+  else if (m.type === "focus" && c && m.terminal === c.terminal) window.focus();
+  else if (m.type === "docked" && conDocking && m.ref === conDocking) {  // вторая панель ответила позже: её ответ не нужен
+    conDocking = "done";
+    clearTimeout(conDockTimer);
+    try { sessionStorage.removeItem(CON_DOCK_KEY); } catch (e) {}
+    if (c) conDropWs(c);
+    window.close();
+    // окно открыли не из панели (адрес вручную) — закрыть его скрипт не может: пусть станет панелью
+    setTimeout(() => location.replace("/"), 500);
+  }
+});
+// Окно закрыли (или перезагрузили в браузере): консоль закрывается, как × на вкладке; сессия работает дальше.
+// fetch с keepalive переживает закрытие страницы и, в отличие от sendBeacon, несёт заголовок с токеном.
+if (CON_WIN) window.addEventListener("pagehide", () => {
+  const c = CON.tabs[0];
+  if (conDocking || !c || !c.terminal) return;
+  conOutDrop(c.terminal);
+  try { fetch("/api/terminal/" + encodeURIComponent(c.terminal), { method: "DELETE", keepalive: true, headers: { "X-Aiflow-Token": TOKEN } }).catch(() => {}); } catch (e) {}
+});
 
 // Сессия вкладки задачи из session_steps: в виде text — выбранная, в терминале — сессия Claude с sid вкладки
 function conItemOf(c) {
@@ -4267,6 +4397,7 @@ async function conDetach(c) {
   c.terminal = null;
   c.state = "exited";
   c.conn = "";
+  if (CON_WIN) conOutDrop(id);
   if (!id) return;
   try { await api("DELETE", "/api/terminal/" + encodeURIComponent(id)); }
   catch (e) { if (!e.silent && e.status !== 404) toastErr(T("Консоль не закрылась: ", "The console did not close: ") + e.message); }
@@ -4385,13 +4516,14 @@ function conPaint() {
   $("ctext").hidden = !text;
   if (!text) conTextShown.want = "";
   conStrip(c);
-  if (!c) return;
+  if (!c) return CON_WIN ? conWinGone() : undefined;
   $("cbody").setAttribute("aria-labelledby", "ctab" + CON.tabs.indexOf(c));
   const { role, st, cls } = conInfo(c);
   const p = project(c.project);
-  const name = c.task
+  if (CON_WIN) document.title = `${conName(c)} · aiflow`;
+  const name = c.task && !CON_WIN
     ? `<button type="button" class="ctask" data-cgoto="${esc(refOf(c.project, c.task))}" title="${T("Показать задачу на доске", "Show the task on the board")}">${esc(c.task)}</button>`
-    : `<span class="ctask">${T("Координатор", "Coordinator")}</span>`;
+    : `<span class="ctask">${esc(conName(c))}</span>`;
   const scope = c.project === CON_HOME ? T("все проекты", "all projects") : !c.task && p ? pname(p) : "";
   const roleText = [role, scope].filter(Boolean).join(" · ");
   const live = !text && c.state === "running" && c.conn === "open";
@@ -4404,8 +4536,16 @@ function conPaint() {
     const ext = T("Открыть во внешнем терминале", "Open in an external terminal");
     acts.push(`<button type="button" class="cic" data-cact="external" aria-label="${ext}" title="${T("Открыть во внешнем терминале (claude attach)", "Open in an external terminal (claude attach)")}">${conIcon(CON_EXT, 16)}</button>`);
   }
-  const wl = CON.wide ? T("Вернуть доску", "Bring the board back") : T("Развернуть консоль на место доски", "Expand the console over the board");
-  acts.push(`<button type="button" class="cic" data-cact="wide" aria-label="${wl}" title="${wl}" aria-pressed="${CON.wide}">${conIcon(CON.wide ? CON_NARROW : CON_WIDE, 16)}</button>`);
+  if (CON_WIN) {
+    acts.push(`<button type="button" class="cbtn" data-cact="dock" title="${T("Вернуть консоль во вкладку панели и закрыть это окно", "Put the console back into a panel tab and close this window")}"${conDocking ? " disabled" : ""}>${T("Вернуть в панель", "Back to the panel")}</button>`);
+  } else {
+    if (!text && c.terminal && c.state === "running") {
+      const off = T("Вынести в окно", "Open in a window");
+      acts.push(`<button type="button" class="cic" data-cact="tearoff" aria-label="${off}" title="${T("Вынести консоль в отдельное окно", "Open the console in its own window")}">${conIcon(CON_OFF, 16)}</button>`);
+    }
+    const wl = CON.wide ? T("Вернуть доску", "Bring the board back") : T("Развернуть консоль на место доски", "Expand the console over the board");
+    acts.push(`<button type="button" class="cic" data-cact="wide" aria-label="${wl}" title="${wl}" aria-pressed="${CON.wide}">${conIcon(CON.wide ? CON_NARROW : CON_WIDE, 16)}</button>`);
+  }
   setHTML($("chead"), `<span class="cdot ${cls}"></span>${name}${roleText ? `<span class="crole">${esc(roleText)}</span>` : ""}`
     + `<span class="cstate ${cls}">${st}</span><span class="cacts">${acts.join("")}</span>`);
   const bar = $("cbar");
@@ -4430,8 +4570,47 @@ function conPaint() {
     requestAnimationFrame(() => conFit(c));
   }
 }
+// Окно консоли с id, которого у службы нет (консоль закрыта, служба перезапускалась) или служба не ответила
+function conWinGone() {
+  $("stepsbody").hidden = true;
+  $("cbody").hidden = false;
+  $("cbar").hidden = true;
+  document.title = "aiflow";
+  const note = $("cnote");
+  if (!CON.gone) {  // список консолей ещё не пришёл
+    note.hidden = true;
+    return setHTML($("chead"), `<span class="cdot"></span><span class="cstate">${T("подключение…", "connecting…")}</span>`);
+  }
+  const head = CON.gone === "offline" ? T("Служба не отвечает", "The service does not respond") : T("Консоль не найдена", "Console not found");
+  setHTML($("chead"), `<span class="cdot"></span><span class="ctask">${head}</span>`
+    + `<span class="cacts"><button type="button" class="cbtn" data-cact="panel">${T("Открыть панель", "Open the panel")}</button></span>`);
+  note.hidden = false;
+  note.textContent = CON.gone === "offline" ? T("Окно подключится к консоли, когда служба aiflow ответит.", "The window connects to the console when the aiflow service responds.")
+    : T("Этой консоли больше нет: её закрыли или служба перезапускалась. Сессию можно открыть снова из панели.",
+      "This console is gone: it was closed or the service restarted. The session can be opened again from the panel.");
+}
+// Окно консоли: вкладка — из записи /api/terminals с id окна. Список вкладок панели (aiflow.consoles) окно не читает.
+let conWinStarting = false;
+async function conWinStart() {
+  if (conWinStarting) return;
+  conWinStarting = true;
+  let list = null;
+  try { list = (await api("GET", "/api/terminals")).data.terminals || []; } catch (e) { /* служба не отвечает: conTick повторит */ }
+  conWinStarting = false;
+  const info = list && list.find(x => x.id === CON_WIN);
+  if (!info) { if (list) conOutDrop(CON_WIN); CON.gone = list ? "missing" : "offline"; return conPaint(); }
+  CON.gone = null;
+  const c = conAdd(info.project, info.task || null, info.kind);
+  Object.assign(c, { terminal: info.id, sid: info.sid, kind: info.kind, state: info.state, exitCode: info.exitCode ?? null });
+  conOutAdd(info.id);  // окно открыли и по адресу, не из панели: панель тоже не должна вернуть себе эту консоль
+  CON.active = c.key;
+  if (info.state === "running") conConnect(c);
+  else conPaint();
+}
 // После каждой загрузки состояния: слова состояний (ждёт ответа) и вкладки без сессии, у задачи которых она появилась
 function conTick() {
+  // окно консоли, у которого служба не ответила при открытии: состояние снова пришло — спросить консоли ещё раз
+  if (CON_WIN && CON.gone === "offline") conWinStart();
   for (const c of CON.tabs) {
     if (c.state !== "none" || c.busy || !c.task || c.view === "text") continue;
     const t = findTask(c.project, c.task);
@@ -4443,11 +4622,20 @@ function conTick() {
 async function conRestore() {
   let saved = {};
   try { saved = JSON.parse(localStorage.getItem(CON_KEY) || "{}") || {}; } catch (e) {}
-  let list = [];
-  try { list = (await api("GET", "/api/terminals")).data.terminals || []; } catch (e) { /* служба не отвечает: вкладки «завершена» */ }
+  let list = [], listed = false;
+  try { list = (await api("GET", "/api/terminals")).data.terminals || []; listed = true; } catch (e) { /* служба не отвечает: вкладки «завершена» */ }
+  // консоли, вынесенные в окна: окно ответило — её вкладка (и другие консоли той же задачи) остаётся у окна; не ответило
+  // (окно закрыто, упало) — консоль возвращается вкладкой, как раньше
+  let held = new Set();
+  if (listed) {
+    held = await conHeld(conOut().filter(id => list.some(x => x.id === id)));
+    conOutSet([...held]);
+  }
+  const heldKeys = new Set(list.filter(x => held.has(x.id)).map(x => conKey(x.project, x.task || null)));
+  list = list.filter(x => !heldKeys.has(conKey(x.project, x.task || null)));
   const alive = (c) => c.terminal && list.some(x => x.id === c.terminal);
   for (const s of Array.isArray(saved.tabs) ? saved.tabs : []) {
-    if (!s || !s.project || conTab(conKey(s.project, s.task))) continue;
+    if (!s || !s.project || conTab(conKey(s.project, s.task)) || heldKeys.has(conKey(s.project, s.task || null))) continue;
     const c = conAdd(s.project, s.task || null, s.kind || (s.task ? "attach" : "coordinator"));
     c.sid = s.sid || null;
     c.terminal = s.terminal || null;
@@ -4467,12 +4655,17 @@ async function conRestore() {
   for (const c of CON.tabs) if (alive(c)) conConnect(c);
   CON.active = conTab(saved.active) ? saved.active : null;
   CON.wide = !!saved.wide && !!CON.active;
+  // окно консоли вернуло её, но ни одна панель не ответила, и панелью стало само окно: показать эту вкладку
+  let docked = null;
+  try { docked = sessionStorage.getItem(CON_DOCK_KEY); sessionStorage.removeItem(CON_DOCK_KEY); } catch (e) {}
+  if (docked && conTab(docked)) return conShow(docked);
   conSave();
   conPaint();
 }
 if (!SERVER) {
   new ResizeObserver(() => conFit(conTab(CON.active))).observe($("clog"));
-  conRestore();
+  if (CON_WIN) conWinStart();
+  else conRestore();
 }
 document.addEventListener("click", e => {
   if (e.target.closest("#stepstab")) return CON.active && conShow(null);
@@ -4484,6 +4677,7 @@ document.addEventListener("click", e => {
   const cg = e.target.closest("[data-cgoto]");
   if (cg) { CON.wide = false; conSave(); conPaint(); return gotoTask(cg.dataset.cgoto); }
   const ca = e.target.closest("[data-cact]");
+  if (ca && ca.dataset.cact === "panel") return location.assign("/");
   const c = ca && conTab(CON.active);
   if (!c) return;
   const a = ca.dataset.cact;
@@ -4492,6 +4686,8 @@ document.addEventListener("click", e => {
   else if (a === "again") conOpen(conAction(c), c.project, c.task, c.sid);  // из вида text — та же сессия, уже в терминале
   else if (a === "external") act(conAction(c), c.project, c.task || undefined, undefined, undefined, c.sid || undefined, true);
   else if (a === "wide") { CON.wide = !CON.wide; conSave(); conPaint(); }
+  else if (a === "tearoff") conTearOff(c);
+  else if (a === "dock") conDock();
 });
 
 // Кнопки системного уведомления ведут сюда: #open=<задача> открывает её сессию, #approve и #retry одобряют

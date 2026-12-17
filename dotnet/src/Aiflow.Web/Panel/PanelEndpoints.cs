@@ -25,7 +25,13 @@ public static class PanelEndpoints
     /// </summary>
     public static IEndpointRouteBuilder MapLocalPanel(this IEndpointRouteBuilder app, string token)
     {
-        app.MapGet("/", (HttpContext context, PanelAssets assets) => LocalPage(context, assets, token));
+        app.MapGet("/", (HttpContext context, PanelAssets assets) => LocalPage(context, assets, token, string.Empty));
+        // A console torn off into its own window: the same page in console-only mode. The page checks the id against
+        // /api/terminals itself. Its relative addresses (vendor/, fonts/) resolve under /terminal/, so they are served
+        // there too.
+        app.MapGet("/terminal/{id}", (string id, HttpContext context, PanelAssets assets) => LocalPage(context, assets, token, id));
+        app.MapGet("/terminal/fonts/{file}", (string file, PanelAssets assets, HttpContext context) => Font(file, assets, context));
+        app.MapGet("/terminal/vendor/{file}", (string file, PanelAssets assets, HttpContext context) => VendorFile(file, assets, context));
         app.MapGet("/sw.js", (HttpContext context) =>
         {
             context.Response.Headers.CacheControl = "no-cache";
@@ -66,24 +72,29 @@ public static class PanelEndpoints
             Static(context, assets.Icon512, "image/png")).AllowAnonymous();
 
         // The fonts folder of the plugin: public OFL fonts, looked up by exact name among the embedded files.
-        app.MapGet("/fonts/{file}", (string file, PanelAssets assets, HttpContext context) =>
-        {
-            if (!assets.Fonts.TryGetValue(file, out var bytes))
-            {
-                return Results.NotFound();
-            }
+        app.MapGet("/fonts/{file}", (string file, PanelAssets assets, HttpContext context) => Font(file, assets, context))
+            .AllowAnonymous();
 
-            context.Response.Headers.CacheControl = "public, max-age=2592000";
-            return Results.Bytes(bytes, FontContentType(file));
-        }).AllowAnonymous();
-
-        // The vendor folder: xterm.js, its fit addon and their licences, by exact name. A day of cache, as the page
-        // assets: a new app version may bring a new xterm under the same name.
-        app.MapGet("/vendor/{file}", (string file, PanelAssets assets, HttpContext context) =>
-            assets.Vendor.TryGetValue(file, out var bytes) ? Static(context, bytes, VendorContentType(file)) : Results.NotFound())
+        // The vendor folder: xterm.js, its fit addon and their licences, by exact name.
+        app.MapGet("/vendor/{file}", (string file, PanelAssets assets, HttpContext context) => VendorFile(file, assets, context))
             .AllowAnonymous();
         return app;
     }
+
+    private static IResult Font(string file, PanelAssets assets, HttpContext context)
+    {
+        if (!assets.Fonts.TryGetValue(file, out var bytes))
+        {
+            return Results.NotFound();
+        }
+
+        context.Response.Headers.CacheControl = "public, max-age=2592000";
+        return Results.Bytes(bytes, FontContentType(file));
+    }
+
+    // A day of cache, as the page assets: a new app version may bring a new xterm under the same name.
+    private static IResult VendorFile(string file, PanelAssets assets, HttpContext context) =>
+        assets.Vendor.TryGetValue(file, out var bytes) ? Static(context, bytes, VendorContentType(file)) : Results.NotFound();
 
     /// <summary>The CSP of the page; <paramref name="nonce"/> is the only allowed script.</summary>
     public static string ContentSecurityPolicy(string nonce) =>
@@ -96,24 +107,26 @@ public static class PanelEndpoints
     {
         var nonce = Convert.ToBase64String(RandomNumberGenerator.GetBytes(16));
         var token = antiforgery.GetAndStoreTokens(context).RequestToken ?? string.Empty;
-        return Page(context, assets, "server", AiflowOptions.EffectiveLang(options.Value.Lang), nonce, token, ContentSecurityPolicy(nonce));
+        return Page(
+            context, assets, "server", AiflowOptions.EffectiveLang(options.Value.Lang), nonce, token, string.Empty, ContentSecurityPolicy(nonce));
     }
 
-    private static IResult LocalPage(HttpContext context, PanelAssets assets, string token)
+    private static IResult LocalPage(HttpContext context, PanelAssets assets, string token, string terminal)
     {
         var nonce = Convert.ToBase64String(RandomNumberGenerator.GetBytes(16));
-        return Page(context, assets, "local", Lang.Current, nonce, token, LocalContentSecurityPolicy(nonce));
+        return Page(context, assets, "local", Lang.Current, nonce, token, terminal, LocalContentSecurityPolicy(nonce));
     }
 
     private static IResult Page(
-        HttpContext context, PanelAssets assets, string mode, string lang, string nonce, string token, string csp)
+        HttpContext context, PanelAssets assets, string mode, string lang, string nonce, string token, string terminal, string csp)
     {
         var encoder = HtmlEncoder.Default;
         var html = assets.Template
             .Replace(PanelAssets.Mode, mode, StringComparison.Ordinal)
             .Replace(PanelAssets.Lang, encoder.Encode(lang), StringComparison.Ordinal)
             .Replace(PanelAssets.Nonce, encoder.Encode(nonce), StringComparison.Ordinal)
-            .Replace(PanelAssets.Token, encoder.Encode(token), StringComparison.Ordinal);
+            .Replace(PanelAssets.Token, encoder.Encode(token), StringComparison.Ordinal)
+            .Replace(PanelAssets.Terminal, encoder.Encode(terminal), StringComparison.Ordinal);
 
         context.Response.Headers.CacheControl = "no-store";
         context.Response.Headers.ContentSecurityPolicy = csp;

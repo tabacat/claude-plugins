@@ -229,6 +229,55 @@ public sealed partial class LocalModeTests() : LocalCase("ru")
         Assert.Contains("<meta name=\"aiflow-mode\" content=\"local\">", reply.Body, StringComparison.Ordinal);
         Assert.Contains($"name=\"aiflow-token\" content=\"{LocalHost.Token}\"", reply.Body, StringComparison.Ordinal);
         Assert.Contains("<html lang=\"ru\">", reply.Body, StringComparison.Ordinal);
+        Assert.Contains("<meta name=\"aiflow-terminal\" content=\"\">", reply.Body, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Terminal_window_page_is_the_panel_page_with_the_terminal_id()
+    {
+        await using var host = await LocalHost.StartAsync(new FakeSource(), new FakeTarget());
+
+        var reply = await host.GetAsync("/terminal/abc");
+
+        Assert.Equal(HttpStatusCode.OK, reply.Status);
+        Assert.Equal("text/html; charset=utf-8", reply.Response.Content.Headers.ContentType!.ToString());
+        Assert.Contains("no-store", reply.Response.Headers.CacheControl!.ToString(), StringComparison.Ordinal);
+        Assert.DoesNotContain("__AIFLOW_", reply.Body, StringComparison.Ordinal);
+        Assert.Contains($"name=\"aiflow-token\" content=\"{LocalHost.Token}\"", reply.Body, StringComparison.Ordinal);
+        Assert.Contains("<meta name=\"aiflow-terminal\" content=\"abc\">", reply.Body, StringComparison.Ordinal);
+        Assert.StartsWith("default-src 'self'; script-src 'nonce-",
+            reply.Response.Headers.GetValues("Content-Security-Policy").Single(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Terminal_window_id_is_html_encoded()
+    {
+        await using var host = await LocalHost.StartAsync(new FakeSource(), new FakeTarget());
+
+        const string id = "\"><img src=x data-a='1'>";
+        var reply = await host.GetAsync("/terminal/" + Uri.EscapeDataString(id));
+
+        Assert.Equal(HttpStatusCode.OK, reply.Status);
+        Assert.DoesNotContain("<img src=x", reply.Body, StringComparison.Ordinal);
+        var content = TerminalMeta().Match(reply.Body).Groups[1].Value;
+        Assert.Equal(id, WebUtility.HtmlDecode(content));
+    }
+
+    [GeneratedRegex("<meta name=\"aiflow-terminal\" content=\"([^\"]*)\">")]
+    private static partial Regex TerminalMeta();
+
+    [Fact]
+    public async Task Terminal_window_resolves_the_relative_assets_and_checks_the_host()
+    {
+        await using var host = await LocalHost.StartAsync(new FakeSource(), new FakeTarget());
+
+        // the page links vendor/ and fonts/ relative to /terminal/
+        Assert.Equal(HttpStatusCode.OK, (await host.GetAsync("/terminal/vendor/xterm.js")).Status);
+        Assert.Equal(HttpStatusCode.NotFound, (await host.GetAsync("/terminal/fonts/missing.woff2")).Status);
+
+        var foreign = await host.GetAsync("/terminal/abc", host: "evil.example");
+        Assert.Equal(HttpStatusCode.Forbidden, foreign.Status);
+        Assert.Equal("forbidden", foreign.Body);
     }
 
     [Fact]
