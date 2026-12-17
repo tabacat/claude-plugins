@@ -4,6 +4,7 @@
     <!-- The texts of the app (AppFiles): the planner rules, the project templates, and two plugin files that the
          sessions of the app read too. The plugin files are linked from the same commit, not copied. -->
     <EmbeddedResource Include="AppFiles\prompts\*.md" LogicalName="prompts/%(Filename)%(Extension)" />
+    <EmbeddedResource Include="AppFiles\home\*.md" LogicalName="home/%(Filename)%(Extension)" />
     <EmbeddedResource Include="AppFiles\templates\*" LogicalName="templates/%(Filename)%(Extension)" />
     <EmbeddedResource Include="..\..\..\plugins\aiflow\agents\worker.md" LogicalName="agents/worker.md" Link="AppFiles\agents\worker.md" />
     <EmbeddedResource Include="..\..\..\plugins\aiflow\skills\intake\SKILL.md" LogicalName="skills/intake/SKILL.md" Link="AppFiles\skills\intake\SKILL.md" />

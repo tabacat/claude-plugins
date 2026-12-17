@@ -1,0 +1,91 @@
+using System.Text.Json.Nodes;
+
+namespace Aiflow.Queue.Tests;
+
+/// <summary>The aiflow coordinator in the home folder: one chat, attached while it runs, resumed when it stopped.</summary>
+public sealed class HomeCoordinatorTests : IDisposable
+{
+    private readonly string _home = Directory.CreateTempSubdirectory("aiflow-home-coordinator-").FullName;
+
+    private readonly FakeClaude _claude = new();
+
+    public void Dispose() => Directory.Delete(_home, recursive: true);
+
+    [Fact]
+    public void First_open_launches_a_plain_chat_and_writes_the_mark()
+    {
+        var (sid, started) = HomeCoordinator.Open(_home, _claude);
+
+        Assert.True(started);
+        var launch = Assert.Single(_claude.Launched);
+        Assert.Equal((null, HomeCoordinator.Name, null, sid),
+            (Py.AsString(launch["agent"]), Py.AsString(launch["name"]), Py.AsString(launch["prompt"]), Py.AsString(launch["sid"])));
+        Assert.False(launch.ContainsKey("model"));
+        Assert.Contains("aiflow-home", Py.Str(launch["system"]));
+        var mark = Mark();
+        Assert.Equal((sid, $"uuid-{sid}"), (Py.AsString(mark["sid"]), Py.AsString(mark["session_id"])));
+    }
+
+    [Fact]
+    public void Running_chat_is_opened_again_without_a_launch()
+    {
+        var (sid, _) = HomeCoordinator.Open(_home, _claude);
+
+        var again = HomeCoordinator.Open(_home, _claude);
+
+        Assert.Equal((sid, false), again);
+        Assert.Single(_claude.Launched);
+        Assert.Empty(_claude.Resumed);
+    }
+
+    [Fact]
+    public void Stopped_chat_is_resumed_with_its_conversation()
+    {
+        var (sid, _) = HomeCoordinator.Open(_home, _claude);
+        _claude.Stop(sid);
+
+        var (resumed, started) = HomeCoordinator.Open(_home, _claude);
+
+        Assert.True(started);
+        Assert.Equal(sid, resumed);
+        var resume = Assert.Single(_claude.Resumed);
+        Assert.Null(Py.AsString(resume["prompt"]));
+        Assert.Single(_claude.Launched);
+        Assert.Equal($"uuid-{sid}", Py.AsString(Mark()["session_id"]));
+    }
+
+    [Fact]
+    public void Failed_resume_starts_a_new_chat()
+    {
+        var (sid, _) = HomeCoordinator.Open(_home, _claude);
+        _claude.Stop(sid);
+        _claude.FailResume = true;
+
+        var (fresh, started) = HomeCoordinator.Open(_home, _claude);
+
+        Assert.True(started);
+        Assert.NotEqual(sid, fresh);
+        Assert.Equal(2, _claude.Launched.Count);
+        Assert.Equal(fresh, Py.AsString(Mark()["sid"]));
+    }
+
+    [Fact]
+    public void Failed_launch_is_an_error()
+    {
+        _claude.FailLaunch = true;
+
+        Assert.Throws<AiflowError>(() => HomeCoordinator.Open(_home, _claude));
+        Assert.False(File.Exists(Path.Combine(_home, HomeCoordinator.MarkFile)));
+    }
+
+    [Fact]
+    public void Open_writes_the_skill_into_the_home_folder()
+    {
+        HomeCoordinator.Open(_home, _claude);
+
+        var skill = Path.Combine(_home, ".claude", "skills", "aiflow-home", "SKILL.md");
+        Assert.Equal(AppFiles.Text(AppFiles.HomeSkill), File.ReadAllText(skill));
+    }
+
+    private JsonObject Mark() => (JsonObject)PyJson.Read(Path.Combine(_home, HomeCoordinator.MarkFile))!;
+}
