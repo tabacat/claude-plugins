@@ -34,6 +34,16 @@ public sealed class TrayTests : ServiceCase
         Assert.DoesNotContain("$Script", Tray.TrayPs, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void Open_panel_goes_through_aiflow_when_the_desktop_shell_is_installed()
+    {
+        var open = Tray.TrayPs[Tray.TrayPs.IndexOf("function Open-Panel", StringComparison.Ordinal)..];
+        var shell = open.IndexOf("'desktop\\aiflow-desktop.exe'", StringComparison.Ordinal);
+        Assert.True(shell > 0);
+        Assert.Contains("Start-Process -FilePath $Exe -ArgumentList 'desktop', 'open' -WindowStyle Hidden", open, StringComparison.Ordinal);
+        Assert.True(shell < open.IndexOf("--app=$Url/", StringComparison.Ordinal)); // before the PWA and the app window
+    }
+
     [SkippableFact]
     public void Starter_passes_the_executable_of_the_service()
     {

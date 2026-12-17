@@ -1,0 +1,21 @@
+{
+  "name": "aiflow-desktop",
+  "productName": "aiflow",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The desktop window of the aiflow panel (Windows)",
+  "main": "dist/main.js",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "check": "tsc -p tsconfig.json --noEmit",
+    "test": "tsc -p tsconfig.json && node --test \"dist/**/*.test.js\"",
+    "package": "tsc -p tsconfig.json && node scripts/package.mjs",
+    "start": "tsc -p tsconfig.json && electron ."
+  },
+  "devDependencies": {
+    "@electron/packager": "20.3.1",
+    "@types/node": "24.19.5",
+    "electron": "45.8.1",
+    "typescript": "6.0.3"
+  }
+}

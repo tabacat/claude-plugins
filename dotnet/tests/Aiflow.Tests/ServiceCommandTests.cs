@@ -40,6 +40,7 @@ public sealed class ServiceCommandTests : CliCase
                 return true;
             },
             InstalledApp = () => _installedApp,
+            DesktopShell = () => _desktopShell,
             DropOldShortcut = () =>
             {
                 _desktop.Add("drop shortcut");
@@ -55,6 +56,7 @@ public sealed class ServiceCommandTests : CliCase
 
     private readonly List<string> _desktop = [];
     private string? _installedApp;
+    private string? _desktopShell;
 
     [Fact]
     public void Url_of_another_scheme_is_ignored_with_code_2()
@@ -207,6 +209,30 @@ public sealed class ServiceCommandTests : CliCase
         var (_, output, _) = Run("app", "--no-open");
 
         Assert.EndsWith("Приложение aiflow уже установлено.\n", output, StringComparison.Ordinal);
+        Assert.Empty(_desktop);
+    }
+
+    [Fact]
+    public void App_with_the_desktop_shell_opens_its_window_and_asks_nothing()
+    {
+        _desktopShell = @"C:\app\current\desktop\aiflow-desktop.exe";
+        _installedApp = "aiflow.lnk";
+
+        var (_, output, _) = Run("app");
+
+        Assert.EndsWith($"; панель: {Base}\nОткрываю окно aiflow.\n", output, StringComparison.Ordinal);
+        Assert.DoesNotContain("Установите приложение", output, StringComparison.Ordinal);
+        Assert.Equal(["window " + Base], _desktop);
+    }
+
+    [Fact]
+    public void App_with_the_desktop_shell_and_no_open_opens_nothing()
+    {
+        _desktopShell = @"C:\app\current\desktop\aiflow-desktop.exe";
+
+        var (_, output, _) = Run("app", "--no-open");
+
+        Assert.EndsWith("Окно aiflow установлено вместе с приложением.\n", output, StringComparison.Ordinal);
         Assert.Empty(_desktop);
     }
 

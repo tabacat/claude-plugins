@@ -135,10 +135,17 @@ public sealed record ServiceSeams
     public IReadOnlyDictionary<string, EventSource> Sources { get; init; } = new Dictionary<string, EventSource>();
 
     /// <summary>
-    /// <c>open_window</c>: opens the panel; → how. An app window of the browser of this machine by default; the
-    /// executable composes the one that opens the installed app first.
+    /// The desktop shell of the panel installed with the app (<see cref="ServiceState.DesktopShell"/>), or null.
     /// </summary>
-    public Func<string, string> OpenWindow { get; init; } = url => ServiceState.OpenWindow(url, () => null, Launcher.ShellOpen);
+    public Func<string?> DesktopShell { get; init; } = () => ServiceState.DesktopShell();
+
+    /// <summary>
+    /// <c>open_window</c>: opens the panel; → how. The desktop shell when it is installed, else an app window of the
+    /// browser of this machine by default; the executable composes the one that also tries the installed app.
+    /// </summary>
+    public Func<string, string> OpenWindow { get; init; } = url =>
+        ServiceState.OpenWindow(url, () => null, Launcher.ShellOpen, desktop: () => ServiceState.DesktopShell(),
+            aiflowExe: Environment.ProcessPath);
 
     /// <summary>Starts a terminal or another desktop program and does not wait (<c>subprocess.Popen</c> of the tabs).</summary>
     public Action<DesktopLaunch> Launch { get; init; } = Launcher.Start;

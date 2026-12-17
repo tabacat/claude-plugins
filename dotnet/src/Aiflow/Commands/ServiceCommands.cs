@@ -32,6 +32,8 @@ public static class ServiceCommands
         var places = PlacesOf(c);
         Func<string?> installedApp = () => Tray.InstalledApp(ServiceClient.Home());
         var notifier = Notifier.Real();
+        var executable = seams.Executable;
+        var desktop = seams.DesktopShell;
         seams = seams with
         {
             ShowToasts = notifier.Show,
@@ -44,7 +46,7 @@ public static class ServiceCommands
             DropOldShortcut = () => Tray.DropOldShortcut(ServiceClient.Home()),
             InstalledApp = installedApp,
             AppLinks = () => AppProtocol.Registered(places),
-            OpenWindow = url => ServiceState.OpenWindow(url, installedApp, Launcher.ShellOpen),
+            OpenWindow = url => ServiceState.OpenWindow(url, installedApp, Launcher.ShellOpen, desktop: desktop, aiflowExe: executable),
             RecordPass = startedAt => NodeFiles.RecordPass(startedAt, c.Clock),
             StartNode = NodeClient.ForHost,
             NodeView = NodeCli.SettingsView,
@@ -200,6 +202,19 @@ public static class ServiceCommands
         }
 
         var noOpen = c.Args.Flag("no_open");
+        if (seams.DesktopShell() is not null)
+        {
+            // the desktop shell is the app window: nothing to install in the browser
+            c.Print(noOpen ? Lang.L("Окно aiflow установлено вместе с приложением.", "The aiflow window is installed with the app.")
+                : Lang.L("Открываю окно aiflow.", "Opening the aiflow window."));
+            if (!noOpen)
+            {
+                seams.OpenWindow(url);
+            }
+
+            return 0;
+        }
+
         if (seams.InstalledApp() is not null)
         {
             c.Print(Lang.L("Приложение aiflow уже установлено", "The aiflow app is already installed")

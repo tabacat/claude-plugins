@@ -612,6 +612,15 @@ body.modal-open { overflow: hidden; }
   .ttitle { white-space: normal; }
   .phead .pacts { margin-left: 0; }
 }
+
+/* Окно оболочки aiflow (Electron, класс desktop): шапка — заголовок окна, за неё окно перетаскивают; кнопки окна
+   (свернуть, развернуть, закрыть) лежат поверх её правого края, место под них оставлено. Всё, на что нажимают, — не
+   область перетаскивания: правило — список селекторов, новые кнопки шапки попадают под него сами. */
+.desktop header.top { app-region: drag; -webkit-app-region: drag;
+  padding-right: max(var(--pad), calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, calc(100vw - 138px)))); }
+.desktop header.top :is(button, a, input, select, textarea, label, summary, [role="tab"], [role="button"], [tabindex], [data-action]) {
+  app-region: no-drag; -webkit-app-region: no-drag; }
+.desktop .top-in { min-height: max(64px, env(titlebar-area-height, 40px)); }
 </style>
 </head>
 <body>
@@ -897,6 +906,21 @@ const STATIONS_RU = ["В очереди", "План", "Обсуждение", "�
 const STATIONS_EN = ["Queued", "Plan", "Discussion", "Coding", "Awaiting review", "Review", "Merge", "Done"];
 let STATIONS = STATIONS_RU;
 const $ = (id) => document.getElementById(id);
+
+// Окно оболочки aiflow (Electron): мост window.aiflowDesktop есть только там. Шапка становится заголовком окна, кнопки
+// окна берут цвета темы (--surface — фон, --ink — значки) и меняются вместе с темой системы. В браузере и PWA — как было.
+const DESKTOP = !SERVER && !!window.aiflowDesktop;
+if (DESKTOP) {
+  document.documentElement.classList.add("desktop");
+  const titleBar = () => {
+    const css = getComputedStyle(document.documentElement);
+    const color = css.getPropertyValue("--surface").trim().toUpperCase();
+    const symbolColor = css.getPropertyValue("--ink").trim().toUpperCase();
+    try { window.aiflowDesktop.setTitleBar({ color, symbolColor }); } catch (e) {}
+  };
+  titleBar();
+  matchMedia("(prefers-color-scheme: dark)").addEventListener("change", titleBar);
+}
 
 // Неизменная разметка: русский текст — в самом элементе, английский — в data-en (data-en-title, data-en-placeholder).
 function applyLang(value) {
@@ -3267,6 +3291,7 @@ if (!SERVER && "serviceWorker" in navigator) {
 let installPrompt = null;
 window.addEventListener("beforeinstallprompt", (e) => {
   e.preventDefault();
+  if (DESKTOP) return;  // в окне оболочки ставить нечего: «Установить приложение» остаётся скрытой
   installPrompt = e;
   $("install").hidden = false;
 });

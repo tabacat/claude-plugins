@@ -1,0 +1,19 @@
+// The bridge of the panel to the shell (`window.aiflowDesktop`). The preload runs sandboxed: it may require only
+// electron, so it repeats the colour check of nav.ts instead of importing it.
+import { contextBridge, ipcRenderer } from "electron";
+
+const VERSION_FLAG = "--aiflow-desktop-version=";
+const version = process.argv.find((a) => a.startsWith(VERSION_FLAG))?.slice(VERSION_FLAG.length) ?? "";
+const HEX = /^#[0-9a-fA-F]{6}$/;
+
+contextBridge.exposeInMainWorld("aiflowDesktop", {
+  version,
+  /** The colours of the window controls: the background and the symbols, `#RRGGBB` each. */
+  setTitleBar(colors: { color?: unknown; symbolColor?: unknown }): void {
+    const color = colors?.color;
+    const symbolColor = colors?.symbolColor;
+    if (typeof color === "string" && typeof symbolColor === "string" && HEX.test(color) && HEX.test(symbolColor)) {
+      ipcRenderer.send("aiflow:title-bar", { color, symbolColor });
+    }
+  },
+});
