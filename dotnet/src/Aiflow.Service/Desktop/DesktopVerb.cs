@@ -109,7 +109,12 @@ public static class DesktopVerb
             + string.Create(CultureInfo.InvariantCulture, $"{sign}{offset.Hours:00}{offset.Minutes:00}");
     }
 
-    private static void AppendLog(string path, string line) => File.AppendAllText(path, line, new UTF8Encoding(false));
+    // the running service keeps service.log open for writing: the line is appended next to it, not after it
+    private static void AppendLog(string path, string line)
+    {
+        using var log = new FileStream(path, FileMode.Append, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete);
+        log.Write(new UTF8Encoding(false).GetBytes(line));
+    }
 
     /// <summary>
     /// The real start: with a log the child gets an empty stdin, no window and its output appended to the log; without

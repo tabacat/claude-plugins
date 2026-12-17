@@ -73,6 +73,20 @@ public sealed class DesktopVerbTests : IDisposable
     }
 
     [Fact]
+    public void Open_logs_while_the_running_service_holds_the_log()
+    {
+        Directory.CreateDirectory(Home);
+        // the running service: its output goes to service.log through a writer that stays open
+        using (var service = new FileStream(Log, FileMode.Append, FileAccess.Write, FileShare.ReadWrite))
+        {
+            Assert.Equal(7, Run("open"));
+        }
+
+        Assert.Equal([Exe, "up", "--open"], Assert.Single(_children).Args);
+        Assert.Contains($"ярлык: {Exe} {BuildInfo.Current}\n", File.ReadAllText(Log), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Mcp_shares_the_console_and_names_the_binary_on_stderr()
     {
         Run("mcp");
