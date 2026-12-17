@@ -180,6 +180,36 @@ public sealed class SessionStepsTests : ViewCase
     }
 
     [Fact]
+    public void AFinishedTaskHasNoSessionNowEvenWhenItsSessionIsListed()
+    {
+        AddNew("a", new JsonObject
+        {
+            ["state"] = "merged",
+            ["pr"] = 5,
+            ["sessions"] = new JsonObject { ["planner"] = new JsonArray(Entry("p1", 100)), ["worker"] = new JsonArray(Entry("w1", 60)) },
+        });
+        // the background session list keeps a session after its turn ends
+        var row = Row(sessions: J("""{"p1": {"state": "idle"}, "w1": {"state": "idle"}}"""));
+        Assert.All(Items(row), i => Assert.Equal("ended", (string?)i["state"]));
+        Assert.Null(row["session_now"]);
+
+        Patch("a", new JsonObject { ["state"] = "done" });
+        Assert.Null(Row(sessions: J("""{"w1": {"state": "working"}}"""))["session_now"]);
+    }
+
+    [Fact]
+    public void AnIdleCurrentSessionIsNotSessionNow()
+    {
+        AddNew("a", new JsonObject
+        {
+            ["state"] = "in_progress",
+            ["sessions"] = new JsonObject { ["worker"] = new JsonArray(Entry("w1", 10)) },
+        });
+        Assert.Null(Row(sessions: J("""{"w1": {"state": "idle"}}"""))["session_now"]);
+        Assert.Equal("worker", (string?)Row(sessions: J("""{"w1": {"state": "working"}}"""))["session_now"]!["role"]);
+    }
+
+    [Fact]
     public void ATaskWithoutSessionsHasNoSteps()
     {
         AddNew("a", new JsonObject { ["state"] = "new" });

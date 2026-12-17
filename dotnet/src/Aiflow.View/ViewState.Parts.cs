@@ -511,7 +511,6 @@ public static partial class ViewState
                     step = station["in_progress"];
                 }
 
-                var live = Obj(sessions?[sid]);
                 var item = new StepItem
                 {
                     Key = sid,
@@ -520,9 +519,7 @@ public static partial class ViewState
                     Role = role,
                     Step = step,
                     StartedAt = started,
-                    State = live is null ? "ended"
-                        : Py.AsString(live["state"]) == "working" ? "working"
-                        : Py.Truthy(live["waitingFor"]) || Py.AsString(live["state"]) == "blocked" ? "waiting" : "ended",
+                    State = LiveState(sessions, sid),
                     Purpose = SessionPurpose(t, n, e),
                     Why = WakeWhy(t, n, e),
                 };
@@ -703,13 +700,28 @@ public static partial class ViewState
         },
     };
 
+    // the state of a Claude session for the panel: working, waiting (a question, blocked) or ended. The list of the
+    // background sessions keeps a session after its turn ends (idle, done), so being listed is not being live.
+    private static string LiveState(JsonObject? sessions, string sid)
+    {
+        var live = Obj(sessions?[sid]);
+        return live is null ? "ended"
+            : Py.AsString(live["state"]) == "working" ? "working"
+            : Py.Truthy(live["waitingFor"]) || Py.AsString(live["state"]) == "blocked" ? "waiting" : "ended";
+    }
+
     /// <summary>
     /// <c>session_now</c>: who works on the task now, the caption by the task id: the running opencode reviewer, else
-    /// the role of the current session (<paramref name="cur"/>, <c>{role, id}</c>). Null without a session, and for a
-    /// finished task whose session is not live.
+    /// the role of the current session (<paramref name="cur"/>, <c>{role, id}</c>) while it works or waits. Null for a
+    /// finished task, without a session, and when the current session is neither working nor waiting.
     /// </summary>
     public static JsonObject? SessionNow(Store store, JsonObject t, JsonObject cur, JsonObject? sessions)
     {
+        if (IsIn(t["state"], TaskStates.Terminal))
+        {
+            return null;
+        }
+
         var ph = Phase(store, Py.Str(t["id"]));
         // the reviewer phase is live before opencode reports its session id: the phase and its owner are enough
         if (Py.AsString(ph["phase"]) is "reviewer" or "plan_reviewer" && ProcessInfo.OwnerAlive(ph) != 0)
@@ -723,7 +735,7 @@ public static partial class ViewState
             return null;
         }
 
-        if (IsIn(t["state"], TaskStates.Terminal) && Obj(sessions?[Py.Str(cur["id"])]) is null)
+        if (LiveState(sessions, Py.Str(cur["id"])) == "ended")
         {
             return null;
         }
