@@ -536,13 +536,24 @@ public static partial class ViewState
         var rounds = new SortedDictionary<long, StepItem>();
         StepItem PlanItem(string sid, string? at) => new()
         {
-            Key = sid + "#plan", Kind = "reviewer", Sid = sid, Role = "reviewer", Step = station["plan_check"], StartedAt = at,
+            Key = sid + "#plan",
+            Kind = "reviewer",
+            Sid = sid,
+            Role = "reviewer",
+            Step = station["plan_check"],
+            StartedAt = at,
             Purpose = Lang.L("ревью плана", "plan review"),
         };
         StepItem RoundItem(string sid, long round, string? at) => new()
         {
-            Key = $"{sid}#r{round}", Kind = "reviewer", Sid = sid, Role = "reviewer", Step = station["in_review"], Round = round,
-            Half = "review", StartedAt = at,
+            Key = $"{sid}#r{round}",
+            Kind = "reviewer",
+            Sid = sid,
+            Role = "reviewer",
+            Step = station["in_review"],
+            Round = round,
+            Half = "review",
+            StartedAt = at,
         };
         foreach (var run in Usage.ReviewerRuns(store, tid))
         {
