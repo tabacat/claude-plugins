@@ -55,9 +55,11 @@ The state of a project is in `<project>/.aiflow/` (an old project can still have
 ## Commands
 
 Most `aiflow` commands work only inside a git repository: run them in the project folder, for example
-`cd "<project root>" && aiflow status`. Take the folders from `aiflow projects`. Outside a project
-only these work: `aiflow projects`, `aiflow doctor`, `aiflow up`, `aiflow down`, `aiflow intake-rules`,
-`aiflow forget`, `aiflow update`.
+`cd "<project root>" && aiflow status`. Take the folders from `aiflow projects`. Of the commands in
+this skill, these also work outside a project: `aiflow projects`, `aiflow doctor`, `aiflow up`,
+`aiflow down`, `aiflow intake-rules`, `aiflow forget`, `aiflow update`. Others not listed here (for
+example `aiflow app`, `aiflow node …`, `aiflow plugin update`, `aiflow mcp install`) work outside a
+project too: check them with `aiflow <command> -h` before you refuse one.
 
 Look:
 

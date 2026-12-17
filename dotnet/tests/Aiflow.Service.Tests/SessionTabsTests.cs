@@ -371,6 +371,8 @@ public sealed class SessionTabsTests : PanelCase
     [Fact]
     public void Home_coordinator_opens_in_the_home_folder_without_a_project()
     {
+        var roots = new List<string>();
+        Seams = Seams with { Claude = root => { roots.Add(root); return Claude; } };
         var terminals = new FakeTerminals();
         var actions = PanelActions(terminals);
         var home = new JsonObject { ["home"] = true, ["target"] = "panel", ["project"] = null };
@@ -382,6 +384,7 @@ public sealed class SessionTabsTests : PanelCase
         Assert.Equal(("coordinator", "~home", (string?)null, sid, Home), (opened.Kind, opened.Project, opened.Task, opened.Sid, opened.Cwd));
         var launch = Assert.Single(Claude.Launched);
         Assert.Equal(("aiflow-home", null), (Py.AsString(launch["name"]), Py.AsString(launch["agent"])));
+        Assert.Equal([Home], roots.Distinct());
 
         // the chat runs: the same session, no second launch
         var again = Run("open_orchestrator", (JsonObject)home.DeepClone(), actions: actions).Body;
