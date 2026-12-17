@@ -4,7 +4,7 @@
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { app, BrowserWindow, ipcMain, Menu, nativeTheme, net, screen, session, shell } from "electron";
 import { parseArgs } from "./args";
 import { placement } from "./bounds";
@@ -17,7 +17,8 @@ const LIGHT = { bg: "#EEF0ED", color: "#FFFFFF", symbolColor: "#1C211D" };
 const DARK = { bg: "#111613", color: "#1A211C", symbolColor: "#EEF2EF" };
 
 const args = parseArgs(process.argv);
-const home = args.home ?? process.env.AIFLOW_HOME ?? join(homedir(), ".aiflow");
+// absolute always: app.setPath throws on a relative path; an empty AIFLOW_HOME counts as unset
+const home = resolve(args.home || process.env.AIFLOW_HOME || join(homedir(), ".aiflow"));
 // the window bounds and the cache stay in the aiflow home, never in the browser profile of the user
 app.setPath("userData", join(home, "desktop"));
 app.setAppUserModelId("aiflow.desktop");
@@ -206,7 +207,10 @@ function createWindow(url: string): BrowserWindow {
 /** A second open: focus the window; an address with `#…` or of another service port is loaded in it. */
 function reopen(url: string | undefined): void {
   if (!win) {
-    if (url) createWindow(url);
+    if (!url) return;
+    target = url;
+    // before ready the whenReady callback creates the window from target
+    if (app.isReady()) createWindow(url);
     return;
   }
   if (url) {
