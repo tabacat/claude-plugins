@@ -64,9 +64,15 @@ public sealed class FakeService : IDisposable
                 _onShow?.Invoke(Py.AsString(request["url"]) ?? string.Empty);
                 return new JsonObject { ["ok"] = true, ["how"] = "окно aiflow" };
             case "stop":
-                // as a service that ends: the guard back, the pipe closed after this reply
-                _release.Set();
-                _ = Task.Delay(200).ContinueWith(_ => _channel.Dispose(), TaskScheduler.Default);
+                // as a service that ends (ServiceHost.Serve): the pipe closed after this reply, then the guard given
+                // back; the next owner of the guard removes the socket file of the pipe (Unix)
+                _ = Task.Delay(200).ContinueWith(
+                    _ =>
+                    {
+                        _channel.Dispose();
+                        _release.Set();
+                    },
+                    TaskScheduler.Default);
                 return new JsonObject { ["ok"] = true };
             default:
                 return ServiceChannel.Error("unknown command: " + cmd);
