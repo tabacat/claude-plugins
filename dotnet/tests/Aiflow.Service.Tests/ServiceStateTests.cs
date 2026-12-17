@@ -137,6 +137,66 @@ public sealed class ServiceStateTests : ServiceCase
     }
 
     [Fact]
+    public void Ensure_replaces_an_older_service_that_answers_late()
+    {
+        // the guard is held, the pipe answers only after the first wait, with an older version
+        using var release = new ManualResetEventSlim();
+        using var held = new ManualResetEventSlim();
+        var holder = new Thread(() =>
+        {
+            using var guard = ServiceInstance.Acquire(Home, TimeSpan.FromSeconds(10));
+            held.Set();
+            release.Wait();
+            guard?.ReleaseMutex();
+        })
+        { IsBackground = true };
+        holder.Start();
+        held.Wait(TimeSpan.FromSeconds(10));
+        ServiceChannel? older = null;
+        try
+        {
+            Seams = Seams with
+            {
+                Sleep = _ =>
+                {
+                    Clock.Now += TimeSpan.FromMilliseconds(200);
+                    if (older is null)
+                    {
+                        older = new ServiceChannel(ServiceInstance.PipeName(Home), _ => new JsonObject
+                        {
+                            ["ok"] = true,
+                            ["pid"] = Environment.ProcessId,
+                            ["version"] = "1.2.0",
+                            ["session"] = ServiceInstance.Session(),
+                            ["url"] = "http://127.0.0.1:8765/",
+                        });
+                        older.Start();
+                    }
+                },
+            };
+            OnStart = () =>
+            {
+                // the new service: the older one ends (its pipe, then its guard) and the new one answers
+                older?.Dispose();
+                release.Set();
+                holder.Join(TimeSpan.FromSeconds(10));
+                FakeRunning(version: "1.3.0");
+            };
+
+            var data = new ServiceState(Seams with { OwnVersion = "1.3.0" }).Ensure();
+
+            Assert.Equal("1.3.0", Py.Str(data["version"]));
+            Assert.Single(Started);
+            Assert.Empty(Killed);
+        }
+        finally
+        {
+            older?.Dispose();
+            release.Set();
+        }
+    }
+
+    [Fact]
     public void Ensure_of_a_running_service_starts_nothing()
     {
         FakeRunning();

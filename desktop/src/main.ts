@@ -273,7 +273,8 @@ function reopen(url: string | undefined): void {
     const moved = new URL(url).origin !== origin();
     target = url;
     if (moved || waiting || new URL(url).hash.length > 1) load(url);
-  } else if (waiting) {
+  } else {
+    // the panel may be of a service that is gone (aiflow down): ask again; the same address is not reloaded
     userStart();
   }
   if (win.isMinimized()) win.restore();

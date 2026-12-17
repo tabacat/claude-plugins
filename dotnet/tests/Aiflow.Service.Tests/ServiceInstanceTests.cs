@@ -8,6 +8,7 @@ namespace Aiflow.Service.Tests;
 public sealed class ServiceInstanceTests : ServiceCase
 {
     private readonly List<string> _opened = [];
+    private ManualResetEventSlim? _slow;
 
     public ServiceInstanceTests()
     {
@@ -16,6 +17,7 @@ public sealed class ServiceInstanceTests : ServiceCase
         {
             OpenWindow = url =>
             {
+                _slow?.Wait(TimeSpan.FromSeconds(30)); // a window that starts through WMI
                 lock (_opened)
                 {
                     _opened.Add(url);
@@ -84,6 +86,30 @@ public sealed class ServiceInstanceTests : ServiceCase
         Assert.Equal("unknown command: dance", Py.Str(unknown["error"]));
         Assert.False(ServiceInstance.Ok(notHttp));
         Assert.NotNull(ServiceInstance.Ping(Home)); // the server goes on
+        Stop(host, serve);
+    }
+
+    [Fact]
+    public void Show_replies_before_a_slow_window_has_opened()
+    {
+        using var slow = new ManualResetEventSlim();
+        _slow = slow;
+        var (host, serve) = StartHost();
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+
+        var show = ServiceInstance.Send(Home, new JsonObject { ["cmd"] = "show", ["url"] = "http://127.0.0.1:1/" }, TimeSpan.FromSeconds(10));
+
+        Assert.True(ServiceInstance.Ok(show));
+        Assert.True(watch.Elapsed < ServiceHost.ShowWait + TimeSpan.FromSeconds(3));
+        Assert.Equal("окно открывается", Py.Str(show!["how"]));
+        slow.Set();
+        Assert.True(NodeServerStub.WaitFor(() =>
+        {
+            lock (_opened)
+            {
+                return _opened.Contains("http://127.0.0.1:1/");
+            }
+        }, TimeSpan.FromSeconds(10)));
         Stop(host, serve);
     }
 

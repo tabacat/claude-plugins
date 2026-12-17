@@ -495,7 +495,7 @@ public sealed class ServiceHost : IEventSink
     /// </summary>
     private Mutex? TakeGuard(string home)
     {
-        if (ServiceInstance.Acquire(home, TimeSpan.FromSeconds(2)) is { } free)
+        if (ServiceInstance.Acquire(home, TimeSpan.Zero) is { } free)
         {
             return free;
         }
@@ -572,7 +572,7 @@ public sealed class ServiceHost : IEventSink
                     return ServiceChannel.Error("not an http address: " + url);
                 }
 
-                return new JsonObject { ["ok"] = true, ["how"] = Seams.OpenWindow(url) };
+                return Show(url);
             case "stop":
                 LogLine("служба aiflow: команда stop");
                 RequestStop();
@@ -580,6 +580,31 @@ public sealed class ServiceHost : IEventSink
             default:
                 return ServiceChannel.Error($"unknown command: {cmd ?? "(none)"}");
         }
+    }
+
+    /// <summary>How long the reply to <c>show</c> waits for the window: its start through WMI may take seconds, and the client exits at once.</summary>
+    public static readonly TimeSpan ShowWait = TimeSpan.FromSeconds(1.5);
+
+    // show: the window opens beside the channel; the reply says how when it opened in time, else that it is opening
+    private JsonObject Show(string url)
+    {
+        var open = Task.Run(() => Seams.OpenWindow(url));
+        try
+        {
+            if (open.Wait(ShowWait))
+            {
+                return new JsonObject { ["ok"] = true, ["how"] = open.Result };
+            }
+        }
+        catch (AggregateException e)
+        {
+            return ServiceChannel.Error((e.InnerException ?? e).Message);
+        }
+
+        _ = open.ContinueWith(
+            t => LogLine($"окно панели не открылось: {(t.Exception?.InnerException ?? t.Exception)?.Message}"),
+            CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted, TaskScheduler.Default);
+        return new JsonObject { ["ok"] = true, ["how"] = Lang.L("окно открывается", "the window is opening") };
     }
 
     /// <summary>One round of the loop: the passes of every project of the registry, then the notifications.</summary>

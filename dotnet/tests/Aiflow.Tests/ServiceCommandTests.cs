@@ -33,7 +33,8 @@ public sealed class ServiceCommandTests : CliCase
             OpenWindow = url =>
             {
                 _desktop.Add("window " + url);
-                return "браузер";
+                // the foreground panel of `ui --port` waits for Ctrl+C: the test ends it here
+                return _windowEndsPanel ? throw new AiflowError("the test ends the panel") : "браузер";
             },
             ShellOpen = url =>
             {
@@ -56,6 +57,7 @@ public sealed class ServiceCommandTests : CliCase
     }
 
     private readonly List<string> _desktop = [];
+    private bool _windowEndsPanel;
     private string? _installedApp;
     private string? _desktopShell;
 
@@ -406,6 +408,31 @@ public sealed class ServiceCommandTests : CliCase
 
         Assert.Equal(0, code);
         Assert.Equal(["show http://127.0.0.1:8765/"], _desktop);
+    }
+
+    [Fact]
+    public void Ui_port_open_opens_its_own_panel_without_the_service()
+    {
+        FakeRunning(); // a running service is not asked: the panel of this project is a window of this process
+        _windowEndsPanel = true;
+        int port;
+        var free = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+        free.Start();
+        try
+        {
+            port = ((System.Net.IPEndPoint)free.LocalEndpoint).Port;
+        }
+        finally
+        {
+            free.Stop();
+        }
+
+        var (code, output, _) = Run("ui", "--port", port.ToString(System.Globalization.CultureInfo.InvariantCulture), "--open");
+
+        Assert.Equal(1, code); // ended by the test through the window seam
+        Assert.Contains($"http://127.0.0.1:{port}/", output, StringComparison.Ordinal);
+        Assert.Equal([$"window http://127.0.0.1:{port}/"], _desktop);
+        Assert.DoesNotContain("show", _service!.Commands);
     }
 
     [Fact]

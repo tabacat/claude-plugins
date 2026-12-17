@@ -181,6 +181,7 @@ public sealed class ServiceState(ServiceSeams? seams = null)
         File.Delete(Path.Combine(Home, DownMarker));
         _ping = null;
         using var gate = ServiceInstance.StartGate(Home, TimeSpan.FromSeconds(wait + 10));
+        var spawned = false;
         if (!ServiceInstance.Held(Home))
         {
             var legacy = Info();
@@ -196,19 +197,25 @@ public sealed class ServiceState(ServiceSeams? seams = null)
             }
 
             Spawn();
-        }
-        else if (ServiceInstance.Ping(Home, TimeSpan.FromSeconds(1)) is { } running && Outdated(running))
-        {
-            Spawn(); // the new service asks the older one to stop
+            spawned = true;
         }
 
         var deadline = Seams.Clock.GetUtcNow().AddSeconds(wait);
         while (true)
         {
-            if (ServiceInstance.Held(Home) && ServiceInstance.Ping(Home, TimeSpan.FromSeconds(1)) is { } ping && !Outdated(ping))
+            if (ServiceInstance.Held(Home) && ServiceInstance.Ping(Home, TimeSpan.FromSeconds(1)) is { } ping)
             {
-                _ping = ping;
-                return _ensured = Running(ping);
+                if (!Outdated(ping))
+                {
+                    _ping = ping;
+                    return _ensured = Running(ping);
+                }
+
+                if (!spawned)
+                {
+                    Spawn(); // an older service (it may answer late): the new service asks it to stop
+                    spawned = true;
+                }
             }
 
             if (Seams.Clock.GetUtcNow() >= deadline)
@@ -237,8 +244,8 @@ public sealed class ServiceState(ServiceSeams? seams = null)
 
         if (_ping is { } ping && (Py.Int(ping["session"]) ?? -1) == ServiceInstance.Session())
         {
-            // the start of the window through WMI takes seconds
-            var reply = ServiceInstance.Send(Home, new JsonObject { ["cmd"] = "show", ["url"] = target }, TimeSpan.FromSeconds(60));
+            // the service replies within ServiceHost.ShowWait, the window may still be starting
+            var reply = ServiceInstance.Send(Home, new JsonObject { ["cmd"] = "show", ["url"] = target }, ShowTimeout);
             if (ServiceInstance.Ok(reply))
             {
                 return Py.Str(reply!["how"]);
@@ -260,8 +267,11 @@ public sealed class ServiceState(ServiceSeams? seams = null)
             return false;
         }
 
-        return ServiceInstance.Ok(ServiceInstance.Send(home, new JsonObject { ["cmd"] = "show" }, TimeSpan.FromSeconds(60)));
+        return ServiceInstance.Ok(ServiceInstance.Send(home, new JsonObject { ["cmd"] = "show" }, ShowTimeout));
     }
+
+    // a show of a service that is busy for a moment; the service itself replies within ServiceHost.ShowWait
+    private static readonly TimeSpan ShowTimeout = TimeSpan.FromSeconds(10);
 
     // the files of the service that answered (service.json carries panel_error), else what its answer says
     private static JsonObject Running(JsonObject ping)
