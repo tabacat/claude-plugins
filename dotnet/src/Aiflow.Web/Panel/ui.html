@@ -177,14 +177,16 @@ header.top { position: sticky; top: 0; z-index: 30; background: var(--surface); 
 .stale { opacity: .55; }
 
 .card { background: var(--surface); border-radius: 12px; }
-/* Вкладка задач (дизайн v2.1.0): три колонки — «Проекты» 248px, доска, «Текущие шаги» 384px. Боковые колонки
+/* Панель (дизайн v2.1.0), на всех вкладках: три колонки — «Проекты» 248px, доска, «Текущие шаги» 384px. Боковые колонки
    прилипают под шапкой и прокручиваются сами. Уже 1440px правая колонка — выезжающая панель по кнопке в шапке. */
-body:has(.tabpanel[data-panel="tasks"]:not([hidden])) main { max-width: none; }
-body:has(.tabpanel[data-panel="tasks"]:not([hidden])) header.top { margin-bottom: 0; }
-body:has(.tabpanel[data-panel="tasks"]:not([hidden])) .banner { margin: 12px 0; }
+main { max-width: none; }
+header.top { margin-bottom: 0; }
+.banner { margin: 12px 0; }
 .split { display: grid; grid-template-columns: 248px minmax(0, 1fr) 384px; margin: 0 calc(-1 * var(--pad)) -40px;
   min-height: calc(100vh - var(--head-h, 64px)); }
 .board { min-width: 0; padding: 16px 24px 40px; }
+/* остальные вкладки — в центральной колонке; читаемая ширина, как раньше у main */
+.board > .tabpanel:not([data-panel="tasks"]) { max-width: 1280px; }
 .plist, .steps { position: sticky; top: var(--head-h, 64px); height: calc(100vh - var(--head-h, 64px)); background: var(--surface); }
 .plist { border-right: 1px solid var(--rule); overflow-y: auto; padding: 14px 10px 20px; display: flex; flex-direction: column; gap: 4px; }
 .plist .ph { display: flex; align-items: center; gap: 8px; padding: 0 2px 8px 4px; }
@@ -203,7 +205,7 @@ button.ppick:hover { background: transparent; }
 .prow .pn { display: block; min-height: 24px; line-height: 24px; font-size: 13.5px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .prow.acts .pn { padding-right: 52px; }
 .prow .pi { width: 24px; height: 24px; padding: 0; min-height: 0; border: 0; border-radius: 6px; background: transparent; color: var(--faint); font-size: 16px; font-weight: 500; }
-.prow .pi svg { width: 14px; height: 14px; display: block; }
+.prow .pi svg { width: 15px; height: 15px; display: block; }
 .prow:hover .pi, .prow.sel .pi { color: var(--ink); }
 .prow .pi:hover { background: var(--surface); }
 .prow .psub { display: block; font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -281,7 +283,7 @@ button.ppick:hover { background: transparent; }
     border-left: 0; box-shadow: var(--sh-dialog); }
   .steps:not(.open) { display: none; }
   .steps .sclose { display: inline-flex; }
-  body:has(.tabpanel[data-panel="tasks"]:not([hidden])) .stepsbtn { display: inline-flex; }
+  .stepsbtn { display: inline-flex; }
 }
 /* Консоль сессии (дизайн v2.1.0, только локальная панель): вкладки рядом с «Текущими шагами», шапка, полоса «в другом
    окне» и терминал службы (xterm.js). Пока открыта консоль, колонка шире — 760px; «развернуть» отдаёт ей место доски. */
@@ -779,7 +781,6 @@ body.modal-open { overflow: hidden; }
   <button type="button" class="s" id="offretry" data-en="Retry now">Повторить сейчас</button>
 </div>
 
-<div class="tabpanel" data-panel="tasks" role="tabpanel">
 <div class="split" id="split">
 <aside class="plist" aria-labelledby="plistttl">
   <div class="ph">
@@ -793,6 +794,7 @@ body.modal-open { overflow: hidden; }
   <div id="plistrows"></div>
 </aside>
 <div class="board">
+<div class="tabpanel" data-panel="tasks" role="tabpanel">
 <div id="projects"><section class="project skel" aria-busy="true">
   <div class="sk w1"></div>
   <div class="rows">
@@ -801,30 +803,6 @@ body.modal-open { overflow: hidden; }
   </div>
   <p data-en="connecting to the service…">подключение к службе…</p>
 </section></div>
-</div>
-<aside class="steps" id="steps" aria-label="Текущие шаги и консоли" data-en-aria-label="Current steps and consoles">
-  <div class="stabs" role="tablist" aria-label="Панели" data-en-aria-label="Panels">
-    <button type="button" class="stab" role="tab" id="stepstab" aria-selected="true" aria-controls="stepsbody"><span data-en="Current steps">Текущие шаги</span><span class="c" id="stepscount"></span></button>
-    <span class="ctabs" id="ctabs" role="none"></span>
-    <button type="button" class="icon-btn sclose" id="stepsclose" aria-label="Закрыть панель" data-en-aria-label="Close the panel" title="Закрыть панель" data-en-title="Close the panel"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 3.5l9 9M12.5 3.5l-9 9" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></button>
-  </div>
-  <div class="sbody" id="stepsbody" role="tabpanel" aria-labelledby="stepstab">
-    <div class="stop">
-      <div class="seg" role="radiogroup" aria-label="Какие задачи показывать" data-en-aria-label="Which tasks to show">
-        <button type="button" role="radio" data-scope="all" aria-checked="true"><span data-en="All projects">Все проекты</span></button>
-        <button type="button" role="radio" data-scope="one" aria-checked="false" id="scopeone"><span id="scopeonelbl"></span></button>
-      </div>
-    </div>
-    <div id="steplist"></div>
-  </div>
-  <div class="cbody" id="cbody" role="tabpanel" hidden>
-    <div class="chead" id="chead"></div>
-    <div class="cbar" id="cbar" role="status" hidden></div>
-    <div class="clog" id="clog"><div class="cnote" id="cnote" hidden></div></div>
-  </div>
-</aside>
-</div>
-
 </div>
 
 <div class="scrim" id="legend" hidden>
@@ -957,6 +935,29 @@ body.modal-open { overflow: hidden; }
   </div>
 </details>
 
+</div>
+</div>
+<aside class="steps" id="steps" aria-label="Текущие шаги и консоли" data-en-aria-label="Current steps and consoles">
+  <div class="stabs" role="tablist" aria-label="Панели" data-en-aria-label="Panels">
+    <button type="button" class="stab" role="tab" id="stepstab" aria-selected="true" aria-controls="stepsbody"><span data-en="Current steps">Текущие шаги</span><span class="c" id="stepscount"></span></button>
+    <span class="ctabs" id="ctabs" role="none"></span>
+    <button type="button" class="icon-btn sclose" id="stepsclose" aria-label="Закрыть панель" data-en-aria-label="Close the panel" title="Закрыть панель" data-en-title="Close the panel"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 3.5l9 9M12.5 3.5l-9 9" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></button>
+  </div>
+  <div class="sbody" id="stepsbody" role="tabpanel" aria-labelledby="stepstab">
+    <div class="stop">
+      <div class="seg" role="radiogroup" aria-label="Какие задачи показывать" data-en-aria-label="Which tasks to show">
+        <button type="button" role="radio" data-scope="all" aria-checked="true"><span data-en="All projects">Все проекты</span></button>
+        <button type="button" role="radio" data-scope="one" aria-checked="false" id="scopeone"><span id="scopeonelbl"></span></button>
+      </div>
+    </div>
+    <div id="steplist"></div>
+  </div>
+  <div class="cbody" id="cbody" role="tabpanel" hidden>
+    <div class="chead" id="chead"></div>
+    <div class="cbar" id="cbar" role="status" hidden></div>
+    <div class="clog" id="clog"><div class="cnote" id="cnote" hidden></div></div>
+  </div>
+</aside>
 </div>
 
 <div class="scrim" id="pset" hidden>
@@ -1158,7 +1159,7 @@ function prButton(t) {
   const s = PR_STATES[t.pr_state];  // состояние не известно — зелёная, как была
   return `<a class="chip pr${s && s[0] ? " " + s[0] : ""}" href="${esc(t.pr_url)}" target="_blank" rel="noopener noreferrer"${s ? ` title="${T(s[1], s[2])}"` : ""}>PR #${esc(t.pr)}</a>`;
 }
-const GEAR = `<svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="2.3" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M8 1.6v2.1M8 12.3v2.1M1.6 8h2.1M12.3 8h2.1M3.5 3.5l1.5 1.5M11 11l1.5 1.5M12.5 3.5L11 5M5 11l-1.5 1.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>`;
+const GEAR = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>`;
 const CHEV = `<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M4 2l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
 const WARN = `<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.8l6.6 11.7H1.4z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><path d="M8 6.2v3.6M8 11.6v.1" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>`;
 const CLOSE = `<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 3.5l9 9M12.5 3.5l-9 9" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>`;
@@ -2009,7 +2010,6 @@ function paintSteps() {
 }
 function setStepsOpen(on) {
   stepsOpen = on;
-  if (on && tab !== "tasks") showTab("tasks");
   paintSteps();
   measureSteps();
   if (on) $("stepstab").focus();
@@ -3647,7 +3647,7 @@ function showTab(name, focus) {
   for (const el of document.querySelectorAll(".tabpanel")) el.hidden = el.dataset.panel !== name;
   try { localStorage.setItem("aiflow.tab", name); } catch (e) {}
   if (location.hash.slice(1) !== name) history.replaceState(null, "", "#" + name);
-  if (name === "tasks") measureSteps();
+  measureSteps();
   if (name === "stats") loadDaily();
   if (name === "nodes") loadNodes();
   if (name === "audit") loadAudit(true);
@@ -4121,7 +4121,6 @@ async function conOpen(action, project, task, sid, quiet) {
 function conShow(key) {
   CON.active = conTab(key) ? key : null;
   if (CON.active) {
-    if (tab !== "tasks") showTab("tasks");
     if (!stepsOpen && matchMedia("(max-width: 1439px)").matches) { stepsOpen = true; paintSteps(); }
   } else CON.wide = false;
   conSave();
