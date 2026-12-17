@@ -64,6 +64,35 @@ jobs:
       - name: Test
         run: dotnet test --no-build --configuration Release --verbosity normal
 
+  # The Windows window shell in desktop/ (Electron): the type check, its tests and the packaged folder with
+  # aiflow-desktop.exe. A pull request runs it too; the publish job below builds it again for the Velopack package.
+  # The packager downloads Electron itself: the npm install skips the binary of the electron package.
+  desktop:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    env:
+      ELECTRON_SKIP_BINARY_DOWNLOAD: 1
+    defaults:
+      run:
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+
+      - run: npm ci
+      - run: npm run check
+      - run: npm test
+      - run: npm run package
+
+      - name: The exe is packaged
+        shell: pwsh
+        run: if (-not (Test-Path 'out/aiflow-desktop-win32-x64/aiflow-desktop.exe')) { throw 'no aiflow-desktop.exe' }
+
   # The executable `aiflow` for Windows and Linux: self-contained single-file ReadyToRun (settings in
   # src/Aiflow/Aiflow.csproj), built on a native runner and run once. Windows: the Velopack package (Setup.exe, the full
   # package and the update feed); Linux: the release archive, packed here (workflow artifacts drop the exec bit).
@@ -137,6 +166,30 @@ jobs:
             echo '| --- | --- |'
             echo "$line"
           } >> "$GITHUB_STEP_SUMMARY"
+
+      # The window shell (desktop/) goes into the package as current\desktop\aiflow-desktop.exe next to aiflow.exe:
+      # ServiceState.OpenWindow and the tray open the window through it when it is there.
+      - uses: actions/setup-node@v4
+        if: matrix.rid == 'win-x64'
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+
+      - name: Window shell
+        if: matrix.rid == 'win-x64'
+        shell: bash
+        working-directory: desktop
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: 1
+        run: |
+          set -euo pipefail
+          npm ci
+          npm test
+          npm run package
+          mkdir -p ../dotnet/publish/win-x64/desktop
+          cp -R out/aiflow-desktop-win32-x64/. ../dotnet/publish/win-x64/desktop/
+          test -f ../dotnet/publish/win-x64/desktop/aiflow-desktop.exe
 
       # Pack id `aiflow`: the installer puts the app into %LocalAppData%\aiflow\current. No Velopack shortcuts: the
       # install hook of the app writes its own Start menu item (Programs\aiflow\aiflow.lnk).
@@ -236,6 +289,8 @@ jobs:
           $got = & $exe --version
           Write-Output $got
           if ("$got" -notlike "*$env:VERSION*") { throw "expected $env:VERSION" }
+          $desktop = Join-Path $current 'desktop\aiflow-desktop.exe'
+          if (-not (Test-Path $desktop)) { throw "no $desktop" }
 
           $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
           if (($userPath -split ';') -notcontains $current) { throw "the user PATH has no ${current}: $userPath" }

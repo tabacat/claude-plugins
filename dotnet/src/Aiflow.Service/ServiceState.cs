@@ -293,21 +293,51 @@ public sealed class ServiceState(ServiceSeams? seams = null)
     }
 
     /// <summary>
-    /// <c>open_window</c>: the installed app (PWA) through its Start menu shortcut, else the panel in an app window of
-    /// Edge or Chrome, else in the default browser; → how it opened. An address with <c>#…</c> (<c>#open=…</c>) does not
-    /// go to the app: its shortcut does not pass the address. <paramref name="installedApp"/> gives the shortcut,
-    /// <paramref name="shellOpen"/> opens a file or an address, <paramref name="browser"/> finds the browser of the
-    /// app window (<see cref="Browser"/> by default).
+    /// The desktop shell installed with the app: <c>desktop\aiflow-desktop.exe</c> in <paramref name="baseDir"/> (the
+    /// folder of the running executable by default), or null. A local build and Linux have none.
+    /// </summary>
+    public static string? DesktopShell(string? baseDir = null)
+    {
+        var path = Path.Combine(baseDir ?? AppContext.BaseDirectory, "desktop", "aiflow-desktop.exe");
+        return File.Exists(path) ? path : null;
+    }
+
+    /// <summary>
+    /// <c>open_window</c>: the desktop shell of aiflow, else the installed app (PWA) through its Start menu shortcut, else
+    /// the panel in an app window of Edge or Chrome, else in the default browser; → how it opened. An address with
+    /// <c>#…</c> (<c>#open=…</c>) goes to the shell but not to the app: its shortcut does not pass the address.
+    /// <paramref name="installedApp"/> gives the shortcut, <paramref name="shellOpen"/> opens a file or an address,
+    /// <paramref name="browser"/> finds the browser of the app window (<see cref="Browser"/> by default),
+    /// <paramref name="desktop"/> finds the shell (none by default), <paramref name="aiflowExe"/> is the executable the
+    /// shell runs again when it is started without an address, <paramref name="start"/> starts a command line (a test
+    /// gives its own); a shell that does not start falls back to the rest without a word.
     /// </summary>
     public static string OpenWindow(string url, Func<string?> installedApp, Func<string, bool> shellOpen,
-        Func<List<string>?>? browser = null)
+        Func<List<string>?>? browser = null, Func<string?>? desktop = null, string? aiflowExe = null,
+        Func<List<string>, bool>? start = null)
     {
+        start ??= StartCommand;
+        if (desktop?.Invoke() is { } shell)
+        {
+            List<string> command = [shell, $"--url={url}"];
+            if (!string.IsNullOrEmpty(aiflowExe))
+            {
+                command.Add($"--aiflow-exe={aiflowExe}");
+            }
+
+            command.Add($"--home={Home}");
+            if (start(command))
+            {
+                return Lang.L("окно aiflow", "the aiflow window");
+            }
+        }
+
         if (!url.Contains('#', StringComparison.Ordinal) && installedApp() is { } app && shellOpen(app))
         {
             return Lang.L("приложение aiflow", "the aiflow app");
         }
 
-        if ((browser ?? Browser)() is { } command && StartBrowser(command, url))
+        if ((browser ?? Browser)() is { } browserCommand && start([.. browserCommand, $"--app={url}", "--window-size=1320,900"]))
         {
             return Lang.L("окно приложения", "an app window");
         }
@@ -317,12 +347,12 @@ public sealed class ServiceState(ServiceSeams? seams = null)
         return Lang.L("браузер", "the browser");
     }
 
-    private static bool StartBrowser(List<string> browser, string url)
+    private static bool StartCommand(List<string> command)
     {
         try
         {
-            var info = new ProcessStartInfo(browser[0]) { UseShellExecute = false };
-            foreach (var arg in browser.Skip(1).Concat([$"--app={url}", "--window-size=1320,900"]))
+            var info = new ProcessStartInfo(command[0]) { UseShellExecute = false };
+            foreach (var arg in command.Skip(1))
             {
                 info.ArgumentList.Add(arg);
             }
@@ -330,9 +360,9 @@ public sealed class ServiceState(ServiceSeams? seams = null)
             Process.Start(info)?.Dispose();
             return true;
         }
-        catch (Exception e) when (e is System.ComponentModel.Win32Exception or IOException)
+        catch (Exception e) when (e is System.ComponentModel.Win32Exception or IOException or InvalidOperationException)
         {
-            return false; // the browser did not start: the default one
+            return false; // the program did not start: the next way
         }
     }
 }

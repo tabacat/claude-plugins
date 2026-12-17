@@ -575,6 +575,102 @@ public sealed class DesktopTests : ServiceCase
         Assert.Equal(["aiflow.lnk", "http://x/"], opened);
     }
 
+    [Fact]
+    public void Open_window_starts_the_desktop_shell_first_also_for_an_address_with_a_fragment()
+    {
+        const string shell = @"C:\app\current\desktop\aiflow-desktop.exe";
+        const string exe = @"C:\app\current\aiflow.exe";
+        var started = new List<List<string>>();
+        var opened = new List<string>();
+        bool Start(List<string> command)
+        {
+            started.Add(command);
+            return true;
+        }
+
+        bool ShellOpen(string target)
+        {
+            opened.Add(target);
+            return true;
+        }
+
+        foreach (var url in new[] { "http://127.0.0.1:8765/", "http://127.0.0.1:8765/#open=p/t" })
+        {
+            Assert.Equal("окно aiflow", ServiceState.OpenWindow(url, () => "aiflow.lnk", ShellOpen, () => ["msedge.exe"],
+                desktop: () => shell, aiflowExe: exe, start: Start));
+        }
+
+        Assert.Equal(
+        [
+            [shell, "--url=http://127.0.0.1:8765/", $"--aiflow-exe={exe}", $"--home={Home}"],
+            [shell, "--url=http://127.0.0.1:8765/#open=p/t", $"--aiflow-exe={exe}", $"--home={Home}"],
+        ], started);
+        Assert.Empty(opened); // neither the installed app nor the browser
+    }
+
+    [Fact]
+    public void Open_window_without_the_desktop_shell_keeps_the_app_then_app_window_order()
+    {
+        var started = new List<List<string>>();
+        var opened = new List<string>();
+        bool Start(List<string> command)
+        {
+            started.Add(command);
+            return true;
+        }
+
+        bool ShellOpen(string target)
+        {
+            opened.Add(target);
+            return true;
+        }
+
+        Assert.Equal("приложение aiflow", ServiceState.OpenWindow("http://127.0.0.1:8765/", () => "aiflow.lnk", ShellOpen,
+            () => ["msedge.exe"], desktop: () => null, aiflowExe: "aiflow.exe", start: Start));
+        Assert.Equal("окно приложения", ServiceState.OpenWindow("http://127.0.0.1:8765/#open=a", () => "aiflow.lnk", ShellOpen,
+            () => ["msedge.exe"], desktop: () => null, aiflowExe: "aiflow.exe", start: Start));
+        Assert.Equal(["aiflow.lnk"], opened);
+        Assert.Equal([["msedge.exe", "--app=http://127.0.0.1:8765/#open=a", "--window-size=1320,900"]], started);
+    }
+
+    [Fact]
+    public void Open_window_falls_back_without_a_word_when_the_desktop_shell_does_not_start()
+    {
+        var started = new List<string>();
+        var opened = new List<string>();
+        bool Start(List<string> command)
+        {
+            started.Add(command[0]);
+            return command[0] != "aiflow-desktop.exe";
+        }
+
+        bool ShellOpen(string target)
+        {
+            opened.Add(target);
+            return true;
+        }
+
+        Assert.Equal("приложение aiflow", ServiceState.OpenWindow("http://x/", () => "aiflow.lnk", ShellOpen, () => null,
+            desktop: () => "aiflow-desktop.exe", start: Start));
+        Assert.Equal("окно приложения", ServiceState.OpenWindow("http://x/#open=a", () => "aiflow.lnk", ShellOpen,
+            () => ["chrome"], desktop: () => "aiflow-desktop.exe", start: Start));
+        Assert.Equal(["aiflow-desktop.exe", "aiflow-desktop.exe", "chrome"], started);
+        Assert.Equal(["aiflow.lnk"], opened);
+    }
+
+    [Fact]
+    public void Open_window_desktop_shell_is_found_next_to_the_executable()
+    {
+        var dir = Path.Combine(Project.Tmp, "current");
+        Assert.Null(ServiceState.DesktopShell(dir));
+
+        var shell = Path.Combine(dir, "desktop", "aiflow-desktop.exe");
+        Directory.CreateDirectory(Path.GetDirectoryName(shell)!);
+        File.WriteAllText(shell, string.Empty);
+
+        Assert.Equal(shell, ServiceState.DesktopShell(dir));
+    }
+
     private static string Dq(string s) => "\"" + s.Replace("\\", "\\\\", StringComparison.Ordinal) + "\"";
 
     public override void Dispose()

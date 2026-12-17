@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>aiflow</title>
+<style>
+  :root { color-scheme: light; --bg: #EEF0ED; --surface: #FFFFFF; --ink: #1C211D; --muted: #5B635D; --rule: #DDE1DD; }
+  @media (prefers-color-scheme: dark) {
+    :root { color-scheme: dark; --bg: #111613; --surface: #1A211C; --ink: #EEF2EF; --muted: #A9B3AC; --rule: #333D36; }
+  }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink);
+    font: 14px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif; }
+  /* the title bar: the window can be dragged by it, the window controls sit over its right edge */
+  header { height: 40px; background: var(--surface); border-bottom: 1px solid var(--rule); app-region: drag; -webkit-app-region: drag;
+    display: flex; align-items: center; padding: 0 16px; font-weight: 700; }
+  main { display: flex; flex-direction: column; align-items: center; justify-content: center; height: calc(100% - 41px); gap: 8px;
+    padding: 0 24px; text-align: center; }
+  h1 { font-size: 18px; margin: 0; }
+  p { margin: 0; color: var(--muted); }
+  .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--muted); animation: pulse 1.6s ease-in-out infinite; }
+  @keyframes pulse { 50% { opacity: .25; } }
+  @media (prefers-reduced-motion: reduce) { .dot { animation: none; } }
+</style>
+</head>
+<body>
+<header>aiflow</header>
+<main>
+  <div class="dot" aria-hidden="true"></div>
+  <h1 id="head">The aiflow service does not answer</h1>
+  <p id="text">The panel opens as soon as the service is back. To start it: aiflow up.</p>
+</main>
+<script>
+  if (new URLSearchParams(location.search).get("lang") === "ru") {
+    document.documentElement.lang = "ru";
+    document.getElementById("head").textContent = "Служба aiflow не отвечает";
+    document.getElementById("text").textContent = "Панель откроется, как только служба заработает. Запустить её: aiflow up.";
+  }
+</script>
+</body>
+</html>

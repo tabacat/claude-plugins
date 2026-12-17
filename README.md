@@ -112,9 +112,15 @@ aiflow doctor    # check the environment
 aiflow up        # start the service and the panel: http://127.0.0.1:8765/
 ```
 
-`aiflow app` turns on the service autostart and opens the panel. Its “Install app” button installs
-it as a separate app (PWA): its own window, an icon in the Start menu and on the taskbar, and a
-badge with the number of tasks waiting for you.
+On Windows the package carries the aiflow window (`desktop\aiflow-desktop.exe` next to
+`aiflow.exe`): the panel in its own frameless window, with the panel header as the title bar and
+Windows Snap Layouts on the maximize button. The tray, `aiflow app` and `aiflow up --open` open
+it; while the service is down it shows a waiting page and loads the panel as soon as the service
+answers. Links out of the panel open in the default browser.
+
+Without that window (Linux, a build from source), `aiflow app` turns on the service autostart and
+opens the panel. Its “Install app” button installs it as a separate app (PWA): its own window, an
+icon in the Start menu and on the taskbar, and a badge with the number of tasks waiting for you.
 
 The interface is in English or Russian: “Settings” at the bottom of the panel, or `"lang": "en"`
 in `~/.aiflow/config.json`.
