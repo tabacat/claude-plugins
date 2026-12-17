@@ -2635,9 +2635,10 @@ const ssAttrs = (p, t, key) => `data-sstep="${esc(key)}" data-project="${esc(p.k
 const SS_MARK = { done: " ✓", run: " ●", wait: " !", fail: " ✗", next: "", ok: " ✓" };
 const ssWord = (s) => ({ done: T("пройдено", "passed"), run: T("идёт", "running"), wait: T("ждёт вас", "waits for you"), fail: T("упало", "failed"),
   next: T("впереди", "ahead"), ok: T("одобрено", "approved") })[s];
-// Значок консоли шага: открывает последнюю сессию шага, при двух и больше — со счётчиком
+// Значок консоли шага: открывает последнюю сессию шага, при двух и больше — со счётчиком. Половинки раундов на нём не
+// считаются: «Ревью» показывает их сам (значок там — только у сессий вне раундов, например починки CI)
 function ssIcon(p, t, i) {
-  const list = ssItems(t).filter(s => s.step === i);
+  const list = ssItems(t).filter(s => s.step === i && !s.half);
   if (!list.length) return "";
   const s = list[list.length - 1], n = list.length;
   const tip = n > 1 ? T(`Сессий: ${n}. Открыть последнюю — ${ssRole(s)} · ${time(s.started_at)}`, `Sessions: ${n}. Open the latest — ${ssRole(s)} · ${time(s.started_at)}`)
