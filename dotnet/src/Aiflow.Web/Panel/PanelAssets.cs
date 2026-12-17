@@ -17,7 +17,10 @@ public sealed class PanelAssets
 
     public const string Nonce = "__AIFLOW_NONCE__";
 
-    private static readonly string[] Placeholders = [Mode, Token, Lang, Nonce];
+    /// <summary>The terminal id of a torn-off console window (<c>/terminal/{id}</c>); empty on every other page.</summary>
+    public const string Terminal = "__AIFLOW_TERMINAL__";
+
+    private static readonly string[] Placeholders = [Mode, Token, Lang, Nonce, Terminal];
 
     private const string FontsPrefix = "panel/web/fonts/";
 

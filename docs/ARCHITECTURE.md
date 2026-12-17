@@ -14,9 +14,13 @@
   `vendor/` (xterm.js и addon-fit с лицензиями для консоли панели: PTY в службе, `Aiflow.Service/Terminal/`).
   `AppFiles/home/aiflow-home.md` — скилл координатора aiflow (`Aiflow.Queue/HomeCoordinator`: чат Claude в домашней
   папке aiflow, кнопка «Координатор» панели); пишется в `<home>/.claude/skills/aiflow-home/SKILL.md`.
+  Вкладку консоли можно вынести в окно: `/terminal/<id>` (только локальная панель) — та же `ui.html` в режиме одной
+  консоли; окно и панель договариваются через `BroadcastChannel("aiflow-terminal")`, вынесенные id — в
+  `localStorage["aiflow.consoles.out"]`; закрытие окна закрывает консоль (`DELETE /api/terminal/{id}`).
 - `desktop/` — окно aiflow для Windows: оболочка Electron над локальной панелью (TypeScript, `npm test`,
   `npm run package`). Окно без рамки, заголовок — шапка панели (`titleBarOverlay`), один экземпляр, страница
-  ожидания, пока служба не отвечает, внешние ссылки — в браузер. CI кладёт её в пакет Velopack как
+  ожидания, пока служба не отвечает, внешние ссылки — в браузер; новое окно открывает только вынесенная консоль
+  (`/terminal/<id>`, `isTerminalWindow`), оно переживает главное. CI кладёт её в пакет Velopack как
   `current\desktop\aiflow-desktop.exe`; `ServiceState.OpenWindow` открывает её первой.
   Одна служба на домашнюю папку: мьютекс `Global\aiflow-service-<ключ>` и канал `aiflow-<ключ>` (ключ — начало
   SHA-256 пути домашней папки); клиенты и оболочка не открывают окно сами, а шлют службе `show` (`ping`, `stop`).

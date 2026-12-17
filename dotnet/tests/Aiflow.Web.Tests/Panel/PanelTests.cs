@@ -299,6 +299,9 @@ public sealed partial class PanelTests : IDisposable
 
         Assert.Equal(HttpStatusCode.NotFound, (await user.GetAsync("/api/terminals")).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await user.GetAsync("/api/terminal/abc/ws")).StatusCode);
+        // the torn-off console window is a page of the local panel only
+        Assert.Equal(HttpStatusCode.NotFound, (await user.GetAsync("/terminal/abc")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await user.GetAsync("/terminal/vendor/xterm.js")).StatusCode);
     }
 
     [Fact]
@@ -344,6 +347,7 @@ public sealed partial class PanelTests : IDisposable
     [InlineData("__AIFLOW_TOKEN__")]
     [InlineData("__AIFLOW_LANG__")]
     [InlineData("__AIFLOW_NONCE__")]
+    [InlineData("__AIFLOW_TERMINAL__")]
     public void Assets_reject_a_template_without_a_placeholder(string missing)
     {
         var template = File.ReadAllText(PluginFile("ui.html")).Replace(missing, "x", StringComparison.Ordinal);

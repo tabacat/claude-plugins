@@ -2,7 +2,8 @@
 // it (ServiceState.OpenWindow) with --url, --aiflow-exe and --home; a second start passes its address to the running
 // window and quits. Started without an address (the Start menu, a pin of the taskbar), the shell asks the service of
 // its home for the panel over its pipe (./channel) and starts `aiflow up` when nothing answers. The panel header is
-// the title bar: the native window controls sit over its right edge.
+// the title bar: the native window controls sit over its right edge. A console tab torn off the panel opens in a
+// window of its own (/terminal/<id>), frameless as well, which outlives the main window.
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
@@ -11,7 +12,7 @@ import { app, BrowserWindow, ipcMain, Menu, nativeTheme, screen, session, shell 
 import { parseArgs } from "./args";
 import { placement } from "./bounds";
 import { nextStep, ping } from "./channel";
-import { isHexColor, isPanel, outside } from "./nav";
+import { isHexColor, isPanel, isTerminalWindow, outside } from "./nav";
 
 const OVERLAY_HEIGHT = 40;
 const RETRY_MS = 3000;
@@ -157,15 +158,12 @@ function userStart(): void {
   void check();
 }
 
-function createWindow(url: string | undefined): BrowserWindow {
-  const areas = [screen.getPrimaryDisplay(), ...screen.getAllDisplays()].map((d) => d.workArea);
-  const place = placement(readBounds(), areas);
+/** What every window of the panel shares: frameless, the title-bar overlay of the theme, the sandboxed preload. */
+function panelWindowOptions(): Electron.BrowserWindowConstructorOptions {
   const t = theme();
-  const w = new BrowserWindow({
-    ...place.bounds,
+  return {
     minWidth: 480,
     minHeight: 360,
-    show: false,
     title: "aiflow",
     backgroundColor: t.bg,
     icon: join(__dirname, "..", "assets", "icon.ico"),
@@ -179,7 +177,56 @@ function createWindow(url: string | undefined): BrowserWindow {
       spellcheck: false,
       additionalArguments: [`--aiflow-desktop-version=${app.getVersion()}`],
     },
+  };
+}
+
+/**
+ * The rules of every panel window: it shows only the panel origin, an address outside goes to the default browser,
+ * and only a console torn off the panel (`/terminal/<id>`) opens a new window. That window outlives the one that
+ * opened it and gets the same rules.
+ */
+function guardContents(contents: Electron.WebContents): void {
+  contents.setWindowOpenHandler(({ url: next }) => {
+    if (isTerminalWindow(next, origin())) {
+      return {
+        action: "allow",
+        outlivesOpener: true,
+        overrideBrowserWindowOptions: { ...panelWindowOptions(), width: 760, height: 640 },
+      };
+    }
+    openExternal(next);
+    return { action: "deny" };
   });
+  const guard = (event: Electron.Event, next: string) => {
+    if (isPanel(next, origin())) return;
+    event.preventDefault();
+    openExternal(next);
+  };
+  contents.on("will-navigate", (event, next) => guard(event, next));
+  contents.on("will-redirect", (event, next) => guard(event, next));
+  contents.on("did-create-window", (child) => guardTerminalWindow(child));
+}
+
+/** A torn-off console window: the panel rules, DevTools, and no reload (the page closes its console when it unloads). */
+function guardTerminalWindow(w: BrowserWindow): void {
+  const contents = w.webContents;
+  guardContents(contents);
+  contents.on("before-input-event", (event, input) => {
+    if (input.type !== "keyDown") return;
+    const key = input.key.toLowerCase();
+    if (key === "f5" || (input.control && key === "r")) {
+      event.preventDefault();
+    } else if (input.control && input.shift && key === "i") {
+      event.preventDefault();
+      contents.toggleDevTools();
+    }
+  });
+}
+
+function createWindow(url: string | undefined): BrowserWindow {
+  const areas = [screen.getPrimaryDisplay(), ...screen.getAllDisplays()].map((d) => d.workArea);
+  const place = placement(readBounds(), areas);
+  const w = new BrowserWindow({ ...panelWindowOptions(), ...place.bounds, show: false });
   if (process.platform === "win32") {
     // a window pinned to the taskbar starts the shell itself: it finds the service or starts it
     w.setAppDetails({
@@ -215,18 +262,7 @@ function createWindow(url: string | undefined): BrowserWindow {
   });
 
   const contents = w.webContents;
-  // no new windows: an address outside goes to the default browser
-  contents.setWindowOpenHandler(({ url: next }) => {
-    openExternal(next);
-    return { action: "deny" };
-  });
-  const guard = (event: Electron.Event, next: string) => {
-    if (isPanel(next, origin())) return;
-    event.preventDefault();
-    openExternal(next);
-  };
-  contents.on("will-navigate", (event, next) => guard(event, next));
-  contents.on("will-redirect", (event, next) => guard(event, next));
+  guardContents(contents);
   contents.on("did-fail-load", (_event, code, _description, failed, isMainFrame) => {
     // -3: aborted (a new navigation replaced this one)
     if (isMainFrame && code !== -3 && isPanel(failed, origin())) showWaiting();
@@ -291,13 +327,16 @@ if (!app.requestSingleInstanceLock()) {
     reopen(next.url);
   });
 
+  // the colours of the title bar from any panel window (the main one, a torn-off console): its own overlay
   ipcMain.on("aiflow:title-bar", (event, value: unknown) => {
-    if (!win || event.sender !== win.webContents || !isPanel(event.senderFrame?.url ?? "", origin())) return;
+    const sender = BrowserWindow.fromWebContents(event.sender);
+    if (!sender || sender.isDestroyed() || !isPanel(event.senderFrame?.url ?? "", origin())) return;
     const v = value as { color?: unknown; symbolColor?: unknown } | null;
     if (!v || !isHexColor(v.color) || !isHexColor(v.symbolColor)) return;
-    win.setTitleBarOverlay({ color: v.color, symbolColor: v.symbolColor, height: OVERLAY_HEIGHT });
+    sender.setTitleBarOverlay({ color: v.color, symbolColor: v.symbolColor, height: OVERLAY_HEIGHT });
   });
 
+  // torn-off console windows outlive the main window: the app quits when the last window closes
   app.on("window-all-closed", () => app.quit());
 
   void app.whenReady().then(() => {

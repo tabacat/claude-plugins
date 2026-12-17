@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { isHexColor, isPanel, outside } from "./nav";
+import { isHexColor, isPanel, isTerminalWindow, outside } from "./nav";
 
 const ORIGIN = "http://127.0.0.1:8765";
 
@@ -16,6 +16,21 @@ test("another port, another host and file: are not the panel", () => {
   assert.equal(isPanel("file:///C:/Windows/win.ini", ORIGIN), false);
   assert.equal(isPanel("javascript:alert(1)", ORIGIN), false);
   assert.equal(isPanel("garbage", ORIGIN), false);
+});
+
+test("only /terminal/<id> of the panel opens a console window", () => {
+  assert.equal(isTerminalWindow("http://127.0.0.1:8765/terminal/x", ORIGIN), true);
+  assert.equal(isTerminalWindow("http://127.0.0.1:8765/terminal/a1b2-c3?x=1#y", ORIGIN), true);
+  assert.equal(isTerminalWindow("http://127.0.0.1:8766/terminal/x", ORIGIN), false);
+  assert.equal(isTerminalWindow("http://localhost:8765/terminal/x", ORIGIN), false);
+  assert.equal(isTerminalWindow("https://github.com/terminal/x", ORIGIN), false);
+  assert.equal(isTerminalWindow("http://127.0.0.1:8765/terminal", ORIGIN), false);
+  assert.equal(isTerminalWindow("http://127.0.0.1:8765/terminal/", ORIGIN), false);
+  assert.equal(isTerminalWindow("http://127.0.0.1:8765/terminal/x/y", ORIGIN), false);
+  assert.equal(isTerminalWindow("http://127.0.0.1:8765/api/terminal/x/ws", ORIGIN), false);
+  assert.equal(isTerminalWindow("http://127.0.0.1:8765/", ORIGIN), false);
+  assert.equal(isTerminalWindow("file:///terminal/x", ORIGIN), false);
+  assert.equal(isTerminalWindow("javascript:alert(1)", ORIGIN), false);
 });
 
 test("http and https go to the browser, the rest is dropped", () => {
