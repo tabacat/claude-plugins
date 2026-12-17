@@ -315,6 +315,11 @@ public sealed partial class PanelTests : IDisposable
         // the tab of the coordinator asks for the chat of the home folder, with no project
         Assert.Contains("postAction({ action: \"open_orchestrator\", home: true, target: \"panel\" })", page, StringComparison.Ordinal);
         Assert.Contains("project === CON_HOME ? \"h\"", page, StringComparison.Ordinal);
+        // untrusted home: the trust step with its hint, polling of home_trusted and one automatic retry
+        Assert.Contains("action: \"home_trusted\"", page, StringComparison.Ordinal);
+        Assert.Contains("Claude Code ещё не доверяет папке aiflow", page, StringComparison.Ordinal);
+        Assert.Contains("Claude Code does not trust the aiflow folder yet", page, StringComparison.Ordinal);
+        Assert.Contains("if (d.trust)", page, StringComparison.Ordinal);
     }
 
     [Fact]

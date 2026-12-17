@@ -204,6 +204,9 @@ public sealed partial class SessionTabs(ServiceSeams seams)
         return resume ? [claude, "--resume", sid] : [claude, "attach", sid];
     }
 
+    /// <summary>The command of an interactive <c>claude</c> in a terminal of the panel (it asks to trust the folder).</summary>
+    public IReadOnlyList<string> InteractiveCommand() => [seams.Which("claude") ?? "claude"];
+
     /// <summary>
     /// The environment of a session in a terminal of the panel: the one of a terminal tab; Claude Code does not set
     /// the title (the tab of the panel has its own).

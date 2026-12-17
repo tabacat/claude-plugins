@@ -16,6 +16,12 @@ public static class HomeCoordinator
     /// <summary>The name of the chat in <c>claude agents</c>.</summary>
     public const string Name = "aiflow-home";
 
+    /// <summary>
+    /// The launch was refused because Claude Code does not trust the home folder: a background session cannot ask, the
+    /// user answers the trust prompt in an interactive <c>claude</c>.
+    /// </summary>
+    public sealed class NotTrustedError(string message) : AiflowError(message);
+
     /// <summary>The mark file of the chat in the home folder.</summary>
     public const string MarkFile = "coordinator_chat.json";
 
@@ -82,6 +88,12 @@ public static class HomeCoordinator
         var (sid, output) = claude.Launch(null, Name, null, system: Prompt(skill));
         if (string.IsNullOrEmpty(sid))
         {
+            if (ClaudeTrust.NotTrusted(output))
+            {
+                throw new NotTrustedError(Lang.L("Claude Code не доверяет папке aiflow: ", "Claude Code does not trust the aiflow folder: ")
+                    + Dispatcher.Tail(output, 200));
+            }
+
             throw new AiflowError(Lang.L("не удалось запустить сессию координатора aiflow: ",
                 "could not start the aiflow coordinator session: ") + Dispatcher.Tail(output, 200));
         }

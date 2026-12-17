@@ -24,6 +24,12 @@ public sealed class FakeClaude(TimeProvider? clock = null) : IClaude
 
     public bool FailLaunch { get; set; }
 
+    /// <summary>How many times a launch was tried, failed ones too.</summary>
+    public int LaunchCalls { get; private set; }
+
+    /// <summary>What a failed launch prints.</summary>
+    public string LaunchOutput { get; set; } = "launch failed";
+
     public bool FailResume { get; set; }
 
     /// <summary><c>fork_on_resume</c>: claude --resume --bg copies a live session instead of continuing it.</summary>
@@ -38,9 +44,10 @@ public sealed class FakeClaude(TimeProvider? clock = null) : IClaude
     public (string? Sid, string Output) Launch(string? agent, string name, string? prompt, string? model = null,
         string? effort = null, string? mode = null, string? worktree = null, long window = 0, string? system = null)
     {
+        LaunchCalls++;
         if (FailLaunch)
         {
-            return (null, "launch failed");
+            return (null, LaunchOutput);
         }
 
         var sid = $"s{Sessions.Count + 1}";

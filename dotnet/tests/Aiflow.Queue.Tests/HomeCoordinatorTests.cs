@@ -79,6 +79,26 @@ public sealed class HomeCoordinatorTests : IDisposable
     }
 
     [Fact]
+    public void Launch_refused_for_trust_is_a_not_trusted_error()
+    {
+        _claude.FailLaunch = true;
+        _claude.LaunchOutput = "Workspace not trusted. Run `claude` in the folder once and accept the trust prompt, then retry.";
+
+        Assert.Throws<HomeCoordinator.NotTrustedError>(() => HomeCoordinator.Open(_home, _claude));
+        Assert.False(File.Exists(Path.Combine(_home, HomeCoordinator.MarkFile)));
+    }
+
+    [Fact]
+    public void Other_launch_failure_is_not_a_trust_error()
+    {
+        _claude.FailLaunch = true;
+
+        var e = Assert.ThrowsAny<AiflowError>(() => HomeCoordinator.Open(_home, _claude));
+
+        Assert.IsNotType<HomeCoordinator.NotTrustedError>(e);
+    }
+
+    [Fact]
     public void Open_writes_the_skill_into_the_home_folder()
     {
         HomeCoordinator.Open(_home, _claude);

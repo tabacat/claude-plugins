@@ -58,6 +58,7 @@ public static class ActionRegistry
         new("forget", false, ActionNeed.Store),
         new("open_session", false, ActionNeed.Init),
         new("open_orchestrator", false, ActionNeed.Init),
+        new("home_trusted", false, ActionNeed.None),
         new("open_reviewer", false, ActionNeed.Init),
         new("allow_paths", false, ActionNeed.Init),
         new("add_files", false, ActionNeed.Init),

@@ -60,6 +60,7 @@ public sealed partial class PanelActions
             ["forget"] = (s, _, _) => a.Forget(s!),
             ["open_session"] = (s, b, _) => a.OpenSession(s!, b),
             ["open_orchestrator"] = (s, b, _) => Py.Truthy(b["home"]) ? a.OpenHomeCoordinator(b) : a.OpenOrchestrator(s!, b),
+            ["home_trusted"] = (_, _, _) => (200, new JsonObject { ["trusted"] = ClaudeTrust.Accepted(AiflowPaths.Home()) }),
             ["open_reviewer"] = (s, b, _) => a.OpenReviewer(s!, b),
             ["allow_paths"] = (s, b, _) => a.AllowPaths(s!, b),
             ["add_files"] = (s, b, _) => a.AddFiles(s!, b),
@@ -373,15 +374,51 @@ public sealed partial class PanelActions
 
         var terminals = Terminals();
         var home = AiflowPaths.Home();
-        var (sid, started) = HomeCoordinator.Open(home, _c.Seams.Claude(home));
+
+        // the user is still answering the trust prompt: no `claude --bg` spawn until the folder is trusted
+        var waiting = TrustTerminals(terminals).FirstOrDefault(t => t.State == TerminalInfo.Running);
+        if (waiting is not null && !ClaudeTrust.Accepted(home))
+        {
+            return TrustStep(waiting, home);
+        }
+
+        string sid;
+        bool started;
+        try
+        {
+            (sid, started) = HomeCoordinator.Open(home, _c.Seams.Claude(home));
+        }
+        catch (HomeCoordinator.NotTrustedError)
+        {
+            // a background session cannot ask: an interactive claude shows the trust prompt in the tab
+            return TrustStep(terminals.Open(new TerminalRequest("trust", HomeProject, null, TrustSid, home, _c.Tabs.InteractiveCommand())
+            {
+                Environment = SessionTabs.PanelEnv(),
+            }), home);
+        }
+
         var info = terminals.Open(new TerminalRequest("coordinator", HomeProject, null, sid, home,
             _c.Tabs.PanelCommand(sid, resume: false))
         {
             Environment = SessionTabs.PanelEnv(),
             StillAlive = StillAlive(home, sid),
         });
+        foreach (var trust in TrustTerminals(terminals))
+        {
+            terminals.Kill(trust.Id);
+        }
+
         return Ok(new JsonObject { ["terminal"] = info.Id, ["kind"] = "coordinator", ["sid"] = sid, ["started"] = started });
     }
+
+    private const string TrustSid = "trust";
+
+    private static List<TerminalInfo> TrustTerminals(ITerminalHost terminals) =>
+        terminals.List().Where(t => t.Kind == "trust" && t.Project == HomeProject).ToList();
+
+    // the answer that makes the panel show the trust prompt of Claude Code in the tab of the coordinator
+    private static (int, JsonObject) TrustStep(TerminalInfo terminal, string home) =>
+        Ok(new JsonObject { ["trust"] = true, ["terminal"] = terminal.Id, ["kind"] = "trust", ["home"] = home });
 
     /// <summary>The project key of the terminal of the aiflow coordinator: it belongs to no project.</summary>
     public const string HomeProject = "~home";
