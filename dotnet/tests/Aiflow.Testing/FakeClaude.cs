@@ -35,7 +35,7 @@ public sealed class FakeClaude(TimeProvider? clock = null) : IClaude
     public IReadOnlyDictionary<string, JsonObject> Agents() =>
         Sessions.ToDictionary(x => x.Key, x => (JsonObject)x.Value.DeepClone());
 
-    public (string? Sid, string Output) Launch(string agent, string name, string? prompt, string? model = null,
+    public (string? Sid, string Output) Launch(string? agent, string name, string? prompt, string? model = null,
         string? effort = null, string? mode = null, string? worktree = null, long window = 0, string? system = null)
     {
         if (FailLaunch)
@@ -68,7 +68,7 @@ public sealed class FakeClaude(TimeProvider? clock = null) : IClaude
         return (sid, string.Empty);
     }
 
-    public (string? Sid, string Output) Resume(string sessionId, string prompt, string? mode = null, string? cwd = null,
+    public (string? Sid, string Output) Resume(string sessionId, string? prompt, string? mode = null, string? cwd = null,
         string? model = null, string? effort = null, long window = 0, string? name = null)
     {
         if (FailResume)

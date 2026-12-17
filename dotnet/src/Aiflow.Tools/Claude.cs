@@ -14,16 +14,18 @@ public interface IClaude
     /// <summary>
     /// <c>launch</c>: starts a background session; returns its short id (null on failure) and the output of claude.
     /// <paramref name="window"/> is the context window in tokens (0: the default); a null <paramref name="prompt"/>
-    /// starts the session without a model turn; <paramref name="system"/> is added to the system prompt.
+    /// starts the session without a model turn; <paramref name="system"/> is added to the system prompt. A null
+    /// <paramref name="agent"/> starts the plain Claude Code session (no <c>--agent</c>).
     /// </summary>
-    (string? Sid, string Output) Launch(string agent, string name, string? prompt, string? model = null, string? effort = null,
+    (string? Sid, string Output) Launch(string? agent, string name, string? prompt, string? model = null, string? effort = null,
         string? mode = null, string? worktree = null, long window = 0, string? system = null);
 
     /// <summary>
     /// <c>resume</c>: wakes the session <paramref name="sessionId"/> with <paramref name="prompt"/> in the folder
-    /// <paramref name="cwd"/> (the project root when it does not exist), with the model and effort it had.
+    /// <paramref name="cwd"/> (the project root when it does not exist), with the model and effort it had. A null
+    /// <paramref name="prompt"/> brings the conversation back without a model turn.
     /// </summary>
-    (string? Sid, string Output) Resume(string sessionId, string prompt, string? mode = null, string? cwd = null,
+    (string? Sid, string Output) Resume(string sessionId, string? prompt, string? mode = null, string? cwd = null,
         string? model = null, string? effort = null, long window = 0, string? name = null);
 
     /// <summary><c>logs</c>: the end of the session's log (6000 characters).</summary>
@@ -122,10 +124,16 @@ public sealed partial class Claude : IClaude
         return output;
     }
 
-    public (string? Sid, string Output) Launch(string agent, string name, string? prompt, string? model = null,
+    public (string? Sid, string Output) Launch(string? agent, string name, string? prompt, string? model = null,
         string? effort = null, string? mode = null, string? worktree = null, long window = 0, string? system = null)
     {
-        var cmd = new List<string> { Bin, "--bg", "--agent", agent, "--name", name, "--settings", ClaudeEnv.SessionSettings };
+        var cmd = new List<string> { Bin, "--bg" };
+        if (agent is not null)
+        {
+            cmd.AddRange(["--agent", agent]);
+        }
+
+        cmd.AddRange(["--name", name, "--settings", ClaudeEnv.SessionSettings]);
         if (window != 0)
         {
             cmd.AddRange(["--autocompact", window.ToString(System.Globalization.CultureInfo.InvariantCulture)]);
@@ -153,7 +161,7 @@ public sealed partial class Claude : IClaude
         return (p.ExitCode == 0 ? ShortId(output) : null, output.Trim());
     }
 
-    public (string? Sid, string Output) Resume(string sessionId, string prompt, string? mode = null, string? cwd = null,
+    public (string? Sid, string Output) Resume(string sessionId, string? prompt, string? mode = null, string? cwd = null,
         string? model = null, string? effort = null, long window = 0, string? name = null)
     {
         var cmd = new List<string> { Bin, "--resume", sessionId, "--bg", "--settings", ClaudeEnv.SessionSettings };
@@ -170,7 +178,11 @@ public sealed partial class Claude : IClaude
 
         AddOptions(cmd, mode, model, effort);
         var where = !string.IsNullOrEmpty(cwd) && Directory.Exists(cwd) ? cwd : Root;
-        cmd.Add(prompt);
+        if (prompt is not null)
+        {
+            cmd.Add(prompt);
+        }
+
         var p = _run(cmd, where, 180, Env);
         var output = p.Stdout + p.Stderr;
         return (p.ExitCode == 0 ? ShortId(output) : null, output.Trim());

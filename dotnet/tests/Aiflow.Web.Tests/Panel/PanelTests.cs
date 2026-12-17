@@ -302,6 +302,19 @@ public sealed partial class PanelTests : IDisposable
     }
 
     [Fact]
+    public void Coordinator_button_opens_the_home_chat_and_is_hidden_in_the_hub()
+    {
+        var page = File.ReadAllText(PluginFile("ui.html"));
+
+        Assert.Contains("id=\"coordbtn\"", page, StringComparison.Ordinal);
+        Assert.Contains("$(\"coordbtn\"), document.querySelector('.tabs [data-tab=\"stats\"]')]) el.hidden = true;", page,
+            StringComparison.Ordinal);
+        // the tab of the coordinator asks for the chat of the home folder, with no project
+        Assert.Contains("postAction({ action: \"open_orchestrator\", home: true, target: \"panel\" })", page, StringComparison.Ordinal);
+        Assert.Contains("project === CON_HOME ? \"h\"", page, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Plugin_page_loads_fonts_from_the_served_folder()
     {
         Assert.Contains("fonts/", File.ReadAllText(PluginFile("ui.html")), StringComparison.Ordinal);

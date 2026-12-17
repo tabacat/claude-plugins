@@ -12,6 +12,8 @@
 - `dotnet/src/Aiflow.Core/AppFiles/` — встроенные тексты: `prompts/` (промпты планировщика), `templates/` (файлы
   `aiflow init` и промпты ревьюера); `dotnet/src/Aiflow.Web/Panel/web/` — значки, шрифты, манифесты PWA панели,
   `vendor/` (xterm.js и addon-fit с лицензиями для консоли панели: PTY в службе, `Aiflow.Service/Terminal/`).
+  `AppFiles/home/aiflow-home.md` — скилл координатора aiflow (`Aiflow.Queue/HomeCoordinator`: чат Claude в домашней
+  папке aiflow, кнопка «Координатор» панели); пишется в `<home>/.claude/skills/aiflow-home/SKILL.md`.
 - `desktop/` — окно aiflow для Windows: оболочка Electron над локальной панелью (TypeScript, `npm test`,
   `npm run package`). Окно без рамки, заголовок — шапка панели (`titleBarOverlay`), один экземпляр, страница
   ожидания, пока служба не отвечает, внешние ссылки — в браузер. CI кладёт её в пакет Velopack как

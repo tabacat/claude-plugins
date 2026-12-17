@@ -39,6 +39,28 @@ public sealed class AppFilesTests : IDisposable
     }
 
     [Fact]
+    public void Home_skill_is_written_where_claude_finds_project_skills()
+    {
+        var path = AppFiles.HomeSkillPath(_home);
+
+        Assert.Equal(Path.Combine(_home, ".claude", "skills", "aiflow-home", "SKILL.md"), path);
+        var text = File.ReadAllText(path);
+        Assert.Equal(AppFiles.Text(AppFiles.HomeSkill), text);
+        Assert.StartsWith("---\nname: aiflow-home\n", text.ReplaceLineEndings("\n"), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Changed_home_skill_is_written_again()
+    {
+        var path = AppFiles.HomeSkillPath(_home);
+        File.WriteAllText(path, "old text");
+
+        AppFiles.HomeSkillPath(_home);
+
+        Assert.Equal(AppFiles.Text(AppFiles.HomeSkill), File.ReadAllText(path));
+    }
+
+    [Fact]
     public void Unknown_text_is_an_error()
     {
         Assert.Throws<AiflowError>(() => AppFiles.Text("prompts/none.md"));
