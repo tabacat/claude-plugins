@@ -325,6 +325,19 @@ button.ppick:hover { background: transparent; }
 .clog { position: relative; flex: 1; min-height: 0; background: #181C19; color: #E3E7E3; }
 .cterm { position: absolute; inset: 0; padding: 12px 14px 8px; }
 .cnote { position: absolute; inset: 0; padding: 12px 14px; font: 12.5px/1.55 "JetBrains Mono", var(--mono); color: #AEB6AF; white-space: pre-line; }
+/* лента сессий задачи по шагам (дизайн v2.1.0): щелчок переключает вкладку на эту сессию */
+.cstrip { display: flex; align-items: center; gap: 4px; padding: 6px 12px; border-bottom: 1px solid var(--line); background: var(--surface-2); overflow-x: auto; }
+.cstrip .csep { color: var(--faint); font-size: 12px; flex: none; }
+.cstrip .cchip { flex: none; display: inline-flex; align-items: center; gap: 6px; min-height: 0; height: 26px; padding: 0 9px; border-radius: 13px; font-size: 12px; font-weight: 500;
+  background: var(--surface); color: var(--ink); border: 1px solid var(--line-strong); }
+.cstrip .cchip.on { background: var(--ink); color: var(--surface); border-color: var(--ink); font-weight: 600; }
+.cstrip .cchip .cdot { width: 7px; height: 7px; }
+.cstrip .cchip .cdot.run { box-shadow: 0 0 0 3px color-mix(in srgb, var(--run) 18%, transparent); }
+/* текст сессии без терминала: ревью opencode и завершённая сессия Claude */
+.ctext { position: absolute; inset: 0; overflow-y: auto; overscroll-behavior: contain; padding: 12px 14px 20px; display: flex; flex-direction: column; gap: 10px;
+  background: var(--bg); color: var(--ink); }
+.ctext .sub-btn, .ctext .sub { display: none; }
+.ctext .empty { color: var(--muted); font-size: 13px; }
 @media (max-width: 1439px) {
   .split.con, .split.con.wide { grid-template-columns: 248px minmax(0, 1fr); }
   .split.con.wide .board { display: block; }
@@ -527,6 +540,30 @@ button.bh.go:hover .bn { text-decoration: underline; text-underline-offset: 3px;
 .brick.merged { background: var(--merged-fill); color: #fff; }
 .brick.ok { background: var(--ok-fill); color: var(--ok-text); }
 .brick.cancelled { background: var(--surface); color: var(--fail-text); box-shadow: inset 0 0 0 1px var(--fail-line); }
+/* сессии шага (дизайн v2.1.0): значок консоли со счётчиком, половинки раундов ревью на текущем бруске, точки на пройденном */
+.brick .bcon { margin-left: auto; align-self: center; flex: none; height: 22px; min-height: 0; min-width: 24px; padding: 0 5px; gap: 3px; border: 0; border-radius: 5px;
+  background: color-mix(in srgb, var(--ink) 7%, transparent); color: inherit; font-size: 11px; font-weight: 600; }
+.brick .bcon:hover { background: color-mix(in srgb, var(--ink) 14%, transparent); }
+.brick.run .bcon, .brick.merged .bcon { background: color-mix(in srgb, var(--on-run) 16%, transparent); color: var(--on-run); }
+.brick.run .bcon:hover, .brick.merged .bcon:hover { background: color-mix(in srgb, var(--on-run) 26%, transparent); }
+.brick .rnds { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 3px; }
+.brick .rnd { display: inline-flex; align-items: stretch; border-radius: 6px; overflow: hidden; box-shadow: inset 0 0 0 1px var(--track); }
+.brick .rnd .rn { display: inline-flex; align-items: center; padding: 0 6px; font-size: 11px; font-weight: 600; opacity: .85; }
+.brick .rh { display: inline-flex; align-items: center; min-height: 0; padding: 3px 7px; border: 0; border-radius: 0; font-size: 11.5px; font-weight: 500; line-height: 1.3; }
+.brick .rh.run { font-weight: 650; }
+.brick .rh.done { background: var(--stack-2); color: var(--ink-2); } .brick .rh.run { background: var(--run); color: var(--on-run); }
+.brick .rh.wait { background: var(--wait-fill); color: var(--wait-text); } .brick .rh.fail { background: var(--fail-fill); color: var(--fail-text); }
+.brick .rh.next { background: transparent; color: var(--faint); box-shadow: inset 0 0 0 1px var(--track); } .brick .rh.ok { background: var(--ok-fill); color: var(--ok-text); }
+.brick button.rh:hover { filter: brightness(.94); }
+.brick.run .rnd { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--on-run) 30%, transparent); }
+.brick.run .rh.done { background: color-mix(in srgb, var(--on-run) 20%, transparent); color: var(--on-run); } .brick.run .rh.run { background: var(--on-run); color: var(--run); }
+.brick.run .rh.next { color: color-mix(in srgb, var(--on-run) 72%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--on-run) 38%, transparent); }
+.brick .rdots { display: flex; gap: 6px; margin-top: 2px; }
+.brick .rdot { display: inline-flex; gap: 2px; }
+.brick .rdot > * { width: 9px; height: 9px; min-height: 0; padding: 0; border: 0; border-radius: 50%; background: var(--faint); }
+.brick .rdot .run { background: var(--run); } .brick .rdot .wait { background: var(--wait-ring); } .brick .rdot .fail { background: var(--fail-ring); } .brick .rdot .ok { background: var(--hook-ok); }
+.brick .rdot .next { background: transparent; box-shadow: inset 0 0 0 1.5px var(--track); }
+.tnow { font-size: 12px; color: var(--muted); white-space: nowrap; }
 .brick .note { font-size: 12.5px; line-height: 1.4; white-space: pre-line; overflow-wrap: anywhere; overflow: hidden;
   display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; line-clamp: 4; }
 .brick .bchips { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; margin-top: 2px; }
@@ -653,12 +690,12 @@ html:has(#viewer:not([hidden])) { overflow: hidden; scrollbar-gutter: stable; }
 #viewer .vhead .ttl { font-size: 17px; font-weight: 700; margin: 0 auto 0 0; }
 #viewer select { font-size: 13px; padding: 6px 8px; max-width: 420px; }
 #viewer .msgs { overflow-y: auto; overscroll-behavior: contain; padding: 14px 20px 24px; display: flex; flex-direction: column; gap: 10px; background: var(--bg); flex: 1; }
-#viewer .msg { white-space: pre-wrap; overflow-wrap: anywhere; border-radius: 8px; padding: 8px 12px; font-size: 13.5px; }
-#viewer .msg.user { background: var(--wait-soft); box-shadow: inset 0 0 0 1px var(--rule); }
-#viewer .msg.assistant { background: var(--surface); box-shadow: inset 0 0 0 1px var(--rule); }
-#viewer .msg.tool { color: var(--muted); font-size: 12.5px; padding: 0 12px; font-family: var(--mono); }
-#viewer .msg .when { display: block; color: var(--muted); font-size: 12px; margin-bottom: 2px; }
-#viewer .msg details summary { cursor: pointer; }
+#viewer .msg, .ctext .msg { white-space: pre-wrap; overflow-wrap: anywhere; border-radius: 8px; padding: 8px 12px; font-size: 13.5px; }
+#viewer .msg.user, .ctext .msg.user { background: var(--wait-soft); box-shadow: inset 0 0 0 1px var(--rule); }
+#viewer .msg.assistant, .ctext .msg.assistant { background: var(--surface); box-shadow: inset 0 0 0 1px var(--rule); }
+#viewer .msg.tool, .ctext .msg.tool { color: var(--muted); font-size: 12.5px; padding: 0 12px; font-family: var(--mono); }
+#viewer .msg .when, .ctext .msg .when { display: block; color: var(--muted); font-size: 12px; margin-bottom: 2px; }
+#viewer .msg details summary, .ctext .msg details summary { cursor: pointer; }
 #viewer .sub-btn { margin-left: 8px; font-size: 12px; min-height: 22px; padding: 0 8px; border-radius: 6px; }
 #viewer .sub { margin: 4px 0 6px 12px; padding-left: 10px; border-left: 2px solid var(--rule); display: flex;
   flex-direction: column; gap: 6px; }
@@ -959,8 +996,9 @@ body.modal-open { overflow: hidden; }
   </div>
   <div class="cbody" id="cbody" role="tabpanel" hidden>
     <div class="chead" id="chead"></div>
+    <div class="cstrip" id="cstrip" role="tablist" aria-label="Сессии задачи по шагам" data-en-aria-label="The task's sessions by step" hidden></div>
     <div class="cbar" id="cbar" role="status" hidden></div>
-    <div class="clog" id="clog"><div class="cnote" id="cnote" hidden></div></div>
+    <div class="clog" id="clog"><div class="cnote" id="cnote" hidden></div><div class="ctext" id="ctext" hidden></div></div>
   </div>
 </aside>
 </div>
@@ -2591,33 +2629,65 @@ document.addEventListener("scroll", e => { if (ciRef && !(e.target.closest && e.
 
 const WIDE = new Set(["run", "wait", "fail", "hold", "queue", "blocked", "cancelled"]);
 function stepMin(t, i) { const s = (t.steps || []).find(x => x.step === i); return s && s.minutes ? s.minutes : 0; }
-// Сессия, работавшая на шаге: План (1) — ревьюер плана, иначе планировщик; Обсуждение (2) — планировщик;
-// Реализация (3) — исполнитель, иначе планировщик; Ревью (5) — ревьюер кода, иначе исполнитель. Последняя в списке.
-function stepSession(t, i) {
-  const list = t.sessions || [];
-  const last = (role, purposes) => list.filter(s => s.role === role && (!purposes || purposes.includes(s.purpose))).pop();
-  const found = i === 1 ? last("reviewer", ["план", "plan"]) || last("planner")
-    : i === 2 ? last("planner")
-    : i === 3 ? last("worker") || last("planner")
-    : i === 5 ? last("reviewer", ["код", "code"]) || last("worker") : null;
-  return found && found.id ? found : null;
+// Сессии задачи по шагам доски (session_steps из состояния): значок консоли на бруске, половинки раундов ревью, лента
+// в шапке консоли. Только локальная панель: консоль и журналы сессий — у службы, на сервере их нет.
+const SS_ICON = `<svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><rect x="1.5" y="2.5" width="13" height="11" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M4.5 6.5l2 1.75-2 1.75M8.5 10.5h3" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+const SS_ROLE = { planner: () => T("планировщик", "planner"), worker: () => T("исполнитель", "worker"), reviewer: () => T("ревьюер opencode", "opencode reviewer") };
+const ssRole = (s) => (SS_ROLE[s.role] || (() => s.role || ""))();
+const ssItems = (t) => SERVER ? [] : ((t && t.session_steps) || {}).items || [];
+const ssAttrs = (p, t, key) => `data-sstep="${esc(key)}" data-project="${esc(p.key)}" data-id="${esc(t.id)}"`;
+// состояние половинки раунда: run | wait | fail | done, нет сессии — next, одобренный раунд без правок — ok
+const SS_MARK = { done: " ✓", run: " ●", wait: " !", fail: " ✗", next: "", ok: " ✓" };
+const ssWord = (s) => ({ done: T("пройдено", "passed"), run: T("идёт", "running"), wait: T("ждёт вас", "waits for you"), fail: T("упало", "failed"),
+  next: T("впереди", "ahead"), ok: T("одобрено", "approved") })[s];
+// Значок консоли шага: открывает последнюю сессию шага, при двух и больше — со счётчиком. Половинки раундов на нём не
+// считаются: «Ревью» показывает их сам (значок там — только у сессий вне раундов, например починки CI)
+function ssIcon(p, t, i) {
+  const list = ssItems(t).filter(s => s.step === i && !s.half);
+  if (!list.length) return "";
+  const s = list[list.length - 1], n = list.length;
+  const tip = n > 1 ? T(`Сессий: ${n}. Открыть последнюю — ${ssRole(s)} · ${time(s.started_at)}`, `Sessions: ${n}. Open the latest — ${ssRole(s)} · ${time(s.started_at)}`)
+    : T(`Открыть сессию — ${ssRole(s)}`, `Open the session — ${ssRole(s)}`);
+  return `<button type="button" class="bcon" ${ssAttrs(p, t, s.key)} title="${esc(tip)}" aria-label="${esc(tip)}">${SS_ICON}${n > 1 ? `<span>${n}</span>` : ""}</button>`;
 }
-// Атрибуты кнопки шага: открыть эту сессию в терминале (сам шаг ничего ей не пишет)
-function stepGo(p, t, i) {
-  const s = SERVER ? null : stepSession(t, i);
-  if (!s) return null;
-  return { attrs: `data-act="${s.role === "reviewer" ? "open_reviewer" : "open_session"}" data-project="${esc(p.key)}" data-id="${esc(t.id)}" data-sid="${esc(s.id)}"`,
-    tip: T("Открыть сессию в терминале: ", "Open the session in a terminal: ") + sessionLabel(s) };
+// Половинки раунда: [вид, ключ сессии или null, подпись, подсказка]
+function ssHalves(r) {
+  const st = (h) => h ? h.state : "next";
+  const tip = (part, s, key) => T(`Раунд ${r.n}, ${part}: ${ssWord(s)}`, `Round ${r.n}, ${part}: ${ssWord(s)}`) + (key && !SERVER ? T(" — открыть консоль", " — open the console") : "");
+  const rv = st(r.review), out = [[rv, r.review && r.review.key, T("ревью", "review"), tip(T("ревью (ревьюер opencode)", "review (opencode reviewer)"), rv, r.review)]];
+  if (r.approved) out.push(["ok", null, T("одобрено", "approved"), T(`Раунд ${r.n}: одобрено, правок нет`, `Round ${r.n}: approved, no fixes`)]);
+  else { const fx = st(r.fix); out.push([fx, r.fix && r.fix.key, T("правки", "fixes"), tip(T("правки (исполнитель)", "fixes (worker)"), fx, r.fix)]); }
+  return out;
+}
+// Раунды на текущем бруске «Ревью»: р<n> и две половинки; на сервере — подписи без кнопок
+function ssRounds(p, t) {
+  const rounds = ((t.session_steps || {}).rounds) || [];
+  if (!rounds.length) return "";
+  return `<div class="rnds" role="group" aria-label="${T("Раунды ревью", "Review rounds")}">` + rounds.map(r =>
+    `<span class="rnd"><span class="rn">${T("р", "r")}${r.n}</span>` + ssHalves(r).map(([s, key, label, tip]) => {
+      const text = esc(label + SS_MARK[s]);
+      return key && !SERVER ? `<button type="button" class="rh ${s}" ${ssAttrs(p, t, key)} title="${esc(tip)}">${text}</button>`
+        : `<span class="rh ${s}" title="${esc(tip)}"${key || s === "ok" ? "" : ` aria-disabled="true"`}>${text}</span>`;
+    }).join("") + `</span>`).join("") + `</div>`;
+}
+// Раунды на узком пройденном бруске «Ревью»: пара точек на раунд
+function ssDots(p, t) {
+  const rounds = SERVER ? [] : ((t.session_steps || {}).rounds) || [];
+  if (!rounds.length) return "";
+  return `<span class="rdots" role="group" aria-label="${T("Раунды ревью", "Review rounds")}">` + rounds.map(r =>
+    `<span class="rdot">` + ssHalves(r).map(([s, key, , full]) => {
+      const tip = esc(full);
+      return key ? `<button type="button" class="${s}" ${ssAttrs(p, t, key)} title="${tip}" aria-label="${tip}"></button>` : `<span class="${s}" title="${tip}"></span>`;
+    }).join("") + `</span>`).join("") + `</span>`;
 }
 function bricks(p, t, st, extra) {
   const stage = t.stage ?? 0, skipped = new Set(t.skipped || []), me = refOf(p.key, t.id);
   const REVIEW = 5;  // «Ревью»: точка CI остаётся на нём после ревью; метка CI стоит на шагах 4 и 5
   const brick = (i, cls) => {
-    const go = cls === "done" ? stepGo(p, t, i) : null;
-    const spent = esc([stepTitle(t, i), go && go.tip].filter(Boolean).join("\n"));  // время и циклы шага, сессия — по наведению
+    const spent = esc(stepTitle(t, i));  // время и циклы шага — по наведению
     const m = cls === "done" ? stepMin(t, i) : 0;
-    const inner = `<span class="bh"><span class="bn">${esc(STATIONS[i])}</span>${m ? `<span class="bt">${esc(dur(m))}</span>` : ""}${cls === "done" && i === REVIEW ? ciDot(t) : ""}</span>`;
-    if (go) return `<button type="button" class="brick ${cls} go" ${go.attrs}${spent ? ` data-tip="${spent}"` : ""}>${inner}</button>`;
+    const inner = `<span class="bh"><span class="bn">${esc(STATIONS[i])}</span>${m ? `<span class="bt">${esc(dur(m))}</span>` : ""}${cls === "done" && i === REVIEW ? ciDot(t) : ""}${cls === "done" ? ssIcon(p, t, i) : ""}</span>`
+      + (cls === "done" && i === REVIEW ? ssDots(p, t) : "");
     return `<span class="brick ${cls}"${spent ? ` data-tip="${spent}"` : ""}>${inner}</span>`;
   };
   const done = [], next = [];
@@ -2636,16 +2706,16 @@ function bricks(p, t, st, extra) {
     }
   }
   if (stage < STATIONS.length) {
-    const curGo = stepGo(p, t, stage);
-    const spent = [stepTitle(t, stage), curGo && curGo.tip].filter(Boolean).join("\n"), live = !isEnded(t), m = live ? stepMin(t, stage) : 0;
+    const spent = stepTitle(t, stage), live = !isEnded(t), m = live ? stepMin(t, stage) : 0;
     // раунд ревью — в описании («раунд 2 из 5»), здесь только время на шаге
     const when = [m ? dur(m) : "", live && !t.rounds && t.review_lock ? T("на ревью", "in review") : ""].filter(Boolean).join(" · ");
     const desc = describe(t, st);
     const chips = st.blockers.map(b => blockerChip(p, b)).join("") + (extra.ci || "");
     const by = st.kind === "blocked" && st.worst ? " by-" + st.worst : "";
     out.push(`<div class="brick cur ${st.kind}${WIDE.has(st.kind) ? " wide" : ""}${by}">`
-      + `<${curGo ? `button type="button" class="bh go" ${curGo.attrs}` : "span class=\"bh\""}${spent ? ` data-tip="${esc(spent)}"` : ""}><span class="bn">${esc(STATIONS[stage])}</span>${when ? `<span class="bt">${esc(when)}</span>` : ""}</${curGo ? "button" : "span"}>`
-      + (desc ? `<div class="note" data-tip="${esc(desc)}">${esc(desc)}</div>` : "")
+      + `<span class="bh"${spent ? ` data-tip="${esc(spent)}"` : ""}><span class="bn">${esc(STATIONS[stage])}</span>${when ? `<span class="bt">${esc(when)}</span>` : ""}${ssIcon(p, t, stage)}</span>`
+      + (stage === REVIEW ? ssRounds(p, t) : "")
+      + (desc ?`<div class="note" data-tip="${esc(desc)}">${esc(desc)}</div>` : "")
       + (chips ? `<div class="bchips">${chips}</div>` : "")
       + (extra.acts ? `<div class="bacts">${extra.acts}</div>` : "") + `</div>`);
   }
@@ -2674,6 +2744,9 @@ function renderBoard(p) {
     const idEl = !SERVER && t.session && t.session.id
       ? `<button type="button" class="tid" data-act="open_session" data-project="${k}" data-id="${id}" title="${T(`Открыть сессию ${esc(t.session.role || "")} в терминале`, `Open the ${esc(t.session.role || "")} session in a terminal`)}">${id}</button>`
       : `<span class="tid">${id}</span>`;
+    // кто работает сейчас: по щелчку на id откроется сессия Claude; идущий ревьюер — только подпись
+    const nowEl = !SERVER && t.session_now ? ` <span class="tnow" title="${esc(t.session_now.role === "reviewer" ? T("Сейчас работает ревьюер opencode: его текст — на бруске «Ревью»", "The opencode reviewer works now: its text is on the “Review” brick")
+      : T("По щелчку на id откроется эта сессия", "A click on the id opens this session"))}">${T("сейчас", "now")}: ${esc(t.session_now.label)}</span>` : "";
     // слово состояния — простое и одного цвета с бруском; подробная метка стадии — в подсказке
     const sc = stepCount(t);
     const word = `<span class="tword ${st.wcls}" data-tip="${esc(t.label)}">${esc(st.word)}</span>`
@@ -2716,7 +2789,7 @@ function renderBoard(p) {
     const acts = (wa ? wa.main.join("") + wa.open : "")
       + (t.hold && !isClosed(t) ? `<button type="button" class="s primary" data-act="unhold" data-project="${k}" data-id="${id}"${dis(p.key, t.id)}>${T("Продолжить", "Resume")}</button>` : "");
     return `<div class="trow${cls}" data-row="${esc(me)}">
-      <div class="tl1">${dot}${idEl}<span class="ttitle" title="${esc(t.title)}">${esc(t.title)}</span>${goalTag(t)}${holdsChip(p, t)}${word}${dates}
+      <div class="tl1">${dot}${idEl}${nowEl}<span class="ttitle" title="${esc(t.title)}">${esc(t.title)}</span>${goalTag(t)}${holdsChip(p, t)}${word}${dates}
         <div class="tright">${srv}${use}${pr}${menu}</div></div>
       <div class="bricks">${bricks(p, t, st, { ci, acts })}</div>${answer}</div>`;
   };
@@ -3025,6 +3098,8 @@ document.addEventListener("click", (e) => {
   if (aft) return afterTask(aft.dataset.project, aft.dataset.after);
   const vs = e.target.closest("[data-sessions]");
   if (vs) return openSessions(vs.dataset.project, vs.dataset.sessions);
+  const ss = e.target.closest("[data-sstep]");
+  if (ss) return conItem(ss.dataset.project, ss.dataset.id, ss.dataset.sstep);
   const fls = e.target.closest("[data-files]");
   if (fls) return addFiles(fls.dataset.project, fls.dataset.files);
   const amd = e.target.closest("[data-amend]");
@@ -4001,15 +4076,17 @@ const CON_THEME = { background: "#181C19", foreground: "#E3E7E3", cursor: "#E3E7
 const conEnc = new TextEncoder();
 
 function conSave() {
-  const tabs = CON.tabs.map(c => ({ project: c.project, task: c.task, sid: c.sid, terminal: c.terminal, kind: c.kind }));
+  const tabs = CON.tabs.map(c => ({ project: c.project, task: c.task, sid: c.sid, terminal: c.terminal, kind: c.kind, key: c.sel, view: c.view }));
   try { localStorage.setItem(CON_KEY, JSON.stringify({ tabs, active: CON.active, wide: CON.wide })); } catch (e) {}
 }
 function conAdd(project, task, kind) {
   const key = conKey(project, task);
   let c = conTab(key);
   if (!c) {
+    // view: term — терминал службы; text — текст сессии без терминала (ревью opencode, завершённая сессия Claude),
+    // sel — ключ выбранной сессии из session_steps (в виде text)
     c = { key, project, task: task || null, kind, sid: null, terminal: null, state: "none", exitCode: null, conn: "", busy: false,
-      term: null, fit: null, el: null, ws: null };
+      term: null, fit: null, el: null, ws: null, view: "term", sel: null };
     CON.tabs.push(c);
   }
   return c;
@@ -4117,6 +4194,8 @@ async function conOpen(action, project, task, sid, quiet) {
     const d = await postAction({ action, project, id: tid || undefined, sid: sid || undefined, target: "panel" });
     const c = conAdd(project, tid, d.kind);
     c.busy = false;
+    c.view = "term";
+    c.sel = null;
     conBind(c, d.terminal || null, d.sid, d.kind);
     if (!quiet || CON.active === c.key) conShow(c.key);
     else { conSave(); conPaint(); }
@@ -4175,8 +4254,100 @@ async function conClose(key) {
   catch (e) { if (!e.silent && e.status !== 404) toastErr(T("Консоль не закрылась: ", "The console did not close: ") + e.message); }
 }
 
+// Сессия вкладки задачи из session_steps: в виде text — выбранная, в терминале — сессия Claude с sid вкладки
+function conItemOf(c) {
+  if (!c.task) return null;
+  const items = ssItems(findTask(c.project, c.task));
+  return c.view === "text" ? items.find(s => s.key === c.sel) || null : items.find(s => s.kind === "claude" && s.sid === c.sid) || null;
+}
+// Отпустить терминал вкладки: служба закрывает attach (сессия работает дальше), xterm остаётся для следующей консоли
+async function conDetach(c) {
+  const id = c.terminal;
+  conDropWs(c);
+  c.terminal = null;
+  c.state = "exited";
+  c.conn = "";
+  if (!id) return;
+  try { await api("DELETE", "/api/terminal/" + encodeURIComponent(id)); }
+  catch (e) { if (!e.silent && e.status !== 404) toastErr(T("Консоль не закрылась: ", "The console did not close: ") + e.message); }
+}
+// Щелчок по сессии шага (значок бруска, половинка раунда, точка, лента): та же вкладка задачи переключается на неё.
+// Идущая сессия Claude — в терминал; завершённая — её текст с «Продолжить»; ревью opencode — текст, только чтение.
+async function conItem(project, task, key) {
+  if (SERVER) return;
+  const s = ssItems(findTask(project, task)).find(x => x.key === key);
+  if (!s) return toast(T("Сессия не найдена: состояние обновится через несколько секунд", "The session is not found: the state updates in a few seconds"));
+  const c = conTab(conKey(project, task));
+  if (c && c.busy) return conShow(c.key);
+  const live = s.kind === "claude" && (s.state === "working" || s.state === "waiting");
+  if (live) {
+    if (c && c.view === "term" && c.sid === s.sid && c.terminal && c.state === "running") return conShow(c.key);
+    if (c) await conDetach(c);
+    return conOpen("open_session", project, task, s.sid);
+  }
+  const tab = c || conAdd(project, task, "attach");
+  if (tab.view !== "text" || tab.terminal) await conDetach(tab);
+  tab.view = "text";
+  tab.sel = key;
+  if (s.kind === "claude") tab.sid = s.sid;  // «Продолжить» откроет именно её
+  conShow(tab.key);
+}
+// Текст сессии в виде text: /api/transcript читает журнал Claude по id и ревью opencode по его sid
+const conTextShown = { want: "" };
+async function conText(c, s) {
+  const want = `${c.key}|${c.sel}|${s ? s.state : ""}`;
+  if (conTextShown.want === want) return;
+  conTextShown.want = want;
+  const box = $("ctext");
+  const empty = (text) => `<div class="empty">${esc(text)}</div>`;
+  if (!s) { box.innerHTML = empty(T("Этой сессии больше нет в состоянии задачи.", "This session is no longer in the task state.")); return; }
+  box.innerHTML = empty(T("Читаю…", "Reading…"));
+  let data;
+  try {
+    data = (await api("GET", `/api/transcript?project=${encodeURIComponent(c.project)}&id=${encodeURIComponent(c.task)}&sid=${encodeURIComponent(s.sid)}`)).data;
+  } catch (e) {
+    if (conTextShown.want !== want) return;
+    // идущее ревью попадает в журнал ревьюера, только когда раунд кончится
+    box.innerHTML = empty(s.kind === "reviewer" && s.state === "working" ? T("Ревью ещё идёт: текст появится, когда раунд закончится.", "The review is still running: the text appears when the round ends.")
+      : T("Не удалось прочитать сессию: ", "Could not read the session: ") + e.message);
+    return;
+  }
+  if (conTextShown.want !== want) return;  // пока читали, выбрали другую
+  const msgs = data.messages || [];
+  const head = data.total > msgs.length ? empty(T(`Показаны последние ${msgs.length} из ${data.total}`, `The last ${msgs.length} of ${data.total} are shown`)) : "";
+  box.innerHTML = head + (msgs.length ? msgsHtml(msgs) : empty(data.found ? T("В сессии ещё нет сообщений", "The session has no messages yet") : T("Журнал сессии не найден", "The session log is not found")));
+  box.scrollTop = box.scrollHeight;
+}
+const SS_DOT = { working: "run", waiting: "wait", failed: "fail" };
+// Лента сессий задачи в шапке консоли: все сессии по шагам, активная выделена; нет только у задачи без сессий
+function conStrip(c) {
+  const strip = $("cstrip");
+  const items = c && c.task ? ssItems(findTask(c.project, c.task)) : [];
+  strip.hidden = !items.length;
+  if (strip.hidden) return setHTML(strip, "");
+  const on = conItemOf(c), p = { key: c.project }, t = { id: c.task };
+  setHTML(strip, items.map((s, i) => {
+    const prev = items[i - 1], act = on && on.key === s.key;
+    const sep = prev && (prev.step !== s.step || prev.round !== s.round) ? `<span class="csep" aria-hidden="true">›</span>` : "";
+    const tip = ssRole(s) + (s.started_at ? " · " + time(s.started_at) : "") + (act ? T(" — открыта", " — open") : "");
+    return sep + `<button type="button" class="cchip${act ? " on" : ""}" role="tab" aria-selected="${!!act}" ${ssAttrs(p, t, s.key)} title="${esc(tip)}">`
+      + `<span class="cdot ${SS_DOT[s.state] || ""}"></span>${esc(s.label)}</button>`;
+  }).join(""));
+}
 // Роль, слово и цвет состояния вкладки. «Ждёт ответа» — только когда сама сессия ждёт ввода (task.session.waiting).
 function conInfo(c) {
+  const item = conItemOf(c);
+  if (c.view === "text") {
+    const st = !item ? T("сессии нет", "no session") : item.state === "working" ? T("идёт", "running") : item.state === "failed" ? T("упала", "failed")
+      : item.state === "waiting" ? T("ждёт ответа", "waiting for your answer") : T("завершена", "ended");
+    const cls = item ? SS_DOT[item.state] || "" : "";
+    return { role: item ? ssRole(item) : "", st: st + (item && item.kind === "reviewer" ? T(" · только чтение", " · read only") : ""), cls };
+  }
+  const info = conTermInfo(c);
+  if (item) info.role = ssRole(item);
+  return info;
+}
+function conTermInfo(c) {
   const t = c.task ? findTask(c.project, c.task) : null;
   const cur = t && t.session && t.session.id && t.session.id === c.sid ? t.session : null;
   const seen = cur || (t && (t.sessions || []).find(x => x.id === c.sid)) || {};
@@ -4209,7 +4380,11 @@ function conPaint() {
   $("stepstab").setAttribute("aria-selected", String(!c));
   $("stepsbody").hidden = !!c;
   $("cbody").hidden = !c;
-  for (const x of CON.tabs) if (x.el) x.el.hidden = x !== c;
+  const text = !!c && c.view === "text";
+  for (const x of CON.tabs) if (x.el) x.el.hidden = x !== c || text;
+  $("ctext").hidden = !text;
+  if (!text) conTextShown.want = "";
+  conStrip(c);
   if (!c) return;
   $("cbody").setAttribute("aria-labelledby", "ctab" + CON.tabs.indexOf(c));
   const { role, st, cls } = conInfo(c);
@@ -4219,12 +4394,13 @@ function conPaint() {
     : `<span class="ctask">${T("Координатор", "Coordinator")}</span>`;
   const scope = c.project === CON_HOME ? T("все проекты", "all projects") : !c.task && p ? pname(p) : "";
   const roleText = [role, scope].filter(Boolean).join(" · ");
-  const live = c.state === "running" && c.conn === "open";
+  const live = !text && c.state === "running" && c.conn === "open";
+  const item = conItemOf(c), readOnly = text && (!item || item.kind === "reviewer");  // ревью opencode не продолжить
   const acts = [];
   if (live) acts.push(`<button type="button" class="cbtn" data-cact="esc" title="${T("Прервать ход сессии (Esc в консоли)", "Interrupt the session's turn (Esc in the console)")}">${T("Прервать", "Interrupt")}</button>`);
-  if (c.conn === "error") acts.push(`<button type="button" class="cbtn" data-cact="reconnect">${T("Переподключиться", "Reconnect")}</button>`);
-  else if (c.state === "exited" && !c.busy) acts.push(`<button type="button" class="cbtn" data-cact="again">${T("Продолжить", "Continue")}</button>`);
-  if (c.state !== "none" && c.project !== CON_HOME) {  // координатор aiflow открывается только в панели
+  if (c.conn === "error" && !text) acts.push(`<button type="button" class="cbtn" data-cact="reconnect">${T("Переподключиться", "Reconnect")}</button>`);
+  else if (c.state === "exited" && !c.busy && !readOnly) acts.push(`<button type="button" class="cbtn" data-cact="again" title="${T("Открыть эту сессию в терминале и продолжить", "Open this session in the terminal and continue")}">${T("Продолжить", "Continue")}</button>`);
+  if (c.state !== "none" && c.project !== CON_HOME && !readOnly) {  // координатор aiflow открывается только в панели
     const ext = T("Открыть во внешнем терминале", "Open in an external terminal");
     acts.push(`<button type="button" class="cic" data-cact="external" aria-label="${ext}" title="${T("Открыть во внешнем терминале (claude attach)", "Open in an external terminal (claude attach)")}">${conIcon(CON_EXT, 16)}</button>`);
   }
@@ -4237,13 +4413,18 @@ function conPaint() {
   setHTML(bar, bar.hidden ? "" : `<span class="txt">${T("Сессия открыта в другом окне. Здесь видно, что она делает; писать можно, только забрав её сюда.",
     "The session is open in another window. You can see here what it does; to write to it, take it over here.")}</span>`
     + `<button type="button" class="s" data-cact="again">${T("Забрать сюда", "Take it here")}</button>`);
+  if (text) {
+    $("cnote").hidden = true;
+    conText(c, item);
+    return;
+  }
   const note = $("cnote");
-  const text = c.state === "none" ? T("У задачи ещё нет сессии — вкладка сама оживёт, когда сессия начнётся.", "The task has no session yet — the tab comes alive by itself when the session starts.")
+  const ntext = c.state === "none" ? T("У задачи ещё нет сессии — вкладка сама оживёт, когда сессия начнётся.", "The task has no session yet — the tab comes alive by itself when the session starts.")
     : !c.term && c.state === "exited" && !c.busy ? T("Консоль завершена: служба перезапускалась или процесс закончился. «Продолжить» откроет сессию снова.",
       "The console has ended: the service restarted or the process finished. “Continue” opens the session again.")
     : !c.term && c.conn === "error" ? T("Нет связи с консолью службы.", "No connection to the service console.") : "";
-  note.hidden = !text;
-  note.textContent = text;
+  note.hidden = !ntext;
+  note.textContent = ntext;
   if (c.term) {
     c.term.options.disableStdin = !live;  // в другом окне и после конца консоль только для чтения
     requestAnimationFrame(() => conFit(c));
@@ -4252,7 +4433,7 @@ function conPaint() {
 // После каждой загрузки состояния: слова состояний (ждёт ответа) и вкладки без сессии, у задачи которых она появилась
 function conTick() {
   for (const c of CON.tabs) {
-    if (c.state !== "none" || c.busy || !c.task) continue;
+    if (c.state !== "none" || c.busy || !c.task || c.view === "text") continue;
     const t = findTask(c.project, c.task);
     if (t && t.session && t.session.id) conOpen("open_session", c.project, c.task, null, true);
   }
@@ -4271,6 +4452,7 @@ async function conRestore() {
     c.sid = s.sid || null;
     c.terminal = s.terminal || null;
     c.state = s.kind === "none" && !c.terminal ? "none" : "exited";
+    if (s.view === "text" && s.key && c.task) { c.view = "text"; c.sel = s.key; c.state = "exited"; }
   }
   // список идёт от старых к новым, у одной вкладки их бывает несколько (старый чат координатора, продолжение сессии):
   // идущая консоль важнее завершённой, из равных — более новая
@@ -4278,7 +4460,9 @@ async function conRestore() {
     const c = conAdd(info.project, info.task || null, info.kind);
     const bound = alive(c) && c.terminal !== info.id ? list.find(x => x.id === c.terminal) : null;
     if (bound && bound.state === "running" && info.state !== "running") continue;
-    Object.assign(c, { terminal: info.id, sid: info.sid, kind: info.kind, state: info.state, exitCode: info.exitCode ?? null });
+    // сохранённый вид text уступает только идущей консоли службы, не завершённой
+    if (c.view === "text" && info.state !== "running") continue;
+    Object.assign(c, { terminal: info.id, sid: info.sid, kind: info.kind, state: info.state, exitCode: info.exitCode ?? null, view: "term", sel: null });
   }
   for (const c of CON.tabs) if (alive(c)) conConnect(c);
   CON.active = conTab(saved.active) ? saved.active : null;
@@ -4305,7 +4489,7 @@ document.addEventListener("click", e => {
   const a = ca.dataset.cact;
   if (a === "esc") { conSend(c, new Uint8Array([27])); c.term?.focus(); }
   else if (a === "reconnect") conConnect(c);
-  else if (a === "again") conOpen(conAction(c), c.project, c.task, c.sid);
+  else if (a === "again") conOpen(conAction(c), c.project, c.task, c.sid);  // из вида text — та же сессия, уже в терминале
   else if (a === "external") act(conAction(c), c.project, c.task || undefined, undefined, undefined, c.sid || undefined, true);
   else if (a === "wide") { CON.wide = !CON.wide; conSave(); conPaint(); }
 });
