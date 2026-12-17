@@ -46,7 +46,10 @@ public static class ServiceCommands
             DropOldShortcut = () => Tray.DropOldShortcut(ServiceClient.Home()),
             InstalledApp = installedApp,
             AppLinks = () => AppProtocol.Registered(places),
-            OpenWindow = url => ServiceState.OpenWindow(url, installedApp, Launcher.ShellOpen, desktop: desktop, aiflowExe: executable),
+            // the shell outside the tree of the service: aiflow down leaves the window open
+            OpenWindow = url => ServiceState.OpenWindow(url, installedApp, Launcher.ShellOpen, desktop: desktop, aiflowExe: executable,
+                startShell: command => OperatingSystem.IsWindows()
+                    && Autostart.StartWmi(places, ServiceState.CommandLine(command), places.Home())),
             RecordPass = startedAt => NodeFiles.RecordPass(startedAt, c.Clock),
             StartNode = NodeClient.ForHost,
             NodeView = NodeCli.SettingsView,
@@ -142,7 +145,7 @@ public static class ServiceCommands
             + (url.Length > 0 ? Lang.L($"; панель: {url}", $"; panel: {url}") : string.Empty));
         if (c.Args.Flag("open") && url.Length > 0)
         {
-            host.Seams.OpenWindow(url);
+            host.State.Show(url);
         }
 
         return 0;
@@ -191,7 +194,8 @@ public static class ServiceCommands
             seams.DropOldShortcut();
         }
 
-        var data = new ServiceState(seams).Ensure();
+        var state = new ServiceState(seams);
+        var data = state.Ensure();
         var url = ServiceState.PanelUrl(data);
         c.Print(Lang.L($"Служба aiflow {ServiceState.BuildOf(data)} работает (pid {Py.Str(data["pid"])})",
             $"The aiflow service {ServiceState.BuildOf(data)} is running (pid {Py.Str(data["pid"])})")
@@ -209,7 +213,7 @@ public static class ServiceCommands
                 : Lang.L("Открываю окно aiflow.", "Opening the aiflow window."));
             if (!noOpen)
             {
-                seams.OpenWindow(url);
+                state.Show(url);
             }
 
             return 0;
@@ -221,7 +225,7 @@ public static class ServiceCommands
                 + (noOpen ? "." : Lang.L(": открываю.", ": opening it.")));
             if (!noOpen)
             {
-                seams.OpenWindow(url);
+                state.Show(url);
             }
 
             return 0;
@@ -352,7 +356,8 @@ public static class ServiceCommands
                 c.Seams.Service.Register(c.Root);
             }
 
-            var data = new ServiceState(seams).Ensure();
+            var state = new ServiceState(seams);
+            var data = state.Ensure();
             var url = ServiceState.PanelUrl(data);
             if (url.Length == 0)
             {
@@ -361,7 +366,7 @@ public static class ServiceCommands
                         : Lang.L("выключена (ui_port: 0 в ~/.aiflow/config.json)", "turned off (ui_port: 0 in ~/.aiflow/config.json)")));
             }
 
-            var where = c.Args.Flag("open") ? seams.OpenWindow(url) : string.Empty;
+            var where = c.Args.Flag("open") ? state.Show(url) : string.Empty;
             c.Print(Lang.L("Панель aiflow: ", "aiflow panel: ") + url
                 + (where.Length > 0 ? Lang.L($" (открыта: {where})", $" (opened: {where})") : string.Empty));
             return 0;

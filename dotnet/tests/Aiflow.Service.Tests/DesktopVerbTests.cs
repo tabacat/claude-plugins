@@ -32,7 +32,38 @@ public sealed class DesktopVerbTests : IDisposable
         Home = () => Home,
         Exe = () => Exe,
         Clock = new FixedClock(new DateTimeOffset(2026, 12, 15, 7, 0, 0, TimeSpan.Zero)),
+        ShowRunning = home =>
+        {
+            _showAsked.Add(home);
+            return _running;
+        },
     };
+
+    private readonly List<string> _showAsked = [];
+    private bool _running;
+
+    [Fact]
+    public void Open_with_the_service_running_asks_it_and_starts_no_child()
+    {
+        _running = true;
+
+        Assert.Equal(0, Run("open"));
+
+        Assert.Empty(_children);
+        Assert.Equal([Home], _showAsked);
+        Assert.Contains($"ярлык: {Exe} {BuildInfo.Current}\n", File.ReadAllText(Log), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Url_keeps_its_child_with_the_service_running()
+    {
+        _running = true;
+
+        Run("url", Address);
+
+        Assert.Single(_children); // the child passes the address to the service: a button runs in it, not only a window
+        Assert.Empty(_showAsked);
+    }
 
     public void Dispose()
     {

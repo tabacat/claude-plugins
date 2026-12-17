@@ -372,15 +372,22 @@ public sealed class ServiceHost : IEventSink
     }
 
     /// <summary>
-    /// <c>serve</c>: the loop of the service. Takes <c>service.lock</c> (an older service is stopped without its children
-    /// and replaced; the same or a newer one: "already running", 0), starts the panel and passes the projects until
-    /// <see cref="RequestStop"/>.
+    /// <c>serve</c>: the loop of the service. Takes the guard of the home (<see cref="ServiceInstance"/>; a running
+    /// service of an older version gets <c>stop</c> and is replaced, the same or a newer one: "already running", 0),
+    /// then <c>service.lock</c> (a service of 2.0.x has no guard: an older one is stopped by its pid without its children,
+    /// the same or a newer one: 0), starts the panel and the pipe and passes the projects until <see cref="RequestStop"/>
+    /// or <c>stop</c> of the pipe.
     /// </summary>
     public int Serve()
     {
         var home = ServiceClient.Home();
         Directory.CreateDirectory(home);
         State.SettleLang();
+        if (TakeGuard(home) is not { } guard)
+        {
+            return 0;
+        }
+
         var serviceLock = State.Lock();
         var extra = new JsonObject { ["version"] = BuildInfo.Version, ["build"] = BuildInfo.Current };
         if (!serviceLock.Acquire(extra: extra))
@@ -389,7 +396,7 @@ public sealed class ServiceHost : IEventSink
             var older = ServiceState.Older(Py.AsString(other["version"]), Seams.OwnVersion);
             if (older)
             {
-                // a service of an older version runs (a monitor of an old session started it): replace it
+                // a service of an older version without the guard runs (2.0.x): replace it
                 LogLine($"служба aiflow {ServiceState.BuildOf(other)} (pid {PidOf(other)}) старше {BuildInfo.Current}: останавливаю её и запускаюсь");
                 State.Stop(markDown: false);
             }
@@ -398,6 +405,8 @@ public sealed class ServiceHost : IEventSink
             {
                 other = serviceLock.Data() ?? other;
                 LogLine($"служба aiflow уже работает (pid {PidOf(other)}, версия {ServiceState.BuildOf(other)})");
+                guard.ReleaseMutex();
+                guard.Dispose();
                 return 0;
             }
         }
@@ -412,10 +421,14 @@ public sealed class ServiceHost : IEventSink
         Console.CancelKeyPress += OnCancel;
         AppDomain.CurrentDomain.ProcessExit += OnExit;
         Panel = new PanelHost(this);
+        ServiceChannel? channel = null;
         try
         {
             Panel.Ensure();
             WriteInfo();
+            // after service.json: a client that has the answer of ping finds the port in it
+            channel = new ServiceChannel(ServiceInstance.PipeName(home), Answer);
+            channel.Start();
             StartUpSteps();
             var tray = Seams.StartTray(Panel.Running ? Panel.Port : 0);
             StartSources();
@@ -451,6 +464,7 @@ public sealed class ServiceHost : IEventSink
         }
         finally
         {
+            channel?.Dispose();
             Console.CancelKeyPress -= OnCancel;
             AppDomain.CurrentDomain.ProcessExit -= OnExit;
             _node?.Close(TimeSpan.Zero);
@@ -469,6 +483,102 @@ public sealed class ServiceHost : IEventSink
             }
 
             serviceLock.Release();
+            guard.ReleaseMutex();
+            guard.Dispose();
+        }
+    }
+
+    /// <summary>
+    /// The guard of the home for this service, or null when another service keeps it. A held guard: <c>ping</c> (up to
+    /// 20 s: the other one may still be starting); an older service gets <c>stop</c>, then up to 10 s for the guard,
+    /// then its pid is killed (without its children) and the guard waited for again.
+    /// </summary>
+    private Mutex? TakeGuard(string home)
+    {
+        if (ServiceInstance.Acquire(home, TimeSpan.FromSeconds(2)) is { } free)
+        {
+            return free;
+        }
+
+        var deadline = Seams.Clock.GetUtcNow().AddSeconds(20);
+        JsonObject? other;
+        while ((other = ServiceInstance.Ping(home, TimeSpan.FromSeconds(1))) is null)
+        {
+            if (ServiceInstance.Acquire(home, TimeSpan.Zero) is { } gone)
+            {
+                return gone; // it ended meanwhile
+            }
+
+            if (Seams.Clock.GetUtcNow() >= deadline)
+            {
+                LogLine("служба aiflow уже работает, но не отвечает: этот запуск завершён");
+                return null;
+            }
+
+            Seams.Sleep(TimeSpan.FromSeconds(1));
+        }
+
+        if (!ServiceState.Older(Py.AsString(other["version"]), Seams.OwnVersion))
+        {
+            LogLine($"служба aiflow уже работает (pid {PidOf(other)}, версия {ServiceState.BuildOf(other)})");
+            return null;
+        }
+
+        LogLine($"служба aiflow {ServiceState.BuildOf(other)} (pid {PidOf(other)}) старше {BuildInfo.Current}: останавливаю её и запускаюсь");
+        ServiceInstance.Send(home, new JsonObject { ["cmd"] = "stop" });
+        if (ServiceInstance.Acquire(home, TimeSpan.FromSeconds(10)) is { } stopped)
+        {
+            return stopped;
+        }
+
+        Seams.Kill(Py.Int(other["pid"]) ?? 0, false);
+        if (ServiceInstance.Acquire(home, TimeSpan.FromSeconds(10)) is { } killed)
+        {
+            return killed;
+        }
+
+        LogLine($"служба aiflow {ServiceState.BuildOf(other)} (pid {PidOf(other)}) не остановилась: этот запуск завершён");
+        return null;
+    }
+
+    /// <summary>
+    /// The answer of the pipe (<see cref="ServiceChannel"/>): <c>ping</c> → this service; <c>show</c> → the window of the
+    /// address (the panel without one) through <see cref="ServiceSeams.OpenWindow"/>; <c>stop</c> → the normal end.
+    /// </summary>
+    public JsonObject Answer(JsonObject request)
+    {
+        var cmd = Py.AsString(request["cmd"]);
+        switch (cmd)
+        {
+            case "ping":
+                return new JsonObject
+                {
+                    ["ok"] = true,
+                    ["pid"] = Environment.ProcessId,
+                    ["version"] = Seams.OwnVersion,
+                    ["build"] = BuildInfo.Current,
+                    ["session"] = ServiceInstance.Session(),
+                    ["url"] = ServiceState.PanelUrl(ServiceState.Info()),
+                };
+            case "show":
+                var url = Py.AsString(request["url"]) is { Length: > 0 } given ? given : ServiceState.PanelUrl(ServiceState.Info());
+                if (url.Length == 0)
+                {
+                    return ServiceChannel.Error("the panel is turned off");
+                }
+
+                if (!Uri.TryCreate(url, UriKind.Absolute, out var address) || address.Scheme is not ("http" or "https"))
+                {
+                    return ServiceChannel.Error("not an http address: " + url);
+                }
+
+                return new JsonObject { ["ok"] = true, ["how"] = Seams.OpenWindow(url) };
+            case "stop":
+                LogLine("служба aiflow: команда stop");
+                RequestStop();
+                return new JsonObject { ["ok"] = true };
+            default:
+                return ServiceChannel.Error($"unknown command: {cmd ?? "(none)"}");
         }
     }
 

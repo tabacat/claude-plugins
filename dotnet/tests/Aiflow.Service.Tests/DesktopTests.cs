@@ -53,7 +53,57 @@ public sealed class DesktopTests : ServiceCase
         },
         Variable = name => _variables.GetValueOrDefault(name),
         BroadcastEnvironment = () => _broadcasts++,
+        WriteLink = link =>
+        {
+            _links.Add(link);
+            File.WriteAllText(link.Lnk, "lnk");
+        },
     };
+
+    private readonly List<AppShortcut> _links = [];
+
+    [Fact]
+    public void Wmi_start_of_a_command_line_passes_it_as_it_is()
+    {
+        Assert.True(Autostart.StartWmi(Places("windows"), "\"C:\\a b\\x.exe\" \"--url=http://x/\"", @"C:\h"));
+
+        Assert.Equal("\"C:\\a b\\x.exe\" \"--url=http://x/\"", Assert.Single(_envs)["AIFLOW_SPAWN_CMD"]);
+        Assert.Equal(@"C:\h", _envs[0]["AIFLOW_SPAWN_CWD"]);
+
+        _variables["AIFLOW_HOME"] = Home; // WMI passes no environment: the plain start keeps the home
+        Assert.False(Autostart.StartWmi(Places("windows"), "x", @"C:\h"));
+        Assert.Single(_ran);
+    }
+
+    [Fact]
+    public void Install_hook_points_the_start_menu_shortcut_at_the_desktop_shell()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        var shell = Path.Combine(Path.GetDirectoryName(Exe)!, "desktop", "aiflow-desktop.exe");
+        Directory.CreateDirectory(Path.GetDirectoryName(shell)!);
+        File.WriteAllText(shell, "exe");
+        var places = Places("windows");
+        try
+        {
+            InstallHooks.Install(places, Exe, () => { });
+
+            var link = Assert.Single(_links);
+            Assert.Equal(Path.Combine(_user, "Programs", "aiflow", "aiflow.lnk"), link.Lnk);
+            Assert.Equal(shell, link.Target);
+            Assert.Equal(string.Empty, link.Arguments);
+            Assert.Equal(InstallHooks.DesktopAppId, link.AppId);
+            Assert.DoesNotContain(_envs, e => e.ContainsKey("AIFLOW_LNK") && e["AIFLOW_LNK"] == link.Lnk);
+        }
+        finally
+        {
+            InstallHooks.Uninstall(places, Exe, () => { });
+            DropTestKey();
+        }
+    }
 
     [Fact]
     public void Linux_autostart_is_a_desktop_file_and_the_choice_is_remembered()
@@ -382,6 +432,7 @@ public sealed class DesktopTests : ServiceCase
             Assert.Equal(Conhost, lnk["AIFLOW_LNK_TARGET"]);
             Assert.Equal($"--headless \"{Exe}\" desktop open", lnk["AIFLOW_LNK_ARGS"]);
             Assert.Equal(Exe, lnk["AIFLOW_LNK_ICON"]);
+            Assert.Empty(_links); // no desktop shell: the conhost shortcut
             Assert.Equal(["start"], calls);
 
             // an update runs the hook again: nothing is added twice

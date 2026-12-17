@@ -16,10 +16,15 @@ public delegate (bool Ok, string Error, JsonObject Data) PanelActionCall(string 
 /// <c>aiflow url</c>): <c>panel</c> opens the panel, the action addresses (approve, retry, open, undo, fixbase,
 /// acceptred) are done by the service on behalf of the user and the result is said by a notification, so no window is
 /// needed. Anything that changes a task needs the panel token (<c>k</c>): a page of a browser can open such an
-/// address too, and only a notification of this service knows the token.
+/// address too, and only a notification of this service knows the token. <c>show</c> opens a window
+/// (<see cref="ServiceState.Show"/> of the running service by <see cref="Create"/>; <see cref="ServiceSeams.OpenWindow"/>
+/// when not given).
 /// </summary>
-public sealed class AppAddress(ServiceSeams seams, Func<string> panelBase, PanelActionCall panelAction, Func<string> token)
+public sealed class AppAddress(ServiceSeams seams, Func<string> panelBase, PanelActionCall panelAction, Func<string> token,
+    Func<string, string>? show = null)
 {
+    private readonly Func<string, string> _show = show ?? seams.OpenWindow;
+
     /// <summary><c>URL_ACTIONS</c>: the action of the panel and the result for the notification (empty: no notification).</summary>
     public static readonly IReadOnlyDictionary<string, (string Name, (string Ru, string En)? Done)> TaskActions =
         new Dictionary<string, (string, (string, string)?)>(StringComparer.Ordinal)
@@ -52,8 +57,10 @@ public sealed class AppAddress(ServiceSeams seams, Func<string> panelBase, Panel
     public static AppAddress Create(ServiceSeams seams, ServiceClient? client = null)
     {
         client ??= new ServiceClient();
-        return new AppAddress(seams, () => ServiceState.PanelUrl(new ServiceState(seams).Ensure()),
-            (baseUrl, action, tid, project, extra) => client.PanelAction(baseUrl, action, tid, project, extra), ServiceClient.PanelToken);
+        var state = new ServiceState(seams);
+        return new AppAddress(seams, () => ServiceState.PanelUrl(state.Ensure()),
+            (baseUrl, action, tid, project, extra) => client.PanelAction(baseUrl, action, tid, project, extra), ServiceClient.PanelToken,
+            url => state.Show(url));
     }
 
     /// <summary>
@@ -82,7 +89,7 @@ public sealed class AppAddress(ServiceSeams seams, Func<string> panelBase, Panel
 
         if (action is "" or "panel")
         {
-            seams.OpenWindow(panel);
+            _show(panel);
             return 0;
         }
 
@@ -120,7 +127,7 @@ public sealed class AppAddress(ServiceSeams seams, Func<string> panelBase, Panel
         if (!done && action == "open")
         {
             // the task has no session yet (it is only queued): the panel waits for it and opens it (openFromLink of ui.html)
-            seams.OpenWindow(PanelLinks.TaskOpenUrl(project, tid, panel, app: false));
+            _show(PanelLinks.TaskOpenUrl(project, tid, panel, app: false));
             return 0;
         }
 

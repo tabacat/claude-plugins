@@ -33,14 +33,20 @@ public sealed record DesktopVerbSeams
 
     /// <summary>The time of the log line.</summary>
     public TimeProvider Clock { get; init; } = TimeProvider.System;
+
+    /// <summary>
+    /// <c>open</c> without a child: the running service of the home opened its window (<see cref="ServiceState.ShowRunning"/>);
+    /// false: <c>up --open</c> starts it.
+    /// </summary>
+    public Func<string, bool> ShowRunning { get; init; } = home => ServiceState.ShowRunning(home, BuildInfo.Version);
 }
 
 /// <summary>
 /// <c>aiflow desktop &lt;mode&gt;</c>: the command of the desktop entries (the autostart, the <c>aiflow://</c> handler,
 /// the Start menu shortcut, the MCP entry of the Claude app). The system starts them with a short environment: the verb
 /// runs this binary again as a separate process with the PATH of a login shell, the output of the background modes
-/// appended to <c>service.log</c>. Modes: <c>service</c>, <c>open</c> (<c>up --open</c>), <c>url &lt;address&gt;</c>,
-/// <c>mcp</c>.
+/// appended to <c>service.log</c>. Modes: <c>service</c>, <c>open</c> (<c>show</c> to the running service, else
+/// <c>up --open</c>), <c>url &lt;address&gt;</c>, <c>mcp</c>.
 /// </summary>
 public static class DesktopVerb
 {
@@ -82,6 +88,11 @@ public static class DesktopVerb
         {
             var log = Path.Combine(home, "service.log");
             AppendLog(log, $"{Stamp(seams)} {Label(mode)}: {exe} {BuildInfo.Current}\n");
+            if (mode == "open" && seams.ShowRunning(home))
+            {
+                return 0; // the running service opened the window: no second aiflow
+            }
+
             return seams.Spawn(new DesktopChild([exe, .. verbArgs], home, env, log));
         }
 

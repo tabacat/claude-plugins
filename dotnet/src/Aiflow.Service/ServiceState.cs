@@ -15,6 +15,10 @@ public sealed class ServiceState(ServiceSeams? seams = null)
     /// <summary><c>DOWN</c>: the marker of a service stopped by the user.</summary>
     public const string DownMarker = "service.down";
 
+    // the last Ensure: what it returned and the answer of ping (null: a service of 2.0.x)
+    private JsonObject? _ensured;
+    private JsonObject? _ping;
+
     public ServiceSeams Seams { get; } = seams ?? new ServiceSeams();
 
     public ServiceClient Client => new(clock: Seams.Clock);
@@ -167,27 +171,122 @@ public sealed class ServiceState(ServiceSeams? seams = null)
 
     /// <summary>
     /// <c>ensure</c>: the service runs and is not older than this app, else it is (re)started. An
-    /// explicit request of the user: removes the "stopped by the user" marker.
+    /// explicit request of the user: removes the "stopped by the user" marker. Running: the guard of the home is held
+    /// (<see cref="ServiceInstance"/>), or a service of 2.0.x holds a live <c>service.lock</c>. An older one of 2.0.x is
+    /// stopped by its pid; an older one with the guard is replaced by the new service itself. The start gate keeps two
+    /// clients from starting two services; the wait ends when <c>ping</c> answers.
     /// </summary>
     public JsonObject Ensure(double wait = 20)
     {
         File.Delete(Path.Combine(Home, DownMarker));
-        var data = Info();
-        if (data is not null && Outdated(data))
+        _ping = null;
+        using var gate = ServiceInstance.StartGate(Home, TimeSpan.FromSeconds(wait + 10));
+        if (!ServiceInstance.Held(Home))
         {
-            Stop(markDown: false);
-            data = null;
-        }
+            var legacy = Info();
+            if (legacy is not null && Outdated(legacy))
+            {
+                Stop(markDown: false);
+                legacy = null;
+            }
 
-        if (data is null)
-        {
+            if (legacy is not null)
+            {
+                return _ensured = WaitForLegacy(wait); // a service of 2.0.x of this version or newer: no pipe
+            }
+
             Spawn();
+        }
+        else if (ServiceInstance.Ping(Home, TimeSpan.FromSeconds(1)) is { } running && Outdated(running))
+        {
+            Spawn(); // the new service asks the older one to stop
         }
 
         var deadline = Seams.Clock.GetUtcNow().AddSeconds(wait);
         while (true)
         {
-            data = Info();
+            if (ServiceInstance.Held(Home) && ServiceInstance.Ping(Home, TimeSpan.FromSeconds(1)) is { } ping && !Outdated(ping))
+            {
+                _ping = ping;
+                return _ensured = Running(ping);
+            }
+
+            if (Seams.Clock.GetUtcNow() >= deadline)
+            {
+                throw NotStarted();
+            }
+
+            Seams.Sleep(TimeSpan.FromMilliseconds(200));
+        }
+    }
+
+    /// <summary>
+    /// Opens the window of the service panel (or of <paramref name="url"/>), the service started when needed
+    /// (<see cref="Ensure"/>): the running service opens it on a <c>show</c>, so the window is not a child of this
+    /// process. A service of 2.0.x, a service in another Windows session (the window must open on this screen) or a
+    /// <c>show</c> that failed: this process opens it. → how it opened; empty when the service has no panel.
+    /// </summary>
+    public string Show(string? url = null)
+    {
+        var data = _ensured ?? Ensure();
+        var target = string.IsNullOrEmpty(url) ? PanelUrl(data) : url;
+        if (target.Length == 0)
+        {
+            return string.Empty;
+        }
+
+        if (_ping is { } ping && (Py.Int(ping["session"]) ?? -1) == ServiceInstance.Session())
+        {
+            // the start of the window through WMI takes seconds
+            var reply = ServiceInstance.Send(Home, new JsonObject { ["cmd"] = "show", ["url"] = target }, TimeSpan.FromSeconds(60));
+            if (ServiceInstance.Ok(reply))
+            {
+                return Py.Str(reply!["how"]);
+            }
+        }
+
+        return Seams.OpenWindow(target);
+    }
+
+    /// <summary>
+    /// The window of the running service of the home without a start (<c>aiflow desktop open</c>): a service with the
+    /// guard, not older than <paramref name="ownVersion"/>, in this Windows session, opened it. False: start the long way.
+    /// </summary>
+    public static bool ShowRunning(string home, string ownVersion)
+    {
+        if (!ServiceInstance.Held(home) || ServiceInstance.Ping(home, TimeSpan.FromSeconds(1)) is not { } ping
+            || Older(Py.AsString(ping["version"]), ownVersion) || (Py.Int(ping["session"]) ?? -1) != ServiceInstance.Session())
+        {
+            return false;
+        }
+
+        return ServiceInstance.Ok(ServiceInstance.Send(home, new JsonObject { ["cmd"] = "show" }, TimeSpan.FromSeconds(60)));
+    }
+
+    // the files of the service that answered (service.json carries panel_error), else what its answer says
+    private static JsonObject Running(JsonObject ping)
+    {
+        if (Info() is { } info && Py.Int(info["pid"]) == Py.Int(ping["pid"]))
+        {
+            return info;
+        }
+
+        var data = new JsonObject { ["pid"] = ping["pid"]?.DeepClone(), ["version"] = ping["version"]?.DeepClone(), ["build"] = ping["build"]?.DeepClone() };
+        if (Uri.TryCreate(Py.AsString(ping["url"]), UriKind.Absolute, out var url))
+        {
+            data["port"] = url.Port;
+        }
+
+        return data;
+    }
+
+    // a service of 2.0.x: its files say when it finished its start
+    private JsonObject WaitForLegacy(double wait)
+    {
+        var deadline = Seams.Clock.GetUtcNow().AddSeconds(wait);
+        while (true)
+        {
+            var data = Info();
             var late = Seams.Clock.GetUtcNow() >= deadline;
             if (data is not null && Py.Truthy(data["version"]) && (data.ContainsKey("port") || late))
             {
@@ -196,12 +295,17 @@ public sealed class ServiceState(ServiceSeams? seams = null)
 
             if (late)
             {
-                var log = Path.Combine(Home, "service.log");
-                throw new AiflowError(Lang.L($"служба aiflow не запустилась, см. {log}", $"the aiflow service did not start, see {log}"));
+                throw NotStarted();
             }
 
             Seams.Sleep(TimeSpan.FromMilliseconds(200));
         }
+    }
+
+    private static AiflowError NotStarted()
+    {
+        var log = Path.Combine(Home, "service.log");
+        return new AiflowError(Lang.L($"служба aiflow не запустилась, см. {log}", $"the aiflow service did not start, see {log}"));
     }
 
     /// <summary><c>_foreign_monitor</c>: the pid of a session monitor of an older version that holds the project, or 0.</summary>
@@ -310,11 +414,13 @@ public sealed class ServiceState(ServiceSeams? seams = null)
     /// <paramref name="browser"/> finds the browser of the app window (<see cref="Browser"/> by default),
     /// <paramref name="desktop"/> finds the shell (none by default), <paramref name="aiflowExe"/> is the executable the
     /// shell runs again when it is started without an address, <paramref name="start"/> starts a command line (a test
-    /// gives its own); a shell that does not start falls back to the rest without a word.
+    /// gives its own); a shell that does not start falls back to the rest without a word. <paramref name="startShell"/>
+    /// starts the shell outside the process tree of the caller (the WMI start of Windows): <c>aiflow down</c> kills the
+    /// tree of the service, the window stays; when it does not start the shell, <paramref name="start"/> does.
     /// </summary>
     public static string OpenWindow(string url, Func<string?> installedApp, Func<string, bool> shellOpen,
         Func<List<string>?>? browser = null, Func<string?>? desktop = null, string? aiflowExe = null,
-        Func<List<string>, bool>? start = null)
+        Func<List<string>, bool>? start = null, Func<List<string>, bool>? startShell = null)
     {
         start ??= StartCommand;
         if (desktop?.Invoke() is { } shell)
@@ -326,7 +432,7 @@ public sealed class ServiceState(ServiceSeams? seams = null)
             }
 
             command.Add($"--home={Home}");
-            if (start(command))
+            if ((startShell?.Invoke(command) ?? false) || start(command))
             {
                 return Lang.L("окно aiflow", "the aiflow window");
             }
@@ -345,6 +451,31 @@ public sealed class ServiceState(ServiceSeams? seams = null)
         // not webbrowser: in a session of Claude Code BROWSER is `true`
         shellOpen(url);
         return Lang.L("браузер", "the browser");
+    }
+
+    /// <summary>
+    /// The Windows command line of a program and its arguments, each in quotes by the rules of <c>CommandLineToArgvW</c>
+    /// (the backslashes before a quote doubled): what a WMI start passes to the program as it is.
+    /// </summary>
+    public static string CommandLine(IEnumerable<string> command) => string.Join(' ', command.Select(Quote));
+
+    private static string Quote(string arg)
+    {
+        var quoted = new System.Text.StringBuilder("\"");
+        var slashes = 0;
+        foreach (var ch in arg)
+        {
+            if (ch == '\\')
+            {
+                slashes++;
+                continue;
+            }
+
+            quoted.Append('\\', ch == '"' ? (slashes * 2) + 1 : slashes).Append(ch);
+            slashes = 0;
+        }
+
+        return quoted.Append('\\', slashes * 2).Append('"').ToString();
     }
 
     private static bool StartCommand(List<string> command)

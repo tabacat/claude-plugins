@@ -98,16 +98,26 @@ public abstract class ServiceCase : IDisposable
 
     protected string Home => Env.AiflowHome;
 
+    /// <summary>The fake running service of <see cref="FakeRunning"/> (null: none, or a service of 2.0.x).</summary>
+    protected FakeService? Running { get; private set; }
+
+    /// <summary>The addresses the running service was asked to <c>show</c>.</summary>
+    protected List<string> ShownUrls { get; } = [];
+
     /// <summary>
-    /// A running service of this process: <c>service.lock</c> and <c>service.json</c> in the home. The lock carries the
-    /// real time: a lock older than the start of its process is the pid of another, finished process.
+    /// A running service of this process: <c>service.lock</c> and <c>service.json</c> in the home and, when
+    /// <paramref name="piped"/>, its guard and channel (<see cref="FakeService"/>, replacing the previous one); without,
+    /// a service of 2.0.x. The lock carries the real time: a lock older than the start of its process is the pid of
+    /// another, finished process.
     /// </summary>
-    protected void FakeRunning(string version = "1.0.0", int port = 8765)
+    protected void FakeRunning(string version = "1.0.0", int port = 8765, bool piped = true)
     {
         PyJson.Write(Path.Combine(Home, "service.lock"),
             new JsonObject { ["pid"] = Environment.ProcessId, ["at"] = Time.Iso(), ["version"] = version, ["build"] = version });
         PyJson.Write(Path.Combine(Home, "service.json"),
             new JsonObject { ["pid"] = Environment.ProcessId, ["version"] = version, ["build"] = version, ["port"] = port });
+        Running?.Dispose();
+        Running = piped ? new FakeService(Home, version, port, url => ShownUrls.Add(url)) : null;
     }
 
     /// <summary>The events of the project log (<c>events.jsonl</c>).</summary>
@@ -121,6 +131,7 @@ public abstract class ServiceCase : IDisposable
 
     public virtual void Dispose()
     {
+        Running?.Dispose();
         Project.Dispose();
         Env.Dispose();
         LogText.Dispose();
