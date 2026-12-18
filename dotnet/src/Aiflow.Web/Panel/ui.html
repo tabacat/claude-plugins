@@ -830,6 +830,7 @@ body.modal-open { overflow: hidden; }
 .addp-dlg .pchecks .l.warn { color: var(--w-wait); }
 .addp-dlg .pchecks .m { width: 14px; flex: none; font-weight: 700; text-align: center; }
 .addp-dlg .pgrid { display: grid; grid-template-columns: minmax(0, 1fr) 150px 120px; gap: 6px 12px; align-items: end; }
+.addp-dlg .pgrid[hidden] { display: none; }
 .addp-dlg .pgrid label { font-size: 13px; font-weight: 600; }
 .addp-dlg .pgrid input, .addp-dlg .pgrid select { height: 34px; min-height: 0; padding: 0 10px; border-radius: 8px; font-size: 13.5px; width: 100%; }
 .addp-dlg .pgrid input[readonly] { background: var(--surface-2); }
@@ -1706,7 +1707,9 @@ async function addProject() {
       const name = form.querySelector("#addp-name"), base = form.querySelector("#addp-base"), par = form.querySelector("#addp-par");
       const sub = form.querySelector('button[type="submit"]');
       const line = (mark, text, cls) => `<div class="l${cls ? " " + cls : ""}"><span class="m" aria-hidden="true">${mark}</span><span>${esc(text)}</span></div>`;
-      const show = (state, lines) => { box.hidden = !state; box.className = "pchecks" + (state ? " " + state : ""); box.innerHTML = (lines || []).join(""); };
+      const grid = form.querySelector(".pgrid");
+      // нет папки или нет git — строки имени, ветки и сессий скрыты (макет add-project-bad)
+      const show = (state, lines, noRepo) => { grid.hidden = !!noRepo; box.hidden = !state; box.className = "pchecks" + (state ? " " + state : ""); box.innerHTML = (lines || []).join(""); };
       const fill = (d) => {
         name.value = d ? d.name : "";
         base.innerHTML = d ? (d.branches || []).map(b => `<option${b === d.base ? " selected" : ""}>${esc(b)}</option>`).join("") : "";
@@ -1729,10 +1732,10 @@ async function addProject() {
         try { d = await postAction({ action: "probe_project", value: v }); }
         catch (e) { if (my === seq) { probed = ""; show("bad", [line("✗", e.message)]); fill(null); } return; }
         if (my !== seq) return;  // путь уже другой: ответ устарел
-        if (!d.exists) { show("bad", [line("✗", T("папка не найдена", "folder not found"))]); return fill(null); }
+        if (!d.exists) { show("bad", [line("✗", T("папка не найдена", "folder not found"))], true); return fill(null); }
         if (!d.git) {
           show("bad", [line("✗", T("в папке нет git-репозитория — выберите корень репозитория или выполните git init",
-            "the folder has no git repository — choose the root of the repository or run git init"))]);
+            "the folder has no git repository — choose the root of the repository or run git init"))], true);
           return fill(null);
         }
         const lines = [line("✓", T(`git-репозиторий, ветка ${d.branch || "—"}`, `git repository, branch ${d.branch || "—"}`)),
