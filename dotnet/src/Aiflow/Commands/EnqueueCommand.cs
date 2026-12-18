@@ -562,9 +562,12 @@ public static partial class EnqueueCommand
         foreach (var i in ids)
         {
             var state = started.Contains(i) ? L("сессия запущена", "session started") : L("сессия запустится позже", "the session starts later");
-            c.Print($"  {i}: {PanelLinks.TaskOpenUrl(key, i, baseUrl, app: false)} ({state})");
+            c.Print($"  {Hyperlink(PanelLinks.TaskOpenUrl(key, i, baseUrl, app: false), i)} ({state})");
         }
     }
+
+    /// <summary>An OSC 8 hyperlink: the terminal shows only <paramref name="label"/>, a click opens <paramref name="url"/>.</summary>
+    public static string Hyperlink(string url, string label) => $"\u001b]8;;{url}\u001b\\{label}\u001b]8;;\u001b\\";
 
     private static bool IsTerminal(JsonObject t) => TaskStates.Terminal.Contains(Py.Str(t["state"]));
 

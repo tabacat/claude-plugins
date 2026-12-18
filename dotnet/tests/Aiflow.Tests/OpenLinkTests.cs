@@ -1,7 +1,6 @@
 using System.Text.Json.Nodes;
 using Aiflow.Commands;
 using Aiflow.Core;
-using Aiflow.View;
 
 namespace Aiflow.Tests;
 
@@ -32,7 +31,9 @@ public sealed class OpenLinkTests : CliCase
         Assert.Contains("В очереди: 2 — a, b", output);
         foreach (var i in new[] { "a", "b" })
         {
-            Assert.Contains($"  {i}: {PanelLinks.TaskOpenUrl(_key, i, Base, app: false)} (сессия запущена)\n", output);
+            // only the id is visible, the link is behind it
+            var url = PanelLinks.TaskOpenUrl(_key, i, Base, app: false);
+            Assert.Contains($"  \u001b]8;;{url}\u001b\\{i}\u001b]8;;\u001b\\ (сессия запущена)\n", output);
         }
 
         Assert.Equal([("tick", _key)], Panel.Actions);
@@ -44,7 +45,7 @@ public sealed class OpenLinkTests : CliCase
         // a chat makes only http(s) links clickable: the aiflow:// address is for notifications only
         Links = new RegisteredProtocol();
         var output = Enqueue(["a"]);
-        Assert.Contains($"  a: {PanelLinks.TaskOpenUrl(_key, "a", Base, app: false)} ", output);
+        Assert.Contains($"  \u001b]8;;{PanelLinks.TaskOpenUrl(_key, "a", Base, app: false)}\u001b\\a\u001b]8;;\u001b\\ ", output);
         Assert.Contains($"{Base}#open=a&project=", output);
         Assert.DoesNotContain("aiflow://", output);
     }
