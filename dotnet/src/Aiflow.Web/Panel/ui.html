@@ -4079,7 +4079,7 @@ const CON_KEY = "aiflow.consoles";
 // Координатор aiflow — один чат в домашней папке aiflow на все проекты: вкладка «h», проект консоли службы «~home»
 const CON_HOME = "~home";
 const conKey = (project, task) => project === CON_HOME ? "h" : task ? `t|${project}|${task}` : `c|${project}`;
-const conAction = (c) => c.task ? "open_session" : "open_orchestrator";
+const conAction = (c) => c.task ? (c.kind === "reviewer" ? "open_reviewer" : "open_session") : "open_orchestrator";
 const conTab = (key) => CON.tabs.find(c => c.key === key);
 const conIcon = (d, size) => `<svg viewBox="0 0 ${size} ${size}" aria-hidden="true"><path d="${d}" fill="none" stroke="currentColor" stroke-width="${size === 10 ? 1.5 : 1.4}" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
 const CON_EXT = "M9 2.5h4.5V7M13.5 2.5L7.5 8.5M12 9.5v3a1 1 0 0 1-1 1H3.5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h3";
@@ -4414,7 +4414,7 @@ if (CON_WIN) window.addEventListener("pagehide", () => {
 function conItemOf(c) {
   if (!c.task) return null;
   const items = ssItems(findTask(c.project, c.task));
-  return c.view === "text" ? items.find(s => s.key === c.sel) || null : items.find(s => s.kind === "claude" && s.sid === c.sid) || null;
+  return c.view === "text" ? items.find(s => s.key === c.sel) || null : items.find(s => s.kind === (c.kind === "reviewer" ? "reviewer" : "claude") && s.sid === c.sid) || null;
 }
 // Отпустить терминал вкладки: служба закрывает attach (сессия работает дальше), xterm остаётся для следующей консоли
 async function conDetach(c) {
@@ -4429,13 +4429,18 @@ async function conDetach(c) {
   catch (e) { if (!e.silent && e.status !== 404) toastErr(T("Консоль не закрылась: ", "The console did not close: ") + e.message); }
 }
 // Щелчок по сессии шага (значок бруска, половинка раунда, точка, лента): та же вкладка задачи переключается на неё.
-// Идущая сессия Claude — в терминал; завершённая — её текст с «Продолжить»; ревью opencode — текст, только чтение.
+// Идущая сессия Claude — в терминал; завершённая — её текст с «Продолжить»; ревью opencode (любое) — терминал `opencode -s`.
 async function conItem(project, task, key) {
   if (SERVER) return;
   const s = ssItems(findTask(project, task)).find(x => x.key === key);
   if (!s) return toast(T("Сессия не найдена: состояние обновится через несколько секунд", "The session is not found: the state updates in a few seconds"));
   const c = conTab(conKey(project, task));
   if (c && c.busy) return conShow(c.key);
+  if (s.kind === "reviewer") {
+    if (c && c.view === "term" && c.kind === "reviewer" && c.sid === s.sid && c.terminal && c.state === "running") return conShow(c.key);
+    if (c) await conDetach(c);
+    return conOpen("open_reviewer", project, task, s.sid);
+  }
   const live = s.kind === "claude" && (s.state === "working" || s.state === "waiting");
   if (live) {
     if (c && c.view === "term" && c.sid === s.sid && c.terminal && c.state === "running") return conShow(c.key);
@@ -4446,7 +4451,7 @@ async function conItem(project, task, key) {
   if (tab.view !== "text" || tab.terminal) await conDetach(tab);
   tab.view = "text";
   tab.sel = key;
-  if (s.kind === "claude") tab.sid = s.sid;  // «Продолжить» откроет именно её
+  if (s.kind === "claude") { tab.sid = s.sid; if (tab.kind === "reviewer") tab.kind = "attach"; }  // «Продолжить» откроет именно её
   conShow(tab.key);
 }
 // Текст сессии в виде text: /api/transcript читает журнал Claude по id и ревью opencode по его sid

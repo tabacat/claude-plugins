@@ -208,6 +208,32 @@ public sealed class SessionTabsTests : PanelCase
     }
 
     [Fact]
+    public void Reviewer_session_in_the_panel_opens_a_terminal_instead_of_an_external_tab()
+    {
+        Add("a", new JsonObject { ["state"] = "in_review" });
+        var first = Path.Combine(Root, ".claude", "worktrees", "a");
+        Directory.CreateDirectory(first);
+        Directory.CreateDirectory(Path.Combine(Store.Runs, "a"));
+        File.WriteAllText(Path.Combine(Store.Runs, "a", "reviewer.json"), new JsonObject
+        {
+            ["runs"] = new JsonArray(new JsonObject { ["session"] = "r1", ["dir"] = first }),
+        }.ToJsonString());
+        var terminals = new FakeTerminals();
+        var actions = PanelActions(terminals);
+
+        var (status, body) = Run("open_reviewer", new JsonObject { ["id"] = "a", ["sid"] = "r1", ["target"] = "panel" }, actions: actions);
+        Assert.Equal((200, "t1", "reviewer", "r1"),
+            (status, Py.AsString(body["terminal"]), Py.AsString(body["kind"]), Py.AsString(body["sid"])));
+        var opened = terminals.Opened[0];
+        Assert.Equal(["opencode", "-s", "r1"], opened.Command);
+        Assert.Equal((first, "a", Key), (opened.Cwd, opened.Task, opened.Project));
+        Assert.Empty(Launched);
+
+        Assert.Equal(400, Run("open_reviewer", new JsonObject { ["id"] = "a", ["sid"] = "zzz", ["target"] = "panel" }, actions: actions).Status);
+        Assert.Single(terminals.Opened);
+    }
+
+    [Fact]
     public void Session_of_a_task_with_its_worktree_removed_opens_with_resume()
     {
         Add("a", new JsonObject

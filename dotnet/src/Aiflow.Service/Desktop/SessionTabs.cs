@@ -204,6 +204,26 @@ public sealed partial class SessionTabs(ServiceSeams seams)
         return resume ? [claude, "--resume", sid] : [claude, "attach", sid];
     }
 
+    /// <summary>
+    /// The command of a reviewer session in a terminal of the panel: <c>opencode -s</c>. The same checks as
+    /// <see cref="OpenTerminal"/> with <c>tool</c> <c>opencode</c>.
+    /// </summary>
+    public IReadOnlyList<string> ReviewerCommand(string sid)
+    {
+        if (!SessionIdRegex().IsMatch(sid))
+        {
+            throw new AiflowError(L("некорректный id сессии", "invalid session id"));
+        }
+
+        var exe = seams.OpencodeExe();
+        if (string.IsNullOrEmpty(exe))
+        {
+            throw new AiflowError(L("opencode не найден", "opencode is not found"));
+        }
+
+        return [exe, "-s", sid];
+    }
+
     /// <summary>The command of an interactive <c>claude</c> in a terminal of the panel (it asks to trust the folder).</summary>
     public IReadOnlyList<string> InteractiveCommand() => [seams.Which("claude") ?? "claude"];
 
