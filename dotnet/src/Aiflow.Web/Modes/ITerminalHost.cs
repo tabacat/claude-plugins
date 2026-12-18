@@ -8,7 +8,7 @@ namespace Aiflow.Server.Modes;
 /// What a terminal of the panel runs: <paramref name="Command"/> (the program and its arguments) in
 /// <paramref name="Cwd"/>, for the session <paramref name="Sid"/> of the task <paramref name="Task"/> (null: the
 /// coordinator chat) of the project <paramref name="Project"/> (its panel key). <paramref name="Kind"/>: <c>attach</c>,
-/// <c>resume</c>, <c>coordinator</c> or <c>trust</c> (an interactive <c>claude</c> where the user answers the trust prompt of a folder).
+/// <c>resume</c>, <c>reviewer</c> (<c>opencode -s</c>), <c>coordinator</c> or <c>trust</c> (an interactive <c>claude</c> where the user answers the trust prompt of a folder).
 /// </summary>
 public sealed record TerminalRequest(string Kind, string Project, string? Task, string Sid, string Cwd, IReadOnlyList<string> Command)
 {

@@ -481,6 +481,17 @@ public sealed partial class PanelActions
         var dir = Py.Truthy(run["dir"]) ? Py.Str(run["dir"]) : string.Empty;
         var where = dir.Length > 0 && Directory.Exists(dir) ? dir : store.Root;
         var session = Py.Str(run["session"]);
+        if (InPanel(body))
+        {
+            // the reviewer session in a terminal of the panel; a review that still runs is opened the same way as by the menu
+            var info = Terminals().Open(new TerminalRequest("reviewer", PanelLinks.ProjectKey(store.Root), tid, session, where,
+                _c.Tabs.ReviewerCommand(session))
+            {
+                Environment = SessionTabs.PanelEnv(),
+            });
+            return Ok(new JsonObject { ["terminal"] = info.Id, ["kind"] = "reviewer", ["sid"] = session });
+        }
+
         var title = L("ревьюер ", "reviewer ") + SessionTabs.SessionTitle(t, session);
         var tab = $"{(title.Length > 50 ? title[..50] : title)} · {(session.Length > 6 ? session[^6..] : session)}";
         var place = _c.Tabs.OpenTerminal(where, session, tab, tool: "opencode");
