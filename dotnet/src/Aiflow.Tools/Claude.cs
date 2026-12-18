@@ -34,8 +34,11 @@ public interface IClaude
     /// <summary><c>stop</c>.</summary>
     bool Stop(string sid);
 
-    /// <summary><c>attached</c>: the session is open in a terminal (<c>claude attach &lt;sid&gt;</c> runs).</summary>
-    bool Attached(string sid);
+    /// <summary>
+    /// <c>attached</c>: where the session is open (<c>claude attach &lt;sid&gt;</c> runs): nowhere, only in panel consoles
+    /// (<see cref="PanelAttaches"/>) or in an external terminal.
+    /// </summary>
+    Attachment Attached(string sid);
 
     /// <summary><c>rm</c>.</summary>
     bool Rm(string sid);
@@ -196,7 +199,7 @@ public sealed partial class Claude : IClaude
 
     public bool Stop(string sid) => _run([Bin, "stop", sid], Root, 60, Env).ExitCode == 0;
 
-    public bool Attached(string sid) => AttachProbe.Running(sid);
+    public Attachment Attached(string sid) => AttachProbe.Find(sid, PanelAttaches.Pids(PanelAttaches.DefaultPath(), sid));
 
     public bool Rm(string sid) => _run([Bin, "rm", sid], Root, 60, Env).ExitCode == 0;
 

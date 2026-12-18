@@ -35,8 +35,11 @@ public sealed class FakeClaude(TimeProvider? clock = null) : IClaude
     /// <summary><c>fork_on_resume</c>: claude --resume --bg copies a live session instead of continuing it.</summary>
     public bool ForkOnResume { get; set; }
 
-    /// <summary>Sessions open in a terminal tab (claude attach).</summary>
+    /// <summary>Sessions open in an external terminal tab (claude attach).</summary>
     public HashSet<string> AttachedIds { get; } = [];
+
+    /// <summary>Sessions open only in a console of the panel (claude attach under a registered console).</summary>
+    public HashSet<string> PanelIds { get; } = [];
 
     public IReadOnlyDictionary<string, JsonObject> Agents() =>
         Sessions.ToDictionary(x => x.Key, x => (JsonObject)x.Value.DeepClone());
@@ -130,7 +133,8 @@ public sealed class FakeClaude(TimeProvider? clock = null) : IClaude
         return true;
     }
 
-    public bool Attached(string sid) => AttachedIds.Contains(sid);
+    public Attachment Attached(string sid) =>
+        AttachedIds.Contains(sid) ? Attachment.External : PanelIds.Contains(sid) ? Attachment.Panel : Attachment.None;
 
     /// <summary><c>finish_turn</c>: the session ends its turn <paramref name="minutesAgo"/> minutes ago.</summary>
     public void FinishTurn(string sid, string state = "done", double minutesAgo = 0)

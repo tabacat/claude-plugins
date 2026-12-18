@@ -345,6 +345,24 @@ public sealed partial class PanelTests : IDisposable
     }
 
     [Fact]
+    public void Idle_and_continued_step_sessions_open_in_the_console()
+    {
+        var page = File.ReadAllText(PluginFile("ui.html"));
+
+        // an idle session (its turn is over, it lives on) opens in the terminal like a working one
+        Assert.Contains("s.state === \"waiting\" || s.state === \"idle\");", page, StringComparison.Ordinal);
+        Assert.Contains("idle: T(\"ждёт хода\", \"idle\")", page, StringComparison.Ordinal);
+        Assert.Contains("сессия шага ждёт хода", page, StringComparison.Ordinal);
+        // a stopped session with a continuation opens the continuation: open_session with the old sid answers moved
+        Assert.Contains("const next = s.kind === \"claude\" && !live ? ssContinuation(items, s.sid) : null;", page, StringComparison.Ordinal);
+        Assert.Contains("x.continues === at", page, StringComparison.Ordinal);
+        // a console tab follows the continuation of its session once, and only when there is one
+        Assert.Contains("} else if (!CON_WIN) conFollow(c, t);", page, StringComparison.Ordinal);
+        Assert.Contains("if (!items.some(x => x.kind === \"claude\" && x.continues === c.sid)) return;", page, StringComparison.Ordinal);
+        Assert.Contains("c.followed = old;", page, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Plugin_page_loads_fonts_from_the_served_folder()
     {
         Assert.Contains("fonts/", File.ReadAllText(PluginFile("ui.html")), StringComparison.Ordinal);

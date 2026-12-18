@@ -210,6 +210,52 @@ public sealed class SessionStepsTests : ViewCase
     }
 
     [Fact]
+    public void AListedSessionThatFinishedItsTurnIsIdleAndAnUnlistedOneEnded()
+    {
+        // this happened: a woken review fix stood idle in the console, and the step list showed it as ended history
+        AddNew("a", new JsonObject
+        {
+            ["state"] = "in_progress",
+            ["sessions"] = new JsonObject { ["worker"] = new JsonArray(Entry("w1", 30), Entry("w2", 10)) },
+        });
+        var row = Row(sessions: J("""{"w2": {"state": "done"}}"""));
+        Assert.Equal(["w1 ended", "w2 idle"], Items(row).Select(i => $"{i["key"]} {i["state"]}"));
+        Assert.Null(row["session_now"]); // an idle session does not work now
+    }
+
+    [Fact]
+    public void AnIdleFixHalfIsIdle()
+    {
+        AddNew("a", new JsonObject
+        {
+            ["state"] = "in_review",
+            ["pr"] = 5,
+            ["sessions"] = new JsonObject { ["worker"] = new JsonArray(Entry("w1", 100), Entry("w2", 40, "review_fix")) },
+        });
+        WriteRuns(Run("ses_r", 1, 50));
+        var row = Row(sessions: J("""{"w2": {"state": "done"}}"""));
+        Assert.Equal("idle", (string?)Rounds(row)[0]["fix"]!["state"]);
+    }
+
+    [Fact]
+    public void AWokenSessionNamesTheSessionItContinues()
+    {
+        var woken = Entry("w2", 10);
+        woken["continues"] = "w1";
+        AddNew("a", new JsonObject
+        {
+            ["state"] = "in_progress",
+            ["sessions"] = new JsonObject { ["worker"] = new JsonArray(Entry("w1", 30), woken) },
+        });
+        var row = Row(sessions: J("""{"w2": {"state": "working"}}"""));
+        Assert.Equal(["w1 -", "w2 w1"], Items(row).Select(i => $"{i["key"]} {(string?)i["continues"] ?? "-"}"));
+        Assert.Equal(["w1 -", "w2 w1"],
+            ((JsonArray)row["sessions"]!).Select(s => $"{s!["id"]} {(string?)s["continues"] ?? "-"}"));
+        Assert.False(((JsonObject)((JsonArray)row["sessions"]!)[0]!).ContainsKey("continues")); // absent, not null
+        Assert.False(Items(row)[0].ContainsKey("continues"));
+    }
+
+    [Fact]
     public void ATaskWithoutSessionsHasNoSteps()
     {
         AddNew("a", new JsonObject { ["state"] = "new" });

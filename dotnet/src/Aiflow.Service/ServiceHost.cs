@@ -4,6 +4,7 @@ using Aiflow.Server;
 using Aiflow.Server.Modes;
 using Aiflow.Service.Actions;
 using Aiflow.Service.Terminal;
+using Aiflow.Tools;
 using Aiflow.View;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.Extensions.DependencyInjection;
@@ -1014,7 +1015,9 @@ public sealed class PanelHost(ServiceHost host) : IDisposable
         var builder = WebHost.CreateBuilder([]);
         builder.Logging.ClearProviders();
         var projects = new LocalProjects(roots, clock, sessions: sessions ?? host?.Sessions);
-        var terminals = new TerminalHost(clock, log: host is null ? null : host.LogLine);
+        // the service writes the registry of its attach consoles: the queue tells by it a session watched in the panel
+        var terminals = new TerminalHost(clock, log: host is null ? null : host.LogLine,
+            registry: host is null ? null : PanelAttaches.DefaultPath());
         builder.Services.AddSingleton(clock);
         builder.Services.AddSingleton<IProjectSource>(projects);
         builder.Services.AddSingleton<IActionTarget>(ActionsOf(projects, host, wake, seams ?? host?.Seams ?? new ServiceSeams { Clock = clock }, terminals));
