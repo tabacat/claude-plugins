@@ -183,7 +183,7 @@ header.top { position: sticky; top: 0; z-index: 30; background: var(--surface); 
 main { max-width: none; }
 header.top { margin-bottom: 0; }
 .banner { margin: 12px 0; }
-.split { display: grid; grid-template-columns: 248px minmax(0, 1fr) 384px; margin: 0 calc(-1 * var(--pad)) -40px;
+.split { display: grid; grid-template-columns: 248px minmax(0, 1fr) var(--steps-w, 384px); margin: 0 calc(-1 * var(--pad)) -40px;
   min-height: calc(100vh - var(--head-h, 64px)); }
 .board { min-width: 0; padding: 16px 24px 40px; }
 /* остальные вкладки — в центральной колонке; читаемая ширина, как раньше у main */
@@ -216,6 +216,11 @@ button.ppick:hover { background: transparent; }
 .pbar i.fail { background: var(--fail-ring); } .pbar i.wait { background: var(--hook-wait); } .pbar i.run { background: var(--hook-run); }
 .pbar i.nil { background: var(--line); }
 .steps { border-left: 1px solid var(--rule); display: flex; flex-direction: column; min-height: 0; }
+/* ручка ширины правой колонки: тянуть левый край; двойной щелчок — ширина по умолчанию. Ширина своя у шагов и у консоли */
+.steps .sgrip { position: absolute; top: 0; bottom: 0; left: -3px; width: 6px; z-index: 5; cursor: col-resize; touch-action: none; }
+.steps .sgrip:hover, .steps .sgrip.drag { background: color-mix(in srgb, var(--ink) 14%, transparent); }
+.split.con.wide .steps .sgrip { display: none; }
+body.sdrag { user-select: none; cursor: col-resize; }
 .steps .stabs { display: flex; align-items: flex-end; gap: 2px; padding: 6px 8px 0; background: var(--surface-2); border-bottom: 1px solid var(--rule); }
 .steps .stab { height: 32px; min-height: 0; padding: 0 12px; border: 0; border-radius: 8px 8px 0 0; background: transparent; font-size: 13px; color: var(--ink-2); gap: 6px; }
 .steps .stab[aria-selected="true"] { font-weight: 600; color: var(--ink); background: var(--surface); box-shadow: inset 0 0 0 1px var(--rule);
@@ -280,7 +285,7 @@ button.ppick:hover { background: transparent; }
 .stepsbtn { display: none; }
 @media (max-width: 1439px) {
   .split { grid-template-columns: 248px minmax(0, 1fr); }
-  .steps { position: fixed; top: var(--head-h, 64px); right: 0; bottom: 0; height: auto; width: min(400px, 100vw); z-index: 25;
+  .steps { position: fixed; top: var(--head-h, 64px); right: 0; bottom: 0; height: auto; width: min(var(--steps-w, 400px), 100vw); z-index: 25;
     border-left: 0; box-shadow: var(--sh-dialog); }
   .steps:not(.open) { display: none; }
   .steps .sclose { display: inline-flex; }
@@ -288,7 +293,7 @@ button.ppick:hover { background: transparent; }
 }
 /* Консоль сессии (дизайн v2.1.0, только локальная панель): вкладки рядом с «Текущими шагами», шапка, полоса «в другом
    окне» и терминал службы (xterm.js). Пока открыта консоль, колонка шире — 760px; «развернуть» отдаёт ей место доски. */
-.split.con { grid-template-columns: 248px minmax(0, 1fr) 760px; }
+.split.con { grid-template-columns: 248px minmax(0, 1fr) var(--con-w, 760px); }
 .split.con.wide { grid-template-columns: 248px minmax(0, 1fr); }
 .split.con.wide .board { display: none; }
 .steps .ctabs { display: contents; }
@@ -342,7 +347,7 @@ button.ppick:hover { background: transparent; }
 @media (max-width: 1439px) {
   .split.con, .split.con.wide { grid-template-columns: 248px minmax(0, 1fr); }
   .split.con.wide .board { display: block; }
-  .split.con .steps { width: min(760px, 100vw); }
+  .split.con .steps { width: min(var(--con-w, 760px), 100vw); }
   .split.con.wide .steps { width: auto; left: 0; }
 }
 /* статистика по дням */
@@ -793,7 +798,7 @@ body.modal-open { overflow: hidden; }
 
 /* Консоль, вынесенная в отдельное окно (/terminal/<id>, класс conwin): только шапка консоли и терминал на всё окно —
    без шапки панели, доски, боковых колонок и вкладок других консолей. В оболочке aiflow шапка консоли — заголовок окна. */
-html.conwin header.top, html.conwin .plist, html.conwin .board, html.conwin .steps .stabs, html.conwin #offline { display: none; }
+html.conwin header.top, html.conwin .plist, html.conwin .board, html.conwin .steps .stabs, html.conwin .steps .sgrip, html.conwin #offline { display: none; }
 html.conwin, html.conwin body { height: 100%; overflow: hidden; }
 html.conwin .split { display: block; margin: 0; min-height: 0; }
 html.conwin .split .steps { position: fixed; inset: 0; width: auto; height: auto; border-left: 0; box-shadow: none; z-index: auto; display: flex; }
@@ -990,6 +995,7 @@ html.conwin.desktop .chead { app-region: drag; -webkit-app-region: drag; min-hei
 </div>
 </div>
 <aside class="steps" id="steps" aria-label="Текущие шаги и консоли" data-en-aria-label="Current steps and consoles">
+  <div class="sgrip" id="stepsgrip" role="separator" aria-orientation="vertical" aria-label="Ширина панели" data-en-aria-label="Panel width" title="Потяните, чтобы изменить ширину; двойной щелчок — по умолчанию" data-en-title="Drag to change the width; double-click to reset"></div>
   <div class="stabs" role="tablist" aria-label="Панели" data-en-aria-label="Panels">
     <button type="button" class="stab" role="tab" id="stepstab" aria-selected="true" aria-controls="stepsbody"><span data-en="Current steps">Текущие шаги</span><span class="c" id="stepscount"></span></button>
     <span class="ctabs" id="ctabs" role="none"></span>
@@ -4169,10 +4175,13 @@ async function conTerm(c) {
   el.className = "cterm";
   el.hidden = CON.active !== c.key;
   $("clog").append(el);
-  // Курсор — тонкая черта без мигания: блок по умолчанию закрывает знак целиком, а мигание xterm начинает заново
-  // при каждом сдвиге курсора, и под постоянной перерисовкой TUI (claude) оно идёт рывками без ровного интервала
-  const term = new Terminal({ fontFamily: '"JetBrains Mono", ui-monospace, Consolas, monospace', fontSize: 12.5, lineHeight: 1.2,
-    cursorStyle: "bar", cursorWidth: 2, cursorInactiveStyle: "bar", cursorBlink: false, scrollback: 10000, theme: CON_THEME,
+  // Курсор — черта в 3px (блок закрывает знак целиком). Мигает только в простое: conCursorBusy выключает мигание на
+  // каждый ввод и вывод и включает его через CON_IDLE_MS тишины, иначе xterm начинает мигание заново при каждом сдвиге
+  // курсора, и под перерисовкой TUI (claude) оно идёт рывками.
+  // lineHeight 1: при большей высоте строки блочные знаки (логотип claude ▐▛███▜▌) не смыкаются по вертикали — между
+  // строками полосы, а ячейка выше обычной, и логотип выходит узким.
+  const term = new Terminal({ fontFamily: '"JetBrains Mono", ui-monospace, Consolas, monospace', fontSize: 12.5, lineHeight: 1,
+    cursorStyle: "bar", cursorWidth: 3, cursorInactiveStyle: "bar", cursorBlink: false, scrollback: 10000, theme: CON_THEME,
     linkHandler: { activate: (e, uri) => conOpenLink(uri), allowNonHttpProtocols: false } });
   const fit = new FitAddon.FitAddon();
   term.loadAddon(fit);
@@ -4182,12 +4191,52 @@ async function conTerm(c) {
   if (window.WebglAddon) {
     try { const gl = new WebglAddon.WebglAddon(); gl.onContextLoss(() => gl.dispose()); term.loadAddon(gl); } catch (e) {}
   }
-  term.onData(d => conSend(c, conEnc.encode(d)));
+  conCursorHold(c, term);
+  term.onData(d => { conCursorBusy(c); conSend(c, conEnc.encode(d)); });
   term.onBinary(d => conSend(c, Uint8Array.from(d, ch => ch.charCodeAt(0) & 255)));
   term.onResize(({ cols, rows }) => conSendText(c, { type: "resize", cols, rows }));
   Object.assign(c, { term, fit, el });
   return term;
 }
+const CON_IDLE_MS = 700;   // тишина ввода и вывода, после которой курсор начинает мигать
+const CON_HIDE_MS = 150;   // столько программа должна держать курсор скрытым, чтобы он пропал
+function conCursorBusy(c) {
+  const t = c.term;
+  if (!t) return;
+  if (t.options.cursorBlink) t.options.cursorBlink = false;
+  clearTimeout(c.blinkT);
+  c.blinkT = setTimeout(() => { if (c.term === t) t.options.cursorBlink = true; }, CON_IDLE_MS);
+}
+// TUI (claude) скрывает курсор (CSI ?25l) на время каждой перерисовки и тут же показывает (CSI ?25h); когда пара
+// попадает в разные кадры, курсор при печати то и дело пропадает. Скрытие применяется, только если курсор остался
+// скрытым CON_HIDE_MS. c.curWant — чего хочет программа (true — скрыть), c.curHidden — что применено. Отложенное
+// скрытие идёт своей меткой CSI ?25;9999l через ту же очередь записи: она скрывает курсор, только если программа
+// к этому времени его не показала (xterm пропускает неизвестный режим 9999).
+const CON_HIDE_MARK = 9999;
+function conCursorHold(c, term) {
+  conCursorReset(c);
+  const is25 = (p) => p.length === 1 && p[0] === 25;
+  term.parser.registerCsiHandler({ prefix: "?", final: "l" }, (p) => {
+    if (p.length === 2 && p[0] === 25 && p[1] === CON_HIDE_MARK) {
+      if (!c.curWant || c.curHidden) return true;
+      c.curHidden = true;
+      return false;
+    }
+    if (!is25(p)) return false;
+    c.curWant = true;
+    if (c.curHidden) return false;
+    if (!c.curT) c.curT = setTimeout(() => { c.curT = null; if (c.term === term) term.write(`\x1b[?25;${CON_HIDE_MARK}l`); }, CON_HIDE_MS);
+    return true;
+  });
+  term.parser.registerCsiHandler({ prefix: "?", final: "h" }, (p) => {
+    if (!is25(p)) return false;
+    c.curWant = false;
+    clearTimeout(c.curT); c.curT = null;
+    if (c.curHidden) { c.curHidden = false; return false; }
+    return true;
+  });
+}
+function conCursorReset(c) { clearTimeout(c.curT); Object.assign(c, { curT: null, curWant: false, curHidden: false }); }
 // Ссылки консоли (OSC 8). Без своего обработчика xterm спрашивает confirm «ссылка может быть опасной» и открывает
 // вкладку через window.open() — после диалога браузер считает его всплывающим окном и блокирует: клик ничего не делал.
 // Ссылка на эту же панель (#open=… из aiflow enqueue/status, хост 127.0.0.1 или localhost) открывается здесь же;
@@ -4219,6 +4268,7 @@ async function conConnect(c) {
   try { term = await conTerm(c); } catch (e) { c.conn = "error"; return conPaint(); }
   if (!conTab(c.key) || c.terminal !== id || c.ws) return;  // пока грузился шрифт, вкладку закрыли или переоткрыли
   term.reset();  // служба пришлёт всю прокрутку заново
+  conCursorReset(c);
   const ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/api/terminal/${encodeURIComponent(id)}/ws?token=${encodeURIComponent(TOKEN)}`);
   ws.binaryType = "arraybuffer";
   c.ws = ws;
@@ -4229,7 +4279,7 @@ async function conConnect(c) {
     conPaint();
   };
   ws.onmessage = (e) => {
-    if (typeof e.data !== "string") return term.write(new Uint8Array(e.data));
+    if (typeof e.data !== "string") { conCursorBusy(c); return term.write(new Uint8Array(e.data)); }
     let m;
     try { m = JSON.parse(e.data); } catch (x) { return; }
     if (m.type === "exit") { c.state = "exited"; c.exitCode = m.code; }
@@ -4343,6 +4393,8 @@ function conRemove(c) {
   if (i < 0) return;
   CON.tabs.splice(i, 1);
   conDropWs(c);
+  clearTimeout(c.blinkT);
+  conCursorReset(c);
   if (c.term) c.term.dispose();
   if (c.el) c.el.remove();
   if (CON.active === c.key) CON.active = CON.tabs.length ? CON.tabs[Math.max(0, i - 1)].key : null;
@@ -4720,6 +4772,47 @@ async function conRestore() {
   conSave();
   conPaint();
 }
+// Ширина правой колонки: своя у «Текущих шагов» (--steps-w) и у консоли (--con-w), хранится в localStorage.
+// Колонка не уже SIDE_MIN и оставляет доске не меньше SIDE_BOARD (в выезжающей панели — 100vw по CSS).
+const SIDE_KEY = "aiflow.sideW", SIDE_MIN = 300, SIDE_BOARD = 360;
+const sideW = (() => { try { const v = JSON.parse(localStorage.getItem(SIDE_KEY) || "{}"); return v && typeof v === "object" ? v : {}; } catch (e) { return {}; } })();
+const sideMax = () => Math.max(SIDE_MIN, window.innerWidth - (window.innerWidth >= 1440 ? 248 + SIDE_BOARD : 0));
+const sideClamp = (w) => Math.min(sideMax(), Math.max(SIDE_MIN, w));
+// сохранённая ширина ограничивается по текущему окну при каждом применении: окно могло стать уже
+function sideApply() {
+  for (const k of ["steps", "con"]) {
+    if (Number.isFinite(sideW[k])) document.documentElement.style.setProperty(`--${k}-w`, `${Math.round(sideClamp(sideW[k]))}px`);
+    else document.documentElement.style.removeProperty(`--${k}-w`);
+  }
+}
+sideApply();
+window.addEventListener("resize", sideApply);
+(() => {
+  const grip = $("stepsgrip");
+  const kind = () => $("split").classList.contains("con") ? "con" : "steps";
+  grip.addEventListener("pointerdown", (e) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    grip.setPointerCapture(e.pointerId);
+    grip.classList.add("drag");
+    document.body.classList.add("sdrag");
+    const k = kind(), right = $("steps").getBoundingClientRect().right;
+    const move = (ev) => { sideW[k] = sideClamp(right - ev.clientX); sideApply(); };
+    const up = () => {
+      grip.removeEventListener("pointermove", move);
+      grip.classList.remove("drag");
+      document.body.classList.remove("sdrag");
+      try { localStorage.setItem(SIDE_KEY, JSON.stringify(sideW)); } catch (x) {}
+    };
+    grip.addEventListener("pointermove", move);
+    grip.addEventListener("lostpointercapture", up, { once: true });
+  });
+  grip.addEventListener("dblclick", () => {
+    delete sideW[kind()];
+    sideApply();
+    try { localStorage.setItem(SIDE_KEY, JSON.stringify(sideW)); } catch (x) {}
+  });
+})();
 if (!SERVER) {
   new ResizeObserver(() => conFit(conTab(CON.active))).observe($("clog"));
   if (CON_WIN) conWinStart();
