@@ -136,7 +136,11 @@ public static class DemoFixture
             ["days"] = 30,
             ["rows"] = rows,
             ["unpriced"] = new JsonArray(),
-            ["projects"] = new JsonArray([.. projects.OfType<JsonObject>().Select(p => (JsonNode?)Py.Str(p["name"]))]),
+            ["projects"] = new JsonArray([.. projects.OfType<JsonObject>().Select(p => (JsonNode?)new JsonObject
+            {
+                ["key"] = p["key"]?.DeepClone(),
+                ["name"] = p["name"]?.DeepClone(),
+            })]),
         };
     }
 
@@ -285,7 +289,7 @@ public static class DemoFixture
     private static JsonObject DocsSite(DateTimeOffset now)
     {
         var search = Task("search-index-rebuild", "Пересборка поискового индекса", "in_progress", now, 120, pr: 21);
-        search["hold"] = true;
+        search["hold"] = new JsonObject { ["at"] = Ago(now, 35), ["reason"] = "manual" };
         search["activity"] = Lang.L("на паузе: очередь проекта остановлена", "paused: the project queue is stopped");
         var p = Project("docs-site", "main", 1, now, [search], baseCi: BaseCi(now, "main", "run", ("build", "ok"), ("deploy", "run")));
         p["paused"] = new JsonObject
@@ -349,11 +353,11 @@ public static class DemoFixture
                 ["code"] = 0,
                 ["started"] = Ago(now, 599),
                 ["at"] = Ago(now, 598),
-                ["log"] = "after_merge-0.log",
+                ["log"] = true,
             }),
         });
         return Project("shop-api", "main", 2, now, [login, csv, pagination, cache, refund, cancelled, done],
-            baseCi: BaseCi(now, "main", "ok", ("CI", "ok"), ("CD", "run")));
+            baseCi: BaseCi(now, "main", "run", ("CI", "ok"), ("CD", "run")));
     }
 
     // ---------- the parts ----------
@@ -415,7 +419,8 @@ public static class DemoFixture
     // a task row with every key of ViewState.TaskRow; the scenario fills what differs
     private static JsonObject Task(string id, string title, string state, DateTimeOffset now, int ageMinutes, int? pr = null)
     {
-        var stage = TaskStates.Station.GetValueOrDefault(state, 0);
+        // ViewState.BoardPosition: a finished task stands on the last step (Done); no after-merge script is pending here
+        var stage = TaskStates.Finished.Contains(state) ? TaskStates.Station["done"] : TaskStates.Station.GetValueOrDefault(state, 0);
         var at = Ago(now, Math.Max(1, ageMinutes / 3));
         return new JsonObject
         {
@@ -446,10 +451,12 @@ public static class DemoFixture
             ["pending"] = new JsonArray(),
             ["needs"] = null,
             ["action"] = null,
-            ["hold"] = false,
+            // the task's hold object {at, reason?} when held, else null (as ViewState.TaskRow)
+            ["hold"] = null,
             ["activity"] = null,
             ["waits_for"] = new JsonArray(),
             ["serve"] = new JsonArray(),
+            ["ci"] = null,
             ["ci_checks"] = null,
             ["step_scripts"] = new JsonArray(),
             ["scripts_pending"] = false,
@@ -622,6 +629,7 @@ public static class DemoFixture
             ["started_at"] = Ago(now, 12),
             ["completed_at"] = j.Status == "in_progress" ? null : Ago(now, 6),
             ["run_id"] = 1000 + pr,
+            ["url"] = $"https://github.com/example/demo/actions/runs/{1000 + pr}",
         })]),
     };
 

@@ -55,7 +55,7 @@ public sealed class DemoModeTests() : LocalCase("ru")
         Assert.All(states, s => Assert.True(TaskStates.Station.ContainsKey(s!) || TaskStates.SideStates.Contains(s!), s));
         Assert.All(tasks, t =>
         {
-            foreach (var key in new[] { "id", "title", "state", "label", "stage", "skipped", "steps", "usage", "session_steps", "waits_for", "step_scripts" })
+            foreach (var key in new[] { "id", "title", "state", "label", "stage", "skipped", "steps", "usage", "session_steps", "waits_for", "step_scripts", "ci" })
             {
                 Assert.True(t.TryGetProperty(key, out _), key);
             }
@@ -63,7 +63,10 @@ public sealed class DemoModeTests() : LocalCase("ru")
             Assert.Equal(JsonValueKind.Object, t.GetProperty("usage").ValueKind);
         });
         Assert.Contains(tasks, t => t.GetProperty("needs").ValueKind == JsonValueKind.String);
-        Assert.Contains(tasks, t => t.GetProperty("hold").GetBoolean());
+        Assert.Contains(tasks, t => t.GetProperty("hold").ValueKind == JsonValueKind.Object && t.GetProperty("hold").TryGetProperty("at", out _));
+        // a finished task stands on the Done step, as on a live board
+        Assert.All(tasks.Where(t => t.GetProperty("state").GetString() == "merged"),
+            t => Assert.Equal(TaskStates.Station["done"], t.GetProperty("stage").GetInt32()));
         Assert.Contains(tasks, t => t.GetProperty("rounds").GetInt32() > 0 && t.GetProperty("state").GetString() == "in_review");
         Assert.Contains(tasks, t => t.GetProperty("ci_checks").ValueKind == JsonValueKind.Object);
         Assert.Contains(projects, p => p.GetProperty("paused").ValueKind == JsonValueKind.Object);
@@ -185,6 +188,8 @@ public sealed class DemoModeTests() : LocalCase("ru")
 
         Assert.NotEqual(0, settings.GetProperty("models").GetArrayLength());
         Assert.Equal(30, daily.GetProperty("rows").GetArrayLength());
+        Assert.Contains(daily.GetProperty("projects").EnumerateArray(),
+            p => p.GetProperty("key").GetString() == "shop-api" && p.GetProperty("name").GetString() == "shop-api");
         Assert.False(version.GetProperty("version").GetProperty("can_update").GetBoolean());
         Assert.NotEqual(0, tray.GetProperty("waiting").GetArrayLength());
         Assert.Equal(DemoFixture.Gen, wait.GetProperty("gen").GetInt32());
