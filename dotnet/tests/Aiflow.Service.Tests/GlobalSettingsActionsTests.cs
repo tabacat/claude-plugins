@@ -1,0 +1,69 @@
+using System.Text.Json.Nodes;
+using Aiflow.Core;
+
+namespace Aiflow.Service.Tests;
+
+/// <summary>The panel actions of the machine settings, the opencode key and the limits refresh.</summary>
+public sealed class GlobalSettingsActionsTests : PanelCase
+{
+    [Theory]
+    [InlineData("set_session_open", "\"terminal\"", "\"window\"")]
+    [InlineData("set_console_keep_tabs", "false", "\"no\"")]
+    [InlineData("set_limits_warn_percent", "80", "85")]
+    [InlineData("set_limits_pace_notify", "false", "0")]
+    [InlineData("set_limits_on_exhausted", "\"ask\"", "\"stop\"")]
+    public void Setting_takes_a_valid_value_and_refuses_another_with_400(string action, string good, string bad)
+    {
+        var (badStatus, _) = Run(action, new JsonObject { ["value"] = JsonNode.Parse(bad) });
+
+        Assert.Equal(400, badStatus);
+        Assert.False(File.Exists(GlobalSettings.ConfigPath()));
+
+        var (status, body) = Run(action, new JsonObject { ["value"] = JsonNode.Parse(good) });
+
+        Assert.Equal(200, status);
+        var key = action["set_".Length..];
+        Assert.Equal(good, body[key]!.ToJsonString());
+        Assert.Equal(good, PyJson.Read(GlobalSettings.ConfigPath())![key]!.ToJsonString());
+        Assert.Equal(good, Run("get_settings").Body[key]!.ToJsonString());
+        Assert.Null(PyJson.Read(Path.Combine(Root, ".aiflow", "config.json"))![key]); // never in the project config
+    }
+
+    [Fact]
+    public void Settings_carry_the_machine_defaults_and_whether_the_key_is_set()
+    {
+        var body = Run("get_settings").Body;
+
+        Assert.Equal(("panel", true, 90, true, "pause", false),
+            (Py.AsString(body["session_open"]), (bool)body["console_keep_tabs"]!, (int)body["limits_warn_percent"]!,
+                (bool)body["limits_pace_notify"]!, Py.AsString(body["limits_on_exhausted"]), (bool)body["opencode_key_set"]!));
+    }
+
+    [Fact]
+    public void Key_is_stored_in_its_file_and_never_answered()
+    {
+        var (status, body) = Run("set_opencode_key", new JsonObject { ["value"] = " sk-secret-1 " });
+
+        Assert.Equal(200, status);
+        Assert.True((bool)body["opencode_key_set"]!);
+        Assert.DoesNotContain("sk-secret-1", PyJson.Line(body), StringComparison.Ordinal);
+        Assert.Equal("sk-secret-1", GlobalSettings.ReadKey());
+        Assert.True((bool)Run("get_settings").Body["opencode_key_set"]!);
+        Assert.DoesNotContain("sk-secret-1", PyJson.Line(Run("get_settings").Body), StringComparison.Ordinal);
+        Assert.False(File.Exists(GlobalSettings.ConfigPath()));
+        Assert.DoesNotContain(LoggedEvents(), e => PyJson.Line(e).Contains("sk-secret-1", StringComparison.Ordinal));
+
+        Assert.Equal(400, Run("set_opencode_key", new JsonObject { ["value"] = "sk with space" }).Status);
+        Assert.Equal(400, Run("set_opencode_key", new JsonObject { ["value"] = 42 }).Status);
+        Assert.Equal("sk-secret-1", GlobalSettings.ReadKey());
+
+        Assert.False((bool)Run("set_opencode_key", new JsonObject { ["value"] = string.Empty }).Body["opencode_key_set"]!);
+        Assert.False(File.Exists(GlobalSettings.KeyPath()));
+    }
+
+    [Fact]
+    public void Limits_refresh_needs_the_service()
+    {
+        Assert.Equal(400, Run("refresh_limits").Status);
+    }
+}

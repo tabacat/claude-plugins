@@ -70,8 +70,9 @@ public sealed partial class LocalModeTests() : LocalCase("ru")
 
         Assert.Equal(HttpStatusCode.OK, reply.Status);
         var state = reply.Json;
-        Assert.Equal(["version", "lang", "service", "now", "node", "projects"], state.EnumerateObject().Select(p => p.Name));
+        Assert.Equal(["version", "lang", "service", "now", "node", "limits", "projects"], state.EnumerateObject().Select(p => p.Name));
         Assert.Equal(JsonValueKind.Null, state.GetProperty("node").ValueKind);
+        Assert.Equal(JsonValueKind.Null, state.GetProperty("limits").ValueKind);
         Assert.Equal(BuildInfo.Version, state.GetProperty("version").GetString()); // numeric, also for a dev build
         Assert.Equal("ru", state.GetProperty("lang").GetString());
         Assert.True(state.GetProperty("service").GetBoolean());
@@ -124,6 +125,56 @@ public sealed partial class LocalModeTests() : LocalCase("ru")
 
         Assert.Equal(HttpStatusCode.OK, reply.Status);
         Assert.Equal(JsonValueKind.Null, reply.Json.GetProperty("node").ValueKind);
+    }
+
+    private sealed class FakeLimits(Func<System.Text.Json.Nodes.JsonNode?> limits) : Aiflow.Server.Panel.IPanelLimits
+    {
+        public System.Text.Json.Nodes.JsonNode? Limits() => limits();
+    }
+
+    [Fact]
+    public async Task State_of_the_service_carries_the_limits_and_a_broken_source_is_null()
+    {
+        await using var host = await LocalHost.StartAsync(s =>
+        {
+            s.AddSingleton<IProjectSource>(new FakeSource("a"));
+            s.AddSingleton<IActionTarget>(new FakeTarget());
+            s.AddSingleton<Aiflow.Server.Panel.IPanelLimits>(new FakeLimits(() => new System.Text.Json.Nodes.JsonObject
+            {
+                ["warn_percent"] = 90,
+                ["providers"] = new System.Text.Json.Nodes.JsonArray(),
+            }));
+        });
+
+        var limits = (await host.GetAsync("/api/state")).Json.GetProperty("limits");
+
+        Assert.Equal(90, limits.GetProperty("warn_percent").GetInt32());
+
+        await using var broken = await LocalHost.StartAsync(s =>
+        {
+            s.AddSingleton<IProjectSource>(new FakeSource("a"));
+            s.AddSingleton<IActionTarget>(new FakeTarget());
+            s.AddSingleton<Aiflow.Server.Panel.IPanelLimits>(new FakeLimits(() => throw new IOException("claude.json")));
+        });
+
+        var reply = await broken.GetAsync("/api/state");
+
+        Assert.Equal(HttpStatusCode.OK, reply.Status);
+        Assert.Equal(JsonValueKind.Null, reply.Json.GetProperty("limits").ValueKind);
+    }
+
+    [Fact]
+    public async Task State_of_aiflow_ui_without_the_service_has_no_limits()
+    {
+        await using var host = await LocalHost.StartAsync(s =>
+        {
+            s.AddSingleton<IProjectSource>(new FakeSource("a"));
+            s.AddSingleton<IActionTarget>(new FakeTarget());
+        }, service: false);
+
+        var state = (await host.GetAsync("/api/state")).Json;
+
+        Assert.False(state.TryGetProperty("limits", out _));
     }
 
     [Fact]

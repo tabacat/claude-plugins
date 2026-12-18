@@ -1,0 +1,75 @@
+using System.Globalization;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Aiflow.Core;
+
+namespace Aiflow.Service.Limits;
+
+/// <summary>
+/// The Claude limits of the last statusline call (<c>aiflow hook statusline</c> writes <c>&lt;home&gt;/limits/claude.json</c>
+/// = <c>{captured_at, rate_limits}</c>). <c>rate_limits</c> is what Claude Code gives the statusline:
+/// <c>five_hour</c> / <c>seven_day</c> with <c>used_percentage</c> (0..100) and <c>resets_at</c> (Unix seconds); each
+/// window may be absent. <c>rate_limits: null</c> is the marker of a session without a subscription.
+/// </summary>
+public static class ClaudeSnapshot
+{
+    /// <summary><c>&lt;home&gt;/limits/claude.json</c>.</summary>
+    public static string PathOf(string home) => Path.Combine(home, "limits", "claude.json");
+
+    /// <summary>The provider of the file: no file → <c>no_data/no_snapshot</c>, marker → <c>no_data/no_subscription</c>.</summary>
+    public static ProviderData Read(string home)
+    {
+        var path = PathOf(home);
+        if (!File.Exists(path))
+        {
+            return Empty("no_data", LimitReasons.NoSnapshot, null);
+        }
+
+        if (PyJson.Read(path) is not JsonObject file)
+        {
+            return Empty("error", LimitReasons.BadResponse, null);
+        }
+
+        var at = Time.ParseIso(Py.AsString(file["captured_at"]));
+        if (file["rate_limits"] is null)
+        {
+            return Empty("no_data", LimitReasons.NoSubscription, at);
+        }
+
+        if (file["rate_limits"] is not JsonObject limits)
+        {
+            return Empty("error", LimitReasons.BadResponse, at);
+        }
+
+        var windows = new List<LimitWindowData>();
+        foreach (var (key, id) in new[] { ("five_hour", "five_hour"), ("seven_day", "week") })
+        {
+            if (limits[key] is JsonObject w && Number(w["used_percentage"]) is { } used)
+            {
+                var resets = Number(w["resets_at"]) is { } s ? DateTimeOffset.FromUnixTimeMilliseconds((long)(s * 1000)) : (DateTimeOffset?)null;
+                windows.Add(new LimitWindowData(id, used, resets));
+            }
+        }
+
+        return new ProviderData("claude", "Claude", null, "claude_code", "ok", null, at, windows);
+    }
+
+    private static ProviderData Empty(string status, string reason, DateTimeOffset? at) =>
+        new("claude", "Claude", null, "claude_code", status, reason, at, []);
+
+    /// <summary>A JSON number (or a numeric string) as a double; anything else is null.</summary>
+    internal static double? Number(JsonNode? node)
+    {
+        if (node is not JsonValue v)
+        {
+            return null;
+        }
+
+        return v.GetValueKind() switch
+        {
+            JsonValueKind.Number => double.Parse(PyJson.NumberText(v), CultureInfo.InvariantCulture),
+            JsonValueKind.String when double.TryParse(v.GetValue<string>(), NumberStyles.Float, CultureInfo.InvariantCulture, out var d) => d,
+            _ => null,
+        };
+    }
+}

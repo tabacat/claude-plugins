@@ -84,6 +84,12 @@ public sealed record ServiceSeams
     /// </summary>
     public Func<bool> AppLinks { get; init; } = () => false;
 
+    /// <summary>
+    /// The HTTP handler of the opencode usage request (<see cref="Limits.OpencodeUsage"/>); tests give a fake. It is
+    /// asked only when an opencode key is stored.
+    /// </summary>
+    public Func<HttpMessageHandler> LimitsHttp { get; init; } = () => new HttpClientHandler();
+
     /// <summary><c>_start_tray</c>: the tray icon of the panel port (0: no panel). False by default; the executable composes <see cref="Tray.Starter"/>.</summary>
     public Func<int, bool> StartTray { get; init; } = _ => false;
 

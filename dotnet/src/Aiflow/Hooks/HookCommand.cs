@@ -11,7 +11,7 @@ namespace Aiflow.Hooks;
 public static class HookCommand
 {
     /// <summary>The names of the hooks.</summary>
-    public static readonly string[] Names = ["search-guard", "prompt", "inbox"];
+    public static readonly string[] Names = ["search-guard", "prompt", "inbox", "statusline"];
 
     /// <summary>Runs the hook named by the first argument.</summary>
     public static int Run(IReadOnlyList<string> args, Stream stdin, TextWriter stdout, TextWriter stderr, CliSeams seams)
@@ -21,6 +21,12 @@ public static class HookCommand
         {
             stderr.Write($"aiflow hook: unknown hook `{name}`; known: {string.Join(", ", Names)}\n");
             return 0;
+        }
+
+        if (name == "statusline")
+        {
+            // not a JSON hook: it prints the text of the user's statusline
+            return StatuslineHook.Run(stdin, stdout, seams);
         }
 
         // Fast exit: most calls of a hook have nothing to do. Claude Code still waits for the input to be read, so the
