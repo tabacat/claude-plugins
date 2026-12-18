@@ -218,9 +218,15 @@ function guardTerminalWindow(w: BrowserWindow): void {
       event.preventDefault();
     } else if (input.control && input.shift && key === "i") {
       event.preventDefault();
-      contents.toggleDevTools();
+      toggleDevTools(contents);
     }
   });
+}
+
+/** DevTools in a separate window: docked ones narrow the page below what the panel layout needs and clip it. */
+function toggleDevTools(contents: Electron.WebContents): void {
+  if (contents.isDevToolsOpened()) contents.closeDevTools();
+  else contents.openDevTools({ mode: "detach" });
 }
 
 function createWindow(url: string | undefined): BrowserWindow {
@@ -276,7 +282,7 @@ function createWindow(url: string | undefined): BrowserWindow {
       else contents.reload();
     } else if (input.control && input.shift && key === "i") {
       event.preventDefault();
-      contents.toggleDevTools();
+      toggleDevTools(contents);
     }
   });
 

@@ -4195,7 +4195,8 @@ async function conTerm(c) {
   if (c.term) return c.term;
   if (!window.Terminal || !window.FitAddon) throw new Error("xterm.js");
   // xterm меряет знак при открытии: шрифт должен быть уже загружен, иначе сетка разойдётся с текстом
-  try { await document.fonts.load('12.5px "JetBrains Mono"'); } catch (e) {}
+  // Cascadia Mono — локальный шрифт, загрузки не требует; JetBrains Mono грузим всегда: он запасной.
+  try { await document.fonts.load('14px "JetBrains Mono"'); } catch (e) {}
   if (c.term) return c.term;
   const el = document.createElement("div");
   el.className = "cterm";
@@ -4210,7 +4211,11 @@ async function conTerm(c) {
   // ввод и включает через CON_IDLE_MS, иначе xterm начинает мигание заново при каждом нажатии.
   // lineHeight 1: при большей высоте строки блочные знаки (логотип claude ▐▛███▜▌) не смыкаются по вертикали — между
   // строками полосы, а ячейка выше обычной, и логотип выходит узким.
-  const term = new Terminal({ fontFamily: '"JetBrains Mono", ui-monospace, Consolas, monospace', fontSize: 12.5, lineHeight: 1,
+  // Шрифт: у Cascadia Mono строка (ascent+descent) около 1.17 em, у JetBrains Mono около 1.32 em, а xterm не принимает
+  // lineHeight меньше 1 — с Cascadia ячейка ниже и логотип по пропорциям как в Windows Terminal. Размер 14px: при
+  // devicePixelRatio 1.5 ширина ячейки чётная (≈12 device px); при нечётной квадрантные знаки (▛ ▜) режут ячейку
+  // пополам, и WebGL оставляет шов в один пиксель — полосы над глазами логотипа.
+  const term = new Terminal({ fontFamily: '"Cascadia Mono", "JetBrains Mono", ui-monospace, Consolas, monospace', fontSize: 14, lineHeight: 1,
     cursorStyle: "bar", cursorWidth: 1, cursorInactiveStyle: "bar", cursorBlink: true, scrollback: 10000, theme: CON_THEME,
     linkHandler: { activate: (e, uri) => conOpenLink(uri), allowNonHttpProtocols: false } });
   const fit = new FitAddon.FitAddon();
