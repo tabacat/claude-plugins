@@ -11,7 +11,7 @@
   `<версия>` (до 2.0 — `app-v<версия>`). Карта проектов — `dotnet/README.md` и `dotnet/ARCHITECTURE.md`.
 - `dotnet/src/Aiflow.Core/AppFiles/` — встроенные тексты: `prompts/` (промпты планировщика), `templates/` (файлы
   `aiflow init` и промпты ревьюера); `dotnet/src/Aiflow.Web/Panel/web/` — значки, шрифты, манифесты PWA панели,
-  `vendor/` (xterm.js и addon-fit с лицензиями для консоли панели: PTY в службе, `Aiflow.Service/Terminal/`).
+  `vendor/` (xterm.js, addon-fit и addon-webgl с лицензиями для консоли панели: PTY в службе, `Aiflow.Service/Terminal/`).
   `AppFiles/home/aiflow-home.md` — скилл координатора aiflow (`Aiflow.Queue/HomeCoordinator`: чат Claude в домашней
   папке aiflow, кнопка «Координатор» панели); пишется в `<home>/.claude/skills/aiflow-home/SKILL.md`.
   Вкладку консоли можно вынести в окно: `/terminal/<id>` (только локальная панель) — та же `ui.html` в режиме одной
