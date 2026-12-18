@@ -2897,8 +2897,8 @@ function stepsWin(p, t, st, opened) {
     + `<svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M2 3.5l3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg></button>`;
   if (!open) return { btn, pop: "" };
   const link = (key, label, tip, live) => {
-    const on = !!key && key === opened, can = !!key && !SERVER;
-    return `<button type="button" class="splink${on ? " on" : live ? " live" : ""}"${can ? " " + ssAttrs(p, t, key) : " disabled"} title="${esc(tip + (can ? T(" — открыть консоль", " — open the console") : ""))}">`
+    const on = !!key && key === opened, can = !!key && !SERVER, more = T(" — открыть консоль", " — open the console");
+    return `<button type="button" class="splink${on ? " on" : live ? " live" : ""}"${can ? " " + ssAttrs(p, t, key) : " disabled"} title="${esc(tip + (can && !tip.endsWith(more) ? more : ""))}">`
       + esc(on ? label + T(" · в консоли", " · in the console") : label) + `</button>`;
   };
   const rounds = ((t.session_steps || {}).rounds) || [];
@@ -2910,7 +2910,7 @@ function stepsWin(p, t, st, opened) {
     const links = own.map((s, j) => link(s.key, ssRole(s) + (own.length > 1 ? " " + (j + 1) : ""), ssRole(s) + (s.started_at ? " · " + time(s.started_at) : ""), s.state === "working"));
     if (i === REVIEW) for (const r of rounds) for (const [s, key, label, tip] of ssHalves(r)) {
       if (!key && s === "next") continue;  // правок этого раунда ещё нет
-      links.push(link(key, `${T("р", "r")}${r.n} ${label}${SS_MARK[s]}`, tip, s === "run"));
+      links.push(link(key, `${T("р", "r")}${r.n} ${label}${key ? SS_MARK[s] : ""}`, tip, s === "run"));  // «р2 одобрено» — без значка
     }
     const hasOpened = !!opened && list.some(s => s.key === opened);
     const m = isCur ? "" : stepMin(t, i);
