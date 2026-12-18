@@ -4170,7 +4170,8 @@ async function conTerm(c) {
   el.hidden = CON.active !== c.key;
   $("clog").append(el);
   const term = new Terminal({ fontFamily: '"JetBrains Mono", ui-monospace, Consolas, monospace', fontSize: 12.5, lineHeight: 1.2,
-    cursorBlink: true, scrollback: 10000, theme: CON_THEME });
+    cursorBlink: true, scrollback: 10000, theme: CON_THEME,
+    linkHandler: { activate: (e, uri) => conOpenLink(uri), allowNonHttpProtocols: false } });
   const fit = new FitAddon.FitAddon();
   term.loadAddon(fit);
   term.open(el);
@@ -4184,6 +4185,21 @@ async function conTerm(c) {
   term.onResize(({ cols, rows }) => conSendText(c, { type: "resize", cols, rows }));
   Object.assign(c, { term, fit, el });
   return term;
+}
+// Ссылки консоли (OSC 8). Без своего обработчика xterm спрашивает confirm «ссылка может быть опасной» и открывает
+// вкладку через window.open() — после диалога браузер считает его всплывающим окном и блокирует: клик ничего не делал.
+// Ссылка на эту же панель (#open=… из aiflow enqueue/status, хост 127.0.0.1 или localhost) открывается здесь же;
+// в вынесенном окне консоли и для остальных ссылок — снаружи, как прочие ссылки панели.
+const LOOPBACK = ["127.0.0.1", "localhost", "[::1]"];
+function conOpenLink(uri) {
+  let u;
+  try { u = new URL(uri, location.href); } catch (e) { return; }
+  if (u.protocol !== "http:" && u.protocol !== "https:") return;
+  const here = u.origin === location.origin
+    || (u.protocol === location.protocol && u.port === location.port
+      && LOOPBACK.includes(u.hostname) && LOOPBACK.includes(location.hostname));
+  if (here && !CON_WIN && u.pathname === "/" && u.hash.length > 1) { location.hash = u.hash; return; }
+  openOutside(u.href);
 }
 function conSend(c, bytes) { if (c.state === "running" && c.ws && c.ws.readyState === WebSocket.OPEN) c.ws.send(bytes); }
 function conSendText(c, o) { if (c.ws && c.ws.readyState === WebSocket.OPEN) c.ws.send(JSON.stringify(o)); }
