@@ -99,20 +99,33 @@ public sealed partial class TerminalHostTests : IDisposable
 
         first.View.Resize(101, 31);
         second.View.Resize(91, 29); // not the owner: kept, not applied
-        await first.View.WriteAsync(Typed("size"), CancellationToken.None);
-        await first.Until("size 101x31");
+        await AskSize(first, "size 101x31");
+        Assert.DoesNotContain("size 91x29", first.Snapshot());
 
-        await second.View.WriteAsync(Typed("size"), CancellationToken.None); // typing claims the stored size
-        await second.Until("size 91x29");
+        await AskSize(second, "size 91x29"); // typing claims the stored size
 
         first.View.Resize(103, 33, claim: true); // the focus claims at once
-        await first.View.WriteAsync(Typed("size"), CancellationToken.None);
-        await first.Until("size 103x33");
+        await AskSize(first, "size 103x33");
 
         first.Dispose(); // the owner left: the next report is applied
         second.View.Resize(93, 27);
-        await second.View.WriteAsync(Typed("size"), CancellationToken.None);
-        await second.Until("size 93x27");
+        await AskSize(second, "size 93x27");
+    }
+
+    // the program may read a size that the pseudo terminal changed a moment ago: ask again until it answers
+    private static async Task AskSize(Watch watch, string expected)
+    {
+        for (var i = 0; i < 40; i++)
+        {
+            await watch.View.WriteAsync(Typed("size"), CancellationToken.None);
+            await Task.Delay(250);
+            if (watch.Snapshot().Contains(expected, StringComparison.Ordinal))
+            {
+                return;
+            }
+        }
+
+        Assert.Fail($"no {expected}; output: {watch.Snapshot()}");
     }
 
     [Fact]
@@ -195,6 +208,24 @@ public sealed partial class TerminalHostTests : IDisposable
         private string Text => Escape().Replace(Encoding.UTF8.GetString([.. _bytes]), string.Empty);
 
         public void Dispose() => view.Dispose();
+
+        /// <summary>The text received so far, without waiting for more.</summary>
+        public string Snapshot()
+        {
+            while (view.Events.TryRead(out var e))
+            {
+                if (e.Output is { } output)
+                {
+                    _bytes.AddRange(output);
+                }
+                else
+                {
+                    _end = e;
+                }
+            }
+
+            return Text;
+        }
 
         public Task Until(string text) => Read(() => Text.Contains(text, StringComparison.Ordinal), "the text " + text);
 
