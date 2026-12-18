@@ -11,7 +11,7 @@ namespace Aiflow.Service;
 /// <summary>
 /// The updates of the app from the GitHub releases <c>&lt;version&gt;</c> (<c>app-v&lt;version&gt;</c> before 2.0). A check reads the release list; an
 /// update on Windows downloads the Velopack package and restarts the app with it (Velopack starts the new
-/// <c>aiflow up</c> at the very end of the apply; the update hook cannot start the service, Update.exe kills it after
+/// <c>aiflow up --open</c> at the very end of the apply; the update hook cannot start the service, Update.exe kills it after
 /// the hook); on Linux it gives the <c>install.sh</c> command. Never silent: only the user starts it.
 /// </summary>
 public static class AppUpdate
@@ -19,8 +19,11 @@ public static class AppUpdate
     /// <summary>The GitHub repository of the releases.</summary>
     public const string Repo = "tabacat/claude-plugins";
 
-    /// <summary>The arguments Velopack starts the new version with after the update: the service starts and the command exits.</summary>
-    public static readonly string[] RestartArgs = ["up"];
+    /// <summary>
+    /// The arguments Velopack starts the new version with after the update: the service starts, the window opens again
+    /// (Update.exe killed the old one with the rest of the install folder) and the command exits.
+    /// </summary>
+    public static readonly string[] RestartArgs = ["up", "--open"];
 
     /// <summary>
     /// The tag prefix of the app releases before 2.0 (<c>app-v1.0.397</c>); from 2.0 the tag is the bare version
@@ -162,8 +165,8 @@ public static class AppUpdate
 
             manager.DownloadUpdates(update);
             // Update.exe kills every process of the install folder after the update hook, so a service started by the
-            // hook dies at once; the restart is the last step of the apply and runs `aiflow up` (starts the service,
-            // exits, opens no window)
+            // hook dies at once; the restart is the last step of the apply and runs `aiflow up --open` (starts the
+            // service, opens the window again, exits)
             manager.WaitExitThenApplyUpdates(update.TargetFullRelease, silent: true, restart: true, restartArgs: RestartArgs);
         }
         catch (Exception e) when (e is not AiflowError and not OutOfMemoryException)
