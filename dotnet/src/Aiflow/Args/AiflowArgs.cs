@@ -133,6 +133,8 @@ public static class AiflowArgs
         u.Add("--open", "open the panel in the browser", kind: ArgKind.StoreTrue);
         u.Add("--detach", "run in the background", kind: ArgKind.StoreTrue);
         u.Add("--stop", "stop a separately started panel", ArgKind.StoreTrue);
+        u.Add("--demo", "a demo panel with fixture data on its own port (8766 by default): reads and writes no queue", ArgKind.StoreTrue);
+        u.Add("--scenario", "with --demo: the fixture scenario (board by default)", metavar: "NAME");
         var app = ap.AddParser(sub, "app", "aiflow as an app: start the service at sign-in and install the panel as an app (PWA)", Service);
         app.Add("--remove", "turn off start at sign-in", ArgKind.StoreTrue);
         app.Add("--no-open", "do not open the panel window", ArgKind.StoreTrue);
