@@ -252,7 +252,7 @@ public sealed partial class PanelTests : IDisposable
     public async Task Every_vendor_file_is_served_anonymously_with_its_type()
     {
         var files = Directory.GetFiles(PluginFile("web/vendor"));
-        Assert.Equal(["LICENSE-addon-fit.txt", "LICENSE-xterm.txt", "addon-fit.js", "xterm.css", "xterm.js"],
+        Assert.Equal(["LICENSE-addon-fit.txt", "LICENSE-addon-webgl.txt", "LICENSE-xterm.txt", "addon-fit.js", "addon-webgl.js", "xterm.css", "xterm.js"],
             files.Select(f => Path.GetFileName(f)).Order(StringComparer.Ordinal));
         Assert.Contains("Permission is hereby granted, free of charge", File.ReadAllText(PluginFile("web/vendor/LICENSE-xterm.txt")), StringComparison.Ordinal);
 
@@ -287,6 +287,7 @@ public sealed partial class PanelTests : IDisposable
         Assert.Contains("<link rel=\"stylesheet\" href=\"vendor/xterm.css\">", page, StringComparison.Ordinal);
         Assert.Contains("<script nonce=\"__AIFLOW_NONCE__\" src=\"vendor/xterm.js\"></script>", page, StringComparison.Ordinal);
         Assert.Contains("<script nonce=\"__AIFLOW_NONCE__\" src=\"vendor/addon-fit.js\"></script>", page, StringComparison.Ordinal);
+        Assert.Contains("<script nonce=\"__AIFLOW_NONCE__\" src=\"vendor/addon-webgl.js\"></script>", page, StringComparison.Ordinal);
         Assert.Contains("url(\"fonts/jetbrains-mono-latin-wght-normal.woff2\")", page, StringComparison.Ordinal);
         Assert.True(File.Exists(PluginFile("web/fonts/jetbrains-mono-latin-wght-normal.woff2")));
         Assert.True(File.Exists(PluginFile("web/fonts/OFL-JetBrainsMono.txt")));
