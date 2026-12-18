@@ -492,7 +492,7 @@ public sealed partial class PanelActions
             return Ok(new JsonObject { ["terminal"] = info.Id, ["kind"] = "reviewer", ["sid"] = session });
         }
 
-        var title = L("ревьюер ","reviewer ") + SessionTabs.SessionTitle(t, session);
+        var title = L("ревьюер ", "reviewer ") + SessionTabs.SessionTitle(t, session);
         var tab = $"{(title.Length > 50 ? title[..50] : title)} · {(session.Length > 6 ? session[^6..] : session)}";
         var place = _c.Tabs.OpenTerminal(where, session, tab, tool: "opencode");
         return Ok(new JsonObject { ["where"] = place, ["command"] = $"opencode -s {session}" });
