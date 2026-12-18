@@ -1,0 +1,244 @@
+using System.Text;
+using Aiflow.Server.Modes;
+using Aiflow.Service.Terminal;
+using Porta.Pty;
+
+namespace Aiflow.Service.Tests;
+
+/// <summary>
+/// The locks of the terminals on a fake pseudo terminal: a resize that waits for its output to be read does not stop
+/// the reading thread, and a terminal that is stuck in a resize does not stop the host.
+/// </summary>
+public sealed class TerminalLockTests : IDisposable
+{
+    private static readonly TimeSpan Answer = TimeSpan.FromSeconds(5);
+
+    private readonly List<FakePty> _ptys = [];
+    private readonly TerminalHost _host;
+
+    public TerminalLockTests() => _host = new TerminalHost(TimeProvider.System, _ => Spawn());
+
+    public void Dispose() => _host.Dispose();
+
+    private FakePty Spawn()
+    {
+        var pty = new FakePty();
+        lock (_ptys)
+        {
+            _ptys.Add(pty);
+        }
+
+        return pty;
+    }
+
+    private static TerminalRequest Request(string sid) => new("attach", "proj", "a", sid, AppContext.BaseDirectory, ["fake"]);
+
+    [Fact]
+    public async Task Resize_that_waits_for_its_output_to_be_read_completes()
+    {
+        var info = _host.Open(Request("s1"));
+        var pty = _ptys.Single();
+        using var view = _host.View(info.Id)!;
+        await Receive(view, "ready");
+
+        // ConPTY redraws the screen into the output pipe and returns when the pipe is read
+        var resize = Task.Run(() => view.Resize(90, 25));
+        await resize.WaitAsync(Answer);
+        await Receive(view, "redraw 90x25");
+
+        Assert.False(pty.ResizeStuck);
+        await view.WriteAsync(Encoding.UTF8.GetBytes("x"), CancellationToken.None).AsTask().WaitAsync(Answer);
+    }
+
+    [Fact]
+    public async Task Terminal_stuck_in_a_resize_does_not_stop_the_host_and_its_output()
+    {
+        var busy = _host.Open(Request("s1"));
+        var pty = _ptys.Single();
+        using var view = _host.View(busy.Id)!;
+        await Receive(view, "ready");
+        view.Resize(80, 24); // the viewer owns the size: its typing claims nothing
+
+        pty.Hold();
+        var stuck = Task.Run(() => view.Resize(100, 30));
+        await pty.InResize.WaitAsync(Answer);
+
+        await Task.Run(() =>
+        {
+            Assert.Single(_host.List());
+            Assert.Equal(TerminalInfo.Running, _host.Get(busy.Id)!.State);
+            _host.View(busy.Id)!.Dispose();
+            var other = _host.Open(Request("s2"));
+            _host.View(other.Id)!.Dispose();
+        }).WaitAsync(Answer);
+
+        pty.Emit("later output");
+        await Receive(view, "later output");
+        await view.WriteAsync(Encoding.UTF8.GetBytes("x"), CancellationToken.None).AsTask().WaitAsync(Answer);
+        Assert.False(stuck.IsCompleted);
+
+        pty.Release();
+        await stuck.WaitAsync(Answer);
+    }
+
+    private static async Task Receive(ITerminalView view, string text)
+    {
+        using var timeout = new CancellationTokenSource(Answer);
+        var seen = new StringBuilder();
+        while (!seen.ToString().Contains(text, StringComparison.Ordinal))
+        {
+            var e = await view.Events.ReadAsync(timeout.Token);
+            if (e.Output is { } output)
+            {
+                seen.Append(Encoding.UTF8.GetString(output));
+            }
+        }
+    }
+
+    /// <summary>
+    /// A pseudo terminal with an output pipe: <see cref="Resize"/> writes a redraw into the pipe and, like ConPTY with a
+    /// full pipe, returns only when the reader took it and came back for more (or after a timeout, as stuck).
+    /// <see cref="Hold"/> makes the next resize wait until <see cref="Release"/>.
+    /// </summary>
+    private sealed class FakePty : IPtyConnection
+    {
+        private readonly object _gate = new();
+        private readonly Queue<byte[]> _pending = new();
+        private readonly ManualResetEventSlim _hold = new(true);
+        private readonly TaskCompletionSource _inResize = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private long _written;
+        private long _returned;
+        private bool _readerWaiting;
+        private bool _closed;
+
+        public FakePty()
+        {
+            ReaderStream = new Output(this);
+            Emit("ready");
+        }
+
+        public event EventHandler<PtyExitedEventArgs>? ProcessExited
+        {
+            add { }
+            remove { }
+        }
+
+        public Stream ReaderStream { get; }
+
+        public Stream WriterStream { get; } = Stream.Null;
+
+        public int Pid => 1;
+
+        public int ExitCode => 0;
+
+        public bool ResizeStuck { get; private set; }
+
+        public Task InResize => _inResize.Task;
+
+        public void Hold() => _hold.Reset();
+
+        public void Release() => _hold.Set();
+
+        public void Emit(string text)
+        {
+            lock (_gate)
+            {
+                var bytes = Encoding.UTF8.GetBytes(text);
+                _pending.Enqueue(bytes);
+                _written += bytes.Length;
+                Monitor.PulseAll(_gate);
+            }
+        }
+
+        public void Resize(int cols, int rows)
+        {
+            _inResize.TrySetResult();
+            _hold.Wait(TimeSpan.FromSeconds(30));
+            Emit($"redraw {cols}x{rows}");
+            lock (_gate)
+            {
+                var target = _written;
+                while (!_closed && !(_returned >= target && _readerWaiting))
+                {
+                    if (!Monitor.Wait(_gate, TimeSpan.FromSeconds(3)))
+                    {
+                        ResizeStuck = true;
+                        return;
+                    }
+                }
+            }
+        }
+
+        public void Kill() => Close();
+
+        public bool WaitForExit(int milliseconds) => true;
+
+        public void Dispose()
+        {
+            Close();
+            _hold.Set();
+        }
+
+        private void Close()
+        {
+            lock (_gate)
+            {
+                _closed = true;
+                Monitor.PulseAll(_gate);
+            }
+        }
+
+        private int Read(Span<byte> buffer)
+        {
+            lock (_gate)
+            {
+                while (_pending.Count == 0 && !_closed)
+                {
+                    _readerWaiting = true;
+                    Monitor.PulseAll(_gate);
+                    Monitor.Wait(_gate);
+                }
+
+                _readerWaiting = false;
+                if (_pending.Count == 0)
+                {
+                    return 0;
+                }
+
+                var chunk = _pending.Dequeue();
+                chunk.CopyTo(buffer);
+                _returned += chunk.Length;
+                return chunk.Length;
+            }
+        }
+
+        private sealed class Output(FakePty pty) : Stream
+        {
+            public override bool CanRead => true;
+
+            public override bool CanSeek => false;
+
+            public override bool CanWrite => false;
+
+            public override long Length => throw new NotSupportedException();
+
+            public override long Position
+            {
+                get => throw new NotSupportedException();
+                set => throw new NotSupportedException();
+            }
+
+            public override int Read(byte[] buffer, int offset, int count) => pty.Read(buffer.AsSpan(offset, count));
+
+            public override void Flush()
+            {
+            }
+
+            public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+
+            public override void SetLength(long value) => throw new NotSupportedException();
+
+            public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+        }
+    }
+}

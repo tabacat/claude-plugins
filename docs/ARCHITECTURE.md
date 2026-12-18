@@ -14,6 +14,9 @@
   `vendor/` (xterm.js, addon-fit и addon-webgl с лицензиями для консоли панели: PTY в службе, `Aiflow.Service/Terminal/`).
   `AppFiles/home/aiflow-home.md` — скилл координатора aiflow (`Aiflow.Queue/HomeCoordinator`: чат Claude в домашней
   папке aiflow, кнопка «Координатор» панели); пишется в `<home>/.claude/skills/aiflow-home/SKILL.md`.
+  Терминалы Windows работают на встроенном ConPTY: `conpty.dll` и `x64\`/`arm64\OpenConsole.exe` лежат файлами рядом
+  с `aiflow.exe` (`KeepConPtyOutOfBundle` в `Aiflow.csproj`); без них Porta.Pty берёт системный conhost, и `dotnet run`
+  тоже его использует (в службе одна строка журнала называет хост).
   Вкладку консоли можно вынести в окно: `/terminal/<id>` (только локальная панель) — та же `ui.html` в режиме одной
   консоли; окно и панель договариваются через `BroadcastChannel("aiflow-terminal")`, вынесенные id — в
   `localStorage["aiflow.consoles.out"]`; закрытие окна закрывает консоль (`DELETE /api/terminal/{id}`).

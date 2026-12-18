@@ -9,12 +9,20 @@ namespace Aiflow.Service.Terminal;
 /// own thread and goes to the scrollback and to every viewer; the end of the program is sent once, as <c>exit</c> or
 /// <c>elsewhere</c>, and then the channels of the viewers complete.
 /// </summary>
+/// <remarks>
+/// Locks: <c>_resizeLock</c> (outer) orders the size changes; <c>_lock</c> (inner) guards the viewers, the owner and the
+/// scrollback and is taken by the reading thread for every chunk of output. A call into the pseudo terminal that can
+/// wait for its output to be read (<see cref="IPtyConnection.Resize"/>: ConPTY redraws the screen into the output pipe
+/// and waits while the pipe is full) is never made under <c>_lock</c>, or the reading thread waits for the lock and the
+/// pipe is never read. The state is read without a lock, so the host never waits for a terminal.
+/// </remarks>
 internal sealed class PtyTerminal : IDisposable
 {
     // how long the output that is still in the pipe is waited for after the program ended
     private static readonly TimeSpan Drain = TimeSpan.FromSeconds(1);
 
     private readonly Lock _lock = new();
+    private readonly Lock _resizeLock = new();
     private readonly IPtyConnection _pty;
     private readonly TerminalRequest _request;
     private readonly Scrollback _scrollback = new();
@@ -22,9 +30,8 @@ internal sealed class PtyTerminal : IDisposable
     private readonly SemaphoreSlim _input = new(1, 1);
     private readonly Task _reader;
     private Viewer? _owner;
-    private (int Cols, int Rows)? _applied; // the size of the pseudo terminal, once a viewer set it
-    private string _state = TerminalInfo.Running;
-    private int? _exitCode;
+    private (int Cols, int Rows)? _applied; // the size of the pseudo terminal, once a viewer set it; written under both locks
+    private volatile Status _status = new(TerminalInfo.Running, null); // written under _lock, read without it
     private int _ended;
     private bool _disposed;
 
@@ -46,23 +53,12 @@ internal sealed class PtyTerminal : IDisposable
 
     public DateTimeOffset CreatedAt { get; }
 
-    public bool Running
-    {
-        get
-        {
-            lock (_lock)
-            {
-                return _state == TerminalInfo.Running;
-            }
-        }
-    }
+    public bool Running => _status.State == TerminalInfo.Running;
 
     public TerminalInfo Info()
     {
-        lock (_lock)
-        {
-            return new TerminalInfo(Id, _request.Kind, _request.Task, _request.Project, _request.Sid, _state, _exitCode, CreatedAt);
-        }
+        var status = _status;
+        return new TerminalInfo(Id, _request.Kind, _request.Task, _request.Project, _request.Sid, status.State, status.ExitCode, CreatedAt);
     }
 
     /// <summary>
@@ -81,7 +77,7 @@ internal sealed class PtyTerminal : IDisposable
                 channel.Writer.TryWrite(new TerminalEvent(kept));
             }
 
-            if (_state == TerminalInfo.Running)
+            if (Running)
             {
                 _viewers.Add(viewer);
                 if (_applied is { } size)
@@ -130,9 +126,9 @@ internal sealed class PtyTerminal : IDisposable
             }
 
             _disposed = true;
-            if (_state == TerminalInfo.Running)
+            if (Running)
             {
-                _state = TerminalInfo.Exited; // killed: a viewer that is still open writes and resizes nothing
+                _status = new Status(TerminalInfo.Exited, null); // killed: a viewer that is still open writes and resizes nothing
             }
 
             foreach (var viewer in _viewers)
@@ -222,8 +218,7 @@ internal sealed class PtyTerminal : IDisposable
 
         lock (_lock)
         {
-            _exitCode = code;
-            _state = elsewhere ? TerminalInfo.Elsewhere : TerminalInfo.Exited;
+            _status = new Status(elsewhere ? TerminalInfo.Elsewhere : TerminalInfo.Exited, code);
             var end = EndEvent();
             foreach (var viewer in _viewers)
             {
@@ -235,8 +230,11 @@ internal sealed class PtyTerminal : IDisposable
         }
     }
 
-    private TerminalEvent EndEvent() =>
-        _state == TerminalInfo.Elsewhere ? new TerminalEvent(null, "elsewhere") : new TerminalEvent(null, "exit", _exitCode);
+    private TerminalEvent EndEvent()
+    {
+        var status = _status;
+        return status.State == TerminalInfo.Elsewhere ? new TerminalEvent(null, "elsewhere") : new TerminalEvent(null, "exit", status.ExitCode);
+    }
 
     private async ValueTask WriteAsync(ReadOnlyMemory<byte> input, CancellationToken cancellation)
     {
@@ -264,20 +262,27 @@ internal sealed class PtyTerminal : IDisposable
     // Several viewers (the panel window, a torn-off window, a browser tab) may show one terminal, each in its own size,
     // but the program draws for one. The size belongs to the viewer that typed last (or reported a size first); the
     // sizes of the others are kept and applied when they type.
-    // A focus (claim) makes the viewer the owner at once. Ownership and the pty resize change under one lock, so a late
-    // resize of the former owner cannot overwrite the size of the new one.
+    // A focus (claim) makes the viewer the owner at once. The choice of the owner and the pty resize are one step under
+    // _resizeLock, so a late resize of the former owner cannot overwrite the size of the new one; the pty resize itself
+    // runs without _lock (see the remarks of the class).
     // Every viewer gets the size of the pseudo terminal and whether it owns it (the size event): the others show the
     // terminal in that size, not in the size of their window, so the text drawn for the owner does not wrap there.
     private void Resize(Viewer viewer, int cols, int rows, bool claim)
     {
-        lock (_lock)
+        lock (_resizeLock)
         {
-            viewer.Size = (cols, rows);
-            if (_owner is null || _owner == viewer || claim)
+            lock (_lock)
             {
+                viewer.Size = (cols, rows);
+                if (_owner is not null && _owner != viewer && !claim)
+                {
+                    return;
+                }
+
                 _owner = viewer;
-                ApplySize(cols, rows);
             }
+
+            ApplySize(cols, rows);
         }
     }
 
@@ -285,31 +290,54 @@ internal sealed class PtyTerminal : IDisposable
     {
         lock (_lock)
         {
-            if (_owner == viewer || viewer.Size is not { } own)
+            if (_owner == viewer || viewer.Size is null)
             {
-                return;
+                return; // every keystroke of the owner: no wait for a resize in progress
+            }
+        }
+
+        lock (_resizeLock)
+        {
+            (int Cols, int Rows) own;
+            lock (_lock)
+            {
+                if (_owner == viewer || viewer.Size is not { } size)
+                {
+                    return;
+                }
+
+                own = size;
+                _owner = viewer;
             }
 
-            _owner = viewer;
             ApplySize(own.Cols, own.Rows);
         }
     }
 
-    // called under _lock; also when only the owner changed: the viewers learn the new owner
+    // called under _resizeLock, without _lock; also when only the owner changed: the viewers learn the new owner
     private void ApplySize(int cols, int rows)
     {
-        if (_state != TerminalInfo.Running)
+        var size = (Math.Clamp(cols, 2, 1000), Math.Clamp(rows, 1, 500));
+        bool change;
+        lock (_lock)
         {
-            return;
+            if (!Running)
+            {
+                return;
+            }
+
+            change = _applied != size;
         }
 
-        var size = (Math.Clamp(cols, 2, 1000), Math.Clamp(rows, 1, 500));
-        if (_applied != size)
+        if (change)
         {
             try
             {
-                _pty.Resize(size.Item1, size.Item2);
-                _applied = size;
+                _pty.Resize(size.Item1, size.Item2); // may wait until the reading thread drains the output
+                lock (_lock)
+                {
+                    _applied = size;
+                }
             }
             catch (InvalidOperationException)
             {
@@ -317,13 +345,16 @@ internal sealed class PtyTerminal : IDisposable
             }
         }
 
-        SendSize();
+        lock (_lock)
+        {
+            SendSize();
+        }
     }
 
     // called under _lock
     private void SendSize()
     {
-        if (_state != TerminalInfo.Running || _applied is not { } size)
+        if (!Running || _applied is not { } size)
         {
             return;
         }
@@ -351,6 +382,8 @@ internal sealed class PtyTerminal : IDisposable
 
         viewer.Channel.Writer.TryComplete();
     }
+
+    private sealed record Status(string State, int? ExitCode);
 
     private sealed class Viewer(PtyTerminal terminal, Channel<TerminalEvent> channel) : ITerminalView
     {

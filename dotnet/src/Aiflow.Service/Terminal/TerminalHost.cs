@@ -8,7 +8,13 @@ namespace Aiflow.Service.Terminal;
 /// <see cref="ITerminalHost"/> on Porta.Pty: ConPTY on Windows, forkpty elsewhere. One instance per panel process;
 /// <see cref="Dispose"/> (the end of the panel) kills every program.
 /// </summary>
-public sealed class TerminalHost(TimeProvider clock) : ITerminalHost, IDisposable
+/// <remarks>
+/// The lock of the host guards only the dictionary: no call that takes the lock of a terminal, or waits for its pseudo
+/// terminal (<see cref="PtyTerminal.View"/>, <see cref="PtyTerminal.Dispose"/>), is made under it, so one stuck terminal
+/// does not stop the list and the other terminals. <see cref="PtyTerminal.Info"/> and <see cref="PtyTerminal.Running"/>
+/// take no lock.
+/// </remarks>
+public sealed class TerminalHost : ITerminalHost, IDisposable
 {
     /// <summary>The size until the first viewer tells its own.</summary>
     public const int Cols = 120;
@@ -17,10 +23,60 @@ public sealed class TerminalHost(TimeProvider clock) : ITerminalHost, IDisposabl
 
     private readonly Lock _lock = new();
     private readonly Dictionary<string, PtyTerminal> _terminals = new(StringComparer.Ordinal);
+    private readonly TimeProvider _clock;
+    private readonly Func<PtyOptions, IPtyConnection> _spawn;
     private bool _disposed;
+
+    private readonly Action<string>? _log;
+    private int _hostLogged;
+
+    /// <param name="clock">The clock.</param>
+    /// <param name="log">Gets one line, at the first terminal, that says which console host the terminals use.</param>
+    public TerminalHost(TimeProvider clock, Action<string>? log = null)
+        : this(clock, options => PtyProvider.SpawnAsync(options, CancellationToken.None).GetAwaiter().GetResult())
+    {
+        _log = log;
+    }
+
+    /// <summary>A host that starts its pseudo terminals with <paramref name="spawn"/> (the tests give a fake one).</summary>
+    internal TerminalHost(TimeProvider clock, Func<PtyOptions, IPtyConnection> spawn)
+    {
+        _clock = clock;
+        _spawn = spawn;
+    }
+
+    /// <summary>
+    /// The console host of the terminals on Windows: the out-of-band one when <c>conpty.dll</c> and <c>OpenConsole.exe</c>
+    /// are files next to the program (Porta.Pty then uses them), otherwise the inbox conhost.
+    /// </summary>
+    internal static string ConsoleHost(string directory)
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            return "no ConPTY (not Windows)";
+        }
+
+        var arch = System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture == System.Runtime.InteropServices.Architecture.Arm64 ? "arm64" : "x64";
+        return File.Exists(Path.Combine(directory, "conpty.dll")) && File.Exists(Path.Combine(directory, arch, "OpenConsole.exe"))
+            ? $"out-of-band ConPTY files present ({arch}\\OpenConsole.exe); if it fails to start the inbox conhost is used"
+            : "inbox conhost (conpty.dll or OpenConsole.exe is missing next to the program)";
+    }
 
     public TerminalInfo Open(TerminalRequest request)
     {
+        if (_log is not null && Interlocked.Exchange(ref _hostLogged, 1) == 0)
+        {
+#pragma warning disable CA1031 // a failing log never stops a terminal
+            try
+            {
+                _log($"console host of terminals: {ConsoleHost(AppContext.BaseDirectory)}");
+            }
+            catch (Exception)
+            {
+            }
+#pragma warning restore CA1031
+        }
+
         lock (_lock)
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
@@ -30,50 +86,68 @@ public sealed class TerminalHost(TimeProvider clock) : ITerminalHost, IDisposabl
             }
         }
 
-        var pty = PtyProvider.SpawnAsync(Options(request), CancellationToken.None).GetAwaiter().GetResult();
-        var terminal = new PtyTerminal(Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(16)), request, pty, clock.GetUtcNow());
+        var pty = _spawn(Options(request));
+        var terminal = new PtyTerminal(Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(16)), request, pty, _clock.GetUtcNow());
+        List<PtyTerminal> dropped = [];
+        TerminalInfo result;
+        var disposed = false;
         lock (_lock)
         {
             if (_disposed)
             {
-                terminal.Dispose();
-                throw new ObjectDisposedException(nameof(TerminalHost));
+                disposed = true;
+                dropped.Add(terminal);
+                result = default!;
             }
-
-            // another open of the same session (a double click) spawned meanwhile: keep its terminal, drop this one
-            if (_terminals.Values.FirstOrDefault(t => t.Running && t.Project == request.Project && t.Sid == request.Sid) is { } raced)
+            else if (_terminals.Values.FirstOrDefault(t => t.Running && t.Project == request.Project && t.Sid == request.Sid) is { } raced)
             {
-                terminal.Dispose();
-                return raced.Info();
+                // another open of the same session (a double click) spawned meanwhile: keep its terminal, drop this one
+                dropped.Add(terminal);
+                result = raced.Info();
             }
-
-            // the exited and elsewhere terminals of this session are replaced: their tab now shows the new one
-            foreach (var old in _terminals.Values.Where(t => !t.Running && t.Project == request.Project && t.Sid == request.Sid).ToList())
+            else
             {
-                _terminals.Remove(old.Id);
-                old.Dispose();
-            }
+                // the exited and elsewhere terminals of this session are replaced: their tab now shows the new one
+                foreach (var old in _terminals.Values.Where(t => !t.Running && t.Project == request.Project && t.Sid == request.Sid).ToList())
+                {
+                    _terminals.Remove(old.Id);
+                    dropped.Add(old);
+                }
 
-            _terminals[terminal.Id] = terminal;
+                _terminals[terminal.Id] = terminal;
+                result = terminal.Info();
+            }
         }
 
-        return terminal.Info();
+        foreach (var t in dropped)
+        {
+            t.Dispose();
+        }
+
+        ObjectDisposedException.ThrowIf(disposed, this);
+        return result;
     }
 
     public IReadOnlyList<TerminalInfo> List()
     {
+        List<PtyTerminal> all;
         lock (_lock)
         {
-            return [.. _terminals.Values.OrderBy(t => t.CreatedAt).Select(t => t.Info())];
+            all = [.. _terminals.Values];
         }
+
+        return [.. all.OrderBy(t => t.CreatedAt).Select(t => t.Info())];
     }
 
     public TerminalInfo? Get(string id)
     {
+        PtyTerminal? terminal;
         lock (_lock)
         {
-            return _terminals.TryGetValue(id, out var t) ? t.Info() : null;
+            _terminals.TryGetValue(id, out terminal);
         }
+
+        return terminal?.Info();
     }
 
     public bool Kill(string id)
@@ -94,10 +168,13 @@ public sealed class TerminalHost(TimeProvider clock) : ITerminalHost, IDisposabl
 
     public ITerminalView? View(string id)
     {
+        PtyTerminal? terminal;
         lock (_lock)
         {
-            return _terminals.TryGetValue(id, out var t) ? t.View() : null;
+            _terminals.TryGetValue(id, out terminal);
         }
+
+        return terminal?.View(); // a terminal killed meanwhile gives a view that ends at once
     }
 
     public void Dispose()
