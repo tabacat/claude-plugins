@@ -14,6 +14,13 @@ public abstract class AuthMode
     /// false: the one-project panel of <c>aiflow ui</c>.
     public static AuthMode Local(string token, int port, bool service = true) => new LocalAuth(token, port, service);
 
+    /// <summary>
+    /// The demo panel of <c>aiflow ui --demo</c>: the local mode of one project (no <c>/api/notify</c>) whose API routes
+    /// answer fixture data of <paramref name="scenario"/> (<see cref="Panel.Demo.DemoPanel"/>); nothing is read or run.
+    /// </summary>
+    public static AuthMode LocalDemo(string token, int port, string scenario, TimeProvider? time = null) =>
+        new LocalAuth(token, port, service: false, demo: new Panel.Demo.DemoPanel(scenario, time ?? TimeProvider.System));
+
     /// <summary>The hub: reads and checks its settings from the configuration of <paramref name="builder"/>.</summary>
     public static AuthMode Oidc(WebApplicationBuilder builder) => OidcAuth.FromConfiguration(builder);
 

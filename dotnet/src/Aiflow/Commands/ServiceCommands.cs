@@ -1,6 +1,9 @@
 using System.Net.Sockets;
+using System.Security.Cryptography;
 using System.Text.Json.Nodes;
+using Aiflow.Args;
 using Aiflow.Core;
+using Aiflow.Server.Panel.Demo;
 using Aiflow.Service;
 using Aiflow.Service.Desktop;
 using Aiflow.Service.Node;
@@ -339,6 +342,11 @@ public static class ServiceCommands
     public static int Ui(RootlessContext r)
     {
         var (c, root) = (In(r), r.Root);
+        if (DemoScenario(c.Args) is { } scenario)
+        {
+            return Demo(c, scenario);
+        }
+
         var store = root is null ? null : c.Store(root);
         var seams = SeamsOf(c);
         if (c.Args.Flag("stop"))
@@ -425,6 +433,86 @@ public static class ServiceCommands
             app.StopAsync().GetAwaiter().GetResult();
             ((IDisposable)app).Dispose();
             File.Delete(pidFile);
+        }
+
+        return 0;
+    }
+
+    /// <summary>The port of <c>aiflow ui --demo</c> without <c>--port</c>: not 8765, the usual port of the service panel.</summary>
+    public const int DemoPort = 8766;
+
+    /// <summary>
+    /// The scenario of <c>aiflow ui --demo [--scenario NAME]</c>: null without <c>--demo</c>, the default scenario with a
+    /// bare <c>--demo</c>. <c>--scenario</c> without <c>--demo</c> and an unknown name are errors.
+    /// </summary>
+    public static string? DemoScenario(ParsedArgs args)
+    {
+        var name = args.Str("scenario");
+        if (!args.Flag("demo"))
+        {
+            return name is null ? null
+                : throw new AiflowError(Lang.L("--scenario работает только с --demo", "--scenario works only with --demo"));
+        }
+
+        if (name is null)
+        {
+            return DemoFixture.DefaultScenario;
+        }
+
+        return DemoFixture.Has(name) ? name
+            : throw new AiflowError(Lang.L($"нет демо-сценария {name}; есть: ", $"no demo scenario {name}; there are: ")
+                + string.Join(", ", DemoFixture.Names));
+    }
+
+    /// <summary>
+    /// <c>aiflow ui --demo</c>: the panel page with fixture data on its own port, in the foreground until Ctrl+C. It starts
+    /// and contacts no service, reads no project or queue and writes nothing: the panel token lives in memory, no
+    /// <c>ui.pid</c>.
+    /// </summary>
+    private static int Demo(CliContext c, string scenario)
+    {
+        var port = c.Args.Int("port") is long p and > 0 ? (int)p : DemoPort;
+        if (PortBusy(port))
+        {
+            throw new AiflowError(Lang.L($"порт {port} занят", $"port {port} is busy"));
+        }
+
+        using var stop = new ManualResetEventSlim(false);
+        var app = DemoPanel.BuildHost(Convert.ToHexString(RandomNumberGenerator.GetBytes(24)), port, scenario);
+        app.StartAsync().GetAwaiter().GetResult();
+        try
+        {
+            var address = $"http://127.0.0.1:{port}/";
+            c.Print(Lang.L($"Демо-панель aiflow ({scenario}): {address}  (остановить: Ctrl+C)",
+                $"aiflow demo panel ({scenario}): {address}  (to stop: Ctrl+C)"));
+            c.Print(Lang.L("Сценарий для этого браузера: ", "Scenario for this browser: ")
+                + string.Join("  ", DemoFixture.Names.Select(n => $"{address}?demo={n}")));
+            c.Stdout.Flush();
+            if (c.Args.Flag("open"))
+            {
+                Launcher.ShellOpen(address);
+            }
+
+            void OnCancel(object? sender, ConsoleCancelEventArgs e)
+            {
+                e.Cancel = true;
+                stop.Set();
+            }
+
+            Console.CancelKeyPress += OnCancel;
+            try
+            {
+                stop.Wait();
+            }
+            finally
+            {
+                Console.CancelKeyPress -= OnCancel;
+            }
+        }
+        finally
+        {
+            app.StopAsync().GetAwaiter().GetResult();
+            ((IDisposable)app).Dispose();
         }
 
         return 0;

@@ -7,6 +7,7 @@ using System.Text.Json.Nodes;
 using Aiflow.Core;
 using Aiflow.Server.Auth;
 using Aiflow.Server.Panel;
+using Aiflow.Server.Panel.Demo;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace Aiflow.Server.Modes;
@@ -18,8 +19,10 @@ namespace Aiflow.Server.Modes;
 /// panel (<see cref="TerminalRoutes"/>) are only here.
 /// <paramref name="service"/>: the panel of the service. Only it has <c>POST /api/notify</c> (with CORS and the notify
 /// token instead of the panel token) and answers <c>service: true</c> in <c>/api/state</c>.
+/// <paramref name="demo"/>: the demo panel of <c>aiflow ui --demo</c> (<see cref="DemoPanel"/>): behind the Host and token
+/// checks it answers every API route the page reads with fixture data. Null for every other panel.
 /// </summary>
-public sealed class LocalAuth(string token, int port, bool service = true) : AuthMode
+public sealed class LocalAuth(string token, int port, bool service = true, DemoPanel? demo = null) : AuthMode
 {
     /// <summary>The header of the panel token (the same name the hub gives its antiforgery token).</summary>
     public const string TokenHeader = AuthSetup.AntiforgeryHeader;
@@ -58,6 +61,11 @@ public sealed class LocalAuth(string token, int port, bool service = true) : Aut
         builder.WebHost.ConfigureKestrel(o => o.Listen(IPAddress.Loopback, port));
         builder.Services.AddSingleton(PanelAssets.Load(Lang.Current));
         builder.Services.TryAddSingleton<ChangeFeed>();
+        if (demo is not null)
+        {
+            // the shared routes bind an action target; the demo middleware answers before them
+            builder.Services.TryAddSingleton<IActionTarget>(demo);
+        }
     }
 
     public override void UseMiddleware(WebApplication app) => app.Use(async (context, next) =>
@@ -86,6 +94,11 @@ public sealed class LocalAuth(string token, int port, bool service = true) : Aut
             && !TokenOk(context.Request.Headers[TokenHeader].ToString()))
         {
             await ForbidAsync(context, json: true);
+            return;
+        }
+
+        if (demo is not null && await demo.TryHandleAsync(context, TokenOk))
+        {
             return;
         }
 

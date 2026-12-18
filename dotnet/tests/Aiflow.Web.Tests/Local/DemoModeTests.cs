@@ -1,0 +1,265 @@
+using System.Net;
+using System.Text;
+using System.Text.Json;
+using Aiflow.Core;
+using Aiflow.Server.Modes;
+using Aiflow.Server.Panel.Demo;
+using Aiflow.Server.Tests.Nodes;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting.Server;
+using Microsoft.AspNetCore.Hosting.Server.Features;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+
+namespace Aiflow.Server.Tests.Local;
+
+[Collection(LocalCollection.Name)]
+public sealed class DemoModeTests() : LocalCase("ru")
+{
+    [Fact]
+    public async Task Without_demo_the_panel_sets_no_cookie_and_shows_the_real_projects()
+    {
+        var target = new FakeTarget();
+        await using var host = await LocalHost.StartAsync(new FakeSource("real"), target);
+
+        var page = await host.GetAsync("/?demo=goal");
+        var state = await host.GetAsync("/api/state");
+        var action = await host.ActionAsync("""{"action":"pause","project":"real"}""");
+
+        Assert.Equal(HttpStatusCode.OK, page.Status);
+        Assert.False(page.Response.Headers.Contains("Set-Cookie"));
+        Assert.Equal(["real"], state.Json.GetProperty("projects").EnumerateArray().Select(p => p.GetProperty("key").GetString()));
+        Assert.Equal(HttpStatusCode.OK, action.Status);
+        Assert.Single(target.Bodies);
+    }
+
+    [Fact]
+    public async Task Board_has_tasks_in_every_main_state_and_a_running_goal()
+    {
+        await using var host = await DemoHost.StartAsync("board");
+
+        var state = (await host.GetAsync("/api/state")).Json;
+
+        Assert.True(state.GetProperty("service").GetBoolean());
+        Assert.Equal(JsonValueKind.Null, state.GetProperty("limits").GetProperty("claude").ValueKind);
+        var projects = state.GetProperty("projects").EnumerateArray().ToList();
+        Assert.InRange(projects.Count, 3, 10);
+        var tasks = projects.SelectMany(p => p.GetProperty("tasks").EnumerateArray()).ToList();
+        var states = tasks.Select(t => t.GetProperty("state").GetString()).ToHashSet();
+        foreach (var s in new[] { "new", "planning", "plan_review", "in_progress", "ready", "in_review", "merged", "needs_human", "cancelled", "goal_waiting" })
+        {
+            Assert.Contains(s, states);
+        }
+
+        // only real states, every task with the keys of a task row
+        Assert.All(states, s => Assert.True(TaskStates.Station.ContainsKey(s!) || TaskStates.SideStates.Contains(s!), s));
+        Assert.All(tasks, t =>
+        {
+            foreach (var key in new[] { "id", "title", "state", "label", "stage", "skipped", "steps", "usage", "session_steps", "waits_for", "step_scripts", "ci" })
+            {
+                Assert.True(t.TryGetProperty(key, out _), key);
+            }
+
+            Assert.Equal(JsonValueKind.Object, t.GetProperty("usage").ValueKind);
+        });
+        Assert.Contains(tasks, t => t.GetProperty("needs").ValueKind == JsonValueKind.String);
+        Assert.Contains(tasks, t => t.GetProperty("hold").ValueKind == JsonValueKind.Object && t.GetProperty("hold").TryGetProperty("at", out _));
+        // a finished task stands on the Done step, as on a live board
+        Assert.All(tasks.Where(t => t.GetProperty("state").GetString() == "merged"),
+            t => Assert.Equal(TaskStates.Station["done"], t.GetProperty("stage").GetInt32()));
+        Assert.Contains(tasks, t => t.GetProperty("rounds").GetInt32() > 0 && t.GetProperty("state").GetString() == "in_review");
+        Assert.Contains(tasks, t => t.GetProperty("ci_checks").ValueKind == JsonValueKind.Object);
+        Assert.Contains(projects, p => p.GetProperty("paused").ValueKind == JsonValueKind.Object);
+        var ci = projects.Where(p => p.TryGetProperty("base_ci", out _)).Select(p => p.GetProperty("base_ci").GetProperty("state").GetString()).ToList();
+        Assert.Contains("ok", ci);
+        Assert.Contains("fail", ci);
+        var goal = Assert.Single(tasks, t => t.GetProperty("kind").GetString() == "goal");
+        Assert.Equal(2, goal.GetProperty("goal_info").GetProperty("round").GetInt32());
+        Assert.Contains(tasks, t => t.GetProperty("goal").ValueKind == JsonValueKind.String && t.GetProperty("state").GetString() == "in_progress");
+    }
+
+    [Fact]
+    public async Task Goal_scenarios_have_rounds_and_a_question()
+    {
+        await using var host = await DemoHost.StartAsync("goal");
+
+        var goal = Goal((await host.GetAsync("/api/state")).Json);
+        var human = Goal((await host.GetAsync("/api/state", cookie: "goalhuman")).Json);
+
+        Assert.True(goal.GetProperty("goal_info").GetProperty("log").GetArrayLength() >= 3);
+        Assert.Equal(JsonValueKind.Null, goal.GetProperty("needs").ValueKind);
+        Assert.Equal("goal_working", human.GetProperty("state").GetString());
+        Assert.Contains("задержкой в сутки", human.GetProperty("needs").GetString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Empty_has_projects_without_tasks_and_noprojects_has_none()
+    {
+        await using var host = await DemoHost.StartAsync("empty");
+
+        var empty = (await host.GetAsync("/api/state")).Json.GetProperty("projects").EnumerateArray().ToList();
+        var none = (await host.GetAsync("/api/state", cookie: "noprojects")).Json.GetProperty("projects");
+
+        Assert.NotEmpty(empty);
+        Assert.All(empty, p => Assert.Equal(0, p.GetProperty("tasks").GetArrayLength()));
+        Assert.Equal(0, none.GetArrayLength());
+    }
+
+    [Fact]
+    public async Task The_query_sets_the_cookie_and_an_unknown_name_falls_back_to_the_command()
+    {
+        await using var host = await DemoHost.StartAsync("board");
+
+        var page = await host.GetAsync("/?demo=empty");
+        var unknown = await host.GetAsync("/?demo=nope");
+
+        Assert.Equal(HttpStatusCode.OK, page.Status);
+        var cookie = Assert.Single(page.Response.Headers.GetValues("Set-Cookie"));
+        Assert.StartsWith(DemoPanel.Cookie + "=empty", cookie, StringComparison.Ordinal);
+        Assert.Contains("samesite=strict", cookie, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("httponly", cookie, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("path=/", cookie, StringComparison.OrdinalIgnoreCase);
+        Assert.StartsWith(DemoPanel.Cookie + "=board", Assert.Single(unknown.Response.Headers.GetValues("Set-Cookie")), StringComparison.Ordinal);
+        var tasks = (await host.GetAsync("/api/state", cookie: "empty")).Json.GetProperty("projects").EnumerateArray()
+            .Sum(p => p.GetProperty("tasks").GetArrayLength());
+        Assert.Equal(0, tasks);
+        var fallback = (await host.GetAsync("/api/state", cookie: "nope")).Json.GetProperty("projects").EnumerateArray()
+            .Sum(p => p.GetProperty("tasks").GetArrayLength());
+        Assert.True(fallback > 0);
+    }
+
+    [Fact]
+    public async Task Offline_breaks_the_connection_and_loading_does_not_answer()
+    {
+        await using var host = await DemoHost.StartAsync("offline");
+
+        await Assert.ThrowsAsync<HttpRequestException>(() => host.GetAsync("/api/state"));
+        using var cancel = new CancellationTokenSource(TimeSpan.FromMilliseconds(500));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => host.GetAsync("/api/state", cookie: "loading", ct: cancel.Token));
+        // the other routes still answer
+        Assert.Equal(HttpStatusCode.OK, (await host.GetAsync("/api/settings")).Status);
+    }
+
+    [Fact]
+    public async Task An_action_succeeds_runs_nothing_and_needs_the_token()
+    {
+        await using var host = await DemoHost.StartAsync("board");
+
+        var action = await host.SendAsync(HttpMethod.Post, "/api/action", """{"action":"cancel","project":"shop-api","id":"csv-export"}""");
+        var forbidden = await host.SendAsync(HttpMethod.Post, "/api/action", "{}", token: null);
+        var delete = await host.SendAsync(HttpMethod.Delete, "/api/terminal/abc", null);
+
+        Assert.Equal(HttpStatusCode.OK, action.Status);
+        Assert.True(action.Json.GetProperty("ok").GetBoolean());
+        Assert.False(action.Json.GetProperty("queued").GetBoolean());
+        Assert.Equal("демо-режим: действие не выполнено", action.Json.GetProperty("notice").GetString());
+        Assert.Equal(HttpStatusCode.Forbidden, forbidden.Status);
+        Assert.Equal(HttpStatusCode.NoContent, delete.Status);
+        Assert.Empty(Directory.EnumerateFileSystemEntries(Env.AiflowHome));
+    }
+
+    [Fact]
+    public async Task Transcript_and_script_log_need_the_token()
+    {
+        await using var host = await DemoHost.StartAsync("board");
+
+        var bare = await host.GetAsync("/api/transcript?project=shop-api&id=x");
+        var log = await host.GetAsync("/api/script_log?project=shop-api&id=x");
+        var transcript = await host.SendAsync(HttpMethod.Get, "/api/transcript?project=shop-api&id=x", null);
+
+        Assert.Equal(HttpStatusCode.Forbidden, bare.Status);
+        Assert.Equal(HttpStatusCode.Forbidden, log.Status);
+        Assert.Equal(HttpStatusCode.OK, transcript.Status);
+        Assert.True(transcript.Json.GetProperty("messages").GetArrayLength() > 0);
+    }
+
+    [Fact]
+    public async Task The_other_routes_answer_with_fixture_data()
+    {
+        await using var host = await DemoHost.StartAsync("board");
+
+        var settings = (await host.GetAsync("/api/settings?project=shop-api")).Json;
+        var daily = (await host.GetAsync("/api/daily")).Json;
+        var version = (await host.GetAsync("/api/version")).Json;
+        var tray = (await host.GetAsync("/api/tray")).Json;
+        var wait = (await host.GetAsync("/api/wait")).Json;
+        var terminals = await host.SendAsync(HttpMethod.Get, "/api/terminals", null);
+        var foreign = await host.GetAsync("/api/state", host: "example.com");
+
+        Assert.NotEqual(0, settings.GetProperty("models").GetArrayLength());
+        Assert.Equal(30, daily.GetProperty("rows").GetArrayLength());
+        Assert.Contains(daily.GetProperty("projects").EnumerateArray(),
+            p => p.GetProperty("key").GetString() == "shop-api" && p.GetProperty("name").GetString() == "shop-api");
+        Assert.False(version.GetProperty("version").GetProperty("can_update").GetBoolean());
+        Assert.NotEqual(0, tray.GetProperty("waiting").GetArrayLength());
+        Assert.Equal(DemoFixture.Gen, wait.GetProperty("gen").GetInt32());
+        Assert.Equal(0, terminals.Json.GetProperty("terminals").GetArrayLength());
+        Assert.Equal(HttpStatusCode.Forbidden, foreign.Status);
+    }
+
+    private static JsonElement Goal(JsonElement state) => state.GetProperty("projects").EnumerateArray()
+        .SelectMany(p => p.GetProperty("tasks").EnumerateArray()).Single(t => t.GetProperty("kind").GetString() == "goal");
+
+    /// <summary>The demo panel on a real Kestrel at <c>127.0.0.1</c> and a free port; cookies are sent by hand.</summary>
+    private sealed class DemoHost : IAsyncDisposable
+    {
+        private DemoHost(WebApplication app, string address)
+        {
+            App = app;
+            Client = new HttpClient(new HttpClientHandler { UseCookies = false }) { BaseAddress = new Uri(address) };
+        }
+
+        private WebApplication App { get; }
+
+        private HttpClient Client { get; }
+
+        public static async Task<DemoHost> StartAsync(string scenario)
+        {
+            var builder = WebHost.CreateBuilder([]);
+            builder.Logging.ClearProviders();
+            var app = WebHost.Build(builder, AuthMode.LocalDemo(LocalHost.Token, 0, scenario));
+            await app.StartAsync();
+            var address = app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.First();
+            return new DemoHost(app, address);
+        }
+
+        public async Task<Reply> SendAsync(
+            HttpMethod method, string path, string? body, string? token = LocalHost.Token, string? cookie = null, string? host = null,
+            CancellationToken ct = default)
+        {
+            using var request = new HttpRequestMessage(method, path);
+            if (body is not null)
+            {
+                request.Content = new StringContent(body, Encoding.UTF8, "application/json");
+            }
+
+            if (token is not null)
+            {
+                request.Headers.Add(LocalAuth.TokenHeader, token);
+            }
+
+            if (cookie is not null)
+            {
+                request.Headers.Add("Cookie", $"{DemoPanel.Cookie}={cookie}");
+            }
+
+            if (host is not null)
+            {
+                request.Headers.Host = host;
+            }
+
+            var response = await Client.SendAsync(request, ct);
+            return new Reply(response.StatusCode, await response.Content.ReadAsStringAsync(ct), response);
+        }
+
+        public Task<Reply> GetAsync(string path, string? cookie = null, string? host = null, CancellationToken ct = default) =>
+            SendAsync(HttpMethod.Get, path, null, token: null, cookie: cookie, host: host, ct: ct);
+
+        public async ValueTask DisposeAsync()
+        {
+            Client.Dispose();
+            await App.StopAsync();
+            await App.DisposeAsync();
+        }
+    }
+}

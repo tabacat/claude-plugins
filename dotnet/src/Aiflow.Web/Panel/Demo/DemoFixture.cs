@@ -1,0 +1,696 @@
+using System.Text.Json.Nodes;
+using Aiflow.Core;
+
+namespace Aiflow.Server.Panel.Demo;
+
+/// <summary>
+/// The fixture data of the demo panel (<see cref="DemoPanel"/>): the answers of <c>/api/state</c> and the other routes
+/// the page reads, by scenario. The projects and tasks are those of the panel design v2.2.0, written with the real keys
+/// of a task row and of a project (<c>ViewState</c>) and the real task states (<see cref="TaskStates"/>), so the page
+/// draws them as it draws a live queue. Every time is relative to the time of the request. A new scenario is one entry
+/// of <see cref="Scenarios"/>.
+/// </summary>
+public static class DemoFixture
+{
+    /// <summary>The scenario of <c>aiflow ui --demo</c> without <c>--scenario</c>.</summary>
+    public const string DefaultScenario = "board";
+
+    /// <summary>The scenario whose <c>/api/state</c> hangs: the page keeps its skeleton.</summary>
+    public const string Loading = "loading";
+
+    /// <summary>The scenario whose <c>/api/state</c> breaks the connection: the page says the service does not answer.</summary>
+    public const string Offline = "offline";
+
+    /// <summary>The change number of <c>/api/wait</c>: the demo never changes.</summary>
+    public const int Gen = 1;
+
+    private const string GoalId = "funnel-dashboard";
+
+    // name → the projects of /api/state; loading and offline answer the other routes with the board
+    private static readonly (string Name, Func<DateTimeOffset, JsonArray> Projects)[] Scenarios =
+    [
+        (DefaultScenario, now => Board(now, GoalView.Board)),
+        ("goal", now => Board(now, GoalView.Rounds)),
+        ("goalhuman", now => Board(now, GoalView.Human)),
+        ("empty", Empty),
+        ("noprojects", _ => []),
+        (Loading, now => Board(now, GoalView.Board)),
+        (Offline, now => Board(now, GoalView.Board)),
+    ];
+
+    private enum GoalView
+    {
+        Board,
+        Rounds,
+        Human,
+    }
+
+    /// <summary>The names of the scenarios, in the order of the help.</summary>
+    public static IReadOnlyList<string> Names { get; } = [.. Scenarios.Select(s => s.Name)];
+
+    /// <summary>Whether <paramref name="name"/> is a scenario.</summary>
+    public static bool Has(string? name) => name is not null && Names.Contains(name, StringComparer.Ordinal);
+
+    /// <summary>The answer of <c>/api/state</c> of <paramref name="scenario"/> at <paramref name="now"/>.</summary>
+    public static JsonObject State(string scenario, DateTimeOffset now) => new()
+    {
+        ["version"] = BuildInfo.Version,
+        ["lang"] = Lang.Current,
+        // the page of the service (several projects, as in the design); no service runs, every action is the demo's
+        ["service"] = true,
+        ["now"] = Time.Iso(now),
+        ["node"] = null,
+        ["projects"] = Projects(scenario, now),
+        // reserved for the limits of the harnesses: the page does not read them yet
+        ["limits"] = new JsonObject { ["claude"] = null, ["opencode"] = null },
+    };
+
+    /// <summary>The answer of <c>/api/settings</c>: the settings form of any project.</summary>
+    public static JsonObject Settings() => new()
+    {
+        ["reviewer_model"] = string.Empty,
+        ["explorer"] = "aiflow",
+        ["coordinator_model"] = "sonnet",
+        ["coordinator_effort"] = string.Empty,
+        ["description"] = string.Empty,
+        ["test_command"] = string.Empty,
+        ["node"] = null,
+        ["models"] = new JsonArray("opus", "sonnet", "haiku"),
+        ["models_error"] = null,
+        ["version"] = VersionInfo(),
+    };
+
+    /// <summary>The answer of <c>/api/version</c>.</summary>
+    public static JsonObject Version() => new() { ["version"] = VersionInfo() };
+
+    /// <summary>The answer of <c>/api/tray</c>: who waits for the user, the projects, how many tasks run.</summary>
+    public static JsonObject Tray(string scenario, DateTimeOffset now)
+    {
+        var waiting = new JsonArray();
+        var names = new JsonArray();
+        var active = 0;
+        var paused = false;
+        foreach (var p in Projects(scenario, now).OfType<JsonObject>())
+        {
+            var key = Py.Str(p["key"]);
+            names.Add(new JsonObject { ["key"] = key, ["name"] = p["name"]?.DeepClone() });
+            paused = paused || p["paused"] is JsonObject;
+            foreach (var t in (p["tasks"] as JsonArray ?? []).OfType<JsonObject>())
+            {
+                if (Py.Truthy(t["needs"]))
+                {
+                    waiting.Add(new JsonObject
+                    {
+                        ["key"] = key,
+                        ["project"] = p["name"]?.DeepClone(),
+                        ["id"] = t["id"]?.DeepClone(),
+                        ["title"] = t["title"]?.DeepClone(),
+                        ["needs"] = t["needs"]?.DeepClone(),
+                    });
+                }
+                else if (!TaskStates.Terminal.Contains(Py.Str(t["state"])))
+                {
+                    active++;
+                }
+            }
+        }
+
+        return new JsonObject { ["waiting"] = waiting, ["projects"] = names, ["active"] = active, ["paused"] = paused };
+    }
+
+    /// <summary>The answer of <c>/api/daily</c>: 30 days of every project, the last day today.</summary>
+    public static JsonObject Daily(string scenario, DateTimeOffset now)
+    {
+        var projects = Projects(scenario, now);
+        var rows = new JsonArray();
+        if (projects.Count > 0)
+        {
+            for (var i = 29; i >= 0; i--)
+            {
+                rows.Add(DailyRow(now.UtcDateTime.Date.AddDays(-i), i));
+            }
+        }
+
+        return new JsonObject
+        {
+            ["days"] = 30,
+            ["rows"] = rows,
+            ["unpriced"] = new JsonArray(),
+            ["projects"] = new JsonArray([.. projects.OfType<JsonObject>().Select(p => (JsonNode?)new JsonObject
+            {
+                ["key"] = p["key"]?.DeepClone(),
+                ["name"] = p["name"]?.DeepClone(),
+            })]),
+        };
+    }
+
+    /// <summary>The answer of <c>/api/transcript</c>: one short sample session, whatever is asked.</summary>
+    public static JsonObject Transcript(DateTimeOffset now)
+    {
+        var messages = new JsonArray(
+            Message("user", "Задача cache-cart-totals: кешировать итоги корзины. План — в описании PR.", now, 38),
+            Message("model", "Читаю план и код корзины: итоги считаются в cart/totals.py на каждый запрос.", now, 37),
+            Message("tool", "Read cart/totals.py", now, 37),
+            Message("model", "Добавляю totals_cache.py с кешем на ключ корзины и сбросом при изменении позиций.", now, 30),
+            Message("tool", "Edit cart/totals_cache.py", now, 29),
+            Message("model", "Пишу тесты для totals_cache.py: попадание в кеш, сброс, пустая корзина.", now, 4));
+        return new JsonObject
+        {
+            ["id"] = "demo-session",
+            ["name"] = "worker · cache-cart-totals",
+            ["model"] = "sonnet",
+            ["started_at"] = Ago(now, 38),
+            ["messages"] = messages,
+            ["total"] = messages.Count,
+            ["found"] = true,
+        };
+    }
+
+    /// <summary>The answer of <c>/api/script_log</c>: the output of one finished command.</summary>
+    public static JsonObject ScriptLog()
+    {
+        const string text = "$ npm run docs:deploy\n> build 214 pages\n> upload 214 files\ndone in 41 s\n";
+        return new JsonObject { ["text"] = text, ["truncated"] = false, ["size"] = text.Length, ["status"] = "ok" };
+    }
+
+    private static JsonArray Projects(string scenario, DateTimeOffset now) =>
+        Scenarios.FirstOrDefault(s => s.Name == scenario).Projects?.Invoke(now) ?? Board(now, GoalView.Board);
+
+    private static JsonObject VersionInfo() => new()
+    {
+        ["build"] = BuildInfo.Version,
+        ["release_url"] = null,
+        ["can_update"] = false,
+        ["reason"] = Lang.L("демо-режим: обновление не выполняется", "demo mode: no update"),
+        ["harnesses"] = new JsonArray(),
+    };
+
+    // ---------- the board ----------
+
+    private static JsonArray Board(DateTimeOffset now, GoalView goal) =>
+    [
+        Analytics(now, goal),
+        BillingWorker(now),
+        Project("design-tokens", "main", 2, now, []),
+        DocsSite(now),
+        Project("infra", "main", 2, now, [], baseCi: BaseCi(now, "main", "ok", ("deploy", "ok"), ("lint", "ok"))),
+        MobileApp(now),
+        ShopApi(now),
+    ];
+
+    private static JsonArray Empty(DateTimeOffset now) =>
+    [
+        Project("analytics", "main", 2, now, []),
+        Project("billing-worker", "develop", 2, now, []),
+        Project("design-tokens", "main", 2, now, []),
+        Project("shop-api", "main", 2, now, []),
+    ];
+
+    private static JsonObject Analytics(DateTimeOffset now, GoalView view)
+    {
+        var tasks = new JsonArray();
+        var log = new JsonArray(GoalLog(1, "Собрать события воронки в витрину: события, витрина, тесты.", "funnel-events", "funnel-mart", "funnel-tests"));
+        foreach (var (id, title, minutes) in new[]
+                 {
+                     ("funnel-events", "События воронки в хранилище", 1500),
+                     ("funnel-mart", "Витрина воронки продаж", 1400),
+                     ("funnel-tests", "Тесты витрины воронки", 1380),
+                 })
+        {
+            tasks.Add(RoundTask(Merged(Task(id, title, "merged", now, minutes, pr: 300 + tasks.Count), now, minutes - 120), 1));
+        }
+
+        JsonObject goal;
+        switch (view)
+        {
+            case GoalView.Human:
+                log.Add(GoalLog(2, "все смержены", "weekly-report", "funnel-sql"));
+                log.Add(GoalLog(3, "Решить, откуда брать визиты для дашборда."));
+                tasks.Add(RoundTask(Merged(Task("weekly-report", "Еженедельный отчёт по воронке", "merged", now, 400, pr: 303), now, 90), 2));
+                tasks.Add(RoundTask(Merged(Task("funnel-sql", "SQL витрины для дашборда воронки", "merged", now, 380, pr: 304), now, 70), 2));
+                goal = Goal(now, "goal_working", 3, 5, 5, log);
+                goal["needs"] = Lang.L(
+                    "Источник визитов отдаёт данные с задержкой в сутки. Строить дашборд на вчерашних данных или ждать потоковый источник?",
+                    "The visits source delivers data a day late. Build the dashboard on yesterday's data or wait for a streaming source?");
+                goal["questions"] = new JsonArray("Источник визитов отдаёт данные с задержкой в сутки. Строить дашборд на вчерашних данных или ждать потоковый источник?");
+                goal["session"] = Session("goal", "waiting", waiting: true);
+                break;
+            case GoalView.Rounds:
+                log.Add(GoalLog(2, "Недельный отчёт и SQL для дашборда.", "weekly-report", "funnel-sql"));
+                log.Add(GoalLog(3, "Страница дашборда и алерты по падению конверсии.", "funnel-page", "funnel-alerts"));
+                tasks.Add(RoundTask(Merged(Task("weekly-report", "Еженедельный отчёт по воронке", "merged", now, 400, pr: 303), now, 150), 2));
+                tasks.Add(RoundTask(Merged(Task("funnel-sql", "SQL витрины для дашборда воронки", "merged", now, 380, pr: 304), now, 130), 2));
+                tasks.Add(RoundTask(Running(Task("funnel-page", "Страница дашборда воронки", "in_progress", now, 60), now,
+                    "Вёрстка графика воронки по шагам; тесты страницы пишутся."), 3));
+                tasks.Add(RoundTask(Planning(Task("funnel-alerts", "Алерты при падении конверсии", "planning", now, 20), now), 3));
+                goal = Goal(now, "goal_waiting", 3, 7, 5, log);
+                goal["activity"] = Lang.L("круг 3 из 10: идут funnel-page, funnel-alerts", "round 3 of 10: funnel-page, funnel-alerts run");
+                break;
+            default:
+                log.Add(GoalLog(2, "Недельный отчёт и SQL для дашборда.", "weekly-report", "funnel-sql"));
+                tasks.Add(RoundTask(Running(Task("weekly-report", "Еженедельный отчёт по воронке", "in_progress", now, 40), now,
+                    "Собирает запрос к витрине заказов; тесты отчёта пишутся."), 2));
+                tasks.Add(RoundTask(Running(Task("funnel-sql", "SQL витрины для дашборда воронки", "in_progress", now, 25), now,
+                    "Пишет запросы витрины и тесты на них."), 2));
+                goal = Goal(now, "goal_waiting", 2, 5, 3, log);
+                goal["activity"] = Lang.L("круг 2 из 10: идут weekly-report, funnel-sql", "round 2 of 10: weekly-report, funnel-sql run");
+                break;
+        }
+
+        tasks.Insert(0, goal);
+        return Project("analytics", "main", 2, now, tasks,
+            baseCi: BaseCi(now, "main", "ok", ("CI", "ok"), ("CD", "ok")));
+    }
+
+    private static JsonObject BillingWorker(DateTimeOffset now)
+    {
+        var invoice = Task("invoice-pdf", "PDF-счета с QR-кодом оплаты", "in_review", now, 300, pr: 88);
+        invoice["rounds"] = 2;
+        invoice["activity"] = "Ревью прошло; мерж ждёт зелёной сборки develop.";
+        invoice["ci_checks"] = Checks(now, 88, ("build", "success"), ("test", "success"), ("lint", "success"));
+        invoice["session_steps"] = ReviewSteps(now, 2, approved: true);
+        var tax = Task("tax-rates", "Ставки НДС из справочника", "new", now, 15);
+        tax["activity"] = "Ждёт свободного места: до 2 сессий параллельно.";
+        var p = Project("billing-worker", "develop", 2, now, [invoice, tax],
+            baseCi: BaseCi(now, "develop", "fail", ("build", "ok"), ("unit", "ok"), ("integration", "fail"), ("lint", "ok"), ("e2e", "ok")));
+        p["review_hold"] = new JsonObject
+        {
+            ["reasons"] = new JsonArray("integration_red"),
+            ["at"] = Ago(now, 50),
+            ["rerun"] = false,
+            ["ask"] = false,
+            ["can_fix"] = true,
+            ["lifts"] = TaskStates.PauseLifts["integration_red"],
+            ["url"] = "https://github.com/example/billing-worker/actions/runs/1001",
+        };
+        return p;
+    }
+
+    private static JsonObject DocsSite(DateTimeOffset now)
+    {
+        var search = Task("search-index-rebuild", "Пересборка поискового индекса", "in_progress", now, 120, pr: 21);
+        search["hold"] = new JsonObject { ["at"] = Ago(now, 35), ["reason"] = "manual" };
+        search["activity"] = Lang.L("на паузе: очередь проекта остановлена", "paused: the project queue is stopped");
+        var p = Project("docs-site", "main", 1, now, [search], baseCi: BaseCi(now, "main", "run", ("build", "ok"), ("deploy", "run")));
+        p["paused"] = new JsonObject
+        {
+            ["reason"] = "manual",
+            ["reasons"] = new JsonArray("manual"),
+            ["at"] = Ago(now, 35),
+            ["kept"] = new JsonArray(),
+        };
+        return p;
+    }
+
+    private static JsonObject MobileApp(DateTimeOffset now)
+    {
+        var push = Task("push-settings", "Настройки push-уведомлений", "planning", now, 30);
+        push["needs"] = "вопрос планировщика: какие события слать по умолчанию?";
+        push["questions"] = new JsonArray("Какие события слать по умолчанию?");
+        push["session"] = Session("planner", "waiting", waiting: true);
+        var offline = Task("offline-cache", "Кеш ленты без сети", "ready", now, 200, pr: 214);
+        offline["ci_checks"] = Checks(now, 214, ("build", "success"), ("unit", "success"), ("lint", "success"), ("ios", "in_progress"), ("android", "in_progress"));
+        var dark = Running(Task("dark-mode", "Тёмная тема настроек", "in_progress", now, 55), now, null);
+        return Project("mobile-app", "main", 3, now, [push, offline, dark]);
+    }
+
+    private static JsonObject ShopApi(DateTimeOffset now)
+    {
+        var login = Task("login-rate-limit", "Лимит попыток входа", "needs_human", now, 260, pr: 57);
+        login["stage"] = 5;
+        login["needs"] = "CI падает на test_cart_totals — тест не из этой задачи.";
+        login["action"] = Lang.L("посмотрите упавший тест и решите: чинить здесь или отдельной задачей", "look at the failed test and decide: fix it here or in a separate task");
+        login["rounds"] = 3;
+        login["ci_checks"] = Checks(now, 57, ("build", "success"), ("test_cart_totals", "failure"), ("lint", "success"));
+        var csv = Task("csv-export", "CSV-выгрузка заказов", "plan_review", now, 90, pr: 56);
+        csv["pr_state"] = "draft";
+        csv["needs"] = "Обсудить и одобрить план: три варианта формата дат.";
+        var pagination = Task("api-pagination-fix", "Пагинация в API заказов", "in_review", now, 180, pr: 58);
+        pagination["rounds"] = 2;
+        pagination["reviewer_session"] = "demo-reviewer";
+        pagination["session_now"] = new JsonObject { ["role"] = "reviewer", ["label"] = "р2 · ревью" };
+        pagination["ci_checks"] = Checks(now, 58, ("build", "success"), ("unit", "success"), ("integration", "success"), ("lint", "success"));
+        pagination["session_steps"] = ReviewSteps(now, 2, approved: false);
+        var cache = Running(Task("cache-cart-totals", "Кешировать итоги корзины", "in_progress", now, 45), now, "Пишет тесты для totals_cache.py");
+        var refund = Task("refund-webhook", "Вебхук возвратов", "new", now, 10);
+        refund["depends_on"] = new JsonArray("login-rate-limit");
+        refund["waits_for"] = new JsonArray("login-rate-limit");
+        var cancelled = Task("cart-legacy-api", "Старый API корзины", "cancelled", now, 2000);
+        cancelled["state_at"] = Ago(now, 1500);
+        cancelled["stage"] = 3;
+        var done = Task("orders-index", "Индекс заказов по дате", "merged", now, 900, pr: 55);
+        Merged(done, now, 600);
+        done["step_scripts"] = new JsonArray(new JsonObject
+        {
+            ["hook"] = "after_merge",
+            ["step"] = 6,
+            ["status"] = "ok",
+            ["busy"] = false,
+            ["scripts"] = new JsonArray(new JsonObject
+            {
+                ["cmd"] = "npm run docs:deploy",
+                ["status"] = "ok",
+                ["code"] = 0,
+                ["started"] = Ago(now, 599),
+                ["at"] = Ago(now, 598),
+                ["log"] = true,
+            }),
+        });
+        return Project("shop-api", "main", 2, now, [login, csv, pagination, cache, refund, cancelled, done],
+            baseCi: BaseCi(now, "main", "run", ("CI", "ok"), ("CD", "run")));
+    }
+
+    // ---------- the parts ----------
+
+    private static JsonObject Project(string name, string baseBranch, int concurrency, DateTimeOffset now, JsonArray tasks, JsonObject? baseCi = null)
+    {
+        var p = new JsonObject
+        {
+            ["key"] = name,
+            ["name"] = name,
+            ["root"] = $"~/projects/{name}",
+            ["sessions_loading"] = false,
+            ["version"] = BuildInfo.Version,
+            ["lang"] = Lang.Current,
+            ["repo"] = name,
+            ["repo_url"] = $"https://github.com/example/{name}",
+            ["base"] = baseBranch,
+        };
+        if (baseCi is not null)
+        {
+            p["base_ci"] = baseCi;
+        }
+
+        p["paused"] = null;
+        p["review_hold"] = null;
+        p["review_lock"] = false;
+        p["concurrency"] = concurrency;
+        p["monitor_pid"] = 4242;
+        p["tick_error"] = null;
+        p["usage"] = new JsonObject();
+        p["cost"] = 0;
+        p["unpriced"] = new JsonArray();
+        p["coordinator"] = null;
+        p["tasks"] = tasks;
+        p["events"] = Events(now, tasks);
+        p["now"] = Time.Iso(now);
+        p["stats"] = null;
+        return p;
+    }
+
+    // the last events of a project, the newest first: one per task
+    private static JsonArray Events(DateTimeOffset now, JsonArray tasks)
+    {
+        var events = new JsonArray();
+        foreach (var t in tasks.OfType<JsonObject>())
+        {
+            events.Add(new JsonObject
+            {
+                ["at"] = t["state_at"]?.DeepClone(),
+                ["kind"] = "state",
+                ["task"] = t["id"]?.DeepClone(),
+                ["text"] = $"{Py.Str(t["id"])}: {Py.Str(t["label"])}",
+            });
+        }
+
+        return new JsonArray([.. events.OrderByDescending(e => Py.Str(e!["at"]), StringComparer.Ordinal).Select(e => e!.DeepClone())]);
+    }
+
+    // a task row with every key of ViewState.TaskRow; the scenario fills what differs
+    private static JsonObject Task(string id, string title, string state, DateTimeOffset now, int ageMinutes, int? pr = null)
+    {
+        // ViewState.BoardPosition: a finished task stands on the last step (Done); no after-merge script is pending here
+        var stage = TaskStates.Finished.Contains(state) ? TaskStates.Station["done"] : TaskStates.Station.GetValueOrDefault(state, 0);
+        var at = Ago(now, Math.Max(1, ageMinutes / 3));
+        return new JsonObject
+        {
+            ["id"] = id,
+            ["title"] = title,
+            ["state"] = state,
+            ["label"] = TaskStates.StageLabel.GetValueOrDefault(state, state),
+            ["kind"] = "task",
+            ["answer"] = null,
+            ["stage"] = stage,
+            ["skipped"] = new JsonArray(),
+            ["complexity"] = "complex",
+            ["pr"] = pr,
+            ["pr_state"] = pr is null ? null : state == "merged" ? "merged" : "open",
+            ["pr_url"] = pr is null ? null : $"https://github.com/example/demo/pull/{pr}",
+            ["rounds"] = 0,
+            ["max_rounds"] = 5,
+            ["allowed_paths"] = new JsonArray(),
+            ["tokens"] = 0,
+            ["cycles"] = new JsonObject(),
+            ["steps"] = Steps(stage, ageMinutes),
+            ["usage"] = new JsonObject(),
+            ["cost"] = 0,
+            ["session"] = null,
+            ["sessions"] = new JsonArray(),
+            ["session_steps"] = new JsonObject { ["items"] = new JsonArray(), ["rounds"] = new JsonArray() },
+            ["session_now"] = null,
+            ["pending"] = new JsonArray(),
+            ["needs"] = null,
+            ["action"] = null,
+            // the task's hold object {at, reason?} when held, else null (as ViewState.TaskRow)
+            ["hold"] = null,
+            ["activity"] = null,
+            ["waits_for"] = new JsonArray(),
+            ["serve"] = new JsonArray(),
+            ["ci"] = null,
+            ["ci_checks"] = null,
+            ["step_scripts"] = new JsonArray(),
+            ["scripts_pending"] = false,
+            ["models"] = new JsonObject(),
+            ["reviewer_session"] = null,
+            ["depends_on"] = new JsonArray(),
+            ["state_at"] = at,
+            ["split_of"] = null,
+            ["split_into"] = new JsonArray(),
+            ["goal"] = null,
+            ["goal_round"] = null,
+            ["goal_info"] = null,
+            ["created_at"] = Ago(now, ageMinutes),
+            ["updated_at"] = at,
+            ["active_at"] = at,
+            ["open_url"] = null,
+            ["launching"] = false,
+            ["review_lock"] = false,
+            ["amendments"] = 0,
+            ["amend_pending"] = 0,
+            ["wants_paths"] = new JsonArray(),
+            ["questions"] = new JsonArray(),
+            ["asks_paths"] = false,
+        };
+    }
+
+    // the goal task: its round, how many of its tasks finished, what the goal session decided in each round
+    private static JsonObject Goal(DateTimeOffset now, string state, int round, int tasks, int finished, JsonArray log)
+    {
+        var goal = Task(GoalId, "Дашборд воронки продаж: от визита до оплаты", state, now, 1600);
+        goal["kind"] = "goal";
+        goal["goal_info"] = new JsonObject
+        {
+            ["round"] = round,
+            ["max"] = 10,
+            ["tasks"] = tasks,
+            ["finished"] = finished,
+            ["text"] = state == "goal_waiting"
+                ? Lang.L($"круг {round} из 10: идут задачи круга", $"round {round} of 10: the round's tasks run")
+                : Lang.L($"круг {round} закончен — сессия цели решает, что дальше", $"round {round} is over — the goal session decides what is next"),
+            ["log"] = log,
+        };
+        goal["session"] = Session("goal", state == "goal_working" ? "working" : "idle", waiting: false);
+        return goal;
+    }
+
+    private static JsonObject GoalLog(int round, string summary, params string[] tasks) => new()
+    {
+        ["round"] = round,
+        ["summary"] = summary,
+        ["tasks"] = new JsonArray([.. tasks.Select(t => (JsonNode?)t)]),
+    };
+
+    private static JsonObject RoundTask(JsonObject t, int round)
+    {
+        t["goal"] = GoalId;
+        t["goal_round"] = round;
+        return t;
+    }
+
+    private static JsonObject Merged(JsonObject t, DateTimeOffset now, int minutesAgo)
+    {
+        t["state_at"] = Ago(now, minutesAgo);
+        t["updated_at"] = Ago(now, minutesAgo);
+        t["rounds"] = 1;
+        return t;
+    }
+
+    private static JsonObject Running(JsonObject t, DateTimeOffset now, string? activity)
+    {
+        t["activity"] = activity;
+        t["session"] = Session("worker", "working", waiting: false);
+        t["session_now"] = new JsonObject { ["role"] = "worker", ["label"] = Lang.L("Реализация", "In progress") };
+        t["active_at"] = Ago(now, 1);
+        return t;
+    }
+
+    private static JsonObject Planning(JsonObject t, DateTimeOffset now)
+    {
+        t["session"] = Session("planner", "working", waiting: false);
+        t["session_now"] = new JsonObject { ["role"] = "planner", ["label"] = Lang.L("План", "Plan") };
+        t["active_at"] = Ago(now, 2);
+        return t;
+    }
+
+    private static JsonObject Session(string role, string state, bool waiting) => new()
+    {
+        ["role"] = role,
+        ["id"] = $"demo-{role}",
+        ["state"] = state,
+        ["waiting"] = waiting,
+    };
+
+    // the minutes on each passed step up to the current one
+    private static JsonArray Steps(int stage, int ageMinutes)
+    {
+        var steps = new JsonArray();
+        var each = Math.Max(1, ageMinutes / (stage + 1));
+        for (var i = 0; i <= stage; i++)
+        {
+            steps.Add(new JsonObject
+            {
+                ["step"] = i,
+                ["minutes"] = (double)each,
+                ["human_minutes"] = 0.0,
+                ["cycles"] = new JsonObject(),
+            });
+        }
+
+        return steps;
+    }
+
+    // the review bricks: every round reviewed and fixed, the last one in review (or approved)
+    private static JsonObject ReviewSteps(DateTimeOffset now, int rounds, bool approved)
+    {
+        var items = new JsonArray();
+        var list = new JsonArray();
+        for (var n = 1; n <= rounds; n++)
+        {
+            var lastRound = n == rounds;
+            var reviewKey = $"r{n}-review";
+            var fixKey = $"r{n}-fix";
+            items.Add(StepItem(reviewKey, "reviewer", n, "review", Lang.L($"р{n} · ревью", $"r{n} · review"), lastRound && !approved ? "working" : "ended", now));
+            JsonObject? fix = null;
+            if (!lastRound)
+            {
+                items.Add(StepItem(fixKey, "claude", n, "fix", Lang.L($"р{n} · правки", $"r{n} · fixes"), "ended", now));
+                fix = new JsonObject { ["key"] = fixKey, ["state"] = "done" };
+            }
+
+            list.Add(new JsonObject
+            {
+                ["n"] = n,
+                ["review"] = new JsonObject { ["key"] = reviewKey, ["state"] = lastRound && !approved ? "run" : "done" },
+                ["fix"] = fix,
+                ["approved"] = lastRound && approved,
+            });
+        }
+
+        return new JsonObject { ["items"] = items, ["rounds"] = list };
+    }
+
+    private static JsonObject StepItem(string key, string kind, int round, string half, string label, string state, DateTimeOffset now) => new()
+    {
+        ["key"] = key,
+        ["kind"] = kind,
+        ["sid"] = $"demo-{key}",
+        ["role"] = kind == "reviewer" ? "reviewer" : "worker",
+        ["step"] = 5,
+        ["round"] = round,
+        ["half"] = half,
+        ["label"] = label,
+        ["started_at"] = Ago(now, 20 * (3 - Math.Min(round, 2))),
+        ["state"] = state,
+    };
+
+    // the checks of a PR: jobs with a GitHub status each
+    private static JsonObject Checks(DateTimeOffset now, int pr, params (string Name, string Status)[] jobs) => new()
+    {
+        ["sha"] = $"{pr:x4}a1b2c3d4e5",
+        ["started_at"] = Ago(now, 12),
+        ["url"] = $"https://github.com/example/demo/pull/{pr}/checks",
+        ["jobs"] = new JsonArray([.. jobs.Select(j => (JsonNode?)new JsonObject
+        {
+            ["status"] = j.Status,
+            ["name"] = j.Name,
+            ["workflow"] = "CI",
+            ["event"] = "pull_request",
+            ["note"] = null,
+            ["started_at"] = Ago(now, 12),
+            ["completed_at"] = j.Status == "in_progress" ? null : Ago(now, 6),
+            ["run_id"] = 1000 + pr,
+            ["url"] = $"https://github.com/example/demo/actions/runs/{1000 + pr}",
+        })]),
+    };
+
+    // the build of the base branch: ok, fail or run, by workflow
+    private static JsonObject BaseCi(DateTimeOffset now, string branch, string state, params (string Name, string State)[] workflows) => new()
+    {
+        ["state"] = state,
+        ["branch"] = branch,
+        ["sha"] = "9f8e7d6c5b4a",
+        ["checked_at"] = Ago(now, 3),
+        ["url"] = $"https://github.com/example/demo/actions?query=branch%3A{branch}",
+        ["workflows"] = new JsonArray([.. workflows.Select(w => (JsonNode?)new JsonObject
+        {
+            ["name"] = w.Name,
+            ["state"] = w.State,
+            ["at"] = Ago(now, 8),
+            ["url"] = null,
+        })]),
+    };
+
+    private static JsonObject Message(string who, string text, DateTimeOffset now, int minutesAgo) => new()
+    {
+        ["who"] = who,
+        ["text"] = text,
+        ["at"] = Ago(now, minutesAgo),
+    };
+
+    // a day of the charts: numbers that vary from day to day but are the same on every request
+    private static JsonObject DailyRow(DateTime date, int daysAgo)
+    {
+        var k = ((daysAgo * 7) + 3) % 11;
+        var created = 2 + (k % 5);
+        var finished = 1 + ((k + 2) % 5);
+        JsonObject Roles(double planner, double worker, double reviewer, double coordinator) => new()
+        {
+            ["planner"] = planner,
+            ["worker"] = worker,
+            ["reviewer"] = reviewer,
+            ["coordinator"] = coordinator,
+        };
+        JsonObject Cache(long input, long read, long write) => new() { ["input"] = input, ["cache_read"] = read, ["cache_write"] = write };
+        return new JsonObject
+        {
+            ["date"] = date.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture),
+            ["created"] = created,
+            ["finished"] = finished,
+            ["cancelled"] = k == 4 ? 1 : 0,
+            ["cost"] = Roles(0.4 + (k * 0.05), 1.2 + (k * 0.15), 0.3 + (k * 0.04), 0.1),
+            ["tokens"] = Roles(40_000 + (k * 3_000), 160_000 + (k * 12_000), 30_000 + (k * 2_500), 8_000),
+            ["finished_tokens"] = new JsonObject
+            {
+                ["planner"] = 35_000 * finished,
+                ["worker"] = 140_000 * finished,
+                ["reviewer"] = 25_000 * finished,
+            },
+            ["cache"] = Cache(20_000 + (k * 1_000), 900_000 + (k * 40_000), 60_000),
+            ["cache_claude"] = Cache(15_000 + (k * 800), 700_000 + (k * 30_000), 45_000),
+            ["cache_reviewer"] = Cache(5_000 + (k * 200), 200_000 + (k * 10_000), 15_000),
+            ["lines"] = new JsonObject { ["added"] = 300 + (k * 60), ["deleted"] = 80 + (k * 15), ["prs"] = finished },
+        };
+    }
+
+    private static string Ago(DateTimeOffset now, int minutes) => Time.Iso(now.AddMinutes(-minutes));
+}
