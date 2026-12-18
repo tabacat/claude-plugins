@@ -90,6 +90,41 @@ public sealed partial class TerminalHostTests : IDisposable
     }
 
     [Fact]
+    public async Task The_size_belongs_to_the_viewer_that_types_or_claims()
+    {
+        var info = _host.Open(Fake());
+        using var first = new Watch(_host.View(info.Id)!);
+        using var second = new Watch(_host.View(info.Id)!);
+        await first.Until("ready");
+
+        first.View.Resize(101, 31);
+        second.View.Resize(91, 29); // not the owner: kept, not applied
+        await first.View.WriteAsync(Typed("size"), CancellationToken.None);
+        await first.Until("size 101x31");
+
+        await second.View.WriteAsync(Typed("size"), CancellationToken.None); // typing claims the stored size
+        await second.Until("size 91x29");
+
+        first.View.Resize(103, 33, claim: true); // the focus claims at once
+        await first.View.WriteAsync(Typed("size"), CancellationToken.None);
+        await first.Until("size 103x33");
+
+        first.Dispose(); // the owner left: the next report is applied
+        second.View.Resize(93, 27);
+        await second.View.WriteAsync(Typed("size"), CancellationToken.None);
+        await second.Until("size 93x27");
+    }
+
+    [Fact]
+    public void The_program_gets_hyperlinks_enabled_unless_the_request_says_otherwise()
+    {
+        Assert.Equal("1", TerminalHost.Options(Fake()).Environment["FORCE_HYPERLINK"]);
+
+        var own = Fake() with { Environment = new Dictionary<string, string> { ["FORCE_HYPERLINK"] = "0" } };
+        Assert.Equal("0", TerminalHost.Options(own).Environment["FORCE_HYPERLINK"]);
+    }
+
+    [Fact]
     public async Task End_of_the_program_is_the_exit_event_and_a_new_open_replaces_the_terminal()
     {
         var info = _host.Open(Fake());

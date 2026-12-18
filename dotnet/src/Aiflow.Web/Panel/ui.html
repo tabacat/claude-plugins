@@ -4227,7 +4227,7 @@ async function conTerm(c) {
   term.onResize(({ cols, rows }) => conSendText(c, { type: "resize", cols, rows }));
   // Один терминал могут смотреть несколько окон; размер экрана программы задаёт то, где печатают. Фокус заново
   // сообщает размер этого окна (служба применит его при первом вводе).
-  if (term.textarea) term.textarea.addEventListener("focus", () => conSendText(c, { type: "resize", cols: term.cols, rows: term.rows }));
+  if (term.textarea) term.textarea.addEventListener("focus", () => conSendText(c, { type: "resize", cols: term.cols, rows: term.rows, claim: true }));
   Object.assign(c, { term, fit, el });
   return term;
 }
@@ -4249,7 +4249,6 @@ function conCursorBusy(c) {
 // CSI ?25h (или через CON_HOLD_MS, чтобы программа, держащая курсор скрытым, не залипала).
 // c.hid — курсор скрыт по просмотренному потоку, c.hold — кадр копится, c.holdBuf — накопленные куски,
 // c.tail — последние байты предыдущего куска (последовательность может лежать на границе двух сообщений).
-const CON_SEQ_HIDE = [0x1b, 0x5b, 0x3f, 0x32, 0x35, 0x6c];  // ESC [ ? 2 5 l
 function conScanHidden(c, bytes) {
   const all = new Uint8Array(c.tail.length + bytes.length);
   all.set(c.tail); all.set(bytes, c.tail.length);

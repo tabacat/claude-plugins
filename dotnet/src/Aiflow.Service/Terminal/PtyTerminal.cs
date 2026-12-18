@@ -255,27 +255,23 @@ internal sealed class PtyTerminal : IDisposable
     // Several viewers (the panel window, a torn-off window, a browser tab) may show one terminal, each in its own size,
     // but the program draws for one. The size belongs to the viewer that typed last (or reported a size first); the
     // sizes of the others are kept and applied when they type.
-    private void Resize(Viewer viewer, int cols, int rows)
+    // A focus (claim) makes the viewer the owner at once. Ownership and the pty resize change under one lock, so a late
+    // resize of the former owner cannot overwrite the size of the new one.
+    private void Resize(Viewer viewer, int cols, int rows, bool claim)
     {
         lock (_lock)
         {
             viewer.Size = (cols, rows);
-            if (_owner is null || _owner == viewer)
+            if (_owner is null || _owner == viewer || claim)
             {
                 _owner = viewer;
-            }
-            else
-            {
-                return;
+                ApplySize(cols, rows);
             }
         }
-
-        ApplySize(cols, rows);
     }
 
     private void Claim(Viewer viewer)
     {
-        (int Cols, int Rows) size;
         lock (_lock)
         {
             if (_owner == viewer || viewer.Size is not { } own)
@@ -284,15 +280,14 @@ internal sealed class PtyTerminal : IDisposable
             }
 
             _owner = viewer;
-            size = own;
+            ApplySize(own.Cols, own.Rows);
         }
-
-        ApplySize(size.Cols, size.Rows);
     }
 
+    // called under _lock
     private void ApplySize(int cols, int rows)
     {
-        if (!Running)
+        if (_state != TerminalInfo.Running)
         {
             return;
         }
@@ -333,7 +328,7 @@ internal sealed class PtyTerminal : IDisposable
             return terminal.WriteAsync(input, cancellation);
         }
 
-        public void Resize(int cols, int rows) => terminal.Resize(this, cols, rows);
+        public void Resize(int cols, int rows, bool claim = false) => terminal.Resize(this, cols, rows, claim);
 
         public void Dispose() => terminal.Detach(this, channel);
     }
