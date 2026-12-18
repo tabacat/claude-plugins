@@ -46,7 +46,7 @@ public sealed class PanelAssets
     public IReadOnlyDictionary<string, byte[]> Fonts { get; }
 
     /// <summary>
-    /// The third-party scripts and styles of the panel (<c>Panel/web/vendor/</c>: xterm.js, its fit addon, their
+    /// The third-party scripts and styles of the panel (<c>Panel/web/vendor/</c>: xterm.js, its fit and WebGL addons, their
     /// licences) by file name (exact, ordinal).
     /// </summary>
     public IReadOnlyDictionary<string, byte[]> Vendor { get; }
