@@ -1098,6 +1098,7 @@ html.conwin.desktop .chead { app-region: drag; -webkit-app-region: drag; min-hei
 
 <script nonce="__AIFLOW_NONCE__" src="vendor/xterm.js"></script>
 <script nonce="__AIFLOW_NONCE__" src="vendor/addon-fit.js"></script>
+<script nonce="__AIFLOW_NONCE__" src="vendor/addon-webgl.js"></script>
 <script nonce="__AIFLOW_NONCE__">
 const TOKEN = document.querySelector('meta[name="aiflow-token"]').content;
 // Одна страница на два режима: local — панель службы на этом компьютере; server — панель aiflow-server с проектами
@@ -4171,15 +4172,36 @@ async function conTerm(c) {
   // Курсор — тонкая черта без мигания: блок по умолчанию закрывает знак целиком, а мигание xterm начинает заново
   // при каждом сдвиге курсора, и под постоянной перерисовкой TUI (claude) оно идёт рывками без ровного интервала
   const term = new Terminal({ fontFamily: '"JetBrains Mono", ui-monospace, Consolas, monospace', fontSize: 12.5, lineHeight: 1.2,
-    cursorStyle: "bar", cursorWidth: 2, cursorInactiveStyle: "bar", cursorBlink: false, scrollback: 10000, theme: CON_THEME });
+    cursorStyle: "bar", cursorWidth: 2, cursorInactiveStyle: "bar", cursorBlink: false, scrollback: 10000, theme: CON_THEME,
+    linkHandler: { activate: (e, uri) => conOpenLink(uri), allowNonHttpProtocols: false } });
   const fit = new FitAddon.FitAddon();
   term.loadAddon(fit);
   term.open(el);
+  // WebGL-отрисовка рисует блочные знаки (логотип claude: ▐▛███▜▌) точно по ячейке; DOM-отрисовка даёт полосы.
+  // Нет WebGL — остаётся DOM-отрисовка.
+  if (window.WebglAddon) {
+    try { const gl = new WebglAddon.WebglAddon(); gl.onContextLoss(() => gl.dispose()); term.loadAddon(gl); } catch (e) {}
+  }
   term.onData(d => conSend(c, conEnc.encode(d)));
   term.onBinary(d => conSend(c, Uint8Array.from(d, ch => ch.charCodeAt(0) & 255)));
   term.onResize(({ cols, rows }) => conSendText(c, { type: "resize", cols, rows }));
   Object.assign(c, { term, fit, el });
   return term;
+}
+// Ссылки консоли (OSC 8). Без своего обработчика xterm спрашивает confirm «ссылка может быть опасной» и открывает
+// вкладку через window.open() — после диалога браузер считает его всплывающим окном и блокирует: клик ничего не делал.
+// Ссылка на эту же панель (#open=… из aiflow enqueue/status, хост 127.0.0.1 или localhost) открывается здесь же;
+// в вынесенном окне консоли и для остальных ссылок — снаружи, как прочие ссылки панели.
+const LOOPBACK = ["127.0.0.1", "localhost", "[::1]"];
+function conOpenLink(uri) {
+  let u;
+  try { u = new URL(uri, location.href); } catch (e) { return; }
+  if (u.protocol !== "http:" && u.protocol !== "https:") return;
+  const here = u.origin === location.origin
+    || (u.protocol === location.protocol && u.port === location.port
+      && LOOPBACK.includes(u.hostname) && LOOPBACK.includes(location.hostname));
+  if (here && !CON_WIN && u.pathname === "/" && u.hash.length > 1) { location.hash = u.hash; return; }
+  openOutside(u.href);
 }
 function conSend(c, bytes) { if (c.state === "running" && c.ws && c.ws.readyState === WebSocket.OPEN) c.ws.send(bytes); }
 function conSendText(c, o) { if (c.ws && c.ws.readyState === WebSocket.OPEN) c.ws.send(JSON.stringify(o)); }

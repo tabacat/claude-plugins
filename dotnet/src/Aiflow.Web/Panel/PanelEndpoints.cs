@@ -75,7 +75,7 @@ public static class PanelEndpoints
         app.MapGet("/fonts/{file}", (string file, PanelAssets assets, HttpContext context) => Font(file, assets, context))
             .AllowAnonymous();
 
-        // The vendor folder: xterm.js, its fit addon and their licences, by exact name.
+        // The vendor folder: xterm.js, its fit and WebGL addons and their licences, by exact name.
         app.MapGet("/vendor/{file}", (string file, PanelAssets assets, HttpContext context) => VendorFile(file, assets, context))
             .AllowAnonymous();
         return app;
