@@ -251,6 +251,8 @@ public sealed class SessionStepsTests : ViewCase
         Assert.Equal(["w1 -", "w2 w1"], Items(row).Select(i => $"{i["key"]} {(string?)i["continues"] ?? "-"}"));
         Assert.Equal(["w1 -", "w2 w1"],
             ((JsonArray)row["sessions"]!).Select(s => $"{s!["id"]} {(string?)s["continues"] ?? "-"}"));
+        Assert.False(((JsonObject)((JsonArray)row["sessions"]!)[0]!).ContainsKey("continues")); // absent, not null
+        Assert.False(Items(row)[0].ContainsKey("continues"));
     }
 
     [Fact]

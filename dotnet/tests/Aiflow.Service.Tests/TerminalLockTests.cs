@@ -105,6 +105,34 @@ public sealed class TerminalLockTests : IDisposable
         }
     }
 
+    [Fact]
+    public async Task Attach_console_whose_program_ends_leaves_the_registry()
+    {
+        var dir = Directory.CreateTempSubdirectory("aiflow-terminals-");
+        try
+        {
+            var path = Path.Combine(dir.FullName, PanelAttaches.FileName);
+            using (var host = new TerminalHost(TimeProvider.System, _ => Spawn(), path))
+            {
+                var info = host.Open(Request("s1"));
+                Assert.Equal([1L], PanelAttaches.Pids(path, "s1", _ => true));
+
+                _ptys.Single().Exit(); // claude attach ended by itself: the reader sees the end of the output
+                using var timeout = new CancellationTokenSource(Answer);
+                while (PanelAttaches.Pids(path, "s1", _ => true).Count > 0)
+                {
+                    await Task.Delay(20, timeout.Token);
+                }
+
+                Assert.Equal(TerminalInfo.Exited, host.Get(info.Id)!.State);
+            }
+        }
+        finally
+        {
+            dir.Delete(true);
+        }
+    }
+
     private static async Task Receive(ITerminalView view, string text)
     {
         using var timeout = new CancellationTokenSource(Answer);
@@ -194,6 +222,9 @@ public sealed class TerminalLockTests : IDisposable
         }
 
         public void Kill() => Close();
+
+        // the program ends: the output pipe closes
+        public void Exit() => Close();
 
         public bool WaitForExit(int milliseconds) => true;
 

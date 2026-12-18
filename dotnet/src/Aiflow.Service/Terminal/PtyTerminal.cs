@@ -239,6 +239,7 @@ internal sealed class PtyTerminal : IDisposable
 #pragma warning restore CA1031
         }
 
+        bool disposed;
         lock (_lock)
         {
             _status = new Status(elsewhere ? TerminalInfo.Elsewhere : TerminalInfo.Exited, code);
@@ -250,6 +251,12 @@ internal sealed class PtyTerminal : IDisposable
             }
 
             _viewers.Clear();
+            disposed = _disposed;
+        }
+
+        if (disposed)
+        {
+            return; // the reader or the exit event ended a disposed terminal: the host does not hear of it any more
         }
 
 #pragma warning disable CA1031 // the callback of the host never stops the end of the terminal

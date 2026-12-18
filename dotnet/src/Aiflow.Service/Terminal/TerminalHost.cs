@@ -96,7 +96,7 @@ public sealed class TerminalHost : ITerminalHost, IDisposable
 
         var pty = _spawn(Options(request));
         var terminal = new PtyTerminal(Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(16)), request, pty, _clock.GetUtcNow(),
-            ended: WriteRegistry);
+            ended: Ended);
         List<PtyTerminal> dropped = [];
         TerminalInfo result;
         var disposed = false;
@@ -206,6 +206,20 @@ public sealed class TerminalHost : ITerminalHost, IDisposable
         foreach (var terminal in all)
         {
             terminal.Dispose();
+        }
+
+        WriteRegistry();
+    }
+
+    // a terminal ended by itself: it leaves the registry; a disposed host already wrote its last registry
+    private void Ended()
+    {
+        lock (_lock)
+        {
+            if (_disposed)
+            {
+                return;
+            }
         }
 
         WriteRegistry();
