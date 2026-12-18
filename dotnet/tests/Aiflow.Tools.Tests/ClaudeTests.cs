@@ -148,19 +148,58 @@ public sealed class ClaudeEnvTests
     {
         foreach (var windows in new[] { true, false })
         {
-            var runner = new RecordingRunner(call => RecordingRunner.Result(call, stdout: "other\n" + line + "\n"));
-            Assert.Equal(expected, AttachProbe.Running("abc12345", runner, windows));
+            var runner = new RecordingRunner(call => RecordingRunner.Result(call, stdout: "1 0 other\n12 1 " + line + "\n"));
+            Assert.Equal(expected ? Attachment.External : Attachment.None, AttachProbe.Find("abc12345", run: runner.Run, windows: windows));
             Assert.Equal(windows ? "powershell" : "ps", runner.Calls[0].Cmd[0]);
         }
     }
 
     [Fact]
-    public void AttachOfABadIdOrAFailedListIsFalse()
+    public void AttachOfABadIdOrAFailedListIsNone()
     {
         var runner = new RecordingRunner(call => throw new AiflowError("not found: ps"));
-        Assert.False(AttachProbe.Running("a b", runner, false));
-        Assert.False(AttachProbe.Running(null, runner, false));
+        Assert.Equal(Attachment.None, AttachProbe.Find("a b", run: runner.Run, windows: false));
+        Assert.Equal(Attachment.None, AttachProbe.Find(null, run: runner.Run, windows: false));
         Assert.Empty(runner.Calls);
-        Assert.False(AttachProbe.Running("abc", runner, false));
+        Assert.Equal(Attachment.None, AttachProbe.Find("abc", run: runner.Run, windows: false));
+    }
+
+    [Fact]
+    public void AttachUnderAPanelConsoleIsThePanel()
+    {
+        // the panel console runs cmd.exe, and claude attach is its child (a node process under it on Windows)
+        const string List = "1 0 explorer.exe\n40 1 cmd.exe /c claude attach abc12345\n41 40 node claude.js attach abc12345\n";
+        var runner = new RecordingRunner(call => RecordingRunner.Result(call, stdout: List));
+        Assert.Equal(Attachment.Panel, AttachProbe.Find("abc12345", new HashSet<long> { 40 }, runner.Run, false));
+        // only the child is registered: the cmd.exe line above it is an attach outside the panel
+        Assert.Equal(Attachment.External, AttachProbe.Find("abc12345", new HashSet<long> { 41 }, runner.Run, false));
+        Assert.Equal(Attachment.External, AttachProbe.Find("abc12345", new HashSet<long>(), runner.Run, false));
+    }
+
+    [Fact]
+    public void AnotherAttachBesidesThePanelIsExternal()
+    {
+        const string List = "40 1 claude attach abc12345\n70 2 claude attach abc12345\n";
+        var runner = new RecordingRunner(call => RecordingRunner.Result(call, stdout: List));
+        Assert.Equal(Attachment.External, AttachProbe.Find("abc12345", new HashSet<long> { 40 }, runner.Run, false));
+    }
+
+    [Fact]
+    public void PanelRegistryGivesTheLivePidsOfASession()
+    {
+        var dir = Directory.CreateTempSubdirectory("aiflow-terminals-");
+        try
+        {
+            var path = Path.Combine(dir.FullName, PanelAttaches.FileName);
+            Assert.Empty(PanelAttaches.Pids(path, "abc12345")); // no file: no panel console
+            PanelAttaches.Write(path, [("abc12345", 40), ("abc12345", 41), ("other", 50)]);
+            Assert.Equal([40L], PanelAttaches.Pids(path, "abc12345", pid => pid == 40));
+            File.WriteAllText(path, "{broken");
+            Assert.Empty(PanelAttaches.Pids(path, "abc12345", _ => true));
+        }
+        finally
+        {
+            dir.Delete(true);
+        }
     }
 }

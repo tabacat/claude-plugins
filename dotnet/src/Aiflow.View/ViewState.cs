@@ -115,7 +115,7 @@ public static partial class ViewState
         var doingSelf = st == "planning" && Py.AsString(t["route"]) == "self";
         var goal = Py.AsString(t["kind"]) == "goal" ? GoalView(t, tasks, cfg) : null;
         var pending = ScriptsPending(t, cfg);
-        var (stage, skipped) = BoardPosition(t, Py.Truthy(pr), pending, IsMerging(store, t));
+        var (stage, skipped) = BoardPosition(t, Py.Truthy(pr), pending, IsMerging(store, t) || ApprovalPending(store, t));
         var maxRounds = cfgRounds + Count(t["extra_rounds"]);
         var wanted = ProtectedPaths.WantedPaths(t, review, cfg);
         var reason = Text(t["human_reason"]) ?? string.Empty;
@@ -238,15 +238,24 @@ public static partial class ViewState
 
         var listed = every
             .OrderBy(x => Text(x.E["started_at"]) ?? string.Empty, StringComparer.Ordinal)
-            .Select(x => new JsonObject
+            .Select(x =>
             {
-                ["role"] = x.Role,
-                ["n"] = x.N,
-                ["id"] = C(x.E["id"]),
-                ["started_at"] = C(x.E["started_at"]),
-                ["model"] = C(x.E["model"]),
-                ["purpose"] = SessionPurpose(t, x.N, x.E),
-                ["state"] = C(Obj(sessions?[Py.Str(x.E["id"])])?["state"]),
+                var s = new JsonObject
+                {
+                    ["role"] = x.Role,
+                    ["n"] = x.N,
+                    ["id"] = C(x.E["id"]),
+                    ["started_at"] = C(x.E["started_at"]),
+                    ["model"] = C(x.E["model"]),
+                    ["purpose"] = SessionPurpose(t, x.N, x.E),
+                    ["state"] = C(Obj(sessions?[Py.Str(x.E["id"])])?["state"]),
+                };
+                if (Text(x.E["continues"]) is { } continues)
+                {
+                    s["continues"] = continues; // the session this one continues (a wake resumed it as a new one)
+                }
+
+                return s;
             })
             .Concat(ReviewerSessions(store, Py.Str(t["id"])));
         return [.. listed.OrderBy(s => Text(s["started_at"]) ?? string.Empty, StringComparer.Ordinal).Cast<JsonNode?>()];

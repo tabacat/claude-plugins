@@ -41,6 +41,8 @@ public sealed partial class SessionTabs(ServiceSeams seams)
     /// that record itself. The queue wakes a session with <c>claude --resume</c>: a new session with a copy of the
     /// conversation, the old one stopped. Writing into the old one goes nowhere: it does not know what the new one did.
     /// Records without <c>continues</c> (older versions): the next session of the role with a wake reason.
+    /// A self-executed task has the planner session in the planner and the worker list, and only one of them goes on:
+    /// the continuation is looked for in every list that has the session.
     /// </summary>
     public static JsonObject? ContinuedBy(JsonObject? t, string sid)
     {
@@ -49,34 +51,47 @@ public sealed partial class SessionTabs(ServiceSeams seams)
             return null;
         }
 
+        JsonObject? found = null;
         foreach (var (_, node) in sessions)
         {
-            var list = (node as JsonArray)?.OfType<JsonObject>().ToList() ?? [];
-            var i = list.FindIndex(e => Py.AsString(e["id"]) == sid);
-            if (i < 0)
+            var cur = ContinuedIn(node as JsonArray, sid);
+            if (cur is not null && Py.AsString(cur["id"]) != sid)
             {
-                continue;
+                return cur;
             }
 
-            var cur = list[i];
-            foreach (var e in list.Skip(i + 1))
-            {
-                var continues = e["continues"];
-                if ((continues is not null && Py.AsString(continues) == Py.AsString(cur["id"]))
-                    || (!e.ContainsKey("continues") && Py.Truthy(e["why"])))
-                {
-                    cur = e;
-                }
-                else
-                {
-                    break;
-                }
-            }
-
-            return cur;
+            found ??= cur;
         }
 
-        return null;
+        return found;
+    }
+
+    // the continuation of sid in one role list, the record of sid itself when it did not go on there, null without it
+    private static JsonObject? ContinuedIn(JsonArray? node, string sid)
+    {
+        var list = node?.OfType<JsonObject>().ToList() ?? [];
+        var i = list.FindIndex(e => Py.AsString(e["id"]) == sid);
+        if (i < 0)
+        {
+            return null;
+        }
+
+        var cur = list[i];
+        foreach (var e in list.Skip(i + 1))
+        {
+            var continues = e["continues"];
+            if ((continues is not null && Py.AsString(continues) == Py.AsString(cur["id"]))
+                || (!e.ContainsKey("continues") && Py.Truthy(e["why"])))
+            {
+                cur = e;
+            }
+            else
+            {
+                break;
+            }
+        }
+
+        return cur;
     }
 
     /// <summary>
