@@ -324,6 +324,49 @@ public sealed partial class PanelTests : IDisposable
     }
 
     [Fact]
+    public void Coordinator_and_help_buttons_sit_on_top_of_the_project_list_not_in_the_header()
+    {
+        var page = File.ReadAllText(PluginFile("ui.html"));
+
+        var plist = page.IndexOf("<aside class=\"plist\"", StringComparison.Ordinal);
+        var plistEnd = page.IndexOf("</aside>", plist, StringComparison.Ordinal);
+        var tools = page.IndexOf("<div class=\"tools\">", StringComparison.Ordinal);
+        var toolsEnd = page.IndexOf("</header>", tools, StringComparison.Ordinal);
+        Assert.True(plist > 0 && tools > 0);
+
+        var left = page[plist..plistEnd];
+        Assert.Contains("id=\"coordbtn\"", left, StringComparison.Ordinal);
+        Assert.Contains("id=\"helpbtn\"", left, StringComparison.Ordinal);
+        var header = page[tools..toolsEnd];
+        Assert.DoesNotContain("id=\"coordbtn\"", header, StringComparison.Ordinal);
+        Assert.DoesNotContain("id=\"helpbtn\"", header, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Right_column_collapses_to_a_strip_that_is_remembered_and_keeps_the_consoles()
+    {
+        var page = File.ReadAllText(PluginFile("ui.html"));
+
+        // the collapse button ends the tab row; the strip has expand, steps with the waiting count and one button per console
+        Assert.Contains("id=\"stepsrail\"", page, StringComparison.Ordinal);
+        Assert.Contains("id=\"railbar\"", page, StringComparison.Ordinal);
+        Assert.Contains("id=\"railexp\"", page, StringComparison.Ordinal);
+        Assert.Contains("id=\"railsteps\"", page, StringComparison.Ordinal);
+        Assert.Contains("data-railcon=", page, StringComparison.Ordinal);
+        // 44px strip at the wide layout; the column stays in the DOM, so the terminals keep running
+        Assert.Contains("grid-template-columns: 248px minmax(0, 1fr) 44px;", page, StringComparison.Ordinal);
+        Assert.Contains(".split.rail .steps { display: none; }", page, StringComparison.Ordinal);
+        // the state is remembered; storage failures are swallowed
+        Assert.Contains("aiflow.stepsRail", page, StringComparison.Ordinal);
+        Assert.Matches(@"try\s*\{[^}]*localStorage\.getItem\(RAIL_KEY\)[^}]*\}\s*catch", page);
+        Assert.Matches(@"try\s*\{[^}]*localStorage\.setItem\(RAIL_KEY[^}]*\}\s*catch", page);
+        // opening a session from the board expands the column
+        Assert.Matches(@"railSet\(false\);\s*return conOpen\(action", page);
+        // the strip is not part of the torn-off console window
+        Assert.Contains("html.conwin .railbar", page, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Step_card_opens_the_session_and_passed_and_upcoming_steps_fold_from_two()
     {
         var page = File.ReadAllText(PluginFile("ui.html"));
