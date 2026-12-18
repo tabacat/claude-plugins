@@ -58,6 +58,8 @@ public sealed partial class PanelActions
             ["open_folder"] = (s, _, _) => a.OpenFolder(s!),
             ["set_lang"] = (_, b, _) => a.SetLang(b),
             ["forget"] = (s, _, _) => a.Forget(s!),
+            ["probe_project"] = (_, b, _) => a.ProbeProject(b),
+            ["add_project"] = (_, b, _) => a.AddProject(b),
             ["open_session"] = (s, b, _) => a.OpenSession(s!, b),
             ["open_orchestrator"] = (s, b, _) => Py.Truthy(b["home"]) ? a.OpenHomeCoordinator(b) : a.OpenOrchestrator(s!, b),
             ["home_trusted"] = (_, _, _) => (200, new JsonObject { ["trusted"] = ClaudeTrust.Accepted(AiflowPaths.Home()) }),
@@ -169,6 +171,83 @@ public sealed partial class PanelActions
 
         _c.Forget(store.Root);
         return Ok();
+    }
+
+    // a root that the panel already serves
+    private bool Registered(string root) => _c.Projects.TryGetStore(PanelLinks.ProjectKey(root), out _);
+
+    /// <summary><c>probe_project</c>: what the "Add project" dialog knows about a folder (see <see cref="ProjectSetup.Probe"/>).</summary>
+    // git of the probe is the real one: it only reads the repository, and the seam of the programs stands for the model lists in tests.
+    private (int, JsonObject) ProbeProject(JsonObject body) => (200, ProjectSetup.Probe(Value(body), ProcessRunner.Default, Registered));
+
+    /// <summary>
+    /// <c>add_project</c>: the folder of a git repository joins the service. A repository without aiflow gets the steps of
+    /// <c>aiflow init</c> with the chosen base branch and concurrency; one with aiflow gets only what differs. The registry
+    /// takes the project only after the setup went through.
+    /// </summary>
+    private (int, JsonObject) AddProject(JsonObject body)
+    {
+        if (_c.Register is not { } register)
+        {
+            return Error(400, L("проекты добавляются только в общей панели службы", "projects are added only in the service panel"));
+        }
+
+        var form = PyJson.Parse(Value(body)) as JsonObject
+            ?? throw new ArgumentException(L("нет данных проекта", "no project data"));
+        var probe = ProjectSetup.Probe(Py.Str(Py.Or(form["path"], string.Empty)), ProcessRunner.Default, Registered);
+        if (probe["exists"]?.GetValue<bool>() != true)
+        {
+            return Error(400, L("папка не найдена", "the folder is not found"));
+        }
+
+        if (probe["git"]?.GetValue<bool>() != true)
+        {
+            return Error(400, L("в папке нет git-репозитория — выберите корень репозитория или выполните git init",
+                "the folder has no git repository: choose the root of the repository or run git init"));
+        }
+
+        if (probe["registered"]?.GetValue<bool>() == true)
+        {
+            return Error(400, L("проект уже есть в службе", "the project is already in the service"));
+        }
+
+        var root = Py.Str(probe["path"]);
+        var baseBranch = OneLine(Py.Str(Py.Or(form["base"], string.Empty)), 200);
+        if (baseBranch.Length == 0 || baseBranch.Contains(' ', StringComparison.Ordinal))
+        {
+            return Error(400, L("укажите базовую ветку", "choose the base branch"));
+        }
+
+        if (!int.TryParse(Py.Str(Py.Or(form["concurrency"], "1")), System.Globalization.NumberStyles.Integer,
+            System.Globalization.CultureInfo.InvariantCulture, out var concurrency) || concurrency is < 1 or > 16)
+        {
+            return Error(400, L("число сессий — от 1 до 16", "the number of sessions is 1 to 16"));
+        }
+
+        var store = new Store(root, _c.Clock);
+        if (store.Initialized)
+        {
+            var cfg = store.Config();
+            if (Py.Str(cfg["base_branch"]) != baseBranch)
+            {
+                store.SetConfig("base_branch", baseBranch);
+            }
+
+            if (Py.Str(cfg["concurrency"]) != concurrency.ToString(System.Globalization.CultureInfo.InvariantCulture))
+            {
+                store.SetConfig("concurrency", concurrency);
+            }
+        }
+        else
+        {
+            var seams = _c.Seams;
+            var command = seams.Executable is { Length: > 0 } exe ? new[] { exe } : null;
+            ProjectSetup.Init(root, store, new SetupTools(seams.Run, command, seams.Which, seams.Gh), baseBranch, concurrency);
+        }
+
+        register(root);
+        _c.Wake();
+        return Ok(new JsonObject { ["key"] = PanelLinks.ProjectKey(root) });
     }
 
     private (int, JsonObject) Pause(Store store, string origin) =>

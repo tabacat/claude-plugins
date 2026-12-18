@@ -509,6 +509,176 @@ public sealed class PanelActionsTests : PanelCase
         Assert.Empty(forgotten);
     }
 
+    private static void Git(string cwd, params string[] args)
+    {
+        var p = ProcessRunner.Run(["git", .. args], cwd, 60);
+        Assert.True(p.ExitCode == 0, $"git {string.Join(' ', args)}: {p.Stderr}");
+    }
+
+    // a fresh folder outside the project of the case; git init when asked
+    private static string Folder(bool git)
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "aiflow-add-" + Guid.NewGuid().ToString("N")[..8], "webshop");
+        Directory.CreateDirectory(dir);
+        if (git)
+        {
+            Git(dir, "init", "-q", "-b", "main");
+        }
+
+        return dir;
+    }
+
+    private static void Drop(string dir)
+    {
+        foreach (var f in Directory.EnumerateFiles(Path.GetDirectoryName(dir)!, "*", SearchOption.AllDirectories))
+        {
+            File.SetAttributes(f, FileAttributes.Normal);
+        }
+
+        Directory.Delete(Path.GetDirectoryName(dir)!, recursive: true);
+    }
+
+    private static (int Status, JsonObject Body) AddProject(LocalActions actions, string path, string baseBranch = "main", int concurrency = 2) =>
+        actions.Run(new JsonObject
+        {
+            ["action"] = "add_project",
+            ["value"] = new JsonObject { ["path"] = path, ["base"] = baseBranch, ["concurrency"] = concurrency }.ToJsonString(),
+        });
+
+    private LocalActions ServicePanel(List<string> registered)
+    {
+        var projects = new LocalProjects(() => [Root, .. registered], Clock);
+        var context = new PanelContext(Seams, projects, wake: () => { })
+        {
+            Register = root =>
+            {
+                registered.Add(root);
+                return true;
+            },
+        };
+        return new LocalActions(PanelActions.Handlers(context), projects);
+    }
+
+    [Fact]
+    public void Probe_tells_a_repository_from_a_plain_folder_and_a_missing_one()
+    {
+        var repo = Folder(git: true);
+        var plain = Folder(git: false);
+        try
+        {
+            Git(repo, "remote", "add", "origin", "https://github.com/acme/webshop.git");
+            Directory.CreateDirectory(Path.Combine(repo, "src"));
+            var (status, ok) = Run("probe_project", new JsonObject { ["value"] = Path.Combine(repo, "src") });
+            Assert.Equal(200, status);
+            Assert.Equal(PanelLinks.ProjectKey(repo), PanelLinks.ProjectKey(Py.Str(ok["path"])));
+            Assert.Equal((true, true, "main", "webshop", "main", false, false, true), (ok["exists"]!.GetValue<bool>(),
+                ok["git"]!.GetValue<bool>(), Py.Str(ok["branch"]), Py.Str(ok["name"]), Py.Str(ok["base"]),
+                ok["initialized"]!.GetValue<bool>(), ok["registered"]!.GetValue<bool>(), ok["origin"]!.GetValue<bool>()));
+            Assert.Equal("https://github.com/acme/webshop.git", Py.Str(ok["origin_url"]));
+            Assert.Contains("main", ((JsonArray)ok["branches"]!).Select(b => Py.Str(b)));
+
+            var bare = Run("probe_project", new JsonObject { ["value"] = plain }).Body;
+            Assert.Equal((true, false), (bare["exists"]!.GetValue<bool>(), bare["git"]!.GetValue<bool>()));
+
+            var missing = Run("probe_project", new JsonObject { ["value"] = Path.Combine(plain, "nope") }).Body;
+            Assert.False(missing["exists"]!.GetValue<bool>());
+        }
+        finally
+        {
+            Drop(repo);
+            Drop(plain);
+        }
+    }
+
+    [Fact]
+    public void Probe_marks_a_project_the_panel_already_serves()
+    {
+        Git(Root, "init", "-q", "-b", "main");
+
+        var body = Run("probe_project", new JsonObject { ["value"] = Root }).Body;
+
+        Assert.True(body["registered"]!.GetValue<bool>());
+        Assert.True(body["initialized"]!.GetValue<bool>());
+    }
+
+    [Fact]
+    public void Add_sets_up_a_new_repository_and_then_registers_it()
+    {
+        var repo = Folder(git: true);
+        try
+        {
+            var registered = new List<string>();
+            var (status, body) = AddProject(ServicePanel(registered), repo, "develop", 3);
+
+            Assert.Equal(200, status);
+            Assert.Equal(PanelLinks.ProjectKey(repo), Py.Str(body["key"]));
+            Assert.Equal(PanelLinks.ProjectKey(repo), PanelLinks.ProjectKey(Assert.Single(registered)));
+            var cfg = (JsonObject)PyJson.Read(Path.Combine(repo, ".aiflow", "config.json"))!;
+            Assert.Equal(("develop", 3), (Py.Str(cfg["base_branch"]), cfg["concurrency"]!.GetValue<int>()));
+            Assert.Contains(".claude/worktrees/", File.ReadAllText(Path.Combine(repo, ".gitignore")), StringComparison.Ordinal);
+            Assert.True(File.Exists(Path.Combine(repo, ".claude", "settings.json")));
+            Assert.True(File.Exists(Path.Combine(repo, ".claude", "launch.json")));
+            Assert.True(File.Exists(Path.Combine(repo, ".github", "workflows", "ci.yml")));
+        }
+        finally
+        {
+            Drop(repo);
+        }
+    }
+
+    [Fact]
+    public void Add_of_a_set_up_repository_changes_only_what_differs()
+    {
+        var repo = Folder(git: true);
+        try
+        {
+            var store = new Store(repo, Clock);
+            Directory.CreateDirectory(store.Runs);
+            var cfg = Settings.DefaultConfig();
+            cfg["base_branch"] = "main";
+            cfg["reviewer_model"] = "deepseek/deepseek-chat";
+            PyJson.Write(Path.Combine(store.Runs, "config.json"), cfg);
+
+            var registered = new List<string>();
+            Assert.Equal(200, AddProject(ServicePanel(registered), repo, "main", 1).Status);
+
+            var after = store.Config();
+            Assert.Equal(("main", 1, "deepseek/deepseek-chat"),
+                (Py.Str(after["base_branch"]), after["concurrency"]!.GetValue<int>(), Py.Str(after["reviewer_model"])));
+            Assert.False(File.Exists(Path.Combine(repo, ".claude", "launch.json")));  // no init steps
+            Assert.Single(registered);
+        }
+        finally
+        {
+            Drop(repo);
+        }
+    }
+
+    [Fact]
+    public void Add_refuses_a_folder_without_git_a_registered_project_and_the_one_project_panel()
+    {
+        var plain = Folder(git: false);
+        try
+        {
+            var registered = new List<string>();
+            var noGit = AddProject(ServicePanel(registered), plain);
+            Assert.Equal(400, noGit.Status);
+            Assert.Contains("git init", Py.Str(noGit.Body["error"]), StringComparison.Ordinal);
+            Assert.False(Directory.Exists(Path.Combine(plain, ".aiflow")));
+
+            Git(Root, "init", "-q", "-b", "main");
+            var twice = AddProject(ServicePanel(registered), Root);
+            Assert.Equal((400, "проект уже есть в службе"), (twice.Status, Py.Str(twice.Body["error"])));
+            Assert.Empty(registered);
+
+            Assert.Equal(400, AddProject(Actions(), plain).Status);  // aiflow ui: no registry to add to
+        }
+        finally
+        {
+            Drop(plain);
+        }
+    }
+
     [Fact]
     public void Version_can_be_updated_only_from_the_panel()
     {
