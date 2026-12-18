@@ -150,6 +150,10 @@ public sealed class TerminalHost(TimeProvider clock) : ITerminalHost, IDisposabl
             options.Environment[key] = value;
         }
 
+        // claude writes links as OSC 8 (the text with a hidden address) only when it thinks the terminal supports them;
+        // without this it prints the whole address. The panel console (xterm.js) opens OSC 8 links.
+        options.Environment.TryAdd("FORCE_HYPERLINK", "1");
+
         return options;
     }
 }
