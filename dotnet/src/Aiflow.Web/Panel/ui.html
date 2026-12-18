@@ -1098,6 +1098,7 @@ html.conwin.desktop .chead { app-region: drag; -webkit-app-region: drag; min-hei
 
 <script nonce="__AIFLOW_NONCE__" src="vendor/xterm.js"></script>
 <script nonce="__AIFLOW_NONCE__" src="vendor/addon-fit.js"></script>
+<script nonce="__AIFLOW_NONCE__" src="vendor/addon-webgl.js"></script>
 <script nonce="__AIFLOW_NONCE__">
 const TOKEN = document.querySelector('meta[name="aiflow-token"]').content;
 // Одна страница на два режима: local — панель службы на этом компьютере; server — панель aiflow-server с проектами
@@ -4173,6 +4174,11 @@ async function conTerm(c) {
   const fit = new FitAddon.FitAddon();
   term.loadAddon(fit);
   term.open(el);
+  // WebGL-отрисовка рисует блочные знаки (логотип claude: ▐▛███▜▌) точно по ячейке; DOM-отрисовка даёт полосы.
+  // Нет WebGL — остаётся DOM-отрисовка.
+  if (window.WebglAddon) {
+    try { const gl = new WebglAddon.WebglAddon(); gl.onContextLoss(() => gl.dispose()); term.loadAddon(gl); } catch (e) {}
+  }
   term.onData(d => conSend(c, conEnc.encode(d)));
   term.onBinary(d => conSend(c, Uint8Array.from(d, ch => ch.charCodeAt(0) & 255)));
   term.onResize(({ cols, rows }) => conSendText(c, { type: "resize", cols, rows }));
