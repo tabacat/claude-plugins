@@ -18,10 +18,11 @@ internal sealed class PtyTerminal : IDisposable
     private readonly IPtyConnection _pty;
     private readonly TerminalRequest _request;
     private readonly Scrollback _scrollback = new();
-    private readonly List<Channel<TerminalEvent>> _viewers = [];
+    private readonly List<Viewer> _viewers = [];
     private readonly SemaphoreSlim _input = new(1, 1);
     private readonly Task _reader;
     private Viewer? _owner;
+    private (int Cols, int Rows)? _applied; // the size of the pseudo terminal, once a viewer set it
     private string _state = TerminalInfo.Running;
     private int? _exitCode;
     private int _ended;
@@ -64,10 +65,14 @@ internal sealed class PtyTerminal : IDisposable
         }
     }
 
-    /// <summary>A new viewer: the scrollback first, and the end event when the program already ended.</summary>
+    /// <summary>
+    /// A new viewer: the scrollback first, then the size of the pseudo terminal (when a viewer already set it), or the
+    /// end event when the program already ended.
+    /// </summary>
     public ITerminalView View()
     {
         var channel = Channel.CreateUnbounded<TerminalEvent>(new UnboundedChannelOptions { SingleReader = true });
+        var viewer = new Viewer(this, channel); // its own size comes later, with its first resize
         lock (_lock)
         {
             var kept = _scrollback.Snapshot();
@@ -78,7 +83,11 @@ internal sealed class PtyTerminal : IDisposable
 
             if (_state == TerminalInfo.Running)
             {
-                _viewers.Add(channel);
+                _viewers.Add(viewer);
+                if (_applied is { } size)
+                {
+                    channel.Writer.TryWrite(SizeEvent(size, owner: false));
+                }
             }
             else
             {
@@ -87,7 +96,7 @@ internal sealed class PtyTerminal : IDisposable
             }
         }
 
-        return new Viewer(this, channel);  // sizes come later, with its first resize
+        return viewer;
     }
 
     public void Kill()
@@ -128,7 +137,7 @@ internal sealed class PtyTerminal : IDisposable
 
             foreach (var viewer in _viewers)
             {
-                viewer.Writer.TryComplete();
+                viewer.Channel.Writer.TryComplete();
             }
 
             _viewers.Clear();
@@ -166,7 +175,7 @@ internal sealed class PtyTerminal : IDisposable
                     _scrollback.Append(chunk);
                     foreach (var viewer in _viewers)
                     {
-                        viewer.Writer.TryWrite(new TerminalEvent(chunk));
+                        viewer.Channel.Writer.TryWrite(new TerminalEvent(chunk));
                     }
                 }
             }
@@ -218,8 +227,8 @@ internal sealed class PtyTerminal : IDisposable
             var end = EndEvent();
             foreach (var viewer in _viewers)
             {
-                viewer.Writer.TryWrite(end);
-                viewer.Writer.TryComplete();
+                viewer.Channel.Writer.TryWrite(end);
+                viewer.Channel.Writer.TryComplete();
             }
 
             _viewers.Clear();
@@ -257,6 +266,8 @@ internal sealed class PtyTerminal : IDisposable
     // sizes of the others are kept and applied when they type.
     // A focus (claim) makes the viewer the owner at once. Ownership and the pty resize change under one lock, so a late
     // resize of the former owner cannot overwrite the size of the new one.
+    // Every viewer gets the size of the pseudo terminal and whether it owns it (the size event): the others show the
+    // terminal in that size, not in the size of their window, so the text drawn for the owner does not wrap there.
     private void Resize(Viewer viewer, int cols, int rows, bool claim)
     {
         lock (_lock)
@@ -284,7 +295,7 @@ internal sealed class PtyTerminal : IDisposable
         }
     }
 
-    // called under _lock
+    // called under _lock; also when only the owner changed: the viewers learn the new owner
     private void ApplySize(int cols, int rows)
     {
         if (_state != TerminalInfo.Running)
@@ -292,33 +303,60 @@ internal sealed class PtyTerminal : IDisposable
             return;
         }
 
-        try
+        var size = (Math.Clamp(cols, 2, 1000), Math.Clamp(rows, 1, 500));
+        if (_applied != size)
         {
-            _pty.Resize(Math.Clamp(cols, 2, 1000), Math.Clamp(rows, 1, 500));
-        }
-        catch (InvalidOperationException)
-        {
-            // the pseudo terminal closed or was disposed meanwhile (ObjectDisposedException is one too)
-        }
-    }
-
-    private void Detach(Viewer viewer, Channel<TerminalEvent> channel)
-    {
-        lock (_lock)
-        {
-            _viewers.Remove(channel);
-            if (_owner == viewer)
+            try
             {
-                _owner = null;
+                _pty.Resize(size.Item1, size.Item2);
+                _applied = size;
+            }
+            catch (InvalidOperationException)
+            {
+                // the pseudo terminal closed or was disposed meanwhile (ObjectDisposedException is one too)
             }
         }
 
-        channel.Writer.TryComplete();
+        SendSize();
+    }
+
+    // called under _lock
+    private void SendSize()
+    {
+        if (_state != TerminalInfo.Running || _applied is not { } size)
+        {
+            return;
+        }
+
+        foreach (var viewer in _viewers)
+        {
+            viewer.Channel.Writer.TryWrite(SizeEvent(size, viewer == _owner));
+        }
+    }
+
+    private static TerminalEvent SizeEvent((int Cols, int Rows) size, bool owner) =>
+        new(null, TerminalEvent.Size, Cols: size.Cols, Rows: size.Rows, Owner: owner);
+
+    private void Detach(Viewer viewer)
+    {
+        lock (_lock)
+        {
+            _viewers.Remove(viewer);
+            if (_owner == viewer)
+            {
+                _owner = null;
+                SendSize(); // the others keep the size and know that nobody owns it
+            }
+        }
+
+        viewer.Channel.Writer.TryComplete();
     }
 
     private sealed class Viewer(PtyTerminal terminal, Channel<TerminalEvent> channel) : ITerminalView
     {
         public (int Cols, int Rows)? Size { get; set; }
+
+        public Channel<TerminalEvent> Channel => channel;
 
         public ChannelReader<TerminalEvent> Events => channel.Reader;
 
@@ -330,6 +368,6 @@ internal sealed class PtyTerminal : IDisposable
 
         public void Resize(int cols, int rows, bool claim = false) => terminal.Resize(this, cols, rows, claim);
 
-        public void Dispose() => terminal.Detach(this, channel);
+        public void Dispose() => terminal.Detach(this);
     }
 }

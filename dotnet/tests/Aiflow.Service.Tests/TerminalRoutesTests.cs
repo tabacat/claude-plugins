@@ -115,6 +115,36 @@ public sealed class TerminalRoutesTests : PanelCase
     }
 
     [Fact]
+    public async Task Socket_sends_the_size_as_text_and_stays_open()
+    {
+        var (app, client, address, terminal) = await StartAsync();
+        await using var _ = app;
+        using var __ = client;
+        var (socket, _) = await ConnectAsync(Socket(address, terminal, "tok"), $"http://{address.Authority}");
+        using var ___ = socket;
+        await ReadUntilAsync(socket, "ready");
+
+        await socket.SendAsync("""{"type":"resize","cols":90,"rows":20}"""u8.ToArray(), WebSocketMessageType.Text, true, CancellationToken.None);
+
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var buffer = new byte[4096];
+        WebSocketReceiveResult r;
+        do
+        {
+            r = await socket.ReceiveAsync(buffer, timeout.Token);
+        }
+        while (r.MessageType == WebSocketMessageType.Binary);
+
+        Assert.Equal(WebSocketMessageType.Text, r.MessageType);
+        var size = JsonDocument.Parse(buffer.AsMemory(0, r.Count)).RootElement;
+        Assert.Equal(("size", 90, 20, true),
+            (size.GetProperty("type").GetString(), size.GetProperty("cols").GetInt32(), size.GetProperty("rows").GetInt32(), size.GetProperty("owner").GetBoolean()));
+
+        await socket.SendAsync("size\r"u8.ToArray(), WebSocketMessageType.Binary, true, CancellationToken.None);
+        await ReadUntilAsync(socket, "size 90x20"); // the socket is still open
+    }
+
+    [Fact]
     public async Task Socket_tells_the_end_of_the_program_and_closes()
     {
         var (app, client, address, terminal) = await StartAsync();
