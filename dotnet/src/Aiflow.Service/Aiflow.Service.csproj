@@ -12,6 +12,8 @@
     <PackageReference Include="Velopack" />
     <!-- The terminals of the in-panel console: processes in pseudo terminals owned by the panel process. -->
     <PackageReference Include="Porta.Pty" />
+    <!-- The terminal tests start the host with a fake pseudo terminal (the internal constructor of TerminalHost). -->
+    <InternalsVisibleTo Include="Aiflow.Service.Tests" />
   </ItemGroup>
   <ItemGroup>
     <!-- The page of the MCP board, embedded so the binary needs no plugin folder. -->
