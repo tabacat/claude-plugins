@@ -327,7 +327,7 @@ button.ppick:hover { background: transparent; }
 .cterm { position: absolute; inset: 0; padding: 12px 14px 8px; }
 .cnote { position: absolute; inset: 0; padding: 12px 14px; font: 12.5px/1.55 "JetBrains Mono", var(--mono); color: #AEB6AF; white-space: pre-line; }
 /* лента сессий задачи по шагам (дизайн v2.1.0): щелчок переключает вкладку на эту сессию */
-.cstrip { display: flex; align-items: center; gap: 4px; padding: 6px 12px; border-bottom: 1px solid var(--line); background: var(--surface-2); overflow-x: auto; }
+.cstrip { flex: none; display: flex; align-items: center; gap: 4px; padding: 6px 12px; border-bottom: 1px solid var(--line); background: var(--surface-2); overflow-x: auto; }
 .cstrip .csep { color: var(--faint); font-size: 12px; flex: none; }
 .cstrip .cchip { flex: none; display: inline-flex; align-items: center; gap: 6px; min-height: 0; height: 26px; padding: 0 9px; border-radius: 13px; font-size: 12px; font-weight: 500;
   background: var(--surface); color: var(--ink); border: 1px solid var(--line-strong); }
@@ -4233,6 +4233,8 @@ function conSendText(c, o) { if (c.ws && c.ws.readyState === WebSocket.OPEN) c.w
 function conFit(c) {
   if (!c || !c.fit || !c.el || c.el.hidden || !c.el.offsetParent) return;
   try { c.fit.fit(); } catch (e) { /* размер ещё не известен */ }
+  // лента сессий появляется после первой подгонки: окно уменьшилось, а экран TUI уже нарисован выше, — без этого консоль остаётся сдвинутой вниз с полосой прокрутки
+  try { c.term.scrollToBottom(); } catch (e) {}
 }
 
 async function conConnect(c) {

@@ -324,6 +324,27 @@ public sealed partial class PanelTests : IDisposable
     }
 
     [Fact]
+    public void Step_card_opens_the_session_and_passed_and_upcoming_steps_fold_from_two()
+    {
+        var page = File.ReadAllText(PluginFile("ui.html"));
+
+        // the step name of the card is a button that opens the session chat (not in the hub)
+        Assert.Contains("<button type=\"button\" class=\"sname slink\" data-act=\"open_session\"", page, StringComparison.Ordinal);
+        Assert.Contains("const chat = !SERVER && t.session && t.session.id;", page, StringComparison.Ordinal);
+        // passed steps fold from two, both the fold and the refold button
+        Assert.Contains("if (done.length >= 2 && !unfolded.has(me))", page, StringComparison.Ordinal);
+        Assert.Contains("if (done.length >= 2) out.push(", page, StringComparison.Ordinal);
+        Assert.DoesNotContain("done.length >= 3", page, StringComparison.Ordinal);
+        // upcoming steps fold from two with their own unfold state
+        Assert.Contains("if (next.length >= 2 && !unfoldedNext.has(me))", page, StringComparison.Ordinal);
+        Assert.Contains("class=\"brick fold foldnext\" data-unfold-next=", page, StringComparison.Ordinal);
+        Assert.Contains("Сложить будущие шаги", page, StringComparison.Ordinal);
+        Assert.Contains("Fold the upcoming steps", page, StringComparison.Ordinal);
+        Assert.Contains("Впереди шагов: ${n}. Развернуть", page, StringComparison.Ordinal);
+        Assert.Contains("const unfoldedNext = new Set();", page, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Plugin_page_loads_fonts_from_the_served_folder()
     {
         Assert.Contains("fonts/", File.ReadAllText(PluginFile("ui.html")), StringComparison.Ordinal);
