@@ -333,15 +333,17 @@ public static class ServiceCommands
 
     /// <summary>
     /// <c>cmd_ui</c>: the panel of the service (it is started when needed), or with <c>--port</c> and no service a panel
-    /// of this project only in the foreground; <c>--stop</c> stops that one.
+    /// of this project only in the foreground; <c>--stop</c> stops that one. Outside a repository only the panel of the
+    /// service: there is no project for a panel of its own.
     /// </summary>
-    public static int Ui(CliContext c)
+    public static int Ui(RootlessContext r)
     {
-        var store = c.Store(c.Root);
+        var (c, root) = (In(r), r.Root);
+        var store = root is null ? null : c.Store(root);
         var seams = SeamsOf(c);
         if (c.Args.Flag("stop"))
         {
-            c.Print(StopUi(store, seams)
+            c.Print(store is not null && StopUi(store, seams)
                 ? Lang.L("Панель остановлена.", "The panel is stopped.")
                 : Lang.L("Отдельно запущенной панели нет. Общая панель останавливается вместе со службой: aiflow down.",
                     "No separately started panel. The shared panel stops with the service: aiflow down."));
@@ -349,11 +351,11 @@ public static class ServiceCommands
         }
 
         var port = c.Args.Int("port");
-        if (port is null or 0 && (c.Args.Flag("detach") || ServiceState.Info() is not null))
+        if (port is null or 0 && (store is null || c.Args.Flag("detach") || ServiceState.Info() is not null))
         {
-            if (store.Initialized)
+            if (store is { Initialized: true })
             {
-                c.Seams.Service.Register(c.Root);
+                c.Seams.Service.Register(root!);
             }
 
             var state = new ServiceState(seams);
@@ -373,6 +375,12 @@ public static class ServiceCommands
         }
 
         // a panel of this project only, in the foreground (the service does not run)
+        if (store is null)
+        {
+            throw new AiflowError(Lang.L("панель одного проекта (--port) запускается внутри его репозитория; панель службы — aiflow ui без --port",
+                "the panel of one project (--port) runs inside its repository; for the service panel run aiflow ui without --port"));
+        }
+
         var own = (int)(port is > 0 ? port.Value : Py.Int(store.Config()["ui_port"]) is long p and not 0 ? p : 8765);
         if (PortBusy(own))
         {
@@ -380,7 +388,7 @@ public static class ServiceCommands
         }
 
         using var stop = new ManualResetEventSlim(false);
-        var app = PanelHost.Build(ServiceClient.PanelToken(), own, service: false, () => [c.Root], c.Clock, host: null,
+        var app = PanelHost.Build(ServiceClient.PanelToken(), own, service: false, () => [root!], c.Clock, host: null,
             sessions: new SessionCache(seams), seams: seams);
         app.StartAsync().GetAwaiter().GetResult();
         var pidFile = Path.Combine(store.Runs, "ui.pid");
@@ -422,10 +430,14 @@ public static class ServiceCommands
         return 0;
     }
 
-    /// <summary><c>cmd_stop</c>: stops the service, a session monitor of an older version and the panel of the project.</summary>
-    public static int Stop(CliContext c)
+    /// <summary>
+    /// <c>cmd_stop</c>: stops the service, a session monitor of an older version and the panel of the project. Outside a
+    /// repository only the service: the monitor and the panel belong to a project.
+    /// </summary>
+    public static int Stop(RootlessContext r)
     {
-        var store = c.Store(c.Root);
+        var (c, root) = (In(r), r.Root);
+        var store = root is null ? null : c.Store(root);
         var seams = SeamsOf(c);
         var stopped = new List<string>();
         if (new ServiceState(seams).Stop())
@@ -433,22 +445,25 @@ public static class ServiceCommands
             stopped.Add(Lang.L("служба (все проекты)", "service (all projects)"));
         }
 
-        var monitor = Path.Combine(store.Runs, "monitor.lock");
-        var pid = new FileLock(monitor).Owner();
-        if (pid != 0 && seams.Kill(pid, true))
+        if (store is not null)
         {
-            File.Delete(monitor); // a session monitor of an older version
-            stopped.Add(Lang.L("монитор", "monitor"));
-        }
+            var monitor = Path.Combine(store.Runs, "monitor.lock");
+            var pid = new FileLock(monitor).Owner();
+            if (pid != 0 && seams.Kill(pid, true))
+            {
+                File.Delete(monitor); // a session monitor of an older version
+                stopped.Add(Lang.L("монитор", "monitor"));
+            }
 
-        if (StopUi(store, seams))
-        {
-            stopped.Add(Lang.L("панель", "panel"));
+            if (StopUi(store, seams))
+            {
+                stopped.Add(Lang.L("панель", "panel"));
+            }
         }
 
         if (stopped.Count > 0)
         {
-            store.Event("stopped", null, Lang.L("монитор остановлен командой aiflow stop", "the monitor is stopped by aiflow stop"));
+            store?.Event("stopped", null, Lang.L("монитор остановлен командой aiflow stop", "the monitor is stopped by aiflow stop"));
             c.Print(Lang.L("Остановлено: ", "Stopped: ") + string.Join(", ", stopped)
                 + Lang.L(". Фоновые сессии Claude продолжают работать; очередь продолжит aiflow up или /aiflow:resume.",
                     ". Background Claude sessions keep working; aiflow up or /aiflow:resume continues the queue."));

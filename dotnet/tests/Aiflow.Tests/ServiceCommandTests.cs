@@ -5,7 +5,7 @@ using Aiflow.Service.Tests;
 
 namespace Aiflow.Tests;
 
-/// <summary><c>aiflow up</c>, <c>down</c>, <c>projects</c>, <c>forget</c>, <c>stop</c>, <c>run</c> with a recorded service.</summary>
+/// <summary><c>aiflow up</c>, <c>down</c>, <c>projects</c>, <c>forget</c>, <c>stop</c>, <c>ui</c>, <c>run</c> with a recorded service.</summary>
 public sealed class ServiceCommandTests : CliCase
 {
     private readonly List<string> _started = [];
@@ -359,6 +359,88 @@ public sealed class ServiceCommandTests : CliCase
 
         Assert.Equal("Остановлено: служба (все проекты). Фоновые сессии Claude продолжают работать; очередь продолжит aiflow up или /aiflow:resume.\n", output);
         Assert.Contains("\"stopped\"", File.ReadAllText(Path.Combine(Store.Runs, "events.jsonl")), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Stop_outside_a_repository_stops_the_service()
+    {
+        FakeRunning();
+        RepoRoot = () => throw new AiflowError("not a repository");
+
+        var (code, output, _) = Run("stop");
+
+        Assert.Equal(0, code);
+        Assert.Equal("Остановлено: служба (все проекты). Фоновые сессии Claude продолжают работать; очередь продолжит aiflow up или /aiflow:resume.\n", output);
+        Assert.Equal([(Environment.ProcessId, true)], _killed);
+    }
+
+    [Fact]
+    public void Stop_outside_a_repository_without_a_service_says_so()
+    {
+        RepoRoot = () => throw new AiflowError("not a repository");
+
+        var (code, output, _) = Run("stop");
+
+        Assert.Equal(0, code);
+        Assert.Equal("Служба и панель не запущены.\n", output);
+    }
+
+    [Fact]
+    public void Down_outside_a_repository_stops_the_service()
+    {
+        FakeRunning();
+        RepoRoot = () => throw new AiflowError("not a repository");
+
+        var (code, output, _) = Run("down");
+
+        Assert.Equal(0, code);
+        Assert.StartsWith("Служба aiflow остановлена.", output, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Ui_outside_a_repository_prints_the_service_panel()
+    {
+        FakeRunning();
+        RepoRoot = () => throw new AiflowError("not a repository");
+
+        var (code, output, _) = Run("ui");
+
+        Assert.Equal(0, code);
+        Assert.Equal("Панель aiflow: http://127.0.0.1:8765/\n", output);
+    }
+
+    [Fact]
+    public void Ui_outside_a_repository_starts_the_service()
+    {
+        RepoRoot = () => throw new AiflowError("not a repository");
+
+        var (code, output, _) = Run("ui");
+
+        Assert.Equal(0, code);
+        Assert.Single(_started);
+        Assert.Equal("Панель aiflow: http://127.0.0.1:8765/\n", output);
+    }
+
+    [Fact]
+    public void Ui_stop_outside_a_repository_points_to_down()
+    {
+        RepoRoot = () => throw new AiflowError("not a repository");
+
+        var (code, output, _) = Run("ui", "--stop");
+
+        Assert.Equal(0, code);
+        Assert.Equal("Отдельно запущенной панели нет. Общая панель останавливается вместе со службой: aiflow down.\n", output);
+    }
+
+    [Fact]
+    public void Ui_port_outside_a_repository_needs_one()
+    {
+        RepoRoot = () => throw new AiflowError("not a repository");
+
+        var (code, _, err) = Run("ui", "--port", "9999");
+
+        Assert.Equal(1, code);
+        Assert.StartsWith("aiflow: панель одного проекта (--port) запускается внутри его репозитория", err, StringComparison.Ordinal);
     }
 
     [Fact]
