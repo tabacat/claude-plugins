@@ -194,6 +194,28 @@ at once when a user issues a command for the node. One answer has at most 20 com
 - Commands live in memory signals of one process: run one server instance.
 - The cleanup service expires overdue commands and deletes final commands older than 7 days.
 
+## Panel demo mode (developers)
+
+`aiflow ui --demo [--scenario NAME] [--port N] [--open]` serves the local panel page with fixture data, to compare
+the UI with the design without a queue. It runs in the foreground until Ctrl+C, also outside a repository, on
+`127.0.0.1:8766` by default. It never starts or calls the service, reads and writes no queue, and keeps its panel
+token in memory: no `ui.pid`, no `panel.token`. An action answers success with the notice "demo mode: the action was
+not run" and runs nothing.
+
+| Scenario | `/api/state` |
+| --- | --- |
+| `board` (default) | the projects of the design v2.2.0: tasks in every main state, a paused project, review rounds, base branch CI green and red, a running goal |
+| `goal` | the board with the goal at round 3: several rounds in its log |
+| `goalhuman` | the goal waits for an answer to its question |
+| `empty` | projects without tasks |
+| `noprojects` | no projects |
+| `loading` | the request hangs (up to 10 minutes): the page keeps its skeleton |
+| `offline` | the connection breaks: the page says the service does not answer |
+
+`GET /?demo=NAME` sets the cookie `aiflow_demo` of the browser, so one running demo shows every scenario: the command
+prints a link for each. An unknown name gives the scenario of the command. The fixtures live in
+`src/Aiflow.Web/Panel/Demo/DemoFixture.cs`; a new scenario is one entry of `Scenarios`.
+
 ## Build and test
 
 From `dotnet/`:
