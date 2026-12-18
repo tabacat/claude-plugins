@@ -798,7 +798,7 @@ body.modal-open { overflow: hidden; }
 
 /* Консоль, вынесенная в отдельное окно (/terminal/<id>, класс conwin): только шапка консоли и терминал на всё окно —
    без шапки панели, доски, боковых колонок и вкладок других консолей. В оболочке aiflow шапка консоли — заголовок окна. */
-html.conwin header.top, html.conwin .plist, html.conwin .board, html.conwin .steps .stabs, html.conwin #offline { display: none; }
+html.conwin header.top, html.conwin .plist, html.conwin .board, html.conwin .steps .stabs, html.conwin .steps .sgrip, html.conwin #offline { display: none; }
 html.conwin, html.conwin body { height: 100%; overflow: hidden; }
 html.conwin .split { display: block; margin: 0; min-height: 0; }
 html.conwin .split .steps { position: fixed; inset: 0; width: auto; height: auto; border-left: 0; box-shadow: none; z-index: auto; display: flex; }
@@ -4225,7 +4225,7 @@ function conCursorHold(c, term) {
     if (!is25(p)) return false;
     c.curWant = true;
     if (c.curHidden) return false;
-    if (!c.curT) c.curT = setTimeout(() => { c.curT = null; if (c.term === term || !c.term) term.write(`\x1b[?25;${CON_HIDE_MARK}l`); }, CON_HIDE_MS);
+    if (!c.curT) c.curT = setTimeout(() => { c.curT = null; if (c.term === term) term.write(`\x1b[?25;${CON_HIDE_MARK}l`); }, CON_HIDE_MS);
     return true;
   });
   term.parser.registerCsiHandler({ prefix: "?", final: "h" }, (p) => {
@@ -4393,6 +4393,8 @@ function conRemove(c) {
   if (i < 0) return;
   CON.tabs.splice(i, 1);
   conDropWs(c);
+  clearTimeout(c.blinkT);
+  conCursorReset(c);
   if (c.term) c.term.dispose();
   if (c.el) c.el.remove();
   if (CON.active === c.key) CON.active = CON.tabs.length ? CON.tabs[Math.max(0, i - 1)].key : null;
@@ -4774,13 +4776,17 @@ async function conRestore() {
 // Колонка не уже SIDE_MIN и оставляет доске не меньше SIDE_BOARD (в выезжающей панели — 100vw по CSS).
 const SIDE_KEY = "aiflow.sideW", SIDE_MIN = 300, SIDE_BOARD = 360;
 const sideW = (() => { try { const v = JSON.parse(localStorage.getItem(SIDE_KEY) || "{}"); return v && typeof v === "object" ? v : {}; } catch (e) { return {}; } })();
+const sideMax = () => Math.max(SIDE_MIN, window.innerWidth - (window.innerWidth >= 1440 ? 248 + SIDE_BOARD : 0));
+const sideClamp = (w) => Math.min(sideMax(), Math.max(SIDE_MIN, w));
+// сохранённая ширина ограничивается по текущему окну при каждом применении: окно могло стать уже
 function sideApply() {
   for (const k of ["steps", "con"]) {
-    if (Number.isFinite(sideW[k])) document.documentElement.style.setProperty(`--${k}-w`, `${Math.round(sideW[k])}px`);
+    if (Number.isFinite(sideW[k])) document.documentElement.style.setProperty(`--${k}-w`, `${Math.round(sideClamp(sideW[k]))}px`);
     else document.documentElement.style.removeProperty(`--${k}-w`);
   }
 }
 sideApply();
+window.addEventListener("resize", sideApply);
 (() => {
   const grip = $("stepsgrip");
   const kind = () => $("split").classList.contains("con") ? "con" : "steps";
@@ -4791,11 +4797,7 @@ sideApply();
     grip.classList.add("drag");
     document.body.classList.add("sdrag");
     const k = kind(), right = $("steps").getBoundingClientRect().right;
-    const move = (ev) => {
-      const max = Math.max(SIDE_MIN, window.innerWidth - (window.innerWidth >= 1440 ? 248 + SIDE_BOARD : 0));
-      sideW[k] = Math.min(max, Math.max(SIDE_MIN, right - ev.clientX));
-      sideApply();
-    };
+    const move = (ev) => { sideW[k] = sideClamp(right - ev.clientX); sideApply(); };
     const up = () => {
       grip.removeEventListener("pointermove", move);
       grip.classList.remove("drag");
