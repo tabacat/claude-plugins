@@ -55,7 +55,18 @@ public static class ShellLink
         {
             Marshal.FinalReleaseComObject(shell);
         }
+
+        // Explorer keeps the icon of a shortcut in its icon cache: without this notice the Start menu goes on showing the
+        // icon it read before (a generic one, when the program had no icon then)
+        SHChangeNotify(ShcneAssocChanged, ShcnfIdList, 0, 0);
     }
+
+    private const int ShcneAssocChanged = 0x08000000;
+    private const uint ShcnfIdList = 0x0000;
+
+    [DllImport("shell32.dll")]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    private static extern void SHChangeNotify(int eventId, uint flags, nint item1, nint item2);
 
     [ComImport]
     [Guid("00021401-0000-0000-C000-000000000046")]
