@@ -4239,11 +4239,11 @@ async function conTerm(c) {
   return term;
 }
 const CON_IDLE_MS = 700;   // тишина ввода, после которой курсор снова мигает
-const CON_HOLD_MS = 32;    // дольше этого (от первого куска) кадр, оставшийся без CSI ?25h, не удерживается
-const CON_HIDE_MS = 150;   // столько поток должен держать курсор скрытым после выдачи кадра по таймеру, чтобы он пропал
+const CON_HIDE_MS = 1000;  // столько поток должен держать курсор скрытым (CSI ?25l без CSI ?25h), чтобы он пропал
 // Ввод пользователя выключает мигание и включает его через CON_IDLE_MS: иначе xterm начинает мигание заново при
-// каждом нажатии, и под набором текста оно идёт рывками. Вывод мигание не трогает: живая сессия печатает постоянно
-// (спиннер, строка состояния), и «тишины вывода» в ней не бывает.
+// каждом нажатии, и под набором текста оно идёт рывками. Вывод мигание не трогает: xterm перезапускает его, только
+// если после записи курсор стоит в другом месте, а кадр TUI (спиннер, строка состояния) возвращает курсор в позицию
+// ввода — пока агент работает, курсор мигает как обычно.
 function conCursorBusy(c) {
   const t = c.term;
   if (!t) return;
@@ -4251,17 +4251,13 @@ function conCursorBusy(c) {
   clearTimeout(c.blinkT);
   c.blinkT = setTimeout(() => { if (c.term === t) t.options.cursorBlink = true; }, CON_IDLE_MS);
 }
-// TUI (claude) перерисовывает весь экран на каждое нажатие: CSI ?25l, экран, возврат курсора и CSI ?25h. ConPTY
-// режет этот кадр на несколько сообщений, и между ними xterm рисует промежуточный кадр с курсором в конце строки
-// состояния. Поэтому вывод после CSI ?25l без парного CSI ?25h копится и пишется одним term.write, когда придёт
-// CSI ?25h, но не дольше CON_HOLD_MS от первого куска кадра: живая сессия печатает постоянно, и кадр не должен
-// задерживать эхо набранной клавиши. Кусок, в котором кадр закончился (CSI ?25h) и начался следующий (CSI ?25l),
-// делится: начало дописывает прежний кадр, остаток открывает новый со своим таймером.
-// c.hid — курсор скрыт по просмотренному потоку, c.hold — кадр копится, c.holdBuf — накопленные куски.
+// Вывод пишется в xterm как пришёл. Консоль службы (ConPTY из файлов aiflow) присылает кадр TUI одним сообщением:
+// CSI ?25l, весь экран и CUP в позицию ввода; CSI ?25h приходит отдельным сообщением через 50–400 мс, а за это время
+// часто приходят новые кадры. Скрытие курсора на этот промежуток гасило бы его между нажатиями и во время работы
+// агента, поэтому оно откладывается (conCursorDefer).
 // Сообщение может кончаться посреди управляющей последовательности (или знака UTF-8): незаконченный хвост ждёт в
 // c.carry и идёт в начало следующего сообщения. Так каждый term.write кончается в исходном состоянии разборщика xterm,
-// и метки отсрочки скрытия (conCursorDefer), вставленные между записями, не рвут чужую последовательность; а CSI ?25l/h
-// всегда лежит в одном куске.
+// и метка скрытия (conCursorDefer), записанная между сообщениями, не рвёт чужую последовательность.
 const CON_CARRY_MAX = 1 << 20;  // хвост длиннее (бесконечная OSC) уходит как есть
 // Длина начала bytes, после которого разборщик в исходном состоянии: вне ESC-, CSI- и строковых (OSC, DCS…)
 // последовательностей и не посреди знака UTF-8. Состояния: 0 — обычный текст, 1 — после ESC, 2 — CSI, 3 — строка,
@@ -4287,16 +4283,6 @@ function conCut(bytes) {
   }
   return cut;
 }
-// Возвращает hid после куска и shown — индекс в bytes сразу за последним CSI ?25h (-1 — его нет).
-function conScanHidden(c, bytes) {
-  let hid = c.hid, shown = -1;
-  for (let i = 0; i + 6 <= bytes.length; i++) {
-    if (bytes[i] !== 0x1b || bytes[i + 1] !== 0x5b || bytes[i + 2] !== 0x3f || bytes[i + 3] !== 0x32 || bytes[i + 4] !== 0x35) continue;
-    if (bytes[i + 5] === 0x6c) hid = true;
-    else if (bytes[i + 5] === 0x68) { hid = false; shown = i + 6; }
-  }
-  return { hid, shown };
-}
 function conWrite(c, term, chunk) {
   let all = chunk;
   if (c.carry.length) {
@@ -4305,65 +4291,34 @@ function conWrite(c, term, chunk) {
   }
   const cut = all.length > CON_CARRY_MAX ? all.length : conCut(all);
   c.carry = all.slice(cut);
-  if (!cut) return;
-  let bytes = all.subarray(0, cut);
-  const was = c.hid;
-  const { hid, shown } = conScanHidden(c, bytes);
-  c.hid = hid;
-  // CSI ?25h снимает отсрочку скрытия: метка скрытия больше не нужна
-  if (shown >= 0) { clearTimeout(c.hideT); c.hideT = null; }
-  if (!hid) {  // кадр закончен
-    if (c.hold) { c.holdBuf.push(bytes); conFlush(c, term); } else term.write(bytes);
-    return;
-  }
-  if (shown >= 0) {  // кадр закончился внутри куска и начался следующий: прежний — сразу, новый копится
-    const head = bytes.subarray(0, shown);
-    if (c.hold) { c.holdBuf.push(head); conFlush(c, term); } else term.write(head);
-    bytes = bytes.subarray(shown);
-  } else if (!c.hold && was) return term.write(bytes);  // программа держит курсор скрытым: кадра ждать нечего
-  c.holdBuf.push(bytes);
-  if (!c.hold) { c.hold = true; c.holdT = setTimeout(() => conFlush(c, term, true), CON_HOLD_MS); }
+  if (cut) term.write(all.subarray(0, cut));
 }
-// timed — кадр выдан по таймеру, а поток ещё держит курсор скрытым: скрытие откладывается (conCursorDefer)
-function conFlush(c, term, timed) {
-  clearTimeout(c.holdT);
-  c.holdT = null;
-  const parts = c.holdBuf;
-  c.hold = false;
-  c.holdBuf = [];
-  if (!parts.length || c.term !== term) return;
-  const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
-  let o = 0;
-  for (const p of parts) { out.set(p, o); o += p.length; }
-  if (!timed || !c.hid) return term.write(out);
-  term.write(CON_DEFER_ON);
-  term.write(out);
-  clearTimeout(c.hideT);
-  c.hideT = setTimeout(() => { c.hideT = null; if (c.term === term) term.write(CON_DEFER_HIDE); }, CON_HIDE_MS);
-}
-// Кадр, выданный по таймеру, ещё «скрыт» по потоку: применённое сразу скрытие гасило бы курсор между нажатиями, пока
-// следующий кусок не покажет его снова. Поэтому скрытие откладывается. Метки идут через ту же очередь записи xterm,
-// что и вывод, только между записями, которые кончаются в исходном состоянии разборщика (c.carry в conWrite);
-// неизвестный режим 9998/9999 xterm пропускает. CSI ?25;9998l перед кадром включает отсрочку — CSI ?25l
-// проглатывается; CSI ?25;9999l через CON_HIDE_MS скрывает курсор, только если отсрочка ещё идёт. CSI ?25h её снимает.
-// c.defer — отсрочка идёт (по очереди разбора xterm), c.hideT — таймер метки скрытия.
-const CON_DEFER_ON = "\x1b[?25;9998l", CON_DEFER_HIDE = "\x1b[?25;9999l";
+// Отложенное скрытие. CSI ?25l проглатывается и включает отсрочку (c.defer) с таймером CON_HIDE_MS; CSI ?25h её
+// снимает. Если отсрочка дожила до таймера, в очередь записи xterm идёт метка CSI ?25;9999l: при разборе, если
+// отсрочка ещё идёт, xterm сам обрабатывает её как скрытие (режим 25; неизвестный режим 9999 пропускает). Обработчики
+// стоят в разборщике, поэтому порядок CSI ?25l/h и метки — порядок потока, а не прихода сообщений.
+// Программа, которая действительно прячет курсор, прячет его на CON_HIDE_MS позже.
+// c.defer — отсрочка идёт, c.hideT — таймер метки скрытия.
+const CON_DEFER_HIDE = "\x1b[?25;9999l";
 function conCursorDefer(c, term) {
-  const mark = (p, n) => p.length === 2 && p[0] === 25 && p[1] === n;
   term.parser.registerCsiHandler({ prefix: "?", final: "l" }, (p) => {
-    if (mark(p, 9998)) { c.defer = true; return true; }
-    if (mark(p, 9999)) { if (!c.defer) return true; c.defer = false; return false; }  // xterm скрывает курсор (режим 25)
-    return p.length === 1 && p[0] === 25 && c.defer;
+    if (p.length === 2 && p[0] === 25 && p[1] === 9999) { if (!c.defer) return true; c.defer = false; return false; }
+    if (p.length !== 1 || p[0] !== 25) return false;
+    if (!c.defer) {
+      c.defer = true;
+      clearTimeout(c.hideT);
+      c.hideT = setTimeout(() => { c.hideT = null; if (c.term === term && c.defer) term.write(CON_DEFER_HIDE); }, CON_HIDE_MS);
+    }
+    return true;
   });
   term.parser.registerCsiHandler({ prefix: "?", final: "h" }, (p) => {
-    if (p.length === 1 && p[0] === 25) c.defer = false;
+    if (p.length === 1 && p[0] === 25) { c.defer = false; clearTimeout(c.hideT); c.hideT = null; }
     return false;
   });
 }
 function conCursorReset(c) {
-  clearTimeout(c.holdT);
   clearTimeout(c.hideT);
-  Object.assign(c, { holdT: null, hold: false, holdBuf: [], hid: false, carry: new Uint8Array(0), hideT: null, defer: false });
+  Object.assign(c, { carry: new Uint8Array(0), hideT: null, defer: false });
 }
 // Ссылки консоли (OSC 8). Без своего обработчика xterm спрашивает confirm «ссылка может быть опасной» и открывает
 // вкладку через window.open() — после диалога браузер считает его всплывающим окном и блокирует: клик ничего не делал.
