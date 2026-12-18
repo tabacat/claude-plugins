@@ -189,7 +189,10 @@ header.top { margin-bottom: 0; }
 /* остальные вкладки — в центральной колонке; читаемая ширина, как раньше у main */
 .board > .tabpanel:not([data-panel="tasks"]) { max-width: 1280px; }
 .plist, .steps { position: sticky; top: var(--head-h, 64px); height: calc(100vh - var(--head-h, 64px)); background: var(--surface); }
-.plist { border-right: 1px solid var(--rule); overflow-y: auto; padding: 14px 10px 20px; display: flex; flex-direction: column; gap: 4px; }
+.plist { border-right: 1px solid var(--rule); overflow: hidden; display: flex; flex-direction: column; }
+/* верх левой панели (дизайн v2.2.0): координатор и «?»; список проектов прокручивается под ними */
+.ptools { flex: none; display: flex; align-items: center; gap: 8px; padding: 12px 12px 10px; border-bottom: 1px solid var(--line); }
+.pscroll { flex: 1; min-height: 0; overflow-y: auto; padding: 12px 10px 20px; display: flex; flex-direction: column; gap: 4px; }
 .plist .ph { display: flex; align-items: center; gap: 8px; padding: 0 2px 8px 4px; }
 .plist .ph h2 { font-size: 14px; font-weight: 600; margin: 0; flex: 1; }
 .plist .ph select { font-size: 12px; padding: 3px 6px; border-radius: 6px; max-width: 140px; }
@@ -296,6 +299,29 @@ body.sdrag { user-select: none; cursor: col-resize; }
 .split.con { grid-template-columns: 248px minmax(0, 1fr) var(--con-w, 760px); }
 .split.con.wide { grid-template-columns: 248px minmax(0, 1fr); }
 .split.con.wide .board { display: none; }
+/* Колонка свёрнута в полоску 44px (дизайн v2.2.0): консоли живут в скрытой колонке, полоска — по значку на каждую.
+   Уже 1440px полоски нет: колонка там выезжающая, а свёрнутость запоминается, но не действует. */
+.railbar { display: none; }
+.steps .srail { margin: 0 0 4px auto; flex: none; width: 28px; height: 28px; min-height: 0; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--muted); }
+.steps .srail svg { width: 16px; height: 16px; display: block; margin: auto; }
+@media (max-width: 1439px) { .steps .srail { display: none; } }
+@media (min-width: 1440px) {
+  .split.rail, .split.rail.con, .split.rail.con.wide { grid-template-columns: 248px minmax(0, 1fr) 44px; }
+  .split.rail.con.wide .board { display: block; }
+  .split.rail .steps { display: none; }
+  .split.rail .railbar { display: flex; position: sticky; top: var(--head-h, 64px); height: calc(100vh - var(--head-h, 64px)); box-sizing: border-box;
+    background: var(--surface); border-left: 1px solid var(--rule); flex-direction: column; align-items: center; gap: 4px; padding: 8px 0; overflow: hidden; }
+}
+.railbar .rb { position: relative; width: 32px; height: 32px; min-height: 0; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--ink-2);
+  display: flex; align-items: center; justify-content: center; }
+.railbar .rb svg { width: 16px; height: 16px; display: block; }
+.railbar .rn { position: absolute; top: 1px; right: 0; min-width: 15px; height: 15px; box-sizing: border-box; padding: 0 4px; border-radius: 8px; background: var(--w-wait); color: var(--surface);
+  font-size: 10px; font-weight: 600; line-height: 15px; text-align: center; }
+.railbar .rsep { width: 20px; height: 1px; background: var(--rule); margin: 2px 0; flex: none; }
+#railcons { display: contents; }
+.railbar .rcon { width: 32px; min-height: 0; padding: 8px 0; border: 0; border-radius: 6px; background: transparent; color: var(--ink);
+  display: flex; flex-direction: column; align-items: center; gap: 6px; flex: none; }
+.railbar .rcon .rl { writing-mode: vertical-rl; transform: rotate(180deg); font-size: 12px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-height: 150px; }
 .steps .ctabs { display: contents; }
 .steps .ctab { display: inline-flex; align-items: center; min-width: 0; border-radius: 8px 8px 0 0; margin-bottom: -1px; }
 .steps .ctab.on { background: var(--surface); box-shadow: inset 0 0 0 1px var(--rule); border-bottom: 1px solid var(--surface); }
@@ -621,9 +647,9 @@ button.bh.go:hover .bn { text-decoration: underline; text-underline-offset: 3px;
 .empty-card h2 { font-size: 18px; font-weight: 700; margin: 8px 0 4px; }
 .empty-card code { color: var(--ink); }
 /* легенда индикаторов — в окне по кнопке «?» в шапке; цвет бруска и слово состояния — одного цвета */
-.helpbtn { width: 34px; padding: 0; border-radius: 50%; font-size: 15px; font-weight: 650; }
+.helpbtn { flex: none; width: 34px; height: 34px; min-height: 0; padding: 0; border-radius: 50%; font-size: 15px; font-weight: 650; }
 /* Чат координатора aiflow: пока открыта его вкладка, кнопка залита тёмным */
-.coordbtn { gap: 7px; padding: 0 12px; }
+.coordbtn { flex: 1; justify-content: center; display: flex; align-items: center; gap: 7px; height: 34px; min-height: 0; padding: 0 12px; border-radius: 8px; font-size: 13px; font-weight: 500; }
 .coordbtn svg { width: 16px; height: 16px; flex: none; }
 .coordbtn.on, .coordbtn.on:hover { background: var(--ink); color: var(--surface); border-color: var(--ink); }
 .dialog.tlegend { width: min(560px, 100%); }
@@ -828,8 +854,6 @@ html.conwin.desktop .chead { app-region: drag; -webkit-app-region: drag; min-hei
 </nav>
   <div class="tools">
     <button type="button" class="waitpill stepsbtn" id="stepsbtn" aria-controls="steps" aria-expanded="false"></button>
-    <button type="button" class="coordbtn" id="coordbtn" aria-pressed="false" title="Чат координатора: общие задачи aiflow — поставить задачи, спросить о состоянии очереди" data-en-title="Coordinator chat: aiflow-wide tasks — queue tasks, ask about the queue"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 3.5a1 1 0 0 1 1-1h9a1 1 0 0 1 1 1v6.5a1 1 0 0 1-1 1H7l-3 2.5V11h-.5a1 1 0 0 1-1-1z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><path d="M5.5 6h5M5.5 8.2h3" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg><span data-en="Coordinator">Координатор</span></button>
-    <button type="button" class="helpbtn" id="helpbtn" aria-haspopup="dialog" title="Что значат индикаторы" data-en-title="What the indicators mean" aria-label="Что значат индикаторы" data-en-aria-label="What the indicators mean">?</button>
   <button type="button" id="install" hidden title="Панель станет отдельным приложением: своё окно, значок на панели задач и в меню «Пуск», счётчик задач, которые ждут вас" data-en-title="The panel becomes a separate app: its own window, an icon on the taskbar and in the Start menu, a count of tasks waiting for you" data-en="Install app">Установить приложение</button>
     <button type="button" id="logout" hidden data-en="Log out">Выйти</button>
   </div>
@@ -844,6 +868,11 @@ html.conwin.desktop .chead { app-region: drag; -webkit-app-region: drag; min-hei
 
 <div class="split" id="split">
 <aside class="plist" aria-labelledby="plistttl">
+  <div class="ptools">
+    <button type="button" class="coordbtn" id="coordbtn" aria-pressed="false" title="Чат координатора: общие задачи aiflow — поставить задачи, спросить о состоянии очереди" data-en-title="Coordinator chat: aiflow-wide tasks — queue tasks, ask about the queue"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 3.5a1 1 0 0 1 1-1h9a1 1 0 0 1 1 1v6.5a1 1 0 0 1-1 1H7l-3 2.5V11h-.5a1 1 0 0 1-1-1z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><path d="M5.5 6h5M5.5 8.2h3" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg><span data-en="Coordinator">Координатор</span></button>
+    <button type="button" class="helpbtn" id="helpbtn" aria-haspopup="dialog" title="Что значат индикаторы" data-en-title="What the indicators mean" aria-label="Что значат индикаторы" data-en-aria-label="What the indicators mean">?</button>
+  </div>
+  <div class="pscroll">
   <div class="ph">
     <h2 id="plistttl" data-en="Projects">Проекты</h2>
     <select id="projsort" aria-label="Порядок проектов" data-en-aria-label="Project order" title="Порядок проектов в списке, на доске и в расходе токенов" data-en-title="Order of projects in the list, on the board and in token usage">
@@ -853,6 +882,7 @@ html.conwin.desktop .chead { app-region: drag; -webkit-app-region: drag; min-hei
     </select>
   </div>
   <div id="plistrows"></div>
+  </div>
 </aside>
 <div class="board">
 <div class="tabpanel" data-panel="tasks" role="tabpanel">
@@ -1004,6 +1034,7 @@ html.conwin.desktop .chead { app-region: drag; -webkit-app-region: drag; min-hei
   <div class="stabs" role="tablist" aria-label="Панели" data-en-aria-label="Panels">
     <button type="button" class="stab" role="tab" id="stepstab" aria-selected="true" aria-controls="stepsbody"><span data-en="Current steps">Текущие шаги</span><span class="c" id="stepscount"></span></button>
     <span class="ctabs" id="ctabs" role="none"></span>
+    <button type="button" class="icon-btn srail" id="stepsrail" aria-label="Свернуть колонку" data-en-aria-label="Collapse the column" title="Свернуть в полоску: консоли продолжат работать" data-en-title="Collapse to a strip: the consoles keep running"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6.5 3.5L11 8l-4.5 4.5M3 3.5v9" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
     <button type="button" class="icon-btn sclose" id="stepsclose" aria-label="Закрыть панель" data-en-aria-label="Close the panel" title="Закрыть панель" data-en-title="Close the panel"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 3.5l9 9M12.5 3.5l-9 9" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></button>
   </div>
   <div class="sbody" id="stepsbody" role="tabpanel" aria-labelledby="stepstab">
@@ -1021,6 +1052,12 @@ html.conwin.desktop .chead { app-region: drag; -webkit-app-region: drag; min-hei
     <div class="cbar" id="cbar" role="status" hidden></div>
     <div class="clog" id="clog"><div class="cnote" id="cnote" hidden></div><div class="ctext" id="ctext" hidden></div></div>
   </div>
+</aside>
+<aside class="railbar" id="railbar" aria-label="Текущие шаги и консоли — свёрнуто" data-en-aria-label="Current steps and consoles — collapsed">
+  <button type="button" class="rb" id="railexp" aria-label="Развернуть колонку" data-en-aria-label="Expand the column" title="Развернуть колонку шагов и консолей" data-en-title="Expand the column of steps and consoles"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M9.5 3.5L5 8l4.5 4.5M13 3.5v9" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+  <button type="button" class="rb" id="railsteps"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5.5 4h8M5.5 8h8M5.5 12h8" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/><circle cx="2.5" cy="4" r="1" fill="currentColor"/><circle cx="2.5" cy="8" r="1" fill="currentColor"/><circle cx="2.5" cy="12" r="1" fill="currentColor"/></svg><span class="rn" id="railwait" hidden></span></button>
+  <span class="rsep" aria-hidden="true"></span>
+  <span id="railcons" role="none"></span>
 </aside>
 </div>
 
@@ -1662,7 +1699,7 @@ function resumeToast(key) {
 
 // external — открыть во внешнем терминале (wt.exe); иначе локальная панель открывает сессию у себя, в консоли справа
 async function act(action, key, id, value, later, sid, external) {
-  if (!SERVER && !external && (action === "open_session" || action === "open_orchestrator")) return conOpen(action, key, id, sid);
+  if (!SERVER && !external && (action === "open_session" || action === "open_orchestrator")) { railSet(false); return conOpen(action, key, id, sid); }
   const queued = QUEUED.has(action);
   const bk = busyKey(key, QUEUE_ACTS.includes(action) ? null : id);
   if (queued) {
@@ -2068,6 +2105,9 @@ function renderSteps() {
   setHTML($("steplist"), html || `<div class="empty">${T("Задач в работе нет.", "No tasks in progress.")}</div>`);
   const waits = items.filter(x => x.g === "wait").length;
   $("stepscount").textContent = items.length;
+  railStat.count = items.length;
+  railStat.wait = waits;
+  railPaint();
   $("stepsbtn").textContent = T(`Текущие шаги · ${items.length} · ждут вас ${waits}`, `Current steps · ${items.length} · waiting for you ${waits}`);
   // переключатель охвата: «Только <проект>» доступен, когда проект выбран
   const sel = selProj && s.projects.find(p => p.key === selProj);
@@ -2076,6 +2116,36 @@ function renderSteps() {
   for (const b of document.querySelectorAll("[data-scope]")) b.setAttribute("aria-checked", String(b.dataset.scope === (one ? "one" : "all")));
   paintSteps();
   measureSteps();
+}
+// Правая колонка свёрнута в полоску 44px (дизайн v2.2.0): состояние помнится в localStorage; уже 1440px полоски нет (CSS).
+// Скрытая колонка остаётся в DOM: терминалы консолей и их соединения продолжают работать.
+const RAIL_KEY = "aiflow.stepsRail";
+let railOn = false;
+try { railOn = localStorage.getItem(RAIL_KEY) === "1"; } catch (e) {}
+const railStat = { count: 0, wait: 0 };
+function railPaint() {
+  $("split").classList.toggle("rail", railOn);
+  const w = railStat.wait;
+  const tip = T(`Текущие шаги: ${railStat.count}${w ? ` · ждут вас: ${w}` : ""}`, `Current steps: ${railStat.count}${w ? ` · waiting for you: ${w}` : ""}`);
+  $("railsteps").title = tip;
+  $("railsteps").setAttribute("aria-label", tip);
+  $("railwait").hidden = !w;
+  $("railwait").textContent = w;
+  setHTML($("railcons"), CON.tabs.map(c => {
+    const { st, cls } = conInfo(c);
+    const dot = c.kind === "coordinator" && cls === "run" ? "coord" : cls;
+    const name = conName(c);
+    return `<button type="button" class="rcon" data-railcon="${esc(c.key)}" title="${esc(`${name} — ${st}`)}" aria-label="${esc(T(`Консоль ${name}`, `Console ${name}`))}">`
+      + `<span class="cdot ${dot}" aria-hidden="true"></span><span class="rl">${esc(name)}</span></button>`;
+  }).join(""));
+}
+function railSet(on) {
+  if (railOn === on) return;
+  railOn = on;
+  try { localStorage.setItem(RAIL_KEY, on ? "1" : "0"); } catch (e) {}
+  if (on && CON.wide) { CON.wide = false; conSave(); conPaint(); }  // «развернуть» консоль и полоска несовместимы: доске место возвращается
+  else railPaint();
+  if (!on) requestAnimationFrame(() => { conFit(conTab(CON.active)); measureSteps(); });
 }
 function paintSteps() {
   $("steps").classList.toggle("open", stepsOpen);
@@ -4752,6 +4822,7 @@ function conPaint() {
       + `<span class="cdot ${dot}"></span><span class="l">${esc(conName(c))}${role ? ` <span class="r">${esc(role)}</span>` : ""}</span></button>`
       + `<button type="button" class="cx" data-cclose="${esc(c.key)}" aria-label="${esc(close)}" title="${T("Закрыть консоль (сессия продолжит работать)", "Close the console (the session keeps running)")}">${conIcon("M2 2l6 6M8 2l-6 6", 10)}</button></span>`;
   }).join(""));
+  railPaint();
   const coord = $("coordbtn");
   coord.classList.toggle("on", CON.active === "h");
   coord.setAttribute("aria-pressed", String(CON.active === "h"));
@@ -4957,6 +5028,7 @@ function sideApply() {
   }
 }
 sideApply();
+railPaint();
 window.addEventListener("resize", sideApply);
 (() => {
   const grip = $("stepsgrip");
@@ -4993,7 +5065,12 @@ if (!SERVER) {
 }
 document.addEventListener("click", e => {
   if (e.target.closest("#stepstab")) return CON.active && conShow(null);
-  if (e.target.closest("#coordbtn")) return conOpenHome();
+  if (e.target.closest("#coordbtn")) { railSet(false); return conOpenHome(); }
+  if (e.target.closest("#stepsrail")) return railSet(true);
+  if (e.target.closest("#railexp")) return railSet(false);
+  if (e.target.closest("#railsteps")) { railSet(false); return CON.active && conShow(null); }
+  const rc = e.target.closest("[data-railcon]");
+  if (rc) { railSet(false); return conShow(rc.dataset.railcon); }
   const ct = e.target.closest("[data-ctab]");
   if (ct) return conShow(ct.dataset.ctab);
   const cc = e.target.closest("[data-cclose]");
