@@ -58,7 +58,7 @@ public sealed class TerminalHost : ITerminalHost, IDisposable
 
         var arch = System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture == System.Runtime.InteropServices.Architecture.Arm64 ? "arm64" : "x64";
         return File.Exists(Path.Combine(directory, "conpty.dll")) && File.Exists(Path.Combine(directory, arch, "OpenConsole.exe"))
-            ? $"out-of-band ConPTY ({arch}\\OpenConsole.exe)"
+            ? $"out-of-band ConPTY files present ({arch}\\OpenConsole.exe); if it fails to start the inbox conhost is used"
             : "inbox conhost (conpty.dll or OpenConsole.exe is missing next to the program)";
     }
 
