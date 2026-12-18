@@ -4168,8 +4168,10 @@ async function conTerm(c) {
   el.className = "cterm";
   el.hidden = CON.active !== c.key;
   $("clog").append(el);
+  // Курсор — тонкая черта без мигания: блок по умолчанию закрывает знак целиком, а мигание xterm начинает заново
+  // при каждом сдвиге курсора, и под постоянной перерисовкой TUI (claude) оно идёт рывками без ровного интервала
   const term = new Terminal({ fontFamily: '"JetBrains Mono", ui-monospace, Consolas, monospace', fontSize: 12.5, lineHeight: 1.2,
-    cursorBlink: true, scrollback: 10000, theme: CON_THEME });
+    cursorStyle: "bar", cursorWidth: 2, cursorInactiveStyle: "bar", cursorBlink: false, scrollback: 10000, theme: CON_THEME });
   const fit = new FitAddon.FitAddon();
   term.loadAddon(fit);
   term.open(el);
