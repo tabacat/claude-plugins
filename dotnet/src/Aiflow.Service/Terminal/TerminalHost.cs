@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using Aiflow.Server.Modes;
+using Aiflow.Tools;
 using Porta.Pty;
 
 namespace Aiflow.Service.Terminal;
@@ -28,21 +29,28 @@ public sealed class TerminalHost : ITerminalHost, IDisposable
     private bool _disposed;
 
     private readonly Action<string>? _log;
+    private readonly string? _registry;
+    private readonly Lock _registryLock = new();
     private int _hostLogged;
 
     /// <param name="clock">The clock.</param>
     /// <param name="log">Gets one line, at the first terminal, that says which console host the terminals use.</param>
-    public TerminalHost(TimeProvider clock, Action<string>? log = null)
-        : this(clock, options => PtyProvider.SpawnAsync(options, CancellationToken.None).GetAwaiter().GetResult())
+    /// <param name="registry">
+    /// The file of the running <c>attach</c> consoles (<see cref="PanelAttaches"/>), kept up to date on each open, end
+    /// and kill; null: none is written.
+    /// </param>
+    public TerminalHost(TimeProvider clock, Action<string>? log = null, string? registry = null)
+        : this(clock, options => PtyProvider.SpawnAsync(options, CancellationToken.None).GetAwaiter().GetResult(), registry)
     {
         _log = log;
     }
 
     /// <summary>A host that starts its pseudo terminals with <paramref name="spawn"/> (the tests give a fake one).</summary>
-    internal TerminalHost(TimeProvider clock, Func<PtyOptions, IPtyConnection> spawn)
+    internal TerminalHost(TimeProvider clock, Func<PtyOptions, IPtyConnection> spawn, string? registry = null)
     {
         _clock = clock;
         _spawn = spawn;
+        _registry = registry;
     }
 
     /// <summary>
@@ -87,7 +95,8 @@ public sealed class TerminalHost : ITerminalHost, IDisposable
         }
 
         var pty = _spawn(Options(request));
-        var terminal = new PtyTerminal(Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(16)), request, pty, _clock.GetUtcNow());
+        var terminal = new PtyTerminal(Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(16)), request, pty, _clock.GetUtcNow(),
+            ended: Ended);
         List<PtyTerminal> dropped = [];
         TerminalInfo result;
         var disposed = false;
@@ -125,6 +134,7 @@ public sealed class TerminalHost : ITerminalHost, IDisposable
         }
 
         ObjectDisposedException.ThrowIf(disposed, this);
+        WriteRegistry();
         return result;
     }
 
@@ -163,6 +173,7 @@ public sealed class TerminalHost : ITerminalHost, IDisposable
 
         terminal.Kill();
         terminal.Dispose();
+        WriteRegistry();
         return true;
     }
 
@@ -195,6 +206,52 @@ public sealed class TerminalHost : ITerminalHost, IDisposable
         foreach (var terminal in all)
         {
             terminal.Dispose();
+        }
+
+        WriteRegistry();
+    }
+
+    // a terminal ended by itself: it leaves the registry; a disposed host already wrote its last registry
+    private void Ended()
+    {
+        lock (_lock)
+        {
+            if (_disposed)
+            {
+                return;
+            }
+        }
+
+        WriteRegistry();
+    }
+
+    /// <summary>
+    /// Rewrites the registry with the running <c>attach</c> consoles: session and root pid. The queue reads it to tell a
+    /// session watched in the panel from one watched in an external terminal; a failed write only loses that.
+    /// </summary>
+    private void WriteRegistry()
+    {
+        if (_registry is null)
+        {
+            return;
+        }
+
+        lock (_registryLock)
+        {
+            List<PtyTerminal> all;
+            lock (_lock)
+            {
+                all = [.. _terminals.Values];
+            }
+
+            var consoles = all.Where(t => t.Running && t.Kind == "attach").Select(t => (t.Sid, t.Pid)).Where(c => c.Pid > 0).ToList();
+            try
+            {
+                PanelAttaches.Write(_registry, consoles);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+            }
         }
     }
 

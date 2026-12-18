@@ -323,6 +323,27 @@ public sealed class ViewStateTests : ViewCase
     }
 
     [Fact]
+    public void ApprovalTheQueueHasNotReadYetStandsOnTheMergeStep()
+    {
+        // this happened: the review process removed phase.json on approval, and the step went Merge, Review, merged
+        var (review, merge) = (TaskStates.Station["in_review"], TaskStates.Station["merged"]);
+        Ready("a", 1);
+        Patch("a", new JsonObject { ["state"] = "in_review", ["stations"] = new JsonArray(0, 1, 2, 3, 4, 5) });
+        PyJson.Write(Path.Combine(Store.Runs, "a", "report.json"),
+            new JsonObject { ["role"] = "worker", ["status"] = "approved", ["rid"] = "r7" });
+        Assert.Equal(P(merge, []), Position());
+
+        // the dispatcher read it: without awaiting_merge (red CI) the task is back in the review
+        Patch("a", new JsonObject { ["report_seen"] = "r7" });
+        Assert.Equal(P(review, []), Position());
+
+        Patch("a", new JsonObject { ["report_seen"] = "r6" });
+        PyJson.Write(Path.Combine(Store.Runs, "a", "report.json"),
+            new JsonObject { ["role"] = "worker", ["status"] = "changes_requested", ["rid"] = "r7" });
+        Assert.Equal(P(review, []), Position());
+    }
+
+    [Fact]
     public void CancelledTaskStaysWhereItStopped()
     {
         var t = J("""{"state": "cancelled", "history": [{"from": "new", "to": "planning"}, {"from": "planning", "to": "cancelled"}]}""");

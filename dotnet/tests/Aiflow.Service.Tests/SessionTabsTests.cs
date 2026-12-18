@@ -148,6 +148,21 @@ public sealed class SessionTabsTests : PanelCase
     }
 
     [Fact]
+    public void Self_executed_session_is_continued_in_the_worker_list()
+    {
+        // the planner session is in both lists; the wake of the worker continued it in the worker list only
+        var t = new JsonObject
+        {
+            ["sessions"] = Sessions("""
+                {"planner": [{"id": "p1", "session_id": "uuid-p1"}],
+                 "worker": [{"id": "p1", "session_id": "uuid-p1"}, {"id": "p2", "session_id": "uuid-p2", "continues": "p1", "why": "review_fix"}]}
+                """),
+        };
+        Assert.Equal("p2", Py.AsString(SessionTabs.ContinuedBy(t, "p1")!["id"]));
+        Assert.Equal("p2", Py.AsString(SessionTabs.ContinuedBy(t, "p2")!["id"]));
+    }
+
+    [Fact]
     public void Open_session_with_sid_attaches_alive_and_resumes_stopped()
     {
         Add("a", new JsonObject

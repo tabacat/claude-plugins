@@ -454,6 +454,9 @@ public static partial class ViewState
 
         public string? Why { get; init; }
 
+        // the Claude session this one continues (a wake resumed it as a new session)
+        public string? Continues { get; init; }
+
         public DateTimeOffset? At => Time.ParseIso(StartedAt);
     }
 
@@ -522,6 +525,7 @@ public static partial class ViewState
                     State = LiveState(sessions, sid),
                     Purpose = SessionPurpose(t, n, e),
                     Why = WakeWhy(t, n, e),
+                    Continues = Text(e["continues"]),
                 };
                 byId[sid] = item;
                 all.Add(item);
@@ -624,7 +628,7 @@ public static partial class ViewState
         }
 
         var ordered = all.OrderBy(i => i.At ?? DateTimeOffset.MaxValue).ToList();
-        if (State(t) is "needs_human" or "failed" && ordered.LastOrDefault() is { State: "ended" } stopped)
+        if (State(t) is "needs_human" or "failed" && ordered.LastOrDefault() is { State: "ended" or "idle" } stopped)
         {
             stopped.State = "failed"; // the task stopped while this session was the latest
         }
@@ -655,7 +659,7 @@ public static partial class ViewState
                 }
             }
 
-            items.Add(new JsonObject
+            var row = new JsonObject
             {
                 ["key"] = i.Key,
                 ["kind"] = i.Kind,
@@ -667,7 +671,13 @@ public static partial class ViewState
                 ["label"] = label,
                 ["started_at"] = i.StartedAt,
                 ["state"] = i.State,
-            });
+            };
+            if (i.Continues is not null)
+            {
+                row["continues"] = i.Continues; // the panel opens the continuation of a stopped session by this
+            }
+
+            items.Add(row);
         }
 
         var review = Obj(store.Review(tid)) ?? [];
@@ -696,18 +706,22 @@ public static partial class ViewState
             "working" => "run",
             "waiting" => "wait",
             "failed" => "fail",
+            "idle" => "idle",
             _ => "done",
         },
     };
 
-    // the state of a Claude session for the panel: working, waiting (a question, blocked) or ended. The list of the
-    // background sessions keeps a session after its turn ends (idle, done), so being listed is not being live.
+    // the state of a Claude session for the panel: working, waiting (a question, blocked), idle (it finished its turn
+    // and lives on: claude attach opens it) or ended (gone, stopped). The list of the background sessions keeps a
+    // session after its turn ends, so being listed is not being at work.
     private static string LiveState(JsonObject? sessions, string sid)
     {
         var live = Obj(sessions?[sid]);
+        var state = Py.AsString(live?["state"]);
         return live is null ? "ended"
-            : Py.AsString(live["state"]) == "working" ? "working"
-            : Py.Truthy(live["waitingFor"]) || Py.AsString(live["state"]) == "blocked" ? "waiting" : "ended";
+            : state == "working" ? "working"
+            : Py.Truthy(live["waitingFor"]) || state == "blocked" ? "waiting"
+            : state == "done" ? "idle" : "ended";
     }
 
     /// <summary>
@@ -735,7 +749,7 @@ public static partial class ViewState
             return null;
         }
 
-        if (LiveState(sessions, Py.Str(cur["id"])) == "ended")
+        if (LiveState(sessions, Py.Str(cur["id"])) is "ended" or "idle")
         {
             return null;
         }
@@ -1069,6 +1083,22 @@ public static partial class ViewState
 
         var ph = Phase(store, Py.Str(t["id"]));
         return ph.Count > 0 && Py.AsString(ph["phase"]) == "merge" && ProcessInfo.OwnerAlive(ph) != 0;
+    }
+
+    /// <summary>
+    /// The reviewer approved and the queue has not read it yet: the newest report is the worker's <c>approved</c> one and
+    /// <c>report_seen</c> is not its id. The review process already removed <c>phase.json</c>, and the dispatcher sets
+    /// <c>awaiting_merge</c> (or sees the PR merged) only on its next pass: until then the board stays on "Merge".
+    /// </summary>
+    public static bool ApprovalPending(Store store, JsonObject t)
+    {
+        if (State(t) != "in_review")
+        {
+            return false;
+        }
+
+        return Obj(store.Report(Py.Str(t["id"]))) is { Count: > 0 } rep && Py.AsString(rep["role"]) == "worker"
+            && Py.AsString(rep["status"]) == "approved" && !JsonNode.DeepEquals(rep["rid"], t["report_seen"]);
     }
 
     // phase.json of the task: {} when there is none

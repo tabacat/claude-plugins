@@ -269,7 +269,8 @@ public partial class Dispatcher
         var cwd = Py.AsString(Py.Or(entry["cwd"], Sess(entry)?["cwd"]));
         // The session is open in a terminal tab (claude attach). --resume copies a live session instead of continuing
         // it, and retire_forks stops the earlier one: the tab closed. So the tab of the new session is opened, but
-        // only when the earlier tab was open.
+        // only when the earlier tab was open in an external terminal: a console of the panel follows the continuation
+        // by itself (continues), and an external tab for it would take the session out of the panel.
         var watched = Claude.Attached(oldId);
         var (model, effort) = SessionModel(t, role, entry);
         var defaultName = $"{role}: {id}";
@@ -293,7 +294,11 @@ public partial class Dispatcher
             // the new session is a copy of the earlier conversation: by this the panel opens it instead of the stopped one
             fresh["continues"] = oldId;
             RetireForks(t);
-            if (watched)
+            if (watched == Attachment.Panel)
+            {
+                Store.Log(id, new JsonObject { ["tab_in_panel"] = newId });
+            }
+            else if (watched == Attachment.External)
             {
                 try
                 {

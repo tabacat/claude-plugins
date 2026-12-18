@@ -260,8 +260,23 @@ public sealed class InteractiveSessionTests : ProjectCase
         Assert.Empty(Tabs);
     }
 
-    // the session ended its turn, claude --resume --bg forks it, and an amendment wakes it; the old sid
-    private string WokenByAnAmendment(string tid, string role, bool attached, string text, string source)
+    [Fact]
+    public void WokenTaskWatchedInThePanelConsoleOpensNoExternalTab()
+    {
+        // this happened: the session was open in the panel console, and the wake opened it in an external terminal
+        Add("plain");
+        Tick();
+        var old = WokenByAnAmendment("plain", "planner", attached: false, "и ещё README", "cli", panel: true);
+        var sid = Sid("plain", "planner");
+        Assert.NotEqual(old, sid);
+        Assert.Empty(Tabs);
+        var log = File.ReadAllText(Path.Combine(Store.Runs, "plain", "log.jsonl"));
+        Assert.Contains("\"tab_in_panel\":\"" + sid + "\"", log.Replace(" ", string.Empty, StringComparison.Ordinal), StringComparison.Ordinal);
+    }
+
+    // the session ended its turn, claude --resume --bg forks it, and an amendment wakes it; the old sid. attached: an
+    // external terminal shows it; panel: the panel console shows it
+    private string WokenByAnAmendment(string tid, string role, bool attached, string text, string source, bool panel = false)
     {
         var old = Sid(tid, role);
         Claude.FinishTurn(old);
@@ -270,6 +285,11 @@ public sealed class InteractiveSessionTests : ProjectCase
         if (attached)
         {
             Claude.AttachedIds.Add(old);
+        }
+
+        if (panel)
+        {
+            Claude.PanelIds.Add(old);
         }
 
         Age(tid, 5, role);
