@@ -4257,26 +4257,61 @@ function conCursorBusy(c) {
 // CSI ?25h, но не дольше CON_HOLD_MS от первого куска кадра: живая сессия печатает постоянно, и кадр не должен
 // задерживать эхо набранной клавиши. Кусок, в котором кадр закончился (CSI ?25h) и начался следующий (CSI ?25l),
 // делится: начало дописывает прежний кадр, остаток открывает новый со своим таймером.
-// c.hid — курсор скрыт по просмотренному потоку, c.hold — кадр копится, c.holdBuf — накопленные куски,
-// c.tail — последние байты предыдущего куска (последовательность может лежать на границе двух сообщений).
+// c.hid — курсор скрыт по просмотренному потоку, c.hold — кадр копится, c.holdBuf — накопленные куски.
+// Сообщение может кончаться посреди управляющей последовательности (или знака UTF-8): незаконченный хвост ждёт в
+// c.carry и идёт в начало следующего сообщения. Так каждый term.write кончается в исходном состоянии разборщика xterm,
+// и метки отсрочки скрытия (conCursorDefer), вставленные между записями, не рвут чужую последовательность; а CSI ?25l/h
+// всегда лежит в одном куске.
+const CON_CARRY_MAX = 1 << 20;  // хвост длиннее (бесконечная OSC) уходит как есть
+// Длина начала bytes, после которого разборщик в исходном состоянии: вне ESC-, CSI- и строковых (OSC, DCS…)
+// последовательностей и не посреди знака UTF-8. Состояния: 0 — обычный текст, 1 — после ESC, 2 — CSI, 3 — строка,
+// 4 — ESC внутри строки, 5 — промежуточные байты ESC-последовательности.
+function conCut(bytes) {
+  let st = 0, need = 0, cut = 0;
+  for (let i = 0; i < bytes.length; i++) {
+    const b = bytes[i];
+    if (b === 0x18 || b === 0x1a) { st = 0; need = 0; }  // CAN и SUB обрывают последовательность
+    else if (st === 0) {
+      if (b === 0x1b) { st = 1; need = 0; }
+      else if (need > 0 && (b & 0xc0) === 0x80) need--;
+      else need = b >= 0xf0 && b < 0xf8 ? 3 : b >= 0xe0 && b < 0xf0 ? 2 : b >= 0xc0 && b < 0xe0 ? 1 : 0;
+    } else if (st === 2) { if (b >= 0x40 && b <= 0x7e) st = 0; else if (b === 0x1b) st = 1; }
+    else if (st === 3) { if (b === 0x07) st = 0; else if (b === 0x1b) st = 4; }
+    else if (st === 5) { if (b >= 0x30 && b <= 0x7e) st = 0; else if (b === 0x1b) st = 1; }
+    else if (st === 4 && b === 0x5c) st = 0;  // ESC \ — конец строки
+    else {  // после ESC (и ESC внутри строки, за которым не «\»: строка кончилась, началась новая последовательность)
+      st = b === 0x5b ? 2 : b === 0x5d || b === 0x50 || b === 0x58 || b === 0x5e || b === 0x5f ? 3
+        : b >= 0x20 && b <= 0x2f ? 5 : b === 0x1b ? 1 : 0;
+    }
+    if (st === 0 && need === 0) cut = i + 1;
+  }
+  return cut;
+}
 // Возвращает hid после куска и shown — индекс в bytes сразу за последним CSI ?25h (-1 — его нет).
 function conScanHidden(c, bytes) {
-  const pre = c.tail.length;
-  const all = new Uint8Array(pre + bytes.length);
-  all.set(c.tail); all.set(bytes, pre);
-  c.tail = all.slice(Math.max(0, all.length - 5));
   let hid = c.hid, shown = -1;
-  for (let i = 0; i + 6 <= all.length; i++) {
-    if (all[i] !== 0x1b || all[i + 1] !== 0x5b || all[i + 2] !== 0x3f || all[i + 3] !== 0x32 || all[i + 4] !== 0x35) continue;
-    if (all[i + 5] === 0x6c) hid = true;
-    else if (all[i + 5] === 0x68) { hid = false; shown = i + 6 - pre; }  // шесть байт в пять байт хвоста не входят: shown > 0
+  for (let i = 0; i + 6 <= bytes.length; i++) {
+    if (bytes[i] !== 0x1b || bytes[i + 1] !== 0x5b || bytes[i + 2] !== 0x3f || bytes[i + 3] !== 0x32 || bytes[i + 4] !== 0x35) continue;
+    if (bytes[i + 5] === 0x6c) hid = true;
+    else if (bytes[i + 5] === 0x68) { hid = false; shown = i + 6; }
   }
   return { hid, shown };
 }
-function conWrite(c, term, bytes) {
+function conWrite(c, term, chunk) {
+  let all = chunk;
+  if (c.carry.length) {
+    all = new Uint8Array(c.carry.length + chunk.length);
+    all.set(c.carry); all.set(chunk, c.carry.length);
+  }
+  const cut = all.length > CON_CARRY_MAX ? all.length : conCut(all);
+  c.carry = all.slice(cut);
+  if (!cut) return;
+  let bytes = all.subarray(0, cut);
   const was = c.hid;
   const { hid, shown } = conScanHidden(c, bytes);
   c.hid = hid;
+  // CSI ?25h снимает отсрочку скрытия: метка скрытия больше не нужна
+  if (shown >= 0) { clearTimeout(c.hideT); c.hideT = null; }
   if (!hid) {  // кадр закончен
     if (c.hold) { c.holdBuf.push(bytes); conFlush(c, term); } else term.write(bytes);
     return;
@@ -4308,7 +4343,8 @@ function conFlush(c, term, timed) {
 }
 // Кадр, выданный по таймеру, ещё «скрыт» по потоку: применённое сразу скрытие гасило бы курсор между нажатиями, пока
 // следующий кусок не покажет его снова. Поэтому скрытие откладывается. Метки идут через ту же очередь записи xterm,
-// что и вывод (неизвестный режим 9998/9999 xterm пропускает): CSI ?25;9998l перед кадром включает отсрочку — CSI ?25l
+// что и вывод, только между записями, которые кончаются в исходном состоянии разборщика (c.carry в conWrite);
+// неизвестный режим 9998/9999 xterm пропускает. CSI ?25;9998l перед кадром включает отсрочку — CSI ?25l
 // проглатывается; CSI ?25;9999l через CON_HIDE_MS скрывает курсор, только если отсрочка ещё идёт. CSI ?25h её снимает.
 // c.defer — отсрочка идёт (по очереди разбора xterm), c.hideT — таймер метки скрытия.
 const CON_DEFER_ON = "\x1b[?25;9998l", CON_DEFER_HIDE = "\x1b[?25;9999l";
@@ -4327,7 +4363,7 @@ function conCursorDefer(c, term) {
 function conCursorReset(c) {
   clearTimeout(c.holdT);
   clearTimeout(c.hideT);
-  Object.assign(c, { holdT: null, hold: false, holdBuf: [], hid: false, tail: new Uint8Array(0), hideT: null, defer: false });
+  Object.assign(c, { holdT: null, hold: false, holdBuf: [], hid: false, carry: new Uint8Array(0), hideT: null, defer: false });
 }
 // Ссылки консоли (OSC 8). Без своего обработчика xterm спрашивает confirm «ссылка может быть опасной» и открывает
 // вкладку через window.open() — после диалога браузер считает его всплывающим окном и блокирует: клик ничего не делал.
