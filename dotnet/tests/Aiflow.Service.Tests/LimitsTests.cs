@@ -16,6 +16,9 @@ public sealed class FakeUsageHttp : HttpMessageHandler
     /// <summary>The request fails as a refused connection.</summary>
     public bool Down { get; set; }
 
+    /// <summary>The request ends as the timeout of HttpClient ends it.</summary>
+    public bool TimedOut { get; set; }
+
     public List<(string Url, string? Authorization)> Requests { get; } = [];
 
     protected override HttpResponseMessage Send(HttpRequestMessage request, CancellationToken cancellationToken)
@@ -24,6 +27,11 @@ public sealed class FakeUsageHttp : HttpMessageHandler
         if (Down)
         {
             throw new HttpRequestException("connection refused");
+        }
+
+        if (TimedOut)
+        {
+            throw new TaskCanceledException("the request timed out", new TimeoutException());
         }
 
         return new HttpResponseMessage(Status) { Content = new StringContent(Body, Encoding.UTF8, "application/json") };
@@ -83,6 +91,13 @@ public sealed class LimitStatesTests
         Assert.Null(Half(92)["runs_out_at"]);
         Assert.Equal("out", Py.AsString(Half(100)["state"]));
         Assert.Equal("out", Py.AsString(Half(40, limited: true)["state"]));
+    }
+
+    [Fact]
+    public void Lowest_threshold_of_80_marks_high_earlier()
+    {
+        Assert.Equal("high", Py.AsString(Half(82, warn: 80)["state"]));
+        Assert.Equal("pace", Py.AsString(Half(82)["state"]));
     }
 
     [Fact]
@@ -167,6 +182,36 @@ public sealed class ClaudeSnapshotTests : ServiceCase
 
         Assert.Equal(("error", LimitReasons.BadResponse), (ClaudeSnapshot.Read(Home).Status, ClaudeSnapshot.Read(Home).Reason));
     }
+
+    [Theory]
+    [InlineData("1e300")]
+    [InlineData("-5")]
+    [InlineData("\"NaN\"")]
+    [InlineData("\"Infinity\"")]
+    public void Reset_outside_the_calendar_is_an_error_not_an_exception(string resetsAt)
+    {
+        Write(new JsonObject
+        {
+            ["five_hour"] = new JsonObject { ["used_percentage"] = 10, ["resets_at"] = JsonNode.Parse(resetsAt) },
+        });
+
+        Assert.Equal(("error", LimitReasons.BadResponse), (ClaudeSnapshot.Read(Home).Status, ClaudeSnapshot.Read(Home).Reason));
+    }
+
+    [Fact]
+    public void Missing_window_is_left_out_and_shows_no_data()
+    {
+        Write(new JsonObject
+        {
+            ["five_hour"] = new JsonObject { ["used_percentage"] = 10, ["resets_at"] = Clock.Now.AddHours(1).ToUnixTimeSeconds() },
+        });
+
+        var p = ClaudeSnapshot.Read(Home);
+        var windows = (JsonArray)LimitStates.Provider(p, Clock.Now, 90)["windows"]!;
+
+        Assert.Equal("five_hour", Assert.Single(p.Windows).Id);
+        Assert.Equal(["ok", "no_data"], windows.Select(w => Py.AsString(w!["state"])));
+    }
 }
 
 /// <summary>The opencode Go usage request and its answers.</summary>
@@ -221,6 +266,17 @@ public sealed class OpencodeUsageTests
 
         Assert.Equal(("error", LimitReasons.Network, Now.AddMinutes(-5)), (p.Status, p.Reason, p.FetchedAt!.Value));
         Assert.Equal(last.Windows, p.Windows);
+    }
+
+    [Fact]
+    public void Timeout_is_a_network_error_and_the_client_waits_ten_seconds()
+    {
+        var http = new FakeUsageHttp { TimedOut = true };
+
+        var p = OpencodeUsage.Fetch("sk-test", http, Now, null);
+
+        Assert.Equal(("error", LimitReasons.Network), (p.Status, p.Reason));
+        Assert.Equal(TimeSpan.FromSeconds(10), OpencodeUsage.Timeout);
     }
 
     [Fact]
@@ -279,6 +335,15 @@ public sealed class GlobalSettingsTests : ServiceCase
         Assert.Equal(
             """{"projects": ["x"], "limits_warn_percent": 95, "session_open": "terminal", "console_keep_tabs": false, "limits_pace_notify": false, "limits_on_exhausted": "ask"}""",
             PyJson.Line(PyJson.Read(GlobalSettings.ConfigPath())));
+    }
+
+    [Fact]
+    public void Set_leaves_a_damaged_config_as_it_is()
+    {
+        File.WriteAllText(GlobalSettings.ConfigPath(), "{\"projects\": [");
+
+        Assert.NotNull(GlobalSettings.Set(GlobalSettings.SessionOpen, "terminal"));
+        Assert.Equal("{\"projects\": [", File.ReadAllText(GlobalSettings.ConfigPath()));
     }
 
     [Fact]
@@ -461,7 +526,6 @@ public sealed class LimitsMonitorTests : ServiceCase
         monitor.Tick();
         Clock.Now += TimeSpan.FromMinutes(6);
         monitor.Tick();
-        monitor.KeyChanged();
         monitor.Refresh();
 
         var started = Assert.Single(_deferred);
@@ -474,6 +538,64 @@ public sealed class LimitsMonitorTests : ServiceCase
 
         Assert.Single(_http.Requests);
         Assert.Equal("ok", Py.AsString(Provider(monitor.Limits(), "opencode")["status"]));
+    }
+
+    [Fact]
+    public void Answer_of_the_old_key_is_dropped_and_the_new_key_is_fetched_when_it_ends()
+    {
+        _http.Body = Usage(25);
+        GlobalSettings.WriteKey("sk-old");
+        Defer = true;
+        var monitor = Monitor();
+        monitor.Tick();
+
+        GlobalSettings.WriteKey("sk-new");
+        monitor.KeyChanged();
+        Assert.Single(_deferred); // one fetch at a time
+
+        _deferred[0]();
+
+        Assert.Equal("no_data", Py.AsString(Provider(monitor.Limits(), "opencode")["status"]));
+        Assert.Equal(2, _deferred.Count);
+
+        _deferred[1]();
+
+        Assert.Equal(["Bearer sk-old", "Bearer sk-new"], _http.Requests.Select(r => r.Authorization));
+        Assert.Equal("ok", Py.AsString(Provider(monitor.Limits(), "opencode")["status"]));
+    }
+
+    [Fact]
+    public void States_are_computed_on_each_read_against_the_clock_not_at_the_snapshot()
+    {
+        Snapshot(60, Clock.Now.AddHours(2.5));
+        var monitor = Monitor();
+
+        var early = (JsonObject)Provider(monitor.Limits(), "claude")["windows"]![0]!;
+        Clock.Now += TimeSpan.FromHours(2);
+        var late = (JsonObject)Provider(monitor.Limits(), "claude")["windows"]![0]!;
+
+        Assert.Equal(("pace", 50, 0.5), (Py.AsString(early["state"]), (int)early["target_percent"]!, (double)early["elapsed"]!));
+        Assert.NotNull(early["runs_out_at"]);
+        Assert.Equal(("ok", 90, 0.9), (Py.AsString(late["state"]), (int)late["target_percent"]!, (double)late["elapsed"]!));
+        Assert.Null(late["runs_out_at"]);
+
+        Clock.Now += TimeSpan.FromHours(1); // past the reset
+        Assert.Equal("idle", Py.AsString(Provider(monitor.Limits(), "claude")["windows"]![0]!["state"]));
+    }
+
+    [Fact]
+    public void Garbage_snapshot_neither_stops_the_monitor_nor_throws()
+    {
+        PyJson.Write(ClaudeSnapshot.PathOf(Home), new JsonObject
+        {
+            ["captured_at"] = Time.Iso(Clock.Now),
+            ["rate_limits"] = new JsonObject { ["five_hour"] = new JsonObject { ["used_percentage"] = 50, ["resets_at"] = 1e300 } },
+        });
+
+        var monitor = Monitor();
+        monitor.Tick();
+
+        Assert.Equal("error", Py.AsString(Provider(monitor.Limits(), "claude")["status"]));
     }
 
     [Fact]

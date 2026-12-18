@@ -13,6 +13,9 @@ namespace Aiflow.Service.Limits;
 /// </summary>
 public static class ClaudeSnapshot
 {
+    // the last second that DateTimeOffset holds: 9999-12-31T23:59:59Z
+    private const double MaxUnixSeconds = 253402300799;
+
     /// <summary><c>&lt;home&gt;/limits/claude.json</c>.</summary>
     public static string PathOf(string home) => Path.Combine(home, "limits", "claude.json");
 
@@ -46,7 +49,23 @@ public static class ClaudeSnapshot
         {
             if (limits[key] is JsonObject w && Number(w["used_percentage"]) is { } used)
             {
-                var resets = Number(w["resets_at"]) is { } s ? DateTimeOffset.FromUnixTimeMilliseconds((long)(s * 1000)) : (DateTimeOffset?)null;
+                if (!double.IsFinite(used))
+                {
+                    return Empty("error", LimitReasons.BadResponse, at);
+                }
+
+                DateTimeOffset? resets = null;
+                if (Number(w["resets_at"]) is { } s)
+                {
+                    // a damaged snapshot: a time outside 1970..9999 (or NaN) is no answer, never an exception
+                    if (!double.IsFinite(s) || s < 0 || s > MaxUnixSeconds)
+                    {
+                        return Empty("error", LimitReasons.BadResponse, at);
+                    }
+
+                    resets = DateTimeOffset.FromUnixTimeMilliseconds((long)(s * 1000));
+                }
+
                 windows.Add(new LimitWindowData(id, used, resets));
             }
         }

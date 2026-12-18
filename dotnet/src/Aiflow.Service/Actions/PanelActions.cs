@@ -389,10 +389,11 @@ public sealed partial class PanelActions
     /// <summary>
     /// <c>target</c> of <c>open_session</c> and <c>open_orchestrator</c>: <c>panel</c> opens the session in a terminal
     /// of the panel, another value in an external terminal. Without <c>target</c> the global <c>session_open</c>
-    /// decides; a panel without terminals always opens an external one.
+    /// decides (<paramref name="followSetting"/>; else an external terminal); a panel without terminals always opens an
+    /// external one.
     /// </summary>
-    private bool InPanel(JsonObject body) => body["target"] is null
-        ? _c.Terminals is not null && GlobalSettings.Read().SessionOpen == "panel"
+    private bool InPanel(JsonObject body, bool followSetting = true) => body["target"] is null
+        ? followSetting && _c.Terminals is not null && GlobalSettings.Read().SessionOpen == "panel"
         : Py.AsString(body["target"]) == "panel";
 
     private ITerminalHost Terminals() =>
@@ -530,7 +531,8 @@ public sealed partial class PanelActions
         var dir = Py.Truthy(run["dir"]) ? Py.Str(run["dir"]) : string.Empty;
         var where = dir.Length > 0 && Directory.Exists(dir) ? dir : store.Root;
         var session = Py.Str(run["session"]);
-        if (InPanel(body))
+        // session_open covers the Claude sessions only: the opencode reviewer keeps its own default
+        if (InPanel(body, followSetting: false))
         {
             // the reviewer session in a terminal of the panel; a review that still runs is opened the same way as by the menu
             var info = Terminals().Open(new TerminalRequest("reviewer", PanelLinks.ProjectKey(store.Root), tid, session, where,

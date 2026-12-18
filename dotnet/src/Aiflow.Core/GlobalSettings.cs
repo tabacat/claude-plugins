@@ -96,7 +96,7 @@ public static class GlobalSettings
 
         var path = ConfigPath(home);
         var file = PyJson.Read(path);
-        if (file is not null and not JsonObject)
+        if (file is not JsonObject && File.Exists(path))
         {
             return Lang.L("config.json папки aiflow повреждён", "config.json of the aiflow folder is damaged");
         }

@@ -626,10 +626,10 @@ public sealed class ServiceHost : IEventSink
         {
             Limits.Tick();
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        catch (Exception e) when (e is not OutOfMemoryException)
         {
-            // the limits never stop the passes
-            LogLine($"лимиты: {e.Message}");
+            // the limits never stop the passes; the type only, a text may carry a request
+            LogLine($"лимиты: {e.GetType().Name}");
         }
 
         var roots = Client.Projects();

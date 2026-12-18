@@ -31,6 +31,7 @@ public sealed class LimitsMonitor : IPanelLimits
     private ProviderData? _opencode;
     private DateTimeOffset? _fetchedAt;
     private bool _fetching;
+    private long _keyGeneration;
     private string? _pausedUntil;
 
     /// <param name="seams">The clock, the notifications and the HTTP handler of the opencode request.</param>
@@ -69,19 +70,23 @@ public sealed class LimitsMonitor : IPanelLimits
     /// <summary><c>refresh_limits</c>: the snapshot again and the opencode usage now (on this thread); → the limits.</summary>
     public JsonObject Refresh()
     {
-        if (GlobalSettings.ReadKey(_home) is { } key && Begin(force: true))
+        if (GlobalSettings.ReadKey(_home) is { } key && Begin(force: true, out var generation))
         {
-            Finish(key);
+            Finish(key, generation);
         }
 
         return Compute(GlobalSettings.Read(_home).WarnPercent);
     }
 
-    /// <summary>The key was set or deleted: the old data go, a new fetch starts at once.</summary>
+    /// <summary>
+    /// The key was set or deleted: the old data go, a new fetch starts at once. A fetch of the old key still in flight
+    /// drops its answer and starts the fetch of the new key when it ends.
+    /// </summary>
     public void KeyChanged()
     {
         lock (_lock)
         {
+            _keyGeneration++;
             _opencode = null;
             _fetchedAt = null;
         }
@@ -103,17 +108,18 @@ public sealed class LimitsMonitor : IPanelLimits
             return;
         }
 
-        if (Begin(force))
+        if (Begin(force, out var generation))
         {
-            _run(() => Finish(key));
+            _run(() => Finish(key, generation));
         }
     }
 
-    // takes the fetch slot: none runs, and it is due or forced
-    private bool Begin(bool force)
+    // takes the fetch slot: none runs, and it is due or forced; → the key generation of the fetch
+    private bool Begin(bool force, out long generation)
     {
         lock (_lock)
         {
+            generation = _keyGeneration;
             if (_fetching || (!force && _fetchedAt is { } at && Now - at < FetchEvery))
             {
                 return false;
@@ -125,8 +131,9 @@ public sealed class LimitsMonitor : IPanelLimits
         }
     }
 
-    private void Finish(string key)
+    private void Finish(string key, long generation)
     {
+        var stale = false;
         ProviderData? last;
         lock (_lock)
         {
@@ -150,14 +157,21 @@ public sealed class LimitsMonitor : IPanelLimits
         {
             lock (_lock)
             {
-                // a key deleted meanwhile leaves no data
-                if (result is not null && GlobalSettings.KeySet(_home))
+                // a key changed or deleted meanwhile: the answer of the old key is not shown
+                stale = generation != _keyGeneration;
+                if (result is not null && !stale && GlobalSettings.KeySet(_home))
                 {
                     _opencode = result;
                 }
 
                 _fetching = false;
             }
+        }
+
+        if (stale)
+        {
+            // the fetch that KeyChanged could not start while this one ran
+            Fetch(force: true);
         }
     }
 
