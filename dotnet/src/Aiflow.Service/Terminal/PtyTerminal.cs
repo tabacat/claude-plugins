@@ -21,6 +21,7 @@ internal sealed class PtyTerminal : IDisposable
     private readonly List<Channel<TerminalEvent>> _viewers = [];
     private readonly SemaphoreSlim _input = new(1, 1);
     private readonly Task _reader;
+    private Viewer? _owner;
     private string _state = TerminalInfo.Running;
     private int? _exitCode;
     private int _ended;
@@ -86,7 +87,7 @@ internal sealed class PtyTerminal : IDisposable
             }
         }
 
-        return new Viewer(this, channel);
+        return new Viewer(this, channel);  // sizes come later, with its first resize
     }
 
     public void Kill()
@@ -251,9 +252,42 @@ internal sealed class PtyTerminal : IDisposable
         }
     }
 
-    private void Resize(int cols, int rows)
+    // Several viewers (the panel window, a torn-off window, a browser tab) may show one terminal, each in its own size,
+    // but the program draws for one. The size belongs to the viewer that typed last (or reported a size first); the
+    // sizes of the others are kept and applied when they type.
+    // A focus (claim) makes the viewer the owner at once. Ownership and the pty resize change under one lock, so a late
+    // resize of the former owner cannot overwrite the size of the new one.
+    private void Resize(Viewer viewer, int cols, int rows, bool claim)
     {
-        if (!Running)
+        lock (_lock)
+        {
+            viewer.Size = (cols, rows);
+            if (_owner is null || _owner == viewer || claim)
+            {
+                _owner = viewer;
+                ApplySize(cols, rows);
+            }
+        }
+    }
+
+    private void Claim(Viewer viewer)
+    {
+        lock (_lock)
+        {
+            if (_owner == viewer || viewer.Size is not { } own)
+            {
+                return;
+            }
+
+            _owner = viewer;
+            ApplySize(own.Cols, own.Rows);
+        }
+    }
+
+    // called under _lock
+    private void ApplySize(int cols, int rows)
+    {
+        if (_state != TerminalInfo.Running)
         {
             return;
         }
@@ -268,11 +302,15 @@ internal sealed class PtyTerminal : IDisposable
         }
     }
 
-    private void Detach(Channel<TerminalEvent> channel)
+    private void Detach(Viewer viewer, Channel<TerminalEvent> channel)
     {
         lock (_lock)
         {
             _viewers.Remove(channel);
+            if (_owner == viewer)
+            {
+                _owner = null;
+            }
         }
 
         channel.Writer.TryComplete();
@@ -280,13 +318,18 @@ internal sealed class PtyTerminal : IDisposable
 
     private sealed class Viewer(PtyTerminal terminal, Channel<TerminalEvent> channel) : ITerminalView
     {
+        public (int Cols, int Rows)? Size { get; set; }
+
         public ChannelReader<TerminalEvent> Events => channel.Reader;
 
-        public ValueTask WriteAsync(ReadOnlyMemory<byte> input, CancellationToken cancellation) =>
-            terminal.WriteAsync(input, cancellation);
+        public ValueTask WriteAsync(ReadOnlyMemory<byte> input, CancellationToken cancellation)
+        {
+            terminal.Claim(this);
+            return terminal.WriteAsync(input, cancellation);
+        }
 
-        public void Resize(int cols, int rows) => terminal.Resize(cols, rows);
+        public void Resize(int cols, int rows, bool claim = false) => terminal.Resize(this, cols, rows, claim);
 
-        public void Dispose() => terminal.Detach(channel);
+        public void Dispose() => terminal.Detach(this, channel);
     }
 }

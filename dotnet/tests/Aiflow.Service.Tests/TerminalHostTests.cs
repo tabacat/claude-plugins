@@ -90,6 +90,54 @@ public sealed partial class TerminalHostTests : IDisposable
     }
 
     [Fact]
+    public async Task The_size_belongs_to_the_viewer_that_types_or_claims()
+    {
+        var info = _host.Open(Fake());
+        using var first = new Watch(_host.View(info.Id)!);
+        using var second = new Watch(_host.View(info.Id)!);
+        await first.Until("ready");
+
+        first.View.Resize(101, 31);
+        second.View.Resize(91, 29); // not the owner: kept, not applied
+        await AskSize(first, "size 101x31");
+        Assert.DoesNotContain("size 91x29", first.Snapshot());
+
+        await AskSize(second, "size 91x29"); // typing claims the stored size
+
+        first.View.Resize(103, 33, claim: true); // the focus claims at once
+        await AskSize(first, "size 103x33");
+
+        first.Dispose(); // the owner left: the next report is applied
+        second.View.Resize(93, 27);
+        await AskSize(second, "size 93x27");
+    }
+
+    // the program may read a size that the pseudo terminal changed a moment ago: ask again until it answers
+    private static async Task AskSize(Watch watch, string expected)
+    {
+        for (var i = 0; i < 40; i++)
+        {
+            await watch.View.WriteAsync(Typed("size"), CancellationToken.None);
+            await Task.Delay(250);
+            if (watch.Snapshot().Contains(expected, StringComparison.Ordinal))
+            {
+                return;
+            }
+        }
+
+        Assert.Fail($"no {expected}; output: {watch.Snapshot()}");
+    }
+
+    [Fact]
+    public void The_program_gets_hyperlinks_enabled_unless_the_request_says_otherwise()
+    {
+        Assert.Equal("1", TerminalHost.Options(Fake()).Environment["FORCE_HYPERLINK"]);
+
+        var own = Fake() with { Environment = new Dictionary<string, string> { ["FORCE_HYPERLINK"] = "0" } };
+        Assert.Equal("0", TerminalHost.Options(own).Environment["FORCE_HYPERLINK"]);
+    }
+
+    [Fact]
     public async Task End_of_the_program_is_the_exit_event_and_a_new_open_replaces_the_terminal()
     {
         var info = _host.Open(Fake());
@@ -160,6 +208,24 @@ public sealed partial class TerminalHostTests : IDisposable
         private string Text => Escape().Replace(Encoding.UTF8.GetString([.. _bytes]), string.Empty);
 
         public void Dispose() => view.Dispose();
+
+        /// <summary>The text received so far, without waiting for more.</summary>
+        public string Snapshot()
+        {
+            while (view.Events.TryRead(out var e))
+            {
+                if (e.Output is { } output)
+                {
+                    _bytes.AddRange(output);
+                }
+                else
+                {
+                    _end = e;
+                }
+            }
+
+            return Text;
+        }
 
         public Task Until(string text) => Read(() => Text.Contains(text, StringComparison.Ordinal), "the text " + text);
 

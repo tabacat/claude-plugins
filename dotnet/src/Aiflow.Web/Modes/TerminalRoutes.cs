@@ -128,7 +128,7 @@ public static class TerminalRoutes
         }
     }
 
-    // binary: the input; text: {"type":"resize","cols","rows"}
+    // binary: the input; text: {"type":"resize","cols","rows"} and "claim":true when the viewer got the focus
     private static async Task ReceiveAsync(WebSocket socket, ITerminalView view, CancellationToken cancellation)
     {
         var buffer = new byte[ReceiveBuffer];
@@ -160,12 +160,12 @@ public static class TerminalRoutes
             }
             else if (Resize(bytes) is { } size)
             {
-                view.Resize(size.Cols, size.Rows);
+                view.Resize(size.Cols, size.Rows, size.Claim);
             }
         }
     }
 
-    private static (int Cols, int Rows)? Resize(byte[] text)
+    private static (int Cols, int Rows, bool Claim)? Resize(byte[] text)
     {
         try
         {
@@ -176,7 +176,7 @@ public static class TerminalRoutes
                 && root.TryGetProperty("cols", out var cols) && cols.TryGetInt32(out var c)
                 && root.TryGetProperty("rows", out var rows) && rows.TryGetInt32(out var r)
                 && c > 0 && r > 0
-                ? (c, r)
+                ? (c, r, root.TryGetProperty("claim", out var claim) && claim.ValueKind == JsonValueKind.True)
                 : null;
         }
         catch (JsonException)
