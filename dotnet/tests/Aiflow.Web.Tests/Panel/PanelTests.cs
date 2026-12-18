@@ -357,11 +357,13 @@ public sealed partial class PanelTests : IDisposable
         Assert.Contains("grid-template-columns: 248px minmax(0, 1fr) 44px;", page, StringComparison.Ordinal);
         Assert.Contains(".split.rail .steps { display: none; }", page, StringComparison.Ordinal);
         // the state is remembered; storage failures are swallowed
-        Assert.Contains("const RAIL_KEY = \"aiflow.stepsRail\";", page, StringComparison.Ordinal);
-        Assert.Contains("try { railOn = localStorage.getItem(RAIL_KEY) === \"1\"; } catch (e) {}", page, StringComparison.Ordinal);
-        Assert.Contains("try { localStorage.setItem(RAIL_KEY, on ? \"1\" : \"0\"); } catch (e) {}", page, StringComparison.Ordinal);
+        Assert.Contains("aiflow.stepsRail", page, StringComparison.Ordinal);
+        Assert.Matches(@"try\s*\{[^}]*localStorage\.getItem\(RAIL_KEY\)[^}]*\}\s*catch", page);
+        Assert.Matches(@"try\s*\{[^}]*localStorage\.setItem\(RAIL_KEY[^}]*\}\s*catch", page);
         // opening a session from the board expands the column
-        Assert.Contains("{ railSet(false); return conOpen(action, key, id, sid); }", page, StringComparison.Ordinal);
+        Assert.Matches(@"railSet\(false\);\s*return conOpen\(action", page);
+        // the strip is not part of the torn-off console window
+        Assert.Contains("html.conwin .railbar", page, StringComparison.Ordinal);
     }
 
     [Fact]

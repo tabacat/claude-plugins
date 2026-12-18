@@ -646,7 +646,7 @@ button.bh.go:hover .bn { text-decoration: underline; text-underline-offset: 3px;
 .empty-card svg { width: 40px; height: 40px; color: var(--muted); }
 .empty-card h2 { font-size: 18px; font-weight: 700; margin: 8px 0 4px; }
 .empty-card code { color: var(--ink); }
-/* легенда индикаторов — в окне по кнопке «?» в шапке; цвет бруска и слово состояния — одного цвета */
+/* легенда индикаторов — в окне по кнопке «?» наверху левой панели; цвет бруска и слово состояния — одного цвета */
 .helpbtn { flex: none; width: 34px; height: 34px; min-height: 0; padding: 0; border-radius: 50%; font-size: 15px; font-weight: 650; }
 /* Чат координатора aiflow: пока открыта его вкладка, кнопка залита тёмным */
 .coordbtn { flex: 1; justify-content: center; display: flex; align-items: center; gap: 7px; height: 34px; min-height: 0; padding: 0 12px; border-radius: 8px; font-size: 13px; font-weight: 500; }
@@ -828,7 +828,7 @@ body.modal-open { overflow: hidden; }
 
 /* Консоль, вынесенная в отдельное окно (/terminal/<id>, класс conwin): только шапка консоли и терминал на всё окно —
    без шапки панели, доски, боковых колонок и вкладок других консолей. В оболочке aiflow шапка консоли — заголовок окна. */
-html.conwin header.top, html.conwin .plist, html.conwin .board, html.conwin .steps .stabs, html.conwin .steps .sgrip, html.conwin #offline { display: none; }
+html.conwin header.top, html.conwin .plist, html.conwin .board, html.conwin .steps .stabs, html.conwin .steps .sgrip, html.conwin .railbar, html.conwin #offline { display: none; }
 html.conwin, html.conwin body { height: 100%; overflow: hidden; }
 html.conwin .split { display: block; margin: 0; min-height: 0; }
 html.conwin .split .steps { position: fixed; inset: 0; width: auto; height: auto; border-left: 0; box-shadow: none; z-index: auto; display: flex; }
@@ -2124,7 +2124,7 @@ let railOn = false;
 try { railOn = localStorage.getItem(RAIL_KEY) === "1"; } catch (e) {}
 const railStat = { count: 0, wait: 0 };
 function railPaint() {
-  $("split").classList.toggle("rail", railOn);
+  $("split").classList.toggle("rail", railOn && !CON_WIN);  // в оторванном окне консоли полоски нет
   const w = railStat.wait;
   const tip = T(`Текущие шаги: ${railStat.count}${w ? ` · ждут вас: ${w}` : ""}`, `Current steps: ${railStat.count}${w ? ` · waiting for you: ${w}` : ""}`);
   $("railsteps").title = tip;
@@ -2140,7 +2140,7 @@ function railPaint() {
   }).join(""));
 }
 function railSet(on) {
-  if (railOn === on) return;
+  if (railOn === on || matchMedia("(max-width: 1439px)").matches) return;  // на узком экране свёрнутость не действует и не меняется
   railOn = on;
   try { localStorage.setItem(RAIL_KEY, on ? "1" : "0"); } catch (e) {}
   if (on && CON.wide) { CON.wide = false; conSave(); conPaint(); }  // «развернуть» консоль и полоска несовместимы: доске место возвращается
