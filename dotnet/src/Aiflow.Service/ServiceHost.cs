@@ -1014,7 +1014,7 @@ public sealed class PanelHost(ServiceHost host) : IDisposable
         var builder = WebHost.CreateBuilder([]);
         builder.Logging.ClearProviders();
         var projects = new LocalProjects(roots, clock, sessions: sessions ?? host?.Sessions);
-        var terminals = new TerminalHost(clock);
+        var terminals = new TerminalHost(clock, log: host is null ? null : host.LogLine);
         builder.Services.AddSingleton(clock);
         builder.Services.AddSingleton<IProjectSource>(projects);
         builder.Services.AddSingleton<IActionTarget>(ActionsOf(projects, host, wake, seams ?? host?.Seams ?? new ServiceSeams { Clock = clock }, terminals));

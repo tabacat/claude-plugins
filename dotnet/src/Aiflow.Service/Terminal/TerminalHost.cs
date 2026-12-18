@@ -27,9 +27,15 @@ public sealed class TerminalHost : ITerminalHost, IDisposable
     private readonly Func<PtyOptions, IPtyConnection> _spawn;
     private bool _disposed;
 
-    public TerminalHost(TimeProvider clock)
+    private readonly Action<string>? _log;
+    private int _hostLogged;
+
+    /// <param name="clock">The clock.</param>
+    /// <param name="log">Gets one line, at the first terminal, that says which console host the terminals use.</param>
+    public TerminalHost(TimeProvider clock, Action<string>? log = null)
         : this(clock, options => PtyProvider.SpawnAsync(options, CancellationToken.None).GetAwaiter().GetResult())
     {
+        _log = log;
     }
 
     /// <summary>A host that starts its pseudo terminals with <paramref name="spawn"/> (the tests give a fake one).</summary>
@@ -39,8 +45,38 @@ public sealed class TerminalHost : ITerminalHost, IDisposable
         _spawn = spawn;
     }
 
+    /// <summary>
+    /// The console host of the terminals on Windows: the out-of-band one when <c>conpty.dll</c> and <c>OpenConsole.exe</c>
+    /// are files next to the program (Porta.Pty then uses them), otherwise the inbox conhost.
+    /// </summary>
+    internal static string ConsoleHost(string directory)
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            return "no ConPTY (not Windows)";
+        }
+
+        var arch = System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture == System.Runtime.InteropServices.Architecture.Arm64 ? "arm64" : "x64";
+        return File.Exists(Path.Combine(directory, "conpty.dll")) && File.Exists(Path.Combine(directory, arch, "OpenConsole.exe"))
+            ? $"out-of-band ConPTY ({arch}\\OpenConsole.exe)"
+            : "inbox conhost (conpty.dll or OpenConsole.exe is missing next to the program)";
+    }
+
     public TerminalInfo Open(TerminalRequest request)
     {
+        if (_log is not null && Interlocked.Exchange(ref _hostLogged, 1) == 0)
+        {
+#pragma warning disable CA1031 // a failing log never stops a terminal
+            try
+            {
+                _log($"console host of terminals: {ConsoleHost(AppContext.BaseDirectory)}");
+            }
+            catch (Exception)
+            {
+            }
+#pragma warning restore CA1031
+        }
+
         lock (_lock)
         {
             ObjectDisposedException.ThrowIf(_disposed, this);

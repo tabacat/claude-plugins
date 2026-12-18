@@ -22,6 +22,16 @@
                              Condition="$([System.String]::Copy('%(ResolvedFileToPublish.RelativePath)').StartsWith('BuildHost-'))" />
     </ItemGroup>
   </Target>
+  <!-- The out-of-band ConPTY (Porta.Pty): conpty.dll starts OpenConsole.exe from its own directory (x64\ or arm64\) and
+       falls back to the inbox conhost, which repaints the whole screen, when it finds none. Both stay files next to
+       aiflow.exe: a bundled OpenConsole.exe is never extracted, and an extracted conpty.dll lands in %TEMP% without it. -->
+  <Target Name="KeepConPtyOutOfBundle" AfterTargets="ComputeResolvedFilesToPublishList" Condition="'$(PublishSingleFile)' == 'true'">
+    <ItemGroup>
+      <ResolvedFileToPublish Condition="'%(Filename)%(Extension)' == 'conpty.dll' Or '%(Filename)%(Extension)' == 'OpenConsole.exe'">
+        <ExcludeFromSingleFile>true</ExcludeFromSingleFile>
+      </ResolvedFileToPublish>
+    </ItemGroup>
+  </Target>
   <ItemGroup>
     <ProjectReference Include="..\Aiflow.Core\Aiflow.Core.csproj" />
     <ProjectReference Include="..\Aiflow.Tools\Aiflow.Tools.csproj" />
