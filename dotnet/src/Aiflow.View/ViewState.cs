@@ -115,7 +115,7 @@ public static partial class ViewState
         var doingSelf = st == "planning" && Py.AsString(t["route"]) == "self";
         var goal = Py.AsString(t["kind"]) == "goal" ? GoalView(t, tasks, cfg) : null;
         var pending = ScriptsPending(t, cfg);
-        var (stage, skipped) = BoardPosition(t, Py.Truthy(pr), pending, IsMerging(store, t));
+        var (stage, skipped) = BoardPosition(t, Py.Truthy(pr), pending, IsMerging(store, t) || ApprovalPending(store, t));
         var maxRounds = cfgRounds + Count(t["extra_rounds"]);
         var wanted = ProtectedPaths.WantedPaths(t, review, cfg);
         var reason = Text(t["human_reason"]) ?? string.Empty;
@@ -247,6 +247,7 @@ public static partial class ViewState
                 ["model"] = C(x.E["model"]),
                 ["purpose"] = SessionPurpose(t, x.N, x.E),
                 ["state"] = C(Obj(sessions?[Py.Str(x.E["id"])])?["state"]),
+                ["continues"] = C(x.E["continues"]),
             })
             .Concat(ReviewerSessions(store, Py.Str(t["id"])));
         return [.. listed.OrderBy(s => Text(s["started_at"]) ?? string.Empty, StringComparer.Ordinal).Cast<JsonNode?>()];

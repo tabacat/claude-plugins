@@ -29,17 +29,20 @@ internal sealed class PtyTerminal : IDisposable
     private readonly List<Viewer> _viewers = [];
     private readonly SemaphoreSlim _input = new(1, 1);
     private readonly Task _reader;
+    private readonly Action? _onEnded;
     private Viewer? _owner;
     private (int Cols, int Rows)? _applied; // the size of the pseudo terminal, once a viewer set it; written under both locks
     private volatile Status _status = new(TerminalInfo.Running, null); // written under _lock, read without it
     private int _ended;
     private bool _disposed;
 
-    public PtyTerminal(string id, TerminalRequest request, IPtyConnection pty, DateTimeOffset createdAt)
+    /// <param name="ended">Called once when the program ended (not when the terminal is disposed).</param>
+    public PtyTerminal(string id, TerminalRequest request, IPtyConnection pty, DateTimeOffset createdAt, Action? ended = null)
     {
         Id = id;
         _request = request;
         _pty = pty;
+        _onEnded = ended;
         CreatedAt = createdAt;
         _reader = Task.Factory.StartNew(Read, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
         _pty.ProcessExited += (_, e) => _ = EndAfterDrainAsync(e.ExitCode);
@@ -50,6 +53,26 @@ internal sealed class PtyTerminal : IDisposable
     public string Project => _request.Project;
 
     public string Sid => _request.Sid;
+
+    public string Kind => _request.Kind;
+
+    /// <summary>The root process of the terminal (<c>cmd.exe</c> for a batch file), 0 when unknown.</summary>
+    public long Pid
+    {
+        get
+        {
+#pragma warning disable CA1031 // a disposed connection has no pid
+            try
+            {
+                return _pty.Pid;
+            }
+            catch (Exception)
+            {
+                return 0;
+            }
+#pragma warning restore CA1031
+        }
+    }
 
     public DateTimeOffset CreatedAt { get; }
 
@@ -228,6 +251,16 @@ internal sealed class PtyTerminal : IDisposable
 
             _viewers.Clear();
         }
+
+#pragma warning disable CA1031 // the callback of the host never stops the end of the terminal
+        try
+        {
+            _onEnded?.Invoke();
+        }
+        catch (Exception)
+        {
+        }
+#pragma warning restore CA1031
     }
 
     private TerminalEvent EndEvent()

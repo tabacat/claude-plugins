@@ -29,7 +29,7 @@ public sealed class MissingTool(AiflowError error) : IClaude, IGh
 
     public bool Stop(string sid) => throw Fail();
 
-    public bool Attached(string sid) => throw Fail();
+    public Attachment Attached(string sid) => throw Fail();
 
     public bool Rm(string sid) => throw Fail();
 
