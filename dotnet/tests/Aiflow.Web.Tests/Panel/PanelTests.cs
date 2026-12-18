@@ -367,24 +367,54 @@ public sealed partial class PanelTests : IDisposable
     }
 
     [Fact]
-    public void Step_card_opens_the_session_and_passed_and_upcoming_steps_fold_from_two()
+    public void Step_card_opens_the_session_and_the_task_row_shows_one_brick()
     {
         var page = File.ReadAllText(PluginFile("ui.html"));
 
         // the step name of the card is a button that opens the session chat (not in the hub)
         Assert.Contains("<button type=\"button\" class=\"sname slink\" data-act=\"open_session\"", page, StringComparison.Ordinal);
         Assert.Contains("const chat = !SERVER && t.session && t.session.id;", page, StringComparison.Ordinal);
-        // passed steps fold from two, both the fold and the refold button
-        Assert.Contains("if (done.length >= 2 && !unfolded.has(me))", page, StringComparison.Ordinal);
-        Assert.Contains("if (done.length >= 2) out.push(", page, StringComparison.Ordinal);
-        Assert.DoesNotContain("done.length >= 3", page, StringComparison.Ordinal);
-        // upcoming steps fold from two with their own unfold state
-        Assert.Contains("if (next.length >= 2 && !unfoldedNext.has(me))", page, StringComparison.Ordinal);
-        Assert.Contains("class=\"brick fold foldnext\" data-unfold-next=", page, StringComparison.Ordinal);
-        Assert.Contains("Сложить будущие шаги", page, StringComparison.Ordinal);
-        Assert.Contains("Fold the upcoming steps", page, StringComparison.Ordinal);
-        Assert.Contains("Впереди шагов: ${n}. Развернуть", page, StringComparison.Ordinal);
-        Assert.Contains("const unfoldedNext = new Set();", page, StringComparison.Ordinal);
+        // the row has one brick, the current step (the last one of a closed task): no folds of passed or upcoming steps
+        Assert.Contains("const rowStep = (t) => Math.max(0, Math.min(t.stage ?? 0, STATIONS.length - 1));", page, StringComparison.Ordinal);
+        Assert.Contains("const stage = rowStep(t);", page, StringComparison.Ordinal);
+        Assert.DoesNotContain("brick fold", page, StringComparison.Ordinal);
+        Assert.DoesNotContain("brick refold", page, StringComparison.Ordinal);
+        Assert.DoesNotContain("data-unfold", page, StringComparison.Ordinal);
+        Assert.DoesNotContain("unfoldedNext", page, StringComparison.Ordinal);
+        Assert.DoesNotContain("пройденные шаги сложены", page, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Task_row_head_opens_the_console_and_all_steps_window_lists_every_step()
+    {
+        var page = File.ReadAllText(PluginFile("ui.html"));
+
+        // id and title are one button that opens the current session in the console
+        Assert.Contains("const head = target ? `<button type=\"button\" class=\"${headCls}\" ${ssAttrs(p, t, target.key)}", page, StringComparison.Ordinal);
+        Assert.Contains("const headCls = `thead${opened ? \" con\" : \"\"}`;", page, StringComparison.Ordinal);
+        // hovering the head outlines the brick it would open; the session open in the console has a solid outline
+        Assert.Contains(".trow:has(button.thead:hover, button.thead:focus-visible) .brick.pv", page, StringComparison.Ordinal);
+        Assert.Contains(".brick.opened", page, StringComparison.Ordinal);
+        Assert.Contains("const ring = key && key === opened ? \" opened\" : key && key === pv ? \" pv\" : \"\";", page, StringComparison.Ordinal);
+        // the "All steps" button and its window
+        Assert.Contains("data-steps=\"${esc(me)}\" aria-haspopup=\"dialog\" aria-expanded=\"${open}\"", page, StringComparison.Ordinal);
+        Assert.Contains("T(\"Все шаги\", \"All steps\")", page, StringComparison.Ordinal);
+        Assert.Contains("T(\"Шаги задачи\", \"Task steps\")", page, StringComparison.Ordinal);
+        Assert.Contains(".steppop { position: absolute;", page, StringComparison.Ordinal);
+        // a session of another step in the console: a dot on the button, a tooltip, a label on the link
+        Assert.Contains("T(\"В консоли открыта сессия другого шага. \"", page, StringComparison.Ordinal);
+        Assert.Contains("T(\" · в консоли\", \" · in the console\")", page, StringComparison.Ordinal);
+        // the window closes on Esc, on the cross and after a session is picked
+        Assert.Contains("if (e.key === \"Escape\" && openSteps", page, StringComparison.Ordinal);
+        Assert.Contains("if (inPop && !e.target.closest(\"[data-sstep], [data-steps-close]\")) return;", page, StringComparison.Ordinal);
+        // the external terminal stays in the menu, local mode only
+        Assert.Contains("T(\"Во внешнем терминале\", \"In an external terminal\")", page, StringComparison.Ordinal);
+        Assert.Contains("const ext = SERVER ? \"\" : extSid(t);", page, StringComparison.Ordinal);
+        Assert.Contains("act(\"open_session\", ext.dataset.project, ext.dataset.id, undefined, undefined, ext.dataset.ext, true)", page, StringComparison.Ordinal);
+        // the board follows the console at once, not on the next poll
+        Assert.Matches(@"function conShow\(key\) \{[\s\S]*?boardRepaint\(\);[\s\S]*?\n\}", page);
+        Assert.Matches(@"async function conClose\(key\) \{[^}]*conRemove\(c\);\s*boardRepaint\(\);", page);
+        Assert.Contains("else { conSave(); conPaint(); boardRepaint(); }", page, StringComparison.Ordinal);
     }
 
     [Fact]
