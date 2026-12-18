@@ -102,7 +102,8 @@ public static class TerminalRoutes
         return Results.Empty;
     }
 
-    // the scrollback, the output and the end event; then the socket closes normally
+    // the scrollback, the output, the size ({"type":"size","cols","rows","owner"}) and the end event; then the socket
+    // closes normally
     private static async Task SendAsync(WebSocket socket, ITerminalView view, CancellationToken cancellation)
     {
         await foreach (var e in view.Events.ReadAllAsync(cancellation))
@@ -117,6 +118,12 @@ public static class TerminalRoutes
             if (e.Type == "exit")
             {
                 message["code"] = e.Code;
+            }
+            else if (e.Type == TerminalEvent.Size)
+            {
+                message["cols"] = e.Cols;
+                message["rows"] = e.Rows;
+                message["owner"] = e.Owner;
             }
 
             await socket.SendAsync(Encoding.UTF8.GetBytes(message.ToJsonString()), WebSocketMessageType.Text, endOfMessage: true, cancellation);

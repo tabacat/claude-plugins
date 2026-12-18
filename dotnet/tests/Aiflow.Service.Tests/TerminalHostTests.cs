@@ -112,6 +112,45 @@ public sealed partial class TerminalHostTests : IDisposable
         await AskSize(second, "size 93x27");
     }
 
+    [Fact]
+    public async Task Every_viewer_gets_the_size_and_whether_it_owns_it()
+    {
+        var info = _host.Open(Fake());
+        using var first = new Watch(_host.View(info.Id)!);
+        using var second = new Watch(_host.View(info.Id)!);
+        await first.Until("ready");
+        Assert.Equal(0, first.SizesWaiting); // nobody set a size yet
+
+        first.View.Resize(101, 31);
+        Assert.Equal((101, 31, true), await first.NextSize());
+        Assert.Equal((101, 31, false), await second.NextSize());
+
+        second.View.Resize(91, 29); // no claim: kept, the owner and the size stay
+        Assert.Equal((0, 0), (first.SizesWaiting, second.SizesWaiting));
+
+        await second.View.WriteAsync(Typed("size"), CancellationToken.None); // typing claims the stored size
+        Assert.Equal((91, 29, false), await first.NextSize());
+        Assert.Equal((91, 29, true), await second.NextSize());
+
+        second.Dispose(); // the owner left: the size stays, nobody owns it
+        Assert.Equal((91, 29, false), await first.NextSize());
+    }
+
+    [Fact]
+    public async Task A_viewer_that_attaches_gets_the_size_after_the_scrollback()
+    {
+        var info = _host.Open(Fake());
+        using var first = new Watch(_host.View(info.Id)!);
+        await first.Until("ready");
+        first.View.Resize(88, 22);
+
+        using var late = _host.View(info.Id)!;
+        Assert.True(late.Events.TryRead(out var kept));
+        Assert.NotNull(kept.Output);
+        Assert.True(late.Events.TryRead(out var size));
+        Assert.Equal((TerminalEvent.Size, (int?)88, (int?)22, false), (size.Type, size.Cols, size.Rows, size.Owner));
+    }
+
     // the program may read a size that the pseudo terminal changed a moment ago: ask again until it answers
     private static async Task AskSize(Watch watch, string expected)
     {
@@ -197,13 +236,27 @@ public sealed partial class TerminalHostTests : IDisposable
         Assert.False(_host.Kill(info.Id));
     }
 
-    /// <summary>What a viewer received: the output as text without control sequences, and the end event.</summary>
+    /// <summary>
+    /// What a viewer received: the output as text without control sequences, the size events not taken yet, and the
+    /// end event.
+    /// </summary>
     private sealed class Watch(ITerminalView view) : IDisposable
     {
         private readonly List<byte> _bytes = [];
+        private readonly Queue<TerminalEvent> _sizes = new();
         private TerminalEvent? _end;
 
         public ITerminalView View => view;
+
+        /// <summary>The size events received and not taken yet, without waiting for more.</summary>
+        public int SizesWaiting
+        {
+            get
+            {
+                Snapshot();
+                return _sizes.Count;
+            }
+        }
 
         private string Text => Escape().Replace(Encoding.UTF8.GetString([.. _bytes]), string.Empty);
 
@@ -214,20 +267,37 @@ public sealed partial class TerminalHostTests : IDisposable
         {
             while (view.Events.TryRead(out var e))
             {
-                if (e.Output is { } output)
-                {
-                    _bytes.AddRange(output);
-                }
-                else
-                {
-                    _end = e;
-                }
+                Take(e);
             }
 
             return Text;
         }
 
         public Task Until(string text) => Read(() => Text.Contains(text, StringComparison.Ordinal), "the text " + text);
+
+        /// <summary>The next size event: its size and whether this viewer owns it.</summary>
+        public async Task<(int Cols, int Rows, bool Owner)> NextSize()
+        {
+            await Read(() => _sizes.Count > 0, "a size");
+            var e = _sizes.Dequeue();
+            return (e.Cols!.Value, e.Rows!.Value, e.Owner);
+        }
+
+        private void Take(TerminalEvent e)
+        {
+            if (e.Output is { } output)
+            {
+                _bytes.AddRange(output);
+            }
+            else if (e.Type == TerminalEvent.Size)
+            {
+                _sizes.Enqueue(e);
+            }
+            else
+            {
+                _end = e;
+            }
+        }
 
         public async Task<TerminalEvent> UntilEnd()
         {
@@ -247,14 +317,7 @@ public sealed partial class TerminalHostTests : IDisposable
 
                 while (view.Events.TryRead(out var e))
                 {
-                    if (e.Output is { } output)
-                    {
-                        _bytes.AddRange(output);
-                    }
-                    else
-                    {
-                        _end = e;
-                    }
+                    Take(e);
                 }
             }
         }

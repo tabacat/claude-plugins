@@ -4227,17 +4227,20 @@ async function conTerm(c) {
     try { const gl = new WebglAddon.WebglAddon(); gl.onContextLoss(() => gl.dispose()); term.loadAddon(gl); } catch (e) {}
   }
   conCursorReset(c);
+  conCursorDefer(c, term);
   term.onData(d => { conCursorBusy(c); conSend(c, conEnc.encode(d)); });
   term.onBinary(d => conSend(c, Uint8Array.from(d, ch => ch.charCodeAt(0) & 255)));
-  term.onResize(({ cols, rows }) => conSendText(c, { type: "resize", cols, rows }));
-  // Один терминал могут смотреть несколько окон; размер экрана программы задаёт то, где печатают. Фокус заново
-  // сообщает размер этого окна с claim: служба применяет его сразу.
-  if (term.textarea) term.textarea.addEventListener("focus", () => conSendText(c, { type: "resize", cols: term.cols, rows: term.rows, claim: true }));
+  // размер, подогнанный под окно, уходит службе; размер, повторённый за владельцем (c.mirror), — нет
+  term.onResize(({ cols, rows }) => { if (!c.mirror) conSendSize(c, cols, rows); });
+  // Один терминал могут смотреть несколько окон; размер экрана программы задаёт то, где печатают или что активировали
+  // последним. Фокус заново сообщает размер этого окна с claim: служба применяет его сразу.
+  if (term.textarea) term.textarea.addEventListener("focus", () => conClaim(c));
   Object.assign(c, { term, fit, el });
   return term;
 }
 const CON_IDLE_MS = 700;   // тишина ввода, после которой курсор снова мигает
-const CON_HOLD_MS = 150;   // дольше этого кадр, оставшийся без CSI ?25h, не удерживается
+const CON_HOLD_MS = 32;    // дольше этого (от первого куска) кадр, оставшийся без CSI ?25h, не удерживается
+const CON_HIDE_MS = 150;   // столько поток должен держать курсор скрытым после выдачи кадра по таймеру, чтобы он пропал
 // Ввод пользователя выключает мигание и включает его через CON_IDLE_MS: иначе xterm начинает мигание заново при
 // каждом нажатии, и под набором текста оно идёт рывками. Вывод мигание не трогает: живая сессия печатает постоянно
 // (спиннер, строка состояния), и «тишины вывода» в ней не бывает.
@@ -4251,33 +4254,43 @@ function conCursorBusy(c) {
 // TUI (claude) перерисовывает весь экран на каждое нажатие: CSI ?25l, экран, возврат курсора и CSI ?25h. ConPTY
 // режет этот кадр на несколько сообщений, и между ними xterm рисует промежуточный кадр с курсором в конце строки
 // состояния. Поэтому вывод после CSI ?25l без парного CSI ?25h копится и пишется одним term.write, когда придёт
-// CSI ?25h (или через CON_HOLD_MS, чтобы программа, держащая курсор скрытым, не залипала).
+// CSI ?25h, но не дольше CON_HOLD_MS от первого куска кадра: живая сессия печатает постоянно, и кадр не должен
+// задерживать эхо набранной клавиши. Кусок, в котором кадр закончился (CSI ?25h) и начался следующий (CSI ?25l),
+// делится: начало дописывает прежний кадр, остаток открывает новый со своим таймером.
 // c.hid — курсор скрыт по просмотренному потоку, c.hold — кадр копится, c.holdBuf — накопленные куски,
 // c.tail — последние байты предыдущего куска (последовательность может лежать на границе двух сообщений).
+// Возвращает hid после куска и shown — индекс в bytes сразу за последним CSI ?25h (-1 — его нет).
 function conScanHidden(c, bytes) {
-  const all = new Uint8Array(c.tail.length + bytes.length);
-  all.set(c.tail); all.set(bytes, c.tail.length);
+  const pre = c.tail.length;
+  const all = new Uint8Array(pre + bytes.length);
+  all.set(c.tail); all.set(bytes, pre);
   c.tail = all.slice(Math.max(0, all.length - 5));
-  let hid = c.hid;
+  let hid = c.hid, shown = -1;
   for (let i = 0; i + 6 <= all.length; i++) {
     if (all[i] !== 0x1b || all[i + 1] !== 0x5b || all[i + 2] !== 0x3f || all[i + 3] !== 0x32 || all[i + 4] !== 0x35) continue;
     if (all[i + 5] === 0x6c) hid = true;
-    else if (all[i + 5] === 0x68) hid = false;
+    else if (all[i + 5] === 0x68) { hid = false; shown = i + 6 - pre; }  // шесть байт в пять байт хвоста не входят: shown > 0
   }
-  return hid;
+  return { hid, shown };
 }
 function conWrite(c, term, bytes) {
   const was = c.hid;
-  c.hid = conScanHidden(c, bytes);
-  if (c.hid && (c.hold || !was)) {
-    c.holdBuf.push(bytes);
-    if (!c.hold) { c.hold = true; c.holdT = setTimeout(() => conFlush(c, term), CON_HOLD_MS); }
+  const { hid, shown } = conScanHidden(c, bytes);
+  c.hid = hid;
+  if (!hid) {  // кадр закончен
+    if (c.hold) { c.holdBuf.push(bytes); conFlush(c, term); } else term.write(bytes);
     return;
   }
-  if (c.hold) { c.holdBuf.push(bytes); return conFlush(c, term); }
-  term.write(bytes);
+  if (shown >= 0) {  // кадр закончился внутри куска и начался следующий: прежний — сразу, новый копится
+    const head = bytes.subarray(0, shown);
+    if (c.hold) { c.holdBuf.push(head); conFlush(c, term); } else term.write(head);
+    bytes = bytes.subarray(shown);
+  } else if (!c.hold && was) return term.write(bytes);  // программа держит курсор скрытым: кадра ждать нечего
+  c.holdBuf.push(bytes);
+  if (!c.hold) { c.hold = true; c.holdT = setTimeout(() => conFlush(c, term, true), CON_HOLD_MS); }
 }
-function conFlush(c, term) {
+// timed — кадр выдан по таймеру, а поток ещё держит курсор скрытым: скрытие откладывается (conCursorDefer)
+function conFlush(c, term, timed) {
   clearTimeout(c.holdT);
   c.holdT = null;
   const parts = c.holdBuf;
@@ -4287,11 +4300,34 @@ function conFlush(c, term) {
   const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
   let o = 0;
   for (const p of parts) { out.set(p, o); o += p.length; }
+  if (!timed || !c.hid) return term.write(out);
+  term.write(CON_DEFER_ON);
   term.write(out);
+  clearTimeout(c.hideT);
+  c.hideT = setTimeout(() => { c.hideT = null; if (c.term === term) term.write(CON_DEFER_HIDE); }, CON_HIDE_MS);
+}
+// Кадр, выданный по таймеру, ещё «скрыт» по потоку: применённое сразу скрытие гасило бы курсор между нажатиями, пока
+// следующий кусок не покажет его снова. Поэтому скрытие откладывается. Метки идут через ту же очередь записи xterm,
+// что и вывод (неизвестный режим 9998/9999 xterm пропускает): CSI ?25;9998l перед кадром включает отсрочку — CSI ?25l
+// проглатывается; CSI ?25;9999l через CON_HIDE_MS скрывает курсор, только если отсрочка ещё идёт. CSI ?25h её снимает.
+// c.defer — отсрочка идёт (по очереди разбора xterm), c.hideT — таймер метки скрытия.
+const CON_DEFER_ON = "\x1b[?25;9998l", CON_DEFER_HIDE = "\x1b[?25;9999l";
+function conCursorDefer(c, term) {
+  const mark = (p, n) => p.length === 2 && p[0] === 25 && p[1] === n;
+  term.parser.registerCsiHandler({ prefix: "?", final: "l" }, (p) => {
+    if (mark(p, 9998)) { c.defer = true; return true; }
+    if (mark(p, 9999)) { if (!c.defer) return true; c.defer = false; return false; }  // xterm скрывает курсор (режим 25)
+    return p.length === 1 && p[0] === 25 && c.defer;
+  });
+  term.parser.registerCsiHandler({ prefix: "?", final: "h" }, (p) => {
+    if (p.length === 1 && p[0] === 25) c.defer = false;
+    return false;
+  });
 }
 function conCursorReset(c) {
   clearTimeout(c.holdT);
-  Object.assign(c, { holdT: null, hold: false, holdBuf: [], hid: false, tail: new Uint8Array(0) });
+  clearTimeout(c.hideT);
+  Object.assign(c, { holdT: null, hold: false, holdBuf: [], hid: false, tail: new Uint8Array(0), hideT: null, defer: false });
 }
 // Ссылки консоли (OSC 8). Без своего обработчика xterm спрашивает confirm «ссылка может быть опасной» и открывает
 // вкладку через window.open() — после диалога браузер считает его всплывающим окном и блокирует: клик ничего не делал.
@@ -4310,9 +4346,46 @@ function conOpenLink(uri) {
 }
 function conSend(c, bytes) { if (c.state === "running" && c.ws && c.ws.readyState === WebSocket.OPEN) c.ws.send(bytes); }
 function conSendText(c, o) { if (c.ws && c.ws.readyState === WebSocket.OPEN) c.ws.send(JSON.stringify(o)); }
+// Размер экрана программы один, у окна-владельца (служба шлёт {type:"size",cols,rows,owner}). Владелец подгоняет
+// терминал под своё окно; остальные показывают его в размере службы (c.pty: меньшее окно обрезает правый и нижний
+// край, большее оставляет пустое место), чтобы нарисованное для владельца не переносилось. Свой подогнанный размер
+// окно всё равно сообщает (без claim): служба применит его, когда окно станет владельцем.
+// c.owner — null, пока служба размера не прислала (подгонка как раньше); c.sent — последний сообщённый свой размер.
+function conVisible(c) { return !!(c && c.fit && c.el && !c.el.hidden && c.el.offsetParent); }
+function conOwnSize(c) {
+  if (!conVisible(c)) return null;  // у скрытого блока FitAddon предлагает 2×1
+  let d;
+  try { d = c.fit.proposeDimensions(); } catch (e) { return null; }
+  return d && Number.isFinite(d.cols) && Number.isFinite(d.rows) && d.cols > 0 && d.rows > 0 ? { cols: d.cols, rows: d.rows } : null;
+}
+function conSendSize(c, cols, rows, claim) {
+  if (!c.ws || c.ws.readyState !== WebSocket.OPEN) return;
+  c.sent = `${cols}x${rows}`;
+  conSendText(c, claim ? { type: "resize", cols, rows, claim: true } : { type: "resize", cols, rows });
+}
+// окно активировали (фокус, стало видно, показана вкладка): размер программы — его
+function conClaim(c) {
+  const d = conOwnSize(c);
+  if (d) conSendSize(c, d.cols, d.rows, true);
+}
+function conSize(c, m) {
+  if (!Number.isInteger(m.cols) || !Number.isInteger(m.rows)) return;
+  c.pty = { cols: m.cols, rows: m.rows };
+  c.owner = m.owner === true;
+  conFit(c);
+}
 function conFit(c) {
-  if (!c || !c.fit || !c.el || c.el.hidden || !c.el.offsetParent) return;
-  try { c.fit.fit(); } catch (e) { /* размер ещё не известен */ }
+  if (!conVisible(c)) return;
+  if (c.owner === false && c.pty) {
+    const d = conOwnSize(c);
+    if (d && c.sent !== `${d.cols}x${d.rows}`) conSendSize(c, d.cols, d.rows);
+    if (c.term.cols !== c.pty.cols || c.term.rows !== c.pty.rows) {
+      c.mirror = true;  // onResize срабатывает внутри resize: повторённый размер не уходит службе как свой
+      try { c.term.resize(c.pty.cols, c.pty.rows); } catch (e) {} finally { c.mirror = false; }
+    }
+  } else {
+    try { c.fit.fit(); } catch (e) { /* размер ещё не известен */ }
+  }
   // лента сессий появляется после первой подгонки: окно уменьшилось, а экран TUI уже нарисован выше, — без этого консоль остаётся сдвинутой вниз с полосой прокрутки
   try { c.term.scrollToBottom(); } catch (e) {}
 }
@@ -4327,19 +4400,23 @@ async function conConnect(c) {
   if (!conTab(c.key) || c.terminal !== id || c.ws) return;  // пока грузился шрифт, вкладку закрыли или переоткрыли
   term.reset();  // служба пришлёт всю прокрутку заново
   conCursorReset(c);
+  Object.assign(c, { owner: null, pty: null, sent: "" });  // размер и владельца служба пришлёт заново
   const ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/api/terminal/${encodeURIComponent(id)}/ws?token=${encodeURIComponent(TOKEN)}`);
   ws.binaryType = "arraybuffer";
   c.ws = ws;
   ws.onopen = () => {
     c.conn = "open";
     conFit(c);
-    conSendText(c, { type: "resize", cols: term.cols, rows: term.rows });
+    const d = conOwnSize(c) || { cols: term.cols, rows: term.rows };
+    // вкладка показана в активном окне: размер программы — этого окна
+    conSendSize(c, d.cols, d.rows, CON.active === c.key && document.hasFocus() && conVisible(c));
     conPaint();
   };
   ws.onmessage = (e) => {
     if (typeof e.data !== "string") return conWrite(c, term, new Uint8Array(e.data));
     let m;
     try { m = JSON.parse(e.data); } catch (x) { return; }
+    if (m.type === "size") return conSize(c, m);
     if (m.type === "exit") { c.state = "exited"; c.exitCode = m.code; }
     else if (m.type === "elsewhere") c.state = "elsewhere";
     conPaint();
@@ -4678,6 +4755,7 @@ function conPaint() {
   $("cbody").hidden = !c;
   const text = !!c && c.view === "text";
   for (const x of CON.tabs) if (x.el) x.el.hidden = x !== c || text;
+  if (!c || text) conShownKey = null;
   $("ctext").hidden = !text;
   if (!text) conTextShown.want = "";
   conStrip(c);
@@ -4734,8 +4812,18 @@ function conPaint() {
   note.textContent = ntext;
   if (c.term) {
     c.term.options.disableStdin = !live;  // в другом окне и после конца консоль только для чтения
-    requestAnimationFrame(() => conFit(c));
+    // вкладку только что показали в активном окне: размер программы — этого окна (перерисовка той же вкладки — нет)
+    const shownNow = conShownKey !== c.key;
+    conShownKey = c.key;
+    requestAnimationFrame(() => { conFit(c); if (shownNow && document.hasFocus()) conClaim(c); });
   }
+}
+var conShownKey = null;  // вкладка консоли, показанная в этом окне при прошлой отрисовке (var: conPaint может идти раньше этой строки)
+// Окно активировали — получило фокус или стало видимым: показанная в нём консоль забирает размер программы
+function conActivate() {
+  if (document.hidden) return;
+  const c = conTab(CON.active);
+  if (c && c.term && c.view !== "text") conClaim(c);
 }
 // Окно консоли с id, которого у службы нет (консоль закрыта, служба перезапускалась) или служба не ответила
 function conWinGone() {
@@ -4873,6 +4961,8 @@ window.addEventListener("resize", sideApply);
 })();
 if (!SERVER) {
   new ResizeObserver(() => conFit(conTab(CON.active))).observe($("clog"));
+  window.addEventListener("focus", conActivate);
+  document.addEventListener("visibilitychange", conActivate);
   if (CON_WIN) conWinStart();
   else conRestore();
 }

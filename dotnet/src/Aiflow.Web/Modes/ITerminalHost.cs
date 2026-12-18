@@ -51,10 +51,16 @@ public sealed record TerminalInfo(string Id, string Kind, string? Task, string P
 
 /// <summary>
 /// What a viewer of a terminal receives: <paramref name="Output"/> (the scrollback first, then what the program
-/// prints) or, once at the end, the event <paramref name="Type"/> (<c>exit</c> with <paramref name="Code"/>, or
-/// <c>elsewhere</c>).
+/// prints), the event <c>size</c> (the size of the pseudo terminal, <paramref name="Cols"/> and <paramref name="Rows"/>,
+/// and <paramref name="Owner"/>: whether this viewer owns it; after the scrollback and on every change of the size or of
+/// the owner) or, once at the end, the event <paramref name="Type"/> (<c>exit</c> with <paramref name="Code"/>, or
+/// <c>elsewhere</c>). Only <c>exit</c> and <c>elsewhere</c> end the stream.
 /// </summary>
-public readonly record struct TerminalEvent(byte[]? Output, string? Type = null, int? Code = null);
+public readonly record struct TerminalEvent(byte[]? Output, string? Type = null, int? Code = null, int? Cols = null, int? Rows = null,
+    bool Owner = false)
+{
+    public const string Size = "size";
+}
 
 /// <summary>
 /// One viewer of a terminal (a WebSocket of the panel): the events until the program ended (then the channel
