@@ -67,8 +67,12 @@ public interface ITerminalView : IDisposable
     /// <summary>Bytes typed into the terminal; ignored once the program ended.</summary>
     ValueTask WriteAsync(ReadOnlyMemory<byte> input, CancellationToken cancellation);
 
-    /// <summary>The size of the terminal; the last viewer to resize wins.</summary>
-    void Resize(int cols, int rows);
+    /// <summary>
+    /// The size of this viewer. The terminal has one size, owned by one viewer: the first to report a size, then the
+    /// one that types or reports with <paramref name="claim"/> (it got the focus). The size of another viewer is kept
+    /// and applied when it becomes the owner.
+    /// </summary>
+    void Resize(int cols, int rows, bool claim = false);
 }
 
 /// <summary>

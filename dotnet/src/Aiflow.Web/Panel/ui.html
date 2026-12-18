@@ -328,8 +328,9 @@ body.sdrag { user-select: none; cursor: col-resize; }
 .cbar .txt { flex: 1; min-width: 0; }
 .cbar button { flex: none; min-height: 26px; padding: 0 8px; font-size: 12.5px; }
 /* область терминала тёмная в обеих темах, как в макете */
-.clog { position: relative; flex: 1; min-height: 0; background: #181C19; color: #E3E7E3; }
-.cterm { position: absolute; inset: 0; padding: 12px 14px 8px; }
+.clog { position: relative; flex: 1; min-height: 0; background: #181C19; color: #E3E7E3; overflow: hidden; }
+.cterm { position: absolute; inset: 0; }
+.ctermhost { position: absolute; inset: 12px 14px 8px; overflow: hidden; }
 .cnote { position: absolute; inset: 0; padding: 12px 14px; font: 12.5px/1.55 "JetBrains Mono", var(--mono); color: #AEB6AF; white-space: pre-line; }
 /* лента сессий задачи по шагам (дизайн v2.1.0): щелчок переключает вкладку на эту сессию */
 .cstrip { flex: none; display: flex; align-items: center; gap: 4px; padding: 6px 12px; border-bottom: 1px solid var(--line); background: var(--surface-2); overflow-x: auto; }
@@ -4200,10 +4201,14 @@ async function conTerm(c) {
   const el = document.createElement("div");
   el.className = "cterm";
   el.hidden = CON.active !== c.key;
+  // xterm открывается во внутреннем блоке без отступов: FitAddon считает строки по высоте родителя вместе с padding,
+  // и при отступах на .cterm экран выходил за нижний край окна
+  const host = document.createElement("div");
+  host.className = "ctermhost";
+  el.append(host);
   $("clog").append(el);
-  // Курсор — черта в 3px (блок закрывает знак целиком). Мигает только в простое: conCursorBusy выключает мигание на
-  // каждый ввод и вывод и включает его через CON_IDLE_MS тишины, иначе xterm начинает мигание заново при каждом сдвиге
-  // курсора, и под перерисовкой TUI (claude) оно идёт рывками.
+  // Курсор — тонкая черта (cursorWidth 1 — один CSS-пиксель). Мигает в простое: conCursorBusy выключает мигание на
+  // ввод и включает через CON_IDLE_MS, иначе xterm начинает мигание заново при каждом нажатии.
   // lineHeight 1: при большей высоте строки блочные знаки (логотип claude ▐▛███▜▌) не смыкаются по вертикали — между
   // строками полосы, а ячейка выше обычной, и логотип выходит узким.
   // Шрифт: у Cascadia Mono строка (ascent+descent) около 1.17 em, у JetBrains Mono около 1.32 em, а xterm не принимает
@@ -4211,25 +4216,31 @@ async function conTerm(c) {
   // devicePixelRatio 1.5 ширина ячейки чётная (≈12 device px); при нечётной квадрантные знаки (▛ ▜) режут ячейку
   // пополам, и WebGL оставляет шов в один пиксель — полосы над глазами логотипа.
   const term = new Terminal({ fontFamily: '"Cascadia Mono", "JetBrains Mono", ui-monospace, Consolas, monospace', fontSize: 14, lineHeight: 1,
-    cursorStyle: "bar", cursorWidth: 3, cursorInactiveStyle: "bar", cursorBlink: false, scrollback: 10000, theme: CON_THEME,
+    cursorStyle: "bar", cursorWidth: 1, cursorInactiveStyle: "bar", cursorBlink: true, scrollback: 10000, theme: CON_THEME,
     linkHandler: { activate: (e, uri) => conOpenLink(uri), allowNonHttpProtocols: false } });
   const fit = new FitAddon.FitAddon();
   term.loadAddon(fit);
-  term.open(el);
+  term.open(host);
   // WebGL-отрисовка рисует блочные знаки (логотип claude: ▐▛███▜▌) точно по ячейке; DOM-отрисовка даёт полосы.
   // Нет WebGL — остаётся DOM-отрисовка.
   if (window.WebglAddon) {
     try { const gl = new WebglAddon.WebglAddon(); gl.onContextLoss(() => gl.dispose()); term.loadAddon(gl); } catch (e) {}
   }
-  conCursorHold(c, term);
+  conCursorReset(c);
   term.onData(d => { conCursorBusy(c); conSend(c, conEnc.encode(d)); });
   term.onBinary(d => conSend(c, Uint8Array.from(d, ch => ch.charCodeAt(0) & 255)));
   term.onResize(({ cols, rows }) => conSendText(c, { type: "resize", cols, rows }));
+  // Один терминал могут смотреть несколько окон; размер экрана программы задаёт то, где печатают. Фокус заново
+  // сообщает размер этого окна с claim: служба применяет его сразу.
+  if (term.textarea) term.textarea.addEventListener("focus", () => conSendText(c, { type: "resize", cols: term.cols, rows: term.rows, claim: true }));
   Object.assign(c, { term, fit, el });
   return term;
 }
-const CON_IDLE_MS = 700;   // тишина ввода и вывода, после которой курсор начинает мигать
-const CON_HIDE_MS = 150;   // столько программа должна держать курсор скрытым, чтобы он пропал
+const CON_IDLE_MS = 700;   // тишина ввода, после которой курсор снова мигает
+const CON_HOLD_MS = 150;   // дольше этого кадр, оставшийся без CSI ?25h, не удерживается
+// Ввод пользователя выключает мигание и включает его через CON_IDLE_MS: иначе xterm начинает мигание заново при
+// каждом нажатии, и под набором текста оно идёт рывками. Вывод мигание не трогает: живая сессия печатает постоянно
+// (спиннер, строка состояния), и «тишины вывода» в ней не бывает.
 function conCursorBusy(c) {
   const t = c.term;
   if (!t) return;
@@ -4237,36 +4248,51 @@ function conCursorBusy(c) {
   clearTimeout(c.blinkT);
   c.blinkT = setTimeout(() => { if (c.term === t) t.options.cursorBlink = true; }, CON_IDLE_MS);
 }
-// TUI (claude) скрывает курсор (CSI ?25l) на время каждой перерисовки и тут же показывает (CSI ?25h); когда пара
-// попадает в разные кадры, курсор при печати то и дело пропадает. Скрытие применяется, только если курсор остался
-// скрытым CON_HIDE_MS. c.curWant — чего хочет программа (true — скрыть), c.curHidden — что применено. Отложенное
-// скрытие идёт своей меткой CSI ?25;9999l через ту же очередь записи: она скрывает курсор, только если программа
-// к этому времени его не показала (xterm пропускает неизвестный режим 9999).
-const CON_HIDE_MARK = 9999;
-function conCursorHold(c, term) {
-  conCursorReset(c);
-  const is25 = (p) => p.length === 1 && p[0] === 25;
-  term.parser.registerCsiHandler({ prefix: "?", final: "l" }, (p) => {
-    if (p.length === 2 && p[0] === 25 && p[1] === CON_HIDE_MARK) {
-      if (!c.curWant || c.curHidden) return true;
-      c.curHidden = true;
-      return false;
-    }
-    if (!is25(p)) return false;
-    c.curWant = true;
-    if (c.curHidden) return false;
-    if (!c.curT) c.curT = setTimeout(() => { c.curT = null; if (c.term === term) term.write(`\x1b[?25;${CON_HIDE_MARK}l`); }, CON_HIDE_MS);
-    return true;
-  });
-  term.parser.registerCsiHandler({ prefix: "?", final: "h" }, (p) => {
-    if (!is25(p)) return false;
-    c.curWant = false;
-    clearTimeout(c.curT); c.curT = null;
-    if (c.curHidden) { c.curHidden = false; return false; }
-    return true;
-  });
+// TUI (claude) перерисовывает весь экран на каждое нажатие: CSI ?25l, экран, возврат курсора и CSI ?25h. ConPTY
+// режет этот кадр на несколько сообщений, и между ними xterm рисует промежуточный кадр с курсором в конце строки
+// состояния. Поэтому вывод после CSI ?25l без парного CSI ?25h копится и пишется одним term.write, когда придёт
+// CSI ?25h (или через CON_HOLD_MS, чтобы программа, держащая курсор скрытым, не залипала).
+// c.hid — курсор скрыт по просмотренному потоку, c.hold — кадр копится, c.holdBuf — накопленные куски,
+// c.tail — последние байты предыдущего куска (последовательность может лежать на границе двух сообщений).
+function conScanHidden(c, bytes) {
+  const all = new Uint8Array(c.tail.length + bytes.length);
+  all.set(c.tail); all.set(bytes, c.tail.length);
+  c.tail = all.slice(Math.max(0, all.length - 5));
+  let hid = c.hid;
+  for (let i = 0; i + 6 <= all.length; i++) {
+    if (all[i] !== 0x1b || all[i + 1] !== 0x5b || all[i + 2] !== 0x3f || all[i + 3] !== 0x32 || all[i + 4] !== 0x35) continue;
+    if (all[i + 5] === 0x6c) hid = true;
+    else if (all[i + 5] === 0x68) hid = false;
+  }
+  return hid;
 }
-function conCursorReset(c) { clearTimeout(c.curT); Object.assign(c, { curT: null, curWant: false, curHidden: false }); }
+function conWrite(c, term, bytes) {
+  const was = c.hid;
+  c.hid = conScanHidden(c, bytes);
+  if (c.hid && (c.hold || !was)) {
+    c.holdBuf.push(bytes);
+    if (!c.hold) { c.hold = true; c.holdT = setTimeout(() => conFlush(c, term), CON_HOLD_MS); }
+    return;
+  }
+  if (c.hold) { c.holdBuf.push(bytes); return conFlush(c, term); }
+  term.write(bytes);
+}
+function conFlush(c, term) {
+  clearTimeout(c.holdT);
+  c.holdT = null;
+  const parts = c.holdBuf;
+  c.hold = false;
+  c.holdBuf = [];
+  if (!parts.length || c.term !== term) return;
+  const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
+  let o = 0;
+  for (const p of parts) { out.set(p, o); o += p.length; }
+  term.write(out);
+}
+function conCursorReset(c) {
+  clearTimeout(c.holdT);
+  Object.assign(c, { holdT: null, hold: false, holdBuf: [], hid: false, tail: new Uint8Array(0) });
+}
 // Ссылки консоли (OSC 8). Без своего обработчика xterm спрашивает confirm «ссылка может быть опасной» и открывает
 // вкладку через window.open() — после диалога браузер считает его всплывающим окном и блокирует: клик ничего не делал.
 // Ссылка на эту же панель (#open=… из aiflow enqueue/status, хост 127.0.0.1 или localhost) открывается здесь же;
@@ -4311,7 +4337,7 @@ async function conConnect(c) {
     conPaint();
   };
   ws.onmessage = (e) => {
-    if (typeof e.data !== "string") { conCursorBusy(c); return term.write(new Uint8Array(e.data)); }
+    if (typeof e.data !== "string") return conWrite(c, term, new Uint8Array(e.data));
     let m;
     try { m = JSON.parse(e.data); } catch (x) { return; }
     if (m.type === "exit") { c.state = "exited"; c.exitCode = m.code; }
