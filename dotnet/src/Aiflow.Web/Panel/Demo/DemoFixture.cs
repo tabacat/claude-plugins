@@ -874,7 +874,7 @@ public static class DemoFixture
                 ["started_at"] = Ago(now, s.Ago),
                 ["state"] = s.State,
             });
-            sessions.Add(new JsonObject
+            var session = new JsonObject
             {
                 ["id"] = sid,
                 ["role"] = s.Role,
@@ -882,7 +882,17 @@ public static class DemoFixture
                 ["started_at"] = Ago(now, s.Ago),
                 ["state"] = s.State == "working" ? "working" : "ended",
                 ["model"] = s.Kind == "reviewer" ? "deepseek-v4 · opencode" : "claude-sonnet-5-5",
-            });
+            };
+            if (s.Kind != "reviewer")
+            {
+                // the meta row of the console (the mockup's samples): the live session, then an earlier one
+                var live = s.Key == steps[^1].Key;
+                session["context"] = live ? 41 : 18;
+                session["cost"] = live ? 0.89 : 0.09;
+                session["tokens"] = live ? 211_000 : 48_000;
+            }
+
+            sessions.Add(session);
         }
 
         t["session_steps"] = new JsonObject { ["items"] = items, ["rounds"] = new JsonArray() };

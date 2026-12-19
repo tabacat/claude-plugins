@@ -544,6 +544,24 @@ public sealed class ViewStateTests : ViewCase
     }
 
     [Fact]
+    public void SessionsCarryContextCostAndTokensWhenTheTranscriptHasThem()
+    {
+        AddNew("a", new JsonObject
+        {
+            ["sessions"] = J("""
+                {"planner": [{"id": "p1", "session_id": "uuid-meta", "started_at": "2026-12-07T10:00:00+00:00", "model": "claude-sonnet-5-5"}],
+                 "worker": [{"id": "w1", "session_id": "uuid-none", "started_at": "2026-12-07T11:00:00+00:00"}]}
+                """),
+        });
+        Env.Transcript("uuid-meta.jsonl", """{"type":"assistant","timestamp":"2026-12-07T10:00:00Z","message":{"id":"m1","model":"claude-sonnet-5-5","usage":{"input_tokens":50000,"output_tokens":1000,"cache_read_input_tokens":50000,"cache_creation_input_tokens":0}}}""" + "\n");
+        var sessions = ((JsonArray)Row()["sessions"]!).Select(s => (JsonObject)s!).ToList();
+        Assert.Equal(50, (int)sessions[0]["context"]!);
+        Assert.Equal(51000, (long)sessions[0]["tokens"]!);
+        Assert.True((double)sessions[0]["cost"]! > 0);
+        Assert.False(sessions[1].ContainsKey("context") || sessions[1].ContainsKey("cost") || sessions[1].ContainsKey("tokens"));
+    }
+
+    [Fact]
     public void AmendPendingSkipsMoved()
     {
         AddNew("panel-x", new JsonObject

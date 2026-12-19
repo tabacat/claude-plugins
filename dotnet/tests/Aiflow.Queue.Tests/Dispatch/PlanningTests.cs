@@ -234,6 +234,25 @@ public sealed class ContextWindowTests : ProjectCase
         Tick();
         Assert.Equal(400000, Py.Int(Claude.Launched[0]["window"])); // the planner starts first
     }
+
+    [Fact]
+    public void LaunchRecordsTheNonzeroWindowInTheSessionEntry()
+    {
+        Add("a");
+        Tick();
+        var entry = (JsonObject)((JsonArray)((JsonObject)Task("a")["sessions"]!)["planner"]!)[0]!;
+        Assert.Equal(400000, Py.Int(entry["window"]));
+    }
+
+    [Fact]
+    public void ZeroWindowRecordsNothing()
+    {
+        SetConfig(new JsonObject { ["planner_context"] = 0 });
+        Add("a");
+        Tick();
+        var entry = (JsonObject)((JsonArray)((JsonObject)Task("a")["sessions"]!)["planner"]!)[0]!;
+        Assert.False(entry.ContainsKey("window"));
+    }
 }
 
 /// <summary><c>EnglishEvents</c> of <c>test_lang_dispatcher.py</c>: the events of a pass in English.</summary>

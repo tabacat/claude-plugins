@@ -70,6 +70,48 @@ public static class Prices
         return table;
     }
 
+    /// <summary>The built-in context windows by model id prefix, tokens: every Claude family has 200 000.</summary>
+    public static IReadOnlyList<KeyValuePair<string, long>> BuiltInWindows { get; } = [new("claude-", 200_000)];
+
+    /// <summary>The built-in context windows plus own ones from <c>config.json</c> <c>"context_windows": {"&lt;prefix&gt;": tokens}</c>.</summary>
+    public static Dictionary<string, long> Windows()
+    {
+        var table = new Dictionary<string, long>(StringComparer.Ordinal);
+        foreach (var (model, size) in BuiltInWindows)
+        {
+            table[model] = size;
+        }
+
+        if (PyJson.Read(Path.Combine(AiflowPaths.Home(), "config.json")) is JsonObject { } config
+            && config["context_windows"] is JsonObject user)
+        {
+            foreach (var (model, v) in user)
+            {
+                if (Py.Int(v) is { } n && n > 0)
+                {
+                    table[model] = n;
+                }
+            }
+        }
+
+        return table;
+    }
+
+    /// <summary>The context window of the longest matching prefix of the model id; null when none matches.</summary>
+    public static long? ContextWindow(string? model, IReadOnlyDictionary<string, long> table)
+    {
+        string? best = null;
+        foreach (var key in table.Keys)
+        {
+            if ((model ?? string.Empty).StartsWith(key, StringComparison.Ordinal) && (best is null || key.Length > best.Length))
+            {
+                best = key;
+            }
+        }
+
+        return best is null ? null : table[best];
+    }
+
     /// <summary><c>model_price</c>: the price of the longest prefix of the model id; null when none matches.</summary>
     public static Price? ModelPrice(string? model, IReadOnlyDictionary<string, Price> table)
     {

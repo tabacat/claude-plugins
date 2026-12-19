@@ -214,7 +214,12 @@ function conPairs({ tab = true, picker = true, stop = false, bar = false, foot =
     { name: 'meta', d: 'k(FOOT, 1)', p: `q('.cmeta', FOOT)`, g: 'xwh', s: 'type' },
     { name: 'meta session', d: 'k(FOOT, 1, -1)', p: `q('.cmeta .sid', FOOT)`, g: 'yh', s: 'type' },
   );
-  if (foot && model) out.push({ name: 'meta model', d: 'k(FOOT, 1, 0)', p: `k(q('.cmeta', FOOT), 0)`, g: 'xyh', s: 'type' });
+  if (foot && model) out.push(
+    { name: 'meta model', d: 'k(FOOT, 1, 0)', p: `k(q('.cmeta', FOOT), 0)`, g: 'xyh', s: 'type' },
+    // context share and cost with tokens: the spans after the model, in the mockup's order
+    { name: 'meta context', d: 'k(FOOT, 1, 1)', p: `k(q('.cmeta', FOOT), 1)`, g: 'xyh', s: 'type' },
+    { name: 'meta cost', d: 'k(FOOT, 1, 2)', p: `k(q('.cmeta', FOOT), 2)`, g: 'xyh', s: 'type' },
+  );
   return out;
 }
 // a screen of BoardSplit with the console open ↔ the demo panel with the task's console open

@@ -170,9 +170,10 @@ public partial class Dispatcher
         var name = $"{role}: {id}";
         t["launching"] = new JsonObject { ["role"] = role, ["name"] = name, ["at"] = Iso() };
         Store.SaveTask(t);
+        var window = Models.ContextChoice(Cfg, t, role);
         var (sid, output) = Claude.Launch($"aiflow:{agent ?? role}", name, prompt, model: Py.AsString(model),
             effort: Py.AsString(effort), worktree: id, mode: Py.AsString(Cfg["permission_mode"]),
-            window: Models.ContextChoice(Cfg, t, role));
+            window: window);
         if (string.IsNullOrEmpty(sid))
         {
             if (output.Contains("not trusted", StringComparison.OrdinalIgnoreCase))
@@ -191,7 +192,7 @@ public partial class Dispatcher
         }
 
         var first = !(t["sessions"] as JsonObject ?? []).Any(x => Py.Truthy(x.Value));
-        Adopt(t, role, sid, name, model, effort);
+        Adopt(t, role, sid, name, model, effort, window);
         if (first && (Cfg["worktree_setup"] as JsonArray ?? []).Any(c => Py.Str(c).Trim().Length > 0))
         {
             // Only for a new task: in the worktree of a running task the worker can be building the project, and a
@@ -204,9 +205,15 @@ public partial class Dispatcher
     }
 
     /// <summary><c>adopt</c>: a new session entry of the role.</summary>
-    public void Adopt(JsonObject t, string role, string sid, string name, JsonNode? model = null, JsonNode? effort = null)
+    public void Adopt(JsonObject t, string role, string sid, string name, JsonNode? model = null, JsonNode? effort = null,
+        long window = 0)
     {
         var entry = new JsonObject { ["id"] = sid, ["name"] = name, ["started_at"] = Iso(), ["session_id"] = null };
+        if (window > 0)
+        {
+            entry["window"] = window; // the context window the session was started with: the console's context share
+        }
+
         if (Py.Truthy(model))
         {
             entry["model"] = model!.DeepClone();
@@ -274,12 +281,13 @@ public partial class Dispatcher
         var watched = Claude.Attached(oldId);
         var (model, effort) = SessionModel(t, role, entry);
         var defaultName = $"{role}: {id}";
+        var window = Models.ContextChoice(Cfg, t, role);
         var (newId, output) = Claude.Resume(sidFull, prompt, mode: Py.AsString(Cfg["permission_mode"]), cwd: cwd,
-            model: Py.AsString(model), effort: Py.AsString(effort), window: Models.ContextChoice(Cfg, t, role),
+            model: Py.AsString(model), effort: Py.AsString(effort), window: window,
             name: Py.AsString(Py.Or(entry["name"], null)) ?? defaultName);
         if (!string.IsNullOrEmpty(newId) && newId != oldId)
         {
-            Adopt(t, role, newId, entry.ContainsKey("name") ? Py.Str(entry["name"]) : defaultName, model, effort);
+            Adopt(t, role, newId, entry.ContainsKey("name") ? Py.Str(entry["name"]) : defaultName, model, effort, window);
             var fresh = Cur(t, role)!;
             if (!string.IsNullOrEmpty(cwd))
             {

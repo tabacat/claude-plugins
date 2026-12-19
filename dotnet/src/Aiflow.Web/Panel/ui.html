@@ -2332,6 +2332,13 @@ function time(iso) {
 
 function tokens(n) { return n >= 1e6 ? (n / 1e6).toFixed(1) + "M" : n >= 1e3 ? Math.round(n / 1e3) + "k" : String(n || 0); }
 function num(n) { return (n || 0).toLocaleString(LOC()); }
+// the console meta row: "$0.89 · 211k", only the parts the session has
+function conCost(s) {
+  const parts = [];
+  if (s.cost != null) parts.push("$" + Number(s.cost).toFixed(2));
+  if (s.tokens != null) parts.push(tokens(s.tokens));
+  return parts.length ? `<span>${parts.join(" · ")}</span>` : "";
+}
 function shortModel(m) { return String(m || "?").replace(/^claude-/, ""); }
 
 function money(v) { return v == null ? "—" : "$" + (v >= 100 ? v.toFixed(0) : v >= 0.995 ? v.toFixed(2) : v > 0 ? v.toFixed(3) : "0"); }
@@ -6340,7 +6347,7 @@ function conPaint() {
   const foot = $("cfoot");
   foot.hidden = false;
   setHTML(foot, `<button type="button" class="cin${mode === "live" ? " on" : ""}" data-cact="focus" tabindex="-1"><span class="gt" aria-hidden="true">&gt;</span><span class="ht">${esc(CON_HINT[mode]())}</span>${mode === "live" ? `<span class="caret" aria-hidden="true"></span>` : ""}</button>`
-    + `<div class="cmeta">${sess.model ? `<span>${esc(sess.model)}</span>` : ""}${sid ? `<span class="sid">${T("сессия", "session")} ${esc(String(sid).slice(0, 8))}</span>` : ""}</div>`);
+    + `<div class="cmeta">${sess.model ? `<span>${esc(sess.model)}</span>` : ""}${sess.context != null ? `<span>${T("контекст ", "context ")}${sess.context}%</span>` : ""}${conCost(sess)}${sid ? `<span class="sid">${T("сессия", "session")} ${esc(String(sid).slice(0, 8))}</span>` : ""}</div>`);
   const bar = $("cbar");
   bar.hidden = c.state !== "elsewhere" || c.conn === "error";
   setHTML(bar, bar.hidden ? "" : `<span class="txt">${T("Сессия открыта в другом окне. Здесь видно, что она делает; писать можно, только забрав её сюда.",
