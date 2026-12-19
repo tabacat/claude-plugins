@@ -473,6 +473,8 @@ screens.push(
       ...[['run', 'Пишет тесты для totals_cache.py.', 'cache-cart-totals'], ['wait', 'Обсудить и одобрить план: нужен выбор формата дат.', 'csv-export'],
         ['fail', 'CI падает на test_cart_totals — тест не из этой задачи.', 'login-rate-limit'], ['queue', 'Начнётся, когда освободится сессия.', 'cart-badge-count'],
         ['hold', 'Очередь продолжит с того же места.', 'search-index-rebuild']].map(([k, text, id]) => selfRel({ name: `${k} note`, m: `text=${text}`, p: `.trow[data-row$="|${id}"] .brick.cur .note` })),
+      selfRel({ name: 'ci chip', m: 'button[aria-haspopup=dialog]@0', p: '.trow[data-row$="|api-pagination-fix"] .ci-chip' }),
+      selfRel({ name: 'ci chip (hover cell)', m: 'button[aria-haspopup=dialog]@1', p: '.trow[data-row$="|api-pagination-fix"] .ci-chip' }),
       selfRel({ name: 'wait action', m: 'box=Одобрить план', p: '.trow[data-row$="|csv-export"] .bacts button@0' }),
       selfRel({ name: 'fail action', m: 'box=Повторить@0', p: '.trow[data-row$="|login-rate-limit"] .bacts button@0' }),
       selfRel({ name: 'hold action', m: 'box=Продолжить', p: '.trow[data-row$="|search-index-rebuild"] .bacts button@0' }),
