@@ -636,6 +636,31 @@ public sealed class AmendmentTests : ProjectCase
     }
 
     [Fact]
+    public void ManyOutsideCommentsAreToldOnceEach()
+    {
+        ToPlanReview("a", 7);
+        Gh.AddLabel(7, "plan-approved");
+        Tick();
+        var comments = (JsonArray)Gh.Prs[7]["comments"]!;
+        for (var i = 0; i < 650; i++)
+        {
+            comments.Add(new JsonObject
+            {
+                ["id"] = $"IC_{i}",
+                ["body"] = "spam",
+                ["createdAt"] = Time.Iso(DateTimeOffset.UtcNow + TimeSpan.FromSeconds(i + 1)),
+                ["author"] = new JsonObject { ["login"] = "spammer" },
+                ["authorAssociation"] = "NONE",
+                ["url"] = $"https://example.test/o/r/pull/7#issuecomment-{i}",
+            });
+        }
+
+        Assert.Equal(650, Texts(Tick(), "foreign_comment").Count);
+        Assert.Empty(Texts(Tick(), "foreign_comment"));
+        Assert.Empty(Texts(Tick(), "foreign_comment"));
+    }
+
+    [Fact]
     public void FinishedWorkerInReviewIsWokenAndTheApprovalIsDropped()
     {
         ToPlanReview("a", 7);

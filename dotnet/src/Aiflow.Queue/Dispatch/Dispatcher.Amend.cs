@@ -100,19 +100,17 @@ public partial class Dispatcher
     /// </summary>
     public void EmitForeign(JsonObject t, JsonObject f)
     {
-        // the ids already told: the keys of Emit keep only the last 100 events of the task
+        // Every id already told, without a cap: the keys of Emit keep only the last 100 events of the task, and each pass
+        // walks every comment of the PR again. A capped list would let the oldest ids fall out and be told again on every
+        // pass once a PR has more outside comments than the cap.
         var id = Py.Str(f["id"]);
-        var told = SetDefaultArray(t, "foreign_told");
+        var told = SetDefaultArray(t, TaskKeys.ForeignTold);
         if (told.Any(x => Py.AsString(x) == id))
         {
             return;
         }
 
         told.Add(id);
-        while (told.Count > 500)
-        {
-            told.RemoveAt(0);
-        }
 
         var pr = Py.Str(t["pr"]);
         var login = Py.Str(f["login"]);
