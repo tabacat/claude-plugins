@@ -79,8 +79,9 @@ const DESIGN_LIMITS_READY = `document.querySelector('section[aria-label="Лим�
 function limitsScreen(providers) {
   return {
     design: { file: 'project/UsageLimits.dc.html',
-      // the page has no padding: 1240 px gives two cards of 612 px with the 16 px gap, as .lcards at 1920×1080
-      viewport: { width: 1240, height: 900 }, ready: DESIGN_LIMITS_READY, routes: (page) => routeDesignLimits(page, providers),
+      // the page has no padding: 1176 px gives two cards of 580 px with the 16 px gap, as .lcards at 1920×1080
+      // (1920 − left column 312 − steps column 384 − board padding 2×24)
+      viewport: { width: 1176, height: 900 }, ready: DESIGN_LIMITS_READY, routes: (page) => routeDesignLimits(page, providers),
       prelude: CARDS_D, anchor: 'G', shot: 'G' },
     panel: { path: '/?demo=board#usage', ready: PANEL_USAGE_READY, prelude: CARDS_P, anchor: 'G', shot: 'G',
       routes: async (page) => { await routeState(page, s => { s.limits = limits(providers); }); await routeUsage(page); } },
@@ -185,8 +186,7 @@ export const SCREENS = {
       { name: 'plugin title', d: `k(S('st-ver'), 3, 0, 0, 0)`, p: `q('#plugrows .st-ptitle')`, g: 'xh', s: 'type' },
       { name: 'plugin state', d: `k(S('st-ver'), 3, 0, 0, 1)`, p: `q('#plugrows .st-pstate')`, g: 'xh', s: 'type' },
       { name: 'plugin button', d: `k(S('st-ver'), 3, 0, 1)`, p: `q('#plugrows button')`, g: 'h', s: 'type,fill' },
-      { name: 'node card', d: `S('st-node')`, p: `S('st-node')`, g: 'xw', s: 'fill' },
-      { name: 'console card', d: `S('st-con')`, p: `S('st-con')`, g: 'xwh', s: 'fill' },
+      { name: 'node card', d: `S('st-node')`, p: `S('st-node')`, g: 'xw', s: 'fill' },      { name: 'console card', d: `S('st-con')`, p: `S('st-con')`, g: 'xwh', s: 'fill' },
       { name: 'console heading row', d: `k(S('st-con'), 0)`, p: `q('.st-h2row', S('st-con'))`, g: 'xwh', s: 'fill' },
       { name: 'console new', d: `k(S('st-con'), 0, 1)`, p: `q('.st-new', S('st-con'))`, g: 'h', s: 'type' },
       { name: 'open option on', d: `q('[role=radio]', S('st-con'))`, p: `q('.st-opt', S('st-con'))`, g: 'xwh', s: 'type,fill' },
