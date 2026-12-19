@@ -751,7 +751,11 @@ button.bh.go:hover .bn { text-decoration: underline; text-underline-offset: 3px;
 .uhead { display: flex; align-items: baseline; flex-wrap: wrap; gap: 8px 16px; }
 .uhead h1 { font-size: 20px; font-weight: 650; margin: 0; }
 .uhead .lk { font-size: 13px; }
-.uhead .upd { font-size: 12.5px; color: var(--muted); }
+.uhead .upd { font-size: 12.5px; color: var(--muted); margin-left: auto; }
+/* заголовок раздела прижат к своему содержимому: у #upage gap 22px, у раздела — 10px */
+.usec { font-size: 15px; font-weight: 650; margin: 0 0 -12px; }
+.usech { display: flex; align-items: center; gap: 16px; margin-bottom: -12px; }
+.usech .usec { margin: 0; }
 .uper { margin-left: auto; display: inline-flex; border: 1px solid var(--line-strong); border-radius: 8px; overflow: hidden; }
 .uper button { border: 0; border-radius: 0; background: transparent; color: var(--ink); font-size: 12.5px; padding: 5px 12px; min-height: 0; }
 .uper button:hover { background: var(--surface-2); }
@@ -2350,6 +2354,10 @@ function uSum(list) {
   for (const t of list) for (const k in s) s[k] += t[k] || 0;
   return s;
 }
+// модель как в макете: «claude-opus-5-5» → «opus 5.5», «deepseek-v4 · opencode» → «deepseek v4 · opencode»
+function uModel(m) {
+  return String(m || "").replace(/(^|\s)claude-/g, "$1").replace(/-(\d+)-(\d+)(?=$|\s|-)/g, " $1.$2").replace(/(\S)-(?=\S)/g, "$1 ");
+}
 // проект развёрнут: так выбрал пользователь, иначе — выбранный слева проект или первые два
 function uOpen(key, i) { return upage.open.has(key) ? upage.open.get(key) : selProj ? key === selProj : i < 2; }
 function uTable(d) {
@@ -2364,10 +2372,11 @@ function uTable(d) {
   const body = [];
   rows.forEach((r, i) => {
     const tasks = r.tasks || [], open = uOpen(r.project, i);
-    const models = [...new Set(tasks.map(t => t.model).filter(Boolean))].join(", ");
+    // в строке проекта — сами модели, без пометки «· opencode» (она есть в строках ревьюера)
+    const models = [...new Set(tasks.map(t => uModel(t.model).replace(/ · opencode$/, "")).filter(Boolean))].join(", ");
     body.push(`<tr class="up" aria-expanded="${open}"><td data-uopen="${esc(r.project)}"><span class="chev">▸</span> ${esc(r.name || r.project)}</td>`
       + `<td>${esc(models)}</td>${uCells(uSum(tasks))}</tr>`);
-    if (open) for (const t of tasks) body.push(`<tr class="ur${t.kind === "reviewer" ? " rv" : ""}"><td>${esc(t.label || t.id)}</td><td>${esc(t.model || "")}</td>${uCells(t)}</tr>`);
+    if (open) for (const t of tasks) body.push(`<tr class="ur${t.kind === "reviewer" ? " rv" : ""}"><td>${esc(t.label || t.id)}</td><td>${esc(uModel(t.model))}</td>${uCells(t)}</tr>`);
   });
   const tot = d.totals || {};
   body.push(`<tr class="usum"><td>${T("Итого", "Total")}</td><td></td>${uCells({ ...uSum(rows.flatMap(r => r.tasks || [])), cost: tot.cost })}</tr>`);
@@ -2396,15 +2405,18 @@ function renderUsagePage() {
   const at = upage.at && upage.data ? new Date(upage.at).toLocaleTimeString(LOC(), { hour: "2-digit", minute: "2-digit" }) : "";
   const head = `<div class="uhead"><h1>${T("Расход", "Usage")}${proj ? " — " + esc(pname(proj)) : ""}</h1>`
     + (proj ? `<button type="button" class="lk" data-usage-all>${T("Все проекты", "All projects")}</button>` : "")
-    + (at ? `<span class="upd">${T("обновлено в ", "updated at ")}${at}</span>` : "")
+    + (at ? `<span class="upd">${T("обновлено в ", "updated at ")}${at}</span>` : "") + `</div>`;
+  // как в макете: раздел «Лимиты» с карточками, затем «Расход токенов» с переключателем периода справа
+  const cards = "limits" in last ? `<h2 class="usec">${T("Лимиты", "Limits")}</h2>`
+    + `<div class="lcards">${limProviders(last.limits).map(limCard).join("")}</div>` : "";
+  const tokHead = `<div class="usech"><h2 class="usec">${T("Расход токенов", "Token usage")}</h2>`
     + `<div class="uper" role="radiogroup" aria-label="${esc(T("Период", "Period"))}">`
     + U_PERIODS.map(([v, ru, en]) => `<button type="button" role="radio" data-uperiod="${v}" aria-checked="${v === upage.period}">${T(ru, en)}</button>`).join("")
     + `</div></div>`;
-  const cards = "limits" in last ? `<div class="lcards">${limProviders(last.limits).map(limCard).join("")}</div>` : "";
   const unpriced = d && (d.unpriced || []).length ? T(" Без цены (не вошли в сумму): ", " No price (not in the total): ") + d.unpriced.map(shortModel).join(", ") + "." : "";
   const note = T("Учитываются сессии задачи, их сабагенты и ревьюер opencode. «Циклы» — сколько раз модель получила весь контекст сессии и ответила; у ревьюера это шаги opencode. Цена — оценка по тарифам API с учётом модели и кэша: на подписке вы платите не за токены, поэтому важнее лимиты выше. Свои тарифы — <code>prices</code> в <code>~/.aiflow/config.json</code>.",
     "Counts the task's sessions, their subagents and the opencode reviewer. “Cycles” is how many times the model got the whole session context and answered; for the reviewer these are opencode steps. Cost is an estimate at API prices by model and cache: on a subscription you do not pay per token, so the limits above matter more. Your own prices: <code>prices</code> in <code>~/.aiflow/config.json</code>.");
-  setHTML(box, head + cards + uTiles(d)
+  setHTML(box, head + cards + tokHead + uTiles(d)
     + (upage.err ? `<p class="uerr" role="alert">${esc(upage.err)}</p>` : "")
     + `<div class="uwrap${upage.busy && d ? " loading" : ""}"><table class="ut">${uTable(d)}</table></div>`
     + `<p class="unote">${note}${esc(unpriced)}</p>`);
