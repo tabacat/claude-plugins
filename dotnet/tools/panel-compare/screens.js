@@ -65,7 +65,10 @@ const rowItems = (id, mn, pn, extra) => {
   ];
 };
 const projectItems = [
-  t('project name', 'shop-api'),
+  // "shop-api" is also in the left list: the second match in the mockup is the header, the panel header link has a class
+  { name: 'project name', m: 'text=shop-api@1', p: '.phead a' },
+  { name: 'base line', m: 'span[style*="height: 34px"][style*="gap: 5px"]', p: '.phead .base', rel: { m: 'text=shop-api@1', p: '.phead a' } },
+  { name: 'base main', m: 'text=main', p: '.phead .base b:first-of-type', rel: { m: 'text=shop-api@1', p: '.phead a' } },
   { name: 'queue chip', m: 'box=Очередь идёт', p: 'box=Очередь идёт' },
   { name: 'button Дать задачу', m: 'box=Дать задачу', p: 'box=Дать задачу' },
   { name: 'button Пауза очереди', m: 'box=Пауза очереди', p: 'box=Пауза очереди' },
@@ -99,7 +102,15 @@ screens.push(
 const centre = { x: 320, y: 64, width: 1200, height: 1016 };
 const simple = (name, mockup, panel, act, items) => ({ name, w: 1920, mockup, panel, act, items: items || [], shots: [{ name, clip: centre }] });
 screens.push(
-  simple('goal', 'BoardSplitGoal.dc.html', '?demo=goal', { p: async (pg) => { await pg.click('text=Журнал кругов'); } }, (() => { const rel = { m: 'box=Журнал кругов', p: 'box=Журнал кругов' }; return [
+  simple('goal', 'BoardSplitGoal.dc.html', '?demo=goal', { p: async (pg) => { await pg.click('text=Журнал кругов'); } }, (() => { const rel = { m: 'box=Журнал кругов', p: 'box=Журнал кругов' }; const grel = { m: 'text=funnel-dashboard', p: 'text=funnel-dashboard' }; const g = (name, s, s2) => ({ name, m: s, p: s2 || s, rel: grel }); return [
+    { name: 'goal id', m: grel.m, p: grel.p, rel: grel }, g('goal title', 'text=Дашборд воронки продаж: от визита до оплаты'),
+    // the demo goal has other numbers and round texts than the mockup, so the panel side is picked by class
+    g('goal chip', 'box=цель · круг 2 из 10 · сделано 3/5', '.goal-group > .tl1 .chip.pill'), g('goal word', 'text=идёт@0', '.goal-group > .tl1 .tword'),
+    g('goal dates', 'text=создана вчера · работа с 22:10', '.goal-group > .tl1 .tdates'),
+    g('goal brick state', 'text=Ждёт круг 2', '.goal-group .gbwrap .bn'), g('goal brick count', 'text=идут 2 из 2', '.goal-group .gbwrap .bt'),
+    g('past round', 'text=Круг 1: 3 задачи, все смержены', '.gpast > span:last-child'), g('round tasks head', 'div[style*="padding-top: 2px"]', '.gcur'),
+    g('pill 1', 'box=круг 2 · одобряет очередь@0', '.gcard .chip.pill@0'), g('pill 2', 'box=круг 2 · одобряет очередь@1', '.gcard .chip.pill@1'),
+    g('task 1 id', 'text=weekly-report', '.gcard .tid@0'), g('task 2 id', 'text=funnel-sql', '.gcard .tid@1'),
     { name: 'log button', m: rel.m, p: rel.p, rel },
     { name: 'round 1 button', m: 'box=решение@0', p: 'box=решение@0', rel },
     { name: 'round 1 head', m: 'text=Круг 1 · все смержены', p: 'text=Круг 1 · все смержены', rel },
@@ -107,7 +118,12 @@ screens.push(
     { name: 'note', m: 'text=Задачи цели идут без вас: их планы одобряет очередь. Цель позовёт, если ей нужен человек.', p: 'text=Задачи цели идут без вас: их планы одобряет очередь. Цель позовёт, если ей нужен человек.', rel },
     { name: 'close', m: 'button[aria-label=Закрыть]', p: 'button[aria-label=Закрыть]', rel },
   ]; })()),
-  simple('goalhuman', 'BoardSplitGoalHuman.dc.html', '?demo=goalhuman'),
+  simple('goalhuman', 'BoardSplitGoalHuman.dc.html', '?demo=goalhuman', null, (() => { const rel = { m: 'text=funnel-dashboard', p: 'text=funnel-dashboard' }; const g = (name, s) => ({ name, m: s, p: s, rel }); return [
+    { name: 'goal id', m: rel.m, p: rel.p, rel }, { ...g('goal chip', 'box=цель · круг 3 из 10 · сделано 5/5'), p: '.goal-group > .tl1 .chip.pill' },
+    g('goal word', 'text=ждёт вас'), { ...g('goal dates', 'text=создана вчера · работа с 22:10'), p: '.goal-group > .tl1 .tdates' },
+    g('goal log button', 'box=Журнал кругов'), g('brick state', 'text=Нужен человек'), g('brick wait', 'text=ждёт 20 мин'),
+    g('brick button', 'box=Ответить'),
+  ]; })()),
   simple('loading', 'BoardSplitLoading.dc.html', '?demo=loading'),
   simple('offline', 'BoardSplitOffline.dc.html', '?demo=offline'),
   simple('empty', 'BoardSplitEmpty.dc.html', '?demo=empty'),

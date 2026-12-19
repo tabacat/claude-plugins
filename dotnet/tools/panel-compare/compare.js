@@ -5,7 +5,10 @@
 const { chromium } = require('playwright');
 const { screens } = require('./screens');
 
-const STYLES = ['fontSize', 'fontWeight', 'color', 'backgroundColor', 'paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft', 'borderTopWidth', 'borderTopColor', 'borderRadius'];
+const STYLES = ['fontFamily', 'fontSize', 'fontWeight', 'lineHeight', 'color', 'backgroundColor', 'paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft', 'rowGap', 'columnGap', 'borderTopWidth', 'borderTopColor', 'borderRadius'];
+// The mockup draws "Mona Sans" from the face installed on the machine, the panel ships "Mona Sans VF": the same
+// family under two names (a known, documented difference), so the family is compared by its first name with "VF" dropped.
+const family = (v) => String(v || '').split(',')[0].replace(/["']/g, '').replace(/\s+VF$/i, '').trim();
 
 // first visible element that matches the selector; "text=" prefix = smallest element whose own text equals the string
 // "box=<text>" climbs from that text to the nearest button/link/chip box (own background or border), so a button is
@@ -49,7 +52,7 @@ const probe = ([sel0, rel]) => {
     const rr = re.getBoundingClientRect();
     o.x -= rr.x; o.y -= rr.y;
   }
-  for (const k of ['fontSize', 'fontWeight', 'color', 'backgroundColor', 'paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft', 'columnGap', 'borderTopWidth', 'borderTopColor', 'borderRadius']) o[k] = cs[k];
+  for (const k of ['fontFamily', 'fontSize', 'fontWeight', 'lineHeight', 'color', 'backgroundColor', 'paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft', 'rowGap', 'columnGap', 'borderTopWidth', 'borderTopColor', 'borderRadius']) o[k] = cs[k];
   return o;
 };
 
@@ -77,7 +80,14 @@ const probe = ([sel0, rel]) => {
       if (!a || !b) { diffs.push(!a ? 'missing in mockup' : 'missing in panel'); }
       else {
         for (const k of ['x', 'y', 'w', 'h']) if (Math.abs(a[k] - b[k]) > 2) diffs.push(`${k}: ${a[k].toFixed(1)} -> ${b[k].toFixed(1)}`);
-        for (const k of STYLES) if (a[k] !== b[k]) diffs.push(`${k}: ${a[k]} -> ${b[k]}`);
+        for (const k of STYLES) {
+          // "normal" (line height, gaps) is the browser default of an element the mockup never styled: it has no pixel value
+          // to compare, the box heights above already show any real difference
+          const same = k === 'fontFamily' ? family(a[k]) === family(b[k])
+            : ['lineHeight', 'rowGap', 'columnGap'].includes(k) && (a[k] === 'normal' || b[k] === 'normal') ? true
+            : a[k] === b[k];
+          if (!same) diffs.push(`${k}: ${a[k]} -> ${b[k]}`);
+        }
       }
       if (diffs.length) { bad++; console.log(`- ${it.name}: ${diffs.join('; ')}`); }
     });
