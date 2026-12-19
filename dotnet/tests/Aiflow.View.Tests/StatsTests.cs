@@ -68,7 +68,7 @@ public sealed class StatsTests : ViewCase
         var s = Stats.Build(Store, 30, null, Clock);
         var row = ((JsonArray)s["stages"]!).OfType<JsonObject>().Single(r => (string?)r["state"] == "merge");
         Assert.Equal([2L, 1.25, 2.5], [N(row["tasks"]), (double)row["median"]!, (double)row["total"]!]);
-        Assert.Equal(Stats.StageLabelOf("merge"), (string?)row["label"]);
+        Assert.Equal("мерж", (string?)row["label"]);
     }
 
     [Fact]
