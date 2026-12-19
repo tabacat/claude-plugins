@@ -104,8 +104,8 @@ public sealed class DemoPanel(string scenario, TimeProvider time) : IActionTarge
                 : Json(DemoFixture.Transcript(time.GetUtcNow())),
             ("GET", "/api/script_log") => token ? Json(DemoFixture.ScriptLog()) : Forbidden(),
             ("POST", "/api/action") => await ActionAsync(request, console, context.RequestAborted),
-            _ when HttpMethods.IsDelete(request.Method) && path.StartsWith("/api/terminal/", StringComparison.Ordinal) =>
-                Results.StatusCode(StatusCodes.Status204NoContent),
+            _ when HttpMethods.IsDelete(request.Method) && path.StartsWith(TerminalPrefix, StringComparison.Ordinal) =>
+                Closed(Uri.UnescapeDataString(path[TerminalPrefix.Length..])),
             _ when get && path.StartsWith("/api/terminal/", StringComparison.Ordinal) => Json(
                 new JsonObject { ["error"] = Lang.L("демо-режим: консолей нет", "demo mode: no consoles") }, StatusCodes.Status404NotFound),
             _ => null,
@@ -181,6 +181,13 @@ public sealed class DemoPanel(string scenario, TimeProvider time) : IActionTarge
         body.ValueKind == JsonValueKind.Object && body.TryGetProperty(key, out var a) && a.ValueKind == JsonValueKind.String
             ? a.GetString()
             : null;
+
+    // a closed console tab: the terminal leaves the list, so a reload does not bring the tab back
+    private IResult Closed(string id)
+    {
+        opened.TryRemove(id, out _);
+        return Results.StatusCode(StatusCodes.Status204NoContent);
+    }
 
     // the terminals the open actions of the console scenario answered, oldest first
     private JsonArray Terminals() =>

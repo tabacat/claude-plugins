@@ -396,13 +396,13 @@ public static class DemoFixture
         {
             messages = new JsonArray(
                 Message("user", "Найди, где считаются итоги корзины и кто их вызывает.", now, 36),
-                Message("model", "cart/totals.py: total_for(cart) — вызывают checkout/view.py и api/cart.py.", now, 35));
+                Message("assistant", "cart/totals.py: total_for(cart) — вызывают checkout/view.py и api/cart.py.", now, 35));
         }
         else if (sid is not null && sid.Contains("review", StringComparison.Ordinal))
         {
             messages = new JsonArray(
                 Message("user", "Ревью PR: план в описании, дифф ниже.", now, 70),
-                Message("model", "Замечание: курсор страницы не проверяется на пустом списке. Остальное в порядке.", now, 64));
+                Message("assistant", "Замечание: курсор страницы не проверяется на пустом списке. Остальное в порядке.", now, 64));
         }
         else
         {
@@ -410,11 +410,11 @@ public static class DemoFixture
             explore["agent"] = "demo-agent";
             messages = new JsonArray(
                 Message("user", "Задача: кешировать итоги корзины. План — в описании PR.", now, 38),
-                Message("model", "Читаю план и код корзины.", now, 37),
+                Message("assistant", "Читаю план и код корзины.", now, 37),
                 explore,
-                Message("model", "Итоги считаются в cart/totals.py на каждый запрос. Добавляю кеш на ключ корзины.", now, 30),
+                Message("assistant", "Итоги считаются в cart/totals.py на каждый запрос. Добавляю кеш на ключ корзины.", now, 30),
                 Message("tool", "Edit cart/totals_cache.py", now, 29),
-                Message("model", "Готово: кеш, сброс при изменении позиций и тесты.", now, 4));
+                Message("assistant", "Готово: кеш, сброс при изменении позиций и тесты.", now, 4));
         }
 
         return new JsonObject
@@ -746,12 +746,12 @@ public static class DemoFixture
         var cache = ConsoleTask(Task("cache-cart-totals", "Кешировать итоги корзины", "in_progress", now, 45), now, "worker", "working",
             ("plan", "claude", "planner", plan, null, null, Plan(), "ended", 44),
             ("work", "claude", "worker", work, null, null, Work(), "working", 30));
-        cache["activity"] = "Пишет тесты для totals_cache.py";
+        cache["activity"] = Lang.L("Пишет тесты для totals_cache.py", "Writes tests for totals_cache.py");
 
         var push = ConsoleTask(Task("push-settings", "Настройки push-уведомлений", "planning", now, 30), now, "planner", "waiting",
             ("plan", "claude", "planner", plan, null, null, Plan(), "waiting", 28));
-        push["needs"] = "вопрос планировщика: какие события слать по умолчанию?";
-        push["questions"] = new JsonArray("Какие события слать по умолчанию?");
+        push["needs"] = Lang.L("вопрос планировщика: какие события слать по умолчанию?", "the planner asks: which events to send by default?");
+        push["questions"] = new JsonArray(Lang.L("Какие события слать по умолчанию?", "Which events to send by default?"));
 
         var dark = ConsoleTask(Task("dark-mode", "Тёмная тема настроек", "in_progress", now, 55), now, "worker", "idle",
             ("plan", "claude", "planner", plan, null, null, Plan(), "ended", 54),
@@ -768,7 +768,7 @@ public static class DemoFixture
             ("r1-fix", "claude", "worker", review, 1, "fix", Lang.L("р1 · правки", "r1 · fixes"), "ended", 90),
             ("r2-review", "reviewer", "reviewer", review, 2, "review", Lang.L("р2 · ревью", "r2 · review"), "working", 12));
         pagination["rounds"] = 2;
-        pagination["session_now"] = new JsonObject { ["role"] = "reviewer", ["label"] = "р2 · ревью" };
+        pagination["session_now"] = new JsonObject { ["role"] = "reviewer", ["label"] = Lang.L("р2 · ревью", "r2 · review") };
 
         var done = ConsoleTask(Merged(Task("orders-index", "Индекс заказов по дате", "merged", now, 900, pr: 55), now, 600), now, null, null,
             ("plan", "claude", "planner", plan, null, null, Plan(), "ended", 890),
@@ -780,7 +780,7 @@ public static class DemoFixture
             ("work", "claude", "worker", work, null, null, Work(), "ended", 200),
             ("r1-review", "reviewer", "reviewer", review, 1, "review", Lang.L("р1 · ревью", "r1 · review"), "ended", 150),
             ("r1-fix", "claude", "worker", review, 1, "fix", Lang.L("р1 · правки", "r1 · fixes"), "failed", 120));
-        login["needs"] = "CI падает на test_cart_totals — тест не из этой задачи.";
+        login["needs"] = Lang.L("CI падает на test_cart_totals — тест не из этой задачи.", "CI fails on test_cart_totals — a test outside this task.");
         login["rounds"] = 1;
 
         var refund = Task("refund-webhook", "Вебхук возвратов", "new", now, 10);

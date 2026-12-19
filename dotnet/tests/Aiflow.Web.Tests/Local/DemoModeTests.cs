@@ -321,6 +321,12 @@ public sealed class DemoModeTests() : LocalCase("ru")
             [DemoFixture.ConsoleTerminal("cache-cart-totals", false), DemoFixture.HomeTerminal],
             terminals.Select(t => t.GetProperty("id").GetString()!).Order(StringComparer.Ordinal));
         Assert.All(terminals, t => Assert.Equal(TerminalInfo.Running, t.GetProperty("state").GetString()));
+        // a closed tab leaves the list
+        var close = await host.SendAsync(HttpMethod.Delete, "/api/terminal/" + DemoFixture.HomeTerminal, null);
+        var left = (await host.SendAsync(HttpMethod.Get, "/api/terminals", null)).Json.GetProperty("terminals").EnumerateArray()
+            .Select(t => t.GetProperty("id").GetString());
+        Assert.Equal(HttpStatusCode.NoContent, close.Status);
+        Assert.Equal([DemoFixture.ConsoleTerminal("cache-cart-totals", false)], left);
         Assert.Empty(Directory.EnumerateFileSystemEntries(Env.AiflowHome));
     }
 

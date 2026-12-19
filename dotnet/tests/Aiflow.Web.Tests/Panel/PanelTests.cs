@@ -546,11 +546,14 @@ public sealed partial class PanelTests : IDisposable
         Assert.Contains("T(\" · ещё не начат\", \" · not started yet\")", page, StringComparison.Ordinal);
         Assert.Contains("T(\"Не начнётся, пока не готова: \"", page, StringComparison.Ordinal);
         Assert.Contains("T(\"общий чат aiflow · все проекты\"", page, StringComparison.Ordinal);
-        // the wide toggle, and the external terminal lives only in the row menu
+        // the wide toggle; the external terminal of a task console lives in the row menu, a project chat keeps the header button
         Assert.Contains("T(\"Вернуть доску\", \"Bring the board back\")", page, StringComparison.Ordinal);
         Assert.Contains("T(\"Развернуть консоль на место доски\", \"Expand the console over the board\")", page, StringComparison.Ordinal);
         Assert.Contains("if (e.target.closest(\"#stepsrail\")) { CON.wide = false;", page, StringComparison.Ordinal);
-        Assert.DoesNotContain("data-cact=\"external\"", page, StringComparison.Ordinal);
+        Assert.Contains("if (!c.task && c.project !== CON_HOME && c.state !== \"none\" && !readOnly) {", page, StringComparison.Ordinal);
+        Assert.Contains("else if (a === \"external\") act(conAction(c)", page, StringComparison.Ordinal);
+        // a task without a session opens the none console from its row head
+        Assert.Contains("!SERVER && (t.session && t.session.id || noneYet) ? `<button type=\"button\" class=\"${headCls}\" data-act=\"open_session\"", page, StringComparison.Ordinal);
         // closing a tab never stops the session
         Assert.Contains("T(\"Закрыть консоль (сессия продолжит работать)\"", page, StringComparison.Ordinal);
         // the viewer: HH:MM stamps and a subagent chip
