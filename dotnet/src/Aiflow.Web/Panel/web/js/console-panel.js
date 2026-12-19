@@ -59,8 +59,8 @@ export async function conItem(project, task, key) {
   if (tab.view !== "text" || tab.terminal) await conDetach(tab);
   tab.view = "text";
   tab.sel = key;
-  conLog("view_text", tab, { item: s.state, why: "picked" });
   if (s.kind === "claude") { tab.sid = s.sid; if (tab.kind === "reviewer") tab.kind = "attach"; }  // «Продолжить» откроет именно её
+  conLog("view_text", tab, { item: s.state, why: "picked" });
   conShow(tab.key);
   boardRepaint();
 }
