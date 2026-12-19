@@ -37,7 +37,31 @@ public sealed class DesktopVerbTests : IDisposable
             _showAsked.Add(home);
             return _running;
         },
+        AllowForeground = () => _steps.Add("grant"),
     };
+
+    private readonly List<string> _steps = [];
+
+    [Fact]
+    public void Url_lets_any_process_take_the_foreground_before_it_starts_the_child()
+    {
+        var seams = Seams with
+        {
+            Spawn = child =>
+            {
+                _steps.Add("spawn");
+                return 0;
+            },
+        };
+
+        DesktopVerb.Run(["url", Address], _stderr, seams);
+        Assert.Equal(["grant", "spawn"], _steps);
+
+        _steps.Clear();
+        DesktopVerb.Run(["service"], _stderr, seams);
+        DesktopVerb.Run(["mcp"], _stderr, seams);
+        Assert.Equal(["spawn", "spawn"], _steps); // only a click passes the foreground on
+    }
 
     private readonly List<string> _showAsked = [];
     private bool _running;

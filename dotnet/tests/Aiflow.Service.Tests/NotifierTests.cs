@@ -18,7 +18,7 @@ public sealed class NotifierTests : ServiceCase
 
         var command = Assert.Single(_run);
         Assert.Equal(["/bin/powershell.exe", "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command"], command.Args.Take(6));
-        Assert.Equal(Notifier.ShowScript, command.Args[6]);
+        Assert.Equal(Notifier.ShowScript(Notifier.PowerShellApp), command.Args[6]);
         Assert.Contains("{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\\WindowsPowerShell\\v1.0\\powershell.exe", command.Args[6]);
         Assert.Equal("aiflow · p", command.Env["AIFLOW_TOAST_TITLE"]);
         Assert.Equal("a: план готов", command.Env["AIFLOW_TOAST_TEXT"]);
@@ -26,6 +26,34 @@ public sealed class NotifierTests : ServiceCase
         Assert.Equal("p1", command.Env["AIFLOW_TOAST_GROUP"]);
         Assert.Contains("aiflow://open?id=a", command.Env["AIFLOW_TOAST_XML"]);
         Assert.Contains("a: план готов", command.Env["AIFLOW_TOAST_XML"]);
+    }
+
+    [Fact]
+    public void Windows_shows_and_clears_under_the_own_id_when_it_is_registered()
+    {
+        var notifier = new Notifier("windows", name => _found.Contains(name) ? "/bin/" + name : null, _run.Add,
+            () => ToastAppId.Id);
+
+        notifier.Toast("t", "x");
+        notifier.Clear(("a", "p1"));
+
+        Assert.Equal(2, _run.Count);
+        Assert.All(_run, c => Assert.DoesNotContain("WindowsPowerShell", c.Args[6], StringComparison.Ordinal));
+        Assert.Contains("CreateToastNotifier('aiflow.desktop')", _run[0].Args[6], StringComparison.Ordinal);
+        Assert.Contains(",'aiflow.desktop')", _run[1].Args[6], StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Windows_falls_back_to_the_powershell_id_when_the_own_one_is_not_registered_or_cannot_be_read()
+    {
+        var places = new DesktopPlaces { Platform = "windows", AppIdKey = @"Software\aiflow-tests\" + Guid.NewGuid().ToString("N") };
+        new Notifier("windows", name => _found.Contains(name) ? "/bin/" + name : null, _run.Add, () => ToastAppId.ForToasts(places))
+            .Toast("t", "x");
+        new Notifier("windows", name => _found.Contains(name) ? "/bin/" + name : null, _run.Add,
+            () => throw new UnauthorizedAccessException("denied")).Clear(("a", "p1"));
+
+        Assert.Equal(Notifier.ShowScript(Notifier.PowerShellApp), _run[0].Args[6]);
+        Assert.Equal(Notifier.ClearScript(Notifier.PowerShellApp), _run[1].Args[6]);
     }
 
     [Fact]
@@ -103,7 +131,7 @@ public sealed class NotifierTests : ServiceCase
         On("windows").Clear(("a", "p1"));
 
         var command = Assert.Single(_run);
-        Assert.Equal(Notifier.ClearScript, command.Args[6]);
+        Assert.Equal(Notifier.ClearScript(Notifier.PowerShellApp), command.Args[6]);
         Assert.Contains("History.Remove", command.Args[6]);
         Assert.Equal(("a", "p1"), (command.Env["AIFLOW_TOAST_TAG"], command.Env["AIFLOW_TOAST_GROUP"]));
 

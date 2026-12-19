@@ -516,6 +516,28 @@ public sealed class PanelActionsTests : PanelCase
     }
 
     [Fact]
+    public void Open_url_lets_the_browser_take_the_foreground_before_it_opens_a_web_link_only()
+    {
+        var grantsAtOpen = new List<int>();
+        var seams = Seams with
+        {
+            ShellOpen = url =>
+            {
+                grantsAtOpen.Add(Windows.Grants.Count);
+                return true;
+            },
+        };
+
+        Assert.Equal(400, Run("open_url", new JsonObject { ["value"] = "file:///C:/Windows/notepad.exe" }, actions: Actions(seams)).Status);
+        Assert.Equal(400, Run("open_url", new JsonObject { ["value"] = "javascript:alert(1)" }, actions: Actions(seams)).Status);
+        Assert.Empty(Windows.Grants);
+
+        Assert.Equal(200, Run("open_url", new JsonObject { ["value"] = "https://example.test/pr/1" }, actions: Actions(seams)).Status);
+        Assert.Equal(["any"], Windows.Grants);
+        Assert.Equal([1], grantsAtOpen);
+    }
+
+    [Fact]
     public void Open_folder_opens_the_project_root_only()
     {
         Assert.Equal(200, Run("open_folder", new JsonObject { ["value"] = "/elsewhere" }).Status);

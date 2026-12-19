@@ -38,6 +38,7 @@ public sealed class DesktopTests : ServiceCase
         Programs = () => Path.Combine(_user, "Programs"),
         RunKey = _testKey + @"\Run",
         ProtocolKey = _testKey + @"\Classes\aiflow",
+        AppIdKey = _testKey + @"\Classes\AppUserModelId\aiflow.desktop",
         EnvironmentKey = _testKey + @"\Environment",
         Which = name => name.StartsWith("powershell", StringComparison.Ordinal) ? "/bin/" + name : null,
         Run = (cmd, _, _, env) =>
@@ -455,6 +456,10 @@ public sealed class DesktopTests : ServiceCase
             Assert.True(string.IsNullOrEmpty(lnk.AppId));
             Assert.Empty(_ran); // the install hook runs no PowerShell for the shortcuts
             Assert.Equal(["start"], calls);
+            Assert.Contains($@"HKCU\{places.AppIdKey}", done);
+            Assert.Equal(("aiflow", ToastAppId.IconPath(places)), AppIdValues(places));
+            Assert.True(new FileInfo(ToastAppId.IconPath(places)).Length > 0);
+            Assert.True(ToastAppId.Registered(places));
 
             // an update runs the hook again: nothing is added twice
             InstallHooks.Install(places, Exe, () => calls.Add("start"), update: true);
@@ -465,6 +470,9 @@ public sealed class DesktopTests : ServiceCase
 
             Assert.Equal(["start", "stop"], calls); // the update hook does not start the service
             Assert.Contains("aiflow://", removed);
+            Assert.Contains($@"HKCU\{places.AppIdKey}", removed);
+            Assert.Equal((null, null), AppIdValues(places));
+            Assert.Null(Microsoft.Win32.Registry.CurrentUser.OpenSubKey(places.AppIdKey));
             Assert.Null(Autostart.RunValue(places));
             Assert.Null(PanelLinks.RegisteredCommand(places.ProtocolKey));
             Assert.DoesNotContain(folder, UserPath.Folders(places));
@@ -581,6 +589,71 @@ public sealed class DesktopTests : ServiceCase
     }
 
     [Fact]
+    public void Toast_app_id_is_repaired_when_missing_or_stale_and_a_valid_one_is_left_alone()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        var places = Places("windows");
+        var hkcu = Microsoft.Win32.Registry.CurrentUser;
+        try
+        {
+            Assert.False(ToastAppId.Registered(places));
+            Assert.Equal(Notifier.PowerShellApp, ToastAppId.ForToasts(places));
+
+            Assert.True(ToastAppId.Register(places)); // missing key
+            Assert.Equal(("aiflow", ToastAppId.IconPath(places)), AppIdValues(places));
+            Assert.Equal(ToastAppId.Id, ToastAppId.ForToasts(places));
+            Assert.False(ToastAppId.Register(places)); // valid: left alone
+
+            using (var key = hkcu.CreateSubKey(places.AppIdKey))
+            {
+                key.SetValue("DisplayName", "Windows PowerShell");
+            }
+
+            Assert.True(ToastAppId.Register(places)); // wrong name
+            Assert.Equal("aiflow", AppIdValues(places).Name);
+
+            File.Delete(ToastAppId.IconPath(places));
+            Assert.False(ToastAppId.Registered(places));
+            Assert.True(ToastAppId.Register(places)); // icon file gone
+            Assert.True(File.Exists(ToastAppId.IconPath(places)));
+            Assert.NotEqual("aiflow.ico", Path.GetFileName(ToastAppId.IconPath(places))); // the old-shortcut sign stays free
+
+            Assert.True(ToastAppId.Remove(places));
+            Assert.False(ToastAppId.Remove(places));
+            Assert.True(ToastAppId.Register(places)); // key gone
+        }
+        finally
+        {
+            DropTestKey();
+        }
+    }
+
+    [Fact]
+    public void Toast_app_id_outside_windows_is_not_written()
+    {
+        Assert.False(ToastAppId.Register(Places()));
+        Assert.False(ToastAppId.Registered(Places()));
+        Assert.Equal(Notifier.PowerShellApp, ToastAppId.ForToasts(Places()));
+        Assert.False(File.Exists(ToastAppId.IconPath(Places())));
+    }
+
+    [Fact]
+    public void Start_up_step_registers_the_toast_app_id_on_windows_and_logs_a_failure()
+    {
+        Seams = Seams with { Platform = "windows", RegisterToastApp = () => true };
+        new ServiceHost(Seams).StartUpSteps();
+        Assert.Contains($@"уведомления показываются от имени aiflow (HKCU\{ToastAppId.Key})", LogText.ToString(), StringComparison.Ordinal);
+
+        Seams = Seams with { RegisterToastApp = () => throw new UnauthorizedAccessException("denied") };
+        new ServiceHost(Seams).StartUpSteps();
+        Assert.Contains("отправитель уведомлений aiflow не зарегистрирован: denied", LogText.ToString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Start_up_steps_outside_windows_skip_the_registry()
     {
         var calls = new List<string>();
@@ -589,6 +662,7 @@ public sealed class DesktopTests : ServiceCase
             Platform = "linux",
             DropOldShortcut = () => { calls.Add("drop"); return true; },
             RegisterProtocol = _ => { calls.Add("register"); return true; },
+            RegisterToastApp = () => { calls.Add("toast app"); return true; },
             CleanLegacy = () => ["launcher.py"],
             HealAutostart = () => throw new AiflowError("no .NET build for macOS"),
         };
@@ -749,6 +823,18 @@ public sealed class DesktopTests : ServiceCase
     {
         DropTestKey();
         base.Dispose();
+    }
+
+    // DisplayName and IconUri of the test key of the notifications; nulls without the key (Windows)
+    private static (string? Name, string? Icon) AppIdValues(DesktopPlaces places)
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            return (null, null);
+        }
+
+        using var key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(places.AppIdKey);
+        return (key?.GetValue("DisplayName") as string, key?.GetValue("IconUri") as string);
     }
 
     private JsonObject Config() => (JsonObject)PyJson.Read(Path.Combine(Home, "config.json"))!;

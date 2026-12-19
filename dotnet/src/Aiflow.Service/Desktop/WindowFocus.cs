@@ -26,6 +26,19 @@ public interface IWindowFocus
 
     /// <summary><c>_raise_explorer</c>: the File Explorer window of <paramref name="path"/> comes forward.</summary>
     void RaiseExplorer(string path, double wait = 5);
+
+    /// <summary>
+    /// Lets the process <paramref name="pid"/> take the foreground (<c>AllowSetForegroundWindow</c>) after the Alt
+    /// unlock: a process the user just started by a click passes the right on to the service. Nothing off Windows;
+    /// never throws.
+    /// </summary>
+    void AllowForeground(int pid);
+
+    /// <summary>
+    /// Lets any process take the foreground (<c>ASFW_ANY</c>) after the Alt unlock: for a program whose process is not
+    /// known in advance (the browser of a link, the child of a click). Nothing off Windows; never throws.
+    /// </summary>
+    void AllowAnyForeground();
 }
 
 /// <summary>
@@ -94,6 +107,40 @@ public sealed class WindowFocus : IWindowFocus
         if (hwnd != 0)
         {
             Raise(hwnd);
+        }
+    }
+
+    public void AllowForeground(int pid)
+    {
+        if (OperatingSystem.IsWindows() && pid > 0)
+        {
+            Allow((uint)pid);
+        }
+    }
+
+    public void AllowAnyForeground()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            Allow(AsfwAny);
+        }
+    }
+
+    // ASFW_ANY: every process may set the foreground window
+    private const uint AsfwAny = 0xFFFFFFFF;
+
+    [SupportedOSPlatform("windows")]
+    private static void Allow(uint pid)
+    {
+        try
+        {
+            // the Alt unlock first: a process may pass on only a right it has itself
+            Unlock();
+            Native.AllowSetForegroundWindow(pid);
+        }
+        catch (Exception e) when (e is DllNotFoundException or EntryPointNotFoundException)
+        {
+            // no user32 (a server core): nothing to bring forward
         }
     }
 
@@ -168,10 +215,17 @@ public sealed class WindowFocus : IWindowFocus
             Native.ShowWindow(hwnd, 9); // SW_RESTORE
         }
 
-        Native.keybd_event(0x12, 0, 0, 0); // VK_MENU down
-        Native.keybd_event(0x12, 0, 2, 0); // VK_MENU up
+        Unlock();
         Native.SetForegroundWindow(hwnd);
         Native.BringWindowToTop(hwnd);
+    }
+
+    // pressing and releasing Alt lifts the foreground lock of a background process
+    [SupportedOSPlatform("windows")]
+    private static void Unlock()
+    {
+        Native.keybd_event(0x12, 0, 0, 0); // VK_MENU down
+        Native.keybd_event(0x12, 0, 2, 0); // VK_MENU up
     }
 
     [SupportedOSPlatform("windows")]
@@ -229,6 +283,11 @@ public sealed class WindowFocus : IWindowFocus
         [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
         [return: MarshalAs(UnmanagedType.Bool)]
         public static extern bool BringWindowToTop(nint hwnd);
+
+        [DllImport("user32.dll")]
+        [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        public static extern bool AllowSetForegroundWindow(uint pid);
 
         [DllImport("user32.dll")]
         [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]

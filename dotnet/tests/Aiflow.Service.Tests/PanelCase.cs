@@ -27,6 +27,13 @@ public sealed class FakeWindows : IWindowFocus
     public void KeepFocus(nint previous, string title, double wait = 8) => Kept.Add(title);
 
     public void RaiseExplorer(string path, double wait = 5) => Explorers.Add(path);
+
+    /// <summary>The foreground grants in order: the pid, or <c>any</c> for <see cref="AllowAnyForeground"/>.</summary>
+    public List<string> Grants { get; } = [];
+
+    public void AllowForeground(int pid) => Grants.Add(pid.ToString(System.Globalization.CultureInfo.InvariantCulture));
+
+    public void AllowAnyForeground() => Grants.Add("any");
 }
 
 /// <summary>
