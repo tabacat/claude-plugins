@@ -1080,6 +1080,31 @@ public static class DemoFixture
             });
         }
 
+        // older events (yesterday and before), so that the panel groups the list by day and every colour shows up
+        var first = tasks.OfType<JsonObject>().Select(t => Py.Str(t["id"])).FirstOrDefault();
+        // anchored to the local calendar (the panel groups by the local day), and varied per project by the task id
+        if (first is not null)
+        {
+            var local = now.ToLocalTime();
+            var midnight = new DateTimeOffset(local.Date, local.Offset);
+            var v = first.Length % 3;
+            var yesterday = new[]
+            {
+                ("needs_human", 15, $"{first}: a human is needed — CI fails on a test from another task"),
+                ("plan_ready", 11, $"{first}: the plan is ready for discussion"),
+                ("needs_input", 13, $"{first}: the planner waits for your answer"),
+            }[v];
+            var older = new[]
+            {
+                ("error", 9, "tick failed: timeout 60 s"),
+                ("after_merge_failed", 16, $"{first}: after_merge failed — npm run build (exit 1)"),
+                ("merged", 10, $"{first}: merged into the base branch"),
+            }[v];
+            // the offset of `now`, so that the string sort by `at` stays the time order
+            events.Add(new JsonObject { ["at"] = Time.Iso(midnight.AddDays(-1).AddHours(yesterday.Item2).ToOffset(now.Offset)), ["kind"] = yesterday.Item1, ["task"] = null, ["text"] = yesterday.Item3 });
+            events.Add(new JsonObject { ["at"] = Time.Iso(midnight.AddDays(-3).AddHours(older.Item2).ToOffset(now.Offset)), ["kind"] = older.Item1, ["task"] = null, ["text"] = older.Item3 });
+        }
+
         return new JsonArray([.. events.OrderByDescending(e => Py.Str(e!["at"]), StringComparer.Ordinal).Select(e => e!.DeepClone())]);
     }
 

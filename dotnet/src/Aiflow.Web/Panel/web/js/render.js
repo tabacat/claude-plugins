@@ -1,7 +1,7 @@
 // The project header, events, node groups, the task menu, the tooltip and render.
 // Moved from the inline script of ui.html; main.js calls initRender() in the old statement order.
 import { S } from "./state.js";
-import { $, CHEV, FOLDER, GEAR, SERVER, T, WARN, api, esc, folderBtn, pl, pname, showEnded } from "./core.js";
+import { $, CHEV, FOLDER, GEAR, LOC, SERVER, T, WARN, api, esc, folderBtn, pl, plRu, pname, showEnded } from "./core.js";
 import { many } from "./dialogs.js";
 import { dis, fullTime, projClosed, renderUsage, sortProjects, time, toggleProject } from "./actions.js";
 import { renderLimits } from "./limits.js";
@@ -94,14 +94,41 @@ function renderProject(p) {
   </section>`;
 }
 
+// Heading of a day group: «Сегодня, 19 декабря», «Вчера, 18 декабря», then the date (with the year when it is not the current one).
+// The day is the LOCAL calendar day of the event, not the UTC date in the string.
+function dayTitle(d, now) {
+  const day = x => new Date(x.getFullYear(), x.getMonth(), x.getDate());
+  const ago = Math.round((day(now) - day(d)) / 864e5);
+  const date = d.toLocaleDateString(T("ru-RU", "en-US"), d.getFullYear() === now.getFullYear()
+    ? { day: "numeric", month: "long" } : { day: "numeric", month: "long", year: "numeric" });
+  return ago === 0 ? T("Сегодня, ", "Today, ") + date : ago === 1 ? T("Вчера, ", "Yesterday, ") + date : date;
+}
+
+// Events (already sorted, newest first) -> [{ key, title, items }], one group per local day, in the order of the events.
+export function groupEventsByDay(events, now = new Date()) {
+  const groups = [];
+  for (const e of events) {
+    const d = new Date(e.at);
+    const ok = !isNaN(d);
+    const key = ok ? `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}` : "";
+    let g = groups[groups.length - 1];
+    if (!g || g.key !== key) groups.push(g = { key, title: ok ? dayTitle(d, now) : "—", items: [] });
+    g.items.push(e);
+  }
+  return groups;
+}
+
 function renderEvents() {
   const all = [];
   for (const p of S.last.projects) for (const e of p.events || []) all.push({ ...e, proj: pname(p) });
   all.sort((a, b) => String(b.at).localeCompare(String(a.at)));
   const shown = all.slice(0, 60);
+  const hm = at => { const d = new Date(at); return isNaN(d) ? "" : d.toLocaleTimeString(LOC(), { hour: "2-digit", minute: "2-digit" }); };
+  $("evcount").textContent = shown.length ? T(`последние ${shown.length} ${plRu(shown.length, "событие", "события", "событий")}`, `last ${shown.length} ${pl(shown.length, "event", "events")}`) : "";
   setHTML($("evlist"), shown.length
-    ? shown.map(e => `<li class="${esc(e.kind)}"><time class="num">${time(e.at)}</time><span>${many() ? `<span class="proj">${esc(e.proj)}</span> ` : ""}${esc(e.text)}</span></li>`).join("")
-    : `<li><time></time><span>${T("Событий пока нет.", "No events yet.")}</span></li>`);
+    ? groupEventsByDay(shown).map(g => `<section aria-label="${esc(g.title)}"><h2>${esc(g.title)}</h2><ol>${g.items.map(e =>
+      `<li class="${esc(e.kind)}"><time>${hm(e.at)}</time><span class="evt">${many() ? `<span class="evp">${esc(e.proj)}</span>` : ""}<span class="tx">${esc(e.text)}</span></span></li>`).join("")}</ol></section>`).join("")
+    : `<div class="evempty">${T("Событий пока нет.", "No events yet.")}</div>`);
 }
 
 function renderSettingsProjects() {

@@ -6,7 +6,7 @@ import { addFiles, addProject, afterTask, allowPaths, amendTask, cancelTask, for
 import { act, toggleProject, toggleUsage } from "./actions.js";
 import { openUsage, renderUsagePage, setUsagePeriod, upage } from "./usage.js";
 import { setSel } from "./columns.js";
-import { goalLogDrop, goalMore, goalOpen, goalRoundsAdd, setGoalLog } from "./goals.js";
+import { goalLogDrop, goalMore, goalOpen, goalRoundsAdd, roundOpen, setGoalLog } from "./goals.js";
 import { amLog, amRerun, ciClose, ciIcon, ciOpen, ciRerun } from "./ci.js";
 import { setSteps, stepsDrop } from "./bricks.js";
 import { gotoTask, openOutside, render, setMenu } from "./render.js";
@@ -215,6 +215,8 @@ export function initVersion() {
     }
     const gtg = e.target.closest("[data-gtoggle]");
     if (gtg) { goalOpen.set(gtg.dataset.gtoggle, gtg.getAttribute("aria-expanded") !== "true"); return S.last && render(S.last); }
+    const grd = e.target.closest("[data-ground]");
+    if (grd) { roundOpen.set(grd.dataset.ground, grd.getAttribute("aria-expanded") !== "true"); return S.last && render(S.last); }
     const gm = e.target.closest("[data-goal-more]");
     if (gm) return gm.disabled ? undefined : goalMore(gm.dataset.project, gm.dataset.goalMore);
     const gr = e.target.closest("[data-goal-rounds]");
