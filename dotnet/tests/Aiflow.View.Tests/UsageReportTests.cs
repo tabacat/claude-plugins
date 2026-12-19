@@ -12,8 +12,8 @@ public sealed class UsageReportTests : ViewCase
     [Fact]
     public void ThePeriodsStartOnMondayThirtyDaysBackOrNever()
     {
-        Assert.Equal("2026-12-13T21:00:00Z", Time.Iso(UsageReport.Since("week", Clock)!.Value));
-        Assert.Equal("2026-11-14T21:00:00Z", Time.Iso(UsageReport.Since("month", Clock)!.Value));
+        Assert.Equal("2026-12-13T21:00:00+00:00", Time.Iso(UsageReport.Since("week", Clock)!.Value));
+        Assert.Equal("2026-11-14T21:00:00+00:00", Time.Iso(UsageReport.Since("month", Clock)!.Value));
         Assert.Null(UsageReport.Since("all", Clock));
         Assert.Equal("week", UsageReport.Period("year"));
         Assert.Equal("week", UsageReport.Period(string.Empty));

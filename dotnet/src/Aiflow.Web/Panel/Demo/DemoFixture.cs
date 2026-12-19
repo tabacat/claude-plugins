@@ -153,7 +153,7 @@ public static class DemoFixture
                 var seed = id.Sum(c => c) % 37;
                 var opus = i++ % 3 == 0;
                 rows.Add(UsageRow(id, id, "task", opus ? "claude-opus-5-5" : "claude-sonnet-5-5", seed, scale, opus ? 5 : 1));
-                if (Py.Float(t["rounds"]) > 0 ||state is "in_review" or "merged" or "ready" or "needs_human")
+                if (Py.Float(t["rounds"]) > 0 || state is "in_review" or "merged" or "ready" or "needs_human")
                 {
                     rows.Add(UsageRow(id, Lang.L($"{id} · ревью", $"{id} · review"), "reviewer", "deepseek-v4 · opencode", seed / 2, scale * 0.6, 0.1));
                 }

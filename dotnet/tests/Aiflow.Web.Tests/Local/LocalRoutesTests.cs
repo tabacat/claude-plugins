@@ -167,8 +167,14 @@ public sealed class LocalRoutesTests() : LocalCase("en"), IDisposable
             {
                 ["runs"] = new JsonArray(new JsonObject
                 {
-                    ["at"] = Time.Iso(), ["model"] = "m", ["steps"] = 4, ["input"] = 100, ["output"] = 10,
-                    ["cache_read"] = 0, ["cache_write"] = 0, ["cost"] = cost,
+                    ["at"] = Time.Iso(),
+                    ["model"] = "m",
+                    ["steps"] = 4,
+                    ["input"] = 100,
+                    ["output"] = 10,
+                    ["cache_read"] = 0,
+                    ["cache_write"] = 0,
+                    ["cost"] = cost,
                 }),
             });
             cost *= 4;
