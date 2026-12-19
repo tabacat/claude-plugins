@@ -640,6 +640,17 @@ public sealed class PanelActionsTests : PanelCase
             Assert.Equal(400, status);
             Assert.Contains("HTTP 403", Py.Str(body["error"]), StringComparison.Ordinal);
             Assert.Empty(registered);
+
+            // the same request again runs the setup again (the labels are tried again) and refuses again
+            var calls = gh.Calls.Count;
+            Assert.Equal(400, AddProject(ServicePanel(registered, seams), repo).Status);
+            Assert.True(gh.Calls.Count > calls);
+            Assert.Empty(registered);
+
+            // once gh can create the labels, the add goes through
+            gh.CallRc = 0;
+            Assert.Equal(200, AddProject(ServicePanel(registered, seams), repo).Status);
+            Assert.Single(registered);
         }
         finally
         {

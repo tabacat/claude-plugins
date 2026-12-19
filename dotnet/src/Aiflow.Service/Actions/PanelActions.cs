@@ -295,6 +295,9 @@ public sealed partial class PanelActions
                 failed, failed);
             if (failed.Count > 0)
             {
+                // the config written by this call goes away: the repository stays "not set up", so the next "Add" runs
+                // the whole setup again (the other steps are idempotent) instead of registering it half done
+                File.Delete(Path.Combine(store.Runs, "config.json"));
                 return Error(400, string.Join("\n", failed));
             }
         }
