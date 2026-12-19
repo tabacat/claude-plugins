@@ -173,6 +173,10 @@ async function run() {
       await wait(page, sc.panel.ready);
       if (sc.panel.setup) await sc.panel.setup(page);
       await page.waitForTimeout(600);
+      // the URL fragment (#settings, #usage) is also an element id: goto scrolls to it, and sticky elements
+      // are then measured from a scrolled page. Measure and shoot from the top, as the design is
+      await page.evaluate(() => window.scrollTo(0, 0));
+      await page.waitForTimeout(100);
       await shot(page, sc.panel, path.join(o.out, `${id}-panel.png`));
       const pRes = sc.pairs.length ? await measure(page, sc.panel.prelude, sc.panel.anchor, sc.pairs.map(x => x.p)) : { items: [] };
       await ctx.close();
