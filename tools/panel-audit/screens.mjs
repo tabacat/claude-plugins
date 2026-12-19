@@ -95,7 +95,7 @@ function limitsScreen(providers) {
 const CON_D = `const A = q('aside#steps'), TL = q('[role=tablist]', A), S = q('section[aria-label^="Консоль сессии"]', A);`;
 const CON_P = `const A = q('#steps'), TL = q('.stabs', A), S = q('#cbody');`;
 const CON_PARTS_D = `const H = k(S, 0), TAB = q('[role=tab][aria-selected=true]', TL) && q('[role=tab][aria-selected=true]', TL).parentElement,
-  PK = q('button[aria-haspopup=listbox]', H), ACTS = k(H, -1), LOG = q('[role=log]', S), FOOT = k(S, -1);`;
+  PK = q('button[aria-haspopup=listbox]', H), ACTS = k(H, -1), LOG = q('[role=log]', S);`;
 const CON_PARTS_P = `const H = q('#chead'), TAB = q('.ctab.on', TL), PK = q('.cpickbtn', H), ACTS = q('.cacts', H), LOG = q('#clog'), OUT = q('#ctext') && !q('#ctext').hidden && q('#ctext').offsetParent ? q('#ctext') : LOG;`;
 const CON_READY_D = `document.querySelector('aside#steps section[aria-label^="Консоль сессии"] [role=log] > div')`;
 const CON_READY_P = `document.querySelector('[data-act=open_session]') && document.querySelector('#coordbtn')`;
@@ -144,7 +144,7 @@ function paginationRibbon(page) {
   });
 }
 
-// the geometry of the console block: tab strip, header, body, input line
+// the geometry of the console block: tab strip, header, body
 function conPairs({ tab = true, picker = true, stop = false, bar = false, list = false } = {}) {
   const out = [];
   if (tab) out.push(
@@ -231,8 +231,7 @@ function statesScreen(card, openPanel, opts) {
       anchor: 'S', shot: 'S' },
     panel: { path: '/?demo=console', ready: CON_READY_P, setup: openPanel, prelude: `const S = q('#cbody'), TL = null;\n${CON_PARTS_P.replace(", TAB = q('.ctab.on', TL)", ', TAB = null')}`, anchor: 'S', shot: 'S' },
     // the card is 560 px high, the panel's column 1080: what hangs on the bottom edge is compared by x, w and h only
-    pairs: conPairs({ tab: false, ...opts }).map(x => x.name === 'console' || x.name === 'output' ? { ...x, g: 'xw' }
-      : ['input mark', 'meta', 'meta model', 'meta context', 'meta cost', 'meta session'].includes(x.name) ? { ...x, g: (x.g || '').replace('y', '') } : x),
+    pairs: conPairs({ tab: false, ...opts }).map(x => x.name === 'console' || x.name === 'output' ? { ...x, g: 'xw' } : x),
   };
 }
 
