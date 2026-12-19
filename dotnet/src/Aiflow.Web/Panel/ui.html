@@ -194,7 +194,7 @@ header.top { position: sticky; top: 0; z-index: 30; background: var(--surface); 
 main { max-width: none; }
 header.top { margin-bottom: 0; }
 .banner { margin: 0 0 16px; }
-.banner code { font-family: ui-monospace, Consolas, monospace; font-size: 12px; }
+.banner code { font-family: var(--mono); font-size: 12px; }
 .split { display: grid; grid-template-columns: 248px minmax(0, 1fr) var(--steps-w, 384px); margin: 0 calc(-1 * var(--pad)) -40px;
   min-height: calc(100vh - var(--head-h, 64px)); }
 .board { min-width: 0; padding: 16px 24px 40px; }
@@ -695,7 +695,7 @@ button.bh.go:hover .bn { text-decoration: underline; text-underline-offset: 3px;
 }
 /* состояния доски (дизайн v2.2.0): загрузка — скелет во всех трёх колонках, проектов нет — приглашение добавить */
 .skel + .skel { margin-top: 18px; }
-.prow .ppick:disabled { cursor: default; color: inherit; }
+.prow .ppick:disabled { cursor: default; color: inherit; opacity: 1; }
 .prow .sk.pn { width: 62%; height: 14px; min-height: 0; margin: 5px 0; border-radius: 6px; background: var(--step); }
 .pbar i.flat { background: var(--line); }
 .sskel { display: flex; flex-direction: column; gap: 8px; }
@@ -706,12 +706,12 @@ button.bh.go:hover .bn { text-decoration: underline; text-underline-offset: 3px;
   .prow .sk.pn, .sskel .a, .sskel .b { animation: skp 1.4s ease-in-out infinite; }
 }
 .empty-card { background: var(--surface); border-radius: 12px; padding: 56px 48px; display: flex; flex-direction: column; align-items: center; gap: 10px; text-align: center; margin-bottom: 18px; }
-.empty-card svg { width: 40px; height: 40px; color: #aab2ac; }
+.empty-card svg { width: 40px; height: 40px; color: var(--ctl-hover); }
 .empty-card h2 { font-size: 18px; font-weight: 700; margin: 0; }
 .empty-card p { margin: 0; max-width: 480px; font-size: 13.5px; line-height: 1.5; color: var(--muted); }
 .empty-card p.alt { margin-top: 4px; max-width: none; font-size: 13px; }
 .empty-card .go { margin-top: 6px; }
-.empty-card code { font-family: ui-monospace, Consolas, monospace; font-size: 12.5px; background: var(--line); color: var(--ink); padding: 1px 5px; border-radius: 4px; }
+.empty-card code { font-family: var(--mono); font-size: 12.5px; background: var(--line); color: var(--ink); padding: 1px 5px; border-radius: 4px; }
 .skel p { color: var(--muted); font-size: 13.5px; margin: 8px 0; }
 /* легенда индикаторов — в окне по кнопке «?» наверху левой панели; цвет бруска и слово состояния — одного цвета */
 .helpbtn { flex: none; width: 34px; height: 34px; min-height: 0; padding: 0; border-radius: 50%; font-size: 15px; font-weight: 650; }
@@ -1038,7 +1038,7 @@ body.modal-open { overflow: hidden; }
 .addp-dlg p.foot { font-size: 12.5px; color: var(--muted); }
 .offline { color: var(--w-fail); }
 .is-off .tabpanel { opacity: .55; }
-.is-off .steps, .is-off .railbar { opacity: .6; }
+html:not(.conwin) .is-off .steps, .is-off .railbar { opacity: .6; }
 
 @media (max-width: 860px) {
   .top-in { padding: 8px 0; }
@@ -5124,6 +5124,7 @@ function hideOffline() {
 }
 
 async function load() {
+  lastLoad = Date.now();  // и первая загрузка при старте: отсчёт до следующей попытки идёт от неё
   try {
     const s = (await api("GET", "/api/state")).data;
     hideOffline();
