@@ -89,7 +89,210 @@ function limitsScreen(providers) {
   };
 }
 
+// ---------- session console (BoardSplitConsole*, BoardSplitCoordinator, SessionConsole, SessionConsoleStates) ----------
+// The design draws the console in the right column of BoardSplit (a tab of the aside) or as SessionConsole alone;
+// the panel's console is #cbody inside aside#steps. The demo panel (/?demo=console) has the tasks of DemoFixture.
+const CON_D = `const A = q('aside#steps'), TL = q('[role=tablist]', A), S = q('section[aria-label^="Консоль сессии"]', A);`;
+const CON_P = `const A = q('#steps'), TL = q('.stabs', A), S = q('#cbody');`;
+const CON_PARTS_D = `const H = k(S, 0), TAB = q('[role=tab][aria-selected=true]', TL) && q('[role=tab][aria-selected=true]', TL).parentElement,
+  PK = q('button[aria-haspopup=listbox]', H), ACTS = k(H, -1), LOG = q('[role=log]', S), FOOT = k(S, -1);`;
+const CON_PARTS_P = `const H = q('#chead'), TAB = q('.ctab.on', TL), PK = q('.cpickbtn', H), ACTS = q('.cacts', H), LOG = q('#clog'), FOOT = q('#cfoot'), OUT = q('#ctext') && !q('#ctext').hidden && q('#ctext').offsetParent ? q('#ctext') : LOG;`;
+const CON_READY_D = `document.querySelector('aside#steps section[aria-label^="Консоль сессии"] [role=log] > div')`;
+const CON_READY_P = `document.querySelector('[data-act=open_session]') && document.querySelector('#coordbtn')`;
+
+// The demo server keeps the terminals that earlier runs opened and the panel restores their tabs: close them first,
+// so the tab strip holds only the console of the screen
+async function closeTabs(page) {
+  await page.waitForTimeout(700);
+  await page.evaluate(() => document.querySelectorAll('#ctabs .cx').forEach(b => b.click()));
+  await page.waitForTimeout(300);
+}
+// open the console of a task row in the demo panel; `more` goes on (pick a session, widen)
+function openCon(task, more) {
+  return async (page) => {
+    await closeTabs(page);
+    const sel = `[data-act=open_session][data-id="${task}"], [data-act=open_reviewer][data-id="${task}"], button.thead[data-id="${task}"]`;
+    await page.waitForSelector(sel, { state: 'attached' });
+    await page.evaluate((s) => document.querySelector(s).click(), sel);
+    await page.waitForFunction(() => !document.querySelector('#cbody').hidden && document.querySelector('#chead .cstate'));
+    await page.waitForTimeout(900);
+    if (more) await more(page);
+    await page.mouse.move(5, 5);  // no hover on the buttons
+    await page.waitForTimeout(200);
+  };
+}
+const openCoord = async (page) => {
+  await closeTabs(page);
+  await page.click('#coordbtn');
+  await page.waitForFunction(() => !document.querySelector('#cbody').hidden && document.querySelector('#chead .cstate'));
+  await page.waitForTimeout(900);
+  await page.mouse.move(5, 5);
+  await page.waitForTimeout(200);
+};
+const clickWide = async (page) => { await page.click('#chead [data-cact=wide]'); await page.waitForTimeout(400); };
+const openPicker = async (page) => { await page.click('#chead .cpickbtn'); await page.waitForTimeout(300); };
+// api-pagination-fix as the design's BoardSplit draws its session list: План, Обсуждение, Реализация, then the rounds
+// (р1 ревью, р1 правки done; р2 ревью running). The demo has all of them except «Обсуждение», which is inserted here
+function paginationRibbon(page) {
+  return routeState(page, s => {
+    for (const p of s.projects || []) for (const t of p.tasks || []) {
+      if (t.id !== 'api-pagination-fix') continue;
+      const items = t.session_steps.items, i = items.findIndex(x => x.role === 'planner');
+      if (i < 0) continue;
+      items.splice(i + 1, 0, { ...items[i], key: 'disc', sid: 'demo-disc', label: 'Обсуждение', step: items[i].step + 1 });
+    }
+  });
+}
+
+// the geometry of the console block: tab strip, header, body, input line
+function conPairs({ tab = true, picker = true, stop = false, bar = false, foot = true, list = false, model = true } = {}) {
+  const out = [];
+  if (tab) out.push(
+    { name: 'column', d: 'A', p: 'A', g: 'wh', s: 'fill' },
+    { name: 'tab strip', d: 'TL', p: 'TL', g: 'xywh', s: 'fill' },
+    // the count after «Текущие шаги» and the task name are data (13 steps / 8; the task of the demo): widths and the x of
+    // what follows them are not compared where the text differs
+    { name: 'steps tab', d: 'k(TL, 0)', p: `q('#stepstab')`, g: 'xyh', s: 'type,fill' },
+    { name: 'console tab', d: 'TAB', p: 'TAB', g: 'yh', s: 'fill' },
+    { name: 'tab button', d: 'k(TAB, 0)', p: 'k(TAB, 0)', g: 'yh', s: 'type' },
+    { name: 'tab dot', d: 'k(TAB, 0, 0)', p: `q('.cdot', TAB)`, g: 'wh', s: 'fill' },
+    { name: 'tab role', d: 'k(TAB, 0, -1)', p: `q('.r', TAB)`, g: 'yh', s: 'type' },
+    { name: 'tab close', d: 'k(TAB, 1)', p: `q('.cx', TAB)`, g: 'ywh', s: 'fill' },
+    { name: 'collapse button', d: 'k(TL, -1)', p: `q('#stepsrail')`, g: 'xywh' },
+  );
+  out.push(
+    { name: 'console', d: 'S', p: 'S', g: tab ? 'xywh' : 'xw', s: 'fill' },
+    { name: 'head', d: 'H', p: 'H', g: tab ? 'xywh' : 'xw', s: 'fill' },
+    { name: 'head dot', d: 'k(H, 0)', p: `q('.cdot', H)`, g: 'xywh' },
+    { name: 'task', d: 'k(H, 1)', p: `q('.ctask', H)`, g: 'xyh', s: 'type' },
+  );
+  if (picker) out.push(
+    { name: 'picker', d: 'PK', p: 'PK', g: 'yh', s: 'type,fill' },
+    { name: 'picker label', d: 'k(PK, 0)', p: `q('.pl', PK)`, g: 'yh', s: 'type' },
+    { name: 'picker role', d: 'k(PK, 1)', p: `q('.pr', PK)`, g: 'yh', s: 'type' },
+    { name: 'picker count', d: 'k(PK, 2)', p: `q('.pn', PK)`, g: 'yh', s: 'type' },
+    { name: 'picker arrow', d: 'k(PK, 3)', p: `q('svg', PK)`, g: 'wh', s: 'color' },
+    { name: 'state word', d: 'PK.nextElementSibling', p: `q('.cstate', H)`, g: 'yh', s: 'type' },
+  ); else out.push(
+    { name: 'role', d: 'k(H, 2)', p: `q('.crole, .cpickbtn', H)`, g: 'xyh', s: 'type' },
+    { name: 'state word', d: 'k(H, 3)', p: `q('.cstate', H)`, g: 'yh', s: 'type' },
+  );
+  // the panel's «Вынести в окно» icon (a feature the design does not draw) widens the actions: the x of the group is
+  // not compared, the buttons are measured from the right edge
+  out.push({ name: 'actions', d: 'ACTS', p: 'ACTS', g: 'yh', s: 'fill' });
+  if (stop) out.push({ name: 'interrupt', d: 'k(ACTS, 0)', p: `q('.cbtn', ACTS)`, g: 'wh', s: 'type,fill' });
+  out.push(
+    { name: 'wide button', d: 'k(ACTS, -1)', p: `q('[data-cact=wide]', ACTS)`, g: 'xywh', s: 'fill' },
+    { name: 'wide icon', d: `q('svg', k(ACTS, -1))`, p: `q('svg', q('[data-cact=wide]', ACTS))`, g: 'xywh' },
+  );
+  if (list) out.push(
+    { name: 'list', d: `q('[role=listbox]', S)`, p: `q('.cpick', S)`, g: 'xywh', s: 'fill' },
+    { name: 'list group', d: `k(q('[role=listbox]', S), 0)`, p: `q('.cpick .pg')`, g: 'xywh', s: 'type,fill' },
+    { name: 'list option', d: `k(q('[role=listbox]', S), 1)`, p: `q('.cpick .po')`, g: 'xywh', s: 'type,fill' },
+    { name: 'list option dot', d: `k(q('[role=listbox]', S), 1, 0)`, p: `q('.cpick .po .cdot')`, g: 'xywh', s: 'fill' },
+    { name: 'list option label', d: `k(q('[role=listbox]', S), 1, 1)`, p: `q('.cpick .po .pt')`, g: 'xyh', s: 'type' },
+    { name: 'list open option', d: `q('[role=option][aria-selected=true]', S)`, p: `q('.cpick .po.on')`, g: 'xywh', s: 'type,fill' },
+    { name: 'list open option meta', d: `k(q('[role=option][aria-selected=true]', S), -1)`, p: `q('.cpick .po.on .pm')`, g: 'yh', s: 'type' },
+  );
+  if (bar) out.push(
+    { name: 'elsewhere bar', d: `q('[role=status]', S)`, p: `q('#cbar')`, g: 'xywh', s: 'type,fill' },
+    { name: 'bar text', d: `k(q('[role=status]', S), 0)`, p: `q('#cbar .txt')`, g: 'xyh', s: 'type' },
+    { name: 'take button', d: `q('button', q('[role=status]', S))`, p: `q('#cbar button')`, g: 'yh', s: 'type,fill' },
+  );
+  // what the eye sees as the output: #ctext (the transcript of a session without a terminal) covers #clog when it is shown.
+  // The output's padding (12/14/8) is the inset of the terminal host in the panel, so the box is compared, not the padding
+  // (the terminal draws on a canvas, so its text has no element to measure: its font, 14 px Cascadia Mono at line-height 1,
+  // is listed in the PR as a deliberate difference)
+  out.push({ name: 'output', d: 'LOG', p: `OUT`, g: 'xywh', s: 'color' });
+  if (foot && foot !== 'none') out.push(
+    { name: 'input block', d: 'FOOT', p: 'FOOT', g: 'xwh', s: 'fill' },
+    // the line's own colour is the design's inherited #1c211d, which every text in it overrides: the hint is compared below
+    { name: 'input line', d: 'k(FOOT, 0)', p: `q('.cin', FOOT)`, g: 'xwh', s: 'fill' },
+    { name: 'input mark', d: 'k(FOOT, 0, 0)', p: `q('.gt', FOOT)`, g: 'xywh', s: 'type' },
+    { name: 'input hint', d: 'k(FOOT, 0, 1)', p: `k(q('.cin', FOOT), 1)`, g: 'xwh', s: 'type' },
+    ...(stop ? [{ name: 'input caret', d: 'k(FOOT, 0, 2)', p: `k(q('.cin', FOOT), 2)`, g: 'xywh', s: 'fill' }] : []),
+    { name: 'meta', d: 'k(FOOT, 1)', p: `q('.cmeta', FOOT)`, g: 'xwh', s: 'type' },
+    { name: 'meta session', d: 'k(FOOT, 1, -1)', p: `q('.cmeta .sid', FOOT)`, g: 'yh', s: 'type' },
+  );
+  if (foot && model) out.push({ name: 'meta model', d: 'k(FOOT, 1, 0)', p: `k(q('.cmeta', FOOT), 0)`, g: 'xyh', s: 'type' });
+  return out;
+}
+// a screen of BoardSplit with the console open ↔ the demo panel with the task's console open
+function conScreen(file, openPanel, opts, designSetup, routes) {
+  return {
+    design: { file, ready: CON_READY_D, setup: designSetup, prelude: `${CON_D}\n${CON_PARTS_D}`, anchor: 'A', shot: 'A' },
+    panel: { path: '/?demo=console', ready: CON_READY_P, setup: openPanel, routes, prelude: `${CON_P}\n${CON_PARTS_P}`, anchor: 'A', shot: 'A' },
+    pairs: conPairs(opts),
+  };
+}
+const designPicker = async (page) => { await page.click('section[aria-label^="Консоль сессии"] button[aria-haspopup=listbox]'); await page.waitForTimeout(300); };
+// SessionConsoleStates: a card holds a SessionConsole of 560 px; the panel's column is 760 wide, so the grid of the
+// design is widened to three columns of 760
+const statesSetup = async (page) => {
+  await page.evaluate(() => { const g = document.querySelector('div[style*="grid-template-columns"]'); g.style.width = 'auto'; g.style.gridTemplateColumns = 'repeat(3, 760px)'; });
+  await page.waitForTimeout(300);
+};
+function statesScreen(card, openPanel, opts) {
+  return {
+    design: { file: 'project/SessionConsoleStates.dc.html', viewport: { width: 2400, height: 800 },
+      ready: `document.querySelectorAll('section[aria-label^="Консоль сессии"] [role=log]').length === 3`, setup: statesSetup,
+      prelude: `const S = qa('section[aria-label^="Консоль сессии"]')[${card}], TL = null;\n${CON_PARTS_D.replace("const H = k(S, 0), TAB = q('[role=tab][aria-selected=true]', TL) && q('[role=tab][aria-selected=true]', TL).parentElement,", 'const H = k(S, 0), TAB = null,')}`,
+      anchor: 'S', shot: 'S' },
+    panel: { path: '/?demo=console', ready: CON_READY_P, setup: openPanel, prelude: `const S = q('#cbody'), TL = null;\n${CON_PARTS_P.replace(", TAB = q('.ctab.on', TL)", ', TAB = null')}`, anchor: 'S', shot: 'S' },
+    // the card is 560 px high, the panel's column 1080: what hangs on the bottom edge is compared by x, w and h only
+    pairs: conPairs({ tab: false, ...opts }).map(x => x.name === 'console' || x.name === 'output' ? { ...x, g: 'xw' }
+      : ['input mark', 'meta', 'meta model', 'meta session'].includes(x.name) ? { ...x, g: (x.g || '').replace('y', '') } : x),
+  };
+}
+
+// SessionViewer: the dialog of a session's transcript (1100×860 on both sides, so the 3vh / 2vw padding is the design's 26 / 22)
+const viewerSetup = async (page) => {
+  await page.waitForSelector('[data-act=open_session][data-id="cache-cart-totals"]', { state: 'attached' });
+  await page.evaluate(async () => {
+    const s = await (await fetch('/api/state')).json();
+    const p = s.projects.find(x => (x.tasks || []).some(t => t.id === 'cache-cart-totals'));
+    openSessions(p.key, 'cache-cart-totals');
+  });
+  await page.waitForSelector('#viewer:not([hidden]) #vmsgs .msg');
+  await page.waitForTimeout(500);
+};
+const VIEWER = {
+  design: { file: 'project/SessionViewer.dc.html', viewport: { width: 1100, height: 860 }, ready: `document.querySelector('[role=dialog] h2') && document.querySelector('[role=dialog] button')`,
+    prelude: `const O = q('[role=dialog]').parentElement, B = q('[role=dialog]'), VH = k(B, 0), VM = k(B, 1);`, anchor: 'O', shot: 'O' },
+  panel: { path: '/?demo=console', viewport: { width: 1100, height: 860 }, ready: CON_READY_P, setup: viewerSetup,
+    prelude: `const O = q('#viewer'), B = q('#viewer .box'), VH = q('.vhead', B), VM = q('#vmsgs', B);`, anchor: 'O', shot: 'O' },
+  pairs: [
+    { name: 'dialog', d: 'B', p: 'B', g: 'xyw', s: 'fill' },
+    { name: 'head', d: 'VH', p: 'VH', g: 'xywh', s: 'fill' },
+    { name: 'title', d: `q('h2', VH)`, p: `q('.ttl', VH)`, g: 'xyh', s: 'type' },
+    { name: 'select', d: `q('select', VH)`, p: `q('select', VH)`, g: 'yh', s: 'type,fill' },
+    { name: 'close', d: `q('button', VH)`, p: `q('#vclose', VH)`, g: 'yh', s: 'type,fill' },
+    { name: 'messages', d: 'VM', p: 'VM', g: 'xyw', s: 'fill' },
+    { name: 'user message', d: `k(VM, 0)`, p: `q('.msg.user', VM)`, g: 'xw', s: 'type,fill' },
+    { name: 'user time', d: `k(VM, 0, 0)`, p: `q('.msg.user .when', VM)`, g: 'xyh', s: 'type' },
+    { name: 'assistant message', d: `k(VM, 1)`, p: `q('.msg.assistant', VM)`, g: 'xw', s: 'type,fill' },
+    { name: 'tool message', d: `k(VM, 2)`, p: `q('.msg.tool', VM)`, g: 'xw', s: 'type,fill' },
+    { name: 'tool time', d: `k(VM, 2, 0)`, p: `q('.msg.tool .when', VM)`, g: 'xyh', s: 'type' },
+    { name: 'assistant time', d: `k(VM, 1, 0)`, p: `q('.msg.assistant .when', VM)`, g: 'xyh', s: 'type' },
+  ],
+};
+
 export const SCREENS = {
+  // ---------- session console ----------
+  'console-viewer': VIEWER,
+  'console': conScreen('project/BoardSplitConsole.dc.html', openCon('cache-cart-totals'), { stop: true }),
+  'console-ask': conScreen('project/BoardSplitConsoleAsk.dc.html', openCon('push-settings'), {}),
+  'console-wide': conScreen('project/BoardSplitConsoleWide.dc.html', openCon('cache-cart-totals', clickWide), { stop: true }),
+  'console-past': conScreen('project/BoardSplitConsolePast.dc.html', openCon('api-pagination-fix', async (page) => {
+    await openPicker(page); await page.click('[data-cpick="r1-fix"]'); await page.waitForTimeout(900);
+  }), {}, undefined, paginationRibbon),
+  // the list of api-pagination-fix (6 sessions) is the mockup's; the panel's demo task has the same steps through the route
+  'console-picker': conScreen('project/BoardSplitConsole.dc.html', openCon('api-pagination-fix', openPicker), { list: true, stop: true }, designPicker, paginationRibbon),
+  'console-coordinator': conScreen('project/BoardSplitCoordinator.dc.html', openCoord, { picker: false, stop: true, model: false }),
+  'console-states-ask': statesScreen(0, openCon('push-settings'), { picker: false }),
+  'console-states-elsewhere': statesScreen(1, openCon('csv-export'), { picker: false, bar: true }),
+  'console-states-idle': statesScreen(2, openCon('refund-webhook'), { picker: false }),
+
   // ---------- Usage window (BoardSplitUsage, UsageScreen) ----------
   usage: {
     design: { file: 'project/BoardSplitUsage.dc.html', ready: `document.querySelector('main table tbody tr td button') && ${DESIGN_LIMITS_READY}`,
