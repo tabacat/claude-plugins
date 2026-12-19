@@ -31,6 +31,9 @@ public sealed class DemoPanel(string scenario, TimeProvider time) : IActionTarge
     // the terminals of the console scenario that an open action answered, by id
     private readonly ConcurrentDictionary<string, JsonObject> opened = new(StringComparer.Ordinal);
 
+    // the /api/state requests of the scenario offlinestale since it was chosen
+    private int staleCalls;
+
     /// <summary>The scenario of the command: the one of a browser without the cookie.</summary>
     public string Scenario => scenario;
 
@@ -63,6 +66,7 @@ public sealed class DemoPanel(string scenario, TimeProvider time) : IActionTarge
             if (request.Query.ContainsKey("demo"))
             {
                 var name = request.Query["demo"].LastOrDefault() ?? string.Empty;
+                Interlocked.Exchange(ref staleCalls, 0);
                 context.Response.Cookies.Append(Cookie, DemoFixture.Has(name) ? name : scenario, new CookieOptions
                 {
                     HttpOnly = true,
@@ -269,7 +273,8 @@ public sealed class DemoPanel(string scenario, TimeProvider time) : IActionTarge
             return Json(new JsonObject { ["error"] = "loading" }, StatusCodes.Status503ServiceUnavailable);
         }
 
-        if (current == DemoFixture.Offline)
+        // offlinestale: the first answer is the board, then the connection breaks (the counter restarts with the scenario)
+        if (current == DemoFixture.Offline || (current == DemoFixture.OfflineStale && Interlocked.Increment(ref staleCalls) > 1))
         {
             context.Abort();
             return Results.Empty;
