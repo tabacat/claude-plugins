@@ -214,7 +214,12 @@ function conPairs({ tab = true, picker = true, stop = false, bar = false, foot =
     { name: 'meta', d: 'k(FOOT, 1)', p: `q('.cmeta', FOOT)`, g: 'xwh', s: 'type' },
     { name: 'meta session', d: 'k(FOOT, 1, -1)', p: `q('.cmeta .sid', FOOT)`, g: 'yh', s: 'type' },
   );
-  if (foot && model) out.push({ name: 'meta model', d: 'k(FOOT, 1, 0)', p: `k(q('.cmeta', FOOT), 0)`, g: 'xyh', s: 'type' });
+  if (foot && model) out.push(
+    { name: 'meta model', d: 'k(FOOT, 1, 0)', p: `k(q('.cmeta', FOOT), 0)`, g: 'xyh', s: 'type' },
+    // context share and cost with tokens: the spans after the model, in the mockup's order
+    { name: 'meta context', d: 'k(FOOT, 1, 1)', p: `[...q('.cmeta', FOOT).querySelectorAll('span:not(.sid)')][1]`, g: 'xyh', s: 'type' },
+    { name: 'meta cost', d: 'k(FOOT, 1, 2)', p: `[...q('.cmeta', FOOT).querySelectorAll('span:not(.sid)')][2]`, g: 'xyh', s: 'type' },
+  );
   return out;
 }
 // a screen of BoardSplit with the console open ↔ the demo panel with the task's console open
@@ -241,7 +246,7 @@ function statesScreen(card, openPanel, opts) {
     panel: { path: '/?demo=console', ready: CON_READY_P, setup: openPanel, prelude: `const S = q('#cbody'), TL = null;\n${CON_PARTS_P.replace(", TAB = q('.ctab.on', TL)", ', TAB = null')}`, anchor: 'S', shot: 'S' },
     // the card is 560 px high, the panel's column 1080: what hangs on the bottom edge is compared by x, w and h only
     pairs: conPairs({ tab: false, ...opts }).map(x => x.name === 'console' || x.name === 'output' ? { ...x, g: 'xw' }
-      : ['input mark', 'meta', 'meta model', 'meta session'].includes(x.name) ? { ...x, g: (x.g || '').replace('y', '') } : x),
+      : ['input mark', 'meta', 'meta model', 'meta context', 'meta cost', 'meta session'].includes(x.name) ? { ...x, g: (x.g || '').replace('y', '') } : x),
   };
 }
 

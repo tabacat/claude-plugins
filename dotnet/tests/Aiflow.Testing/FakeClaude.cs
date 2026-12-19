@@ -106,7 +106,13 @@ public sealed class FakeClaude(TimeProvider? clock = null) : IClaude
             }
 
             s["state"] = "working";
-            Resumed.Add(new JsonObject { ["sid"] = sid, ["prompt"] = prompt, ["model"] = model, ["effort"] = effort });
+            var resumed = new JsonObject { ["sid"] = sid, ["prompt"] = prompt, ["model"] = model, ["effort"] = effort };
+            if (window > 0)
+            {
+                resumed["window"] = window;
+            }
+
+            Resumed.Add(resumed);
             return (sid, string.Empty);
         }
 
