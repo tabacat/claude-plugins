@@ -130,7 +130,7 @@ export function goalRoundList(p, t, n, curBody) {
     const open = roundOpen.has(key) ? roundOpen.get(key) : kind === "cur";
     const ids = e && e.tasks ? e.tasks : [];
     const sum = kind === "future" ? T("впереди", "ahead") : e && e.summary ? e.summary : ids.join(", ");
-    const res = kind === "future" || !e ? "" : roundResult(e, kind === "cur" && g.state === "human") + (e.total ? " · " + tasksWord(e.total) : "");
+    const res = kind === "future" || !e ? "" : kind === "past" && !e.total ? T("задач не было", "no tasks") : roundResult(e, kind === "cur" && g.state === "human") + (e.total ? " · " + tasksWord(e.total) : "");
     let body = "";
     if (open) {
       if (kind === "future") body = `<div class="gr-note">${esc(T(`Задачи круга поставит сессия цели, когда закончится круг ${r - 1}.`, `The goal session queues the round's tasks when round ${r - 1} ends.`))}</div>`;

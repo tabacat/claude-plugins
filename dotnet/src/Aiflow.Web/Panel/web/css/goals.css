@@ -54,7 +54,7 @@
 .gr-list { display: flex; flex-direction: column; gap: 2px; }
 .gr { display: flex; flex-direction: column; }
 .gr-head { display: flex; align-items: center; gap: 8px; width: 100%; min-width: 0; min-height: 0; box-sizing: border-box; padding: 6px 8px; border: 0; border-radius: 8px;
-  background: transparent; text-align: left; font-size: 12.5px; color: var(--goal-text); }
+  background: transparent; text-align: left; font-size: 12.5px; font-weight: 400; color: var(--goal-text); }
 .gr.cur > .gr-head { background: var(--goal-open); color: var(--goal-ink); }
 .gr-chev { flex: none; width: 10px; height: 10px; transition: transform .15s; }
 .gr-head[aria-expanded="true"] .gr-chev { transform: rotate(90deg); }
@@ -71,6 +71,7 @@
 .gr.future .gr-head { color: var(--faint); }
 .gr.future .gr-sum, .gr.future .gr-res { color: var(--faint); }
 .gr-body { padding: 4px 0 8px 26px; display: flex; flex-direction: column; gap: 6px; }
+.gr-note { font-size: 12.5px; color: var(--faint); padding: 2px 0; }
 .gr-it { position: relative; display: flex; align-items: center; gap: 10px; padding: 9px 14px; min-width: 0; font-size: 13px; }
 .gr-it + .gr-it { border-top: 1px solid var(--line); }
 .gr-ok { flex: none; width: 16px; height: 16px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 10px; font-weight: 700;
