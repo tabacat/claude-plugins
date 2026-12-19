@@ -300,9 +300,17 @@ public sealed class DemoModeTests() : LocalCase("ru")
             var id = t.GetProperty("id").GetString();
             Assert.True(t.GetProperty("tokens").GetInt64() > 0, id);
             Assert.True(t.GetProperty("cost").GetDouble() > 0, id);
-            var usage = t.GetProperty("usage");
-            var parts = new[] { "input", "output", "cache_read", "cache_write" }.Sum(k => usage.GetProperty(k).GetInt64());
+            // usage is keyed by model, as ViewState.TaskRow gives it: the token parts and the price of each model
+            var models = t.GetProperty("usage").EnumerateObject().ToList();
+            Assert.NotEmpty(models);
+            var parts = models.Sum(m => new[] { "input", "output", "cache_read", "cache_write" }.Sum(k => m.Value.GetProperty(k).GetInt64()));
             Assert.True(parts > t.GetProperty("tokens").GetInt64(), id);
+            Assert.All(models, m =>
+            {
+                Assert.True(m.Value.GetProperty("cache_write_1h").GetInt64() <= m.Value.GetProperty("cache_write").GetInt64(), id);
+                Assert.True(m.Value.GetProperty("cost").GetDouble() > 0, id);
+            });
+            Assert.Equal(t.GetProperty("cost").GetDouble(), models.Sum(m => m.Value.GetProperty("cost").GetDouble()), 6);
         });
     }
 

@@ -463,9 +463,11 @@ public sealed partial class PanelTests : IDisposable
         Assert.Contains("T(`цель: круг ${goal.goal_info.round}/${goal.goal_info.max} · задач: ${c.live}`", page, StringComparison.Ordinal);
         var sub = page.IndexOf("function projSub(", StringComparison.Ordinal);
         var waits = page.IndexOf("if (c.needs) return [\"wait\"", sub, StringComparison.Ordinal);
+        var asks = page.IndexOf("if (goal && goal.needs) return [\"wait\"", sub, StringComparison.Ordinal);
         var goal = page.IndexOf("if (goal) return [\"goal\"", sub, StringComparison.Ordinal);
         var plain = page.IndexOf("if (c.live) return [\"\", T(`задач: ${c.live}`", sub, StringComparison.Ordinal);
-        Assert.True(sub < waits && waits < goal && goal < plain);
+        // «ждут вас: N из M» keeps its place; the goal's own question comes after it
+        Assert.True(sub < waits && waits < asks && asks < goal && goal < plain);
         Assert.Contains(".prow .psub.goal { color: var(--goal-text); }", page, StringComparison.Ordinal);
         // narrow screen: a click on the board, the project list or the header closes the slide-out steps panel
         Assert.Contains("if (stepsOpen && matchMedia(\"(max-width: 1439px)\").matches && !e.target.closest(\"#steps\") && e.target.closest(\".board, .plist, header.top\")", page, StringComparison.Ordinal);

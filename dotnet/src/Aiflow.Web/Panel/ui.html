@@ -49,6 +49,11 @@
   --count-bg: #8A520A; --count-ink: #FFFFFF;
   /* результат CI: точка на шаге, значок в кирпиче, полоса и значки окна проверок */
   --hook-ok: #2F8A4A; --hook-fail: #B3261E; --hook-run: #4F7FD6; --hook-wait: #A86A12; --hook-on: #FFFFFF;
+  /* значения макета v2.2.0 (Button, CIChip, CIChecks, Menu, Dialog): наведение ghost, дуга и полоса «в очереди», «отменено»,
+     пункт меню в фокусе, тень окна проверок, кольцо фокуса кнопки и поля */
+  --ghost-hover: rgba(0, 0, 0, .06); --ci-queue: #D6B78A; --ci-bar-queue: #E0B25C; --ci-cancel: #8A918B; --menu-focus: #EEF2F9;
+  --sh-ci: 0 12px 36px rgba(20, 30, 22, .22), 0 0 0 1px #DDE1DD;
+  --ring: 0 0 0 3px rgba(31, 79, 168, .35); --ring-field: 0 0 0 3px rgba(31, 79, 168, .2);
   /* лимиты подписок: заливка шкалы по состоянию окна, дорожка, слово «в норме» */
   --lim-ok: #4F7FD6; --lim-pace: #C98A1F; --lim-out: #B3261E; --lim-track: #E6EBF3; --lim-good: #2E7D4F; --link: #1F4FA8;
   --pr-open: #1F7A3A; --pr-draft: #E4E8E4; --pr-draft-ink: #3F4741; --pr-merged: #6F42C1; --pr-closed: #B3261E;
@@ -81,6 +86,9 @@
     --w-run: #8FB3F5; --w-wait: #E3A23A; --w-fail: #F08A7C; --w-idle: #A9B3AC; --w-merged: #B794F6; --w-done: #62B686;
     --count-bg: #E3A23A; --count-ink: #111613;
     --hook-ok: #4DB36F; --hook-fail: #F08A7C; --hook-run: #7FA6EE; --hook-wait: #E3A23A; --hook-on: #111613;
+    --ghost-hover: rgba(127, 127, 127, .14); --ci-queue: color-mix(in srgb, var(--hook-wait) 55%, var(--surface));
+    --ci-bar-queue: color-mix(in srgb, var(--hook-wait) 55%, var(--surface)); --ci-cancel: var(--faint); --menu-focus: var(--focus-bg);
+    --sh-ci: var(--sh-pop); --ring: 0 0 0 3px rgba(143, 179, 245, .45); --ring-field: 0 0 0 3px rgba(143, 179, 245, .3);
     --lim-ok: #7FA6EE; --lim-pace: #E3A23A; --lim-out: #F08A7C; --lim-track: #2C3542; --lim-good: #62B686; --link: #8FB3F5;
     --pr-open: #238636; --pr-draft: #2C352F; --pr-draft-ink: #C9D1CB; --pr-merged: #8957E5; --pr-closed: #DA3633;
     --focus: 0 0 0 3px rgba(143, 179, 245, .45), 0 0 0 1px #8FB3F5;
@@ -115,7 +123,9 @@ button.primary:hover { background: var(--btn-hover); border-color: var(--btn-hov
 button.danger { color: var(--w-fail); border-color: var(--fail-line); }
 button.danger:hover { background: var(--fail-fill); border-color: var(--fail-ring); }
 button.ghost { background: transparent; color: inherit; border-color: currentColor; }
-button.ghost:hover { background: rgba(127, 127, 127, .14); border-color: currentColor; }
+button.ghost:hover { background: var(--ghost-hover); border-color: currentColor; }
+/* кнопка в фокусе — кольцо 3px, как в Button макета; у меток, кирпичей и пунктов меню своё кольцо */
+button:not(.chip):not(.ci-chip):not(.brick):not(.menu-item):focus-visible { outline: none; box-shadow: var(--ring); }
 button.quiet { background: transparent; color: var(--ink-2); border-color: transparent; }
 button.quiet:hover { background: var(--step); border-color: transparent; }
 button.s { min-height: 28px; padding: 0 12px; font-size: 12.5px; border-radius: 6px; }
@@ -142,7 +152,7 @@ a.chip.pr:hover { filter: brightness(1.08); }
 .chip.holds { background: var(--surface); color: var(--ink-2); box-shadow: inset 0 0 0 1px var(--track); }
 .chip.serve { background: var(--serve-fill); color: var(--w-run); font-weight: 400; }
 .chip.dep-run { background: var(--run); color: var(--on-run); }
-.chip.dep-wait { background: var(--wait-fill); color: var(--wait-text); box-shadow: inset 0 0 0 1px var(--wait-ring); }
+.chip.dep-wait { background: var(--wait-fill); color: var(--w-wait); box-shadow: inset 0 0 0 1px var(--wait-ring); }
 .chip.dep-fail { background: var(--fail-fill); color: var(--fail-text); box-shadow: inset 0 0 0 1px var(--fail-ring); }
 .chip.dep-hold { background: var(--hold-a); color: var(--ink-2); }
 .chip.dep-done { background: var(--step); color: var(--muted); }
@@ -151,7 +161,7 @@ a.chip.pr:hover { filter: brightness(1.08); }
 .chip.q-paused { border-radius: 10px; padding: 3px 9px; font-size: 12.5px; font-weight: 400; background: var(--wait-fill); color: var(--wait-text); }
 .chip.q-paused a { color: inherit; }
 .chip.q-none { background: var(--surface-2); color: var(--ink-2); }
-.cnt { display: inline-block; min-width: 18px; border-radius: 9px; padding: 0 6px; font-size: 12px; font-weight: 600; line-height: 18px;
+.cnt { display: inline-block; min-width: 16px; border-radius: 9px; padding: 0 6px; font-size: 12px; font-weight: 600; line-height: 16px;
   text-align: center; background: var(--count-bg); color: var(--count-ink); }
 .cnt[hidden] { display: none; }
 
@@ -520,8 +530,8 @@ button.thead:hover .tterm, button.thead:focus-visible .tterm, .thead.con .tterm 
 .ci-ring circle { fill: none; stroke-width: 2.6; }
 .ci-ring .tr { stroke: var(--track); }
 .ci-ring .r-ok { stroke: var(--hook-ok); } .ci-ring .r-fail { stroke: var(--hook-fail); } .ci-ring .r-run { stroke: var(--hook-run); }
-.ci-ring .r-action { stroke: var(--hook-wait); } .ci-ring .r-queue { stroke: color-mix(in srgb, var(--hook-wait) 55%, var(--surface)); }
-.ci-ring .r-cancel { stroke: var(--faint); }
+.ci-ring .r-action { stroke: var(--hook-wait); } .ci-ring .r-queue { stroke: var(--ci-queue); }
+.ci-ring .r-cancel { stroke: var(--ci-cancel); }
 .ci-chip:hover { background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--ctl-hover); }
 .ci-chip b { font-weight: 700; font-size: 12px; }
 .ci-chip.ci-ok b { color: var(--hook-ok); } .ci-chip.ci-fail b { color: var(--hook-fail); }
@@ -531,19 +541,19 @@ button.thead:hover .tterm, button.thead:focus-visible .tterm, .thead.con .tterm 
 .cidot.ci-run { background: var(--hook-run); } .cidot.ci-wait { background: var(--hook-wait); }
 /* окно проверок CI: свой элемент, а не #tip — в него можно перевести указатель */
 .cipop { position: fixed; z-index: 80; width: 400px; max-width: calc(100vw - 16px); box-sizing: border-box; background: var(--surface); color: var(--ink);
-  border-radius: 10px; box-shadow: var(--sh-menu); display: flex; flex-direction: column; text-align: left; font-size: 12.5px; font-weight: 400; }
+  border-radius: 10px; box-shadow: var(--sh-ci); display: flex; flex-direction: column; text-align: left; font-size: 12.5px; font-weight: 400; }
 .cipop[hidden] { display: none; }
 .ci-head { padding: 12px 14px 10px; border-bottom: 1px solid var(--line); display: flex; flex-direction: column; gap: 6px; }
 .ci-title { display: flex; align-items: baseline; gap: 8px; }
 .ci-title b { font-size: 13.5px; font-weight: 600; }
 .ci-title code { font-size: 11.5px; color: var(--muted); }
 .ci-title .when { margin-left: auto; font-size: 11.5px; color: var(--muted); }
-.ci-bar { display: flex; height: 6px; border-radius: 3px; overflow: hidden; gap: 2px; background: var(--step); }
+.ci-bar { display: flex; height: 6px; border-radius: 3px; overflow: hidden; gap: 2px; }
 .ci-counts { display: flex; gap: 4px 10px; flex-wrap: wrap; color: var(--ink-2); font-size: 12px; }
 .ci-cnt { display: inline-flex; align-items: center; gap: 4px; }
-.b-fail { background: var(--hook-fail); } .b-action { background: var(--hook-wait); } .b-run { background: var(--hook-run); }
-.b-queue { background: color-mix(in srgb, var(--hook-wait) 55%, var(--surface)); } .b-ok { background: var(--hook-ok); }
-.b-cancel { background: var(--faint); } .b-skip { background: var(--track); }
+.b-fail { background: var(--hook-fail); } .b-action { background: var(--hook-wait); } .b-run { background: var(--run); }
+.b-queue { background: var(--ci-bar-queue); } .b-ok { background: var(--hook-ok); }
+.b-cancel { background: var(--ci-cancel); } .b-skip { background: var(--track); }
 .ci-sw { width: 8px; height: 8px; border-radius: 4px; display: inline-block; }
 .ci-list { padding: 4px 0; max-height: 360px; overflow-y: auto; }
 .ci-gh { display: flex; align-items: center; gap: 6px; padding: 8px 14px 4px; font-size: 11.5px; color: var(--muted); }
@@ -562,7 +572,7 @@ button.thead:hover .tterm, button.thead:focus-visible .tterm, .thead.con .tterm 
 .cji { width: 16px; height: 16px; display: block; }
 .cji .m { fill: none; stroke: var(--hook-on); stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
 .cji.ok circle { fill: var(--hook-ok); } .cji.fail circle { fill: var(--hook-fail); } .cji.action circle { fill: var(--hook-wait); }
-.cji.run .t { fill: none; stroke: var(--line-strong); stroke-width: 2; } .cji.run .a { fill: none; stroke: var(--hook-run); stroke-width: 2; stroke-linecap: round; transform-origin: 8px 8px; }
+.cji.run .t { fill: none; stroke: var(--live-line); stroke-width: 2; } .cji.run .a { fill: none; stroke: var(--run); stroke-width: 2; stroke-linecap: round; transform-origin: 8px 8px; }
 @media (prefers-reduced-motion: no-preference) { .cji.run .a { animation: cispin 1s linear infinite; } }
 @keyframes cispin { to { transform: rotate(360deg); } }
 #vertext { display: inline-flex; align-items: center; gap: 6px; }
@@ -571,8 +581,9 @@ button.thead:hover .tterm, button.thead:focus-visible .tterm, .thead.con .tterm 
 .hint.busy { display: flex; align-items: center; gap: 6px; }
 .cji.queue .d { stroke: none; }
 .cji.queue circle { fill: none; stroke: var(--hook-wait); stroke-width: 1.6; stroke-dasharray: 2.4 2.4; } .cji.queue .d { fill: var(--hook-wait); }
-.cji.cancel circle { fill: none; stroke: var(--faint); stroke-width: 1.6; } .cji.cancel path, .cji.skip path { fill: none; stroke: var(--faint); stroke-width: 1.6; stroke-linecap: round; }
-.cji.skip circle { fill: none; stroke: var(--track); stroke-width: 1.6; }
+.cji.cancel circle { fill: none; stroke: var(--ci-cancel); stroke-width: 1.6; } .cji.cancel path, .cji.skip path { fill: none; stroke: var(--ci-cancel); stroke-width: 1.6; stroke-linecap: round; }
+.cji.cancel path { stroke-linecap: butt; }
+.cji.skip circle { fill: none; stroke: var(--ctl-hover); stroke-width: 1.6; }
 /* брусок текущего шага (у закрытой задачи — последнего) и кнопка «Все шаги»; окно шагов — под ними */
 .bwrap { position: relative; padding-left: 20px; }
 .bricks { display: flex; align-items: stretch; gap: 4px; flex-wrap: wrap; min-width: 0; }
@@ -657,20 +668,20 @@ button.bh.go:hover .bn { text-decoration: underline; text-underline-offset: 3px;
   display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; line-clamp: 4; }
 .brick .bchips { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; margin-top: 2px; }
 .brick .bacts { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 4px; }
-.brick.run .chip.pill { background: rgba(255, 255, 255, .18); color: #fff; box-shadow: none; }
+.brick.run .chip.pill { background: rgba(255, 255, 255, .16); color: #fff; box-shadow: none; }
 /* меню «⋯» задачи */
 .menu-wrap { position: relative; }
 .menu-btn { min-height: 28px; padding: 0 8px; font-size: 18px; color: var(--muted); background: transparent; border-color: transparent; border-radius: 6px; }
 .menu-btn:hover, .menu-btn[aria-expanded="true"] { background: var(--step); border-color: transparent; color: var(--ink); }
 .task-menu { position: absolute; right: 0; top: calc(100% + 4px); z-index: 20; width: 240px; display: flex; flex-direction: column;
   background: var(--surface); border-radius: 10px; padding: 6px; box-shadow: var(--sh-menu); }
-.task-menu .menu-item { justify-content: space-between; background: none; border: 0; border-radius: 6px; padding: 8px 10px; min-height: 36px;
+.task-menu .menu-item { justify-content: space-between; gap: 8px; background: none; border: 0; border-radius: 6px; padding: 8px 10px; min-height: 36px;
   font-size: 13.5px; font-weight: 400; color: var(--ink); text-align: left; white-space: normal; line-height: 1.3; }
 .task-menu .menu-item .mmeta { font-size: 12px; color: var(--faint); }
 .task-menu .menu-item:hover:not(:disabled) { background: var(--surface-2); }
-.task-menu .menu-item:focus-visible { background: var(--focus-bg); box-shadow: inset 0 0 0 2px rgba(31, 79, 168, .35); }
+.task-menu .menu-item:focus-visible { outline: none; background: var(--menu-focus); box-shadow: inset 0 0 0 2px rgba(31, 79, 168, .35); }
+/* недоступный пункт сохраняет свой цвет («Снять» остаётся красным): его гасит только opacity .45 общего правила кнопок */
 .task-menu .menu-item.danger { color: var(--w-fail); }
-.task-menu .menu-item:disabled { color: var(--faint); }
 .menu-sep { height: 1px; background: var(--line); margin: 4px 0; }
 /* подсказка: появляется сразу, без задержки системной (title) */
 #tip { position: fixed; z-index: 90; background: var(--tip-bg); color: var(--tip-ink); padding: 6px 10px; border-radius: 6px;
@@ -709,6 +720,8 @@ button.bh.go:hover .bn { text-decoration: underline; text-underline-offset: 3px;
 .tlegend p.lgnote { color: var(--muted); font-size: 12.5px; }
 .tlegend .sw { display: flex; flex-direction: column; gap: 8px; font-size: 13.5px; color: var(--ink-2); }
 .tlegend .sw > span { display: inline-flex; align-items: center; gap: 6px; }
+.tlegend .sw > span:has(.ci-chip) { align-items: flex-start; }
+.tlegend p.foot { line-height: 1.5; }
 .tlegend .lsw { display: inline-block; width: 18px; height: 10px; border-radius: 3px; flex: none; }
 .lsw.done { background: var(--step); }
 .lsw.run { background: var(--run); }
@@ -948,15 +961,15 @@ body.modal-open { overflow: hidden; }
 #pset .dh .icon-btn { margin: -4px -6px 0 0; }
 #pset .row { flex-wrap: wrap; }
 #pset input, #pset select { max-width: 100%; }
-.setting select { font: inherit; font-size: 14px; color: var(--ink); background: var(--surface); border: 1px solid var(--rule); border-radius: 6px; padding: 4px 8px; }
+.setting select { font: inherit; font-size: 14px; color: var(--ink); background: var(--surface); border: 1px solid var(--rule); border-radius: 6px; padding: 4px 8px; min-height: 34px; }
 .setting .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 .setting input {
   font: inherit; font-size: 14px; color: var(--ink); background: var(--surface); border: 1px solid var(--rule);
-  border-radius: 6px; padding: 5px 10px; flex: 1 1 280px; min-width: 0;
+  border-radius: 6px; padding: 5px 10px; flex: 1 1 280px; min-width: 0; min-height: 34px; box-sizing: border-box;
 }
 .setting input:focus-visible { outline: 2px solid var(--move); outline-offset: 1px; border-color: var(--move); }
 .setting .hint { color: var(--muted); font-size: 13.5px; margin-top: 6px; }
-.setting .hint code { color: var(--ink); }
+.setting .hint code { color: var(--ink); font-size: inherit; }
 .setting .hint.err, .setting #nodeinfo.err { color: var(--fail); }
 
 .foot { margin: 0; max-width: 860px; }
@@ -977,11 +990,12 @@ body.modal-open { overflow: hidden; }
 .dialog { width: min(520px, 100%); background: var(--surface); border-radius: 12px; box-shadow: var(--sh-dialog); padding: 22px 24px 20px;
   display: flex; flex-direction: column; gap: 14px; }
 .dialog .dh { display: flex; align-items: flex-start; gap: 12px; }
-.dialog h2 { font-size: 17px; font-weight: 700; margin: 0; flex: 1; overflow-wrap: anywhere; }
+.dialog h2 { font-size: 17px; font-weight: 700; margin: 0; flex: 1; overflow-wrap: anywhere; line-height: 1.35; }
 .dialog .dh .icon-btn { margin: -4px -6px 0 0; }
-.dialog p { margin: 0; color: var(--ink-2); font-size: 13.5px; }
-.dialog p.hint { color: var(--muted); font-size: 12.5px; }
-.dialog .note { background: var(--surface-2); border-radius: 8px; padding: 10px 12px; font-size: 13px; color: var(--ink-2); overflow-wrap: anywhere; }
+.dialog p { margin: 0; color: var(--ink-2); font-size: 13.5px; line-height: 1.5; }
+.dialog p.hint { color: var(--muted); font-size: 13px; }
+.dialog .note { background: var(--surface-2); border-radius: 8px; padding: 10px 12px; font-size: 13px; line-height: 1.5; color: var(--muted); overflow-wrap: anywhere; }
+.dialog textarea:focus-visible, .dialog select:focus-visible, .dialog label.f input:focus-visible { outline: none; box-shadow: var(--ring-field); }
 .dialog label.f { display: flex; flex-direction: column; gap: 6px; font-size: 12.5px; font-weight: 600; }
 .dialog textarea, .dialog select, .dialog label.f input { padding: 10px 12px; width: 100%; font-weight: 400; }
 .dialog textarea { resize: vertical; min-height: 96px; }
@@ -991,6 +1005,16 @@ body.modal-open { overflow: hidden; }
 .dialog .checks input { width: 16px; height: 16px; margin: 0; flex: none; accent-color: var(--ink); }
 .dialog .checks .tt { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .dialog .checks .st { margin-left: auto; font-size: 12px; color: var(--faint); white-space: nowrap; padding-left: 8px; }
+/* списки окон «После…» и «Разрешить пути» — как в Dialog макета: у «После…» рамка и строки через черту, у путей — плотный список */
+.dialog .checks.after { gap: 0; margin: 0; border: 1px solid var(--line); border-radius: 8px; }
+.dialog .checks.after label { padding: 9px 12px; border-radius: 0; }
+.dialog .checks.after label + label { border-top: 1px solid var(--line); }
+.dialog .checks.after .st { font-size: 12.5px; color: var(--faint); }
+.dialog .checks.paths { gap: 6px; margin: 0; }
+.dialog .checks.paths label { padding: 0; font-size: 13px; }
+.dialog .checks.paths label:hover { background: none; }
+.dialog .checks.paths code { font-size: 12.5px; }
+.dialog p.paths { font-size: 13px; }
 .dialog .err { color: var(--w-fail); font-size: 12.5px; }
 .dialog .err[hidden] { display: none; }
 .dialog .df { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }
@@ -1133,7 +1157,7 @@ html.conwin.desktop .chead { app-region: drag; -webkit-app-region: drag; min-hei
     <span><i class="lsw blocked"></i><span data-en="waiting for other tasks">ждёт другие задачи</span></span>
     <span><i class="lsw merged"></i><span data-en="merged">смержена</span></span>
     <span><i class="lsw ok"></i><span data-en="done or answered without a PR">выполнена или ответ дан, без PR</span></span>
-    <span><button type="button" class="ci-chip ci-ok" tabindex="-1" aria-hidden="true">CI <svg class="ci-ring" viewBox="0 0 16 16" aria-hidden="true"><circle class="tr" cx="8" cy="8" r="6"/><circle class="r-ok" cx="8" cy="8" r="6" pathLength="100" stroke-dasharray="66.67 33.33"/><circle class="r-run" cx="8" cy="8" r="6" pathLength="100" stroke-dasharray="33.33 66.67" stroke-dashoffset="-66.67"/></svg><b aria-hidden="true">2/3</b></button><span data-en="CI/CD — the CI chip of a task and of the main branch (next to its name in the project header): the ring shows the checks by state like on GitHub (green — passed, red — failed, blue — running), the number — passed of all; hover shows the checks">CI/CD — метка CI у задачи и у основной ветки (рядом с её именем в заголовке проекта): круг показывает проверки по состояниям, как на GitHub (зелёный — прошли, красный — упали, синий — идут), число — прошло из всех; наведение показывает проверки</span></span>
+    <span><button type="button" class="ci-chip ci-ok" tabindex="-1" aria-hidden="true">CI <svg class="ci-ring" viewBox="0 0 16 16" aria-hidden="true"><circle class="tr" cx="8" cy="8" r="6"/><circle class="r-ok" cx="8" cy="8" r="6" pathLength="100" stroke-dasharray="66.67 33.33"/><circle class="r-run" cx="8" cy="8" r="6" pathLength="100" stroke-dasharray="33.33 66.67" stroke-dashoffset="-66.67"/></svg><b aria-hidden="true">2/3</b></button><span data-en="CI/CD — the chip of a task and of the main branch: the ring shows the checks by state (green — passed, red — failed, blue — running), the number — passed of all; hover shows the checks">CI/CD — метка у задачи и у основной ветки: круг показывает проверки по состояниям (зелёный — прошли, красный — упали, синий — идут), число — прошло из всех; наведение показывает проверки</span></span>
   </div>
   <p class="lgnote" data-en="The “holds…” chip and the dependencies in a brick highlight the related tasks.">Метка «держит…» и зависимости в бруске подсвечивают связанные задачи.</p>
   <p class="foot" id="foot" data-en="Pause is per project: running sessions finish their turn, new ones do not start. To add a project, run <code>aiflow up</code> in its folder; to stop the service and this panel, <code>aiflow down</code>. Background Claude sessions keep running then; to stop them, press <code>Ctrl+X</code> in <code>claude agents</code>.">Пауза — у каждого проекта своя: работающие сессии доделают ход, новые не стартуют. Добавить проект — <code>aiflow up</code> в его каталоге; остановить службу и эту панель — <code>aiflow down</code>; фоновые сессии Claude при этом продолжат работать, остановить их — <code>Ctrl+X</code> в <code>claude agents</code>.</p>
@@ -1381,7 +1405,7 @@ html.conwin.desktop .chead { app-region: drag; -webkit-app-region: drag; min-hei
         <option value="fable">Fable</option>
         <option value="haiku">Haiku</option>
       </select>
-      <select id="ceffort">
+      <select id="ceffort" aria-label="Effort">
         <option value="" data-en="effort: default">effort: по умолчанию</option>
         <option value="low">effort: low</option>
         <option value="medium">effort: medium</option>
@@ -1687,9 +1711,9 @@ async function allowPaths(key, id) {
     ? `<p class="hint">${T("Уже разрешено: ", "Already allowed: ")}${t.allowed_paths.map(x => `<code>${esc(x)}</code>`).join(", ")}</p>` : "";
   const value = await dialog({
     title: T(`Разрешить пути для ${id}`, `Allow paths for ${id}`), ok: T("Разрешить", "Allow"),
-    body: `<p>${T("Задаче нужны защищённые пути. Разрешение действует только для неё, и задача продолжит работу.",
+    body: `<p class="paths">${T("Задаче нужны защищённые пути. Разрешение действует только для неё, и задача продолжит работу.",
       "The task needs protected paths. The permission applies to this task only, and the task then continues.")}</p>`
-      + (cand.length ? `<div class="checks">${cand.map(x => `<label><input type="checkbox" name="p" value="${esc(x)}" checked><code>${esc(x)}</code></label>`).join("")}</div>` : "")
+      + (cand.length ? `<div class="checks paths">${cand.map(x => `<label><input type="checkbox" name="p" value="${esc(x)}" checked><code>${esc(x)}</code></label>`).join("")}</div>` : "")
       + `<label class="f">${cand.length ? T("Другие пути", "Other paths") : T("Пути", "Paths")}<input name="more" spellcheck="false" placeholder="${T("glob от корня репозитория, через запятую", "globs from the repository root, comma-separated")}"></label>${had}`,
     read: f => {
       const list = [...f.querySelectorAll('input[name="p"]:checked')].map(x => x.value).concat(listOf(field(f, "more").value));
@@ -1709,9 +1733,9 @@ async function afterTask(key, id) {
     .concat([...cur].filter(d => !local.some(x => x.id === d)).map(d => `<label><input type="checkbox" name="d" value="${esc(d)}" checked><b>${esc(d)}</b><span class="st">${depTask(p, d) ? esc(depTask(p, d).label) : T("не найдена", "not found")}</span></label>`));
   const value = await dialog({
     title: T(`Начать ${id} после…`, `Start ${id} after…`), ok: T("Сохранить", "Save"),
-    body: `<p>${T("Задача начнётся, когда все отмеченные будут смержены; задача другого проекта — ещё и опубликована.",
+    body: `<p class="hint">${T("Задача начнётся, когда все отмеченные будут смержены; задача другого проекта — ещё и опубликована.",
       "The task starts when all the ticked ones are merged; a task of another project must also be published.")}</p>`
-      + (rows.length ? `<div class="checks">${rows.join("")}</div>` : "")
+      + (rows.length ? `<div class="checks after">${rows.join("")}</div>` : "")
       + `<label class="f">${T("Задача другого проекта", "A task of another project")}<input name="ext" spellcheck="false" placeholder="${T("проект/id, через запятую", "project/id, comma-separated")}"></label>`,
     read: f => {
       const on = new Set([...f.querySelectorAll('input[name="d"]:checked')].map(x => x.value).concat(listOf(field(f, "ext").value)));
@@ -2672,10 +2696,10 @@ function projSub(p, c) {
   if (p.paused) return ["", T("очередь на паузе", "queue paused")];
   const hold = p.review_hold;
   if (hold) return hold.rerun ? ["", T(`перезапуск сборки ${p.base}`, `rerun of the ${p.base} build`)] : ["fail", T(`${p.base} красная`, `${p.base} is red`)];
-  // незавершённая цель проекта: её вопрос — как «ждут вас», её круг — вместо простого «задач: N» (дизайн v2.2.0)
+  // незавершённая цель проекта: «ждут вас: N из M» остаётся первым, вопрос цели — следом, её круг — вместо простого «задач: N» (дизайн v2.2.0)
   const goal = (p.tasks || []).find(t => t.kind === "goal" && t.goal_info && !isEnded(t));
-  if (goal && goal.needs) return ["wait", T("цель ждёт вас", "the goal is waiting for you")];
   if (c.needs) return ["wait", T(`ждут вас: ${c.needs} из ${c.live}`, `waiting for you: ${c.needs} of ${c.live}`)];
+  if (goal && goal.needs) return ["wait", T("цель ждёт вас", "the goal is waiting for you")];
   if (goal) return ["goal", T(`цель: круг ${goal.goal_info.round}/${goal.goal_info.max} · задач: ${c.live}`, `goal: round ${goal.goal_info.round}/${goal.goal_info.max} · tasks: ${c.live}`)];
   if (c.live) return ["", T(`задач: ${c.live}`, `tasks: ${c.live}`)];
   return ["none", T("задач нет", "no tasks")];
@@ -3139,13 +3163,13 @@ function ciDot(t) {
   return `<span class="cidot ci-${h.cls}" data-tip="${esc(T(`CI: ${h.text}`, `CI: ${h.text}`))}" role="img" aria-label="${esc(T(`CI: ${h.text}`, `CI: ${h.text}`))}"></span>`;
 }
 const CI_ICONS = {
-  ok: `<circle cx="8" cy="8" r="7"/><path class="m" d="M4.8 8.2l2.2 2.2 4.2-4.6"/>`,
-  fail: `<circle cx="8" cy="8" r="7"/><path class="m" d="M5.6 5.6l4.8 4.8M10.4 5.6l-4.8 4.8"/>`,
-  action: `<circle cx="8" cy="8" r="7"/><path class="m" d="M8 4.5v4M8 11v.1"/>`,
-  run: `<circle class="t" cx="8" cy="8" r="6"/><path class="a" d="M8 2a6 6 0 0 1 6 6"/>`,
-  queue: `<circle cx="8" cy="8" r="6.2"/><circle class="d" cx="8" cy="8" r="1.7"/>`,
-  cancel: `<circle cx="8" cy="8" r="6.2"/><path d="M5 11l6-6"/>`,
-  skip: `<circle cx="8" cy="8" r="6.2"/><path d="M5.5 8h5"/>`,
+  ok: `<circle cx="8" cy="8" r="7"/><path class="m" d="M4.8 8.2l2.1 2.1 4.3-4.6"/>`,
+  fail: `<circle cx="8" cy="8" r="7"/><path class="m" d="M5.5 5.5l5 5M10.5 5.5l-5 5"/>`,
+  action: `<circle cx="8" cy="8" r="7"/><path class="m" d="M8 4.3v4.4M8 11.2v.4" style="stroke-width:1.8"/>`,
+  run: `<circle class="t" cx="8" cy="8" r="6.2"/><path class="a" d="M8 1.8a6.2 6.2 0 0 1 6.2 6.2"/>`,
+  queue: `<circle cx="8" cy="8" r="6.2"/><circle class="d" cx="8" cy="8" r="1.6"/>`,
+  cancel: `<circle cx="8" cy="8" r="6.3"/><path d="M3.8 12.2l8.4-8.4"/>`,
+  skip: `<circle cx="8" cy="8" r="6.3"/><path d="M5 8h6"/>`,
 };
 function ciIcon(b) { return `<svg class="cji ${b}" viewBox="0 0 16 16" aria-hidden="true">${CI_ICONS[b]}</svg>`; }
 function ciSecs(j) {
@@ -3314,8 +3338,10 @@ function ciPopHTML(ref) {
     groups.get(g).push(j);
   });
   let list = "";
+  // заголовок группы, как в CIChecks макета: имя workflow жирным, событие — обычным начертанием после точки
   for (const [g, js] of groups) {
-    list += `<div class="ci-gh"><b>${esc(g)}</b></div>`;
+    const wf = js[0].workflow, ev = js[0].event;
+    list += wf ? `<div class="ci-gh"><b>${esc(wf)}</b>${ev ? `<span>· ${esc(ev)}</span>` : ""}</div>` : `<div class="ci-gh"><b>${esc(g)}</b></div>`;
     for (const j of js) {
       const b = ciBucket(j.status), secs = ciSecs(j);
       list += `<div class="ci-job is-${b}">${`<span class="ic">${ciIcon(b)}</span>`}<span><span class="nm" title="${esc(j.name)}">${esc(j.name)}</span>${j.note ? `<span class="nt">${esc(j.note)}</span>` : ""}</span>`

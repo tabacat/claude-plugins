@@ -743,17 +743,24 @@ public static class DemoFixture
         return t;
     }
 
-    // what the task spent, as in the design: its tokens and their price, split into the parts of a ViewState usage
+    // what the task spent, as in the design: its tokens and their price, and a usage keyed by model as
+    // ViewState.TaskRow gives it (Prices.Priced: the token parts and the price of each model)
     private static JsonObject Spent(JsonObject t, long tokens, double cost)
     {
         t["tokens"] = tokens;
         t["cost"] = cost;
+        var write = tokens - (tokens / 5) - (tokens / 4);
         t["usage"] = new JsonObject
         {
-            ["input"] = tokens / 5,
-            ["output"] = tokens / 4,
-            ["cache_read"] = tokens * 12,
-            ["cache_write"] = tokens - (tokens / 5) - (tokens / 4),
+            ["claude-sonnet-5-5"] = new JsonObject
+            {
+                ["input"] = tokens / 5,
+                ["output"] = tokens / 4,
+                ["cache_read"] = tokens * 12,
+                ["cache_write"] = write,
+                ["cache_write_1h"] = write,
+                ["cost"] = cost,
+            },
         };
         return t;
     }
