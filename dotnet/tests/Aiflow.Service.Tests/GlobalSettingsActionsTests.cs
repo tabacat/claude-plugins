@@ -1,5 +1,6 @@
 using System.Text.Json.Nodes;
 using Aiflow.Core;
+using Aiflow.Server.Modes;
 
 namespace Aiflow.Service.Tests;
 
@@ -37,6 +38,28 @@ public sealed class GlobalSettingsActionsTests : PanelCase
         Assert.Equal(("panel", true, 90, true, "pause", false),
             (Py.AsString(body["session_open"]), (bool)body["console_keep_tabs"]!, (int)body["limits_warn_percent"]!,
                 (bool)body["limits_pace_notify"]!, Py.AsString(body["limits_on_exhausted"]), (bool)body["opencode_key_set"]!));
+    }
+
+    [Fact]
+    public void Machine_settings_need_no_project_and_never_carry_the_key()
+    {
+        Assert.Equal(200, Run("set_limits_warn_percent", new JsonObject { ["value"] = 95 }).Status);
+        Assert.Equal(200, Run("set_opencode_key", new JsonObject { ["value"] = "sk-secret-2" }).Status);
+        var none = PanelHost.ActionsOf(new LocalProjects(() => [], Clock), null, () => { }, Seams);
+
+        foreach (var (status, body) in new[]
+                 {
+                     Run("get_machine_settings", new JsonObject { ["project"] = null }),
+                     Run("get_machine_settings", new JsonObject { ["project"] = null }, actions: none),
+                 })
+        {
+            Assert.Equal(200, status);
+            Assert.Equal(("panel", true, 95, true, "pause", true),
+                (Py.AsString(body["session_open"]), (bool)body["console_keep_tabs"]!, (int)body["limits_warn_percent"]!,
+                    (bool)body["limits_pace_notify"]!, Py.AsString(body["limits_on_exhausted"]), (bool)body["opencode_key_set"]!));
+            Assert.Equal(6, body.Count);
+            Assert.DoesNotContain("sk-secret-2", PyJson.Line(body), StringComparison.Ordinal);
+        }
     }
 
     [Fact]

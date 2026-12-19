@@ -120,6 +120,33 @@ public sealed partial class PanelTests : IDisposable
     }
 
     [Fact]
+    public async Task Page_adds_and_removes_projects_through_dialogs_and_shows_ci_on_project_rows()
+    {
+        using var user = await _host.UserAsync();
+
+        var html = await user.GetStringAsync("/");
+
+        // «+» at the heading of the list: hidden until the state says the panel is the service one
+        Assert.Contains("<button type=\"button\" class=\"addp\" id=\"addproj\" hidden aria-label=\"Добавить проект\"", html, StringComparison.Ordinal);
+        Assert.Contains("$(\"addproj\").hidden = !(s.service && !SERVER)", html, StringComparison.Ordinal);
+        foreach (var id in new[] { "addp-dir", "addp-checks", "addp-name", "addp-base", "addp-par", "addp-pick" })
+        {
+            Assert.Contains($"id=\"{id}\"", html, StringComparison.Ordinal);
+        }
+
+        Assert.Contains("action: \"probe_project\"", html, StringComparison.Ordinal);
+        Assert.Contains("action: \"add_project\"", html, StringComparison.Ordinal);
+        Assert.Contains("origin не задан — PR и CI не будут видны", html, StringComparison.Ordinal);
+        Assert.Contains("проект уже есть в службе", html, StringComparison.Ordinal);
+        // remove confirm: the sentence about working sessions only when there are some
+        Assert.Contains("Убрать проект ${p.name} из службы?", html, StringComparison.Ordinal);
+        Assert.Contains("const now = n ? \" \" + T(`Сейчас в работе ${n} ${plRu(n, \"сессия\", \"сессии\", \"сессий\")}", html, StringComparison.Ordinal);
+        // the base CI chip in the project row of the left list, the PR CI chip in the first line of a step card
+        Assert.Contains("${rowCiChip(p)}</span>${projBar(c)}", html, StringComparison.Ordinal);
+        Assert.Contains("<span class=\"sci\">${ciChip(me, t)}</span>", html, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task Csp_nonce_is_fresh_and_equals_every_script_nonce()
     {
         using var user = await _host.UserAsync();
@@ -321,6 +348,46 @@ public sealed partial class PanelTests : IDisposable
         Assert.Contains("Claude Code ещё не доверяет папке aiflow", page, StringComparison.Ordinal);
         Assert.Contains("Claude Code does not trust the aiflow folder yet", page, StringComparison.Ordinal);
         Assert.Contains("if (d.trust)", page, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Settings_page_has_five_sections_and_saves_the_machine_settings()
+    {
+        var page = File.ReadAllText(PluginFile("ui.html"));
+
+        // the nav: one button per card, the current one marked with aria-current
+        foreach (var id in new[] { "st-gen", "st-ver", "st-node", "st-con", "st-lim" })
+        {
+            Assert.Contains($"data-stsec=\"{id}\"", page, StringComparison.Ordinal);
+            Assert.Contains($"<section class=\"st-card\" id=\"{id}\"", page, StringComparison.Ordinal);
+        }
+
+        Assert.Contains("b.setAttribute(\"aria-current\", b.dataset.stsec === id ? \"true\" : \"false\")", page, StringComparison.Ordinal);
+        // the machine settings need no project: read with get_machine_settings, saved each with its own action
+        Assert.Contains("postAction({ action: \"get_machine_settings\" })", page, StringComparison.Ordinal);
+        foreach (var action in new[] { "set_session_open", "set_console_keep_tabs", "set_limits_warn_percent", "set_limits_pace_notify", "set_limits_on_exhausted" })
+        {
+            Assert.Contains($"saveMachine(\"{action}\"", page, StringComparison.Ordinal);
+        }
+
+        // JSON types: a number for the threshold, booleans from the checkboxes
+        Assert.Contains("\"limits_warn_percent\", Number(e.target.value)", page, StringComparison.Ordinal);
+        Assert.Contains("\"console_keep_tabs\", e.target.checked", page, StringComparison.Ordinal);
+        // the opencode key: a password field, sent once, never stored by the page
+        Assert.Contains("id=\"stockeyin\" class=\"st-in\" type=\"password\"", page, StringComparison.Ordinal);
+        Assert.Contains("postAction({ action: \"set_opencode_key\", value })", page, StringComparison.Ordinal);
+        var start = page.IndexOf("function ocKeyForm(open)", StringComparison.Ordinal);
+        var end = page.IndexOf("finally { btn.disabled = false; }", start, StringComparison.Ordinal);
+        Assert.True(start > 0 && end > start, "the opencode key form code was not found");
+        var keyCode = page[start..end];
+        Assert.Contains("$(\"stockeyin\").value = \"\";", keyCode, StringComparison.Ordinal);
+        foreach (var leak in new[] { "localStorage", "sessionStorage", "console.", "innerHTML", "textContent = value" })
+        {
+            Assert.DoesNotContain(leak, keyCode, StringComparison.Ordinal);
+        }
+        // the server shows only the version: the machine cards and their nav items are hidden there
+        Assert.Contains("for (const el of [$(\"st-gen\"), $(\"stnav-gen\"), $(\"st-node\"), $(\"stnav-node\"), $(\"st-con\"), $(\"stnav-con\"), $(\"st-lim\"), $(\"stnav-lim\")]) el.hidden = true;",
+            page, StringComparison.Ordinal);
     }
 
     [Fact]

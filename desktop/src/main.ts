@@ -8,7 +8,7 @@ import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { app, BrowserWindow, ipcMain, Menu, nativeTheme, screen, session, shell } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, screen, session, shell } from "electron";
 import { parseArgs } from "./args";
 import { placement } from "./bounds";
 import { nextStep, ping } from "./channel";
@@ -340,6 +340,14 @@ if (!app.requestSingleInstanceLock()) {
     const v = value as { color?: unknown; symbolColor?: unknown } | null;
     if (!v || !isHexColor(v.color) || !isHexColor(v.symbolColor)) return;
     sender.setTitleBarOverlay({ color: v.color, symbolColor: v.symbolColor, height: OVERLAY_HEIGHT });
+  });
+
+  // the folder of a new project ("Add project" of the panel): the system picker over the panel window
+  ipcMain.handle("aiflow:pick-folder", async (event): Promise<string | null> => {
+    const sender = BrowserWindow.fromWebContents(event.sender);
+    if (!sender || sender.isDestroyed() || !isPanel(event.senderFrame?.url ?? "", origin())) return null;
+    const picked = await dialog.showOpenDialog(sender, { properties: ["openDirectory"] });
+    return picked.canceled || picked.filePaths.length === 0 ? null : picked.filePaths[0];
   });
 
   // torn-off console windows outlive the main window: the app quits when the last window closes
