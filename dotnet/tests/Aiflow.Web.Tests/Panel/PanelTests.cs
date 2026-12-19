@@ -3,6 +3,7 @@ using System.Text.RegularExpressions;
 using Aiflow.Server.Auth;
 using Aiflow.Server.Nodes;
 using Aiflow.Server.Panel;
+using Aiflow.Server.Panel.Demo;
 using Aiflow.Server.Tests.Nodes;
 
 namespace Aiflow.Server.Tests.Panel;
@@ -765,6 +766,40 @@ public sealed partial class PanelTests : IDisposable
         Assert.Contains("font-size: 12px; font-weight: 600; line-height: 1.35;", page, StringComparison.Ordinal);
         // «⋯» menu items: the focused item has the blue inset ring and no outline offset
         Assert.Contains(".task-menu .menu-item:focus-visible { outline: none; outline-offset: 0; background: var(--menu-focus); box-shadow: inset 0 0 0 2px rgba(31, 79, 168, .35); }", page, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Steps_window_and_task_rows_keep_the_values_fitted_to_the_mockup()
+    {
+        var page = File.ReadAllText(PluginFile("ui.html"));
+
+        // the brick of a closed task names its end and the date (StatesRows: «Смержена» / «Снята на реализации»)
+        Assert.Contains("T(\"Смержена\", \"Merged\")", page, StringComparison.Ordinal);
+        Assert.Contains("T(\"Снята на \" + AT_RU[stage]", page, StringComparison.Ordinal);
+        // the «⋯» button of a row is regular weight (TaskRow)
+        Assert.Contains("font-size: 18px; font-weight: 400; color: var(--muted)", page, StringComparison.Ordinal);
+        // «Все шаги» button and window (TaskRow, BoardSplitConsolePast): 400 px, 6 px padding, 18 px marks, 24 px links
+        Assert.Contains("padding: 0 12px; min-height: 46px; border-radius: 8px;", page, StringComparison.Ordinal);
+        Assert.Contains("width: 400px; max-width: calc(100vw - 32px); max-height: 460px;", page, StringComparison.Ordinal);
+        Assert.Contains(".steppop .sph { display: flex; align-items: center; gap: 8px; padding: 6px 8px 8px; }", page, StringComparison.Ordinal);
+        Assert.Contains(".sprow { display: flex; align-items: flex-start; gap: 10px; padding: 8px; border-radius: 8px;", page, StringComparison.Ordinal);
+        Assert.Contains(".sprow.opened { box-shadow: inset 3px 0 0 var(--run); }", page, StringComparison.Ordinal);
+        Assert.Contains(".spmark { flex: none; width: 18px; height: 18px; margin-top: 1px;", page, StringComparison.Ordinal);
+        Assert.Contains(".splink { height: 24px; min-height: 0; padding: 0 8px; border-radius: 6px; font-size: 11.5px; font-weight: 500;", page, StringComparison.Ordinal);
+        // task row: the dot of a row that waits for the user has the word colour, the time of a brick has the normal line height
+        Assert.Contains(".tdot.waiting { background: var(--w-wait); }", page, StringComparison.Ordinal);
+        Assert.Contains(".brick .bt { font-size: 11.5px; line-height: normal; opacity: .85; }", page, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Rows_demo_scenario_has_a_task_in_every_state_of_the_design()
+    {
+        Assert.Contains("rows", DemoFixture.Names);
+        var state = DemoFixture.State(DemoFixture.RowsName, DateTimeOffset.UtcNow);
+        var tasks = state["projects"]!.AsArray()[0]!["tasks"]!.AsArray();
+        var states = tasks.Select(t => (string)t!["state"]!).ToHashSet();
+
+        Assert.Superset(new HashSet<string> { "in_progress", "plan_review", "needs_human", "new", "in_review", "discussing", "merged", "cancelled" }, states);
     }
 
     [Fact]

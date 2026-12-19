@@ -533,7 +533,7 @@ body.sdrag { user-select: none; cursor: col-resize; }
 .tl1 { display: flex; align-items: center; gap: 6px 10px; flex-wrap: wrap; min-height: 28px; }
 .tdot { position: relative; display: inline-block; width: 10px; height: 10px; border-radius: 50%; flex: none; background: var(--w-idle); }
 .tdot.moving { background: var(--run); }
-.tdot.waiting { background: var(--wait-ring); }
+.tdot.waiting { background: var(--w-wait); }
 .tdot.fail { background: var(--fail-ring); }
 .tdot.done { background: var(--w-done); }
 .tdot.merged { background: var(--w-merged); }
@@ -564,6 +564,7 @@ button.thead:hover .tterm, button.thead:focus-visible .tterm, .thead.con .tterm 
 .tword.waiting { color: var(--w-wait); }
 .tword.fail { color: var(--w-fail); }
 .tword.done { color: var(--w-done); }
+.tword.ok { color: var(--ok-text); }
 .tword.merged { color: var(--w-merged); }
 .tstep { font-size: 11.5px; color: var(--faint); white-space: nowrap; font-variant-numeric: tabular-nums; margin-left: -6px; }
 .tdates { font-size: 11.5px; color: var(--faint); white-space: nowrap; }
@@ -641,7 +642,8 @@ button.thead:hover .tterm, button.thead:focus-visible .tterm, .thead.con .tterm 
   background: var(--step); color: var(--ink-2); }
 .brick .bh { display: flex; align-items: baseline; gap: 8px; min-width: 0; white-space: nowrap; }
 .brick .bn { font-size: 12.5px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
-.brick .bt { font-size: 11.5px; opacity: .85; }
+.brick .bt { font-size: 11.5px; line-height: normal; opacity: .85; }
+.gbwrap .brick .bt { opacity: 1; }
 .brick.go { cursor: pointer; }
 .brick .bcount { margin-left: auto; align-self: center; font-size: 11px; font-weight: 600; opacity: .8; }
 /* сессия бруска открыта в консоли — сплошная обводка; та, что откроет щелчок по голове строки, — пунктир, пока голова под курсором */
@@ -787,7 +789,7 @@ button.bh.go:hover .bn { text-decoration: underline; text-underline-offset: 3px;
 .brick.run .chip.pill { background: rgba(255, 255, 255, .16); color: #fff; box-shadow: none; }
 /* меню «⋯» задачи */
 .menu-wrap { position: relative; }
-.menu-btn { min-height: 28px; padding: 0 8px; font-size: 18px; color: var(--muted); background: transparent; border-color: transparent; border-radius: 6px; }
+.menu-btn { min-height: 28px; padding: 0 8px; font-size: 18px; font-weight: 400; color: var(--muted); background: transparent; border-color: transparent; border-radius: 6px; }
 .menu-btn:hover, .menu-btn[aria-expanded="true"] { background: var(--step); border-color: transparent; color: var(--ink); }
 .task-menu { position: absolute; right: 0; top: calc(100% + 4px); z-index: 20; width: 240px; display: flex; flex-direction: column;
   background: var(--surface); border-radius: 10px; padding: 6px; box-shadow: var(--sh-menu); font-size: 13.5px; }
@@ -3228,7 +3230,7 @@ const goalOutNote = g => T(`Цель не достигнута за ${roundsWord
 const goalChip = (t, n) => { const g = t.goal_info; return `${T("цель", "goal")} · ${T("круг", "round")} ${n} ${T("из", "of")} ${g.max} · ${T("сделано", "done")} ${g.finished}/${g.tasks}`; };
 // Слово состояния и его цвет (класс tword)
 const GOAL_WORD = { deciding: [["решает круг", "deciding"], "goal"], waiting: [["идёт", "running"], "goal"], human: [["ждёт вас", "waiting for you"], "waiting"],
-  reached: [["достигнута", "reached"], "done"], out: [["застряла", "stuck"], "fail"], stopped: [["снята", "cancelled"], "fail"] };
+  reached: [["достигнута", "reached"], "ok"], out: [["застряла", "stuck"], "fail"], stopped: [["снята", "cancelled"], "fail"] };
 // Кнопки цели: ей нужен человек — «Ответить» (в консоли сессии цели) и «Ещё круги…»; круги кончились — «Ещё 5 кругов» и «Снять цель»
 function goalActs(p, t) {
   const g = t.goal_info, k = esc(p.key), id = esc(t.id), d = dis(p.key, t.id);
@@ -3862,6 +3864,9 @@ function ssRounds(p, t, opened) {
 const REVIEW = 5;  // «Ревью»: половинки раундов на его бруске, точка CI в окне «Все шаги» после него
 // Время на текущем шаге; раунд ревью — в описании («раунд 2 из 5»)
 function stepWhen(t, i) {
+  // a closed task (v2.2.0 StatesRows): the brick says when it was merged or cancelled
+  if (isEnded(t) && (t.state === "merged" || t.state === "cancelled") && (t.state_at || t.updated_at))
+    return time(t.state_at || t.updated_at);
   const live = !isEnded(t), m = live ? stepMin(t, i) : 0;
   return [m ? dur(m) : "", live && !t.rounds && t.review_lock ? T("на ревью", "in review") : ""].filter(Boolean).join(" · ");
 }
@@ -3885,7 +3890,11 @@ function bricks(p, t, st, extra, opened, pv) {
     : T(`Открыть консоль — ${ssRole(target)}`, `Open the console — ${ssRole(target)}`) + (target.started_at ? " · " + time(target.started_at) : "");
   const tip = [openTip, spent].filter(Boolean).join("\n");
   const count = own.length > 1 ? `<span class="bcount" title="${esc(T(`Сессий: ${own.length} — щелчок по названию открывает текущую, остальные в окне «Все шаги»`, `Sessions: ${own.length} — a click on the name opens the current one, the others are in the “All steps” window`))}">×${own.length}</span>` : "";
-  const headIn = `<span class="bn">${esc(STATIONS[stage])}</span>${when ? `<span class="bt">${esc(when)}</span>` : ""}${count}`;
+  // a closed task names its end («Смержена», «Снята на реализации»), the others the step
+  const AT_RU = ["очереди", "плане", "обсуждении", "реализации", "ожидании ревью", "ревью", "мерже", "готовности"];
+  const bname = t.state === "merged" ? T("Смержена", "Merged")
+    : t.state === "cancelled" ? T("Снята на " + AT_RU[stage], "Cancelled at " + STATIONS_EN[stage]) : STATIONS[stage];
+  const headIn = `<span class="bn">${esc(bname)}</span>${when ? `<span class="bt">${esc(when)}</span>` : ""}${count}`;
   const head = target ? `<button type="button" class="bh go" ${ssAttrs(p, t, target.key)} data-tip="${esc(tip)}" aria-label="${esc(STATIONS[stage] + ". " + openTip)}">${headIn}</button>`
     : `<span class="bh"${tip ? ` data-tip="${esc(tip)}"` : ""}>${headIn}</span>`;
   // у бруска с кнопками внутри (раунды, метки, действия) щелчок открывает сессию только по строке названия
