@@ -198,7 +198,7 @@ public sealed class DemoModeTests() : LocalCase("ru")
     }
 
     [Fact]
-    public async Task Board_and_limitsedge_have_every_window_state_and_a_provider_without_windows()
+    public async Task Board_and_limitsedge_have_every_window_state_and_a_provider_without_data()
     {
         await using var host = await DemoHost.StartAsync("board");
 
@@ -210,8 +210,10 @@ public sealed class DemoModeTests() : LocalCase("ru")
             .Select(w => w.GetProperty("state").GetString()).ToHashSet();
         Assert.Equal(["high", "idle", "no_data", "ok", "out", "pace"], states.Order(StringComparer.Ordinal));
         var claude = edge.Single(p => p.GetProperty("id").GetString() == "claude");
-        Assert.Equal(("no_data", "no_snapshot", 0), (claude.GetProperty("status").GetString(), claude.GetProperty("reason").GetString(),
-            claude.GetProperty("windows").GetArrayLength()));
+        // as the service does: a provider without data still lists its windows, each one no_data
+        Assert.Equal(("no_data", "no_snapshot"), (claude.GetProperty("status").GetString(), claude.GetProperty("reason").GetString()));
+        Assert.Equal(["no_data", "no_data"], claude.GetProperty("windows").EnumerateArray().Select(w => w.GetProperty("state").GetString()));
+        Assert.Equal(JsonValueKind.Null, claude.GetProperty("state").ValueKind);
         var opencode = edge.Single(p => p.GetProperty("id").GetString() == "opencode");
         Assert.Equal("error", opencode.GetProperty("status").GetString());
         Assert.Equal("no_data", opencode.GetProperty("windows").EnumerateArray().Single(w => w.GetProperty("id").GetString() == "month")

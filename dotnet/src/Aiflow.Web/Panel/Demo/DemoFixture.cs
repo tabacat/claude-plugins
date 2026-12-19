@@ -90,7 +90,7 @@ public static class DemoFixture
                     Provider("claude", "Claude", null, "claude_code", "no_data", "no_snapshot",
                         Lang.L("Нет снимка лимитов: он появится после первого ответа сессии Claude Code, запущенной aiflow.",
                             "No limits snapshot yet: it appears after the first answer of a Claude Code session started by aiflow."),
-                        null, null, []),
+                        null, null, [NoWindow("five_hour", 5 * hour), NoWindow("week", week)]),
                     Provider("opencode", "opencode", "Go", "opencode_api", "error", "network",
                         Lang.L("Не удалось связаться с opencode: показаны данные двухчасовой давности.",
                             "Could not reach opencode: the data is two hours old."),

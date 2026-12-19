@@ -798,6 +798,8 @@ button.bh.go:hover .bn { text-decoration: underline; text-underline-offset: 3px;
 .ut td.uempty { text-align: left; color: var(--muted); }
 .unote { color: var(--muted); font-size: 13px; margin: 0; max-width: 900px; }
 @media (max-width: 1100px) { .utiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } .lcards { grid-template-columns: minmax(0, 1fr); } }
+/* открыта консоль (BoardSplitUsageConsole): середина узкая — карточки лимитов друг под другом, как в макете */
+.split.con:not(.wide) .lcards { grid-template-columns: minmax(0, 1fr); }
 
 #events ol { list-style: none; margin: 0; padding: 0; max-width: 760px; }
 #events li { padding: 5px 0; display: grid; grid-template-columns: 52px minmax(0, 1fr); gap: 10px; font-size: 13.5px; }
@@ -2212,10 +2214,13 @@ function winTip(w) {
   if (w.state === "idle") return T(`${label}: окно ещё не началось, оно откроется с первым запросом.`,
     `${label}: the window has not started; it opens with the first request.`);
   if (!winLive(w)) return T(`${label}: нет данных.`, `${label}: no data.`);
-  const span = limDur(w.window_seconds), done = limDur((w.elapsed || 0) * (w.window_seconds || 0));
+  const span = limDur(w.window_seconds), done = limDur((w.elapsed || 0) * (w.window_seconds || 0)), r = resetWhen(w.resets_at);
+  // прогноз «кончится через» служба даёт только для ok и pace; у high и out — сколько осталось и когда сброс
   return T(`${label}: израсходовано ${pct(w.used_percent)}. Цель на сейчас ${pct(w.target_percent)}: прошло ${done} из ${span}. `,
     `${label}: ${pct(w.used_percent)} used. Target for now ${pct(w.target_percent)}: ${done} of ${span} passed. `)
-    + (w.runs_out_at ? T(`При этом темпе лимит кончится через ~${limDur(untilSec(w.runs_out_at))}, до сброса ${limDur(untilSec(w.resets_at))}.`,
+    + (w.state === "out" ? T(`Лимит исчерпан, сброс ${r}.`, `The limit is used up, resets ${r}.`)
+      : w.state === "high" ? T(`Осталось ${100 - Math.round(w.used_percent)}%, сброс ${r}.`, `${100 - Math.round(w.used_percent)}% left, resets ${r}.`)
+      : w.runs_out_at ? T(`При этом темпе лимит кончится через ~${limDur(untilSec(w.runs_out_at))}, до сброса ${limDur(untilSec(w.resets_at))}.`,
       `At this pace the limit runs out in ~${limDur(untilSec(w.runs_out_at))}, ${limDur(untilSec(w.resets_at))} before the reset.`)
       : T(`При этом темпе хватит до сброса (${resetWhen(w.resets_at)}).`, `At this pace it lasts until the reset (${resetWhen(w.resets_at)}).`));
 }
@@ -2236,12 +2241,15 @@ function worstWindow(p) {
 }
 const LIM_STATUS = { ok: ["в норме", "on track"], pace: ["темп выше цели", "pace above target"], high: ["почти всё", "almost used up"],
   out: ["исчерпан", "used up"] };
+// данные о лимитах есть, если хоть одно окно не no_data (не начавшееся окно — тоже данные). Провайдер без данных
+// служба присылает со всеми окнами в no_data, а limits: null — с пустым списком: оба случая — «нет данных».
+const limHasData = (p) => (p.windows || []).some(w => w && w.state !== "no_data");
 function limStatus(p) {
-  const w = worstWindow(p), st = (p.windows || []).length ? (w ? w.state : "ok") : "none";
+  const w = worstWindow(p), st = limHasData(p) ? (w ? w.state : "ok") : "none";
   return [st, st === "none" ? T("нет данных", "no data") : T(...LIM_STATUS[st])];
 }
 function limVerdict(p) {
-  if (!(p.windows || []).length) return T("Нет данных о лимитах.", "No limit data.");
+  if (!limHasData(p)) return T("Нет данных о лимитах.", "No limit data.");
   const w = worstWindow(p);
   if (!w || w.state === "ok") return T("Укладываетесь: до сброса всех окон хватит с запасом.", "On track: every window lasts until its reset with room to spare.");
   const label = winLabel(w.id), name = p.name || p.id;
@@ -2259,7 +2267,7 @@ function renderLimits(s) {
   const tip = T("Расход токенов и лимиты подробно: шкалы, цель на сейчас, прогноз", "Token usage and limits in detail: bars, target for now, forecast");
   const rows = limProviders(s.limits).map(p => {
     const wins = p.windows || [];
-    const right = wins.length ? wins.map(w => `<span title="${esc(winTip(w))}"><span class="ls">${esc(winLabel(w.id, true))}</span> `
+    const right = limHasData(p) ? wins.map(w => `<span title="${esc(winTip(w))}"><span class="ls">${esc(winLabel(w.id, true))}</span> `
       + `<b class="${winValClass(w)}">${winLive(w) ? pct(w.used_percent) : "—"}</b></span>`).join("")
       : `<span class="lnd" title="${esc(p.note || "")}">${T("нет данных", "no data")}</span>`;
     return `<div class="lrow"><span class="ln" title="${esc(p.name || p.id)}">${esc(p.name || p.id)}</span><span class="lw">${right}</span></div>`;
@@ -2271,8 +2279,8 @@ function renderLimits(s) {
 
 // карточка провайдера в окне «Расход»: вердикт, шкала каждого окна с меткой цели и прогнозом
 function limCard(p) {
-  const [st, word] = limStatus(p), wins = p.windows || [];
-  const plan = [p.plan, p.status === "error" && wins.length ? T("данные не обновились", "data not refreshed") : ""].filter(Boolean).join(" · ");
+  const [st, word] = limStatus(p), data = limHasData(p), wins = data ? p.windows : [];
+  const plan = [p.plan, p.status === "error" && data ? T("данные не обновились", "data not refreshed") : ""].filter(Boolean).join(" · ");
   const rows = wins.map(w => {
     const live = winLive(w), used = live ? Math.max(0, Math.min(100, w.used_percent || 0)) : 0;
     const target = live && w.target_percent != null ? Math.max(0, Math.min(100, w.target_percent)) : null;
@@ -2287,7 +2295,7 @@ function limCard(p) {
   return `<section class="lcard"><div class="lch"><h3>${esc(p.name || p.id)}</h3>${plan ? `<span class="lplan">${esc(plan)}</span>` : ""}`
     + `<span class="lst ${st}"${p.note ? ` title="${esc(p.note)}"` : ""}>${esc(word)}</span></div>`
     + `<p class="lverd">${esc(limVerdict(p))}</p>${rows.join("")}`
-    + (!wins.length && p.note ? `<p class="lnote">${esc(p.note)}</p>` : "") + `</section>`;
+    + (!data && p.note ? `<p class="lnote">${esc(p.note)}</p>` : "") + `</section>`;
 }
 
 // ---------- окно «Расход» (служба): период, плитки, таблица проект → задача ----------
@@ -2306,7 +2314,8 @@ function setUsagePeriod(v) {
 // загрузка раз в минуту, пока окно открыто, и сразу при смене периода или проекта; прежние данные видны, пока идёт новая
 async function loadUsage(force) {
   if (SERVER || upage.busy) return;
-  if (!force && upage.data && upage.key === uKey() && Date.now() - upage.at < 60000) return;
+  // at ставится и при ответе, и при ошибке: после неудачной первой загрузки следующая попытка — тоже через минуту
+  if (!force && upage.key === uKey() && Date.now() - upage.at < 60000) return;
   const key = uKey();
   upage.busy = true;
   renderUsagePage();
