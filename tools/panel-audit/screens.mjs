@@ -132,7 +132,7 @@ const openCoord = async (page) => {
 const clickWide = async (page) => { await page.click('#chead [data-cact=wide]'); await page.waitForTimeout(400); };
 const openPicker = async (page) => { await page.click('#chead .cpickbtn'); await page.waitForTimeout(300); };
 // api-pagination-fix as the design's BoardSplit draws its session list: План, Обсуждение, Реализация, then the rounds
-// (р1 ревью, р1 правки done; р2 ревью running). The demo has the rounds; the three steps before them are added here
+// (р1 ревью, р1 правки done; р2 ревью running). The demo has all of them except «Обсуждение», which is inserted here
 function paginationRibbon(page) {
   return routeState(page, s => {
     for (const p of s.projects || []) for (const t of p.tasks || []) {
