@@ -606,10 +606,10 @@ public static class DemoFixture
                 break;
             default:
                 log.Add(GoalLog(2, "Недельный отчёт и SQL для дашборда.", "weekly-report", "funnel-sql"));
-                tasks.Add(RoundTask(Running(Task("weekly-report", "Еженедельный отчёт по воронке", "in_progress", now, 40), now,
-                    "Собирает запрос к витрине заказов; тесты отчёта пишутся."), 2));
-                tasks.Add(RoundTask(Running(Task("funnel-sql", "SQL витрины для дашборда воронки", "in_progress", now, 25), now,
-                    "Пишет запросы витрины и тесты на них."), 2));
+                tasks.Add(RoundTask(Spent(Running(Task("weekly-report", "Еженедельный отчёт по воронке", "in_progress", now, 40), now,
+                    "Собирает запрос к витрине заказов; тесты отчёта пишутся."), 54_000, 0.18), 2));
+                tasks.Add(RoundTask(Spent(Running(Task("funnel-sql", "SQL витрины для дашборда воронки", "in_progress", now, 25), now,
+                    "Пишет запросы витрины и тесты на них."), 31_000, 0.11), 2));
                 goal = Goal(now, "goal_waiting", 2, 5, 3, log);
                 goal["activity"] = Lang.L("круг 2 из 10: идут weekly-report, funnel-sql", "round 2 of 10: weekly-report, funnel-sql run");
                 break;
@@ -622,7 +622,7 @@ public static class DemoFixture
 
     private static JsonObject BillingWorker(DateTimeOffset now)
     {
-        var invoice = Task("invoice-pdf", "PDF-счета с QR-кодом оплаты", "in_review", now, 300, pr: 88);
+        var invoice = Spent(Task("invoice-pdf", "PDF-счета с QR-кодом оплаты", "in_review", now, 300, pr: 88), 133_000, 0.47);
         invoice["rounds"] = 2;
         invoice["activity"] = "Ревью прошло; мерж ждёт зелёной сборки develop.";
         invoice["ci_checks"] = Checks(now, 88, ("build", "success"), ("test", "success"), ("lint", "success"));
@@ -646,7 +646,7 @@ public static class DemoFixture
 
     private static JsonObject DocsSite(DateTimeOffset now)
     {
-        var search = Task("search-index-rebuild", "Пересборка поискового индекса", "in_progress", now, 120, pr: 21);
+        var search = Spent(Task("search-index-rebuild", "Пересборка поискового индекса", "in_progress", now, 120, pr: 21), 64_000, 0.20);
         search["hold"] = new JsonObject { ["at"] = Ago(now, 35), ["reason"] = "manual" };
         search["activity"] = Lang.L("на паузе: очередь проекта остановлена", "paused: the project queue is stopped");
         var p = Project("docs-site", "main", 1, now, [search], baseCi: BaseCi(now, "main", "run", ("build", "ok"), ("deploy", "run")));
@@ -662,34 +662,37 @@ public static class DemoFixture
 
     private static JsonObject MobileApp(DateTimeOffset now)
     {
-        var push = Task("push-settings", "Настройки push-уведомлений", "planning", now, 30);
+        var push = Spent(Task("push-settings", "Настройки push-уведомлений", "planning", now, 30), 21_000, 0.06);
         push["needs"] = "вопрос планировщика: какие события слать по умолчанию?";
         push["questions"] = new JsonArray("Какие события слать по умолчанию?");
         push["session"] = Session("planner", "waiting", waiting: true);
-        var offline = Task("offline-cache", "Кеш ленты без сети", "ready", now, 200, pr: 214);
+        var offline = Spent(Task("offline-cache", "Кеш ленты без сети", "ready", now, 200, pr: 214), 176_000, 0.61);
         offline["ci_checks"] = Checks(now, 214, ("build", "success"), ("unit", "success"), ("lint", "success"), ("ios", "in_progress"), ("android", "in_progress"));
-        var dark = Running(Task("dark-mode", "Тёмная тема настроек", "in_progress", now, 55), now, null);
+        var dark = Spent(Running(Task("dark-mode", "Тёмная тема настроек", "in_progress", now, 55), now, null), 98_000, 0.33);
         return Project("mobile-app", "main", 3, now, [push, offline, dark]);
     }
 
     private static JsonObject ShopApi(DateTimeOffset now)
     {
-        var login = Task("login-rate-limit", "Лимит попыток входа", "needs_human", now, 260, pr: 57);
-        login["stage"] = 5;
+        var login = Spent(Task("login-rate-limit", "Лимит попыток входа", "needs_human", now, 260, pr: 57), 96_000, 0.31);
+        // the design: stuck on «Ждёт ревью» with a red CI and the protected path it asks for
+        login["stage"] = 4;
+        login["asks_paths"] = true;
+        login["wants_paths"] = new JsonArray(".github/workflows/*");
         login["needs"] = "CI падает на test_cart_totals — тест не из этой задачи.";
         login["action"] = Lang.L("посмотрите упавший тест и решите: чинить здесь или отдельной задачей", "look at the failed test and decide: fix it here or in a separate task");
         login["rounds"] = 3;
         login["ci_checks"] = Checks(now, 57, ("build", "success"), ("test_cart_totals", "failure"), ("lint", "success"));
-        var csv = Task("csv-export", "CSV-выгрузка заказов", "plan_review", now, 90, pr: 56);
+        var csv = Spent(Task("csv-export", "CSV-выгрузка заказов", "plan_review", now, 90, pr: 56), 48_000, 0.09);
         csv["pr_state"] = "draft";
         csv["needs"] = "Обсудить и одобрить план: три варианта формата дат.";
-        var pagination = Task("api-pagination-fix", "Пагинация в API заказов", "in_review", now, 180, pr: 58);
+        var pagination = Spent(Task("api-pagination-fix", "Пагинация в API заказов", "in_review", now, 180, pr: 58), 211_000, 0.89);
         pagination["rounds"] = 2;
         pagination["reviewer_session"] = "demo-reviewer";
         pagination["session_now"] = new JsonObject { ["role"] = "reviewer", ["label"] = "р2 · ревью" };
         pagination["ci_checks"] = Checks(now, 58, ("build", "success"), ("unit", "success"), ("integration", "success"), ("lint", "success"));
         pagination["session_steps"] = ReviewSteps(now, 2, approved: false);
-        var cache = Running(Task("cache-cart-totals", "Кешировать итоги корзины", "in_progress", now, 45), now, "Пишет тесты для totals_cache.py");
+        var cache = Spent(Running(Task("cache-cart-totals", "Кешировать итоги корзины", "in_progress", now, 45), now, "Пишет тесты для totals_cache.py"), 37_000, 0.12);
         var refund = Task("refund-webhook", "Вебхук возвратов", "new", now, 10);
         refund["depends_on"] = new JsonArray("login-rate-limit");
         refund["waits_for"] = new JsonArray("login-rate-limit");
@@ -1019,6 +1022,28 @@ public static class DemoFixture
     {
         t["goal"] = GoalId;
         t["goal_round"] = round;
+        return t;
+    }
+
+    // what the task spent, as in the design: its tokens and their price, and a usage keyed by model as
+    // ViewState.TaskRow gives it (Prices.Priced: the token parts and the price of each model)
+    private static JsonObject Spent(JsonObject t, long tokens, double cost)
+    {
+        t["tokens"] = tokens;
+        t["cost"] = cost;
+        var write = tokens - (tokens / 5) - (tokens / 4);
+        t["usage"] = new JsonObject
+        {
+            ["claude-sonnet-5-5"] = new JsonObject
+            {
+                ["input"] = tokens / 5,
+                ["output"] = tokens / 4,
+                ["cache_read"] = tokens * 12,
+                ["cache_write"] = write,
+                ["cache_write_1h"] = write,
+                ["cost"] = cost,
+            },
+        };
         return t;
     }
 
