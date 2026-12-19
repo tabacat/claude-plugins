@@ -263,7 +263,7 @@ export function initVersion() {
     const tu = e.target.closest("[data-toggle-usage]");
     if (tu) { toggleUsage(tu.dataset.toggleUsage); return S.last && render(S.last); }
     if (e.target.closest("[data-usage-open]")) return openUsage();
-    if (e.target.closest("[data-usage-all]")) return setSel("");
+    if (e.target.closest("[data-usage-all], [data-stats-all]")) return setSel("");
     const up = e.target.closest("[data-uperiod]");
     if (up) return setUsagePeriod(up.dataset.uperiod);
     const uo = e.target.closest("[data-uopen]");

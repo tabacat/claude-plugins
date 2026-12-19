@@ -1,4 +1,5 @@
 using System.Net;
+using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using Aiflow.Server.Auth;
 using Aiflow.Server.Nodes;
@@ -914,6 +915,68 @@ public sealed partial class PanelTests : IDisposable
         var states = tasks.Select(t => (string)t!["state"]!).ToHashSet();
 
         Assert.Superset(new HashSet<string> { "in_progress", "plan_review", "needs_human", "new", "in_review", "discussing", "merged", "cancelled" }, states);
+    }
+
+    [Fact]
+    public void Stats_tab_has_the_mockup_header_with_a_period_radiogroup_and_no_old_selects()
+    {
+        var page = PanelFiles.Read("ui.html");
+        var css = PanelFiles.Read("css/stats.css");
+        var shell = PanelFiles.Read("css/shell.css");
+
+        Assert.DoesNotContain("id=\"dperiod\"", page, StringComparison.Ordinal);
+        Assert.DoesNotContain("id=\"dproj\"", page, StringComparison.Ordinal);
+        Assert.DoesNotContain("id=\"stats\"", page, StringComparison.Ordinal);
+        Assert.DoesNotContain("id=\"statsbody\"", page, StringComparison.Ordinal);
+        // three periods, the week first and checked; «Все проекты» clears the project chosen on the left
+        var group = page[page.IndexOf("id=\"dperiods\"", StringComparison.Ordinal)..];
+        group = group[..group.IndexOf("</span>", StringComparison.Ordinal)];
+        Assert.Contains("role=\"radiogroup\"", page[page.IndexOf("class=\"seg dper\"", StringComparison.Ordinal)..], StringComparison.Ordinal);
+        Assert.Equal(3, group.Split("role=\"radio\"").Length - 1);
+        Assert.Contains("data-dperiod=\"7\" aria-checked=\"true\"", group, StringComparison.Ordinal);
+        Assert.Contains("data-stats-all", page, StringComparison.Ordinal);
+        Assert.Contains("[data-usage-all], [data-stats-all]", PanelFiles.Read("js/version.js"), StringComparison.Ordinal);
+        // the page is centered like «Расход» and draws no one-sided accent stripes
+        Assert.Contains("max-width: 1400px; width: 100%; margin: 0 auto 36px;", css, StringComparison.Ordinal);
+        Assert.Contains("[data-panel=\"stats\"]", shell, StringComparison.Ordinal);
+        Assert.DoesNotContain("border-left", css, StringComparison.Ordinal);
+        Assert.DoesNotContain("inset 3px", css, StringComparison.Ordinal);
+        Assert.DoesNotContain("renderStats", PanelFiles.Read("js/usage.js"), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Demo_daily_answers_the_asked_period_and_the_share_of_one_project()
+    {
+        var now = DateTimeOffset.UtcNow;
+
+        var week = DemoFixture.Daily("board", 7, string.Empty, now);
+        var quarter = DemoFixture.Daily("board", 90, string.Empty, now);
+        var shop = DemoFixture.Daily("board", 7, "shop-api", now);
+        var unknown = DemoFixture.Daily("board", 7, "no-such-project", now);
+
+        Assert.Equal(7, week["rows"]!.AsArray().Count);
+        Assert.Equal(90, quarter["rows"]!.AsArray().Count);
+        Assert.Equal(7, (int)week["days"]!);
+        static double Cost(JsonObject d) => d["rows"]!.AsArray().Sum(r => r!["cost"]!.AsObject().Sum(c => (double)c.Value!));
+        Assert.True(Cost(shop) < Cost(week) && Cost(shop) > 0);
+        Assert.Equal(Cost(week), Cost(unknown), 6);
+    }
+
+    [Fact]
+    public void Demo_board_projects_have_stats_with_stages()
+    {
+        var projects = DemoFixture.State("board", DateTimeOffset.UtcNow)["projects"]!.AsArray().OfType<JsonObject>().ToList();
+
+        Assert.NotEmpty(projects);
+        Assert.All(projects, p =>
+        {
+            var stats = Assert.IsType<JsonObject>(p["stats"]);
+            Assert.True((int)stats["tasks"]! > 0);
+            Assert.NotEmpty(stats["stages"]!.AsArray());
+        });
+        var shop = projects.Single(p => (string)p["key"]! == "shop-api")["stats"]!;
+        Assert.Contains(shop["stages"]!.AsArray(), s => (string)s!["state"]! == "needs_human");
+        Assert.NotEmpty(shop["human"]!["codes"]!.AsArray());
     }
 
     [Fact]
