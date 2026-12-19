@@ -1,0 +1,97 @@
+/* цель (макет v2.2.0, GoalRow): группа на доске — строка цели, брусок её сессии и «Журнал кругов», под ними задачи круга */
+.goal-group { position: relative; display: flex; flex-direction: column; gap: 9px; padding: 12px 16px; border-top: 1px solid var(--line);
+  background: var(--goal-wrap); box-shadow: inset 3px 0 0 var(--goal); transition: opacity .15s; }
+.rows > .goal-group:first-child { border-top: 0; border-radius: 12px 12px 0 0; }
+.rows > .goal-group:last-child { border-radius: 0 0 12px 12px; }
+.rows > .goal-group:only-child { border-radius: 12px; }
+.goal-group.dim { opacity: .32; }
+.goal-group:has(.gpop) { z-index: 13; }
+.gtoggle { flex: none; width: 20px; height: 20px; min-height: 0; padding: 0; border: 0; border-radius: 4px; background: transparent; color: var(--goal-text); justify-content: center; }
+.gtoggle svg { width: 12px; height: 12px; transition: transform .15s; }
+.gtoggle[aria-expanded="true"] svg { transform: rotate(90deg); }
+.goal-group > .tl1 .ttitle { max-width: 56ch; }
+/* голова цели (макет GoalHuman): id, название, значок консоли, метка и слово состояния — одна строка, она не переносится;
+   не хватает места — сужается название (многоточие); на вторую строку уходят только даты и меню */
+.goal-group > .tl1 .glead { display: flex; align-items: center; gap: 10px; flex: 0 1 auto; min-width: 0; }
+.goal-group > .tl1 .glead > .chip, .goal-group > .tl1 .glead > .tword, .goal-group > .tl1 .glead > .gtoggle { flex: none; }
+.goal-group > .tl1 .tdates { margin-left: auto; }
+.goal-group > .tl1 .tright { margin-left: 0; }
+.tword.goal { color: var(--goal-text); font-weight: 600; }
+.goal-group > .tl1 .tword { font-weight: 600; }
+.gbwrap { position: relative; padding-left: 26px; }
+.brick.goal { flex: 1 1 420px; min-width: 0; }
+.brick.goal .bn { font-weight: 650; }
+.brick.g-deciding { background: var(--goal-strong); color: var(--on-goal); }
+.brick.g-waiting { background: var(--goal-fill); color: var(--goal-ink); box-shadow: inset 0 0 0 1.5px var(--goal); }
+.brick.g-human { background: var(--wait-fill); color: var(--wait-text); box-shadow: inset 0 0 0 1.5px var(--wait-ring); }
+.brick.g-reached { background: var(--ok-fill); color: var(--ok-text); }
+.brick.g-out { background: var(--fail-fill); color: var(--fail-text); box-shadow: inset 0 0 0 1.5px var(--fail-ring); }
+.brick.g-stopped { background: var(--surface); color: var(--fail-text); box-shadow: inset 0 0 0 1px var(--fail-line); }
+.glog { flex: none; align-self: stretch; display: flex; align-items: center; gap: 6px; padding: 0 12px; min-height: 46px; border-radius: 8px;
+  font-size: 12.5px; font-weight: 500; color: var(--goal-text); background: var(--surface); border: 1px solid var(--goal-border); }
+.glog[aria-expanded="true"] { background: var(--goal-open); border-color: var(--goal); }
+.glog svg { transition: transform .15s; }
+.glog[aria-expanded="true"] svg { transform: rotate(180deg); }
+.gpop { position: absolute; left: 26px; top: calc(100% + 6px); z-index: 12; width: 460px; max-width: calc(100vw - 32px); max-height: 440px; overflow-y: auto;
+  box-sizing: border-box; background: var(--surface); border-radius: 10px; box-shadow: var(--sh-pop); padding: 6px; }
+.gpop .gph { display: flex; align-items: center; gap: 8px; padding: 6px 8px 8px; }
+.gpop .gph b { flex: 1; font-size: 12.5px; font-weight: 650; }
+.grow { display: flex; align-items: flex-start; gap: 10px; padding: 8px; border-radius: 8px; }
+.grow.cur { background: var(--goal-soft); }
+.gmark { flex: none; width: 20px; height: 20px; border-radius: 50%; display: flex; align-items: center; justify-content: center;
+  font-size: 11px; font-weight: 700; background: var(--goal-fill); color: var(--goal-text); }
+.grow.cur .gmark { background: var(--goal-strong); color: var(--on-goal); }
+.gbody { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.gname { font-size: 13px; font-weight: 600; color: var(--ink); }
+.gsum { font-size: 12.5px; line-height: 1.4; color: var(--ink-2); overflow-wrap: anywhere; }
+.gtasks { font-size: 11.5px; color: var(--faint); }
+.gdec { flex: none; align-self: center; height: 24px; min-height: 0; padding: 0 8px; border-radius: 6px; font-size: 11.5px; font-weight: 400; white-space: nowrap;
+  background: var(--surface); color: var(--goal-text); border: 1px solid var(--goal-line); }
+.gdec:disabled { cursor: default; opacity: 1; }
+.gfoot { padding: 8px; font-size: 12px; line-height: 1.4; color: var(--faint); }
+.gkids { margin-left: 26px; padding-left: 14px; border-left: 2px solid var(--goal-line); display: flex; flex-direction: column; gap: 6px; }
+.gpast { display: flex; align-items: center; gap: 8px; padding: 2px 0; font-size: 12.5px; color: var(--muted); }
+.gpast .gok { flex: none; width: 14px; height: 14px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center;
+  font-size: 9px; font-weight: 700; background: var(--goal-fill); color: var(--goal-text); }
+.gcur { font-size: 11.5px; font-weight: 600; color: var(--goal-text); padding-top: 2px; }
+.gcard { background: var(--surface); border-radius: 10px; box-shadow: inset 0 0 0 1px var(--line); display: flex; flex-direction: column; }
+.gnone { font-size: 12.5px; color: var(--faint); padding: 2px 0 4px; }
+.goal-group > .tl1 .tid { font-weight: 650; }
+/* окно «Дать задачу»: тип задачи и пояснение к цели */
+.dialog .ftype { display: flex; flex-direction: column; gap: 6px; font-size: 12.5px; font-weight: 600; }
+.kindseg button { min-height: 34px; font-weight: 500; }
+.dialog .goalf { display: flex; flex-direction: column; gap: 14px; }
+.dialog .goalf[hidden] { display: none; }
+.dialog .grounds { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 12.5px; font-weight: 600; }
+.dialog .grounds select { width: auto; font-size: 13.5px; font-weight: 400; padding: 6px 10px; }
+.dialog p.goalnote { padding: 10px 12px; border-radius: 8px; background: var(--goal-soft); color: var(--goal-ink); font-size: 12.5px; line-height: 1.5; }
+.brick.run { background: var(--run); color: var(--on-run); }
+.brick.wait { background: var(--wait-fill); color: var(--wait-text); box-shadow: inset 0 0 0 1.5px var(--wait-ring); }
+.brick.fail { background: var(--fail-fill); color: var(--fail-text); box-shadow: inset 0 0 0 1.5px var(--fail-ring); }
+.brick.hold { background: repeating-linear-gradient(135deg, var(--hold-a) 0 8px, var(--hold-b) 8px 16px); color: var(--ink-2); box-shadow: inset 0 0 0 1px var(--track); }
+.brick.queue { background: var(--surface-2); color: var(--ink-2); box-shadow: inset 0 0 0 1px var(--track); }
+.brick.blocked { background: var(--blocked-bg); color: var(--ink-2); border: 1.5px dashed var(--faint); }
+.brick.blocked.by-fail { border-color: var(--fail-ring); }
+.brick.blocked.by-wait { border-color: var(--wait-ring); }
+.brick.blocked.by-run { border-color: var(--run); }
+.brick.merged { background: var(--merged-fill); color: #fff; }
+.brick.ok { background: var(--ok-fill); color: var(--ok-text); }
+.brick.cancelled { background: var(--surface); color: var(--fail-text); box-shadow: inset 0 0 0 1px var(--fail-line); }
+/* половинки раундов ревью на текущем бруске «Ревью» */
+.brick .rnds { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 3px; }
+.brick .rnd { display: inline-flex; align-items: stretch; border-radius: 6px; overflow: hidden; box-shadow: inset 0 0 0 1px var(--track); }
+.brick .rnd .rn { display: inline-flex; align-items: center; padding: 0 6px; font-size: 11px; font-weight: 600; opacity: .85; }
+.brick .rh { display: inline-flex; align-items: center; min-height: 0; padding: 3px 7px; border: 0; border-radius: 0; font-size: 11.5px; font-weight: 500; line-height: 1.3; }
+.brick .rh.run { font-weight: 650; }
+.brick .rh.done, .brick .rh.idle { background: var(--stack-2); color: var(--ink-2); } .brick .rh.run { background: var(--run); color: var(--on-run); }
+.brick .rh.wait { background: var(--wait-fill); color: var(--wait-text); } .brick .rh.fail { background: var(--fail-fill); color: var(--fail-text); }
+.brick .rh.next { background: transparent; color: var(--faint); box-shadow: inset 0 0 0 1px var(--track); } .brick .rh.ok { background: var(--ok-fill); color: var(--ok-text); }
+.brick button.rh:hover { filter: brightness(.94); }
+.brick.run .rnd { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--on-run) 30%, transparent); }
+.brick.run .rh.done, .brick.run .rh.idle { background: color-mix(in srgb, var(--on-run) 20%, transparent); color: var(--on-run); } .brick.run .rh.run { background: var(--on-run); color: var(--run); }
+.brick.run .rh.next { color: color-mix(in srgb, var(--on-run) 72%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--on-run) 38%, transparent); }
+.brick .note { font-size: 12.5px; line-height: 1.4; white-space: pre-line; overflow-wrap: anywhere; overflow: hidden;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; line-clamp: 4; }
+.brick .bchips { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; margin-top: 2px; }
+.brick .bacts { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 4px; }
+.brick.run .chip.pill { background: rgba(255, 255, 255, .16); color: #fff; box-shadow: none; }

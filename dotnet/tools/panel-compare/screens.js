@@ -256,7 +256,16 @@ screens.push(
     ]; })(),
     shots: [{ name: 'legend', clip: { m: { x: 0, y: 0, width: 580, height: 640 }, p: { x: 660, y: 140, width: 600, height: 800 } } }] },
   { name: 'toast', w: 1920, mockup: 'Toast.dc.html', panel: '?demo=board',
-    act: { p: async (pg) => { await pg.evaluate(() => toast('Задача csv-export снята', { label: 'Вернуть', run() {} })); } },
+    // the page modules keep toast to themselves: a module script with the page nonce imports it (an older page
+    // with one classic script still has the global)
+    act: { p: async (pg) => { await pg.evaluate(() => {
+      if (typeof toast === 'function') { toast('Задача csv-export снята', { label: 'Вернуть', run() {} }); return; }
+      const s = document.createElement('script');
+      s.type = 'module';
+      s.nonce = document.querySelector('script[nonce]').nonce;
+      s.textContent = 'import { toast } from "./js/core.js"; toast("Задача csv-export снята", { label: "Вернуть", run() {} });';
+      document.body.appendChild(s);
+    }); } },
     items: [
       { name: 'toast', m: toastRel.m, p: toastRel.p },
       { name: 'text', m: 'text=Задача csv-export снята', p: 'text=Задача csv-export снята', rel: toastRel },

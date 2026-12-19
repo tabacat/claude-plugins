@@ -7,7 +7,7 @@ mockup, element by element. Nothing here is built or run by `dotnet build`, `dot
 ## Setup
 
 ```
-npm install            # playwright only; uses the installed Microsoft Edge (channel 'msedge')
+npm install            # playwright, pngjs, pixelmatch; uses the installed Microsoft Edge (channel 'msedge')
 ```
 
 1. Put the mockup files (`project/*.dc.html`, and the runtime renamed to `project/support.js`) in a folder
@@ -48,3 +48,20 @@ differently from the mockup are compared by inner offsets.
 Expect a few false positives: the root `font-size` (16 px in the mockup, 14 px in the panel) shows up on container
 elements, and selectors that match different elements. `dump.js` prints every visible element in a region
 (`node dump.js <url> <w> <h> x0,y0,x1,y1`) to look closer; `shot.js` takes one screenshot.
+
+## Before and after a change of the panel
+
+No mockup is needed: the panel is compared with itself.
+
+```
+node panel-shots.js http://127.0.0.1:8742 before [screen ...]   # the panel side of every shot of screens.js
+# rebuild and restart the demo with the change
+node panel-shots.js http://127.0.0.1:8742 after [screen ...]
+node pixel-diff.js before after diff                              # a Markdown table; exit code 1 on any difference
+```
+
+`panel-shots.js` turns every digit of the page text into 0 and stops the animations before each shot (the demo
+times follow the clock) and prints the console and page errors of each screen (CSP violations included).
+`pixel-diff.js` writes a diff picture of each differing shot to `diff/`. Two runs of the unchanged panel still
+differ by a few anti-aliased pixels on some screens (and `controls-menu` by the focus of the first menu item): take
+the `before` shots twice and compare those runs too, to see the noise.
