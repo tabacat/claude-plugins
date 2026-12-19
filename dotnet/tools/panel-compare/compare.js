@@ -71,13 +71,14 @@ const probe = ([sel0, rel]) => {
       if (s.act && s.act[side]) { await s.act[side](page); await page.waitForTimeout(800); }
       out[side] = [];
       for (const it of s.items) {
-        // an item may bring its own state action ("pre": hover, focus, mouse down) that is undone right after the probe
+        // an item may bring its own state action ("pre": hover, focus, mouse down) whose mouse and focus are released right after the probe (DOM changes need an "undo" action)
         const pre = it.pre && it.pre[side];
         if (pre) { await pre(page); await page.waitForTimeout(300); }
         out[side].push(await page.evaluate(probe, [it[side], it.rel ? it.rel[side] : null]));
         if (pre) {
           await page.mouse.up().catch(() => {}); await page.mouse.move(2, 2);
           await page.evaluate(() => document.activeElement && document.activeElement.blur && document.activeElement.blur());
+          if (it.undo && it.undo[side]) await it.undo[side](page);
         }
       }
       // a clip may differ per side ({ m, p }): a mockup component board draws the element elsewhere than the panel
