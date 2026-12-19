@@ -640,7 +640,8 @@ public sealed partial class PanelTests : IDisposable
         Assert.Matches(@"const s = \(await api\(""GET"", ""/api/state""\)\)\.data;\s*hideOffline\(\);", page);
         Assert.Contains("showOffline(e.status ? e.message : \"\", !e.status);", page, StringComparison.Ordinal);
         // data already shown: the board is not reset, the banner carries the time of the last data and a countdown; the
-        // mockup dims the board and the right column, not the project list and not the banner
+        // board, the right column, the rail and (as the task asks) the project list are dimmed, the banner is not
+        Assert.Contains(".is-off .plist { opacity: .6; }", page, StringComparison.Ordinal);
         Assert.Contains("Ниже — данные на ${tm};", page, StringComparison.Ordinal);
         Assert.Contains("следующая попытка через ${left} с.", page, StringComparison.Ordinal);
         Assert.Contains(".is-off .tabpanel { opacity: .55; }", page, StringComparison.Ordinal);
