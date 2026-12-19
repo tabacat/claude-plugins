@@ -6,11 +6,14 @@ namespace Aiflow.Tools;
 /// <summary>PRs read through GraphQL (<c>PR_FIELDS_QUERY</c>, <c>check_from_graphql</c>, <c>pr_from_graphql</c> of <c>aiflow_tools.py</c>).</summary>
 public static class PrGraphql
 {
-    /// <summary><c>PR_FIELDS_QUERY</c>: the fields of one <c>pullRequest</c>, byte for byte as Python sends them.</summary>
+    /// <summary>
+    /// <c>PR_FIELDS_QUERY</c>: the fields of one <c>pullRequest</c>. The comments carry <c>authorAssociation</c>, <c>id</c>
+    /// and <c>url</c> as <c>gh pr view --json comments</c> gives them: only trusted authors reach the agents.
+    /// </summary>
     public const string FieldsQuery =
         "state isDraft headRefOid headRefName body additions deletions mergedAt "
         + "labels(first: 50) { nodes { name } } "
-        + "comments(last: 100) { nodes { author { login } body createdAt } } "
+        + "comments(last: 100) { nodes { id author { login } authorAssociation body createdAt url } } "
         + "commits(last: 1) { nodes { commit { statusCheckRollup { contexts(first: 100) { nodes { __typename "
         + "... on CheckRun { name conclusion status startedAt completedAt detailsUrl title checkSuite { workflowRun "
         + "{ databaseId event file { path } workflow { name } } } } "

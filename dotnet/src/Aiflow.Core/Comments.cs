@@ -24,6 +24,70 @@ public static partial class Comments
         "github-actions", "dependabot", "codecov", "vercel", "netlify", "sonarcloud", "coderabbitai", "copilot",
     };
 
+    /// <summary>
+    /// The repository associations whose PR texts reach the agents. Any GitHub account can comment on a PR of a public
+    /// repository: <c>CONTRIBUTOR</c> (a past merged PR), <c>FIRST_TIMER</c> or <c>NONE</c> is an outside account.
+    /// </summary>
+    public static readonly IReadOnlySet<string> TrustedAssociations = new HashSet<string>(StringComparer.Ordinal)
+    {
+        "OWNER", "MEMBER", "COLLABORATOR",
+    };
+
+    /// <summary>
+    /// The login of the author of a comment, a review comment or a review: <c>author.login</c> of <c>gh pr view</c>,
+    /// <c>user</c> of the REST projections (a login or <c>{login}</c>). Empty when there is none.
+    /// </summary>
+    public static string Login(JsonObject c)
+    {
+        var node = Py.Or(c["author"], null) is JsonObject author ? author["login"]
+            : Py.Or(c["user"], null) is JsonObject user ? user["login"]
+            : c["user"];
+        return Py.AsString(node) ?? string.Empty;
+    }
+
+    /// <summary>
+    /// The author of a comment, a review comment or a review may give instructions to the agents: an association of
+    /// <see cref="TrustedAssociations"/> (<c>authorAssociation</c> of <c>gh pr view</c>, <c>author_association</c> of
+    /// REST), or the account that posts the aiflow review (<paramref name="reviewLogin"/>). A missing association is
+    /// untrusted (fail closed). A marker in the text gives no trust: any account can type it.
+    /// </summary>
+    public static bool IsTrustedAuthor(JsonObject c, string? reviewLogin = null)
+    {
+        var association = Py.AsString(c["authorAssociation"]) ?? Py.AsString(c["author_association"]) ?? string.Empty;
+        if (TrustedAssociations.Contains(association.ToUpperInvariant()))
+        {
+            return true;
+        }
+
+        var login = Login(c);
+        return !string.IsNullOrEmpty(reviewLogin) && login.Length > 0 && string.Equals(login, reviewLogin, StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>A service bot (the <c>[bot]</c> suffix or a login of <see cref="BotLogins"/>): it has no association.</summary>
+    public static bool IsServiceBot(JsonObject c)
+    {
+        var login = Login(c).ToLowerInvariant();
+        return login.EndsWith("[bot]", StringComparison.Ordinal) || BotLogins.Contains(login);
+    }
+
+    /// <summary>
+    /// A comment of an outside account as the round data and the event keep it: <c>{id, login, url, kind}</c>, never
+    /// the text. Null: the author is trusted, a service bot (skipped silently) or unknown (a deleted account).
+    /// <paramref name="kind"/>: <c>comment</c>, <c>review_comment</c> or <c>review</c>.
+    /// </summary>
+    public static JsonObject? Foreign(JsonObject c, string kind, string? reviewLogin = null)
+    {
+        var login = Login(c);
+        if (login.Length == 0 || IsTrustedAuthor(c, reviewLogin) || IsServiceBot(c))
+        {
+            return null;
+        }
+
+        var url = Py.AsString(c["url"]) ?? Py.AsString(c["html_url"]) ?? string.Empty;
+        var id = Py.Truthy(c["id"]) ? Py.Str(c["id"]) : url;
+        return new JsonObject { ["id"] = id, ["login"] = login, ["url"] = url, ["kind"] = kind };
+    }
+
     /// <summary><c>LIMIT_LOG_TAIL</c>: how many last characters of a session log are searched for a usage limit.</summary>
     public const int LimitLogTail = 2000;
 
