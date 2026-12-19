@@ -125,7 +125,7 @@ screens.push(
     g('brick button', 'box=Ответить'),
   ]; })()),
   simple('loading', 'BoardSplitLoading.dc.html', '?demo=loading'),
-  simple('offline', 'BoardSplitOffline.dc.html', '?demo=offline'),
+  simple('offline', 'BoardSplitOffline.dc.html', '?demo=offlinestale', { p: async (pg) => { await pg.waitForSelector('#offline:not([hidden])', { timeout: 20000 }); await pg.waitForTimeout(300); } }),
   simple('empty', 'BoardSplitEmpty.dc.html', '?demo=empty'),
   simple('noprojects', 'BoardSplitNoProjects.dc.html', '?demo=noprojects', null, (() => { const rel = { m: 'text=Проектов пока нет', p: 'text=Проектов пока нет' }; return [
     { name: 'title', m: rel.m, p: rel.p, rel },
