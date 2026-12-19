@@ -888,7 +888,7 @@ public sealed partial class PanelTests : IDisposable
         Assert.Contains("T(\"Снята на \" + AT_RU[stage]", bricks, StringComparison.Ordinal);
         // the «⋯» button of a row is regular weight (TaskRow)
         Assert.Contains("font-size: 18px; font-weight: 400; color: var(--muted)", PanelFiles.Read("css/menus.css"), StringComparison.Ordinal);
-        // «Все шаги» button and window (TaskRow, BoardSplitConsolePast): 400 px, 6 px padding, 18 px marks, 24 px links
+        // «Все шаги» button and window (TaskRow, BoardSplitConsolePast): the width of the brick row, 6 px padding, 18 px marks, 24 px links
         Assert.Contains("padding: 0 12px; min-height: 46px; border-radius: 8px;", page, StringComparison.Ordinal);
         Assert.DoesNotContain("width: 400px", page, StringComparison.Ordinal);  // the window spans the brick row: left 20 px, right 0
         Assert.Contains("z-index: 12; right: 0; max-height: 460px;", page, StringComparison.Ordinal);

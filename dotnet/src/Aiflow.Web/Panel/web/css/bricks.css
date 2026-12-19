@@ -31,12 +31,14 @@
 .steppop .sph b { flex: 1; font-size: 12.5px; font-weight: 650; }
 .steppop .spx, .gpop .spx { width: 24px; height: 24px; min-height: 0; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--muted); justify-content: center; }
 /* текущий шаг: заливка только у названия и описания (как у бруска на доске); отметка слева и кнопки сессий справа — на белом */
-.sprow { display: flex; align-items: flex-start; gap: 10px; padding: 8px; border-radius: 8px; --c: var(--ink); }
+.sprow { display: flex; align-items: flex-start; gap: 10px; padding: 8px; border-radius: 8px; --c: var(--ink);
+  /* kinds without their own tone (a merged task with scripts pending) get the merged brick colours */
+  --f: var(--merged-fill); --fg: var(--on-run); --fs: color-mix(in srgb, var(--on-run) 82%, transparent); --fr: var(--merged-fill); }
 .sprow.cur { align-items: center; padding-top: 4px; padding-bottom: 4px; }
 .sprow.k-run { --c: var(--run); --f: var(--run); --fg: var(--on-run); --fs: color-mix(in srgb, var(--on-run) 82%, transparent); --fr: var(--run); }
 .sprow.k-wait { --c: var(--wait-ring); --f: var(--wait-fill); --fg: var(--wait-text); --fs: var(--wait-text); --fr: var(--wait-ring); }
 .sprow.k-fail { --c: var(--fail-ring); --f: var(--fail-fill); --fg: var(--fail-text); --fs: var(--fail-text); --fr: var(--fail-ring); }
-.sprow.k-idle { --c: var(--muted); --f: var(--surface-2); --fg: var(--ink-2); --fs: var(--ink-2); --fr: var(--track); }
+.sprow.k-idle { --c: var(--faint); --f: var(--surface-2); --fg: var(--ink-2); --fs: var(--ink-2); --fr: var(--track); }
 .spmark { flex: none; width: 18px; height: 18px; margin-top: 1px; border-radius: 50%; box-sizing: border-box; display: flex; align-items: center; justify-content: center;
   font-size: 11px; font-weight: 700; border: 1.5px solid var(--track); }
 .sprow.past .spmark { border: 0; background: var(--step); color: var(--ink-2); }
