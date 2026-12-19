@@ -122,7 +122,7 @@ public partial class Dispatcher
 
         ReadBaseInfra(r, fix);
         List<string> jobs = [.. (fix["infra_jobs"] as JsonArray ?? []).Select(Py.Str)];
-        if (!Py.Truthy(fix["infra"]) || jobs.Count == 0)
+        if (!Py.Truthy(fix["infra"]) || Py.AsString(fix["infra_kind"]) != "runner" || jobs.Count == 0)
         {
             return false;
         }
@@ -192,8 +192,43 @@ public partial class Dispatcher
             // not the code: no task, the failed jobs are rerun every BASE_INFRA_RERUN_WAIT minutes until the runner or
             // the network is back. A rerun that waits in the GitHub queue does not come here: check_integration looks
             // at finished builds only
-            if (AgeMinutes(fix["rerun_at"]) < BaseInfraRerunWait)
+            var network = Py.AsString(fix["infra_kind"]) == "network";
+            if (AgeMinutes(fix["rerun_at"]) < (network ? BaseInfra.Minutes(Cfg) : BaseInfraRerunWait))
             {
+                return;
+            }
+
+            if (network)
+            {
+                // no limit and no shared record: the loop ends when the build passes. A failing rerun command is
+                // tried again after the interval too
+                var ok = Gh.RerunFailed(runId ?? 0);
+                fix["rerun_at"] = Iso();
+                fix["rerun_attempt"] = attempt;
+                if (!ok)
+                {
+                    return; // nothing was rerun: no event, the next try is after the interval
+                }
+
+                var n = Count(fix, "infra_reruns") + 1;
+                fix["infra_reruns"] = n;
+                var every = IntText(BaseInfra.Minutes(Cfg));
+                var buildUrl = Py.Str(fix["url"]);
+                if (n == 1)
+                {
+                    var why = Py.Str(fix["infra"]);
+                    Emit(null, "base_fix", Lang.L($"ветка {@base}: {why}. Задачу на починку не ставлю: "
+                        + $"перезапускаю упавшие задания раз в {every} мин, пока сборка не пройдёт. {buildUrl}",
+                        $"branch {@base}: {why}. No fix task: I rerun the failed jobs "
+                        + $"every {every} min until the build passes. {buildUrl}"));
+                }
+                else
+                {
+                    Emit(null, "base_fix", Lang.L(
+                        $"ветка {@base}: сбой сети GitHub, перезапуск упавших заданий №{n}. {buildUrl}",
+                        $"branch {@base}: GitHub network failure, rerun of the failed jobs #{n}. {buildUrl}"));
+                }
+
                 return;
             }
 
@@ -368,17 +403,27 @@ public partial class Dispatcher
     private void ReadBaseInfra(JsonObject r, JsonObject fix)
     {
         var attempt = Py.Int(Py.Or(r["attempt"], 1)) ?? 1;
-        if (!Py.Truthy(r["databaseId"]) || SameNumber(fix["infra_attempt"], attempt))
+
+        // a record of an earlier version has no infra_kind: it is read once more, whatever infra_attempt says
+        if (!Py.Truthy(r["databaseId"]) || (SameNumber(fix["infra_attempt"], attempt) && fix.ContainsKey("infra_kind")))
         {
             return;
         }
 
         var runId = Py.Int(r["databaseId"]) ?? 0;
-        var infra = Gh.InfraFailure(runId) is { Length: > 0 } text ? text : string.Empty;
-        IReadOnlyList<string> jobs = infra.Length > 0 ? Gh.InfraJobs(runId) ?? [] : [];
-        fix["infra"] = infra;
-        fix["infra_jobs"] = new JsonArray([.. jobs.Select(j => JsonValue.Create(j))]);
-        fix["infra_attempt"] = attempt;
+        var found = Gh.InfraFailure(runId);
+        var infra = found is { Kind.Length: > 0 } ? found : null;
+        fix["infra"] = infra?.Text ?? string.Empty;
+        fix["infra_kind"] = infra?.Kind ?? string.Empty;
+        fix["infra_jobs"] = new JsonArray([.. (infra?.Jobs ?? []).Select(j => JsonValue.Create(j))]);
+        if (found?.LogMissing == true)
+        {
+            fix.Remove("infra_attempt"); // the log was not there: the next check reads it again
+        }
+        else
+        {
+            fix["infra_attempt"] = attempt;
+        }
     }
 
     // "integration_red" in q["pauses"]

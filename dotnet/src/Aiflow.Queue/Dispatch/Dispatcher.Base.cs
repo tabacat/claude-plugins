@@ -218,6 +218,11 @@ public partial class Dispatcher
             Q.Remove("base_red_ok"); // another commit is red: the former "continue" is not about it
             var fixing = mode != "off" || Py.Truthy((Py.Or(Q["base_fix"], null) as JsonObject)?["wanted"]);
             var fix = fixing ? BaseFixFor(r) : [];
+            if (fixing)
+            {
+                ReadBaseInfra(r, fix); // the cause first: the pause text and the runner gate depend on it
+            }
+
             if (mode != "off" && RunnerNeverComes(r, fix))
             {
                 return; // no runner comes for the failed jobs: a pause would wait for nothing, and the human was told
@@ -233,6 +238,12 @@ public partial class Dispatcher
                     ". I rerun the failed jobs, and if they fail again, I ask you what to do"),
                 _ => string.Empty,
             };
+            if (mode != "off" && Py.AsString(fix["infra_kind"]) == "network" && !Py.Truthy(fix["wanted"]) && !FixTaskBusy(fix))
+            {
+                var every = IntText(BaseInfra.Minutes(Cfg));
+                how = Lang.L($". Это сбой сети GitHub: перезапускаю упавшие задания раз в {every} мин, пока сборка не пройдёт",
+                    $". This is a GitHub network failure: I rerun the failed jobs every {every} min until the build passes");
+            }
 
             // the note is the address of the red build: the panel links to it
             Pause("integration_red", null, Lang.L($"ветка {@base} покраснела после мержа: "
@@ -272,5 +283,6 @@ public partial class Dispatcher
 
     // x == n of Python for a JSON value and an int: only a number equals a number
     private static bool SameNumber(JsonNode? x, long n) =>
-        x is JsonValue v && v.GetValueKind() == JsonValueKind.Number && v.GetValue<double>() == n;
+        x is JsonValue v && v.GetValueKind() == JsonValueKind.Number
+        && (v.TryGetValue<long>(out var l) ? l == n : v.TryGetValue<double>(out var d) && d == n);
 }
