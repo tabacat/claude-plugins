@@ -18,10 +18,11 @@ public delegate (bool Ok, string Error, JsonObject Data) PanelActionCall(string 
 /// needed. Anything that changes a task needs the panel token (<c>k</c>): a page of a browser can open such an
 /// address too, and only a notification of this service knows the token. <c>show</c> opens a window
 /// (<see cref="ServiceState.Show"/> of the running service by <see cref="Create"/>; <see cref="ServiceSeams.OpenWindow"/>
-/// when not given).
+/// when not given). The system started this process by a click, so it may take the foreground and the service may not:
+/// before the action it passes that right on to the service (<paramref name="servicePid"/>, <see cref="ServiceSeams.Windows"/>).
 /// </summary>
 public sealed class AppAddress(ServiceSeams seams, Func<string> panelBase, PanelActionCall panelAction, Func<string> token,
-    Func<string, string>? show = null)
+    Func<string, string>? show = null, Func<int?>? servicePid = null)
 {
     private readonly Func<string, string> _show = show ?? seams.OpenWindow;
 
@@ -60,8 +61,12 @@ public sealed class AppAddress(ServiceSeams seams, Func<string> panelBase, Panel
         var state = new ServiceState(seams);
         return new AppAddress(seams, () => ServiceState.PanelUrl(state.Ensure()),
             (baseUrl, action, tid, project, extra) => client.PanelAction(baseUrl, action, tid, project, extra), ServiceClient.PanelToken,
-            url => state.Show(url));
+            url => state.Show(url), RunningPid);
     }
+
+    // the pid of service.json of the running service, or null
+    private static int? RunningPid() =>
+        ServiceState.Info() is { } data && Py.Int(data["pid"]) is long pid and > 0 and <= int.MaxValue ? (int)pid : null;
 
     /// <summary>
     /// <c>open_url</c>: handles the address. → the exit code: 0 done, 1 failed (also: the service has no panel, or the
@@ -87,6 +92,7 @@ public sealed class AppAddress(ServiceSeams seams, Func<string> panelBase, Panel
             return 1;
         }
 
+        GrantForeground();
         if (action is "" or "panel")
         {
             _show(panel);
@@ -137,6 +143,13 @@ public sealed class AppAddress(ServiceSeams seams, Func<string> panelBase, Panel
             return 1;
         }
 
+        if (action == "open" && data.ContainsKey("terminal"))
+        {
+            // the session opened in a terminal of the panel (or found none to open there): the panel window shows it
+            _show(PanelLinks.TaskOpenUrl(project, tid, panel, app: false));
+            return 0;
+        }
+
         if (forTask.Done is { } text)
         {
             IReadOnlyList<(string Label, string Url)> buttons = [];
@@ -153,6 +166,15 @@ public sealed class AppAddress(ServiceSeams seams, Func<string> panelBase, Panel
         }
 
         return 0;
+    }
+
+    // a pid that is missing or not of a running service: no grant, the action still runs
+    private void GrantForeground()
+    {
+        if (servicePid?.Invoke() is { } pid and > 0)
+        {
+            seams.Windows.AllowForeground(pid);
+        }
     }
 
     private int Undo(string panel, string name, string tid, string project, string cid, string link)

@@ -39,6 +39,12 @@ public sealed record DesktopVerbSeams
     /// false: <c>up --open</c> starts it.
     /// </summary>
     public Func<string, bool> ShowRunning { get; init; } = home => ServiceState.ShowRunning(home, BuildInfo.Version);
+
+    /// <summary>
+    /// <c>url</c>: lets any process take the foreground before the child starts (<see cref="IWindowFocus.AllowAnyForeground"/>),
+    /// so the right of the click goes on to <c>aiflow url</c> and from it to the service.
+    /// </summary>
+    public Action AllowForeground { get; init; } = WindowFocus.Instance.AllowAnyForeground;
 }
 
 /// <summary>
@@ -91,6 +97,12 @@ public static class DesktopVerb
             if (mode == "open" && seams.ShowRunning(home))
             {
                 return 0; // the running service opened the window: no second aiflow
+            }
+
+            if (mode == "url")
+            {
+                // a click on a notification: this process may take the foreground, the service may not
+                seams.AllowForeground();
             }
 
             return seams.Spawn(new DesktopChild([exe, .. verbArgs], home, env, log));

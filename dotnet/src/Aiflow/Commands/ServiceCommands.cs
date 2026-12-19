@@ -44,6 +44,7 @@ public static class ServiceCommands
             StartTray = Tray.Starter(seams.Executable),
             SpawnWmi = () => Autostart.SpawnWmi(places),
             RegisterProtocol = enable => AppProtocol.Register(places, enable),
+            RegisterToastApp = () => ToastAppId.Register(places),
             CleanLegacy = () => LegacyCleanup.Run(places, rewriteEntries: !BuildInfo.IsDev),
             HealAutostart = () => Autostart.Heal(places),
             DropOldShortcut = () => Tray.DropOldShortcut(ServiceClient.Home()),

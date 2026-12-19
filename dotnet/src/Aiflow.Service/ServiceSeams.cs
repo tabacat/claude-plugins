@@ -112,6 +112,12 @@ public sealed record ServiceSeams
     public Func<bool, bool> RegisterProtocol { get; init; } = _ => false;
 
     /// <summary>
+    /// Writes the AppUserModelId of the notifications (sender name and icon) when it is missing or stale; true: it was
+    /// written. No-op by default; the executable composes <see cref="ToastAppId.Register"/>.
+    /// </summary>
+    public Func<bool> RegisterToastApp { get; init; } = () => false;
+
+    /// <summary>
     /// The traces of the old delivery removed at the start of the service (launchers, the old terminal command, entries
     /// that run something else than this executable). None by default; the executable composes
     /// <see cref="LegacyCleanup.Run"/>.

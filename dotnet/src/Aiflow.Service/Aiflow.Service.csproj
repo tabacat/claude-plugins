@@ -18,5 +18,7 @@
   <ItemGroup>
     <!-- The page of the MCP board, embedded so the binary needs no plugin folder. -->
     <EmbeddedResource Include="Mcp\mcp_app.html" LogicalName="mcp/mcp_app.html" />
+    <!-- The icon of aiflow.exe: written to the aiflow home as the icon of the notifications (ToastAppId). -->
+    <EmbeddedResource Include="..\Aiflow\aiflow.ico" LogicalName="desktop/aiflow.ico" />
   </ItemGroup>
 </Project>

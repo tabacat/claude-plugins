@@ -200,6 +200,12 @@ public static class InstallHooks
             done.Add("aiflow://");
         }
 
+        // the sender of the notifications: aiflow with its icon, not Windows PowerShell
+        if (ToastAppId.Register(p))
+        {
+            done.Add(@"HKCU\" + p.AppIdKey);
+        }
+
         if (!update)
         {
             done.Add(Autostart.Enable(p, true));
@@ -239,7 +245,7 @@ public static class InstallHooks
 
     /// <summary>
     /// The uninstall hook: stops the service, removes the start at sign-in, the startup shortcut, <c>aiflow://</c>,
-    /// the PATH entry of <paramref name="exe"/>'s folder and the Start menu shortcut. → what was removed.
+    /// the AppUserModelId of the notifications, the PATH entry of <paramref name="exe"/>'s folder and the Start menu shortcut. → what was removed.
     /// </summary>
     public static List<string> Uninstall(DesktopPlaces p, string exe, Action stopService)
     {
@@ -262,6 +268,11 @@ public static class InstallHooks
             if (AppProtocol.Register(p, false))
             {
                 done.Add("aiflow://");
+            }
+
+            if (ToastAppId.Remove(p))
+            {
+                done.Add(@"HKCU\" + p.AppIdKey);
             }
 
             var folder = Path.GetDirectoryName(Path.GetFullPath(exe))!;
