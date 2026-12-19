@@ -265,4 +265,92 @@ screens.push(
     shots: [{ name: 'toast', clip: { m: { x: 0, y: 0, width: 440, height: 60 }, p: { x: 262, y: 1000, width: 440, height: 70 } } }] },
 );
 
+// ---- controls: buttons, chips and the «⋯» menu items in every state (StatesControls, Button, Chip) ----
+// The panel draws a button in one state at a time, so the panel side builds a fixture with the panel's own classes: one
+// element per variant and state, fixed at the top-left. A state is called by the item ("pre"): hover, focus, mouse down.
+// Positions on the boards differ, so every pair is measured from itself (x/y = 0) and only the size and style count.
+const BUTTONS = [['primary', 'Дать задачу', 'primary'], ['secondary', 'Пауза очереди', ''], ['danger', 'Убрать', 'danger'], ['ghost', 'Открыть сессию', 'ghost'], ['quiet', 'Отмена', 'quiet']];
+const STATES = ['default', 'hover', 'focus', 'disabled'];
+const CHIPS = [
+  // [mockup text, panel html class list, tag, mockup index]
+  ['PR #58', 'chip pr', 'a'], ['PR #56', 'chip pr pr-draft', 'a'], ['PR #41', 'chip pr pr-merged', 'a'], ['PR #39', 'chip pr pr-closed', 'a'],
+  ['cache-cart-totals · идёт', 'chip pill dep-run', 'span'], ['csv-export · ждёт вас', 'chip pill dep-wait', 'span'],
+  ['login-rate-limit · застряла', 'chip pill dep-fail', 'span'], ['search-index · на паузе', 'chip pill dep-hold', 'span'],
+  ['money-format ✓ смержена', 'chip pill dep-done', 'span'], ['держит 2 задачи@0', 'chip pill holds', 'button'], ['держит 2 задачи@1', 'chip pill holds on', 'button'],
+  ['цель · раунд 2 из 10', 'chip pill goal', 'span'], ['web :5173', 'chip pill serve', 'a'], ['Очередь идёт', 'chip q-on', 'span'],
+  ['Очередь на паузе', 'chip q-paused', 'span'], ['3@0', 'cnt', 'span'],
+];
+const chipId = (i) => `fxc-${i}`;
+const installFixture = async (pg, { buttons, chips }) => {
+  await pg.evaluate(({ buttons, chips, BUTTONS, STATES, CHIPS }) => {
+    const box = document.createElement('div');
+    box.id = 'fx';
+    box.style.cssText = 'position:fixed;left:0;top:0;z-index:9999;background:#fff;padding:12px;min-height:150px;display:flex;flex-wrap:wrap;align-items:flex-start;gap:12px;width:1100px';
+    let h = '';
+    if (buttons) for (const [v, label, cls] of BUTTONS) for (const s of STATES) {
+      const b = `<button type="button" id="fx-${v}-${s}" class="${cls}"${s === 'disabled' ? ' disabled' : ''}>${label}</button>`;
+      h += v === 'ghost' ? `<span style="background:#f6e3c4;color:#5c3a06;padding:8px;border-radius:8px;display:inline-block">${b}</span>` : b;
+    }
+    if (chips) CHIPS.forEach(([t, cls, tag], i) => { h += `<${tag} id="fxc-${i}" class="${cls}"${tag === 'button' ? ' type="button"' : tag === 'a' ? ' href="#"' : ''}>${tag === 'span' && cls === 'cnt' ? t.replace(/@\d+$/, '') : t.replace(/@\d+$/, '')}</${tag}>`; });
+    box.innerHTML = h;
+    document.body.appendChild(box);
+  }, { buttons, chips, BUTTONS, STATES, CHIPS });
+};
+const selfRel = (it) => ({ ...it, rel: { m: it.m, p: it.p } });
+const state = {
+  default: undefined,
+  hover: (id) => async (pg) => { await pg.hover(id); },
+  // the keyboard ring needs keyboard modality: a key press first, then focus
+  focus: (id) => async (pg) => { await pg.keyboard.press('Shift'); await pg.focus(id); },
+  pressed: (id) => async (pg) => { await pg.hover(id); await pg.mouse.down(); },
+};
+// button cells of StatesControls: default, hover, focus, disabled, loading (the panel has no loading state)
+const buttonItems = () => BUTTONS.flatMap(([v, label]) => STATES.map((s, si) => selfRel({
+  name: `${v} ${s}`, m: `box=${label}@${si}`, p: `#fx-${v}-${s}`,
+  ...(state[s] ? { pre: { p: state[s](`#fx-${v}-${s}`) } } : {}),
+})));
+// the mockup draws no pressed state: the panel pressed button is compared with the drawn hover one
+const pressedItems = () => BUTTONS.map(([v, label]) => selfRel({ name: `${v} pressed (vs hover)`, m: `box=${label}@1`, p: `#fx-${v}-hover`, pre: { p: state.pressed(`#fx-${v}-hover`) } }));
+const chipItems = () => CHIPS.map(([t], i) => selfRel({ name: t.replace(/@\d+$/, ''), m: `box=${t}`, p: `#${chipId(i)}` }));
+const ctlAct = (o) => ({ p: async (pg) => { await installFixture(pg, o); } });
+const ctlClip = (x, y, width, height) => ({ m: { x, y, width, height }, p: { x: 0, y: 0, width: 1100, height: 150 } });
+screens.push(
+  { name: 'controls', w: 1440, h: 1300, mockup: 'StatesControls.dc.html', panel: '?demo=board', act: ctlAct({ buttons: true }), items: buttonItems(),
+    shots: [{ name: 'controls', clip: ctlClip(56, 150, 1328, 420) },
+      // hover and keyboard focus together: the secondary row (the board draws every state of the row at once)
+      { name: 'controls-states', clip: { m: { x: 230, y: 262, width: 830, height: 56 }, p: { x: 480, y: 0, width: 620, height: 60 } },
+        pre: { p: async (pg) => { await pg.hover('#fx-secondary-hover'); await pg.keyboard.press('Shift'); await pg.focus('#fx-secondary-focus'); } } }] },
+  { name: 'controls-pressed', w: 1440, h: 1300, mockup: 'StatesControls.dc.html', panel: '?demo=board', act: ctlAct({ buttons: true }), items: pressedItems(),
+    // the mockup hover cell of the secondary row against the panel secondary button held down
+    shots: [{ name: 'controls-pressed', clip: { m: { x: 450, y: 262, width: 200, height: 56 }, p: { x: 620, y: 0, width: 200, height: 60 } },
+      pre: { p: async (pg) => { await pg.hover('#fx-secondary-hover'); await pg.mouse.down(); } } }] },
+  { name: 'chips', w: 1440, h: 1300, mockup: 'StatesControls.dc.html', panel: '?demo=board', act: ctlAct({ chips: true }), items: chipItems(),
+    shots: [{ name: 'chips', clip: { m: { x: 56, y: 590, width: 800, height: 420 }, p: { x: 0, y: 0, width: 1100, height: 100 } } }] },
+  { name: 'button', w: 400, h: 200, mockup: 'Button.dc.html', panel: '?demo=board', act: ctlAct({ buttons: true }),
+    items: [selfRel({ name: 'primary default', m: 'button', p: '#fx-primary-default' })],
+    shots: [{ name: 'button', clip: { m: { x: 0, y: 0, width: 200, height: 60 }, p: { x: 0, y: 0, width: 200, height: 60 } } }] },
+  { name: 'chip', w: 400, h: 200, mockup: 'Chip.dc.html', panel: '?demo=board', act: ctlAct({ chips: true }),
+    items: [selfRel({ name: 'PR #58', m: 'span', p: '#fxc-0' })],
+    shots: [{ name: 'chip', clip: { m: { x: 0, y: 0, width: 200, height: 60 }, p: { x: 0, y: 0, width: 200, height: 60 } } }] },
+);
+
+// menu items: normal, focus (keyboard), disabled, danger — the first menu of the board has the focused «Разрешить пути…»
+// "undo" restores what a pre changed in the DOM (the cleanup of compare.js only releases the mouse and the focus)
+const menuItem = (name, m, p, pre, undo) => selfRel({ name, m, p, ...(pre ? { pre: { p: pre } } : {}), ...(undo ? { undo: { p: undo } } : {}) });
+screens.push(
+  { name: 'controls-menu', w: 1920, h: 1300, mockup: 'StatesControls.dc.html', panel: '?demo=board',
+    act: { p: viaMenu('login-rate-limit') },
+    items: [
+      menuItem('item normal (Пауза)', 'box=Пауза@0', 'box=Пауза'),
+      menuItem('item focus (Разрешить пути…)', 'box=Разрешить пути…@0', '.task-menu [data-allow]', async (pg) => { await pg.keyboard.press('Shift'); await pg.focus('.task-menu [data-allow]'); }),
+      menuItem('item hover (Пауза, vs normal)', 'box=Пауза@0', 'box=Пауза', async (pg) => { await pg.hover('.task-menu .menu-item:has-text("Пауза")'); }),
+      // (the mockup draws no hover item: the hover look is read from the panel only)
+      menuItem('item danger (Снять)', 'box=Снять@0', '.task-menu .menu-item.danger'),
+      menuItem('item disabled (Снять)', 'box=Снять@1', '.task-menu .menu-item.danger', async (pg) => { await pg.evaluate(() => { document.querySelector('.task-menu .menu-item.danger').disabled = true; }); }, async (pg) => { await pg.evaluate(() => { document.querySelector('.task-menu .menu-item.danger').disabled = false; }); }),
+      menuItem('meta (Сессии)', 'text=2', '.task-menu .mmeta'),
+    ],
+    shots: [{ name: 'controls-menu', clip: { m: { x: 56, y: 900, width: 500, height: 380 }, p: { x: 1230, y: 740, width: 290, height: 280 } },
+      pre: { p: async (pg) => { await pg.keyboard.press('Shift'); await pg.focus('.task-menu [data-allow]'); } } }] },
+);
+
 module.exports = { screens };

@@ -17,7 +17,7 @@ npm install            # playwright only; uses the installed Microsoft Edge (cha
 ## Run
 
 ```
-node compare.js http://127.0.0.1:8741/project http://127.0.0.1:8742 [board narrow rail usage-console project goal goalhuman loading offline empty noprojects addproject remove dialog addproject-bad overlays menu legend toast]
+node compare.js http://127.0.0.1:8741/project http://127.0.0.1:8742 [board narrow rail usage-console project goal goalhuman loading offline empty noprojects addproject remove dialog addproject-bad overlays menu legend toast controls controls-pressed chips button chip controls-menu]
 ```
 
 The overlay screens open a window on the panel side before probing: `remove` and `dialog` (the remove-project
@@ -25,6 +25,13 @@ dialog), `addproject-bad` (add project with the demo folder `C:\Users\me\Downloa
 as "not a git repository"), `overlays` (the StatesOverlays board, one entry per window: remove, after, amend,
 paths), `menu` (the «⋯» menu of a task), `legend` (the «?» window) and `toast`. The `board` screen also pairs the
 red-base alert and the review-hold chip.
+
+The control screens (`controls`, `controls-pressed`, `chips`, `button`, `chip`, `controls-menu`) compare the
+StatesControls board, Button and Chip. The panel side first builds a fixture with the panel's own classes (one element
+per variant and state) and an item calls its state with `pre: { p: async (page) => ... }` (hover, keyboard focus,
+mouse down); `disabled` is the attribute. A shot may carry `pre` too. The mockup has no pressed or loading state: the
+pressed panel button is compared with the drawn hover one. Computed `boxShadow`, `opacity`, `cursor` and the outline
+are compared as well.
 
 For each screen it opens both sides at the same viewport, probes the element pairs listed in `screens.js`
 (mockup selector <-> panel selector) and prints only the differences: box x/y/width/height above 2 px, and any

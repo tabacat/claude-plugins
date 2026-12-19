@@ -743,6 +743,31 @@ public sealed partial class PanelTests : IDisposable
     }
 
     [Fact]
+    public void Buttons_and_chips_keep_the_values_fitted_to_the_mockup()
+    {
+        var page = File.ReadAllText(PluginFile("ui.html"));
+
+        // Button: base look, every variant, hover, the 3 px focus ring (no outline), disabled
+        Assert.Contains("border: 1px solid var(--line-strong); border-radius: 8px; min-height: 34px; padding: 0 14px; cursor: pointer;", page, StringComparison.Ordinal);
+        Assert.Contains("button.primary:hover { background: var(--btn-hover); border-color: var(--btn-hover); }", page, StringComparison.Ordinal);
+        Assert.Contains("button.danger:hover { background: var(--fail-fill); border-color: var(--fail-ring); }", page, StringComparison.Ordinal);
+        Assert.Contains("button.ghost:hover { background: var(--ghost-hover); border-color: currentColor; }", page, StringComparison.Ordinal);
+        Assert.Contains("button.quiet:hover { background: var(--step); border-color: transparent; }", page, StringComparison.Ordinal);
+        Assert.Contains(":focus-visible { outline: none; outline-offset: 0; box-shadow: var(--ring); }", page, StringComparison.Ordinal);
+        Assert.Contains("--ring: 0 0 0 3px rgba(31, 79, 168, .35);", page, StringComparison.Ordinal);
+        Assert.Contains("button:disabled, button:disabled:hover { opacity: .45; cursor: not-allowed; }", page, StringComparison.Ordinal);
+        // Chip: line height 1.35, PR 30 px high, pills, queue chips, counter
+        Assert.Contains("white-space: nowrap; border: 0; line-height: 1.35; text-decoration: none;", page, StringComparison.Ordinal);
+        Assert.Contains(".chip.pr { padding: 5px 12px; min-height: 30px; border-radius: 6px; font-size: 13.5px; font-weight: 600;", page, StringComparison.Ordinal);
+        Assert.Contains(".chip.pill { border-radius: 9px; padding: 1px 8px; font-size: 11.5px; font-weight: 400; }", page, StringComparison.Ordinal);
+        Assert.Contains(".chip.q-on { border-radius: 10px; padding: 3px 9px; font-size: 12.5px; font-weight: 400;", page, StringComparison.Ordinal);
+        Assert.Contains(".chip.on { outline: 2px solid var(--ink); outline-offset: 1px; }", page, StringComparison.Ordinal);
+        Assert.Contains("font-size: 12px; font-weight: 600; line-height: 1.35;", page, StringComparison.Ordinal);
+        // «⋯» menu items: the focused item has the blue inset ring and no outline offset
+        Assert.Contains(".task-menu .menu-item:focus-visible { outline: none; outline-offset: 0; background: var(--menu-focus); box-shadow: inset 0 0 0 2px rgba(31, 79, 168, .35); }", page, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Red_base_alert_has_the_short_tail_only_for_a_red_integration_branch()
     {
         var page = File.ReadAllText(PluginFile("ui.html"));
