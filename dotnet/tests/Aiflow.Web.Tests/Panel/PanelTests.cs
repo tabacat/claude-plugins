@@ -423,7 +423,11 @@ public sealed partial class PanelTests : IDisposable
         Assert.Contains("id=\"railsteps\"", page, StringComparison.Ordinal);
         Assert.Contains("data-railcon=", page, StringComparison.Ordinal);
         // 44px strip at the wide layout; the column stays in the DOM, so the terminals keep running
-        Assert.Contains("grid-template-columns: 248px minmax(0, 1fr) 44px;", page, StringComparison.Ordinal);
+        Assert.Contains("grid-template-columns: 312px minmax(0, 1fr) 44px;", page, StringComparison.Ordinal);
+        // the shell follows the mockup: projects column 312px, header inset 24px, tab count and "+" drawn as in the mockup
+        Assert.Contains(".split { display: grid; grid-template-columns: 312px minmax(0, 1fr) var(--steps-w, 384px);", page, StringComparison.Ordinal);
+        Assert.Contains("padding: 0 24px; }", page, StringComparison.Ordinal);
+        Assert.Contains("<svg class=\"pl\" viewBox=\"0 0 16 16\"", page, StringComparison.Ordinal);
         Assert.Contains(".split.rail .steps { display: none; }", page, StringComparison.Ordinal);
         // the state is remembered; storage failures are swallowed
         Assert.Contains("aiflow.stepsRail", page, StringComparison.Ordinal);

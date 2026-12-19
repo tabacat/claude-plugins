@@ -173,16 +173,16 @@ a.chip.pr:hover { filter: brightness(1.08); }
 
 /* шапка: название и строка состояния службы, вкладки, «Ждут вас · N», порядок задач */
 header.top { position: sticky; top: 0; z-index: 30; background: var(--surface); border-bottom: 1px solid var(--rule); box-shadow: var(--sh-head);
-  margin: 0 calc(-1 * var(--pad)) 24px; padding: 0 var(--pad); }
-.top-in { max-width: 1760px; margin: 0 auto; min-height: 64px; display: flex; align-items: center; gap: 8px 24px; flex-wrap: wrap; padding: 8px 0; }
+  margin: 0 calc(-1 * var(--pad)) 24px; padding: 0 24px; }
+.top-in { margin: 0; min-height: 64px; display: flex; align-items: center; gap: 8px 24px; flex-wrap: wrap; padding: 8px 0; }
 .brand h1 { font-size: 22px; font-weight: 700; margin: 0; line-height: 1.2; }
 .brand .sub { font-size: 12.5px; color: var(--muted); }
 .brand .sub.off, .offline, .brand .sub.err { color: var(--w-fail); }
 .tabs { display: flex; gap: 4px; flex-wrap: wrap; }
-.tabs button { border: 0; background: transparent; color: var(--ink-2); font-size: 14px; padding: 6px 12px; min-height: 32px; border-radius: 6px; }
+.tabs button { border: 0; background: transparent; color: var(--ink-2); font-size: 14px; font-weight: 400; padding: 6px 12px; min-height: 32px; border-radius: 6px; }
 .tabs button:hover { background: var(--surface-2); }
 .tabs button[aria-selected="true"] { background: var(--ink); color: var(--surface); }
-.tabs .cnt { margin-left: 2px; }
+.tabs .cnt { margin-left: 0; min-width: 30px; height: 18px; line-height: 18px; }
 .tools { margin-left: auto; display: flex; align-items: center; gap: 8px 12px; flex-wrap: wrap; }
 .tools label { color: var(--muted); font-size: 13px; }
 .tools select { font-size: 13px; padding: 6px 8px; border-radius: 6px; }
@@ -205,25 +205,25 @@ header.top { position: sticky; top: 0; z-index: 30; background: var(--surface); 
 .stale { opacity: .55; }
 
 .card { background: var(--surface); border-radius: 12px; }
-/* Панель (дизайн v2.1.0), на всех вкладках: три колонки — «Проекты» 248px, доска, «Текущие шаги» 384px. Боковые колонки
+/* Панель (дизайн v2.1.0), на всех вкладках: три колонки — «Проекты» 312px (по замеру макета), доска, «Текущие шаги» 384px. Боковые колонки
    прилипают под шапкой и прокручиваются сами. Уже 1440px правая колонка — выезжающая панель по кнопке в шапке. */
 main { max-width: none; }
 header.top { margin-bottom: 0; }
 .banner { margin: 0 0 16px; }
 .banner code { font-family: var(--mono); font-size: 12px; }
-.split { display: grid; grid-template-columns: 248px minmax(0, 1fr) var(--steps-w, 384px); margin: 0 calc(-1 * var(--pad)) -40px;
+.split { display: grid; grid-template-columns: 312px minmax(0, 1fr) var(--steps-w, 384px); margin: 0 calc(-1 * var(--pad)) -40px;
   min-height: calc(100vh - var(--head-h, 64px)); }
 .board { min-width: 0; padding: 16px 24px 40px; }
 /* остальные вкладки — в центральной колонке; читаемая ширина, как раньше у main */
 .board > .tabpanel:not([data-panel="tasks"]) { max-width: 1280px; }
 .plist, .steps { position: sticky; top: var(--head-h, 64px); height: calc(100vh - var(--head-h, 64px)); background: var(--surface); }
-.plist { border-right: 1px solid var(--rule); overflow: hidden; display: flex; flex-direction: column; }
+.plist { border-right: 1px solid var(--rule); overflow: hidden; display: flex; flex-direction: column; line-height: normal; }
 /* верх левой панели (дизайн v2.2.0): координатор и «?»; список проектов прокручивается под ними */
 .ptools { flex: none; display: flex; align-items: center; gap: 8px; padding: 12px 12px 10px; border-bottom: 1px solid var(--line); }
 .pscroll { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: 12px 10px 20px; display: flex; flex-direction: column; gap: 4px; }
-.plist .ph { display: flex; align-items: center; gap: 8px; padding: 0 2px 8px 4px; }
+.plist .ph { display: flex; align-items: center; gap: 8px; padding: 0 6px 8px; }
 .plist .ph h2 { font-size: 14px; font-weight: 600; margin: 0; flex: 1; }
-.plist .ph select { font-size: 12px; padding: 3px 6px; border-radius: 6px; max-width: 140px; }
+.plist .ph select { font-size: 12px; padding: 3px 6px; border-radius: 6px; width: 130px; color: var(--ink-2); }
 #plistrows { display: flex; flex-direction: column; gap: 4px; }
 /* строка проекта: кнопка выбора на всю строку, кнопки «+» и шестерёнки — соседи поверх её правого верхнего угла */
 .prow { display: grid; grid-template-columns: minmax(0, 1fr) auto; border-radius: 8px; color: var(--ink); }
@@ -237,15 +237,16 @@ button.ppick:hover { background: transparent; }
 .prow .pn { display: block; min-height: 24px; line-height: 24px; font-size: 13.5px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .prow.acts .pn { padding-right: 52px; }
 .prow .pi { width: 24px; height: 24px; padding: 0; min-height: 0; border: 0; border-radius: 6px; background: transparent; color: var(--faint); font-size: 16px; font-weight: 500; }
-.prow .pi svg { width: 15px; height: 15px; display: block; }
+.prow .pi svg { width: 15px; height: 15px; display: block; margin: auto; }
+.prow .pi svg.pl { width: 14px; height: 14px; }
 .prow:hover .pi, .prow.sel .pi { color: var(--ink); }
 .prow .pi:hover { background: var(--surface); }
 .prow .psub { display: block; font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.prow .psubrow { display: flex; align-items: center; gap: 6px; min-width: 0; }
-.prow .psubrow .psub { min-width: 0; }
-.prow .pci { height: 20px; padding: 0 7px; font-size: 11.5px; cursor: inherit; }
+.prow .psubrow { display: flex; align-items: center; gap: 6px; min-width: 0; min-height: 22px; }
+.prow .psubrow .psub { min-width: 0; flex: 1; }
+.prow .pci { margin-top: 2px; cursor: inherit; }
 .prow .pci:hover { background: var(--surface); box-shadow: inset 0 0 0 1px var(--line-strong); }
-.prow .psub.wait { color: var(--w-wait); } .prow .psub.fail { color: var(--w-fail); } .prow .psub.none { color: var(--faint); }
+.prow .psub.wait { color: var(--w-wait); } .prow .psub.fail { color: var(--w-fail); } .prow .psub.none { color: var(--ahead); }
 .prow .psub.goal { color: var(--goal-text); }
 .pbar { display: flex; flex: none; gap: 2px; height: 4px; margin-top: 4px; }
 .pbar i { flex: var(--n, 1) 1 0; min-width: 6px; border-radius: 2px; background: var(--track); }
@@ -258,16 +259,16 @@ button.ppick:hover { background: transparent; }
 .steps .sgrip:hover, .steps .sgrip.drag { background: color-mix(in srgb, var(--ink) 14%, transparent); }
 .split.con.wide .steps .sgrip { display: none; }
 body.sdrag { user-select: none; cursor: col-resize; }
-.steps .stabs { display: flex; align-items: flex-end; gap: 2px; padding: 6px 8px 0; background: var(--surface-2); border-bottom: 1px solid var(--rule); }
-.steps .stab { height: 32px; min-height: 0; padding: 0 12px; border: 0; border-radius: 8px 8px 0 0; background: transparent; font-size: 13px; color: var(--ink-2); gap: 6px; }
+.steps .stabs { display: flex; align-items: flex-end; gap: 2px; padding: 6px 8px 0; background: #F4F5F3; border-bottom: 1px solid var(--rule); }
+.steps .stab { height: 32px; min-height: 0; padding: 0 12px; border: 0; border-radius: 8px 8px 0 0; background: transparent; font-size: 12.5px; color: var(--ink-2); gap: 6px; }
 .steps .stab[aria-selected="true"] { font-weight: 600; color: var(--ink); background: var(--surface); box-shadow: inset 0 0 0 1px var(--rule);
   border-bottom: 1px solid var(--surface); margin-bottom: -1px; }
-.steps .stab .c { color: var(--faint); font-weight: 400; font-variant-numeric: tabular-nums; }
+.steps .stab .c { color: var(--faint); font-weight: 500; font-variant-numeric: tabular-nums; }
 .steps .sclose { margin: 0 0 4px auto; display: none; }
 .steps .sbody { flex: 1; min-height: 0; overflow-y: auto; }
 .steps .stop { position: sticky; top: 0; z-index: 2; background: var(--surface); padding: 12px 14px 10px; border-bottom: 1px solid var(--line); }
 .seg { display: flex; border: 1px solid var(--line-strong); border-radius: 8px; overflow: hidden; font-size: 12.5px; }
-.seg button { flex: 1; min-width: 0; min-height: 30px; border: 0; border-radius: 0; background: transparent; font-size: 12.5px; padding: 0 8px; overflow: hidden; text-overflow: ellipsis; }
+.seg button { flex: 1; min-width: 0; min-height: 30px; border: 0; border-radius: 0; background: transparent; font-size: 13.3333px; font-weight: 400; padding: 1px 6px; overflow: hidden; text-overflow: ellipsis; }
 .seg button + button { border-left: 1px solid var(--line-strong); }
 .seg button[aria-checked="true"] { background: var(--ink); color: var(--surface); }
 .seg button > span { overflow: hidden; text-overflow: ellipsis; }
@@ -275,9 +276,9 @@ body.sdrag { user-select: none; cursor: col-resize; }
 #steplist .sgroup { display: flex; flex-direction: column; gap: 6px; }
 #steplist h3 { font-size: 12.5px; font-weight: 600; margin: 0; color: var(--w-idle); }
 #steplist h3.wait { color: var(--w-wait); } #steplist h3.run { color: var(--w-run); } #steplist h3.goal { color: var(--goal-text); }
-#steplist h3 .c { color: var(--faint); font-weight: 400; margin-left: 4px; }
+#steplist h3 .c { color: var(--faint); font-weight: 500; margin-left: 6px; }
 #steplist .empty { padding: 18px 0; }
-.step { display: flex; flex-direction: column; gap: 3px; padding: 8px 10px 9px; border-radius: 8px; background: var(--surface); box-shadow: inset 0 0 0 1px var(--line); font-size: 13px; }
+.step { display: flex; flex-direction: column; gap: 3px; padding: 8px 10px 9px; border-radius: 8px; background: var(--surface); box-shadow: inset 0 0 0 1px var(--line); font-size: 13px; line-height: normal; }
 .step.wait { background: var(--wait-soft); box-shadow: none; }
 .step.fail { background: var(--fail-soft); box-shadow: none; }
 .step.goal { background: var(--goal-soft); box-shadow: none; }
@@ -293,6 +294,7 @@ body.sdrag { user-select: none; cursor: col-resize; }
 .step .sid:hover { background: transparent; text-decoration: underline; text-underline-offset: 3px; }
 .step .sproj { font-size: 12px; color: var(--muted); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .step .sci { margin-left: auto; display: inline-flex; }
+.step .sci .ci-chip { margin-top: 2px; }
 .step .sci + .sno { margin-left: 0; }
 .step .sno { margin-left: auto; font-size: 11.5px; color: var(--faint); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .step .s2 { display: flex; align-items: baseline; gap: 8px; padding-left: 18px; }
@@ -326,7 +328,7 @@ body.sdrag { user-select: none; cursor: col-resize; }
 /* кнопка выезжающей панели в шапке: только уже 1440px */
 .stepsbtn { display: none; }
 @media (max-width: 1439px) {
-  .split { grid-template-columns: 248px minmax(0, 1fr); }
+  .split { grid-template-columns: 312px minmax(0, 1fr); }
   .steps { position: fixed; top: var(--head-h, 64px); right: 0; bottom: 0; height: auto; width: min(var(--steps-w, 400px), 100vw); z-index: 25;
     border-left: 0; box-shadow: var(--sh-dialog); }
   .steps:not(.open) { display: none; }
@@ -335,8 +337,8 @@ body.sdrag { user-select: none; cursor: col-resize; }
 }
 /* Консоль сессии (дизайн v2.1.0, только локальная панель): вкладки рядом с «Текущими шагами», шапка, полоса «в другом
    окне» и терминал службы (xterm.js). Пока открыта консоль, колонка шире — 760px; «развернуть» отдаёт ей место доски. */
-.split.con { grid-template-columns: 248px minmax(0, 1fr) var(--con-w, 760px); }
-.split.con.wide { grid-template-columns: 248px minmax(0, 1fr); }
+.split.con { grid-template-columns: 312px minmax(0, 1fr) var(--con-w, 760px); }
+.split.con.wide { grid-template-columns: 312px minmax(0, 1fr); }
 .split.con.wide .board { display: none; }
 /* Колонка свёрнута в полоску 44px (дизайн v2.2.0): консоли живут в скрытой колонке, полоска — по значку на каждую.
    Уже 1440px полоски нет: колонка там выезжающая, а свёрнутость запоминается, но не действует. */
@@ -345,7 +347,7 @@ body.sdrag { user-select: none; cursor: col-resize; }
 .steps .srail svg { width: 16px; height: 16px; display: block; margin: auto; }
 @media (max-width: 1439px) { .steps .srail { display: none; } }
 @media (min-width: 1440px) {
-  .split.rail, .split.rail.con, .split.rail.con.wide { grid-template-columns: 248px minmax(0, 1fr) 44px; }
+  .split.rail, .split.rail.con, .split.rail.con.wide { grid-template-columns: 312px minmax(0, 1fr) 44px; }
   .split.rail.con.wide .board { display: block; }
   .split.rail .steps { display: none; }
   .split.rail .railbar { display: flex; position: sticky; top: var(--head-h, 64px); height: calc(100vh - var(--head-h, 64px)); box-sizing: border-box;
@@ -435,7 +437,7 @@ body.sdrag { user-select: none; cursor: col-resize; }
 .ctext .sub-btn, .ctext .sub { display: none; }
 .ctext .empty { color: var(--muted); font-size: 13px; }
 @media (max-width: 1439px) {
-  .split.con, .split.con.wide { grid-template-columns: 248px minmax(0, 1fr); }
+  .split.con, .split.con.wide { grid-template-columns: 312px minmax(0, 1fr); }
   .split.con.wide .board { display: block; }
   .split.con .steps { width: min(var(--con-w, 760px), 100vw); }
   .split.con.wide .steps { width: auto; left: 0; }
@@ -866,7 +868,7 @@ button.bh.go:hover .bn { text-decoration: underline; text-underline-offset: 3px;
 .plimits[hidden] { display: none; }
 .plimits .lh { display: flex; align-items: baseline; gap: 8px; }
 .plimits h2 { font-size: 12px; font-weight: 600; color: var(--muted); margin: 0; flex: 1; }
-.lk { border: 0; background: none; padding: 0; min-height: 0; color: var(--link); font-size: 12px; cursor: pointer; }
+.lk { border: 0; background: none; padding: 0; min-height: 0; color: var(--link); font-size: 12px; font-weight: 400; cursor: pointer; }
 .lk:hover { text-decoration: underline; background: none; }
 .plimits .lrow { display: flex; align-items: baseline; gap: 8px; min-width: 0; font-size: 12px; }
 .plimits .ln { font-size: 12.5px; font-weight: 600; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -2839,7 +2841,7 @@ function renderProjList(s) {
     for (const k in total) total[k] += c[k];
     const k = esc(p.key), name = pname(p), sel = selProj === p.key;
     const giveTip = T(`Дать задачу в ${name}`, `Give a task to ${name}`);
-    const give = p.error ? "" : `<button type="button" class="pi" ${SERVER ? `data-newtask="${k}"` : `data-act="open_orchestrator" data-project="${k}"`} title="${T("Дать задачу", "Give a task")}" aria-label="${esc(giveTip)}">+</button>`;
+    const give = p.error ? "" : `<button type="button" class="pi" ${SERVER ? `data-newtask="${k}"` : `data-act="open_orchestrator" data-project="${k}"`} title="${T("Дать задачу", "Give a task")}" aria-label="${esc(giveTip)}"><svg class="pl" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3 8h10" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg></button>`;
     const gear = p.error ? "" : `<button type="button" class="pi" data-psettings="${k}" title="${T("Настройки проекта", "Project settings")}" aria-label="${esc(T(`Настройки проекта ${name}`, `Project settings ${name}`))}">${GEAR}</button>`;
     const sub = projSub(p, c), acts = give + gear;
     // кнопки «+» и шестерёнка — соседи кнопки выбора, не её потомки: внутри кнопки они пропали бы для экранного диктора
@@ -2852,10 +2854,10 @@ function renderProjList(s) {
     + (total.needs ? T(` · ждут вас: ${total.needs}`, ` · waiting for you: ${total.needs}`) : "");
   const all = `<div class="prow${selProj ? "" : " sel"}"><button type="button" class="ppick" data-pick="" aria-pressed="${!selProj}">`
     + `<span class="pn">${T("Все проекты", "All projects")}</span>`
-    + `<span class="psub${total.needs ? " wait" : ""}">${esc(allSub)}</span>${projBar(total)}</button></div>`;
+    + `<span class="psubrow"><span class="psub${total.needs ? " wait" : ""}">${esc(allSub)}</span></span>${projBar(total)}</button></div>`;
   // проектов нет: остаётся одна строка «Все проекты» с пояснением (дизайн v2.2.0)
   const none = `<div class="prow sel"><button type="button" class="ppick" data-pick="" aria-pressed="true"><span class="pn">${T("Все проекты", "All projects")}</span>`
-    + `<span class="psub none">${T("проектов нет", "no projects")}</span><span class="pbar" role="img" aria-label="${T("задач нет", "no tasks")}"><i class="flat"></i></span></button></div>`;
+    + `<span class="psubrow"><span class="psub none">${T("проектов нет", "no projects")}</span></span><span class="pbar" role="img" aria-label="${T("задач нет", "no tasks")}"><i class="flat"></i></span></button></div>`;
   setHTML($("plistrows"), list.length ? all + rows.join("") : none);
 }
 
@@ -6464,7 +6466,7 @@ async function conRestore() {
 // Колонка не уже SIDE_MIN и оставляет доске не меньше SIDE_BOARD (в выезжающей панели — 100vw по CSS).
 const SIDE_KEY = "aiflow.sideW", SIDE_MIN = 300, SIDE_BOARD = 360;
 const sideW = (() => { try { const v = JSON.parse(localStorage.getItem(SIDE_KEY) || "{}"); return v && typeof v === "object" ? v : {}; } catch (e) { return {}; } })();
-const sideMax = () => Math.max(SIDE_MIN, window.innerWidth - (window.innerWidth >= 1440 ? 248 + SIDE_BOARD : 0));
+const sideMax = () => Math.max(SIDE_MIN, window.innerWidth - (window.innerWidth >= 1440 ? 312 + SIDE_BOARD : 0));
 const sideClamp = (w) => Math.min(sideMax(), Math.max(SIDE_MIN, w));
 // сохранённая ширина ограничивается по текущему окну при каждом применении: окно могло стать уже
 function sideApply() {
