@@ -128,6 +128,21 @@ public static class ReviewRound
         var clock = seams.Clock;
         var ctx = new ReviewContext(clock) { Pr = prNumber };
 
+        // the comments of outside accounts seen in this round (login and link, never the text): review.json lists them,
+        // the queue tells the user about each
+        var foreign = new List<JsonObject>();
+
+        void NoteForeign(IEnumerable<JsonObject?> items)
+        {
+            foreach (var f in items.OfType<JsonObject>())
+            {
+                if (!foreign.Any(x => Py.Str(x["id"]) == Py.Str(f["id"]) && Py.Str(x["kind"]) == Py.Str(f["kind"])))
+                {
+                    foreign.Add(f);
+                }
+            }
+        }
+
         void Finish(string status, int code = 0, JsonObject? data = null)
         {
             var output = new JsonObject { ["status"] = status };
@@ -146,6 +161,11 @@ public static class ReviewRound
                     foreach (var (key, value) in output)
                     {
                         file[key] = value?.DeepClone();
+                    }
+
+                    if (foreign.Count > 0)
+                    {
+                        file["foreign_comments"] = new JsonArray([.. foreign.Select(f => (JsonNode)f.DeepClone())]);
                     }
 
                     PyJson.Write(Path.Combine(Store.StateDir(root), tid, "review.json"), file);
@@ -330,8 +350,9 @@ public static class ReviewRound
 
             // the human's comments and amendments the worker has not answered yet
             var comments = (Py.Or(pr["comments"], null) as JsonArray ?? []).OfType<JsonObject>().ToList();
+            NoteForeign(comments.Select(c => Comments.Foreign(c, "comment", login)));
             var floor = Py.Truthy(task?["comments_floor"]) ? Py.Str(task!["comments_floor"]) : null;
-            var human = ReviewTexts.HumanComments(comments, reviews, floor, task);
+            var human = ReviewTexts.HumanComments(comments, reviews, floor, task, login);
             if (human.Count > 0)
             {
                 ctx.Round = done;
@@ -636,13 +657,16 @@ public static class ReviewRound
             var n = prNumber.ToString(CultureInfo.InvariantCulture);
             var baseBranch = Py.Str(cfg["base_branch"]);
             var threadComments = Threads.ReviewComments(r, prNumber);
-            var history = ReviewTexts.BuildHistory(reviews, threadComments, comments);
+            NoteForeign(threadComments.Select(c => Comments.Foreign(c, "review_comment", login)));
+            NoteForeign(Threads.ForeignReviews(r, prNumber, login));
+            var history = ReviewTexts.BuildHistory(reviews, threadComments, comments, reviewLogin: login);
             var pending = reviews.Count > 0 ? Threads.OpenThreads(threadComments, Threads.ReviewThreads(r, prNumber), login) : [];
             var truncated = diff.Length > ReviewTexts.BigDiffChars; // the reviewer must confirm that it read all of it
             var freshTask = tid is null ? null : store.Task(tid);
             var brief = ReviewTexts.BuildBrief(prNumber, pr, baseBranch, history, truncated, localDiff);
+            var outside = ReviewTexts.ForeignLine(foreign);
             brief += "\n" + ReviewTexts.TaskContract(freshTask) + "\n" + ReviewTexts.FormatAmendments(freshTask) + "\n"
-                + Threads.FormatOpenThreads(pending);
+                + Threads.FormatOpenThreads(pending) + (outside.Length > 0 ? "\n" + outside : string.Empty);
             // for the analysis; the reviewer does not need it
             File.WriteAllText(Path.Combine(tmp, "review-brief.md"), PyJson.TextMode(brief), new UTF8Encoding(false));
             (string Session, string Input)? resume = null;
@@ -656,7 +680,8 @@ public static class ReviewRound
             {
                 var again = ReviewTexts.FollowupBrief(prNumber, pr, baseBranch, rnd, maxRounds, e.Head, head ?? string.Empty, history,
                     truncated);
-                resume = (e.Session, again + "\n" + ReviewTexts.FormatAmendments(freshTask) + "\n" + Threads.FormatOpenThreads(pending));
+                resume = (e.Session, again + "\n" + ReviewTexts.FormatAmendments(freshTask) + "\n" + Threads.FormatOpenThreads(pending)
+                    + (outside.Length > 0 ? "\n" + outside : string.Empty));
             }
 
             ctx.SetPhase("reviewer", new JsonObject { ["round"] = rnd });
@@ -709,8 +734,9 @@ public static class ReviewRound
             {
                 // while the reviewer worked, the human may have added a change: no approval and no merge past it
                 var view = r.GhJson("pr", "view", n, "--json", "comments") as JsonObject;
-                var late = ReviewTexts.HumanComments((Py.Or(view?["comments"], null) as JsonArray ?? []).OfType<JsonObject>(),
-                    reviews, floor, freshTask ?? task);
+                var lateComments = (Py.Or(view?["comments"], null) as JsonArray ?? []).OfType<JsonObject>().ToList();
+                NoteForeign(lateComments.Select(c => Comments.Foreign(c, "comment", login)));
+                var late = ReviewTexts.HumanComments(lateComments, reviews, floor, freshTask ?? task, login);
                 if (late.Count > 0)
                 {
                     ctx.Round = done;

@@ -33,21 +33,40 @@ public static partial class Threads
     [GeneratedRegex(@"^\*\*(blocking|nit|блокирующее|необязательное)\*\*", RegexOptions.CultureInvariant)]
     public static partial Regex SeverityTag();
 
+    /// <summary>The verdict prefix at the start of the reviewer's thread text, in English or in Russian.</summary>
+    [GeneratedRegex(@"^\s*(not accepted|accepted|не принято|принято)\s*:\s*", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex VerdictPrefix();
+
     /// <summary><c>bot_reviews</c>: the review rounds of <paramref name="login"/> (with <see cref="ReviewTexts.ReviewMarker"/>).</summary>
     public static List<JsonObject> BotReviews(IReviewRunner r, long pr, string login)
     {
         var output = r.GhRun(["api", $"repos/{r.Repo}/pulls/{N(pr)}/reviews", "--paginate",
-            "--jq", $".[] | select(.user.login == \"{login}\") | {{id, state, body, submitted_at, commit_id}}"]).Stdout;
+            "--jq", $".[] | select(.user.login == \"{login}\") | {{id, state, body, submitted_at, commit_id, author_association, html_url}}"]).Stdout;
         return [.. JsonLines(output).Where(i => Text(i["body"]).Contains(ReviewTexts.ReviewMarker, StringComparison.Ordinal))];
+    }
+
+    /// <summary>
+    /// The reviews of outside accounts (<see cref="Comments.Foreign"/> of kind <c>review</c>): login and link, never the
+    /// text. The reviews of <paramref name="login"/> and of trusted accounts are left out.
+    /// </summary>
+    public static List<JsonObject> ForeignReviews(IReviewRunner r, long pr, string login)
+    {
+        var output = r.GhRun(["api", $"repos/{r.Repo}/pulls/{N(pr)}/reviews", "--paginate",
+            "--jq", $".[] | select(.user.login != \"{login}\") | {{id, author_association, html_url, user: .user.login}}"], check: false).Stdout;
+        return [.. JsonLines(output).Select(x => Comments.Foreign(x, "review", login)).OfType<JsonObject>()];
     }
 
     /// <summary><c>review_comments</c>: every review comment of the PR.</summary>
     public static List<JsonObject> ReviewComments(IReviewRunner r, long pr)
     {
         var output = r.GhRun(["api", $"repos/{r.Repo}/pulls/{N(pr)}/comments", "--paginate",
-            "--jq", ".[] | {id, in_reply_to_id, path, line, body, created_at, user: .user.login}"]).Stdout;
+            "--jq", ".[] | {id, in_reply_to_id, path, line, body, created_at, user: .user.login, author_association, html_url}"]).Stdout;
         return JsonLines(output);
     }
+
+    /// <summary>The review comments of trusted authors: only they reach the reviewer (<see cref="Comments.IsTrustedAuthor"/>).</summary>
+    public static List<JsonObject> Trusted(IEnumerable<JsonObject> threads, string? login) =>
+        [.. threads.Where(c => Comments.IsTrustedAuthor(c, login))];
 
     /// <summary><c>review_threads</c>: {the id of the first comment of a thread: (the thread node id, resolved)}.</summary>
     public static Dictionary<long, (string Thread, bool Resolved)> ReviewThreads(IReviewRunner r, long pr)
@@ -107,7 +126,9 @@ public static partial class Threads
                 continue;
             }
 
-            var replies = threads.Where(x => Py.Int(x["in_reply_to_id"]) == id && x["in_reply_to_id"] is JsonValue);
+            // a reply of an outside account does not answer the thread: the reviewer never sees it
+            var replies = threads.Where(x => Py.Int(x["in_reply_to_id"]) == id && x["in_reply_to_id"] is JsonValue
+                && Comments.IsTrustedAuthor(x, login));
             result.Add(new JsonObject
             {
                 ["comment_id"] = c["id"]?.DeepClone(),
@@ -171,7 +192,8 @@ public static partial class Threads
             }
 
             var accepted = Py.Truthy(v["accepted"]);
-            var text = Py.Str(v["text"]);
+            // the reviewer may write the prefix itself: aiflow adds its own, so one prefix is posted
+            var text = VerdictPrefix().Replace(Py.Str(v["text"]), string.Empty, 1);
             if (text.Length == 0)
             {
                 text = accepted ? Lang.L("исправлено", "fixed") : Lang.L("замечание остаётся в силе", "the finding stands");

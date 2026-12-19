@@ -31,7 +31,14 @@ internal sealed class FakeReviewRunner(string cwd) : IReviewRunner
     public JsonObject Pr { get; } = (JsonObject)PyJson.Parse(
         """{"state": "OPEN", "title": "t", "body": "", "comments": [], "headRefOid": "sha1", "author": {"login": "me"}}""")!;
 
+    /// <summary>
+    /// The reviews of the PR. One without <c>user</c> is a round of the review account; one with <c>user: {login}</c> is
+    /// another account's, and only the query for other accounts gets it, through the projection of its jq.
+    /// </summary>
     public List<JsonObject> Reviews { get; set; } = [];
+
+    /// <summary>The review comments of the PR as REST gives them (<c>user: {login}</c>), through the projection of the jq.</summary>
+    public List<JsonObject> ReviewComments { get; set; } = [];
 
     public string DiffText { get; set; } = Diff;
 
@@ -209,9 +216,23 @@ internal sealed class FakeReviewRunner(string cwd) : IReviewRunner
             return Out(PyJson.Line(new JsonObject { ["id"] = 900 + FileComments.Count }));
         }
 
+        if (path.EndsWith("/pulls/1/comments", StringComparison.Ordinal))
+        {
+            return Out(string.Join("\n", ReviewComments.Select(x => PyJson.Line(Project(x, Jq(a))))));
+        }
+
+        if (path.EndsWith("/reviews", StringComparison.Ordinal) && !a.Contains("--method") && Jq(a).Contains("select(.user.login != ", StringComparison.Ordinal))
+        {
+            // the reviews of other accounts: the select and the projection of the jq, as gh applies them
+            var login = Jq(a).Split('"')[1];
+            return Out(string.Join("\n", Reviews
+                .Where(x => x["user"] is JsonObject u && Py.Str(u["login"]) != login)
+                .Select(x => PyJson.Line(Project(x, Jq(a))))));
+        }
+
         if (path.EndsWith("/reviews", StringComparison.Ordinal) && !a.Contains("--method"))
         {
-            return Out(string.Join("\n", Reviews.Select(x => PyJson.Line(x))));
+            return Out(string.Join("\n", Reviews.Where(x => x["user"] is null).Select(x => PyJson.Line(x))));
         }
 
         if (path.EndsWith("/reviews", StringComparison.Ordinal))
@@ -242,6 +263,38 @@ internal sealed class FakeReviewRunner(string cwd) : IReviewRunner
 
         Bodies.Add(File.ReadAllText(arg).Replace("\r\n", "\n", StringComparison.Ordinal));
         return "<file>";
+    }
+
+    private static string Jq(List<string> a) => a.IndexOf("--jq") is var i and >= 0 ? a[i + 1] : string.Empty;
+
+    /// <summary>
+    /// The object projection at the end of a jq filter (<c>{id, body, user: .user.login}</c>) applied to a REST object:
+    /// a field the filter does not name is not in the answer, as with gh.
+    /// </summary>
+    private static JsonObject Project(JsonObject src, string jq)
+    {
+        var from = jq.LastIndexOf('{');
+        var to = jq.LastIndexOf('}');
+        if (from < 0 || to < from)
+        {
+            return (JsonObject)src.DeepClone();
+        }
+
+        var output = new JsonObject();
+        foreach (var part in jq[(from + 1)..to].Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
+        {
+            var colon = part.IndexOf(':', StringComparison.Ordinal);
+            var name = colon < 0 ? part : part[..colon].Trim();
+            JsonNode? value = src;
+            foreach (var key in (colon < 0 ? part : part[(colon + 1)..].Trim().TrimStart('.')).Split('.'))
+            {
+                value = (value as JsonObject)?[key];
+            }
+
+            output[name] = value?.DeepClone();
+        }
+
+        return output;
     }
 
     private static JsonObject ReadInput(List<string> a) => (JsonObject)PyJson.Parse(File.ReadAllText(a[a.IndexOf("--input") + 1]))!;

@@ -210,6 +210,9 @@ public static class TaskKeys
     /// <summary>Older comments are the plan discussion: the code review does not touch them.</summary>
     public const string CommentsFloor = "comments_floor";
 
+    /// <summary>The ids of outside accounts' comments already told by a <c>foreign_comment</c> event; every id, no cap.</summary>
+    public const string ForeignTold = "foreign_told";
+
     // -- dependencies
 
     /// <summary>The last check of a dependency from another project: at, status, note.</summary>
@@ -315,7 +318,7 @@ public static class TaskKeys
         Sessions, Launching, Usage, Waits, Setup, FilesDropped, AfterMerge,
         ReportSeen, ReportPrev, Bounced, Nudged, AutoResumed, HungJobs, LimitHits, LimitStopped, ApiRetries,
         PlanCheck, PlanSeenAt, PlanQuestions, Hold, PlanAt, PlanOwed, Revising, ApproveHold,
-        Amendments, AmendLostTold, CommentsSeenAt, CommentsFloor,
+        Amendments, AmendLostTold, CommentsSeenAt, CommentsFloor, ForeignTold,
         DepsChecked, DepsPublished,
         ReadyAt, ReviewWait, AutoReview, ReviewRetried, ExtraRounds, FilesCache, Ci, CiChecks, PrLines, PrState,
         CiWake, ApprovedSha, ApprovedAt, AwaitingMerge,
