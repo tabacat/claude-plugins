@@ -3,6 +3,7 @@ using Aiflow.Server.Auth;
 using Aiflow.Server.Commands;
 using Aiflow.Server.Modes;
 using Aiflow.Server.Nodes;
+using Aiflow.Server.Panel;
 
 namespace Aiflow.Server.Api;
 
@@ -53,8 +54,27 @@ public static class RemoteEndpoints
             state["node"] = NodeInfo(context.RequestServices.GetService<IPanelNode>());
         }
 
+        if (mode.StateHasLimits)
+        {
+            state["limits"] = LimitsInfo(context.RequestServices.GetService<IPanelLimits>());
+        }
+
         state["projects"] = projects;
         return Results.Json(state);
+    }
+
+    /// <summary>The <c>limits</c> of the service state: null without <see cref="IPanelLimits"/> or when it fails.</summary>
+    private static JsonNode? LimitsInfo(IPanelLimits? limits)
+    {
+        try
+        {
+            return limits?.Limits();
+        }
+        catch (Exception e) when (e is not OutOfMemoryException)
+        {
+            // the panel works without the limits
+            return null;
+        }
     }
 
     /// <summary>The <c>node</c> of the local state: null without <see cref="IPanelNode"/> or when it fails.</summary>

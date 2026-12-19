@@ -38,6 +38,12 @@ public abstract class AuthMode
     /// </summary>
     public virtual bool StateHasNode => false;
 
+    /// <summary>
+    /// <c>/api/state</c> has <c>limits</c> (the usage limits of the subscriptions, <see cref="Panel.IPanelLimits"/>): the
+    /// panel of the service only. The hub and the one-project panel have none.
+    /// </summary>
+    public virtual bool StateHasLimits => false;
+
     /// <summary><c>lang</c> of <c>/api/state</c>.</summary>
     public abstract string StateLang(IServiceProvider services);
 
