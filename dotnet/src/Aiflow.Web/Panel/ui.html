@@ -41,6 +41,10 @@
   --fail-fill: #FBE1DF; --fail-ring: #B3261E; --fail-text: #8C1D18; --fail-soft: #FDF0EF; --fail-line: #E3A7A2;
   --ok-fill: #E3F0E6; --ok-text: #1F5E33; --goal-fill: #E6E1F3; --goal-text: #4B3A86; --serve-fill: #E3ECFA;
   --hold-a: #ECEEEB; --hold-b: #E4E7E3; --blocked-bg: #FBF7F6;
+  /* цель (макет v2.2.0, GoalRow): полоса и кольцо, сильная заливка «решает круг», мягкий фон, фон группы, линия задач круга,
+     рамка «Журнала кругов», текст на заливке, открытая кнопка журнала */
+  --goal: #8B6FD6; --goal-ring: #8A78C8; --goal-strong: #4B3A86; --goal-soft: #F6F4FC; --goal-wrap: #FBFAFF; --goal-line: #CFC3F5;
+  --goal-border: #DCD3F3; --goal-ink: #2F2460; --goal-open: #F3F0FA;
   /* строка задачи v2.2.0: наведение на голову, будущий шаг и живая сессия в окне «Все шаги», тень окна */
   --soft-hover: #EEF1EE; --soft-line: #A7AEA8; --ahead: #8A928B; --live-bg: #EEF3FB; --live-line: #C9D7F0;
   --sh-pop: 0 12px 32px rgba(20, 30, 22, .22), 0 0 0 1px #DDE1DD;
@@ -81,6 +85,8 @@
     --fail-fill: #3F1C19; --fail-ring: #E3705F; --fail-text: #F6C2BB; --fail-soft: #2E1715; --fail-line: #8C3B33;
     --ok-fill: #183222; --ok-text: #A6DCB8; --goal-fill: #2C2542; --goal-text: #CFC3F5; --serve-fill: #1C2A44;
     --hold-a: #232B25; --hold-b: #1E2620; --blocked-bg: #221D1C;
+    --goal: #9A80E0; --goal-ring: #8A78C8; --goal-strong: #4B3A86; --goal-soft: #221D33; --goal-wrap: #1C1A26; --goal-line: #4A3F70;
+    --goal-border: #3E355C; --goal-ink: #E4DCFA; --goal-open: #2A2440;
     --soft-hover: #27302A; --soft-line: #6B786F; --ahead: #7D877F; --live-bg: #1C2A44; --live-line: #34507F;
     --sh-pop: 0 12px 32px rgba(0, 0, 0, .55), 0 0 0 1px #333D36;
     --w-run: #8FB3F5; --w-wait: #E3A23A; --w-fail: #F08A7C; --w-idle: #A9B3AC; --w-merged: #B794F6; --w-done: #62B686;
@@ -244,7 +250,7 @@ button.ppick:hover { background: transparent; }
 .pbar { display: flex; flex: none; gap: 2px; height: 4px; margin-top: 4px; }
 .pbar i { flex: var(--n, 1) 1 0; min-width: 6px; border-radius: 2px; background: var(--track); }
 .pbar i.fail { background: var(--fail-ring); } .pbar i.wait { background: var(--hook-wait); } .pbar i.run { background: var(--hook-run); }
-.pbar i.goal { background: var(--goal, #8b6fd6); }
+.pbar i.goal { background: var(--goal); }
 .pbar i.nil { background: var(--line); }
 .steps { border-left: 1px solid var(--rule); display: flex; flex-direction: column; min-height: 0; }
 /* ручка ширины правой колонки: тянуть левый край; двойной щелчок — ширина по умолчанию. Ширина своя у шагов и у консоли */
@@ -268,12 +274,15 @@ body.sdrag { user-select: none; cursor: col-resize; }
 #steplist { padding: 10px 14px 24px; display: flex; flex-direction: column; gap: 14px; }
 #steplist .sgroup { display: flex; flex-direction: column; gap: 6px; }
 #steplist h3 { font-size: 12.5px; font-weight: 600; margin: 0; color: var(--w-idle); }
-#steplist h3.wait { color: var(--w-wait); } #steplist h3.run { color: var(--w-run); }
+#steplist h3.wait { color: var(--w-wait); } #steplist h3.run { color: var(--w-run); } #steplist h3.goal { color: var(--goal-text); }
 #steplist h3 .c { color: var(--faint); font-weight: 400; margin-left: 4px; }
 #steplist .empty { padding: 18px 0; }
 .step { display: flex; flex-direction: column; gap: 3px; padding: 8px 10px 9px; border-radius: 8px; background: var(--surface); box-shadow: inset 0 0 0 1px var(--line); font-size: 13px; }
 .step.wait { background: var(--wait-soft); box-shadow: none; }
 .step.fail { background: var(--fail-soft); box-shadow: none; }
+.step.goal { background: var(--goal-soft); box-shadow: none; }
+.step.goal .sdot { background: var(--goal-strong); }
+.step.goal .sname { color: var(--goal-text); }
 .step:hover { box-shadow: inset 0 0 0 1px var(--track); }
 .step .s1 { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .step .sdot { width: 10px; height: 10px; border-radius: 50%; flex: none; background: var(--w-idle); }
@@ -615,7 +624,7 @@ button.thead:hover .tterm, button.thead:focus-visible .tterm, .thead.con .tterm 
   box-sizing: border-box; background: var(--surface); border-radius: 10px; box-shadow: var(--sh-pop); padding: 6px; }
 .steppop .sph { display: flex; align-items: center; gap: 8px; padding: 6px 8px 8px; }
 .steppop .sph b { flex: 1; font-size: 12.5px; font-weight: 650; }
-.steppop .spx { width: 24px; height: 24px; min-height: 0; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--muted); justify-content: center; }
+.steppop .spx, .gpop .spx { width: 24px; height: 24px; min-height: 0; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--muted); justify-content: center; }
 .sprow { display: flex; align-items: flex-start; gap: 10px; padding: 8px; border-radius: 8px; --c: var(--ink); }
 .sprow.cur { background: var(--focus-bg); }
 .sprow.opened { box-shadow: inset 3px 0 0 var(--run); }
@@ -640,6 +649,69 @@ button.bh.go:hover .bn { text-decoration: underline; text-underline-offset: 3px;
 .step button.sname.slink { border: 0; background: transparent; padding: 0; min-height: 0; font: inherit; font-size: 12.5px; font-weight: 600; text-align: left; cursor: pointer; border-radius: 4px; }
 .step button.sname.slink:hover, .step button.sname.slink:focus-visible { text-decoration: underline; text-underline-offset: 3px; }
 .brick.wide { flex: 1 1 380px; min-width: 0; }
+/* цель (макет v2.2.0, GoalRow): группа на доске — строка цели, брусок её сессии и «Журнал кругов», под ними задачи круга */
+.goal-group { position: relative; display: flex; flex-direction: column; gap: 9px; padding: 12px 16px; border-top: 1px solid var(--line);
+  background: var(--goal-wrap); box-shadow: inset 3px 0 0 var(--goal); transition: opacity .15s; }
+.rows > .goal-group:first-child { border-top: 0; border-radius: 12px 12px 0 0; }
+.rows > .goal-group:last-child { border-radius: 0 0 12px 12px; }
+.rows > .goal-group:only-child { border-radius: 12px; }
+.goal-group.dim { opacity: .32; }
+.goal-group:has(.gpop) { z-index: 13; }
+.gtoggle { flex: none; width: 20px; height: 20px; min-height: 0; padding: 0; border: 0; border-radius: 4px; background: transparent; color: var(--goal-text); justify-content: center; }
+.gtoggle svg { width: 12px; height: 12px; transition: transform .15s; }
+.gtoggle[aria-expanded="true"] svg { transform: rotate(90deg); }
+.goal-group > .tl1 .ttitle { max-width: 56ch; }
+.goal-group > .tl1 .tdates { margin-left: auto; }
+.goal-group > .tl1 .tright { margin-left: 0; }
+.tword.goal { color: var(--goal-text); font-weight: 600; }
+.goal-group > .tl1 .tword { font-weight: 600; }
+.gbwrap { position: relative; padding-left: 26px; }
+.brick.goal { flex: 1 1 420px; min-width: 0; }
+.brick.goal .bn { font-weight: 650; }
+.brick.g-deciding { background: var(--goal-strong); color: #fff; }
+.brick.g-waiting { background: var(--goal-fill); color: var(--goal-ink); box-shadow: inset 0 0 0 1.5px var(--goal); }
+.brick.g-human { background: var(--wait-fill); color: var(--wait-text); box-shadow: inset 0 0 0 1.5px var(--wait-ring); }
+.brick.g-reached { background: var(--ok-fill); color: var(--ok-text); }
+.brick.g-out { background: var(--fail-fill); color: var(--fail-text); box-shadow: inset 0 0 0 1.5px var(--fail-ring); }
+.brick.g-stopped { background: var(--surface); color: var(--fail-text); box-shadow: inset 0 0 0 1px var(--fail-line); }
+.glog { flex: none; align-self: stretch; display: flex; align-items: center; gap: 6px; padding: 0 12px; min-height: 46px; border-radius: 8px;
+  font-size: 12.5px; font-weight: 500; color: var(--goal-text); background: var(--surface); border: 1px solid var(--goal-border); }
+.glog[aria-expanded="true"] { background: var(--goal-open); border-color: var(--goal); }
+.glog svg { transition: transform .15s; }
+.glog[aria-expanded="true"] svg { transform: rotate(180deg); }
+.gpop { position: absolute; left: 26px; top: calc(100% + 6px); z-index: 12; width: 460px; max-width: calc(100vw - 32px); max-height: 440px; overflow-y: auto;
+  box-sizing: border-box; background: var(--surface); border-radius: 10px; box-shadow: var(--sh-pop); padding: 6px; }
+.gpop .gph { display: flex; align-items: center; gap: 8px; padding: 6px 8px 8px; }
+.gpop .gph b { flex: 1; font-size: 12.5px; font-weight: 650; }
+.grow { display: flex; align-items: flex-start; gap: 10px; padding: 8px; border-radius: 8px; }
+.grow.cur { background: var(--goal-soft); }
+.gmark { flex: none; width: 20px; height: 20px; border-radius: 50%; display: flex; align-items: center; justify-content: center;
+  font-size: 11px; font-weight: 700; background: var(--goal-fill); color: var(--goal-text); }
+.grow.cur .gmark { background: var(--goal-strong); color: #fff; }
+.gbody { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.gname { font-size: 13px; font-weight: 600; color: var(--ink); }
+.gsum { font-size: 12.5px; color: var(--ink-2); overflow-wrap: anywhere; }
+.gtasks { font-size: 11.5px; color: var(--faint); }
+.gdec { flex: none; height: 24px; min-height: 0; padding: 0 8px; border-radius: 6px; font-size: 11.5px; font-weight: 500; white-space: nowrap;
+  background: var(--surface); color: var(--goal-text); border: 1px solid var(--goal-line); }
+.gdec:disabled { cursor: default; opacity: 1; }
+.gfoot { padding: 8px 8px 4px; font-size: 12px; color: var(--faint); }
+.gkids { margin-left: 26px; padding-left: 14px; border-left: 2px solid var(--goal-line); display: flex; flex-direction: column; gap: 6px; }
+.gpast { display: flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--muted); }
+.gpast .gok { flex: none; width: 14px; height: 14px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center;
+  font-size: 9px; font-weight: 700; background: var(--goal-fill); color: var(--goal-text); }
+.gcur { font-size: 11.5px; font-weight: 600; color: var(--goal-text); }
+.gcard { background: var(--surface); border-radius: 10px; box-shadow: inset 0 0 0 1px var(--line); display: flex; flex-direction: column; }
+.gnone { font-size: 12.5px; color: var(--faint); }
+.gkid { font-size: 11.5px; color: var(--goal-text); white-space: nowrap; }
+/* окно «Дать задачу»: тип задачи и пояснение к цели */
+.dialog .ftype { display: flex; flex-direction: column; gap: 6px; font-size: 12.5px; font-weight: 600; }
+.kindseg button { min-height: 34px; font-weight: 500; }
+.dialog .goalf { display: flex; flex-direction: column; gap: 14px; }
+.dialog .goalf[hidden] { display: none; }
+.dialog .grounds { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 12.5px; font-weight: 600; }
+.dialog .grounds select { width: auto; font-size: 13.5px; font-weight: 400; padding: 6px 10px; }
+.dialog p.goalnote { padding: 10px 12px; border-radius: 8px; background: var(--goal-soft); color: var(--goal-ink); font-size: 12.5px; line-height: 1.5; }
 .brick.run { background: var(--run); color: var(--on-run); }
 .brick.wait { background: var(--wait-fill); color: var(--wait-text); box-shadow: inset 0 0 0 1.5px var(--wait-ring); }
 .brick.fail { background: var(--fail-fill); color: var(--fail-text); box-shadow: inset 0 0 0 1.5px var(--fail-ring); }
@@ -2698,8 +2770,10 @@ function stepGroup(kind) { return kind === "fail" || kind === "wait" ? "wait" : 
 function projCounts(p) {
   const c = { fail: 0, wait: 0, run: 0, goal: 0, rest: 0, live: 0, needs: 0 };
   for (const t of p.tasks || []) {
-    // строка самой цели — не задача: в счёт и в полосу не идёт, о ней говорит подпись «цель: круг …»
-    if (isEnded(t) || t.kind === "goal") continue;
+    if (isEnded(t)) continue;
+    // строка самой цели — не задача: в счёт и в полосу не идёт, о ней говорит подпись «цель: круг …»;
+    // цель, которой нужен человек, — в «ждут вас» (у «Все проекты» тоже)
+    if (t.kind === "goal") { if (goalNeedsYou(t)) c.needs++; continue; }
     const st = stateOf(p, t), kind = stepKind(t, st);
     c.live++;
     if (t.needs || kind === "fail") c.needs++;
@@ -2723,10 +2797,11 @@ function projSub(p, c) {
   if (p.paused) return ["", T("очередь на паузе", "queue paused")];
   const hold = p.review_hold;
   if (hold) return hold.rerun ? ["", T(`перезапуск сборки ${p.base}`, `rerun of the ${p.base} build`)] : ["fail", T(`${p.base} красная`, `${p.base} is red`)];
-  // незавершённая цель проекта: «ждут вас: N из M» остаётся первым, вопрос цели — следом, её круг — вместо простого «задач: N» (дизайн v2.2.0)
+  // незавершённая цель проекта (макет BoardSplit): цель, которой нужен человек, — раньше «ждут вас: N из M»,
+  // её круг — вместо простого «задач: N»
   const goal = (p.tasks || []).find(t => t.kind === "goal" && t.goal_info && !isEnded(t));
+  if (goal && goalNeedsYou(goal)) return ["wait", T("цель ждёт вас", "the goal is waiting for you")];
   if (c.needs) return ["wait", T(`ждут вас: ${c.needs} из ${c.live}`, `waiting for you: ${c.needs} of ${c.live}`)];
-  if (goal && goal.needs) return ["wait", T("цель ждёт вас", "the goal is waiting for you")];
   if (goal) return ["goal", T(`цель: круг ${goal.goal_info.round}/${goal.goal_info.max} · задач: ${c.live}`, `goal: round ${goal.goal_info.round}/${goal.goal_info.max} · tasks: ${c.live}`)];
   if (c.live) return ["", T(`задач: ${c.live}`, `tasks: ${c.live}`)];
   return ["none", T("задач нет", "no tasks")];
@@ -2798,26 +2873,58 @@ function stepCard(p, t, st, kind, showProj) {
   const foot = (amHook(t) ? amChip(me, t) : "") + acts.join("");
   return `<div class="step ${kind}${open ? " open" : ""}" data-step="${esc(me)}">${head}${line2}${body}${foot ? `<div class="sfoot">${foot}</div>` : ""}</div>`;
 }
-const STEP_GROUPS = [["wait", ["Ждут вас", "Waiting for you"]], ["run", ["Идут", "Running"]],
+// Карточка цели (макет StepItem kind goal): идущая — в «Цели», цель, которой нужен человек, — в «Ждут вас» с её кнопками
+function goalCard(p, t, kind, showProj) {
+  const g = t.goal_info, me = refOf(p.key, t.id), n = goalRound(t), cur = goalCur(p, t, n);
+  const head = `<div class="s1"><span class="sdot"></span><button type="button" class="sid" data-goto="${esc(me)}" title="${T("Показать цель на доске", "Show the goal on the board")}">${esc(t.id)}</button>`
+    + (showProj ? `<span class="sproj">· ${esc(pname(p))}</span>` : "")
+    + `<span class="sno" title="${esc(T(`Задач цели сделано: ${g.finished} из ${g.tasks}`, `Goal tasks done: ${g.finished} of ${g.tasks}`))}">${T("сделано", "done")} ${g.finished}/${g.tasks}</span></div>`;
+  let name, when, note;
+  if (g.state === "human") {
+    name = T("Цели нужен человек", "The goal needs a human");
+    when = T(`ждёт ${dur(goalWaitMin(t))}`, `waiting ${dur(goalWaitMin(t))}`);
+    note = t.needs || T("Цели нужен ваш ответ.", "The goal needs your answer.");
+  } else if (g.state === "out") {
+    name = T("Круги кончились", "Out of rounds");
+    when = `${g.round} ${T("из", "of")} ${g.max}`;
+    note = goalOutNote(g);
+  } else {
+    name = T(`Круг ${n} из ${g.max}`, `Round ${n} of ${g.max}`);
+    when = g.state === "waiting" ? T(`идут ${tasksWord(cur.running)}`, `${tasksWord(cur.running)} running`) : T("решает круг", "deciding the round");
+    note = goalLastSummary(g) || g.text || "";
+  }
+  const acts = goalActs(p, t);
+  return `<div class="step ${kind}" data-step="${esc(me)}">${head}<div class="s2"><span class="sname">${esc(name)}</span><span class="stime">${esc(when)}</span></div>`
+    + (note ? `<div class="snote" title="${esc(note)}">${esc(note)}</div>` : "")
+    + (acts ? `<div class="sfoot">${acts}</div>` : "") + `</div>`;
+}
+const STEP_GROUPS = [["goal", ["Цели", "Goals"]], ["wait", ["Ждут вас", "Waiting for you"]], ["run", ["Идут", "Running"]],
   ["rest", ["В очереди, на паузе, ждут другие задачи", "Queued, paused, waiting for other tasks"]]];
 function renderSteps() {
   const s = last, one = stepScope === "one" && selProj;
   const projects = sortProjects(one ? s.projects.filter(p => p.key === selProj) : s.projects).filter(p => !p.error);
   const items = [], keys = new Set();
   for (const p of projects) for (const t of (p.tasks || []).filter(t => !isEnded(t))) {
+    if (t.kind === "goal" && t.goal_info) {  // цель: своя карточка; застрявшая (круги кончились) — красная, в «Ждут вас»
+      const gs = t.goal_info.state, kind = gs === "out" ? "fail" : gs === "human" ? "wait" : "goal";
+      items.push({ p, t, kind, g: kind === "goal" ? "goal" : "wait", goal: true });
+      keys.add(refOf(p.key, t.id));
+      continue;
+    }
     const st = stateOf(p, t), kind = stepKind(t, st);
     items.push({ p, t, st, kind, g: stepGroup(kind) });
     keys.add(refOf(p.key, t.id));
   }
   for (const k of [...waitOpen]) if (!keys.has(k)) waitOpen.delete(k);
-  // внутри группы: застрявшие раньше ждущих, дальше — новые сверху; проекты — в выбранном порядке
+  // внутри группы: цели первыми (макет: цель, которой нужен человек, — первая в «Ждут вас»), застрявшие раньше ждущих,
+  // дальше — новые сверху; проекты — в выбранном порядке
   const order = new Map(projects.map((p, i) => [p.key, i]));
-  items.sort((a, b) => (a.kind === "fail" ? 0 : 1) - (b.kind === "fail" ? 0 : 1) || order.get(a.p.key) - order.get(b.p.key) || newestCreatedFirst(a.t, b.t));
+  items.sort((a, b) => (a.goal ? 0 : 1) - (b.goal ? 0 : 1) || (a.kind === "fail" ? 0 : 1) - (b.kind === "fail" ? 0 : 1) || order.get(a.p.key) - order.get(b.p.key) || newestCreatedFirst(a.t, b.t));
   const html = STEP_GROUPS.map(([g, title]) => {
     const list = items.filter(x => x.g === g);
     if (!list.length) return "";
     return `<section class="sgroup"><h3 class="${g}">${T(...title)}<span class="c">${list.length}</span></h3>`
-      + list.map(x => stepCard(x.p, x.t, x.st, x.kind, !one)).join("") + `</section>`;
+      + list.map(x => x.goal ? goalCard(x.p, x.t, x.kind, !one) : stepCard(x.p, x.t, x.st, x.kind, !one)).join("") + `</section>`;
   }).join("");
   setHTML($("steplist"), html || `<div class="empty">${s.projects.length ? T("Задач в работе нет.", "No tasks in progress.") : T("Проектов нет — задач тоже.", "No projects — no tasks either.")}</div>`);
   const waits = items.filter(x => x.g === "wait").length;
@@ -2908,7 +3015,7 @@ document.addEventListener("click", e => {
 // Слушатель на перехвате: обработчики меню и окна CI, снимающие их по Escape, ещё не сработали.
 document.addEventListener("keydown", e => {
   // в консоли Escape — клавиша для сессии (прервать ход), а не для панели
-  if (e.key !== "Escape" || !stepsOpen || e.target.closest?.("#clog") || openMenu || openSteps || ciRef || document.querySelector(".scrim:not([hidden]), #viewer:not([hidden])")) return;
+  if (e.key !== "Escape" || !stepsOpen || e.target.closest?.("#clog") || openMenu || openSteps || openGoalLog || ciRef || document.querySelector(".scrim:not([hidden]), #viewer:not([hidden])")) return;
   if (!matchMedia("(max-width: 1439px)").matches) return;
   setStepsOpen(false);
   $("stepsbtn").focus();
@@ -2993,14 +3100,153 @@ const isClosed = t => t.state === "merged" || t.state === "done" || t.state === 
 // смерженная задача, у которой не прошли команды after_merge, ещё стоит на шаге «Мерж»: она не завершена
 const isEnded = t => (isClosed(t) && !t.scripts_pending) || t.state === "answered";
 
-// цель (kind: goal) и её задачи: круг, сколько сделано; по наведению — что решала сессия цели в каждом круге
+// задача цели, которой нет на этой доске: метка цели и круга (задачи своей цели — внутри её группы)
 function goalTag(t) {
-  if (t.goal_info) {
-    const g = t.goal_info;
-    const log = (g.log || []).map(x => `${T("круг", "round")} ${x.round}: ${x.summary || (x.tasks || []).join(", ")}`).join("\n");
-    return `<span class="chip pill goal" data-tip="${esc(log)}">${T("цель", "goal")} · ${T("круг", "round")} ${g.round} ${T("из", "of")} ${g.max} · ${T("сделано", "done")} ${g.finished}/${g.tasks}</span>`;
-  }
   return t.goal ? `<span class="chip pill goal">${T("цель", "goal")} ${esc(t.goal)} · ${T("круг", "round")} ${t.goal_round || 1}</span>` : "";
+}
+
+// ---------- цель (kind: goal, макет v2.2.0 GoalRow) ----------
+// Состояние цели — goal_info.state из службы: deciding, waiting, human, out, reached, stopped
+const plural = (n, one, few, many) => { const a = n % 10, b = n % 100; return a === 1 && b !== 11 ? one : a >= 2 && a <= 4 && (b < 12 || b > 14) ? few : many; };
+const tasksWord = n => T(`${n} ${plural(n, "задача", "задачи", "задач")}`, `${n} task${n === 1 ? "" : "s"}`);
+const roundsWord = n => T(`${n} ${plural(n, "круг", "круга", "кругов")}`, `${n} round${n === 1 ? "" : "s"}`);
+const goalNeedsYou = t => !!t.goal_info && (t.goal_info.state === "human" || t.goal_info.state === "out");
+// Круг, который показывает цель: сессия цели решает следующий за последним поставленным (и ждёт человека, решая его)
+function goalRound(t) {
+  const g = t.goal_info, r = g.round || 0;
+  const next = g.state === "deciding" || (g.state === "human" && t.state === "goal_working");
+  return next ? Math.max(1, Math.min(r + 1, g.max || r + 1)) : Math.max(r, 1);
+}
+// Счёт задач круга n: из журнала службы, у круга без записи — по задачам цели на доске
+function goalCur(p, t, n) {
+  const e = (t.goal_info.log || []).find(x => x.round === n);
+  if (e) return e;
+  const of = (p.tasks || []).filter(c => c.goal === t.id && (c.goal_round || 1) === n);
+  const merged = of.filter(c => c.state === "merged" || c.state === "done").length, human = of.filter(c => c.state === "needs_human").length;
+  const running = of.filter(c => !isClosed(c) && c.state !== "needs_human").length;
+  return { round: n, at: null, summary: "", tasks: of.map(c => c.id), total: of.length, merged, running, human, dropped: of.length - merged - running - human };
+}
+// Круги журнала по порядку; текущий круг без записи (сессия ещё ставит его задачи) — последним
+function goalRounds(p, t, n) {
+  const list = [...(t.goal_info.log || [])].sort((a, b) => a.round - b.round);
+  if (!list.some(e => e.round === n)) list.push(goalCur(p, t, n));
+  return list;
+}
+// Итог круга по счёту его задач
+function roundResult(e, human) {
+  if (e.running > 0) return T(`идут ${e.running}`, `${e.running} running`);
+  if (e.human > 0) return T("ждёт человека", "waits for a human");
+  if (!e.total) return human ? T("ждёт человека", "waits for a human") : T("решает", "deciding");
+  if (e.merged === e.total) return e.total === 1 ? T("смержена", "merged") : T("все смержены", "all merged");
+  return T(`смержено ${e.merged} из ${e.total}`, `${e.merged} of ${e.total} merged`);
+}
+const goalLastSummary = g => { const l = [...(g.log || [])].sort((a, b) => a.round - b.round).filter(e => e.summary); return l.length ? l[l.length - 1].summary : ""; };
+const goalWaitMin = t => { const at = Date.parse(t.state_at || t.updated_at || ""); return isNaN(at) ? 0 : Math.max(0, (Date.now() - at) / 60000); };
+const goalOutNote = g => T(`Цель не достигнута за ${roundsWord(g.max)}: можно дать ещё круги или снять цель.`, `The goal was not reached in ${roundsWord(g.max)}: you can give more rounds or cancel the goal.`);
+const goalChip = (t, n) => { const g = t.goal_info; return `${T("цель", "goal")} · ${T("круг", "round")} ${n} ${T("из", "of")} ${g.max} · ${T("сделано", "done")} ${g.finished}/${g.tasks}`; };
+// Слово состояния и его цвет (класс tword)
+const GOAL_WORD = { deciding: [["решает круг", "deciding"], "goal"], waiting: [["идёт", "running"], "goal"], human: [["ждёт вас", "waiting for you"], "waiting"],
+  reached: [["достигнута", "reached"], "done"], out: [["застряла", "stuck"], "fail"], stopped: [["снята", "cancelled"], "fail"] };
+// Кнопки цели: ей нужен человек — «Ответить» (в консоли сессии цели) и «Ещё круги…»; круги кончились — «Ещё 5 кругов» и «Снять цель»
+function goalActs(p, t) {
+  const g = t.goal_info, k = esc(p.key), id = esc(t.id), d = dis(p.key, t.id);
+  if (g.state === "human") return (!SERVER && t.session && t.session.id ? `<button type="button" class="s primary" data-act="open_session" data-project="${k}" data-id="${id}" title="${T("Ответ даётся в консоли сессии цели", "The answer is given in the goal session's console")}">${T("Ответить", "Answer")}</button>` : "")
+    + `<button type="button" class="s" data-goal-more="${id}" data-project="${k}"${d}>${T("Ещё круги…", "More rounds…")}</button>`;
+  if (g.state === "out") return `<button type="button" class="s primary" data-goal-rounds="${id}" data-n="5" data-project="${k}"${d}>${T("Ещё 5 кругов", "5 more rounds")}</button>`
+    + `<button type="button" class="s ghost" data-cancel="${id}" data-project="${k}"${d}>${T("Снять цель", "Cancel the goal")}</button>`;
+  return "";
+}
+// Брусок сессии цели: что она делает сейчас; название открывает её консоль
+function goalBrick(p, t, n, cur) {
+  const g = t.goal_info, k = esc(p.key), id = esc(t.id);
+  let name, when, note;
+  switch (g.state) {
+    case "waiting":
+      name = T(`Ждёт круг ${n}`, `Waits for round ${n}`);
+      when = T(`идут ${cur.running} из ${cur.total}`, `${cur.running} of ${cur.total} running`);
+      note = T("Когда задачи круга закончатся, сессию цели разбудят с их итогами.", "When the round's tasks finish, the goal session is woken with their results.");
+      break;
+    case "human":
+      name = T("Нужен человек", "A human is needed");
+      when = T(`ждёт ${dur(goalWaitMin(t))}`, `waiting ${dur(goalWaitMin(t))}`);
+      note = t.needs || T("Цели нужен ваш ответ.", "The goal needs your answer.");
+      break;
+    case "reached":
+      name = T("Цель достигнута", "Goal reached");
+      when = T(`за ${roundsWord(g.round)}`, `in ${roundsWord(g.round)}`);
+      note = t.answer || goalLastSummary(g) || T("Сессия цели подтвердила результат.", "The goal session confirmed the result.");
+      break;
+    case "out":
+      name = T("Круги кончились", "Out of rounds");
+      when = `${g.round} ${T("из", "of")} ${g.max}`;
+      note = goalOutNote(g);
+      break;
+    case "stopped":
+      name = T("Цель снята", "Goal cancelled");
+      when = roundsWord(g.round);
+      note = T("Сессия цели остановлена: новых кругов не будет.", "The goal session is stopped: no more rounds.");
+      break;
+    default:
+      name = T(`Решает круг ${n}`, `Deciding round ${n}`);
+      when = T("сессия цели работает", "the goal session is working");
+      note = n > 1 ? T(`Смотрит итоги круга ${n - 1} и ставит задачи следующего.`, `Reviews the results of round ${n - 1} and queues the tasks of the next one.`)
+        : T("Сессия цели изучает проект и ставит задачи первого круга.", "The goal session studies the project and queues the tasks of the first round.");
+  }
+  const tip = g.state === "human" ? T("Открыть сессию цели — она ждёт ответа", "Open the goal session — it waits for an answer") : T(`Открыть сессию цели — круг ${n}`, `Open the goal session — round ${n}`);
+  const headIn = `<span class="bn">${esc(name)}</span>${when ? `<span class="bt">${esc(when)}</span>` : ""}`;
+  const head = !SERVER && t.session && t.session.id ? `<button type="button" class="bh go" data-act="open_session" data-project="${k}" data-id="${id}" title="${esc(tip)}">${headIn}</button>` : `<span class="bh">${headIn}</span>`;
+  const acts = goalActs(p, t);
+  return `<div class="brick goal g-${esc(g.state)}">${head}<div class="note" data-tip="${esc(note)}">${esc(note)}</div>${acts ? `<div class="bacts">${acts}</div>` : ""}</div>`;
+}
+// Открытый «Журнал кругов» ("проект|id") — одно окно на доску, как «Все шаги»; свёрнутые и раскрытые группы целей
+let openGoalLog = null;
+const goalOpen = new Map();
+function setGoalLog(ref) {
+  openGoalLog = ref;
+  if (ref) { openMenu = null; openSteps = null; }
+  if (last) render(last);
+  if (ref) document.querySelector(".gpop .spx")?.focus();
+}
+function goalLogDrop() {
+  openGoalLog = null;
+  document.querySelectorAll(".gpop").forEach(n => n.remove());
+  document.querySelectorAll('.glog[aria-expanded="true"]').forEach(b => b.setAttribute("aria-expanded", "false"));
+}
+// Кнопка «Журнал кругов» и её окно: что сессия цели решила в каждом круге, его задачи и «решение» — консоль сессии цели
+function goalLog(p, t, n) {
+  const me = refOf(p.key, t.id), open = openGoalLog === me, k = esc(p.key), id = esc(t.id);
+  const btn = `<button type="button" class="glog" data-glog="${esc(me)}" aria-haspopup="dialog" aria-expanded="${open}" title="${T("Что сессия цели решила в каждом круге", "What the goal session decided in each round")}">`
+    + `<span>${T("Журнал кругов", "Round log")}</span><svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M2 3.5l3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg></button>`;
+  if (!open) return { btn, pop: "" };
+  const can = !SERVER && t.session && t.session.id, human = t.goal_info.state === "human";
+  const rows = goalRounds(p, t, n).map(e => {
+    const isCur = e.round === n, list = e.tasks || [];
+    return `<div class="grow${isCur ? " cur" : ""}"><span class="gmark" aria-hidden="true">${esc(e.round)}</span><span class="gbody">`
+      + `<span class="gname">${esc(T(`Круг ${e.round} · `, `Round ${e.round} · `) + roundResult(e, isCur && human))}</span>`
+      + (e.summary ? `<span class="gsum">${esc(e.summary)}</span>` : "")
+      + `<span class="gtasks">${esc(list.length ? T("задачи: ", "tasks: ") + list.join(", ") : T("задач пока нет", "no tasks yet"))}</span></span>`
+      + `<button type="button" class="gdec"${can ? ` data-act="open_session" data-project="${k}" data-id="${id}"` : " disabled"} title="${T("Сессия цели в этом круге — открыть консоль", "The goal session in this round — open the console")}">${T("решение", "decision")}</button></div>`;
+  }).join("");
+  const pop = `<div class="gpop" role="dialog" aria-label="${esc(T(`Журнал кругов цели ${t.id}`, `Round log of goal ${t.id}`))}">`
+    + `<div class="gph"><b>${esc(T("Журнал кругов", "Round log") + " · " + goalChip(t, n))}</b><button type="button" class="spx" data-glog-close aria-label="${T("Закрыть", "Close")}">✕</button></div>`
+    + rows + `<div class="gfoot">${T("Задачи цели идут без вас: их планы одобряет очередь. Цель позовёт, если ей нужен человек.", "The goal's tasks run without you: the queue approves their plans. The goal calls you if it needs a human.")}</div></div>`;
+  return { btn, pop };
+}
+// «Ещё круги…»: окно с числом кругов (5 / 10 / 20), действие goal_rounds; «Ещё 5 кругов» — сразу
+async function goalMore(key, id) {
+  const n = await dialog({
+    title: T(`Ещё круги для цели ${id}`, `More rounds for goal ${id}`), ok: T("Дать круги", "Give the rounds"),
+    body: `<label class="f">${T("Сколько кругов добавить", "How many rounds to add")}<select name="n"><option selected>5</option><option>10</option><option>20</option></select></label>`,
+    read: f => Number(field(f, "n").value),
+  });
+  if (n) return goalRoundsAdd(key, id, n);
+}
+async function goalRoundsAdd(key, id, n) {
+  try {
+    await postAction({ action: "goal_rounds", project: key, id, value: n });
+    toast(T(`Цели ${id}: ещё кругов — ${n}`, `Goal ${id}: ${n} more rounds`));
+    setTimeout(load, 600);
+  } catch (err) { failToast(err); }
 }
 
 // ---------- зависимости между задачами ----------
@@ -3629,7 +3875,12 @@ function renderBoard(p) {
   let html = "";
   // завершённые задачи (смержено, выполнено, снято) — свёрнутым списком под активными
   // вопрос с ответом ничего не ждёт: он сворачивается вместе с завершёнными, но его ещё можно дополнить
-  const active = p.tasks.filter(t => !isEnded(t)).sort(newestCreatedFirst), ended = p.tasks.filter(isEnded).sort(newestFirst);
+  // задачи цели этой доски — внутри группы цели, не отдельными строками (у снятой или достигнутой цели — только закрытые)
+  const goalRows = new Map(p.tasks.filter(t => t.kind === "goal" && t.goal_info).map(t => [t.id, t]));
+  const isKid = t => !!t.goal && goalRows.has(t.goal) && (!isEnded(goalRows.get(t.goal)) || isEnded(t));
+  const goalsFirst = (a, b) => (a.goal_info ? 0 : 1) - (b.goal_info ? 0 : 1);
+  const active = p.tasks.filter(t => !isEnded(t) && !isKid(t)).sort((a, b) => goalsFirst(a, b) || newestCreatedFirst(a, b));
+  const ended = p.tasks.filter(t => isEnded(t) && !isKid(t)).sort(newestFirst);
   if (!p.tasks.length) {
     html += `<div class="empty">${SERVER ? T("Задач нет. Нажмите «Дать задачу» и заполните форму.",
       "No tasks. Press “Give a task” and fill in the form.") : T("Задач нет. Нажмите «Дать задачу» и напишите в открывшемся чате, что сделать.",
@@ -3638,40 +3889,19 @@ function renderBoard(p) {
     html += `<div class="empty">${T("Активных задач нет.", "No active tasks.")}</div>`;
   }
   const rel = hl ? related(hl) : null;
-  const row = (t) => {
-    const st = stateOf(p, t), id = esc(t.id), me = refOf(p.key, t.id);
-    const live = st.kind === "run" && t.session && t.session.state === "working";
-    const dot = `<span class="tdot ${st.dot}">${live ? `<span class="halo"></span>` : ""}</span>`;
-    // голова строки — id и название одной кнопкой: открывает текущую сессию задачи в консоли (Enter — сам button).
-    // Сессий в session_steps нет, а сессия задачи есть — open_session по задаче, как раньше; на сервере — просто текст
-    const opened = openedKey(p, t), target = SERVER ? null : headItem(t);
-    const pv = target && target.key !== opened ? target.key : "";
-    const headTip = (t.session_now ? T(`Открыть консоль: ${t.session_now.label}`, `Open the console: ${t.session_now.label}`) : T("Открыть консоль сессии", "Open the session console")) + " (Enter)";
-    const headIn = `<span class="tid">${id}</span><span class="ttitle">${esc(t.title)}</span>`;
-    const term = `<span class="tterm" aria-hidden="true">${SS_ICON}</span>`;
-    const headCls = `thead${opened ? " con" : ""}`;
-    const head = target ? `<button type="button" class="${headCls}" ${ssAttrs(p, t, target.key)} title="${esc(headTip)}">${headIn}${term}</button>`
-      : !SERVER && t.session && t.session.id ? `<button type="button" class="${headCls}" data-act="open_session" data-project="${k}" data-id="${id}" title="${esc(headTip)}">${headIn}${term}</button>`
-      : `<span class="thead" title="${esc(t.title)}">${headIn}</span>`;
-    const sw = stepsWin(p, t, st, opened);
-    // слово состояния — простое и одного цвета с бруском; подробная метка стадии — в подсказке
-    const sc = stepCount(t);
-    const word = `<span class="tword ${st.wcls}" data-tip="${esc(t.label)}">${esc(st.word)}</span>`
-      + (sc ? `<span class="tstep" data-tip="${esc(T(`Шаг ${sc.n} из ${sc.total}: `, `Step ${sc.n} of ${sc.total}: `) + STATIONS[t.stage])}">${sc.n}/${sc.total}</span>` : "");
+  // даты строки: создана, обновлена, когда последний раз шла работа
+  const datesOf = (t) => {
     // у задачи из очень старой версии даты создания может не быть: тогда только обновление
     const upd = t.updated_at || t.created_at;
     // когда по задаче последний раз шла работа (сессия писала, ревьюер читал): «обновлена» — только смена стадии
     const worked = t.active_at ? ` · <span title="${T("Сессия или ревью последний раз работали", "The session or the review last worked")} ${esc(fullTime(t.active_at))}">${T("работа в", "active at")} ${esc(time(t.active_at))}</span>` : "";
-    const dates = !upd ? ""
+    return !upd ? ""
       : t.created_at ? `<span class="tdates" title="${T("Создана", "Created")} ${esc(fullTime(t.created_at))}; ${T("обновлена", "updated")} ${esc(fullTime(upd))}">${T("создана", "created")} ${esc(time(t.created_at))} · ${T("обновлена", "updated")} ${esc(time(upd))}${worked}</span>`
       : `<span class="tdates" title="${T("Обновлена", "Updated")} ${esc(fullTime(upd))}">${T("обновлена", "updated")} ${esc(time(upd))}${worked}</span>`;
-    const srv = (t.serve || []).filter(s => s.alive).map(serveChip).join("");
-    const use = t.tokens ? `<span class="tuse num"${cyclesTotal(t) ? ` data-tip="${T("Всего циклов", "Total cycles")}: ${num(cyclesTotal(t))}. ${esc(cyclesTitle(t))}"` : ""}>${tokens(t.tokens)}${T(" токенов", " tokens")}${t.cost ? " · " + rowMoney(t.cost) : ""}</span>` : "";
-    const pr = t.pr ? (t.pr_url ? prButton(t) : `<span class="chip pr pr-draft">PR #${esc(t.pr)}</span>`) : "";
-    // метка CI — в бруске шага «Ждёт ревью» и «Ревью»; окно проверок открывается по ней
-    const ci = (!isEnded(t) && [4, 5].includes(t.stage ?? 0) ? ciChip(me, t) : "")
-      + (amHook(t) ? amChip(me, t) : "");  // после мержа: на шаге «Мерж», пока скрипты идут, и на «Готово», чтобы вывод остался доступен
-    // Все действия задачи — в меню «⋯»
+  };
+  // Все действия задачи — в меню «⋯»
+  const menuOf = (t) => {
+    const id = esc(t.id), me = refOf(p.key, t.id);
     const mi = (attrs, label, title, extra = "", meta = "") => `<button type="button" role="menuitem" class="menu-item${extra}" ${attrs} title="${title}"><span>${label}</span>${meta ? `<span class="mmeta">${meta}</span>` : ""}</button>`;
     const items = [];
     const nses = SERVER ? 0 : (t.sessions || []).length;  // переписку читает только служба: журналы на её диске
@@ -3691,7 +3921,37 @@ function renderBoard(p) {
       items.push(mi(`data-cancel="${id}" data-project="${k}"${dis(p.key, t.id)}`, T("Снять", "Cancel"), T("Остановить сессии задачи и закрыть её PR", "Stop the task's sessions and close its PR"), " danger"));
     }
     const mk = me, open = openMenu === mk;
-    const menu = items.length ? `<div class="menu-wrap"><button type="button" class="menu-btn" data-menu="${esc(mk)}" aria-haspopup="menu" aria-expanded="${open}" title="${T("Действия задачи", "Task actions")}" aria-label="${T("Действия задачи", "Task actions")} ${id}">⋯</button>${open ? `<div class="task-menu" role="menu" aria-label="${T("Действия задачи", "Task actions")} ${id}">${items.join("")}</div>` : ""}</div>` : "";
+    return items.length ? `<div class="menu-wrap"><button type="button" class="menu-btn" data-menu="${esc(mk)}" aria-haspopup="menu" aria-expanded="${open}" title="${T("Действия задачи", "Task actions")}" aria-label="${T("Действия задачи", "Task actions")} ${id}">⋯</button>${open ? `<div class="task-menu" role="menu" aria-label="${T("Действия задачи", "Task actions")} ${id}">${items.join("")}</div>` : ""}</div>` : "";
+  };
+  // kid — подпись задачи круга внутри группы цели («круг 2 · одобряет очередь») вместо метки цели
+  const row = (t, kid) => {
+    const st = stateOf(p, t), id = esc(t.id), me = refOf(p.key, t.id);
+    const live = st.kind === "run" && t.session && t.session.state === "working";
+    const dot = `<span class="tdot ${st.dot}">${live ? `<span class="halo"></span>` : ""}</span>`;
+    // голова строки — id и название одной кнопкой: открывает текущую сессию задачи в консоли (Enter — сам button).
+    // Сессий в session_steps нет, а сессия задачи есть — open_session по задаче, как раньше; на сервере — просто текст
+    const opened = openedKey(p, t), target = SERVER ? null : headItem(t);
+    const pv = target && target.key !== opened ? target.key : "";
+    const headTip = (t.session_now ? T(`Открыть консоль: ${t.session_now.label}`, `Open the console: ${t.session_now.label}`) : T("Открыть консоль сессии", "Open the session console")) + " (Enter)";
+    const headIn = `<span class="tid">${id}</span><span class="ttitle">${esc(t.title)}</span>`;
+    const term = `<span class="tterm" aria-hidden="true">${SS_ICON}</span>`;
+    const headCls = `thead${opened ? " con" : ""}`;
+    const head = target ? `<button type="button" class="${headCls}" ${ssAttrs(p, t, target.key)} title="${esc(headTip)}">${headIn}${term}</button>`
+      : !SERVER && t.session && t.session.id ? `<button type="button" class="${headCls}" data-act="open_session" data-project="${k}" data-id="${id}" title="${esc(headTip)}">${headIn}${term}</button>`
+      : `<span class="thead" title="${esc(t.title)}">${headIn}</span>`;
+    const sw = stepsWin(p, t, st, opened);
+    // слово состояния — простое и одного цвета с бруском; подробная метка стадии — в подсказке
+    const sc = stepCount(t);
+    const word = `<span class="tword ${st.wcls}" data-tip="${esc(t.label)}">${esc(st.word)}</span>`
+      + (sc ? `<span class="tstep" data-tip="${esc(T(`Шаг ${sc.n} из ${sc.total}: `, `Step ${sc.n} of ${sc.total}: `) + STATIONS[t.stage])}">${sc.n}/${sc.total}</span>` : "");
+    const dates = datesOf(t);
+    const srv = (t.serve || []).filter(s => s.alive).map(serveChip).join("");
+    const use = t.tokens ? `<span class="tuse num"${cyclesTotal(t) ? ` data-tip="${T("Всего циклов", "Total cycles")}: ${num(cyclesTotal(t))}. ${esc(cyclesTitle(t))}"` : ""}>${tokens(t.tokens)}${T(" токенов", " tokens")}${t.cost ? " · " + rowMoney(t.cost) : ""}</span>` : "";
+    const pr = t.pr ? (t.pr_url ? prButton(t) : `<span class="chip pr pr-draft">PR #${esc(t.pr)}</span>`) : "";
+    // метка CI — в бруске шага «Ждёт ревью» и «Ревью»; окно проверок открывается по ней
+    const ci = (!isEnded(t) && [4, 5].includes(t.stage ?? 0) ? ciChip(me, t) : "")
+      + (amHook(t) ? amChip(me, t) : "");  // после мержа: на шаге «Мерж», пока скрипты идут, и на «Готово», чтобы вывод остался доступен
+    const menu = menuOf(t);
     const cls = rel ? (me === hl ? " focus" : rel.has(me) ? "" : " dim") : "";
     const answer = t.answer ? `<div class="tnote" title="${esc(t.answer)}">${esc(t.answer)}</div>` : "";
     // кнопки в бруске — те же, что у задачи в «Ждут вас» (без «Снять»: оно в меню «⋯»), и «Продолжить» у задачи на паузе
@@ -3699,11 +3959,48 @@ function renderBoard(p) {
     const acts = (wa ? wa.main.join("") + wa.open : "")
       + (t.hold && !isClosed(t) ? `<button type="button" class="s primary" data-act="unhold" data-project="${k}" data-id="${id}"${dis(p.key, t.id)}>${T("Продолжить", "Resume")}</button>` : "");
     return `<div class="trow${cls}" data-row="${esc(me)}">
-      <div class="tl1">${dot}${head}${goalTag(t)}${holdsChip(p, t)}${word}${dates}
+      <div class="tl1">${dot}${head}${kid ? `<span class="gkid">${esc(kid)}</span>` : goalTag(t)}${holdsChip(p, t)}${word}${dates}
         <div class="tright">${srv}${use}${pr}${menu}</div></div>
       <div class="bwrap"><div class="bricks">${bricks(p, t, st, { ci, acts }, opened, pv)}${sw.btn}</div>${sw.pop}</div>${answer}</div>`;
   };
-  html = `<div class="rows">${html}${active.map(row).join("")}</div>`;
+  // Группа цели (макет GoalRow): строка цели, брусок её сессии и «Журнал кругов»; под ними прошлые круги строкой
+  // и задачи текущего круга обычными строками. Достигнутая и снятая цель свёрнута
+  const goalGroup = (t) => {
+    const g = t.goal_info, id = esc(t.id), me = refOf(p.key, t.id), n = goalRound(t), cur = goalCur(p, t, n);
+    const opened = openedKey(p, t), target = SERVER ? null : headItem(t);
+    const headTip = T("Открыть сессию цели в консоли", "Open the goal session in the console");
+    const headIn = `<span class="tid">${id}</span><span class="ttitle">${esc(t.title)}</span>`;
+    const term = `<span class="tterm" aria-hidden="true">${SS_ICON}</span>`;
+    const head = target ? `<button type="button" class="thead${opened ? " con" : ""}" ${ssAttrs(p, t, target.key)} title="${esc(headTip)}">${headIn}${term}</button>`
+      : !SERVER && t.session && t.session.id ? `<button type="button" class="thead" data-act="open_session" data-project="${k}" data-id="${id}" title="${esc(headTip)}">${headIn}${term}</button>`
+      : `<span class="thead" title="${esc(t.title)}">${headIn}</span>`;
+    const [w, wcls] = GOAL_WORD[g.state] || GOAL_WORD.deciding;
+    const word = `<span class="tword ${wcls}" title="${esc(T("Сессия цели: ", "The goal session: ") + T(...w))}">${esc(T(...w))}</span>`;
+    const open = goalOpen.has(me) ? goalOpen.get(me) : !(g.state === "reached" || g.state === "stopped");
+    const toggle = `<button type="button" class="gtoggle" data-gtoggle="${esc(me)}" aria-expanded="${open}" aria-label="${open ? T("Свернуть задачи цели", "Collapse the goal's tasks") : T("Показать задачи цели", "Show the goal's tasks")}">${CHEV}</button>`;
+    const lg = goalLog(p, t, n);
+    let kids = "";
+    if (open) {
+      const past = goalRounds(p, t, n).filter(e => e.round < n).map(e => `<div class="gpast"><span class="gok" aria-hidden="true">✓</span><span>${esc(T(`Круг ${e.round}: `, `Round ${e.round}: `)
+        + (e.total ? tasksWord(e.total) + ", " + roundResult(e) : T("задач не было", "no tasks")))}</span></div>`).join("");
+      // задачи текущего круга и незакрытые задачи прошлых кругов — обычные строки
+      const mine = p.tasks.filter(c => c.goal === t.id && ((c.goal_round || 1) === n || !isEnded(c))).sort(newestCreatedFirst);
+      const none = g.state === "reached" ? T("Все круги закрыты.", "All rounds are closed.")
+        : g.state === "human" ? T(`Круг ${n} начнётся после вашего ответа.`, `Round ${n} starts after your answer.`)
+        : g.state === "deciding" ? T(`Задачи круга ${n} появятся, когда сессия цели их поставит.`, `The tasks of round ${n} appear when the goal session queues them.`)
+        : g.state === "waiting" ? T(`Задачи круга ${n} идут: ${cur.running}.`, `The tasks of round ${n} are running: ${cur.running}.`)
+        : T("Задач в этом круге нет.", "No tasks in this round.");
+      kids = `<div class="gkids">${past}` + (mine.length
+        ? `<div class="gcur">${T(`Круг ${n} · задачи`, `Round ${n} · tasks`)}</div><div class="gcard">${mine.map(c => row(c, T(`круг ${c.goal_round || n} · одобряет очередь`, `round ${c.goal_round || n} · the queue approves`))).join("")}</div>`
+        : `<div class="gnone">${esc(none)}</div>`) + `</div>`;
+    }
+    const cls = rel ? (me === hl ? " focus" : rel.has(me) ? "" : " dim") : "";
+    return `<div class="goal-group${cls}" data-row="${esc(me)}">
+      <div class="tl1">${toggle}${head}<span class="chip pill goal">${esc(goalChip(t, n))}</span>${word}${datesOf(t)}<div class="tright">${menuOf(t)}</div></div>
+      <div class="gbwrap"><div class="bricks">${goalBrick(p, t, n, cur)}${lg.btn}</div>${lg.pop}</div>${kids}</div>`;
+  };
+  const any = (t) => t.goal_info ? goalGroup(t) : row(t);
+  html = `<div class="rows">${html}${active.map(any).join("")}</div>`;
   let tail = "";
   if (ended.length) {
     const open = showEnded.has(p.key);
@@ -3711,7 +4008,7 @@ function renderBoard(p) {
     const parts = [["merged", T("смержено", "merged")], ["done", T("выполнено", "done")], ["answered", T("ответ дан", "answered")], ["cancelled", T("снято", "cancelled")]]
       .filter(([st]) => count(st)).map(([st, name]) => `${name} ${count(st)}`).join(", ");
     tail = `<button type="button" class="ended-toggle" data-toggle-ended="${k}" aria-expanded="${open}">${CHEV} ${T("Завершённые задачи", "Finished tasks")}: ${ended.length} (${parts})</button>`
-      + (open ? `<div class="rows ended">${ended.map(row).join("")}</div>` : "");
+      + (open ? `<div class="rows ended">${ended.map(any).join("")}</div>` : "");
   }
   return html + tail;
 }
@@ -3848,6 +4145,7 @@ function boardRepaint() {
 }
 document.addEventListener("keydown", e => {
   if (e.key === "Escape" && openSteps && !e.target.closest?.("#clog")) { const ref = openSteps; setSteps(null); document.querySelector(`[data-steps="${CSS.escape(ref)}"]`)?.focus(); return; }
+  if (e.key === "Escape" && openGoalLog && !e.target.closest?.("#clog")) { const ref = openGoalLog; setGoalLog(null); document.querySelector(`[data-glog="${CSS.escape(ref)}"]`)?.focus(); return; }
   if (e.key === "Escape" && openMenu) { const mk = openMenu; setMenu(null); document.querySelector(`[data-menu="${CSS.escape(mk)}"]`)?.focus(); return; }
   if (e.key === "Escape" && hl && $("viewer").hidden) { hl = null; if (last) render(last); return; }
   // стрелки, Home и End ходят по пунктам открытого меню
@@ -3970,6 +4268,21 @@ document.addEventListener("click", (e) => {
     stepsDrop();
     if (inPop && e.target.closest("[data-steps-close]")) return document.querySelector(`[data-steps="${CSS.escape(ref)}"]`)?.focus();
   }
+  const gl = e.target.closest("[data-glog]");
+  if (gl) return setGoalLog(openGoalLog === gl.dataset.glog ? null : gl.dataset.glog);
+  if (openGoalLog) {  // «Журнал кругов»: ✕ и «решение» закрывают его, щелчок мимо — закрывает и делает своё
+    const inPop = e.target.closest(".gpop");
+    if (inPop && !e.target.closest("[data-act], [data-glog-close]")) return;
+    const ref = openGoalLog;
+    goalLogDrop();
+    if (inPop && e.target.closest("[data-glog-close]")) return document.querySelector(`[data-glog="${CSS.escape(ref)}"]`)?.focus();
+  }
+  const gtg = e.target.closest("[data-gtoggle]");
+  if (gtg) { goalOpen.set(gtg.dataset.gtoggle, gtg.getAttribute("aria-expanded") !== "true"); return last && render(last); }
+  const gm = e.target.closest("[data-goal-more]");
+  if (gm) return gm.disabled ? undefined : goalMore(gm.dataset.project, gm.dataset.goalMore);
+  const gr = e.target.closest("[data-goal-rounds]");
+  if (gr) return gr.disabled ? undefined : goalRoundsAdd(gr.dataset.project, gr.dataset.goalRounds, Number(gr.dataset.n));
   const cr = e.target.closest("[data-ci-rerun]");
   if (cr) return ciRerun(cr.dataset.ciRerun);
   const ar = e.target.closest("[data-am-rerun]");
@@ -4614,21 +4927,37 @@ async function openTaskForm(key) {
   if (!p) return;
   const pick = list.length > 1 ? `<label class="f">${T("Проект", "Project")}<select name="proj">${list.map(q =>
     `<option value="${esc(q.key)}"${q.key === p.key ? " selected" : ""}>${esc(pname(q))}</option>`).join("")}</select></label>` : "";
+  // тип (макет Dialog give-goal): enqueue принимает задачу и цель — «Вопрос» и «Обсуждение» макета не показываем
+  const kinds = [["task", T("Задача", "Task")], ["goal", T("Цель", "Goal")]];
+  const kindSeg = `<div class="ftype"><span id="ftypel">${T("Тип", "Type")}</span><div class="seg kindseg" role="radiogroup" aria-labelledby="ftypel">`
+    + kinds.map(([v, label], i) => `<button type="button" role="radio" data-kind="${v}" aria-checked="${i === 0}">${esc(label)}</button>`).join("")
+    + `</div><input type="hidden" name="kind" value="task"></div>`;
+  const goalBox = `<div class="goalf" hidden><div class="grounds"><label for="fgrounds">${T("Кругов не больше", "Rounds at most")}</label><select id="fgrounds" name="rounds"><option>5</option><option selected>10</option><option>20</option></select></div>
+      <p class="goalnote">${T("Сессия цели будет ставить задачи кругами и сама одобрять их планы — без вас, хоть ночью. После каждого круга она решает: следующий круг, цель достигнута или нужен человек. Вас позовут только в последнем случае.",
+    "The goal session queues tasks in rounds and approves their plans itself — without you, even at night. After each round it decides: the next round, the goal is reached, or a human is needed. You are called only in the last case.")}</p></div>`;
   const got = await dialog({
     title: T(`Новая задача в ${p.name}`, `New task in ${p.name}`), ok: T("Дать задачу", "Give the task"),
     body: `${pick}<label class="f">${T("Название", "Title")}<input name="ttl" maxlength="200" autocomplete="off"></label>
-      <label class="f">${T("Что сделать", "What to do")}<textarea name="text" rows="6"></textarea></label>
+      <label class="f">${T("Что сделать", "What to do")}<textarea name="text" rows="6"></textarea></label>${kindSeg}${goalBox}
       <p class="hint">${T("Задача уйдёт планировщику ноды. Ctrl+Enter — отправить.", "The task goes to the node's planner. Ctrl+Enter sends it.")}</p>`,
+    setup: f => f.querySelector(".kindseg").addEventListener("click", e => {
+      const b = e.target.closest("[data-kind]");
+      if (!b) return;
+      for (const x of f.querySelectorAll("[data-kind]")) x.setAttribute("aria-checked", String(x === b));
+      field(f, "kind").value = b.dataset.kind;
+      f.querySelector(".goalf").hidden = b.dataset.kind !== "goal";
+    }),
     read: f => {
-      const title = field(f, "ttl").value.trim(), text = field(f, "text").value.trim();
+      const title = field(f, "ttl").value.trim(), text = field(f, "text").value.trim(), kind = field(f, "kind").value;
       if (!title || !text) return { error: T("Нужны название и текст задачи.", "A title and the task text are needed.") };
-      return { key: field(f, "proj") ? field(f, "proj").value : p.key, title, text };
+      return { key: field(f, "proj") ? field(f, "proj").value : p.key, title, text, kind, rounds: Number(field(f, "rounds").value) };
     },
   });
   if (!got) return;
   try {
-    await postAction({ action: "enqueue", project: got.key, value: { title: got.title, text: got.text } });
-    toast(T("Задача поставлена", "Task given"));
+    const value = got.kind === "goal" ? { title: got.title, text: got.text, kind: "goal", goal_rounds: got.rounds } : { title: got.title, text: got.text };
+    await postAction({ action: "enqueue", project: got.key, value });
+    toast(got.kind === "goal" ? T("Цель поставлена", "Goal given") : T("Задача поставлена", "Task given"));
     setTimeout(load, 600);
   } catch (err) { failToast(err); }
 }

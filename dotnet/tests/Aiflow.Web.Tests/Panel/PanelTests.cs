@@ -457,20 +457,47 @@ public sealed partial class PanelTests : IDisposable
     {
         var page = File.ReadAllText(PluginFile("ui.html"));
 
-        // the goal row is not a task of the count; the goal round replaces only the plain "tasks: N"
-        Assert.Contains("if (isEnded(t) || t.kind === \"goal\") continue;", page, StringComparison.Ordinal);
+        // the goal row is not a task of the count, but a goal that needs you counts as waiting; the goal round replaces only the plain "tasks: N"
+        Assert.Contains("if (t.kind === \"goal\") { if (goalNeedsYou(t)) c.needs++; continue; }", page, StringComparison.Ordinal);
         Assert.Contains("T(\"цель ждёт вас\", \"the goal is waiting for you\")", page, StringComparison.Ordinal);
         Assert.Contains("T(`цель: круг ${goal.goal_info.round}/${goal.goal_info.max} · задач: ${c.live}`", page, StringComparison.Ordinal);
         var sub = page.IndexOf("function projSub(", StringComparison.Ordinal);
+        var asks = page.IndexOf("if (goal && goalNeedsYou(goal)) return [\"wait\"", sub, StringComparison.Ordinal);
         var waits = page.IndexOf("if (c.needs) return [\"wait\"", sub, StringComparison.Ordinal);
-        var asks = page.IndexOf("if (goal && goal.needs) return [\"wait\"", sub, StringComparison.Ordinal);
         var goal = page.IndexOf("if (goal) return [\"goal\"", sub, StringComparison.Ordinal);
         var plain = page.IndexOf("if (c.live) return [\"\", T(`задач: ${c.live}`", sub, StringComparison.Ordinal);
-        // «ждут вас: N из M» keeps its place; the goal's own question comes after it
-        Assert.True(sub < waits && waits < asks && asks < goal && goal < plain);
+        // as in BoardSplit: the goal's own question first («цель ждёт вас»), then «ждут вас: N из M»
+        Assert.True(sub < asks && asks < waits && waits < goal && goal < plain);
         Assert.Contains(".prow .psub.goal { color: var(--goal-text); }", page, StringComparison.Ordinal);
         // narrow screen: a click on the board, the project list or the header closes the slide-out steps panel
         Assert.Contains("if (stepsOpen && matchMedia(\"(max-width: 1439px)\").matches && !e.target.closest(\"#steps\") && e.target.closest(\".board, .plist, header.top\")", page, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Goal_is_a_board_group_with_a_round_log_a_steps_group_and_a_form_type()
+    {
+        var page = File.ReadAllText(PluginFile("ui.html"));
+
+        // board: a goal renders as a group; its round tasks are inside it, not again as plain rows
+        Assert.Contains("const any = (t) => t.goal_info ? goalGroup(t) : row(t);", page, StringComparison.Ordinal);
+        Assert.Contains("const isKid = t => !!t.goal && goalRows.has(t.goal)", page, StringComparison.Ordinal);
+        Assert.Contains("одобряет очередь", page, StringComparison.Ordinal);
+        // round log popover with the "решение" button that opens the goal session
+        Assert.Contains("data-glog=", page, StringComparison.Ordinal);
+        Assert.Contains("T(\"Журнал кругов\", \"Round log\")", page, StringComparison.Ordinal);
+        Assert.Contains("T(\"решение\", \"decision\")", page, StringComparison.Ordinal);
+        // right panel: a "Цели" group first; human and out goals carry their actions
+        Assert.Contains("const STEP_GROUPS = [[\"goal\", [\"Цели\", \"Goals\"]]", page, StringComparison.Ordinal);
+        Assert.Contains("T(\"Ещё круги…\", \"More rounds…\")", page, StringComparison.Ordinal);
+        Assert.Contains("data-goal-rounds=\"${id}\" data-n=\"5\"", page, StringComparison.Ordinal);
+        Assert.Contains("T(\"Снять цель\", \"Cancel the goal\")", page, StringComparison.Ordinal);
+        Assert.Contains("await postAction({ action: \"goal_rounds\", project: key, id, value: n });", page, StringComparison.Ordinal);
+        // the task form: type selector; a goal posts kind and the round limit
+        Assert.Contains("role=\"radiogroup\" aria-labelledby=\"ftypel\"", page, StringComparison.Ordinal);
+        Assert.Contains("T(\"Кругов не больше\", \"Rounds at most\")", page, StringComparison.Ordinal);
+        Assert.Contains("kind: \"goal\", goal_rounds: got.rounds", page, StringComparison.Ordinal);
+        // goal colours are tokens
+        Assert.Contains("--goal-strong: #4B3A86;", page, StringComparison.Ordinal);
     }
 
     [Fact]
