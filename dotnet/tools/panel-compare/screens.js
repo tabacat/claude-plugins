@@ -396,6 +396,22 @@ screens.push(
       { name: 'button Все шаги', m: `#${PAGINATION} button[title^="Все шаги"]`, p: `.trow[data-row$="|${PAGINATION}"] .allsteps`, rel: { m: `#${PAGINATION}`, p: `.trow[data-row$="|${PAGINATION}"]` } },
     ],
     shots: [{ name: 'allsteps', clip: { x: 0, y: 0, width: 1920, height: 1080 } }] },
+  // the session of another step (the planner of «План») is open in the console: the filled link, the blue dot and frame of «Все шаги»
+  { name: 'allsteps-other', w: 1920, mockup: 'BoardSplitConsolePast.dc.html', panel: '?demo=rows',
+    act: {
+      m: async (pg) => {
+        const btn = `#${PAGINATION} button[title^="Все шаги"]`;
+        await pg.click(btn); await pg.locator('div[role=dialog] button').nth(1).click(); await pg.waitForTimeout(800);
+        await pg.click(`#${PAGINATION} button[title*="Все шаги"]`); await pg.waitForTimeout(300); await pg.evaluate(() => document.querySelector('div[role=dialog]').scrollIntoView({ block: 'center' }));
+      },
+      p: async (pg) => {
+        const btn = `.trow[data-row$="|${PAGINATION}"] .allsteps`;
+        await pg.click(btn); await pg.locator('.steppop .splink').first().click(); await pg.waitForTimeout(800);
+        await pg.click(btn); await pg.waitForTimeout(300); await pg.evaluate(() => document.querySelector('.steppop').scrollIntoView({ block: 'center' }));
+      },
+    },
+    items: [pop('window', popRel.m, popRel.p), { name: 'button Все шаги', m: `#${PAGINATION} button[title*="Все шаги"]`, p: `.trow[data-row$="|${PAGINATION}"] .allsteps`, rel: { m: `#${PAGINATION}`, p: `.trow[data-row$="|${PAGINATION}"]` } }],
+    shots: [{ name: 'allsteps-other', clip: { x: 0, y: 0, width: 1920, height: 1080 } }] },
 );
 
 const rowOf = (id) => ({ m: `#${id}`, p: `.trow[data-row$="|${id}"]` });
@@ -489,6 +505,23 @@ screens.push(
       selfRel({ name: 'hold action', m: 'box=Продолжить', p: '.trow[data-row$="|search-index-rebuild"] .bacts button@0' }),
     ],
     shots: [{ name: 'bricks', clip: { m: { x: 0, y: 100, width: 1440, height: 1000 }, p: { x: 320, y: 64, width: 1200, height: 1500 } } }] },
+);
+
+// the Events tab (EventsScreen): the mockup page is 1400 px wide at the top-left of its board, the panel page is centred in the
+// centre column. Everything is measured from the h1; the demo events (and their count) are not the mockup's, so only the
+// look of the heading, the day groups, the cards and a row is compared. The panel tab is opened through the hash.
+const evRel = { m: 'h1', p: '#events h1' };
+const ev = (name, m, p) => ({ name, m, p, rel: evRel });
+screens.push(
+  { name: 'events', w: 1920, mockup: 'EventsScreen.dc.html', panel: '?demo=board#events',
+    items: [
+      { name: 'title', m: evRel.m, p: evRel.p, rel: evRel },
+      ev('count', 'h1 + span', '#evcount'),
+      ev('first day heading', 'h2@0', '#evlist h2@0'), ev('second day heading', 'h2@1', '#evlist h2@1'),
+      ev('first card', 'ol@0', '#evlist ol@0'), ev('first row', 'li@0', '#evlist li@0'), ev('second row', 'li@1', '#evlist li@1'),
+      ev('first time', 'time@0', '#evlist time@0'),
+    ],
+    shots: [{ name: 'events', clip: { m: { x: 0, y: 0, width: 1920, height: 1080 }, p: { x: 0, y: 0, width: 1920, height: 1080 } } }] },
 );
 
 module.exports = { screens };
