@@ -43,7 +43,7 @@
   --hold-a: #ECEEEB; --hold-b: #E4E7E3; --blocked-bg: #FBF7F6;
   /* цель (макет v2.2.0, GoalRow): полоса и кольцо, сильная заливка «решает круг», мягкий фон, фон группы, линия задач круга,
      рамка «Журнала кругов», текст на заливке, открытая кнопка журнала */
-  --goal: #8B6FD6; --goal-ring: #8A78C8; --goal-strong: #4B3A86; --goal-soft: #F6F4FC; --goal-wrap: #FBFAFF; --goal-line: #CFC3F5;
+  --goal: #8B6FD6; --goal-strong: #4B3A86; --on-goal: #FFFFFF; --goal-soft: #F6F4FC; --goal-wrap: #FBFAFF; --goal-line: #CFC3F5;
   --goal-border: #DCD3F3; --goal-ink: #2F2460; --goal-open: #F3F0FA;
   /* строка задачи v2.2.0: наведение на голову, будущий шаг и живая сессия в окне «Все шаги», тень окна */
   --soft-hover: #EEF1EE; --soft-line: #A7AEA8; --ahead: #8A928B; --live-bg: #EEF3FB; --live-line: #C9D7F0;
@@ -85,7 +85,7 @@
     --fail-fill: #3F1C19; --fail-ring: #E3705F; --fail-text: #F6C2BB; --fail-soft: #2E1715; --fail-line: #8C3B33;
     --ok-fill: #183222; --ok-text: #A6DCB8; --goal-fill: #2C2542; --goal-text: #CFC3F5; --serve-fill: #1C2A44;
     --hold-a: #232B25; --hold-b: #1E2620; --blocked-bg: #221D1C;
-    --goal: #9A80E0; --goal-ring: #8A78C8; --goal-strong: #4B3A86; --goal-soft: #221D33; --goal-wrap: #1C1A26; --goal-line: #4A3F70;
+    --goal: #9A80E0; --goal-strong: #4B3A86; --on-goal: #FFFFFF; --goal-soft: #221D33; --goal-wrap: #1C1A26; --goal-line: #4A3F70;
     --goal-border: #3E355C; --goal-ink: #E4DCFA; --goal-open: #2A2440;
     --soft-hover: #27302A; --soft-line: #6B786F; --ahead: #7D877F; --live-bg: #1C2A44; --live-line: #34507F;
     --sh-pop: 0 12px 32px rgba(0, 0, 0, .55), 0 0 0 1px #333D36;
@@ -692,7 +692,7 @@ button.bh.go:hover .bn { text-decoration: underline; text-underline-offset: 3px;
 .gbwrap { position: relative; padding-left: 26px; }
 .brick.goal { flex: 1 1 420px; min-width: 0; }
 .brick.goal .bn { font-weight: 650; }
-.brick.g-deciding { background: var(--goal-strong); color: #fff; }
+.brick.g-deciding { background: var(--goal-strong); color: var(--on-goal); }
 .brick.g-waiting { background: var(--goal-fill); color: var(--goal-ink); box-shadow: inset 0 0 0 1.5px var(--goal); }
 .brick.g-human { background: var(--wait-fill); color: var(--wait-text); box-shadow: inset 0 0 0 1.5px var(--wait-ring); }
 .brick.g-reached { background: var(--ok-fill); color: var(--ok-text); }
@@ -711,7 +711,7 @@ button.bh.go:hover .bn { text-decoration: underline; text-underline-offset: 3px;
 .grow.cur { background: var(--goal-soft); }
 .gmark { flex: none; width: 20px; height: 20px; border-radius: 50%; display: flex; align-items: center; justify-content: center;
   font-size: 11px; font-weight: 700; background: var(--goal-fill); color: var(--goal-text); }
-.grow.cur .gmark { background: var(--goal-strong); color: #fff; }
+.grow.cur .gmark { background: var(--goal-strong); color: var(--on-goal); }
 .gbody { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .gname { font-size: 13px; font-weight: 600; color: var(--ink); }
 .gsum { font-size: 12.5px; color: var(--ink-2); overflow-wrap: anywhere; }
@@ -4011,8 +4011,9 @@ function renderBoard(p) {
     if (open) {
       const past = goalRounds(p, t, n).filter(e => e.round < n).map(e => `<div class="gpast"><span class="gok" aria-hidden="true">✓</span><span>${esc(T(`Круг ${e.round}: `, `Round ${e.round}: `)
         + (e.total ? tasksWord(e.total) + ", " + roundResult(e) : T("задач не было", "no tasks")))}</span></div>`).join("");
-      // задачи текущего круга и незакрытые задачи прошлых кругов — обычные строки
-      const mine = p.tasks.filter(c => c.goal === t.id && ((c.goal_round || 1) === n || !isEnded(c))).sort(newestCreatedFirst);
+      // задачи текущего круга и незакрытые задачи прошлых кругов — обычные строки; isKid: незакрытая задача
+      // достигнутой или снятой цели — обычная активная строка доски, здесь её нет, чтобы не показать дважды
+      const mine = p.tasks.filter(c => isKid(c) && c.goal === t.id && ((c.goal_round || 1) === n || !isEnded(c))).sort(newestCreatedFirst);
       const none = g.state === "reached" ? T("Все круги закрыты.", "All rounds are closed.")
         : g.state === "human" ? T(`Круг ${n} начнётся после вашего ответа.`, `Round ${n} starts after your answer.`)
         : g.state === "deciding" ? T(`Задачи круга ${n} появятся, когда сессия цели их поставит.`, `The tasks of round ${n} appear when the goal session queues them.`)

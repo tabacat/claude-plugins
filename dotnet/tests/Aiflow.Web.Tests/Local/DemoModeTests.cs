@@ -112,6 +112,15 @@ public sealed class DemoModeTests() : LocalCase("ru")
         Assert.Equal(("needs_human", "out"), (outOf.GetProperty("state").GetString(),
             outOf.GetProperty("goal_info").GetProperty("state").GetString()));
         Assert.Equal(3, outOf.GetProperty("goal_info").GetProperty("max").GetInt32());
+
+        var deciding = Goal((await host.GetAsync("/api/state", cookie: "goaldeciding")).Json);
+        Assert.Equal(("goal_working", "deciding"), (deciding.GetProperty("state").GetString(),
+            deciding.GetProperty("goal_info").GetProperty("state").GetString()));
+        var reached = Goal((await host.GetAsync("/api/state", cookie: "goalreached")).Json);
+        Assert.Equal(("done", "reached"), (reached.GetProperty("state").GetString(),
+            reached.GetProperty("goal_info").GetProperty("state").GetString()));
+        var last = reached.GetProperty("goal_info").GetProperty("log")[2];
+        Assert.Equal((2, 2), (last.GetProperty("total").GetInt32(), last.GetProperty("merged").GetInt32()));
     }
 
     [Fact]

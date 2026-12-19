@@ -208,6 +208,8 @@ not run" and runs nothing.
 | `goal` | the board with the goal at round 3: several rounds in its log |
 | `goalhuman` | the goal waits for an answer to its question |
 | `goalout` | the goal's rounds ran out: "Ещё 5 кругов" and "Снять цель" |
+| `goaldeciding` | round 3 is over: the goal session decides what is next |
+| `goalreached` | the goal is reached: its group is collapsed |
 | `empty` | projects without tasks |
 | `noprojects` | no projects |
 | `loading` | the request hangs (up to 10 minutes): the page keeps its skeleton |

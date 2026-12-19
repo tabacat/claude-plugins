@@ -34,6 +34,8 @@ public static class DemoFixture
         ("goal", now => Board(now, GoalView.Rounds)),
         ("goalhuman", now => Board(now, GoalView.Human)),
         ("goalout", now => Board(now, GoalView.Out)),
+        ("goaldeciding", now => Board(now, GoalView.Deciding)),
+        ("goalreached", now => Board(now, GoalView.Reached)),
         ("empty", Empty),
         ("noprojects", _ => []),
         (Loading, now => Board(now, GoalView.Board)),
@@ -58,6 +60,8 @@ public static class DemoFixture
         Rounds,
         Human,
         Out,
+        Deciding,
+        Reached,
     }
 
     /// <summary>The names of the scenarios, in the order of the help.</summary>
@@ -620,6 +624,19 @@ public static class DemoFixture
                 goal["needs"] = Lang.L("круги цели кончились", "the goal's rounds ran out");
                 goal["action"] = Lang.L("«Повторить» даст ещё кругов; или снимите цель", "\"Retry\" gives more rounds; or cancel the goal");
                 break;
+            case GoalView.Deciding:
+            case GoalView.Reached:
+                // every task of round 3 is merged: the goal session decides what is next, or it reported the goal reached
+                var reached = view == GoalView.Reached;
+                var ago = reached ? 120 : 0;
+                log.Add(GoalLog(2, "Недельный отчёт и SQL для дашборда.", "weekly-report", "funnel-sql"));
+                log.Add(GoalLog(3, "Страница дашборда и алерты по падению конверсии.", "funnel-page", "funnel-alerts"));
+                tasks.Add(RoundTask(Merged(Task("weekly-report", "Еженедельный отчёт по воронке", "merged", now, 400 + ago, pr: 303), now, 250 + ago), 2));
+                tasks.Add(RoundTask(Merged(Task("funnel-sql", "SQL витрины для дашборда воронки", "merged", now, 380 + ago, pr: 304), now, 230 + ago), 2));
+                tasks.Add(RoundTask(Merged(Task("funnel-page", "Страница дашборда воронки", "merged", now, 200 + ago, pr: 305), now, 40 + ago), 3));
+                tasks.Add(RoundTask(Merged(Task("funnel-alerts", "Алерты при падении конверсии", "merged", now, 180 + ago, pr: 306), now, 12 + ago), 3));
+                goal = Goal(now, reached ? "done" : "goal_working", 3, 7, 7, log);
+                break;
             default:
                 log.Add(GoalLog(2, "Недельный отчёт и SQL для дашборда.", "weekly-report", "funnel-sql"));
                 tasks.Add(RoundTask(Spent(Running(Task("weekly-report", "Еженедельный отчёт по воронке", "in_progress", now, 40), now,
@@ -635,6 +652,8 @@ public static class DemoFixture
         {
             GoalView.Human => "human",
             GoalView.Out => "out",
+            GoalView.Deciding => "deciding",
+            GoalView.Reached => "reached",
             _ => "waiting",
         });
         tasks.Insert(0, goal);
@@ -1025,9 +1044,12 @@ public static class DemoFixture
             ["max"] = max,
             ["tasks"] = tasks,
             ["finished"] = finished,
-            ["text"] = state == "goal_waiting"
-                ? Lang.L($"круг {round} из 10: идут задачи круга", $"round {round} of 10: the round's tasks run")
-                : Lang.L($"круг {round} закончен — сессия цели решает, что дальше", $"round {round} is over — the goal session decides what is next"),
+            ["text"] = state switch
+            {
+                "goal_waiting" => Lang.L($"круг {round} из 10: идут задачи круга", $"round {round} of 10: the round's tasks run"),
+                "done" => Lang.L($"цель достигнута за {round} круга", $"the goal is reached in {round} rounds"),
+                _ => Lang.L($"круг {round} закончен — сессия цели решает, что дальше", $"round {round} is over — the goal session decides what is next"),
+            },
             ["log"] = log,
         };
         goal["session"] = Session("goal", state == "goal_working" ? "working" : "idle", waiting: false);

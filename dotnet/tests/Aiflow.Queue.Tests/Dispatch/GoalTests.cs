@@ -223,6 +223,29 @@ public sealed class GoalTests : ProjectCase
     }
 
     [Fact]
+    public void MoreRoundsOfAGoalThatAsksTheHumanOnlyRaiseItsLimit()
+    {
+        var sid = StartGoal();
+        QueueRound("a");
+        Tick();
+        // the goal waits for an answer to its question, not for more rounds
+        Patch("g", new JsonObject { ["state"] = "needs_human", ["human_reason"] = "Postgres или SQLite?" });
+        Assert.Equal("human", Py.Str(LiveRow("g")["goal_info"]!["state"]));
+        int Woke() => Claude.Resumed.Count(r => Py.Str(r["sid"]) == sid);
+        var resumed = Woke();
+
+        Store.Command(new JsonObject { ["cmd"] = "goal_rounds", ["id"] = "g", ["n"] = 4 });
+        Tick();
+        Tick();
+
+        Assert.Equal("needs_human", State("g"));
+        Assert.Equal(4, Py.Int(Task("g")["goal_extra_rounds"]));
+        Assert.NotEqual(true, Task("g")["retry_requested"]?.GetValue<bool>());
+        Assert.Equal(resumed, Woke()); // the goal session is not woken
+        Assert.Equal("human", Py.Str(LiveRow("g")["goal_info"]!["state"]));
+    }
+
+    [Fact]
     public void RoundWithoutTasksIsNotAccepted()
     {
         StartGoal();

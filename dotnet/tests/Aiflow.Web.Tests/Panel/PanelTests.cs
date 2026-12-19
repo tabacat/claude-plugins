@@ -481,6 +481,8 @@ public sealed partial class PanelTests : IDisposable
         // board: a goal renders as a group; its round tasks are inside it, not again as plain rows
         Assert.Contains("const any = (t) => t.goal_info ? goalGroup(t) : row(t);", page, StringComparison.Ordinal);
         Assert.Contains("const isKid = t => !!t.goal && goalRows.has(t.goal)", page, StringComparison.Ordinal);
+        // the group lists only its own rows: an open task of an ended goal stays a plain active row, never twice
+        Assert.Contains("const mine = p.tasks.filter(c => isKid(c) && c.goal === t.id", page, StringComparison.Ordinal);
         Assert.Contains("одобряет очередь", page, StringComparison.Ordinal);
         // round log popover with the "решение" button that opens the goal session
         Assert.Contains("data-glog=", page, StringComparison.Ordinal);
@@ -498,6 +500,7 @@ public sealed partial class PanelTests : IDisposable
         Assert.Contains("kind: \"goal\", goal_rounds: got.rounds", page, StringComparison.Ordinal);
         // goal colours are tokens
         Assert.Contains("--goal-strong: #4B3A86;", page, StringComparison.Ordinal);
+        Assert.Contains(".brick.g-deciding { background: var(--goal-strong); color: var(--on-goal); }", page, StringComparison.Ordinal);
     }
 
     [Fact]
