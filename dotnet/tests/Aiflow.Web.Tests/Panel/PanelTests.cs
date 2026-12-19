@@ -376,7 +376,15 @@ public sealed partial class PanelTests : IDisposable
         // the opencode key: a password field, sent once, never stored by the page
         Assert.Contains("id=\"stockeyin\" class=\"st-in\" type=\"password\"", page, StringComparison.Ordinal);
         Assert.Contains("postAction({ action: \"set_opencode_key\", value })", page, StringComparison.Ordinal);
-        Assert.DoesNotContain("localStorage.setItem(\"aiflow.ockey", page, StringComparison.Ordinal);
+        var start = page.IndexOf("function ocKeyForm(open)", StringComparison.Ordinal);
+        var end = page.IndexOf("finally { btn.disabled = false; }", start, StringComparison.Ordinal);
+        Assert.True(start > 0 && end > start, "the opencode key form code was not found");
+        var keyCode = page[start..end];
+        Assert.Contains("$(\"stockeyin\").value = \"\";", keyCode, StringComparison.Ordinal);
+        foreach (var leak in new[] { "localStorage", "sessionStorage", "console.", "innerHTML", "textContent = value" })
+        {
+            Assert.DoesNotContain(leak, keyCode, StringComparison.Ordinal);
+        }
         // the server shows only the version: the machine cards and their nav items are hidden there
         Assert.Contains("for (const el of [$(\"st-gen\"), $(\"stnav-gen\"), $(\"st-node\"), $(\"stnav-node\"), $(\"st-con\"), $(\"stnav-con\"), $(\"st-lim\"), $(\"stnav-lim\")]) el.hidden = true;",
             page, StringComparison.Ordinal);

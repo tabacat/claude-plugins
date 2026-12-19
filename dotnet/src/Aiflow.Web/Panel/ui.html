@@ -4108,12 +4108,12 @@ function paintLimits() {
   const c = limParts(list.find(p => p.id === "claude")), o = limParts(list.find(p => p.id === "opencode"));
   $("stlimclaude").innerHTML = !list.length ? `<span class="st-muted">${T("лимиты видны в панели службы", "limits are shown in the service panel")}</span>`
     : esc(c.src) + (c.state ? (c.src ? " · " : "") + `<span class="${c.cls}">${esc(c.state)}</span>` : "");
+  const keySet = !!(ms && ms.opencode_key_set), noKey = !!ms && !keySet, st = $("stocstate");
+  // без ключа строка провайдера (план, источник) ничего не говорит: её заменяет строка состояния
   $("stlimoc").textContent = o.src;
-  $("stlimoc").hidden = !o.src;
-  const keySet = !!(ms && ms.opencode_key_set), st = $("stocstate");
-  const dot = o.src ? "· " : "";
-  if (ms && !keySet) { st.textContent = dot + T("нет ключа — лимиты не видны", "no key — limits are not shown"); st.className = "st-src st-warn"; }
-  else { st.textContent = o.state ? dot + o.state : ""; st.className = "st-src " + o.cls; }
+  $("stlimoc").hidden = !o.src || noKey;
+  if (noKey) { st.textContent = T("нет ключа — лимиты не видны", "no key — limits are not shown"); st.className = "st-src st-warn"; }
+  else { st.textContent = o.state; st.className = "st-src " + o.cls; }
   st.hidden = !st.textContent;
   $("stocbtn").textContent = keySet ? T("Сменить ключ", "Change key") : T("Указать ключ", "Set key");
 }
