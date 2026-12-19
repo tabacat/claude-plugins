@@ -11,10 +11,10 @@ namespace Aiflow.Service.Desktop;
 /// <param name="Arguments">Its arguments (empty: none).</param>
 /// <param name="WorkingDirectory">The folder it starts in.</param>
 /// <param name="Description">The tooltip.</param>
-/// <param name="Icon">The icon file.</param>
-/// <param name="AppId">The <c>System.AppUserModel.ID</c> of the shortcut.</param>
+/// <param name="Icon">The icon file (empty: the icon of the target).</param>
+/// <param name="AppId">The <c>System.AppUserModel.ID</c> of the shortcut (null or empty: none).</param>
 public sealed record AppShortcut(string Lnk, string Target, string Arguments, string WorkingDirectory, string Description,
-    string Icon, string AppId);
+    string Icon, string? AppId = null);
 
 /// <summary>
 /// Writes a shortcut through the shell objects of Windows (<c>IShellLinkW</c>, <c>IPropertyStore</c>): WScript.Shell
@@ -35,18 +35,25 @@ public static class ShellLink
             shell.SetArguments(link.Arguments);
             shell.SetWorkingDirectory(link.WorkingDirectory);
             shell.SetDescription(link.Description);
-            shell.SetIconLocation(link.Icon, 0);
-            var store = (IPropertyStore)shell;
-            var key = new PropertyKey(new Guid("9F4C2855-9F79-4B39-A8D0-E1D42DE1D5F3"), 5);
-            var value = new PropVariant { Vt = VtLpwstr, Pointer = Marshal.StringToCoTaskMemUni(link.AppId) };
-            try
+            if (!string.IsNullOrEmpty(link.Icon))
             {
-                store.SetValue(ref key, ref value);
-                store.Commit();
+                shell.SetIconLocation(link.Icon, 0);
             }
-            finally
+
+            if (!string.IsNullOrEmpty(link.AppId))
             {
-                Marshal.FreeCoTaskMem(value.Pointer);
+                var store = (IPropertyStore)shell;
+                var key = new PropertyKey(new Guid("9F4C2855-9F79-4B39-A8D0-E1D42DE1D5F3"), 5);
+                var value = new PropVariant { Vt = VtLpwstr, Pointer = Marshal.StringToCoTaskMemUni(link.AppId) };
+                try
+                {
+                    store.SetValue(ref key, ref value);
+                    store.Commit();
+                }
+                finally
+                {
+                    Marshal.FreeCoTaskMem(value.Pointer);
+                }
             }
 
             ((IPersistFile)shell).Save(link.Lnk, true);
@@ -187,6 +194,12 @@ public static class InstallHooks
             done.Add("PATH: " + folder);
         }
 
+        // the registry-only entry first: a slow or failing step below must not leave the install without aiflow://
+        if (AppProtocol.Register(p, true))
+        {
+            done.Add("aiflow://");
+        }
+
         if (!update)
         {
             done.Add(Autostart.Enable(p, true));
@@ -194,10 +207,6 @@ public static class InstallHooks
         else if (Autostart.Heal(p) is { Length: > 0 } healed)
         {
             done.Add(healed);
-        }
-        if (AppProtocol.Register(p, true))
-        {
-            done.Add("aiflow://");
         }
 
         if (p.Windows)
