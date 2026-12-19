@@ -17,15 +17,15 @@ const CACHE_SERIES = [["cache_claude", "var(--s1)", () => "Claude"], ["cache_rev
 const LINE_SERIES = [["added", "var(--d-done)", () => T("Добавлено", "Added")], ["deleted", "var(--d-fail)", () => T("Удалено", "Deleted")]];
 // строки «Где задачи проводят время»: стадии сервера (Stats.Stages) по строкам макета; «Мерж» сервер пока не считает
 const STAGES = [
-  ["plan", ["planning", "plan_check", "plan_review", "approved"], "#8b6fd6", ["План", "Plan"],
+  ["plan", ["planning", "plan_check", "plan_review", "approved"], "var(--st-plan)", ["План", "Plan"],
     ["Планировщик пишет план; очередь или вы его одобряете", "The planner writes the plan; the queue or you approve it"]],
-  ["human", ["needs_human"], "#c98a1f", ["Ждёт вас", "Waits for you"],
+  ["human", ["needs_human"], "var(--st-human)", ["Ждёт вас", "Waits for you"],
     ["Вопрос планировщика, обсуждение плана, сбой, который решаете вы", "A planner question, a plan discussion, a failure that you resolve"]],
-  ["work", ["in_progress"], "#4f7fd6", ["Реализация", "Implementation"], ["Исполнитель пишет код и тесты", "The worker writes the code and the tests"]],
-  ["ready", ["ready"], "#c3c9c4", ["Ждёт ревью", "Waits for review"],
+  ["work", ["in_progress"], "var(--st-work)", ["Реализация", "Implementation"], ["Исполнитель пишет код и тесты", "The worker writes the code and the tests"]],
+  ["ready", ["ready"], "var(--st-ready)", ["Ждёт ревью", "Waits for review"],
     ["Нет свободного места или ждёт зелёной сборки", "No free slot, or waits for a green build"]],
-  ["review", ["in_review"], "#1f4fa8", ["Ревью", "Review"], ["Раунды ревьюера opencode и правки исполнителя", "Rounds of the opencode reviewer and the worker's fixes"]],
-  ["merge", [], "#2f8a4a", ["Мерж", "Merge"], ["Время мержа сервер пока не считает", "The server does not count the merge time yet"]],
+  ["review", ["in_review"], "var(--st-review)", ["Ревью", "Review"], ["Раунды ревьюера opencode и правки исполнителя", "Rounds of the opencode reviewer and the worker's fixes"]],
+  ["merge", [], "var(--st-merge)", ["Мерж", "Merge"], ["Время мержа сервер пока не считает", "The server does not count the merge time yet"]],
 ];
 
 // проект слева, если он есть в состоянии; группа или пропавший проект — все проекты
@@ -214,7 +214,6 @@ export function renderDaily() {
   const d = daily.data;
   $("dcharts").classList.toggle("loading", daily.busy && !!d);
   const rows = (d && d.rows) || [];
-  const N = rows.length;
   const cost = rows.reduce((s, r) => s + sumOf(r.cost), 0);
   const toks = rows.reduce((s, r) => s + sumOf(r.tokens), 0);
   const made = rows.reduce((s, r) => s + (r.created || 0), 0), done = rows.reduce((s, r) => s + (r.finished || 0), 0);
@@ -230,7 +229,8 @@ export function renderDaily() {
   const merges = rows.reduce((s, r) => s + linesOf(r).prs, 0);
   const tile = (lbl, val, sub, cls, tip) => `<div class="dtile"${tip ? ` title="${esc(tip)}"` : ""}><span class="lbl">${esc(lbl)}</span>`
     + `<span class="val">${esc(val)}</span><span class="sub2${cls ? " " + cls : ""}">${esc(sub)}</span></div>`;
-  const days = d ? N : daily.days;
+  // период из ответа: при пустом ответе (нет строк) подписи всё равно называют выбранный срок
+  const days = (d && d.days) || daily.days;
   setHTML($("dtiles"), [
     tile(T(`Цена за ${days} дн.`, `Cost over ${days} days`), usd(cost),
       active ? T(`в среднем ${usd(cost / active)} в рабочий день`, `${usd(cost / active)} per working day on average`) : "", "",
@@ -266,8 +266,11 @@ export function renderDaily() {
     chart("lines", rows, { title: T("Строки кода по дням", "Lines of code by day"), note: T("в смерженных PR", "in merged PRs"), series: LINE_SERIES,
       get: (r, k) => linesOf(r)[k] || 0, stacked: false, fmt: v => num(v || 0), short: compact, legendRight: true }),
   ];
-  setHTML($("dcharts"), `<div class="drow d32">${tasks}${stagesCard(shown)}</div>`
-    + `<div class="drow d3">${row3.join("")}</div><div class="drow d2">${row2.join("")}</div>`);
+  const chartsHtml = `<div class="drow d32">${tasks}${stagesCard(shown)}</div>`
+    + `<div class="drow d3">${row3.join("")}</div><div class="drow d2">${row2.join("")}</div>`;
+  // новая разметка заменяет дни под подсказкой: открытая подсказка показала бы прежние числа
+  if ($("dcharts")._html !== chartsHtml) hideTip();
+  setHTML($("dcharts"), chartsHtml);
   const pt = projectsTable(shown);
   $("dprojs").hidden = !pt;
   setHTML($("dprojs"), pt);

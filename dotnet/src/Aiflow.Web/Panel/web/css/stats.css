@@ -1,7 +1,11 @@
 /* статистика (макет v2.4): страница по центру колонки, белые карточки радиуса 12, столбики на HTML/CSS */
-#daily { --s1: #257de0; --s2: #f47230; --s3: #00b894; --s4: #f2a600; --d-done: #2f8a4a; --d-fail: #b3261e; --d-ok: #2f6b3f; --d-warn: #8a520a; --d-link: #1f4fa8;
+/* цвета состояний — общие токены base.css (у них и тёмные значения); свои здесь только роли, зелёный подписи плитки и стадии */
+#daily { --s1: #257de0; --s2: #f47230; --s3: #00b894; --s4: #f2a600; --d-done: var(--hook-ok); --d-fail: var(--fail-ring); --d-warn: var(--w-wait);
+  --d-link: var(--link); --d-ok: #2f6b3f;
+  --st-plan: #8b6fd6; --st-human: #c98a1f; --st-work: #4f7fd6; --st-ready: #c3c9c4; --st-review: #1f4fa8; --st-merge: var(--hook-ok);
   display: flex; flex-direction: column; gap: 22px; max-width: 1400px; width: 100%; margin: 0 auto 36px; box-sizing: border-box; }
-@media (prefers-color-scheme: dark) { #daily { --s1: #338ced; --s2: #e76624; --s3: #00a888; --s4: #d28e05; --d-done: #4fae69; --d-fail: #e5675c; --d-ok: #5fb87a; --d-warn: #e0a24a; --d-link: #7aa7f0; } }
+@media (prefers-color-scheme: dark) { #daily { --s1: #338ced; --s2: #e76624; --s3: #00a888; --s4: #d28e05; --d-ok: #5fb87a;
+  --st-plan: #a58ef0; --st-human: #e3a23a; --st-work: #7fa6ee; --st-ready: #6f7872; --st-review: #6f9bf0; } }
 
 /* заголовок: «Статистика — проект», «Все проекты», переключатель периода справа */
 #daily .dhead { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
