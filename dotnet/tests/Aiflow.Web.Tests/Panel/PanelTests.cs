@@ -813,8 +813,11 @@ public sealed partial class PanelTests : IDisposable
 
         // project header: the base line is a flex row with a 5 px gap between its parts
         Assert.Contains(".phead .base { height: 34px; font-size: 13px; line-height: 1; color: var(--muted); display: flex; align-items: center; gap: 5px;", PanelFiles.Read("css/board.css"), StringComparison.Ordinal);
-        Assert.Contains(".gpast { display: flex; align-items: center; gap: 8px; padding: 2px 0;", goals, StringComparison.Ordinal);
-        Assert.Contains(".gcur { font-size: 11.5px; font-weight: 600; color: var(--goal-text); padding-top: 2px; }", goals, StringComparison.Ordinal);
+        // goal rounds: collapsible rows, no one-sided accent stripes
+        Assert.Contains(".gr-head { display: flex; align-items: center; gap: 8px;", goals, StringComparison.Ordinal);
+        Assert.Contains(".gr.future .gr-mark { border: 1.5px dashed var(--faint); }", goals, StringComparison.Ordinal);
+        Assert.DoesNotContain("inset 3px 0 0", goals, StringComparison.Ordinal);
+        Assert.DoesNotContain("border-left: 2px", goals, StringComparison.Ordinal);
         Assert.Contains(".gnone { font-size: 12.5px; color: var(--faint); padding: 2px 0 4px; }", goals, StringComparison.Ordinal);
         Assert.Contains(".goal-group > .tl1 .tid { font-weight: 650; }", goals, StringComparison.Ordinal);
         Assert.Contains(".gsum { font-size: 12.5px; line-height: 1.4;", goals, StringComparison.Ordinal);
