@@ -82,18 +82,35 @@ public static class DemoFixture
     /// <summary>Whether <paramref name="name"/> is a scenario.</summary>
     public static bool Has(string? name) => name is not null && Names.Contains(name, StringComparer.Ordinal);
 
-    /// <summary>The answer of <c>/api/state</c> of <paramref name="scenario"/> at <paramref name="now"/>.</summary>
-    public static JsonObject State(string scenario, DateTimeOffset now) => new()
+    /// <summary>The group the demo starts with: the two projects of the board.</summary>
+    public static IReadOnlyList<ProjectGroup> DemoGroups() =>
+        [new ProjectGroup("gdemo0001", Lang.L("Магазин", "Shop"), ["shop-api", "billing-worker"], Collapsed: false)];
+
+    /// <summary>The keys of the projects of <paramref name="scenario"/>.</summary>
+    public static HashSet<string> ProjectKeys(string scenario, DateTimeOffset now) =>
+        Projects(scenario, now).OfType<JsonObject>().Select(p => Py.Str(p["key"])).ToHashSet(StringComparer.Ordinal);
+
+    /// <summary>
+    /// The answer of <c>/api/state</c> of <paramref name="scenario"/> at <paramref name="now"/>; <paramref name="groups"/>
+    /// are the groups of the demo (the group of <see cref="DemoGroups"/> without them), cut to the projects of the scenario.
+    /// </summary>
+    public static JsonObject State(string scenario, DateTimeOffset now, IReadOnlyList<ProjectGroup>? groups = null)
     {
-        ["version"] = BuildInfo.Version,
-        ["lang"] = Lang.Current,
-        // the page of the service (several projects, as in the design); no service runs, every action is the demo's
-        ["service"] = true,
-        ["now"] = Time.Iso(now),
-        ["node"] = null,
-        ["projects"] = Projects(scenario, now),
-        ["limits"] = Limits(scenario, now),
-    };
+        var projects = Projects(scenario, now);
+        var keys = projects.OfType<JsonObject>().Select(p => Py.Str(p["key"])).ToHashSet(StringComparer.Ordinal);
+        return new JsonObject
+        {
+            ["version"] = BuildInfo.Version,
+            ["lang"] = Lang.Current,
+            // the page of the service (several projects, as in the design); no service runs, every action is the demo's
+            ["service"] = true,
+            ["now"] = Time.Iso(now),
+            ["node"] = null,
+            ["limits"] = Limits(scenario, now),
+            ["project_groups"] = ProjectGroups.ToJson(ProjectGroups.Visible(groups ?? DemoGroups(), keys.Contains)),
+            ["projects"] = projects,
+        };
+    }
 
     /// <summary>
     /// The answer of <c>get_machine_settings</c>: the settings of the whole machine, the opencode key set (the key itself

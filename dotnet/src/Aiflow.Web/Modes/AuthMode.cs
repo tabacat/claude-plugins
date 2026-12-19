@@ -44,6 +44,12 @@ public abstract class AuthMode
     /// </summary>
     public virtual bool StateHasLimits => false;
 
+    /// <summary>
+    /// <c>/api/state</c> has <c>project_groups</c> (the groups of projects of this machine): the local panel only. The hub
+    /// shows the projects of nodes, not machine groups.
+    /// </summary>
+    public virtual bool StateHasGroups => false;
+
     /// <summary><c>lang</c> of <c>/api/state</c>.</summary>
     public abstract string StateLang(IServiceProvider services);
 

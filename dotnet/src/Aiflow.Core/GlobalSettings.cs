@@ -26,6 +26,9 @@ public static class GlobalSettings
     /// <summary><c>limits_on_exhausted</c>: <c>pause</c> (the queues pause) or <c>ask</c> (a notification only).</summary>
     public const string LimitsOnExhausted = "limits_on_exhausted";
 
+    /// <summary><c>project_groups</c>: the groups of projects (<see cref="ProjectGroups"/>); not a scalar setting, not in <see cref="Keys"/>.</summary>
+    public const string ProjectGroupsKey = "project_groups";
+
     /// <summary>The name of the opencode key file in the home.</summary>
     public const string KeyFileName = "opencode-go.key";
 
@@ -105,6 +108,50 @@ public static class GlobalSettings
         cfg[key] = key == LimitsWarnPercent ? JsonValue.Create(Number(value)!.Value) : value!.DeepClone();
         PyJson.Write(path, cfg);
         return null;
+    }
+
+    /// <summary>The groups of projects of the machine; a missing or damaged file or entry gives none (never fails).</summary>
+    public static IReadOnlyList<ProjectGroup> ReadGroups(string? home = null) =>
+        ProjectGroups.Normalize((PyJson.Read(ConfigPath(home)) as JsonObject)?[ProjectGroupsKey]);
+
+    /// <summary>
+    /// Changes the groups: a locked read-modify-write of <c>config.json</c> (two windows at once do not lose a change).
+    /// <paramref name="change"/> gets the normalized groups; the result is written normalized, the other keys stay. →
+    /// the new groups, or the error text and nothing written.
+    /// </summary>
+    public static ProjectGroups.Result ChangeGroups(Func<IReadOnlyList<ProjectGroup>, ProjectGroups.Result> change, string? home = null)
+    {
+        var path = ConfigPath(home);
+        var gate = new FileLock(Path.Combine(Path.GetDirectoryName(path)!, "config.lock"), staleMinutes: 1);
+        if (!gate.Acquire(10))
+        {
+            return new ProjectGroups.Result(null, Lang.L("настройки заняты, повторите", "the settings are busy, retry"));
+        }
+
+        try
+        {
+            var file = PyJson.Read(path);
+            if (file is not JsonObject && File.Exists(path))
+            {
+                return new ProjectGroups.Result(null,
+                    Lang.L("config.json папки aiflow повреждён", "config.json of the aiflow folder is damaged"));
+            }
+
+            var cfg = file as JsonObject ?? [];
+            var result = change(ProjectGroups.Normalize(cfg[ProjectGroupsKey]));
+            if (result.Groups is not { } groups)
+            {
+                return result;
+            }
+
+            cfg[ProjectGroupsKey] = ProjectGroups.ToJson(groups);
+            PyJson.Write(path, cfg);
+            return result;
+        }
+        finally
+        {
+            gate.Release();
+        }
     }
 
     /// <summary>The opencode key, or null when there is none (no file, empty, unreadable).</summary>

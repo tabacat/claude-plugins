@@ -136,6 +136,41 @@ public sealed class DemoModeTests() : LocalCase("ru")
         Assert.Equal(0, none.GetArrayLength());
     }
 
+    private static string[][] GroupKeys(JsonElement state) => [.. state.GetProperty("project_groups").EnumerateArray()
+        .Select(g => g.GetProperty("keys").EnumerateArray().Select(k => k.GetString()!).ToArray())];
+
+    [Fact]
+    public async Task Demo_groups_show_the_shop_group_only_where_both_projects_are_and_the_action_changes_them()
+    {
+        await using var host = await DemoHost.StartAsync("board");
+
+        var board = (await host.GetAsync("/api/state")).Json;
+        Assert.Equal([["shop-api", "billing-worker"]], GroupKeys(board));
+        Assert.Equal("Магазин", board.GetProperty("project_groups")[0].GetProperty("name").GetString());
+        foreach (var name in new[] { "goal", "goalreached", "empty" })
+        {
+            Assert.Single(GroupKeys((await host.GetAsync("/api/state", cookie: name)).Json));
+        }
+
+        foreach (var name in new[] { "rows", "console", "noprojects" })
+        {
+            Assert.Empty(GroupKeys((await host.GetAsync("/api/state", cookie: name)).Json));
+        }
+
+        var leave = await host.SendAsync(HttpMethod.Post, "/api/action", """{"action":"project_groups","op":"leave","key":"billing-worker"}""");
+        Assert.Equal(HttpStatusCode.OK, leave.Status);
+        Assert.True(leave.Json.GetProperty("ok").GetBoolean());
+        Assert.Empty(GroupKeys((await host.GetAsync("/api/state")).Json));
+
+        var join = await host.SendAsync(HttpMethod.Post, "/api/action",
+            """{"action":"project_groups","op":"join","key":"billing-worker","target":"shop-api"}""");
+        Assert.Equal(HttpStatusCode.OK, join.Status);
+        Assert.Equal([["shop-api", "billing-worker"]], GroupKeys((await host.GetAsync("/api/state")).Json));
+
+        var bad = await host.SendAsync(HttpMethod.Post, "/api/action", """{"action":"project_groups","op":"join","key":"nobody","target":"shop-api"}""");
+        Assert.Equal(HttpStatusCode.BadRequest, bad.Status);
+    }
+
     [Fact]
     public async Task The_query_sets_the_cookie_and_an_unknown_name_falls_back_to_the_command()
     {
