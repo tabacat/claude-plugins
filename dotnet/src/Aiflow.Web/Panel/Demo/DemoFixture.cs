@@ -1539,7 +1539,7 @@ public static class DemoFixture
         [
             ("planning", 0.35, tasks), ("plan_check", 0.1, tasks), ("plan_review", 0.12, tasks), ("approved", 0.05, tasks),
             ("in_progress", 2.1, finished + active), ("ready", 0.9, finished), ("in_review", 0.6 + (rounds * 0.55), finished),
-            ("needs_human", 1.2 + (asked * 6.0 / tasks), asked),
+            ("needs_human", 1.2 + (asked * 6.0 / tasks), asked), (Stats.MergeStage, 0.3 + (rounds * 0.1), finished - cancelled),
         ];
         var stageRows = new JsonArray();
         foreach (var (state, hours, n) in stages.Where(s => s.Tasks > 0))
@@ -1547,7 +1547,7 @@ public static class DemoFixture
             stageRows.Add(new JsonObject
             {
                 ["state"] = state,
-                ["label"] = TaskStates.StageLabel.GetValueOrDefault(state, state),
+                ["label"] = Stats.StageLabelOf(state),
                 ["tasks"] = n,
                 ["median"] = Math.Round(hours, 2),
                 ["total"] = Math.Round(hours * n, 1),

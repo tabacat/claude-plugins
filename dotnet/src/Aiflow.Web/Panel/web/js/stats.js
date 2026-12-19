@@ -15,7 +15,7 @@ const TASK_SERIES = [["created", "var(--s1)", () => T("Поставлено", "G
   ["cancelled", "var(--d-fail)", () => T("Снято", "Cancelled")]];
 const CACHE_SERIES = [["cache_claude", "var(--s1)", () => "Claude"], ["cache_reviewer", "var(--s3)", () => T("Ревьюер", "Reviewer")]];
 const LINE_SERIES = [["added", "var(--d-done)", () => T("Добавлено", "Added")], ["deleted", "var(--d-fail)", () => T("Удалено", "Deleted")]];
-// строки «Где задачи проводят время»: стадии сервера (Stats.Stages) по строкам макета; «Мерж» сервер пока не считает
+// строки «Где задачи проводят время»: стадии сервера (Stats.Stages) по строкам макета; «Мерж» — стадия «merge» (от одобрения ревью до мержа)
 const STAGES = [
   ["plan", ["planning", "plan_check", "plan_review", "approved"], "var(--st-plan)", ["План", "Plan"],
     ["Планировщик пишет план; очередь или вы его одобряете", "The planner writes the plan; the queue or you approve it"]],
@@ -25,7 +25,7 @@ const STAGES = [
   ["ready", ["ready"], "var(--st-ready)", ["Ждёт ревью", "Waits for review"],
     ["Нет свободного места или ждёт зелёной сборки", "No free slot, or waits for a green build"]],
   ["review", ["in_review"], "var(--st-review)", ["Ревью", "Review"], ["Раунды ревьюера opencode и правки исполнителя", "Rounds of the opencode reviewer and the worker's fixes"]],
-  ["merge", [], "var(--st-merge)", ["Мерж", "Merge"], ["Время мержа сервер пока не считает", "The server does not count the merge time yet"]],
+  ["merge", ["merge"], "var(--st-merge)", ["Мерж", "Merge"], ["От одобрения ревью до мержа PR", "From the review approval to the PR merge"]],
 ];
 
 // проект слева, если он есть в состоянии; группа или пропавший проект — все проекты
