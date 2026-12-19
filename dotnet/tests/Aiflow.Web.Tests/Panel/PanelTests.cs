@@ -395,7 +395,15 @@ public sealed partial class PanelTests : IDisposable
         // hovering the head outlines the brick it would open; the session open in the console has a solid outline
         Assert.Contains(".trow:has(button.thead:hover, button.thead:focus-visible) .brick.pv", page, StringComparison.Ordinal);
         Assert.Contains(".brick.opened", page, StringComparison.Ordinal);
-        Assert.Contains("const ring = key && key === opened ? \" opened\" : key && key === pv ? \" pv\" : \"\";", page, StringComparison.Ordinal);
+        // the head opens the latest session of the current step, else the latest of the task; the dashed outline is on the current brick
+        Assert.Contains("return ssLast(ssOfStep(t, rowStep(t))) || ssLast(ssItems(t));", page, StringComparison.Ordinal);
+        Assert.Contains("const ring = opened && own.some(s => s.key === opened) ? \" opened\" : pv ? \" pv\" : \"\";", page, StringComparison.Ordinal);
+        // the brick name, the round halves and the window links open sessions through the same conItem path
+        Assert.Contains("class=\"bh go\" ${ssAttrs(p, t, target.key)}", page, StringComparison.Ordinal);
+        Assert.Contains("class=\"rh ${s}${ring}\" ${ssAttrs(p, t, key)}", page, StringComparison.Ordinal);
+        Assert.Contains("${can ? \" \" + ssAttrs(p, t, key) : \" disabled\"}", page, StringComparison.Ordinal);
+        Assert.Contains("const ssAttrs = (p, t, key) => `data-sstep=", page, StringComparison.Ordinal);
+        Assert.Contains("if (ss) return conItem(ss.dataset.project, ss.dataset.id, ss.dataset.sstep);", page, StringComparison.Ordinal);
         // the "All steps" button and its window
         Assert.Contains("data-steps=\"${esc(me)}\" aria-haspopup=\"dialog\" aria-expanded=\"${open}\"", page, StringComparison.Ordinal);
         Assert.Contains("T(\"Все шаги\", \"All steps\")", page, StringComparison.Ordinal);
@@ -407,6 +415,8 @@ public sealed partial class PanelTests : IDisposable
         // the window closes on Esc, on the cross and after a session is picked
         Assert.Contains("if (e.key === \"Escape\" && openSteps", page, StringComparison.Ordinal);
         Assert.Contains("if (inPop && !e.target.closest(\"[data-sstep], [data-steps-close]\")) return;", page, StringComparison.Ordinal);
+        // a click outside closes it before the CI chip and other early handlers run
+        Assert.Matches(@"document\.addEventListener\(""click"", \(e\) => \{\s*const sb = e\.target\.closest\(""\[data-steps\]""\);[\s\S]*?stepsDrop\(\);[\s\S]*?const cr = e\.target\.closest\(""\[data-ci-rerun\]""\);", page);
         // the external terminal stays in the menu, local mode only
         Assert.Contains("T(\"Во внешнем терминале\", \"In an external terminal\")", page, StringComparison.Ordinal);
         Assert.Contains("const ext = SERVER ? \"\" : extSid(t);", page, StringComparison.Ordinal);

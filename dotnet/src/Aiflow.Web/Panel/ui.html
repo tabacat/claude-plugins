@@ -573,8 +573,7 @@ button.thead:hover .tterm, button.thead:focus-visible .tterm, .thead.con .tterm 
 .brick.opened { outline: 2px solid var(--run); outline-offset: 2px; }
 .trow:has(button.thead:hover, button.thead:focus-visible) .brick.pv { outline: 2px dashed var(--run); outline-offset: 2px; }
 .brick .rh.opened { outline: 2px solid var(--run); outline-offset: -2px; }
-.trow:has(button.thead:hover, button.thead:focus-visible) .brick .rh.pv { outline: 2px dashed var(--run); outline-offset: -2px; }
-.brick.run .rh.opened, .brick.merged .rh.opened, .trow:has(button.thead:hover, button.thead:focus-visible) :is(.brick.run, .brick.merged) .rh.pv { outline-color: var(--on-run); }
+.brick.run .rh.opened, .brick.merged .rh.opened { outline-color: var(--on-run); }
 /* «Все шаги»: кнопка рядом с бруском; синяя точка — в консоли открыта сессия другого шага */
 .allsteps { flex: none; align-self: stretch; display: flex; align-items: center; gap: 6px; padding: 0 12px; min-height: 46px; border-radius: 8px;
   font-size: 12.5px; font-weight: 500; color: var(--ink-2); background: var(--surface); border: 1px solid var(--rule); }
@@ -2790,14 +2789,8 @@ const ssLast = (list) => list.length ? list[list.length - 1] : null;
 const rowStep = (t) => Math.max(0, Math.min(t.stage ?? 0, STATIONS.length - 1));
 // Текущая сессия задачи (её открывает голова строки): последняя сессия текущего шага; у шага без сессий («Ждёт ревью»,
 // «Мерж», «Готово») — последняя сессия задачи
-// Сессия, которую открывает голова строки: идущий ревьюер, если сейчас его ход; иначе сессия задачи (t.session);
-// иначе идущая сессия текущего шага, последняя сессия шага, последняя вообще
 function headItem(t) {
-  const all = ssItems(t), step = ssOfStep(t, rowStep(t)), sid = (t.session && t.session.id) || "";
-  const working = (kind) => ssLast(step.filter(s => s.state === "working" && (!kind || s.kind === kind)));
-  return (t.session_now && t.session_now.role === "reviewer" && working("reviewer"))
-    || (sid && ssLast(all.filter(s => s.kind === "claude" && (s.key === sid || (s.sid || "").startsWith(sid)))))
-    || working() || ssLast(step) || ssLast(all);
+  return ssLast(ssOfStep(t, rowStep(t))) || ssLast(ssItems(t));
 }
 // Сессия для «Во внешнем терминале»: claude attach умеет только сессии Claude — последняя такая на текущем шаге, иначе
 // последняя у задачи, иначе сессия задачи из состояния
@@ -2822,14 +2815,14 @@ function ssHalves(r) {
   return out;
 }
 // Раунды на текущем бруске «Ревью»: р<n> и две половинки; на сервере — подписи без кнопок.
-// opened — ключ сессии, открытой в консоли (сплошная обводка половинки), pv — та, что откроет голова строки (пунктир)
-function ssRounds(p, t, opened, pv) {
+// opened — ключ сессии, открытой в консоли (сплошная обводка половинки)
+function ssRounds(p, t, opened) {
   const rounds = ((t.session_steps || {}).rounds) || [];
   if (!rounds.length) return "";
   return `<div class="rnds" role="group" aria-label="${T("Раунды ревью", "Review rounds")}">` + rounds.map(r =>
     `<span class="rnd"><span class="rn">${T("р", "r")}${r.n}</span>` + ssHalves(r).map(([s, key, label, tip]) => {
       const text = esc(label + SS_MARK[s]);
-      const ring = key && key === opened ? " opened" : key && key === pv ? " pv" : "";
+      const ring = key && key === opened ? " opened" : "";
       return key && !SERVER ? `<button type="button" class="rh ${s}${ring}" ${ssAttrs(p, t, key)} title="${esc(tip)}">${text}</button>`
         : `<span class="rh ${s}" title="${esc(tip)}"${key || s === "ok" ? "" : ` aria-disabled="true"`}>${text}</span>`;
     }).join("") + `</span>`).join("") + `</div>`;
@@ -2852,10 +2845,9 @@ function bricks(p, t, st, extra, opened, pv) {
   // название бруска открывает то же, что голова строки, если её сессия на этом шаге; иначе последнюю сессию шага
   const list = ssOfStep(t, stage), own = list.filter(s => !s.half), now = SERVER ? null : headItem(t);
   const target = now && now.step === stage ? now : ssLast(list);
-  const rounds = stage === REVIEW ? ssRounds(p, t, opened, pv) : "";
-  // пунктир — на половинке, если голова откроет её, иначе на бруске (и когда её сессия на другом шаге)
-  const pvHalf = !!pv && !!rounds && list.some(s => s.half && s.key === pv);
-  const ring = opened && own.some(s => s.key === opened) ? " opened" : pv && !pvHalf ? " pv" : "";
+  const rounds = stage === REVIEW ? ssRounds(p, t, opened) : "";
+  // пунктир при наведении на голову строки — всегда на текущем бруске
+  const ring = opened && own.some(s => s.key === opened) ? " opened" : pv ? " pv" : "";
   const openTip = !target ? "" : own.length > 1
     ? T(`Открыть консоль — ${ssRole(target)} · ${time(target.started_at)} (сессий шага: ${own.length})`, `Open the console — ${ssRole(target)} · ${time(target.started_at)} (step sessions: ${own.length})`)
     : T(`Открыть консоль — ${ssRole(target)}`, `Open the console — ${ssRole(target)}`) + (target.started_at ? " · " + time(target.started_at) : "");
@@ -2880,7 +2872,14 @@ function setSteps(ref) {
   if (last) render(last);
   if (ref) document.querySelector(".steppop .splink:not(:disabled), .steppop .spx")?.focus();
 }
-const SP_TONE = { run: "run", wait: "wait", fail: "fail", hold: "idle", queue: "idle", blocked: "idle" };
+// Закрыть окно без перерисовки доски: щелчок мимо идёт дальше (метка CI, меню, брусок), и его элемент должен остаться в DOM —
+// окно CI берёт его как якорь. Следующий render строит доску уже без окна
+function stepsDrop() {
+  openSteps = null;
+  document.querySelectorAll(".steppop").forEach(n => n.remove());
+  document.querySelectorAll('.allsteps[aria-expanded="true"]').forEach(b => b.setAttribute("aria-expanded", "false"));
+}
+const SP_TONE ={ run: "run", wait: "wait", fail: "fail", hold: "idle", queue: "idle", blocked: "idle" };
 // Кнопка «Все шаги» и её окно: шаги по порядку (пропущенные — нет), у каждого — его сессии, у «Ревью» — раунды.
 // Синяя точка на кнопке и полоса у строки — в консоли открыта сессия другого шага
 function stepsWin(p, t, st, opened) {
@@ -3257,6 +3256,15 @@ async function openOutside(href) {
 }
 
 document.addEventListener("click", (e) => {
+  const sb = e.target.closest("[data-steps]");
+  if (sb) return setSteps(openSteps === sb.dataset.steps ? null : sb.dataset.steps);
+  if (openSteps) {  // окно «Все шаги»: ✕ и выбор сессии закрывают его, щелчок мимо (и по меткам CI) — закрывает и делает своё
+    const inPop = e.target.closest(".steppop");
+    if (inPop && !e.target.closest("[data-sstep], [data-steps-close]")) return;
+    const ref = openSteps;
+    stepsDrop();
+    if (inPop && e.target.closest("[data-steps-close]")) return document.querySelector(`[data-steps="${CSS.escape(ref)}"]`)?.focus();
+  }
   const cr = e.target.closest("[data-ci-rerun]");
   if (cr) return ciRerun(cr.dataset.ciRerun);
   const ar = e.target.closest("[data-am-rerun]");
@@ -3270,15 +3278,6 @@ document.addEventListener("click", (e) => {
     return;
   }
   if (ciRef && !e.target.closest("#cipop")) ciClose();
-  const sb = e.target.closest("[data-steps]");
-  if (sb) return setSteps(openSteps === sb.dataset.steps ? null : sb.dataset.steps);
-  if (openSteps) {  // окно «Все шаги»: ✕ и выбор сессии закрывают его, щелчок мимо — закрывает и делает своё
-    const inPop = e.target.closest(".steppop");
-    if (inPop && !e.target.closest("[data-sstep], [data-steps-close]")) return;
-    const ref = openSteps;
-    openSteps = null; if (last) render(last);
-    if (inPop && e.target.closest("[data-steps-close]")) return document.querySelector(`[data-steps="${CSS.escape(ref)}"]`)?.focus();
-  }
   const mb = e.target.closest("[data-menu]");
   if (mb) return setMenu(openMenu === mb.dataset.menu ? null : mb.dataset.menu);
   if (openMenu) {  // клик по пункту выполняет его, клик мимо — просто закрывает меню
