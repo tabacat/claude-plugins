@@ -789,6 +789,10 @@ public sealed partial class PanelTests : IDisposable
         // task row: the dot of a row that waits for the user has the word colour, the time of a brick has the normal line height
         Assert.Contains(".tdot.waiting { background: var(--w-wait); }", page, StringComparison.Ordinal);
         Assert.Contains(".brick .bt { font-size: 11.5px; line-height: normal; opacity: .85; }", page, StringComparison.Ordinal);
+        // goal: «достигнута» has the --ok-text colour (#1F5E33), the time of the goal-session brick is not dimmed
+        Assert.Contains(".tword.ok { color: var(--ok-text); }", page, StringComparison.Ordinal);
+        Assert.Contains("reached: [[\"достигнута\", \"reached\"], \"ok\"]", page, StringComparison.Ordinal);
+        Assert.Contains(".gbwrap .brick .bt { opacity: 1; }", page, StringComparison.Ordinal);
     }
 
     [Fact]
