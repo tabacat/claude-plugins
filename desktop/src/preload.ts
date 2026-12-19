@@ -16,4 +16,9 @@ contextBridge.exposeInMainWorld("aiflowDesktop", {
       ipcRenderer.send("aiflow:title-bar", { color, symbolColor });
     }
   },
+  /** The system folder picker ("Add project" of the panel): the chosen folder, or null when the user cancelled. */
+  async pickFolder(): Promise<string | null> {
+    const folder: unknown = await ipcRenderer.invoke("aiflow:pick-folder");
+    return typeof folder === "string" && folder.length > 0 ? folder : null;
+  },
 });
