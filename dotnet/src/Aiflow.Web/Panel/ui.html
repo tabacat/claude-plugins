@@ -373,30 +373,31 @@ body.sdrag { user-select: none; cursor: col-resize; }
 .steps .ctab > .stab[aria-selected="true"] { background: transparent; box-shadow: none; border-bottom: 0; margin-bottom: 0; }
 .steps .ctab .l { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .steps .ctab .r { color: var(--faint); font-weight: 400; }
-.steps .ctab .cx { flex: none; width: 22px; height: 22px; min-height: 0; padding: 0; margin-right: 4px; border: 0; border-radius: 6px; background: transparent; color: var(--faint); }
+.steps .ctab .cx { flex: none; width: 22px; height: 22px; min-height: 0; padding: 0; margin-right: 4px; border: 0; border-radius: 4px; background: transparent; color: var(--faint); }
 .steps .ctab .cx:hover { background: var(--surface-2); color: var(--ink); }
 .steps .ctab .cx svg { width: 10px; height: 10px; display: block; margin: auto; }
 .cdot { width: 8px; height: 8px; border-radius: 50%; flex: none; background: #8F978F; }
 .cdot.run { background: var(--run); } .cdot.wait { background: var(--wait-ring); } .cdot.fail { background: var(--fail-ring); } .cdot.coord { background: var(--ink); }
-.cbody { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.cbody { flex: 1; min-height: 0; display: flex; flex-direction: column; background: var(--surface); }
 .chead { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 10px 12px; border-bottom: 1px solid var(--line); }
 .chead .cdot { width: 10px; height: 10px; background: var(--muted); }
 .chead .cdot.run { background: var(--run); box-shadow: 0 0 0 4px color-mix(in srgb, var(--run) 18%, transparent); }
 .chead .cdot.wait { background: var(--wait-ring); } .chead .cdot.fail { background: var(--fail-ring); }
-.chead .ctask { border: 0; background: transparent; padding: 0; min-height: 0; font-size: 14px; font-weight: 650; color: var(--ink); border-radius: 4px; }
+.chead .ctask { border: 0; background: transparent; padding: 0; min-height: 0; font-size: 14px; font-weight: 650; line-height: normal; color: var(--ink); border-radius: 4px; }
 .chead button.ctask:hover { background: transparent; text-decoration: underline; text-underline-offset: 3px; }
 .chead .crole { font-size: 12.5px; color: var(--ink-2); }
 .chead .cstate { font-size: 12px; font-weight: 600; color: var(--muted); }
 .chead .cstate.run { color: var(--w-run); } .chead .cstate.wait { color: var(--w-wait); } .chead .cstate.fail { color: var(--w-fail); }
-.chead .cacts { margin-left: auto; display: flex; align-items: center; gap: 4px; }
-.chead .cbtn { min-height: 28px; padding: 0 8px; border-radius: 6px; border: 1px solid var(--line-strong); font-size: 12.5px; }
+.chead .cacts { margin-left: auto; display: flex; align-items: center; gap: 2px; }
+.chead .cbtn { min-height: 28px; padding: 0 8px; border-radius: 6px; border: 1px solid var(--line-strong); font-size: 12.5px; font-weight: 400; }
+.chead .cbtn:not(:last-child) { margin-right: 4px; }
 .chead .cic { width: 30px; height: 30px; min-height: 0; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--muted); }
 .chead .cic:hover { background: var(--surface-2); color: var(--ink); }
 .chead .cic svg { width: 16px; height: 16px; display: block; margin: auto; }
-.cbar { display: flex; align-items: center; gap: 10px; padding: 8px 12px; background: var(--wait-soft); border-bottom: 1px solid color-mix(in srgb, var(--wait-ring) 30%, transparent);
+.cbar { display: flex; align-items: center; gap: 10px; padding: 8px 12px; background: var(--wait-soft); border-bottom: 1px solid #F1DCB6;
   font-size: 12.5px; color: var(--wait-text); }
 .cbar .txt { flex: 1; min-width: 0; }
-.cbar button { flex: none; min-height: 26px; padding: 0 8px; font-size: 12.5px; }
+.cbar button { flex: none; min-height: 26px; padding: 0 12px; font-size: 12.5px; }
 /* область терминала тёмная в обеих темах, как в макете */
 .clog { position: relative; flex: 1; min-height: 0; background: #181C19; color: #E3E7E3; overflow: hidden; }
 .cterm { position: absolute; inset: 0; }
@@ -405,32 +406,33 @@ body.sdrag { user-select: none; cursor: col-resize; }
 /* список сессий задачи в шапке (дизайн v2.2.0): кнопка «▾» и выпадающий список по шагам; выбор переключает вкладку */
 .chead { position: relative; }
 .chead .cpickbtn { display: inline-flex; align-items: center; gap: 6px; min-height: 28px; padding: 0 8px; border-radius: 6px; border: 1px solid transparent;
-  background: transparent; font-size: 12.5px; color: var(--ink); min-width: 0; }
+  background: transparent; font-size: 12.5px; font-weight: 400; line-height: normal; color: var(--ink); min-width: 0; }
 .chead .cpickbtn:hover { background: var(--surface-2); }
-.chead .cpickbtn[aria-expanded="true"] { background: var(--surface-2); border-color: var(--line-strong); }
+.chead .cpickbtn[aria-expanded="true"] { background: var(--soft-hover); border-color: var(--line-strong); }
 .chead .cpickbtn .pl { font-weight: 600; }
 .chead .cpickbtn .pr { color: var(--muted); }
 .chead .cpickbtn .pn { font-size: 11.5px; color: var(--faint); }
 .chead .cpickbtn svg { width: 10px; height: 10px; display: block; color: var(--muted); }
 .cpick { position: absolute; top: 46px; left: 12px; z-index: 20; width: 340px; max-width: calc(100% - 24px); max-height: 420px; overflow-y: auto; box-sizing: border-box;
   background: var(--surface); border-radius: 10px; box-shadow: 0 12px 32px rgba(20, 30, 22, .22), 0 0 0 1px var(--rule); padding: 6px; }
-.cpick .ph { font-size: 12px; font-weight: 650; color: var(--ink); padding: 6px 8px 2px; }
 .cpick .pg { font-size: 11.5px; font-weight: 600; color: var(--faint); padding: 8px 8px 3px; }
 .cpick .po { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 0; padding: 6px 8px; border: 0; border-radius: 6px; background: transparent;
-  font-size: 12.5px; color: var(--ink); text-align: left; }
+  font-size: 12.5px; font-weight: 400; line-height: normal; color: var(--ink); text-align: left; }
+.cpick .po .pt { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .cpick .po:hover { background: var(--surface-2); }
-.cpick .po.on { background: color-mix(in srgb, var(--run) 8%, var(--surface)); box-shadow: inset 2px 0 0 var(--run); }
-.cpick .po .pr { color: var(--muted); white-space: nowrap; }
-.cpick .po .pm { margin-left: auto; font-size: 11.5px; color: var(--faint); white-space: nowrap; }
-.cpick .po .pm.run, .cpick .po .pm.on { color: var(--w-run); } .cpick .po .pm.wait { color: var(--w-wait); } .cpick .po .pm.fail { color: var(--w-fail); }
+.cpick .po.on { background: var(--live-bg); box-shadow: inset 2px 0 0 var(--run); }
+.cpick .po .pl { font-weight: 400; }
+.cpick .po .pr { color: var(--faint); }
+.cpick .po .pm { font-size: 11.5px; color: var(--faint); white-space: nowrap; }
 /* строка ввода и сведения о сессии под терминалом (макет): сам ввод — в терминале, строка подсказывает режим и ставит в него фокус */
-.cfoot { flex: none; display: flex; flex-direction: column; gap: 6px; padding: 8px 14px 10px; background: #181C19; border-top: 1px solid #2C332E; }
+.cfoot { flex: none; display: flex; flex-direction: column; gap: 6px; padding: 8px 14px 10px; background: #181C19; border-top: 1px solid #2C332E;
+  font-family: "JetBrains Mono", var(--mono); font-size: 12.5px; }
 .cfoot .cin { display: flex; align-items: center; justify-content: flex-start; gap: 8px; width: 100%; min-height: 34px; padding: 0 10px; border-radius: 6px; border: 1px solid #2C332E;
-  background: #1F2420; color: #5F675F; font: 13px "JetBrains Mono", var(--mono); text-align: left; cursor: text; }
+  background: #1F2420; color: #5F675F; font: 12.5px "JetBrains Mono", var(--mono); text-align: left; cursor: text; }
 .cfoot .cin.on { border-color: #4A6FB0; }
 .cfoot .cin:hover { background: #1F2420; }
 .cfoot .cin .gt { color: #8F978F; }
-.cfoot .cmeta { display: flex; gap: 12px; font-size: 11.5px; color: #8F978F; }
+.cfoot .cmeta { display: flex; gap: 12px; font-size: 11.5px; color: #8F978F; white-space: nowrap; overflow: hidden; }
 .cfoot .cmeta .sid { margin-left: auto; }
 .cfoot .cmeta:empty { display: none; }
 .cnote .sys { color: #B49CE8; }
@@ -1074,7 +1076,7 @@ html:has(#viewer:not([hidden])) { overflow: hidden; scrollbar-gutter: stable; }
 #viewer .msg, .ctext .msg { white-space: pre-wrap; overflow-wrap: anywhere; border-radius: 8px; padding: 8px 12px; font-size: 13.5px; }
 #viewer .msg.user, .ctext .msg.user { background: var(--wait-soft); box-shadow: inset 0 0 0 1px var(--rule); }
 #viewer .msg.assistant, .ctext .msg.assistant { background: var(--surface); box-shadow: inset 0 0 0 1px var(--rule); }
-#viewer .msg.tool, .ctext .msg.tool { color: var(--muted); font-size: 12.5px; padding: 0 12px; font-family: var(--mono); }
+#viewer .msg.tool, .ctext .msg.tool { color: var(--muted); font-size: 12.5px; padding: 0 12px; font-family: var(--mono); border-radius: 0; }
 #viewer .msg .when, .ctext .msg .when { display: block; color: var(--muted); font-size: 12px; margin-bottom: 2px; }
 #viewer .msg details summary, .ctext .msg details summary { cursor: pointer; }
 #viewer .sub-btn { margin-left: 8px; font-size: 12px; min-height: 22px; padding: 0 8px; border-radius: 6px; border: 1px solid var(--line-strong); background: var(--surface); font-family: var(--sans, inherit); }
@@ -6200,13 +6202,13 @@ function conPicker(c, item, roleText) {
     const g = conGroup(t, s, items);
     if (g !== group) { group = g; rows += `<div class="pg" role="presentation">${esc(g)}</div>`; }
     const on = !!item && item.key === s.key;
-    const [meta, mc] = on ? [T("открыта", "open"), "on"] : s.state === "working" ? [T("идёт", "running"), "run"] : s.state === "waiting" ? [T("ждёт вас", "waits for you"), "wait"]
-      : s.state === "failed" ? [T("упала", "failed"), "fail"] : [hhmm(s.started_at), ""];
+    const meta = on ? T("открыта", "open") : s.state === "working" ? T("идёт", "running") : s.state === "waiting" ? T("ждёт вас", "waits for you")
+      : s.state === "failed" ? T("упала", "failed") : hhmm(s.started_at);
     rows += `<button type="button" class="po${on ? " on" : ""}" role="option" aria-selected="${on}" data-cpick="${esc(s.key)}">`
-      + `<span class="cdot ${SS_DOT[s.state] || ""}"></span><span class="pl">${esc(conRowLabel(t, s))}</span><span class="pr">· ${esc(conRoleOf(t, s))}</span>`
-      + `<span class="pm ${mc}">${esc(meta)}</span></button>`;
+      + `<span class="cdot ${SS_DOT[s.state] || ""}"></span><span class="pt"><span class="pl">${esc(conRowLabel(t, s))}</span> <span class="pr">· ${esc(conRoleOf(t, s))}</span></span>`
+      + `<span class="pm">${esc(meta)}</span></button>`;
   }
-  return btn + `<div class="cpick" role="listbox" aria-label="${T("Сессии задачи", "The task's sessions")}"><div class="ph" role="presentation">${T("Сессии задачи", "The task's sessions")}</div>${rows}</div>`;
+  return btn + `<div class="cpick" role="listbox" aria-label="${T("Сессии задачи", "The task's sessions")}">${rows}</div>`;
 }
 // Режим консоли по макету: live — идёт (с «Прервать»), idle — сессия ждёт хода (ввод открыт, без «Прервать»), ask — ждёт
 // ответа, elsewhere — открыта в другом окне, ended — завершена (и текст прошлой сессии), none — сессии ещё нет;
@@ -6334,7 +6336,7 @@ function conPaint() {
   const sess = (t && (t.sessions || []).find(x => x.id === sid)) || {};
   const foot = $("cfoot");
   foot.hidden = false;
-  setHTML(foot, `<button type="button" class="cin${mode === "live" || mode === "idle" ? " on" : ""}" data-cact="focus" tabindex="-1"><span class="gt" aria-hidden="true">&gt;</span><span>${esc(CON_HINT[mode]())}</span></button>`
+  setHTML(foot, `<button type="button" class="cin${mode === "live" ? " on" : ""}" data-cact="focus" tabindex="-1"><span class="gt" aria-hidden="true">&gt;</span><span>${esc(CON_HINT[mode]())}</span></button>`
     + `<div class="cmeta">${sess.model ? `<span>${esc(sess.model)}</span>` : ""}${sid ? `<span class="sid">${T("сессия", "session")} ${esc(String(sid).slice(0, 8))}</span>` : ""}</div>`);
   const bar = $("cbar");
   bar.hidden = c.state !== "elsewhere" || c.conn === "error";
