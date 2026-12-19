@@ -125,7 +125,15 @@ screens.push(
     g('brick button', 'box=Ответить'),
   ]; })()),
   simple('loading', 'BoardSplitLoading.dc.html', '?demo=loading'),
-  simple('offline', 'BoardSplitOffline.dc.html', '?demo=offline'),
+  simple('offline', 'BoardSplitOffline.dc.html', '?demo=offlinestale', { p: async (pg) => { await pg.waitForSelector('#offline:not([hidden])', { timeout: 20000 }); await pg.waitForTimeout(300); } }, [
+    { name: 'status line', m: 'header div div:nth-child(2)', p: '.brand .sub' },
+    { name: 'banner', m: 'div[role=alert]', p: '#offline' },
+    { name: 'banner head', m: 'text=Служба не отвечает.', p: '#offtext b' },
+    { name: 'banner code', m: 'code', p: '#offnote code' },
+    { name: 'retry button', m: 'box=Повторить сейчас', p: '#offretry' },
+    { name: 'left column', m: 'aside[aria-label="Проекты"]', p: 'aside.plist' },
+    { name: 'right column', m: 'aside#steps', p: 'aside.steps' },
+  ]),
   simple('empty', 'BoardSplitEmpty.dc.html', '?demo=empty'),
   simple('noprojects', 'BoardSplitNoProjects.dc.html', '?demo=noprojects', null, (() => { const rel = { m: 'text=Проектов пока нет', p: 'text=Проектов пока нет' }; return [
     { name: 'title', m: rel.m, p: rel.p, rel },

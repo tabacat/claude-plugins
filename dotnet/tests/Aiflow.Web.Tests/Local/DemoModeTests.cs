@@ -172,6 +172,24 @@ public sealed class DemoModeTests() : LocalCase("ru")
     }
 
     [Fact]
+    public async Task Offlinestale_answers_the_board_once_then_breaks_the_connection_until_chosen_again()
+    {
+        await using var host = await DemoHost.StartAsync("offlinestale");
+
+        var first = await host.GetAsync("/api/state");
+        await Assert.ThrowsAsync<HttpRequestException>(() => host.GetAsync("/api/state"));
+        await Assert.ThrowsAsync<HttpRequestException>(() => host.GetAsync("/api/state"));
+        // choosing the scenario again restarts it
+        await host.GetAsync("/?demo=offlinestale");
+        var again = await host.GetAsync("/api/state");
+
+        Assert.True(first.Json.GetProperty("projects").GetArrayLength() > 0);
+        Assert.True(again.Json.GetProperty("projects").GetArrayLength() > 0);
+        Assert.Contains("offlinestale", DemoFixture.Names);
+        Assert.Equal(HttpStatusCode.OK, (await host.GetAsync("/api/settings")).Status);
+    }
+
+    [Fact]
     public async Task An_action_succeeds_runs_nothing_and_needs_the_token()
     {
         await using var host = await DemoHost.StartAsync("board");
