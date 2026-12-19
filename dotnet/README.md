@@ -207,6 +207,7 @@ not run" and runs nothing.
 | `board` (default) | the projects of the design v2.2.0: tasks in every main state, a paused project, review rounds, base branch CI green and red, a running goal |
 | `goal` | the board with the goal at round 3: several rounds in its log |
 | `goalhuman` | the goal waits for an answer to its question |
+| `goalout` | the goal's rounds ran out: "Ещё 5 кругов" and "Снять цель" |
 | `empty` | projects without tasks |
 | `noprojects` | no projects |
 | `loading` | the request hangs (up to 10 minutes): the page keeps its skeleton |

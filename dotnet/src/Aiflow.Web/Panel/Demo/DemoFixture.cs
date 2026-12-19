@@ -33,6 +33,7 @@ public static class DemoFixture
         (DefaultScenario, now => Board(now, GoalView.Board)),
         ("goal", now => Board(now, GoalView.Rounds)),
         ("goalhuman", now => Board(now, GoalView.Human)),
+        ("goalout", now => Board(now, GoalView.Out)),
         ("empty", Empty),
         ("noprojects", _ => []),
         (Loading, now => Board(now, GoalView.Board)),
@@ -48,6 +49,7 @@ public static class DemoFixture
         Board,
         Rounds,
         Human,
+        Out,
     }
 
     /// <summary>The names of the scenarios, in the order of the help.</summary>
@@ -469,6 +471,20 @@ public static class DemoFixture
                 goal = Goal(now, "goal_waiting", 3, 7, 5, log);
                 goal["activity"] = Lang.L("круг 3 из 10: идут funnel-page, funnel-alerts", "round 3 of 10: funnel-page, funnel-alerts run");
                 break;
+            case GoalView.Out:
+                // the rounds ran out: three rounds of three, the goal is not reached
+                log.Add(GoalLog(2, "Недельный отчёт и SQL для дашборда.", "weekly-report", "funnel-sql"));
+                log.Add(GoalLog(3, "Страница дашборда и алерты по падению конверсии.", "funnel-page", "funnel-alerts"));
+                tasks.Add(RoundTask(Merged(Task("weekly-report", "Еженедельный отчёт по воронке", "merged", now, 400, pr: 303), now, 250), 2));
+                tasks.Add(RoundTask(Merged(Task("funnel-sql", "SQL витрины для дашборда воронки", "merged", now, 380, pr: 304), now, 230), 2));
+                tasks.Add(RoundTask(Merged(Task("funnel-page", "Страница дашборда воронки", "merged", now, 200, pr: 305), now, 40), 3));
+                var alerts = Task("funnel-alerts", "Алерты при падении конверсии", "cancelled", now, 180);
+                alerts["stage"] = 3;
+                tasks.Add(RoundTask(alerts, 3));
+                goal = Goal(now, "needs_human", 3, 7, 6, log, max: 3);
+                goal["needs"] = Lang.L("круги цели кончились", "the goal's rounds ran out");
+                goal["action"] = Lang.L("«Повторить» даст ещё кругов; или снимите цель", "\"Retry\" gives more rounds; or cancel the goal");
+                break;
             default:
                 log.Add(GoalLog(2, "Недельный отчёт и SQL для дашборда.", "weekly-report", "funnel-sql"));
                 tasks.Add(RoundTask(Spent(Running(Task("weekly-report", "Еженедельный отчёт по воронке", "in_progress", now, 40), now,
@@ -480,6 +496,12 @@ public static class DemoFixture
                 break;
         }
 
+        GoalRounds(now, goal, tasks, view switch
+        {
+            GoalView.Human => "human",
+            GoalView.Out => "out",
+            _ => "waiting",
+        });
         tasks.Insert(0, goal);
         return Project("analytics", "main", 2, now, tasks,
             baseCi: BaseCi(now, "main", "ok", ("CI", "ok"), ("CD", "ok")));
@@ -710,14 +732,15 @@ public static class DemoFixture
     }
 
     // the goal task: its round, how many of its tasks finished, what the goal session decided in each round
-    private static JsonObject Goal(DateTimeOffset now, string state, int round, int tasks, int finished, JsonArray log)
+    private static JsonObject Goal(DateTimeOffset now, string state, int round, int tasks, int finished, JsonArray log, int max = 10)
     {
         var goal = Task(GoalId, "Дашборд воронки продаж: от визита до оплаты", state, now, 1600);
         goal["kind"] = "goal";
         goal["goal_info"] = new JsonObject
         {
+            ["state"] = null,
             ["round"] = round,
-            ["max"] = 10,
+            ["max"] = max,
             ["tasks"] = tasks,
             ["finished"] = finished,
             ["text"] = state == "goal_waiting"
@@ -735,6 +758,30 @@ public static class DemoFixture
         ["summary"] = summary,
         ["tasks"] = new JsonArray([.. tasks.Select(t => (JsonNode?)t)]),
     };
+
+    // goal_info.state and, per round of the log, when it was reported and its tasks by their state now (as ViewState.GoalView)
+    private static void GoalRounds(DateTimeOffset now, JsonObject goal, JsonArray tasks, string state)
+    {
+        var info = (JsonObject)goal["goal_info"]!;
+        info["state"] = state;
+        var rows = tasks.OfType<JsonObject>().ToList();
+        var minutes = 1500;
+        foreach (var e in ((JsonArray)info["log"]!).OfType<JsonObject>())
+        {
+            var round = Py.Int(e["round"]);
+            var of = rows.Where(t => Py.Int(t["goal_round"]) == round).Select(t => Py.Str(t["state"])).ToList();
+            var merged = of.Count(s => s is "merged" or "done");
+            var human = of.Count(s => s == "needs_human");
+            var running = of.Count(s => !TaskStates.Terminal.Contains(s) && s != "needs_human");
+            e["at"] = Ago(now, minutes);
+            e["total"] = of.Count;
+            e["merged"] = merged;
+            e["running"] = running;
+            e["human"] = human;
+            e["dropped"] = of.Count - merged - running - human;
+            minutes -= 500;
+        }
+    }
 
     private static JsonObject RoundTask(JsonObject t, int round)
     {

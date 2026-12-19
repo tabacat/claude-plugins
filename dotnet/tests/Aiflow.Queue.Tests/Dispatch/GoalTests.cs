@@ -185,6 +185,44 @@ public sealed class GoalTests : ProjectCase
     }
 
     [Fact]
+    public void MoreRoundsResumeAGoalWhoseRoundsRanOut()
+    {
+        var sid = StartGoal(new JsonObject { ["goal_max_rounds"] = 1 });
+        QueueRound("a");
+        Tick();
+        Patch("a", new JsonObject { ["state"] = "merged", ["pr"] = 21 });
+        Tick();
+        Assert.Equal("needs_human", State("g"));
+        Assert.Equal("out", Py.Str(LiveRow("g")["goal_info"]!["state"]));
+
+        Store.Command(new JsonObject { ["cmd"] = "goal_rounds", ["id"] = "g", ["n"] = 3 });
+        var events = Tick();
+        Tick();
+
+        Assert.Contains("goal_rounds_added", Kinds(events));
+        Assert.Equal("goal_working", State("g"));
+        Assert.Equal(3, Py.Int(Task("g")["goal_extra_rounds"]));
+        Assert.Contains("Rounds left: 3", Woken(sid)); // only the rounds given, no default extra on top
+    }
+
+    [Fact]
+    public void MoreRoundsOfARunningGoalOnlyRaiseItsLimit()
+    {
+        StartGoal();
+        QueueRound("a");
+        Tick();
+        Assert.Equal("goal_waiting", State("g"));
+
+        Store.Command(new JsonObject { ["cmd"] = "goal_rounds", ["id"] = "g", ["n"] = 5 });
+        Tick();
+
+        Assert.Equal("goal_waiting", State("g"));
+        Assert.Equal(5, Py.Int(Task("g")["goal_extra_rounds"]));
+        Assert.NotEqual(true, Task("g")["retry_requested"]?.GetValue<bool>());
+        Assert.Equal(15, Py.Int(LiveRow("g")["goal_info"]!["max"]));
+    }
+
+    [Fact]
     public void RoundWithoutTasksIsNotAccepted()
     {
         StartGoal();
@@ -205,6 +243,10 @@ public sealed class GoalTests : ProjectCase
         Assert.Equal(1, Py.Int(g["goal_info"]!["round"]));
         Assert.Equal(2, Py.Int(g["goal_info"]!["tasks"]));
         Assert.Contains("круг 1 из 10", Py.Str(g["activity"]));
+        Assert.Equal("waiting", Py.Str(g["goal_info"]!["state"]));
+        var round = (JsonObject)g["goal_info"]!["log"]![0]!;
+        Assert.Equal((2, 2, 0), (Py.Int(round["total"]), Py.Int(round["running"]), Py.Int(round["merged"])));
+        Assert.False(string.IsNullOrEmpty(Py.Str(round["at"])));
         var a = LiveRow("a");
         Assert.Equal("g", Py.Str(a["goal"]));
         Assert.Equal(1, Py.Int(a["goal_round"]));

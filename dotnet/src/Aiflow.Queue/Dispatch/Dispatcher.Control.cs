@@ -368,8 +368,34 @@ public partial class Dispatcher
                 case "paths_allowed" when t is not null:
                     PathsAllowed(t, [.. (Py.Or(c["paths"], null) as JsonArray ?? []).Select(x => Py.Str(x))]);
                     break;
+                case "goal_rounds" when t is not null:
+                    GoalRounds(t, Py.Int(c["n"]) ?? 0);
+                    break;
             }
         }
+    }
+
+    /// <summary>
+    /// <c>goal_rounds</c> from the panel: <paramref name="n"/> more rounds for a goal. A goal whose rounds ran out goes on
+    /// as by "Retry"; the rounds given here are enough, so the retry does not add its own.
+    /// </summary>
+    private void GoalRounds(JsonObject t, long n)
+    {
+        var id = Py.Str(t["id"]);
+        if (Py.AsString(t["kind"]) != "goal" || n < 1 || TaskStates.Terminal.Contains(Py.AsString(t["state"]) ?? string.Empty))
+        {
+            return;
+        }
+
+        var resume = Goals.OutOfRounds(t);
+        t["goal_extra_rounds"] = (Py.Int(Py.Or(t["goal_extra_rounds"], 0)) ?? 0) + n;
+        if (resume)
+        {
+            t["retry_requested"] = true;
+        }
+
+        Store.SaveTask(t);
+        Emit(t, "goal_rounds_added", Lang.L($"{id}: ещё кругов: {n}", $"{id}: {n} more rounds"));
     }
 
     private void Resume()

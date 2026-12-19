@@ -14,4 +14,20 @@ public static class Goals
         var setting = Py.Or(Py.Or(t["goal_max_rounds"], cfg["goal_max_rounds"]), 10);
         return (Py.Int(setting) ?? 10) + (Py.Int(Py.Or(t["goal_extra_rounds"], 0)) ?? 0);
     }
+
+    /// <summary>
+    /// The goal stopped because its rounds ran out: it waits for a person, and the last move to <c>needs_human</c> has
+    /// the code <c>goal_rounds</c> (the code is kept only in the history; <c>human_reason</c> is the localized text).
+    /// </summary>
+    public static bool OutOfRounds(JsonObject t)
+    {
+        if (Py.AsString(t["kind"]) != "goal" || Py.AsString(t["state"]) != "needs_human")
+        {
+            return false;
+        }
+
+        var last = (Py.Or(t["history"], null) as JsonArray ?? []).OfType<JsonObject>()
+            .LastOrDefault(h => Py.AsString(h["to"]) == "needs_human");
+        return Py.AsString(last?["code"]) == "goal_rounds";
+    }
 }
