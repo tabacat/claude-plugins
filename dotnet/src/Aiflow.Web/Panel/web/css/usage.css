@@ -13,7 +13,7 @@
 .lv-ok { color: var(--ink); } .lv-pace { color: var(--w-wait); } .lv-high, .lv-out { color: var(--w-fail); } .lv-none { color: var(--faint); }
 
 /* Окно «Расход» (служба): карточки лимитов, период, плитки итогов, таблица проект → задача */
-#upage { display: flex; flex-direction: column; gap: 22px; max-width: 1400px; line-height: normal; }
+#upage { display: flex; flex-direction: column; gap: 22px; max-width: 1400px; width: 100%; margin: 0 auto; box-sizing: border-box; line-height: normal; }
 #upage[hidden] { display: none; }
 .uhead { display: flex; align-items: center; flex-wrap: wrap; gap: 16px; }
 .uhead h1 { font-size: 20px; font-weight: 650; margin: 0; }

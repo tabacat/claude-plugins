@@ -16,7 +16,7 @@ html:has(#viewer:not([hidden])) { overflow: hidden; scrollbar-gutter: stable; }
 #viewer .msg details summary, .ctext .msg details summary { cursor: pointer; }
 #viewer .sub-btn { margin-left: 8px; font-size: 12px; min-height: 22px; padding: 0 8px; border-radius: 6px; border: 1px solid var(--line-strong); background: var(--surface); font-family: var(--sans, inherit); }
 #viewer select { border: 1px solid var(--line-strong); border-radius: 8px; }
-#viewer .sub { margin: 4px 0 6px 12px; padding-left: 10px; border-left: 2px solid var(--rule); display: flex;
+#viewer .sub { margin: 4px 0 6px 12px; padding: 6px 10px; background: var(--surface-2); border-radius: 8px; display: flex;
   flex-direction: column; gap: 6px; }
 #viewer .sub[hidden] { display: none; }  /* display: flex перебивал атрибут hidden: «Скрыть» не скрывал */
 #viewer .empty { color: var(--muted); }

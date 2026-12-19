@@ -138,7 +138,8 @@ export function stepsDrop() {
 }
 const SP_TONE ={ run: "run", wait: "wait", fail: "fail", hold: "idle", queue: "idle", blocked: "idle" };
 // Кнопка «Все шаги» и её окно: шаги по порядку (пропущенные — нет), у каждого — его сессии, у «Ревью» — раунды.
-// Синяя точка на кнопке и полоса у строки — в консоли открыта сессия другого шага
+// Открытая сессия — залитая кнопка «… · в консоли»; синяя точка и рамка у «Все шаги» — открыта сессия другого шага.
+// Окно позиционируется в CSS по ближайшему .bwrap: годится для любой задачи по её данным (p, t, st)
 export function stepsWin(p, t, st, opened) {
   const me = refOf(p.key, t.id), shown = rowStep(t), skipped = new Set(t.skipped || []), ended = isEnded(t);
   const steps = [];
@@ -168,12 +169,11 @@ export function stepsWin(p, t, st, opened) {
       if (!key && s === "next") continue;  // правок этого раунда ещё нет
       links.push(link(key, `${T("р", "r")}${r.n} ${label}${key ? SS_MARK[s] : ""}`, tip, s === "run"));  // «р2 одобрено» — без значка
     }
-    const hasOpened = !!opened && list.some(s => s.key === opened);
     const m = isCur ? "" : stepMin(t, i);
     const sub = [isCur ? stepWhen(t, i) : m ? dur(m) : "", isCur ? describe(t, st) : ""].filter(Boolean).join(" · ");
     const cls = isCur ? " cur k-" + (SP_TONE[st.kind] || "ink") : past ? " past" : "";
     const spent = stepTitle(t, i);
-    return `<div class="sprow${cls}${hasOpened ? " opened" : ""}">`
+    return `<div class="sprow${cls}">`
       + `<span class="spmark" aria-hidden="true">${past ? "✓" : ""}</span>`
       + `<span class="spbody"><span class="spname"${spent ? ` title="${esc(spent)}"` : ""}>${esc(S.STATIONS[i])}${i === REVIEW && past ? ciDot(t) : ""}</span>${sub ? `<span class="spsub">${esc(sub)}</span>` : ""}</span>`
       + (links.length ? `<span class="splinks">${links.join("")}</span>` : "") + `</div>`;

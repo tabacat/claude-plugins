@@ -1,6 +1,6 @@
 /* страница настроек (макет v2.2.0, SettingsScreen): слева разделы, справа карточка на раздел */
 /* высота строк — по шрифту (normal), как в макете; у разделов и вариантов своя — 1.45 */
-#settings { display: flex; gap: 32px; align-items: flex-start; max-width: 1180px; line-height: normal; }
+#settings { display: flex; gap: 32px; align-items: flex-start; max-width: 1180px; width: 100%; margin: 0 auto; box-sizing: border-box; line-height: normal; }
 /* прилипает под шапкой панели (она сама прилипает сверху), как боковые колонки; отступ до первого раздела даёт padding-top */
 .st-nav { flex: 0 0 190px; position: sticky; top: var(--head-h, 64px); display: flex; flex-direction: column; gap: 2px; padding-top: 44px; }
 .st-nav button { display: flex; align-items: center; justify-content: flex-start; text-align: left; padding: 7px 10px; min-height: 0; border: 0;

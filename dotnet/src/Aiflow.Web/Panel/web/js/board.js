@@ -67,7 +67,7 @@ export function renderBoard(p) {
   const row = (t, kid) => {
     const st = stateOf(p, t), id = esc(t.id), me = refOf(p.key, t.id);
     const live = st.kind === "run" && t.session && t.session.state === "working";
-    const dot = `<span class="tdot ${st.dot}">${live ? `<span class="halo"></span>` : ""}</span>`;
+    const dot = `<span class="tdot ${st.dot}${live ? " live" : ""}"></span>`;
     // голова строки — id и название одной кнопкой: открывает текущую сессию задачи в консоли (Enter — сам button).
     // Сессий в session_steps нет, а сессия задачи есть — open_session по задаче, как раньше; на сервере — просто текст
     const opened = openedKey(p, t), target = SERVER ? null : headItem(t);
