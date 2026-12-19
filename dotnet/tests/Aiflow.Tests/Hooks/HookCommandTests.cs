@@ -21,9 +21,9 @@ public sealed class HookCommandTests : HookCase
     {
         var (code, output, err) = RunWithInput("{}", "hook", "nope");
         Assert.Equal((0, string.Empty), (code, output));
-        Assert.Equal("aiflow hook: unknown hook `nope`; known: search-guard, prompt, inbox\n", err);
+        Assert.Equal("aiflow hook: unknown hook `nope`; known: search-guard, prompt, inbox, statusline\n", err);
         var none = RunWithInput("{}", "hook");
         Assert.Equal(0, none.Code);
-        Assert.Contains("known: search-guard, prompt, inbox", none.Err);
+        Assert.Contains("known: search-guard, prompt, inbox, statusline", none.Err);
     }
 }

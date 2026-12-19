@@ -1,0 +1,183 @@
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+
+namespace Aiflow.Core;
+
+/// <summary>
+/// The settings of the whole machine that the panel edits (<c>&lt;home&gt;/config.json</c>, never a project config): where
+/// a session opens, the console tabs, the usage-limit thresholds and what an exhausted limit does. The opencode key lives
+/// in its own file (<c>&lt;home&gt;/opencode-go.key</c>), never in <c>config.json</c>, events, logs or API answers.
+/// </summary>
+public static class GlobalSettings
+{
+    /// <summary><c>session_open</c>: <c>panel</c> (a console of the panel) or <c>terminal</c> (an external terminal).</summary>
+    public const string SessionOpen = "session_open";
+
+    /// <summary><c>console_keep_tabs</c>: the console tabs stay after a restart of the panel.</summary>
+    public const string ConsoleKeepTabs = "console_keep_tabs";
+
+    /// <summary><c>limits_warn_percent</c>: 80, 90 or 95.</summary>
+    public const string LimitsWarnPercent = "limits_warn_percent";
+
+    /// <summary><c>limits_pace_notify</c>: notify when the use runs ahead of the window.</summary>
+    public const string LimitsPaceNotify = "limits_pace_notify";
+
+    /// <summary><c>limits_on_exhausted</c>: <c>pause</c> (the queues pause) or <c>ask</c> (a notification only).</summary>
+    public const string LimitsOnExhausted = "limits_on_exhausted";
+
+    /// <summary>The name of the opencode key file in the home.</summary>
+    public const string KeyFileName = "opencode-go.key";
+
+    /// <summary>The allowed values of <c>session_open</c>.</summary>
+    public static readonly string[] SessionOpenValues = ["panel", "terminal"];
+
+    /// <summary>The allowed values of <c>limits_warn_percent</c>.</summary>
+    public static readonly int[] WarnPercents = [80, 90, 95];
+
+    /// <summary>The allowed values of <c>limits_on_exhausted</c>.</summary>
+    public static readonly string[] OnExhaustedValues = ["pause", "ask"];
+
+    /// <summary>The keys this class owns, in the order of the settings form.</summary>
+    public static readonly string[] Keys = [SessionOpen, ConsoleKeepTabs, LimitsWarnPercent, LimitsPaceNotify, LimitsOnExhausted];
+
+    private static readonly UTF8Encoding Utf8 = new(encoderShouldEmitUTF8Identifier: false);
+
+    /// <summary><c>&lt;home&gt;/config.json</c>.</summary>
+    public static string ConfigPath(string? home = null) => Path.Combine(home ?? AiflowPaths.Home(), "config.json");
+
+    /// <summary><c>&lt;home&gt;/opencode-go.key</c>.</summary>
+    public static string KeyPath(string? home = null) => Path.Combine(home ?? AiflowPaths.Home(), KeyFileName);
+
+    /// <summary>The values of the global config; a missing or invalid value is its default.</summary>
+    public static Values Read(string? home = null)
+    {
+        var cfg = PyJson.Read(ConfigPath(home)) as JsonObject ?? [];
+        return new Values(
+            Check(SessionOpen, cfg[SessionOpen]) is null ? Py.Str(cfg[SessionOpen]) : "panel",
+            Check(ConsoleKeepTabs, cfg[ConsoleKeepTabs]) is null ? (bool)cfg[ConsoleKeepTabs]! : true,
+            Check(LimitsWarnPercent, cfg[LimitsWarnPercent]) is null ? (int)Number(cfg[LimitsWarnPercent])! : 90,
+            Check(LimitsPaceNotify, cfg[LimitsPaceNotify]) is null ? (bool)cfg[LimitsPaceNotify]! : true,
+            Check(LimitsOnExhausted, cfg[LimitsOnExhausted]) is null ? Py.Str(cfg[LimitsOnExhausted]) : "pause",
+            cfg["desktop_notify"] is not JsonValue n || n.GetValueKind() != JsonValueKind.False);
+    }
+
+    /// <summary>
+    /// Why <paramref name="value"/> is not a valid value of <paramref name="key"/> (a localized text), or null when it is.
+    /// An unknown key is never valid.
+    /// </summary>
+    public static string? Check(string key, JsonNode? value) => key switch
+    {
+        SessionOpen => value is JsonValue v && v.TryGetValue<string>(out var s) && SessionOpenValues.Contains(s)
+            ? null
+            : Lang.L("где открывать сессии: panel или terminal", "where sessions open: panel or terminal"),
+        ConsoleKeepTabs or LimitsPaceNotify => value is JsonValue b && b.GetValueKind() is JsonValueKind.True or JsonValueKind.False
+            ? null
+            : Lang.L("нужно true или false", "true or false is needed"),
+        LimitsWarnPercent => Number(value) is { } p && WarnPercents.Contains(p)
+            ? null
+            : Lang.L("порог предупреждения: 80, 90 или 95", "warning threshold: 80, 90 or 95"),
+        LimitsOnExhausted => value is JsonValue e && e.TryGetValue<string>(out var x) && OnExhaustedValues.Contains(x)
+            ? null
+            : Lang.L("при исчерпании лимита: pause или ask", "when a limit runs out: pause or ask"),
+        _ => Lang.L("неизвестная настройка", "unknown setting"),
+    };
+
+    /// <summary>
+    /// Writes one key into the global config and keeps the other keys of the file as they are (atomic write). → the
+    /// error text and nothing written, or null.
+    /// </summary>
+    public static string? Set(string key, JsonNode? value, string? home = null)
+    {
+        if (Check(key, value) is { } error)
+        {
+            return error;
+        }
+
+        var path = ConfigPath(home);
+        var file = PyJson.Read(path);
+        if (file is not JsonObject && File.Exists(path))
+        {
+            return Lang.L("config.json папки aiflow повреждён", "config.json of the aiflow folder is damaged");
+        }
+
+        var cfg = file as JsonObject ?? [];
+        cfg[key] = key == LimitsWarnPercent ? JsonValue.Create(Number(value)!.Value) : value!.DeepClone();
+        PyJson.Write(path, cfg);
+        return null;
+    }
+
+    /// <summary>The opencode key, or null when there is none (no file, empty, unreadable).</summary>
+    public static string? ReadKey(string? home = null)
+    {
+        try
+        {
+            var text = File.ReadAllText(KeyPath(home), Utf8).Trim();
+            return text.Length > 0 ? text : null;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>The opencode key is stored.</summary>
+    public static bool KeySet(string? home = null) => ReadKey(home) is not null;
+
+    /// <summary>
+    /// Stores the opencode key (a temporary file moved over the old one; only the owner may read it on Unix); an empty
+    /// key deletes the file.
+    /// </summary>
+    public static void WriteKey(string key, string? home = null)
+    {
+        var path = KeyPath(home);
+        var value = key.Trim();
+        if (value.Length == 0)
+        {
+            File.Delete(path);
+            return;
+        }
+
+        var dir = Path.GetDirectoryName(path)!;
+        Directory.CreateDirectory(dir);
+        var tmp = Path.Combine(dir, $".{KeyFileName}.{Environment.ProcessId}.tmp");
+        var options = new FileStreamOptions { Mode = FileMode.Create, Access = FileAccess.Write };
+        if (!OperatingSystem.IsWindows())
+        {
+            options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+        }
+
+        using (var stream = new FileStream(tmp, options))
+        {
+            stream.Write(Utf8.GetBytes(value));
+        }
+
+        File.Move(tmp, path, overwrite: true);
+    }
+
+    // an integer of a JSON number (90, 90.0); a string or a fraction is none
+    private static int? Number(JsonNode? value)
+    {
+        if (value is not JsonValue v || v.GetValueKind() != JsonValueKind.Number)
+        {
+            return null;
+        }
+
+        if (v.TryGetValue<int>(out var i))
+        {
+            return i;
+        }
+
+        return v.TryGetValue<double>(out var d) && d == Math.Floor(d) && d is >= int.MinValue and <= int.MaxValue ? (int)d : null;
+    }
+
+    /// <summary>The values of the global settings.</summary>
+    /// <param name="SessionOpen"><c>panel</c> or <c>terminal</c>.</param>
+    /// <param name="ConsoleKeepTabs">The console tabs stay.</param>
+    /// <param name="WarnPercent">80, 90 or 95.</param>
+    /// <param name="PaceNotify">Notify at <c>pace</c>.</param>
+    /// <param name="OnExhausted"><c>pause</c> or <c>ask</c>.</param>
+    /// <param name="DesktopNotify">Desktop notifications are on (<c>desktop_notify</c> is not false).</param>
+    public sealed record Values(string SessionOpen, bool ConsoleKeepTabs, int WarnPercent, bool PaceNotify, string OnExhausted,
+        bool DesktopNotify);
+}

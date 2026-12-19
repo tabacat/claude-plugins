@@ -10,9 +10,12 @@ public static partial class ClaudeEnv
 {
     /// <summary>
     /// <c>SESSION_SETTINGS</c>: the settings of every queue session. Forks are off: a fork inherits the whole context of
-    /// its parent and always runs on the parent's model. Background sessions do not inherit the environment.
+    /// its parent and always runs on the parent's model. Background sessions do not inherit the environment. The
+    /// statusLine is <c>aiflow hook statusline</c>: it records the subscription limits for the service and then runs
+    /// the user's own statusLine command.
     /// </summary>
-    public const string SessionSettings = "{\"env\":{\"CLAUDE_CODE_FORK_SUBAGENT\":\"0\"}}";
+    public const string SessionSettings =
+        "{\"env\":{\"CLAUDE_CODE_FORK_SUBAGENT\":\"0\"},\"statusLine\":{\"type\":\"command\",\"command\":\"aiflow hook statusline\"}}";
 
     /// <summary><c>PLUGIN_BIN_RE</c>: the <c>bin</c> folder of an installed aiflow plugin.</summary>
     [GeneratedRegex(@"[\\/]plugins[\\/]cache[\\/][^\\/]+[\\/]aiflow[\\/][^\\/]+[\\/]bin[\\/]?$",

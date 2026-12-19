@@ -316,6 +316,10 @@ public partial class Dispatcher
                 case "resume":
                     Resume();
                     break;
+                case "limit_pause" when Time.ParseIso(Py.AsString(c["until"])) is { } until:
+                    // the service saw the Claude limit used up: the queue waits for its reset
+                    LimitPause(until);
+                    break;
                 case "accept_red":
                     AcceptRed();
                     break;
