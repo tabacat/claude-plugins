@@ -2017,13 +2017,13 @@ const WIN_LABELS = { five_hour: [["5 часов", "5 hours"], ["5 ч", "5h"]], w
 function winLabel(id, short) { const l = WIN_LABELS[id]; return l ? T(...l[short ? 1 : 0]) : String(id); }
 const WIN_RANK = { ok: 0, pace: 1, high: 2, out: 3 };
 const winLive = (w) => w && w.state in WIN_RANK;
-// длительность в секундах: «45 мин», «3 ч 20 мин», «2 дн 9 ч»
+// длительность в секундах: «45 мин», «2 ч 02 мин», «2 дн 9 ч»
 function limDur(sec) {
   const m = Math.max(0, Math.round((sec || 0) / 60));
   if (m < 60) return m + T(" мин", " min");
   const h = Math.floor(m / 60), d = Math.floor(h / 24);
   if (d) return d + T(" дн", " d") + (h % 24 ? " " + (h % 24) + T(" ч", " h") : "");
-  return h + T(" ч", " h") + (m % 60 ? " " + (m % 60) + T(" мин", " min") : "");
+  return h + T(" ч", " h") + (m % 60 ? " " + String(m % 60).padStart(2, "0") + T(" мин", " min") : "");
 }
 const untilSec = (iso) => (new Date(iso) - Date.now()) / 1000;
 // время сброса: сегодня — «в 14:30», в ближайшую неделю — «пн 14:30», дальше — «1 янв»
