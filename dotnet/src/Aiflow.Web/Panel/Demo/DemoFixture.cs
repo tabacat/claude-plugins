@@ -70,6 +70,28 @@ public static class DemoFixture
     };
 
     /// <summary>
+    /// The answer of <c>get_machine_settings</c>: the settings of the whole machine, the opencode key set (the key itself
+    /// is never answered).
+    /// </summary>
+    public static JsonObject MachineSettings() => new()
+    {
+        ["session_open"] = "panel",
+        ["console_keep_tabs"] = true,
+        ["limits_warn_percent"] = 90,
+        ["limits_pace_notify"] = true,
+        ["limits_on_exhausted"] = "pause",
+        ["opencode_key_set"] = true,
+    };
+
+    /// <summary>The answer of <c>check_update</c>: a newer release is out.</summary>
+    public static JsonObject CheckUpdate() => new()
+    {
+        ["update"] = true,
+        ["latest"] = NextVersion(),
+        ["latest_url"] = "https://github.com/example/aiflow/releases/latest",
+    };
+
+    /// <summary>
     /// The <c>limits</c> of <c>/api/state</c> in the shape of the service (<c>LimitModels</c>). The board has every
     /// window state with data: Claude 5 h ok and week above the pace, opencode 5 h almost used up, week used up, month
     /// not started. <c>limitsedge</c> has Claude without a snapshot and opencode with a network error that keeps its
@@ -282,14 +304,29 @@ public static class DemoFixture
     private static JsonArray Projects(string scenario, DateTimeOffset now) =>
         Scenarios.FirstOrDefault(s => s.Name == scenario).Projects?.Invoke(now) ?? Board(now, GoalView.Board);
 
+    // the local panel of a machine with Claude Code and its plugin: the update can be checked (the demo answers a newer
+    // release) and the buttons are shown; an action runs nothing
     private static JsonObject VersionInfo() => new()
     {
         ["build"] = BuildInfo.Version,
         ["release_url"] = null,
-        ["can_update"] = false,
-        ["reason"] = Lang.L("демо-режим: обновление не выполняется", "demo mode: no update"),
-        ["harnesses"] = new JsonArray(),
+        ["can_update"] = true,
+        ["reason"] = string.Empty,
+        ["harnesses"] = new JsonArray(new JsonObject
+        {
+            ["name"] = "claude",
+            ["title"] = "Claude Code",
+            ["installed"] = true,
+            ["plugin"] = true,
+        }),
     };
+
+    // the version after this one: its last number plus one
+    private static string NextVersion()
+    {
+        var parts = BuildInfo.Version.Split('-', '+')[0].Split('.');
+        return int.TryParse(parts[^1], out var last) ? string.Join('.', parts[..^1].Append((last + 1).ToString(System.Globalization.CultureInfo.InvariantCulture))) : BuildInfo.Version;
+    }
 
     // ---------- the limits and the usage ----------
 

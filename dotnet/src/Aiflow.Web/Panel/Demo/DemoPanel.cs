@@ -86,7 +86,7 @@ public sealed class DemoPanel(string scenario, TimeProvider time) : IActionTarge
             ("GET", "/api/terminals") => token ? Json(new JsonObject { ["terminals"] = new JsonArray() }) : Forbidden(),
             ("GET", "/api/transcript") => token ? Json(DemoFixture.Transcript(time.GetUtcNow())) : Forbidden(),
             ("GET", "/api/script_log") => token ? Json(DemoFixture.ScriptLog()) : Forbidden(),
-            ("POST", "/api/action") => ActionResult(),
+            ("POST", "/api/action") => await ActionAsync(request, context.RequestAborted),
             _ when HttpMethods.IsDelete(request.Method) && path.StartsWith("/api/terminal/", StringComparison.Ordinal) =>
                 Results.StatusCode(StatusCodes.Status204NoContent),
             _ when get && path.StartsWith("/api/terminal/", StringComparison.Ordinal) => Json(
@@ -108,11 +108,40 @@ public sealed class DemoPanel(string scenario, TimeProvider time) : IActionTarge
     }
 
     /// <summary>The answer of an action in demo mode: success, nothing queued, nothing run.</summary>
-    public Task<IResult> RunAsync(HttpContext context, JsonElement body, CancellationToken ct) => Task.FromResult(ActionResult());
+    public Task<IResult> RunAsync(HttpContext context, JsonElement body, CancellationToken ct) => Task.FromResult(ActionResult(ActionName(body)));
 
     /// <summary>The settings of the demo panel.</summary>
     public Task<IResult> SettingsAsync(HttpContext context, string? project, bool refresh, CancellationToken ct) =>
         Task.FromResult(Json(DemoFixture.Settings()));
+
+    // the actions whose answer the page reads come from the fixture; every other one answers the generic success
+    private static IResult ActionResult(string? action) => action switch
+    {
+        "get_machine_settings" => Json(DemoFixture.MachineSettings()),
+        "check_update" => Json(DemoFixture.CheckUpdate()),
+        _ => ActionResult(),
+    };
+
+    private static async Task<IResult> ActionAsync(HttpRequest request, CancellationToken ct)
+    {
+        string? action = null;
+        try
+        {
+            using var body = await JsonDocument.ParseAsync(request.Body, cancellationToken: ct);
+            action = ActionName(body.RootElement);
+        }
+        catch (JsonException)
+        {
+            // not JSON: the generic answer
+        }
+
+        return ActionResult(action);
+    }
+
+    private static string? ActionName(JsonElement body) =>
+        body.ValueKind == JsonValueKind.Object && body.TryGetProperty("action", out var a) && a.ValueKind == JsonValueKind.String
+            ? a.GetString()
+            : null;
 
     private static IResult ActionResult() => Json(new JsonObject
     {

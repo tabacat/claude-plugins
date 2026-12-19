@@ -351,6 +351,46 @@ public sealed partial class PanelTests : IDisposable
     }
 
     [Fact]
+    public void Settings_page_has_five_sections_and_saves_the_machine_settings()
+    {
+        var page = File.ReadAllText(PluginFile("ui.html"));
+
+        // the nav: one button per card, the current one marked with aria-current
+        foreach (var id in new[] { "st-gen", "st-ver", "st-node", "st-con", "st-lim" })
+        {
+            Assert.Contains($"data-stsec=\"{id}\"", page, StringComparison.Ordinal);
+            Assert.Contains($"<section class=\"st-card\" id=\"{id}\"", page, StringComparison.Ordinal);
+        }
+
+        Assert.Contains("b.setAttribute(\"aria-current\", b.dataset.stsec === id ? \"true\" : \"false\")", page, StringComparison.Ordinal);
+        // the machine settings need no project: read with get_machine_settings, saved each with its own action
+        Assert.Contains("postAction({ action: \"get_machine_settings\" })", page, StringComparison.Ordinal);
+        foreach (var action in new[] { "set_session_open", "set_console_keep_tabs", "set_limits_warn_percent", "set_limits_pace_notify", "set_limits_on_exhausted" })
+        {
+            Assert.Contains($"saveMachine(\"{action}\"", page, StringComparison.Ordinal);
+        }
+
+        // JSON types: a number for the threshold, booleans from the checkboxes
+        Assert.Contains("\"limits_warn_percent\", Number(e.target.value)", page, StringComparison.Ordinal);
+        Assert.Contains("\"console_keep_tabs\", e.target.checked", page, StringComparison.Ordinal);
+        // the opencode key: a password field, sent once, never stored by the page
+        Assert.Contains("id=\"stockeyin\" class=\"st-in\" type=\"password\"", page, StringComparison.Ordinal);
+        Assert.Contains("postAction({ action: \"set_opencode_key\", value })", page, StringComparison.Ordinal);
+        var start = page.IndexOf("function ocKeyForm(open)", StringComparison.Ordinal);
+        var end = page.IndexOf("finally { btn.disabled = false; }", start, StringComparison.Ordinal);
+        Assert.True(start > 0 && end > start, "the opencode key form code was not found");
+        var keyCode = page[start..end];
+        Assert.Contains("$(\"stockeyin\").value = \"\";", keyCode, StringComparison.Ordinal);
+        foreach (var leak in new[] { "localStorage", "sessionStorage", "console.", "innerHTML", "textContent = value" })
+        {
+            Assert.DoesNotContain(leak, keyCode, StringComparison.Ordinal);
+        }
+        // the server shows only the version: the machine cards and their nav items are hidden there
+        Assert.Contains("for (const el of [$(\"st-gen\"), $(\"stnav-gen\"), $(\"st-node\"), $(\"stnav-node\"), $(\"st-con\"), $(\"stnav-con\"), $(\"st-lim\"), $(\"stnav-lim\")]) el.hidden = true;",
+            page, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Coordinator_and_help_buttons_sit_on_top_of_the_project_list_not_in_the_header()
     {
         var page = File.ReadAllText(PluginFile("ui.html"));

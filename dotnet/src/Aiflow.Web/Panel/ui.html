@@ -62,6 +62,8 @@
   --sh-dialog: 0 24px 64px rgba(20, 30, 22, .28), 0 0 0 1px #DDE1DD;
   --sh-toast: 0 8px 28px rgba(20, 30, 22, .25);
   --scrim: rgba(28, 33, 29, .45); --tip-bg: #1C211D; --tip-ink: #FFFFFF; --toast-bg: #1C211D; --toast-err: #8C1D18; --toast-link: #9FC0FF;
+  /* страница настроек: «получены в…», предупреждение, кружок невыбранного варианта */
+  --st-ok: #2E7D4F; --st-warn: #8A520A; --st-off: #8F978F;
 }
 @media (prefers-color-scheme: dark) {
   :root {
@@ -87,6 +89,7 @@
     --sh-dialog: 0 24px 64px rgba(0, 0, 0, .6), 0 0 0 1px #333D36;
     --sh-toast: 0 8px 28px rgba(0, 0, 0, .5), 0 0 0 1px #333D36;
     --scrim: rgba(0, 0, 0, .6); --tip-bg: #EEF2EF; --tip-ink: #111613; --toast-bg: #232B25; --toast-err: #8C1D18; --toast-link: #9FC0FF;
+    --st-ok: #62B686; --st-warn: #E3A23A; --st-off: #6B786F;
   }
 }
 * { box-sizing: border-box; }
@@ -811,7 +814,76 @@ button.bh.go:hover .bn { text-decoration: underline; text-underline-offset: 3px;
 #events li.needs_human, #events li.error, #events li.after_merge_failed { color: var(--fail); }
 #events li.plan_ready, #events li.needs_input { color: var(--wait); }
 
-#settings { margin-top: 36px; max-width: 760px; }
+/* страница настроек (макет v2.2.0, SettingsScreen): слева разделы, справа карточка на раздел */
+#settings { display: flex; gap: 32px; align-items: flex-start; max-width: 1180px; }
+.st-nav { flex: 0 0 190px; position: sticky; top: 88px; display: flex; flex-direction: column; gap: 2px; padding-top: 44px; }
+.st-nav button { display: flex; align-items: center; justify-content: flex-start; text-align: left; padding: 7px 10px; min-height: 0; border: 0;
+  border-radius: 6px; font-size: 13.5px; line-height: 1.45; background: transparent; color: var(--ink-2); font-weight: 500; gap: 0; }
+.st-nav button:hover { background: var(--surface-2); }
+.st-nav button[aria-current="true"] { background: var(--step); color: var(--ink); font-weight: 600; }
+.st-badge { margin-left: 6px; font-size: 10.5px; font-weight: 600; color: var(--run); background: var(--serve-fill); border-radius: 4px; padding: 1px 5px; line-height: 1.45; }
+.st-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 16px; }
+.st-head { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+.st-head h1 { margin: 0; font-size: 20px; font-weight: 650; }
+.st-head span { font-size: 13px; color: var(--muted); }
+.st-card { background: var(--surface); border-radius: 12px; padding: 18px 22px 20px; display: flex; flex-direction: column; gap: 12px; scroll-margin-top: 96px; }
+.st-card.cur { box-shadow: inset 0 0 0 1px var(--line-strong); }
+.st-card h2 { margin: 0; font-size: 15px; font-weight: 650; }
+.st-h2row { display: flex; align-items: baseline; gap: 8px; }
+.st-new { font-size: 12px; color: var(--run); }
+.st-grid { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 6px 24px; align-items: center; }
+.st-grid > label, .st-lbl { font-size: 13.5px; font-weight: 400; }
+.st-grid-lim { gap: 12px 24px; }
+.st-hint { font-size: 12.5px; color: var(--muted); }
+.st-hint.st-err, .st-err { color: var(--w-fail); }
+.st-muted { color: var(--muted); font-weight: 400; }
+.st-mono { font-family: "JetBrains Mono", var(--mono); }
+.st-line { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.st-line.st-tight { gap: 8px; flex-wrap: nowrap; }
+.st-col { display: flex; flex-direction: column; gap: 12px; }
+.st-gap6 { gap: 6px; }
+.st-inl { display: inline-flex; align-items: center; gap: 10px; }
+.st-wrap { flex-wrap: wrap; }
+.st-ver { font-size: 14px; }
+.st-ver b { font-weight: 600; }
+.st-ver a { color: inherit; }
+.st-link { font-size: 13px; color: var(--run); text-decoration: none; }
+.st-link:hover { text-decoration: underline; }
+.st-in, .st-sel { font: inherit; font-size: 13.5px; height: 34px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--line-strong); background: var(--surface); color: var(--ink); }
+#nodein { flex: 1; max-width: 420px; min-width: 0; }
+.st-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.st-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--hook-ok); flex: none; }
+.st-dot.err { background: var(--hook-fail); }
+#nodeinfo { font-size: 14px; }
+#nodeinfo b { font-weight: 600; }
+#nodeinfo .st-muted { color: var(--muted); }
+#nodeinfo.err, #nodeinfo.err .st-muted { color: var(--w-fail); }
+.st-plugs { display: flex; flex-direction: column; border-top: 1px solid var(--line); }
+.st-plug { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.st-plug .st-ptext { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.st-plug .st-ptitle { font-size: 13.5px; font-weight: 600; }
+.st-plug .st-pstate { font-size: 12.5px; color: var(--muted); white-space: pre-line; overflow-wrap: anywhere; }
+.st-ok { color: var(--st-ok); }
+.st-warn { color: var(--st-warn); }
+.st-pstate.st-ok { color: var(--st-ok); }
+.st-pstate.st-warn { color: var(--st-warn); }
+.st-pstate.st-err { color: var(--w-fail); }
+.st-opens { display: flex; flex-direction: column; gap: 8px; }
+.st-opt { display: flex; align-items: flex-start; justify-content: flex-start; gap: 12px; padding: 12px 14px; min-height: 0; border-radius: 10px;
+  color: var(--ink); background: var(--surface); border: 1px solid var(--rule); white-space: normal; line-height: 1.45; font-weight: 400; }
+.st-opt:hover { background: var(--surface); border-color: var(--ctl-hover); }
+.st-opt[aria-checked="true"], .st-opt[aria-checked="true"]:hover { background: var(--focus-bg); border-color: var(--run); }
+.st-odot { flex: none; margin-top: 2px; width: 16px; height: 16px; border-radius: 50%; border: 1.5px solid var(--st-off); }
+.st-opt[aria-checked="true"] .st-odot { border: 5px solid var(--run); }
+.st-otext { display: flex; flex-direction: column; gap: 2px; text-align: left; }
+.st-olabel { font-size: 13.5px; font-weight: 600; }
+.st-check { display: flex; align-items: center; gap: 10px; font-size: 13.5px; font-weight: 400; cursor: pointer; }
+.st-check.st-sub { font-size: 13px; color: var(--ink-2); }
+.st-check input { width: 16px; height: 16px; margin: 0; accent-color: var(--ink); flex: none; }
+.st-src { font-size: 13px; color: var(--ink-2); }
+.st-src.st-ok { color: var(--st-ok); }
+.st-src.st-warn { color: var(--st-warn); }
+button.st-sm { min-height: 30px; height: 30px; }
 /* сервер: проекты по нодам */
 .node { margin-bottom: 12px; }
 .nodehead { display: flex; align-items: baseline; gap: 4px 14px; flex-wrap: wrap; padding-bottom: 8px; margin-bottom: 20px; border-bottom: 2px solid var(--rule); }
@@ -858,8 +930,6 @@ html:has(#viewer:not([hidden])) { overflow: hidden; scrollbar-gutter: stable; }
   flex-direction: column; gap: 6px; }
 #viewer .sub[hidden] { display: none; }  /* display: flex перебивал атрибут hidden: «Скрыть» не скрывал */
 #viewer .empty { color: var(--muted); }
-#settings summary { font-size: 15px; font-weight: 650; cursor: pointer; padding: 2px 0; }
-#settings summary:focus-visible { outline: 2px solid var(--move); outline-offset: 2px; }
 .setting { margin-top: 14px; }
 .setting label { display: block; font-weight: 600; margin-bottom: 6px; }
 .setting label.inline { display: inline; margin: 0; }
@@ -1137,46 +1207,100 @@ html.conwin.desktop .chead { app-region: drag; -webkit-app-region: drag; min-hei
 </div>
 
 <div class="tabpanel" data-panel="settings" role="tabpanel" hidden>
-<details id="settings" open>
-  <summary data-en="Settings">Настройки</summary>
-  <div class="setting" id="langrow">
-    <label for="langsel">Язык интерфейса / Interface language</label>
-    <div class="row">
-      <select id="langsel">
-        <option value="en">English</option>
-        <option value="ru">Русский</option>
-      </select>
+<div id="settings">
+  <nav class="st-nav" id="stnav" aria-label="Разделы настроек" data-en-aria-label="Settings sections">
+    <button type="button" data-stsec="st-gen" id="stnav-gen" data-en="General">Общие</button>
+    <button type="button" data-stsec="st-ver" data-en="Version and updates">Версия и обновления</button>
+    <button type="button" data-stsec="st-node" id="stnav-node" data-en="aiflow server">Сервер aiflow</button>
+    <button type="button" data-stsec="st-con" id="stnav-con"><span data-en="Session console">Консоль сессий</span><span class="st-badge" data-en="new">новое</span></button>
+    <button type="button" data-stsec="st-lim" id="stnav-lim"><span data-en="Limits">Лимиты</span><span class="st-badge" data-en="new">новое</span></button>
+  </nav>
+  <div class="st-main">
+    <div class="st-head">
+      <h1 data-en="Settings">Настройки</h1>
+      <span data-en="for the whole service on this computer; project settings — the gear next to its name">для всей службы на этом компьютере; настройки проекта — шестерёнка у его названия</span>
     </div>
-    <div class="hint" data-en="For the whole service: the panel, notifications and queue events of all projects.">Для всей службы: панель, уведомления и события очереди всех проектов.</div>
-  </div>
-  <div class="setting" id="verrow">
-    <label data-en="aiflow version">Версия aiflow</label>
-    <div class="row">
-      <span id="vertext"></span>
-      <button type="button" id="verbtn" hidden>Проверить обновление</button>
-    </div>
-    <div id="verupdrow" hidden>
-      <div class="row">
-        <button type="button" class="primary" id="verupd"></button>
-        <a id="verlink" target="_blank" rel="noopener"></a>
+
+    <section class="st-card" id="st-gen" aria-labelledby="st-gen-h">
+      <h2 id="st-gen-h" data-en="General">Общие</h2>
+      <div class="st-grid" id="langrow">
+        <label for="langsel">Язык интерфейса / Interface language</label>
+        <span><select id="langsel" class="st-sel" style="width:200px">
+          <option value="ru">Русский</option>
+          <option value="en">English</option>
+        </select></span>
+        <span></span><span class="st-hint" data-en="For the whole service: the panel, notifications and queue events of all projects.">Для всей службы: панель, уведомления и события очереди всех проектов.</span>
       </div>
-    </div>
-    <div class="hint" id="verhint" style="white-space:pre-line"></div>
-    <div id="plugrows"></div>
+    </section>
+
+    <section class="st-card" id="st-ver" aria-labelledby="st-ver-h">
+      <h2 id="st-ver-h" data-en="Version and updates">Версия и обновления</h2>
+      <div class="st-line" id="verrow">
+        <span class="st-ver"><b>aiflow <span id="vertext"></span></b><span class="st-muted" id="verstate"></span></span>
+        <span class="st-inl" id="verupdrow" hidden>
+          <button type="button" class="primary" id="verupd"></button>
+          <a id="verlink" class="st-link" target="_blank" rel="noopener"></a>
+        </span>
+        <button type="button" id="verbtn" hidden>Проверить обновление</button>
+      </div>
+      <span class="st-hint" id="verhint" style="white-space:pre-line"></span>
+      <div class="st-plugs" id="plugrows"></div>
+    </section>
+
+    <section class="st-card" id="st-node" aria-labelledby="st-node-h">
+      <h2 id="st-node-h" data-en="aiflow server">Сервер aiflow</h2>
+      <div id="noderow" class="st-col">
+        <form class="st-line st-tight" id="nodeform" autocomplete="off">
+          <label for="nodein" class="st-sr" data-en="Server address">Адрес сервера</label>
+          <input id="nodein" class="st-in" type="url" placeholder="https://aiflow.example.com" spellcheck="false">
+          <button type="submit" class="primary" id="nodebtn" data-en="Connect">Подключить</button>
+        </form>
+        <span class="st-hint" id="nodehint" data-en="Connects this computer to an aiflow server as a node. The server's owner approves it there; compare the fingerprint before approving.">Подключает этот компьютер к серверу aiflow как ноду. Владелец сервера одобряет её у себя; перед одобрением сверьте отпечаток.</span>
+        <div id="nodejoined" class="st-col" hidden>
+          <div class="st-line"><span class="st-dot" id="nodedot" aria-hidden="true"></span><span id="nodeinfo"></span><button type="button" class="danger" id="nodeleave" style="margin-left:auto" data-en="Disconnect">Отключить</button></div>
+          <span class="st-hint st-mono" id="nodefp"></span>
+        </div>
+      </div>
+    </section>
+
+    <section class="st-card" id="st-con" aria-labelledby="st-con-h">
+      <div class="st-h2row"><h2 id="st-con-h" data-en="Session console">Консоль сессий</h2><span class="st-new" data-en="new">новое</span></div>
+      <div role="radiogroup" class="st-opens" id="stopen" aria-label="Где открывать сессии" data-en-aria-label="Where sessions open">
+        <button type="button" role="radio" class="st-opt" data-open="panel" aria-checked="false"><span class="st-odot" aria-hidden="true"></span><span class="st-otext"><span class="st-olabel" data-en="In the panel console">В консоли панели</span><span class="st-hint" data-en="A click on a task opens its session as a tab in the right column. The external terminal is in the task's “⋯” menu.">Щелчок по задаче открывает её сессию вкладкой в правой колонке. Внешний терминал — в меню «⋯» задачи.</span></span></button>
+        <button type="button" role="radio" class="st-opt" data-open="terminal" aria-checked="false"><span class="st-odot" aria-hidden="true"></span><span class="st-otext"><span class="st-olabel" data-en="In an external terminal">Во внешнем терминале</span><span class="st-hint" data-en="As before: a Windows Terminal tab with claude attach. The panel console is view-only.">Как раньше: вкладка Windows Terminal с claude attach. Консоль панели — только просмотр.</span></span></button>
+      </div>
+      <label class="st-check"><input type="checkbox" id="stkeep"><span data-en="Remember open console tabs between panel launches">Помнить открытые вкладки консолей между запусками панели</span></label>
+      <span class="st-hint st-err" id="stconerr" hidden></span>
+    </section>
+
+    <section class="st-card" id="st-lim" aria-labelledby="st-lim-h">
+      <div class="st-h2row"><h2 id="st-lim-h" data-en="Limits">Лимиты</h2><span class="st-new" data-en="new">новое</span></div>
+      <div class="st-grid st-grid-lim">
+        <span class="st-lbl">Claude</span>
+        <span class="st-src" id="stlimclaude"></span>
+        <span class="st-lbl">opencode</span>
+        <span class="st-inl st-wrap"><span class="st-src" id="stlimoc"></span><span class="st-src" id="stocstate"></span><button type="button" class="st-sm" id="stocbtn"></button></span>
+        <span id="stockeyl" hidden></span>
+        <form class="st-inl" id="stockey" autocomplete="off" hidden>
+          <label for="stockeyin" class="st-sr" data-en="opencode Go key">Ключ opencode Go</label>
+          <input id="stockeyin" class="st-in" type="password" autocomplete="off" spellcheck="false" style="width:320px" placeholder="ключ opencode Go" data-en-placeholder="opencode Go key">
+          <button type="submit" class="primary st-sm" id="stocsave" data-en="Save">Сохранить</button>
+          <button type="button" class="st-sm" id="stoccancel" data-en="Cancel">Отмена</button>
+        </form>
+        <label for="stwarn" class="st-lbl" data-en="Warn from">Предупреждать с</label>
+        <span class="st-inl"><select id="stwarn" class="st-sel" style="width:110px"><option value="80">80 %</option><option value="90">90 %</option><option value="95">95 %</option></select><span class="st-hint" data-en="the limit window turns red in the left panel, a notification comes">окно лимита краснеет в левой панели, приходит уведомление</span></span>
+        <span class="st-lbl" data-en="Pace above target">Темп выше цели</span>
+        <label class="st-check st-sub"><input type="checkbox" id="stpace"><span data-en="notify if at the current pace the limit runs out before the reset">уведомлять, если при нынешнем темпе лимит кончится до сброса</span></label>
+        <span class="st-lbl" data-en="Limit exhausted">Исчерпан лимит</span>
+        <span class="st-col st-gap6" role="radiogroup" aria-label="Исчерпан лимит" data-en-aria-label="Limit exhausted">
+          <label class="st-check st-sub"><input type="radio" name="stout" value="pause"><span data-en="pause the queue until the reset — tasks continue from the same place">ставить очередь на паузу до сброса — задачи продолжат с того же места</span></label>
+          <label class="st-check st-sub"><input type="radio" name="stout" value="ask"><span data-en="ask me: continue on another model or wait for the reset">спросить меня: продолжить на другой модели или ждать сброса</span></label>
+        </span>
+      </div>
+      <span class="st-hint st-err" id="stlimerr" hidden></span>
+    </section>
   </div>
-  <div class="setting" id="noderow">
-    <label for="nodein" data-en="aiflow server">Сервер aiflow</label>
-    <form class="row" id="nodeform" autocomplete="off">
-      <input id="nodein" type="url" placeholder="https://aiflow.example.com" spellcheck="false">
-      <button type="submit" class="primary" id="nodebtn" data-en="Connect">Подключить</button>
-    </form>
-    <div id="nodejoined" hidden>
-      <div class="row"><span id="nodeinfo"></span><button type="button" class="danger" id="nodeleave" data-en="Disconnect">Отключить</button></div>
-      <div class="hint" id="nodefp"></div>
-    </div>
-    <div class="hint" id="nodehint" data-en="Connects this computer to an aiflow server as a node. The server's owner approves it there; compare the fingerprint before approving.">Подключает этот компьютер к серверу aiflow как ноду. Владелец сервера одобряет её у себя; перед одобрением сверьте отпечаток.</div>
-  </div>
-</details>
+</div>
 
 </div>
 </div>
@@ -1358,6 +1482,8 @@ applyLang(LANG);
 if (SERVER) {
   // локальное прячется атрибутом hidden, а не удаляется: код, который их читает (applyLang → langsel), не ломается
   // координатор aiflow — сессия этой машины, в хабе его нет
+  // настройки: на сервере только версия, без кнопок; язык, нода, консоль сессий и лимиты — этого компьютера
+  for (const el of [$("st-gen"), $("stnav-gen"), $("st-node"), $("stnav-node"), $("st-con"), $("stnav-con"), $("st-lim"), $("stnav-lim")]) el.hidden = true;
   for (const el of [$("langrow"), $("testform"), $("noderow"), $("foot"), $("coordbtn"), document.querySelector('.tabs [data-tab="stats"]')]) el.hidden = true;
   for (const el of [$("logout"), document.querySelector('.tabs [data-tab="nodes"]'), document.querySelector('.tabs [data-tab="audit"]')]) el.hidden = false;
 }
@@ -3602,6 +3728,7 @@ function renderEvents() {
 
 function renderSettingsProjects() {
   if (tab === "settings") ensureVersion(verNoProj && last.projects.some(p => !p.error));  // версия может ждать список проектов (запасной источник)
+  paintLimits();  // строки Claude и opencode в карточке «Лимиты» — из /api/state
 }
 
 // Сервер: проекты — под заголовком своей ноды; группы — в порядке нод, внутри группы — выбранный порядок проектов
@@ -3867,6 +3994,9 @@ document.addEventListener("click", (e) => {
 // Кнопка проверки доступна всегда; под ней кнопка установки и ссылка на релиз, только когда проверка нашла новую версию.
 var autoChecked = false, verCan = false, verHint = null;
 var verLatest = "", verLatestUrl = "", verBusy = false;  // var: applyLang вызывает paintVer раньше этой строки
+var verUpdating = false, verCheckedAt = null, plugOc = false;
+// время «получены в», «проверено в»: часы и минуты по местному времени
+function hhmm(at) { const d = new Date(at); return isNaN(d) ? "" : d.toLocaleTimeString(LOC(), { hour: "2-digit", minute: "2-digit" }); }
 // Пока версии нет: лоадер и неактивная кнопка, а не пустая строка под заголовком
 function versionLoading() {
   const t = $("vertext"), b = $("verbtn");
@@ -3886,33 +4016,41 @@ function showVersion(v) {
   const first = !t.dataset.loaded;
   t.innerHTML = v.release_url ? `<a href="${esc(v.release_url)}" target="_blank" rel="noopener">${esc(v.build)}</a>` : esc(v.build);
   t.dataset.loaded = "1";
+  verCan = !SERVER && !!v.can_update;
   if (first) {  // повторная загрузка настроек не стирает результат проверки и подсказку
-    b.hidden = SERVER || !v.can_update;
     b.disabled = verBusy;
     b.title = "";
     verHint = !SERVER && !v.can_update && v.reason ? { k: "off", s: v.reason } : null;
-    paintVerHint();
   }
-  verCan = !SERVER && !!v.can_update;
   // кнопки плагинов: установленные харнессы, у которых есть плагин; только локальная панель
   plugList = SERVER ? [] : (v.harnesses || []).filter(x => x.installed && x.plugin);
-  paintPlugins();
+  plugOc = !SERVER;
+  paintVer();
   maybeAutoCheck();
 }
-// Обновление плагина харнесса: своя кнопка и своя строка результата для каждого, отдельно от обновления приложения
+// Обновление плагина харнесса: своя строка, кнопка и состояние для каждого, отдельно от обновления приложения.
+// Плагин opencode обновить из панели нечем (у opencode нет харнесса и версии плагина): строка есть, кнопка неактивна.
 var plugList = [], plugState = {};  // var: applyLang вызывает paintVer → paintPlugins раньше этой строки
+function plugRow(title, state, cls, btnAttrs, btn) {
+  return `<div class="st-plug"><span class="st-ptext"><span class="st-ptitle">${esc(T("Плагин для ", "Plugin for ") + title)}</span>`
+    + `<span class="st-pstate ${cls}">${esc(state)}</span></span><button type="button" ${btnAttrs}>${esc(btn)}</button></div>`;
+}
 function paintPlugins() {
   const box = $("plugrows");
   if (!box || !plugList) return;  // до инициализации переменных: рисовать нечего
-  box.innerHTML = plugList.map(x => {
+  const rows = plugList.map(x => {
     const s = plugState[x.name] || {};
-    const label = T("Обновить плагин ", "Update ") + x.title + T("", " plugin");
-    const hint = s.k === "busy" ? T("Обновляю плагин…", "Updating the plugin…")
-      : s.k === "done" ? s.s || T("Плагин обновлён", "The plugin is updated")
-      : s.k === "err" ? s.s : "";
-    return `<div class="row"><button type="button" data-plugin="${esc(x.name)}"${s.k === "busy" ? " disabled" : ""}>${esc(label)}</button></div>`
-      + `<div class="${s.k === "err" ? "hint err" : "hint"}" style="white-space:pre-line">${esc(hint)}</div>`;
-  }).join("");
+    const busy = s.k === "busy";
+    const [state, cls] = busy ? [T("обновляю…", "updating…"), ""]
+      : s.k === "done" ? [T("обновлён", "updated") + (s.s ? "\n" + s.s : ""), "st-ok"]
+      : s.k === "err" ? [s.s, "st-err"] : [T("установлен", "installed"), ""];
+    return plugRow(x.title, state, cls, `data-plugin="${esc(x.name)}"${busy ? " disabled" : ""}`,
+      busy ? T("Обновляю…", "Updating…") : T("Обновить плагин", "Update plugin"));
+  });
+  if (plugOc) rows.push(plugRow("opencode", T("обновление из панели недоступно", "updating from the panel is unavailable"), "", "disabled",
+    T("Обновить плагин", "Update plugin")));
+  box.innerHTML = rows.join("");
+  box.hidden = !rows.length;
 }
 async function runPluginUpdate(name) {
   if ((plugState[name] || {}).k === "busy") return;
@@ -3937,23 +4075,33 @@ function maybeAutoCheck() {
 }
 // Подсказка под версией хранится как состояние и рисуется заново при смене языка
 function paintVerHint() {
-  if (verBusy) return;  // идёт проверка: лоадер не трогаем
+  if (verBusy && !verUpdating) return;  // идёт проверка: лоадер не трогаем
   const h = $("verhint"), s = verHint;
-  h.className = s && s.k === "err" ? "hint err" : "hint";
-  h.textContent = !s ? "" : s.k === "off" ? T("Проверка обновления недоступна: ", "Update check unavailable: ") + s.s
-    : s.k === "latest" ? T("Установлена последняя версия", "You have the latest version")
-    : s.k === "done" ? s.s || T("Обновление запущено: приложение перезапустится", "The update has started: the app will restart")
+  h.className = s && s.k === "err" && !verUpdating ? "st-hint st-err" : "st-hint";
+  const checked = () => !verCheckedAt ? "" : T(`Проверено в ${hhmm(verCheckedAt)}. Задачи в работе не прервутся: служба дождётся конца хода сессий.`,
+    `Checked at ${hhmm(verCheckedAt)}. Running tasks are not interrupted: the service waits for the sessions' turns to end.`);
+  h.textContent = verUpdating ? T("Служба перезапустится сама; панель переподключится.", "The service restarts by itself; the panel reconnects.")
+    : !s ? (verLatest ? checked() : "")
+    : s.k === "off" ? T("Проверка обновления недоступна: ", "Update check unavailable: ") + s.s
+    : s.k === "latest" ? checked()
+    : s.k === "done" ? T(`Обновлено до ${s.v}. Плагины обновляются отдельно — ниже.`, `Updated to ${s.v}. Plugins are updated separately — below.`) + (s.s ? "\n" + s.s : "")
     : s.s;
 }
-// Подписи кнопок и ссылки: при смене языка и после проверки
+// Подписи кнопок, состояние версии и ссылка: при смене языка, после загрузки версии и после проверки
 function paintVer() {
-  $("verbtn").textContent = T("Проверить обновление", "Check for updates");
+  const b = $("verbtn");
+  b.textContent = T("Проверить обновление", "Check for updates");
+  // кнопка проверки — пока новой версии нет; нашлась — вместо неё кнопка установки и ссылка
+  if ($("vertext").dataset.loaded) b.hidden = SERVER || !verCan || !!verLatest;
   $("verupdrow").hidden = !verLatest;
-  $("verupd").textContent = T("Обновить до ", "Update to ") + verLatest;
+  $("verupd").textContent = verUpdating ? T("Обновляю…", "Updating…") : T("Обновить до ", "Update to ") + verLatest;
   const a = $("verlink");
   a.hidden = !verLatestUrl;
   if (verLatestUrl) a.href = verLatestUrl;
   a.textContent = T("Что нового в ", "What's new in ") + verLatest;
+  $("verstate").textContent = verUpdating ? " · " + T("обновляю…", "updating…")
+    : verLatest ? " · " + T(`есть ${verLatest}`, `${verLatest} available`)
+    : verHint && (verHint.k === "latest" || verHint.k === "done") ? " · " + T("актуальная", "up to date") : "";
   paintVerHint();
   paintPlugins();
 }
@@ -3963,11 +4111,12 @@ function setVerBusy(on) {
 }
 async function runVerCheck(auto) {
   const h = $("verhint");
-  setVerBusy(true); h.className = "hint";
+  setVerBusy(true); h.className = "st-hint";
   try {
-    if (auto) { h.className = "hint busy"; h.innerHTML = ciIcon("run") + `<span class="ld">${T("Проверяю обновления…", "Checking for updates…")}</span>`; }
+    if (auto) { h.className = "st-hint hint busy"; h.innerHTML = ciIcon("run") + `<span class="ld">${T("Проверяю обновления…", "Checking for updates…")}</span>`; }
     else h.textContent = T("Проверяю…", "Checking…");
     const d = await postAction({ action: "check_update" });
+    verCheckedAt = Date.now();
     verHint = d.update ? null : { k: "latest" };  // новая версия видна в кнопке установки и ссылке
     verLatest = d.update ? d.latest || "" : "";
     verLatestUrl = d.update ? d.latest_url || "" : "";
@@ -3977,17 +4126,16 @@ async function runVerCheck(auto) {
   finally { setVerBusy(false); paintVer(); }
 }
 async function runVerUpdate() {
-  const h = $("verhint");
-  setVerBusy(true); h.className = "hint";
-  h.textContent = T("Обновляю…", "Updating…");
+  const to = verLatest;
+  setVerBusy(true); verUpdating = true; paintVer();
   try {
     const d = await postAction({ action: "update_app" });
-    verHint = { k: "done", s: d.output || "" };
+    verHint = { k: "done", s: d.output || "", v: to };
     verLatest = verLatestUrl = "";
   } catch (e) {
     verHint = e.silent ? null : { k: "err", s: e.message };
   }
-  finally { setVerBusy(false); paintVer(); }
+  finally { verUpdating = false; setVerBusy(false); paintVer(); }
 }
 $("verbtn").addEventListener("click", () => runVerCheck(false));
 $("verupd").addEventListener("click", () => runVerUpdate());
@@ -4142,7 +4290,6 @@ async function loadSettings(refresh) {
   } finally { if (seq === psSeq) lock.forEach(el => el.disabled = false); }
 }
 
-$("settings").addEventListener("toggle", () => { if ($("settings").open) ensureVersion(false); });
 $("projsort").addEventListener("change", () => setProjSort($("projsort").value));
 $("projsort").value = projSort;
 $("rmrefresh").addEventListener("click", () => loadSettings(true));
@@ -4172,13 +4319,15 @@ $("rmform").addEventListener("submit", async (e) => {
 // Сервер aiflow: подключение этой машины как ноды. Состояние приходит в /api/state (поле node)
 function showNode(n) {
   const joined = !!(n && n.origin);
-  $("nodeform").hidden = joined && !["revoked", "not_joined"].includes(n.status);
+  const form = !joined || ["revoked", "not_joined"].includes(n.status);
+  $("nodeform").hidden = $("nodehint").hidden = !form;
   $("nodejoined").hidden = !joined;
   if (!joined) return;
-  $("nodeinfo").innerHTML = `<b>${esc(n.origin)}</b> — ${esc(n.state || "")}`;
-  $("nodeinfo").className = n.error || n.status === "revoked" ? "err" : "";
-  $("nodefp").textContent = n.fingerprint ? T(`Отпечаток: ${n.fingerprint} — сверьте его на сервере при одобрении.`,
-    `Fingerprint: ${n.fingerprint} — compare it on the server when approving.`) : "";
+  const bad = !!(n.error || n.status === "revoked");
+  $("nodeinfo").innerHTML = `<b>${esc(n.origin)}</b>` + (n.state ? `<span class="st-muted"> · ${esc(n.state)}</span>` : "");
+  $("nodeinfo").className = bad ? "err" : "";
+  $("nodedot").className = bad ? "st-dot err" : "st-dot";
+  $("nodefp").textContent = n.fingerprint ? T(`отпечаток ноды: ${n.fingerprint}`, `node fingerprint: ${n.fingerprint}`) : "";
 }
 $("nodeform").addEventListener("submit", async (e) => {
   e.preventDefault();
@@ -4206,6 +4355,143 @@ $("nodeleave").addEventListener("click", async () => {
 });
 
 function failToast(err) { if (!err.silent) toastErr(T("Не получилось: ", "Failed: ") + err.message); }
+
+// Разделы настроек: щелчок прокручивает к карточке, отмечает пункт и обводит карточку (по макету — без слежения за прокруткой)
+function stPick(id, scroll) {
+  const nav = [...document.querySelectorAll("#stnav [data-stsec]")];
+  const shown = nav.filter(b => !b.hidden);
+  if (!shown.some(b => b.dataset.stsec === id)) id = shown.length ? shown[0].dataset.stsec : "";
+  for (const b of nav) b.setAttribute("aria-current", b.dataset.stsec === id ? "true" : "false");
+  for (const c of document.querySelectorAll("#settings .st-card")) c.classList.toggle("cur", c.id === id);
+  if (scroll && id) $(id).scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" });
+}
+$("stnav").addEventListener("click", e => {
+  const b = e.target.closest("[data-stsec]");
+  if (b) stPick(b.dataset.stsec, true);
+});
+stPick("st-gen", false);  // на сервере «Общие» скрыты: первый видимый раздел
+
+// Настройки всей машины (консоль сессий, лимиты, ключ opencode): get_machine_settings не требует проекта — страница
+// работает и без проектов. Только локальная панель: на сервере эти карточки скрыты.
+let ms = null, msLoading = false;
+const msControls = () => [...document.querySelectorAll("#stopen .st-opt, #stkeep, #stwarn, #stpace, #st-lim [name=stout], #stocbtn")];
+function msLock(on) { for (const el of msControls()) el.disabled = on; }
+function msError(text) {
+  for (const id of ["stconerr", "stlimerr"]) { $(id).textContent = text; $(id).hidden = !text; }
+}
+function paintMachine() {
+  if (!ms) return;
+  for (const b of document.querySelectorAll("#stopen .st-opt")) b.setAttribute("aria-checked", b.dataset.open === ms.session_open ? "true" : "false");
+  $("stkeep").checked = !!ms.console_keep_tabs;
+  $("stwarn").value = String(ms.limits_warn_percent);
+  $("stpace").checked = !!ms.limits_pace_notify;
+  for (const r of document.querySelectorAll("#st-lim [name=stout]")) r.checked = r.value === ms.limits_on_exhausted;
+  paintLimits();
+}
+async function loadMachine() {
+  if (SERVER || msLoading) return;
+  msLoading = true;
+  if (!ms) msLock(true);  // пока значений нет, менять нечего
+  try {
+    ms = await postAction({ action: "get_machine_settings" });
+    msError("");
+    msLock(false);
+    paintMachine();
+  } catch (e) {
+    if (!ms) msError(e.silent ? "" : T("Не удалось загрузить настройки: ", "Could not load settings: ") + e.message);
+  } finally { msLoading = false; }
+}
+// Сохранение сразу при изменении; ответ не читается: при успехе остаётся новое значение, при ошибке — прежнее
+async function saveMachine(action, key, value) {
+  if (!ms || ms[key] === value) return paintMachine();
+  const old = ms[key];
+  ms[key] = value;
+  paintMachine();
+  try { await postAction({ action, value }); }
+  catch (e) { ms[key] = old; paintMachine(); failToast(e); }
+}
+$("stopen").addEventListener("click", e => {
+  const b = e.target.closest("[data-open]");
+  if (b && !b.disabled) saveMachine("set_session_open", "session_open", b.dataset.open);
+});
+$("stopen").addEventListener("keydown", e => {  // радиогруппа: стрелки переключают вариант
+  if (!["ArrowDown", "ArrowUp", "ArrowLeft", "ArrowRight"].includes(e.key)) return;
+  const opts = [...document.querySelectorAll("#stopen .st-opt")];
+  const i = opts.indexOf(e.target.closest(".st-opt"));
+  if (i < 0) return;
+  e.preventDefault();
+  const to = opts[(i + (e.key === "ArrowDown" || e.key === "ArrowRight" ? 1 : opts.length - 1)) % opts.length];
+  to.focus();
+  if (!to.disabled) saveMachine("set_session_open", "session_open", to.dataset.open);
+});
+$("stkeep").addEventListener("change", e => saveMachine("set_console_keep_tabs", "console_keep_tabs", e.target.checked));
+$("stwarn").addEventListener("change", e => saveMachine("set_limits_warn_percent", "limits_warn_percent", Number(e.target.value)));
+$("stpace").addEventListener("change", e => saveMachine("set_limits_pace_notify", "limits_pace_notify", e.target.checked));
+for (const r of document.querySelectorAll("#st-lim [name=stout]"))
+  r.addEventListener("change", () => { if (r.checked) saveMachine("set_limits_on_exhausted", "limits_on_exhausted", r.value); });
+
+// Строки Claude и opencode: план, источник и время данных из /api/state.limits.providers; не ok — пояснение службы
+const LIM_SOURCE = {
+  claude_code: ["данные из Claude Code на этом компьютере", "data from Claude Code on this computer"],
+  opencode_api: ["по ключу opencode", "by the opencode key"],
+};
+function limParts(p) {
+  if (!p) return { src: "", state: "", cls: "" };
+  const parts = [];
+  if (p.plan) parts.push(T("план ", "plan ") + p.plan);
+  const s = LIM_SOURCE[p.source];
+  if (s) parts.push(T(s[0], s[1]));
+  const ok = p.status === "ok";
+  return {
+    src: parts.join(" · "),
+    state: ok ? (p.fetched_at ? T("получены в ", "fetched at ") + hhmm(p.fetched_at) : "") : p.note || "",
+    cls: ok ? "st-ok" : "st-warn",
+  };
+}
+function paintLimits() {
+  if (SERVER) return;
+  const list = (last && last.limits && last.limits.providers) || [];
+  const c = limParts(list.find(p => p.id === "claude")), o = limParts(list.find(p => p.id === "opencode"));
+  $("stlimclaude").innerHTML = !list.length ? `<span class="st-muted">${T("лимиты видны в панели службы", "limits are shown in the service panel")}</span>`
+    : esc(c.src) + (c.state ? (c.src ? " · " : "") + `<span class="${c.cls}">${esc(c.state)}</span>` : "");
+  const keySet = !!(ms && ms.opencode_key_set), noKey = !!ms && !keySet, st = $("stocstate");
+  // без ключа строка провайдера (план, источник) ничего не говорит: её заменяет строка состояния
+  $("stlimoc").textContent = o.src;
+  $("stlimoc").hidden = !o.src || noKey;
+  if (noKey) { st.textContent = T("нет ключа — лимиты не видны", "no key — limits are not shown"); st.className = "st-src st-warn"; }
+  else { st.textContent = o.state; st.className = "st-src " + o.cls; }
+  st.hidden = !st.textContent;
+  $("stocbtn").textContent = keySet ? T("Сменить ключ", "Change key") : T("Указать ключ", "Set key");
+}
+
+// Ключ opencode Go: вводится в поле пароля и уходит в set_opencode_key; страница его не показывает и не хранит
+function ocKeyForm(open) {
+  $("stockey").hidden = $("stockeyl").hidden = !open;  // заполнитель первой колонки — вместе с формой, иначе сетка съезжает
+  $("stockeyin").value = "";
+  $("stocbtn").setAttribute("aria-expanded", open ? "true" : "false");
+  if (open) $("stockeyin").focus();
+}
+$("stocbtn").addEventListener("click", () => ocKeyForm($("stockey").hidden));
+$("stoccancel").addEventListener("click", () => { ocKeyForm(false); $("stocbtn").focus(); });
+$("stockeyin").addEventListener("keydown", e => {
+  if (e.key !== "Escape") return;
+  e.preventDefault(); e.stopPropagation();
+  ocKeyForm(false); $("stocbtn").focus();
+});
+$("stockey").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const value = $("stockeyin").value.trim();
+  if (!value) return;  // пустое значение удалило бы ключ: здесь только указать или сменить
+  const btn = $("stocsave"); btn.disabled = true;
+  try {
+    await postAction({ action: "set_opencode_key", value });
+    if (ms) ms.opencode_key_set = true;
+    ocKeyForm(false);
+    paintLimits();
+    toast(T("Ключ opencode сохранён", "opencode key saved"));
+  } catch (err) { failToast(err); }
+  finally { btn.disabled = false; }
+});
 
 $("descform").addEventListener("submit", async (e) => {
   e.preventDefault();
@@ -4478,7 +4764,7 @@ function showTab(name, focus) {
   if (name === "usage" && !SERVER) loadUsage();
   if (name === "nodes") loadNodes();
   if (name === "audit") loadAudit(true);
-  if (name === "settings") { ensureVersion(true); maybeAutoCheck(); }
+  if (name === "settings") { ensureVersion(true); maybeAutoCheck(); loadMachine(); }
 }
 
 document.querySelector(".tabs").addEventListener("click", e => {
@@ -4787,7 +5073,7 @@ async function load() {
     if (s.lang && s.lang !== LANG) {  // язык сменили: в этой панели, в другой вкладке или командой
       applyLang(s.lang);
       verOk = false;
-      if ($("settings").open) ensureVersion(true);
+      if (tab === "settings") ensureVersion(true);
       if (psKey) { psTitle(); loadSettings(false); }  // заголовок и статус в окне настроек — на новом языке
     }
     if (selecting()) { pendingState = s; return; }
