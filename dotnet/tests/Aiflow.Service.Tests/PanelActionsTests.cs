@@ -11,7 +11,7 @@ public sealed class PanelActionsTests : PanelCase
     private static readonly string[] Remote =
     [
         "tick", "pause", "resume", "retry", "approve", "undo", "cancel", "hold", "unhold", "amend", "after", "set_description",
-        "set_explorer", "set_reviewer_model", "enqueue", "get_settings", "rerun_ci",
+        "set_explorer", "set_reviewer_model", "enqueue", "get_settings", "rerun_ci", "goal_rounds",
     ];
 
     private static JsonObject Checks(params (string Name, string Status, int? Run)[] jobs) => new()
@@ -255,6 +255,49 @@ public sealed class PanelActionsTests : PanelCase
             StringComparison.Ordinal);
         Assert.Equal(400, Run("enqueue", new JsonObject { ["value"] = new JsonObject { ["title"] = "x", ["text"] = " " } }).Status);
         Assert.Equal(400, Run("enqueue", new JsonObject { ["value"] = "text" }).Status);
+    }
+
+    [Fact]
+    public void Enqueue_of_a_goal_takes_its_rounds()
+    {
+        (int Status, JsonObject Body) Enqueue(JsonObject value) => Run("enqueue", new JsonObject { ["value"] = value }, "remote:bob");
+
+        var (status, body) = Enqueue(new JsonObject { ["title"] = "Notes app", ["text"] = "сделать", ["kind"] = "goal", ["goal_rounds"] = 5 });
+        Assert.Equal(200, status);
+        var goal = Store.Task(Py.Str(body["id"]))!;
+        Assert.Equal(("goal", 5), (Py.Str(goal["kind"]), Py.Int(goal["goal_max_rounds"])));
+
+        var (_, task) = Enqueue(new JsonObject { ["title"] = "Plain", ["text"] = "сделать", ["kind"] = "task" });
+        Assert.Equal("task", Py.Str(Store.Task(Py.Str(task["id"]))!["kind"]));
+        Assert.Equal(400, Enqueue(new JsonObject { ["title"] = "x", ["text"] = "y", ["kind"] = "epic" }).Status);
+        Assert.Equal(400, Enqueue(new JsonObject { ["title"] = "x", ["text"] = "y", ["kind"] = "goal", ["goal_rounds"] = 0 }).Status);
+        // the rounds of a plain task mean nothing: it stays a task
+        var (status2, plain) = Enqueue(new JsonObject { ["title"] = "Other", ["text"] = "y", ["goal_rounds"] = 5 });
+        Assert.Equal(200, status2);
+        var other = Store.Task(Py.Str(plain["id"]))!;
+        Assert.Equal(("task", null), (Py.Str(other["kind"]), Py.Int(other["goal_max_rounds"])));
+    }
+
+    [Fact]
+    public void Goal_rounds_queue_a_command_for_an_unfinished_goal()
+    {
+        Add("g", new JsonObject { ["kind"] = "goal", ["state"] = "needs_human" });
+        Add("a");
+
+        Assert.Equal(200, Run("goal_rounds", new JsonObject { ["id"] = "g", ["value"] = 5 }, "remote:bob").Status);
+        var cmd = Assert.Single(TakeCommands());
+        Assert.Equal(("goal_rounds", "g", 5), (Py.Str(cmd["cmd"]), Py.Str(cmd["id"]), Py.Int(cmd["n"])));
+        Assert.Equal(1, Wakes);
+
+        Assert.Equal(400, Run("goal_rounds", new JsonObject { ["id"] = "a", ["value"] = 5 }).Status);
+        foreach (var bad in new JsonNode?[] { 0, 101, "five", true, null })
+        {
+            Assert.Equal(400, Run("goal_rounds", new JsonObject { ["id"] = "g", ["value"] = bad }).Status);
+        }
+
+        Patch("g", new JsonObject { ["state"] = "done" });
+        Assert.Equal(400, Run("goal_rounds", new JsonObject { ["id"] = "g", ["value"] = 5 }).Status);
+        Assert.Empty(TakeCommands());
     }
 
     [Fact]

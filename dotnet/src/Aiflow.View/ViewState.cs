@@ -116,7 +116,7 @@ public static partial class ViewState
         var reworking = st == "plan_review" && Py.AsString(cur["role"]) == "planner" && curState == "working" && unplanned.Count == 0;
         var needs = Needs(t, st, cur, unplanned, reworking, clock);
         var doingSelf = st == "planning" && Py.AsString(t["route"]) == "self";
-        var goal = Py.AsString(t["kind"]) == "goal" ? GoalView(t, tasks, cfg) : null;
+        var goal = Py.AsString(t["kind"]) == "goal" ? GoalView(t, tasks, cfg, needs) : null;
         var pending = ScriptsPending(t, cfg);
         var (stage, skipped) = BoardPosition(t, Py.Truthy(pr), pending, IsMerging(store, t) || ApprovalPending(store, t));
         var maxRounds = cfgRounds + Count(t["extra_rounds"]);

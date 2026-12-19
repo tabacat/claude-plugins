@@ -23,14 +23,14 @@
           "action": {
             "type": "string",
             "enum": ["tick", "pause", "resume", "retry", "approve", "undo", "cancel", "hold", "unhold", "amend", "after",
-                     "set_description", "set_explorer", "set_reviewer_model", "enqueue", "get_settings"],
+                     "set_description", "set_explorer", "set_reviewer_model", "enqueue", "get_settings", "goal_rounds"],
             "description": "Actions a node runs for the server. Any other action gets the result error local_only."
           },
           "task": {
             "description": "Task id, or null for project actions."
           },
           "value": {
-            "description": "Action argument or null: amend text, after dependency, setting value; for enqueue {title, text}."
+            "description": "Action argument or null: amend text, after dependency, setting value; for enqueue {title, text} and optionally kind (task or goal) and goal_rounds; for goal_rounds the number of rounds to add."
           },
           "later": {
             "type": "boolean",

@@ -103,6 +103,24 @@ public sealed class DemoModeTests() : LocalCase("ru")
         Assert.Equal(JsonValueKind.Null, goal.GetProperty("needs").ValueKind);
         Assert.Equal("goal_working", human.GetProperty("state").GetString());
         Assert.Contains("задержкой в сутки", human.GetProperty("needs").GetString(), StringComparison.Ordinal);
+        Assert.Equal("waiting", goal.GetProperty("goal_info").GetProperty("state").GetString());
+        Assert.Equal("human", human.GetProperty("goal_info").GetProperty("state").GetString());
+        var round = goal.GetProperty("goal_info").GetProperty("log")[0];
+        Assert.Equal((3, 3), (round.GetProperty("total").GetInt32(), round.GetProperty("merged").GetInt32()));
+
+        var outOf = Goal((await host.GetAsync("/api/state", cookie: "goalout")).Json);
+        Assert.Equal(("needs_human", "out"), (outOf.GetProperty("state").GetString(),
+            outOf.GetProperty("goal_info").GetProperty("state").GetString()));
+        Assert.Equal(3, outOf.GetProperty("goal_info").GetProperty("max").GetInt32());
+
+        var deciding = Goal((await host.GetAsync("/api/state", cookie: "goaldeciding")).Json);
+        Assert.Equal(("goal_working", "deciding"), (deciding.GetProperty("state").GetString(),
+            deciding.GetProperty("goal_info").GetProperty("state").GetString()));
+        var reached = Goal((await host.GetAsync("/api/state", cookie: "goalreached")).Json);
+        Assert.Equal(("done", "reached"), (reached.GetProperty("state").GetString(),
+            reached.GetProperty("goal_info").GetProperty("state").GetString()));
+        var last = reached.GetProperty("goal_info").GetProperty("log")[2];
+        Assert.Equal((2, 2), (last.GetProperty("total").GetInt32(), last.GetProperty("merged").GetInt32()));
     }
 
     [Fact]

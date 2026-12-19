@@ -80,6 +80,7 @@ public sealed partial class PanelActions
             ["set_opencode_key"] = (_, b, _) => a.SetOpencodeKey(b),
             ["refresh_limits"] = (_, _, _) => a.RefreshLimits(),
             ["get_machine_settings"] = (_, _, _) => (200, MachineSettings(new JsonObject())),
+            ["goal_rounds"] = (s, b, _) => a.GoalRounds(s!, b),
         };
     }
 
@@ -854,7 +855,40 @@ public sealed partial class PanelActions
         return Ok(new JsonObject { ["reviewer_model"] = value });
     }
 
-    /// <summary><c>enqueue</c>: the value is <c>{title, text}</c>: a new task with an id from the title.</summary>
+    /// <summary>
+    /// <c>goal_rounds</c>: more rounds for a goal; the value is their number (1 to 100). A goal whose rounds ran out goes
+    /// on; the queue pass applies the command.
+    /// </summary>
+    private (int, JsonObject) GoalRounds(Store store, JsonObject body)
+    {
+        var tid = Id(body);
+        if (tid is null)
+        {
+            return Unknown();
+        }
+
+        if (store.Task(tid) is not { } t || Py.AsString(t["kind"]) != "goal")
+        {
+            return Error(400, L("это не цель", "this is not a goal"));
+        }
+
+        if (!Open(store, tid))
+        {
+            return Error(400, L("цель уже завершена", "the goal is already finished"));
+        }
+
+        if (body["value"] is not JsonValue v || Py.Int(v) is not { } n || n is < 1 or > 100 || v.TryGetValue<bool>(out _))
+        {
+            return Error(400, L("число кругов — от 1 до 100", "the number of rounds is 1 to 100"));
+        }
+
+        return Command(store, new JsonObject { ["cmd"] = "goal_rounds", ["id"] = tid, ["n"] = n, ["source"] = "panel" });
+    }
+
+    /// <summary>
+    /// <c>enqueue</c>: the value is <c>{title, text}</c>: a new task with an id from the title. <c>kind</c> (<c>task</c>
+    /// by default, or <c>goal</c>) and, for a goal, <c>goal_rounds</c> go to the intake as they are.
+    /// </summary>
     private (int, JsonObject) Enqueue(Store store, JsonObject body, string origin)
     {
         if (body["value"] is not JsonObject value)
@@ -869,6 +903,23 @@ public sealed partial class PanelActions
             return Error(400, L("пустой или слишком длинный текст задачи", "the task text is empty or too long"));
         }
 
+        var kind = Py.Truthy(value["kind"]) ? Py.Str(value["kind"]) : "task";
+        if (kind is not ("task" or "goal"))
+        {
+            return Error(400, L("тип задачи: task или goal", "task type: task or goal"));
+        }
+
+        long? goalRounds = null;
+        if (kind == "goal" && value["goal_rounds"] is { } gr)
+        {
+            if (gr is not JsonValue grv || Py.Int(grv) is not { } g || g is < 1 or > 100 || grv.TryGetValue<bool>(out _))
+            {
+                return Error(400, L("число кругов — от 1 до 100", "the number of rounds is 1 to 100"));
+            }
+
+            goalRounds = g;
+        }
+
         var tickLock = new FileLock(Path.Combine(store.Runs, "tick.lock"), staleMinutes: 15, _c.Clock);
         if (!tickLock.Acquire(120))
         {
@@ -879,12 +930,22 @@ public sealed partial class PanelActions
         try
         {
             tid = ActionTexts.TaskIdFor(store, title.Length > 0 ? title : Py.SplitLines(text)[0]);
-            store.SaveTask(TaskIntake.NormalizeTask(new JsonObject
+            var raw = new JsonObject
             {
                 ["id"] = tid,
                 ["title"] = title.Length > 0 ? title : tid,
                 ["text"] = text,
-            }, _c.Clock));
+            };
+            if (kind == "goal")
+            {
+                raw["kind"] = kind;
+                if (goalRounds is { } g)
+                {
+                    raw["goal_rounds"] = g;
+                }
+            }
+
+            store.SaveTask(TaskIntake.NormalizeTask(raw, _c.Clock));
             var (ru, en) = ActionTexts.Source(origin);
             store.Event("enqueued", tid, L($"{tid}: поставлена в очередь ({ru})", $"{tid}: queued ({en})"));
         }

@@ -59,14 +59,15 @@ public sealed class ActionRegistryTests
         ("set_opencode_key", LocalOnly, ActionNeed.None),
         ("refresh_limits", LocalOnly, ActionNeed.None),
         ("get_machine_settings", LocalOnly, ActionNeed.None),
+        ("goal_rounds", Remote, ActionNeed.Init),
     ];
 
     [Fact]
     public void Registry_has_every_action_in_order_with_its_rights_and_needs()
     {
-        Assert.Equal(48, ActionRegistry.All.Count);
+        Assert.Equal(49, ActionRegistry.All.Count);
         Assert.Equal(Expected, ActionRegistry.All.Select(a => (a.Name, a.RemoteOk, a.Need)));
-        Assert.Equal(17, ActionRegistry.All.Count(a => a.RemoteOk));
+        Assert.Equal(18, ActionRegistry.All.Count(a => a.RemoteOk));
     }
 
     [Fact]
@@ -96,7 +97,8 @@ public sealed class ActionRegistryTests
         var hub = ActionRegistry.All.Select(a => a.Name).Where(NodeCommands.Accepts).Order(StringComparer.Ordinal).ToList();
 
         Assert.Equal(protocol, hub);
-        Assert.Equal(16, hub.Count);
+        Assert.Equal(17, hub.Count);
+        Assert.Contains("goal_rounds", hub);
         Assert.DoesNotContain("rerun_ci", hub);
         Assert.Contains("hold", hub);
         Assert.Contains("unhold", hub);
