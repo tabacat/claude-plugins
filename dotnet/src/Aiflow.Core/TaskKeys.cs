@@ -221,6 +221,12 @@ public static class TaskKeys
     /// <summary>Dependencies whose workflows on the merge commit passed.</summary>
     public const string DepsPublished = "deps_published";
 
+    /// <summary>
+    /// The planner stopped because a dependency is not merged yet: the task waits for the merge (and publish), not
+    /// only for the review of the dependency. The planner launch, a retry and a change of the dependencies remove it.
+    /// </summary>
+    public const string DepsWaitMerge = "deps_wait_merge";
+
     // -- review and merge
 
     /// <summary>When the PR joined the review queue: the order of review.</summary>
@@ -319,7 +325,7 @@ public static class TaskKeys
         ReportSeen, ReportPrev, Bounced, Nudged, AutoResumed, HungJobs, LimitHits, LimitStopped, ApiRetries,
         PlanCheck, PlanSeenAt, PlanQuestions, Hold, PlanAt, PlanOwed, Revising, ApproveHold,
         Amendments, AmendLostTold, CommentsSeenAt, CommentsFloor, ForeignTold,
-        DepsChecked, DepsPublished,
+        DepsChecked, DepsPublished, DepsWaitMerge,
         ReadyAt, ReviewWait, AutoReview, ReviewRetried, ExtraRounds, FilesCache, Ci, CiChecks, PrLines, PrState,
         CiWake, ApprovedSha, ApprovedAt, AwaitingMerge,
         HumanReason, HumanAction, HumanWatch, RetryRequested, RetryPending, RetryNote, PathRequest, PathAsked,

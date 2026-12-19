@@ -62,7 +62,8 @@ A detailed plan removes the architecture decisions, so the worker mostly execute
 ```mermaid
 stateDiagram-v2
     [*] --> new: task enqueued
-    new --> planning: free slot + dependencies merged
+    new --> planning: free slot + dependencies in review or merged
+    planning --> new: blocked by an unmerged dependency; delegate before its merge
     planning --> plan_check: draft PR
     plan_check --> plan_check: reviewer findings → planner
     plan_check --> plan_review: plan check done or failed
@@ -97,12 +98,15 @@ An interactive session (`kind: session`) goes from `new` straight to `in_progres
 
 | From | To | Signal | What aiflow does |
 | --- | --- | --- | --- |
-| `new` | `planning` | free slot, every `depends_on` merged, queue not paused | start the planner, store the session id |
+| `new` | `planning` | free slot, every `depends_on` in `ready`, `in_review`, `merged` or `done` (publish workflows of a neighbour are not checked), queue not paused. A task whose planner stopped for an unmerged dependency (`deps_wait_merge`) waits for the merge | start the planner, store the session id; the prompt gives each dependency its status (in review: its PR to read) |
+| `new` | `in_progress` | task without a plan, interactive session or goal (`goal_working`): free slot, every `depends_on` merged, and published for a neighbour | start the worker (or the goal session) |
+| `planning` | `new` | planner report `blocked` while a dependency is not merged | `deps_wait_merge`: the planner starts again after the merge |
+| `planning` | `planning` | planner report `self_execute` or `ready_for_review` while a dependency is not merged (and published) | the report goes back to the planner session: write a plan or delegate |
 | `planning` | `plan_check` | planner report `plan_ready` with a PR number, `plan_check` is not `off` | run the plan check: the opencode reviewer checks the plan against the repository and the task text, findings go into a PR comment |
 | `plan_check` | `plan_check` | the reviewer has findings | wake the planner once: fix the plan or disagree, then `plan_ready` again. The reviewer looks again only while runs < `plan_check_rounds` (default 1) |
 | `plan_check` | `plan_review` | no findings; the planner answered; the reviewer did not start or failed; the planner is silent longer than `plan_check_wait_minutes` (20) | event "plan ready" with the plan check result. The check is advisory: it does not hold the plan |
 | `planning` | `plan_review` | planner report `plan_ready`, `plan_check: off` | check the PR (open, branch `ai/<id>`, plan marker in the description) and store it; a wrong report goes back to the session |
-| `planning` | `in_progress` | planner report `delegate` (simple task) | start the worker without a plan, with the planner's instructions; model by the estimate `trivial` or `simple`. The worker opens its own draft PR if the repository changes |
+| `planning` | `in_progress` | planner report `delegate` (simple task) | start the worker without a plan, with the planner's instructions; model by the estimate `trivial` or `simple`. The worker opens its own draft PR if the repository changes. While a dependency is not merged (and published), the task waits in `new` and the worker starts after the merge |
 | `planning` | `planning` | planner report `self_execute` (simple, does it itself) | stage stays; the panel and `aiflow status` show "planner does it itself" at the implementation step |
 | `planning` | `ready` | planner report `ready_for_review` (did it itself) | its session becomes the worker session: into the review queue |
 | `planning` | `done` | planner report `done` (no repository change) | task done |
@@ -116,7 +120,7 @@ An interactive session (`kind: session`) goes from `new` straight to `in_progres
 | `in_review` | `merged` | PR merged | free the review place, unblock dependants |
 | `in_review` | `needs_human` | `limit_reached`, `no_ci`, a second `error` in a row (the first is retried automatically), session failed, label `needs-human`, approved PR not merged within `merge_wait_minutes` (60) | free the review place, explain the cause |
 | any with a session | same | the session ended its turn without a report | remind it once to report; if that fails, `needs_human` |
-| `new` | `needs_human` | a dependency was cancelled or its publish workflow failed | name it |
+| `new`, `planning`, `plan_check`, `plan_review`, `approved` | `needs_human` | a dependency was cancelled or its publish workflow failed | name it; the plan PR stays open |
 | `needs_human` | previous stage (`planning` / `in_progress` / `ready`) | label `retry`, panel button or `aiflow retry` | resume the same session with its context; if that fails, a new worker on the same branch (`approved`) or a new planner (`new`). After the round limit, retry gives `retry_rounds` (2) more rounds |
 | queue | paused | usage limit, no base branch on origin, untrusted folder, `aiflow pause` | start no new sessions, take no PRs into review, merge nothing. Reasons are independent; the queue runs only when none is left. `aiflow resume` lifts the manual, limit and folder-trust pauses; the others lift when their condition goes |
 | queue | review and merge wait | red `master` after a merge | tasks are still planned and implemented; PRs are not reviewed or merged until the `master` build is green. The task that fixes `master` is not held |
@@ -338,7 +342,7 @@ A private repository with a small project and real tests in CI. To save tokens: 
 2. **Simple task without a plan** — the planner delegates it or does it itself; the whole path to the merge without you and without hanging on permissions.
 3. **Complex task with discussion** — plan check comment, talk with the planner, PR comment, wake-up, plan update, approval.
 4. **Review queue** — two tasks on one file at `concurrency: 2`: both are reviewed at once; the second to merge merges the base branch in and gets another round only on a conflict or changed neighbouring lines. With `review_shared_files: in_turn` the second waits for the first.
-5. **Dependency** — B does not start before A is merged.
+5. **Dependency** — B's planner starts when A goes to review and reads A's PR; B's worker does not start before A is merged.
 6. **Protected paths** — a task that edits `ci.yml` is blocked without a reviewer call.
 7. **Red CI** — `ci_failed` without using a round.
 8. **needs_human and retry** — stop the worker, retry from the panel.

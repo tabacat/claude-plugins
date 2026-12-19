@@ -33,7 +33,10 @@ public partial class Dispatcher
             }
 
             var st = Py.AsString(t["state"]);
-            if (st == "new" && DepsOk(t, byId) && kind == "goal")
+            // the gate of the task: a planner or a talk starts when every dependency is in review, everything that
+            // starts work (a goal, a task without a plan, a planner stopped for the merge) when they are merged
+            var open = st == "new" && StartGateOpen(t, byId);
+            if (open && kind == "goal")
             {
                 // the session of a goal thinks between rounds and waits for their tasks: it holds no concurrency slot
                 var (model, effort) = Models.PlannerChoice(Cfg, t,
@@ -48,7 +51,7 @@ public partial class Dispatcher
                 continue;
             }
 
-            if (st == "new" && DepsOk(t, byId) && talk)
+            if (open && talk)
             {
                 // a talk waits for a human, not for a model: it holds no concurrency slot
                 var ask = kind == "ask";
@@ -64,7 +67,7 @@ public partial class Dispatcher
                 continue;
             }
 
-            if (st == "new" && DepsOk(t, byId) && TaskStates.IsDirect(t))
+            if (open && TaskStates.IsDirect(t))
             {
                 if (StartDirect(t) && !TaskStates.HoldsNoSlot(t))
                 {
@@ -73,12 +76,13 @@ public partial class Dispatcher
 
                 Store.SaveTask(t);
             }
-            else if (st == "new" && DepsOk(t, byId))
+            else if (open && kind != "goal")
             {
                 var (model, effort) = Models.PlannerChoice(Cfg, t);
                 if (Launch(t, "planner", P.PlannerPrompt(Store, t, Cfg) + P.LaunchAmendments(t), model, effort))
                 {
                     t.Remove("retry_pending");
+                    t.Remove("deps_wait_merge");
                     P.MarkDelivered(t, "launch", _clock);
                     SetState(t, "planning");
                     active++;

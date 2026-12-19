@@ -33,7 +33,7 @@ public sealed class LinkedProjectsTests : CliCase
         Add("a");
         var (code, stdout, _) = Run("after", "lib/x", "a");
         Assert.Equal(0, code);
-        Assert.Equal("lib/x начнётся после a (после мержа)\n", stdout);
+        Assert.Equal("lib/x начнётся после a (планирование — когда она пойдёт на ревью, работа — после её мержа)\n", stdout);
         Assert.Equal(["repo/a"], Deps("x", _other));
         Assert.Equal(0, Run("after", "lib/x", "a", "--remove").Code);
         Assert.Empty(Deps("x", _other));

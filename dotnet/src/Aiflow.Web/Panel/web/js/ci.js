@@ -127,6 +127,23 @@ export function rowCiChip(p) {
   const tip = T(`CI ${b.branch}: ${ROW_CI_WORDS[b.state][0]}`, `CI ${b.branch}: ${ROW_CI_WORDS[b.state][1]}`);
   return `<span class="ci-chip pci ci-${b.state}" role="img" aria-label="${esc(tip)}" title="${esc(tip)}">CI ${ciRing(counts)}${total ? `<b aria-hidden="true">${counts.ok || 0}/${total}</b>` : ""}</span>`;
 }
+// Метка CI свёрнутой группы: худшее состояние её проектов (упал → идёт → ждёт → прошёл), счёт проверок — сумма;
+// только показывает, в подсказке — CI каждого проекта. Ни у одного проекта CI нет — нет метки
+const GROUP_CI_WORST = ["fail", "run", "wait", "ok"];
+export function groupCiChip(ps) {
+  const withCi = ps.filter(p => p.base_ci && ROW_CI_WORDS[p.base_ci.state]);
+  if (!withCi.length) return "";
+  const state = GROUP_CI_WORST.find(s => withCi.some(p => p.base_ci.state === s)) || "ok";
+  const counts = {};
+  for (const p of withCi) {
+    const b = p.base_ci, wfs = b.workflows || [];
+    (wfs.length ? wfs.map(w => w.state) : [b.state]).forEach(s => { const k = BASE_CI_BUCKET[s] || "queue"; counts[k] = (counts[k] || 0) + 1; });
+  }
+  const total = RING_ORDER.reduce((s, k) => s + (counts[k] || 0), 0);
+  const list = withCi.map(p => `${p.key} — ${T(...ROW_CI_WORDS[p.base_ci.state])}`).join(", ");
+  const tip = T(`CI проектов группы: ${list}`, `CI of the group projects: ${list}`);
+  return `<span class="ci-chip pci ci-${state}" role="img" aria-label="${esc(tip)}" title="${esc(tip)}">CI ${ciRing(counts)}${total ? `<b aria-hidden="true">${counts.ok || 0}/${total}</b>` : ""}</span>`;
+}
 // Метка CD в строке проекта: итог workflow после мержа последней задачи; нет данных — нет метки
 const ROW_CD = { ok: ["✓", "ok", "прошёл", "passed"], fail: ["✗", "fail", "упал", "failed"], running: ["…", "run", "идёт", "running"] };
 export function rowCdChip(p) {

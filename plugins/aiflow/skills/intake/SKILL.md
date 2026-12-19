@@ -85,8 +85,8 @@ its own part.
    Give each task an id: lowercase Latin letters, digits, hyphens, 48 characters maximum.
    Use `depends_on` only when the user said so ("after X", "when X is merged"), or when the new
    task describes the result of another task (documentation, README, screenshots of a feature
-   that is still in the queue). The task then starts after that one is merged, from the updated
-   base branch. A value is the id of a task in this queue (a task in progress is permitted), or
+   that is still in the queue). The planning of the task then starts when that one goes to review,
+   and its work after that one is merged, from the updated base branch. A value is the id of a task in this queue (a task in progress is permitted), or
    `<project>/<id>` for a task of another project. In all other cases the tasks are independent.
    For a task that is already queued: `aiflow after <id> <other id>` (`--remove` to undo).
 4. Do not assess complexity and do not set the field `complexity`. The planner (Opus) gets every

@@ -6,7 +6,7 @@ import { many } from "./dialogs.js";
 import { dis, fullTime, projClosed, renderUsage, sortProjects, time, toggleProject } from "./actions.js";
 import { renderLimits } from "./limits.js";
 import { reasonName, renderUsagePage } from "./usage.js";
-import { checkSel, isEnded, paintSteps, renderProjList, renderSteps, saveSel } from "./columns.js";
+import { checkSel, curGroup, isEnded, paintSteps, renderProjList, renderSteps, saveSel } from "./columns.js";
 import { setGoalLog } from "./goals.js";
 import { buildDeps, taskAt } from "./deps.js";
 import { baseCiChip, ciRefresh } from "./ci.js";
@@ -213,8 +213,9 @@ export function render(s) {
   renderSteps();
   if (!SERVER) conTick();
   setBadge(s.projects.reduce((sum, p) => sum + (p.tasks || []).filter(t => t.needs).length, 0));
-  // выбран проект в левой колонке — на доске только он
-  const shown = S.selProj ? s.projects.filter(p => p.key === S.selProj) : s.projects;
+  // выбран проект в левой колонке — на доске только он; выбрана группа — только её проекты
+  const grp = curGroup(s);
+  const shown = S.selProj ? s.projects.filter(p => p.key === S.selProj) : grp ? s.projects.filter(p => grp.keys.includes(p.key)) : s.projects;
   setHTML($("projects"), !n ? `<section class="empty-card">${FOLDER}<h2>${T("Проектов пока нет", "No projects yet")}</h2><p>${SERVER
     ? T("Ноды ещё не прислали проекты: запустите <code>aiflow up</code> в каталоге проекта на ноде.", "The nodes have not sent any projects yet: run <code>aiflow up</code> in a project folder on a node.")
     : T("Служба работает, но не знает ни одного проекта. Откройте терминал в папке проекта и выполните <code>aiflow up</code> — проект появится здесь и в списке слева сам.",
@@ -237,6 +238,10 @@ export function gotoTask(ref) {
   if (!t) return;
   showTab("tasks");
   if (S.selProj && S.selProj !== key) { S.selProj = ""; saveSel(); }  // доска показывает другой проект: снова все
+  const grp = S.last && curGroup(S.last);
+  if (grp && !grp.keys.includes(key)) {  // и другую группу: тоже снова все, и шаги — по всем проектам
+    S.selGroup = ""; if (S.stepScope === "group") S.stepScope = "all"; saveSel();
+  }
   if (S.stepsOpen && matchMedia("(max-width: 1439px)").matches) { S.stepsOpen = false; paintSteps(); }  // панель закрыла бы строку
   if (projClosed.has(key)) toggleProject(key);
   if (isEnded(t)) showEnded.add(key);

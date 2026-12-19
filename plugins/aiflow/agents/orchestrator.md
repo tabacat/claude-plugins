@@ -78,7 +78,8 @@ the panel button as the way to open the session.
   session. On the event «интерактивная сессия ждёт вас», tell the user to open it with «Открыть
   сессию» in the panel or with `claude attach <session id>`, and give the URLs from the event (dev
   servers of the task). The user works there, not here.
-- `aiflow after <id> <other id>`: start a task after another one is merged (`--remove` to undo). Use it
+- `aiflow after <id> <other id>`: make a task wait for another one (`--remove` to undo): its planning
+  starts when the other one goes to review, its work after the other one is merged. Use it
   when the user asks to order tasks.
 - `aiflow amend <id> --file <file>`: amend a task in progress, when the user asks to add or
   change something in it ("add … to task X"). Use the user's words. Write the file in a temporary
