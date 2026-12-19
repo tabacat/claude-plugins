@@ -8,6 +8,7 @@ import { isEnded, railPaint } from "./columns.js";
 import { blockersOf, refOf } from "./deps.js";
 import { SS_ROLE, ssContinuation, ssItems, ssRole, ssWord } from "./bricks.js";
 import { boardRepaint, setHTML } from "./render.js";
+import { conLog } from "./conlog.js";
 import { CON, CON_DOCK_KEY, CON_EXT, CON_HOME, CON_KEY, CON_NARROW, CON_OFF, CON_WIDE, conAdd, conClaim, conConnect, conDropWs, conFit, conHeld, conIcon, conKey, conOpen, conOut, conOutAdd, conOutDrop, conOutSet, conSave, conShow, conTab, conTrustWatch } from "./console.js";
 
 // Сессия вкладки задачи из session_steps: в виде text — выбранная, в терминале — сессия Claude с sid вкладки
@@ -19,6 +20,7 @@ export function conItemOf(c) {
 // Отпустить терминал вкладки: служба закрывает attach (сессия работает дальше), xterm остаётся для следующей консоли
 export async function conDetach(c) {
   const id = c.terminal;
+  conLog("detach", c);
   conDropWs(c);
   c.terminal = null;
   c.state = "exited";
@@ -58,6 +60,7 @@ export async function conItem(project, task, key) {
   tab.view = "text";
   tab.sel = key;
   if (s.kind === "claude") { tab.sid = s.sid; if (tab.kind === "reviewer") tab.kind = "attach"; }  // «Продолжить» откроет именно её
+  conLog("view_text", tab, { item: s.state, why: "picked" });
   conShow(tab.key);
   boardRepaint();
 }
@@ -335,7 +338,7 @@ export function conTick() {
     const t = findTask(c.project, c.task);
     if (c.state === "none") {
       if (t && t.session && t.session.id) conOpen("open_session", c.project, c.task, null, true);
-    } else if (!CON_WIN) conFollow(c, t);
+    } else conFollow(c, t);
   }
   conPaint();
 }
@@ -345,27 +348,43 @@ export function conTick() {
 // переходит к тексту этой сессии с «Продолжить», как по щелчку на остановленную. Иначе claude attach, выходя, уводит
 // терминал с экрана чата и оставляет только «Session … has exited». Консоль resume (её открыли «Продолжить») не трогаем.
 // Раз на sid.
+// Сессия ждёт хода (idle: ход кончился, она жива): вкладка attach остаётся в терминале, пока claude attach идёт, и
+// переходит к тексту, когда он закончился сам (exited или elsewhere) — иначе в вкладке остаются «Session … has exited».
 async function conFollow(c, t) {
-  if (!t || !c.sid || c.kind === "reviewer" || c.followed === c.sid) return;
+  if (!t || !c.sid || c.kind === "reviewer") return;
   const items = ssItems(t);
   const me = items.find(x => x.kind === "claude" && x.sid === c.sid);
-  if (!me || (me.state !== "ended" && me.state !== "failed")) return;
   const old = c.sid;
-  if (!items.some(x => x.kind === "claude" && x.continues === old)) {
-    if (c.kind !== "attach") return;
+  // each reason is logged once per sid (skipLog), so the log shows why a tab did not switch without a line per tick
+  const skip = (why) => { if (c.skipLog !== old + why) { c.skipLog = old + why; conLog("follow", c, { why: "skipped: " + why, item: me ? me.state : null }); } };
+  if (c.followed === c.sid) return skip("already followed");
+  if (!me) return skip("no session item");
+  const idle = me.state === "idle";
+  if (!idle && me.state !== "ended" && me.state !== "failed") return skip("session is running");
+  if (idle) {
+    if (c.kind !== "attach") return skip("not an attach tab");
+    if (c.view === "text" || c.busy) return skip("text view or busy");
+    if (c.terminal && c.state === "running") return skip("attach still running");  // пользователь смотрит в сессию, которая ждёт хода
+    if (c.state !== "exited" && c.state !== "elsewhere") return skip("terminal not ended");
+  } else if (!items.some(x => x.kind === "claude" && x.continues === old)) {
+    if (c.kind !== "attach") return skip("not an attach tab");
+  } else {
     c.followed = old;
-    if (c.terminal) await conDetach(c);
-    // пока закрывали терминал, вкладку открыли снова («Продолжить», другая сессия): новую консоль не прячем
-    if (c.sid !== old || c.view === "text" || c.terminal || c.busy || c.kind !== "attach") return;
-    c.view = "text";
-    c.sel = me.key;
-    conSave();
-    conPaint();
+    conLog("follow", c, { why: "continuation", item: me.state });
+    if (c.terminal) await conDetach(c);  // attach остановленной сессии больше ничего не покажет
+    conOpen("open_session", c.project, c.task, old, true);
     return;
   }
   c.followed = old;
-  if (c.terminal) await conDetach(c);  // attach остановленной сессии больше ничего не покажет
-  conOpen("open_session", c.project, c.task, old, true);
+  conLog("follow", c, { why: idle ? "idle, attach ended" : "no continuation", item: me.state });
+  if (c.terminal) await conDetach(c);
+  // пока закрывали терминал, вкладку открыли снова («Продолжить», другая сессия): новую консоль не прячем
+  if (c.sid !== old || c.view === "text" || c.terminal || c.busy || c.kind !== "attach") return;
+  c.view = "text";
+  c.sel = me.key;
+  conLog("view_text", c, { item: me.state });
+  conSave();
+  conPaint();
 }
 // Вкладки после открытия окна: сохранённые в localStorage и консоли службы, которых среди них нет
 export async function conRestore() {
@@ -401,6 +420,7 @@ export async function conRestore() {
     if (c.view === "text" && info.state !== "running") continue;
     Object.assign(c, { terminal: info.id, sid: info.sid, kind: info.kind, state: info.state, exitCode: info.exitCode ?? null, view: "term", sel: null });
   }
+  for (const c of CON.tabs) conLog("restore", c, { alive: !!alive(c) });
   for (const c of CON.tabs) if (alive(c)) conConnect(c);
   for (const c of CON.tabs) if (c.kind === "trust" && alive(c) && c.state === "running") conTrustWatch(c);  // шаг доверия после перезагрузки панели
   CON.active = conTab(saved.active) ? saved.active : null;

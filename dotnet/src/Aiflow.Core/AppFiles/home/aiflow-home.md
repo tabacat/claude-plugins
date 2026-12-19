@@ -31,6 +31,7 @@ The home folder is `~/.aiflow` (the variable `AIFLOW_HOME` overrides it). It is 
 | `projects.json` | the projects of the service: `{"projects": [{"root", "added_at"}]}`. Change it with `aiflow up` / `aiflow forget`, not by hand |
 | `service.json` | the running service: pid, version, port, `panel_error`, `started_at` |
 | `service.log` | the output of the service start and its last errors: read it first when the service or the panel does not work |
+| `panel-console.log` | the events of the panel's session consoles, one JSON object per line (`at`, `ev`, `tab`, `sid`, …); read it when a console tab behaved wrongly. At 2 MB it becomes `panel-console.log.1` |
 | `service.down` | present while the service is stopped on purpose (`aiflow down`) |
 | `inbox/` | messages waiting for a session (`inbox/<sid>.json`); delivered ones go to `inbox-delivered/` |
 | `node/` | the node of this machine when it is joined to an aiflow server (`node.json`, `status.json`) |
