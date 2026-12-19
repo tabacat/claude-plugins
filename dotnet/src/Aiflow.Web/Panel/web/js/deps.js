@@ -1,5 +1,5 @@
 // Dependencies between tasks and the task state.
-// Moved from the inline script of ui.html; main.js calls initDeps() in the old statement order.
+// Moved from the inline script of ui.html; it only declares (no init: it had no top-level statements).
 import { S } from "./state.js";
 import { T, esc } from "./core.js";
 import { findTask } from "./dialogs.js";

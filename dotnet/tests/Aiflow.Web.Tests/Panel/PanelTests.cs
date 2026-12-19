@@ -365,9 +365,11 @@ public sealed partial class PanelTests : IDisposable
             Assert.Contains(" src=\"", script.Value, StringComparison.Ordinal);
         }
 
-        // every style is linked once, base first (its tokens are used by the rest), and no file is larger than ~40 KB
+        // every style is linked once, in the order of the blocks of the old style element (the cascade), and no file is
+        // larger than ~40 KB
         var links = Regex.Matches(page, "<link rel=\"stylesheet\" href=\"(css/[^\"]+)\">").Select(m => m.Groups[1].Value).ToList();
-        Assert.Equal("css/base.css", links[0]);
+        string[] cascade = ["base", "controls", "shell", "console", "stats", "board", "bricks", "goals", "menus", "usage", "settings", "dialogs", "window"];
+        Assert.Equal(cascade.Select(n => $"css/{n}.css"), links);
         Assert.Equal(PanelFiles.Names().Where(n => n.StartsWith("css/", StringComparison.Ordinal)).Order(StringComparer.Ordinal),
             links.Order(StringComparer.Ordinal));
         foreach (var name in PanelFiles.Names().Append("ui.html"))

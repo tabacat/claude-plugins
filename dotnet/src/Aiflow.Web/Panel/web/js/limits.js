@@ -1,5 +1,5 @@
 // Subscription limits (service only).
-// Moved from the inline script of ui.html; main.js calls initLimits() in the old statement order.
+// Moved from the inline script of ui.html; it only declares (no init: it had no top-level statements).
 import { $, LOC, SERVER, T, esc } from "./core.js";
 import { setHTML } from "./render.js";
 

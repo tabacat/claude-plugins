@@ -1,5 +1,5 @@
 // The offline banner and loading the state.
-// Moved from the inline script of ui.html; main.js calls initLoad() in the old statement order.
+// Moved from the inline script of ui.html; it only declares (no init: it had no top-level statements).
 import { S } from "./state.js";
 import { $, SERVER, T, api, applyLang, esc, toast } from "./core.js";
 import { isEnded } from "./columns.js";

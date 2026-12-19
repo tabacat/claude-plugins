@@ -1,5 +1,5 @@
 // The board: task rows of every project.
-// Moved from the inline script of ui.html; main.js calls initBoard() in the old statement order.
+// Moved from the inline script of ui.html; it only declares (no init: it had no top-level statements).
 import { S } from "./state.js";
 import { CHEV, SERVER, T, esc, prButton, showEnded } from "./core.js";
 import { cyclesTitle, cyclesTotal, dis, fullTime, newestCreatedFirst, newestFirst, num, rowMoney, time, tokens } from "./actions.js";

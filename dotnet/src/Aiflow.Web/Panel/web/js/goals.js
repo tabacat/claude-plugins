@@ -1,5 +1,5 @@
 // Goals (kind: goal).
-// Moved from the inline script of ui.html; main.js calls initGoals() in the old statement order.
+// Moved from the inline script of ui.html; it only declares (no init: it had no top-level statements).
 import { S } from "./state.js";
 import { SERVER, T, esc, postAction, toast } from "./core.js";
 import { dialog, field } from "./dialogs.js";
