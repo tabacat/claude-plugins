@@ -1,6 +1,6 @@
 /* цель (макет v2.2.0, GoalRow): группа на доске — строка цели, брусок её сессии и «Журнал кругов», под ними задачи круга */
 .goal-group { position: relative; display: flex; flex-direction: column; gap: 9px; padding: 12px 16px; border-top: 1px solid var(--line);
-  background: var(--goal-wrap); box-shadow: inset 3px 0 0 var(--goal); transition: opacity .15s; }
+  background: var(--goal-wrap); box-shadow: inset 0 0 0 1.5px var(--goal-line); transition: opacity .15s; }
 .rows > .goal-group:first-child { border-top: 0; border-radius: 12px 12px 0 0; }
 .rows > .goal-group:last-child { border-radius: 0 0 12px 12px; }
 .rows > .goal-group:only-child { border-radius: 12px; }
@@ -49,11 +49,39 @@
   background: var(--surface); color: var(--goal-text); border: 1px solid var(--goal-line); }
 .gdec:disabled { cursor: default; opacity: 1; }
 .gfoot { padding: 8px; font-size: 12px; line-height: 1.4; color: var(--faint); }
-.gkids { margin-left: 26px; padding-left: 14px; border-left: 2px solid var(--goal-line); display: flex; flex-direction: column; gap: 6px; }
-.gpast { display: flex; align-items: center; gap: 8px; padding: 2px 0; font-size: 12.5px; color: var(--muted); }
-.gpast .gok { flex: none; width: 14px; height: 14px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center;
-  font-size: 9px; font-weight: 700; background: var(--goal-fill); color: var(--goal-text); }
-.gcur { font-size: 11.5px; font-weight: 600; color: var(--goal-text); padding-top: 2px; }
+.gkids { margin-left: 26px; display: flex; flex-direction: column; gap: 6px; }
+/* круги цели (макет GoalRow): строка-заголовок со шевроном и кружком, под ней задачи круга */
+.gr-list { display: flex; flex-direction: column; gap: 2px; }
+.gr { display: flex; flex-direction: column; }
+.gr-head { display: flex; align-items: center; gap: 8px; width: 100%; min-width: 0; min-height: 0; box-sizing: border-box; padding: 6px 8px; border: 0; border-radius: 8px;
+  background: transparent; text-align: left; font-size: 12.5px; color: var(--goal-text); }
+.gr.cur > .gr-head { background: var(--goal-open); color: var(--goal-ink); }
+.gr-chev { flex: none; width: 10px; height: 10px; transition: transform .15s; }
+.gr-head[aria-expanded="true"] .gr-chev { transform: rotate(90deg); }
+.gr-mark { flex: none; width: 16px; height: 16px; box-sizing: border-box; border-radius: 50%; display: flex; align-items: center; justify-content: center;
+  font-size: 10px; font-weight: 700; }
+.gr.past .gr-mark { background: var(--goal-fill); color: var(--goal-text); }
+.gr.cur .gr-mark { background: var(--goal-strong); }
+.gr.future .gr-mark { border: 1.5px dashed var(--faint); }
+.gr-n { flex: none; font-weight: 650; white-space: nowrap; }
+.gr-sum { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-2); }
+.gr.cur .gr-sum { color: var(--goal-ink); }
+.gr-res { margin-left: auto; padding-left: 8px; flex: none; font-size: 11.5px; font-weight: 500; white-space: nowrap; color: var(--ok-text); }
+.gr.cur .gr-res { color: var(--goal-text); }
+.gr.future .gr-head { color: var(--faint); }
+.gr.future .gr-sum, .gr.future .gr-res { color: var(--faint); }
+.gr-body { padding: 4px 0 8px 26px; display: flex; flex-direction: column; gap: 6px; }
+.gr-it { position: relative; display: flex; align-items: center; gap: 10px; padding: 9px 14px; min-width: 0; font-size: 13px; }
+.gr-it + .gr-it { border-top: 1px solid var(--line); }
+.gr-ok { flex: none; width: 16px; height: 16px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 10px; font-weight: 700;
+  background: var(--pr-draft); color: var(--pr-draft-ink); }
+.gr-id { flex: none; font-size: 13.5px; font-weight: 650; color: var(--ink-2); white-space: nowrap; }
+.gr-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
+.gr-end { margin-left: auto; flex: none; display: flex; align-items: center; gap: 8px; }
+.gr-meta { font-size: 11.5px; color: var(--faint); white-space: nowrap; }
+.gr-it .chip.pr { min-height: 20px; padding: 2px 8px; font-size: 11.5px; }
+/* место под кнопку «Все шаги» (её добавит отдельная задача): ширина кнопки макета */
+.gr-steps { flex: none; width: 82px; height: 28px; }
 .gcard { background: var(--surface); border-radius: 10px; box-shadow: inset 0 0 0 1px var(--line); display: flex; flex-direction: column; }
 .gnone { font-size: 12.5px; color: var(--faint); padding: 2px 0 4px; }
 .goal-group > .tl1 .tid { font-weight: 650; }

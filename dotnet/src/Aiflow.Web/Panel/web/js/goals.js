@@ -3,7 +3,7 @@
 import { S } from "./state.js";
 import { SERVER, T, esc, postAction, toast } from "./core.js";
 import { dialog, field } from "./dialogs.js";
-import { dis, dur } from "./actions.js";
+import { dis, dur, fullTime, time } from "./actions.js";
 import { isClosed } from "./columns.js";
 import { refOf } from "./deps.js";
 import { render } from "./render.js";
@@ -104,6 +104,48 @@ export function goalBrick(p, t, n, cur) {
   return `<div class="brick goal g-${esc(g.state)}">${head}<div class="note" data-tip="${esc(note)}">${esc(note)}</div>${acts ? `<div class="bacts">${acts}</div>` : ""}</div>`;
 }
 export const goalOpen = new Map();
+// Раскрытые и свёрнутые круги цели: ключ «ссылка цели#круг»; без записи — раскрыт только текущий круг
+export const roundOpen = new Map();
+const CHEV_S = `<svg class="gr-chev" width="10" height="10" viewBox="0 0 12 12" aria-hidden="true"><path d="M4 2l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+// Строка смерженной задачи прошлого круга: id, название, когда смержена, метка PR; справа место под «Все шаги».
+// Задачи нет в данных — только её id
+function pastTask(c, id) {
+  if (!c) return `<div class="gr-it"><span class="gr-ok" aria-hidden="true">✓</span><span class="gr-id">${esc(id)}</span></div>`;
+  const at = c.state_at || c.updated_at;
+  const meta = at ? `<span class="gr-meta" title="${esc(fullTime(at))}">${T("смержена", "merged")} ${esc(time(at))}</span>` : "";
+  const pr = c.pr ? (c.pr_url ? `<a class="chip pr pr-merged" href="${esc(c.pr_url)}" target="_blank" rel="noopener noreferrer">PR #${esc(c.pr)}</a>` : `<span class="chip pr pr-merged">PR #${esc(c.pr)}</span>`) : "";
+  return `<div class="gr-it"><span class="gr-ok" aria-hidden="true">✓</span><span class="gr-id">${esc(c.id)}</span><span class="gr-title">${esc(c.title)}</span>`
+    + `<span class="gr-end">${meta}${pr}<span class="gr-steps" data-slot="steps"></span></span></div>`;
+}
+// Все круги цели строками: прошлые (свёрнуты, внутри их смерженные задачи), текущий (раскрыт, внутри curBody) и будущие до лимита (свёрнуты).
+// Достигнутая цель — все круги прошлые, у снятой будущих кругов нет
+export function goalRoundList(p, t, n, curBody) {
+  const g = t.goal_info, me = refOf(p.key, t.id), done = g.state === "reached", stopped = g.state === "stopped";
+  const log = new Map(goalRounds(p, t, n).map(e => [e.round, e]));
+  const last = done ? Math.max(n, ...log.keys()) : stopped ? n : Math.max(g.max || 0, n, ...log.keys());
+  const byId = new Map((p.tasks || []).map(c => [c.id, c]));
+  let html = "";
+  for (let r = 1; r <= last; r++) {
+    const kind = done || r < n ? "past" : r === n ? "cur" : "future", e = log.get(r), key = `${me}#${r}`;
+    const open = roundOpen.has(key) ? roundOpen.get(key) : kind === "cur";
+    const ids = e && e.tasks ? e.tasks : [];
+    const sum = kind === "future" ? T("впереди", "ahead") : e && e.summary ? e.summary : ids.join(", ");
+    const res = kind === "future" || !e ? "" : roundResult(e, kind === "cur" && g.state === "human") + (e.total ? " · " + tasksWord(e.total) : "");
+    let body = "";
+    if (open) {
+      if (kind === "future") body = `<div class="gr-note">${esc(T(`Задачи круга поставит сессия цели, когда закончится круг ${r - 1}.`, `The goal session queues the round's tasks when round ${r - 1} ends.`))}</div>`;
+      else if (kind === "cur") body = curBody;
+      else {
+        const items = ids.map(id => [id, byId.get(id)]).filter(([, c]) => !c || c.state === "merged" || c.state === "done");
+        body = items.length ? `<div class="gcard gr-items">${items.map(([id, c]) => pastTask(c, id)).join("")}</div>` : `<div class="gr-note">${esc(T("В этом круге задач не было.", "There were no tasks in this round."))}</div>`;
+      }
+    }
+    html += `<div class="gr ${kind}${open ? " open" : ""}"><button type="button" class="gr-head" data-ground="${esc(key)}" aria-expanded="${open}" title="${esc((open ? T("Свернуть круг ", "Collapse round ") : T("Показать круг ", "Show round ")) + r)}">`
+      + `${CHEV_S}<span class="gr-mark" aria-hidden="true">${kind === "past" ? "✓" : ""}</span><span class="gr-n">${esc(T(`Круг ${r}`, `Round ${r}`))}</span>`
+      + `<span class="gr-sum">${esc(sum)}</span><span class="gr-res">${esc(res)}</span></button>${open ? `<div class="gr-body">${body}</div>` : ""}</div>`;
+  }
+  return `<div class="gr-list">${html}</div>`;
+}
 export function setGoalLog(ref) {
   S.openGoalLog = ref;
   if (ref) { S.openMenu = null; S.openSteps = null; }

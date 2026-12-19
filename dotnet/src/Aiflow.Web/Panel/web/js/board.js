@@ -5,7 +5,7 @@ import { CHEV, SERVER, T, esc, prButton, showEnded } from "./core.js";
 import { cyclesTitle, cyclesTotal, dis, fullTime, newestCreatedFirst, newestFirst, num, rowMoney, time, tokens } from "./actions.js";
 import { waitActs } from "./usage.js";
 import { goalTag, isClosed, isEnded, serveChip } from "./columns.js";
-import { GOAL_WORD, goalBrick, goalChip, goalCur, goalLog, goalOpen, goalRound, goalRounds, roundResult, tasksWord } from "./goals.js";
+import { GOAL_WORD, goalBrick, goalChip, goalCur, goalLog, goalOpen, goalRound, goalRoundList } from "./goals.js";
 import { holdsChip, refOf, related, stateOf, stepCount } from "./deps.js";
 import { amChip, amHook, ciChip } from "./ci.js";
 import { SS_ICON, bricks, extSid, headItem, openedKey, ssAttrs, stepsWin } from "./bricks.js";
@@ -123,8 +123,6 @@ export function renderBoard(p) {
     const lg = goalLog(p, t, n);
     let kids = "";
     if (open) {
-      const past = goalRounds(p, t, n).filter(e => e.round < n).map(e => `<div class="gpast"><span class="gok" aria-hidden="true">✓</span><span>${esc(T(`Круг ${e.round}: `, `Round ${e.round}: `)
-        + (e.total ? tasksWord(e.total) + ", " + roundResult(e) : T("задач не было", "no tasks")))}</span></div>`).join("");
       // задачи текущего круга и незакрытые задачи прошлых кругов — обычные строки; isKid: незакрытая задача
       // достигнутой или снятой цели — обычная активная строка доски, здесь её нет, чтобы не показать дважды
       const mine = p.tasks.filter(c => isKid(c) && c.goal === t.id && ((c.goal_round || 1) === n || !isEnded(c))).sort(newestCreatedFirst);
@@ -133,9 +131,10 @@ export function renderBoard(p) {
         : g.state === "deciding" ? T(`Задачи круга ${n} появятся, когда сессия цели их поставит.`, `The tasks of round ${n} appear when the goal session queues them.`)
         : g.state === "waiting" ? T(`Задачи круга ${n} идут: ${cur.running}.`, `The tasks of round ${n} are running: ${cur.running}.`)
         : T("Задач в этом круге нет.", "No tasks in this round.");
-      kids = `<div class="gkids">${past}` + (mine.length
-        ? `<div class="gcur">${T(`Круг ${n} · задачи`, `Round ${n} · tasks`)}</div><div class="gcard">${mine.map(c => row(c, T(`круг ${c.goal_round || n} · одобряет очередь`, `round ${c.goal_round || n} · the queue approves`))).join("")}</div>`
-        : `<div class="gnone">${esc(none)}</div>`) + `</div>`;
+      const curBody = mine.length
+        ? `<div class="gcard">${mine.map(c => row(c, T(`круг ${c.goal_round || n} · одобряет очередь`, `round ${c.goal_round || n} · the queue approves`))).join("")}</div>`
+        : `<div class="gnone">${esc(none)}</div>`;
+      kids = `<div class="gkids">${goalRoundList(p, t, n, curBody)}</div>`;
     }
     const cls = rel ? (me === S.hl ? " focus" : rel.has(me) ? "" : " dim") : "";
     return `<div class="goal-group${cls}" data-row="${esc(me)}">
