@@ -44,11 +44,6 @@ public sealed class DesktopTests : ServiceCase
         {
             _ran.Add(cmd);
             _envs.Add(env ?? new Dictionary<string, string>());
-            if (env is not null && env.TryGetValue("AIFLOW_LNK", out var lnk))
-            {
-                File.WriteAllText(lnk, "lnk");
-            }
-
             return new ProcessResult(cmd, 0, string.Empty, string.Empty);
         },
         Variable = name => _variables.GetValueOrDefault(name),
@@ -96,7 +91,7 @@ public sealed class DesktopTests : ServiceCase
             Assert.Equal(shell, link.Target);
             Assert.Equal(string.Empty, link.Arguments);
             Assert.Equal(InstallHooks.DesktopAppId, link.AppId);
-            Assert.DoesNotContain(_envs, e => e.ContainsKey("AIFLOW_LNK") && e["AIFLOW_LNK"] == link.Lnk);
+            Assert.Empty(_ran); // no PowerShell for the shortcuts
         }
         finally
         {
@@ -297,6 +292,7 @@ public sealed class DesktopTests : ServiceCase
             var lnk = Assert.Single(_links);
             Assert.Equal(Exe, lnk.Target);
             Assert.Equal("desktop service", lnk.Arguments);
+            Assert.True(string.IsNullOrEmpty(lnk.AppId));
         }
         finally
         {
