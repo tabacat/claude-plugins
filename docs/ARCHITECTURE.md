@@ -10,7 +10,9 @@
   нода, hub), его установщики (Velopack `Setup.exe` для Windows, `dotnet/install.sh` для Linux) и выпуски
   `<версия>` (до 2.0 — `app-v<версия>`). Карта проектов — `dotnet/README.md` и `dotnet/ARCHITECTURE.md`.
 - `dotnet/src/Aiflow.Core/AppFiles/` — встроенные тексты: `prompts/` (промпты планировщика), `templates/` (файлы
-  `aiflow init` и промпты ревьюера); `dotnet/src/Aiflow.Web/Panel/web/` — значки, шрифты, манифесты PWA панели,
+  `aiflow init` и промпты ревьюера); `dotnet/src/Aiflow.Web/Panel/ui.html` — разметка страницы панели, её стили —
+  `Panel/web/css/*.css`, её код — ES-модули `Panel/web/js/*.js` (вход `main.js`, общее изменяемое состояние — объект
+  `S` из `state.js`); `dotnet/src/Aiflow.Web/Panel/web/` — также значки, шрифты, манифесты PWA панели,
   `vendor/` (xterm.js, addon-fit и addon-webgl с лицензиями для консоли панели: PTY в службе, `Aiflow.Service/Terminal/`).
   `AppFiles/home/aiflow-home.md` — скилл координатора aiflow (`Aiflow.Queue/HomeCoordinator`: чат Claude в домашней
   папке aiflow, кнопка «Координатор» панели); пишется в `<home>/.claude/skills/aiflow-home/SKILL.md`.

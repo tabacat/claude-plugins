@@ -23,6 +23,18 @@ public sealed partial class PanelTests : IDisposable
     [GeneratedRegex("nonce-([^']+)'")]
     private static partial Regex CspNonce();
 
+    // the served page and every served style and module of it: for a string that must be nowhere in what the hub serves
+    private static async Task<string> ServedWholeAsync(HttpClient client)
+    {
+        var whole = new System.Text.StringBuilder(await client.GetStringAsync("/"));
+        foreach (var name in PanelFiles.Names())
+        {
+            whole.Append('\n').Append(await client.GetStringAsync("/" + name));
+        }
+
+        return whole.ToString();
+    }
+
     [Fact]
     public async Task Anonymous_page_goes_to_oidc()
     {
@@ -106,13 +118,14 @@ public sealed partial class PanelTests : IDisposable
         using var user = await _host.UserAsync();
 
         var html = await user.GetStringAsync("/");
+        var render = await user.GetStringAsync("/js/render.js");
 
         Assert.Contains("id=\"pset\"", html, StringComparison.Ordinal);
         // the gear stands in the project heading right after the folder icon, not among the queue buttons
-        Assert.Contains("folderBtn(k)}${psBtn}</h2>", html, StringComparison.Ordinal);
-        Assert.Contains("<div class=\"pacts\">${qbtn}${forget}</div>", html, StringComparison.Ordinal);
-        Assert.Contains("data-psettings=\"${k}\"", html, StringComparison.Ordinal);
-        Assert.DoesNotContain("id=\"rmproj\"", html, StringComparison.Ordinal);
+        Assert.Contains("folderBtn(k)}${psBtn}</h2>", render, StringComparison.Ordinal);
+        Assert.Contains("<div class=\"pacts\">${qbtn}${forget}</div>", render, StringComparison.Ordinal);
+        Assert.Contains("data-psettings=\"${k}\"", render, StringComparison.Ordinal);
+        Assert.DoesNotContain("id=\"rmproj\"", await ServedWholeAsync(user), StringComparison.Ordinal);
         // the per-project forms live inside the modal, after its opening tag
         var modal = html.IndexOf("id=\"pset\"", StringComparison.Ordinal);
         foreach (var id in new[] { "rmform", "descform", "testform", "coordset", "explorer" })
@@ -127,26 +140,29 @@ public sealed partial class PanelTests : IDisposable
         using var user = await _host.UserAsync();
 
         var html = await user.GetStringAsync("/");
+        var render = await user.GetStringAsync("/js/render.js");
+        var dialogs = await user.GetStringAsync("/js/dialogs.js");
+        var columns = await user.GetStringAsync("/js/columns.js");
 
         // «+» at the heading of the list: hidden until the state says the panel is the service one
         Assert.Contains("<button type=\"button\" class=\"addp\" id=\"addproj\" hidden aria-label=\"Добавить проект\"", html, StringComparison.Ordinal);
-        Assert.Contains("$(\"addproj\").hidden = !(s.service && !SERVER)", html, StringComparison.Ordinal);
+        Assert.Contains("$(\"addproj\").hidden = !(s.service && !SERVER)", render, StringComparison.Ordinal);
         foreach (var id in new[] { "addp-dir", "addp-checks", "addp-name", "addp-base", "addp-par", "addp-pick" })
         {
-            Assert.Contains($"id=\"{id}\"", html, StringComparison.Ordinal);
+            Assert.Contains($"id=\"{id}\"", dialogs, StringComparison.Ordinal);
         }
 
-        Assert.Contains("action: \"probe_project\"", html, StringComparison.Ordinal);
-        Assert.Contains("action: \"add_project\"", html, StringComparison.Ordinal);
-        Assert.Contains("origin не задан — PR и CI не будут видны", html, StringComparison.Ordinal);
-        Assert.Contains("проект уже есть в службе", html, StringComparison.Ordinal);
+        Assert.Contains("action: \"probe_project\"", dialogs, StringComparison.Ordinal);
+        Assert.Contains("action: \"add_project\"", dialogs, StringComparison.Ordinal);
+        Assert.Contains("origin не задан — PR и CI не будут видны", dialogs, StringComparison.Ordinal);
+        Assert.Contains("проект уже есть в службе", dialogs, StringComparison.Ordinal);
         // remove confirm: the sentence about working sessions only when there are some
-        Assert.Contains("Убрать проект ${p.name} из службы?", html, StringComparison.Ordinal);
-        Assert.Contains("const now = n ? \" \" + T(`Сейчас в работе ${n} ${plRu(n, \"сессия\", \"сессии\", \"сессий\")}", html, StringComparison.Ordinal);
+        Assert.Contains("Убрать проект ${p.name} из службы?", dialogs, StringComparison.Ordinal);
+        Assert.Contains("const now = n ? \" \" + T(`Сейчас в работе ${n} ${plRu(n, \"сессия\", \"сессии\", \"сессий\")}", dialogs, StringComparison.Ordinal);
         // the base CI chip in the project row of the left list, the PR CI chip in the first line of a step card
         // and the CD chip of the last merge right after it
-        Assert.Contains("${rowCiChip(p)}${rowCdChip(p)}</span>${projBar(c)}", html, StringComparison.Ordinal);
-        Assert.Contains("<span class=\"sci\">${ciChip(me, t)}</span>", html, StringComparison.Ordinal);
+        Assert.Contains("${rowCiChip(p)}${rowCdChip(p)}</span>${projBar(c)}", columns, StringComparison.Ordinal);
+        Assert.Contains("<span class=\"sci\">${ciChip(me, t)}</span>", columns, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -198,6 +214,8 @@ public sealed partial class PanelTests : IDisposable
     [InlineData("/node/v1/ping", false)]
     [InlineData("/healthz", false)]
     [InlineData("/fonts/mona-sans-vf.woff2", false)]
+    [InlineData("/js/main.js", false)]
+    [InlineData("/css/base.css", false)]
     [InlineData("/", true)]
     [InlineData("/no-such-page", false)]
     public async Task Security_headers_are_on_every_response(string path, bool signedIn)
@@ -310,15 +328,68 @@ public sealed partial class PanelTests : IDisposable
     }
 
     [Fact]
+    public async Task Every_style_and_module_is_served_anonymously_with_no_cache_and_an_etag()
+    {
+        await PanelFiles.AssertServedAsync(_host.Client, "/");
+    }
+
+    [Theory]
+    [InlineData("/js/nope.js")]
+    [InlineData("/css/nope.css")]
+    [InlineData("/js/..%2Fui.html")]
+    [InlineData("/js/%2e%2e%2fui.html")]
+    [InlineData("/css/..%5Cui.html")]
+    [InlineData("/js/..%2Fvendor%2Fxterm.js")]
+    [InlineData("/js/MAIN.JS")]
+    [InlineData("/css/main.js")]
+    [InlineData("/js/base.css")]
+    [InlineData("/js/")]
+    [InlineData("/css/")]
+    public async Task Unknown_style_and_module_names_and_traversal_attempts_return_404(string path)
+    {
+        var response = await _host.Client.GetAsync(path);
+
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+    }
+
+    [Fact]
+    public void Page_is_a_shell_that_links_its_styles_in_order_and_one_module_entry()
+    {
+        var page = PanelFiles.Read("ui.html");
+
+        // the markup only: no inline style block and no inline script any more
+        Assert.DoesNotContain("<style", page, StringComparison.Ordinal);
+        Assert.Matches("<script type=\"module\" nonce=\"__AIFLOW_NONCE__\" src=\"js/main.js\"></script>\\s*</body>", page);
+        foreach (Match script in ScriptTag().Matches(page))
+        {
+            Assert.Contains(" src=\"", script.Value, StringComparison.Ordinal);
+        }
+
+        // every style is linked once, in the order of the blocks of the old style element (the cascade), and no file is
+        // larger than ~40 KB
+        var links = Regex.Matches(page, "<link rel=\"stylesheet\" href=\"(css/[^\"]+)\">").Select(m => m.Groups[1].Value).ToList();
+        string[] cascade = ["base", "controls", "shell", "console", "stats", "board", "bricks", "goals", "menus", "usage", "settings", "dialogs", "window"];
+        Assert.Equal(cascade.Select(n => $"css/{n}.css"), links);
+        Assert.Equal(PanelFiles.Names().Where(n => n.StartsWith("css/", StringComparison.Ordinal)).Order(StringComparer.Ordinal),
+            links.Order(StringComparer.Ordinal));
+        foreach (var name in PanelFiles.Names().Append("ui.html"))
+        {
+            Assert.True(System.Text.Encoding.UTF8.GetByteCount(PanelFiles.Read(name)) <= 40 * 1024, name);
+        }
+    }
+
+    [Fact]
     public void Plugin_page_loads_xterm_and_the_terminal_font_from_its_own_folders()
     {
-        var page = File.ReadAllText(PluginFile("ui.html"));
+        var page = PanelFiles.Read("ui.html");
+        var css = PanelFiles.Read("css/base.css");
 
         Assert.Contains("<link rel=\"stylesheet\" href=\"vendor/xterm.css\">", page, StringComparison.Ordinal);
         Assert.Contains("<script nonce=\"__AIFLOW_NONCE__\" src=\"vendor/xterm.js\"></script>", page, StringComparison.Ordinal);
         Assert.Contains("<script nonce=\"__AIFLOW_NONCE__\" src=\"vendor/addon-fit.js\"></script>", page, StringComparison.Ordinal);
         Assert.Contains("<script nonce=\"__AIFLOW_NONCE__\" src=\"vendor/addon-webgl.js\"></script>", page, StringComparison.Ordinal);
-        Assert.Contains("url(\"fonts/jetbrains-mono-latin-wght-normal.woff2\")", page, StringComparison.Ordinal);
+        // the style is served from css/: the fonts folder is its sibling
+        Assert.Contains("url(\"../fonts/jetbrains-mono-latin-wght-normal.woff2\")", css, StringComparison.Ordinal);
         Assert.True(File.Exists(PluginFile("web/fonts/jetbrains-mono-latin-wght-normal.woff2")));
         Assert.True(File.Exists(PluginFile("web/fonts/OFL-JetBrainsMono.txt")));
     }
@@ -333,30 +404,36 @@ public sealed partial class PanelTests : IDisposable
         // the torn-off console window is a page of the local panel only
         Assert.Equal(HttpStatusCode.NotFound, (await user.GetAsync("/terminal/abc")).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await user.GetAsync("/terminal/vendor/xterm.js")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await user.GetAsync("/terminal/js/main.js")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await user.GetAsync("/terminal/css/base.css")).StatusCode);
     }
 
     [Fact]
     public void Coordinator_button_opens_the_home_chat_and_is_hidden_in_the_hub()
     {
-        var page = File.ReadAllText(PluginFile("ui.html"));
+        var page = PanelFiles.Read("ui.html");
+        var core = PanelFiles.Read("js/core.js");
+        var console = PanelFiles.Read("js/console.js");
+        var consolePanel = PanelFiles.Read("js/console-panel.js");
 
         Assert.Contains("id=\"coordbtn\"", page, StringComparison.Ordinal);
-        Assert.Contains("$(\"coordbtn\"), document.querySelector('.tabs [data-tab=\"stats\"]')]) el.hidden = true;", page,
+        Assert.Contains("$(\"coordbtn\"), document.querySelector('.tabs [data-tab=\"stats\"]')]) el.hidden = true;", core,
             StringComparison.Ordinal);
         // the tab of the coordinator asks for the chat of the home folder, with no project
-        Assert.Contains("postAction({ action: \"open_orchestrator\", home: true, target: \"panel\" })", page, StringComparison.Ordinal);
-        Assert.Contains("project === CON_HOME ? \"h\"", page, StringComparison.Ordinal);
+        Assert.Contains("postAction({ action: \"open_orchestrator\", home: true, target: \"panel\" })", console, StringComparison.Ordinal);
+        Assert.Contains("project === CON_HOME ? \"h\"", console, StringComparison.Ordinal);
         // untrusted home: the trust step with its hint, polling of home_trusted and one automatic retry
-        Assert.Contains("action: \"home_trusted\"", page, StringComparison.Ordinal);
-        Assert.Contains("Claude Code ещё не доверяет папке aiflow", page, StringComparison.Ordinal);
-        Assert.Contains("Claude Code does not trust the aiflow folder yet", page, StringComparison.Ordinal);
-        Assert.Contains("if (d.trust)", page, StringComparison.Ordinal);
+        Assert.Contains("action: \"home_trusted\"", console, StringComparison.Ordinal);
+        Assert.Contains("Claude Code ещё не доверяет папке aiflow", consolePanel, StringComparison.Ordinal);
+        Assert.Contains("Claude Code does not trust the aiflow folder yet", consolePanel, StringComparison.Ordinal);
+        Assert.Contains("if (d.trust)", console, StringComparison.Ordinal);
     }
 
     [Fact]
     public void Settings_page_has_five_sections_and_saves_the_machine_settings()
     {
-        var page = File.ReadAllText(PluginFile("ui.html"));
+        var page = PanelFiles.Read("ui.html");
+        var settings = PanelFiles.Read("js/settings.js");
 
         // the nav: one button per card, the current one marked with aria-current
         foreach (var id in new[] { "st-gen", "st-ver", "st-node", "st-con", "st-lim" })
@@ -365,24 +442,24 @@ public sealed partial class PanelTests : IDisposable
             Assert.Contains($"<section class=\"st-card\" id=\"{id}\"", page, StringComparison.Ordinal);
         }
 
-        Assert.Contains("b.setAttribute(\"aria-current\", b.dataset.stsec === id ? \"true\" : \"false\")", page, StringComparison.Ordinal);
+        Assert.Contains("b.setAttribute(\"aria-current\", b.dataset.stsec === id ? \"true\" : \"false\")", settings, StringComparison.Ordinal);
         // the machine settings need no project: read with get_machine_settings, saved each with its own action
-        Assert.Contains("postAction({ action: \"get_machine_settings\" })", page, StringComparison.Ordinal);
+        Assert.Contains("postAction({ action: \"get_machine_settings\" })", settings, StringComparison.Ordinal);
         foreach (var action in new[] { "set_session_open", "set_console_keep_tabs", "set_limits_warn_percent", "set_limits_pace_notify", "set_limits_on_exhausted" })
         {
-            Assert.Contains($"saveMachine(\"{action}\"", page, StringComparison.Ordinal);
+            Assert.Contains($"saveMachine(\"{action}\"", settings, StringComparison.Ordinal);
         }
 
         // JSON types: a number for the threshold, booleans from the checkboxes
-        Assert.Contains("\"limits_warn_percent\", Number(e.target.value)", page, StringComparison.Ordinal);
-        Assert.Contains("\"console_keep_tabs\", e.target.checked", page, StringComparison.Ordinal);
+        Assert.Contains("\"limits_warn_percent\", Number(e.target.value)", settings, StringComparison.Ordinal);
+        Assert.Contains("\"console_keep_tabs\", e.target.checked", settings, StringComparison.Ordinal);
         // the opencode key: a password field, sent once, never stored by the page
         Assert.Contains("id=\"stockeyin\" class=\"st-in\" type=\"password\"", page, StringComparison.Ordinal);
-        Assert.Contains("postAction({ action: \"set_opencode_key\", value })", page, StringComparison.Ordinal);
-        var start = page.IndexOf("function ocKeyForm(open)", StringComparison.Ordinal);
-        var end = page.IndexOf("finally { btn.disabled = false; }", start, StringComparison.Ordinal);
+        Assert.Contains("postAction({ action: \"set_opencode_key\", value })", settings, StringComparison.Ordinal);
+        var start = settings.IndexOf("function ocKeyForm(open)", StringComparison.Ordinal);
+        var end = settings.IndexOf("finally { btn.disabled = false; }", start, StringComparison.Ordinal);
         Assert.True(start > 0 && end > start, "the opencode key form code was not found");
-        var keyCode = page[start..end];
+        var keyCode = settings[start..end];
         Assert.Contains("$(\"stockeyin\").value = \"\";", keyCode, StringComparison.Ordinal);
         foreach (var leak in new[] { "localStorage", "sessionStorage", "console.", "innerHTML", "textContent = value" })
         {
@@ -390,13 +467,13 @@ public sealed partial class PanelTests : IDisposable
         }
         // the server shows only the version: the machine cards and their nav items are hidden there
         Assert.Contains("for (const el of [$(\"st-gen\"), $(\"stnav-gen\"), $(\"st-node\"), $(\"stnav-node\"), $(\"st-con\"), $(\"stnav-con\"), $(\"st-lim\"), $(\"stnav-lim\")]) el.hidden = true;",
-            page, StringComparison.Ordinal);
+            PanelFiles.Read("js/core.js"), StringComparison.Ordinal);
     }
 
     [Fact]
     public void Coordinator_and_help_buttons_sit_on_top_of_the_project_list_not_in_the_header()
     {
-        var page = File.ReadAllText(PluginFile("ui.html"));
+        var page = PanelFiles.Read("ui.html");
 
         var plist = page.IndexOf("<aside class=\"plist\"", StringComparison.Ordinal);
         var plistEnd = page.IndexOf("</aside>", plist, StringComparison.Ordinal);
@@ -415,177 +492,195 @@ public sealed partial class PanelTests : IDisposable
     [Fact]
     public void Right_column_collapses_to_a_strip_that_is_remembered_and_keeps_the_consoles()
     {
-        var page = File.ReadAllText(PluginFile("ui.html"));
+        var page = PanelFiles.Read("ui.html");
+        var columns = PanelFiles.Read("js/columns.js");
+        var consoleCss = PanelFiles.Read("css/console.css");
+        var shellCss = PanelFiles.Read("css/shell.css");
 
         // the collapse button ends the tab row; the strip has expand, steps with the waiting count and one button per console
         Assert.Contains("id=\"stepsrail\"", page, StringComparison.Ordinal);
         Assert.Contains("id=\"railbar\"", page, StringComparison.Ordinal);
         Assert.Contains("id=\"railexp\"", page, StringComparison.Ordinal);
         Assert.Contains("id=\"railsteps\"", page, StringComparison.Ordinal);
-        Assert.Contains("data-railcon=", page, StringComparison.Ordinal);
+        Assert.Contains("data-railcon=", columns, StringComparison.Ordinal);
         // 44px strip at the wide layout; the column stays in the DOM, so the terminals keep running
-        Assert.Contains("grid-template-columns: 312px minmax(0, 1fr) 44px;", page, StringComparison.Ordinal);
+        Assert.Contains("grid-template-columns: 312px minmax(0, 1fr) 44px;", consoleCss, StringComparison.Ordinal);
         // the shell follows the mockup: projects column 312px, header inset 24px, tab count and "+" drawn as in the mockup
-        Assert.Contains(".split { display: grid; grid-template-columns: 312px minmax(0, 1fr) var(--steps-w, 384px);", page, StringComparison.Ordinal);
-        Assert.Contains("padding: 0 24px; }", page, StringComparison.Ordinal);
-        Assert.Contains("<svg class=\"pl\" viewBox=\"0 0 16 16\"", page, StringComparison.Ordinal);
+        Assert.Contains(".split { display: grid; grid-template-columns: 312px minmax(0, 1fr) var(--steps-w, 384px);", shellCss, StringComparison.Ordinal);
+        Assert.Contains("padding: 0 24px; }", shellCss, StringComparison.Ordinal);
+        Assert.Contains("<svg class=\"pl\" viewBox=\"0 0 16 16\"", columns, StringComparison.Ordinal);
         // the tab strip colour is a theme token (it has a dark counterpart), and the 1366 drawer covers the header like the mockup
-        Assert.Contains("background: var(--tabs-bg);", page, StringComparison.Ordinal);
-        Assert.Contains(".steps { position: fixed; top: 0; right: 0; bottom: 0;", page, StringComparison.Ordinal);
-        Assert.Contains(".split.rail .steps { display: none; }", page, StringComparison.Ordinal);
+        Assert.Contains("background: var(--tabs-bg);", shellCss, StringComparison.Ordinal);
+        Assert.Contains(".steps { position: fixed; top: 0; right: 0; bottom: 0;", shellCss, StringComparison.Ordinal);
+        Assert.Contains(".split.rail .steps { display: none; }", consoleCss, StringComparison.Ordinal);
         // the state is remembered; storage failures are swallowed
-        Assert.Contains("aiflow.stepsRail", page, StringComparison.Ordinal);
-        Assert.Matches(@"try\s*\{[^}]*localStorage\.getItem\(RAIL_KEY\)[^}]*\}\s*catch", page);
-        Assert.Matches(@"try\s*\{[^}]*localStorage\.setItem\(RAIL_KEY[^}]*\}\s*catch", page);
+        Assert.Contains("aiflow.stepsRail", columns, StringComparison.Ordinal);
+        Assert.Matches(@"try\s*\{[^}]*localStorage\.getItem\(RAIL_KEY\)[^}]*\}\s*catch", columns);
+        Assert.Matches(@"try\s*\{[^}]*localStorage\.setItem\(RAIL_KEY[^}]*\}\s*catch", columns);
         // opening a session from the board expands the column
-        Assert.Matches(@"railSet\(false\);\s*return conOpen\(action", page);
+        Assert.Matches(@"railSet\(false\);\s*return conOpen\(action", PanelFiles.Read("js/actions.js"));
         // the strip is not part of the torn-off console window
-        Assert.Contains("html.conwin .railbar", page, StringComparison.Ordinal);
+        Assert.Contains("html.conwin .railbar", PanelFiles.Read("css/window.css"), StringComparison.Ordinal);
     }
 
     [Fact]
     public void Step_card_opens_the_session_and_the_task_row_shows_one_brick()
     {
-        var page = File.ReadAllText(PluginFile("ui.html"));
+        var columns = PanelFiles.Read("js/columns.js");
+        var bricks = PanelFiles.Read("js/bricks.js");
+        var whole = PanelFiles.Whole();
 
         // the step name of the card is a button that opens the session chat (not in the hub)
-        Assert.Contains("<button type=\"button\" class=\"sname slink\" data-act=\"open_session\"", page, StringComparison.Ordinal);
-        Assert.Contains("const chat = !SERVER && t.session && t.session.id;", page, StringComparison.Ordinal);
+        Assert.Contains("<button type=\"button\" class=\"sname slink\" data-act=\"open_session\"", columns, StringComparison.Ordinal);
+        Assert.Contains("const chat = !SERVER && t.session && t.session.id;", columns, StringComparison.Ordinal);
         // the row has one brick, the current step (the last one of a closed task): no folds of passed or upcoming steps
-        Assert.Contains("const rowStep = (t) => Math.max(0, Math.min(t.stage ?? 0, STATIONS.length - 1));", page, StringComparison.Ordinal);
-        Assert.Contains("const stage = rowStep(t);", page, StringComparison.Ordinal);
-        Assert.DoesNotContain("brick fold", page, StringComparison.Ordinal);
-        Assert.DoesNotContain("brick refold", page, StringComparison.Ordinal);
-        Assert.DoesNotContain("data-unfold", page, StringComparison.Ordinal);
-        Assert.DoesNotContain("unfoldedNext", page, StringComparison.Ordinal);
-        Assert.DoesNotContain("пройденные шаги сложены", page, StringComparison.Ordinal);
+        // (STATIONS is set at start, so it lives in the shared state object S)
+        Assert.Contains("const rowStep = (t) => Math.max(0, Math.min(t.stage ?? 0, S.STATIONS.length - 1));", bricks, StringComparison.Ordinal);
+        Assert.Contains("const stage = rowStep(t);", bricks, StringComparison.Ordinal);
+        Assert.DoesNotContain("brick fold", whole, StringComparison.Ordinal);
+        Assert.DoesNotContain("brick refold", whole, StringComparison.Ordinal);
+        Assert.DoesNotContain("data-unfold", whole, StringComparison.Ordinal);
+        Assert.DoesNotContain("unfoldedNext", whole, StringComparison.Ordinal);
+        Assert.DoesNotContain("пройденные шаги сложены", whole, StringComparison.Ordinal);
     }
 
     [Fact]
     public void Project_row_names_the_goal_round_and_the_narrow_steps_panel_closes_on_an_outside_click()
     {
-        var page = File.ReadAllText(PluginFile("ui.html"));
+        var columns = PanelFiles.Read("js/columns.js");
 
         // the goal row is not a task of the count, but a goal that needs you counts as waiting; the goal round replaces only the plain "tasks: N"
-        Assert.Contains("if (t.kind === \"goal\") { if (goalNeedsYou(t)) c.needs++; continue; }", page, StringComparison.Ordinal);
-        Assert.Contains("T(\"цель ждёт вас\", \"the goal is waiting for you\")", page, StringComparison.Ordinal);
-        Assert.Contains("T(`цель: круг ${goal.goal_info.round}/${goal.goal_info.max} · задач: ${c.live}`", page, StringComparison.Ordinal);
-        var sub = page.IndexOf("function projSub(", StringComparison.Ordinal);
-        var asks = page.IndexOf("if (goal && goalNeedsYou(goal)) return [\"wait\"", sub, StringComparison.Ordinal);
-        var waits = page.IndexOf("if (c.needs) return [\"wait\"", sub, StringComparison.Ordinal);
-        var goal = page.IndexOf("if (goal) return [\"goal\"", sub, StringComparison.Ordinal);
-        var plain = page.IndexOf("if (c.live) return [\"\", T(`задач: ${c.live}`", sub, StringComparison.Ordinal);
+        Assert.Contains("if (t.kind === \"goal\") { if (goalNeedsYou(t)) c.needs++; continue; }", columns, StringComparison.Ordinal);
+        Assert.Contains("T(\"цель ждёт вас\", \"the goal is waiting for you\")", columns, StringComparison.Ordinal);
+        Assert.Contains("T(`цель: круг ${goal.goal_info.round}/${goal.goal_info.max} · задач: ${c.live}`", columns, StringComparison.Ordinal);
+        var sub = columns.IndexOf("function projSub(", StringComparison.Ordinal);
+        var asks = columns.IndexOf("if (goal && goalNeedsYou(goal)) return [\"wait\"", sub, StringComparison.Ordinal);
+        var waits = columns.IndexOf("if (c.needs) return [\"wait\"", sub, StringComparison.Ordinal);
+        var goal = columns.IndexOf("if (goal) return [\"goal\"", sub, StringComparison.Ordinal);
+        var plain = columns.IndexOf("if (c.live) return [\"\", T(`задач: ${c.live}`", sub, StringComparison.Ordinal);
         // as in BoardSplit: the goal's own question first («цель ждёт вас»), then «ждут вас: N из M»
         Assert.True(sub < asks && asks < waits && waits < goal && goal < plain);
-        Assert.Contains(".prow .psub.goal { color: var(--goal-text); }", page, StringComparison.Ordinal);
+        Assert.Contains(".prow .psub.goal { color: var(--goal-text); }", PanelFiles.Read("css/shell.css"), StringComparison.Ordinal);
         // narrow screen: a click on the board, the project list or the header closes the slide-out steps panel
-        Assert.Contains("if (stepsOpen && matchMedia(\"(max-width: 1439px)\").matches && !e.target.closest(\"#steps\") && e.target.closest(\".board, .plist, header.top\")", page, StringComparison.Ordinal);
+        // (stepsOpen is shared by several modules, so it lives in the state object S)
+        Assert.Contains("if (S.stepsOpen && matchMedia(\"(max-width: 1439px)\").matches && !e.target.closest(\"#steps\") && e.target.closest(\".board, .plist, header.top\")", columns, StringComparison.Ordinal);
     }
 
     [Fact]
     public void Goal_is_a_board_group_with_a_round_log_a_steps_group_and_a_form_type()
     {
-        var page = File.ReadAllText(PluginFile("ui.html"));
+        var board = PanelFiles.Read("js/board.js");
+        var goals = PanelFiles.Read("js/goals.js");
+        var settings = PanelFiles.Read("js/settings.js");
 
         // board: a goal renders as a group; its round tasks are inside it, not again as plain rows
-        Assert.Contains("const any = (t) => t.goal_info ? goalGroup(t) : row(t);", page, StringComparison.Ordinal);
-        Assert.Contains("const isKid = t => !!t.goal && goalRows.has(t.goal)", page, StringComparison.Ordinal);
+        Assert.Contains("const any = (t) => t.goal_info ? goalGroup(t) : row(t);", board, StringComparison.Ordinal);
+        Assert.Contains("const isKid = t => !!t.goal && goalRows.has(t.goal)", board, StringComparison.Ordinal);
         // the group lists only its own rows: an open task of an ended goal stays a plain active row, never twice
-        Assert.Contains("const mine = p.tasks.filter(c => isKid(c) && c.goal === t.id", page, StringComparison.Ordinal);
-        Assert.Contains("одобряет очередь", page, StringComparison.Ordinal);
+        Assert.Contains("const mine = p.tasks.filter(c => isKid(c) && c.goal === t.id", board, StringComparison.Ordinal);
+        Assert.Contains("одобряет очередь", board, StringComparison.Ordinal);
         // round log popover with the "решение" button that opens the goal session
-        Assert.Contains("data-glog=", page, StringComparison.Ordinal);
-        Assert.Contains("T(\"Журнал кругов\", \"Round log\")", page, StringComparison.Ordinal);
-        Assert.Contains("T(\"решение\", \"decision\")", page, StringComparison.Ordinal);
+        Assert.Contains("data-glog=", goals, StringComparison.Ordinal);
+        Assert.Contains("T(\"Журнал кругов\", \"Round log\")", goals, StringComparison.Ordinal);
+        Assert.Contains("T(\"решение\", \"decision\")", goals, StringComparison.Ordinal);
         // right panel: a "Цели" group first; human and out goals carry their actions
-        Assert.Contains("const STEP_GROUPS = [[\"goal\", [\"Цели\", \"Goals\"]]", page, StringComparison.Ordinal);
-        Assert.Contains("T(\"Ещё круги…\", \"More rounds…\")", page, StringComparison.Ordinal);
-        Assert.Contains("data-goal-rounds=\"${id}\" data-n=\"5\"", page, StringComparison.Ordinal);
-        Assert.Contains("T(\"Снять цель\", \"Cancel the goal\")", page, StringComparison.Ordinal);
-        Assert.Contains("await postAction({ action: \"goal_rounds\", project: key, id, value: n });", page, StringComparison.Ordinal);
+        Assert.Contains("const STEP_GROUPS = [[\"goal\", [\"Цели\", \"Goals\"]]", PanelFiles.Read("js/columns.js"), StringComparison.Ordinal);
+        Assert.Contains("T(\"Ещё круги…\", \"More rounds…\")", goals, StringComparison.Ordinal);
+        Assert.Contains("data-goal-rounds=\"${id}\" data-n=\"5\"", goals, StringComparison.Ordinal);
+        Assert.Contains("T(\"Снять цель\", \"Cancel the goal\")", goals, StringComparison.Ordinal);
+        Assert.Contains("await postAction({ action: \"goal_rounds\", project: key, id, value: n });", goals, StringComparison.Ordinal);
         // the task form: type selector; a goal posts kind and the round limit
-        Assert.Contains("role=\"radiogroup\" aria-labelledby=\"ftypel\"", page, StringComparison.Ordinal);
-        Assert.Contains("T(\"Кругов не больше\", \"Rounds at most\")", page, StringComparison.Ordinal);
-        Assert.Contains("kind: \"goal\", goal_rounds: got.rounds", page, StringComparison.Ordinal);
+        Assert.Contains("role=\"radiogroup\" aria-labelledby=\"ftypel\"", settings, StringComparison.Ordinal);
+        Assert.Contains("T(\"Кругов не больше\", \"Rounds at most\")", settings, StringComparison.Ordinal);
+        Assert.Contains("kind: \"goal\", goal_rounds: got.rounds", settings, StringComparison.Ordinal);
         // goal colours are tokens
-        Assert.Contains("--goal-strong: #4B3A86;", page, StringComparison.Ordinal);
-        Assert.Contains(".brick.g-deciding { background: var(--goal-strong); color: var(--on-goal); }", page, StringComparison.Ordinal);
+        Assert.Contains("--goal-strong: #4B3A86;", PanelFiles.Read("css/base.css"), StringComparison.Ordinal);
+        Assert.Contains(".brick.g-deciding { background: var(--goal-strong); color: var(--on-goal); }", PanelFiles.Read("css/goals.css"), StringComparison.Ordinal);
     }
 
     [Fact]
     public void Task_row_head_opens_the_console_and_all_steps_window_lists_every_step()
     {
-        var page = File.ReadAllText(PluginFile("ui.html"));
+        var board = PanelFiles.Read("js/board.js");
+        var bricks = PanelFiles.Read("js/bricks.js");
+        var bricksCss = PanelFiles.Read("css/bricks.css");
+        var version = PanelFiles.Read("js/version.js");
+        var console = PanelFiles.Read("js/console.js");
 
         // id and title are one button that opens the current session in the console
-        Assert.Contains("const head = target ? `<button type=\"button\" class=\"${headCls}\" ${ssAttrs(p, t, target.key)}", page, StringComparison.Ordinal);
-        Assert.Contains("const headCls = `thead${opened ? \" con\" : \"\"}`;", page, StringComparison.Ordinal);
+        Assert.Contains("const head = target ? `<button type=\"button\" class=\"${headCls}\" ${ssAttrs(p, t, target.key)}", board, StringComparison.Ordinal);
+        Assert.Contains("const headCls = `thead${opened ? \" con\" : \"\"}`;", board, StringComparison.Ordinal);
         // hovering the head outlines the brick it would open; the session open in the console has a solid outline
-        Assert.Contains(".trow:has(button.thead:hover, button.thead:focus-visible) .brick.pv", page, StringComparison.Ordinal);
-        Assert.Contains(".brick.opened", page, StringComparison.Ordinal);
+        Assert.Contains(".trow:has(button.thead:hover, button.thead:focus-visible) .brick.pv", bricksCss, StringComparison.Ordinal);
+        Assert.Contains(".brick.opened", bricksCss, StringComparison.Ordinal);
         // the head opens the latest session of the current step, else the latest of the task; the dashed outline is on the current brick
-        Assert.Contains("return ssLast(ssOfStep(t, rowStep(t))) || ssLast(ssItems(t));", page, StringComparison.Ordinal);
-        Assert.Contains("const ring = opened && own.some(s => s.key === opened) ? \" opened\" : pv ? \" pv\" : \"\";", page, StringComparison.Ordinal);
+        Assert.Contains("return ssLast(ssOfStep(t, rowStep(t))) || ssLast(ssItems(t));", bricks, StringComparison.Ordinal);
+        Assert.Contains("const ring = opened && own.some(s => s.key === opened) ? \" opened\" : pv ? \" pv\" : \"\";", bricks, StringComparison.Ordinal);
         // the brick name, the round halves and the window links open sessions through the same conItem path
-        Assert.Contains("class=\"bh go\" ${ssAttrs(p, t, target.key)}", page, StringComparison.Ordinal);
-        Assert.Contains("class=\"rh ${s}${ring}\" ${ssAttrs(p, t, key)}", page, StringComparison.Ordinal);
-        Assert.Contains("${can ? \" \" + ssAttrs(p, t, key) : \" disabled\"}", page, StringComparison.Ordinal);
-        Assert.Contains("const ssAttrs = (p, t, key) => `data-sstep=", page, StringComparison.Ordinal);
-        Assert.Contains("if (ss) return conItem(ss.dataset.project, ss.dataset.id, ss.dataset.sstep);", page, StringComparison.Ordinal);
+        Assert.Contains("class=\"bh go\" ${ssAttrs(p, t, target.key)}", bricks, StringComparison.Ordinal);
+        Assert.Contains("class=\"rh ${s}${ring}\" ${ssAttrs(p, t, key)}", bricks, StringComparison.Ordinal);
+        Assert.Contains("${can ? \" \" + ssAttrs(p, t, key) : \" disabled\"}", bricks, StringComparison.Ordinal);
+        Assert.Contains("const ssAttrs = (p, t, key) => `data-sstep=", bricks, StringComparison.Ordinal);
+        Assert.Contains("if (ss) return conItem(ss.dataset.project, ss.dataset.id, ss.dataset.sstep);", version, StringComparison.Ordinal);
         // the "All steps" button and its window
-        Assert.Contains("data-steps=\"${esc(me)}\" aria-haspopup=\"dialog\" aria-expanded=\"${open}\"", page, StringComparison.Ordinal);
-        Assert.Contains("T(\"Все шаги\", \"All steps\")", page, StringComparison.Ordinal);
-        Assert.Contains("T(\"Шаги задачи\", \"Task steps\")", page, StringComparison.Ordinal);
-        Assert.Contains(".steppop { position: absolute;", page, StringComparison.Ordinal);
+        Assert.Contains("data-steps=\"${esc(me)}\" aria-haspopup=\"dialog\" aria-expanded=\"${open}\"", bricks, StringComparison.Ordinal);
+        Assert.Contains("T(\"Все шаги\", \"All steps\")", bricks, StringComparison.Ordinal);
+        Assert.Contains("T(\"Шаги задачи\", \"Task steps\")", bricks, StringComparison.Ordinal);
+        Assert.Contains(".steppop { position: absolute;", bricksCss, StringComparison.Ordinal);
         // a session of another step in the console: a dot on the button, a tooltip, a label on the link
-        Assert.Contains("T(\"В консоли открыта сессия другого шага. \"", page, StringComparison.Ordinal);
-        Assert.Contains("T(\" · в консоли\", \" · in the console\")", page, StringComparison.Ordinal);
-        // the window closes on Esc, on the cross and after a session is picked
-        Assert.Contains("if (e.key === \"Escape\" && openSteps", page, StringComparison.Ordinal);
-        Assert.Contains("if (inPop && !e.target.closest(\"[data-sstep], [data-steps-close]\")) return;", page, StringComparison.Ordinal);
+        Assert.Contains("T(\"В консоли открыта сессия другого шага. \"", bricks, StringComparison.Ordinal);
+        Assert.Contains("T(\" · в консоли\", \" · in the console\")", bricks, StringComparison.Ordinal);
+        // the window closes on Esc, on the cross and after a session is picked (openSteps lives in the state object S)
+        Assert.Contains("if (e.key === \"Escape\" && S.openSteps", PanelFiles.Read("js/render.js"), StringComparison.Ordinal);
+        Assert.Contains("if (inPop && !e.target.closest(\"[data-sstep], [data-steps-close]\")) return;", version, StringComparison.Ordinal);
         // a click outside closes it before the CI chip and other early handlers run
-        Assert.Matches(@"document\.addEventListener\(""click"", \(e\) => \{\s*const sb = e\.target\.closest\(""\[data-steps\]""\);[\s\S]*?stepsDrop\(\);[\s\S]*?const cr = e\.target\.closest\(""\[data-ci-rerun\]""\);", page);
+        Assert.Matches(@"document\.addEventListener\(""click"", \(e\) => \{\s*const sb = e\.target\.closest\(""\[data-steps\]""\);[\s\S]*?stepsDrop\(\);[\s\S]*?const cr = e\.target\.closest\(""\[data-ci-rerun\]""\);", version);
         // the external terminal stays in the menu, local mode only
-        Assert.Contains("T(\"Во внешнем терминале\", \"In an external terminal\")", page, StringComparison.Ordinal);
-        Assert.Contains("const ext = SERVER ? \"\" : extSid(t);", page, StringComparison.Ordinal);
-        Assert.Contains("act(\"open_session\", ext.dataset.project, ext.dataset.id, undefined, undefined, ext.dataset.ext, true)", page, StringComparison.Ordinal);
+        Assert.Contains("T(\"Во внешнем терминале\", \"In an external terminal\")", board, StringComparison.Ordinal);
+        Assert.Contains("const ext = SERVER ? \"\" : extSid(t);", board, StringComparison.Ordinal);
+        Assert.Contains("act(\"open_session\", ext.dataset.project, ext.dataset.id, undefined, undefined, ext.dataset.ext, true)", version, StringComparison.Ordinal);
         // the board follows the console at once, not on the next poll
-        Assert.Matches(@"function conShow\(key\) \{[\s\S]*?boardRepaint\(\);[\s\S]*?\n\}", page);
-        Assert.Matches(@"async function conClose\(key\) \{[^}]*conRemove\(c\);\s*boardRepaint\(\);", page);
-        Assert.Contains("else { conSave(); conPaint(); boardRepaint(); }", page, StringComparison.Ordinal);
+        Assert.Matches(@"function conShow\(key\) \{[\s\S]*?boardRepaint\(\);[\s\S]*?\n\}", console);
+        Assert.Matches(@"async function conClose\(key\) \{[^}]*conRemove\(c\);\s*boardRepaint\(\);", console);
+        Assert.Contains("else { conSave(); conPaint(); boardRepaint(); }", console, StringComparison.Ordinal);
     }
 
     [Fact]
     public void Idle_and_continued_step_sessions_open_in_the_console()
     {
-        var page = File.ReadAllText(PluginFile("ui.html"));
+        var consolePanel = PanelFiles.Read("js/console-panel.js");
+        var bricks = PanelFiles.Read("js/bricks.js");
 
         // an idle session (its turn is over, it lives on) opens in the terminal like a working one
-        Assert.Contains("s.state === \"waiting\" || s.state === \"idle\");", page, StringComparison.Ordinal);
-        Assert.Contains("idle: T(\"ждёт хода\", \"idle\")", page, StringComparison.Ordinal);
-        Assert.Contains("сессия шага ждёт хода", page, StringComparison.Ordinal);
+        Assert.Contains("s.state === \"waiting\" || s.state === \"idle\");", consolePanel, StringComparison.Ordinal);
+        Assert.Contains("idle: T(\"ждёт хода\", \"idle\")", bricks, StringComparison.Ordinal);
+        Assert.Contains("сессия шага ждёт хода", PanelFiles.Read("ui.html"), StringComparison.Ordinal);
         // a stopped session with a continuation opens the continuation: open_session with the old sid answers moved
-        Assert.Contains("const next = s.kind === \"claude\" && !live ? ssContinuation(items, s.sid) : null;", page, StringComparison.Ordinal);
-        Assert.Contains("x.continues === at", page, StringComparison.Ordinal);
+        Assert.Contains("const next = s.kind === \"claude\" && !live ? ssContinuation(items, s.sid) : null;", consolePanel, StringComparison.Ordinal);
+        Assert.Contains("x.continues === at", bricks, StringComparison.Ordinal);
         // a console tab follows the continuation of its session once, and only when there is one
-        Assert.Contains("} else if (!CON_WIN) conFollow(c, t);", page, StringComparison.Ordinal);
-        Assert.Contains("if (!items.some(x => x.kind === \"claude\" && x.continues === c.sid)) return;", page, StringComparison.Ordinal);
-        Assert.Contains("c.followed = old;", page, StringComparison.Ordinal);
+        Assert.Contains("} else if (!CON_WIN) conFollow(c, t);", consolePanel, StringComparison.Ordinal);
+        Assert.Contains("if (!items.some(x => x.kind === \"claude\" && x.continues === c.sid)) return;", consolePanel, StringComparison.Ordinal);
+        Assert.Contains("c.followed = old;", consolePanel, StringComparison.Ordinal);
     }
 
     [Fact]
     public void Console_header_has_the_session_picker_modes_and_the_wide_toggle()
     {
-        var page = File.ReadAllText(PluginFile("ui.html"));
+        var page = PanelFiles.Read("js/console-panel.js");
+        var boot = PanelFiles.Read("js/boot.js");
+        var board = PanelFiles.Read("js/board.js");
+        var dialogs = PanelFiles.Read("js/dialogs.js");
+        var whole = PanelFiles.Whole();
 
         // the strip of session chips is replaced by the header picker; a picked row goes through conItem
-        Assert.DoesNotContain("conStrip", page, StringComparison.Ordinal);
-        Assert.DoesNotContain("cstrip", page, StringComparison.Ordinal);
+        Assert.DoesNotContain("conStrip", whole, StringComparison.Ordinal);
+        Assert.DoesNotContain("cstrip", whole, StringComparison.Ordinal);
         Assert.Contains("T(\"Все сессии задачи по шагам\", \"All the task's sessions by step\")", page, StringComparison.Ordinal);
         Assert.Contains("T(\"Сессии задачи\", \"The task's sessions\")", page, StringComparison.Ordinal);
         Assert.Contains("if (items.length < 2) return roleText", page, StringComparison.Ordinal);
-        Assert.Matches(@"const pk = e\.target\.closest\(""\[data-cpick\]""\);[\s\S]*?conItem\(pc\.project, pc\.task, pk\.dataset\.cpick\)", page);
-        Assert.Contains(".cpick { position: absolute; top: 46px; left: 12px; z-index: 20; width: 340px;", page, StringComparison.Ordinal);
+        Assert.Matches(@"const pk = e\.target\.closest\(""\[data-cpick\]""\);[\s\S]*?conItem\(pc\.project, pc\.task, pk\.dataset\.cpick\)", boot);
+        Assert.Contains(".cpick { position: absolute; top: 46px; left: 12px; z-index: 20; width: 340px;", PanelFiles.Read("css/console.css"), StringComparison.Ordinal);
         // review rounds and goal rounds group the list
         Assert.Contains("T(`Ревью, раунд ${s.round}`", page, StringComparison.Ordinal);
         Assert.Contains("T(`Круг ${k} · решение`", page, StringComparison.Ordinal);
@@ -610,59 +705,68 @@ public sealed partial class PanelTests : IDisposable
         // the wide toggle; the external terminal of a task console lives in the row menu, a project chat keeps the header button
         Assert.Contains("T(\"Вернуть доску\", \"Bring the board back\")", page, StringComparison.Ordinal);
         Assert.Contains("T(\"Развернуть консоль на место доски\", \"Expand the console over the board\")", page, StringComparison.Ordinal);
-        Assert.Contains("if (e.target.closest(\"#stepsrail\")) { CON.wide = false;", page, StringComparison.Ordinal);
+        Assert.Contains("if (e.target.closest(\"#stepsrail\")) { CON.wide = false;", boot, StringComparison.Ordinal);
         Assert.Contains("if (!c.task && c.project !== CON_HOME && c.state !== \"none\" && !readOnly) {", page, StringComparison.Ordinal);
-        Assert.Contains("else if (a === \"external\") act(conAction(c)", page, StringComparison.Ordinal);
+        Assert.Contains("else if (a === \"external\") act(conAction(c)", boot, StringComparison.Ordinal);
         // an open task without a session opens the none console from its row head; a finished one does not
-        Assert.Contains("const noneYet = !SERVER && !(t.session && t.session.id) && !isClosed(t) && t.state !== \"answered\";", page, StringComparison.Ordinal);
-        Assert.Contains("!SERVER && (t.session && t.session.id || noneYet) ? `<button type=\"button\" class=\"${headCls}\" data-act=\"open_session\"", page, StringComparison.Ordinal);
+        Assert.Contains("const noneYet = !SERVER && !(t.session && t.session.id) && !isClosed(t) && t.state !== \"answered\";", board, StringComparison.Ordinal);
+        Assert.Contains("!SERVER && (t.session && t.session.id || noneYet) ? `<button type=\"button\" class=\"${headCls}\" data-act=\"open_session\"", board, StringComparison.Ordinal);
         // closing a tab never stops the session
         Assert.Contains("T(\"Закрыть консоль (сессия продолжит работать)\"", page, StringComparison.Ordinal);
         // the viewer: HH:MM stamps and a subagent chip
-        Assert.Contains("<span class=\"when\">${esc(hhmm(m.at))}</span>", page, StringComparison.Ordinal);
-        Assert.Contains("T(\"Сабагент: показать\", \"Subagent: show\")", page, StringComparison.Ordinal);
+        Assert.Contains("<span class=\"when\">${esc(hhmm(m.at))}</span>", dialogs, StringComparison.Ordinal);
+        Assert.Contains("T(\"Сабагент: показать\", \"Subagent: show\")", dialogs, StringComparison.Ordinal);
     }
 
     [Fact]
     public void Board_states_loading_offline_no_tasks_no_projects()
     {
-        var page = File.ReadAllText(PluginFile("ui.html"));
+        var page = PanelFiles.Read("ui.html");
+        var load = PanelFiles.Read("js/load.js");
+        var version = PanelFiles.Read("js/version.js");
+        var render = PanelFiles.Read("js/render.js");
+        var dialogsCss = PanelFiles.Read("css/dialogs.css");
 
         // loading: the skeleton stands in all three columns until the first answer replaces it
         Assert.Matches(@"<div id=""plistrows"">\s*<div class=""prow""><button[^>]*disabled[^>]*>.*?подключение к службе…", page);
         Assert.Matches(@"<div id=""steplist""><div class=""sskel""", page);
         // the service does not answer: the banner sits in the board column, the header says so, the retry button is there
         Assert.Matches(@"<div class=""board"">\s*<div class=""banner"" id=""offline"" hidden>", page);
-        Assert.Contains("служба не отвечает", page, StringComparison.Ordinal);
-        Assert.Contains("следующая попытка через ${left} с.", page, StringComparison.Ordinal);
-        Assert.Contains("<code>aiflow status</code>", page, StringComparison.Ordinal);
-        Assert.Contains("if (e.target.closest(\"#offretry\")) return loadStamped();", page, StringComparison.Ordinal);
+        Assert.Contains("служба не отвечает", load, StringComparison.Ordinal);
+        Assert.Contains("следующая попытка через ${left} с.", load, StringComparison.Ordinal);
+        Assert.Contains("<code>aiflow status</code>", load, StringComparison.Ordinal);
+        Assert.Contains("if (e.target.closest(\"#offretry\")) return loadStamped();", version, StringComparison.Ordinal);
         // the way back needs no reload: an answer hides the banner, then the board is painted from it
-        Assert.Matches(@"const s = \(await api\(""GET"", ""/api/state""\)\)\.data;\s*hideOffline\(\);", page);
-        Assert.Contains("showOffline(e.status ? e.message : \"\", !e.status);", page, StringComparison.Ordinal);
+        Assert.Matches(@"const s = \(await api\(""GET"", ""/api/state""\)\)\.data;\s*hideOffline\(\);", load);
+        Assert.Contains("showOffline(e.status ? e.message : \"\", !e.status);", load, StringComparison.Ordinal);
         // data already shown: the board is not reset, the banner carries the time of the last data and a countdown; the
         // board, the right column, the rail and (as the task asks) the project list are dimmed, the banner is not
-        Assert.Contains(".is-off .plist { opacity: .6; }", page, StringComparison.Ordinal);
-        Assert.Contains("Ниже — данные на ${tm};", page, StringComparison.Ordinal);
-        Assert.Contains("следующая попытка через ${left} с.", page, StringComparison.Ordinal);
-        Assert.Contains(".is-off .tabpanel { opacity: .55; }", page, StringComparison.Ordinal);
-        Assert.Contains("html:not(.conwin) .is-off .steps, .is-off .railbar { opacity: .6; }", page, StringComparison.Ordinal);
-        var show = page[page.IndexOf("function showOffline", StringComparison.Ordinal)..page.IndexOf("function tickOffline", StringComparison.Ordinal)];
+        Assert.Contains(".is-off .plist { opacity: .6; }", PanelFiles.Read("css/window.css"), StringComparison.Ordinal);
+        Assert.Contains("Ниже — данные на ${tm};", load, StringComparison.Ordinal);
+        Assert.Contains("следующая попытка через ${left} с.", load, StringComparison.Ordinal);
+        Assert.Contains(".is-off .tabpanel { opacity: .55; }", dialogsCss, StringComparison.Ordinal);
+        Assert.Contains("html:not(.conwin) .is-off .steps, .is-off .railbar { opacity: .6; }", dialogsCss, StringComparison.Ordinal);
+        var show = load[load.IndexOf("function showOffline", StringComparison.Ordinal)..load.IndexOf("function tickOffline", StringComparison.Ordinal)];
         Assert.DoesNotContain("innerHTML", show, StringComparison.Ordinal);
-        Assert.Contains("document.body.classList.remove(\"is-off\");", page, StringComparison.Ordinal);
+        Assert.Contains("document.body.classList.remove(\"is-off\");", load, StringComparison.Ordinal);
         // projects without tasks: a header only, the toast says what emptied the board
-        Assert.Contains("const open = !bare && !projClosed.has(p.key);", page, StringComparison.Ordinal);
-        Assert.Contains("Проектов нет — задач тоже.", page, StringComparison.Ordinal);
-        Assert.Contains("Задача ${merged} смержена", page, StringComparison.Ordinal);
+        Assert.Contains("const open = !bare && !projClosed.has(p.key);", render, StringComparison.Ordinal);
+        Assert.Contains("Проектов нет — задач тоже.", PanelFiles.Read("js/columns.js"), StringComparison.Ordinal);
+        Assert.Contains("Задача ${merged} смержена", load, StringComparison.Ordinal);
         // no projects: the invitation opens the dialog of the "+" button
-        Assert.Contains("Служба работает, но не знает ни одного проекта.", page, StringComparison.Ordinal);
-        Assert.Contains("if (e.target.closest(\"#addproj, [data-addproj]\")) return addProject();", page, StringComparison.Ordinal);
+        Assert.Contains("Служба работает, но не знает ни одного проекта.", render, StringComparison.Ordinal);
+        Assert.Contains("if (e.target.closest(\"#addproj, [data-addproj]\")) return addProject();", version, StringComparison.Ordinal);
     }
 
     [Fact]
     public void Plugin_page_loads_fonts_from_the_served_folder()
     {
-        Assert.Contains("fonts/", File.ReadAllText(PluginFile("ui.html")), StringComparison.Ordinal);
+        // the styles are served from css/, the fonts from its sibling fonts/: every font address of a style goes up one level
+        Assert.Contains("url(\"../fonts/", PanelFiles.Read("css/base.css"), StringComparison.Ordinal);
+        foreach (var css in PanelFiles.Names().Where(n => n.StartsWith("css/", StringComparison.Ordinal)))
+        {
+            Assert.DoesNotMatch("url\\(\"?fonts/", PanelFiles.Read(css));
+        }
     }
 
     [Fact]
@@ -702,26 +806,27 @@ public sealed partial class PanelTests : IDisposable
     [Fact]
     public void Board_centre_keeps_the_values_fitted_to_the_mockup()
     {
-        var page = File.ReadAllText(PluginFile("ui.html"));
+        var goals = PanelFiles.Read("css/goals.css");
 
         // project header: the base line is a flex row with a 5 px gap between its parts
-        Assert.Contains(".phead .base { height: 34px; font-size: 13px; line-height: 1; color: var(--muted); display: flex; align-items: center; gap: 5px;", page, StringComparison.Ordinal);
-        Assert.Contains(".gpast { display: flex; align-items: center; gap: 8px; padding: 2px 0;", page, StringComparison.Ordinal);
-        Assert.Contains(".gcur { font-size: 11.5px; font-weight: 600; color: var(--goal-text); padding-top: 2px; }", page, StringComparison.Ordinal);
-        Assert.Contains(".gnone { font-size: 12.5px; color: var(--faint); padding: 2px 0 4px; }", page, StringComparison.Ordinal);
-        Assert.Contains(".goal-group > .tl1 .tid { font-weight: 650; }", page, StringComparison.Ordinal);
-        Assert.Contains(".gsum { font-size: 12.5px; line-height: 1.4;", page, StringComparison.Ordinal);
-        Assert.DoesNotContain("class=\"gkid\"", page, StringComparison.Ordinal);
+        Assert.Contains(".phead .base { height: 34px; font-size: 13px; line-height: 1; color: var(--muted); display: flex; align-items: center; gap: 5px;", PanelFiles.Read("css/board.css"), StringComparison.Ordinal);
+        Assert.Contains(".gpast { display: flex; align-items: center; gap: 8px; padding: 2px 0;", goals, StringComparison.Ordinal);
+        Assert.Contains(".gcur { font-size: 11.5px; font-weight: 600; color: var(--goal-text); padding-top: 2px; }", goals, StringComparison.Ordinal);
+        Assert.Contains(".gnone { font-size: 12.5px; color: var(--faint); padding: 2px 0 4px; }", goals, StringComparison.Ordinal);
+        Assert.Contains(".goal-group > .tl1 .tid { font-weight: 650; }", goals, StringComparison.Ordinal);
+        Assert.Contains(".gsum { font-size: 12.5px; line-height: 1.4;", goals, StringComparison.Ordinal);
+        Assert.DoesNotContain("class=\"gkid\"", PanelFiles.Whole(), StringComparison.Ordinal);
         // round log: the footer note and the centred "решение" button
-        Assert.Contains(".gfoot { padding: 8px; font-size: 12px; line-height: 1.4;", page, StringComparison.Ordinal);
-        Assert.Contains(".gdec { flex: none; align-self: center; height: 24px;", page, StringComparison.Ordinal);
-        Assert.Contains("font-size: 11.5px; font-weight: 400; white-space: nowrap;", page, StringComparison.Ordinal);
+        Assert.Contains(".gfoot { padding: 8px; font-size: 12px; line-height: 1.4;", goals, StringComparison.Ordinal);
+        Assert.Contains(".gdec { flex: none; align-self: center; height: 24px;", goals, StringComparison.Ordinal);
+        Assert.Contains("font-size: 11.5px; font-weight: 400; white-space: nowrap;", goals, StringComparison.Ordinal);
     }
 
     [Fact]
     public void Overlays_keep_the_values_fitted_to_the_mockup()
     {
-        var page = File.ReadAllText(PluginFile("ui.html"));
+        var page = PanelFiles.Read("css/dialogs.css");
+        var menus = PanelFiles.Read("css/menus.css");
 
         // dialogs (Dialog, StatesOverlays): the window stands 240 px from the top, the close button is 24×24
         Assert.Contains("padding: min(240px, 22vh) 16px 16px;", page, StringComparison.Ordinal);
@@ -730,23 +835,23 @@ public sealed partial class PanelTests : IDisposable
         Assert.Contains(".dialog .note code { font-size: 12px; }", page, StringComparison.Ordinal);
         Assert.Contains(".dialog .checks.after b { font-weight: 600; }", page, StringComparison.Ordinal);
         Assert.Contains(".dialog .checks.paths code { font-size: 12.5px; line-height: normal; }", page, StringComparison.Ordinal);
-        Assert.Contains("<textarea name=\"text\" rows=\"4\"></textarea>", page, StringComparison.Ordinal);
+        Assert.Contains("<textarea name=\"text\" rows=\"4\"></textarea>", PanelFiles.Read("js/dialogs.js"), StringComparison.Ordinal);
         // add project in its bad state (BoardSplitAddProjectBad)
         Assert.Contains(".scrim.addp-scrim { padding-top: min(170px, 16vh); }", page, StringComparison.Ordinal);
         Assert.Contains(".addp-dlg .pchecks.bad { background: var(--fail-soft); color: var(--fail-text);", page, StringComparison.Ordinal);
         Assert.Contains(".addp-dlg .pchecks .l { display: flex; gap: 8px; }", page, StringComparison.Ordinal);
         Assert.Contains(".addp-dlg p.foot { font-size: 12.5px; color: var(--muted); line-height: 1.45; }", page, StringComparison.Ordinal);
         // «⋯» menu (Menu), «?» legend (Legend), toast (Toast)
-        Assert.Contains("box-shadow: var(--sh-menu); font-size: 13.5px; }", page, StringComparison.Ordinal);
+        Assert.Contains("box-shadow: var(--sh-menu); font-size: 13.5px; }", menus, StringComparison.Ordinal);
         Assert.Contains(".dialog.tlegend .dh .icon-btn { padding: 6px; margin: -4px -6px 0 0; }", page, StringComparison.Ordinal);
-        Assert.Contains(".tlegend p.foot code { font-size: 12.5px; }", page, StringComparison.Ordinal);
+        Assert.Contains(".tlegend p.foot code { font-size: 12.5px; }", menus, StringComparison.Ordinal);
         Assert.Contains("min-height: 0; padding: 6px 8px; border-radius: 6px; line-height: 18px; }", page, StringComparison.Ordinal);
     }
 
     [Fact]
     public void Buttons_and_chips_keep_the_values_fitted_to_the_mockup()
     {
-        var page = File.ReadAllText(PluginFile("ui.html"));
+        var page = PanelFiles.Read("css/controls.css");
 
         // Button: base look, every variant, hover, the 3 px focus ring (no outline), disabled
         Assert.Contains("border: 1px solid var(--line-strong); border-radius: 8px; min-height: 34px; padding: 0 14px; cursor: pointer;", page, StringComparison.Ordinal);
@@ -755,7 +860,7 @@ public sealed partial class PanelTests : IDisposable
         Assert.Contains("button.ghost:hover { background: var(--ghost-hover); border-color: currentColor; }", page, StringComparison.Ordinal);
         Assert.Contains("button.quiet:hover { background: var(--step); border-color: transparent; }", page, StringComparison.Ordinal);
         Assert.Contains(":focus-visible { outline: none; outline-offset: 0; box-shadow: var(--ring); }", page, StringComparison.Ordinal);
-        Assert.Contains("--ring: 0 0 0 3px rgba(31, 79, 168, .35);", page, StringComparison.Ordinal);
+        Assert.Contains("--ring: 0 0 0 3px rgba(31, 79, 168, .35);", PanelFiles.Read("css/base.css"), StringComparison.Ordinal);
         Assert.Contains("button:disabled, button:disabled:hover { opacity: .45; cursor: not-allowed; }", page, StringComparison.Ordinal);
         // Chip: line height 1.35, PR 30 px high, pills, queue chips, counter
         Assert.Contains("white-space: nowrap; border: 0; line-height: 1.35; text-decoration: none;", page, StringComparison.Ordinal);
@@ -765,19 +870,21 @@ public sealed partial class PanelTests : IDisposable
         Assert.Contains(".chip.on { outline: 2px solid var(--ink); outline-offset: 1px; }", page, StringComparison.Ordinal);
         Assert.Contains("font-size: 12px; font-weight: 600; line-height: 1.35;", page, StringComparison.Ordinal);
         // «⋯» menu items: the focused item has the blue inset ring and no outline offset
-        Assert.Contains(".task-menu .menu-item:focus-visible { outline: none; outline-offset: 0; background: var(--menu-focus); box-shadow: inset 0 0 0 2px rgba(31, 79, 168, .35); }", page, StringComparison.Ordinal);
+        Assert.Contains(".task-menu .menu-item:focus-visible { outline: none; outline-offset: 0; background: var(--menu-focus); box-shadow: inset 0 0 0 2px rgba(31, 79, 168, .35); }", PanelFiles.Read("css/menus.css"), StringComparison.Ordinal);
     }
 
     [Fact]
     public void Steps_window_and_task_rows_keep_the_values_fitted_to_the_mockup()
     {
-        var page = File.ReadAllText(PluginFile("ui.html"));
+        var bricks = PanelFiles.Read("js/bricks.js");
+        var page = PanelFiles.Read("css/bricks.css");
+        var board = PanelFiles.Read("css/board.css");
 
         // the brick of a closed task names its end and the date (StatesRows: «Смержена» / «Снята на реализации»)
-        Assert.Contains("T(\"Смержена\", \"Merged\")", page, StringComparison.Ordinal);
-        Assert.Contains("T(\"Снята на \" + AT_RU[stage]", page, StringComparison.Ordinal);
+        Assert.Contains("T(\"Смержена\", \"Merged\")", bricks, StringComparison.Ordinal);
+        Assert.Contains("T(\"Снята на \" + AT_RU[stage]", bricks, StringComparison.Ordinal);
         // the «⋯» button of a row is regular weight (TaskRow)
-        Assert.Contains("font-size: 18px; font-weight: 400; color: var(--muted)", page, StringComparison.Ordinal);
+        Assert.Contains("font-size: 18px; font-weight: 400; color: var(--muted)", PanelFiles.Read("css/menus.css"), StringComparison.Ordinal);
         // «Все шаги» button and window (TaskRow, BoardSplitConsolePast): 400 px, 6 px padding, 18 px marks, 24 px links
         Assert.Contains("padding: 0 12px; min-height: 46px; border-radius: 8px;", page, StringComparison.Ordinal);
         Assert.Contains("width: 400px; max-width: calc(100vw - 32px); max-height: 460px;", page, StringComparison.Ordinal);
@@ -787,11 +894,11 @@ public sealed partial class PanelTests : IDisposable
         Assert.Contains(".spmark { flex: none; width: 18px; height: 18px; margin-top: 1px;", page, StringComparison.Ordinal);
         Assert.Contains(".splink { height: 24px; min-height: 0; padding: 0 8px; border-radius: 6px; font-size: 11.5px; font-weight: 500;", page, StringComparison.Ordinal);
         // task row: the dot of a row that waits for the user has the word colour, the time of a brick has the normal line height
-        Assert.Contains(".tdot.waiting { background: var(--w-wait); }", page, StringComparison.Ordinal);
+        Assert.Contains(".tdot.waiting { background: var(--w-wait); }", board, StringComparison.Ordinal);
         Assert.Contains(".brick .bt { font-size: 11.5px; line-height: normal; opacity: .85; }", page, StringComparison.Ordinal);
         // goal: «достигнута» has the --ok-text colour (#1F5E33), the time of the goal-session brick is not dimmed
-        Assert.Contains(".tword.ok { color: var(--ok-text); }", page, StringComparison.Ordinal);
-        Assert.Contains("reached: [[\"достигнута\", \"reached\"], \"ok\"]", page, StringComparison.Ordinal);
+        Assert.Contains(".tword.ok { color: var(--ok-text); }", board, StringComparison.Ordinal);
+        Assert.Contains("reached: [[\"достигнута\", \"reached\"], \"ok\"]", PanelFiles.Read("js/goals.js"), StringComparison.Ordinal);
         Assert.Contains(".gbwrap .brick .bt { opacity: 1; }", page, StringComparison.Ordinal);
     }
 
@@ -809,7 +916,7 @@ public sealed partial class PanelTests : IDisposable
     [Fact]
     public void Red_base_alert_has_the_short_tail_only_for_a_red_integration_branch()
     {
-        var page = File.ReadAllText(PluginFile("ui.html"));
+        var page = PanelFiles.Read("js/render.js");
 
         // integration_red without a title and not a rerun: the mockup tail; the other cases keep hold.lifts
         Assert.Contains("const redTail = hold && !hold.title && !hold.rerun && (hold.reasons || []).includes(\"integration_red\")", page, StringComparison.Ordinal);
@@ -820,16 +927,46 @@ public sealed partial class PanelTests : IDisposable
     [Fact]
     public void Failed_build_link_in_the_hold_chip_is_not_underlined()
     {
-        var page = File.ReadAllText(PluginFile("ui.html"));
-
-        Assert.Contains(".chip.q-paused a { text-decoration: none; }", page, StringComparison.Ordinal);
+        Assert.Contains(".chip.q-paused a { text-decoration: none; }", PanelFiles.Read("css/board.css"), StringComparison.Ordinal);
         // the goal header row does not wrap: only the title shrinks
-        Assert.Contains(".goal-group > .tl1 .glead { display: flex; align-items: center; gap: 10px; flex: 0 1 auto; min-width: 0; }", page, StringComparison.Ordinal);
+        Assert.Contains(".goal-group > .tl1 .glead { display: flex; align-items: center; gap: 10px; flex: 0 1 auto; min-width: 0; }", PanelFiles.Read("css/goals.css"), StringComparison.Ordinal);
     }
 
     [Fact]
     public void Plugin_template_has_all_placeholders()
     {
-        PanelAssets.Create(File.ReadAllText(PluginFile("ui.html")), [], [], []);
+        PanelAssets.Create(PanelFiles.Read("ui.html"), [], [], []);
+    }
+
+    private static Dictionary<string, byte[]> Files(string kind) =>
+        PanelFiles.Names()
+            .Where(n => n.StartsWith(kind + "/", StringComparison.Ordinal))
+            .ToDictionary(n => n[(kind.Length + 1)..], n => System.Text.Encoding.UTF8.GetBytes(PanelFiles.Read(n)), StringComparer.Ordinal);
+
+    [Fact]
+    public void Assets_accept_the_page_with_every_style_and_module_it_references()
+    {
+        var assets = PanelAssets.Create(PanelFiles.Read("ui.html"), [], [], [], css: Files("css"), js: Files("js"));
+
+        Assert.Equal(Files("js").Keys.Order(StringComparer.Ordinal), assets.Js.Keys.Order(StringComparer.Ordinal));
+        Assert.Equal(Files("css").Keys.Order(StringComparer.Ordinal), assets.Css.Keys.Order(StringComparer.Ordinal));
+    }
+
+    [Theory]
+    [InlineData("js", "main.js", "js/main.js (ui.html)")]
+    [InlineData("js", "state.js", "js/state.js (js/")]
+    [InlineData("js", "core.js", "js/core.js (js/")]
+    [InlineData("css", "base.css", "css/base.css (ui.html)")]
+    [InlineData("css", "window.css", "css/window.css (ui.html)")]
+    public void Start_fails_when_a_referenced_style_or_module_is_not_embedded(string kind, string missing, string named)
+    {
+        var css = Files("css");
+        var js = Files("js");
+        (kind == "css" ? css : js).Remove(missing);
+
+        var error = Assert.Throws<InvalidOperationException>(
+            () => PanelAssets.Create(PanelFiles.Read("ui.html"), [], [], [], css: css, js: js));
+
+        Assert.Contains(named, error.Message, StringComparison.Ordinal);
     }
 }

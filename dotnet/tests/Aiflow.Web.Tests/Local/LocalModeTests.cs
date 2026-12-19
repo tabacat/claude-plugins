@@ -4,6 +4,7 @@ using System.Text.RegularExpressions;
 using Aiflow.Core;
 using Aiflow.Server.Data;
 using Aiflow.Server.Modes;
+using Aiflow.Server.Tests.Panel;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -29,17 +30,27 @@ public sealed partial class LocalModeTests() : LocalCase("ru")
     {
         await using var host = await LocalHost.StartAsync(new FakeSource(), new FakeTarget());
 
-        var page = (await host.GetAsync("/")).Body;
-
-        // a handler attribute (in the markup and in the strings for innerHTML); the property el.onclick = fn is allowed
-        Assert.Empty(HandlerAttribute().Matches(page));
-        foreach (var bad in new[] { "javascript:", "eval(", "new Function", "setTimeout(\"", "setTimeout('", "setInterval(\"" })
+        // the page and every style and module it loads, as the server serves them
+        var served = new Dictionary<string, string> { ["/"] = (await host.GetAsync("/")).Body };
+        foreach (var name in PanelFiles.Names())
         {
-            Assert.DoesNotContain(bad, page, StringComparison.Ordinal);
+            var reply = await host.GetAsync("/" + name);
+            Assert.Equal(HttpStatusCode.OK, reply.Status);
+            served["/" + name] = reply.Body;
         }
 
-        // no scripts, fonts or pictures from other addresses
-        Assert.Empty(ForeignAddress().Matches(page));
+        foreach (var (path, text) in served)
+        {
+            // a handler attribute (in the markup and in the strings for innerHTML); the property el.onclick = fn is allowed
+            Assert.True(HandlerAttribute().Matches(text).Count == 0, path);
+            foreach (var bad in new[] { "javascript:", "eval(", "new Function", "setTimeout(\"", "setTimeout('", "setInterval(\"" })
+            {
+                Assert.False(text.Contains(bad, StringComparison.Ordinal), $"{path}: {bad}");
+            }
+
+            // no scripts, fonts or pictures from other addresses
+            Assert.True(ForeignAddress().Matches(text).Count == 0, path);
+        }
     }
 
     [Fact]
@@ -48,12 +59,26 @@ public sealed partial class LocalModeTests() : LocalCase("ru")
         await using var host = await LocalHost.StartAsync(new FakeSource(), new FakeTarget());
 
         var page = (await host.GetAsync("/")).Body;
+        var ci = (await host.GetAsync("/js/ci.js")).Body;
 
-        Assert.Contains("const BASE_SUFFIX = \"#base\"", page, StringComparison.Ordinal);
-        Assert.Contains("ciChipHTML(b.state, p.key + BASE_SUFFIX,", page, StringComparison.Ordinal);
-        Assert.Contains("function ciRing", page, StringComparison.Ordinal);
-        Assert.Contains("function basePopHTML", page, StringComparison.Ordinal);
+        Assert.Contains("const BASE_SUFFIX = \"#base\"", ci, StringComparison.Ordinal);
+        Assert.Contains("ciChipHTML(b.state, p.key + BASE_SUFFIX,", ci, StringComparison.Ordinal);
+        Assert.Contains("function ciRing", ci, StringComparison.Ordinal);
+        Assert.Contains("function basePopHTML", ci, StringComparison.Ordinal);
         Assert.Contains("data-en=\"CI/CD — the chip of a task and of the main branch", page, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("/")]
+    [InlineData("/terminal/")]
+    public async Task Styles_and_modules_are_served_without_the_token_with_no_cache_and_an_etag(string prefix)
+    {
+        await using var host = await LocalHost.StartAsync(new FakeSource(), new FakeTarget());
+
+        await PanelFiles.AssertServedAsync(host.Client, prefix);
+        Assert.Equal(HttpStatusCode.NotFound, (await host.GetAsync(prefix + "js/nope.js")).Status);
+        Assert.Equal(HttpStatusCode.NotFound, (await host.GetAsync(prefix + "css/nope.css")).Status);
+        Assert.Equal(HttpStatusCode.NotFound, (await host.GetAsync(prefix + "js/..%2Fui.html")).Status);
     }
 
     [Fact]

@@ -1,0 +1,106 @@
+/* Шрифты GitHub: Mona Sans VF (латиница) и Inter (только кириллица: в Mona Sans её нет). Файлы раздаёт сама панель;
+   нет файла — работают системные шрифты стека. */
+@font-face { font-family: "Mona Sans VF"; src: url("../fonts/mona-sans-vf.woff2") format("woff2"); font-weight: 200 900; font-style: normal; font-display: swap; }
+@font-face { font-family: "Inter Variable"; src: url("../fonts/inter-variable.woff2") format("woff2"); font-weight: 100 900; font-style: normal; font-display: swap;
+  unicode-range: U+0400-052F, U+1C80-1C8F, U+2DE0-2DFF, U+A640-A69F; }
+/* JetBrains Mono (OFL, fonts/OFL-JetBrainsMono.txt): шрифт консоли сессии, три набора знаков — латиница, расширенная
+   латиница, кириллица */
+@font-face { font-family: "JetBrains Mono"; src: url("../fonts/jetbrains-mono-cyrillic-wght-normal.woff2") format("woff2"); font-weight: 100 800; font-style: normal; font-display: swap;
+  unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116; }
+@font-face { font-family: "JetBrains Mono"; src: url("../fonts/jetbrains-mono-latin-ext-wght-normal.woff2") format("woff2"); font-weight: 100 800; font-style: normal; font-display: swap;
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF; }
+@font-face { font-family: "JetBrains Mono"; src: url("../fonts/jetbrains-mono-latin-wght-normal.woff2") format("woff2"); font-weight: 100 800; font-style: normal; font-display: swap;
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+/* Токены дизайна панели (v1.0.0): нейтральные, семьи состояний (заливка / кольцо / текст), радиусы 6/8/10/12,
+   тени и кольцо фокуса. Тёмная тема выведена из той же палитры: те же оттенки, контраст текста не ниже 4.5:1. */
+:root {
+  color-scheme: light;
+  --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+  --font: "Mona Sans VF", "Inter Variable", -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif, "Apple Color Emoji", "Segoe UI Emoji";
+  --bg: #EEF0ED; --surface: #FFFFFF; --surface-2: #F2F3F1; --tabs-bg: #F4F5F3; --ink: #1C211D; --ink-2: #3F4741; --muted: #5B635D; --faint: #6B736D;
+  --line: #ECEEEB; --line-strong: #C7CCC8; --rule: #DDE1DD; --track: #C3C9C4; --step: #E4E8E4; --focus-bg: #F5F8FD;
+  --stack-1: #D2D7D2; --stack-2: #DDE1DD; --btn-hover: #343B36; --ctl-hover: #AAB2AC;
+  --run: #1F4FA8; --on-run: #FFFFFF;
+  --wait-fill: #F6E3C4; --wait-ring: #A86A12; --wait-text: #5C3A06; --wait-soft: #FCF4E6;
+  --fail-fill: #FBE1DF; --fail-ring: #B3261E; --fail-text: #8C1D18; --fail-soft: #FDF0EF; --fail-line: #E3A7A2;
+  --ok-fill: #E3F0E6; --ok-text: #1F5E33; --goal-fill: #E6E1F3; --goal-text: #4B3A86; --serve-fill: #E3ECFA;
+  --hold-a: #ECEEEB; --hold-b: #E4E7E3; --blocked-bg: #FBF7F6;
+  /* цель (макет v2.2.0, GoalRow): полоса и кольцо, сильная заливка «решает круг», мягкий фон, фон группы, линия задач круга,
+     рамка «Журнала кругов», текст на заливке, открытая кнопка журнала */
+  --goal: #8B6FD6; --goal-strong: #4B3A86; --on-goal: #FFFFFF; --goal-soft: #F6F4FC; --goal-wrap: #FBFAFF; --goal-line: #CFC3F5;
+  --goal-border: #DCD3F3; --goal-ink: #2F2460; --goal-open: #F3F0FA;
+  /* строка задачи v2.2.0: наведение на голову, будущий шаг и живая сессия в окне «Все шаги», тень окна */
+  --soft-hover: #EEF1EE; --soft-line: #A7AEA8; --ahead: #8A928B; --live-bg: #EEF3FB; --live-line: #C9D7F0;
+  --sh-pop: 0 12px 32px rgba(20, 30, 22, .22), 0 0 0 1px #DDE1DD;
+  /* слова состояний в строке задачи */
+  --w-run: #1F4FA8; --w-wait: #8A520A; --w-fail: #B3261E; --w-idle: #5B635D; --w-merged: #6F42C1; --w-done: #1F6E3A;
+  --count-bg: #8A520A; --count-ink: #FFFFFF;
+  /* результат CI: точка на шаге, значок в кирпиче, полоса и значки окна проверок */
+  --hook-ok: #2F8A4A; --hook-fail: #B3261E; --hook-run: #4F7FD6; --hook-wait: #A86A12; --hook-on: #FFFFFF;
+  /* значения макета v2.2.0 (Button, CIChip, CIChecks, Menu, Dialog): наведение ghost, дуга и полоса «в очереди», «отменено»,
+     пункт меню в фокусе, тень окна проверок, кольцо фокуса кнопки и поля */
+  --ghost-hover: rgba(0, 0, 0, .06); --ci-queue: #D6B78A; --ci-bar-queue: #E0B25C; --ci-cancel: #8A918B; --menu-focus: #EEF2F9;
+  --sh-ci: 0 12px 36px rgba(20, 30, 22, .22), 0 0 0 1px #DDE1DD;
+  --ring: 0 0 0 3px rgba(31, 79, 168, .35); --ring-field: 0 0 0 3px rgba(31, 79, 168, .2);
+  /* лимиты подписок: заливка шкалы по состоянию окна, дорожка, слово «в норме» */
+  --lim-ok: #4F7FD6; --lim-pace: #C98A1F; --lim-out: #B3261E; --lim-track: #E6EBF3; --lim-good: #2E7D4F; --link: #1F4FA8;
+  /* строка проекта в таблице «Расхода» */
+  --u-proj: #F4F6F3;
+  --pr-open: #1F7A3A; --pr-draft: #E4E8E4; --pr-draft-ink: #3F4741; --pr-merged: #6F42C1; --pr-closed: #B3261E;
+  /* заливка смерженного бруска и его образца в легенде — одна в обеих темах: на ней белый текст */
+  --merged-fill: #6F42C1;
+  /* прежние имена: ими пользуются вкладки, у которых меняются только токены */
+  --move: var(--w-run); --wait: var(--w-wait); --wait-bg: var(--wait-soft); --done: var(--w-done); --fail: var(--w-fail);
+  --focus: 0 0 0 3px rgba(31, 79, 168, .35), 0 0 0 1px #1F4FA8;
+  --sh-head: 0 2px 10px rgba(20, 30, 22, .06);
+  --sh-menu: 0 8px 28px rgba(20, 30, 22, .18), 0 0 0 1px #DDE1DD;
+  --sh-dialog: 0 24px 64px rgba(20, 30, 22, .28), 0 0 0 1px #DDE1DD;
+  --sh-toast: 0 8px 28px rgba(20, 30, 22, .25);
+  --scrim: rgba(28, 33, 29, .45); --tip-bg: #1C211D; --tip-ink: #FFFFFF; --toast-bg: #1C211D; --toast-err: #8C1D18; --toast-link: #9FC0FF;
+  /* страница настроек: «получены в…», предупреждение, кружок невыбранного варианта */
+  --st-ok: #2E7D4F; --st-warn: #8A520A; --st-off: #8F978F; --st-badge: #E8EFFB;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --bg: #111613; --surface: #1A211C; --surface-2: #232B25; --tabs-bg: #232B25; --ink: #EEF2EF; --ink-2: #C9D1CB; --muted: #A9B3AC; --faint: #98A29B;
+    --line: #2A332D; --line-strong: #46524A; --rule: #333D36; --track: #56625A; --step: #2C352F; --focus-bg: #1C2533;
+    --stack-1: #3A443D; --stack-2: #323B35; --btn-hover: #D6DDD8; --ctl-hover: #6B786F;
+    --run: #2F5FB8; --on-run: #FFFFFF;
+    --wait-fill: #3B2D12; --wait-ring: #D29A3A; --wait-text: #F3D9A8; --wait-soft: #2A2414;
+    --fail-fill: #3F1C19; --fail-ring: #E3705F; --fail-text: #F6C2BB; --fail-soft: #2E1715; --fail-line: #8C3B33;
+    --ok-fill: #183222; --ok-text: #A6DCB8; --goal-fill: #2C2542; --goal-text: #CFC3F5; --serve-fill: #1C2A44;
+    --hold-a: #232B25; --hold-b: #1E2620; --blocked-bg: #221D1C;
+    --goal: #9A80E0; --goal-strong: #4B3A86; --on-goal: #FFFFFF; --goal-soft: #221D33; --goal-wrap: #1C1A26; --goal-line: #4A3F70;
+    --goal-border: #3E355C; --goal-ink: #E4DCFA; --goal-open: #2A2440;
+    --soft-hover: #27302A; --soft-line: #6B786F; --ahead: #7D877F; --live-bg: #1C2A44; --live-line: #34507F;
+    --sh-pop: 0 12px 32px rgba(0, 0, 0, .55), 0 0 0 1px #333D36;
+    --w-run: #8FB3F5; --w-wait: #E3A23A; --w-fail: #F08A7C; --w-idle: #A9B3AC; --w-merged: #B794F6; --w-done: #62B686;
+    --count-bg: #E3A23A; --count-ink: #111613;
+    --hook-ok: #4DB36F; --hook-fail: #F08A7C; --hook-run: #7FA6EE; --hook-wait: #E3A23A; --hook-on: #111613;
+    --ghost-hover: rgba(127, 127, 127, .14); --ci-queue: color-mix(in srgb, var(--hook-wait) 55%, var(--surface));
+    --ci-bar-queue: color-mix(in srgb, var(--hook-wait) 55%, var(--surface)); --ci-cancel: var(--faint); --menu-focus: var(--focus-bg);
+    --sh-ci: var(--sh-pop); --ring: 0 0 0 3px rgba(143, 179, 245, .45); --ring-field: 0 0 0 3px rgba(143, 179, 245, .3);
+    --lim-ok: #7FA6EE; --lim-pace: #E3A23A; --lim-out: #F08A7C; --lim-track: #2C3542; --lim-good: #62B686; --link: #8FB3F5;
+    --u-proj: #232B25;
+    --pr-open: #238636; --pr-draft: #2C352F; --pr-draft-ink: #C9D1CB; --pr-merged: #8957E5; --pr-closed: #DA3633;
+    --focus: 0 0 0 3px rgba(143, 179, 245, .45), 0 0 0 1px #8FB3F5;
+    --sh-head: 0 2px 10px rgba(0, 0, 0, .35);
+    --sh-menu: 0 8px 28px rgba(0, 0, 0, .5), 0 0 0 1px #333D36;
+    --sh-dialog: 0 24px 64px rgba(0, 0, 0, .6), 0 0 0 1px #333D36;
+    --sh-toast: 0 8px 28px rgba(0, 0, 0, .5), 0 0 0 1px #333D36;
+    --scrim: rgba(0, 0, 0, .6); --tip-bg: #EEF2EF; --tip-ink: #111613; --toast-bg: #232B25; --toast-err: #8C1D18; --toast-link: #9FC0FF;
+    --st-ok: #62B686; --st-warn: #E3A23A; --st-off: #6B786F; --st-badge: #1C2A44;
+  }
+}
+* { box-sizing: border-box; }
+/* атрибут hidden сильнее любого display из классов: кнопки и вкладки другого режима прячутся им */
+[hidden] { display: none !important; }
+html, body { margin: 0; background: var(--bg); color: var(--ink); font-family: var(--font); font-size: 14px; line-height: 1.45; }
+body { --pad: clamp(16px, 2.5vw, 48px); padding: 0 var(--pad) 40px; }
+main { max-width: 1760px; margin: 0 auto; }
+a { color: inherit; text-underline-offset: 3px; }
+/* кольцо фокуса — outline: box-shadow чипов и кирпичей его бы перекрыл */
+:focus-visible { outline: 2px solid var(--run); outline-offset: 2px; }
+input, select, textarea { font: inherit; font-size: 13.5px; color: var(--ink); background: var(--surface); border: 1px solid var(--line-strong); border-radius: 8px; }
+input:focus-visible, select:focus-visible, textarea:focus-visible { border-color: var(--run); }
