@@ -639,6 +639,16 @@ public sealed partial class PanelTests : IDisposable
         // the way back needs no reload: an answer hides the banner, then the board is painted from it
         Assert.Matches(@"const s = \(await api\(""GET"", ""/api/state""\)\)\.data;\s*hideOffline\(\);", page);
         Assert.Contains("showOffline(e.status ? e.message : \"\", !e.status);", page, StringComparison.Ordinal);
+        // data already shown: the board is not reset, the banner carries the time of the last data and a countdown; the
+        // board, the right column, the rail and (as the task asks) the project list are dimmed, the banner is not
+        Assert.Contains(".is-off .plist { opacity: .6; }", page, StringComparison.Ordinal);
+        Assert.Contains("Ниже — данные на ${tm};", page, StringComparison.Ordinal);
+        Assert.Contains("следующая попытка через ${left} с.", page, StringComparison.Ordinal);
+        Assert.Contains(".is-off .tabpanel { opacity: .55; }", page, StringComparison.Ordinal);
+        Assert.Contains("html:not(.conwin) .is-off .steps, .is-off .railbar { opacity: .6; }", page, StringComparison.Ordinal);
+        var show = page[page.IndexOf("function showOffline", StringComparison.Ordinal)..page.IndexOf("function tickOffline", StringComparison.Ordinal)];
+        Assert.DoesNotContain("innerHTML", show, StringComparison.Ordinal);
+        Assert.Contains("document.body.classList.remove(\"is-off\");", page, StringComparison.Ordinal);
         // projects without tasks: a header only, the toast says what emptied the board
         Assert.Contains("const open = !bare && !projClosed.has(p.key);", page, StringComparison.Ordinal);
         Assert.Contains("Проектов нет — задач тоже.", page, StringComparison.Ordinal);

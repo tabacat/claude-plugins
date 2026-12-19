@@ -22,6 +22,12 @@ public static class DemoFixture
     /// <summary>The scenario whose <c>/api/state</c> breaks the connection: the page says the service does not answer.</summary>
     public const string Offline = "offline";
 
+    /// <summary>
+    /// The scenario whose first <c>/api/state</c> answers the board and every later one breaks the connection: the page
+    /// shows the banner over the last data.
+    /// </summary>
+    public const string OfflineStale = "offlinestale";
+
     /// <summary>The change number of <c>/api/wait</c>: the demo never changes.</summary>
     public const int Gen = 1;
 
@@ -40,6 +46,7 @@ public static class DemoFixture
         ("noprojects", _ => []),
         (Loading, now => Board(now, GoalView.Board)),
         (Offline, now => Board(now, GoalView.Board)),
+        (OfflineStale, now => Board(now, GoalView.Board)),
         // the board with the limits in their edge states: Claude without data, opencode with an error
         (LimitsEdge, now => Board(now, GoalView.Board)),
         // a task in every console mode; the open actions and the terminal WebSocket answer only here (DemoPanel)
