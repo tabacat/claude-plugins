@@ -17,9 +17,39 @@ public static class Stats
     /// <summary><c>STATS_DAYS</c>: the default period.</summary>
     public const int DefaultDays = 30;
 
-    /// <summary><c>STATS_STAGES</c>: the stages the statistics show the time of, in the order of the pipeline.</summary>
+    /// <summary>The stage of the merge: not a task state, it lasts from the approval of the review to the merge of the PR.</summary>
+    public const string MergeStage = "merge";
+
+    /// <summary>
+    /// <c>STATS_STAGES</c>: the stages the statistics show the time of, in the order of the pipeline. The last entry is
+    /// the merge stage (<see cref="MergeStage"/>), counted by <see cref="MergeHours"/>, not by the history.
+    /// </summary>
     public static IReadOnlyList<string> Stages { get; } =
-        ["planning", "plan_check", "plan_review", "approved", "in_progress", "ready", "in_review", "needs_human"];
+        ["planning", "plan_check", "plan_review", "approved", "in_progress", "ready", "in_review", "needs_human", MergeStage];
+
+    /// <summary>The label of a stage row.</summary>
+    public static string StageLabelOf(string stage) =>
+        stage == MergeStage ? Lang.L("мерж", "merge") : TaskStates.StageLabel.TryGetValue(stage, out var label) ? label : stage;
+
+    /// <summary>
+    /// The hours from the approval of the review (<c>approved_at</c>) to the merge of the PR (the last history entry
+    /// <c>to: merged</c>, else <c>state_at</c>); null for a task that was not merged or was merged without an approval.
+    /// </summary>
+    public static double? MergeHours(JsonObject t)
+    {
+        if (Py.AsString(t["state"]) != "merged" || Time.ParseIso(Py.AsString(t["approved_at"])) is not { } approved)
+        {
+            return null;
+        }
+
+        var merged = (t["history"] as JsonArray ?? []).OfType<JsonObject>()
+            .Where(h => Py.AsString(h["to"]) == "merged")
+            .Select(h => Time.ParseIso(Py.AsString(h["at"])))
+            .Where(at => at is not null)
+            .OrderBy(at => at!.Value)
+            .LastOrDefault() ?? Time.ParseIso(Py.AsString(t["state_at"]));
+        return merged is { } m && m >= approved ? (m - approved).TotalSeconds / 3600 : null;
+    }
 
     /// <summary><c>human_code</c>: the code of the reason a task went to "needs a human" (a key of <c>HumanCodes.Codes</c>).</summary>
     public static string HumanCode(JsonObject h)
@@ -152,6 +182,11 @@ public static class Stats
                 }
             }
 
+            if (MergeHours(t) is { } mergeHours)
+            {
+                Add(stages, MergeStage, mergeHours);
+            }
+
             var state = Py.AsString(t["state"]);
             if (state is null || !TaskStates.Finished.Contains(state))
             {
@@ -205,7 +240,7 @@ public static class Stats
             stageRows.Add(new JsonObject
             {
                 ["state"] = st,
-                ["label"] = TaskStates.StageLabel.TryGetValue(st, out var label) ? label : st,
+                ["label"] = StageLabelOf(st),
                 ["tasks"] = list.Count,
                 ["median"] = Py.Round(Median(list) ?? 0.0, 2),
                 ["total"] = R1(list.Sum()),
