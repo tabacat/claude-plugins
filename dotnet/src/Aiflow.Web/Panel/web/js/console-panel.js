@@ -340,14 +340,28 @@ export function conTick() {
 }
 // Вкладка задачи в терминале, чью сессию остановило пробуждение: в состоянии есть сессия с continues == её sid —
 // вкладка сама переходит к продолжению. open_session идёт со старым sid: служба ответит moved (и покажется тост);
-// без продолжения ничего не делаем — open_session с остановленной сессией запустил бы claude --resume. Раз на sid.
+// Без продолжения (задача кончилась или ждёт) open_session не зовём — он запустил бы claude --resume: вкладка attach
+// переходит к тексту этой сессии с «Продолжить», как по щелчку на остановленную. Иначе claude attach, выходя, уводит
+// терминал с экрана чата и оставляет только «Session … has exited». Консоль resume (её открыли «Продолжить») не трогаем.
+// Раз на sid.
 async function conFollow(c, t) {
   if (!t || !c.sid || c.kind === "reviewer" || c.followed === c.sid) return;
   const items = ssItems(t);
   const me = items.find(x => x.kind === "claude" && x.sid === c.sid);
   if (!me || (me.state !== "ended" && me.state !== "failed")) return;
-  if (!items.some(x => x.kind === "claude" && x.continues === c.sid)) return;
   const old = c.sid;
+  if (!items.some(x => x.kind === "claude" && x.continues === old)) {
+    if (c.kind !== "attach") return;
+    c.followed = old;
+    if (c.terminal) await conDetach(c);
+    // пока закрывали терминал, вкладку открыли снова («Продолжить», другая сессия): новую консоль не прячем
+    if (c.sid !== old || c.view === "text" || c.terminal || c.busy || c.kind !== "attach") return;
+    c.view = "text";
+    c.sel = me.key;
+    conSave();
+    conPaint();
+    return;
+  }
   c.followed = old;
   if (c.terminal) await conDetach(c);  // attach остановленной сессии больше ничего не покажет
   conOpen("open_session", c.project, c.task, old, true);

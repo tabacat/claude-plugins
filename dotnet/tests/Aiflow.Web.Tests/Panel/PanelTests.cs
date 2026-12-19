@@ -660,8 +660,11 @@ public sealed partial class PanelTests : IDisposable
         Assert.Contains("x.continues === at", bricks, StringComparison.Ordinal);
         // a console tab follows the continuation of its session once, and only when there is one
         Assert.Contains("} else if (!CON_WIN) conFollow(c, t);", consolePanel, StringComparison.Ordinal);
-        Assert.Contains("if (!items.some(x => x.kind === \"claude\" && x.continues === c.sid)) return;", consolePanel, StringComparison.Ordinal);
+        Assert.Contains("if (!items.some(x => x.kind === \"claude\" && x.continues === old)) {", consolePanel, StringComparison.Ordinal);
         Assert.Contains("c.followed = old;", consolePanel, StringComparison.Ordinal);
+        // without a continuation an attach tab shows the text of the stopped session instead of the exit lines of
+        // claude attach; a resume console (opened with "Continue") stays
+        Assert.Matches(@"if \(c\.kind !== ""attach""\) return;\s*c\.followed = old;\s*if \(c\.terminal\) await conDetach\(c\);[\s\S]*?c\.view = ""text"";\s*c\.sel = me\.key;", consolePanel);
     }
 
     [Fact]
