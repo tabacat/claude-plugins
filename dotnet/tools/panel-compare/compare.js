@@ -6,7 +6,7 @@ const path = require('path');
 const { chromium } = require('playwright');
 const { screens } = require('./screens');
 
-const STYLES = ['fontFamily', 'fontSize', 'fontWeight', 'lineHeight', 'color', 'backgroundColor', 'paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft', 'rowGap', 'columnGap', 'borderTopWidth', 'borderTopColor', 'borderRadius', 'textDecorationLine'];
+const STYLES = ['fontFamily', 'fontSize', 'fontWeight', 'lineHeight', 'color', 'backgroundColor', 'paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft', 'rowGap', 'columnGap', 'borderTopWidth', 'borderTopColor', 'borderRadius', 'textDecorationLine', 'boxShadow', 'opacity', 'cursor', 'outlineStyle', 'outlineWidth', 'outlineOffset', 'outlineColor'];
 // The mockup draws "Mona Sans" from the face installed on the machine, the panel ships "Mona Sans VF": the same
 // family under two names (a known, documented difference), so the family is compared by its first name with "VF" dropped.
 const family = (v) => String(v || '').split(',')[0].replace(/["']/g, '').replace(/\s+VF$/i, '').trim();
@@ -53,7 +53,7 @@ const probe = ([sel0, rel]) => {
     const rr = re.getBoundingClientRect();
     o.x -= rr.x; o.y -= rr.y;
   }
-  for (const k of ['fontFamily', 'fontSize', 'fontWeight', 'lineHeight', 'color', 'backgroundColor', 'paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft', 'rowGap', 'columnGap', 'borderTopWidth', 'borderTopColor', 'borderRadius', 'textDecorationLine']) o[k] = cs[k];
+  for (const k of ['fontFamily', 'fontSize', 'fontWeight', 'lineHeight', 'color', 'backgroundColor', 'paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft', 'rowGap', 'columnGap', 'borderTopWidth', 'borderTopColor', 'borderRadius', 'textDecorationLine', 'boxShadow', 'opacity', 'cursor', 'outlineStyle', 'outlineWidth', 'outlineOffset', 'outlineColor']) o[k] = cs[k];
   return o;
 };
 
@@ -70,10 +70,22 @@ const probe = ([sel0, rel]) => {
       await page.waitForTimeout(side === 'm' ? 8000 : 3000);
       if (s.act && s.act[side]) { await s.act[side](page); await page.waitForTimeout(800); }
       out[side] = [];
-      for (const it of s.items) out[side].push(await page.evaluate(probe, [it[side], it.rel ? it.rel[side] : null]));
+      for (const it of s.items) {
+        // an item may bring its own state action ("pre": hover, focus, mouse down) that is undone right after the probe
+        const pre = it.pre && it.pre[side];
+        if (pre) { await pre(page); await page.waitForTimeout(300); }
+        out[side].push(await page.evaluate(probe, [it[side], it.rel ? it.rel[side] : null]));
+        if (pre) {
+          await page.mouse.up().catch(() => {}); await page.mouse.move(2, 2);
+          await page.evaluate(() => document.activeElement && document.activeElement.blur && document.activeElement.blur());
+        }
+      }
       // a clip may differ per side ({ m, p }): a mockup component board draws the element elsewhere than the panel
-      for (const sh of s.shots || [])
+      for (const sh of s.shots || []) {
+        // a shot may hold states ("pre": hover one control and focus another) while it is taken
+        if (sh.pre && sh.pre[side]) { await sh.pre[side](page); await page.waitForTimeout(300); }
         await page.screenshot({ path: path.join(__dirname, 'shots', `${sh.name}-${side === 'm' ? 'mockup' : 'panel'}.png`), clip: sh.clip[side] || sh.clip });
+      }
       await page.close();
     }
     // several entries may share a screen name (one panel state each, e.g. the dialogs of one mockup board): "part" tells them apart

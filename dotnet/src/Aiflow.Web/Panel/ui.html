@@ -134,7 +134,7 @@ button.danger:hover { background: var(--fail-fill); border-color: var(--fail-rin
 button.ghost { background: transparent; color: inherit; border-color: currentColor; }
 button.ghost:hover { background: var(--ghost-hover); border-color: currentColor; }
 /* кнопка в фокусе — кольцо 3px, как в Button макета; у меток, кирпичей и пунктов меню своё кольцо */
-button:not(.chip):not(.ci-chip):not(.brick):not(.menu-item):focus-visible { outline: none; box-shadow: var(--ring); }
+button:not(.chip):not(.ci-chip):not(.brick):not(.menu-item):focus-visible { outline: none; outline-offset: 0; box-shadow: var(--ring); }
 button.quiet { background: transparent; color: var(--ink-2); border-color: transparent; }
 button.quiet:hover { background: var(--step); border-color: transparent; }
 button.s { min-height: 28px; padding: 0 12px; font-size: 12.5px; border-radius: 6px; }
@@ -170,7 +170,7 @@ a.chip.pr:hover { filter: brightness(1.08); }
 .chip.q-paused { border-radius: 10px; padding: 3px 9px; font-size: 12.5px; font-weight: 400; background: var(--wait-fill); color: var(--wait-text); }
 .chip.q-paused a { color: inherit; }
 .chip.q-none { background: var(--surface-2); color: var(--ink-2); }
-.cnt { display: inline-block; min-width: 16px; border-radius: 9px; padding: 0 6px; font-size: 12px; font-weight: 600; line-height: 16px;
+.cnt { display: inline-block; min-width: 16px; border-radius: 9px; padding: 0 6px; font-size: 12px; font-weight: 600; line-height: 1.35;
   text-align: center; background: var(--count-bg); color: var(--count-ink); }
 .cnt[hidden] { display: none; }
 
@@ -795,7 +795,7 @@ button.bh.go:hover .bn { text-decoration: underline; text-underline-offset: 3px;
   font-size: 13.5px; font-weight: 400; color: var(--ink); text-align: left; white-space: normal; line-height: 1.3; }
 .task-menu .menu-item .mmeta { font-size: 12px; color: var(--faint); }
 .task-menu .menu-item:hover:not(:disabled) { background: var(--surface-2); }
-.task-menu .menu-item:focus-visible { outline: none; background: var(--menu-focus); box-shadow: inset 0 0 0 2px rgba(31, 79, 168, .35); }
+.task-menu .menu-item:focus-visible { outline: none; outline-offset: 0; background: var(--menu-focus); box-shadow: inset 0 0 0 2px rgba(31, 79, 168, .35); }
 /* недоступный пункт сохраняет свой цвет («Снять» остаётся красным): его гасит только opacity .45 общего правила кнопок */
 .task-menu .menu-item.danger { color: var(--w-fail); }
 .menu-sep { height: 1px; background: var(--line); margin: 4px 0; }
