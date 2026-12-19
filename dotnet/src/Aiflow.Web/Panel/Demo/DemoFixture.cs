@@ -885,11 +885,13 @@ public static class DemoFixture
             };
             if (s.Kind != "reviewer")
             {
-                // the meta row of the console (the mockup's samples): the live session, then an earlier one
-                var live = s.Key == steps[^1].Key;
-                session["context"] = live ? 41 : 18;
-                session["cost"] = live ? 0.89 : 0.09;
-                session["tokens"] = live ? 211_000 : 48_000;
+                // the meta row of the console (the mockup's samples): api-pagination-fix shows the finished session of the
+                // past console (23%, $0.89 · 211k, as its board row); elsewhere the last Claude session is the live one
+                var pagination = id == "api-pagination-fix";
+                var live = s.Key == steps.Last(x => x.Kind != "reviewer").Key;
+                session["context"] = pagination ? 23 : live ? 41 : 18;
+                session["cost"] = pagination || live ? 0.89 : 0.09;
+                session["tokens"] = pagination || live ? 211_000 : 48_000;
             }
 
             sessions.Add(session);

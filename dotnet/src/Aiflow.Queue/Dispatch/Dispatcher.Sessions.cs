@@ -372,7 +372,7 @@ public partial class Dispatcher
             {
                 var role = Py.Str(info["role"]);
                 var (model, effort) = SessionModel(t, role, []);
-                Adopt(t, role, sid, Py.Str(info["name"]), model, effort);
+                Adopt(t, role, sid, Py.Str(info["name"]), model, effort, Models.ContextChoice(Cfg, t, role));
                 return;
             }
         }
