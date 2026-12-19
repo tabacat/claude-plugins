@@ -613,6 +613,14 @@ What aiflow does then is the `base_fix` setting in `.aiflow/config.json` (`ask` 
 3. After the fix is merged, the `master` build turns green, and the other PRs go to review. A new red
    commit starts it all over.
 
+When GitHub itself failed, the code is not at fault: if every failed job has a network error in the log
+of its failed step (`Failed to connect to github.com port 443`, `Could not resolve host`, a timeout and
+the like), aiflow adds no task and asks nothing. It reruns the failed jobs every
+`base_infra_rerun_minutes` minutes (30 by default, at least 5) with no limit, until the build passes;
+review and merge wait meanwhile. The panel shows the cause, the number of reruns and the time of the next
+one. The reruns are not counted in the limit of jobs without a runner. If a rerun fails for another
+reason, the usual way goes on. `aiflow resume --red` stops the loop.
+
 `base_fix: auto`: aiflow does not ask and queues the fix task itself after the rerun. If you cancel
 that task while the branch is still red, the two buttons and the two commands are there as well.
 
