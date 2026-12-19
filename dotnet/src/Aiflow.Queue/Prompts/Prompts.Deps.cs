@@ -42,24 +42,51 @@ public static partial class Prompts
         return project == Name(there.Root) ? did : $"{project}/{did}";
     }
 
-    /// <summary><c>deps_note</c>: what the tasks this one waited for did, for the launch prompt.</summary>
+    /// <summary>
+    /// <c>deps_note</c>: what the tasks this one waited for did, for the launch prompt: each by its real status
+    /// (merged, merged but not published yet, in review). A dependency that is not merged (and published) yet keeps
+    /// the planner from doing the task itself.
+    /// </summary>
     public static string DepsNote(Store store, JsonObject t)
     {
         var lines = new List<string>();
+        var early = false;
         foreach (var d in Items(t["depends_on"]).Select(Py.Str))
         {
             var (otherStore, other) = DepTask(store, d);
-            if (other is null || other.Count == 0 || !IsIn(other["state"], TaskStates.Finished))
+            if (other is null || other.Count == 0 || !InReviewOrFinished(other))
             {
                 continue;
             }
 
+            var neighbour = SplitDep(d).Project is not null;
+            var finished = IsIn(other["state"], TaskStates.Finished);
+            var published = !neighbour || Py.AsString(other["state"]) == "done" || !Py.Truthy(other["pr"])
+                || Items(t["deps_published"]).Any(x => Py.AsString(x) == d)
+                || (otherStore!.Config().ContainsKey("wait_workflows") && !Py.Truthy(otherStore.Config()["wait_workflows"]));
             var rep = Py.Or(otherStore!.Report(Py.Str(other["id"])), null) as JsonObject ?? [];
+            var pr = Py.Str(other["pr"]);
+            var where = neighbour ? $", repository {otherStore.Root}" : string.Empty;
             var line = $"- {d}: {StrOr(other["title"])}";
-            if (Py.Truthy(other["pr"]))
+            if (finished && published)
             {
-                line += $" (merged PR #{Py.Str(other["pr"])}"
-                    + (SplitDep(d).Project is not null ? $", repository {otherStore.Root}" : string.Empty) + ")";
+                line += Py.Truthy(other["pr"]) ? $" (merged PR #{pr}{where})" : string.Empty;
+            }
+            else if (finished)
+            {
+                early = true;
+                line += $" (merged PR #{pr}{where}; its publish workflows are still running)";
+            }
+            else
+            {
+                early = true;
+                line += Py.Truthy(other["pr"])
+                    ? $" (not merged yet, PR #{pr} in review{where})"
+                    : $" (not merged yet, in review{where})";
+                if (!neighbour && Py.Truthy(other["pr"]))
+                {
+                    line += $". Read its plan and diff: gh pr view {pr}, gh pr diff {pr}";
+                }
             }
 
             if (Py.Truthy(rep["summary"]))
@@ -75,8 +102,18 @@ public static partial class Prompts
             return string.Empty;
         }
 
-        return "\nThis task was queued after other tasks, and they are finished. Their result is already in the base "
-            + "branch (for another repository: merged and published there):\n" + string.Join("\n", lines) + "\n";
+        if (!early)
+        {
+            return "\nThis task was queued after other tasks, and they are finished. Their result is already in the base "
+                + "branch (for another repository: merged and published there):\n" + string.Join("\n", lines) + "\n";
+        }
+
+        return "\nThis task was queued after other tasks. Not all of them are merged (and published) yet: planning starts "
+            + "when they go to review, the work starts after the merge (and publish). Their status:\n"
+            + string.Join("\n", lines) + "\n"
+            + "Do not do this task yourself (no self_execute, no ready_for_review from this session): write a plan or "
+            + "delegate it. Build the plan on what the dependency adds in its PR; the worker starts after the merge (and "
+            + "publish) and reads the merged code.\n";
     }
 
     /// <summary><c>neighbours_note</c>: the other projects of the service, for the planner: where a task goes that is not about this repository.</summary>
@@ -104,8 +141,8 @@ public static partial class Prompts
             + "and its publish workflows are complete. The other direction: a task there must start after THIS task is "
             + "merged and published (it uses what this task adds). Then queue it without --then and with "
             + $"\"depends_on\": [\"{Name(store.Root)}/{tid}\"] in its JSON (queued without it: "
-            + $"aiflow after <name>/<id> {tid}): it waits in its queue, and that repository's "
-            + "planner starts when this task is merged.\n";
+            + $"aiflow after <name>/<id> {tid}): it waits in its queue; that repository's planner starts when this "
+            + "task goes to review, and its work starts after this task is merged and published.\n";
     }
 
     /// <summary>
@@ -154,6 +191,7 @@ public static partial class Prompts
             t["deps_published"] = new JsonArray([.. Items(t["deps_published"]).Where(d => names.Contains(Py.AsString(d)))
                 .Select(d => d?.DeepClone())]);
             t.Remove("deps_checked");
+            t.Remove("deps_wait_merge"); // the planner stopped for another set of dependencies
             store.SaveTask(t);
             store.Event("deps", tid, note);
             return t;

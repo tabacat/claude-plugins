@@ -56,6 +56,13 @@ public static partial class TaskStates
     /// <summary><c>FINISHED</c>: the task is done, the tasks after it may start.</summary>
     public static readonly IReadOnlySet<string> Finished = new HashSet<string> { "merged", "done" };
 
+    /// <summary>
+    /// The task is in review or finished: its code can be read, so the planners of the tasks after it may start (the
+    /// planning gate). Their work still waits for <see cref="Finished"/>.
+    /// </summary>
+    public static readonly IReadOnlySet<string> ReviewedOrFinished =
+        new HashSet<string> { "ready", "in_review", "merged", "done" };
+
     /// <summary><c>COMPLEXITIES</c>, in Python's order.</summary>
     public static readonly IReadOnlyList<string> Complexities = ["trivial", "simple", "complex"];
 

@@ -92,13 +92,21 @@ public partial class Dispatcher
         return gone.Count > 0 || failed.Count > 0;
     }
 
-    /// <summary><c>deps_ok</c>: every dependency is ready.</summary>
+    /// <summary><c>deps_ok</c>: every dependency is ready (the work gate: merged, and published for a neighbour).</summary>
     internal bool DepsOk(JsonObject t, Dictionary<string, JsonObject> byId) =>
         DependsOn(t).All(d => DepStatus(t, d, byId).Status == "ok");
 
     /// <summary>
+    /// The gate of the task in <see cref="Schedule"/>: the planning gate (every dependency in review or finished) for
+    /// a planner or a talk, the work gate (<see cref="DepsOk"/>) for everything that starts work.
+    /// </summary>
+    internal bool StartGateOpen(JsonObject t, Dictionary<string, JsonObject> byId) =>
+        Deps.PlansEarly(t) ? Deps.ReachedReview(Store, t, byId) : DepsOk(t, byId);
+
+    /// <summary>
     /// <c>wait_for_deps</c>: a task without a PR that has an unfinished dependency goes back to the queue and waits for
-    /// it; the planner starts again when the dependency is merged. True: it went back.
+    /// it; the planner starts again when the dependency is merged (<c>deps_wait_merge</c>: not at its review). True:
+    /// it went back.
     /// </summary>
     internal bool WaitForDeps(JsonObject t, string why)
     {
@@ -108,6 +116,40 @@ public partial class Dispatcher
             return false;
         }
 
+        t["deps_wait_merge"] = true;
+        BackToQueue(t, why, waits, early: false);
+        return true;
+    }
+
+    /// <summary>
+    /// A retry of a task without a PR in <c>new</c> or <c>planning</c>: the planner starts again by the planning gate
+    /// (<c>deps_wait_merge</c> is removed). While the gate is closed, the task waits in <c>new</c>. True: it went back.
+    /// </summary>
+    internal bool RetryWaitsForDeps(JsonObject t, string why)
+    {
+        if (Py.Truthy(t["pr"]))
+        {
+            return false;
+        }
+
+        t.Remove("deps_wait_merge");
+        var early = Deps.PlansEarly(t);
+        var waits = early
+            ? DependsOn(t).Where(d => Deps.DepTask(Store, d, ById).Task is { } o
+                && Py.AsString(o["state"]) is not (null or "cancelled") && !Deps.InReviewOrFinished(o)).ToList()
+            : DependsOn(t).Where(d => DepStatus(t, d).Status == "wait").ToList();
+        if (waits.Count == 0)
+        {
+            return false;
+        }
+
+        BackToQueue(t, why, waits, early);
+        return true;
+    }
+
+    // the task waits in the queue for its dependencies: the state new and the event
+    private void BackToQueue(JsonObject t, string why, List<string> waits, bool early)
+    {
         var id = Py.Str(t["id"]);
         var names = string.Join(", ", waits);
         t["human_reason"] = null;
@@ -116,9 +158,48 @@ public partial class Dispatcher
         SetState(t, "new", Lang.L($"{why}: ждёт {names}", $"{why}: waits for {names}"));
         Settle(t, "planner"); // the question of the stopped planner no longer waits for anyone
         var published = waits.Any(d => !string.IsNullOrEmpty(Deps.SplitDep(d).Project));
-        Emit(t, "deps", Lang.L($"{id}: ждёт задачу {names} — начнётся после её мержа" + (published ? " и публикации" : ""),
-            $"{id}: waits for the task {names} — starts after it is merged" + (published ? " and published" : "")),
-            key: $"deps_wait:{string.Join(",", waits)}");
+        var text = early
+            ? Lang.L($"{id}: ждёт задачу {names} — планирование начнётся, когда она пойдёт на ревью",
+                $"{id}: waits for the task {names} — planning starts when it goes to review")
+            : Lang.L($"{id}: ждёт задачу {names} — начнётся после её мержа" + (published ? " и публикации" : ""),
+                $"{id}: waits for the task {names} — starts after it is merged" + (published ? " and published" : ""));
+        Emit(t, "deps", text, key: $"deps_wait:{string.Join(",", waits)}");
+    }
+
+    /// <summary>
+    /// The work gate is closed for a planner that wants to do the task itself: its report goes back to the session.
+    /// True: refused (the task stays in planning).
+    /// </summary>
+    internal bool RefuseSelfWork(JsonObject t, JsonObject rep)
+    {
+        if (DepsOk(t, ById))
+        {
+            return false;
+        }
+
+        var id = Py.Str(t["id"]);
+        var waits = DependsOn(t).Where(d => DepStatus(t, d).Status != "ok").ToList();
+        var names = string.Join(", ", waits);
+        var published = waits.Any(d => !string.IsNullOrEmpty(Deps.SplitDep(d).Project));
+        var text = $"The report {Py.Str(rep["status"])} for task {id} was refused: the dependency {names} is not merged"
+            + (published ? " and published" : string.Empty) + " yet, so this task cannot be done now. Do not do it "
+            + "yourself: write a plan (a draft PR with the plan, report plan_ready; a change you already made can stay "
+            + "in its branch) or delegate it (report delegate). The work starts after the merge"
+            + (published ? " and publish" : string.Empty) + ".";
+        Store.Log(id, new JsonObject { ["report_rejected"] = $"dependency not merged: {names}" });
+        var counts = SetDefaultObject(t, "bounced");
+        counts["planner"] = Count(counts, "planner") + 1;
+        if (Count(counts, "planner") > 2 || !Wake(t, "planner", text, why: "report"))
+        {
+            ToHuman(t, Lang.L($"планировщик хотел сделать задачу сам, а зависимость {names} ещё не смержена",
+                $"the planner wanted to do the task itself, but the dependency {names} is not merged yet"), "report");
+            return true;
+        }
+
+        Touch(t, "planner");
+        Emit(t, "report_rejected", Lang.L($"{id}: отчёт planner не принят — зависимость {names} ещё не смержена",
+            $"{id}: the planner report was rejected — the dependency {names} is not merged yet"),
+            key: $"rejected:{Py.Str(rep["rid"])}");
         return true;
     }
 

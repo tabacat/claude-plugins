@@ -481,8 +481,11 @@ Windows settings. No icon next to the clock: `"tray": false` in `~/.aiflow/confi
 
 ## Linked tasks and several repositories
 
-A task can be put after another one: it starts when that one is merged, from the updated main branch,
-and gets its result (title, PR, summary). For example, a README update after a feature.
+A task can be put after another one. Its planner starts when that one goes to review, reads its PR and
+writes the plan on it; the work (a worker, a goal, a task without a plan, an interactive session)
+starts when that one is merged, from the updated main branch, and gets its result (title, PR, summary).
+While the dependency is not merged, the planner does not do the task itself: it writes a plan or hands
+the task to a worker that waits for the merge. For example, a README update after a feature.
 
 ```bash
 aiflow after readme-update tag-colors           # after a task of this project
@@ -494,7 +497,8 @@ aiflow after readme-update tag-colors --remove  # remove the link
 "after such-and-such".
 
 A task of another project counts as done when it is merged and the workflows on its merge commit have
-finished: that is usually where a package is published. If a workflow fails, the dependent task goes
+finished: that is usually where a package is published. The planner of the dependent task still starts
+when that task goes to review; the work waits for the publish. If a workflow fails, the dependent task goes
 to “Waiting for you”. To wait only for the merge: `"wait_workflows": false` in `.aiflow/config.json` of
 the project that publishes the package.
 
@@ -662,7 +666,8 @@ Tasks in different repositories. A task can wait for a task of a neighbouring pr
 in `depends_on` it is written as `<project>/<id>` (`aiflow after <id> <project>/<id>` for a task
 already queued). If `depends_on` names a bare id that is not in the task's project, aiflow looks for it
 in the neighbours (first in the project the command was called from) and records the dependency as
-`<project>/<id>` itself. The task starts when that one is merged and its publishing workflows passed.
+`<project>/<id>` itself. The planning of the task starts when that one goes to review, the work when it
+is merged and its publishing workflows passed.
 
 Code search in a task session. A question like "where is X declared, who calls it" is not for `grep`:
 its output stays in the main session's context, and a text match confuses things with the same name.

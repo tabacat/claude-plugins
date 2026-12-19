@@ -47,6 +47,11 @@ public partial class Dispatcher
     /// </summary>
     public void AdvPlanCheck(JsonObject t)
     {
+        if (DepsBroken(t))
+        {
+            return; // the dependency was cancelled or not published: the PR stays open, a human decides
+        }
+
         var pc = SetDefaultObject(t, "plan_check");
         var id = Py.Str(t["id"]);
         var state = Py.AsString(Gh.Pr(PrNumber(t), "state")["state"]);
@@ -190,6 +195,11 @@ public partial class Dispatcher
     /// <summary><c>adv_plan_review</c>: the approval of the plan, its questions, the amendments not in it yet and the PR comments.</summary>
     public void AdvPlanReview(JsonObject t)
     {
+        if (DepsBroken(t))
+        {
+            return; // the dependency was cancelled or not published: the PR stays open, a human decides
+        }
+
         var id = Py.Str(t["id"]);
         var prNo = Py.Str(t["pr"]);
         var pr = Gh.Pr(PrNumber(t), "state,labels,comments,body");
