@@ -5378,6 +5378,8 @@ async function conConnect(c) {
   let term;
   try { term = await conTerm(c); } catch (e) { c.conn = "error"; return conPaint(); }
   if (!conTab(c.key) || c.terminal !== id || c.ws) return;  // пока грузился шрифт, вкладку закрыли или переоткрыли
+  // вкладку показали до создания терминала (conShow): поле ввода получает фокус, если она всё ещё активна
+  if (c.wantFocus) { c.wantFocus = false; if (CON.active === c.key) requestAnimationFrame(() => term.focus()); }
   term.reset();  // служба пришлёт всю прокрутку заново
   conCursorReset(c);
   Object.assign(c, { owner: null, pty: null, sent: "" });  // размер и владельца служба пришлёт заново
@@ -5501,7 +5503,9 @@ function conShow(key) {
   conPaint();
   boardRepaint();
   const c = conTab(CON.active);
+  // Терминал новой вкладки создаётся позже (conConnect ждёт ответ службы и шрифт): фокус ставит conConnect по c.wantFocus
   if (c && c.term) requestAnimationFrame(() => c.term.focus());
+  else if (c) c.wantFocus = true;
 }
 // Убрать вкладку из панели, не закрывая её терминал службы
 function conRemove(c) {
