@@ -6,14 +6,15 @@ import { CON_WIN, SERVER, TOKEN } from "./core.js";
 const FLUSH_MS = 2000, MAX_QUEUE = 200;
 let queue = [], timer = 0, hooked = false;
 
-function flush() {
+// keepalive only on pagehide: browsers cap a keepalive body at 64 KiB, and a capped batch would be dropped
+function flush(keepalive) {
   clearTimeout(timer);
   timer = 0;
   if (!queue.length) return;
   const lines = queue;
   queue = [];
   try {
-    fetch("/api/panel-log", { method: "POST", keepalive: true, headers: { "X-Aiflow-Token": TOKEN, "Content-Type": "application/json" },
+    fetch("/api/panel-log", { method: "POST", keepalive: keepalive === true, headers: { "X-Aiflow-Token": TOKEN, "Content-Type": "application/json" },
       body: JSON.stringify({ lines }) }).catch(() => {});
   } catch (e) { /* the log is optional */ }
 }
@@ -26,7 +27,7 @@ export function conLog(ev, c, extra) {
     if (extra) Object.assign(line, extra);
     if (queue.length >= MAX_QUEUE) queue.shift();
     queue.push(line);
-    if (!hooked) { hooked = true; window.addEventListener("pagehide", flush); }
-    if (!timer) timer = setTimeout(flush, FLUSH_MS);
+    if (!hooked) { hooked = true; window.addEventListener("pagehide", () => flush(true)); }
+    if (!timer) timer = setTimeout(() => flush(false), FLUSH_MS);
   } catch (e) { /* the log never breaks the console */ }
 }

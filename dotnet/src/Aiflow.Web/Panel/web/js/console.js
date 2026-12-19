@@ -478,6 +478,7 @@ async function conDocked(m) {
   } else if (m.view === "text" && m.sel && c.task) {  // в окне был текст завершённой сессии
     if (c.terminal) await conDetach(c);
     Object.assign(c, { view: "text", sel: m.sel, sid: m.sid || c.sid, state: "exited" });
+    conLog("view_text", c, { why: "docked" });
   }
   conOutDrop(m.terminal);
   conShow(c.key);

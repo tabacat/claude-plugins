@@ -725,9 +725,9 @@ public sealed partial class PanelTests : IDisposable
         var conlog = PanelFiles.Read("js/conlog.js");
 
         // idle: keep the terminal while claude attach runs; switch when it ended by itself (exited or elsewhere)
-        Assert.Contains("const idle = !!me && me.state === \"idle\";", consolePanel, StringComparison.Ordinal);
-        Assert.Contains("if (c.terminal && c.state === \"running\") return;", consolePanel, StringComparison.Ordinal);
-        Assert.Contains("if (c.state !== \"exited\" && c.state !== \"elsewhere\") return;", consolePanel, StringComparison.Ordinal);
+        Assert.Contains("const idle = me.state === \"idle\";", consolePanel, StringComparison.Ordinal);
+        Assert.Contains("if (c.terminal && c.state === \"running\") return skip(", consolePanel, StringComparison.Ordinal);
+        Assert.Contains("if (c.state !== \"exited\" && c.state !== \"elsewhere\") return skip(", consolePanel, StringComparison.Ordinal);
         // every event of the acceptance criteria is logged
         foreach (var ev in new[] { "follow", "view_text", "detach", "restore" })
         {
@@ -744,8 +744,9 @@ public sealed partial class PanelTests : IDisposable
         Assert.Contains("\"X-Aiflow-Token\": TOKEN", conlog, StringComparison.Ordinal);
         Assert.Contains(".catch(() => {})", conlog, StringComparison.Ordinal);
         Assert.Contains("if (SERVER) return;", conlog, StringComparison.Ordinal);
-        Assert.Contains("setTimeout(flush", conlog, StringComparison.Ordinal);
-        Assert.Contains("addEventListener(\"pagehide\", flush)", conlog, StringComparison.Ordinal);
+        Assert.Contains("setTimeout(() => flush(false)", conlog, StringComparison.Ordinal);
+        Assert.Contains("addEventListener(\"pagehide\", () => flush(true))", conlog, StringComparison.Ordinal);
+        Assert.Contains("keepalive: keepalive === true", conlog, StringComparison.Ordinal);
         foreach (var banned in new[] { "api(", "toast", "staleToken" })
         {
             Assert.DoesNotContain(banned, conlog, StringComparison.Ordinal);

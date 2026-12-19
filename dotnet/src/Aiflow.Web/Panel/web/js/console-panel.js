@@ -59,6 +59,7 @@ export async function conItem(project, task, key) {
   if (tab.view !== "text" || tab.terminal) await conDetach(tab);
   tab.view = "text";
   tab.sel = key;
+  conLog("view_text", tab, { item: s.state, why: "picked" });
   if (s.kind === "claude") { tab.sid = s.sid; if (tab.kind === "reviewer") tab.kind = "attach"; }  // «Продолжить» откроет именно её
   conShow(tab.key);
   boardRepaint();
@@ -350,18 +351,21 @@ export function conTick() {
 // Сессия ждёт хода (idle: ход кончился, она жива): вкладка attach остаётся в терминале, пока claude attach идёт, и
 // переходит к тексту, когда он закончился сам (exited или elsewhere) — иначе в вкладке остаются «Session … has exited».
 async function conFollow(c, t) {
-  if (!t || !c.sid || c.kind === "reviewer" || c.followed === c.sid) return;
+  if (!t || !c.sid || c.kind === "reviewer") return;
   const items = ssItems(t);
   const me = items.find(x => x.kind === "claude" && x.sid === c.sid);
-  const idle = !!me && me.state === "idle";
-  if (!me || (!idle && me.state !== "ended" && me.state !== "failed")) return;
   const old = c.sid;
-  const skip = (why) => { if (c.skipLog !== old + why) { c.skipLog = old + why; conLog("follow", c, { why: "skipped: " + why, item: me.state }); } };
+  // each reason is logged once per sid (skipLog), so the log shows why a tab did not switch without a line per tick
+  const skip = (why) => { if (c.skipLog !== old + why) { c.skipLog = old + why; conLog("follow", c, { why: "skipped: " + why, item: me ? me.state : null }); } };
+  if (c.followed === c.sid) return skip("already followed");
+  if (!me) return skip("no session item");
+  const idle = me.state === "idle";
+  if (!idle && me.state !== "ended" && me.state !== "failed") return skip("session is running");
   if (idle) {
     if (c.kind !== "attach") return skip("not an attach tab");
-    if (c.view === "text" || c.busy) return;
-    if (c.terminal && c.state === "running") return;  // пользователь смотрит в сессию, которая ждёт хода
-    if (c.state !== "exited" && c.state !== "elsewhere") return;
+    if (c.view === "text" || c.busy) return skip("text view or busy");
+    if (c.terminal && c.state === "running") return skip("attach still running");  // пользователь смотрит в сессию, которая ждёт хода
+    if (c.state !== "exited" && c.state !== "elsewhere") return skip("terminal not ended");
   } else if (!items.some(x => x.kind === "claude" && x.continues === old)) {
     if (c.kind !== "attach") return skip("not an attach tab");
   } else {
