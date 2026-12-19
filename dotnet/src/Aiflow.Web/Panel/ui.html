@@ -49,6 +49,8 @@
   --count-bg: #8A520A; --count-ink: #FFFFFF;
   /* результат CI: точка на шаге, значок в кирпиче, полоса и значки окна проверок */
   --hook-ok: #2F8A4A; --hook-fail: #B3261E; --hook-run: #4F7FD6; --hook-wait: #A86A12; --hook-on: #FFFFFF;
+  /* лимиты подписок: заливка шкалы по состоянию окна, дорожка, слово «в норме» */
+  --lim-ok: #4F7FD6; --lim-pace: #C98A1F; --lim-out: #B3261E; --lim-track: #E6EBF3; --lim-good: #2E7D4F; --link: #1F4FA8;
   --pr-open: #1F7A3A; --pr-draft: #E4E8E4; --pr-draft-ink: #3F4741; --pr-merged: #6F42C1; --pr-closed: #B3261E;
   /* заливка смерженного бруска и его образца в легенде — одна в обеих темах: на ней белый текст */
   --merged-fill: #6F42C1;
@@ -79,6 +81,7 @@
     --w-run: #8FB3F5; --w-wait: #E3A23A; --w-fail: #F08A7C; --w-idle: #A9B3AC; --w-merged: #B794F6; --w-done: #62B686;
     --count-bg: #E3A23A; --count-ink: #111613;
     --hook-ok: #4DB36F; --hook-fail: #F08A7C; --hook-run: #7FA6EE; --hook-wait: #E3A23A; --hook-on: #111613;
+    --lim-ok: #7FA6EE; --lim-pace: #E3A23A; --lim-out: #F08A7C; --lim-track: #2C3542; --lim-good: #62B686; --link: #8FB3F5;
     --pr-open: #238636; --pr-draft: #2C352F; --pr-draft-ink: #C9D1CB; --pr-merged: #8957E5; --pr-closed: #DA3633;
     --focus: 0 0 0 3px rgba(143, 179, 245, .45), 0 0 0 1px #8FB3F5;
     --sh-head: 0 2px 10px rgba(0, 0, 0, .35);
@@ -731,6 +734,80 @@ button.bh.go:hover .bn { text-decoration: underline; text-underline-offset: 3px;
 #usage td.cost { font-weight: 600; }
 #usage .note { color: var(--muted); font-size: 13px; margin-top: 8px; max-width: 760px; }
 
+/* Лимиты подписок внизу левой колонки (дизайн v2.2.0, только служба): по строке на провайдера, проценты окон */
+.plimits { flex: none; display: flex; flex-direction: column; gap: 5px; padding: 9px 12px 11px; border-top: 1px solid var(--rule); }
+.plimits[hidden] { display: none; }
+.plimits .lh { display: flex; align-items: baseline; gap: 8px; }
+.plimits h2 { font-size: 12px; font-weight: 600; color: var(--muted); margin: 0; flex: 1; }
+.lk { border: 0; background: none; padding: 0; min-height: 0; color: var(--link); font-size: 12px; cursor: pointer; }
+.lk:hover { text-decoration: underline; background: none; }
+.plimits .lrow { display: flex; align-items: baseline; gap: 8px; min-width: 0; font-size: 12px; }
+.plimits .ln { font-size: 12.5px; font-weight: 600; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.plimits .lw { display: flex; gap: 8px; flex: none; font-variant-numeric: tabular-nums; }
+.plimits .ls, .plimits .lnd { color: var(--faint); }
+.plimits .lw b { font-weight: 600; }
+.lv-ok { color: var(--ink); } .lv-pace { color: var(--w-wait); } .lv-high, .lv-out { color: var(--w-fail); } .lv-none { color: var(--faint); }
+
+/* Окно «Расход» (служба): карточки лимитов, период, плитки итогов, таблица проект → задача */
+#upage { display: flex; flex-direction: column; gap: 22px; max-width: 1400px; }
+#upage[hidden] { display: none; }
+.uhead { display: flex; align-items: baseline; flex-wrap: wrap; gap: 8px 16px; }
+.uhead h1 { font-size: 20px; font-weight: 650; margin: 0; }
+.uhead .lk { font-size: 13px; }
+.uhead .upd { font-size: 12.5px; color: var(--muted); margin-left: auto; }
+/* заголовок раздела прижат к своему содержимому: у #upage gap 22px, у раздела — 10px */
+.usec { font-size: 15px; font-weight: 650; margin: 0 0 -12px; }
+.usech { display: flex; align-items: center; gap: 16px; margin-bottom: -12px; }
+.usech .usec { margin: 0; }
+.uper { margin-left: auto; display: inline-flex; border: 1px solid var(--line-strong); border-radius: 8px; overflow: hidden; }
+.uper button { border: 0; border-radius: 0; background: transparent; color: var(--ink); font-size: 12.5px; padding: 5px 12px; min-height: 0; }
+.uper button:hover { background: var(--surface-2); }
+.uper button[aria-checked="true"] { background: var(--ink); color: var(--surface); }
+.lcards { display: grid; grid-template-columns: repeat(auto-fit, minmax(420px, 1fr)); gap: 16px; }
+.lcard { background: var(--surface); border-radius: 12px; padding: 16px 20px 18px; display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.lcard .lch { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
+.lcard h3 { font-size: 15px; font-weight: 650; margin: 0; }
+.lcard .lplan { font-size: 13px; color: var(--faint); }
+.lcard .lst { margin-left: auto; font-size: 12.5px; font-weight: 600; white-space: nowrap; }
+.lst.ok { color: var(--lim-good); } .lst.pace { color: var(--w-wait); } .lst.high, .lst.out { color: var(--w-fail); } .lst.none { color: var(--faint); }
+.lcard .lverd { font-size: 14px; font-weight: 600; padding-bottom: 12px; border-bottom: 1px solid var(--line); margin: 0; }
+.lcard .lnote { font-size: 13px; color: var(--muted); margin: 0; }
+.lwin { display: grid; grid-template-columns: 170px minmax(0, 1fr) 52px; column-gap: 20px; align-items: start; }
+.lwin .wl { font-size: 13.5px; font-weight: 600; }
+.lwin .wsub { font-size: 12px; margin-top: 2px; }
+.ws-ok { color: var(--faint); } .ws-pace { color: var(--w-wait); } .ws-high, .ws-out { color: var(--w-fail); }
+.lbar { position: relative; height: 8px; border-radius: 4px; background: var(--lim-track); margin-top: 5px; }
+.lbar .f { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 4px; }
+.lbar .f.ok { background: var(--lim-ok); } .lbar .f.pace { background: var(--lim-pace); } .lbar .f.high, .lbar .f.out { background: var(--lim-out); }
+.lbar .tk { position: absolute; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; background: var(--ink); }
+.lcap { position: relative; height: 18px; font-size: 12px; color: var(--muted); margin-top: 4px; }
+.lcap span { position: absolute; top: 0; white-space: nowrap; }
+.lwin .wp { font-size: 14px; font-weight: 600; text-align: right; font-variant-numeric: tabular-nums; }
+.utiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
+.utile { background: var(--surface); border-radius: 12px; padding: 12px 16px; }
+.utile .tl { font-size: 12.5px; color: var(--muted); }
+.utile .tv { font-size: 20px; font-weight: 650; font-variant-numeric: tabular-nums; margin: 2px 0; }
+.utile .ts { font-size: 12px; color: var(--faint); }
+.uerr { color: var(--w-fail); font-size: 13.5px; margin: 0; }
+.uwrap { background: var(--surface); border-radius: 12px; overflow-x: auto; }
+.uwrap.loading { opacity: .6; }
+.ut { border-collapse: collapse; width: 100%; font-size: 13.5px; font-variant-numeric: tabular-nums; }
+.ut th, .ut td { padding: 7px 12px; border-bottom: 1px solid var(--line); text-align: right; white-space: nowrap; }
+.ut th:nth-child(-n+2), .ut td:nth-child(-n+2) { text-align: left; }
+.ut th { color: var(--muted); font-weight: 500; font-size: 12.5px; position: sticky; top: 0; background: var(--surface); }
+.ut tr.up td { background: var(--surface-2); font-weight: 650; }
+.ut tr.up td:first-child { cursor: pointer; user-select: none; }
+.ut tr.up .chev { display: inline-block; width: 1em; transition: transform .15s; }
+.ut tr.up[aria-expanded="true"] .chev { transform: rotate(90deg); }
+.ut tr.ur td:first-child { padding-left: 30px; font-weight: 500; }
+.ut tr.ur.rv td { color: var(--muted); }
+.ut tr.usum td { font-weight: 650; }
+.ut td.uempty { text-align: left; color: var(--muted); }
+.unote { color: var(--muted); font-size: 13px; margin: 0; max-width: 900px; }
+@media (max-width: 1100px) { .utiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } .lcards { grid-template-columns: minmax(0, 1fr); } }
+/* открыта консоль (BoardSplitUsageConsole): середина узкая — карточки лимитов друг под другом, как в макете */
+.split.con:not(.wide) .lcards { grid-template-columns: minmax(0, 1fr); }
+
 #events ol { list-style: none; margin: 0; padding: 0; max-width: 760px; }
 #events li { padding: 5px 0; display: grid; grid-template-columns: 52px minmax(0, 1fr); gap: 10px; font-size: 13.5px; }
 #events time { color: var(--muted); }
@@ -1026,6 +1103,7 @@ html.conwin.desktop .chead { app-region: drag; -webkit-app-region: drag; min-hei
   </div>
   <div id="plistrows"></div>
   </div>
+  <section class="plimits" id="plimits" aria-labelledby="plimttl" hidden></section>
 </aside>
 <div class="board">
 <div class="tabpanel" data-panel="tasks" role="tabpanel">
@@ -1061,6 +1139,7 @@ html.conwin.desktop .chead { app-region: drag; -webkit-app-region: drag; min-hei
 </div>
 
 <div class="tabpanel" data-panel="usage" role="tabpanel" hidden>
+<div id="upage" hidden></div>
 <p class="empty-tab" id="usage-empty" hidden data-en="No token usage yet.">Расхода токенов пока нет.</p>
 <section id="usage" hidden>
   <h2 data-en="Token usage">Расход токенов</h2>
@@ -2213,6 +2292,262 @@ function renderUsage() {
   $("unpriced").textContent = unpriced.size ? T(" Без цены (не вошли в сумму): ", " No price (not in the total): ")
     + [...unpriced].map(shortModel).join(", ") + "." : "";
 }
+
+// ---------- лимиты подписок (только служба: ключ limits есть в состоянии лишь у неё) ----------
+// Состояние окна приходит от службы готовым (ok, pace, high, out, idle, no_data): панель его не пересчитывает.
+const WIN_LABELS = { five_hour: [["5 часов", "5 hours"], ["5 ч", "5h"]], week: [["Неделя", "Week"], ["нед", "wk"]],
+  month: [["Месяц", "Month"], ["мес", "mo"]] };
+function winLabel(id, short) { const l = WIN_LABELS[id]; return l ? T(...l[short ? 1 : 0]) : String(id); }
+const WIN_RANK = { ok: 0, pace: 1, high: 2, out: 3 };
+const winLive = (w) => w && w.state in WIN_RANK;
+// длительность в секундах: «45 мин», «2 ч 02 мин», «2 дн 9 ч»
+function limDur(sec) {
+  const m = Math.max(0, Math.round((sec || 0) / 60));
+  if (m < 60) return m + T(" мин", " min");
+  const h = Math.floor(m / 60), d = Math.floor(h / 24);
+  if (d) return d + T(" дн", " d") + (h % 24 ? " " + (h % 24) + T(" ч", " h") : "");
+  return h + T(" ч", " h") + (m % 60 ? " " + String(m % 60).padStart(2, "0") + T(" мин", " min") : "");
+}
+const untilSec = (iso) => (new Date(iso) - Date.now()) / 1000;
+// время сброса: сегодня — «в 14:30», в ближайшую неделю — «пн 14:30», дальше — «1 янв»
+function resetWhen(iso) {
+  const d = new Date(iso);
+  if (!iso || isNaN(d)) return "—";
+  const now = new Date(), hm = d.toLocaleTimeString(LOC(), { hour: "2-digit", minute: "2-digit" });
+  if (d.toDateString() === now.toDateString()) return T("в ", "at ") + hm;
+  if (d - now < 7 * 864e5) return d.toLocaleDateString(LOC(), { weekday: "short" }).replace(/\.$/, "") + " " + hm;
+  return d.toLocaleDateString(LOC(), { day: "numeric", month: "short" }).replace(/\.$/, "");
+}
+const pct = (v) => v == null ? "—" : Math.round(v) + "%";
+// прогноз окна: «кончится через ~X, сброс через Y» при темпе выше цели, «осталось N%» почти у края
+function winForecast(w) {
+  if (w.state === "pace") return T(`кончится через ~${limDur(untilSec(w.runs_out_at))}, сброс через ${limDur(untilSec(w.resets_at))}`,
+    `runs out in ~${limDur(untilSec(w.runs_out_at))}, resets in ${limDur(untilSec(w.resets_at))}`);
+  if (w.state === "high") return T(`осталось ${100 - Math.round(w.used_percent)}%`, `${100 - Math.round(w.used_percent)}% left`);
+  return "";
+}
+// строка под названием окна
+function winSub(w) {
+  const r = resetWhen(w.resets_at);
+  switch (w.state) {
+    case "ok": return T(`сброс ${r} · цель ${pct(w.target_percent)}`, `resets ${r} · target ${pct(w.target_percent)}`);
+    case "pace": return winForecast(w);
+    case "high": return winForecast(w) + T(` · сброс ${r}`, ` · resets ${r}`);
+    case "out": return T(`лимит исчерпан · сброс ${r}`, `limit used up · resets ${r}`);
+    case "idle": return T("окно ещё не началось", "the window has not started");
+    default: return T("нет данных", "no data");
+  }
+}
+// подсказка окна: сколько израсходовано, какая цель на сейчас и хватит ли до сброса
+function winTip(w) {
+  const label = winLabel(w.id);
+  if (w.state === "idle") return T(`${label}: окно ещё не началось, оно откроется с первым запросом.`,
+    `${label}: the window has not started; it opens with the first request.`);
+  if (!winLive(w)) return T(`${label}: нет данных.`, `${label}: no data.`);
+  const span = limDur(w.window_seconds), done = limDur((w.elapsed || 0) * (w.window_seconds || 0)), r = resetWhen(w.resets_at);
+  // прогноз «кончится через» служба даёт только для ok и pace; у high и out — сколько осталось и когда сброс
+  return T(`${label}: израсходовано ${pct(w.used_percent)}. Цель на сейчас ${pct(w.target_percent)}: прошло ${done} из ${span}. `,
+    `${label}: ${pct(w.used_percent)} used. Target for now ${pct(w.target_percent)}: ${done} of ${span} passed. `)
+    + (w.state === "out" ? T(`Лимит исчерпан, сброс ${r}.`, `The limit is used up, resets ${r}.`)
+      : w.state === "high" ? T(`Осталось ${100 - Math.round(w.used_percent)}%, сброс ${r}.`, `${100 - Math.round(w.used_percent)}% left, resets ${r}.`)
+      : w.runs_out_at ? T(`При этом темпе лимит кончится через ~${limDur(untilSec(w.runs_out_at))}, до сброса ${limDur(untilSec(w.resets_at))}.`,
+      `At this pace the limit runs out in ~${limDur(untilSec(w.runs_out_at))}, ${limDur(untilSec(w.resets_at))} before the reset.`)
+      : T(`При этом темпе хватит до сброса (${resetWhen(w.resets_at)}).`, `At this pace it lasts until the reset (${resetWhen(w.resets_at)}).`));
+}
+// провайдеры: limits: null — служба лимитов не знает, тогда обе строки «нет данных»
+function limProviders(l) {
+  return l && Array.isArray(l.providers) ? l.providers
+    : [{ id: "claude", name: "Claude", windows: [] }, { id: "opencode", name: "opencode", windows: [] }];
+}
+// худшее окно провайдера: по состоянию, при равенстве — дальше всех от цели; не начавшиеся окна не в счёт
+function worstWindow(p) {
+  let best = null;
+  for (const w of p.windows || []) {
+    if (!winLive(w)) continue;
+    const gap = (w.used_percent || 0) - (w.target_percent || 0);
+    if (!best || WIN_RANK[w.state] > WIN_RANK[best.state] || (WIN_RANK[w.state] === WIN_RANK[best.state] && gap > best.gap)) best = { ...w, gap };
+  }
+  return best;
+}
+const LIM_STATUS = { ok: ["в норме", "on track"], pace: ["темп выше цели", "pace above target"], high: ["почти всё", "almost used up"],
+  out: ["исчерпан", "used up"] };
+// данные о лимитах есть, если хоть одно окно не no_data (не начавшееся окно — тоже данные). Провайдер без данных
+// служба присылает со всеми окнами в no_data, а limits: null — с пустым списком: оба случая — «нет данных».
+const limHasData = (p) => (p.windows || []).some(w => w && w.state !== "no_data");
+function limStatus(p) {
+  const w = worstWindow(p), st = limHasData(p) ? (w ? w.state : "ok") : "none";
+  return [st, st === "none" ? T("нет данных", "no data") : T(...LIM_STATUS[st])];
+}
+function limVerdict(p) {
+  if (!limHasData(p)) return T("Нет данных о лимитах.", "No limit data.");
+  const w = worstWindow(p);
+  if (!w || w.state === "ok") return T("Укладываетесь: до сброса всех окон хватит с запасом.", "On track: every window lasts until its reset with room to spare.");
+  const label = winLabel(w.id), name = p.name || p.id;
+  if (w.state === "pace") return T(`Темп выше цели — ${label.toLowerCase()}: ${winForecast(w)}.`, `Pace above target — ${label.toLowerCase()}: ${winForecast(w)}.`);
+  if (w.state === "high") return T(`Почти всё — ${label}: осталось ${100 - Math.round(w.used_percent)}%. Новые задачи на ${name} лучше отложить до сброса.`,
+    `Almost used up — ${label}: ${100 - Math.round(w.used_percent)}% left. Better hold new ${name} tasks until the reset.`);
+  return T(`Исчерпан — ${label}: задачи на ${name} ждут сброса.`, `Used up — ${label}: ${name} tasks wait for the reset.`);
+}
+const winValClass = (w) => winLive(w) ? "lv-" + w.state : "lv-none";
+
+// Блок «Лимиты» внизу левой колонки. Нет ключа limits (сервер, старая служба) — блока нет.
+function renderLimits(s) {
+  const box = $("plimits");
+  if (SERVER || !s || !("limits" in s)) { box.hidden = true; return; }
+  const tip = T("Расход токенов и лимиты подробно: шкалы, цель на сейчас, прогноз", "Token usage and limits in detail: bars, target for now, forecast");
+  const rows = limProviders(s.limits).map(p => {
+    const wins = p.windows || [];
+    const right = limHasData(p) ? wins.map(w => `<span title="${esc(winTip(w))}"><span class="ls">${esc(winLabel(w.id, true))}</span> `
+      + `<b class="${winValClass(w)}">${winLive(w) ? pct(w.used_percent) : "—"}</b></span>`).join("")
+      : `<span class="lnd" title="${esc(p.note || "")}">${T("нет данных", "no data")}</span>`;
+    return `<div class="lrow"><span class="ln" title="${esc(p.name || p.id)}">${esc(p.name || p.id)}</span><span class="lw">${right}</span></div>`;
+  });
+  setHTML(box, `<div class="lh"><h2 id="plimttl">${T("Лимиты", "Limits")}</h2>`
+    + `<button type="button" class="lk" data-usage-open title="${esc(tip)}">${T("Подробно ›", "Details ›")}</button></div>` + rows.join(""));
+  box.hidden = false;
+}
+
+// карточка провайдера в окне «Расход»: вердикт, шкала каждого окна с меткой цели и прогнозом
+function limCard(p) {
+  const [st, word] = limStatus(p), data = limHasData(p), wins = data ? p.windows : [];
+  const plan = [p.plan, p.status === "error" && data ? T("данные не обновились", "data not refreshed") : ""].filter(Boolean).join(" · ");
+  const rows = wins.map(w => {
+    const live = winLive(w), used = live ? Math.max(0, Math.min(100, w.used_percent || 0)) : 0;
+    const target = live && w.target_percent != null ? Math.max(0, Math.min(100, w.target_percent)) : null;
+    const shift = target == null ? 0 : target < 12 ? "0" : target > 88 ? "-100%" : "-50%";
+    const cap = target == null ? "" : `<span style="left:${target}%;transform:translateX(${shift})">${T(`сейчас: ${limDur((w.elapsed || 0) * (w.window_seconds || 0))} из ${limDur(w.window_seconds)}`,
+      `now: ${limDur((w.elapsed || 0) * (w.window_seconds || 0))} of ${limDur(w.window_seconds)}`)}</span>`;
+    return `<div class="lwin" title="${esc(winTip(w))}"><div><div class="wl">${esc(winLabel(w.id))}</div><div class="wsub ws-${live ? w.state : "ok"}">${esc(winSub(w))}</div></div>`
+      + `<div><div class="lbar">${used > 0 ? `<i class="f ${w.state}" style="width:${used}%;min-width:4px"></i>` : ""}`
+      + `${target == null ? "" : `<i class="tk" style="left:${target}%"></i>`}</div><div class="lcap">${cap}</div></div>`
+      + `<div class="wp ${winValClass(w)}">${live ? pct(w.used_percent) : "—"}</div></div>`;
+  });
+  return `<section class="lcard"><div class="lch"><h3>${esc(p.name || p.id)}</h3>${plan ? `<span class="lplan">${esc(plan)}</span>` : ""}`
+    + `<span class="lst ${st}"${p.note ? ` title="${esc(p.note)}"` : ""}>${esc(word)}</span></div>`
+    + `<p class="lverd">${esc(limVerdict(p))}</p>${rows.join("")}`
+    + (!data && p.note ? `<p class="lnote">${esc(p.note)}</p>` : "") + `</section>`;
+}
+
+// ---------- окно «Расход» (служба): период, плитки, таблица проект → задача ----------
+// Фильтр — проект, выбранный слева (selProj); период помним между открытиями панели.
+const U_PERIODS = [["week", "Эта неделя", "This week"], ["month", "30 дней", "30 days"], ["all", "Всё время", "All time"]];
+const upage = { period: "week", data: null, key: "", at: 0, busy: false, err: "", open: new Map() };
+try { const v = localStorage.getItem("aiflow.usagePeriod"); if (U_PERIODS.some(p => p[0] === v)) upage.period = v; } catch (e) {}
+const uKey = () => upage.period + "|" + selProj;
+function setUsagePeriod(v) {
+  if (!U_PERIODS.some(p => p[0] === v) || v === upage.period) return;
+  upage.period = v;
+  try { localStorage.setItem("aiflow.usagePeriod", v); } catch (e) {}
+  renderUsagePage();
+  loadUsage();
+}
+// загрузка раз в минуту, пока окно открыто, и сразу при смене периода или проекта; прежние данные видны, пока идёт новая
+async function loadUsage(force) {
+  if (SERVER || upage.busy) return;
+  // at ставится и при ответе, и при ошибке: после неудачной первой загрузки следующая попытка — тоже через минуту
+  if (!force && upage.key === uKey() && Date.now() - upage.at < 60000) return;
+  const key = uKey();
+  upage.busy = true;
+  renderUsagePage();
+  try {
+    upage.data = (await api("GET", `/api/usage?period=${encodeURIComponent(upage.period)}&project=${encodeURIComponent(selProj)}`)).data;
+    upage.key = key; upage.at = Date.now(); upage.err = "";
+  } catch (e) {
+    if (!e.silent) upage.err = T("Не удалось получить расход: ", "Could not get the usage: ") + e.message;
+    upage.at = Date.now();  // не повторять ошибку при каждой перерисовке: следующая попытка через минуту
+    upage.key = key;
+  } finally {
+    upage.busy = false;
+  }
+  renderUsagePage();
+  if (tab === "usage" && upage.key !== uKey()) loadUsage();  // период или проект сменили, пока шла загрузка
+}
+// токены: «1,2 млн», «340 тыс», меньше тысячи — как есть
+function utok(t) {
+  t = t || 0;
+  if (t >= 1e6) return (t / 1e6).toLocaleString(LOC(), { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + T(" млн", " M");
+  if (t >= 1e3) return Math.round(t / 1e3).toLocaleString(LOC()) + T(" тыс", " k");
+  return num(t);
+}
+const umoney = (v) => "$" + (v || 0).toLocaleString(LOC(), { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+function ruTasks(n) { const d = n % 10, h = n % 100; return d === 1 && h !== 11 ? "задача" : d >= 2 && d <= 4 && (h < 12 || h > 14) ? "задачи" : "задач"; }
+function uCells(u) {
+  return `<td>${u.cycles ? num(u.cycles) : "—"}</td><td>${utok(u.input)}</td><td>${utok(u.output)}</td><td>${utok(u.cache_read)}</td>`
+    + `<td>${utok(u.cache_write)}</td><td>${hitText(u)}</td><td>${umoney(u.cost)}</td>`;
+}
+function uSum(list) {
+  const s = { cycles: 0, input: 0, output: 0, cache_read: 0, cache_write: 0, cost: 0 };
+  for (const t of list) for (const k in s) s[k] += t[k] || 0;
+  return s;
+}
+// модель как в макете: «claude-opus-5-5» → «opus 5.5», «deepseek-v4 · opencode» → «deepseek v4 · opencode»
+function uModel(m) {
+  return String(m || "").replace(/(^|\s)claude-/g, "$1").replace(/-(\d+)-(\d+)(?=$|\s|-)/g, " $1.$2").replace(/(\S)-(?=\S)/g, "$1 ");
+}
+// проект развёрнут: так выбрал пользователь, иначе — выбранный слева проект или первые два
+function uOpen(key, i) { return upage.open.has(key) ? upage.open.get(key) : selProj ? key === selProj : i < 2; }
+function uTable(d) {
+  const head = `<thead><tr><th>${T("Проект, задача", "Project, task")}</th><th>${T("Модель", "Model")}</th>`
+    + `<th title="${esc(T("Сколько раз весь контекст ушёл на сервер и вернулся ответ", "How many times the whole context went to the server and a reply came back"))}">${T("Циклы", "Cycles")}</th>`
+    + `<th>${T("Вход", "Input")}</th><th>${T("Выход", "Output")}</th><th>${T("Кэш: чтение", "Cache read")}</th><th>${T("Кэш: запись", "Cache write")}</th>`
+    + `<th title="${esc(T("Доля входных токенов, взятых из кэша: чтение / (вход + чтение + запись)", "Share of input tokens served from the cache: read / (input + read + write)"))}">${T("Кэш, %", "Cache hit %")}</th>`
+    + `<th>${T("Цена", "Cost")}</th></tr></thead>`;
+  if (!d) return head + (upage.err && !upage.busy ? "<tbody></tbody>" : `<tbody><tr><td class="uempty" colspan="9">${T("Загрузка…", "Loading…")}</td></tr></tbody>`);
+  const rows = d.rows || [];
+  if (!rows.length) return head + `<tbody><tr><td class="uempty" colspan="9">${T("Нет расхода за период", "No usage in this period")}</td></tr></tbody>`;
+  const body = [];
+  rows.forEach((r, i) => {
+    const tasks = r.tasks || [], open = uOpen(r.project, i);
+    // в строке проекта — сами модели, без пометки «· opencode» (она есть в строках ревьюера)
+    const models = [...new Set(tasks.map(t => uModel(t.model).replace(/ · opencode$/, "")).filter(Boolean))].join(", ");
+    body.push(`<tr class="up" aria-expanded="${open}"><td data-uopen="${esc(r.project)}"><span class="chev">▸</span> ${esc(r.name || r.project)}</td>`
+      + `<td>${esc(models)}</td>${uCells(uSum(tasks))}</tr>`);
+    if (open) for (const t of tasks) body.push(`<tr class="ur${t.kind === "reviewer" ? " rv" : ""}"><td>${esc(t.label || t.id)}</td><td>${esc(uModel(t.model))}</td>${uCells(t)}</tr>`);
+  });
+  const tot = d.totals || {};
+  body.push(`<tr class="usum"><td>${T("Итого", "Total")}</td><td></td>${uCells({ ...uSum(rows.flatMap(r => r.tasks || [])), cost: tot.cost })}</tr>`);
+  return head + `<tbody>${body.join("")}</tbody>`;
+}
+function uTiles(d) {
+  const t = (d && d.totals) || {}, n = t.opencode_tasks || 0;
+  const tile = (label, value, sub, tip) => `<div class="utile" title="${esc(tip)}"><div class="tl">${label}</div><div class="tv">${value}</div><div class="ts">${sub}</div></div>`;
+  return `<div class="utiles">`
+    + tile(T("Токены Claude", "Claude tokens"), utok(t.claude_tokens), T("вход + выход + запись в кэш", "input + output + cache write"),
+      T("Без чтения из кэша: оно почти не тратит лимит", "Without cache reads: they barely use the limit"))
+    + tile(T("Токены opencode", "opencode tokens"), utok(t.opencode_tokens), T(`ревью: ${n} ${ruTasks(n)}`, `review: ${n} ${pl(n, "task", "tasks")}`),
+      T("Ревьюер opencode по всем задачам периода", "The opencode reviewer over all tasks of the period"))
+    + tile(T("Кэш, %", "Cache hit %"), (t.cache_percent ?? 0) + "%", T("доля входа из кэша", "share of input from the cache"),
+      T("чтение / (вход + чтение + запись)", "read / (input + read + write)"))
+    + tile(T("Цена по тарифам API", "Cost at API prices"), umoney(t.cost), T("оценка; на подписке не платится", "an estimate; not paid on a subscription"),
+      T("Для сравнения задач между собой", "To compare tasks with each other"))
+    + `</div>`;
+}
+function renderUsagePage() {
+  const box = $("upage");
+  if (SERVER || !last) return;
+  // прежние данные видны, пока грузятся новые (бледнее); «Загрузка…» — только при самой первой загрузке
+  const d = upage.data;
+  const proj = selProj ? last.projects.find(p => p.key === selProj) : null;
+  const at = upage.at && upage.data ? new Date(upage.at).toLocaleTimeString(LOC(), { hour: "2-digit", minute: "2-digit" }) : "";
+  const head = `<div class="uhead"><h1>${T("Расход", "Usage")}${proj ? " — " + esc(pname(proj)) : ""}</h1>`
+    + (proj ? `<button type="button" class="lk" data-usage-all>${T("Все проекты", "All projects")}</button>` : "")
+    + (at ? `<span class="upd">${T("обновлено в ", "updated at ")}${at}</span>` : "") + `</div>`;
+  // как в макете: раздел «Лимиты» с карточками, затем «Расход токенов» с переключателем периода справа
+  const cards = "limits" in last ? `<h2 class="usec">${T("Лимиты", "Limits")}</h2>`
+    + `<div class="lcards">${limProviders(last.limits).map(limCard).join("")}</div>` : "";
+  const tokHead = `<div class="usech"><h2 class="usec">${T("Расход токенов", "Token usage")}</h2>`
+    + `<div class="uper" role="radiogroup" aria-label="${esc(T("Период", "Period"))}">`
+    + U_PERIODS.map(([v, ru, en]) => `<button type="button" role="radio" data-uperiod="${v}" aria-checked="${v === upage.period}">${T(ru, en)}</button>`).join("")
+    + `</div></div>`;
+  const unpriced = d && (d.unpriced || []).length ? T(" Без цены (не вошли в сумму): ", " No price (not in the total): ") + d.unpriced.map(shortModel).join(", ") + "." : "";
+  const note = T("Учитываются сессии задачи, их сабагенты и ревьюер opencode. «Циклы» — сколько раз модель получила весь контекст сессии и ответила; у ревьюера это шаги opencode. Цена — оценка по тарифам API с учётом модели и кэша: на подписке вы платите не за токены, поэтому важнее лимиты выше. Свои тарифы — <code>prices</code> в <code>~/.aiflow/config.json</code>.",
+    "Counts the task's sessions, their subagents and the opencode reviewer. “Cycles” is how many times the model got the whole session context and answered; for the reviewer these are opencode steps. Cost is an estimate at API prices by model and cache: on a subscription you do not pay per token, so the limits above matter more. Your own prices: <code>prices</code> in <code>~/.aiflow/config.json</code>.");
+  setHTML(box, head + cards + tokHead + uTiles(d)
+    + (upage.err ? `<p class="uerr" role="alert">${esc(upage.err)}</p>` : "")
+    + `<div class="uwrap${upage.busy && d ? " loading" : ""}"><table class="ut">${uTable(d)}</table></div>`
+    + `<p class="unote">${note}${esc(unpriced)}</p>`);
+}
+function openUsage() { showTab("usage"); }
 
 function hours(h) {
   return h == null ? "—" : h < 1 ? Math.round(h * 60) + T(" мин", " min") : h < 48 ? h.toFixed(1) + T(" ч", " h")
@@ -3515,7 +3850,8 @@ function render(s) {
     : T("Добавьте проект: <code>aiflow up</code> в его каталоге.", "Add a project: <code>aiflow up</code> in its folder.")}</p>${s.service && !SERVER
     ? `<p><button type="button" class="primary" data-addproj>${T("Добавить проект", "Add project")}</button></p>` : ""}</section>`
     : SERVER ? renderNodeGroups(shown) : sortProjects(shown).map(renderProject).join(""));
-  renderUsage();
+  // расход: у сервера — прежняя таблица из состояния, у службы — лимиты слева и окно «Расход» по /api/usage
+  if (SERVER) renderUsage(); else { renderLimits(s); renderUsagePage(); }
   renderStats();
   renderEvents();
   renderSettingsProjects();
@@ -3604,6 +3940,16 @@ document.addEventListener("click", (e) => {
   if (tp) { toggleProject(tp.dataset.toggleProject); return last && render(last); }
   const tu = e.target.closest("[data-toggle-usage]");
   if (tu) { toggleUsage(tu.dataset.toggleUsage); return last && render(last); }
+  if (e.target.closest("[data-usage-open]")) return openUsage();
+  if (e.target.closest("[data-usage-all]")) return setSel("");
+  const up = e.target.closest("[data-uperiod]");
+  if (up) return setUsagePeriod(up.dataset.uperiod);
+  const uo = e.target.closest("[data-uopen]");
+  if (uo) {
+    const k = uo.dataset.uopen, row = uo.closest("tr");
+    upage.open.set(k, row.getAttribute("aria-expanded") !== "true");
+    return renderUsagePage();
+  }
   const tg = e.target.closest("[data-toggle-ended]");
   if (tg) {
     const k = tg.dataset.toggleEnded;
@@ -4415,6 +4761,7 @@ function showTab(name, focus) {
   if (location.hash.slice(1) !== name) history.replaceState(null, "", "#" + name);
   measureSteps();
   if (name === "stats") loadDaily();
+  if (name === "usage" && !SERVER) loadUsage();
   if (name === "nodes") loadNodes();
   if (name === "audit") loadAudit(true);
   if (name === "settings") { ensureVersion(true); maybeAutoCheck(); loadMachine(); }
@@ -4438,7 +4785,10 @@ function renderTabs() {
   $("tabwait").hidden = !waiting;
   $("tabwait").textContent = waiting;
   $("tabwait").title = T(`Ждут вас: ${waiting}`, `Waiting for you: ${waiting}`);
-  $("usage-empty").hidden = !$("usage").hidden;
+  $("usage-empty").hidden = !SERVER || !$("usage").hidden;  // у службы своё окно «Расход» со своими пустыми состояниями
+  $("upage").hidden = SERVER;
+  // окно «Расход» живёт вместе с доской: раз в минуту, пока открыто, и сразу после смены проекта слева
+  if (tab === "usage" && !SERVER && document.visibilityState === "visible") loadUsage();
   const keys = (last ? last.projects : []).map(p => p.key).join(",");
   if (keys !== daily.keys) { daily.keys = keys; fillProjects(); }
   if (tab === "stats") loadDaily();  // раз в минуту: графики живут вместе с доской
