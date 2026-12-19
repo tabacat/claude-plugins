@@ -85,19 +85,6 @@
 .cpick .po .cdot:not(.run):not(.wait):not(.fail) { background: #8F978F; }
 .cpick .po .pr { color: var(--faint); }
 .cpick .po .pm { font-size: 11.5px; color: var(--faint); white-space: nowrap; }
-/* строка ввода и сведения о сессии под терминалом (макет): сам ввод — в терминале, строка подсказывает режим и ставит в него фокус */
-.cfoot { flex: none; display: flex; flex-direction: column; gap: 6px; padding: 8px 14px 10px; background: #181C19; border-top: 1px solid #2C332E;
-  font-family: "JetBrains Mono", ui-monospace, Consolas, monospace; font-size: 12.5px; }
-.cfoot .cin { display: flex; align-items: center; justify-content: flex-start; gap: 8px; width: 100%; min-height: 34px; padding: 0 10px; border-radius: 6px; border: 1px solid #2C332E;
-  background: #1F2420; color: #5F675F; font: 12.5px "JetBrains Mono", ui-monospace, Consolas, monospace; text-align: left; cursor: text; }
-.cfoot .cin.on { border-color: #4A6FB0; }
-.cfoot .cin:hover { background: #1F2420; }
-.cfoot .cin .gt { color: #8F978F; }
-.cfoot .cin .ht { flex: 1; min-width: 0; }
-.cfoot .cin .caret { width: 8px; height: 15px; background: #E3E7E3; margin-left: -6px; }
-.cfoot .cmeta { display: flex; gap: 12px; font-size: 11.5px; color: #8F978F; white-space: nowrap; overflow: hidden; }
-.cfoot .cmeta .sid { margin-left: auto; }
-.cfoot .cmeta:empty { display: none; }
 .cnote .sys { color: #B49CE8; }
 /* текст сессии без терминала: ревью opencode и завершённая сессия Claude */
 .ctext { position: absolute; inset: 0; overflow-y: auto; overscroll-behavior: contain; padding: 12px 14px 20px; display: flex; flex-direction: column; gap: 10px;

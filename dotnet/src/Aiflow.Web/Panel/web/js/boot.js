@@ -140,7 +140,6 @@ export function initBoot() {
     else if (a === "again") conOpen(conAction(c), c.project, c.task, c.sid);  // из вида text — та же сессия, уже в терминале
     else if (a === "external") act(conAction(c), c.project, c.task || undefined, undefined, undefined, c.sid || undefined, true);
     else if (a === "pick") { S.conPickOpen = !S.conPickOpen; conPaint(); }
-    else if (a === "focus") c.term?.focus();
     else if (a === "wide") { CON.wide = !CON.wide; conSave(); conPaint(); }
     else if (a === "tearoff") conTearOff(c);
     else if (a === "dock") conDock();
