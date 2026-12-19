@@ -26,6 +26,12 @@ public sealed class DemoPanel(string scenario, TimeProvider time) : IActionTarge
     /// <summary>How long <c>/api/wait</c> holds the request: the long poll of the page, nothing ever changes.</summary>
     public static readonly TimeSpan WaitHold = LocalAuth.WaitTimeout;
 
+    /// <summary>
+    /// The folder whose <c>probe_project</c> answers "exists, no git repository" (the add-project dialog of the mockup
+    /// in its bad state); every other folder gets the generic answer.
+    /// </summary>
+    public const string NoGitFolder = @"C:\Users\me\Downloads\notes";
+
     private const string TerminalPrefix = "/api/terminal/";
 
     // the terminals of the console scenario that an open action answered, by id
@@ -143,6 +149,8 @@ public sealed class DemoPanel(string scenario, TimeProvider time) : IActionTarge
                 return Json(DemoFixture.MachineSettings());
             case "check_update":
                 return Json(DemoFixture.CheckUpdate());
+            case "probe_project" when string.Equals(Str(body, "value")?.Trim(), NoGitFolder, StringComparison.OrdinalIgnoreCase):
+                return Json(NoGitProbe(NoGitFolder));
             case "open_session" or "open_reviewer" or "open_orchestrator" when console:
                 var task = action == "open_orchestrator" ? null : Str(body, "id");
                 if (DemoFixture.ConsoleOpen(action, task, Str(body, "sid"), time.GetUtcNow()) is not { } open)
@@ -242,6 +250,24 @@ public sealed class DemoPanel(string scenario, TimeProvider time) : IActionTarge
 
     private static Task SendTextAsync(WebSocket socket, JsonObject message, CancellationToken ct) =>
         socket.SendAsync(Encoding.UTF8.GetBytes(message.ToJsonString()), WebSocketMessageType.Text, endOfMessage: true, ct);
+
+    // the answer of the service for a folder that exists and is not a git repository (ProjectSetup.Probe)
+    private static JsonObject NoGitProbe(string path) => new()
+    {
+        ["ok"] = true,
+        ["path"] = path,
+        ["exists"] = true,
+        ["git"] = false,
+        ["branch"] = string.Empty,
+        ["branches"] = new JsonArray(),
+        ["origin"] = false,
+        ["origin_url"] = string.Empty,
+        ["initialized"] = false,
+        ["registered"] = false,
+        ["name"] = string.Empty,
+        ["base"] = string.Empty,
+        ["concurrency"] = 1,
+    };
 
     private static IResult ActionResult() => Json(new JsonObject
     {
