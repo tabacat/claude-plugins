@@ -41,7 +41,7 @@ public sealed class DemoModeTests() : LocalCase("ru")
         var state = (await host.GetAsync("/api/state")).Json;
 
         Assert.True(state.GetProperty("service").GetBoolean());
-        Assert.Equal(JsonValueKind.Null, state.GetProperty("limits").GetProperty("claude").ValueKind);
+        Assert.Equal(90, state.GetProperty("limits").GetProperty("warn_percent").GetInt32());
         var projects = state.GetProperty("projects").EnumerateArray().ToList();
         Assert.InRange(projects.Count, 3, 10);
         var tasks = projects.SelectMany(p => p.GetProperty("tasks").EnumerateArray()).ToList();
@@ -196,6 +196,55 @@ public sealed class DemoModeTests() : LocalCase("ru")
         Assert.Equal(0, terminals.Json.GetProperty("terminals").GetArrayLength());
         Assert.Equal(HttpStatusCode.Forbidden, foreign.Status);
     }
+
+    [Fact]
+    public async Task Board_and_limitsedge_have_every_window_state_and_a_provider_without_windows()
+    {
+        await using var host = await DemoHost.StartAsync("board");
+
+        var board = Providers((await host.GetAsync("/api/state")).Json);
+        var edge = Providers((await host.GetAsync("/api/state", cookie: "limitsedge")).Json);
+
+        Assert.Equal(["claude", "opencode"], board.Select(p => p.GetProperty("id").GetString()));
+        var states = board.Concat(edge).SelectMany(p => p.GetProperty("windows").EnumerateArray())
+            .Select(w => w.GetProperty("state").GetString()).ToHashSet();
+        Assert.Equal(["high", "idle", "no_data", "ok", "out", "pace"], states.Order(StringComparer.Ordinal));
+        var claude = edge.Single(p => p.GetProperty("id").GetString() == "claude");
+        Assert.Equal(("no_data", "no_snapshot", 0), (claude.GetProperty("status").GetString(), claude.GetProperty("reason").GetString(),
+            claude.GetProperty("windows").GetArrayLength()));
+        var opencode = edge.Single(p => p.GetProperty("id").GetString() == "opencode");
+        Assert.Equal("error", opencode.GetProperty("status").GetString());
+        Assert.Equal("no_data", opencode.GetProperty("windows").EnumerateArray().Single(w => w.GetProperty("id").GetString() == "month")
+            .GetProperty("state").GetString());
+    }
+
+    [Fact]
+    public async Task Usage_answers_by_period_and_project()
+    {
+        await using var host = await DemoHost.StartAsync("board");
+
+        var week = (await host.GetAsync("/api/usage")).Json;
+        var month = (await host.GetAsync("/api/usage?period=month")).Json;
+        var all = (await host.GetAsync("/api/usage?period=all")).Json;
+        var shop = (await host.GetAsync("/api/usage?period=week&project=shop-api")).Json;
+        var empty = (await host.GetAsync("/api/usage", cookie: "empty")).Json;
+
+        Assert.Equal(("week", "month", "all"), (week.GetProperty("period").GetString(), month.GetProperty("period").GetString(),
+            all.GetProperty("period").GetString()));
+        Assert.Equal(JsonValueKind.String, week.GetProperty("since").ValueKind);
+        Assert.Equal(JsonValueKind.Null, all.GetProperty("since").ValueKind);
+        double Cost(JsonElement r) => r.GetProperty("totals").GetProperty("cost").GetDouble();
+        Assert.True(Cost(week) > 0 && Cost(week) < Cost(month) && Cost(month) < Cost(all));
+        var kinds = week.GetProperty("rows").EnumerateArray().SelectMany(r => r.GetProperty("tasks").EnumerateArray())
+            .Select(t => t.GetProperty("kind").GetString()).ToHashSet();
+        Assert.Equal(["coordinator", "reviewer", "task"], kinds.Order(StringComparer.Ordinal));
+        Assert.Equal("shop-api", Assert.Single(shop.GetProperty("rows").EnumerateArray()).GetProperty("project").GetString());
+        Assert.True(shop.GetProperty("projects").GetArrayLength() > 1);
+        Assert.Equal(0, empty.GetProperty("rows").GetArrayLength());
+    }
+
+    private static List<JsonElement> Providers(JsonElement state) =>
+        [.. state.GetProperty("limits").GetProperty("providers").EnumerateArray()];
 
     private static JsonElement Goal(JsonElement state) => state.GetProperty("projects").EnumerateArray()
         .SelectMany(p => p.GetProperty("tasks").EnumerateArray()).Single(t => t.GetProperty("kind").GetString() == "goal");

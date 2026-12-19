@@ -156,6 +156,46 @@ public sealed class LocalRoutesTests() : LocalCase("en"), IDisposable
     }
 
     [Fact]
+    public async Task Usage_sums_the_projects_and_filters_by_one()
+    {
+        var cost = 0.25;
+        foreach (var p in new[] { _one, _two })
+        {
+            Save(p.Store, NewTask("a", "in_progress"));
+            Directory.CreateDirectory(Path.Combine(p.Store.Runs, "a"));
+            PyJson.Write(Path.Combine(p.Store.Runs, "a", "reviewer.json"), new JsonObject
+            {
+                ["runs"] = new JsonArray(new JsonObject
+                {
+                    ["at"] = Time.Iso(), ["model"] = "m", ["steps"] = 4, ["input"] = 100, ["output"] = 10,
+                    ["cache_read"] = 0, ["cache_write"] = 0, ["cost"] = cost,
+                }),
+            });
+            cost *= 4;
+        }
+
+        await using var host = await StartAsync(roots: [_one.Root, _two.Root]);
+
+        var all = (await host.GetAsync("/api/usage?period=bogus")).Json;
+        Assert.Equal("week", all.GetProperty("period").GetString());
+        Assert.Equal(2, all.GetProperty("projects").GetArrayLength());
+        Assert.Equal(2, all.GetProperty("rows").GetArrayLength());
+        Assert.Equal(Key(_two), all.GetProperty("rows")[0].GetProperty("project").GetString());  // the dearest first
+        Assert.Equal((220, 2, 1.25), (all.GetProperty("totals").GetProperty("opencode_tokens").GetInt32(),
+            all.GetProperty("totals").GetProperty("opencode_tasks").GetInt32(), all.GetProperty("totals").GetProperty("cost").GetDouble()));
+
+        var one = (await host.GetAsync($"/api/usage?period=month&project={Key(_one)}")).Json;
+        Assert.Equal("month", one.GetProperty("period").GetString());
+        var row = Assert.Single(one.GetProperty("rows").EnumerateArray());
+        Assert.Equal("a · review", row.GetProperty("tasks")[0].GetProperty("label").GetString());
+        Assert.Equal(2, one.GetProperty("projects").GetArrayLength());  // the filter still lists every project
+
+        var none = (await host.GetAsync("/api/usage?period=all&project=0123456789")).Json;
+        Assert.Equal(0, none.GetProperty("rows").GetArrayLength());
+        Assert.Equal(System.Text.Json.JsonValueKind.Null, none.GetProperty("since").ValueKind);
+    }
+
+    [Fact]
     public async Task Daily_days_are_clamped_and_default_to_30()
     {
         await using var host = await StartAsync();

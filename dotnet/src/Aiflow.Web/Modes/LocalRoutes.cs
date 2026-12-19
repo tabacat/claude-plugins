@@ -54,6 +54,7 @@ public static class LocalRoutes
     {
         api.MapGet("/tray", (HttpContext c) => Json(200, Tray(Projects(c))));
         api.MapGet("/daily", (HttpContext c) => Json(200, DailyOf(Projects(c), Q(c, "days"), Q(c, "project"))));
+        api.MapGet("/usage", (HttpContext c) => Json(200, UsageOf(Projects(c), Q(c, "period"), Q(c, "project"))));
         api.MapGet("/transcript", (HttpContext c) => Guarded(c, tokenOk, () => Transcript(c)));
         api.MapGet("/script_log", (HttpContext c) => Guarded(c, tokenOk, () => ScriptLog(Projects(c), Q(c, "project"),
             Q(c, "id"), Q(c, "hook"), Q(c, "index"))));
@@ -165,6 +166,38 @@ public static class LocalRoutes
             ["unpriced"] = new JsonArray([.. unpriced.Select(u => (JsonNode)u)]),
             ["projects"] = names,
         };
+    }
+
+    /// <summary>
+    /// <c>/api/usage</c>: the usage report of the page «Расход» (<see cref="UsageReport"/>) of one project
+    /// (<paramref name="project"/>; an unknown one gives no rows) or of every initialized project.
+    /// <paramref name="period"/> is week, month or all; any other value is week. A project that fails is left out.
+    /// </summary>
+    public static JsonObject UsageOf(LocalProjects projects, string period, string project)
+    {
+        var p = UsageReport.Period(period);
+        var every = projects.Stores().Where(s => s.Value.Initialized).ToList();
+        var names = every.Select(s => (s.Key, Name: Path.GetFileName(PyPath.Pure(s.Value.Root).TrimEnd('/')))).ToList();
+        var built = new List<(string Key, string Name, JsonObject Built)>();
+        foreach (var ((key, store), (_, name)) in every.Zip(names))
+        {
+            if (project.Length > 0 && key != project)
+            {
+                continue;
+            }
+
+            try
+            {
+                built.Add((key, name, UsageReport.Build(store, p)));
+            }
+#pragma warning disable CA1031 // one broken project does not take the page down, as /api/daily
+            catch (Exception)
+#pragma warning restore CA1031
+            {
+            }
+        }
+
+        return UsageReport.Report(p, UsageReport.Since(p), names, built);
     }
 
     /// <summary>
