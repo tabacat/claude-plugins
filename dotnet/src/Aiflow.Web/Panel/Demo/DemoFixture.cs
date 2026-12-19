@@ -239,18 +239,18 @@ public static class DemoFixture
 
     private static JsonObject Provider(string id, string name, string plan, string source, DateTimeOffset now, int fetchedAgo, string state,
         params JsonObject[] windows) => new()
-    {
-        ["id"] = id,
-        ["name"] = name,
-        ["plan"] = plan,
-        ["source"] = source,
-        ["status"] = "ok",
-        ["reason"] = null,
-        ["note"] = null,
-        ["fetched_at"] = Ago(now, fetchedAgo),
-        ["state"] = state,
-        ["windows"] = new JsonArray(windows),
-    };
+        {
+            ["id"] = id,
+            ["name"] = name,
+            ["plan"] = plan,
+            ["source"] = source,
+            ["status"] = "ok",
+            ["reason"] = null,
+            ["note"] = null,
+            ["fetched_at"] = Ago(now, fetchedAgo),
+            ["state"] = state,
+            ["windows"] = new JsonArray(windows),
+        };
 
     // a window of a limit: used, its length and the minutes to its reset, in minutes
     private static JsonObject LimitWindow(string id, int used, int lengthMinutes, int resetsIn, DateTimeOffset now, string state)
