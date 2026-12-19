@@ -31,6 +31,50 @@ const board = [
   { name: 'hold chip link', m: 'box=Ревью и мерж ждут: ветка develop красная · упавшая сборка', p: '.chip.q-paused a' },
 ];
 
+// ---- project groups of the left column (BoardSplit, mockup v2.4): «Магазин» expanded, «Внутреннее» collapsed ----
+// The collapse state of the panel is kept by the service: the expanded entry opens «Внутреннее» through the chevron and
+// the drag entry closes it again, so the screens run in this order. The drag state is set with dragstart/dragover on a
+// shared DataTransfer (billing-worker of «Магазин» over the ungrouped analytics), without a drop.
+const groupsClip = { x: 0, y: 0, width: 320, height: 1080 };
+const groupItems = [
+  { name: 'group Магазин name', m: 'text=Магазин', p: '.pgroup .gn@0' },
+  { name: 'group Внутреннее name', m: 'text=Внутреннее', p: '.pgroup .gn@1' },
+  { name: 'group Магазин chevron', m: 'button[aria-label="Свернуть группу Магазин"]', p: 'button.gtog[aria-label="Свернуть группу Магазин"]' },
+];
+const dragOver = (from, to) => async (pg) => {
+  const dt = await pg.evaluateHandle(() => new DataTransfer());
+  await pg.locator(from).first().dispatchEvent('dragstart', { dataTransfer: dt });
+  await pg.waitForTimeout(200);
+  await pg.locator(to).first().dispatchEvent('dragenter', { dataTransfer: dt });
+  await pg.locator(to).first().dispatchEvent('dragover', { dataTransfer: dt });
+  await pg.waitForTimeout(300);
+};
+const groupScreens = () => [
+  { name: 'groups-collapsed', w: 1920, mockup: 'BoardSplit.dc.html', panel: '?demo=board', items: groupItems,
+    shots: [{ name: 'groups-collapsed', clip: groupsClip }] },
+  { name: 'groups-expanded', w: 1920, mockup: 'BoardSplit.dc.html', panel: '?demo=board',
+    act: {
+      m: async (pg) => { await pg.click('button[aria-label="Развернуть группу Внутреннее"]'); },
+      p: async (pg) => { await pg.click('button.gtog[aria-label="Развернуть группу Внутреннее"]'); await pg.waitForTimeout(800); },
+    },
+    items: [...groupItems, { name: 'member infra', m: 'text=infra', p: '.prow.ingrp.last .pn' }],
+    shots: [{ name: 'groups-expanded', clip: groupsClip }] },
+  { name: 'groups-drag', w: 1920, mockup: 'BoardSplit.dc.html', panel: '?demo=board',
+    act: {
+      m: dragOver('[draggable="true"]:has-text("billing-worker")', 'div[role=button]:has-text("analytics")'),
+      p: async (pg) => {
+        const open = pg.locator('button.gtog[aria-label="Свернуть группу Внутреннее"]');
+        if (await open.count()) { await open.click(); await pg.waitForTimeout(800); }
+        await dragOver('.pgrip[data-drag="billing-worker"]', '.prow[data-dropkey="analytics"]')(pg);
+      },
+    },
+    items: [
+      { name: 'target sub', m: 'text=+ billing-worker — новая группа', p: '.prow.drop .psub' },
+      { name: 'drop box', m: 'text=Перетащите сюда, чтобы убрать billing-worker из группы', p: '.pdropbox' },
+    ],
+    shots: [{ name: 'groups-drag', clip: groupsClip }] },
+];
+
 const screens = [
   { name: 'board', w: 1920, mockup: 'BoardSplit.dc.html', panel: '?demo=board', items: board,
     shots: [
@@ -51,6 +95,7 @@ const screens = [
     act: { p: async (pg) => { await pg.click('.steps .srail'); } },
     items: [{ name: 'rail', m: 'aside[aria-label*="свёрнуто"]', p: '.railbar' }, { name: 'left column', m: 'aside[aria-label="Проекты"]', p: 'aside.plist' }],
     shots: [{ name: 'rail', clip: { x: 1520, y: 0, width: 400, height: 600 } }] },
+  ...groupScreens(),
   // the mockup shows the Usage page with a console open in the right column (760 px); the panel needs the same state
   { name: 'usage-console', w: 1920, mockup: 'BoardSplitUsageConsole.dc.html', panel: '?demo=board',
     act: { p: async (pg) => { await pg.click('.coordbtn'); await pg.waitForTimeout(1500); await pg.click('.tabs button:nth-child(2)'); } },

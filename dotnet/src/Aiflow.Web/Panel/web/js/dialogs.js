@@ -3,7 +3,7 @@
 import { S } from "./state.js";
 import { $, CLOSE, DESKTOP, T, TOKEN, api, esc, pl, plRu, postAction, toast, toastErr } from "./core.js";
 import { act, newestCreatedFirst, time } from "./actions.js";
-import { isEnded, saveSel } from "./columns.js";
+import { isEnded, setSel } from "./columns.js";
 import { depTask } from "./deps.js";
 import { hhmm } from "./version.js";
 import { load } from "./load.js";
@@ -398,7 +398,8 @@ export async function addProject() {
   });
   if (!r) return;
   toast(T(`Проект ${r.name} добавлен в службу`, `Project ${r.name} is added to the service`));
-  if (r.key) { S.selProj = r.key; S.stepScope = "one"; saveSel(); }
+  // без перерисовки: нового проекта ещё нет в S.last, и checkSel снял бы выбор; load() ниже принесёт его
+  if (r.key) setSel(r.key, false);
   load();
 }
 
