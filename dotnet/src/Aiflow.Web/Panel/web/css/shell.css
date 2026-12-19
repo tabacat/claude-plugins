@@ -20,7 +20,7 @@ header.top { position: sticky; top: 0; z-index: 30; background: var(--surface); 
 .tabpanel[hidden] { display: none; }
 #daily .ctip[hidden] { display: none; }
 .empty-tab { color: var(--muted); }
-#usage h2, #stats h2 { font-size: 15px; font-weight: 650; margin: 0 0 10px; }
+#usage h2 { font-size: 15px; font-weight: 650; margin: 0 0 10px; }
 #usage { margin-bottom: 36px; }
 
 /* служба не отвечает: красная полоса над доской, прежние данные — бледнее */
@@ -42,7 +42,7 @@ header.top { margin-bottom: 0; }
   min-height: calc(100vh - var(--head-h, 64px)); }
 .board { min-width: 0; padding: 16px 24px 40px; }
 /* остальные вкладки — в центральной колонке; читаемая ширина, как раньше у main */
-.board > .tabpanel:not([data-panel="tasks"], [data-panel="usage"], [data-panel="settings"], [data-panel="events"]) { max-width: 1280px; }
+.board > .tabpanel:not([data-panel="tasks"], [data-panel="usage"], [data-panel="stats"], [data-panel="settings"], [data-panel="events"]) { max-width: 1280px; }
 .plist, .steps { position: sticky; top: var(--head-h, 64px); height: calc(100vh - var(--head-h, 64px)); background: var(--surface); }
 .plist { border-right: 1px solid var(--rule); overflow: hidden; display: flex; flex-direction: column; line-height: normal; }
 /* верх левой панели (дизайн v2.2.0): координатор и «?»; список проектов прокручивается под ними */
