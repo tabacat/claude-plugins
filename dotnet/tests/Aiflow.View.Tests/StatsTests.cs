@@ -50,6 +50,28 @@ public sealed class StatsTests : ViewCase
     }
 
     [Fact]
+    public void MergeTimeRunsFromTheApprovalToTheMerge()
+    {
+        Add("m1", new JsonObject
+        {
+            ["state"] = "merged",
+            ["created_at"] = Ago(200),
+            ["approved_at"] = Ago(90),
+            ["history"] = History((100, "in_progress", "in_review", null, null), (30, "in_review", "merged", null, null)),
+        });
+        Add("fallback", new JsonObject { ["state"] = "merged", ["created_at"] = Ago(200), ["approved_at"] = Ago(120), ["state_at"] = Ago(30) });
+        Add("done", new JsonObject { ["state"] = "done", ["created_at"] = Ago(200), ["history"] = History((50, "in_progress", "done", null, null)) });
+        Add("gone", new JsonObject { ["state"] = "cancelled", ["created_at"] = Ago(200), ["approved_at"] = Ago(90) });
+        Add("byhand", new JsonObject { ["state"] = "merged", ["created_at"] = Ago(200), ["history"] = History((30, "in_review", "merged", null, null)) });
+        Assert.Equal(1.0, Stats.MergeHours((JsonObject)Store.Task("m1")!)!.Value, 2);
+        Assert.Null(Stats.MergeHours(new JsonObject { ["state"] = "merged" }));
+        var s = Stats.Build(Store, 30, null, Clock);
+        var row = ((JsonArray)s["stages"]!).OfType<JsonObject>().Single(r => (string?)r["state"] == "merge");
+        Assert.Equal([2L, 1.25, 2.5], [N(row["tasks"]), (double)row["median"]!, (double)row["total"]!]);
+        Assert.Equal("мерж", (string?)row["label"]);
+    }
+
+    [Fact]
     public void Summary()
     {
         Add("m1", new JsonObject
