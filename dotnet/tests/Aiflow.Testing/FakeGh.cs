@@ -25,6 +25,9 @@ public sealed class FakeGh : IGh
 
     public string? Infra { get; set; }
 
+    /// <summary>The kind of <see cref="Infra"/>: <c>runner</c> or <c>network</c>.</summary>
+    public string InfraKind { get; set; } = "runner";
+
     /// <summary>The names of the jobs without a runner; given only while <see cref="Infra"/> is set.</summary>
     public List<string> InfraNames { get; set; } = [];
 
@@ -162,10 +165,9 @@ public sealed class FakeGh : IGh
     /// <summary>null: no self-hosted runners; (online, [offline]).</summary>
     public (int Online, List<string> Offline)? Runners() => RunnerState;
 
-    /// <summary>null: the code failed; a text: the runner or the network.</summary>
-    public string? InfraFailure(long runId) => Infra;
-
-    public IReadOnlyList<string>? InfraJobs(long runId) => Infra is null ? null : [.. InfraNames];
+    /// <summary>null: the code failed; a text: the runner or the network (<see cref="InfraKind"/>).</summary>
+    public CiInfra? InfraFailure(long runId) =>
+        Infra is null ? null : new CiInfra(InfraKind, Infra, [.. InfraNames]);
 
     public string RepoUrl() => "https://example.test/o/r";
 

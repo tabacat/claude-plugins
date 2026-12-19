@@ -811,6 +811,53 @@ public sealed class EnglishViewStateTests() : ViewCase("en")
         Assert.StartsWith("test A.b failed, aiflow reran the failed build jobs", note);
     }
 
+    private const string NetworkQueue = """
+        {"review_hold": {"reasons": ["integration_red"], "at": "2026-12-18T10:00:00+00:00", "note": "https://ci/1"},
+         "base_fix": {"infra": "the jobs a failed because of the GitHub network", "infra_kind": "network", "infra_reruns": 3,
+                      "rerun_at": "2026-12-18T10:00:00+00:00", "asked": "2026-12-18T09:00:00+00:00"}}
+        """;
+
+    [Fact]
+    public void NetworkLoopNoteHasTheCauseTheCountAndTheNextTime()
+    {
+        var note = ViewState.BaseFixNote(J(NetworkQueue), J("""{"base_fix": "ask"}"""), new Dictionary<string, JsonObject>(), Clock);
+        Assert.Contains("GitHub network failure", note, StringComparison.Ordinal);
+        Assert.Contains("every 30 min", note, StringComparison.Ordinal);
+        Assert.Contains("3 reruns", note, StringComparison.Ordinal);
+        Assert.Contains("at " + Formats.When("2026-12-18T10:30:00+00:00", Clock), note, StringComparison.Ordinal); // 30 minutes after the last
+        Assert.DoesNotContain("runner", note, StringComparison.Ordinal);
+        var every10 = ViewState.BaseFixNote(J(NetworkQueue), J("""{"base_fix": "ask", "base_infra_rerun_minutes": 10}"""),
+            new Dictionary<string, JsonObject>(), Clock);
+        Assert.Contains("at " + Formats.When("2026-12-18T10:10:00+00:00", Clock), every10, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void NetworkLoopNoteGivesWayToTheFixTheUserAskedFor()
+    {
+        var wanted = J(NetworkQueue);
+        wanted["base_fix"]!["wanted"] = true;
+        var note = ViewState.BaseFixNote(wanted, J("""{"base_fix": "ask"}"""), new Dictionary<string, JsonObject>(), Clock);
+        Assert.Contains("added on the next queue pass", note, StringComparison.Ordinal);
+        Assert.DoesNotContain("runner", note, StringComparison.Ordinal);
+        var queued = J(NetworkQueue);
+        queued["base_fix"]!["task"] = "fix-base-abc1234";
+        note = ViewState.BaseFixNote(queued, J("""{"base_fix": "ask"}"""), new Dictionary<string, JsonObject>(), Clock);
+        Assert.Contains("fix-base-abc1234", note, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ReviewHoldDoesNotAskWhileTheNetworkLoopRuns()
+    {
+        var hold = ViewState.ReviewHoldState(J(NetworkQueue), J("""{"base_fix": "ask"}"""), new Dictionary<string, JsonObject>(), Clock)!;
+        Assert.False(Py.Truthy(hold["ask"])); // the old record has "asked" set, but nothing is left to decide
+        Assert.Equal("https://ci/1", Py.Str(hold["url"]));
+        var code = J(NetworkQueue);
+        code["base_fix"]!["infra_kind"] = string.Empty;
+        code["base_fix"]!["infra"] = string.Empty;
+        hold = ViewState.ReviewHoldState(code, J("""{"base_fix": "ask"}"""), new Dictionary<string, JsonObject>(), Clock)!;
+        Assert.True(Py.Truthy(hold["ask"]));
+    }
+
     [Fact]
     public void TablesFollowTheLanguage()
     {

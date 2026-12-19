@@ -59,14 +59,11 @@ public interface IGh : IPlanGh
     /// <summary><c>runners</c>: self-hosted runners (online count, offline names); null: none or unknown.</summary>
     (int Online, List<string> Offline)? Runners();
 
-    /// <summary><c>infra_failure</c>: the build failed not because of the code (no failed step in a failed job).</summary>
-    string? InfraFailure(long runId);
-
     /// <summary>
-    /// <c>infra_jobs</c>: the names of the jobs that failed without a failed step; null by the rule of
-    /// <see cref="InfraFailure"/> (the build failed not only so, or gh did not answer).
+    /// <c>infra_failure</c>: the build failed not because of the code: no failed step in a failed job (a runner), or a
+    /// network error in the log of every failed job. Null: the code failed, or gh did not answer.
     /// </summary>
-    IReadOnlyList<string>? InfraJobs(long runId);
+    CiInfra? InfraFailure(long runId);
 
     /// <summary><c>rerun_failed</c>.</summary>
     bool RerunFailed(long runId);
@@ -408,27 +405,46 @@ public sealed partial class GH : IGh
             [.. list.Where(x => Py.AsString(x["status"]) != "online").Select(x => Py.Str(x["name"]))]);
     }
 
-    public string? InfraFailure(long runId)
+    public CiInfra? InfraFailure(long runId)
     {
-        if (InfraFailedJobs(runId) is not { } jobs)
+        if (FailedJobs(runId) is not { } jobs)
         {
             return null;
         }
 
-        var names = string.Join(", ", jobs.Select(j => Py.Str(j["name"])));
-        var runners = string.Join(", ", Py.Sorted(jobs.Where(j => Py.Truthy(j["runner"])).Select(j => Py.Str(j["runner"])).Distinct()));
-        return Lang.L(
-            $"задания {names} упали без единого упавшего шага" + (runners.Length > 0 ? $" на раннере {runners}" : string.Empty)
-            + " — сбой раннера или сети, не кода",
-            $"the jobs {names} failed without a failed step" + (runners.Length > 0 ? $" on the runner {runners}" : string.Empty)
-            + ": a runner or network failure, not the code");
+        var jobNames = jobs.Select(j => Py.Str(j["name"])).ToList();
+        var names = string.Join(", ", jobNames);
+        if (!jobs.Any(j => Py.Truthy(j["failed"])))
+        {
+            var runners = string.Join(", ", Py.Sorted(jobs.Where(j => Py.Truthy(j["runner"])).Select(j => Py.Str(j["runner"])).Distinct()));
+            return new CiInfra("runner", Lang.L(
+                $"задания {names} упали без единого упавшего шага" + (runners.Length > 0 ? $" на раннере {runners}" : string.Empty)
+                + " — сбой раннера или сети, не кода",
+                $"the jobs {names} failed without a failed step" + (runners.Length > 0 ? $" on the runner {runners}" : string.Empty)
+                + ": a runner or network failure, not the code"), jobNames);
+        }
+
+        // the raw log, not the excerpt of FailedLog: its budget may cut the network line
+        var p = Call(["run", "view", runId.ToString(CultureInfo.InvariantCulture), "--log-failed"], timeout: 120);
+        if (p.ExitCode != 0 || p.Stdout.Trim().Length == 0)
+        {
+            return new CiInfra(string.Empty, string.Empty, [], LogMissing: true);
+        }
+
+        var lines = CiNetworkFailure.Lines(p.Stdout);
+        if (jobNames.Any(n => !lines.ContainsKey(n)))
+        {
+            return null;
+        }
+
+        var line = lines[jobNames[0]];
+        return new CiInfra("network", Lang.L(
+            $"задания {names} упали из-за сети GitHub («{line}») — сбой не кода",
+            $"the jobs {names} failed because of the GitHub network (\"{line}\"): not the code"), jobNames);
     }
 
-    public IReadOnlyList<string>? InfraJobs(long runId) =>
-        InfraFailedJobs(runId) is { } jobs ? [.. jobs.Select(j => Py.Str(j["name"]))] : null;
-
-    // _infra_failed_jobs: the failed jobs of the build when none has a failed step; otherwise (or gh did not answer) null
-    private List<JsonObject>? InfraFailedJobs(long runId)
+    // the failed jobs of the build with their failed steps; null when gh did not answer or no job failed
+    private List<JsonObject>? FailedJobs(long runId)
     {
         _slug ??= RepoSlug();
         var p = Call(["api", $"repos/{_slug}/actions/runs/{runId}/jobs", "--jq",
@@ -440,7 +456,7 @@ public sealed partial class GH : IGh
         }
 
         var jobs = (parsed as JsonArray)?.OfType<JsonObject>().ToList() ?? [];
-        return jobs.Count == 0 || jobs.Any(j => Py.Truthy(j["failed"])) ? null : jobs;
+        return jobs.Count == 0 ? null : jobs;
     }
 
     public bool RerunFailed(long runId) =>
