@@ -4,7 +4,7 @@ import { S } from "./state.js";
 import { $, CON_WIN, SERVER, T, api, esc, pname, toast, toastErr } from "./core.js";
 import { ROLE_NAME, findTask, msgsHtml, project } from "./dialogs.js";
 import { conCost } from "./actions.js";
-import { railPaint } from "./columns.js";
+import { isEnded, railPaint } from "./columns.js";
 import { blockersOf, refOf } from "./deps.js";
 import { SS_ROLE, ssContinuation, ssItems, ssRole, ssWord } from "./bricks.js";
 import { boardRepaint, setHTML } from "./render.js";
@@ -40,7 +40,8 @@ export async function conItem(project, task, key) {
   if (!s) return toast(T("Сессия не найдена: состояние обновится через несколько секунд", "The session is not found: the state updates in a few seconds"));
   const c = conTab(conKey(project, task));
   if (c && c.busy) return conShow(c.key);
-  if (s.kind === "reviewer") {
+  // the reviewer of a closed task (a merged task of a past goal round) is over: its text is read like any ended session
+  if (s.kind === "reviewer" && !isEnded(findTask(project, task))) {
     if (c && c.view === "term" && c.kind === "reviewer" && c.sid === s.sid && c.terminal && c.state === "running") return conShow(c.key);
     if (c) await conDetach(c);
     return conOpen("open_reviewer", project, task, s.sid);
