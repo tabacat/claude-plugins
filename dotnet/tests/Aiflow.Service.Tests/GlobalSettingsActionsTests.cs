@@ -30,6 +30,79 @@ public sealed class GlobalSettingsActionsTests : PanelCase
         Assert.Null(PyJson.Read(Path.Combine(Root, ".aiflow", "config.json"))![key]); // never in the project config
     }
 
+    private string OtherRoot => Path.Combine(Root, "other");
+
+    private LocalActions TwoProjects() => PanelHost.ActionsOf(new LocalProjects(() => [Root, OtherRoot], Clock), null, () => { }, Seams);
+
+    private (int Status, JsonObject Body) Groups(JsonObject body) => Run("project_groups", body, actions: TwoProjects());
+
+    [Fact]
+    public void Project_groups_action_writes_config_json_and_keeps_the_other_keys()
+    {
+        Assert.Equal(200, Run("set_limits_warn_percent", new JsonObject { ["value"] = 95 }).Status);
+        var other = PanelLinks.ProjectKey(OtherRoot);
+
+        var (status, body) = Groups(new JsonObject { ["op"] = "join", ["key"] = Key, ["target"] = other });
+
+        Assert.Equal(200, status);
+        Assert.True((bool)body["ok"]!);
+        var answer = (JsonArray)body["project_groups"]!;
+        var id = (string)answer[0]!["id"]!;
+        Assert.Equal([other, Key], ((JsonArray)answer[0]!["keys"]!).Select(k => (string)k!));
+        var file = (JsonObject)PyJson.Read(GlobalSettings.ConfigPath())!;
+        Assert.Equal(95, (int)file["limits_warn_percent"]!);
+        Assert.Equal(id, (string)((JsonArray)file["project_groups"]!)[0]!["id"]!);
+
+        var renamed = Groups(new JsonObject { ["op"] = "rename", ["id"] = id, ["value"] = "Shop" });
+        var collapsed = Groups(new JsonObject { ["op"] = "collapse", ["id"] = id, ["value"] = true });
+
+        Assert.Equal(200, renamed.Status);
+        Assert.Equal(("Shop", true), (GlobalSettings.ReadGroups()[0].Name, ((JsonArray)collapsed.Body["project_groups"]!)[0]!["collapsed"]!.GetValue<bool>()));
+
+        Assert.Equal(200, Groups(new JsonObject { ["op"] = "leave", ["key"] = other }).Status);
+        Assert.Empty(GlobalSettings.ReadGroups());
+        Assert.Equal(95, (int)((JsonObject)PyJson.Read(GlobalSettings.ConfigPath())!)["limits_warn_percent"]!);
+    }
+
+    [Fact]
+    public void Project_groups_with_an_unknown_project_is_400_and_writes_nothing()
+    {
+        var (status, body) = Groups(new JsonObject { ["op"] = "join", ["key"] = Key, ["target"] = "nobody-1234" });
+
+        Assert.Equal(400, status);
+        Assert.False(string.IsNullOrEmpty((string?)body["error"]));
+        Assert.False(File.Exists(GlobalSettings.ConfigPath()));
+        Assert.Equal(400, Groups(new JsonObject { ["op"] = "dance" }).Status);
+        Assert.False(File.Exists(GlobalSettings.ConfigPath()));
+    }
+
+    [Fact]
+    public void Project_groups_answer_hides_keys_of_projects_the_panel_does_not_serve()
+    {
+        var other = PanelLinks.ProjectKey(OtherRoot);
+        File.WriteAllText(GlobalSettings.ConfigPath(), $$"""
+            {"project_groups": [{"id": "g00000001", "name": "A", "keys": ["{{Key}}", "{{other}}", "forgotten"], "collapsed": false}]}
+            """);
+
+        var (_, one) = Run("project_groups", new JsonObject { ["op"] = "collapse", ["id"] = "g00000001", ["value"] = false });
+        var (_, both) = Groups(new JsonObject { ["op"] = "collapse", ["id"] = "g00000001", ["value"] = true });
+
+        Assert.Empty((JsonArray)one["project_groups"]!); // one served project: the group is not shown
+        Assert.Equal([Key, other], ((JsonArray)both["project_groups"]![0]!["keys"]!).Select(k => (string)k!));
+        Assert.Contains("forgotten", File.ReadAllText(GlobalSettings.ConfigPath()), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Project_groups_refuse_a_damaged_config()
+    {
+        File.WriteAllText(GlobalSettings.ConfigPath(), "[1, 2]");
+
+        var (status, _) = Groups(new JsonObject { ["op"] = "leave", ["key"] = Key });
+
+        Assert.Equal(400, status);
+        Assert.Equal("[1, 2]", File.ReadAllText(GlobalSettings.ConfigPath()));
+    }
+
     [Fact]
     public void Settings_carry_the_machine_defaults_and_whether_the_key_is_set()
     {

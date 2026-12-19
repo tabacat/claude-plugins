@@ -81,7 +81,21 @@ public sealed partial class PanelActions
             ["refresh_limits"] = (_, _, _) => a.RefreshLimits(),
             ["get_machine_settings"] = (_, _, _) => (200, MachineSettings(new JsonObject())),
             ["goal_rounds"] = (s, b, _) => a.GoalRounds(s!, b),
+            ["project_groups"] = (_, b, _) => a.ProjectGroupsAction(b),
         };
+    }
+
+    /// <summary>
+    /// <c>project_groups</c> <c>{op, ...}</c>: the groups of projects of the machine (<see cref="ProjectGroups"/>);
+    /// → <c>{ok, project_groups}</c> with the groups of the projects this panel serves. A bad request is 400, nothing written.
+    /// </summary>
+    private (int, JsonObject) ProjectGroupsAction(JsonObject body)
+    {
+        bool Known(string key) => _c.Projects.TryGetStore(key, out _);
+        var result = GlobalSettings.ChangeGroups(groups => ProjectGroups.Apply(groups, body, Known));
+        return result.Groups is { } list
+            ? Ok(new JsonObject { ["project_groups"] = ProjectGroups.ToJson(ProjectGroups.Visible(list, Known)) })
+            : Error(400, result.Error ?? string.Empty);
     }
 
     /// <summary>A setting of the whole machine (<see cref="GlobalSettings"/>) from <c>value</c>; 400 on a bad value.</summary>
