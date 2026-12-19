@@ -660,12 +660,48 @@ public sealed partial class PanelTests : IDisposable
         Assert.Contains("const next = s.kind === \"claude\" && !live ? ssContinuation(items, s.sid) : null;", consolePanel, StringComparison.Ordinal);
         Assert.Contains("x.continues === at", bricks, StringComparison.Ordinal);
         // a console tab follows the continuation of its session once, and only when there is one
-        Assert.Contains("} else if (!CON_WIN) conFollow(c, t);", consolePanel, StringComparison.Ordinal);
+        Assert.Contains("} else conFollow(c, t);", consolePanel, StringComparison.Ordinal);
+        Assert.DoesNotContain("!CON_WIN) conFollow", consolePanel, StringComparison.Ordinal);
         Assert.Contains("if (!items.some(x => x.kind === \"claude\" && x.continues === old)) {", consolePanel, StringComparison.Ordinal);
         Assert.Contains("c.followed = old;", consolePanel, StringComparison.Ordinal);
         // without a continuation an attach tab shows the text of the stopped session instead of the exit lines of
         // claude attach; a resume console (opened with "Continue") stays
-        Assert.Matches(@"if \(c\.kind !== ""attach""\) return;\s*c\.followed = old;\s*if \(c\.terminal\) await conDetach\(c\);[\s\S]*?c\.view = ""text"";\s*c\.sel = me\.key;", consolePanel);
+        Assert.Matches(@"if \(c\.kind !== ""attach""\) return skip\([^)]*\);\s*\} else \{[\s\S]*?\}\s*c\.followed = old;[\s\S]*?if \(c\.terminal\) await conDetach\(c\);[\s\S]*?c\.view = ""text"";\s*c\.sel = me\.key;", consolePanel);
+    }
+
+    [Fact]
+    public void An_idle_session_tab_switches_to_text_only_after_its_attach_ended()
+    {
+        var consolePanel = PanelFiles.Read("js/console-panel.js");
+        var console = PanelFiles.Read("js/console.js");
+        var conlog = PanelFiles.Read("js/conlog.js");
+
+        // idle: keep the terminal while claude attach runs; switch when it ended by itself (exited or elsewhere)
+        Assert.Contains("const idle = !!me && me.state === \"idle\";", consolePanel, StringComparison.Ordinal);
+        Assert.Contains("if (c.terminal && c.state === \"running\") return;", consolePanel, StringComparison.Ordinal);
+        Assert.Contains("if (c.state !== \"exited\" && c.state !== \"elsewhere\") return;", consolePanel, StringComparison.Ordinal);
+        // every event of the acceptance criteria is logged
+        foreach (var ev in new[] { "follow", "view_text", "detach", "restore" })
+        {
+            Assert.Contains($"conLog(\"{ev}\"", consolePanel, StringComparison.Ordinal);
+        }
+
+        foreach (var ev in new[] { "bind", "ws_open", "ws_close", "exit", "elsewhere", "check", "tab_close" })
+        {
+            Assert.Contains($"conLog(\"{ev}\"", console, StringComparison.Ordinal);
+        }
+
+        // the logger never shows an error: a direct fetch with the token, errors swallowed, nothing in server mode
+        Assert.Contains("fetch(\"/api/panel-log\"", conlog, StringComparison.Ordinal);
+        Assert.Contains("\"X-Aiflow-Token\": TOKEN", conlog, StringComparison.Ordinal);
+        Assert.Contains(".catch(() => {})", conlog, StringComparison.Ordinal);
+        Assert.Contains("if (SERVER) return;", conlog, StringComparison.Ordinal);
+        Assert.Contains("setTimeout(flush", conlog, StringComparison.Ordinal);
+        Assert.Contains("addEventListener(\"pagehide\", flush)", conlog, StringComparison.Ordinal);
+        foreach (var banned in new[] { "api(", "toast", "staleToken" })
+        {
+            Assert.DoesNotContain(banned, conlog, StringComparison.Ordinal);
+        }
     }
 
     [Fact]

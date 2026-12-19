@@ -259,6 +259,17 @@ public sealed class DemoModeTests() : LocalCase("ru")
     }
 
     [Fact]
+    public async Task Panel_log_answers_204_and_creates_no_file()
+    {
+        await using var host = await DemoHost.StartAsync("board");
+
+        var reply = await host.SendAsync(HttpMethod.Post, "/api/panel-log", """{"lines":[{"ev":"bind"}]}""");
+
+        Assert.Equal(HttpStatusCode.NoContent, reply.Status);
+        Assert.Empty(Directory.EnumerateFileSystemEntries(Env.AiflowHome));
+    }
+
+    [Fact]
     public async Task Probe_of_the_fixed_demo_folder_answers_not_a_git_repository()
     {
         await using var host = await DemoHost.StartAsync("board");
