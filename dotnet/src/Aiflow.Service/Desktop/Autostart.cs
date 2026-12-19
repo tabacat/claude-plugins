@@ -40,7 +40,7 @@ public sealed record DesktopPlaces
     /// <summary><c>shutil.which</c>: PowerShell.</summary>
     public Func<string, string?> Which { get; init; } = ProcessRunner.Which;
 
-    /// <summary>Runs PowerShell (the startup shortcut, the WMI start).</summary>
+    /// <summary>Runs PowerShell (the WMI start).</summary>
     public RunProcess Run { get; init; } = ProcessRunner.Default;
 
     /// <summary><c>os.environ.get</c>: <c>AIFLOW_HOME</c> of the WMI rule.</summary>
@@ -360,30 +360,18 @@ public static class Autostart
     }
 
     /// <summary>
-    /// <c>_write_startup_lnk</c>: a Windows shortcut through WScript.Shell; the values go through the environment, not
-    /// the command text. <paramref name="icon"/>: the icon file, or null for the one of the target.
+    /// <c>_write_startup_lnk</c>: a Windows shortcut written inside this process through the shell objects
+    /// (<see cref="DesktopPlaces.WriteLink"/>), not through a PowerShell that can hang on a cold machine.
+    /// <paramref name="icon"/>: the icon file, or null for the one of the target.
     /// </summary>
     public static void WriteShortcut(DesktopPlaces p, string lnk, string target, string arguments, string description,
         string? icon = null)
     {
-        var ps = p.Which("powershell.exe") ?? p.Which("powershell") ?? throw new IOException("powershell.exe not found");
         Directory.CreateDirectory(Path.GetDirectoryName(lnk)!);
-        var env = Environ();
-        env["AIFLOW_LNK"] = lnk;
-        env["AIFLOW_LNK_TARGET"] = target;
-        env["AIFLOW_LNK_ARGS"] = arguments;
-        env["AIFLOW_LNK_DIR"] = p.Home();
-        env["AIFLOW_LNK_DESC"] = description;
-        env["AIFLOW_LNK_ICON"] = icon ?? string.Empty;
-        const string script = "$s = (New-Object -ComObject WScript.Shell).CreateShortcut($env:AIFLOW_LNK); "
-            + "$s.TargetPath = $env:AIFLOW_LNK_TARGET; $s.Arguments = $env:AIFLOW_LNK_ARGS; "
-            + "$s.WorkingDirectory = $env:AIFLOW_LNK_DIR; $s.Description = $env:AIFLOW_LNK_DESC; "
-            + "if ($env:AIFLOW_LNK_ICON) { $s.IconLocation = $env:AIFLOW_LNK_ICON }; $s.Save()";
-        var result = p.Run([ps, "-NoProfile", "-NonInteractive", "-Command", script], null, 40, env);
-        if (result.ExitCode != 0 || !File.Exists(lnk))
+        p.WriteLink(new AppShortcut(lnk, target, arguments, p.Home(), description, icon ?? string.Empty));
+        if (!File.Exists(lnk))
         {
-            var text = (result.Stderr.Length > 0 ? result.Stderr : result.Stdout).Trim();
-            throw new IOException(text.Length > 0 ? text[..Math.Min(300, text.Length)] : $"powershell exit {result.ExitCode}");
+            throw new IOException("the shortcut was not written: " + lnk);
         }
     }
 
