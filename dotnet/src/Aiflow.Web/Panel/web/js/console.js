@@ -5,6 +5,7 @@ import { $, CON_WIN, SERVER, T, TOKEN, api, postAction, toast, toastErr } from "
 import { paintSteps } from "./columns.js";
 import { boardRepaint, openOutside } from "./render.js";
 import { conDetach, conPaint } from "./console-panel.js";
+import { conLog } from "./conlog.js";
 
 // ---------- консоли сессий ----------
 // Только локальная панель: служба держит терминал (PTY) с claude attach / --resume, панель смотрит в него по WebSocket
@@ -92,6 +93,7 @@ function conBind(c, terminal, sid, kind) {
   c.terminal = terminal;
   c.state = "running";
   c.exitCode = null;
+  conLog("bind", c);
   conConnect(c);
 }
 
@@ -303,6 +305,7 @@ export async function conConnect(c) {
   c.ws = ws;
   ws.onopen = () => {
     c.conn = "open";
+    conLog("ws_open", c);
     conFit(c);
     const d = conOwnSize(c) || { cols: term.cols, rows: term.rows };
     // вкладка показана в активном окне: размер программы — этого окна
@@ -314,12 +317,13 @@ export async function conConnect(c) {
     let m;
     try { m = JSON.parse(e.data); } catch (x) { return; }
     if (m.type === "size") return conSize(c, m);
-    if (m.type === "exit") { c.state = "exited"; c.exitCode = m.code; }
-    else if (m.type === "elsewhere") c.state = "elsewhere";
+    if (m.type === "exit") { c.state = "exited"; c.exitCode = m.code; conLog("exit", c, { code: m.code }); }
+    else if (m.type === "elsewhere") { c.state = "elsewhere"; conLog("elsewhere", c, { code: m.code ?? null }); }
     conPaint();
   };
-  ws.onclose = () => {
+  ws.onclose = (e) => {
     if (c.ws !== ws) return;
+    conLog("ws_close", c, { code: e && e.code });
     c.ws = null;
     // конец консоли служба сообщает до закрытия; закрытие без него — обрыв связи или консоли уже нет
     if (c.state === "running") conCheck(c);
@@ -335,6 +339,7 @@ async function conCheck(c) {
   if (list && !info) { c.state = "exited"; c.conn = ""; }  // службу перезапускали: консоли больше нет
   else if (info && info.state !== "running") { c.state = info.state; c.exitCode = info.exitCode; c.conn = ""; }  // конец без события: показать его
   else c.conn = "error";
+  conLog("check", c, { why: !list ? "no answer" : !info ? "gone" : info.state, code: info ? info.exitCode ?? null : null });
   conPaint();
 }
 
@@ -442,6 +447,7 @@ function conRemove(c) {
 export async function conClose(key) {
   const c = conTab(key);
   if (!c) return;
+  conLog("tab_close", c);
   conRemove(c);
   boardRepaint();  // метки «в консоли» уходят с доски вместе с вкладкой
   if (!c.terminal) return;
@@ -472,6 +478,7 @@ async function conDocked(m) {
   } else if (m.view === "text" && m.sel && c.task) {  // в окне был текст завершённой сессии
     if (c.terminal) await conDetach(c);
     Object.assign(c, { view: "text", sel: m.sel, sid: m.sid || c.sid, state: "exited" });
+    conLog("view_text", c, { why: "docked" });
   }
   conOutDrop(m.terminal);
   conShow(c.key);
