@@ -4,6 +4,12 @@ using Aiflow.Core;
 namespace Aiflow.Queue;
 
 /// <summary>
+/// What <see cref="MergeWorkflows.Inspect"/> found: the state and note of <see cref="MergeWorkflows.Check"/>, the number of
+/// workflow runs on the merge commit, and whether a read of gh failed.
+/// </summary>
+public sealed record MergeCheck(string State, string Note, int Runs, bool Unread);
+
+/// <summary>
 /// The workflows started by the merge of a task's PR (<c>merge_workflows</c> and <c>passed_later</c> of
 /// <c>aiflow_prompts.py</c>).
 /// </summary>
@@ -15,78 +21,108 @@ public static class MergeWorkflows
     /// </summary>
     public static (string State, string Note) Check(string root, JsonObject task, RunProcess? run = null, TimeProvider? clock = null)
     {
+        var c = Inspect(root, task, run, clock);
+        return (c.State, c.Note);
+    }
+
+    /// <summary>
+    /// <see cref="Check"/> with what the panel needs: <see cref="MergeCheck.Runs"/> is the number of workflow runs on the
+    /// merge commit, <see cref="MergeCheck.Unread"/> is true when a read of gh failed (the state is then a guess).
+    /// </summary>
+    public static MergeCheck Inspect(string root, JsonObject task, RunProcess? run = null, TimeProvider? clock = null)
+    {
         run ??= ProcessRunner.Default;
         var p = run(["gh", "pr", "view", Py.Str(task["pr"]), "--json", "mergeCommit,mergedAt,baseRefName"], root, 60, null);
         var data = p.ExitCode == 0 ? Parse(p.Stdout) : null;
         if (data is not JsonObject merge)
         {
-            return ("wait", Lang.L("не удалось узнать коммит мержа", "could not read the merge commit"));
+            return new MergeCheck("wait", Lang.L("не удалось узнать коммит мержа", "could not read the merge commit"), 0, true);
         }
 
         var sha = (Py.Or(merge["mergeCommit"], null) as JsonObject)?["oid"];
         if (!Py.Truthy(sha))
         {
-            return ("ok", string.Empty);
+            return new MergeCheck("ok", string.Empty, 0, false);
         }
 
         p = run(["gh", "run", "list", "--commit", Py.Str(sha), "--limit", "50", "--json",
             "status,conclusion,workflowName,createdAt"], root, 60, null);
         if ((p.ExitCode == 0 ? Parse(p.Stdout) : null) is not JsonArray list)
         {
-            return ("wait", Lang.L("не удалось узнать состояние workflow", "could not read the workflow state"));
+            return new MergeCheck("wait", Lang.L("не удалось узнать состояние workflow", "could not read the workflow state"), 0, true);
         }
 
         var runs = list.OfType<JsonObject>().ToList();
         if (list.Count == 0)
         {
             return Time.AgeMinutes(Py.AsString(merge["mergedAt"]), clock) < 3
-                ? ("wait", Lang.L("ждёт запуска workflow после мержа", "waits for the workflow to start after the merge"))
-                : ("ok", string.Empty);
+                ? new MergeCheck("wait", Lang.L("ждёт запуска workflow после мержа", "waits for the workflow to start after the merge"), 0, false)
+                : new MergeCheck("ok", string.Empty, 0, false);
         }
 
         var going = runs.Where(r => Py.AsString(r["status"]) != "completed").ToList();
         if (going.Count > 0)
         {
             var names = Names(going);
-            return ("wait", Lang.L($"идёт {names}", $"running: {names}"));
+            return new MergeCheck("wait", Lang.L($"идёт {names}", $"running: {names}"), runs.Count, false);
         }
 
         var branch = Py.Truthy(merge["baseRefName"]) ? Py.Str(merge["baseRefName"]) : null;
-        var bad = runs.Where(r => Py.AsString(r["conclusion"]) is not ("success" or "skipped" or "neutral")
-            && !PassedLater(root, r, branch, run)).ToList();
+        var unread = false;
+        var bad = runs.Where(r =>
+        {
+            if (Py.AsString(r["conclusion"]) is "success" or "skipped" or "neutral")
+            {
+                return false;
+            }
+
+            var (passed, read) = PassedLaterRead(root, r, branch, run);
+            unread |= !read;
+            return !passed;
+        }).ToList();
         if (bad.Count > 0)
         {
             var names = Names(bad);
-            return ("failed", Lang.L($"после мержа упал workflow {names}", $"after the merge, the workflow failed: {names}"));
+            return new MergeCheck("failed", Lang.L($"после мержа упал workflow {names}", $"after the merge, the workflow failed: {names}"),
+                runs.Count, unread);
         }
 
-        return ("ok", string.Empty);
+        return new MergeCheck("ok", string.Empty, runs.Count, unread);
     }
 
     /// <summary>
     /// <c>passed_later</c>: the failed workflow passed on <paramref name="branch"/> after it failed: a later merge fixed
     /// it, the failure is not this task's any more.
     /// </summary>
-    public static bool PassedLater(string root, JsonObject failed, string? branch, RunProcess? run = null)
+    public static bool PassedLater(string root, JsonObject failed, string? branch, RunProcess? run = null) =>
+        PassedLaterRead(root, failed, branch, run).Passed;
+
+    // Read is false when gh could not tell (a failed command or an unreadable answer).
+    private static (bool Passed, bool Read) PassedLaterRead(string root, JsonObject failed, string? branch, RunProcess? run)
     {
         run ??= ProcessRunner.Default;
         var name = failed["workflowName"];
         var at = failed["createdAt"];
         if (!Py.Truthy(name) || !Py.Truthy(at) || string.IsNullOrEmpty(branch))
         {
-            return false;
+            return (false, true);
         }
 
         var p = run(["gh", "run", "list", "--workflow", Py.Str(name), "--branch", branch, "--status", "success",
             "--limit", "1", "--json", "createdAt"], root, 60, null);
         if (p.ExitCode != 0)
         {
-            return false;
+            return (false, false);
         }
 
         var since = Py.Str(at);
-        return Parse(p.Stdout) is JsonArray later && later.Any(x =>
-            string.CompareOrdinal(Py.Truthy((x as JsonObject)?["createdAt"]) ? Py.Str(x!["createdAt"]) : string.Empty, since) > 0);
+        if (Parse(p.Stdout) is not JsonArray later)
+        {
+            return (false, false);
+        }
+
+        return (later.Any(x =>
+            string.CompareOrdinal(Py.Truthy((x as JsonObject)?["createdAt"]) ? Py.Str(x!["createdAt"]) : string.Empty, since) > 0), true);
     }
 
     private static string Names(IEnumerable<JsonObject> runs) => string.Join(", ", Py.Sorted(

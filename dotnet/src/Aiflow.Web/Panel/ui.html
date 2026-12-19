@@ -2770,7 +2770,7 @@ function renderProjList(s) {
     // кнопки «+» и шестерёнка — соседи кнопки выбора, не её потомки: внутри кнопки они пропали бы для экранного диктора
     return `<div class="prow${sel ? " sel" : ""}${acts ? " acts" : ""}"><button type="button" class="ppick" data-pick="${k}" aria-pressed="${sel}">`
       + `<span class="pn" title="${esc(name)}">${esc(name)}</span>`
-      + `<span class="psubrow"><span class="psub ${sub[0]}" title="${esc(sub[1])}">${esc(sub[1])}</span>${rowCiChip(p)}</span>${projBar(c)}</button>`
+      + `<span class="psubrow"><span class="psub ${sub[0]}" title="${esc(sub[1])}">${esc(sub[1])}</span>${rowCiChip(p)}${rowCdChip(p)}</span>${projBar(c)}</button>`
       + (acts ? `<span class="pacts">${acts}</span>` : "") + `</div>`;
   });
   const allSub = T(`задач в работе: ${total.live}`, `tasks in progress: ${total.live}`)
@@ -3272,6 +3272,14 @@ function rowCiChip(p) {
   const total = RING_ORDER.reduce((s, k) => s + (counts[k] || 0), 0);
   const tip = T(`CI ${b.branch}: ${ROW_CI_WORDS[b.state][0]}`, `CI ${b.branch}: ${ROW_CI_WORDS[b.state][1]}`);
   return `<span class="ci-chip pci ci-${b.state}" role="img" aria-label="${esc(tip)}" title="${esc(tip)}">CI ${ciRing(counts)}${total ? `<b aria-hidden="true">${counts.ok || 0}/${total}</b>` : ""}</span>`;
+}
+// Метка CD в строке проекта: итог workflow после мержа последней задачи; нет данных — нет метки
+const ROW_CD = { ok: ["✓", "ok", "прошёл", "passed"], fail: ["✗", "fail", "упал", "failed"], running: ["…", "run", "идёт", "running"] };
+function rowCdChip(p) {
+  const c = ROW_CD[p.cd];
+  if (!c) return "";
+  const tip = T(`CD после последнего мержа в ${p.base}: ${c[2]}`, `CD after the last merge into ${p.base}: ${c[3]}`);
+  return `<span class="ci-chip pci ci-${c[1]}" role="img" aria-label="${esc(tip)}" title="${esc(tip)}">CD <b aria-hidden="true">${c[0]}</b></span>`;
 }
 function basePopHTML(ref) {
   const p = projectAt(baseRef(ref)), b = p && p.base_ci;

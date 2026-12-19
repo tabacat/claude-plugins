@@ -74,6 +74,9 @@ public static partial class ViewState
             state["base_ci"] = C(q["base_ci"]); // CI/CD of the base branch: no data, no field
         }
 
+        // CD of the last merge: the dispatcher reads it, the state only passes it on (ok | fail | running, else null)
+        var cdState = Py.AsString((Py.Or(q["cd"], null) as JsonObject)?["state"]);
+        state["cd"] = cdState is "ok" or "fail" or "running" ? cdState : null;
         state["paused"] = PausedState(q);
         state["review_hold"] = ReviewHoldState(q, cfg, byId, clock);
         state["review_lock"] = C(q["review_lock"]);

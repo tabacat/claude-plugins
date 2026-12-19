@@ -29,7 +29,52 @@ public sealed class MergeWorkflowsTests
     public void SuccessOlderThanTheFailureDoesNotCount() =>
         Assert.Equal("failed", MergeWorkflows.Check(".", Task(), Gh("""[{"createdAt": "2026-12-12T09:00:00Z"}]""")).State);
 
+    [Fact]
+    public void InspectCountsTheRunsOfTheMergeCommit()
+    {
+        var c = MergeWorkflows.Inspect(".", Task(), Gh("""[{"createdAt": "2026-12-12T12:30:00Z"}]"""));
+        Assert.Equal(("ok", 2, false), (c.State, c.Runs, c.Unread));
+    }
+
+    [Fact]
+    public void InspectOfAFailureReadsEverything()
+    {
+        var c = MergeWorkflows.Inspect(".", Task(), Gh("[]"));
+        Assert.Equal(("failed", 2, false), (c.State, c.Runs, c.Unread));
+    }
+
+    [Fact]
+    public void InspectIsUnreadWhenTheMergeCommitCannotBeRead()
+    {
+        var c = MergeWorkflows.Inspect(".", Task(), Failing("gh pr view"));
+        Assert.Equal(("wait", 0, true), (c.State, c.Runs, c.Unread));
+    }
+
+    [Fact]
+    public void InspectIsUnreadWhenTheRunListCannotBeRead()
+    {
+        var c = MergeWorkflows.Inspect(".", Task(), Failing("--commit"));
+        Assert.Equal(("wait", 0, true), (c.State, c.Runs, c.Unread));
+    }
+
+    [Fact]
+    public void InspectIsUnreadWhenTheLaterRunsCannotBeRead()
+    {
+        var c = MergeWorkflows.Inspect(".", Task(), Failing("--workflow"));
+        Assert.Equal(("failed", 2, true), (c.State, c.Runs, c.Unread));
+        Assert.Equal("failed", MergeWorkflows.Check(".", Task(), Failing("--workflow")).State); // Check keeps its result
+    }
+
     private static JsonObject Task() => new() { ["pr"] = 7 };
+
+    // the usual answers, but the command that has the marker fails
+    private RunProcess Failing(string marker)
+    {
+        var ok = Gh("[]");
+        return (cmd, cwd, timeout, env) => string.Join(' ', cmd).Contains(marker, StringComparison.Ordinal)
+            ? new ProcessResult(cmd, 1, string.Empty, "boom")
+            : ok(cmd, cwd, timeout, env);
+    }
 
     private RunProcess Gh(string later) => (cmd, cwd, timeout, env) =>
     {

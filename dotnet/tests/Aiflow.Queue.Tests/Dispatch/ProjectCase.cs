@@ -128,7 +128,9 @@ public abstract class ProjectCase : PromptTests
         PyJson.Write(path, cfg);
     }
 
-    protected virtual Dispatcher NewDispatcher() => new(Store, Claude, Gh, Spawners);
+    // the CD label reads gh of the machine by default: a test that does not look at it gets "could not read"
+    protected virtual Dispatcher NewDispatcher() => new(Store, Claude, Gh, Spawners,
+        mergeInspect: (_, _) => new MergeCheck("wait", string.Empty, 0, true));
 
     protected List<JsonObject> Tick() => NewDispatcher().Tick();
 
