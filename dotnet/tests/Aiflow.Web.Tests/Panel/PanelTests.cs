@@ -689,6 +689,25 @@ public sealed partial class PanelTests : IDisposable
     }
 
     [Fact]
+    public void Board_centre_keeps_the_values_fitted_to_the_mockup()
+    {
+        var page = File.ReadAllText(PluginFile("ui.html"));
+
+        // project header: the base line is a flex row with a 5 px gap between its parts
+        Assert.Contains(".phead .base { height: 34px; font-size: 13px; line-height: 1; color: var(--muted); display: flex; align-items: center; gap: 5px;", page, StringComparison.Ordinal);
+        Assert.Contains(".gpast { display: flex; align-items: center; gap: 8px; padding: 2px 0;", page, StringComparison.Ordinal);
+        Assert.Contains(".gcur { font-size: 11.5px; font-weight: 600; color: var(--goal-text); padding-top: 2px; }", page, StringComparison.Ordinal);
+        Assert.Contains(".gnone { font-size: 12.5px; color: var(--faint); padding: 2px 0 4px; }", page, StringComparison.Ordinal);
+        Assert.Contains(".goal-group > .tl1 .tid { font-weight: 650; }", page, StringComparison.Ordinal);
+        Assert.Contains(".gsum { font-size: 12.5px; line-height: 1.4;", page, StringComparison.Ordinal);
+        Assert.DoesNotContain("class=\"gkid\"", page, StringComparison.Ordinal);
+        // round log: the footer note and the centred "решение" button
+        Assert.Contains(".gfoot { padding: 8px; font-size: 12px; line-height: 1.4;", page, StringComparison.Ordinal);
+        Assert.Contains(".gdec { flex: none; align-self: center; height: 24px;", page, StringComparison.Ordinal);
+        Assert.Contains("font-size: 11.5px; font-weight: 400; white-space: nowrap;", page, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Plugin_template_has_all_placeholders()
     {
         PanelAssets.Create(File.ReadAllText(PluginFile("ui.html")), [], [], []);

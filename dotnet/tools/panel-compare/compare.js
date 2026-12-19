@@ -5,25 +5,54 @@
 const { chromium } = require('playwright');
 const { screens } = require('./screens');
 
-const STYLES = ['fontSize', 'fontWeight', 'color', 'backgroundColor', 'paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft', 'borderTopWidth', 'borderTopColor', 'borderRadius'];
+const STYLES = ['fontFamily', 'fontSize', 'fontWeight', 'lineHeight', 'color', 'backgroundColor', 'paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft', 'rowGap', 'columnGap', 'borderTopWidth', 'borderTopColor', 'borderRadius'];
+// The mockup draws "Mona Sans" from the face installed on the machine, the panel ships "Mona Sans VF": the same
+// family under two names (a known, documented difference), so the family is compared by its first name with "VF" dropped.
+const family = (v) => String(v || '').split(',')[0].replace(/["']/g, '').replace(/\s+VF$/i, '').trim();
 
 // first visible element that matches the selector; "text=" prefix = smallest element whose own text equals the string
-const probe = ([sel]) => {
+// "box=<text>" climbs from that text to the nearest button/link/chip box (own background or border), so a button is
+// compared as a whole. A trailing "@n" picks the n-th match (0-based) when the same text occurs several times.
+// An item may carry "rel" (a selector of the same kind): x/y are then reported relative to that element's top-left,
+// so rows whose order differs (demo data) can still be compared by inner offsets.
+const probe = ([sel0, rel]) => {
+  const locate = (sel0) => {
+  let sel = sel0, box = false, nth = 0;
+  if (sel.startsWith('box=')) { box = true; sel = 'text=' + sel.slice(4); }
+  const mm = /@(\d+)$/.exec(sel);
+  if (mm) { nth = +mm[1]; sel = sel.slice(0, mm.index); }
+  const climb = (e) => {
+    if (!box) return e;
+    for (let i = 0, c = e; c && i < 5; i++, c = c.parentElement) {
+      const s = getComputedStyle(c);
+      if (c.tagName === 'BUTTON' || c.tagName === 'A' || s.backgroundColor !== 'rgba(0, 0, 0, 0)' || s.borderTopWidth !== '0px') return c;
+    }
+    return e;
+  };
   const find = (root) => {
     if (sel.startsWith('text=')) {
       const t = sel.slice(5);
       const all = [];
       const walk = (r) => { for (const e of r.querySelectorAll('*')) { all.push(e); if (e.shadowRoot) walk(e.shadowRoot); } };
       walk(root);
-      return all.filter(e => [...e.childNodes].some(n => n.nodeType === 3 && n.textContent.trim() === t) && e.getBoundingClientRect().width > 0)[0];
+      return all.filter(e => [...e.childNodes].some(n => n.nodeType === 3 && n.textContent.trim() === t) && e.getBoundingClientRect().width > 0)[nth];
     }
-    return [...root.querySelectorAll(sel)].find(e => e.getBoundingClientRect().width > 0);
+    return [...root.querySelectorAll(sel)].filter(e => e.getBoundingClientRect().width > 0)[nth];
   };
-  const el = find(document);
+  const f = find(document);
+  return f && climb(f);
+  };
+  const el = locate(sel0);
   if (!el) return null;
   const r = el.getBoundingClientRect(), cs = getComputedStyle(el);
   const o = { x: r.x, y: r.y, w: r.width, h: r.height };
-  for (const k of ['fontSize', 'fontWeight', 'color', 'backgroundColor', 'paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft', 'columnGap', 'borderTopWidth', 'borderTopColor', 'borderRadius']) o[k] = cs[k];
+  if (rel) {
+    const re = locate(rel);
+    if (!re) return null;
+    const rr = re.getBoundingClientRect();
+    o.x -= rr.x; o.y -= rr.y;
+  }
+  for (const k of ['fontFamily', 'fontSize', 'fontWeight', 'lineHeight', 'color', 'backgroundColor', 'paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft', 'rowGap', 'columnGap', 'borderTopWidth', 'borderTopColor', 'borderRadius']) o[k] = cs[k];
   return o;
 };
 
@@ -40,7 +69,7 @@ const probe = ([sel]) => {
       await page.waitForTimeout(side === 'm' ? 8000 : 3000);
       if (s.act && s.act[side]) { await s.act[side](page); await page.waitForTimeout(800); }
       out[side] = [];
-      for (const it of s.items) out[side].push(await page.evaluate(probe, [it[side]]));
+      for (const it of s.items) out[side].push(await page.evaluate(probe, [it[side], it.rel ? it.rel[side] : null]));
       for (const sh of s.shots || [])
         await page.screenshot({ path: `shots/${sh.name}-${side === 'm' ? 'mockup' : 'panel'}.png`, clip: sh.clip });
       await page.close();
@@ -51,7 +80,14 @@ const probe = ([sel]) => {
       if (!a || !b) { diffs.push(!a ? 'missing in mockup' : 'missing in panel'); }
       else {
         for (const k of ['x', 'y', 'w', 'h']) if (Math.abs(a[k] - b[k]) > 2) diffs.push(`${k}: ${a[k].toFixed(1)} -> ${b[k].toFixed(1)}`);
-        for (const k of STYLES) if (a[k] !== b[k]) diffs.push(`${k}: ${a[k]} -> ${b[k]}`);
+        for (const k of STYLES) {
+          // "normal" (line height, gaps) is the browser default of an element the mockup never styled: it has no pixel value
+          // to compare, the box heights above already show any real difference
+          const same = k === 'fontFamily' ? family(a[k]) === family(b[k])
+            : ['lineHeight', 'rowGap', 'columnGap'].includes(k) && (a[k] === 'normal' || b[k] === 'normal') ? true
+            : a[k] === b[k];
+          if (!same) diffs.push(`${k}: ${a[k]} -> ${b[k]}`);
+        }
       }
       if (diffs.length) { bad++; console.log(`- ${it.name}: ${diffs.join('; ')}`); }
     });
