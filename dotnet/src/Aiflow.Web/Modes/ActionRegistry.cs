@@ -79,6 +79,7 @@ public static class ActionRegistry
         new("refresh_limits", false, ActionNeed.None),
         new("get_machine_settings", false, ActionNeed.None),
         new("goal_rounds", true, ActionNeed.Init),
+        new("project_groups", false, ActionNeed.None),
     ];
 
     private static readonly Dictionary<string, ActionInfo> ByName = All.ToDictionary(a => a.Name, StringComparer.Ordinal);
