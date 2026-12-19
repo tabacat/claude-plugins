@@ -189,6 +189,108 @@ public partial class Dispatcher
     }
 
     /// <summary>
+    /// The CD label of the project (<c>q["cd"]</c>): the workflows started by the merge of the last merged task. The
+    /// record is the cache: a settled result (<c>ok</c>, or no runs for a project that does not wait for them) stays until
+    /// the next merge, an unsettled one is read every minute, a failed one every 10 minutes (a later run can clear it).
+    /// A failure of gh keeps the old record.
+    /// </summary>
+    public void CheckCd()
+    {
+        var q = Q;
+        var last = LastMerged();
+        if (last is null)
+        {
+            return;
+        }
+
+        var id = Py.Str(last["id"]);
+        var pr = Py.Str(last["pr"]);
+        var cur = Py.Or(q["cd"], null) as JsonObject;
+        var same = cur is not null && Py.AsString(cur["task"]) == id && Py.Str(cur["pr"]) == pr;
+        if (same)
+        {
+            var state = Py.AsString(cur!["state"]);
+            var due = state switch
+            {
+                "fail" => AgeMinutes(cur["at"]) >= 10,
+                "ok" => false,
+                _ => !Py.Truthy(cur["settled"]) && AgeMinutes(cur["at"]) >= 1,
+            };
+            if (!due)
+            {
+                return;
+            }
+        }
+
+        if (AgeMinutes(q["cd_tried_at"]) < 1)
+        {
+            return; // the last read failed: not every pass
+        }
+
+        MergeCheck c;
+        try
+        {
+            c = _mergeInspect(Root, last);
+        }
+        catch (Exception e) when (e is AiflowError or IOException)
+        {
+            q["cd_tried_at"] = Iso();
+            return;
+        }
+
+        if (c.Unread)
+        {
+            q["cd_tried_at"] = Iso(); // the old record stays
+            return;
+        }
+
+        q.Remove("cd_tried_at");
+        var waits = !Cfg.ContainsKey("wait_workflows") || Py.Truthy(Cfg["wait_workflows"]);
+        var (st, settled) = c.Runs == 0 && !waits
+            ? ("none", c.State != "wait")
+            : c.State switch
+            {
+                "failed" => ("fail", true),
+                "wait" => ("running", false),
+                _ => ("ok", true),
+            };
+        q["cd"] = new JsonObject
+        {
+            ["task"] = id,
+            ["pr"] = last["pr"]?.DeepClone(),
+            ["state"] = st,
+            ["note"] = c.Note,
+            ["at"] = Iso(),
+            ["settled"] = settled,
+        };
+    }
+
+    // the task in "merged" with a PR that entered it last (the latest "to": "merged" of its history)
+    private JsonObject? LastMerged()
+    {
+        JsonObject? best = null;
+        var bestAt = string.Empty;
+        foreach (var t in Tasks)
+        {
+            if (Py.AsString(t["state"]) != "merged" || !Py.Truthy(t["pr"]))
+            {
+                continue;
+            }
+
+            var at = (Py.Or(t["history"], null) as JsonArray ?? [])
+                .OfType<JsonObject>().Where(h => Py.AsString(h["to"]) == "merged")
+                .Select(h => Py.AsString(h["at"]) ?? string.Empty).DefaultIfEmpty(Py.AsString(t["state_at"]) ?? string.Empty).Max()!;
+            if (best is null || string.CompareOrdinal(at, bestAt) >= 0)
+            {
+                best = t;
+                bestAt = at;
+            }
+        }
+
+        return best;
+    }
+
+    /// <summary>
     /// <c>check_integration</c>: a finished build of the base branch. Red: the pause <c>integration_red</c> (unless the
     /// user continued on this very build) and the repair by <see cref="FixBase"/>; green: the pause and the repair
     /// records go.

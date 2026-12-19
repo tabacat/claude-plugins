@@ -143,7 +143,8 @@ public sealed partial class PanelTests : IDisposable
         Assert.Contains("Убрать проект ${p.name} из службы?", html, StringComparison.Ordinal);
         Assert.Contains("const now = n ? \" \" + T(`Сейчас в работе ${n} ${plRu(n, \"сессия\", \"сессии\", \"сессий\")}", html, StringComparison.Ordinal);
         // the base CI chip in the project row of the left list, the PR CI chip in the first line of a step card
-        Assert.Contains("${rowCiChip(p)}</span>${projBar(c)}", html, StringComparison.Ordinal);
+        // and the CD chip of the last merge right after it
+        Assert.Contains("${rowCiChip(p)}${rowCdChip(p)}</span>${projBar(c)}", html, StringComparison.Ordinal);
         Assert.Contains("<span class=\"sci\">${ciChip(me, t)}</span>", html, StringComparison.Ordinal);
     }
 

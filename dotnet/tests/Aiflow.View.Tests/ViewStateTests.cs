@@ -47,6 +47,29 @@ public sealed class ViewStateTests : ViewCase
         Assert.Equal(at, (string?)Row(sessions: Live("done"))["active_at"]);
     }
 
+    // -- CD of the last merge
+
+    [Theory]
+    [InlineData("ok", "ok")]
+    [InlineData("fail", "fail")]
+    [InlineData("running", "running")]
+    [InlineData("none", null)]
+    public void CdIsTheStateOfTheQueueRecord(string recorded, string? expected)
+    {
+        var q = Store.Queue();
+        q["cd"] = new JsonObject { ["task"] = "a", ["pr"] = 7, ["state"] = recorded };
+        Store.SaveQueue(q);
+        Assert.Equal(expected, (string?)State()["cd"]);
+    }
+
+    [Fact]
+    public void CdIsNullWithoutARecord()
+    {
+        var state = State();
+        Assert.True(state.ContainsKey("cd"));
+        Assert.Null(state["cd"]);
+    }
+
     // -- TaskDates
 
     [Fact]

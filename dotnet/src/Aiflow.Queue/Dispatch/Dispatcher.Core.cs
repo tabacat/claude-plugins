@@ -33,19 +33,27 @@ public partial class Dispatcher
 
     private readonly Func<string, JsonObject, (string State, string Note)> _mergeWorkflows;
 
+    private readonly Func<string, JsonObject, MergeCheck> _mergeInspect;
+
     /// <summary>
     /// <paramref name="claude"/>, <paramref name="gh"/> and the background processes can be replaced (tests); by
     /// default they are the real ones. A tool that the machine does not have is a <see cref="MissingTool"/>.
     /// <paramref name="mergeWorkflows"/> checks the workflows on the merge commit of a task of a neighbour project
     /// (root of that project, the task → status and note); by default <see cref="MergeWorkflows.Check"/>.
     /// </summary>
+    /// <remarks>
+    /// <paramref name="mergeInspect"/> reads the workflows of the merge commit of this project's last merged task for the
+    /// CD label (<see cref="CheckCd"/>); by default <see cref="MergeWorkflows.Inspect"/>.
+    /// </remarks>
     public Dispatcher(Store store, IClaude? claude = null, IGh? gh = null, DispatchSpawners? spawners = null,
-        TimeProvider? clock = null, Func<string, JsonObject, (string State, string Note)>? mergeWorkflows = null)
+        TimeProvider? clock = null, Func<string, JsonObject, (string State, string Note)>? mergeWorkflows = null,
+        Func<string, JsonObject, MergeCheck>? mergeInspect = null)
     {
         Store = store;
         Root = store.Root;
         _clock = clock ?? TimeProvider.System;
         _mergeWorkflows = mergeWorkflows ?? ((root, task) => MergeWorkflows.Check(root, task, clock: _clock));
+        _mergeInspect = mergeInspect ?? ((root, task) => MergeWorkflows.Inspect(root, task, clock: _clock));
         Spawners = spawners ?? new DispatchSpawners();
         Claude = claude ?? Tool(() => Aiflow.Tools.Claude.Create(Root));
         Gh = gh ?? Tool(() => GH.Create(Root));
