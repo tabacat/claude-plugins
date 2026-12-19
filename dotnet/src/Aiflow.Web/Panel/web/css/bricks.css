@@ -25,24 +25,34 @@
 .allsteps[aria-expanded="true"] svg { transform: rotate(180deg); }
 /* строка с открытым окном — над соседними: их точки и бруски не рисуются поверх окна */
 .trow:has(.steppop) { position: relative; z-index: 13; }
-.steppop { position: absolute; left: 20px; top: calc(100% + 6px); z-index: 12; width: 400px; max-width: calc(100vw - 32px); max-height: 460px; overflow-y: auto;
+.steppop { position: absolute; left: 20px; top: calc(100% + 6px); z-index: 12; right: 0; max-height: 460px; overflow-y: auto;
   box-sizing: border-box; background: var(--surface); border-radius: 10px; box-shadow: var(--sh-pop); padding: 6px; }
 .steppop .sph { display: flex; align-items: center; gap: 8px; padding: 6px 8px 8px; }
 .steppop .sph b { flex: 1; font-size: 12.5px; font-weight: 650; }
 .steppop .spx, .gpop .spx { width: 24px; height: 24px; min-height: 0; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--muted); justify-content: center; }
+/* текущий шаг: заливка только у названия и описания (как у бруска на доске); отметка слева и кнопки сессий справа — на белом */
 .sprow { display: flex; align-items: flex-start; gap: 10px; padding: 8px; border-radius: 8px; --c: var(--ink); }
-.sprow.cur { background: var(--focus-bg); }
-.sprow.opened { box-shadow: inset 3px 0 0 var(--run); }
-.sprow.k-run { --c: var(--run); } .sprow.k-wait { --c: var(--wait-ring); } .sprow.k-fail { --c: var(--fail-ring); } .sprow.k-idle { --c: var(--faint); }
+.sprow.cur { align-items: center; padding-top: 4px; padding-bottom: 4px; }
+.sprow.k-run { --c: var(--run); --f: var(--run); --fg: var(--on-run); --fs: color-mix(in srgb, var(--on-run) 82%, transparent); --fr: var(--run); }
+.sprow.k-wait { --c: var(--wait-ring); --f: var(--wait-fill); --fg: var(--wait-text); --fs: var(--wait-text); --fr: var(--wait-ring); }
+.sprow.k-fail { --c: var(--fail-ring); --f: var(--fail-fill); --fg: var(--fail-text); --fs: var(--fail-text); --fr: var(--fail-ring); }
+.sprow.k-idle { --c: var(--muted); --f: var(--surface-2); --fg: var(--ink-2); --fs: var(--ink-2); --fr: var(--track); }
 .spmark { flex: none; width: 18px; height: 18px; margin-top: 1px; border-radius: 50%; box-sizing: border-box; display: flex; align-items: center; justify-content: center;
   font-size: 11px; font-weight: 700; border: 1.5px solid var(--track); }
 .sprow.past .spmark { border: 0; background: var(--step); color: var(--ink-2); }
-.sprow.cur .spmark { border: 0; background: var(--c); box-shadow: 0 0 0 3px color-mix(in srgb, var(--c) 13%, transparent); }
-.spbody { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.sprow.cur .spmark { border: 0; background: var(--c); }
+/* ровно у идущего шага кружок пульсирует: кольцо расходится от 0 до 7 px и гаснет; без движения — статичный ореол */
+.sprow.cur.k-run .spmark { animation: aiflow-pulse 1.6s ease-out infinite; }
+@media (prefers-reduced-motion: reduce) { .sprow.cur.k-run .spmark { animation: none; box-shadow: 0 0 0 5px rgba(31, 79, 168, .18); } }
+.spbody { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; padding: 0 10px; }
+.sprow.cur .spbody { padding: 8px 10px; border-radius: 8px; background: var(--f); box-shadow: inset 0 0 0 1px var(--fr); }
+.sprow.cur.k-run .spbody { box-shadow: none; }
+.sprow.cur.k-wait .spbody, .sprow.cur.k-fail .spbody { box-shadow: inset 0 0 0 1.5px var(--fr); }
 .spname { font-size: 13px; font-weight: 500; color: var(--ahead); }
 .sprow.past .spname { color: var(--ink-2); }
-.sprow.cur .spname { font-weight: 650; color: var(--c); }
+.sprow.cur .spname { font-weight: 650; color: var(--fg); }
 .spsub { font-size: 11.5px; color: var(--faint); overflow-wrap: anywhere; }
+.sprow.cur .spsub { color: var(--fs); }
 .splinks { display: flex; gap: 4px; flex-wrap: wrap; justify-content: flex-end; max-width: 220px; }
 .splink { height: 24px; min-height: 0; padding: 0 8px; border-radius: 6px; font-size: 11.5px; font-weight: 500; white-space: nowrap;
   background: var(--surface); color: var(--ink); border: 1px solid var(--line-strong); }
