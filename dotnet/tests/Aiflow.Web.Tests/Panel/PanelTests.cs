@@ -428,6 +428,9 @@ public sealed partial class PanelTests : IDisposable
         Assert.Contains(".split { display: grid; grid-template-columns: 312px minmax(0, 1fr) var(--steps-w, 384px);", page, StringComparison.Ordinal);
         Assert.Contains("padding: 0 24px; }", page, StringComparison.Ordinal);
         Assert.Contains("<svg class=\"pl\" viewBox=\"0 0 16 16\"", page, StringComparison.Ordinal);
+        // the tab strip colour is a theme token (it has a dark counterpart), and the 1366 drawer covers the header like the mockup
+        Assert.Contains("background: var(--tabs-bg);", page, StringComparison.Ordinal);
+        Assert.Contains(".steps { position: fixed; top: 0; right: 0; bottom: 0;", page, StringComparison.Ordinal);
         Assert.Contains(".split.rail .steps { display: none; }", page, StringComparison.Ordinal);
         // the state is remembered; storage failures are swallowed
         Assert.Contains("aiflow.stepsRail", page, StringComparison.Ordinal);

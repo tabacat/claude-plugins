@@ -41,7 +41,8 @@ const probe = ([sel]) => {
       if (s.act && s.act[side]) { await s.act[side](page); await page.waitForTimeout(800); }
       out[side] = [];
       for (const it of s.items) out[side].push(await page.evaluate(probe, [it[side]]));
-      if (s.shot) await page.screenshot({ path: `${s.shot}-${side === 'm' ? 'mockup' : 'panel'}.png`, clip: s.clip });
+      for (const sh of s.shots || [])
+        await page.screenshot({ path: `shots/${sh.name}-${side === 'm' ? 'mockup' : 'panel'}.png`, clip: sh.clip });
       await page.close();
     }
     console.log(`\n== ${s.name} (${s.w}x${s.h || 1080})`);

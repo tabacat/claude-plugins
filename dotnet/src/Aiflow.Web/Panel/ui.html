@@ -33,7 +33,7 @@
   color-scheme: light;
   --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
   --font: "Mona Sans VF", "Inter Variable", -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif, "Apple Color Emoji", "Segoe UI Emoji";
-  --bg: #EEF0ED; --surface: #FFFFFF; --surface-2: #F2F3F1; --ink: #1C211D; --ink-2: #3F4741; --muted: #5B635D; --faint: #6B736D;
+  --bg: #EEF0ED; --surface: #FFFFFF; --surface-2: #F2F3F1; --tabs-bg: #F4F5F3; --ink: #1C211D; --ink-2: #3F4741; --muted: #5B635D; --faint: #6B736D;
   --line: #ECEEEB; --line-strong: #C7CCC8; --rule: #DDE1DD; --track: #C3C9C4; --step: #E4E8E4; --focus-bg: #F5F8FD;
   --stack-1: #D2D7D2; --stack-2: #DDE1DD; --btn-hover: #343B36; --ctl-hover: #AAB2AC;
   --run: #1F4FA8; --on-run: #FFFFFF;
@@ -77,7 +77,7 @@
 @media (prefers-color-scheme: dark) {
   :root {
     color-scheme: dark;
-    --bg: #111613; --surface: #1A211C; --surface-2: #232B25; --ink: #EEF2EF; --ink-2: #C9D1CB; --muted: #A9B3AC; --faint: #98A29B;
+    --bg: #111613; --surface: #1A211C; --surface-2: #232B25; --tabs-bg: #232B25; --ink: #EEF2EF; --ink-2: #C9D1CB; --muted: #A9B3AC; --faint: #98A29B;
     --line: #2A332D; --line-strong: #46524A; --rule: #333D36; --track: #56625A; --step: #2C352F; --focus-bg: #1C2533;
     --stack-1: #3A443D; --stack-2: #323B35; --btn-hover: #D6DDD8; --ctl-hover: #6B786F;
     --run: #2F5FB8; --on-run: #FFFFFF;
@@ -259,8 +259,8 @@ button.ppick:hover { background: transparent; }
 .steps .sgrip:hover, .steps .sgrip.drag { background: color-mix(in srgb, var(--ink) 14%, transparent); }
 .split.con.wide .steps .sgrip { display: none; }
 body.sdrag { user-select: none; cursor: col-resize; }
-.steps .stabs { display: flex; align-items: flex-end; gap: 2px; padding: 6px 8px 0; background: #F4F5F3; border-bottom: 1px solid var(--rule); }
-.steps .stab { height: 32px; min-height: 0; padding: 0 12px; border: 0; border-radius: 8px 8px 0 0; background: transparent; font-size: 12.5px; color: var(--ink-2); gap: 6px; }
+.steps .stabs { display: flex; align-items: flex-end; gap: 2px; padding: 6px 8px 0; background: var(--tabs-bg); border-bottom: 1px solid var(--rule); }
+.steps .stab { height: 32px; min-height: 0; padding: 0 12px; border: 0; border-radius: 8px 8px 0 0; background: transparent; font-size: 12.5px; color: var(--ink); gap: 6px; }
 .steps .stab[aria-selected="true"] { font-weight: 600; color: var(--ink); background: var(--surface); box-shadow: inset 0 0 0 1px var(--rule);
   border-bottom: 1px solid var(--surface); margin-bottom: -1px; }
 .steps .stab .c { color: var(--faint); font-weight: 500; font-variant-numeric: tabular-nums; }
@@ -329,7 +329,7 @@ body.sdrag { user-select: none; cursor: col-resize; }
 .stepsbtn { display: none; }
 @media (max-width: 1439px) {
   .split { grid-template-columns: 312px minmax(0, 1fr); }
-  .steps { position: fixed; top: var(--head-h, 64px); right: 0; bottom: 0; height: auto; width: min(var(--steps-w, 400px), 100vw); z-index: 25;
+  .steps { position: fixed; top: 0; right: 0; bottom: 0; height: auto; width: min(var(--steps-w, 400px), 100vw); z-index: 31;  /* поверх шапки, как в макете */
     border-left: 0; box-shadow: var(--sh-dialog); }
   .steps:not(.open) { display: none; }
   .steps .sclose { display: inline-flex; }
