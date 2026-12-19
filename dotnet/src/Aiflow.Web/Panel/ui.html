@@ -3862,6 +3862,9 @@ function ssRounds(p, t, opened) {
 const REVIEW = 5;  // «Ревью»: половинки раундов на его бруске, точка CI в окне «Все шаги» после него
 // Время на текущем шаге; раунд ревью — в описании («раунд 2 из 5»)
 function stepWhen(t, i) {
+  // a closed task (v2.2.0 StatesRows): the brick says when it was merged or cancelled
+  if (isEnded(t) && (t.state === "merged" || t.state === "cancelled") && (t.state_at || t.updated_at))
+    return time(t.state_at || t.updated_at);
   const live = !isEnded(t), m = live ? stepMin(t, i) : 0;
   return [m ? dur(m) : "", live && !t.rounds && t.review_lock ? T("на ревью", "in review") : ""].filter(Boolean).join(" · ");
 }
@@ -3885,7 +3888,11 @@ function bricks(p, t, st, extra, opened, pv) {
     : T(`Открыть консоль — ${ssRole(target)}`, `Open the console — ${ssRole(target)}`) + (target.started_at ? " · " + time(target.started_at) : "");
   const tip = [openTip, spent].filter(Boolean).join("\n");
   const count = own.length > 1 ? `<span class="bcount" title="${esc(T(`Сессий: ${own.length} — щелчок по названию открывает текущую, остальные в окне «Все шаги»`, `Sessions: ${own.length} — a click on the name opens the current one, the others are in the “All steps” window`))}">×${own.length}</span>` : "";
-  const headIn = `<span class="bn">${esc(STATIONS[stage])}</span>${when ? `<span class="bt">${esc(when)}</span>` : ""}${count}`;
+  // a closed task names its end («Смержена», «Снята на реализации»), the others the step
+  const AT_RU = ["очереди", "плане", "обсуждении", "реализации", "ожидании ревью", "ревью", "мерже", "готовности"];
+  const bname = t.state === "merged" ? T("Смержена", "Merged")
+    : t.state === "cancelled" ? T("Снята на " + AT_RU[stage], "Cancelled at " + STATIONS_EN[stage]) : STATIONS[stage];
+  const headIn = `<span class="bn">${esc(bname)}</span>${when ? `<span class="bt">${esc(when)}</span>` : ""}${count}`;
   const head = target ? `<button type="button" class="bh go" ${ssAttrs(p, t, target.key)} data-tip="${esc(tip)}" aria-label="${esc(STATIONS[stage] + ". " + openTip)}">${headIn}</button>`
     : `<span class="bh"${tip ? ` data-tip="${esc(tip)}"` : ""}>${headIn}</span>`;
   // у бруска с кнопками внутри (раунды, метки, действия) щелчок открывает сессию только по строке названия

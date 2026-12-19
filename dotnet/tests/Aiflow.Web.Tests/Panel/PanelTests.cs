@@ -773,6 +773,9 @@ public sealed partial class PanelTests : IDisposable
     {
         var page = File.ReadAllText(PluginFile("ui.html"));
 
+        // the brick of a closed task names its end and the date (StatesRows: «Смержена» / «Снята на реализации»)
+        Assert.Contains("T(\"Смержена\", \"Merged\")", page, StringComparison.Ordinal);
+        Assert.Contains("T(\"Снята на \" + AT_RU[stage]", page, StringComparison.Ordinal);
         // «Все шаги» button and window (TaskRow, BoardSplitConsolePast): 400 px, 6 px padding, 18 px marks, 24 px links
         Assert.Contains("padding: 0 12px; min-height: 46px; border-radius: 8px;", page, StringComparison.Ordinal);
         Assert.Contains("width: 400px; max-width: calc(100vw - 32px); max-height: 460px;", page, StringComparison.Ordinal);

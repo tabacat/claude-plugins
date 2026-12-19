@@ -408,9 +408,23 @@ const ROWS_IDS = ['cache-cart-totals', 'csv-export', 'login-rate-limit', 'cart-e
 screens.push(
   { name: 'rows', w: 2080, h: 3300, mockup: 'StatesRows.dc.html', panel: '?demo=rows',
     act: { p: async (pg) => { await pg.click('.ended-toggle'); } },
-    items: ROWS_IDS.flatMap(rowParts),
+    items: [...ROWS_IDS.flatMap(rowParts), rowItem('cache-cart-totals', 'goal chip', '.sc-host span:has(> span.sc-interp)@0', '.chip.pill.goal')],
     shots: [{ name: 'rows', clip: { m: { x: 0, y: 100, width: 1440, height: 1500 }, p: { x: 320, y: 64, width: 1200, height: 1500 } } }] },
 );
+
+// StatesGoals: one goal row per state, the panel shows one state per demo scenario (n = the row of the board, 0 deciding,
+// 1 waiting, 2 human, 3 reached, 4 out). Each item is measured against the goal id of its row
+const goalState = (name, demo, n, chip) => {
+  const rel = { m: `text=funnel-dashboard@${n}`, p: '.goal-group > .tl1 .tid' };
+  const g = (nm, m, p) => ({ name: `${name} ${nm}`, m, p, rel });
+  return { name, w: 2080, h: 2200, mockup: 'StatesGoals.dc.html', panel: `?demo=${demo}`,
+    items: [{ name: `${name} id`, m: rel.m, p: rel.p, rel },
+      g('title', `text=Дашборд воронки продаж: от визита до оплаты@${n}`, '.goal-group > .tl1 .ttitle'),
+      g('chip', `box=цель · круг@${n}`, '.goal-group > .tl1 .chip.pill'), g('word', `span[title^="Сессия цели"]@${n}`, '.goal-group > .tl1 .tword'),
+      g('dates', `text=создана вчера · работа с 22:10@${n}`, '.goal-group > .tl1 .tdates')],
+    shots: [{ name, clip: { m: { x: 0, y: 40 + n * 230, width: 1440, height: 230 }, p: { x: 320, y: 64, width: 1200, height: 400 } } }] };
+};
+screens.push(goalState('goals-deciding', 'goaldeciding', 0), goalState('goals-reached', 'goalreached', 3), goalState('goals-out', 'goalout', 4));
 
 // StatesBricks draws the bricks in fixed cells, the panel stretches them over the row: the sizes of the cell are not compared, only
 // the text of each brick (name, time, note) and its colours; every kind of the mockup is paired with the row of the "rows" scenario
@@ -428,6 +442,8 @@ screens.push(
       ...brickKind('queue', 'Очередь', 'cart-badge-count', [1, '3-я']),
       ...brickKind('hold', 'Реализация', 'search-index-rebuild', [2, 'на паузе']),
       ...brickKind('merged', 'Готово', 'money-format', [0, 'смержена 11 дек 18:40']),
+      ...brickKind('fail', 'Реализация · CI', 'login-rate-limit', [0, '45 мин']),
+      ...brickKind('cancelled', 'Снята на ревью', 'legacy-coupons', [0, '10 дек']),
     ],
     shots: [{ name: 'bricks', clip: { m: { x: 0, y: 100, width: 1440, height: 1000 }, p: { x: 320, y: 64, width: 1200, height: 1500 } } }] },
 );
