@@ -806,7 +806,7 @@ public static class DemoFixture
         cache["pr_state"] = "draft";
         // the row of a goal's task carries the «цель … · раунд N» chip; the goal itself stands in the same project
         RoundTask(cache, 2);
-        var goal = Goal(now, "goal_waiting", 2, 2, 1, new JsonArray(GoalLog(1, Lang.L("Первый круг: каркас готов.", "Round 1: the skeleton is ready."), "money-format")));
+        var goal = Goal(now, "goal_waiting", 2, 2, 1, new JsonArray(GoalLog(1, Lang.L("Первый круг: каркас готов.", "Round 1: the skeleton is ready."))));
         var csv = At(Spent(Task("csv-export", "CSV-выгрузка заказов", "plan_review", now, 90, pr: 56), 48_000, 0.09), 2, 4);
         csv["pr_state"] = "draft";
         csv["needs"] = "Обсудить и одобрить план: три варианта формата дат, нужен выбор.";
@@ -846,8 +846,6 @@ public static class DemoFixture
         legacy["pr_state"] = "closed";
         legacy["state_at"] = Ago(now, 1500);
         legacy["activity"] = "Сессии остановлены, PR #39 закрыт.";
-        money["goal"] = GoalId;
-        money["goal_round"] = 1;
         var tasks = new JsonArray(goal, cache, csv, login, xlsx, pagination, badge, search, webhook, money, legacy,
             After(Task("checkout-db-index", "Индекс заказов по корзине", "new", now, 8), "cache-cart-totals"),
             After(Task("api-docs-pagination", "Документация пагинации", "new", now, 7), "api-pagination-fix"),

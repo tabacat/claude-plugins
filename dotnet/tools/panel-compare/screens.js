@@ -412,19 +412,35 @@ screens.push(
     shots: [{ name: 'rows', clip: { m: { x: 0, y: 100, width: 1440, height: 1500 }, p: { x: 320, y: 64, width: 1200, height: 1500 } } }] },
 );
 
+// the row states of StatesRows that are not a task state: the highlight of the related rows (focus, dim; the mockup draws a second
+// row of the same task for each, so the rows are taken by their index) and the open menu of a row
+const rowSelf = (name, m, id) => selfRel({ name, m, p: `.trow[data-row$="|${id}"]` });
+screens.push(
+  { name: 'rowfocus', w: 2080, h: 3300, mockup: 'StatesRows.dc.html', panel: '?demo=rows',
+    act: { p: async (pg) => { await pg.click(`.trow[data-row$="|${PAGINATION}"] .chip.holds`); await pg.waitForTimeout(300); } },
+    items: [rowSelf('focus row', `#${PAGINATION}@1`, PAGINATION), rowSelf('dim row', '#webhook-retries@1', 'webhook-retries')] },
+  { name: 'rowmenu', w: 2080, h: 3300, mockup: 'StatesRows.dc.html', panel: '?demo=rows',
+    act: { p: async (pg) => { await pg.click(`.menu-btn[aria-label$=" ${PAGINATION}"]`); await pg.waitForTimeout(300); } },
+    items: [rowSelf('menu row', `#${PAGINATION}@2`, PAGINATION),
+      { name: 'menu', m: `#${PAGINATION} [role=menu]@0`, p: '.task-menu', rel: { m: `#${PAGINATION}@2`, p: `.trow[data-row$="|${PAGINATION}"]` } },
+      selfRel({ name: 'menu button', m: `#${PAGINATION} button[aria-haspopup=menu]@2`, p: `.trow[data-row$="|${PAGINATION}"] .menu-btn` })] },
+);
+
 // StatesGoals: one goal row per state, the panel shows one state per demo scenario (n = the row of the board, 0 deciding,
 // 1 waiting, 2 human, 3 reached, 4 out). Each item is measured against the goal id of its row
-const goalState = (name, demo, n, chip) => {
-  const rel = { m: `text=funnel-dashboard@${n}`, p: '.goal-group > .tl1 .tid' };
+const goalState = (name, demo, n, chip, ended) => {
+  const root = ended ? '[data-row$="|funnel-dashboard"]' : '.goal-group';
+  const rel = { m: `text=funnel-dashboard@${n}`, p: root + ' .tid' };
   const g = (nm, m, p) => ({ name: `${name} ${nm}`, m, p, rel });
   return { name, w: 2080, h: 2200, mockup: 'StatesGoals.dc.html', panel: `?demo=${demo}`,
+    act: ended ? { p: async (pg) => { await pg.click('.ended-toggle'); } } : undefined,
     items: [{ name: `${name} id`, m: rel.m, p: rel.p, rel },
-      g('title', `text=Дашборд воронки продаж: от визита до оплаты@${n}`, '.goal-group > .tl1 .ttitle'),
-      g('chip', `box=цель · круг@${n}`, '.goal-group > .tl1 .chip.pill'), g('word', `span[title^="Сессия цели"]@${n}`, '.goal-group > .tl1 .tword'),
-      g('dates', `text=создана вчера · работа с 22:10@${n}`, '.goal-group > .tl1 .tdates')],
+      g('title', `text=Дашборд воронки продаж: от визита до оплаты@${n}`, root + ' .ttitle'),
+      g('chip', 'box=' + chip, root + ' .chip.pill'), g('word', `span[title^="Сессия цели"]@${n}`, root + ' .tword'),
+      g('dates', `text=создана вчера · работа с 22:10@${n}`, root + ' .tdates')],
     shots: [{ name, clip: { m: { x: 0, y: 40 + n * 230, width: 1440, height: 230 }, p: { x: 320, y: 64, width: 1200, height: 400 } } }] };
 };
-screens.push(goalState('goals-deciding', 'goaldeciding', 0), goalState('goals-reached', 'goalreached', 3), goalState('goals-out', 'goalout', 4));
+screens.push(goalState('goals-deciding', 'goaldeciding', 0, 'цель · круг 2 из 10 · сделано 3/3'), goalState('goals-reached', 'goalreached', 3, 'цель · круг 3 из 10 · сделано 6/6', true), goalState('goals-out', 'goalout', 4, 'цель · круг 10 из 10 · сделано 9/12'));
 
 // StatesBricks draws the bricks in fixed cells, the panel stretches them over the row: the sizes of the cell are not compared, only
 // the text of each brick (name, time, note) and its colours; every kind of the mockup is paired with the row of the "rows" scenario
@@ -441,9 +457,16 @@ screens.push(
       ...brickKind('wait', 'Обсуждение', 'csv-export', [0, 'ждёт 3 ч']),
       ...brickKind('queue', 'Очередь', 'cart-badge-count', [1, '3-я']),
       ...brickKind('hold', 'Реализация', 'search-index-rebuild', [2, 'на паузе']),
-      ...brickKind('merged', 'Готово', 'money-format', [0, 'смержена 11 дек 18:40']),
       ...brickKind('fail', 'Реализация · CI', 'login-rate-limit', [0, '45 мин']),
       ...brickKind('cancelled', 'Снята на ревью', 'legacy-coupons', [0, '10 дек']),
+      ...brickKind('blocked', 'Очередь', 'cart-export-xlsx', [0, 'стоит 25 мин']),
+      // note, action buttons and the dot of the hooks
+      ...[['run', 'Пишет тесты для totals_cache.py.', 'cache-cart-totals'], ['wait', 'Обсудить и одобрить план: нужен выбор формата дат.', 'csv-export'],
+        ['fail', 'CI падает на test_cart_totals — тест не из этой задачи.', 'login-rate-limit'], ['queue', 'Начнётся, когда освободится сессия.', 'cart-badge-count'],
+        ['hold', 'Очередь продолжит с того же места.', 'search-index-rebuild']].map(([k, text, id]) => selfRel({ name: `${k} note`, m: `text=${text}`, p: `.trow[data-row$="|${id}"] .brick.cur .note` })),
+      selfRel({ name: 'wait action', m: 'box=Одобрить план', p: '.trow[data-row$="|csv-export"] .bacts button@0' }),
+      selfRel({ name: 'fail action', m: 'box=Повторить@0', p: '.trow[data-row$="|login-rate-limit"] .bacts button@0' }),
+      selfRel({ name: 'hold action', m: 'box=Продолжить', p: '.trow[data-row$="|search-index-rebuild"] .bacts button@0' }),
     ],
     shots: [{ name: 'bricks', clip: { m: { x: 0, y: 100, width: 1440, height: 1000 }, p: { x: 320, y: 64, width: 1200, height: 1500 } } }] },
 );
