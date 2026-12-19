@@ -51,7 +51,12 @@ public static class DemoFixture
         (LimitsEdge, now => Board(now, GoalView.Board)),
         // a task in every console mode; the open actions and the terminal WebSocket answer only here (DemoPanel)
         (ConsoleName, ConsoleBoard),
+        // one board with a task row in every state of the design's «Строка задачи — все состояния» (RowsBoard)
+        (RowsName, now => [RowsBoard(now)]),
     ];
+
+    /// <summary>The scenario with a task row in every state of the design (the measured board of the rows).</summary>
+    public const string RowsName = "rows";
 
     /// <summary>The scenario whose sessions open in the console: the open actions answer a terminal, the WebSocket a canned screen.</summary>
     public const string ConsoleName = "console";
@@ -768,6 +773,82 @@ public static class DemoFixture
         });
         return Project("shop-api", "main", 2, now, [login, csv, pagination, cache, refund, cancelled, done],
             baseCi: BaseCi(now, "main", "run", ("CI", "ok"), ("CD", "run")));
+    }
+
+    // ---------- the rows scenario ----------
+
+    // the stage of a task row and the steps it skips, so the chain has as many steps as the design's row
+    private static JsonObject At(JsonObject t, int stage, params int[] skipped)
+    {
+        t["stage"] = stage;
+
+        // the design's rows count the time of the current step only
+        var minutes = t["steps"] is JsonArray { Count: > 0 } all && all[^1] is JsonObject last ? last["minutes"]?.GetValue<double>() ?? 0 : 0;
+        t["steps"] = new JsonArray(new JsonObject { ["step"] = stage, ["minutes"] = minutes, ["human_minutes"] = 0.0, ["cycles"] = new JsonObject() });
+        t["skipped"] = new JsonArray([.. skipped.Select(i => (JsonNode?)i)]);
+        return t;
+    }
+
+    private static JsonObject After(JsonObject t, params string[] ids)
+    {
+        t["depends_on"] = new JsonArray([.. ids.Select(i => (JsonNode?)i)]);
+        t["waits_for"] = new JsonArray([.. ids.Select(i => (JsonNode?)i)]);
+        return t;
+    }
+
+    // shop-api with the task of every state of the design's «Строка задачи — все состояния»: running, waiting for the
+    // user, stuck, waiting for tasks, in review (rounds), queued, paused, a discussion, merged and cancelled; the tasks that
+    // wait for them make their «держит N» marks
+    private static JsonObject RowsBoard(DateTimeOffset now)
+    {
+        var cache = At(Spent(Running(Task("cache-cart-totals", "Кешировать итоги корзины", "in_progress", now, 45, pr: 60), now,
+            "Пишет тесты для totals_cache.py; хук unit ещё идёт."), 37_000, 0.12), 3, 2);
+        cache["pr_state"] = "draft";
+        var csv = At(Spent(Task("csv-export", "CSV-выгрузка заказов", "plan_review", now, 90, pr: 56), 48_000, 0.09), 2, 4);
+        csv["pr_state"] = "draft";
+        csv["needs"] = "Обсудить и одобрить план: три варианта формата дат, нужен выбор.";
+        var login = At(Spent(Task("login-rate-limit", "Лимит попыток входа", "needs_human", now, 260, pr: 57), 96_000, 0.31), 3, 2, 4);
+        login["asks_paths"] = true;
+        login["wants_paths"] = new JsonArray(".github/workflows/*");
+        login["needs"] = "CI падает на test_cart_totals — тест не из этой задачи: поправьте тест или разрешите исполнителю его трогать.";
+        login["ci_checks"] = Checks(now, 57, ("build", "success"), ("test_cart_totals", "failure"), ("lint", "success"));
+        var xlsx = After(At(Task("cart-export-xlsx", "Выгрузка заказов в XLSX", "new", now, 25), 0, 2, 4), "csv-export", "api-pagination-fix", "money-format");
+        var pagination = At(Spent(Task("api-pagination-fix", "Пагинация в API заказов", "in_review", now, 180, pr: 58), 211_000, 0.89), 5);
+        pagination["rounds"] = 2;
+        pagination["asks_paths"] = true;
+        var sessions = ReviewSteps(now, 2, approved: false);
+        var items = (JsonArray)sessions["items"]!;
+        foreach (var (key, role, step) in new[] { ("plan", "planner", 1), ("discuss", "planner", 2), ("work", "worker", 3) })
+        {
+            var item = StepItem(key, "claude", 0, "", key, "ended", now);
+            item["role"] = role;
+            item["step"] = step;
+            item["half"] = null;
+            item["round"] = null;
+            items.Insert(step - 1, item);
+        }
+
+        pagination["session_steps"] = sessions;
+        pagination["ci_checks"] = Checks(now, 58, ("build", "success"), ("unit", "success"), ("integration", "success"), ("lint", "success"));
+        var badge = At(Task("cart-badge-count", "Счётчик в значке корзины", "new", now, 3), 0, 1, 2, 4);
+        badge["activity"] = "Начнётся, когда освободится сессия: сейчас заняты 2 из 2.";
+        var search = At(Spent(Task("search-index-rebuild", "Пересборка поискового индекса", "in_progress", now, 120, pr: 21), 64_000, 0.20), 3, 2, 4);
+        search["hold"] = new JsonObject { ["at"] = Ago(now, 35), ["reason"] = "manual" };
+        search["activity"] = "Очередь продолжит её с того же места.";
+        search["amend_pending"] = 1;
+        var webhook = At(Running(Task("webhook-retries", "Пройти со мной политику повторов вебхуков", "discussing", now, 15), now,
+            "Сессия с вами: последний ответ 2 мин назад."), 2, 1, 3, 4, 5, 6, 7);
+        var money = At(Spent(Merged(Task("money-format", "Формат денежных сумм", "merged", now, 900, pr: 41), now, 600), 58_000, 0.17), 7, 2, 4, 6);
+        var legacy = At(Spent(Task("legacy-coupons", "Перенос старых купонов", "cancelled", now, 2000, pr: 39), 22_000, 0.06), 3, 2, 4);
+        legacy["pr_state"] = "closed";
+        legacy["state_at"] = Ago(now, 1500);
+        legacy["activity"] = "Сессии остановлены, PR #39 закрыт.";
+        var tasks = new JsonArray(cache, csv, login, xlsx, pagination, badge, search, webhook, money, legacy,
+            After(Task("checkout-db-index", "Индекс заказов по корзине", "new", now, 8), "cache-cart-totals"),
+            After(Task("api-docs-pagination", "Документация пагинации", "new", now, 7), "api-pagination-fix"),
+            After(Task("refund-webhook", "Вебхук возвратов", "new", now, 6), "login-rate-limit"),
+            After(Task("changelog-page", "Страница изменений", "new", now, 5), "search-index-rebuild"));
+        return Project("shop-api", "main", 2, now, tasks, baseCi: BaseCi(now, "main", "ok", ("CI", "ok")));
     }
 
     // ---------- the console scenario ----------
