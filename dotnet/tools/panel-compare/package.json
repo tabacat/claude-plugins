@@ -1,0 +1,11 @@
+{
+  "name": "panel-compare",
+  "private": true,
+  "description": "Developer tool: measures the panel shell against the design mockup. Not part of the build or CI.",
+  "scripts": {
+    "compare": "node compare.js"
+  },
+  "devDependencies": {
+    "playwright": "^1.49.1"
+  }
+}
