@@ -56,6 +56,8 @@ public static class ActionRegistry
         new("open_folder", false, ActionNeed.Store),
         new("set_lang", false, ActionNeed.None),
         new("forget", false, ActionNeed.Store),
+        new("probe_project", false, ActionNeed.None),
+        new("add_project", false, ActionNeed.None),
         new("open_session", false, ActionNeed.Init),
         new("open_orchestrator", false, ActionNeed.Init),
         new("home_trusted", false, ActionNeed.None),

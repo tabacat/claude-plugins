@@ -218,10 +218,15 @@ button.ppick:hover { background: transparent; }
 .prow:hover .pi, .prow.sel .pi { color: var(--ink); }
 .prow .pi:hover { background: var(--surface); }
 .prow .psub { display: block; font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.prow .psubrow { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.prow .psubrow .psub { min-width: 0; }
+.prow .pci { height: 20px; padding: 0 7px; font-size: 11.5px; cursor: inherit; }
+.prow .pci:hover { background: var(--surface); box-shadow: inset 0 0 0 1px var(--line-strong); }
 .prow .psub.wait { color: var(--w-wait); } .prow .psub.fail { color: var(--w-fail); } .prow .psub.none { color: var(--faint); }
 .pbar { display: flex; flex: none; gap: 2px; height: 4px; margin-top: 4px; }
 .pbar i { flex: var(--n, 1) 1 0; min-width: 6px; border-radius: 2px; background: var(--track); }
 .pbar i.fail { background: var(--fail-ring); } .pbar i.wait { background: var(--hook-wait); } .pbar i.run { background: var(--hook-run); }
+.pbar i.goal { background: var(--goal, #8b6fd6); }
 .pbar i.nil { background: var(--line); }
 .steps { border-left: 1px solid var(--rule); display: flex; flex-direction: column; min-height: 0; }
 /* ручка ширины правой колонки: тянуть левый край; двойной щелчок — ширина по умолчанию. Ширина своя у шагов и у консоли */
@@ -260,6 +265,8 @@ body.sdrag { user-select: none; cursor: col-resize; }
 .step .sid { border: 0; background: transparent; padding: 0; min-height: 0; font-size: 13px; font-weight: 600; color: var(--ink); border-radius: 4px; }
 .step .sid:hover { background: transparent; text-decoration: underline; text-underline-offset: 3px; }
 .step .sproj { font-size: 12px; color: var(--muted); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.step .sci { margin-left: auto; display: inline-flex; }
+.step .sci + .sno { margin-left: 0; }
 .step .sno { margin-left: auto; font-size: 11.5px; color: var(--faint); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .step .s2 { display: flex; align-items: baseline; gap: 8px; padding-left: 18px; }
 .step .sname { font-size: 12.5px; font-weight: 600; color: var(--ink-2); }
@@ -838,6 +845,33 @@ body.modal-open { overflow: hidden; }
 .dialog .err { color: var(--w-fail); font-size: 12.5px; }
 .dialog .err[hidden] { display: none; }
 .dialog .df { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }
+/* «Добавить проект» (дизайн v2.2.0): папка, проверки, имя, базовая ветка, сессии */
+.plist .ph .addp { width: 26px; height: 26px; min-height: 0; padding: 0; flex: none; display: inline-flex; align-items: center; justify-content: center;
+  border-radius: 6px; border: 1px solid var(--line-strong); background: var(--surface); color: var(--ink); }
+.plist .ph .addp:hover { background: var(--surface-2); }
+.plist .ph .addp[hidden] { display: none; }
+.plist .ph .addp svg { width: 14px; height: 14px; display: block; }
+.scrim.addp-scrim { padding-top: min(170px, 12vh); }
+.scrim.addp-scrim .dialog { width: min(560px, 100%); border-radius: 14px; padding: 20px 22px 18px; }
+.scrim.addp-scrim .dialog h2 { font-weight: 650; }
+.addp-dlg .lbl { font-size: 13px; font-weight: 600; margin-bottom: -8px; }
+.addp-dlg .dirrow { display: flex; gap: 8px; }
+.addp-dlg .dirrow input { flex: 1; min-width: 0; height: 34px; padding: 0 10px; border-radius: 8px; font: 12.5px/1 "JetBrains Mono", ui-monospace, Consolas, monospace; }
+.addp-dlg .dirrow button { height: 34px; min-height: 0; padding: 0 12px; border-radius: 8px; font-size: 13px; flex: none; }
+.addp-dlg .pchecks { display: flex; flex-direction: column; gap: 4px; padding: 10px 12px; border-radius: 8px; font-size: 12.5px;
+  background: var(--surface-2); color: var(--muted); overflow-wrap: anywhere; }
+.addp-dlg .pchecks[hidden] { display: none; }
+.addp-dlg .pchecks.ok { background: color-mix(in srgb, var(--hook-ok) 9%, var(--surface)); color: color-mix(in srgb, var(--hook-ok) 70%, var(--ink)); }
+.addp-dlg .pchecks.bad { background: var(--fail-soft); color: var(--w-fail); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--fail-ring) 45%, var(--surface)); }
+.addp-dlg .pchecks .l { display: flex; gap: 6px; }
+.addp-dlg .pchecks .l.warn { color: var(--w-wait); }
+.addp-dlg .pchecks .m { width: 14px; flex: none; font-weight: 700; text-align: center; }
+.addp-dlg .pgrid { display: grid; grid-template-columns: minmax(0, 1fr) 150px 120px; gap: 6px 12px; align-items: end; }
+.addp-dlg .pgrid[hidden] { display: none; }
+.addp-dlg .pgrid label { font-size: 13px; font-weight: 600; }
+.addp-dlg .pgrid input, .addp-dlg .pgrid select { height: 34px; min-height: 0; padding: 0 10px; border-radius: 8px; font-size: 13.5px; width: 100%; }
+.addp-dlg .pgrid input[readonly] { background: var(--surface-2); }
+.addp-dlg p.foot { font-size: 12.5px; color: var(--muted); }
 .offline { color: var(--w-fail); }
 .is-off .tabpanel { opacity: .55; }
 
@@ -913,6 +947,7 @@ html.conwin.desktop .chead { app-region: drag; -webkit-app-region: drag; min-hei
   <div class="pscroll">
   <div class="ph">
     <h2 id="plistttl" data-en="Projects">Проекты</h2>
+    <button type="button" class="addp" id="addproj" hidden aria-label="Добавить проект" data-en-aria-label="Add project" title="Добавить проект: указать папку с репозиторием" data-en-title="Add a project: choose the folder of its repository"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3 8h10" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg></button>
     <select id="projsort" aria-label="Порядок проектов" data-en-aria-label="Project order" title="Порядок проектов в списке, на доске и в расходе токенов" data-en-title="Order of projects in the list, on the board and in token usage">
       <option value="name" data-en="A–Z">по алфавиту</option>
       <option value="status" data-en="Last update">по обновлению</option>
@@ -1197,6 +1232,11 @@ let LANG = document.querySelector('meta[name="aiflow-lang"]').content === "ru" ?
 const T = (ru, en) => LANG === "en" ? en : ru;
 const LOC = () => T("ru-RU", "en-GB");
 const pl = (n, one, many) => n === 1 ? one : many;  // английское число: 1 task, 2 tasks
+// русское число: 1 сессия, 2 сессии, 5 сессий, 11 сессий, 21 сессия
+const plRu = (n, one, few, many) => {
+  const a = n % 10, b = n % 100;
+  return a === 1 && b !== 11 ? one : a >= 2 && a <= 4 && (b < 12 || b > 14) ? few : many;
+};
 const STATIONS_RU = ["В очереди", "План", "Обсуждение", "Реализация", "Ждёт ревью", "Ревью", "Мерж", "Готово"];
 const STATIONS_EN = ["Queued", "Plan", "Discussion", "Coding", "Awaiting review", "Review", "Merge", "Done"];
 let STATIONS = STATIONS_RU;
@@ -1355,11 +1395,11 @@ function dialog(o) {
   return new Promise(resolve => {
     const opener = document.activeElement, hid = "dlg" + (++dialogs);
     const scrim = document.createElement("div");
-    scrim.className = "scrim";
-    scrim.innerHTML = `<form class="dialog" role="dialog" aria-modal="true" aria-labelledby="${hid}" novalidate autocomplete="off">
+    scrim.className = "scrim" + (o.cls ? " " + o.cls + "-scrim" : "");
+    scrim.innerHTML = `<form class="dialog${o.cls ? " " + o.cls + "-dlg" : ""}" role="dialog" aria-modal="true" aria-labelledby="${hid}" novalidate autocomplete="off">
       <div class="dh"><h2 id="${hid}">${esc(o.title)}</h2><button type="button" class="icon-btn" data-dlg-close aria-label="${T("Закрыть", "Close")}">${CLOSE}</button></div>
       ${o.body || ""}<div class="err" role="alert" hidden></div>
-      <div class="df"><button type="button" data-dlg-close>${esc(o.cancel || T("Отмена", "Cancel"))}</button><button type="submit" class="${o.danger ? "danger" : "primary"}">${esc(o.ok)}</button></div></form>`;
+      <div class="df"><button type="button" data-dlg-close>${esc(o.cancel || T("Отмена", "Cancel"))}</button><button type="submit" class="${o.danger ? "danger" : "primary"}"${o.okDisabled ? " disabled" : ""}>${esc(o.ok)}</button></div></form>`;
     document.body.append(scrim);
     const form = scrim.firstElementChild, err = form.querySelector(".err");
     const keys = (e) => {
@@ -1376,13 +1416,21 @@ function dialog(o) {
     document.addEventListener("keydown", keys, true);
     scrim.addEventListener("mousedown", e => { if (e.target === scrim) done(null); });
     form.addEventListener("click", e => { if (e.target.closest("[data-dlg-close]")) done(null); });
-    form.addEventListener("submit", e => {
+    // read может быть асинхронным (запрос к службе): пока он идёт, кнопка заблокирована
+    form.addEventListener("submit", async e => {
       e.preventDefault();
-      const v = o.read ? o.read(form) : true;
+      const sub = form.querySelector('button[type="submit"]');
+      if (sub.disabled) return;
+      sub.disabled = true;
+      let v;
+      try { v = o.read ? await o.read(form) : true; }
+      finally { sub.disabled = false; }
+      if (!scrim.isConnected) return;
       if (v && v.error) { err.textContent = v.error; err.hidden = false; return; }
       done(v);
     });
-    (form.querySelector("textarea, label.f input, select") || form.querySelector('button[type="submit"]')).focus();
+    if (o.setup) o.setup(form);
+    ((o.focus && form.querySelector(o.focus)) || form.querySelector("textarea, label.f input, select") || form.querySelector('button[type="submit"]')).focus();
   });
 }
 // Легенда индикаторов: окно по кнопке «?». Закрывают Esc, крестик и щелчок мимо окна; фокус — как у dialog().
@@ -1648,15 +1696,118 @@ async function cancelTask(key, id) {
   if (ok) await act("cancel", key, id);
 }
 
+// сессии проекта, которые сейчас работают: сессия задачи и ревьюер
+function liveSessions(p) {
+  let n = 0;
+  for (const t of p.tasks || []) {
+    if (isEnded(t)) continue;
+    // t.sessions — все живые сессии задачи (исполнитель и ревьюер, со state); reviewer_session состояния не несёт
+    n += (t.sessions || []).filter(x => x && x.state === "working").length;
+  }
+  return n;
+}
+
 async function forgetProject(key) {
   const p = project(key);
   if (!p) return;
+  const n = liveSessions(p);
+  const now = n ? " " + T(`Сейчас в работе ${n} ${plRu(n, "сессия", "сессии", "сессий")} — ${n === 1 ? "она доделает ход и остановится" : "они доделают ход и остановятся"}.`,
+    `${n} ${pl(n, "session is", "sessions are")} working now — ${n === 1 ? "it finishes its turn and stops" : "they finish their turn and stop"}.`) : "";
   const ok = await dialog({
     title: T(`Убрать проект ${p.name} из службы?`, `Remove project ${p.name} from the service?`), ok: T("Убрать проект", "Remove project"), danger: true,
-    body: `<p>${T("Очередь проекта перестанет обрабатываться, задачи и PR не трогаются.", "Its queue will no longer be processed; tasks and PRs are not touched.")}</p>
+    body: `<p>${T("Очередь проекта перестанет обрабатываться, задачи и PR не трогаются.", "Its queue will no longer be processed; tasks and PRs are not touched.")}${esc(now)}</p>
       <div class="note">${T("Вернуть проект: <code>aiflow up</code> в его каталоге.", "To bring the project back: <code>aiflow up</code> in its folder.")}</div>`,
   });
   if (ok) await act("forget", key);
+}
+
+// «github.com/acme/webshop» из адреса origin (https или ssh)
+function originShort(url) {
+  return String(url || "").replace(/^[a-z+]+:\/\//i, "").replace(/^[^@/]+@/, "").replace(/^([^/:]+):(?!\d)/, "$1/").replace(/\.git$/, "");
+}
+
+// «Добавить проект»: папка → проверка службой → имя, базовая ветка, сессии → add_project
+async function addProject() {
+  let probe = null, probed = "", seq = 0, timer = 0;
+  const picker = DESKTOP && typeof window.aiflowDesktop.pickFolder === "function";
+  const body = `<label class="lbl" for="addp-dir">${T("Папка с репозиторием", "Repository folder")}</label>
+    <div class="dirrow"><input id="addp-dir" type="text" spellcheck="false" autocomplete="off" placeholder="C:\\Users\\…\\projects\\webshop">${picker ? `<button type="button" id="addp-pick">${T("Выбрать папку…", "Choose folder…")}</button>` : ""}</div>
+    <div class="pchecks" id="addp-checks" aria-live="polite" hidden></div>
+    <div class="pgrid"><label for="addp-name">${T("Имя проекта", "Project name")}</label><label for="addp-base">${T("Базовая ветка", "Base branch")}</label><label for="addp-par">${T("Сессий сразу", "Sessions at once")}</label>
+      <input id="addp-name" type="text" readonly tabindex="-1"><select id="addp-base" disabled></select><select id="addp-par">${[1, 2, 3].map(n => `<option>${n}</option>`).join("")}</select></div>
+    <p class="foot">${T("То же, что <code>aiflow up</code> в этой папке. Проект появится в списке слева; задачи можно давать сразу.",
+      "The same as <code>aiflow up</code> in this folder. The project appears in the list on the left; you can give it tasks at once.")}</p>`;
+  const r = await dialog({
+    cls: "addp", title: T("Добавить проект", "Add project"), ok: T("Добавить проект", "Add project"), okDisabled: true, focus: "#addp-dir", body,
+    setup(form) {
+      const dir = form.querySelector("#addp-dir"), box = form.querySelector("#addp-checks"), err = form.querySelector(".err");
+      const name = form.querySelector("#addp-name"), base = form.querySelector("#addp-base"), par = form.querySelector("#addp-par");
+      const sub = form.querySelector('button[type="submit"]');
+      const line = (mark, text, cls) => `<div class="l${cls ? " " + cls : ""}"><span class="m" aria-hidden="true">${mark}</span><span>${esc(text)}</span></div>`;
+      const grid = form.querySelector(".pgrid");
+      // нет папки или нет git — строки имени, ветки и сессий скрыты (макет add-project-bad)
+      const show = (state, lines, noRepo) => { grid.hidden = !!noRepo; box.hidden = !state; box.className = "pchecks" + (state ? " " + state : ""); box.innerHTML = (lines || []).join(""); };
+      const fill = (d) => {
+        name.value = d ? d.name : "";
+        base.innerHTML = d ? (d.branches || []).map(b => `<option${b === d.base ? " selected" : ""}>${esc(b)}</option>`).join("") : "";
+        base.disabled = !d;
+        if (d) {
+          const c = Math.max(1, d.concurrency || 1);
+          if (![...par.options].some(o => o.value === String(c))) par.insertAdjacentHTML("beforeend", `<option>${c}</option>`);
+          par.value = String(c);
+        }
+      };
+      const check = async () => {
+        clearTimeout(timer);
+        const v = dir.value.trim();
+        if (v === probed) return;
+        const my = ++seq;
+        probed = v; probe = null; sub.disabled = true; err.hidden = true;
+        if (!v) { show(""); fill(null); return; }
+        show("wait", [line("…", T("проверяю…", "checking…"))]);
+        let d;
+        try { d = await postAction({ action: "probe_project", value: v }); }
+        catch (e) { if (my === seq) { probed = ""; show("bad", [line("✗", e.message)]); fill(null); } return; }
+        if (my !== seq) return;  // путь уже другой: ответ устарел
+        if (!d.exists) { show("bad", [line("✗", T("папка не найдена", "folder not found"))], true); return fill(null); }
+        if (!d.git) {
+          show("bad", [line("✗", T("в папке нет git-репозитория — выберите корень репозитория или выполните git init",
+            "the folder has no git repository — choose the root of the repository or run git init"))], true);
+          return fill(null);
+        }
+        const lines = [line("✓", T(`git-репозиторий, ветка ${d.branch || "—"}`, `git repository, branch ${d.branch || "—"}`)),
+          d.origin ? line("✓", T(`origin: ${originShort(d.origin_url)} — PR и CI будут видны`, `origin: ${originShort(d.origin_url)} — PRs and CI will be visible`))
+            : line("!", T("origin не задан — PR и CI не будут видны", "no origin — PRs and CI will not be visible"), "warn")];
+        fill(d);
+        if (d.registered) { lines.push(line("✗", T("проект уже есть в службе", "the project is already in the service"))); return show("bad", lines); }
+        lines.push(line("✓", T("в службе такого проекта ещё нет", "the service does not have this project yet")));
+        if (d.initialized) lines.push(line("✓", T("aiflow в репозитории уже настроен — его настройки останутся", "aiflow is already set up in the repository — its settings stay")));
+        show("ok", lines);
+        probe = d; sub.disabled = false;
+      };
+      dir.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(check, 400); });
+      dir.addEventListener("blur", check);
+      // Enter в поле папки — проверить сейчас, а не отправить форму
+      dir.addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); check(); } });
+      const pick = form.querySelector("#addp-pick");
+      if (pick) pick.addEventListener("click", async () => {
+        let f = null;
+        try { f = await window.aiflowDesktop.pickFolder(); } catch (e) { /* окно выбора не открылось */ }
+        if (f) { dir.value = f; check(); }
+      });
+      this.values = () => probe && { path: probe.path, base: base.value, concurrency: Number(par.value), name: probe.name };
+    },
+    async read() {
+      const v = this.values();
+      if (!v) return { error: T("Сначала укажите папку с git-репозиторием", "Choose the folder of a git repository first") };
+      try { return { ...(await postAction({ action: "add_project", value: JSON.stringify(v) })), name: v.name }; }
+      catch (e) { return { error: e.message }; }
+    },
+  });
+  if (!r) return;
+  toast(T(`Проект ${r.name} добавлен в службу`, `Project ${r.name} is added to the service`));
+  if (r.key) { selProj = r.key; stepScope = "one"; saveSel(); }
+  load();
 }
 
 // Страница со старым токеном (служба перезапускалась на старой версии) — перезагрузить один раз.
@@ -2029,21 +2180,25 @@ const STEP_REST = new Set(["queue", "hold", "blocked"]);
 function stepGroup(kind) { return kind === "fail" || kind === "wait" ? "wait" : STEP_REST.has(kind) ? "rest" : "run"; }
 // счёт незавершённых задач проекта по группам: подпись строки и полоса состояний
 function projCounts(p) {
-  const c = { fail: 0, wait: 0, run: 0, rest: 0, live: 0, needs: 0 };
+  const c = { fail: 0, wait: 0, run: 0, goal: 0, rest: 0, live: 0, needs: 0 };
   for (const t of p.tasks || []) {
     if (isEnded(t)) continue;
     const st = stateOf(p, t), kind = stepKind(t, st);
     c.live++;
     if (t.needs || kind === "fail") c.needs++;
-    if (kind === "fail") c.fail++; else if (kind === "wait") c.wait++; else if (STEP_REST.has(kind)) c.rest++; else c.run++;
+    // идущая задача цели — свой сегмент полосы: её ведёт цель, а не вы
+    if (kind === "fail") c.fail++; else if (kind === "wait") c.wait++; else if (STEP_REST.has(kind)) c.rest++; else if (t.goal) c.goal++; else c.run++;
   }
   return c;
 }
+// сегменты полосы проекта в порядке дизайна: слово подсказки по каждому
+const BAR = [["fail", ["застряли", "stuck"]], ["wait", ["ждут вас", "waiting for you"]], ["run", ["идут", "running"]],
+  ["goal", ["ведёт цель", "led by a goal"]], ["rest", ["в очереди или на паузе", "queued or paused"]]];
 function projBar(c) {
-  const segs = [["fail", c.fail], ["wait", c.wait], ["run", c.run], ["rest", c.rest]].filter(x => x[1]);
-  const tip = c.live ? T(`застряли: ${c.fail} · ждут вас: ${c.wait} · идут: ${c.run} · в очереди или на паузе: ${c.rest}`,
-    `stuck: ${c.fail} · waiting for you: ${c.wait} · running: ${c.run} · queued or paused: ${c.rest}`) : T("задач нет", "no tasks");
-  return `<span class="pbar" data-tip="${esc(tip)}">${segs.length ? segs.map(([k, n]) => `<i class="${k}" style="--n:${n}"></i>`).join("") : `<i class="nil"></i>`}</span>`;  // не .empty: это класс пустых состояний страницы
+  const segs = BAR.filter(([k]) => c[k]);
+  const tip = segs.length ? segs.map(([k, w]) => `${T(...w)}: ${c[k]}`).join(" · ") : T("задач нет", "no tasks");
+  // не .empty: это класс пустых состояний страницы
+  return `<span class="pbar" role="img" aria-label="${esc(tip)}" title="${esc(tip)}">${segs.length ? segs.map(([k]) => `<i class="${k}" style="--n:${c[k]}"></i>`).join("") : `<i class="nil"></i>`}</span>`;
 }
 // подпись строки проекта: самое важное одно — пауза, красная ветка, ждут вас, сколько задач
 function projSub(p, c) {
@@ -2056,7 +2211,7 @@ function projSub(p, c) {
   return ["none", T("задач нет", "no tasks")];
 }
 function renderProjList(s) {
-  const list = sortProjects(s.projects), total = { fail: 0, wait: 0, run: 0, rest: 0, live: 0, needs: 0 };
+  const list = sortProjects(s.projects), total = { fail: 0, wait: 0, run: 0, goal: 0, rest: 0, live: 0, needs: 0 };
   const rows = list.map(p => {
     const c = projCounts(p);
     for (const k in total) total[k] += c[k];
@@ -2068,7 +2223,7 @@ function renderProjList(s) {
     // кнопки «+» и шестерёнка — соседи кнопки выбора, не её потомки: внутри кнопки они пропали бы для экранного диктора
     return `<div class="prow${sel ? " sel" : ""}${acts ? " acts" : ""}"><button type="button" class="ppick" data-pick="${k}" aria-pressed="${sel}">`
       + `<span class="pn" title="${esc(name)}">${esc(name)}</span>`
-      + `<span class="psub ${sub[0]}" title="${esc(sub[1])}">${esc(sub[1])}</span>${projBar(c)}</button>`
+      + `<span class="psubrow"><span class="psub ${sub[0]}" title="${esc(sub[1])}">${esc(sub[1])}</span>${rowCiChip(p)}</span>${projBar(c)}</button>`
       + (acts ? `<span class="pacts">${acts}</span>` : "") + `</div>`;
   });
   const allSub = T(`задач в работе: ${total.live}`, `tasks in progress: ${total.live}`)
@@ -2088,6 +2243,8 @@ function stepCard(p, t, st, kind, showProj) {
   const when = m ? dur(m) : time(t.state_at || t.updated_at);
   const head = `<div class="s1"><span class="sdot"></span><button type="button" class="sid" data-goto="${esc(me)}" title="${T("Показать задачу на доске", "Show the task on the board")}">${id}</button>`
     + (showProj ? `<span class="sproj">· ${esc(pname(p))}</span>` : "")
+    // метка CI PR — справа в первой строке, перед номером шага (дизайн StepItem)
+    + (!isEnded(t) && [4, 5].includes(t.stage ?? 0) ? `<span class="sci">${ciChip(me, t)}</span>` : "")
     + (sc ? `<span class="sno" title="${esc(T(`Шаг ${sc.n} из ${sc.total}`, `Step ${sc.n} of ${sc.total}`))}">${sc.n}/${sc.total}</span>` : "") + `</div>`;
   const chat = !SERVER && t.session && t.session.id;
   const nameEl = chat
@@ -2114,8 +2271,7 @@ function stepCard(p, t, st, kind, showProj) {
   }
   if (t.hold && !isClosed(t)) acts.push(`<button type="button" class="s${acts.some(a => a.includes(" primary")) ? "" : " primary"}" data-act="unhold" data-project="${k}" data-id="${id}"${d}>${T("Продолжить", "Resume")}</button>`);
   if (t.needs || kind === "fail") acts.push(`<button type="button" class="s danger" data-cancel="${id}" data-project="${k}"${d}>${T("Снять", "Cancel")}</button>`);
-  const ci = (!isEnded(t) && [4, 5].includes(t.stage ?? 0) ? ciChip(me, t) : "") + (amHook(t) ? amChip(me, t) : "");
-  const foot = ci + acts.join("");
+  const foot = (amHook(t) ? amChip(me, t) : "") + acts.join("");
   return `<div class="step ${kind}${open ? " open" : ""}" data-step="${esc(me)}">${head}${line2}${body}${foot ? `<div class="sfoot">${foot}</div>` : ""}</div>`;
 }
 const STEP_GROUPS = [["wait", ["Ждут вас", "Waiting for you"]], ["run", ["Идут", "Running"]],
@@ -2552,6 +2708,17 @@ function baseCiChip(p) {
   const label = T(`CI/CD ветки ${b.branch}: ${BASE_CI_WORDS[b.state][0]} (прошло ${counts.ok || 0} из ${total})`,
     `CI/CD of branch ${b.branch}: ${BASE_CI_WORDS[b.state][1]} (${counts.ok || 0} of ${total} passed)`);
   return " " + ciChipHTML(b.state, p.key + BASE_SUFFIX, label, "CI", counts);
+}
+// Метка CI базовой ветки в строке проекта слева: только показывает (строка сама — кнопка выбора), подробности — на метке в заголовке проекта
+const ROW_CI_WORDS = { ok: ["прошёл", "passed"], fail: ["упал", "failed"], run: ["идёт", "running"] };
+function rowCiChip(p) {
+  const b = p.base_ci;
+  if (!b || !ROW_CI_WORDS[b.state]) return "";
+  const counts = {}, wfs = b.workflows || [];
+  (wfs.length ? wfs.map(w => w.state) : [b.state]).forEach(s => { const k = BASE_CI_BUCKET[s] || "queue"; counts[k] = (counts[k] || 0) + 1; });
+  const total = RING_ORDER.reduce((s, k) => s + (counts[k] || 0), 0);
+  const tip = T(`CI ${b.branch}: ${ROW_CI_WORDS[b.state][0]}`, `CI ${b.branch}: ${ROW_CI_WORDS[b.state][1]}`);
+  return `<span class="ci-chip pci ci-${b.state}" role="img" aria-label="${esc(tip)}" title="${esc(tip)}">CI ${ciRing(counts)}${total ? `<b aria-hidden="true">${counts.ok || 0}/${total}</b>` : ""}</span>`;
 }
 function basePopHTML(ref) {
   const p = projectAt(baseRef(ref)), b = p && p.base_ci;
@@ -3209,6 +3376,7 @@ function render(s) {
   // перерисовка без связи (меню, сворачивание) не должна возвращать «служба работает»: успешная загрузка снимает is-off раньше
   if (document.body.classList.contains("is-off")) $("sub").textContent = T("нет связи", "no connection");
   checkSel(s);
+  $("addproj").hidden = !(s.service && !SERVER);  // добавить проект может только общая панель службы
   renderProjList(s);
   renderSteps();
   if (!SERVER) conTick();
@@ -3217,7 +3385,8 @@ function render(s) {
   const shown = selProj ? s.projects.filter(p => p.key === selProj) : s.projects;
   setHTML($("projects"), !n ? `<section class="empty-card">${FOLDER}<h2>${T("Проектов пока нет", "No projects yet")}</h2><p>${SERVER
     ? T("Ноды ещё не прислали проекты: запустите <code>aiflow up</code> в каталоге проекта на ноде.", "The nodes have not sent any projects yet: run <code>aiflow up</code> in a project folder on a node.")
-    : T("Добавьте проект: <code>aiflow up</code> в его каталоге.", "Add a project: <code>aiflow up</code> in its folder.")}</p></section>`
+    : T("Добавьте проект: <code>aiflow up</code> в его каталоге.", "Add a project: <code>aiflow up</code> in its folder.")}</p>${s.service && !SERVER
+    ? `<p><button type="button" class="primary" data-addproj>${T("Добавить проект", "Add project")}</button></p>` : ""}</section>`
     : SERVER ? renderNodeGroups(shown) : sortProjects(shown).map(renderProject).join(""));
   renderUsage();
   renderStats();
@@ -3316,6 +3485,7 @@ document.addEventListener("click", (e) => {
   }
   const fg = e.target.closest("[data-forget]");
   if (fg) return forgetProject(fg.dataset.forget);
+  if (e.target.closest("#addproj, [data-addproj]")) return addProject();
   const cn = e.target.closest("[data-cancel]");
   if (cn) return cancelTask(cn.dataset.project, cn.dataset.cancel);
   const aft = e.target.closest("[data-after]");
