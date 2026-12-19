@@ -418,12 +418,21 @@ const rowSelf = (name, m, id) => selfRel({ name, m, p: `.trow[data-row$="|${id}"
 screens.push(
   { name: 'rowfocus', w: 2080, h: 3300, mockup: 'StatesRows.dc.html', panel: '?demo=rows',
     act: { p: async (pg) => { await pg.click(`.trow[data-row$="|${PAGINATION}"] .chip.holds`); await pg.waitForTimeout(300); } },
-    items: [rowSelf('focus row', `#${PAGINATION}@1`, PAGINATION), rowSelf('dim row', '#webhook-retries@1', 'webhook-retries')] },
+    items: [rowSelf('focus row', `#${PAGINATION}@1`, PAGINATION), rowSelf('dim row', '#webhook-retries@1', 'webhook-retries')],
+    shots: [{ name: 'rowfocus', clip: { m: { x: 0, y: 2120, width: 1440, height: 310 }, p: { x: 320, y: 64, width: 1200, height: 1500 } } }] },
+  // the loading row: a bar for the line and three bricks, the panel draws them in the skeleton of a project (?demo=loading)
+  { name: 'rowloading', w: 2080, h: 3300, mockup: 'StatesRows.dc.html', panel: '?demo=loading',
+    items: (() => { const rel = { m: '#loading', p: '.skel .trow' }; return [
+      { name: 'loading row', m: rel.m, p: rel.p, rel }, { name: 'loading line', m: '#loading span@0', p: '.skel .trow .sk.line', rel },
+      ...[0, 1, 2].map(i => ({ name: `loading brick ${i + 1}`, m: `#loading span@${i + 1}`, p: `.skel .trow .skb i@${i}`, rel })),
+    ]; })(),
+    shots: [{ name: 'rowloading', clip: { m: { x: 0, y: 2430, width: 1440, height: 160 }, p: { x: 320, y: 64, width: 1200, height: 300 } } }] },
   { name: 'rowmenu', w: 2080, h: 3300, mockup: 'StatesRows.dc.html', panel: '?demo=rows',
     act: { p: async (pg) => { await pg.click(`.menu-btn[aria-label$=" ${PAGINATION}"]`); await pg.waitForTimeout(300); } },
     items: [rowSelf('menu row', `#${PAGINATION}@2`, PAGINATION),
       { name: 'menu', m: `#${PAGINATION} [role=menu]@0`, p: '.task-menu', rel: { m: `#${PAGINATION}@2`, p: `.trow[data-row$="|${PAGINATION}"]` } },
-      selfRel({ name: 'menu button', m: `#${PAGINATION} button[aria-haspopup=menu]@2`, p: `.trow[data-row$="|${PAGINATION}"] .menu-btn` })] },
+      selfRel({ name: 'menu button', m: `#${PAGINATION} button[aria-haspopup=menu]@2`, p: `.trow[data-row$="|${PAGINATION}"] .menu-btn` })],
+    shots: [{ name: 'rowmenu', clip: { m: { x: 0, y: 2590, width: 1440, height: 420 }, p: { x: 320, y: 64, width: 1200, height: 1500 } } }] },
 );
 
 // StatesGoals: one goal row per state, the panel shows one state per demo scenario (n = the row of the board, 0 deciding,
