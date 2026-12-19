@@ -40,13 +40,10 @@
 .tdot.merged { background: var(--w-merged); }
 .tdot.cancelled { background: var(--surface); box-shadow: inset 0 0 0 2px var(--fail-ring); }
 .tdot.blocked { background: var(--surface); box-shadow: inset 0 0 0 2px var(--w-idle); }
-.halo { position: absolute; left: 50%; top: 50%; width: 24px; height: 24px; margin: -12px 0 0 -12px; border-radius: 50%;
-  background: var(--run); opacity: .25; transform: scale(.42); will-change: transform; pointer-events: none; }
-@media (prefers-reduced-motion: no-preference) {
-  /* пульс масштабом отдельного круга под точкой: transform анимируется на GPU, без перерисовки */
-  .halo { animation: halo 2.4s ease-in-out infinite; }
-  @keyframes halo { 50% { transform: scale(1); } }
-}
+/* идущий шаг: кольцо #1f4fa8 расходится от 0 до 7 px и гаснет, цикл 1,6 с; общие кадры — и для кружка в окне «Все шаги» */
+@keyframes aiflow-pulse { 0% { box-shadow: 0 0 0 0 rgba(31, 79, 168, .45); } 70% { box-shadow: 0 0 0 7px rgba(31, 79, 168, 0); } 100% { box-shadow: 0 0 0 0 rgba(31, 79, 168, 0); } }
+.tdot.moving.live { animation: aiflow-pulse 1.6s ease-out infinite; }
+@media (prefers-reduced-motion: reduce) { .tdot.moving.live { animation: none; box-shadow: 0 0 0 5px rgba(31, 79, 168, .18); } }
 .tid { border: 0; background: transparent; padding: 0 2px; min-height: 0; font-size: 14.5px; font-weight: 600; color: var(--ink); border-radius: 4px; white-space: nowrap; }
 /* голова строки (v2.2.0): id и название — одна кнопка, она открывает текущую сессию в консоли; значок консоли — при наведении
    и когда сессия задачи открыта */

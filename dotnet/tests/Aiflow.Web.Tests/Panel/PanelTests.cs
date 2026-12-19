@@ -889,12 +889,16 @@ public sealed partial class PanelTests : IDisposable
         Assert.Contains("T(\"Снята на \" + AT_RU[stage]", bricks, StringComparison.Ordinal);
         // the «⋯» button of a row is regular weight (TaskRow)
         Assert.Contains("font-size: 18px; font-weight: 400; color: var(--muted)", PanelFiles.Read("css/menus.css"), StringComparison.Ordinal);
-        // «Все шаги» button and window (TaskRow, BoardSplitConsolePast): 400 px, 6 px padding, 18 px marks, 24 px links
+        // «Все шаги» button and window (TaskRow, BoardSplitConsolePast): the width of the brick row, 6 px padding, 18 px marks, 24 px links
         Assert.Contains("padding: 0 12px; min-height: 46px; border-radius: 8px;", page, StringComparison.Ordinal);
-        Assert.Contains("width: 400px; max-width: calc(100vw - 32px); max-height: 460px;", page, StringComparison.Ordinal);
+        Assert.DoesNotContain("width: 400px", page, StringComparison.Ordinal);  // the window spans the brick row: left 20 px, right 0
+        Assert.Contains("z-index: 12; right: 0; max-height: 460px;", page, StringComparison.Ordinal);
         Assert.Contains(".steppop .sph { display: flex; align-items: center; gap: 8px; padding: 6px 8px 8px; }", page, StringComparison.Ordinal);
         Assert.Contains(".sprow { display: flex; align-items: flex-start; gap: 10px; padding: 8px; border-radius: 8px;", page, StringComparison.Ordinal);
-        Assert.Contains(".sprow.opened { box-shadow: inset 3px 0 0 var(--run); }", page, StringComparison.Ordinal);
+        // no one-sided accent stripes; the pulse of a running step is one shared keyframe set
+        Assert.DoesNotContain("inset 3px 0 0", PanelFiles.Read("css/bricks.css"), StringComparison.Ordinal);
+        Assert.Contains(".tdot.moving.live { animation: aiflow-pulse 1.6s ease-out infinite; }", board, StringComparison.Ordinal);
+        Assert.Contains(".sprow.cur.k-run .spmark { animation: aiflow-pulse 1.6s ease-out infinite; }", page, StringComparison.Ordinal);
         Assert.Contains(".spmark { flex: none; width: 18px; height: 18px; margin-top: 1px;", page, StringComparison.Ordinal);
         Assert.Contains(".splink { height: 24px; min-height: 0; padding: 0 8px; border-radius: 6px; font-size: 11.5px; font-weight: 500;", page, StringComparison.Ordinal);
         // task row: the dot of a row that waits for the user has the word colour, the time of a brick has the normal line height
