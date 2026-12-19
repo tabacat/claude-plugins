@@ -75,6 +75,7 @@ public static class ActionRegistry
         new("set_limits_on_exhausted", false, ActionNeed.None),
         new("set_opencode_key", false, ActionNeed.None),
         new("refresh_limits", false, ActionNeed.None),
+        new("get_machine_settings", false, ActionNeed.None),
     ];
 
     private static readonly Dictionary<string, ActionInfo> ByName = All.ToDictionary(a => a.Name, StringComparer.Ordinal);

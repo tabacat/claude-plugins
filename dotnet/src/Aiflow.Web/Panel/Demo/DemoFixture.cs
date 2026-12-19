@@ -61,8 +61,29 @@ public static class DemoFixture
         ["now"] = Time.Iso(now),
         ["node"] = null,
         ["projects"] = Projects(scenario, now),
-        // reserved for the limits of the harnesses: the page does not read them yet
-        ["limits"] = new JsonObject { ["claude"] = null, ["opencode"] = null },
+        ["limits"] = Limits(now),
+    };
+
+    /// <summary>
+    /// The answer of <c>get_machine_settings</c>: the settings of the whole machine, the opencode key set (the key itself
+    /// is never answered).
+    /// </summary>
+    public static JsonObject MachineSettings() => new()
+    {
+        ["session_open"] = "panel",
+        ["console_keep_tabs"] = true,
+        ["limits_warn_percent"] = 90,
+        ["limits_pace_notify"] = true,
+        ["limits_on_exhausted"] = "pause",
+        ["opencode_key_set"] = true,
+    };
+
+    /// <summary>The answer of <c>check_update</c>: a newer release is out.</summary>
+    public static JsonObject CheckUpdate() => new()
+    {
+        ["update"] = true,
+        ["latest"] = NextVersion(),
+        ["latest_url"] = "https://github.com/example/aiflow/releases/latest",
     };
 
     /// <summary>The answer of <c>/api/settings</c>: the settings form of any project.</summary>
@@ -176,14 +197,78 @@ public static class DemoFixture
     private static JsonArray Projects(string scenario, DateTimeOffset now) =>
         Scenarios.FirstOrDefault(s => s.Name == scenario).Projects?.Invoke(now) ?? Board(now, GoalView.Board);
 
+    // the local panel of a machine with Claude Code and its plugin: the update can be checked (the demo answers a newer
+    // release) and the buttons are shown; an action runs nothing
     private static JsonObject VersionInfo() => new()
     {
         ["build"] = BuildInfo.Version,
         ["release_url"] = null,
-        ["can_update"] = false,
-        ["reason"] = Lang.L("демо-режим: обновление не выполняется", "demo mode: no update"),
-        ["harnesses"] = new JsonArray(),
+        ["can_update"] = true,
+        ["reason"] = string.Empty,
+        ["harnesses"] = new JsonArray(new JsonObject
+        {
+            ["name"] = "claude",
+            ["title"] = "Claude Code",
+            ["installed"] = true,
+            ["plugin"] = true,
+        }),
     };
+
+    // the version after this one: its last number plus one
+    private static string NextVersion()
+    {
+        var parts = BuildInfo.Version.Split('-', '+')[0].Split('.');
+        return int.TryParse(parts[^1], out var last) ? string.Join('.', parts[..^1].Append((last + 1).ToString(System.Globalization.CultureInfo.InvariantCulture))) : BuildInfo.Version;
+    }
+
+    // ---------- the limits ----------
+
+    // /api/state.limits of the service (LimitStates): Claude from Claude Code, opencode by the key, both fetched a minute ago
+    private static JsonObject Limits(DateTimeOffset now) => new()
+    {
+        ["warn_percent"] = 90,
+        ["providers"] = new JsonArray(
+            Provider("claude", "Claude", "Max", "claude_code", now, 1, "ok",
+                LimitWindow("five_hour", 42, 5 * 60, 130, now, "ok"),
+                LimitWindow("week", 61, 7 * 24 * 60, 3 * 24 * 60, now, "ok")),
+            Provider("opencode", "opencode", "Go", "opencode_api", now, 2, "ok",
+                LimitWindow("five_hour", 18, 5 * 60, 200, now, "ok"),
+                LimitWindow("week", 35, 7 * 24 * 60, 4 * 24 * 60, now, "ok"),
+                LimitWindow("month", 22, 30 * 24 * 60, 20 * 24 * 60, now, "ok"))),
+    };
+
+    private static JsonObject Provider(string id, string name, string plan, string source, DateTimeOffset now, int fetchedAgo, string state,
+        params JsonObject[] windows) => new()
+    {
+        ["id"] = id,
+        ["name"] = name,
+        ["plan"] = plan,
+        ["source"] = source,
+        ["status"] = "ok",
+        ["reason"] = null,
+        ["note"] = null,
+        ["fetched_at"] = Ago(now, fetchedAgo),
+        ["state"] = state,
+        ["windows"] = new JsonArray(windows),
+    };
+
+    // a window of a limit: used, its length and the minutes to its reset, in minutes
+    private static JsonObject LimitWindow(string id, int used, int lengthMinutes, int resetsIn, DateTimeOffset now, string state)
+    {
+        var elapsed = (lengthMinutes - resetsIn) / (double)lengthMinutes;
+        return new JsonObject
+        {
+            ["id"] = id,
+            ["state"] = state,
+            ["used_percent"] = used,
+            ["resets_at"] = Time.Iso(now.AddMinutes(resetsIn)),
+            ["window_seconds"] = lengthMinutes * 60L,
+            ["started_at"] = Time.Iso(now.AddMinutes(resetsIn - lengthMinutes)),
+            ["elapsed"] = Math.Round(elapsed, 3),
+            ["target_percent"] = (int)Math.Round(elapsed * 100, MidpointRounding.AwayFromZero),
+            ["runs_out_at"] = null,
+        };
+    }
 
     // ---------- the board ----------
 
