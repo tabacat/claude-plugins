@@ -126,7 +126,7 @@ function renderAudit() {
 // Привязываем все кольца к началу таймлайна документа: фаза непрерывна при любой перерисовке.
 export function syncPulse() {
   if (!document.getAnimations) return;
-  for (const a of document.getAnimations()) if (a.animationName === "halo") a.startTime = 0;
+  for (const a of document.getAnimations()) if (a.animationName === "aiflow-pulse") a.startTime = 0;
 }
 
 // Установленное приложение: число задач, которые ждут человека, — на значке в панели задач.

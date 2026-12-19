@@ -396,6 +396,22 @@ screens.push(
       { name: 'button Все шаги', m: `#${PAGINATION} button[title^="Все шаги"]`, p: `.trow[data-row$="|${PAGINATION}"] .allsteps`, rel: { m: `#${PAGINATION}`, p: `.trow[data-row$="|${PAGINATION}"]` } },
     ],
     shots: [{ name: 'allsteps', clip: { x: 0, y: 0, width: 1920, height: 1080 } }] },
+  // the session of another step (the planner of «План») is open in the console: the filled link, the blue dot and frame of «Все шаги»
+  { name: 'allsteps-other', w: 1920, mockup: 'BoardSplitConsolePast.dc.html', panel: '?demo=rows',
+    act: {
+      m: async (pg) => {
+        const btn = `#${PAGINATION} button[title^="Все шаги"]`;
+        await pg.click(btn); await pg.locator('div[role=dialog] button').nth(1).click(); await pg.waitForTimeout(800);
+        await pg.click(`#${PAGINATION} button[title*="Все шаги"]`); await pg.waitForTimeout(300); await pg.evaluate(() => document.querySelector('div[role=dialog]').scrollIntoView({ block: 'center' }));
+      },
+      p: async (pg) => {
+        const btn = `.trow[data-row$="|${PAGINATION}"] .allsteps`;
+        await pg.click(btn); await pg.locator('.steppop .splink').first().click(); await pg.waitForTimeout(800);
+        await pg.click(btn); await pg.waitForTimeout(300); await pg.evaluate(() => document.querySelector('.steppop').scrollIntoView({ block: 'center' }));
+      },
+    },
+    items: [pop('window', popRel.m, popRel.p), { name: 'button Все шаги', m: `#${PAGINATION} button[title*="Все шаги"]`, p: `.trow[data-row$="|${PAGINATION}"] .allsteps`, rel: { m: `#${PAGINATION}`, p: `.trow[data-row$="|${PAGINATION}"]` } }],
+    shots: [{ name: 'allsteps-other', clip: { x: 0, y: 0, width: 1920, height: 1080 } }] },
 );
 
 const rowOf = (id) => ({ m: `#${id}`, p: `.trow[data-row$="|${id}"]` });
