@@ -193,7 +193,8 @@ header.top { position: sticky; top: 0; z-index: 30; background: var(--surface); 
    прилипают под шапкой и прокручиваются сами. Уже 1440px правая колонка — выезжающая панель по кнопке в шапке. */
 main { max-width: none; }
 header.top { margin-bottom: 0; }
-.banner { margin: 12px 0; }
+.banner { margin: 0 0 16px; }
+.banner code { font-family: var(--mono); font-size: 12px; }
 .split { display: grid; grid-template-columns: 248px minmax(0, 1fr) var(--steps-w, 384px); margin: 0 calc(-1 * var(--pad)) -40px;
   min-height: calc(100vh - var(--head-h, 64px)); }
 .board { min-width: 0; padding: 16px 24px 40px; }
@@ -716,11 +717,26 @@ button.bh.go:hover .bn { text-decoration: underline; text-underline-offset: 3px;
   .skel .sk, .skel .skb i { animation: skp 1.4s ease-in-out infinite; }
   @keyframes skp { 50% { opacity: .45; } }
 }
-.skel p, .empty-card p { color: var(--muted); font-size: 13.5px; margin: 8px 0; }
-.empty-card { background: var(--surface); border-radius: 12px; padding: 48px 24px; text-align: center; margin-bottom: 18px; }
-.empty-card svg { width: 40px; height: 40px; color: var(--muted); }
-.empty-card h2 { font-size: 18px; font-weight: 700; margin: 8px 0 4px; }
-.empty-card code { color: var(--ink); }
+/* состояния доски (дизайн v2.2.0): загрузка — скелет во всех трёх колонках, проектов нет — приглашение добавить */
+.skel + .skel { margin-top: 18px; }
+.prow .ppick:disabled { cursor: default; color: inherit; opacity: 1; }
+.prow .sk.pn { width: 62%; height: 14px; min-height: 0; margin: 5px 0; border-radius: 6px; background: var(--step); }
+.pbar i.flat { background: var(--line); }
+.sskel { display: flex; flex-direction: column; gap: 8px; }
+.sskel > span { display: flex; flex-direction: column; gap: 6px; padding: 10px; border-radius: 8px; box-shadow: inset 0 0 0 1px var(--line); }
+.sskel .a, .sskel .b { display: block; height: 12px; border-radius: 4px; background: var(--step); }
+.sskel .a { width: 55%; } .sskel .b { width: 80%; height: 10px; background: var(--line); }
+@media (prefers-reduced-motion: no-preference) {
+  .prow .sk.pn, .sskel .a, .sskel .b { animation: skp 1.4s ease-in-out infinite; }
+}
+.empty-card { background: var(--surface); border-radius: 12px; padding: 56px 48px; display: flex; flex-direction: column; align-items: center; gap: 10px; text-align: center; margin-bottom: 18px; }
+.empty-card svg { width: 40px; height: 40px; color: var(--ctl-hover); }
+.empty-card h2 { font-size: 18px; font-weight: 700; margin: 0; }
+.empty-card p { margin: 0; max-width: 480px; font-size: 13.5px; line-height: 1.5; color: var(--muted); }
+.empty-card p.alt { margin-top: 4px; max-width: none; font-size: 13px; }
+.empty-card .go { margin-top: 6px; }
+.empty-card code { font-family: var(--mono); font-size: 12.5px; background: var(--line); color: var(--ink); padding: 1px 5px; border-radius: 4px; }
+.skel p { color: var(--muted); font-size: 13.5px; margin: 8px 0; }
 /* легенда индикаторов — в окне по кнопке «?» наверху левой панели; цвет бруска и слово состояния — одного цвета */
 .helpbtn { flex: none; width: 34px; height: 34px; min-height: 0; padding: 0; border-radius: 50%; font-size: 15px; font-weight: 650; }
 /* Чат координатора aiflow: пока открыта его вкладка, кнопка залита тёмным */
@@ -985,7 +1001,7 @@ body.modal-open { overflow: hidden; }
 .foot { margin: 0; max-width: 860px; }
 .foot code { color: var(--ink); }
 /* уведомление: одно, внизу по центру; ошибка — красная */
-.toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 80; width: min(420px, calc(100vw - 32px)); min-height: 48px;
+.toast { position: fixed; left: 272px; bottom: 24px; z-index: 80; width: min(420px, calc(100vw - 32px)); min-height: 48px;
   display: flex; align-items: center; gap: 12px; padding: 8px 10px 8px 16px; border-radius: 10px; background: var(--toast-bg); color: #fff;
   font-size: 13.5px; box-shadow: var(--sh-toast); opacity: 0; transition: opacity .2s; pointer-events: none; }
 .toast.err { background: var(--toast-err); }
@@ -994,6 +1010,7 @@ body.modal-open { overflow: hidden; }
 .toast span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .toast button { background: none; border: 0; color: var(--toast-link); font-size: 13px; font-weight: 600; min-height: 32px; padding: 0 8px; }
 .toast button:hover { background: rgba(255, 255, 255, .1); }
+@media (max-width: 860px) { .toast { left: 50%; transform: translateX(-50%); } }
 /* окна: подтверждение и ввод вместо системных prompt/confirm */
 .scrim { position: fixed; inset: 0; z-index: 70; background: var(--scrim); display: flex; justify-content: center; align-items: flex-start;
   padding: min(240px, 16vh) 16px 16px; overflow-y: auto; }
@@ -1046,6 +1063,7 @@ body.modal-open { overflow: hidden; }
 .addp-dlg p.foot { font-size: 12.5px; color: var(--muted); }
 .offline { color: var(--w-fail); }
 .is-off .tabpanel { opacity: .55; }
+html:not(.conwin) .is-off .steps, .is-off .railbar { opacity: .6; }
 
 @media (max-width: 860px) {
   .top-in { padding: 8px 0; }
@@ -1104,12 +1122,6 @@ html.conwin.desktop .chead { app-region: drag; -webkit-app-region: drag; min-hei
 </div></header>
 
 <main>
-<div class="banner" id="offline" hidden>
-  <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.8l6.6 11.7H1.4z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><path d="M8 6.2v3.6M8 11.6v.1" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
-  <span class="txt"><span id="offtext" role="alert"></span> <span id="offcount"></span></span>
-  <button type="button" class="s" id="offretry" data-en="Retry now">Повторить сейчас</button>
-</div>
-
 <div class="split" id="split">
 <aside class="plist" aria-labelledby="plistttl">
   <div class="ptools">
@@ -1126,19 +1138,34 @@ html.conwin.desktop .chead { app-region: drag; -webkit-app-region: drag; min-hei
       <option value="newest" data-en="Newest task">по новой задаче</option>
     </select>
   </div>
-  <div id="plistrows"></div>
+  <div id="plistrows">
+    <div class="prow"><button type="button" class="ppick" disabled tabindex="-1"><span class="pn" data-en="All projects">Все проекты</span><span class="psub none" data-en="connecting to the service…">подключение к службе…</span><span class="pbar"><i class="flat"></i></span></button></div>
+    <div class="prow" aria-hidden="true"><button type="button" class="ppick" disabled tabindex="-1"><span class="sk pn"></span><span class="psub none" data-en="loading…">загрузка…</span><span class="pbar"><i class="flat"></i></span></button></div>
+    <div class="prow" aria-hidden="true"><button type="button" class="ppick" disabled tabindex="-1"><span class="sk pn"></span><span class="psub none" data-en="loading…">загрузка…</span><span class="pbar"><i class="flat"></i></span></button></div>
+  </div>
   </div>
   <section class="plimits" id="plimits" aria-labelledby="plimttl" hidden></section>
 </aside>
 <div class="board">
+<div class="banner" id="offline" hidden>
+  <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.8l6.6 11.7H1.4z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><path d="M8 6.2v3.6M8 11.6v.1" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+  <span class="txt"><span id="offtext" role="alert"></span> <span id="offcount"></span> <span id="offnote"></span></span>
+  <button type="button" class="s" id="offretry" data-en="Retry now">Повторить сейчас</button>
+</div>
 <div class="tabpanel" data-panel="tasks" role="tabpanel">
 <div id="projects"><section class="project skel" aria-busy="true">
   <div class="sk w1"></div>
   <div class="rows">
     <div class="trow"><div class="sk line"></div><div class="skb"><i></i><i class="f"></i><i></i></div></div>
     <div class="trow"><div class="sk line"></div><div class="skb"><i></i><i class="f"></i><i></i></div></div>
+    <div class="trow"><div class="sk line"></div><div class="skb"><i></i><i class="f"></i><i></i></div></div>
   </div>
-  <p data-en="connecting to the service…">подключение к службе…</p>
+</section><section class="project skel" aria-hidden="true">
+  <div class="sk w1"></div>
+  <div class="rows">
+    <div class="trow"><div class="sk line"></div><div class="skb"><i></i><i class="f"></i><i></i></div></div>
+    <div class="trow"><div class="sk line"></div><div class="skb"><i></i><i class="f"></i><i></i></div></div>
+  </div>
 </section></div>
 </div>
 
@@ -1344,7 +1371,7 @@ html.conwin.desktop .chead { app-region: drag; -webkit-app-region: drag; min-hei
         <button type="button" role="radio" data-scope="one" aria-checked="false" id="scopeone"><span id="scopeonelbl"></span></button>
       </div>
     </div>
-    <div id="steplist"></div>
+    <div id="steplist"><div class="sskel" aria-hidden="true"><span><i class="a"></i><i class="b"></i></span><span><i class="a"></i><i class="b"></i></span><span><i class="a"></i><i class="b"></i></span><span><i class="a"></i><i class="b"></i></span></div></div>
   </div>
   <div class="cbody" id="cbody" role="tabpanel" hidden>
     <div class="chead" id="chead"></div>
@@ -2718,7 +2745,10 @@ function renderProjList(s) {
   const all = `<div class="prow${selProj ? "" : " sel"}"><button type="button" class="ppick" data-pick="" aria-pressed="${!selProj}">`
     + `<span class="pn">${T("Все проекты", "All projects")}</span>`
     + `<span class="psub${total.needs ? " wait" : ""}">${esc(allSub)}</span>${projBar(total)}</button></div>`;
-  setHTML($("plistrows"), list.length ? all + rows.join("") : "");
+  // проектов нет: остаётся одна строка «Все проекты» с пояснением (дизайн v2.2.0)
+  const none = `<div class="prow sel"><button type="button" class="ppick" data-pick="" aria-pressed="true"><span class="pn">${T("Все проекты", "All projects")}</span>`
+    + `<span class="psub none">${T("проектов нет", "no projects")}</span><span class="pbar" role="img" aria-label="${T("задач нет", "no tasks")}"><i class="flat"></i></span></button></div>`;
+  setHTML($("plistrows"), list.length ? all + rows.join("") : none);
 }
 
 // Карточка текущего шага: задача, её шаг и что происходит; у задачи, которая ждёт вас, — все её кнопки
@@ -2782,7 +2812,7 @@ function renderSteps() {
     return `<section class="sgroup"><h3 class="${g}">${T(...title)}<span class="c">${list.length}</span></h3>`
       + list.map(x => stepCard(x.p, x.t, x.st, x.kind, !one)).join("") + `</section>`;
   }).join("");
-  setHTML($("steplist"), html || `<div class="empty">${T("Задач в работе нет.", "No tasks in progress.")}</div>`);
+  setHTML($("steplist"), html || `<div class="empty">${s.projects.length ? T("Задач в работе нет.", "No tasks in progress.") : T("Проектов нет — задач тоже.", "No projects — no tasks either.")}</div>`);
   const waits = items.filter(x => x.g === "wait").length;
   $("stepscount").textContent = items.length;
   railStat.count = items.length;
@@ -3724,8 +3754,10 @@ function renderProject(p) {
     + (hold ? `<span class="alert warn">${WARN}${hold.title ? esc(hold.title[0].toUpperCase() + hold.title.slice(1)) : hold.rerun ? T(`Сборка ветки ${esc(p.base)} перезапущена`, `The ${esc(p.base)} build was rerun`) : T(`Ветка ${esc(p.base)} красная`, `${esc(p.base)} is red`)}${T(": задачи планируются и пишутся как обычно, ", ": tasks are planned and written as usual, ")}${esc(hold.lifts)}.</span>` : "");
   const psTip = T("Настройки проекта", "Project settings");
   const psBtn = `<button type="button" class="icon-btn" data-psettings="${k}" title="${psTip}" aria-label="${psTip} ${esc(p.name)}">${GEAR}</button>`;
-  const open = !projClosed.has(p.key);
-  const fold = `<button type="button" class="icon-btn pfold" data-toggle-project="${k}" aria-expanded="${open}" title="${open ? T("Свернуть проект", "Collapse the project") : T("Развернуть проект", "Expand the project")}" aria-label="${open ? T("Свернуть проект", "Collapse the project") : T("Развернуть проект", "Expand the project")} ${esc(p.name)}">${CHEV}</button>`;
+  // проект без задач — одна шапка, без доски (дизайн v2.2.0): сворачивать и разворачивать нечего
+  const bare = !(p.tasks || []).length;
+  const open = !bare && !projClosed.has(p.key);
+  const fold = `<button type="button" class="icon-btn pfold" data-toggle-project="${k}"${bare ? " disabled" : ""} aria-expanded="${open}" title="${open ? T("Свернуть проект", "Collapse the project") : T("Развернуть проект", "Expand the project")}" aria-label="${open ? T("Свернуть проект", "Collapse the project") : T("Развернуть проект", "Expand the project")} ${esc(p.name)}">${CHEV}</button>`;
   // свёрнутый проект: вместо доски — сколько задач идёт и сколько ждёт вас
   const live = (p.tasks || []).filter(t => !isEnded(t));  // как доска: «Завершённые задачи» сюда не входят
   const waits = live.filter(t => t.needs).length;
@@ -3848,8 +3880,7 @@ function render(s) {
       `aiflow server: ${nn} ${pl(nn, "node", "nodes")}, ${n} ${pl(n, "project", "projects")}`);
   } else if (s.service) {
     $("title").textContent = "aiflow";
-    $("sub").textContent = T(`служба работает, проектов: ${n}`, `service running, projects: ${n}`)
-      + (n ? "" : T(" — добавьте проект: aiflow up в его каталоге", " — add a project: aiflow up in its folder"))
+    $("sub").textContent = T(`служба работает · проектов: ${n}`, `service running · projects: ${n}`)
       + (s.node && s.node.state ? " · " + s.node.state : "");  // адрес — отдельной строкой под названием
   } else {
     $("title").textContent = n ? s.projects[0].name : "aiflow";
@@ -3862,7 +3893,7 @@ function render(s) {
   na.classList.toggle("err", !!(nd && (nd.error || nd.status === "revoked")));
   if (!SERVER) showNode(s.node);
   // перерисовка без связи (меню, сворачивание) не должна возвращать «служба работает»: успешная загрузка снимает is-off раньше
-  if (document.body.classList.contains("is-off")) $("sub").textContent = T("нет связи", "no connection");
+  if (document.body.classList.contains("is-off")) $("sub").textContent = offSub();
   checkSel(s);
   $("addproj").hidden = !(s.service && !SERVER);  // добавить проект может только общая панель службы
   renderProjList(s);
@@ -3873,8 +3904,11 @@ function render(s) {
   const shown = selProj ? s.projects.filter(p => p.key === selProj) : s.projects;
   setHTML($("projects"), !n ? `<section class="empty-card">${FOLDER}<h2>${T("Проектов пока нет", "No projects yet")}</h2><p>${SERVER
     ? T("Ноды ещё не прислали проекты: запустите <code>aiflow up</code> в каталоге проекта на ноде.", "The nodes have not sent any projects yet: run <code>aiflow up</code> in a project folder on a node.")
-    : T("Добавьте проект: <code>aiflow up</code> в его каталоге.", "Add a project: <code>aiflow up</code> in its folder.")}</p>${s.service && !SERVER
-    ? `<p><button type="button" class="primary" data-addproj>${T("Добавить проект", "Add project")}</button></p>` : ""}</section>`
+    : T("Служба работает, но не знает ни одного проекта. Откройте терминал в папке проекта и выполните <code>aiflow up</code> — проект появится здесь и в списке слева сам.",
+      "The service is running but knows no project. Open a terminal in a project folder and run <code>aiflow up</code> — the project appears here and in the list on the left by itself.")}</p>${s.service && !SERVER
+    ? `<div class="go"><button type="button" class="primary" data-addproj>${T("Добавить проект", "Add project")}</button></div>`
+      + `<p class="alt">${T("Или «+» у заголовка «Проекты» слева. Пока можно спросить координатора — кнопка наверху слева.",
+        "Or the “+” next to the “Projects” heading on the left. Meanwhile you can ask the coordinator — the button at the top left.")}</p>` : ""}</section>`
     : SERVER ? renderNodeGroups(shown) : sortProjects(shown).map(renderProject).join(""));
   // расход: у сервера — прежняя таблица из состояния, у службы — лимиты слева и окно «Расход» по /api/usage
   if (SERVER) renderUsage(); else { renderLimits(s); renderUsagePage(); }
@@ -5066,11 +5100,18 @@ function niceTicks(max, integer) {
 
 // Нет связи: баннер над доской, данные остаются последними полученными и приглушены
 let lastOk = 0, offTimer = null;
-function showOffline(text) {
+// строка состояния в шапке без связи: «служба не отвечает · данные на 02:23» (дизайн v2.2.0)
+function offSub() {
+  return (SERVER ? T("сервер не отвечает", "the server does not respond") : T("служба не отвечает", "the service does not respond"))
+    + (lastOk ? T(` · данные на ${hhmm(lastOk)}`, ` · data as of ${hhmm(lastOk)}`) : "");
+}
+// net — связи нет совсем (ответа нет); иначе служба ответила ошибкой, и баннер говорит её словами
+function showOffline(text, net) {
   document.body.classList.add("is-off");
   $("sub").classList.add("off");
-  $("sub").textContent = T("нет связи", "no connection");
+  $("sub").textContent = offSub();
   $("offline").dataset.text = text;
+  $("offline").dataset.net = net ? "1" : "";
   $("offline").hidden = false;
   tickOffline();
   if (!offTimer) offTimer = setInterval(tickOffline, 1000);
@@ -5078,11 +5119,27 @@ function showOffline(text) {
 // Ошибка и время данных — в role="alert" и меняются, только когда меняется текст; отсчёт — рядом, вне живой
 // области: иначе экранный диктор читал бы баннер заново каждую секунду.
 function tickOffline() {
+  const box = $("offline"), net = box.dataset.net === "1", tm = lastOk ? hhmm(lastOk) : "";
   const left = Math.max(0, Math.ceil((lastLoad + (document.hidden ? 15000 : 5000) - Date.now()) / 1000));
-  const text = [$("offline").dataset.text,
-    lastOk ? T(`Показаны данные на ${new Date(lastOk).toLocaleTimeString(LOC())}.`, `Showing the data as of ${new Date(lastOk).toLocaleTimeString(LOC())}.`) : ""].filter(Boolean).join(" ");
-  if ($("offtext").textContent !== text) $("offtext").textContent = text;
-  $("offcount").textContent = T(`Новая попытка через ${left} с.`, `Next try in ${left} s.`);
+  const head = net ? `<b>${T(SERVER ? "Сервер aiflow не отвечает." : "Служба не отвечает.", SERVER ? "The aiflow server does not respond." : "The service does not respond.")}</b>` : esc(box.dataset.text);
+  const html = head + (tm ? " " + esc(net ? T(`Ниже — данные на ${tm};`, `Below is the data as of ${tm};`) : T(`Показаны данные на ${tm}.`, `Showing the data as of ${tm}.`)) : "");
+  if ($("offtext")._h !== html) { $("offtext")._h = html; $("offtext").innerHTML = html; }
+  $("offcount").textContent = net && tm ? T(`следующая попытка через ${left} с.`, `next try in ${left} s.`) : T(`Следующая попытка через ${left} с.`, `Next try in ${left} s.`);
+  const note = net && !SERVER ? esc(T("Консоли сессий только показывают последний вывод. Проверить: ", "Session consoles only show the last output. Check: ")) + "<code>aiflow status</code>" : "";
+  if ($("offnote")._h !== note) { $("offnote")._h = note; $("offnote").innerHTML = note; }
+}
+// последняя активная задача смержена — уведомление: доска опустела не просто так (дизайн v2.2.0, «проекты без задач»)
+function lastMerged(prev, next) {
+  if (!prev) return "";
+  const live = new Set();
+  for (const p of prev.projects) for (const t of p.tasks || []) if (!isEnded(t)) live.add(p.key + "|" + t.id);
+  if (!live.size) return "";
+  let merged = "";
+  for (const p of next.projects) for (const t of p.tasks || []) {
+    if (!isEnded(t)) return "";
+    if (t.state === "merged" && live.has(p.key + "|" + t.id)) merged = t.id;
+  }
+  return merged;
 }
 function hideOffline() {
   lastOk = Date.now();
@@ -5103,7 +5160,9 @@ async function load() {
       if (psKey) { psTitle(); loadSettings(false); }  // заголовок и статус в окне настроек — на новом языке
     }
     if (selecting()) { pendingState = s; return; }
+    const merged = lastMerged(last, s);
     render(s);
+    if (merged) toast(T(`Задача ${merged} смержена`, `Task ${merged} is merged`));
     syncPulse();
     checkPendingOpen();
     // сессии подтягиваются в фоне: пока их нет, спросить ещё раз через секунду
@@ -5111,10 +5170,7 @@ async function load() {
   } catch (e) {
     if (e.silent) return;
     // ответ с ошибкой (на сервере — например, 403: пользователь не в разрешённой группе) — его текст
-    const text = e.status ? e.message : SERVER ? T("Сервер aiflow не отвечает.", "The aiflow server does not respond.")
-      : T("Панель не отвечает: служба остановлена (aiflow up) или порт занят.",
-        "The panel does not respond: the service is stopped (aiflow up) or the port is busy.");
-    showOffline(text);
+    showOffline(e.status ? e.message : "", !e.status);
   }
 }
 // ---------- консоли сессий ----------
@@ -6147,12 +6203,12 @@ function openFromLink() {
   if (redAct) return act(redAct, proj);
   act(approve ? "approve" : "retry", proj, approve || retry, undefined, true);
 }
-load().then(openFromLink, openFromLink);
-window.addEventListener("hashchange", openFromLink);
 // Обновляемся и в фоне, только реже. Так было: в фоне панель не обновлялась совсем, а браузер в Windows считает
 // скрытым и окно, которое просто перекрыто другим, — панель за окном терминала стояла, пока на неё не переключишься.
 let lastLoad = 0;
 const loadStamped = () => { lastLoad = Date.now(); return load(); };
+loadStamped().then(openFromLink, openFromLink);  // первая загрузка тоже с отметкой: отсчёт до повтора идёт от неё
+window.addEventListener("hashchange", openFromLink);
 setInterval(() => { if (!document.hidden || Date.now() - lastLoad >= 15000) loadStamped(); }, 5000);
 // Панель отставала от системного уведомления до 5 секунд: о событии она узнавала только своим опросом. Служба
 // отвечает на /api/wait, как только очередь изменилась, — обновляемся сразу. Опрос выше остаётся запасным.

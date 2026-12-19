@@ -559,6 +559,32 @@ public sealed partial class PanelTests : IDisposable
     }
 
     [Fact]
+    public void Board_states_loading_offline_no_tasks_no_projects()
+    {
+        var page = File.ReadAllText(PluginFile("ui.html"));
+
+        // loading: the skeleton stands in all three columns until the first answer replaces it
+        Assert.Matches(@"<div id=""plistrows"">\s*<div class=""prow""><button[^>]*disabled[^>]*>.*?подключение к службе…", page);
+        Assert.Matches(@"<div id=""steplist""><div class=""sskel""", page);
+        // the service does not answer: the banner sits in the board column, the header says so, the retry button is there
+        Assert.Matches(@"<div class=""board"">\s*<div class=""banner"" id=""offline"" hidden>", page);
+        Assert.Contains("служба не отвечает", page, StringComparison.Ordinal);
+        Assert.Contains("следующая попытка через ${left} с.", page, StringComparison.Ordinal);
+        Assert.Contains("<code>aiflow status</code>", page, StringComparison.Ordinal);
+        Assert.Contains("if (e.target.closest(\"#offretry\")) return loadStamped();", page, StringComparison.Ordinal);
+        // the way back needs no reload: an answer hides the banner, then the board is painted from it
+        Assert.Matches(@"const s = \(await api\(""GET"", ""/api/state""\)\)\.data;\s*hideOffline\(\);", page);
+        Assert.Contains("showOffline(e.status ? e.message : \"\", !e.status);", page, StringComparison.Ordinal);
+        // projects without tasks: a header only, the toast says what emptied the board
+        Assert.Contains("const open = !bare && !projClosed.has(p.key);", page, StringComparison.Ordinal);
+        Assert.Contains("Проектов нет — задач тоже.", page, StringComparison.Ordinal);
+        Assert.Contains("Задача ${merged} смержена", page, StringComparison.Ordinal);
+        // no projects: the invitation opens the dialog of the "+" button
+        Assert.Contains("Служба работает, но не знает ни одного проекта.", page, StringComparison.Ordinal);
+        Assert.Contains("if (e.target.closest(\"#addproj, [data-addproj]\")) return addProject();", page, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Plugin_page_loads_fonts_from_the_served_folder()
     {
         Assert.Contains("fonts/", File.ReadAllText(PluginFile("ui.html")), StringComparison.Ordinal);
