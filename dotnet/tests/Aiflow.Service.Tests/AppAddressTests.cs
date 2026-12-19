@@ -9,6 +9,15 @@ public abstract class AddressCase : ServiceCase
     protected readonly List<(string Base, string Action, string Tid, string Project, string? Extra)> _actions = [];
     protected (bool Ok, string Error, JsonObject Data) _answer = (true, string.Empty, new JsonObject());
 
+    /// <summary>The desktop windows: the foreground grants of the address.</summary>
+    protected readonly FakeWindows _desktop = new();
+
+    /// <summary>The grants made before each panel action.</summary>
+    protected readonly List<int> _grantsAtAction = [];
+
+    /// <summary>The pid of the running service (null: none).</summary>
+    protected int? _servicePid = 4242;
+
     protected AddressCase(string lang) : base(lang)
     {
         Seams = Seams with
@@ -18,15 +27,17 @@ public abstract class AddressCase : ServiceCase
                 _windows.Add(url);
                 return "браузер";
             },
+            Windows = _desktop,
         };
     }
 
     protected AppAddress Address(string panel = "http://127.0.0.1:8765/") => new(Seams, () => panel,
         (b, action, tid, project, extra) =>
         {
+            _grantsAtAction.Add(_desktop.Grants.Count);
             _actions.Add((b, action, tid, project, extra?.ToJsonString()));
             return _answer;
-        }, () => "tok");
+        }, () => "tok", servicePid: () => _servicePid);
 
     protected ToastItem OnlyToast() => Assert.Single(Assert.Single(Shown));
 }
@@ -167,6 +178,57 @@ public sealed class AppAddressTests() : AddressCase("ru")
 
         Assert.Equal([("http://127.0.0.1:8765/", "open_session", "a", "p1", null)], _actions);
         Assert.Empty(Shown);
+        Assert.Empty(_windows);
+    }
+
+    [Fact]
+    public void Open_chat_passes_the_foreground_to_the_service_before_the_panel_action()
+    {
+        Address().Open("aiflow://open?id=a&project=p1");
+
+        Assert.Equal(["4242"], _desktop.Grants);
+        Assert.Equal([1], _grantsAtAction);
+    }
+
+    [Fact]
+    public void Without_a_running_service_pid_there_is_no_grant_and_the_action_still_runs()
+    {
+        _servicePid = null;
+
+        Assert.Equal(0, Address().Open("aiflow://open?id=a&project=p1"));
+
+        Assert.Empty(_desktop.Grants);
+        Assert.Single(_actions);
+    }
+
+    [Fact]
+    public void Open_chat_in_a_panel_terminal_shows_the_panel_at_the_task()
+    {
+        _answer = (true, string.Empty, new JsonObject { ["ok"] = true, ["terminal"] = "t1" });
+
+        Assert.Equal(0, Address().Open("aiflow://open?id=a&project=p1"));
+
+        Assert.Equal(["http://127.0.0.1:8765/#open=a&project=p1"], _windows);
+        Assert.Empty(Shown);
+    }
+
+    [Fact]
+    public void Open_chat_in_the_panel_without_a_terminal_still_shows_the_panel_at_the_task()
+    {
+        _answer = (true, string.Empty, new JsonObject { ["ok"] = true, ["terminal"] = null, ["kind"] = "none" });
+
+        Assert.Equal(0, Address().Open("aiflow://open?id=a&project=p1"));
+
+        Assert.Equal(["http://127.0.0.1:8765/#open=a&project=p1"], _windows);
+    }
+
+    [Fact]
+    public void Open_chat_in_an_external_terminal_shows_no_panel()
+    {
+        _answer = (true, string.Empty, new JsonObject { ["ok"] = true, ["where"] = "Windows Terminal", ["command"] = "claude" });
+
+        Assert.Equal(0, Address().Open("aiflow://open?id=a&project=p1"));
+
         Assert.Empty(_windows);
     }
 

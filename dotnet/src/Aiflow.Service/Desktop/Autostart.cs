@@ -34,6 +34,9 @@ public sealed record DesktopPlaces
     /// <summary>The key of the <c>aiflow://</c> scheme under <c>HKCU</c>.</summary>
     public string ProtocolKey { get; init; } = PanelLinks.ProtocolKey;
 
+    /// <summary>The key of the AppUserModelId of the notifications under <c>HKCU</c> (<see cref="ToastAppId"/>).</summary>
+    public string AppIdKey { get; init; } = ToastAppId.Key;
+
     /// <summary>The key of the user environment under <c>HKCU</c> (its <c>Path</c>).</summary>
     public string EnvironmentKey { get; init; } = "Environment";
 

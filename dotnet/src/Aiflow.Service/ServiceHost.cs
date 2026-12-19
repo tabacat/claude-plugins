@@ -925,7 +925,8 @@ public sealed class ServiceHost : IEventSink
     /// <summary>
     /// The steps of <c>serve</c> after <c>service.json</c> is written: on Windows the old Start menu shortcut goes and
     /// <c>aiflow://</c> is registered (the buttons of the notifications: an http address would open the browser, not the
-    /// app); everywhere the traces of the old delivery go (launchers, the old terminal command) and a removed or stale
+    /// app) and a missing or stale AppUserModelId of the notifications is written again (in every build, dev too);
+    /// everywhere the traces of the old delivery go (launchers, the old terminal command) and a removed or stale
     /// autostart comes back pointing at this executable. Each failure is one line of the log, and the service starts
     /// anyway.
     /// </summary>
@@ -953,6 +954,18 @@ public sealed class ServiceHost : IEventSink
             catch (Exception e)
             {
                 LogLine($"адреса aiflow://… не зарегистрированы: {e.Message}");
+            }
+
+            try
+            {
+                if (Seams.RegisterToastApp())
+                {
+                    LogLine($@"уведомления показываются от имени aiflow (HKCU\{Desktop.ToastAppId.Key})");
+                }
+            }
+            catch (Exception e)
+            {
+                LogLine($"отправитель уведомлений aiflow не зарегистрирован: {e.Message}");
             }
         }
 

@@ -11,40 +11,79 @@ public sealed record ToastCommand(IReadOnlyList<string> Args, IReadOnlyDictionar
 
 /// <summary>
 /// System notifications (<c>_toast</c>, <c>show_toasts</c>, <c>clear_toasts</c> of <c>aiflow.py</c>): Windows through
-/// Windows PowerShell and WinRT, macOS through <c>osascript</c>, Linux through <c>notify-send</c>. Nothing happens, and
+/// Windows PowerShell and WinRT under the own AppUserModelId of aiflow (<see cref="ToastAppId"/>), macOS through <c>osascript</c>, Linux through <c>notify-send</c>. Nothing happens, and
 /// nothing is said, when there is no program to show them with. The start of the program is a seam, so that tests read
 /// the command line and the environment without showing anything.
 /// </summary>
 /// <param name="platform"><c>windows</c>, <c>macos</c> or <c>linux</c> (<see cref="Launcher.CurrentPlatform"/>).</param>
 /// <param name="which"><c>shutil.which</c>.</param>
 /// <param name="start">Starts the program and does not wait for it.</param>
-public sealed class Notifier(string platform, Func<string, string?> which, Action<ToastCommand> start)
+/// <param name="app">
+/// The AppUserModelId the notifications are shown and cleared under (Windows), asked for each notification; null: the
+/// one of Windows PowerShell (<see cref="PowerShellApp"/>).
+/// </param>
+public sealed class Notifier(string platform, Func<string, string?> which, Action<ToastCommand> start, Func<string>? app = null)
 {
-    /// <summary><c>TOAST_APP</c>: the application id of Windows PowerShell; notifications are shown and cleared under it.</summary>
-    public const string ToastApp = "{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\\WindowsPowerShell\\v1.0\\powershell.exe";
+    /// <summary>
+    /// <c>TOAST_APP</c>: the application id of Windows PowerShell; notifications fall back to it when the own id of
+    /// aiflow (<see cref="ToastAppId"/>) is not registered.
+    /// </summary>
+    public const string PowerShellApp = "{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\\WindowsPowerShell\\v1.0\\powershell.exe";
 
     private const string Head = "$ErrorActionPreference='Stop';"
         + "[void][Windows.UI.Notifications.ToastNotificationManager,Windows.UI.Notifications,ContentType=WindowsRuntime];";
 
-    /// <summary>The script that shows a notification from <c>AIFLOW_TOAST_XML</c>, <c>AIFLOW_TOAST_TAG</c>, <c>AIFLOW_TOAST_GROUP</c>.</summary>
-    public const string ShowScript = Head
+    /// <summary>
+    /// The script that shows a notification from <c>AIFLOW_TOAST_XML</c>, <c>AIFLOW_TOAST_TAG</c>,
+    /// <c>AIFLOW_TOAST_GROUP</c> under the application id <paramref name="appId"/>.
+    /// </summary>
+    public static string ShowScript(string appId) => Head
         + "[void][Windows.Data.Xml.Dom.XmlDocument,Windows.Data.Xml.Dom.XmlDocument,ContentType=WindowsRuntime];"
         + "$x=New-Object Windows.Data.Xml.Dom.XmlDocument;"
         + "$x.LoadXml($env:AIFLOW_TOAST_XML);"
         + "$n=[Windows.UI.Notifications.ToastNotification]::new($x);"
         + "if($env:AIFLOW_TOAST_TAG){$n.Tag=$env:AIFLOW_TOAST_TAG;$n.Group=$env:AIFLOW_TOAST_GROUP};"
-        + "[Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier('" + ToastApp + "').Show($n)";
+        + "[Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier(" + Quote(appId) + ").Show($n)";
 
-    /// <summary>The script that removes the notifications of <c>AIFLOW_TOAST_TAG</c> and <c>AIFLOW_TOAST_GROUP</c>.</summary>
-    public const string ClearScript = Head
+    /// <summary>
+    /// The script that removes the notifications of <c>AIFLOW_TOAST_TAG</c> and <c>AIFLOW_TOAST_GROUP</c> shown under
+    /// the application id <paramref name="appId"/>.
+    /// </summary>
+    public static string ClearScript(string appId) => Head
         + "[Windows.UI.Notifications.ToastNotificationManager]::History.Remove("
-        + "$env:AIFLOW_TOAST_TAG,$env:AIFLOW_TOAST_GROUP,'" + ToastApp + "')";
+        + "$env:AIFLOW_TOAST_TAG,$env:AIFLOW_TOAST_GROUP," + Quote(appId) + ")";
 
     private const string MacScript = "display notification (system attribute \"AIFLOW_TOAST_TEXT\") "
         + "with title (system attribute \"AIFLOW_TOAST_TITLE\")";
 
-    /// <summary>The notifier of this machine: the real programs.</summary>
-    public static Notifier Real() => new(Launcher.CurrentPlatform, ProcessRunner.Which, StartHidden);
+    /// <summary>The notifier of this machine: the real programs, the own id of aiflow when it is registered.</summary>
+    public static Notifier Real()
+    {
+        var places = new DesktopPlaces();
+        return new(Launcher.CurrentPlatform, ProcessRunner.Which, StartHidden, () => ToastAppId.ForToasts(places));
+    }
+
+    // the id of this notification: a registry that cannot be read is the PowerShell id, the notification is still shown
+    private string AppId()
+    {
+        if (app is null)
+        {
+            return PowerShellApp;
+        }
+
+        try
+        {
+            return app() is { Length: > 0 } id ? id : PowerShellApp;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Security.SecurityException
+            or InvalidOperationException)
+        {
+            return PowerShellApp;
+        }
+    }
+
+    // a PowerShell string in single quotes
+    private static string Quote(string s) => "'" + s.Replace("'", "''", StringComparison.Ordinal) + "'";
 
     /// <summary>
     /// <c>_toast</c>: one notification. <paramref name="link"/> and <paramref name="actions"/> (the click and the buttons)
@@ -67,7 +106,7 @@ public sealed class Notifier(string platform, Func<string, string?> which, Actio
             case "windows":
                 if (PowerShell() is { } exe)
                 {
-                    Run(new ToastCommand([exe, .. HiddenArgs(ShowScript)], env));
+                    Run(new ToastCommand([exe, .. HiddenArgs(ShowScript(AppId()))], env));
                 }
 
                 break;
@@ -104,7 +143,7 @@ public sealed class Notifier(string platform, Func<string, string?> which, Actio
             return;
         }
 
-        Run(new ToastCommand([exe, .. HiddenArgs(ClearScript)],
+        Run(new ToastCommand([exe, .. HiddenArgs(ClearScript(AppId()))],
             new Dictionary<string, string>(StringComparer.Ordinal) { ["AIFLOW_TOAST_TAG"] = tag.Tag, ["AIFLOW_TOAST_GROUP"] = tag.Group }));
     }
 

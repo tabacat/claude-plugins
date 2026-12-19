@@ -19,7 +19,14 @@ public sealed partial class Opener(ServiceSeams seams)
     {
         var m = SchemeRegex().Match(url);
         var scheme = m.Success ? m.Groups[1].Value.ToLowerInvariant() : string.Empty;
-        return scheme is "http" or "https" && seams.ShellOpen(url.Trim());
+        if (scheme is not ("http" or "https"))
+        {
+            return false;
+        }
+
+        // the service is a background process: the browser it starts or activates may take the foreground
+        seams.Windows.AllowAnyForeground();
+        return seams.ShellOpen(url.Trim());
     }
 
     /// <summary>
