@@ -171,11 +171,7 @@ public static class DoctorCommand
     }
 
     /// <summary>The names of the queue labels in the project's settings (<c>LABEL_SPECS</c> order).</summary>
-    public static List<string> LabelNames(Store store)
-    {
-        var labels = store.Config()["labels"] as JsonObject;
-        return [.. Labels.Specs.Select(s => Py.Str(labels?[s.Key]))];
-    }
+    public static List<string> LabelNames(Store store) => Aiflow.Service.ProjectSetup.LabelNames(store);
 
     // without plan-approved the plan approval is not set; init may not have created them (gh ran as another account)
     private static (bool Ok, string Line) LabelsCheck(CliSeams seams, Store store, string root)
