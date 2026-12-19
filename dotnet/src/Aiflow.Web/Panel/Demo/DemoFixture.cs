@@ -1091,7 +1091,7 @@ public static class DemoFixture
             }[v];
             // the offset of `now`, so that the string sort by `at` stays the time order
             events.Add(new JsonObject { ["at"] = Time.Iso(midnight.AddDays(-1).AddHours(yesterday.Item2).ToOffset(now.Offset)), ["kind"] = yesterday.Item1, ["task"] = null, ["text"] = yesterday.Item3 });
-            events.Add(new JsonObject { ["at"] = Time.Iso(midnight.AddDays(-3).AddHours(older.Item2).ToOffset(now.Offset)),["kind"] = older.Item1, ["task"] = null, ["text"] = older.Item3 });
+            events.Add(new JsonObject { ["at"] = Time.Iso(midnight.AddDays(-3).AddHours(older.Item2).ToOffset(now.Offset)), ["kind"] = older.Item1, ["task"] = null, ["text"] = older.Item3 });
         }
 
         return new JsonArray([.. events.OrderByDescending(e => Py.Str(e!["at"]), StringComparer.Ordinal).Select(e => e!.DeepClone())]);
