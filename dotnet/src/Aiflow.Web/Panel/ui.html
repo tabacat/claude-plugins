@@ -135,30 +135,21 @@
 
 <div class="tabpanel" data-panel="stats" role="tabpanel" hidden>
 <section id="daily">
-  <div class="filters">
-    <label><span data-en="Period">Период</span><select id="dperiod">
-      <option value="7" data-en="7 days">7 дней</option>
-      <option value="30" selected data-en="30 days">30 дней</option>
-      <option value="90" data-en="90 days">90 дней</option>
-    </select></label>
-    <label><span data-en="Project">Проект</span><select id="dproj"><option value="" data-en="all projects">все проекты</option></select></label>
+  <div class="dhead">
+    <h1 id="dttl" data-en="Statistics">Статистика</h1>
+    <button type="button" class="dall" id="dall" data-stats-all hidden data-en="All projects">Все проекты</button>
+    <span class="seg dper" id="dperiods" role="radiogroup" aria-label="Период" data-en-aria-label="Period">
+      <button type="button" role="radio" data-dperiod="7" aria-checked="true" data-en="This week">Эта неделя</button>
+      <button type="button" role="radio" data-dperiod="30" aria-checked="false" tabindex="-1" data-en="30 days">30 дней</button>
+      <button type="button" role="radio" data-dperiod="90" aria-checked="false" tabindex="-1" data-en="90 days">90 дней</button>
+    </span>
   </div>
-  <div class="tiles" id="dtiles"></div>
-  <div class="charts" id="dcharts">
-    <figure id="ch-cost"></figure>
-    <figure id="ch-tokens"></figure>
-    <figure id="ch-tpt"></figure>
-    <figure id="ch-cache"></figure>
-    <figure id="ch-tasks"></figure>
-    <figure id="ch-lines"></figure>
-  </div>
-  <details class="dtable"><summary data-en="Table by day">Таблица по дням</summary><div class="wrap" id="dtable"></div></details>
-  <div class="note" id="dnote"></div>
-</section>
-<section id="stats" hidden>
-  <h2 data-en="Summary for 30 days">Сводка за 30 дней</h2>
-  <div id="statsbody"></div>
-  <div class="note" data-en="Tasks created in the last 30 days, not counting questions and discussions. Time in a stage is the median over the tasks that were in it. For another period: <code>aiflow stats --days N</code> in the project folder.">Задачи, созданные за последние 30 дней, без вопросов и обсуждений. Время в стадии — медиана по задачам, которые в ней были. За другой срок — <code>aiflow stats --days N</code> в каталоге проекта.</div>
+  <div class="dtiles" id="dtiles"></div>
+  <div class="dbody" id="dcharts"></div>
+  <section class="dprojs" id="dprojs" aria-labelledby="dprojsttl" hidden></section>
+  <details class="dtable"><summary><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M4 2l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg><span data-en="Table by day">Таблица по дням</span><span class="c" id="dtcount"></span></summary><div class="wrap" id="dtable"></div></details>
+  <p class="note" id="dnote"></p>
+  <div class="ctip" id="dtip" role="tooltip" hidden></div>
 </section>
 
 </div>

@@ -7,7 +7,7 @@ import { measureSteps } from "./columns.js";
 import { ensureVersion, maybeAutoCheck } from "./version.js";
 import { loadMachine } from "./settings.js";
 import { loadAudit, loadNodes } from "./server.js";
-import { daily, fillProjects, loadDaily } from "./stats.js";
+import { loadDaily } from "./stats.js";
 
 // ---------- вкладки ----------
 // вкладки, которые видны в этом режиме: статистика — у службы, ноды и журнал — у сервера
@@ -43,9 +43,8 @@ export function renderTabs() {
   $("upage").hidden = SERVER;
   // окно «Расход» живёт вместе с доской: раз в минуту, пока открыто, и сразу после смены проекта слева
   if (S.tab === "usage" && !SERVER && document.visibilityState === "visible") loadUsage();
-  const keys = (S.last ? S.last.projects : []).map(p => p.key).join(",");
-  if (keys !== daily.keys) { daily.keys = keys; fillProjects(); }
-  if (S.tab === "stats") loadDaily();  // раз в минуту: графики живут вместе с доской
+  // раз в минуту и сразу при смене периода или проекта слева: графики живут вместе с доской
+  if (S.tab === "stats" && document.visibilityState === "visible") loadDaily();
 }
 
 // The top-level statements of this part of the old script, in their order.

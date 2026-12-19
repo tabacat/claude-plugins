@@ -289,22 +289,33 @@ public static class DemoFixture
         return new JsonObject { ["waiting"] = waiting, ["projects"] = names, ["active"] = active, ["paused"] = paused };
     }
 
-    /// <summary>The answer of <c>/api/daily</c>: 30 days of every project, the last day today.</summary>
-    public static JsonObject Daily(string scenario, DateTimeOffset now)
+    /// <summary>The period of <c>/api/daily</c> when the query has none.</summary>
+    public const int DailyDays = 30;
+
+    /// <summary>
+    /// The answer of <c>/api/daily</c>: <paramref name="days"/> days (1–365, as the real route), the last day today. A known
+    /// <paramref name="project"/> gets its share of the numbers; an empty or unknown one, every project.
+    /// </summary>
+    public static JsonObject Daily(string scenario, int days, string project, DateTimeOffset now)
     {
+        days = Math.Clamp(days, 1, 365);
         var projects = Projects(scenario, now);
+        var keys = projects.OfType<JsonObject>().Select(p => Py.Str(p["key"])).ToList();
+        var share = !string.IsNullOrEmpty(project) && keys.Contains(project)
+            ? DemoShare(project) / keys.Sum(DemoShare)
+            : 1.0;
         var rows = new JsonArray();
         if (projects.Count > 0)
         {
-            for (var i = 29; i >= 0; i--)
+            for (var i = days - 1; i >= 0; i--)
             {
-                rows.Add(DailyRow(now.UtcDateTime.Date.AddDays(-i), i));
+                rows.Add(DailyRow(now.UtcDateTime.Date.AddDays(-i), i, share));
             }
         }
 
         return new JsonObject
         {
-            ["days"] = 30,
+            ["days"] = days,
             ["rows"] = rows,
             ["unpriced"] = new JsonArray(),
             ["projects"] = new JsonArray([.. projects.OfType<JsonObject>().Select(p => (JsonNode?)new JsonObject
@@ -580,7 +591,7 @@ public static class DemoFixture
 
     // ---------- the board ----------
 
-    private static JsonArray Board(DateTimeOffset now, GoalView goal) =>
+    private static JsonArray Board(DateTimeOffset now, GoalView goal) => WithStats(
     [
         Analytics(now, goal),
         BillingWorker(now),
@@ -589,7 +600,7 @@ public static class DemoFixture
         Project("infra", "main", 2, now, [], baseCi: BaseCi(now, "main", "ok", ("deploy", "ok"), ("lint", "ok")), cd: "fail"),
         MobileApp(now),
         ShopApi(now),
-    ];
+    ]);
 
     private static JsonArray Empty(DateTimeOffset now) =>
     [
@@ -1405,12 +1416,15 @@ public static class DemoFixture
         ["at"] = Ago(now, minutesAgo),
     };
 
-    // a day of the charts: numbers that vary from day to day but are the same on every request
-    private static JsonObject DailyRow(DateTime date, int daysAgo)
+    // a day of the charts: numbers that vary from day to day but are the same on every request; share — one project's part
+    private static JsonObject DailyRow(DateTime date, int daysAgo, double share)
     {
         var k = ((daysAgo * 7) + 3) % 11;
-        var created = 2 + (k % 5);
-        var finished = 1 + ((k + 2) % 5);
+        int Part(int v) => (int)Math.Round(v * share);
+        long PartL(long v) => (long)Math.Round(v * share);
+        double Money(double v) => Math.Round(v * share, 4);
+        var created = Part(2 + (k % 5));
+        var finished = Part(1 + ((k + 2) % 5));
         JsonObject Roles(double planner, double worker, double reviewer, double coordinator) => new()
         {
             ["planner"] = planner,
@@ -1418,15 +1432,15 @@ public static class DemoFixture
             ["reviewer"] = reviewer,
             ["coordinator"] = coordinator,
         };
-        JsonObject Cache(long input, long read, long write) => new() { ["input"] = input, ["cache_read"] = read, ["cache_write"] = write };
+        JsonObject Cache(long input, long read, long write) => new() { ["input"] = PartL(input), ["cache_read"] = PartL(read), ["cache_write"] = PartL(write) };
         return new JsonObject
         {
             ["date"] = date.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture),
             ["created"] = created,
             ["finished"] = finished,
-            ["cancelled"] = k == 4 ? 1 : 0,
-            ["cost"] = Roles(0.4 + (k * 0.05), 1.2 + (k * 0.15), 0.3 + (k * 0.04), 0.1),
-            ["tokens"] = Roles(40_000 + (k * 3_000), 160_000 + (k * 12_000), 30_000 + (k * 2_500), 8_000),
+            ["cancelled"] = k == 4 && share >= 0.2 ? 1 : 0,
+            ["cost"] = Roles(Money(0.4 + (k * 0.05)), Money(1.2 + (k * 0.15)), Money(0.3 + (k * 0.04)), Money(0.1)),
+            ["tokens"] = Roles(PartL(40_000 + (k * 3_000)), PartL(160_000 + (k * 12_000)), PartL(30_000 + (k * 2_500)), PartL(8_000)),
             ["finished_tokens"] = new JsonObject
             {
                 ["planner"] = 35_000 * finished,
@@ -1436,7 +1450,91 @@ public static class DemoFixture
             ["cache"] = Cache(20_000 + (k * 1_000), 900_000 + (k * 40_000), 60_000),
             ["cache_claude"] = Cache(15_000 + (k * 800), 700_000 + (k * 30_000), 45_000),
             ["cache_reviewer"] = Cache(5_000 + (k * 200), 200_000 + (k * 10_000), 15_000),
-            ["lines"] = new JsonObject { ["added"] = 300 + (k * 60), ["deleted"] = 80 + (k * 15), ["prs"] = finished },
+            ["lines"] = new JsonObject { ["added"] = Part(300 + (k * 60)), ["deleted"] = Part(80 + (k * 15)), ["prs"] = finished },
+        };
+    }
+
+    // the part of the whole flow a demo project has: the charts of one project are its share of all
+    private static double DemoShare(string key) => key switch
+    {
+        "shop-api" => 0.31,
+        "mobile-app" => 0.24,
+        "billing-worker" => 0.17,
+        "analytics" => 0.14,
+        "docs-site" => 0.06,
+        "infra" => 0.05,
+        "design-tokens" => 0.03,
+        _ => 0.1,
+    };
+
+    // p.stats of the board projects (the shape of Stats.Build): tasks of the last 30 days, the reasons they needed a person,
+    // the review rounds, the lead time, the time by stage and the cost
+    private static JsonArray WithStats(JsonArray projects)
+    {
+        foreach (var p in projects.OfType<JsonObject>())
+        {
+            p["stats"] = Py.Str(p["key"]) switch
+            {
+                "shop-api" => StatsOf(38, 31, 3, 4, 14, [("asks", 7), ("ci", 5), ("paths", 4), ("silent", 3)], 1.9, 9.4, 26, 14.2, 512),
+                "mobile-app" => StatsOf(27, 22, 2, 3, 8, [("asks", 5), ("denied", 3), ("rounds", 2)], 1.6, 11.2, 31, 16.8, 437),
+                "billing-worker" => StatsOf(19, 15, 1, 3, 5, [("ci", 3), ("asks", 2), ("merge", 1)], 1.4, 8.1, 20, 12.4, 236),
+                "analytics" => StatsOf(14, 12, 0, 2, 2, [("asks", 2)], 1.2, 6.3, 14, 9.1, 131),
+                "docs-site" => StatsOf(7, 6, 0, 1, 1, [("paths", 1)], 1.0, 4.7, 9, 5.3, 38),
+                "infra" => StatsOf(5, 4, 1, 0, 1, [("noci", 2)], 1.0, 3.9, 8, 6.0, 29),
+                "design-tokens" => StatsOf(3, 3, 0, 0, 0, [], 1.0, 2.2, 4, 3.8, 11),
+                _ => null,
+            };
+        }
+
+        return projects;
+    }
+
+    private static JsonObject StatsOf(int tasks, int finished, int cancelled, int active, int asked, (string Code, int N)[] codes,
+        double rounds, double leadMedian, double leadP90, double costMedian, double costTotal)
+    {
+        // hours per task in each stage of Stats.Stages, in its order; waiting for a person grows with the share of such tasks
+        (string State, double Hours, int Tasks)[] stages =
+        [
+            ("planning", 0.35, tasks), ("plan_check", 0.1, tasks), ("plan_review", 0.12, tasks), ("approved", 0.05, tasks),
+            ("in_progress", 2.1, finished + active), ("ready", 0.9, finished), ("in_review", 0.6 + (rounds * 0.55), finished),
+            ("needs_human", 1.2 + (asked * 6.0 / tasks), asked),
+        ];
+        var stageRows = new JsonArray();
+        foreach (var (state, hours, n) in stages.Where(s => s.Tasks > 0))
+        {
+            stageRows.Add(new JsonObject
+            {
+                ["state"] = state,
+                ["label"] = TaskStates.StageLabel.GetValueOrDefault(state, state),
+                ["tasks"] = n,
+                ["median"] = Math.Round(hours, 2),
+                ["total"] = Math.Round(hours * n, 1),
+            });
+        }
+
+        return new JsonObject
+        {
+            ["days"] = 30,
+            ["tasks"] = tasks,
+            ["finished"] = finished,
+            ["cancelled"] = cancelled,
+            ["active"] = active,
+            ["human"] = new JsonObject
+            {
+                ["tasks"] = asked,
+                ["times"] = codes.Sum(c => c.N),
+                ["codes"] = new JsonArray([.. codes.Select(c => (JsonNode?)new JsonObject
+                {
+                    ["code"] = c.Code,
+                    ["label"] = HumanCodes.Codes[c.Code],
+                    ["n"] = c.N,
+                })]),
+            },
+            ["rounds"] = new JsonObject { ["by_round"] = new JsonObject(), ["reviewed"] = finished, ["average"] = rounds },
+            ["hours"] = new JsonObject { ["median"] = leadMedian, ["p90"] = leadP90, ["tasks"] = finished },
+            ["stages"] = stageRows,
+            ["cost"] = new JsonObject { ["total"] = costTotal, ["median"] = costMedian, ["tasks"] = finished },
+            ["cycles"] = new JsonArray(),
         };
     }
 

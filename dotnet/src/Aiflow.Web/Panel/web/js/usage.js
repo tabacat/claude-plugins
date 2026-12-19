@@ -2,8 +2,7 @@
 // Moved from the inline script of ui.html; main.js calls initUsage() in the old statement order.
 import { S } from "./state.js";
 import { $, LOC, SERVER, T, api, esc, pl, pname } from "./core.js";
-import { many } from "./dialogs.js";
-import { dis, hitText, money, num, shortModel } from "./actions.js";
+import { dis, hitText, num, shortModel } from "./actions.js";
 import { limCard, limProviders } from "./limits.js";
 import { setHTML } from "./render.js";
 import { showTab } from "./tabs.js";
@@ -127,44 +126,6 @@ export function renderUsagePage() {
     + `<p class="unote">${note}${esc(unpriced)}</p>`);
 }
 export function openUsage() { showTab("usage"); }
-
-function hours(h) {
-  return h == null ? "—" : h < 1 ? Math.round(h * 60) + T(" мин", " min") : h < 48 ? h.toFixed(1) + T(" ч", " h")
-    : (h / 24).toFixed(1) + T(" дн", " d");
-}
-
-function statRows(rows) {
-  return `<table>${rows.map(([n, text]) => `<tr><td class="n">${n}</td><td>${text}</td></tr>`).join("")}</table>`;
-}
-
-export function renderStats() {
-  const blocks = [];
-  for (const p of S.last.projects) {
-    const s = p.stats;
-    if (!s || !s.tasks) continue;
-    const h = s.human, r = s.rounds, cols = [];
-    const pct = Math.floor(h.tasks * 100 / s.tasks);
-    cols.push(`<div><h4>${T(`Уходили к человеку: ${h.tasks} из ${s.tasks} задач (${pct}%), всего ${h.times} раз`,
-      `Went to a human: ${h.tasks} of ${s.tasks} ${pl(s.tasks, "task", "tasks")} (${pct}%), ${h.times} ${pl(h.times, "time", "times")} in all`)}</h4>`
-      + (h.codes.length ? statRows(h.codes.map(c => [c.n, esc(c.label)])) : T("ни разу", "never")) + `</div>`);
-    if (s.stages.length) cols.push(`<div><h4>${T("Время в стадии", "Time in stage")}</h4>${statRows(s.stages.map(x => [hours(x.median), esc(x.label)]))}</div>`);
-    const sum = [];
-    if (r.reviewed) sum.push([r.average, T("раунда ревью до одобрения в среднем: ", "review rounds before approval on average: ")
-      + Object.entries(r.by_round).map(([k, n]) => `${k} — ${n}`).join(", ")]);
-    if (s.hours.tasks) sum.push([hours(s.hours.median), T(`от постановки до готовности (90% задач — до ${hours(s.hours.p90)})`,
-      `from giving the task to done (90% of tasks within ${hours(s.hours.p90)})`)]);
-    if (s.cost.tasks) sum.push([money(s.cost.median), T(`цена выполненной задачи, всего ${money(s.cost.total)}`,
-      `cost of a finished task, ${money(s.cost.total)} in all`)]);
-    if ((s.cycles || []).length) cols.push(`<div><h4>${T("Циклов модели на выполненную задачу", "Model cycles per finished task")}</h4>${statRows(s.cycles.map(c => [c.median, esc(c.label)]))}</div>`);
-    if (sum.length) cols.push(`<div><h4>${T("Ревью, срок, цена", "Review, time, cost")}</h4>${statRows(sum)}</div>`);
-    blocks.push(`<div class="st">${many() ? `<h3>${esc(pname(p))}</h3>` : ""}`
-      + `<p>${T(`Задач: ${s.tasks} — выполнено ${s.finished}, снято ${s.cancelled}, идут ${s.active}`,
-        `Tasks: ${s.tasks} — finished ${s.finished}, cancelled ${s.cancelled}, running ${s.active}`)}</p>`
-      + `<div class="cols">${cols.join("")}</div></div>`);
-  }
-  $("stats").hidden = blocks.length === 0;
-  setHTML($("statsbody"), blocks.join(""));
-}
 
 export function tone(t) {
   if (t.state === "merged" || t.state === "done" || t.state === "answered") return "done";

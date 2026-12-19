@@ -102,7 +102,9 @@ public sealed class DemoPanel(string scenario, TimeProvider time) : IActionTarge
         {
             ("GET", "/api/state") => await StateAsync(context, current),
             ("GET", "/api/settings") => Json(DemoFixture.Settings()),
-            ("GET", "/api/daily") => Json(DemoFixture.Daily(current, time.GetUtcNow())),
+            ("GET", "/api/daily") => Json(DemoFixture.Daily(current,
+                int.TryParse(request.Query["days"].LastOrDefault(), out var days) ? days : DemoFixture.DailyDays,
+                request.Query["project"].LastOrDefault() ?? string.Empty, time.GetUtcNow())),
             ("GET", "/api/usage") => Json(DemoFixture.Usage(current, request.Query["period"].LastOrDefault() ?? string.Empty,
                 request.Query["project"].LastOrDefault() ?? string.Empty, time.GetUtcNow())),
             ("GET", "/api/version") => Json(DemoFixture.Version()),
