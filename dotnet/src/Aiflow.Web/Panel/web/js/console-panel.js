@@ -354,7 +354,8 @@ async function conFollow(c, t) {
     if (c.kind !== "attach") return;
     c.followed = old;
     if (c.terminal) await conDetach(c);
-    if (c.sid !== old || c.view === "text") return;  // пока закрывали терминал, вкладку открыли на другой сессии
+    // пока закрывали терминал, вкладку открыли снова («Продолжить», другая сессия): новую консоль не прячем
+    if (c.sid !== old || c.view === "text" || c.terminal || c.busy || c.kind !== "attach") return;
     c.view = "text";
     c.sel = me.key;
     conSave();
