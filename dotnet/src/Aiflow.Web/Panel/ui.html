@@ -60,6 +60,8 @@
   --ring: 0 0 0 3px rgba(31, 79, 168, .35); --ring-field: 0 0 0 3px rgba(31, 79, 168, .2);
   /* лимиты подписок: заливка шкалы по состоянию окна, дорожка, слово «в норме» */
   --lim-ok: #4F7FD6; --lim-pace: #C98A1F; --lim-out: #B3261E; --lim-track: #E6EBF3; --lim-good: #2E7D4F; --link: #1F4FA8;
+  /* строка проекта в таблице «Расхода» */
+  --u-proj: #F4F6F3;
   --pr-open: #1F7A3A; --pr-draft: #E4E8E4; --pr-draft-ink: #3F4741; --pr-merged: #6F42C1; --pr-closed: #B3261E;
   /* заливка смерженного бруска и его образца в легенде — одна в обеих темах: на ней белый текст */
   --merged-fill: #6F42C1;
@@ -72,7 +74,7 @@
   --sh-toast: 0 8px 28px rgba(20, 30, 22, .25);
   --scrim: rgba(28, 33, 29, .45); --tip-bg: #1C211D; --tip-ink: #FFFFFF; --toast-bg: #1C211D; --toast-err: #8C1D18; --toast-link: #9FC0FF;
   /* страница настроек: «получены в…», предупреждение, кружок невыбранного варианта */
-  --st-ok: #2E7D4F; --st-warn: #8A520A; --st-off: #8F978F;
+  --st-ok: #2E7D4F; --st-warn: #8A520A; --st-off: #8F978F; --st-badge: #E8EFFB;
 }
 @media (prefers-color-scheme: dark) {
   :root {
@@ -96,6 +98,7 @@
     --ci-bar-queue: color-mix(in srgb, var(--hook-wait) 55%, var(--surface)); --ci-cancel: var(--faint); --menu-focus: var(--focus-bg);
     --sh-ci: var(--sh-pop); --ring: 0 0 0 3px rgba(143, 179, 245, .45); --ring-field: 0 0 0 3px rgba(143, 179, 245, .3);
     --lim-ok: #7FA6EE; --lim-pace: #E3A23A; --lim-out: #F08A7C; --lim-track: #2C3542; --lim-good: #62B686; --link: #8FB3F5;
+    --u-proj: #232B25;
     --pr-open: #238636; --pr-draft: #2C352F; --pr-draft-ink: #C9D1CB; --pr-merged: #8957E5; --pr-closed: #DA3633;
     --focus: 0 0 0 3px rgba(143, 179, 245, .45), 0 0 0 1px #8FB3F5;
     --sh-head: 0 2px 10px rgba(0, 0, 0, .35);
@@ -103,7 +106,7 @@
     --sh-dialog: 0 24px 64px rgba(0, 0, 0, .6), 0 0 0 1px #333D36;
     --sh-toast: 0 8px 28px rgba(0, 0, 0, .5), 0 0 0 1px #333D36;
     --scrim: rgba(0, 0, 0, .6); --tip-bg: #EEF2EF; --tip-ink: #111613; --toast-bg: #232B25; --toast-err: #8C1D18; --toast-link: #9FC0FF;
-    --st-ok: #62B686; --st-warn: #E3A23A; --st-off: #6B786F;
+    --st-ok: #62B686; --st-warn: #E3A23A; --st-off: #6B786F; --st-badge: #1C2A44;
   }
 }
 * { box-sizing: border-box; }
@@ -878,44 +881,53 @@ button.bh.go:hover .bn { text-decoration: underline; text-underline-offset: 3px;
 .lv-ok { color: var(--ink); } .lv-pace { color: var(--w-wait); } .lv-high, .lv-out { color: var(--w-fail); } .lv-none { color: var(--faint); }
 
 /* Окно «Расход» (служба): карточки лимитов, период, плитки итогов, таблица проект → задача */
-#upage { display: flex; flex-direction: column; gap: 22px; max-width: 1400px; }
+#upage { display: flex; flex-direction: column; gap: 22px; max-width: 1400px; line-height: normal; }
 #upage[hidden] { display: none; }
-.uhead { display: flex; align-items: baseline; flex-wrap: wrap; gap: 8px 16px; }
+.uhead { display: flex; align-items: center; flex-wrap: wrap; gap: 16px; }
 .uhead h1 { font-size: 20px; font-weight: 650; margin: 0; }
 .uhead .lk { font-size: 13px; }
 .uhead .upd { font-size: 12.5px; color: var(--muted); margin-left: auto; }
 /* заголовок раздела прижат к своему содержимому: у #upage gap 22px, у раздела — 10px */
 .usec { font-size: 15px; font-weight: 650; margin: 0 0 -12px; }
-.usech { display: flex; align-items: center; gap: 16px; margin-bottom: -12px; }
+.usech { display: flex; align-items: center; gap: 12px; margin-bottom: -12px; }
 .usech .usec { margin: 0; }
 .uper { margin-left: auto; display: inline-flex; border: 1px solid var(--line-strong); border-radius: 8px; overflow: hidden; }
-.uper button { border: 0; border-radius: 0; background: transparent; color: var(--ink); font-size: 12.5px; padding: 5px 12px; min-height: 0; }
+.uper button { border: 0; border-radius: 0; background: var(--surface); color: var(--ink-2); font-size: 12.5px; font-weight: 400; line-height: normal;
+  padding: 5px 12px; min-height: 0; gap: 0; }
+.uper button + button { border-left: 1px solid var(--line-strong); }
 .uper button:hover { background: var(--surface-2); }
 .uper button[aria-checked="true"] { background: var(--ink); color: var(--surface); }
 .lcards { display: grid; grid-template-columns: repeat(auto-fit, minmax(420px, 1fr)); gap: 16px; }
 .lcard { background: var(--surface); border-radius: 12px; padding: 16px 20px 18px; display: flex; flex-direction: column; gap: 14px; min-width: 0; }
-.lcard .lch { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
+.lcard .lch { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
 .lcard h3 { font-size: 15px; font-weight: 650; margin: 0; }
 .lcard .lplan { font-size: 13px; color: var(--faint); }
 .lcard .lst { margin-left: auto; font-size: 12.5px; font-weight: 600; white-space: nowrap; }
 .lst.ok { color: var(--lim-good); } .lst.pace { color: var(--w-wait); } .lst.high, .lst.out { color: var(--w-fail); } .lst.none { color: var(--faint); }
-.lcard .lverd { font-size: 14px; font-weight: 600; padding-bottom: 12px; border-bottom: 1px solid var(--line); margin: 0; }
-.lcard .lnote { font-size: 13px; color: var(--muted); margin: 0; }
-.lwin { display: grid; grid-template-columns: 170px minmax(0, 1fr) 52px; column-gap: 20px; align-items: start; }
-.lwin .wl { font-size: 13.5px; font-weight: 600; }
-.lwin .wsub { font-size: 12px; margin-top: 2px; }
+.lcard .lverd { font-size: 14px; font-weight: 600; line-height: 1.4; padding-bottom: 12px; border-bottom: 1px solid var(--line); margin: 0; }
+.lcard .lverd.pace { color: var(--w-wait); } .lcard .lverd.high, .lcard .lverd.out { color: var(--w-fail); }
+.lcard .lnote { font-size: 13px; line-height: 1.45; color: var(--muted); margin: 0; }
+/* окно лимита: название, сброс и прогноз — слева, шкала с меткой цели — посередине, процент — справа */
+.lwin { display: grid; grid-template-columns: 170px minmax(0, 1fr) 52px; column-gap: 20px; align-items: start; padding: 2px 0 6px; }
+.lwin .wt { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.lwin .wl { font-size: 14px; font-weight: 400; }
+.lwin .wres, .lwin .wfc { font-size: 12.5px; }
+.lwin .wres { color: var(--faint); }
 .ws-ok { color: var(--faint); } .ws-pace { color: var(--w-wait); } .ws-high, .ws-out { color: var(--w-fail); }
-.lbar { position: relative; height: 8px; border-radius: 4px; background: var(--lim-track); margin-top: 5px; }
-.lbar .f { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 4px; }
+.lwin .wbar { padding-top: 7px; }
+.lbar { position: relative; height: 8px; border-radius: 4px; background: var(--lim-track); }
+.lbar .f { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 3px; }
 .lbar .f.ok { background: var(--lim-ok); } .lbar .f.pace { background: var(--lim-pace); } .lbar .f.high, .lbar .f.out { background: var(--lim-out); }
-.lbar .tk { position: absolute; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; background: var(--ink); }
-.lcap { position: relative; height: 18px; font-size: 12px; color: var(--muted); margin-top: 4px; }
+.lbar .tk { position: absolute; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; border-radius: 1px; background: var(--ink); }
+.lcap { position: relative; height: 18px; font-size: 12px; color: var(--muted); margin-top: 6px; }
 .lcap span { position: absolute; top: 0; white-space: nowrap; }
-.lwin .wp { font-size: 14px; font-weight: 600; text-align: right; font-variant-numeric: tabular-nums; }
-.utiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
-.utile { background: var(--surface); border-radius: 12px; padding: 12px 16px; }
+.lwin .wp { font-size: 14px; font-weight: 600; text-align: right; font-variant-numeric: tabular-nums; padding-top: 1px; }
+.lwin .wp.lv-high, .lwin .wp.lv-out { color: var(--w-fail); }
+/* плитки, таблица и примечание — одна секция с gap 10px, как в макете: у #upage gap 22px, отсюда -12px */
+.utiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-bottom: -12px; }
+.utile { background: var(--surface); border-radius: 12px; padding: 12px 16px; display: flex; flex-direction: column; gap: 2px; }
 .utile .tl { font-size: 12.5px; color: var(--muted); }
-.utile .tv { font-size: 20px; font-weight: 650; font-variant-numeric: tabular-nums; margin: 2px 0; }
+.utile .tv { font-size: 20px; font-weight: 650; font-variant-numeric: tabular-nums; }
 .utile .ts { font-size: 12px; color: var(--faint); }
 .uerr { color: var(--w-fail); font-size: 13.5px; margin: 0; }
 .uwrap { background: var(--surface); border-radius: 12px; overflow-x: auto; }
@@ -924,15 +936,22 @@ button.bh.go:hover .bn { text-decoration: underline; text-underline-offset: 3px;
 .ut th, .ut td { padding: 7px 12px; border-bottom: 1px solid var(--line); text-align: right; white-space: nowrap; }
 .ut th:nth-child(-n+2), .ut td:nth-child(-n+2) { text-align: left; }
 .ut th { color: var(--muted); font-weight: 500; font-size: 12.5px; position: sticky; top: 0; background: var(--surface); }
-.ut tr.up td { background: var(--surface-2); font-weight: 650; }
+.ut tr:last-child td { border-bottom: 0; }
+/* модель — второй цвет текста, цена — полужирная, как в макете */
+.ut td:nth-child(2) { color: var(--ink-2); }
+.ut tr.up { background: var(--u-proj); }
+.ut tr.up td { font-weight: 650; }
 .ut tr.up td:first-child { cursor: pointer; user-select: none; }
-.ut tr.up .chev { display: inline-block; width: 1em; transition: transform .15s; }
+.ut tr.up .chev { display: inline-block; width: 10px; margin-right: 6px; transition: transform .15s; }
 .ut tr.up[aria-expanded="true"] .chev { transform: rotate(90deg); }
 .ut tr.ur td:first-child { padding-left: 30px; font-weight: 500; }
-.ut tr.ur.rv td { color: var(--muted); }
+.ut tr.ur.rv td:first-child { color: var(--muted); }
 .ut tr.usum td { font-weight: 650; }
+.ut tr.usum td:first-child { color: var(--muted); }
+.ut tbody td:last-child:not(.uempty) { font-weight: 600; }
 .ut td.uempty { text-align: left; color: var(--muted); }
-.unote { color: var(--muted); font-size: 13px; margin: 0; max-width: 900px; }
+.uwrap + .unote { margin-top: -12px; }
+.unote { color: var(--muted); font-size: 13px; line-height: 1.5; margin: 0; max-width: 900px; }
 @media (max-width: 1100px) { .utiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } .lcards { grid-template-columns: minmax(0, 1fr); } }
 /* открыта консоль (BoardSplitUsageConsole): середина узкая — карточки лимитов друг под другом, как в макете */
 .split.con:not(.wide) .lcards { grid-template-columns: minmax(0, 1fr); }
@@ -944,13 +963,15 @@ button.bh.go:hover .bn { text-decoration: underline; text-underline-offset: 3px;
 #events li.plan_ready, #events li.needs_input { color: var(--wait); }
 
 /* страница настроек (макет v2.2.0, SettingsScreen): слева разделы, справа карточка на раздел */
-#settings { display: flex; gap: 32px; align-items: flex-start; max-width: 1180px; }
-.st-nav { flex: 0 0 190px; position: sticky; top: 88px; display: flex; flex-direction: column; gap: 2px; padding-top: 44px; }
+/* высота строк — по шрифту (normal), как в макете; у разделов и вариантов своя — 1.45 */
+#settings { display: flex; gap: 32px; align-items: flex-start; max-width: 1180px; line-height: normal; }
+/* прилипает под шапкой панели (она сама прилипает сверху), как боковые колонки; отступ до первого раздела даёт padding-top */
+.st-nav { flex: 0 0 190px; position: sticky; top: var(--head-h, 64px); display: flex; flex-direction: column; gap: 2px; padding-top: 44px; }
 .st-nav button { display: flex; align-items: center; justify-content: flex-start; text-align: left; padding: 7px 10px; min-height: 0; border: 0;
-  border-radius: 6px; font-size: 13.5px; line-height: 1.45; background: transparent; color: var(--ink-2); font-weight: 500; gap: 0; }
+  border-radius: 6px; font-size: 13.5px; line-height: normal; background: transparent; color: var(--ink-2); font-weight: 500; gap: 0; }
 .st-nav button:hover { background: var(--surface-2); }
 .st-nav button[aria-current="true"] { background: var(--step); color: var(--ink); font-weight: 600; }
-.st-badge { margin-left: 6px; font-size: 10.5px; font-weight: 600; color: var(--run); background: var(--serve-fill); border-radius: 4px; padding: 1px 5px; line-height: 1.45; }
+.st-badge { margin-left: 6px; font-size: 10.5px; font-weight: 600; color: var(--run); background: var(--st-badge); border-radius: 4px; padding: 1px 5px; line-height: normal; }
 .st-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 16px; }
 .st-head { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
 .st-head h1 { margin: 0; font-size: 20px; font-weight: 650; }
@@ -1008,7 +1029,9 @@ button.bh.go:hover .bn { text-decoration: underline; text-underline-offset: 3px;
 .st-olabel { font-size: 13.5px; font-weight: 600; }
 .st-check { display: flex; align-items: center; gap: 10px; font-size: 13.5px; font-weight: 400; cursor: pointer; }
 .st-check.st-sub { font-size: 13px; color: var(--ink-2); }
-.st-check input { width: 16px; height: 16px; margin: 0; accent-color: var(--ink); flex: none; }
+/* поля макета — со своими полями браузера (3px 3px 3px 4px): строка 22px, текст правее */
+.st-check input { width: 16px; height: 16px; margin: 3px 3px 3px 4px; accent-color: var(--ink); flex: none; }
+.st-check input[type="radio"] { margin: 3px 3px 0 5px; }
 .st-src { font-size: 13px; color: var(--ink-2); }
 .st-src.st-ok { color: var(--st-ok); }
 .st-src.st-warn { color: var(--st-warn); }
@@ -2481,17 +2504,12 @@ function winForecast(w) {
   if (w.state === "high") return T(`осталось ${100 - Math.round(w.used_percent)}%`, `${100 - Math.round(w.used_percent)}% left`);
   return "";
 }
-// строка под названием окна
-function winSub(w) {
+// строка сброса в карточке окна «Расхода»: цель на сейчас видна меткой на шкале, поэтому здесь её нет
+function winReset(w) {
+  if (w.state === "idle") return T("откроется с первым запросом", "opens with the first request");
+  if (!winLive(w)) return T("нет данных", "no data");
   const r = resetWhen(w.resets_at);
-  switch (w.state) {
-    case "ok": return T(`сброс ${r} · цель ${pct(w.target_percent)}`, `resets ${r} · target ${pct(w.target_percent)}`);
-    case "pace": return winForecast(w);
-    case "high": return winForecast(w) + T(` · сброс ${r}`, ` · resets ${r}`);
-    case "out": return T(`лимит исчерпан · сброс ${r}`, `limit used up · resets ${r}`);
-    case "idle": return T("окно ещё не началось", "the window has not started");
-    default: return T("нет данных", "no data");
-  }
+  return w.state === "out" ? T(`исчерпан · сброс ${r}`, `used up · resets ${r}`) : T(`сброс ${r}`, `resets ${r}`);
 }
 // подсказка окна: сколько израсходовано, какая цель на сейчас и хватит ли до сброса
 function winTip(w) {
@@ -2572,14 +2590,17 @@ function limCard(p) {
     const shift = target == null ? 0 : target < 12 ? "0" : target > 88 ? "-100%" : "-50%";
     const cap = target == null ? "" : `<span style="left:${target}%;transform:translateX(${shift})">${T(`сейчас: ${limDur((w.elapsed || 0) * (w.window_seconds || 0))} из ${limDur(w.window_seconds)}`,
       `now: ${limDur((w.elapsed || 0) * (w.window_seconds || 0))} of ${limDur(w.window_seconds)}`)}</span>`;
-    return `<div class="lwin" title="${esc(winTip(w))}"><div><div class="wl">${esc(winLabel(w.id))}</div><div class="wsub ws-${live ? w.state : "ok"}">${esc(winSub(w))}</div></div>`
-      + `<div><div class="lbar">${used > 0 ? `<i class="f ${w.state}" style="width:${used}%;min-width:4px"></i>` : ""}`
+    // как в макете: под названием — всегда строка сброса, ниже — прогноз, только при темпе выше цели и почти у края
+    const fc = live ? winForecast(w) : "";
+    return `<div class="lwin" title="${esc(winTip(w))}"><div class="wt"><span class="wl">${esc(winLabel(w.id))}</span>`
+      + `<span class="wres">${esc(winReset(w))}</span>${fc ? `<span class="wfc ws-${w.state}">${esc(fc)}</span>` : ""}</div>`
+      + `<div class="wbar"><div class="lbar">${used > 0 ? `<i class="f ${w.state}" style="width:${used}%;min-width:4px"></i>` : ""}`
       + `${target == null ? "" : `<i class="tk" style="left:${target}%"></i>`}</div><div class="lcap">${cap}</div></div>`
-      + `<div class="wp ${winValClass(w)}">${live ? pct(w.used_percent) : "—"}</div></div>`;
+      + `<div class="wp${w.state === "high" || w.state === "out" ? " lv-out" : ""}">${live ? pct(w.used_percent) : "—"}</div></div>`;
   });
   return `<section class="lcard"><div class="lch"><h3>${esc(p.name || p.id)}</h3>${plan ? `<span class="lplan">${esc(plan)}</span>` : ""}`
     + `<span class="lst ${st}"${p.note ? ` title="${esc(p.note)}"` : ""}>${esc(word)}</span></div>`
-    + `<p class="lverd">${esc(limVerdict(p))}</p>${rows.join("")}`
+    + `<p class="lverd ${st}">${esc(limVerdict(p))}</p>${rows.join("")}`
     + (!data && p.note ? `<p class="lnote">${esc(p.note)}</p>` : "") + `</section>`;
 }
 
@@ -2655,7 +2676,7 @@ function uTable(d) {
     const tasks = r.tasks || [], open = uOpen(r.project, i);
     // в строке проекта — сами модели, без пометки «· opencode» (она есть в строках ревьюера)
     const models = [...new Set(tasks.map(t => uModel(t.model).replace(/ · opencode$/, "")).filter(Boolean))].join(", ");
-    body.push(`<tr class="up" aria-expanded="${open}"><td data-uopen="${esc(r.project)}"><span class="chev">▸</span> ${esc(r.name || r.project)}</td>`
+    body.push(`<tr class="up" aria-expanded="${open}"><td data-uopen="${esc(r.project)}"><span class="chev" aria-hidden="true">›</span>${esc(r.name || r.project)}</td>`
       + `<td>${esc(models)}</td>${uCells(uSum(tasks))}</tr>`);
     if (open) for (const t of tasks) body.push(`<tr class="ur${t.kind === "reviewer" ? " rv" : ""}"><td>${esc(t.label || t.id)}</td><td>${esc(uModel(t.model))}</td>${uCells(t)}</tr>`);
   });
@@ -4880,9 +4901,9 @@ function paintLimits() {
   $("stlimclaude").innerHTML = !list.length ? `<span class="st-muted">${T("лимиты видны в панели службы", "limits are shown in the service panel")}</span>`
     : esc(c.src) + (c.state ? (c.src ? " · " : "") + `<span class="${c.cls}">${esc(c.state)}</span>` : "");
   const keySet = !!(ms && ms.opencode_key_set), noKey = !!ms && !keySet, st = $("stocstate");
-  // без ключа строка провайдера (план, источник) ничего не говорит: её заменяет строка состояния
+  // как в макете: план и источник видны и без ключа, рядом — строка состояния «нет ключа»
   $("stlimoc").textContent = o.src;
-  $("stlimoc").hidden = !o.src || noKey;
+  $("stlimoc").hidden = !o.src;
   if (noKey) { st.textContent = T("нет ключа — лимиты не видны", "no key — limits are not shown"); st.className = "st-src st-warn"; }
   else { st.textContent = o.state; st.className = "st-src " + o.cls; }
   st.hidden = !st.textContent;
