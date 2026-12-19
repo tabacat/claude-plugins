@@ -41,7 +41,19 @@ public sealed class DemoModeTests() : LocalCase("ru")
         var state = (await host.GetAsync("/api/state")).Json;
 
         Assert.True(state.GetProperty("service").GetBoolean());
-        Assert.Equal(JsonValueKind.Null, state.GetProperty("limits").GetProperty("claude").ValueKind);
+        // the limits in the shape of the service: {warn_percent, providers}
+        var limits = state.GetProperty("limits");
+        Assert.Equal(90, limits.GetProperty("warn_percent").GetInt32());
+        var providers = limits.GetProperty("providers").EnumerateArray().ToList();
+        Assert.Equal(["claude", "opencode"], providers.Select(p => p.GetProperty("id").GetString()));
+        Assert.All(providers, p =>
+        {
+            foreach (var key in new[] { "name", "plan", "source", "status", "reason", "note", "fetched_at", "state", "windows" })
+            {
+                Assert.True(p.TryGetProperty(key, out _), key);
+            }
+        });
+        Assert.Equal(["claude_code", "opencode_api"], providers.Select(p => p.GetProperty("source").GetString()));
         var projects = state.GetProperty("projects").EnumerateArray().ToList();
         Assert.InRange(projects.Count, 3, 10);
         var tasks = projects.SelectMany(p => p.GetProperty("tasks").EnumerateArray()).ToList();
@@ -159,6 +171,27 @@ public sealed class DemoModeTests() : LocalCase("ru")
     }
 
     [Fact]
+    public async Task Machine_settings_and_the_update_check_answer_from_the_fixture()
+    {
+        await using var host = await DemoHost.StartAsync("noprojects");
+
+        var settings = (await host.SendAsync(HttpMethod.Post, "/api/action", """{"action":"get_machine_settings"}""")).Json;
+        var check = (await host.SendAsync(HttpMethod.Post, "/api/action", """{"action":"check_update"}""")).Json;
+        var save = (await host.SendAsync(HttpMethod.Post, "/api/action", """{"action":"set_limits_warn_percent","value":95}""")).Json;
+
+        Assert.Equal("panel", settings.GetProperty("session_open").GetString());
+        Assert.True(settings.GetProperty("console_keep_tabs").GetBoolean());
+        Assert.Equal(90, settings.GetProperty("limits_warn_percent").GetInt32());
+        Assert.True(settings.GetProperty("limits_pace_notify").GetBoolean());
+        Assert.Equal("pause", settings.GetProperty("limits_on_exhausted").GetString());
+        Assert.True(settings.GetProperty("opencode_key_set").GetBoolean());
+        Assert.True(check.GetProperty("update").GetBoolean());
+        Assert.NotEqual(BuildInfo.Version, check.GetProperty("latest").GetString());
+        Assert.True(save.GetProperty("ok").GetBoolean());
+        Assert.Empty(Directory.EnumerateFileSystemEntries(Env.AiflowHome));
+    }
+
+    [Fact]
     public async Task Transcript_and_script_log_need_the_token()
     {
         await using var host = await DemoHost.StartAsync("board");
@@ -190,12 +223,67 @@ public sealed class DemoModeTests() : LocalCase("ru")
         Assert.Equal(30, daily.GetProperty("rows").GetArrayLength());
         Assert.Contains(daily.GetProperty("projects").EnumerateArray(),
             p => p.GetProperty("key").GetString() == "shop-api" && p.GetProperty("name").GetString() == "shop-api");
-        Assert.False(version.GetProperty("version").GetProperty("can_update").GetBoolean());
+        // a machine with Claude Code and its plugin, whose update can be checked
+        Assert.True(version.GetProperty("version").GetProperty("can_update").GetBoolean());
+        var harness = Assert.Single(version.GetProperty("version").GetProperty("harnesses").EnumerateArray());
+        Assert.True(harness.GetProperty("installed").GetBoolean());
+        Assert.True(harness.GetProperty("plugin").GetBoolean());
         Assert.NotEqual(0, tray.GetProperty("waiting").GetArrayLength());
         Assert.Equal(DemoFixture.Gen, wait.GetProperty("gen").GetInt32());
         Assert.Equal(0, terminals.Json.GetProperty("terminals").GetArrayLength());
         Assert.Equal(HttpStatusCode.Forbidden, foreign.Status);
     }
+
+    [Fact]
+    public async Task Board_and_limitsedge_have_every_window_state_and_a_provider_without_data()
+    {
+        await using var host = await DemoHost.StartAsync("board");
+
+        var board = Providers((await host.GetAsync("/api/state")).Json);
+        var edge = Providers((await host.GetAsync("/api/state", cookie: "limitsedge")).Json);
+
+        Assert.Equal(["claude", "opencode"], board.Select(p => p.GetProperty("id").GetString()));
+        var states = board.Concat(edge).SelectMany(p => p.GetProperty("windows").EnumerateArray())
+            .Select(w => w.GetProperty("state").GetString()).ToHashSet();
+        Assert.Equal(["high", "idle", "no_data", "ok", "out", "pace"], states.Order(StringComparer.Ordinal));
+        var claude = edge.Single(p => p.GetProperty("id").GetString() == "claude");
+        // as the service does: a provider without data still lists its windows, each one no_data
+        Assert.Equal(("no_data", "no_snapshot"), (claude.GetProperty("status").GetString(), claude.GetProperty("reason").GetString()));
+        Assert.Equal(["no_data", "no_data"], claude.GetProperty("windows").EnumerateArray().Select(w => w.GetProperty("state").GetString()));
+        Assert.Equal(JsonValueKind.Null, claude.GetProperty("state").ValueKind);
+        var opencode = edge.Single(p => p.GetProperty("id").GetString() == "opencode");
+        Assert.Equal("error", opencode.GetProperty("status").GetString());
+        Assert.Equal("no_data", opencode.GetProperty("windows").EnumerateArray().Single(w => w.GetProperty("id").GetString() == "month")
+            .GetProperty("state").GetString());
+    }
+
+    [Fact]
+    public async Task Usage_answers_by_period_and_project()
+    {
+        await using var host = await DemoHost.StartAsync("board");
+
+        var week = (await host.GetAsync("/api/usage")).Json;
+        var month = (await host.GetAsync("/api/usage?period=month")).Json;
+        var all = (await host.GetAsync("/api/usage?period=all")).Json;
+        var shop = (await host.GetAsync("/api/usage?period=week&project=shop-api")).Json;
+        var empty = (await host.GetAsync("/api/usage", cookie: "empty")).Json;
+
+        Assert.Equal(("week", "month", "all"), (week.GetProperty("period").GetString(), month.GetProperty("period").GetString(),
+            all.GetProperty("period").GetString()));
+        Assert.Equal(JsonValueKind.String, week.GetProperty("since").ValueKind);
+        Assert.Equal(JsonValueKind.Null, all.GetProperty("since").ValueKind);
+        double Cost(JsonElement r) => r.GetProperty("totals").GetProperty("cost").GetDouble();
+        Assert.True(Cost(week) > 0 && Cost(week) < Cost(month) && Cost(month) < Cost(all));
+        var kinds = week.GetProperty("rows").EnumerateArray().SelectMany(r => r.GetProperty("tasks").EnumerateArray())
+            .Select(t => t.GetProperty("kind").GetString()).ToHashSet();
+        Assert.Equal(["coordinator", "reviewer", "task"], kinds.Order(StringComparer.Ordinal));
+        Assert.Equal("shop-api", Assert.Single(shop.GetProperty("rows").EnumerateArray()).GetProperty("project").GetString());
+        Assert.True(shop.GetProperty("projects").GetArrayLength() > 1);
+        Assert.Equal(0, empty.GetProperty("rows").GetArrayLength());
+    }
+
+    private static List<JsonElement> Providers(JsonElement state) =>
+        [.. state.GetProperty("limits").GetProperty("providers").EnumerateArray()];
 
     private static JsonElement Goal(JsonElement state) => state.GetProperty("projects").EnumerateArray()
         .SelectMany(p => p.GetProperty("tasks").EnumerateArray()).Single(t => t.GetProperty("kind").GetString() == "goal");

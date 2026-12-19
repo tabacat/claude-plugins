@@ -56,6 +56,12 @@ public sealed class PanelContext
     /// <summary><c>forget</c> of the service: the project leaves the registry.</summary>
     public Action<string> Forget { get; init; } = root => new ServiceClient().Forget(root);
 
+    /// <summary>
+    /// <c>add_project</c> of the service: the project joins the registry (false: it was there). Null: the panel cannot add
+    /// projects (the one-project panel of <c>aiflow ui</c>); the service panel sets it.
+    /// </summary>
+    public Func<string, bool>? Register { get; init; }
+
     private Action? WakeOne { get; }
 
     /// <summary><c>wake.set()</c>: a pass of the loop now.</summary>

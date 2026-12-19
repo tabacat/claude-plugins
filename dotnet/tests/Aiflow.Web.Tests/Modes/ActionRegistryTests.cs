@@ -37,6 +37,8 @@ public sealed class ActionRegistryTests
         ("open_folder", LocalOnly, ActionNeed.Store),
         ("set_lang", LocalOnly, ActionNeed.None),
         ("forget", LocalOnly, ActionNeed.Store),
+        ("probe_project", LocalOnly, ActionNeed.None),
+        ("add_project", LocalOnly, ActionNeed.None),
         ("open_session", LocalOnly, ActionNeed.Init),
         ("open_orchestrator", LocalOnly, ActionNeed.Init),
         ("home_trusted", LocalOnly, ActionNeed.None),
@@ -56,12 +58,13 @@ public sealed class ActionRegistryTests
         ("set_limits_on_exhausted", LocalOnly, ActionNeed.None),
         ("set_opencode_key", LocalOnly, ActionNeed.None),
         ("refresh_limits", LocalOnly, ActionNeed.None),
+        ("get_machine_settings", LocalOnly, ActionNeed.None),
     ];
 
     [Fact]
     public void Registry_has_every_action_in_order_with_its_rights_and_needs()
     {
-        Assert.Equal(45, ActionRegistry.All.Count);
+        Assert.Equal(48, ActionRegistry.All.Count);
         Assert.Equal(Expected, ActionRegistry.All.Select(a => (a.Name, a.RemoteOk, a.Need)));
         Assert.Equal(17, ActionRegistry.All.Count(a => a.RemoteOk));
     }

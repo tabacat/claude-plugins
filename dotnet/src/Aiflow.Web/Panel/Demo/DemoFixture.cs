@@ -1,5 +1,6 @@
 using System.Text.Json.Nodes;
 using Aiflow.Core;
+using Aiflow.View;
 
 namespace Aiflow.Server.Panel.Demo;
 
@@ -36,7 +37,11 @@ public static class DemoFixture
         ("noprojects", _ => []),
         (Loading, now => Board(now, GoalView.Board)),
         (Offline, now => Board(now, GoalView.Board)),
+        // the board with the limits in their edge states: Claude without data, opencode with an error
+        (LimitsEdge, now => Board(now, GoalView.Board)),
     ];
+
+    private const string LimitsEdge = "limitsedge";
 
     private enum GoalView
     {
@@ -61,9 +66,132 @@ public static class DemoFixture
         ["now"] = Time.Iso(now),
         ["node"] = null,
         ["projects"] = Projects(scenario, now),
-        // reserved for the limits of the harnesses: the page does not read them yet
-        ["limits"] = new JsonObject { ["claude"] = null, ["opencode"] = null },
+        ["limits"] = Limits(scenario, now),
     };
+
+    /// <summary>
+    /// The answer of <c>get_machine_settings</c>: the settings of the whole machine, the opencode key set (the key itself
+    /// is never answered).
+    /// </summary>
+    public static JsonObject MachineSettings() => new()
+    {
+        ["session_open"] = "panel",
+        ["console_keep_tabs"] = true,
+        ["limits_warn_percent"] = 90,
+        ["limits_pace_notify"] = true,
+        ["limits_on_exhausted"] = "pause",
+        ["opencode_key_set"] = true,
+    };
+
+    /// <summary>The answer of <c>check_update</c>: a newer release is out.</summary>
+    public static JsonObject CheckUpdate() => new()
+    {
+        ["update"] = true,
+        ["latest"] = NextVersion(),
+        ["latest_url"] = "https://github.com/example/aiflow/releases/latest",
+    };
+
+    /// <summary>
+    /// The <c>limits</c> of <c>/api/state</c> in the shape of the service (<c>LimitModels</c>). The board has every
+    /// window state with data: Claude 5 h ok and week above the pace, opencode 5 h almost used up, week used up, month
+    /// not started. <c>limitsedge</c> has Claude without a snapshot and opencode with a network error that keeps its
+    /// last windows, the month without data.
+    /// </summary>
+    public static JsonObject Limits(string scenario, DateTimeOffset now)
+    {
+        const int hour = 3600;
+        const int week = 7 * 24 * hour;
+        const int month = 30 * 24 * hour;
+        if (scenario == LimitsEdge)
+        {
+            var fetched = Ago(now, 125);
+            return new JsonObject
+            {
+                ["warn_percent"] = 90,
+                ["providers"] = new JsonArray(
+                    Provider("claude", "Claude", null, "claude_code", "no_data", "no_snapshot",
+                        Lang.L("Нет снимка лимитов: он появится после первого ответа сессии Claude Code, запущенной aiflow.",
+                            "No limits snapshot yet: it appears after the first answer of a Claude Code session started by aiflow."),
+                        null, null, [NoWindow("five_hour", 5 * hour), NoWindow("week", week)]),
+                    Provider("opencode", "opencode", "Go", "opencode_api", "error", "network",
+                        Lang.L("Не удалось связаться с opencode: показаны данные двухчасовой давности.",
+                            "Could not reach opencode: the data is two hours old."),
+                        fetched, "ok",
+                        [
+                            Window(now, "five_hour", "ok", 22, 0.5, 5 * hour),
+                            Window(now, "week", "ok", 41, 0.6, week),
+                            NoWindow("month", month),
+                        ])),
+            };
+        }
+
+        return new JsonObject
+        {
+            ["warn_percent"] = 90,
+            ["providers"] = new JsonArray(
+                Provider("claude", "Claude", "Max", "claude_code", "ok", null, null, Ago(now, 1), "pace",
+                [
+                    Window(now, "five_hour", "ok", 34, 0.6, 5 * hour),
+                    Window(now, "week", "pace", 62, 0.45, week, runsOutMinutes: 2 * 24 * 60 + 9 * 60),
+                ]),
+                Provider("opencode", "opencode", "Go", "opencode_api", "ok", null, null, Ago(now, 3), "out",
+                [
+                    Window(now, "five_hour", "high", 93, 0.7, 5 * hour),
+                    Window(now, "week", "out", 100, 0.8, week),
+                    IdleWindow("month", month),
+                ])),
+        };
+    }
+
+    /// <summary>
+    /// The answer of <c>/api/usage</c> (<see cref="UsageReport.Report"/>): rows made up from the tasks of the scenario,
+    /// more for a longer period; a project filter as the service has it.
+    /// </summary>
+    public static JsonObject Usage(string scenario, string period, string project, DateTimeOffset now)
+    {
+        var p = UsageReport.Period(period);
+        var scale = p switch { "month" => 3.4, "all" => 7.2, _ => 1.0 };
+        var projects = Projects(scenario, now).OfType<JsonObject>().ToList();
+        var built = new List<(string Key, string Name, JsonObject Built)>();
+        foreach (var proj in projects)
+        {
+            var key = Py.Str(proj["key"]);
+            if (project.Length > 0 && key != project)
+            {
+                continue;
+            }
+
+            var rows = new JsonArray();
+            var i = 0;
+            foreach (var t in (proj["tasks"] as JsonArray ?? []).OfType<JsonObject>())
+            {
+                var id = Py.Str(t["id"]);
+                var state = Py.Str(t["state"]);
+                if (state is "new" || Py.Str(t["kind"]) == "goal")
+                {
+                    continue;
+                }
+
+                var seed = id.Sum(c => c) % 37;
+                var opus = i++ % 3 == 0;
+                rows.Add(UsageRow(id, id, "task", opus ? "claude-opus-5-5" : "claude-sonnet-5-5", seed, scale, opus ? 5 : 1));
+                if (Py.Float(t["rounds"]) > 0 || state is "in_review" or "merged" or "ready" or "needs_human")
+                {
+                    rows.Add(UsageRow(id, Lang.L($"{id} · ревью", $"{id} · review"), "reviewer", "deepseek-v4 · opencode", seed / 2, scale * 0.6, 0.1));
+                }
+            }
+
+            if (rows.Count > 0 && key is "shop-api" or "analytics")
+            {
+                rows.Add(UsageRow(null, Lang.L("координатор", "coordinator"), "coordinator", "claude-sonnet-5-5", 5, scale * 0.4, 1));
+            }
+
+            built.Add((key, Py.Str(proj["name"]), new JsonObject { ["tasks"] = rows, ["unpriced"] = new JsonArray() }));
+        }
+
+        return UsageReport.Report(p, UsageReport.Since(p, now, TimeZoneInfo.Local),
+            projects.Select(x => (Py.Str(x["key"]), Py.Str(x["name"]))), built);
+    }
 
     /// <summary>The answer of <c>/api/settings</c>: the settings form of any project.</summary>
     public static JsonObject Settings() => new()
@@ -176,14 +304,109 @@ public static class DemoFixture
     private static JsonArray Projects(string scenario, DateTimeOffset now) =>
         Scenarios.FirstOrDefault(s => s.Name == scenario).Projects?.Invoke(now) ?? Board(now, GoalView.Board);
 
+    // the local panel of a machine with Claude Code and its plugin: the update can be checked (the demo answers a newer
+    // release) and the buttons are shown; an action runs nothing
     private static JsonObject VersionInfo() => new()
     {
         ["build"] = BuildInfo.Version,
         ["release_url"] = null,
-        ["can_update"] = false,
-        ["reason"] = Lang.L("демо-режим: обновление не выполняется", "demo mode: no update"),
-        ["harnesses"] = new JsonArray(),
+        ["can_update"] = true,
+        ["reason"] = string.Empty,
+        ["harnesses"] = new JsonArray(new JsonObject
+        {
+            ["name"] = "claude",
+            ["title"] = "Claude Code",
+            ["installed"] = true,
+            ["plugin"] = true,
+        }),
     };
+
+    // the version after this one: its last number plus one
+    private static string NextVersion()
+    {
+        var parts = BuildInfo.Version.Split('-', '+')[0].Split('.');
+        return int.TryParse(parts[^1], out var last) ? string.Join('.', parts[..^1].Append((last + 1).ToString(System.Globalization.CultureInfo.InvariantCulture))) : BuildInfo.Version;
+    }
+
+    // ---------- the limits and the usage ----------
+
+    private static JsonObject Provider(string id, string name, string? plan, string source, string status, string? reason, string? note,
+        string? fetchedAt, string? state, JsonObject[] windows) => new()
+        {
+            ["id"] = id,
+            ["name"] = name,
+            ["plan"] = plan,
+            ["source"] = source,
+            ["status"] = status,
+            ["reason"] = reason,
+            ["note"] = note,
+            ["fetched_at"] = fetchedAt,
+            ["state"] = state,
+            ["windows"] = new JsonArray([.. windows.Select(w => (JsonNode?)w)]),
+        };
+
+    // a window with data: used percent, the share of the window passed; target and times follow from them
+    private static JsonObject Window(DateTimeOffset now, string id, string state, int used, double elapsed, int seconds, int? runsOutMinutes = null)
+    {
+        var resets = now.AddSeconds(Math.Round((1 - elapsed) * seconds));
+        return new JsonObject
+        {
+            ["id"] = id,
+            ["state"] = state,
+            ["used_percent"] = used,
+            ["resets_at"] = Time.Iso(resets),
+            ["window_seconds"] = seconds,
+            ["started_at"] = Time.Iso(resets.AddSeconds(-seconds)),
+            ["elapsed"] = elapsed,
+            ["target_percent"] = (int)Math.Round(elapsed * 100),
+            ["runs_out_at"] = runsOutMinutes is { } m ? Time.Iso(now.AddMinutes(m)) : null,
+        };
+    }
+
+    private static JsonObject IdleWindow(string id, int seconds) => new()
+    {
+        ["id"] = id,
+        ["state"] = "idle",
+        ["used_percent"] = 0,
+        ["resets_at"] = null,
+        ["window_seconds"] = seconds,
+        ["started_at"] = null,
+        ["elapsed"] = null,
+        ["target_percent"] = null,
+        ["runs_out_at"] = null,
+    };
+
+    private static JsonObject NoWindow(string id, int seconds)
+    {
+        var w = IdleWindow(id, seconds);
+        w["state"] = "no_data";
+        w["used_percent"] = null;
+        return w;
+    }
+
+    // a usage row with made-up numbers: the same for the same seed; price per million tokens times a model factor
+    private static JsonObject UsageRow(string? id, string label, string kind, string model, int seed, double scale, double factor)
+    {
+        long N(double v) => (long)Math.Round(v * scale);
+        var input = N((seed + 4) * 900);
+        var output = N((seed + 6) * 2_100);
+        var read = N((seed + 10) * 61_000);
+        var write = N((seed + 3) * 5_200);
+        var cost = ((input * 3.0) + (output * 15.0) + (read * 0.3) + (write * 3.75)) / 1_000_000 * factor;
+        return new JsonObject
+        {
+            ["id"] = id,
+            ["label"] = label,
+            ["kind"] = kind,
+            ["model"] = model,
+            ["cycles"] = N(seed + 12),
+            ["input"] = input,
+            ["output"] = output,
+            ["cache_read"] = read,
+            ["cache_write"] = write,
+            ["cost"] = Math.Round(cost, 4),
+        };
+    }
 
     // ---------- the board ----------
 

@@ -72,6 +72,7 @@ public static class Settings
           "watch_integration": true,
           "base_fix": "ask",
           "base_fix_reruns": 1,
+          "base_infra_rerun_minutes": 30,
           "worktree_setup": [],
           "after_merge": [],
           "labels": {"approved": "plan-approved", "needs_human": "needs-human", "retry": "retry"},

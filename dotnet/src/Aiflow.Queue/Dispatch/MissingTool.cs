@@ -67,9 +67,7 @@ public sealed class MissingTool(AiflowError error) : IClaude, IGh
 
     public (int Online, List<string> Offline)? Runners() => throw Fail();
 
-    public string? InfraFailure(long runId) => throw Fail();
-
-    public IReadOnlyList<string>? InfraJobs(long runId) => throw Fail();
+    public CiInfra? InfraFailure(long runId) => throw Fail();
 
     public bool RerunFailed(long runId) => throw Fail();
 
