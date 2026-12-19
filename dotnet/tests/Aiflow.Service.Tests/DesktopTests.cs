@@ -44,11 +44,6 @@ public sealed class DesktopTests : ServiceCase
         {
             _ran.Add(cmd);
             _envs.Add(env ?? new Dictionary<string, string>());
-            if (env is not null && env.TryGetValue("AIFLOW_LNK", out var lnk))
-            {
-                File.WriteAllText(lnk, "lnk");
-            }
-
             return new ProcessResult(cmd, 0, string.Empty, string.Empty);
         },
         Variable = name => _variables.GetValueOrDefault(name),
@@ -91,12 +86,12 @@ public sealed class DesktopTests : ServiceCase
         {
             InstallHooks.Install(places, Exe, () => { });
 
-            var link = Assert.Single(_links);
+            var link = Assert.Single(_links, l => l.AppId == InstallHooks.DesktopAppId); // the startup shortcut has no AppId
             Assert.Equal(Path.Combine(_user, "Programs", "aiflow", "aiflow.lnk"), link.Lnk);
             Assert.Equal(shell, link.Target);
             Assert.Equal(string.Empty, link.Arguments);
             Assert.Equal(InstallHooks.DesktopAppId, link.AppId);
-            Assert.DoesNotContain(_envs, e => e.ContainsKey("AIFLOW_LNK") && e["AIFLOW_LNK"] == link.Lnk);
+            Assert.Empty(_ran); // no PowerShell for the shortcuts
         }
         finally
         {
@@ -258,9 +253,12 @@ public sealed class DesktopTests : ServiceCase
             var plain = $"\"{Exe}\" desktop service";
             Assert.Equal($@"HKCU\{_testKey}\Run → aiflow; {lnk}", where);
             Assert.Equal($"\"{Conhost}\" --headless {plain}", Autostart.RunValue(places));
-            var shortcut = Assert.Single(_envs, e => e.ContainsKey("AIFLOW_LNK"));
-            Assert.Equal(Conhost, shortcut["AIFLOW_LNK_TARGET"]);
-            Assert.Equal("--headless " + plain, shortcut["AIFLOW_LNK_ARGS"]);
+            var shortcut = Assert.Single(_links);
+            Assert.Equal(lnk, shortcut.Lnk);
+            Assert.Equal(Conhost, shortcut.Target);
+            Assert.Equal("--headless " + plain, shortcut.Arguments);
+            Assert.True(string.IsNullOrEmpty(shortcut.AppId));
+            Assert.Empty(_ran); // no PowerShell for the shortcut
             Assert.True(File.Exists(lnk));
             Assert.Empty(Autostart.Missing(places));
 
@@ -291,9 +289,31 @@ public sealed class DesktopTests : ServiceCase
             Autostart.Enable(places, true);
 
             Assert.Equal($"\"{Exe}\" desktop service", Autostart.RunValue(places));
-            var lnk = Assert.Single(_envs, e => e.ContainsKey("AIFLOW_LNK"));
-            Assert.Equal(Exe, lnk["AIFLOW_LNK_TARGET"]);
-            Assert.Equal("desktop service", lnk["AIFLOW_LNK_ARGS"]);
+            var lnk = Assert.Single(_links);
+            Assert.Equal(Exe, lnk.Target);
+            Assert.Equal("desktop service", lnk.Arguments);
+            Assert.True(string.IsNullOrEmpty(lnk.AppId));
+        }
+        finally
+        {
+            DropTestKey();
+        }
+    }
+
+    [Fact]
+    public void Install_hook_registers_the_protocol_even_when_a_later_step_fails()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        var places = Places("windows") with { WriteLink = _ => throw new IOException("slow shell") };
+        try
+        {
+            Assert.Throws<IOException>(() => InstallHooks.Install(places, Exe, () => { }));
+
+            Assert.Equal($"\"{Conhost}\" --headless \"{Exe}\" desktop url \"%1\"", PanelLinks.RegisteredCommand(places.ProtocolKey));
         }
         finally
         {
@@ -428,11 +448,12 @@ public sealed class DesktopTests : ServiceCase
             Assert.Equal($"\"{Conhost}\" --headless \"{Exe}\" desktop url \"%1\"", PanelLinks.RegisteredCommand(places.ProtocolKey));
             var shortcut = Path.Combine(_user, "Programs", "aiflow", "aiflow.lnk");
             Assert.True(File.Exists(shortcut));
-            var lnk = Assert.Single(_envs, e => e.TryGetValue("AIFLOW_LNK", out var l) && l == shortcut);
-            Assert.Equal(Conhost, lnk["AIFLOW_LNK_TARGET"]);
-            Assert.Equal($"--headless \"{Exe}\" desktop open", lnk["AIFLOW_LNK_ARGS"]);
-            Assert.Equal(Exe, lnk["AIFLOW_LNK_ICON"]);
-            Assert.Empty(_links); // no desktop shell: the conhost shortcut
+            var lnk = Assert.Single(_links, l => l.Lnk == shortcut); // no desktop shell: the conhost shortcut
+            Assert.Equal(Conhost, lnk.Target);
+            Assert.Equal($"--headless \"{Exe}\" desktop open", lnk.Arguments);
+            Assert.Equal(Exe, lnk.Icon);
+            Assert.True(string.IsNullOrEmpty(lnk.AppId));
+            Assert.Empty(_ran); // the install hook runs no PowerShell for the shortcuts
             Assert.Equal(["start"], calls);
 
             // an update runs the hook again: nothing is added twice

@@ -296,7 +296,9 @@ jobs:
           New-Item -ItemType Directory -Force $aiflowHome | Out-Null
           Set-Content (Join-Path $aiflowHome 'keep.txt') 'keep'
 
+          $watch = [System.Diagnostics.Stopwatch]::StartNew()
           $p = Start-Process (Resolve-Path "rel/aiflow-$env:VERSION-win-x64-Setup.exe") -ArgumentList '--silent' -Wait -PassThru
+          Write-Output "Setup.exe took $([int]$watch.Elapsed.TotalSeconds) s"
           if ($p.ExitCode -ne 0) { throw "Setup.exe exited with $($p.ExitCode)" }
 
           $root = Join-Path $env:LOCALAPPDATA 'aiflow'
@@ -331,6 +333,21 @@ jobs:
           if (Test-Path $exe) { throw "$exe stays" }
           if (-not (Test-Path (Join-Path $aiflowHome 'keep.txt'))) { throw '~/.aiflow was removed' }
           Write-Output 'install and uninstall: OK'
+
+      - name: Installer logs
+        if: failure()
+        shell: pwsh
+        run: |
+          $dirs = @((Join-Path $env:LOCALAPPDATA 'aiflow'), (Join-Path $env:LOCALAPPDATA 'Velopack'), $env:TEMP)
+          foreach ($dir in $dirs) {
+            Get-ChildItem $dir -Filter '*.log' -Recurse -Depth 2 -ErrorAction SilentlyContinue |
+              Where-Object { $_.Name -match 'velopack|setup' } |
+              ForEach-Object {
+                Write-Output "::group::$($_.FullName)"
+                Get-Content $_.FullName -Tail 200 -ErrorAction SilentlyContinue
+                Write-Output '::endgroup::'
+              }
+          }
 
   # A push to master: the GitHub release <version> (tag and title; app-v<version> before 2.0), marked latest (install.sh is taken from releases/latest), with
   # the Velopack files of Windows, the Linux archives, install.sh and SHA256SUMS. The build-* releases of the earlier
