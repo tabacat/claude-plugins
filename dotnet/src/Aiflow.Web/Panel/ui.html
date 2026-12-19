@@ -3677,7 +3677,7 @@ function renderBoard(p) {
     const term = `<span class="tterm" aria-hidden="true">${SS_ICON}</span>`;
     const headCls = `thead${opened ? " con" : ""}`;
     // у открытой задачи без сессий голова тоже открывает консоль: вкладка «сессии ещё нет» сама оживёт, когда сессия начнётся
-    const noneYet = !SERVER && !(t.session && t.session.id) && t.state !== "merged" && t.state !== "cancelled";
+    const noneYet = !SERVER && !(t.session && t.session.id) && !isClosed(t) && t.state !== "answered";
     const head = target ? `<button type="button" class="${headCls}" ${ssAttrs(p, t, target.key)} title="${esc(headTip)}">${headIn}${term}</button>`
       : !SERVER && (t.session && t.session.id || noneYet) ? `<button type="button" class="${headCls}" data-act="open_session" data-project="${k}" data-id="${id}" title="${esc(headTip)}">${headIn}${term}</button>`
       : `<span class="thead" title="${esc(t.title)}">${headIn}</span>`;
