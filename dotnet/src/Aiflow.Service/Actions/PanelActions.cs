@@ -79,6 +79,7 @@ public sealed partial class PanelActions
             ["set_limits_on_exhausted"] = (_, b, _) => SetGlobal(GlobalSettings.LimitsOnExhausted, b),
             ["set_opencode_key"] = (_, b, _) => a.SetOpencodeKey(b),
             ["refresh_limits"] = (_, _, _) => a.RefreshLimits(),
+            ["get_machine_settings"] = (_, _, _) => (200, MachineSettings(new JsonObject())),
         };
     }
 
@@ -996,20 +997,29 @@ public sealed partial class PanelActions
         {
             output["test_command"] = Prompts.TestCommand(cfg);
             output["node"] = _c.Seams.NodeView();
-            // the settings of the whole machine; the opencode key only as "is set"
-            var global = GlobalSettings.Read();
-            output[GlobalSettings.SessionOpen] = global.SessionOpen;
-            output[GlobalSettings.ConsoleKeepTabs] = global.ConsoleKeepTabs;
-            output[GlobalSettings.LimitsWarnPercent] = global.WarnPercent;
-            output[GlobalSettings.LimitsPaceNotify] = global.PaceNotify;
-            output[GlobalSettings.LimitsOnExhausted] = global.OnExhausted;
-            output["opencode_key_set"] = GlobalSettings.KeySet();
+            MachineSettings(output);
         }
 
         output["models"] = new JsonArray([.. items.Select(x => (JsonNode?)x)]);
         output["models_error"] = error;
         output["version"] = Version(origin);
         return (200, output);
+    }
+
+    /// <summary>
+    /// The settings of the whole machine into <paramref name="output"/> (<c>get_settings</c> of the local panel and
+    /// <c>get_machine_settings</c>, which needs no project); the opencode key only as "is set".
+    /// </summary>
+    private static JsonObject MachineSettings(JsonObject output)
+    {
+        var global = GlobalSettings.Read();
+        output[GlobalSettings.SessionOpen] = global.SessionOpen;
+        output[GlobalSettings.ConsoleKeepTabs] = global.ConsoleKeepTabs;
+        output[GlobalSettings.LimitsWarnPercent] = global.WarnPercent;
+        output[GlobalSettings.LimitsPaceNotify] = global.PaceNotify;
+        output[GlobalSettings.LimitsOnExhausted] = global.OnExhausted;
+        output["opencode_key_set"] = GlobalSettings.KeySet();
+        return output;
     }
 
     /// <summary><c>_version</c>: the app of this machine; only the local panel may update it.</summary>
