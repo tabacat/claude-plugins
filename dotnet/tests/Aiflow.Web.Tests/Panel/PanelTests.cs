@@ -120,6 +120,33 @@ public sealed partial class PanelTests : IDisposable
     }
 
     [Fact]
+    public async Task Page_adds_and_removes_projects_through_dialogs_and_shows_ci_on_project_rows()
+    {
+        using var user = await _host.UserAsync();
+
+        var html = await user.GetStringAsync("/");
+
+        // «+» at the heading of the list: hidden until the state says the panel is the service one
+        Assert.Contains("<button type=\"button\" class=\"addp\" id=\"addproj\" hidden aria-label=\"Добавить проект\"", html, StringComparison.Ordinal);
+        Assert.Contains("$(\"addproj\").hidden = !(s.service && !SERVER)", html, StringComparison.Ordinal);
+        foreach (var id in new[] { "addp-dir", "addp-checks", "addp-name", "addp-base", "addp-par", "addp-pick" })
+        {
+            Assert.Contains($"id=\"{id}\"", html, StringComparison.Ordinal);
+        }
+
+        Assert.Contains("action: \"probe_project\"", html, StringComparison.Ordinal);
+        Assert.Contains("action: \"add_project\"", html, StringComparison.Ordinal);
+        Assert.Contains("origin не задан — PR и CI не будут видны", html, StringComparison.Ordinal);
+        Assert.Contains("проект уже есть в службе", html, StringComparison.Ordinal);
+        // remove confirm: the sentence about working sessions only when there are some
+        Assert.Contains("Убрать проект ${p.name} из службы?", html, StringComparison.Ordinal);
+        Assert.Contains("const now = n ? \" \" + T(`Сейчас в работе ${n} ${plRu(n, \"сессия\", \"сессии\", \"сессий\")}", html, StringComparison.Ordinal);
+        // the base CI chip in the project row of the left list, the PR CI chip in the first line of a step card
+        Assert.Contains("${rowCiChip(p)}</span>${projBar(c)}", html, StringComparison.Ordinal);
+        Assert.Contains("<span class=\"sci\">${ciChip(me, t)}</span>", html, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task Csp_nonce_is_fresh_and_equals_every_script_nonce()
     {
         using var user = await _host.UserAsync();
