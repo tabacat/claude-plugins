@@ -541,6 +541,86 @@ public sealed class BaseFixTests : BaseCase
         Assert.Single(BaseFixTasks()); // no second one
     }
 
+    private void Network()
+    {
+        Gh.Infra = "задания install-linux упали из-за сети GitHub («Failed to connect to github.com port 443») — сбой не кода";
+        Gh.InfraKind = "network";
+        Gh.InfraNames = ["install-linux"];
+    }
+
+    [Fact]
+    public void NetworkFailureIsRerunEveryIntervalWithoutALimitAndWithoutAskingOrATask()
+    {
+        Network();
+        for (var i = 0; i < CiInfraRecord.Limit; i++)
+        {
+            CiInfraRecord.Bump(Store.Root, ["install-linux"], "https://example.test/runs/1");
+        }
+
+        Red();
+        var events = Tick();
+        Assert.Equal([7L], Gh.Reruns);
+        Assert.Equal(["integration_red"], Pauses());
+        Assert.Empty(TaskIds());
+        Assert.DoesNotContain("base_red", Kinds(events));
+        Assert.DoesNotContain("ci_no_runner", Kinds(events));
+        Assert.Contains("GitHub", Joined(events, "paused"));
+        Assert.DoesNotContain("спрошу", Joined(events, "paused"), StringComparison.Ordinal);
+        Assert.Contains("30", Joined(events, "base_fix"));
+        Assert.Equal(RunUrl, Py.Str(((JsonObject)Store.Queue()["pauses"]!["integration_red"]!)["note"]));
+
+        for (var n = 2; n <= 6; n++)
+        {
+            Red(attempt: n - 1);
+            Tick(); // too early: nothing
+            Assert.Equal(n - 1, Gh.Reruns.Count);
+            ToQueue(q => q["base_fix"]!["rerun_at"] = Ago(31));
+            Tick();
+            Assert.Equal(n, Gh.Reruns.Count);
+        }
+
+        Assert.Equal(6, Py.Int(Fix()["infra_reruns"]));
+        Assert.Empty(TaskIds());
+        Assert.Equal(CiInfraRecord.Limit, Py.Int(CiInfraRecord.Read(Store.Root)["install-linux"]?["n"])); // not bumped
+        Assert.Equal(["integration_red"], Pauses());
+
+        Gh.PushRun = new JsonObject { ["status"] = "completed", ["conclusion"] = "success", ["headSha"] = Sha, ["attempt"] = 7 };
+        Tick();
+        Assert.Empty(Pauses());
+    }
+
+    [Fact]
+    public void RecordOfAnEarlierVersionIsClassifiedAgain()
+    {
+        Red();
+        Tick(); // the code failed: a rerun
+        ToQueue(q =>
+        {
+            var fix = (JsonObject)q["base_fix"]!;
+            fix.Remove("infra_kind"); // as the earlier version left it
+            fix["asked"] = Ago(1);
+            fix["rerun_at"] = Ago(31);
+        });
+        Network();
+        Red(attempt: 2);
+        Tick();
+        Assert.Equal("network", Py.Str(Fix()["infra_kind"]));
+        Assert.Empty(TaskIds());
+        Assert.Equal(2, Gh.Reruns.Count);
+    }
+
+    [Fact]
+    public void PanelShowsTheNetworkLoopWithCountAndNextTime()
+    {
+        Network();
+        Red();
+        Tick();
+        var note = ViewState.BaseFixNote(Store.Queue(), new JsonObject { ["base_fix"] = "ask" }, new Dictionary<string, JsonObject>());
+        Assert.Contains("GitHub", note, StringComparison.Ordinal);
+        Assert.DoesNotContain("раннер", note, StringComparison.Ordinal);
+        Assert.Contains("1", note, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void TaskTheUserGaveToFixTheBaseIsUsedInsteadOfANewOne()
     {

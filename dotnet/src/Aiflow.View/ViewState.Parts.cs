@@ -861,6 +861,19 @@ public static partial class ViewState
 
         var decide = Lang.L("решите: поставить задачу на починку или продолжить ревью и мерж, если ветку уже чинит другая задача",
             "decide: add a task to fix it, or continue review and merge if another task already fixes the branch");
+        if (Py.Truthy(fix["infra"]) && Py.AsString(fix["infra_kind"]) == "network" && !Py.Truthy(fix["wanted"]))
+        {
+            var minutes = BaseInfra.Minutes(cfg);
+            var count = Py.Int(Py.Or(fix["infra_reruns"], 0)) ?? 0;
+            var next = Py.Truthy(fix["rerun_at"]) && DateTimeOffset.TryParse(Py.Str(fix["rerun_at"]), out var last)
+                ? Formats.When(last.AddMinutes(minutes).ToString("o", System.Globalization.CultureInfo.InvariantCulture), clock)
+                : Lang.L("на ближайшем проходе", "on the next pass");
+            return Lang.L($"сбой сети GitHub, не кода; aiflow перезапускает упавшие задания раз в {minutes} мин: "
+                    + $"перезапусков {count}, следующий {(Py.Truthy(fix["rerun_at"]) ? "в " : string.Empty)}{next}",
+                $"GitHub network failure, not the code; aiflow reruns the failed jobs every {minutes} min: "
+                    + $"{count} reruns so far, the next one {(Py.Truthy(fix["rerun_at"]) ? "at " : string.Empty)}{next}");
+        }
+
         if (Py.Truthy(fix["infra"]))
         {
             var infra = Py.Str(fix["infra"]);
@@ -979,13 +992,14 @@ public static partial class ViewState
         }
 
         var task = Py.Truthy(fix["task"]) ? Py.Str(fix["task"]) : null;
+        var loop = Py.AsString(fix["infra_kind"]) == "network" && Py.Truthy(fix["infra"]); // reruns until green: nothing to decide
         return new JsonObject
         {
             ["reasons"] = reasonsNode,
             ["at"] = C(hold["at"]),
             ["rerun"] = Py.Truthy(fix["reruns"]) && task is null && !Py.Truthy(fix["asked"]) && !Py.Truthy(fix["wanted"])
                 && TaskStates.BaseFixMode(cfg) != "off",
-            ["ask"] = Py.Truthy(fix["asked"]) && task is null && !Py.Truthy(fix["wanted"]),
+            ["ask"] = Py.Truthy(fix["asked"]) && task is null && !Py.Truthy(fix["wanted"]) && !loop,
             ["can_fix"] = !Py.Truthy(fix["wanted"])
                 && (task is null || IsIn(byId?.GetValueOrDefault(task)?["state"], TaskStates.Terminal)),
             ["lifts"] = TaskStates.PauseLifts["integration_red"] + ": " + BaseFixNote(q, cfg, byId, clock),

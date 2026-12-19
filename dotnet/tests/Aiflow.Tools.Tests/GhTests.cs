@@ -252,14 +252,54 @@ public sealed class GhTests
             ? RecordingRunner.Result(call, stdout: "acme/webshop")
             : RecordingRunner.Result(call, stdout: answer));
         var gh = new GH(".", "gh", runner, _ => { });
-        var text = gh.InfraFailure(5);
-        Assert.NotNull(text);
-        Assert.Contains("build, test", text, StringComparison.Ordinal);
-        Assert.Contains("r1", text, StringComparison.Ordinal);
-        answer = """[{"name": "build", "failed": ["Run tests"]}]""";
-        Assert.Null(gh.InfraFailure(5));
+        var infra = gh.InfraFailure(5);
+        Assert.NotNull(infra);
+        Assert.Equal("runner", infra.Kind);
+        Assert.Equal(["build", "test"], infra.Jobs);
+        Assert.Contains("build, test", infra.Text, StringComparison.Ordinal);
+        Assert.Contains("r1", infra.Text, StringComparison.Ordinal);
+        Assert.DoesNotContain(runner.Args, a => a[0] == "run"); // the runner rule decides first: no log is read
         answer = "[]";
         Assert.Null(gh.InfraFailure(5));
+    }
+
+    private const string NetworkLog =
+        "install-linux\tCheckout\t2026-12-18T10:00:00.1234567Z fatal: unable to access 'https://github.com/o/r/': Failed to connect to github.com port 443\n"
+        + "install-linux\tCheckout\t2026-12-18T10:00:01.0000000Z ##[error]The process failed\n";
+
+    private static GH NetworkGh(string jobs, Func<string> log, int logRc = 0) =>
+        new(".", "gh", new RecordingRunner(call => call.Cmd[1] == "repo"
+            ? RecordingRunner.Result(call, stdout: "acme/webshop")
+            : call.Cmd[1] == "run"
+                ? RecordingRunner.Result(call, stdout: log(), exitCode: logRc)
+                : RecordingRunner.Result(call, stdout: jobs)), _ => { });
+
+    [Fact]
+    public void InfraFailureIsNetworkWhenEveryFailedJobHasANetworkLine()
+    {
+        var gh = NetworkGh("""[{"name": "install-linux", "failed": ["Checkout"]}]""", () => NetworkLog);
+        var infra = gh.InfraFailure(5);
+        Assert.NotNull(infra);
+        Assert.Equal("network", infra.Kind);
+        Assert.Contains("install-linux", infra.Text, StringComparison.Ordinal);
+        Assert.Contains("Failed to connect to github.com port 443", infra.Text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void InfraFailureIsCodeWhenAFailedJobHasNoNetworkLine()
+    {
+        var gh = NetworkGh("""[{"name": "install-linux", "failed": ["Checkout"]}, {"name": "test", "failed": ["Run"]}]""", () => NetworkLog);
+        Assert.Null(gh.InfraFailure(5));
+    }
+
+    [Fact]
+    public void InfraFailureSaysWhenTheLogCannotBeRead()
+    {
+        var gh = NetworkGh("""[{"name": "install-linux", "failed": ["Checkout"]}]""", () => string.Empty, logRc: 1);
+        var infra = gh.InfraFailure(5);
+        Assert.NotNull(infra);
+        Assert.True(infra.LogMissing);
+        Assert.Equal(string.Empty, infra.Kind);
     }
 
     private static JsonObject Run(string workflow, string ev, string status, string conclusion, string at) => new()
