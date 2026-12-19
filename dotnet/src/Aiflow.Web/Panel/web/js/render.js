@@ -239,7 +239,9 @@ export function gotoTask(ref) {
   showTab("tasks");
   if (S.selProj && S.selProj !== key) { S.selProj = ""; saveSel(); }  // доска показывает другой проект: снова все
   const grp = S.last && curGroup(S.last);
-  if (grp && !grp.keys.includes(key)) { S.selGroup = ""; saveSel(); }  // и другую группу: тоже снова все
+  if (grp && !grp.keys.includes(key)) {  // и другую группу: тоже снова все, и шаги — по всем проектам
+    S.selGroup = ""; if (S.stepScope === "group") S.stepScope = "all"; saveSel();
+  }
   if (S.stepsOpen && matchMedia("(max-width: 1439px)").matches) { S.stepsOpen = false; paintSteps(); }  // панель закрыла бы строку
   if (projClosed.has(key)) toggleProject(key);
   if (isEnded(t)) showEnded.add(key);
