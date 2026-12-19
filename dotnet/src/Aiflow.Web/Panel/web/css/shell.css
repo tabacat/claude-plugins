@@ -49,11 +49,13 @@ header.top { margin-bottom: 0; }
 .ptools { flex: none; display: flex; align-items: center; gap: 8px; padding: 12px 12px 10px; border-bottom: 1px solid var(--line); }
 .pscroll { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: 12px 10px 20px; display: flex; flex-direction: column; gap: 4px; }
 .plist .ph { display: flex; align-items: center; gap: 8px; padding: 0 6px 8px; }
-.plist .ph h2 { font-size: 14px; font-weight: 600; margin: 0; flex: 1; }
-.plist .ph select { font-size: 12px; padding: 3px 6px; border-radius: 6px; width: 130px; color: var(--ink-2); }
+/* шапка (макет BoardSplit): «Проекты», сразу за ним «+», порядок — у правого края */
+.plist .ph h2 { font-size: 14px; font-weight: 600; margin: 0; flex: none; }
+.plist .ph .addp { margin-right: auto; }
+.plist .ph select { font-size: 12px; padding: 3px 6px; border-radius: 6px; width: 130px; color: var(--ink-2); margin-left: auto; }
 #plistrows { display: flex; flex-direction: column; gap: 4px; }
 /* строка проекта: кнопка выбора на всю строку, кнопки «+» и шестерёнки — соседи поверх её правого верхнего угла */
-.prow { display: grid; grid-template-columns: minmax(0, 1fr) auto; border-radius: 8px; color: var(--ink); }
+.prow { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto; border-radius: 8px; color: var(--ink); }
 .prow:hover { background: var(--surface-2); }
 .prow.sel { background: var(--step); }
 button.ppick { grid-area: 1 / 1 / 2 / 3; display: flex; flex-direction: column; align-items: stretch; justify-content: flex-start; gap: 2px;
@@ -80,6 +82,57 @@ button.ppick:hover { background: transparent; }
 .pbar i.fail { background: var(--fail-ring); } .pbar i.wait { background: var(--hook-wait); } .pbar i.run { background: var(--hook-run); }
 .pbar i.goal { background: var(--goal); }
 .pbar i.nil { background: var(--line); }
+/* группы проектов (макет BoardSplit): серая карточка группы, участники с отступом под её заголовком */
+:root { --grp-bg: #F5F6F4; }
+@media (prefers-color-scheme: dark) { :root { --grp-bg: #1F2621; } }
+/* ручка перетаскивания: соседка кнопки выбора поверх левого края строки названия */
+.pgrip { position: absolute; z-index: 1; top: 10px; left: 4px; width: 14px; height: 20px; display: flex; align-items: center; justify-content: center;
+  cursor: grab; color: var(--track); }
+.pgrip svg { width: 8px; height: 14px; fill: currentColor; }
+.prow:hover .pgrip, .prow.dragging .pgrip { color: var(--muted); }
+.prow.grip .pn { padding-left: 10px; }
+.prow.ingrp { background: var(--grp-bg); border-radius: 0; margin-top: -4px; }
+.prow.ingrp:hover { background: var(--step); }
+.prow.ingrp.sel { background: var(--step); }
+.prow.ingrp button.ppick { padding-left: 18px; }
+.prow.ingrp .pgrip { left: 10px; }
+.prow.ingrp.last { border-radius: 0 0 10px 10px; margin-bottom: 6px; }
+.prow.ingrp.last button.ppick { border-radius: 0 0 10px 10px; }
+.prow.dragging { opacity: .45; }
+.pgroup { position: relative; margin-top: 4px; background: var(--grp-bg); color: var(--ink); }
+.pgroup.open { border-radius: 10px 10px 0 0; }
+.pgroup.shut { border-radius: 10px; margin-bottom: 6px; }
+.pgroup.sel { background: var(--step); }
+button.gpick { display: flex; flex-direction: column; align-items: stretch; gap: 2px; width: 100%; min-height: 0; padding: 8px 10px 9px 12px;
+  border: 0; border-radius: inherit; background: transparent; color: inherit; text-align: left; white-space: normal; line-height: normal; font-weight: 400; }
+button.gpick:hover { background: transparent; }
+.pgroup .gline { display: flex; align-items: center; gap: 6px; min-width: 0; min-height: 24px; padding-left: 22px; }
+.pgroup .gico { flex: none; width: 15px; height: 15px; color: var(--muted); }
+.pgroup .gn { min-width: 0; flex: 1; font-size: 13.5px; font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pgroup .gcount { flex: none; font-size: 11.5px; font-weight: 600; color: var(--muted); background: var(--step); border-radius: 9px; padding: 1px 7px; }
+.pgroup.sel .gcount { background: var(--surface); }
+/* шеврон — сосед кнопки выбора: свернуть группу, не выбрав её */
+button.gtog { position: absolute; z-index: 1; top: 10px; left: 8px; width: 20px; height: 20px; min-height: 0; padding: 0; border: 0; border-radius: 4px;
+  background: transparent; color: var(--ink-2); display: flex; align-items: center; justify-content: center; }
+button.gtog:hover { background: var(--surface); }
+button.gtog svg { width: 10px; height: 10px; transition: transform .15s; }
+.pgroup.open button.gtog svg { transform: rotate(90deg); }
+.pgroup .psubrow { display: flex; align-items: center; gap: 6px; min-width: 0; min-height: 22px; padding-left: 20px; }
+.pgroup .psubrow[hidden] { display: none; }
+.pgroup .psub { display: block; min-width: 0; flex: 1; font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pgroup .psub.wait { color: var(--w-wait); } .pgroup .psub.fail { color: var(--w-fail); } .pgroup .psub.none { color: var(--ahead); }
+.pgroup .pci { margin-top: 2px; cursor: inherit; }
+.pgroup .gmem { font-size: 11.5px; color: var(--faint); padding-left: 20px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pgroup .pbar { margin: 4px 0 0 20px; }
+/* поле имени группы (двойной щелчок по названию) — поверх названия */
+.pgroup .grename { position: absolute; z-index: 2; top: 7px; left: 53px; right: 10px; height: 26px; padding: 2px 6px; font: inherit; font-size: 13.5px;
+  font-weight: 650; border-radius: 6px; }
+/* цель броска: полное кольцо и голубая заливка, подпись — что случится */
+.prow.drop, .pgroup.drop { background: var(--live-bg); box-shadow: inset 0 0 0 1.5px var(--link); }
+.prow.drop .psub, .pgroup.drop .psub { color: var(--link); }
+.pdropbox { margin-top: 6px; padding: 14px 10px; border-radius: 10px; font-size: 12px; text-align: center; color: var(--faint);
+  box-shadow: inset 0 0 0 1.5px var(--line-strong); }
+.pdropbox.drop { background: var(--live-bg); color: var(--link); box-shadow: inset 0 0 0 1.5px var(--link); }
 .steps { border-left: 1px solid var(--rule); display: flex; flex-direction: column; min-height: 0; }
 /* ручка ширины правой колонки: тянуть левый край; двойной щелчок — ширина по умолчанию. Ширина своя у шагов и у консоли */
 .steps .sgrip { position: absolute; top: 0; bottom: 0; left: -3px; width: 6px; z-index: 5; cursor: col-resize; touch-action: none; }

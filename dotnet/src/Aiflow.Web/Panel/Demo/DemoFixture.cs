@@ -82,9 +82,15 @@ public static class DemoFixture
     /// <summary>Whether <paramref name="name"/> is a scenario.</summary>
     public static bool Has(string? name) => name is not null && Names.Contains(name, StringComparer.Ordinal);
 
-    /// <summary>The group the demo starts with: the two projects of the board.</summary>
+    /// <summary>
+    /// The groups the demo starts with, as the design's initial state: «Магазин» expanded and «Внутреннее» collapsed.
+    /// A scenario that lacks a group's projects does not show it (a group needs two visible keys).
+    /// </summary>
     public static IReadOnlyList<ProjectGroup> DemoGroups() =>
-        [new ProjectGroup("g0de00001", Lang.L("Магазин", "Shop"), ["shop-api", "billing-worker"], Collapsed: false)];
+    [
+        new ProjectGroup("g0de00001", Lang.L("Магазин", "Shop"), ["shop-api", "billing-worker"], Collapsed: false),
+        new ProjectGroup("g0de00002", Lang.L("Внутреннее", "Internal"), ["design-tokens", "docs-site", "infra"], Collapsed: true),
+    ];
 
     /// <summary>The keys of the projects of <paramref name="scenario"/>.</summary>
     public static HashSet<string> ProjectKeys(string scenario, DateTimeOffset now) =>

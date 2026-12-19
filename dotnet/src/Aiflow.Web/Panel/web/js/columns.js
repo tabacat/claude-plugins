@@ -9,19 +9,36 @@ import { blockerChip, describe, refOf, stateOf, stepCount } from "./deps.js";
 import { amChip, amHook, ciChip, rowCdChip, rowCiChip } from "./ci.js";
 import { stepMin } from "./bricks.js";
 import { render, setHTML } from "./render.js";
+import { groupRow, groupsOf, groupsOn, gripHTML, listBusy } from "./groups.js";
 import { CON, conFit, conSave, conTab } from "./console.js";
 import { conInfo, conName, conPaint } from "./console-panel.js";
 
 // ---------- колонки вкладки задач: «Проекты» слева и «Текущие шаги» справа ----------
-export function saveSel() { try { localStorage.setItem("aiflow.selProject", S.selProj); } catch (e) {} }
-export function setSel(key) {
+// Выбор слева — проект (S.selProj) или группа (S.selGroup), не оба сразу: писать их только через setSel и setGroup
+export function saveSel() {
+  try { localStorage.setItem("aiflow.selProject", S.selProj); localStorage.setItem("aiflow.selGroup", S.selGroup); } catch (e) {}
+}
+// paint=false — без перерисовки (проекта ещё нет в состоянии: перерисовка сняла бы выбор)
+export function setSel(key, paint = true) {
   S.selProj = key || "";
+  S.selGroup = "";
   S.stepScope = S.selProj ? "one" : "all";
+  saveSel();
+  if (paint && S.last) render(S.last);
+}
+export function setGroup(id) {
+  if (id && S.selGroup === id && !S.selProj) return;  // второй щелчок двойного: перерисовка сбила бы переименование
+  S.selGroup = id || "";
+  S.selProj = "";
+  S.stepScope = S.selGroup ? "group" : "all";
   saveSel();
   if (S.last) render(S.last);
 }
-// выбранный проект пропал из состояния (убран из службы, нода ушла): снова «Все проекты»
+// выбранная группа в состоянии s, или null
+export function curGroup(s) { return (S.selGroup && groupsOf(s).find(g => g.id === S.selGroup)) || null; }
+// выбранный проект пропал из состояния (убран из службы, нода ушла) или группа распалась: снова «Все проекты»
 export function checkSel(s) {
+  if (S.selGroup && !curGroup(s)) { S.selGroup = ""; if (S.stepScope === "group") S.stepScope = "all"; saveSel(); }
   if (!S.selProj || s.projects.some(p => p.key === S.selProj)) return;
   S.selProj = ""; S.stepScope = "all"; saveSel();
 }
@@ -30,7 +47,7 @@ function stepKind(t, st) { return st.kind === "fail" ? "fail" : t.needs ? "wait"
 let STEP_REST;
 function stepGroup(kind) { return kind === "fail" || kind === "wait" ? "wait" : STEP_REST.has(kind) ? "rest" : "run"; }
 // счёт незавершённых задач проекта по группам: подпись строки и полоса состояний
-function projCounts(p) {
+export function projCounts(p) {
   const c = { fail: 0, wait: 0, run: 0, goal: 0, rest: 0, live: 0, needs: 0 };
   for (const t of p.tasks || []) {
     if (isEnded(t)) continue;
@@ -48,7 +65,7 @@ function projCounts(p) {
 // сегменты полосы проекта в порядке дизайна: слово подсказки по каждому
 const BAR = [["fail", ["застряли", "stuck"]], ["wait", ["ждут вас", "waiting for you"]], ["run", ["идут", "running"]],
   ["goal", ["ведёт цель", "led by a goal"]], ["rest", ["в очереди или на паузе", "queued or paused"]]];
-function projBar(c) {
+export function projBar(c) {
   const segs = BAR.filter(([k]) => c[k]);
   const tip = segs.length ? segs.map(([k, w]) => `${T(...w)}: ${c[k]}`).join(" · ") : T("задач нет", "no tasks");
   // не .empty: это класс пустых состояний страницы
@@ -69,25 +86,43 @@ function projSub(p, c) {
   if (c.live) return ["", T(`задач: ${c.live}`, `tasks: ${c.live}`)];
   return ["none", T("задач нет", "no tasks")];
 }
+// Строка проекта. grip — группы включены: ручка перетаскивания и строка — цель броска;
+// pos — место внутри раскрытой группы: "" — вне группы, "mid" или "last"
+function projRow(p, c, grip, pos) {
+  const k = esc(p.key), name = pname(p), sel = S.selProj === p.key;
+  const giveTip = T(`Дать задачу в ${name}`, `Give a task to ${name}`);
+  const give = p.error ? "" : `<button type="button" class="pi" ${SERVER ? `data-newtask="${k}"` : `data-act="open_orchestrator" data-project="${k}"`} title="${T("Дать задачу", "Give a task")}" aria-label="${esc(giveTip)}"><svg class="pl" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3 8h10" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg></button>`;
+  const gear = p.error ? "" : `<button type="button" class="pi" data-psettings="${k}" title="${T("Настройки проекта", "Project settings")}" aria-label="${esc(T(`Настройки проекта ${name}`, `Project settings ${name}`))}">${GEAR}</button>`;
+  const sub = projSub(p, c), acts = give + gear;
+  const cls = (sel ? " sel" : "") + (acts ? " acts" : "") + (grip ? " grip" : "") + (pos ? " ingrp" : "") + (pos === "last" ? " last" : "");
+  // кнопки «+» и шестерёнка — соседи кнопки выбора, не её потомки: внутри кнопки они пропали бы для экранного диктора;
+  // ручка перетаскивания — тоже соседка: перетаскивать за потомка кнопки браузеры не дают
+  return `<div class="prow${cls}"${grip ? ` data-dropkey="${k}"` : ""}>${grip ? gripHTML(p.key) : ""}<button type="button" class="ppick" data-pick="${k}" aria-pressed="${sel}">`
+    + `<span class="pn" title="${esc(name)}">${esc(name)}</span>`
+    + `<span class="psubrow"><span class="psub ${sub[0]}" title="${esc(sub[1])}">${esc(sub[1])}</span>${rowCiChip(p)}${rowCdChip(p)}</span>${projBar(c)}</button>`
+    + (acts ? `<span class="pacts">${acts}</span>` : "") + `</div>`;
+}
 export function renderProjList(s) {
+  if (listBusy()) return;  // идёт перетаскивание или переименование: список перестроится, когда оно кончится
   const list = sortProjects(s.projects), total = { fail: 0, wait: 0, run: 0, goal: 0, rest: 0, live: 0, needs: 0 };
-  const rows = list.map(p => {
-    const c = projCounts(p);
-    for (const k in total) total[k] += c[k];
-    const k = esc(p.key), name = pname(p), sel = S.selProj === p.key;
-    const giveTip = T(`Дать задачу в ${name}`, `Give a task to ${name}`);
-    const give = p.error ? "" : `<button type="button" class="pi" ${SERVER ? `data-newtask="${k}"` : `data-act="open_orchestrator" data-project="${k}"`} title="${T("Дать задачу", "Give a task")}" aria-label="${esc(giveTip)}"><svg class="pl" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3 8h10" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg></button>`;
-    const gear = p.error ? "" : `<button type="button" class="pi" data-psettings="${k}" title="${T("Настройки проекта", "Project settings")}" aria-label="${esc(T(`Настройки проекта ${name}`, `Project settings ${name}`))}">${GEAR}</button>`;
-    const sub = projSub(p, c), acts = give + gear;
-    // кнопки «+» и шестерёнка — соседи кнопки выбора, не её потомки: внутри кнопки они пропали бы для экранного диктора
-    return `<div class="prow${sel ? " sel" : ""}${acts ? " acts" : ""}"><button type="button" class="ppick" data-pick="${k}" aria-pressed="${sel}">`
-      + `<span class="pn" title="${esc(name)}">${esc(name)}</span>`
-      + `<span class="psubrow"><span class="psub ${sub[0]}" title="${esc(sub[1])}">${esc(sub[1])}</span>${rowCiChip(p)}${rowCdChip(p)}</span>${projBar(c)}</button>`
-      + (acts ? `<span class="pacts">${acts}</span>` : "") + `</div>`;
-  });
+  const counts = new Map(list.map(p => [p.key, projCounts(p)]));
+  for (const c of counts.values()) for (const k in total) total[k] += c[k];
+  // группа стоит там, где в выбранном порядке её первый проект; проекты внутри — в том же порядке
+  const groups = groupsOf(s), grip = groupsOn(s), placed = new Set(), rows = [];
+  for (const p of list) {
+    if (placed.has(p.key)) continue;
+    const g = groups.find(x => x.keys.includes(p.key));
+    if (!g) { rows.push(projRow(p, counts.get(p.key), grip, "")); continue; }
+    const ms = list.filter(x => g.keys.includes(x.key));
+    for (const x of ms) placed.add(x.key);
+    const sel = S.selGroup === g.id || (g.collapsed && ms.some(x => x.key === S.selProj));
+    rows.push(groupRow(g, ms, ms.map(x => counts.get(x.key)), sel, grip));
+    if (!g.collapsed) ms.forEach((x, i) => rows.push(projRow(x, counts.get(x.key), grip, i === ms.length - 1 ? "last" : "mid")));
+  }
   const allSub = T(`задач в работе: ${total.live}`, `tasks in progress: ${total.live}`)
     + (total.needs ? T(` · ждут вас: ${total.needs}`, ` · waiting for you: ${total.needs}`) : "");
-  const all = `<div class="prow${S.selProj ? "" : " sel"}"><button type="button" class="ppick" data-pick="" aria-pressed="${!S.selProj}">`
+  const allSel = !S.selProj && !S.selGroup;
+  const all = `<div class="prow${allSel ? " sel" : ""}"${grip ? " data-dropleave" : ""}><button type="button" class="ppick" data-pick="" aria-pressed="${allSel}">`
     + `<span class="pn">${T("Все проекты", "All projects")}</span>`
     + `<span class="psubrow"><span class="psub${total.needs ? " wait" : ""}">${esc(allSub)}</span></span>${projBar(total)}</button></div>`;
   // проектов нет: остаётся одна строка «Все проекты» с пояснением (дизайн v2.2.0)
@@ -164,8 +199,9 @@ function goalCard(p, t, kind, showProj) {
 const STEP_GROUPS = [["goal", ["Цели", "Goals"]], ["wait", ["Ждут вас", "Waiting for you"]], ["run", ["Идут", "Running"]],
   ["rest", ["В очереди, на паузе, ждут другие задачи", "Queued, paused, waiting for other tasks"]]];
 export function renderSteps() {
-  const s = S.last, one = S.stepScope === "one" && S.selProj;
-  const projects = sortProjects(one ? s.projects.filter(p => p.key === S.selProj) : s.projects).filter(p => !p.error);
+  const s = S.last, one = S.stepScope === "one" && S.selProj, grp = S.stepScope === "group" ? curGroup(s) : null;
+  const projects = sortProjects(one ? s.projects.filter(p => p.key === S.selProj) : grp ? s.projects.filter(p => grp.keys.includes(p.key)) : s.projects)
+    .filter(p => !p.error);
   const items = [], keys = new Set();
   for (const p of projects) for (const t of (p.tasks || []).filter(t => !isEnded(t))) {
     if (t.kind === "goal" && t.goal_info) {  // цель: своя карточка; застрявшая (круги кончились) — красная, в «Ждут вас»
@@ -196,11 +232,12 @@ export function renderSteps() {
   railStat.wait = waits;
   railPaint();
   $("stepsbtn").textContent = T(`Текущие шаги · ${items.length} · ждут вас ${waits}`, `Current steps · ${items.length} · waiting for you ${waits}`);
-  // переключатель охвата: «Только <проект>» доступен, когда проект выбран
-  const sel = S.selProj && s.projects.find(p => p.key === S.selProj);
-  $("scopeonelbl").textContent = sel ? T(`Только ${pname(sel)}`, `Only ${pname(sel)}`) : T("Выбранный проект", "Selected project");
-  $("scopeone").disabled = !sel;
-  for (const b of document.querySelectorAll("[data-scope]")) b.setAttribute("aria-checked", String(b.dataset.scope === (one ? "one" : "all")));
+  // переключатель охвата: «Только <проект>» или «Группа «<имя>»» доступен, когда выбран проект или группа
+  const sel = S.selProj && s.projects.find(p => p.key === S.selProj), g = curGroup(s);
+  $("scopeonelbl").textContent = sel ? T(`Только ${pname(sel)}`, `Only ${pname(sel)}`)
+    : g ? T(`Группа «${g.name}»`, `Group “${g.name}”`) : T("Выбранный проект", "Selected project");
+  $("scopeone").disabled = !sel && !g;
+  for (const b of document.querySelectorAll("[data-scope]")) b.setAttribute("aria-checked", String(b.dataset.scope === (one || grp ? "one" : "all")));
   paintSteps();
   measureSteps();
 }
@@ -331,9 +368,13 @@ export function goalTag(t) {
 
 // The top-level statements of this part of the old script, in their order.
 export function initColumns() {
-  try { S.selProj = localStorage.getItem("aiflow.selProject") || ""; } catch (e) {}
-  // Чьи задачи в «Текущих шагах»: all — всех проектов, one — только выбранного. Выбор проекта ставит one, «Все проекты» — all.
-  S.stepScope = S.selProj ? "one" : "all";
+  try {
+    S.selProj = localStorage.getItem("aiflow.selProject") || "";
+    S.selGroup = S.selProj ? "" : localStorage.getItem("aiflow.selGroup") || "";
+  } catch (e) {}
+  // Чьи задачи в «Текущих шагах»: all — всех проектов, one — только выбранного, group — проектов выбранной группы.
+  // Выбор проекта ставит one, группы — group, «Все проекты» — all.
+  S.stepScope = S.selProj ? "one" : S.selGroup ? "group" : "all";
   STEP_REST = new Set(["queue", "hold", "blocked"]);
   try { railOn = localStorage.getItem(RAIL_KEY) === "1"; } catch (e) {}
   window.addEventListener("resize", measureSteps);
@@ -346,7 +387,8 @@ export function initColumns() {
       return;
     }
     const sc = e.target.closest("[data-scope]");
-    if (sc && !sc.disabled) { S.stepScope = sc.dataset.scope; if (S.last) renderSteps(); return; }
+    // вторая кнопка — «выбранное»: группа, если выбрана она, иначе проект
+    if (sc && !sc.disabled) { S.stepScope = sc.dataset.scope === "one" && S.selGroup ? "group" : sc.dataset.scope; if (S.last) renderSteps(); return; }
     if (e.target.closest("#stepsbtn")) return setStepsOpen(!S.stepsOpen);
     if (e.target.closest("#stepsclose")) { setStepsOpen(false); return $("stepsbtn").focus(); }
     // щелчок мимо выезжающей панели — по доске, списку проектов или шапке — закрывает её; окна и меню поверх её не трогают

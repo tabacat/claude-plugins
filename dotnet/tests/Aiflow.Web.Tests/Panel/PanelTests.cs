@@ -166,6 +166,54 @@ public sealed partial class PanelTests : IDisposable
     }
 
     [Fact]
+    public async Task Project_groups_come_from_the_state_and_change_only_through_the_action()
+    {
+        using var user = await _host.UserAsync();
+
+        var html = await user.GetStringAsync("/");
+        var groups = await user.GetStringAsync("/js/groups.js");
+        var columns = await user.GetStringAsync("/js/columns.js");
+        var main = await user.GetStringAsync("/js/main.js");
+        var shell = PanelFiles.Read("css/shell.css");
+
+        // header: «Проекты», right after it «+», the sort select last; the header is a «leave» drop target
+        var head = html.IndexOf("<div class=\"ph\" id=\"plisthead\">", StringComparison.Ordinal);
+        var title = html.IndexOf("id=\"plistttl\"", head, StringComparison.Ordinal);
+        var add = html.IndexOf("id=\"addproj\"", head, StringComparison.Ordinal);
+        var sort = html.IndexOf("id=\"projsort\"", head, StringComparison.Ordinal);
+        Assert.True(head > 0 && head < title && title < add && add < sort);
+        Assert.Contains(".plist .ph h2 { font-size: 14px; font-weight: 600; margin: 0; flex: none; }", shell, StringComparison.Ordinal);
+        Assert.Contains(".plist .ph .addp { margin-right: auto; }", shell, StringComparison.Ordinal);
+        Assert.Contains("#plisthead", groups, StringComparison.Ordinal);
+        Assert.Matches(@"initColumns\(\);\s*initGroups\(\);", main);
+
+        // grips and group rows only when the state carries project_groups (the remote panel does not) and the panel is online
+        Assert.Contains("return Array.isArray(s && s.project_groups) && !document.body.classList.contains(\"is-off\");", groups, StringComparison.Ordinal);
+        Assert.Contains("const groups = groupsOf(s), grip = groupsOn(s)", columns, StringComparison.Ordinal);
+        Assert.Contains("${grip ? gripHTML(p.key) : \"\"}", columns, StringComparison.Ordinal);
+        Assert.Contains("draggable=\"true\" data-drag=", groups, StringComparison.Ordinal);
+        // a selected group filters the steps and names itself in the scope switch
+        Assert.Contains("T(`Группа «${g.name}»`, `Group “${g.name}”`)", columns, StringComparison.Ordinal);
+        Assert.Contains("grp ? s.projects.filter(p => grp.keys.includes(p.key))", columns, StringComparison.Ordinal);
+
+        // every change is the project_groups action; its answer replaces the groups of the state
+        Assert.Contains("postAction({ action: \"project_groups\", ...body }, null)", groups, StringComparison.Ordinal);
+        Assert.Contains("S.last.project_groups = r.project_groups", groups, StringComparison.Ordinal);
+        foreach (var op in new[] { "join", "leave", "rename", "collapse" })
+        {
+            Assert.Contains($"op: \"{op}\"", groups, StringComparison.Ordinal);
+        }
+
+        // the drop target is a full ring, never a one-sided stripe
+        Assert.Contains(".prow.drop, .pgroup.drop { background: var(--live-bg); box-shadow: inset 0 0 0 1.5px var(--link); }", shell, StringComparison.Ordinal);
+        Assert.DoesNotMatch(@"inset -?[1-9][\d.]*px 0", shell);
+        var from = shell.IndexOf("/* группы проектов", StringComparison.Ordinal);
+        var to = shell.IndexOf(".steps {", from, StringComparison.Ordinal);
+        Assert.True(from > 0 && to > from);
+        Assert.DoesNotContain("border-left", shell[from..to], StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task Csp_nonce_is_fresh_and_equals_every_script_nonce()
     {
         using var user = await _host.UserAsync();
