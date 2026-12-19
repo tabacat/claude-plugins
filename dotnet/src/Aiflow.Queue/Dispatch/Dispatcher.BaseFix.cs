@@ -202,15 +202,19 @@ public partial class Dispatcher
             {
                 // no limit and no shared record: the loop ends when the build passes. A failing rerun command is
                 // tried again after the interval too
-                var firstRerun = !Py.Truthy(fix["rerun_at"]);
                 var ok = Gh.RerunFailed(runId ?? 0);
                 fix["rerun_at"] = Iso();
                 fix["rerun_attempt"] = attempt;
-                var n = Count(fix, "infra_reruns") + (ok ? 1 : 0);
+                if (!ok)
+                {
+                    return; // nothing was rerun: no event, the next try is after the interval
+                }
+
+                var n = Count(fix, "infra_reruns") + 1;
                 fix["infra_reruns"] = n;
                 var every = IntText(BaseInfra.Minutes(Cfg));
                 var buildUrl = Py.Str(fix["url"]);
-                if (firstRerun)
+                if (n == 1)
                 {
                     var why = Py.Str(fix["infra"]);
                     Emit(null, "base_fix", Lang.L($"ветка {@base}: {why}. Задачу на починку не ставлю: "

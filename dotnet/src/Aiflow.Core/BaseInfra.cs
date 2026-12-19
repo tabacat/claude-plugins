@@ -15,6 +15,6 @@ public static class BaseInfra
     public static int Minutes(JsonObject? cfg)
     {
         var n = Py.Int(Py.Or(cfg?["base_infra_rerun_minutes"], DefaultMinutes)) ?? DefaultMinutes;
-        return n is < MinMinutes or > 100000 ? DefaultMinutes : (int)n;
+        return n < MinMinutes ? DefaultMinutes : (int)Math.Min(n, int.MaxValue);
     }
 }

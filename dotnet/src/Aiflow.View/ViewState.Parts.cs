@@ -861,12 +861,13 @@ public static partial class ViewState
 
         var decide = Lang.L("решите: поставить задачу на починку или продолжить ревью и мерж, если ветку уже чинит другая задача",
             "decide: add a task to fix it, or continue review and merge if another task already fixes the branch");
-        if (Py.Truthy(fix["infra"]) && Py.AsString(fix["infra_kind"]) == "network" && !Py.Truthy(fix["wanted"]))
+        var network = Py.Truthy(fix["infra"]) && Py.AsString(fix["infra_kind"]) == "network";
+        if (network && !Py.Truthy(fix["wanted"]) && !Py.Truthy(fix["task"]))
         {
             var minutes = BaseInfra.Minutes(cfg);
             var count = Py.Int(Py.Or(fix["infra_reruns"], 0)) ?? 0;
             var next = Py.Truthy(fix["rerun_at"]) && DateTimeOffset.TryParse(Py.Str(fix["rerun_at"]), out var last)
-                ? Formats.When(last.AddMinutes(minutes).ToString("o", System.Globalization.CultureInfo.InvariantCulture), clock)
+                ? Formats.When(last.AddMinutes(minutes).ToString("yyyy-MM-dd'T'HH:mm:sszzz", CultureInfo.InvariantCulture), clock)
                 : Lang.L("на ближайшем проходе", "on the next pass");
             return Lang.L($"сбой сети GitHub, не кода; aiflow перезапускает упавшие задания раз в {minutes} мин: "
                     + $"перезапусков {count}, следующий {(Py.Truthy(fix["rerun_at"]) ? "в " : string.Empty)}{next}",
@@ -874,7 +875,7 @@ public static partial class ViewState
                     + $"{count} reruns so far, the next one {(Py.Truthy(fix["rerun_at"]) ? "at " : string.Empty)}{next}");
         }
 
-        if (Py.Truthy(fix["infra"]))
+        if (Py.Truthy(fix["infra"]) && !network)
         {
             var infra = Py.Str(fix["infra"]);
             var at = Py.Truthy(fix["rerun_at"]) ? Formats.When(Py.Str(fix["rerun_at"]), clock) : string.Empty;

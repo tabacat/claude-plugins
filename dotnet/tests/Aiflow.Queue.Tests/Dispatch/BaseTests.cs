@@ -597,13 +597,12 @@ public sealed class BaseFixTests : BaseCase
         ToQueue(q =>
         {
             var fix = (JsonObject)q["base_fix"]!;
-            fix.Remove("infra_kind"); // as the earlier version left it
+            fix.Remove("infra_kind"); // as the earlier version left it: the same attempt, already read
             fix["asked"] = Ago(1);
             fix["rerun_at"] = Ago(31);
         });
         Network();
-        Red(attempt: 2);
-        Tick();
+        Tick(); // the same attempt: only the missing infra_kind makes it read again
         Assert.Equal("network", Py.Str(Fix()["infra_kind"]));
         Assert.Empty(TaskIds());
         Assert.Equal(2, Gh.Reruns.Count);
@@ -789,6 +788,26 @@ public sealed class RedBaseAsksTheUserTests : BaseCase
     {
         Assert.Contains("ask", Py.Str(Settings.StaleSettings(new JsonObject { ["base_fix"] = "auto" })["base_fix"]));
         Assert.False(Settings.StaleSettings(new JsonObject { ["base_fix"] = "ask" }).ContainsKey("base_fix"));
+    }
+
+    [Fact]
+    public void NetworkFailureIsNotAskedAboutWhenTheModeIsAsk()
+    {
+        Gh.Infra = "задания install-linux упали из-за сети GitHub («Failed to connect to github.com port 443») — сбой не кода";
+        Gh.InfraKind = "network";
+        Gh.InfraNames = ["install-linux"];
+        Red();
+        var events = Tick();
+        Red(attempt: 2);
+        events = [.. events, .. Tick()];
+        ToQueue(q => q["base_fix"]!["rerun_at"] = Ago(31));
+        events = [.. events, .. Tick()];
+        Assert.Empty(TaskIds());
+        Assert.DoesNotContain("base_red", Kinds(events));
+        Assert.Contains("GitHub", Joined(events, "paused"));
+        Assert.DoesNotContain("спрошу", Joined(events, "paused"), StringComparison.Ordinal);
+        Assert.False(Fix().ContainsKey("asked"));
+        Assert.False(Py.Truthy(Hold()!["ask"]));
     }
 
     [Fact]
