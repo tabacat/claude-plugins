@@ -5124,7 +5124,6 @@ function hideOffline() {
 }
 
 async function load() {
-  lastLoad = Date.now();  // и первая загрузка при старте: отсчёт до следующей попытки идёт от неё
   try {
     const s = (await api("GET", "/api/state")).data;
     hideOffline();
@@ -6103,12 +6102,12 @@ function openFromLink() {
   if (redAct) return act(redAct, proj);
   act(approve ? "approve" : "retry", proj, approve || retry, undefined, true);
 }
-load().then(openFromLink, openFromLink);
-window.addEventListener("hashchange", openFromLink);
 // Обновляемся и в фоне, только реже. Так было: в фоне панель не обновлялась совсем, а браузер в Windows считает
 // скрытым и окно, которое просто перекрыто другим, — панель за окном терминала стояла, пока на неё не переключишься.
 let lastLoad = 0;
 const loadStamped = () => { lastLoad = Date.now(); return load(); };
+loadStamped().then(openFromLink, openFromLink);  // первая загрузка тоже с отметкой: отсчёт до повтора идёт от неё
+window.addEventListener("hashchange", openFromLink);
 setInterval(() => { if (!document.hidden || Date.now() - lastLoad >= 15000) loadStamped(); }, 5000);
 // Панель отставала от системного уведомления до 5 секунд: о событии она узнавала только своим опросом. Служба
 // отвечает на /api/wait, как только очередь изменилась, — обновляемся сразу. Опрос выше остаётся запасным.
