@@ -146,6 +146,8 @@ public sealed class DemoModeTests() : LocalCase("ru")
 
         var board = (await host.GetAsync("/api/state")).Json;
         Assert.Equal([["shop-api", "billing-worker"]], GroupKeys(board));
+        // the demo id is a valid one: normalization keeps the group
+        Assert.Single(ProjectGroups.Normalize(ProjectGroups.ToJson(DemoFixture.DemoGroups())));
         Assert.Equal("Магазин", board.GetProperty("project_groups")[0].GetProperty("name").GetString());
         foreach (var name in new[] { "goal", "goalreached", "empty" })
         {

@@ -84,7 +84,7 @@ public static class DemoFixture
 
     /// <summary>The group the demo starts with: the two projects of the board.</summary>
     public static IReadOnlyList<ProjectGroup> DemoGroups() =>
-        [new ProjectGroup("gdemo0001", Lang.L("Магазин", "Shop"), ["shop-api", "billing-worker"], Collapsed: false)];
+        [new ProjectGroup("g0de00001", Lang.L("Магазин", "Shop"), ["shop-api", "billing-worker"], Collapsed: false)];
 
     /// <summary>The keys of the projects of <paramref name="scenario"/>.</summary>
     public static HashSet<string> ProjectKeys(string scenario, DateTimeOffset now) =>
