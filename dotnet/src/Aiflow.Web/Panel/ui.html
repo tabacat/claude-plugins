@@ -500,7 +500,7 @@ body.sdrag { user-select: none; cursor: col-resize; }
 .pfold svg { width: 12px; height: 12px; transition: transform .15s; }
 .pfold[aria-expanded="true"] svg { transform: rotate(90deg); }
 .phead h2 .pgear { width: 30px; height: 30px; padding: 0; display: inline-flex; align-items: center; justify-content: center; }
-.phead .base { font-size: 13px; color: var(--muted); }
+.phead .base { font-size: 13px; line-height: 1; color: var(--muted); display: flex; align-items: center; gap: 5px; white-space: nowrap; }
 .phead .base b { color: var(--ink); font-weight: 600; }
 .alert { display: inline-flex; align-items: flex-start; gap: 6px; font-size: 12.5px; color: var(--fail-text); max-width: 760px; }
 .alert.warn { color: var(--wait-text); }
@@ -718,10 +718,10 @@ button.bh.go:hover .bn { text-decoration: underline; text-underline-offset: 3px;
 .gname { font-size: 13px; font-weight: 600; color: var(--ink); }
 .gsum { font-size: 12.5px; color: var(--ink-2); overflow-wrap: anywhere; }
 .gtasks { font-size: 11.5px; color: var(--faint); }
-.gdec { flex: none; height: 24px; min-height: 0; padding: 0 8px; border-radius: 6px; font-size: 11.5px; font-weight: 500; white-space: nowrap;
+.gdec { flex: none; align-self: center; height: 24px; min-height: 0; padding: 0 8px; border-radius: 6px; font-size: 11.5px; font-weight: 400; white-space: nowrap;
   background: var(--surface); color: var(--goal-text); border: 1px solid var(--goal-line); }
 .gdec:disabled { cursor: default; opacity: 1; }
-.gfoot { padding: 8px 8px 4px; font-size: 12px; color: var(--faint); }
+.gfoot { padding: 8px; font-size: 12px; line-height: 1.4; color: var(--faint); }
 .gkids { margin-left: 26px; padding-left: 14px; border-left: 2px solid var(--goal-line); display: flex; flex-direction: column; gap: 6px; }
 .gpast { display: flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--muted); }
 .gpast .gok { flex: none; width: 14px; height: 14px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center;
@@ -4114,8 +4114,8 @@ function renderProject(p) {
   return `<section class="project${open ? "" : " folded"}">
     <div class="phead">
       <h2>${fold}${/^https?:\/\//.test(p.repo_url || "") ? `<a href="${esc(p.repo_url)}" target="_blank" rel="noopener noreferrer" title="${T("Открыть репозиторий", "Open the repository")}">${esc(p.name)}</a>` : esc(p.name)}${SERVER ? "" : folderBtn(k)}${psBtn}</h2>
-      <span class="base">${T("база", "base")} <b>${esc(p.base)}</b>${baseCiChip(p)} ${T(`· до ${esc(p.concurrency)} сессий параллельно`,
-        `· up to ${esc(p.concurrency)} ${pl(Number(p.concurrency), "session", "sessions")} in parallel`)}</span>
+      <span class="base"><span>${T("база", "base")}</span><b>${esc(p.base)}</b>${baseCiChip(p)}${T(`<span>· до</span><span>${esc(p.concurrency)}</span><span>сессий параллельно</span>`,
+        `<span>· up to</span><span>${esc(p.concurrency)}</span><span>${pl(Number(p.concurrency), "session", "sessions")} in parallel</span>`)}</span>
       ${qstate}${alerts}${folded}
       <div class="pacts">${qbtn}${forget}</div>
     </div>

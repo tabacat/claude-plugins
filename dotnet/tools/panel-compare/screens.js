@@ -52,4 +52,82 @@ const screens = [
     items: [{ name: 'right column', m: 'aside#steps', p: 'aside.steps' }, { name: 'tab', m: '[role=tab]', p: '.steps .stab' }],
     shots: [{ name: 'usage-console', clip: { x: 1100, y: 0, width: 820, height: 600 } }] },
 ];
+
+// ---- board centre (project header, task rows, bricks) ----
+const t = (name, s, p) => ({ name, m: `text=${s}`, p: `text=${p || s}` });
+// rows: [id, mockup nth of the id text, panel nth] — the demo data orders rows differently from the mockup
+const rowItems = (id, mn, pn, extra) => {
+  const rel = { m: 'text=' + id + '@' + mn, p: 'text=' + id + '@' + pn };
+  const r = (name, m, p) => ({ name: id + ' ' + name, m, p: p || m, rel });
+  return [
+    { name: id + ' id', m: rel.m, p: rel.p, rel },
+    ...extra(r),
+  ];
+};
+const projectItems = [
+  t('project name', 'shop-api'),
+  { name: 'queue chip', m: 'box=Очередь идёт', p: 'box=Очередь идёт' },
+  { name: 'button Дать задачу', m: 'box=Дать задачу', p: 'box=Дать задачу' },
+  { name: 'button Пауза очереди', m: 'box=Пауза очереди', p: 'box=Пауза очереди' },
+  { name: 'button Убрать', m: 'box=Убрать', p: 'box=Убрать' },
+  ...rowItems('login-rate-limit', 0, 1, (r) => [
+    r('title', 'text=Лимит попыток входа'), r('holds', 'box=держит 1'), r('stuck', 'text=застряла'), r('PR', 'box=PR #57'),
+    r('tokens', 'text=96k токенов · $0.31'), r('brick state', 'text=Ждёт ревью'), r('brick retry', 'box=Повторить'),
+    r('brick paths', 'box=Разрешить пути…'), r('all steps', 'box=Все шаги@0', 'box=Все шаги@4'),
+  ]),
+  ...rowItems('csv-export', 0, 0, (r) => [
+    r('title', 'text=CSV-выгрузка заказов'), r('state', 'text=ждёт вас'), r('PR', 'box=PR #56'), r('brick state', 'text=Обсуждение'),
+    r('brick approve', 'box=Одобрить план'),
+  ]),
+  ...rowItems('api-pagination-fix', 0, 0, (r) => [
+    r('title', 'text=Пагинация в API заказов'), r('state', 'text=идёт@0', 'text=идёт@2'), r('PR', 'box=PR #58'), r('brick state', 'text=Ревью'),
+    r('round p1', 'text=p1'), r('round p2', 'text=p2'),
+  ]),
+  ...rowItems('cache-cart-totals', 0, 0, (r) => [
+    r('title', 'text=Кешировать итоги корзины'), r('brick state', 'text=Реализация'),
+  ]),
+  ...rowItems('refund-webhook', 0, 0, (r) => [
+    r('title', 'text=Вебхук возвратов'), r('brick state', 'text=В очереди'),
+  ]),
+];
+const clickProject = async (pg) => { await pg.click('.prow:has(.pn:text-is("shop-api"))'); };
+screens.push(
+  { name: 'project', w: 1920, mockup: 'BoardSplitProject.dc.html', panel: '?demo=board', act: { p: clickProject }, items: projectItems,
+    shots: [{ name: 'project', clip: { x: 320, y: 64, width: 1200, height: 860 } }] },
+);
+
+const centre = { x: 320, y: 64, width: 1200, height: 1016 };
+const simple = (name, mockup, panel, act, items) => ({ name, w: 1920, mockup, panel, act, items: items || [], shots: [{ name, clip: centre }] });
+screens.push(
+  simple('goal', 'BoardSplitGoal.dc.html', '?demo=goal', { p: async (pg) => { await pg.click('text=Журнал кругов'); } }, (() => { const rel = { m: 'box=Журнал кругов', p: 'box=Журнал кругов' }; return [
+    { name: 'log button', m: rel.m, p: rel.p, rel },
+    { name: 'round 1 button', m: 'box=решение@0', p: 'box=решение@0', rel },
+    { name: 'round 1 head', m: 'text=Круг 1 · все смержены', p: 'text=Круг 1 · все смержены', rel },
+    { name: 'round 1 tasks', m: 'text=задачи: funnel-events, funnel-mart, funnel-tests', p: 'text=задачи: funnel-events, funnel-mart, funnel-tests', rel },
+    { name: 'note', m: 'text=Задачи цели идут без вас: их планы одобряет очередь. Цель позовёт, если ей нужен человек.', p: 'text=Задачи цели идут без вас: их планы одобряет очередь. Цель позовёт, если ей нужен человек.', rel },
+    { name: 'close', m: 'button[aria-label=Закрыть]', p: 'button[aria-label=Закрыть]', rel },
+  ]; })()),
+  simple('goalhuman', 'BoardSplitGoalHuman.dc.html', '?demo=goalhuman'),
+  simple('loading', 'BoardSplitLoading.dc.html', '?demo=loading'),
+  simple('offline', 'BoardSplitOffline.dc.html', '?demo=offline'),
+  simple('empty', 'BoardSplitEmpty.dc.html', '?demo=empty'),
+  simple('noprojects', 'BoardSplitNoProjects.dc.html', '?demo=noprojects', null, (() => { const rel = { m: 'text=Проектов пока нет', p: 'text=Проектов пока нет' }; return [
+    { name: 'title', m: rel.m, p: rel.p, rel },
+    { name: 'button', m: 'box=Добавить проект', p: 'box=Добавить проект', rel },
+    { name: 'hint', m: 'text=Или «+» у заголовка «Проекты» слева. Пока можно спросить координатора — кнопка наверху слева.', p: 'text=Или «+» у заголовка «Проекты» слева. Пока можно спросить координатора — кнопка наверху слева.', rel },
+    { name: 'card', m: 'main section', p: '.empty-card', rel },
+  ]; })()),
+  simple('addproject', 'BoardSplitAddProject.dc.html', '?demo=board', { p: async (pg) => { await pg.click('.plist .ph .addp'); } }, (() => { const rel = { m: 'text=Добавить проект@0', p: 'text=Добавить проект@0' }; return [
+    { name: 'title', m: rel.m, p: rel.p, rel },
+    { name: 'label folder', m: 'text=Папка с репозиторием', p: 'text=Папка с репозиторием', rel },
+    { name: 'label name', m: 'text=Имя проекта', p: 'text=Имя проекта' },
+    { name: 'label base', m: 'text=Базовая ветка', p: 'text=Базовая ветка', rel: { m: 'text=Имя проекта', p: 'text=Имя проекта' } },
+    { name: 'label sessions', m: 'text=Сессий сразу', p: 'text=Сессий сразу', rel: { m: 'text=Имя проекта', p: 'text=Имя проекта' } },
+    { name: 'pick folder', m: 'box=Выбрать папку…', p: 'box=Выбрать папку…', rel: { m: 'text=Папка с репозиторием', p: 'text=Папка с репозиторием' } },
+    { name: 'cancel', m: 'box=Отмена', p: 'box=Отмена' },
+    { name: 'submit', m: 'box=Добавить проект@1', p: 'box=Добавить проект@1' },
+    { name: 'hint', m: 'text=То же, что', p: 'text=То же, что' },
+  ]; })()),
+);
+
 module.exports = { screens };

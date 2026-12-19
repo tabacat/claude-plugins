@@ -8,21 +8,47 @@ const { screens } = require('./screens');
 const STYLES = ['fontSize', 'fontWeight', 'color', 'backgroundColor', 'paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft', 'borderTopWidth', 'borderTopColor', 'borderRadius'];
 
 // first visible element that matches the selector; "text=" prefix = smallest element whose own text equals the string
-const probe = ([sel]) => {
+// "box=<text>" climbs from that text to the nearest button/link/chip box (own background or border), so a button is
+// compared as a whole. A trailing "@n" picks the n-th match (0-based) when the same text occurs several times.
+// An item may carry "rel" (a selector of the same kind): x/y are then reported relative to that element's top-left,
+// so rows whose order differs (demo data) can still be compared by inner offsets.
+const probe = ([sel0, rel]) => {
+  const locate = (sel0) => {
+  let sel = sel0, box = false, nth = 0;
+  if (sel.startsWith('box=')) { box = true; sel = 'text=' + sel.slice(4); }
+  const mm = /@(\d+)$/.exec(sel);
+  if (mm) { nth = +mm[1]; sel = sel.slice(0, mm.index); }
+  const climb = (e) => {
+    if (!box) return e;
+    for (let i = 0, c = e; c && i < 5; i++, c = c.parentElement) {
+      const s = getComputedStyle(c);
+      if (c.tagName === 'BUTTON' || c.tagName === 'A' || s.backgroundColor !== 'rgba(0, 0, 0, 0)' || s.borderTopWidth !== '0px') return c;
+    }
+    return e;
+  };
   const find = (root) => {
     if (sel.startsWith('text=')) {
       const t = sel.slice(5);
       const all = [];
       const walk = (r) => { for (const e of r.querySelectorAll('*')) { all.push(e); if (e.shadowRoot) walk(e.shadowRoot); } };
       walk(root);
-      return all.filter(e => [...e.childNodes].some(n => n.nodeType === 3 && n.textContent.trim() === t) && e.getBoundingClientRect().width > 0)[0];
+      return all.filter(e => [...e.childNodes].some(n => n.nodeType === 3 && n.textContent.trim() === t) && e.getBoundingClientRect().width > 0)[nth];
     }
-    return [...root.querySelectorAll(sel)].find(e => e.getBoundingClientRect().width > 0);
+    return [...root.querySelectorAll(sel)].filter(e => e.getBoundingClientRect().width > 0)[nth];
   };
-  const el = find(document);
+  const f = find(document);
+  return f && climb(f);
+  };
+  const el = locate(sel0);
   if (!el) return null;
   const r = el.getBoundingClientRect(), cs = getComputedStyle(el);
   const o = { x: r.x, y: r.y, w: r.width, h: r.height };
+  if (rel) {
+    const re = locate(rel);
+    if (!re) return null;
+    const rr = re.getBoundingClientRect();
+    o.x -= rr.x; o.y -= rr.y;
+  }
   for (const k of ['fontSize', 'fontWeight', 'color', 'backgroundColor', 'paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft', 'columnGap', 'borderTopWidth', 'borderTopColor', 'borderRadius']) o[k] = cs[k];
   return o;
 };
@@ -40,7 +66,7 @@ const probe = ([sel]) => {
       await page.waitForTimeout(side === 'm' ? 8000 : 3000);
       if (s.act && s.act[side]) { await s.act[side](page); await page.waitForTimeout(800); }
       out[side] = [];
-      for (const it of s.items) out[side].push(await page.evaluate(probe, [it[side]]));
+      for (const it of s.items) out[side].push(await page.evaluate(probe, [it[side], it.rel ? it.rel[side] : null]));
       for (const sh of s.shots || [])
         await page.screenshot({ path: `shots/${sh.name}-${side === 'm' ? 'mockup' : 'panel'}.png`, clip: sh.clip });
       await page.close();

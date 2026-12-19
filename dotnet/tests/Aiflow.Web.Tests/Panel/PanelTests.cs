@@ -689,6 +689,19 @@ public sealed partial class PanelTests : IDisposable
     }
 
     [Fact]
+    public void Board_centre_keeps_the_values_fitted_to_the_mockup()
+    {
+        var page = File.ReadAllText(PluginFile("ui.html"));
+
+        // project header: the base line is a flex row with a 5 px gap between its parts
+        Assert.Contains(".phead .base { font-size: 13px; line-height: 1; color: var(--muted); display: flex; align-items: center; gap: 5px;", page, StringComparison.Ordinal);
+        // round log: the footer note and the centred "решение" button
+        Assert.Contains(".gfoot { padding: 8px; font-size: 12px; line-height: 1.4;", page, StringComparison.Ordinal);
+        Assert.Contains(".gdec { flex: none; align-self: center; height: 24px;", page, StringComparison.Ordinal);
+        Assert.Contains("font-size: 11.5px; font-weight: 400; white-space: nowrap;", page, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Plugin_template_has_all_placeholders()
     {
         PanelAssets.Create(File.ReadAllText(PluginFile("ui.html")), [], [], []);
