@@ -412,8 +412,8 @@ body.sdrag { user-select: none; cursor: col-resize; }
 .chead .cpickbtn .pl { font-weight: 600; }
 .chead .cpickbtn .pr { color: var(--muted); }
 .chead .cpickbtn .pn { font-size: 11.5px; color: var(--faint); }
-.chead .cpickbtn svg { width: 10px; height: 10px; display: block; color: var(--muted); }
-.cpick { position: absolute; top: 46px; left: 12px; z-index: 20; width: 340px; max-width: calc(100% - 24px); max-height: 420px; overflow-y: auto; box-sizing: border-box;
+.chead .cpickbtn svg { width: 10px; height: 10px; display: block; color: var(--ink); }
+.cpick { position: absolute; top: 46px; left: 12px; z-index: 20; width: 340px; max-width: calc(100% - 24px); max-height: 420px; overflow-y: auto; box-sizing: content-box;
   background: var(--surface); border-radius: 10px; box-shadow: 0 12px 32px rgba(20, 30, 22, .22), 0 0 0 1px var(--rule); padding: 6px; }
 .cpick .pg { font-size: 11.5px; font-weight: 600; color: var(--faint); padding: 8px 8px 3px; }
 .cpick .po { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 0; padding: 6px 8px; border: 0; border-radius: 6px; background: transparent;
@@ -422,16 +422,19 @@ body.sdrag { user-select: none; cursor: col-resize; }
 .cpick .po:hover { background: var(--surface-2); }
 .cpick .po.on { background: var(--live-bg); box-shadow: inset 2px 0 0 var(--run); }
 .cpick .po .pl { font-weight: 400; }
+.cpick .po .cdot:not(.run):not(.wait):not(.fail) { background: #8F978F; }
 .cpick .po .pr { color: var(--faint); }
 .cpick .po .pm { font-size: 11.5px; color: var(--faint); white-space: nowrap; }
 /* строка ввода и сведения о сессии под терминалом (макет): сам ввод — в терминале, строка подсказывает режим и ставит в него фокус */
 .cfoot { flex: none; display: flex; flex-direction: column; gap: 6px; padding: 8px 14px 10px; background: #181C19; border-top: 1px solid #2C332E;
-  font-family: "JetBrains Mono", var(--mono); font-size: 12.5px; }
+  font-family: "JetBrains Mono", ui-monospace, Consolas, monospace; font-size: 12.5px; }
 .cfoot .cin { display: flex; align-items: center; justify-content: flex-start; gap: 8px; width: 100%; min-height: 34px; padding: 0 10px; border-radius: 6px; border: 1px solid #2C332E;
-  background: #1F2420; color: #5F675F; font: 12.5px "JetBrains Mono", var(--mono); text-align: left; cursor: text; }
+  background: #1F2420; color: #5F675F; font: 12.5px "JetBrains Mono", ui-monospace, Consolas, monospace; text-align: left; cursor: text; }
 .cfoot .cin.on { border-color: #4A6FB0; }
 .cfoot .cin:hover { background: #1F2420; }
 .cfoot .cin .gt { color: #8F978F; }
+.cfoot .cin .ht { flex: 1; min-width: 0; }
+.cfoot .cin .caret { width: 8px; height: 15px; background: #E3E7E3; margin-left: -6px; }
 .cfoot .cmeta { display: flex; gap: 12px; font-size: 11.5px; color: #8F978F; white-space: nowrap; overflow: hidden; }
 .cfoot .cmeta .sid { margin-left: auto; }
 .cfoot .cmeta:empty { display: none; }
@@ -1077,7 +1080,7 @@ html:has(#viewer:not([hidden])) { overflow: hidden; scrollbar-gutter: stable; }
 #viewer .msg.user, .ctext .msg.user { background: var(--wait-soft); box-shadow: inset 0 0 0 1px var(--rule); }
 #viewer .msg.assistant, .ctext .msg.assistant { background: var(--surface); box-shadow: inset 0 0 0 1px var(--rule); }
 #viewer .msg.tool, .ctext .msg.tool { color: var(--muted); font-size: 12.5px; padding: 0 12px; font-family: var(--mono); border-radius: 0; }
-#viewer .msg .when, .ctext .msg .when { display: block; color: var(--muted); font-size: 12px; margin-bottom: 2px; }
+#viewer .msg .when, .ctext .msg .when { display: block; color: var(--muted); font-size: 12px; margin-bottom: 2px; font-family: var(--font); }
 #viewer .msg details summary, .ctext .msg details summary { cursor: pointer; }
 #viewer .sub-btn { margin-left: 8px; font-size: 12px; min-height: 22px; padding: 0 8px; border-radius: 6px; border: 1px solid var(--line-strong); background: var(--surface); font-family: var(--sans, inherit); }
 #viewer select { border: 1px solid var(--line-strong); border-radius: 8px; }
@@ -1963,7 +1966,7 @@ async function loadTranscript(scroll) {
 function msgsHtml(msgs) {
   return msgs.map(m => {
     // время сообщения — ЧЧ:ММ, как в макете переписки (кто пишет, видно по цвету пузыря)
-    const when = m.who === "tool" ? "" : `<span class="when">${esc(hhmm(m.at))}</span>`;
+    const when = `<span class="when">${esc(hhmm(m.at))}</span>`;
     const long = m.who === "user" && m.text.length > 1200;  // задание задачи — длинное: свёрнуто
     const body = long ? `<details><summary>${esc(m.text.slice(0, 300))}…</summary>${esc(m.text)}</details>` : esc(m.text);
     // вызов агента (Explore, aiflow:explorer…): его переписка — по кнопке, под строкой вызова
@@ -6203,10 +6206,10 @@ function conPicker(c, item, roleText) {
     if (g !== group) { group = g; rows += `<div class="pg" role="presentation">${esc(g)}</div>`; }
     const on = !!item && item.key === s.key;
     const meta = on ? T("открыта", "open") : s.state === "working" ? T("идёт", "running") : s.state === "waiting" ? T("ждёт вас", "waits for you")
-      : s.state === "failed" ? T("упала", "failed") : hhmm(s.started_at);
+      : s.state === "failed" ? T("упала", "failed") : "";
     rows += `<button type="button" class="po${on ? " on" : ""}" role="option" aria-selected="${on}" data-cpick="${esc(s.key)}">`
       + `<span class="cdot ${SS_DOT[s.state] || ""}"></span><span class="pt"><span class="pl">${esc(conRowLabel(t, s))}</span> <span class="pr">· ${esc(conRoleOf(t, s))}</span></span>`
-      + `<span class="pm">${esc(meta)}</span></button>`;
+      + `${meta ? `<span class="pm">${esc(meta)}</span>` : ""}</button>`;
   }
   return btn + `<div class="cpick" role="listbox" aria-label="${T("Сессии задачи", "The task's sessions")}">${rows}</div>`;
 }
@@ -6336,7 +6339,7 @@ function conPaint() {
   const sess = (t && (t.sessions || []).find(x => x.id === sid)) || {};
   const foot = $("cfoot");
   foot.hidden = false;
-  setHTML(foot, `<button type="button" class="cin${mode === "live" ? " on" : ""}" data-cact="focus" tabindex="-1"><span class="gt" aria-hidden="true">&gt;</span><span>${esc(CON_HINT[mode]())}</span></button>`
+  setHTML(foot, `<button type="button" class="cin${mode === "live" ? " on" : ""}" data-cact="focus" tabindex="-1"><span class="gt" aria-hidden="true">&gt;</span><span class="ht">${esc(CON_HINT[mode]())}</span>${mode === "live" ? `<span class="caret" aria-hidden="true"></span>` : ""}</button>`
     + `<div class="cmeta">${sess.model ? `<span>${esc(sess.model)}</span>` : ""}${sid ? `<span class="sid">${T("сессия", "session")} ${esc(String(sid).slice(0, 8))}</span>` : ""}</div>`);
   const bar = $("cbar");
   bar.hidden = c.state !== "elsewhere" || c.conn === "error";
