@@ -48,6 +48,7 @@ public sealed class PanelAndDepsTests : IDisposable
         var t = new JsonObject
         {
             ["id"] = "t",
+            ["direct"] = true, // a task without a plan: it waits for the merge (and publish)
             ["depends_on"] = new JsonArray("a", "b", "c", "lib/x", "lib/y", "gone/z"),
             ["deps_checked"] = new JsonObject { ["lib/y"] = new JsonObject { ["note"] = "not published" } },
         };
@@ -58,6 +59,54 @@ public sealed class PanelAndDepsTests : IDisposable
             Deps.WaitingDeps(_p.Store, t, byId));
         t["deps_published"] = new JsonArray("lib/y");
         Assert.DoesNotContain("lib/y (not published)", Deps.WaitingDeps(_p.Store, t, byId));
+    }
+
+    [Theory]
+    [InlineData("task", null, false, "new", true)]
+    [InlineData("ask", null, false, "new", true)]
+    [InlineData("discuss", null, false, "new", true)]
+    [InlineData("goal", null, false, "new", false)]
+    [InlineData("session", null, false, "new", false)]
+    [InlineData("task", true, false, "new", false)]
+    [InlineData("task", null, true, "new", false)]
+    [InlineData("task", null, false, "approved", false)]
+    public void WaitingDepsUsesTheGateOfTheTask(string kind, bool? direct, bool waitMerge, string state, bool early)
+    {
+        var lib = Path.Combine(_p.Tmp, "lib");
+        PyJson.Write(Path.Combine(lib, ".aiflow", "config.json"), new JsonObject());
+        PyJson.Write(Path.Combine(_env.AiflowHome, "projects.json"), new JsonObject
+        {
+            ["projects"] = new JsonArray(new JsonObject { ["root"] = _p.Root }, new JsonObject { ["root"] = lib }),
+        });
+        new Store(lib).SaveTask(new JsonObject { ["id"] = "x", ["state"] = "in_review" });
+        var byId = new Dictionary<string, JsonObject>
+        {
+            ["a"] = new() { ["id"] = "a", ["state"] = "in_review" },
+            ["b"] = new() { ["id"] = "b", ["state"] = "in_progress" },
+            ["c"] = new() { ["id"] = "c", ["state"] = "ready" },
+        };
+        var t = new JsonObject
+        {
+            ["id"] = "t",
+            ["kind"] = kind,
+            ["state"] = state,
+            ["depends_on"] = new JsonArray("a", "b", "c", "lib/x"),
+        };
+        if (direct is not null)
+        {
+            t["direct"] = direct;
+        }
+
+        if (waitMerge)
+        {
+            t["deps_wait_merge"] = true;
+        }
+
+        Assert.Equal(early, Deps.PlansEarly(t));
+        Assert.Equal(early ? new[] { "b" } : ["a", "b", "c", "lib/x"], Deps.WaitingDeps(_p.Store, t, byId));
+        Assert.False(Deps.ReachedReview(_p.Store, t, byId));
+        byId["b"] = new() { ["id"] = "b", ["state"] = "ready" };
+        Assert.True(Deps.ReachedReview(_p.Store, t, byId));
     }
 
     [Fact]

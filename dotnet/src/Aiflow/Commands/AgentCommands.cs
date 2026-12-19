@@ -124,8 +124,10 @@ public static class AgentCommands
             ? L($"{id}: больше не ждёт {dep}", $"{id}: no longer waits for {dep}")
             : L($"{id} начнётся после {dep}", $"{id} starts after {dep}")
               + (Deps.SplitDep(dep).Project is not null
-                  ? L(" (после мержа и публикации)", " (after it is merged and published)")
-                  : L(" (после мержа)", " (after it is merged)")));
+                  ? L(" (планирование — когда она пойдёт на ревью, работа — после её мержа и публикации)",
+                      " (planning when it goes to review, the work after it is merged and published)")
+                  : L(" (планирование — когда она пойдёт на ревью, работа — после её мержа)",
+                      " (planning when it goes to review, the work after it is merged)")));
         return 0;
     }
 

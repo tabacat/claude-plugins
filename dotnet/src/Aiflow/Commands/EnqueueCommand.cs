@@ -298,8 +298,10 @@ public static partial class EnqueueCommand
         foreach (var d in resolved.Distinct())
         {
             var (p, i) = Deps.SplitDep(d);
-            c.Print(L($"Зависимость {i} — задача проекта {p}: записана как {d}. Задача начнётся после её мержа и публикации",
-                $"Dependency {i} is a task of the project {p}: written as {d}. The task starts after it is merged and published"));
+            c.Print(L($"Зависимость {i} — задача проекта {p}: записана как {d}. Планирование начнётся, когда она пойдёт "
+                    + "на ревью, работа — после её мержа и публикации",
+                $"Dependency {i} is a task of the project {p}: written as {d}. Planning starts when it goes to review, "
+                    + "the work after it is merged and published"));
         }
 
         if (!string.IsNullOrEmpty(then))

@@ -208,7 +208,8 @@ message in the chat). Do this in one turn:
      without your context and must not make these decisions again.
    - `depends_on`: the parts that must be merged first. Give this task's id if the part needs the
      first part, the id of another part if it needs that one, and an empty list if the part is
-     independent. A part starts when all the tasks in its `depends_on` are merged.
+     independent. The planner of a part starts when all the tasks in its `depends_on` are in
+     review, and its work starts when they are merged.
    - Do not give `ui` or the model fields: aiflow copies them from this task.
    - `--title` renames this task: its old title names the whole work, and the user must see in
      the queue which part this plan covers. Change the PR title in the same way.

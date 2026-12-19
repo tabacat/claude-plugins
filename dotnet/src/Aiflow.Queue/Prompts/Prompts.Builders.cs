@@ -311,6 +311,7 @@ public static partial class Prompts
             $"aiflow question {tid}: {Get(t, "title")}\n"
             + TaskText(store, t) + UserMessageNote(t)
             + $"Base branch: {Py.Str(cfg["base_branch"])}.\n"
+            + DepsNote(store, t)
             + $"This is a question, not a task: read the talk rules ({AiflowPaths.PlannerTalkMd()}). Find the answer in the code and the "
             + "documentation (send documentation questions to the aiflow:researcher subagent). Answer the user here: "
             + "directly, with paths and line numbers. Do not create a branch, a PR or files. Then run "

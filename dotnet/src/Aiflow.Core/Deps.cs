@@ -69,20 +69,54 @@ public static class Deps
         return (other, other?.Task(tid));
     }
 
-    /// <summary><c>waiting_deps</c>: the dependencies the task still waits for, for the panel.</summary>
+    /// <summary>
+    /// The task waits for its dependencies only until they reach review (the planning gate): its planner or talk
+    /// starts then and reads their PRs. A goal, a task without a plan, an interactive session, a task whose planner
+    /// stopped for an unmerged dependency (<c>deps_wait_merge</c>) and an approved task start work, so they wait
+    /// for the merge (and the publish of a neighbour's task).
+    /// </summary>
+    public static bool PlansEarly(JsonObject t)
+    {
+        var kind = Py.AsString(t["kind"]);
+        if (Py.Truthy(t["deps_wait_merge"]) || Py.AsString(t["state"]) == "approved")
+        {
+            return false;
+        }
+
+        return (kind is not null && TaskStates.TalkKinds.Contains(kind))
+            || (kind is not ("goal" or "session") && !TaskStates.IsDirect(t));
+    }
+
+    /// <summary>
+    /// The planning gate: every dependency is in review or finished (<see cref="TaskStates.ReviewedOrFinished"/>),
+    /// in this project and in the neighbours; publish workflows are not checked.
+    /// </summary>
+    public static bool ReachedReview(Store store, JsonObject t, IReadOnlyDictionary<string, JsonObject>? byId = null) =>
+        Items(t["depends_on"]).Select(Py.Str).All(d => InReviewOrFinished(DepTask(store, d, byId).Task));
+
+    /// <summary>The dependency task is in review or finished.</summary>
+    public static bool InReviewOrFinished(JsonObject? other) =>
+        Py.AsString(other?["state"]) is { } s && TaskStates.ReviewedOrFinished.Contains(s);
+
+    /// <summary>
+    /// <c>waiting_deps</c>: the dependencies the task still waits for, for the panel; by the same gate as the queue
+    /// (<see cref="PlansEarly"/>).
+    /// </summary>
     public static List<string> WaitingDeps(Store store, JsonObject t, IReadOnlyDictionary<string, JsonObject> byId)
     {
         var output = new List<string>();
+        var early = PlansEarly(t);
         foreach (var d in Items(t["depends_on"]).Select(Py.Str))
         {
             var (_, other) = DepTask(store, d, byId);
             var st = other?["state"];
-            if (!(Py.AsString(st) is { } s && TaskStates.Finished.Contains(s)))
+            var passed = early ? TaskStates.ReviewedOrFinished : TaskStates.Finished;
+            if (!(Py.AsString(st) is { } s && passed.Contains(s)))
             {
                 var gone = st is null || Py.AsString(st) == "cancelled";
                 output.Add(d + (gone ? Lang.L(" (снята)", " (cancelled)") : string.Empty));
             }
-            else if (SplitDep(d).Project is not null && !Items(t["deps_published"]).Any(x => Py.AsString(x) == d))
+            else if (!early && SplitDep(d).Project is not null && !Items(t["deps_published"]).Any(x => Py.AsString(x) == d))
             {
                 var note = ((Py.Or(t["deps_checked"], null) as JsonObject)?[d] as JsonObject)?["note"];
                 if (Py.Truthy(note))

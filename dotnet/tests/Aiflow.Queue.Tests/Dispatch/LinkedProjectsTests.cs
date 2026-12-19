@@ -49,8 +49,9 @@ public sealed class LinkedProjectsTests : ProjectCase
     [Fact]
     public void TaskWaitsForMergeAndPublishInTheOtherProject()
     {
+        // a task without a plan starts work: it waits for the merge and the publish (a planner would start at the review)
         LibTask("x", "in_progress", 7);
-        Add("a", new JsonObject { ["depends_on"] = new JsonArray("lib/x") });
+        Add("a", new JsonObject { ["depends_on"] = new JsonArray("lib/x"), ["direct"] = true });
         Tick();
         Assert.Equal("new", State("a"));
         Assert.Equal(0, _asked); // not merged yet: the workflows are not asked
@@ -64,9 +65,57 @@ public sealed class LinkedProjectsTests : ProjectCase
         Patch("a", new JsonObject { ["deps_checked"] = new JsonObject() });
         _flows = ("ok", string.Empty);
         Tick();
-        Assert.Equal("planning", State("a"));
+        Assert.Equal("in_progress", State("a"));
         Assert.Equal(["lib/x"], ((JsonArray)Task("a")["deps_published"]!).Select(x => Py.Str(x)));
-        Assert.Contains("lib/x: Static covers (merged PR #7", Py.Str(LastLaunched["prompt"]), StringComparison.Ordinal);
+        Assert.Contains("lib/x: Static covers (merged PR #7", DepsNote(Store, Task("a")), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void PlannerStartsWhenTheTaskOfTheOtherProjectGoesToReview()
+    {
+        LibTask("x", "in_review", 7);
+        Add("a", new JsonObject { ["depends_on"] = new JsonArray("lib/x") });
+        Tick();
+        Assert.Equal("planning", State("a"));
+        Assert.Equal(0, _asked); // the planning gate does not ask for the publish workflows
+        var prompt = Py.Str(LastLaunched["prompt"]);
+        Assert.Contains("lib/x: Static covers (not merged yet, PR #7 in review, repository", prompt, StringComparison.Ordinal);
+        Assert.DoesNotContain("gh pr diff 7", prompt, StringComparison.Ordinal); // another repository: no diff to read here
+    }
+
+    [Fact]
+    public void MergedButNotPublishedLetsThePlannerStartButNotTheWork()
+    {
+        LibTask("x", "merged", 7);
+        _flows = ("wait", "идёт Publish");
+        Add("a", new JsonObject { ["depends_on"] = new JsonArray("lib/x") });
+        Tick();
+        Assert.Equal("planning", State("a"));
+        Assert.Contains("its publish workflows are still running", Py.Str(LastLaunched["prompt"]), StringComparison.Ordinal);
+        Report("a", "planner", "self_execute");
+        Tick();
+        Assert.Equal("planning", State("a"));
+        Assert.Contains("was refused", LastResumed, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ApprovedTaskWaitsForThePublish()
+    {
+        LibTask("x", "merged", 7);
+        _flows = ("wait", "идёт Publish");
+        Add("a", new JsonObject
+        {
+            ["depends_on"] = new JsonArray("lib/x"),
+            ["state"] = "approved",
+            ["pr"] = 3,
+            ["plan_approved"] = true,
+        });
+        Tick();
+        Assert.Equal("approved", State("a"));
+        Patch("a", new JsonObject { ["deps_checked"] = new JsonObject() });
+        _flows = ("ok", string.Empty);
+        Tick();
+        Assert.Equal("in_progress", State("a"));
     }
 
     [Fact]
