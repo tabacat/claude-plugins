@@ -39,7 +39,15 @@ public static class DemoFixture
         (Offline, now => Board(now, GoalView.Board)),
         // the board with the limits in their edge states: Claude without data, opencode with an error
         (LimitsEdge, now => Board(now, GoalView.Board)),
+        // a task in every console mode; the open actions and the terminal WebSocket answer only here (DemoPanel)
+        (ConsoleName, ConsoleBoard),
     ];
+
+    /// <summary>The scenario whose sessions open in the console: the open actions answer a terminal, the WebSocket a canned screen.</summary>
+    public const string ConsoleName = "console";
+
+    /// <summary>The task of <see cref="ConsoleName"/> whose terminal is open in another window.</summary>
+    public const string ElsewhereTask = "csv-export";
 
     private const string LimitsEdge = "limitsedge";
 
@@ -286,6 +294,133 @@ public static class DemoFixture
         {
             ["id"] = "demo-session",
             ["name"] = "worker · cache-cart-totals",
+            ["model"] = "sonnet",
+            ["started_at"] = Ago(now, 38),
+            ["messages"] = messages,
+            ["total"] = messages.Count,
+            ["found"] = true,
+        };
+    }
+
+    /// <summary>
+    /// The answer of an open action (<c>open_session</c>, <c>open_reviewer</c>, <c>open_orchestrator</c>) in the scenario
+    /// <see cref="ConsoleName"/>, in the shape of the service: <c>{ok, terminal, kind, sid}</c>. A task without a session
+    /// answers <c>terminal</c> null and <c>kind</c> none; an unknown task null (the generic answer).
+    /// </summary>
+    public static JsonObject? ConsoleOpen(string action, string? task, string? sid, DateTimeOffset now)
+    {
+        if (action == "open_orchestrator")
+        {
+            return Opened(HomeTerminal, "coordinator", "c-home");
+        }
+
+        var t = ConsoleTasks(now).FirstOrDefault(x => Py.Str(x["id"]) == task);
+        if (t is null)
+        {
+            return null;
+        }
+
+        var items = (t["session_steps"]?["items"] as JsonArray ?? []).OfType<JsonObject>().ToList();
+        var current = t["session"]?["id"] is { } id ? Py.Str(id) : null;
+        if (items.Count == 0 && current is null)
+        {
+            return Opened(null, "none", null);
+        }
+
+        var review = action == "open_reviewer";
+        var picked = sid is { Length: > 0 } ? sid : current ?? Py.Str(items[^1]["sid"]);
+        return Opened(ConsoleTerminal(task!, review), review ? "reviewer" : "attach", picked);
+    }
+
+    /// <summary>The terminal of a console of <paramref name="task"/>; the reviewer's own.</summary>
+    public static string ConsoleTerminal(string task, bool review) => $"demo-term-{task}{(review ? "-review" : string.Empty)}";
+
+    /// <summary>The terminal of the aiflow coordinator.</summary>
+    public const string HomeTerminal = "demo-term-home";
+
+    /// <summary>
+    /// What the terminal <paramref name="terminal"/> shows: a short screen of the program with ANSI colours, lines ended
+    /// with CR LF as a pseudo terminal prints them.
+    /// </summary>
+    public static string ConsoleOutput(string terminal)
+    {
+        const string dim = "\u001b[2m", bold = "\u001b[1m", blue = "\u001b[38;5;75m", amber = "\u001b[38;5;179m", reset = "\u001b[0m";
+        var lines = terminal switch
+        {
+            HomeTerminal => new[]
+            {
+                $"{bold}aiflow{reset} {dim}· координатор · все проекты{reset}",
+                string.Empty,
+                $"{blue}●{reset} В очереди 8 задач: 3 идут, 1 ждёт вашего ответа.",
+                $"{dim}> {reset}",
+            },
+            _ when terminal.EndsWith("-review", StringComparison.Ordinal) => new[]
+            {
+                $"{bold}opencode{reset} {dim}· ревью, раунд 2{reset}",
+                string.Empty,
+                $"{blue}●{reset} Читаю дифф PR: 4 файла, +120 −18.",
+                $"{dim}  └ src/orders/pagination.py{reset}",
+                $"{blue}●{reset} Проверяю курсор страницы на пустом списке…",
+            },
+            _ when terminal.Contains("push-settings", StringComparison.Ordinal) => new[]
+            {
+                $"{bold}claude{reset} {dim}· планировщик{reset}",
+                string.Empty,
+                $"{amber}?{reset} Какие события слать по умолчанию?",
+                $"  {blue}❯ 1. Только заказы и оплаты{reset}",
+                "    2. Все события",
+                "    3. Ничего — пользователь выберет сам",
+            },
+            _ => new[]
+            {
+                $"{bold}claude{reset} {dim}· исполнитель{reset}",
+                string.Empty,
+                $"{blue}●{reset} Читаю план и код корзины: итоги считаются в cart/totals.py.",
+                $"{dim}  └ Read cart/totals.py (212 строк){reset}",
+                $"{blue}●{reset} Добавляю totals_cache.py с кешем на ключ корзины.",
+                $"{dim}  └ Edit cart/totals_cache.py{reset}",
+                $"{blue}●{reset} Пишу тесты: попадание в кеш, сброс, пустая корзина.",
+            },
+        };
+        return string.Join("\r\n", lines) + "\r\n";
+    }
+
+    /// <summary>
+    /// The answer of <c>/api/transcript</c> in the scenario <see cref="ConsoleName"/>: a short session for each sid, the
+    /// conversation of a subagent for <paramref name="agent"/>.
+    /// </summary>
+    public static JsonObject ConsoleTranscript(DateTimeOffset now, string? sid, string? agent)
+    {
+        JsonArray messages;
+        if (agent is { Length: > 0 })
+        {
+            messages = new JsonArray(
+                Message("user", "Найди, где считаются итоги корзины и кто их вызывает.", now, 36),
+                Message("assistant", "cart/totals.py: total_for(cart) — вызывают checkout/view.py и api/cart.py.", now, 35));
+        }
+        else if (sid is not null && sid.Contains("review", StringComparison.Ordinal))
+        {
+            messages = new JsonArray(
+                Message("user", "Ревью PR: план в описании, дифф ниже.", now, 70),
+                Message("assistant", "Замечание: курсор страницы не проверяется на пустом списке. Остальное в порядке.", now, 64));
+        }
+        else
+        {
+            var explore = Message("tool", "Agent Explore: где считаются итоги корзины", now, 36);
+            explore["agent"] = "demo-agent";
+            messages = new JsonArray(
+                Message("user", "Задача: кешировать итоги корзины. План — в описании PR.", now, 38),
+                Message("assistant", "Читаю план и код корзины.", now, 37),
+                explore,
+                Message("assistant", "Итоги считаются в cart/totals.py на каждый запрос. Добавляю кеш на ключ корзины.", now, 30),
+                Message("tool", "Edit cart/totals_cache.py", now, 29),
+                Message("assistant", "Готово: кеш, сброс при изменении позиций и тесты.", now, 4));
+        }
+
+        return new JsonObject
+        {
+            ["id"] = sid ?? "demo-session",
+            ["name"] = sid ?? "demo-session",
             ["model"] = "sonnet",
             ["started_at"] = Ago(now, 38),
             ["messages"] = messages,
@@ -585,6 +720,153 @@ public static class DemoFixture
         return Project("shop-api", "main", 2, now, [login, csv, pagination, cache, refund, cancelled, done],
             baseCi: BaseCi(now, "main", "run", ("CI", "ok"), ("CD", "run")));
     }
+
+    // ---------- the console scenario ----------
+
+    // the board of the console scenario: shop-api with a task in each console mode, analytics with a goal task
+    private static JsonArray ConsoleBoard(DateTimeOffset now)
+    {
+        var tasks = ConsoleTasks(now);
+        var goal = tasks.First(t => Py.Str(t["kind"]) == "goal");
+        var shop = new JsonArray([.. tasks.Where(t => t != goal).Select(t => (JsonNode?)t)]);
+        return
+        [
+            Project("analytics", "main", 2, now, [goal]),
+            Project("shop-api", "main", 3, now, shop, baseCi: BaseCi(now, "main", "ok", ("CI", "ok"))),
+        ];
+    }
+
+    // working, waiting for an answer, idle, open in another window, in review (the opencode reviewer runs), ended,
+    // failed, blocked without a session, and a goal task
+    private static List<JsonObject> ConsoleTasks(DateTimeOffset now)
+    {
+        var plan = TaskStates.Station["planning"];
+        var work = TaskStates.Station["in_progress"];
+        var review = TaskStates.Station["in_review"];
+        string Plan() => Lang.L("План", "Plan");
+        string Work() => Lang.L("Реализация", "Implementation");
+
+        var cache = ConsoleTask(Task("cache-cart-totals", "Кешировать итоги корзины", "in_progress", now, 45), now, "worker", "working",
+            ("plan", "claude", "planner", plan, null, null, Plan(), "ended", 44),
+            ("work", "claude", "worker", work, null, null, Work(), "working", 30));
+        cache["activity"] = Lang.L("Пишет тесты для totals_cache.py", "Writes tests for totals_cache.py");
+
+        var push = ConsoleTask(Task("push-settings", "Настройки push-уведомлений", "planning", now, 30), now, "planner", "waiting",
+            ("plan", "claude", "planner", plan, null, null, Plan(), "waiting", 28));
+        push["needs"] = Lang.L("вопрос планировщика: какие события слать по умолчанию?", "the planner asks: which events to send by default?");
+        push["questions"] = new JsonArray(Lang.L("Какие события слать по умолчанию?", "Which events to send by default?"));
+
+        var dark = ConsoleTask(Task("dark-mode", "Тёмная тема настроек", "in_progress", now, 55), now, "worker", "idle",
+            ("plan", "claude", "planner", plan, null, null, Plan(), "ended", 54),
+            ("work", "claude", "worker", work, null, null, Work(), "idle", 20));
+
+        var csv = ConsoleTask(Task(ElsewhereTask, "CSV-выгрузка заказов", "in_progress", now, 90, pr: 56), now, "worker", "working",
+            ("plan", "claude", "planner", plan, null, null, Plan(), "ended", 88),
+            ("work", "claude", "worker", work, null, null, Work(), "working", 40));
+
+        var pagination = ConsoleTask(Task("api-pagination-fix", "Пагинация в API заказов", "in_review", now, 180, pr: 58), now, null, null,
+            ("plan", "claude", "planner", plan, null, null, Plan(), "ended", 178),
+            ("work", "claude", "worker", work, null, null, Work(), "ended", 150),
+            ("r1-review", "reviewer", "reviewer", review, 1, "review", Lang.L("р1 · ревью", "r1 · review"), "ended", 110),
+            ("r1-fix", "claude", "worker", review, 1, "fix", Lang.L("р1 · правки", "r1 · fixes"), "ended", 90),
+            ("r2-review", "reviewer", "reviewer", review, 2, "review", Lang.L("р2 · ревью", "r2 · review"), "working", 12));
+        pagination["rounds"] = 2;
+        pagination["session_now"] = new JsonObject { ["role"] = "reviewer", ["label"] = Lang.L("р2 · ревью", "r2 · review") };
+
+        var done = ConsoleTask(Merged(Task("orders-index", "Индекс заказов по дате", "merged", now, 900, pr: 55), now, 600), now, null, null,
+            ("plan", "claude", "planner", plan, null, null, Plan(), "ended", 890),
+            ("work", "claude", "worker", work, null, null, Work(), "ended", 800),
+            ("r1-review", "reviewer", "reviewer", review, 1, "review", Lang.L("р1 · ревью", "r1 · review"), "ended", 700));
+
+        var login = ConsoleTask(Task("login-rate-limit", "Лимит попыток входа", "needs_human", now, 260, pr: 57), now, null, null,
+            ("plan", "claude", "planner", plan, null, null, Plan(), "ended", 258),
+            ("work", "claude", "worker", work, null, null, Work(), "ended", 200),
+            ("r1-review", "reviewer", "reviewer", review, 1, "review", Lang.L("р1 · ревью", "r1 · review"), "ended", 150),
+            ("r1-fix", "claude", "worker", review, 1, "fix", Lang.L("р1 · правки", "r1 · fixes"), "failed", 120));
+        login["needs"] = Lang.L("CI падает на test_cart_totals — тест не из этой задачи.", "CI fails on test_cart_totals — a test outside this task.");
+        login["rounds"] = 1;
+
+        var refund = Task("refund-webhook", "Вебхук возвратов", "new", now, 10);
+        refund["depends_on"] = new JsonArray("login-rate-limit");
+        refund["waits_for"] = new JsonArray("login-rate-limit");
+
+        var goal = ConsoleTask(Task(GoalId, "Дашборд воронки продаж: от визита до оплаты", "goal_working", now, 1600), now, "planner", "working",
+            ("round1", "claude", "planner", plan, null, null, Plan(), "ended", 1500),
+            ("round2", "claude", "planner", plan, null, null, Plan() + " 2", "working", 6));
+        goal["kind"] = "goal";
+        goal["goal_info"] = new JsonObject
+        {
+            ["round"] = 2,
+            ["max"] = 10,
+            ["tasks"] = 3,
+            ["finished"] = 3,
+            ["text"] = Lang.L("круг 2 закончен — сессия цели решает, что дальше", "round 2 is over — the goal session decides what is next"),
+            ["log"] = new JsonArray(GoalLog(1, "Собрать события воронки в витрину.", "funnel-events", "funnel-mart", "funnel-tests")),
+        };
+
+        return [cache, push, dark, csv, pagination, done, login, refund, goal];
+    }
+
+    // a task with its session steps (key, kind, role, step, round, half, label, state, minutes ago), the sessions of the
+    // viewer and, for a live role, its current session (the last item)
+    private static JsonObject ConsoleTask(JsonObject t, DateTimeOffset now, string? role, string? state,
+        params (string Key, string Kind, string Role, int Step, int? Round, string? Half, string Label, string State, int Ago)[] steps)
+    {
+        var id = Py.Str(t["id"]);
+        var items = new JsonArray();
+        var sessions = new JsonArray();
+        var n = 0;
+        foreach (var s in steps)
+        {
+            var sid = $"c-{id}-{s.Key}";
+            items.Add(new JsonObject
+            {
+                ["key"] = s.Key,
+                ["kind"] = s.Kind,
+                ["sid"] = sid,
+                ["role"] = s.Role,
+                ["step"] = s.Step,
+                ["round"] = s.Round,
+                ["half"] = s.Half,
+                ["label"] = s.Label,
+                ["started_at"] = Ago(now, s.Ago),
+                ["state"] = s.State,
+            });
+            sessions.Add(new JsonObject
+            {
+                ["id"] = sid,
+                ["role"] = s.Role,
+                ["n"] = ++n,
+                ["started_at"] = Ago(now, s.Ago),
+                ["state"] = s.State == "working" ? "working" : "ended",
+                ["model"] = s.Kind == "reviewer" ? "deepseek-v4 · opencode" : "claude-sonnet-5-5",
+            });
+        }
+
+        t["session_steps"] = new JsonObject { ["items"] = items, ["rounds"] = new JsonArray() };
+        t["sessions"] = sessions;
+        if (role is not null && steps.Length > 0)
+        {
+            t["session"] = new JsonObject
+            {
+                ["role"] = role,
+                ["id"] = $"c-{id}-{steps[^1].Key}",
+                ["state"] = state == "idle" ? "idle" : state == "waiting" ? "waiting" : "working",
+                ["waiting"] = state == "waiting",
+            };
+            t["active_at"] = Ago(now, 1);
+        }
+
+        return t;
+    }
+
+    private static JsonObject Opened(string? terminal, string kind, string? sid) => new()
+    {
+        ["ok"] = true,
+        ["terminal"] = terminal,
+        ["kind"] = kind,
+        ["sid"] = sid,
+    };
 
     // ---------- the parts ----------
 

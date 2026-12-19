@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.WebSockets;
 using System.Text;
 using System.Text.Json;
 using Aiflow.Core;
@@ -283,6 +284,82 @@ public sealed class DemoModeTests() : LocalCase("ru")
     }
 
     [Fact]
+    public async Task Console_has_every_session_state_a_blocked_task_and_a_goal()
+    {
+        await using var host = await DemoHost.StartAsync(DemoFixture.ConsoleName);
+
+        var tasks = (await host.GetAsync("/api/state")).Json.GetProperty("projects").EnumerateArray()
+            .SelectMany(p => p.GetProperty("tasks").EnumerateArray()).ToList();
+
+        var states = tasks.SelectMany(t => t.GetProperty("session_steps").GetProperty("items").EnumerateArray())
+            .Select(s => s.GetProperty("state").GetString()).ToHashSet();
+        Assert.Equal(["ended", "failed", "idle", "waiting", "working"], states.Order(StringComparer.Ordinal));
+        Assert.Contains(tasks, t => t.GetProperty("session_steps").GetProperty("items").GetArrayLength() == 0
+            && t.GetProperty("waits_for").GetArrayLength() > 0);
+        var goal = Assert.Single(tasks, t => t.TryGetProperty("kind", out var k) && k.GetString() == "goal");
+        Assert.True(goal.GetProperty("session_steps").GetProperty("items").GetArrayLength() > 1);
+        Assert.Contains(tasks, t => t.GetProperty("id").GetString() == DemoFixture.ElsewhereTask);
+    }
+
+    [Fact]
+    public async Task Console_open_actions_return_a_terminal_and_list_it()
+    {
+        await using var host = await DemoHost.StartAsync(DemoFixture.ConsoleName);
+
+        var open = (await host.SendAsync(HttpMethod.Post, "/api/action", """{"action":"open_session","project":"shop-api","id":"cache-cart-totals"}""")).Json;
+        var home = (await host.SendAsync(HttpMethod.Post, "/api/action", """{"action":"open_orchestrator"}""")).Json;
+        var none = (await host.SendAsync(HttpMethod.Post, "/api/action", """{"action":"open_session","project":"shop-api","id":"refund-webhook"}""")).Json;
+        var terminals = (await host.SendAsync(HttpMethod.Get, "/api/terminals", null)).Json.GetProperty("terminals").EnumerateArray().ToList();
+
+        Assert.True(open.GetProperty("ok").GetBoolean());
+        Assert.Equal(DemoFixture.ConsoleTerminal("cache-cart-totals", false), open.GetProperty("terminal").GetString());
+        Assert.Equal("attach", open.GetProperty("kind").GetString());
+        Assert.False(string.IsNullOrEmpty(open.GetProperty("sid").GetString()));
+        Assert.Equal(DemoFixture.HomeTerminal, home.GetProperty("terminal").GetString());
+        Assert.Equal("none", none.GetProperty("kind").GetString());
+        Assert.Equal(
+            [DemoFixture.ConsoleTerminal("cache-cart-totals", false), DemoFixture.HomeTerminal],
+            terminals.Select(t => t.GetProperty("id").GetString()!).Order(StringComparer.Ordinal));
+        Assert.All(terminals, t => Assert.Equal(TerminalInfo.Running, t.GetProperty("state").GetString()));
+        // a closed tab leaves the list
+        var close = await host.SendAsync(HttpMethod.Delete, "/api/terminal/" + DemoFixture.HomeTerminal, null);
+        var left = (await host.SendAsync(HttpMethod.Get, "/api/terminals", null)).Json.GetProperty("terminals").EnumerateArray()
+            .Select(t => t.GetProperty("id").GetString());
+        Assert.Equal(HttpStatusCode.NoContent, close.Status);
+        Assert.Equal([DemoFixture.ConsoleTerminal("cache-cart-totals", false)], left);
+        Assert.Empty(Directory.EnumerateFileSystemEntries(Env.AiflowHome));
+    }
+
+    [Fact]
+    public async Task Console_socket_sends_output_and_size_and_elsewhere_for_its_session()
+    {
+        await using var host = await DemoHost.StartAsync(DemoFixture.ConsoleName);
+
+        var work = await host.ReadSocketAsync(DemoFixture.ConsoleTerminal("cache-cart-totals", false), frames: 2);
+        var away = await host.ReadSocketAsync(DemoFixture.ConsoleTerminal(DemoFixture.ElsewhereTask, false), frames: 3);
+
+        Assert.Equal(WebSocketMessageType.Binary, work[0].Type);
+        Assert.NotEmpty(work[0].Text);
+        Assert.Equal(WebSocketMessageType.Text, work[1].Type);
+        var size = JsonDocument.Parse(work[1].Text).RootElement;
+        Assert.Equal("size", size.GetProperty("type").GetString());
+        Assert.True(size.GetProperty("owner").GetBoolean());
+        Assert.Equal("elsewhere", JsonDocument.Parse(away[2].Text).RootElement.GetProperty("type").GetString());
+    }
+
+    [Fact]
+    public async Task Other_scenarios_have_no_console()
+    {
+        await using var host = await DemoHost.StartAsync("board");
+
+        var socket = await host.SendAsync(HttpMethod.Get, "/api/terminal/demo-term-x/ws", null);
+        var open = (await host.SendAsync(HttpMethod.Post, "/api/action", """{"action":"open_session","project":"shop-api","id":"csv-export"}""")).Json;
+
+        Assert.Equal(HttpStatusCode.NotFound, socket.Status);
+        Assert.False(open.TryGetProperty("terminal", out _));
+    }
+
+    [Fact]
     public async Task Board_tasks_in_progress_show_what_they_spent()
     {
         await using var host = await DemoHost.StartAsync("board");
@@ -326,8 +403,11 @@ public sealed class DemoModeTests() : LocalCase("ru")
         private DemoHost(WebApplication app, string address)
         {
             App = app;
-            Client = new HttpClient(new HttpClientHandler { UseCookies = false }) { BaseAddress = new Uri(address) };
+            Address = new Uri(address);
+            Client = new HttpClient(new HttpClientHandler { UseCookies = false }) { BaseAddress = Address };
         }
+
+        private Uri Address { get; }
 
         private WebApplication App { get; }
 
@@ -374,6 +454,37 @@ public sealed class DemoModeTests() : LocalCase("ru")
 
         public Task<Reply> GetAsync(string path, string? cookie = null, string? host = null, CancellationToken ct = default) =>
             SendAsync(HttpMethod.Get, path, null, token: null, cookie: cookie, host: host, ct: ct);
+
+        /// <summary>Opens the terminal socket as the panel does (token in the query, own origin) and reads the first frames.</summary>
+        public async Task<List<(WebSocketMessageType Type, string Text)>> ReadSocketAsync(string terminal, int frames)
+        {
+            using var socket = new ClientWebSocket();
+            socket.Options.SetRequestHeader("Origin", $"http://{Address.Authority}");
+            using var cancel = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+            var uri = new Uri($"ws://{Address.Authority}/api/terminal/{Uri.EscapeDataString(terminal)}/ws?token={LocalHost.Token}");
+            await socket.ConnectAsync(uri, cancel.Token);
+            var result = new List<(WebSocketMessageType, string)>();
+            var buffer = new byte[64 * 1024];
+            while (result.Count < frames)
+            {
+                using var frame = new MemoryStream();
+                WebSocketReceiveResult part;
+                do
+                {
+                    part = await socket.ReceiveAsync(buffer, cancel.Token);
+                    frame.Write(buffer, 0, part.Count);
+                }
+                while (!part.EndOfMessage);
+                if (part.MessageType == WebSocketMessageType.Close)
+                {
+                    break;
+                }
+
+                result.Add((part.MessageType, Encoding.UTF8.GetString(frame.ToArray())));
+            }
+
+            return result;
+        }
 
         public async ValueTask DisposeAsync()
         {

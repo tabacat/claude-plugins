@@ -388,14 +388,38 @@ body.sdrag { user-select: none; cursor: col-resize; }
 .cterm { position: absolute; inset: 0; }
 .ctermhost { position: absolute; inset: 12px 14px 8px; overflow: hidden; }
 .cnote { position: absolute; inset: 0; padding: 12px 14px; font: 12.5px/1.55 "JetBrains Mono", var(--mono); color: #AEB6AF; white-space: pre-line; }
-/* лента сессий задачи по шагам (дизайн v2.1.0): щелчок переключает вкладку на эту сессию */
-.cstrip { flex: none; display: flex; align-items: center; gap: 4px; padding: 6px 12px; border-bottom: 1px solid var(--line); background: var(--surface-2); overflow-x: auto; }
-.cstrip .csep { color: var(--faint); font-size: 12px; flex: none; }
-.cstrip .cchip { flex: none; display: inline-flex; align-items: center; gap: 6px; min-height: 0; height: 26px; padding: 0 9px; border-radius: 13px; font-size: 12px; font-weight: 500;
-  background: var(--surface); color: var(--ink); border: 1px solid var(--line-strong); }
-.cstrip .cchip.on { background: var(--ink); color: var(--surface); border-color: var(--ink); font-weight: 600; }
-.cstrip .cchip .cdot { width: 7px; height: 7px; }
-.cstrip .cchip .cdot.run { box-shadow: 0 0 0 3px color-mix(in srgb, var(--run) 18%, transparent); }
+/* список сессий задачи в шапке (дизайн v2.2.0): кнопка «▾» и выпадающий список по шагам; выбор переключает вкладку */
+.chead { position: relative; }
+.chead .cpickbtn { display: inline-flex; align-items: center; gap: 6px; min-height: 28px; padding: 0 8px; border-radius: 6px; border: 1px solid transparent;
+  background: transparent; font-size: 12.5px; color: var(--ink); min-width: 0; }
+.chead .cpickbtn:hover { background: var(--surface-2); }
+.chead .cpickbtn[aria-expanded="true"] { background: var(--surface-2); border-color: var(--line-strong); }
+.chead .cpickbtn .pl { font-weight: 600; }
+.chead .cpickbtn .pr { color: var(--muted); }
+.chead .cpickbtn .pn { font-size: 11.5px; color: var(--faint); }
+.chead .cpickbtn svg { width: 10px; height: 10px; display: block; color: var(--muted); }
+.cpick { position: absolute; top: 46px; left: 12px; z-index: 20; width: 340px; max-width: calc(100% - 24px); max-height: 420px; overflow-y: auto; box-sizing: border-box;
+  background: var(--surface); border-radius: 10px; box-shadow: 0 12px 32px rgba(20, 30, 22, .22), 0 0 0 1px var(--rule); padding: 6px; }
+.cpick .ph { font-size: 12px; font-weight: 650; color: var(--ink); padding: 6px 8px 2px; }
+.cpick .pg { font-size: 11.5px; font-weight: 600; color: var(--faint); padding: 8px 8px 3px; }
+.cpick .po { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 0; padding: 6px 8px; border: 0; border-radius: 6px; background: transparent;
+  font-size: 12.5px; color: var(--ink); text-align: left; }
+.cpick .po:hover { background: var(--surface-2); }
+.cpick .po.on { background: color-mix(in srgb, var(--run) 8%, var(--surface)); box-shadow: inset 2px 0 0 var(--run); }
+.cpick .po .pr { color: var(--muted); white-space: nowrap; }
+.cpick .po .pm { margin-left: auto; font-size: 11.5px; color: var(--faint); white-space: nowrap; }
+.cpick .po .pm.run, .cpick .po .pm.on { color: var(--w-run); } .cpick .po .pm.wait { color: var(--w-wait); } .cpick .po .pm.fail { color: var(--w-fail); }
+/* строка ввода и сведения о сессии под терминалом (макет): сам ввод — в терминале, строка подсказывает режим и ставит в него фокус */
+.cfoot { flex: none; display: flex; flex-direction: column; gap: 6px; padding: 8px 14px 10px; background: #181C19; border-top: 1px solid #2C332E; }
+.cfoot .cin { display: flex; align-items: center; justify-content: flex-start; gap: 8px; width: 100%; min-height: 34px; padding: 0 10px; border-radius: 6px; border: 1px solid #2C332E;
+  background: #1F2420; color: #5F675F; font: 13px "JetBrains Mono", var(--mono); text-align: left; cursor: text; }
+.cfoot .cin.on { border-color: #4A6FB0; }
+.cfoot .cin:hover { background: #1F2420; }
+.cfoot .cin .gt { color: #8F978F; }
+.cfoot .cmeta { display: flex; gap: 12px; font-size: 11.5px; color: #8F978F; }
+.cfoot .cmeta .sid { margin-left: auto; }
+.cfoot .cmeta:empty { display: none; }
+.cnote .sys { color: #B49CE8; }
 /* текст сессии без терминала: ревью opencode и завершённая сессия Claude */
 .ctext { position: absolute; inset: 0; overflow-y: auto; overscroll-behavior: contain; padding: 12px 14px 20px; display: flex; flex-direction: column; gap: 10px;
   background: var(--bg); color: var(--ink); }
@@ -956,7 +980,8 @@ html:has(#viewer:not([hidden])) { overflow: hidden; scrollbar-gutter: stable; }
 #viewer .msg.tool, .ctext .msg.tool { color: var(--muted); font-size: 12.5px; padding: 0 12px; font-family: var(--mono); }
 #viewer .msg .when, .ctext .msg .when { display: block; color: var(--muted); font-size: 12px; margin-bottom: 2px; }
 #viewer .msg details summary, .ctext .msg details summary { cursor: pointer; }
-#viewer .sub-btn { margin-left: 8px; font-size: 12px; min-height: 22px; padding: 0 8px; border-radius: 6px; }
+#viewer .sub-btn { margin-left: 8px; font-size: 12px; min-height: 22px; padding: 0 8px; border-radius: 6px; border: 1px solid var(--line-strong); background: var(--surface); font-family: var(--sans, inherit); }
+#viewer select { border: 1px solid var(--line-strong); border-radius: 8px; }
 #viewer .sub { margin: 4px 0 6px 12px; padding-left: 10px; border-left: 2px solid var(--rule); display: flex;
   flex-direction: column; gap: 6px; }
 #viewer .sub[hidden] { display: none; }  /* display: flex перебивал атрибут hidden: «Скрыть» не скрывал */
@@ -1376,9 +1401,9 @@ html.conwin.desktop .chead { app-region: drag; -webkit-app-region: drag; min-hei
   </div>
   <div class="cbody" id="cbody" role="tabpanel" hidden>
     <div class="chead" id="chead"></div>
-    <div class="cstrip" id="cstrip" role="tablist" aria-label="Сессии задачи по шагам" data-en-aria-label="The task's sessions by step" hidden></div>
     <div class="cbar" id="cbar" role="status" hidden></div>
     <div class="clog" id="clog"><div class="cnote" id="cnote" hidden></div><div class="ctext" id="ctext" hidden></div></div>
+    <div class="cfoot" id="cfoot" hidden></div>
   </div>
 </aside>
 <aside class="railbar" id="railbar" aria-label="Текущие шаги и консоли — свёрнуто" data-en-aria-label="Current steps and consoles — collapsed">
@@ -1463,7 +1488,7 @@ html.conwin.desktop .chead { app-region: drag; -webkit-app-region: drag; min-hei
   <div class="box">
     <div class="vhead">
       <h2 class="ttl" id="vttl"></h2>
-      <select id="vsel" aria-label="Session"></select>
+      <select id="vsel" aria-label="Сессия" data-en-aria-label="Session"></select>
       <button type="button" id="vclose" data-en="Close">Закрыть</button>
     </div>
     <div class="msgs" id="vmsgs"></div>
@@ -1838,11 +1863,12 @@ async function loadTranscript(scroll) {
 
 function msgsHtml(msgs) {
   return msgs.map(m => {
-    const when = m.who === "tool" ? "" : `<span class="when">${m.who === "user" ? T("Задание или ответ", "Prompt or reply") : T("Модель", "Model")} · ${esc(time(m.at))}</span>`;
+    // время сообщения — ЧЧ:ММ, как в макете переписки (кто пишет, видно по цвету пузыря)
+    const when = m.who === "tool" ? "" : `<span class="when">${esc(hhmm(m.at))}</span>`;
     const long = m.who === "user" && m.text.length > 1200;  // задание задачи — длинное: свёрнуто
     const body = long ? `<details><summary>${esc(m.text.slice(0, 300))}…</summary>${esc(m.text)}</details>` : esc(m.text);
     // вызов агента (Explore, aiflow:explorer…): его переписка — по кнопке, под строкой вызова
-    const sub = m.agent ? `<button type="button" class="sub-btn" data-agent="${esc(m.agent)}">${viewer.open.has(m.agent) ? T("Скрыть", "Hide") : T("Показать", "Show")}</button></div><div class="sub" data-sub="${esc(m.agent)}" hidden>` : "";
+    const sub = m.agent ? `<button type="button" class="sub-btn" data-agent="${esc(m.agent)}">${viewer.open.has(m.agent) ? T("Сабагент: скрыть", "Subagent: hide") : T("Сабагент: показать", "Subagent: show")}</button></div><div class="sub" data-sub="${esc(m.agent)}" hidden>` : "";
     return `<div class="msg ${m.who}">${when}${body}${sub}</div>`;
   }).join("");
 }
@@ -1878,10 +1904,10 @@ $("vmsgs").addEventListener("click", e => {
     viewer.open.delete(aid);
     const box = document.querySelector(`#vmsgs [data-sub="${CSS.escape(aid)}"]`);
     if (box) box.hidden = true;
-    b.textContent = T("Показать", "Show");
+    b.textContent = T("Сабагент: показать", "Subagent: show");
   } else {
     viewer.open.add(aid);
-    b.textContent = T("Скрыть", "Hide");
+    b.textContent = T("Сабагент: скрыть", "Subagent: hide");
     showSub(aid, true);
   }
 });
@@ -3650,8 +3676,10 @@ function renderBoard(p) {
     const headIn = `<span class="tid">${id}</span><span class="ttitle">${esc(t.title)}</span>`;
     const term = `<span class="tterm" aria-hidden="true">${SS_ICON}</span>`;
     const headCls = `thead${opened ? " con" : ""}`;
+    // у открытой задачи без сессий голова тоже открывает консоль: вкладка «сессии ещё нет» сама оживёт, когда сессия начнётся
+    const noneYet = !SERVER && !(t.session && t.session.id) && !isClosed(t) && t.state !== "answered";
     const head = target ? `<button type="button" class="${headCls}" ${ssAttrs(p, t, target.key)} title="${esc(headTip)}">${headIn}${term}</button>`
-      : !SERVER && t.session && t.session.id ? `<button type="button" class="${headCls}" data-act="open_session" data-project="${k}" data-id="${id}" title="${esc(headTip)}">${headIn}${term}</button>`
+      : !SERVER && (t.session && t.session.id || noneYet) ? `<button type="button" class="${headCls}" data-act="open_session" data-project="${k}" data-id="${id}" title="${esc(headTip)}">${headIn}${term}</button>`
       : `<span class="thead" title="${esc(t.title)}">${headIn}</span>`;
     const sw = stepsWin(p, t, st, opened);
     // слово состояния — простое и одного цвета с бруском; подробная метка стадии — в подсказке
@@ -5199,10 +5227,10 @@ const conKey = (project, task) => project === CON_HOME ? "h" : task ? `t|${proje
 const conAction = (c) => c.task ? (c.kind === "reviewer" ? "open_reviewer" : "open_session") : "open_orchestrator";
 const conTab = (key) => CON.tabs.find(c => c.key === key);
 const conIcon = (d, size) => `<svg viewBox="0 0 ${size} ${size}" aria-hidden="true"><path d="${d}" fill="none" stroke="currentColor" stroke-width="${size === 10 ? 1.5 : 1.4}" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
-const CON_EXT = "M9 2.5h4.5V7M13.5 2.5L7.5 8.5M12 9.5v3a1 1 0 0 1-1 1H3.5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h3";
 const CON_WIDE = "M9.5 2.5h4v4M6.5 13.5h-4v-4M13.5 2.5l-4 4M2.5 13.5l4-4";
 const CON_NARROW = "M6.5 2.5v4h-4M9.5 13.5v-4h4M2.5 2.5l4 4M13.5 13.5l-4-4";
 const CON_OFF = "M6 2.5h7.5V10M2.5 6h7.5v7.5H2.5z";
+const CON_EXT = "M9 2.5h4.5V7M13.5 2.5L7.5 8.5M12 9.5v3a1 1 0 0 1-1 1H3.5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h3";
 const CON_THEME = { background: "#181C19", foreground: "#E3E7E3", cursor: "#E3E7E3", cursorAccent: "#181C19", selectionBackground: "rgba(227, 231, 227, .28)" };
 const conEnc = new TextEncoder();
 
@@ -5591,6 +5619,7 @@ function conTrustWatch(c) {
 }
 function conShow(key) {
   CON.active = conTab(key) ? key : null;
+  conPickOpen = false;
   if (CON.active) {
     if (!stepsOpen && matchMedia("(max-width: 1439px)").matches) { stepsOpen = true; paintSteps(); }
   } else CON.wide = false;
@@ -5780,32 +5809,79 @@ async function conText(c, s) {
   box.scrollTop = box.scrollHeight;
 }
 const SS_DOT = { working: "run", waiting: "wait", failed: "fail" };
-// Лента сессий задачи в шапке консоли: все сессии по шагам, активная выделена; нет только у задачи без сессий
-function conStrip(c) {
-  const strip = $("cstrip");
-  const items = c && c.task ? ssItems(findTask(c.project, c.task)) : [];
-  strip.hidden = !items.length;
-  if (strip.hidden) return setHTML(strip, "");
-  const on = conItemOf(c), p = { key: c.project }, t = { id: c.task };
-  setHTML(strip, items.map((s, i) => {
-    const prev = items[i - 1], act = on && on.key === s.key;
-    const sep = prev && (prev.step !== s.step || prev.round !== s.round) ? `<span class="csep" aria-hidden="true">›</span>` : "";
-    const tip = ssRole(s) + (s.state === "idle" ? " · " + ssWord("idle") : "") + (s.started_at ? " · " + time(s.started_at) : "") + (act ? T(" — открыта", " — open") : "");
-    return sep + `<button type="button" class="cchip${act ? " on" : ""}" role="tab" aria-selected="${!!act}" ${ssAttrs(p, t, s.key)} title="${esc(tip)}">`
-      + `<span class="cdot ${SS_DOT[s.state] || ""}"></span>${esc(s.label)}</button>`;
-  }).join(""));
+// Список сессий задачи в шапке консоли (дизайн v2.2.0): кнопка «▾» с открытой сессией и числом сессий, под ней — все
+// сессии по шагам. Выбор идёт через conItem, как щелчок по бруску. Сессия цели — «Круг N · решение».
+var conPickOpen = false;  // var: conShow может идти раньше этой строки
+const CON_CHEV = "M2 3.5l3 3 3-3";
+const conGoalSession = (t, s) => !!t && t.kind === "goal" && s.role === "planner";
+function conLabel(t, s, items) {
+  if (!conGoalSession(t, s)) return s.label || "";
+  const k = items.filter(x => conGoalSession(t, x)).indexOf(s) + 1;
+  return T(`Круг ${k} · решение`, `Round ${k} · decision`);
 }
+const conRoleOf = (t, s) => conGoalSession(t, s) ? T("сессия цели", "goal session") : ssRole(s);
+// Группа списка: половинка раунда — «Ревью, раунд N»; сессия цели — её круг; остальные — шаг без номера и причины
+function conGroup(t, s, items) {
+  if (s.half && s.round) return T(`Ревью, раунд ${s.round}`, `Review, round ${s.round}`);
+  if (conGoalSession(t, s)) return conLabel(t, s, items);
+  return String(s.label || "").split(" · ")[0].replace(/\s+\d+$/, "");
+}
+const conRowLabel = (t, s) => conGoalSession(t, s) ? T("решение", "decision") : String(s.label || "").replace(/^[рr]\d+ · /, "");
+function conPicker(c, item, roleText) {
+  const t = c.task ? findTask(c.project, c.task) : null, items = ssItems(t);
+  if (items.length < 2) return roleText ? `<span class="crole">${esc(roleText)}</span>` : "";
+  const label = item ? conLabel(t, item, items) : T("Сессии", "Sessions"), role = item ? conRoleOf(t, item) : roleText;
+  const btn = `<button type="button" class="cpickbtn" data-cact="pick" aria-haspopup="listbox" aria-expanded="${conPickOpen}" title="${T("Все сессии задачи по шагам", "All the task's sessions by step")}">`
+    + `<span class="pl">${esc(label)}</span>${role ? `<span class="pr">· ${esc(role)}</span>` : ""}<span class="pn">${T(`сессий: ${items.length}`, `sessions: ${items.length}`)}</span>${conIcon(CON_CHEV, 10)}</button>`;
+  if (!conPickOpen) return btn;
+  let rows = "", group = null;
+  for (const s of items) {
+    const g = conGroup(t, s, items);
+    if (g !== group) { group = g; rows += `<div class="pg" role="presentation">${esc(g)}</div>`; }
+    const on = !!item && item.key === s.key;
+    const [meta, mc] = on ? [T("открыта", "open"), "on"] : s.state === "working" ? [T("идёт", "running"), "run"] : s.state === "waiting" ? [T("ждёт вас", "waits for you"), "wait"]
+      : s.state === "failed" ? [T("упала", "failed"), "fail"] : [hhmm(s.started_at), ""];
+    rows += `<button type="button" class="po${on ? " on" : ""}" role="option" aria-selected="${on}" data-cpick="${esc(s.key)}">`
+      + `<span class="cdot ${SS_DOT[s.state] || ""}"></span><span class="pl">${esc(conRowLabel(t, s))}</span><span class="pr">· ${esc(conRoleOf(t, s))}</span>`
+      + `<span class="pm ${mc}">${esc(meta)}</span></button>`;
+  }
+  return btn + `<div class="cpick" role="listbox" aria-label="${T("Сессии задачи", "The task's sessions")}"><div class="ph" role="presentation">${T("Сессии задачи", "The task's sessions")}</div>${rows}</div>`;
+}
+// Режим консоли по макету: live — идёт (с «Прервать»), idle — сессия ждёт хода (ввод открыт, без «Прервать»), ask — ждёт
+// ответа, elsewhere — открыта в другом окне, ended — завершена (и текст прошлой сессии), none — сессии ещё нет;
+// connect и error — подключение и обрыв связи (их в макете нет)
+function conMode(c, cls) {
+  if (c.state === "none") return "none";
+  if (c.view === "text") return "ended";
+  if (c.conn === "connecting") return "connect";
+  if (c.conn === "error") return "error";
+  if (c.state === "elsewhere") return "elsewhere";
+  if (c.state === "exited") return "ended";
+  return cls === "wait" ? "ask" : cls === "run" ? "live" : "idle";
+}
+const CON_HINT = {
+  live: () => T("Сообщение в сессию · Enter — отправить, Shift+Enter — новая строка", "Message to the session · Enter to send, Shift+Enter for a new line"),
+  idle: () => CON_HINT.live(),
+  ask: () => T("Ответ выбирается стрелками выше", "Pick the answer with the arrows above"),
+  elsewhere: () => T("Только просмотр", "View only"),
+  ended: () => T("Сессия завершена — продолжить можно из меню задачи", "The session has ended — continue it from the task menu"),
+  none: () => T("Сессия начнётся, когда до задачи дойдёт очередь", "The session starts when the queue reaches the task"),
+  connect: () => T("Подключение…", "Connecting…"),
+  error: () => T("Нет связи с консолью службы", "No connection to the service console"),
+};
 // Роль, слово и цвет состояния вкладки. «Ждёт ответа» — только когда сама сессия ждёт ввода (task.session.waiting).
 function conInfo(c) {
-  const item = conItemOf(c);
+  const item = conItemOf(c), t = item ? findTask(c.project, c.task) : null;
   if (c.view === "text") {
-    const st = !item ? T("сессии нет", "no session") : item.state === "working" ? T("идёт", "running") : item.state === "failed" ? T("упала", "failed")
-      : item.state === "waiting" ? T("ждёт ответа", "waiting for your answer") : item.state === "idle" ? ssWord("idle") : T("завершена", "ended");
-    const cls = item ? SS_DOT[item.state] || "" : "";
-    return { role: item ? ssRole(item) : "", st: st + (item && item.kind === "reviewer" ? T(" · только чтение", " · read only") : ""), cls };
+    // прошлая сессия (завершённая или упавшая) — «завершена», серая точка, только чтение
+    const past = !item || item.state === "ended" || item.state === "failed";
+    const st = !item ? T("сессии нет", "no session") : past ? T("завершена", "ended") : item.state === "working" ? T("идёт", "running")
+      : item.state === "waiting" ? T("ждёт ответа", "waiting for your answer") : ssWord("idle");
+    const cls = item && !past ? SS_DOT[item.state] || "" : "";
+    return { role: item ? conRoleOf(t, item) : "", st: st + (item && item.kind === "reviewer" ? T(" · только чтение", " · read only") : ""), cls };
   }
   const info = conTermInfo(c);
-  if (item) info.role = ssRole(item);
+  if (item) info.role = conRoleOf(t, item);
   // консоль идёт, а сессия закончила ход: «ждёт хода», точка как у пройденной
   if (item && item.state === "idle" && info.cls === "run") Object.assign(info, { st: ssWord("idle"), cls: "" });
   return info;
@@ -5829,8 +5905,13 @@ function conPaint() {
     const { role, cls } = conInfo(c), on = CON.active === c.key;
     const dot = c.kind === "coordinator" && cls === "run" ? "coord" : cls;
     const close = T(`Закрыть консоль ${conName(c)}`, `Close console ${conName(c)}`);
-    return `<span class="ctab${on ? " on" : ""}" role="none"><button type="button" class="stab" role="tab" id="ctab${i}" aria-selected="${on}" aria-controls="cbody" data-ctab="${esc(c.key)}">`
-      + `<span class="cdot ${dot}"></span><span class="l">${esc(conName(c))}${role ? ` <span class="r">${esc(role)}</span>` : ""}</span></button>`
+    // подпись вкладки — сессия шага («р2 ревью»), подсказка — «название — сессия, роль»
+    const t = c.task ? findTask(c.project, c.task) : null, item = conItemOf(c);
+    const label = item ? conLabel(t, item, ssItems(t)) : "";
+    const tabRole = label ? label.replace(" · ", " ") : role;
+    const tip = t ? `${t.title || c.task} — ${[label, role].filter(Boolean).join(", ")}` : conName(c);
+    return `<span class="ctab${on ? " on" : ""}" role="none"><button type="button" class="stab" role="tab" id="ctab${i}" aria-selected="${on}" aria-controls="cbody" data-ctab="${esc(c.key)}" title="${esc(tip)}">`
+      + `<span class="cdot ${dot}"></span><span class="l">${esc(conName(c))}${tabRole ? ` <span class="r">${esc(tabRole)}</span>` : ""}</span></button>`
       + `<button type="button" class="cx" data-cclose="${esc(c.key)}" aria-label="${esc(close)}" title="${T("Закрыть консоль (сессия продолжит работать)", "Close the console (the session keeps running)")}">${conIcon("M2 2l6 6M8 2l-6 6", 10)}</button></span>`;
   }).join(""));
   railPaint();
@@ -5849,24 +5930,29 @@ function conPaint() {
   if (!c || text) conShownKey = null;
   $("ctext").hidden = !text;
   if (!text) conTextShown.want = "";
-  conStrip(c);
   if (!c) return CON_WIN ? conWinGone() : undefined;
   $("cbody").setAttribute("aria-labelledby", "ctab" + CON.tabs.indexOf(c));
   const { role, st, cls } = conInfo(c);
+  const mode = conMode(c, cls);
+  const t = c.task ? findTask(c.project, c.task) : null;
   const p = project(c.project);
   if (CON_WIN) document.title = `${conName(c)} · aiflow`;
   const name = c.task && !CON_WIN
     ? `<button type="button" class="ctask" data-cgoto="${esc(refOf(c.project, c.task))}" title="${T("Показать задачу на доске", "Show the task on the board")}">${esc(c.task)}</button>`
     : `<span class="ctask">${esc(conName(c))}</span>`;
   const scope = c.project === CON_HOME ? T("все проекты", "all projects") : !c.task && p ? pname(p) : "";
-  const roleText = [role, scope].filter(Boolean).join(" · ");
+  let roleText = c.project === CON_HOME ? T("общий чат aiflow · все проекты", "the shared aiflow chat · all projects") : [role, scope].filter(Boolean).join(" · ");
+  // у задачи ещё нет сессии: роль той, что начнётся первой
+  if (mode === "none" && c.task) roleText = (role || (t && (t.state === "new" || t.state === "planning") ? SS_ROLE.planner() : SS_ROLE.worker())) + T(" · ещё не начат", " · not started yet");
   const live = !text && c.state === "running" && c.conn === "open";
   const item = conItemOf(c), readOnly = text && (!item || item.kind === "reviewer");  // ревью opencode не продолжить
   const acts = [];
-  if (live) acts.push(`<button type="button" class="cbtn" data-cact="esc" title="${T("Прервать ход сессии (Esc в консоли)", "Interrupt the session's turn (Esc in the console)")}">${T("Прервать", "Interrupt")}</button>`);
+  if (mode === "live") acts.push(`<button type="button" class="cbtn" data-cact="esc" title="${T("Прервать ход сессии (Esc в консоли)", "Interrupt the session's turn (Esc in the console)")}">${T("Прервать", "Interrupt")}</button>`);
   if (c.conn === "error" && !text) acts.push(`<button type="button" class="cbtn" data-cact="reconnect">${T("Переподключиться", "Reconnect")}</button>`);
   else if (c.state === "exited" && !c.busy && !readOnly) acts.push(`<button type="button" class="cbtn" data-cact="again" title="${T("Открыть эту сессию в терминале и продолжить", "Open this session in the terminal and continue")}">${T("Продолжить", "Continue")}</button>`);
-  if (c.state !== "none" && c.project !== CON_HOME && !readOnly) {  // координатор aiflow открывается только в панели
+  // внешний терминал у консоли задачи — в меню «⋯» строки («Во внешнем терминале»), как в макете; у чата проекта строки
+  // нет, и кнопка остаётся в шапке (координатор aiflow открывается только в панели)
+  if (!c.task && c.project !== CON_HOME && c.state !== "none" && !readOnly) {
     const ext = T("Открыть во внешнем терминале", "Open in an external terminal");
     acts.push(`<button type="button" class="cic" data-cact="external" aria-label="${ext}" title="${T("Открыть во внешнем терминале (claude attach)", "Open in an external terminal (claude attach)")}">${conIcon(CON_EXT, 16)}</button>`);
   }
@@ -5880,8 +5966,15 @@ function conPaint() {
     const wl = CON.wide ? T("Вернуть доску", "Bring the board back") : T("Развернуть консоль на место доски", "Expand the console over the board");
     acts.push(`<button type="button" class="cic" data-cact="wide" aria-label="${wl}" title="${wl}" aria-pressed="${CON.wide}">${conIcon(CON.wide ? CON_NARROW : CON_WIDE, 16)}</button>`);
   }
-  setHTML($("chead"), `<span class="cdot ${cls}"></span>${name}${roleText ? `<span class="crole">${esc(roleText)}</span>` : ""}`
+  setHTML($("chead"), `<span class="cdot ${cls}"></span>${name}${conPicker(c, item, roleText)}`
     + `<span class="cstate ${cls}">${st}</span><span class="cacts">${acts.join("")}</span>`);
+  // строка ввода: подсказка режима (сам ввод — в терминале) и сведения о сессии — модель и её номер
+  const sid = text ? (item && item.sid) || c.sid : c.sid;
+  const sess = (t && (t.sessions || []).find(x => x.id === sid)) || {};
+  const foot = $("cfoot");
+  foot.hidden = false;
+  setHTML(foot, `<button type="button" class="cin${mode === "live" || mode === "idle" ? " on" : ""}" data-cact="focus" tabindex="-1"><span class="gt" aria-hidden="true">&gt;</span><span>${esc(CON_HINT[mode]())}</span></button>`
+    + `<div class="cmeta">${sess.model ? `<span>${esc(sess.model)}</span>` : ""}${sid ? `<span class="sid">${T("сессия", "session")} ${esc(String(sid).slice(0, 8))}</span>` : ""}</div>`);
   const bar = $("cbar");
   bar.hidden = c.state !== "elsewhere" || c.conn === "error";
   setHTML(bar, bar.hidden ? "" : `<span class="txt">${T("Сессия открыта в другом окне. Здесь видно, что она делает; писать можно, только забрав её сюда.",
@@ -5899,8 +5992,11 @@ function conPaint() {
     : !c.term && c.state === "exited" && !c.busy ? T("Консоль завершена: служба перезапускалась или процесс закончился. «Продолжить» откроет сессию снова.",
       "The console has ended: the service restarted or the process finished. “Continue” opens the session again.")
     : !c.term && c.conn === "error" ? T("Нет связи с консолью службы.", "No connection to the service console.") : "";
+  // задача ждёт другую: системная строка, как в макете
+  const waits = t && p ? blockersOf(p, t).map(b => b.d) : [];
   note.hidden = !ntext;
-  note.textContent = ntext;
+  if (c.state === "none" && waits.length) setHTML(note, `<span class="sys">◆ ${esc(T("Не начнётся, пока не готова: ", "Does not start until this is ready: ") + waits.join(", "))}</span>`);
+  else note.textContent = ntext;
   if (c.term) {
     c.term.options.disableStdin = !live;  // в другом окне и после конца консоль только для чтения
     // вкладку только что показали в активном окне: размер программы — этого окна (перерисовка той же вкладки — нет)
@@ -5921,6 +6017,7 @@ function conWinGone() {
   $("stepsbody").hidden = true;
   $("cbody").hidden = false;
   $("cbar").hidden = true;
+  $("cfoot").hidden = true;
   document.title = "aiflow";
   const note = $("cnote");
   if (!CON.gone) {  // список консолей ещё не пришёл
@@ -6074,10 +6171,21 @@ if (!SERVER) {
   if (CON_WIN) conWinStart();
   else conRestore();
 }
+document.addEventListener("keydown", e => { if (e.key === "Escape" && conPickOpen) { conPickOpen = false; conPaint(); } });
 document.addEventListener("click", e => {
+  // открытый список сессий закрывает любой щелчок мимо него
+  if (conPickOpen && !e.target.closest(".cpick, .cpickbtn")) { conPickOpen = false; conPaint(); }
   if (e.target.closest("#stepstab")) return CON.active && conShow(null);
   if (e.target.closest("#coordbtn")) { railSet(false); return conOpenHome(); }
-  if (e.target.closest("#stepsrail")) return railSet(true);
+  // свёрнутая колонка: доска снова на месте
+  if (e.target.closest("#stepsrail")) { CON.wide = false; conSave(); railSet(true); return conPaint(); }
+  const pk = e.target.closest("[data-cpick]");
+  if (pk) {
+    const pc = conTab(CON.active);
+    conPickOpen = false;
+    conPaint();
+    return pc && pc.task && conItem(pc.project, pc.task, pk.dataset.cpick);
+  }
   if (e.target.closest("#railexp")) return railSet(false);
   if (e.target.closest("#railsteps")) { railSet(false); return CON.active && conShow(null); }
   const rc = e.target.closest("[data-railcon]");
@@ -6097,6 +6205,8 @@ document.addEventListener("click", e => {
   else if (a === "reconnect") conConnect(c);
   else if (a === "again") conOpen(conAction(c), c.project, c.task, c.sid);  // из вида text — та же сессия, уже в терминале
   else if (a === "external") act(conAction(c), c.project, c.task || undefined, undefined, undefined, c.sid || undefined, true);
+  else if (a === "pick") { conPickOpen = !conPickOpen; conPaint(); }
+  else if (a === "focus") c.term?.focus();
   else if (a === "wide") { CON.wide = !CON.wide; conSave(); conPaint(); }
   else if (a === "tearoff") conTearOff(c);
   else if (a === "dock") conDock();
