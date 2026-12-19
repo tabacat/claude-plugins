@@ -203,7 +203,7 @@ header.top { margin-bottom: 0; }
 .plist { border-right: 1px solid var(--rule); overflow: hidden; display: flex; flex-direction: column; }
 /* верх левой панели (дизайн v2.2.0): координатор и «?»; список проектов прокручивается под ними */
 .ptools { flex: none; display: flex; align-items: center; gap: 8px; padding: 12px 12px 10px; border-bottom: 1px solid var(--line); }
-.pscroll { flex: 1; min-height: 0; overflow-y: auto; padding: 12px 10px 20px; display: flex; flex-direction: column; gap: 4px; }
+.pscroll { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: 12px 10px 20px; display: flex; flex-direction: column; gap: 4px; }
 .plist .ph { display: flex; align-items: center; gap: 8px; padding: 0 2px 8px 4px; }
 .plist .ph h2 { font-size: 14px; font-weight: 600; margin: 0; flex: 1; }
 .plist .ph select { font-size: 12px; padding: 3px 6px; border-radius: 6px; max-width: 140px; }
@@ -229,6 +229,7 @@ button.ppick:hover { background: transparent; }
 .prow .pci { height: 20px; padding: 0 7px; font-size: 11.5px; cursor: inherit; }
 .prow .pci:hover { background: var(--surface); box-shadow: inset 0 0 0 1px var(--line-strong); }
 .prow .psub.wait { color: var(--w-wait); } .prow .psub.fail { color: var(--w-fail); } .prow .psub.none { color: var(--faint); }
+.prow .psub.goal { color: var(--goal-text); }
 .pbar { display: flex; flex: none; gap: 2px; height: 4px; margin-top: 4px; }
 .pbar i { flex: var(--n, 1) 1 0; min-width: 6px; border-radius: 2px; background: var(--track); }
 .pbar i.fail { background: var(--fail-ring); } .pbar i.wait { background: var(--hook-wait); } .pbar i.run { background: var(--hook-run); }
@@ -452,6 +453,7 @@ body.sdrag { user-select: none; cursor: col-resize; }
 .phead h2 a:hover { text-decoration: underline; text-underline-offset: 4px; }
 .pfold svg { width: 12px; height: 12px; transition: transform .15s; }
 .pfold[aria-expanded="true"] svg { transform: rotate(90deg); }
+.phead h2 .pgear { width: 30px; height: 30px; padding: 0; display: inline-flex; align-items: center; justify-content: center; }
 .phead .base { font-size: 13px; color: var(--muted); }
 .phead .base b { color: var(--ink); font-weight: 600; }
 .alert { display: inline-flex; align-items: flex-start; gap: 6px; font-size: 12.5px; color: var(--fail-text); max-width: 760px; }
@@ -2154,6 +2156,8 @@ function num(n) { return (n || 0).toLocaleString(LOC()); }
 function shortModel(m) { return String(m || "?").replace(/^claude-/, ""); }
 
 function money(v) { return v == null ? "—" : "$" + (v >= 100 ? v.toFixed(0) : v >= 0.995 ? v.toFixed(2) : v > 0 ? v.toFixed(3) : "0"); }
+// цена в строке задачи — центы, как в макете («$0.31»); меньше цента — как money
+function rowMoney(v) { return v >= 0.01 && v < 100 ? "$" + v.toFixed(2) : money(v); }
 
 // какие проекты в расходе свёрнуты до одной строки — помним между открытиями панели
 const usageClosed = new Set();
@@ -2643,7 +2647,8 @@ function stepGroup(kind) { return kind === "fail" || kind === "wait" ? "wait" : 
 function projCounts(p) {
   const c = { fail: 0, wait: 0, run: 0, goal: 0, rest: 0, live: 0, needs: 0 };
   for (const t of p.tasks || []) {
-    if (isEnded(t)) continue;
+    // строка самой цели — не задача: в счёт и в полосу не идёт, о ней говорит подпись «цель: круг …»
+    if (isEnded(t) || t.kind === "goal") continue;
     const st = stateOf(p, t), kind = stepKind(t, st);
     c.live++;
     if (t.needs || kind === "fail") c.needs++;
@@ -2667,7 +2672,11 @@ function projSub(p, c) {
   if (p.paused) return ["", T("очередь на паузе", "queue paused")];
   const hold = p.review_hold;
   if (hold) return hold.rerun ? ["", T(`перезапуск сборки ${p.base}`, `rerun of the ${p.base} build`)] : ["fail", T(`${p.base} красная`, `${p.base} is red`)];
+  // незавершённая цель проекта: её вопрос — как «ждут вас», её круг — вместо простого «задач: N» (дизайн v2.2.0)
+  const goal = (p.tasks || []).find(t => t.kind === "goal" && t.goal_info && !isEnded(t));
+  if (goal && goal.needs) return ["wait", T("цель ждёт вас", "the goal is waiting for you")];
   if (c.needs) return ["wait", T(`ждут вас: ${c.needs} из ${c.live}`, `waiting for you: ${c.needs} of ${c.live}`)];
+  if (goal) return ["goal", T(`цель: круг ${goal.goal_info.round}/${goal.goal_info.max} · задач: ${c.live}`, `goal: round ${goal.goal_info.round}/${goal.goal_info.max} · tasks: ${c.live}`)];
   if (c.live) return ["", T(`задач: ${c.live}`, `tasks: ${c.live}`)];
   return ["none", T("задач нет", "no tasks")];
 }
@@ -2835,6 +2844,9 @@ document.addEventListener("click", e => {
   if (sc && !sc.disabled) { stepScope = sc.dataset.scope; if (last) renderSteps(); return; }
   if (e.target.closest("#stepsbtn")) return setStepsOpen(!stepsOpen);
   if (e.target.closest("#stepsclose")) { setStepsOpen(false); return $("stepsbtn").focus(); }
+  // щелчок мимо выезжающей панели — по доске, списку проектов или шапке — закрывает её; окна и меню поверх её не трогают
+  if (stepsOpen && matchMedia("(max-width: 1439px)").matches && !e.target.closest("#steps") && e.target.closest(".board, .plist, header.top")
+    && !e.target.closest(".task-menu, .steppop")) setStepsOpen(false);
   const pk = e.target.closest("[data-pick]");
   if (pk) setSel(pk.dataset.pick);
 });
@@ -3598,7 +3610,7 @@ function renderBoard(p) {
       : t.created_at ? `<span class="tdates" title="${T("Создана", "Created")} ${esc(fullTime(t.created_at))}; ${T("обновлена", "updated")} ${esc(fullTime(upd))}">${T("создана", "created")} ${esc(time(t.created_at))} · ${T("обновлена", "updated")} ${esc(time(upd))}${worked}</span>`
       : `<span class="tdates" title="${T("Обновлена", "Updated")} ${esc(fullTime(upd))}">${T("обновлена", "updated")} ${esc(time(upd))}${worked}</span>`;
     const srv = (t.serve || []).filter(s => s.alive).map(serveChip).join("");
-    const use = t.tokens ? `<span class="tuse num"${cyclesTotal(t) ? ` data-tip="${T("Всего циклов", "Total cycles")}: ${num(cyclesTotal(t))}. ${esc(cyclesTitle(t))}"` : ""}>${tokens(t.tokens)}${T(" токенов", " tokens")}${t.cost ? " · " + money(t.cost) : ""}</span>` : "";
+    const use = t.tokens ? `<span class="tuse num"${cyclesTotal(t) ? ` data-tip="${T("Всего циклов", "Total cycles")}: ${num(cyclesTotal(t))}. ${esc(cyclesTitle(t))}"` : ""}>${tokens(t.tokens)}${T(" токенов", " tokens")}${t.cost ? " · " + rowMoney(t.cost) : ""}</span>` : "";
     const pr = t.pr ? (t.pr_url ? prButton(t) : `<span class="chip pr pr-draft">PR #${esc(t.pr)}</span>`) : "";
     // метка CI — в бруске шага «Ждёт ревью» и «Ревью»; окно проверок открывается по ней
     const ci = (!isEnded(t) && [4, 5].includes(t.stage ?? 0) ? ciChip(me, t) : "")
@@ -3697,7 +3709,8 @@ function renderProject(p) {
     + (p.tick_error ? `<span class="alert">${WARN}${esc(p.tick_error.text)}${Number(p.tick_error.count) > 1 ? T(` — ${p.tick_error.count} раз подряд с ${time(p.tick_error.since)}`, ` — ${p.tick_error.count} times in a row since ${time(p.tick_error.since)}`) : ""}.${T(" Служба повторяет проход сама; надпись исчезнет, когда он пройдёт.", " The service retries the pass itself; this line goes away when it passes.")}</span>` : "")
     + (hold ? `<span class="alert warn">${WARN}${hold.title ? esc(hold.title[0].toUpperCase() + hold.title.slice(1)) : hold.rerun ? T(`Сборка ветки ${esc(p.base)} перезапущена`, `The ${esc(p.base)} build was rerun`) : T(`Ветка ${esc(p.base)} красная`, `${esc(p.base)} is red`)}${T(": задачи планируются и пишутся как обычно, ", ": tasks are planned and written as usual, ")}${esc(hold.lifts)}.</span>` : "");
   const psTip = T("Настройки проекта", "Project settings");
-  const psBtn = `<button type="button" class="icon-btn" data-psettings="${k}" title="${psTip}" aria-label="${psTip} ${esc(p.name)}">${GEAR}</button>`;
+  // шестерёнка — в заголовке, сразу за папкой (дизайн v2.2.0, ProjectHeader): справа только кнопки очереди
+  const psBtn = `<button type="button" class="icon-btn pgear" data-psettings="${k}" title="${psTip}" aria-label="${psTip} ${esc(p.name)}">${GEAR}</button>`;
   const open = !projClosed.has(p.key);
   const fold = `<button type="button" class="icon-btn pfold" data-toggle-project="${k}" aria-expanded="${open}" title="${open ? T("Свернуть проект", "Collapse the project") : T("Развернуть проект", "Expand the project")}" aria-label="${open ? T("Свернуть проект", "Collapse the project") : T("Развернуть проект", "Expand the project")} ${esc(p.name)}">${CHEV}</button>`;
   // свёрнутый проект: вместо доски — сколько задач идёт и сколько ждёт вас
@@ -3706,11 +3719,11 @@ function renderProject(p) {
   const folded = open ? "" : `<span class="summary">${T("задач в работе", pl(live.length, "task", "tasks") + " in progress")}: ${live.length}${waits ? T(`, ждут вас: <b>${waits}</b>`, `, <b>${waits}</b> waiting for you`) : ""}</span>`;
   return `<section class="project${open ? "" : " folded"}">
     <div class="phead">
-      <h2>${fold}${/^https?:\/\//.test(p.repo_url || "") ? `<a href="${esc(p.repo_url)}" target="_blank" rel="noopener noreferrer" title="${T("Открыть репозиторий", "Open the repository")}">${esc(p.name)}</a>` : esc(p.name)}${SERVER ? "" : folderBtn(k)}</h2>
+      <h2>${fold}${/^https?:\/\//.test(p.repo_url || "") ? `<a href="${esc(p.repo_url)}" target="_blank" rel="noopener noreferrer" title="${T("Открыть репозиторий", "Open the repository")}">${esc(p.name)}</a>` : esc(p.name)}${SERVER ? "" : folderBtn(k)}${psBtn}</h2>
       <span class="base">${T("база", "base")} <b>${esc(p.base)}</b>${baseCiChip(p)} ${T(`· до ${esc(p.concurrency)} сессий параллельно`,
         `· up to ${esc(p.concurrency)} ${pl(Number(p.concurrency), "session", "sessions")} in parallel`)}</span>
       ${qstate}${alerts}${folded}
-      <div class="pacts">${qbtn}${psBtn}${forget}</div>
+      <div class="pacts">${qbtn}${forget}</div>
     </div>
     ${open ? renderBoard(p) : ""}
   </section>`;

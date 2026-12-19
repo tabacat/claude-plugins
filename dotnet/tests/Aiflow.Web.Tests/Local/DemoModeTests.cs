@@ -282,6 +282,30 @@ public sealed class DemoModeTests() : LocalCase("ru")
         Assert.Equal(0, empty.GetProperty("rows").GetArrayLength());
     }
 
+    [Fact]
+    public async Task Board_tasks_in_progress_show_what_they_spent()
+    {
+        await using var host = await DemoHost.StartAsync("board");
+
+        var state = (await host.GetAsync("/api/state")).Json;
+
+        // every task that has worked (not queued, not the goal itself, not finished) has tokens, a price and their parts
+        var worked = state.GetProperty("projects").EnumerateArray().SelectMany(p => p.GetProperty("tasks").EnumerateArray())
+            .Where(t => t.GetProperty("kind").GetString() == "task"
+                && t.GetProperty("state").GetString() is not ("new" or "merged" or "cancelled"))
+            .ToList();
+        Assert.NotEmpty(worked);
+        Assert.All(worked, t =>
+        {
+            var id = t.GetProperty("id").GetString();
+            Assert.True(t.GetProperty("tokens").GetInt64() > 0, id);
+            Assert.True(t.GetProperty("cost").GetDouble() > 0, id);
+            var usage = t.GetProperty("usage");
+            var parts = new[] { "input", "output", "cache_read", "cache_write" }.Sum(k => usage.GetProperty(k).GetInt64());
+            Assert.True(parts > t.GetProperty("tokens").GetInt64(), id);
+        });
+    }
+
     private static List<JsonElement> Providers(JsonElement state) =>
         [.. state.GetProperty("limits").GetProperty("providers").EnumerateArray()];
 

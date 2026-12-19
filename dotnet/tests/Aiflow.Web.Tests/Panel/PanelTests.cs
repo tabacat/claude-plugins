@@ -107,8 +107,9 @@ public sealed partial class PanelTests : IDisposable
         var html = await user.GetStringAsync("/");
 
         Assert.Contains("id=\"pset\"", html, StringComparison.Ordinal);
-        // the button is rendered into the project header actions
-        Assert.Matches("class=\"pacts\">\\$\\{qbtn\\}\\$\\{psBtn\\}", html);
+        // the gear stands in the project heading right after the folder icon, not among the queue buttons
+        Assert.Contains("folderBtn(k)}${psBtn}</h2>", html, StringComparison.Ordinal);
+        Assert.Contains("<div class=\"pacts\">${qbtn}${forget}</div>", html, StringComparison.Ordinal);
         Assert.Contains("data-psettings=\"${k}\"", html, StringComparison.Ordinal);
         Assert.DoesNotContain("id=\"rmproj\"", html, StringComparison.Ordinal);
         // the per-project forms live inside the modal, after its opening tag
@@ -449,6 +450,25 @@ public sealed partial class PanelTests : IDisposable
         Assert.DoesNotContain("data-unfold", page, StringComparison.Ordinal);
         Assert.DoesNotContain("unfoldedNext", page, StringComparison.Ordinal);
         Assert.DoesNotContain("пройденные шаги сложены", page, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Project_row_names_the_goal_round_and_the_narrow_steps_panel_closes_on_an_outside_click()
+    {
+        var page = File.ReadAllText(PluginFile("ui.html"));
+
+        // the goal row is not a task of the count; the goal round replaces only the plain "tasks: N"
+        Assert.Contains("if (isEnded(t) || t.kind === \"goal\") continue;", page, StringComparison.Ordinal);
+        Assert.Contains("T(\"цель ждёт вас\", \"the goal is waiting for you\")", page, StringComparison.Ordinal);
+        Assert.Contains("T(`цель: круг ${goal.goal_info.round}/${goal.goal_info.max} · задач: ${c.live}`", page, StringComparison.Ordinal);
+        var sub = page.IndexOf("function projSub(", StringComparison.Ordinal);
+        var waits = page.IndexOf("if (c.needs) return [\"wait\"", sub, StringComparison.Ordinal);
+        var goal = page.IndexOf("if (goal) return [\"goal\"", sub, StringComparison.Ordinal);
+        var plain = page.IndexOf("if (c.live) return [\"\", T(`задач: ${c.live}`", sub, StringComparison.Ordinal);
+        Assert.True(sub < waits && waits < goal && goal < plain);
+        Assert.Contains(".prow .psub.goal { color: var(--goal-text); }", page, StringComparison.Ordinal);
+        // narrow screen: a click on the board, the project list or the header closes the slide-out steps panel
+        Assert.Contains("if (stepsOpen && matchMedia(\"(max-width: 1439px)\").matches && !e.target.closest(\"#steps\") && e.target.closest(\".board, .plist, header.top\")", page, StringComparison.Ordinal);
     }
 
     [Fact]
