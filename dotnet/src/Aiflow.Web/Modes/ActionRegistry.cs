@@ -70,6 +70,13 @@ public static class ActionRegistry
         new("check_update", false, ActionNeed.None),
         new("update_app", false, ActionNeed.None),
         new("update_plugin", false, ActionNeed.None),
+        new("set_session_open", false, ActionNeed.None),
+        new("set_console_keep_tabs", false, ActionNeed.None),
+        new("set_limits_warn_percent", false, ActionNeed.None),
+        new("set_limits_pace_notify", false, ActionNeed.None),
+        new("set_limits_on_exhausted", false, ActionNeed.None),
+        new("set_opencode_key", false, ActionNeed.None),
+        new("refresh_limits", false, ActionNeed.None),
     ];
 
     private static readonly Dictionary<string, ActionInfo> ByName = All.ToDictionary(a => a.Name, StringComparer.Ordinal);

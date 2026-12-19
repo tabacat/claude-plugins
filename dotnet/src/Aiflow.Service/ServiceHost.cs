@@ -38,6 +38,7 @@ public sealed class ServiceHost : IEventSink
     private readonly HashSet<string> _warned = new(StringComparer.Ordinal);
     private readonly HashSet<string> _migrated = new(StringComparer.Ordinal);
     private volatile bool _stopping;
+    private readonly Lazy<Limits.LimitsMonitor> _limits;
     private Node.INodeClient? _node;
 
     public ServiceHost(ServiceSeams? seams = null)
@@ -46,7 +47,13 @@ public sealed class ServiceHost : IEventSink
         State = new ServiceState(Seams);
         Toasts = new ToastQueue(Seams, Feed);
         Sessions = new SessionCache(Seams);
+        _limits = new Lazy<Limits.LimitsMonitor>(() => new Limits.LimitsMonitor(Seams, AiflowPaths.Home(), () => Client.Projects(),
+            Hurry, () => ToastTexts.Link(new ToastPanel(ServiceState.PanelUrl(ServiceState.Info()), AppLinks: Seams.AppLinks())),
+            log: LogLine));
     }
+
+    /// <summary>The usage limits of the subscriptions: <c>limits</c> of <c>/api/state</c>, notifications, the pause.</summary>
+    public Limits.LimitsMonitor Limits => _limits.Value;
 
     public ServiceSeams Seams { get; }
 
@@ -615,6 +622,16 @@ public sealed class ServiceHost : IEventSink
         var forced = Wake.IsSet;
         Wake.Reset();
         Toasts.Loop();
+        try
+        {
+            Limits.Tick();
+        }
+        catch (Exception e) when (e is not OutOfMemoryException)
+        {
+            // the limits never stop the passes; the type only, a text may carry a request
+            LogLine($"лимиты: {e.GetType().Name}");
+        }
+
         var roots = Client.Projects();
         var keys = roots.Select(PanelLinks.ProjectKey).ToHashSet(StringComparer.Ordinal);
         foreach (var k in _held.Keys.Where(k => !keys.Contains(k)).ToList())
@@ -1028,6 +1045,7 @@ public sealed class PanelHost(ServiceHost host) : IDisposable
         {
             builder.Services.AddSingleton(host.Feed);
             builder.Services.AddSingleton<IEventSink>(host);
+            builder.Services.AddSingleton<Server.Panel.IPanelLimits>(host.Limits);
         }
 
         var app = WebHost.Build(builder, AuthMode.Local(token, port, service));

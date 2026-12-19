@@ -43,6 +43,8 @@ public sealed class LocalAuth(string token, int port, bool service = true, DemoP
 
     public override bool StateHasNode => true;
 
+    public override bool StateHasLimits => service;
+
     public override string StateVersion => BuildInfo.Version;
 
     public override string StateLang(IServiceProvider services) => Lang.Current;

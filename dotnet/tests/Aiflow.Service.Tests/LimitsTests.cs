@@ -1,0 +1,617 @@
+using System.Net;
+using System.Text;
+using System.Text.Json.Nodes;
+using Aiflow.Core;
+using Aiflow.Service.Limits;
+
+namespace Aiflow.Service.Tests;
+
+/// <summary>The opencode usage endpoint: a fixed answer or a failure; records each request and its Authorization header.</summary>
+public sealed class FakeUsageHttp : HttpMessageHandler
+{
+    public HttpStatusCode Status { get; set; } = HttpStatusCode.OK;
+
+    public string Body { get; set; } = "{}";
+
+    /// <summary>The request fails as a refused connection.</summary>
+    public bool Down { get; set; }
+
+    /// <summary>The request ends as the timeout of HttpClient ends it.</summary>
+    public bool TimedOut { get; set; }
+
+    public List<(string Url, string? Authorization)> Requests { get; } = [];
+
+    protected override HttpResponseMessage Send(HttpRequestMessage request, CancellationToken cancellationToken)
+    {
+        Requests.Add((request.RequestUri!.ToString(), request.Headers.Authorization?.ToString()));
+        if (Down)
+        {
+            throw new HttpRequestException("connection refused");
+        }
+
+        if (TimedOut)
+        {
+            throw new TaskCanceledException("the request timed out", new TimeoutException());
+        }
+
+        return new HttpResponseMessage(Status) { Content = new StringContent(Body, Encoding.UTF8, "application/json") };
+    }
+
+    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+        Task.FromResult(Send(request, cancellationToken));
+}
+
+/// <summary>The window states against the clock: idle, out, high, pace, ok, the target and the run-out time.</summary>
+public sealed class LimitStatesTests
+{
+    private static readonly DateTimeOffset Now = new(2026, 3, 1, 10, 0, 0, TimeSpan.Zero);
+
+    // a 5-hour window half gone: elapsed 0.5, target 50
+    private static JsonObject Half(double used, bool limited = false, int warn = 90) =>
+        LimitStates.Window("five_hour", new LimitWindowData("five_hour", used, Now.AddHours(2.5), limited), Now, warn);
+
+    private static DateTimeOffset? At(JsonNode? node) => Time.ParseIso(Py.AsString(node));
+
+    [Fact]
+    public void Use_behind_the_window_is_ok_with_the_target_and_no_run_out_time()
+    {
+        var w = Half(20);
+
+        Assert.Equal(("ok", 50, 0.5), (Py.AsString(w["state"]), (int)w["target_percent"]!, (double)w["elapsed"]!));
+        Assert.Equal(Now.AddHours(-2.5), At(w["started_at"]));
+        Assert.Equal(Now.AddHours(2.5), At(w["resets_at"]));
+        Assert.Equal(18000, (long)w["window_seconds"]!);
+        Assert.Null(w["runs_out_at"]);
+    }
+
+    [Fact]
+    public void Use_ahead_of_the_window_is_pace_with_the_time_it_runs_out()
+    {
+        var w = Half(60);
+
+        // 40 % left at 120 % of the window per window: 5 h × 40 / 120 = 100 min
+        Assert.Equal("pace", Py.AsString(w["state"]));
+        Assert.Equal(Now.AddMinutes(100), At(w["runs_out_at"]));
+    }
+
+    [Fact]
+    public void Use_a_little_ahead_is_still_ok_but_shows_when_it_would_run_out()
+    {
+        var w = Half(52); // rate 104 %, but within target + 3
+
+        Assert.Equal("ok", Py.AsString(w["state"]));
+        Assert.NotNull(At(w["runs_out_at"]));
+    }
+
+    [Fact]
+    public void Threshold_and_the_end_of_the_limit()
+    {
+        Assert.Equal("high", Py.AsString(Half(92)["state"]));
+        Assert.Equal("pace", Py.AsString(Half(92, warn: 95)["state"]));
+        Assert.Null(Half(92)["runs_out_at"]);
+        Assert.Equal("out", Py.AsString(Half(100)["state"]));
+        Assert.Equal("out", Py.AsString(Half(40, limited: true)["state"]));
+    }
+
+    [Fact]
+    public void Lowest_threshold_of_80_marks_high_earlier()
+    {
+        Assert.Equal("high", Py.AsString(Half(82, warn: 80)["state"]));
+        Assert.Equal("pace", Py.AsString(Half(82)["state"]));
+    }
+
+    [Fact]
+    public void Window_not_started_or_past_its_reset_is_idle_and_a_missing_one_has_no_data()
+    {
+        var passed = LimitStates.Window("five_hour", new LimitWindowData("five_hour", 80, Now.AddMinutes(-1)), Now, 90);
+        var fresh = LimitStates.Window("week", new LimitWindowData("week", 0, Now.AddDays(7), NotStarted: true), Now, 90);
+        var none = LimitStates.Window("week", null, Now, 90);
+
+        Assert.Equal(("idle", "0"), (Py.AsString(passed["state"]), passed["used_percent"]!.ToJsonString()));
+        Assert.Null(passed["resets_at"]);
+        Assert.Equal("idle", Py.AsString(fresh["state"]));
+        Assert.Equal("no_data", Py.AsString(none["state"]));
+        Assert.Null(none["used_percent"]);
+    }
+
+    [Fact]
+    public void Month_is_the_billing_month_that_ends_at_the_reset()
+    {
+        Assert.Equal(TimeSpan.FromDays(28), LimitStates.Length("month", new DateTimeOffset(2026, 3, 15, 0, 0, 0, TimeSpan.Zero)));
+        Assert.Equal(TimeSpan.FromDays(7), LimitStates.Length("week", null));
+    }
+
+    [Fact]
+    public void Provider_state_is_the_worst_window_and_none_without_windows()
+    {
+        var p = new ProviderData("claude", "Claude", null, "claude_code", "ok", null, Now,
+            [new LimitWindowData("five_hour", 10, Now.AddHours(2.5)), new LimitWindowData("week", 93, Now.AddDays(1))]);
+        var empty = new ProviderData("claude", "Claude", null, "claude_code", "no_data", LimitReasons.NoSnapshot, null, []);
+
+        var limits = LimitStates.Limits([p, empty], Now, 90);
+        var providers = (JsonArray)limits["providers"]!;
+
+        Assert.Equal(90, (int)limits["warn_percent"]!);
+        Assert.Equal("high", Py.AsString(providers[0]!["state"]));
+        Assert.Equal(["five_hour", "week"], ((JsonArray)providers[0]!["windows"]!).Select(w => Py.AsString(w!["id"])));
+        Assert.Null(providers[1]!["state"]);
+        Assert.NotNull(Py.AsString(providers[1]!["note"]));
+        Assert.Equal(3, ((JsonArray)LimitStates.Provider(OpencodeUsage.NoKey(), Now, 90)["windows"]!).Count);
+    }
+}
+
+/// <summary>The Claude snapshot that <c>aiflow hook statusline</c> writes.</summary>
+public sealed class ClaudeSnapshotTests : ServiceCase
+{
+    private void Write(JsonNode? rateLimits) =>
+        PyJson.Write(ClaudeSnapshot.PathOf(Home), new JsonObject { ["captured_at"] = Time.Iso(Clock.Now), ["rate_limits"] = rateLimits });
+
+    [Fact]
+    public void No_file_and_the_marker_have_no_data_with_their_reason()
+    {
+        Assert.Equal(("no_data", LimitReasons.NoSnapshot), (ClaudeSnapshot.Read(Home).Status, ClaudeSnapshot.Read(Home).Reason));
+
+        Write(null);
+
+        var marker = ClaudeSnapshot.Read(Home);
+        Assert.Equal(("no_data", LimitReasons.NoSubscription, Clock.Now), (marker.Status, marker.Reason, marker.FetchedAt));
+    }
+
+    [Fact]
+    public void Windows_come_with_the_reset_of_unix_seconds()
+    {
+        var reset = Clock.Now.AddHours(3);
+        Write(new JsonObject
+        {
+            ["five_hour"] = new JsonObject { ["used_percentage"] = 41.5, ["resets_at"] = reset.ToUnixTimeSeconds() },
+            ["seven_day"] = new JsonObject { ["used_percentage"] = 12, ["resets_at"] = reset.AddDays(2).ToUnixTimeSeconds() },
+        });
+
+        var p = ClaudeSnapshot.Read(Home);
+
+        Assert.Equal(("ok", "claude_code"), (p.Status, p.Source));
+        Assert.Equal(new[] { ("five_hour", 41.5, reset), ("week", 12.0, reset.AddDays(2)) },
+            p.Windows.Select(w => (w.Id, w.UsedPercent, w.ResetsAt!.Value)));
+    }
+
+    [Fact]
+    public void Damaged_file_is_an_error()
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(ClaudeSnapshot.PathOf(Home))!);
+        File.WriteAllText(ClaudeSnapshot.PathOf(Home), "{not json");
+
+        Assert.Equal(("error", LimitReasons.BadResponse), (ClaudeSnapshot.Read(Home).Status, ClaudeSnapshot.Read(Home).Reason));
+    }
+
+    [Theory]
+    [InlineData("1e300")]
+    [InlineData("-5")]
+    [InlineData("\"NaN\"")]
+    [InlineData("\"Infinity\"")]
+    public void Reset_outside_the_calendar_is_an_error_not_an_exception(string resetsAt)
+    {
+        Write(new JsonObject
+        {
+            ["five_hour"] = new JsonObject { ["used_percentage"] = 10, ["resets_at"] = JsonNode.Parse(resetsAt) },
+        });
+
+        Assert.Equal(("error", LimitReasons.BadResponse), (ClaudeSnapshot.Read(Home).Status, ClaudeSnapshot.Read(Home).Reason));
+    }
+
+    [Fact]
+    public void Missing_window_is_left_out_and_shows_no_data()
+    {
+        Write(new JsonObject
+        {
+            ["five_hour"] = new JsonObject { ["used_percentage"] = 10, ["resets_at"] = Clock.Now.AddHours(1).ToUnixTimeSeconds() },
+        });
+
+        var p = ClaudeSnapshot.Read(Home);
+        var windows = (JsonArray)LimitStates.Provider(p, Clock.Now, 90)["windows"]!;
+
+        Assert.Equal("five_hour", Assert.Single(p.Windows).Id);
+        Assert.Equal(["ok", "no_data"], windows.Select(w => Py.AsString(w!["state"])));
+    }
+}
+
+/// <summary>The opencode Go usage request and its answers.</summary>
+public sealed class OpencodeUsageTests
+{
+    private static readonly DateTimeOffset Now = new(2026, 3, 1, 10, 0, 0, TimeSpan.Zero);
+
+    private static string Usage(int rolling, DateTimeOffset rollingReset, string status = "ok") => PyJson.Line(new JsonObject
+    {
+        ["usage"] = new JsonObject
+        {
+            ["rolling"] = new JsonObject { ["status"] = status, ["percent"] = rolling, ["resetsAt"] = Time.Iso(rollingReset) },
+            ["weekly"] = new JsonObject { ["status"] = "ok", ["percent"] = 30, ["resetsAt"] = Time.Iso(Now.AddDays(3)) },
+            ["monthly"] = new JsonObject { ["status"] = "ok", ["percent"] = 10, ["resetsAt"] = Time.Iso(Now.AddDays(20)) },
+        },
+    });
+
+    [Fact]
+    public void Answer_gives_three_windows_and_the_key_goes_as_bearer()
+    {
+        var http = new FakeUsageHttp { Body = Usage(45, Now.AddHours(2), "rate-limited") };
+
+        var p = OpencodeUsage.Fetch("sk-test", http, Now, null);
+
+        Assert.Equal((OpencodeUsage.Url, "Bearer sk-test"), Assert.Single(http.Requests));
+        Assert.Equal(("ok", (string?)null, "Go", Now), (p.Status, p.Reason, p.Plan, p.FetchedAt!.Value));
+        Assert.Equal(["five_hour", "week", "month"], p.Windows.Select(w => w.Id));
+        Assert.True(p.Windows[0].RateLimited);
+        Assert.Equal(45, p.Windows[0].UsedPercent);
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.Unauthorized, "{}", LimitReasons.Unauthorized)]
+    [InlineData(HttpStatusCode.Forbidden, "{}", LimitReasons.NotCovered)]
+    [InlineData(HttpStatusCode.InternalServerError, "{}", LimitReasons.BadResponse)]
+    [InlineData(HttpStatusCode.OK, "{\"usage\": {}}", LimitReasons.BadResponse)]
+    [InlineData(HttpStatusCode.OK, "<html>", LimitReasons.BadResponse)]
+    public void Refusals_and_unreadable_answers_are_errors_with_their_reason(HttpStatusCode status, string body, string reason)
+    {
+        var p = OpencodeUsage.Fetch("sk-test", new FakeUsageHttp { Status = status, Body = body }, Now, null);
+
+        Assert.Equal(("error", reason), (p.Status, p.Reason));
+        Assert.Empty(p.Windows);
+    }
+
+    [Fact]
+    public void Error_keeps_the_last_windows_and_their_time()
+    {
+        var last = OpencodeUsage.Parse(Usage(45, Now.AddHours(2)), Now.AddMinutes(-5), null)!;
+
+        var p = OpencodeUsage.Fetch("sk-test", new FakeUsageHttp { Down = true }, Now, last);
+
+        Assert.Equal(("error", LimitReasons.Network, Now.AddMinutes(-5)), (p.Status, p.Reason, p.FetchedAt!.Value));
+        Assert.Equal(last.Windows, p.Windows);
+    }
+
+    [Fact]
+    public void Timeout_is_a_network_error_and_the_client_waits_ten_seconds()
+    {
+        var http = new FakeUsageHttp { TimedOut = true };
+
+        var p = OpencodeUsage.Fetch("sk-test", http, Now, null);
+
+        Assert.Equal(("error", LimitReasons.Network), (p.Status, p.Reason));
+        Assert.Equal(TimeSpan.FromSeconds(10), OpencodeUsage.Timeout);
+    }
+
+    [Fact]
+    public void Zero_with_a_full_window_ahead_has_not_started_unless_it_showed_use_before()
+    {
+        var full = OpencodeUsage.Parse(Usage(0, Now.AddHours(5).AddSeconds(30)), Now, null)!;
+        var running = OpencodeUsage.Parse(Usage(0, Now.AddHours(2)), Now, null)!;
+        var before = new ProviderData("opencode", "opencode", "Go", "opencode_api", "ok", null, Now,
+            [new LimitWindowData("five_hour", 3, Now.AddHours(5).AddSeconds(30))]);
+        var again = OpencodeUsage.Parse(Usage(0, Now.AddHours(5).AddSeconds(30)), Now, before)!;
+
+        Assert.True(full.Windows[0].NotStarted);
+        Assert.False(running.Windows[0].NotStarted);
+        Assert.False(again.Windows[0].NotStarted);
+        Assert.False(full.Windows[1].NotStarted); // 30 % used
+    }
+}
+
+/// <summary>The settings of the whole machine and the opencode key file.</summary>
+public sealed class GlobalSettingsTests : ServiceCase
+{
+    [Fact]
+    public void Defaults_without_a_file_and_for_invalid_values()
+    {
+        Assert.Equal(new GlobalSettings.Values("panel", true, 90, true, "pause", true), GlobalSettings.Read());
+
+        PyJson.Write(GlobalSettings.ConfigPath(), new JsonObject
+        {
+            ["session_open"] = "window",
+            ["limits_warn_percent"] = 85,
+            ["console_keep_tabs"] = "yes",
+            ["desktop_notify"] = false,
+        });
+
+        Assert.Equal(new GlobalSettings.Values("panel", true, 90, true, "pause", false), GlobalSettings.Read());
+    }
+
+    [Fact]
+    public void Set_checks_the_value_and_keeps_the_other_keys()
+    {
+        PyJson.Write(GlobalSettings.ConfigPath(), new JsonObject { ["projects"] = new JsonArray("x") });
+
+        Assert.NotNull(GlobalSettings.Set(GlobalSettings.LimitsWarnPercent, 85));
+        Assert.NotNull(GlobalSettings.Set(GlobalSettings.LimitsWarnPercent, "90"));
+        Assert.NotNull(GlobalSettings.Set(GlobalSettings.SessionOpen, "window"));
+        Assert.NotNull(GlobalSettings.Set(GlobalSettings.LimitsOnExhausted, "stop"));
+        Assert.NotNull(GlobalSettings.Set(GlobalSettings.LimitsPaceNotify, "true"));
+        Assert.NotNull(GlobalSettings.Set("desktop_notify", false));
+        Assert.Null(GlobalSettings.Set(GlobalSettings.LimitsWarnPercent, 95.0));
+        Assert.Null(GlobalSettings.Set(GlobalSettings.SessionOpen, "terminal"));
+        Assert.Null(GlobalSettings.Set(GlobalSettings.ConsoleKeepTabs, false));
+        Assert.Null(GlobalSettings.Set(GlobalSettings.LimitsPaceNotify, false));
+        Assert.Null(GlobalSettings.Set(GlobalSettings.LimitsOnExhausted, "ask"));
+
+        Assert.Equal(new GlobalSettings.Values("terminal", false, 95, false, "ask", true), GlobalSettings.Read());
+        Assert.Equal(
+            """{"projects": ["x"], "limits_warn_percent": 95, "session_open": "terminal", "console_keep_tabs": false, "limits_pace_notify": false, "limits_on_exhausted": "ask"}""",
+            PyJson.Line(PyJson.Read(GlobalSettings.ConfigPath())));
+    }
+
+    [Fact]
+    public void Set_leaves_a_damaged_config_as_it_is()
+    {
+        File.WriteAllText(GlobalSettings.ConfigPath(), "{\"projects\": [");
+
+        Assert.NotNull(GlobalSettings.Set(GlobalSettings.SessionOpen, "terminal"));
+        Assert.Equal("{\"projects\": [", File.ReadAllText(GlobalSettings.ConfigPath()));
+    }
+
+    [Fact]
+    public void Key_lives_in_its_own_file_and_an_empty_key_deletes_it()
+    {
+        Assert.False(GlobalSettings.KeySet());
+
+        GlobalSettings.WriteKey("  sk-secret\n");
+
+        Assert.Equal("sk-secret", GlobalSettings.ReadKey());
+        Assert.Equal(Path.Combine(Home, "opencode-go.key"), GlobalSettings.KeyPath());
+        Assert.False(File.Exists(GlobalSettings.ConfigPath()));
+        if (!OperatingSystem.IsWindows())
+        {
+            Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite, File.GetUnixFileMode(GlobalSettings.KeyPath()));
+        }
+
+        GlobalSettings.WriteKey(string.Empty);
+
+        Assert.False(File.Exists(GlobalSettings.KeyPath()));
+        Assert.Null(GlobalSettings.ReadKey());
+    }
+}
+
+/// <summary>The monitor of the service: the fetch cadence, the notifications once per state and the pause of the queues.</summary>
+public sealed class LimitsMonitorTests : ServiceCase
+{
+    private readonly FakeUsageHttp _http = new();
+    private readonly List<string> _hurried = [];
+    private readonly List<Action> _deferred = [];
+
+    /// <summary>The fetch runs at once, unless <see cref="Defer"/>: then it waits in <see cref="_deferred"/>.</summary>
+    private bool Defer { get; set; }
+
+    private LimitsMonitor Monitor(params string[] roots) => new(Seams with { LimitsHttp = () => _http }, Home,
+        () => roots.Length > 0 ? roots : [Root], _hurried.Add,
+        () => "aiflow://panel", work =>
+        {
+            if (Defer)
+            {
+                _deferred.Add(work);
+            }
+            else
+            {
+                work();
+            }
+        }, LogText.WriteLine);
+
+    private void Snapshot(double fiveHour, DateTimeOffset reset) => PyJson.Write(ClaudeSnapshot.PathOf(Home), new JsonObject
+    {
+        ["captured_at"] = Time.Iso(Clock.Now),
+        ["rate_limits"] = new JsonObject
+        {
+            ["five_hour"] = new JsonObject { ["used_percentage"] = fiveHour, ["resets_at"] = reset.ToUnixTimeSeconds() },
+        },
+    });
+
+    private string Usage(int percent) => PyJson.Line(new JsonObject
+    {
+        ["usage"] = new JsonObject
+        {
+            ["rolling"] = new JsonObject { ["status"] = "ok", ["percent"] = percent, ["resetsAt"] = Time.Iso(Clock.Now.AddHours(2)) },
+        },
+    });
+
+    private List<JsonObject> Commands() => [.. Store.TakeCommands().OfType<JsonObject>()];
+
+    private static JsonObject Provider(JsonNode? limits, string id) =>
+        (JsonObject)((JsonArray)limits!["providers"]!).Single(p => Py.AsString(p!["id"]) == id)!;
+
+    private List<string> Texts() => [.. Shown.SelectMany(b => b).Select(t => t.Text)];
+
+    [Fact]
+    public void Exhausted_claude_limit_notifies_once_and_pauses_every_project_until_the_reset()
+    {
+        var reset = Clock.Now.AddMinutes(40);
+        Snapshot(100, reset);
+        using var other = new Testing.TempProject();
+        var monitor = Monitor(Root, other.Root);
+
+        monitor.Tick();
+        monitor.Tick();
+
+        var text = Assert.Single(Texts());
+        Assert.Contains("Claude", text, StringComparison.Ordinal);
+        Assert.Contains("пауз", text, StringComparison.Ordinal);
+        foreach (var store in new[] { Store, other.Store })
+        {
+            var command = Assert.Single(store.TakeCommands().OfType<JsonObject>());
+            Assert.Equal(("limit_pause", reset), (Py.AsString(command["cmd"]), Time.ParseIso(Py.AsString(command["until"]))!.Value));
+        }
+
+        Assert.Equal([Root, other.Root], _hurried);
+    }
+
+    [Fact]
+    public void Ask_notifies_without_a_pause_and_desktop_notify_off_pauses_without_a_notification()
+    {
+        Snapshot(100, Clock.Now.AddMinutes(40));
+        Assert.Null(GlobalSettings.Set(GlobalSettings.LimitsOnExhausted, "ask"));
+
+        Monitor().Tick();
+
+        Assert.DoesNotContain("пауз", Assert.Single(Texts()), StringComparison.Ordinal);
+        Assert.Empty(Commands());
+
+        Shown.Clear();
+        Assert.Null(GlobalSettings.Set(GlobalSettings.LimitsOnExhausted, "pause"));
+        var cfg = (JsonObject)PyJson.Read(GlobalSettings.ConfigPath())!;
+        cfg["desktop_notify"] = false;
+        PyJson.Write(GlobalSettings.ConfigPath(), cfg);
+
+        Monitor().Tick();
+
+        Assert.Empty(Shown);
+        Assert.Single(Commands());
+    }
+
+    [Fact]
+    public void High_use_notifies_and_pace_only_when_it_is_on()
+    {
+        Snapshot(70, Clock.Now.AddHours(2.5)); // half the window, 70 %: pace
+        Assert.Null(GlobalSettings.Set(GlobalSettings.LimitsPaceNotify, false));
+        var monitor = Monitor();
+
+        monitor.Tick();
+        Assert.Empty(Shown);
+
+        Assert.Null(GlobalSettings.Set(GlobalSettings.LimitsPaceNotify, true));
+        monitor.Tick();
+        Assert.Single(Texts());
+
+        Snapshot(95, Clock.Now.AddHours(2.5));
+        File.SetLastWriteTimeUtc(ClaudeSnapshot.PathOf(Home), DateTime.UtcNow.AddMinutes(1)); // a new snapshot
+        monitor.Tick();
+        Assert.Equal(2, Texts().Count);
+        Assert.Contains("95%", Texts()[1], StringComparison.Ordinal);
+        Assert.Empty(Commands());
+    }
+
+    [Fact]
+    public void Opencode_is_fetched_at_most_every_five_minutes_and_at_once_after_a_key_change()
+    {
+        _http.Body = Usage(25);
+        var monitor = Monitor();
+        Assert.Equal(LimitReasons.NoKey, Py.AsString(Provider(monitor.Limits(), "opencode")["reason"]));
+
+        GlobalSettings.WriteKey("sk-test");
+        monitor.Tick();
+        monitor.Tick();
+        Clock.Now += TimeSpan.FromMinutes(4);
+        monitor.Tick();
+
+        Assert.Single(_http.Requests);
+        var opencode = Provider(monitor.Limits(), "opencode");
+        Assert.Equal(("ok", "ok"), (Py.AsString(opencode["status"]), Py.AsString(opencode["state"])));
+
+        Clock.Now += TimeSpan.FromMinutes(1);
+        monitor.Tick();
+        monitor.KeyChanged();
+        Assert.Equal(3, _http.Requests.Count);
+
+        Assert.Equal("ok", Py.AsString(Provider(monitor.Refresh(), "opencode")["status"]));
+        Assert.Equal(4, _http.Requests.Count);
+
+        GlobalSettings.WriteKey(string.Empty);
+        monitor.KeyChanged();
+        Assert.Equal(LimitReasons.NoKey, Py.AsString(Provider(monitor.Limits(), "opencode")["reason"]));
+        Assert.DoesNotContain("sk-test", PyJson.Line(monitor.Limits()), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Two_fetches_never_run_at_the_same_time()
+    {
+        _http.Body = Usage(25);
+        GlobalSettings.WriteKey("sk-test");
+        Defer = true;
+        var monitor = Monitor();
+
+        monitor.Tick();
+        Clock.Now += TimeSpan.FromMinutes(6);
+        monitor.Tick();
+        monitor.Refresh();
+
+        var started = Assert.Single(_deferred);
+        Assert.Empty(_http.Requests);
+        var waiting = Provider(monitor.Limits(), "opencode");
+        Assert.Equal("no_data", Py.AsString(waiting["status"]));
+        Assert.Null(waiting["reason"]);
+
+        started();
+
+        Assert.Single(_http.Requests);
+        Assert.Equal("ok", Py.AsString(Provider(monitor.Limits(), "opencode")["status"]));
+    }
+
+    [Fact]
+    public void Answer_of_the_old_key_is_dropped_and_the_new_key_is_fetched_when_it_ends()
+    {
+        _http.Body = Usage(25);
+        GlobalSettings.WriteKey("sk-old");
+        Defer = true;
+        var monitor = Monitor();
+        monitor.Tick();
+
+        GlobalSettings.WriteKey("sk-new");
+        monitor.KeyChanged();
+        Assert.Single(_deferred); // one fetch at a time
+
+        _deferred[0]();
+
+        Assert.Equal("no_data", Py.AsString(Provider(monitor.Limits(), "opencode")["status"]));
+        Assert.Equal(2, _deferred.Count);
+
+        _deferred[1]();
+
+        Assert.Equal(["Bearer sk-old", "Bearer sk-new"], _http.Requests.Select(r => r.Authorization));
+        Assert.Equal("ok", Py.AsString(Provider(monitor.Limits(), "opencode")["status"]));
+    }
+
+    [Fact]
+    public void States_are_computed_on_each_read_against_the_clock_not_at_the_snapshot()
+    {
+        Snapshot(60, Clock.Now.AddHours(2.5));
+        var monitor = Monitor();
+
+        var early = (JsonObject)Provider(monitor.Limits(), "claude")["windows"]![0]!;
+        Clock.Now += TimeSpan.FromHours(2);
+        var late = (JsonObject)Provider(monitor.Limits(), "claude")["windows"]![0]!;
+
+        Assert.Equal(("pace", 50, 0.5), (Py.AsString(early["state"]), (int)early["target_percent"]!, (double)early["elapsed"]!));
+        Assert.NotNull(early["runs_out_at"]);
+        Assert.Equal(("ok", 90, 0.9), (Py.AsString(late["state"]), (int)late["target_percent"]!, (double)late["elapsed"]!));
+        Assert.Null(late["runs_out_at"]);
+
+        Clock.Now += TimeSpan.FromHours(1); // past the reset
+        Assert.Equal("idle", Py.AsString(Provider(monitor.Limits(), "claude")["windows"]![0]!["state"]));
+    }
+
+    [Fact]
+    public void Garbage_snapshot_neither_stops_the_monitor_nor_throws()
+    {
+        PyJson.Write(ClaudeSnapshot.PathOf(Home), new JsonObject
+        {
+            ["captured_at"] = Time.Iso(Clock.Now),
+            ["rate_limits"] = new JsonObject { ["five_hour"] = new JsonObject { ["used_percentage"] = 50, ["resets_at"] = 1e300 } },
+        });
+
+        var monitor = Monitor();
+        monitor.Tick();
+
+        Assert.Equal("error", Py.AsString(Provider(monitor.Limits(), "claude")["status"]));
+    }
+
+    [Fact]
+    public void Failed_fetch_shows_the_reason_and_keeps_the_last_data()
+    {
+        _http.Body = Usage(25);
+        GlobalSettings.WriteKey("sk-test");
+        var monitor = Monitor();
+        monitor.Tick();
+
+        _http.Status = HttpStatusCode.Unauthorized;
+        monitor.Refresh();
+
+        var opencode = Provider(monitor.Limits(), "opencode");
+        Assert.Equal(("error", LimitReasons.Unauthorized), (Py.AsString(opencode["status"]), Py.AsString(opencode["reason"])));
+        Assert.Equal(25.0, (double)opencode["windows"]![0]!["used_percent"]!);
+        Assert.DoesNotContain("sk-test", LogText.ToString(), StringComparison.Ordinal);
+    }
+}

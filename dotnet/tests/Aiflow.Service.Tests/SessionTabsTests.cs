@@ -354,11 +354,30 @@ public sealed class SessionTabsTests : PanelCase
         Assert.Null(terminals.Opened[1].StillAlive);
         Assert.Empty(Launched);
 
-        // without target, or with "external": the external terminal as before
-        Assert.Equal(200, Run("open_session", new JsonObject { ["id"] = "a", ["sid"] = "w1" }, actions: actions).Status);
+        // "external", or no target with session_open "terminal": the external terminal
         Assert.Equal(200, Run("open_session", new JsonObject { ["id"] = "a", ["sid"] = "w1", ["target"] = "external" }, actions: actions).Status);
+        Assert.Null(GlobalSettings.Set(GlobalSettings.SessionOpen, "terminal"));
+        Assert.Equal(200, Run("open_session", new JsonObject { ["id"] = "a", ["sid"] = "w1" }, actions: actions).Status);
         Assert.Equal(2, Launched.Count);
         Assert.Equal(2, terminals.Opened.Count);
+
+        // no target with session_open "panel" (the default): a terminal of the panel
+        Assert.Null(GlobalSettings.Set(GlobalSettings.SessionOpen, "panel"));
+        var byDefault = Run("open_session", new JsonObject { ["id"] = "a", ["sid"] = "w1" }, actions: actions).Body;
+        Assert.Equal(("attach", 3, 2), (Py.AsString(byDefault["kind"]), terminals.Opened.Count, Launched.Count));
+    }
+
+    [Fact]
+    public void Open_session_without_target_follows_the_global_setting_only_where_there_are_terminals()
+    {
+        Add("a", new JsonObject { ["state"] = "in_review", ["sessions"] = Sessions("""{"worker": [{"id": "w1"}]}""") });
+        Claude.Sessions["w1"] = new JsonObject { ["state"] = "working" };
+
+        // the default is "panel", but this panel has no terminals: the external terminal
+        var (status, body) = Run("open_session", new JsonObject { ["id"] = "a" });
+
+        Assert.Equal((200, "claude attach w1"), (status, Py.AsString(body["command"])));
+        Assert.Single(Launched);
     }
 
     [Fact]
@@ -373,6 +392,9 @@ public sealed class SessionTabsTests : PanelCase
         Assert.True(body.ContainsKey("terminal"));
         Assert.Null(body["terminal"]);
         Assert.Empty(terminals.Opened);
+        // no target: the default session_open "panel" waits the same way; "terminal" has nothing to open
+        Assert.Equal("none", Py.AsString(Run("open_session", new JsonObject { ["id"] = "b" }, actions: PanelActions(terminals)).Body["kind"]));
+        Assert.Null(GlobalSettings.Set(GlobalSettings.SessionOpen, "terminal"));
         Assert.Equal(400, Run("open_session", new JsonObject { ["id"] = "b" }, actions: PanelActions(terminals)).Status);
     }
 
@@ -437,6 +459,7 @@ public sealed class SessionTabsTests : PanelCase
     [Fact]
     public void Home_coordinator_opens_only_in_the_panel()
     {
+        Assert.Null(GlobalSettings.Set(GlobalSettings.SessionOpen, "terminal")); // no target: the external terminal
         var (status, _) = Run("open_orchestrator", new JsonObject { ["home"] = true, ["project"] = null },
             actions: PanelActions(new FakeTerminals()));
 

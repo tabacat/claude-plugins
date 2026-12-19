@@ -21,7 +21,8 @@ public sealed class LaunchTests
         {
             var cmd = call.Cmd.ToList();
             var settings = PyJson.Parse(cmd[cmd.IndexOf("--settings") + 1]);
-            Assert.Equal("""{"env": {"CLAUDE_CODE_FORK_SUBAGENT": "0"}}""", PyJson.Line(settings));
+            Assert.Equal("""{"env": {"CLAUDE_CODE_FORK_SUBAGENT": "0"}, "statusLine": {"type": "command", "command": "aiflow hook statusline"}}""",
+                PyJson.Line(settings));
         }
 
         Assert.Equal(["claude", "--resume", "uuid-1"], runner.Calls[1].Cmd.Take(3));
