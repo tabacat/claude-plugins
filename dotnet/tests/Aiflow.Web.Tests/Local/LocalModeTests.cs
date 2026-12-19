@@ -53,7 +53,7 @@ public sealed partial class LocalModeTests() : LocalCase("ru")
         Assert.Contains("ciChipHTML(b.state, p.key + BASE_SUFFIX,", page, StringComparison.Ordinal);
         Assert.Contains("function ciRing", page, StringComparison.Ordinal);
         Assert.Contains("function basePopHTML", page, StringComparison.Ordinal);
-        Assert.Contains("data-en=\"CI/CD — the CI chip of a task and of the main branch", page, StringComparison.Ordinal);
+        Assert.Contains("data-en=\"CI/CD — the chip of a task and of the main branch", page, StringComparison.Ordinal);
     }
 
     [Fact]

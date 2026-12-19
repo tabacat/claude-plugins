@@ -282,6 +282,38 @@ public sealed class DemoModeTests() : LocalCase("ru")
         Assert.Equal(0, empty.GetProperty("rows").GetArrayLength());
     }
 
+    [Fact]
+    public async Task Board_tasks_in_progress_show_what_they_spent()
+    {
+        await using var host = await DemoHost.StartAsync("board");
+
+        var state = (await host.GetAsync("/api/state")).Json;
+
+        // every task that has worked (not queued, not the goal itself, not finished) has tokens, a price and their parts
+        var worked = state.GetProperty("projects").EnumerateArray().SelectMany(p => p.GetProperty("tasks").EnumerateArray())
+            .Where(t => t.GetProperty("kind").GetString() == "task"
+                && t.GetProperty("state").GetString() is not ("new" or "merged" or "cancelled"))
+            .ToList();
+        Assert.NotEmpty(worked);
+        Assert.All(worked, t =>
+        {
+            var id = t.GetProperty("id").GetString();
+            Assert.True(t.GetProperty("tokens").GetInt64() > 0, id);
+            Assert.True(t.GetProperty("cost").GetDouble() > 0, id);
+            // usage is keyed by model, as ViewState.TaskRow gives it: the token parts and the price of each model
+            var models = t.GetProperty("usage").EnumerateObject().ToList();
+            Assert.NotEmpty(models);
+            var parts = models.Sum(m => new[] { "input", "output", "cache_read", "cache_write" }.Sum(k => m.Value.GetProperty(k).GetInt64()));
+            Assert.True(parts > t.GetProperty("tokens").GetInt64(), id);
+            Assert.All(models, m =>
+            {
+                Assert.True(m.Value.GetProperty("cache_write_1h").GetInt64() <= m.Value.GetProperty("cache_write").GetInt64(), id);
+                Assert.True(m.Value.GetProperty("cost").GetDouble() > 0, id);
+            });
+            Assert.Equal(t.GetProperty("cost").GetDouble(), models.Sum(m => m.Value.GetProperty("cost").GetDouble()), 6);
+        });
+    }
+
     private static List<JsonElement> Providers(JsonElement state) =>
         [.. state.GetProperty("limits").GetProperty("providers").EnumerateArray()];
 
