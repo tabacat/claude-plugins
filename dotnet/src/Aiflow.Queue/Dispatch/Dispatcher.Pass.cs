@@ -51,6 +51,7 @@ public partial class Dispatcher
         ResumeAfterLimit(tasks);
         CheckBase();
         CheckBaseCi();
+        CheckCd();
         CheckRunners();
         CheckGithub();
         Dropping = tasks.Any(t => Py.Truthy((Py.Or(t["worktree_drop"], null) as JsonObject)?["at"]));

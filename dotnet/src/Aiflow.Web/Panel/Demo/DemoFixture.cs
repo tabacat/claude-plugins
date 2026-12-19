@@ -414,9 +414,9 @@ public static class DemoFixture
     [
         Analytics(now, goal),
         BillingWorker(now),
-        Project("design-tokens", "main", 2, now, []),
+        Project("design-tokens", "main", 2, now, [], cd: "ok"),
         DocsSite(now),
-        Project("infra", "main", 2, now, [], baseCi: BaseCi(now, "main", "ok", ("deploy", "ok"), ("lint", "ok"))),
+        Project("infra", "main", 2, now, [], baseCi: BaseCi(now, "main", "ok", ("deploy", "ok"), ("lint", "ok")), cd: "fail"),
         MobileApp(now),
         ShopApi(now),
     ];
@@ -514,7 +514,8 @@ public static class DemoFixture
         var search = Spent(Task("search-index-rebuild", "Пересборка поискового индекса", "in_progress", now, 120, pr: 21), 64_000, 0.20);
         search["hold"] = new JsonObject { ["at"] = Ago(now, 35), ["reason"] = "manual" };
         search["activity"] = Lang.L("на паузе: очередь проекта остановлена", "paused: the project queue is stopped");
-        var p = Project("docs-site", "main", 1, now, [search], baseCi: BaseCi(now, "main", "run", ("build", "ok"), ("deploy", "run")));
+        var p = Project("docs-site", "main", 1, now, [search], baseCi: BaseCi(now, "main", "run", ("build", "ok"), ("deploy", "run")),
+            cd: "running");
         p["paused"] = new JsonObject
         {
             ["reason"] = "manual",
@@ -588,7 +589,8 @@ public static class DemoFixture
 
     // ---------- the parts ----------
 
-    private static JsonObject Project(string name, string baseBranch, int concurrency, DateTimeOffset now, JsonArray tasks, JsonObject? baseCi = null)
+    private static JsonObject Project(string name, string baseBranch, int concurrency, DateTimeOffset now, JsonArray tasks, JsonObject? baseCi = null,
+        string? cd = null)
     {
         var p = new JsonObject
         {
@@ -607,6 +609,7 @@ public static class DemoFixture
             p["base_ci"] = baseCi;
         }
 
+        p["cd"] = cd;
         p["paused"] = null;
         p["review_hold"] = null;
         p["review_lock"] = false;
