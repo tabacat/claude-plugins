@@ -108,7 +108,7 @@ public sealed class AgentCommandTests : CliCase
         Add("b");
         var (code, stdout, _) = Run("after", "a", "b");
         Assert.Equal(0, code);
-        Assert.Equal("a начнётся после b (после мержа)\n", stdout);
+        Assert.Equal("a начнётся после b (планирование — когда она пойдёт на ревью, работа — после её мержа)\n", stdout);
         Assert.Equal(["b"], ((JsonArray)Task("a")["depends_on"]!).Select(Py.Str));
         (code, stdout, _) = Run("after", "a", "b", "--remove");
         Assert.Equal(0, code);

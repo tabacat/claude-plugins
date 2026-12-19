@@ -16,6 +16,11 @@ public partial class Dispatcher
     public void AdvPlanning(JsonObject t)
     {
         var id = Py.Str(t["id"]);
+        if (DepsBroken(t))
+        {
+            return; // the planner started at the review of a dependency, and the dependency was cancelled or not published
+        }
+
         var rep = NewReport(t, "planner");
         if (rep is not null)
         {
@@ -26,6 +31,11 @@ public partial class Dispatcher
             {
                 ToSession(t, rep);
                 return;
+            }
+
+            if (st is "self_execute" or "ready_for_review" && RefuseSelfWork(t, rep))
+            {
+                return; // the planner started at the review of a dependency: the work waits for its merge
             }
 
             if (st == "self_execute")
@@ -52,7 +62,13 @@ public partial class Dispatcher
                 Emit(t, "delegated", Lang.L($"{id}: {(trivial ? "лёгкая" : "простая")} — планировщик поручил исполнителю",
                         $"{id}: {(trivial ? "trivial" : "simple")} — the planner handed it to the worker")
                     + (summary.Length > 0 ? $": {summary}" : string.Empty), key: $"delegated:{rid}");
-                if (!StartDirect(t))
+                if (!DepsOk(t, ById))
+                {
+                    // the planner started at the review of a dependency: the worker starts after its merge (Schedule)
+                    SetState(t, "new", Lang.L("поручено исполнителю, ждёт мержа зависимости",
+                        "handed to the worker, waits for the dependency to be merged"));
+                }
+                else if (!StartDirect(t))
                 {
                     SetState(t, "new", Lang.L("поручено исполнителю, ждёт запуска", "handed to the worker, waits to start"));
                 }

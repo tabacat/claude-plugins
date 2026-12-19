@@ -207,7 +207,7 @@ public partial class Dispatcher
             return;
         }
 
-        if (prev is ("planning" or "new" or null) && WaitForDeps(t, Lang.L("повтор", "retry")))
+        if (prev is ("planning" or "new" or null) && RetryWaitsForDeps(t, Lang.L("повтор", "retry")))
         {
             return; // too early to wake the planner: it would say again that it waits for that task
         }
