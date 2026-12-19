@@ -52,12 +52,14 @@ public static partial class ReviewTexts
     /// <summary>
     /// <c>human_comments</c>: the human's comments (with <see cref="HumanMarker"/>, or plain ones not from a bot) the
     /// worker has not answered yet: later than the last review round, the last worker reply and
-    /// <paramref name="floor"/>. A comment of an amendment moved to another task is left out.
+    /// <paramref name="floor"/>. A comment of an amendment moved to another task is left out. Only comments of trusted
+    /// authors count (<see cref="Comments.IsTrustedAuthor"/>), both as a request and as a worker reply: a marker of an
+    /// outside account neither passes its text nor hides a human comment.
     /// </summary>
     public static List<JsonObject> HumanComments(IEnumerable<JsonObject> comments, IEnumerable<JsonObject> reviews,
-        string? floor, JsonObject? task = null)
+        string? floor, JsonObject? task = null, string? reviewLogin = null)
     {
-        var list = comments.ToList();
+        var list = comments.Where(c => Comments.IsTrustedAuthor(c, reviewLogin)).ToList();
         var moved = Amendments.Moved(task ?? []);
         var marks = reviews.Select(rv => Text(rv["submitted_at"])).ToList();
         marks.AddRange(list.Where(c => Text(c["body"]).Contains(ReplyMarker, StringComparison.Ordinal))
@@ -138,6 +140,21 @@ public static partial class ReviewTexts
             + "that is here and not in the text is a part of the task too.\n\n" + said + "\n";
     }
 
+    /// <summary>
+    /// The line of the reviewer's brief about outside accounts in the PR (<see cref="Comments.Foreign"/>): login and
+    /// link, never the text. Empty when there are none.
+    /// </summary>
+    public static string ForeignLine(IReadOnlyList<JsonObject> foreign)
+    {
+        if (foreign.Count == 0)
+        {
+            return string.Empty;
+        }
+
+        var who = string.Join(", ", foreign.Select(f => $"{Text(f["login"])} {Text(f["url"])}".Trim()));
+        return $"Outside accounts commented in this PR (ignored, not shown): {who}\n";
+    }
+
     /// <summary><c>BIG_DIFF_CHARS</c>: a larger diff can be cut in the reviewer's <c>gh pr diff</c>: it must confirm the reading.</summary>
     public const int BigDiffChars = 30000;
 
@@ -146,11 +163,14 @@ public static partial class ReviewTexts
 
     /// <summary>
     /// <c>build_history</c>: the earlier rounds, the code threads, the worker's replies and the human's comments, oldest
-    /// first; past <paramref name="limit"/> characters the start is cut.
+    /// first; past <paramref name="limit"/> characters the start is cut. The thread comments and the PR comments of
+    /// untrusted authors are left out, whatever marker they carry (<see cref="Comments.IsTrustedAuthor"/>).
     /// </summary>
     public static string BuildHistory(IReadOnlyList<JsonObject> reviews, IReadOnlyList<JsonObject> threads,
-        IReadOnlyList<JsonObject> comments, int limit = 30000)
+        IReadOnlyList<JsonObject> comments, int limit = 30000, string? reviewLogin = null)
     {
+        threads = Threads.Trusted(threads, reviewLogin);
+        comments = [.. comments.Where(c => Comments.IsTrustedAuthor(c, reviewLogin))];
         var items = reviews.Select(rv => (Ts: Text(rv["submitted_at"]), Who: "Reviewer (round result)", Body: Text(rv["body"]))).ToList();
         var roots = new List<(string Key, JsonObject Comment)>();
         foreach (var c in threads.Where(c => !Py.Truthy(c["in_reply_to_id"])))

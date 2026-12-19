@@ -340,7 +340,8 @@ public partial class Dispatcher
 
         var seen = Time.ParseIso(Py.AsString(t["plan_seen_at"])) ?? Now();
         var fresh = (Py.Or(pr["comments"], null) as JsonArray ?? []).OfType<JsonObject>()
-            .Where(c => !Comments.Markers.Any(m => (Py.AsString(c["body"]) ?? string.Empty).Contains(m, StringComparison.Ordinal))
+            .Where(c => Comments.IsTrustedAuthor(c) // a comment of an outside account never reaches the planner
+                && !Comments.Markers.Any(m => (Py.AsString(c["body"]) ?? string.Empty).Contains(m, StringComparison.Ordinal))
                 && (Time.ParseIso(Py.AsString(c["createdAt"])) ?? seen) > seen)
             .ToList();
         var e = Cur(t, "planner");

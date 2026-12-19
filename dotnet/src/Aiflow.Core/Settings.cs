@@ -92,7 +92,7 @@ public static class Settings
     {
         "goal_done", "answered", "plan_ready", "plan_updated", "needs_input", "needs_human", "merged", "done",
         "amend_lost", "paused", "unpaused", "error", "batch_done", "cancelled", "plan_questions", "after_merge_failed",
-        "base_red", "ci_no_runner",
+        "base_red", "ci_no_runner", "foreign_comment",
     };
 
     /// <summary>Wake the orchestrator but show no desktop notification (<c>NO_TOAST_KINDS</c>).</summary>

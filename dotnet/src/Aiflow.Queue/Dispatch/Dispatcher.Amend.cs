@@ -71,9 +71,15 @@ public partial class Dispatcher
         }
 
         var seen = Py.AsString(t["comments_seen_at"]);
-        var comments = Py.Or(Gh.Pr(PrNumber(t), "comments")["comments"], null) as JsonArray ?? [];
-        var fresh = comments.OfType<JsonObject>()
-            .Where(c => Comments.IsHumanComment(c) && Time.After(Py.AsString(c["createdAt"]), seen))
+        var comments = (Py.Or(Gh.Pr(PrNumber(t), "comments")["comments"], null) as JsonArray ?? []).OfType<JsonObject>().ToList();
+        foreach (var f in comments.Select(c => Comments.Foreign(c, "comment")).OfType<JsonObject>())
+        {
+            EmitForeign(t, f);
+        }
+
+        // only a trusted author amends the task: a comment of an outside account never reaches an agent
+        var fresh = comments
+            .Where(c => Comments.IsTrustedAuthor(c) && Comments.IsHumanComment(c) && Time.After(Py.AsString(c["createdAt"]), seen))
             .OrderBy(c => Time.ParseIso(Py.AsString(c["createdAt"])))
             .ToList();
         foreach (var c in fresh)
@@ -86,6 +92,33 @@ public partial class Dispatcher
         {
             t["comments_seen_at"] = fresh[^1]["createdAt"]?.DeepClone();
         }
+    }
+
+    /// <summary>
+    /// An event about a comment of an outside account in the task PR (<see cref="Comments.Foreign"/>): login and link,
+    /// never the text; once per comment id, also when both the dispatcher and the review round saw it.
+    /// </summary>
+    public void EmitForeign(JsonObject t, JsonObject f)
+    {
+        // the ids already told: the keys of Emit keep only the last 100 events of the task
+        var id = Py.Str(f["id"]);
+        var told = SetDefaultArray(t, "foreign_told");
+        if (told.Any(x => Py.AsString(x) == id))
+        {
+            return;
+        }
+
+        told.Add(id);
+        while (told.Count > 500)
+        {
+            told.RemoveAt(0);
+        }
+
+        var pr = Py.Str(t["pr"]);
+        var login = Py.Str(f["login"]);
+        var url = Py.Str(f["url"]);
+        Emit(t, "foreign_comment", Lang.L($"В PR #{pr} пишет посторонний аккаунт {login}: {url}",
+            $"An outside account {login} commented in PR #{pr}: {url}"), key: $"foreign:{Py.Str(f["id"])}");
     }
 
     /// <summary><c>sync_inbox</c>: marks the amendments that the hook already gave to the working session.</summary>

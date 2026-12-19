@@ -635,6 +635,31 @@ public sealed class AutoReviewTests : ProjectCase
     }
 
     [Fact]
+    public void OutsideCommentsSeenByTheReviewAreToldOnce()
+    {
+        Ready();
+        Gh.BehindBy = 0;
+        Tick();
+        // the dispatcher already told about IC_1 (a PR comment): the review round saw it too
+        var t = Task("a");
+        NewDispatcher().EmitForeign(t, new JsonObject { ["id"] = "IC_1", ["login"] = "outsider", ["url"] = "u1", ["kind"] = "comment" });
+        Store.SaveTask(t);
+        WriteReview("a", new JsonObject
+        {
+            ["at"] = Ago(-0.05),
+            ["pr"] = 1,
+            ["round"] = 1,
+            ["status"] = "changes_requested",
+            ["comments"] = new JsonArray(),
+            ["foreign_comments"] = new JsonArray(
+                new JsonObject { ["id"] = "IC_1", ["login"] = "outsider", ["url"] = "u1", ["kind"] = "comment" },
+                new JsonObject { ["id"] = "77", ["login"] = "outsider", ["url"] = "https://example.test/r/77", ["kind"] = "review_comment" }),
+        });
+        Assert.Equal(["В PR #1 пишет посторонний аккаунт outsider: https://example.test/r/77"], Texts(Tick(), "foreign_comment"));
+        Assert.Empty(Texts(Tick(), "foreign_comment"));
+    }
+
+    [Fact]
     public void RedBuildOfThePrIsToldInTheFeed()
     {
         Ready();

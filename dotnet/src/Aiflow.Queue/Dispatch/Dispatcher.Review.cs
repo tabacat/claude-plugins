@@ -559,6 +559,12 @@ public partial class Dispatcher
             return; // the result of an earlier visit to the review: the task went back to the queue since
         }
 
+        // the review runs as its own process and cannot emit: the outside comments it saw come through review.json
+        foreach (var f in (Py.Or(rv["foreign_comments"], null) as JsonArray ?? []).OfType<JsonObject>())
+        {
+            EmitForeign(t, f);
+        }
+
         var tid = Py.Str(t["id"]);
         var pr = Py.Str(t["pr"]);
         var rnd = rv["round"];
