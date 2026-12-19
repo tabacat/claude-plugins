@@ -54,7 +54,9 @@ public sealed class StatsTests : ViewCase
     {
         Add("m1", new JsonObject
         {
-            ["state"] = "merged", ["created_at"] = Ago(200), ["approved_at"] = Ago(90),
+            ["state"] = "merged",
+            ["created_at"] = Ago(200),
+            ["approved_at"] = Ago(90),
             ["history"] = History((100, "in_progress", "in_review", null, null), (30, "in_review", "merged", null, null)),
         });
         Add("fallback", new JsonObject { ["state"] = "merged", ["created_at"] = Ago(200), ["approved_at"] = Ago(120), ["state_at"] = Ago(30) });
