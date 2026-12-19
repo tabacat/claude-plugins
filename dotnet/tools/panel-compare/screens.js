@@ -118,7 +118,7 @@ screens.push(
     { name: 'note', m: 'text=Задачи цели идут без вас: их планы одобряет очередь. Цель позовёт, если ей нужен человек.', p: 'text=Задачи цели идут без вас: их планы одобряет очередь. Цель позовёт, если ей нужен человек.', rel },
     { name: 'close', m: 'button[aria-label=Закрыть]', p: 'button[aria-label=Закрыть]', rel },
   ]; })()),
-  simple('goalhuman', 'BoardSplitGoalHuman.dc.html', '?demo=goalhuman', null, (() => { const rel = { m: 'text=funnel-dashboard', p: 'text=funnel-dashboard' }; const g = (name, s) => ({ name, m: s, p: s, rel }); return [
+  simple('goalhuman', 'BoardSplitGoalHuman.dc.html', '?demo=goalhuman', { p: async (pg) => { await pg.click('.goal-group .thead'); await pg.waitForTimeout(1500); } }, (() => { const rel = { m: 'text=funnel-dashboard', p: 'text=funnel-dashboard' }; const g = (name, s) => ({ name, m: s, p: s, rel }); return [
     { name: 'goal id', m: rel.m, p: rel.p, rel }, { ...g('goal chip', 'box=цель · круг 3 из 10 · сделано 5/5'), p: '.goal-group > .tl1 .chip.pill' },
     g('goal word', 'text=ждёт вас'), { ...g('goal dates', 'text=создана вчера · работа с 22:10'), p: '.goal-group > .tl1 .tdates' },
     g('goal log button', 'box=Журнал кругов'), g('brick state', 'text=Нужен человек'), g('brick wait', 'text=ждёт 20 мин'),
