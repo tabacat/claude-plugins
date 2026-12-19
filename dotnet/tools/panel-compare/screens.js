@@ -491,4 +491,21 @@ screens.push(
     shots: [{ name: 'bricks', clip: { m: { x: 0, y: 100, width: 1440, height: 1000 }, p: { x: 320, y: 64, width: 1200, height: 1500 } } }] },
 );
 
+// the Events tab (EventsScreen): the mockup page is 1400 px wide at the top-left of its board, the panel page is centred in the
+// centre column. Everything is measured from the h1; the demo events (and their count) are not the mockup's, so only the
+// look of the heading, the day groups, the cards and a row is compared. The panel tab is opened through the hash.
+const evRel = { m: 'h1', p: '#events h1' };
+const ev = (name, m, p) => ({ name, m, p, rel: evRel });
+screens.push(
+  { name: 'events', w: 1920, mockup: 'EventsScreen.dc.html', panel: '?demo=board#events',
+    items: [
+      { name: 'title', m: evRel.m, p: evRel.p, rel: evRel },
+      ev('count', 'text=последние 25 событий', '#evcount'),
+      ev('first day heading', 'h2@0', '#evlist h2@0'), ev('second day heading', 'h2@1', '#evlist h2@1'),
+      ev('first card', 'ol@0', '#evlist ol@0'), ev('first row', 'li@0', '#evlist li@0'), ev('second row', 'li@1', '#evlist li@1'),
+      ev('first time', 'time@0', '#evlist time@0'),
+    ],
+    shots: [{ name: 'events', clip: { m: { x: 0, y: 0, width: 1920, height: 1080 }, p: { x: 0, y: 0, width: 1920, height: 1080 } } }] },
+);
+
 module.exports = { screens };

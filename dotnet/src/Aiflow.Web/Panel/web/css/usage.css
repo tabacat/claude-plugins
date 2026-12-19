@@ -88,9 +88,21 @@
 /* открыта консоль (BoardSplitUsageConsole): середина узкая — карточки лимитов друг под другом, как в макете */
 .split.con:not(.wide) .lcards { grid-template-columns: minmax(0, 1fr); }
 
-#events ol { list-style: none; margin: 0; padding: 0; max-width: 760px; }
-#events li { padding: 5px 0; display: grid; grid-template-columns: 52px minmax(0, 1fr); gap: 10px; font-size: 13.5px; }
-#events time { color: var(--muted); }
-#events li.needs_human, #events li.error, #events li.after_merge_failed { color: var(--fail); }
-#events li.plan_ready, #events li.needs_input { color: var(--wait); }
+/* Events (дизайн v2.2.0, EventsScreen): страница по центру колонки, день — белая карточка */
+#events { display: flex; flex-direction: column; gap: 14px; max-width: 1400px; width: 100%; margin: 0 auto; box-sizing: border-box; line-height: normal; }
+#events .evhead { display: flex; align-items: center; flex-wrap: wrap; gap: 16px; }
+#events .evhead h1 { font-size: 20px; font-weight: 650; margin: 0; }
+#events #evcount { margin-left: auto; font-size: 12.5px; color: var(--muted); }
+#evlist { display: flex; flex-direction: column; gap: 14px; }
+#evlist section { display: flex; flex-direction: column; gap: 8px; }
+#events h2 { font-size: 13px; font-weight: 650; color: var(--ink-2); margin: 0; }
+#events ol { list-style: none; margin: 0; padding: 4px 0; background: var(--surface); border-radius: 12px; }
+#events li { display: grid; grid-template-columns: 52px minmax(0, 1fr); gap: 10px; padding: 7px 16px; font-size: 13.5px; }
+#events li + li { border-top: 1px solid var(--surface-2); }
+#events time { font-size: 12.5px; color: var(--faint); font-variant-numeric: tabular-nums; padding-top: 1px; }
+#events .evt { min-width: 0; line-height: 1.45; }
+#events .evp { font-size: 12px; font-weight: 600; color: var(--muted); margin-right: 8px; }
+#events li.needs_human .tx, #events li.error .tx, #events li.after_merge_failed .tx { color: var(--fail); }
+#events li.plan_ready .tx, #events li.needs_input .tx { color: var(--wait); }
+#events .evempty { background: var(--surface); border-radius: 12px; padding: 28px; text-align: center; font-size: 13.5px; color: var(--muted); }
 

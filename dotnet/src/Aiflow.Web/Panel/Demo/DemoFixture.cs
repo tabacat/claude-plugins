@@ -1069,6 +1069,18 @@ public static class DemoFixture
             });
         }
 
+        // older events (yesterday and before), so that the panel groups the list by day and every colour shows up
+        var first = tasks.OfType<JsonObject>().Select(t => Py.Str(t["id"])).FirstOrDefault();
+        foreach (var (minutes, kind, text) in first is null ? [] : new[]
+        {
+            (26 * 60, "needs_human", $"{first}: a human is needed — CI fails on a test from another task"),
+            (31 * 60, "plan_ready", $"{first}: the plan is ready for discussion"),
+            (3 * 24 * 60 + 90, "error", "tick failed: timeout 60 s"),
+        })
+        {
+            events.Add(new JsonObject { ["at"] = Time.Iso(now.AddMinutes(-minutes)), ["kind"] = kind, ["task"] = null, ["text"] = text });
+        }
+
         return new JsonArray([.. events.OrderByDescending(e => Py.Str(e!["at"]), StringComparer.Ordinal).Select(e => e!.DeepClone())]);
     }
 

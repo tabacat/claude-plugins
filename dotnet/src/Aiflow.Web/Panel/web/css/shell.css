@@ -20,7 +20,7 @@ header.top { position: sticky; top: 0; z-index: 30; background: var(--surface); 
 .tabpanel[hidden] { display: none; }
 #daily .ctip[hidden] { display: none; }
 .empty-tab { color: var(--muted); }
-#usage h2, #stats h2, #events h2 { font-size: 15px; font-weight: 650; margin: 0 0 10px; }
+#usage h2, #stats h2 { font-size: 15px; font-weight: 650; margin: 0 0 10px; }
 #usage { margin-bottom: 36px; }
 
 /* служба не отвечает: красная полоса над доской, прежние данные — бледнее */
