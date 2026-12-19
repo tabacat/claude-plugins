@@ -115,7 +115,7 @@ public sealed class DemoPanel(string scenario, TimeProvider time) : IActionTarge
                 ? Json(DemoFixture.ConsoleTranscript(time.GetUtcNow(), request.Query["sid"].LastOrDefault(), request.Query["agent"].LastOrDefault()))
                 : Json(DemoFixture.Transcript(time.GetUtcNow())),
             ("GET", "/api/script_log") => token ? Json(DemoFixture.ScriptLog()) : Forbidden(),
-            ("POST", "/api/action") => await ActionAsync(request, console, context.RequestAborted),
+            ("POST", "/api/action") => await ActionAsync(request, current, context.RequestAborted),
             _ when HttpMethods.IsDelete(request.Method) && path.StartsWith(TerminalPrefix, StringComparison.Ordinal) =>
                 Closed(Uri.UnescapeDataString(path[TerminalPrefix.Length..])),
             _ when get && path.StartsWith("/api/terminal/", StringComparison.Ordinal) => Json(
@@ -138,7 +138,41 @@ public sealed class DemoPanel(string scenario, TimeProvider time) : IActionTarge
 
     /// <summary>The answer of an action in demo mode: success, nothing queued, nothing run.</summary>
     public Task<IResult> RunAsync(HttpContext context, JsonElement body, CancellationToken ct) =>
-        Task.FromResult(ActionResult(body, ScenarioOf(context) == DemoFixture.ConsoleName));
+        Task.FromResult(ActionResult(body, ScenarioOf(context)));
+
+    // the groups of the demo: in memory, shared by every browser of this run; the state shows them, an action changes them
+    private readonly object groupsLock = new();
+    private IReadOnlyList<ProjectGroup> groups = DemoFixture.DemoGroups();
+
+    private IReadOnlyList<ProjectGroup> Groups()
+    {
+        lock (groupsLock)
+        {
+            return groups;
+        }
+    }
+
+    // the same rules as the service; a project is known when the scenario of the browser has it
+    private IResult GroupsAction(JsonElement body, string current)
+    {
+        var keys = DemoFixture.ProjectKeys(current, time.GetUtcNow());
+        var request = JsonNode.Parse(body.GetRawText()) as JsonObject ?? [];
+        lock (groupsLock)
+        {
+            var result = ProjectGroups.Apply(groups, request, keys.Contains);
+            if (result.Groups is not { } list)
+            {
+                return Json(new JsonObject { ["error"] = result.Error }, StatusCodes.Status400BadRequest);
+            }
+
+            groups = list;
+            return Json(new JsonObject
+            {
+                ["ok"] = true,
+                ["project_groups"] = ProjectGroups.ToJson(ProjectGroups.Visible(list, keys.Contains)),
+            });
+        }
+    }
 
     /// <summary>The settings of the demo panel.</summary>
     public Task<IResult> SettingsAsync(HttpContext context, string? project, bool refresh, CancellationToken ct) =>
@@ -146,11 +180,14 @@ public sealed class DemoPanel(string scenario, TimeProvider time) : IActionTarge
 
     // the actions whose answer the page reads come from the fixture; every other one answers the generic success. The
     // open actions of the console scenario answer a terminal of the fixture, which /api/terminals lists from then on
-    private IResult ActionResult(JsonElement body, bool console)
+    private IResult ActionResult(JsonElement body, string current)
     {
+        var console = current == DemoFixture.ConsoleName;
         var action = Str(body, "action");
         switch (action)
         {
+            case "project_groups":
+                return GroupsAction(body, current);
             case "get_machine_settings":
                 return Json(DemoFixture.MachineSettings());
             case "check_update":
@@ -178,12 +215,12 @@ public sealed class DemoPanel(string scenario, TimeProvider time) : IActionTarge
         }
     }
 
-    private async Task<IResult> ActionAsync(HttpRequest request, bool console, CancellationToken ct)
+    private async Task<IResult> ActionAsync(HttpRequest request, string current, CancellationToken ct)
     {
         try
         {
             using var body = await JsonDocument.ParseAsync(request.Body, cancellationToken: ct);
-            return ActionResult(body.RootElement.Clone(), console);
+            return ActionResult(body.RootElement.Clone(), current);
         }
         catch (JsonException)
         {
@@ -308,7 +345,7 @@ public sealed class DemoPanel(string scenario, TimeProvider time) : IActionTarge
             return Results.Empty;
         }
 
-        return Json(DemoFixture.State(current, time.GetUtcNow()));
+        return Json(DemoFixture.State(current, time.GetUtcNow(), Groups()));
     }
 
     private async Task<IResult> WaitAsync(HttpContext context)
