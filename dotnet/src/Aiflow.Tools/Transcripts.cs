@@ -33,6 +33,7 @@ public static partial class Transcripts
     {
         UsageCache.Clear();
         Index.Clear();
+        SessionMeter.Forget();
     }
 
     /// <summary>
@@ -48,22 +49,7 @@ public static partial class Transcripts
             return output;
         }
 
-        var files = TranscriptFiles(sessionId, clock);
-        foreach (var main in files.ToList())
-        {
-            var sub = IOPath.Combine(main[..^6], "subagents");
-            try
-            {
-                files.AddRange(Directory.GetFileSystemEntries(sub)
-                    .Where(p => IOPath.GetFileName(p).EndsWith(".jsonl", StringComparison.Ordinal))
-                    .Order(StringComparer.Ordinal));
-            }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
-            {
-            }
-        }
-
-        foreach (var path in files)
+        foreach (var path in SessionFiles(sessionId, clock))
         {
             try
             {
@@ -84,6 +70,30 @@ public static partial class Transcripts
 
         return output;
     }
+
+    /// <summary>Every transcript file of a session: its main logs, then their subagent logs (from the cached index).</summary>
+    internal static List<string> SessionFiles(string sessionId, TimeProvider? clock = null)
+    {
+        var files = TranscriptFiles(sessionId, clock);
+        foreach (var main in files.ToList())
+        {
+            var sub = IOPath.Combine(main[..^6], "subagents");
+            try
+            {
+                files.AddRange(Directory.GetFileSystemEntries(sub)
+                    .Where(p => IOPath.GetFileName(p).EndsWith(".jsonl", StringComparison.Ordinal))
+                    .Order(StringComparer.Ordinal));
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+            }
+        }
+
+        return files;
+    }
+
+    /// <summary>The messages with usage of one transcript file, cached by its write time.</summary>
+    internal static IReadOnlyDictionary<string, SessionMessage> MessagesOf(string path) => FileMessages(path);
 
     /// <summary><c>message_usage</c>: the usage of an API message → ours (input, output, cache_read, cache_write, cache_write_1h).</summary>
     public static JsonObject MessageUsage(JsonObject u) => new()

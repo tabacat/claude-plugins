@@ -25,6 +25,7 @@ public static partial class ViewState
         var panel = links.PanelUrl();
         var project = PanelLinks.ProjectKey(store.Root);
         var prices = Prices.Table();
+        var windows = Prices.Windows();
         var projectUsage = new JsonObject();
         var output = new JsonArray();
         var byId = new Dictionary<string, JsonObject>();
@@ -52,7 +53,7 @@ public static partial class ViewState
         var maxRounds = Py.Int(cfg["max_rounds"]) ?? 0;
         foreach (var t in tasks)
         {
-            output.Add(TaskRow(store, t, tasks, byId, cfg, q, sessions, repoUrl, clock, prices, projectUsage, waitingCmds,
+            output.Add(TaskRow(store, t, tasks, byId, cfg, q, sessions, repoUrl, clock, prices, windows, projectUsage, waitingCmds,
                 maxRounds, project, panel));
         }
 
@@ -98,7 +99,8 @@ public static partial class ViewState
 
     private static JsonObject TaskRow(Store store, JsonObject t, List<JsonObject> tasks, Dictionary<string, JsonObject> byId,
         JsonObject cfg, JsonObject q, JsonObject? sessions, string repoUrl, TimeProvider? clock,
-        IReadOnlyDictionary<string, Price> prices, JsonObject projectUsage, Dictionary<string, JsonArray> waitingCmds,
+        IReadOnlyDictionary<string, Price> prices, IReadOnlyDictionary<string, long> windows, JsonObject projectUsage,
+        Dictionary<string, JsonArray> waitingCmds,
         long cfgRounds, string project, string panel)
     {
         var id = Py.Str(t["id"]);
@@ -109,7 +111,7 @@ public static partial class ViewState
         Usage.Add(projectUsage, Usage.TaskUsage(t));
         var cur = CurrentSession(t, sessions);
         var curState = Py.AsString(cur["state"]);
-        var listed = SessionList(store, t, sessions);
+        var listed = SessionList(store, t, sessions, prices, windows);
         var review = Obj(store.Review(id)) ?? [];
         var pr = t["pr"];
         var unplanned = Amendments.Unplanned(t);
@@ -223,7 +225,8 @@ public static partial class ViewState
     }
 
     // every session of the task in the order of start: the panel shows any of them for reading
-    private static List<JsonNode?> SessionList(Store store, JsonObject t, JsonObject? sessions)
+    private static List<JsonNode?> SessionList(Store store, JsonObject t, JsonObject? sessions,
+        IReadOnlyDictionary<string, Price> prices, IReadOnlyDictionary<string, long> windows)
     {
         var every = new List<(string Role, int N, JsonObject E)>();
         foreach (var role in (string[])["planner", "worker"])
@@ -256,6 +259,24 @@ public static partial class ViewState
                 if (Text(x.E["continues"]) is { } continues)
                 {
                     s["continues"] = continues; // the session this one continues (a wake resumed it as a new one)
+                }
+
+                // context share, cost and tokens from the transcript; absent while the session has no answer yet
+                var meta = SessionMeter.Measure(Py.Str(x.E["session_id"]), Text(x.E["model"]),
+                    Py.Int(x.E["window"]) ?? 0, prices, windows);
+                if (meta.Context is { } context)
+                {
+                    s["context"] = context;
+                }
+
+                if (meta.Cost is { } sessionCost)
+                {
+                    s["cost"] = Py.Round(sessionCost, 4);
+                }
+
+                if (meta.Tokens is { } sessionTokens)
+                {
+                    s["tokens"] = sessionTokens;
                 }
 
                 return s;

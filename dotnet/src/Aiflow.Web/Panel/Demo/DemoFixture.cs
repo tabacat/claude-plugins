@@ -881,7 +881,7 @@ public static class DemoFixture
                 ["started_at"] = Ago(now, s.Ago),
                 ["state"] = s.State,
             });
-            sessions.Add(new JsonObject
+            var session = new JsonObject
             {
                 ["id"] = sid,
                 ["role"] = s.Role,
@@ -889,7 +889,19 @@ public static class DemoFixture
                 ["started_at"] = Ago(now, s.Ago),
                 ["state"] = s.State == "working" ? "working" : "ended",
                 ["model"] = s.Kind == "reviewer" ? "deepseek-v4 · opencode" : "claude-sonnet-5-5",
-            });
+            };
+            if (s.Kind != "reviewer")
+            {
+                // the meta row of the console (the mockup's samples): api-pagination-fix shows the finished session of the
+                // past console (23%, $0.89 · 211k, as its board row); elsewhere the last Claude session is the live one
+                var pagination = id == "api-pagination-fix";
+                var live = s.Key == steps.Last(x => x.Kind != "reviewer").Key;
+                session["context"] = pagination ? 23 : live ? 41 : 18;
+                session["cost"] = pagination || live ? 0.89 : 0.09;
+                session["tokens"] = pagination || live ? 211_000 : 48_000;
+            }
+
+            sessions.Add(session);
         }
 
         t["session_steps"] = new JsonObject { ["items"] = items, ["rounds"] = new JsonArray() };

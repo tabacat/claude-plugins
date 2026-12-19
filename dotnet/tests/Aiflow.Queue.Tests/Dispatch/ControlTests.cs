@@ -298,6 +298,16 @@ public sealed class UsageLimitInTheJournalTests : ProjectCase
     }
 
     [Fact]
+    public void ResumePassesTheWindow()
+    {
+        StopOnLimit(Start());
+        Tick();
+        Store.Command(new JsonObject { ["cmd"] = "resume" });
+        Tick();
+        Assert.Equal(400000, Py.Int(Claude.Resumed[0]["window"]));
+    }
+
+    [Fact]
     public void BlockedSessionOnTheLimitIsNotAQuestion()
     {
         StopOnLimit(Start(), state: "blocked");

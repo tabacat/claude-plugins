@@ -261,6 +261,17 @@ public sealed class InteractiveSessionTests : ProjectCase
     }
 
     [Fact]
+    public void WokenSessionRecordsTheLaunchWindowInItsNewEntry()
+    {
+        Add("plain");
+        Tick();
+        WokenByAnAmendment("plain", "planner", attached: false, "и ещё README", "cli");
+        var planners = (JsonArray)((JsonObject)Task("plain")["sessions"]!)["planner"]!;
+        Assert.Equal(2, planners.Count);
+        Assert.Equal(400000, Py.Int(planners[1]!["window"]));
+    }
+
+    [Fact]
     public void WokenTaskWatchedInThePanelConsoleOpensNoExternalTab()
     {
         // this happened: the session was open in the panel console, and the wake opened it in an external terminal
