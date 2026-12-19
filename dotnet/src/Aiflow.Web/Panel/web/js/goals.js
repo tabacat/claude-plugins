@@ -5,7 +5,8 @@ import { SERVER, T, esc, postAction, toast } from "./core.js";
 import { dialog, field } from "./dialogs.js";
 import { dis, dur, fullTime, time } from "./actions.js";
 import { isClosed } from "./columns.js";
-import { refOf } from "./deps.js";
+import { refOf, stateOf } from "./deps.js";
+import { openedKey, stepsWin } from "./bricks.js";
 import { render } from "./render.js";
 import { failToast } from "./settings.js";
 import { load } from "./load.js";
@@ -109,13 +110,15 @@ export const roundOpen = new Map();
 const CHEV_S = `<svg class="gr-chev" width="10" height="10" viewBox="0 0 12 12" aria-hidden="true"><path d="M4 2l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
 // Строка смерженной задачи прошлого круга: id, название, когда смержена, метка PR; справа место под «Все шаги».
 // Задачи нет в данных — только её id
-function pastTask(c, id) {
+function pastTask(p, c, id) {
   if (!c) return `<div class="gr-it"><span class="gr-ok" aria-hidden="true">✓</span><span class="gr-id">${esc(id)}</span></div>`;
   const at = c.state_at || c.updated_at;
   const meta = at ? `<span class="gr-meta" title="${esc(fullTime(at))}">${T("смержена", "merged")} ${esc(time(at))}</span>` : "";
   const pr = c.pr ? (c.pr_url ? `<a class="chip pr pr-merged" href="${esc(c.pr_url)}" target="_blank" rel="noopener noreferrer">PR #${esc(c.pr)}</a>` : `<span class="chip pr pr-merged">PR #${esc(c.pr)}</span>`) : "";
+  // the same button and window as a live row: the window comes from bricks.js (it opens under the line, over the card width)
+  const sw = stepsWin(p, c, stateOf(p, c), openedKey(p, c));
   return `<div class="gr-it"><span class="gr-ok" aria-hidden="true">✓</span><span class="gr-id">${esc(c.id)}</span><span class="gr-title">${esc(c.title)}</span>`
-    + `<span class="gr-end">${meta}${pr}<span class="gr-steps" data-slot="steps"></span></span></div>`;
+    + `<span class="gr-end">${meta}${pr}<span class="gr-steps">${sw.btn}</span></span>${sw.pop}</div>`;
 }
 // Все круги цели строками: прошлые (свёрнуты, внутри их смерженные задачи), текущий (раскрыт, внутри curBody) и будущие до лимита (свёрнуты).
 // Достигнутая цель — все круги прошлые, у снятой будущих кругов нет
@@ -137,7 +140,7 @@ export function goalRoundList(p, t, n, curBody) {
       else if (kind === "cur") body = curBody;
       else {
         const items = ids.map(id => [id, byId.get(id)]).filter(([, c]) => !c || c.state === "merged" || c.state === "done");
-        body = items.length ? `<div class="gcard gr-items">${items.map(([id, c]) => pastTask(c, id)).join("")}</div>` : `<div class="gr-note">${esc(T("В этом круге задач не было.", "There were no tasks in this round."))}</div>`;
+        body = items.length ? `<div class="gcard gr-items">${items.map(([id, c]) => pastTask(p, c, id)).join("")}</div>` : `<div class="gr-note">${esc(T("В этом круге задач не было.", "There were no tasks in this round."))}</div>`;
       }
     }
     html += `<div class="gr ${kind}${open ? " open" : ""}"><button type="button" class="gr-head" data-ground="${esc(key)}" aria-expanded="${open}" title="${esc((open ? T("Свернуть круг ", "Collapse round ") : T("Показать круг ", "Show round ")) + r)}">`
