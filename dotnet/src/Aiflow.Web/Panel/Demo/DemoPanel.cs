@@ -1,3 +1,6 @@
+using System.Collections.Concurrent;
+using System.Net.WebSockets;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Aiflow.Core;
@@ -22,6 +25,11 @@ public sealed class DemoPanel(string scenario, TimeProvider time) : IActionTarge
 
     /// <summary>How long <c>/api/wait</c> holds the request: the long poll of the page, nothing ever changes.</summary>
     public static readonly TimeSpan WaitHold = LocalAuth.WaitTimeout;
+
+    private const string TerminalPrefix = "/api/terminal/";
+
+    // the terminals of the console scenario that an open action answered, by id
+    private readonly ConcurrentDictionary<string, JsonObject> opened = new(StringComparer.Ordinal);
 
     /// <summary>The scenario of the command: the one of a browser without the cookie.</summary>
     public string Scenario => scenario;
@@ -72,6 +80,13 @@ public sealed class DemoPanel(string scenario, TimeProvider time) : IActionTarge
         }
 
         var current = ScenarioOf(context);
+        var console = current == DemoFixture.ConsoleName;
+        if (console && get && path.StartsWith(TerminalPrefix, StringComparison.Ordinal) && path.EndsWith("/ws", StringComparison.Ordinal))
+        {
+            await SocketAsync(context, Uri.UnescapeDataString(path[TerminalPrefix.Length..^"/ws".Length]), tokenOk);
+            return true;
+        }
+
         var token = tokenOk(request.Headers[LocalAuth.TokenHeader].ToString());
         IResult? result = (request.Method, path) switch
         {
@@ -83,10 +98,12 @@ public sealed class DemoPanel(string scenario, TimeProvider time) : IActionTarge
             ("GET", "/api/version") => Json(DemoFixture.Version()),
             ("GET", "/api/tray") => Json(DemoFixture.Tray(current, time.GetUtcNow())),
             ("GET", "/api/wait") => await WaitAsync(context),
-            ("GET", "/api/terminals") => token ? Json(new JsonObject { ["terminals"] = new JsonArray() }) : Forbidden(),
-            ("GET", "/api/transcript") => token ? Json(DemoFixture.Transcript(time.GetUtcNow())) : Forbidden(),
+            ("GET", "/api/terminals") => token ? Json(new JsonObject { ["terminals"] = console ? Terminals() : new JsonArray() }) : Forbidden(),
+            ("GET", "/api/transcript") => !token ? Forbidden() : console
+                ? Json(DemoFixture.ConsoleTranscript(time.GetUtcNow(), request.Query["sid"].LastOrDefault(), request.Query["agent"].LastOrDefault()))
+                : Json(DemoFixture.Transcript(time.GetUtcNow())),
             ("GET", "/api/script_log") => token ? Json(DemoFixture.ScriptLog()) : Forbidden(),
-            ("POST", "/api/action") => await ActionAsync(request, context.RequestAborted),
+            ("POST", "/api/action") => await ActionAsync(request, console, context.RequestAborted),
             _ when HttpMethods.IsDelete(request.Method) && path.StartsWith("/api/terminal/", StringComparison.Ordinal) =>
                 Results.StatusCode(StatusCodes.Status204NoContent),
             _ when get && path.StartsWith("/api/terminal/", StringComparison.Ordinal) => Json(
@@ -108,40 +125,116 @@ public sealed class DemoPanel(string scenario, TimeProvider time) : IActionTarge
     }
 
     /// <summary>The answer of an action in demo mode: success, nothing queued, nothing run.</summary>
-    public Task<IResult> RunAsync(HttpContext context, JsonElement body, CancellationToken ct) => Task.FromResult(ActionResult(ActionName(body)));
+    public Task<IResult> RunAsync(HttpContext context, JsonElement body, CancellationToken ct) =>
+        Task.FromResult(ActionResult(body, ScenarioOf(context) == DemoFixture.ConsoleName));
 
     /// <summary>The settings of the demo panel.</summary>
     public Task<IResult> SettingsAsync(HttpContext context, string? project, bool refresh, CancellationToken ct) =>
         Task.FromResult(Json(DemoFixture.Settings()));
 
-    // the actions whose answer the page reads come from the fixture; every other one answers the generic success
-    private static IResult ActionResult(string? action) => action switch
+    // the actions whose answer the page reads come from the fixture; every other one answers the generic success. The
+    // open actions of the console scenario answer a terminal of the fixture, which /api/terminals lists from then on
+    private IResult ActionResult(JsonElement body, bool console)
     {
-        "get_machine_settings" => Json(DemoFixture.MachineSettings()),
-        "check_update" => Json(DemoFixture.CheckUpdate()),
-        _ => ActionResult(),
-    };
+        var action = Str(body, "action");
+        switch (action)
+        {
+            case "get_machine_settings":
+                return Json(DemoFixture.MachineSettings());
+            case "check_update":
+                return Json(DemoFixture.CheckUpdate());
+            case "open_session" or "open_reviewer" or "open_orchestrator" when console:
+                var task = action == "open_orchestrator" ? null : Str(body, "id");
+                if (DemoFixture.ConsoleOpen(action, task, Str(body, "sid"), time.GetUtcNow()) is not { } open)
+                {
+                    return ActionResult();
+                }
 
-    private static async Task<IResult> ActionAsync(HttpRequest request, CancellationToken ct)
+                if (open["terminal"] is { } terminal)
+                {
+                    var id = terminal.GetValue<string>();
+                    var project = task is null ? "~home" : Str(body, "project") ?? string.Empty;
+                    opened[id] = new TerminalInfo(id, Py.Str(open["kind"]), task, project, Py.Str(open["sid"]), TerminalInfo.Running, null,
+                        time.GetUtcNow()).ToJson();
+                }
+
+                return Json(open);
+            default:
+                return ActionResult();
+        }
+    }
+
+    private async Task<IResult> ActionAsync(HttpRequest request, bool console, CancellationToken ct)
     {
-        string? action = null;
         try
         {
             using var body = await JsonDocument.ParseAsync(request.Body, cancellationToken: ct);
-            action = ActionName(body.RootElement);
+            return ActionResult(body.RootElement.Clone(), console);
         }
         catch (JsonException)
         {
-            // not JSON: the generic answer
+            return ActionResult(); // not JSON: the generic answer
         }
-
-        return ActionResult(action);
     }
 
-    private static string? ActionName(JsonElement body) =>
-        body.ValueKind == JsonValueKind.Object && body.TryGetProperty("action", out var a) && a.ValueKind == JsonValueKind.String
+    private static string? Str(JsonElement body, string key) =>
+        body.ValueKind == JsonValueKind.Object && body.TryGetProperty(key, out var a) && a.ValueKind == JsonValueKind.String
             ? a.GetString()
             : null;
+
+    // the terminals the open actions of the console scenario answered, oldest first
+    private JsonArray Terminals() =>
+        [.. opened.Values.OrderBy(t => Py.Str(t["createdAt"]), StringComparer.Ordinal).Select(t => (JsonNode?)t.DeepClone())];
+
+    // the WebSocket of a terminal of the console scenario: the token in the address and the Origin of the panel, as the
+    // service checks them; then the canned screen, the size (this page owns it) and, for the terminal open in another
+    // window, the elsewhere event that ends the stream. The input is read and dropped.
+    private static async Task SocketAsync(HttpContext context, string id, Func<string, bool> tokenOk)
+    {
+        if (!tokenOk(context.Request.Query["token"].LastOrDefault() ?? string.Empty) || !TerminalRoutes.OriginOk(context))
+        {
+            await Forbidden().ExecuteAsync(context);
+            return;
+        }
+
+        if (!context.WebSockets.IsWebSocketRequest)
+        {
+            await Json(new JsonObject { ["error"] = "websocket only" }, StatusCodes.Status400BadRequest).ExecuteAsync(context);
+            return;
+        }
+
+        var ct = context.RequestAborted;
+        using var socket = await context.WebSockets.AcceptWebSocketAsync();
+        try
+        {
+            await socket.SendAsync(Encoding.UTF8.GetBytes(DemoFixture.ConsoleOutput(id)), WebSocketMessageType.Binary, endOfMessage: true, ct);
+            await SendTextAsync(socket, new JsonObject { ["type"] = TerminalEvent.Size, ["cols"] = 110, ["rows"] = 32, ["owner"] = true }, ct);
+            if (id == DemoFixture.ConsoleTerminal(DemoFixture.ElsewhereTask, review: false))
+            {
+                await SendTextAsync(socket, new JsonObject { ["type"] = TerminalInfo.Elsewhere }, ct);
+                await socket.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, "elsewhere", ct);
+            }
+
+            var buffer = new byte[4096];
+            while (socket.State is WebSocketState.Open or WebSocketState.CloseSent)
+            {
+                if ((await socket.ReceiveAsync(buffer, ct)).MessageType == WebSocketMessageType.Close)
+                {
+                    break;
+                }
+            }
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (WebSocketException)
+        {
+            // the page went away
+        }
+    }
+
+    private static Task SendTextAsync(WebSocket socket, JsonObject message, CancellationToken ct) =>
+        socket.SendAsync(Encoding.UTF8.GetBytes(message.ToJsonString()), WebSocketMessageType.Text, endOfMessage: true, ct);
 
     private static IResult ActionResult() => Json(new JsonObject
     {

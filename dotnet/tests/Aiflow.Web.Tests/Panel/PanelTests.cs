@@ -513,6 +513,52 @@ public sealed partial class PanelTests : IDisposable
     }
 
     [Fact]
+    public void Console_header_has_the_session_picker_modes_and_the_wide_toggle()
+    {
+        var page = File.ReadAllText(PluginFile("ui.html"));
+
+        // the strip of session chips is replaced by the header picker; a picked row goes through conItem
+        Assert.DoesNotContain("conStrip", page, StringComparison.Ordinal);
+        Assert.DoesNotContain("cstrip", page, StringComparison.Ordinal);
+        Assert.Contains("T(\"Все сессии задачи по шагам\", \"All the task's sessions by step\")", page, StringComparison.Ordinal);
+        Assert.Contains("T(\"Сессии задачи\", \"The task's sessions\")", page, StringComparison.Ordinal);
+        Assert.Contains("if (items.length < 2) return roleText", page, StringComparison.Ordinal);
+        Assert.Matches(@"const pk = e\.target\.closest\(""\[data-cpick\]""\);[\s\S]*?conItem\(pc\.project, pc\.task, pk\.dataset\.cpick\)", page);
+        Assert.Contains(".cpick { position: absolute; top: 46px; left: 12px; z-index: 20; width: 340px;", page, StringComparison.Ordinal);
+        // review rounds and goal rounds group the list
+        Assert.Contains("T(`Ревью, раунд ${s.round}`", page, StringComparison.Ordinal);
+        Assert.Contains("T(`Круг ${k} · решение`", page, StringComparison.Ordinal);
+        Assert.Contains("T(\"сессия цели\", \"goal session\")", page, StringComparison.Ordinal);
+        Assert.Contains("T(\"ждёт вас\", \"waits for you\")", page, StringComparison.Ordinal);
+        // each mode has its own input hint; «Прервать» only while the session works
+        foreach (var hint in new[]
+        {
+            "Сообщение в сессию · Enter — отправить, Shift+Enter — новая строка",
+            "Ответ выбирается стрелками выше",
+            "Только просмотр",
+            "Сессия завершена — продолжить можно из меню задачи",
+            "Сессия начнётся, когда до задачи дойдёт очередь",
+        })
+        {
+            Assert.Contains(hint, page, StringComparison.Ordinal);
+        }
+        Assert.Contains("if (mode === \"live\") acts.push(`<button type=\"button\" class=\"cbtn\" data-cact=\"esc\"", page, StringComparison.Ordinal);
+        Assert.Contains("T(\" · ещё не начат\", \" · not started yet\")", page, StringComparison.Ordinal);
+        Assert.Contains("T(\"Не начнётся, пока не готова: \"", page, StringComparison.Ordinal);
+        Assert.Contains("T(\"общий чат aiflow · все проекты\"", page, StringComparison.Ordinal);
+        // the wide toggle, and the external terminal lives only in the row menu
+        Assert.Contains("T(\"Вернуть доску\", \"Bring the board back\")", page, StringComparison.Ordinal);
+        Assert.Contains("T(\"Развернуть консоль на место доски\", \"Expand the console over the board\")", page, StringComparison.Ordinal);
+        Assert.Contains("if (e.target.closest(\"#stepsrail\")) { CON.wide = false;", page, StringComparison.Ordinal);
+        Assert.DoesNotContain("data-cact=\"external\"", page, StringComparison.Ordinal);
+        // closing a tab never stops the session
+        Assert.Contains("T(\"Закрыть консоль (сессия продолжит работать)\"", page, StringComparison.Ordinal);
+        // the viewer: HH:MM stamps and a subagent chip
+        Assert.Contains("<span class=\"when\">${esc(hhmm(m.at))}</span>", page, StringComparison.Ordinal);
+        Assert.Contains("T(\"Сабагент: показать\", \"Subagent: show\")", page, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Plugin_page_loads_fonts_from_the_served_folder()
     {
         Assert.Contains("fonts/", File.ReadAllText(PluginFile("ui.html")), StringComparison.Ordinal);

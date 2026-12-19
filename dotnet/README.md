@@ -211,6 +211,7 @@ not run" and runs nothing.
 | `noprojects` | no projects |
 | `loading` | the request hangs (up to 10 minutes): the page keeps its skeleton |
 | `offline` | the connection breaks: the page says the service does not answer |
+| `console` | tasks for every console state: a working, a waiting and an idle session, one open in another window, past review rounds, a failed session, a task that waits for another and has no session, and a goal with two rounds. Only here do the open actions answer with a terminal, `/api/terminals` lists the opened ones, and `/api/terminal/{id}/ws` sends canned output and `size`; the `csv-export` console also gets `elsewhere`. Input is ignored |
 
 `GET /?demo=NAME` sets the cookie `aiflow_demo` of the browser, so one running demo shows every scenario: the command
 prints a link for each. An unknown name gives the scenario of the command. The fixtures live in

@@ -70,7 +70,9 @@ public sealed class LocalAuth(string token, int port, bool service = true, DemoP
         }
     }
 
-    public override void UseMiddleware(WebApplication app) => app.Use(async (context, next) =>
+    // WebSockets first: the demo answers a terminal socket inside this middleware, so the upgrade feature must already be
+    // there; it only offers the upgrade, the checks below still run before any socket is accepted
+    public override void UseMiddleware(WebApplication app) => app.UseWebSockets().Use(async (context, next) =>
     {
         var notify = service && context.Request.Path.Equals(NotifyPath, StringComparison.Ordinal);
         if (notify)
@@ -105,7 +107,7 @@ public sealed class LocalAuth(string token, int port, bool service = true, DemoP
         }
 
         await next(context);
-    }).UseWebSockets();
+    });
 
     public override void ConfigureApi(RouteGroupBuilder api)
     {
