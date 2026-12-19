@@ -500,7 +500,7 @@ screens.push(
   { name: 'events', w: 1920, mockup: 'EventsScreen.dc.html', panel: '?demo=board#events',
     items: [
       { name: 'title', m: evRel.m, p: evRel.p, rel: evRel },
-      ev('count', 'text=последние 25 событий', '#evcount'),
+      ev('count', 'h1 + span', '#evcount'),
       ev('first day heading', 'h2@0', '#evlist h2@0'), ev('second day heading', 'h2@1', '#evlist h2@1'),
       ev('first card', 'ol@0', '#evlist ol@0'), ev('first row', 'li@0', '#evlist li@0'), ev('second row', 'li@1', '#evlist li@1'),
       ev('first time', 'time@0', '#evlist time@0'),
