@@ -685,6 +685,8 @@ public sealed partial class PanelTests : IDisposable
         Assert.Contains("if (items.length < 2) return roleText", page, StringComparison.Ordinal);
         Assert.Matches(@"const pk = e\.target\.closest\(""\[data-cpick\]""\);[\s\S]*?conItem\(pc\.project, pc\.task, pk\.dataset\.cpick\)", boot);
         Assert.Contains(".cpick { position: absolute; top: 46px; left: 12px; z-index: 20; width: 340px;", PanelFiles.Read("css/console.css"), StringComparison.Ordinal);
+        // a reviewer session of a closed task (merged, past goal round) is read as text; only an open task's review opens the terminal
+        Assert.Matches(@"if \(s\.kind === ""reviewer"" && !isEnded\(findTask\(project, task\)\)\) \{[\s\S]*?conOpen\(""open_reviewer"", project, task, s\.sid\)", page);
         // review rounds and goal rounds group the list
         Assert.Contains("T(`Ревью, раунд ${s.round}`", page, StringComparison.Ordinal);
         Assert.Contains("T(`Круг ${k} · решение`", page, StringComparison.Ordinal);

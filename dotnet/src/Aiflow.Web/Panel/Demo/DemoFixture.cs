@@ -688,6 +688,12 @@ public static class DemoFixture
                 break;
         }
 
+        // the merged tasks of the past rounds keep their sessions: the All steps window opens them in the console
+        foreach (var merged in tasks.OfType<JsonObject>().Where(x => Py.Str(x["state"]) == "merged"))
+        {
+            PastSessions(merged, now, (int)(now - DateTimeOffset.Parse(Py.Str(merged["state_at"]), System.Globalization.CultureInfo.InvariantCulture)).TotalMinutes);
+        }
+
         GoalRounds(now, goal, tasks, view switch
         {
             GoalView.Human => "human",
@@ -1032,6 +1038,36 @@ public static class DemoFixture
         }
 
         return t;
+    }
+
+    // the finished sessions of a merged task: planner, worker, two review rounds (the first with fixes, the second approves)
+    private static void PastSessions(JsonObject t, DateTimeOffset now, int mergedAgo)
+    {
+        var plan = TaskStates.Station["planning"];
+        var work = TaskStates.Station["in_progress"];
+        var review = TaskStates.Station["in_review"];
+        ConsoleTask(t, now, null, null,
+            ("plan", "claude", "planner", plan, null, null, Lang.L("План", "Plan"), "ended", mergedAgo + 200),
+            ("work", "claude", "worker", work, null, null, Lang.L("Реализация", "Implementation"), "ended", mergedAgo + 170),
+            ("r1-review", "reviewer", "reviewer", review, 1, "review", Lang.L("р1 · ревью", "r1 · review"), "ended", mergedAgo + 60),
+            ("r1-fix", "claude", "worker", review, 1, "fix", Lang.L("р1 · правки", "r1 · fixes"), "ended", mergedAgo + 45),
+            ("r2-review", "reviewer", "reviewer", review, 2, "review", Lang.L("р2 · ревью", "r2 · review"), "ended", mergedAgo + 25));
+        var steps = (JsonObject)t["session_steps"]!;
+        steps["rounds"] = new JsonArray(
+            new JsonObject
+            {
+                ["n"] = 1,
+                ["review"] = new JsonObject { ["key"] = "r1-review", ["state"] = "done" },
+                ["fix"] = new JsonObject { ["key"] = "r1-fix", ["state"] = "done" },
+                ["approved"] = false,
+            },
+            new JsonObject
+            {
+                ["n"] = 2,
+                ["review"] = new JsonObject { ["key"] = "r2-review", ["state"] = "done" },
+                ["fix"] = null,
+                ["approved"] = true,
+            });
     }
 
     private static JsonObject Opened(string? terminal, string kind, string? sid) => new()
