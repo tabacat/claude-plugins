@@ -2,10 +2,11 @@
 // node compare.js <mockupBase> <panelBase> [screen ...]
 //   mockupBase: http://127.0.0.1:8741/project   panelBase: http://127.0.0.1:8742
 // Prints one table per screen; only differences are listed (> 2 px in a box, any difference in a style).
+const path = require('path');
 const { chromium } = require('playwright');
 const { screens } = require('./screens');
 
-const STYLES = ['fontFamily', 'fontSize', 'fontWeight', 'lineHeight', 'color', 'backgroundColor', 'paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft', 'rowGap', 'columnGap', 'borderTopWidth', 'borderTopColor', 'borderRadius'];
+const STYLES = ['fontFamily', 'fontSize', 'fontWeight', 'lineHeight', 'color', 'backgroundColor', 'paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft', 'rowGap', 'columnGap', 'borderTopWidth', 'borderTopColor', 'borderRadius', 'textDecorationLine'];
 // The mockup draws "Mona Sans" from the face installed on the machine, the panel ships "Mona Sans VF": the same
 // family under two names (a known, documented difference), so the family is compared by its first name with "VF" dropped.
 const family = (v) => String(v || '').split(',')[0].replace(/["']/g, '').replace(/\s+VF$/i, '').trim();
@@ -52,7 +53,7 @@ const probe = ([sel0, rel]) => {
     const rr = re.getBoundingClientRect();
     o.x -= rr.x; o.y -= rr.y;
   }
-  for (const k of ['fontFamily', 'fontSize', 'fontWeight', 'lineHeight', 'color', 'backgroundColor', 'paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft', 'rowGap', 'columnGap', 'borderTopWidth', 'borderTopColor', 'borderRadius']) o[k] = cs[k];
+  for (const k of ['fontFamily', 'fontSize', 'fontWeight', 'lineHeight', 'color', 'backgroundColor', 'paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft', 'rowGap', 'columnGap', 'borderTopWidth', 'borderTopColor', 'borderRadius', 'textDecorationLine']) o[k] = cs[k];
   return o;
 };
 
@@ -70,11 +71,13 @@ const probe = ([sel0, rel]) => {
       if (s.act && s.act[side]) { await s.act[side](page); await page.waitForTimeout(800); }
       out[side] = [];
       for (const it of s.items) out[side].push(await page.evaluate(probe, [it[side], it.rel ? it.rel[side] : null]));
+      // a clip may differ per side ({ m, p }): a mockup component board draws the element elsewhere than the panel
       for (const sh of s.shots || [])
-        await page.screenshot({ path: `shots/${sh.name}-${side === 'm' ? 'mockup' : 'panel'}.png`, clip: sh.clip });
+        await page.screenshot({ path: path.join(__dirname, 'shots', `${sh.name}-${side === 'm' ? 'mockup' : 'panel'}.png`), clip: sh.clip[side] || sh.clip });
       await page.close();
     }
-    console.log(`\n== ${s.name} (${s.w}x${s.h || 1080})`);
+    // several entries may share a screen name (one panel state each, e.g. the dialogs of one mockup board): "part" tells them apart
+    console.log(`\n== ${s.name}${s.part ? ' / ' + s.part : ''} (${s.w}x${s.h || 1080})`);
     s.items.forEach((it, i) => {
       const a = out.m[i], b = out.p[i], diffs = [];
       if (!a || !b) { diffs.push(!a ? 'missing in mockup' : 'missing in panel'); }

@@ -17,13 +17,21 @@ npm install            # playwright only; uses the installed Microsoft Edge (cha
 ## Run
 
 ```
-node compare.js http://127.0.0.1:8741/project http://127.0.0.1:8742 [board narrow rail usage-console project goal goalhuman loading offline empty noprojects addproject]
+node compare.js http://127.0.0.1:8741/project http://127.0.0.1:8742 [board narrow rail usage-console project goal goalhuman loading offline empty noprojects addproject remove dialog addproject-bad overlays menu legend toast]
 ```
+
+The overlay screens open a window on the panel side before probing: `remove` and `dialog` (the remove-project
+dialog), `addproject-bad` (add project with the demo folder `C:\Users\me\Downloads\notes`, which the demo answers
+as "not a git repository"), `overlays` (the StatesOverlays board, one entry per window: remove, after, amend,
+paths), `menu` (the «⋯» menu of a task), `legend` (the «?» window) and `toast`. The `board` screen also pairs the
+red-base alert and the review-hold chip.
 
 For each screen it opens both sides at the same viewport, probes the element pairs listed in `screens.js`
 (mockup selector <-> panel selector) and prints only the differences: box x/y/width/height above 2 px, and any
-difference in font size/weight, colour, background, padding, border or radius. It also writes the screenshots to
-`shots/<screen>-mockup.png` and `shots/<screen>-panel.png`.
+difference in font size/weight, colour, background, padding, border, radius or text decoration. It also writes the
+screenshots to `shots/<shot>-mockup.png` and `shots/<shot>-panel.png`; a shot may give one clip per side
+(`clip: { m: {...}, p: {...} }`) when the window stands at another place in the mockup board. Several entries of
+one screen name are told apart by `part` (printed as `== overlays / after`).
 
 Selector forms: a CSS selector; `text=...` (the smallest element with that own text); `box=...` (the same, then
 climbed to the nearest button/link/chip box); a trailing `@n` picks the n-th match (0-based). An item may carry

@@ -514,6 +514,11 @@ body.sdrag { user-select: none; cursor: col-resize; }
 .alert.warn { color: var(--wait-text); }
 .alert svg { width: 14px; height: 14px; flex: none; margin-top: 2px; }
 .alert a { color: inherit; }
+/* строки-предупреждения в голове проекта (макет ProjectHeader): высота 34, значок по центру строки */
+.phead .alert { align-items: center; min-height: 34px; }
+.phead .alert svg { margin-top: 0; }
+/* «упавшая сборка» в метке паузы: ссылка без подчёркивания, как текст метки в макете; кольцо фокуса остаётся */
+.chip.q-paused a { text-decoration: none; }
 .phead .summary { font-size: 12.5px; color: var(--muted); }
 .phead .summary b { color: var(--ink); font-weight: 600; }
 .phead .pacts { margin-left: auto; display: flex; gap: 8px; flex-wrap: wrap; }
@@ -695,6 +700,10 @@ button.bh.go:hover .bn { text-decoration: underline; text-underline-offset: 3px;
 .gtoggle svg { width: 12px; height: 12px; transition: transform .15s; }
 .gtoggle[aria-expanded="true"] svg { transform: rotate(90deg); }
 .goal-group > .tl1 .ttitle { max-width: 56ch; }
+/* голова цели (макет GoalHuman): id, название, значок консоли, метка и слово состояния — одна строка, она не переносится;
+   не хватает места — сужается название (многоточие); на вторую строку уходят только даты и меню */
+.goal-group > .tl1 .glead { display: flex; align-items: center; gap: 10px; flex: 0 1 auto; min-width: 0; }
+.goal-group > .tl1 .glead > .chip, .goal-group > .tl1 .glead > .tword, .goal-group > .tl1 .glead > .gtoggle { flex: none; }
 .goal-group > .tl1 .tdates { margin-left: auto; }
 .goal-group > .tl1 .tright { margin-left: 0; }
 .tword.goal { color: var(--goal-text); font-weight: 600; }
@@ -781,7 +790,7 @@ button.bh.go:hover .bn { text-decoration: underline; text-underline-offset: 3px;
 .menu-btn { min-height: 28px; padding: 0 8px; font-size: 18px; color: var(--muted); background: transparent; border-color: transparent; border-radius: 6px; }
 .menu-btn:hover, .menu-btn[aria-expanded="true"] { background: var(--step); border-color: transparent; color: var(--ink); }
 .task-menu { position: absolute; right: 0; top: calc(100% + 4px); z-index: 20; width: 240px; display: flex; flex-direction: column;
-  background: var(--surface); border-radius: 10px; padding: 6px; box-shadow: var(--sh-menu); }
+  background: var(--surface); border-radius: 10px; padding: 6px; box-shadow: var(--sh-menu); font-size: 13.5px; }
 .task-menu .menu-item { justify-content: space-between; gap: 8px; background: none; border: 0; border-radius: 6px; padding: 8px 10px; min-height: 36px;
   font-size: 13.5px; font-weight: 400; color: var(--ink); text-align: left; white-space: normal; line-height: 1.3; }
 .task-menu .menu-item .mmeta { font-size: 12px; color: var(--faint); }
@@ -844,6 +853,7 @@ button.bh.go:hover .bn { text-decoration: underline; text-underline-offset: 3px;
 .tlegend .sw > span { display: inline-flex; align-items: center; gap: 6px; }
 .tlegend .sw > span:has(.ci-chip) { align-items: flex-start; }
 .tlegend p.foot { line-height: 1.5; }
+.tlegend p.foot code { font-size: 12.5px; }
 .tlegend .lsw { display: inline-block; width: 18px; height: 10px; border-radius: 3px; flex: none; }
 .lsw.done { background: var(--step); }
 .lsw.run { background: var(--run); }
@@ -1125,18 +1135,22 @@ body.modal-open { overflow: hidden; }
 .toast.on { opacity: 1; }
 .toast.on:has(button) { pointer-events: auto; }
 .toast span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-.toast button { background: none; border: 0; color: var(--toast-link); font-size: 13px; font-weight: 600; min-height: 32px; padding: 0 8px; }
+.toast button { background: none; border: 0; color: var(--toast-link); font-size: 13px; font-weight: 600; min-height: 0; padding: 6px 8px; border-radius: 6px; line-height: 18px; }
 .toast button:hover { background: rgba(255, 255, 255, .1); }
 @media (max-width: 860px) { .toast { left: 50%; transform: translateX(-50%); } }
 /* окна: подтверждение и ввод вместо системных prompt/confirm */
 .scrim { position: fixed; inset: 0; z-index: 70; background: var(--scrim); display: flex; justify-content: center; align-items: flex-start;
-  padding: min(240px, 16vh) 16px 16px; overflow-y: auto; }
+  padding: min(240px, 22vh) 16px 16px; overflow-y: auto; }
 .dialog { width: min(520px, 100%); background: var(--surface); border-radius: 12px; box-shadow: var(--sh-dialog); padding: 22px 24px 20px;
   display: flex; flex-direction: column; gap: 14px; }
 .dialog .dh { display: flex; align-items: flex-start; gap: 12px; }
 .dialog h2 { font-size: 17px; font-weight: 700; margin: 0; flex: 1; overflow-wrap: anywhere; line-height: 1.35; }
-.dialog .dh .icon-btn { margin: -4px -6px 0 0; }
+/* крестик окна (макет Dialog): 24×24, поле 4 px, без сдвига; у легенды — 28×28 со сдвигом (макет Legend) */
+.dialog .dh .icon-btn { padding: 4px; margin: 0; }
+.dialog.tlegend .dh .icon-btn { padding: 6px; margin: -4px -6px 0 0; }
 .dialog p { margin: 0; color: var(--ink-2); font-size: 13.5px; line-height: 1.5; }
+.dialog p.lead { line-height: 1.55; }
+.dialog .note code { font-size: 12px; }
 .dialog p.hint { color: var(--muted); font-size: 13px; }
 .dialog .note { background: var(--surface-2); border-radius: 8px; padding: 10px 12px; font-size: 13px; line-height: 1.5; color: var(--muted); overflow-wrap: anywhere; }
 .dialog textarea:focus-visible, .dialog select:focus-visible, .dialog label.f input:focus-visible { outline: none; box-shadow: var(--ring-field); }
@@ -1151,13 +1165,15 @@ body.modal-open { overflow: hidden; }
 .dialog .checks .st { margin-left: auto; font-size: 12px; color: var(--faint); white-space: nowrap; padding-left: 8px; }
 /* списки окон «После…» и «Разрешить пути» — как в Dialog макета: у «После…» рамка и строки через черту, у путей — плотный список */
 .dialog .checks.after { gap: 0; margin: 0; border: 1px solid var(--line); border-radius: 8px; }
-.dialog .checks.after label { padding: 9px 12px; border-radius: 0; }
-.dialog .checks.after label + label { border-top: 1px solid var(--line); }
+/* черта над каждой строкой, и над первой тоже, как в макете; у флажка поля браузера по умолчанию (макет их не снимает) */
+.dialog .checks.after label { padding: 9px 12px; border-radius: 0; border-top: 1px solid var(--line); line-height: normal; }
+.dialog .checks.after b { font-weight: 600; }
+.dialog .checks.after input, .dialog .checks.paths input { margin: 3px 3px 3px 4px; }
 .dialog .checks.after .st { font-size: 12.5px; color: var(--faint); }
 .dialog .checks.paths { gap: 6px; margin: 0; }
-.dialog .checks.paths label { padding: 0; font-size: 13px; }
+.dialog .checks.paths label { padding: 0; font-size: 13px; border-radius: 0; }
+.dialog .checks.paths code { font-size: 12.5px; line-height: normal; }
 .dialog .checks.paths label:hover { background: none; }
-.dialog .checks.paths code { font-size: 12.5px; }
 .dialog p.paths { font-size: 13px; }
 .dialog .err { color: var(--w-fail); font-size: 12.5px; }
 .dialog .err[hidden] { display: none; }
@@ -1168,9 +1184,12 @@ body.modal-open { overflow: hidden; }
 .plist .ph .addp:hover { background: var(--surface-2); }
 .plist .ph .addp[hidden] { display: none; }
 .plist .ph .addp svg { width: 14px; height: 14px; display: block; }
-.scrim.addp-scrim { padding-top: min(170px, 12vh); }
+.scrim.addp-scrim { padding-top: min(170px, 16vh); }
 .scrim.addp-scrim .dialog { width: min(560px, 100%); border-radius: 14px; padding: 20px 22px 18px; }
 .scrim.addp-scrim .dialog h2 { font-weight: 650; }
+/* голова «Добавить проект»: заголовок и крестик 28×28 по центру строки, промежуток 8 px */
+.addp-dlg .dh { align-items: center; gap: 8px; }
+.addp-dlg .dh .icon-btn { width: 28px; height: 28px; padding: 6px; }
 .addp-dlg .lbl { font-size: 13px; font-weight: 600; margin-bottom: -8px; }
 .addp-dlg .dirrow { display: flex; gap: 8px; }
 .addp-dlg .dirrow input { flex: 1; min-width: 0; height: 34px; padding: 0 10px; border-radius: 8px; font: 12.5px/1 "JetBrains Mono", ui-monospace, Consolas, monospace; }
@@ -1179,8 +1198,8 @@ body.modal-open { overflow: hidden; }
   background: var(--surface-2); color: var(--muted); overflow-wrap: anywhere; }
 .addp-dlg .pchecks[hidden] { display: none; }
 .addp-dlg .pchecks.ok { background: color-mix(in srgb, var(--hook-ok) 9%, var(--surface)); color: color-mix(in srgb, var(--hook-ok) 70%, var(--ink)); }
-.addp-dlg .pchecks.bad { background: var(--fail-soft); color: var(--w-fail); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--fail-ring) 45%, var(--surface)); }
-.addp-dlg .pchecks .l { display: flex; gap: 6px; }
+.addp-dlg .pchecks.bad { background: var(--fail-soft); color: var(--fail-text); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--fail-ring) 45%, var(--surface)); }
+.addp-dlg .pchecks .l { display: flex; gap: 8px; }
 .addp-dlg .pchecks .l.warn { color: var(--w-wait); }
 .addp-dlg .pchecks .m { width: 14px; flex: none; font-weight: 700; text-align: center; }
 .addp-dlg .pgrid { display: grid; grid-template-columns: minmax(0, 1fr) 150px 120px; gap: 6px 12px; align-items: end; }
@@ -1188,7 +1207,7 @@ body.modal-open { overflow: hidden; }
 .addp-dlg .pgrid label { font-size: 13px; font-weight: 600; }
 .addp-dlg .pgrid input, .addp-dlg .pgrid select { height: 34px; min-height: 0; padding: 0 10px; border-radius: 8px; font-size: 13.5px; width: 100%; }
 .addp-dlg .pgrid input[readonly] { background: var(--surface-2); }
-.addp-dlg p.foot { font-size: 12.5px; color: var(--muted); }
+.addp-dlg p.foot { font-size: 12.5px; color: var(--muted); line-height: 1.45; }
 .offline { color: var(--w-fail); }
 .is-off .tabpanel { opacity: .55; }
 html:not(.conwin) .is-off .steps, .is-off .railbar { opacity: .6; }
@@ -2032,7 +2051,7 @@ async function amendTask(key, id) {
     : T("Правка уйдёт в сессию задачи: исполнитель получит её сразу после текущего шага.", "The amendment goes to the task session: the worker gets it right after the current step.");
   const value = await dialog({
     title: T(`Дополнить ${id}`, `Amend ${id}`), ok: T("Отправить правку", "Send the amendment"),
-    body: `<p class="hint">${who}</p><label class="f">${T("Что дополнить", "What to add")}<textarea name="text" rows="5"></textarea></label>`,
+    body: `<p class="hint">${who}</p><label class="f">${T("Что дополнить", "What to add")}<textarea name="text" rows="4"></textarea></label>`,
     read: f => field(f, "text").value.trim() || { error: T("Напишите текст правки.", "Write the amendment text.") },
   });
   if (value) await act("amend", key, id, value);
@@ -2103,7 +2122,7 @@ async function forgetProject(key) {
     `${n} ${pl(n, "session is", "sessions are")} working now — ${n === 1 ? "it finishes its turn and stops" : "they finish their turn and stop"}.`) : "";
   const ok = await dialog({
     title: T(`Убрать проект ${p.name} из службы?`, `Remove project ${p.name} from the service?`), ok: T("Убрать проект", "Remove project"), danger: true,
-    body: `<p>${T("Очередь проекта перестанет обрабатываться, задачи и PR не трогаются.", "Its queue will no longer be processed; tasks and PRs are not touched.")}${esc(now)}</p>
+    body: `<p class="lead">${T("Очередь проекта перестанет обрабатываться, задачи и PR не трогаются.", "Its queue will no longer be processed; tasks and PRs are not touched.")}${esc(now)}</p>
       <div class="note">${T("Вернуть проект: <code>aiflow up</code> в его каталоге.", "To bring the project back: <code>aiflow up</code> in its folder.")}</div>`,
   });
   if (ok) await act("forget", key);
@@ -4070,7 +4089,7 @@ function renderBoard(p) {
     }
     const cls = rel ? (me === hl ? " focus" : rel.has(me) ? "" : " dim") : "";
     return `<div class="goal-group${cls}" data-row="${esc(me)}">
-      <div class="tl1">${toggle}${head}<span class="chip pill goal">${esc(goalChip(t, n))}</span>${word}${datesOf(t)}<div class="tright">${menuOf(t)}</div></div>
+      <div class="tl1"><span class="glead">${toggle}${head}<span class="chip pill goal">${esc(goalChip(t, n))}</span>${word}</span>${datesOf(t)}<div class="tright">${menuOf(t)}</div></div>
       <div class="gbwrap"><div class="bricks">${goalBrick(p, t, n, cur)}${lg.btn}</div>${lg.pop}</div>${kids}</div>`;
   };
   const any = (t) => t.goal_info ? goalGroup(t) : row(t);
@@ -4132,9 +4151,13 @@ function renderProject(p) {
   const qbtn = give + redBtns + (stuck
     ? `<button type="button" disabled title="${esc(T("Кнопка эту паузу не снимает: ", "The button does not lift this pause: ") + keptHint)}">${resumeLabel}</button>`
     : `<button type="button" data-act="${pz ? "resume" : "pause"}" data-project="${k}"${dis(p.key, null)}>${pz ? resumeLabel : T("Пауза очереди", "Pause queue")}</button>`);
+  // красная базовая ветка (integration_red, без своего заголовка и не перезапуск): короткий хвост, как в ProjectHeader макета;
+  // как снять паузу (hold.lifts) — в подсказке метки. Остальные причины (раннеры, GitHub) и перезапуск — с hold.lifts
+  const redTail = hold && !hold.title && !hold.rerun && (hold.reasons || []).includes("integration_red")
+    ? T("ревью и мерж — после зелёной сборки", "review and merge — after a green build") : esc(hold && hold.lifts);
   const alerts = mon + (kept.length ? `<span class="alert warn">${WARN}${T("Очередь стоит", "The queue is stopped")}: ${esc(keptHint)}.${stuck ? T(" Кнопка «Продолжить очередь» эту паузу не снимает.", " The “Resume queue” button does not lift this pause.") : ""}</span>` : "")
     + (p.tick_error ? `<span class="alert">${WARN}${esc(p.tick_error.text)}${Number(p.tick_error.count) > 1 ? T(` — ${p.tick_error.count} раз подряд с ${time(p.tick_error.since)}`, ` — ${p.tick_error.count} times in a row since ${time(p.tick_error.since)}`) : ""}.${T(" Служба повторяет проход сама; надпись исчезнет, когда он пройдёт.", " The service retries the pass itself; this line goes away when it passes.")}</span>` : "")
-    + (hold ? `<span class="alert warn">${WARN}${hold.title ? esc(hold.title[0].toUpperCase() + hold.title.slice(1)) : hold.rerun ? T(`Сборка ветки ${esc(p.base)} перезапущена`, `The ${esc(p.base)} build was rerun`) : T(`Ветка ${esc(p.base)} красная`, `${esc(p.base)} is red`)}${T(": задачи планируются и пишутся как обычно, ", ": tasks are planned and written as usual, ")}${esc(hold.lifts)}.</span>` : "");
+    + (hold ? `<span class="alert warn">${WARN}${hold.title ? esc(hold.title[0].toUpperCase() + hold.title.slice(1)) : hold.rerun ? T(`Сборка ветки ${esc(p.base)} перезапущена`, `The ${esc(p.base)} build was rerun`) : T(`Ветка ${esc(p.base)} красная`, `${esc(p.base)} is red`)}${T(": задачи планируются и пишутся как обычно, ", ": tasks are planned and written as usual, ")}${redTail}.</span>` : "");
   const psTip = T("Настройки проекта", "Project settings");
   // шестерёнка — в заголовке, сразу за папкой (дизайн v2.2.0, ProjectHeader): справа только кнопки очереди
   const psBtn = `<button type="button" class="icon-btn pgear" data-psettings="${k}" title="${psTip}" aria-label="${psTip} ${esc(p.name)}">${GEAR}</button>`;

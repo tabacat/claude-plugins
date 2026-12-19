@@ -24,6 +24,11 @@ const board = [
   { name: 'scope switch', m: '[role=radiogroup]', p: '.steps .seg' },
   { name: 'group Цели', m: 'text=Цели', p: '#steplist h3.goal' },
   { name: 'group Ждут вас', m: 'text=Ждут вас', p: '#steplist h3.wait' },
+  // billing-worker: red develop — the warning line and the hold chip with the «упавшая сборка» link (no underline)
+  { name: 'red alert', m: 'span[style*="max-width: 760px"]', p: '.alert.warn' },
+  { name: 'red alert text', m: 'text=Ветка develop красная: задачи планируются и пишутся как обычно, ревью и мерж — после зелёной сборки.', p: '.alert.warn' },
+  { name: 'hold chip', m: 'box=Ревью и мерж ждут: ветка develop красная · упавшая сборка', p: '.chip.q-paused:has(a)' },
+  { name: 'hold chip link', m: 'box=Ревью и мерж ждут: ветка develop красная · упавшая сборка', p: '.chip.q-paused a' },
 ];
 
 const screens = [
@@ -152,6 +157,112 @@ screens.push(
     { name: 'submit', m: 'box=Добавить проект@1', p: 'box=Добавить проект@1' },
     { name: 'hint', m: 'text=То же, что', p: 'text=То же, что' },
   ]; })()),
+);
+
+// ---- overlays: dialogs, the «⋯» menu, the «?» legend, the toast ----
+// Every pair is measured from the dialog (menu, toast) box, so a component board that draws it at 0,0 compares with
+// the panel that draws it over the page. Mockup dialogs: div[role=dialog], several per board -> "@n" picks the n-th.
+const BAD = 'в папке нет git-репозитория — выберите корень репозитория или выполните git init';
+const dlg = (n, ok, extra) => {
+  const rel = { m: `div[role=dialog]@${n}`, p: '.dialog' };
+  const r = (name, m, p) => ({ name, m, p, rel });
+  return [
+    { name: 'dialog', m: rel.m, p: rel.p },
+    r('title', `div[role=dialog] h2@${n}`, '.dialog h2'),
+    r('close', `div[role=dialog] button[aria-label="Закрыть"]@${n}`, '.dialog .dh button'),
+    r('cancel', `box=Отмена@${n}`, '.dialog .df button:not([type=submit])'),
+    r('ok', `box=${ok}`, '.dialog .df button[type=submit]'),
+    ...(extra || []).map(([name, m, p]) => r(name, m, p)),
+  ];
+};
+const removeExtra = (pn) => [
+  ['text', `div[role=dialog] p@${pn}`, '.dialog p'], ['note', `div[role=dialog] p@${pn + 1}`, '.dialog .note'],
+  ['note code', `div[role=dialog] code@0`, '.dialog .note code'],
+];
+const openRemove = async (pg) => { await clickProject(pg); await pg.waitForTimeout(500); await pg.click('.phead button:text-is("Убрать")'); };
+// a task menu item of the shop-api board: opens the «⋯» menu of the task, then clicks the item
+const viaMenu = (id, item) => async (pg) => {
+  await clickProject(pg); await pg.waitForTimeout(500);
+  await pg.click(`.menu-btn[aria-label$=" ${id}"]`); await pg.waitForTimeout(300);
+  if (item) await pg.click(`.task-menu ${item}`);
+};
+const dialogShot = (name, m) => [{ name, clip: { m, p: { x: 680, y: 220, width: 560, height: 520 } } }];
+const ov = (part, n, ok, act, extra) => ({ name: 'overlays', part, w: 1920, mockup: 'StatesOverlays.dc.html', panel: '?demo=board', act: { p: act }, items: dlg(n, ok, extra) });
+screens.push(
+  { name: 'remove', w: 1920, mockup: 'BoardSplitRemove.dc.html', panel: '?demo=board', act: { p: openRemove },
+    items: dlg(0, 'Убрать проект', removeExtra(0)), shots: [{ name: 'remove', clip: centre }] },
+  { name: 'dialog', w: 1920, mockup: 'Dialog.dc.html', panel: '?demo=board', act: { p: openRemove },
+    items: dlg(0, 'Убрать проект', removeExtra(0)), shots: dialogShot('dialog', { x: 0, y: 0, width: 560, height: 520 }) },
+  { name: 'addproject-bad', w: 1920, mockup: 'BoardSplitAddProject.dc.html', panel: '?demo=board',
+    act: {
+      m: async (pg) => { await pg.click('text=Выбрать папку…'); },
+      p: async (pg) => { await pg.click('.plist .ph .addp'); await pg.fill('#addp-dir', 'C:\\Users\\me\\Downloads\\notes'); await pg.press('#addp-dir', 'Enter'); },
+    },
+    items: [
+      ...dlg(0, 'Добавить проект@1').filter(it => it.name !== 'cancel' && it.name !== 'ok'),
+      { name: 'cancel', m: 'box=Отмена', p: 'box=Отмена', rel: { m: 'div[role=dialog]', p: '.dialog' } },
+      { name: 'submit', m: 'box=Добавить проект@1', p: 'box=Добавить проект@1', rel: { m: 'div[role=dialog]', p: '.dialog' } },
+      { name: 'checks box', m: `box=${BAD}`, p: `box=${BAD}`, rel: { m: 'div[role=dialog]', p: '.dialog' } },
+      { name: 'checks text', m: `text=${BAD}`, p: `text=${BAD}`, rel: { m: 'div[role=dialog]', p: '.dialog' } },
+      { name: 'checks mark', m: 'span[style*="width: 14px; font-weight: 700"]', p: '.pchecks .m', rel: { m: `text=${BAD}`, p: `text=${BAD}` } },
+      { name: 'hint', m: 'text=То же, что', p: 'text=То же, что', rel: { m: 'div[role=dialog]', p: '.dialog' } },
+    ],
+    shots: [{ name: 'addproject-bad', clip: centre }] },
+  // StatesOverlays: remove(0), give(1), give-goal(2), after(3), amend(4), paths(5). The give dialogs open only on the
+  // server panel (the local «Дать задачу» opens the coordinator chat), so they are not paired here.
+  // the board also captions each dialog: «Убрать проект» occurs first as the caption
+  ov('remove', 0, 'Убрать проект@1', openRemove, removeExtra(0)),
+  ov('after', 3, 'Сохранить', viaMenu('csv-export', '[data-after]'), [
+    ['hint', 'div[role=dialog] p@3', '.dialog p.hint'],
+    ['list', 'div[role=dialog] label:has(input[type=checkbox])@0', '.dialog .checks.after label@0'],
+    ['list id', 'text=csv-export@0', '.dialog .checks.after label b@0'],
+  ]),
+  ov('amend', 4, 'Отправить правку', viaMenu('api-pagination-fix', '[data-amend]'), [
+    ['hint', 'div[role=dialog] p@4', '.dialog p.hint'],
+    ['label', 'text=Что дополнить', 'text=Что дополнить'],
+    ['textarea', 'div[role=dialog] textarea@2', '.dialog textarea'],
+  ]),
+  ov('paths', 5, 'Разрешить', async (pg) => { await clickProject(pg); await pg.waitForTimeout(500); await pg.click('button:text-is("Разрешить пути…")'); }, [
+    ['text', 'div[role=dialog] p@5', '.dialog p.paths'],
+    ['path row', 'div[role=dialog] label:has(code)@0', '.dialog .checks.paths label@0'],
+    ['path code', 'div[role=dialog] label code@0', '.dialog .checks.paths code@0'],
+  ]),
+);
+// the shots of the overlays board: one per dialog of the panel and the whole mockup board once
+screens.filter(s => s.name === 'overlays').forEach((s) => { s.shots = [{ name: 'overlays-' + s.part, clip: { m: { x: 0, y: 0, width: 1800, height: 1100 }, p: { x: 680, y: 160, width: 560, height: 620 } } }]; });
+
+const menuRel = { m: 'div[role=menu]', p: '.task-menu' };
+const mi = (name, m, p) => ({ name, m, p: p || m, rel: menuRel });
+const toastRel = { m: 'div[role=status]', p: '#toast' };
+screens.push(
+  { name: 'menu', w: 1920, mockup: 'Menu.dc.html', panel: '?demo=board', act: { p: viaMenu('login-rate-limit') },
+    items: [
+      { name: 'menu', m: menuRel.m, p: menuRel.p },
+      mi('item Разрешить пути', 'box=Разрешить пути…', '.task-menu [data-allow]'), mi('item После', 'box=После…', '.task-menu [data-after]'),
+      mi('item Пауза', 'box=Пауза'), mi('item Снять', 'box=Снять'),
+      // the separator above «Снять»: the demo task has no sessions, so the panel menu has only this one
+      mi('separator', 'div[role=separator]@1', '.task-menu .menu-sep:last-of-type'),
+    ],
+    shots: [{ name: 'menu', clip: { m: { x: 0, y: 0, width: 260, height: 400 }, p: { x: 1240, y: 300, width: 280, height: 460 } } }] },
+  { name: 'legend', w: 1920, mockup: 'Legend.dc.html', panel: '?demo=board', act: { p: async (pg) => { await pg.click('#helpbtn'); } },
+    items: (() => { const rel = { m: 'div[role=dialog]', p: '.tlegend' }; const r = (name, m, p) => ({ name, m, p: p || m, rel }); return [
+      { name: 'window', m: rel.m, p: rel.p },
+      r('title', 'h2', '.tlegend h2'), r('close', 'button[aria-label="Закрыть"]', '.tlegend .dh button'),
+      r('swatch list', 'div[role=dialog] > div:nth-child(2)', '.tlegend .sw'),
+      r('first row', 'text=шаг пройден', 'text=шаг пройден'),
+      r('swatch', 'div[role=dialog] i@0', '.tlegend .lsw@0'),
+      r('note', 'text=Метка «держит…» и зависимости в бруске подсвечивают связанные задачи.', '.tlegend p.lgnote'),
+      r('foot code', 'code@0', '.tlegend p.foot code@0'),
+    ]; })(),
+    shots: [{ name: 'legend', clip: { m: { x: 0, y: 0, width: 580, height: 640 }, p: { x: 660, y: 140, width: 600, height: 800 } } }] },
+  { name: 'toast', w: 1920, mockup: 'Toast.dc.html', panel: '?demo=board',
+    act: { p: async (pg) => { await pg.evaluate(() => toast('Задача csv-export снята', { label: 'Вернуть', run() {} })); } },
+    items: [
+      { name: 'toast', m: toastRel.m, p: toastRel.p },
+      { name: 'text', m: 'text=Задача csv-export снята', p: 'text=Задача csv-export снята', rel: toastRel },
+      { name: 'undo', m: 'box=Вернуть', p: '#toast button', rel: toastRel },
+    ],
+    shots: [{ name: 'toast', clip: { m: { x: 0, y: 0, width: 440, height: 60 }, p: { x: 262, y: 1000, width: 440, height: 70 } } }] },
 );
 
 module.exports = { screens };

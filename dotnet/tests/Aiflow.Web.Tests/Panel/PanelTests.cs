@@ -718,6 +718,52 @@ public sealed partial class PanelTests : IDisposable
     }
 
     [Fact]
+    public void Overlays_keep_the_values_fitted_to_the_mockup()
+    {
+        var page = File.ReadAllText(PluginFile("ui.html"));
+
+        // dialogs (Dialog, StatesOverlays): the window stands 240 px from the top, the close button is 24×24
+        Assert.Contains("padding: min(240px, 22vh) 16px 16px;", page, StringComparison.Ordinal);
+        Assert.Contains(".dialog .dh .icon-btn { padding: 4px; margin: 0; }", page, StringComparison.Ordinal);
+        Assert.Contains(".dialog p.lead { line-height: 1.55; }", page, StringComparison.Ordinal);
+        Assert.Contains(".dialog .note code { font-size: 12px; }", page, StringComparison.Ordinal);
+        Assert.Contains(".dialog .checks.after b { font-weight: 600; }", page, StringComparison.Ordinal);
+        Assert.Contains(".dialog .checks.paths code { font-size: 12.5px; line-height: normal; }", page, StringComparison.Ordinal);
+        Assert.Contains("<textarea name=\"text\" rows=\"4\"></textarea>", page, StringComparison.Ordinal);
+        // add project in its bad state (BoardSplitAddProjectBad)
+        Assert.Contains(".scrim.addp-scrim { padding-top: min(170px, 16vh); }", page, StringComparison.Ordinal);
+        Assert.Contains(".addp-dlg .pchecks.bad { background: var(--fail-soft); color: var(--fail-text);", page, StringComparison.Ordinal);
+        Assert.Contains(".addp-dlg .pchecks .l { display: flex; gap: 8px; }", page, StringComparison.Ordinal);
+        Assert.Contains(".addp-dlg p.foot { font-size: 12.5px; color: var(--muted); line-height: 1.45; }", page, StringComparison.Ordinal);
+        // «⋯» menu (Menu), «?» legend (Legend), toast (Toast)
+        Assert.Contains("box-shadow: var(--sh-menu); font-size: 13.5px; }", page, StringComparison.Ordinal);
+        Assert.Contains(".dialog.tlegend .dh .icon-btn { padding: 6px; margin: -4px -6px 0 0; }", page, StringComparison.Ordinal);
+        Assert.Contains(".tlegend p.foot code { font-size: 12.5px; }", page, StringComparison.Ordinal);
+        Assert.Contains("min-height: 0; padding: 6px 8px; border-radius: 6px; line-height: 18px; }", page, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Red_base_alert_has_the_short_tail_only_for_a_red_integration_branch()
+    {
+        var page = File.ReadAllText(PluginFile("ui.html"));
+
+        // integration_red without a title and not a rerun: the mockup tail; the other cases keep hold.lifts
+        Assert.Contains("const redTail = hold && !hold.title && !hold.rerun && (hold.reasons || []).includes(\"integration_red\")", page, StringComparison.Ordinal);
+        Assert.Contains("? T(\"ревью и мерж — после зелёной сборки\", \"review and merge — after a green build\") : esc(hold && hold.lifts);", page, StringComparison.Ordinal);
+        Assert.Contains("${T(\": задачи планируются и пишутся как обычно, \", \": tasks are planned and written as usual, \")}${redTail}.</span>", page, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Failed_build_link_in_the_hold_chip_is_not_underlined()
+    {
+        var page = File.ReadAllText(PluginFile("ui.html"));
+
+        Assert.Contains(".chip.q-paused a { text-decoration: none; }", page, StringComparison.Ordinal);
+        // the goal header row does not wrap: only the title shrinks
+        Assert.Contains(".goal-group > .tl1 .glead { display: flex; align-items: center; gap: 10px; flex: 0 1 auto; min-width: 0; }", page, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Plugin_template_has_all_placeholders()
     {
         PanelAssets.Create(File.ReadAllText(PluginFile("ui.html")), [], [], []);

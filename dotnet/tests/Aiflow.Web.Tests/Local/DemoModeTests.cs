@@ -208,6 +208,27 @@ public sealed class DemoModeTests() : LocalCase("ru")
     }
 
     [Fact]
+    public async Task Probe_of_the_fixed_demo_folder_answers_not_a_git_repository()
+    {
+        await using var host = await DemoHost.StartAsync("board");
+        var body = JsonSerializer.Serialize(new { action = "probe_project", value = " " + DemoPanel.NoGitFolder + " " });
+
+        var bad = await host.SendAsync(HttpMethod.Post, "/api/action", body);
+        var other = await host.SendAsync(HttpMethod.Post, "/api/action", """{"action":"probe_project","value":"C:\\work\\webshop"}""");
+
+        Assert.Equal(HttpStatusCode.OK, bad.Status);
+        Assert.True(bad.Json.GetProperty("ok").GetBoolean());
+        Assert.True(bad.Json.GetProperty("exists").GetBoolean());
+        Assert.False(bad.Json.GetProperty("git").GetBoolean());
+        Assert.False(bad.Json.GetProperty("registered").GetBoolean());
+        Assert.Equal(DemoPanel.NoGitFolder, bad.Json.GetProperty("path").GetString());
+        // any other folder gets the generic demo answer, not the not-a-git one
+        Assert.False(other.Json.TryGetProperty("git", out _));
+        Assert.Equal("демо-режим: действие не выполнено", other.Json.GetProperty("notice").GetString());
+        Assert.Empty(Directory.EnumerateFileSystemEntries(Env.AiflowHome));
+    }
+
+    [Fact]
     public async Task Machine_settings_and_the_update_check_answer_from_the_fixture()
     {
         await using var host = await DemoHost.StartAsync("noprojects");
