@@ -108,6 +108,20 @@ public sealed class DemoModeTests() : LocalCase("ru")
         var round = goal.GetProperty("goal_info").GetProperty("log")[0];
         Assert.Equal((3, 3), (round.GetProperty("total").GetInt32(), round.GetProperty("merged").GetInt32()));
 
+        // the merged tasks of the past rounds keep their sessions for the All steps window
+        var past = (await host.GetAsync("/api/state")).Json.GetProperty("projects").EnumerateArray()
+            .SelectMany(p => p.GetProperty("tasks").EnumerateArray())
+            .Where(t => t.GetProperty("state").GetString() == "merged" && t.TryGetProperty("goal", out var g) && g.ValueKind == JsonValueKind.String)
+            .ToList();
+        Assert.NotEmpty(past);
+        foreach (var t in past)
+        {
+            var steps = t.GetProperty("session_steps");
+            Assert.NotEmpty(t.GetProperty("sessions").EnumerateArray());
+            Assert.Contains(steps.GetProperty("items").EnumerateArray(), i => i.GetProperty("kind").GetString() == "reviewer");
+            Assert.NotEmpty(steps.GetProperty("rounds").EnumerateArray());
+        }
+
         var outOf = Goal((await host.GetAsync("/api/state", cookie: "goalout")).Json);
         Assert.Equal(("needs_human", "out"), (outOf.GetProperty("state").GetString(),
             outOf.GetProperty("goal_info").GetProperty("state").GetString()));
@@ -134,6 +148,43 @@ public sealed class DemoModeTests() : LocalCase("ru")
         Assert.NotEmpty(empty);
         Assert.All(empty, p => Assert.Equal(0, p.GetProperty("tasks").GetArrayLength()));
         Assert.Equal(0, none.GetArrayLength());
+    }
+
+    private static string[][] GroupKeys(JsonElement state) => [.. state.GetProperty("project_groups").EnumerateArray()
+        .Select(g => g.GetProperty("keys").EnumerateArray().Select(k => k.GetString()!).ToArray())];
+
+    [Fact]
+    public async Task Demo_groups_show_the_shop_group_only_where_both_projects_are_and_the_action_changes_them()
+    {
+        await using var host = await DemoHost.StartAsync("board");
+
+        var board = (await host.GetAsync("/api/state")).Json;
+        Assert.Equal([["shop-api", "billing-worker"]], GroupKeys(board));
+        // the demo id is a valid one: normalization keeps the group
+        Assert.Single(ProjectGroups.Normalize(ProjectGroups.ToJson(DemoFixture.DemoGroups())));
+        Assert.Equal("Магазин", board.GetProperty("project_groups")[0].GetProperty("name").GetString());
+        foreach (var name in new[] { "goal", "goalreached", "empty" })
+        {
+            Assert.Single(GroupKeys((await host.GetAsync("/api/state", cookie: name)).Json));
+        }
+
+        foreach (var name in new[] { "rows", "console", "noprojects" })
+        {
+            Assert.Empty(GroupKeys((await host.GetAsync("/api/state", cookie: name)).Json));
+        }
+
+        var leave = await host.SendAsync(HttpMethod.Post, "/api/action", """{"action":"project_groups","op":"leave","key":"billing-worker"}""");
+        Assert.Equal(HttpStatusCode.OK, leave.Status);
+        Assert.True(leave.Json.GetProperty("ok").GetBoolean());
+        Assert.Empty(GroupKeys((await host.GetAsync("/api/state")).Json));
+
+        var join = await host.SendAsync(HttpMethod.Post, "/api/action",
+            """{"action":"project_groups","op":"join","key":"billing-worker","target":"shop-api"}""");
+        Assert.Equal(HttpStatusCode.OK, join.Status);
+        Assert.Equal([["shop-api", "billing-worker"]], GroupKeys((await host.GetAsync("/api/state")).Json));
+
+        var bad = await host.SendAsync(HttpMethod.Post, "/api/action", """{"action":"project_groups","op":"join","key":"nobody","target":"shop-api"}""");
+        Assert.Equal(HttpStatusCode.BadRequest, bad.Status);
     }
 
     [Fact]

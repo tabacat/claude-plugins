@@ -5,7 +5,7 @@ import { $, CHEV, FOLDER, GEAR, LOC, SERVER, T, WARN, api, esc, folderBtn, pl, p
 import { many } from "./dialogs.js";
 import { dis, fullTime, projClosed, renderUsage, sortProjects, time, toggleProject } from "./actions.js";
 import { renderLimits } from "./limits.js";
-import { reasonName, renderStats, renderUsagePage } from "./usage.js";
+import { reasonName, renderUsagePage } from "./usage.js";
 import { checkSel, isEnded, paintSteps, renderProjList, renderSteps, saveSel } from "./columns.js";
 import { setGoalLog } from "./goals.js";
 import { buildDeps, taskAt } from "./deps.js";
@@ -225,7 +225,6 @@ export function render(s) {
     : SERVER ? renderNodeGroups(shown) : sortProjects(shown).map(renderProject).join(""));
   // расход: у сервера — прежняя таблица из состояния, у службы — лимиты слева и окно «Расход» по /api/usage
   if (SERVER) renderUsage(); else { renderLimits(s); renderUsagePage(); }
-  renderStats();
   renderEvents();
   renderSettingsProjects();
   renderTabs();

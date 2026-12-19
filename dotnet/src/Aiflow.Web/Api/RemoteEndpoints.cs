@@ -1,4 +1,5 @@
 using System.Text.Json.Nodes;
+using Aiflow.Core;
 using Aiflow.Server.Auth;
 using Aiflow.Server.Commands;
 using Aiflow.Server.Modes;
@@ -57,6 +58,12 @@ public static class RemoteEndpoints
         if (mode.StateHasLimits)
         {
             state["limits"] = LimitsInfo(context.RequestServices.GetService<IPanelLimits>());
+        }
+
+        if (mode.StateHasGroups)
+        {
+            var keys = projects.OfType<JsonObject>().Select(p => p["key"]?.GetValue<string>()).OfType<string>().ToHashSet(StringComparer.Ordinal);
+            state["project_groups"] = ProjectGroups.ToJson(ProjectGroups.Visible(GlobalSettings.ReadGroups(), keys.Contains));
         }
 
         state["projects"] = projects;

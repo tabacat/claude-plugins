@@ -95,7 +95,9 @@ public sealed partial class LocalModeTests() : LocalCase("ru")
 
         Assert.Equal(HttpStatusCode.OK, reply.Status);
         var state = reply.Json;
-        Assert.Equal(["version", "lang", "service", "now", "node", "limits", "projects"], state.EnumerateObject().Select(p => p.Name));
+        Assert.Equal(["version", "lang", "service", "now", "node", "limits", "project_groups", "projects"],
+            state.EnumerateObject().Select(p => p.Name));
+        Assert.Equal(0, state.GetProperty("project_groups").GetArrayLength());
         Assert.Equal(JsonValueKind.Null, state.GetProperty("node").ValueKind);
         Assert.Equal(JsonValueKind.Null, state.GetProperty("limits").ValueKind);
         Assert.Equal(BuildInfo.Version, state.GetProperty("version").GetString()); // numeric, also for a dev build
@@ -200,6 +202,30 @@ public sealed partial class LocalModeTests() : LocalCase("ru")
         var state = (await host.GetAsync("/api/state")).Json;
 
         Assert.False(state.TryGetProperty("limits", out _));
+    }
+
+    [Fact]
+    public async Task State_carries_the_groups_of_the_machine_cut_to_the_projects_it_lists()
+    {
+        File.WriteAllText(GlobalSettings.ConfigPath(), """
+            {"project_groups": [
+              {"id": "g00000001", "name": "Shop", "keys": ["a", "b", "offline"], "collapsed": true},
+              {"id": "g00000002", "name": "Other", "keys": ["c", "offline-2"]}
+            ]}
+            """);
+        await using var host = await LocalHost.StartAsync(s =>
+        {
+            s.AddSingleton<IProjectSource>(new FakeSource("a", "b", "c"));
+            s.AddSingleton<IActionTarget>(new FakeTarget());
+        });
+
+        var groups = (await host.GetAsync("/api/state")).Json.GetProperty("project_groups").EnumerateArray().ToList();
+
+        var group = Assert.Single(groups);
+        Assert.Equal(("g00000001", "Shop", true), (group.GetProperty("id").GetString(), group.GetProperty("name").GetString(),
+            group.GetProperty("collapsed").GetBoolean()));
+        Assert.Equal(["a", "b"], group.GetProperty("keys").EnumerateArray().Select(k => k.GetString()));
+        Assert.Contains("offline-2", File.ReadAllText(GlobalSettings.ConfigPath()), StringComparison.Ordinal); // the file keeps them
     }
 
     [Fact]
