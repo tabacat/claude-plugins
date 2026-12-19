@@ -124,13 +124,6 @@ export function time(iso) {
 
 export function tokens(n) { return n >= 1e6 ? (n / 1e6).toFixed(1) + "M" : n >= 1e3 ? Math.round(n / 1e3) + "k" : String(n || 0); }
 export function num(n) { return (n || 0).toLocaleString(LOC()); }
-// the console meta row: "$0.89 · 211k", only the parts the session has
-export function conCost(s) {
-  const parts = [];
-  if (s.cost != null) parts.push("$" + Number(s.cost).toFixed(2));
-  if (s.tokens != null) parts.push(tokens(s.tokens));
-  return parts.length ? `<span>${parts.join(" · ")}</span>` : "";
-}
 export function shortModel(m) { return String(m || "?").replace(/^claude-/, ""); }
 
 export function money(v) { return v == null ? "—" : "$" + (v >= 100 ? v.toFixed(0) : v >= 0.995 ? v.toFixed(2) : v > 0 ? v.toFixed(3) : "0"); }

@@ -95,8 +95,8 @@ function limitsScreen(providers) {
 const CON_D = `const A = q('aside#steps'), TL = q('[role=tablist]', A), S = q('section[aria-label^="Консоль сессии"]', A);`;
 const CON_P = `const A = q('#steps'), TL = q('.stabs', A), S = q('#cbody');`;
 const CON_PARTS_D = `const H = k(S, 0), TAB = q('[role=tab][aria-selected=true]', TL) && q('[role=tab][aria-selected=true]', TL).parentElement,
-  PK = q('button[aria-haspopup=listbox]', H), ACTS = k(H, -1), LOG = q('[role=log]', S), FOOT = k(S, -1);`;
-const CON_PARTS_P = `const H = q('#chead'), TAB = q('.ctab.on', TL), PK = q('.cpickbtn', H), ACTS = q('.cacts', H), LOG = q('#clog'), FOOT = q('#cfoot'), OUT = q('#ctext') && !q('#ctext').hidden && q('#ctext').offsetParent ? q('#ctext') : LOG;`;
+  PK = q('button[aria-haspopup=listbox]', H), ACTS = k(H, -1), LOG = q('[role=log]', S);`;
+const CON_PARTS_P = `const H = q('#chead'), TAB = q('.ctab.on', TL), PK = q('.cpickbtn', H), ACTS = q('.cacts', H), LOG = q('#clog'), OUT = q('#ctext') && !q('#ctext').hidden && q('#ctext').offsetParent ? q('#ctext') : LOG;`;
 const CON_READY_D = `document.querySelector('aside#steps section[aria-label^="Консоль сессии"] [role=log] > div')`;
 const CON_READY_P = `document.querySelector('[data-act=open_session]') && document.querySelector('#coordbtn')`;
 
@@ -144,8 +144,8 @@ function paginationRibbon(page) {
   });
 }
 
-// the geometry of the console block: tab strip, header, body, input line
-function conPairs({ tab = true, picker = true, stop = false, bar = false, foot = true, list = false, model = true } = {}) {
+// the geometry of the console block: tab strip, header, body
+function conPairs({ tab = true, picker = true, stop = false, bar = false, list = false } = {}) {
   const out = [];
   if (tab) out.push(
     { name: 'column', d: 'A', p: 'A', g: 'wh', s: 'fill' },
@@ -203,23 +203,9 @@ function conPairs({ tab = true, picker = true, stop = false, bar = false, foot =
   // The output's padding (12/14/8) is the inset of the terminal host in the panel, so the box is compared, not the padding
   // (the terminal draws on a canvas, so its text has no element to measure: its font, 14 px Cascadia Mono at line-height 1,
   // is listed in the PR as a deliberate difference)
-  out.push({ name: 'output', d: 'LOG', p: `OUT`, g: 'xywh', s: 'color' });
-  if (foot && foot !== 'none') out.push(
-    { name: 'input block', d: 'FOOT', p: 'FOOT', g: 'xwh', s: 'fill' },
-    // the line's own colour is the design's inherited #1c211d, which every text in it overrides: the hint is compared below
-    { name: 'input line', d: 'k(FOOT, 0)', p: `q('.cin', FOOT)`, g: 'xwh', s: 'fill' },
-    { name: 'input mark', d: 'k(FOOT, 0, 0)', p: `q('.gt', FOOT)`, g: 'xywh', s: 'type' },
-    { name: 'input hint', d: 'k(FOOT, 0, 1)', p: `k(q('.cin', FOOT), 1)`, g: 'xwh', s: 'type' },
-    ...(stop ? [{ name: 'input caret', d: 'k(FOOT, 0, 2)', p: `k(q('.cin', FOOT), 2)`, g: 'xywh', s: 'fill' }] : []),
-    { name: 'meta', d: 'k(FOOT, 1)', p: `q('.cmeta', FOOT)`, g: 'xwh', s: 'type' },
-    { name: 'meta session', d: 'k(FOOT, 1, -1)', p: `q('.cmeta .sid', FOOT)`, g: 'yh', s: 'type' },
-  );
-  if (foot && model) out.push(
-    { name: 'meta model', d: 'k(FOOT, 1, 0)', p: `k(q('.cmeta', FOOT), 0)`, g: 'xyh', s: 'type' },
-    // context share and cost with tokens: the spans after the model, in the mockup's order
-    { name: 'meta context', d: 'k(FOOT, 1, 1)', p: `[...q('.cmeta', FOOT).querySelectorAll('span:not(.sid)')][1]`, g: 'xyh', s: 'type' },
-    { name: 'meta cost', d: 'k(FOOT, 1, 2)', p: `[...q('.cmeta', FOOT).querySelectorAll('span:not(.sid)')][2]`, g: 'xyh', s: 'type' },
-  );
+  // The design's input line and session meta under the output show what the session's own program draws in the terminal;
+  // the panel draws nothing under it, so its output is taller and the height is not compared
+  out.push({ name: 'output', d: 'LOG', p: `OUT`, g: 'xyw', s: 'color' });
   return out;
 }
 // a screen of BoardSplit with the console open ↔ the demo panel with the task's console open
@@ -245,8 +231,7 @@ function statesScreen(card, openPanel, opts) {
       anchor: 'S', shot: 'S' },
     panel: { path: '/?demo=console', ready: CON_READY_P, setup: openPanel, prelude: `const S = q('#cbody'), TL = null;\n${CON_PARTS_P.replace(", TAB = q('.ctab.on', TL)", ', TAB = null')}`, anchor: 'S', shot: 'S' },
     // the card is 560 px high, the panel's column 1080: what hangs on the bottom edge is compared by x, w and h only
-    pairs: conPairs({ tab: false, ...opts }).map(x => x.name === 'console' || x.name === 'output' ? { ...x, g: 'xw' }
-      : ['input mark', 'meta', 'meta model', 'meta context', 'meta cost', 'meta session'].includes(x.name) ? { ...x, g: (x.g || '').replace('y', '') } : x),
+    pairs: conPairs({ tab: false, ...opts }).map(x => x.name === 'console' || x.name === 'output' ? { ...x, g: 'xw' } : x),
   };
 }
 
@@ -293,7 +278,7 @@ export const SCREENS = {
   }), {}, undefined, paginationRibbon),
   // the list of api-pagination-fix (6 sessions) is the mockup's; the panel's demo task has the same steps through the route
   'console-picker': conScreen('project/BoardSplitConsole.dc.html', openCon('api-pagination-fix', openPicker), { list: true, stop: true }, designPicker, paginationRibbon),
-  'console-coordinator': conScreen('project/BoardSplitCoordinator.dc.html', openCoord, { picker: false, stop: true, model: false }),
+  'console-coordinator': conScreen('project/BoardSplitCoordinator.dc.html', openCoord, { picker: false, stop: true }),
   'console-states-ask': statesScreen(0, openCon('push-settings'), { picker: false }),
   'console-states-elsewhere': statesScreen(1, openCon('csv-export'), { picker: false, bar: true }),
   'console-states-idle': statesScreen(2, openCon('refund-webhook'), { picker: false }),

@@ -3,7 +3,6 @@
 import { S } from "./state.js";
 import { $, CON_WIN, SERVER, T, api, esc, pname, toast, toastErr } from "./core.js";
 import { ROLE_NAME, findTask, msgsHtml, project } from "./dialogs.js";
-import { conCost } from "./actions.js";
 import { isEnded, railPaint } from "./columns.js";
 import { blockersOf, refOf } from "./deps.js";
 import { SS_ROLE, ssContinuation, ssItems, ssRole, ssWord } from "./bricks.js";
@@ -138,16 +137,6 @@ function conMode(c, cls) {
   if (c.state === "exited") return "ended";
   return cls === "wait" ? "ask" : cls === "run" ? "live" : "idle";
 }
-const CON_HINT = {
-  live: () => T("Сообщение в сессию · Enter — отправить, Shift+Enter — новая строка", "Message to the session · Enter to send, Shift+Enter for a new line"),
-  idle: () => CON_HINT.live(),
-  ask: () => T("Ответ выбирается стрелками выше", "Pick the answer with the arrows above"),
-  elsewhere: () => T("Только просмотр", "View only"),
-  ended: () => T("Сессия завершена — продолжить можно из меню задачи", "The session has ended — continue it from the task menu"),
-  none: () => T("Сессия начнётся, когда до задачи дойдёт очередь", "The session starts when the queue reaches the task"),
-  connect: () => T("Подключение…", "Connecting…"),
-  error: () => T("Нет связи с консолью службы", "No connection to the service console"),
-};
 // Роль, слово и цвет состояния вкладки. «Ждёт ответа» — только когда сама сессия ждёт ввода (task.session.waiting).
 export function conInfo(c) {
   const item = conItemOf(c), t = item ? findTask(c.project, c.task) : null;
@@ -247,13 +236,6 @@ export function conPaint() {
   }
   setHTML($("chead"), `<span class="cdot ${cls}"></span>${name}${conPicker(c, item, roleText)}`
     + `<span class="cstate ${cls}">${st}</span><span class="cacts">${acts.join("")}</span>`);
-  // строка ввода: подсказка режима (сам ввод — в терминале) и сведения о сессии — модель и её номер
-  const sid = text ? (item && item.sid) || c.sid : c.sid;
-  const sess = (t && (t.sessions || []).find(x => x.id === sid)) || {};
-  const foot = $("cfoot");
-  foot.hidden = false;
-  setHTML(foot, `<button type="button" class="cin${mode === "live" ? " on" : ""}" data-cact="focus" tabindex="-1"><span class="gt" aria-hidden="true">&gt;</span><span class="ht">${esc(CON_HINT[mode]())}</span>${mode === "live" ? `<span class="caret" aria-hidden="true"></span>` : ""}</button>`
-    + `<div class="cmeta">${sess.model ? `<span>${esc(sess.model)}</span>` : ""}${sess.context != null ? `<span>${T("контекст ", "context ")}${sess.context}%</span>` : ""}${conCost(sess)}${sid ? `<span class="sid">${T("сессия", "session")} ${esc(String(sid).slice(0, 8))}</span>` : ""}</div>`);
   const bar = $("cbar");
   bar.hidden = c.state !== "elsewhere" || c.conn === "error";
   setHTML(bar, bar.hidden ? "" : `<span class="txt">${T("Сессия открыта в другом окне. Здесь видно, что она делает; писать можно, только забрав её сюда.",
@@ -296,7 +278,6 @@ function conWinGone() {
   $("stepsbody").hidden = true;
   $("cbody").hidden = false;
   $("cbar").hidden = true;
-  $("cfoot").hidden = true;
   document.title = "aiflow";
   const note = $("cnote");
   if (!CON.gone) {  // список консолей ещё не пришёл

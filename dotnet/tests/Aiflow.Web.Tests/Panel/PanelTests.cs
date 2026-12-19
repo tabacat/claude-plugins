@@ -777,18 +777,9 @@ public sealed partial class PanelTests : IDisposable
         Assert.Contains("T(`Круг ${k} · решение`", page, StringComparison.Ordinal);
         Assert.Contains("T(\"сессия цели\", \"goal session\")", page, StringComparison.Ordinal);
         Assert.Contains("T(\"ждёт вас\", \"waits for you\")", page, StringComparison.Ordinal);
-        // each mode has its own input hint; «Прервать» only while the session works
-        foreach (var hint in new[]
-        {
-            "Сообщение в сессию · Enter — отправить, Shift+Enter — новая строка",
-            "Ответ выбирается стрелками выше",
-            "Только просмотр",
-            "Сессия завершена — продолжить можно из меню задачи",
-            "Сессия начнётся, когда до задачи дойдёт очередь",
-        })
-        {
-            Assert.Contains(hint, page, StringComparison.Ordinal);
-        }
+        // the terminal has its own input line: the panel draws no input bar under it; «Прервать» only while the session works
+        Assert.DoesNotContain("cfoot", whole, StringComparison.Ordinal);
+        Assert.DoesNotContain("Сообщение в сессию", whole, StringComparison.Ordinal);
         Assert.Contains("if (mode === \"live\") acts.push(`<button type=\"button\" class=\"cbtn\" data-cact=\"esc\"", page, StringComparison.Ordinal);
         Assert.Contains("T(\" · ещё не начат\", \" · not started yet\")", page, StringComparison.Ordinal);
         Assert.Contains("T(\"Не начнётся, пока не готова: \"", page, StringComparison.Ordinal);
