@@ -545,10 +545,10 @@ public sealed class PanelActionsTests : PanelCase
             ["value"] = new JsonObject { ["path"] = path, ["base"] = baseBranch, ["concurrency"] = concurrency }.ToJsonString(),
         });
 
-    private LocalActions ServicePanel(List<string> registered)
+    private LocalActions ServicePanel(List<string> registered, ServiceSeams? seams = null)
     {
         var projects = new LocalProjects(() => [Root, .. registered], Clock);
-        var context = new PanelContext(Seams, projects, wake: () => { })
+        var context = new PanelContext(seams ?? Seams, projects, wake: () => { })
         {
             Register = root =>
             {
@@ -619,6 +619,27 @@ public sealed class PanelActionsTests : PanelCase
             Assert.True(File.Exists(Path.Combine(repo, ".claude", "settings.json")));
             Assert.True(File.Exists(Path.Combine(repo, ".claude", "launch.json")));
             Assert.True(File.Exists(Path.Combine(repo, ".github", "workflows", "ci.yml")));
+        }
+        finally
+        {
+            Drop(repo);
+        }
+    }
+
+    [Fact]
+    public void Add_refuses_and_does_not_register_when_the_github_labels_are_not_created()
+    {
+        var repo = Folder(git: true);
+        try
+        {
+            var registered = new List<string>();
+            var gh = new Aiflow.Testing.FakeGh { CallRc = 1, CallError = "HTTP 403: Resource not accessible" };
+            var seams = Seams with { Which = name => name is "gh" or "wt.exe" ? name : null, Gh = _ => gh };
+            var (status, body) = AddProject(ServicePanel(registered, seams), repo);
+
+            Assert.Equal(400, status);
+            Assert.Contains("HTTP 403", Py.Str(body["error"]), StringComparison.Ordinal);
+            Assert.Empty(registered);
         }
         finally
         {

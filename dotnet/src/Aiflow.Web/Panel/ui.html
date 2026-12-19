@@ -1664,8 +1664,8 @@ function liveSessions(p) {
   let n = 0;
   for (const t of p.tasks || []) {
     if (isEnded(t)) continue;
-    if (t.session && t.session.state === "working") n++;
-    if (t.reviewer_session && t.reviewer_session.state === "working") n++;
+    // t.sessions — все живые сессии задачи (исполнитель и ревьюер, со state); reviewer_session состояния не несёт
+    n += (t.sessions || []).filter(x => x && x.state === "working").length;
   }
   return n;
 }
@@ -1769,7 +1769,7 @@ async function addProject() {
   });
   if (!r) return;
   toast(T(`Проект ${r.name} добавлен в службу`, `Project ${r.name} is added to the service`));
-  if (r.key) selProj = r.key;
+  if (r.key) { selProj = r.key; stepScope = "one"; saveSel(); }
   load();
 }
 

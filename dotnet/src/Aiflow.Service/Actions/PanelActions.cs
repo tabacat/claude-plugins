@@ -288,7 +288,15 @@ public sealed partial class PanelActions
         {
             var seams = _c.Seams;
             var command = seams.Executable is { Length: > 0 } exe ? new[] { exe } : null;
-            ProjectSetup.Init(root, store, new SetupTools(seams.Run, command, seams.Which, seams.Gh), baseBranch, concurrency);
+            // the panel has no console for the lines of aiflow init: a step that did not go through (the GitHub labels) or
+            // that was left for the user (launch.json with comments) is the error of the dialog, and the project is not added
+            var failed = new List<string>();
+            ProjectSetup.Init(root, store, new SetupTools(seams.Run, command, seams.Which, seams.Gh), baseBranch, concurrency,
+                failed, failed);
+            if (failed.Count > 0)
+            {
+                return Error(400, string.Join("\n", failed));
+            }
         }
 
         register(root);

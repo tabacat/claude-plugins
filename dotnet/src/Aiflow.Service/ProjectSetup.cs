@@ -24,9 +24,12 @@ public static class ProjectSetup
     /// <summary>
     /// Sets up <paramref name="root"/> for the queue; → the lines of what was done. A new config takes
     /// <paramref name="baseBranch"/> (else the branch of <c>origin/HEAD</c>) and <paramref name="concurrency"/> when given.
-    /// The project is not registered here.
+    /// The project is not registered here. A step that did not go through and does not throw (the GitHub labels) also
+    /// goes to <paramref name="failures"/>; a step left as it was on purpose (<c>.claude/launch.json</c> with comments) also
+    /// goes to <paramref name="warnings"/>. The CLI prints every line either way; the panel refuses on a failure.
     /// </summary>
-    public static List<string> Init(string root, Store store, SetupTools tools, string? baseBranch = null, int? concurrency = null)
+    public static List<string> Init(string root, Store store, SetupTools tools, string? baseBranch = null, int? concurrency = null,
+        ICollection<string>? failures = null, ICollection<string>? warnings = null)
     {
         Directory.CreateDirectory(store.Runs);
         var created = new List<string>();
@@ -78,10 +81,21 @@ public static class ProjectSetup
 
         MergePermissions(Path.Combine(root, ".claude", "settings.json"), "templates/settings.json");
         created.Add(L(".claude/settings.json (права для фоновых сессий)", ".claude/settings.json (permissions for background sessions)"));
-        created.Add(SetupDesktopPreview(root, tools.Command));
+        var (preview, changed) = DesktopPreview(root, tools.Command);
+        created.Add(preview);
+        if (!changed)
+        {
+            warnings?.Add(preview);
+        }
+
         if (tools.Which("gh") is not null)
         {
-            created.Add(CreateLabels(tools.Gh(root), store));
+            var (labels, made) = CreateLabels(tools.Gh(root), store);
+            created.Add(labels);
+            if (!made)
+            {
+                failures?.Add(labels);
+            }
         }
 
         return created;
@@ -92,7 +106,10 @@ public static class ProjectSetup
     /// tab of Claude Desktop): one entry that connects to the running panel, one that starts the service with
     /// <paramref name="command"/> (left out when the command line of aiflow is not known). Other configurations stay.
     /// </summary>
-    public static string SetupDesktopPreview(string root, IReadOnlyList<string>? command)
+    public static string SetupDesktopPreview(string root, IReadOnlyList<string>? command) => DesktopPreview(root, command).Line;
+
+    // the line of setup_desktop_preview and whether launch.json was written (false: left as it was, the line says why)
+    private static (string Line, bool Changed) DesktopPreview(string root, IReadOnlyList<string>? command)
     {
         var port = Port(ServiceClient.GlobalConfig()["ui_port"]);
         var entries = new List<JsonNode>
@@ -119,10 +136,10 @@ public static class ProjectSetup
         {
             if (PyJson.Read(lp) is not JsonObject existing)
             {
-                return L(".claude/launch.json не тронут (в нём комментарии или нестандартный JSON) — "
+                return (L(".claude/launch.json не тронут (в нём комментарии или нестандартный JSON) — "
                     + "добавьте конфигурации aiflow вручную, см. README",
                     ".claude/launch.json is not changed (it has comments or non-standard JSON): "
-                    + "add the aiflow configurations by hand, see README");
+                    + "add the aiflow configurations by hand, see README"), false);
             }
 
             data = existing;
@@ -138,8 +155,8 @@ public static class ProjectSetup
             .ToList();
         data["configurations"] = new JsonArray([.. kept, .. entries]);
         PyJson.Write(lp, data);
-        return L(".claude/launch.json (панель aiflow в Browser pane Claude Desktop)",
-            ".claude/launch.json (the aiflow panel in the Browser pane of Claude Desktop)");
+        return (L(".claude/launch.json (панель aiflow в Browser pane Claude Desktop)",
+            ".claude/launch.json (the aiflow panel in the Browser pane of Claude Desktop)"), true);
     }
 
     /// <summary>The names of the queue labels in the project's settings (<c>LABEL_SPECS</c> order).</summary>
@@ -278,7 +295,7 @@ public static class ProjectSetup
 
     // not silent: without plan-approved the plan approval is not set (the queue creates the label itself later, when gh
     // then runs as an account with access, for example after gh_account in .aiflow/config.json)
-    private static string CreateLabels(IGh gh, Store store)
+    private static (string Line, bool Made) CreateLabels(IGh gh, Store store)
     {
         var names = LabelNames(store);
         var failed = new List<(string Name, string Error)>();
@@ -295,14 +312,14 @@ public static class ProjectSetup
 
         if (failed.Count == 0)
         {
-            return L("метки GitHub: ", "GitHub labels: ") + string.Join(", ", names);
+            return (L("метки GitHub: ", "GitHub labels: ") + string.Join(", ", names), true);
         }
 
         var error = failed[0].Error;
-        return L("метки GitHub НЕ созданы (", "GitHub labels are NOT created (") + string.Join(", ", failed.Select(f => f.Name))
+        return (L("метки GitHub НЕ созданы (", "GitHub labels are NOT created (") + string.Join(", ", failed.Select(f => f.Name))
             + "): " + (error.Length <= 200 ? error : error[..200])
             + L(". Проверьте аккаунт gh (gh_account в .aiflow/config.json) и запустите aiflow init снова",
-                ". Check the gh account (gh_account in .aiflow/config.json) and run aiflow init again");
+                ". Check the gh account (gh_account in .aiflow/config.json) and run aiflow init again"), false);
     }
 
     // int(global_config().get("ui_port") or DEFAULT_PORT)
