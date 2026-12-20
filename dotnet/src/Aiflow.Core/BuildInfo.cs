@@ -3,8 +3,8 @@ using System.Reflection;
 namespace Aiflow.Core;
 
 /// <summary>
-/// The version of the app: <c>MAJOR.MINOR.PATCH</c> (SemVer). <c>MAJOR.MINOR</c> is <c>AppVersionPrefix</c> of
-/// <c>Directory.Build.props</c>, <c>PATCH</c> the commits since the prefix changed (CI); a local build is <c>0.0.0-dev</c>.
+/// The version of the app (SemVer): a stable release <c>MAJOR.MINOR.PATCH</c>, a pre-release of master
+/// <c>MAJOR.MINOR.PATCH-&lt;n&gt;.g&lt;sha7&gt;</c> (<c>.github/scripts/app-version.sh</c>); a local build is <c>0.0.0-dev</c>.
 /// </summary>
 public static class BuildInfo
 {
@@ -46,6 +46,29 @@ public static class BuildInfo
         return cut >= 0 ? version[..cut] : version;
     }
 
-    /// <summary>A version with a pre-release part (<c>-dev</c>) or the zero version is a development build.</summary>
-    public static bool IsDevVersion(string version) => version.Contains('-', StringComparison.Ordinal) || Numeric(version) == "0.0.0";
+    /// <summary>
+    /// The pre-release part of a version, between <c>-</c> and <c>+</c>: <c>2.3.0-12.gabc1234</c> → <c>12.gabc1234</c>;
+    /// null when there is none.
+    /// </summary>
+    public static string? PrereleasePart(string version)
+    {
+        var dash = version.IndexOf('-', StringComparison.Ordinal);
+        if (dash < 0)
+        {
+            return null;
+        }
+
+        var plus = version.IndexOf('+', dash);
+        return plus >= 0 ? version[(dash + 1)..plus] : version[(dash + 1)..];
+    }
+
+    /// <summary>
+    /// A development build: the zero version (<c>0.0.0</c>) or the pre-release part <c>dev</c> (<c>1.0.3-dev</c>). A
+    /// released pre-release (<c>2.3.0-12.gabc1234</c>) is not.
+    /// </summary>
+    public static bool IsDevVersion(string version) =>
+        Numeric(version) == "0.0.0" || PrereleasePart(version) is { } pre && (pre == "dev" || pre.StartsWith("dev.", StringComparison.Ordinal));
+
+    /// <summary>A released pre-release (<c>2.3.0-12.gabc1234</c>): a pre-release part that is not a development build.</summary>
+    public static bool IsPrerelease(string version) => PrereleasePart(version) is not null && !IsDevVersion(version);
 }

@@ -142,6 +142,7 @@ public static class DemoFixture
         ["limits_pace_notify"] = true,
         ["limits_on_exhausted"] = "pause",
         ["claude_usage_poll"] = true,
+        ["update_channel"] = "stable",
         ["opencode_key_set"] = true,
     };
 
@@ -161,6 +162,17 @@ public static class DemoFixture
                 ["custom"] = false,
                 ["enabled"] = state != "off" && state != "missing" || usedBy.Length > 0,
                 ["state"] = state,
+                ["why"] = state switch
+                {
+                    "login" => Lang.L("нужен вход", "sign-in needed"),
+                    "missing" => Lang.L("не установлен", "not installed"),
+                    "error" => Lang.L("ошибка запуска", "start error"),
+                    "off" => Lang.L("отключён", "disabled"),
+                    _ => string.Empty,
+                },
+                ["efforts"] = Aiflow.Core.CliTools.CliCatalog.Find(id)?.Efforts is { } efforts
+                    ? new JsonArray([.. efforts.Select(e => (JsonNode?)e)]) : null,
+                ["session"] = Aiflow.Core.CliTools.CliCatalog.Find(id)?.Session ?? false,
                 ["version"] = version,
                 ["path"] = path,
                 ["login"] = login,
@@ -170,7 +182,8 @@ public static class DemoFixture
                 ["models_at"] = models.Length > 0 && id != "claude" ? "2026-12-20T09:40:00+00:00" : null,
                 ["models_error"] = null,
                 ["plugin"] = plugin,
-                ["used_by"] = new JsonArray([.. usedBy.Select(r => (JsonNode?)r)]),
+                // the roles of the defaults (project null) that chose this CLI
+                ["used_by"] = new JsonArray([.. usedBy.Select(r => (JsonNode?)new JsonObject { ["project"] = null, ["role"] = r })]),
             };
 
         var setup = scenario == ToolSetupName;
@@ -213,6 +226,7 @@ public static class DemoFixture
         ["update"] = true,
         ["latest"] = NextVersion(),
         ["latest_url"] = "https://github.com/example/aiflow/releases/latest",
+        ["channel"] = "stable",
     };
 
     /// <summary>
@@ -333,10 +347,11 @@ public static class DemoFixture
     };
 
     /// <summary>
-    /// The answer of <c>get_project_config</c>: a project with a few values of its own. For <c>set_project_config</c>
-    /// (<paramref name="request"/>) the answer has its values applied; nothing is kept.
+    /// The answer of <c>get_project_config</c>: a project with a few values of its own (an old scalar planner model). For
+    /// <c>set_project_config</c> (<paramref name="request"/>) the answer has its values applied; nothing is kept. In
+    /// <see cref="ToolStatesName"/> the reviewer is the added CLI: no model list, no effort.
     /// </summary>
-    public static JsonObject ProjectConfig(JsonObject? request)
+    public static JsonObject ProjectConfig(JsonObject? request, string scenario = DefaultScenario)
     {
         request = request?["value"] as JsonObject ?? request;
         var user = new JsonObject
@@ -345,7 +360,17 @@ public static class DemoFixture
             ["planner_model"] = "sonnet",
             ["reviewer_model"] = "opencode-go/deepseek-v4.1-flash",
             ["test_command"] = "docker run --rm -v \"$(pwd)\":/src:ro webshop-tests {args}",
+            ["folders"] = new JsonArray(
+                Folder(@"C:\Users\Winuser\.aiflow\design\shop-panel", "UI", "Макет панели: сверяться при задачах по интерфейсу. Что менять — в HANDOFF.md", "planner", "worker", "reviewer"),
+                Folder(@"D:\datasets\order-samples", "Примеры заказов", "Обезличенные заказы по типам (оплачен, возврат, отмена) — для тестов выгрузки и отчётов. Большие файлы, не копировать в репозиторий.", "worker"),
+                Folder(@"D:\specs\shop-api", "Спека API", "OpenAPI и договорённости с клиентами по формату ответов.", "planner", "reviewer")),
         };
+        if (scenario == ToolStatesName)
+        {
+            user["reviewer_tool"] = "custom-aider";
+            user["reviewer_model"] = string.Empty;
+        }
+
         foreach (var (key, value) in request?["set"] as JsonObject ?? [])
         {
             user[key] = value?.DeepClone();
@@ -358,15 +383,25 @@ public static class DemoFixture
 
         var defaults = Layer(Aiflow.Core.Settings.DefaultConfig(), ServiceDefaults());
         var output = ProjectOptions.Snapshot(Layer(defaults.DeepClone().AsObject(), user), user, local: true, defaults);
-        output["models"] = DemoModels();
+        output["models"] = DemoModels(scenario);
         return output;
     }
+
+    // an attached folder of the demo project file: read access, the roles in the order of the service
+    private static JsonObject Folder(string path, string label, string description, params string[] roles) => new()
+    {
+        ["path"] = path,
+        ["label"] = label,
+        ["description"] = description,
+        ["access"] = "read",
+        ["roles"] = new JsonArray(roles.Select(r => (JsonNode?)r).ToArray()),
+    };
 
     /// <summary>
     /// The answer of <c>get_default_config</c>: the service file sets the reviewer model for every project. For
     /// <c>set_default_config</c> (<paramref name="request"/>) the answer has its values applied; nothing is kept.
     /// </summary>
-    public static JsonObject DefaultConfig(JsonObject? request)
+    public static JsonObject DefaultConfig(JsonObject? request, string scenario = DefaultScenario)
     {
         request = request?["value"] as JsonObject ?? request;
         var service = ServiceDefaults();
@@ -385,7 +420,7 @@ public static class DemoFixture
 
         var builtIn = Aiflow.Core.Settings.DefaultConfig();
         var output = ProjectOptions.Snapshot(Layer(builtIn.DeepClone().AsObject(), service), service, local: true, builtIn, defaultsMode: true);
-        output["models"] = DemoModels();
+        output["models"] = DemoModels(scenario);
         return output;
     }
 
@@ -411,12 +446,20 @@ public static class DemoFixture
         return cfg;
     }
 
-    private static JsonObject DemoModels() => new()
+    // the model lists of the settings window and the tools of the role rows, cut as the detector cache gives them
+    private static JsonObject DemoModels(string scenario)
     {
-        ["opencode"] = new JsonArray("deepseek/deepseek-chat", "opencode-go/deepseek-v4.1-flash", "opencode-go/glm-5",
-            "opencode-go/kimi-k2.5", "openrouter/deepseek-v4.1", "openrouter/qwen3-coder"),
-        ["opencode_error"] = string.Empty,
-    };
+        string[] keep = ["id", "name", "state", "why", "models", "models_at", "models_error", "efforts", "session"];
+        var tools = (Tools(scenario)["tools"] as JsonArray ?? []).OfType<JsonObject>()
+            .Select(t => (JsonNode?)new JsonObject(keep.Select(k => KeyValuePair.Create(k, t[k]?.DeepClone()))));
+        return new()
+        {
+            ["opencode"] = new JsonArray("deepseek/deepseek-chat", "opencode-go/deepseek-v4.1-flash", "opencode-go/glm-5",
+                "opencode-go/kimi-k2.5", "openrouter/deepseek-v4.1", "openrouter/qwen3-coder"),
+            ["opencode_error"] = string.Empty,
+            ["tools"] = new JsonArray([.. tools]),
+        };
+    }
 
     /// <summary>The answer of <c>/api/version</c>.</summary>
     public static JsonObject Version() => new() { ["version"] = VersionInfo() };
@@ -592,6 +635,7 @@ public static class DemoFixture
     {
         ["build"] = BuildInfo.Version,
         ["release_url"] = null,
+        ["channel"] = "stable",
         ["can_update"] = true,
         ["reason"] = string.Empty,
         ["harnesses"] = new JsonArray(new JsonObject
@@ -805,7 +849,12 @@ public static class DemoFixture
         });
         tasks.Insert(0, goal);
         return Project("analytics", "main", 2, now, tasks,
-            baseCi: BaseCi(now, "main", "ok", ("CI", "ok"), ("CD", "ok")));
+            baseCi: BaseCi(now, "main", "ok", ("CI", "ok"), ("CD", "ok")),
+            folders:
+            [
+                AttachedFolder(now, @"D:\data\crm-exports", "Выгрузки CRM", "Сырые выгрузки CRM за 2026 — образцы для тестов витрины", "read", files: 240, minutesAgo: 3000),
+                AttachedFolder(now, @"D:\specs\funnel-metrics", "Спека метрик", "Определения метрик воронки", "read", missing: true),
+            ]);
     }
 
     private static JsonObject BillingWorker(DateTimeOffset now)
@@ -907,7 +956,12 @@ public static class DemoFixture
             }),
         });
         return Project("shop-api", "main", 2, now, [login, csv, pagination, cache, refund, cancelled, done],
-            baseCi: BaseCi(now, "main", "run", ("CI", "ok"), ("CD", "run")));
+            baseCi: BaseCi(now, "main", "run", ("CI", "ok"), ("CD", "run")),
+            folders:
+            [
+                AttachedFolder(now, @"C:\Users\Winuser\.aiflow\design\shop-panel", "UI", "Макет панели: сверяться при задачах по интерфейсу. Что менять — в HANDOFF.md", "read", files: 56, minutesAgo: 600),
+                AttachedFolder(now, @"D:\data\shop-fixtures", "Фикстуры заказов", "Реальные обезличенные заказы для интеграционных тестов", "write", files: 1320, minutesAgo: 90),
+            ]);
     }
 
     // ---------- the rows scenario ----------
@@ -1182,7 +1236,7 @@ public static class DemoFixture
     // ---------- the parts ----------
 
     private static JsonObject Project(string name, string baseBranch, int concurrency, DateTimeOffset now, JsonArray tasks, JsonObject? baseCi = null,
-        string? cd = null)
+        string? cd = null, JsonArray? folders = null)
     {
         var p = new JsonObject
         {
@@ -1216,7 +1270,29 @@ public static class DemoFixture
         p["events"] = Events(now, tasks);
         p["now"] = Time.Iso(now);
         p["stats"] = null;
+        if (folders is not null)
+        {
+            p["folders"] = folders;
+        }
+
         return p;
+    }
+
+    // one attached folder as /api/state has it (a missing folder has no file count and no time)
+    private static JsonObject AttachedFolder(DateTimeOffset now, string path, string label, string description, string access, bool missing = false, int files = 0, int minutesAgo = 0)
+    {
+        return new JsonObject
+        {
+            ["path"] = path,
+            ["label"] = label,
+            ["description"] = description,
+            ["access"] = access,
+            ["roles"] = new JsonArray("planner", "worker", "reviewer"),
+            ["status"] = missing ? "missing" : "ok",
+            ["files"] = files,
+            ["files_capped"] = false,
+            ["modified"] = missing ? null : Ago(now, minutesAgo),
+        };
     }
 
     // the last events of a project, the newest first: one per task
