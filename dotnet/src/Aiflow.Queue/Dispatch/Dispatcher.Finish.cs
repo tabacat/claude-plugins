@@ -53,31 +53,47 @@ public partial class Dispatcher
     }
 
     /// <summary>
+    /// The new report that reopens a <c>done</c> task and the stage it goes back to; null when there is none. Peeks at
+    /// the report without reading it.
+    /// </summary>
+    internal (JsonObject Report, string Stage)? PendingReopen(JsonObject t)
+    {
+        if (Py.AsString(t["state"]) != "done" || Store.Report(Py.Str(t["id"])) is not JsonObject rep || rep.Count == 0
+            || JsonNode.DeepEquals(rep["rid"], t["report_seen"])
+            || !Time.After(Py.AsString(rep["at"]), Py.AsString(t["state_at"])))
+        {
+            return null;
+        }
+
+        var stage = Py.AsString(rep["role"]) switch { "planner" => "planning", "worker" => "in_progress", _ => string.Empty };
+        return stage.Length == 0 || Py.AsString(rep["status"]) == "done" ? null : (rep, stage);
+    }
+
+    /// <summary>
     /// A finished task whose session keeps working (the user went on talking in it) sends a new report: the task goes
     /// back to the stage of that role and reads the report by the normal path. A repeated <c>done</c> does not reopen it.
     /// Returns whether the task was reopened.
     /// </summary>
     private bool Reopen(JsonObject t)
     {
-        if (Store.Report(Py.Str(t["id"])) is not JsonObject rep || rep.Count == 0
-            || JsonNode.DeepEquals(rep["rid"], t["report_seen"])
-            || !Time.After(Py.AsString(rep["at"]), Py.AsString(t["state_at"])))
+        if (PendingReopen(t) is not var (rep, stage))
         {
             return false;
         }
 
         var role = Py.AsString(rep["role"]) ?? string.Empty;
         var status = Py.AsString(rep["status"]) ?? string.Empty;
-        var stage = role switch { "planner" => "planning", "worker" => "in_progress", _ => string.Empty };
-        if (stage.Length == 0 || status == "done")
-        {
-            return false;
-        }
-
         var id = Py.Str(t["id"]);
         SetState(t, stage, Lang.L($"новый отчёт {role}: {status}", $"a new {role} report: {status}"));
         t.Remove("cleaned");
-        t.Remove("worktree_dropped"); // dropped again by TickTask when the worktree is not there
+        // a removal that was in flight is void; a worktree that is gone stays marked as dropped (the session resumes
+        // from the project root then), the one that is there is kept
+        t.Remove("worktree_drop");
+        if (!Py.Truthy(t["worktree_dropped"]) && !Directory.Exists(WorktreeOf(id)))
+        {
+            t["worktree_dropped"] = Iso();
+        }
+
         t.Remove("amend_lost_told");
         (Py.Or(t["notified"], null) as JsonArray)?.RemoveAll(x => Py.AsString(x) == "done"); // the next end is told again
         Emit(t, "reopened", Lang.L($"{id}: задача снова в работе — новый отчёт {role}: {status}",

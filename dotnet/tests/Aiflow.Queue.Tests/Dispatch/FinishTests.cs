@@ -67,7 +67,7 @@ public sealed class FinishTests : ProjectCase
         Assert.True(Py.Truthy(Task("a")["cleaned"]));
     }
 
-    private string DoneTask(string status = "planner")
+    private string DoneTask()
     {
         Add("a");
         Tick();
@@ -85,9 +85,39 @@ public sealed class FinishTests : ProjectCase
         Gh.AddPr(7, "a", body: FakeGh.Plan);
         Report("a", "planner", "plan_ready", 7, summary: "план");
         Tick();
-        Assert.NotEqual("done", State("a"));
+        Assert.Contains(State("a"), new[] { "plan_check", "plan_review" });
         Assert.NotEqual(seen, Py.Str(Task("a")["report_seen"]));
         Assert.DoesNotContain("done", Task("a")["notified"]!.AsArray().Select(Py.Str));
+    }
+
+    [Fact]
+    public void DoneTaskWithANewWorkerReportGoesToReady()
+    {
+        DoneTask();
+        Patch("a", new JsonObject { ["state_at"] = Ago(5) });
+        Gh.AddPr(7, "a", body: FakeGh.Plan);
+        Gh.Prs[7]["isDraft"] = false;
+        Report("a", "worker", "ready_for_review", 7, summary: "готово");
+        Tick();
+        Assert.Contains(State("a"), new[] { "ready", "in_review" });
+    }
+
+    [Fact]
+    public void ReopenedTaskKeepsADroppedWorktreeMarkAndForgetsAPendingDrop()
+    {
+        DoneTask();
+        Patch("a", new JsonObject
+        {
+            ["state_at"] = Ago(5 * 60),
+            ["worktree_dropped"] = "2026-01-01T00:00:00+00:00",
+            ["worktree_drop"] = new JsonObject { ["at"] = Time.Iso() },
+        });
+        Gh.AddPr(7, "a", body: FakeGh.Plan);
+        Report("a", "planner", "plan_ready", 7, summary: "план");
+        Tick();
+        Assert.NotEqual("done", State("a"));
+        Assert.True(Py.Truthy(Task("a")["worktree_dropped"]));
+        Assert.False(Task("a").ContainsKey("worktree_drop"));
     }
 
     [Fact]
