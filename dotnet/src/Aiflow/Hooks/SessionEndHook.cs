@@ -56,7 +56,7 @@ public static class SessionEndHook
         }
 
         var id = Py.Str(t["id"]);
-        if (id.Length > 0 && Inside(Path.Combine(root, ".claude", "worktrees", id), cwd))
+        if (id.Length > 0 && PyPath.Inside(cwd, Path.Combine(root, ".claude", "worktrees", id)))
         {
             return true;
         }
@@ -77,12 +77,4 @@ public static class SessionEndHook
         return false;
     }
 
-    private static bool Inside(string folder, string path)
-    {
-        var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
-        var head = Path.GetFullPath(folder).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
-        var full = Path.GetFullPath(path).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
-        return full.Equals(head, comparison)
-            || full.StartsWith(head + Path.DirectorySeparatorChar, comparison);
-    }
 }
