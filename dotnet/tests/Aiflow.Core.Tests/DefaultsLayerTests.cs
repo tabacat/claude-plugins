@@ -73,6 +73,8 @@ public sealed class DefaultsLayerTests : IDisposable
             ["test_command"] = "make test",
             ["description"] = "every project",
             ["max_rounds"] = 8,
+            ["tools"] = new JsonObject { ["codex"] = new JsonObject { ["enabled"] = true } },
+            ["tools_setup"] = true,
         });
 
         var defaults = Store.ServiceDefaults(_p.Home);
@@ -81,6 +83,8 @@ public sealed class DefaultsLayerTests : IDisposable
         Assert.Equal(["max_rounds"], defaults.Select(kv => kv.Key));
         Assert.False(cfg.ContainsKey("lang"));
         Assert.False(cfg.ContainsKey("ui_port"));
+        Assert.False(cfg.ContainsKey("tools"));
+        Assert.False(cfg.ContainsKey("tools_setup"));
         Assert.Equal("master", (string)cfg["base_branch"]!);
         Assert.Equal(string.Empty, (string)cfg["test_command"]!);
         Assert.Equal(8, (int)cfg["max_rounds"]!);

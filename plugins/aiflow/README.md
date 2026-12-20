@@ -435,6 +435,13 @@ The **Events** tab: the queue's event feed.
 
 The **Settings** tab:
   - Interface language for the whole service.
+  - **Tools** (local panel only): the agent CLIs of this computer — Claude Code, opencode, Codex, Gemini CLI, Qwen
+    Code, Cursor CLI and CLIs you add (a name, a run command with `{prompt}`, an optional models command). Each row
+    shows the state (connected, sign-in needed, not installed, error, off), the version, the path, the sign-in and
+    the models, with the actions for that state: sign in (opens a terminal), copy the install command, check again,
+    refresh the models, enable or disable. A CLI that roles run cannot be disabled. The Claude Code row also shows
+    the aiflow plugin and updates it. The choice is kept in `tools` of `~/.aiflow/config.json`; on the first start
+    the panel asks once which found CLIs to enable (`tools_setup`).
   - Who searches the code in task sessions: `explorer` in `.aiflow/config.json`. `aiflow`: the
     `aiflow:explorer` subagent. `project`: the project's own agents and rules; then aiflow tells the
     session nothing about search, so as not to argue with the project's `CLAUDE.md`.

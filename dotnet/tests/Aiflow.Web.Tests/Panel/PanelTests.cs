@@ -485,7 +485,7 @@ public sealed partial class PanelTests : IDisposable
         var settings = PanelFiles.Read("js/settings.js");
 
         // the nav: one button per card, the current one marked with aria-current
-        foreach (var id in new[] { "st-gen", "st-ver", "st-def", "st-node", "st-con", "st-lim" })
+        foreach (var id in new[] { "st-gen", "st-ver", "st-tools", "st-def", "st-node", "st-con", "st-lim" })
         {
             Assert.Contains($"data-stsec=\"{id}\"", page, StringComparison.Ordinal);
             Assert.Contains($"<section class=\"st-card\" id=\"{id}\"", page, StringComparison.Ordinal);
@@ -515,7 +515,7 @@ public sealed partial class PanelTests : IDisposable
             Assert.DoesNotContain(leak, keyCode, StringComparison.Ordinal);
         }
         // the server shows only the version: the machine cards and their nav items are hidden there
-        Assert.Contains("for (const el of [$(\"st-gen\"), $(\"stnav-gen\"), $(\"st-def\"), $(\"stnav-def\"), $(\"st-node\"), $(\"stnav-node\"), $(\"st-con\"), $(\"stnav-con\"), $(\"st-lim\"), $(\"stnav-lim\")]) el.hidden = true;",
+        Assert.Contains("for (const el of [$(\"st-gen\"), $(\"stnav-gen\"), $(\"st-tools\"), $(\"stnav-tools\"), $(\"st-def\"), $(\"stnav-def\"), $(\"st-node\"), $(\"stnav-node\"), $(\"st-con\"), $(\"stnav-con\"), $(\"st-lim\"), $(\"stnav-lim\")]) el.hidden = true;",
             PanelFiles.Read("js/core.js"), StringComparison.Ordinal);
     }
 

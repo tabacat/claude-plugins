@@ -173,6 +173,7 @@
   <nav class="st-nav" id="stnav" aria-label="Разделы настроек" data-en-aria-label="Settings sections">
     <button type="button" data-stsec="st-gen" id="stnav-gen" data-en="General">Общие</button>
     <button type="button" data-stsec="st-ver" data-en="Version and updates">Версия и обновления</button>
+    <button type="button" data-stsec="st-tools" id="stnav-tools"><span data-en="Tools">Инструменты</span><span class="st-badge" data-en="new">новое</span></button>
     <button type="button" data-stsec="st-def" id="stnav-def"><span data-en="Project defaults">Проекты по умолчанию</span><span class="st-badge" data-en="new">новое</span></button>
     <button type="button" data-stsec="st-node" id="stnav-node" data-en="aiflow server">Сервер aiflow</button>
     <button type="button" data-stsec="st-con" id="stnav-con"><span data-en="Session console">Консоль сессий</span><span class="st-badge" data-en="new">новое</span></button>
@@ -214,7 +215,27 @@
         <button type="button" id="verbtn" hidden>Проверить обновление</button>
       </div>
       <span class="st-hint" id="verhint" style="white-space:pre-line"></span>
-      <div class="st-plugs" id="plugrows"></div>
+    </section>
+
+    <section class="st-card" id="st-tools" aria-labelledby="st-tools-h">
+      <div class="st-h2row"><h2 id="st-tools-h" data-en="Tools">Инструменты</h2><span class="st-new" data-en="new">новое</span></div>
+      <span class="tl-intro" data-en="The CLIs aiflow starts sessions with.">CLI, которыми aiflow запускает сессии.</span>
+      <div class="tl-rows" id="toolrows" aria-live="polite"></div>
+      <div><button type="button" id="tooladd" data-en="+ Add another CLI">+ Добавить другой CLI</button></div>
+      <div class="tl-form" id="toolform" hidden>
+        <span class="tl-ftitle" data-en="Another CLI">Другой CLI</span>
+        <div class="tl-fgrid">
+          <label for="stcliname" data-en="Name">Название</label>
+          <input id="stcliname" data-field="name" class="st-in tl-fname" maxlength="40" placeholder="Например: Aider" data-en-placeholder="For example: Aider">
+          <label for="stclicmd" data-en="Run command">Команда запуска</label>
+          <input id="stclicmd" data-field="run" class="st-in st-mono tl-fcmd" spellcheck="false" placeholder="aider --model {model} --message-file {prompt}">
+          <label for="stclimodels" data-en="Model list">Список моделей</label>
+          <input id="stclimodels" data-field="models" class="st-in st-mono tl-fcmd" spellcheck="false" placeholder="необязательно: команда, которая выводит модели" data-en-placeholder="optional: a command that prints the models">
+        </div>
+        <span class="st-hint" data-en="aiflow fills in {model} and {prompt} itself. Without a list command the model is typed in the project settings.">{model} и {prompt} aiflow подставит сам. Без команды списка модель в настройках проекта вводится вручную.</span>
+        <span class="st-hint st-err" id="toolerr" role="alert" hidden></span>
+        <div class="st-line st-tight"><button type="button" class="primary" id="toolsave">Добавить и проверить</button><button type="button" id="toolcancel" data-en="Cancel">Отмена</button></div>
+      </div>
     </section>
 
     <section class="st-card" id="st-def" aria-labelledby="st-def-h">

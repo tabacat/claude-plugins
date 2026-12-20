@@ -291,6 +291,15 @@ public sealed partial class SessionTabs(ServiceSeams seams)
         return [exe, "-s", sid];
     }
 
+    /// <summary>
+    /// A program with its arguments in an external terminal, in <paramref name="cwd"/> (the login of an agent CLI); the
+    /// window of the same title comes forward when it is open. → where it was opened.
+    /// </summary>
+    public string OpenCommand(string cwd, IReadOnlyList<string> command, string title) =>
+        command.Count == 0
+            ? throw new AiflowError(L("нет команды", "no command"))
+            : OpenTab(cwd, command, title, string.Join(' ', command.Select(ShQuote)));
+
     /// <summary>The command of an interactive <c>claude</c> in a terminal of the panel (it asks to trust the folder).</summary>
     public IReadOnlyList<string> InteractiveCommand() => [seams.Which("claude") ?? "claude"];
 
@@ -312,8 +321,6 @@ public sealed partial class SessionTabs(ServiceSeams seams)
     private string OpenTab(string root, IReadOnlyList<string> command, string title, string manual, bool exact = false,
         bool focus = true, bool reuse = true)
     {
-        var (program, sid) = (command[0], command[^1]);
-        var attach = command.Skip(1).Take(command.Count - 2).ToList();
         if (seams.Platform == "windows")
         {
             nint previous = 0;
@@ -335,13 +342,13 @@ public sealed partial class SessionTabs(ServiceSeams seams)
                 var env = ClaudeEnv.Env();
                 env["CLAUDE_CODE_DISABLE_TERMINAL_TITLE"] = "1";
                 seams.Launch(new DesktopLaunch(
-                    [wt, "-w", WtWindow, "new-tab", "-d", root, "--title", title, "--suppressApplicationTitle", program, .. attach, sid],
+                    [wt, "-w", WtWindow, "new-tab", "-d", root, "--title", title, "--suppressApplicationTitle", .. command],
                     root, env));
                 where = L("вкладке Windows Terminal", "a Windows Terminal tab");
             }
             else
             {
-                seams.Launch(new DesktopLaunch(["cmd", "/c", "start", title, "/D", root, program, .. attach, sid], root, ClaudeEnv.Env()));
+                seams.Launch(new DesktopLaunch(["cmd", "/c", "start", title, "/D", root, .. command], root, ClaudeEnv.Env()));
                 where = "cmd";
             }
 
@@ -357,7 +364,7 @@ public sealed partial class SessionTabs(ServiceSeams seams)
             return where;
         }
 
-        var shell = $"cd {ShQuote(root)} && {ShQuote(program)} {string.Join(' ', attach.Select(ShQuote))} {sid}";
+        var shell = $"cd {ShQuote(root)} && {string.Join(' ', command.Select(ShQuote))}";
         if (seams.Platform == "macos")
         {
             var esc = shell.Replace("\\", "\\\\").Replace("\"", "\\\"");
