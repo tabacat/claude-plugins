@@ -82,5 +82,13 @@ export async function load() {
     if (e.silent) return;
     // ответ с ошибкой (на сервере — например, 403: пользователь не в разрешённой группе) — его текст
     showOffline(e.status ? e.message : "", !e.status);
+    if (!S.last) bootFailed();
   }
+}
+// Первая загрузка не удалась: заглушка вместо доски говорит, что служба не отвечает (её заменит первый render)
+function bootFailed() {
+  const ttl = SERVER ? T("Сервер aiflow не отвечает", "The aiflow server does not answer") : T("Служба aiflow не отвечает", "The aiflow service does not answer");
+  for (const el of document.querySelectorAll(".boot")) el.classList.add("off");
+  for (const el of document.querySelectorAll("[data-boot-ttl]")) el.textContent = ttl;
+  for (const el of document.querySelectorAll("[data-boot-tx]")) el.textContent = T("Повторяем попытку каждые несколько секунд.", "Trying again every few seconds.");
 }

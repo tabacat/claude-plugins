@@ -75,6 +75,53 @@ public static class Cli
         ["mcp"] = c => HarnessCommands.Mcp(AsCliContext(c)),
     };
 
+    /// <summary>
+    /// <c>aiflow --check-db</c>: creates a session store in a temporary folder, writes a row and reads it back; prints
+    /// <c>sqlite: ok</c>. The aiflow home is not touched.
+    /// </summary>
+    public static int CheckDb(TextWriter stdout, TextWriter stderr, TimeProvider clock)
+    {
+        var dir = Path.Combine(Path.GetTempPath(), $"aiflow-check-db-{Environment.ProcessId}");
+        try
+        {
+            using (var store = Service.SessionStore.Open(dir, line => stderr.Write(line + "\n")))
+            {
+                if (store is null)
+                {
+                    return 1;
+                }
+
+                var totals = new Tools.MeterTotals(new System.Text.Json.Nodes.JsonObject { ["m"] = new System.Text.Json.Nodes.JsonObject() }, "m", 1, 2);
+                store.Save("check", new Tools.MeterRow("key", totals), clock);
+                if (store.All() is not [("check", "key", { Tokens: 2 })])
+                {
+                    stderr.Write("sqlite: the row read back differs\n");
+                    return 1;
+                }
+            }
+
+            stdout.Write("sqlite: ok\n");
+            return 0;
+        }
+#pragma warning disable CA1031 // a missing native library is a TypeInitializationException or a DllNotFoundException: report any
+        catch (Exception e)
+#pragma warning restore CA1031
+        {
+            stderr.Write($"sqlite: {e.GetType().Name}: {e.Message}\n");
+            return 1;
+        }
+        finally
+        {
+            try
+            {
+                Directory.Delete(dir, recursive: true);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+            }
+        }
+    }
+
     /// <summary>The context of a command class for a rootless run: <see cref="CliContext.RepositoryRoot"/> may be null.</summary>
     private static CliContext AsCliContext(RootlessContext c) => new(c.Args, c.Root, c.Stdin, c.Stdout, c.Stderr, c.Seams);
 
@@ -89,6 +136,12 @@ public static class Cli
             // cheap: no parser, no state of the machine
             stdout.Write($"aiflow {BuildInfo.Current}\n");
             return 0;
+        }
+
+        if (args is ["--check-db"])
+        {
+            // the install tests of CI: the native SQLite library of the package loads and a database works
+            return CheckDb(stdout, stderr, seams.Time);
         }
 
         if (args.Count == 0)

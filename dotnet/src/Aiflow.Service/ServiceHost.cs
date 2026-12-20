@@ -429,6 +429,7 @@ public sealed class ServiceHost : IEventSink
         void OnExit(object? sender, EventArgs e) => RequestStop();
         Console.CancelKeyPress += OnCancel;
         AppDomain.CurrentDomain.ProcessExit += OnExit;
+        var (meterStore, meterWarmer) = StartMeter(home);
         Panel = new PanelHost(this);
         ServiceChannel? channel = null;
         try
@@ -485,6 +486,9 @@ public sealed class ServiceHost : IEventSink
 
             _held.Clear();
             Panel.Dispose();
+            SessionMeter.Defer(null);
+            meterWarmer.Dispose();
+            meterStore?.Dispose();
             var info = Path.Combine(home, "service.json");
             if ((Py.Int((PyJson.Read(info) as JsonObject)?["pid"]) ?? 0) == Environment.ProcessId)
             {
@@ -495,6 +499,32 @@ public sealed class ServiceHost : IEventSink
             guard.ReleaseMutex();
             guard.Dispose();
         }
+    }
+
+    /// <summary>
+    /// The session meter of the service: the numbers stored in <c>aiflow.db</c> go into its cache, and the panel state
+    /// reads only the cache; stale sessions are computed by the background warmer, which stores them and wakes
+    /// <c>/api/wait</c>. Without the store the warmer still computes, only nothing survives a restart.
+    /// </summary>
+    private (SessionStore? Store, MeterWarmer Warmer) StartMeter(string home)
+    {
+        var store = SessionStore.Open(home, LogLine);
+        if (store is not null)
+        {
+            try
+            {
+                store.SeedMeter();
+            }
+            catch (Microsoft.Data.Sqlite.SqliteException e)
+            {
+                LogLine($"{SessionStore.FileName}: {e.Message}");
+            }
+        }
+
+        var warmer = new MeterWarmer(store is null ? null : (sid, row) => store.Save(sid, row, Seams.Clock), Feed.Changed, Seams.Clock);
+        SessionMeter.Defer(warmer);
+        warmer.Start();
+        return (store, warmer);
     }
 
     /// <summary>
@@ -1005,11 +1035,7 @@ public sealed class ServiceHost : IEventSink
     /// <summary>One line of the service log, after the time stamp.</summary>
     public void LogLine(string line)
     {
-        lock (Seams.Log)
-        {
-            Seams.Log.Write($"{Time.Iso(Seams.Clock)} {line}\n");
-            Seams.Log.Flush();
-        }
+        Seams.WriteLog(line);
     }
 }
 

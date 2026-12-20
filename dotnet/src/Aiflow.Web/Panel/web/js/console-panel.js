@@ -2,19 +2,19 @@
 // Moved from the inline script of ui.html; main.js calls initConsolePanel() in the old statement order.
 import { S } from "./state.js";
 import { $, CON_WIN, SERVER, T, api, esc, pname, toast, toastErr } from "./core.js";
-import { ROLE_NAME, findTask, msgsHtml, project } from "./dialogs.js";
-import { isEnded, railPaint } from "./columns.js";
+import { ROLE_NAME, findTask, project } from "./dialogs.js";
+import { railPaint } from "./columns.js";
 import { blockersOf, refOf } from "./deps.js";
 import { SS_ROLE, ssContinuation, ssItems, ssRole, ssWord } from "./bricks.js";
 import { boardRepaint, setHTML } from "./render.js";
 import { conLog } from "./conlog.js";
 import { CON, CON_DOCK_KEY, CON_EXT, CON_HOME, CON_KEY, CON_NARROW, CON_OFF, CON_WIDE, conAdd, conClaim, conConnect, conDropWs, conFit, conHeld, conIcon, conKey, conOpen, conOut, conOutAdd, conOutDrop, conOutSet, conSave, conShow, conTab, conTrustWatch } from "./console.js";
 
-// Сессия вкладки задачи из session_steps: в виде text — выбранная, в терминале — сессия Claude с sid вкладки
+// Сессия вкладки задачи из session_steps: сессия Claude (или ревью opencode) с sid вкладки
 export function conItemOf(c) {
   if (!c.task) return null;
   const items = ssItems(findTask(c.project, c.task));
-  return c.view === "text" ? items.find(s => s.key === c.sel) || null : items.find(s => s.kind === (c.kind === "reviewer" ? "reviewer" : "claude") && s.sid === c.sid) || null;
+  return items.find(s => s.kind === (c.kind === "reviewer" ? "reviewer" : "claude") && s.sid === c.sid) || null;
 }
 // Отпустить терминал вкладки: служба закрывает attach (сессия работает дальше), xterm остаётся для следующей консоли
 export async function conDetach(c) {
@@ -32,8 +32,9 @@ export async function conDetach(c) {
 }
 // Щелчок по сессии шага (значок бруска, половинка раунда, точка, лента): та же вкладка задачи переключается на неё.
 // Живая сессия Claude (идёт, ждёт ответа, ждёт хода) — в терминал; остановленная, у которой есть продолжение, — тоже
-// в терминал: служба ответит moved и откроет продолжение; остановленная без продолжения — её текст с «Продолжить»;
-// ревью opencode открытой задачи — терминал `opencode -s`; у закрытой задачи (смерженной) — её текст только для чтения.
+// в терминал: служба ответит moved и откроет продолжение; остановленная без продолжения — вкладка в терминале в
+// состоянии «завершена» с «Продолжить» для этого sid; ревью opencode — терминал `opencode -s`, и у закрытой задачи
+// (служба откажет — тост с ошибкой).
 export async function conItem(project, task, key) {
   if (SERVER) return;
   const items = ssItems(findTask(project, task));
@@ -41,53 +42,25 @@ export async function conItem(project, task, key) {
   if (!s) return toast(T("Сессия не найдена: состояние обновится через несколько секунд", "The session is not found: the state updates in a few seconds"));
   const c = conTab(conKey(project, task));
   if (c && c.busy) return conShow(c.key);
-  // the reviewer of a closed task (a merged task of a past goal round) is over: its text is read like any ended session
-  if (s.kind === "reviewer" && !isEnded(findTask(project, task))) {
-    if (c && c.view === "term" && c.kind === "reviewer" && c.sid === s.sid && c.terminal && c.state === "running") return conShow(c.key);
+  if (s.kind === "reviewer") {
+    if (c && c.kind === "reviewer" && c.sid === s.sid && c.terminal && c.state === "running") return conShow(c.key);
     if (c) await conDetach(c);
     return conOpen("open_reviewer", project, task, s.sid);
   }
   const live = s.kind === "claude" && (s.state === "working" || s.state === "waiting" || s.state === "idle");
   const next = s.kind === "claude" && !live ? ssContinuation(items, s.sid) : null;
   if (live || next) {
-    if (c && c.view === "term" && c.sid === (next || s.sid) && c.terminal && c.state === "running") return conShow(c.key);
+    if (c && c.sid === (next || s.sid) && c.terminal && c.state === "running") return conShow(c.key);
     if (c) await conDetach(c);
     return conOpen("open_session", project, task, s.sid);
   }
   const tab = c || conAdd(project, task, "attach");
-  if (tab.view !== "text" || tab.terminal) await conDetach(tab);
-  tab.view = "text";
-  tab.sel = key;
-  if (s.kind === "claude") { tab.sid = s.sid; if (tab.kind === "reviewer") tab.kind = "attach"; }  // «Продолжить» откроет именно её
-  conLog("view_text", tab, { item: s.state, why: "picked" });
+  if (tab.terminal) await conDetach(tab);
+  if (tab.term) tab.term.reset();  // на экране остаётся не та сессия, которую выбрали
+  Object.assign(tab, { kind: "attach", sid: s.sid, state: "exited", exitCode: null, conn: "" });  // «Продолжить» откроет именно её
+  conLog("pick_ended", tab, { item: s.state });
   conShow(tab.key);
   boardRepaint();
-}
-// Текст сессии в виде text: /api/transcript читает журнал Claude по id и ревью opencode по его sid
-const conTextShown = { want: "" };
-async function conText(c, s) {
-  const want = `${c.key}|${c.sel}|${s ? s.state : ""}`;
-  if (conTextShown.want === want) return;
-  conTextShown.want = want;
-  const box = $("ctext");
-  const empty = (text) => `<div class="empty">${esc(text)}</div>`;
-  if (!s) { box.innerHTML = empty(T("Этой сессии больше нет в состоянии задачи.", "This session is no longer in the task state.")); return; }
-  box.innerHTML = empty(T("Читаю…", "Reading…"));
-  let data;
-  try {
-    data = (await api("GET", `/api/transcript?project=${encodeURIComponent(c.project)}&id=${encodeURIComponent(c.task)}&sid=${encodeURIComponent(s.sid)}`)).data;
-  } catch (e) {
-    if (conTextShown.want !== want) return;
-    // идущее ревью попадает в журнал ревьюера, только когда раунд кончится
-    box.innerHTML = empty(s.kind === "reviewer" && s.state === "working" ? T("Ревью ещё идёт: текст появится, когда раунд закончится.", "The review is still running: the text appears when the round ends.")
-      : T("Не удалось прочитать сессию: ", "Could not read the session: ") + e.message);
-    return;
-  }
-  if (conTextShown.want !== want) return;  // пока читали, выбрали другую
-  const msgs = data.messages || [];
-  const head = data.total > msgs.length ? empty(T(`Показаны последние ${msgs.length} из ${data.total}`, `The last ${msgs.length} of ${data.total} are shown`)) : "";
-  box.innerHTML = head + (msgs.length ? msgsHtml(msgs) : empty(data.found ? T("В сессии ещё нет сообщений", "The session has no messages yet") : T("Журнал сессии не найден", "The session log is not found")));
-  box.scrollTop = box.scrollHeight;
 }
 const SS_DOT = { working: "run", waiting: "wait", failed: "fail" };
 const CON_CHEV = "M2 3.5l3 3 3-3";
@@ -126,11 +99,10 @@ function conPicker(c, item, roleText) {
   return btn + `<div class="cpick" role="listbox" aria-label="${T("Сессии задачи", "The task's sessions")}">${rows}</div>`;
 }
 // Режим консоли по макету: live — идёт (с «Прервать»), idle — сессия ждёт хода (ввод открыт, без «Прервать»), ask — ждёт
-// ответа, elsewhere — открыта в другом окне, ended — завершена (и текст прошлой сессии), none — сессии ещё нет;
+// ответа, elsewhere — открыта в другом окне, ended — завершена (последний экран остаётся в терминале), none — сессии ещё нет;
 // connect и error — подключение и обрыв связи (их в макете нет)
 function conMode(c, cls) {
   if (c.state === "none") return "none";
-  if (c.view === "text") return "ended";
   if (c.conn === "connecting") return "connect";
   if (c.conn === "error") return "error";
   if (c.state === "elsewhere") return "elsewhere";
@@ -140,14 +112,6 @@ function conMode(c, cls) {
 // Роль, слово и цвет состояния вкладки. «Ждёт ответа» — только когда сама сессия ждёт ввода (task.session.waiting).
 export function conInfo(c) {
   const item = conItemOf(c), t = item ? findTask(c.project, c.task) : null;
-  if (c.view === "text") {
-    // прошлая сессия (завершённая или упавшая) — «завершена», серая точка, только чтение
-    const past = !item || item.state === "ended" || item.state === "failed";
-    const st = !item ? T("сессии нет", "no session") : past ? T("завершена", "ended") : item.state === "working" ? T("идёт", "running")
-      : item.state === "waiting" ? T("ждёт ответа", "waiting for your answer") : ssWord("idle");
-    const cls = item && !past ? SS_DOT[item.state] || "" : "";
-    return { role: item ? conRoleOf(t, item) : "", st: st + (item && item.kind === "reviewer" ? T(" · только чтение", " · read only") : ""), cls };
-  }
   const info = conTermInfo(c);
   if (item) info.role = conRoleOf(t, item);
   // консоль идёт, а сессия закончила ход: «ждёт хода», точка как у пройденной
@@ -193,11 +157,8 @@ export function conPaint() {
   $("stepstab").setAttribute("aria-selected", String(!c));
   $("stepsbody").hidden = !!c;
   $("cbody").hidden = !c;
-  const text = !!c && c.view === "text";
-  for (const x of CON.tabs) if (x.el) x.el.hidden = x !== c || text;
-  if (!c || text) conShownKey = null;
-  $("ctext").hidden = !text;
-  if (!text) conTextShown.want = "";
+  for (const x of CON.tabs) if (x.el) x.el.hidden = x !== c;
+  if (!c) conShownKey = null;
   if (!c) return CON_WIN ? conWinGone() : undefined;
   $("cbody").setAttribute("aria-labelledby", "ctab" + CON.tabs.indexOf(c));
   const { role, st, cls } = conInfo(c);
@@ -212,22 +173,22 @@ export function conPaint() {
   let roleText = c.project === CON_HOME ? T("общий чат aiflow · все проекты", "the shared aiflow chat · all projects") : [role, scope].filter(Boolean).join(" · ");
   // у задачи ещё нет сессии: роль той, что начнётся первой
   if (mode === "none" && c.task) roleText = (role || (t && (t.state === "new" || t.state === "planning") ? SS_ROLE.planner() : SS_ROLE.worker())) + T(" · ещё не начат", " · not started yet");
-  const live = !text && c.state === "running" && c.conn === "open";
-  const item = conItemOf(c), readOnly = text && (!item || item.kind === "reviewer");  // ревью opencode не продолжить
+  const live = c.state === "running" && c.conn === "open";
+  const item = conItemOf(c);
   const acts = [];
   if (mode === "live") acts.push(`<button type="button" class="cbtn" data-cact="esc" title="${T("Прервать ход сессии (Esc в консоли)", "Interrupt the session's turn (Esc in the console)")}">${T("Прервать", "Interrupt")}</button>`);
-  if (c.conn === "error" && !text) acts.push(`<button type="button" class="cbtn" data-cact="reconnect">${T("Переподключиться", "Reconnect")}</button>`);
-  else if (c.state === "exited" && !c.busy && !readOnly) acts.push(`<button type="button" class="cbtn" data-cact="again" title="${T("Открыть эту сессию в терминале и продолжить", "Open this session in the terminal and continue")}">${T("Продолжить", "Continue")}</button>`);
+  if (c.conn === "error") acts.push(`<button type="button" class="cbtn" data-cact="reconnect">${T("Переподключиться", "Reconnect")}</button>`);
+  else if (c.state === "exited" && !c.busy) acts.push(`<button type="button" class="cbtn" data-cact="again" title="${T("Открыть эту сессию в терминале и продолжить", "Open this session in the terminal and continue")}">${T("Продолжить", "Continue")}</button>`);
   // внешний терминал у консоли задачи — в меню «⋯» строки («Во внешнем терминале»), как в макете; у чата проекта строки
   // нет, и кнопка остаётся в шапке (координатор aiflow открывается только в панели)
-  if (!c.task && c.project !== CON_HOME && c.state !== "none" && !readOnly) {
+  if (!c.task && c.project !== CON_HOME && c.state !== "none") {
     const ext = T("Открыть во внешнем терминале", "Open in an external terminal");
     acts.push(`<button type="button" class="cic" data-cact="external" aria-label="${ext}" title="${T("Открыть во внешнем терминале (claude attach)", "Open in an external terminal (claude attach)")}">${conIcon(CON_EXT, 16)}</button>`);
   }
   if (CON_WIN) {
     acts.push(`<button type="button" class="cbtn" data-cact="dock" title="${T("Вернуть консоль во вкладку панели и закрыть это окно", "Put the console back into a panel tab and close this window")}"${S.conDocking ? " disabled" : ""}>${T("Вернуть в панель", "Back to the panel")}</button>`);
   } else {
-    if (!text && c.terminal && c.state === "running") {
+    if (c.terminal && c.state === "running") {
       const off = T("Вынести в окно", "Open in a window");
       acts.push(`<button type="button" class="cic" data-cact="tearoff" aria-label="${off}" title="${T("Вынести консоль в отдельное окно", "Open the console in its own window")}">${conIcon(CON_OFF, 16)}</button>`);
     }
@@ -241,17 +202,12 @@ export function conPaint() {
   setHTML(bar, bar.hidden ? "" : `<span class="txt">${T("Сессия открыта в другом окне. Здесь видно, что она делает; писать можно, только забрав её сюда.",
     "The session is open in another window. You can see here what it does; to write to it, take it over here.")}</span>`
     + `<button type="button" class="s" data-cact="again">${T("Забрать сюда", "Take it here")}</button>`);
-  if (text) {
-    $("cnote").hidden = true;
-    conText(c, item);
-    return;
-  }
   const note = $("cnote");
   const ntext = c.kind === "trust" && c.state === "running" ? T("Claude Code ещё не доверяет папке aiflow: ответьте на запрос в консоли ниже — координатор откроется сам",
       "Claude Code does not trust the aiflow folder yet: answer the prompt in the console below — the coordinator opens by itself")
     : c.state === "none" ?T("У задачи ещё нет сессии — вкладка сама оживёт, когда сессия начнётся.", "The task has no session yet — the tab comes alive by itself when the session starts.")
-    : !c.term && c.state === "exited" && !c.busy ? T("Консоль завершена: служба перезапускалась или процесс закончился. «Продолжить» откроет сессию снова.",
-      "The console has ended: the service restarted or the process finished. “Continue” opens the session again.")
+    : c.state === "exited" && !c.busy ? T("Сессия завершена: служба перезапускалась или процесс закончился. «Продолжить» откроет её снова.",
+      "The session has ended: the service restarted or the process finished. “Continue” opens it again.")
     : !c.term && c.conn === "error" ? T("Нет связи с консолью службы.", "No connection to the service console.") : "";
   // задача ждёт другую: системная строка, как в макете
   const waits = t && p ? blockersOf(p, t).map(b => b.d) : [];
@@ -271,7 +227,7 @@ var conShownKey;  // вкладка консоли, показанная в эт
 export function conActivate() {
   if (document.hidden) return;
   const c = conTab(CON.active);
-  if (c && c.term && c.view !== "text") conClaim(c);
+  if (c && c.term) conClaim(c);
 }
 // Окно консоли с id, которого у службы нет (консоль закрыта, служба перезапускалась) или служба не ответила
 function conWinGone() {
@@ -315,7 +271,7 @@ export function conTick() {
   // окно консоли, у которого служба не ответила при открытии: состояние снова пришло — спросить консоли ещё раз
   if (CON_WIN && CON.gone === "offline") conWinStart();
   for (const c of CON.tabs) {
-    if (c.busy || !c.task || c.view === "text") continue;
+    if (c.busy || !c.task) continue;
     const t = findTask(c.project, c.task);
     if (c.state === "none") {
       if (t && t.session && t.session.id) conOpen("open_session", c.project, c.task, null, true);
@@ -325,12 +281,10 @@ export function conTick() {
 }
 // Вкладка задачи в терминале, чью сессию остановило пробуждение: в состоянии есть сессия с continues == её sid —
 // вкладка сама переходит к продолжению. open_session идёт со старым sid: служба ответит moved (и покажется тост);
-// Без продолжения (задача кончилась или ждёт) open_session не зовём — он запустил бы claude --resume: вкладка attach
-// переходит к тексту этой сессии с «Продолжить», как по щелчку на остановленную. Иначе claude attach, выходя, уводит
-// терминал с экрана чата и оставляет только «Session … has exited». Консоль resume (её открыли «Продолжить») не трогаем.
-// Раз на sid.
-// Сессия ждёт хода (idle: ход кончился, она жива): вкладка attach остаётся в терминале, пока claude attach идёт, и
-// переходит к тексту, когда он закончился сам (exited или elsewhere) — иначе в вкладке остаются «Session … has exited».
+// Без продолжения (задача кончилась или ждёт) open_session не зовём — он запустил бы claude --resume: вкладка остаётся
+// в терминале, «завершена» с «Продолжить». Консоль resume (её открыли «Продолжить») не трогаем. Раз на sid.
+// Сессия ждёт хода (idle: ход кончился, она жива): вкладка attach остаётся, пока claude attach идёт, а когда он
+// закончился сам (exited или elsewhere) — один раз открывает ту же сессию заново (open_session).
 async function conFollow(c, t) {
   if (!t || !c.sid || c.kind === "reviewer") return;
   const items = ssItems(t);
@@ -338,13 +292,22 @@ async function conFollow(c, t) {
   const old = c.sid;
   // each reason is logged once per sid (skipLog), so the log shows why a tab did not switch without a line per tick
   const skip = (why) => { if (c.skipLog !== old + why) { c.skipLog = old + why; conLog("follow", c, { why: "skipped: " + why, item: me ? me.state : null }); } };
-  if (c.followed === c.sid) return skip("already followed");
+  if (c.followed === c.sid) {
+    // the reattach of an idle session ended by itself again: settle as «завершена» + «Продолжить», not as «в другом окне»
+    if (me && me.state === "idle" && c.kind === "attach" && !c.busy && c.state === "elsewhere") {
+      c.state = "exited";
+      conLog("follow", c, { why: "idle, reattach ended: exited", item: me.state });
+      conSave();
+      conPaint();
+    }
+    return skip("already followed");
+  }
   if (!me) return skip("no session item");
   const idle = me.state === "idle";
   if (!idle && me.state !== "ended" && me.state !== "failed") return skip("session is running");
   if (idle) {
     if (c.kind !== "attach") return skip("not an attach tab");
-    if (c.view === "text" || c.busy) return skip("text view or busy");
+    if (c.busy) return skip("busy");
     if (c.terminal && c.state === "running") return skip("attach still running");  // пользователь смотрит в сессию, которая ждёт хода
     if (c.state !== "exited" && c.state !== "elsewhere") return skip("terminal not ended");
   } else if (!items.some(x => x.kind === "claude" && x.continues === old)) {
@@ -357,13 +320,17 @@ async function conFollow(c, t) {
     return;
   }
   c.followed = old;
-  conLog("follow", c, { why: idle ? "idle, attach ended" : "no continuation", item: me.state });
-  if (c.terminal) await conDetach(c);
-  // пока закрывали терминал, вкладку открыли снова («Продолжить», другая сессия): новую консоль не прячем
-  if (c.sid !== old || c.view === "text" || c.terminal || c.busy || c.kind !== "attach") return;
-  c.view = "text";
-  c.sel = me.key;
-  conLog("view_text", c, { item: me.state });
+  if (idle) {
+    conLog("follow", c, { why: "idle, attach ended: reattach", item: me.state });
+    if (c.terminal) await conDetach(c);
+    // пока закрывали терминал, вкладку открыли снова («Продолжить», другая сессия): новую консоль не трогаем
+    if (c.sid !== old || c.terminal || c.busy || c.kind !== "attach") return;
+    conOpen("open_session", c.project, c.task, old, true);
+    return;
+  }
+  // сессия кончилась без продолжения: терминал остаётся с последним экраном, «завершена» и «Продолжить»
+  conLog("follow", c, { why: "no continuation", item: me.state });
+  if (c.state === "elsewhere") c.state = "exited";
   conSave();
   conPaint();
 }
@@ -388,8 +355,7 @@ export async function conRestore() {
     const c = conAdd(s.project, s.task || null, s.kind || (s.task ? "attach" : "coordinator"));
     c.sid = s.sid || null;
     c.terminal = s.terminal || null;
-    c.state = s.kind === "none" && !c.terminal ? "none" : "exited";
-    if (s.view === "text" && s.key && c.task) { c.view = "text"; c.sel = s.key; c.state = "exited"; }
+    c.state = s.kind === "none" && !c.terminal ? "none" : "exited";  // старое поле view: "text" не читается: вкладка в терминале «завершена»
   }
   // список идёт от старых к новым, у одной вкладки их бывает несколько (старый чат координатора, продолжение сессии):
   // идущая консоль важнее завершённой, из равных — более новая
@@ -397,9 +363,7 @@ export async function conRestore() {
     const c = conAdd(info.project, info.task || null, info.kind);
     const bound = alive(c) && c.terminal !== info.id ? list.find(x => x.id === c.terminal) : null;
     if (bound && bound.state === "running" && info.state !== "running") continue;
-    // сохранённый вид text уступает только идущей консоли службы, не завершённой
-    if (c.view === "text" && info.state !== "running") continue;
-    Object.assign(c, { terminal: info.id, sid: info.sid, kind: info.kind, state: info.state, exitCode: info.exitCode ?? null, view: "term", sel: null });
+    Object.assign(c, { terminal: info.id, sid: info.sid, kind: info.kind, state: info.state, exitCode: info.exitCode ?? null });
   }
   for (const c of CON.tabs) conLog("restore", c, { alive: !!alive(c) });
   for (const c of CON.tabs) if (alive(c)) conConnect(c);

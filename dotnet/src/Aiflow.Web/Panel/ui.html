@@ -69,9 +69,7 @@
     </select>
   </div>
   <div id="plistrows">
-    <div class="prow"><button type="button" class="ppick" disabled tabindex="-1"><span class="pn" data-en="All projects">Все проекты</span><span class="psub none" data-en="connecting to the service…">подключение к службе…</span><span class="pbar"><i class="flat"></i></span></button></div>
-    <div class="prow" aria-hidden="true"><button type="button" class="ppick" disabled tabindex="-1"><span class="sk pn"></span><span class="psub none" data-en="loading…">загрузка…</span><span class="pbar"><i class="flat"></i></span></button></div>
-    <div class="prow" aria-hidden="true"><button type="button" class="ppick" disabled tabindex="-1"><span class="sk pn"></span><span class="psub none" data-en="loading…">загрузка…</span><span class="pbar"><i class="flat"></i></span></button></div>
+    <div class="boot sm" aria-hidden="true"><span class="bootdot"></span><span class="boottl" data-boot-ttl data-en="Loading projects…">Загружаем проекты…</span></div>
   </div>
   </div>
   <section class="plimits" id="plimits" aria-labelledby="plimttl" hidden></section>
@@ -83,19 +81,10 @@
   <button type="button" class="s" id="offretry" data-en="Retry now">Повторить сейчас</button>
 </div>
 <div class="tabpanel" data-panel="tasks" role="tabpanel">
-<div id="projects"><section class="project skel" aria-busy="true">
-  <div class="sk w1"></div>
-  <div class="rows">
-    <div class="trow"><div class="sk line"></div><div class="skb"><i></i><i class="f"></i><i></i></div></div>
-    <div class="trow"><div class="sk line"></div><div class="skb"><i></i><i class="f"></i><i></i></div></div>
-    <div class="trow"><div class="sk line"></div><div class="skb"><i></i><i class="f"></i><i></i></div></div>
-  </div>
-</section><section class="project skel" aria-hidden="true">
-  <div class="sk w1"></div>
-  <div class="rows">
-    <div class="trow"><div class="sk line"></div><div class="skb"><i></i><i class="f"></i><i></i></div></div>
-    <div class="trow"><div class="sk line"></div><div class="skb"><i></i><i class="f"></i><i></i></div></div>
-  </div>
+<div id="projects"><section class="boot" id="boot" aria-busy="true" role="status">
+  <span class="bootdot"></span>
+  <h2 class="boottl" data-boot-ttl data-en="Loading projects…">Загружаем проекты…</h2>
+  <p class="boottx" data-boot-tx data-en="The panel shows the board as soon as the aiflow service answers.">Доска появится, как только служба aiflow ответит.</p>
 </section></div>
 </div>
 
@@ -297,7 +286,7 @@
   <div class="cbody" id="cbody" role="tabpanel" hidden>
     <div class="chead" id="chead"></div>
     <div class="cbar" id="cbar" role="status" hidden></div>
-    <div class="clog" id="clog"><div class="cnote" id="cnote" hidden></div><div class="ctext" id="ctext" hidden></div></div>
+    <div class="clog" id="clog"><div class="cnote" id="cnote" hidden></div></div>
   </div>
 </aside>
 <aside class="railbar" id="railbar" aria-label="Текущие шаги и консоли — свёрнуто" data-en-aria-label="Current steps and consoles — collapsed">

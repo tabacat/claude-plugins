@@ -486,6 +486,8 @@ public sealed partial class PanelActions
                 ["command"] = $"claude --resume {conversation}",
             }
             : new JsonObject { ["where"] = _c.Tabs.OpenTerminal(store.Root, sid, title), ["command"] = $"claude attach {sid}" };
+        // after the tab opened: a refused launch is not logged as an open; sid is the session of the task, as in the console lines
+        _c.Tabs.LogOpen(PanelLinks.ProjectKey(store.Root), tid, sid, conversation is not null ? "resume" : "attach", "external-terminal");
         foreach (var (k, v) in moved)
         {
             answer[k] = v?.DeepClone();

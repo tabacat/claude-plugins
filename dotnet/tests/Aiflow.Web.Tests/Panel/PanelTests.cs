@@ -712,24 +712,61 @@ public sealed partial class PanelTests : IDisposable
         Assert.DoesNotContain("!CON_WIN) conFollow", consolePanel, StringComparison.Ordinal);
         Assert.Contains("if (!items.some(x => x.kind === \"claude\" && x.continues === old)) {", consolePanel, StringComparison.Ordinal);
         Assert.Contains("c.followed = old;", consolePanel, StringComparison.Ordinal);
-        // without a continuation an attach tab shows the text of the stopped session instead of the exit lines of
-        // claude attach; a resume console (opened with "Continue") stays
-        Assert.Matches(@"if \(c\.kind !== ""attach""\) return skip\([^)]*\);\s*\} else \{[\s\S]*?\}\s*c\.followed = old;[\s\S]*?if \(c\.terminal\) await conDetach\(c\);[\s\S]*?c\.view = ""text"";\s*c\.sel = me\.key;", consolePanel);
+        // without a continuation the terminal keeps the last screen: "exited" with "Continue", no transcript
+        Assert.Contains("why: \"no continuation\"", consolePanel, StringComparison.Ordinal);
+        Assert.Contains("if (c.state === \"elsewhere\") c.state = \"exited\";", consolePanel, StringComparison.Ordinal);
+        // a stopped session without a continuation opens the terminal in the exited state for its sid
+        Assert.Contains("Object.assign(tab, { kind: \"attach\", sid: s.sid, state: \"exited\", exitCode: null, conn: \"\" });", consolePanel, StringComparison.Ordinal);
     }
 
     [Fact]
-    public void An_idle_session_tab_switches_to_text_only_after_its_attach_ended()
+    public void Old_saved_and_docked_text_tabs_come_back_as_exited_terminals()
+    {
+        var consolePanel = PanelFiles.Read("js/console-panel.js");
+        var console = PanelFiles.Read("js/console.js");
+
+        // restore never reads the old view / sel fields; a saved tab without a live terminal is "exited"
+        foreach (var field in new[] { "s.view", "s.sel" })
+        {
+            Assert.DoesNotContain(field, consolePanel, StringComparison.Ordinal);
+        }
+
+        Assert.Contains("c.state = s.kind === \"none\" && !c.terminal ? \"none\" : \"exited\";", consolePanel, StringComparison.Ordinal);
+        // the save and the dock message no longer carry view / sel
+        Assert.DoesNotContain("view:", console, StringComparison.Ordinal);
+        Assert.DoesNotContain("sel:", console, StringComparison.Ordinal);
+        // an old docked message with view "text" opens the same session as an exited terminal tab
+        Assert.Matches(@"m\.view === ""text"" && c\.task\) \{[\s\S]*?Object\.assign\(c, \{ sid: m\.sid \|\| c\.sid, state: ""exited"" \}\);", console);
+        // an idle reattach that ended by itself again settles as exited
+        Assert.Contains("why: \"idle, reattach ended: exited\"", consolePanel, StringComparison.Ordinal);
+        Assert.Contains("c.kind === \"attach\" && !c.busy && c.state === \"elsewhere\") {", consolePanel, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void The_panel_shows_no_session_as_a_feed()
+    {
+        var whole = string.Concat(PanelFiles.Names().Where(n => n.StartsWith("js/", StringComparison.Ordinal)).Select(PanelFiles.Read));
+
+        foreach (var gone in new[] { "/api/transcript", "class=\"msg", "sub-btn", "data-sub", "view = \"text\"", "loadTranscript", "msgsHtml", "ctext", "data-sessions" })
+        {
+            Assert.DoesNotContain(gone, whole, StringComparison.Ordinal);
+        }
+    }
+
+    [Fact]
+    public void An_idle_session_tab_reattaches_only_after_its_attach_ended()
     {
         var consolePanel = PanelFiles.Read("js/console-panel.js");
         var console = PanelFiles.Read("js/console.js");
         var conlog = PanelFiles.Read("js/conlog.js");
 
-        // idle: keep the terminal while claude attach runs; switch when it ended by itself (exited or elsewhere)
+        // idle: keep the terminal while claude attach runs; reattach once when it ended by itself (exited or elsewhere)
+        Assert.Contains("why: \"idle, attach ended: reattach\"", consolePanel, StringComparison.Ordinal);
         Assert.Contains("const idle = me.state === \"idle\";", consolePanel, StringComparison.Ordinal);
         Assert.Contains("if (c.terminal && c.state === \"running\") return skip(", consolePanel, StringComparison.Ordinal);
         Assert.Contains("if (c.state !== \"exited\" && c.state !== \"elsewhere\") return skip(", consolePanel, StringComparison.Ordinal);
         // every event of the acceptance criteria is logged
-        foreach (var ev in new[] { "follow", "view_text", "detach", "restore" })
+        foreach (var ev in new[] { "follow", "pick_ended", "detach", "restore" })
         {
             Assert.Contains($"conLog(\"{ev}\"", consolePanel, StringComparison.Ordinal);
         }
@@ -770,8 +807,8 @@ public sealed partial class PanelTests : IDisposable
         Assert.Contains("if (items.length < 2) return roleText", page, StringComparison.Ordinal);
         Assert.Matches(@"const pk = e\.target\.closest\(""\[data-cpick\]""\);[\s\S]*?conItem\(pc\.project, pc\.task, pk\.dataset\.cpick\)", boot);
         Assert.Contains(".cpick { position: absolute; top: 46px; left: 12px; z-index: 20; width: 340px;", PanelFiles.Read("css/console.css"), StringComparison.Ordinal);
-        // a reviewer session of a closed task (merged, past goal round) is read as text; only an open task's review opens the terminal
-        Assert.Matches(@"if \(s\.kind === ""reviewer"" && !isEnded\(findTask\(project, task\)\)\) \{[\s\S]*?conOpen\(""open_reviewer"", project, task, s\.sid\)", page);
+        // a reviewer session always opens through open_reviewer, also for a closed task: nothing is read as text
+        Assert.Matches(@"if \(s\.kind === ""reviewer""\) \{[\s\S]*?conOpen\(""open_reviewer"", project, task, s\.sid\)", page);
         // review rounds and goal rounds group the list
         Assert.Contains("T(`Ревью, раунд ${s.round}`", page, StringComparison.Ordinal);
         Assert.Contains("T(`Круг ${k} · решение`", page, StringComparison.Ordinal);
@@ -788,16 +825,16 @@ public sealed partial class PanelTests : IDisposable
         Assert.Contains("T(\"Вернуть доску\", \"Bring the board back\")", page, StringComparison.Ordinal);
         Assert.Contains("T(\"Развернуть консоль на место доски\", \"Expand the console over the board\")", page, StringComparison.Ordinal);
         Assert.Contains("if (e.target.closest(\"#stepsrail\")) { CON.wide = false;", boot, StringComparison.Ordinal);
-        Assert.Contains("if (!c.task && c.project !== CON_HOME && c.state !== \"none\" && !readOnly) {", page, StringComparison.Ordinal);
+        Assert.Contains("if (!c.task && c.project !== CON_HOME && c.state !== \"none\") {", page, StringComparison.Ordinal);
         Assert.Contains("else if (a === \"external\") act(conAction(c)", boot, StringComparison.Ordinal);
         // an open task without a session opens the none console from its row head; a finished one does not
         Assert.Contains("const noneYet = !SERVER && !(t.session && t.session.id) && !isClosed(t) && t.state !== \"answered\";", board, StringComparison.Ordinal);
         Assert.Contains("!SERVER && (t.session && t.session.id || noneYet) ? `<button type=\"button\" class=\"${headCls}\" data-act=\"open_session\"", board, StringComparison.Ordinal);
         // closing a tab never stops the session
         Assert.Contains("T(\"Закрыть консоль (сессия продолжит работать)\"", page, StringComparison.Ordinal);
-        // the viewer: HH:MM stamps and a subagent chip
-        Assert.Contains("<span class=\"when\">${esc(hhmm(m.at))}</span>", dialogs, StringComparison.Ordinal);
-        Assert.Contains("T(\"Сабагент: показать\", \"Subagent: show\")", dialogs, StringComparison.Ordinal);
+        // the viewer dialog stays only for the CI logs: no transcript loading, no subagent chip
+        Assert.DoesNotContain("Сабагент: показать", dialogs, StringComparison.Ordinal);
+        Assert.Contains("$(\"vclose\").addEventListener(\"click\", closeViewer);", dialogs, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -809,9 +846,20 @@ public sealed partial class PanelTests : IDisposable
         var render = PanelFiles.Read("js/render.js");
         var dialogsCss = PanelFiles.Read("css/dialogs.css");
 
-        // loading: the skeleton stands in all three columns until the first answer replaces it
-        Assert.Matches(@"<div id=""plistrows"">\s*<div class=""prow""><button[^>]*disabled[^>]*>.*?подключение к службе…", page);
+        // loading: one placeholder (dot, heading, line) stands in the board and the project list until the first answer
+        // replaces it; no empty board that looks usable
+        Assert.Matches(@"<div id=""projects""><section class=""boot"" id=""boot"" aria-busy=""true"" role=""status"">\s*<span class=""bootdot""></span>\s*<h2 class=""boottl"" data-boot-ttl data-en=""Loading projects…"">Загружаем проекты…</h2>\s*<p class=""boottx"" data-boot-tx", page);
+        Assert.Matches(@"<div id=""plistrows"">\s*<div class=""boot sm""[^>]*><span class=""bootdot""></span><span class=""boottl"" data-boot-ttl data-en=""Loading projects…"">Загружаем проекты…</span>", page);
+        Assert.DoesNotContain("class=\"project skel\"", page, StringComparison.Ordinal);
         Assert.Matches(@"<div id=""steplist""><div class=""sskel""", page);
+        // its styles are in board.css (no <style> in the page); the dot pulses as a running step, still without motion
+        var boardCss = PanelFiles.Read("css/board.css");
+        Assert.Contains(".boot .bootdot {", boardCss, StringComparison.Ordinal);
+        Assert.Contains("animation: aiflow-pulse 1.6s", boardCss[boardCss.IndexOf(".boot .bootdot {", StringComparison.Ordinal)..], StringComparison.Ordinal);
+        Assert.Contains("@media (prefers-reduced-motion: reduce) { .boot .bootdot { animation: none;", boardCss, StringComparison.Ordinal);
+        // the first load fails: the placeholder says the service does not answer, until a state replaces it
+        Assert.Contains("if (!S.last) bootFailed();", load, StringComparison.Ordinal);
+        Assert.Contains("T(\"Служба aiflow не отвечает\", \"The aiflow service does not answer\")", load, StringComparison.Ordinal);
         // the service does not answer: the banner sits in the board column, the header says so, the retry button is there
         Assert.Matches(@"<div class=""board"">\s*<div class=""banner"" id=""offline"" hidden>", page);
         Assert.Contains("служба не отвечает", load, StringComparison.Ordinal);
