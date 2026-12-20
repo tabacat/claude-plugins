@@ -135,6 +135,46 @@ public sealed class TrayTests : ServiceCase
         Assert.Equal("http://127.0.0.1:9", command[command.IndexOf("-Url") + 1]);
     }
 
+    [Fact]
+    public void Stale_trays_are_the_scripts_of_another_service()
+    {
+        var script = @"C:\Users\x\.aiflow\tray.ps1";
+        var lines = new[]
+        {
+            $@"10|powershell.exe -NoProfile -STA -File {script} -Url http://127.0.0.1:1 -ServicePid 100 -HomeDir h",
+            $@"11|powershell.exe -NoProfile -File ""{script.ToUpperInvariant()}"" -Url u -ServicePid 300",
+            $@"12|powershell.exe -File {script} -ServicePid 200 -Url u",
+            @"13|powershell.exe -File C:\other\tray.ps1 -ServicePid 100",
+            $@"14|powershell.exe -File {script} -Url u",
+            "garbage",
+            "|powershell.exe",
+            $@"x|powershell.exe -File {script} -ServicePid 100",
+        };
+
+        Assert.Equal([10, 11], Tray.StaleTrays(lines, script, 200));
+        Assert.Empty(Tray.StaleTrays([], script, 200));
+    }
+
+    [SkippableFact]
+    public void Start_stops_the_stale_trays_before_it_starts_the_new_one()
+    {
+        Skip.IfNot(OperatingSystem.IsWindows(), "the tray exists on Windows only");
+        Skip.If(Tray.PowerShell() is null, "no PowerShell");
+        var script = Path.Combine(Home, "tray.ps1");
+        var order = new List<string>();
+
+        var ok = Tray.StartTray("http://127.0.0.1:9/", 7, Home, "b", "aiflow.exe", (_, _) =>
+            {
+                order.Add("start");
+                return true;
+            },
+            () => [$"50|powershell.exe -File {script} -ServicePid 6", $"51|powershell.exe -File {script} -ServicePid 7"],
+            pid => order.Add($"kill {pid}"));
+
+        Assert.True(ok);
+        Assert.Equal(["kill 50", "start"], order);
+    }
+
     [SkippableFact]
     public void Installed_app_is_the_first_shortcut_in_a_nested_programs_folder()
     {

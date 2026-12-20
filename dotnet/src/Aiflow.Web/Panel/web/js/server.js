@@ -131,9 +131,31 @@ export function syncPulse() {
 
 // Установленное приложение: число задач, которые ждут человека, — на значке в панели задач.
 let badge = -1;
+// Окно aiflow на рабочем столе: значок navigator.setAppBadge там чёрный, поэтому рисуем свой — оранжевый круг с числом.
+function badgeImage(n) {
+  const c = document.createElement("canvas");
+  c.width = c.height = 32;
+  const g = c.getContext("2d");
+  g.fillStyle = "rgb(217, 89, 38)";
+  g.beginPath();
+  g.arc(16, 16, 15, 0, Math.PI * 2);
+  g.fill();
+  const text = n > 9 ? "9+" : String(n);
+  g.fillStyle = "#fff";
+  g.font = `bold ${text.length > 1 ? 16 : 22}px "Segoe UI", sans-serif`;
+  g.textAlign = "center";
+  g.textBaseline = "middle";
+  g.fillText(text, 16, 17);
+  return c.toDataURL("image/png");
+}
 export function setBadge(n) {
-  if (n === badge || !navigator.setAppBadge) return;
+  const desktop = window.aiflowDesktop;
+  if (n === badge || !(desktop?.setBadge || navigator.setAppBadge)) return;
   badge = n;
+  if (desktop?.setBadge) {
+    desktop.setBadge(n, n ? badgeImage(n) : "", n ? T(`aiflow: ждут вас — ${n}`, `aiflow: waiting for you: ${n}`) : "");
+    return;
+  }
   (n ? navigator.setAppBadge(n) : navigator.clearAppBadge()).catch(() => {});
 }
 let installPrompt = null;
