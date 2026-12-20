@@ -40,7 +40,7 @@ export const S = {
   // version.js
   verOk: false,
   verNoProj: false,
-  // settings.js
+  // psettings.js
   psKey: null,
   // tabs.js
   tab: undefined,

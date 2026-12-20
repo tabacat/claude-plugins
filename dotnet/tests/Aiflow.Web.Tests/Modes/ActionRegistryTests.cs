@@ -32,6 +32,8 @@ public sealed class ActionRegistryTests
         ("set_coordinator_model", LocalOnly, ActionNeed.Init),
         ("enqueue", Remote, ActionNeed.Init),
         ("get_settings", Remote, ActionNeed.Init),
+        ("get_project_config", Remote, ActionNeed.Init),
+        ("set_project_config", Remote, ActionNeed.Init),
         ("get_version", LocalOnly, ActionNeed.None),
         ("open_url", LocalOnly, ActionNeed.None),
         ("open_folder", LocalOnly, ActionNeed.Store),
@@ -66,9 +68,9 @@ public sealed class ActionRegistryTests
     [Fact]
     public void Registry_has_every_action_in_order_with_its_rights_and_needs()
     {
-        Assert.Equal(50, ActionRegistry.All.Count);
+        Assert.Equal(52, ActionRegistry.All.Count);
         Assert.Equal(Expected, ActionRegistry.All.Select(a => (a.Name, a.RemoteOk, a.Need)));
-        Assert.Equal(18, ActionRegistry.All.Count(a => a.RemoteOk));
+        Assert.Equal(20, ActionRegistry.All.Count(a => a.RemoteOk));
     }
 
     [Fact]
@@ -98,7 +100,7 @@ public sealed class ActionRegistryTests
         var hub = ActionRegistry.All.Select(a => a.Name).Where(NodeCommands.Accepts).Order(StringComparer.Ordinal).ToList();
 
         Assert.Equal(protocol, hub);
-        Assert.Equal(17, hub.Count);
+        Assert.Equal(19, hub.Count);
         Assert.Contains("goal_rounds", hub);
         Assert.DoesNotContain("rerun_ci", hub);
         Assert.Contains("hold", hub);

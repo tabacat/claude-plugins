@@ -148,7 +148,10 @@ public sealed class NodeCommands(
 
         if (!result.Ok)
         {
-            return Results.Json(new { error = result.Error ?? "failed" }, statusCode: StatusCodes.Status400BadRequest);
+            // the node's answer stays in the refusal: the window marks its fields from it
+            var refusal = CommandDtos.VisibleData(command.Action, result.Data) as JsonObject ?? [];
+            refusal["error"] = result.Error ?? "failed";
+            return Results.Json(refusal, statusCode: StatusCodes.Status400BadRequest);
         }
 
         return Results.Json(CommandDtos.VisibleData(command.Action, result.Data) ?? new JsonObject { ["ok"] = true });

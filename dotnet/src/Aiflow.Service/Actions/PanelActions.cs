@@ -53,6 +53,8 @@ public sealed partial class PanelActions
             ["set_coordinator_model"] = (s, b, o) => SetCoordinatorModel(s!, b, o),
             ["enqueue"] = (s, b, o) => a.Enqueue(s!, b, o),
             ["get_settings"] = (s, b, o) => a.GetSettings(s!, b, o),
+            ["get_project_config"] = (s, b, o) => a.GetProjectConfig(s!, b, o),
+            ["set_project_config"] = (s, b, o) => a.SetProjectConfig(s!, b, o),
             ["get_version"] = (_, _, o) => (200, new JsonObject { ["version"] = a.Version(o) }),
             ["open_url"] = (_, b, _) => a.OpenUrl(b),
             ["open_folder"] = (s, _, _) => a.OpenFolder(s!),
