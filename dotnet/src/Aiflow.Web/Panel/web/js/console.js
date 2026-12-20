@@ -303,6 +303,10 @@ function conSize(c, m) {
 }
 export function conFit(c) {
   if (!conVisible(c)) return;
+  // Кончившаяся консоль размер не меняет. Экран TUI перерисовывает сама программа после ресайза, а её уже нет; xterm
+  // второй экран не переносит — уменьшение обрезало строки навсегда, и обратное расширение их не возвращало.
+  // Терминал остаётся в последнем размере: меньшее окно обрезает край (.ctermhost overflow: hidden), большее — пустое место.
+  if (c.state !== "running") return;
   if (c.owner === false && c.pty) {
     const d = conOwnSize(c);
     if (d && c.sent !== `${d.cols}x${d.rows}`) conSendSize(c, d.cols, d.rows);
