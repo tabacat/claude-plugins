@@ -154,6 +154,13 @@ public sealed class ProjectConfigActionsTests : PanelCase
         Assert.Equal(200, status);
         Assert.Equal(("codex", "gpt-5", "xhigh"),
             (Py.AsString(File()["reviewer_tool"]), Py.AsString(File()["reviewer_model"]), Py.AsString(File()["reviewer_effort"])));
+
+        // «Reset» of the row: the tool it falls back to (OpenCode) must be connected too
+        OpencodeFound = false;
+        (status, body) = Set([], ["reviewer_tool", "reviewer_model", "reviewer_effort"]);
+        Assert.Equal(400, status);
+        Assert.Contains("opencode не подключён", Field(body, "reviewer_tool"));
+        Assert.Equal("codex", Py.AsString(File()["reviewer_tool"]));
     }
 
     [Fact]

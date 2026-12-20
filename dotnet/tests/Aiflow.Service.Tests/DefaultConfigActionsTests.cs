@@ -99,6 +99,15 @@ public sealed class DefaultConfigActionsTests : PanelCase
         (status, body) = Set([], ["reviewer_tool"]);
         Assert.Equal(400, status);
         Assert.NotNull(Field(body, "reviewer_effort"));
+
+        // the tool a reset falls back to must be connected as well
+        OpencodeFound = false;
+        (status, body) = Set([], ["reviewer_tool", "reviewer_model", "reviewer_effort"]);
+        Assert.Equal(400, status);
+        Assert.Contains("opencode не подключён", Field(body, "reviewer_tool"));
+        Assert.Equal("codex", Py.AsString(ServiceFile()["reviewer_tool"]));
+
+        OpencodeFound = true;
         Assert.Equal(200, Set([], ["reviewer_tool", "reviewer_model", "reviewer_effort"]).Status);
         Assert.False(ServiceFile().ContainsKey("reviewer_tool"));
     }

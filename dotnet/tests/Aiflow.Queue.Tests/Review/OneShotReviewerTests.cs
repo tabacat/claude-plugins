@@ -147,6 +147,12 @@ public sealed class OneShotReviewerTests : RussianTests
         Assert.Equal("high", ReviewerTools.Resolve(effort, which, oc, exe => exe == "/opt/oc").Tool!.Effort);
         Assert.True(Opencode.HelpNamesVariant("  -m, --model\n  --variant  reasoning variant"));
         Assert.False(Opencode.HelpNamesVariant("  --model\n  --no-variant-x"));
+        // a fresh probe of the detector replaces the cached answer: the reviewer follows an opencode updated in place
+        const string Updated = "/opt/oc-updated-in-place";
+        Opencode.RememberVariant(Updated, false);
+        Assert.False(Opencode.TakesVariant(Updated, (_, _, _, _) => throw new InvalidOperationException("cached")));
+        Opencode.RememberVariant(Updated, true);
+        Assert.True(Opencode.TakesVariant(Updated, (_, _, _, _) => throw new InvalidOperationException("cached")));
 
         (_, error) = ReviewerTools.Resolve(new JsonObject { ["reviewer_tool"] = "custom-nope" }, which, oc);
         Assert.Contains("нет такого CLI «custom-nope»", error, StringComparison.Ordinal);

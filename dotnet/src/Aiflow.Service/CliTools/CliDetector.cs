@@ -274,6 +274,7 @@ public sealed partial class CliDetector(ServiceSeams seams)
         {
             var (help, helpError) = Call([path, "run", "--help"], $"{exe} run --help");
             noEffort = helpError is not null || !Opencode.HelpNamesVariant(help);
+            Opencode.RememberVariant(path, !noEffort); // the reviewer of this process reads the same answer
         }
 
         return new CliProbe(path, VersionOf(version), signedIn, null, noEffort);

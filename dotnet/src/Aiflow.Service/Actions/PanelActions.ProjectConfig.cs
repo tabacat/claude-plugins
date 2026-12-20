@@ -206,6 +206,7 @@ public sealed partial class PanelActions
         var changedTools = ProjectOptions.All.Where(o => o.Kind == OptionKind.Tool && (set.ContainsKey(o.Key) || resets.Contains(o.Key))
             && ToolAfter(o.Key) != (Py.AsString(ProjectOptions.Get(layers.Current, o.Key)) ?? string.Empty).Trim()).Select(o => o.Key).ToHashSet();
         keys.AddRange(ProjectOptions.All.Where(o => changedTools.Contains(o.ToolKey) && !set.ContainsKey(o.Key)).Select(o => o.Key));
+        keys.AddRange(changedTools.Where(k => !set.ContainsKey(k))); // a reset tool key: the tool it falls back to is checked too
 
         Registry? registry = null;
         foreach (var key in keys)
@@ -304,6 +305,12 @@ public sealed partial class PanelActions
         /// </summary>
         public bool TakesEffort(string id)
         {
+            // only the installed opencode can lack the levels of its catalogue entry: the others need no detection
+            if (id != CliCatalog.Opencode)
+            {
+                return CliCatalog.Find(id)?.Efforts is not null;
+            }
+
             if (_rows.All(r => Py.AsString(r["id"]) != id))
             {
                 _rows = Rows(detector, probe: true);
