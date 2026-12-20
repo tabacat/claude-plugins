@@ -48,4 +48,4 @@
 - `Microsoft.Extensions.Diagnostics.HealthChecks.EntityFrameworkCore` — проверка базы в `/healthz`.
 - `Microsoft.AspNetCore.Mvc.Testing`, xUnit — тесты.
 - Velopack — установщик и обновления приложения на Windows.
-- `plugins/aiflow/` этого репозитория — два встроенных текста (`agents/worker.md`, `skills/intake/SKILL.md`); тесты проверяют файлы плагина.
+- `plugins/aiflow/` этого репозитория — встроенные тексты с префиксом `plugin/`: `agents/*.md`, все `skills/` и оверлеи других агентских CLI `cli/` (`plugin/<cli>/…`); тесты проверяют файлы плагина.

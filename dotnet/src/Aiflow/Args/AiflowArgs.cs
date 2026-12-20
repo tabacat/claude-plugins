@@ -163,7 +163,7 @@ public static class AiflowArgs
         upd.Add("--harness", "after the app also update the plugin of this harness (repeatable): " + HarnessNames, ArgKind.Append, metavar: "NAME");
         var pl = ap.AddParser(sub, "plugin", "the aiflow plugin in a harness", Setup);
         var pls = pl.AddSubparsers("plugin_cmd", required: true);
-        var plu = pl.AddParser(pls, "update", "update the plugin to the newest version of its marketplace");
+        var plu = pl.AddParser(pls, "update", "update the aiflow plugin in a harness");
         plu.Add("--harness", "the harness (repeatable): " + HarnessNames, ArgKind.Append, metavar: "NAME");
         var pli = pl.AddParser(pls, "install", "install the aiflow plugin in a harness (codex, gemini, qwen, opencode)");
         pli.Add("--harness", "the harness (repeatable): " + HarnessNames, ArgKind.Append, metavar: "NAME");

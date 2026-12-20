@@ -163,28 +163,29 @@ public sealed class CodexHarness(HarnessEnv env) : StagedHarness(env)
             return null;
         }
 
+        // Codex is found: the row is always there. A list that fails (an older Codex without `plugin list`, a
+        // timeout) or has another shape reads as "not installed", so «Установить» stays reachable.
+        var missing = new PluginEntry(false, null, Env.AppVersion);
         var (ok, _) = Call(exe, ["plugin", "list", "--json"], quiet: true, out var stdout, ListTimeout);
         if (!ok)
         {
-            return null;
+            return missing;
         }
 
         try
         {
             if (JsonNode.Parse(stdout) is not JsonObject { } list || list["installed"] is not JsonArray items)
             {
-                return null;
+                return missing;
             }
 
             var entry = items.OfType<JsonObject>().FirstOrDefault(o =>
                 Py.AsString(o["name"]) == Plugin && Py.AsString(o["marketplaceName"]) == Marketplace);
-            return entry is null
-                ? new PluginEntry(false, null, Env.AppVersion)
-                : new PluginEntry(true, Py.AsString(entry["version"]), Env.AppVersion);
+            return entry is null ? missing : new PluginEntry(true, Py.AsString(entry["version"]), Env.AppVersion);
         }
         catch (JsonException)
         {
-            return null;
+            return missing;
         }
     }
 

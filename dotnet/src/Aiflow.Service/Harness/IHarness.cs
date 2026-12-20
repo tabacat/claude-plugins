@@ -31,7 +31,7 @@ public interface IHarness
     /// <summary>The MCP entry of aiflow is added on its own (<see cref="InstallMcp"/>), not only with the plugin.</summary>
     bool SupportsMcpInstall => true;
 
-    /// <summary>Updates the aiflow plugin of this harness to the newest version of its marketplace.</summary>
+    /// <summary>Updates the aiflow plugin of this harness (Claude Code: from its marketplace; the staged harnesses: to this app's version).</summary>
     HarnessStep UpdatePlugin();
 
     /// <summary>Installs the aiflow plugin of this harness; reached only with <see cref="SupportsPluginInstall"/>.</summary>

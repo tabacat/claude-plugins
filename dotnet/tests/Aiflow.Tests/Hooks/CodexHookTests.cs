@@ -141,6 +141,35 @@ public sealed class CodexHookCommandTests : HookCase
         Assert.Equal((0, string.Empty, string.Empty), (code, output, err));
     }
 
+    [Fact]
+    public void A_plugin_hook_outside_an_aiflow_session_still_judges_the_call()
+    {
+        const string Thread = "0199-thread-of-codex"; // without the variable the hook keys the guard by the Codex thread
+        Environment.SetEnvironmentVariable(CodexHook.SessionVariable, null);
+        Guard(new JsonObject
+        {
+            ["project"] = Root,
+            ["task"] = "a",
+            ["role"] = "worker",
+            ["mode"] = "off",
+            ["cli"] = "codex",
+            ["test_command"] = "docker run --rm t {args}",
+        }, Thread);
+        var payload = new JsonObject
+        {
+            ["session_id"] = Thread,
+            ["hook_event_name"] = "PreToolUse",
+            ["tool_name"] = "shell",
+            ["tool_input"] = new JsonObject { ["command"] = new JsonArray("bash", "-lc", "timeout 5m dotnet test --filter A") },
+        };
+
+        var (code, output, err) = RunWithInput(PyJson.Line(payload), "hook", "search-guard", "--cli", "codex", "--plugin");
+
+        Assert.Equal((0, string.Empty), (code, err));
+        var answer = Specific((JsonObject)PyJson.Parse(output)!);
+        Assert.Equal("deny", Py.Str(answer["permissionDecision"]));
+    }
+
     private string Wt => Path.Combine(Root, ".claude", "worktrees", "a");
 
     private void GuardOfTheWorktree() => Guard(new JsonObject

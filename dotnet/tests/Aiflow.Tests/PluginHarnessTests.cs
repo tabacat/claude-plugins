@@ -142,6 +142,21 @@ public sealed class PluginHarnessTests : CliCase
     }
 
     [Theory]
+    [InlineData(1, "error: unrecognized subcommand 'list'")]
+    [InlineData(0, "not json")]
+    [InlineData(0, "[]")]
+    [InlineData(0, """{"plugins":[]}""")]
+    public void Codex_plugin_row_stays_when_the_plugin_list_fails_or_has_another_shape(int exit, string stdout)
+    {
+        Tools["codex"] = "/usr/bin/codex";
+        Runner.Answer = call => RecordingRunner.Result(call, exit, stdout: stdout);
+
+        var entry = new Harnesses(HarnessEnv).Get("codex").InstalledPlugin();
+
+        Assert.Equal(new PluginEntry(false, null, Version), entry);
+    }
+
+    [Theory]
     [InlineData("gemini", ".gemini", "gemini-extension.json", " --consent")]
     [InlineData("qwen", ".qwen", "qwen-extension.json", "")]
     public void An_extension_is_installed_from_the_staged_folder_then_updated(string tool, string home, string manifest, string consent)
