@@ -1,7 +1,10 @@
 # aiflow
 
-A Claude Code plugin: you write tasks in one message, and they go through the pipeline by
-themselves in background sessions.
+A task queue for coding agents: you write tasks in one message, and they go through the pipeline
+by themselves in agent sessions. Each role runs in the agent CLI you choose: Claude Code, opencode,
+Codex, Qwen Code, Cursor CLI or a CLI of your own; Antigravity CLI works for the session roles but
+cannot review. aiflow ships as a Claude Code
+plugin plus a standalone app.
 
 ```
 task → plan (draft PR) → your approval → implementation → AI review → merge into the main branch
