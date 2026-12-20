@@ -107,6 +107,9 @@ public sealed record DispatchSpawners
         (store, t, dir) => AiflowProcess.Spawn(store, t, store.Root,
             ["drop-worktree", "--id", Py.Str(t["id"]), "--dir", dir], "worktree.log");
 
+    /// <summary>One line of the service log (the queue pass of the service sets it; a pass of the CLI logs nothing).</summary>
+    public Action<string> Log { get; init; } = _ => { };
+
     /// <summary><c>open_tab</c>: opens the session in a terminal tab, as the panel button (→ <c>dotnet-service</c>).</summary>
     public Action<string, JsonObject, string> OpenTab { get; init; } =
         (_, _, _) => throw new AiflowError("open_tab is not ported");
