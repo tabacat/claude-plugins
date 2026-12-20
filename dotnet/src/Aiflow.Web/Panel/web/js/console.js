@@ -6,6 +6,7 @@ import { paintSteps } from "./columns.js";
 import { boardRepaint, openOutside } from "./render.js";
 import { conDetach, conPaint } from "./console-panel.js";
 import { conLog } from "./conlog.js";
+import { conImages } from "./console-images.js";
 
 // ---------- консоли сессий ----------
 // Только локальная панель: служба держит терминал (PTY) с claude attach / --resume, панель смотрит в него по WebSocket
@@ -136,6 +137,7 @@ async function conTerm(c) {
   }
   conCursorReset(c);
   conCursorDefer(c, term);
+  conImages(c, term);
   term.onData(d => { conCursorBusy(c); conSend(c, conEnc.encode(d)); });
   term.onBinary(d => conSend(c, Uint8Array.from(d, ch => ch.charCodeAt(0) & 255)));
   // размер, подогнанный под окно, уходит службе; размер, повторённый за владельцем (c.mirror), — нет
@@ -469,6 +471,7 @@ function conRemove(c) {
   conDropWs(c);
   clearTimeout(c.blinkT);
   conCursorReset(c);
+  c.imgs = null;
   if (c.term) c.term.dispose();
   if (c.el) c.el.remove();
   if (CON.active === c.key) CON.active = CON.tabs.length ? CON.tabs[Math.max(0, i - 1)].key : null;

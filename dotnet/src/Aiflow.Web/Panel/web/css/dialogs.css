@@ -14,6 +14,11 @@ html:has(#viewer:not([hidden])) { overflow: hidden; scrollbar-gutter: stable; }
 .setting label { display: block; font-weight: 600; margin-bottom: 6px; }
 .setting label.inline { display: inline; margin: 0; }
 body.modal-open { overflow: hidden; }
+/* картинка из консоли: по центру, вписана в окно, не крупнее своего размера */
+#lightbox { position: fixed; inset: 0; z-index: 80; background: var(--scrim); display: flex; align-items: center; justify-content: center; padding: 3vh 2vw; box-sizing: border-box; }
+#lightbox img { max-width: 100%; max-height: 100%; object-fit: contain; border-radius: 12px; box-shadow: var(--sh-dialog); background: var(--surface); }
+#lightbox .lbx { position: absolute; top: 12px; right: 16px; width: 36px; height: 36px; border: 0; border-radius: 50%; font-size: 24px; line-height: 1; cursor: pointer; color: var(--ink); background: var(--surface); box-shadow: var(--sh-dialog); }
+#lightbox .lbx:focus-visible { outline: 2px solid var(--move); outline-offset: 2px; }
 .setting select { font: inherit; font-size: 14px; color: var(--ink); background: var(--surface); border: 1px solid var(--rule); border-radius: 6px; padding: 4px 8px; min-height: 34px; }
 .setting .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 .setting input {
