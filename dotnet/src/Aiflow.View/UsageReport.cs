@@ -51,7 +51,7 @@ public static class UsageReport
     /// <summary>
     /// The rows of one project for <paramref name="period"/>: <c>{tasks, unpriced}</c>. A task is there only with usage in
     /// the period. A Claude row has the price by the API prices (an unknown model is in <c>unpriced</c> and costs 0); a
-    /// reviewer row has the price the opencode run reported itself.
+    /// reviewer row keeps the positive cost its run reported and prices a run with cost 0 from its tokens by the table (<c>Prices.RunCost</c>); a run with no tokens costs 0.
     /// </summary>
     public static JsonObject Build(Store store, string period = "week", IReadOnlyList<JsonObject>? tasks = null,
         TimeProvider? clock = null)
