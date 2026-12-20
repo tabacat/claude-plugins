@@ -93,17 +93,25 @@ function limVerdict(p) {
     `Almost used up — ${label}: ${100 - Math.round(w.used_percent)}% left. Better hold new ${name} tasks until the reset.`);
   return T(`Исчерпан — ${label}: задачи на ${name} ждут сброса.`, `Used up — ${label}: ${name} tasks wait for the reset.`);
 }
-const winValClass = (w) => winLive(w) ? "lv-" + w.state : "lv-none";
+// цвет счётчика окна в левой панели: красный — от порога предупреждения и при исчерпании; тёмно-жёлтый — при темпе
+// выше цели и на подходе к порогу (за LIM_NEAR пунктов до него); иначе обычный
+const LIM_NEAR = 20;
+function winValClass(w, warn) {
+  if (!winLive(w)) return "lv-none";
+  if (w.state === "high" || w.state === "out") return "lv-out";
+  return w.state === "pace" || (w.used_percent || 0) >= warn - LIM_NEAR ? "lv-pace" : "lv-ok";
+}
 
 // Блок «Лимиты» внизу левой колонки. Нет ключа limits (сервер, старая служба) — блока нет.
 export function renderLimits(s) {
   const box = $("plimits");
   if (SERVER || !s || !("limits" in s)) { box.hidden = true; return; }
   const tip = T("Расход токенов и лимиты подробно: шкалы, цель на сейчас, прогноз", "Token usage and limits in detail: bars, target for now, forecast");
+  const warn = (s.limits && Number(s.limits.warn_percent)) || 90;
   const rows = limProviders(s.limits).map(p => {
     const wins = p.windows || [];
     const right = limHasData(p) ? wins.map(w => `<span title="${esc(winTip(w))}"><span class="ls">${esc(winLabel(w.id, true))}</span> `
-      + `<b class="${winValClass(w)}">${winLive(w) ? pct(w.used_percent) : "—"}</b></span>`).join("")
+      + `<b class="${winValClass(w, warn)}">${winLive(w) ? pct(w.used_percent) : "—"}</b></span>`).join("")
       : `<span class="lnd" title="${esc(p.note || "")}">${T("нет данных", "no data")}</span>`;
     return `<div class="lrow"><span class="ln" title="${esc(p.name || p.id)}">${esc(p.name || p.id)}</span><span class="lw">${right}</span></div>`;
   });

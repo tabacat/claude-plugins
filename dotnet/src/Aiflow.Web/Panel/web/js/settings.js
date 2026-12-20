@@ -36,7 +36,7 @@ function stPick(id, scroll) {
 // Настройки всей машины (консоль сессий, лимиты, ключ opencode): get_machine_settings не требует проекта — страница
 // работает и без проектов. Только локальная панель: на сервере эти карточки скрыты.
 let ms = null, msLoading = false;
-const msControls = () => [...document.querySelectorAll("#stopen .st-opt, #stkeep, #stwarn, #stpace, #st-lim [name=stout], #stocbtn")];
+const msControls = () => [...document.querySelectorAll("#stopen .st-opt, #stkeep, #stwarn, #stpace, #stpoll, #st-lim [name=stout], #stocbtn")];
 function msLock(on) { for (const el of msControls()) el.disabled = on; }
 function msError(text) {
   for (const id of ["stconerr", "stlimerr"]) { $(id).textContent = text; $(id).hidden = !text; }
@@ -47,6 +47,7 @@ function paintMachine() {
   $("stkeep").checked = !!ms.console_keep_tabs;
   $("stwarn").value = String(ms.limits_warn_percent);
   $("stpace").checked = !!ms.limits_pace_notify;
+  $("stpoll").checked = ms.claude_usage_poll !== false;  // нет ключа (старая служба) — включено, как по умолчанию
   for (const r of document.querySelectorAll("#st-lim [name=stout]")) r.checked = r.value === ms.limits_on_exhausted;
   paintLimits();
 }
@@ -76,6 +77,7 @@ async function saveMachine(action, key, value) {
 // Строки Claude и opencode: план, источник и время данных из /api/state.limits.providers; не ok — пояснение службы
 const LIM_SOURCE = {
   claude_code: ["данные из Claude Code на этом компьютере", "data from Claude Code on this computer"],
+  claude_api: ["от Claude по входу Claude Code, раз в 5 минут", "from Claude by the Claude Code login, every 5 minutes"],
   opencode_api: ["по ключу opencode", "by the opencode key"],
 };
 function limParts(p) {
@@ -207,6 +209,7 @@ export function initSettings() {
   $("stkeep").addEventListener("change", e => saveMachine("set_console_keep_tabs", "console_keep_tabs", e.target.checked));
   $("stwarn").addEventListener("change", e => saveMachine("set_limits_warn_percent", "limits_warn_percent", Number(e.target.value)));
   $("stpace").addEventListener("change", e => saveMachine("set_limits_pace_notify", "limits_pace_notify", e.target.checked));
+  $("stpoll").addEventListener("change", e => saveMachine("set_claude_usage_poll", "claude_usage_poll", e.target.checked));
   for (const r of document.querySelectorAll("#st-lim [name=stout]"))
     r.addEventListener("change", () => { if (r.checked) saveMachine("set_limits_on_exhausted", "limits_on_exhausted", r.value); });
   $("stocbtn").addEventListener("click", () => ocKeyForm($("stockey").hidden));

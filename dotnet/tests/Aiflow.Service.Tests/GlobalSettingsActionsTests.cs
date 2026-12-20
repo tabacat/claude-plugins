@@ -13,6 +13,7 @@ public sealed class GlobalSettingsActionsTests : PanelCase
     [InlineData("set_limits_warn_percent", "80", "85")]
     [InlineData("set_limits_pace_notify", "false", "0")]
     [InlineData("set_limits_on_exhausted", "\"ask\"", "\"stop\"")]
+    [InlineData("set_claude_usage_poll", "false", "\"off\"")]
     public void Setting_takes_a_valid_value_and_refuses_another_with_400(string action, string good, string bad)
     {
         var (badStatus, _) = Run(action, new JsonObject { ["value"] = JsonNode.Parse(bad) });
@@ -130,7 +131,8 @@ public sealed class GlobalSettingsActionsTests : PanelCase
             Assert.Equal(("panel", true, 95, true, "pause", true),
                 (Py.AsString(body["session_open"]), (bool)body["console_keep_tabs"]!, (int)body["limits_warn_percent"]!,
                     (bool)body["limits_pace_notify"]!, Py.AsString(body["limits_on_exhausted"]), (bool)body["opencode_key_set"]!));
-            Assert.Equal(6, body.Count);
+            Assert.True((bool)body["claude_usage_poll"]!); // on by default
+            Assert.Equal(7, body.Count);
             Assert.DoesNotContain("sk-secret-2", PyJson.Line(body), StringComparison.Ordinal);
         }
     }
