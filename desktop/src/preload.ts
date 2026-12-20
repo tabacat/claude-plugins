@@ -16,6 +16,10 @@ contextBridge.exposeInMainWorld("aiflowDesktop", {
       ipcRenderer.send("aiflow:title-bar", { color, symbolColor });
     }
   },
+  /** The badge of the taskbar button: the number of tasks that wait, and its PNG data URL (0: no badge). */
+  setBadge(count: unknown, dataUrl?: unknown, description?: unknown): void {
+    if (typeof count === "number") ipcRenderer.send("aiflow:badge", { count, dataUrl, description });
+  },
   /** The system folder picker ("Add project" of the panel): the chosen folder, or null when the user cancelled. */
   async pickFolder(): Promise<string | null> {
     const folder: unknown = await ipcRenderer.invoke("aiflow:pick-folder");
