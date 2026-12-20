@@ -100,6 +100,12 @@ public sealed record ServiceSeams
     /// </summary>
     public Func<HttpMessageHandler> LimitsHttp { get; init; } = () => new HttpClientHandler();
 
+    /// <summary>
+    /// The Claude Code config folder whose <c>.credentials.json</c> the Claude usage request reads
+    /// (<see cref="Limits.ClaudeUsage"/>): <c>CLAUDE_CONFIG_DIR</c> or <c>~/.claude</c>; tests give a temporary folder.
+    /// </summary>
+    public Func<string> ClaudeConfigDir { get; init; } = () => Limits.ClaudeUsage.ConfigDir(Environment.GetEnvironmentVariable);
+
     /// <summary><c>_start_tray</c>: the tray icon of the panel port (0: no panel). False by default; the executable composes <see cref="Tray.Starter"/>.</summary>
     public Func<int, bool> StartTray { get; init; } = _ => false;
 

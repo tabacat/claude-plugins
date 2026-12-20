@@ -141,6 +141,7 @@ public static class DemoFixture
         ["limits_warn_percent"] = 90,
         ["limits_pace_notify"] = true,
         ["limits_on_exhausted"] = "pause",
+        ["claude_usage_poll"] = true,
         ["opencode_key_set"] = true,
     };
 
