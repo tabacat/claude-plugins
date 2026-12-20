@@ -40,9 +40,11 @@ and the full version to `build` (`ping`, `service.json`): a pre-release service 
 the same `MAJOR.MINOR.PATCH`.
 
 The texts the sessions read are built into `Aiflow.Core` as resources: `AppFiles/prompts/*` (planner rules),
-`AppFiles/templates/*` (`aiflow init`, reviewer prompts) and two files linked from the plugin
-(`agents/worker.md`, `skills/intake/SKILL.md`; `aiflow intake-rules` prints the second). `AppFiles.FilePath` writes
-one to `~/.aiflow/app/<version>/` when a session needs it as a file. Nothing reads the plugin folder at run time.
+`AppFiles/templates/*` (`aiflow init`, reviewer prompts) and files linked from the plugin: `agents/*.md`, the skills
+under `plugin/skills/` (`aiflow intake-rules` prints `plugin/skills/intake/SKILL.md`) and the plugin of the other
+agent CLIs under `plugin/<cli>/` (from `plugins/aiflow/cli/`). `AppFiles.FilePath` writes one to
+`~/.aiflow/app/<version>/` when a session needs it as a file; `PluginStage` writes the package of a CLI to
+`~/.aiflow/plugins/<cli>/` for `aiflow plugin install --harness <cli>`. Nothing reads the plugin folder at run time.
 
 ### Binaries and start time
 

@@ -13,6 +13,9 @@ public static class HookCommand
     /// <summary>The names of the hooks.</summary>
     public static readonly string[] Names = ["search-guard", "prompt", "inbox", "statusline", "session-end"];
 
+    // the CLIs of `--cli` whose payload this command reads
+    private static readonly string[] Adapted = ["codex", "qwen", "antigravity"];
+
     /// <summary>Runs the hook named by the first argument.</summary>
     public static int Run(IReadOnlyList<string> args, Stream stdin, TextWriter stdout, TextWriter stderr, CliSeams seams)
     {
@@ -29,9 +32,18 @@ public static class HookCommand
             return StatuslineHook.Run(stdin, stdout, seams);
         }
 
+        // `--cli <tool>`: a hook of another CLI; `--plugin`: a hook of the aiflow plugin of that CLI, for manual work.
+        // An aiflow session of that CLI has its own hooks per launch (AIFLOW_SESSION is set): the plugin hook steps
+        // aside, so a prompt is not recorded and an amendment not delivered twice. A CLI without an adapter of its
+        // payload gets no answer.
+        var at = args.ToList().IndexOf("--cli");
+        var cli = at > 0 && at + 1 < args.Count ? args[at + 1] : null;
+        var skip = (args.Contains("--plugin") && !string.IsNullOrEmpty(Environment.GetEnvironmentVariable(CodexHook.SessionVariable)))
+            || (cli is not null && !Adapted.Contains(cli));
+
         // Fast exit: most calls of a hook have nothing to do. Claude Code still waits for the input to be read, so the
         // input is drained, and nothing else (no JSON, no settings) is touched.
-        if (NothingToDo(name, AiflowPaths.Home()))
+        if (skip || NothingToDo(name, AiflowPaths.Home()))
         {
             Drain(stdin);
             return 0;
@@ -56,7 +68,6 @@ public static class HookCommand
 
         // a hook of another CLI (`--cli codex|qwen|antigravity`): its payload in the shape of Claude Code, the answer in
         // the shape of the CLI; the first refusal wins
-        var cli = args.Count > 2 && args[1] == "--cli" ? args[2] : null;
         var payloads = AgentCliHooks.Payloads(cli, data, Environment.GetEnvironmentVariable(CodexHook.SessionVariable));
         JsonObject? answer = null;
         try

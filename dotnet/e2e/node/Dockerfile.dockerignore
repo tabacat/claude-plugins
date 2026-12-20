@@ -1,12 +1,13 @@
-# The build context is the repository root: let in only the entrypoint and the .NET build inputs (with the two plugin
-# texts that the app embeds).
+# The build context is the repository root: let in only the entrypoint and the .NET build inputs (with the plugin
+# folders whose texts the app embeds).
 *
 !dotnet/e2e/node/entrypoint.sh
 !dotnet/global.json
 !dotnet/Directory.Build.props
 !dotnet/Directory.Packages.props
 !dotnet/src/
-!plugins/aiflow/agents/worker.md
-!plugins/aiflow/skills/intake/SKILL.md
+!plugins/aiflow/agents/
+!plugins/aiflow/skills/
+!plugins/aiflow/cli/
 **/bin/
 **/obj/

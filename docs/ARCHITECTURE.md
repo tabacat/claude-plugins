@@ -26,6 +26,15 @@
   ключи машины `tools` и `tools_setup` в проекты не копируются), проверки версий, входа и моделей с кэшем на 60 с —
   `Aiflow.Service/CliTools/CliDetector`, действия карточки «Инструменты» и мастера первого запуска —
   `Actions/PanelActions.Tools.cs`, разметка — `Panel/web/js/tools.js` (только локальная панель).
+- `plugins/aiflow/cli/` — плагин aiflow для других агентских CLI (ручная работа в них): `codex/` (локальный
+  маркетплейс и плагин Codex), `gemini/`, `qwen/` (расширения), `opencode/` (агент), общий `AIFLOW.md`; навыки —
+  общие `plugins/aiflow/skills/`. Приложение встраивает их с префиксом `plugin/` (`AppFiles.PluginFiles`) и пишет
+  пакет CLI в `<home>/plugins/<cli>/` со штампом `aiflow-version` (`Aiflow.Service/Harness/PluginStage`). Харнессы
+  `codex`, `gemini`, `qwen`, `opencode` (`Harness/StagedHarness.cs`, `OpenCodeHarness.cs`) ставят пакет командой CLI
+  или правкой конфига opencode; `aiflow plugin install|update`, `aiflow mcp install` проверяют операцию харнесса в
+  `Harnesses.Resolve`. Хуки плагина — `aiflow hook <имя> --cli <cli> --plugin`: в сессии aiflow (`AIFLOW_SESSION`)
+  и для CLI без адаптера ничего не делают. Строка плагина в «Инструментах» — `CliDetector.PluginHarness`, действия
+  `install_plugin`/`update_plugin`.
 - `desktop/` — окно aiflow для Windows: оболочка Electron над локальной панелью (TypeScript, `npm test`,
   `npm run package`). Окно без рамки, заголовок — шапка панели (`titleBarOverlay`), один экземпляр, страница
   ожидания, пока служба не отвечает, внешние ссылки — в браузер; новое окно открывает только вынесенная консоль

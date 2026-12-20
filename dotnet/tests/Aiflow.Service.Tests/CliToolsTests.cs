@@ -206,6 +206,25 @@ public sealed class CliToolsTests : PanelCase
         Assert.Null(Row(new CliDetector(Seams).Tools(), "codex")["plugin"]);
     }
 
+    [Fact]
+    public void The_rows_of_the_other_clis_carry_their_plugin_and_the_version_of_this_app()
+    {
+        Programs.UnionWith(["codex", "qwen", "agy"]);
+        Answer("codex plugin list --json", """{"installed":[{"name":"aiflow","marketplaceName":"aiflow-local","version":"1.2.0"}]}""");
+        var copy = Path.Combine(Project.Tmp, "user", ".qwen", "extensions", "aiflow");
+        Directory.CreateDirectory(copy);
+        File.WriteAllText(Path.Combine(copy, "qwen-extension.json"), """{"name":"aiflow","version":"1.2.3"}""");
+
+        var tools = new CliDetector(Seams).Tools();
+
+        string Plugin(string id) => Row(tools, id)["plugin"] is JsonObject p
+            ? $"{(bool)p["installed"]!}:{Py.AsString(p["version"])}:{Py.AsString(p["latest"])}" : "none";
+        Assert.Equal("True:1.2.0:1.2.3", Plugin("codex"));
+        Assert.Equal("True:1.2.3:1.2.3", Plugin("qwen"));
+        Assert.Equal("False::1.2.3", Plugin("opencode"));
+        Assert.Equal("none", Plugin("antigravity")); // no aiflow plugin for Antigravity CLI
+    }
+
     [Theory]
     [InlineData("codex-cli 0.46.0", "0.46.0")]
     [InlineData("v1.2.3-beta.1 (build)", "1.2.3-beta.1")]

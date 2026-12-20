@@ -78,6 +78,7 @@ public sealed partial class PanelActions
             ["check_update"] = (_, _, _) => a.CheckUpdate(),
             ["update_app"] = (_, _, o) => a.UpdateApp(o),
             ["update_plugin"] = (_, b, o) => a.UpdatePlugin(b, o),
+            ["install_plugin"] = (_, b, o) => a.InstallPlugin(b, o),
             ["node_join"] = (_, b, _) => a.NodeJoin(b),
             ["node_leave"] = (_, _, _) => NodeLeave(),
             ["set_session_open"] = (_, b, _) => SetGlobal(GlobalSettings.SessionOpen, b),
@@ -1189,7 +1190,7 @@ public sealed partial class PanelActions
             : L("обновление — только в локальной панели", "updating is only in the local panel");
         // the harnesses of this machine: only the local panel updates their plugins
         var harnesses = panel
-            ? new JsonArray([.. new Harness.Harnesses(_c.Seams.HarnessEnv).All.Select(h => (JsonNode)new JsonObject
+            ? new JsonArray([.. new Harness.Harnesses(_c.Seams.PanelHarnessEnv).All.Select(h => (JsonNode)new JsonObject
             {
                 ["name"] = h.Name,
                 ["title"] = h.Title,
@@ -1212,7 +1213,17 @@ public sealed partial class PanelActions
     /// <c>update_plugin</c> <c>{harness}</c>: the plugin of one harness, as <c>aiflow plugin update --harness</c>; only
     /// the local panel. → <c>{output}</c>, or the error with the text the CLI prints.
     /// </summary>
-    private (int, JsonObject) UpdatePlugin(JsonObject body, string origin)
+    private (int, JsonObject) UpdatePlugin(JsonObject body, string origin) =>
+        PluginStep(body, origin, Harness.Harnesses.PluginUpdate, h => h.UpdatePlugin());
+
+    /// <summary>
+    /// <c>install_plugin</c> <c>{harness}</c>: installs the plugin of one harness, as <c>aiflow plugin install --harness</c>;
+    /// only the local panel. → <c>{output}</c>, or the error with the text the CLI prints.
+    /// </summary>
+    private (int, JsonObject) InstallPlugin(JsonObject body, string origin) =>
+        PluginStep(body, origin, Harness.Harnesses.PluginInstall, h => h.InstallPlugin());
+
+    private (int, JsonObject) PluginStep(JsonObject body, string origin, string operation, Func<Harness.IHarness, Harness.HarnessStep> run)
     {
         if (origin != LocalActions.Panel)
         {
@@ -1222,8 +1233,8 @@ public sealed partial class PanelActions
         try
         {
             var name = Py.Truthy(body["harness"]) ? Py.Str(body["harness"]) : string.Empty;
-            var harness = new Harness.Harnesses(_c.Seams.HarnessEnv).Resolve(name.Length > 0 ? [name] : [], pluginUpdate: true)[0];
-            var step = harness.UpdatePlugin();
+            var harness = new Harness.Harnesses(_c.Seams.PanelHarnessEnv).Resolve(name.Length > 0 ? [name] : [], operation)[0];
+            var step = run(harness);
             return step.Ok ? Ok(new JsonObject { ["output"] = step.Text() }) : Error(400, step.Text());
         }
         catch (AiflowError e)

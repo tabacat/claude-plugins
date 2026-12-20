@@ -214,6 +214,9 @@ public sealed record ServiceSeams
     /// <summary>What the harnesses of the panel take from outside: the plugin buttons and <c>update_plugin</c>.</summary>
     public Harness.HarnessEnv HarnessEnv { get; init; } = new();
 
+    /// <summary><see cref="HarnessEnv"/> with opencode found as the panel finds it (<see cref="OpencodeExe"/>).</summary>
+    public Harness.HarnessEnv PanelHarnessEnv => HarnessEnv with { OpencodeExe = OpencodeExe };
+
     /// <summary>
     /// <c>_node_view</c>: the link of this machine to the server for the settings form. "Not joined" by default, so
     /// tests read no node files; the executable sets <c>NodeCli.SettingsView</c>.

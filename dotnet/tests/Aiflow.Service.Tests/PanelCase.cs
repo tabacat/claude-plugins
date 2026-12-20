@@ -58,6 +58,14 @@ public abstract class PanelCase : ServiceCase
             Platform = "windows",
             Background = work => work(),
             OpencodeExe = () => OpencodeFound ? "opencode" : null,
+            // the plugin rows read the CLI folders of a temporary user, never of this machine
+            HarnessEnv = new Harness.HarnessEnv
+            {
+                UserHome = Path.Combine(Project.Tmp, "user"),
+                AiflowHome = () => Path.Combine(Project.Tmp, "aiflow-home"),
+                Variable = _ => null,
+                AppVersion = "1.2.3",
+            },
             Run = (cmd, cwd, timeout, env) =>
             {
                 ModelRuns++;

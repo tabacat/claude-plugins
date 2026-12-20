@@ -73,6 +73,7 @@ public static class ActionRegistry
         new("check_update", false, ActionNeed.None),
         new("update_app", false, ActionNeed.None),
         new("update_plugin", false, ActionNeed.None),
+        new("install_plugin", false, ActionNeed.None),
         new("set_session_open", false, ActionNeed.None),
         new("set_console_keep_tabs", false, ActionNeed.None),
         new("set_limits_warn_percent", false, ActionNeed.None),

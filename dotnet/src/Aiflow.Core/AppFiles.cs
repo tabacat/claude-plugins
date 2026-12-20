@@ -5,7 +5,7 @@ namespace Aiflow.Core;
 /// <summary>
 /// The texts that are built into the app: the planner rules (<c>prompts/</c>), the project templates
 /// (<c>templates/</c>), the worker instructions (<c>agents/worker.md</c>) and the intake rules
-/// (<c>skills/intake/SKILL.md</c>). The app never reads the plugin folder. A session reads a text from a file, so
+/// (<c>plugin/skills/intake/SKILL.md</c>), and the plugin for the other agent CLIs (<c>plugin/</c>). The app never reads the plugin folder. A session reads a text from a file, so
 /// <see cref="FilePath"/> writes the text under <c>~/.aiflow/app/&lt;version&gt;/</c> on first need.
 /// </summary>
 public static class AppFiles
@@ -20,7 +20,7 @@ public static class AppFiles
     public const string Worker = "agents/worker.md";
 
     /// <summary>The intake rules (the same file as the plugin's skill <c>/aiflow:intake</c>).</summary>
-    public const string Intake = "skills/intake/SKILL.md";
+    public const string Intake = "plugin/skills/intake/SKILL.md";
 
     /// <summary>The skill of the aiflow coordinator in the home folder: the files, commands and errors of aiflow.</summary>
     public const string HomeSkill = "home/aiflow-home.md";
@@ -56,6 +56,17 @@ public static class AppFiles
     /// </summary>
     public static string CliInstructions(string tool, string role, string text, string? home = null) =>
         WriteIfDifferent(Path.Combine(Folder(home), "cli", tool, role + ".md"), text);
+
+    /// <summary>
+    /// The built-in files of the plugin for the other agent CLIs under <c>plugin/&lt;folder&gt;/</c> (<c>skills</c>: the shared
+    /// skills; a tool id: the overlay of that CLI), with the name relative to that folder.
+    /// </summary>
+    public static IEnumerable<(string Name, string Relative)> PluginFiles(string folder) =>
+        Names.Where(n => n.StartsWith($"plugin/{folder}/", StringComparison.Ordinal))
+            .Select(n => (n, n[$"plugin/{folder}/".Length..]));
+
+    /// <summary>The context file of the plugin for the other agent CLIs: aiflow explained to a CLI that is not Claude Code.</summary>
+    public const string PluginContext = "plugin/AIFLOW.md";
 
     /// <summary>The names of every built-in text, as <c>folder/file</c>.</summary>
     public static IReadOnlyList<string> Names { get; } =
