@@ -66,9 +66,12 @@
   команды очереди и падает с причиной (нода aiflow-server без Claude Code).
 - `gh` — PR, метки, CI.
 - `opencode` — ревьюер по умолчанию (`reviewer_tool`, `reviewer_model`). Ревьюер и проверка плана могут идти и на
-  другом агентском CLI (`claude`, `codex`, `gemini`, `qwen`, `cursor`, свой): один неинтерактивный запуск только
-  для чтения на раунд (`Queue/Review/OneShotCommand.cs`, `Reviewer.OneShot.cs`). Тесты настоящие CLI не запускают.
-- `codex` — роли с сессией (планировщик, исполнитель, сессия, обсуждение, вопрос, координатор, цель) при
-  `*_tool: codex`. Сессию ведёт сам aiflow (`Aiflow.Tools/Sessions/`: `SessionClis`, `HostedSessions`, `CodexCli`,
-  `HostedTurn`; ход — `aiflow agent-host <sid>`), запись сессии помнит свой CLI. Остальные CLI ролям с сессией
-  пока недоступны.
+  другом агентском CLI (`claude`, `codex`, `qwen`, `cursor`, свой): один неинтерактивный запуск только
+  для чтения на раунд (`Queue/Review/OneShotCommand.cs`, `Reviewer.OneShot.cs`). Antigravity CLI ревьюером быть не
+  может (флаг `Reviews` каталога). Тесты настоящие CLI не запускают.
+- `codex`, `qwen`, `agy` (Antigravity CLI) — роли с сессией (планировщик, исполнитель, сессия, обсуждение, вопрос,
+  координатор, цель) при `*_tool: codex|qwen|antigravity`. Сессию ведёт сам aiflow (`Aiflow.Tools/Sessions/`:
+  `SessionClis`, `HostedSessions`, `HostedCli` и `CodexCli`/`QwenCli`/`AntigravityCli`, чтение логов —
+  `HostedEvents`, `HostedTurn`; ход — `aiflow agent-host <sid>`), запись сессии помнит свой CLI. Хуки —
+  `aiflow hook <имя> --cli <tool>` (`Hooks/AgentCliHooks.cs`). opencode, Cursor CLI и свои CLI ролям с сессией
+  недоступны. Gemini CLI убран из каталога: сохранённое `gemini` — неизвестный CLI.

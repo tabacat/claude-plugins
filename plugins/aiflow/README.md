@@ -100,7 +100,7 @@ The plugin needs a minimum app version: when the app is older, every new session
    `docs/ARCHITECTURE.md`, adds permissions for background sessions to `.claude/settings.json`, and
    creates the labels `plan-approved`, `needs-human`, `retry`.
 4. **Settings.** Pick the reviewer's tool and model in the project settings of the panel (section
-   «Модели») or write `reviewer_tool` (default `opencode`; also `claude`, `codex`, `gemini`, `qwen`,
+   «Модели») or write `reviewer_tool` (default `opencode`; also `claude`, `codex`, `qwen`,
    `cursor` or an added CLI connected in «Инструменты») and `reviewer_model` in `.aiflow/config.json`
    (for opencode: `opencode models deepseek`). A reviewer on a CLI other than opencode runs as one
    non-interactive, read-only process per round; a malformed answer is repaired by a new run. Optionally put your own
@@ -441,8 +441,8 @@ The **Events** tab: the queue's event feed.
 
 The **Settings** tab:
   - Interface language for the whole service.
-  - **Tools** (local panel only): the agent CLIs of this computer — Claude Code, opencode, Codex, Gemini CLI, Qwen
-    Code, Cursor CLI and CLIs you add (a name, a run command with `{prompt}`, an optional models command). Each row
+  - **Tools** (local panel only): the agent CLIs of this computer — Claude Code, opencode, Codex, Qwen Code,
+    Antigravity CLI, Cursor CLI and CLIs you add (a name, a run command with `{prompt}`, an optional models command). Each row
     shows the state (connected, sign-in needed, not installed, error, off), the version, the path, the sign-in and
     the models, with the actions for that state: sign in (opens a terminal), copy the install command, check again,
     refresh the models, enable or disable. A CLI that roles run cannot be disabled. The rows of Claude Code, Codex,
@@ -830,8 +830,8 @@ turns of a task already assessed `trivial` or `simple`; an old scalar value appl
 for an unknown or not connected tool, or an effort the tool does not have. `worker_opus_effort` applies only when
 the worker's tool is `claude`.
 
-Session roles (planner, worker, session, discuss, ask, coordinator, goal) run on Claude Code or Codex; other CLIs
-are refused for them. The home coordinator follows `coordinator_tool` of the defaults. A session remembers its
+Session roles (planner, worker, session, discuss, ask, coordinator, goal) run on Claude Code, Codex, Qwen Code or
+Antigravity CLI; other CLIs (opencode, Cursor CLI, added ones) are refused for them. The home coordinator follows `coordinator_tool` of the defaults. A session remembers its
 CLI: a wake, stop, attach or removal uses that CLI even after the setting changes, so one task can mix CLIs (for
 example the planner on Codex, the worker on Claude Code); a new setting applies from the next new session. On
 Codex aiflow runs the session itself (`codex exec`, resumed with `codex exec resume`): it creates the worktree
@@ -849,6 +849,28 @@ Limitations on Codex:
 - The search guard is off (Codex has no language server tool and no subagents). The write boundary and the test
   command run through `aiflow hook … --cli codex` only if the installed Codex runs the hooks passed to it.
 - The conversation in the panel has the prompts, the answers and one line per tool call, not the reasoning.
+
+Qwen Code and Antigravity CLI run the same way, in aiflow's own host: the worktree, the wake at the end of a turn,
+the panel console (the running turn read-only, then the CLI's own conversation), the conversation and the usage in
+the panel. Nothing is written into your home folder.
+- Qwen Code: a turn is `qwen -p … --output-format stream-json --approval-mode yolo`, the next one adds
+  `--resume <session>`, the console runs `qwen --resume <session>`. The settings of the session (the aiflow hooks,
+  the aiflow MCP server, the system settings of the machine kept) are a file of the session, given through
+  `QWEN_CODE_SYSTEM_SETTINGS_PATH`; the rules are `QWEN.md` of the session folder, added to the CLI's own prompt.
+  Qwen Code has no effort setting. Every mode runs without approvals (`yolo`).
+- Antigravity CLI (`agy`): a turn is `agy -p … --output-format stream-json`, the next one adds
+  `--conversation <id>`, the console runs `agy --conversation <id>`. `plan` runs as `--mode plan`, every other mode
+  with `--dangerously-skip-permissions`. The rules open the prompt of the first turn (long rules: the prompt names
+  their file). The aiflow hooks and MCP server are the group `aiflow` of `.agents/hooks.json` and
+  `.agents/mcp_config.json` in the working folder: aiflow merges the group (your groups stay), adds both files to
+  `.git/info/exclude` unless the project tracks them, and the hooks have no opinion outside an aiflow session.
+  Antigravity CLI cannot be the reviewer (it has no read-only one-shot run); the panel and the settings refuse it.
+- On both, the search guard is off; the write boundary, the test command and the amendments inbox run through
+  `aiflow hook … --cli qwen|antigravity`.
+
+Gemini CLI left the catalogue: Antigravity CLI replaces it for Google accounts. A saved `gemini` value (a role or
+the reviewer) is an unknown CLI: the panel shows it as unavailable, the role or the review does not start and the
+reason names the setting.
 
 Preparing the worktree. A fresh worktree has neither restored packages nor `node_modules`. The
 language server (LSP) answers incompletely there or does not start at all, and the worker's first build

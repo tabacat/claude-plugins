@@ -24,7 +24,7 @@ public abstract class StagedHarness(HarnessEnv env) : IHarness
 
     public abstract string Name { get; }
 
-    public string Title => CliCatalog.Find(Name)?.Name ?? Name;
+    public virtual string Title => CliCatalog.Find(Name)?.Name ?? Name;
 
     public bool SupportsPluginUpdate => true;
 
@@ -278,10 +278,17 @@ public abstract class ExtensionHarness(HarnessEnv env) : StagedHarness(env)
     }
 }
 
-/// <summary>Gemini CLI: an extension; <c>--consent</c> accepts the install without a question.</summary>
+/// <summary>
+/// Gemini CLI: an extension; <c>--consent</c> accepts the install without a question. Gemini CLI is no longer in the
+/// catalogue (no tools row, no roles), so the harness finds the program itself, for the users who still run it.
+/// </summary>
 public sealed class GeminiHarness(HarnessEnv env) : ExtensionHarness(env)
 {
     public override string Name => "gemini";
+
+    public override string Title => "Gemini CLI";
+
+    protected override string? Exe() => Env.Which("gemini");
 
     protected override string HomeFolder => ".gemini";
 

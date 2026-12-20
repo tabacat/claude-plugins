@@ -116,7 +116,8 @@ public sealed class CodexHookCommandTests : HookCase
     [Theory]
     [InlineData("--cli", "codex", "--plugin")]
     [InlineData("--cli", "gemini", "--plugin")]
-    [InlineData("--cli", "qwen")]
+    [InlineData("--cli", "qwen", "--plugin")]
+    [InlineData("--cli", "cursor")]
     public void A_plugin_hook_in_an_aiflow_session_and_a_cli_without_an_adapter_do_nothing(params string[] flags)
     {
         Guard(new JsonObject

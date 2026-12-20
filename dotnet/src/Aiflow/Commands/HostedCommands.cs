@@ -63,8 +63,8 @@ public static class HostedCommands
                 c.Stdout.Write("! " + error + "\n");
             }
 
-            var cli = new CodexCli(Py.Str(record["root"]), c.Seams.Hosted);
-            if (Py.AsString(record["tool"]) != cli.Tool || cli.Interactive(sid) is not { } command)
+            var cli = SessionClis.HostedFor(Py.AsString(record["tool"]), Py.Str(record["root"]), c.Seams.Hosted);
+            if (cli?.Interactive(sid) is not { } command)
             {
                 c.Stdout.Write(shown == 0
                     ? L("У сессии ещё нет разговора: откройте её после первого хода.\n", "The session has no conversation yet: open it after its first turn.\n")
@@ -76,11 +76,7 @@ public static class HostedCommands
             c.Stdout.Write(L("── разговор CLI ──\n", "── the conversation of the CLI ──\n"));
             c.Stdout.Flush();
             var env = ClaudeEnv.Env();
-            foreach (var (key, value) in (record["turn"] as JsonObject)?["env"] as JsonObject ?? new JsonObject
-            {
-                ["AIFLOW_SESSION"] = sid,
-                ["CLAUDE_JOB_DIR"] = HostedSessions.JobDir(sid),
-            })
+            foreach (var (key, value) in cli.TurnEnv(record))
             {
                 env[key] = Py.Str(value);
             }
@@ -108,6 +104,19 @@ public static class HostedCommands
         var shown = 0;
         var rest = string.Empty;
         var noted = false;
+        var reader = HostedEvents.ForSid(sid);
+        void Print(IEnumerable<HostedLine> lines)
+        {
+            foreach (var line in lines)
+            {
+                if (line.Show is { } text)
+                {
+                    stdout.Write(text + "\n");
+                    shown++;
+                }
+            }
+        }
+
         while (true)
         {
             var running = Py.AsString(HostedSessions.Read(sid)?["status"]) == HostedSessions.Running;
@@ -117,18 +126,20 @@ public static class HostedCommands
             rest = lines[^1];
             foreach (var line in lines[..^1])
             {
-                if (HostedSessions.Parse(line.TrimEnd('\r')) is { } e && HostedSessions.Render(e) is { } shownLine)
+                if (HostedSessions.Parse(line.TrimEnd('\r')) is { } e)
                 {
-                    stdout.Write(shownLine + "\n");
-                    shown++;
+                    Print(reader.Feed(e));
                 }
             }
 
-            stdout.Flush();
             if (!running)
             {
+                Print(reader.Flush()); // the message still open when the turn ended
+                stdout.Flush();
                 return shown;
             }
+
+            stdout.Flush();
 
             if (!noted)
             {

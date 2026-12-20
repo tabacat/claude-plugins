@@ -43,9 +43,6 @@ public sealed class OneShotReviewerTests : RussianTests
         Assert.Equal(["/bin/codex", "exec", "-s", "read-only", "-c", "model_reasoning_effort=xhigh", "-"], codex.Argv);
         Assert.Equal(Prompt, codex.Stdin);
 
-        var gemini = OneShotCommand.Build(Tool("gemini"), Prompt, "pro", "/tmp/p.md");
-        Assert.Equal(["/bin/gemini", "-p", OneShotCommand.Instruction, "-m", "pro", "--approval-mode", "plan", "-o", "text"], gemini.Argv);
-
         var cursor = OneShotCommand.Build(Tool("cursor"), Prompt, string.Empty, "/tmp/p.md");
         Assert.Equal(["/bin/cursor", "-p", "--output-format", "text"], cursor.Argv.Take(4));
         Assert.Contains("/tmp/p.md", cursor.Argv[^1], StringComparison.Ordinal);
@@ -122,9 +119,14 @@ public sealed class OneShotReviewerTests : RussianTests
         var (tool, error) = ReviewerTools.Resolve([], which, oc);
         Assert.Equal(("opencode", "/opt/oc", (string?)null), (tool!.Id, tool.Exe, error));
 
-        (tool, error) = ReviewerTools.Resolve(new JsonObject { ["reviewer_tool"] = "gemini" }, which, oc);
+        (tool, error) = ReviewerTools.Resolve(new JsonObject { ["reviewer_tool"] = "qwen" }, which, oc);
         Assert.Null(tool);
-        Assert.Equal("ревьюер: Gemini CLI не установлен — подключите его: Настройки → Инструменты", error);
+        Assert.Equal("ревьюер: Qwen Code не установлен — подключите его: Настройки → Инструменты", error);
+
+        // Antigravity CLI has no read-only one-shot run: refused before it is looked for
+        (tool, error) = ReviewerTools.Resolve(new JsonObject { ["reviewer_tool"] = "antigravity" }, _ => "/usr/bin/agy", oc);
+        Assert.Null(tool);
+        Assert.Contains("Antigravity CLI не может быть ревьюером", error, StringComparison.Ordinal);
 
         // found, but disabled by default
         (tool, error) = ReviewerTools.Resolve(new JsonObject { ["reviewer_tool"] = "codex" }, which, oc);

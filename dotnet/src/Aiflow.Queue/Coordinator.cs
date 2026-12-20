@@ -40,7 +40,7 @@ public static class Coordinator
     /// changes the name itself. Returns the short id and whether a new chat was started.
     /// </summary>
     public static (string Sid, bool Started) Open(Store store, IClaude claude) =>
-        Open(store, new SessionClis(claude, [new CodexCli(store.Root)]));
+        Open(store, SessionClis.Of(claude, store.Root));
 
     /// <summary>
     /// <see cref="Open(Store, IClaude)"/> on the CLI of <c>coordinator_tool</c>: a chat of another CLI is replaced like

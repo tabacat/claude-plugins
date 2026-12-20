@@ -33,8 +33,7 @@ public sealed partial class CliDetector(ServiceSeams seams)
     {
         [CliCatalog.Claude] = "claude-code",
         [CliCatalog.Codex] = CliCatalog.Codex,
-        ["gemini"] = "gemini",
-        ["qwen"] = "qwen",
+        [CliCatalog.Qwen] = CliCatalog.Qwen,
         [CliCatalog.Opencode] = CliCatalog.Opencode,
     };
 
@@ -137,7 +136,7 @@ public sealed partial class CliDetector(ServiceSeams seams)
 
     /// <summary>
     /// The CLIs as the last detection left them, without a probe: the rows of <see cref="Tools"/> cut to what a role row
-    /// of the settings window needs (<c>id, name, state, why, models, models_at, models_error, efforts, session</c>).
+    /// of the settings window needs (<c>id, name, state, why, models, models_at, models_error, efforts, session, reviews</c>).
     /// Empty when a CLI was never probed or its detection is older than <see cref="CacheFor"/>: the window then asks
     /// <c>get_tools</c> itself.
     /// </summary>
@@ -155,7 +154,7 @@ public sealed partial class CliDetector(ServiceSeams seams)
             }
 
             var rows = CliCatalog.All.Select(s => Item(s, config)).Concat(customs.Select(Item));
-            string[] keep = ["id", "name", "state", "why", "models", "models_at", "models_error", "efforts", "session"];
+            string[] keep = ["id", "name", "state", "why", "models", "models_at", "models_error", "efforts", "session", "reviews"];
             return new JsonArray([.. rows.Select(r => (JsonNode?)new JsonObject(keep.Select(k =>
                 KeyValuePair.Create(k, r[k]?.DeepClone()))))]);
         }
@@ -371,6 +370,7 @@ public sealed partial class CliDetector(ServiceSeams seams)
             ["plugin"] = plugin,
             ["efforts"] = spec.Efforts is { } efforts && !probe.NoEffort ? new JsonArray([.. efforts.Select(e => (JsonNode?)e)]) : null,
             ["session"] = spec.Session,
+            ["reviews"] = spec.Reviews,
             ["used_by"] = new JsonArray(), // the panel fills it from the configs of the projects (ToolUsage)
         };
     }
@@ -403,6 +403,7 @@ public sealed partial class CliDetector(ServiceSeams seams)
             ["plugin"] = null,
             ["efforts"] = null,
             ["session"] = false,
+            ["reviews"] = true,
             ["used_by"] = new JsonArray(),
         };
     }

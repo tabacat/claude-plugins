@@ -97,6 +97,16 @@ function popHtml(c) {
     + `<div class="ps-lb" role="listbox" aria-label="${esc(T("Модели", "Models"))}">${popItems(c)}</div><p class="ps-pnote">${esc(note)}</p></div>`;
 }
 
+// ограничения сессии на CLI, который aiflow ведёт сам: [ru, en]
+const SESSION_HINTS = {
+  codex: ["На Codex сессия работает без вопросов: режим acceptEdits не спрашивает разрешений. Защита поиска не работает; граница записи и команда тестов — только если Codex запускает хуки.",
+    "On Codex the session never asks: acceptEdits asks for no approvals. The search guard does not work; the write fence and the test command only if Codex runs hooks."],
+  qwen: ["На Qwen Code сессия не спрашивает разрешений ни в одном режиме, песочницы записи нет: файлы вне задачи охраняет только хук границы записи. Защита поиска не работает.",
+    "On Qwen Code the session never asks in any mode and there is no write sandbox: only the write fence hook guards files outside the task. The search guard does not work."],
+  antigravity: ["На Antigravity CLI сессия не спрашивает разрешений (режим plan — только чтение), песочницы записи нет: файлы вне задачи охраняет только хук границы записи. Защита поиска не работает. Хуки aiflow пишутся в .agents/hooks.json рабочей копии и не попадают в коммиты.",
+    "On Antigravity CLI the session never asks (plan mode only reads) and there is no write sandbox: only the write fence hook guards files outside the task. The search guard does not work. The aiflow hooks go into .agents/hooks.json of the worktree and stay out of commits."],
+};
+
 // сегменты инструмента: подключённые; не подключённые и недоступные роли — неактивны, причина в подписи и подсказке
 function toolSegsHtml(f, tc, id) {
   const label = f.label + " — " + T("инструмент", "tool"), list = toolsList();
@@ -106,10 +116,11 @@ function toolSegsHtml(f, tc, id) {
     `<button type="button" class="ps-seg${off ? " off" : ""}${cls}" role="radio" aria-checked="${on}" aria-disabled="${off}" tabindex="${on ? 0 : -1}"`
     + ` title="${esc(title)}" data-tool="${esc(tc.key)}" data-v="${esc(v)}">${esc(text)}</button>`;
   const items = list.map(t => {
-    const ok = t.state === "ok", soon = ok && tc.session && !t.session;
+    const ok = t.state === "ok", soon = ok && tc.session && !t.session, noReview = ok && tc.key === "reviewer_tool" && t.reviews === false;
     const title = !ok ? T(`${t.name}: ${t.why}. Подключите в настройках aiflow → «Инструменты»`, `${t.name}: ${t.why}. Connect it in aiflow settings → “Tools”`)
-      : soon ? T(`${t.name}: появится с запуском сессий на других CLI`, `${t.name}: comes with sessions on other CLIs`) : t.name;
-    return seg(t.id, ok ? t.name : `${t.name} · ${t.why}`, t.id === id, !ok || soon, title);
+      : soon ? T(`${t.name}: появится с запуском сессий на других CLI`, `${t.name}: comes with sessions on other CLIs`)
+      : noReview ? T(`${t.name} не может быть ревьюером`, `${t.name} cannot be the reviewer`) : t.name;
+    return seg(t.id, ok ? t.name : `${t.name} · ${t.why}`, t.id === id, !ok || soon || noReview, title);
   });
   if (!toolRow(id)) items.push(seg(id, `${id} · ${T("нет такого CLI", "no such CLI")}`, true, true,
     T(`${id}: такого CLI нет в настройках aiflow → «Инструменты»`, `${id}: no such CLI in aiflow settings → “Tools”`), " gone"));
@@ -132,10 +143,9 @@ export function roleHtml(f) {
   const offNote = off.length ? `<p class="ps-off">${esc(off.length === 1
     ? T(`${off[0]} пока недоступен: подключите его в настройках aiflow, раздел «Инструменты».`, `${off[0]} is not available yet: connect it in aiflow settings, section “Tools”.`)
     : T(`${off.join(", ")} пока недоступны: подключите их в настройках aiflow, раздел «Инструменты».`, `${off.join(", ")} are not available yet: connect them in aiflow settings, section “Tools”.`))}</p>` : "";
-  // сессия на Codex: что от Claude Code не переносится
-  const codexNote = tc && tc.session && id === "codex" ? `<p class="ps-off">${esc(T(
-    "На Codex сессия работает без вопросов: режим acceptEdits не спрашивает разрешений. Защита поиска не работает; граница записи и команда тестов — только если Codex запускает хуки.",
-    "On Codex the session never asks: acceptEdits asks for no approvals. The search guard does not work; the write fence and the test command only if Codex runs hooks."))}</p>` : "";
+  // сессия на другом CLI: что от Claude Code не переносится
+  const hint = tc && tc.session && SESSION_HINTS[id];
+  const codexNote = hint ? `<p class="ps-off">${esc(T(hint[0], hint[1]))}</p>` : "";
   return `<div class="ps-role"><div class="ps-rl"><span class="ps-rc">${T("инструмент", "tool")}</span>${toolSegsHtml(f, tc, id)}</div>`
     + `<div class="ps-rl2"><div class="ps-mw"><span class="ps-rc">${T("модель", "model")}</span>${model}</div>${effort}</div>${merr}${codexNote}${offNote}</div>`;
 }
