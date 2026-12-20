@@ -119,8 +119,8 @@ public sealed class StateCacheTests : ViewCase, IDisposable
         var split = History((34, "new", "planning", null, null));
         split.Add(new JsonObject { ["at"] = Ago(33), ["event"] = "split", ["into"] = new JsonArray("sp1") });
         split.Add(new JsonObject { ["at"] = Ago(32), ["from"] = "planning", ["to"] = "done", ["note"] = "split" });
-        AddNew("sp", new JsonObject { ["state"] = "done", ["created_at"] = Ago(34), ["history"] = split });
-        AddNew("sp1", new JsonObject { ["state"] = "merged", ["pr"] = 11, ["created_at"] = Ago(32), ["split_from"] = "sp" });
+        AddNew("sp", new JsonObject { ["state"] = "done", ["created_at"] = Ago(34), ["history"] = split, ["split_into"] = new JsonArray("sp1") });
+        AddNew("sp1", new JsonObject { ["state"] = "merged", ["pr"] = 11, ["created_at"] = Ago(32), ["split_of"] = "sp" });
         var logs = Path.Combine(Store.Runs, "m", "after_merge");
         Directory.CreateDirectory(logs);
         File.WriteAllText(Path.Combine(logs, "0.log"), "deployed\n");
