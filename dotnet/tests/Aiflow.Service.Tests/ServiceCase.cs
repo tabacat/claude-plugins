@@ -65,6 +65,7 @@ public abstract class ServiceCase : IDisposable
             ShowToasts = items => Shown.Add([.. items]),
             ClearToasts = tag => Cleared.Add(tag),
             OpenWindow = _ => "браузер",
+            ClaudeConfigDir = () => Path.Combine(Project.Tmp, "claude-config"), // never the login of this machine
         };
     }
 

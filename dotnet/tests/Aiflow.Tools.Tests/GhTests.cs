@@ -17,8 +17,12 @@ public sealed class LabelsTests : RussianTests
     {
         Directory.CreateDirectory(_tmp);
         _runner = new RecordingRunner(Fake);
-        _gh = new GH(_tmp, "gh", _runner, _ => { });
+        // an empty home of the test: no test reads the developer's ~/.aiflow/config.json
+        Directory.CreateDirectory(Home);
+        _gh = new GH(_tmp, "gh", _runner, _ => { }, home: Home);
     }
+
+    private string Home => Path.Combine(_tmp, "home");
 
     public override void Dispose()
     {
@@ -42,6 +46,18 @@ public sealed class LabelsTests : RussianTests
         Assert.Equal("plan-approved", made[0][2]);
         Assert.Contains("0E8A16", made[0]); // the colour of the approval label, as aiflow init
         Assert.Equal(2, _runner.Args.Count(a => a.Take(2).SequenceEqual(["pr", "edit"])));
+    }
+
+    [Fact]
+    public void ALabelNamedInTheDefaultsForAllProjectsGetsItsColour()
+    {
+        PyJson.Write(Path.Combine(Home, "config.json"), new JsonObject { ["labels"] = new JsonObject { ["approved"] = "ok-go" } });
+
+        _gh.CreateLabel("ok-go");
+
+        var made = Assert.Single(_runner.Args, a => a.Take(2).SequenceEqual(["label", "create"]));
+        Assert.Equal("ok-go", made[2]);
+        Assert.Contains("0E8A16", made); // the colour of the approval label: the name comes from the service file
     }
 
     [Fact]

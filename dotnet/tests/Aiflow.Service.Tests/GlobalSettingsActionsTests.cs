@@ -13,6 +13,9 @@ public sealed class GlobalSettingsActionsTests : PanelCase
     [InlineData("set_limits_warn_percent", "80", "85")]
     [InlineData("set_limits_pace_notify", "false", "0")]
     [InlineData("set_limits_on_exhausted", "\"ask\"", "\"stop\"")]
+    [InlineData("set_claude_usage_poll", "false", "\"off\"")]
+    [InlineData("set_tick_seconds", "20", "5")]
+    [InlineData("set_ui_port", "9100", "70000")]
     public void Setting_takes_a_valid_value_and_refuses_another_with_400(string action, string good, string bad)
     {
         var (badStatus, _) = Run(action, new JsonObject { ["value"] = JsonNode.Parse(bad) });
@@ -130,7 +133,9 @@ public sealed class GlobalSettingsActionsTests : PanelCase
             Assert.Equal(("panel", true, 95, true, "pause", true),
                 (Py.AsString(body["session_open"]), (bool)body["console_keep_tabs"]!, (int)body["limits_warn_percent"]!,
                     (bool)body["limits_pace_notify"]!, Py.AsString(body["limits_on_exhausted"]), (bool)body["opencode_key_set"]!));
-            Assert.Equal(6, body.Count);
+            Assert.True((bool)body["claude_usage_poll"]!); // on by default
+            Assert.Equal((8765, 45), ((int)body["ui_port"]!, (int)body["tick_seconds"]!));
+            Assert.Equal(9, body.Count);
             Assert.DoesNotContain("sk-secret-2", PyJson.Line(body), StringComparison.Ordinal);
         }
     }
@@ -155,6 +160,44 @@ public sealed class GlobalSettingsActionsTests : PanelCase
 
         Assert.False((bool)Run("set_opencode_key", new JsonObject { ["value"] = string.Empty }).Body["opencode_key_set"]!);
         Assert.False(File.Exists(GlobalSettings.KeyPath()));
+    }
+
+    [Fact]
+    public void Panel_port_answers_the_new_address_and_zero_turns_the_panel_off()
+    {
+        var (status, body) = Run("set_ui_port", new JsonObject { ["value"] = 9100 });
+
+        Assert.Equal(200, status);
+        Assert.Equal("http://127.0.0.1:9100/", Py.AsString(body["url"]));
+        Assert.Equal(9100, GlobalSettings.Read().UiPort);
+
+        var (offStatus, off) = Run("set_ui_port", new JsonObject { ["value"] = 0 });
+
+        Assert.Equal(200, offStatus);
+        Assert.Equal((0, string.Empty), ((int)off["ui_port"]!, Py.AsString(off["url"])));
+        Assert.Equal(0, GlobalSettings.Read().UiPort);
+    }
+
+    [Fact]
+    public void Service_settings_refuse_a_busy_lock_and_a_damaged_file()
+    {
+        var path = GlobalSettings.ConfigPath();
+        var held = new FileLock(Path.Combine(Path.GetDirectoryName(path)!, "config.lock"), staleMinutes: 0);
+        Assert.True(held.Acquire());
+        try
+        {
+            Assert.NotNull(GlobalSettings.Set(GlobalSettings.TickSeconds, 30));
+            Assert.False(File.Exists(path));
+        }
+        finally
+        {
+            held.Release();
+        }
+
+        File.WriteAllText(path, "[1, 2]");
+        Assert.Equal(400, Run("set_tick_seconds", new JsonObject { ["value"] = 30 }).Status);
+        Assert.Equal("[1, 2]", File.ReadAllText(path));
+        Assert.Equal(GlobalSettings.DefaultTickSeconds, GlobalSettings.Read().TickSeconds);
     }
 
     [Fact]
