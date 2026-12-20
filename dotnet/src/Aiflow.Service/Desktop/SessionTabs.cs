@@ -167,7 +167,33 @@ public sealed partial class SessionTabs(ServiceSeams seams)
     /// <c>open_task_tab</c>: the tab of a task session opened by the queue, not by the person: the window the person works
     /// in stays in the foreground. The <c>open_tab</c> of the Dispatcher.
     /// </summary>
-    public string OpenTaskTab(string root, JsonObject t, string sid) => OpenTerminal(root, sid, TaskTabTitle(t, sid), focus: false);
+    public string OpenTaskTab(string root, JsonObject t, string sid)
+    {
+        var where = OpenTerminal(root, sid, TaskTabTitle(t, sid), focus: false);
+        LogOpen(PanelLinks.ProjectKey(root), Py.Str(t["id"]), sid, "attach", "queue-handoff external-terminal");
+        return where;
+    }
+
+    /// <summary>
+    /// One line of the service log: a session was opened in an external terminal (<paramref name="by"/> says by what),
+    /// so that an attach that ends as <c>elsewhere</c> can be matched with the attach that opened before it. Never throws.
+    /// </summary>
+    public void LogOpen(string project, string? task, string sid, string kind, string by)
+    {
+#pragma warning disable CA1031 // a failing log never stops the opening of a tab
+        try
+        {
+            lock (seams.Log)
+            {
+                seams.Log.Write($"{Time.Iso(seams.Clock)} attach open: project={project} task={task ?? "-"} sid={sid} kind={kind} by={by}\n");
+                seams.Log.Flush();
+            }
+        }
+        catch (Exception)
+        {
+        }
+#pragma warning restore CA1031
+    }
 
     /// <summary>
     /// <c>open_terminal</c>: the session in a terminal: <c>claude attach</c>, <c>claude --resume</c> (<paramref name="tool"/>

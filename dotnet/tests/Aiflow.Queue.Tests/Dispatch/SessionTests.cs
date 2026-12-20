@@ -226,6 +226,24 @@ public sealed class InteractiveSessionTests : ProjectCase
         Assert.Equal([("live", sid)], Tabs);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void WakeIsLoggedAsAQueueHandoffWhoeverWatched(bool attached)
+    {
+        Add("live", new JsonObject { ["kind"] = "session" });
+        Tick();
+        var old = WokenByAnAmendment("live", "worker", attached, "сдвинь иконку", "agentation");
+        var sid = Sid("live", "worker");
+
+        var line = Assert.Single(ServiceLog);
+        Assert.StartsWith("attach open:", line, StringComparison.Ordinal);
+        Assert.Contains("task=live", line, StringComparison.Ordinal);
+        Assert.Contains($"sid={sid} ", line, StringComparison.Ordinal);
+        Assert.Contains($"from={old} ", line, StringComparison.Ordinal);
+        Assert.Contains("by=queue-handoff", line, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void WokenSessionOpensNoTabNobodyWatched()
     {

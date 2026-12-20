@@ -66,6 +66,16 @@ public sealed record ServiceSeams
     /// <summary>The lines of the service log (<c>print(…, flush=True)</c>).</summary>
     public TextWriter Log { get; init; } = Console.Out;
 
+    /// <summary>One line of the service log, after the time stamp.</summary>
+    public void WriteLog(string line)
+    {
+        lock (Log)
+        {
+            Log.Write($"{Time.Iso(Clock)} {line}\n");
+            Log.Flush();
+        }
+    }
+
     /// <summary>
     /// <c>show_toasts</c>: shows desktop notifications. No-op by default (tests show nothing); the executable composes
     /// <see cref="Notifier.Show"/>.
