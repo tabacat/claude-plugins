@@ -347,6 +347,10 @@ public static class DemoFixture
             ["planner_model"] = "sonnet",
             ["reviewer_model"] = "opencode-go/deepseek-v4.1-flash",
             ["test_command"] = "docker run --rm -v \"$(pwd)\":/src:ro webshop-tests {args}",
+            ["folders"] = new JsonArray(
+                Folder(@"C:\Users\Winuser\.aiflow\design\shop-panel", "UI", "Макет панели: сверяться при задачах по интерфейсу. Что менять — в HANDOFF.md", "planner", "worker", "reviewer"),
+                Folder(@"D:\datasets\order-samples", "Примеры заказов", "Обезличенные заказы по типам (оплачен, возврат, отмена) — для тестов выгрузки и отчётов. Большие файлы, не копировать в репозиторий.", "worker"),
+                Folder(@"D:\specs\shop-api", "Спека API", "OpenAPI и договорённости с клиентами по формату ответов.", "planner", "reviewer")),
         };
         foreach (var (key, value) in request?["set"] as JsonObject ?? [])
         {
@@ -363,6 +367,16 @@ public static class DemoFixture
         output["models"] = DemoModels();
         return output;
     }
+
+    // an attached folder of the demo project file: read access, the roles in the order of the service
+    private static JsonObject Folder(string path, string label, string description, params string[] roles) => new()
+    {
+        ["path"] = path,
+        ["label"] = label,
+        ["description"] = description,
+        ["access"] = "read",
+        ["roles"] = new JsonArray(roles.Select(r => (JsonNode?)r).ToArray()),
+    };
 
     /// <summary>
     /// The answer of <c>get_default_config</c>: the service file sets the reviewer model for every project. For
@@ -808,7 +822,12 @@ public static class DemoFixture
         });
         tasks.Insert(0, goal);
         return Project("analytics", "main", 2, now, tasks,
-            baseCi: BaseCi(now, "main", "ok", ("CI", "ok"), ("CD", "ok")));
+            baseCi: BaseCi(now, "main", "ok", ("CI", "ok"), ("CD", "ok")),
+            folders:
+            [
+                AttachedFolder(now, @"D:\data\crm-exports", "Выгрузки CRM", "Сырые выгрузки CRM за 2026 — образцы для тестов витрины", "read", files: 240, minutesAgo: 3000),
+                AttachedFolder(now, @"D:\specs\funnel-metrics", "Спека метрик", "Определения метрик воронки", "read", missing: true),
+            ]);
     }
 
     private static JsonObject BillingWorker(DateTimeOffset now)
@@ -910,7 +929,12 @@ public static class DemoFixture
             }),
         });
         return Project("shop-api", "main", 2, now, [login, csv, pagination, cache, refund, cancelled, done],
-            baseCi: BaseCi(now, "main", "run", ("CI", "ok"), ("CD", "run")));
+            baseCi: BaseCi(now, "main", "run", ("CI", "ok"), ("CD", "run")),
+            folders:
+            [
+                AttachedFolder(now, @"C:\Users\Winuser\.aiflow\design\shop-panel", "UI", "Макет панели: сверяться при задачах по интерфейсу. Что менять — в HANDOFF.md", "read", files: 56, minutesAgo: 600),
+                AttachedFolder(now, @"D:\data\shop-fixtures", "Фикстуры заказов", "Реальные обезличенные заказы для интеграционных тестов", "write", files: 1320, minutesAgo: 90),
+            ]);
     }
 
     // ---------- the rows scenario ----------
@@ -1185,7 +1209,7 @@ public static class DemoFixture
     // ---------- the parts ----------
 
     private static JsonObject Project(string name, string baseBranch, int concurrency, DateTimeOffset now, JsonArray tasks, JsonObject? baseCi = null,
-        string? cd = null)
+        string? cd = null, JsonArray? folders = null)
     {
         var p = new JsonObject
         {
@@ -1219,7 +1243,29 @@ public static class DemoFixture
         p["events"] = Events(now, tasks);
         p["now"] = Time.Iso(now);
         p["stats"] = null;
+        if (folders is not null)
+        {
+            p["folders"] = folders;
+        }
+
         return p;
+    }
+
+    // one attached folder as /api/state has it (a missing folder has no file count and no time)
+    private static JsonObject AttachedFolder(DateTimeOffset now, string path, string label, string description, string access, bool missing = false, int files = 0, int minutesAgo = 0)
+    {
+        return new JsonObject
+        {
+            ["path"] = path,
+            ["label"] = label,
+            ["description"] = description,
+            ["access"] = access,
+            ["roles"] = new JsonArray("planner", "worker", "reviewer"),
+            ["status"] = missing ? "missing" : "ok",
+            ["files"] = files,
+            ["files_capped"] = false,
+            ["modified"] = missing ? null : Ago(now, minutesAgo),
+        };
     }
 
     // the last events of a project, the newest first: one per task
