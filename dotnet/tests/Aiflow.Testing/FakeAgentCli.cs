@@ -6,26 +6,39 @@ using Aiflow.Tools.Sessions;
 namespace Aiflow.Testing;
 
 /// <summary>
-/// Qwen Code or Antigravity CLI for tests: a real <see cref="QwenCli"/> or <see cref="AntigravityCli"/> whose seams
-/// never start a program. The CLI "is installed" at a fake path; the start of <c>aiflow agent-host</c> runs the turn at
-/// once in this process (<see cref="HostedTurn.Run"/>) with a fake program that prints the stream-json events of the
-/// CLI: the conversation id, the reply (in chunks for Antigravity), one shell call, the usage.
+/// Qwen Code, Antigravity CLI, opencode, Cursor CLI or a CLI the user added (<c>mycli</c>) for tests: a real hosted CLI
+/// whose seams never start a program. The CLI "is installed" at a fake path; the start of <c>aiflow agent-host</c> runs
+/// the turn at once in this process (<see cref="HostedTurn.Run"/>) with a fake program that prints the events of the
+/// CLI: the conversation id, the reply (in chunks for Antigravity), one shell call, the usage; the CLI the user added
+/// prints plain lines, one of them with the session id when <see cref="PrintSession"/>.
 /// </summary>
 public sealed class FakeAgentCli
 {
+    /// <summary>The entry of the CLI the user added that this fake runs by default.</summary>
+    public static readonly CustomCli MyCli = new("custom-mycli", "MyCli", "mycli --model {model} --message-file {prompt}", null, true,
+        "mycli --resume {session} --message-file {prompt}", @"session: ([0-9a-f]+)");
+
     private long _nextPid = 8000;
 
-    public FakeAgentCli(string tool, string root, string? home = null, bool runTurns = true)
+    public FakeAgentCli(string tool, string root, string? home = null, bool runTurns = true, CustomCli? custom = null)
     {
         Tool = tool;
         Root = root;
         RunTurns = runTurns;
-        var exe = tool == CliCatalog.Antigravity ? "agy" : tool;
+        var exe = tool switch
+        {
+            CliCatalog.Antigravity => "agy",
+            CliCatalog.Cursor => "cursor-agent",
+            _ when tool.StartsWith(CliCatalog.CustomPrefix, StringComparison.Ordinal) => "mycli",
+            _ => tool,
+        };
         Seams = new HostedSeams
         {
             Home = home,
             Aiflow = () => Installed ? ["aiflow"] : null,
-            Which = name => name == exe && Installed ? "/fake/bin/" + exe : null,
+            Which = name => name == exe && Installed ? "/fake/bin/" + exe : name == "/fake/bin/" + exe && Installed ? name : null,
+            OpencodeExe = () => Installed ? "/fake/bin/opencode" : null,
+            Customs = () => tool.StartsWith(CliCatalog.CustomPrefix, StringComparison.Ordinal) && custom is not null ? [custom] : [],
             Spawn = Spawn,
             Alive = pid => Live.Contains(pid),
             Kill = pid =>
@@ -51,6 +64,16 @@ public sealed class FakeAgentCli
                     return new ProcessResult([.. argv], GitDir is null ? 128 : 0, GitDir ?? string.Empty, string.Empty);
                 }
 
+                if (argv.Count == 2 && argv[1] == "--version")
+                {
+                    return new ProcessResult([.. argv], 0, OpencodeVersion, string.Empty);
+                }
+
+                if (argv.Count == 3 && argv[1] == "run" && argv[2] == "--help")
+                {
+                    return new ProcessResult([.. argv], 0, "  --variant  model variant", string.Empty);
+                }
+
                 return new ProcessResult([.. argv], 0, string.Empty, string.Empty);
             },
             PanelRegistry = Path.Combine(home ?? AiflowPaths.Home(), "panel-attaches-test.json"),
@@ -59,9 +82,21 @@ public sealed class FakeAgentCli
         {
             CliCatalog.Qwen => new QwenCli(root, Seams),
             CliCatalog.Antigravity => new AntigravityCli(root, Seams),
+            CliCatalog.Opencode => new OpencodeCli(root, Seams),
+            CliCatalog.Cursor => new CursorCli(root, Seams),
+            _ when tool.StartsWith(CliCatalog.CustomPrefix, StringComparison.Ordinal) => new CustomSessionCli(root, tool, custom, Seams),
             _ => throw new ArgumentException("not a CLI of this fake: " + tool, nameof(tool)),
         };
     }
+
+    /// <summary>The answer of <c>opencode --version</c>.</summary>
+    public string OpencodeVersion { get; set; } = "1.19.5";
+
+    /// <summary>The CLI the user added prints its session id (<c>session: &lt;id&gt;</c>).</summary>
+    public bool PrintSession { get; set; } = true;
+
+    /// <summary>The prompt files the CLI the user added was given, with their text at the turn.</summary>
+    public List<string> PromptTexts { get; } = [];
 
     public string Tool { get; }
 
@@ -135,7 +170,128 @@ public sealed class FakeAgentCli
         Action<string> line, Action<string> error)
     {
         var sid = env.TryGetValue("AIFLOW_SESSION", out var s) ? s : string.Empty;
-        return Tool == CliCatalog.Qwen ? Qwen(argv, sid, line, error) : Antigravity(argv, sid, line, error);
+        return Tool switch
+        {
+            CliCatalog.Qwen => Qwen(argv, sid, line, error),
+            CliCatalog.Antigravity => Antigravity(argv, sid, line, error),
+            CliCatalog.Opencode => OpencodeRun(argv, sid, line, error),
+            CliCatalog.Cursor => Cursor(argv, sid, line, error),
+            _ => Custom(argv, sid, line, error),
+        };
+    }
+
+    private int OpencodeRun(IReadOnlyList<string> argv, string sid, Action<string> line, Action<string> error)
+    {
+        var thread = After(argv, "--session") ?? "ses_" + sid;
+        if (FailTurn)
+        {
+            line(PyJson.Line(new JsonObject
+            {
+                ["type"] = "error",
+                ["sessionID"] = thread,
+                ["error"] = new JsonObject { ["name"] = "APIError", ["data"] = new JsonObject { ["message"] = "model refused" } },
+            }));
+            error("opencode: model refused");
+            return 1;
+        }
+
+        line(PyJson.Line(new JsonObject
+        {
+            ["type"] = "tool_use",
+            ["sessionID"] = thread,
+            ["part"] = new JsonObject
+            {
+                ["tool"] = "bash",
+                ["state"] = new JsonObject { ["status"] = "completed", ["input"] = new JsonObject { ["command"] = "git status" } },
+            },
+        }));
+        line(PyJson.Line(StepFinish(thread, "tool-calls", 700, 100, 150, 0)));
+        line(PyJson.Line(new JsonObject { ["type"] = "text", ["sessionID"] = thread, ["part"] = new JsonObject { ["text"] = Reply } }));
+        line(PyJson.Line(StepFinish(thread, "stop", 500, 100, 100, 50)));
+        return 0;
+    }
+
+    private static JsonObject StepFinish(string thread, string reason, long input, long cacheRead, long output, long reasoning) => new()
+    {
+        ["type"] = "step_finish",
+        ["sessionID"] = thread,
+        ["part"] = new JsonObject
+        {
+            ["reason"] = reason,
+            ["tokens"] = new JsonObject
+            {
+                ["input"] = input,
+                ["output"] = output,
+                ["reasoning"] = reasoning,
+                ["cache"] = new JsonObject { ["read"] = cacheRead, ["write"] = 0 },
+            },
+        },
+    };
+
+    private int Cursor(IReadOnlyList<string> argv, string sid, Action<string> line, Action<string> error)
+    {
+        var thread = After(argv, "--resume") ?? "chat-" + sid;
+        line(PyJson.Line(new JsonObject { ["type"] = "system", ["subtype"] = "init", ["session_id"] = thread }));
+        if (FailTurn)
+        {
+            line(PyJson.Line(new JsonObject
+            {
+                ["type"] = "result",
+                ["subtype"] = "error",
+                ["is_error"] = true,
+                ["session_id"] = thread,
+                ["result"] = "model refused",
+            }));
+            error("cursor-agent: model refused");
+            return 1;
+        }
+
+        line(PyJson.Line(new JsonObject
+        {
+            ["type"] = "tool_call",
+            ["subtype"] = "completed",
+            ["session_id"] = thread,
+            ["tool_call"] = new JsonObject { ["shellToolCall"] = new JsonObject { ["args"] = new JsonObject { ["command"] = "git status" } } },
+        }));
+        line(PyJson.Line(new JsonObject
+        {
+            ["type"] = "assistant",
+            ["session_id"] = thread,
+            ["timestamp_ms"] = 1,
+            ["message"] = new JsonObject { ["content"] = new JsonArray(new JsonObject { ["type"] = "text", ["text"] = Reply }) },
+        }));
+        line(PyJson.Line(new JsonObject
+        {
+            ["type"] = "result",
+            ["subtype"] = "success",
+            ["is_error"] = false,
+            ["session_id"] = thread,
+            ["result"] = Reply,
+        }));
+        return 0;
+    }
+
+    private int Custom(IReadOnlyList<string> argv, string sid, Action<string> line, Action<string> error)
+    {
+        if (After(argv, "--message-file") is { } file && File.Exists(file))
+        {
+            PromptTexts.Add(File.ReadAllText(file));
+        }
+
+        line("working…");
+        if (FailTurn)
+        {
+            error("mycli: model refused");
+            return 2;
+        }
+
+        if (PrintSession)
+        {
+            line("session: " + (After(argv, "--resume") ?? "abc123"));
+        }
+
+        line(Reply);
+        return 0;
     }
 
     private int Qwen(IReadOnlyList<string> argv, string sid, Action<string> line, Action<string> error)

@@ -78,6 +78,8 @@ public static class CliCatalog
 
     public const string Antigravity = "antigravity";
 
+    public const string Cursor = "cursor";
+
     /// <summary>The prefix of the id of a CLI the user added.</summary>
     public const string CustomPrefix = "custom-";
 
@@ -96,11 +98,12 @@ public static class CliCatalog
         { Efforts = Models.Efforts, Session = true },
 
         // `opencode run --variant` takes the model's reasoning variant; an installed opencode without the flag has no
-        // effort (Core.Opencode.TakesVariant: the detector row, the save check and the reviewer run follow it)
+        // effort (Core.Opencode.TakesVariant: the detector row, the save check and the reviewer run follow it);
+        // sessions in aiflow's own host (Aiflow.Tools.Sessions.OpencodeCli): `opencode run --format json`
         new(Opencode, "opencode", "oc", ["opencode"],
             "npm i -g opencode-ai@latest", null,
             ["--version"], null, ["auth", "login"], ["models"], [], DefaultOn: true)
-        { Efforts = ["low", "medium", "high"] },
+        { Efforts = ["low", "medium", "high"], Session = true },
         // sessions in aiflow's own host (Aiflow.Tools.Sessions.CodexCli): `codex exec --json`, then `codex resume`
         new(Codex, "Codex", "Cx", ["codex"],
             "npm install -g @openai/codex", null,
@@ -117,9 +120,11 @@ public static class CliCatalog
             "curl -fsSL https://antigravity.google/cli/install.sh | bash", "irm https://antigravity.google/cli/install.ps1 | iex",
             ["--version"], ["login", "--status"], ["login"], ["models"], [], DefaultOn: false)
         { Efforts = ["low", "medium", "high", "xhigh", "max"], Session = true, Reviews = false },
-        new("cursor", "Cursor CLI", "Cu", ["cursor-agent"],
+        // sessions in aiflow's own host (Aiflow.Tools.Sessions.CursorCli): `cursor-agent -p --output-format stream-json`
+        new(Cursor, "Cursor CLI", "Cu", ["cursor-agent"],
             "curl https://cursor.com/install -fsS | bash", "irm 'https://cursor.com/install?win32=true' | iex",
-            ["--version"], ["status"], ["login"], ["models"], [], DefaultOn: false),
+            ["--version"], ["status"], ["login"], ["models"], [], DefaultOn: false)
+        { Session = true },
     ];
 
     /// <summary>The CLI of <paramref name="id"/>, or null.</summary>

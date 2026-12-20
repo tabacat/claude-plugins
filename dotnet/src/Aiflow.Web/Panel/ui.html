@@ -237,8 +237,13 @@
           <input id="stclicmd" data-field="run" class="st-in st-mono tl-fcmd" spellcheck="false" placeholder="aider --model {model} --message-file {prompt}">
           <label for="stclimodels" data-en="Model list">Список моделей</label>
           <input id="stclimodels" data-field="models" class="st-in st-mono tl-fcmd" spellcheck="false" placeholder="необязательно: команда, которая выводит модели" data-en-placeholder="optional: a command that prints the models">
+          <label for="stcliresume" data-en="Continuation command">Команда продолжения</label>
+          <input id="stcliresume" data-field="resume" class="st-in st-mono tl-fcmd" spellcheck="false" placeholder="необязательно: mycli --resume {session} --message-file {prompt}" data-en-placeholder="optional: mycli --resume {session} --message-file {prompt}">
+          <label for="stclisession" data-en="Session id in the output (regular expression)">id сессии в выводе (регулярное выражение)</label>
+          <input id="stclisession" data-field="session_re" class="st-in st-mono tl-fcmd" spellcheck="false" placeholder="session: ([0-9a-f-]+)">
         </div>
         <span class="st-hint" data-en="aiflow fills in {model} and {prompt} itself. Without a list command the model is typed in the project settings.">{model} и {prompt} aiflow подставит сам. Без команды списка модель в настройках проекта вводится вручную.</span>
+        <span class="st-hint" data-en="With a continuation command and the expression whose group finds the session id in the output, the CLI can run the session roles: aiflow puts the id into {session}.">С командой продолжения и выражением, группа которого находит id сессии в выводе, CLI может вести роли с сессией: id aiflow подставит в {session}.</span>
         <span class="st-hint st-err" id="toolerr" role="alert" hidden></span>
         <div class="st-line st-tight"><button type="button" class="primary" id="toolsave">Добавить и проверить</button><button type="button" id="toolcancel" data-en="Cancel">Отмена</button></div>
       </div>

@@ -115,6 +115,39 @@ public sealed class AgentCliSessionTests : ProjectCase
     }
 
     [Fact]
+    public void A_planner_on_opencode_hands_over_to_a_worker_on_cursor_and_an_amendment_resumes_its_chat()
+    {
+        var opencode = new FakeAgentCli(CliCatalog.Opencode, Store.Root) { RunTurns = false };
+        var cursor = new FakeAgentCli(CliCatalog.Cursor, Store.Root) { RunTurns = false, Tracked = false };
+        var dispatcher = new Dispatcher(Store, Claude, Gh, Spawners,
+            mergeInspect: (_, _) => new MergeCheck("wait", string.Empty, 0, true), hosted: [opencode.Cli, cursor.Cli]);
+        SetConfig(new JsonObject { ["planner_tool"] = "opencode", ["worker_tool"] = "cursor" });
+        Add("a");
+        dispatcher.Tick();
+
+        var sid = Py.Str(Entry("a", "planner")["id"]);
+        Assert.Equal(("opencode", "opencode"), (Py.AsString(Entry("a", "planner")["tool"]), HostedSessions.ToolOf(sid)));
+        opencode.Finish(sid);
+        Report("a", "planner", "delegate", summary: "поручаю");
+        dispatcher.Tick();
+
+        var wsid = Py.Str(Entry("a", "worker")["id"]);
+        Assert.Equal("cursor", Py.AsString(Entry("a", "worker")["tool"]));
+        cursor.Finish(wsid);
+        HostedSessions.Update(wsid, r => r["ended_at"] = Ago(5));
+        Patch("a", new JsonObject
+        {
+            ["amendments"] = new JsonArray(new JsonObject { ["n"] = 1, ["text"] = "ещё", ["at"] = Ago(0), ["source"] = "cli" }),
+        });
+        dispatcher.Tick();
+
+        Assert.Equal(2, cursor.Turns.Count);
+        var argv = ((JsonArray)cursor.Turns[^1]["argv"]!).Select(a => Py.Str(a)).ToList();
+        Assert.Equal($"chat-{wsid}", argv[argv.IndexOf("--resume") + 1]);
+        Assert.Empty(Claude.Launched);
+    }
+
+    [Fact]
     public void A_session_role_saved_on_gemini_fails_with_the_cause_and_launches_nothing()
     {
         SetConfig(new JsonObject { ["planner_tool"] = "gemini" });

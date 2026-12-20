@@ -111,7 +111,8 @@ public sealed partial class PanelActions
     }
 
     /// <summary>
-    /// <c>add_tool {name, run, models}</c>: a CLI of the user. Each field is checked (the program of the run command and
+    /// <c>add_tool {name, run, models, resume, session_re}</c>: a CLI of the user (with the continuation command and
+    /// the session id expression it can run the session roles). Each field is checked (the program of the run command and
     /// of the models command must be found, the models command must answer); on an error nothing is written and
     /// <c>field</c> names the field. → the list.
     /// </summary>
@@ -153,7 +154,15 @@ public sealed partial class PanelActions
             return FieldError("models", listError);
         }
 
-        var cli = new CustomCli(id, name, run, models.Length > 0 ? models : null, true);
+        var resume = (Py.AsString(body["resume"]) ?? string.Empty).Trim();
+        var sessionRe = (Py.AsString(body["session_re"]) ?? string.Empty).Trim();
+        if (CliToolConfig.CheckResume(resume, sessionRe) is { } resumeError)
+        {
+            return FieldError(resumeError.Field, resumeError.Message);
+        }
+
+        var cli = new CustomCli(id, name, run, models.Length > 0 ? models : null, true,
+            resume.Length > 0 ? resume : null, sessionRe.Length > 0 ? sessionRe : null);
         var error = GlobalSettings.EditTools(tools =>
         {
             if (tools.ContainsKey(id))

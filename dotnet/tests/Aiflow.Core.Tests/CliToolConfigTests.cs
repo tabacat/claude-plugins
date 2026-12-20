@@ -64,6 +64,43 @@ public sealed class CliToolConfigTests : IDisposable
         Assert.Equal(new CustomCli("custom-aider", "Aider", "aider {prompt}", null, false), cli);
     }
 
+    [Theory]
+    [InlineData("", "", null)]
+    [InlineData("", "id: (\\w+)", "resume")]
+    [InlineData("mycli --resume {session}", "id: (\\w+)", "resume")] // without {prompt}
+    [InlineData("mycli --resume {session} {prompt}", "", "session_re")]
+    [InlineData("mycli --resume {session} {prompt}", "id: \\w+", "session_re")] // no group
+    [InlineData("mycli --resume {session} {prompt}", "id: (\\w+", "session_re")] // does not parse
+    [InlineData("mycli --resume {session} {prompt}", "id: (\\w+)", null)]
+    public void The_continuation_needs_session_and_prompt_and_an_expression_with_a_group(string resume, string re, string? field) =>
+        Assert.Equal(field, CliToolConfig.CheckResume(resume, re)?.Field);
+
+    [Fact]
+    public void A_template_fills_the_session_and_drops_the_model_flag_without_a_model()
+    {
+        Assert.Equal(["mycli", "--resume", "abc", "--file", "p.md"],
+            CliToolConfig.Template("mycli --resume {session} --model {model} --file {prompt}", "p.md", string.Empty, "abc"));
+        Assert.Equal(["mycli", "--model", "m1", "p.md"], CliToolConfig.Template("mycli --model {model} {prompt}", "p.md", "m1"));
+    }
+
+    [Fact]
+    public void The_continuation_is_kept_only_with_its_expression()
+    {
+        var cli = new CustomCli("custom-mycli", "MyCli", "mycli {prompt}", null, true, "mycli -r {session} {prompt}", "id: (\\w+)");
+        var tools = new JsonObject
+        {
+            [cli.Id] = CliToolConfig.Entry(cli),
+            ["custom-half"] = new JsonObject { ["custom"] = true, ["name"] = "Half", ["run"] = "half {prompt}", ["resume"] = "half {session} {prompt}" },
+        };
+
+        var customs = CliToolConfig.Customs(tools);
+
+        Assert.Equal(cli, customs[0]);
+        Assert.True(customs[0].Session);
+        Assert.False(customs[1].Session);
+        Assert.Null(customs[1].Resume);
+    }
+
     [Fact]
     public void Tools_and_the_setup_mark_are_written_into_the_service_file_next_to_its_other_keys()
     {
