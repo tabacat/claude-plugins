@@ -25,6 +25,7 @@
 <link rel="stylesheet" href="css/usage.css">
 <link rel="stylesheet" href="css/settings.css">
 <link rel="stylesheet" href="css/dialogs.css">
+<link rel="stylesheet" href="css/psettings.css">
 <link rel="stylesheet" href="css/window.css">
 </head>
 <body>
@@ -308,70 +309,21 @@
 </div>
 
 <div class="scrim" id="pset" hidden>
-<div class="pwin" role="dialog" aria-modal="true" aria-labelledby="psttl">
-  <div class="dh"><h2 id="psttl"></h2><button type="button" class="icon-btn" id="psclose" aria-label="Закрыть" data-en-aria-label="Close"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 3.5l9 9M12.5 3.5l-9 9" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></button></div>
-  <div class="hint" id="psmsg" hidden></div>
-  <div id="psbody">
-  <form class="setting" id="rmform" autocomplete="off">
-    <label for="rmsel" data-en="Reviewer model (opencode)">Модель ревьюера (opencode)</label>
-    <div class="row">
-      <select id="rmsel"></select>
-      <button type="submit" class="primary" id="rmsave" data-en="Save">Сохранить</button>
-      <button type="button" id="rmrefresh" data-en="Refresh list">Обновить список</button>
-    </div>
-    <div class="row" id="rmcustomrow" hidden>
-      <input id="rmodel" placeholder="provider/model" spellcheck="false">
-    </div>
-    <div class="hint" id="rmhint" data-en="Format <code>provider/model</code>. Applies from the next review round; an empty selection means the opencode default model.">Формат <code>provider/model</code>. Применяется со следующего раунда ревью; пустой выбор — модель по умолчанию opencode.</div>
-    <div class="hint" id="rmstatus"></div>
-  </form>
-  <form class="setting" id="descform" autocomplete="off">
-    <label for="projdesc" data-en="About the project — one line for planners of other projects">О проекте — одна строка для планировщиков других проектов</label>
-    <div class="row">
-      <input id="projdesc" maxlength="160" placeholder="например: общие пакеты и расширения источников, публикуются в Nextcloud" data-en-placeholder="e.g. shared packages and source extensions, published to Nextcloud" spellcheck="false">
-      <button type="submit" class="primary" id="descsave" data-en="Save">Сохранить</button>
-    </div>
-    <div class="hint" data-en="The planner of a neighbouring project sees this project's name and this line. It uses them to decide whether to put a task here when the work is needed outside its own repository.">Планировщик соседнего проекта видит имя этого проекта и эту строку. По ним он решает, ставить ли сюда задачу, когда работа нужна не в его репозитории.</div>
-  </form>
-  <form class="setting" id="testform" autocomplete="off">
-    <label for="testcmd" data-en="Test command — how task sessions run the tests">Команда тестов — чем сессии задач запускают тесты</label>
-    <div class="row">
-      <input id="testcmd" maxlength="1000" placeholder="например: docker run --rm -v &quot;$(pwd -W)&quot;:/src:ro project-tests {args}" data-en-placeholder="e.g. docker run --rm -v &quot;$(pwd -W)&quot;:/src:ro project-tests {args}" spellcheck="false">
-      <button type="submit" class="primary" id="testsave" data-en="Save">Сохранить</button>
-    </div>
-    <div class="hint" data-en="For this project. In place of <code>{args}</code> the session puts what it would give the test runner (a project, a filter). With a command set, a session of a task may run tests only with it: aiflow refuses <code>dotnet test</code>, <code>pytest</code>, <code>npm test</code> and the like run directly — for example so that browser windows of the tests do not open on this computer. Empty — tests as usual.">Для этого проекта. На место <code>{args}</code> сессия ставит то, что дала бы раннеру тестов (проект, фильтр). Когда команда задана, сессия задачи запускает тесты только ею: прямой <code>dotnet test</code>, <code>pytest</code>, <code>npm test</code> и подобные aiflow отклоняет — например, чтобы окна браузеров из тестов не открывались на этом компьютере. Пусто — тесты как обычно.</div>
-  </form>
-  <div class="setting" id="coordset">
-    <label for="cmodel" data-en="Coordinator model — the “Give a task” chat">Модель координатора — чат «Дать задачу»</label>
-    <div class="row">
-      <select id="cmodel">
-        <option value="sonnet">Sonnet</option>
-        <option value="opus">Opus</option>
-        <option value="fable">Fable</option>
-        <option value="haiku">Haiku</option>
-      </select>
-      <select id="ceffort" aria-label="Effort">
-        <option value="" data-en="effort: default">effort: по умолчанию</option>
-        <option value="low">effort: low</option>
-        <option value="medium">effort: medium</option>
-        <option value="high">effort: high</option>
-        <option value="xhigh">effort: xhigh</option>
-        <option value="max">effort: max</option>
-      </select>
-    </div>
-    <div class="hint" data-en="For this project. Applies from the next “Give a task”: the open chat is replaced by a new one. A model picked in the chat itself lasts only until the chat is restarted (for example after a plugin update).">Для этого проекта. Действует со следующего нажатия «Дать задачу»: открытый чат заменится новым. Модель, выбранная в самом чате, живёт только до его перезапуска (например, после обновления плагина).</div>
+<div class="pswin" role="dialog" aria-modal="true" aria-labelledby="psttl">
+  <header class="pshead">
+    <div class="psh"><h2 id="psttl"></h2><p id="pssub"></p></div>
+    <input type="search" class="ps-in" id="psq" placeholder="Найти опцию: название или ключ" data-en-placeholder="Find an option: name or key" aria-label="Найти опцию" data-en-aria-label="Find an option" spellcheck="false" autocomplete="off">
+    <button type="button" class="ps-x" id="psclose" aria-label="Закрыть" data-en-aria-label="Close"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 3.5l9 9M12.5 3.5l-9 9" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></button>
+  </header>
+  <div class="psmain">
+    <nav id="psnav" aria-label="Разделы настроек" data-en-aria-label="Settings sections"></nav>
+    <div id="psbody"></div>
   </div>
-  <div class="setting">
-    <label for="explorer" data-en="Code search in task sessions">Поиск по коду в сессиях задач</label>
-    <div class="row">
-      <select id="explorer">
-        <option value="aiflow" data-en="Plugin agent — aiflow:explorer">Агент плагина — aiflow:explorer</option>
-        <option value="project" data-en="The project's own way — its agents and CLAUDE.md">Как принято в проекте — его агенты и CLAUDE.md</option>
-      </select>
-    </div>
-    <div class="hint" data-en="For this project. “The project's own way”: aiflow stops pointing the planner and the worker to its search agent, and they use what the project itself describes. Applies to sessions started after the change.">Для этого проекта. «Как принято в проекте» — aiflow перестаёт подсказывать планировщику и исполнителю своего агента поиска, и они пользуются тем, что описано в самом проекте. Действует на сессии, запущенные после изменения.</div>
-  </div>
-  </div>
+  <footer class="psfoot">
+    <span id="psstatus" role="status" aria-live="polite"></span>
+    <button type="button" class="ps-b" id="psundo" disabled data-en="Undo changes">Отменить изменения</button>
+    <button type="button" class="ps-b pri" id="pssave" disabled data-en="Save">Сохранить</button>
+  </footer>
 </div>
 </div>
 </main>

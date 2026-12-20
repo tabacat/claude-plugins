@@ -127,9 +127,9 @@ public sealed partial class PanelTests : IDisposable
         Assert.Contains("<div class=\"pacts\">${qbtn}${forget}</div>", render, StringComparison.Ordinal);
         Assert.Contains("data-psettings=\"${k}\"", render, StringComparison.Ordinal);
         Assert.DoesNotContain("id=\"rmproj\"", await ServedWholeAsync(user), StringComparison.Ordinal);
-        // the per-project forms live inside the modal, after its opening tag
+        // the window parts live inside the modal, after its opening tag; the options come from get_project_config
         var modal = html.IndexOf("id=\"pset\"", StringComparison.Ordinal);
-        foreach (var id in new[] { "rmform", "descform", "testform", "coordset", "explorer" })
+        foreach (var id in new[] { "psttl", "psq", "psnav", "psbody", "psstatus", "psundo", "pssave" })
         {
             Assert.True(html.IndexOf($"id=\"{id}\"", StringComparison.Ordinal) > modal, id);
         }
@@ -417,7 +417,7 @@ public sealed partial class PanelTests : IDisposable
         // every style is linked once, in the order of the blocks of the old style element (the cascade), and no file is
         // larger than ~40 KB
         var links = Regex.Matches(page, "<link rel=\"stylesheet\" href=\"(css/[^\"]+)\">").Select(m => m.Groups[1].Value).ToList();
-        string[] cascade = ["base", "controls", "shell", "console", "stats", "board", "bricks", "goals", "menus", "usage", "settings", "dialogs", "window"];
+        string[] cascade = ["base", "controls", "shell", "console", "stats", "board", "bricks", "goals", "menus", "usage", "settings", "dialogs", "psettings", "window"];
         Assert.Equal(cascade.Select(n => $"css/{n}.css"), links);
         Assert.Equal(PanelFiles.Names().Where(n => n.StartsWith("css/", StringComparison.Ordinal)).Order(StringComparer.Ordinal),
             links.Order(StringComparer.Ordinal));

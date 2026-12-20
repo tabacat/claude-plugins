@@ -10,7 +10,8 @@ import { goalLogDrop, goalMore, goalOpen, goalRoundsAdd, roundOpen, setGoalLog }
 import { amLog, amRerun, ciClose, ciIcon, ciOpen, ciRerun } from "./ci.js";
 import { setSteps, stepsDrop } from "./bricks.js";
 import { gotoTask, openOutside, render, setMenu } from "./render.js";
-import { openProjSettings, openTaskForm } from "./settings.js";
+import { openTaskForm } from "./settings.js";
+import { openProjSettings } from "./psettings.js";
 import { auditView, loadAudit, loadNodes, nodeAction } from "./server.js";
 import { conItem } from "./console-panel.js";
 import { loadStamped } from "./boot.js";

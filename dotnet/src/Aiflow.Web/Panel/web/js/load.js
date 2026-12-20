@@ -5,7 +5,7 @@ import { $, SERVER, T, api, applyLang, esc, toast } from "./core.js";
 import { isEnded } from "./columns.js";
 import { render, selecting } from "./render.js";
 import { ensureVersion, hhmm } from "./version.js";
-import { loadSettings, psTitle } from "./settings.js";
+import { loadSettings, psTitle } from "./psettings.js";
 import { syncPulse } from "./server.js";
 import { checkPendingOpen } from "./boot.js";
 
@@ -68,7 +68,7 @@ export async function load() {
       applyLang(s.lang);
       S.verOk = false;
       if (S.tab === "settings") ensureVersion(true);
-      if (S.psKey) { psTitle(); loadSettings(false); }  // заголовок и статус в окне настроек — на новом языке
+      if (S.psKey) { psTitle(); loadSettings(true); }  // тексты окна настроек — на новом языке, правки остаются
     }
     if (selecting()) { S.pendingState = s; return; }
     const merged = lastMerged(S.last, s);

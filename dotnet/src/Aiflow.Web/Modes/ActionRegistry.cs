@@ -51,6 +51,8 @@ public static class ActionRegistry
         new("set_coordinator_model", false, ActionNeed.Init),
         new(Enqueue, true, ActionNeed.Init),
         new(GetSettings, true, ActionNeed.Init),
+        new("get_project_config", true, ActionNeed.Init),
+        new("set_project_config", true, ActionNeed.Init),
         new("get_version", false, ActionNeed.None),
         new("open_url", false, ActionNeed.None),
         new("open_folder", false, ActionNeed.Store),

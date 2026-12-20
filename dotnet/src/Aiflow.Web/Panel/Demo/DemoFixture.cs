@@ -257,6 +257,53 @@ public static class DemoFixture
         ["version"] = VersionInfo(),
     };
 
+    /// <summary>
+    /// The answer of <c>get_project_config</c>: a project with a few values of its own. For <c>set_project_config</c>
+    /// (<paramref name="request"/>) the answer has its values applied; nothing is kept.
+    /// </summary>
+    public static JsonObject ProjectConfig(JsonObject? request)
+    {
+        var user = new JsonObject
+        {
+            ["description"] = "Интернет-магазин — каталог, корзина, оплата",
+            ["planner_model"] = "sonnet",
+            ["reviewer_model"] = "opencode-go/deepseek-v4.1-flash",
+            ["test_command"] = "docker run --rm -v \"$(pwd)\":/src:ro webshop-tests {args}",
+        };
+        foreach (var (key, value) in request?["set"] as JsonObject ?? [])
+        {
+            user[key] = value?.DeepClone();
+        }
+
+        foreach (var key in (request?["reset"] as JsonArray ?? []).Select(Py.AsString).OfType<string>())
+        {
+            user.Remove(key);
+        }
+
+        var cfg = Aiflow.Core.Settings.DefaultConfig();
+        foreach (var (key, value) in user)
+        {
+            var dot = key.IndexOf('.', StringComparison.Ordinal);
+            if (dot > 0 && cfg[key[..dot]] is JsonObject sub)
+            {
+                sub[key[(dot + 1)..]] = value?.DeepClone();
+            }
+            else
+            {
+                cfg[key] = value?.DeepClone();
+            }
+        }
+
+        var output = ProjectOptions.Snapshot(cfg, user, local: true);
+        output["models"] = new JsonObject
+        {
+            ["opencode"] = new JsonArray("deepseek/deepseek-chat", "opencode-go/deepseek-v4.1-flash", "opencode-go/glm-5",
+                "opencode-go/kimi-k2.5", "openrouter/deepseek-v4.1", "openrouter/qwen3-coder"),
+            ["opencode_error"] = string.Empty,
+        };
+        return output;
+    }
+
     /// <summary>The answer of <c>/api/version</c>.</summary>
     public static JsonObject Version() => new() { ["version"] = VersionInfo() };
 

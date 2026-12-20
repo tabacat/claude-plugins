@@ -1,0 +1,111 @@
+using System.Text.Json.Nodes;
+
+namespace Aiflow.Core.Tests;
+
+/// <summary>The options of the project settings window and the write of several keys at once.</summary>
+public sealed class ProjectOptionsTests : IDisposable
+{
+    private readonly TempProject _p = new();
+
+    public void Dispose() => _p.Dispose();
+
+    private static IEnumerable<string> DefaultKeys() => Settings.DefaultConfig()
+        .SelectMany(kv => kv.Value is JsonObject sub ? sub.Select(s => $"{kv.Key}.{s.Key}") : [kv.Key]);
+
+    [Fact]
+    public void Every_default_key_is_in_exactly_one_field()
+    {
+        var keys = ProjectOptions.Sections.SelectMany(s => s.Fields).SelectMany(f => f.Options).Select(o => o.Key).ToList();
+
+        Assert.Equal(keys.Count, keys.Distinct().Count());
+        Assert.Equal(DefaultKeys().Order(), keys.Order());
+    }
+
+    [Fact]
+    public void Every_option_accepts_its_default()
+    {
+        foreach (var o in ProjectOptions.All)
+        {
+            var value = ProjectOptions.Get(Settings.DefaultConfig(), o.Key);
+            Assert.True(ProjectOptions.Check(o, value, out _) is null, o.Key);
+        }
+    }
+
+    [Fact]
+    public void Values_are_checked_by_kind()
+    {
+        string? Check(string key, JsonNode? value) => ProjectOptions.TryGet(key, out var o) ? ProjectOptions.Check(o, value, out _) : "unknown";
+
+        Assert.Null(Check("concurrency", 3));
+        Assert.NotNull(Check("concurrency", 0));
+        Assert.NotNull(Check("concurrency", 1.5));
+        Assert.NotNull(Check("concurrency", "3"));
+        Assert.Null(Check("worktree_keep_hours", -1));
+        Assert.NotNull(Check("remote", "true"));
+        Assert.Null(Check("remote", false));
+        Assert.Null(Check("require_ci", true));
+        Assert.Null(Check("require_ci", "auto"));
+        Assert.NotNull(Check("require_ci", "maybe"));
+        Assert.NotNull(Check("base_branch", "  "));
+        Assert.NotNull(Check("description", "a\nb"));
+        Assert.NotNull(Check("description", new string('x', 161)));
+        Assert.NotNull(Check("after_merge", "make"));
+        Assert.NotNull(Check("after_merge", new JsonArray("a", 1)));
+        Assert.Null(Check("planner_effort", string.Empty));
+        Assert.NotNull(Check("planner_effort", "huge"));
+        Assert.NotNull(Check("planner_model", string.Empty));
+        Assert.Null(Check("planner_model", "claude-opus-4-1"));
+        Assert.Null(Check("reviewer_model", string.Empty));
+
+        Assert.True(ProjectOptions.TryGet("after_merge", out var list));
+        Assert.Null(ProjectOptions.Check(list, new JsonArray(" make ", "", "deploy"), out var lines));
+        Assert.Equal(["make", "deploy"], lines!.AsArray().Select(x => (string)x!));
+        Assert.True(ProjectOptions.TryGet("require_ci", out var ci));
+        Assert.Null(ProjectOptions.Check(ci, "false", out var flag));
+        Assert.False(flag!.GetValue<bool>());
+    }
+
+    [Fact]
+    public void Snapshot_tells_the_value_the_default_and_whether_the_file_sets_it()
+    {
+        _p.Store.UpdateConfig(new Dictionary<string, JsonNode?> { ["worker_model.trivial"] = "sonnet", ["concurrency"] = 4 }, []);
+        var snap = ProjectOptions.Snapshot(_p.Store.Config(), _p.Store.UserConfig()!, local: false);
+        var options = snap["options"]!.AsArray().ToDictionary(o => (string)o!["key"]!);
+
+        Assert.Equal(4, (int)options["concurrency"]!["value"]!);
+        Assert.True((bool)options["concurrency"]!["is_set"]!);
+        Assert.Equal("sonnet", (string)options["worker_model.trivial"]!["value"]!);
+        Assert.True((bool)options["worker_model.trivial"]!["is_set"]!);
+        Assert.False(options.ContainsKey("test_command")); // the aiflow server does not see the commands of this machine
+        Assert.DoesNotContain("test_command", snap["sections"]!.ToJsonString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void UpdateConfig_writes_only_the_given_keys_and_reset_removes_them()
+    {
+        var path = Path.Combine(_p.Root, ".aiflow", "config.json");
+        var user = (JsonObject)PyJson.Read(path)!;
+        user["custom_key"] = "keep";
+        user["worker_effort"] = "high";
+        PyJson.Write(path, user);
+
+        _p.Store.UpdateConfig(new Dictionary<string, JsonNode?>
+        {
+            ["max_rounds"] = 7,
+            ["worker_effort.trivial"] = "low",
+            ["labels.retry"] = "again",
+        }, ["base_fix"]);
+
+        var file = (JsonObject)PyJson.Read(path)!;
+        Assert.Equal("keep", (string)file["custom_key"]!);
+        Assert.Equal(7, (int)file["max_rounds"]!);
+        Assert.False(file.ContainsKey("base_fix"));
+        Assert.Equal("low", (string)file["worker_effort"]!["trivial"]!);
+        Assert.Equal("high", (string)file["worker_effort"]!["complex"]!);
+        Assert.Equal("again", (string)file["labels"]!["retry"]!);
+
+        _p.Store.UpdateConfig(new Dictionary<string, JsonNode?>(), ["labels.retry", "labels.approved", "labels.needs_human"]);
+        Assert.False(((JsonObject)PyJson.Read(path)!).ContainsKey("labels"));
+        Assert.Equal("retry", (string)_p.Store.Config()["labels"]!["retry"]!);
+    }
+}

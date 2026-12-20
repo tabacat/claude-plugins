@@ -191,6 +191,10 @@ public sealed class DemoPanel(string scenario, TimeProvider time) : IActionTarge
                 return GroupsAction(body, current);
             case "get_machine_settings":
                 return Json(DemoFixture.MachineSettings());
+            case "get_project_config":
+                return Json(DemoFixture.ProjectConfig(null));
+            case "set_project_config":
+                return Json(DemoFixture.ProjectConfig(JsonNode.Parse(body.GetRawText()) as JsonObject));
             case "check_update":
                 return Json(DemoFixture.CheckUpdate());
             case "probe_project" when string.Equals(Str(body, "value")?.Trim(), NoGitFolder, StringComparison.OrdinalIgnoreCase):

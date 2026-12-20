@@ -12,6 +12,7 @@ public sealed class PanelActionsTests : PanelCase
     [
         "tick", "pause", "resume", "retry", "approve", "undo", "cancel", "hold", "unhold", "amend", "after", "set_description",
         "set_explorer", "set_reviewer_model", "enqueue", "get_settings", "rerun_ci", "goal_rounds",
+        "get_project_config", "set_project_config",
     ];
 
     private static JsonObject Checks(params (string Name, string Status, int? Run)[] jobs) => new()

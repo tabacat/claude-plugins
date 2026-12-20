@@ -240,6 +240,73 @@ public sealed class Store
         PyJson.Write(ConfigPath, user);
     }
 
+    /// <summary>The project's own <c>.aiflow/config.json</c> as it is on disk, without the defaults; null when missing or damaged.</summary>
+    public JsonObject? UserConfig() => PyJson.Read(ConfigPath) as JsonObject;
+
+    /// <summary>
+    /// Changes several keys of <c>.aiflow/config.json</c> in one write and keeps the rest of the file as it is. A dotted
+    /// key (<c>worker_model.trivial</c>) is a key of the nested dictionary; a string in place of that dictionary first
+    /// becomes a dictionary with the string for every sub-key of the default. <paramref name="reset"/> removes keys,
+    /// so the default applies again; a dictionary left empty is removed too.
+    /// </summary>
+    public void UpdateConfig(IReadOnlyDictionary<string, JsonNode?> set, IEnumerable<string> reset)
+    {
+        if (PyJson.Read(ConfigPath) is not JsonObject user)
+        {
+            throw new AiflowError(Lang.L(".aiflow/config.json не найден или повреждён — выполните aiflow init",
+                ".aiflow/config.json is missing or damaged — run aiflow init"));
+        }
+
+        foreach (var (key, value) in set)
+        {
+            var dot = key.IndexOf('.', StringComparison.Ordinal);
+            if (dot < 0)
+            {
+                user[key] = value?.DeepClone();
+                continue;
+            }
+
+            var top = key[..dot];
+            if (user[top] is not JsonObject sub)
+            {
+                sub = [];
+                if (user[top] is JsonValue scalar && Settings.DefaultConfig()[top] is JsonObject defaults)
+                {
+                    foreach (var (name, _) in defaults)
+                    {
+                        sub[name] = scalar.DeepClone();
+                    }
+                }
+
+                user[top] = sub;
+            }
+
+            sub[key[(dot + 1)..]] = value?.DeepClone();
+        }
+
+        foreach (var key in reset)
+        {
+            var dot = key.IndexOf('.', StringComparison.Ordinal);
+            if (dot < 0)
+            {
+                user.Remove(key);
+                continue;
+            }
+
+            var top = key[..dot];
+            if (user[top] is JsonObject sub)
+            {
+                sub.Remove(key[(dot + 1)..]);
+                if (sub.Count == 0)
+                {
+                    user.Remove(top);
+                }
+            }
+        }
+
+        PyJson.Write(ConfigPath, user);
+    }
+
     /// <summary>
     /// <c>queue</c>: <c>pauses</c> are the pause reasons <c>{reason: {at, until, note}}</c>, <c>review_locks</c> the tasks
     /// whose PRs are in review. A file of an old version (one pause, one lock) is converted.
