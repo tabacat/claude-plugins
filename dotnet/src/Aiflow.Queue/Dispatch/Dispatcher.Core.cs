@@ -4,6 +4,7 @@ using System.Text;
 using System.Text.Json.Nodes;
 using Aiflow.Core;
 using Aiflow.Tools;
+using Aiflow.Tools.Sessions;
 
 namespace Aiflow.Queue.Dispatch;
 
@@ -43,11 +44,12 @@ public partial class Dispatcher
     /// </summary>
     /// <remarks>
     /// <paramref name="mergeInspect"/> reads the workflows of the merge commit of this project's last merged task for the
-    /// CD label (<see cref="CheckCd"/>); by default <see cref="MergeWorkflows.Inspect"/>.
+    /// CD label (<see cref="CheckCd"/>); by default <see cref="MergeWorkflows.Inspect"/>. <paramref name="hosted"/> are the
+    /// session CLIs beside Claude Code (by default Codex in the aiflow host).
     /// </remarks>
     public Dispatcher(Store store, IClaude? claude = null, IGh? gh = null, DispatchSpawners? spawners = null,
         TimeProvider? clock = null, Func<string, JsonObject, (string State, string Note)>? mergeWorkflows = null,
-        Func<string, JsonObject, MergeCheck>? mergeInspect = null)
+        Func<string, JsonObject, MergeCheck>? mergeInspect = null, IEnumerable<IAgentCli>? hosted = null)
     {
         Store = store;
         Root = store.Root;
@@ -57,6 +59,7 @@ public partial class Dispatcher
         Spawners = spawners ?? new DispatchSpawners();
         Claude = claude ?? Tool(() => Aiflow.Tools.Claude.Create(Root));
         Gh = gh ?? Tool(() => GH.Create(Root));
+        Clis = new SessionClis(Claude, hosted ?? SessionClis.HostedOf(Root));
     }
 
     public Store Store { get; }
@@ -64,6 +67,9 @@ public partial class Dispatcher
     public string Root { get; }
 
     public IClaude Claude { get; }
+
+    /// <summary>The session CLIs: Claude Code and the hosted ones; a session goes to the CLI that owns it.</summary>
+    public SessionClis Clis { get; }
 
     public IGh Gh { get; }
 

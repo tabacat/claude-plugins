@@ -102,6 +102,25 @@ public static partial class Models
     }
 
     /// <summary>
+    /// The CLI a new session of the role runs on: the worker by complexity (<c>worker_tool</c>), a goal, a question and
+    /// a discussion by their own row (<c>goal_tool</c>, <c>ask_tool</c>, <c>discuss_tool</c>), the planner by its level
+    /// (<c>planner_tool</c>); absent: Claude Code.
+    /// </summary>
+    public static string ToolChoice(JsonObject cfg, JsonObject t, string role)
+    {
+        var value = role == "worker"
+            ? ByComplexity(cfg["worker_tool"], Py.Str(Py.Or(t["complexity"], JsonValue.Create("simple"))))
+            : Py.AsString(t["kind"]) switch
+            {
+                "goal" => cfg["goal_tool"],
+                "ask" => cfg["ask_tool"],
+                "discuss" => cfg["discuss_tool"],
+                _ => ByComplexity(cfg["planner_tool"], PlannerLevel(t)),
+            };
+        return Py.AsString(value) is { Length: > 0 } tool ? tool : CliTools.CliCatalog.Claude;
+    }
+
+    /// <summary>
     /// <c>context_choice</c>: the context window of the role's session in tokens (<c>planner_context</c>,
     /// <c>worker_context</c>), within 100 000..1 000 000; 0 is "do not set".
     /// </summary>
@@ -139,6 +158,16 @@ public static partial class Models
             + (near.Count > 0 ? $" — did you mean {string.Join(" or ", near)}?" : string.Empty)
             + " Fix the reviewer model in the panel (Settings) or reviewer_model in .aiflow/config.json");
     }
+
+    /// <summary>
+    /// A model of Claude Code: an alias (<c>fable</c>, <c>opus</c>, <c>sonnet</c>, <c>haiku</c>, …, also with
+    /// <c>[1m]</c>) or a <c>claude-…</c> id. Another CLI does not know it: a role row whose tool changed keeps the model
+    /// of Claude Code until the person picks another, and the session then runs on the default model of its CLI.
+    /// </summary>
+    public static bool IsClaudeModel(string? model) => model is { Length: > 0 } m && ClaudeModel().IsMatch(m);
+
+    [GeneratedRegex(@"^(?:claude-.+|fable|mythos|opus|opusplan|sonnet|haiku|best|default)(?:\[1m\])?$", RegexOptions.IgnoreCase)]
+    private static partial Regex ClaudeModel();
 
     /// <summary><c>MODEL_NAME_RE</c>: an alias (fable, opus, sonnet, haiku) or a full id.</summary>
     [GeneratedRegex(@"^[A-Za-z0-9][A-Za-z0-9._\-\[\]]{0,63}$")]

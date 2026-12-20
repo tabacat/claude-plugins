@@ -126,6 +126,8 @@ public abstract class CliCase : IDisposable
             UserHome = Path.Combine(Project.Tmp, "user"),
             McpEntry = () => Autostart.DesktopEntry(Desktop),
             ClaudeEnvironment = () => new Dictionary<string, string>(),
+            OpencodeExe = () => Tools.GetValueOrDefault("opencode"),
+            AiflowHome = () => Env.AiflowHome,
         };
         // the base branch is on origin, as helpers.py seeds it for every case: no pass runs git ls-remote
         Dispatcher.SeeBase(Project.Store.Root, "master", true, DateTimeOffset.UtcNow);
@@ -144,6 +146,9 @@ public abstract class CliCase : IDisposable
     protected FakeClaude Claude { get; } = new();
 
     protected FakeGh Gh { get; } = new();
+
+    /// <summary>The seams of the hosted CLIs of the runs (<c>CliSeams.Hosted</c>), e.g. of a <see cref="FakeCodex"/>.</summary>
+    protected Aiflow.Tools.Sessions.HostedSeams? Hosted { get; set; }
 
     protected RecordingRunner Runner { get; } = new();
 
@@ -230,6 +235,7 @@ public abstract class CliCase : IDisposable
         Need = program => program,
         Claude = _ => Claude,
         Gh = _ => Gh,
+        Hosted = Hosted,
         Spawners = Spawners,
         Time = SeamsTime,
         Sleep = Sleeps.Add,

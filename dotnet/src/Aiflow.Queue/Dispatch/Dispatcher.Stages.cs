@@ -307,8 +307,8 @@ public partial class Dispatcher
                 var sid = Py.Str(e!["id"]);
                 var srv = ServeFile.View(Store, id).Where(s => Py.Truthy(s["alive"])).Select(s => Py.Str(s["url"])).ToList();
                 Emit(t, "needs_input", Lang.L($"{id}: интерактивная сессия ждёт вас — откройте её (панель или "
-                        + $"claude attach {sid})", $"{id}: the interactive session needs "
-                        + $"you — open it (panel or claude attach {sid})")
+                        + $"{OpenHint(sid)})", $"{id}: the interactive session needs "
+                        + $"you — open it (panel or {OpenHint(sid)})")
                     + (srv.Count > 0 ? " · " + string.Join(", ", srv) : string.Empty), key: $"interactive:{sid}");
             }
         }
@@ -396,7 +396,7 @@ public partial class Dispatcher
         }
 
         handled.Add(jobId);
-        if (!Claude.Stop(Py.Str(e["id"])))
+        if (!Clis.Of(Py.Str(e["id"])).Stop(Py.Str(e["id"])))
         {
             ToHuman(t, Lang.L($"{role} ждёт зависшую фоновую команду, а остановить сессию не удалось: {shortCmd}",
                 $"{role} waits for a hung background command, and the session could not be stopped: {shortCmd}"), "stall");

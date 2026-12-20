@@ -16,7 +16,7 @@ public static class Cli
     public static readonly IReadOnlySet<string> Rootless = new HashSet<string>(StringComparer.Ordinal)
     {
         "doctor", "statusline", "service", "up", "app", "url", "intake-rules", "down", "notify", "projects", "forget",
-        "gh-env", "node", "update", "plugin", "mcp", "ui", "stop",
+        "gh-env", "node", "update", "plugin", "mcp", "ui", "stop", "agent-host", "session-view",
     };
 
     private static readonly Dictionary<string, Func<CliContext, int>> Handlers = new(StringComparer.Ordinal)
@@ -73,6 +73,8 @@ public static class Cli
         ["update"] = c => UpdateCommand.Run(AsCliContext(c)),
         ["plugin"] = c => HarnessCommands.Plugin(AsCliContext(c)),
         ["mcp"] = c => HarnessCommands.Mcp(AsCliContext(c)),
+        ["agent-host"] = c => HostedCommands.AgentHost(AsCliContext(c)),
+        ["session-view"] = c => HostedCommands.SessionView(AsCliContext(c)),
     };
 
     /// <summary>

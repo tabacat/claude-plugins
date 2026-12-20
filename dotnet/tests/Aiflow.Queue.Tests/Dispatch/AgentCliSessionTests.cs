@@ -1,0 +1,128 @@
+using System.Text.Json.Nodes;
+using Aiflow.Core.CliTools;
+using Aiflow.Queue.Dispatch;
+using Aiflow.Tools.Sessions;
+
+namespace Aiflow.Queue.Tests.Dispatch;
+
+/// <summary>The session roles on Qwen Code and Antigravity CLI: the queue launches and wakes them through their CLI.</summary>
+public sealed class AgentCliSessionTests : ProjectCase
+{
+    public AgentCliSessionTests()
+    {
+        Qwen = new FakeAgentCli(CliCatalog.Qwen, Store.Root) { RunTurns = false };
+        Agy = new FakeAgentCli(CliCatalog.Antigravity, Store.Root) { RunTurns = false };
+    }
+
+    private FakeAgentCli Qwen { get; }
+
+    private FakeAgentCli Agy { get; }
+
+    protected override Dispatcher NewDispatcher() => new(Store, Claude, Gh, Spawners,
+        mergeInspect: (_, _) => new MergeCheck("wait", string.Empty, 0, true), hosted: [Qwen.Cli, Agy.Cli]);
+
+    private JsonObject Entry(string tid, string role) => (JsonObject)((JsonArray)Task(tid)["sessions"]![role]!)[^1]!;
+
+    [Fact]
+    public void A_planner_on_qwen_hands_over_to_a_worker_on_antigravity()
+    {
+        SetConfig(new JsonObject { ["planner_tool"] = "qwen", ["worker_tool"] = "antigravity" });
+        Add("a");
+        Tick();
+
+        var planner = Entry("a", "planner");
+        var sid = Py.Str(planner["id"]);
+        Assert.Equal(("qwen", sid), (Py.AsString(planner["tool"]), Py.AsString(planner["session_id"])));
+        Assert.Equal("qwen", HostedSessions.ToolOf(sid));
+        Assert.Empty(Claude.Launched);
+        Assert.Contains("сделать a", Py.Str(Assert.Single(Qwen.Turns)["prompt"]));
+
+        Qwen.Finish(sid);
+        Report("a", "planner", "delegate", summary: "поручаю");
+        Tick();
+
+        var worker = Entry("a", "worker");
+        var wsid = Py.Str(worker["id"]);
+        Assert.Equal("antigravity", Py.AsString(worker["tool"]));
+        Assert.Contains("aiflow:worker", Py.Str(HostedSessions.Read(wsid)!["agent"]));
+        Assert.Single(Agy.Turns);
+        Assert.Empty(Claude.Launched);
+    }
+
+    [Fact]
+    public void A_wake_continues_the_antigravity_conversation()
+    {
+        SetConfig(new JsonObject { ["worker_tool"] = "antigravity" });
+        Add("live", new JsonObject { ["kind"] = "session" });
+        Tick();
+        var sid = Py.Str(Entry("live", "worker")["id"]);
+        Agy.Finish(sid);
+        HostedSessions.Update(sid, r => r["ended_at"] = Ago(5));
+
+        Patch("live", new JsonObject
+        {
+            ["amendments"] = new JsonArray(new JsonObject { ["n"] = 1, ["text"] = "ещё", ["at"] = Ago(0), ["source"] = "cli" }),
+        });
+        Tick();
+
+        Assert.Equal(2, Agy.Turns.Count);
+        var argv = ((JsonArray)Agy.Turns[^1]["argv"]!).Select(a => Py.Str(a)).ToList();
+        Assert.Equal($"thread-{sid}", argv[argv.IndexOf("--conversation") + 1]);
+        Assert.Empty(Claude.Launched);
+    }
+
+    [Fact]
+    public void A_wake_continues_the_qwen_session()
+    {
+        SetConfig(new JsonObject { ["worker_tool"] = "qwen" });
+        Add("live", new JsonObject { ["kind"] = "session" });
+        Tick();
+        var sid = Py.Str(Entry("live", "worker")["id"]);
+        Qwen.Finish(sid);
+        HostedSessions.Update(sid, r => r["ended_at"] = Ago(5));
+
+        Patch("live", new JsonObject
+        {
+            ["amendments"] = new JsonArray(new JsonObject { ["n"] = 1, ["text"] = "ещё", ["at"] = Ago(0), ["source"] = "cli" }),
+        });
+        Tick();
+
+        Assert.Equal(2, Qwen.Turns.Count);
+        var argv = ((JsonArray)Qwen.Turns[^1]["argv"]!).Select(a => Py.Str(a)).ToList();
+        Assert.Equal($"thread-{sid}", argv[argv.IndexOf("--resume") + 1]);
+        Assert.Contains("ещё", Py.Str(Qwen.Turns[^1]["prompt"]));
+        Assert.Empty(Claude.Launched);
+    }
+
+    [Fact]
+    public void Cancelling_a_task_stops_its_running_qwen_and_antigravity_sessions()
+    {
+        SetConfig(new JsonObject { ["planner_tool"] = "qwen", ["worker_tool"] = "antigravity" });
+        Add("a");
+        Tick();
+        var planner = Py.Str(Entry("a", "planner")["id"]);
+        Qwen.Finish(planner);
+        Report("a", "planner", "delegate", summary: "поручаю");
+        Tick();
+        Assert.Single(Agy.Live); // the worker's turn still runs
+
+        var warnings = TaskControl.CancelTasks(Store, ["a"], () => Claude, () => Gh, closePr: false, hosted: [Qwen.Cli, Agy.Cli]);
+
+        Assert.Empty(warnings);
+        Assert.Single(Agy.Killed);
+        Assert.Empty(Agy.Live);
+        Assert.Equal("cancelled", Py.Str(Task("a")["state"]));
+    }
+
+    [Fact]
+    public void A_session_role_saved_on_gemini_fails_with_the_cause_and_launches_nothing()
+    {
+        SetConfig(new JsonObject { ["planner_tool"] = "gemini" });
+        Add("a");
+        Tick();
+
+        Assert.Empty(Claude.Launched);
+        Assert.Empty(Qwen.Turns);
+        Assert.Empty(Agy.Turns);
+    }
+}

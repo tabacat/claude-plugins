@@ -6,7 +6,13 @@
     <EmbeddedResource Include="AppFiles\prompts\*.md" LogicalName="prompts/%(Filename)%(Extension)" />
     <EmbeddedResource Include="AppFiles\home\*.md" LogicalName="home/%(Filename)%(Extension)" />
     <EmbeddedResource Include="AppFiles\templates\*" LogicalName="templates/%(Filename)%(Extension)" />
-    <EmbeddedResource Include="..\..\..\plugins\aiflow\agents\worker.md" LogicalName="agents/worker.md" Link="AppFiles\agents\worker.md" />
-    <EmbeddedResource Include="..\..\..\plugins\aiflow\skills\intake\SKILL.md" LogicalName="skills/intake/SKILL.md" Link="AppFiles\skills\intake\SKILL.md" />
+    <EmbeddedResource Include="AppFiles\cli\*.md" LogicalName="cli/%(Filename)%(Extension)" />
+    <!-- the agents of the plugin: the worker reads its file, a session on another CLI gets the rules as its instructions -->
+    <EmbeddedResource Include="..\..\..\plugins\aiflow\agents\*.md" LogicalName="agents/%(Filename)%(Extension)" Link="AppFiles\agents\%(Filename)%(Extension)" />
+    <!-- the plugin for the other agent CLIs (PluginStage): the shared skills and the overlay of each CLI, under plugin/;
+         the intake rules (AppFiles.Intake) are read from the same skills -->
+
+    <EmbeddedResource Include="..\..\..\plugins\aiflow\skills\**\*" LogicalName="plugin/skills/$([System.String]::Copy('%(RecursiveDir)').Replace('\','/'))%(Filename)%(Extension)" Link="AppFiles\plugin\skills\%(RecursiveDir)%(Filename)%(Extension)" />
+    <EmbeddedResource Include="..\..\..\plugins\aiflow\cli\**\*" LogicalName="plugin/$([System.String]::Copy('%(RecursiveDir)').Replace('\','/'))%(Filename)%(Extension)" Link="AppFiles\plugin\%(RecursiveDir)%(Filename)%(Extension)" />
   </ItemGroup>
 </Project>

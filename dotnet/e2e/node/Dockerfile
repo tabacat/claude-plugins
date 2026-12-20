@@ -12,8 +12,9 @@ ARG TARGETARCH
 WORKDIR /src/dotnet
 COPY dotnet/global.json dotnet/Directory.Build.props dotnet/Directory.Packages.props ./
 COPY dotnet/src/ src/
-COPY plugins/aiflow/agents/worker.md /src/plugins/aiflow/agents/worker.md
-COPY plugins/aiflow/skills/intake/SKILL.md /src/plugins/aiflow/skills/intake/SKILL.md
+COPY plugins/aiflow/agents/ /src/plugins/aiflow/agents/
+COPY plugins/aiflow/skills/ /src/plugins/aiflow/skills/
+COPY plugins/aiflow/cli/ /src/plugins/aiflow/cli/
 RUN case "${TARGETARCH:-amd64}" in arm64) rid=linux-arm64 ;; *) rid=linux-x64 ;; esac \
     && dotnet publish src/Aiflow/Aiflow.csproj -c Release -r "$rid" -o /out
 

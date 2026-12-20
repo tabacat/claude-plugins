@@ -1,0 +1,12 @@
+{
+  "name": "aiflow-local",
+  "interface": { "displayName": "aiflow" },
+  "plugins": [
+    {
+      "name": "aiflow",
+      "source": { "source": "local", "path": "./aiflow" },
+      "policy": { "installation": "AVAILABLE", "authentication": "ON_INSTALL" },
+      "category": "Productivity"
+    }
+  ]
+}
