@@ -506,17 +506,15 @@ public static class ReviewRound
             var allowed = StringList(Py.Or(task?["allowed_protected_paths"], null));
             var viol = files.Where(f => Globs.PathMatches(f, protectedPaths) && !Globs.PathMatches(f, allowed)).ToList();
 
-            List<JsonObject> ChecksAppear() => seams.ChecksAppear is { } appearSeam
-                ? appearSeam(r, prNumber, required, appear * 60)
-                : CiChecks.ChecksAppear(r, prNumber, ctx, required, appear * 60, seams.Sleep, clock);
-
-            // CI. The checks must appear before the reviewer starts: without them there is no merge, and the reviewer would
-            // work in vain. Their end is awaited together with the reviewer when it is needed: the build and the reading of
-            // the diff take 5–10 minutes each, and one after the other is twice as long.
-            if (MergeHelpers.PrConflicting(r, prNumber))
+            // GitHub runs no pull_request workflow for a PR that conflicts with the base branch: the checks never appear.
+            // So it was: the queue waited for them, pushed an empty commit and called a human "no CI".
+            void EndOnConflict()
             {
-                // GitHub runs no pull_request workflow for a PR that conflicts with the base branch: the checks never appear.
-                // So it was: the queue waited for them, pushed an empty commit and called a human "no CI".
+                if (!MergeHelpers.PrConflicting(r, prNumber))
+                {
+                    return;
+                }
+
                 ctx.Round = done;
                 Finish("merge_conflict", data: new JsonObject
                 {
@@ -525,6 +523,18 @@ public static class ReviewRound
                         + "tests, push and aiflow review again",
                 });
             }
+
+            // The conflict is read again on each turn of the wait: right after a push or a merge into the base GitHub
+            // answers mergeable UNKNOWN and computes it later. So it was: the first read was UNKNOWN, and the round
+            // waited for checks that could not come.
+            List<JsonObject> ChecksAppear() => seams.ChecksAppear is { } appearSeam
+                ? appearSeam(r, prNumber, required, appear * 60)
+                : CiChecks.ChecksAppear(r, prNumber, ctx, required, appear * 60, seams.Sleep, clock, EndOnConflict);
+
+            // CI. The checks must appear before the reviewer starts: without them there is no merge, and the reviewer would
+            // work in vain. Their end is awaited together with the reviewer when it is needed: the build and the reading of
+            // the diff take 5–10 minutes each, and one after the other is twice as long.
+            EndOnConflict();
 
             var checks = ChecksAppear();
             if (checks.Count == 0 && required && appear != 0 && head is not null && head.Length > 0)

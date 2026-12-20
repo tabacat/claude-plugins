@@ -82,9 +82,11 @@ public static partial class CiChecks
     /// <summary>
     /// <c>checks_appear</c>: the checks of the PR commit. After a push there are none for a while; when they are required,
     /// waits <paramref name="appearSeconds"/> for them. <paramref name="ctx"/> shows the phase to the panel.
+    /// <paramref name="onWait"/> runs on each turn of the wait, before the pause; it may end the round (a conflict with
+    /// the base branch that GitHub reported late: no check comes for such a PR).
     /// </summary>
     public static List<JsonObject> ChecksAppear(IReviewRunner r, long pr, ReviewContext? ctx = null, bool required = false,
-        double appearSeconds = 0, Action<TimeSpan>? sleep = null, TimeProvider? clock = null)
+        double appearSeconds = 0, Action<TimeSpan>? sleep = null, TimeProvider? clock = null, Action? onWait = null)
     {
         clock ??= TimeProvider.System;
         var deadline = clock.GetUtcNow().AddSeconds(appearSeconds);
@@ -92,6 +94,7 @@ public static partial class CiChecks
         while (checks.Count == 0 && required && clock.GetUtcNow() < deadline)
         {
             ctx?.SetPhase("ci_appear");
+            onWait?.Invoke();
             (sleep ?? Thread.Sleep)(TimeSpan.FromSeconds(15));
             checks = RealChecks(ReadChecks(r, pr));
         }
