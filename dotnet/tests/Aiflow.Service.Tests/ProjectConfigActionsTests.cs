@@ -123,4 +123,102 @@ public sealed class ProjectConfigActionsTests : PanelCase
         Assert.Equal(200, Set(new JsonObject { ["reviewer_model"] = "acme/any-model" }).Status);
         Assert.Equal("acme/any-model", Py.AsString(Store.Config()["reviewer_model"]));
     }
+
+    private static void Enable(string id) =>
+        GlobalSettings.EditTools(tools =>
+        {
+            tools[id] = new JsonObject { ["enabled"] = true };
+            return null;
+        });
+
+    private static string? Field(JsonObject body, string key) => Py.AsString(body["fields"]?[key]);
+
+    [Fact]
+    public void A_new_tool_of_a_row_must_be_known_connected_and_able_to_run_the_role()
+    {
+        var (status, body) = Set(new JsonObject { ["reviewer_tool"] = "nope" });
+        Assert.Equal(400, status);
+        Assert.Contains("нет такого CLI", Field(body, "reviewer_tool"));
+
+        (status, body) = Set(new JsonObject { ["reviewer_tool"] = "codex", ["reviewer_model"] = "gpt-5" });
+        Assert.Equal(400, status);
+        Assert.Contains("Codex не подключён (не установлен)", Field(body, "reviewer_tool"));
+
+        Programs.Add("codex");
+        Enable("codex");
+        (status, body) = Set(new JsonObject { ["planner_tool.complex"] = "codex" });
+        Assert.Equal(400, status);
+        Assert.Contains("появится с запуском сессий на других CLI", Field(body, "planner_tool.complex"));
+
+        (status, _) = Set(new JsonObject { ["reviewer_tool"] = "codex", ["reviewer_model"] = "gpt-5", ["reviewer_effort"] = "xhigh" });
+        Assert.Equal(200, status);
+        Assert.Equal(("codex", "gpt-5", "xhigh"),
+            (Py.AsString(File()["reviewer_tool"]), Py.AsString(File()["reviewer_model"]), Py.AsString(File()["reviewer_effort"])));
+
+        // «Reset» of the row: the tool it falls back to (OpenCode) must be connected too
+        OpencodeFound = false;
+        (status, body) = Set([], ["reviewer_tool", "reviewer_model", "reviewer_effort"]);
+        Assert.Equal(400, status);
+        Assert.Contains("opencode не подключён", Field(body, "reviewer_tool"));
+        Assert.Equal("codex", Py.AsString(File()["reviewer_tool"]));
+    }
+
+    [Fact]
+    public void The_model_and_effort_are_checked_against_the_tool_the_row_will_have()
+    {
+        Programs.UnionWith(["codex", "gemini"]);
+        Enable("codex");
+        Enable("gemini");
+
+        // a level of Claude Code that Codex does not take
+        var (status, body) = Set(new JsonObject { ["reviewer_tool"] = "codex", ["reviewer_effort"] = "max" });
+        Assert.Equal(400, status);
+        Assert.Contains("effort", Field(body, "reviewer_effort"));
+
+        // Gemini CLI has no effort setting: the effort that stays in the file is refused with the new tool
+        Assert.Equal(200, Set(new JsonObject { ["reviewer_tool"] = "codex", ["reviewer_effort"] = "high" }).Status);
+        (status, body) = Set(new JsonObject { ["reviewer_tool"] = "gemini" });
+        Assert.Equal(400, status);
+        Assert.Equal("effort у Gemini CLI не настраивается", Field(body, "reviewer_effort"));
+        Assert.Equal(200, Set(new JsonObject { ["reviewer_tool"] = "gemini", ["reviewer_effort"] = "", ["reviewer_model"] = "pro" }).Status);
+
+        // back to OpenCode: its model must be in its list again
+        (status, body) = Set(new JsonObject { ["reviewer_tool"] = "opencode" });
+        Assert.Equal(400, status);
+        Assert.NotNull(Field(body, "reviewer_model"));
+        Assert.Equal(200, Set(new JsonObject { ["reviewer_model"] = "deepseek/deepseek-chat" }, ["reviewer_tool"]).Status);
+    }
+
+    [Fact]
+    public void An_opencode_effort_is_refused_when_the_installed_opencode_has_no_variant()
+    {
+        // the fake answers `opencode run --help` with the model list: no --variant there
+        var (status, body) = Set(new JsonObject { ["reviewer_effort"] = "high" });
+        Assert.Equal(400, status);
+        Assert.Equal("effort у opencode не настраивается: установленная версия его не принимает", Field(body, "reviewer_effort"));
+        Assert.Equal(200, Set(new JsonObject { ["reviewer_effort"] = "" }).Status);
+
+        // a newer opencode: each call here has its own detector, which probes it again
+        ModelsOutput = "deepseek/deepseek-chat\nopenai/gpt-5\n  --variant   the reasoning variant\n";
+        Assert.Equal(200, Set(new JsonObject { ["reviewer_effort"] = "high" }).Status);
+        Assert.Equal("high", Py.AsString(File()["reviewer_effort"]));
+    }
+
+    [Fact]
+    public void The_window_gets_the_tools_from_the_last_detection_only()
+    {
+        var actions = Actions();
+        var (_, body) = Run("get_project_config", actions: actions);
+        Assert.Empty(body["models"]!["tools"]!.AsArray());
+
+        Programs.Add("claude");
+        Run("get_tools", actions: actions);
+        (_, body) = Run("get_project_config", actions: actions);
+        var claude = body["models"]!["tools"]!.AsArray().OfType<JsonObject>().Single(t => Py.AsString(t["id"]) == "claude");
+        Assert.Equal(("ok", true), (Py.AsString(claude["state"]), (bool)claude["session"]!));
+        Assert.Contains("max", claude["efforts"]!.AsArray().Select(x => (string)x!));
+        var gemini = body["models"]!["tools"]!.AsArray().OfType<JsonObject>().Single(t => Py.AsString(t["id"]) == "gemini");
+        Assert.Equal(("missing", "не установлен"), (Py.AsString(gemini["state"]), Py.AsString(gemini["why"])));
+        Assert.Null(gemini["efforts"]);
+    }
 }

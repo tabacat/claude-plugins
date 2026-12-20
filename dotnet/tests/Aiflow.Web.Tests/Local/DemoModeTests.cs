@@ -312,7 +312,9 @@ public sealed class DemoModeTests() : LocalCase("ru")
         Assert.True(settings.GetProperty("limits_pace_notify").GetBoolean());
         Assert.Equal("pause", settings.GetProperty("limits_on_exhausted").GetString());
         Assert.True(settings.GetProperty("opencode_key_set").GetBoolean());
+        Assert.Equal("stable", settings.GetProperty("update_channel").GetString());
         Assert.True(check.GetProperty("update").GetBoolean());
+        Assert.Equal("stable", check.GetProperty("channel").GetString());
         Assert.NotEqual(BuildInfo.Version, check.GetProperty("latest").GetString());
         Assert.True(save.GetProperty("ok").GetBoolean());
         Assert.Empty(Directory.EnumerateFileSystemEntries(Env.AiflowHome));
@@ -349,6 +351,7 @@ public sealed class DemoModeTests() : LocalCase("ru")
             p => p.GetProperty("key").GetString() == "shop-api" && p.GetProperty("name").GetString() == "shop-api");
         // a machine with Claude Code and its plugin, whose update can be checked
         Assert.True(version.GetProperty("version").GetProperty("can_update").GetBoolean());
+        Assert.Equal("stable", version.GetProperty("version").GetProperty("channel").GetString());
         var harness = Assert.Single(version.GetProperty("version").GetProperty("harnesses").EnumerateArray());
         Assert.True(harness.GetProperty("installed").GetBoolean());
         Assert.True(harness.GetProperty("plugin").GetBoolean());

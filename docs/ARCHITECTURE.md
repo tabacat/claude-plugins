@@ -56,4 +56,6 @@
 - `claude` (Claude Code CLI) — фоновые сессии задач. Без него и без `gh` проход очереди выполняет только
   команды очереди и падает с причиной (нода aiflow-server без Claude Code).
 - `gh` — PR, метки, CI.
-- `opencode` — модель ревьюера (`reviewer_model`).
+- `opencode` — ревьюер по умолчанию (`reviewer_tool`, `reviewer_model`). Ревьюер и проверка плана могут идти и на
+  другом агентском CLI (`claude`, `codex`, `gemini`, `qwen`, `cursor`, свой): один неинтерактивный запуск только
+  для чтения на раунд (`Queue/Review/OneShotCommand.cs`, `Reviewer.OneShot.cs`). Тесты настоящие CLI не запускают.

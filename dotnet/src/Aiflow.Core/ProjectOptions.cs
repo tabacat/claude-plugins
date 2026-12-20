@@ -22,11 +22,14 @@ public enum OptionKind
     /// <summary>A list of lines.</summary>
     List,
 
-    /// <summary>The model of a role in <see cref="ProjectOption.Tool"/>.</summary>
+    /// <summary>The model of a role in the tool of <see cref="ProjectOption.ToolKey"/>.</summary>
     Model,
 
-    /// <summary>The effort of a role: empty (the tool's default) or one of <see cref="Models.Efforts"/>.</summary>
+    /// <summary>The effort of a role: empty (the tool's default) or one of the levels of the tool of <see cref="ProjectOption.ToolKey"/>.</summary>
     Effort,
+
+    /// <summary>The CLI of a role: an id of the registry (<c>claude</c>, <c>opencode</c>, <c>custom-…</c>).</summary>
+    Tool,
 
     /// <summary>The attached folders of the project (<see cref="AttachedFolders"/>): a list of objects.</summary>
     Folders,
@@ -74,8 +77,11 @@ public sealed record ProjectOption(string Key, OptionKind Kind)
     /// <summary>Text: an empty value is refused.</summary>
     public bool Required { get; init; }
 
-    /// <summary>Model: <c>claude</c> or <c>opencode</c>.</summary>
-    public string Tool { get; init; } = string.Empty;
+    /// <summary>Model and effort: the key of the tool option of the same row (<c>worker_tool.trivial</c>).</summary>
+    public string ToolKey { get; init; } = string.Empty;
+
+    /// <summary>Tool: the role runs in a session, so only a CLI with <see cref="CliTools.CliToolSpec.Session"/> fits.</summary>
+    public bool Session { get; init; }
 
     /// <summary>
     /// A command that runs on the machine of the project: the aiflow server does not see or change it (like
@@ -96,7 +102,7 @@ public sealed record OptionField(string LabelRu, string LabelEn, string HintRu, 
     /// <summary>Only a project has it (its description, branch, commands); defaults for all projects would not.</summary>
     public bool ProjectOnly { get; init; }
 
-    /// <summary><c>role</c> (a model and maybe an effort), <c>list</c>, <c>folders</c> or <c>controls</c>.</summary>
+    /// <summary><c>role</c> (a tool, a model and an effort), <c>list</c>, <c>folders</c> or <c>controls</c>.</summary>
     public string Kind => Options.Any(o => o.Kind == OptionKind.Model) ? "role"
         : Options.Any(o => o.Kind == OptionKind.List) ? "list"
         : Options.Any(o => o.Kind == OptionKind.Folders) ? "folders" : "controls";
@@ -110,7 +116,7 @@ public sealed record OptionSection(string Id, string TitleRu, string TitleEn, st
 /// texts. The built-in default of a key is the one of <see cref="Settings.DefaultConfig"/>. Each default key is in
 /// exactly one field; the test of this class checks it.
 /// </summary>
-public static class ProjectOptions
+public static partial class ProjectOptions
 {
     /// <summary>The Claude Code models the role rows offer; a full id from the file is kept and shown as it is.</summary>
     public static readonly IReadOnlyList<(string Id, string Label)> ClaudeModels =
@@ -256,6 +262,7 @@ public static class ProjectOptions
                 OptionKind.Switch => "bool",
                 OptionKind.List => "list",
                 OptionKind.Model => "model",
+                OptionKind.Tool => "tool",
                 OptionKind.Folders => "folders",
                 _ => "effort",
             },
@@ -293,21 +300,39 @@ public static class ProjectOptions
             c["empty"] = Lang.L(o.EmptyRu, o.EmptyEn);
         }
 
+        if (o.Kind is OptionKind.Model or OptionKind.Effort)
+        {
+            c["tool_key"] = o.ToolKey;
+        }
+
         if (o.Kind == OptionKind.Model)
         {
-            c["tool"] = o.Tool;
+            c["required"] = o.Required;
+        }
+
+        if (o.Kind == OptionKind.Tool)
+        {
+            c["session"] = o.Session;
         }
 
         return c;
     }
 
+    /// <summary>The built-in tool of the row of a model or effort option (<c>claude</c> for the session roles).</summary>
+    public static string DefaultTool(ProjectOption option) =>
+        Py.Str(Py.Or(Get(Settings.DefaultConfig(), option.ToolKey), JsonValue.Create(CliTools.CliCatalog.Claude)));
+
     /// <summary>
     /// Checks a new value of <paramref name="option"/>: the error text, or null and the value to write (text trimmed,
-    /// a choice in its own type: <c>require_ci</c> keeps true and false as booleans).
+    /// a choice in its own type: <c>require_ci</c> keeps true and false as booleans). <paramref name="tool"/>: the
+    /// tool the row of a model or effort option will have (null: the built-in one); <paramref name="toolName"/>: its
+    /// name for a refusal (null: the catalogue name). Whether a tool id is known and connected is checked by the service.
     /// </summary>
-    public static string? Check(ProjectOption option, JsonNode? value, out JsonNode? normalized)
+    public static string? Check(ProjectOption option, JsonNode? value, out JsonNode? normalized, string? tool = null, string? toolName = null)
     {
         normalized = null;
+        tool ??= DefaultTool(option);
+        var spec = CliTools.CliCatalog.Find(tool);
         switch (option.Kind)
         {
             case OptionKind.Choice:
@@ -386,13 +411,38 @@ public static class ProjectOptions
 
             case OptionKind.Effort:
                 var effort = value is JsonValue ev && ev.GetValueKind() == JsonValueKind.String ? Py.Str(value).Trim().ToLowerInvariant() : null;
-                if (effort is null || (effort.Length > 0 && !Models.Efforts.Contains(effort)))
+                if (effort is null)
                 {
-                    var all = string.Join(", ", Models.Efforts);
+                    return Lang.L("нужна строка", "a string is needed");
+                }
+
+                if (effort.Length > 0 && spec?.Efforts is null)
+                {
+                    var name = toolName ?? spec?.Name ?? tool;
+                    return Lang.L($"effort у {name} не настраивается", $"{name} has no effort setting");
+                }
+
+                if (effort.Length > 0 && !spec!.Efforts!.Contains(effort))
+                {
+                    var all = string.Join(", ", spec.Efforts!);
                     return Lang.L($"effort: пусто или одно из {all}", $"effort: empty or one of {all}");
                 }
 
                 normalized = effort;
+                return null;
+
+            case OptionKind.Tool:
+                if (Line(option with { MaxLength = 80 }, value, out var id) is { } toolError)
+                {
+                    return toolError;
+                }
+
+                if (!ToolId().IsMatch(id))
+                {
+                    return Lang.L("выберите инструмент", "choose a tool");
+                }
+
+                normalized = id;
                 return null;
 
             case OptionKind.Folders:
@@ -404,14 +454,20 @@ public static class ProjectOptions
                     return modelError;
                 }
 
-                if (option.Tool == "opencode")
+                if (tool != CliTools.CliCatalog.Claude)
                 {
-                    normalized = model; // empty: the opencode default; the panel checks provider/model
+                    normalized = model; // empty: the tool's default; opencode's provider/model is checked by the service
                     return null;
                 }
 
                 if (model.Length == 0)
                 {
+                    if (!option.Required)
+                    {
+                        normalized = model;
+                        return null;
+                    }
+
                     return Lang.L("выберите модель", "choose a model");
                 }
 
@@ -475,14 +531,24 @@ public static class ProjectOptions
     private static OptionField F(string labelRu, string labelEn, string hintRu, string hintEn, params ProjectOption[] options) =>
         new(labelRu, labelEn, hintRu, hintEn, options);
 
-    /// <summary>A role row of Claude Code: its model key and effort key (nested: <c>worker_model.trivial</c>).</summary>
-    private static OptionField Role(string labelRu, string labelEn, string hintRu, string hintEn, string role, string? sub = null)
+    /// <summary>
+    /// A role row: its tool, model and effort keys (nested: <c>worker_tool.trivial</c>). A session role needs a model
+    /// of Claude Code; the reviewer may leave it to the tool.
+    /// </summary>
+    private static OptionField Role(string labelRu, string labelEn, string hintRu, string hintEn, string role, string? sub = null,
+        bool session = true)
     {
         var tail = sub is null ? string.Empty : "." + sub;
+        var toolKey = $"{role}_tool{tail}";
         return F(labelRu, labelEn, hintRu, hintEn,
-            new ProjectOption($"{role}_model{tail}", OptionKind.Model) { Tool = "claude" },
-            new ProjectOption($"{role}_effort{tail}", OptionKind.Effort));
+            new ProjectOption(toolKey, OptionKind.Tool) { Session = session },
+            new ProjectOption($"{role}_model{tail}", OptionKind.Model) { ToolKey = toolKey, Required = session },
+            new ProjectOption($"{role}_effort{tail}", OptionKind.Effort) { ToolKey = toolKey });
     }
+
+    /// <summary>An id of the CLI registry: a catalogue id or <c>custom-&lt;slug&gt;</c>.</summary>
+    [System.Text.RegularExpressions.GeneratedRegex(@"^[a-z0-9][a-z0-9._\-]{0,79}$")]
+    private static partial System.Text.RegularExpressions.Regex ToolId();
 
     private static OptionChoice[] EffortChoices() =>
         [C("", "по умолчанию", "default"), .. Models.Efforts.Select(e => C(e, e, e))];
@@ -521,9 +587,14 @@ public static class ProjectOptions
                 "Нода, вошедшая в сервер aiflow, показывает ему этот проект и берёт его команды.",
                 "A node joined to an aiflow server shows it this project and takes its commands.",
                 Sw("remote")),
+        ]),
+        new("folders", "Папки", "Folders",
+            "Папки вне репозитория, о которых должны знать сессии задач: макет, данные, спецификации. Сессия получает путь и описание и читает папку сама, когда нужно.",
+            "Folders outside the repository that the task sessions should know about: a design, data, specifications. The session gets the path and the description and reads the folder itself when needed.",
+        [
             F("Подключённые папки", "Attached folders",
-                "Папки вне репозитория (дизайн, спецификации, данные), о которых узнают сессии выбранных ролей. Содержимое не копируется: сессии получают путь, метку, доступ и описание.",
-                "Folders outside the repository (design, specifications, data) that the sessions of the chosen roles are told about. Nothing is copied: the sessions get the path, label, access and description.",
+                "Хранится в .aiflow/config.json этого компьютера — в репозиторий не попадает. Содержимое в задание не копируется: только путь, метка и описание; папка передаётся сессии как доступная для чтения. Запись — только если разрешена. Папки нет на диске — задачи идут без неё, на странице проекта она красная. Папки видны на странице проекта под заголовком — щелчок открывает их в проводнике.",
+                "Stored in .aiflow/config.json on this computer — it does not reach the repository. The content is not copied into the task: only the path, label and description; the folder is given to the session as readable. Writing only when allowed. A folder missing on the disk: tasks go without it, and the project page shows it in red. The folders are shown under the project heading — a click opens them in the file explorer.",
                 new ProjectOption(AttachedFolders.Key, OptionKind.Folders) { LocalOnly = true, NoDefault = true })
                 with { ProjectOnly = true },
         ]),
@@ -531,12 +602,15 @@ public static class ProjectOptions
             "Для каждой роли: инструмент, затем модель из доступных в нём, затем effort. Действует на сессии, запущенные после изменения.",
             "For each role: the tool, then a model it offers, then the effort. Applies to sessions started after the change.",
         [
-            Role("Планировщик", "Planner",
+            Role("Планировщик — сложные задачи", "Planner — complex tasks",
                 "Каждую задачу сначала получает планировщик: пишет план, поручает исполнителю или делает сам.",
-                "Every task goes to the planner first: it writes a plan, hands the task to a worker or does it itself.", "planner"),
+                "Every task goes to the planner first: it writes a plan, hands the task to a worker or does it itself.", "planner", "complex"),
+            Role("Планировщик — простые задачи", "Planner — simple tasks",
+                "Задачи, которые планировщик оценил как простые.",
+                "Tasks the planner assessed as simple.", "planner", "simple"),
             F("Окно контекста планировщика", "Planner context window",
-                "Дойдя до него, сессия сжимает контекст. 0 — как решит сам инструмент (у Claude Code с Sonnet и Opus это ~1 млн). Это только потолок: ход оплачивается по фактическому контексту.",
-                "On reaching it the session compacts its context. 0: as the tool decides (~1M for Claude Code with Sonnet and Opus). It is only a ceiling: a turn costs its actual context.",
+                "Для любого инструмента планировщика. Дойдя до него, сессия сжимает контекст. 0 — как решит сам инструмент (у Claude Code с Sonnet и Opus это ~1 млн). Это только потолок: ход оплачивается по фактическому контексту.",
+                "For any planner tool. On reaching it the session compacts its context. 0: as the tool decides (~1M for Claude Code with Sonnet and Opus). It is only a ceiling: a turn costs its actual context.",
                 Num("planner_context", "токенов", "tokens")),
             Role("Исполнитель — лёгкие задачи", "Worker — trivial tasks",
                 "trivial: механическая правка по точным указаниям, без плана.", "trivial: a mechanical edit by exact instructions, without a plan.", "worker", "trivial"),
@@ -548,8 +622,8 @@ public static class ProjectOptions
                 "When the worker is Claude Code with Opus, this effort overrides the effort by complexity.",
                 Seg("worker_opus_effort", EffortChoices())),
             F("Окно контекста исполнителя", "Worker context window",
-                "Дойдя до него, сессия сжимает контекст; 0 — как решит сам инструмент. 220 000: сжатий вдвое меньше, чем при 180 000, а цена почти та же. Выше 260 000 заметно дороже.",
-                "On reaching it the session compacts its context; 0: as the tool decides. 220,000: half as many compactions as at 180,000 at nearly the same price. Above 260,000 it costs notably more.",
+                "Для любого инструмента исполнителя. Дойдя до него, сессия сжимает контекст; 0 — как решит сам инструмент. 220 000: сжатий вдвое меньше, чем при 180 000, а цена почти та же. Выше 260 000 заметно дороже.",
+                "For any worker tool. On reaching it the session compacts its context; 0: as the tool decides. 220,000: half as many compactions as at 180,000 at nearly the same price. Above 260,000 it costs notably more.",
                 Num("worker_context", "токенов", "tokens")),
             Role("Обсуждение идеи", "Idea discussion", "Сессия задачи «Обсудить».", "The session of a \"Discuss\" task.", "discuss"),
             Role("Вопрос о коде", "Question about the code", "Сессия задачи «Спросить».", "The session of an \"Ask\" task.", "ask"),
@@ -558,10 +632,10 @@ public static class ProjectOptions
                 "After a change, the next click on \"Give a task\" starts the chat anew.", "coordinator"),
             Role("Цель", "Goal", "Сессия цели: кругами ставит задачи и решает, что делать дальше.",
                 "The goal session: queues tasks in rounds and decides what to do next.", "goal"),
-            F("Ревьюер", "Reviewer",
+            Role("Ревьюер", "Reviewer",
                 "Ревьюит PR и, если включена проверка плана, план до вас. Лучше брать модель другого семейства, чем у исполнителя. Применяется со следующего раунда ревью.",
                 "Reviews PRs and, when the plan check is on, the plan before you. A model of another family than the worker's is better. Applies from the next review round.",
-                new ProjectOption("reviewer_model", OptionKind.Model) { Tool = "opencode" }),
+                "reviewer", session: false),
         ]),
         new("goals", "Цели", "Goals", "Задачи, которые ведёт их сессия: ставит задачи кругами.",
             "Tasks led by their own session, which queues tasks in rounds.",

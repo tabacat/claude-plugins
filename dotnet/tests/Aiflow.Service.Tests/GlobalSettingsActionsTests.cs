@@ -14,6 +14,7 @@ public sealed class GlobalSettingsActionsTests : PanelCase
     [InlineData("set_limits_pace_notify", "false", "0")]
     [InlineData("set_limits_on_exhausted", "\"ask\"", "\"stop\"")]
     [InlineData("set_claude_usage_poll", "false", "\"off\"")]
+    [InlineData("set_update_channel", "\"prerelease\"", "\"beta\"")]
     [InlineData("set_tick_seconds", "20", "5")]
     [InlineData("set_ui_port", "9100", "70000")]
     public void Setting_takes_a_valid_value_and_refuses_another_with_400(string action, string good, string bad)
@@ -134,8 +135,9 @@ public sealed class GlobalSettingsActionsTests : PanelCase
                 (Py.AsString(body["session_open"]), (bool)body["console_keep_tabs"]!, (int)body["limits_warn_percent"]!,
                     (bool)body["limits_pace_notify"]!, Py.AsString(body["limits_on_exhausted"]), (bool)body["opencode_key_set"]!));
             Assert.True((bool)body["claude_usage_poll"]!); // on by default
+            Assert.Equal("stable", Py.AsString(body["update_channel"])); // stable by default
             Assert.Equal((8765, 45), ((int)body["ui_port"]!, (int)body["tick_seconds"]!));
-            Assert.Equal(9, body.Count);
+            Assert.Equal(10, body.Count);
             Assert.DoesNotContain("sk-secret-2", PyJson.Line(body), StringComparison.Ordinal);
         }
     }
@@ -198,6 +200,17 @@ public sealed class GlobalSettingsActionsTests : PanelCase
         Assert.Equal(400, Run("set_tick_seconds", new JsonObject { ["value"] = 30 }).Status);
         Assert.Equal("[1, 2]", File.ReadAllText(path));
         Assert.Equal(GlobalSettings.DefaultTickSeconds, GlobalSettings.Read().TickSeconds);
+    }
+
+    [Fact]
+    public void Update_channel_is_stable_when_absent_or_invalid()
+    {
+        Assert.Equal(GlobalSettings.StableChannel, GlobalSettings.Read().UpdateChannel);
+        File.WriteAllText(GlobalSettings.ConfigPath(), """{"update_channel": "nightly"}""");
+        Assert.Equal(GlobalSettings.StableChannel, GlobalSettings.Read().UpdateChannel);
+        File.WriteAllText(GlobalSettings.ConfigPath(), """{"update_channel": "prerelease"}""");
+        Assert.Equal(GlobalSettings.PrereleaseChannel, GlobalSettings.Read().UpdateChannel);
+        Assert.Equal(GlobalSettings.PrereleaseChannel, AppUpdate.Channel());
     }
 
     [Fact]

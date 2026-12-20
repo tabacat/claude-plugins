@@ -49,7 +49,8 @@ public static class DoctorCommand
 
     /// <summary>
     /// <paramref name="needed"/> when the app version <paramref name="own"/> is older than it, else null. A development
-    /// build never is (it runs from the source), and an empty or non-numeric <paramref name="needed"/> asks nothing.
+    /// build never is (it runs from the source), and an empty or non-numeric <paramref name="needed"/> asks nothing. The
+    /// full versions compare: a pre-release <c>2.3.0-12.g…</c> is older than <c>2.3.0</c>.
     /// </summary>
     public static string? OlderThan(string? needed, string own)
     {
@@ -59,7 +60,7 @@ public static class DoctorCommand
         }
 
         needed = needed.Trim();
-        return Service.ServiceClient.CompareVersions(BuildInfo.Numeric(own), needed) < 0 ? needed : null;
+        return Service.ServiceClient.CompareVersions(own, needed) < 0 ? needed : null;
     }
 
     /// <summary><c>check</c>: <c>✓ label</c>, or <c>✗ label — hint</c>.</summary>
@@ -73,6 +74,34 @@ public static class DoctorCommand
     {
         var path = seams.Command() is { Count: > 0 } cmd ? cmd[^1] : "?";
         return Check(L($"движок: dotnet — {path} (aiflow {BuildInfo.Current})", $"engine: dotnet — {path} (aiflow {BuildInfo.Current})"), true);
+    }
+
+    /// <summary>
+    /// The CLI of the reviewer (<c>reviewer_tool</c>): a known CLI or one the user added, found on this machine. A lookup
+    /// only, no process: the login is checked by the review itself.
+    /// </summary>
+    public static (bool Ok, string Line) ReviewerToolCheck(JsonObject cfg, Func<string, string?> which)
+    {
+        var id = Queue.Review.ReviewerTools.Id(cfg);
+        var label = $"reviewer_tool: {id}";
+        var spec = Core.CliTools.CliCatalog.Find(id);
+        if (spec is not null)
+        {
+            return Check(label, Core.CliTools.CliCatalog.Locate(spec, which) is not null,
+                L($"{spec.Name} не найден: поставьте его или выберите другой инструмент ревьюера в настройках проекта",
+                    $"{spec.Name} is not found: install it or choose another reviewer tool in the project settings"));
+        }
+
+        var custom = Core.CliTools.CliToolConfig.Customs(GlobalSettings.ReadTools()).FirstOrDefault(x => x.Id == id);
+        if (custom is null)
+        {
+            return Check(label, false, L("нет такого CLI: выберите инструмент ревьюера в настройках проекта",
+                "there is no such CLI: choose the reviewer tool in the project settings"));
+        }
+
+        var first = Core.CliTools.CliToolConfig.Words(custom.Run).FirstOrDefault() ?? string.Empty;
+        return Check(label, first.Length > 0 && (which(first) is not null || File.Exists(first)),
+            L($"{custom.Name}: программа «{first}» не найдена", $"{custom.Name}: the program “{first}” is not found"));
     }
 
     /// <summary><c>doctor_checks</c>: the checks in order; <paramref name="root"/> null is outside a repository.</summary>
@@ -131,9 +160,14 @@ public static class DoctorCommand
                         $"gh auth login as {login}, then gh auth switch back to the previous account")));
             }
 
-            res.Add(Check(L("reviewer_model в .aiflow/config.json", "reviewer_model in .aiflow/config.json"),
-                Py.Truthy(cfg["reviewer_model"]),
-                L("впишите id модели из opencode models", "write a model id from opencode models")));
+            res.Add(ReviewerToolCheck(cfg, seams.Which));
+            if (Queue.Review.ReviewerTools.Id(cfg) == Core.CliTools.CliCatalog.Opencode)
+            {
+                // only OpenCode needs a model: another CLI runs its own when none is chosen
+                res.Add(Check(L("reviewer_model в .aiflow/config.json", "reviewer_model in .aiflow/config.json"),
+                    Py.Truthy(cfg["reviewer_model"]),
+                    L("впишите id модели из opencode models", "write a model id from opencode models")));
+            }
         }
 
         if (quick)
