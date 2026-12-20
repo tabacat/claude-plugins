@@ -32,7 +32,8 @@ the .NET solution in [`dotnet/`](../../dotnet/README.md) of this repository, ins
 ## Requirements
 
 Claude Code with agent view (`claude agents` opens the full-screen list), `git`, `gh`
-(signed in), `opencode` with a connected model for reviews (DeepSeek by default). A separate GitHub
+(signed in), and a CLI with a connected model for reviews: `opencode` by default (for example with DeepSeek);
+any other CLI of `reviewer_tool` works too (see “Preparing a repository”). A separate GitHub
 bot account is needed only in the `review_identity: bot` mode (see below).
 
 No Python: the CLI, the hooks, the service, the panel, the node (it needs no `openssl` either) and the desktop
@@ -69,8 +70,8 @@ Two parts: the app and the plugin.
 
    The plugin also declares the read-only MCP server for Claude Code. For the Claude app (Claude Desktop) add it
    with `aiflow mcp install --harness claude-desktop` (section “In the Claude chat”).
-3. **Other agent CLIs (optional).** For your own work in Codex, Gemini CLI, Qwen Code or opencode:
-   `aiflow plugin install --harness codex|gemini|qwen|opencode`, or «Установить» in the plugin row of that CLI
+3. **Other agent CLIs (optional).** For your own work in Codex, Qwen Code or opencode:
+   `aiflow plugin install --harness codex|qwen|opencode`, or «Установить» in the plugin row of that CLI
    under “Tools” in the panel (section “Other agent CLIs”).
 
 The plugin needs a minimum app version: when the app is older, every new session says so at start
@@ -360,19 +361,19 @@ the service if needed and opens the panel in a separate window (Edge or Chrome a
 browser tab). The panel listens only on loopback; actions are protected by a page token.
 
 The panel has tabs: **Tasks**, **Usage**, **Statistics**, **Events** and **Settings**. The “Tasks” tab
-shows how many tasks wait for you. The panel remembers the open tab, and the address shows it
+carries a badge with the number of tasks that wait for you. The panel remembers the open tab, and the address shows it
 (`#tasks`, `#usage`, `#stats`, `#events`, `#settings`), so a tab can be bookmarked; the arrow keys,
 Home and End move between tabs. Clicking a notification opens the “Tasks” tab.
 
-The header with the tabs stays on top while you scroll. Its “Waiting for you · N” pill shows how many
-tasks need you.
+The header with the tabs stays on top while you scroll.
 
 The **Tasks** tab:
 
 - **Waiting for you**: tasks of all projects that need your decision. A “needs you” item has the cause
-  and a “What to do” line. Buttons: approve the plan, retry, open the session. The session opens with
-  `claude attach`; in Windows Terminal, as a tab of the shared `aiflow` window with the task name in
-  the title. When a task needs permission to change protected paths (it says so in “needs you”, or
+  and a “What to do” line. Buttons: approve the plan, retry, open the session. By default (`session_open: panel`)
+  the session opens as a tab of the panel's console in the right column; “In an external terminal” in
+  the task's “⋯” menu opens it with `claude attach` (in Windows Terminal, as a tab of the shared
+  `aiflow` window with the task name in the title). When a task needs permission to change protected paths (it says so in “needs you”, or
   its plan asks for `aiflow allow-path <id> <glob>`), the item has an **“Allow paths…”** button. While
   the service is busy with a pass, the permission is queued as a command and applied right after the
   pass; until then the task shows as busy and its buttons are disabled.
@@ -389,8 +390,8 @@ The **Tasks** tab:
   - A task that starts after another one has an “after …” chip with that task; a task that others wait
     for has a “holds N” chip. A click on a chip highlights the related tasks. A task with a PR shows
     a CI chip (passed, running or failed checks).
-  - The actions of a task are in its “⋯” menu: Sessions, Reviewer, Allow paths…, After…, Add files…,
-    Amend…, Pause / Resume and Cancel. Questions that used to be browser prompts (amend, add files,
+  - The actions of a task are in its “⋯” menu: Reviewer, In an external terminal, Allow paths…, After…,
+    Add files…, Amend…, Pause / Resume and Cancel. Questions that used to be browser prompts (amend, add files,
     after, cancel, remove a project) open as panel dialogs.
   - When the service stops answering, a banner shows the time of the last data and a “Retry now”
     button.
@@ -410,10 +411,10 @@ The **Tasks** tab:
     merging; the worker is fixing the code.
   - Clicking the task name opens its session in a terminal; “Reviewer” in the menu opens the reviewer's
     session (`opencode -s <id>`). “Cancel” stops the task's sessions and closes the PR.
-  - “Sessions” (with the number of sessions) opens a read-only view of any of the task's Claude sessions: the planner, the
-    worker, earlier attempts. It shows the messages and tool calls from the session's transcript (the
-    last 400 messages), so you can read what the planner answered without attaching to it. The panel
-    reads it through `GET /api/transcript?project=<key>&id=<task>&sid=<session>` with the page token.
+  - A session of the task (the planner, the worker, earlier attempts) opens in a console tab of the
+    panel from the step brick (it shows ×N when the step has several sessions) or from the “All steps”
+    window. A tab is a live terminal of the session; the picker in its header switches between the
+    sessions of the task.
   - The arrow next to a project's name collapses the project to its header line: the board is hidden,
     the line shows how many tasks are in progress and how many wait for you. The panel remembers it.
 The **Usage** tab:
@@ -440,7 +441,10 @@ The **Statistics** tab:
 The **Events** tab: the queue's event feed.
 
 The **Settings** tab:
-  - Interface language for the whole service.
+  - **General**: interface language for the whole service, the panel port and the poll interval.
+  - **Version and updates**, **aiflow server**, **Session console** and **Limits**: the app version and update
+    channel, the connection to a hub, the console, and the limit settings.
+  - **Project defaults**: the same settings as a project's, for new projects.
   - **Tools** (local panel only): the agent CLIs of this computer — Claude Code, opencode, Codex, Qwen Code,
     Antigravity CLI, Cursor CLI and CLIs you add (a name, a run command with `{prompt}`, an optional models command,
     and for the session roles a continuation command with `{session}` and `{prompt}` plus the regular expression
@@ -448,16 +452,16 @@ The **Settings** tab:
     shows the state (connected, sign-in needed, not installed, error, off), the version, the path, the sign-in and
     the models, with the actions for that state: sign in (opens a terminal), copy the install command, check again,
     refresh the models, enable or disable. A CLI that roles run cannot be disabled. The rows of Claude Code, Codex,
-    Gemini CLI, Qwen Code and opencode also show the aiflow plugin: not installed (Claude Code: the command to copy;
+    Qwen Code and opencode also show the aiflow plugin: not installed (Claude Code: the command to copy;
     the others: «Установить»), or its version with «Обновить плагин», and «устарел» when it is older than the app.
     The choice is kept in `tools` of `~/.aiflow/config.json`; on the first start
     the panel asks once which found CLIs to enable (`tools_setup`).
-  - Who searches the code in task sessions: `explorer` in `.aiflow/config.json`. `aiflow`: the
-    `aiflow:explorer` subagent. `project`: the project's own agents and rules; then aiflow tells the
-    session nothing about search, so as not to argue with the project's `CLAUDE.md`.
-  - The opencode reviewer model of the selected project: from the `opencode models` list or typed as
-    `provider/model`. The value goes to `reviewer_model` in `.aiflow/config.json` and applies from the
-    next review round.
+- **Project settings** (the gear of a project): who searches the code in task sessions, `explorer` in
+  `.aiflow/config.json` (`aiflow`: the `aiflow:explorer` subagent; `project`: the project's own agents and
+  rules, then aiflow tells the session nothing about search, so as not to argue with the project's
+  `CLAUDE.md`); and the tool, model and effort of each role, the reviewer included: `reviewer_tool` and
+  `reviewer_model` in `.aiflow/config.json` (for opencode the model is picked from the `opencode models`
+  list or typed as `provider/model`). They apply from the next review round.
 
 ## Statistics
 
