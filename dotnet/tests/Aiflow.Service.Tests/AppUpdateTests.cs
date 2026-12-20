@@ -50,6 +50,66 @@ public sealed class AppUpdateTests
         Assert.Equal($"https://github.com/{AppUpdate.Repo}/releases/tag/{tag}", AppUpdate.ReleaseUrl(version));
     }
 
+    private static readonly JsonNode? WithPrerelease = JsonNode.Parse("""
+        [
+          {"tag_name": "prerelease", "name": "2.3.1-4.gabc1234", "draft": false, "prerelease": true},
+          {"tag_name": "2.3.0", "name": "2.3.0", "draft": false, "prerelease": false},
+          {"tag_name": "2.2.16", "name": "2.2.16", "draft": false, "prerelease": false}
+        ]
+        """);
+
+    [Fact]
+    public void Stable_channel_skips_the_prerelease()
+    {
+        Assert.Equal("2.3.0", AppUpdate.Latest(WithPrerelease));
+        Assert.Equal("2.3.0", AppUpdate.Latest(WithPrerelease, "stable"));
+    }
+
+    [Fact]
+    public void Prerelease_channel_takes_the_higher_of_the_prerelease_and_the_newest_stable()
+    {
+        Assert.Equal("2.3.1-4.gabc1234", AppUpdate.Latest(WithPrerelease, "prerelease"));
+
+        // a stable release cut from the same commits is above its pre-release
+        var stableNewer = JsonNode.Parse("""
+            [
+              {"tag_name": "prerelease", "name": "2.3.1-4.gabc1234", "draft": false, "prerelease": true},
+              {"tag_name": "2.3.1", "name": "2.3.1", "draft": false, "prerelease": false}
+            ]
+            """);
+        Assert.Equal("2.3.1", AppUpdate.Latest(stableNewer, "prerelease"));
+    }
+
+    [Fact]
+    public void Prerelease_with_a_title_that_is_not_a_version_is_skipped()
+    {
+        var releases = JsonNode.Parse("""
+            [
+              {"tag_name": "prerelease", "name": "nightly build", "draft": false, "prerelease": true},
+              {"tag_name": "prerelease", "name": "2.3.1-.g", "draft": false, "prerelease": true},
+              {"tag_name": "2.3.0", "draft": false, "prerelease": false}
+            ]
+            """);
+
+        Assert.Equal("2.3.0", AppUpdate.Latest(releases, "prerelease"));
+    }
+
+    [Fact]
+    public void Prerelease_release_page_is_the_fixed_tag()
+    {
+        Assert.Equal("prerelease", AppUpdate.Tag("2.3.0-12.gabc1234"));
+        Assert.Equal($"https://github.com/{AppUpdate.Repo}/releases/tag/prerelease", AppUpdate.ReleaseUrl("2.3.0-12.gabc1234"));
+    }
+
+    [Fact]
+    public void Linux_command_follows_the_channel()
+    {
+        Assert.Equal($"curl -fsSL https://github.com/{AppUpdate.Repo}/releases/latest/download/install.sh | sh",
+            AppUpdate.LinuxCommandOf("stable"));
+        Assert.Equal($"curl -fsSL https://github.com/{AppUpdate.Repo}/releases/download/prerelease/install.sh | AIFLOW_CHANNEL=prerelease sh",
+            AppUpdate.LinuxCommandOf("prerelease"));
+    }
+
     [Fact]
     public void No_app_release_is_null()
     {
@@ -77,6 +137,11 @@ public sealed class AppUpdateTests
     [InlineData("1.0.11", "1.0.10", false)]
     [InlineData("0.0.0-dev", "1.0.10", false)]
     [InlineData("1.0.4", null, false)]
+    [InlineData("2.3.0-12.gabc1234", "2.3.0", true)]
+    [InlineData("2.3.0-12.gabc1234", "2.3.0-13.gdef5678", true)]
+    [InlineData("2.3.0-13.gdef5678", "2.3.0-12.gabc1234", false)]
+    [InlineData("2.3.0-12.gabc1234", "2.2.16", false)]
+    [InlineData("2.3.0", "2.3.1-1.gabc1234", true)]
     public void Compare_offers_only_a_newer_release_to_an_installed_app(string current, string? latest, bool update)
     {
         var check = AppUpdate.Compare(current, latest);

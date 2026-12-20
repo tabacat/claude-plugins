@@ -87,6 +87,24 @@ public sealed class ServiceState(ServiceSeams? seams = null)
         !string.IsNullOrEmpty(other) && !BuildInfo.IsDevVersion(other) && !BuildInfo.IsDevVersion(own)
         && CompareVersions(other, own) < 0;
 
+    /// <summary>
+    /// The running service of <paramref name="data"/> (<c>ping</c>, <c>service.json</c> or <c>service.lock</c>) is
+    /// older than the full version <paramref name="own"/> (<see cref="Older"/>): its <c>build</c> (the full version)
+    /// compares when it has one; a service without it (2.0.x) compares its numeric <c>version</c> with the numeric part
+    /// of <paramref name="own"/>.
+    /// </summary>
+    public static bool OlderService(JsonObject? data, string own)
+    {
+        if (data is null)
+        {
+            return false;
+        }
+
+        return Py.AsString(data["build"]) is { Length: > 0 } build
+            ? Older(build, own)
+            : Older(Py.AsString(data["version"]), BuildInfo.Numeric(own));
+    }
+
     /// <summary><c>build_of</c>: the version of a running service for a person.</summary>
     public static string BuildOf(JsonObject? data)
     {
@@ -167,7 +185,7 @@ public sealed class ServiceState(ServiceSeams? seams = null)
 
     /// <summary><c>outdated</c>: the running service is older than this app (<see cref="Older"/>).</summary>
     public bool Outdated(JsonObject? data) =>
-        data is not null && Py.Truthy(data["version"]) && Older(Py.Str(data["version"]), Seams.OwnVersion);
+        data is not null && Py.Truthy(data["version"]) && OlderService(data, Seams.OwnVersion);
 
     /// <summary>
     /// <c>ensure</c>: the service runs and is not older than this app, else it is (re)started. An
@@ -262,7 +280,7 @@ public sealed class ServiceState(ServiceSeams? seams = null)
     public static bool ShowRunning(string home, string ownVersion)
     {
         if (!ServiceInstance.Held(home) || ServiceInstance.Ping(home, TimeSpan.FromSeconds(1)) is not { } ping
-            || Older(Py.AsString(ping["version"]), ownVersion) || (Py.Int(ping["session"]) ?? -1) != ServiceInstance.Session())
+            || OlderService(ping, ownVersion) || (Py.Int(ping["session"]) ?? -1) != ServiceInstance.Session())
         {
             return false;
         }

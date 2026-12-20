@@ -54,6 +54,38 @@ public sealed class UpdateCommandTests : CliCase
     }
 
     [Fact]
+    public void Channel_is_saved_before_the_check()
+    {
+        string? seen = null;
+        CheckUpdate = () =>
+        {
+            seen = GlobalSettings.Read().UpdateChannel;
+            return AppUpdate.Compare("2.3.0", "2.3.0");
+        };
+
+        var (code, stdout, stderr) = Run("update", "--channel", "prerelease", "--check");
+
+        Assert.Equal((0, string.Empty), (code, stderr));
+        Assert.StartsWith("канал обновлений: prerelease\n", stdout, StringComparison.Ordinal);
+        Assert.Equal("prerelease", seen);
+        Assert.Equal("prerelease", GlobalSettings.Read().UpdateChannel);
+    }
+
+    [Theory]
+    [InlineData("nightly")]
+    [InlineData("")]
+    public void Unknown_channel_is_an_error_and_saves_nothing(string channel)
+    {
+        CheckUpdate = () => throw new InvalidOperationException("no check");
+
+        var (code, _, stderr) = Run("update", "--channel", channel);
+
+        Assert.Equal(1, code);
+        Assert.Contains("stable", stderr, StringComparison.Ordinal);
+        Assert.Equal("stable", GlobalSettings.Read().UpdateChannel);
+    }
+
+    [Fact]
     public void A_failed_check_is_an_error()
     {
         CheckUpdate = () => throw new AiflowError("GitHub did not answer");

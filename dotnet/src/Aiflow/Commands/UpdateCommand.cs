@@ -5,7 +5,8 @@ using static Aiflow.Core.Lang;
 namespace Aiflow.Commands;
 
 /// <summary>
-/// <c>aiflow update [--check] [--harness &lt;name&gt;]…</c>: the newest GitHub release of the app; without <c>--check</c>
+/// <c>aiflow update [--check] [--channel stable|prerelease] [--harness &lt;name&gt;]…</c>: the newest GitHub release of the
+/// app on the update channel (<c>--channel</c> saves it to <c>update_channel</c> of <c>config.json</c> first); without <c>--check</c>
 /// installs it (Windows: the app restarts with the new version) or prints the <c>install.sh</c> command (Linux). Never
 /// runs by itself. With <c>--harness</c> the plugin of each named harness is updated after the app step (also when the
 /// app is already the latest); the names are checked before anything runs, and a failed app step runs no plugin step
@@ -17,6 +18,17 @@ public static class UpdateCommand
     {
         var names = c.Args.List("harness");
         var harnesses = names.Count > 0 ? new Harnesses(c.Seams.HarnessEnv).Resolve(names, pluginUpdate: true) : [];
+        if (c.Args.Str("channel") is { } channel)
+        {
+            // saved before the check: the check and the update read the channel from config.json
+            if (GlobalSettings.Set(GlobalSettings.UpdateChannel, channel) is { } error)
+            {
+                throw new AiflowError(error);
+            }
+
+            c.Print(L($"канал обновлений: {channel}", $"update channel: {channel}"));
+        }
+
         var check = c.Seams.CheckUpdate();
         var current = Py.Str(check["current"]);
         if (!Py.Truthy(check["latest"]))

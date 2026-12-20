@@ -9,10 +9,11 @@
          i.e. an error under TreatWarningsAsErrors. The package is not published, so there is nothing to link. -->
     <EnableSourceLink>false</EnableSourceLink>
     <EnableSourceControlManagerQueries>false</EnableSourceControlManagerQueries>
-    <!-- The app version is MAJOR.MINOR.PATCH: MAJOR.MINOR here, PATCH = the commits since the commit that changed
-         the prefix line (.github/scripts/app-version.sh; CI passes -p:Version=). A new prefix starts at .0.
+    <!-- The app version (.github/scripts/app-version.sh; CI passes -p:Version=): MAJOR.MINOR here. A push to master
+         builds the pre-release <next stable>-<n>.g<sha7>, a stable release (manual) builds MAJOR.MINOR.PATCH, PATCH+1
+         of the last stable tag of the prefix. A new prefix starts at .0.
          A local build is 0.0.0-dev: it never warns and is never outdated. -->
-    <AppVersionPrefix>2.2</AppVersionPrefix>
+    <AppVersionPrefix>2.3</AppVersionPrefix>
     <Version Condition="'$(Version)' == ''">0.0.0-dev</Version>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
   </PropertyGroup>

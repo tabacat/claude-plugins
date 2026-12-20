@@ -40,9 +40,35 @@ public sealed class ServiceStateTests : ServiceCase
     [InlineData("2.0.0", "1.9.9", 1)]
     [InlineData("1.0.0", "1.0.0", 0)]
     [InlineData("x.1", "0", 0)]
+    [InlineData("2.3.0-13.gabc1234", "2.3.0-12.gfff0000", 1)]
+    [InlineData("2.3.0-9.gabc1234", "2.3.0-12.gabc1234", -1)]
+    [InlineData("2.3.0", "2.3.0-99.gabc1234", 1)]
+    [InlineData("2.3.0-1.gabc1234", "2.2.40", 1)]
+    [InlineData("2.3.0-1.gabc1234", "2.3.0-1.gabc1234", 0)]
+    [InlineData("2.3.0-1.gabc1234+meta", "2.3.0-1.gabc1234", 0)]
+    [InlineData("1.0.0-1", "1.0.0-alpha", -1)]
+    [InlineData("1.0.0-alpha", "1.0.0-alpha.1", -1)]
+    [InlineData("1.0.0-beta", "1.0.0-alpha", 1)]
     public void Versions_compare_as_numbers(string a, string b, int sign)
     {
         Assert.Equal(sign, Math.Sign(ServiceState.CompareVersions(a, b)));
+    }
+
+    [Fact]
+    public void Service_compares_the_full_build_and_falls_back_to_the_numeric_version()
+    {
+        var own = "2.3.0-13.gabc1234";
+
+        Assert.True(ServiceState.OlderService(new JsonObject { ["version"] = "2.3.0", ["build"] = "2.3.0-12.gabc1234" }, own));
+        Assert.False(ServiceState.OlderService(new JsonObject { ["version"] = "2.3.0", ["build"] = "2.3.0-14.gabc1234" }, own));
+        Assert.False(ServiceState.OlderService(new JsonObject { ["version"] = "2.3.0", ["build"] = "2.3.0" }, own));
+        // an old service without build: its numeric version against the numeric part of this app
+        Assert.True(ServiceState.OlderService(new JsonObject { ["version"] = "2.2.16" }, own));
+        Assert.False(ServiceState.OlderService(new JsonObject { ["version"] = "2.3.0" }, own));
+        Assert.False(ServiceState.OlderService(null, own));
+
+        var state = new ServiceState(Seams with { OwnVersion = own });
+        Assert.True(state.Outdated(new JsonObject { ["version"] = "2.3.0", ["build"] = "2.3.0-12.gabc1234" }));
     }
 
     [Fact]
