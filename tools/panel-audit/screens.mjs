@@ -530,6 +530,34 @@ SCREENS['psettings-defaults'] = {
   ],
 };
 SCREENS['psettings-defaults1366'] = { ...SCREENS['psettings-defaults'], viewport: { width: 1366, height: 768 } };
+// the "Models" section: the first role row (planner, complex tasks) — tool segments with not connected CLIs, model, effort
+const ROLE_D = ` const RT = q('[role=radiogroup][aria-label$="инструмент"]', R), RR = RT.parentElement.parentElement;`;
+const ROLE_P = ` const RR = q('.ps-role', B), RT = q('.ps-rl .ps-segs', RR);`;
+const toModels = (nav) => async (page) => { await page.click(`${nav} .ps-nav:has-text("Модели")`); await page.waitForTimeout(300); };
+const ROLE_PAIRS = [
+  { name: 'role row', d: 'RR', p: 'RR', g: 'xyw', s: 'fill' },
+  { name: 'role caption', d: 'k(RT.parentElement, 0)', p: `q('.ps-rc', RR)`, g: 'xywh', s: 'type' },
+  { name: 'tool on', d: `q('.ps-seg[aria-checked=true]', RT)`, p: `q('.ps-seg[aria-checked=true]', RT)`, g: 'h', s: 'type,fill' },
+  { name: 'tool not connected', d: `q('.ps-seg[aria-disabled=true]', RT)`, p: `q('.ps-seg[aria-disabled=true]', RT)`, g: 'h', s: 'type,fill' },
+  { name: 'model dropdown', d: `q('.ps-dd', RR)`, p: `q('.ps-dd', RR)`, g: 'xwh', s: 'type,fill' },
+  { name: 'effort on', d: `q('[role=radiogroup][aria-label$=effort] .ps-seg[aria-checked=true]', RR)`,
+    p: `q('[role=radiogroup][aria-label$=effort] .ps-seg[aria-checked=true]', RR)`, g: 'h', s: 'type,fill' },
+];
+SCREENS['psettings-role'] = {
+  design: { ...SCREENS.psettings.design, setup: toModels('[role=dialog] nav'), prelude: SCREENS.psettings.design.prelude + ROLE_D },
+  panel: { ...SCREENS.psettings.panel,
+    setup: async (page) => { await SCREENS.psettings.panel.setup(page); await toModels('#psnav')(page); await page.waitForSelector('#psbody .ps-role'); },
+    prelude: SCREENS.psettings.panel.prelude + ROLE_P },
+  pairs: ROLE_PAIRS,
+};
+SCREENS['psettings-role1366'] = { ...SCREENS['psettings-role'], viewport: { width: 1366, height: 768 } };
+SCREENS['psettings-defaults-role'] = {
+  design: { ...SCREENS['psettings-defaults'].design, setup: toModels('[role=dialog] nav'), prelude: SCREENS['psettings-defaults'].design.prelude + ROLE_D },
+  panel: { ...SCREENS['psettings-defaults'].panel,
+    setup: async (page) => { await SCREENS['psettings-defaults'].panel.setup(page); await toModels('#psnav')(page); await page.waitForSelector('#psbody .ps-role'); },
+    prelude: SCREENS['psettings-defaults'].panel.prelude + ROLE_P },
+  pairs: ROLE_PAIRS,
+};
 SCREENS.settings1366 = { ...SCREENS.settings, viewport: { width: 1366, height: 768 } };
 // the «Tools» card alone (SettingsTools): the rows of the design — three connected, a sign-in needed, not installed, an error
 SCREENS['settings-tools'] = {

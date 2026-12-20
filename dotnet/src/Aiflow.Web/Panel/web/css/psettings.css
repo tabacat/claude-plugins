@@ -66,7 +66,11 @@
   background: var(--surface); border: 1px solid var(--line-strong); color: var(--ink-2); font-weight: 500; }
 .ps-seg[aria-checked="false"]:hover { background: var(--row-hover); }
 .ps-seg[aria-checked="true"] { background: var(--st-badge); border-color: var(--run); color: var(--seg-on-ink); font-weight: 600; }
-.ps-seg:not([data-k]) { cursor: default; }
+.ps-seg:not([data-k]):not([data-tool]) { cursor: default; }
+/* инструмент роли, который не подключён или роли пока недоступен: пунктир, без выбора */
+.ps-seg.off { background: var(--row-soft); border-style: dashed; color: var(--faint); cursor: default; }
+.ps-seg.off[aria-checked="false"]:hover { background: var(--row-soft); }
+.ps-seg.gone[aria-checked="true"] { background: var(--surface); border-color: var(--st-warn); color: var(--st-warn); }
 .ps-sw { flex: none; position: relative; width: 36px; height: 20px; min-height: 0; border-radius: 10px; border: 0; padding: 0; background: var(--ci-cancel); }
 .ps-sw span { position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: var(--on-run); box-shadow: var(--sh-knob);
   transition: left 160ms ease-out; }
@@ -84,7 +88,7 @@
 .ps-rc { flex: none; width: 84px; font-size: 12.5px; color: var(--muted); }
 .ps-w .ps-rc { width: auto; }
 .ps-mw { position: relative; display: flex; align-items: center; gap: 8px; }
-.ps-dd { font: inherit; display: flex; align-items: center; gap: 10px; height: 32px; min-height: 0; min-width: 240px; max-width: 360px; box-sizing: border-box;
+.ps-dd { font: inherit; font-size: 13.3333px; display: flex; align-items: center; gap: 10px; height: 32px; min-height: 0; min-width: 240px; max-width: 360px; box-sizing: border-box;
   padding: 0 10px 0 12px; border-radius: 8px; border: 1px solid var(--line-strong); background: var(--surface); color: var(--ink); text-align: left; }
 .ps-dd:hover { border-color: var(--st-off); }
 .ps-dd span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
@@ -92,6 +96,9 @@
 .ps-dd.warn span { color: var(--st-warn); }
 .ps-dd svg { flex: none; width: 12px; height: 12px; color: var(--muted); }
 .ps-noeff { font-size: 12.5px; color: var(--faint); }
+.ps-mi { width: 240px; }
+.ps-merr { margin: 0 0 0 92px; font-size: 12.5px; color: var(--st-warn); }
+.ps-off { margin: 0; font-size: 12.5px; color: var(--faint); }
 .ps-pop { position: absolute; z-index: 30; top: calc(100% + 4px); left: 92px; width: 340px; background: var(--surface); border-radius: 10px;
   box-shadow: var(--sh-pop); padding: 6px; box-sizing: border-box; }
 .ps-pop > .ps-in { width: 100%; margin-bottom: 4px; }

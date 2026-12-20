@@ -16,7 +16,7 @@ public sealed partial class PanelActions
     /// <summary>The handlers of the tool actions, added to <see cref="Handlers"/>.</summary>
     private void AddToolHandlers(Dictionary<string, ActionHandler> handlers)
     {
-        handlers["get_tools"] = (_, b, _) => (200, _c.ToolsDetector.Tools(refresh: Py.Truthy(b["refresh"])));
+        handlers["get_tools"] = (_, b, _) => (200, Used(_c.ToolsDetector.Tools(refresh: Py.Truthy(b["refresh"]))));
         handlers["check_tool"] = (_, b, _) => CheckTool(b);
         handlers["set_tool"] = (_, b, _) => SetTool(b);
         handlers["add_tool"] = (_, b, _) => AddTool(b);
@@ -34,16 +34,45 @@ public sealed partial class PanelActions
 
     private static (int, JsonObject) NoSuchTool() => Error(400, L("такого CLI нет", "there is no such CLI"));
 
+    /// <summary>
+    /// The roles that chose a CLI: the effective <c>*_tool</c> keys of every project of the service (by the folder name)
+    /// and of the defaults for all projects (project null).
+    /// </summary>
+    private List<ToolUse> ToolUses()
+    {
+        var configs = new List<(string?, System.Text.Json.Nodes.JsonObject)>();
+        foreach (var (_, store) in _c.Projects.Stores())
+        {
+            configs.Add((Path.GetFileName(store.Root.TrimEnd('/', '\\')), store.Config()));
+        }
+
+        configs.Add((null, Store.Defaults(AiflowPaths.Home())));
+        return ToolUsage.Scan(configs);
+    }
+
+    /// <summary>The answer of <c>get_tools</c> with <c>used_by</c> of every row filled from <see cref="ToolUses"/>.</summary>
+    private JsonObject Used(JsonObject output)
+    {
+        var uses = ToolUses();
+        foreach (var row in (output["tools"] as JsonArray ?? []).OfType<JsonObject>())
+        {
+            var id = Py.AsString(row["id"]);
+            row["used_by"] = ToolUsage.Json(uses.Where(u => u.Tool == id));
+        }
+
+        return output;
+    }
+
     /// <summary><c>check_tool {id}</c>: that CLI is probed again now (with its models).</summary>
     private (int, JsonObject) CheckTool(JsonObject body)
     {
         var id = ToolId(body);
-        return KnownTool(id) ? (200, _c.ToolsDetector.Tools(only: id)) : NoSuchTool();
+        return KnownTool(id) ? (200, Used(_c.ToolsDetector.Tools(only: id))) : NoSuchTool();
     }
 
     /// <summary>
-    /// <c>set_tool {id, enabled}</c>: aiflow runs the CLI or not. A CLI that a role of the projects runs cannot be
-    /// disabled: the refusal names the roles.
+    /// <c>set_tool {id, enabled}</c>: aiflow runs the CLI or not. A CLI that a role of a project or of the defaults
+    /// chose cannot be disabled: the refusal names the projects and the roles.
     /// </summary>
     private (int, JsonObject) SetTool(JsonObject body)
     {
@@ -59,11 +88,10 @@ public sealed partial class PanelActions
         }
 
         var enabled = v.GetValueKind() == System.Text.Json.JsonValueKind.True;
-        if (!enabled && CliCatalog.UsedBy(id) is { Count: > 0 } roles)
+        if (!enabled && ToolUses().Where(u => u.Tool == id).ToList() is { Count: > 0 } uses)
         {
-            var name = CliCatalog.Find(id)!.Name;
-            var list = string.Join(", ", roles.Select(CliCatalog.RoleName));
-            return Error(409, L($"{name} нельзя отключить: его запускают роли — {list}", $"{name} cannot be disabled: these roles run it — {list}"));
+            var name = CliCatalog.Find(id)?.Name ?? CliToolConfig.Customs(GlobalSettings.ReadTools()).First(c => c.Id == id).Name;
+            return Error(409, ToolUsage.Refusal(name, uses));
         }
 
         var error = GlobalSettings.EditTools(tools =>
@@ -79,7 +107,7 @@ public sealed partial class PanelActions
 
             return null;
         });
-        return error is not null ? Error(400, error) : (200, _c.ToolsDetector.Tools());
+        return error is not null ? Error(400, error) : (200, Used(_c.ToolsDetector.Tools()));
     }
 
     /// <summary>
@@ -142,7 +170,7 @@ public sealed partial class PanelActions
         }
 
         _c.ToolsDetector.Forget(id);
-        var output = _c.ToolsDetector.Tools();
+        var output = Used(_c.ToolsDetector.Tools());
         output["ok"] = true;
         output["id"] = id;
         return (200, output);
@@ -173,7 +201,7 @@ public sealed partial class PanelActions
         }
 
         _c.ToolsDetector.Forget(id);
-        return (200, _c.ToolsDetector.Tools());
+        return (200, Used(_c.ToolsDetector.Tools()));
     }
 
     /// <summary><c>refresh_tool_models {id}</c>: the models command of that CLI again; its error is <c>models_error</c> of the row.</summary>
@@ -186,7 +214,7 @@ public sealed partial class PanelActions
         }
 
         _c.ToolsDetector.RefreshModels(id);
-        return (200, _c.ToolsDetector.Tools());
+        return (200, Used(_c.ToolsDetector.Tools()));
     }
 
     /// <summary>
@@ -241,17 +269,18 @@ public sealed partial class PanelActions
             : (_c.ToolsDetector.Tools()["tools"] as JsonArray ?? []).OfType<JsonObject>()
                 .Where(t => !Py.Truthy(t["custom"]) && Py.AsString(t["state"]) != CliStates.Missing)
                 .Select(t => Py.Str(t["id"])).ToList();
+        var used = enable is null ? [] : ToolUses().Select(u => u.Tool).ToHashSet(StringComparer.Ordinal);
         var error = GlobalSettings.EditTools(tools =>
         {
             foreach (var id in found)
             {
-                var on = enable!.Contains(id) || CliCatalog.UsedBy(id).Count > 0;
+                var on = enable!.Contains(id) || used.Contains(id);
                 tools[id] = tools[id] is JsonObject entry ? Set(entry, on) : new JsonObject { ["enabled"] = on };
             }
 
             return null;
         }, setupDone: true);
-        return error is not null ? Error(400, error) : (200, _c.ToolsDetector.Tools());
+        return error is not null ? Error(400, error) : (200, Used(_c.ToolsDetector.Tools()));
 
         static JsonObject Set(JsonObject entry, bool on)
         {

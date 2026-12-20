@@ -23,6 +23,9 @@ public sealed class ReviewRoundSeams
     /// <summary><c>opencode_exe</c>.</summary>
     public Func<string?> OpencodeExe { get; init; } = () => Opencode.Exe();
 
+    /// <summary>Whether this opencode takes <c>--variant</c> (<see cref="Opencode.TakesVariant"/>).</summary>
+    public Func<string, bool> TakesVariant { get; init; } = exe => Opencode.TakesVariant(exe);
+
     /// <summary><c>work_top</c>.</summary>
     public Func<string> WorkTop { get; init; } = () => Reviewer.WorkTop();
 
@@ -216,11 +219,20 @@ public static class ReviewRound
             var maxRounds = (Py.Int(cfg["max_rounds"]) ?? 0) + (Py.Int(Py.Or(task?["extra_rounds"], null)) ?? 0);
 
             var gh = seams.Which("gh");
-            var oc = seams.OpencodeExe();
-            if (string.IsNullOrEmpty(gh) || string.IsNullOrEmpty(oc))
+            var (tool, toolError) = ReviewerTools.Resolve(cfg, seams.Which, seams.OpencodeExe, seams.TakesVariant);
+            if (string.IsNullOrEmpty(gh))
             {
-                Finish("error", 1, Message(Lang.L("нужны gh и opencode", "gh and opencode are needed")));
+                Finish("error", 1, Message(tool?.IsOpencode == false ? Lang.L("нужен gh", "gh is needed")
+                    : Lang.L("нужны gh и opencode", "gh and opencode are needed")));
             }
+
+            if (tool is null)
+            {
+                Finish("error", 1, Message(toolError!));
+            }
+
+            ctx.Tool = tool;
+            var oc = tool!.Exe;
 
             var identityNode = Py.Or(cfg["review_identity"], JsonValue.Create("self"));
             var identity = Py.AsString(identityNode);
@@ -242,7 +254,12 @@ public static class ReviewRound
                 }
             }
 
-            var r = seams.Runner(gh!, oc!, token, seams.WorkTop());
+            var r = seams.Runner(gh!, oc, token, seams.WorkTop());
+            if (ReviewerTools.LoginError(r, tool) is { } signIn)
+            {
+                Finish("error", 1, Message(signIn));
+            }
+
             tmp = Directory.CreateTempSubdirectory("aiflow-review-").FullName;
             try
             {
@@ -689,7 +706,8 @@ public static class ReviewRound
             var commitExists = seams.CommitExists
                 ?? ((runner, sha) => ReviewTexts.CommitExists(runner, sha, seams.Which("git")));
             var sessionMode = cfg.ContainsKey("reviewer_session") ? cfg["reviewer_session"] : JsonValue.Create("continue");
-            var earlier = Py.AsString(sessionMode) == "continue"
+            // a session is kept only by OpenCode: another CLI starts each round anew
+            var earlier = Py.AsString(sessionMode) == "continue" && ctx.Tool?.IsOpencode != false
                 ? ReviewTexts.EarlierRound(root, task, prNumber, done, reviews, sha => commitExists(r, sha))
                 : null;
             if (earlier is { } e)
