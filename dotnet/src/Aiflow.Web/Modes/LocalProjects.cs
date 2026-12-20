@@ -1,3 +1,6 @@
+using System.Collections.Concurrent;
+using System.Diagnostics;
+using System.Globalization;
 using System.Text.Json.Nodes;
 using Aiflow.Core;
 using Aiflow.View;
@@ -10,24 +13,44 @@ namespace Aiflow.Server.Modes;
 /// <paramref name="links"/>: the panel of the running service (default: read on this machine).
 /// <paramref name="sessions"/>: the sessions and repository addresses of the projects (the service's cache); null:
 /// none, and <c>sessions_loading</c> is false.
+/// <paramref name="cache"/>: the state cache (the service gives one to its panel and its node); null: an own one.
+/// <paramref name="log"/>: the service log; a state build slower than <see cref="SlowBuild"/> writes a line there.
 /// </summary>
 public sealed class LocalProjects(Func<IEnumerable<string>> roots, TimeProvider time, IPanelLinks? links = null,
-    ISessionCache? sessions = null) : IProjectSource
+    ISessionCache? sessions = null, StateCache? cache = null, Action<string>? log = null) : IProjectSource
 {
+    // the stores by root and state folder: kept between requests, a new one when the project moves runs/ to .aiflow/
+    private readonly ConcurrentDictionary<string, Store> _stores = new(StringComparer.Ordinal);
+
+    /// <summary>The state cache of these projects.</summary>
+    public StateCache Cache { get; } = cache ?? new StateCache();
+
+    /// <summary>A state build that takes at least so long writes a line to the log.</summary>
+    public TimeSpan SlowBuild { get; set; } = TimeSpan.FromMilliseconds(500);
+
     /// <summary>The stores of the projects by key, in the order of <c>roots</c>.</summary>
     public IReadOnlyList<KeyValuePair<string, Store>> Stores()
     {
         var seen = new HashSet<string>(StringComparer.Ordinal);
+        var used = new HashSet<string>(StringComparer.Ordinal);
         var stores = new List<KeyValuePair<string, Store>>();
         foreach (var root in roots())
         {
             var key = PanelLinks.ProjectKey(root);
             if (seen.Add(key))
             {
-                stores.Add(new(key, new Store(root, time)));
+                var id = root + "\n" + Store.StateDir(root);
+                used.Add(id);
+                stores.Add(new(key, _stores.GetOrAdd(id, _ => new Store(root, time))));
             }
         }
 
+        foreach (var gone in _stores.Keys.Where(k => !used.Contains(k)))
+        {
+            _stores.TryRemove(gone, out _);
+        }
+
+        Cache.Retain(seen);
         return stores;
     }
 
@@ -68,7 +91,7 @@ public sealed class LocalProjects(Func<IEnumerable<string>> roots, TimeProvider 
         try
         {
             var (known, repoUrl, loaded) = sessions?.Get(key, store) ?? (null, string.Empty, true);
-            var state = ViewState.BuildState(store, known, repoUrl, clock: time, links: links);
+            var state = Cache.Run(key, () => Build(key, store, known, repoUrl));
             state["sessions_loading"] = !loaded;
             foreach (var (k, v) in baseKeys)
             {
@@ -83,6 +106,20 @@ public sealed class LocalProjects(Func<IEnumerable<string>> roots, TimeProvider 
         {
             return ErrorEntry(baseKeys, Lang.L($"не удалось прочитать состояние: {e.Message}", $"could not read the state: {e.Message}"));
         }
+    }
+
+    private JsonObject Build(string key, Store store, JsonObject? known, string repoUrl)
+    {
+        var watch = Stopwatch.StartNew();
+        var state = ViewState.BuildState(store, known, repoUrl, clock: time, links: links, cache: Cache);
+        var took = watch.Elapsed;
+        if (log is not null && took >= SlowBuild)
+        {
+            var rows = Cache.LastBuild(key)?.RowsBuilt ?? 0;
+            log(string.Create(CultureInfo.InvariantCulture, $"state {key}: {(long)took.TotalMilliseconds} ms, {rows} rows rebuilt"));
+        }
+
+        return state;
     }
 
     private static JsonObject ErrorEntry(JsonObject baseKeys, string error)

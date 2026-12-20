@@ -4,6 +4,7 @@ using System.Text.Json.Nodes;
 using Aiflow.Core;
 using Aiflow.Server.Modes;
 using Aiflow.Testing;
+using Aiflow.View;
 
 namespace Aiflow.Server.Tests.Local;
 
@@ -38,6 +39,105 @@ public sealed class LocalProjectsTests() : LocalCase("en"), IDisposable
         public string PanelUrl() => throw new IOException("disk gone");
 
         public bool ProtocolRegistered() => false;
+    }
+
+    /// <summary>Fails the first <paramref name="failures"/> reads, then gives no panel.</summary>
+    private sealed class FlakyLinks(int failures) : IPanelLinks
+    {
+        private int _left = failures;
+
+        public string PanelUrl() => _left-- > 0 ? throw new IOException("disk gone") : string.Empty;
+
+        public bool ProtocolRegistered() => false;
+    }
+
+    private void AddMerged(string id)
+    {
+        var task = new JsonObject
+        {
+            ["id"] = id,
+            ["text"] = "do " + id,
+            ["kind"] = "task",
+            ["state"] = "merged",
+            ["history"] = new JsonArray(),
+            ["sessions"] = new JsonObject(),
+            ["usage"] = new JsonObject(),
+            ["created_at"] = "2026-12-14T09:00:00Z",
+        };
+        Directory.CreateDirectory(Path.GetDirectoryName(_project.Store.TaskPath(id))!);
+        _project.Store.SaveTask(task);
+    }
+
+    [Fact]
+    public async Task Store_and_cache_are_kept_between_calls()
+    {
+        AddMerged("a");
+        var projects = new LocalProjects(() => [_project.Root], TimeProvider.System, NoPanel.Instance);
+        Assert.True(projects.TryGetStore(Key(_project.Root), out var first));
+        await projects.ProjectsAsync(CancellationToken.None);
+        await projects.ProjectsAsync(CancellationToken.None);
+        Assert.True(projects.TryGetStore(Key(_project.Root), out var second));
+        Assert.Same(first, second);
+        var info = projects.Cache.LastBuild(Key(_project.Root))!;
+        Assert.Equal(0, info.TaskParses);
+        Assert.Equal(1, info.RowsReused);
+    }
+
+    [Fact]
+    public async Task Panel_and_node_share_one_cache()
+    {
+        AddMerged("a");
+        var cache = new StateCache();
+        await new LocalProjects(() => [_project.Root], TimeProvider.System, NoPanel.Instance, cache: cache).ProjectsAsync(CancellationToken.None);
+        await new LocalProjects(() => [_project.Root], TimeProvider.System, NoPanel.Instance, cache: cache).ProjectsAsync(CancellationToken.None);
+        Assert.Equal(1, cache.LastBuild(Key(_project.Root))!.RowsReused);
+    }
+
+    [Fact]
+    public async Task Removed_project_leaves_the_cache()
+    {
+        var other = new TempProject();
+        try
+        {
+            var roots = new List<string> { _project.Root, other.Root };
+            var projects = new LocalProjects(() => roots, TimeProvider.System, NoPanel.Instance);
+            await projects.ProjectsAsync(CancellationToken.None);
+            roots.Remove(other.Root);
+            await projects.ProjectsAsync(CancellationToken.None);
+            Assert.Equal([Key(_project.Root)], projects.Cache.Keys());
+        }
+        finally
+        {
+            other.Dispose();
+        }
+    }
+
+    [Fact]
+    public async Task Failed_project_is_read_again_on_the_next_call()
+    {
+        var projects = new LocalProjects(() => [_project.Root], TimeProvider.System, new FlakyLinks(1));
+        var failed = Assert.Single(await projects.ProjectsAsync(CancellationToken.None));
+        Assert.Equal("could not read the state: disk gone", (string?)failed["error"]);
+        var read = Assert.Single(await projects.ProjectsAsync(CancellationToken.None));
+        Assert.False(read.ContainsKey("error"));
+        Assert.Equal("repo", (string?)read["repo"]);
+    }
+
+    [Fact]
+    public async Task Slow_build_writes_a_log_line()
+    {
+        AddMerged("a");
+        var lines = new List<string>();
+        var projects = new LocalProjects(() => [_project.Root], TimeProvider.System, NoPanel.Instance, log: lines.Add)
+        {
+            SlowBuild = TimeSpan.FromHours(1),
+        };
+        await projects.ProjectsAsync(CancellationToken.None);
+        Assert.Empty(lines);
+        projects.SlowBuild = TimeSpan.Zero;
+        await projects.ProjectsAsync(CancellationToken.None);
+        var line = Assert.Single(lines);
+        Assert.Matches($"^state {Key(_project.Root)}: [0-9]+ ms, 0 rows rebuilt$", line);
     }
 
     [Fact]
