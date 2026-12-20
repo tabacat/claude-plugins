@@ -72,6 +72,22 @@
             "type": "command",
             "command": "aiflow hook inbox",
             "timeout": 15
+          },
+          {
+            "type": "command",
+            "command": "aiflow hook session-end",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "SessionEnd": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "aiflow hook session-end",
+            "timeout": 10
           }
         ]
       }

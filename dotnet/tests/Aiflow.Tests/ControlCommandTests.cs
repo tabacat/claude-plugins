@@ -88,7 +88,7 @@ public sealed class QueueControlCommandTests : ControlCase
         Assert.Equal(0, Run("pause").Code);
         var cmd = Assert.Single(Commands());
         Assert.Equal(("pause", ""), (Py.Str(cmd["cmd"]), Py.Str(cmd["reason"])));
-        Assert.Equal([("tick", PanelLinks.ProjectKey(Root))], Panel.Actions);
+        Assert.Equal([PanelLinks.ProjectKey(Root)], Pokes);
         Assert.Empty(PauseReasons());
     }
 
@@ -147,14 +147,14 @@ public sealed class QueueControlCommandTests : ControlCase
         Assert.Equal(0, code);
         Assert.Equal("Базовая ветка не держит ревью и мерж: продолжать нечего.\n", stdout);
         Assert.Empty(Commands());
-        Assert.False(File.Exists(Path.Combine(Store.Runs, "tick.lock")) && Panel.Actions.Count > 0);
+        Assert.False(File.Exists(Path.Combine(Store.Runs, "tick.lock")) && Pokes.Count > 0);
         SetPauses("integration_red");
         using var _ = new Releaser(Service());
         var red = Run("resume", "--red");
         Assert.Equal(0, red.Code);
         Assert.Equal("Ревью и мерж продолжают, хотя базовая ветка красная. Покраснеет следующий коммит — пауза вернётся.\n", red.Out);
         Assert.Equal(["accept_red"], Commands().Select(c => Py.Str(c["cmd"])));
-        Assert.Single(Panel.Actions);
+        Assert.Single(Pokes);
     }
 
     [Fact]
@@ -442,7 +442,7 @@ public sealed class AllowPathCommandTests : ControlCase
         var cmd = Assert.Single(Commands());
         Assert.Equal(("allow_paths", "a"), (Py.Str(cmd["cmd"]), Py.Str(cmd["id"])));
         Assert.Equal(["db/**"], ((JsonArray)cmd["paths"]!).Select(Py.Str));
-        Assert.Equal([("tick", PanelLinks.ProjectKey(Root))], Panel.Actions);
+        Assert.Equal([PanelLinks.ProjectKey(Root)], Pokes);
         Assert.Empty(Task("a")["allowed_protected_paths"] as JsonArray ?? []); // the service applies it after its pass
     }
 }
@@ -481,7 +481,7 @@ public sealed class AttachCommandTests : ControlCase
         var cmd = Assert.Single(Commands());
         Assert.Equal(("amend", "a", "cli"), (Py.Str(cmd["cmd"]), Py.Str(cmd["id"]), Py.Str(cmd["source"])));
         Assert.EndsWith("Файлы удалятся через 30 дн. после конца задачи.", Py.Str(cmd["text"])); // the default files_keep_days
-        Assert.Single(Panel.Actions);
+        Assert.Single(Pokes);
     }
 
     [Fact]

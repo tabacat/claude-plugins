@@ -47,6 +47,7 @@ public static class AmendCommand
             }
 
             MoveAmendments(store, tid, [.. numbers], to, c.Clock);
+            c.PokeOwner(store);
             var nums = string.Join(", ", numbers);
             c.Print(L($"{id}: дополнение {nums} вынесено в задачу {to}: оно больше не часть этой задачи. Назовите новую задачу в отчёте и в ответе в PR",
                 $"{id}: amendment {nums} is moved to task {to}: it is no longer a part of this task. Name the new task in the report and in the PR reply"));
