@@ -61,7 +61,8 @@ async function conElsewhere(terminal, quiet) {
 
 export function conSave() {
   if (CON_WIN) return;  // окно консоли не трогает вкладки панели
-  const tabs = CON.tabs.map(c => ({ project: c.project, task: c.task, sid: c.sid, terminal: c.terminal, kind: c.kind }));
+  // live: консоль шла — после перезапуска службы вкладка откроет свою сессию снова (conRestore, conRevive)
+  const tabs = CON.tabs.map(c => ({ project: c.project, task: c.task, sid: c.sid, terminal: c.terminal, kind: c.kind, live: c.state === "running" || !!c.revive }));
   try { localStorage.setItem(CON_KEY, JSON.stringify({ tabs, active: CON.active, wide: CON.wide })); } catch (e) {}
 }
 export function conAdd(project, task, kind) {
@@ -86,6 +87,7 @@ function conBind(c, terminal, sid, kind) {
   if (CON_WIN && c.terminal !== terminal) conWinMove(c.terminal, terminal);
   if (kind) c.kind = kind;
   if (sid) c.sid = sid;
+  c.revive = false;  // вкладку открыли (сама или «Продолжить»): снова открывать её после перезапуска службы не нужно
   if (!terminal) { conDropWs(c); c.terminal = null; c.state = "none"; c.conn = ""; return; }
   if (c.terminal === terminal && c.ws && c.state === "running") return;  // та же консоль уже показана
   c.terminal = terminal;
@@ -315,8 +317,8 @@ export async function conConnect(c) {
     let m;
     try { m = JSON.parse(e.data); } catch (x) { return; }
     if (m.type === "size") return conSize(c, m);
-    if (m.type === "exit") { c.state = "exited"; c.exitCode = m.code; conLog("exit", c, { code: m.code }); }
-    else if (m.type === "elsewhere") { c.state = "elsewhere"; conLog("elsewhere", c, { code: m.code ?? null }); }
+    if (m.type === "exit") { c.state = "exited"; c.exitCode = m.code; conLog("exit", c, { code: m.code }); conSave(); }
+    else if (m.type === "elsewhere") { c.state = "elsewhere"; conLog("elsewhere", c, { code: m.code ?? null }); conSave(); }  // live: false — кончившуюся консоль перезапуск службы не откроет
     conPaint();
   };
   ws.onclose = (e) => {
@@ -328,23 +330,27 @@ export async function conConnect(c) {
     else { c.conn = ""; conPaint(); }
   };
 }
-async function conCheck(c) {
+// Служба не ответила (она перезапускается): c.recheck — conTick проверит ещё раз, когда состояние снова придёт.
+// Консоли больше нет (службу перезапускали, например после обновления): c.revive — conTick откроет сессию снова.
+export async function conCheck(c) {
   const id = c.terminal;
   let list = null;
   try { list = (await api("GET", "/api/terminals")).data.terminals || []; } catch (e) { /* служба не отвечает */ }
   if (c.terminal !== id) return;  // пока шёл запрос, вкладку привязали к другой консоли (шаг доверия сменился координатором)
   const info = list && list.find(x => x.id === id);
-  if (list && !info) { c.state = "exited"; c.conn = ""; }  // службу перезапускали: консоли больше нет
+  c.recheck = !list;
+  if (list && !info) { c.state = "exited"; c.conn = ""; c.revive = true; }  // службу перезапускали: консоли больше нет
   else if (info && info.state !== "running") { c.state = info.state; c.exitCode = info.exitCode; c.conn = ""; }  // конец без события: показать его
   else c.conn = "error";
   conLog("check", c, { why: !list ? "no answer" : !info ? "gone" : info.state, code: info ? info.exitCode ?? null : null });
+  conSave();  // live в сохранённых вкладках: кончилась — false, пропала при перезапуске службы — true (revive)
   conPaint();
 }
 
 // Открыть сессию в консоли панели: действие выбирает сессию (attach или resume) и отдаёт её терминал.
 // quiet — вызов самой вкладки (сессия задачи появилась): активная вкладка не меняется.
 export async function conOpen(action, project, task, sid, quiet) {
-  if (project === CON_HOME) return conOpenHome();
+  if (project === CON_HOME) return conOpenHome(false, quiet);
   const tid = action === "open_orchestrator" ? null : task || null;
   const had = conTab(conKey(project, tid));
   if (had && had.busy) return quiet ? undefined : conShow(had.key);
@@ -369,23 +375,25 @@ export async function conOpen(action, project, task, sid, quiet) {
 // Папка aiflow не в доверенных у Claude Code: служба отдаёт терминал с интерактивным claude (kind "trust"), там пользователь
 // отвечает на запрос. Пока вкладка в этом шаге, раз в 2 с спрашиваем home_trusted; доверили — одна автоматическая
 // повторная попытка открыть координатора (auto), дальше — только «Продолжить» руками, без цикла запусков.
-export async function conOpenHome(auto) {
+// quiet — вызов самой вкладки (консоль открывается снова после перезапуска службы): активная вкладка не меняется.
+export async function conOpenHome(auto, quiet) {
   const c = conAdd(CON_HOME, null, "coordinator");
-  if (c.busy) return conShow(c.key);
+  const show = () => quiet && CON.active !== c.key ? (conSave(), conPaint()) : conShow(c.key);
+  if (c.busy) return show();
   if (!auto) c.trustRetried = false;
   c.busy = true;
   if (c.state !== "running") { c.conn = "connecting"; c.state = "exited"; }
-  conShow(c.key);
+  show();
   try {
     const d = await postAction({ action: "open_orchestrator", home: true, target: "panel" });
     c.busy = false;
-    if (await conElsewhere(d.terminal)) return conRemove(c);
+    if (await conElsewhere(d.terminal, quiet)) return conRemove(c);
     conBind(c, d.terminal || null, d.sid, d.kind);
     if (d.trust) {
       if (!c.trustRetried) conTrustWatch(c);
-      return conShow(c.key);
+      return show();
     }
-    conShow(c.key);
+    show();
     if (d.started) toast(T("Запустил координатора aiflow: напишите в консоли, что сделать", "Started the aiflow coordinator: write in the console what to do"));
   } catch (e) {
     c.busy = false;
