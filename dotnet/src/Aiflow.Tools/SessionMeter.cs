@@ -7,29 +7,126 @@ namespace Aiflow.Tools;
 public sealed record SessionMeta(int? Context, double? Cost, long? Tokens);
 
 /// <summary>
+/// The numbers of one session parsed from its transcripts: the usage per model (as <c>Transcripts.Usage</c> gives
+/// <c>models</c>), the model and the input of the last answer, and the tokens (input + output + cache write).
+/// </summary>
+public sealed record MeterTotals(JsonObject Models, string? LastModel, long LastInput, long Tokens);
+
+/// <summary>A meter value read by the panel state: <paramref name="Stale"/> — the transcript files changed since the value (or there is none), a background compute is needed.</summary>
+public sealed record MeterReading(SessionMeta Meta, bool Stale);
+
+/// <summary>A computed session for the persistent store: the file key it was computed for and its totals (null: no usage).</summary>
+public sealed record MeterRow(string Key, MeterTotals? Totals);
+
+/// <summary>Where the deferred meter hands the sessions that need a compute (the background warmer of the service).</summary>
+public interface IMeterQueue
+{
+    /// <summary>Asks for a background compute of <paramref name="sessionId"/>; <paramref name="active"/>: its task is not final (it goes first).</summary>
+    void Enqueue(string sessionId, bool active);
+}
+
+/// <summary>
 /// Context share, cost and tokens of one Claude session. The totals are cached per session by the list of its transcript
 /// files with each file's write time and size: a poll of an unchanged transcript reads nothing.
+/// Two modes. Synchronous (the default: the CLI, MCP and the single-project panel): a miss parses the transcript on the
+/// spot. Deferred (the service, <see cref="Defer"/>): a read never parses; it returns the cached value, stale or none,
+/// and the caller hands the session to <see cref="Queue"/>, whose thread calls <see cref="Refresh"/>.
 /// </summary>
 public static class SessionMeter
 {
     /// <summary>The window of a <c>[1m]</c> model, tokens.</summary>
     public const long MillionWindow = 1_000_000;
 
-    private sealed record Totals(JsonObject Models, string? LastModel, long LastInput, long Tokens);
+    private static readonly ConcurrentDictionary<string, (string Key, MeterTotals? Totals)> Cache = new();
 
-    private static readonly ConcurrentDictionary<string, (string Key, Totals? Totals)> Cache = new();
+    /// <summary>The background queue of the deferred mode; null: synchronous mode.</summary>
+    public static IMeterQueue? Queue { get; private set; }
 
-    /// <summary>Drops the cache (for tests).</summary>
-    public static void Forget() => Cache.Clear();
+    /// <summary>Drops the cache and goes back to the synchronous mode (for tests).</summary>
+    public static void Forget()
+    {
+        Cache.Clear();
+        Queue = null;
+    }
+
+    /// <summary>Switches to the deferred mode with <paramref name="queue"/>; null: back to the synchronous mode.</summary>
+    public static void Defer(IMeterQueue? queue) => Queue = queue;
+
+    /// <summary>
+    /// A value of the persistent store: it stands in the cache until the files differ from <paramref name="key"/>. A
+    /// value already in the cache is kept (it is newer).
+    /// </summary>
+    public static void Seed(string sessionId, string key, MeterTotals? totals) => Cache.TryAdd(sessionId, (key, totals));
 
     /// <summary>
     /// The meta of a session. <paramref name="entryModel"/> is the model name of the session entry (may end in <c>[1m]</c>),
     /// <paramref name="launchWindow"/> the window the queue launched it with (0: none recorded).
     /// </summary>
     public static SessionMeta Measure(string sessionId, string? entryModel, long launchWindow,
+        IReadOnlyDictionary<string, Price> prices, IReadOnlyDictionary<string, long> windows) =>
+        Read(sessionId, entryModel, launchWindow, prices, windows).Meta;
+
+    /// <summary>
+    /// <see cref="Measure"/> with the staleness. In the synchronous mode a miss is computed here and is never stale; in
+    /// the deferred mode nothing is parsed: the cached value (also of older files) or unknown, and stale when the files
+    /// changed. A session without transcript files is unknown and not stale.
+    /// </summary>
+    public static MeterReading Read(string sessionId, string? entryModel, long launchWindow,
         IReadOnlyDictionary<string, Price> prices, IReadOnlyDictionary<string, long> windows)
     {
-        var totals = Load(sessionId);
+        var files = Transcripts.SessionFiles(sessionId);
+        if (files.Count == 0)
+        {
+            return new MeterReading(new SessionMeta(null, null, null), false);
+        }
+
+        var key = Key(files);
+        MeterTotals? totals;
+        var stale = false;
+        if (Cache.TryGetValue(sessionId, out var hit) && hit.Key == key)
+        {
+            totals = hit.Totals;
+        }
+        else if (Queue is not null)
+        {
+            totals = hit.Key is null ? null : hit.Totals; // the old value stays shown until the new one is computed
+            stale = true;
+        }
+        else
+        {
+            totals = Compute(sessionId, files);
+            Cache[sessionId] = (key, totals);
+        }
+
+        return new MeterReading(Meta(totals, entryModel, launchWindow, prices, windows), stale);
+    }
+
+    /// <summary>
+    /// The background compute: parses the session when its files differ from the cached key and caches the result.
+    /// → the row to persist, null when nothing was parsed (the key is cached already, or no transcript files).
+    /// </summary>
+    public static MeterRow? Refresh(string sessionId)
+    {
+        var files = Transcripts.SessionFiles(sessionId);
+        if (files.Count == 0)
+        {
+            return null;
+        }
+
+        var key = Key(files);
+        if (Cache.TryGetValue(sessionId, out var hit) && hit.Key == key)
+        {
+            return null;
+        }
+
+        var totals = Compute(sessionId, files);
+        Cache[sessionId] = (key, totals);
+        return new MeterRow(key, totals);
+    }
+
+    private static SessionMeta Meta(MeterTotals? totals, string? entryModel, long launchWindow,
+        IReadOnlyDictionary<string, Price> prices, IReadOnlyDictionary<string, long> windows)
+    {
         if (totals is null)
         {
             return new SessionMeta(null, null, null);
@@ -62,30 +159,14 @@ public static class SessionMeter
         return new SessionMeta(context, cost, totals.Tokens);
     }
 
-    private static Totals? Load(string sessionId)
+    // the files of the session with each one's write time and size: a stat per file, no read
+    private static string Key(List<string> files) => string.Join("|", files.Select(f =>
     {
-        var files = Transcripts.SessionFiles(sessionId);
-        if (files.Count == 0)
-        {
-            return null;
-        }
+        var info = new FileInfo(f);
+        return info.Exists ? $"{f}:{info.LastWriteTimeUtc.Ticks}:{info.Length}" : f + ":-";
+    }));
 
-        var key = string.Join("|", files.Select(f =>
-        {
-            var info = new FileInfo(f);
-            return info.Exists ? $"{f}:{info.LastWriteTimeUtc.Ticks}:{info.Length}" : f + ":-";
-        }));
-        if (Cache.TryGetValue(sessionId, out var hit) && hit.Key == key)
-        {
-            return hit.Totals;
-        }
-
-        var totals = Compute(sessionId, files);
-        Cache[sessionId] = (key, totals);
-        return totals;
-    }
-
-    private static Totals? Compute(string sessionId, List<string> files)
+    private static MeterTotals? Compute(string sessionId, List<string> files)
     {
         if (Transcripts.Usage(sessionId) is not { } usage || usage["models"] is not JsonObject models || models.Count == 0)
         {
@@ -115,6 +196,6 @@ public static class SessionMeter
             }
         }
 
-        return new Totals((JsonObject)models.DeepClone(), lastModel, lastInput, tokens);
+        return new MeterTotals((JsonObject)models.DeepClone(), lastModel, lastInput, tokens);
     }
 }

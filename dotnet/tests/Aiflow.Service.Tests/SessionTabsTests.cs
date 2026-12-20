@@ -265,6 +265,27 @@ public sealed class SessionTabsTests : PanelCase
     }
 
     [Fact]
+    public void Resume_carries_the_session_settings_and_attach_stays_bare()
+    {
+        var settings = SessionTabs.SettingsArg();
+        Assert.Equal(Path.Combine(AiflowPaths.Home(), "session-settings.json"), settings);
+        Assert.Equal(ClaudeEnv.SessionSettings, File.ReadAllText(settings));
+
+        // the panel terminal: --settings before --resume, the id stays the last argument
+        Assert.Equal(["claude", "--settings", settings, "--resume", "uuid-1"], Tabs.PanelCommand("uuid-1", resume: true));
+        Assert.Equal(["claude", "attach", "s1"], Tabs.PanelCommand("s1", resume: false));
+
+        // an external tab: the same, and the shell line of linux quotes each argument
+        Tabs.OpenTerminal(Root, "uuid-1", "a · uuid-1", tool: "resume");
+        Assert.Equal(["claude", "--settings", settings, "--resume", "uuid-1"], Launched[^1].Args.TakeLast(5));
+        Programs.Add("xterm");
+        Programs.Remove("wt.exe");
+        new SessionTabs(Seams with { Platform = "linux" }).OpenTerminal("/work", "uuid-1", tool: "resume");
+        Assert.Equal($"cd /work && claude --settings {SessionTabs.ShQuote(settings)} --resume uuid-1", Launched[^1].Args[^1]);
+        Assert.Equal("'/my home/session-settings.json'", SessionTabs.ShQuote("/my home/session-settings.json"));
+    }
+
+    [Fact]
     public void Orchestrator_chat_opens_a_new_tab_and_a_running_one_reuses_its_tab()
     {
         var (status, body) = Run("open_orchestrator");
@@ -350,7 +371,7 @@ public sealed class SessionTabsTests : PanelCase
 
         var resumed = Run("open_session", InPanel("p1"), actions: actions).Body;
         Assert.Equal(("resume", "p1"), (Py.AsString(resumed["kind"]), Py.AsString(resumed["sid"])));
-        Assert.Equal(["claude", "--resume", "uuid-p1"], terminals.Opened[1].Command);
+        Assert.Equal(["claude", "--settings", SessionTabs.SettingsArg(), "--resume", "uuid-p1"], terminals.Opened[1].Command);
         Assert.Null(terminals.Opened[1].StillAlive);
         Assert.Empty(Launched);
 

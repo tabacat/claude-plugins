@@ -561,6 +561,45 @@ public sealed class ViewStateTests : ViewCase
         Assert.False(sessions[1].ContainsKey("context") || sessions[1].ContainsKey("cost") || sessions[1].ContainsKey("tokens"));
     }
 
+    private sealed class RecordingQueue : IMeterQueue
+    {
+        public List<(string Sid, bool Active)> Asked { get; } = [];
+
+        public void Enqueue(string sessionId, bool active) => Asked.Add((sessionId, active));
+    }
+
+    [Fact]
+    public void DeferredMeterLeavesTheNumbersOutAndAsksForThemWithTheTaskPriority()
+    {
+        const string Usage = """{"type":"assistant","timestamp":"2026-12-07T10:00:00Z","message":{"id":"m1","model":"claude-sonnet-5-5","usage":{"input_tokens":50000,"output_tokens":1000,"cache_read_input_tokens":50000,"cache_creation_input_tokens":0}}}""";
+        AddNew("a", new JsonObject
+        {
+            ["state"] = "in_progress",
+            ["sessions"] = J("""{"worker": [{"id": "w1", "session_id": "uuid-open", "started_at": "2026-12-07T10:00:00+00:00"}]}"""),
+        });
+        AddNew("b", new JsonObject
+        {
+            ["state"] = "merged",
+            ["sessions"] = J("""{"worker": [{"id": "w2", "session_id": "uuid-final", "started_at": "2026-12-07T10:00:00+00:00"}]}"""),
+        });
+        Env.Transcript("uuid-open.jsonl", Usage + "\n");
+        Env.Transcript("uuid-final.jsonl", Usage + "\n");
+        var queue = new RecordingQueue();
+        SessionMeter.Defer(queue);
+
+        // nothing parsed on the request: no numbers yet, both sessions asked for, the open task's as active
+        Assert.False(((JsonObject)((JsonArray)Row("a")["sessions"]!)[0]!).ContainsKey("context"));
+        Assert.Contains(("uuid-open", true), queue.Asked);
+        Assert.Contains(("uuid-final", false), queue.Asked);
+
+        // the background computed them: the next state has the numbers and asks for nothing
+        SessionMeter.Refresh("uuid-open");
+        SessionMeter.Refresh("uuid-final");
+        queue.Asked.Clear();
+        Assert.Equal(50, (int)((JsonArray)Row("b")["sessions"]!)[0]!["context"]!);
+        Assert.Empty(queue.Asked);
+    }
+
     [Fact]
     public void AmendPendingSkipsMoved()
     {

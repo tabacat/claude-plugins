@@ -111,7 +111,7 @@ public static partial class ViewState
         Usage.Add(projectUsage, Usage.TaskUsage(t));
         var cur = CurrentSession(t, sessions);
         var curState = Py.AsString(cur["state"]);
-        var listed = SessionList(store, t, sessions, prices, windows);
+        var listed = SessionList(store, t, sessions, prices, windows, terminal);
         var review = Obj(store.Review(id)) ?? [];
         var pr = t["pr"];
         var unplanned = Amendments.Unplanned(t);
@@ -226,7 +226,7 @@ public static partial class ViewState
 
     // every session of the task in the order of start: the panel shows any of them for reading
     private static List<JsonNode?> SessionList(Store store, JsonObject t, JsonObject? sessions,
-        IReadOnlyDictionary<string, Price> prices, IReadOnlyDictionary<string, long> windows)
+        IReadOnlyDictionary<string, Price> prices, IReadOnlyDictionary<string, long> windows, bool terminal)
     {
         var every = new List<(string Role, int N, JsonObject E)>();
         foreach (var role in (string[])["planner", "worker"])
@@ -261,9 +261,16 @@ public static partial class ViewState
                     s["continues"] = continues; // the session this one continues (a wake resumed it as a new one)
                 }
 
-                // context share, cost and tokens from the transcript; absent while the session has no answer yet
-                var meta = SessionMeter.Measure(Py.Str(x.E["session_id"]), Text(x.E["model"]),
-                    Py.Int(x.E["window"]) ?? 0, prices, windows);
+                // context share, cost and tokens from the transcript; absent while the session has no answer yet. In the
+                // service the value comes from the cache and a stale one is computed in the background, sessions of
+                // open tasks first
+                var sessionId = Py.Str(x.E["session_id"]);
+                var (meta, stale) = SessionMeter.Read(sessionId, Text(x.E["model"]), Py.Int(x.E["window"]) ?? 0, prices, windows);
+                if (stale)
+                {
+                    SessionMeter.Queue?.Enqueue(sessionId, active: !terminal);
+                }
+
                 if (meta.Context is { } context)
                 {
                     s["context"] = context;

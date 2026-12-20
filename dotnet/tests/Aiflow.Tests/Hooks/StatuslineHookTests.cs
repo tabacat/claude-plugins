@@ -107,6 +107,75 @@ public sealed class StatuslineHookTests : HookCase
         Assert.True(File.Exists(SnapshotPath));
     }
 
+    private static JsonObject Window(long size, long input, long write, long read) => new()
+    {
+        ["total_input_tokens"] = 9_999_999, // cumulative: never the context
+        ["context_window_size"] = size,
+        ["used_percentage"] = 99, // relative to the auto-compact limit: never shown
+        ["current_usage"] = new JsonObject
+        {
+            ["input_tokens"] = input,
+            ["output_tokens"] = 500,
+            ["cache_creation_input_tokens"] = write,
+            ["cache_read_input_tokens"] = read,
+        },
+    };
+
+    private string Line(JsonObject payload, StatuslineHook.RunCommand? run = null)
+    {
+        using var stdin = new MemoryStream(Encoding.UTF8.GetBytes(PyJson.Line(payload)));
+        using var stdout = new StringWriter();
+        Assert.Equal(0, StatuslineHook.Run(stdin, stdout, Seams, run));
+        return stdout.ToString();
+    }
+
+    [Fact]
+    public void Context_is_the_input_of_the_last_answer_over_the_window()
+    {
+        var payload = Payload();
+        payload["context_window"] = Window(200_000, 2_000, 12_000, 70_000);
+        Assert.Equal("84k / 200k", Line(payload));
+
+        payload["context_window"] = Window(1_000_000, 100, 0, 1_234_000 - 100);
+        Assert.Equal("1.2M / 1.0M", Line(payload));
+
+        payload["context_window"] = Window(200_000, 300, 0, 0);
+        Assert.Equal("300 / 200k", Line(payload));
+    }
+
+    [Fact]
+    public void Without_context_data_nothing_is_printed()
+    {
+        var payload = Payload();
+        Assert.Equal(string.Empty, Line(payload));
+        payload["context_window"] = new JsonObject { ["context_window_size"] = 200_000, ["current_usage"] = null };
+        Assert.Equal(string.Empty, Line(payload));
+    }
+
+    [Fact]
+    public void User_line_comes_first_then_the_context_on_the_same_line()
+    {
+        Settings(Path.Combine(Config, "settings.json"), "my-line");
+        var payload = Payload();
+        payload["context_window"] = Window(200_000, 84_000, 0, 0);
+
+        Assert.Equal("Opus · 7% · 84k / 200k", Line(payload, (_, _, _) => "Opus · 7%\r\n"));
+        Assert.Equal("84k / 200k", Line(payload, (_, _, _) => "\n"));
+        Assert.Equal("84k / 200k", Line(payload, (_, _, _) => throw new InvalidOperationException("boom")));
+        payload.Remove("context_window");
+        Assert.Equal("Opus\n", Line(payload, (_, _, _) => "Opus\n")); // no context: the user's output as it was
+    }
+
+    [Theory]
+    [InlineData(0, "0")]
+    [InlineData(999, "999")]
+    [InlineData(1_000, "1k")]
+    [InlineData(84_499, "84k")]
+    [InlineData(84_500, "85k")]
+    [InlineData(1_000_000, "1.0M")]
+    [InlineData(1_250_000, "1.3M")]
+    public void Tokens_have_the_format_of_the_panel(long n, string text) => Assert.Equal(text, StatuslineHook.Tokens(n));
+
     [Fact]
     public void Failing_user_command_leaves_an_empty_line()
     {

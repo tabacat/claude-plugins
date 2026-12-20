@@ -223,7 +223,8 @@ public sealed partial class SessionTabs(ServiceSeams seams)
         var claude = seams.Which("claude") ?? "claude";
         if (tool == "resume")
         {
-            return OpenTab(cwd ?? root, [claude, "--resume", sid], title ?? $"aiflow {sid}", $"claude --resume {sid}", exact);
+            return OpenTab(cwd ?? root, [claude, "--settings", SettingsArg(), "--resume", sid], title ?? $"aiflow {sid}",
+                $"claude --resume {sid}", exact);
         }
 
         return OpenTab(root, [claude, "attach", sid], title ?? $"aiflow {sid}", $"claude attach {sid}", exact, focus, reuse);
@@ -232,7 +233,8 @@ public sealed partial class SessionTabs(ServiceSeams seams)
     /// <summary>
     /// The command of a session in a terminal of the panel: <c>claude attach</c>, or <c>claude --resume</c>
     /// (<paramref name="resume"/>: <paramref name="sid"/> is then the id of the conversation). The same check of the id
-    /// as <see cref="OpenTerminal"/>.
+    /// as <see cref="OpenTerminal"/>. A resume carries the settings of the queue sessions (the aiflow status line);
+    /// <c>claude attach</c> takes no options.
     /// </summary>
     public IReadOnlyList<string> PanelCommand(string sid, bool resume)
     {
@@ -242,7 +244,31 @@ public sealed partial class SessionTabs(ServiceSeams seams)
         }
 
         var claude = seams.Which("claude") ?? "claude";
-        return resume ? [claude, "--resume", sid] : [claude, "attach", sid];
+        return resume ? [claude, "--settings", SettingsArg(), "--resume", sid] : [claude, "attach", sid];
+    }
+
+    /// <summary>
+    /// The value of <c>--settings</c> of a resumed session: the file <c>&lt;home&gt;/session-settings.json</c> with
+    /// <see cref="ClaudeEnv.SessionSettings"/> (a path passes through <c>wt</c>, <c>cmd</c> and a shell line without the
+    /// quoting of JSON); the JSON itself when the file cannot be written.
+    /// </summary>
+    public static string SettingsArg()
+    {
+        var path = Path.Combine(AiflowPaths.Home(), "session-settings.json");
+        try
+        {
+            if (!File.Exists(path) || File.ReadAllText(path) != ClaudeEnv.SessionSettings)
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+                File.WriteAllText(path, ClaudeEnv.SessionSettings);
+            }
+
+            return path;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return ClaudeEnv.SessionSettings;
+        }
     }
 
     /// <summary>
@@ -331,7 +357,7 @@ public sealed partial class SessionTabs(ServiceSeams seams)
             return where;
         }
 
-        var shell = $"cd {ShQuote(root)} && {ShQuote(program)} {string.Join(' ', attach)} {sid}";
+        var shell = $"cd {ShQuote(root)} && {ShQuote(program)} {string.Join(' ', attach.Select(ShQuote))} {sid}";
         if (seams.Platform == "macos")
         {
             var esc = shell.Replace("\\", "\\\\").Replace("\"", "\\\"");
