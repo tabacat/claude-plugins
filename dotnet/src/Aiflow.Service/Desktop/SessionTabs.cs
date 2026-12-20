@@ -257,12 +257,13 @@ public sealed partial class SessionTabs(ServiceSeams seams)
             : [.. Aiflow.Tools.Sessions.AiflowExe.Command() ?? [seams.Which("aiflow") ?? "aiflow"], "session-view", sid];
 
     /// <summary>
-    /// The command a person types to open a hosted session by hand: the resume of its CLI (<c>codex resume
-    /// &lt;thread&gt;</c>), or <c>aiflow session-view</c> before the first turn gave a thread.
+    /// The command a person types to open a hosted session by hand: <c>aiflow session-view &lt;sid&gt;</c>. It opens the
+    /// conversation of the CLI in the folder of the session with the settings of its turns (the sandbox, the
+    /// instructions, the aiflow MCP server and hooks); a bare <c>codex resume</c> would have none of them.
     /// </summary>
     public static string HostedManual(string sid) =>
-        Aiflow.Tools.Sessions.HostedSessions.Read(sid) is { } r && Py.AsString(r["thread_id"]) is { Length: > 0 } thread
-            ? $"{Py.Str(r["tool"])} resume {thread}"
+        Aiflow.Tools.Sessions.HostedSessions.ToolOf(sid) is null
+            ? throw new AiflowError(L("некорректный id сессии", "invalid session id"))
             : $"aiflow session-view {sid}";
 
     /// <summary>A hosted session in an external terminal, in its working folder. → where it was opened.</summary>

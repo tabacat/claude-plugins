@@ -156,6 +156,11 @@ public static partial class Transcripts
     /// </summary>
     public static JsonObject? Usage(string sessionId, ISet<string>? seen = null, Func<string?, string?>? step = null)
     {
+        if (Sessions.HostedSessions.ToolOf(sessionId) is not null)
+        {
+            return Sessions.HostedSessions.TurnUsage(sessionId, seen, step); // a hosted session: its event log
+        }
+
         var files = MainFiles(sessionId);
         if (files.Count == 0)
         {
@@ -452,6 +457,12 @@ public static partial class Transcripts
     public static (List<JsonObject> Messages, int Total) Messages(string? sessionId, int limit = 400,
         IEnumerable<string?>? related = null)
     {
+        if (Sessions.HostedSessions.ToolOf(sessionId) is not null)
+        {
+            var hosted = Sessions.HostedSessions.Conversation(sessionId!);
+            return (Py.Last(hosted, limit), hosted.Count);
+        }
+
         if (Path(sessionId) is not { } path)
         {
             return ([], 0);

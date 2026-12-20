@@ -26,7 +26,10 @@ public sealed class SessionClis
 
     /// <summary>The CLIs of the project <paramref name="root"/>: Claude Code and every hosted CLI.</summary>
     public static SessionClis Of(IClaude claude, string root, HostedSeams? seams = null) =>
-        new(claude, [new CodexCli(root, seams)]);
+        new(claude, HostedOf(root, seams));
+
+    /// <summary>The hosted CLIs of the project <paramref name="root"/> (their sessions are files: no program runs).</summary>
+    public static IReadOnlyList<IAgentCli> HostedOf(string root, HostedSeams? seams = null) => [new CodexCli(root, seams)];
 
     /// <summary>Claude Code itself, for what only it has.</summary>
     public IClaude Claude { get; }

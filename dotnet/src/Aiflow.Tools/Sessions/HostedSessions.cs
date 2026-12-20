@@ -316,15 +316,110 @@ public static partial class HostedSessions
     public static MeterTotals? Totals(string sid)
     {
         var models = new JsonObject();
-        string model = Py.AsString(Read(sid)?["model"]) ?? "default";
         string? lastModel = null;
         long lastInput = 0;
         long tokens = 0;
+        foreach (var (_, model, _, u) in TurnUsages(sid))
+        {
+            var row = models[model] as JsonObject ?? new JsonObject { ["input"] = 0L, ["output"] = 0L, ["cache_read"] = 0L, ["cache_write"] = 0L };
+            foreach (var (kind, value) in u)
+            {
+                row[kind] = Usage.Int(row[kind]) + Usage.Int(value);
+            }
+
+            models[model] = row;
+            var (input, output, cached, write) =
+                (Usage.Int(u["input"]), Usage.Int(u["output"]), Usage.Int(u["cache_read"]), Usage.Int(u["cache_write"]));
+            tokens += input + output + write;
+            lastModel = model;
+            lastInput = input + cached + write;
+        }
+
+        return models.Count == 0 ? null : new MeterTotals(models, lastModel, lastInput, tokens);
+    }
+
+    /// <summary>
+    /// The usage of the session for the task line (<c>Transcripts.Usage</c>): the token kinds, <c>model</c>,
+    /// <c>models</c> (each with <c>cycles</c>), <c>cycles</c> (one per finished turn), <c>sub_cycles</c> 0 and, with
+    /// <paramref name="step"/>, <c>steps</c>. A turn counts once: its id <c>&lt;sid&gt;:turn&lt;n&gt;</c> goes into
+    /// <paramref name="seen"/>. Null without an event log.
+    /// </summary>
+    public static JsonObject? TurnUsage(string sid, ISet<string>? seen = null, Func<string?, string?>? step = null)
+    {
+        if (!File.Exists(EventLog(sid)))
+        {
+            return null;
+        }
+
+        var models = new JsonObject();
+        var steps = new JsonObject();
+        foreach (var (n, model, at, u) in TurnUsages(sid))
+        {
+            if (seen is not null && !seen.Add($"{sid}:turn{n}"))
+            {
+                continue;
+            }
+
+            if (step?.Invoke(at) is { } key)
+            {
+                if (steps[key] is not JsonObject s)
+                {
+                    steps[key] = s = new JsonObject { ["cycles"] = 0L, ["sub"] = 0L };
+                }
+
+                s["cycles"] = Usage.Int(s["cycles"]) + 1;
+            }
+
+            if (models[model] is not JsonObject m)
+            {
+                models[model] = m = Usage.Zero();
+            }
+
+            foreach (var (kind, value) in u)
+            {
+                m[kind] = Usage.Int(m[kind]) + Usage.Int(value);
+            }
+
+            m["cycles"] = Usage.Int(m["cycles"]) + 1;
+        }
+
+        var result = new JsonObject();
+        foreach (var k in Usage.TokenKinds)
+        {
+            result[k] = models.Sum(p => Usage.Int((p.Value as JsonObject)?[k]));
+        }
+
+        result["model"] = Usage.MaxBy(models, "output");
+        result["models"] = models;
+        result["cycles"] = models.Sum(p => Usage.Int((p.Value as JsonObject)?["cycles"]));
+        result["sub_cycles"] = 0L;
+        if (step is not null)
+        {
+            result["steps"] = steps;
+        }
+
+        return result;
+    }
+
+    // the finished turns with usage: the number of the turn (its aiflow line), the model, the start of the turn and the
+    // usage in our kinds (input without the cached part)
+    private static IEnumerable<(int N, string Model, string? At, JsonObject Usage)> TurnUsages(string sid)
+    {
+        var model = Py.AsString(Read(sid)?["model"]) ?? "default";
+        string? at = null;
+        var n = 0;
         foreach (var e in Events(sid))
         {
-            if (Py.AsString(e["aiflow"]) == "turn" && Py.AsString(e["model"]) is { Length: > 0 } m)
+            if (Py.AsString(e["aiflow"]) == "turn")
             {
-                model = m;
+                n++;
+                at = Py.AsString(e["prompt_at"]);
+                if (Py.AsString(e["model"]) is { Length: > 0 } m)
+                {
+                    model = m;
+                }
+
+                continue;
             }
 
             if (Py.AsString(e["type"]) != "turn.completed" || e["usage"] is not JsonObject u)
@@ -333,21 +428,70 @@ public static partial class HostedSessions
             }
 
             var cached = Usage.Int(u["cached_input_tokens"]);
-            var input = Math.Max(0, Usage.Int(u["input_tokens"]) - cached);
-            var output = Usage.Int(u["output_tokens"]);
-            var write = Usage.Int(u["cache_write_input_tokens"]);
-            var row = models[model] as JsonObject ?? new JsonObject { ["input"] = 0L, ["output"] = 0L, ["cache_read"] = 0L, ["cache_write"] = 0L };
-            row["input"] = Usage.Int(row["input"]) + input;
-            row["output"] = Usage.Int(row["output"]) + output;
-            row["cache_read"] = Usage.Int(row["cache_read"]) + cached;
-            row["cache_write"] = Usage.Int(row["cache_write"]) + write;
-            models[model] = row;
-            tokens += input + output + write;
-            lastModel = model;
-            lastInput = input + cached + write;
+            yield return (n, model, at, new JsonObject
+            {
+                ["input"] = Math.Max(0, Usage.Int(u["input_tokens"]) - cached),
+                ["output"] = Usage.Int(u["output_tokens"]),
+                ["cache_read"] = cached,
+                ["cache_write"] = Usage.Int(u["cache_write_input_tokens"]),
+            });
+        }
+    }
+
+    /// <summary>
+    /// The conversation of the session for reading, in the shape of <c>Transcripts.Messages</c>: the prompt of each
+    /// turn (<c>user</c>), the messages of the agent (<c>assistant</c>), the commands, patches, MCP calls and web
+    /// searches in one line (<c>tool</c>). The time of a message is the start of its turn.
+    /// </summary>
+    public static List<JsonObject> Conversation(string sid)
+    {
+        var output = new List<JsonObject>();
+        JsonNode? at = null;
+        void Add(string who, string? text)
+        {
+            if (text is { } t && t.Trim().Length > 0)
+            {
+                output.Add(new JsonObject { ["who"] = who, ["at"] = at?.DeepClone(), ["text"] = Transcripts.Cut(t.Trim()) });
+            }
         }
 
-        return models.Count == 0 ? null : new MeterTotals(models, lastModel, lastInput, tokens);
+        foreach (var e in Events(sid))
+        {
+            if (Py.AsString(e["aiflow"]) == "turn")
+            {
+                at = e["prompt_at"]?.DeepClone();
+                Add("user", Py.AsString(e["prompt"]));
+                continue;
+            }
+
+            if (Py.AsString(e["type"]) != "item.completed" || e["item"] is not JsonObject item)
+            {
+                continue;
+            }
+
+            switch (Py.AsString(item["type"]))
+            {
+                case "agent_message":
+                    Add("assistant", Py.AsString(item["text"]));
+                    break;
+                case "command_execution":
+                    Add("tool", Transcripts.ToolLine("Bash", new JsonObject { ["command"] = item["command"]?.DeepClone() }));
+                    break;
+                case "file_change":
+                    var files = (item["changes"] as JsonArray ?? []).OfType<JsonObject>()
+                        .Select(c => Py.Str(c["path"]).TrimEnd('\\', '/').Split('\\', '/')[^1]);
+                    Add("tool", "Edit: " + string.Join(", ", files));
+                    break;
+                case "mcp_tool_call":
+                    Add("tool", $"{Py.AsString(item["server"])}.{Py.AsString(item["tool"])}");
+                    break;
+                case "web_search":
+                    Add("tool", Transcripts.ToolLine("WebSearch", new JsonObject { ["query"] = item["query"]?.DeepClone() }));
+                    break;
+            }
+        }
+
+        return output;
     }
 
     [GeneratedRegex(@"^([a-z][a-z0-9]{1,30})-([0-9a-f]{8})$")]

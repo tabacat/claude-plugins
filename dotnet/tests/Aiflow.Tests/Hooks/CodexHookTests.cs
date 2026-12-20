@@ -112,6 +112,85 @@ public sealed class CodexHookCommandTests : HookCase
         Assert.Contains("`docker run --rm t {args}`", Py.Str(output["permissionDecisionReason"]));
     }
 
+    private string Wt => Path.Combine(Root, ".claude", "worktrees", "a");
+
+    private void GuardOfTheWorktree() => Guard(new JsonObject
+    {
+        ["project"] = Root,
+        ["task"] = "a",
+        ["role"] = "worker",
+        ["mode"] = "off",
+        ["cli"] = "codex",
+        ["root"] = Wt,
+    }, HostedSid);
+
+    private JsonObject Pre(string tool, JsonObject input) => new()
+    {
+        ["session_id"] = "0199-thread-of-codex",
+        ["hook_event_name"] = "PreToolUse",
+        ["cwd"] = Wt,
+        ["tool_name"] = tool,
+        ["tool_input"] = input,
+    };
+
+    [Fact]
+    public void A_patch_or_a_shell_write_outside_the_worktree_is_denied()
+    {
+        GuardOfTheWorktree();
+        var outside = Path.Combine(Root, "README.md");
+        var patch = $"*** Begin Patch\n*** Update File: {Path.Combine(Wt, "a.txt")}\n+x\n*** Update File: {outside}\n+y\n*** End Patch\n";
+
+        foreach (var payload in new[]
+        {
+            Pre("apply_patch", new JsonObject { ["input"] = patch }),
+            Pre("shell", new JsonObject { ["command"] = new JsonArray("bash", "-lc", $"echo y > '{outside}'") }),
+        })
+        {
+            var output = Specific(Codex("search-guard", payload));
+            Assert.Equal("deny", Py.Str(output["permissionDecision"]));
+            Assert.Contains("README.md", Py.Str(output["permissionDecisionReason"]));
+        }
+
+        var inside = $"*** Begin Patch\n*** Add File: {Path.Combine(Wt, "b.txt")}\n+x\n*** End Patch\n";
+        Assert.Null(Codex("search-guard", Pre("apply_patch", new JsonObject { ["input"] = inside })));
+    }
+
+    [Fact]
+    public void The_end_of_a_turn_wakes_the_project_by_the_aiflow_session_not_the_thread()
+    {
+        var monitor = new FileLock(Path.Combine(Store.Runs, "monitor.lock")); // the service runs the passes
+        Assert.True(monitor.Acquire());
+        try
+        {
+            Add("a", new JsonObject
+            {
+                ["state"] = "in_progress",
+                ["sessions"] = new JsonObject
+                {
+                    ["worker"] = new JsonArray(new JsonObject { ["id"] = HostedSid, ["session_id"] = HostedSid, ["tool"] = "codex" }),
+                },
+            });
+            var payload = new JsonObject
+            {
+                ["session_id"] = "0199-thread-of-codex",
+                ["hook_event_name"] = "Stop",
+                ["cwd"] = Path.Combine(Root, "docs"), // not the worktree: only the session id ties it to the task
+            };
+
+            var key = PanelLinks.ProjectKey(Root);
+            Assert.Null(Codex("session-end", payload));
+            Assert.Equal([key], Pokes);
+
+            Environment.SetEnvironmentVariable(CodexHook.SessionVariable, null); // without the variable: the thread id
+            Assert.Null(Codex("session-end", payload));
+            Assert.Equal([key], Pokes);
+        }
+        finally
+        {
+            monitor.Release();
+        }
+    }
+
     [Fact]
     public void A_symbol_search_is_left_alone_on_codex()
     {

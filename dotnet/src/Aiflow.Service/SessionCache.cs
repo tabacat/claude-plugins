@@ -119,13 +119,27 @@ public sealed class SessionCache(ServiceSeams seams) : ISessionCache
         {
             if (_seams.RecentAgents(_root) is { } recent && recent.At > SessionsAt)
             {
-                // the answer holds the Claude Code sessions only: the hosted ones are read from their records (files)
+                // the answer holds the Claude Code sessions only: the hosted ones are read again from their records
+                // (files, fast), else the fresh timestamp would keep them as they were at the last full load
                 var merged = new Dictionary<string, JsonObject>(recent.Sessions);
-                foreach (var (sid, s) in Sessions)
+                try
                 {
-                    if (Aiflow.Tools.Sessions.HostedSessions.ToolOf(sid) is not null)
+                    foreach (var cli in Aiflow.Tools.Sessions.SessionClis.HostedOf(_root))
                     {
-                        merged[sid] = s;
+                        foreach (var (sid, s) in cli.Sessions())
+                        {
+                            merged[sid] = s;
+                        }
+                    }
+                }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException or AiflowError)
+                {
+                    foreach (var (sid, s) in Sessions)
+                    {
+                        if (Aiflow.Tools.Sessions.HostedSessions.ToolOf(sid) is not null)
+                        {
+                            merged[sid] = s;
+                        }
                     }
                 }
 

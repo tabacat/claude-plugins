@@ -137,10 +137,11 @@ public abstract class HostedCli(string root, HostedSeams? seams = null) : IAgent
         return Turn(sid, spec.Prompt ?? OpeningPrompt);
     }
 
-    // the settings of the turns: a resume may change the model, the effort, the window, the folders and the mode
+    // the settings of the turns: a resume may change the model, the effort, the window, the folders and the mode. A
+    // model of Claude Code (left in a role row whose tool changed) is not passed: the CLI keeps its default model.
     private static void Apply(JsonObject record, LaunchSpec spec)
     {
-        if (spec.Model is { Length: > 0 })
+        if (spec.Model is { Length: > 0 } && !Models.IsClaudeModel(spec.Model))
         {
             record["model"] = spec.Model;
         }

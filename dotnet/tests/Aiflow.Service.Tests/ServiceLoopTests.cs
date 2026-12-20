@@ -661,6 +661,38 @@ public sealed class SessionCacheTests : ServiceCase
     }
 
     [Fact]
+    public void Hosted_sessions_are_read_again_with_each_adopted_answer()
+    {
+        var reads = 0;
+        var cache = new SessionCache(Seams with
+        {
+            Clock = TimeProvider.System,
+            Claude = _ => { reads++; return Claude; },
+            RecentAgents = _ => (DateTimeOffset.UtcNow,
+                new Dictionary<string, JsonObject> { ["s1"] = new() { ["state"] = "working" } }),
+        });
+        Assert.False(cache.Get("k", Store).Sessions!.ContainsKey("codex-1a2b3c4d"));
+
+        Aiflow.Tools.Sessions.HostedSessions.Write(new JsonObject
+        {
+            ["sid"] = "codex-1a2b3c4d",
+            ["tool"] = "codex",
+            ["root"] = Aiflow.Tools.ClaudeEnv.NormCase(Path.GetFullPath(Store.Root)),
+            ["cwd"] = Store.Root,
+            ["status"] = "idle",
+            ["name"] = "worker: a",
+        });
+        Thread.Sleep(20); // the next answer of a queue pass is newer
+        var (sessions, _, _) = cache.Get("k", Store);
+        Assert.Equal(("done", "working"), (Py.AsString(sessions!["codex-1a2b3c4d"]?["state"]), Py.AsString(sessions["s1"]?["state"])));
+
+        Aiflow.Tools.Sessions.HostedSessions.Remove("codex-1a2b3c4d");
+        Thread.Sleep(20);
+        Assert.False(cache.Get("k", Store).Sessions!.ContainsKey("codex-1a2b3c4d"));
+        Assert.Equal(0, reads); // the hosted sessions are files: no `claude agents`
+    }
+
+    [Fact]
     public void First_load_does_not_wait()
     {
         using var gate = new ManualResetEventSlim(false);

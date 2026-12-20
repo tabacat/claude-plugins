@@ -228,6 +228,86 @@ public sealed class HostedSessionsTests : IDisposable
     }
 
     [Fact]
+    public void The_cost_comes_from_an_own_price_and_the_context_from_the_launch_window_or_an_own_window()
+    {
+        var (sid, _) = _codex.Cli.Launch(new LaunchSpec { Name = "x", Prompt = "go", Model = "gpt-5.2" });
+        _codex.Cli.Resume(sid!, "again", new LaunchSpec());
+
+        // no window of the launch and none known for the model: no share
+        Assert.Null(SessionMeter.Measure(sid!, "gpt-5.2", 0, Prices.Table(), Prices.Windows()).Context);
+        // the window of the launch (`*_context`): the input of the last turn, 1200, over 4000
+        Assert.Equal(30, SessionMeter.Measure(sid!, "gpt-5.2", 4000, Prices.Table(), Prices.Windows()).Context);
+
+        PyJson.Write(Path.Combine(_env.AiflowHome, "config.json"), new JsonObject
+        {
+            ["prices"] = new JsonObject { ["gpt-5"] = new JsonObject { ["input"] = 1.0, ["output"] = 10.0, ["cache_read"] = 0.1 } },
+            ["context_windows"] = new JsonObject { ["gpt-5"] = 10_000 },
+        });
+        var meta = SessionMeter.Measure(sid!, "gpt-5.2", 0, Prices.Table(), Prices.Windows());
+
+        // 2000 input, 600 output, 400 cached, per million tokens
+        Assert.Equal((2000 * 1.0 + 600 * 10.0 + 400 * 0.1) / 1_000_000, meta.Cost!.Value, 9);
+        Assert.Equal(12, meta.Context);
+    }
+
+    [Fact]
+    public void The_task_usage_counts_each_turn_once_with_its_step()
+    {
+        var (sid, _) = _codex.Cli.Launch(new LaunchSpec { Name = "x", Prompt = "go", Model = "gpt-5.2" });
+        _codex.Cli.Resume(sid!, "again", new LaunchSpec());
+
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        var usage = Transcripts.Usage(sid!, seen, at => at is null ? null : "work")!;
+
+        Assert.Equal((2000L, 600L, 400L, 2L, 0L), (Py.Int(usage["input"]), Py.Int(usage["output"]), Py.Int(usage["cache_read"]),
+            Py.Int(usage["cycles"]), Py.Int(usage["sub_cycles"])));
+        Assert.Equal("gpt-5.2", Py.AsString(usage["model"]));
+        Assert.Equal(2L, Py.Int(usage["models"]!["gpt-5.2"]!["cycles"]));
+        Assert.Equal(2L, Py.Int(usage["steps"]!["work"]!["cycles"]));
+
+        var again = Transcripts.Usage(sid!, seen)!; // counted in another session of the task already
+        Assert.Equal((0L, 0L), (Py.Int(again["input"]), Py.Int(again["cycles"])));
+        Assert.Null(Transcripts.Usage("codex-00000000"));
+    }
+
+    [Fact]
+    public void The_conversation_has_the_prompts_the_answers_and_the_tools_in_one_line()
+    {
+        var (sid, _) = _codex.Cli.Launch(new LaunchSpec { Name = "x", Prompt = "do it" });
+        foreach (var item in new[]
+        {
+            new JsonObject { ["type"] = "command_execution", ["command"] = "git   status", ["exit_code"] = 0 },
+            new JsonObject { ["type"] = "file_change", ["changes"] = new JsonArray(new JsonObject { ["path"] = "src/A.cs" }) },
+            new JsonObject { ["type"] = "mcp_tool_call", ["server"] = "aiflow", ["tool"] = "aiflow_tasks" },
+            new JsonObject { ["type"] = "reasoning", ["text"] = "hidden" },
+        })
+        {
+            HostedSessions.Append(sid!, PyJson.Line(new JsonObject { ["type"] = "item.completed", ["item"] = item }));
+        }
+
+        var (messages, total) = Transcripts.Messages(sid!);
+
+        Assert.Equal(5, total);
+        Assert.Equal(
+            [("user", "do it"), ("assistant", "done"), ("tool", "Bash: git status"), ("tool", "Edit: A.cs"), ("tool", "aiflow.aiflow_tasks")],
+            messages.Select(m => (Py.Str(m["who"]), Py.Str(m["text"]))));
+        Assert.All(messages, m => Assert.NotNull(Py.AsString(m["at"])));
+        Assert.Equal(2, Transcripts.Messages(sid!, limit: 2).Messages.Count);
+    }
+
+    [Theory]
+    [InlineData("opus")]
+    [InlineData("sonnet[1m]")]
+    [InlineData("claude-opus-5-5")]
+    public void A_model_of_claude_code_left_in_the_row_is_not_passed_to_codex(string model)
+    {
+        var (sid, _) = _codex.Cli.Launch(new LaunchSpec { Name = "x", Prompt = "go", Model = model });
+
+        Assert.DoesNotContain(Argv(_codex.Turns[^1]), a => a.StartsWith("model=", StringComparison.Ordinal));
+        Assert.Null(HostedSessions.Read(sid!)!["model"]);
+    }
+
+    [Fact]
     public void Toml_strings_escape_quotes_backslashes_and_new_lines()
     {
         Assert.Equal("\"a\\\"b\\\\c\\nd\"", CodexCli.Toml("a\"b\\c\nd"));

@@ -159,6 +159,16 @@ public static partial class Models
             + " Fix the reviewer model in the panel (Settings) or reviewer_model in .aiflow/config.json");
     }
 
+    /// <summary>
+    /// A model of Claude Code: an alias (<c>fable</c>, <c>opus</c>, <c>sonnet</c>, <c>haiku</c>, …, also with
+    /// <c>[1m]</c>) or a <c>claude-…</c> id. Another CLI does not know it: a role row whose tool changed keeps the model
+    /// of Claude Code until the person picks another, and the session then runs on the default model of its CLI.
+    /// </summary>
+    public static bool IsClaudeModel(string? model) => model is { Length: > 0 } m && ClaudeModel().IsMatch(m);
+
+    [GeneratedRegex(@"^(?:claude-.+|fable|mythos|opus|opusplan|sonnet|haiku|best|default)(?:\[1m\])?$", RegexOptions.IgnoreCase)]
+    private static partial Regex ClaudeModel();
+
     /// <summary><c>MODEL_NAME_RE</c>: an alias (fable, opus, sonnet, haiku) or a full id.</summary>
     [GeneratedRegex(@"^[A-Za-z0-9][A-Za-z0-9._\-\[\]]{0,63}$")]
     private static partial Regex ModelName();

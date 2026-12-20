@@ -118,6 +118,79 @@ public sealed class CodexSessionTests : ProjectCase
     }
 
     [Fact]
+    public void A_planner_on_claude_hands_over_to_a_worker_on_codex()
+    {
+        SetConfig(new JsonObject { ["worker_tool"] = "codex" });
+        Add("a");
+        Tick();
+        Assert.Equal("aiflow:planner", Py.Str(LastLaunched["agent"]));
+        Assert.Empty(Codex.Turns);
+
+        Claude.FinishTurn(Py.Str(Entry("a", "planner")["id"]), "done");
+        Report("a", "planner", "delegate", summary: "поручаю");
+        Tick();
+
+        var worker = Entry("a", "worker");
+        Assert.Equal("codex", Py.AsString(worker["tool"]));
+        Assert.Single(Claude.Launched);
+        Assert.Contains("aiflow:worker", Py.Str(HostedSessions.Read(Py.Str(worker["id"]))!["agent"]));
+    }
+
+    [Fact]
+    public void A_model_of_claude_code_saved_for_the_role_stays_out_of_the_codex_session()
+    {
+        SetConfig(new JsonObject { ["planner_tool"] = "codex", ["planner_model"] = "opus" });
+        Add("a");
+        Tick();
+
+        var sid = Py.Str(Entry("a", "planner")["id"]);
+        Assert.Null(HostedSessions.Read(sid)!["model"]);
+        Assert.DoesNotContain((JsonArray)Codex.Turns[^1]["argv"]!, a => Py.Str(a).StartsWith("model=", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void A_codex_session_that_waits_for_the_human_goes_on_when_its_console_runs_a_turn()
+    {
+        SetConfig(new JsonObject { ["planner_tool"] = "codex" });
+        Add("a");
+        Tick();
+        var sid = Py.Str(Entry("a", "planner")["id"]);
+        EndTurn(sid);
+        Report("a", "planner", "blocked", summary: "нет доступа к базе");
+        Tick();
+        Assert.Equal("needs_human", State("a"));
+
+        Codex.Cli.Resume(sid, "доступ выдан", new LaunchSpec()); // the human answered in the console
+        Tick();
+
+        Assert.Equal("planning", State("a"));
+    }
+
+    [Fact]
+    public void The_codex_sessions_of_a_merged_task_are_removed_after_the_keep_days()
+    {
+        var (sid, _) = Codex.Cli.Launch(new LaunchSpec { Name = "worker: a", Prompt = "go" });
+        Codex.Finish(sid!);
+        Add("a", new JsonObject
+        {
+            ["state"] = "merged",
+            ["pr"] = 1,
+            ["sessions"] = new JsonObject
+            {
+                ["worker"] = new JsonArray(new JsonObject { ["id"] = sid, ["session_id"] = sid, ["tool"] = "codex" }),
+            },
+        });
+        Tick();
+        Assert.NotNull(HostedSessions.Read(sid!));
+
+        Patch("a", new JsonObject { ["state_at"] = Ago(15 * 24 * 60) });
+        Tick();
+
+        Assert.Null(HostedSessions.Read(sid!));
+        Assert.Empty(Claude.Removed);
+    }
+
+    [Fact]
     public void A_crashed_turn_is_a_failed_turn_with_its_last_lines()
     {
         SetConfig(new JsonObject { ["worker_tool"] = "codex" });

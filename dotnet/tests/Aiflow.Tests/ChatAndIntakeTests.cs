@@ -30,6 +30,68 @@ public sealed class ChatAndIntakeTests : CliCase
     }
 
     [Fact]
+    public void ChatOnCodexAttachesTheConsoleOfTheHostedSession()
+    {
+        var codex = new FakeCodex(Root);
+        Hosted = codex.Seams;
+        Store.SetConfig("coordinator_tool", "codex");
+
+        var (code, _, stderr) = Run("chat");
+
+        Assert.Equal((0, string.Empty), (code, stderr));
+        Assert.Empty(Claude.Launched);
+        var (argv, cwd, _) = Assert.Single(Attached);
+        var sid = argv[^1];
+        Assert.Equal("codex", Aiflow.Tools.Sessions.HostedSessions.ToolOf(sid));
+        Assert.Equal(["aiflow", "session-view", sid], argv.ToArray());
+        Assert.Equal(Root, cwd);
+        Assert.Single(codex.Turns);
+
+        (code, _, _) = Run("chat");
+        Assert.Equal(0, code);
+        Assert.Single(codex.Turns); // the same chat: no new session
+        Assert.Equal(sid, Attached[^1].Argv[^1]);
+    }
+
+    [Fact]
+    public void SessionViewOpensTheConversationOfCodexAfterTheTurn()
+    {
+        var codex = new FakeCodex(Root);
+        Hosted = codex.Seams;
+        var (sid, _) = codex.Cli.Launch(new Aiflow.Tools.Sessions.LaunchSpec { Name = "x", Prompt = "go" });
+
+        var (code, stdout, stderr) = Run("session-view", sid!);
+
+        Assert.Equal((0, string.Empty), (code, stderr));
+        Assert.Contains("done", stdout); // the turn that ran, then the conversation
+        var (argv, cwd, env) = Assert.Single(Attached);
+        Assert.Equal(["/fake/bin/codex", "resume", $"thread-{sid}", "-C", Root], argv.Take(5));
+        Assert.Equal((Root, sid), (cwd, env["AIFLOW_SESSION"]));
+        Assert.False(File.Exists(Aiflow.Tools.Sessions.HostedSessions.ViewMarker(sid!)));
+    }
+
+    [Fact]
+    public void SessionViewOfASessionWithoutAThreadSaysSoAndOpensNothing()
+    {
+        Hosted = new FakeCodex(Root).Seams;
+        const string Sid = "codex-0a1b2c3d";
+        Aiflow.Tools.Sessions.HostedSessions.Write(new System.Text.Json.Nodes.JsonObject
+        {
+            ["sid"] = Sid,
+            ["tool"] = "codex",
+            ["root"] = Root,
+            ["cwd"] = Root,
+            ["status"] = "idle",
+        });
+
+        var (code, stdout, _) = Run("session-view", Sid);
+
+        Assert.Equal(1, code);
+        Assert.Contains("ещё нет разговора", stdout);
+        Assert.Empty(Attached);
+    }
+
+    [Fact]
     public void ChatNeedsAnInitializedRepository()
     {
         File.Delete(Path.Combine(Root, ".aiflow", "config.json"));

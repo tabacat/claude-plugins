@@ -63,7 +63,7 @@ public static class HostedCommands
                 c.Stdout.Write("! " + error + "\n");
             }
 
-            var cli = new CodexCli(Py.Str(record["root"]));
+            var cli = new CodexCli(Py.Str(record["root"]), c.Seams.Hosted);
             if (Py.AsString(record["tool"]) != cli.Tool || cli.Interactive(sid) is not { } command)
             {
                 c.Stdout.Write(shown == 0

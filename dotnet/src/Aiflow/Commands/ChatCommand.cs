@@ -21,7 +21,7 @@ public static class ChatCommand
             throw new AiflowError(L("репозиторий не инициализирован: aiflow init", "the repository is not set up: aiflow init"));
         }
 
-        var clis = Aiflow.Tools.Sessions.SessionClis.Of((c.Seams.Claude ?? Claude.Create)(root), root);
+        var clis = Aiflow.Tools.Sessions.SessionClis.Of((c.Seams.Claude ?? Claude.Create)(root), root, c.Seams.Hosted);
         var (sid, started) = Coordinator.Open(store, clis);
         c.Print(started ? L("Запустил координатора.", "Started the coordinator.") : L("Подключаюсь к координатору.", "Connecting to the coordinator."));
         c.Stdout.Write($"\u001b]0;{CliContext.Name(root)}\u0007"); // OSC 0: the title of the terminal tab

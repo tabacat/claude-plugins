@@ -140,6 +140,9 @@ public static class HostedTurn
             info.ArgumentList.Add(a);
         }
 
+        // the folder of the turn is cwd: a shell or git in it must not trust the PWD inherited from the host
+        info.Environment.Remove("PWD");
+        info.Environment.Remove("OLDPWD");
         foreach (var (k, v) in env)
         {
             info.Environment[k] = v;

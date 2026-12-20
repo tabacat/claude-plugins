@@ -812,14 +812,17 @@ Codex aiflow runs the session itself (`codex exec`, resumed with `codex exec res
 `.claude/worktrees/<id>` with `git worktree add`, passes the role model, the effort (only levels of the
 catalogue) and a short preamble, and wakes the queue when a turn ends. A crashed turn becomes a failed turn with
 the last lines of its log. The panel console shows the running turn read-only, then opens `codex resume`
-interactively. Tokens come from the event log; the cost appears only when `prices` has the model.
+interactively (outside the panel: `aiflow session-view <sid>`). The panel shows the conversation and the task
+usage of the session; tokens come from the event log, and the cost appears only when `prices` has the model. A
+Claude model left in the role row (`opus`, `sonnet`, `claude-…`) is not passed to Codex: it keeps its default
+model.
 
 Limitations on Codex:
 - The sandbox is `workspace-write` with network access and no approval prompts; `bypassPermissions` gives
   `danger-full-access`. `acceptEdits` never asks: the session works without questions.
 - The search guard is off (Codex has no language server tool and no subagents). The write boundary and the test
   command run through `aiflow hook … --cli codex` only if the installed Codex runs the hooks passed to it.
-- The panel shows no conversation of a Codex session, only the meter and the last words.
+- The conversation in the panel has the prompts, the answers and one line per tool call, not the reasoning.
 
 Preparing the worktree. A fresh worktree has neither restored packages nor `node_modules`. The
 language server (LSP) answers incompletely there or does not start at all, and the worker's first build
