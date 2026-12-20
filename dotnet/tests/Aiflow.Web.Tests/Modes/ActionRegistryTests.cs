@@ -37,6 +37,7 @@ public sealed class ActionRegistryTests
         ("get_version", LocalOnly, ActionNeed.None),
         ("open_url", LocalOnly, ActionNeed.None),
         ("open_folder", LocalOnly, ActionNeed.Store),
+        ("open_attached_folder", LocalOnly, ActionNeed.Store),
         ("set_lang", LocalOnly, ActionNeed.None),
         ("forget", LocalOnly, ActionNeed.Store),
         ("probe_project", LocalOnly, ActionNeed.None),
@@ -58,17 +59,30 @@ public sealed class ActionRegistryTests
         ("set_limits_warn_percent", LocalOnly, ActionNeed.None),
         ("set_limits_pace_notify", LocalOnly, ActionNeed.None),
         ("set_limits_on_exhausted", LocalOnly, ActionNeed.None),
+        ("set_claude_usage_poll", LocalOnly, ActionNeed.None),
         ("set_opencode_key", LocalOnly, ActionNeed.None),
         ("refresh_limits", LocalOnly, ActionNeed.None),
         ("get_machine_settings", LocalOnly, ActionNeed.None),
         ("goal_rounds", Remote, ActionNeed.Init),
         ("project_groups", LocalOnly, ActionNeed.None),
+        ("get_default_config", LocalOnly, ActionNeed.None),
+        ("set_default_config", LocalOnly, ActionNeed.None),
+        ("set_ui_port", LocalOnly, ActionNeed.None),
+        ("set_tick_seconds", LocalOnly, ActionNeed.None),
+        ("get_tools", LocalOnly, ActionNeed.None),
+        ("check_tool", LocalOnly, ActionNeed.None),
+        ("set_tool", LocalOnly, ActionNeed.None),
+        ("add_tool", LocalOnly, ActionNeed.None),
+        ("remove_tool", LocalOnly, ActionNeed.None),
+        ("refresh_tool_models", LocalOnly, ActionNeed.None),
+        ("tool_login", LocalOnly, ActionNeed.None),
+        ("finish_tools_setup", LocalOnly, ActionNeed.None),
     ];
 
     [Fact]
     public void Registry_has_every_action_in_order_with_its_rights_and_needs()
     {
-        Assert.Equal(52, ActionRegistry.All.Count);
+        Assert.Equal(66, ActionRegistry.All.Count);
         Assert.Equal(Expected, ActionRegistry.All.Select(a => (a.Name, a.RemoteOk, a.Need)));
         Assert.Equal(20, ActionRegistry.All.Count(a => a.RemoteOk));
     }

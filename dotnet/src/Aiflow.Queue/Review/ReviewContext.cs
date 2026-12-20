@@ -21,6 +21,9 @@ public sealed class ReviewContext(TimeProvider? clock = null)
 
     public long? Round { get; set; }
 
+    /// <summary>The attached folders the reviewer may read (outside the repository): its permission allows them.</summary>
+    public IReadOnlyList<string> Folders { get; set; } = [];
+
     /// <summary>When the current phase started (<c>phase_since</c>).</summary>
     public string? PhaseSince { get; private set; }
 

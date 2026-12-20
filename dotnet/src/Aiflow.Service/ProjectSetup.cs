@@ -36,7 +36,9 @@ public static class ProjectSetup
         var configPath = Path.Combine(store.Runs, "config.json");
         if (!File.Exists(configPath))
         {
-            var cfg = Settings.DefaultConfig();
+            // the defaults for all projects of the service file over the built-in ones; the project's own keys (base
+            // branch, description, commands) only from the built-in values and the command line
+            var cfg = store.DefaultsConfig();
             if (!string.IsNullOrEmpty(baseBranch))
             {
                 cfg["base_branch"] = baseBranch;
@@ -111,7 +113,7 @@ public static class ProjectSetup
     // the line of setup_desktop_preview and whether launch.json was written (false: left as it was, the line says why)
     private static (string Line, bool Changed) DesktopPreview(string root, IReadOnlyList<string>? command)
     {
-        var port = Port(ServiceClient.GlobalConfig()["ui_port"]);
+        var port = GlobalSettings.Read().UiPort is var p and not 0 ? p : GlobalSettings.DefaultUiPort;
         var entries = new List<JsonNode>
         {
             // connect to the panel that the service already runs
@@ -320,20 +322,6 @@ public static class ProjectSetup
             + "): " + (error.Length <= 200 ? error : error[..200])
             + L(". Проверьте аккаунт gh (gh_account в .aiflow/config.json) и запустите aiflow init снова",
                 ". Check the gh account (gh_account in .aiflow/config.json) and run aiflow init again"), false);
-    }
-
-    // int(global_config().get("ui_port") or DEFAULT_PORT)
-    private static int Port(JsonNode? value)
-    {
-        if (!Py.Truthy(value))
-        {
-            return ServiceClient.DefaultPort;
-        }
-
-        return int.TryParse(Py.Str(value).Trim(), NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var port)
-            ? port
-            : throw new AiflowError(L($"ui_port в ~/.aiflow/config.json — не число: {Py.Str(value)}",
-                $"ui_port in ~/.aiflow/config.json is not a number: {Py.Str(value)}"));
     }
 
     // str.splitlines

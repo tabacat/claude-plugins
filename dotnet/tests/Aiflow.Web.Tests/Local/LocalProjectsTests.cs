@@ -69,6 +69,29 @@ public sealed class LocalProjectsTests() : LocalCase("en"), IDisposable
     }
 
     [Fact]
+    public async Task State_has_the_attached_folders_with_their_status_only_when_some_are_set()
+    {
+        var projects = new LocalProjects(() => [_project.Root], TimeProvider.System, NoPanel.Instance);
+        Assert.False((await projects.ProjectsAsync(CancellationToken.None))[0].ContainsKey("folders"));
+
+        var design = Path.Combine(_project.Tmp, "design-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(design);
+        File.WriteAllText(Path.Combine(design, "a.md"), "a");
+        var gone = Path.Combine(_project.Tmp, "gone");
+        _project.Store.UpdateConfig(new Dictionary<string, JsonNode?>
+        {
+            ["folders"] = new JsonArray(
+                new JsonObject { ["path"] = design, ["label"] = "UI", ["roles"] = new JsonArray("worker") },
+                new JsonObject { ["path"] = gone, ["label"] = "Old", ["roles"] = new JsonArray("reviewer") }),
+        }, []);
+
+        var folders = (await projects.ProjectsAsync(CancellationToken.None))[0]["folders"]!.AsArray();
+        Assert.Equal([("UI", "ok", 1L), ("Old", "missing", 0L)],
+            folders.Select(f => (Py.Str(f!["label"]), Py.Str(f["status"]), (long)f["files"]!)));
+        Assert.Equal("read", Py.Str(folders[0]!["access"]));
+    }
+
+    [Fact]
     public async Task Store_and_cache_are_kept_between_calls()
     {
         AddMerged("a");

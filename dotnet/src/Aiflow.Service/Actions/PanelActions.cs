@@ -30,7 +30,7 @@ public sealed partial class PanelActions
     public static IReadOnlyDictionary<string, ActionHandler> Handlers(PanelContext context)
     {
         var a = new PanelActions(context);
-        return new Dictionary<string, ActionHandler>(StringComparer.Ordinal)
+        var handlers = new Dictionary<string, ActionHandler>(StringComparer.Ordinal)
         {
             ["tick"] = a.Tick,
             ["pause"] = (s, b, o) => a.Pause(s!, o),
@@ -55,9 +55,14 @@ public sealed partial class PanelActions
             ["get_settings"] = (s, b, o) => a.GetSettings(s!, b, o),
             ["get_project_config"] = (s, b, o) => a.GetProjectConfig(s!, b, o),
             ["set_project_config"] = (s, b, o) => a.SetProjectConfig(s!, b, o),
+            ["get_default_config"] = (_, b, _) => a.GetDefaultConfig(b),
+            ["set_default_config"] = (_, b, _) => a.SetDefaultConfig(b),
+            ["set_ui_port"] = (_, b, _) => a.SetUiPort(b),
+            ["set_tick_seconds"] = (_, b, _) => a.SetTickSeconds(b),
             ["get_version"] = (_, _, o) => (200, new JsonObject { ["version"] = a.Version(o) }),
             ["open_url"] = (_, b, _) => a.OpenUrl(b),
             ["open_folder"] = (s, _, _) => a.OpenFolder(s!),
+            ["open_attached_folder"] = (s, b, _) => a.OpenAttachedFolder(s!, b),
             ["set_lang"] = (_, b, _) => a.SetLang(b),
             ["forget"] = (s, _, _) => a.Forget(s!),
             ["probe_project"] = (_, b, _) => a.ProbeProject(b),
@@ -79,12 +84,15 @@ public sealed partial class PanelActions
             ["set_limits_warn_percent"] = (_, b, _) => SetGlobal(GlobalSettings.LimitsWarnPercent, b),
             ["set_limits_pace_notify"] = (_, b, _) => SetGlobal(GlobalSettings.LimitsPaceNotify, b),
             ["set_limits_on_exhausted"] = (_, b, _) => SetGlobal(GlobalSettings.LimitsOnExhausted, b),
+            ["set_claude_usage_poll"] = (_, b, _) => SetGlobal(GlobalSettings.ClaudeUsagePoll, b),
             ["set_opencode_key"] = (_, b, _) => a.SetOpencodeKey(b),
             ["refresh_limits"] = (_, _, _) => a.RefreshLimits(),
             ["get_machine_settings"] = (_, _, _) => (200, MachineSettings(new JsonObject())),
             ["goal_rounds"] = (s, b, _) => a.GoalRounds(s!, b),
             ["project_groups"] = (_, b, _) => a.ProjectGroupsAction(b),
         };
+        a.AddToolHandlers(handlers);
+        return handlers;
     }
 
     /// <summary>
@@ -218,6 +226,25 @@ public sealed partial class PanelActions
     // only the root of the project from the registry: no path is taken from the request
     private (int, JsonObject) OpenFolder(Store store) =>
         _c.Opener.OpenFolder(store.Root) ? Ok() : Error(400, L("папку проекта не открыть", "cannot open the project folder"));
+
+    /// <summary>
+    /// <c>open_attached_folder</c> <c>{value: path}</c>: opens a folder attached to the project. Only a path from the
+    /// project's <c>folders</c> is opened, and only when it is on disk.
+    /// </summary>
+    private (int, JsonObject) OpenAttachedFolder(Store store, JsonObject body)
+    {
+        if (AttachedFolders.Find(store.Config(), Value(body)) is not { } folder)
+        {
+            return Error(400, L("папка не подключена к проекту", "the folder is not attached to the project"));
+        }
+
+        if (!Directory.Exists(folder.Path))
+        {
+            return Error(400, L("папки нет на диске", "the folder is not on disk"));
+        }
+
+        return _c.Opener.OpenFolder(folder.Path) ? Ok() : Error(400, L("папку не открыть", "cannot open the folder"));
+    }
 
     // the language of the interface: one for the whole service, not per project
     private (int, JsonObject) SetLang(JsonObject body)
@@ -1092,11 +1119,14 @@ public sealed partial class PanelActions
     private static JsonObject MachineSettings(JsonObject output)
     {
         var global = GlobalSettings.Read();
+        output[GlobalSettings.UiPort] = global.UiPort;
+        output[GlobalSettings.TickSeconds] = global.TickSeconds;
         output[GlobalSettings.SessionOpen] = global.SessionOpen;
         output[GlobalSettings.ConsoleKeepTabs] = global.ConsoleKeepTabs;
         output[GlobalSettings.LimitsWarnPercent] = global.WarnPercent;
         output[GlobalSettings.LimitsPaceNotify] = global.PaceNotify;
         output[GlobalSettings.LimitsOnExhausted] = global.OnExhausted;
+        output[GlobalSettings.ClaudeUsagePoll] = global.ClaudeUsagePoll;
         output["opencode_key_set"] = GlobalSettings.KeySet();
         return output;
     }

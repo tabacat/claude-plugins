@@ -19,11 +19,18 @@ public sealed class FakeUsageHttp : HttpMessageHandler
     /// <summary>The request ends as the timeout of HttpClient ends it.</summary>
     public bool TimedOut { get; set; }
 
+    /// <summary>The <c>retry-after</c> of the answer, null: none.</summary>
+    public TimeSpan? RetryAfter { get; set; }
+
     public List<(string Url, string? Authorization)> Requests { get; } = [];
+
+    /// <summary>The headers of the last request, one <c>name: value</c> line each.</summary>
+    public string LastHeaders { get; private set; } = string.Empty;
 
     protected override HttpResponseMessage Send(HttpRequestMessage request, CancellationToken cancellationToken)
     {
         Requests.Add((request.RequestUri!.ToString(), request.Headers.Authorization?.ToString()));
+        LastHeaders = string.Join("\n", request.Headers.Select(h => $"{h.Key}: {string.Join(" ", h.Value)}"));
         if (Down)
         {
             throw new HttpRequestException("connection refused");
@@ -34,7 +41,13 @@ public sealed class FakeUsageHttp : HttpMessageHandler
             throw new TaskCanceledException("the request timed out", new TimeoutException());
         }
 
-        return new HttpResponseMessage(Status) { Content = new StringContent(Body, Encoding.UTF8, "application/json") };
+        var response = new HttpResponseMessage(Status) { Content = new StringContent(Body, Encoding.UTF8, "application/json") };
+        if (RetryAfter is { } wait)
+        {
+            response.Headers.RetryAfter = new System.Net.Http.Headers.RetryConditionHeaderValue(wait);
+        }
+
+        return response;
     }
 
     protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
@@ -295,6 +308,125 @@ public sealed class OpencodeUsageTests
     }
 }
 
+/// <summary>The Claude usage endpoint: the login file, the request, its answers; the merge with the snapshot.</summary>
+public sealed class ClaudeUsageTests : ServiceCase
+{
+    private static readonly DateTimeOffset Now = new(2026, 3, 1, 10, 0, 0, TimeSpan.Zero);
+
+    private static string Usage(double fiveHour, DateTimeOffset reset) => PyJson.Line(new JsonObject
+    {
+        ["five_hour"] = new JsonObject { ["utilization"] = fiveHour, ["resets_at"] = Time.Iso(reset) },
+        ["seven_day"] = null,
+    });
+
+    [Fact]
+    public void Answer_gives_the_windows_and_the_token_goes_as_bearer_with_the_oauth_headers()
+    {
+        var http = new FakeUsageHttp { Body = Usage(37.5, Now.AddHours(2)) };
+
+        var answer = ClaudeUsage.Fetch("tok-1", http);
+
+        Assert.Equal((ClaudeUsage.Url, "Bearer tok-1"), Assert.Single(http.Requests));
+        Assert.Contains("anthropic-beta: oauth-2025-04-20", http.LastHeaders, StringComparison.Ordinal);
+        Assert.Contains("User-Agent: claude-cli/", http.LastHeaders, StringComparison.Ordinal);
+        Assert.Equal((ClaudeUsage.Outcome.Ok, (string?)null), (answer.Outcome, answer.Reason));
+        var w = Assert.Single(answer.Windows); // the null week is left out
+        Assert.Equal(("five_hour", 37.5, Now.AddHours(2)), (w.Id, w.UsedPercent, w.ResetsAt!.Value));
+    }
+
+    [Fact]
+    public void Window_without_a_reset_has_not_started_and_a_body_that_is_not_the_usage_is_refused()
+    {
+        var idle = ClaudeUsage.Parse("""{"five_hour": {"utilization": 0, "resets_at": null}, "seven_day": {"utilization": 4, "resets_at": null}}""");
+
+        Assert.Equal([("five_hour", (DateTimeOffset?)null), ("week", null)], idle!.Select(w => (w.Id, w.ResetsAt)));
+        Assert.Null(ClaudeUsage.Parse("<html>"));
+        Assert.Null(ClaudeUsage.Parse("{}"));
+        Assert.Null(ClaudeUsage.Parse("""{"five_hour": {"utilization": "a lot"}}"""));
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.Unauthorized, ClaudeUsage.Outcome.NoLogin, LimitReasons.NoLogin)]
+    [InlineData(HttpStatusCode.Forbidden, ClaudeUsage.Outcome.NoLogin, LimitReasons.NoLogin)]
+    [InlineData(HttpStatusCode.TooManyRequests, ClaudeUsage.Outcome.RateLimited, LimitReasons.RateLimited)]
+    [InlineData(HttpStatusCode.InternalServerError, ClaudeUsage.Outcome.Failed, LimitReasons.BadResponse)]
+    public void Refusals_have_their_outcome_and_reason(HttpStatusCode status, ClaudeUsage.Outcome outcome, string reason)
+    {
+        var answer = ClaudeUsage.Fetch("tok-1", new FakeUsageHttp { Status = status });
+
+        Assert.Equal((outcome, reason, (int)status), (answer.Outcome, answer.Reason, answer.Status!.Value));
+        Assert.Empty(answer.Windows);
+    }
+
+    [Fact]
+    public void Retry_after_of_a_429_is_kept_and_a_dead_network_is_a_network_failure()
+    {
+        var limited = ClaudeUsage.Fetch("tok-1", new FakeUsageHttp { Status = HttpStatusCode.TooManyRequests, RetryAfter = TimeSpan.FromSeconds(90) });
+        var down = ClaudeUsage.Fetch("tok-1", new FakeUsageHttp { Down = true });
+
+        Assert.Equal(TimeSpan.FromSeconds(90), limited.RetryAfter);
+        Assert.Equal((ClaudeUsage.Outcome.Failed, LimitReasons.Network), (down.Outcome, down.Reason));
+    }
+
+    [Fact]
+    public void Login_comes_from_the_credentials_file_and_never_shows_the_token()
+    {
+        var dir = Path.Combine(Project.Tmp, "claude-config");
+        Directory.CreateDirectory(dir);
+        Assert.Null(ClaudeUsage.ReadLogin(dir));
+
+        File.WriteAllText(ClaudeUsage.CredentialsPath(dir), "{broken");
+        Assert.Null(ClaudeUsage.ReadLogin(dir));
+
+        PyJson.Write(ClaudeUsage.CredentialsPath(dir), new JsonObject
+        {
+            ["claudeAiOauth"] = new JsonObject { ["accessToken"] = "tok-secret", ["expiresAt"] = Now.ToUnixTimeMilliseconds() },
+        });
+        var login = ClaudeUsage.ReadLogin(dir)!;
+
+        Assert.Equal(("tok-secret", Now), (login.Token, login.ExpiresAt!.Value));
+        Assert.DoesNotContain("tok-secret", login.ToString(), StringComparison.Ordinal);
+        Assert.Equal(".claude", Path.GetFileName(ClaudeUsage.ConfigDir(_ => null)));
+        Assert.Equal("cfg", ClaudeUsage.ConfigDir(name => name == "CLAUDE_CONFIG_DIR" ? "cfg" : null));
+    }
+
+    [Fact]
+    public void Later_reset_wins_whatever_the_capture_time_and_the_same_window_takes_the_larger_use()
+    {
+        var reset = Now.AddHours(2);
+        var snapOld = new LimitWindowData("five_hour", 90, reset.AddHours(-5)); // the window before
+        var poll = new LimitWindowData("five_hour", 20, reset);
+        var snapSame = new LimitWindowData("five_hour", 25, reset.AddSeconds(30));
+
+        Assert.Same(poll, LimitsMonitor.Choose(snapOld, Now, poll, Now.AddMinutes(-4))!.Value.Window);
+        var same = LimitsMonitor.Choose(snapSame, Now.AddMinutes(-1), poll, Now)!.Value;
+        Assert.Equal((25.0, reset), (same.Window.UsedPercent, same.Window.ResetsAt!.Value)); // the poll's reset, the larger use
+        Assert.Same(snapSame, same.Source);
+        Assert.Null(LimitsMonitor.Choose(null, Now, null, Now));
+    }
+
+    [Fact]
+    public void Merge_shows_the_api_source_when_a_poll_window_is_shown_and_why_the_poll_gave_none()
+    {
+        var reset = Now.AddHours(2);
+        var snapshot = new ProviderData("claude", "Claude", null, ClaudeSnapshot.Source, "ok", null, Now.AddMinutes(-10),
+            [new LimitWindowData("five_hour", 10, reset)]);
+        var poll = new ProviderData("claude", "Claude", null, ClaudeSnapshot.ApiSource, "ok", null, Now,
+            [new LimitWindowData("five_hour", 30, reset), new LimitWindowData("week", 5, Now.AddDays(3))]);
+        var none = new ProviderData("claude", "Claude", null, ClaudeSnapshot.Source, "no_data", LimitReasons.NoSnapshot, null, []);
+
+        var merged = LimitsMonitor.Merge(snapshot, poll, null);
+        var failing = LimitsMonitor.Merge(snapshot, poll, LimitReasons.Network);
+        var noLogin = LimitsMonitor.Merge(none, null, LimitReasons.NoLogin);
+
+        Assert.Equal((ClaudeSnapshot.ApiSource, "ok"), (merged.Source, merged.Status));
+        Assert.Equal([30.0, 5.0], merged.Windows.Select(w => w.UsedPercent));
+        Assert.Equal(("error", LimitReasons.Network, 2), (failing.Status, failing.Reason, failing.Windows.Count)); // last data stay
+        Assert.Equal((ClaudeSnapshot.Source, LimitReasons.NoLogin), (noLogin.Source, noLogin.Reason));
+        Assert.Equal(ClaudeSnapshot.Source, LimitsMonitor.Merge(snapshot, null, LimitReasons.NoLogin).Source); // statusline data stay
+    }
+}
+
 /// <summary>The settings of the whole machine and the opencode key file.</summary>
 public sealed class GlobalSettingsTests : ServiceCase
 {
@@ -330,10 +462,15 @@ public sealed class GlobalSettingsTests : ServiceCase
         Assert.Null(GlobalSettings.Set(GlobalSettings.ConsoleKeepTabs, false));
         Assert.Null(GlobalSettings.Set(GlobalSettings.LimitsPaceNotify, false));
         Assert.Null(GlobalSettings.Set(GlobalSettings.LimitsOnExhausted, "ask"));
+        Assert.NotNull(GlobalSettings.Set(GlobalSettings.ClaudeUsagePoll, "off"));
+        Assert.True(GlobalSettings.Read().ClaudeUsagePoll); // absent: on
 
         Assert.Equal(new GlobalSettings.Values("terminal", false, 95, false, "ask", true), GlobalSettings.Read());
+        Assert.Null(GlobalSettings.Set(GlobalSettings.ClaudeUsagePoll, false));
+        Assert.False(GlobalSettings.Read().ClaudeUsagePoll);
+        Assert.Null(GlobalSettings.Set(GlobalSettings.ClaudeUsagePoll, true));
         Assert.Equal(
-            """{"projects": ["x"], "limits_warn_percent": 95, "session_open": "terminal", "console_keep_tabs": false, "limits_pace_notify": false, "limits_on_exhausted": "ask"}""",
+            """{"projects": ["x"], "limits_warn_percent": 95, "session_open": "terminal", "console_keep_tabs": false, "limits_pace_notify": false, "limits_on_exhausted": "ask", "claude_usage_poll": true}""",
             PyJson.Line(PyJson.Read(GlobalSettings.ConfigPath())));
     }
 
@@ -613,5 +750,188 @@ public sealed class LimitsMonitorTests : ServiceCase
         Assert.Equal(("error", LimitReasons.Unauthorized), (Py.AsString(opencode["status"]), Py.AsString(opencode["reason"])));
         Assert.Equal(25.0, (double)opencode["windows"]![0]!["used_percent"]!);
         Assert.DoesNotContain("sk-test", LogText.ToString(), StringComparison.Ordinal);
+    }
+
+    private string ClaudeConfig => Path.Combine(Project.Tmp, "claude-config");
+
+    private void Login(string token = "tok-secret", double expiresInHours = 1)
+    {
+        Directory.CreateDirectory(ClaudeConfig);
+        var path = ClaudeUsage.CredentialsPath(ClaudeConfig);
+        PyJson.Write(path, new JsonObject
+        {
+            ["claudeAiOauth"] = new JsonObject
+            {
+                ["accessToken"] = token,
+                ["expiresAt"] = Clock.Now.AddHours(expiresInHours).ToUnixTimeMilliseconds(),
+            },
+        });
+        File.SetLastWriteTimeUtc(path, DateTime.UtcNow.AddSeconds(_logins++)); // each login is a new file
+    }
+
+    private int _logins;
+
+    private static string ClaudeBody(double fiveHour, DateTimeOffset reset) => PyJson.Line(new JsonObject
+    {
+        ["five_hour"] = new JsonObject { ["utilization"] = fiveHour, ["resets_at"] = Time.Iso(reset) },
+        ["seven_day"] = null,
+    });
+
+    private static JsonObject FiveHour(JsonObject claude) => (JsonObject)claude["windows"]![0]!;
+
+    [Fact]
+    public void Claude_is_polled_every_five_minutes_and_at_once_on_a_refresh_and_its_newer_value_is_shown()
+    {
+        var reset = Clock.Now.AddHours(2.5);
+        Snapshot(10, reset);
+        Login();
+        _http.Body = ClaudeBody(30, reset);
+        var monitor = Monitor();
+
+        monitor.Tick();
+        Clock.Now += TimeSpan.FromMinutes(4);
+        monitor.Tick();
+
+        Assert.Equal((ClaudeUsage.Url, "Bearer tok-secret"), Assert.Single(_http.Requests));
+        var claude = Provider(monitor.Limits(), "claude");
+        Assert.Equal((ClaudeSnapshot.ApiSource, "ok", 30.0),
+            (Py.AsString(claude["source"]), Py.AsString(claude["status"]), (double)FiveHour(claude)["used_percent"]!));
+
+        Clock.Now += TimeSpan.FromMinutes(1);
+        monitor.Tick();
+        monitor.Refresh();
+        Assert.Equal(3, _http.Requests.Count);
+        Assert.DoesNotContain("tok-secret", PyJson.Line(monitor.Limits()), StringComparison.Ordinal);
+        Assert.DoesNotContain("tok-secret", LogText.ToString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Shown_use_never_goes_down_within_one_window_and_a_stale_snapshot_does_not_beat_the_poll()
+    {
+        var reset = Clock.Now.AddHours(2.5);
+        Login();
+        _http.Body = ClaudeBody(40, reset);
+        var monitor = Monitor();
+        monitor.Tick();
+
+        Snapshot(90, reset.AddHours(-5)); // the window before, captured later
+        File.SetLastWriteTimeUtc(ClaudeSnapshot.PathOf(Home), DateTime.UtcNow.AddMinutes(1));
+        Assert.Equal(40.0, (double)FiveHour(Provider(monitor.Limits(), "claude"))["used_percent"]!);
+
+        Clock.Now += TimeSpan.FromMinutes(5);
+        _http.Body = ClaudeBody(35, reset.AddSeconds(20)); // the same window, a lower answer
+        monitor.Tick();
+        Assert.Equal(40.0, (double)FiveHour(Provider(monitor.Limits(), "claude"))["used_percent"]!);
+
+        Clock.Now += TimeSpan.FromMinutes(5);
+        _http.Body = ClaudeBody(2, reset.AddHours(5)); // the next window
+        monitor.Tick();
+        Assert.Equal(2.0, (double)FiveHour(Provider(monitor.Limits(), "claude"))["used_percent"]!);
+    }
+
+    [Fact]
+    public void Refused_login_stops_the_poll_until_the_credentials_change_and_keeps_the_statusline_data()
+    {
+        var reset = Clock.Now.AddHours(2.5);
+        Snapshot(10, reset);
+        Login();
+        _http.Status = HttpStatusCode.Unauthorized;
+        var monitor = Monitor();
+
+        monitor.Tick();
+        Clock.Now += TimeSpan.FromMinutes(10);
+        monitor.Tick();
+        monitor.Refresh();
+
+        Assert.Single(_http.Requests);
+        var claude = Provider(monitor.Limits(), "claude");
+        Assert.Equal((ClaudeSnapshot.Source, 10.0), (Py.AsString(claude["source"]), (double)FiveHour(claude)["used_percent"]!));
+
+        _http.Status = HttpStatusCode.OK;
+        _http.Body = ClaudeBody(20, reset);
+        Login("tok-new");
+        monitor.Refresh();
+
+        Assert.Equal("Bearer tok-new", _http.Requests[^1].Authorization);
+        Assert.Equal(20.0, (double)FiveHour(Provider(monitor.Limits(), "claude"))["used_percent"]!);
+    }
+
+    [Fact]
+    public void Expired_token_or_no_login_makes_no_request()
+    {
+        var monitor = Monitor();
+        monitor.Tick();
+        Assert.Equal(LimitReasons.NoLogin, Py.AsString(Provider(monitor.Limits(), "claude")["reason"]));
+
+        Login(expiresInHours: -1);
+        monitor.Refresh();
+
+        Assert.Empty(_http.Requests);
+    }
+
+    [Fact]
+    public void Too_many_requests_waits_the_retry_after_else_doubles_up_to_thirty_minutes()
+    {
+        Login(expiresInHours: 24);
+        _http.Status = HttpStatusCode.TooManyRequests;
+        var monitor = Monitor();
+        monitor.Tick();
+
+        // minutes until the next request
+        int Wait()
+        {
+            var before = _http.Requests.Count;
+            var minutes = 0;
+            while (_http.Requests.Count == before && minutes < 60)
+            {
+                Clock.Now += TimeSpan.FromMinutes(1);
+                minutes++;
+                monitor.Tick();
+            }
+
+            return minutes;
+        }
+
+        Assert.Equal([10, 20, 30, 30], [Wait(), Wait(), Wait(), Wait()]);
+        Assert.Equal(LimitReasons.RateLimited, Py.AsString(Provider(monitor.Limits(), "claude")["reason"]));
+
+        _http.RetryAfter = TimeSpan.FromMinutes(12);
+        Wait(); // this answer asks for 12 minutes
+        Clock.Now += TimeSpan.FromMinutes(11);
+        monitor.Refresh(); // a refresh does not break the wait
+        var count = _http.Requests.Count;
+        Assert.Equal(1, Wait());
+        Assert.Equal(count + 1, _http.Requests.Count);
+    }
+
+    [Fact]
+    public void Poll_off_makes_no_request_and_shows_the_statusline_only()
+    {
+        Snapshot(10, Clock.Now.AddHours(2.5));
+        Login();
+        Assert.Null(GlobalSettings.Set(GlobalSettings.ClaudeUsagePoll, false));
+        var monitor = Monitor();
+
+        monitor.Tick();
+        monitor.Refresh();
+
+        Assert.Empty(_http.Requests);
+        Assert.Equal(ClaudeSnapshot.Source, Py.AsString(Provider(monitor.Limits(), "claude")["source"]));
+    }
+
+    [Fact]
+    public void Two_claude_polls_never_run_at_the_same_time()
+    {
+        Login();
+        _http.Body = ClaudeBody(30, Clock.Now.AddHours(2));
+        Defer = true;
+        var monitor = Monitor();
+
+        monitor.Tick();
+        Clock.Now += TimeSpan.FromMinutes(6);
+        monitor.Tick();
+
+        Assert.Single(_deferred)();
+        Assert.Single(_http.Requests);
     }
 }

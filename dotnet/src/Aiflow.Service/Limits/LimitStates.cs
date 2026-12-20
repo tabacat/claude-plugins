@@ -9,8 +9,8 @@ namespace Aiflow.Service.Limits;
 /// stale snapshot still shows the right elapsed share and a passed reset as <c>idle</c>.
 /// <code>
 /// limits: { warn_percent, providers: [ {
-///   id: "claude"|"opencode", name, plan: string|null, source: "claude_code"|"opencode_api",
-///   status: "ok"|"no_data"|"error", reason: null|"no_snapshot"|"no_subscription"|"no_key"|"unauthorized"|"not_covered"|"network"|"bad_response",
+///   id: "claude"|"opencode", name, plan: string|null, source: "claude_code"|"claude_api"|"opencode_api",
+///   status: "ok"|"no_data"|"error", reason: null|"no_snapshot"|"no_subscription"|"no_key"|"unauthorized"|"not_covered"|"network"|"bad_response"|"no_login"|"rate_limited",
 ///   note: string|null (localized), fetched_at: ISO|null, state: worst window state among ok/pace/high/out, or null,
 ///   windows: [ { id: "five_hour"|"week"|"month", state: "no_data"|"idle"|"ok"|"pace"|"high"|"out",
 ///     used_percent: 0..100|null, resets_at: ISO|null, window_seconds, started_at: ISO|null,
@@ -170,8 +170,12 @@ public static class LimitStates
         LimitReasons.NoKey => L("ключ opencode Go не задан", "no opencode Go key is set"),
         LimitReasons.Unauthorized => L("ключ opencode Go не принят", "the opencode Go key was refused"),
         LimitReasons.NotCovered => L("ключ не входит в подписку opencode Go", "the key is not covered by opencode Go"),
-        LimitReasons.Network => L("opencode не ответил; показаны последние данные", "opencode did not answer; the last data are shown"),
+        LimitReasons.Network => L("источник не ответил; показаны последние данные", "the source did not answer; the last data are shown"),
         LimitReasons.BadResponse => L("непонятный ответ источника", "the source gave an answer that cannot be read"),
+        LimitReasons.NoLogin => L("нет входа Claude Code на этом компьютере: точные данные не запрашиваются",
+            "no Claude Code login on this computer: exact data are not requested"),
+        LimitReasons.RateLimited => L("Claude просит реже спрашивать расход; показаны последние данные",
+            "Claude asked to ask for the usage less often; the last data are shown"),
         _ => null,
     };
 }

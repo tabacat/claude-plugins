@@ -27,6 +27,9 @@ public enum OptionKind
 
     /// <summary>The effort of a role: empty (the tool's default) or one of <see cref="Models.Efforts"/>.</summary>
     Effort,
+
+    /// <summary>The attached folders of the project (<see cref="AttachedFolders"/>): a list of objects.</summary>
+    Folders,
 }
 
 /// <summary>A value of a <see cref="OptionKind.Choice"/> option and its label.</summary>
@@ -79,6 +82,12 @@ public sealed record ProjectOption(string Key, OptionKind Kind)
     /// <c>test_command</c> in <c>get_settings</c>).
     /// </summary>
     public bool LocalOnly { get; init; }
+
+    /// <summary>
+    /// The key has no built-in default: it is not in <see cref="Settings.DefaultConfig"/>, an absent key means "none"
+    /// (the attached folders).
+    /// </summary>
+    public bool NoDefault { get; init; }
 }
 
 /// <summary>A row of the settings window: a label, a hint and the keys it edits.</summary>
@@ -87,9 +96,10 @@ public sealed record OptionField(string LabelRu, string LabelEn, string HintRu, 
     /// <summary>Only a project has it (its description, branch, commands); defaults for all projects would not.</summary>
     public bool ProjectOnly { get; init; }
 
-    /// <summary><c>role</c> (a model and maybe an effort), <c>list</c> or <c>controls</c>.</summary>
+    /// <summary><c>role</c> (a model and maybe an effort), <c>list</c>, <c>folders</c> or <c>controls</c>.</summary>
     public string Kind => Options.Any(o => o.Kind == OptionKind.Model) ? "role"
-        : Options.Any(o => o.Kind == OptionKind.List) ? "list" : "controls";
+        : Options.Any(o => o.Kind == OptionKind.List) ? "list"
+        : Options.Any(o => o.Kind == OptionKind.Folders) ? "folders" : "controls";
 }
 
 /// <summary>A section of the menu of the settings window.</summary>
@@ -114,8 +124,20 @@ public static class ProjectOptions
 
     private static readonly Dictionary<string, ProjectOption> ByKey = All.ToDictionary(o => o.Key, StringComparer.Ordinal);
 
+    /// <summary>
+    /// The top keys of the <see cref="OptionField.ProjectOnly"/> fields (<c>description</c>, <c>base_branch</c>, …): they have
+    /// no default for all projects, the service file never gives them.
+    /// </summary>
+    public static readonly IReadOnlySet<string> ProjectOnlyKeys = Sections.SelectMany(s => s.Fields).Where(f => f.ProjectOnly)
+        .SelectMany(f => f.Options).Select(o => Top(o.Key)).ToHashSet(StringComparer.Ordinal);
+
     /// <summary>The option of <paramref name="key"/>; false for a key the window does not edit.</summary>
     public static bool TryGet(string key, out ProjectOption option) => ByKey.TryGetValue(key, out option!);
+
+    /// <summary>The key is only a project's own (<see cref="ProjectOnlyKeys"/>); a dotted key by its top key.</summary>
+    public static bool IsProjectOnly(string key) => ProjectOnlyKeys.Contains(Top(key));
+
+    private static string Top(string key) => key.IndexOf('.', StringComparison.Ordinal) is var dot and >= 0 ? key[..dot] : key;
 
     /// <summary>The value of a dotted key in a config; a string where the default is a dictionary applies to every sub-key.</summary>
     public static JsonNode? Get(JsonObject cfg, string key)
@@ -143,16 +165,20 @@ public static class ProjectOptions
         return user.ContainsKey(top) && (user[top] is not JsonObject sub || sub.ContainsKey(key[(dot + 1)..]));
     }
 
+    /// <summary>The path of the service file of the defaults as the window shows it.</summary>
+    public const string DefaultsFile = "~/.aiflow/config.json";
+
     /// <summary>
     /// The data of the settings window: the sections with the texts of the current language and every option with its
-    /// value, built-in default and whether the file sets it. <paramref name="local"/> false (the aiflow server) leaves
-    /// out the <see cref="ProjectOption.LocalOnly"/> options.
+    /// value, default and whether the file sets it. <paramref name="local"/> false (the aiflow server) leaves out the
+    /// <see cref="ProjectOption.LocalOnly"/> options. <paramref name="defaults"/>: the value a key takes when the file
+    /// does not set it (for a project: built-in ← service file; for the defaults: built-in). <paramref name="defaultsMode"/>:
+    /// the window edits the defaults for all projects, without the <see cref="OptionField.ProjectOnly"/> fields.
     /// </summary>
-    public static JsonObject Snapshot(JsonObject cfg, JsonObject user, bool local)
+    public static JsonObject Snapshot(JsonObject cfg, JsonObject user, bool local, JsonObject defaults, bool defaultsMode = false)
     {
-        var defaults = Settings.DefaultConfig();
         var options = new JsonArray();
-        foreach (var o in All.Where(o => local || !o.LocalOnly))
+        foreach (var o in All.Where(o => (local || !o.LocalOnly) && !(defaultsMode && IsProjectOnly(o.Key))))
         {
             options.Add(new JsonObject
             {
@@ -165,16 +191,20 @@ public static class ProjectOptions
 
         return new JsonObject
         {
-            ["file"] = ".aiflow/config.json",
-            ["sections"] = Describe(local),
+            ["file"] = defaultsMode ? DefaultsFile : ".aiflow/config.json",
+            ["mode"] = defaultsMode ? "defaults" : "project",
+            ["sections"] = Describe(local, defaultsMode),
             ["claude_models"] = new JsonArray([.. ClaudeModels.Select(m => (JsonNode?)new JsonArray(m.Id, m.Label))]),
             ["efforts"] = new JsonArray([.. Models.Efforts.Select(e => (JsonNode?)e)]),
             ["options"] = options,
         };
     }
 
-    /// <summary>The sections and fields with the texts of the current language (<see cref="Lang.L"/>).</summary>
-    public static JsonArray Describe(bool local)
+    /// <summary>
+    /// The sections and fields with the texts of the current language (<see cref="Lang.L"/>); <paramref name="defaultsMode"/>
+    /// leaves out the <see cref="OptionField.ProjectOnly"/> fields.
+    /// </summary>
+    public static JsonArray Describe(bool local, bool defaultsMode = false)
     {
         var sections = new JsonArray();
         foreach (var s in Sections)
@@ -183,7 +213,7 @@ public static class ProjectOptions
             foreach (var f in s.Fields)
             {
                 var shown = f.Options.Where(o => local || !o.LocalOnly).ToList();
-                if (shown.Count == 0)
+                if (shown.Count == 0 || (defaultsMode && f.ProjectOnly))
                 {
                     continue;
                 }
@@ -226,6 +256,7 @@ public static class ProjectOptions
                 OptionKind.Switch => "bool",
                 OptionKind.List => "list",
                 OptionKind.Model => "model",
+                OptionKind.Folders => "folders",
                 _ => "effort",
             },
         };
@@ -364,6 +395,9 @@ public static class ProjectOptions
                 normalized = effort;
                 return null;
 
+            case OptionKind.Folders:
+                return AttachedFolders.Check(value, out normalized);
+
             default:
                 if (Line(option with { MaxLength = 200 }, value, out var model) is { } modelError)
                 {
@@ -487,14 +521,11 @@ public static class ProjectOptions
                 "Нода, вошедшая в сервер aiflow, показывает ему этот проект и берёт его команды.",
                 "A node joined to an aiflow server shows it this project and takes its commands.",
                 Sw("remote")),
-            F("Проход очереди", "Queue pass",
-                "Как часто служба проверяет PR, CI и сессии проекта. Не меньше 10 секунд.",
-                "How often the service checks the project's PRs, CI and sessions. At least 10 seconds.",
-                Num("tick_seconds", "сек", "s", 10)),
-            F("Порт панели", "Panel port",
-                "Служба берёт порт из своих настроек; значение проекта — только запасное для команд aiflow, когда порт службы не задан.",
-                "The service takes the port from its own settings; the project's value is only a fallback for aiflow commands when the service has none.",
-                Num("ui_port", "", "", 1)),
+            F("Подключённые папки", "Attached folders",
+                "Папки вне репозитория (дизайн, спецификации, данные), о которых узнают сессии выбранных ролей. Содержимое не копируется: сессии получают путь, метку, доступ и описание.",
+                "Folders outside the repository (design, specifications, data) that the sessions of the chosen roles are told about. Nothing is copied: the sessions get the path, label, access and description.",
+                new ProjectOption(AttachedFolders.Key, OptionKind.Folders) { LocalOnly = true, NoDefault = true })
+                with { ProjectOnly = true },
         ]),
         new("models", "Модели", "Models",
             "Для каждой роли: инструмент, затем модель из доступных в нём, затем effort. Действует на сессии, запущенные после изменения.",

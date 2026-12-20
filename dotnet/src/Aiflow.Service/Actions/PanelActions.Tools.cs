@@ -1,0 +1,263 @@
+using System.Text.Json.Nodes;
+using Aiflow.Core;
+using Aiflow.Core.CliTools;
+using Aiflow.Server.Modes;
+using static Aiflow.Core.Lang;
+
+namespace Aiflow.Service.Actions;
+
+/// <summary>
+/// The actions of the «Tools» card and of the first-run wizard: the agent CLIs of the machine (<see cref="CliCatalog"/>,
+/// <c>tools</c> and <c>tools_setup</c> of the service file). Only the local panel: the registry marks them local.
+/// Every answer that changes something carries the whole list again, as <c>get_tools</c>.
+/// </summary>
+public sealed partial class PanelActions
+{
+    /// <summary>The handlers of the tool actions, added to <see cref="Handlers"/>.</summary>
+    private void AddToolHandlers(Dictionary<string, ActionHandler> handlers)
+    {
+        handlers["get_tools"] = (_, b, _) => (200, _c.ToolsDetector.Tools(refresh: Py.Truthy(b["refresh"])));
+        handlers["check_tool"] = (_, b, _) => CheckTool(b);
+        handlers["set_tool"] = (_, b, _) => SetTool(b);
+        handlers["add_tool"] = (_, b, _) => AddTool(b);
+        handlers["remove_tool"] = (_, b, _) => RemoveTool(b);
+        handlers["refresh_tool_models"] = (_, b, _) => RefreshToolModels(b);
+        handlers["tool_login"] = (_, b, _) => ToolLogin(b);
+        handlers["finish_tools_setup"] = (_, b, _) => FinishToolsSetup(b);
+    }
+
+    private static string ToolId(JsonObject body) => Py.AsString(body["id"])?.Trim() ?? string.Empty;
+
+    // a known CLI or one the user added
+    private static bool KnownTool(string id) =>
+        CliCatalog.Find(id) is not null || CliToolConfig.Customs(GlobalSettings.ReadTools()).Any(c => c.Id == id);
+
+    private static (int, JsonObject) NoSuchTool() => Error(400, L("такого CLI нет", "there is no such CLI"));
+
+    /// <summary><c>check_tool {id}</c>: that CLI is probed again now (with its models).</summary>
+    private (int, JsonObject) CheckTool(JsonObject body)
+    {
+        var id = ToolId(body);
+        return KnownTool(id) ? (200, _c.ToolsDetector.Tools(only: id)) : NoSuchTool();
+    }
+
+    /// <summary>
+    /// <c>set_tool {id, enabled}</c>: aiflow runs the CLI or not. A CLI that a role of the projects runs cannot be
+    /// disabled: the refusal names the roles.
+    /// </summary>
+    private (int, JsonObject) SetTool(JsonObject body)
+    {
+        var id = ToolId(body);
+        if (!KnownTool(id))
+        {
+            return NoSuchTool();
+        }
+
+        if (body["enabled"] is not JsonValue v || v.GetValueKind() is not (System.Text.Json.JsonValueKind.True or System.Text.Json.JsonValueKind.False))
+        {
+            return Error(400, L("enabled: нужно true или false", "enabled: true or false is needed"));
+        }
+
+        var enabled = v.GetValueKind() == System.Text.Json.JsonValueKind.True;
+        if (!enabled && CliCatalog.UsedBy(id) is { Count: > 0 } roles)
+        {
+            var name = CliCatalog.Find(id)!.Name;
+            var list = string.Join(", ", roles.Select(CliCatalog.RoleName));
+            return Error(409, L($"{name} нельзя отключить: его запускают роли — {list}", $"{name} cannot be disabled: these roles run it — {list}"));
+        }
+
+        var error = GlobalSettings.EditTools(tools =>
+        {
+            if (tools[id] is JsonObject entry)
+            {
+                entry["enabled"] = enabled;
+            }
+            else
+            {
+                tools[id] = new JsonObject { ["enabled"] = enabled };
+            }
+
+            return null;
+        });
+        return error is not null ? Error(400, error) : (200, _c.ToolsDetector.Tools());
+    }
+
+    /// <summary>
+    /// <c>add_tool {name, run, models}</c>: a CLI of the user. Each field is checked (the program of the run command and
+    /// of the models command must be found, the models command must answer); on an error nothing is written and
+    /// <c>field</c> names the field. → the list.
+    /// </summary>
+    private (int, JsonObject) AddTool(JsonObject body)
+    {
+        var name = (Py.AsString(body["name"]) ?? string.Empty).Trim();
+        var run = (Py.AsString(body["run"]) ?? string.Empty).Trim();
+        var models = (Py.AsString(body["models"]) ?? string.Empty).Trim();
+        if (CliToolConfig.CheckName(name) is { } nameError)
+        {
+            return FieldError("name", nameError);
+        }
+
+        var id = CliToolConfig.IdOf(name);
+        if (CliToolConfig.Customs(GlobalSettings.ReadTools()).Any(c => c.Id == id)
+            || CliCatalog.All.Any(t => string.Equals(t.Name, name, StringComparison.OrdinalIgnoreCase) || t.Id == name.ToLowerInvariant()))
+        {
+            return FieldError("name", L("такой CLI уже есть", "this CLI is already there"));
+        }
+
+        if (CliToolConfig.CheckRun(run) is { } runError)
+        {
+            return FieldError("run", runError);
+        }
+
+        if (_c.ToolsDetector.LocateCustom(run) is null)
+        {
+            var program = CliToolConfig.Words(run) is { Count: > 0 } w ? w[0] : run;
+            return FieldError("run", L($"программа {program} не найдена в PATH", $"the program {program} is not found in PATH"));
+        }
+
+        if (CliToolConfig.CheckModels(models) is { } modelsError)
+        {
+            return FieldError("models", modelsError);
+        }
+
+        if (models.Length > 0 && _c.ToolsDetector.CustomModels(models) is { Error: { } listError })
+        {
+            return FieldError("models", listError);
+        }
+
+        var cli = new CustomCli(id, name, run, models.Length > 0 ? models : null, true);
+        var error = GlobalSettings.EditTools(tools =>
+        {
+            if (tools.ContainsKey(id))
+            {
+                return L("такой CLI уже есть", "this CLI is already there");
+            }
+
+            tools[id] = CliToolConfig.Entry(cli);
+            return null;
+        });
+        if (error is not null)
+        {
+            return FieldError("name", error);
+        }
+
+        _c.ToolsDetector.Forget(id);
+        var output = _c.ToolsDetector.Tools();
+        output["ok"] = true;
+        output["id"] = id;
+        return (200, output);
+    }
+
+    private static (int, JsonObject) FieldError(string field, string message) =>
+        (400, new JsonObject { ["error"] = message, ["field"] = field });
+
+    /// <summary><c>remove_tool {id}</c>: only a CLI the user added.</summary>
+    private (int, JsonObject) RemoveTool(JsonObject body)
+    {
+        var id = ToolId(body);
+        if (!CliToolConfig.Customs(GlobalSettings.ReadTools()).Any(c => c.Id == id))
+        {
+            return Error(400, CliCatalog.Find(id) is not null
+                ? L("CLI из каталога не удаляется — его можно отключить", "a CLI of the catalogue is not removed: disable it")
+                : L("такого CLI нет", "there is no such CLI"));
+        }
+
+        var error = GlobalSettings.EditTools(tools =>
+        {
+            tools.Remove(id);
+            return null;
+        });
+        if (error is not null)
+        {
+            return Error(400, error);
+        }
+
+        _c.ToolsDetector.Forget(id);
+        return (200, _c.ToolsDetector.Tools());
+    }
+
+    /// <summary><c>refresh_tool_models {id}</c>: the models command of that CLI again; its error is <c>models_error</c> of the row.</summary>
+    private (int, JsonObject) RefreshToolModels(JsonObject body)
+    {
+        var id = ToolId(body);
+        if (!KnownTool(id))
+        {
+            return NoSuchTool();
+        }
+
+        _c.ToolsDetector.RefreshModels(id);
+        return (200, _c.ToolsDetector.Tools());
+    }
+
+    /// <summary>
+    /// <c>tool_login {id}</c>: the login command of a CLI of the catalogue in an external terminal (the local panel
+    /// only). The card checks the login again when the user comes back.
+    /// </summary>
+    private (int, JsonObject) ToolLogin(JsonObject body)
+    {
+        var spec = CliCatalog.Find(ToolId(body));
+        if (spec is null)
+        {
+            return Error(400, L("вход есть только у CLI из каталога", "only a CLI of the catalogue has a login"));
+        }
+
+        if (_c.ToolsDetector.LoginCommand(spec) is not { } command)
+        {
+            return Error(400, L($"{spec.Name} не найден", $"{spec.Name} is not found"));
+        }
+
+        var cwd = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        var where = _c.Tabs.OpenCommand(cwd.Length > 0 ? cwd : AiflowPaths.Home(), command, L($"{spec.Name}: вход", $"{spec.Name}: sign-in"));
+        return Ok(new JsonObject
+        {
+            ["where"] = where,
+            ["command"] = string.Join(' ', command.Skip(1).Prepend(spec.Exes[0])),
+        });
+    }
+
+    /// <summary>
+    /// <c>finish_tools_setup {enable}</c>: the answer of the first-run wizard. «Later» sends no <c>enable</c>: only
+    /// <c>tools_setup</c> is set. With <c>enable</c> the found CLIs of the catalogue in it are enabled and the other found
+    /// ones disabled, except those a role runs.
+    /// </summary>
+    private (int, JsonObject) FinishToolsSetup(JsonObject body)
+    {
+        HashSet<string>? enable = null;
+        if (body["enable"] is JsonArray list)
+        {
+            enable = [.. list.Select(x => Py.AsString(x) ?? string.Empty)];
+            if (enable.FirstOrDefault(id => CliCatalog.Find(id) is null) is { } unknown)
+            {
+                return Error(400, L($"неизвестный CLI: {unknown}", $"unknown CLI: {unknown}"));
+            }
+        }
+        else if (body["enable"] is not null)
+        {
+            return Error(400, L("enable: нужен список id", "enable: a list of ids is needed"));
+        }
+
+        var found = enable is null
+            ? []
+            : (_c.ToolsDetector.Tools()["tools"] as JsonArray ?? []).OfType<JsonObject>()
+                .Where(t => !Py.Truthy(t["custom"]) && Py.AsString(t["state"]) != CliStates.Missing)
+                .Select(t => Py.Str(t["id"])).ToList();
+        var error = GlobalSettings.EditTools(tools =>
+        {
+            foreach (var id in found)
+            {
+                var on = enable!.Contains(id) || CliCatalog.UsedBy(id).Count > 0;
+                tools[id] = tools[id] is JsonObject entry ? Set(entry, on) : new JsonObject { ["enabled"] = on };
+            }
+
+            return null;
+        }, setupDone: true);
+        return error is not null ? Error(400, error) : (200, _c.ToolsDetector.Tools());
+
+        static JsonObject Set(JsonObject entry, bool on)
+        {
+            var copy = entry.DeepClone().AsObject();
+            copy["enabled"] = on;
+            return copy;
+        }
+    }
+}

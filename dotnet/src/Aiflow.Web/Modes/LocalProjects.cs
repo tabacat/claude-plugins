@@ -98,6 +98,16 @@ public sealed class LocalProjects(Func<IEnumerable<string>> roots, TimeProvider 
                 state[k] = v?.DeepClone();
             }
 
+            // outside the cache: a folder outside the repository changes without an event of the project
+            if (AttachedFolders.StateEntries(store.Config(), time) is { } folders)
+            {
+                state["folders"] = folders;
+            }
+            else
+            {
+                state.Remove("folders");
+            }
+
             return state;
         }
 #pragma warning disable CA1031 // one broken project must not take the whole panel down, as in Python

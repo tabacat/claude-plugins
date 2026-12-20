@@ -11,10 +11,13 @@ namespace Aiflow.Tests;
 public sealed class OpenLinkTests : CliCase
 {
     private readonly string _key;
+    private readonly FileLock _monitor;
 
     public OpenLinkTests()
     {
         _key = PanelLinks.ProjectKey(Root);
+        _monitor = new FileLock(Path.Combine(Store.Runs, "monitor.lock")); // the service runs the passes
+        Assert.True(_monitor.Acquire());
         PanelUrl = Base;
         EnqueueWait = 0.05;
     }
@@ -22,7 +25,7 @@ public sealed class OpenLinkTests : CliCase
     [Fact]
     public void EnqueuePrintsALinkLinePerTaskAndKeepsTheSummary()
     {
-        Panel.OnAction = () =>
+        OnPoke = () =>
         {
             StartSession("a");
             StartSession("b");
@@ -36,7 +39,8 @@ public sealed class OpenLinkTests : CliCase
             Assert.Contains($"  \u001b]8;;{url}\u001b\\{i}\u001b]8;;\u001b\\ (сессия запущена)\n", output);
         }
 
-        Assert.Equal([("tick", _key)], Panel.Actions);
+        Assert.Equal([_key], Pokes); // one wake, through the service pipe
+        Assert.Empty(Panel.Actions); // no panel request: the panel is optional
     }
 
     [Fact]
@@ -58,12 +62,28 @@ public sealed class OpenLinkTests : CliCase
     }
 
     [Fact]
-    public void EnqueueWithoutAPanelHasNoLinkLinesAndNoHurry()
+    public void EnqueueWithoutAPanelHasNoLinkLinesButStillWakesTheService()
     {
         PanelUrl = string.Empty;
         var output = Enqueue(["a"]);
         Assert.DoesNotContain("#open=", output);
-        Assert.Empty(Panel.Actions);
+        Assert.Equal([_key], Pokes);
+        Assert.Empty(Panel.Requests);
+    }
+
+    [Fact]
+    public void BatchEnqueueWakesTheServiceOnce()
+    {
+        Enqueue(["a", "b", "c"]);
+        Assert.Equal([_key], Pokes);
+    }
+
+    [Fact]
+    public void EnqueueWithoutTheMonitorDoesNotWake()
+    {
+        _monitor.Release();
+        Enqueue(["a"]);
+        Assert.Empty(Pokes);
     }
 
     [Fact]
@@ -71,7 +91,7 @@ public sealed class OpenLinkTests : CliCase
     {
         var output = Enqueue(["a"]);
         Assert.Contains("(сессия запустится позже)", output);
-        Assert.Equal([("tick", _key)], Panel.Actions);
+        Assert.Equal([_key], Pokes);
     }
 
     [Fact]
@@ -148,10 +168,10 @@ public sealed class OpenLinkTests : CliCase
     }
 
     [Fact]
-    public void NoWaitDoesNotHurryAndDoesNotWait()
+    public void NoWaitDoesNotWait()
     {
         var output = Enqueue(["a"], "--no-wait");
-        Assert.Empty(Panel.Actions);
+        Assert.Empty(Sleeps);
         Assert.Contains("(сессия запустится позже)", output);
     }
 
@@ -161,7 +181,12 @@ public sealed class OpenLinkTests : CliCase
         Add("parent");
         var output = Enqueue(["part"], "--split-of", "parent");
         Assert.DoesNotContain("#open=", output);
-        Assert.Empty(Panel.Actions);
+    }
+
+    public override void Dispose()
+    {
+        _monitor.Release();
+        base.Dispose();
     }
 
     private string Enqueue(string[] ids, params string[] more)

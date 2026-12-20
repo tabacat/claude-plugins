@@ -15,6 +15,13 @@
 .ps-x:hover { background: var(--line); color: var(--ink); }
 .ps-x svg { width: 16px; height: 16px; display: block; }
 
+/* окно умолчаний: синяя заметка под головой (макет DefaultSettings) */
+.psnote { flex: none; display: flex; gap: 12px; align-items: flex-start; padding: 12px 24px; background: var(--focus-bg);
+  border-bottom: 1px solid color-mix(in srgb, var(--run) 15%, var(--surface)); font-size: 13px; line-height: 1.5;
+  color: color-mix(in srgb, var(--ink) 80%, var(--run)); }
+.psnote[hidden] { display: none; }
+.psnote svg { flex: none; width: 16px; height: 16px; margin-top: 2px; color: var(--run); }
+
 /* тело: разделы и опции */
 .psmain { flex: 1; min-height: 0; display: flex; }
 #psnav { flex: none; width: 232px; box-sizing: border-box; padding: 12px; border-right: 1px solid var(--step); display: flex; flex-direction: column; gap: 2px; overflow-y: auto; }

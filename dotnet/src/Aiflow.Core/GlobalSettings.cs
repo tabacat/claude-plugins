@@ -26,8 +26,35 @@ public static class GlobalSettings
     /// <summary><c>limits_on_exhausted</c>: <c>pause</c> (the queues pause) or <c>ask</c> (a notification only).</summary>
     public const string LimitsOnExhausted = "limits_on_exhausted";
 
+    /// <summary>
+    /// <c>claude_usage_poll</c>: the service asks the Claude usage endpoint every 5 minutes with the Claude Code login of
+    /// this machine (on by default).
+    /// </summary>
+    public const string ClaudeUsagePoll = "claude_usage_poll";
+
+    /// <summary><c>ui_port</c>: the port of the service panel; 0: no panel.</summary>
+    public const string UiPort = "ui_port";
+
+    /// <summary><c>tick_seconds</c>: seconds between the queue passes of a project; at least <see cref="MinTickSeconds"/>.</summary>
+    public const string TickSeconds = "tick_seconds";
+
+    /// <summary>The panel port when <c>ui_port</c> is not set.</summary>
+    public const int DefaultUiPort = 8765;
+
+    /// <summary>The pass interval when <c>tick_seconds</c> is not set.</summary>
+    public const int DefaultTickSeconds = 45;
+
+    /// <summary>The shortest pass interval.</summary>
+    public const int MinTickSeconds = 10;
+
     /// <summary><c>project_groups</c>: the groups of projects (<see cref="ProjectGroups"/>); not a scalar setting, not in <see cref="Keys"/>.</summary>
     public const string ProjectGroupsKey = "project_groups";
+
+    /// <summary><c>tools</c>: the agent CLIs of the machine (<see cref="CliTools.CliToolConfig"/>); not in <see cref="Keys"/>.</summary>
+    public const string ToolsKey = "tools";
+
+    /// <summary><c>tools_setup</c>: true once the first-run wizard of the CLIs was answered; not in <see cref="Keys"/>.</summary>
+    public const string ToolsSetupKey = "tools_setup";
 
     /// <summary>The name of the opencode key file in the home.</summary>
     public const string KeyFileName = "opencode-go.key";
@@ -42,7 +69,8 @@ public static class GlobalSettings
     public static readonly string[] OnExhaustedValues = ["pause", "ask"];
 
     /// <summary>The keys this class owns, in the order of the settings form.</summary>
-    public static readonly string[] Keys = [SessionOpen, ConsoleKeepTabs, LimitsWarnPercent, LimitsPaceNotify, LimitsOnExhausted];
+    public static readonly string[] Keys =
+        [UiPort, TickSeconds, SessionOpen, ConsoleKeepTabs, LimitsWarnPercent, LimitsPaceNotify, LimitsOnExhausted, ClaudeUsagePoll];
 
     private static readonly UTF8Encoding Utf8 = new(encoderShouldEmitUTF8Identifier: false);
 
@@ -62,7 +90,10 @@ public static class GlobalSettings
             Check(LimitsWarnPercent, cfg[LimitsWarnPercent]) is null ? (int)Number(cfg[LimitsWarnPercent])! : 90,
             Check(LimitsPaceNotify, cfg[LimitsPaceNotify]) is null ? (bool)cfg[LimitsPaceNotify]! : true,
             Check(LimitsOnExhausted, cfg[LimitsOnExhausted]) is null ? Py.Str(cfg[LimitsOnExhausted]) : "pause",
-            cfg["desktop_notify"] is not JsonValue n || n.GetValueKind() != JsonValueKind.False);
+            cfg["desktop_notify"] is not JsonValue n || n.GetValueKind() != JsonValueKind.False,
+            Check(UiPort, cfg[UiPort]) is null ? Number(cfg[UiPort])!.Value : DefaultUiPort,
+            Check(TickSeconds, cfg[TickSeconds]) is null ? Number(cfg[TickSeconds])!.Value : DefaultTickSeconds,
+            Check(ClaudeUsagePoll, cfg[ClaudeUsagePoll]) is null ? (bool)cfg[ClaudeUsagePoll]! : true);
     }
 
     /// <summary>
@@ -74,7 +105,7 @@ public static class GlobalSettings
         SessionOpen => value is JsonValue v && v.TryGetValue<string>(out var s) && SessionOpenValues.Contains(s)
             ? null
             : Lang.L("где открывать сессии: panel или terminal", "where sessions open: panel or terminal"),
-        ConsoleKeepTabs or LimitsPaceNotify => value is JsonValue b && b.GetValueKind() is JsonValueKind.True or JsonValueKind.False
+        ConsoleKeepTabs or LimitsPaceNotify or ClaudeUsagePoll => value is JsonValue b && b.GetValueKind() is JsonValueKind.True or JsonValueKind.False
             ? null
             : Lang.L("нужно true или false", "true or false is needed"),
         LimitsWarnPercent => Number(value) is { } p && WarnPercents.Contains(p)
@@ -83,12 +114,19 @@ public static class GlobalSettings
         LimitsOnExhausted => value is JsonValue e && e.TryGetValue<string>(out var x) && OnExhaustedValues.Contains(x)
             ? null
             : Lang.L("при исчерпании лимита: pause или ask", "when a limit runs out: pause or ask"),
+        UiPort => Number(value) is { } port && port is >= 0 and <= 65535
+            ? null
+            : Lang.L("порт панели: 0 (без панели) или 1–65535", "panel port: 0 (no panel) or 1–65535"),
+        TickSeconds => Number(value) is { } tick && tick >= MinTickSeconds
+            ? null
+            : Lang.L($"проход очереди: целое число секунд, не меньше {MinTickSeconds}",
+                $"queue pass: a whole number of seconds, at least {MinTickSeconds}"),
         _ => Lang.L("неизвестная настройка", "unknown setting"),
     };
 
     /// <summary>
-    /// Writes one key into the global config and keeps the other keys of the file as they are (atomic write). → the
-    /// error text and nothing written, or null.
+    /// Writes one key into the global config and keeps the other keys of the file as they are (a locked, atomic
+    /// write). → the error text and nothing written, or null.
     /// </summary>
     public static string? Set(string key, JsonNode? value, string? home = null)
     {
@@ -97,17 +135,62 @@ public static class GlobalSettings
             return error;
         }
 
-        var path = ConfigPath(home);
-        var file = PyJson.Read(path);
-        if (file is not JsonObject && File.Exists(path))
+        return Edit(home, cfg =>
         {
-            return Lang.L("config.json папки aiflow повреждён", "config.json of the aiflow folder is damaged");
+            cfg[key] = key is LimitsWarnPercent or UiPort or TickSeconds ? JsonValue.Create(Number(value)!.Value) : value!.DeepClone();
+            return null;
+        });
+    }
+
+    /// <summary>
+    /// Changes the defaults for all projects in the global config (<see cref="Store.ApplyUpdate"/>: dotted keys, reset
+    /// keys removed) in one locked write; every other key of the file stays. The values must be checked already. → the
+    /// error text and nothing written, or null.
+    /// </summary>
+    public static string? UpdateDefaults(IReadOnlyDictionary<string, JsonNode?> set, IEnumerable<string> reset, string? home = null) =>
+        Edit(home, cfg =>
+        {
+            Store.ApplyUpdate(cfg, set, reset);
+            return null;
+        });
+
+    /// <summary>
+    /// A locked read-modify-write of <c>config.json</c> (<c>config.lock</c>): two windows at once do not lose a change.
+    /// <paramref name="change"/> changes the file in memory and returns null to write it, or an error text to write
+    /// nothing. A busy lock or a damaged file writes nothing either.
+    /// </summary>
+    private static string? Edit(string? home, Func<JsonObject, string?> change)
+    {
+        var path = ConfigPath(home);
+        var dir = Path.GetDirectoryName(path)!;
+        Directory.CreateDirectory(dir);
+        var gate = new FileLock(Path.Combine(dir, "config.lock"), staleMinutes: 1);
+        if (!gate.Acquire(10))
+        {
+            return Lang.L("настройки заняты, повторите", "the settings are busy, retry");
         }
 
-        var cfg = file as JsonObject ?? [];
-        cfg[key] = key == LimitsWarnPercent ? JsonValue.Create(Number(value)!.Value) : value!.DeepClone();
-        PyJson.Write(path, cfg);
-        return null;
+        try
+        {
+            var file = PyJson.Read(path);
+            if (file is not JsonObject && File.Exists(path))
+            {
+                return Lang.L("config.json папки aiflow повреждён", "config.json of the aiflow folder is damaged");
+            }
+
+            var cfg = file as JsonObject ?? [];
+            if (change(cfg) is { } error)
+            {
+                return error;
+            }
+
+            PyJson.Write(path, cfg);
+            return null;
+        }
+        finally
+        {
+            gate.Release();
+        }
     }
 
     /// <summary>The groups of projects of the machine; a missing or damaged file or entry gives none (never fails).</summary>
@@ -121,38 +204,55 @@ public static class GlobalSettings
     /// </summary>
     public static ProjectGroups.Result ChangeGroups(Func<IReadOnlyList<ProjectGroup>, ProjectGroups.Result> change, string? home = null)
     {
-        var path = ConfigPath(home);
-        var gate = new FileLock(Path.Combine(Path.GetDirectoryName(path)!, "config.lock"), staleMinutes: 1);
-        if (!gate.Acquire(10))
+        ProjectGroups.Result? result = null;
+        var error = Edit(home, cfg =>
         {
-            return new ProjectGroups.Result(null, Lang.L("настройки заняты, повторите", "the settings are busy, retry"));
-        }
-
-        try
-        {
-            var file = PyJson.Read(path);
-            if (file is not JsonObject && File.Exists(path))
-            {
-                return new ProjectGroups.Result(null,
-                    Lang.L("config.json папки aiflow повреждён", "config.json of the aiflow folder is damaged"));
-            }
-
-            var cfg = file as JsonObject ?? [];
-            var result = change(ProjectGroups.Normalize(cfg[ProjectGroupsKey]));
+            result = change(ProjectGroups.Normalize(cfg[ProjectGroupsKey]));
             if (result.Groups is not { } groups)
             {
-                return result;
+                return result.Error ?? string.Empty;
             }
 
             cfg[ProjectGroupsKey] = ProjectGroups.ToJson(groups);
-            PyJson.Write(path, cfg);
-            return result;
-        }
-        finally
-        {
-            gate.Release();
-        }
+            return null;
+        });
+        return result is not null && (error is null || result.Groups is null) ? result : new ProjectGroups.Result(null, error);
     }
+
+    /// <summary>The <c>tools</c> object of the machine (a copy); a missing or damaged value is an empty object.</summary>
+    public static JsonObject ReadTools(string? home = null) =>
+        (PyJson.Read(ConfigPath(home)) as JsonObject)?[ToolsKey] is JsonObject tools ? tools.DeepClone().AsObject() : [];
+
+    /// <summary>The first-run wizard of the CLIs was answered (<c>tools_setup</c> is true).</summary>
+    public static bool ToolsSetupDone(string? home = null) =>
+        (PyJson.Read(ConfigPath(home)) as JsonObject)?[ToolsSetupKey] is JsonValue v && v.GetValueKind() == JsonValueKind.True;
+
+    /// <summary>
+    /// Changes <c>tools</c> in one locked write (<paramref name="change"/> gets the object, a damaged value as an empty
+    /// one; null to write, an error text to write nothing); <paramref name="setupDone"/> also sets <c>tools_setup</c>.
+    /// Every other key of the file stays. → the error text and nothing written, or null.
+    /// </summary>
+    public static string? EditTools(Func<JsonObject, string?> change, bool setupDone = false, string? home = null) =>
+        Edit(home, cfg =>
+        {
+            if (cfg[ToolsKey] is not JsonObject tools)
+            {
+                tools = [];
+                cfg[ToolsKey] = tools;
+            }
+
+            if (change(tools) is { } error)
+            {
+                return error;
+            }
+
+            if (setupDone)
+            {
+                cfg[ToolsSetupKey] = true;
+            }
+
+            return null;
+        });
 
     /// <summary>The opencode key, or null when there is none (no file, empty, unreadable).</summary>
     public static string? ReadKey(string? home = null)
@@ -225,6 +325,9 @@ public static class GlobalSettings
     /// <param name="PaceNotify">Notify at <c>pace</c>.</param>
     /// <param name="OnExhausted"><c>pause</c> or <c>ask</c>.</param>
     /// <param name="DesktopNotify">Desktop notifications are on (<c>desktop_notify</c> is not false).</param>
+    /// <param name="UiPort">The port of the service panel; 0: no panel.</param>
+    /// <param name="TickSeconds">Seconds between the queue passes of a project.</param>
+    /// <param name="ClaudeUsagePoll">The Claude usage endpoint is asked (<c>claude_usage_poll</c>, absent: on).</param>
     public sealed record Values(string SessionOpen, bool ConsoleKeepTabs, int WarnPercent, bool PaceNotify, string OnExhausted,
-        bool DesktopNotify);
+        bool DesktopNotify, int UiPort = DefaultUiPort, int TickSeconds = DefaultTickSeconds, bool ClaudeUsagePoll = true);
 }

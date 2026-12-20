@@ -318,7 +318,7 @@ export const SCREENS = {
       prelude: `const M = q('main'), NAV = q('nav[aria-label="Разделы настроек"]', M), R = NAV.parentElement, MAIN = k(R, 1);
         const S = (id) => q('section[aria-labelledby="' + id + '"]', M), LG = k(S('st-lim'), 1);`,
       anchor: 'R' },
-    panel: { path: '/?demo=board#settings', ready: `document.querySelector('#stocbtn').textContent && document.querySelector('#plugrows').children.length && document.querySelector('#vertext').textContent`,
+    panel: { path: '/?demo=board#settings', ready: `document.querySelector('#stocbtn').textContent && document.querySelector('#toolrows .tl-row') && document.querySelector('#vertext').textContent`,
       prelude: `const R = q('#settings'), NAV = q('#stnav'), MAIN = q('.st-main', R);
         const S = (id) => q('#' + id), LG = q('.st-grid', S('st-lim'));`,
       anchor: 'R' },
@@ -326,7 +326,8 @@ export const SCREENS = {
       { name: 'nav', d: 'NAV', p: 'NAV', s: 'fill' },
       { name: 'nav item current', d: 'k(NAV, 0)', p: 'k(NAV, 0)', s: 'type,fill' },
       { name: 'nav item', d: 'k(NAV, 1)', p: 'k(NAV, 1)', s: 'type,fill' },
-      { name: 'nav badge', d: 'k(NAV, 3, 1)', p: 'k(NAV, 3, 1)', s: 'type,fill' },
+      { name: 'nav badge', d: 'k(NAV, 3, 1)', p: `q('.st-badge', q('#stnav-def'))`, s: 'type,fill' },
+      { name: 'nav item defaults', d: 'k(NAV, 3)', p: `q('#stnav-def')`, g: 'xwh', s: 'type' },
       { name: 'main column', d: 'MAIN', p: 'MAIN', s: 'fill' },
       { name: 'title', d: 'k(MAIN, 0, 0)', p: `q('.st-head h1')`, g: 'xyh', s: 'type' },
       { name: 'title hint', d: 'k(MAIN, 0, 1)', p: `q('.st-head span')`, g: 'xyh', s: 'type' },
@@ -335,17 +336,25 @@ export const SCREENS = {
       { name: 'language label', d: `q('label', S('st-gen'))`, p: `q('label', S('st-gen'))`, s: 'type' },
       { name: 'language select', d: `q('select', S('st-gen'))`, p: `q('select', S('st-gen'))`, s: 'type,fill' },
       { name: 'language hint', d: `k(S('st-gen'), 1, 3)`, p: `k(q('.st-grid', S('st-gen')), 3)`, g: 'xyh', s: 'type' },
+      { name: 'port label', d: `q('label[for=st-port]')`, p: `q('label[for=stport]')`, g: 'xwh', s: 'type' },
+      { name: 'port input', d: `q('#st-port')`, p: `q('#stport')`, g: 'xwh', s: 'type,fill' },
+      { name: 'port note', d: `q('#st-port').nextElementSibling`, p: `q('#stport').nextElementSibling`, g: 'h', s: 'type' },
+      { name: 'tick label', d: `q('label[for=st-tick]')`, p: `q('label[for=sttick]')`, g: 'xwh', s: 'type' },
+      { name: 'tick input', d: `q('#st-tick')`, p: `q('#sttick')`, g: 'xwh', s: 'type,fill' },
+      { name: 'defaults card', d: `S('st-def')`, p: `S('st-def')`, g: 'xw', s: 'fill' },
+      { name: 'defaults heading', d: `q('h2', S('st-def'))`, p: `q('h2', S('st-def'))`, g: 'h', s: 'type' },
+      { name: 'defaults new', d: `k(S('st-def'), 0, 1)`, p: `q('.st-new', S('st-def'))`, g: 'h', s: 'type' },
+      { name: 'defaults text', d: `k(S('st-def'), 1, 0)`, p: `q('.st-deftext')`, g: 'h', s: 'type' },
+      { name: 'defaults button', d: `q('button', S('st-def'))`, p: `q('#stdefbtn')`, g: 'h', s: 'type,fill' },
+      { name: 'defaults hint', d: `k(S('st-def'), 2)`, p: `k(S('st-def'), 2)`, g: 'h', s: 'type' },
       { name: 'version card', d: `S('st-ver')`, p: `S('st-ver')`, s: 'fill' },
       { name: 'version line', d: `k(S('st-ver'), 1)`, p: `q('#verrow')`, s: 'fill' },
       { name: 'version text', d: `k(S('st-ver'), 1, 0)`, p: `q('.st-ver')`, g: 'xyh', s: 'type' },
       { name: 'update button', d: `q('button', k(S('st-ver'), 1))`, p: `q('#verupd')`, g: 'yh', s: 'type,fill' },
       { name: 'whats new link', d: `q('a', k(S('st-ver'), 1))`, p: `q('#verlink')`, g: 'yh', s: 'type' },
       { name: 'version hint', d: `k(S('st-ver'), 2)`, p: `q('#verhint')`, g: 'xyh', s: 'type' },
-      { name: 'plugins', d: `k(S('st-ver'), 3)`, p: `q('#plugrows')`, g: 'xw', s: 'fill' },
-      { name: 'plugin row', d: `k(S('st-ver'), 3, 0)`, p: `k(q('#plugrows'), 0)`, g: 'xwh', s: 'fill' },
-      { name: 'plugin title', d: `k(S('st-ver'), 3, 0, 0, 0)`, p: `q('#plugrows .st-ptitle')`, g: 'xh', s: 'type' },
-      { name: 'plugin state', d: `k(S('st-ver'), 3, 0, 0, 1)`, p: `q('#plugrows .st-pstate')`, g: 'xh', s: 'type' },
-      { name: 'plugin button', d: `k(S('st-ver'), 3, 0, 1)`, p: `q('#plugrows button')`, g: 'h', s: 'type,fill' },
+      { name: 'nav item tools', d: 'k(NAV, 2)', p: `q('#stnav-tools')`, g: 'xwh', s: 'type' },
+      { name: 'tools card', d: `S('st-tools')`, p: `S('st-tools')`, g: 'xw', s: 'fill' },
       { name: 'node card', d: `S('st-node')`, p: `S('st-node')`, g: 'xw', s: 'fill' },
       { name: 'console card', d: `S('st-con')`, p: `S('st-con')`, g: 'xwh', s: 'fill' },
       { name: 'console heading row', d: `k(S('st-con'), 0)`, p: `q('.st-h2row', S('st-con'))`, g: 'xwh', s: 'fill' },
@@ -442,3 +451,61 @@ export const SCREENS = {
 };
 // the same window on a laptop screen
 SCREENS.psettings1366 = { ...SCREENS.psettings, viewport: { width: 1366, height: 768 } };
+// the same window for the defaults of all projects (DefaultSettings): opened from the Settings card, with the blue note
+SCREENS['psettings-defaults'] = {
+  design: { ...SCREENS.psettings.design, file: 'project/DefaultSettings.dc.html',
+    prelude: SCREENS.psettings.design.prelude + ` const NT = H.nextElementSibling;` },
+  panel: { ...SCREENS.psettings.panel, path: '/?demo=board#settings', ready: `document.querySelector('#stdefbtn')`,
+    setup: async (page) => {
+      await page.click('#stdefbtn');
+      await page.waitForSelector('#psbody .ps-field');
+    },
+    prelude: SCREENS.psettings.panel.prelude + ` const NT = q('#psnote');` },
+  pairs: [
+    ...SCREENS.psettings.pairs,
+    { name: 'note', d: 'NT', p: 'NT', g: 'xywh', s: 'fill' },
+    { name: 'note icon', d: `q('svg', NT)`, p: `q('svg', NT)`, g: 'xywh', s: 'color' },
+    { name: 'note text', d: `q('span', NT)`, p: `q('span', NT)`, g: 'xyh', s: 'type' },
+  ],
+};
+SCREENS['psettings-defaults1366'] = { ...SCREENS['psettings-defaults'], viewport: { width: 1366, height: 768 } };
+SCREENS.settings1366 = { ...SCREENS.settings, viewport: { width: 1366, height: 768 } };
+// the «Tools» card alone (SettingsTools): the rows of the design — three connected, a sign-in needed, not installed, an error
+SCREENS['settings-tools'] = {
+  design: { file: 'project/SettingsTools.dc.html', ready: `document.querySelector('section[aria-labelledby="st-tools"] button')`,
+    prelude: `const S = q('section[aria-labelledby="st-tools"]'), L = k(S, 2), row = (i) => k(L, i);`, anchor: 'S', shot: 'S' },
+  panel: { path: '/?demo=board#settings', ready: `document.querySelector('#toolrows [data-tool=cursor] .tl-errbox')`,
+    setup: async (page) => { await page.click('#stnav-tools'); await page.waitForTimeout(300); },
+    prelude: `const S = q('#st-tools'), L = q('#toolrows'), row = (i) => k(L, i);`, anchor: 'S', shot: 'S' },
+  pairs: [
+    { name: 'card', d: 'S', p: 'S', g: 'w', s: 'fill' },
+    { name: 'heading', d: `q('h2', S)`, p: `q('h2', S)`, g: 'xyh', s: 'type' },
+    { name: 'new', d: 'k(S, 0, 1)', p: `q('.st-new', S)`, g: 'yh', s: 'type' },
+    { name: 'intro', d: 'k(S, 1)', p: `q('.tl-intro', S)`, g: 'xyh', s: 'type' },
+    { name: 'rows', d: 'L', p: 'L', g: 'xw' },
+    { name: 'row', d: 'row(0)', p: 'row(0)', g: 'xw', s: 'fill' },
+    { name: 'icon', d: 'k(row(0), 0, 0)', p: `q('.tl-abbr', row(0))`, g: 'wh', s: 'type,fill' },
+    { name: 'name', d: 'k(row(0), 0, 1, 0, 0)', p: `q('.tl-name > span', row(0))`, g: 'h', s: 'type' },
+    { name: 'chip ok', d: 'k(row(0), 0, 1, 0, 1)', p: `q('.tl-chip', row(0))`, g: 'h', s: 'type,fill' },
+    { name: 'detail', d: 'k(row(0), 0, 1, 1)', p: `q('.tl-detail', row(0))`, g: 'h', s: 'type' },
+    { name: 'action', d: `q('button', k(row(0), 0))`, p: `q('.tl-acts button', row(0))`, g: 'h', s: 'type,fill' },
+    { name: 'models', d: 'k(row(0), 1)', p: `q('.tl-models', row(0))`, g: 'xh', s: 'type' },
+    { name: 'plugin row', d: 'k(row(0), 2)', p: `q('.tl-plug', row(0))`, g: 'x', s: 'fill' },
+    { name: 'plugin title', d: 'k(row(0), 2, 0, 0)', p: `q('.tl-ptitle', row(0))`, g: 'h', s: 'type' },
+    { name: 'chip login', d: 'k(row(3), 0, 1, 0, 1)', p: `q('.tl-chip', row(3))`, g: 'h', s: 'type,fill' },
+    { name: 'login note', d: 'k(row(3), 1)', p: `q('.tl-note', row(3))`, g: 'xh', s: 'type,fill' },
+    { name: 'chip missing', d: 'k(row(4), 0, 1, 0, 1)', p: `q('.tl-chip', row(4))`, g: 'h', s: 'type,fill' },
+    { name: 'install', d: 'k(row(4), 1)', p: `q('.tl-install', row(4))`, g: 'x' },
+    { name: 'install code', d: `q('code', row(4))`, p: `q('code', row(4))`, g: 'h', s: 'type,fill' },
+    { name: 'chip error', d: 'k(row(5), 0, 1, 0, 1)', p: `q('.tl-chip', row(5))`, g: 'h', s: 'type,fill' },
+    { name: 'error box', d: 'k(row(5), 1)', p: `q('.tl-errbox', row(5))`, g: 'x', s: 'type,fill' },
+    { name: 'add button', d: `q('button', k(S, 3))`, p: `q('#tooladd')`, g: 'h', s: 'type,fill' },
+  ],
+};
+SCREENS['settings-tools1366'] = { ...SCREENS['settings-tools'], viewport: { width: 1366, height: 768 } };
+// the first-run wizard of the tools (demo scenario toolsetup): a screenshot only, the design has no such window
+SCREENS['tools-wizard'] = {
+  design: null,
+  panel: { path: '/?demo=toolsetup', ready: `document.querySelector('.tl-wiz-dlg input[type=checkbox]')` },
+  pairs: [],
+};

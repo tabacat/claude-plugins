@@ -29,7 +29,11 @@ public sealed class PanelContext
         Terminals = terminals;
         Tabs = new SessionTabs(seams);
         Opener = new Opener(seams);
+        ToolsDetector = new CliTools.CliDetector(seams);
     }
+
+    /// <summary>The agent CLIs of the machine for the «Tools» card, with their cache.</summary>
+    public CliTools.CliDetector ToolsDetector { get; }
 
     /// <summary>The terminals of the panel (<c>target: "panel"</c> of the session actions); null: none.</summary>
     public ITerminalHost? Terminals { get; }
@@ -107,6 +111,9 @@ public sealed class PanelContext
     }
 
     /// <summary><c>model_list</c>: the cached <c>opencode models</c> of the project.</summary>
-    public OpencodeModels Models(Store store) =>
-        _models.GetOrAdd(PanelLinks.ProjectKey(store.Root), _ => new OpencodeModels(store.Root, Seams));
+    public OpencodeModels Models(Store store) => Models(store.Root);
+
+    /// <summary>The cached <c>opencode models</c> run in <paramref name="root"/> (the home folder for the defaults of all projects).</summary>
+    public OpencodeModels Models(string root) =>
+        _models.GetOrAdd(PanelLinks.ProjectKey(root), _ => new OpencodeModels(root, Seams));
 }

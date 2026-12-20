@@ -120,6 +120,7 @@ public static class AgentCommands
         var here = c.Store(c.Root);
         var (st, tid) = Prompts.TaskRef(here, id);
         Prompts.SetAfter(st, tid, Prompts.DepFrom(here, st, dep), remove, c.Clock);
+        c.PokeOwner(st);
         c.Print(remove
             ? L($"{id}: больше не ждёт {dep}", $"{id}: no longer waits for {dep}")
             : L($"{id} начнётся после {dep}", $"{id} starts after {dep}")
@@ -137,6 +138,7 @@ public static class AgentCommands
         var id = c.Args.Str("id")!;
         var (st, tid) = Prompts.TaskRef(c.Store(c.Root), id);
         var pr = PlanApproval.ApprovePlan(st, tid, (c.Seams.Gh ?? GH.Create)(st.Root));
+        c.PokeOwner(st);
         c.Print(L($"План {id} одобрен (PR #{pr}).", $"Plan {id} is approved (PR #{pr})."));
         return 0;
     }

@@ -244,6 +244,18 @@ public partial class Dispatcher
                         info["test_command"] = tests;
                     }
 
+                    var writeRoots = AttachedFolders.WriteRoots(Cfg, role);
+                    if (writeRoots.Count > 0)
+                    {
+                        info["write_roots"] = new JsonArray([.. writeRoots.Select(r => (JsonNode?)r)]);
+                    }
+
+                    // the launch window: the statusline shows it as the limit of the context
+                    if (Py.Int(entry?["window"]) is { } window && window > 0)
+                    {
+                        info["window"] = window;
+                    }
+
                     want[sid] = info;
                 }
             }

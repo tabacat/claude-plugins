@@ -26,6 +26,7 @@ public static class ModelCommand
 
         var (st, tid) = Prompts.TaskRef(c.Store(c.Root), a.Str("id")!);
         var (now, notes) = SetModels(st, tid, changes, c.Clock);
+        c.PokeOwner(st);
         var shown = string.Join(", ", now.Where(kv => Py.Truthy(kv.Value)).Select(kv => $"{kv.Key} = {Py.Str(kv.Value)}"));
         c.Print($"{a.Str("id")}: {(shown.Length > 0 ? shown : L("всё по настройкам проекта", "all from the project settings"))}");
         foreach (var n in notes)

@@ -61,6 +61,29 @@ public sealed class LaunchTests
     }
 
     [Fact]
+    public void AttachedFoldersAreAddedOneFlagEachAndAnOptionFollowsThem()
+    {
+        var runner = new RecordingRunner(call => RecordingRunner.Result(call, stdout: "backgrounded · abc12345"));
+        var claude = new Claude(".", "claude", runner, NoEnv);
+        string[] dirs = ["/data/design", "/data/specs"];
+        claude.Launch("aiflow:worker", "worker: a", "go", dirs: dirs);
+        claude.Resume("uuid-1", "continue", dirs: dirs);
+        claude.Launch("aiflow:worker", "worker: b", "go");
+        foreach (var (call, prompt) in new[] { (runner.Calls[0], "go"), (runner.Calls[1], "continue") })
+        {
+            var cmd = call.Cmd.ToList();
+            var at = cmd.IndexOf("--add-dir");
+            Assert.Equal(["--add-dir", "/data/design", "--add-dir", "/data/specs"], cmd.Skip(at).Take(4));
+
+            // --add-dir is variadic: the token after its last value must be an option, or the prompt becomes a folder
+            Assert.StartsWith("--", cmd[at + 4]);
+            Assert.Equal(prompt, cmd[^1]);
+        }
+
+        Assert.DoesNotContain("--add-dir", runner.Calls[2].Cmd);
+    }
+
+    [Fact]
     public void ResumeInAFolderThatIsGoneRunsInTheRoot()
     {
         var runner = new RecordingRunner();

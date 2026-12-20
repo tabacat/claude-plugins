@@ -13,6 +13,12 @@ namespace Aiflow.Service.Limits;
 /// </summary>
 public static class ClaudeSnapshot
 {
+    /// <summary>The source of the statusline snapshot.</summary>
+    public const string Source = "claude_code";
+
+    /// <summary>The source of the usage endpoint (<see cref="ClaudeUsage"/>), when its value is shown.</summary>
+    public const string ApiSource = "claude_api";
+
     // the last second that DateTimeOffset holds: 9999-12-31T23:59:59Z
     private const double MaxUnixSeconds = 253402300799;
 
@@ -70,11 +76,11 @@ public static class ClaudeSnapshot
             }
         }
 
-        return new ProviderData("claude", "Claude", null, "claude_code", "ok", null, at, windows);
+        return new ProviderData("claude", "Claude", null, Source, "ok", null, at, windows);
     }
 
     private static ProviderData Empty(string status, string reason, DateTimeOffset? at) =>
-        new("claude", "Claude", null, "claude_code", status, reason, at, []);
+        new("claude", "Claude", null, Source, status, reason, at, []);
 
     /// <summary>A JSON number (or a numeric string) as a double; anything else is null.</summary>
     internal static double? Number(JsonNode? node)

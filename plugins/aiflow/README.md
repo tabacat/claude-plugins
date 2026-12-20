@@ -230,7 +230,15 @@ Windows it is two entries at once, a value in `HKCU\…\Run` and the `aiflow ser
 Startup folder: other programs sometimes remove the first one at sign-in. The choice is kept in
 `~/.aiflow/config.json` (`"autostart"`), and every service start puts back a part that has gone.
 `aiflow down` stops the service until you start it yourself: session monitors do not bring it up. The
-port of the shared panel is `ui_port` in `~/.aiflow/config.json` (8765 by default, `0` for no panel).
+port of the shared panel is `ui_port` in `~/.aiflow/config.json` (8765 by default, `0` for no panel), and
+the interval of the queue passes is `tick_seconds` there (45 s by default, at least 10). Both are set on the
+panel's Settings page, "General"; a new port moves the panel without a restart and the page follows it.
+
+**Defaults for all projects.** `~/.aiflow/config.json` also holds the defaults of the project options
+(models, review, CI, sessions, storage; not the project-only ones such as the base branch or the test
+commands). `aiflow init` writes them into a new project's `.aiflow/config.json`, and an aiflow update
+adds them for options the project does not have yet. A project's own values never change. Edit them on
+the Settings page: "Project defaults".
 
 The monitor resumes sessions that stopped or disappeared (reboot, closing) by itself, once in a row
 (`auto_resume` in `.aiflow/config.json`, `0` turns it off); if a session stops again without
@@ -427,6 +435,13 @@ The **Events** tab: the queue's event feed.
 
 The **Settings** tab:
   - Interface language for the whole service.
+  - **Tools** (local panel only): the agent CLIs of this computer — Claude Code, opencode, Codex, Gemini CLI, Qwen
+    Code, Cursor CLI and CLIs you add (a name, a run command with `{prompt}`, an optional models command). Each row
+    shows the state (connected, sign-in needed, not installed, error, off), the version, the path, the sign-in and
+    the models, with the actions for that state: sign in (opens a terminal), copy the install command, check again,
+    refresh the models, enable or disable. A CLI that roles run cannot be disabled. The Claude Code row also shows
+    the aiflow plugin and updates it. The choice is kept in `tools` of `~/.aiflow/config.json`; on the first start
+    the panel asks once which found CLIs to enable (`tools_setup`).
   - Who searches the code in task sessions: `explorer` in `.aiflow/config.json`. `aiflow`: the
     `aiflow:explorer` subagent. `project`: the project's own agents and rules; then aiflow tells the
     session nothing about search, so as not to argue with the project's `CLAUDE.md`.

@@ -104,7 +104,7 @@ public static partial class RemoteState
         return output;
     }
 
-    private static JsonNode? Clean(JsonNode? value, List<(Regex Rx, string Replacement)> rules)
+    private static JsonNode? Clean(JsonNode? value, List<(Regex Rx, string Replacement)> rules, bool folder = false)
     {
         switch (value)
         {
@@ -112,10 +112,15 @@ public static partial class RemoteState
                 var output = new JsonObject();
                 foreach (var (key, item) in obj)
                 {
-                    if (!DropKeys.Contains(key))
+                    // an attached folder leaves the machine without its path
+                    if (DropKeys.Contains(key) || (folder && key == "path"))
                     {
-                        output[key] = Clean(item, rules);
+                        continue;
                     }
+
+                    output[key] = key == AttachedFolders.Key && item is JsonArray list
+                        ? new JsonArray([.. list.Select(x => Clean(x, rules, folder: true))])
+                        : Clean(item, rules);
                 }
 
                 if (Py.AsString(output["kind"]) == "config" && output["text"] is JsonValue tv && tv.TryGetValue<string>(out var text))

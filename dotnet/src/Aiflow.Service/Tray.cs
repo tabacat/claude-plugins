@@ -77,11 +77,21 @@ function Invoke-Web([string]$Method, [string]$Uri, [string]$Body, [string]$Token
   } finally { $res.Close() }
 }
 
+# the service moves the panel to a new port without a restart and writes it into service.json: follow it
+function Sync-Url {
+  try {
+    $info = Get-Content -Raw -Encoding UTF8 (Join-Path $HomeDir 'service.json') | ConvertFrom-Json
+    if ([int]$info.pid -eq $ServicePid -and [int]$info.port -gt 0) { $script:Url = "http://127.0.0.1:$([int]$info.port)" }
+  } catch { }
+}
+
 function Get-Tray {
+  Sync-Url
   try { return ((Invoke-Web 'GET' "$Url/api/tray" '' '') | ConvertFrom-Json) } catch { return $null }
 }
 
 function Send-Action($body) {
+  Sync-Url
   try {
     $token = (Get-Content -Raw -Encoding UTF8 (Join-Path $HomeDir 'panel.token')).Trim()
     [void](Invoke-Web 'POST' "$Url/api/action" ($body | ConvertTo-Json -Compress) $token)
@@ -92,6 +102,7 @@ function Send-Action($body) {
 
 function Open-Panel {
   # окно открывает работающая служба (команда show): оболочку aiflow, иначе приложение или окно браузера
+  Sync-Url
   if ($Exe -and (Test-Path $Exe)) {
     Start-Process -FilePath $Exe -ArgumentList 'desktop', 'open' -WindowStyle Hidden
     return

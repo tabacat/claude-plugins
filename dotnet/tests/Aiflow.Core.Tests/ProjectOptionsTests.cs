@@ -15,16 +15,19 @@ public sealed class ProjectOptionsTests : IDisposable
     [Fact]
     public void Every_default_key_is_in_exactly_one_field()
     {
-        var keys = ProjectOptions.Sections.SelectMany(s => s.Fields).SelectMany(f => f.Options).Select(o => o.Key).ToList();
+        var options = ProjectOptions.Sections.SelectMany(s => s.Fields).SelectMany(f => f.Options).ToList();
+        var keys = options.Where(o => !o.NoDefault).Select(o => o.Key).ToList();
 
-        Assert.Equal(keys.Count, keys.Distinct().Count());
+        Assert.Equal(options.Count, options.Select(o => o.Key).Distinct().Count());
         Assert.Equal(DefaultKeys().Order(), keys.Order());
+        // an option without a default is not in the built-in config
+        Assert.All(options.Where(o => o.NoDefault), o => Assert.DoesNotContain(o.Key, DefaultKeys()));
     }
 
     [Fact]
     public void Every_option_accepts_its_default()
     {
-        foreach (var o in ProjectOptions.All)
+        foreach (var o in ProjectOptions.All.Where(o => !o.NoDefault))
         {
             var value = ProjectOptions.Get(Settings.DefaultConfig(), o.Key);
             Assert.True(ProjectOptions.Check(o, value, out _) is null, o.Key);
@@ -66,10 +69,80 @@ public sealed class ProjectOptionsTests : IDisposable
     }
 
     [Fact]
+    public void Folders_option_is_project_only_and_local_without_a_default()
+    {
+        Assert.True(ProjectOptions.TryGet(AttachedFolders.Key, out var o));
+        Assert.True(o.LocalOnly);
+        Assert.True(o.NoDefault);
+        Assert.False(Settings.DefaultConfig().ContainsKey(AttachedFolders.Key));
+        var field = ProjectOptions.Sections.SelectMany(s => s.Fields).Single(f => f.Options.Contains(o));
+        Assert.True(field.ProjectOnly);
+        Assert.Equal("folders", field.Kind);
+
+        var defaults = Settings.DefaultConfig();
+        var local = ProjectOptions.Snapshot(_p.Store.Config(), _p.Store.UserConfig()!, local: true, defaults);
+        var entry = local["options"]!.AsArray().Single(x => (string)x!["key"]! == AttachedFolders.Key)!;
+        Assert.False((bool)entry["is_set"]!);
+        var remote = ProjectOptions.Snapshot(_p.Store.Config(), _p.Store.UserConfig()!, local: false, defaults);
+        Assert.DoesNotContain(remote["options"]!.AsArray(), x => (string)x!["key"]! == AttachedFolders.Key);
+        // the defaults for all projects have no attached folders: the field is of one project only
+        var all = ProjectOptions.Snapshot(defaults, defaults, local: true, defaults, defaultsMode: true);
+        Assert.DoesNotContain(all["options"]!.AsArray(), x => (string)x!["key"]! == AttachedFolders.Key);
+    }
+
+    [Fact]
+    public void Folders_value_is_checked_and_normalised()
+    {
+        Assert.True(ProjectOptions.TryGet(AttachedFolders.Key, out var o));
+        var dir = Path.Combine(_p.Root, "design");
+        JsonObject Folder(JsonNode? path, JsonNode? label = null, JsonNode? roles = null, JsonNode? access = null)
+        {
+            var f = new JsonObject { ["path"] = path, ["label"] = label ?? "UI", ["roles"] = roles ?? new JsonArray("worker") };
+            if (access is not null)
+            {
+                f["access"] = access;
+            }
+
+            return f;
+        }
+
+        Assert.Null(ProjectOptions.Check(o, null, out var none));
+        Assert.Empty(none!.AsArray());
+
+        Assert.Null(ProjectOptions.Check(o, new JsonArray(new JsonObject
+        {
+            ["path"] = dir + Path.DirectorySeparatorChar,
+            ["label"] = "  UI  ",
+            ["roles"] = new JsonArray("reviewer", "planner", "reviewer"),
+        }), out var value));
+        var saved = value!.AsArray().Single()!.AsObject();
+        Assert.Equal(dir, (string)saved["path"]!);
+        Assert.Equal("UI", (string)saved["label"]!);
+        Assert.Equal("read", (string)saved["access"]!);
+        Assert.Equal(["planner", "reviewer"], saved["roles"]!.AsArray().Select(x => (string)x!));
+
+        Assert.NotNull(ProjectOptions.Check(o, "x", out _));
+        Assert.NotNull(ProjectOptions.Check(o, new JsonArray(new JsonObject { ["label"] = "UI", ["roles"] = new JsonArray("worker") }), out _));
+        Assert.NotNull(ProjectOptions.Check(o, new JsonArray(Folder("design")), out _));
+        Assert.NotNull(ProjectOptions.Check(o, new JsonArray(Folder(dir, label: " ")), out _));
+        Assert.NotNull(ProjectOptions.Check(o, new JsonArray(Folder(dir, roles: new JsonArray())), out _));
+        Assert.NotNull(ProjectOptions.Check(o, new JsonArray(Folder(dir, roles: new JsonArray("tester"))), out _));
+        Assert.NotNull(ProjectOptions.Check(o, new JsonArray(Folder(dir, access: "all")), out _));
+        Assert.NotNull(ProjectOptions.Check(o, new JsonArray(Folder(dir), Folder(dir + Path.DirectorySeparatorChar, label: "Other")), out _));
+        if (OperatingSystem.IsWindows())
+        {
+            Assert.NotNull(ProjectOptions.Check(o, new JsonArray(Folder(dir), Folder(dir.ToUpperInvariant(), label: "Other")), out _));
+        }
+
+        Assert.Null(ProjectOptions.Check(o, new JsonArray(Folder(dir, access: "write")), out var write));
+        Assert.Equal("write", (string)write!.AsArray().Single()!["access"]!);
+    }
+
+    [Fact]
     public void Snapshot_tells_the_value_the_default_and_whether_the_file_sets_it()
     {
         _p.Store.UpdateConfig(new Dictionary<string, JsonNode?> { ["worker_model.trivial"] = "sonnet", ["concurrency"] = 4 }, []);
-        var snap = ProjectOptions.Snapshot(_p.Store.Config(), _p.Store.UserConfig()!, local: false);
+        var snap = ProjectOptions.Snapshot(_p.Store.Config(), _p.Store.UserConfig()!, local: false, _p.Store.DefaultsConfig());
         var options = snap["options"]!.AsArray().ToDictionary(o => (string)o!["key"]!);
 
         Assert.Equal(4, (int)options["concurrency"]!["value"]!);
@@ -78,6 +151,33 @@ public sealed class ProjectOptionsTests : IDisposable
         Assert.True((bool)options["worker_model.trivial"]!["is_set"]!);
         Assert.False(options.ContainsKey("test_command")); // the aiflow server does not see the commands of this machine
         Assert.DoesNotContain("test_command", snap["sections"]!.ToJsonString(), StringComparison.Ordinal);
+        Assert.Equal("project", (string)snap["mode"]!);
+    }
+
+    [Fact]
+    public void Snapshot_of_the_defaults_has_no_option_only_a_project_has()
+    {
+        var snap = ProjectOptions.Snapshot(Settings.DefaultConfig(), [], local: true, Settings.DefaultConfig(), defaultsMode: true);
+        var keys = snap["options"]!.AsArray().Select(o => (string)o!["key"]!).ToList();
+
+        Assert.Equal("defaults", (string)snap["mode"]!);
+        Assert.Equal(ProjectOptions.DefaultsFile, (string)snap["file"]!);
+        Assert.DoesNotContain(keys, ProjectOptions.IsProjectOnly);
+        Assert.Contains("concurrency", keys);
+        foreach (var key in new[] { "description", "base_branch", "gh_account", "test_command", "dev_server" })
+        {
+            Assert.True(ProjectOptions.IsProjectOnly(key), key);
+            Assert.DoesNotContain($"\"{key}\"", snap["sections"]!.ToJsonString(), StringComparison.Ordinal);
+        }
+    }
+
+    [Fact]
+    public void The_panel_port_and_the_pass_interval_are_not_project_options()
+    {
+        Assert.False(ProjectOptions.TryGet("ui_port", out _));
+        Assert.False(ProjectOptions.TryGet("tick_seconds", out _));
+        Assert.False(Settings.DefaultConfig().ContainsKey("ui_port"));
+        Assert.False(Settings.DefaultConfig().ContainsKey("tick_seconds"));
     }
 
     [Fact]

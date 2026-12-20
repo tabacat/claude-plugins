@@ -550,6 +550,31 @@ public sealed class PanelActionsTests : PanelCase
     }
 
     [Fact]
+    public void Open_attached_folder_opens_only_a_configured_folder_on_disk()
+    {
+        var design = Path.Combine(Project.Tmp, "design");
+        var gone = Path.Combine(Project.Tmp, "gone");
+        Directory.CreateDirectory(design);
+        Project.Store.UpdateConfig(new Dictionary<string, JsonNode?>
+        {
+            ["folders"] = new JsonArray(
+                new JsonObject { ["path"] = design, ["label"] = "UI", ["roles"] = new JsonArray("worker") },
+                new JsonObject { ["path"] = gone, ["label"] = "Old", ["roles"] = new JsonArray("worker") }),
+        }, []);
+
+        Assert.Equal(200, Run("open_attached_folder", new JsonObject { ["value"] = design + Path.DirectorySeparatorChar }).Status);
+        Assert.Equal([design], Opened);
+
+        var (status, body) = Run("open_attached_folder", new JsonObject { ["value"] = Path.Combine(Project.Tmp, "other") });
+        Assert.Equal((400, Lang.L("папка не подключена к проекту", "the folder is not attached to the project")), (status, Py.Str(body["error"])));
+        Assert.Equal(400, Run("open_attached_folder", new JsonObject { ["value"] = "design" }).Status);
+        Assert.Equal(400, Run("open_attached_folder").Status);
+        (status, body) = Run("open_attached_folder", new JsonObject { ["value"] = gone });
+        Assert.Equal((400, Lang.L("папки нет на диске", "the folder is not on disk")), (status, Py.Str(body["error"])));
+        Assert.Equal([design], Opened);
+    }
+
+    [Fact]
     public void Set_lang_changes_the_language_of_the_service()
     {
         Environment.SetEnvironmentVariable("AIFLOW_LANG", null); // the variable would win over the saved choice
@@ -896,6 +921,14 @@ public sealed class PanelActionsTests : PanelCase
                 new JsonObject { ["kind"] = "config", ["text"] = "команда тестов: pytest --secret (из панели)" },
                 new JsonObject { ["kind"] = "config", ["text"] = "test command: make check (remote: bob)" },
                 new JsonObject { ["kind"] = "config", ["text"] = "описание проекта: магазин (из панели)" }),
+            ["folders"] = new JsonArray(new JsonObject
+            {
+                ["path"] = Path.Combine(Project.Tmp, "design"),
+                ["label"] = "UI",
+                ["access"] = "read",
+                ["status"] = "ok",
+                ["files"] = 3,
+            }),
         };
 
         var output = (JsonObject)RemoteState.Sanitize(data, Root, home)!;
@@ -907,6 +940,8 @@ public sealed class PanelActionsTests : PanelCase
         Assert.Equal(("<project>/wt", "~/x.log"), (Py.Str(task["worktree"]), Py.Str(task["log"])));
         Assert.Equal(["команда тестов", "test command", "описание проекта: магазин (из панели)"],
             ((JsonArray)output["events"]!).Select(e => Py.Str(e!["text"])));
+        // an attached folder leaves without its path, with its label and status
+        Assert.Equal(["label", "access", "status", "files"], output["folders"]![0]!.AsObject().Select(p => p.Key));
     }
 
     [Fact]

@@ -21,21 +21,49 @@ public static partial class Reviewer
     /// <summary><c>TEXT_ALIASES</c>: the names models give the text of a finding.</summary>
     public static readonly IReadOnlyList<string> TextAliases = ["text", "issue", "message", "comment", "description", "body", "problem"];
 
-    /// <summary><c>REVIEWER_PERMISSION</c>: the reviewer only reads.</summary>
-    public static JsonObject Permission() => new()
+    /// <summary>
+    /// <c>REVIEWER_PERMISSION</c>: the reviewer only reads. <paramref name="folders"/>: the attached folders it may
+    /// read outside the repository (<c>external_directory</c>); edit and bash stay denied there too.
+    /// </summary>
+    public static JsonObject Permission(IReadOnlyList<string>? folders = null)
     {
-        ["edit"] = "deny",
-        ["webfetch"] = "deny",
-        ["bash"] = new JsonObject
+        var output = new JsonObject
         {
-            ["*"] = "deny",
-            ["git diff*"] = "allow",
-            ["git log*"] = "allow",
-            ["git show*"] = "allow",
-            ["gh pr view*"] = "allow",
-            ["gh pr diff*"] = "allow",
-        },
-    };
+            ["edit"] = "deny",
+            ["webfetch"] = "deny",
+            ["bash"] = new JsonObject
+            {
+                ["*"] = "deny",
+                ["git diff*"] = "allow",
+                ["git log*"] = "allow",
+                ["git show*"] = "allow",
+                ["gh pr view*"] = "allow",
+                ["gh pr diff*"] = "allow",
+            },
+        };
+        if (folders is { Count: > 0 })
+        {
+            // the patterns of opencode take forward slashes; the folder itself and everything below it
+            var outside = new JsonObject();
+            foreach (var folder in folders)
+            {
+                var path = Path.TrimEndingDirectorySeparator(folder).Replace('\\', '/');
+                outside[path] = "allow";
+                outside[path + "/**"] = "allow";
+            }
+
+            output["external_directory"] = outside;
+        }
+
+        return output;
+    }
+
+    /// <summary>
+    /// The attached folders of the reviewer role that exist: the block of its brief (a folder whose modification is
+    /// later than the one recorded at the planner launch is marked) and the folders its permission allows.
+    /// </summary>
+    public static FolderLaunch Folders(JsonObject cfg, JsonObject? task) =>
+        AttachedFolders.ForRole(cfg, "reviewer", task is null ? null : AttachedFolders.TimesOf(task));
 
     /// <summary>
     /// <c>extract_json</c>: the JSON object of the answer: the last <c>```json</c> block that parses, else the text from
@@ -116,7 +144,7 @@ public static partial class Reviewer
     /// <c>gh_account</c>; <paramref name="token"/> replaces <see cref="GhAccount.Token"/>.
     /// </summary>
     public static Dictionary<string, string> ReviewerConfig(IReviewRunner r, string tmp, string name = "reviewer",
-        string? templates = null, Func<string, string>? token = null)
+        string? templates = null, Func<string, string>? token = null, IReadOnlyList<string>? folders = null)
     {
         var agent = $"aiflow-{name}";
         var prompt = Path.Combine(tmp, $"{agent}.md");
@@ -153,7 +181,7 @@ public static partial class Reviewer
             ["description"] = "Read-only ревьюер pull request'ов aiflow. Возвращает только JSON.",
             ["mode"] = "primary",
             ["prompt"] = "{file:" + prompt.Replace('\\', '/') + "}",
-            ["permission"] = Permission(),
+            ["permission"] = Permission(folders),
         };
         var path = Path.Combine(tmp, "opencode.json");
         File.WriteAllText(path, PyJson.TextMode(PyJson.Indented(cfg, 1)), new System.Text.UTF8Encoding(false));
@@ -401,7 +429,7 @@ public static partial class Reviewer
             : $"Review pull request #{pr}, round {rnd} of {maxRounds}. The brief follows this message: read the "
               + "plan and the diff yourself as it says. Reply with exactly one JSON object following your instructions.";
         var (name, key) = plan ? ("plan-reviewer", "findings") : ("reviewer", "comments");
-        var env = ReviewerConfig(r, tmp, name, templates);
+        var env = ReviewerConfig(r, tmp, name, templates, folders: ctx.Folders);
         List<string> tail = [.. r.Private, "--agent", $"aiflow-{name}", "--format", "json"];
         if (model.Length > 0)
         {
