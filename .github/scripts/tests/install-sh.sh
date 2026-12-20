@@ -59,15 +59,60 @@ run() { # name, then env assignments; prints the first URL curl got
   : > "$log"
   if env -u AIFLOW_RELEASE_BASE -u AIFLOW_CHANNEL "$@" PATH="$work/bin:$PATH" HOME="$home" XDG_DATA_HOME="$home/data" \
     STUB_LOG="$log" STUB_RELEASE="$work/release" sh "$install_sh" >/dev/null; then
-    head -n 1 "$log"
+    grep 'tar\.gz$' "$log" | head -n 1
   else
     echo "install.sh failed"
   fi
 }
 
+# The fake release list: a draft pre-release and stable entries first, the pre-release after them; nested objects deeper.
+cat > "$work/release/api.json" <<'EOF'
+[
+  {
+    "url": "https://api.github.com/repos/x/y/releases/1",
+    "author": {
+      "login": "bot",
+      "draft": true
+    },
+    "tag_name": "2.4.0-9.gdraft00",
+    "name": "2.4.0-9.gdraft00",
+    "draft": true,
+    "prerelease": true
+  },
+  {
+    "tag_name": "2.3.0",
+    "name": "2.3.0",
+    "draft": false,
+    "prerelease": false
+  },
+  {
+    "tag_name": "2.4.0-3.gabc1234",
+    "name": "2.4.0-3.gabc1234",
+    "draft": false,
+    "prerelease": true,
+    "assets": []
+  }
+]
+EOF
+cat > "$work/release/api-none.json" <<'EOF'
+[
+  {
+    "tag_name": "2.3.0",
+    "draft": false,
+    "prerelease": false
+  }
+]
+EOF
+
 releases=https://github.com/tabacat/claude-plugins/releases
+api=https://api.test/api.json
 check "no variable: latest stable" "$releases/latest/download/aiflow-linux-x64.tar.gz" "$(run stable)"
-check "AIFLOW_CHANNEL=prerelease" "$releases/download/prerelease/aiflow-linux-x64.tar.gz" "$(run pre AIFLOW_CHANNEL=prerelease)"
+check "AIFLOW_CHANNEL=prerelease: the tag of the pre-release" "$releases/download/2.4.0-3.gabc1234/aiflow-linux-x64.tar.gz" \
+  "$(run pre AIFLOW_CHANNEL=prerelease AIFLOW_API_RELEASES=$api)"
+check "prerelease: no pre-release in the list" "install.sh failed" \
+  "$(run none AIFLOW_CHANNEL=prerelease AIFLOW_API_RELEASES=https://api.test/api-none.json)"
+check "prerelease: the API cannot be read" "install.sh failed" \
+  "$(run down AIFLOW_CHANNEL=prerelease AIFLOW_API_RELEASES=https://api.test/missing.json)"
 check "AIFLOW_CHANNEL=stable" "$releases/latest/download/aiflow-linux-x64.tar.gz" "$(run explicit AIFLOW_CHANNEL=stable)"
 check "AIFLOW_RELEASE_BASE wins" "file:///rel/aiflow-linux-x64.tar.gz" \
   "$(run base AIFLOW_RELEASE_BASE=file:///rel AIFLOW_CHANNEL=prerelease)"

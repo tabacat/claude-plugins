@@ -10,7 +10,7 @@ namespace Aiflow.Service;
 
 /// <summary>
 /// The updates of the app from the GitHub releases <c>&lt;version&gt;</c> (<c>app-v&lt;version&gt;</c> before 2.0) and, on the
-/// <c>prerelease</c> update channel (<c>update_channel</c>), the one pre-release <see cref="PrereleaseTag"/>. A check reads the release list; an
+/// <c>prerelease</c> update channel (<c>update_channel</c>), the one pre-release (its tag is its version). A check reads the release list; an
 /// update on Windows downloads the Velopack package and restarts the app with it (Velopack starts the new
 /// <c>aiflow up --open</c> at the very end of the apply; the update hook cannot start the service, Update.exe kills it after
 /// the hook); on Linux it gives the <c>install.sh</c> command. Never silent: only the user starts it.
@@ -33,8 +33,8 @@ public static class AppUpdate
     public const string LegacyTagPrefix = "app-v";
 
     /// <summary>
-    /// The fixed tag of the one pre-release (the newest build of master, replaced by each push); its version is the
-    /// release title (<c>name</c>).
+    /// The fixed tag that the pre-release had before it got a version tag; such a release is still read by its title
+    /// (<c>name</c>) until the next push deletes it. A pre-release now has its version as the tag.
     /// </summary>
     public const string PrereleaseTag = "prerelease";
 
@@ -46,19 +46,17 @@ public static class AppUpdate
 
     /// <summary>The Linux install and update command of <paramref name="channel"/>.</summary>
     public static string LinuxCommandOf(string channel) => channel == GlobalSettings.PrereleaseChannel
-        ? $"curl -fsSL {RepoUrl}/releases/download/{PrereleaseTag}/install.sh | AIFLOW_CHANNEL=prerelease sh"
+        ? $"curl -fsSL https://raw.githubusercontent.com/{Repo}/master/dotnet/install.sh | AIFLOW_CHANNEL=prerelease sh"
         : $"curl -fsSL {RepoUrl}/releases/latest/download/install.sh | sh";
 
     /// <summary>The update channel of this machine: <c>update_channel</c> of <c>&lt;home&gt;/config.json</c>.</summary>
     public static string Channel() => GlobalSettings.Read().UpdateChannel;
 
     /// <summary>
-    /// The release tag of <paramref name="version"/>: the version itself, <c>app-v</c> before 2.0, and
-    /// <see cref="PrereleaseTag"/> for a pre-release.
+    /// The release tag of <paramref name="version"/>: the version itself (also for a pre-release), <c>app-v</c> before 2.0.
     /// </summary>
     public static string Tag(string version) =>
-        BuildInfo.IsPrerelease(version) ? PrereleaseTag
-        : int.TryParse(version.Split('.')[0], out var major) && major < 2 ? LegacyTagPrefix + version : version;
+        int.TryParse(version.Split('.')[0], out var major) && major < 2 ? LegacyTagPrefix + version : version;
 
     /// <summary>The page of the release of <paramref name="version"/>.</summary>
     public static string ReleaseUrl(string version) => $"{RepoUrl}/releases/tag/{Tag(version)}";

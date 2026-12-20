@@ -1,27 +1,49 @@
 #!/bin/sh
 # Installs or updates the aiflow app for the current user on Linux (x64, arm64):
 #   curl -fsSL https://github.com/tabacat/claude-plugins/releases/latest/download/install.sh | sh
-# The pre-release (the newest build of master, the release with the fixed tag `prerelease`):
-#   curl -fsSL https://github.com/tabacat/claude-plugins/releases/download/prerelease/install.sh | AIFLOW_CHANNEL=prerelease sh
+# The pre-release (the newest build of master; its tag is its version). Take the script from master: the one of a stable
+# release may be older than the pre-release layout:
+#   curl -fsSL https://raw.githubusercontent.com/tabacat/claude-plugins/master/dotnet/install.sh | AIFLOW_CHANNEL=prerelease sh
 # It downloads aiflow-linux-<arch>.tar.gz and SHA256SUMS of the same release, checks the archive, puts the binary into
 # ~/.local/share/aiflow (XDG_DATA_HOME) and links it as aiflow in ~/.local/bin. No root rights, nothing else is touched:
 # the settings in ~/.aiflow stay. AIFLOW_RELEASE_BASE replaces the download address (a release folder; for tests) and
-# wins over AIFLOW_CHANNEL.
+# wins over AIFLOW_CHANNEL. AIFLOW_API_RELEASES replaces the release list of the GitHub API (for tests).
 set -eu
 
 repo_releases="https://github.com/tabacat/claude-plugins/releases"
-if [ -n "${AIFLOW_RELEASE_BASE:-}" ]; then
-    base="$AIFLOW_RELEASE_BASE"
-elif [ "${AIFLOW_CHANNEL:-}" = prerelease ]; then
-    base="$repo_releases/download/prerelease"
-else
-    base="$repo_releases/latest/download"
-fi
+api_releases="${AIFLOW_API_RELEASES:-https://api.github.com/repos/tabacat/claude-plugins/releases?per_page=100}"
 
 fail() {
     echo "aiflow: $*" >&2
     exit 1
 }
+
+# The tag of the pre-release: the release job keeps one, so the order of the list does not matter. The list is
+# pretty-printed JSON; the fields of a release are at the indent of 4 spaces, its object is at 2.
+prerelease_tag() {
+    list="$(mktemp)"
+    curl -fsSL "$api_releases" -o "$list" || { rm -f "$list"; fail "cannot read the release list $api_releases"; }
+    found="$(awk '
+        /^  \{/ { tag = ""; draft = ""; pre = "" }
+        /^    "tag_name":/ { tag = $0; sub(/^[^:]*: *"/, "", tag); sub(/".*$/, "", tag) }
+        /^    "draft":/ { draft = ($0 ~ /true/) ? "true" : "false" }
+        /^    "prerelease":/ { pre = ($0 ~ /true/) ? "true" : "false" }
+        /^  \}/ { if (pre == "true" && draft != "true" && tag != "") { print tag; exit } }
+    ' "$list")"
+    rm -f "$list"
+    [ -n "$found" ] || fail "no pre-release found in $api_releases"
+    echo "$found"
+}
+
+if [ -n "${AIFLOW_RELEASE_BASE:-}" ]; then
+    base="$AIFLOW_RELEASE_BASE"
+elif [ "${AIFLOW_CHANNEL:-}" = prerelease ]; then
+    command -v curl >/dev/null 2>&1 || fail "curl is needed"
+    prerelease="$(prerelease_tag)"
+    base="$repo_releases/download/$prerelease"
+else
+    base="$repo_releases/latest/download"
+fi
 
 case "$(uname -s)" in
     Linux) ;;
