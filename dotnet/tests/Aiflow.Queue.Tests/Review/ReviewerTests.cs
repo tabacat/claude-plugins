@@ -80,6 +80,30 @@ public sealed class ReviewerTests : RussianTests
     }
 
     [Fact]
+    public void ReviewerRunGetsTheFoldersOfTheRoundInItsOpencodeConfig()
+    {
+        var design = Directory.CreateDirectory(Path.Combine(_p.Tmp, "design")).FullName;
+        var ctx = Context();
+        ctx.Folders = [design];
+        JsonNode? seen = null;
+        var s = new Scripted(Probe.Events());
+        StreamEventsCall stream = (cmd, env, cwd, input, timeout, idle, onEvent, cancel) =>
+        {
+            // the config is in the temporary folder of the call: read it while the run goes
+            seen = PyJson.Parse(File.ReadAllText(env!["OPENCODE_CONFIG"]));
+            return s.Stream(cmd, env, cwd, input, timeout, idle, onEvent, cancel);
+        };
+
+        var data = Reviewer.CallReviewer(new FakeRunner(_p.Tmp), ctx, 7, 1, 5, "m/x", "brief", Tmp(), stream: stream,
+            templates: FakeOpencode.Templates);
+        Assert.Equal("ок", Py.Str(data["summary"]));
+        var outside = seen!["agent"]!["aiflow-reviewer"]!["permission"]!["external_directory"]!.AsObject();
+        var slashed = design.Replace('\\', '/');
+        Assert.Equal([slashed, slashed + "/**"], outside.Select(kv => kv.Key));
+        Assert.All(outside, kv => Assert.Equal("allow", Py.Str(kv.Value)));
+    }
+
+    [Fact]
     public void StreamReadsEventsAsTheyCome()
     {
         var seen = new List<JsonObject>();
