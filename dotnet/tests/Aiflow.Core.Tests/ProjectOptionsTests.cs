@@ -91,7 +91,7 @@ public sealed class ProjectOptionsTests : IDisposable
         Assert.Null(ProjectOptions.Check(model, "any model name", out _, "codex", "Codex"));
         Assert.Null(ProjectOptions.Check(effort, "xhigh", out _, "codex", "Codex"));
         Assert.NotNull(ProjectOptions.Check(effort, "max", out _, "codex", "Codex"));
-        Assert.Equal("effort у Gemini CLI не настраивается", ProjectOptions.Check(effort, "high", out _, "gemini", "Gemini CLI"));
+        Assert.Equal(Lang.L("effort у Gemini CLI не настраивается", "Gemini CLI has no effort setting"), ProjectOptions.Check(effort, "high", out _, "gemini", "Gemini CLI"));
         Assert.Null(ProjectOptions.Check(effort, string.Empty, out _, "gemini", "Gemini CLI"));
 
         Assert.True(ProjectOptions.TryGet("after_merge", out var list));
