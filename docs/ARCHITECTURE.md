@@ -26,6 +26,15 @@
   ключи машины `tools` и `tools_setup` в проекты не копируются), проверки версий, входа и моделей с кэшем на 60 с —
   `Aiflow.Service/CliTools/CliDetector`, действия карточки «Инструменты» и мастера первого запуска —
   `Actions/PanelActions.Tools.cs`, разметка — `Panel/web/js/tools.js` (только локальная панель).
+- `plugins/aiflow/cli/` — плагин aiflow для других агентских CLI (ручная работа в них): `codex/` (локальный
+  маркетплейс и плагин Codex), `gemini/`, `qwen/` (расширения), `opencode/` (агент), общий `AIFLOW.md`; навыки —
+  общие `plugins/aiflow/skills/`. Приложение встраивает их с префиксом `plugin/` (`AppFiles.PluginFiles`) и пишет
+  пакет CLI в `<home>/plugins/<cli>/` со штампом `aiflow-version` (`Aiflow.Service/Harness/PluginStage`). Харнессы
+  `codex`, `gemini`, `qwen`, `opencode` (`Harness/StagedHarness.cs`, `OpenCodeHarness.cs`) ставят пакет командой CLI
+  или правкой конфига opencode; `aiflow plugin install|update`, `aiflow mcp install` проверяют операцию харнесса в
+  `Harnesses.Resolve`. Хуки плагина — `aiflow hook <имя> --cli <cli> --plugin`: в сессии aiflow (`AIFLOW_SESSION`)
+  и для CLI без адаптера ничего не делают. Строка плагина в «Инструментах» — `CliDetector.PluginHarness`, действия
+  `install_plugin`/`update_plugin`.
 - `desktop/` — окно aiflow для Windows: оболочка Electron над локальной панелью (TypeScript, `npm test`,
   `npm run package`). Окно без рамки, заголовок — шапка панели (`titleBarOverlay`), один экземпляр, страница
   ожидания, пока служба не отвечает, внешние ссылки — в браузер; новое окно открывает только вынесенная консоль
@@ -57,5 +66,12 @@
   команды очереди и падает с причиной (нода aiflow-server без Claude Code).
 - `gh` — PR, метки, CI.
 - `opencode` — ревьюер по умолчанию (`reviewer_tool`, `reviewer_model`). Ревьюер и проверка плана могут идти и на
-  другом агентском CLI (`claude`, `codex`, `gemini`, `qwen`, `cursor`, свой): один неинтерактивный запуск только
-  для чтения на раунд (`Queue/Review/OneShotCommand.cs`, `Reviewer.OneShot.cs`). Тесты настоящие CLI не запускают.
+  другом агентском CLI (`claude`, `codex`, `qwen`, `cursor`, свой): один неинтерактивный запуск только
+  для чтения на раунд (`Queue/Review/OneShotCommand.cs`, `Reviewer.OneShot.cs`). Antigravity CLI ревьюером быть не
+  может (флаг `Reviews` каталога). Тесты настоящие CLI не запускают.
+- `codex`, `qwen`, `agy` (Antigravity CLI) — роли с сессией (планировщик, исполнитель, сессия, обсуждение, вопрос,
+  координатор, цель) при `*_tool: codex|qwen|antigravity`. Сессию ведёт сам aiflow (`Aiflow.Tools/Sessions/`:
+  `SessionClis`, `HostedSessions`, `HostedCli` и `CodexCli`/`QwenCli`/`AntigravityCli`, чтение логов —
+  `HostedEvents`, `HostedTurn`; ход — `aiflow agent-host <sid>`), запись сессии помнит свой CLI. Хуки —
+  `aiflow hook <имя> --cli <tool>` (`Hooks/AgentCliHooks.cs`). opencode, Cursor CLI и свои CLI ролям с сессией
+  недоступны. Gemini CLI убран из каталога: сохранённое `gemini` — неизвестный CLI.

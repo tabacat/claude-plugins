@@ -40,6 +40,12 @@ public static class ReviewerTools
         }
 
         var name = spec?.Name ?? custom!.Name;
+        if (spec is { Reviews: false })
+        {
+            return (null, Lang.L($"ревьюер: {name} не может быть ревьюером — выберите другой инструмент ревьюера в настройках проекта",
+                $"reviewer: {name} cannot be the reviewer — choose another reviewer tool in the project settings"));
+        }
+
         string? exe;
         if (spec?.Id == CliCatalog.Opencode)
         {
@@ -149,8 +155,7 @@ public static class OneShotCommand
 
                 argv.Add("-");
                 return new Run(argv, prompt, false);
-            case "gemini":
-            case "qwen":
+            case CliCatalog.Qwen:
                 argv.AddRange(["-p", Instruction]);
                 AddIf(argv, "-m", model);
                 argv.AddRange(["--approval-mode", "plan", "-o", "text"]);

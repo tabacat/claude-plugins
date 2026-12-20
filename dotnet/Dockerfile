@@ -1,5 +1,5 @@
-# Build context: the repository root (`docker build -f dotnet/Dockerfile .`). The app embeds two texts of the plugin
-# from the same commit (agents/worker.md, skills/intake/SKILL.md); Dockerfile.dockerignore lets in only the build inputs.
+# Build context: the repository root (`docker build -f dotnet/Dockerfile .`). The app embeds texts of the plugin from
+# the same commit (agents/, skills/, cli/); Dockerfile.dockerignore lets in only the build inputs.
 FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
 WORKDIR /src/dotnet
 
@@ -14,8 +14,9 @@ COPY dotnet/src/Aiflow.Service/Aiflow.Service.csproj src/Aiflow.Service/
 RUN dotnet restore src/Aiflow/Aiflow.csproj
 
 COPY dotnet/src/ src/
-COPY plugins/aiflow/agents/worker.md /src/plugins/aiflow/agents/worker.md
-COPY plugins/aiflow/skills/intake/SKILL.md /src/plugins/aiflow/skills/intake/SKILL.md
+COPY plugins/aiflow/agents/ /src/plugins/aiflow/agents/
+COPY plugins/aiflow/skills/ /src/plugins/aiflow/skills/
+COPY plugins/aiflow/cli/ /src/plugins/aiflow/cli/
 # No runtime identifier: the image gets the framework-dependent build, the runtime is in the base image.
 RUN dotnet publish src/Aiflow/Aiflow.csproj -c Release --no-restore -o /app
 

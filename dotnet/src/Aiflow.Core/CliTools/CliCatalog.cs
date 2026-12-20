@@ -36,8 +36,11 @@ public sealed record CliToolSpec(
     /// </summary>
     public IReadOnlyList<string>? Efforts { get; init; }
 
-    /// <summary>The CLI can run the session roles (planner, worker, …); in this version only Claude Code.</summary>
+    /// <summary>The CLI can run the session roles (planner, worker, …): Claude Code and the CLIs aiflow hosts.</summary>
     public bool Session { get; init; }
+
+    /// <summary>The CLI can run the reviewer and the plan check (one non-interactive, read-only run).</summary>
+    public bool Reviews { get; init; } = true;
 
     /// <summary>The install command for <paramref name="platform"/> (<c>windows</c>, <c>macos</c>, <c>linux</c>).</summary>
     public string InstallFor(string platform) => platform == "windows" && InstallWindows is not null ? InstallWindows : Install;
@@ -69,6 +72,12 @@ public static class CliCatalog
 
     public const string Opencode = "opencode";
 
+    public const string Codex = "codex";
+
+    public const string Qwen = "qwen";
+
+    public const string Antigravity = "antigravity";
+
     /// <summary>The prefix of the id of a CLI the user added.</summary>
     public const string CustomPrefix = "custom-";
 
@@ -92,16 +101,22 @@ public static class CliCatalog
             "npm i -g opencode-ai@latest", null,
             ["--version"], null, ["auth", "login"], ["models"], [], DefaultOn: true)
         { Efforts = ["low", "medium", "high"] },
-        new("codex", "Codex", "Cx", ["codex"],
+        // sessions in aiflow's own host (Aiflow.Tools.Sessions.CodexCli): `codex exec --json`, then `codex resume`
+        new(Codex, "Codex", "Cx", ["codex"],
             "npm install -g @openai/codex", null,
             ["--version"], ["login", "status"], ["login"], null, [], DefaultOn: false)
-        { Efforts = ["minimal", "low", "medium", "high", "xhigh"] },
-        new("gemini", "Gemini CLI", "Gm", ["gemini"],
-            "npm install -g @google/gemini-cli", null,
-            ["--version"], null, [], null, ["auto", "pro", "flash", "flash-lite"], DefaultOn: false),
-        new("qwen", "Qwen Code", "Qw", ["qwen"],
+        { Efforts = ["minimal", "low", "medium", "high", "xhigh"], Session = true },
+        // sessions in aiflow's own host (Aiflow.Tools.Sessions.QwenCli): `qwen -p … --output-format stream-json`
+        new(Qwen, "Qwen Code", "Qw", ["qwen"],
             "npm install -g @qwen-code/qwen-code@latest", null,
-            ["--version"], null, [], null, [], DefaultOn: false),
+            ["--version"], null, [], null, [], DefaultOn: false)
+        { Session = true },
+        // the successor of Gemini CLI for consumer accounts; sessions in aiflow's own host
+        // (Aiflow.Tools.Sessions.AntigravityCli); no read-only one-shot run for the reviewer
+        new(Antigravity, "Antigravity CLI", "Ag", ["agy"],
+            "curl -fsSL https://antigravity.google/cli/install.sh | bash", "irm https://antigravity.google/cli/install.ps1 | iex",
+            ["--version"], ["login", "--status"], ["login"], ["models"], [], DefaultOn: false)
+        { Efforts = ["low", "medium", "high", "xhigh", "max"], Session = true, Reviews = false },
         new("cursor", "Cursor CLI", "Cu", ["cursor-agent"],
             "curl https://cursor.com/install -fsS | bash", "irm 'https://cursor.com/install?win32=true' | iex",
             ["--version"], ["status"], ["login"], ["models"], [], DefaultOn: false),

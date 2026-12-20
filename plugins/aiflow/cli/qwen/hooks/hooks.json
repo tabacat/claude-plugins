@@ -1,0 +1,22 @@
+{
+  "hooks": {
+    "UserPromptSubmit": [
+      { "hooks": [ { "type": "command", "command": "aiflow hook prompt --cli qwen --plugin", "timeout": 10000 } ] }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "run_shell_command|write_file|edit|grep_search|glob",
+        "hooks": [ { "type": "command", "command": "aiflow hook search-guard --cli qwen --plugin", "timeout": 10000 } ]
+      }
+    ],
+    "PostToolUse": [
+      { "hooks": [ { "type": "command", "command": "aiflow hook inbox --cli qwen --plugin", "timeout": 10000 } ] }
+    ],
+    "Stop": [
+      { "hooks": [ { "type": "command", "command": "aiflow hook inbox --cli qwen --plugin", "timeout": 10000 } ] }
+    ],
+    "SessionEnd": [
+      { "hooks": [ { "type": "command", "command": "aiflow hook session-end --cli qwen --plugin", "timeout": 10000 } ] }
+    ]
+  }
+}

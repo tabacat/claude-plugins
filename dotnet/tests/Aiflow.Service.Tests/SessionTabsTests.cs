@@ -389,6 +389,40 @@ public sealed class SessionTabsTests : PanelCase
     }
 
     [Fact]
+    public void A_codex_session_opens_in_the_session_view_in_the_panel_and_outside()
+    {
+        const string Sid = "codex-1a2b3c4d";
+        Add("a", new JsonObject
+        {
+            ["state"] = "in_progress",
+            ["sessions"] = Sessions("""{"worker": [{"id": "codex-1a2b3c4d", "session_id": "codex-1a2b3c4d", "tool": "codex"}]}"""),
+        });
+        Aiflow.Tools.Sessions.HostedSessions.Write(new JsonObject
+        {
+            ["sid"] = Sid,
+            ["tool"] = "codex",
+            ["thread_id"] = "0199-thread",
+            ["root"] = Root,
+            ["cwd"] = Root,
+            ["status"] = "idle",
+        });
+        var terminals = new FakeTerminals();
+        var actions = PanelActions(terminals);
+
+        var (status, body) = Run("open_session", new JsonObject { ["id"] = "a", ["sid"] = Sid, ["target"] = "panel" }, actions: actions);
+        Assert.Equal((200, "attach"), (status, Py.AsString(body["kind"])));
+        var opened = Assert.Single(terminals.Opened);
+        Assert.Equal(["session-view", Sid], opened.Command.TakeLast(2));
+        Assert.Equal(Root, opened.Cwd);
+
+        // outside the panel the command to type by hand is the same console, not a bare `codex resume <thread>`
+        (status, body) = Run("open_session", new JsonObject { ["id"] = "a", ["sid"] = Sid, ["target"] = "external" }, actions: actions);
+        Assert.Equal((200, $"aiflow session-view {Sid}"), (status, Py.AsString(body["command"])));
+        Assert.Single(Launched);
+        Assert.Throws<AiflowError>(() => SessionTabs.HostedManual("w1"));
+    }
+
+    [Fact]
     public void Open_session_without_target_follows_the_global_setting_only_where_there_are_terminals()
     {
         Add("a", new JsonObject { ["state"] = "in_review", ["sessions"] = Sessions("""{"worker": [{"id": "w1"}]}""") });

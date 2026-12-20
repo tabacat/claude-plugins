@@ -74,6 +74,13 @@ public static partial class Transcripts
     /// <summary>Every transcript file of a session: its main logs, then their subagent logs (from the cached index).</summary>
     internal static List<string> SessionFiles(string sessionId, TimeProvider? clock = null)
     {
+        if (Sessions.HostedSessions.ToolOf(sessionId) is not null)
+        {
+            // a session aiflow hosts: its event log is the only file
+            var log = Sessions.HostedSessions.EventLog(sessionId);
+            return File.Exists(log) ? [log] : [];
+        }
+
         var files = TranscriptFiles(sessionId, clock);
         foreach (var main in files.ToList())
         {
@@ -108,6 +115,11 @@ public static partial class Transcripts
     /// <summary><c>last_words</c>: the start of the session's last message: where it stopped and what it waits for.</summary>
     public static string LastWords(string? sessionId, int limit = 420)
     {
+        if (Sessions.HostedSessions.ToolOf(sessionId) is not null)
+        {
+            return Sessions.HostedSessions.LastWords(sessionId!, limit);
+        }
+
         if (string.IsNullOrEmpty(sessionId) || MainFiles(sessionId) is not [var file, ..] || Tail(file, 400_000) is not { } tail)
         {
             return string.Empty;
@@ -144,6 +156,11 @@ public static partial class Transcripts
     /// </summary>
     public static JsonObject? Usage(string sessionId, ISet<string>? seen = null, Func<string?, string?>? step = null)
     {
+        if (Sessions.HostedSessions.ToolOf(sessionId) is not null)
+        {
+            return Sessions.HostedSessions.TurnUsage(sessionId, seen, step); // a hosted session: its event log
+        }
+
         var files = MainFiles(sessionId);
         if (files.Count == 0)
         {
@@ -234,7 +251,8 @@ public static partial class Transcripts
         }
 
         var times = new List<DateTime>();
-        foreach (var path in MainFiles(sessionId))
+        var paths = Sessions.HostedSessions.ToolOf(sessionId) is null ? MainFiles(sessionId) : SessionFiles(sessionId);
+        foreach (var path in paths)
         {
             try
             {
@@ -255,7 +273,7 @@ public static partial class Transcripts
     /// <summary><c>transcript_path</c>: the session's transcript; of several, the one written last.</summary>
     public static string? Path(string? sessionId)
     {
-        if (string.IsNullOrEmpty(sessionId))
+        if (string.IsNullOrEmpty(sessionId) || Sessions.HostedSessions.ToolOf(sessionId) is not null)
         {
             return null;
         }
@@ -439,6 +457,12 @@ public static partial class Transcripts
     public static (List<JsonObject> Messages, int Total) Messages(string? sessionId, int limit = 400,
         IEnumerable<string?>? related = null)
     {
+        if (Sessions.HostedSessions.ToolOf(sessionId) is not null)
+        {
+            var hosted = Sessions.HostedSessions.Conversation(sessionId!);
+            return (Py.Last(hosted, limit), hosted.Count);
+        }
+
         if (Path(sessionId) is not { } path)
         {
             return ([], 0);

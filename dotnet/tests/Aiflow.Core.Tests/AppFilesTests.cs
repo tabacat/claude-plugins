@@ -66,9 +66,70 @@ public sealed class AppFilesTests : IDisposable
         Assert.Throws<AiflowError>(() => AppFiles.Text("prompts/none.md"));
     }
 
-    // the worker and the intake skill are the plugin's own files; the rest lives with the app
-    private static string Source(string name) => name.StartsWith("agents/", StringComparison.Ordinal)
-        || name.StartsWith("skills/", StringComparison.Ordinal)
+    [Fact]
+    public void Every_file_of_the_plugin_folders_for_other_clis_is_built_in()
+    {
+        var plugin = Path.Combine(RepoPaths.Root, "plugins", "aiflow");
+        var expected = new[] { "skills", "cli" }
+            .SelectMany(folder => Directory.EnumerateFiles(Path.Combine(plugin, folder), "*", SearchOption.AllDirectories)
+                .Select(f => (folder == "skills" ? "plugin/skills/" : "plugin/")
+                    + Path.GetRelativePath(Path.Combine(plugin, folder), f).Replace('\\', '/')))
+            .Order(StringComparer.Ordinal);
+
+        Assert.Equal(expected, AppFiles.Names.Where(n => n.StartsWith("plugin/", StringComparison.Ordinal)));
+        Assert.Contains("plugin/codex/.agents/plugins/marketplace.json", AppFiles.Names); // dot folders too
+        Assert.Contains("plugin/codex/aiflow/.codex-plugin/plugin.json", AppFiles.Names);
+        Assert.Contains(AppFiles.PluginContext, AppFiles.Names);
+    }
+
+    [Theory]
+    [InlineData("codex", "aiflow/mcp.json")]
+    [InlineData("gemini", "gemini-extension.json")]
+    [InlineData("qwen", "qwen-extension.json")]
+    public void Every_cli_manifest_starts_the_aiflow_mcp_server(string tool, string file)
+    {
+        var json = System.Text.Json.Nodes.JsonNode.Parse(AppFiles.Text($"plugin/{tool}/{file}"))!;
+
+        var server = json["mcpServers"]!["aiflow"]!;
+        Assert.Equal("aiflow", (string?)server["command"]);
+        Assert.Equal(["mcp"], server["args"]!.AsArray().Select(a => (string?)a));
+    }
+
+    [Theory]
+    [InlineData("codex", "aiflow/hooks/hooks.json")]
+    [InlineData("gemini", "hooks/hooks.json")]
+    [InlineData("qwen", "hooks/hooks.json")]
+    public void Every_plugin_hook_names_its_cli_and_the_plugin_flag(string tool, string file)
+    {
+        var json = System.Text.Json.Nodes.JsonNode.Parse(AppFiles.Text($"plugin/{tool}/{file}"))!;
+
+        var commands = json["hooks"]!.AsObject()
+            .SelectMany(e => e.Value!.AsArray())
+            .SelectMany(m => m!["hooks"]!.AsArray())
+            .Select(h => (string)h!["command"]!)
+            .ToList();
+        Assert.NotEmpty(commands);
+        Assert.All(commands, c => Assert.Matches($"^aiflow hook (inbox|prompt|search-guard|session-end) --cli {tool} --plugin$", c));
+        Assert.Equal(["inbox", "prompt", "search-guard", "session-end"],
+            commands.Select(c => c.Split(' ')[2]).Distinct().Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
+    public void Plugin_files_of_a_folder_are_named_relative_to_it()
+    {
+        var codex = AppFiles.PluginFiles("codex").ToList();
+
+        Assert.Contains(("plugin/codex/aiflow/mcp.json", "aiflow/mcp.json"), codex);
+        Assert.Contains(("plugin/skills/intake/SKILL.md", "intake/SKILL.md"), AppFiles.PluginFiles("skills"));
+        Assert.DoesNotContain(codex, f => f.Name.StartsWith("plugin/skills/", StringComparison.Ordinal));
+    }
+
+    // the worker, the skills and the overlays for other CLIs are the plugin's own files; the rest lives with the app
+    private static string Source(string name) => name.StartsWith("plugin/skills/", StringComparison.Ordinal)
+        ? Path.Combine([RepoPaths.Root, "plugins", "aiflow", .. name["plugin/".Length..].Split('/')])
+        : name.StartsWith("plugin/", StringComparison.Ordinal)
+        ? Path.Combine([RepoPaths.Root, "plugins", "aiflow", "cli", .. name["plugin/".Length..].Split('/')])
+        : name.StartsWith("agents/", StringComparison.Ordinal)
         ? Path.Combine([RepoPaths.Root, "plugins", "aiflow", .. name.Split('/')])
         : Path.Combine([RepoPaths.Root, "dotnet", "src", "Aiflow.Core", "AppFiles", .. name.Split('/')]);
 }

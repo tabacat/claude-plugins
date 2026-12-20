@@ -28,12 +28,21 @@ public sealed partial class CliDetector(ServiceSeams seams)
     /// <summary>How long a detection stays.</summary>
     public static readonly TimeSpan CacheFor = TimeSpan.FromSeconds(60);
 
+    /// <summary>The CLIs of the catalogue with an aiflow plugin, and the name of their harness.</summary>
+    public static readonly IReadOnlyDictionary<string, string> PluginHarness = new Dictionary<string, string>(StringComparer.Ordinal)
+    {
+        [CliCatalog.Claude] = "claude-code",
+        [CliCatalog.Codex] = CliCatalog.Codex,
+        [CliCatalog.Qwen] = CliCatalog.Qwen,
+        [CliCatalog.Opencode] = CliCatalog.Opencode,
+    };
+
     private const int MaxModels = 500;
 
     private readonly object _gate = new();
     private readonly Dictionary<string, (CliProbe Probe, DateTimeOffset At)> _probes = new(StringComparer.Ordinal);
     private readonly Dictionary<string, ModelList> _models = new(StringComparer.Ordinal);
-    private (PluginEntry? Entry, DateTimeOffset At)? _plugin;
+    private readonly Dictionary<string, (PluginEntry? Entry, DateTimeOffset At)> _plugins = new(StringComparer.Ordinal);
 
     /// <summary>
     /// <c>get_tools</c>: <c>{tools: [...], setup_done}</c>. <paramref name="refresh"/> probes every CLI again;
@@ -50,10 +59,7 @@ public sealed partial class CliDetector(ServiceSeams seams)
             {
                 _probes.Remove(only);
                 _models.Remove(only);
-                if (only == CliCatalog.Claude)
-                {
-                    _plugin = null;
-                }
+                _plugins.Remove(only);
             }
 
             var stale = new List<Action>();
@@ -75,16 +81,21 @@ public sealed partial class CliDetector(ServiceSeams seams)
                 }
             }
 
-            if (refresh || _plugin is not { } plugin || now - plugin.At >= CacheFor)
+            // the plugin of every CLI with a plugin harness, as that harness reads it, when the CLI is found
+            var harnesses = new Harnesses(Harness());
+            foreach (var (id, name) in PluginHarness)
             {
-                stale.Add(() =>
+                if (refresh || !_plugins.TryGetValue(id, out var plugin) || now - plugin.At >= CacheFor)
                 {
-                    var entry = Locate(CliCatalog.Find(CliCatalog.Claude)!) is null ? null : new ClaudeCodeHarness(Harness()).InstalledPlugin();
-                    lock (_probes)
+                    stale.Add(() =>
                     {
-                        _plugin = (entry, seams.Clock.GetUtcNow());
-                    }
-                });
+                        var entry = Locate(CliCatalog.Find(id)!) is null ? null : harnesses.Get(name).InstalledPlugin();
+                        lock (_probes)
+                        {
+                            _plugins[id] = (entry, seams.Clock.GetUtcNow());
+                        }
+                    });
+                }
             }
 
             RunAll(stale);
@@ -125,7 +136,7 @@ public sealed partial class CliDetector(ServiceSeams seams)
 
     /// <summary>
     /// The CLIs as the last detection left them, without a probe: the rows of <see cref="Tools"/> cut to what a role row
-    /// of the settings window needs (<c>id, name, state, why, models, models_at, models_error, efforts, session</c>).
+    /// of the settings window needs (<c>id, name, state, why, models, models_at, models_error, efforts, session, reviews</c>).
     /// Empty when a CLI was never probed or its detection is older than <see cref="CacheFor"/>: the window then asks
     /// <c>get_tools</c> itself.
     /// </summary>
@@ -143,7 +154,7 @@ public sealed partial class CliDetector(ServiceSeams seams)
             }
 
             var rows = CliCatalog.All.Select(s => Item(s, config)).Concat(customs.Select(Item));
-            string[] keep = ["id", "name", "state", "why", "models", "models_at", "models_error", "efforts", "session"];
+            string[] keep = ["id", "name", "state", "why", "models", "models_at", "models_error", "efforts", "session", "reviews"];
             return new JsonArray([.. rows.Select(r => (JsonNode?)new JsonObject(keep.Select(k =>
                 KeyValuePair.Create(k, r[k]?.DeepClone()))))]);
         }
@@ -215,7 +226,7 @@ public sealed partial class CliDetector(ServiceSeams seams)
     private string? Locate(CliToolSpec spec) =>
         spec.Id == CliCatalog.Opencode ? seams.OpencodeExe() : spec.Exes.Select(seams.Which).FirstOrDefault(p => p is not null);
 
-    private HarnessEnv Harness() => seams.HarnessEnv with { Run = seams.Run, Which = seams.Which };
+    private HarnessEnv Harness() => seams.PanelHarnessEnv with { Run = seams.Run, Which = seams.Which };
 
     private void Keep(string id, CliProbe probe)
     {
@@ -334,9 +345,9 @@ public sealed partial class CliDetector(ServiceSeams seams)
         var models = spec.ModelsArgs is null ? new ModelList(spec.FixedModels, null, null)
             : _models.TryGetValue(spec.Id, out var list) ? list : new ModelList([], null, null);
         JsonNode? plugin = null;
-        if (spec.Id == CliCatalog.Claude && found && _plugin is { Entry: { } entry })
+        if (found && _plugins.TryGetValue(spec.Id, out var p) && p.Entry is { } entry)
         {
-            plugin = new JsonObject { ["installed"] = entry.Installed, ["version"] = entry.Version };
+            plugin = new JsonObject { ["installed"] = entry.Installed, ["version"] = entry.Version, ["latest"] = entry.Latest };
         }
 
         return new JsonObject
@@ -359,6 +370,7 @@ public sealed partial class CliDetector(ServiceSeams seams)
             ["plugin"] = plugin,
             ["efforts"] = spec.Efforts is { } efforts && !probe.NoEffort ? new JsonArray([.. efforts.Select(e => (JsonNode?)e)]) : null,
             ["session"] = spec.Session,
+            ["reviews"] = spec.Reviews,
             ["used_by"] = new JsonArray(), // the panel fills it from the configs of the projects (ToolUsage)
         };
     }
@@ -391,6 +403,7 @@ public sealed partial class CliDetector(ServiceSeams seams)
             ["plugin"] = null,
             ["efforts"] = null,
             ["session"] = false,
+            ["reviews"] = true,
             ["used_by"] = new JsonArray(),
         };
     }

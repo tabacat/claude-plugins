@@ -1,0 +1,8 @@
+{
+  "name": "aiflow",
+  "version": "0.0.0",
+  "description": "aiflow: the task queue of background agent sessions — skills, the read-only aiflow MCP server and the aiflow hooks",
+  "skills": "./skills/",
+  "mcpServers": "./mcp.json",
+  "hooks": "./hooks/hooks.json"
+}
