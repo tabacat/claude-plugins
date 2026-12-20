@@ -627,6 +627,32 @@ public sealed class ReviewMainTests : RussianTests
     }
 
     [Fact]
+    public void MergeOfTheBaseGetsOneRoundPastTheLimit()
+    {
+        Config("""{"max_rounds": 1}""");
+        _r.Behind = 1;
+        Assert.Equal("merge_conflict", Status()); // round 1 approved, the base moved ahead
+        _r.Behind = 0;
+        _r.Reviews = [MarkerReview(1)];
+        _r.DiffText = FakeReviewRunner.Diff + "+conflict resolved\n"; // the merge changed the diff
+        Assert.Equal("approved", Status());
+        Assert.Equal(2, _reviewerCalls.Count);
+    }
+
+    [Fact]
+    public void MergeOfTheBaseGivesOnlyOneRound()
+    {
+        Config("""{"max_rounds": 1}""");
+        _r.Behind = 1;
+        Assert.Equal("merge_conflict", Status());
+        _r.Behind = 0;
+        _r.Reviews = [MarkerReview(1), MarkerReview(2)]; // the round after the merge is already spent
+        _r.DiffText = FakeReviewRunner.Diff + "+another line\n";
+        Assert.Equal("limit_reached", Status());
+        Assert.Single(_reviewerCalls);
+    }
+
+    [Fact]
     public void ProtectedPathBlocksWithoutTheReviewer()
     {
         _r.Files = ["src/a.py", ".github/workflows/ci.yml"];
