@@ -7,15 +7,24 @@ using static Aiflow.Core.Lang;
 namespace Aiflow.Service.Limits;
 
 /// <summary>
-/// The usage limits of the service: the Claude snapshot of the statusline hook (re-read when its file changes) and the
-/// opencode Go usage (fetched beside the loop, at most every 5 min, at once after a key change or a refresh; never two
-/// at a time). Each round (<see cref="Tick"/>) it notifies once per provider, window, reset and state (high, pace,
-/// out) and, with <c>limits_on_exhausted: pause</c>, pauses every project of the service until the Claude reset.
+/// The usage limits of the service: the Claude snapshot of the statusline hook (re-read when its file changes), the
+/// Claude usage endpoint (<see cref="ClaudeUsage"/>, with <c>claude_usage_poll</c> on) and the opencode Go usage. Both
+/// fetches run beside the loop, each in its own slot: at most every 5 min, at once on a refresh (opencode also after a
+/// key change), never two of one kind at a time. The Claude value shown is merged per window from the poll and the
+/// snapshot (<see cref="Choose"/>) and never goes down within one window. Each round (<see cref="Tick"/>) it notifies
+/// once per provider, window, reset and state (high, pace, out) and, with <c>limits_on_exhausted: pause</c>, pauses
+/// every project of the service until the Claude reset.
 /// </summary>
 public sealed class LimitsMonitor : IPanelLimits
 {
-    /// <summary>The cadence of the opencode fetch.</summary>
+    /// <summary>The cadence of the opencode fetch and of the Claude poll.</summary>
     public static readonly TimeSpan FetchEvery = TimeSpan.FromMinutes(5);
+
+    /// <summary>The longest wait after a 429 of the Claude usage endpoint without a <c>retry-after</c>.</summary>
+    public static readonly TimeSpan MaxBackoff = TimeSpan.FromMinutes(30);
+
+    /// <summary>Two reset times within this span are the same window.</summary>
+    public static readonly TimeSpan SameWindow = TimeSpan.FromSeconds(60);
 
     private readonly object _lock = new();
     private readonly HashSet<string> _told = new(StringComparer.Ordinal);
@@ -33,6 +42,20 @@ public sealed class LimitsMonitor : IPanelLimits
     private bool _fetching;
     private long _keyGeneration;
     private string? _pausedUntil;
+
+    // the Claude poll: the last windows that came, the state of the last fetch, its slot, the 429 wait and the
+    // credentials file seen at a refused login (no fetch again until it changes)
+    private ProviderData? _poll;
+    private string? _pollReason;
+    private DateTimeOffset? _polledAt;
+    private bool _polling;
+    private DateTimeOffset? _pollRetryAt;
+    private TimeSpan? _backoff;
+    private bool _noLogin;
+    private DateTime? _noLoginMtime;
+
+    // the largest use shown per window and reset: the shown value never goes down within one window
+    private readonly Dictionary<string, (DateTimeOffset Reset, double Used)> _shown = new(StringComparer.Ordinal);
 
     /// <param name="seams">The clock, the notifications and the HTTP handler of the opencode request.</param>
     /// <param name="home">The aiflow home: <c>config.json</c>, <c>opencode-go.key</c>, <c>limits/claude.json</c>.</param>
@@ -57,17 +80,21 @@ public sealed class LimitsMonitor : IPanelLimits
     private DateTimeOffset Now => _seams.Clock.GetUtcNow();
 
     /// <inheritdoc/>
-    public JsonNode? Limits() => Compute(GlobalSettings.Read(_home).WarnPercent);
+    public JsonNode? Limits() => Compute(GlobalSettings.Read(_home));
 
-    /// <summary>One round: the snapshot, a due fetch, the notifications and the pause.</summary>
+    /// <summary>One round: the snapshot, the due fetches, the notifications and the pause.</summary>
     public void Tick()
     {
         Fetch(force: false);
         var settings = GlobalSettings.Read(_home);
-        Act(Compute(settings.WarnPercent), settings);
+        Poll(settings, force: false, inline: false);
+        Act(Compute(settings), settings);
     }
 
-    /// <summary><c>refresh_limits</c>: the snapshot again and the opencode usage now (on this thread); → the limits.</summary>
+    /// <summary>
+    /// <c>refresh_limits</c>: the snapshot again, the Claude usage and the opencode usage now (on this thread); → the
+    /// limits. A 429 wait and a refused login still hold.
+    /// </summary>
     public JsonObject Refresh()
     {
         if (GlobalSettings.ReadKey(_home) is { } key && Begin(force: true, out var generation))
@@ -75,7 +102,103 @@ public sealed class LimitsMonitor : IPanelLimits
             Finish(key, generation);
         }
 
-        return Compute(GlobalSettings.Read(_home).WarnPercent);
+        var settings = GlobalSettings.Read(_home);
+        Poll(settings, force: true, inline: true);
+        return Compute(settings);
+    }
+
+    // the Claude poll when it is on, due and allowed: beside the loop, or on this thread
+    private void Poll(GlobalSettings.Values settings, bool force, bool inline)
+    {
+        if (!settings.ClaudeUsagePoll)
+        {
+            return;
+        }
+
+        var dir = _seams.ClaudeConfigDir();
+        var credentials = ClaudeUsage.CredentialsPath(dir);
+        DateTime? mtime;
+        try
+        {
+            mtime = File.Exists(credentials) ? File.GetLastWriteTimeUtc(credentials) : null;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            mtime = null;
+        }
+
+        lock (_lock)
+        {
+            var now = Now;
+            if (_polling || (_noLogin && _noLoginMtime == mtime) || (_pollRetryAt is { } retry && now < retry)
+                || (!force && _polledAt is { } at && now - at < FetchEvery))
+            {
+                return;
+            }
+
+            _polling = true;
+            _polledAt = now;
+        }
+
+        if (inline || mtime is null) // no credentials file: nothing to ask, no work beside the loop
+        {
+            PollFinish(dir, mtime);
+        }
+        else
+        {
+            _run(() => PollFinish(dir, mtime));
+        }
+    }
+
+    private void PollFinish(string dir, DateTime? mtime)
+    {
+        ClaudeUsage.Answer answer;
+        try
+        {
+            var login = ClaudeUsage.ReadLogin(dir);
+            if (login is null || (login.ExpiresAt is { } expires && expires <= Now))
+            {
+                answer = new ClaudeUsage.Answer(ClaudeUsage.Outcome.NoLogin, [], LimitReasons.NoLogin, null, null);
+            }
+            else
+            {
+                using var handler = _seams.LimitsHttp();
+                answer = ClaudeUsage.Fetch(login.Token, handler);
+            }
+        }
+        catch (Exception e) when (e is not OutOfMemoryException)
+        {
+            // the type only: an exception text may carry the request
+            _log($"лимиты Claude: запрос не удался ({e.GetType().Name})");
+            answer = new ClaudeUsage.Answer(ClaudeUsage.Outcome.Failed, [], LimitReasons.Network, null, null);
+        }
+
+        if (answer.Outcome is ClaudeUsage.Outcome.Failed or ClaudeUsage.Outcome.RateLimited && answer.Status is { } status)
+        {
+            _log($"лимиты Claude: ответ HTTP {status}");
+        }
+
+        lock (_lock)
+        {
+            var now = Now;
+            _polling = false;
+            _noLogin = answer.Outcome == ClaudeUsage.Outcome.NoLogin;
+            _noLoginMtime = _noLogin ? mtime : null;
+            _pollReason = answer.Reason;
+            if (answer.Outcome == ClaudeUsage.Outcome.Ok)
+            {
+                _poll = new ProviderData("claude", "Claude", null, ClaudeSnapshot.ApiSource, "ok", null, now, answer.Windows);
+                _backoff = null;
+                _pollRetryAt = null;
+            }
+            else if (answer.Outcome == ClaudeUsage.Outcome.RateLimited)
+            {
+                _backoff = answer.RetryAfter is { } wait
+                    ? wait
+                    : TimeSpan.FromTicks(Math.Min(MaxBackoff.Ticks, (_backoff ?? FetchEvery).Ticks * 2));
+                _pollRetryAt = now + _backoff;
+            }
+        }
     }
 
     /// <summary>
@@ -175,7 +298,7 @@ public sealed class LimitsMonitor : IPanelLimits
         }
     }
 
-    private JsonObject Compute(int warn)
+    private JsonObject Compute(GlobalSettings.Values settings)
     {
         ProviderData claude;
         ProviderData opencode;
@@ -189,13 +312,115 @@ public sealed class LimitsMonitor : IPanelLimits
                 _claude = ClaudeSnapshot.Read(_home);
             }
 
-            claude = _claude;
+            claude = Guard(settings.ClaudeUsagePoll ? Merge(_claude, _poll, _pollReason) : _claude);
             opencode = _opencode ?? (GlobalSettings.KeySet(_home)
                 ? new ProviderData("opencode", "opencode", "Go", "opencode_api", "no_data", null, null, [])
                 : OpencodeUsage.NoKey());
         }
 
-        return LimitStates.Limits([claude, opencode], Now, warn);
+        return LimitStates.Limits([claude, opencode], Now, settings.WarnPercent);
+    }
+
+    /// <summary>
+    /// The Claude provider of the statusline snapshot and the last poll, window by window (<see cref="Choose"/>). The
+    /// source is <c>claude_api</c> when a poll window is shown; then the status and reason are those of the last poll
+    /// (an error keeps its last windows). Else they are the snapshot's, except that no snapshot yet shows why the poll
+    /// gave none.
+    /// </summary>
+    public static ProviderData Merge(ProviderData snapshot, ProviderData? poll, string? pollReason)
+    {
+        var fromPoll = false;
+        var windows = new List<LimitWindowData>();
+        foreach (var id in LimitStates.WindowIds("claude"))
+        {
+            var s = snapshot.Windows.FirstOrDefault(w => w.Id == id);
+            var p = poll?.Windows.FirstOrDefault(w => w.Id == id);
+            if (Choose(s, snapshot.FetchedAt, p, poll?.FetchedAt) is not { } chosen)
+            {
+                continue;
+            }
+
+            fromPoll |= ReferenceEquals(chosen.Source, p);
+            windows.Add(chosen.Window);
+        }
+
+        if (fromPoll)
+        {
+            return new ProviderData("claude", "Claude", null, ClaudeSnapshot.ApiSource, pollReason is null ? "ok" : "error",
+                pollReason, poll!.FetchedAt, windows);
+        }
+
+        if (snapshot.Reason == LimitReasons.NoSnapshot && pollReason is not null)
+        {
+            return snapshot with { Status = pollReason == LimitReasons.NoLogin ? "no_data" : "error", Reason = pollReason };
+        }
+
+        return snapshot with { Windows = windows };
+    }
+
+    /// <summary>
+    /// One window of the snapshot <paramref name="s"/> and of the poll <paramref name="p"/>: the later reset wins (an
+    /// earlier one is stale, whatever its capture time); the same window (resets within <see cref="SameWindow"/>) takes
+    /// the larger use (its source is the one shown); when either has no reset (a window not started), the newer capture.
+    /// → the window to show and the one it came from; null: neither has the window.
+    /// </summary>
+    public static (LimitWindowData Window, LimitWindowData Source)? Choose(LimitWindowData? s, DateTimeOffset? snapAt,
+        LimitWindowData? p, DateTimeOffset? pollAt)
+    {
+        if (s is null || p is null)
+        {
+            return (s ?? p) is { } only ? (only, only) : null;
+        }
+
+        var pollNewer = (pollAt ?? DateTimeOffset.MinValue) >= (snapAt ?? DateTimeOffset.MinValue);
+        if (s.ResetsAt is not { } sr || p.ResetsAt is not { } pr)
+        {
+            var newer = pollNewer ? p : s;
+            return (newer, newer);
+        }
+
+        if (pr - sr > SameWindow)
+        {
+            return (p, p);
+        }
+
+        if (sr - pr > SameWindow)
+        {
+            return (s, s);
+        }
+
+        // the reset and flags of the newer capture, the use (and so the source shown) of the larger one
+        var newest = pollNewer ? p : s;
+        var used = p.UsedPercent > s.UsedPercent ? p : s.UsedPercent > p.UsedPercent ? s : newest;
+        return (newest with { UsedPercent = used.UsedPercent }, used);
+    }
+
+    // the shown use never goes down within one window: the largest seen for the same reset (call under the lock)
+    private ProviderData Guard(ProviderData claude)
+    {
+        if (claude.Windows.Count == 0)
+        {
+            return claude;
+        }
+
+        var windows = new List<LimitWindowData>();
+        foreach (var w in claude.Windows)
+        {
+            var shown = w;
+            if (w.ResetsAt is { } reset)
+            {
+                if (_shown.TryGetValue(w.Id, out var seen) && (seen.Reset - reset).Duration() <= SameWindow && seen.Used > w.UsedPercent)
+                {
+                    shown = w with { UsedPercent = seen.Used };
+                }
+
+                _shown[w.Id] = (reset, shown.UsedPercent);
+            }
+
+            windows.Add(shown);
+        }
+
+        return claude with { Windows = windows };
     }
 
     // the notifications and the pause of the computed limits

@@ -83,6 +83,7 @@ public sealed partial class PanelActions
             ["set_limits_warn_percent"] = (_, b, _) => SetGlobal(GlobalSettings.LimitsWarnPercent, b),
             ["set_limits_pace_notify"] = (_, b, _) => SetGlobal(GlobalSettings.LimitsPaceNotify, b),
             ["set_limits_on_exhausted"] = (_, b, _) => SetGlobal(GlobalSettings.LimitsOnExhausted, b),
+            ["set_claude_usage_poll"] = (_, b, _) => SetGlobal(GlobalSettings.ClaudeUsagePoll, b),
             ["set_opencode_key"] = (_, b, _) => a.SetOpencodeKey(b),
             ["refresh_limits"] = (_, _, _) => a.RefreshLimits(),
             ["get_machine_settings"] = (_, _, _) => (200, MachineSettings(new JsonObject())),
@@ -1103,6 +1104,7 @@ public sealed partial class PanelActions
         output[GlobalSettings.LimitsWarnPercent] = global.WarnPercent;
         output[GlobalSettings.LimitsPaceNotify] = global.PaceNotify;
         output[GlobalSettings.LimitsOnExhausted] = global.OnExhausted;
+        output[GlobalSettings.ClaudeUsagePoll] = global.ClaudeUsagePoll;
         output["opencode_key_set"] = GlobalSettings.KeySet();
         return output;
     }

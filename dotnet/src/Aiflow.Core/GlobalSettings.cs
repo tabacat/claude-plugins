@@ -26,6 +26,12 @@ public static class GlobalSettings
     /// <summary><c>limits_on_exhausted</c>: <c>pause</c> (the queues pause) or <c>ask</c> (a notification only).</summary>
     public const string LimitsOnExhausted = "limits_on_exhausted";
 
+    /// <summary>
+    /// <c>claude_usage_poll</c>: the service asks the Claude usage endpoint every 5 minutes with the Claude Code login of
+    /// this machine (on by default).
+    /// </summary>
+    public const string ClaudeUsagePoll = "claude_usage_poll";
+
     /// <summary><c>ui_port</c>: the port of the service panel; 0: no panel.</summary>
     public const string UiPort = "ui_port";
 
@@ -58,7 +64,7 @@ public static class GlobalSettings
 
     /// <summary>The keys this class owns, in the order of the settings form.</summary>
     public static readonly string[] Keys =
-        [UiPort, TickSeconds, SessionOpen, ConsoleKeepTabs, LimitsWarnPercent, LimitsPaceNotify, LimitsOnExhausted];
+        [UiPort, TickSeconds, SessionOpen, ConsoleKeepTabs, LimitsWarnPercent, LimitsPaceNotify, LimitsOnExhausted, ClaudeUsagePoll];
 
     private static readonly UTF8Encoding Utf8 = new(encoderShouldEmitUTF8Identifier: false);
 
@@ -80,7 +86,8 @@ public static class GlobalSettings
             Check(LimitsOnExhausted, cfg[LimitsOnExhausted]) is null ? Py.Str(cfg[LimitsOnExhausted]) : "pause",
             cfg["desktop_notify"] is not JsonValue n || n.GetValueKind() != JsonValueKind.False,
             Check(UiPort, cfg[UiPort]) is null ? Number(cfg[UiPort])!.Value : DefaultUiPort,
-            Check(TickSeconds, cfg[TickSeconds]) is null ? Number(cfg[TickSeconds])!.Value : DefaultTickSeconds);
+            Check(TickSeconds, cfg[TickSeconds]) is null ? Number(cfg[TickSeconds])!.Value : DefaultTickSeconds,
+            Check(ClaudeUsagePoll, cfg[ClaudeUsagePoll]) is null ? (bool)cfg[ClaudeUsagePoll]! : true);
     }
 
     /// <summary>
@@ -92,7 +99,7 @@ public static class GlobalSettings
         SessionOpen => value is JsonValue v && v.TryGetValue<string>(out var s) && SessionOpenValues.Contains(s)
             ? null
             : Lang.L("где открывать сессии: panel или terminal", "where sessions open: panel or terminal"),
-        ConsoleKeepTabs or LimitsPaceNotify => value is JsonValue b && b.GetValueKind() is JsonValueKind.True or JsonValueKind.False
+        ConsoleKeepTabs or LimitsPaceNotify or ClaudeUsagePoll => value is JsonValue b && b.GetValueKind() is JsonValueKind.True or JsonValueKind.False
             ? null
             : Lang.L("нужно true или false", "true or false is needed"),
         LimitsWarnPercent => Number(value) is { } p && WarnPercents.Contains(p)
@@ -279,6 +286,7 @@ public static class GlobalSettings
     /// <param name="DesktopNotify">Desktop notifications are on (<c>desktop_notify</c> is not false).</param>
     /// <param name="UiPort">The port of the service panel; 0: no panel.</param>
     /// <param name="TickSeconds">Seconds between the queue passes of a project.</param>
+    /// <param name="ClaudeUsagePoll">The Claude usage endpoint is asked (<c>claude_usage_poll</c>, absent: on).</param>
     public sealed record Values(string SessionOpen, bool ConsoleKeepTabs, int WarnPercent, bool PaceNotify, string OnExhausted,
-        bool DesktopNotify, int UiPort = DefaultUiPort, int TickSeconds = DefaultTickSeconds);
+        bool DesktopNotify, int UiPort = DefaultUiPort, int TickSeconds = DefaultTickSeconds, bool ClaudeUsagePoll = true);
 }
