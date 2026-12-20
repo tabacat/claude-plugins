@@ -8,8 +8,8 @@ namespace Aiflow.Server.Modes;
 
 /// <summary>
 /// The GET routes of the local panel only (the rest of <c>do_GET</c> of <c>aiflow_ui.py</c>): the tray summary, the daily
-/// charts of every project, the transcript of a session and the log of an <c>after_merge</c> command (both with the
-/// panel token: they hold code and command output), the version, and the preview of the chat interface.
+/// charts of every project, the log of an <c>after_merge</c> command (with the panel token: it holds command output),
+/// the version, and the preview of the chat interface.
 /// </summary>
 public static class LocalRoutes
 {
@@ -55,7 +55,6 @@ public static class LocalRoutes
         api.MapGet("/tray", (HttpContext c) => Json(200, Tray(Projects(c))));
         api.MapGet("/daily", (HttpContext c) => Json(200, DailyOf(Projects(c), Q(c, "days"), Q(c, "project"))));
         api.MapGet("/usage", (HttpContext c) => Json(200, UsageOf(Projects(c), Q(c, "period"), Q(c, "project"))));
-        api.MapGet("/transcript", (HttpContext c) => Guarded(c, tokenOk, () => Transcript(c)));
         api.MapGet("/script_log", (HttpContext c) => Guarded(c, tokenOk, () => ScriptLog(Projects(c), Q(c, "project"),
             Q(c, "id"), Q(c, "hook"), Q(c, "index"))));
         api.MapGet("/version", (HttpContext c, IActionTarget target) =>
@@ -259,24 +258,6 @@ public static class LocalRoutes
     // "</" inside a string would close the <script> of the preview page itself
     private static string ScriptSafe(string json) => json.Replace("</", "<\\/", StringComparison.Ordinal);
 
-    private static IResult Transcript(HttpContext c)
-    {
-        var projects = Projects(c);
-        if (!projects.TryGetStore(Q(c, "project"), out var store))
-        {
-            return Json(404, NoProject());
-        }
-
-        if (c.RequestServices.GetService<IPanelTools>() is not { } tools)
-        {
-            return Json(404, NoTools());
-        }
-
-        var agent = Q(c, "agent");
-        var (status, body) = tools.Transcript(store, Q(c, "id"), Q(c, "sid"), agent.Length > 0 ? agent : null);
-        return Json(status, body);
-    }
-
     private static IResult AppRoute(HttpContext c, bool preview)
     {
         if (c.RequestServices.GetService<IPanelTools>() is not { } tools)
@@ -391,11 +372,9 @@ public static class LocalRoutes
 
     private static string Q(HttpContext c, string key) => c.Request.Query[key].LastOrDefault() ?? string.Empty;
 
-    private static JsonObject NoProject() => new() { ["error"] = Lang.L("нет такого проекта", "no such project") };
-
     private static JsonObject NoTools() => new()
     {
-        ["error"] = Lang.L("эта панель не показывает переписку и интерфейс чата", "this panel shows no transcripts and no chat interface"),
+        ["error"] = Lang.L("эта панель не показывает интерфейс чата", "this panel shows no chat interface"),
     };
 
     private static IResult Json(int status, JsonObject body) => Results.Json(body, statusCode: status);

@@ -44,8 +44,6 @@ export function renderBoard(p) {
     const id = esc(t.id), me = refOf(p.key, t.id);
     const mi = (attrs, label, title, extra = "", meta = "") => `<button type="button" role="menuitem" class="menu-item${extra}" ${attrs} title="${title}"><span>${label}</span>${meta ? `<span class="mmeta">${meta}</span>` : ""}</button>`;
     const items = [];
-    const nses = SERVER ? 0 : (t.sessions || []).length;  // переписку читает только служба: журналы на её диске
-    if (nses) items.push(mi(`data-sessions="${id}" data-project="${k}"`, T("Сессии", "Sessions"), T("Переписка сессий задачи — только чтение", "The task's session transcripts — read only"), "", nses));
     if (!SERVER && t.reviewer_session) items.push(mi(`data-act="open_reviewer" data-project="${k}" data-id="${id}"`, T("Ревьюер", "Reviewer"), T("Открыть сессию ревьюера opencode в терминале", "Open the opencode reviewer session in a terminal")));
     // внешний терминал — редкое действие: claude attach в Windows Terminal, а не консоль панели
     const ext = SERVER ? "" : extSid(t);

@@ -96,7 +96,7 @@ const CON_D = `const A = q('aside#steps'), TL = q('[role=tablist]', A), S = q('s
 const CON_P = `const A = q('#steps'), TL = q('.stabs', A), S = q('#cbody');`;
 const CON_PARTS_D = `const H = k(S, 0), TAB = q('[role=tab][aria-selected=true]', TL) && q('[role=tab][aria-selected=true]', TL).parentElement,
   PK = q('button[aria-haspopup=listbox]', H), ACTS = k(H, -1), LOG = q('[role=log]', S);`;
-const CON_PARTS_P = `const H = q('#chead'), TAB = q('.ctab.on', TL), PK = q('.cpickbtn', H), ACTS = q('.cacts', H), LOG = q('#clog'), OUT = q('#ctext') && !q('#ctext').hidden && q('#ctext').offsetParent ? q('#ctext') : LOG;`;
+const CON_PARTS_P = `const H = q('#chead'), TAB = q('.ctab.on', TL), PK = q('.cpickbtn', H), ACTS = q('.cacts', H), LOG = q('#clog');`;
 const CON_READY_D = `document.querySelector('aside#steps section[aria-label^="Консоль сессии"] [role=log] > div')`;
 const CON_READY_P = `document.querySelector('[data-act=open_session]') && document.querySelector('#coordbtn')`;
 
@@ -199,13 +199,13 @@ function conPairs({ tab = true, picker = true, stop = false, bar = false, list =
     { name: 'bar text', d: `k(q('[role=status]', S), 0)`, p: `q('#cbar .txt')`, g: 'xyh', s: 'type' },
     { name: 'take button', d: `q('button', q('[role=status]', S))`, p: `q('#cbar button')`, g: 'yh', s: 'type,fill' },
   );
-  // what the eye sees as the output: #ctext (the transcript of a session without a terminal) covers #clog when it is shown.
+  // what the eye sees as the output: #clog.
   // The output's padding (12/14/8) is the inset of the terminal host in the panel, so the box is compared, not the padding
   // (the terminal draws on a canvas, so its text has no element to measure: its font, 14 px Cascadia Mono at line-height 1,
   // is listed in the PR as a deliberate difference)
   // The design's input line and session meta under the output show what the session's own program draws in the terminal;
   // the panel draws nothing under it, so its output is taller and the height is not compared
-  out.push({ name: 'output', d: 'LOG', p: `OUT`, g: 'xyw', s: 'color' });
+  out.push({ name: 'output', d: 'LOG', p: 'LOG', g: 'xyw', s: 'color' });
   return out;
 }
 // a screen of BoardSplit with the console open ↔ the demo panel with the task's console open
@@ -235,41 +235,8 @@ function statesScreen(card, openPanel, opts) {
   };
 }
 
-// SessionViewer: the dialog of a session's transcript (1100×860 on both sides, so the 3vh / 2vw padding is the design's 26 / 22)
-const viewerSetup = async (page) => {
-  await page.waitForSelector('[data-act=open_session][data-id="cache-cart-totals"]', { state: 'attached' });
-  await page.evaluate(async () => {
-    const s = await (await fetch('/api/state')).json();
-    const p = s.projects.find(x => (x.tasks || []).some(t => t.id === 'cache-cart-totals'));
-    openSessions(p.key, 'cache-cart-totals');
-  });
-  await page.waitForSelector('#viewer:not([hidden]) #vmsgs .msg');
-  await page.waitForTimeout(500);
-};
-const VIEWER = {
-  design: { file: 'project/SessionViewer.dc.html', viewport: { width: 1100, height: 860 }, ready: `document.querySelector('[role=dialog] h2') && document.querySelector('[role=dialog] button')`,
-    prelude: `const O = q('[role=dialog]').parentElement, B = q('[role=dialog]'), VH = k(B, 0), VM = k(B, 1);`, anchor: 'O', shot: 'O' },
-  panel: { path: '/?demo=console', viewport: { width: 1100, height: 860 }, ready: CON_READY_P, setup: viewerSetup,
-    prelude: `const O = q('#viewer'), B = q('#viewer .box'), VH = q('.vhead', B), VM = q('#vmsgs', B);`, anchor: 'O', shot: 'O' },
-  pairs: [
-    { name: 'dialog', d: 'B', p: 'B', g: 'xyw', s: 'fill' },
-    { name: 'head', d: 'VH', p: 'VH', g: 'xywh', s: 'fill' },
-    { name: 'title', d: `q('h2', VH)`, p: `q('.ttl', VH)`, g: 'xyh', s: 'type' },
-    { name: 'select', d: `q('select', VH)`, p: `q('select', VH)`, g: 'yh', s: 'type,fill' },
-    { name: 'close', d: `q('button', VH)`, p: `q('#vclose', VH)`, g: 'yh', s: 'type,fill' },
-    { name: 'messages', d: 'VM', p: 'VM', g: 'xyw', s: 'fill' },
-    { name: 'user message', d: `k(VM, 0)`, p: `q('.msg.user', VM)`, g: 'xw', s: 'type,fill' },
-    { name: 'user time', d: `k(VM, 0, 0)`, p: `q('.msg.user .when', VM)`, g: 'xyh', s: 'type' },
-    { name: 'assistant message', d: `k(VM, 1)`, p: `q('.msg.assistant', VM)`, g: 'xw', s: 'type,fill' },
-    { name: 'tool message', d: `k(VM, 2)`, p: `q('.msg.tool', VM)`, g: 'xw', s: 'type,fill' },
-    { name: 'tool time', d: `k(VM, 2, 0)`, p: `q('.msg.tool .when', VM)`, g: 'xyh', s: 'type' },
-    { name: 'assistant time', d: `k(VM, 1, 0)`, p: `q('.msg.assistant .when', VM)`, g: 'xyh', s: 'type' },
-  ],
-};
-
 export const SCREENS = {
   // ---------- session console ----------
-  'console-viewer': VIEWER,
   'console': conScreen('project/BoardSplitConsole.dc.html', openCon('cache-cart-totals'), { stop: true }),
   'console-ask': conScreen('project/BoardSplitConsoleAsk.dc.html', openCon('push-settings'), {}),
   'console-wide': conScreen('project/BoardSplitConsoleWide.dc.html', openCon('cache-cart-totals', clickWide), { stop: true }),

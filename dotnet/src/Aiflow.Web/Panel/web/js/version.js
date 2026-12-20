@@ -2,7 +2,7 @@
 // Moved from the inline script of ui.html; main.js calls initVersion() in the old statement order.
 import { S } from "./state.js";
 import { $, LOC, SERVER, T, api, esc, postAction, showEnded } from "./core.js";
-import { addFiles, addProject, afterTask, allowPaths, amendTask, cancelTask, forgetProject, openSessions } from "./dialogs.js";
+import { addFiles, addProject, afterTask, allowPaths, amendTask, cancelTask, forgetProject } from "./dialogs.js";
 import { act, toggleProject, toggleUsage } from "./actions.js";
 import { openUsage, renderUsagePage, setUsagePeriod, upage } from "./usage.js";
 import { setSel } from "./columns.js";
@@ -287,8 +287,6 @@ export function initVersion() {
     if (cn) return cancelTask(cn.dataset.project, cn.dataset.cancel);
     const aft = e.target.closest("[data-after]");
     if (aft) return afterTask(aft.dataset.project, aft.dataset.after);
-    const vs = e.target.closest("[data-sessions]");
-    if (vs) return openSessions(vs.dataset.project, vs.dataset.sessions);
     const ss = e.target.closest("[data-sstep]");
     if (ss) return conItem(ss.dataset.project, ss.dataset.id, ss.dataset.sstep);
     const ext = e.target.closest("[data-ext]");  // «Во внешнем терминале»: external — Windows Terminal, не консоль панели

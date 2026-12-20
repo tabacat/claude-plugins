@@ -137,7 +137,7 @@ export function initBoot() {
     const a = ca.dataset.cact;
     if (a === "esc") { conSend(c, new Uint8Array([27])); c.term?.focus(); }
     else if (a === "reconnect") conConnect(c);
-    else if (a === "again") conOpen(conAction(c), c.project, c.task, c.sid);  // из вида text — та же сессия, уже в терминале
+    else if (a === "again") conOpen(conAction(c), c.project, c.task, c.sid);  // завершённая сессия — та же, открывается в терминале заново
     else if (a === "external") act(conAction(c), c.project, c.task || undefined, undefined, undefined, c.sid || undefined, true);
     else if (a === "pick") { S.conPickOpen = !S.conPickOpen; conPaint(); }
     else if (a === "wide") { CON.wide = !CON.wide; conSave(); conPaint(); }
