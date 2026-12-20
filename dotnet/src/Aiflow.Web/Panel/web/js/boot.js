@@ -10,7 +10,7 @@ import { showTab } from "./tabs.js";
 import { load } from "./load.js";
 import { toolsWizard } from "./tools.js";
 import { CON, conAction, conClose, conConnect, conDock, conFit, conOpen, conOpenHome, conSave, conSend, conShow, conTab, conTearOff } from "./console.js";
-import { conActivate, conItem, conPaint, conRestore, conWinStart } from "./console-panel.js";
+import { conActivate, conItem, conPaint, conRestore, conShowLast, conWinStart } from "./console-panel.js";
 
 // Ширина правой колонки: своя без консолей (--steps-w) и пока открыта хоть одна консоль (--con-w), хранится в localStorage.
 // Выбор — по классу cons, не по активной вкладке: переход консоль ↔ «Текущие шаги» ширину не меняет.
@@ -112,6 +112,7 @@ export function initBoot() {
     // открытый список сессий закрывает любой щелчок мимо него
     if (S.conPickOpen && !e.target.closest(".cpick, .cpickbtn")) { S.conPickOpen = false; conPaint(); }
     if (e.target.closest("#stepstab")) return CON.active && conShow(null);
+    if (e.target.closest("#ctabsmode")) return conShowLast();
     if (e.target.closest("#coordbtn")) { railSet(false); return conOpenHome(); }
     // свёрнутая колонка: доска снова на месте
     if (e.target.closest("#stepsrail")) { CON.wide = false; conSave(); railSet(true); return conPaint(); }

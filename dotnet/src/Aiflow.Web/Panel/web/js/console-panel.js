@@ -157,6 +157,22 @@ export function conPaint() {
   split.classList.toggle("cons", CON.tabs.length > 0);
   split.classList.toggle("wide", !!c && CON.wide);
   $("stepstab").setAttribute("aria-selected", String(!c));
+  // «Вкладки» — переключатель режима над полосой вкладок; полоса видна только когда показана консоль
+  const modeBtn = $("ctabsmode");
+  modeBtn.setAttribute("aria-selected", String(!!c));
+  modeBtn.disabled = !CON.tabs.length;
+  $("ctabscount").textContent = CON.tabs.length ? String(CON.tabs.length) : "";
+  $("ctabs").hidden = !c;
+  if (c) {
+    conLastKey = c.key;
+    // новая или выбранная вкладка прокручивает полосу к себе; перерисовка каждый тик прокрутку пользователя не трогает
+    const mark = c.key + "|" + CON.tabs.length;
+    if (mark !== conScrollMark) {
+      conScrollMark = mark;
+      const el = $("ctabs").querySelector(".ctab.on");
+      if (el && el.scrollIntoView) el.scrollIntoView({ block: "nearest", inline: "nearest" });
+    }
+  } else conScrollMark = null;
   $("stepsbody").hidden = !!c;
   $("cbody").hidden = !c;
   for (const x of CON.tabs) if (x.el) x.el.hidden = x !== c;
@@ -224,7 +240,14 @@ export function conPaint() {
     requestAnimationFrame(() => { conFit(c); if (shownNow && document.hasFocus()) conClaim(c); });
   }
 }
-var conShownKey;  // вкладка консоли, показанная в этом окне при прошлой отрисовке (var: conPaint может идти раньше этой строки)
+var conLastKey = null, conScrollMark = null;  // последняя показанная вкладка («Вкладки» возвращает к ней); что уже прокручено в видимость
+// «Вкладки» в переключателе режима: последняя показанная консоль, иначе первая
+export function conShowLast() {
+  if (CON.active) return;
+  const c = conTab(conLastKey) || CON.tabs[0];
+  if (c) conShow(c.key);
+}
+var conShownKey;  //вкладка консоли, показанная в этом окне при прошлой отрисовке (var: conPaint может идти раньше этой строки)
 // Окно активировали — получило фокус или стало видимым: показанная в нём консоль забирает размер программы
 export function conActivate() {
   if (document.hidden) return;
@@ -409,4 +432,11 @@ export function initConsolePanel() {
   // сессии по шагам. Выбор идёт через conItem, как щелчок по бруску. Сессия цели — «Круг N · решение».
   S.conPickOpen = false;  // var: conShow может идти раньше этой строки
   conShownKey = null;
+  // колесо мыши над полосой вкладок крутит её вбок
+  const strip = $("ctabs");
+  if (strip) strip.addEventListener("wheel", e => {
+    if (!e.deltaY || e.deltaX || strip.scrollWidth <= strip.clientWidth) return;
+    strip.scrollLeft += e.deltaY;
+    e.preventDefault();
+  }, { passive: false });
 }

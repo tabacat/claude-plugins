@@ -51,7 +51,6 @@ Rules:
 - **C#:** `Review/MergeHelpers.PrConflicting`, used in `ReviewRound` before `ChecksAppear`; test
   `ReviewMainTests.ConflictGoesBackToTheWorkerWithoutWaitingForCi`. Ported.
 - **Lesson.** "No CI" has a cause on GitHub's side that the queue can read; read it before asking a human.
-
 ## 4. A CI job that never gets a runner kept the queue in a loop
 
 - **What happened.** The `publish` job for `osx-arm64` on `macos-latest` was not acquired by a GitHub runner
