@@ -165,12 +165,14 @@ public static class SessionMeter
         int? context = null;
         if (totals.LastModel is not null && totals.LastInput > 0)
         {
-            long? window = (entryModel ?? string.Empty).EndsWith("[1m]", StringComparison.Ordinal) ? MillionWindow
-                : launchWindow > 0 ? launchWindow
+            // the window of the launch wins: the session compacts by it, whatever the model can hold
+            var launched = launchWindow > 0;
+            long? window = launched ? launchWindow
+                : (entryModel ?? string.Empty).EndsWith("[1m]", StringComparison.Ordinal) ? MillionWindow
                 : Prices.ContextWindow(totals.LastModel, windows);
             if (window is { } w)
             {
-                if (totals.LastInput > w)
+                if (!launched && totals.LastInput > w)
                 {
                     w = MillionWindow;
                 }

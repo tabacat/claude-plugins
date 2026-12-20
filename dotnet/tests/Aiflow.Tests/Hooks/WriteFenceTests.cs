@@ -216,6 +216,34 @@ public sealed class WriteFenceTests : HookCase
         Assert.NotNull(Hook("search-guard", payload));
     }
 
+    [Fact]
+    public void TheLaunchWindowOfTheSessionEntryIsListedInTheGuard()
+    {
+        const string withWindow = "2a24845c-704c-4d4d-b326-19b4e636e3d2";
+        const string without = "3a24845c-704c-4d4d-b326-19b4e636e3d2";
+        Add("a", new JsonObject
+        {
+            ["state"] = "in_progress",
+            ["sessions"] = new JsonObject
+            {
+                ["worker"] = new JsonArray(new JsonObject { ["id"] = "s1", ["session_id"] = withWindow, ["cwd"] = Wt, ["window"] = 220_000 }),
+            },
+        });
+        Add("b", new JsonObject
+        {
+            ["state"] = "in_progress",
+            ["sessions"] = new JsonObject
+            {
+                ["worker"] = new JsonArray(new JsonObject { ["id"] = "s2", ["session_id"] = without, ["cwd"] = Wt }),
+            },
+        });
+        Tick();
+        var first = (JsonObject)PyJson.Read(Path.Combine(Home, "guard", $"{withWindow}.json"))!;
+        var second = (JsonObject)PyJson.Read(Path.Combine(Home, "guard", $"{without}.json"))!;
+        Assert.Equal(220_000, Py.Int(first["window"]));
+        Assert.False(second.ContainsKey("window"));
+    }
+
     private string? Write(string path, string tool = "Write") =>
         WriteFence.Offending(tool, new JsonObject { [WriteFence.WriteTools[tool]] = path }, _root, _root);
 
