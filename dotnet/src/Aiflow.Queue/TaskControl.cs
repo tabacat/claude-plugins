@@ -92,12 +92,13 @@ public static partial class TaskControl
                 }
             }
 
-            IClaude? cl = null;
+            Aiflow.Tools.Sessions.SessionClis? cl = null;
             IReadOnlyDictionary<string, JsonObject> live = new Dictionary<string, JsonObject>();
             if (list.Any(tid => SessionIds(tasks[tid]).Any()))
             {
-                cl = claude();
-                live = cl.Agents();
+                // the sessions of every CLI: a task may hold sessions of Claude Code and of a hosted CLI
+                cl = new Aiflow.Tools.Sessions.SessionClis(claude(), [new Aiflow.Tools.Sessions.CodexCli(store.Root)]);
+                live = cl.Sessions();
             }
 
             IGh? g = null;
@@ -115,7 +116,7 @@ public static partial class TaskControl
 
                 foreach (var sid in SessionIds(t))
                 {
-                    if (live.TryGetValue(sid, out var s) && Py.Str(s["state"]) is "working" or "blocked" && !cl!.Stop(sid))
+                    if (live.TryGetValue(sid, out var s) && Py.Str(s["state"]) is "working" or "blocked" && !cl!.Of(sid).Stop(sid))
                     {
                         warnings.Add(L($"{tid}: не удалось остановить сессию {sid}", $"{tid}: could not stop the session {sid}"));
                     }

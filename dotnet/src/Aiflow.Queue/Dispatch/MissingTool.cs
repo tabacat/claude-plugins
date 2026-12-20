@@ -207,28 +207,5 @@ public static class AiflowProcess
     /// The running <c>aiflow</c>: its apphost (or single file), or <c>dotnet aiflow.dll</c> when the process is the
     /// <c>dotnet</c> host. Null when this process is not <c>aiflow</c> and none is next to it (a test host).
     /// </summary>
-    public static IReadOnlyList<string>? Command()
-    {
-        var host = Environment.ProcessPath;
-        if (host is null)
-        {
-            return null;
-        }
-
-        if (string.Equals(Path.GetFileNameWithoutExtension(host), "aiflow", StringComparison.OrdinalIgnoreCase))
-        {
-            return [host];
-        }
-
-        var dir = AppContext.BaseDirectory;
-        var apphost = Path.Combine(dir, OperatingSystem.IsWindows() ? "aiflow.exe" : "aiflow");
-        if (File.Exists(apphost))
-        {
-            return [apphost];
-        }
-
-        var dll = Path.Combine(dir, "aiflow.dll");
-        return File.Exists(dll) && string.Equals(Path.GetFileNameWithoutExtension(host), "dotnet",
-            StringComparison.OrdinalIgnoreCase) ? [host, dll] : null;
-    }
+    public static IReadOnlyList<string>? Command() => Aiflow.Tools.Sessions.AiflowExe.Command();
 }

@@ -27,6 +27,36 @@ public static class AppFiles
 
     private static readonly Lock Gate = new();
 
+    /// <summary>The rules of the plugin agent <paramref name="name"/> (<c>planner</c>, <c>worker</c>, …).</summary>
+    public static string Agent(string name) => $"agents/{name}.md";
+
+    /// <summary>The preamble of the agent CLI <paramref name="tool"/>: how the rules written for Claude Code map to it.</summary>
+    public static string CliPreamble(string tool) => $"cli/{tool}.md";
+
+    /// <summary>The text of the built-in agent <paramref name="name"/> without its front matter; null when there is none.</summary>
+    public static string? AgentRules(string name)
+    {
+        if (!Names.Contains(Agent(name)))
+        {
+            return null;
+        }
+
+        var text = Text(Agent(name)).Replace("\r\n", "\n", StringComparison.Ordinal);
+        if (text.StartsWith("---\n", StringComparison.Ordinal) && text.IndexOf("\n---\n", 4, StringComparison.Ordinal) is var end and > 0)
+        {
+            text = text[(end + 5)..];
+        }
+
+        return text.Trim();
+    }
+
+    /// <summary>
+    /// The instructions of a session of <paramref name="role"/> on the CLI <paramref name="tool"/> as a file
+    /// <c>&lt;home&gt;/app/&lt;version&gt;/cli/&lt;tool&gt;/&lt;role&gt;.md</c> (to read what the session got); returns the path.
+    /// </summary>
+    public static string CliInstructions(string tool, string role, string text, string? home = null) =>
+        WriteIfDifferent(Path.Combine(Folder(home), "cli", tool, role + ".md"), text);
+
     /// <summary>The names of every built-in text, as <c>folder/file</c>.</summary>
     public static IReadOnlyList<string> Names { get; } =
         [.. typeof(AppFiles).Assembly.GetManifestResourceNames().Order(StringComparer.Ordinal)];

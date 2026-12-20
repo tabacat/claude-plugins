@@ -69,6 +69,8 @@ public static class CliCatalog
 
     public const string Opencode = "opencode";
 
+    public const string Codex = "codex";
+
     /// <summary>The prefix of the id of a CLI the user added.</summary>
     public const string CustomPrefix = "custom-";
 
@@ -92,10 +94,11 @@ public static class CliCatalog
             "npm i -g opencode-ai@latest", null,
             ["--version"], null, ["auth", "login"], ["models"], [], DefaultOn: true)
         { Efforts = ["low", "medium", "high"] },
-        new("codex", "Codex", "Cx", ["codex"],
+        // sessions in aiflow's own host (Aiflow.Tools.Sessions.CodexCli): `codex exec --json`, then `codex resume`
+        new(Codex, "Codex", "Cx", ["codex"],
             "npm install -g @openai/codex", null,
             ["--version"], ["login", "status"], ["login"], null, [], DefaultOn: false)
-        { Efforts = ["minimal", "low", "medium", "high", "xhigh"] },
+        { Efforts = ["minimal", "low", "medium", "high", "xhigh"], Session = true },
         new("gemini", "Gemini CLI", "Gm", ["gemini"],
             "npm install -g @google/gemini-cli", null,
             ["--version"], null, [], null, ["auto", "pro", "flash", "flash-lite"], DefaultOn: false),

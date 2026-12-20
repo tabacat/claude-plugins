@@ -159,7 +159,7 @@ public partial class Dispatcher
             // processes have exited.
             foreach (var s in holders)
             {
-                Claude.Stop(Py.Str(s["id"]));
+                Clis.Of(Py.Str(s["id"])).Stop(Py.Str(s["id"]));
             }
 
             return false;

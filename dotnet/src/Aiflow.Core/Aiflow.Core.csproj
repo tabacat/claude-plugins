@@ -6,7 +6,9 @@
     <EmbeddedResource Include="AppFiles\prompts\*.md" LogicalName="prompts/%(Filename)%(Extension)" />
     <EmbeddedResource Include="AppFiles\home\*.md" LogicalName="home/%(Filename)%(Extension)" />
     <EmbeddedResource Include="AppFiles\templates\*" LogicalName="templates/%(Filename)%(Extension)" />
-    <EmbeddedResource Include="..\..\..\plugins\aiflow\agents\worker.md" LogicalName="agents/worker.md" Link="AppFiles\agents\worker.md" />
+    <EmbeddedResource Include="AppFiles\cli\*.md" LogicalName="cli/%(Filename)%(Extension)" />
+    <!-- the agents of the plugin: the worker reads its file, a session on another CLI gets the rules as its instructions -->
+    <EmbeddedResource Include="..\..\..\plugins\aiflow\agents\*.md" LogicalName="agents/%(Filename)%(Extension)" Link="AppFiles\agents\%(Filename)%(Extension)" />
     <EmbeddedResource Include="..\..\..\plugins\aiflow\skills\intake\SKILL.md" LogicalName="skills/intake/SKILL.md" Link="AppFiles\skills\intake\SKILL.md" />
   </ItemGroup>
 </Project>

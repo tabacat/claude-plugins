@@ -1,0 +1,436 @@
+using System.Diagnostics;
+using System.Text.Json.Nodes;
+using Aiflow.Core;
+
+namespace Aiflow.Tools.Sessions;
+
+/// <summary>What a hosted CLI reaches outside itself; tests pass their own.</summary>
+public sealed record HostedSeams
+{
+    /// <summary>The aiflow home; null: <see cref="AiflowPaths.Home"/>.</summary>
+    public string? Home { get; init; }
+
+    /// <summary>The running aiflow (program and first arguments); null when there is none.</summary>
+    public Func<IReadOnlyList<string>?> Aiflow { get; init; } = AiflowExe.Command;
+
+    /// <summary>Starts <c>aiflow agent-host &lt;sid&gt;</c> detached in a folder; its pid, null when it did not start.</summary>
+    public Func<IReadOnlyList<string>, string, string, long?> Spawn { get; init; } = AiflowExe.SpawnDetached;
+
+    public Func<long, bool> Alive { get; init; } = ProcessInfo.PidAlive;
+
+    public Action<long> Kill { get; init; } = AiflowExe.KillTree;
+
+    /// <summary>Runs a short command (<c>git worktree add</c>).</summary>
+    public RunProcess Run { get; init; } = ProcessRunner.Default;
+
+    public Func<string, string?> Which { get; init; } = name => ProcessRunner.Which(name);
+
+    /// <summary>The registry of the panel consoles; null: <see cref="PanelAttaches.DefaultPath"/>.</summary>
+    public string? PanelRegistry { get; init; }
+}
+
+/// <summary>
+/// An agent CLI whose sessions aiflow hosts (<see cref="HostedSessions"/>): every turn is one run of the CLI in
+/// <c>aiflow agent-host &lt;sid&gt;</c>, a detached process that appends the JSON events of the CLI to the event log,
+/// keeps the thread id and on exit sets the status and wakes the queue. The next turn resumes the thread. The CLI gives
+/// the program, the arguments of a turn and the interactive command.
+/// </summary>
+public abstract class HostedCli(string root, HostedSeams? seams = null) : IAgentCli
+{
+    /// <summary>The prompt of the opening turn of a session started without a task (the coordinators).</summary>
+    public const string OpeningPrompt =
+        "Read your instructions. Answer in one line that you are ready, then wait for the user's message.";
+
+    public string Root { get; } = root;
+
+    public HostedSeams Seams { get; } = seams ?? new HostedSeams();
+
+    public abstract string Tool { get; }
+
+    protected string Home => Seams.Home ?? AiflowPaths.Home();
+
+    /// <summary>The program of the CLI (with the first arguments); null when it is not installed.</summary>
+    protected abstract IReadOnlyList<string>? Program();
+
+    /// <summary>The arguments of a turn of <paramref name="record"/>; the prompt goes on stdin.</summary>
+    public abstract IReadOnlyList<string> TurnArgs(JsonObject record);
+
+    /// <summary>The arguments of the interactive conversation of <paramref name="record"/>; null without a thread.</summary>
+    public abstract IReadOnlyList<string>? InteractiveArgs(JsonObject record);
+
+    /// <summary>The instructions of the session added to the CLI's own.</summary>
+    protected abstract string Instructions(LaunchSpec spec, string sid);
+
+    private string NormRoot => ClaudeEnv.NormCase(Path.GetFullPath(Root));
+
+    public IReadOnlyDictionary<string, JsonObject> Sessions()
+    {
+        var map = new Dictionary<string, JsonObject>();
+        foreach (var record in HostedSessions.All(Home))
+        {
+            if (Py.AsString(record["tool"]) != Tool || Py.AsString(record["root"]) != NormRoot)
+            {
+                continue;
+            }
+
+            var current = Crashed(record) ?? record;
+            map[Py.Str(current["sid"])] = HostedSessions.Entry(current);
+        }
+
+        return map;
+    }
+
+    // a running record whose host is gone: the host died without writing the end of the turn
+    private JsonObject? Crashed(JsonObject record)
+    {
+        if (Py.AsString(record["status"]) != HostedSessions.Running || Py.Int(record["pid"]) is not { } pid || Seams.Alive(pid))
+        {
+            return null;
+        }
+
+        var sid = Py.Str(record["sid"]);
+        var tail = string.Join("\n", HostedSessions.Events(sid, Home).Select(HostedSessions.Render).OfType<string>().TakeLast(3));
+        return HostedSessions.Update(sid, r =>
+        {
+            if (Py.AsString(r["status"]) == HostedSessions.Running)
+            {
+                r["status"] = HostedSessions.Failed;
+                r["error"] = Lang.L("процесс хода завершился без результата", "the turn process ended without a result")
+                    + (tail.Length > 0 ? ": " + tail : string.Empty);
+            }
+        }, Home);
+    }
+
+    public (string? Sid, string Output) Launch(LaunchSpec spec)
+    {
+        if (Program() is null)
+        {
+            return (null, Lang.L($"{Tool} не найден", $"{Tool} is not found"));
+        }
+
+        var (cwd, error) = spec.Worktree is { Length: > 0 } id ? EnsureWorktree(id) : (spec.Cwd ?? Root, null);
+        if (cwd is null)
+        {
+            return (null, error ?? string.Empty);
+        }
+
+        var sid = HostedSessions.NewSid(Tool);
+        var record = new JsonObject
+        {
+            ["sid"] = sid,
+            ["tool"] = Tool,
+            ["thread_id"] = null,
+            ["name"] = spec.Name,
+            ["agent"] = spec.Agent,
+            ["root"] = NormRoot,
+            ["cwd"] = cwd,
+            ["pid"] = null,
+            ["status"] = HostedSessions.Idle,
+            ["error"] = null,
+            ["started_at"] = Time.Iso(),
+            ["turn_at"] = null,
+        };
+        Apply(record, spec);
+        record["instructions"] = Instructions(spec, sid);
+        HostedSessions.Write(record, Home);
+        Directory.CreateDirectory(HostedSessions.JobDir(sid, Home));
+        return Turn(sid, spec.Prompt ?? OpeningPrompt);
+    }
+
+    // the settings of the turns: a resume may change the model, the effort, the window, the folders and the mode. A
+    // model of Claude Code (left in a role row whose tool changed) is not passed: the CLI keeps its default model.
+    private static void Apply(JsonObject record, LaunchSpec spec)
+    {
+        if (spec.Model is { Length: > 0 } && !Models.IsClaudeModel(spec.Model))
+        {
+            record["model"] = spec.Model;
+        }
+
+        if (spec.Effort is { Length: > 0 })
+        {
+            record["effort"] = spec.Effort;
+        }
+
+        if (spec.Mode is { Length: > 0 })
+        {
+            record["mode"] = spec.Mode;
+        }
+
+        if (spec.Window > 0)
+        {
+            record["window"] = spec.Window;
+        }
+
+        if (spec.Dirs is not null)
+        {
+            record["dirs"] = new JsonArray([.. spec.Dirs.Select(d => (JsonNode?)d)]);
+        }
+    }
+
+    // a turn: the command into the record, then the host
+    private (string? Sid, string Output) Turn(string sid, string prompt)
+    {
+        var program = Program();
+        if (program is null)
+        {
+            return (null, Lang.L($"{Tool} не найден", $"{Tool} is not found"));
+        }
+
+        var aiflow = Seams.Aiflow();
+        if (aiflow is null || aiflow.Count == 0)
+        {
+            return (null, Lang.L("не найден исполняемый файл aiflow", "the aiflow executable is not found"));
+        }
+
+        var record = HostedSessions.Update(sid, r =>
+        {
+            r["turn"] = new JsonObject
+            {
+                ["argv"] = new JsonArray([.. program.Concat(TurnArgs(r)).Select(a => (JsonNode?)a)]),
+                ["prompt"] = prompt,
+                ["env"] = new JsonObject
+                {
+                    ["AIFLOW_SESSION"] = sid,
+                    ["CLAUDE_JOB_DIR"] = HostedSessions.JobDir(sid, Home),
+                },
+            };
+            r["status"] = HostedSessions.Running;
+            r["error"] = null;
+            r["turn_at"] = Time.Iso();
+            r["pid"] = null;
+        }, Home);
+        if (record is null)
+        {
+            return (null, Lang.L("нет такой сессии", "there is no such session"));
+        }
+
+        var pid = Seams.Spawn([.. aiflow, "agent-host", sid], Py.Str(record["cwd"]), HostedSessions.Dir(Home));
+        HostedSessions.Update(sid, r =>
+        {
+            if (pid is null)
+            {
+                r["status"] = HostedSessions.Failed;
+                r["error"] = Lang.L("процесс хода не запустился", "the turn process did not start");
+            }
+            else if (Py.AsString(r["status"]) == HostedSessions.Running && !Py.Truthy(r["pid"]))
+            {
+                r["pid"] = pid; // the host may have written its own pid already
+            }
+        }, Home);
+        return pid is null ? (null, Lang.L("процесс хода не запустился", "the turn process did not start")) : (sid, string.Empty);
+    }
+
+    public (string? Sid, string Output) Resume(string sessionId, string? prompt, LaunchSpec spec)
+    {
+        var sid = sessionId;
+        var record = HostedSessions.Read(sid, Home);
+        if (record is null)
+        {
+            return (null, Lang.L($"нет сессии {sid}", $"there is no session {sid}"));
+        }
+
+        if (Py.AsString(record["status"]) == HostedSessions.Running && Py.Int(record["pid"]) is { } pid && Seams.Alive(pid))
+        {
+            return (null, Lang.L("ход сессии ещё идёт", "a turn of the session is still running"));
+        }
+
+        if (Attached(sid) != Attachment.None)
+        {
+            return (null, Lang.L("сессия открыта в консоли: очередь её не возобновляет",
+                "the session is open in a console: the queue does not resume it"));
+        }
+
+        if (!Py.Truthy(record["thread_id"]))
+        {
+            HostedSessions.Update(sid, r =>
+            {
+                r["status"] = HostedSessions.Failed;
+                r["error"] = Lang.L("у сессии нет разговора CLI: следующий запуск начнёт новую",
+                    "the session has no conversation of the CLI: the next launch starts a new one");
+            }, Home);
+            return (null, Lang.L("у сессии нет разговора CLI", "the session has no conversation of the CLI"));
+        }
+
+        HostedSessions.Update(sid, r =>
+        {
+            Apply(r, spec);
+            if (prompt is null)
+            {
+                r["status"] = HostedSessions.Idle; // brought back without a turn: the console opens the conversation
+            }
+        }, Home);
+        return prompt is null ? (sid, string.Empty) : Turn(sid, prompt);
+    }
+
+    public string Logs(string sid)
+    {
+        var lines = HostedSessions.Events(sid, Home).Select(HostedSessions.Render).OfType<string>().TakeLast(60).ToList();
+        if (Py.AsString(HostedSessions.Read(sid, Home)?["error"]) is { Length: > 0 } error)
+        {
+            lines.Add("! " + error);
+        }
+
+        return string.Join("\n", lines);
+    }
+
+    public bool Stop(string sid)
+    {
+        var record = HostedSessions.Read(sid, Home);
+        if (record is null)
+        {
+            return false;
+        }
+
+        if (Py.AsString(record["status"]) == HostedSessions.Running && Py.Int(record["pid"]) is { } pid && Seams.Alive(pid))
+        {
+            Seams.Kill(pid);
+        }
+
+        HostedSessions.Update(sid, r => r["status"] = HostedSessions.Stopped, Home);
+        return true;
+    }
+
+    public Attachment Attached(string sid)
+    {
+        if (PanelAttaches.Pids(Seams.PanelRegistry ?? PanelAttaches.DefaultPath(), sid, Seams.Alive).Count > 0)
+        {
+            return Attachment.Panel;
+        }
+
+        try
+        {
+            return PyJson.Read(HostedSessions.ViewMarker(sid, Home)) is JsonObject marker && Py.Int(marker["pid"]) is { } pid
+                && Seams.Alive(pid) ? Attachment.External : Attachment.None;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
+        {
+            return Attachment.None;
+        }
+    }
+
+    public bool Rm(string sid)
+    {
+        Stop(sid);
+        return HostedSessions.Remove(sid, Home);
+    }
+
+    /// <summary><c>aiflow session-view &lt;sid&gt;</c>: the live turn, then the interactive conversation, in one console.</summary>
+    public IReadOnlyList<string> AttachCommand(string sid, bool running) =>
+        [.. Seams.Aiflow() ?? ["aiflow"], "session-view", sid];
+
+    /// <summary>The interactive command of the session (program and arguments); null without a thread or a program.</summary>
+    public IReadOnlyList<string>? Interactive(string sid) =>
+        HostedSessions.Read(sid, Home) is { } record && Program() is { } program && InteractiveArgs(record) is { } args
+            ? [.. program, .. args]
+            : null;
+
+    /// <summary>
+    /// The working copy of the task <paramref name="id"/>, <c>.claude/worktrees/&lt;id&gt;</c> as for Claude Code; created
+    /// with <c>git worktree add --detach</c> when it is missing (the session switches to the task branch itself).
+    /// </summary>
+    public (string? Path, string? Error) EnsureWorktree(string id)
+    {
+        var path = Path.Combine(Root, ".claude", "worktrees", id);
+        if (Directory.Exists(path))
+        {
+            return (path, null);
+        }
+
+        var r = Seams.Run(["git", "-C", Root, "worktree", "add", "--detach", path], Root, 120, null);
+        return r.ExitCode == 0 && Directory.Exists(path)
+            ? (path, null)
+            : (null, Lang.L("не удалось создать рабочую копию: ", "could not create the worktree: ") + (r.Stderr + r.Stdout).Trim());
+    }
+}
+
+/// <summary>The running aiflow, detached processes and process trees.</summary>
+public static class AiflowExe
+{
+    /// <summary>
+    /// The running <c>aiflow</c>: its apphost (or single file), or <c>dotnet aiflow.dll</c> when the process is the
+    /// <c>dotnet</c> host. Null when this process is not <c>aiflow</c> and none is next to it (a test host).
+    /// </summary>
+    public static IReadOnlyList<string>? Command()
+    {
+        var host = Environment.ProcessPath;
+        if (host is null)
+        {
+            return null;
+        }
+
+        if (string.Equals(Path.GetFileNameWithoutExtension(host), "aiflow", StringComparison.OrdinalIgnoreCase))
+        {
+            return [host];
+        }
+
+        var dir = AppContext.BaseDirectory;
+        var apphost = Path.Combine(dir, OperatingSystem.IsWindows() ? "aiflow.exe" : "aiflow");
+        if (File.Exists(apphost))
+        {
+            return [apphost];
+        }
+
+        var dll = Path.Combine(dir, "aiflow.dll");
+        return File.Exists(dll) && string.Equals(Path.GetFileNameWithoutExtension(host), "dotnet",
+            StringComparison.OrdinalIgnoreCase) ? [host, dll] : null;
+    }
+
+    /// <summary>
+    /// <paramref name="cmd"/> in <paramref name="cwd"/> as a process that outlives this one: no window, stdin empty,
+    /// output appended to <c>host.log</c> in <paramref name="logDir"/>. Its pid, null when it did not start.
+    /// </summary>
+    public static long? SpawnDetached(IReadOnlyList<string> cmd, string cwd, string logDir)
+    {
+        try
+        {
+            Directory.CreateDirectory(logDir);
+            var log = Path.Combine(logDir, "host.log");
+            var info = new ProcessStartInfo
+            {
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                RedirectStandardInput = true,
+                WorkingDirectory = Directory.Exists(cwd) ? cwd : logDir,
+            };
+            if (OperatingSystem.IsWindows())
+            {
+                info.FileName = Environment.GetEnvironmentVariable("ComSpec") ?? "cmd.exe";
+                info.Arguments = "/d /s /c \"" + string.Join(' ', cmd.Select(a => $"\"{a}\"")) + $" >> \"{log}\" 2>&1\"";
+            }
+            else
+            {
+                info.FileName = "/bin/sh";
+                foreach (var arg in (string[])["-c", "log=$1; shift; exec \"$@\" >>\"$log\" 2>&1 </dev/null", "sh", log, .. cmd])
+                {
+                    info.ArgumentList.Add(arg);
+                }
+            }
+
+            using var process = Process.Start(info);
+            if (process is null)
+            {
+                return null;
+            }
+
+            process.StandardInput.Close();
+            return process.Id;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>Kills the process <paramref name="pid"/> with its children; a process that is gone is no error.</summary>
+    public static void KillTree(long pid)
+    {
+        try
+        {
+            using var process = Process.GetProcessById((int)pid);
+            process.Kill(entireProcessTree: true);
+        }
+        catch (Exception e) when (e is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception)
+        {
+        }
+    }
+}

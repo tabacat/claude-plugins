@@ -800,9 +800,29 @@ Each role also has a tool key: `planner_tool`, `worker_tool`, `discuss_tool`, `a
 `goal_tool` (all `claude`) and `reviewer_tool` (`opencode`), next to `<role>_model` and `<role>_effort`
 (`reviewer_effort` is new; `""` is the tool's default). The planner has two rows: `planner_tool`, `planner_model`
 and `planner_effort` are dicts `{complex, simple}`. `.complex` drives the first planner turn, `.simple` the later
-turns of a task already assessed `trivial` or `simple`; an old scalar value applies to both. Session roles run
-only on Claude Code for now. A save is refused for an unknown or not connected tool, or an effort the tool does
-not have. `worker_opus_effort` applies only when the worker's tool is `claude`.
+turns of a task already assessed `trivial` or `simple`; an old scalar value applies to both. A save is refused
+for an unknown or not connected tool, or an effort the tool does not have. `worker_opus_effort` applies only when
+the worker's tool is `claude`.
+
+Session roles (planner, worker, session, discuss, ask, coordinator, goal) run on Claude Code or Codex; other CLIs
+are refused for them. The home coordinator follows `coordinator_tool` of the defaults. A session remembers its
+CLI: a wake, stop, attach or removal uses that CLI even after the setting changes, so one task can mix CLIs (for
+example the planner on Codex, the worker on Claude Code); a new setting applies from the next new session. On
+Codex aiflow runs the session itself (`codex exec`, resumed with `codex exec resume`): it creates the worktree
+`.claude/worktrees/<id>` with `git worktree add`, passes the role model, the effort (only levels of the
+catalogue) and a short preamble, and wakes the queue when a turn ends. A crashed turn becomes a failed turn with
+the last lines of its log. The panel console shows the running turn read-only, then opens `codex resume`
+interactively (outside the panel: `aiflow session-view <sid>`). The panel shows the conversation and the task
+usage of the session; tokens come from the event log, and the cost appears only when `prices` has the model. A
+Claude model left in the role row (`opus`, `sonnet`, `claude-…`) is not passed to Codex: it keeps its default
+model.
+
+Limitations on Codex:
+- The sandbox is `workspace-write` with network access and no approval prompts; `bypassPermissions` gives
+  `danger-full-access`. `acceptEdits` never asks: the session works without questions.
+- The search guard is off (Codex has no language server tool and no subagents). The write boundary and the test
+  command run through `aiflow hook … --cli codex` only if the installed Codex runs the hooks passed to it.
+- The conversation in the panel has the prompts, the answers and one line per tool call, not the reasoning.
 
 Preparing the worktree. A fresh worktree has neither restored packages nor `node_modules`. The
 language server (LSP) answers incompletely there or does not start at all, and the worker's first build

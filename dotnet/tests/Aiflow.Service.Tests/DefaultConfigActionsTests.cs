@@ -76,16 +76,19 @@ public sealed class DefaultConfigActionsTests : PanelCase
         Assert.False(File.Exists(GlobalSettings.ConfigPath()));
 
         Programs.Add("codex");
+        Programs.Add("gemini");
         GlobalSettings.EditTools(tools =>
         {
             tools["codex"] = new JsonObject { ["enabled"] = true };
+            tools["gemini"] = new JsonObject { ["enabled"] = true };
             return null;
         });
 
-        // a session role runs on Claude Code only
-        (status, body) = Set(new JsonObject { ["planner_tool.complex"] = "codex" });
+        // a session role runs on Claude Code or Codex, not yet on another CLI
+        (status, body) = Set(new JsonObject { ["planner_tool.complex"] = "gemini" });
         Assert.Equal(400, status);
         Assert.Contains("появится с запуском сессий на других CLI", Field(body, "planner_tool.complex"));
+        Assert.Equal(200, Set(new JsonObject { ["planner_tool.complex"] = "codex" }).Status);
 
         // max is a level of Claude Code, not of Codex
         (status, body) = Set(new JsonObject { ["reviewer_tool"] = "codex", ["reviewer_model"] = "gpt-5", ["reviewer_effort"] = "max" });

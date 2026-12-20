@@ -230,15 +230,22 @@ public partial class Dispatcher
                 if (sid is not null && SidPattern().IsMatch(sid))
                 {
                     var root = Py.AsString(Py.Or(entry?["cwd"], Py.Or(Sess(entry)?["cwd"], null))) ?? mine;
+                    var cli = Aiflow.Tools.Sessions.SessionClis.EntryTool(entry);
                     var info = new JsonObject
                     {
                         ["project"] = mine,
                         ["task"] = t["id"]?.DeepClone(),
                         ["role"] = role,
-                        ["mode"] = mode,
+                        // a CLI without LSP and subagents searches itself: only the write fence and the test command
+                        ["mode"] = cli == Aiflow.Core.CliTools.CliCatalog.Claude ? mode : "off",
                         ["explorer"] = P.ExplorerMode(Cfg),
                         ["root"] = root,
                     };
+                    if (cli != Aiflow.Core.CliTools.CliCatalog.Claude)
+                    {
+                        info["cli"] = cli;
+                    }
+
                     if (!string.IsNullOrEmpty(tests))
                     {
                         info["test_command"] = tests;
