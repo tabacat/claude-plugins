@@ -153,6 +153,8 @@ export function conPaint() {
   const c = conTab(CON.active);
   const split = $("split");
   split.classList.toggle("con", !!c);
+  // ширина колонки — по наличию консолей, а не по активной вкладке: переход консоль ↔ «Текущие шаги» её не меняет
+  split.classList.toggle("cons", CON.tabs.length > 0);
   split.classList.toggle("wide", !!c && CON.wide);
   $("stepstab").setAttribute("aria-selected", String(!c));
   $("stepsbody").hidden = !!c;
