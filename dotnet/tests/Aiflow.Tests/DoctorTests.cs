@@ -43,10 +43,11 @@ public sealed class DoctorTests : CliCase
         var lines = Lines(stdout);
         Assert.Equal($"✓ движок: dotnet — {CommandLine![^1]} (aiflow {BuildInfo.Current})", lines[0]);
         Assert.Equal(["✓ git", "✓ gh", "✓ claude", "✓ opencode /opt/oc", "✓ .aiflow/config.json", "✓ review_identity: self",
-            "✓ reviewer_model в .aiflow/config.json", "✓ gh авторизован", "✓ метки GitHub: " + string.Join(", ", OnGitHub),
-            "✓ agent view (claude agents --json)", $"✓ ветка {BaseBranch} на origin"], lines[1..12]);
+            "✓ reviewer_tool: opencode", "✓ reviewer_model в .aiflow/config.json", "✓ gh авторизован",
+            "✓ метки GitHub: " + string.Join(", ", OnGitHub), "✓ agent view (claude agents --json)", $"✓ ветка {BaseBranch} на origin"],
+            lines[1..13]);
         Assert.DoesNotContain(lines, l => l.Contains("python", StringComparison.OrdinalIgnoreCase));
-        Assert.All(lines[12..], l => Assert.StartsWith("• .aiflow/config.json: ", l, StringComparison.Ordinal));
+        Assert.All(lines[13..], l => Assert.StartsWith("• .aiflow/config.json: ", l, StringComparison.Ordinal));
         Assert.Equal(0, code);
         Assert.Contains(Runner.Calls, c => c.Cmd is ["claude", "agents", "--json", "--cwd", var r] && r == Root);
     }
@@ -81,6 +82,25 @@ public sealed class DoctorTests : CliCase
         Assert.Equal(0, code);
         Assert.Empty(Runner.Calls);
         Assert.Equal("✓ reviewer_model в .aiflow/config.json", Lines(stdout)[^1]);
+    }
+
+    [Fact]
+    public void ReviewerOnAnotherCliIsLookedUpAndNeedsNoModel()
+    {
+        SetConfig(new() { ["reviewer_tool"] = "codex", ["reviewer_model"] = string.Empty });
+        var lines = Lines(Run("doctor", "--quick").Out);
+        Assert.Contains("✗ reviewer_tool: codex — Codex не найден: поставьте его или выберите другой инструмент ревьюера в настройках проекта", lines);
+        Assert.DoesNotContain(lines, l => l.Contains("reviewer_model", StringComparison.Ordinal));
+
+        Tools["codex"] = "/usr/bin/codex";
+        var (code, stdout, _) = Run("doctor", "--quick");
+        Assert.Equal(0, code);
+        Assert.Equal("✓ reviewer_tool: codex", Lines(stdout)[^1]);
+        Assert.Empty(Runner.Calls); // a lookup, no process
+
+        SetConfig(new() { ["reviewer_tool"] = "custom-nope" });
+        Assert.Contains("✗ reviewer_tool: custom-nope — нет такого CLI: выберите инструмент ревьюера в настройках проекта",
+            Lines(Run("doctor", "--quick").Out));
     }
 
     [Fact]

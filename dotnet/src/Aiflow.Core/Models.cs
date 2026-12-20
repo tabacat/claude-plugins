@@ -66,16 +66,25 @@ public static partial class Models
 
     /// <summary>
     /// <c>planner_choice</c>: the planner's model and effort: the task's, then the project's. The complexity is not
-    /// known before the planner, so an old dictionary setting gives its <c>complex</c> value. <paramref name="kindDefault"/>
-    /// are the settings of a question or a discussion (<c>ask_*</c>, <c>discuss_*</c>).
+    /// known before the planner's first turn, so that turn gets the <c>complex</c> value; a later turn of a task the
+    /// planner assessed as trivial or simple gets the <c>simple</c> value. <paramref name="kindDefault"/> are the
+    /// settings of a question or a discussion (<c>ask_*</c>, <c>discuss_*</c>).
     /// </summary>
     public static (JsonNode? Model, JsonNode? Effort) PlannerChoice(JsonObject cfg, JsonObject t,
         (JsonNode? Model, JsonNode? Effort)? kindDefault = null)
     {
-        var (model, effort) = kindDefault ?? (ByComplexity(cfg["planner_model"], "complex"),
-            ByComplexity(cfg["planner_effort"], "complex"));
+        var cx = PlannerLevel(t);
+        var (model, effort) = kindDefault ?? (ByComplexity(cfg["planner_model"], cx),
+            ByComplexity(cfg["planner_effort"], cx));
         return (Py.Or(t["planner_model"], model), Py.Or(t["planner_effort"], effort));
     }
+
+    /// <summary>
+    /// The planner setting level of a task: <c>simple</c> once the planner assessed it as trivial or simple,
+    /// else <c>complex</c> (not assessed yet, or complex).
+    /// </summary>
+    public static string PlannerLevel(JsonObject t) =>
+        Py.Str(Py.Or(t["complexity"], JsonValue.Create(string.Empty))) is "trivial" or "simple" ? "simple" : "complex";
 
     /// <summary><c>worker_choice</c>: the worker's model and effort: the task's, then the Opus effort, then by complexity.</summary>
     public static (JsonNode? Model, JsonNode? Effort) WorkerChoice(JsonObject cfg, JsonObject t)
@@ -83,7 +92,8 @@ public static partial class Models
         var cx = Py.Str(Py.Or(t["complexity"], JsonValue.Create("simple")));
         var model = Py.Or(t["worker_model"], ByComplexity(cfg["worker_model"], cx));
         var effort = t["worker_effort"];
-        if (!Py.Truthy(effort) && Py.Str(Py.Or(model, JsonValue.Create(string.Empty))).ToLowerInvariant().Contains("opus", StringComparison.Ordinal))
+        var tool = Py.Str(Py.Or(ByComplexity(cfg["worker_tool"], cx), JsonValue.Create(CliTools.CliCatalog.Claude)));
+        if (!Py.Truthy(effort) && tool == CliTools.CliCatalog.Claude && Py.Str(Py.Or(model, JsonValue.Create(string.Empty))).ToLowerInvariant().Contains("opus", StringComparison.Ordinal))
         {
             effort = Py.Or(cfg["worker_opus_effort"], null);
         }

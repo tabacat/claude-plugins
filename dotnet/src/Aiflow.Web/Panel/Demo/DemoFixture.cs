@@ -162,6 +162,17 @@ public static class DemoFixture
                 ["custom"] = false,
                 ["enabled"] = state != "off" && state != "missing" || usedBy.Length > 0,
                 ["state"] = state,
+                ["why"] = state switch
+                {
+                    "login" => Lang.L("нужен вход", "sign-in needed"),
+                    "missing" => Lang.L("не установлен", "not installed"),
+                    "error" => Lang.L("ошибка запуска", "start error"),
+                    "off" => Lang.L("отключён", "disabled"),
+                    _ => string.Empty,
+                },
+                ["efforts"] = Aiflow.Core.CliTools.CliCatalog.Find(id)?.Efforts is { } efforts
+                    ? new JsonArray([.. efforts.Select(e => (JsonNode?)e)]) : null,
+                ["session"] = Aiflow.Core.CliTools.CliCatalog.Find(id)?.Session ?? false,
                 ["version"] = version,
                 ["path"] = path,
                 ["login"] = login,
@@ -171,7 +182,8 @@ public static class DemoFixture
                 ["models_at"] = models.Length > 0 && id != "claude" ? "2026-12-20T09:40:00+00:00" : null,
                 ["models_error"] = null,
                 ["plugin"] = plugin,
-                ["used_by"] = new JsonArray([.. usedBy.Select(r => (JsonNode?)r)]),
+                // the roles of the defaults (project null) that chose this CLI
+                ["used_by"] = new JsonArray([.. usedBy.Select(r => (JsonNode?)new JsonObject { ["project"] = null, ["role"] = r })]),
             };
 
         var setup = scenario == ToolSetupName;
@@ -335,10 +347,11 @@ public static class DemoFixture
     };
 
     /// <summary>
-    /// The answer of <c>get_project_config</c>: a project with a few values of its own. For <c>set_project_config</c>
-    /// (<paramref name="request"/>) the answer has its values applied; nothing is kept.
+    /// The answer of <c>get_project_config</c>: a project with a few values of its own (an old scalar planner model). For
+    /// <c>set_project_config</c> (<paramref name="request"/>) the answer has its values applied; nothing is kept. In
+    /// <see cref="ToolStatesName"/> the reviewer is the added CLI: no model list, no effort.
     /// </summary>
-    public static JsonObject ProjectConfig(JsonObject? request)
+    public static JsonObject ProjectConfig(JsonObject? request, string scenario = DefaultScenario)
     {
         request = request?["value"] as JsonObject ?? request;
         var user = new JsonObject
@@ -352,6 +365,12 @@ public static class DemoFixture
                 Folder(@"D:\datasets\order-samples", "Примеры заказов", "Обезличенные заказы по типам (оплачен, возврат, отмена) — для тестов выгрузки и отчётов. Большие файлы, не копировать в репозиторий.", "worker"),
                 Folder(@"D:\specs\shop-api", "Спека API", "OpenAPI и договорённости с клиентами по формату ответов.", "planner", "reviewer")),
         };
+        if (scenario == ToolStatesName)
+        {
+            user["reviewer_tool"] = "custom-aider";
+            user["reviewer_model"] = string.Empty;
+        }
+
         foreach (var (key, value) in request?["set"] as JsonObject ?? [])
         {
             user[key] = value?.DeepClone();
@@ -364,7 +383,7 @@ public static class DemoFixture
 
         var defaults = Layer(Aiflow.Core.Settings.DefaultConfig(), ServiceDefaults());
         var output = ProjectOptions.Snapshot(Layer(defaults.DeepClone().AsObject(), user), user, local: true, defaults);
-        output["models"] = DemoModels();
+        output["models"] = DemoModels(scenario);
         return output;
     }
 
@@ -382,7 +401,7 @@ public static class DemoFixture
     /// The answer of <c>get_default_config</c>: the service file sets the reviewer model for every project. For
     /// <c>set_default_config</c> (<paramref name="request"/>) the answer has its values applied; nothing is kept.
     /// </summary>
-    public static JsonObject DefaultConfig(JsonObject? request)
+    public static JsonObject DefaultConfig(JsonObject? request, string scenario = DefaultScenario)
     {
         request = request?["value"] as JsonObject ?? request;
         var service = ServiceDefaults();
@@ -401,7 +420,7 @@ public static class DemoFixture
 
         var builtIn = Aiflow.Core.Settings.DefaultConfig();
         var output = ProjectOptions.Snapshot(Layer(builtIn.DeepClone().AsObject(), service), service, local: true, builtIn, defaultsMode: true);
-        output["models"] = DemoModels();
+        output["models"] = DemoModels(scenario);
         return output;
     }
 
@@ -427,12 +446,20 @@ public static class DemoFixture
         return cfg;
     }
 
-    private static JsonObject DemoModels() => new()
+    // the model lists of the settings window and the tools of the role rows, cut as the detector cache gives them
+    private static JsonObject DemoModels(string scenario)
     {
-        ["opencode"] = new JsonArray("deepseek/deepseek-chat", "opencode-go/deepseek-v4.1-flash", "opencode-go/glm-5",
-            "opencode-go/kimi-k2.5", "openrouter/deepseek-v4.1", "openrouter/qwen3-coder"),
-        ["opencode_error"] = string.Empty,
-    };
+        string[] keep = ["id", "name", "state", "why", "models", "models_at", "models_error", "efforts", "session"];
+        var tools = (Tools(scenario)["tools"] as JsonArray ?? []).OfType<JsonObject>()
+            .Select(t => (JsonNode?)new JsonObject(keep.Select(k => KeyValuePair.Create(k, t[k]?.DeepClone()))));
+        return new()
+        {
+            ["opencode"] = new JsonArray("deepseek/deepseek-chat", "opencode-go/deepseek-v4.1-flash", "opencode-go/glm-5",
+                "opencode-go/kimi-k2.5", "openrouter/deepseek-v4.1", "openrouter/qwen3-coder"),
+            ["opencode_error"] = string.Empty,
+            ["tools"] = new JsonArray([.. tools]),
+        };
+    }
 
     /// <summary>The answer of <c>/api/version</c>.</summary>
     public static JsonObject Version() => new() { ["version"] = VersionInfo() };

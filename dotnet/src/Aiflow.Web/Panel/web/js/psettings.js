@@ -4,14 +4,11 @@
 // То же окно в режиме «по умолчанию для всех проектов» (макет DefaultSettings): файл службы ~/.aiflow/config.json,
 // get_default_config / set_default_config; S.psKey тогда — DEFAULTS.
 import { S } from "./state.js";
-import { $, CLOSE, T, esc, pl, plRu, pname, postAction, toastErr } from "./core.js";
+import { $, CLOSE, SERVER, T, esc, pl, plRu, pname, postAction, toastErr } from "./core.js";
 import { ROLES, canon, cardHtml, formHtml, formProblem, newDraft, normPath, openedText, previewText, stateOf } from "./pfolders.js";
 import { dialog, project, trapTab } from "./dialogs.js";
 import { load } from "./load.js";
-
-const DOWN = `<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M3 4.5l3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
-const CHECK = `<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
-const MODEL_RE = /^[A-Za-z0-9][\w.\-]*\/[\w.:@+\-/]+$/;  // provider/model, как проверяет служба
+import { bindRole, defTool, effortsOf, modelLabel, modelsOf, popItems, roleHtml, roleParts, segsHtml, toolName, toolsList } from "./prole.js";
 
 let meta = null;          // ответ get_project_config: разделы, модели
 let saved = {};           // ключ → {value, set}: что в файле
@@ -46,33 +43,28 @@ function setValue(k, v) {
   status = { kind: "" };
 }
 
+// строка роли (инструмент, модель, effort) — prole.js; состояние окна она читает отсюда
+bindRole(() => ({ meta, cur, defs, pop, popQ }));
+
 // ---------- тексты значений: «по умолчанию: …» ----------
-const toolName = (c) => c.tool === "opencode" ? "opencode" : "Claude Code";
-function modelLabel(c, v) {
-  if (c.tool === "opencode") return v || T("по умолчанию opencode", "opencode default");
-  const m = meta.claude_models.find(x => x[0] === v);
-  return m ? m[1] : v || T("выберите модель", "choose a model");
-}
-function modelKnown(c, v) {
-  if (c.tool !== "opencode") return !!v;
-  const list = meta.models.opencode || [];
-  return !v || !list.length || list.includes(v);
-}
 function valText(c, v) {
   switch (c.kind) {
     case "seg": { const ch = c.choices.find(x => J(x.value) === J(v)); return ch ? ch.label : String(v); }
     case "bool": return (v ? T("Включено", "On") : T("Выключено", "Off")).toLowerCase();
     case "num": return c.unit ? `${v} ${c.unit}` : String(v);
     case "list": return v && v.length ? T(`${v.length} ${plRu(v.length, "строка", "строки", "строк")}`, `${v.length} ${pl(v.length, "line", "lines")}`) : T("пусто", "empty");
-    case "model": return modelLabel(c, v);
+    case "model": return modelLabel(defTool(c), v, c.required);
     case "effort": return "effort " + (v || T("по умолчанию", "default"));
+    case "tool": return toolName(String(v || "claude"));
     default: return v === "" || v == null ? T("пусто", "empty") : String(v);
   }
 }
 function defText(f) {
-  // у роли инструмент уже назван первым: пустая модель opencode — просто «модель по умолчанию»
-  const parts = f.controls.map(c => f.kind === "role" && c.kind === "model" && !defs[c.key] ? T("модель по умолчанию", "default model") : valText(c, defs[c.key]));
-  if (f.kind === "role") parts.unshift(toolName(f.controls[0]));
+  if (f.kind !== "role") return f.controls.map(c => valText(c, defs[c.key])).join(" · ");
+  // инструмент назван первым: пустая модель — просто «модель по умолчанию»; effort — если инструмент его даёт
+  const { m, e } = roleParts(f), id = defTool(m);
+  const parts = [toolName(id), defs[m.key] ? modelLabel(id, defs[m.key]) : T("модель по умолчанию", "default model")];
+  if (e && effortsOf(id)) parts.push(valText(e, defs[e.key]));
   return parts.join(" · ");
 }
 
@@ -167,13 +159,6 @@ function errHtml(f) {
   return list.map(c => `<p class="ps-err" role="alert">${esc((f.controls.length > 1 ? c.key + ": " : "") + errs[c.key])}</p>`).join("");
 }
 
-function segsHtml(c, v, label) {
-  return `<div class="ps-segs" role="radiogroup" aria-label="${esc(label)}">` + c.choices.map(ch => {
-    const on = J(ch.value) === J(v);
-    return `<button type="button" class="ps-seg" role="radio" aria-checked="${on}" tabindex="${on ? 0 : -1}" data-k="${esc(c.key)}" data-v="${esc(J(ch.value))}">${esc(ch.label)}</button>`;
-  }).join("") + `</div>`;
-}
-
 function ctlHtml(c, f) {
   const v = cur[c.key].value, label = f.label + (c.cap ? " — " + c.cap : "");
   const cap = c.cap ? `<span class="ps-cap">${esc(c.cap)}</span>` : "";
@@ -186,48 +171,6 @@ function ctlHtml(c, f) {
     default: return `<div class="ps-w txt" data-w="${c.width}">${cap}<input type="text" class="ps-in${c.mono ? " mono" : ""}" data-k="${esc(c.key)}" value="${esc(v)}"`
       + ` placeholder="${esc(c.placeholder)}" maxlength="${c.max}" spellcheck="false" autocomplete="off" aria-label="${esc(label)}"></div>`;
   }
-}
-
-function popItems(c) {
-  const oc = c.tool === "opencode", v = cur[c.key].value;
-  const items = oc ? [["", T("по умолчанию opencode", "opencode default")], ...(meta.models.opencode || []).map(x => [x, x])] : meta.claude_models.map(x => [x[0], x[1]]);
-  if (v && !items.some(x => x[0] === v)) items.push([v, v]);  // значение из файла, которого нет в списке, не теряется
-  const q = popQ.trim().toLowerCase();
-  const shown = q ? items.filter(x => x[0] && (x[0].toLowerCase().includes(q) || x[1].toLowerCase().includes(q))) : items;
-  let html = "", group = null;
-  for (const [id, label] of shown) {
-    const g = oc && id ? id.split("/")[0] : "";
-    if (g !== group && g) html += `<div class="ps-grp" role="presentation">${esc(g)}</div>`;
-    group = g;
-    const sel = id === v;
-    html += `<button type="button" class="ps-opt${sel ? " sel" : ""}${oc && id ? " mono" : ""}" role="option" aria-selected="${sel}" data-pick="${esc(id)}" data-pk="${esc(c.key)}"><span>${esc(label)}</span>${sel ? CHECK : ""}</button>`;
-  }
-  if (!shown.length) {
-    html += `<p class="ps-none">${esc(T(`Нет моделей по запросу «${popQ.trim()}»`, `No models match “${popQ.trim()}”`))}</p>`;
-    if (oc && MODEL_RE.test(popQ.trim()))  // список неполон или недоступен: модель можно вписать
-      html += `<button type="button" class="ps-opt" role="option" aria-selected="false" data-pick="${esc(popQ.trim())}" data-pk="${esc(c.key)}"><span>${esc(T(`Взять «${popQ.trim()}»`, `Use “${popQ.trim()}”`))}</span></button>`;
-  }
-  return html;
-}
-
-function popHtml(c) {
-  const oc = c.tool === "opencode", err = oc && meta.models.opencode_error;
-  const note = err ? T("Список моделей недоступен: ", "Model list unavailable: ") + err
-    : T(`Модели, доступные в ${toolName(c)} на этом компьютере`, `Models available in ${toolName(c)} on this computer`);
-  return `<div class="ps-pop">` + (oc ? `<input type="search" class="ps-in" data-popq value="${esc(popQ)}" placeholder="${esc(T("Найти модель или провайдера", "Find a model or provider"))}" aria-label="${esc(T("Найти модель", "Find a model"))}" spellcheck="false" autocomplete="off">` : "")
-    + `<div class="ps-lb" role="listbox" aria-label="${esc(T("Модели", "Models"))}">${popItems(c)}</div><p class="ps-pnote">${esc(note)}</p></div>`;
-}
-
-function roleHtml(f) {
-  const m = f.controls.find(c => c.kind === "model"), e = f.controls.find(c => c.kind === "effort");
-  const v = cur[m.key].value, tool = toolName(m);
-  const effort = e ? `<div class="ps-w"><span class="ps-rc">effort</span>${segsHtml({ key: e.key, choices: [{ value: "", label: T("по умолчанию", "default") }, ...meta.efforts.map(x => ({ value: x, label: x }))] }, cur[e.key].value, f.label + " — effort")}</div>`
-    : `<span class="ps-noeff">${esc(T(`effort у ${tool} не настраивается`, `${tool} has no effort setting`))}</span>`;
-  return `<div class="ps-role"><div class="ps-rl"><span class="ps-rc">${T("инструмент", "tool")}</span>`
-    + `<div class="ps-segs" role="radiogroup" aria-label="${esc(f.label + " — " + T("инструмент", "tool"))}"><button type="button" class="ps-seg" role="radio" aria-checked="true">${tool}</button></div></div>`
-    + `<div class="ps-rl2"><div class="ps-mw"><span class="ps-rc">${T("модель", "model")}</span>`
-    + `<button type="button" class="ps-dd${m.tool === "opencode" ? " mono" : ""}${modelKnown(m, v) ? "" : " warn"}" data-model="${esc(m.key)}" aria-haspopup="listbox" aria-expanded="${pop === m.key}" aria-label="${esc(f.label + " — " + T("модель", "model") + ": " + modelLabel(m, v))}"><span>${esc(modelLabel(m, v))}</span>${DOWN}</button>`
-    + (pop === m.key ? popHtml(m) : "") + `</div>${effort}</div></div>`;
 }
 
 function listHtml(f) {
@@ -310,6 +253,7 @@ function foot() {
 function fill(d, keep) {
   const was = cur;
   meta = d;
+  meta.models = meta.models || {};  // старая нода без списков моделей
   saved = {}; cur = {}; defs = {};
   for (const o of d.options) {
     let value = o.value, set = !!o.is_set;
@@ -322,6 +266,22 @@ function fill(d, keep) {
     cur[o.key] = keep && was[o.key] ? was[o.key] : { value, set };
   }
   if (!meta.sections.some(s => s.id === sec)) sec = meta.sections.length ? meta.sections[0].id : "";
+  fetchTools();
+}
+
+// кэш детектора холодный (окно открыли с доски на свежей службе): get_tools в фоне, затем перерисовать строки ролей
+async function fetchTools() {
+  const list = toolsList();
+  if (SERVER || !list || list.length) return;
+  const key = S.psKey, was = meta;
+  try {
+    const d = await postAction({ action: "get_tools" });
+    if (S.psKey !== key || meta !== was || !Array.isArray(d.tools)) return;
+    meta.models.tools = d.tools.map(t => ({ id: t.id, name: t.name, state: t.state, why: t.why || "", models: t.models || [],
+      models_at: t.models_at, models_error: t.models_error, efforts: t.efforts || null, session: !!t.session }));
+    for (const el of [...$("psbody").querySelectorAll("[data-fid]")])
+      if (fieldOf(el.dataset.fid).kind === "role") repaint(el.dataset.fid);
+  } catch (e) { /* строки ролей остаются с инструментом текстом */ }
 }
 
 export function psTitle() {
@@ -363,8 +323,10 @@ async function save() {
   if (!keys.length || busy) return;
   const set = {}, reset = [];
   for (const k of keys) { if (cur[k].set) set[k] = cur[k].value; else reset.push(k); }
+  // список opencode models проверяет модель только у ревьюера на opencode
   const rm = set.reviewer_model, list = (meta.models && meta.models.opencode) || [];
-  if (rm && list.length && !list.includes(rm) && !await dialog({
+  const rt = cur.reviewer_tool ? cur.reviewer_tool.value : "opencode";
+  if (rt === "opencode" && rm && list.length && !list.includes(rm) && !await dialog({
     title: T("Модели нет в списке", "The model is not in the list"), ok: T("Сохранить всё равно", "Save anyway"),
     body: `<p>${T(`Модели «${esc(rm)}» нет в списке opencode models.`, `Model “${esc(rm)}” is not in the opencode models list.`)}</p>`,
   })) return;
@@ -521,6 +483,17 @@ export function initProjSettings() {
       status = { kind: "" };
       return repaint(fid, "input, .ps-seg[aria-checked=true][data-k], .ps-sw, .ps-dd");
     }
+    if (el.matches(".ps-seg[data-tool]")) {
+      // другой инструмент: модель — первая из его списка (нет списка — пусто), effort — по умолчанию
+      const k = el.dataset.tool, id = el.dataset.v;
+      if (el.getAttribute("aria-disabled") === "true" || cur[k].value === id) return;
+      const { m, e } = roleParts(fieldOf(fid)), first = modelsOf(id)[0];
+      setValue(k, id);
+      if (m) setValue(m.key, first ? first[0] : "");
+      if (e) setValue(e.key, "");
+      pop = null;
+      return repaint(fid, `.ps-seg[data-tool="${CSS.escape(k)}"][aria-checked=true]`);
+    }
     if (el.matches(".ps-seg[data-k]")) {
       setValue(el.dataset.k, JSON.parse(el.dataset.v));
       return repaint(fid, `.ps-seg[data-k="${CSS.escape(el.dataset.k)}"][aria-checked=true]`);
@@ -579,6 +552,12 @@ export function initProjSettings() {
       const all = [...t.parentElement.querySelectorAll(".ps-seg")], i = all.indexOf(t);
       e.preventDefault();
       all[(i + (fwd ? 1 : all.length - 1)) % all.length].click();
+      return;
+    }
+    if (t.matches(".ps-seg[data-tool]")) {  // инструмент: стрелки — по доступным
+      const all = [...t.parentElement.querySelectorAll('.ps-seg[aria-disabled="false"]')], i = all.indexOf(t);
+      e.preventDefault();
+      if (all.length) all[i < 0 ? 0 : (i + (fwd ? 1 : all.length - 1)) % all.length].click();
       return;
     }
     if (t.closest(".ps-pop") && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
