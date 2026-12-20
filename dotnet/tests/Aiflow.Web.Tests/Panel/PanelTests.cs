@@ -793,6 +793,72 @@ public sealed partial class PanelTests : IDisposable
     }
 
     [Fact]
+    public void An_attach_tab_keeps_the_last_session_screen_when_claude_attach_leaves_the_alternate_screen()
+    {
+        var console = PanelFiles.Read("js/console.js");
+
+        // every complete chunk goes through the alternate-screen filter
+        Assert.Contains("if (cut) conAltWrite(c, term, all.subarray(0, cut));", console, StringComparison.Ordinal);
+        // only an attach tab holds the leave of the alternate screen and what follows ("Session … has exited")
+        Assert.Contains("if (c.kind !== \"attach\") return term.write(bytes);", console, StringComparison.Ordinal);
+        Assert.Contains(@"CON_ALT_OFF = /\x1b\[\?(?:1049|1047|47)l/", console, StringComparison.Ordinal);
+        Assert.Contains("c.held = [bytes.subarray(from + off)];", console, StringComparison.Ordinal);
+        // the alternate screen came back: the held output is written as it came
+        Assert.Contains("for (const h of c.held) term.write(h);", console, StringComparison.Ordinal);
+        // a new connection forgets the held output: the service sends the whole scrollback again
+        Assert.Contains("hideT: null, defer: false, held: null });", console, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    // claude attach exits: the chat stays, the leave of the alternate screen and the resume hint are not written
+    [InlineData("attach", "\u001b[?1049hchat|| more\u001b[?1049l\r\nSession x has exited.||\r\nResume", "\u001b[?1049hchat more")]
+    // attach leaves the alternate screen and comes back: everything is written as it came
+    [InlineData("attach", "\u001b[?1049hchat\u001b[?1049l||editor||\u001b[?1049hback", "\u001b[?1049hchat\u001b[?1049leditor\u001b[?1049hback")]
+    // the leave and the return in one chunk, then the exit
+    [InlineData("attach", "a\u001b[?1049l||b\u001b[?1049hc\u001b[?47ld", "a\u001b[?1049lb\u001b[?1049hc")]
+    // a resume console and plain output are not filtered
+    [InlineData("resume", "\u001b[?1049hchat\u001b[?1049lbye", "\u001b[?1049hchat\u001b[?1049lbye")]
+    [InlineData("attach", "plain text only", "plain text only")]
+    public void The_alternate_screen_filter_writes_what_an_attach_tab_must_show(string kind, string chunks, string expected)
+    {
+        var console = PanelFiles.Read("js/console.js");
+        var start = console.IndexOf("const CON_ALT_OFF", StringComparison.Ordinal);
+        var fn = console.IndexOf("function conAltWrite", StringComparison.Ordinal);
+        Assert.True(start >= 0 && fn > start, "conAltWrite and its constants are in console.js");
+        var end = console.IndexOf("\n}\n", fn, StringComparison.Ordinal) + 3;
+
+        var dir = Directory.CreateTempSubdirectory("aiflow-alt-");
+        try
+        {
+            var script = Path.Combine(dir.FullName, "alt.cjs");
+            File.WriteAllText(script, console[start..end] + """
+
+                const enc = new TextEncoder(), dec = new TextDecoder();
+                const [kind, chunks] = JSON.parse(require("fs").readFileSync(process.argv[2], "utf8"));
+                let out = "";
+                const c = { kind, held: null }, term = { write: (u) => { out += dec.decode(u); } };
+                for (const ch of chunks.split("||")) conAltWrite(c, term, enc.encode(ch));
+                process.stdout.write(JSON.stringify(out));
+                """);
+            var input = Path.Combine(dir.FullName, "in.json");
+            File.WriteAllText(input, new JsonArray(kind, chunks).ToJsonString());
+            var psi = new System.Diagnostics.ProcessStartInfo("node") { RedirectStandardOutput = true, RedirectStandardError = true };
+            psi.ArgumentList.Add(script);
+            psi.ArgumentList.Add(input);
+            using var node = System.Diagnostics.Process.Start(psi)!;
+            var stdout = node.StandardOutput.ReadToEnd();
+            var stderr = node.StandardError.ReadToEnd();
+            node.WaitForExit();
+            Assert.True(node.ExitCode == 0, stderr);
+            Assert.Equal(expected, JsonNode.Parse(stdout)!.GetValue<string>());
+        }
+        finally
+        {
+            dir.Delete(true);
+        }
+    }
+
+    [Fact]
     public void An_idle_session_tab_reattaches_only_after_its_attach_ended()
     {
         var consolePanel = PanelFiles.Read("js/console-panel.js");

@@ -197,7 +197,33 @@ function conWrite(c, term, chunk) {
   }
   const cut = all.length > CON_CARRY_MAX ? all.length : conCut(all);
   c.carry = all.slice(cut);
-  if (cut) term.write(all.subarray(0, cut));
+  if (cut) conAltWrite(c, term, all.subarray(0, cut));
+}
+// claude attach кончается выходом из второго экрана (CSI ?1049l) и печатает на основном «Session … has exited. Resume
+// this session with: claude --resume …»: чат пропадал, в консоли оставалась только эта надпись. У вкладки attach выход
+// из второго экрана не пишется в xterm: он и всё после него ждут в c.held, на экране остаётся последний экран сессии.
+// Второй экран вернулся (CSI ?1049h: attach шёл дальше) — придержанное идёт в терминал, как пришло. Новое подключение
+// (conCursorReset) придержанное забывает: служба пришлёт всю прокрутку заново.
+const CON_ALT_OFF = /\x1b\[\?(?:1049|1047|47)l/, CON_ALT_ON = /\x1b\[\?(?:1049|1047|47)h/;
+const CON_HELD_MAX = 1 << 20;  // придержано больше — attach явно идёт дальше без второго экрана: вывод идёт как есть
+const conLatin = new TextDecoder("latin1");  // байт — один знак: номера знаков совпадают с номерами байтов
+function conAltWrite(c, term, bytes) {
+  if (c.kind !== "attach") return term.write(bytes);
+  const s = conLatin.decode(bytes);
+  let from = 0;
+  if (c.held) {
+    const on = s.search(CON_ALT_ON);
+    const size = c.held.reduce((n, h) => n + h.length, bytes.length);
+    if (on < 0 && size <= CON_HELD_MAX) { c.held.push(bytes); return; }
+    for (const h of c.held) term.write(h);
+    c.held = null;
+    if (on < 0) return term.write(bytes);
+    from = on;
+  }
+  const off = s.slice(from).search(CON_ALT_OFF);
+  if (off < 0) return term.write(bytes);
+  if (from + off) term.write(bytes.subarray(0, from + off));
+  c.held = [bytes.subarray(from + off)];
 }
 // Отложенное скрытие. CSI ?25l проглатывается и включает отсрочку (c.defer) с таймером CON_HIDE_MS; CSI ?25h её
 // снимает. Если отсрочка дожила до таймера, в очередь записи xterm идёт метка CSI ?25;9999l: при разборе, если
@@ -224,7 +250,7 @@ function conCursorDefer(c, term) {
 }
 function conCursorReset(c) {
   clearTimeout(c.hideT);
-  Object.assign(c, { carry: new Uint8Array(0), hideT: null, defer: false });
+  Object.assign(c, { carry: new Uint8Array(0), hideT: null, defer: false, held: null });
 }
 // Ссылки консоли (OSC 8). Без своего обработчика xterm спрашивает confirm «ссылка может быть опасной» и открывает
 // вкладку через window.open() — после диалога браузер считает его всплывающим окном и блокирует: клик ничего не делал.
