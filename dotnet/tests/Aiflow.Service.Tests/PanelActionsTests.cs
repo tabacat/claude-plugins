@@ -859,12 +859,14 @@ public sealed class PanelActionsTests : PanelCase
                 Which = name => name == "claude" ? "claude" : null,
                 Platform = "linux",
                 UserHome = Path.Combine(Project.Tmp, "user"),
+                AiflowHome = () => Path.Combine(Project.Tmp, "home"),
                 ClaudeEnvironment = () => new Dictionary<string, string>(),
             },
         });
 
+        // opencode is found as the panel finds it (the seam), the other CLIs on PATH
         var harnesses = Run("get_version", actions: actions).Body["version"]!["harnesses"]!.AsArray();
-        Assert.Equal(["claude-code:True:True", "claude-desktop:False:False"],
+        Assert.Equal(["claude-code:True:True", "claude-desktop:False:False", "codex:False:True", "gemini:False:True", "qwen:False:True", "opencode:True:True"],
             harnesses.Select(h => $"{Py.Str(h!["name"])}:{(bool)h["installed"]!}:{(bool)h["plugin"]!}"));
         Assert.Empty(Run("get_settings", origin: "remote:bob", actions: actions).Body["version"]!["harnesses"]!.AsArray());
 
@@ -881,6 +883,37 @@ public sealed class PanelActionsTests : PanelCase
         Assert.StartsWith("claude plugin marketplace update local", Py.Str(body["output"]), StringComparison.Ordinal);
         Assert.Equal(["plugin list --json", "plugin marketplace update local", "plugin update aiflow@local"],
             runner.Args.Select(a => string.Join(' ', a)));
+    }
+
+    [Fact]
+    public void Plugin_install_runs_the_named_harness_only_from_the_panel()
+    {
+        var runner = new Aiflow.Testing.RecordingRunner();
+        var actions = Actions(Seams with
+        {
+            HarnessEnv = new Harness.HarnessEnv
+            {
+                Run = runner.Run,
+                Which = _ => null,
+                Platform = "linux",
+                UserHome = Path.Combine(Project.Tmp, "user"),
+                AiflowHome = () => Path.Combine(Project.Tmp, "home"),
+                AppVersion = "1.2.3",
+            },
+        });
+
+        Assert.Equal(403, Run("install_plugin", new JsonObject { ["harness"] = "gemini" }, origin: "remote:bob", actions: actions).Status);
+        var claude = Run("install_plugin", new JsonObject { ["harness"] = "claude-code" }, actions: actions);
+        Assert.Equal(400, claude.Status);
+        Assert.Contains("claude plugin install", Py.Str(claude.Body["error"]));
+        Assert.False(Directory.Exists(Path.Combine(Project.Tmp, "home")));
+
+        // no gemini on this machine: the plugin is written, the command is left to run by hand
+        var gemini = Run("install_plugin", new JsonObject { ["harness"] = "gemini" }, actions: actions);
+        Assert.Equal(400, gemini.Status);
+        Assert.Contains("gemini extensions install", Py.Str(gemini.Body["error"]));
+        Assert.Equal("1.2.3", Harness.PluginStage.Version(Harness.PluginStage.PluginFolder(Path.Combine(Project.Tmp, "home"), "gemini")));
+        Assert.Empty(runner.Calls);
     }
 
     [Fact]

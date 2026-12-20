@@ -6,7 +6,7 @@ import { dialog } from "./dialogs.js";
 let tools = [], loaded = false, loading = false, loadErr = "";
 const checking = new Set();      // the rows whose check runs: «Проверяю…»
 let adding = false, copied = "", formErr = null, formBusy = false;
-let plugBusy = false, plugMsg = null;  // the plugin row of Claude Code: «обновляю…», then the result
+const plugBusy = {}, plugMsg = {};  // the plugin row of each CLI, by its id: «устанавливаю…»/«обновляю…», then the result
 let loginWait = "";               // «Войти» opened a terminal: the next focus of the page checks this CLI again
 let wizardTried = false;
 
@@ -54,19 +54,27 @@ function actions(t, state) {
   return out;
 }
 
+// the harness of a CLI row: Claude Code's is claude-code, the others carry the id of their CLI
+function harnessOf(id) { return id === "claude" ? "claude-code" : id; }
+
 function pluginRow(t) {
   const p = t.plugin;
   if (!p) return "";
-  const state = plugBusy ? T("обновляю…", "updating…")
-    : plugMsg && plugMsg.err ? plugMsg.text
-    : plugMsg ? T("обновлён", "updated") + (plugMsg.text ? "\n" + plugMsg.text : "")
-    : p.installed ? T("установлен", "installed") + (p.version ? " · " + p.version : "") : T("не установлен", "not installed");
-  const cls = plugMsg && plugMsg.err ? " st-err" : plugMsg ? " st-ok" : "";
-  const install = p.installed ? "" : `<span class="tl-install"><code class="tl-code">${esc(PLUGIN_INSTALL)}</code>${btn(copied === "plugin" ? T("Скопировано", "Copied") : T("Копировать", "Copy"), "copy", "plugin", "tl-copy")}</span>`;
+  const busy = plugBusy[t.id], msg = plugMsg[t.id];
+  const old = p.installed && p.latest && p.version && p.version !== p.latest;
+  const state = busy ? (p.installed ? T("обновляю…", "updating…") : T("устанавливаю…", "installing…"))
+    : msg && msg.err ? msg.text
+    : msg ? msg.done + (msg.text ? "\n" + msg.text : "")
+    : p.installed ? T("установлен", "installed") + (p.version ? " · " + p.version : "") + (old ? " · " + T("устарел", "outdated") : "")
+    : T("не установлен", "not installed");
+  const cls = msg && msg.err ? " st-err" : msg ? " st-ok" : old ? " st-err" : "";
+  // Claude Code installs its plugin from its own marketplace: the command to copy; the other CLIs: the button
+  const copy = !p.installed && t.id === "claude"
+    ? `<span class="tl-install"><code class="tl-code">${esc(PLUGIN_INSTALL)}</code>${btn(copied === "plugin" ? T("Скопировано", "Copied") : T("Копировать", "Copy"), "copy", "plugin", "tl-copy")}</span>` : "";
+  const button = p.installed ? btn(busy ? T("Обновляю…", "Updating…") : T("Обновить плагин", "Update plugin"), "plugin", t.id, "", busy)
+    : t.id !== "claude" ? btn(busy ? T("Устанавливаю…", "Installing…") : T("Установить", "Install"), "plugin-install", t.id, "primary", busy) : "";
   return `<div class="tl-plug"><span class="tl-ptext"><span class="tl-ptitle">${esc(T("Плагин aiflow для ", "The aiflow plugin for ") + t.name)}</span>`
-    + `<span class="tl-pstate${cls}">${esc(state)}</span>${install}</span>`
-    + (p.installed ? btn(plugBusy ? T("Обновляю…", "Updating…") : T("Обновить плагин", "Update plugin"), "plugin", t.id, "", plugBusy) : "")
-    + `</div>`;
+    + `<span class="tl-pstate${cls}">${esc(state)}</span>${copy}</span>${button}</div>`;
 }
 
 function row(t) {
@@ -81,7 +89,7 @@ function row(t) {
     extra += `<div class="tl-models"><span>${esc(T("Модель вводится вручную в настройках проекта", "The model is typed in the project settings"))}</span></div>`;
   }
   if (state === "ok" && t.models_error) extra += `<div class="tl-models st-err">${esc(t.models_error)}</div>`;
-  if (t.id === "claude" && state !== "missing") extra += pluginRow(t);
+  if (state !== "missing") extra += pluginRow(t);
   if (state === "login") extra += `<div class="tl-note">${esc(T(`«Войти» откроет терминал с командой входа ${t.name}. Войдите там и вернитесь: aiflow проверит вход сам.`,
     `“Sign in” opens a terminal with the sign-in command of ${t.name}. Sign in there and come back: aiflow checks the sign-in by itself.`))}</div>`;
   if (state === "missing" && t.install) extra += `<div class="tl-install"><span class="st-hint">${esc(T("Установите и нажмите «Проверить снова»:", "Install it and press “Check again”:"))}</span>`
@@ -161,17 +169,18 @@ async function act(a, id) {
     if (ok) return run({ action: "remove_tool", id });
     return;
   }
-  if (a === "plugin") {
-    if (plugBusy) return;
-    plugBusy = true; plugMsg = null; paintTools();
+  if (a === "plugin" || a === "plugin-install") {
+    if (plugBusy[id]) return;
+    const install = a === "plugin-install";
+    plugBusy[id] = true; delete plugMsg[id]; paintTools();
     try {
-      const d = await postAction({ action: "update_plugin", harness: "claude-code" });
-      plugMsg = { text: d.output || "" };
-      // the version of the updated plugin: one forced check of the Claude Code row
-      checking.add("claude");
-      apply(await postAction({ action: "check_tool", id: "claude" }));
-    } catch (e) { plugMsg = e.silent ? null : { err: true, text: e.message }; }
-    finally { plugBusy = false; checking.delete("claude"); paintTools(); }
+      const d = await postAction({ action: install ? "install_plugin" : "update_plugin", harness: harnessOf(id) });
+      plugMsg[id] = { done: install ? T("установлен", "installed") : T("обновлён", "updated"), text: d.output || "" };
+      // the version of the plugin: one forced check of this row
+      checking.add(id);
+      apply(await postAction({ action: "check_tool", id }));
+    } catch (e) { if (e.silent) delete plugMsg[id]; else plugMsg[id] = { err: true, text: e.message }; }
+    finally { delete plugBusy[id]; checking.delete(id); paintTools(); }
   }
 }
 

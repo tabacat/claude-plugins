@@ -6,7 +6,8 @@ using Aiflow.Tools;
 namespace Aiflow.Service.Harness;
 
 /// <summary>
-/// A program that runs aiflow's plugin or its MCP server (Claude Code, the Claude app). Every command that changes one
+/// A program that runs aiflow's plugin or its MCP server (Claude Code, the Claude app, Codex, Gemini CLI, Qwen Code,
+/// opencode). Every command that changes one
 /// names it explicitly (<c>--harness &lt;name&gt;</c>); the commands and the panel know harnesses only through
 /// <see cref="Harnesses"/>.
 /// </summary>
@@ -24,8 +25,18 @@ public interface IHarness
     /// <summary>The harness has an aiflow plugin that <see cref="UpdatePlugin"/> updates.</summary>
     bool SupportsPluginUpdate { get; }
 
-    /// <summary>Updates the aiflow plugin of this harness to the newest version of its marketplace.</summary>
+    /// <summary>aiflow installs the plugin of this harness itself (<see cref="InstallPlugin"/>).</summary>
+    bool SupportsPluginInstall => false;
+
+    /// <summary>The MCP entry of aiflow is added on its own (<see cref="InstallMcp"/>), not only with the plugin.</summary>
+    bool SupportsMcpInstall => true;
+
+    /// <summary>Updates the aiflow plugin of this harness (Claude Code: from its marketplace; the staged harnesses: to this app's version).</summary>
     HarnessStep UpdatePlugin();
+
+    /// <summary>Installs the aiflow plugin of this harness; reached only with <see cref="SupportsPluginInstall"/>.</summary>
+    HarnessStep InstallPlugin() => HarnessStep.Failed(
+        [Lang.L($"у харнесса '{Name}' нет операции «{Harnesses.PluginInstall}»", $"harness '{Name}' has no operation \"{Harnesses.PluginInstall}\"")], []);
 
     /// <summary>
     /// The installed aiflow plugin of this harness: installed or not, and its version; null when the harness has no
@@ -37,8 +48,12 @@ public interface IHarness
     HarnessStep InstallMcp();
 }
 
-/// <summary>The aiflow plugin of a harness: <see cref="Installed"/>, and its version as the harness lists it (a short SHA).</summary>
-public sealed record PluginEntry(bool Installed, string? Version);
+/// <summary>
+/// The aiflow plugin of a harness: <see cref="Installed"/>, its version as the harness lists it (a short SHA, or the app
+/// version of a staged plugin), and <see cref="Latest"/>: the version an update would install (the app version for a
+/// staged plugin; null when it is not known).
+/// </summary>
+public sealed record PluginEntry(bool Installed, string? Version, string? Latest = null);
 
 /// <summary>
 /// What one harness operation did: <see cref="Ok"/>, whether something <see cref="Changed"/>, the lines to show and, on a
@@ -91,4 +106,13 @@ public sealed record HarnessEnv
 
     /// <summary>The environment of the <c>claude</c> calls (<see cref="ClaudeEnv.Env"/>).</summary>
     public Func<IReadOnlyDictionary<string, string>> ClaudeEnvironment { get; init; } = () => ClaudeEnv.Env();
+
+    /// <summary>The opencode that aiflow runs (<see cref="Opencode.Exe"/>: the service file, OpenCode Desktop, PATH), or null.</summary>
+    public Func<string?> OpencodeExe { get; init; } = () => Opencode.Exe();
+
+    /// <summary>The aiflow home: the staged plugins live in <c>&lt;home&gt;/plugins/&lt;tool&gt;</c>.</summary>
+    public Func<string> AiflowHome { get; init; } = AiflowPaths.Home;
+
+    /// <summary>The version of the app: the version of the staged plugins.</summary>
+    public string AppVersion { get; init; } = BuildInfo.Current;
 }
