@@ -1,0 +1,22 @@
+{
+  "hooks": {
+    "BeforeAgent": [
+      { "hooks": [ { "type": "command", "name": "aiflow-prompt", "command": "aiflow hook prompt --cli gemini --plugin", "timeout": 10000 } ] }
+    ],
+    "BeforeTool": [
+      {
+        "matcher": "run_shell_command|write_file|replace|search_file_content|glob",
+        "hooks": [ { "type": "command", "name": "aiflow-search-guard", "command": "aiflow hook search-guard --cli gemini --plugin", "timeout": 10000 } ]
+      }
+    ],
+    "AfterTool": [
+      { "hooks": [ { "type": "command", "name": "aiflow-inbox", "command": "aiflow hook inbox --cli gemini --plugin", "timeout": 10000 } ] }
+    ],
+    "AfterAgent": [
+      { "hooks": [ { "type": "command", "name": "aiflow-inbox-turn", "command": "aiflow hook inbox --cli gemini --plugin", "timeout": 10000 } ] }
+    ],
+    "SessionEnd": [
+      { "hooks": [ { "type": "command", "name": "aiflow-session-end", "command": "aiflow hook session-end --cli gemini --plugin", "timeout": 10000 } ] }
+    ]
+  }
+}

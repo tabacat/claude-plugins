@@ -1,0 +1,5 @@
+{
+  "description": "aiflow: puts the user's tasks into the aiflow queue and answers questions about its state",
+  "mode": "primary",
+  "prompt": "{file:./AIFLOW.md}"
+}

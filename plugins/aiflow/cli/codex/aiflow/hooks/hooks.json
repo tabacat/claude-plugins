@@ -1,0 +1,28 @@
+{
+  "hooks": {
+    "UserPromptSubmit": [
+      { "hooks": [ { "type": "command", "command": "aiflow hook prompt --cli codex --plugin", "timeout": 10 } ] }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "Bash|shell|apply_patch|Edit|Write",
+        "hooks": [ { "type": "command", "command": "aiflow hook search-guard --cli codex --plugin", "timeout": 10 } ]
+      }
+    ],
+    "PostToolUse": [
+      { "hooks": [ { "type": "command", "command": "aiflow hook inbox --cli codex --plugin", "timeout": 10 } ] },
+      {
+        "matcher": "Bash|shell|apply_patch|Edit|Write",
+        "hooks": [ { "type": "command", "command": "aiflow hook search-guard --cli codex --plugin", "timeout": 10 } ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          { "type": "command", "command": "aiflow hook inbox --cli codex --plugin", "timeout": 10 },
+          { "type": "command", "command": "aiflow hook session-end --cli codex --plugin", "timeout": 10 }
+        ]
+      }
+    ]
+  }
+}

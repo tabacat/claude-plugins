@@ -165,6 +165,8 @@ public static class AiflowArgs
         var pls = pl.AddSubparsers("plugin_cmd", required: true);
         var plu = pl.AddParser(pls, "update", "update the plugin to the newest version of its marketplace");
         plu.Add("--harness", "the harness (repeatable): " + HarnessNames, ArgKind.Append, metavar: "NAME");
+        var pli = pl.AddParser(pls, "install", "install the aiflow plugin in a harness (codex, gemini, qwen, opencode)");
+        pli.Add("--harness", "the harness (repeatable): " + HarnessNames, ArgKind.Append, metavar: "NAME");
         var mc = ap.AddParser(sub, "mcp", "the aiflow MCP server for the Claude chat (mcp --config prints the config entry)", Setup);
         var mcs = mc.AddSubparsers("mcp_cmd", required: true);
         var mci = mc.AddParser(mcs, "install", "add the aiflow MCP entry to a harness");

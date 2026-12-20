@@ -8,6 +8,17 @@
 
 ## Не выпущено
 
+- Плагин aiflow для Codex, Gemini CLI, Qwen Code и opencode — для своей работы в этих CLI: навыки, MCP-сервер,
+  хуки (Codex; у Gemini CLI и Qwen Code они ставятся, но пока ничего не делают), `AIFLOW.md` как контекст или
+  агент. Установка: `aiflow plugin install --harness codex|gemini|qwen|opencode` или «Установить» в строке CLI в
+  «Инструментах»; обновление после обновления приложения — `aiflow plugin update --harness <cli>` или «Обновить
+  плагин» (строка показывает «устарел»). У Codex хуки работают после того, как вы им доверитесь в Codex. В
+  opencode меняется глобальный конфиг (`mcp.aiflow`, `agent.aiflow`, `skills.paths`); конфиг с комментариями не
+  меняется — команда печатает записи для ручной правки.
+- `aiflow mcp install --harness opencode` пишет `mcp.aiflow` в конфиг opencode. Для `codex`, `gemini`, `qwen`
+  команда — ошибка: их MCP ставится вместе с плагином. `aiflow plugin install --harness claude-code|claude-desktop`
+  — ошибка с подсказкой, чем ставить.
+
 - Инструмент для каждой роли. В настройках проекта и в «Проектах по умолчанию» строка роли выбирает инструмент из
   подключённых в «Инструментах», затем его модель и effort. Новые ключи: `planner_tool`, `worker_tool`,
   `discuss_tool`, `ask_tool`, `coordinator_tool`, `goal_tool` (все `claude`), `reviewer_tool` (`opencode`) и
