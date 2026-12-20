@@ -86,21 +86,24 @@ public sealed partial class GH : IGh
     private readonly RunProcess _run;
     private readonly Action<TimeSpan>? _sleep;
     private readonly HttpClient _http;
+    private readonly string? _home;
     private Dictionary<int, JsonObject> _prs = [];
     private string? _repoUrl;
     private string? _slug;
 
     /// <summary>
     /// <paramref name="bin"/> is the path of gh; <paramref name="run"/> replaces <see cref="ProcessRunner.Default"/>,
-    /// <paramref name="sleep"/> the waits between retries, <paramref name="http"/> the client of githubstatus.com.
+    /// <paramref name="sleep"/> the waits between retries, <paramref name="http"/> the client of githubstatus.com,
+    /// <paramref name="home"/> the aiflow home with the defaults for all projects (default <see cref="AiflowPaths.Home"/>).
     /// </summary>
-    public GH(string root, string bin, RunProcess? run = null, Action<TimeSpan>? sleep = null, HttpClient? http = null)
+    public GH(string root, string bin, RunProcess? run = null, Action<TimeSpan>? sleep = null, HttpClient? http = null, string? home = null)
     {
         Root = root;
         Bin = bin;
         _run = run ?? ProcessRunner.Default;
         _sleep = sleep;
         _http = http ?? SharedHttp;
+        _home = home;
     }
 
     public string Root { get; }
@@ -258,8 +261,8 @@ public sealed partial class GH : IGh
 
     public ProcessResult CreateLabel(string name)
     {
-        var config = PyJson.Read(Path.Combine(Root, ".aiflow", "config.json")) as JsonObject;
-        var (color, description) = Labels.Spec(name, config?["labels"] as JsonObject);
+        // the configured names: the defaults for all projects and the project's own over them
+        var (color, description) = Labels.Spec(name, new Store(Root, home: _home).Config()["labels"] as JsonObject);
         return Call(["label", "create", name, "--color", color, "--description", description, "--force"]);
     }
 

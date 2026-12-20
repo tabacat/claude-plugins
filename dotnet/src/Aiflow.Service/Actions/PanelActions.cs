@@ -55,6 +55,10 @@ public sealed partial class PanelActions
             ["get_settings"] = (s, b, o) => a.GetSettings(s!, b, o),
             ["get_project_config"] = (s, b, o) => a.GetProjectConfig(s!, b, o),
             ["set_project_config"] = (s, b, o) => a.SetProjectConfig(s!, b, o),
+            ["get_default_config"] = (_, b, _) => a.GetDefaultConfig(b),
+            ["set_default_config"] = (_, b, _) => a.SetDefaultConfig(b),
+            ["set_ui_port"] = (_, b, _) => a.SetUiPort(b),
+            ["set_tick_seconds"] = (_, b, _) => a.SetTickSeconds(b),
             ["get_version"] = (_, _, o) => (200, new JsonObject { ["version"] = a.Version(o) }),
             ["open_url"] = (_, b, _) => a.OpenUrl(b),
             ["open_folder"] = (s, _, _) => a.OpenFolder(s!),
@@ -79,6 +83,7 @@ public sealed partial class PanelActions
             ["set_limits_warn_percent"] = (_, b, _) => SetGlobal(GlobalSettings.LimitsWarnPercent, b),
             ["set_limits_pace_notify"] = (_, b, _) => SetGlobal(GlobalSettings.LimitsPaceNotify, b),
             ["set_limits_on_exhausted"] = (_, b, _) => SetGlobal(GlobalSettings.LimitsOnExhausted, b),
+            ["set_claude_usage_poll"] = (_, b, _) => SetGlobal(GlobalSettings.ClaudeUsagePoll, b),
             ["set_opencode_key"] = (_, b, _) => a.SetOpencodeKey(b),
             ["refresh_limits"] = (_, _, _) => a.RefreshLimits(),
             ["get_machine_settings"] = (_, _, _) => (200, MachineSettings(new JsonObject())),
@@ -1092,11 +1097,14 @@ public sealed partial class PanelActions
     private static JsonObject MachineSettings(JsonObject output)
     {
         var global = GlobalSettings.Read();
+        output[GlobalSettings.UiPort] = global.UiPort;
+        output[GlobalSettings.TickSeconds] = global.TickSeconds;
         output[GlobalSettings.SessionOpen] = global.SessionOpen;
         output[GlobalSettings.ConsoleKeepTabs] = global.ConsoleKeepTabs;
         output[GlobalSettings.LimitsWarnPercent] = global.WarnPercent;
         output[GlobalSettings.LimitsPaceNotify] = global.PaceNotify;
         output[GlobalSettings.LimitsOnExhausted] = global.OnExhausted;
+        output[GlobalSettings.ClaudeUsagePoll] = global.ClaudeUsagePoll;
         output["opencode_key_set"] = GlobalSettings.KeySet();
         return output;
     }

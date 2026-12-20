@@ -19,14 +19,23 @@ public sealed class Store
 
     private readonly TimeProvider? _clock;
 
-    public Store(string root, TimeProvider? clock = null)
+    private readonly string? _home;
+
+    /// <param name="root">The repository.</param>
+    /// <param name="clock">The clock of the journal lines; null: the system clock.</param>
+    /// <param name="home">The aiflow home with the service file of the defaults; null: <see cref="AiflowPaths.Home"/>.</param>
+    public Store(string root, TimeProvider? clock = null, string? home = null)
     {
         Root = root;
         Runs = StateDir(root);
         _clock = clock;
+        _home = home;
     }
 
     public string Root { get; }
+
+    /// <summary>The aiflow home whose <c>config.json</c> holds the defaults for all projects.</summary>
+    public string Home => _home ?? AiflowPaths.Home();
 
     /// <summary>The state folder: <c>.aiflow</c>, or the old <c>runs</c> until the project moves.</summary>
     public string Runs { get; }
@@ -145,16 +154,78 @@ public sealed class Store
         return q;
     }
 
-    /// <summary><c>config</c>: the defaults with the project's values over them; a dictionary over a dictionary is merged one level.</summary>
+    /// <summary>
+    /// <c>config</c>: the built-in defaults, the defaults for all projects of the service file over them
+    /// (<see cref="DefaultsConfig()"/>), the project's values over both; a dictionary over a dictionary is merged one level.
+    /// </summary>
     public JsonObject Config()
     {
-        var user = PyJson.Read(ConfigPath) as JsonObject ?? [];
+        var cfg = DefaultsConfig();
+        Merge(cfg, PyJson.Read(ConfigPath) as JsonObject ?? []);
+        return cfg;
+    }
+
+    /// <summary>The defaults of a project: built-in ← the service file of <see cref="Home"/> (<see cref="Defaults(string)"/>).</summary>
+    public JsonObject DefaultsConfig() => Defaults(Home);
+
+    /// <summary>
+    /// The defaults for all projects: <see cref="Settings.DefaultConfig"/> with the option keys of
+    /// <c>&lt;home&gt;/config.json</c> over it (<see cref="ServiceDefaults"/>). A missing or damaged file gives the built-in values.
+    /// </summary>
+    public static JsonObject Defaults(string home)
+    {
         var cfg = Settings.DefaultConfig();
-        foreach (var (key, value) in user)
+        Merge(cfg, ServiceDefaults(home));
+        return cfg;
+    }
+
+    /// <summary>
+    /// The keys of <c>&lt;home&gt;/config.json</c> that are defaults of project options: a key of
+    /// <see cref="Settings.DefaultConfig"/> that is not only a project's own (<see cref="ProjectOptions.ProjectOnlyKeys"/>).
+    /// The settings of the machine (<c>lang</c>, <c>session_open</c>, <c>project_groups</c>, …) never enter a project.
+    /// </summary>
+    public static JsonObject ServiceDefaults(string home)
+    {
+        var output = new JsonObject();
+        if (PyJson.Read(Path.Combine(home, "config.json")) is not JsonObject file)
         {
-            if (value is JsonObject update && cfg[key] is JsonObject current)
+            return output;
+        }
+
+        var builtIn = Settings.DefaultConfig();
+        foreach (var (key, value) in file)
+        {
+            if (builtIn.ContainsKey(key) && !ProjectOptions.ProjectOnlyKeys.Contains(key))
             {
-                foreach (var (sub, subValue) in update)
+                output[key] = value?.DeepClone();
+            }
+        }
+
+        return output;
+    }
+
+    /// <summary>
+    /// Puts <paramref name="over"/> over <paramref name="cfg"/>: a dictionary over a dictionary is merged one level; a
+    /// dictionary over the string form of a built-in dictionary first gives that string to every built-in sub-key.
+    /// </summary>
+    private static void Merge(JsonObject cfg, JsonObject over)
+    {
+        foreach (var (key, value) in over)
+        {
+            if (value is JsonObject && cfg[key] is JsonValue scalar && Settings.DefaultConfig()[key] is JsonObject builtIn)
+            {
+                var expanded = new JsonObject();
+                foreach (var (sub, _) in builtIn)
+                {
+                    expanded[sub] = scalar.DeepClone();
+                }
+
+                cfg[key] = expanded;
+            }
+
+            if (value is JsonObject changes && cfg[key] is JsonObject current)
+            {
+                foreach (var (sub, subValue) in changes)
                 {
                     current[sub] = subValue?.DeepClone();
                 }
@@ -164,13 +235,12 @@ public sealed class Store
                 cfg[key] = value?.DeepClone();
             }
         }
-
-        return cfg;
     }
 
     /// <summary>
-    /// <c>migrate_config</c>: adds to <c>.aiflow/config.json</c> the keys a new version brought. Set values stay: a
-    /// string in place of a dictionary stays, lists are not extended. Returns the added keys.
+    /// <c>migrate_config</c>: adds to <c>.aiflow/config.json</c> the keys a new version brought, with the values of
+    /// <see cref="DefaultsConfig()"/> (built-in ← the service file). Set values never change: a string in place of a
+    /// dictionary stays, lists are not extended. Returns the added keys.
     /// </summary>
     public List<string> MigrateConfig()
     {
@@ -180,20 +250,22 @@ public sealed class Store
         }
 
         var added = new List<string>();
-        foreach (var (key, value) in Settings.DefaultConfig())
+        var builtIn = Settings.DefaultConfig();
+        foreach (var (key, value) in DefaultsConfig())
         {
             if (!user.ContainsKey(key))
             {
                 user[key] = value?.DeepClone();
                 added.Add(key);
             }
-            else if (value is JsonObject defaults && user[key] is JsonObject current)
+            else if (user[key] is JsonObject current && builtIn[key] is JsonObject subKeys)
             {
-                foreach (var (sub, subValue) in defaults)
+                foreach (var (sub, _) in subKeys)
                 {
                     if (!current.ContainsKey(sub))
                     {
-                        current[sub] = subValue?.DeepClone();
+                        // the string form of the default applies to every sub-key
+                        current[sub] = (value is JsonObject defaults ? defaults[sub] : value)?.DeepClone();
                         added.Add($"{key}.{sub}");
                     }
                 }
@@ -257,6 +329,16 @@ public sealed class Store
                 ".aiflow/config.json is missing or damaged — run aiflow init"));
         }
 
+        ApplyUpdate(user, set, reset);
+        PyJson.Write(ConfigPath, user);
+    }
+
+    /// <summary>
+    /// The changes of <see cref="UpdateConfig"/> on a config in memory (a project file or the service file of the
+    /// defaults): dotted keys, the string form of a dictionary, reset keys and empty dictionaries.
+    /// </summary>
+    public static void ApplyUpdate(JsonObject user, IReadOnlyDictionary<string, JsonNode?> set, IEnumerable<string> reset)
+    {
         // the dictionary of a dotted key; the old string form becomes a dictionary with the string for every sub-key
         JsonObject Nested(string top)
         {
@@ -312,8 +394,6 @@ public sealed class Store
                 user.Remove(top);
             }
         }
-
-        PyJson.Write(ConfigPath, user);
     }
 
     /// <summary>

@@ -27,7 +27,7 @@ The home folder is `~/.aiflow` (the variable `AIFLOW_HOME` overrides it). It is 
 
 | path | what it is |
 | --- | --- |
-| `config.json` | global settings: `lang` (`ru`/`en`), `ui_port` (default 8765), `tray`, `autostart`, `opencode` |
+| `config.json` | service settings: `lang` (`ru`/`en`), `ui_port` (default 8765, `0` for no panel), `tick_seconds` (the queue pass interval, default 45, at least 10), `tray`, `autostart`, `opencode`; and the defaults for all projects: any project option that is not project-only (`max_rounds`, `labels`, models, …). Init writes them into a new project's `.aiflow/config.json`, an update adds them for new options; a project's own values never change. Edit them in the panel: Settings → Project defaults |
 | `projects.json` | the projects of the service: `{"projects": [{"root", "added_at"}]}`. Change it with `aiflow up` / `aiflow forget`, not by hand |
 | `service.json` | the running service: pid, version, port, `panel_error`, `started_at` |
 | `service.log` | the output of the service start and its last errors: read it first when the service or the panel does not work |
