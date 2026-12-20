@@ -9,7 +9,7 @@ import { setSel } from "./columns.js";
 import { goalLogDrop, goalMore, goalOpen, goalRoundsAdd, roundOpen, setGoalLog } from "./goals.js";
 import { amLog, amRerun, ciClose, ciIcon, ciOpen, ciRerun } from "./ci.js";
 import { setSteps, stepsDrop } from "./bricks.js";
-import { gotoTask, openOutside, render, setMenu } from "./render.js";
+import { folderChipClick, gotoTask, openOutside, render, setMenu } from "./render.js";
 import { openTaskForm } from "./settings.js";
 import { openProjSettings } from "./psettings.js";
 import { auditView, loadAudit, loadNodes, nodeAction } from "./server.js";
@@ -264,6 +264,8 @@ export function initVersion() {
     if (amd) return amendTask(amd.dataset.project, amd.dataset.amend);
     const alw = e.target.closest("[data-allow]");
     if (alw) return allowPaths(alw.dataset.project, alw.dataset.allow);
+    const fc = e.target.closest("[data-fchip]");
+    if (fc) return folderChipClick(fc);
     const ps = e.target.closest("[data-psettings]");
     if (ps) return openProjSettings(ps.dataset.psettings);
     const nt = e.target.closest("[data-newtask]");

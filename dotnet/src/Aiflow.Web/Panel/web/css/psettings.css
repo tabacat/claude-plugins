@@ -121,6 +121,48 @@
 .ps-add { display: flex; gap: 8px; margin-top: 4px; }
 .ps-add .ps-in { flex: 1; }
 
+/* подключённые папки: карточки, форма, состояние на диске (макет ProjectSettings, раздел «Папки») */
+.ps-fl { margin-top: 8px; display: flex; flex-direction: column; gap: 8px; max-width: 820px; }
+.ps-fl .ps-empty { font-size: 13px; color: var(--faint); padding: 4px 0; }
+.ps-fc { border-radius: 10px; padding: 12px 14px; background: var(--row-soft); }
+.ps-fc.miss { background: var(--fail-soft); }
+.ps-fc1 { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.ps-fc1 > svg { flex: none; width: 16px; height: 16px; color: var(--muted); }
+.ps-fc.miss .ps-fc1 > svg { color: var(--fail-ring); }
+.ps-fcl { font-size: 14px; font-weight: 600; }
+.ps-acc { font-size: 11.5px; font-weight: 500; padding: 2px 8px; border-radius: 10px; background: var(--step); color: var(--ink-2); }
+.ps-acc.w { background: var(--wait-fill); color: var(--wait-text); }
+.ps-fcr { font-size: 12.5px; color: var(--muted); }
+.ps-fca { margin-left: auto; display: flex; align-items: center; gap: 4px; }
+.ps-fca .ps-rm { width: 30px; height: 30px; }
+.ps-fcp { display: block; margin-top: 6px; font-family: var(--mono); font-size: 12.5px; color: var(--ink); overflow-wrap: anywhere; }
+.ps-fcd { margin-top: 4px; font-size: 13px; line-height: 1.45; color: var(--ink-2); }
+.ps-fcs { margin-top: 7px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 12.5px; }
+.ps-fdot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--st-ok); }
+.ps-fdot.miss { background: var(--fail-ring); }
+.ps-fdot.none { background: var(--st-off); }
+.ps-fst { color: var(--ink-2); }
+.ps-fst.miss { color: var(--fail-text); font-weight: 500; }
+.ps-fop { color: var(--muted); }
+.ps-ff { background: var(--surface); border-radius: 10px; box-shadow: 0 0 0 1.5px var(--link); padding: 14px 16px; display: flex; flex-direction: column; gap: 12px; }
+.ps-ft { font-size: 13.5px; font-weight: 600; }
+.ps-fr { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.ps-fr.top { align-items: flex-start; }
+.ps-fk { flex: none; width: 100px; font-size: 12.5px; color: var(--muted); }
+.ps-fr.top .ps-fk { padding-top: 8px; }
+.ps-fpath { flex: 1 1 360px; }
+.ps-flabel { width: 220px; }
+.ps-fhint { font-size: 12.5px; color: var(--faint); }
+.ps-ta { flex: 1 1 360px; resize: vertical; height: auto; padding-top: 7px; padding-bottom: 7px; line-height: 1.4; font-family: inherit; }
+.ps-seg[data-facc], .ps-seg[data-frole] { cursor: pointer; }
+.ps-seg[aria-pressed="false"]:hover { background: var(--row-hover); }
+.ps-seg[aria-pressed="true"] { background: var(--st-badge); border-color: var(--run); color: var(--seg-on-ink); font-weight: 600; }
+.ps-fprev { background: var(--row-soft); border-radius: 8px; padding: 8px 12px; }
+.ps-fpl { font-size: 12px; color: var(--faint); margin-bottom: 3px; }
+.ps-fprev code { display: block; font-family: var(--mono); font-size: 12px; line-height: 1.5; color: var(--ink); overflow-wrap: anywhere; white-space: pre-wrap; }
+.ps-fprob { font-size: 12.5px; color: var(--st-warn); }
+.ps-b:focus-visible[data-fadd], .ps-rm:focus-visible { outline: 2px solid var(--run); outline-offset: 2px; }
+
 /* кнопки, пустой поиск, загрузка */
 .ps-b { font: inherit; font-size: 13px; font-weight: 500; height: 32px; min-height: 0; padding: 0 14px; border-radius: 8px; border: 1px solid var(--line-strong);
   background: var(--surface); color: var(--ink); white-space: nowrap; }
