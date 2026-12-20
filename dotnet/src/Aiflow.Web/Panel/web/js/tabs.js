@@ -6,6 +6,7 @@ import { loadUsage } from "./usage.js";
 import { measureSteps } from "./columns.js";
 import { ensureVersion, maybeAutoCheck } from "./version.js";
 import { loadMachine } from "./settings.js";
+import { loadTools } from "./tools.js";
 import { loadAudit, loadNodes } from "./server.js";
 import { loadDaily } from "./stats.js";
 
@@ -30,7 +31,7 @@ export function showTab(name, focus) {
   if (name === "usage" && !SERVER) loadUsage();
   if (name === "nodes") loadNodes();
   if (name === "audit") loadAudit(true);
-  if (name === "settings") { ensureVersion(true); maybeAutoCheck(); loadMachine(); }
+  if (name === "settings") { ensureVersion(true); maybeAutoCheck(); loadMachine(); loadTools(); }
 }
 
 // после каждой отрисовки: счётчик «ждут вас» на вкладке задач и пустые вкладки

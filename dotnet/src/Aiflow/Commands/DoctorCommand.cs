@@ -85,12 +85,15 @@ public static class DoctorCommand
             res.Add(EngineCheck(seams));
         }
 
-        foreach (var tool in (string[])["git", "gh", "claude"])
+        foreach (var tool in (string[])["git", "gh"])
         {
             res.Add(Check(tool, seams.Which(tool) is not null, L("не найден в PATH", "not found in PATH")));
         }
 
-        var oc = Opencode.Exe(seams.Which);
+        // the agent CLIs from the catalogue of the «Tools» card: a lookup only, no process (the hook runs at every session start)
+        var claude = Core.CliTools.CliCatalog.Find(Core.CliTools.CliCatalog.Claude)!;
+        res.Add(Check(claude.Id, Core.CliTools.CliCatalog.Locate(claude, seams.Which) is not null, L("не найден в PATH", "not found in PATH")));
+        var oc = Core.CliTools.CliCatalog.Locate(Core.CliTools.CliCatalog.Find(Core.CliTools.CliCatalog.Opencode)!, seams.Which);
         res.Add(Check(oc is not null ? $"opencode {oc}" : "opencode", oc is not null,
             L("не найден: поставьте OpenCode или впишите путь в ~/.aiflow/config.json → opencode",
                 "not found: install OpenCode or write its path in ~/.aiflow/config.json → opencode")));
