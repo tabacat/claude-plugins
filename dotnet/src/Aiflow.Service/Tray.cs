@@ -269,7 +269,8 @@ $mutex.ReleaseMutex()
             foreach (var a in new[]
                      {
                          "-NoProfile", "-Command",
-                         "Get-CimInstance Win32_Process | Where-Object Name -eq 'powershell.exe' | ForEach-Object { '{0}|{1}' -f $_.ProcessId, $_.CommandLine }",
+                         "[Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false; "
+                         + "Get-CimInstance Win32_Process | Where-Object Name -eq 'powershell.exe' | ForEach-Object { '{0}|{1}' -f $_.ProcessId, $_.CommandLine }",
                      })
             {
                 info.ArgumentList.Add(a);
