@@ -167,13 +167,27 @@ public partial class Dispatcher
                 + "your PR. Tests that fail on the base branch for the same cause are not your regression.";
         }
 
+        // the attached folders of the role: the prompt names them, --add-dir lets the session read them
+        var folders = AttachedFolders.ForRole(Cfg, role);
+        prompt += folders.Block;
+        foreach (var f in folders.Missing)
+        {
+            Store.Log(id, new JsonObject { ["kind"] = "folder_missing", ["label"] = f.Label, ["path"] = f.Path, ["role"] = role });
+        }
+
+        if (role == "planner" && AttachedFolders.Times(Cfg) is { Count: > 0 } times)
+        {
+            // the reviewer marks a folder that changed after the plan was written
+            t[TaskKeys.FolderTimes] = times;
+        }
+
         var name = $"{role}: {id}";
         t["launching"] = new JsonObject { ["role"] = role, ["name"] = name, ["at"] = Iso() };
         Store.SaveTask(t);
         var window = Models.ContextChoice(Cfg, t, role);
         var (sid, output) = Claude.Launch($"aiflow:{agent ?? role}", name, prompt, model: Py.AsString(model),
             effort: Py.AsString(effort), worktree: id, mode: Py.AsString(Cfg["permission_mode"]),
-            window: window);
+            window: window, dirs: folders.Dirs.Count > 0 ? folders.Dirs : null);
         if (string.IsNullOrEmpty(sid))
         {
             if (output.Contains("not trusted", StringComparison.OrdinalIgnoreCase))
@@ -297,9 +311,10 @@ public partial class Dispatcher
         var (model, effort) = SessionModel(t, role, entry);
         var defaultName = $"{role}: {id}";
         var window = Models.ContextChoice(Cfg, t, role);
+        var dirs = AttachedFolders.ForRole(Cfg, role).Dirs;
         var (newId, output) = Claude.Resume(sidFull, prompt, mode: Py.AsString(Cfg["permission_mode"]), cwd: cwd,
             model: Py.AsString(model), effort: Py.AsString(effort), window: window,
-            name: Py.AsString(Py.Or(entry["name"], null)) ?? defaultName);
+            name: Py.AsString(Py.Or(entry["name"], null)) ?? defaultName, dirs: dirs.Count > 0 ? dirs : null);
         if (!string.IsNullOrEmpty(newId) && newId != oldId)
         {
             Adopt(t, role, newId, entry.ContainsKey("name") ? Py.Str(entry["name"]) : defaultName, model, effort, window);

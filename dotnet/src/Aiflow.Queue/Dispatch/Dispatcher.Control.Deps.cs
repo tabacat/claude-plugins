@@ -244,6 +244,12 @@ public partial class Dispatcher
                         info["test_command"] = tests;
                     }
 
+                    var writeRoots = AttachedFolders.WriteRoots(Cfg, role);
+                    if (writeRoots.Count > 0)
+                    {
+                        info["write_roots"] = new JsonArray([.. writeRoots.Select(r => (JsonNode?)r)]);
+                    }
+
                     want[sid] = info;
                 }
             }

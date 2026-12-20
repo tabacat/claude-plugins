@@ -41,11 +41,15 @@ public static partial class WriteFence
     /// </summary>
     public static Func<string> TempDir { get; set; } = () => Path.TrimEndingDirectorySeparator(Path.GetTempPath());
 
-    /// <summary><c>allowed_roots</c>: the normalized folders a session may write in.</summary>
-    public static List<string> AllowedRoots(string root)
+    /// <summary>
+    /// <c>allowed_roots</c>: the normalized folders a session may write in. <paramref name="extra"/>: the attached
+    /// folders of the project with write access (<c>write_roots</c> of the guard file).
+    /// </summary>
+    public static List<string> AllowedRoots(string root, IEnumerable<string>? extra = null)
     {
         var tempDir = TempDir();
         var output = new List<string> { root };
+        output.AddRange(extra ?? []);
         foreach (var name in TempVars)
         {
             if (Environment.GetEnvironmentVariable(name) is { Length: > 0 } value)
@@ -208,9 +212,9 @@ public static partial class WriteFence
     }
 
     /// <summary><c>offending</c>: a path outside the allowed places that the call writes to; null when all is well.</summary>
-    public static string? Offending(string tool, JsonObject toolInput, string root, string cwd)
+    public static string? Offending(string tool, JsonObject toolInput, string root, string cwd, IEnumerable<string>? extra = null)
     {
-        var roots = AllowedRoots(root);
+        var roots = AllowedRoots(root, extra);
         if (WriteTools.TryGetValue(tool, out var key))
         {
             var p = Resolve(HookIO.StrOr(toolInput, key), cwd);

@@ -165,6 +165,57 @@ public sealed class WriteFenceTests : HookCase
         Assert.Equal((Wt, "off"), (Py.Str(info["root"]), Py.Str(info["mode"])));
     }
 
+    [Fact]
+    public void AnAttachedFolderWithWriteAccessIsAnExtraRoot()
+    {
+        var design = Path.Combine(Tmp, "aiflow-fence", "design");
+        Assert.Null(WriteFence.Offending("Write", new JsonObject { ["file_path"] = Path.Combine(design, "a.md") }, _root, _root, [design]));
+        Assert.Null(WriteFence.Offending("Bash", new JsonObject { ["command"] = $"rm {Path.Combine(design, "a.md").Replace('\\', '/')}" },
+            _root, _root, [design]));
+        Assert.NotNull(WriteFence.Offending("Write", new JsonObject { ["file_path"] = Path.Combine(design + "-other", "a.md") }, _root, _root,
+            [design]));
+        Assert.NotNull(Write(Path.Combine(design, "a.md"))); // without the extra root it is outside
+    }
+
+    [Fact]
+    public void TheGuardFileGivesOnlyTheWriteFoldersOfTheRole()
+    {
+        var write = Path.Combine(Tmp, "aiflow-fence", "design");
+        var read = Path.Combine(Tmp, "aiflow-fence", "specs");
+        var planner = Path.Combine(Tmp, "aiflow-fence", "plans");
+        foreach (var dir in new[] { write, read, planner })
+        {
+            Directory.CreateDirectory(dir);
+        }
+
+        SetConfig(new JsonObject
+        {
+            ["folders"] = new JsonArray(
+                new JsonObject { ["path"] = write, ["label"] = "UI", ["access"] = "write", ["roles"] = new JsonArray("worker") },
+                new JsonObject { ["path"] = read, ["label"] = "Specs", ["roles"] = new JsonArray("worker") },
+                new JsonObject { ["path"] = planner, ["label"] = "Plans", ["access"] = "write", ["roles"] = new JsonArray("planner") }),
+        });
+        const string sid = "1a24845c-704c-4d4d-b326-19b4e636e3d2";
+        Add("a", new JsonObject
+        {
+            ["state"] = "in_progress",
+            ["sessions"] = new JsonObject
+            {
+                ["worker"] = new JsonArray(new JsonObject { ["id"] = "s1", ["session_id"] = sid, ["cwd"] = Wt }),
+            },
+        });
+        Tick();
+        var info = (JsonObject)PyJson.Read(Path.Combine(Home, "guard", $"{sid}.json"))!;
+        Assert.Equal([write], info["write_roots"]!.AsArray().Select(x => Py.Str(x)));
+
+        // the hook lets the session write there, and only there
+        var payload = Payload("Write", new JsonObject { ["file_path"] = Path.Combine(write, "a.md"), ["content"] = "x" });
+        payload["session_id"] = sid;
+        Assert.Null(Hook("search-guard", payload));
+        payload["tool_input"] = new JsonObject { ["file_path"] = Path.Combine(read, "a.md"), ["content"] = "x" };
+        Assert.NotNull(Hook("search-guard", payload));
+    }
+
     private string? Write(string path, string tool = "Write") =>
         WriteFence.Offending(tool, new JsonObject { [WriteFence.WriteTools[tool]] = path }, _root, _root);
 

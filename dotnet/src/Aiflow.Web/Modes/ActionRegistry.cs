@@ -56,6 +56,7 @@ public static class ActionRegistry
         new("get_version", false, ActionNeed.None),
         new("open_url", false, ActionNeed.None),
         new("open_folder", false, ActionNeed.Store),
+        new("open_attached_folder", false, ActionNeed.Store),
         new("set_lang", false, ActionNeed.None),
         new("forget", false, ActionNeed.Store),
         new("probe_project", false, ActionNeed.None),

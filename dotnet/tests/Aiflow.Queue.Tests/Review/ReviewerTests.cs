@@ -38,6 +38,48 @@ public sealed class ReviewerTests : RussianTests
     }
 
     [Fact]
+    public void ReviewerReadsItsAttachedFoldersAndSeesWhatChangedAfterThePlan()
+    {
+        var design = Path.Combine(_p.Tmp, "design");
+        var specs = Path.Combine(_p.Tmp, "specs");
+        var worker = Path.Combine(_p.Tmp, "worker-only");
+        foreach (var dir in new[] { design, specs, worker })
+        {
+            Directory.CreateDirectory(dir);
+        }
+
+        var cfg = new JsonObject
+        {
+            ["folders"] = new JsonArray(
+                new JsonObject { ["path"] = design, ["label"] = "UI", ["description"] = "mockups", ["roles"] = new JsonArray("reviewer") },
+                new JsonObject { ["path"] = specs, ["label"] = "Specs", ["roles"] = new JsonArray("planner", "reviewer") },
+                new JsonObject { ["path"] = worker, ["label"] = "Data", ["roles"] = new JsonArray("worker") }),
+        };
+        var task = new JsonObject
+        {
+            [TaskKeys.FolderTimes] = new JsonObject
+            {
+                [AttachedFolders.Norm(design)] = "2000-01-01T00:00:00+00:00",
+                [AttachedFolders.Norm(specs)] = AttachedFolders.Scan(specs).Modified,
+            },
+        };
+
+        var folders = Reviewer.Folders(cfg, task);
+        Assert.Equal([design, specs], folders.Dirs);
+        Assert.Contains($"- UI — {design} (read-only): mockups — changed after the plan", folders.Block, StringComparison.Ordinal);
+        Assert.Contains($"- Specs — {specs} (read-only)\n", folders.Block + "\n", StringComparison.Ordinal);
+        Assert.DoesNotContain(worker, folders.Block, StringComparison.Ordinal);
+
+        var permission = Reviewer.Permission(folders.Dirs);
+        var outside = permission["external_directory"]!.AsObject();
+        var slashed = design.Replace('\\', '/');
+        Assert.Equal("allow", Py.Str(outside[slashed]));
+        Assert.Equal("allow", Py.Str(outside[slashed + "/**"]));
+        Assert.Equal("deny", Py.Str(permission["edit"])); // it still only reads
+        Assert.False(Reviewer.Permission().ContainsKey("external_directory"));
+    }
+
+    [Fact]
     public void StreamReadsEventsAsTheyCome()
     {
         var seen = new List<JsonObject>();
