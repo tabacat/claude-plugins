@@ -294,7 +294,7 @@ async function conFollow(c, t) {
   const skip = (why) => { if (c.skipLog !== old + why) { c.skipLog = old + why; conLog("follow", c, { why: "skipped: " + why, item: me ? me.state : null }); } };
   if (c.followed === c.sid) {
     // the reattach of an idle session ended by itself again: settle as «завершена» + «Продолжить», not as «в другом окне»
-    if (me && me.state === "idle" && c.kind === "attach" && !c.busy && !c.terminal && c.state === "elsewhere") {
+    if (me && me.state === "idle" && c.kind === "attach" && !c.busy && c.state === "elsewhere") {
       c.state = "exited";
       conLog("follow", c, { why: "idle, reattach ended: exited", item: me.state });
       conSave();

@@ -739,6 +739,7 @@ public sealed partial class PanelTests : IDisposable
         Assert.Matches(@"m\.view === ""text"" && c\.task\) \{[\s\S]*?Object\.assign\(c, \{ sid: m\.sid \|\| c\.sid, state: ""exited"" \}\);", console);
         // an idle reattach that ended by itself again settles as exited
         Assert.Contains("why: \"idle, reattach ended: exited\"", consolePanel, StringComparison.Ordinal);
+        Assert.Contains("c.kind === \"attach\" && !c.busy && c.state === \"elsewhere\") {", consolePanel, StringComparison.Ordinal);
     }
 
     [Fact]
