@@ -477,6 +477,7 @@ public sealed partial class PanelActions
         }
 
         var title = SessionTabs.TaskTabTitle(t, sid);
+        _c.Tabs.LogOpen(PanelLinks.ProjectKey(store.Root), tid, conversation ?? sid, conversation is not null ? "resume" : "attach", "external-terminal");
         var answer = conversation is not null
             ? new JsonObject
             {
