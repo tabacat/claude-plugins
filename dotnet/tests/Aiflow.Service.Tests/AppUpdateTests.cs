@@ -95,10 +95,24 @@ public sealed class AppUpdateTests
     }
 
     [Fact]
-    public void Prerelease_release_page_is_the_fixed_tag()
+    public void Prerelease_release_page_is_its_version_tag()
     {
-        Assert.Equal("prerelease", AppUpdate.Tag("2.3.0-12.gabc1234"));
-        Assert.Equal($"https://github.com/{AppUpdate.Repo}/releases/tag/prerelease", AppUpdate.ReleaseUrl("2.3.0-12.gabc1234"));
+        Assert.Equal("2.3.0-12.gabc1234", AppUpdate.Tag("2.3.0-12.gabc1234"));
+        Assert.Equal($"https://github.com/{AppUpdate.Repo}/releases/tag/2.3.0-12.gabc1234", AppUpdate.ReleaseUrl("2.3.0-12.gabc1234"));
+    }
+
+    [Fact]
+    public void Prerelease_with_a_version_tag_is_read_by_its_tag()
+    {
+        var releases = JsonNode.Parse("""
+            [
+              {"tag_name": "2.3.1-4.gabc1234", "name": "2.3.1-4.gabc1234", "draft": false, "prerelease": true},
+              {"tag_name": "2.3.0", "name": "2.3.0", "draft": false, "prerelease": false}
+            ]
+            """);
+
+        Assert.Equal("2.3.1-4.gabc1234", AppUpdate.Latest(releases, "prerelease"));
+        Assert.Equal("2.3.0", AppUpdate.Latest(releases, "stable"));
     }
 
     [Fact]
@@ -106,7 +120,7 @@ public sealed class AppUpdateTests
     {
         Assert.Equal($"curl -fsSL https://github.com/{AppUpdate.Repo}/releases/latest/download/install.sh | sh",
             AppUpdate.LinuxCommandOf("stable"));
-        Assert.Equal($"curl -fsSL https://github.com/{AppUpdate.Repo}/releases/download/prerelease/install.sh | AIFLOW_CHANNEL=prerelease sh",
+        Assert.Equal($"curl -fsSL https://raw.githubusercontent.com/{AppUpdate.Repo}/master/dotnet/install.sh | AIFLOW_CHANNEL=prerelease sh",
             AppUpdate.LinuxCommandOf("prerelease"));
     }
 
