@@ -23,6 +23,20 @@
 .phead .summary { font-size: 12.5px; color: var(--muted); }
 .phead .summary b { color: var(--ink); font-weight: 600; }
 .phead .pacts { margin-left: auto; display: flex; gap: 8px; flex-wrap: wrap; }
+/* подключённые папки: ряд чипов под заголовком (макет ProjectHeader) */
+.phead .frow { flex-basis: 100%; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding: 0 0 2px 30px; }
+.frow .flbl { font-size: 12px; color: var(--faint); margin-right: 2px; }
+.fchip { font: inherit; display: inline-flex; align-items: center; gap: 6px; height: 26px; min-height: 0; padding: 0 10px; border-radius: 13px; font-size: 12.5px;
+  background: var(--surface); border: 1px solid var(--rule); color: var(--ink); }
+button.fchip { cursor: pointer; }
+button.fchip:hover { background: var(--row-hover); }
+.fchip svg { flex: none; width: 14px; height: 14px; }
+.fchip b { font-weight: 600; }
+.fchip .fsub { font-size: 11.5px; color: var(--st-warn); }
+.fchip.miss { background: var(--fail-soft); border-color: var(--fail-line); color: var(--fail-text); }
+.fchip.miss:hover { background: var(--fail-soft); }
+.fchip.miss .fsub { color: var(--fail-text); }
+.frow .fnote { font-size: 12px; color: var(--muted); margin-left: 4px; }
 .proj { display: inline-block; font-size: 12px; font-weight: 600; color: var(--muted); border: 1px solid var(--rule); border-radius: 4px; padding: 0 5px; margin-right: 2px; vertical-align: 1px; }
 /* строка задачи: первая строка — кто и что, вторая — цепочка шагов; брусок текущего шага говорит, что происходит */
 .trow { display: flex; flex-direction: column; gap: 9px; padding: 12px 16px 14px; border-top: 1px solid var(--line); transition: opacity .15s, background .15s; }
