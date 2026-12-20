@@ -51,11 +51,6 @@ Rules:
 - **C#:** `Review/MergeHelpers.PrConflicting`, used in `ReviewRound` before `ChecksAppear`; test
   `ReviewMainTests.ConflictGoesBackToTheWorkerWithoutWaitingForCi`. Ported.
 - **Lesson.** "No CI" has a cause on GitHub's side that the queue can read; read it before asking a human.
-- **Again.** The read before the wait answered `UNKNOWN`: right after a push or a merge into the base GitHub computes
-  `mergeable` later. The round waited for checks that could not come. Now `mergeable` is read on each turn of the wait
-  for the checks (`CiChecks.ChecksAppear`, its `onWait`); test
-  `ReviewMainTests.ConflictThatGithubReportsLateEndsTheWaitForCi`.
-
 ## 4. A CI job that never gets a runner kept the queue in a loop
 
 - **What happened.** The `publish` job for `osx-arm64` on `macos-latest` was not acquired by a GitHub runner
