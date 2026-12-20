@@ -12,8 +12,8 @@ public sealed record CliProbe(string? Path, string? Version, bool? SignedIn, str
 
 /// <summary>
 /// Finds the agent CLIs of the machine for the «Tools» card: a PATH lookup, then the version and the login probes of
-/// the catalogue, each at most <see cref="ProbeTimeout"/> seconds, every CLI at the same time. What was found stays
-/// <see cref="CacheFor"/>; the models stay until they are asked for again. A CLI that is not installed is
+/// the catalogue, each at most <see cref="ProbeTimeout"/> seconds, every CLI at the same time. What was found, the models
+/// included, stays <see cref="CacheFor"/>, or until that CLI is checked or its models are asked for again. A CLI that is not installed is
 /// <see cref="CliStates.Missing"/>, not an error. Programs, the clock and the platform come from the seams.
 /// </summary>
 public sealed partial class CliDetector(ServiceSeams seams)
@@ -57,6 +57,7 @@ public sealed partial class CliDetector(ServiceSeams seams)
             {
                 if (refresh || !_probes.TryGetValue(spec.Id, out var p) || now - p.At >= CacheFor)
                 {
+                    _models.Remove(spec.Id);
                     stale.Add(() => Keep(spec.Id, Probe(spec)));
                 }
             }
@@ -65,6 +66,7 @@ public sealed partial class CliDetector(ServiceSeams seams)
             {
                 if (refresh || !_probes.TryGetValue(cli.Id, out var p) || now - p.At >= CacheFor)
                 {
+                    _models.Remove(cli.Id);
                     stale.Add(() => Keep(cli.Id, new CliProbe(LocateCustom(cli.Run), null, null, null)));
                 }
             }

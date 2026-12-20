@@ -124,6 +124,60 @@ public sealed class CliToolsTests : PanelCase
     }
 
     [Fact]
+    public void The_models_are_read_again_on_request_and_after_a_minute()
+    {
+        Answer("opencode models", "deepseek/deepseek-chat\n");
+        var detector = new CliDetector(Seams);
+
+        detector.Tools();
+        detector.Tools();
+        Assert.Equal(1, Calls("opencode models"));
+
+        Answer("opencode models", "openai/gpt-5\n");
+        Assert.Null(detector.RefreshModels("opencode"));
+        Assert.Equal(2, Calls("opencode models"));
+        Assert.Equal(["openai/gpt-5"], Row(detector.Tools(), "opencode")["models"]!.AsArray().Select(m => (string)m!));
+
+        Clock.Now += CliDetector.CacheFor;
+        detector.Tools();
+        Assert.Equal(3, Calls("opencode models"));
+    }
+
+    [Fact]
+    public void A_failing_models_command_is_refused_on_add_and_shown_in_the_row_later()
+    {
+        Programs.Add("aider");
+        var actions = Actions(Seams);
+        Answer("aider --list-models", exit: 1);
+
+        var (status, body) = Run("add_tool", new JsonObject
+        {
+            ["name"] = "Aider",
+            ["run"] = "aider --message-file {prompt}",
+            ["models"] = "aider --list-models",
+        }, actions: actions);
+        Assert.Equal((400, "models"), (status, (string)body["field"]!));
+        Assert.Contains("aider --list-models: exit 1", (string)body["error"]!);
+
+        Answer("aider --list-models", "gpt-5\n");
+        (status, body) = Run("add_tool", new JsonObject
+        {
+            ["name"] = "Aider",
+            ["run"] = "aider --message-file {prompt}",
+            ["models"] = "aider --list-models",
+        }, actions: actions);
+        Assert.Equal(200, status);
+        Assert.Equal(["gpt-5"], Row(body, "custom-aider")["models"]!.AsArray().Select(m => (string)m!));
+
+        Answer("aider --list-models", exit: 1);
+        (status, body) = Run("refresh_tool_models", new JsonObject { ["id"] = "custom-aider" }, actions: actions);
+        Assert.Equal(200, status);
+        var row = Row(body, "custom-aider");
+        Assert.Empty(row["models"]!.AsArray());
+        Assert.Contains("aider --list-models: exit 1", (string)row["models_error"]!);
+    }
+
+    [Fact]
     public void The_claude_code_row_carries_the_installed_plugin_with_a_short_version()
     {
         Programs.Add("claude");
