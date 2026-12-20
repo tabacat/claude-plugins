@@ -8,8 +8,9 @@ import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, screen, session, shell } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, nativeTheme, screen, session, shell } from "electron";
 import { parseArgs } from "./args";
+import { parseBadge } from "./badge";
 import { placement } from "./bounds";
 import { nextStep, ping } from "./channel";
 import { isHexColor, isPanel, isTerminalWindow, outside } from "./nav";
@@ -340,6 +341,21 @@ if (!app.requestSingleInstanceLock()) {
     const v = value as { color?: unknown; symbolColor?: unknown } | null;
     if (!v || !isHexColor(v.color) || !isHexColor(v.symbolColor)) return;
     sender.setTitleBarOverlay({ color: v.color, symbolColor: v.symbolColor, height: OVERLAY_HEIGHT });
+  });
+
+  // the coloured badge on the taskbar button of the window that sent it (the black one of navigator.setAppBadge is not wanted)
+  ipcMain.on("aiflow:badge", (event, value: unknown) => {
+    const sender = BrowserWindow.fromWebContents(event.sender);
+    if (!sender || sender.isDestroyed() || !isPanel(event.senderFrame?.url ?? "", origin())) return;
+    const v = (value ?? {}) as { count?: unknown; dataUrl?: unknown; description?: unknown };
+    const badge = parseBadge(v.count, v.dataUrl, v.description);
+    if (!badge) return;
+    if (badge.count === 0 || !("dataUrl" in badge)) {
+      sender.setOverlayIcon(null, "");
+      return;
+    }
+    const image = nativeImage.createFromDataURL(badge.dataUrl);
+    if (!image.isEmpty()) sender.setOverlayIcon(image, badge.description);
   });
 
   // the folder of a new project ("Add project" of the panel): the system picker over the panel window

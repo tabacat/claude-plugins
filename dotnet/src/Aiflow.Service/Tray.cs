@@ -54,22 +54,37 @@ function Get-Lang {
 $script:lang = Get-Lang
 function T([string]$ru, [string]$en) { if ($script:lang -eq 'ru') { return $ru } return $en }
 
-function Get-Tray {
+# a request never hangs: the script would keep the icon mutex of a service that is gone
+function Invoke-Web([string]$Method, [string]$Uri, [string]$Body, [string]$Token) {
+  $req = [System.Net.HttpWebRequest]::Create($Uri)
+  $req.Method = $Method
+  $req.Timeout = 3000
+  $req.ReadWriteTimeout = 3000
+  $req.Proxy = $null
+  if ($Token) { $req.Headers.Add('X-Aiflow-Token', $Token) }
+  if ($Method -eq 'POST') {
+    $bytes = [System.Text.Encoding]::UTF8.GetBytes($Body)
+    $req.ContentType = 'application/json'
+    $req.ContentLength = $bytes.Length
+    $out = $req.GetRequestStream()
+    $out.Write($bytes, 0, $bytes.Length)
+    $out.Close()
+  }
+  $res = $req.GetResponse()
   try {
-    $wc = New-Object System.Net.WebClient
-    $wc.Encoding = [System.Text.Encoding]::UTF8
-    return ($wc.DownloadString("$Url/api/tray") | ConvertFrom-Json)
-  } catch { return $null }
+    $reader = New-Object System.IO.StreamReader($res.GetResponseStream(), [System.Text.Encoding]::UTF8)
+    return $reader.ReadToEnd()
+  } finally { $res.Close() }
+}
+
+function Get-Tray {
+  try { return ((Invoke-Web 'GET' "$Url/api/tray" '' '') | ConvertFrom-Json) } catch { return $null }
 }
 
 function Send-Action($body) {
   try {
     $token = (Get-Content -Raw -Encoding UTF8 (Join-Path $HomeDir 'panel.token')).Trim()
-    $wc = New-Object System.Net.WebClient
-    $wc.Encoding = [System.Text.Encoding]::UTF8
-    $wc.Headers.Add('X-Aiflow-Token', $token)
-    $wc.Headers.Add('Content-Type', 'application/json')
-    [void]$wc.UploadString("$Url/api/action", ($body | ConvertTo-Json -Compress))
+    [void](Invoke-Web 'POST' "$Url/api/action" ($body | ConvertTo-Json -Compress) $token)
   } catch {
     $script:ni.ShowBalloonTip(5000, 'aiflow', (T 'Не получилось: ' 'Failed: ') + $_.Exception.Message, [System.Windows.Forms.ToolTipIcon]::Warning)
   }
@@ -97,10 +112,10 @@ function Open-Panel {
 }
 
 function Stop-Tray {
-  $script:timer.Stop()
-  $script:ni.Visible = $false
-  $script:ni.Dispose()
-  [System.Windows.Forms.Application]::Exit()
+  try { $script:timer.Stop(); $script:ni.Visible = $false; $script:ni.Dispose() } catch { }
+  try { $mutex.ReleaseMutex() } catch { }
+  # the process ends for sure: it does not depend on Run returning
+  [Environment]::Exit(0)
 }
 
 function Short([string]$s, [int]$n) { if ($s.Length -gt $n) { return $s.Substring(0, $n - 1) + '…' } return $s }
@@ -192,7 +207,7 @@ $mutex.ReleaseMutex()
     /// starts the command in a folder (a test gives its own); the default starts it hidden and detached.
     /// </summary>
     public static bool StartTray(string url, int pid, string home, string browser, string exe,
-        Func<List<string>, string, bool>? start = null)
+        Func<List<string>, string, bool>? start = null, Func<IEnumerable<string>>? processes = null, Action<int>? kill = null)
     {
         if (!OperatingSystem.IsWindows() || string.IsNullOrEmpty(url) || PowerShell() is null) return false;
         var script = Path.Combine(home, "tray.ps1");
@@ -200,11 +215,98 @@ $mutex.ReleaseMutex()
         {
             // BOM: Windows PowerShell 5.1 reads a file without it as ANSI and breaks Cyrillic
             File.WriteAllText(script, TrayPs, new UTF8Encoding(true));
+            // a test that gives only its own start never touches the real processes
+            if (start is null || processes is not null)
+            {
+                foreach (var stale in StaleTrays((processes ?? ListPowerShells)(), script, pid)) (kill ?? KillPowerShell)(stale);
+            }
+
             return (start ?? StartDetached)(TrayCommand(script, url, pid, home, browser, exe), home);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or Win32Exception or InvalidOperationException)
         {
             return false;
+        }
+    }
+
+    /// <summary>
+    /// The icon scripts of a service that is gone: they hold the mutex of the icon, so the icon of the new service
+    /// would never appear. <paramref name="lines"/> are <c>pid|command line</c> of the PowerShell processes; a stale
+    /// one runs <paramref name="script"/> with a <c>-ServicePid</c> other than <paramref name="servicePid"/>.
+    /// </summary>
+    public static List<int> StaleTrays(IEnumerable<string> lines, string script, int servicePid)
+    {
+        var stale = new List<int>();
+        foreach (var line in lines)
+        {
+            var bar = line.IndexOf('|', StringComparison.Ordinal);
+            if (bar < 1 || !int.TryParse(line[..bar], System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var pid)) continue;
+            var command = line[(bar + 1)..];
+            if (pid == Environment.ProcessId || !command.Contains(script, StringComparison.OrdinalIgnoreCase)) continue;
+            var m = System.Text.RegularExpressions.Regex.Match(command, @"-ServicePid\s+""?(\d+)", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+            if (m.Success && int.TryParse(m.Groups[1].Value, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var owner) && owner != servicePid)
+            {
+                stale.Add(pid);
+            }
+        }
+
+        return stale;
+    }
+
+    // pid|command line of every Windows PowerShell process; empty when the query fails
+    private static IEnumerable<string> ListPowerShells()
+    {
+        try
+        {
+            var info = new ProcessStartInfo(PowerShell() ?? "powershell.exe")
+            {
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                StandardOutputEncoding = Encoding.UTF8,
+            };
+            foreach (var a in new[]
+                     {
+                         "-NoProfile", "-Command",
+                         "Get-CimInstance Win32_Process | Where-Object Name -eq 'powershell.exe' | ForEach-Object { '{0}|{1}' -f $_.ProcessId, $_.CommandLine }",
+                     })
+            {
+                info.ArgumentList.Add(a);
+            }
+
+            using var process = Process.Start(info);
+            if (process is null) return [];
+            var output = process.StandardOutput.ReadToEndAsync();
+            _ = process.StandardError.ReadToEndAsync();
+            if (!process.WaitForExit(15000))
+            {
+                process.Kill();
+                return [];
+            }
+
+            return output.GetAwaiter().GetResult().Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        }
+        catch (Exception e) when (e is IOException or Win32Exception or InvalidOperationException)
+        {
+            return [];
+        }
+    }
+
+    private static void KillPowerShell(int pid)
+    {
+        try
+        {
+            using var process = Process.GetProcessById(pid);
+            if (process.ProcessName.Equals("powershell", StringComparison.OrdinalIgnoreCase))
+            {
+                process.Kill();
+                process.WaitForExit(3000);
+            }
+        }
+        catch (Exception e) when (e is ArgumentException or InvalidOperationException or Win32Exception or NotSupportedException)
+        {
+            // gone already, or not ours to stop
         }
     }
 
