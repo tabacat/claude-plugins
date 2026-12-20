@@ -66,12 +66,12 @@ function ssHalves(r) {
   else { const fx = st(r.fix); out.push([fx, r.fix && r.fix.key, T("правки", "fixes"), tip(T("правки (исполнитель)", "fixes (worker)"), fx, r.fix)]); }
   return out;
 }
-// Раунды на текущем бруске «Ревью»: р<n> и две половинки; на сервере — подписи без кнопок.
-// opened — ключ сессии, открытой в консоли (сплошная обводка половинки)
-function ssRounds(p, t, opened) {
+// Раунды на текущем бруске «Ревью»: метки lead (сессии прежних шагов), р<n> и две половинки; на сервере — подписи без
+// кнопок. opened — ключ сессии, открытой в консоли (сплошная обводка половинки)
+function ssRounds(p, t, opened, lead) {
   const rounds = ((t.session_steps || {}).rounds) || [];
-  if (!rounds.length) return "";
-  return `<div class="rnds" role="group" aria-label="${T("Раунды ревью", "Review rounds")}">` + rounds.map(r =>
+  if (!rounds.length && !lead) return "";
+  return `<div class="rnds" role="group" aria-label="${T("Раунды ревью", "Review rounds")}">` + lead + rounds.map(r =>
     `<span class="rnd"><span class="rn">${T("р", "r")}${r.n}</span>` + ssHalves(r).map(([s, key, label, tip]) => {
       const text = esc(label + SS_MARK[s]);
       const ring = key && key === opened ? " opened" : "";
@@ -80,6 +80,31 @@ function ssRounds(p, t, opened) {
     }).join("") + `</span>`).join("") + `</div>`;
 }
 const REVIEW = 5;  // «Ревью»: половинки раундов на его бруске, точка CI в окне «Все шаги» после него
+const PLAN = 1, DISCUSS = 2, IMPL = 3;  // «План», «Обсуждение», «Реализация»
+// вид метки сессии — как у половинки раунда (state сессии из session_steps.items)
+const SS_TONE = { working: "run", waiting: "wait", failed: "fail", idle: "idle" };
+const ssTone = (s) => SS_TONE[s.state] || "done";
+// Сессии прежних шагов, которые брусок показывает метками [сессия, подпись]: на «Ревью» — разработка (последняя сессия
+// «Реализации»); на «Плане» во время ревью плана и на «Обсуждении» — сам план (последняя сессия планировщика) и ревью
+// плана, чтобы план открывался одним щелчком. На «Плане» без ревью брусок и так открывает план — меток нет
+function ssLeads(t, stage) {
+  if (stage === REVIEW) {
+    const dev = ssLast(ssOfStep(t, IMPL).filter(s => !s.half));
+    return dev ? [[dev, T("разработка", "development")]] : [];
+  }
+  if (stage !== PLAN && stage !== DISCUSS) return [];
+  const onPlan = ssOfStep(t, PLAN), plan = ssLast(onPlan.filter(s => s.kind === "claude")), revs = onPlan.filter(s => s.kind === "reviewer");
+  if (!plan || (stage === PLAN && !revs.length)) return [];
+  return [[plan, T("план", "plan")], ...revs.map((s, j) => [s, T("ревью плана", "plan review") + (revs.length > 1 ? " " + (j + 1) : "")])];
+}
+// Метки ssLeads кнопками (ssItems на сервере пуст: там меток нет)
+function ssLeadChips(p, t, stage, opened) {
+  return ssLeads(t, stage).map(([s, label]) => {
+    const k = ssTone(s), ring = s.key === opened ? " opened" : "";
+    const tip = `${label}: ${ssWord(k)} · ${ssRole(s)}${s.started_at ? " · " + time(s.started_at) : ""}` + T(" — открыть консоль", " — open the console");
+    return `<button type="button" class="rh lead ${k}${ring}" ${ssAttrs(p, t, s.key)} title="${esc(tip)}">${esc(label + SS_MARK[k])}</button>`;
+  }).join("");
+}
 // Время на текущем шаге; раунд ревью — в описании («раунд 2 из 5»)
 function stepWhen(t, i) {
   // a closed task (v2.2.0 StatesRows): the brick says when it was merged or cancelled
@@ -101,7 +126,9 @@ export function bricks(p, t, st, extra, opened, pv) {
   // у шага без своих сессий (сессия планировщика записана на шаг «План», а задача уже на «Обсуждении») — то же, что голова
   const list = ssOfStep(t, stage), own = list.filter(s => !s.half), now = SERVER ? null : headItem(t);
   const target = now && now.step === stage ? now : ssLast(list) || now;
-  const rounds = stage === REVIEW ? ssRounds(p, t, opened) : "";
+  const lead = ssLeadChips(p, t, stage, opened);
+  const rounds = stage === REVIEW ? ssRounds(p, t, opened, lead)
+    : lead ? `<div class="rnds" role="group" aria-label="${T("Сессии плана", "Plan sessions")}">${lead}</div>` : "";
   // пунктир при наведении на голову строки — всегда на текущем бруске
   const ring = opened && own.some(s => s.key === opened) ? " opened" : pv ? " pv" : "";
   const openTip = !target ? "" : own.length > 1
