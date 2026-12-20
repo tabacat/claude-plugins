@@ -372,8 +372,6 @@ public static class LocalRoutes
 
     private static string Q(HttpContext c, string key) => c.Request.Query[key].LastOrDefault() ?? string.Empty;
 
-    private static JsonObject NoProject() => new() { ["error"] = Lang.L("нет такого проекта", "no such project") };
-
     private static JsonObject NoTools() => new()
     {
         ["error"] = Lang.L("эта панель не показывает интерфейс чата", "this panel shows no chat interface"),

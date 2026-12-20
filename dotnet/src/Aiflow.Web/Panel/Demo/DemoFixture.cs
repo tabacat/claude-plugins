@@ -1385,13 +1385,6 @@ public static class DemoFixture
         })]),
     };
 
-    private static JsonObject Message(string who, string text, DateTimeOffset now, int minutesAgo) => new()
-    {
-        ["who"] = who,
-        ["text"] = text,
-        ["at"] = Ago(now, minutesAgo),
-    };
-
     // a day of the charts: numbers that vary from day to day but are the same on every request; share — one project's part
     private static JsonObject DailyRow(DateTime date, int daysAgo, double share)
     {

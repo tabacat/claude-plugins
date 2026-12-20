@@ -720,6 +720,28 @@ public sealed partial class PanelTests : IDisposable
     }
 
     [Fact]
+    public void Old_saved_and_docked_text_tabs_come_back_as_exited_terminals()
+    {
+        var consolePanel = PanelFiles.Read("js/console-panel.js");
+        var console = PanelFiles.Read("js/console.js");
+
+        // restore never reads the old view / sel fields; a saved tab without a live terminal is "exited"
+        foreach (var field in new[] { "s.view", "s.sel" })
+        {
+            Assert.DoesNotContain(field, consolePanel, StringComparison.Ordinal);
+        }
+
+        Assert.Contains("c.state = s.kind === \"none\" && !c.terminal ? \"none\" : \"exited\";", consolePanel, StringComparison.Ordinal);
+        // the save and the dock message no longer carry view / sel
+        Assert.DoesNotContain("view:", console, StringComparison.Ordinal);
+        Assert.DoesNotContain("sel:", console, StringComparison.Ordinal);
+        // an old docked message with view "text" opens the same session as an exited terminal tab
+        Assert.Matches(@"m\.view === ""text"" && c\.task\) \{[\s\S]*?Object\.assign\(c, \{ sid: m\.sid \|\| c\.sid, state: ""exited"" \}\);", console);
+        // an idle reattach that ended by itself again settles as exited
+        Assert.Contains("why: \"idle, reattach ended: exited\"", consolePanel, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void The_panel_shows_no_session_as_a_feed()
     {
         var whole = string.Concat(PanelFiles.Names().Where(n => n.StartsWith("js/", StringComparison.Ordinal)).Select(PanelFiles.Read));

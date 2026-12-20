@@ -99,7 +99,7 @@ function conPicker(c, item, roleText) {
   return btn + `<div class="cpick" role="listbox" aria-label="${T("Сессии задачи", "The task's sessions")}">${rows}</div>`;
 }
 // Режим консоли по макету: live — идёт (с «Прервать»), idle — сессия ждёт хода (ввод открыт, без «Прервать»), ask — ждёт
-// ответа, elsewhere — открыта в другом окне, ended — завершена (и текст прошлой сессии), none — сессии ещё нет;
+// ответа, elsewhere — открыта в другом окне, ended — завершена (последний экран остаётся в терминале), none — сессии ещё нет;
 // connect и error — подключение и обрыв связи (их в макете нет)
 function conMode(c, cls) {
   if (c.state === "none") return "none";
@@ -292,7 +292,16 @@ async function conFollow(c, t) {
   const old = c.sid;
   // each reason is logged once per sid (skipLog), so the log shows why a tab did not switch without a line per tick
   const skip = (why) => { if (c.skipLog !== old + why) { c.skipLog = old + why; conLog("follow", c, { why: "skipped: " + why, item: me ? me.state : null }); } };
-  if (c.followed === c.sid) return skip("already followed");
+  if (c.followed === c.sid) {
+    // the reattach of an idle session ended by itself again: settle as «завершена» + «Продолжить», not as «в другом окне»
+    if (me && me.state === "idle" && c.kind === "attach" && !c.busy && !c.terminal && c.state === "elsewhere") {
+      c.state = "exited";
+      conLog("follow", c, { why: "idle, reattach ended: exited", item: me.state });
+      conSave();
+      conPaint();
+    }
+    return skip("already followed");
+  }
   if (!me) return skip("no session item");
   const idle = me.state === "idle";
   if (!idle && me.state !== "ended" && me.state !== "failed") return skip("session is running");
