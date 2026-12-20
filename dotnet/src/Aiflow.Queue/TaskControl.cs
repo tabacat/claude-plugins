@@ -25,10 +25,11 @@ public static partial class TaskControl
     /// <summary>
     /// <c>cancel_tasks</c>: cancels the tasks at any stage: stops their serve processes and sessions, closes the PR (the
     /// branch stays) and frees the review queue. Every id is checked first: an error changes nothing. Returns the
-    /// warnings (what could not be done).
+    /// warnings (what could not be done). <paramref name="hosted"/>: the hosted CLIs (default: every one of the registry).
     /// </summary>
     public static List<string> CancelTasks(Store store, IEnumerable<string> ids, Func<IClaude> claude, Func<IGh> gh,
-        bool closePr = true, string note = "aiflow cancel", TimeProvider? clock = null)
+        bool closePr = true, string note = "aiflow cancel", TimeProvider? clock = null,
+        IEnumerable<Aiflow.Tools.Sessions.IAgentCli>? hosted = null)
     {
         if (!store.Initialized)
         {
@@ -97,7 +98,7 @@ public static partial class TaskControl
             if (list.Any(tid => SessionIds(tasks[tid]).Any()))
             {
                 // the sessions of every CLI: a task may hold sessions of Claude Code and of a hosted CLI
-                cl = new Aiflow.Tools.Sessions.SessionClis(claude(), [new Aiflow.Tools.Sessions.CodexCli(store.Root)]);
+                cl = new Aiflow.Tools.Sessions.SessionClis(claude(), hosted ?? Aiflow.Tools.Sessions.SessionClis.HostedOf(store.Root));
                 live = cl.Sessions();
             }
 

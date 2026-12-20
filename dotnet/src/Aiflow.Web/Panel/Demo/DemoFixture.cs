@@ -173,6 +173,7 @@ public static class DemoFixture
                 ["efforts"] = Aiflow.Core.CliTools.CliCatalog.Find(id)?.Efforts is { } efforts
                     ? new JsonArray([.. efforts.Select(e => (JsonNode?)e)]) : null,
                 ["session"] = Aiflow.Core.CliTools.CliCatalog.Find(id)?.Session ?? false,
+                ["reviews"] = Aiflow.Core.CliTools.CliCatalog.Find(id)?.Reviews ?? true,
                 ["version"] = version,
                 ["path"] = path,
                 ["login"] = login,

@@ -122,7 +122,55 @@ public sealed class AgentCliHookCommandTests : HookCase
         ["mode"] = "off",
         ["cli"] = cli,
         ["root"] = Wt,
+        ["test_command"] = "docker run --rm t {args}",
     }, sid);
+
+    [Fact]
+    public void A_qwen_shell_write_outside_the_worktree_and_a_direct_test_run_are_denied()
+    {
+        GuardOf("qwen", QwenSid);
+        JsonObject Shell(string command) => new()
+        {
+            ["session_id"] = "qwen-own",
+            ["hook_event_name"] = "PreToolUse",
+            ["cwd"] = Wt,
+            ["tool_name"] = "run_shell_command",
+            ["tool_input"] = new JsonObject { ["command"] = command },
+        };
+
+        var write = Specific(Run("qwen", QwenSid, "search-guard", Shell($"echo y > '{Path.Combine(Root, "README.md")}'")));
+        Assert.Equal("deny", Py.Str(write["permissionDecision"]));
+        Assert.Contains("README.md", Py.Str(write["permissionDecisionReason"]));
+
+        var test = Specific(Run("qwen", QwenSid, "search-guard", Shell("timeout 5m dotnet test --filter A")));
+        Assert.Equal("deny", Py.Str(test["permissionDecision"]));
+        Assert.Contains("`docker run --rm t {args}`", Py.Str(test["permissionDecisionReason"]));
+
+        Assert.Null(Run("qwen", QwenSid, "search-guard", Shell("git status")));
+    }
+
+    [Fact]
+    public void An_antigravity_shell_write_outside_the_worktree_and_a_direct_test_run_are_denied()
+    {
+        GuardOf("antigravity", AgySid);
+        JsonObject Shell(string command) => new()
+        {
+            ["conversationId"] = "c-1",
+            ["cwd"] = Wt,
+            ["hookEventName"] = "PreToolUse",
+            ["toolCall"] = new JsonObject { ["name"] = "run_command", ["args"] = new JsonObject { ["CommandLine"] = command } },
+        };
+
+        var write = Run("antigravity", AgySid, "search-guard", Shell($"echo y > '{Path.Combine(Root, "README.md")}'"))!;
+        Assert.Equal("deny", Py.Str(write["decision"]));
+        Assert.Contains("README.md", Py.Str(write["reason"]));
+
+        var test = Run("antigravity", AgySid, "search-guard", Shell("timeout 5m dotnet test --filter A"))!;
+        Assert.Equal("deny", Py.Str(test["decision"]));
+        Assert.Contains("`docker run --rm t {args}`", Py.Str(test["reason"]));
+
+        Assert.Null(Run("antigravity", AgySid, "search-guard", Shell("git status")));
+    }
 
     [Fact]
     public void A_qwen_write_outside_the_worktree_is_denied_in_the_claude_shape()

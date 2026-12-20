@@ -125,7 +125,7 @@ public sealed partial class CliDetector(ServiceSeams seams)
 
     /// <summary>
     /// The CLIs as the last detection left them, without a probe: the rows of <see cref="Tools"/> cut to what a role row
-    /// of the settings window needs (<c>id, name, state, why, models, models_at, models_error, efforts, session</c>).
+    /// of the settings window needs (<c>id, name, state, why, models, models_at, models_error, efforts, session, reviews</c>).
     /// Empty when a CLI was never probed or its detection is older than <see cref="CacheFor"/>: the window then asks
     /// <c>get_tools</c> itself.
     /// </summary>
