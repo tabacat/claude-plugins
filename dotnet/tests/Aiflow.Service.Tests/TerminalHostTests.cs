@@ -177,6 +177,15 @@ public sealed partial class TerminalHostTests : IDisposable
     }
 
     [Fact]
+    public void A_panel_session_repaints_the_whole_fullscreen_frame()
+    {
+        var env = Aiflow.Service.Desktop.SessionTabs.PanelEnv();
+
+        Assert.Equal("1", env["CLAUDE_CODE_ALT_SCREEN_FULL_REPAINT"]);
+        Assert.Equal("1", env["CLAUDE_CODE_DISABLE_TERMINAL_TITLE"]);
+    }
+
+    [Fact]
     public async Task End_of_the_program_is_the_exit_event_and_a_new_open_replaces_the_terminal()
     {
         var info = _host.Open(Fake());

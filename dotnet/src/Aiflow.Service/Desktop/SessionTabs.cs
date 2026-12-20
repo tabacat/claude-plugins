@@ -331,12 +331,15 @@ public sealed partial class SessionTabs(ServiceSeams seams)
 
     /// <summary>
     /// The environment of a session in a terminal of the panel: the one of a terminal tab; Claude Code does not set
-    /// the title (the tab of the panel has its own).
+    /// the title (the tab of the panel has its own). The fullscreen renderer repaints the whole frame: it normally
+    /// sends only the changed cells, and ConPTY merges those positioned writes wrongly, so a scroll in a long session
+    /// left rows shifted sideways and pieces of the old frame on the screen.
     /// </summary>
     public static Dictionary<string, string> PanelEnv()
     {
         var env = ClaudeEnv.Env();
         env["CLAUDE_CODE_DISABLE_TERMINAL_TITLE"] = "1";
+        env["CLAUDE_CODE_ALT_SCREEN_FULL_REPAINT"] = "1";
         return env;
     }
 
