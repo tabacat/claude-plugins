@@ -11,7 +11,8 @@ namespace Aiflow.Hooks;
 /// <c>&lt;home&gt;/limits/claude.json</c> = <c>{captured_at, rate_limits}</c>, which the service reads. A session that
 /// already had an answer (<c>cost.total_api_duration_ms</c> &gt; 0) but no <c>rate_limits</c> leaves the marker
 /// <c>{captured_at, rate_limits: null}</c> (no subscription), never over real data. Then the user's own statusLine
-/// command runs with the same input and its output is printed, so the line looks as it did. Exit code: always 0.
+/// command runs with the same input and its output is printed, so the line looks as it did, followed by the aiflow part
+/// (the context, <see cref="ContextPart"/>) after <c> · </c>. Exit code: always 0.
 /// </summary>
 public static partial class StatuslineHook
 {
@@ -53,24 +54,53 @@ public static partial class StatuslineHook
             // the statusline must show even when the snapshot cannot be written
         }
 
+        var user = string.Empty;
         try
         {
             var cwd = Py.AsString(data?["workspace"]?["current_dir"]) is { Length: > 0 } dir ? dir
                 : Py.AsString(data?["cwd"]) is { Length: > 0 } c ? c : seams.CurrentDirectory();
             if (UserCommand(cwd, seams.Environment) is { } command)
             {
-                var output = (run ?? Shell)(command, cwd, text);
-                stdout.Write(output);
-                stdout.Flush();
+                user = (run ?? Shell)(command, cwd, text);
             }
         }
         catch (Exception)
         {
-            // the user's command failed: an empty statusline, never a broken session
+            // the user's command failed: only the aiflow part, never a broken session
         }
 
+        var own = data is null ? null : ContextPart(data);
+        stdout.Write(own is null ? user : user.TrimEnd('\r', '\n') is { Length: > 0 } line ? $"{line} · {own}" : own);
+        stdout.Flush();
         return 0;
     }
+
+    /// <summary>
+    /// The aiflow part of the line: the context of the session as <c>used / max</c> tokens (<c>84k / 200k</c>). Used is
+    /// the input of the last answer (<c>context_window.current_usage</c>: input + cache creation + cache read), max the
+    /// <c>context_window_size</c>. Null before the first answer, after <c>/compact</c> and without the data.
+    /// </summary>
+    public static string? ContextPart(JsonObject data)
+    {
+        if (data["context_window"] is not JsonObject window || window["current_usage"] is not JsonObject usage
+            || Number(window["context_window_size"]) is not { } max || max <= 0)
+        {
+            return null;
+        }
+
+        var used = (Number(usage["input_tokens"]) ?? 0) + (Number(usage["cache_creation_input_tokens"]) ?? 0)
+            + (Number(usage["cache_read_input_tokens"]) ?? 0);
+        return $"{Tokens(used)} / {Tokens(max)}";
+    }
+
+    /// <summary>The <c>tokens()</c> format of the panel: <c>1.2M</c>, <c>84k</c>, <c>512</c>.</summary>
+    public static string Tokens(long n) =>
+        n >= 1_000_000 ? (n / 1e6).ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + "M"
+        : n >= 1_000 ? Math.Round(n / 1e3, MidpointRounding.AwayFromZero).ToString(System.Globalization.CultureInfo.InvariantCulture) + "k"
+        : n.ToString(System.Globalization.CultureInfo.InvariantCulture);
+
+    private static long? Number(JsonNode? node) =>
+        node is JsonValue v && v.TryGetValue<double>(out var d) && double.IsFinite(d) ? (long)d : null;
 
     /// <summary>Writes the snapshot or the marker of the statusline input <paramref name="data"/>.</summary>
     public static void Record(JsonObject data, string home, TimeProvider clock)

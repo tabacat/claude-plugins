@@ -809,9 +809,20 @@ public sealed partial class PanelTests : IDisposable
         var render = PanelFiles.Read("js/render.js");
         var dialogsCss = PanelFiles.Read("css/dialogs.css");
 
-        // loading: the skeleton stands in all three columns until the first answer replaces it
-        Assert.Matches(@"<div id=""plistrows"">\s*<div class=""prow""><button[^>]*disabled[^>]*>.*?подключение к службе…", page);
+        // loading: one placeholder (dot, heading, line) stands in the board and the project list until the first answer
+        // replaces it; no empty board that looks usable
+        Assert.Matches(@"<div id=""projects""><section class=""boot"" id=""boot"" aria-busy=""true"" role=""status"">\s*<span class=""bootdot""></span>\s*<h2 class=""boottl"" data-boot-ttl data-en=""Loading projects…"">Загружаем проекты…</h2>\s*<p class=""boottx"" data-boot-tx", page);
+        Assert.Matches(@"<div id=""plistrows"">\s*<div class=""boot sm""[^>]*><span class=""bootdot""></span><span class=""boottl"" data-boot-ttl data-en=""Loading projects…"">Загружаем проекты…</span>", page);
+        Assert.DoesNotContain("class=\"project skel\"", page, StringComparison.Ordinal);
         Assert.Matches(@"<div id=""steplist""><div class=""sskel""", page);
+        // its styles are in board.css (no <style> in the page); the dot pulses as a running step, still without motion
+        var boardCss = PanelFiles.Read("css/board.css");
+        Assert.Contains(".boot .bootdot {", boardCss, StringComparison.Ordinal);
+        Assert.Contains("animation: aiflow-pulse 1.6s", boardCss[boardCss.IndexOf(".boot .bootdot {", StringComparison.Ordinal)..], StringComparison.Ordinal);
+        Assert.Contains("@media (prefers-reduced-motion: reduce) { .boot .bootdot { animation: none;", boardCss, StringComparison.Ordinal);
+        // the first load fails: the placeholder says the service does not answer, until a state replaces it
+        Assert.Contains("if (!S.last) bootFailed();", load, StringComparison.Ordinal);
+        Assert.Contains("T(\"Служба aiflow не отвечает\", \"The aiflow service does not answer\")", load, StringComparison.Ordinal);
         // the service does not answer: the banner sits in the board column, the header says so, the retry button is there
         Assert.Matches(@"<div class=""board"">\s*<div class=""banner"" id=""offline"" hidden>", page);
         Assert.Contains("служба не отвечает", load, StringComparison.Ordinal);

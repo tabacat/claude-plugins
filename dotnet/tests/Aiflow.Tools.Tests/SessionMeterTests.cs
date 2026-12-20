@@ -100,6 +100,62 @@ public sealed class SessionMeterTests : IDisposable
         Assert.Equal(100 + 99 + 1, Measure("m6").Tokens);
     }
 
+    private static MeterReading Read(string sid) => SessionMeter.Read(sid, null, 0, Prices.Table(), Prices.Windows());
+
+    private sealed class NoQueue : IMeterQueue
+    {
+        public void Enqueue(string sessionId, bool active)
+        {
+        }
+    }
+
+    [Fact]
+    public void DeferredReadNeverParsesAndTheBackgroundComputeFillsIt()
+    {
+        SessionMeter.Defer(new NoQueue());
+        var path = _env.Transcript("d1.jsonl", Msg("a", "claude-sonnet-5-5", 100_000, 0) + "\n");
+
+        // a cold cache: unknown and stale, nothing parsed (the background compute still has the key to do)
+        Assert.Equal(new MeterReading(new SessionMeta(null, null, null), true), Read("d1"));
+        var row = SessionMeter.Refresh("d1");
+        Assert.Equal(100_000, row!.Totals!.Tokens);
+        Assert.Null(SessionMeter.Refresh("d1")); // the same key is parsed once
+        Assert.Equal(new MeterReading(new SessionMeta(50, 0.2, 100_000), false), Read("d1"));
+
+        // the file grows: the old value stays shown, stale, until the next compute
+        File.AppendAllText(path, Msg("b", "claude-sonnet-5-5", 150_000, 0) + "\n");
+        File.SetLastWriteTimeUtc(path, File.GetLastWriteTimeUtc(path).AddSeconds(5));
+        Assert.Equal(new MeterReading(new SessionMeta(50, 0.2, 100_000), true), Read("d1"));
+        Assert.Equal(250_000, SessionMeter.Refresh("d1")!.Totals!.Tokens);
+        Assert.Equal((75, false), (Read("d1").Meta.Context, Read("d1").Stale));
+    }
+
+    [Fact]
+    public void ASeededRowStandsWhileItsKeyMatches()
+    {
+        _env.Transcript("d2.jsonl", Msg("a", "claude-sonnet-5-5", 100_000, 0) + "\n");
+        var row = SessionMeter.Refresh("d2")!;
+        Transcripts.ForgetCaches(); // a restarted service: the memory is empty, the store has the row
+        SessionMeter.Defer(new NoQueue());
+
+        SessionMeter.Seed("d2", row.Key, row.Totals);
+        Assert.Equal(new MeterReading(new SessionMeta(50, 0.2, 100_000), false), Read("d2"));
+
+        // a row of other files: shown as the old value, stale
+        Transcripts.ForgetCaches();
+        SessionMeter.Defer(new NoQueue());
+        SessionMeter.Seed("d2", "other-key", row.Totals);
+        Assert.Equal((50, true), (Read("d2").Meta.Context, Read("d2").Stale));
+    }
+
+    [Fact]
+    public void ASessionWithoutFilesIsUnknownAndNotStale()
+    {
+        SessionMeter.Defer(new NoQueue());
+        Assert.Equal(new MeterReading(new SessionMeta(null, null, null), false), Read("gone"));
+        Assert.Null(SessionMeter.Refresh("gone"));
+    }
+
     [Fact]
     public void OwnWindowsFromTheConfigWinByTheLongestPrefix()
     {
