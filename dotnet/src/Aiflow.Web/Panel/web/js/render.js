@@ -1,7 +1,7 @@
 // The project header, events, node groups, the task menu, the tooltip and render.
 // Moved from the inline script of ui.html; main.js calls initRender() in the old statement order.
 import { S } from "./state.js";
-import { $, CHEV, FOLDER, GEAR, LOC, SERVER, T, WARN, api, esc, folderBtn, pl, plRu, pname, showEnded } from "./core.js";
+import { $, CHEV, FOLDER, GEAR, LOC, SERVER, T, WARN, api, esc, folderBtn, pl, plRu, pname, postAction, showEnded, toastErr } from "./core.js";
 import { many } from "./dialogs.js";
 import { dis, fullTime, projClosed, renderUsage, sortProjects, time, toggleProject } from "./actions.js";
 import { renderLimits } from "./limits.js";
@@ -89,9 +89,55 @@ function renderProject(p) {
         `· up to ${esc(p.concurrency)} ${pl(Number(p.concurrency), "session", "sessions")} in parallel`)}</span></span>
       ${qstate}${alerts}${folded}
       <div class="pacts">${qbtn}${forget}</div>
+      ${folderRow(p)}
     </div>
     ${open ? renderBoard(p) : ""}
   </section>`;
+}
+
+// ---------- подключённые папки проекта: ряд чипов под заголовком ----------
+// Сообщение рядом с чипами («Открыта в проводнике…») живёт в памяти страницы: фоновая перерисовка доски его не стирает.
+const fnote = { k: "", text: "", h: 0 };
+
+function folderRow(p) {
+  const list = p.folders || [];
+  if (!list.length) return "";
+  const chips = list.map((f, i) => {
+    const miss = f.status === "missing", write = f.access === "write";
+    const sub = miss ? T("нет на диске", "missing") : write ? T("чтение и запись", "read and write") : "";
+    // сервер пути не знает и открыть папку не может: чип — не кнопка, подсказка без пути
+    const tip = SERVER ? (miss ? T("Папки нет на диске ноды — задачи идут без неё", "The folder is missing on the node's disk — tasks go without it") : f.description || "")
+      : (miss ? T("Папки нет по этому пути — сессии задач её не получат: ", "No folder at this path — task sessions will not get it: ") : T("Открыть в проводнике: ", "Open in the file explorer: "))
+        + f.path + (f.description ? "\n" + f.description : "");
+    const inner = `${miss ? WARN : FOLDER}<b>${esc(f.label)}</b>${sub ? `<span class="fsub">${esc(sub)}</span>` : ""}`;
+    const cls = `fchip${miss ? " miss" : ""}`;
+    return SERVER ? `<span class="${cls}"${tip ? ` title="${esc(tip)}"` : ""}>${inner}</span>`
+      : `<button type="button" class="${cls}" data-fchip="${i}" data-project="${esc(p.key)}" title="${esc(tip)}" aria-label="${esc((miss ? T("Папка не найдена: ", "Folder not found: ") : T("Открыть папку ", "Open the folder ")) + f.label)}">${inner}</button>`;
+  }).join("");
+  return `<div class="frow" role="group" aria-label="${T("Папки проекта", "Project folders")}"><span class="flbl">${T("Папки", "Folders")}</span>${chips}`
+    + `<span class="fnote" role="status" data-fnote="${esc(p.key)}">${fnote.k === p.key ? esc(fnote.text) : ""}</span></div>`;
+}
+
+function showFolderNote(k, text, ms) {
+  clearTimeout(fnote.h);
+  fnote.k = k; fnote.text = text;
+  const paint = () => { for (const el of document.querySelectorAll("[data-fnote]")) el.textContent = el.dataset.fnote === fnote.k ? fnote.text : ""; };
+  paint();
+  fnote.h = setTimeout(() => { fnote.k = ""; fnote.text = ""; paint(); }, ms);
+}
+
+// щелчок по чипу: найденную папку открывает проводник, пропавшую — объясняем, не обращаясь к службе
+export async function folderChipClick(el) {
+  const k = el.dataset.project, p = S.last && S.last.projects.find(x => x.key === k), f = p && (p.folders || [])[Number(el.dataset.fchip)];
+  if (!f) return;
+  if (f.status === "missing") {
+    return showFolderNote(k, T(`Папки «${f.label}» нет по пути ${f.path} — задачи идут без неё. Путь меняется в настройках проекта → «Папки».`,
+      `The folder “${f.label}” is not at ${f.path} — tasks go without it. Change the path in the project settings → “Folders”.`), 6000);
+  }
+  try {
+    await postAction({ action: "open_attached_folder", project: k, value: f.path });
+    showFolderNote(k, T("Открыта в проводнике: ", "Opened in the file explorer: ") + f.path, 2500);
+  } catch (e) { if (!e.silent) toastErr(e.message); }
 }
 
 // Heading of a day group: «Сегодня, 19 декабря», «Вчера, 18 декабря», then the date (with the year when it is not the current one).

@@ -5,7 +5,7 @@ import { $, SERVER, T, api, applyLang, esc, toast } from "./core.js";
 import { isEnded } from "./columns.js";
 import { render, selecting } from "./render.js";
 import { ensureVersion, hhmm } from "./version.js";
-import { loadSettings, psTitle } from "./psettings.js";
+import { loadSettings, psFoldersState, psTitle } from "./psettings.js";
 import { syncPulse } from "./server.js";
 import { checkPendingOpen } from "./boot.js";
 
@@ -73,6 +73,7 @@ export async function load() {
     if (selecting()) { S.pendingState = s; return; }
     const merged = lastMerged(S.last, s);
     render(s);
+    psFoldersState();  // окно настроек открыто: статусы папок в карточках — по новому состоянию
     if (merged) toast(T(`Задача ${merged} смержена`, `Task ${merged} is merged`));
     syncPulse();
     checkPendingOpen();
