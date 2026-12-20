@@ -1,7 +1,7 @@
 {
   "name": "aiflow",
   "displayName": "aiflow",
-  "description": "Task queue for coding-agent sessions: a planner writes the plan in a draft PR, you approve it, a worker implements it, another model reviews the PR, and aiflow merges it when CI is green. Each role runs in the agent CLI you choose: Claude Code, opencode, Codex, Qwen Code, Cursor CLI, Antigravity CLI or your own. Includes a local panel.",
+  "description": "Task queue for coding-agent sessions: a planner writes the plan in a draft PR, you approve it, a worker implements it, another model reviews the PR, and aiflow merges it when CI is green. Each role runs in the agent CLI you choose: Claude Code, opencode, Codex, Qwen Code, Cursor CLI or your own (Antigravity CLI for the session roles, not for review). Includes a local panel.",
   "author": {
     "name": "aiflow"
   },

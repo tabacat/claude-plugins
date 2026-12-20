@@ -2,8 +2,8 @@
 
 A Claude Code plugin that takes a batch of tasks through the pipeline "plan → implementation →
 AI review → merge into `master`" in agent sessions. Each role (planner, worker, reviewer and the
-others) runs in the agent CLI you pick for it: Claude Code, opencode, Codex, Qwen Code, Cursor CLI,
-Antigravity CLI or a CLI you add. You write the tasks in one
+others) runs in the agent CLI you pick for it: Claude Code, opencode, Codex, Qwen Code, Cursor CLI or a
+CLI you add; Antigravity CLI works for the session roles but cannot review. You write the tasks in one
 message to the orchestrator, discuss the plans in the PR or in the planner's session, approve them,
 and the rest goes by itself. The queue, the limits, the review order and the restarts are run by the
 `aiflow` program, not by a model: it works as a separate service and tells you what needs your
