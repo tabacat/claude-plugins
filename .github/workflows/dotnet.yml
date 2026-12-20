@@ -6,32 +6,59 @@ on:
   pull_request:
   push:
     branches: [master]
+  # A stable release X.Y.Z: run this workflow by hand on master with `stable` on.
+  workflow_dispatch:
+    inputs:
+      stable:
+        description: Publish the stable release X.Y.Z (off: the pre-release, as on a push)
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 jobs:
-  # A pull request runs only the checks: build-test, docker-build and e2e. The release chain (version, publish,
-  # install-linux, install-windows, release) runs only on a push to master: each job of it has the same `if`.
+  # A pull request runs only the checks: build-test, scripts, docker-build and e2e. The release chain (version, publish,
+  # install-linux, install-windows, release, hub-image) runs only on master (a push or a manual run): each job of it has
+  # the same `if`.
 
-  # The app version MAJOR.MINOR.PATCH (.github/scripts/app-version.sh): AppVersionPrefix of dotnet/Directory.Build.props
-  # and the commits since the prefix changed. The builds below get it with -p:Version=; a local build stays 0.0.0-dev.
+  # The app version (.github/scripts/app-version.sh): a push to master builds the pre-release
+  # <next stable>-<commits>.g<sha7>; a manual run with `stable` builds the stable MAJOR.MINOR.PATCH (the previous stable
+  # tag plus one, or PREFIX.0). The builds below get it with -p:Version=; a local build stays 0.0.0-dev.
   version:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/master'
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.v.outputs.version }}
+      channel: ${{ steps.v.outputs.channel }}
     steps:
       - uses: actions/checkout@v5
         with:
           fetch-depth: 0
+          fetch-tags: true
 
       - id: v
+        env:
+          CHANNEL: ${{ inputs.stable && 'stable' || 'prerelease' }}
         run: |
           set -euo pipefail
-          version=$(bash .github/scripts/app-version.sh)
+          version=$(bash .github/scripts/app-version.sh "$CHANNEL")
           echo "version=$version" >> "$GITHUB_OUTPUT"
-          echo "aiflow $version" >> "$GITHUB_STEP_SUMMARY"
+          echo "channel=$CHANNEL" >> "$GITHUB_OUTPUT"
+          echo "aiflow $version ($CHANNEL)" >> "$GITHUB_STEP_SUMMARY"
+
+  # The shell scripts of the release: the version and install.sh, each in a temporary folder.
+  scripts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: app-version.sh
+        run: bash .github/scripts/tests/app-version.sh
+
+      - name: install.sh
+        run: bash .github/scripts/tests/install-sh.sh
 
   build-test:
     strategy:
@@ -106,9 +133,9 @@ jobs:
   # The executable `aiflow` for Windows and Linux: self-contained single-file ReadyToRun (settings in
   # src/Aiflow/Aiflow.csproj), built on a native runner and run once. Windows: the Velopack package (Setup.exe, the full
   # package and the update feed); Linux: the release archive, packed here (workflow artifacts drop the exec bit).
-  # The job `release` publishes them on a push to master. The step summary has the start time.
+  # The job `release` publishes them on master. The step summary has the start time.
   publish:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/master'
     needs: version
     strategy:
       fail-fast: false
@@ -243,7 +270,7 @@ jobs:
 
   # install.sh from a local copy of the release: the binary lands on PATH and prints the version of this build.
   install-linux:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/master'
     needs: [version, publish]
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -279,7 +306,7 @@ jobs:
   # Setup.exe silently, then what the install hook leaves (PATH, the start at sign-in, aiflow://, the Start menu item),
   # then the uninstall: all of it is gone and ~/.aiflow stays.
   install-windows:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/master'
     needs: [version, publish]
     runs-on: windows-latest
     timeout-minutes: 15
@@ -356,14 +383,22 @@ jobs:
               }
           }
 
-  # A push to master: the GitHub release <version> (tag and title; app-v<version> before 2.0), marked latest (install.sh is taken from releases/latest), with
-  # the Velopack files of Windows, the Linux archives, install.sh and SHA256SUMS. The build-* releases of the earlier
-  # delivery are deleted with their tags.
+  # The GitHub release with the Velopack files of Windows, the Linux archives, install.sh and SHA256SUMS.
+  # - A push to master: the one pre-release with the fixed tag `prerelease` and the title <version>; it replaces the
+  #   previous one (deleted with its tag) and is never marked latest. install.sh of the channel is taken from
+  #   releases/download/prerelease.
+  # - A manual run with `stable`: the release <version> (tag and title), marked latest (install.sh is taken from
+  #   releases/latest), then the hub image of that version.
+  # The build-* releases of the earlier delivery are deleted with their tags. One release job at a time: a later push
+  # waits instead of cancelling, and an older build never replaces the pre-release of a newer commit.
   release:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
-    needs: [version, build-test, publish, install-linux, install-windows]
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/master'
+    needs: [version, build-test, scripts, publish, install-linux, install-windows]
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    concurrency:
+      group: release-${{ github.repository }}
+      cancel-in-progress: false
     permissions:
       contents: write
       pull-requests: read
@@ -371,6 +406,7 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
       VERSION: ${{ needs.version.outputs.version }}
+      CHANNEL: ${{ needs.version.outputs.channel }}
     steps:
       # The full history and the tags: the notes cover the commits since the previous release tag.
       - uses: actions/checkout@v5
@@ -392,26 +428,53 @@ jobs:
           sha256sum -- * > SHA256SUMS
           cat SHA256SUMS
 
-      # The list of changes: the `## Release notes` sections of the PRs since the previous release tag, then the Linux
-      # install line. The script never fails the release; a lookup that fails is a bullet with the commit subject.
-      # The previous tag: the newest bare version tag, else (the first 2.x release) the newest app-v* tag of 1.x.
+      # The list of changes: the `## Release notes` sections of the PRs since the previous stable tag (a pre-release
+      # lists everything since the last stable release), then the Linux install line of the channel. The script never
+      # fails the release; a lookup that fails is a bullet with the commit subject. The previous tag: the newest bare
+      # MAJOR.MINOR.PATCH tag (never `prerelease`), else (the first 2.x release) the newest app-v* tag of 1.x.
       - name: Release notes
         run: |
           set -euo pipefail
-          tag="$VERSION"
-          prev=$(git tag --list '[0-9]*.[0-9]*.[0-9]*' --merged "$GITHUB_SHA" --sort=-v:refname | grep -vx "$tag" | head -n 1 || true)
+          prev=$(git tag --list '[0-9]*.[0-9]*.[0-9]*' --merged "$GITHUB_SHA" --sort=-v:refname \
+            | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' | grep -vx "$VERSION" | head -n 1 || true)
           if [ -z "$prev" ]; then
             prev=$(git tag --list 'app-v*' --merged "$GITHUB_SHA" --sort=-v:refname | head -n 1 || true)
+          fi
+          if [ "$CHANNEL" = prerelease ]; then
+            install="curl -fsSL https://github.com/$GH_REPO/releases/download/prerelease/install.sh | AIFLOW_CHANNEL=prerelease sh"
+          else
+            install="curl -fsSL https://github.com/$GH_REPO/releases/latest/download/install.sh | sh"
           fi
           {
             bash .github/scripts/release-notes.sh "$prev" "$GITHUB_SHA" || echo "- aiflow $VERSION"
             echo
-            echo "Linux: \`curl -fsSL https://github.com/$GH_REPO/releases/latest/download/install.sh | sh\`"
+            echo "Linux: \`$install\`"
           } > notes.md
           cat notes.md
 
-      # The tag and the title are the bare version (2.0.0), the same as the hub image tag of hub-image.yml.
-      - name: Publish the release
+      # The pre-release: skipped when the tag `prerelease` already points at a newer commit of master (this build is
+      # older), else the old one is deleted with its tag and the new one is created. Never --latest.
+      - name: Publish the pre-release
+        if: env.CHANNEL == 'prerelease'
+        run: |
+          set -euo pipefail
+          git fetch --force origin 'refs/tags/prerelease:refs/tags/prerelease' 2>/dev/null || true
+          old=$(git rev-list -n 1 prerelease 2>/dev/null || true)
+          if [ -n "$old" ] && [ "$old" != "$GITHUB_SHA" ] && git merge-base --is-ancestor "$GITHUB_SHA" "$old"; then
+            echo "the pre-release already has the newer commit $old: $VERSION is not published" | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          if gh release view prerelease >/dev/null 2>&1; then
+            gh release delete prerelease --cleanup-tag --yes
+          elif [ -n "$old" ]; then
+            git push origin :refs/tags/prerelease
+          fi
+          gh release create prerelease release/* --prerelease --latest=false --target "$GITHUB_SHA" \
+            --title "$VERSION" --notes-file notes.md
+
+      # The stable release: the tag and the title are the bare version (2.3.0), the same as the hub image tag.
+      - name: Publish the stable release
+        if: env.CHANNEL == 'stable'
         run: |
           set -euo pipefail
           tag="$VERSION"
@@ -432,6 +495,18 @@ jobs:
                 echo "delete $tag"
                 gh release delete "$tag" --cleanup-tag --yes
               done
+
+  # The hub server image of a stable release: ghcr.io/<owner>/aiflow:<version> and :latest. A push to master tags only
+  # edge and the commit (hub-image.yml itself). Called here because a release made with GITHUB_TOKEN starts no workflow.
+  hub-image:
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/master' && needs.version.outputs.channel == 'stable'
+    needs: [version, release]
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/hub-image.yml
+    with:
+      version: ${{ needs.version.outputs.version }}
 
   docker-build:
     runs-on: ubuntu-latest

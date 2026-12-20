@@ -78,6 +78,7 @@ public static class ActionRegistry
         new("set_limits_pace_notify", false, ActionNeed.None),
         new("set_limits_on_exhausted", false, ActionNeed.None),
         new("set_claude_usage_poll", false, ActionNeed.None),
+        new("set_update_channel", false, ActionNeed.None),
         new("set_opencode_key", false, ActionNeed.None),
         new("refresh_limits", false, ActionNeed.None),
         new("get_machine_settings", false, ActionNeed.None),

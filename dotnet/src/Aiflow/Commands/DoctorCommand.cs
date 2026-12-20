@@ -49,7 +49,8 @@ public static class DoctorCommand
 
     /// <summary>
     /// <paramref name="needed"/> when the app version <paramref name="own"/> is older than it, else null. A development
-    /// build never is (it runs from the source), and an empty or non-numeric <paramref name="needed"/> asks nothing.
+    /// build never is (it runs from the source), and an empty or non-numeric <paramref name="needed"/> asks nothing. The
+    /// full versions compare: a pre-release <c>2.3.0-12.g…</c> is older than <c>2.3.0</c>.
     /// </summary>
     public static string? OlderThan(string? needed, string own)
     {
@@ -59,7 +60,7 @@ public static class DoctorCommand
         }
 
         needed = needed.Trim();
-        return Service.ServiceClient.CompareVersions(BuildInfo.Numeric(own), needed) < 0 ? needed : null;
+        return Service.ServiceClient.CompareVersions(own, needed) < 0 ? needed : null;
     }
 
     /// <summary><c>check</c>: <c>✓ label</c>, or <c>✗ label — hint</c>.</summary>

@@ -84,6 +84,7 @@ public sealed partial class PanelActions
             ["set_limits_pace_notify"] = (_, b, _) => SetGlobal(GlobalSettings.LimitsPaceNotify, b),
             ["set_limits_on_exhausted"] = (_, b, _) => SetGlobal(GlobalSettings.LimitsOnExhausted, b),
             ["set_claude_usage_poll"] = (_, b, _) => SetGlobal(GlobalSettings.ClaudeUsagePoll, b),
+            ["set_update_channel"] = (_, b, _) => SetGlobal(GlobalSettings.UpdateChannel, b),
             ["set_opencode_key"] = (_, b, _) => a.SetOpencodeKey(b),
             ["refresh_limits"] = (_, _, _) => a.RefreshLimits(),
             ["get_machine_settings"] = (_, _, _) => (200, MachineSettings(new JsonObject())),
@@ -1107,6 +1108,7 @@ public sealed partial class PanelActions
         output[GlobalSettings.LimitsPaceNotify] = global.PaceNotify;
         output[GlobalSettings.LimitsOnExhausted] = global.OnExhausted;
         output[GlobalSettings.ClaudeUsagePoll] = global.ClaudeUsagePoll;
+        output[GlobalSettings.UpdateChannel] = global.UpdateChannel;
         output["opencode_key_set"] = GlobalSettings.KeySet();
         return output;
     }
@@ -1133,6 +1135,7 @@ public sealed partial class PanelActions
         {
             ["build"] = info["build"]?.DeepClone(),
             ["release_url"] = info["release_url"]?.DeepClone(),
+            ["channel"] = info["channel"]?.DeepClone(),
             ["can_update"] = can,
             ["reason"] = can ? string.Empty : reason,
             ["harnesses"] = harnesses,

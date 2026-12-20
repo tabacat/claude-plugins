@@ -27,11 +27,17 @@ holds what the test projects share: `FakeClaude`, `FakeGh`, `RecordingRunner`, `
 | `src/Aiflow.Service` | `ServiceClient` (the client of the commands: aiflow home, the registered projects, the global config, the panel and notify tokens, `PanelAction`, `Poke`, `Forget`, `CompareVersions`); `AppUpdate` (the app releases on GitHub: check, Velopack update on Windows, the `install.sh` command on Linux); `Agentation` (the agentation source: its webhook and its event stream) and `EventAdapters` (the event sources of the service); `Mcp/` (`McpServer`, `McpTools`, `McpProjects`: the MCP server of the Claude app, run by `aiflow mcp`); the local service (`dotnet-service`): `ServiceState` (lock, info, spawn, stop, ensure), `ServiceHost` (the loop, the panel host `PanelHost`, the event sink), `ToastTexts`/`ToastQueue`, `SessionCache`, `ServiceSeams`; the panel actions (`dotnet-service-panel`): `Actions/` (`PanelActions`, with the tool actions in `PanelActions.Tools.cs`, `PanelContext`, `ActionTexts`, `RemoteState`), `CliTools/CliDetector` (the probes of the «Tools» card: PATH, version, sign-in and models, in parallel, 10 s each, kept 60 s) and `Desktop/` (`SessionTabs`, `WindowFocus`, `Opener`, `OpencodeModels`, `Launcher`); `PanelTools` (`IPanelTools` of the local panel: transcripts, the MCP tools, the chat app page; `dotnet-service-routes`); the node of a hub (`dotnet-node`): `Node/` (`NodeFiles`, `NodeIdentity`, `NodeHttp`, `NodeCli`, `PanelNode`: the key, `aiflow node join|status|leave`, the node in the panel) and `NodeClient` (the node threads of the service); `Desktop/` also has the desktop entries (`Autostart`, `AppProtocol`, `DesktopVerb`) and the installer parts (`InstallHooks`, `UserPath`, `LegacyCleanup`) |
 | `src/Aiflow` | the executable `aiflow`: `Cli.Run` with `CliSeams`, the argparse-style parser `Args/` (every command, its help in English only, grouped by purpose, and its usage errors); `aiflow` with no arguments is `aiflow up --open`; `--version`, `up --hub`, `review-plan --pr N`, `review --pr N`, `setup-worktree`, `after-merge`, `drop-worktree` (`WorktreeCommands`); `Commands/`: `report`, `status`, `stats`, `tick`, `after`, `approve`, `reply`, `model`, `amend`, `enqueue`, `init`, `doctor`, `gh-env`, `intake-rules` (and `status --intake-rules`), `chat`, `run`, `service`, `up`, `down`, `stop`, `ui`, `projects`, `forget` (`ServiceCommands`), `serve` (`ServeCommand`); `mcp` (`McpServer`); `Hooks/`: the hooks of Claude Code `aiflow hook search-guard` (the search guard and the write fence), `aiflow hook prompt`, `aiflow hook inbox`; a parsed command without a handler is an internal error (exit 1) |
 
-`aiflow --version` prints the app version `MAJOR.MINOR.PATCH`: `AppVersionPrefix` of `Directory.Build.props` and, as
-PATCH, the number of commits since the commit that changed the prefix (`.github/scripts/app-version.sh`: that commit
-is `MAJOR.MINOR.0`), which CI passes with `-p:Version=`. A local build is
-`0.0.0-dev`: it never asks for an update and `aiflow doctor --hook --min-version` never warns about it. The service
-writes the numeric version to `service.json`, `/api/state.version` and the node's `plugin_version`.
+`aiflow --version` prints the app version, which CI passes with `-p:Version=` (`.github/scripts/app-version.sh`):
+- a stable release `MAJOR.MINOR.PATCH`: the previous stable tag of `AppVersionPrefix` (`Directory.Build.props`) plus
+  one, or `MAJOR.MINOR.0` for a new prefix;
+- a pre-release `<next stable>-<n>.g<sha7>` (for example `2.3.0-12.gabc1234`): `n` commits since the previous stable
+  tag (or since the commit that changed the prefix) and the short commit. It sorts above the previous stable release
+  and below the next one (SemVer).
+
+A local build is `0.0.0-dev`: it never asks for an update and `aiflow doctor --hook --min-version` never warns about
+it. The service writes the numeric version to `service.json`, `/api/state.version` and the node's `plugin_version`,
+and the full version to `build` (`ping`, `service.json`): a pre-release service is replaced by a newer pre-release of
+the same `MAJOR.MINOR.PATCH`.
 
 The texts the sessions read are built into `Aiflow.Core` as resources: `AppFiles/prompts/*` (planner rules),
 `AppFiles/templates/*` (`aiflow init`, reviewer prompts) and two files linked from the plugin
@@ -50,9 +56,19 @@ and the update feed. Linux: `aiflow-<rid>.tar.gz` with the binary alone at its r
 --silent`), check what the install leaves (PATH, the `Run` value, `aiflow://`, the Start menu item) and, on Windows,
 uninstall and check that it is gone and `~/.aiflow` stays.
 
-On a push to `master` the job `release` publishes all of it with [`install.sh`](install.sh) and `SHA256SUMS`
-(`sha256sum` format) as the GitHub release `<version>` (tag and title; `app-v<version>` before 2.0), marked latest (`install.sh` and the Linux archives are
-taken from `releases/latest/download/`), and deletes the `build-*` releases of the earlier delivery.
+The job `release` publishes all of it with [`install.sh`](install.sh) and `SHA256SUMS` (`sha256sum` format):
+- a push to `master`: the one GitHub pre-release with the fixed tag `prerelease` and the title `<version>`; it replaces
+  the previous pre-release (deleted with its tag), is never marked latest, and an older build never replaces the
+  pre-release of a newer commit (`install.sh` and the Linux archives: `releases/download/prerelease/`);
+- a manual run of the workflow `dotnet` on `master` with `stable`: the release `<version>` (tag and title; `app-v<version>`
+  before 2.0), marked latest (`releases/latest/download/`), then the hub image `<version>` and `latest`
+  (`hub-image.yml`; a push to `master` tags only `edge` and the commit).
+
+It also deletes the `build-*` releases of the earlier delivery. The update channel (`update_channel` in
+`~/.aiflow/config.json`: `stable` by default or `prerelease`; `aiflow update --channel`, the panel's general settings)
+decides what the app offers: `stable` only the latest stable release, `prerelease` also the pre-release (Velopack
+`GithubSource` with pre-releases; Linux: `AIFLOW_CHANNEL=prerelease` for `install.sh`). Back on `stable`, a
+pre-release install waits for the next stable release (no downgrade).
 
 The Windows installer runs the install hook of the app (`VelopackApp` in `Program.cs`, `Desktop/InstallHooks`): the
 user PATH gets `%LocalAppData%\aiflow\current`, then the `Run` value `aiflow`, `HKCU\Software\Classes\aiflow`, the

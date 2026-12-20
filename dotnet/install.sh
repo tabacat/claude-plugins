@@ -1,12 +1,22 @@
 #!/bin/sh
 # Installs or updates the aiflow app for the current user on Linux (x64, arm64):
 #   curl -fsSL https://github.com/tabacat/claude-plugins/releases/latest/download/install.sh | sh
+# The pre-release (the newest build of master, the release with the fixed tag `prerelease`):
+#   curl -fsSL https://github.com/tabacat/claude-plugins/releases/download/prerelease/install.sh | AIFLOW_CHANNEL=prerelease sh
 # It downloads aiflow-linux-<arch>.tar.gz and SHA256SUMS of the same release, checks the archive, puts the binary into
 # ~/.local/share/aiflow (XDG_DATA_HOME) and links it as aiflow in ~/.local/bin. No root rights, nothing else is touched:
-# the settings in ~/.aiflow stay. AIFLOW_RELEASE_BASE replaces the download address (a release folder; for tests).
+# the settings in ~/.aiflow stay. AIFLOW_RELEASE_BASE replaces the download address (a release folder; for tests) and
+# wins over AIFLOW_CHANNEL.
 set -eu
 
-base="${AIFLOW_RELEASE_BASE:-https://github.com/tabacat/claude-plugins/releases/latest/download}"
+repo_releases="https://github.com/tabacat/claude-plugins/releases"
+if [ -n "${AIFLOW_RELEASE_BASE:-}" ]; then
+    base="$AIFLOW_RELEASE_BASE"
+elif [ "${AIFLOW_CHANNEL:-}" = prerelease ]; then
+    base="$repo_releases/download/prerelease"
+else
+    base="$repo_releases/latest/download"
+fi
 
 fail() {
     echo "aiflow: $*" >&2

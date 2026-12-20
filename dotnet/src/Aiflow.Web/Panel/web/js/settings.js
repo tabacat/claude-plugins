@@ -37,7 +37,7 @@ function stPick(id, scroll) {
 // Настройки всей машины (консоль сессий, лимиты, ключ opencode): get_machine_settings не требует проекта — страница
 // работает и без проектов. Только локальная панель: на сервере эти карточки скрыты.
 let ms = null, msLoading = false;
-const msControls = () => [...document.querySelectorAll("#stopen .st-opt, #stkeep, #stwarn, #stpace, #stpoll, #st-lim [name=stout], #stocbtn, #stport, #sttick")];
+const msControls = () => [...document.querySelectorAll("#stopen .st-opt, #stkeep, #stwarn, #stpace, #stpoll, #st-lim [name=stout], #stocbtn, #stport, #sttick, #stchan")];
 function msLock(on) { for (const el of msControls()) el.disabled = on; }
 function msError(text) {
   for (const id of ["stgenerr", "stconerr", "stlimerr"]) { $(id).textContent = text; $(id).hidden = !text; }
@@ -55,6 +55,7 @@ function paintMachine() {
   if (!ms) return;
   $("stport").value = String(ms.ui_port);
   $("sttick").value = String(ms.tick_seconds);
+  $("stchan").value = ms.update_channel === "prerelease" ? "prerelease" : "stable";  // нет ключа (старая служба) — стабильный
   portHint();
   for (const b of document.querySelectorAll("#stopen .st-opt")) b.setAttribute("aria-checked", b.dataset.open === ms.session_open ? "true" : "false");
   $("stkeep").checked = !!ms.console_keep_tabs;
@@ -269,6 +270,7 @@ export function initSettings() {
     if (v === null) { toastErr(T("Интервал — целое число секунд, не меньше 10", "The interval is a whole number of seconds, at least 10")); return paintMachine(); }
     saveMachine("set_tick_seconds", "tick_seconds", v);
   });
+  $("stchan").addEventListener("change", e => saveMachine("set_update_channel", "update_channel", e.target.value));
   $("stdefbtn").addEventListener("click", () => openProjSettings(DEFAULTS));
   $("stkeep").addEventListener("change", e => saveMachine("set_console_keep_tabs", "console_keep_tabs", e.target.checked));
   $("stwarn").addEventListener("change", e => saveMachine("set_limits_warn_percent", "limits_warn_percent", Number(e.target.value)));
