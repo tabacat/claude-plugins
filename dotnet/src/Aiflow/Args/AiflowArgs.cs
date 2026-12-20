@@ -158,6 +158,8 @@ public static class AiflowArgs
         d.Add("--min-version", S, dest: "min_version");
         var upd = ap.AddParser(sub, "update", "update the aiflow app to the latest release", Setup);
         upd.Add("--check", "only check whether there is a newer release", ArgKind.StoreTrue);
+        upd.Add("--channel", "save the update channel first: stable (stable releases only) or prerelease (also the newest build of master)",
+            metavar: "CHANNEL");
         upd.Add("--harness", "after the app also update the plugin of this harness (repeatable): " + HarnessNames, ArgKind.Append, metavar: "NAME");
         var pl = ap.AddParser(sub, "plugin", "the aiflow plugin in a harness", Setup);
         var pls = pl.AddSubparsers("plugin_cmd", required: true);

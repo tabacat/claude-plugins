@@ -9,7 +9,8 @@ using Velopack.Sources;
 namespace Aiflow.Service;
 
 /// <summary>
-/// The updates of the app from the GitHub releases <c>&lt;version&gt;</c> (<c>app-v&lt;version&gt;</c> before 2.0). A check reads the release list; an
+/// The updates of the app from the GitHub releases <c>&lt;version&gt;</c> (<c>app-v&lt;version&gt;</c> before 2.0) and, on the
+/// <c>prerelease</c> update channel (<c>update_channel</c>), the one pre-release <see cref="PrereleaseTag"/>. A check reads the release list; an
 /// update on Windows downloads the Velopack package and restarts the app with it (Velopack starts the new
 /// <c>aiflow up --open</c> at the very end of the apply; the update hook cannot start the service, Update.exe kills it after
 /// the hook); on Linux it gives the <c>install.sh</c> command. Never silent: only the user starts it.
@@ -31,15 +32,33 @@ public static class AppUpdate
     /// </summary>
     public const string LegacyTagPrefix = "app-v";
 
+    /// <summary>
+    /// The fixed tag of the one pre-release (the newest build of master, replaced by each push); its version is the
+    /// release title (<c>name</c>).
+    /// </summary>
+    public const string PrereleaseTag = "prerelease";
+
     /// <summary>The address of the repository.</summary>
     public static string RepoUrl => $"https://github.com/{Repo}";
 
-    /// <summary>The Linux install and update command.</summary>
-    public static string LinuxCommand => $"curl -fsSL {RepoUrl}/releases/latest/download/install.sh | sh";
+    /// <summary>The Linux install and update command of the update channel of this machine.</summary>
+    public static string LinuxCommand => LinuxCommandOf(Channel());
 
-    /// <summary>The release tag of <paramref name="version"/>: the version itself, <c>app-v</c> before 2.0.</summary>
+    /// <summary>The Linux install and update command of <paramref name="channel"/>.</summary>
+    public static string LinuxCommandOf(string channel) => channel == GlobalSettings.PrereleaseChannel
+        ? $"curl -fsSL {RepoUrl}/releases/download/{PrereleaseTag}/install.sh | AIFLOW_CHANNEL=prerelease sh"
+        : $"curl -fsSL {RepoUrl}/releases/latest/download/install.sh | sh";
+
+    /// <summary>The update channel of this machine: <c>update_channel</c> of <c>&lt;home&gt;/config.json</c>.</summary>
+    public static string Channel() => GlobalSettings.Read().UpdateChannel;
+
+    /// <summary>
+    /// The release tag of <paramref name="version"/>: the version itself, <c>app-v</c> before 2.0, and
+    /// <see cref="PrereleaseTag"/> for a pre-release.
+    /// </summary>
     public static string Tag(string version) =>
-        int.TryParse(version.Split('.')[0], out var major) && major < 2 ? LegacyTagPrefix + version : version;
+        BuildInfo.IsPrerelease(version) ? PrereleaseTag
+        : int.TryParse(version.Split('.')[0], out var major) && major < 2 ? LegacyTagPrefix + version : version;
 
     /// <summary>The page of the release of <paramref name="version"/>.</summary>
     public static string ReleaseUrl(string version) => $"{RepoUrl}/releases/tag/{Tag(version)}";
@@ -68,8 +87,8 @@ public static class AppUpdate
     public static bool IsInstalled() => Manager().IsInstalled;
 
     /// <summary>
-    /// The version for the panel: <c>{build, release_url, can_update, reason}</c>. Never throws: when the install cannot
-    /// be read, the error is the reason and the panel still shows the version.
+    /// The version for the panel: <c>{build, release_url, can_update, reason, channel}</c>. Never throws: when the install
+    /// cannot be read, the error is the reason and the panel still shows the version.
     /// </summary>
     public static JsonObject Info()
     {
@@ -89,48 +108,100 @@ public static class AppUpdate
             ["release_url"] = BuildInfo.IsDev ? null : ReleaseUrl(BuildInfo.Current),
             ["can_update"] = reason is null,
             ["reason"] = reason ?? string.Empty,
+            ["channel"] = Channel(),
         };
     }
 
     /// <summary>
-    /// The newest release: <c>{current, latest, update, latest_url}</c>. Throws <see cref="AiflowError"/> when GitHub
-    /// does not answer.
+    /// The newest release of the update channel of this machine: <c>{current, latest, update, latest_url, channel}</c>.
+    /// Throws <see cref="AiflowError"/> when GitHub does not answer.
     /// </summary>
-    public static JsonObject Check() => Compare(BuildInfo.Current, Latest(Releases()));
+    public static JsonObject Check()
+    {
+        var channel = Channel();
+        var answer = Compare(BuildInfo.Current, Latest(Releases(), channel));
+        answer["channel"] = channel;
+        return answer;
+    }
 
-    /// <summary>The answer of a check for <paramref name="current"/> and the newest release <paramref name="latest"/>.</summary>
+    /// <summary>
+    /// The answer of a check for <paramref name="current"/> and the newest release <paramref name="latest"/>: the full
+    /// versions compare, so a pre-release <c>2.3.0-12.g…</c> updates to <c>2.3.0</c> and to <c>2.3.0-13.g…</c>.
+    /// </summary>
     public static JsonObject Compare(string current, string? latest) => new()
     {
         ["current"] = current,
         ["latest"] = latest,
-        ["update"] = latest is not null && !BuildInfo.IsDevVersion(current)
-            && ServiceClient.CompareVersions(latest, BuildInfo.Numeric(current)) > 0,
+        ["update"] = latest is not null && !BuildInfo.IsDevVersion(current) && ServiceClient.CompareVersions(latest, current) > 0,
         ["latest_url"] = latest is null ? null : ReleaseUrl(latest),
     };
 
     /// <summary>
-    /// The newest app version among GitHub releases (the JSON of <c>/repos/…/releases</c>): tags <c>X.Y.Z</c> or
-    /// <see cref="LegacyTagPrefix"/><c>X.Y.Z</c>, not drafts, not pre-releases; null: none.
+    /// The newest app version among GitHub releases (the JSON of <c>/repos/…/releases</c>) for
+    /// <paramref name="channel"/>, not drafts; null: none. A stable release has the tag <c>X.Y.Z</c> or
+    /// <see cref="LegacyTagPrefix"/><c>X.Y.Z</c>. A pre-release counts only on the <c>prerelease</c> channel; its version
+    /// is its tag, or its title for the tag <see cref="PrereleaseTag"/>, and must be <c>X.Y.Z</c> or
+    /// <c>X.Y.Z-&lt;identifiers&gt;</c> (else it is skipped). The higher version wins.
     /// </summary>
-    public static string? Latest(JsonNode? releases)
+    public static string? Latest(JsonNode? releases, string channel = GlobalSettings.StableChannel)
     {
         string? best = null;
         foreach (var r in (releases as JsonArray ?? []).OfType<JsonObject>())
         {
-            if (Py.Truthy(r["draft"]) || Py.Truthy(r["prerelease"]) || Py.AsString(r["tag_name"]) is not { } tag)
+            if (Py.Truthy(r["draft"]) || Py.AsString(r["tag_name"]) is not { } tag)
             {
                 continue;
             }
 
-            var version = tag.StartsWith(LegacyTagPrefix, StringComparison.Ordinal) ? tag[LegacyTagPrefix.Length..] : tag;
-            if (version.Split('.') is { Length: 3 } parts && parts.All(p => p.Length > 0 && p.All(char.IsAsciiDigit))
-                && (best is null || ServiceClient.CompareVersions(version, best) > 0))
+            string? version;
+            if (Py.Truthy(r["prerelease"]))
+            {
+                if (channel != GlobalSettings.PrereleaseChannel)
+                {
+                    continue;
+                }
+
+                version = tag == PrereleaseTag ? Py.AsString(r["name"])?.Trim() : tag;
+                if (version is null || !IsReleaseVersion(version, allowPrerelease: true))
+                {
+                    continue;
+                }
+            }
+            else
+            {
+                version = tag.StartsWith(LegacyTagPrefix, StringComparison.Ordinal) ? tag[LegacyTagPrefix.Length..] : tag;
+                if (!IsReleaseVersion(version, allowPrerelease: false))
+                {
+                    continue;
+                }
+            }
+
+            if (best is null || ServiceClient.CompareVersions(version, best) > 0)
             {
                 best = version;
             }
         }
 
         return best;
+    }
+
+    // X.Y.Z, or with allowPrerelease X.Y.Z-<identifiers> (SemVer: dot-separated, [0-9A-Za-z-], none empty)
+    private static bool IsReleaseVersion(string version, bool allowPrerelease)
+    {
+        var dash = version.IndexOf('-', StringComparison.Ordinal);
+        var core = dash >= 0 ? version[..dash] : version;
+        if (core.Split('.') is not { Length: 3 } parts || !parts.All(p => p.Length > 0 && p.All(char.IsAsciiDigit)))
+        {
+            return false;
+        }
+
+        if (dash < 0)
+        {
+            return true;
+        }
+
+        return allowPrerelease && version[(dash + 1)..].Split('.')
+            .All(id => id.Length > 0 && id.All(ch => char.IsAsciiLetterOrDigit(ch) || ch == '-'));
     }
 
     /// <summary>
@@ -153,7 +224,7 @@ public static class AppUpdate
             throw new AiflowError(reason);
         }
 
-        var manager = Manager();
+        var manager = Manager(Channel());
         UpdateInfo? update;
         try
         {
@@ -190,9 +261,11 @@ public static class AppUpdate
     }
 
     // The locator is explicit: VelopackApp.Build().Run() runs only for the installer hooks (Program.Main), and without
-    // it or a locator the constructor throws "No VelopackLocator has been set".
-    private static UpdateManager Manager() =>
-        new(new GithubSource(RepoUrl, null, prerelease: false), null, VelopackLocator.CreateDefaultForPlatform());
+    // it or a locator the constructor throws "No VelopackLocator has been set". The prerelease channel also reads the
+    // pre-release; Velopack takes the highest version and never goes down to a lower one.
+    private static UpdateManager Manager(string channel = GlobalSettings.StableChannel) =>
+        new(new GithubSource(RepoUrl, null, prerelease: channel == GlobalSettings.PrereleaseChannel), null,
+            VelopackLocator.CreateDefaultForPlatform());
 
     private static JsonNode? Releases()
     {

@@ -189,13 +189,13 @@ public sealed class DemoPanel(string scenario, TimeProvider time) : IActionTarge
             case "get_machine_settings":
                 return Json(DemoFixture.MachineSettings());
             case "get_project_config":
-                return Json(DemoFixture.ProjectConfig(null));
+                return Json(DemoFixture.ProjectConfig(null, current));
             case "set_project_config":
-                return Json(DemoFixture.ProjectConfig(JsonNode.Parse(body.GetRawText()) as JsonObject));
+                return Json(DemoFixture.ProjectConfig(JsonNode.Parse(body.GetRawText()) as JsonObject, current));
             case "get_default_config":
-                return Json(DemoFixture.DefaultConfig(null));
+                return Json(DemoFixture.DefaultConfig(null, current));
             case "set_default_config":
-                return Json(DemoFixture.DefaultConfig(JsonNode.Parse(body.GetRawText()) as JsonObject));
+                return Json(DemoFixture.DefaultConfig(JsonNode.Parse(body.GetRawText()) as JsonObject, current));
             case "set_ui_port":
                 // the demo stays where it is: the page has nowhere to follow
                 return Json(new JsonObject

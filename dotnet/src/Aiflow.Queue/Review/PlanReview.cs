@@ -21,6 +21,9 @@ public sealed class PlanReviewSeams
     /// <summary><c>opencode_exe</c>.</summary>
     public Func<string?> OpencodeExe { get; init; } = () => Opencode.Exe();
 
+    /// <summary>Whether this opencode takes <c>--variant</c> (<see cref="Opencode.TakesVariant"/>).</summary>
+    public Func<string, bool> TakesVariant { get; init; } = exe => Opencode.TakesVariant(exe);
+
     /// <summary><c>work_top</c>.</summary>
     public Func<string> WorkTop { get; init; } = () => Reviewer.WorkTop();
 
@@ -199,13 +202,27 @@ public static class PlanReview
         }
 
         var gh = seams.Which("gh");
-        var oc = seams.OpencodeExe();
-        if (string.IsNullOrEmpty(gh) || string.IsNullOrEmpty(oc))
+        var (tool, toolError) = ReviewerTools.Resolve(cfg, seams.Which, seams.OpencodeExe, seams.TakesVariant);
+        if (string.IsNullOrEmpty(gh))
         {
-            return Done("error", new JsonObject { ["message"] = Lang.L("нужны gh и opencode", "gh and opencode are needed") });
+            return Done("error", new JsonObject
+            {
+                ["message"] = tool?.IsOpencode == false ? Lang.L("нужен gh", "gh is needed") : Lang.L("нужны gh и opencode", "gh and opencode are needed"),
+            });
         }
 
-        var r = seams.Runner(gh, oc, seams.WorkTop());
+        if (tool is null)
+        {
+            return Done("error", new JsonObject { ["message"] = toolError });
+        }
+
+        ctx.Tool = tool;
+        var r = seams.Runner(gh, tool.Exe, seams.WorkTop());
+        if (ReviewerTools.LoginError(r, tool) is { } signIn)
+        {
+            return Done("error", new JsonObject { ["message"] = signIn });
+        }
+
         var tmp = Directory.CreateTempSubdirectory("aiflow-plan-review-").FullName;
         try
         {

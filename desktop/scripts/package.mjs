@@ -1,10 +1,12 @@
 // Packs the shell into out/aiflow-desktop-win32-x64/ (aiflow-desktop.exe with Electron next to it). CI copies that
-// folder into the Velopack package as current\desktop\. VERSION (the app version from CI) becomes the shell version.
+// folder into the Velopack package as current\desktop\. VERSION (the app version from CI) becomes the shell version,
+// in the numeric form a.b.c.d that the exe version resource takes (a pre-release 2.3.0-12.gabc1234 is 2.3.0.12).
 import { packager } from "@electron/packager";
 import { readFileSync } from "node:fs";
+import { winVersion } from "../dist/winversion.js";
 
 const pkg = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
-const version = process.env.VERSION || pkg.version;
+const version = winVersion(process.env.VERSION || pkg.version);
 
 const paths = await packager({
   dir: ".",

@@ -136,6 +136,35 @@ public sealed partial class PanelTests : IDisposable
     }
 
     [Fact]
+    public async Task Project_settings_role_row_has_the_tool_segments_the_model_and_the_tools_fetch()
+    {
+        using var user = await _host.UserAsync();
+
+        // the window (psettings.js) and its role row (prole.js)
+        var js = await user.GetStringAsync("/js/psettings.js") + await user.GetStringAsync("/js/prole.js");
+        var css = await user.GetStringAsync("/css/psettings.css");
+
+        // a tool segment: its key, off when the CLI is not connected or cannot run the role, a vanished CLI stays shown
+        Assert.Contains("data-tool=\"${esc(tc.key)}\"", js, StringComparison.Ordinal);
+        Assert.Contains("aria-disabled=\"${off}\"", js, StringComparison.Ordinal);
+        Assert.Contains("${off ? \" off\" : \"\"}", js, StringComparison.Ordinal);
+        Assert.Contains("\" gone\"", js, StringComparison.Ordinal);
+        Assert.Contains("появится с запуском сессий на других CLI", js, StringComparison.Ordinal);
+        // clicks and arrow keys skip the off segments
+        Assert.Contains("el.getAttribute(\"aria-disabled\") === \"true\"", js, StringComparison.Ordinal);
+        Assert.Contains(".ps-seg[aria-disabled=\"false\"]", js, StringComparison.Ordinal);
+        // a CLI without a model list: the model is typed; the note under the row names the CLIs to connect
+        Assert.Contains("class=\"ps-in mono ps-mi\"", js, StringComparison.Ordinal);
+        Assert.Contains("<p class=\"ps-off\">", js, StringComparison.Ordinal);
+        // a cold detector cache: the window asks for the tools itself
+        Assert.Contains("postAction({ action: \"get_tools\" })", js, StringComparison.Ordinal);
+        foreach (var rule in new[] { ".ps-seg.off", ".ps-seg.gone", ".ps-mi", ".ps-off", ".ps-merr" })
+        {
+            Assert.Contains(rule, css, StringComparison.Ordinal);
+        }
+    }
+
+    [Fact]
     public async Task Page_adds_and_removes_projects_through_dialogs_and_shows_ci_on_project_rows()
     {
         using var user = await _host.UserAsync();
@@ -494,7 +523,7 @@ public sealed partial class PanelTests : IDisposable
         Assert.Contains("b.setAttribute(\"aria-current\", b.dataset.stsec === id ? \"true\" : \"false\")", settings, StringComparison.Ordinal);
         // the machine settings need no project: read with get_machine_settings, saved each with its own action
         Assert.Contains("postAction({ action: \"get_machine_settings\" })", settings, StringComparison.Ordinal);
-        foreach (var action in new[] { "set_session_open", "set_console_keep_tabs", "set_limits_warn_percent", "set_limits_pace_notify", "set_limits_on_exhausted", "set_tick_seconds", "set_claude_usage_poll" })
+        foreach (var action in new[] { "set_session_open", "set_console_keep_tabs", "set_limits_warn_percent", "set_limits_pace_notify", "set_limits_on_exhausted", "set_tick_seconds", "set_claude_usage_poll", "set_update_channel" })
         {
             Assert.Contains($"saveMachine(\"{action}\"", settings, StringComparison.Ordinal);
         }

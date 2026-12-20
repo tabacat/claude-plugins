@@ -449,6 +449,67 @@ export const SCREENS = {
     ],
   },
 };
+// ---------- attached project folders ----------
+// the chip row under the project heading (ProjectHeader «Папки проекта»); the demo board gives `analytics` a present and a missing folder
+SCREENS['folders-header'] = {
+  // BoardSplit: the first project heading is `analytics`, whose folders are those of the demo board
+  design: { file: 'project/BoardSplit.dc.html', ready: `document.querySelector('[aria-label="Папки проекта"] button')`,
+    prelude: `const R = q('[aria-label="Папки проекта"]');`, anchor: 'R', shot: 'R' },
+  panel: { path: '/?demo=board', ready: `document.querySelector('.frow .fchip')`,
+    prelude: `const R = q('.frow');`, anchor: 'R', shot: 'R' },
+  pairs: [
+    { name: 'row', d: 'R', p: 'R', g: 'wh', s: 'fill' },
+    { name: 'row label', d: `k(R, 0)`, p: `q('.flbl', R)`, g: 'xyh', s: 'type' },
+    { name: 'chip', d: `k(R, 1)`, p: `k(R, 1)`, g: 'xywh', s: 'type,fill' },
+    { name: 'chip label', d: `q('span', k(R, 1))`, p: `q('b', k(R, 1))`, g: 'xyh', s: 'type' },
+    { name: 'chip missing', d: `k(R, 2)`, p: `k(R, 2)`, g: 'xywh', s: 'type,fill' },
+  ],
+};
+// the «Папки» section of the project settings: three cards (found / found / missing), as the design's fixture
+const FOLDER_STATES = [
+  { status: 'ok', files: 56, files_capped: false },
+  { status: 'ok', files: 12480, files_capped: false },
+  { status: 'missing', files: 0, files_capped: false },
+];
+SCREENS['folders-settings'] = {
+  design: { ...SCREENS.psettings.design,
+    setup: async (page) => { await page.locator('[role=dialog] nav .ps-nav', { hasText: 'Папки' }).first().click(); await page.waitForTimeout(200); },
+    prelude: `const R = q('[role=dialog]'), N = q('nav', R), B = N.nextElementSibling, S = q('section', R),
+      CD = qa('code', S).slice(1);  // the first <code> is the key of the field, then one path for each card` },
+  panel: { path: '/?demo=board', ready: `document.querySelector('[data-psettings]')`,
+    // the demo state of the open project lists the folders of the board scenario; the cards need the statuses of the user's file
+    routes: (page) => routeState(page, s => {
+      // the gear of the first project opens the window: it is the project whose file holds the three folders
+      const p = s.projects[0];
+      if (p) p.folders = ['C:\\Users\\Winuser\\.aiflow\\design\\shop-panel', 'D:\\datasets\\order-samples', 'D:\\specs\\shop-api'].map((path, i) => ({
+        path, label: path, description: '', access: 'read', roles: ['planner', 'worker', 'reviewer'], modified: '2026-12-18T10:20:00Z', ...FOLDER_STATES[i] }));
+    }),
+    setup: async (page) => {
+      await page.click('[data-psettings]');
+      await page.waitForSelector('#psbody .ps-field');
+      await page.click('#psnav [data-sec="folders"]');
+      await page.waitForSelector('#psbody .ps-fc');
+    },
+    prelude: `const R = q('#pset .pswin'), N = q('#psnav'), B = q('#psbody'), S = q('.ps-sec', B),
+      C1 = q('.ps-fc', S), C3 = qa('.ps-fc', S)[2];`, anchor: 'R' },
+  pairs: [
+    { name: 'card', d: `CD[0].parentElement`, p: 'C1', g: 'xywh', s: 'fill' },
+    { name: 'card icon', d: `q('svg', CD[0].parentElement)`, p: `q('svg', C1)`, g: 'xywh', s: 'color' },
+    { name: 'card label', d: `k(CD[0].parentElement, 0, 1)`, p: `q('.ps-fcl', C1)`, g: 'xyh', s: 'type' },
+    { name: 'access chip', d: `k(CD[0].parentElement, 0, 2)`, p: `q('.ps-acc', C1)`, g: 'xywh', s: 'type,fill' },
+    { name: 'roles', d: `k(CD[0].parentElement, 0, 3)`, p: `q('.ps-fcr', C1)`, g: 'xyh', s: 'type' },
+    { name: 'open button', d: `k(CD[0].parentElement, 0, 4, 0)`, p: `q('[data-fopen]', C1)`, g: 'xywh', s: 'type,fill' },
+    { name: 'path', d: `CD[0]`, p: `q('.ps-fcp', C1)`, g: 'xyh', s: 'type' },
+    { name: 'status line', d: `k(CD[0].parentElement, -1)`, p: `q('.ps-fcs', C1)`, g: 'xyh', s: 'type' },
+    { name: 'status dot', d: `k(CD[0].parentElement, -1, 0)`, p: `q('.ps-fdot', C1)`, g: 'xywh', s: 'fill' },
+    { name: 'missing card', d: `CD[2].parentElement`, p: 'C3', g: 'xywh', s: 'fill' },
+    { name: 'missing status', d: `k(CD[2].parentElement, -1, 1)`, p: `q('.ps-fst', C3)`, g: 'xyh', s: 'type' },
+    { name: 'dialog', d: 'R', p: 'R', g: 'wh', s: 'fill' },
+    { name: 'nav current', d: `q('.ps-nav[aria-current=true]', N)`, p: `q('.ps-nav[aria-current=true]', N)`, g: 'xywh', s: 'type,fill' },
+    { name: 'section title', d: `q('h3', S)`, p: `q('h3', S)`, g: 'xyh', s: 'type' },
+    { name: 'add folder', d: `t('button', '+ Подключить папку', S)`, p: `q('[data-fadd]', S)`, g: 'wh', s: 'type,fill' },
+  ],
+};
 // the same window on a laptop screen
 SCREENS.psettings1366 = { ...SCREENS.psettings, viewport: { width: 1366, height: 768 } };
 // the same window for the defaults of all projects (DefaultSettings): opened from the Settings card, with the blue note
@@ -469,6 +530,34 @@ SCREENS['psettings-defaults'] = {
   ],
 };
 SCREENS['psettings-defaults1366'] = { ...SCREENS['psettings-defaults'], viewport: { width: 1366, height: 768 } };
+// the "Models" section: the first role row (planner, complex tasks) — tool segments with not connected CLIs, model, effort
+const ROLE_D = ` const RT = q('[role=radiogroup][aria-label$="инструмент"]', R), RR = RT.parentElement.parentElement;`;
+const ROLE_P = ` const RR = q('.ps-role', B), RT = q('.ps-rl .ps-segs', RR);`;
+const toModels = (nav) => async (page) => { await page.click(`${nav} .ps-nav:has-text("Модели")`); await page.waitForTimeout(300); };
+const ROLE_PAIRS = [
+  { name: 'role row', d: 'RR', p: 'RR', g: 'xyw', s: 'fill' },
+  { name: 'role caption', d: 'k(RT.parentElement, 0)', p: `q('.ps-rc', RR)`, g: 'xywh', s: 'type' },
+  { name: 'tool on', d: `q('.ps-seg[aria-checked=true]', RT)`, p: `q('.ps-seg[aria-checked=true]', RT)`, g: 'h', s: 'type,fill' },
+  { name: 'tool not connected', d: `q('.ps-seg[aria-disabled=true]', RT)`, p: `q('.ps-seg[aria-disabled=true]', RT)`, g: 'h', s: 'type,fill' },
+  { name: 'model dropdown', d: `q('.ps-dd', RR)`, p: `q('.ps-dd', RR)`, g: 'xwh', s: 'type,fill' },
+  { name: 'effort on', d: `q('[role=radiogroup][aria-label$=effort] .ps-seg[aria-checked=true]', RR)`,
+    p: `q('[role=radiogroup][aria-label$=effort] .ps-seg[aria-checked=true]', RR)`, g: 'h', s: 'type,fill' },
+];
+SCREENS['psettings-role'] = {
+  design: { ...SCREENS.psettings.design, setup: toModels('[role=dialog] nav'), prelude: SCREENS.psettings.design.prelude + ROLE_D },
+  panel: { ...SCREENS.psettings.panel,
+    setup: async (page) => { await SCREENS.psettings.panel.setup(page); await toModels('#psnav')(page); await page.waitForSelector('#psbody .ps-role'); },
+    prelude: SCREENS.psettings.panel.prelude + ROLE_P },
+  pairs: ROLE_PAIRS,
+};
+SCREENS['psettings-role1366'] = { ...SCREENS['psettings-role'], viewport: { width: 1366, height: 768 } };
+SCREENS['psettings-defaults-role'] = {
+  design: { ...SCREENS['psettings-defaults'].design, setup: toModels('[role=dialog] nav'), prelude: SCREENS['psettings-defaults'].design.prelude + ROLE_D },
+  panel: { ...SCREENS['psettings-defaults'].panel,
+    setup: async (page) => { await SCREENS['psettings-defaults'].panel.setup(page); await toModels('#psnav')(page); await page.waitForSelector('#psbody .ps-role'); },
+    prelude: SCREENS['psettings-defaults'].panel.prelude + ROLE_P },
+  pairs: ROLE_PAIRS,
+};
 SCREENS.settings1366 = { ...SCREENS.settings, viewport: { width: 1366, height: 768 } };
 // the «Tools» card alone (SettingsTools): the rows of the design — three connected, a sign-in needed, not installed, an error
 SCREENS['settings-tools'] = {

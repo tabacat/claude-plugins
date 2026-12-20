@@ -49,6 +49,33 @@ public sealed class ModelsAndStatesTests
     }
 
     [Fact]
+    public void PlannerTakesTheSimpleRowOnlyForATaskAssessedSimple()
+    {
+        var cfg = Settings.DefaultConfig();
+        cfg["planner_model"] = new JsonObject { ["complex"] = "opus", ["simple"] = "sonnet" };
+        cfg["planner_effort"] = new JsonObject { ["complex"] = "high", ["simple"] = "low" };
+
+        // the first turn: the task is not assessed yet
+        Assert.Equal(("opus", "high"), Strings(Models.PlannerChoice(cfg, [])));
+        Assert.Equal(("sonnet", "low"), Strings(Models.PlannerChoice(cfg, new JsonObject { ["complexity"] = "simple" })));
+        Assert.Equal(("sonnet", "low"), Strings(Models.PlannerChoice(cfg, new JsonObject { ["complexity"] = "trivial" })));
+        Assert.Equal(("opus", "high"), Strings(Models.PlannerChoice(cfg, new JsonObject { ["complexity"] = "complex" })));
+        Assert.Equal("simple", Models.PlannerLevel(new JsonObject { ["complexity"] = "trivial" }));
+    }
+
+    [Fact]
+    public void WorkerOpusEffortAppliesOnlyToClaudeCode()
+    {
+        var cfg = Settings.DefaultConfig();
+        cfg["worker_tool"] = new JsonObject { ["complex"] = "custom-aider" };
+        cfg["worker_opus_effort"] = "max";
+        cfg["worker_effort"] = "medium";
+        Assert.Equal(("opus", "medium"), Strings(Models.WorkerChoice(cfg, new JsonObject { ["complexity"] = "complex" })));
+        cfg["worker_tool"] = "claude";
+        Assert.Equal(("opus", "max"), Strings(Models.WorkerChoice(cfg, new JsonObject { ["complexity"] = "complex" })));
+    }
+
+    [Fact]
     public void ContextChoiceIsClampedAndZeroMeansUnset()
     {
         var cfg = Settings.DefaultConfig();
@@ -76,7 +103,7 @@ public sealed class ModelsAndStatesTests
         var keys = b.Select(p => p.Key).ToList();
         Assert.Equal("concurrency", keys[0]);
         Assert.Equal("protected_paths", keys[^1]);
-        Assert.Equal(66, keys.Count); // ui_port and tick_seconds are service settings
+        Assert.Equal(74, keys.Count); // ui_port and tick_seconds are service settings
     }
 
     [Fact]
