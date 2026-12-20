@@ -142,6 +142,7 @@ public static class DemoFixture
         ["limits_pace_notify"] = true,
         ["limits_on_exhausted"] = "pause",
         ["claude_usage_poll"] = true,
+        ["update_channel"] = "stable",
         ["opencode_key_set"] = true,
     };
 
@@ -213,6 +214,7 @@ public static class DemoFixture
         ["update"] = true,
         ["latest"] = NextVersion(),
         ["latest_url"] = "https://github.com/example/aiflow/releases/latest",
+        ["channel"] = "stable",
     };
 
     /// <summary>
@@ -606,6 +608,7 @@ public static class DemoFixture
     {
         ["build"] = BuildInfo.Version,
         ["release_url"] = null,
+        ["channel"] = "stable",
         ["can_update"] = true,
         ["reason"] = string.Empty,
         ["harnesses"] = new JsonArray(new JsonObject

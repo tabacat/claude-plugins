@@ -38,7 +38,8 @@ public sealed record DesktopVerbSeams
     /// <c>open</c> without a child: the running service of the home opened its window (<see cref="ServiceState.ShowRunning"/>);
     /// false: <c>up --open</c> starts it.
     /// </summary>
-    public Func<string, bool> ShowRunning { get; init; } = home => ServiceState.ShowRunning(home, BuildInfo.Version);
+    // the full version: a running pre-release service compares its build with it
+    public Func<string, bool> ShowRunning { get; init; } = home => ServiceState.ShowRunning(home, BuildInfo.Current);
 
     /// <summary>
     /// <c>url</c>: lets any process take the foreground before the child starts (<see cref="IWindowFocus.AllowAnyForeground"/>),

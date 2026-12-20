@@ -26,8 +26,18 @@ public sealed class BuildTests
     [InlineData("0.0.0", true)]
     [InlineData("1.0.3-dev", true)]
     [InlineData("1.0.3", false)]
-    public void ADevelopmentBuildHasAPreReleasePartOrTheZeroVersion(string version, bool dev) =>
+    [InlineData("2.3.0-1.gabc1234", false)]
+    [InlineData("2.3.0-12.g1234567+meta", false)]
+    public void ADevelopmentBuildHasTheDevPartOrTheZeroVersion(string version, bool dev) =>
         Assert.Equal(dev, BuildInfo.IsDevVersion(version));
+
+    [Theory]
+    [InlineData("2.3.0-12.gabc1234", true)]
+    [InlineData("2.3.0", false)]
+    [InlineData("1.0.3-dev", false)]
+    [InlineData("0.0.0-dev", false)]
+    public void AReleasedPreReleaseIsNotADevelopmentBuild(string version, bool prerelease) =>
+        Assert.Equal(prerelease, BuildInfo.IsPrerelease(version));
 
     [Fact]
     public void ALocalBuildIsADevelopmentBuild()

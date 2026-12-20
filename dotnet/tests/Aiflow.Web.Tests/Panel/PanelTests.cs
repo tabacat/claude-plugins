@@ -494,7 +494,7 @@ public sealed partial class PanelTests : IDisposable
         Assert.Contains("b.setAttribute(\"aria-current\", b.dataset.stsec === id ? \"true\" : \"false\")", settings, StringComparison.Ordinal);
         // the machine settings need no project: read with get_machine_settings, saved each with its own action
         Assert.Contains("postAction({ action: \"get_machine_settings\" })", settings, StringComparison.Ordinal);
-        foreach (var action in new[] { "set_session_open", "set_console_keep_tabs", "set_limits_warn_percent", "set_limits_pace_notify", "set_limits_on_exhausted", "set_tick_seconds", "set_claude_usage_poll" })
+        foreach (var action in new[] { "set_session_open", "set_console_keep_tabs", "set_limits_warn_percent", "set_limits_pace_notify", "set_limits_on_exhausted", "set_tick_seconds", "set_claude_usage_poll", "set_update_channel" })
         {
             Assert.Contains($"saveMachine(\"{action}\"", settings, StringComparison.Ordinal);
         }

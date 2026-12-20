@@ -32,6 +32,18 @@ public static class GlobalSettings
     /// </summary>
     public const string ClaudeUsagePoll = "claude_usage_poll";
 
+    /// <summary>
+    /// <c>update_channel</c>: <c>stable</c> (the stable releases only, the default) or <c>prerelease</c> (also the
+    /// pre-release of master, the higher of the two).
+    /// </summary>
+    public const string UpdateChannel = "update_channel";
+
+    /// <summary>The update channel of the stable releases (the default).</summary>
+    public const string StableChannel = "stable";
+
+    /// <summary>The update channel that also takes the pre-release.</summary>
+    public const string PrereleaseChannel = "prerelease";
+
     /// <summary><c>ui_port</c>: the port of the service panel; 0: no panel.</summary>
     public const string UiPort = "ui_port";
 
@@ -68,9 +80,13 @@ public static class GlobalSettings
     /// <summary>The allowed values of <c>limits_on_exhausted</c>.</summary>
     public static readonly string[] OnExhaustedValues = ["pause", "ask"];
 
+    /// <summary>The allowed values of <c>update_channel</c>.</summary>
+    public static readonly string[] UpdateChannelValues = [StableChannel, PrereleaseChannel];
+
     /// <summary>The keys this class owns, in the order of the settings form.</summary>
     public static readonly string[] Keys =
-        [UiPort, TickSeconds, SessionOpen, ConsoleKeepTabs, LimitsWarnPercent, LimitsPaceNotify, LimitsOnExhausted, ClaudeUsagePoll];
+        [UiPort, TickSeconds, SessionOpen, ConsoleKeepTabs, LimitsWarnPercent, LimitsPaceNotify, LimitsOnExhausted, ClaudeUsagePoll,
+            UpdateChannel];
 
     private static readonly UTF8Encoding Utf8 = new(encoderShouldEmitUTF8Identifier: false);
 
@@ -93,7 +109,8 @@ public static class GlobalSettings
             cfg["desktop_notify"] is not JsonValue n || n.GetValueKind() != JsonValueKind.False,
             Check(UiPort, cfg[UiPort]) is null ? Number(cfg[UiPort])!.Value : DefaultUiPort,
             Check(TickSeconds, cfg[TickSeconds]) is null ? Number(cfg[TickSeconds])!.Value : DefaultTickSeconds,
-            Check(ClaudeUsagePoll, cfg[ClaudeUsagePoll]) is null ? (bool)cfg[ClaudeUsagePoll]! : true);
+            Check(ClaudeUsagePoll, cfg[ClaudeUsagePoll]) is null ? (bool)cfg[ClaudeUsagePoll]! : true,
+            Check(UpdateChannel, cfg[UpdateChannel]) is null ? Py.Str(cfg[UpdateChannel]) : StableChannel);
     }
 
     /// <summary>
@@ -114,6 +131,9 @@ public static class GlobalSettings
         LimitsOnExhausted => value is JsonValue e && e.TryGetValue<string>(out var x) && OnExhaustedValues.Contains(x)
             ? null
             : Lang.L("при исчерпании лимита: pause или ask", "when a limit runs out: pause or ask"),
+        UpdateChannel => value is JsonValue c && c.TryGetValue<string>(out var channel) && UpdateChannelValues.Contains(channel)
+            ? null
+            : Lang.L("канал обновлений: stable или prerelease", "update channel: stable or prerelease"),
         UiPort => Number(value) is { } port && port is >= 0 and <= 65535
             ? null
             : Lang.L("порт панели: 0 (без панели) или 1–65535", "panel port: 0 (no panel) or 1–65535"),
@@ -328,6 +348,8 @@ public static class GlobalSettings
     /// <param name="UiPort">The port of the service panel; 0: no panel.</param>
     /// <param name="TickSeconds">Seconds between the queue passes of a project.</param>
     /// <param name="ClaudeUsagePoll">The Claude usage endpoint is asked (<c>claude_usage_poll</c>, absent: on).</param>
+    /// <param name="UpdateChannel"><c>stable</c> or <c>prerelease</c> (<c>update_channel</c>, absent or invalid: stable).</param>
     public sealed record Values(string SessionOpen, bool ConsoleKeepTabs, int WarnPercent, bool PaceNotify, string OnExhausted,
-        bool DesktopNotify, int UiPort = DefaultUiPort, int TickSeconds = DefaultTickSeconds, bool ClaudeUsagePoll = true);
+        bool DesktopNotify, int UiPort = DefaultUiPort, int TickSeconds = DefaultTickSeconds, bool ClaudeUsagePoll = true,
+        string UpdateChannel = StableChannel);
 }

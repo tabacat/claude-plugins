@@ -1,13 +1,23 @@
 name: hub-image
 
 # Publishes the hub server image (dotnet/) to ghcr.io/<owner>/aiflow.
+# - A push to master: the tags `edge` and the short commit.
+# - A stable release (dotnet.yml calls this workflow with `version`): the tags <version> and `latest`.
+# - The old v* tags: the semver tags.
 on:
   push:
     branches: [master]
     tags: ['v*']
+  workflow_call:
+    inputs:
+      version:
+        description: The stable release version (MAJOR.MINOR.PATCH) of dotnet.yml
+        type: string
+        required: true
 
 concurrency:
-  group: hub-image-${{ github.ref }}
+  # a release call has its own group: a pending push run never replaces it
+  group: hub-image-${{ github.ref }}-${{ inputs.version || 'push' }}
   cancel-in-progress: false
 
 jobs:
@@ -18,17 +28,6 @@ jobs:
       packages: write
     steps:
       - uses: actions/checkout@v5
-        with:
-          fetch-depth: 0
-
-      # The same version as the app release <version> of dotnet.yml: .github/scripts/app-version.sh.
-      - name: Version
-        id: v
-        run: |
-          set -euo pipefail
-          version=$(bash .github/scripts/app-version.sh)
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-          echo "image tag $version" >> "$GITHUB_STEP_SUMMARY"
 
       - uses: docker/setup-buildx-action@v3
 
@@ -44,13 +43,13 @@ jobs:
         uses: docker/metadata-action@v5
         with:
           images: ghcr.io/${{ github.repository_owner }}/aiflow
-          # A push to master is a release (dotnet.yml publishes the release <version>): the image gets the
-          # same tag as the release, and `latest`. The semver tags stay for the old v* tags.
+          # Only a stable release (the input `version`) moves `latest`; a push to master is a pre-release and tags edge
+          # and the commit. The semver tags stay for the old v* tags.
           tags: |
-            type=raw,value=${{ steps.v.outputs.version }},enable={{is_default_branch}}
-            type=raw,value=latest,enable={{is_default_branch}}
-            type=edge,branch=master
-            type=sha,format=short
+            type=raw,value=${{ inputs.version }},enable=${{ inputs.version != '' }}
+            type=raw,value=latest,enable=${{ inputs.version != '' }}
+            type=edge,branch=master,enable=${{ inputs.version == '' }}
+            type=sha,format=short,enable=${{ inputs.version == '' }}
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}}
           # The action fills source, url, version, revision and created from the repository. It takes the
