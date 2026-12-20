@@ -17,8 +17,12 @@ public sealed class LabelsTests : RussianTests
     {
         Directory.CreateDirectory(_tmp);
         _runner = new RecordingRunner(Fake);
-        _gh = new GH(_tmp, "gh", _runner, _ => { });
+        // an empty home of the test: no test reads the developer's ~/.aiflow/config.json
+        Directory.CreateDirectory(Home);
+        _gh = new GH(_tmp, "gh", _runner, _ => { }, home: Home);
     }
+
+    private string Home => Path.Combine(_tmp, "home");
 
     public override void Dispose()
     {
@@ -47,19 +51,9 @@ public sealed class LabelsTests : RussianTests
     [Fact]
     public void ALabelNamedInTheDefaultsForAllProjectsGetsItsColour()
     {
-        var home = Path.Combine(_tmp, "home");
-        Directory.CreateDirectory(home);
-        PyJson.Write(Path.Combine(home, "config.json"), new JsonObject { ["labels"] = new JsonObject { ["approved"] = "ok-go" } });
-        var old = Environment.GetEnvironmentVariable("AIFLOW_HOME");
-        Environment.SetEnvironmentVariable("AIFLOW_HOME", home);
-        try
-        {
-            _gh.CreateLabel("ok-go");
-        }
-        finally
-        {
-            Environment.SetEnvironmentVariable("AIFLOW_HOME", old);
-        }
+        PyJson.Write(Path.Combine(Home, "config.json"), new JsonObject { ["labels"] = new JsonObject { ["approved"] = "ok-go" } });
+
+        _gh.CreateLabel("ok-go");
 
         var made = Assert.Single(_runner.Args, a => a.Take(2).SequenceEqual(["label", "create"]));
         Assert.Equal("ok-go", made[2]);

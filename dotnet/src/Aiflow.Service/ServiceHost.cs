@@ -456,7 +456,8 @@ public sealed class ServiceHost : IEventSink
                 Panel.Ensure();
                 if (Panel.Running != hadPanel || Panel.Port != hadPort)
                 {
-                    // service.json carries the new address: the tray and the clients read it
+                    // service.json carries the new address: the clients read it, and a running tray takes the port
+                    // from it on each poll (Sync-Url in the tray script); a tray that is not running yet starts here
                     WriteInfo();
                     tray = tray || Seams.StartTray(Panel.Port);
                 }
