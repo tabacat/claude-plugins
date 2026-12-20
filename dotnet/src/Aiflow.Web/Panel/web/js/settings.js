@@ -4,7 +4,7 @@ import { S } from "./state.js";
 import { $, SERVER, T, esc, pname, postAction, toast, toastErr } from "./core.js";
 import { dialog, field, project } from "./dialogs.js";
 import { setProjSort } from "./actions.js";
-import { hhmm } from "./version.js";
+import { hhmm, recheckUpdate } from "./version.js";
 import { load } from "./load.js";
 import { DEFAULTS, openProjSettings } from "./psettings.js";
 
@@ -37,7 +37,7 @@ function stPick(id, scroll) {
 // Настройки всей машины (консоль сессий, лимиты, ключ opencode): get_machine_settings не требует проекта — страница
 // работает и без проектов. Только локальная панель: на сервере эти карточки скрыты.
 let ms = null, msLoading = false;
-const msControls = () => [...document.querySelectorAll("#stopen .st-opt, #stkeep, #stwarn, #stpace, #stpoll, #st-lim [name=stout], #stocbtn, #stport, #sttick, #stchan")];
+const msControls = () => [...document.querySelectorAll("#stopen .st-opt, #stkeep, #stwarn, #stpace, #stpoll, #st-lim [name=stout], #stocbtn, #stport, #sttick, #stchan .st-opt")];
 function msLock(on) { for (const el of msControls()) el.disabled = on; }
 function msError(text) {
   for (const id of ["stgenerr", "stconerr", "stlimerr"]) { $(id).textContent = text; $(id).hidden = !text; }
@@ -55,7 +55,8 @@ function paintMachine() {
   if (!ms) return;
   $("stport").value = String(ms.ui_port);
   $("sttick").value = String(ms.tick_seconds);
-  $("stchan").value = ms.update_channel === "prerelease" ? "prerelease" : "stable";  // нет ключа (старая служба) — стабильный
+  const chan = ms.update_channel === "prerelease" ? "prerelease" : "stable";  // нет ключа (старая служба) — стабильный
+  for (const b of document.querySelectorAll("#stchan .st-opt")) b.setAttribute("aria-checked", b.dataset.chan === chan ? "true" : "false");
   portHint();
   for (const b of document.querySelectorAll("#stopen .st-opt")) b.setAttribute("aria-checked", b.dataset.open === ms.session_open ? "true" : "false");
   $("stkeep").checked = !!ms.console_keep_tabs;
@@ -78,14 +79,15 @@ export async function loadMachine() {
     if (!ms) msError(e.silent ? "" : T("Не удалось загрузить настройки: ", "Could not load settings: ") + e.message);
   } finally { msLoading = false; }
 }
-// Сохранение сразу при изменении; ответ не читается: при успехе остаётся новое значение, при ошибке — прежнее
+// Сохранение сразу при изменении; ответ не читается: при успехе остаётся новое значение, при ошибке — прежнее.
+// true — значение изменилось и сохранено.
 async function saveMachine(action, key, value) {
-  if (!ms || ms[key] === value) return paintMachine();
+  if (!ms || ms[key] === value) { paintMachine(); return false; }
   const old = ms[key];
   ms[key] = value;
   paintMachine();
-  try { await postAction({ action, value }); }
-  catch (e) { ms[key] = old; paintMachine(); failToast(e); }
+  try { await postAction({ action, value }); return true; }
+  catch (e) { ms[key] = old; paintMachine(); failToast(e); return false; }
 }
 
 // Число из поля: целое в пределах или null (тогда поле возвращается к сохранённому значению)
@@ -250,27 +252,38 @@ export function initSettings() {
     if (b) stPick(b.dataset.stsec, true);
   });
   stPick("st-gen", false);  // на сервере «Общие» скрыты: первый видимый раздел
-  $("stopen").addEventListener("click", e => {
-    const b = e.target.closest("[data-open]");
-    if (b && !b.disabled) saveMachine("set_session_open", "session_open", b.dataset.open);
-  });
-  $("stopen").addEventListener("keydown", e => {  // радиогруппа: стрелки переключают вариант
-    if (!["ArrowDown", "ArrowUp", "ArrowLeft", "ArrowRight"].includes(e.key)) return;
-    const opts = [...document.querySelectorAll("#stopen .st-opt")];
-    const i = opts.indexOf(e.target.closest(".st-opt"));
-    if (i < 0) return;
-    e.preventDefault();
-    const to = opts[(i + (e.key === "ArrowDown" || e.key === "ArrowRight" ? 1 : opts.length - 1)) % opts.length];
-    to.focus();
-    if (!to.disabled) saveMachine("set_session_open", "session_open", to.dataset.open);
-  });
+  // радиогруппа вариантов-карточек: щелчок выбирает вариант, стрелки переключают
+  const radioGroup = (id, pick) => {
+    $(id).addEventListener("click", e => {
+      const b = e.target.closest(".st-opt");
+      if (b && !b.disabled) pick(b);
+    });
+    $(id).addEventListener("keydown", e => {
+      if (!["ArrowDown", "ArrowUp", "ArrowLeft", "ArrowRight"].includes(e.key)) return;
+      const opts = [...$(id).querySelectorAll(".st-opt")];
+      const i = opts.indexOf(e.target.closest(".st-opt"));
+      if (i < 0) return;
+      e.preventDefault();
+      const to = opts[(i + (e.key === "ArrowDown" || e.key === "ArrowRight" ? 1 : opts.length - 1)) % opts.length];
+      to.focus();
+      if (!to.disabled) pick(to);
+    });
+  };
+  // варианты канала рисуются здесь (ui.html упирается в предел размера); data-ru и data-en — для смены языка (applyLang)
+  const chanOpt = (value, name, ru, en) => `<button type="button" role="radio" class="st-opt" data-chan="${value}" aria-checked="false">`
+    + `<span class="st-odot" aria-hidden="true"></span><span class="st-otext"><span class="st-olabel">${name}</span>`
+    + `<span class="st-hint" data-ru="${ru}" data-en="${en}">${T(ru, en)}</span></span></button>`;
+  $("stchan").innerHTML = chanOpt("stable", "Stable", "Проверенные выпуски. Рекомендуется для работы.", "Tested releases. Recommended for work.")
+    + chanOpt("prerelease", "Latest", "Каждый выпуск сразу, включая предварительные. Новое раньше, но бывают ошибки.",
+      "Every release at once, pre-releases included. Newer sooner, but bugs happen.");
+  radioGroup("stopen", b => saveMachine("set_session_open", "session_open", b.dataset.open));
+  radioGroup("stchan", async b => { if (await saveMachine("set_update_channel", "update_channel", b.dataset.chan)) recheckUpdate(); });
   $("stport").addEventListener("change", savePort);
   $("sttick").addEventListener("change", e => {
     const v = intOf(e.target, 10, 86400);
     if (v === null) { toastErr(T("Интервал — целое число секунд, не меньше 10", "The interval is a whole number of seconds, at least 10")); return paintMachine(); }
     saveMachine("set_tick_seconds", "tick_seconds", v);
   });
-  $("stchan").addEventListener("change", e => saveMachine("set_update_channel", "update_channel", e.target.value));
   $("stdefbtn").addEventListener("click", () => openProjSettings(DEFAULTS));
   $("stkeep").addEventListener("change", e => saveMachine("set_console_keep_tabs", "console_keep_tabs", e.target.checked));
   $("stwarn").addEventListener("change", e => saveMachine("set_limits_warn_percent", "limits_warn_percent", Number(e.target.value)));

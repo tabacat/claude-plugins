@@ -418,8 +418,9 @@ if (!app.requestSingleInstanceLock()) {
 
   void app.whenReady().then(() => {
     Menu.setApplicationMenu(null);
-    // every permission is denied, except a write to the clipboard (the copy buttons of the panel)
-    const allowed = new Set(["clipboard-sanitized-write"]);
+    // every permission is denied, except a write to the clipboard (the copy buttons of the panel) and a read of it
+    // (the panel keeps the image that Alt+V pastes into a console, to show it on a click on "[Image #N]")
+    const allowed = new Set(["clipboard-sanitized-write", "clipboard-read"]);
     session.defaultSession.setPermissionRequestHandler((_wc, permission, callback) => callback(allowed.has(permission)));
     session.defaultSession.setPermissionCheckHandler((_wc, permission) => allowed.has(permission));
     if (target) createWindow(target);
