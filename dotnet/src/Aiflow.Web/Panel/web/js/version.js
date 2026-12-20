@@ -17,7 +17,7 @@ import { conItem } from "./console-panel.js";
 import { loadStamped } from "./boot.js";
 
 // Версия плагина и обновление: только локальная панель (can_update).
-// Кнопка проверки доступна всегда; под ней кнопка установки и ссылка на релиз, только когда проверка нашла новую версию.
+// Кнопка проверки доступна всегда; рядом кнопка установки и ссылка на релиз, только когда проверка нашла новую версию.
 var autoChecked, verCan, verHint;
 var verLatest, verLatestUrl, verBusy;  // var: applyLang вызывает paintVer раньше этой строки
 var verUpdating, verCheckedAt;
@@ -76,13 +76,13 @@ function paintVerHint() {
 // Подписи кнопок, состояние версии и ссылка: при смене языка, после загрузки версии и после проверки
 export function paintVer() {
   const b = $("verbtn");
-  b.textContent = T("Проверить обновление", "Check for updates");
-  // кнопка проверки — пока новой версии нет; нашлась — вместо неё кнопка установки и ссылка
-  if ($("vertext").dataset.loaded) b.hidden = SERVER || !verCan || !!verLatest;
-  $("verupdrow").hidden = !verLatest;
+  b.textContent = T("Проверить обновления", "Check for updates");
+  // кнопка проверки видна всегда; нашлась новая версия — перед ней кнопка установки, после — ссылка на выпуск
+  if ($("vertext").dataset.loaded) b.hidden = SERVER || !verCan;
+  $("verupd").hidden = !verLatest;
   $("verupd").textContent = verUpdating ? T("Обновляю…", "Updating…") : T("Обновить до ", "Update to ") + verLatest;
   const a = $("verlink");
-  a.hidden = !verLatestUrl;
+  a.hidden = !verLatest || !verLatestUrl;
   if (verLatestUrl) a.href = verLatestUrl;
   a.textContent = T("Что нового в ", "What's new in ") + verLatest;
   $("verstate").textContent = verUpdating ? " · " + T("обновляю…", "updating…")
@@ -109,6 +109,12 @@ async function runVerCheck(auto) {
     verHint = e.silent ? null : { k: "err", s: e.message };
   }
   finally { setVerBusy(false); paintVer(); }
+}
+// Канал обновлений сменился: найденная версия могла быть с другого канала — проверка заново
+export function recheckUpdate() {
+  if (SERVER || !verCan || verBusy) return;
+  verLatest = verLatestUrl = "";
+  runVerCheck(false);
 }
 async function runVerUpdate() {
   const to = verLatest;

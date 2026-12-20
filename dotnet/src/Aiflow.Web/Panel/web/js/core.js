@@ -160,9 +160,9 @@ export function initCore() {
   if (SERVER) {
     // локальное прячется атрибутом hidden, а не удаляется: код, который их читает (applyLang → langsel), не ломается
     // координатор aiflow — сессия этой машины, в хабе его нет
-    // настройки: на сервере только версия, без кнопок; язык, инструменты, умолчания проектов, нода, консоль сессий и лимиты — этого компьютера
+    // настройки: на сервере только версия, без кнопок и канала обновлений; язык, инструменты, умолчания проектов, нода, консоль сессий и лимиты — этого компьютера
     for (const el of [$("st-gen"), $("stnav-gen"), $("st-tools"), $("stnav-tools"), $("st-def"), $("stnav-def"), $("st-node"), $("stnav-node"), $("st-con"), $("stnav-con"), $("st-lim"), $("stnav-lim")]) el.hidden = true;
-    for (const el of [$("langrow"), $("noderow"), $("foot"), $("coordbtn"), document.querySelector('.tabs [data-tab="stats"]')]) el.hidden = true;
+    for (const el of [$("langrow"), $("chanrow"), $("noderow"),$("foot"), $("coordbtn"), document.querySelector('.tabs [data-tab="stats"]')]) el.hidden = true;
     for (const el of [$("logout"), document.querySelector('.tabs [data-tab="nodes"]'), document.querySelector('.tabs [data-tab="audit"]')]) el.hidden = false;
   }
 }
