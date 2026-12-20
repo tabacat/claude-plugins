@@ -112,11 +112,10 @@ public static class CliCatalog
             ["--version"], null, [], null, [], DefaultOn: false)
         { Session = true },
         // the successor of Gemini CLI for consumer accounts; sessions in aiflow's own host
-        // (Aiflow.Tools.Sessions.AntigravityCli); no read-only one-shot run for the reviewer. The sign-in and the model
-        // list are not probed: their commands are not documented, and a wrong probe would mark a working CLI broken
+        // (Aiflow.Tools.Sessions.AntigravityCli); no read-only one-shot run for the reviewer
         new(Antigravity, "Antigravity CLI", "Ag", ["agy"],
             "curl -fsSL https://antigravity.google/cli/install.sh | bash", "irm https://antigravity.google/cli/install.ps1 | iex",
-            ["--version"], null, ["login"], null, [], DefaultOn: false)
+            ["--version"], ["login", "--status"], ["login"], ["models"], [], DefaultOn: false)
         { Efforts = ["low", "medium", "high", "xhigh", "max"], Session = true, Reviews = false },
         new("cursor", "Cursor CLI", "Cu", ["cursor-agent"],
             "curl https://cursor.com/install -fsS | bash", "irm 'https://cursor.com/install?win32=true' | iex",
