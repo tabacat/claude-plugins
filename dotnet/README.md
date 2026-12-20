@@ -59,9 +59,11 @@ and the update feed. Linux: `aiflow-<rid>.tar.gz` with the binary alone at its r
 uninstall and check that it is gone and `~/.aiflow` stays.
 
 The job `release` publishes all of it with [`install.sh`](install.sh) and `SHA256SUMS` (`sha256sum` format):
-- a push to `master`: the one GitHub pre-release with the fixed tag `prerelease` and the title `<version>`; it replaces
-  the previous pre-release (deleted with its tag), is never marked latest, and an older build never replaces the
-  pre-release of a newer commit (`install.sh` and the Linux archives: `releases/download/prerelease/`);
+- a push to `master`: the one GitHub pre-release with the version as its tag and title (`<next stable>-<n>.g<sha7>`, so
+  it is listed with the versions on the releases page); it replaces every previous pre-release (deleted with its tag),
+  is never marked latest, and an older build never replaces the pre-release of a newer commit. `install.sh` finds its
+  tag through the GitHub API; take the script itself from `master`:
+  `curl -fsSL https://raw.githubusercontent.com/tabacat/claude-plugins/master/dotnet/install.sh | AIFLOW_CHANNEL=prerelease sh`;
 - a manual run of the workflow `dotnet` on `master` with `stable`: the release `<version>` (tag and title; `app-v<version>`
   before 2.0), marked latest (`releases/latest/download/`), then the hub image `<version>` and `latest`
   (`hub-image.yml`; a push to `master` tags only `edge` and the commit).

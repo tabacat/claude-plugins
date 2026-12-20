@@ -384,9 +384,9 @@ jobs:
           }
 
   # The GitHub release with the Velopack files of Windows, the Linux archives, install.sh and SHA256SUMS.
-  # - A push to master: the one pre-release with the fixed tag `prerelease` and the title <version>; it replaces the
-  #   previous one (deleted with its tag) and is never marked latest. install.sh of the channel is taken from
-  #   releases/download/prerelease.
+  # - A push to master: the one pre-release with the tag and the title <version>; it replaces the previous ones
+  #   (deleted with their tags) and is never marked latest. install.sh of the channel is taken from master (raw) and
+  #   finds the tag of the pre-release through the GitHub API.
   # - A manual run with `stable`: the release <version> (tag and title), marked latest (install.sh is taken from
   #   releases/latest), then the hub image of that version.
   # The build-* releases of the earlier delivery are deleted with their tags. One release job at a time: a later push
@@ -431,7 +431,7 @@ jobs:
       # The list of changes: the `## Release notes` sections of the PRs since the previous stable tag (a pre-release
       # lists everything since the last stable release), then the Linux install line of the channel. The script never
       # fails the release; a lookup that fails is a bullet with the commit subject. The previous tag: the newest bare
-      # MAJOR.MINOR.PATCH tag (never `prerelease`), else (the first 2.x release) the newest app-v* tag of 1.x.
+      # MAJOR.MINOR.PATCH tag (never a pre-release tag), else (the first 2.x release) the newest app-v* tag of 1.x.
       - name: Release notes
         run: |
           set -euo pipefail
@@ -441,7 +441,7 @@ jobs:
             prev=$(git tag --list 'app-v*' --merged "$GITHUB_SHA" --sort=-v:refname | head -n 1 || true)
           fi
           if [ "$CHANNEL" = prerelease ]; then
-            install="curl -fsSL https://github.com/$GH_REPO/releases/download/prerelease/install.sh | AIFLOW_CHANNEL=prerelease sh"
+            install="curl -fsSL https://raw.githubusercontent.com/$GH_REPO/master/dotnet/install.sh | AIFLOW_CHANNEL=prerelease sh"
           else
             install="curl -fsSL https://github.com/$GH_REPO/releases/latest/download/install.sh | sh"
           fi
@@ -452,24 +452,36 @@ jobs:
           } > notes.md
           cat notes.md
 
-      # The pre-release: skipped when the tag `prerelease` already points at a newer commit of master (this build is
-      # older), else the old one is deleted with its tag and the new one is created. Never --latest.
+      # The pre-release: the tag and the title are the version (a version-shaped tag lists with the versions on the
+      # releases page; never `v*`: that publishes the hub image). Skipped when an existing pre-release has a newer commit
+      # of master (this build is older), else every existing pre-release (any tag, also the legacy `prerelease`) is
+      # deleted with its tag and the new one is created. They are found by isPrerelease, never by the list order.
+      # Never --latest.
       - name: Publish the pre-release
         if: env.CHANNEL == 'prerelease'
         run: |
           set -euo pipefail
-          git fetch --force origin 'refs/tags/prerelease:refs/tags/prerelease' 2>/dev/null || true
-          old=$(git rev-list -n 1 prerelease 2>/dev/null || true)
-          if [ -n "$old" ] && [ "$old" != "$GITHUB_SHA" ] && git merge-base --is-ancestor "$GITHUB_SHA" "$old"; then
-            echo "the pre-release already has the newer commit $old: $VERSION is not published" | tee -a "$GITHUB_STEP_SUMMARY"
-            exit 0
-          fi
-          if gh release view prerelease >/dev/null 2>&1; then
-            gh release delete prerelease --cleanup-tag --yes
-          elif [ -n "$old" ]; then
-            git push origin :refs/tags/prerelease
-          fi
-          gh release create prerelease release/* --prerelease --latest=false --target "$GITHUB_SHA" \
+          git fetch --force --tags origin 2>/dev/null || true
+          old_tags=$(gh release list --limit 1000 --json tagName,isPrerelease --jq '.[] | select(.isPrerelease) | .tagName')
+          for t in $old_tags; do
+            old=$(git rev-list -n 1 "refs/tags/$t" 2>/dev/null || true)
+            if [ -n "$old" ] && [ "$old" != "$GITHUB_SHA" ] && git merge-base --is-ancestor "$GITHUB_SHA" "$old"; then
+              echo "the pre-release $t already has the newer commit $old: $VERSION is not published" | tee -a "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+          done
+          for t in $old_tags $VERSION; do
+            if gh release view "$t" >/dev/null 2>&1; then
+              gh release delete "$t" --cleanup-tag --yes
+            fi
+          done
+          # A stray tag of the legacy fixed name or of a re-run, without a release.
+          for t in prerelease "$VERSION"; do
+            if git ls-remote --exit-code --tags origin "refs/tags/$t" >/dev/null 2>&1; then
+              git push origin ":refs/tags/$t"
+            fi
+          done
+          gh release create "$VERSION" release/* --prerelease --latest=false --target "$GITHUB_SHA" \
             --title "$VERSION" --notes-file notes.md
 
       # The stable release: the tag and the title are the bare version (2.3.0), the same as the hub image tag.
