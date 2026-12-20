@@ -314,11 +314,16 @@
 </div>
 <aside class="steps" id="steps" aria-label="Текущие шаги и консоли" data-en-aria-label="Current steps and consoles">
   <div class="sgrip" id="stepsgrip" role="separator" aria-orientation="vertical" aria-label="Ширина панели" data-en-aria-label="Panel width" title="Потяните, чтобы изменить ширину; двойной щелчок — по умолчанию" data-en-title="Drag to change the width; double-click to reset"></div>
-  <div class="stabs" role="tablist" aria-label="Панели" data-en-aria-label="Panels">
-    <button type="button" class="stab" role="tab" id="stepstab" aria-selected="true" aria-controls="stepsbody"><span data-en="Current steps">Текущие шаги</span><span class="c" id="stepscount"></span></button>
-    <span class="ctabs" id="ctabs" role="none"></span>
+  <div class="stabs">
+    <div class="smode">
+    <div class="seg smodeseg" role="group" aria-label="Что показывать" data-en-aria-label="What to show">
+      <button type="button" id="stepstab" aria-selected="true" aria-controls="stepsbody"><span data-en="Current steps">Текущие шаги</span><span class="c" id="stepscount"></span></button>
+      <button type="button" id="ctabsmode" aria-selected="false" aria-controls="cbody" disabled><span data-en="Tabs">Вкладки</span><span class="c" id="ctabscount"></span></button>
+    </div>
     <button type="button" class="icon-btn srail" id="stepsrail" aria-label="Свернуть колонку" data-en-aria-label="Collapse the column" title="Свернуть в полоску: консоли продолжат работать" data-en-title="Collapse to a strip: the consoles keep running"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6.5 3.5L11 8l-4.5 4.5M3 3.5v9" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
     <button type="button" class="icon-btn sclose" id="stepsclose" aria-label="Закрыть панель" data-en-aria-label="Close the panel" title="Закрыть панель" data-en-title="Close the panel"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 3.5l9 9M12.5 3.5l-9 9" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></button>
+    </div>
+    <div class="ctabs" id="ctabs" role="tablist" aria-label="Вкладки консолей" data-en-aria-label="Console tabs" hidden></div>
   </div>
   <div class="sbody" id="stepsbody" role="tabpanel" aria-labelledby="stepstab">
     <div class="stop">
