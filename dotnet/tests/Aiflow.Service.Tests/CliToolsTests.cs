@@ -69,7 +69,10 @@ public sealed class CliToolsTests : PanelCase
         Assert.Equal(CliStates.Ok, (string)claude["state"]!);
         Assert.Equal("2.1.3", (string)claude["version"]!);
         Assert.Equal("выполнен", (string)claude["login"]!);
-        Assert.Contains("planner", claude["used_by"]!.AsArray().Select(r => (string)r!));
+        Assert.Empty(claude["used_by"]!.AsArray()); // the panel fills it from the configs
+        Assert.Equal(("", true), ((string)claude["why"]!, (bool)claude["session"]!));
+        Assert.Equal("нужен вход", (string)Row(tools, "codex")["why"]!);
+        Assert.Null(Row(tools, "qwen")["efforts"]);
         var opencode = Row(tools, "opencode");
         Assert.Equal(CliStates.Ok, (string)opencode["state"]!);
         Assert.Equal(["deepseek/deepseek-chat", "openai/gpt-5"], opencode["models"]!.AsArray().Select(m => (string)m!));
@@ -234,6 +237,30 @@ public sealed class CliToolsTests : PanelCase
 
         (status, _) = Run("set_tool", new JsonObject { ["id"] = "codex", ["enabled"] = "yes" }, actions: actions);
         Assert.Equal(400, status);
+    }
+
+    [Fact]
+    public void Used_by_comes_from_the_configs_and_a_cli_nobody_chose_can_be_disabled()
+    {
+        var actions = Actions(Seams);
+        var project = Path.GetFileName(Root);
+
+        var (_, body) = Run("get_tools", actions: actions);
+        var used = Row(body, "opencode")["used_by"]!.AsArray().OfType<JsonObject>()
+            .Select(u => (Py.AsString(u["project"]), (string)u["role"]!)).ToList();
+        Assert.Equal([(project, "reviewer"), (null, "reviewer")], used);
+
+        var (status, refused) = Run("set_tool", new JsonObject { ["id"] = "opencode", ["enabled"] = false }, actions: actions);
+        Assert.Equal(409, status);
+        Assert.Equal($"opencode нельзя отключить: его выбрали — {project}: ревьюер; умолчания: ревьюер", (string)refused["error"]!);
+
+        // the project follows the defaults: nobody chooses OpenCode any more
+        GlobalSettings.UpdateDefaults(new Dictionary<string, JsonNode?> { ["reviewer_tool"] = "claude" }, []);
+        (status, body) = Run("set_tool", new JsonObject { ["id"] = "opencode", ["enabled"] = false }, actions: actions);
+        Assert.Equal(200, status);
+        Assert.False(CliToolConfig.Enabled(GlobalSettings.ReadTools(), "opencode"));
+        Assert.Empty(Row(body, "opencode")["used_by"]!.AsArray());
+        Assert.Contains(Row(body, "claude")["used_by"]!.AsArray(), u => (string)u!["role"]! == "reviewer");
     }
 
     [Fact]

@@ -32,6 +32,28 @@ public sealed class ProjectOptionsTests : IDisposable
     }
 
     [Fact]
+    public void Every_role_row_has_a_tool_a_model_and_an_effort_and_the_planner_two_rows()
+    {
+        var tools = ProjectOptions.All.Where(o => o.Kind == OptionKind.Tool).Select(o => o.Key).ToList();
+        Assert.Contains("planner_tool.complex", tools);
+        Assert.Contains("planner_tool.simple", tools);
+        Assert.Contains("reviewer_tool", tools);
+        foreach (var o in ProjectOptions.All.Where(o => o.Kind is OptionKind.Model or OptionKind.Effort))
+        {
+            Assert.Contains(o.ToolKey, tools);
+        }
+
+        Assert.True(ProjectOptions.TryGet("reviewer_tool", out var reviewer));
+        Assert.False(reviewer.Session); // the reviewer runs on any CLI
+        Assert.True(ProjectOptions.TryGet("worker_tool.simple", out var worker));
+        Assert.True(worker.Session);
+        Assert.True(ProjectOptions.TryGet("reviewer_model", out var model));
+        Assert.Equal("opencode", ProjectOptions.DefaultTool(model));
+        Assert.True(ProjectOptions.TryGet("worker_effort.simple", out var simple));
+        Assert.Equal("claude", ProjectOptions.DefaultTool(simple));
+    }
+
+    [Fact]
     public void Values_are_checked_by_kind()
     {
         string? Check(string key, JsonNode? value) => ProjectOptions.TryGet(key, out var o) ? ProjectOptions.Check(o, value, out _) : "unknown";
@@ -51,11 +73,23 @@ public sealed class ProjectOptionsTests : IDisposable
         Assert.NotNull(Check("description", new string('x', 161)));
         Assert.NotNull(Check("after_merge", "make"));
         Assert.NotNull(Check("after_merge", new JsonArray("a", 1)));
-        Assert.Null(Check("planner_effort", string.Empty));
-        Assert.NotNull(Check("planner_effort", "huge"));
-        Assert.NotNull(Check("planner_model", string.Empty));
-        Assert.Null(Check("planner_model", "claude-opus-4-1"));
+        Assert.Null(Check("planner_effort.simple", string.Empty));
+        Assert.NotNull(Check("planner_effort.complex", "huge"));
+        Assert.NotNull(Check("planner_model.complex", string.Empty));
+        Assert.Null(Check("planner_model.simple", "claude-opus-4-1"));
         Assert.Null(Check("reviewer_model", string.Empty));
+        Assert.Null(Check("reviewer_tool", "custom-aider"));
+        Assert.NotNull(Check("reviewer_tool", "Claude Code"));
+        Assert.NotNull(Check("worker_tool.simple", string.Empty));
+
+        // the model and effort of a row follow its tool
+        Assert.True(ProjectOptions.TryGet("reviewer_model", out var model));
+        Assert.True(ProjectOptions.TryGet("reviewer_effort", out var effort));
+        Assert.Null(ProjectOptions.Check(model, "any model name", out _, "codex", "Codex"));
+        Assert.Null(ProjectOptions.Check(effort, "xhigh", out _, "codex", "Codex"));
+        Assert.NotNull(ProjectOptions.Check(effort, "max", out _, "codex", "Codex"));
+        Assert.Equal("effort у Gemini CLI не настраивается", ProjectOptions.Check(effort, "high", out _, "gemini", "Gemini CLI"));
+        Assert.Null(ProjectOptions.Check(effort, string.Empty, out _, "gemini", "Gemini CLI"));
 
         Assert.True(ProjectOptions.TryGet("after_merge", out var list));
         Assert.Null(ProjectOptions.Check(list, new JsonArray(" make ", "", "deploy"), out var lines));

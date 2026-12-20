@@ -30,6 +30,15 @@ public sealed record CliToolSpec(
     IReadOnlyList<string> FixedModels,
     bool DefaultOn)
 {
+    /// <summary>
+    /// The effort levels the CLI takes (without "" — the tool's default, always allowed); null: effort is not
+    /// configurable, and no effort flag is ever passed to it.
+    /// </summary>
+    public IReadOnlyList<string>? Efforts { get; init; }
+
+    /// <summary>The CLI can run the session roles (planner, worker, …); in this version only Claude Code.</summary>
+    public bool Session { get; init; }
+
     /// <summary>The install command for <paramref name="platform"/> (<c>windows</c>, <c>macos</c>, <c>linux</c>).</summary>
     public string InstallFor(string platform) => platform == "windows" && InstallWindows is not null ? InstallWindows : Install;
 }
@@ -63,21 +72,29 @@ public static class CliCatalog
     /// <summary>The prefix of the id of a CLI the user added.</summary>
     public const string CustomPrefix = "custom-";
 
-    /// <summary>The roles that run in Claude Code sessions (every session role of a project).</summary>
+    /// <summary>The session roles of a project (they run in a session of a CLI with <see cref="CliToolSpec.Session"/>).</summary>
     public static readonly IReadOnlyList<string> SessionRoles = ["planner", "worker", "discuss", "ask", "coordinator", "goal"];
+
+    /// <summary>The reviewer role: one non-interactive run of any CLI.</summary>
+    public const string Reviewer = "reviewer";
 
     public static readonly IReadOnlyList<CliToolSpec> All =
     [
         new(Claude, "Claude Code", "CC", ["claude"],
             "npm install -g @anthropic-ai/claude-code", null,
             ["--version"], ["auth", "status"], ["auth", "login"], null,
-            [.. ProjectOptions.ClaudeModels.Select(m => m.Id)], DefaultOn: true),
+            [.. ProjectOptions.ClaudeModels.Select(m => m.Id)], DefaultOn: true)
+        { Efforts = Models.Efforts, Session = true },
+
+        // `opencode run --variant` takes the model's reasoning variant
         new(Opencode, "opencode", "oc", ["opencode"],
             "npm i -g opencode-ai@latest", null,
-            ["--version"], null, ["auth", "login"], ["models"], [], DefaultOn: true),
+            ["--version"], null, ["auth", "login"], ["models"], [], DefaultOn: true)
+        { Efforts = ["low", "medium", "high"] },
         new("codex", "Codex", "Cx", ["codex"],
             "npm install -g @openai/codex", null,
-            ["--version"], ["login", "status"], ["login"], null, [], DefaultOn: false),
+            ["--version"], ["login", "status"], ["login"], null, [], DefaultOn: false)
+        { Efforts = ["minimal", "low", "medium", "high", "xhigh"] },
         new("gemini", "Gemini CLI", "Gm", ["gemini"],
             "npm install -g @google/gemini-cli", null,
             ["--version"], null, [], null, ["auto", "pro", "flash", "flash-lite"], DefaultOn: false),
@@ -98,14 +115,6 @@ public static class CliCatalog
     /// </summary>
     public static string? Locate(CliToolSpec spec, Func<string, string?> which) =>
         spec.Id == Opencode ? Core.Opencode.Exe(which) : spec.Exes.Select(which).FirstOrDefault(p => p is not null);
-
-    /// <summary>The roles of a project that run this CLI now (part A: fixed): Claude Code every session role, OpenCode the reviewer.</summary>
-    public static IReadOnlyList<string> UsedBy(string id) => id switch
-    {
-        Claude => SessionRoles,
-        Opencode => ["reviewer"],
-        _ => [],
-    };
 
     /// <summary>The name of a role in a refusal.</summary>
     public static string RoleName(string role) => role switch

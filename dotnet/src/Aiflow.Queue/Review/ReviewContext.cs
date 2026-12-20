@@ -27,6 +27,9 @@ public sealed class ReviewContext(TimeProvider? clock = null)
     /// <summary>The opencode session of the last reviewer run that had one (<c>reviewer_session</c>).</summary>
     public string? ReviewerSession { get; set; }
 
+    /// <summary>The CLI of the reviewer (<c>reviewer_tool</c>); null: OpenCode, as aiflow always ran it.</summary>
+    public ReviewerTool? Tool { get; set; }
+
     /// <summary>The clock of <c>at</c> and <c>since</c>.</summary>
     public TimeProvider Clock { get; } = clock ?? TimeProvider.System;
 

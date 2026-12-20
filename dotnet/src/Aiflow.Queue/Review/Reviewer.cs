@@ -379,7 +379,8 @@ public static partial class Reviewer
     }
 
     /// <summary>
-    /// <c>call_reviewer</c>: one answer of the opencode reviewer. <paramref name="plan"/>: the plan reviewer (its agent,
+    /// <c>call_reviewer</c>: one answer of the reviewer; on a CLI other than OpenCode (<see cref="ReviewContext.Tool"/>)
+    /// one non-interactive run, see <see cref="CallOneShot"/>. <paramref name="plan"/>: the plan reviewer (its agent,
     /// the key <c>findings</c>). <paramref name="cancel"/> answered true: <see cref="ReviewCancelled"/>.
     /// <paramref name="resume"/>: the session of the last round and its brief: it is continued first; when that fails, the
     /// usual attempts in new sessions with the full brief follow. <paramref name="stream"/> replaces
@@ -400,12 +401,22 @@ public static partial class Reviewer
               + "repository yourself as it says. Reply with exactly one JSON object following your instructions."
             : $"Review pull request #{pr}, round {rnd} of {maxRounds}. The brief follows this message: read the "
               + "plan and the diff yourself as it says. Reply with exactly one JSON object following your instructions.";
+        if (ctx.Tool is { IsOpencode: false } other)
+        {
+            return CallOneShot(r, ctx, other, pr, rnd, model, message, brief, tmp, timeoutMinutes, plan, cancel, stream, templates);
+        }
+
         var (name, key) = plan ? ("plan-reviewer", "findings") : ("reviewer", "comments");
         var env = ReviewerConfig(r, tmp, name, templates);
         List<string> tail = [.. r.Private, "--agent", $"aiflow-{name}", "--format", "json"];
         if (model.Length > 0)
         {
             tail.AddRange(["--model", model]);
+        }
+
+        if (ctx.Tool is { Effort.Length: > 0 } tool)
+        {
+            tail.AddRange(["--variant", tool.Effort]); // the reasoning variant of the model
         }
 
         string[] title =

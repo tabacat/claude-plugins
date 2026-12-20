@@ -96,8 +96,11 @@ The plugin needs a minimum app version: when the app is older, every new session
    creates `.aiflow/config.json` and the templates `.github/workflows/ci.yml` and
    `docs/ARCHITECTURE.md`, adds permissions for background sessions to `.claude/settings.json`, and
    creates the labels `plan-approved`, `needs-human`, `retry`.
-4. **Settings.** Pick the reviewer model in the panel (the “Settings” tab) or write
-   `reviewer_model` in `.aiflow/config.json` (`opencode models deepseek`). Optionally put your own
+4. **Settings.** Pick the reviewer's tool and model in the project settings of the panel (section
+   «Модели») or write `reviewer_tool` (default `opencode`; also `claude`, `codex`, `gemini`, `qwen`,
+   `cursor` or an added CLI connected in «Инструменты») and `reviewer_model` in `.aiflow/config.json`
+   (for opencode: `opencode models deepseek`). A reviewer on a CLI other than opencode runs as one
+   non-interactive, read-only process per round; a malformed answer is repaired by a new run. Optionally put your own
    reviewer instructions in `.opencode/aiflow-reviewer.md` (the default is the plugin's
    `templates/reviewer.md`; aiflow runs it as the `aiflow-reviewer` agent through a separate opencode
    config, so it does not mix with the project's agents). Fill in `ci.yml` and add allow rules for the
@@ -792,6 +795,14 @@ The planner's estimate picks the worker's model (`worker_model` and `worker_effo
 | `complex` | a plan whose implementation is hard in itself or large (more than about 600 changed lines) | Opus, effort `worker_opus_effort` (`medium`) |
 
 The model of a single task: `aiflow model <id> --worker M`.
+
+Each role also has a tool key: `planner_tool`, `worker_tool`, `discuss_tool`, `ask_tool`, `coordinator_tool`,
+`goal_tool` (all `claude`) and `reviewer_tool` (`opencode`), next to `<role>_model` and `<role>_effort`
+(`reviewer_effort` is new; `""` is the tool's default). The planner has two rows: `planner_tool`, `planner_model`
+and `planner_effort` are dicts `{complex, simple}`. `.complex` drives the first planner turn, `.simple` the later
+turns of a task already assessed `trivial` or `simple`; an old scalar value applies to both. Session roles run
+only on Claude Code for now. A save is refused for an unknown or not connected tool, or an effort the tool does
+not have. `worker_opus_effort` applies only when the worker's tool is `claude`.
 
 Preparing the worktree. A fresh worktree has neither restored packages nor `node_modules`. The
 language server (LSP) answers incompletely there or does not start at all, and the worker's first build

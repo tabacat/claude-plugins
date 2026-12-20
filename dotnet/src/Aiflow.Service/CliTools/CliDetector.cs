@@ -119,6 +119,42 @@ public sealed partial class CliDetector(ServiceSeams seams)
         }
     }
 
+    /// <summary>
+    /// The CLIs as the last detection left them, without a probe: the rows of <see cref="Tools"/> cut to what a role row
+    /// of the settings window needs (<c>id, name, state, why, models, models_at, models_error, efforts, session</c>).
+    /// Empty when a CLI was never probed or its detection is older than <see cref="CacheFor"/>: the window then asks
+    /// <c>get_tools</c> itself.
+    /// </summary>
+    public JsonArray Cached()
+    {
+        var config = GlobalSettings.ReadTools();
+        var customs = CliToolConfig.Customs(config);
+        lock (_gate)
+        {
+            var now = seams.Clock.GetUtcNow();
+            var ids = CliCatalog.All.Select(s => s.Id).Concat(customs.Select(c => c.Id));
+            if (ids.Any(id => !_probes.TryGetValue(id, out var p) || now - p.At >= CacheFor))
+            {
+                return [];
+            }
+
+            var rows = CliCatalog.All.Select(s => Item(s, config)).Concat(customs.Select(Item));
+            string[] keep = ["id", "name", "state", "why", "models", "models_at", "models_error", "efforts", "session"];
+            return new JsonArray([.. rows.Select(r => (JsonNode?)new JsonObject(keep.Select(k =>
+                KeyValuePair.Create(k, r[k]?.DeepClone()))))]);
+        }
+    }
+
+    /// <summary>Why a CLI cannot be chosen for a role, by its state; empty when it can (<see cref="CliStates.Ok"/>).</summary>
+    public static string Why(string state) => state switch
+    {
+        CliStates.Login => L("нужен вход", "sign-in needed"),
+        CliStates.Missing => L("не установлен", "not installed"),
+        CliStates.Error => L("ошибка запуска", "start error"),
+        CliStates.Off => L("отключён", "disabled"),
+        _ => string.Empty,
+    };
+
     /// <summary>The models of <paramref name="id"/> again; → the error text, or null.</summary>
     public string? RefreshModels(string id)
     {
@@ -298,6 +334,7 @@ public sealed partial class CliDetector(ServiceSeams seams)
             ["custom"] = false,
             ["enabled"] = enabled,
             ["state"] = state,
+            ["why"] = Why(state),
             ["version"] = probe.Version,
             ["path"] = probe.Path,
             ["login"] = found ? LoginText(spec, probe) : null,
@@ -307,7 +344,9 @@ public sealed partial class CliDetector(ServiceSeams seams)
             ["models_at"] = models.At,
             ["models_error"] = models.Error,
             ["plugin"] = plugin,
-            ["used_by"] = new JsonArray([.. CliCatalog.UsedBy(spec.Id).Select(r => (JsonNode?)r)]),
+            ["efforts"] = spec.Efforts is { } efforts ? new JsonArray([.. efforts.Select(e => (JsonNode?)e)]) : null,
+            ["session"] = spec.Session,
+            ["used_by"] = new JsonArray(), // the panel fills it from the configs of the projects (ToolUsage)
         };
     }
 
@@ -316,6 +355,7 @@ public sealed partial class CliDetector(ServiceSeams seams)
         var probe = _probes[cli.Id].Probe;
         var models = cli.Models is null ? new ModelList([], null, null)
             : _models.TryGetValue(cli.Id, out var list) ? list : new ModelList([], null, null);
+        var state = probe.Path is null ? CliStates.Missing : !cli.Enabled ? CliStates.Off : CliStates.Ok;
         return new JsonObject
         {
             ["id"] = cli.Id,
@@ -323,7 +363,8 @@ public sealed partial class CliDetector(ServiceSeams seams)
             ["abbr"] = Abbr(cli.Name),
             ["custom"] = true,
             ["enabled"] = cli.Enabled,
-            ["state"] = probe.Path is null ? CliStates.Missing : !cli.Enabled ? CliStates.Off : CliStates.Ok,
+            ["state"] = state,
+            ["why"] = Why(state),
             ["version"] = null,
             ["path"] = probe.Path,
             ["login"] = null,
@@ -335,6 +376,8 @@ public sealed partial class CliDetector(ServiceSeams seams)
             ["models_at"] = models.At,
             ["models_error"] = models.Error,
             ["plugin"] = null,
+            ["efforts"] = null,
+            ["session"] = false,
             ["used_by"] = new JsonArray(),
         };
     }
