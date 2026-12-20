@@ -16,7 +16,7 @@ public static class DemoFixture
     /// <summary>The scenario of <c>aiflow ui --demo</c> without <c>--scenario</c>.</summary>
     public const string DefaultScenario = "board";
 
-    /// <summary>The scenario whose <c>/api/state</c> hangs: the page keeps its skeleton.</summary>
+    /// <summary>The scenario whose <c>/api/state</c> hangs: the board and the project list show the placeholder "Loading projects…".</summary>
     public const string Loading = "loading";
 
     /// <summary>The scenario whose <c>/api/state</c> breaks the connection: the page says the service does not answer.</summary>

@@ -318,7 +318,7 @@ public sealed class DemoPanel(string scenario, TimeProvider time) : IActionTarge
         ["warnings"] = new JsonArray(),
     });
 
-    // loading: the page keeps its skeleton while the request hangs; offline: the connection breaks (a network error, not
+    // loading: the page shows the placeholder "Loading projects…" while the request hangs; offline: the connection breaks (a network error, not
     // an HTTP status, so the page says the service does not answer)
     private async Task<IResult> StateAsync(HttpContext context, string current)
     {
