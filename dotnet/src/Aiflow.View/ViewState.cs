@@ -202,6 +202,7 @@ public static partial class ViewState
             taskKey,
             StateCache.FileKey(Path.Combine(dir, "review.json")),
             StateCache.FileKey(Path.Combine(dir, "reviewer.json")),
+            StateCache.FileKey(Path.Combine(dir, "report.json")), // Reported: a new report hides "waiting for your answer"
             Items(q["review_locks"]).Any(x => Py.AsString(x) == id) ? "locked" : "free",
             waitingCmds.TryGetValue(id, out var cmds) ? cmds.ToJsonString() : "[]",
         };
@@ -259,7 +260,9 @@ public static partial class ViewState
         var pr = t["pr"];
         var unplanned = Amendments.Unplanned(t);
         var reworking = st == "plan_review" && Py.AsString(cur["role"]) == "planner" && curState == "working" && unplanned.Count == 0;
-        var needs = Needs(t, st, cur, unplanned, reworking, clock);
+        // read report.json only when it matters: a blocked session of an open task
+        var reported = curState == "blocked" && !terminal && Reported(store, t, cur);
+        var needs = Needs(t, st, cur, unplanned, reworking, clock, reported);
         var doingSelf = st == "planning" && Py.AsString(t["route"]) == "self";
         var goal = Py.AsString(t["kind"]) == "goal" ? GoalView(t, tasks, cfg, needs) : null;
         var pending = ScriptsPending(t, cfg);
@@ -442,8 +445,15 @@ public static partial class ViewState
         return [.. listed.OrderBy(s => Text(s["started_at"]) ?? string.Empty, StringComparer.Ordinal).Cast<JsonNode?>()];
     }
 
+    // the role of the current session wrote a report that the queue has not applied yet: the session ended its turn with
+    // the report, it does not wait for an answer. The next pass moves the task on (plan_ready: to the plan review)
+    private static bool Reported(Store store, JsonObject t, JsonObject cur) =>
+        store.Report(Py.Str(t["id"])) is JsonObject rep && rep.Count > 0
+        && Py.AsString(rep["role"]) == Py.AsString(cur["role"]) && !JsonNode.DeepEquals(rep["rid"], t["report_seen"]);
+
     // what the task waits from the user, or null
-    private static string? Needs(JsonObject t, string? st, JsonObject cur, List<JsonObject> unplanned, bool reworking, TimeProvider? clock)
+    private static string? Needs(JsonObject t, string? st, JsonObject cur, List<JsonObject> unplanned, bool reworking, TimeProvider? clock,
+        bool reported)
     {
         var curState = Py.AsString(cur["state"]);
         if (st == "plan_review" && Py.Truthy(t["approve_hold"]))
@@ -517,7 +527,7 @@ public static partial class ViewState
                 : Lang.L("обсуждение ждёт вас — откройте сессию", "the discussion is waiting for you — open the session");
         }
 
-        if (curState == "blocked" && !(st is not null && TaskStates.Terminal.Contains(st)) && st != "new")
+        if (curState == "blocked" && !reported && !(st is not null && TaskStates.Terminal.Contains(st)) && st != "new")
         {
             // "blocked" is a real question and also the end of a turn: the session waits for a person only when Claude
             // Code named what it waits for, the queue recorded its question (waits), or the planner answers the plan review

@@ -140,6 +140,25 @@ public sealed class RateLimitTests : ProjectCase
     }
 
     [Fact]
+    public void SessionThatReportedDoesNotWaitForAnAnswer()
+    {
+        // the planner asked a question, got the answer, wrote the plan and reported plan_ready before a pass saw it work:
+        // its old question and the live waitingFor stay until the pass that applies the report. The card must not show
+        // "waiting for your answer" in that window: the next pass shows "approve the plan"
+        var sid = Start();
+        Claude.Sessions[sid]["state"] = "blocked";
+        Says(sid, "Which layout?");
+        Tick();
+        Assert.Equal("Which layout?", Py.Str(Task("a")["waits"]!["text"]));
+        var live = new JsonObject { [sid] = new JsonObject { ["state"] = "blocked", ["waitingFor"] = "ответ" } };
+        Report("a", "planner", "plan_ready", 7, complexity: "complex");
+        Assert.Null(Row(sessions: live)["needs"]);
+        // a report of another role does not hide the planner's question
+        Report("a", "worker", "ready_for_review", 7);
+        Assert.Contains("ждёт ответа", Py.Str(Row(sessions: live)["needs"]));
+    }
+
+    [Fact]
     public void BlockedSessionOfAFinishedTaskDoesNotWaitForTheUser()
     {
         var sid = Start();
