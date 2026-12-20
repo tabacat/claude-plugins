@@ -282,7 +282,7 @@ async function save() {
   const key = S.psKey, my = seq;
   busy = true; foot();
   try {
-    const d = await postAction({ action: "set_project_config", project: key, set, reset });
+    const d = await postAction({ action: "set_project_config", project: key, value: { set, reset } });  // value: сервер aiflow пересылает ноде только его
     if (my !== seq || S.psKey !== key) return;
     fill(d, false);
     errs = {}; status = { kind: "saved" }; pop = null;

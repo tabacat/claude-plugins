@@ -15,7 +15,7 @@ public sealed partial class PanelActions
     /// </summary>
     private (int, JsonObject) GetProjectConfig(Store store, JsonObject body, string origin)
     {
-        var (items, error) = _c.Models(store).Get(Py.Truthy(body["refresh"]));
+        var (items, error) = _c.Models(store).Get(Py.Truthy(Payload(body)["refresh"]));
         var output = ProjectOptions.Snapshot(store.Config(), store.UserConfig() ?? [], origin == LocalActions.Panel);
         output["models"] = new JsonObject
         {
@@ -33,8 +33,9 @@ public sealed partial class PanelActions
     private (int, JsonObject) SetProjectConfig(Store store, JsonObject body, string origin)
     {
         var local = origin == LocalActions.Panel;
-        var set = body["set"] as JsonObject ?? [];
-        var reset = (body["reset"] as JsonArray ?? []).Select(Py.AsString).ToList();
+        var payload = Payload(body);
+        var set = payload["set"] as JsonObject ?? [];
+        var reset = (payload["reset"] as JsonArray ?? []).Select(Py.AsString).ToList();
         var fields = new JsonObject();
         var values = new Dictionary<string, JsonNode?>(StringComparer.Ordinal);
 
@@ -117,6 +118,12 @@ public sealed partial class PanelActions
 
         return GetProjectConfig(store, new JsonObject(), origin);
     }
+
+    /// <summary>
+    /// The fields of the window's call. They come in <c>value</c>: the aiflow server passes to the node only
+    /// action, project, id, value and later. A call with the fields at the top level is read as well.
+    /// </summary>
+    private static JsonObject Payload(JsonObject body) => body["value"] as JsonObject ?? body;
 
     /// <summary>The checks of <c>set_reviewer_model</c>: provider/model, and a name close to one of the opencode list is a typo.</summary>
     private string? ReviewerModelError(Store store, string value)

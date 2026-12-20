@@ -263,6 +263,7 @@ public static class DemoFixture
     /// </summary>
     public static JsonObject ProjectConfig(JsonObject? request)
     {
+        request = request?["value"] as JsonObject ?? request;
         var user = new JsonObject
         {
             ["description"] = "Интернет-магазин — каталог, корзина, оплата",

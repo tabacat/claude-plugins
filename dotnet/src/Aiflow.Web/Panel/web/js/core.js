@@ -86,8 +86,11 @@ async function waitCommand(cid) {
     try { c = (await api("GET", "/api/commands/" + encodeURIComponent(cid))).data; }
     catch (e) { if (e.status || e.silent) throw e; continue; }  // сеть моргнула — спросить ещё раз
     if (c.status === "delivered" && !delivered) { delivered = true; toast(T("Команда доставлена", "Command delivered")); }
-    if (c.status === "done") return c.result || {};
-    if (c.status === "failed") throw new ApiError((c.error && (c.error.message || c.error.error)) || T("команда не выполнена", "the command failed"), 0, false, c.error);
+    // result — {ok, data, error}: data — ответ службы на ноде (при отказе — его тело, например fields)
+    const res = c.result || {};
+    if (c.status === "failed" || c.status === "done" && res.ok === false)
+      throw new ApiError((res.data && res.data.message) || res.error || T("команда не выполнена", "the command failed"), 0, false, res.data);
+    if (c.status === "done") return res.data || {};
     if (c.status === "expired") throw new ApiError(T("нода не забрала команду", "the node did not pick up the command"));
   }
 }

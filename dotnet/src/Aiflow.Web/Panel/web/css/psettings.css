@@ -1,7 +1,6 @@
 /* Окно настроек проекта (макет ProjectSettings v2.4): голова с поиском, разделы слева, опции карточками, подвал с сохранением.
-   Цвета без своего токена (текст выбранного варианта, фон строки списка) — местные переменные с тёмной парой. */
-#pset { --ps-seg-on: #16367a; --ps-item: #f6f7f6; --ps-hover: #f1f3f1; padding: 40px 20px; align-items: flex-start; }
-@media (prefers-color-scheme: dark) { #pset { --ps-seg-on: #b9cdf5; --ps-item: var(--surface-2); --ps-hover: var(--soft-hover); } }
+   Цвета — только токены base.css. */
+#pset { padding: 40px 20px; align-items: flex-start; }
 #pset .pswin { box-sizing: border-box; width: 1080px; max-width: 100%; height: calc(100vh - 80px); max-height: 920px; background: var(--surface);
   border-radius: 12px; box-shadow: var(--sh-dialog); display: flex; flex-direction: column; overflow: hidden; }
 
@@ -58,11 +57,11 @@
 .ps-segs { display: flex; flex-wrap: wrap; gap: 4px; }
 .ps-seg { font: inherit; font-size: 12.5px; height: 30px; min-height: 0; padding: 0 10px; border-radius: 6px; white-space: nowrap;
   background: var(--surface); border: 1px solid var(--line-strong); color: var(--ink-2); font-weight: 500; }
-.ps-seg[aria-checked="false"]:hover { background: var(--ps-hover); }
-.ps-seg[aria-checked="true"] { background: var(--st-badge); border-color: var(--run); color: var(--ps-seg-on); font-weight: 600; }
+.ps-seg[aria-checked="false"]:hover { background: var(--row-hover); }
+.ps-seg[aria-checked="true"] { background: var(--st-badge); border-color: var(--run); color: var(--seg-on-ink); font-weight: 600; }
 .ps-seg:not([data-k]) { cursor: default; }
 .ps-sw { flex: none; position: relative; width: 36px; height: 20px; min-height: 0; border-radius: 10px; border: 0; padding: 0; background: var(--ci-cancel); }
-.ps-sw span { position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(0, 0, 0, .25);
+.ps-sw span { position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: var(--on-run); box-shadow: var(--sh-knob);
   transition: left 160ms ease-out; }
 .ps-sw[aria-checked="true"] { background: var(--run); }
 .ps-sw[aria-checked="true"] span { left: 18px; }
@@ -80,7 +79,7 @@
 .ps-mw { position: relative; display: flex; align-items: center; gap: 8px; }
 .ps-dd { font: inherit; display: flex; align-items: center; gap: 10px; height: 32px; min-height: 0; min-width: 240px; max-width: 360px; box-sizing: border-box;
   padding: 0 10px 0 12px; border-radius: 8px; border: 1px solid var(--line-strong); background: var(--surface); color: var(--ink); text-align: left; }
-.ps-dd:hover { border-color: #8f978f; }
+.ps-dd:hover { border-color: var(--st-off); }
 .ps-dd span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
 .ps-dd.mono span { font-family: var(--mono); font-size: 12.5px; }
 .ps-dd.warn span { color: var(--st-warn); }
@@ -95,7 +94,7 @@
   border: 0; border-radius: 6px; color: var(--ink); background: transparent; }
 .ps-opt.mono { font-family: var(--mono); font-size: 12.5px; }
 .ps-opt span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-.ps-opt:hover { background: var(--ps-hover); }
+.ps-opt:hover { background: var(--row-hover); }
 .ps-opt.sel { background: var(--menu-focus); font-weight: 500; }
 .ps-opt svg { flex: none; width: 14px; height: 14px; color: var(--run); }
 .ps-none { margin: 0; font-size: 13px; color: var(--muted); padding: 10px 8px; }
@@ -105,7 +104,7 @@
 .ps-list { margin-top: 8px; display: flex; flex-direction: column; gap: 4px; max-width: 640px; }
 .ps-items { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
 .ps-items.two { display: grid; grid-template-columns: 1fr 1fr; }
-.ps-items li { display: flex; align-items: center; gap: 8px; min-height: 30px; padding: 0 4px 0 10px; border-radius: 6px; background: var(--ps-item); }
+.ps-items li { display: flex; align-items: center; gap: 8px; min-height: 30px; padding: 0 4px 0 10px; border-radius: 6px; background: var(--row-soft); }
 .ps-items code { flex: 1; min-width: 0; font-family: var(--mono); font-size: 12.5px; color: var(--ink); overflow-wrap: anywhere; padding: 5px 0; }
 .ps-rm { flex: none; border: 0; background: transparent; width: 26px; height: 26px; min-height: 0; padding: 0; border-radius: 6px; color: var(--muted);
   display: flex; align-items: center; justify-content: center; }
@@ -118,7 +117,7 @@
 /* кнопки, пустой поиск, загрузка */
 .ps-b { font: inherit; font-size: 13px; font-weight: 500; height: 32px; min-height: 0; padding: 0 14px; border-radius: 8px; border: 1px solid var(--line-strong);
   background: var(--surface); color: var(--ink); white-space: nowrap; }
-.ps-b:hover { background: var(--ps-hover); }
+.ps-b:hover { background: var(--row-hover); }
 .ps-b.pri { background: var(--ink); border-color: var(--ink); color: var(--surface); }
 .ps-b.pri:hover { background: var(--ink-2); }
 .ps-b:disabled, .ps-b.pri:disabled { background: var(--line); border-color: var(--rule); color: var(--faint); cursor: default; opacity: 1; }

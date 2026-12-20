@@ -257,6 +257,27 @@ public sealed class Store
                 ".aiflow/config.json is missing or damaged — run aiflow init"));
         }
 
+        // the dictionary of a dotted key; the old string form becomes a dictionary with the string for every sub-key
+        JsonObject Nested(string top)
+        {
+            if (user[top] is JsonObject sub)
+            {
+                return sub;
+            }
+
+            sub = [];
+            if (user[top] is JsonValue scalar && Settings.DefaultConfig()[top] is JsonObject defaults)
+            {
+                foreach (var (name, _) in defaults)
+                {
+                    sub[name] = scalar.DeepClone();
+                }
+            }
+
+            user[top] = sub;
+            return sub;
+        }
+
         foreach (var (key, value) in set)
         {
             var dot = key.IndexOf('.', StringComparison.Ordinal);
@@ -266,22 +287,7 @@ public sealed class Store
                 continue;
             }
 
-            var top = key[..dot];
-            if (user[top] is not JsonObject sub)
-            {
-                sub = [];
-                if (user[top] is JsonValue scalar && Settings.DefaultConfig()[top] is JsonObject defaults)
-                {
-                    foreach (var (name, _) in defaults)
-                    {
-                        sub[name] = scalar.DeepClone();
-                    }
-                }
-
-                user[top] = sub;
-            }
-
-            sub[key[(dot + 1)..]] = value?.DeepClone();
+            Nested(key[..dot])[key[(dot + 1)..]] = value?.DeepClone();
         }
 
         foreach (var key in reset)
@@ -294,13 +300,16 @@ public sealed class Store
             }
 
             var top = key[..dot];
-            if (user[top] is JsonObject sub)
+            if (user[top] is null)
             {
-                sub.Remove(key[(dot + 1)..]);
-                if (sub.Count == 0)
-                {
-                    user.Remove(top);
-                }
+                continue;
+            }
+
+            var sub = Nested(top);
+            sub.Remove(key[(dot + 1)..]);
+            if (sub.Count == 0)
+            {
+                user.Remove(top);
             }
         }
 

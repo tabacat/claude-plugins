@@ -49,6 +49,34 @@ public sealed class ProjectConfigActionsTests : PanelCase
     }
 
     [Fact]
+    public void Reset_of_a_sub_key_works_on_the_old_string_form_of_the_dictionary()
+    {
+        Store.SetConfig("worker_effort", "high");
+
+        var (status, body) = Set([], ["worker_effort.simple"]);
+
+        Assert.Equal(200, status);
+        var effort = File()["worker_effort"]!.AsObject();
+        Assert.False(effort.ContainsKey("simple"));
+        Assert.Equal("high", (string)effort["complex"]!);
+        Assert.False((bool)Options(body)["worker_effort.simple"]!["is_set"]!);
+
+        var sub = effort.Select(x => x.Key).ToArray();
+        Set([], [.. sub.Select(k => (JsonNode?)("worker_effort." + k))]);
+        Assert.False(File().ContainsKey("worker_effort"));
+    }
+
+    [Fact]
+    public void A_value_given_as_the_value_field_is_saved_as_well()
+    {
+        var (status, _) = Run("set_project_config",
+            new JsonObject { ["value"] = new JsonObject { ["set"] = new JsonObject { ["max_rounds"] = 7 }, ["reset"] = new JsonArray() } });
+
+        Assert.Equal(200, status);
+        Assert.Equal(7, (int)File()["max_rounds"]!);
+    }
+
+    [Fact]
     public void A_bad_value_refuses_the_whole_call_and_writes_nothing()
     {
         var before = File().ToJsonString();

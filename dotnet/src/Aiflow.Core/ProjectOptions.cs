@@ -713,8 +713,8 @@ public static class ProjectOptions
         new("keep", "Хранение", "Retention", "Когда удалять то, что осталось от законченных задач.", "When to delete what is left of finished tasks.",
         [
             F("Рабочая копия законченной задачи", "Worktree of a finished task",
-                "Сборка и пакеты занимают гигабайты. Ветка ai/<id> остаётся, незакоммиченное уходит в git stash. Меньше 0 — не удалять.",
-                "Builds and packages take gigabytes. The ai/<id> branch stays, uncommitted changes go to git stash. Below 0: do not delete.",
+                "Сборка и пакеты занимают гигабайты. Ветка ai/<id> остаётся, незакоммиченное уходит в git stash. -1 — не удалять.",
+                "Builds and packages take gigabytes. The ai/<id> branch stays, uncommitted changes go to git stash. -1: do not delete.",
                 Num("worktree_keep_hours", "ч", "h", -1)),
             F("Сессии законченной задачи", "Sessions of a finished task",
                 "Столько дней их можно читать и продолжать. 0 — не удалять.", "They can be read and resumed this many days. 0: do not delete.",
