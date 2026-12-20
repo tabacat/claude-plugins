@@ -1,7 +1,7 @@
 {
   "name": "aiflow",
   "displayName": "aiflow",
-  "description": "Очередь задач для фоновых сессий Claude Code: оркестратор, планировщик, исполнитель, AI-ревью DeepSeek и мерж в master. Состояние в runs/, очередь ведёт монитор.",
+  "description": "Task queue for background Claude Code sessions: a planner writes the plan in a draft PR, you approve it, a worker implements it, another model reviews the PR, and aiflow merges it when CI is green. Includes a local panel and support for other agent CLIs.",
   "author": {
     "name": "aiflow"
   },
@@ -9,7 +9,9 @@
   "keywords": [
     "agents",
     "orchestration",
-    "review",
-    "background-sessions"
+    "code-review",
+    "background-sessions",
+    "pull-requests",
+    "task-queue"
   ]
 }

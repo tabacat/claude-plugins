@@ -10,7 +10,7 @@ task → plan (draft PR) → your approval → implementation → AI review → 
 The queue, the review order, restarts and merges are run by the `aiflow` program, not by a model.
 You do two things: approve plans and answer when a task is stuck.
 
-![aiflow panel in three columns: projects with their state bars on the left, task rows with step chains, dependency and CI chips in the centre, and “Current steps” on the right, where the tasks that wait for you come first with their buttons](docs/img/panel.png)
+![aiflow panel in three columns: projects with their state bars on the left, task rows with the current step, dependency and CI chips in the centre, and “Current steps” on the right, where the tasks that wait for you come first with their buttons](docs/img/panel.png)
 
 <sub>All screenshots show made-up projects: `shop-api` and, in the panel, two neighbours.</sub>
 
@@ -20,8 +20,10 @@ You do two things: approve plans and answer when a task is stuck.
    Small items from one message go as one task and one PR.
 2. **The planner** (Opus) reads the code and decides: it does a simple task itself or hands it to
    the worker; for a complex one it writes a short plan in a draft PR.
-3. **The reviewer checks the plan** before you see it (DeepSeek through opencode): files and
-   functions that do not exist, missed callers, acceptance criteria. The planner answers once.
+3. **The reviewer checks the plan** before you see it: files and functions that do not exist,
+   missed callers, acceptance criteria. The planner answers once. The reviewer is any agent CLI
+   you choose (`opencode` by default; Claude Code, Codex, Qwen Code, Cursor CLI or a CLI of your own
+   work too; Antigravity CLI cannot review).
 4. **You approve the plan**: a button in the panel or in the notification, or the `plan-approved`
    label on the PR. Discuss the plan in a PR comment or right in the planner's chat.
 5. **The worker** writes the code and the tests. Its model follows the planner's estimate:
@@ -42,26 +44,37 @@ When something needs you, a desktop notification comes with buttons (“Approve 
 
 ## The panel
 
-The header with the tabs stays on top; its “Waiting for you · N” pill counts the tasks that need you.
+The header with the tabs stays on top; the badge on the **Tasks** tab counts the tasks that need you.
 The **Tasks** tab (the picture above) lists them first, then the board of every task: a state
-dot, the title, the state, tokens and the green PR button, and below it a chain of step bricks
-(passed steps fold into one) with “after …” and “holds N” chips that highlight related tasks, and a
-CI chip (passed, running or failed checks) for a task with a PR. The project header has a CI chip
-for the base branch; the “?” button in the header explains the indicators.
-The “⋯” menu of a task has its sessions, “After…”, “Add files…”, “Amend…”, “Pause” and “Cancel”;
-questions open as dialogs in the panel.
+dot, the title, the state, tokens and the green PR button, and below it the current step with a
+short status line; “All steps” opens the whole chain, and a session of any step opens in the
+console. A task that starts after another shows “Starts after” with that task, a task that others
+wait for has a “holds N” chip, and a click on a chip highlights the related tasks. A task with a PR
+has a CI chip (passed, running or failed checks). The project header has a CI chip for the base
+branch; the “?” button next to “Coordinator” explains the indicators.
+The “⋯” menu of a task has “Reviewer”, “In an external terminal”, “Allow paths…”, “After…”,
+“Add files…”, “Amend…”, “Pause” / “Resume” and “Cancel”; questions open as dialogs in the panel.
 
 ![Statistics tab: cost, tokens, tasks and lines of code per day](docs/img/stats.png)
 
 <sub>**Statistics**: cost and tokens by role, tokens per task, tasks per day and lines of code added and
 deleted by merged PRs, for 7, 30 or 90 days.</sub>
 
-![Session viewer with a subagent transcript](docs/img/sessions.png)
+![The console: a task session open in a terminal tab next to the board](docs/img/console.png)
 
-<sub>**Sessions**: any session of a task is readable in the panel (read-only): messages, one-line
-tool calls and the transcripts of subagents.</sub>
+<sub>**The console**: the right column holds terminal tabs. A task's session, its reviewer and the
+coordinator chat open there as live terminals; the picker in the header switches between the
+sessions of the task.</sub>
 
-aiflow also looks after itself: a red main branch gets its failed jobs rerun and then a fix task;
+![Settings with the Tools card](docs/img/settings.png)
+
+<sub>**Tools**: the agent CLIs of this computer (Claude Code, opencode, Codex, Qwen Code, Antigravity CLI,
+Cursor CLI and CLIs you add) with their state, version, sign-in and models. In the project settings
+each role picks a tool, a model and an effort. On the first run a wizard
+walks through the same checks.</sub>
+
+aiflow also looks after itself: a red main branch gets its failed jobs rerun and then aiflow asks you whether to add a fix task
+(with `base_fix: auto` it queues the fix task itself);
 a session that hit the usage limit continues when the limit resets; the worktree of a finished
 task is removed after an hour.
 
@@ -83,7 +96,8 @@ aiflow mcp --config
 
 ## Installation
 
-Requirements: Claude Code, `git`, `gh` (signed in), `opencode` with a model for reviews; Windows x64 or Linux
+Requirements: Claude Code, `git`, `gh` (signed in), and a CLI with a model for reviews (`opencode` by
+default; other CLIs for session roles are optional); Windows x64 or Linux
 x64/arm64 (macOS has no build). No Python.
 
 First the app. Windows: open the
@@ -122,7 +136,7 @@ Without that window (Linux, a build from source), `aiflow app` turns on the serv
 opens the panel. Its “Install app” button installs it as a separate app (PWA): its own window, an
 icon in the Start menu and on the taskbar, and a badge with the number of tasks waiting for you.
 
-The interface is in English or Russian: “Settings” at the bottom of the panel, or `"lang": "en"`
+The interface is in English or Russian: Settings → General in the panel, or `"lang": "en"`
 in `~/.aiflow/config.json`.
 
 ## Every day
