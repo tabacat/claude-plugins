@@ -69,8 +69,10 @@ public static class Usage
     /// <c>reviewer_usage</c>: the usage of the opencode reviewer of a task, in the shape of a Claude session's usage.
     /// With <paramref name="step"/> ("run time → board step") the answer has <c>steps</c>, the reviewer's cycles by step.
     /// </summary>
-    public static JsonObject? ReviewerUsage(Store store, string tid, Func<string?, string?>? step = null)
+    public static JsonObject? ReviewerUsage(Store store, string tid, Func<string?, string?>? step = null,
+        IReadOnlyDictionary<string, Price>? prices = null)
     {
+        prices ??= Prices.Table();
         var models = new JsonObject();
         var steps = new JsonObject();
         foreach (var run in ReviewerRuns(store, tid))
@@ -86,7 +88,6 @@ public static class Usage
             if (models[name] is not JsonObject m)
             {
                 m = Zero();
-                m["reported_cost"] = 0.0;
                 models[name] = m;
             }
 
@@ -95,7 +96,12 @@ public static class Usage
                 m[k] = Int(m[k]) + Int(run[k]);
             }
 
-            m["reported_cost"] = (Prices.Float(m["reported_cost"]) ?? 0) + (Prices.Float(Py.Or(run["cost"], 0)) ?? 0);
+            // the run's own price, or its tokens by the table; a run without a price adds nothing
+            if (Prices.RunCost(run, name, prices) is { } runCost)
+            {
+                m["reported_cost"] = (Prices.Float(m["reported_cost"]) ?? 0) + runCost;
+            }
+
             m["cycles"] = Int(m["cycles"]) + Int(run["steps"]);  // an opencode step is the same model cycle
         }
 

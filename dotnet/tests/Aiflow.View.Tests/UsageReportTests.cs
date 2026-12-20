@@ -91,6 +91,17 @@ public sealed class UsageReportTests : ViewCase
     }
 
     [Fact]
+    public void AReviewerRunWithCostZeroIsPricedFromItsTokens()
+    {
+        Add("a");
+        Directory.CreateDirectory(Path.Combine(Store.Runs, "a"));
+        PyJson.Write(Path.Combine(Store.Runs, "a", "reviewer.json"), J($$$"""
+            {"runs": [{"at": "{{{At(0, 2)}}}", "model": "opencode-go/deepseek-v4.1-flash", "steps": 1, "input": 1000000, "output": 1000000, "cache_read": 0, "cache_write": 0, "cost": 0.0}]}
+            """));
+        Assert.Equal(0.75, Single(Build("week"))["cost"]!.GetValue<double>(), 6);
+    }
+
+    [Fact]
     public void TheCoordinatorHasARowPerModel()
     {
         Usage.TrackCoordinator(Store, "s-coord", "c1", Clock);

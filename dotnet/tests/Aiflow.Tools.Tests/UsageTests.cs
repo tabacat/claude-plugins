@@ -123,9 +123,29 @@ public sealed class UsageTests : IDisposable
             """));
         var u = Usage.ReviewerUsage(_project.Store, "t1", at => at == "a" ? "2" : null)!;
         Assert.Equal(
-            """{"role": "reviewer", "model": "opencode", "models": {"go/flash": {"input": 300, "output": 30, "cache_read": 0, "cache_write": 0, "cache_write_1h": 0, "reported_cost": 0.5, "cycles": 4}, "opencode": {"input": 10, "output": 40, "cache_read": 0, "cache_write": 0, "cache_write_1h": 0, "reported_cost": 0.0, "cycles": 1}}, "cycles": 5, "steps": {"2": {"cycles": 4, "sub": 0}}}""",
+            """{"role": "reviewer", "model": "opencode", "models": {"go/flash": {"input": 300, "output": 30, "cache_read": 0, "cache_write": 0, "cache_write_1h": 0, "reported_cost": 0.5, "cycles": 4}, "opencode": {"input": 10, "output": 40, "cache_read": 0, "cache_write": 0, "cache_write_1h": 0, "cycles": 1}}, "cycles": 5, "steps": {"2": {"cycles": 4, "sub": 0}}}""",
             PyJson.Line(u));
         Assert.Equal(2, Usage.ReviewerRuns(_project.Store, "t1").Count);
+    }
+
+    [Fact]
+    public void ReviewerRunsWithCostZeroArePricedFromTheirTokens()
+    {
+        PyJson.Write(Path.Combine(_project.Store.Runs, "t2", "reviewer.json"), PyJson.Parse("""
+            {"runs": [{"model": "go/deepseek-v4.1-flash", "input": 1000000, "output": 1000000, "cache_read": 1000000, "cost": 0.0, "steps": 1},
+                      {"model": "go/deepseek-v4.1-flash", "input": 5, "cost": 2.0, "steps": 1},
+                      {"model": "sonnet", "round": 1},
+                      {"model": "go/unknown", "input": 10, "cost": 0.0},
+                      {"model": "go/unknown", "input": 10, "cost": 1.5}]}
+            """));
+        var u = Usage.ReviewerUsage(_project.Store, "t2")!;
+        var (priced, total, unknown) = Prices.Priced((JsonObject)u["models"]!, Prices.Table());
+        // flash: 0.15 + 0.60 + 0.003 from the table, plus the reported 2.0; unknown: the reported part only
+        Assert.Equal(0.753 + 2.0, (double)priced["go/deepseek-v4.1-flash"]!["cost"]!, 7);
+        Assert.Equal(1.5, (double)priced["go/unknown"]!["cost"]!, 7);
+        Assert.Equal(0.0, (double)priced["sonnet"]!["cost"]!, 7);  // a one-shot run: no tokens, not unpriced
+        Assert.Equal(0.753 + 2.0 + 1.5, total, 7);
+        Assert.Empty(unknown);
     }
 
     [Fact]
