@@ -120,8 +120,8 @@ public static class UsageReport
                     review[model] = acc = new Acc(id, Lang.L($"{id} · ревью", $"{id} · review"), "reviewer", $"{model} · opencode");
                 }
 
-                // the opencode reviewer counts its price itself (0: a free model); its cycles are its steps
-                acc.Add(run, Py.Truthy(run["cost"]) ? Py.Float(run["cost"]) ?? 0 : 0, Formats.Count(run["steps"]));
+                // a reported cost is kept, a cost of 0 is priced from the tokens; its cycles are its steps
+                acc.Add(run, Prices.RunCost(run, model, prices) ?? 0, Formats.Count(run["steps"]));
             }
 
             rows.AddRange(review.Values);
