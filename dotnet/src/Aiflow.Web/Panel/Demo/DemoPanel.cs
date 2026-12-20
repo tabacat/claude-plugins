@@ -192,6 +192,18 @@ public sealed class DemoPanel(string scenario, TimeProvider time) : IActionTarge
                 return Json(DemoFixture.ProjectConfig(null));
             case "set_project_config":
                 return Json(DemoFixture.ProjectConfig(JsonNode.Parse(body.GetRawText()) as JsonObject));
+            case "get_default_config":
+                return Json(DemoFixture.DefaultConfig(null));
+            case "set_default_config":
+                return Json(DemoFixture.DefaultConfig(JsonNode.Parse(body.GetRawText()) as JsonObject));
+            case "set_ui_port":
+                // the demo stays where it is: the page has nowhere to follow
+                return Json(new JsonObject
+                {
+                    ["ok"] = true,
+                    ["ui_port"] = body.TryGetProperty("value", out var port) && port.ValueKind == JsonValueKind.Number && port.TryGetInt32(out var p) ? p : 8765,
+                    ["url"] = string.Empty,
+                });
             case "check_update":
                 return Json(DemoFixture.CheckUpdate());
             case "probe_project" when string.Equals(Str(body, "value")?.Trim(), NoGitFolder, StringComparison.OrdinalIgnoreCase):

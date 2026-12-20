@@ -66,6 +66,47 @@ public sealed class ServiceRoundTests : ServiceCase
     }
 
     [Fact]
+    public void Several_hurries_of_one_project_give_one_forced_pass()
+    {
+        var host = new ServiceHost(Seams);
+        host.Hurry("/r/a");
+        host.Hurry("/r/a");
+        host.Hurry("/r/a");
+        var order = new List<(string Root, bool Forced)>();
+
+        host.TickRound(["/r/a", "/r/b"], forced: false, (root, forced) => order.Add((root, forced)));
+
+        Assert.Equal([("/r/a", true), ("/r/b", false)], order);
+    }
+
+    [Fact]
+    public void Pipe_hurry_hurries_a_registered_project_only()
+    {
+        var host = new ServiceHost(Seams);
+        var known = Path.Combine(Path.GetTempPath(), "hurry-known-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(known);
+        try
+        {
+            new ServiceClient().Register(known);
+
+            var unknown = host.Answer(new JsonObject { ["cmd"] = "hurry", ["root"] = Path.Combine(known, "other") });
+            Assert.True(ServiceInstance.Ok(unknown));
+            Assert.False((bool)unknown["hurried"]!);
+            Assert.Empty(host.TakeUrgent());
+
+            var reply = host.Answer(new JsonObject { ["cmd"] = "hurry", ["root"] = known });
+            Assert.True((bool)reply["hurried"]!);
+            Assert.Single(host.TakeUrgent());
+
+            Assert.False(ServiceInstance.Ok(host.Answer(new JsonObject { ["cmd"] = "hurry" })));
+        }
+        finally
+        {
+            Directory.Delete(known, recursive: true);
+        }
+    }
+
+    [Fact]
     public void Take_urgent_gives_sorted_keys_once_and_hurry_wakes_the_loop()
     {
         var host = new ServiceHost(Seams);
@@ -290,7 +331,8 @@ public sealed class ServiceMigrationTests : ServiceCase
         host.MigrateConfig(Root);
 
         var config = (JsonObject)PyJson.Read(Path.Combine(Root, ".aiflow", "config.json"))!;
-        Assert.True(config.ContainsKey("tick_seconds"));
+        Assert.True(config.ContainsKey("max_rounds"));
+        Assert.False(config.ContainsKey("tick_seconds")); // a service setting, not a project option
         var told = Assert.Single(LoggedEvents(), e => Py.Str(e["kind"]) == "config");
         Assert.StartsWith($"aiflow {BuildInfo.Current}: в .aiflow/config.json добавлены настройки ", Py.Str(told["text"]), StringComparison.Ordinal);
     }
@@ -505,6 +547,63 @@ public sealed class ServicePanelTests : ServiceCase
 
         Assert.False(panel.Running);
         Assert.Equal(string.Empty, panel.Error);
+    }
+
+    [Fact]
+    public void A_changed_port_moves_the_panel_without_a_restart()
+    {
+        PyJson.Write(Path.Combine(Home, "config.json"), new JsonObject { ["ui_port"] = 0 });
+        using var panel = new PanelHost(new ServiceHost(Seams));
+        panel.Ensure();
+        Assert.False(panel.Running);
+
+        var port = FreePort();
+        PyJson.Write(Path.Combine(Home, "config.json"), new JsonObject { ["ui_port"] = port });
+        panel.Ensure();
+
+        Assert.True(panel.Running, panel.Error);
+        Assert.Equal(port, panel.Port);
+
+        PyJson.Write(Path.Combine(Home, "config.json"), new JsonObject { ["ui_port"] = 0 });
+        panel.Ensure();
+
+        Assert.False(panel.Running);
+        Assert.Equal(0, panel.Port);
+    }
+
+    [Fact]
+    public void Pass_interval_comes_from_the_service_settings_not_the_project()
+    {
+        PyJson.Write(Path.Combine(Home, "config.json"), new JsonObject { ["tick_seconds"] = 10 });
+        Store.SetConfig("tick_seconds", 600); // an old key of the project file: ignored
+        new ServiceClient(clock: Clock).Register(Root);
+        var ticks = 0;
+        var host = new ServiceHost(Seams with
+        {
+            Tick = _ =>
+            {
+                ticks++;
+                return [];
+            },
+        });
+
+        host.Round(Time.Iso());
+        Clock.Now += TimeSpan.FromSeconds(5);
+        host.Round(Time.Iso());
+        Clock.Now += TimeSpan.FromSeconds(6);
+        host.Round(Time.Iso());
+
+        Assert.Equal(2, ticks);
+        host.ReleaseProjects();
+    }
+
+    private static int FreePort()
+    {
+        var listener = new System.Net.Sockets.TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        listener.Stop();
+        return port;
     }
 }
 

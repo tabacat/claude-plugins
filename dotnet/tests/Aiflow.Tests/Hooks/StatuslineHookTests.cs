@@ -238,4 +238,49 @@ public sealed class StatuslineHookTests : HookCase
 
         Assert.Equal((0, string.Empty), (code, stdout.ToString()));
     }
+
+    private static JsonObject Window(double used, long resetsAt) => new() { ["used_percentage"] = used, ["resets_at"] = resetsAt };
+
+    private double Stored(string key) =>
+        (double)((JsonObject)PyJson.Read(SnapshotPath)!)["rate_limits"]![key]!["used_percentage"]!;
+
+    [Fact]
+    public void Older_session_never_lowers_the_use_of_the_same_window()
+    {
+        StatuslineHook.Record(Payload(Limits(40)), Home, TimeProvider.System);
+        StatuslineHook.Record(Payload(Limits(30)), Home, TimeProvider.System); // a session that had not seen the 40
+
+        Assert.Equal(40, Stored("five_hour"));
+
+        StatuslineHook.Record(Payload(Limits(45)), Home, TimeProvider.System);
+        Assert.Equal(45, Stored("five_hour"));
+    }
+
+    [Fact]
+    public void Later_reset_replaces_an_earlier_one_is_ignored_window_by_window()
+    {
+        var stored = new JsonObject { ["five_hour"] = Window(80, 1000), ["seven_day"] = Window(50, 9000) };
+
+        var newWindow = StatuslineHook.Merge(stored, new JsonObject { ["five_hour"] = Window(3, 19000), ["seven_day"] = Window(40, 9000) });
+        var stale = StatuslineHook.Merge(stored, new JsonObject { ["five_hour"] = Window(10, 500), ["seven_day"] = Window(60, 9030) });
+        var partial = StatuslineHook.Merge(stored, new JsonObject { ["five_hour"] = Window(85, 1000) });
+
+        Assert.Equal((3.0, 19000L), ((double)newWindow["five_hour"]!["used_percentage"]!, (long)newWindow["five_hour"]!["resets_at"]!));
+        Assert.Equal(50, (double)newWindow["seven_day"]!["used_percentage"]!); // same window: never lower
+        Assert.Equal((80.0, 1000L), ((double)stale["five_hour"]!["used_percentage"]!, (long)stale["five_hour"]!["resets_at"]!));
+        Assert.Equal(60, (double)stale["seven_day"]!["used_percentage"]!); // the same window within a minute, higher
+        Assert.Equal(85, (double)partial["five_hour"]!["used_percentage"]!);
+        Assert.Equal(50, (double)partial["seven_day"]!["used_percentage"]!); // a window the session did not send stays
+    }
+
+    [Fact]
+    public void Damaged_snapshot_is_replaced_and_the_hook_does_not_throw()
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(SnapshotPath)!);
+        File.WriteAllText(SnapshotPath, "{not json");
+
+        StatuslineHook.Record(Payload(Limits(12)), Home, TimeProvider.System);
+
+        Assert.Equal(12, Stored("five_hour"));
+    }
 }

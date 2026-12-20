@@ -1,6 +1,8 @@
 // Окно настроек проекта (макет ProjectSettings v2.4): все опции .aiflow/config.json по разделам.
 // Опции, их тексты и умолчания даёт служба (get_project_config); правки копятся в окне и уходят одним
 // set_project_config — только изменённые ключи; «Сбросить» + «Сохранить» убирает ключ из файла.
+// То же окно в режиме «по умолчанию для всех проектов» (макет DefaultSettings): файл службы ~/.aiflow/config.json,
+// get_default_config / set_default_config; S.psKey тогда — DEFAULTS.
 import { S } from "./state.js";
 import { $, CLOSE, T, esc, pl, plRu, pname, postAction, toastErr } from "./core.js";
 import { dialog, project, trapTab } from "./dialogs.js";
@@ -17,6 +19,8 @@ let defs = {};            // ключ → встроенное умолчани�
 let errs = {};            // ключ → отказ службы
 let sec = "gen", query = "", status = { kind: "" }, seq = 0, busy = false, pop = null, popQ = "";
 
+export const DEFAULTS = "\u0000defaults";  // S.psKey окна умолчаний: не ключ проекта
+const isDef = () => S.psKey === DEFAULTS;
 const box = () => $("pset");
 const J = (v) => JSON.stringify(v ?? null);
 const keysOf = (f) => f.controls.map(c => c.key);
@@ -83,7 +87,7 @@ function navHtml() {
 function headHtml(f, fid) {
   const changed = keysOf(f).some(k => J(cur[k].value) !== J(defs[k]));
   return `<div class="ps-fh"><span class="ps-lbl" id="psl-${fid}">${esc(f.label)}</span>`
-    + (changed ? `<span class="ps-nd"><span class="dot" aria-hidden="true"></span>${T("не по умолчанию", "not default")}</span>`
+    + (changed ? `<span class="ps-nd"><span class="dot" aria-hidden="true"></span>${isDef() ? T("не как в aiflow", "not as in aiflow") : T("не по умолчанию", "not default")}</span>`
       + `<button type="button" class="ps-b link" data-reset="${fid}" aria-label="${esc(T(`Сбросить «${f.label}» к значению по умолчанию`, `Reset “${f.label}” to the default`))}">${T("Сбросить", "Reset")}</button>`
       + `<span class="ps-def">${T("по умолчанию: ", "default: ")}${esc(defText(f))}</span>` : "")
     + `<code class="ps-keys">${keysOf(f).map(esc).join(" · ")}</code></div>`;
@@ -179,7 +183,8 @@ function render() {
   const shown = meta.sections.map(s => ({ s, fields: s.fields.map((f, i) => ({ f, fid: s.id + ":" + i })).filter(x => !q || match(x.f, q)) }))
     .filter(x => q ? x.fields.length : x.s.id === sec);
   const n = q ? shown.reduce((a, x) => a + x.fields.reduce((b, y) => b + y.f.controls.length, 0), 0) : Object.keys(cur).length;
-  $("pssub").innerHTML = T(`Все опции файла <code>${esc(meta.file)}</code> · `, `All options of <code>${esc(meta.file)}</code> · `) + esc(nOpts(n));
+  $("pssub").innerHTML = (isDef() ? T(`Файл службы <code>${esc(meta.file)}</code> · `, `Service file <code>${esc(meta.file)}</code> · `)
+    : T(`Все опции файла <code>${esc(meta.file)}</code> · `, `All options of <code>${esc(meta.file)}</code> · `)) + esc(nOpts(n));
   $("psnav").innerHTML = navHtml();
   $("psbody").innerHTML = shown.length ? shown.map(x => `<section class="ps-sec" aria-labelledby="pss-${esc(x.s.id)}"><h3 id="pss-${esc(x.s.id)}">${esc(x.s.title)}</h3>`
     + (x.s.intro ? `<p class="ps-intro">${esc(x.s.intro)}</p>` : "") + `<div class="ps-card">${x.fields.map(y => fieldHtml(y.f, y.fid)).join("")}</div></section>`).join("")
@@ -223,7 +228,11 @@ function foot() {
   const n = meta ? dirtyKeys().length : 0, st = $("psstatus");
   if (status.kind === "err") { st.className = "err"; st.textContent = status.text; }
   else if (n) { st.className = "dirty"; st.textContent = T("Не сохранено: ", "Not saved: ") + nOpts(n); }
-  else if (status.kind === "saved") { st.className = "saved"; st.textContent = T("Сохранено в .aiflow/config.json. Действует на сессии, запущенные после этого.", "Saved to .aiflow/config.json. Applies to sessions started after this."); }
+  else if (status.kind === "saved") {
+    st.className = "saved";
+    st.textContent = isDef() ? T("Сохранено. Получат новые проекты и новые опции.", "Saved. New projects and new options get these values.")
+      : T("Сохранено в .aiflow/config.json. Действует на сессии, запущенные после этого.", "Saved to .aiflow/config.json. Applies to sessions started after this.");
+  }
   else { st.className = ""; st.textContent = meta ? T("Изменений нет", "No changes") : ""; }
   $("psundo").disabled = $("pssave").disabled = !n || busy;
 }
@@ -241,9 +250,14 @@ function fill(d, keep) {
 }
 
 export function psTitle() {
+  if (isDef()) { $("psttl").textContent = T("Настройки по умолчанию для всех проектов", "Defaults for all projects"); return; }
   const p = project(S.psKey);
   $("psttl").textContent = T("Настройки проекта", "Project settings") + (p ? " — " + pname(p) : "");
 }
+
+// запрос окна: проект или файл службы
+const getReq = () => isDef() ? { action: "get_default_config" } : { action: "get_project_config", project: S.psKey };
+const setReq = (value) => isDef() ? { action: "set_default_config", value } : { action: "set_project_config", project: S.psKey, value };
 
 // keep — оставить несохранённые правки (перечитать тексты на новом языке)
 export async function loadSettings(keep = true) {
@@ -257,7 +271,7 @@ export async function loadSettings(keep = true) {
     foot();
   }
   try {
-    const d = await postAction({ action: "get_project_config", project: key });
+    const d = await postAction(getReq());
     if (my !== seq || S.psKey !== key) return;
     fill(d, keep && !!meta);
     render();
@@ -282,7 +296,7 @@ async function save() {
   const key = S.psKey, my = seq;
   busy = true; foot();
   try {
-    const d = await postAction({ action: "set_project_config", project: key, value: { set, reset } });  // value: сервер aiflow пересылает ноде только его
+    const d = await postAction(setReq({ set, reset }));  // value: сервер aiflow пересылает ноде только его
     if (my !== seq || S.psKey !== key) return;
     fill(d, false);
     errs = {}; status = { kind: "saved" }; pop = null;
@@ -324,6 +338,7 @@ export function openProjSettings(key) {
     document.body.classList.add("modal-open");
   }
   S.psKey = key;
+  $("psnote").hidden = !isDef();
   meta = null; saved = {}; cur = {}; defs = {}; errs = {};
   status = { kind: "" }; query = ""; pop = null; popQ = ""; sec = "gen"; busy = false;
   $("psq").value = "";
@@ -346,7 +361,7 @@ async function closeProjSettings() {
   document.removeEventListener("keydown", psKeys, true);
   document.body.classList.remove("modal-open");
   // кнопка из доски могла быть перерисована, пока окно было открыто: ищем по ключу проекта
-  const btn = [...document.querySelectorAll("[data-psettings]")].find(b => b.dataset.psettings === key);
+  const btn = key === DEFAULTS ? $("stdefbtn") : [...document.querySelectorAll("[data-psettings]")].find(b => b.dataset.psettings === key);
   if (btn) btn.focus();
 }
 

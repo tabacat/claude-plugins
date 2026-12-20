@@ -131,14 +131,21 @@ public static partial class StatuslineHook
     private static long? Number(JsonNode? node) =>
         node is JsonValue v && v.TryGetValue<double>(out var d) && double.IsFinite(d) ? (long)d : null;
 
-    /// <summary>Writes the snapshot or the marker of the statusline input <paramref name="data"/>.</summary>
+    /// <summary>Two <c>resets_at</c> within this many seconds are the same window.</summary>
+    public const double SameWindowSeconds = 60;
+
+    /// <summary>
+    /// Writes the snapshot or the marker of the statusline input <paramref name="data"/>. A snapshot is merged into the
+    /// file window by window (<see cref="Merge"/>): every queue session writes the file, and an idle one whose statusline
+    /// reruns gives its older, lower value.
+    /// </summary>
     public static void Record(JsonObject data, string home, TimeProvider clock)
     {
         var path = Path.Combine(home, "limits", "claude.json");
         if (data["rate_limits"] is JsonObject limits)
         {
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-            PyJson.Write(path, new JsonObject { ["captured_at"] = Time.Iso(clock), ["rate_limits"] = limits.DeepClone() });
+            PyJson.Write(path, new JsonObject { ["captured_at"] = Time.Iso(clock), ["rate_limits"] = Merge(Stored(path), limits) });
             return;
         }
 
@@ -156,6 +163,85 @@ public static partial class StatuslineHook
 
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         PyJson.Write(path, new JsonObject { ["captured_at"] = Time.Iso(clock), ["rate_limits"] = null });
+    }
+
+    /// <summary>
+    /// The windows of <paramref name="fresh"/> over those of <paramref name="stored"/>, one by one: a later
+    /// <c>resets_at</c> (a new window) replaces the stored one; an earlier one (a stale value of the previous window)
+    /// is ignored; the same window keeps the larger <c>used_percentage</c>, so the shown use never goes down. A window
+    /// the fresh input lacks stays as stored; a window without a reset time is taken as given.
+    /// </summary>
+    public static JsonObject Merge(JsonObject? stored, JsonObject fresh)
+    {
+        var merged = (JsonObject)fresh.DeepClone();
+        if (stored is null)
+        {
+            return merged;
+        }
+
+        foreach (var (key, old) in stored)
+        {
+            if (old is not JsonObject before)
+            {
+                continue;
+            }
+
+            if (merged[key] is not JsonObject now)
+            {
+                if (!merged.ContainsKey(key) || merged[key] is null)
+                {
+                    merged[key] = before.DeepClone();
+                }
+
+                continue;
+            }
+
+            if (Value(before["resets_at"]) is not { } oldReset || Value(now["resets_at"]) is not { } newReset)
+            {
+                continue;
+            }
+
+            if (newReset < oldReset - SameWindowSeconds)
+            {
+                merged[key] = before.DeepClone();
+            }
+            else if (newReset <= oldReset + SameWindowSeconds
+                && Value(before["used_percentage"]) is { } oldUsed
+                && (Value(now["used_percentage"]) is not { } newUsed || oldUsed > newUsed))
+            {
+                now["used_percentage"] = before["used_percentage"]!.DeepClone();
+            }
+        }
+
+        return merged;
+    }
+
+    // the rate_limits of the file, or null: no file, a marker, a damaged or unreadable file
+    private static JsonObject? Stored(string path)
+    {
+        try
+        {
+            return File.Exists(path) ? (PyJson.Read(path) as JsonObject)?["rate_limits"] as JsonObject : null;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
+        {
+            return null;
+        }
+    }
+
+    // a finite number, whether parsed (a JSON element) or built in memory (int, long, double)
+    private static double? Value(JsonNode? node)
+    {
+        if (node is not JsonValue v)
+        {
+            return null;
+        }
+
+        double? d = v.TryGetValue<double>(out var x) ? x
+            : v.TryGetValue<long>(out var l) ? l
+            : v.TryGetValue<int>(out var i) ? i
+            : null;
+        return d is { } n && double.IsFinite(n) ? n : null;
     }
 
     /// <summary>

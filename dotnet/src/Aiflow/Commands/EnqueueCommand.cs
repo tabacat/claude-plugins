@@ -315,10 +315,16 @@ public static partial class EnqueueCommand
             c.Print(L($"{then} ждёт: ", $"{then} waits for: ") + string.Join(", ", deps));
         }
 
-        if (!CliContext.MonitorRuns(store))
+        var monitorRuns = CliContext.MonitorRuns(store);
+        if (!monitorRuns)
         {
             c.Print(L("Монитор не запущен: в сессии оркестратора выполните /aiflow:resume.",
                 "The monitor is not running: run /aiflow:resume in the orchestrator session."));
+        }
+        else
+        {
+            // pass the queue of the project now, not in its turn: one wake for a single task and for a batch
+            c.Seams.Service.Poke(store.Root);
         }
 
         // the links for the answer of the orchestrator: the session is named in the answer, and it should run by then
@@ -547,13 +553,10 @@ public static partial class EnqueueCommand
         {
             try
             {
-                // pass the queue of the project now, not in its turn
-                if (service.PanelAction(baseUrl, "tick", string.Empty, key).Ok)
-                {
-                    var time = c.Seams.Time;
-                    started = WaitPlannerSessions(root, ids, limit ?? WaitSeconds, poll, c.Seams.Sleep,
-                        () => time.GetTimestamp() / (double)time.TimestampFrequency);
-                }
+                // the service was woken by the caller (through its pipe); here only the wait for the sessions
+                var time = c.Seams.Time;
+                started = WaitPlannerSessions(root, ids, limit ?? WaitSeconds, poll, c.Seams.Sleep,
+                    () => time.GetTimestamp() / (double)time.TimestampFrequency);
             }
             catch (Exception e) when (e is not OutOfMemoryException)
             {
