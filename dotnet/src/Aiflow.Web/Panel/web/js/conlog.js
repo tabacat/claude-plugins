@@ -18,12 +18,12 @@ function flush(keepalive) {
       body: JSON.stringify({ lines }) }).catch(() => {});
   } catch (e) { /* the log is optional */ }
 }
-// ev — event name; c — the console tab (its key, task, session, terminal and view are added); extra — event fields
+// ev — event name; c — the console tab (its key, task, session, terminal are added); extra — event fields
 export function conLog(ev, c, extra) {
   if (SERVER) return;
   try {
     const line = { ev, win: CON_WIN || "panel" };
-    if (c) Object.assign(line, { tab: c.key, project: c.project, task: c.task, sid: c.sid, kind: c.kind, view: c.view, state: c.state, conn: c.conn, terminal: c.terminal });
+    if (c) Object.assign(line, { tab: c.key, project: c.project, task: c.task, sid: c.sid, kind: c.kind, state: c.state, conn: c.conn, terminal: c.terminal });
     if (extra) Object.assign(line, extra);
     if (queue.length >= MAX_QUEUE) queue.shift();
     queue.push(line);

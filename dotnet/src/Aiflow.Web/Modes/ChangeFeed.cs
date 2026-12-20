@@ -102,19 +102,11 @@ public interface IEventSink
 }
 
 /// <summary>
-/// What the local panel takes from the service layer and cannot build itself: the transcripts of the sessions of a task
-/// (Claude logs, the opencode database of the reviewer) and the chat interface of the MCP server (<c>/app-preview</c>,
-/// <c>/app-data</c>). Without one these routes answer 404.
+/// What the local panel takes from the service layer and cannot build itself: the chat interface of the MCP server
+/// (<c>/app-preview</c>, <c>/app-data</c>). Without one these routes answer 404.
 /// </summary>
 public interface IPanelTools
 {
-    /// <summary>
-    /// <c>/api/transcript</c> of the task <paramref name="taskId"/> of <paramref name="store"/>: the session
-    /// <paramref name="sid"/> (an entry of <c>sessions</c> or a reviewer session), or the subagent
-    /// <paramref name="agent"/> called by the sessions of the task. 404 when the task has no such session.
-    /// </summary>
-    (int Status, System.Text.Json.Nodes.JsonObject Body) Transcript(Aiflow.Core.Store store, string taskId, string sid, string? agent);
-
     /// <summary><c>call_tool</c> of the MCP server: the result of <c>aiflow_tasks</c> or <c>aiflow_usage</c>.</summary>
     System.Text.Json.Nodes.JsonObject CallTool(string name, System.Text.Json.Nodes.JsonObject args);
 

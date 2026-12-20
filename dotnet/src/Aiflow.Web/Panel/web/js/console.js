@@ -61,17 +61,15 @@ async function conElsewhere(terminal, quiet) {
 
 export function conSave() {
   if (CON_WIN) return;  // окно консоли не трогает вкладки панели
-  const tabs = CON.tabs.map(c => ({ project: c.project, task: c.task, sid: c.sid, terminal: c.terminal, kind: c.kind, key: c.sel, view: c.view }));
+  const tabs = CON.tabs.map(c => ({ project: c.project, task: c.task, sid: c.sid, terminal: c.terminal, kind: c.kind }));
   try { localStorage.setItem(CON_KEY, JSON.stringify({ tabs, active: CON.active, wide: CON.wide })); } catch (e) {}
 }
 export function conAdd(project, task, kind) {
   const key = conKey(project, task);
   let c = conTab(key);
   if (!c) {
-    // view: term — терминал службы; text — текст сессии без терминала (ревью opencode, завершённая сессия Claude),
-    // sel — ключ выбранной сессии из session_steps (в виде text)
     c = { key, project, task: task || null, kind, sid: null, terminal: null, state: "none", exitCode: null, conn: "", busy: false,
-      term: null, fit: null, el: null, ws: null, view: "term", sel: null };
+      term: null, fit: null, el: null, ws: null };
     CON.tabs.push(c);
   }
   return c;
@@ -356,8 +354,6 @@ export async function conOpen(action, project, task, sid, quiet) {
     if (await conElsewhere(d.terminal, quiet)) { if (had) had.busy = false; return; }
     const c = conAdd(project, tid, d.kind);
     c.busy = false;
-    c.view = "term";
-    c.sel = null;
     conBind(c, d.terminal || null, d.sid, d.kind);
     if (!quiet || CON.active === c.key) conShow(c.key);
     else { conSave(); conPaint(); boardRepaint(); }
@@ -472,13 +468,11 @@ async function conDocked(m) {
   const c = conAdd(m.project, m.task || null, m.kind || (m.task ? "attach" : "coordinator"));
   if (m.terminal) {
     if (c.terminal && c.terminal !== m.terminal) await conDetach(c);  // у вкладки была другая консоль: её attach не нужен
-    c.view = "term";
-    c.sel = null;
     conBind(c, m.terminal, m.sid, m.kind);
-  } else if (m.view === "text" && m.sel && c.task) {  // в окне был текст завершённой сессии
+  } else if (m.view === "text" && c.task) {  // старое окно: в нём был текст завершённой сессии — вкладка в терминале «завершена»
     if (c.terminal) await conDetach(c);
-    Object.assign(c, { view: "text", sel: m.sel, sid: m.sid || c.sid, state: "exited" });
-    conLog("view_text", c, { why: "docked" });
+    Object.assign(c, { sid: m.sid || c.sid, state: "exited" });
+    conLog("docked", c, { why: "old text view" });
   }
   conOutDrop(m.terminal);
   conShow(c.key);
@@ -502,7 +496,7 @@ export function conDock() {
   // если панелью станет само окно, она откроет эту вкладку (conRestore), а не список без активной вкладки
   try { sessionStorage.setItem(CON_DOCK_KEY, c.key); } catch (e) {}
   if (!CON_BC) return location.replace("/");
-  CON_BC.postMessage({ type: "dock", ref: S.conDocking, terminal: c.terminal, project: c.project, task: c.task, kind: c.kind, sid: c.sid, view: c.view, sel: c.sel });
+  CON_BC.postMessage({ type: "dock", ref: S.conDocking, terminal: c.terminal, project: c.project, task: c.task, kind: c.kind, sid: c.sid });
   conDockTimer = setTimeout(() => location.replace("/"), 1500);
   conPaint();
 }

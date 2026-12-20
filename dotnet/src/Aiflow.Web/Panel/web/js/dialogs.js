@@ -1,11 +1,10 @@
-// Windows: confirm and input dialogs, the session transcript, amend, files, cancel, add and remove project.
+// Windows: confirm and input dialogs, the log viewer, amend, files, cancel, add and remove project.
 // Moved from the inline script of ui.html; main.js calls initDialogs() in the old statement order.
 import { S } from "./state.js";
-import { $, CLOSE, DESKTOP, T, TOKEN, api, esc, pl, plRu, postAction, toast, toastErr } from "./core.js";
-import { act, newestCreatedFirst, time } from "./actions.js";
+import { $, CLOSE, DESKTOP, T, TOKEN, esc, pl, plRu, postAction, toast, toastErr } from "./core.js";
+import { act, newestCreatedFirst } from "./actions.js";
 import { isEnded, setSel } from "./columns.js";
 import { depTask } from "./deps.js";
-import { hhmm } from "./version.js";
 import { load } from "./load.js";
 
 // ---------- окна ----------
@@ -131,102 +130,18 @@ export async function afterTask(key, id) {
   if (value) for (const v of value) await act("after", key, id, v);
 }
 
-// Переписка любой сессии задачи — только чтение: панель не пишет в сессию и не будит её.
-export const viewer = { key: null, id: null, sid: null, timer: null, shown: "", open: new Set(), subs: {} };
+// Окно просмотра (#viewer): им пользуется только вывод after_merge (ci.js).
+export const viewer = { key: null, id: null, timer: null, shown: "" };
 export const ROLE_NAME = { planner: () => T("Планировщик", "Planner"), worker: () => T("Исполнитель", "Worker"),
                     reviewer: () => T("Ревьюер", "Reviewer") };
 
-function sessionLabel(s) {
-  const live = s.state === "working" ? T(" · работает", " · working") : "";
-  const why = s.purpose ? " · " + s.purpose : "";  // зачем будили: правки по ревью, CI…; у ревьюера — план или код
-  const rounds = s.rounds > 1 ? T(` · раундов: ${s.rounds}`, ` · ${s.rounds} rounds`) : "";
-  return `${(ROLE_NAME[s.role] || (() => s.role))()} ${s.n}${why} · ${time(s.started_at)}${s.model ? " · " + s.model : ""}${rounds}${live}`;
-}
-
-export function openSessions(key, id) {
-  const t = findTask(key, id);
-  const list = (t && t.sessions) || [];
-  if (!list.length) return toast(T("У задачи ещё нет сессий", "The task has no sessions yet"));
-  $("vsel").hidden = false;
-  Object.assign(viewer, { mode: "", key, id, shown: "", open: new Set(), subs: {}, back: document.activeElement });
-  $("vttl").textContent = `${id}: ${t.title || ""}`;
-  $("vsel").innerHTML = list.map(s => `<option value="${esc(s.id)}">${esc(sessionLabel(s))}</option>`).join("");
-  viewer.sid = list[list.length - 1].id;
-  $("vsel").value = viewer.sid;
-  $("viewer").hidden = false;
-  $("vclose").focus();
-  loadTranscript(true);
-  clearInterval(viewer.timer);
-  viewer.timer = setInterval(() => {  // работающая сессия дописывается: перечитываем
-    const s = ((findTask(viewer.key, viewer.id) || {}).sessions || []).find(x => x.id === viewer.sid);
-    if (s && s.state === "working") loadTranscript(false);
-  }, 5000);
-}
-
-function closeSessions() {
+function closeViewer() {
   clearInterval(viewer.timer);
   viewer.mode = "";
   $("vsel").hidden = false;
   $("viewer").hidden = true;
   $("vmsgs").innerHTML = "";
   restoreFocus(viewer.back);
-}
-
-async function loadTranscript(scroll) {
-  const box = $("vmsgs");
-  const sid = viewer.sid;
-  let data;
-  try {
-    data = (await api("GET", `/api/transcript?project=${encodeURIComponent(viewer.key)}&id=${encodeURIComponent(viewer.id)}&sid=${encodeURIComponent(sid)}`)).data;
-  } catch (e) {
-    box.innerHTML = `<div class="empty">${esc(T("Не удалось прочитать сессию: ", "Could not read the session: ") + e.message)}</div>`;
-    return;
-  }
-  if (sid !== viewer.sid || $("viewer").hidden) return;  // пока читали, выбрали другую или закрыли
-  const key = sid + ":" + data.total;
-  if (key === viewer.shown) return;
-  viewer.shown = key;
-  const atEnd = box.scrollHeight - box.scrollTop - box.clientHeight < 40;
-  const msgs = data.messages || [];
-  const head = data.total > msgs.length ? `<div class="empty">${esc(T(`Показаны последние ${msgs.length} из ${data.total}`, `The last ${msgs.length} of ${data.total} are shown`))}</div>` : "";
-  box.innerHTML = head + (msgs.length ? msgsHtml(msgs) : `<div class="empty">${esc(data.found ? T("В сессии ещё нет сообщений", "The session has no messages yet") : T("Журнал сессии не найден", "The session log is not found"))}</div>`);
-  for (const aid of viewer.open) showSub(aid, false);  // раскрытые сабагенты остаются раскрытыми после перечитывания
-  if (scroll || atEnd) box.scrollTop = box.scrollHeight;
-}
-
-export function msgsHtml(msgs) {
-  return msgs.map(m => {
-    // время сообщения — ЧЧ:ММ, как в макете переписки (кто пишет, видно по цвету пузыря)
-    const when = `<span class="when">${esc(hhmm(m.at))}</span>`;
-    const long = m.who === "user" && m.text.length > 1200;  // задание задачи — длинное: свёрнуто
-    const body = long ? `<details><summary>${esc(m.text.slice(0, 300))}…</summary>${esc(m.text)}</details>` : esc(m.text);
-    // вызов агента (Explore, aiflow:explorer…): его переписка — по кнопке, под строкой вызова
-    const sub = m.agent ? `<button type="button" class="sub-btn" data-agent="${esc(m.agent)}">${viewer.open.has(m.agent) ? T("Сабагент: скрыть", "Subagent: hide") : T("Сабагент: показать", "Subagent: show")}</button></div><div class="sub" data-sub="${esc(m.agent)}" hidden>` : "";
-    return `<div class="msg ${m.who}">${when}${body}${sub}</div>`;
-  }).join("");
-}
-
-// Переписка сабагента: из кэша сразу, затем перечитать (агент работающей сессии ещё пишет)
-async function showSub(aid, fresh) {
-  const box = document.querySelector(`#vmsgs [data-sub="${CSS.escape(aid)}"]`);
-  if (!box) return;
-  box.hidden = false;
-  if (viewer.subs[aid]) box.innerHTML = viewer.subs[aid];
-  else box.innerHTML = `<div class="empty">${esc(T("Читаю…", "Reading…"))}</div>`;
-  if (viewer.subs[aid] && !fresh) return;
-  const sid = viewer.sid;
-  let data;
-  try {
-    data = (await api("GET", `/api/transcript?project=${encodeURIComponent(viewer.key)}&id=${encodeURIComponent(viewer.id)}&sid=${encodeURIComponent(sid)}&agent=${encodeURIComponent(aid)}`)).data;
-  } catch (e) {
-    box.innerHTML = `<div class="empty">${esc(T("Не удалось прочитать сабагента: ", "Could not read the subagent: ") + e.message)}</div>`;
-    return;
-  }
-  if (sid !== viewer.sid) return;
-  const msgs = data.messages || [];
-  viewer.subs[aid] = msgs.length ? msgsHtml(msgs) : `<div class="empty">${esc(data.found ? T("У сабагента ещё нет сообщений", "The subagent has no messages yet") : T("Журнал сабагента не найден", "The subagent log is not found"))}</div>`;
-  const now = document.querySelector(`#vmsgs [data-sub="${CSS.escape(aid)}"]`);
-  if (now && viewer.open.has(aid)) now.innerHTML = viewer.subs[aid];
 }
 
 export async function amendTask(key, id) {
@@ -436,28 +351,11 @@ export function initDialogs() {
     win.addEventListener("click", e => { if (e.target.closest("[data-legend-close]")) close(); });
   }
 
-  $("vmsgs").addEventListener("click", e => {
-    const b = e.target.closest(".sub-btn");
-    if (!b) return;
-    const aid = b.dataset.agent;
-    if (viewer.open.has(aid)) {
-      viewer.open.delete(aid);
-      const box = document.querySelector(`#vmsgs [data-sub="${CSS.escape(aid)}"]`);
-      if (box) box.hidden = true;
-      b.textContent = T("Сабагент: показать", "Subagent: show");
-    } else {
-      viewer.open.add(aid);
-      b.textContent = T("Сабагент: скрыть", "Subagent: hide");
-      showSub(aid, true);
-    }
-  });
-
-  $("vsel").addEventListener("change", e => { viewer.sid = e.target.value; viewer.shown = ""; viewer.open = new Set(); viewer.subs = {}; loadTranscript(true); });
-  $("vclose").addEventListener("click", closeSessions);
-  $("viewer").addEventListener("click", e => { if (e.target.id === "viewer") closeSessions(); });
+  $("vclose").addEventListener("click", closeViewer);
+  $("viewer").addEventListener("click", e => { if (e.target.id === "viewer") closeViewer(); });
   document.addEventListener("keydown", e => {
     if ($("viewer").hidden) return;
-    if (e.key === "Escape") return closeSessions();
+    if (e.key === "Escape") return closeViewer();
     trapTab(e, $("viewer").querySelector(".box"));
   });
 }

@@ -332,28 +332,6 @@ public static class DemoFixture
         };
     }
 
-    /// <summary>The answer of <c>/api/transcript</c>: one short sample session, whatever is asked.</summary>
-    public static JsonObject Transcript(DateTimeOffset now)
-    {
-        var messages = new JsonArray(
-            Message("user", "Задача cache-cart-totals: кешировать итоги корзины. План — в описании PR.", now, 38),
-            Message("model", "Читаю план и код корзины: итоги считаются в cart/totals.py на каждый запрос.", now, 37),
-            Message("tool", "Read cart/totals.py", now, 37),
-            Message("model", "Добавляю totals_cache.py с кешем на ключ корзины и сбросом при изменении позиций.", now, 30),
-            Message("tool", "Edit cart/totals_cache.py", now, 29),
-            Message("model", "Пишу тесты для totals_cache.py: попадание в кеш, сброс, пустая корзина.", now, 4));
-        return new JsonObject
-        {
-            ["id"] = "demo-session",
-            ["name"] = "worker · cache-cart-totals",
-            ["model"] = "sonnet",
-            ["started_at"] = Ago(now, 38),
-            ["messages"] = messages,
-            ["total"] = messages.Count,
-            ["found"] = true,
-        };
-    }
-
     /// <summary>
     /// The answer of an open action (<c>open_session</c>, <c>open_reviewer</c>, <c>open_orchestrator</c>) in the scenario
     /// <see cref="ConsoleName"/>, in the shape of the service: <c>{ok, terminal, kind, sid}</c>. A task without a session
@@ -435,50 +413,6 @@ public static class DemoFixture
             },
         };
         return string.Join("\r\n", lines) + "\r\n";
-    }
-
-    /// <summary>
-    /// The answer of <c>/api/transcript</c> in the scenario <see cref="ConsoleName"/>: a short session for each sid, the
-    /// conversation of a subagent for <paramref name="agent"/>.
-    /// </summary>
-    public static JsonObject ConsoleTranscript(DateTimeOffset now, string? sid, string? agent)
-    {
-        JsonArray messages;
-        if (agent is { Length: > 0 })
-        {
-            messages = new JsonArray(
-                Message("user", "Найди, где считаются итоги корзины и кто их вызывает.", now, 36),
-                Message("assistant", "cart/totals.py: total_for(cart) — вызывают checkout/view.py и api/cart.py.", now, 35));
-        }
-        else if (sid is not null && sid.Contains("review", StringComparison.Ordinal))
-        {
-            messages = new JsonArray(
-                Message("user", "Ревью PR: план в описании, дифф ниже.", now, 70),
-                Message("assistant", "Замечание: курсор страницы не проверяется на пустом списке. Остальное в порядке.", now, 64));
-        }
-        else
-        {
-            var explore = Message("tool", "Agent Explore: где считаются итоги корзины", now, 36);
-            explore["agent"] = "demo-agent";
-            messages = new JsonArray(
-                Message("user", "Задача: кешировать итоги корзины. План — в описании PR.", now, 38),
-                Message("assistant", "Читаю план и код корзины.", now, 37),
-                explore,
-                Message("assistant", "Итоги считаются в cart/totals.py на каждый запрос. Добавляю кеш на ключ корзины.", now, 30),
-                Message("tool", "Edit cart/totals_cache.py", now, 29),
-                Message("assistant", "Готово: кеш, сброс при изменении позиций и тесты.", now, 4));
-        }
-
-        return new JsonObject
-        {
-            ["id"] = sid ?? "demo-session",
-            ["name"] = sid ?? "demo-session",
-            ["model"] = "sonnet",
-            ["started_at"] = Ago(now, 38),
-            ["messages"] = messages,
-            ["total"] = messages.Count,
-            ["found"] = true,
-        };
     }
 
     /// <summary>The answer of <c>/api/script_log</c>: the output of one finished command.</summary>
@@ -1449,13 +1383,6 @@ public static class DemoFixture
             ["at"] = Ago(now, 8),
             ["url"] = null,
         })]),
-    };
-
-    private static JsonObject Message(string who, string text, DateTimeOffset now, int minutesAgo) => new()
-    {
-        ["who"] = who,
-        ["text"] = text,
-        ["at"] = Ago(now, minutesAgo),
     };
 
     // a day of the charts: numbers that vary from day to day but are the same on every request; share — one project's part
