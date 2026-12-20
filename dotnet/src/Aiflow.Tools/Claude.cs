@@ -134,6 +134,7 @@ public sealed partial class Claude : IClaude
         IReadOnlyList<string>? dirs = null)
     {
         var cmd = new List<string> { Bin, "--bg" };
+        AddDirs(cmd, dirs);
         if (agent is not null)
         {
             cmd.AddRange(["--agent", agent]);
@@ -152,7 +153,6 @@ public sealed partial class Claude : IClaude
         }
 
         AddOptions(cmd, mode, model, effort);
-        AddDirs(cmd, dirs);
         if (!string.IsNullOrEmpty(system))
         {
             cmd.AddRange(["--append-system-prompt", system]);
@@ -171,7 +171,9 @@ public sealed partial class Claude : IClaude
     public (string? Sid, string Output) Resume(string sessionId, string? prompt, string? mode = null, string? cwd = null,
         string? model = null, string? effort = null, long window = 0, string? name = null, IReadOnlyList<string>? dirs = null)
     {
-        var cmd = new List<string> { Bin, "--resume", sessionId, "--bg", "--settings", ClaudeEnv.SessionSettings };
+        var cmd = new List<string> { Bin, "--resume", sessionId, "--bg" };
+        AddDirs(cmd, dirs);
+        cmd.AddRange(["--settings", ClaudeEnv.SessionSettings]);
         if (!string.IsNullOrEmpty(name))
         {
             // without a name Claude Code names the resumed session after the topic, and the task's tab is lost
@@ -184,7 +186,6 @@ public sealed partial class Claude : IClaude
         }
 
         AddOptions(cmd, mode, model, effort);
-        AddDirs(cmd, dirs);
         var where = !string.IsNullOrEmpty(cwd) && Directory.Exists(cwd) ? cwd : Root;
         if (prompt is not null)
         {
@@ -230,7 +231,8 @@ public sealed partial class Claude : IClaude
         }
     }
 
-    // --add-dir takes several values: one flag per folder keeps the prompt after it a positional argument
+    // --add-dir is variadic and swallows every following token up to the next option: the callers put it early,
+    // right before another option (--name, --agent, --settings), never right before the positional prompt
     private static void AddDirs(List<string> cmd, IReadOnlyList<string>? dirs)
     {
         foreach (var dir in dirs ?? [])

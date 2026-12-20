@@ -61,7 +61,7 @@ public sealed class LaunchTests
     }
 
     [Fact]
-    public void AttachedFoldersAreAddedOneFlagEachBeforeThePrompt()
+    public void AttachedFoldersAreAddedOneFlagEachAndAnOptionFollowsThem()
     {
         var runner = new RecordingRunner(call => RecordingRunner.Result(call, stdout: "backgrounded · abc12345"));
         var claude = new Claude(".", "claude", runner, NoEnv);
@@ -74,6 +74,9 @@ public sealed class LaunchTests
             var cmd = call.Cmd.ToList();
             var at = cmd.IndexOf("--add-dir");
             Assert.Equal(["--add-dir", "/data/design", "--add-dir", "/data/specs"], cmd.Skip(at).Take(4));
+
+            // --add-dir is variadic: the token after its last value must be an option, or the prompt becomes a folder
+            Assert.StartsWith("--", cmd[at + 4]);
             Assert.Equal(prompt, cmd[^1]);
         }
 
