@@ -397,10 +397,23 @@ public sealed partial class PanelActions
         PlanApproval.ApprovePlan(store, tid, gh); // open questions of the planner: refused with their list
         // The label is set; the queue pass that sees it comes seconds later. Mark the plan approved now, as the pass does
         // (AdvPlanReview takes the label or this mark), so the panel does not wait for the pass.
-        if (store.Task(tid) is { } task && Py.AsString(task["state"]) == "plan_review")
+        // Under the lock of the queue pass: a pass keeps its own copy of the tasks and saves it at the end, it would
+        // erase the mark. When the pass runs long, the mark is skipped: the label is set, the next pass approves.
+        var tickLock = new FileLock(Path.Combine(store.Runs, "tick.lock"), staleMinutes: 15, _c.Clock);
+        if (tickLock.Acquire(20))
         {
-            task["plan_approved"] = true;
-            store.SaveTask(task);
+            try
+            {
+                if (store.Task(tid) is { } task && Py.AsString(task["state"]) == "plan_review")
+                {
+                    task["plan_approved"] = true;
+                    store.SaveTask(task);
+                }
+            }
+            finally
+            {
+                tickLock.Release();
+            }
         }
 
         return Done(store);
