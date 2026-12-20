@@ -11,7 +11,7 @@ namespace Aiflow.Hooks;
 public static class HookCommand
 {
     /// <summary>The names of the hooks.</summary>
-    public static readonly string[] Names = ["search-guard", "prompt", "inbox", "statusline"];
+    public static readonly string[] Names = ["search-guard", "prompt", "inbox", "statusline", "session-end"];
 
     /// <summary>Runs the hook named by the first argument.</summary>
     public static int Run(IReadOnlyList<string> args, Stream stdin, TextWriter stdout, TextWriter stderr, CliSeams seams)
@@ -61,6 +61,7 @@ public static class HookCommand
             {
                 "search-guard" => SearchGuard.Answer(data, AiflowPaths.Home()),
                 "prompt" => PromptHook.Record(data, seams.Time),
+                "session-end" => SessionEndHook.Poke(data, seams),
                 _ => InboxHook.Deliver(data, AiflowPaths.Home(), seams.Time),
             };
         }

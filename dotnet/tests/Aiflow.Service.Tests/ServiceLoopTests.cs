@@ -66,6 +66,47 @@ public sealed class ServiceRoundTests : ServiceCase
     }
 
     [Fact]
+    public void Several_hurries_of_one_project_give_one_forced_pass()
+    {
+        var host = new ServiceHost(Seams);
+        host.Hurry("/r/a");
+        host.Hurry("/r/a");
+        host.Hurry("/r/a");
+        var order = new List<(string Root, bool Forced)>();
+
+        host.TickRound(["/r/a", "/r/b"], forced: false, (root, forced) => order.Add((root, forced)));
+
+        Assert.Equal([("/r/a", true), ("/r/b", false)], order);
+    }
+
+    [Fact]
+    public void Pipe_hurry_hurries_a_registered_project_only()
+    {
+        var host = new ServiceHost(Seams);
+        var known = Path.Combine(Path.GetTempPath(), "hurry-known-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(known);
+        try
+        {
+            new ServiceClient().Register(known);
+
+            var unknown = host.Answer(new JsonObject { ["cmd"] = "hurry", ["root"] = Path.Combine(known, "other") });
+            Assert.True(ServiceInstance.Ok(unknown));
+            Assert.False((bool)unknown["hurried"]!);
+            Assert.Empty(host.TakeUrgent());
+
+            var reply = host.Answer(new JsonObject { ["cmd"] = "hurry", ["root"] = known });
+            Assert.True((bool)reply["hurried"]!);
+            Assert.Single(host.TakeUrgent());
+
+            Assert.False(ServiceInstance.Ok(host.Answer(new JsonObject { ["cmd"] = "hurry" })));
+        }
+        finally
+        {
+            Directory.Delete(known, recursive: true);
+        }
+    }
+
+    [Fact]
     public void Take_urgent_gives_sorted_keys_once_and_hurry_wakes_the_loop()
     {
         var host = new ServiceHost(Seams);

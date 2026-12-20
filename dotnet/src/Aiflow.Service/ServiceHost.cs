@@ -615,6 +615,23 @@ public sealed class ServiceHost : IEventSink
                 }
 
                 return Show(url);
+            case "hurry":
+                // a local event (a session turn, a review, a queue command): pass that project at once. An unknown
+                // root is not hurried; the reply says so.
+                var hurryRoot = Py.AsString(request["root"]) ?? string.Empty;
+                if (hurryRoot.Length == 0)
+                {
+                    return ServiceChannel.Error("hurry needs a root");
+                }
+
+                var hurryKey = PanelLinks.ProjectKey(hurryRoot);
+                var known = Client.Projects().Any(r => PanelLinks.ProjectKey(r) == hurryKey);
+                if (known)
+                {
+                    Hurry(hurryRoot);
+                }
+
+                return new JsonObject { ["ok"] = true, ["hurried"] = known };
             case "stop":
                 LogLine("служба aiflow: команда stop");
                 RequestStop();
