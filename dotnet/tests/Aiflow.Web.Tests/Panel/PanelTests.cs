@@ -759,6 +759,23 @@ public sealed partial class PanelTests : IDisposable
     }
 
     [Fact]
+    public void An_attach_tab_keeps_the_last_session_screen_when_claude_attach_leaves_the_alternate_screen()
+    {
+        var console = PanelFiles.Read("js/console.js");
+
+        // every complete chunk goes through the alternate-screen filter
+        Assert.Contains("if (cut) conAltWrite(c, term, all.subarray(0, cut));", console, StringComparison.Ordinal);
+        // only an attach tab holds the leave of the alternate screen and what follows ("Session … has exited")
+        Assert.Contains("if (c.kind !== \"attach\") return term.write(bytes);", console, StringComparison.Ordinal);
+        Assert.Contains(@"CON_ALT_OFF = /\x1b\[\?(?:1049|1047|47)l/", console, StringComparison.Ordinal);
+        Assert.Contains("c.held = [bytes.subarray(from + off)];", console, StringComparison.Ordinal);
+        // the alternate screen came back: the held output is written as it came
+        Assert.Contains("for (const h of c.held) term.write(h);", console, StringComparison.Ordinal);
+        // a new connection forgets the held output: the service sends the whole scrollback again
+        Assert.Contains("hideT: null, defer: false, held: null });", console, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void An_idle_session_tab_reattaches_only_after_its_attach_ended()
     {
         var consolePanel = PanelFiles.Read("js/console-panel.js");
