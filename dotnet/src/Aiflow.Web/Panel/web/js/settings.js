@@ -6,6 +6,7 @@ import { dialog, field, project } from "./dialogs.js";
 import { setProjSort } from "./actions.js";
 import { hhmm } from "./version.js";
 import { load } from "./load.js";
+import { DEFAULTS, openProjSettings } from "./psettings.js";
 
 // Сервер aiflow: подключение этой машины как ноды. Состояние приходит в /api/state (поле node)
 export function showNode(n) {
@@ -36,13 +37,25 @@ function stPick(id, scroll) {
 // Настройки всей машины (консоль сессий, лимиты, ключ opencode): get_machine_settings не требует проекта — страница
 // работает и без проектов. Только локальная панель: на сервере эти карточки скрыты.
 let ms = null, msLoading = false;
-const msControls = () => [...document.querySelectorAll("#stopen .st-opt, #stkeep, #stwarn, #stpace, #stpoll, #st-lim [name=stout], #stocbtn")];
+const msControls = () => [...document.querySelectorAll("#stopen .st-opt, #stkeep, #stwarn, #stpace, #stpoll, #st-lim [name=stout], #stocbtn, #stport, #sttick")];
 function msLock(on) { for (const el of msControls()) el.disabled = on; }
 function msError(text) {
-  for (const id of ["stconerr", "stlimerr"]) { $(id).textContent = text; $(id).hidden = !text; }
+  for (const id of ["stgenerr", "stconerr", "stlimerr"]) { $(id).textContent = text; $(id).hidden = !text; }
+}
+const portUrl = (p) => `http://127.0.0.1:${p}`;
+let portMoving = false;  // пока панель переезжает на новый порт, подсказка показывает ход переезда
+function portHint() {
+  if (portMoving || !ms) return;
+  $("stporthint").textContent = ms.ui_port
+    ? T(`Адрес общей панели всех проектов: ${portUrl(ms.ui_port)}. Сменили — служба перенесёт панель на новый порт без перезапуска, эта страница перейдёт туда сама.`,
+      `The address of the shared panel of all projects: ${portUrl(ms.ui_port)}. Change it and the service moves the panel to the new port without a restart; this page follows by itself.`)
+    : T("Панель выключена: служба её не открывает.", "The panel is off: the service does not open it.");
 }
 function paintMachine() {
   if (!ms) return;
+  $("stport").value = String(ms.ui_port);
+  $("sttick").value = String(ms.tick_seconds);
+  portHint();
   for (const b of document.querySelectorAll("#stopen .st-opt")) b.setAttribute("aria-checked", b.dataset.open === ms.session_open ? "true" : "false");
   $("stkeep").checked = !!ms.console_keep_tabs;
   $("stwarn").value = String(ms.limits_warn_percent);
@@ -72,6 +85,50 @@ async function saveMachine(action, key, value) {
   paintMachine();
   try { await postAction({ action, value }); }
   catch (e) { ms[key] = old; paintMachine(); failToast(e); }
+}
+
+// Число из поля: целое в пределах или null (тогда поле возвращается к сохранённому значению)
+function intOf(el, min, max) {
+  const n = Number(el.value);
+  return el.value.trim() !== "" && Number.isInteger(n) && n >= min && n <= max ? n : null;
+}
+
+// Порт панели: служба переносит панель без перезапуска; страница ждёт новый адрес до 15 с и переходит туда.
+// Другой порт — другой источник: проверка — картинка нового адреса (CSP пускает картинки 127.0.0.1).
+const probe = (url) => new Promise(ok => {
+  const img = new Image();
+  const t = setTimeout(() => { img.src = ""; ok(false); }, 1500);
+  img.onload = () => { clearTimeout(t); ok(true); };
+  img.onerror = () => { clearTimeout(t); ok(false); };
+  img.src = `${url}icon-192.png?t=${Date.now()}`;
+});
+async function savePort() {
+  const v = intOf($("stport"), 0, 65535);
+  if (!ms) return;
+  if (v === null) { toastErr(T("Порт — целое число от 0 до 65535", "The port is a whole number from 0 to 65535")); return paintMachine(); }
+  if (v === ms.ui_port) return paintMachine();
+  if (v === 0 && !await dialog({
+    title: T("Выключить панель?", "Turn the panel off?"), ok: T("Выключить панель", "Turn the panel off"), danger: true,
+    body: `<p>${T("Служба закроет панель, и эта страница перестанет отвечать. Вернуть панель: <code>aiflow ui</code> или <code>ui_port</code> в <code>~/.aiflow/config.json</code>.",
+      "The service closes the panel and this page stops answering. To bring it back: <code>aiflow ui</code> or <code>ui_port</code> in <code>~/.aiflow/config.json</code>.")}</p>`,
+  })) return paintMachine();
+  let d;
+  try { d = await postAction({ action: "set_ui_port", value: v }); }
+  catch (e) { paintMachine(); return failToast(e); }
+  ms.ui_port = d.ui_port;
+  paintMachine();
+  if (!d.url) return;  // порт 0 (или демо): переходить некуда
+  portMoving = true;
+  const hint = $("stporthint");
+  hint.textContent = T(`Панель переезжает на ${d.url}…`, `The panel is moving to ${d.url}…`);
+  const until = Date.now() + 15000;
+  while (Date.now() < until) {
+    if (await probe(d.url)) { location.href = d.url + location.hash; return; }
+    await new Promise(r => setTimeout(r, 1000));
+  }
+  portMoving = false;
+  hint.innerHTML = esc(T("Панель не ответила на новом адресе за 15 с. Откройте её сами: ", "The panel did not answer at the new address in 15 s. Open it yourself: "))
+    + `<a class="st-link" href="${esc(d.url)}">${esc(d.url)}</a>`;
 }
 
 // Строки Claude и opencode: план, источник и время данных из /api/state.limits.providers; не ok — пояснение службы
@@ -206,6 +263,13 @@ export function initSettings() {
     to.focus();
     if (!to.disabled) saveMachine("set_session_open", "session_open", to.dataset.open);
   });
+  $("stport").addEventListener("change", savePort);
+  $("sttick").addEventListener("change", e => {
+    const v = intOf(e.target, 10, 86400);
+    if (v === null) { toastErr(T("Интервал — целое число секунд, не меньше 10", "The interval is a whole number of seconds, at least 10")); return paintMachine(); }
+    saveMachine("set_tick_seconds", "tick_seconds", v);
+  });
+  $("stdefbtn").addEventListener("click", () => openProjSettings(DEFAULTS));
   $("stkeep").addEventListener("change", e => saveMachine("set_console_keep_tabs", "console_keep_tabs", e.target.checked));
   $("stwarn").addEventListener("change", e => saveMachine("set_limits_warn_percent", "limits_warn_percent", Number(e.target.value)));
   $("stpace").addEventListener("change", e => saveMachine("set_limits_pace_notify", "limits_pace_notify", e.target.checked));

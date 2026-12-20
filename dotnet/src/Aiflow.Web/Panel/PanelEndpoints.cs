@@ -50,11 +50,12 @@ public static class PanelEndpoints
 
     /// <summary>
     /// <c>panel_csp(nonce)</c> of the local panel: the CSP of the hub without <c>form-action</c>, with
-    /// <c>worker-src 'self'</c> for the service worker of the local panel.
+    /// <c>worker-src 'self'</c> for the service worker of the local panel. Images of any local port: after a port change
+    /// the Settings page loads the icon of the new address to see that the panel answers there.
     /// </summary>
     public static string LocalContentSecurityPolicy(string nonce) =>
         "default-src 'self'; script-src 'nonce-" + nonce + "'; worker-src 'self'; style-src 'self' 'unsafe-inline'; "
-        + "img-src 'self' data:; connect-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'none'; "
+        + "img-src 'self' data: http://127.0.0.1:*; connect-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'none'; "
         + "frame-ancestors 'none'";
 
     private const string StaticCache = "public, max-age=86400";

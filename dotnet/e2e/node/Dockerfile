@@ -29,7 +29,8 @@ RUN chmod 755 /usr/local/bin/aiflow
 ENV AIFLOW_LANG=en
 
 # The stub project: a git repository with one commit, no remote, set up by the plugin's own init.
-# tick_seconds is the shortest the service allows, so the test sees queue passes quickly.
+# tick_seconds is the shortest the service allows, so the test sees queue passes quickly. It is a setting of the
+# service: it goes into the service file ~/.aiflow/config.json, not into the project.
 WORKDIR /work/webshop
 RUN git config --global user.name "aiflow e2e" \
     && git config --global user.email "e2e@example.invalid" \
@@ -39,8 +40,10 @@ RUN git config --global user.name "aiflow e2e" \
     && git add README.md \
     && git commit -qm "Initial commit" \
     && aiflow init \
-    && jq '.tick_seconds = 10' .aiflow/config.json > /tmp/config.json \
-    && mv /tmp/config.json .aiflow/config.json \
+    && mkdir -p "$HOME/.aiflow" \
+    && if [ -f "$HOME/.aiflow/config.json" ]; then cfg="$HOME/.aiflow/config.json"; else echo '{}' > /tmp/empty.json; cfg=/tmp/empty.json; fi \
+    && jq '.tick_seconds = 10' "$cfg" > /tmp/config.json \
+    && mv /tmp/config.json "$HOME/.aiflow/config.json" \
     && git add -A \
     && git commit -qm "aiflow init"
 
@@ -69,6 +72,7 @@ RUN git config --global user.name "aiflow e2e" \
     && git add README.md \
     && git commit -qm "Initial commit" \
     && aiflow init \
+    && : "the old engine reads tick_seconds from the project file" \
     && python3 -c "import json, pathlib; p = pathlib.Path('.aiflow/config.json'); c = json.loads(p.read_text()); c['tick_seconds'] = 10; p.write_text(json.dumps(c, indent=2))" \
     && git add -A \
     && git commit -qm "aiflow init"

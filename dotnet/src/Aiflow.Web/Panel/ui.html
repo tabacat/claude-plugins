@@ -173,6 +173,7 @@
   <nav class="st-nav" id="stnav" aria-label="Разделы настроек" data-en-aria-label="Settings sections">
     <button type="button" data-stsec="st-gen" id="stnav-gen" data-en="General">Общие</button>
     <button type="button" data-stsec="st-ver" data-en="Version and updates">Версия и обновления</button>
+    <button type="button" data-stsec="st-def" id="stnav-def"><span data-en="Project defaults">Проекты по умолчанию</span><span class="st-badge" data-en="new">новое</span></button>
     <button type="button" data-stsec="st-node" id="stnav-node" data-en="aiflow server">Сервер aiflow</button>
     <button type="button" data-stsec="st-con" id="stnav-con"><span data-en="Session console">Консоль сессий</span><span class="st-badge" data-en="new">новое</span></button>
     <button type="button" data-stsec="st-lim" id="stnav-lim"><span data-en="Limits">Лимиты</span><span class="st-badge" data-en="new">новое</span></button>
@@ -192,7 +193,14 @@
           <option value="en">English</option>
         </select></span>
         <span></span><span class="st-hint" data-en="For the whole service: the panel, notifications and queue events of all projects.">Для всей службы: панель, уведомления и события очереди всех проектов.</span>
+        <label for="stport" data-en="Panel port">Порт панели</label>
+        <span class="st-inl"><input id="stport" class="st-in st-num" type="number" min="0" max="65535" step="1"><span class="st-hint" data-en="0 — no panel">0 — без панели</span></span>
+        <span></span><span class="st-hint" id="stporthint"></span>
+        <label for="sttick" data-en="Queue poll interval">Интервал опроса очереди</label>
+        <span class="st-inl"><input id="sttick" class="st-in st-num" type="number" min="10" step="1"><span class="st-hint" data-en="s">с</span></span>
+        <span></span><span class="st-hint" data-en="How often the queue checks tasks, PRs and CI in all projects. Less often means fewer GitHub requests, but events arrive later. At least 10 s.">Как часто очередь проверяет задачи, PR и CI во всех проектах. Реже — меньше запросов к GitHub, но события доходят позже. Не меньше 10 с.</span>
       </div>
+      <span class="st-hint st-err" id="stgenerr" hidden></span>
     </section>
 
     <section class="st-card" id="st-ver" aria-labelledby="st-ver-h">
@@ -207,6 +215,15 @@
       </div>
       <span class="st-hint" id="verhint" style="white-space:pre-line"></span>
       <div class="st-plugs" id="plugrows"></div>
+    </section>
+
+    <section class="st-card" id="st-def" aria-labelledby="st-def-h">
+      <div class="st-h2row"><h2 id="st-def-h" data-en="Project defaults">Проекты по умолчанию</h2><span class="st-new" data-en="new">новое</span></div>
+      <div class="st-line st-defrow">
+        <span class="st-deftext" data-en="The same settings as a project's: models, review, CI, sessions, storage. New projects get these values when they are connected, and new options get them when aiflow updates; the projects' own values do not change.">Те же настройки, что у проекта: модели, ревью, CI, сессии, хранение. Их получают новые проекты при подключении и новые опции при обновлении aiflow; свои значения проектов не меняются.</span>
+        <button type="button" class="primary" id="stdefbtn" data-en="Default settings">Настройки по умолчанию</button>
+      </div>
+      <span class="st-hint"><span data-en="Stored in">Хранятся в</span> <code class="st-code">~/.aiflow/config.json</code><span data-en="; a project's own values are in its">; свои значения проекта — в его</span> <code class="st-code">.aiflow/config.json</code>.</span>
     </section>
 
     <section class="st-card" id="st-node" aria-labelledby="st-node-h">
@@ -306,6 +323,10 @@
     <input type="search" class="ps-in" id="psq" placeholder="Найти опцию: название или ключ" data-en-placeholder="Find an option: name or key" aria-label="Найти опцию" data-en-aria-label="Find an option" spellcheck="false" autocomplete="off">
     <button type="button" class="ps-x" id="psclose" aria-label="Закрыть" data-en-aria-label="Close"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 3.5l9 9M12.5 3.5l-9 9" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></button>
   </header>
+  <div class="psnote" id="psnote" hidden>
+    <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.25" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8 7.2v4M8 4.8v.1" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+    <span data-en="New projects get these values when they are connected, and new options get them when aiflow updates. The projects' own values do not change. Options that make sense only for a particular project (about the project, base branch, GitHub account, test and dev server commands) are not here.">Эти значения получают новые проекты при подключении и новые опции при обновлении aiflow. Свои значения проектов не меняются. Опций, которые имеют смысл только для конкретного проекта (о проекте, базовая ветка, аккаунт GitHub, команды тестов и dev-сервера), здесь нет.</span>
+  </div>
   <div class="psmain">
     <nav id="psnav" aria-label="Разделы настроек" data-en-aria-label="Settings sections"></nav>
     <div id="psbody"></div>

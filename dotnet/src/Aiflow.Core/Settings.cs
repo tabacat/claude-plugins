@@ -6,14 +6,13 @@ namespace Aiflow.Core;
 public static class Settings
 {
     // DEFAULT_CONFIG of aiflow_core.py, key for key and in the same order: Store.config and migrate_config write the
-    // keys in this order, and the files must equal the ones Python writes. The comments on the keys are in Python.
+    // keys in this order. The panel port and the queue pass interval are settings of the service (GlobalSettings), not of
+    // a project: a project file that still has them keeps them, unread.
     private const string DefaultConfigJson = """
         {
           "concurrency": 2,
-          "tick_seconds": 45,
           "remote": true,
           "base_branch": "master",
-          "ui_port": 8765,
           "permission_mode": "auto",
           "planner_model": "opus",
           "planner_effort": "medium",
