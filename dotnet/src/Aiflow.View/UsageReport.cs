@@ -51,7 +51,7 @@ public static class UsageReport
     /// <summary>
     /// The rows of one project for <paramref name="period"/>: <c>{tasks, unpriced}</c>. A task is there only with usage in
     /// the period. A Claude row has the price by the API prices (an unknown model is in <c>unpriced</c> and costs 0); a
-    /// reviewer row has the price the opencode run reported itself.
+    /// reviewer row keeps the positive cost its run reported and prices a run with cost 0 from its tokens by the table (<c>Prices.RunCost</c>); a run with no tokens costs 0.
     /// </summary>
     public static JsonObject Build(Store store, string period = "week", IReadOnlyList<JsonObject>? tasks = null,
         TimeProvider? clock = null)
@@ -120,8 +120,8 @@ public static class UsageReport
                     review[model] = acc = new Acc(id, Lang.L($"{id} · ревью", $"{id} · review"), "reviewer", $"{model} · opencode");
                 }
 
-                // the opencode reviewer counts its price itself (0: a free model); its cycles are its steps
-                acc.Add(run, Py.Truthy(run["cost"]) ? Py.Float(run["cost"]) ?? 0 : 0, Formats.Count(run["steps"]));
+                // a reported cost is kept, a cost of 0 is priced from the tokens; its cycles are its steps
+                acc.Add(run, Prices.RunCost(run, model, prices) ?? 0, Formats.Count(run["steps"]));
             }
 
             rows.AddRange(review.Values);

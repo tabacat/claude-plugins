@@ -147,10 +147,16 @@ public static class Daily
 
             foreach (var run in Usage.ReviewerRuns(store, Py.Str(t["id"])))
             {
-                // the opencode reviewer counts its price itself (0: a free model)
+                // a reported cost is kept; a cost of 0 (a subscription model) is priced from the tokens
                 var model = Py.Truthy(run["model"]) ? Py.Str(run["model"]) : "opencode";
-                Spend("reviewer", LocalDay(Py.AsString(run["at"]), clock), model, run,
-                    Py.Truthy(run["cost"]) ? Py.Float(run["cost"]) ?? 0 : 0);
+                var day = LocalDay(Py.AsString(run["at"]), clock);
+                var cost = Prices.RunCost(run, model, prices);
+                if (cost is null && day is not null && rows.ContainsKey(day))
+                {
+                    unpriced.Add(model);
+                }
+
+                Spend("reviewer", day, model, run, cost ?? 0);
             }
         }
 

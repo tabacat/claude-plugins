@@ -39,6 +39,39 @@ public sealed class PricesTests : IDisposable
     }
 
     [Fact]
+    public void ProviderPrefixIsStrippedWhenTheFullIdMatchesNothing()
+    {
+        var table = Prices.Table();
+        Assert.Equal(new Price(0.15, 0.60, 0.003), Prices.ModelPrice("opencode-go/deepseek-v4.1-flash", table));
+        Assert.Null(Prices.ModelPrice("opencode-go/mystery", table));
+        table["opencode-go/deepseek-v4.1-flash"] = new Price(9, 9, 9);  // the full id wins
+        Assert.Equal(9.0, Prices.ModelPrice("opencode-go/deepseek-v4.1-flash", table)!.Value.Input);
+    }
+
+    [Fact]
+    public void ReportedCostZeroIsPricedFromTokensAndNoTokensCostNothing()
+    {
+        var table = Prices.Table();
+        var stored = new JsonObject { ["input"] = M, ["output"] = M, ["reported_cost"] = 0.0 };
+        Assert.Equal(0.75, Prices.UsageCost("opencode-go/deepseek-v4.1-flash", stored, table)!.Value, 7);
+        stored["reported_cost"] = 3.0;
+        Assert.Equal(3.0, Prices.UsageCost("opencode-go/deepseek-v4.1-flash", stored, table)!.Value, 7);
+        Assert.Equal(0.0, Prices.UsageCost("sonnet", new JsonObject { ["model"] = "sonnet" }, table));
+        Assert.Equal(0.0, Prices.UsageCost("?", new JsonObject { ["input"] = 0, ["reported_cost"] = 0.0 }, table));
+    }
+
+    [Fact]
+    public void RunCostKeepsAPositiveCostAndPricesTheRest()
+    {
+        var table = Prices.Table();
+        const string flash = "opencode-go/deepseek-v4.1-flash";
+        Assert.Equal(0.42, Prices.RunCost(new JsonObject { ["input"] = 5, ["cost"] = 0.42 }, flash, table)!.Value, 7);
+        Assert.Equal(0.15, Prices.RunCost(new JsonObject { ["input"] = M, ["cost"] = 0.0 }, flash, table)!.Value, 7);
+        Assert.Null(Prices.RunCost(new JsonObject { ["input"] = M, ["cost"] = 0.0 }, "opencode", table));
+        Assert.Equal(0.0, Prices.RunCost(new JsonObject { ["round"] = 1 }, "sonnet", table));
+    }
+
+    [Fact]
     public void OwnPricesFromTheGlobalConfig()
     {
         PyJson.Write(Path.Combine(_env.AiflowHome, "config.json"), PyJson.Parse(
