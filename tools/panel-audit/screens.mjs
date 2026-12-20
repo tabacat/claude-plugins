@@ -452,7 +452,8 @@ export const SCREENS = {
 // ---------- attached project folders ----------
 // the chip row under the project heading (ProjectHeader «Папки проекта»); the demo board gives `analytics` a present and a missing folder
 SCREENS['folders-header'] = {
-  design: { file: 'project/ProjectHeader.dc.html', ready: `document.querySelector('[aria-label="Папки проекта"] button')`,
+  // BoardSplit: the first project heading is `analytics`, whose folders are those of the demo board
+  design: { file: 'project/BoardSplit.dc.html', ready: `document.querySelector('[aria-label="Папки проекта"] button')`,
     prelude: `const R = q('[aria-label="Папки проекта"]');`, anchor: 'R', shot: 'R' },
   panel: { path: '/?demo=board', ready: `document.querySelector('.frow .fchip')`,
     prelude: `const R = q('.frow');`, anchor: 'R', shot: 'R' },
@@ -473,7 +474,8 @@ const FOLDER_STATES = [
 SCREENS['folders-settings'] = {
   design: { ...SCREENS.psettings.design,
     setup: async (page) => { await page.locator('[role=dialog] nav .ps-nav', { hasText: 'Папки' }).first().click(); await page.waitForTimeout(200); },
-    prelude: `const R = q('[role=dialog]'), N = q('nav', R), B = N.nextElementSibling, S = q('section', R);` },
+    prelude: `const R = q('[role=dialog]'), N = q('nav', R), B = N.nextElementSibling, S = q('section', R),
+      CD = qa('code', S).slice(1);  // the first <code> is the key of the field, then one path for each card` },
   panel: { path: '/?demo=board', ready: `document.querySelector('[data-psettings]')`,
     // the demo state of the open project lists the folders of the board scenario; the cards need the statuses of the user's file
     routes: (page) => routeState(page, s => {
@@ -488,8 +490,20 @@ SCREENS['folders-settings'] = {
       await page.click('#psnav [data-sec="folders"]');
       await page.waitForSelector('#psbody .ps-fc');
     },
-    prelude: `const R = q('#pset .pswin'), N = q('#psnav'), B = q('#psbody'), S = q('.ps-sec', B);`, anchor: 'R' },
+    prelude: `const R = q('#pset .pswin'), N = q('#psnav'), B = q('#psbody'), S = q('.ps-sec', B),
+      C1 = q('.ps-fc', S), C3 = qa('.ps-fc', S)[2];`, anchor: 'R' },
   pairs: [
+    { name: 'card', d: `CD[0].parentElement`, p: 'C1', g: 'xywh', s: 'fill' },
+    { name: 'card icon', d: `q('svg', CD[0].parentElement)`, p: `q('svg', C1)`, g: 'xywh', s: 'color' },
+    { name: 'card label', d: `k(CD[0].parentElement, 0, 1)`, p: `q('.ps-fcl', C1)`, g: 'xyh', s: 'type' },
+    { name: 'access chip', d: `k(CD[0].parentElement, 0, 2)`, p: `q('.ps-acc', C1)`, g: 'xywh', s: 'type,fill' },
+    { name: 'roles', d: `k(CD[0].parentElement, 0, 3)`, p: `q('.ps-fcr', C1)`, g: 'xyh', s: 'type' },
+    { name: 'open button', d: `k(CD[0].parentElement, 0, 4, 0)`, p: `q('[data-fopen]', C1)`, g: 'xywh', s: 'type,fill' },
+    { name: 'path', d: `CD[0]`, p: `q('.ps-fcp', C1)`, g: 'xyh', s: 'type' },
+    { name: 'status line', d: `k(CD[0].parentElement, -1)`, p: `q('.ps-fcs', C1)`, g: 'xyh', s: 'type' },
+    { name: 'status dot', d: `k(CD[0].parentElement, -1, 0)`, p: `q('.ps-fdot', C1)`, g: 'xywh', s: 'fill' },
+    { name: 'missing card', d: `CD[2].parentElement`, p: 'C3', g: 'xywh', s: 'fill' },
+    { name: 'missing status', d: `k(CD[2].parentElement, -1, 1)`, p: `q('.ps-fst', C3)`, g: 'xyh', s: 'type' },
     { name: 'dialog', d: 'R', p: 'R', g: 'wh', s: 'fill' },
     { name: 'nav current', d: `q('.ps-nav[aria-current=true]', N)`, p: `q('.ps-nav[aria-current=true]', N)`, g: 'xywh', s: 'type,fill' },
     { name: 'section title', d: `q('h3', S)`, p: `q('h3', S)`, g: 'xyh', s: 'type' },

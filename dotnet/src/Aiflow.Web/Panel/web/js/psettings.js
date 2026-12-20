@@ -121,11 +121,18 @@ function refreshForm() {
 
 function repaintFolders(focus) {
   const fid = fidOfKey(FK);
-  if (!fid) return;
-  const a = document.activeElement, keep = a && a.matches && a.matches("[data-fp]") ? { n: a.dataset.fp, s: a.selectionStart, e: a.selectionEnd } : null;
-  repaint(fid, focus || (keep ? `[data-fp="${keep.n}"]` : undefined));
-  const el = keep && !focus && $("psbody").querySelector(`[data-fp="${keep.n}"]`);
-  if (el && keep.s != null) el.setSelectionRange(keep.s, keep.e);
+  if (!fid || !$("psbody").querySelector(`[data-fid="${fid}"]`)) return;  // поля папок нет на экране: окно не трогать
+  // фокус остаётся на том же элементе поля: ввод, кнопка формы или карточки
+  const a = document.activeElement, inField = a && a.closest && a.closest(`[data-fid="${fid}"]`);
+  let sel;
+  if (inField) {
+    for (const n of ["fp", "facc", "frole", "fopen", "fedit", "fdel", "fadd", "fsave", "fcancel", "fbrowse"]) {
+      if (n in a.dataset) { sel = `[data-${n}${a.dataset[n] ? `="${a.dataset[n]}"` : ""}]`; break; }
+    }
+  }
+  repaint(fid, focus || sel);
+  const el = inField && !focus && "fp" in a.dataset && $("psbody").querySelector(sel);
+  if (el && a.selectionStart != null) el.setSelectionRange(a.selectionStart, a.selectionEnd);
 }
 
 // после каждой загрузки доски (load.js): состояние папок на диске изменилось — перерисовать только их поле

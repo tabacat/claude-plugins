@@ -347,8 +347,8 @@ public static class DemoFixture
             ["test_command"] = "docker run --rm -v \"$(pwd)\":/src:ro webshop-tests {args}",
             ["folders"] = new JsonArray(
                 Folder(@"C:\Users\Winuser\.aiflow\design\shop-panel", "UI", "Макет панели: сверяться при задачах по интерфейсу. Что менять — в HANDOFF.md", "planner", "worker", "reviewer"),
-                Folder(@"D:\datasets\order-samples", "Примеры заказов", "Обезличенные заказы за 2026 — образцы для тестов выгрузки и отчётов", "worker"),
-                Folder(@"D:\specs\shop-api", "Спека API", "", "planner", "reviewer")),
+                Folder(@"D:\datasets\order-samples", "Примеры заказов", "Обезличенные заказы по типам (оплачен, возврат, отмена) — для тестов выгрузки и отчётов. Большие файлы, не копировать в репозиторий.", "worker"),
+                Folder(@"D:\specs\shop-api", "Спека API", "OpenAPI и договорённости с клиентами по формату ответов.", "planner", "reviewer")),
         };
         foreach (var (key, value) in request?["set"] as JsonObject ?? [])
         {
