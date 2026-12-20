@@ -131,6 +131,35 @@ public sealed class SessionMeterTests : IDisposable
     }
 
     [Fact]
+    public void DeferredColdReadOfALargeTranscriptReadsNoContent()
+    {
+        // about 8 MB of answers: a synchronous read would parse all of it
+        var text = new System.Text.StringBuilder();
+        for (var i = 0; text.Length < 8_000_000; i++)
+        {
+            text.Append(Msg($"m{i}", "claude-sonnet-5-5", 100_000, 0)).Append('\n');
+        }
+
+        var path = _env.Transcript("big.jsonl", text.ToString());
+        SessionMeter.Defer(new NoQueue());
+
+        // the file is held open without sharing: the deferred read only stats it, so it still answers at once
+        MeterReading reading;
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        using (new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+        {
+            reading = Read("big");
+        }
+
+        watch.Stop();
+        Assert.Equal(new MeterReading(new SessionMeta(null, null, null), true), reading);
+        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(2), $"{watch.Elapsed}");
+
+        // the background compute reads it all
+        Assert.True(SessionMeter.Refresh("big")!.Totals!.Tokens > 100_000 * 10);
+    }
+
+    [Fact]
     public void ASeededRowStandsWhileItsKeyMatches()
     {
         _env.Transcript("d2.jsonl", Msg("a", "claude-sonnet-5-5", 100_000, 0) + "\n");

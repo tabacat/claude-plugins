@@ -65,7 +65,12 @@ public sealed class SessionStore : IDisposable
                     );
                     """);
                 Exec(db, $"PRAGMA user_version={SchemaVersion};");
-                Exec(db, "PRAGMA quick_check;");
+                // most damage of the pages comes back as rows of the check, not as an error
+                if (Scalar(db, "PRAGMA quick_check;") is not "ok" and var check)
+                {
+                    throw new SqliteException($"quick_check: {check}", 11); // SQLITE_CORRUPT
+                }
+
                 return new SessionStore(db);
             }
             catch (SqliteException e)

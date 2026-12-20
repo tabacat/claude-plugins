@@ -52,6 +52,32 @@ public sealed class SessionStoreTests : IDisposable
     }
 
     [Fact]
+    public void Database_with_damaged_pages_is_moved_aside_too()
+    {
+        using (var store = Open())
+        {
+            for (var i = 0; i < 300; i++)
+            {
+                store.Save($"session-{i}", new MeterRow($"key-{i}", Totals(i + 1)), TimeProvider.System);
+            }
+        }
+
+        // the header and the schema stay readable; a page of the table is overwritten
+        var path = SessionStore.PathIn(_home);
+        var bytes = File.ReadAllBytes(path);
+        var pageSize = (bytes[16] << 8) | bytes[17];
+        Assert.True(bytes.Length >= pageSize * 3);
+        Array.Fill(bytes, (byte)0xFF, pageSize * 2, pageSize);
+        File.WriteAllBytes(path, bytes);
+
+        using var again = Open();
+
+        Assert.True(File.Exists(path + ".bad"));
+        Assert.Contains(_log, line => line.Contains("aiflow.db.bad", StringComparison.Ordinal));
+        Assert.Empty(again.All()); // created again: the numbers are computed anew
+    }
+
+    [Fact]
     public void Newer_schema_is_left_alone()
     {
         using (var store = Open())
