@@ -60,8 +60,11 @@ public sealed record ServiceSeams
     /// <summary>The running executable (<c>aiflow</c>): what <c>service --spawn</c> starts.</summary>
     public string? Executable { get; init; } = Environment.ProcessPath;
 
-    /// <summary>The version of this app (<see cref="BuildInfo.Version"/>): an older service is replaced by this one.</summary>
-    public string OwnVersion { get; init; } = BuildInfo.Version;
+    /// <summary>
+    /// The full version of this app (<see cref="BuildInfo.Current"/>, <c>2.3.0-12.gabc1234</c> for a pre-release): an
+    /// older service is replaced by this one.
+    /// </summary>
+    public string OwnVersion { get; init; } = BuildInfo.Current;
 
     /// <summary>The lines of the service log (<c>print(…, flush=True)</c>).</summary>
     public TextWriter Log { get; init; } = Console.Out;

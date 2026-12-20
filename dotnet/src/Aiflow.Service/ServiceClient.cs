@@ -95,13 +95,19 @@ public sealed class ServiceClient
     }
 
     /// <summary>
-    /// <c>_version_tuple</c> compared as Python tuples: the numbers between dots in order, a longer tuple is larger when
-    /// the shorter one is its start; a version with a part that is not a number is <c>(0,)</c>.
+    /// Compares two versions. The numeric core (before <c>-</c>; build metadata after <c>+</c> is dropped) compares as
+    /// <c>_version_tuple</c> of Python: the numbers between dots in order, a longer tuple is larger when the shorter one is
+    /// its start; a core with a part that is not a number is <c>(0,)</c>. With equal cores the pre-release part decides by
+    /// SemVer: no pre-release is above any pre-release (<c>2.3.0 &gt; 2.3.0-99.gabc1234</c>); the dot-separated
+    /// identifiers compare in order, numbers numerically, text ordinally, a number below text, and a shorter list is
+    /// lower when it is the start of the longer one.
     /// </summary>
     public static int CompareVersions(string a, string b)
     {
-        var x = VersionTuple(a);
-        var y = VersionTuple(b);
+        var (coreA, preA) = SplitVersion(a);
+        var (coreB, preB) = SplitVersion(b);
+        var x = VersionTuple(coreA);
+        var y = VersionTuple(coreB);
         for (var i = 0; i < Math.Min(x.Count, y.Count); i++)
         {
             if (x[i] != y[i])
@@ -110,7 +116,59 @@ public sealed class ServiceClient
             }
         }
 
-        return x.Count.CompareTo(y.Count);
+        var byCore = x.Count.CompareTo(y.Count);
+        return byCore != 0 ? byCore : ComparePrerelease(preA, preB);
+    }
+
+    // the numeric core and the pre-release part (null: none); a leading sign stays in the core
+    private static (string Core, string? Pre) SplitVersion(string v)
+    {
+        v = v.Trim();
+        var plus = v.IndexOf('+', StringComparison.Ordinal);
+        if (plus >= 0)
+        {
+            v = v[..plus];
+        }
+
+        var dash = v.Length > 1 ? v.IndexOf('-', 1) : -1;
+        return dash >= 0 ? (v[..dash], v[(dash + 1)..]) : (v, null);
+    }
+
+    private static int ComparePrerelease(string? a, string? b)
+    {
+        if (a is null || b is null)
+        {
+            return a is null ? (b is null ? 0 : 1) : -1;
+        }
+
+        var x = a.Split('.');
+        var y = b.Split('.');
+        for (var i = 0; i < Math.Min(x.Length, y.Length); i++)
+        {
+            var numX = x[i].Length > 0 && x[i].All(char.IsAsciiDigit);
+            var numY = y[i].Length > 0 && y[i].All(char.IsAsciiDigit);
+            int order;
+            if (numX && numY)
+            {
+                order = System.Numerics.BigInteger.Parse(x[i], System.Globalization.CultureInfo.InvariantCulture)
+                    .CompareTo(System.Numerics.BigInteger.Parse(y[i], System.Globalization.CultureInfo.InvariantCulture));
+            }
+            else if (numX != numY)
+            {
+                order = numX ? -1 : 1; // a number is below text
+            }
+            else
+            {
+                order = Math.Sign(string.CompareOrdinal(x[i], y[i]));
+            }
+
+            if (order != 0)
+            {
+                return order;
+            }
+        }
+
+        return x.Length.CompareTo(y.Length);
     }
 
     private static List<System.Numerics.BigInteger> VersionTuple(string v)

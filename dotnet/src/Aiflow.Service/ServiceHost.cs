@@ -395,7 +395,7 @@ public sealed class ServiceHost : IEventSink
         if (!serviceLock.Acquire(extra: extra))
         {
             var other = serviceLock.Data() ?? [];
-            var older = ServiceState.Older(Py.AsString(other["version"]), Seams.OwnVersion);
+            var older = ServiceState.OlderService(other, Seams.OwnVersion);
             if (older)
             {
                 // a service of an older version without the guard runs (2.0.x): replace it
@@ -553,7 +553,7 @@ public sealed class ServiceHost : IEventSink
             Seams.Sleep(TimeSpan.FromSeconds(1));
         }
 
-        if (!ServiceState.Older(Py.AsString(other["version"]), Seams.OwnVersion))
+        if (!ServiceState.OlderService(other, Seams.OwnVersion))
         {
             LogLine($"служба aiflow уже работает (pid {PidOf(other)}, версия {ServiceState.BuildOf(other)})");
             return null;
@@ -590,8 +590,9 @@ public sealed class ServiceHost : IEventSink
                 {
                     ["ok"] = true,
                     ["pid"] = Environment.ProcessId,
-                    ["version"] = Seams.OwnVersion,
-                    ["build"] = BuildInfo.Current,
+                    // version: numeric (the protocol and old clients parse it); build: the full version to compare
+                    ["version"] = BuildInfo.Numeric(Seams.OwnVersion),
+                    ["build"] = Seams.OwnVersion,
                     ["session"] = ServiceInstance.Session(),
                     ["url"] = ServiceState.PanelUrl(ServiceState.Info()),
                 };
