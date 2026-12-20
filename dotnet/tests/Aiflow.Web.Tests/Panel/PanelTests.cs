@@ -562,6 +562,11 @@ public sealed partial class PanelTests : IDisposable
         Assert.Contains("background: var(--tabs-bg);", shellCss, StringComparison.Ordinal);
         Assert.Contains(".steps { position: fixed; top: 0; right: 0; bottom: 0;", shellCss, StringComparison.Ordinal);
         Assert.Contains(".split.rail .steps { display: none; }", consoleCss, StringComparison.Ordinal);
+        // the column width follows whether consoles are open, not the active tab: console <-> current steps keeps the width
+        Assert.Contains(".split.cons { grid-template-columns: 312px minmax(0, 1fr) var(--con-w, 760px); }", consoleCss, StringComparison.Ordinal);
+        Assert.DoesNotContain(".split.con {", consoleCss, StringComparison.Ordinal);
+        Assert.Contains("split.classList.toggle(\"cons\", CON.tabs.length > 0);", PanelFiles.Read("js/console-panel.js"), StringComparison.Ordinal);
+        Assert.Contains("classList.contains(\"cons\") ? \"con\" : \"steps\"", PanelFiles.Read("js/boot.js"), StringComparison.Ordinal);
         // the state is remembered; storage failures are swallowed
         Assert.Contains("aiflow.stepsRail", columns, StringComparison.Ordinal);
         Assert.Matches(@"try\s*\{[^}]*localStorage\.getItem\(RAIL_KEY\)[^}]*\}\s*catch", columns);

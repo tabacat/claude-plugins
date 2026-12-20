@@ -1,6 +1,7 @@
 /* Консоль сессии (дизайн v2.1.0, только локальная панель): вкладки рядом с «Текущими шагами», шапка, полоса «в другом
-   окне» и терминал службы (xterm.js). Пока открыта консоль, колонка шире — 760px; «развернуть» отдаёт ей место доски. */
-.split.con { grid-template-columns: 312px minmax(0, 1fr) var(--con-w, 760px); }
+   окне» и терминал службы (xterm.js). Пока есть хоть одна консоль (класс cons), колонка шире — 760px, и на вкладке
+   «Текущие шаги» тоже: переключение вкладок ширину не меняет. «Развернуть» отдаёт консоли место доски. */
+.split.cons { grid-template-columns: 312px minmax(0, 1fr) var(--con-w, 760px); }
 .split.con.wide { grid-template-columns: 312px minmax(0, 1fr); }
 .split.con.wide .board { display: none; }
 /* Колонка свёрнута в полоску 44px (дизайн v2.2.0): консоли живут в скрытой колонке, полоска — по значку на каждую.
@@ -87,8 +88,8 @@
 .cpick .po .pm { font-size: 11.5px; color: var(--faint); white-space: nowrap; }
 .cnote .sys { color: #B49CE8; }
 @media (max-width: 1439px) {
-  .split.con, .split.con.wide { grid-template-columns: 312px minmax(0, 1fr); }
+  .split.cons, .split.con.wide { grid-template-columns: 312px minmax(0, 1fr); }
   .split.con.wide .board { display: block; }
-  .split.con .steps { width: min(var(--con-w, 760px), 100vw); }
+  .split.cons .steps { width: min(var(--con-w, 760px), 100vw); }
   .split.con.wide .steps { width: auto; left: 0; }
 }
