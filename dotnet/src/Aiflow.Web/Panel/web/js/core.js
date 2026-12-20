@@ -4,6 +4,7 @@ import { S } from "./state.js";
 import { staleToken } from "./dialogs.js";
 import { render } from "./render.js";
 import { paintVer } from "./version.js";
+import { paintTools } from "./tools.js";
 
 export let TOKEN;
 // Одна страница на два режима: local — панель службы на этом компьютере; server — панель aiflow-server с проектами
@@ -42,6 +43,7 @@ export function applyLang(value) {
   }
   $("langsel").value = S.LANG;
   paintVer();  // кнопка установки не в data-en: её подпись содержит номер новой версии
+  paintTools();  // строки инструментов рисуются из кода: их подписи — тоже
   // страница «служба не запущена» из кэша приложения берёт язык отсюда
   try { localStorage.setItem("aiflow.lang", S.LANG); } catch (e) {}
 }
@@ -158,8 +160,8 @@ export function initCore() {
   if (SERVER) {
     // локальное прячется атрибутом hidden, а не удаляется: код, который их читает (applyLang → langsel), не ломается
     // координатор aiflow — сессия этой машины, в хабе его нет
-    // настройки: на сервере только версия, без кнопок; язык, умолчания проектов, нода, консоль сессий и лимиты — этого компьютера
-    for (const el of [$("st-gen"), $("stnav-gen"), $("st-def"), $("stnav-def"), $("st-node"), $("stnav-node"), $("st-con"), $("stnav-con"), $("st-lim"), $("stnav-lim")]) el.hidden = true;
+    // настройки: на сервере только версия, без кнопок; язык, инструменты, умолчания проектов, нода, консоль сессий и лимиты — этого компьютера
+    for (const el of [$("st-gen"), $("stnav-gen"), $("st-tools"), $("stnav-tools"), $("st-def"), $("stnav-def"), $("st-node"), $("stnav-node"), $("st-con"), $("stnav-con"), $("st-lim"), $("stnav-lim")]) el.hidden = true;
     for (const el of [$("langrow"), $("noderow"), $("foot"), $("coordbtn"), document.querySelector('.tabs [data-tab="stats"]')]) el.hidden = true;
     for (const el of [$("logout"), document.querySelector('.tabs [data-tab="nodes"]'), document.querySelector('.tabs [data-tab="audit"]')]) el.hidden = false;
   }

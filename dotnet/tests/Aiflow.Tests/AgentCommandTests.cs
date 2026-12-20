@@ -31,7 +31,7 @@ public sealed class AgentCommandTests : CliCase
         PanelUrl = Base;
         string[] args = ["report", "a", "--role", "planner", "--status", "plan_ready", "--pr", "1", "--summary", "вопрос снят"];
         Assert.Equal(0, Run(args).Code);
-        Assert.Empty(Panel.Actions); // no service: the pass of the session takes the report
+        Assert.Empty(Pokes); // no service: the pass of the session takes the report
         var service = new FileLock(Path.Combine(Store.Runs, "monitor.lock"));
         Assert.True(service.Acquire());
         try
@@ -43,7 +43,7 @@ public sealed class AgentCommandTests : CliCase
             service.Release();
         }
 
-        Assert.Equal([("tick", PanelLinks.ProjectKey(Root))], Panel.Actions);
+        Assert.Equal([PanelLinks.ProjectKey(Root)], Pokes);
     }
 
     [Fact]

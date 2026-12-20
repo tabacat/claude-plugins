@@ -44,6 +44,8 @@ public sealed class SessionMeterTests : IDisposable
         Assert.Equal(50, Measure("m1").Context); // 100k of 200k
         Assert.Equal(10, Measure("m1", "claude-sonnet-5-5[1m]").Context); // 100k of 1M
         Assert.Equal(25, Measure("m1", "claude-sonnet-5-5", 400_000).Context); // the launch window wins over the table
+        Assert.Equal(45, Measure("m1", "claude-sonnet-5-5[1m]", 220_000).Context); // ... and over [1m]
+        Assert.Equal(100, Measure("m1", "claude-sonnet-5-5[1m]", 80_000).Context); // over the launch window: all of it
     }
 
     [Fact]

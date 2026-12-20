@@ -15,6 +15,9 @@ public sealed class ClaudeCodeHarness(HarnessEnv env) : IHarness
     private const string Plugin = "aiflow";
     private const int Timeout = 300;
 
+    // the plugin row of the panel waits for this list: as short as a probe of the tools card
+    private const int ListTimeout = 10;
+
     public string Name => "claude-code";
 
     public string Title => "Claude Code";
@@ -117,6 +120,52 @@ public sealed class ClaudeCodeHarness(HarnessEnv env) : IHarness
             : HarnessStep.Failed([line], [addLine]);
     }
 
+    /// <summary>
+    /// The installed <c>aiflow@…</c> entry of <c>claude plugin list --json</c> (one quick call): installed, and its version
+    /// (a git SHA cut to 7 characters). Null: no <c>claude</c>, or the list did not come.
+    /// </summary>
+    public PluginEntry? InstalledPlugin()
+    {
+        if (env.Which("claude") is not { } exe)
+        {
+            return null;
+        }
+
+        var (ok, _) = Claude(exe, ["plugin", "list", "--json"], quiet: true, out var stdout, ListTimeout);
+        if (!ok)
+        {
+            return null;
+        }
+
+        try
+        {
+            if (JsonNode.Parse(stdout) is not JsonArray items)
+            {
+                return null;
+            }
+
+            var entry = items.OfType<JsonObject>()
+                .FirstOrDefault(o => Py.AsString(o["id"]) is { } id && id.StartsWith(Plugin + "@", StringComparison.Ordinal));
+            return entry is null ? new PluginEntry(false, null) : new PluginEntry(true, ShortVersion(Py.AsString(entry["version"])));
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>A git SHA cut to 7 characters; another version as it is; empty or missing is null.</summary>
+    public static string? ShortVersion(string? version)
+    {
+        var v = version?.Trim();
+        if (string.IsNullOrEmpty(v))
+        {
+            return null;
+        }
+
+        return v.Length >= 12 && v.All(Uri.IsHexDigit) ? v[..7] : v;
+    }
+
     /// <summary>The marketplaces of the installed <c>aiflow@…</c> entries, without repeats, or the failed step.</summary>
     private (List<string> Marketplaces, HarnessStep? Error) Marketplaces(string exe)
     {
@@ -157,12 +206,12 @@ public sealed class ClaudeCodeHarness(HarnessEnv env) : IHarness
     private (bool Ok, string Text) Claude(string exe, IReadOnlyList<string> args) => Claude(exe, args, quiet: false, out _);
 
     /// <summary>Runs <c>claude</c>: ok and the output (with <paramref name="quiet"/> only stderr on failure).</summary>
-    private (bool Ok, string Text) Claude(string exe, IReadOnlyList<string> args, bool quiet, out string stdout)
+    private (bool Ok, string Text) Claude(string exe, IReadOnlyList<string> args, bool quiet, out string stdout, int timeout = Timeout)
     {
         stdout = string.Empty;
         try
         {
-            var r = env.Run([exe, .. args], null, Timeout, env.ClaudeEnvironment());
+            var r = env.Run([exe, .. args], null, timeout, env.ClaudeEnvironment());
             stdout = r.Stdout;
             var text = (quiet ? r.Stderr : r.Stdout + "\n" + r.Stderr).Trim();
             return (r.ExitCode == 0, r.ExitCode == 0 ? text : $"exit {r.ExitCode}" + (text.Length > 0 ? ": " + text : string.Empty));
