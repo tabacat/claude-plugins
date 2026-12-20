@@ -27,7 +27,7 @@ flowchart TD
     W -->|"aiflow report ready_for_review"| A
     A -->|"review queue: runs aiflow review<br/>or wakes the worker"| R{{"aiflow review<br/>CI, path guard, rounds"}}
     W -->|"aiflow review --pr N"| R
-    R -->|"opencode run"| D["Reviewer<br/>DeepSeek"]
+    R -->|"reviewer CLI"| D["Reviewer<br/>reviewer_tool, default opencode"]
     R -->|"changes_requested / ci_failed"| W
     R -->|"approved"| M["Auto-merge into master<br/>after green CI"]
     R -->|"limit_reached / error"| N["needs human"]
@@ -38,13 +38,13 @@ flowchart TD
 | Role | Defined in | How it runs | Model | Does | Does not |
 | --- | --- | --- | --- | --- | --- |
 | Orchestrator (coordinator) | `agents/orchestrator.md` | background session (pinning is optional) | Sonnet | Takes tasks from your messages, answers about the queue state, relays answers to your questions | Keeps no state, does not read code, does not start agents past `aiflow`, does not approve plans |
-| aiflow | `bin/aiflow`, the aiflow service | `aiflow up`, or the plugin monitor starts it | — | Queue, `depends_on`, concurrency, review locks, pauses, starting and waking sessions, token accounting, panel | Makes no decisions about content |
+| aiflow | the `aiflow` app and its service | `aiflow up`, or the plugin monitor starts it | — | Queue, `depends_on`, concurrency, review locks, pauses, starting and waking sessions, token accounting, panel | Makes no decisions about content |
 | Planner | `agents/planner.md`, `prompts/planner-*.md` | `claude --bg --agent aiflow:planner` | Opus, effort `medium` | Gets every task first and assesses it. Complex: questions to the code and docs, draft PR with the plan, UI mockup, plan revisions. Simple: instructions for the worker, or does it itself | Changes product code only in a simple task it does itself; sets no labels |
 | Worker | `agents/worker.md` | `claude --bg --agent aiflow:worker` | by the planner's estimate (below) | Implementation, tests, PR ready, the review cycle in its turn | Does not merge or approve, does not touch protected paths, does not rewrite pushed history |
 | Explorer | `agents/explorer.md` | subagent | Haiku | Answers specific questions about the code | — |
 | Researcher | `agents/researcher.md` | planner's subagent | Haiku | Extracts from the docs of external libraries and APIs | Writes no files |
 | Review round | `aiflow review` (`ReviewRound` in `dotnet/src/Aiflow.Queue`) | `aiflow review --pr N` from the worker or from aiflow itself | — | One round: CI gate, path guard, round counter, reviewer, inline review, auto-merge; also the plan check | Takes no arguments that change limits |
-| Reviewer | `templates/reviewer.md` and `templates/plan-reviewer.md` (overrides: `.opencode/aiflow-reviewer.md`, `.opencode/aiflow-plan-reviewer.md`) | `opencode run` | `reviewer_model` (DeepSeek) | Reviews the plan before you see it; reviews the diff against the plan; returns JSON | Does not compare UI with the mockup; read-only |
+| Reviewer | `templates/reviewer.md` and `templates/plan-reviewer.md` (overrides: `.opencode/aiflow-reviewer.md`, `.opencode/aiflow-plan-reviewer.md`) | the CLI of `reviewer_tool` (default `opencode run`) | `reviewer_model` (for opencode, e.g. DeepSeek) | Reviews the plan before you see it; reviews the diff against the plan; returns JSON | Does not compare UI with the mockup; read-only |
 | You | — | orchestrator chat, agent view, PR, panel | — | Tasks, plan discussion and approval, answers to the planner's open questions, `needs human` cases, checking `master` | — |
 
 **Model selection.** The planner's estimate selects the worker's model (`worker_model` and `worker_effort` in `.aiflow/config.json`: a map by level or one string for all tasks):
@@ -204,8 +204,8 @@ After a chat discussion, ask the planner to update the PR and report: until it r
 | 5 | No unanswered human comments | `human_input`, no round used; the same unanswered comment more than three times — `error` |
 | 6 | CI: wait for checks to appear on the fresh commit (`ci_appear_minutes`, 10). No checks at all is not "passed": with `require_ci` (`auto` — if the repository has workflows) it is `no_ci`. A job skipped by an `if` condition is not a check | — |
 | 7 | Changed files are outside protected paths (except `allowed_protected_paths`) | blocking review without a model call |
-| 8 | Reviewer brief on stdin: PR number, round history with threads, amendments, open threads; for a task without a plan, its text and the planner's instructions. The reviewer reads the plan (`gh pr view`) and the diff (`gh pr diff`) itself; only these commands and read-only git are open to it. Rounds after the first continue the reviewer's opencode session of the last round and get only `git diff <last commit> <new>` (`reviewer_session: continue`; `fresh` — read the PR from scratch every round) | — |
-| 9 | `opencode run --agent aiflow-reviewer --format json` runs while CI runs (`review_during_ci`). Events are read live: session id, usage and cost (`.aiflow/<id>/reviewer.json`), current action for the panel. No events for `reviewer_idle_minutes` (5) — stop. A reply not in the form: ask the same session to resend it; up to three attempts | `error` |
+| 8 | Reviewer brief on stdin: PR number, round history with threads, amendments, open threads; for a task without a plan, its text and the planner's instructions. The reviewer reads the plan (`gh pr view`) and the diff (`gh pr diff`) itself; only these commands and read-only git are open to it. With opencode, rounds after the first continue the reviewer's session of the last round and get only `git diff <last commit> <new>` (`reviewer_session: continue`; `fresh` — read the PR from scratch every round). Any other `reviewer_tool` CLI runs one read-only one-shot process per round | — |
+| 9 | The reviewer runs while CI runs (`review_during_ci`); for opencode: `opencode run --agent aiflow-reviewer --format json`. Events are read live: session id, usage and cost (`.aiflow/<id>/reviewer.json`), current action for the panel. No events for `reviewer_idle_minutes` (5) — stop. A reply not in the form: ask the same session to resend it (a one-shot CLI: a new run); up to three attempts | `error` |
 | 10 | CI result. The reviewer's answer is published only on green CI; on red CI it is discarded | `ci_failed` with job names and log tails, no round used; `max_ci_fixes` (5) times in a row — `limit_reached` |
 | 11 | Normalization: unknown severity → blocking; a diff over 30,000 characters without `diff_fully_read: true` → blocking | — |
 | 12 | `nit` alone blocks only in the first `nit_rounds` rounds (1) and never in the last round; after that the PR is approved with optional nits | — |
@@ -283,13 +283,13 @@ Trade-off: changes reach `master` before your manual check. Your acceptance happ
 | `aiflow tick` | One pass by hand |
 | `aiflow enqueue`, `report`, `review`, `reply` | Commands for agents |
 
-**Panel.** The service serves it at `http://127.0.0.1:8765/` (port `ui_port` in `~/.aiflow/config.json`, `0` — no panel), one for all projects: on top, what waits for you in all projects (approve plan, answer, retry, open session); below, each project with its own pause and a task board by stage; token usage, 30-day statistics, the event feed; "Settings" at the bottom: who searches the code (`explorer`), the opencode reviewer model (`reviewer_model`) and the interface language. It listens only on loopback; actions need the page token. The interface language (panel, notifications, queue events, CLI output) is `lang` in `~/.aiflow/config.json`: `en` or `ru`, English by default (an installation from before the setting stays Russian); `AIFLOW_LANG` overrides it. In Claude Desktop, open the panel in the Browser pane through the `aiflow` entry in `.claude/launch.json` (added by `aiflow init`). `aiflow statusline` gives a status line.
+**Panel.** The service serves it at `http://127.0.0.1:8765/` (port `ui_port` in `~/.aiflow/config.json`, `0` — no panel), one for all projects: on top, what waits for you in all projects (approve plan, answer, retry, open session); below, each project with its own pause and a task board by stage; token usage, 30-day statistics, the event feed; the console in the right column (tabs with live terminals of task sessions, the reviewer and the coordinator chat); the "Settings" tab with General (interface language), Version and updates, Tools (the agent CLIs of the computer, with a first-run wizard), Project defaults, aiflow server, Session console and Limits. Who searches the code (`explorer`) and the reviewer's tool, model and effort are in the project settings. It listens only on loopback; actions need the page token. The interface language (panel, notifications, queue events, CLI output) is `lang` in `~/.aiflow/config.json`: `en` or `ru`, English by default (an installation from before the setting stays Russian); `AIFLOW_LANG` overrides it. In Claude Desktop, open the panel in the Browser pane through the `aiflow` entry in `.claude/launch.json` (added by `aiflow init`). `aiflow statusline` gives a status line.
 
 **How to stop:** queue pause — the button or `aiflow pause`; service and panel — `aiflow down`; the background sessions themselves — `Ctrl+X` in `claude agents` or `claude stop <id>`.
 
 ## 11. Plugin and repository setup
 
-**Plugin contents:** agents `orchestrator`, `planner`, `worker`, `explorer`, `researcher`; planner rules in `prompts/`; skills `intake`, `resume`, `discuss`, `ui`; the monitor; hooks (environment check, amendment delivery, search guard); `bin/aiflow` and the wrappers in `lib/` that run the .NET binary `aiflow` (the CLI, the queue, the review round and the panel, built from `dotnet/`); templates for the repository.
+**Plugin contents:** agents `orchestrator`, `planner`, `worker`, `explorer`, `researcher`; planner rules in `prompts/`; skills `intake`, `resume`, `discuss`, `ui`; the monitor; hooks (environment check, amendment delivery, search guard); templates for the repository. The plugin is text only: its hooks, monitors and MCP server call the .NET app `aiflow` from `PATH` (the CLI, the queue, the review round and the panel, built from `dotnet/`).
 
 **Install:**
 
@@ -303,7 +303,7 @@ claude plugin install aiflow@aiflow-local
 1. `gh auth login` with your account: by default (`review_identity: self`) review and merge use it. A separate bot is needed only if GitHub must require approval: then `review_identity: bot`, a bot account with Write access and its token (Contents, Pull requests, Issues — read/write) in `~/.config/ai-review/token` or `REVIEW_BOT_TOKEN`.
 2. Settings → General: Allow squash merging (and Allow auto-merge with branch protection). Protecting `master` is optional, as in section 8.
 3. `! aiflow init` in a Claude Code session at the repository root: `.aiflow/config.json`, reviewer templates, `ci.yml`, `ARCHITECTURE.md`, permissions for background sessions, the Desktop panel entry, labels.
-4. In `.aiflow/config.json`: `base_branch` (default `master`), `reviewer_model` from `opencode models deepseek` (or pick it in the panel).
+4. In `.aiflow/config.json`: `base_branch` (default `master`), `reviewer_tool` (default `opencode`) and `reviewer_model` (for opencode, from `opencode models deepseek`); or pick them in the project settings of the panel.
 5. Fill `ci.yml` with the real build and tests, also on `push` to `master`; make the job a required check.
 6. Add allow rules for the project's build and tests to `.claude/settings.json`, or background sessions wait for permission.
 7. Open `claude` in the repository interactively once and accept folder trust.

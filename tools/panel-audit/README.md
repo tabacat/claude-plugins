@@ -40,8 +40,9 @@ node tools/panel-audit/readme-shots.mjs [--panel http://127.0.0.1:8766] [--only 
 ```
 
 The demo fixture has Russian task titles and questions, so every JSON answer and the terminal stream pass through a
-Russian → English map in the script (`page.route`, `routeWebSocket`). The run fails when visible Cyrillic text is left,
-so a new demo string needs a map entry.
+Russian → English map in the script (`page.route`, `routeWebSocket`). The run fails when Cyrillic text is left, in the
+page text or in the translated terminal frames (the terminal is a canvas, so its frames are checked), so a new demo
+string needs a map entry.
 
 ## Screens
 

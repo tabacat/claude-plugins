@@ -105,12 +105,18 @@ const tr = s => KEYS.reduce((t, k) => t.split(k).join(MAP[k]), s);
 const deep = v => typeof v === 'string' ? tr(v) : Array.isArray(v) ? v.map(deep) : v && typeof v === 'object'
   ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, deep(x)])) : v;
 
+const terminalLeft = new Set();
 async function english(page) {
   // not the long-poll /api/wait
   // the terminal of the console is a WebSocket: its frames go through the same map
   await page.routeWebSocket(/\/(ws|term)/, ws => {
     const server = ws.connectToServer();
-    server.onMessage(m => ws.send(typeof m === 'string' ? tr(m) : Buffer.from(tr(m.toString('utf8')), 'utf8')));
+    server.onMessage(m => {
+      const text = tr(typeof m === 'string' ? m : m.toString('utf8'));
+      // the xterm canvas has no DOM text: the translated frames are what it draws
+      for (const line of text.split(/\r?\n/)) if (/[А-Яа-яЁё]/.test(line)) terminalLeft.add(line.replace(/\x1b\[[0-9;]*m/g, '').trim());
+      ws.send(typeof m === 'string' ? text : Buffer.from(text, 'utf8'));
+    });
     ws.onMessage(m => server.send(m));
   });
   await page.route(u => /\/api\/(?!wait)/.test(u.pathname), async route => {
@@ -120,8 +126,9 @@ async function english(page) {
   });
 }
 
-// the page must show no Cyrillic text (the terminal draws on a canvas: its screen is checked separately)
+// the page must show no Cyrillic text; the terminal draws on a canvas, so its frames are checked as they pass
 async function noCyrillic(page, name) {
+  if (terminalLeft.size) throw new Error(`${name}: Cyrillic text left in the terminal:\n  ` + [...terminalLeft].join('\n  '));
   const bad = await page.evaluate(() => {
     const out = [], w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
     for (let n; (n = w.nextNode());) if (/[А-Яа-яЁё]/.test(n.textContent) && n.parentElement && n.parentElement.offsetParent) out.push(n.textContent.trim().slice(0, 80));
