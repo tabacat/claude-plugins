@@ -143,7 +143,7 @@ public sealed partial class CliDetector(ServiceSeams seams)
             }
 
             var rows = CliCatalog.All.Select(s => Item(s, config)).Concat(customs.Select(Item));
-            string[] keep = ["id", "name", "state", "why", "models", "models_at", "models_error", "efforts", "session"];
+            string[] keep = ["id", "name", "state", "why", "models", "models_at", "models_error", "efforts", "session", "reviews"];
             return new JsonArray([.. rows.Select(r => (JsonNode?)new JsonObject(keep.Select(k =>
                 KeyValuePair.Create(k, r[k]?.DeepClone()))))]);
         }
@@ -359,6 +359,7 @@ public sealed partial class CliDetector(ServiceSeams seams)
             ["plugin"] = plugin,
             ["efforts"] = spec.Efforts is { } efforts && !probe.NoEffort ? new JsonArray([.. efforts.Select(e => (JsonNode?)e)]) : null,
             ["session"] = spec.Session,
+            ["reviews"] = spec.Reviews,
             ["used_by"] = new JsonArray(), // the panel fills it from the configs of the projects (ToolUsage)
         };
     }
@@ -391,6 +392,7 @@ public sealed partial class CliDetector(ServiceSeams seams)
             ["plugin"] = null,
             ["efforts"] = null,
             ["session"] = false,
+            ["reviews"] = true,
             ["used_by"] = new JsonArray(),
         };
     }

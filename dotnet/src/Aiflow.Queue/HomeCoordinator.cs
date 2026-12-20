@@ -44,7 +44,7 @@ public static class HomeCoordinator
     /// started (a resume or a launch).
     /// </summary>
     public static (string Sid, bool Started) Open(string home, IClaude claude) =>
-        Open(home, new SessionClis(claude, [new CodexCli(home, new HostedSeams { Home = home })]));
+        Open(home, SessionClis.Of(claude, home, new HostedSeams { Home = home }));
 
     /// <summary>
     /// <see cref="Open(string, IClaude)"/> on the CLI of <c>coordinator_tool</c> of the defaults: the chat of the mark

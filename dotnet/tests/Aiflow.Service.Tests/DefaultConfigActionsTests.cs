@@ -76,16 +76,16 @@ public sealed class DefaultConfigActionsTests : PanelCase
         Assert.False(File.Exists(GlobalSettings.ConfigPath()));
 
         Programs.Add("codex");
-        Programs.Add("gemini");
+        Programs.Add("cursor-agent");
         GlobalSettings.EditTools(tools =>
         {
             tools["codex"] = new JsonObject { ["enabled"] = true };
-            tools["gemini"] = new JsonObject { ["enabled"] = true };
+            tools["cursor"] = new JsonObject { ["enabled"] = true };
             return null;
         });
 
-        // a session role runs on Claude Code or Codex, not yet on another CLI
-        (status, body) = Set(new JsonObject { ["planner_tool.complex"] = "gemini" });
+        // a session role runs on Claude Code, Codex, Qwen Code or Antigravity CLI, not yet on Cursor CLI
+        (status, body) = Set(new JsonObject { ["planner_tool.complex"] = "cursor" });
         Assert.Equal(400, status);
         Assert.Contains("появится с запуском сессий на других CLI", Field(body, "planner_tool.complex"));
         Assert.Equal(200, Set(new JsonObject { ["planner_tool.complex"] = "codex" }).Status);

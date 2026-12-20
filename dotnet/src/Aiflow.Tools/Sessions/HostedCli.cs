@@ -52,14 +52,84 @@ public abstract class HostedCli(string root, HostedSeams? seams = null) : IAgent
     /// <summary>The program of the CLI (with the first arguments); null when it is not installed.</summary>
     protected abstract IReadOnlyList<string>? Program();
 
-    /// <summary>The arguments of a turn of <paramref name="record"/>; the prompt goes on stdin.</summary>
-    public abstract IReadOnlyList<string> TurnArgs(JsonObject record);
+    /// <summary>
+    /// The arguments of a turn of <paramref name="record"/> for <paramref name="prompt"/>: on stdin, or in the arguments
+    /// when <see cref="PromptInArgs"/>.
+    /// </summary>
+    public abstract IReadOnlyList<string> TurnArgs(JsonObject record, string prompt);
+
+    /// <summary>The arguments of a turn whose prompt goes on stdin.</summary>
+    public IReadOnlyList<string> TurnArgs(JsonObject record) => TurnArgs(record, string.Empty);
+
+    /// <summary>The prompt is one word of the arguments (<c>-p &lt;prompt&gt;</c>) and stdin stays empty.</summary>
+    protected virtual bool PromptInArgs => false;
 
     /// <summary>The arguments of the interactive conversation of <paramref name="record"/>; null without a thread.</summary>
     public abstract IReadOnlyList<string>? InteractiveArgs(JsonObject record);
 
     /// <summary>The instructions of the session added to the CLI's own.</summary>
     protected abstract string Instructions(LaunchSpec spec, string sid);
+
+    /// <summary>
+    /// The environment of a turn and of the interactive conversation, from the record (the turn itself is gone after
+    /// it ends): the session for the hooks and the job folder; a CLI adds its own.
+    /// </summary>
+    public virtual JsonObject TurnEnv(JsonObject record)
+    {
+        var sid = Py.Str(record["sid"]);
+        return new JsonObject
+        {
+            ["AIFLOW_SESSION"] = sid,
+            ["CLAUDE_JOB_DIR"] = HostedSessions.JobDir(sid, Home),
+        };
+    }
+
+    /// <summary>Writes the files of the session (settings, rules, hooks) before a turn and before the interactive conversation.</summary>
+    protected virtual void Prepare(JsonObject record)
+    {
+    }
+
+    /// <summary>
+    /// The program of an npm package's CLI. An npm shim on Windows runs through <c>cmd</c>, whose command line is 8 KB: the
+    /// script of the package (its <c>bin</c> in <c>package.json</c>, else <paramref name="script"/>) runs with node
+    /// instead, so long arguments fit.
+    /// </summary>
+    protected IReadOnlyList<string>? NpmProgram(string exeName, string package, string script)
+    {
+        var exe = Seams.Which(exeName);
+        if (exe is null)
+        {
+            return null;
+        }
+
+        if (OperatingSystem.IsWindows() && Path.GetExtension(exe).ToLowerInvariant() is ".cmd" or ".bat" or ".ps1")
+        {
+            var dir = Path.GetDirectoryName(exe)!;
+            var packageDir = Path.Combine([dir, "node_modules", .. package.Split('/')]);
+            var path = Path.Combine(packageDir, BinOf(packageDir, exeName) ?? script);
+            var node = File.Exists(Path.Combine(dir, "node.exe")) ? Path.Combine(dir, "node.exe") : Seams.Which("node");
+            if (File.Exists(path) && node is not null)
+            {
+                return [node, Path.GetFullPath(path)];
+            }
+        }
+
+        return [exe];
+    }
+
+    // the script of the command `name` in package.json: "bin": "x.js" or { "name": "x.js" }
+    private static string? BinOf(string packageDir, string name)
+    {
+        try
+        {
+            var bin = (PyJson.Read(Path.Combine(packageDir, "package.json")) as JsonObject)?["bin"];
+            return bin is JsonObject map ? Py.AsString(map[name]) : Py.AsString(bin);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
+        {
+            return null;
+        }
+    }
 
     private string NormRoot => ClaudeEnv.NormCase(Path.GetFullPath(Root));
 
@@ -89,7 +159,7 @@ public abstract class HostedCli(string root, HostedSeams? seams = null) : IAgent
         }
 
         var sid = Py.Str(record["sid"]);
-        var tail = string.Join("\n", HostedSessions.Events(sid, Home).Select(HostedSessions.Render).OfType<string>().TakeLast(3));
+        var tail = string.Join("\n", HostedSessions.Shown(sid, Home).TakeLast(3));
         return HostedSessions.Update(sid, r =>
         {
             if (Py.AsString(r["status"]) == HostedSessions.Running)
@@ -182,17 +252,26 @@ public abstract class HostedCli(string root, HostedSeams? seams = null) : IAgent
             return (null, Lang.L("не найден исполняемый файл aiflow", "the aiflow executable is not found"));
         }
 
+        if (HostedSessions.Read(sid, Home) is { } current)
+        {
+            try
+            {
+                Prepare(current);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                return (null, Lang.L("не удалось записать файлы сессии: ", "could not write the files of the session: ") + e.Message);
+            }
+        }
+
         var record = HostedSessions.Update(sid, r =>
         {
             r["turn"] = new JsonObject
             {
-                ["argv"] = new JsonArray([.. program.Concat(TurnArgs(r)).Select(a => (JsonNode?)a)]),
+                ["argv"] = new JsonArray([.. program.Concat(TurnArgs(r, prompt)).Select(a => (JsonNode?)a)]),
                 ["prompt"] = prompt,
-                ["env"] = new JsonObject
-                {
-                    ["AIFLOW_SESSION"] = sid,
-                    ["CLAUDE_JOB_DIR"] = HostedSessions.JobDir(sid, Home),
-                },
+                ["stdin"] = PromptInArgs ? string.Empty : prompt,
+                ["env"] = TurnEnv(r),
             };
             r["status"] = HostedSessions.Running;
             r["error"] = null;
@@ -264,7 +343,7 @@ public abstract class HostedCli(string root, HostedSeams? seams = null) : IAgent
 
     public string Logs(string sid)
     {
-        var lines = HostedSessions.Events(sid, Home).Select(HostedSessions.Render).OfType<string>().TakeLast(60).ToList();
+        var lines = HostedSessions.Shown(sid, Home).TakeLast(60).ToList();
         if (Py.AsString(HostedSessions.Read(sid, Home)?["error"]) is { Length: > 0 } error)
         {
             lines.Add("! " + error);
@@ -318,11 +397,67 @@ public abstract class HostedCli(string root, HostedSeams? seams = null) : IAgent
     public IReadOnlyList<string> AttachCommand(string sid, bool running) =>
         [.. Seams.Aiflow() ?? ["aiflow"], "session-view", sid];
 
-    /// <summary>The interactive command of the session (program and arguments); null without a thread or a program.</summary>
-    public IReadOnlyList<string>? Interactive(string sid) =>
-        HostedSessions.Read(sid, Home) is { } record && Program() is { } program && InteractiveArgs(record) is { } args
-            ? [.. program, .. args]
-            : null;
+    /// <summary>
+    /// The interactive command of the session (program and arguments), with the files of the session written; null
+    /// without a thread or a program.
+    /// </summary>
+    public IReadOnlyList<string>? Interactive(string sid)
+    {
+        if (HostedSessions.Read(sid, Home) is not { } record || Program() is not { } program || InteractiveArgs(record) is not { } args)
+        {
+            return null;
+        }
+
+        try
+        {
+            Prepare(record);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            // the files of the last turn are still there
+        }
+
+        return [.. program, .. args];
+    }
+
+    /// <summary>
+    /// The instructions of the session: the preamble of the CLI (<c>AppFiles/cli/&lt;tool&gt;.md</c>), the rules of the
+    /// aiflow agent and the text of the launch, also written to <c>&lt;home&gt;/app/&lt;version&gt;/cli/&lt;tool&gt;/&lt;role&gt;.md</c>.
+    /// </summary>
+    protected string AgentInstructions(LaunchSpec spec)
+    {
+        var parts = new List<string> { AppFiles.Text(AppFiles.CliPreamble(Tool)).Trim() };
+        var agent = spec.Agent is { Length: > 0 } a ? a[(a.IndexOf(':', StringComparison.Ordinal) + 1)..] : null;
+        if (agent is not null && AppFiles.AgentRules(agent) is { } rules)
+        {
+            parts.Add(rules);
+        }
+
+        if (spec.System is { Length: > 0 } system)
+        {
+            parts.Add(system.Trim());
+        }
+
+        var text = string.Join("\n\n", parts) + "\n";
+        try
+        {
+            AppFiles.CliInstructions(Tool, agent ?? "coordinator", text, Seams.Home);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            // the copy is for reading only: the session gets the text itself
+        }
+
+        return text;
+    }
+
+    /// <summary>The folders attached to the session (<c>dirs</c> of the record).</summary>
+    protected static IEnumerable<string> Dirs(JsonObject record) =>
+        (record["dirs"] as JsonArray ?? []).Select(d => Py.Str(d)).Where(d => d.Length > 0);
+
+    /// <summary>The command of an aiflow hook for this CLI: <c>aiflow hook &lt;name&gt; --cli &lt;tool&gt;</c>, quoted for a shell.</summary>
+    protected string HookCommand(IReadOnlyList<string> aiflow, string name) =>
+        string.Join(' ', aiflow.Select(a => a.Contains(' ', StringComparison.Ordinal) ? $"\"{a}\"" : a)) + $" hook {name} --cli {Tool}";
 
     /// <summary>
     /// The working copy of the task <paramref name="id"/>, <c>.claude/worktrees/&lt;id&gt;</c> as for Claude Code; created

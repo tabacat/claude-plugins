@@ -29,7 +29,12 @@ public sealed class SessionClis
         new(claude, HostedOf(root, seams));
 
     /// <summary>The hosted CLIs of the project <paramref name="root"/> (their sessions are files: no program runs).</summary>
-    public static IReadOnlyList<IAgentCli> HostedOf(string root, HostedSeams? seams = null) => [new CodexCli(root, seams)];
+    public static IReadOnlyList<IAgentCli> HostedOf(string root, HostedSeams? seams = null) =>
+        [new CodexCli(root, seams), new QwenCli(root, seams), new AntigravityCli(root, seams)];
+
+    /// <summary>The hosted CLI of <paramref name="tool"/> for the project <paramref name="root"/>; null for any other tool.</summary>
+    public static HostedCli? HostedFor(string? tool, string root, HostedSeams? seams = null) =>
+        HostedOf(root, seams).OfType<HostedCli>().FirstOrDefault(c => c.Tool == tool);
 
     /// <summary>Claude Code itself, for what only it has.</summary>
     public IClaude Claude { get; }

@@ -264,47 +264,17 @@ public static partial class HostedSessions
         }
     }
 
-    /// <summary>One event of the log as a line for a person (null: nothing to show).</summary>
-    public static string? Render(JsonObject e)
-    {
-        if (Py.AsString(e["aiflow"]) == "turn")
-        {
-            var prompt = Py.AsString(e["prompt"]);
-            return prompt is null ? "── turn ──" : "── turn ──\n> " + Transcripts.Head(prompt, 600);
-        }
+    /// <summary>The lines of the conversation of the session, read by the reader of its CLI.</summary>
+    public static IEnumerable<HostedLine> Lines(string sid, string? home = null) =>
+        HostedEvents.ForSid(sid).Lines(Events(sid, home));
 
-        var item = e["item"] as JsonObject;
-        return Py.AsString(e["type"]) switch
-        {
-            "item.completed" => Py.AsString(item?["type"]) switch
-            {
-                "agent_message" => Py.AsString(item?["text"]),
-                "command_execution" => "$ " + Py.AsString(item?["command"]) + (Py.Int(item?["exit_code"]) is { } code and not 0 ? $"  (exit {code})" : string.Empty),
-                "file_change" => "✎ " + string.Join(", ", (item?["changes"] as JsonArray ?? []).OfType<JsonObject>().Select(c => Py.AsString(c["path"]))),
-                "mcp_tool_call" => $"⚙ {Py.AsString(item?["server"])}.{Py.AsString(item?["tool"])}",
-                "web_search" => "🔎 " + Py.AsString(item?["query"]),
-                "error" => "! " + Py.AsString(item?["message"]),
-                _ => null,
-            },
-            "turn.failed" => "! " + (Py.AsString((e["error"] as JsonObject)?["message"]) ?? "turn failed"),
-            "error" => "! " + Py.AsString(e["message"]),
-            _ => null,
-        };
-    }
+    /// <summary>The lines of the session for a person (<see cref="HostedLine.Show"/>).</summary>
+    public static IEnumerable<string> Shown(string sid, string? home = null) => Lines(sid, home).Select(l => l.Show).OfType<string>();
 
     /// <summary>The last message of the agent, cut to <paramref name="limit"/> characters (<c>LastWords</c>).</summary>
     public static string LastWords(string sid, int limit = 420)
     {
-        string? last = null;
-        foreach (var e in Events(sid))
-        {
-            if (Py.AsString(e["type"]) == "item.completed" && e["item"] is JsonObject item
-                && Py.AsString(item["type"]) == "agent_message" && Py.AsString(item["text"]) is { Length: > 0 } text)
-            {
-                last = text;
-            }
-        }
-
+        var last = Lines(sid).LastOrDefault(l => l.Who == "assistant" && l.Talk is { Length: > 0 })?.Talk;
         return last is null ? string.Empty : Transcripts.Head(last.Trim(), limit);
     }
 
@@ -406,6 +376,7 @@ public static partial class HostedSessions
     private static IEnumerable<(int N, string Model, string? At, JsonObject Usage)> TurnUsages(string sid)
     {
         var model = Py.AsString(Read(sid)?["model"]) ?? "default";
+        var reader = HostedEvents.ForSid(sid);
         string? at = null;
         var n = 0;
         foreach (var e in Events(sid))
@@ -422,19 +393,10 @@ public static partial class HostedSessions
                 continue;
             }
 
-            if (Py.AsString(e["type"]) != "turn.completed" || e["usage"] is not JsonObject u)
+            if (reader.Usage(e) is { } usage)
             {
-                continue;
+                yield return (n, model, at, usage);
             }
-
-            var cached = Usage.Int(u["cached_input_tokens"]);
-            yield return (n, model, at, new JsonObject
-            {
-                ["input"] = Math.Max(0, Usage.Int(u["input_tokens"]) - cached),
-                ["output"] = Usage.Int(u["output_tokens"]),
-                ["cache_read"] = cached,
-                ["cache_write"] = Usage.Int(u["cache_write_input_tokens"]),
-            });
         }
     }
 
@@ -455,42 +417,29 @@ public static partial class HostedSessions
             }
         }
 
-        foreach (var e in Events(sid))
+        var reader = HostedEvents.ForSid(sid);
+        void Take(IEnumerable<HostedLine> lines, JsonObject? turn)
         {
-            if (Py.AsString(e["aiflow"]) == "turn")
+            foreach (var line in lines)
             {
-                at = e["prompt_at"]?.DeepClone();
-                Add("user", Py.AsString(e["prompt"]));
-                continue;
-            }
+                if (line.Who == "user" && turn is not null)
+                {
+                    at = turn["prompt_at"]?.DeepClone(); // the lines still open before it keep the time of their turn
+                }
 
-            if (Py.AsString(e["type"]) != "item.completed" || e["item"] is not JsonObject item)
-            {
-                continue;
-            }
-
-            switch (Py.AsString(item["type"]))
-            {
-                case "agent_message":
-                    Add("assistant", Py.AsString(item["text"]));
-                    break;
-                case "command_execution":
-                    Add("tool", Transcripts.ToolLine("Bash", new JsonObject { ["command"] = item["command"]?.DeepClone() }));
-                    break;
-                case "file_change":
-                    var files = (item["changes"] as JsonArray ?? []).OfType<JsonObject>()
-                        .Select(c => Py.Str(c["path"]).TrimEnd('\\', '/').Split('\\', '/')[^1]);
-                    Add("tool", "Edit: " + string.Join(", ", files));
-                    break;
-                case "mcp_tool_call":
-                    Add("tool", $"{Py.AsString(item["server"])}.{Py.AsString(item["tool"])}");
-                    break;
-                case "web_search":
-                    Add("tool", Transcripts.ToolLine("WebSearch", new JsonObject { ["query"] = item["query"]?.DeepClone() }));
-                    break;
+                if (line.Who != "error")
+                {
+                    Add(line.Who, line.Talk);
+                }
             }
         }
 
+        foreach (var e in Events(sid))
+        {
+            Take(reader.Feed(e), Py.AsString(e["aiflow"]) == "turn" ? e : null);
+        }
+
+        Take(reader.Flush(), null);
         return output;
     }
 

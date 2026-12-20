@@ -20,29 +20,9 @@ public sealed class CodexCli(string root, HostedSeams? seams = null) : HostedCli
 
     /// <summary>The program of codex. An npm shim on Windows runs through <c>cmd</c>, whose command line is 8 KB: the
     /// script of the package runs with node instead, so the instructions fit.</summary>
-    protected override IReadOnlyList<string>? Program()
-    {
-        var exe = Seams.Which("codex");
-        if (exe is null)
-        {
-            return null;
-        }
+    protected override IReadOnlyList<string>? Program() => NpmProgram("codex", "@openai/codex", Path.Combine("bin", "codex.js"));
 
-        if (OperatingSystem.IsWindows() && Path.GetExtension(exe).ToLowerInvariant() is ".cmd" or ".bat" or ".ps1")
-        {
-            var dir = Path.GetDirectoryName(exe)!;
-            var script = Path.Combine(dir, "node_modules", "@openai", "codex", "bin", "codex.js");
-            var node = File.Exists(Path.Combine(dir, "node.exe")) ? Path.Combine(dir, "node.exe") : Seams.Which("node");
-            if (File.Exists(script) && node is not null)
-            {
-                return [node, script];
-            }
-        }
-
-        return [exe];
-    }
-
-    public override IReadOnlyList<string> TurnArgs(JsonObject record)
+    public override IReadOnlyList<string> TurnArgs(JsonObject record, string prompt)
     {
         List<string> args = ["exec", "--json", "--skip-git-repo-check", "-C", Py.Str(record["cwd"])];
         args.AddRange(Settings(record, exec: true));
@@ -139,32 +119,7 @@ public sealed class CodexCli(string root, HostedSeams? seams = null) : HostedCli
     /// The instructions of the session: the preamble of Codex, the rules of the aiflow agent and the text of the
     /// launch, also written to <c>&lt;home&gt;/app/&lt;version&gt;/cli/codex/&lt;role&gt;.md</c>.
     /// </summary>
-    protected override string Instructions(LaunchSpec spec, string sid)
-    {
-        var parts = new List<string> { AppFiles.Text(AppFiles.CliPreamble(Tool)).Trim() };
-        var agent = spec.Agent is { Length: > 0 } a ? a[(a.IndexOf(':', StringComparison.Ordinal) + 1)..] : null;
-        if (agent is not null && AppFiles.AgentRules(agent) is { } rules)
-        {
-            parts.Add(rules);
-        }
-
-        if (spec.System is { Length: > 0 } system)
-        {
-            parts.Add(system.Trim());
-        }
-
-        var text = string.Join("\n\n", parts) + "\n";
-        try
-        {
-            AppFiles.CliInstructions(Tool, agent ?? "coordinator", text, Seams.Home);
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
-        {
-            // the copy is for reading only: the session gets the text itself
-        }
-
-        return text;
-    }
+    protected override string Instructions(LaunchSpec spec, string sid) => AgentInstructions(spec);
 
     /// <summary>A TOML basic string.</summary>
     public static string Toml(string value)

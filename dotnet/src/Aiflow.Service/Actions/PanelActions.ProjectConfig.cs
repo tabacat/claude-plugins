@@ -337,6 +337,11 @@ public sealed partial class PanelActions
                 return L($"{name}: появится с запуском сессий на других CLI", $"{name}: comes with sessions on other CLIs");
             }
 
+            if (option.Key == "reviewer_tool" && spec is { Reviews: false })
+            {
+                return L($"{name} не может быть ревьюером: выберите другой инструмент", $"{name} cannot be the reviewer: choose another tool");
+            }
+
             var row = _rows.FirstOrDefault(r => Py.AsString(r["id"]) == id);
             var state = Py.AsString(row?["state"]) ?? CliStates.Missing;
             if (state != CliStates.Ok)

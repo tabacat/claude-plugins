@@ -7,9 +7,9 @@ namespace Aiflow.Tools.Sessions;
 
 /// <summary>
 /// One turn of a hosted session (<c>aiflow agent-host &lt;sid&gt;</c>): runs the command the CLI wrote into the record
-/// (<c>turn</c>), the prompt on stdin, appends every line of its output to the event log, keeps the thread id of
-/// <c>thread.started</c>, and at the end sets the status: <c>idle</c> after <c>turn.completed</c>, <c>failed</c> with the
-/// last lines otherwise, <c>stopped</c> stays. Then <c>ended</c> runs (the service passes the project at once).
+/// (<c>turn</c>), the prompt on stdin or in its arguments, appends every line of its output to the event log, keeps the
+/// thread id the reader of the CLI finds (<see cref="HostedEvents"/>), and at the end sets the status: <c>idle</c> after
+/// a completed turn, <c>failed</c> with the last lines otherwise, <c>stopped</c> stays. Then <c>ended</c> runs (the service passes the project at once).
 /// </summary>
 public static class HostedTurn
 {
@@ -30,6 +30,10 @@ public static class HostedTurn
         var argv = argvNode.Select(a => Py.Str(a)).ToList();
         var env = (turn["env"] as JsonObject ?? []).ToDictionary(p => p.Key, p => Py.Str(p.Value));
         var prompt = Py.Str(Py.Or(turn["prompt"], JsonValue.Create(string.Empty)));
+        // a CLI that takes the prompt in its arguments gets an empty stdin; a turn of an older version has no stdin
+        var stdin = Py.AsString(turn["stdin"]) ?? prompt;
+        var reader = HostedEvents.For(Py.AsString(record["tool"]));
+        var thread = Py.AsString(record["thread_id"]);
         HostedSessions.Append(sid, PyJson.Line(new JsonObject
         {
             ["aiflow"] = "turn",
@@ -44,7 +48,7 @@ public static class HostedTurn
         int code;
         try
         {
-            code = (exec ?? Default)(argv, Py.Str(record["cwd"]), env, prompt, text =>
+            code = (exec ?? Default)(argv, Py.Str(record["cwd"]), env, stdin, text =>
             {
                 HostedSessions.Append(sid, text, home);
                 if (HostedSessions.Parse(text) is not { } e)
@@ -52,20 +56,21 @@ public static class HostedTurn
                     return;
                 }
 
-                switch (Py.AsString(e["type"]))
+                var signal = reader.Signal(e);
+                if (signal.Thread is { Length: > 0 } id && id != thread)
                 {
-                    case "thread.started" when Py.AsString(e["thread_id"]) is { Length: > 0 } thread:
-                        HostedSessions.Update(sid, r => r["thread_id"] = thread, home);
-                        break;
-                    case "turn.completed":
-                        completed = true;
-                        break;
-                    case "turn.failed":
-                        failure = Py.AsString((e["error"] as JsonObject)?["message"]) ?? "turn failed";
-                        break;
-                    case "error":
-                        failure = Py.AsString(e["message"]) ?? failure;
-                        break;
+                    thread = id; // a CLI that repeats its session id on every event writes the record once
+                    HostedSessions.Update(sid, r => r["thread_id"] = id, home);
+                }
+
+                if (signal.Completed)
+                {
+                    completed = true;
+                }
+
+                if (signal.Failure is not null)
+                {
+                    failure = signal.Failure;
                 }
             }, text =>
             {

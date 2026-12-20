@@ -55,13 +55,13 @@ public sealed class CliToolsTests : PanelCase
     [Fact]
     public void Each_cli_gets_its_state_from_the_probes_and_the_service_file()
     {
-        Programs.UnionWith(["claude", "codex", "gemini", "cursor-agent"]);
+        Programs.UnionWith(["claude", "codex", "agy", "cursor-agent"]);
         Answer("claude --version", "2.1.3 (Claude Code)\n");
         Answer("codex login status", exit: 1);
         Answer("opencode models", "deepseek/deepseek-chat\nopenai/gpt-5\n");
-        _answers["gemini --version"] = cmd => throw new RunTimeoutException(cmd, CliDetector.ProbeTimeout);
+        _answers["agy --version"] = cmd => throw new RunTimeoutException(cmd, CliDetector.ProbeTimeout);
         Enable("codex", true);
-        Enable("gemini", true);
+        Enable("antigravity", true);
 
         var tools = new CliDetector(Seams).Tools();
 
@@ -77,9 +77,11 @@ public sealed class CliToolsTests : PanelCase
         Assert.Equal(CliStates.Ok, (string)opencode["state"]!);
         Assert.Equal(["deepseek/deepseek-chat", "openai/gpt-5"], opencode["models"]!.AsArray().Select(m => (string)m!));
         Assert.Equal(CliStates.Login, (string)Row(tools, "codex")["state"]!);
-        var gemini = Row(tools, "gemini");
-        Assert.Equal(CliStates.Error, (string)gemini["state"]!);
-        Assert.Contains("gemini --version не ответил за 10 с", (string)gemini["error"]!);
+        var antigravity = Row(tools, "antigravity");
+        Assert.Equal(CliStates.Error, (string)antigravity["state"]!);
+        Assert.Contains("agy --version не ответил за 10 с", (string)antigravity["error"]!);
+        Assert.Equal((true, false), ((bool)antigravity["session"]!, (bool)antigravity["reviews"]!));
+        Assert.True((bool)claude["reviews"]!);
         var qwen = Row(tools, "qwen");
         Assert.Equal(CliStates.Missing, (string)qwen["state"]!);
         Assert.Equal("npm install -g @qwen-code/qwen-code@latest", (string)qwen["install"]!);
@@ -101,9 +103,9 @@ public sealed class CliToolsTests : PanelCase
     [Fact]
     public void The_probes_of_all_clis_run_at_the_same_time()
     {
-        Programs.UnionWith(["claude", "codex", "gemini"]);
+        Programs.UnionWith(["claude", "codex", "qwen"]);
         using var together = new Barrier(3);
-        foreach (var line in new[] { "claude --version", "codex --version", "gemini --version" })
+        foreach (var line in new[] { "claude --version", "codex --version", "qwen --version" })
         {
             _answers[line] = cmd => together.SignalAndWait(TimeSpan.FromSeconds(5))
                 ? new ProcessResult(cmd, 0, "1.0.0", string.Empty)
@@ -111,11 +113,11 @@ public sealed class CliToolsTests : PanelCase
         }
 
         Enable("codex", true);
-        Enable("gemini", true);
+        Enable("qwen", true);
 
         var tools = new CliDetector(Seams).Tools();
 
-        Assert.All(new[] { "claude", "codex", "gemini" }, id => Assert.Equal("1.0.0", (string)Row(tools, id)["version"]!));
+        Assert.All(new[] { "claude", "codex", "qwen" }, id => Assert.Equal("1.0.0", (string)Row(tools, id)["version"]!));
     }
 
     [Fact]
@@ -225,7 +227,7 @@ public sealed class CliToolsTests : PanelCase
         var (status, body) = Run("get_tools", actions: Actions(Seams));
 
         Assert.Equal(200, status);
-        Assert.Equal(["claude", "opencode", "codex", "gemini", "qwen", "cursor"],
+        Assert.Equal(["claude", "opencode", "codex", "qwen", "antigravity", "cursor"],
             body["tools"]!.AsArray().Select(t => (string)t!["id"]!));
     }
 
@@ -309,7 +311,7 @@ public sealed class CliToolsTests : PanelCase
     [Fact]
     public void The_wizard_enables_the_chosen_found_clis_and_keeps_the_used_ones()
     {
-        Programs.UnionWith(["claude", "codex", "gemini"]);
+        Programs.UnionWith(["claude", "codex", "agy"]);
         var actions = Actions(Seams);
 
         var (status, body) = Run("finish_tools_setup", new JsonObject { ["enable"] = new JsonArray("codex") }, actions: actions);
@@ -318,7 +320,7 @@ public sealed class CliToolsTests : PanelCase
         Assert.True((bool)body["setup_done"]!);
         var tools = GlobalSettings.ReadTools();
         Assert.True(CliToolConfig.Enabled(tools, "codex"));
-        Assert.False(CliToolConfig.Enabled(tools, "gemini"));
+        Assert.False(CliToolConfig.Enabled(tools, "antigravity"));
         Assert.True(CliToolConfig.Enabled(tools, "claude"));      // the roles run it
         Assert.Null(CliToolConfig.Enabled(tools, "qwen"));        // not found: nothing written
     }

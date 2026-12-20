@@ -59,7 +59,7 @@ public partial class Dispatcher
         Spawners = spawners ?? new DispatchSpawners();
         Claude = claude ?? Tool(() => Aiflow.Tools.Claude.Create(Root));
         Gh = gh ?? Tool(() => GH.Create(Root));
-        Clis = new SessionClis(Claude, hosted ?? [new CodexCli(Root)]);
+        Clis = new SessionClis(Claude, hosted ?? SessionClis.HostedOf(Root));
     }
 
     public Store Store { get; }

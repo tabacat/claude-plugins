@@ -54,11 +54,10 @@ public static class HookCommand
             return 0;
         }
 
-        // a hook of another CLI (`--cli codex`): its payload in the shape of Claude Code; the first refusal wins
+        // a hook of another CLI (`--cli codex|qwen|antigravity`): its payload in the shape of Claude Code, the answer in
+        // the shape of the CLI; the first refusal wins
         var cli = args.Count > 2 && args[1] == "--cli" ? args[2] : null;
-        var payloads = cli == "codex"
-            ? CodexHook.Payloads(data, Environment.GetEnvironmentVariable(CodexHook.SessionVariable))
-            : [data];
+        var payloads = AgentCliHooks.Payloads(cli, data, Environment.GetEnvironmentVariable(CodexHook.SessionVariable));
         JsonObject? answer = null;
         try
         {
@@ -82,6 +81,7 @@ public static class HookCommand
             answer = null; // a hook must not break the work: no answer, exit 0
         }
 
+        answer = AgentCliHooks.Answer(cli, answer);
         if (answer is not null)
         {
             stdout.Write(PyJson.Line(answer));

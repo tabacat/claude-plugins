@@ -36,11 +36,13 @@ public sealed class HostedSessionsTests : IDisposable
         Assert.Equal("claude", clis.For(null).Tool);
         Assert.Equal("claude", clis.For("claude").Tool);
         Assert.Equal("codex", clis.For("codex").Tool);
-        Assert.Throws<AiflowError>(() => clis.For("gemini"));
+        Assert.Throws<AiflowError>(() => clis.For("gemini")); // left the catalogue: an unknown CLI
+        Assert.Throws<AiflowError>(() => clis.For("cursor"));
 
         Assert.Equal("codex", clis.Of("codex-1a2b3c4d").Tool);
         Assert.Equal("claude", clis.Of("a1b2c3d4").Tool);
-        Assert.Equal("claude", clis.Of("gemini-1a2b3c4d").Tool); // no such hosted CLI: Claude Code, as before
+        Assert.Equal("claude", clis.Of("cursor-1a2b3c4d").Tool); // no such hosted CLI: Claude Code, as before
+        Assert.Equal(["codex", "qwen", "antigravity"], SessionClis.HostedOf(_root).Select(c => c.Tool));
         Assert.Equal("claude", SessionClis.EntryTool(new JsonObject { ["id"] = "s1" }));
         Assert.Equal("codex", SessionClis.EntryTool(new JsonObject { ["tool"] = "codex" }));
     }
