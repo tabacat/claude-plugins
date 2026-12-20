@@ -18,7 +18,7 @@ public static class UpdateCommand
     {
         var names = c.Args.List("harness");
         var harnesses = names.Count > 0 ? new Harnesses(c.Seams.HarnessEnv).Resolve(names, pluginUpdate: true) : [];
-        if (c.Args.Str("channel") is { Length: > 0 } channel)
+        if (c.Args.Str("channel") is { } channel)
         {
             // saved before the check: the check and the update read the channel from config.json
             if (GlobalSettings.Set(GlobalSettings.UpdateChannel, channel) is { } error)

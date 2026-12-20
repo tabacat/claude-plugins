@@ -71,12 +71,14 @@ public sealed class UpdateCommandTests : CliCase
         Assert.Equal("prerelease", GlobalSettings.Read().UpdateChannel);
     }
 
-    [Fact]
-    public void Unknown_channel_is_an_error_and_saves_nothing()
+    [Theory]
+    [InlineData("nightly")]
+    [InlineData("")]
+    public void Unknown_channel_is_an_error_and_saves_nothing(string channel)
     {
         CheckUpdate = () => throw new InvalidOperationException("no check");
 
-        var (code, _, stderr) = Run("update", "--channel", "nightly");
+        var (code, _, stderr) = Run("update", "--channel", channel);
 
         Assert.Equal(1, code);
         Assert.Contains("stable", stderr, StringComparison.Ordinal);

@@ -214,6 +214,7 @@ public static class DemoFixture
         ["update"] = true,
         ["latest"] = NextVersion(),
         ["latest_url"] = "https://github.com/example/aiflow/releases/latest",
+        ["channel"] = "stable",
     };
 
     /// <summary>
