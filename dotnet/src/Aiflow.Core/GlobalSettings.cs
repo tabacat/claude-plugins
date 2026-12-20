@@ -50,6 +50,12 @@ public static class GlobalSettings
     /// <summary><c>project_groups</c>: the groups of projects (<see cref="ProjectGroups"/>); not a scalar setting, not in <see cref="Keys"/>.</summary>
     public const string ProjectGroupsKey = "project_groups";
 
+    /// <summary><c>tools</c>: the agent CLIs of the machine (<see cref="CliTools.CliToolConfig"/>); not in <see cref="Keys"/>.</summary>
+    public const string ToolsKey = "tools";
+
+    /// <summary><c>tools_setup</c>: true once the first-run wizard of the CLIs was answered; not in <see cref="Keys"/>.</summary>
+    public const string ToolsSetupKey = "tools_setup";
+
     /// <summary>The name of the opencode key file in the home.</summary>
     public const string KeyFileName = "opencode-go.key";
 
@@ -212,6 +218,41 @@ public static class GlobalSettings
         });
         return result is not null && (error is null || result.Groups is null) ? result : new ProjectGroups.Result(null, error);
     }
+
+    /// <summary>The <c>tools</c> object of the machine (a copy); a missing or damaged value is an empty object.</summary>
+    public static JsonObject ReadTools(string? home = null) =>
+        (PyJson.Read(ConfigPath(home)) as JsonObject)?[ToolsKey] is JsonObject tools ? tools.DeepClone().AsObject() : [];
+
+    /// <summary>The first-run wizard of the CLIs was answered (<c>tools_setup</c> is true).</summary>
+    public static bool ToolsSetupDone(string? home = null) =>
+        (PyJson.Read(ConfigPath(home)) as JsonObject)?[ToolsSetupKey] is JsonValue v && v.GetValueKind() == JsonValueKind.True;
+
+    /// <summary>
+    /// Changes <c>tools</c> in one locked write (<paramref name="change"/> gets the object, a damaged value as an empty
+    /// one; null to write, an error text to write nothing); <paramref name="setupDone"/> also sets <c>tools_setup</c>.
+    /// Every other key of the file stays. → the error text and nothing written, or null.
+    /// </summary>
+    public static string? EditTools(Func<JsonObject, string?> change, bool setupDone = false, string? home = null) =>
+        Edit(home, cfg =>
+        {
+            if (cfg[ToolsKey] is not JsonObject tools)
+            {
+                tools = [];
+                cfg[ToolsKey] = tools;
+            }
+
+            if (change(tools) is { } error)
+            {
+                return error;
+            }
+
+            if (setupDone)
+            {
+                cfg[ToolsSetupKey] = true;
+            }
+
+            return null;
+        });
 
     /// <summary>The opencode key, or null when there is none (no file, empty, unreadable).</summary>
     public static string? ReadKey(string? home = null)

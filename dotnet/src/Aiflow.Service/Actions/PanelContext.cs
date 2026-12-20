@@ -29,7 +29,11 @@ public sealed class PanelContext
         Terminals = terminals;
         Tabs = new SessionTabs(seams);
         Opener = new Opener(seams);
+        ToolsDetector = new CliTools.CliDetector(seams);
     }
+
+    /// <summary>The agent CLIs of the machine for the «Tools» card, with their cache.</summary>
+    public CliTools.CliDetector ToolsDetector { get; }
 
     /// <summary>The terminals of the panel (<c>target: "panel"</c> of the session actions); null: none.</summary>
     public ITerminalHost? Terminals { get; }

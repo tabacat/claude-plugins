@@ -88,6 +88,14 @@ public static class ActionRegistry
         new("set_default_config", false, ActionNeed.None),
         new("set_ui_port", false, ActionNeed.None),
         new("set_tick_seconds", false, ActionNeed.None),
+        new("get_tools", false, ActionNeed.None),
+        new("check_tool", false, ActionNeed.None),
+        new("set_tool", false, ActionNeed.None),
+        new("add_tool", false, ActionNeed.None),
+        new("remove_tool", false, ActionNeed.None),
+        new("refresh_tool_models", false, ActionNeed.None),
+        new("tool_login", false, ActionNeed.None),
+        new("finish_tools_setup", false, ActionNeed.None),
     ];
 
     private static readonly Dictionary<string, ActionInfo> ByName = All.ToDictionary(a => a.Name, StringComparer.Ordinal);

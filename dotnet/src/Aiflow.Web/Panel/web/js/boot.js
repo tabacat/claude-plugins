@@ -8,6 +8,7 @@ import { railPaint, railSet } from "./columns.js";
 import { gotoTask } from "./render.js";
 import { showTab } from "./tabs.js";
 import { load } from "./load.js";
+import { toolsWizard } from "./tools.js";
 import { CON, conAction, conClose, conConnect, conDock, conFit, conOpen, conOpenHome, conSave, conSend, conShow, conTab, conTearOff } from "./console.js";
 import { conActivate, conItem, conPaint, conRestore, conWinStart } from "./console-panel.js";
 
@@ -146,6 +147,8 @@ export function initBoot() {
     else if (a === "dock") conDock();
   });
   loadStamped().then(openFromLink, openFromLink);  // первая загрузка тоже с отметкой: отсчёт до повтора идёт от неё
+  // первый запуск локальной панели: мастер инструментов, пока служба отвечает setup_done false (окно консоли его не показывает)
+  if (!SERVER && !CON_WIN) toolsWizard();
   window.addEventListener("hashchange", openFromLink);
   setInterval(() => { if (!document.hidden || Date.now() - S.lastLoad >= 15000) loadStamped(); }, 5000);
   // Панель отставала от системного уведомления до 5 секунд: о событии она узнавала только своим опросом. Служба

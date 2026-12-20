@@ -30,7 +30,7 @@ public sealed partial class PanelActions
     public static IReadOnlyDictionary<string, ActionHandler> Handlers(PanelContext context)
     {
         var a = new PanelActions(context);
-        return new Dictionary<string, ActionHandler>(StringComparer.Ordinal)
+        var handlers = new Dictionary<string, ActionHandler>(StringComparer.Ordinal)
         {
             ["tick"] = a.Tick,
             ["pause"] = (s, b, o) => a.Pause(s!, o),
@@ -91,6 +91,8 @@ public sealed partial class PanelActions
             ["goal_rounds"] = (s, b, _) => a.GoalRounds(s!, b),
             ["project_groups"] = (_, b, _) => a.ProjectGroupsAction(b),
         };
+        a.AddToolHandlers(handlers);
+        return handlers;
     }
 
     /// <summary>
