@@ -1035,11 +1035,7 @@ public sealed class ServiceHost : IEventSink
     /// <summary>One line of the service log, after the time stamp.</summary>
     public void LogLine(string line)
     {
-        lock (Seams.Log)
-        {
-            Seams.Log.Write($"{Time.Iso(Seams.Clock)} {line}\n");
-            Seams.Log.Flush();
-        }
+        Seams.WriteLog(line);
     }
 }
 

@@ -30,6 +30,7 @@ internal sealed class PtyTerminal : IDisposable
     private readonly SemaphoreSlim _input = new(1, 1);
     private readonly Task _reader;
     private readonly Action? _onEnded;
+    private readonly Action<string>? _log;
     private Viewer? _owner;
     private (int Cols, int Rows)? _applied; // the size of the pseudo terminal, once a viewer set it; written under both locks
     private volatile Status _status = new(TerminalInfo.Running, null); // written under _lock, read without it
@@ -37,12 +38,15 @@ internal sealed class PtyTerminal : IDisposable
     private bool _disposed;
 
     /// <param name="ended">Called once when the program ended (not when the terminal is disposed).</param>
-    public PtyTerminal(string id, TerminalRequest request, IPtyConnection pty, DateTimeOffset createdAt, Action? ended = null)
+    /// <param name="log">Gets one line when the program ended: the exit code and whether the session lives on elsewhere.</param>
+    public PtyTerminal(string id, TerminalRequest request, IPtyConnection pty, DateTimeOffset createdAt, Action? ended = null,
+        Action<string>? log = null)
     {
         Id = id;
         _request = request;
         _pty = pty;
         _onEnded = ended;
+        _log = log;
         CreatedAt = createdAt;
         _reader = Task.Factory.StartNew(Read, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
         _pty.ProcessExited += (_, e) => _ = EndAfterDrainAsync(e.ExitCode);
@@ -232,6 +236,20 @@ internal sealed class PtyTerminal : IDisposable
             try
             {
                 elsewhere = alive();
+            }
+            catch (Exception)
+            {
+            }
+#pragma warning restore CA1031
+        }
+
+        if (_log is not null && _request.Kind is "attach" or "resume")
+        {
+#pragma warning disable CA1031 // a failing log never stops the end of a terminal
+            try
+            {
+                _log($"attach end: project={_request.Project} task={_request.Task ?? "-"} sid={_request.Sid} term={Id} "
+                    + $"kind={_request.Kind} code={code} result={(elsewhere ? "elsewhere" : "exited")}");
             }
             catch (Exception)
             {

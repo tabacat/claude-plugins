@@ -220,6 +220,33 @@ public sealed partial class TerminalHostTests : IDisposable
     }
 
     [Fact]
+    public async Task Open_and_end_of_a_session_console_are_logged_with_the_result()
+    {
+        var lines = new System.Collections.Concurrent.ConcurrentQueue<string>();
+        using var host = new TerminalHost(TimeProvider.System, log: lines.Enqueue);
+        var moved = host.Open(Fake("s1", alive: () => true));
+        var ended = host.Open(Fake("s2", kind: "resume"));
+        using var a = new Watch(host.View(moved.Id)!);
+        using var b = new Watch(host.View(ended.Id)!);
+        await a.Until("ready");
+        await b.Until("ready");
+
+        await a.View.WriteAsync(Typed("exit 0"), CancellationToken.None);
+        await b.View.WriteAsync(Typed("exit 3"), CancellationToken.None);
+        await a.UntilEnd();
+        await b.UntilEnd();
+
+        var all = lines.ToList();
+        var open = Assert.Single(all, l => l.StartsWith("attach open:", StringComparison.Ordinal) && l.Contains("sid=s1", StringComparison.Ordinal));
+        Assert.Contains($"project=proj task=a sid=s1 kind=attach by=panel-console term={moved.Id}", open, StringComparison.Ordinal);
+        Assert.Contains("kind=resume", Assert.Single(all, l => l.StartsWith("attach open:", StringComparison.Ordinal) && l.Contains("sid=s2", StringComparison.Ordinal)), StringComparison.Ordinal);
+        var end = Assert.Single(all, l => l.StartsWith("attach end:", StringComparison.Ordinal) && l.Contains("sid=s1", StringComparison.Ordinal));
+        Assert.Contains($"term={moved.Id}", end, StringComparison.Ordinal);
+        Assert.Contains("code=0 result=elsewhere", end, StringComparison.Ordinal);
+        Assert.Contains("code=3 result=exited", Assert.Single(all, l => l.StartsWith("attach end:", StringComparison.Ordinal) && l.Contains("sid=s2", StringComparison.Ordinal)), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task Kill_ends_the_program_and_forgets_the_terminal()
     {
         var info = _host.Open(Fake());

@@ -54,8 +54,12 @@ public abstract class ProjectCase : PromptTests
     /// </summary>
     protected long? SpawnPid { get; set; } = Environment.ProcessId;
 
+    /// <summary>The lines the Dispatcher wrote to the service log.</summary>
+    protected List<string> ServiceLog { get; } = [];
+
     protected DispatchSpawners Spawners => new()
     {
+        Log = ServiceLog.Add,
         OpenTab = (_, t, sid) => Tabs.Add((Py.Str(t["id"]), sid)),
         SpawnSetup = (_, t, cwd) =>
         {

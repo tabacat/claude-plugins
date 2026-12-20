@@ -40,17 +40,17 @@ public sealed class TerminalHost : ITerminalHost, IDisposable
     /// and kill; null: none is written.
     /// </param>
     public TerminalHost(TimeProvider clock, Action<string>? log = null, string? registry = null)
-        : this(clock, options => PtyProvider.SpawnAsync(options, CancellationToken.None).GetAwaiter().GetResult(), registry)
+        : this(clock, options => PtyProvider.SpawnAsync(options, CancellationToken.None).GetAwaiter().GetResult(), registry, log)
     {
-        _log = log;
     }
 
     /// <summary>A host that starts its pseudo terminals with <paramref name="spawn"/> (the tests give a fake one).</summary>
-    internal TerminalHost(TimeProvider clock, Func<PtyOptions, IPtyConnection> spawn, string? registry = null)
+    internal TerminalHost(TimeProvider clock, Func<PtyOptions, IPtyConnection> spawn, string? registry = null, Action<string>? log = null)
     {
         _clock = clock;
         _spawn = spawn;
         _registry = registry;
+        _log = log;
     }
 
     /// <summary>
@@ -96,10 +96,11 @@ public sealed class TerminalHost : ITerminalHost, IDisposable
 
         var pty = _spawn(Options(request));
         var terminal = new PtyTerminal(Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(16)), request, pty, _clock.GetUtcNow(),
-            ended: Ended);
+            ended: Ended, log: _log);
         List<PtyTerminal> dropped = [];
         TerminalInfo result;
         var disposed = false;
+        var opened = false;
         lock (_lock)
         {
             if (_disposed)
@@ -125,7 +126,14 @@ public sealed class TerminalHost : ITerminalHost, IDisposable
 
                 _terminals[terminal.Id] = terminal;
                 result = terminal.Info();
+                opened = true;
             }
+        }
+
+        if (opened && request.Kind is "attach" or "resume")
+        {
+            LogOpen($"attach open: project={request.Project} task={request.Task ?? "-"} sid={request.Sid} kind={request.Kind} "
+                + $"by=panel-console term={terminal.Id}");
         }
 
         foreach (var t in dropped)
@@ -136,6 +144,19 @@ public sealed class TerminalHost : ITerminalHost, IDisposable
         ObjectDisposedException.ThrowIf(disposed, this);
         WriteRegistry();
         return result;
+    }
+
+    private void LogOpen(string line)
+    {
+#pragma warning disable CA1031 // a failing log never stops a terminal
+        try
+        {
+            _log?.Invoke(line);
+        }
+        catch (Exception)
+        {
+        }
+#pragma warning restore CA1031
     }
 
     public IReadOnlyList<TerminalInfo> List()
