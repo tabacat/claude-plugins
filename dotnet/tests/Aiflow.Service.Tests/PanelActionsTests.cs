@@ -86,6 +86,30 @@ public sealed class PanelActionsTests : PanelCase
     }
 
     [Fact]
+    public void Approve_marks_the_plan_approved_at_once_without_waiting_for_the_queue_pass()
+    {
+        Gh.AddPr(7, "a");
+        Add("a", new JsonObject { ["state"] = "plan_review", ["pr"] = 7 });
+
+        var (status, _) = Run("approve", new JsonObject { ["id"] = "a" });
+
+        Assert.Equal(200, status);
+        Assert.True(Py.Truthy(Store.Task("a")!["plan_approved"]));
+        Assert.Equal("plan_review", Py.AsString(Store.Task("a")!["state"]));
+    }
+
+    [Fact]
+    public void Approve_for_later_leaves_the_task_unmarked_until_the_queue_pass()
+    {
+        Gh.AddPr(7, "a");
+        Add("a", new JsonObject { ["state"] = "plan_review", ["pr"] = 7 });
+
+        Assert.Equal(200, Run("approve", new JsonObject { ["id"] = "a", ["later"] = true }).Status);
+
+        Assert.False(Py.Truthy(Store.Task("a")!["plan_approved"]));
+    }
+
+    [Fact]
     public void Description_is_one_line_and_its_event_is_in_the_language_of_the_interface()
     {
         Environment.SetEnvironmentVariable("AIFLOW_LANG", "en");

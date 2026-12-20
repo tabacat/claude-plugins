@@ -147,7 +147,7 @@ export function waitActs(p, t) {
   const qs = t.state === "plan_review" ? (t.questions || []) : [];
   // сервер не открывает сессии в терминале: «Ответить» и «Открыть сессию» — только у службы
   const answers = !SERVER && qs.length && t.session && t.session.id;
-  if (t.state === "plan_review" && !qs.length) main.push(`<button type="button" class="s primary" data-act="approve" data-project="${k}" data-id="${id}"${d}>${T("Одобрить план", "Approve plan")}</button>`);
+  if (t.state === "plan_review" && !qs.length && !t.plan_approved) main.push(`<button type="button" class="s primary" data-act="approve" data-project="${k}" data-id="${id}"${d}>${T("Одобрить план", "Approve plan")}</button>`);
   if (answers) main.push(`<button type="button" class="s primary" data-act="open_session" data-project="${k}" data-id="${id}" title="${T("Откроет чат планировщика: ответьте там или напишите «реши сам»", "Opens the planner chat: answer there or write “decide yourself”")}">${T("Ответить", "Answer")}</button>`);
   if (t.state === "needs_human") main.push(`<button type="button" class="s primary" data-act="retry" data-project="${k}" data-id="${id}"${d}>${T("Повторить", "Retry")}</button>`);
   if (!SERVER && (t.asks_paths || (/защищ|protected|allow-path/i.test(t.needs || "") && !/classifier (denied|blocked)|auto[- ]mode classifier|permission (rule )?denied/i.test(t.needs || "")))) main.push(`<button type="button" class="s" data-allow="${id}" data-project="${k}"${d}>${T("Разрешить пути…", "Allow paths…")}</button>`);

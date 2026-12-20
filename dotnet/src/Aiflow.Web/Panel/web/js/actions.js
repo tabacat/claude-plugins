@@ -31,7 +31,8 @@ function sigOf(key, id) {
   // Вопросы планировщика — тоже перемена: одобрение с ними очередь отклонит, и ждать тогда нечего.
   const t = findTask(key, id);
   // пауза задачи состояние не меняет: блокировка кнопки снимается, когда пауза поставлена или снята
-  return t ? t.state + "|" + (t.questions || []).length + "|" + !!t.hold : "gone";
+  // одобрение плана записывается в задачу сразу (plan_approved), не дожидаясь прохода очереди: это тоже перемена
+  return t ? t.state + "|" + (t.questions || []).length + "|" + !!t.hold + "|" + !!t.plan_approved : "gone";
 }
 function isBusy(key, id) {
   if (inflight.has(busyKey(key, id))) return true;  // команда сервера ещё не дошла до итога
