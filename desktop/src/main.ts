@@ -3,7 +3,8 @@
 // window and quits. Started without an address (the Start menu, a pin of the taskbar), the shell asks the service of
 // its home for the panel over its pipe (./channel) and starts `aiflow up` when nothing answers. The panel header is
 // the title bar: the native window controls sit over its right edge. A console tab torn off the panel opens in a
-// window of its own (/terminal/<id>), frameless as well, which outlives the main window.
+// window of its own (/terminal/<id>), frameless as well, which outlives the main window. The close button of the
+// main window hides it with the panel loaded; the shell quits when the service stops.
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
@@ -17,6 +18,8 @@ import { isHexColor, isPanel, isTerminalWindow, outside } from "./nav";
 
 const OVERLAY_HEIGHT = 40;
 const RETRY_MS = 3000;
+// a hidden window asks the service this often whether it still runs: the shell quits when it does not
+const HIDDEN_PING_MS = 15000;
 // the panel tokens (ui.html): --bg, --surface, --ink of the light and the dark theme, until the page sends its own
 const LIGHT = { bg: "#EEF0ED", color: "#FFFFFF", symbolColor: "#1C211D" };
 const DARK = { bg: "#111613", color: "#1A211C", symbolColor: "#EEF2EF" };
@@ -45,6 +48,9 @@ let waiting = false;
 let mayStart = false;
 let startedUp = false;
 let checking = false;
+// the app quits (or Windows ends the session): a close of the main window is a real close, not a hide
+let quitting = false;
+let hiddenWatch: NodeJS.Timeout | null = null;
 
 function origin(): string {
   return target ? new URL(target).origin : "";
@@ -92,6 +98,30 @@ function openExternal(url: string): void {
 function stopRetry(): void {
   if (retry) clearInterval(retry);
   retry = null;
+}
+
+function stopHiddenWatch(): void {
+  if (hiddenWatch) clearInterval(hiddenWatch);
+  hiddenWatch = null;
+}
+
+function quit(): void {
+  quitting = true;
+  app.quit();
+}
+
+/**
+ * The main window is hidden (its close button): the panel stays loaded, so the next open (the tray, the Start menu)
+ * shows it at once. The shell must not outlive the service (`aiflow down`, "Stop aiflow" of the tray, an update):
+ * while the window is hidden it pings the service and quits when nothing answers.
+ */
+function watchWhileHidden(): void {
+  stopHiddenWatch();
+  hiddenWatch = setInterval(() => {
+    void ping(home, RETRY_MS).then((answer) => {
+      if (!answer && hiddenWatch && win && !win.isVisible()) quit();
+    });
+  }, HIDDEN_PING_MS);
 }
 
 function load(url: string): void {
@@ -261,10 +291,23 @@ function createWindow(url: string | undefined): BrowserWindow {
   w.on("move", saveSoon);
   w.on("maximize", saveSoon);
   w.on("unmaximize", saveSoon);
-  w.on("close", () => saveBounds(w));
+  w.on("close", (event) => {
+    saveBounds(w);
+    // the waiting page is not worth keeping: that window closes, and the shell quits with its last window
+    if (quitting || waiting) return;
+    event.preventDefault();
+    w.hide();
+    watchWhileHidden();
+  });
+  w.on("show", stopHiddenWatch);
+  // Windows logs off or shuts down: the windows close for real, a hidden one must not hold the session end
+  w.on("session-end", () => {
+    quitting = true;
+  });
   w.on("closed", () => {
     if (saveTimer) clearTimeout(saveTimer);
     stopRetry();
+    stopHiddenWatch();
     win = null;
   });
 
@@ -366,8 +409,12 @@ if (!app.requestSingleInstanceLock()) {
     return picked.canceled || picked.filePaths.length === 0 ? null : picked.filePaths[0];
   });
 
-  // torn-off console windows outlive the main window: the app quits when the last window closes
-  app.on("window-all-closed", () => app.quit());
+  // torn-off console windows outlive the main window: the app quits when the last window closes (a hidden main
+  // window is not closed: it keeps the shell running until the service stops)
+  app.on("window-all-closed", () => quit());
+  app.on("before-quit", () => {
+    quitting = true;
+  });
 
   void app.whenReady().then(() => {
     Menu.setApplicationMenu(null);
