@@ -152,8 +152,8 @@ public sealed class ServiceHost : IEventSink
     }
 
     /// <summary>
-    /// <c>_tick_project</c>: a pass of one project under its <c>monitor.lock</c>, at most once per <c>tick_seconds</c>
-    /// unless <paramref name="forced"/>. A failure is written to <c>tick_error.json</c> and notified from the second in
+    /// <c>_tick_project</c>: a pass of one project under its <c>monitor.lock</c>, at most once per <c>tick_seconds</c> of
+    /// the service settings (<see cref="GlobalSettings"/>) unless <paramref name="forced"/>. A failure is written to <c>tick_error.json</c> and notified from the second in
     /// a row. → true when the pass ran (also when it failed).
     /// </summary>
     public bool TickProject(string root, bool forced, bool many)
@@ -218,17 +218,7 @@ public sealed class ServiceHost : IEventSink
             Failed(store, k, cfg, e, project);
         }
 
-        long interval;
-        try
-        {
-            interval = Math.Max(10, cfg["tick_seconds"] is null ? 45 : Py.Int(cfg["tick_seconds"]) ?? 45);
-        }
-        catch (Exception e) when (e is FormatException or InvalidOperationException or ArgumentException)
-        {
-            interval = 45;
-        }
-
-        _nextAt[k] = Now + interval;
+        _nextAt[k] = Now + GlobalSettings.Read().TickSeconds;
         return ran;
     }
 
@@ -462,9 +452,11 @@ public sealed class ServiceHost : IEventSink
                 }
 
                 var hadPanel = Panel.Running;
+                var hadPort = Panel.Port;
                 Panel.Ensure();
-                if (Panel.Running != hadPanel)
+                if (Panel.Running != hadPanel || Panel.Port != hadPort)
                 {
+                    // service.json carries the new address: the tray and the clients read it
                     WriteInfo();
                     tray = tray || Seams.StartTray(Panel.Port);
                 }
@@ -1044,15 +1036,16 @@ public sealed class ServiceHost : IEventSink
 
 /// <summary>
 /// <c>_Panel</c>: the web server of the service in local mode on <c>127.0.0.1:&lt;ui_port&gt;</c> (<c>0</c>: off). A busy
-/// port leaves the service without the panel, <see cref="Error"/> says why, and it is tried again after 30 s.
+/// port leaves the service without the panel, <see cref="Error"/> says why, and it is tried again after 30 s. A changed
+/// <c>ui_port</c> of the service settings moves the panel to the new port without a restart of the service.
 /// </summary>
 public sealed class PanelHost(ServiceHost host) : IDisposable
 {
     private WebApplication? _app;
     private double _tried = double.NegativeInfinity;
 
-    /// <summary>The port of <c>config.json</c> of the home (<c>ui_port</c>).</summary>
-    public int Port { get; } = (int)(Py.Int(ServiceClient.GlobalConfig()["ui_port"]) ?? 0);
+    /// <summary>The port of the service settings (<c>ui_port</c> of <see cref="GlobalSettings"/>) the panel runs or will run on.</summary>
+    public int Port { get; private set; } = GlobalSettings.Read().UiPort;
 
     /// <summary>Why the panel does not run, or empty.</summary>
     public string Error { get; private set; } = string.Empty;
@@ -1116,9 +1109,21 @@ public sealed class PanelHost(ServiceHost host) : IDisposable
         return new LocalActions(PanelActions.Handlers(context), projects, host is null ? null : host.Toasts.Handled);
     }
 
-    /// <summary><c>ensure</c>: starts the panel when it is off, the port is set and the last try was 30 s ago.</summary>
+    /// <summary>
+    /// <c>ensure</c>: a changed port of the service settings stops the panel on the old one and binds the new one at once
+    /// (0: stays off); then starts the panel when it is off, the port is set and the last try was 30 s ago.
+    /// </summary>
     public void Ensure()
     {
+        var want = GlobalSettings.Read().UiPort;
+        if (want != Port)
+        {
+            Dispose();
+            Port = want;
+            Error = string.Empty;
+            _tried = double.NegativeInfinity;
+        }
+
         var now = ToastQueue.Seconds(host.Seams.Clock);
         if (_app is not null || Port == 0 || now - _tried < ServiceHost.PanelRetrySeconds)
         {

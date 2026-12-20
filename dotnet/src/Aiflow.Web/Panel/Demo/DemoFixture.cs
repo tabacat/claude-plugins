@@ -124,6 +124,8 @@ public static class DemoFixture
     /// </summary>
     public static JsonObject MachineSettings() => new()
     {
+        ["ui_port"] = 8765,
+        ["tick_seconds"] = 45,
         ["session_open"] = "panel",
         ["console_keep_tabs"] = true,
         ["limits_warn_percent"] = 90,
@@ -281,8 +283,46 @@ public static class DemoFixture
             user.Remove(key);
         }
 
-        var cfg = Aiflow.Core.Settings.DefaultConfig();
-        foreach (var (key, value) in user)
+        var defaults = Layer(Aiflow.Core.Settings.DefaultConfig(), ServiceDefaults());
+        var output = ProjectOptions.Snapshot(Layer(defaults.DeepClone().AsObject(), user), user, local: true, defaults);
+        output["models"] = DemoModels();
+        return output;
+    }
+
+    /// <summary>
+    /// The answer of <c>get_default_config</c>: the service file sets the reviewer model for every project. For
+    /// <c>set_default_config</c> (<paramref name="request"/>) the answer has its values applied; nothing is kept.
+    /// </summary>
+    public static JsonObject DefaultConfig(JsonObject? request)
+    {
+        request = request?["value"] as JsonObject ?? request;
+        var service = ServiceDefaults();
+        foreach (var (key, value) in request?["set"] as JsonObject ?? [])
+        {
+            if (!ProjectOptions.IsProjectOnly(key))
+            {
+                service[key] = value?.DeepClone();
+            }
+        }
+
+        foreach (var key in (request?["reset"] as JsonArray ?? []).Select(Py.AsString).OfType<string>())
+        {
+            service.Remove(key);
+        }
+
+        var builtIn = Aiflow.Core.Settings.DefaultConfig();
+        var output = ProjectOptions.Snapshot(Layer(builtIn.DeepClone().AsObject(), service), service, local: true, builtIn, defaultsMode: true);
+        output["models"] = DemoModels();
+        return output;
+    }
+
+    // the option keys of the demo's ~/.aiflow/config.json (dotted keys of nested options)
+    private static JsonObject ServiceDefaults() => new() { ["reviewer_model"] = "opencode-go/deepseek-v4.1-flash" };
+
+    // the values over cfg, a dotted key into its nested option
+    private static JsonObject Layer(JsonObject cfg, JsonObject values)
+    {
+        foreach (var (key, value) in values)
         {
             var dot = key.IndexOf('.', StringComparison.Ordinal);
             if (dot > 0 && cfg[key[..dot]] is JsonObject sub)
@@ -295,15 +335,15 @@ public static class DemoFixture
             }
         }
 
-        var output = ProjectOptions.Snapshot(cfg, user, local: true);
-        output["models"] = new JsonObject
-        {
-            ["opencode"] = new JsonArray("deepseek/deepseek-chat", "opencode-go/deepseek-v4.1-flash", "opencode-go/glm-5",
-                "opencode-go/kimi-k2.5", "openrouter/deepseek-v4.1", "openrouter/qwen3-coder"),
-            ["opencode_error"] = string.Empty,
-        };
-        return output;
+        return cfg;
     }
+
+    private static JsonObject DemoModels() => new()
+    {
+        ["opencode"] = new JsonArray("deepseek/deepseek-chat", "opencode-go/deepseek-v4.1-flash", "opencode-go/glm-5",
+            "opencode-go/kimi-k2.5", "openrouter/deepseek-v4.1", "openrouter/qwen3-coder"),
+        ["opencode_error"] = string.Empty,
+    };
 
     /// <summary>The answer of <c>/api/version</c>.</summary>
     public static JsonObject Version() => new() { ["version"] = VersionInfo() };

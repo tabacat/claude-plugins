@@ -45,6 +45,28 @@ public sealed class LabelsTests : RussianTests
     }
 
     [Fact]
+    public void ALabelNamedInTheDefaultsForAllProjectsGetsItsColour()
+    {
+        var home = Path.Combine(_tmp, "home");
+        Directory.CreateDirectory(home);
+        PyJson.Write(Path.Combine(home, "config.json"), new JsonObject { ["labels"] = new JsonObject { ["approved"] = "ok-go" } });
+        var old = Environment.GetEnvironmentVariable("AIFLOW_HOME");
+        Environment.SetEnvironmentVariable("AIFLOW_HOME", home);
+        try
+        {
+            _gh.CreateLabel("ok-go");
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("AIFLOW_HOME", old);
+        }
+
+        var made = Assert.Single(_runner.Args, a => a.Take(2).SequenceEqual(["label", "create"]));
+        Assert.Equal("ok-go", made[2]);
+        Assert.Contains("0E8A16", made); // the colour of the approval label: the name comes from the service file
+    }
+
+    [Fact]
     public void AnExistingLabelIsSetWithoutCreating()
     {
         _repoLabels.Add("plan-approved");

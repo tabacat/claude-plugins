@@ -290,7 +290,8 @@ public sealed class ServiceMigrationTests : ServiceCase
         host.MigrateConfig(Root);
 
         var config = (JsonObject)PyJson.Read(Path.Combine(Root, ".aiflow", "config.json"))!;
-        Assert.True(config.ContainsKey("tick_seconds"));
+        Assert.True(config.ContainsKey("max_rounds"));
+        Assert.False(config.ContainsKey("tick_seconds")); // a service setting, not a project option
         var told = Assert.Single(LoggedEvents(), e => Py.Str(e["kind"]) == "config");
         Assert.StartsWith($"aiflow {BuildInfo.Current}: в .aiflow/config.json добавлены настройки ", Py.Str(told["text"]), StringComparison.Ordinal);
     }
@@ -505,6 +506,63 @@ public sealed class ServicePanelTests : ServiceCase
 
         Assert.False(panel.Running);
         Assert.Equal(string.Empty, panel.Error);
+    }
+
+    [Fact]
+    public void A_changed_port_moves_the_panel_without_a_restart()
+    {
+        PyJson.Write(Path.Combine(Home, "config.json"), new JsonObject { ["ui_port"] = 0 });
+        using var panel = new PanelHost(new ServiceHost(Seams));
+        panel.Ensure();
+        Assert.False(panel.Running);
+
+        var port = FreePort();
+        PyJson.Write(Path.Combine(Home, "config.json"), new JsonObject { ["ui_port"] = port });
+        panel.Ensure();
+
+        Assert.True(panel.Running, panel.Error);
+        Assert.Equal(port, panel.Port);
+
+        PyJson.Write(Path.Combine(Home, "config.json"), new JsonObject { ["ui_port"] = 0 });
+        panel.Ensure();
+
+        Assert.False(panel.Running);
+        Assert.Equal(0, panel.Port);
+    }
+
+    [Fact]
+    public void Pass_interval_comes_from_the_service_settings_not_the_project()
+    {
+        PyJson.Write(Path.Combine(Home, "config.json"), new JsonObject { ["tick_seconds"] = 10 });
+        Store.SetConfig("tick_seconds", 600); // an old key of the project file: ignored
+        new ServiceClient(clock: Clock).Register(Root);
+        var ticks = 0;
+        var host = new ServiceHost(Seams with
+        {
+            Tick = _ =>
+            {
+                ticks++;
+                return [];
+            },
+        });
+
+        host.Round(Time.Iso());
+        Clock.Now += TimeSpan.FromSeconds(5);
+        host.Round(Time.Iso());
+        Clock.Now += TimeSpan.FromSeconds(6);
+        host.Round(Time.Iso());
+
+        Assert.Equal(2, ticks);
+        host.ReleaseProjects();
+    }
+
+    private static int FreePort()
+    {
+        var listener = new System.Net.Sockets.TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        listener.Stop();
+        return port;
     }
 }
 

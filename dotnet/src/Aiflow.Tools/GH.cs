@@ -258,8 +258,8 @@ public sealed partial class GH : IGh
 
     public ProcessResult CreateLabel(string name)
     {
-        var config = PyJson.Read(Path.Combine(Root, ".aiflow", "config.json")) as JsonObject;
-        var (color, description) = Labels.Spec(name, config?["labels"] as JsonObject);
+        // the configured names: the defaults for all projects and the project's own over them
+        var (color, description) = Labels.Spec(name, new Store(Root).Config()["labels"] as JsonObject);
         return Call(["label", "create", name, "--color", color, "--description", description, "--force"]);
     }
 
