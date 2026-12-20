@@ -354,6 +354,38 @@ public sealed class ReviewMainTests : RussianTests
     }
 
     [Fact]
+    public void ConflictThatGithubReportsLateEndsTheWaitForCi()
+    {
+        // right after a push GitHub answers mergeable UNKNOWN: the conflict shows only on a later read, during the wait
+        Workflow();
+        _r.Checks = [[]];
+        var reads = 0;
+        _r.Before = a =>
+        {
+            if (!a.Take(2).SequenceEqual(["pr", "view"]) || a[a.IndexOf("--json") + 1] != "mergeable")
+            {
+                return null;
+            }
+
+            reads++;
+            return FakeReviewRunner.Out($$"""{"mergeable": "{{(reads < 3 ? "UNKNOWN" : "CONFLICTING")}}"}""");
+        };
+        var kicks = new List<string>();
+        KickCi = (_, _, head) =>
+        {
+            kicks.Add(head);
+            return "sha2";
+        };
+        var res = RunReview();
+        Assert.Equal("merge_conflict", Py.Str(res["status"]));
+        Assert.Contains("merge the base branch", Py.Str(res["message"]), StringComparison.Ordinal);
+        Assert.Equal(3, reads);
+        Assert.Empty(kicks);
+        Assert.Empty(_reviewerCalls);
+        Assert.Empty(_r.Merges);
+    }
+
+    [Fact]
     public void NoChecksIsNotAPassWhenCiIsRequired()
     {
         Workflow();
