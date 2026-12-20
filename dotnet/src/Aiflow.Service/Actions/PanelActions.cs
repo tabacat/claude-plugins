@@ -395,6 +395,14 @@ public sealed partial class PanelActions
         }
 
         PlanApproval.ApprovePlan(store, tid, gh); // open questions of the planner: refused with their list
+        // The label is set; the queue pass that sees it comes seconds later. Mark the plan approved now, as the pass does
+        // (AdvPlanReview takes the label or this mark), so the panel does not wait for the pass.
+        if (store.Task(tid) is { } task && Py.AsString(task["state"]) == "plan_review")
+        {
+            task["plan_approved"] = true;
+            store.SaveTask(task);
+        }
+
         return Done(store);
     }
 
