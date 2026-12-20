@@ -1,4 +1,4 @@
-// Settings: the version row, plugins and update checks.
+// Settings: the version row and update checks (the plugins are in the «Tools» card, tools.js).
 // Moved from the inline script of ui.html; main.js calls initVersion() in the old statement order.
 import { S } from "./state.js";
 import { $, LOC, SERVER, T, api, esc, postAction, showEnded } from "./core.js";
@@ -20,7 +20,7 @@ import { loadStamped } from "./boot.js";
 // Кнопка проверки доступна всегда; под ней кнопка установки и ссылка на релиз, только когда проверка нашла новую версию.
 var autoChecked, verCan, verHint;
 var verLatest, verLatestUrl, verBusy;  // var: applyLang вызывает paintVer раньше этой строки
-var verUpdating, verCheckedAt, plugOc;
+var verUpdating, verCheckedAt;
 // время «получены в», «проверено в»: часы и минуты по местному времени
 export function hhmm(at) { const d = new Date(at); return isNaN(d) ? "" : d.toLocaleTimeString(LOC(), { hour: "2-digit", minute: "2-digit" }); }
 // Пока версии нет: лоадер и неактивная кнопка, а не пустая строка под заголовком
@@ -48,46 +48,9 @@ function showVersion(v) {
     b.title = "";
     verHint = !SERVER && !v.can_update && v.reason ? { k: "off", s: v.reason } : null;
   }
-  // кнопки плагинов: установленные харнессы, у которых есть плагин; только локальная панель
-  plugList = SERVER ? [] : (v.harnesses || []).filter(x => x.installed && x.plugin);
-  plugOc = !SERVER;
+  // плагины здесь не обновляются: у каждого инструмента — своя строка плагина в разделе «Инструменты» (tools.js)
   paintVer();
   maybeAutoCheck();
-}
-// Обновление плагина харнесса: своя строка, кнопка и состояние для каждого, отдельно от обновления приложения.
-// Плагин opencode обновить из панели нечем (у opencode нет харнесса и версии плагина): строка есть, кнопка неактивна.
-var plugList, plugState;  // var: applyLang вызывает paintVer → paintPlugins раньше этой строки
-function plugRow(title, state, cls, btnAttrs, btn) {
-  return `<div class="st-plug"><span class="st-ptext"><span class="st-ptitle">${esc(T("Плагин для ", "Plugin for ") + title)}</span>`
-    + `<span class="st-pstate ${cls}">${esc(state)}</span></span><button type="button" ${btnAttrs}>${esc(btn)}</button></div>`;
-}
-function paintPlugins() {
-  const box = $("plugrows");
-  if (!box || !plugList) return;  // до инициализации переменных: рисовать нечего
-  const rows = plugList.map(x => {
-    const s = plugState[x.name] || {};
-    const busy = s.k === "busy";
-    const [state, cls] = busy ? [T("обновляю…", "updating…"), ""]
-      : s.k === "done" ? [T("обновлён", "updated") + (s.s ? "\n" + s.s : ""), "st-ok"]
-      : s.k === "err" ? [s.s, "st-err"] : [T("установлен", "installed"), ""];
-    return plugRow(x.title, state, cls, `data-plugin="${esc(x.name)}"${busy ? " disabled" : ""}`,
-      busy ? T("Обновляю…", "Updating…") : T("Обновить плагин", "Update plugin"));
-  });
-  if (plugOc) rows.push(plugRow("opencode", T("обновление из панели недоступно", "updating from the panel is unavailable"), "", "disabled",
-    T("Обновить плагин", "Update plugin")));
-  box.innerHTML = rows.join("");
-  box.hidden = !rows.length;
-}
-async function runPluginUpdate(name) {
-  if ((plugState[name] || {}).k === "busy") return;
-  plugState[name] = { k: "busy" }; paintPlugins();
-  try {
-    const d = await postAction({ action: "update_plugin", harness: name });
-    plugState[name] = { k: "done", s: d.output || "" };
-  } catch (e) {
-    plugState[name] = e.silent ? {} : { k: "err", s: e.message };
-  }
-  paintPlugins();
 }
 // Сама проверка обновления: один раз за загрузку страницы, когда открыта вкладка настроек и известно can_update
 export function maybeAutoCheck() {
@@ -106,7 +69,8 @@ function paintVerHint() {
     : !s ? (verLatest ? checked() : "")
     : s.k === "off" ? T("Проверка обновления недоступна: ", "Update check unavailable: ") + s.s
     : s.k === "latest" ? checked()
-    : s.k === "done" ? T(`Обновлено до ${s.v}. Плагины обновляются отдельно — ниже.`, `Updated to ${s.v}. Plugins are updated separately — below.`) + (s.s ? "\n" + s.s : "")
+    : s.k === "done" ? T(`Обновлено до ${s.v}. Плагины для инструментов обновляются отдельно — в разделе «Инструменты».`,
+      `Updated to ${s.v}. The plugins of the tools are updated separately — in the “Tools” section.`) + (s.s ? "\n" + s.s : "")
     : s.s;
 }
 // Подписи кнопок, состояние версии и ссылка: при смене языка, после загрузки версии и после проверки
@@ -125,7 +89,6 @@ export function paintVer() {
     : verLatest ? " · " + T(`есть ${verLatest}`, `${verLatest} available`)
     : verHint && (verHint.k === "latest" || verHint.k === "done") ? " · " + T("актуальная", "up to date") : "";
   paintVerHint();
-  paintPlugins();
 }
 function setVerBusy(on) {
   verBusy = on;
@@ -314,12 +277,7 @@ export function initVersion() {
   });
   autoChecked = false; verCan = false; verHint = null;
   verLatest = ""; verLatestUrl = ""; verBusy = false;
-  verUpdating = false; verCheckedAt = null; plugOc = false;
-  plugList = []; plugState = {};
-  $("plugrows").addEventListener("click", e => {
-    const b = e.target.closest("[data-plugin]");
-    if (b) runPluginUpdate(b.dataset.plugin);
-  });
+  verUpdating = false; verCheckedAt = null;
   $("verbtn").addEventListener("click", () => runVerCheck(false));
   $("verupd").addEventListener("click", () => runVerUpdate());
   paintVer();

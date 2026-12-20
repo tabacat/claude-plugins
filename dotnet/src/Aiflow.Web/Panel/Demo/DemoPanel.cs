@@ -206,6 +206,10 @@ public sealed class DemoPanel(string scenario, TimeProvider time) : IActionTarge
                 });
             case "check_update":
                 return Json(DemoFixture.CheckUpdate());
+            case "get_tools" or "check_tool" or "set_tool" or "add_tool" or "remove_tool" or "refresh_tool_models" or "finish_tools_setup":
+                // the demo keeps its rows: every tool action answers the list of the scenario (the wizard answered: set up)
+                var tools = DemoFixture.Tools(action == "finish_tools_setup" ? DemoFixture.DefaultScenario : current);
+                return Json(tools);
             case "probe_project" when string.Equals(Str(body, "value")?.Trim(), NoGitFolder, StringComparison.OrdinalIgnoreCase):
                 return Json(NoGitProbe(NoGitFolder));
             case "open_session" or "open_reviewer" or "open_orchestrator" when console:

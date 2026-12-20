@@ -22,6 +22,10 @@
   Вкладку консоли можно вынести в окно: `/terminal/<id>` (только локальная панель) — та же `ui.html` в режиме одной
   консоли; окно и панель договариваются через `BroadcastChannel("aiflow-terminal")`, вынесенные id — в
   `localStorage["aiflow.consoles.out"]`; закрытие окна закрывает консоль (`DELETE /api/terminal/{id}`).
+  Агентские CLI машины: каталог и ключ `tools` файла службы — `Aiflow.Core/CliTools/` (`CliCatalog`, `CliToolConfig`;
+  ключи машины `tools` и `tools_setup` в проекты не копируются), проверки версий, входа и моделей с кэшем на 60 с —
+  `Aiflow.Service/CliTools/CliDetector`, действия карточки «Инструменты» и мастера первого запуска —
+  `Actions/PanelActions.Tools.cs`, разметка — `Panel/web/js/tools.js` (только локальная панель).
 - `desktop/` — окно aiflow для Windows: оболочка Electron над локальной панелью (TypeScript, `npm test`,
   `npm run package`). Окно без рамки, заголовок — шапка панели (`titleBarOverlay`), один экземпляр, страница
   ожидания, пока служба не отвечает, внешние ссылки — в браузер; новое окно открывает только вынесенная консоль
