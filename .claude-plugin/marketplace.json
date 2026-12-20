@@ -1,6 +1,6 @@
 {
   "name": "aiflow-local",
-  "description": "aiflow: a task queue and review pipeline for Claude Code",
+  "description": "aiflow: a task queue and review pipeline for coding agents (Claude Code, opencode, Codex and other agent CLIs)",
   "owner": {
     "name": "aiflow"
   },
@@ -8,7 +8,7 @@
     {
       "name": "aiflow",
       "source": "./plugins/aiflow",
-      "description": "Task queue for background Claude Code sessions: plan in a draft PR → approval → implementation → AI review → merge"
+      "description": "Task queue for coding-agent sessions (Claude Code, opencode, Codex, Qwen Code, Cursor CLI and others): plan in a draft PR → approval → implementation → AI review → merge"
     }
   ]
 }
