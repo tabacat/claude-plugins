@@ -7,8 +7,12 @@ using static Aiflow.Core.Lang;
 
 namespace Aiflow.Service.CliTools;
 
-/// <summary>What one probe of a CLI found: where it is, its version, the login check (null: not checked) and an error.</summary>
-public sealed record CliProbe(string? Path, string? Version, bool? SignedIn, string? Error);
+/// <summary>
+/// What one probe of a CLI found: where it is, its version, the login check (null: not checked), an error, and
+/// <paramref name="NoEffort"/>: the installed CLI does not take the effort levels of its catalogue entry (an OpenCode
+/// whose <c>opencode run --help</c> does not name <c>--variant</c>).
+/// </summary>
+public sealed record CliProbe(string? Path, string? Version, bool? SignedIn, string? Error, bool NoEffort = false);
 
 /// <summary>
 /// Finds the agent CLIs of the machine for the «Tools» card: a PATH lookup, then the version and the login probes of
@@ -264,7 +268,15 @@ public sealed partial class CliDetector(ServiceSeams seams)
             signedIn = loginError is null;
         }
 
-        return new CliProbe(path, VersionOf(version), signedIn, null);
+        // an older opencode has no --variant: its row then has no effort levels (the save check and the reviewer follow)
+        var noEffort = false;
+        if (spec.Id == CliCatalog.Opencode && spec.Efforts is not null)
+        {
+            var (help, helpError) = Call([path, "run", "--help"], $"{exe} run --help");
+            noEffort = helpError is not null || !Opencode.HelpNamesVariant(help);
+        }
+
+        return new CliProbe(path, VersionOf(version), signedIn, null, noEffort);
     }
 
     // one probe: its output, or why it failed (did not start, did not answer in time, a non-zero exit)
@@ -344,7 +356,7 @@ public sealed partial class CliDetector(ServiceSeams seams)
             ["models_at"] = models.At,
             ["models_error"] = models.Error,
             ["plugin"] = plugin,
-            ["efforts"] = spec.Efforts is { } efforts ? new JsonArray([.. efforts.Select(e => (JsonNode?)e)]) : null,
+            ["efforts"] = spec.Efforts is { } efforts && !probe.NoEffort ? new JsonArray([.. efforts.Select(e => (JsonNode?)e)]) : null,
             ["session"] = spec.Session,
             ["used_by"] = new JsonArray(), // the panel fills it from the configs of the projects (ToolUsage)
         };

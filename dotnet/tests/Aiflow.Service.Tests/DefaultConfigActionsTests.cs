@@ -62,6 +62,48 @@ public sealed class DefaultConfigActionsTests : PanelCase
     }
 
     [Fact]
+    public void The_role_rows_of_the_defaults_are_checked_against_the_tool_they_will_have()
+    {
+        static string? Field(JsonObject body, string key) => Py.AsString(body["fields"]?[key]);
+
+        var (status, body) = Set(new JsonObject { ["reviewer_tool"] = "nope" });
+        Assert.Equal(400, status);
+        Assert.Contains("нет такого CLI", Field(body, "reviewer_tool"));
+
+        (status, body) = Set(new JsonObject { ["reviewer_tool"] = "codex" });
+        Assert.Equal(400, status);
+        Assert.Contains("Codex не подключён (не установлен)", Field(body, "reviewer_tool"));
+        Assert.False(File.Exists(GlobalSettings.ConfigPath()));
+
+        Programs.Add("codex");
+        GlobalSettings.EditTools(tools =>
+        {
+            tools["codex"] = new JsonObject { ["enabled"] = true };
+            return null;
+        });
+
+        // a session role runs on Claude Code only
+        (status, body) = Set(new JsonObject { ["planner_tool.complex"] = "codex" });
+        Assert.Equal(400, status);
+        Assert.Contains("появится с запуском сессий на других CLI", Field(body, "planner_tool.complex"));
+
+        // max is a level of Claude Code, not of Codex
+        (status, body) = Set(new JsonObject { ["reviewer_tool"] = "codex", ["reviewer_model"] = "gpt-5", ["reviewer_effort"] = "max" });
+        Assert.Equal(400, status);
+        Assert.Contains("effort", Field(body, "reviewer_effort"));
+
+        Assert.Equal(200, Set(new JsonObject { ["reviewer_tool"] = "codex", ["reviewer_model"] = "gpt-5", ["reviewer_effort"] = "xhigh" }).Status);
+        Assert.Equal(("codex", "xhigh"), (Py.AsString(ServiceFile()["reviewer_tool"]), Py.AsString(ServiceFile()["reviewer_effort"])));
+
+        // the reset of the tool brings back OpenCode: the effort that stays is checked against it
+        (status, body) = Set([], ["reviewer_tool"]);
+        Assert.Equal(400, status);
+        Assert.NotNull(Field(body, "reviewer_effort"));
+        Assert.Equal(200, Set([], ["reviewer_tool", "reviewer_model", "reviewer_effort"]).Status);
+        Assert.False(ServiceFile().ContainsKey("reviewer_tool"));
+    }
+
+    [Fact]
     public void A_damaged_service_file_is_refused()
     {
         File.WriteAllText(GlobalSettings.ConfigPath(), "{ not json");

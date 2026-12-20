@@ -67,9 +67,11 @@ function roleParts(f) {
 }
 const curTool = (c) => String((c.tool_key && cur[c.tool_key] && cur[c.tool_key].value) || "claude");
 const defTool = (c) => String((c.tool_key && defs[c.tool_key]) || "claude");
-function modelLabel(id, v) {
-  if (id === "claude") { const m = meta.claude_models.find(x => x[0] === v); return m ? m[1] : v || T("выберите модель", "choose a model"); }
-  return v || T(`по умолчанию ${toolName(id)}`, `${toolName(id)} default`);
+// пустая модель: у обязательной (роли сессий) — «выберите модель», иначе — модель самого инструмента
+function modelLabel(id, v, required) {
+  const own = T(`по умолчанию ${toolName(id)}`, `${toolName(id)} default`);
+  if (id === "claude") { const m = meta.claude_models.find(x => x[0] === v); return m ? m[1] : v || (required ? T("выберите модель", "choose a model") : own); }
+  return v || own;
 }
 function modelKnown(id, v) {
   if (id === "claude") return !!v;
@@ -89,7 +91,7 @@ function valText(c, v) {
     case "bool": return (v ? T("Включено", "On") : T("Выключено", "Off")).toLowerCase();
     case "num": return c.unit ? `${v} ${c.unit}` : String(v);
     case "list": return v && v.length ? T(`${v.length} ${plRu(v.length, "строка", "строки", "строк")}`, `${v.length} ${pl(v.length, "line", "lines")}`) : T("пусто", "empty");
-    case "model": return modelLabel(defTool(c), v);
+    case "model": return modelLabel(defTool(c), v, c.required);
     case "effort": return "effort " + (v || T("по умолчанию", "default"));
     case "tool": return toolName(String(v || "claude"));
     default: return v === "" || v == null ? T("пусто", "empty") : String(v);
@@ -213,8 +215,8 @@ function roleHtml(f) {
   // нет списка моделей у инструмента: модель вписывается рукой
   const manual = id !== "claude" && id !== "opencode" && !modelsOf(id).length;
   const model = manual
-    ? `<input type="text" class="ps-in mono ps-mi" data-k="${esc(m.key)}" value="${esc(v)}" placeholder="${esc(modelLabel(id, ""))}" maxlength="200" spellcheck="false" autocomplete="off" aria-label="${esc(mlabel)}">`
-    : `<button type="button" class="ps-dd${id !== "claude" ? " mono" : ""}${modelKnown(id, v) ? "" : " warn"}" data-model="${esc(m.key)}" aria-haspopup="listbox" aria-expanded="${pop === m.key}" aria-label="${esc(mlabel + ": " + modelLabel(id, v))}"><span>${esc(modelLabel(id, v))}</span>${DOWN}</button>`
+    ? `<input type="text" class="ps-in mono ps-mi" data-k="${esc(m.key)}" value="${esc(v)}" placeholder="${esc(modelLabel(id, "", m.required))}" maxlength="200" spellcheck="false" autocomplete="off" aria-label="${esc(mlabel)}">`
+    : `<button type="button" class="ps-dd${id !== "claude" ? " mono" : ""}${modelKnown(id, v) ? "" : " warn"}" data-model="${esc(m.key)}" aria-haspopup="listbox" aria-expanded="${pop === m.key}" aria-label="${esc(mlabel + ": " + modelLabel(id, v, m.required))}"><span>${esc(modelLabel(id, v, m.required))}</span>${DOWN}</button>`
       + (pop === m.key ? popHtml(m) : "");
   const merr = manual && t && t.models_error ? `<p class="ps-merr">${esc(T("Список моделей недоступен: ", "Model list unavailable: ") + t.models_error)}</p>` : "";
   const off = (list || []).filter(x => x.state !== "ok").map(x => x.name);

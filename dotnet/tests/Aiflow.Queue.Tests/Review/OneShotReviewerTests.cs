@@ -141,6 +141,13 @@ public sealed class OneShotReviewerTests : RussianTests
         (tool, _) = ReviewerTools.Resolve(new JsonObject { ["reviewer_tool"] = "codex", ["reviewer_effort"] = "high" }, which, oc);
         Assert.Equal("high", tool!.Effort);
 
+        // an opencode without --variant gets no effort, so the run gets no --variant either
+        var effort = new JsonObject { ["reviewer_effort"] = "high" };
+        Assert.Equal(string.Empty, ReviewerTools.Resolve(effort, which, oc, _ => false).Tool!.Effort);
+        Assert.Equal("high", ReviewerTools.Resolve(effort, which, oc, exe => exe == "/opt/oc").Tool!.Effort);
+        Assert.True(Opencode.HelpNamesVariant("  -m, --model\n  --variant  reasoning variant"));
+        Assert.False(Opencode.HelpNamesVariant("  --model\n  --no-variant-x"));
+
         (_, error) = ReviewerTools.Resolve(new JsonObject { ["reviewer_tool"] = "custom-nope" }, which, oc);
         Assert.Contains("нет такого CLI «custom-nope»", error, StringComparison.Ordinal);
     }

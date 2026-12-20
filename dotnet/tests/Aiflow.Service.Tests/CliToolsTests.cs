@@ -88,6 +88,17 @@ public sealed class CliToolsTests : PanelCase
     }
 
     [Fact]
+    public void Opencode_has_effort_levels_only_when_its_run_takes_variant()
+    {
+        Answer("opencode run --help", "Options:\n  --model     the model\n");
+        Assert.Null(Row(new CliDetector(Seams).Tools(), "opencode")["efforts"]);
+
+        Answer("opencode run --help", "Options:\n  --model     the model\n  --variant   the reasoning variant\n");
+        var efforts = Row(new CliDetector(Seams).Tools(), "opencode")["efforts"]!.AsArray().Select(e => (string)e!);
+        Assert.Equal(CliCatalog.Find("opencode")!.Efforts!, efforts);
+    }
+
+    [Fact]
     public void The_probes_of_all_clis_run_at_the_same_time()
     {
         Programs.UnionWith(["claude", "codex", "gemini"]);

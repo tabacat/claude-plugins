@@ -237,6 +237,14 @@ public sealed partial class PanelActions
                 {
                     error = ReviewerModelError(models, Py.Str(normalized));
                 }
+
+                // the levels of the catalogue hold only when the installed CLI takes them (an opencode without --variant)
+                if (error is null && option.Kind == OptionKind.Effort && Py.Str(normalized).Length > 0 && !registry.TakesEffort(tool))
+                {
+                    var name = registry.Name(tool) ?? tool;
+                    error = L($"effort у {name} не настраивается: установленная версия его не принимает",
+                        $"{name} has no effort setting: the installed version does not take it");
+                }
             }
             else
             {
@@ -284,8 +292,25 @@ public sealed partial class PanelActions
     /// </summary>
     private sealed class Registry(Aiflow.Service.CliTools.CliDetector detector, bool probe)
     {
-        private readonly List<JsonObject> _rows = [.. ((probe ? detector.Tools()["tools"] : detector.Cached()) as JsonArray ?? []).OfType<JsonObject>()];
+        private List<JsonObject> _rows = Rows(detector, probe);
         private readonly IReadOnlyList<CustomCli> _customs = CliToolConfig.Customs(GlobalSettings.ReadTools());
+
+        private static List<JsonObject> Rows(Aiflow.Service.CliTools.CliDetector detector, bool probe) =>
+            [.. ((probe ? detector.Tools()["tools"] : detector.Cached()) as JsonArray ?? []).OfType<JsonObject>()];
+
+        /// <summary>
+        /// Whether the installed CLI takes the effort levels of its catalogue entry: its row has <c>efforts</c>. A CLI not
+        /// detected yet is probed first.
+        /// </summary>
+        public bool TakesEffort(string id)
+        {
+            if (_rows.All(r => Py.AsString(r["id"]) != id))
+            {
+                _rows = Rows(detector, probe: true);
+            }
+
+            return _rows.FirstOrDefault(r => Py.AsString(r["id"]) == id)?["efforts"] is JsonArray;
+        }
 
         /// <summary>The name of a CLI for a refusal; null for an unknown id.</summary>
         public string? Name(string id) => CliCatalog.Find(id)?.Name ?? _customs.FirstOrDefault(c => c.Id == id)?.Name;

@@ -183,6 +183,21 @@ public sealed class ProjectConfigActionsTests : PanelCase
     }
 
     [Fact]
+    public void An_opencode_effort_is_refused_when_the_installed_opencode_has_no_variant()
+    {
+        // the fake answers `opencode run --help` with the model list: no --variant there
+        var (status, body) = Set(new JsonObject { ["reviewer_effort"] = "high" });
+        Assert.Equal(400, status);
+        Assert.Equal("effort у opencode не настраивается: установленная версия его не принимает", Field(body, "reviewer_effort"));
+        Assert.Equal(200, Set(new JsonObject { ["reviewer_effort"] = "" }).Status);
+
+        // a newer opencode: each call here has its own detector, which probes it again
+        ModelsOutput = "deepseek/deepseek-chat\nopenai/gpt-5\n  --variant   the reasoning variant\n";
+        Assert.Equal(200, Set(new JsonObject { ["reviewer_effort"] = "high" }).Status);
+        Assert.Equal("high", Py.AsString(File()["reviewer_effort"]));
+    }
+
+    [Fact]
     public void The_window_gets_the_tools_from_the_last_detection_only()
     {
         var actions = Actions();

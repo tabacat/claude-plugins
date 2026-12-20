@@ -13,6 +13,8 @@ public static partial class Opencode
 {
     private static readonly ConcurrentDictionary<string, int> Majors = new();
 
+    private static readonly ConcurrentDictionary<string, bool> Variants = new();
+
     /// <summary>
     /// <c>desktop_opencode</c>: the CLI that OpenCode Desktop installs next to itself (Windows only); the app keeps it
     /// up to date.
@@ -75,12 +77,41 @@ public static partial class Opencode
     public static IReadOnlyList<string> Private(string exe, RunProcess? run = null) =>
         Major(exe, run) >= 2 ? ["--standalone"] : [];
 
-    /// <summary>Forgets the cached versions (<c>_OPENCODE_MAJOR.clear()</c> of the tests).</summary>
-    public static void ForgetMajors() => Majors.Clear();
+    /// <summary>
+    /// Whether <c>opencode run</c> of this program takes <c>--variant</c> (the reasoning variant of the model, the
+    /// effort of the reviewer row): its help names the flag. False when it cannot be told: an effort flag the CLI does
+    /// not take would fail the run. Cached per program. <paramref name="run"/> replaces the call.
+    /// </summary>
+    public static bool TakesVariant(string exe, RunProcess? run = null) => Variants.GetOrAdd(exe, e =>
+    {
+        try
+        {
+            var p = (run ?? StartDirect)([e, "run", "--help"], null, 30, null);
+            return HelpNamesVariant(p.Stdout + "\n" + p.Stderr);
+        }
+        catch (Exception x) when (x is FileNotFoundException or RunTimeoutException or AiflowError or IOException
+            or System.ComponentModel.Win32Exception or InvalidOperationException)
+        {
+            return false;
+        }
+    });
+
+    /// <summary>The help text of <c>opencode run</c> names the <c>--variant</c> flag.</summary>
+    public static bool HelpNamesVariant(string help) => VariantRegex().IsMatch(help);
+
+    /// <summary>Forgets the cached versions and flags (<c>_OPENCODE_MAJOR.clear()</c> of the tests).</summary>
+    public static void ForgetMajors()
+    {
+        Majors.Clear();
+        Variants.Clear();
+    }
 
     private static ProcessResult StartDirect(IReadOnlyList<string> cmd, string? cwd, int timeoutSeconds,
         IReadOnlyDictionary<string, string>? env) => ProcessRunner.Start(cmd, cwd, timeoutSeconds, env);
 
     [GeneratedRegex(@"([0-9]+)\.[0-9]", RegexOptions.CultureInvariant)]
     private static partial Regex VersionRegex();
+
+    [GeneratedRegex(@"(?<![\w-])--variant\b", RegexOptions.CultureInvariant)]
+    private static partial Regex VariantRegex();
 }

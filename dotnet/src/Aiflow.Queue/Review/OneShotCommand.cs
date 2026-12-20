@@ -22,10 +22,12 @@ public static class ReviewerTools
 
     /// <summary>
     /// The reviewer tool of <paramref name="cfg"/>: a known CLI or one the user added, found on this machine and enabled
-    /// in the aiflow settings; else null and the cause, which names the CLI and where to fix it. No process is started:
-    /// the login is checked by <see cref="LoginError"/>.
+    /// in the aiflow settings; else null and the cause, which names the CLI and where to fix it. The login is checked by
+    /// <see cref="LoginError"/>; the only process here is the one-time <c>opencode run --help</c> of an OpenCode reviewer
+    /// with an effort (<see cref="Opencode.TakesVariant"/>; <paramref name="takesVariant"/> replaces it).
     /// </summary>
-    public static (ReviewerTool? Tool, string? Error) Resolve(JsonObject cfg, Func<string, string?> which, Func<string?> opencodeExe)
+    public static (ReviewerTool? Tool, string? Error) Resolve(JsonObject cfg, Func<string, string?> which, Func<string?> opencodeExe,
+        Func<string, bool>? takesVariant = null)
     {
         var id = Id(cfg);
         var tools = GlobalSettings.ReadTools();
@@ -69,9 +71,10 @@ public static class ReviewerTools
         }
 
         var effort = Py.AsString(cfg["reviewer_effort"])?.Trim() ?? string.Empty;
-        if (spec?.Efforts is not { } levels || !levels.Contains(effort))
+        if (spec?.Efforts is not { } levels || !levels.Contains(effort)
+            || (spec.Id == CliCatalog.Opencode && !(takesVariant ?? (e => Opencode.TakesVariant(e)))(exe)))
         {
-            effort = string.Empty; // a level the CLI does not take is never passed to it
+            effort = string.Empty; // a level the CLI does not take is never passed to it (an opencode without --variant)
         }
 
         return (new ReviewerTool(id, name, exe, effort, custom), null);

@@ -86,7 +86,8 @@ public static class CliCatalog
             [.. ProjectOptions.ClaudeModels.Select(m => m.Id)], DefaultOn: true)
         { Efforts = Models.Efforts, Session = true },
 
-        // `opencode run --variant` takes the model's reasoning variant
+        // `opencode run --variant` takes the model's reasoning variant; an installed opencode without the flag has no
+        // effort (Core.Opencode.TakesVariant: the detector row, the save check and the reviewer run follow it)
         new(Opencode, "opencode", "oc", ["opencode"],
             "npm i -g opencode-ai@latest", null,
             ["--version"], null, ["auth", "login"], ["models"], [], DefaultOn: true)

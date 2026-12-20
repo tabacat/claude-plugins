@@ -21,6 +21,9 @@ public sealed class PlanReviewSeams
     /// <summary><c>opencode_exe</c>.</summary>
     public Func<string?> OpencodeExe { get; init; } = () => Opencode.Exe();
 
+    /// <summary>Whether this opencode takes <c>--variant</c> (<see cref="Opencode.TakesVariant"/>).</summary>
+    public Func<string, bool> TakesVariant { get; init; } = exe => Opencode.TakesVariant(exe);
+
     /// <summary><c>work_top</c>.</summary>
     public Func<string> WorkTop { get; init; } = () => Reviewer.WorkTop();
 
@@ -199,7 +202,7 @@ public static class PlanReview
         }
 
         var gh = seams.Which("gh");
-        var (tool, toolError) = ReviewerTools.Resolve(cfg, seams.Which, seams.OpencodeExe);
+        var (tool, toolError) = ReviewerTools.Resolve(cfg, seams.Which, seams.OpencodeExe, seams.TakesVariant);
         if (string.IsNullOrEmpty(gh))
         {
             return Done("error", new JsonObject
