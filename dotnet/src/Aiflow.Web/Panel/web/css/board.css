@@ -44,6 +44,17 @@
 @keyframes aiflow-pulse { 0% { box-shadow: 0 0 0 0 rgba(31, 79, 168, .45); } 70% { box-shadow: 0 0 0 7px rgba(31, 79, 168, 0); } 100% { box-shadow: 0 0 0 0 rgba(31, 79, 168, 0); } }
 .tdot.moving.live { animation: aiflow-pulse 1.6s ease-out infinite; }
 @media (prefers-reduced-motion: reduce) { .tdot.moving.live { animation: none; box-shadow: 0 0 0 5px rgba(31, 79, 168, .18); } }
+/* до первого ответа /api/state: одна заглушка на доске и в списке проектов (точка, заголовок, строка), как страница
+   ожидания приложения; первый render заменяет её */
+.boot { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 72px 16px; text-align: center; }
+.boot .bootdot { width: 12px; height: 12px; border-radius: 50%; background: var(--run); animation: aiflow-pulse 1.6s ease-out infinite; }
+.boot .boottl { margin: 6px 0 0; font-size: 17px; font-weight: 700; color: var(--ink); }
+.boot .boottx { margin: 0; font-size: 13.5px; color: var(--muted); max-width: 52ch; }
+.boot.off .bootdot { background: var(--fail-ring); animation: none; }
+.boot.sm { flex-direction: row; justify-content: flex-start; gap: 8px; padding: 10px 12px; text-align: left; }
+.boot.sm .bootdot { width: 8px; height: 8px; }
+.boot.sm .boottl { margin: 0; font-size: 13px; font-weight: 500; color: var(--muted); }
+@media (prefers-reduced-motion: reduce) { .boot .bootdot { animation: none; box-shadow: 0 0 0 5px rgba(31, 79, 168, .18); } }
 .tid { border: 0; background: transparent; padding: 0 2px; min-height: 0; font-size: 14.5px; font-weight: 600; color: var(--ink); border-radius: 4px; white-space: nowrap; }
 /* голова строки (v2.2.0): id и название — одна кнопка, она открывает текущую сессию в консоли; значок консоли — при наведении
    и когда сессия задачи открыта */

@@ -156,6 +156,8 @@ jobs:
           got=$(publish/${{ matrix.rid }}/${{ matrix.exe }} --version)
           echo "$got"
           case "$got" in *"$VERSION"*) ;; *) echo "expected $VERSION"; exit 1 ;; esac
+          # The native SQLite library of the single file loads: the service keeps the session numbers in aiflow.db.
+          publish/${{ matrix.rid }}/${{ matrix.exe }} --check-db
 
       # Median of 20 runs after 2 warm-up runs, as in dotnet/README.md.
       # Each run in ms from date +%s%N (GNU date: Git for Windows has it too), sorted; the median of 20 is the mean of
@@ -269,6 +271,7 @@ jobs:
           got=$(aiflow --version)
           echo "$got"
           case "$got" in *"$VERSION"*) ;; *) echo "expected $VERSION"; exit 1 ;; esac
+          aiflow --check-db
           # A second run replaces the installed binary.
           AIFLOW_RELEASE_BASE="file://$PWD/rel" sh rel/install.sh
           aiflow --version
@@ -308,6 +311,10 @@ jobs:
           $got = & $exe --version
           Write-Output $got
           if ("$got" -notlike "*$env:VERSION*") { throw "expected $env:VERSION" }
+          # The native SQLite library of the single file loads: the service keeps the session numbers in aiflow.db.
+          $db = & $exe --check-db
+          Write-Output $db
+          if ($LASTEXITCODE -ne 0) { throw "aiflow --check-db exited with $LASTEXITCODE" }
           $desktop = Join-Path $current 'desktop\aiflow-desktop.exe'
           if (-not (Test-Path $desktop)) { throw "no $desktop" }
 
