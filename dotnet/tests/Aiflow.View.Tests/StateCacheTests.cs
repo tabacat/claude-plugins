@@ -350,6 +350,29 @@ public sealed class StateCacheTests : ViewCase, IDisposable
     }
 
     [Fact]
+    public void A_new_report_builds_the_row_again()
+    {
+        // an answered task whose planner session waits for an answer: its new report means it does not wait any more
+        AddNew("q", new JsonObject
+        {
+            ["kind"] = "discuss",
+            ["state"] = "answered",
+            ["created_at"] = Ago(40),
+            ["sessions"] = J("""{"planner": [{"id": "s9", "session_id": "uuid-q"}]}"""),
+            ["waits"] = J("""{"sid": "s9", "text": "Which layout?"}"""),
+        });
+        var blocked = J("""{"s9": {"state": "blocked"}}""");
+        Cached(blocked);
+        Assert.NotNull(RowOf(Cached(blocked), "q")["needs"]);
+        Assert.Equal(1, Info.RowsReused);
+        PyJson.Write(Path.Combine(Store.Runs, "q", "report.json"), J("""{"rid": "r1", "role": "planner", "status": "done"}"""));
+        var state = Cached(blocked);
+        Assert.Equal(1, Info.RowsBuilt);
+        Assert.Null(RowOf(state, "q")["needs"]);
+        Assert.Equal(Compact(RowOf(Plain(blocked), "q")), Compact(RowOf(state, "q")));
+    }
+
+    [Fact]
     public void Answered_task_with_a_working_session_is_built_every_time()
     {
         AddNew("q", new JsonObject

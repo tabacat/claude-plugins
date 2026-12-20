@@ -202,6 +202,7 @@ public static partial class ViewState
             taskKey,
             StateCache.FileKey(Path.Combine(dir, "review.json")),
             StateCache.FileKey(Path.Combine(dir, "reviewer.json")),
+            StateCache.FileKey(Path.Combine(dir, "report.json")), // Reported: a new report hides "waiting for your answer"
             Items(q["review_locks"]).Any(x => Py.AsString(x) == id) ? "locked" : "free",
             waitingCmds.TryGetValue(id, out var cmds) ? cmds.ToJsonString() : "[]",
         };
@@ -259,7 +260,9 @@ public static partial class ViewState
         var pr = t["pr"];
         var unplanned = Amendments.Unplanned(t);
         var reworking = st == "plan_review" && Py.AsString(cur["role"]) == "planner" && curState == "working" && unplanned.Count == 0;
-        var needs = Needs(t, st, cur, unplanned, reworking, clock, Reported(store, t, cur));
+        // read report.json only when it matters: a blocked session of an open task
+        var reported = curState == "blocked" && !terminal && Reported(store, t, cur);
+        var needs = Needs(t, st, cur, unplanned, reworking, clock, reported);
         var doingSelf = st == "planning" && Py.AsString(t["route"]) == "self";
         var goal = Py.AsString(t["kind"]) == "goal" ? GoalView(t, tasks, cfg, needs) : null;
         var pending = ScriptsPending(t, cfg);
