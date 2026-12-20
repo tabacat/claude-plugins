@@ -193,6 +193,11 @@ public static class SessionMeter
 
     private static MeterTotals? Compute(string sessionId, List<string> files)
     {
+        if (Sessions.HostedSessions.ToolOf(sessionId) is not null)
+        {
+            return Sessions.HostedSessions.Totals(sessionId); // a hosted session: the usage of its turns in the event log
+        }
+
         if (Transcripts.Usage(sessionId) is not { } usage || usage["models"] is not JsonObject models || models.Count == 0)
         {
             return null;

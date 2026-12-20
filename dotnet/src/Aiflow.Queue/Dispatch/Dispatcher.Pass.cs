@@ -30,7 +30,7 @@ public partial class Dispatcher
 
         try
         {
-            Sessions = Claude.Agents().ToDictionary(x => x.Key, x => x.Value);
+            Sessions = Clis.Sessions().ToDictionary(x => x.Key, x => x.Value);
         }
         catch (AiflowError e)
         {

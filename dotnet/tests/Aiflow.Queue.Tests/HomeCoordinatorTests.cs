@@ -1,4 +1,5 @@
 using System.Text.Json.Nodes;
+using Aiflow.Tools.Sessions;
 
 namespace Aiflow.Queue.Tests;
 
@@ -105,6 +106,35 @@ public sealed class HomeCoordinatorTests : IDisposable
 
         var skill = Path.Combine(_home, ".claude", "skills", "aiflow-home", "SKILL.md");
         Assert.Equal(AppFiles.Text(AppFiles.HomeSkill), File.ReadAllText(skill));
+    }
+
+    [Fact]
+    public void Coordinator_tool_of_the_defaults_runs_the_chat_on_codex_and_a_change_replaces_it()
+    {
+        PyJson.Write(Path.Combine(_home, "config.json"), new JsonObject { ["coordinator_tool"] = "codex" });
+        var codex = new FakeCodex(_home, home: _home);
+        var clis = new SessionClis(_claude, [codex.Cli]);
+
+        var (sid, started) = HomeCoordinator.Open(_home, clis);
+
+        Assert.True(started);
+        Assert.Equal("codex", HostedSessions.ToolOf(sid));
+        Assert.Empty(_claude.Launched);
+        var turn = Assert.Single(codex.Turns);
+        Assert.Equal(_home, Py.Str(turn["cwd"]));
+        Assert.Contains("aiflow-home", Py.Str(HostedSessions.Read(sid, _home)!["instructions"]));
+        Assert.Equal((sid, sid), (Py.AsString(Mark()["sid"]), Py.AsString(Mark()["session_id"])));
+
+        Assert.Equal((sid, false), HomeCoordinator.Open(_home, clis)); // its turn ended: the same chat
+        codex.Cli.Stop(sid);
+        var (resumed, again) = HomeCoordinator.Open(_home, clis);
+        Assert.Equal((sid, true), (resumed, again)); // stopped: brought back with its thread, no new turn
+        Assert.Single(codex.Turns);
+
+        PyJson.Write(Path.Combine(_home, "config.json"), new JsonObject { ["coordinator_tool"] = "claude" });
+        var (fresh, _) = HomeCoordinator.Open(_home, clis);
+        Assert.NotEqual(sid, fresh);
+        Assert.Single(_claude.Launched);
     }
 
     private JsonObject Mark() => (JsonObject)PyJson.Read(Path.Combine(_home, HomeCoordinator.MarkFile))!;

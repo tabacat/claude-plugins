@@ -1,0 +1,139 @@
+using System.Text.Json.Nodes;
+using Aiflow.Queue.Dispatch;
+using Aiflow.Tools.Sessions;
+
+namespace Aiflow.Queue.Tests.Dispatch;
+
+/// <summary>The session roles on Codex: the queue launches, wakes and stops them through the CLI of their entry.</summary>
+public sealed class CodexSessionTests : ProjectCase
+{
+    public CodexSessionTests() => Codex = new FakeCodex(Store.Root) { RunTurns = false };
+
+    private FakeCodex Codex { get; }
+
+    protected override Dispatcher NewDispatcher() => new(Store, Claude, Gh, Spawners,
+        mergeInspect: (_, _) => new MergeCheck("wait", string.Empty, 0, true), hosted: [Codex.Cli]);
+
+    private JsonObject Entry(string tid, string role) => (JsonObject)((JsonArray)Task(tid)["sessions"]![role]!)[^1]!;
+
+    // the host ends the running turn, minutes ago
+    private void EndTurn(string sid, double minutesAgo = 0)
+    {
+        Codex.Finish(sid);
+        HostedSessions.Update(sid, r => r["ended_at"] = Ago(minutesAgo));
+    }
+
+    [Fact]
+    public void A_task_mixes_a_planner_on_codex_and_a_worker_on_claude()
+    {
+        SetConfig(new JsonObject { ["planner_tool"] = "codex" });
+        Add("a");
+        Tick();
+
+        var planner = Entry("a", "planner");
+        var sid = Py.Str(planner["id"]);
+        Assert.Equal(("codex", sid), (Py.AsString(planner["tool"]), Py.AsString(planner["session_id"])));
+        Assert.Equal("codex", HostedSessions.ToolOf(sid));
+        Assert.Empty(Claude.Launched);
+        var turn = Assert.Single(Codex.Turns);
+        Assert.Contains("сделать a", Py.Str(turn["prompt"]));
+        Assert.Contains("aiflow:planner", Py.Str(HostedSessions.Read(sid)!["agent"]));
+
+        EndTurn(sid);
+        Report("a", "planner", "delegate", summary: "поручаю");
+        Tick();
+
+        Assert.Equal("in_progress", State("a"));
+        Assert.Equal("aiflow:worker", Py.Str(LastLaunched["agent"]));
+        Assert.Null(Entry("a", "worker")["tool"]); // Claude Code: the entry keeps its old shape
+        Assert.Equal("codex", Py.AsString(Entry("a", "planner")["tool"]));
+    }
+
+    [Fact]
+    public void A_worker_on_codex_works_in_the_task_worktree_that_aiflow_creates()
+    {
+        SetConfig(new JsonObject { ["worker_tool"] = "codex" });
+        Add("live", new JsonObject { ["kind"] = "session", ["worker_model"] = "gpt-5.2" });
+        Tick();
+
+        var sid = Py.Str(Entry("live", "worker")["id"]);
+        var path = Path.Combine(Store.Root, ".claude", "worktrees", "live");
+        Assert.Contains(Codex.Commands, c => c.Contains("worktree") && c[^1] == path);
+        var record = HostedSessions.Read(sid)!;
+        Assert.Equal((path, "gpt-5.2", "aiflow:session"),
+            (Py.AsString(record["cwd"]), Py.AsString(record["model"]), Py.AsString(record["agent"])));
+        Assert.Contains("aiflow serve live", Py.Str(Codex.Turns[^1]["prompt"]));
+        Assert.Empty(Claude.Launched);
+    }
+
+    [Fact]
+    public void A_wake_resumes_the_thread_on_the_cli_of_the_entry_after_a_config_change()
+    {
+        SetConfig(new JsonObject { ["worker_tool"] = "codex" });
+        Add("live", new JsonObject { ["kind"] = "session" });
+        Tick();
+        var sid = Py.Str(Entry("live", "worker")["id"]);
+        EndTurn(sid, 5);
+        SetConfig(new JsonObject { ["worker_tool"] = "claude" }); // the entry keeps its CLI
+
+        Patch("live", new JsonObject
+        {
+            ["amendments"] = new JsonArray(new JsonObject
+            {
+                ["n"] = 1,
+                ["text"] = "сделай кнопку синей",
+                ["at"] = Ago(0),
+                ["source"] = "cli",
+            }),
+        });
+        Tick();
+
+        Assert.Empty(Claude.Launched);
+        Assert.Empty(Claude.Resumed);
+        Assert.Equal(2, Codex.Turns.Count);
+        var argv = ((JsonArray)Codex.Turns[^1]["argv"]!).Select(a => Py.Str(a)).ToList();
+        Assert.Equal(["resume", $"thread-{sid}", "-"], argv[^3..]);
+        Assert.Contains("next step of the session", Py.Str(Codex.Turns[^1]["prompt"]));
+        Assert.Equal("codex", Py.AsString(Entry("live", "worker")["tool"]));
+    }
+
+    [Fact]
+    public void The_queue_does_not_wake_a_session_open_in_a_console()
+    {
+        SetConfig(new JsonObject { ["worker_tool"] = "codex" });
+        Add("live", new JsonObject { ["kind"] = "session" });
+        Tick();
+        var sid = Py.Str(Entry("live", "worker")["id"]);
+        EndTurn(sid, 5);
+        PyJson.Write(HostedSessions.ViewMarker(sid), new JsonObject { ["pid"] = 4242 });
+        Codex.Live.Add(4242);
+
+        Patch("live", new JsonObject
+        {
+            ["amendments"] = new JsonArray(new JsonObject { ["n"] = 1, ["text"] = "ещё", ["at"] = Ago(0), ["source"] = "cli" }),
+        });
+        Tick();
+
+        Assert.Single(Codex.Turns);
+    }
+
+    [Fact]
+    public void A_crashed_turn_is_a_failed_turn_with_its_last_lines()
+    {
+        SetConfig(new JsonObject { ["worker_tool"] = "codex" });
+        Add("live", new JsonObject { ["kind"] = "session" });
+        Tick();
+        var sid = Py.Str(Entry("live", "worker")["id"]);
+        HostedSessions.Append(sid, PyJson.Line(new JsonObject
+        {
+            ["type"] = "item.completed",
+            ["item"] = new JsonObject { ["type"] = "agent_message", ["text"] = "почти готово" },
+        }));
+        Codex.Live.Clear(); // the host died
+
+        var live = new SessionClis(Claude, [Codex.Cli]).Sessions();
+
+        Assert.Equal("blocked", Py.AsString(live[sid]["state"]));
+        Assert.Contains("почти готово", Py.Str(live[sid]["error"]));
+    }
+}

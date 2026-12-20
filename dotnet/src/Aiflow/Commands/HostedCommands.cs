@@ -1,0 +1,163 @@
+using System.Text;
+using System.Text.Json.Nodes;
+using Aiflow.Core;
+using Aiflow.Hooks;
+using Aiflow.Tools;
+using Aiflow.Tools.Sessions;
+using static Aiflow.Core.Lang;
+
+namespace Aiflow.Commands;
+
+/// <summary>
+/// The hidden commands of the sessions aiflow hosts for agent CLIs without background sessions (Codex):
+/// <c>aiflow agent-host &lt;sid&gt;</c> runs one turn detached; <c>aiflow session-view &lt;sid&gt;</c> is the console of
+/// the session: the running turn read only, then the conversation of the CLI.
+/// </summary>
+public static class HostedCommands
+{
+    private static readonly TimeSpan Poll = TimeSpan.FromMilliseconds(400);
+
+    /// <summary>
+    /// <c>agent-host</c>: the turn of the record, then the service passes the project of the session at once, as the
+    /// <c>Stop</c> hook of Claude Code makes it.
+    /// </summary>
+    public static int AgentHost(CliContext c)
+    {
+        var sid = c.Args.Str("sid") ?? string.Empty;
+        if (HostedSessions.ToolOf(sid) is null)
+        {
+            throw new AiflowError(L($"некорректный id сессии: {sid}", $"invalid session id: {sid}"));
+        }
+
+        var final = HostedTurn.Run(sid, ended: record =>
+        {
+            try
+            {
+                SessionEndHook.Poke(new JsonObject { ["cwd"] = record["cwd"]?.DeepClone(), ["session_id"] = sid }, c.Seams);
+            }
+            catch (Exception e) when (e is AiflowError or IOException or UnauthorizedAccessException)
+            {
+                // the queue sees the end in its next pass anyway
+            }
+        });
+        return final is null ? 1 : 0;
+    }
+
+    /// <summary>
+    /// <c>session-view</c>: while a turn runs, its events as they come (nothing can be typed: the queue drives the turn);
+    /// then the interactive conversation of the CLI in the same console. The marker beside the record tells the queue
+    /// that the session is open, so it does not resume it.
+    /// </summary>
+    public static int SessionView(CliContext c)
+    {
+        var sid = c.Args.Str("sid") ?? string.Empty;
+        var record = HostedSessions.Read(sid) ?? throw new AiflowError(L($"нет сессии {sid}", $"there is no session {sid}"));
+        var marker = HostedSessions.ViewMarker(sid);
+        PyJson.Write(marker, new JsonObject { ["pid"] = Environment.ProcessId });
+        try
+        {
+            var shown = Follow(sid, c.Stdout);
+            record = HostedSessions.Read(sid) ?? record;
+            if (Py.AsString(record["status"]) == HostedSessions.Failed && Py.AsString(record["error"]) is { Length: > 0 } error)
+            {
+                c.Stdout.Write("! " + error + "\n");
+            }
+
+            var cli = new CodexCli(Py.Str(record["root"]));
+            if (Py.AsString(record["tool"]) != cli.Tool || cli.Interactive(sid) is not { } command)
+            {
+                c.Stdout.Write(shown == 0
+                    ? L("У сессии ещё нет разговора: откройте её после первого хода.\n", "The session has no conversation yet: open it after its first turn.\n")
+                    : L("Разговор CLI открыть нельзя.\n", "The conversation of the CLI cannot be opened.\n"));
+                c.Stdout.Flush();
+                return 1;
+            }
+
+            c.Stdout.Write(L("── разговор CLI ──\n", "── the conversation of the CLI ──\n"));
+            c.Stdout.Flush();
+            var env = ClaudeEnv.Env();
+            foreach (var (key, value) in (record["turn"] as JsonObject)?["env"] as JsonObject ?? new JsonObject
+            {
+                ["AIFLOW_SESSION"] = sid,
+                ["CLAUDE_JOB_DIR"] = HostedSessions.JobDir(sid),
+            })
+            {
+                env[key] = Py.Str(value);
+            }
+
+            var cwd = Py.Str(record["cwd"]);
+            return c.Seams.Attach(command, Directory.Exists(cwd) ? cwd : Environment.CurrentDirectory, env);
+        }
+        finally
+        {
+            try
+            {
+                File.Delete(marker);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+            }
+        }
+    }
+
+    // prints the event log and follows it while a turn runs; the number of lines shown
+    private static int Follow(string sid, TextWriter stdout)
+    {
+        var path = HostedSessions.EventLog(sid);
+        long offset = 0;
+        var shown = 0;
+        var rest = string.Empty;
+        var noted = false;
+        while (true)
+        {
+            var running = Py.AsString(HostedSessions.Read(sid)?["status"]) == HostedSessions.Running;
+            var (text, next) = ReadFrom(path, offset);
+            offset = next;
+            var lines = (rest + text).Split('\n');
+            rest = lines[^1];
+            foreach (var line in lines[..^1])
+            {
+                if (HostedSessions.Parse(line.TrimEnd('\r')) is { } e && HostedSessions.Render(e) is { } shownLine)
+                {
+                    stdout.Write(shownLine + "\n");
+                    shown++;
+                }
+            }
+
+            stdout.Flush();
+            if (!running)
+            {
+                return shown;
+            }
+
+            if (!noted)
+            {
+                stdout.Write(L("Идёт ход сессии: вывод только для чтения.\n", "A turn of the session runs: the output is read only.\n"));
+                noted = true;
+            }
+
+            Thread.Sleep(Poll);
+        }
+    }
+
+    private static (string Text, long Offset) ReadFrom(string path, long offset)
+    {
+        try
+        {
+            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            if (stream.Length <= offset)
+            {
+                return (string.Empty, stream.Length < offset ? 0 : offset);
+            }
+
+            stream.Seek(offset, SeekOrigin.Begin);
+            var buffer = new byte[stream.Length - offset];
+            var read = stream.Read(buffer, 0, buffer.Length);
+            return (Encoding.UTF8.GetString(buffer, 0, read), offset + read);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return (string.Empty, offset);
+        }
+    }
+}

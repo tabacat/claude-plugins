@@ -36,7 +36,7 @@ public partial class Dispatcher
         {
             foreach (var sid in mine)
             {
-                Claude.Rm(sid);
+                Clis.Of(sid).Rm(sid);
             }
 
             t["cleaned"] = true;

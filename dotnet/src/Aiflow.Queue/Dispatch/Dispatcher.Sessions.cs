@@ -1,6 +1,7 @@
 using System.Text.Json.Nodes;
 using Aiflow.Core;
 using Aiflow.Tools;
+using Aiflow.Tools.Sessions;
 using P = Aiflow.Queue.Prompts.Prompts;
 
 namespace Aiflow.Queue.Dispatch;
@@ -185,9 +186,35 @@ public partial class Dispatcher
         t["launching"] = new JsonObject { ["role"] = role, ["name"] = name, ["at"] = Iso() };
         Store.SaveTask(t);
         var window = Models.ContextChoice(Cfg, t, role);
-        var (sid, output) = Claude.Launch($"aiflow:{agent ?? role}", name, prompt, model: Py.AsString(model),
-            effort: Py.AsString(effort), worktree: id, mode: Py.AsString(Cfg["permission_mode"]),
-            window: window, dirs: folders.Dirs.Count > 0 ? folders.Dirs : null);
+        var spec = new LaunchSpec
+        {
+            Agent = $"aiflow:{agent ?? role}",
+            Name = name,
+            Prompt = prompt,
+            Model = Py.AsString(model),
+            Effort = Py.AsString(effort),
+            Worktree = id,
+            Mode = Py.AsString(Cfg["permission_mode"]),
+            Window = window,
+            Dirs = folders.Dirs.Count > 0 ? folders.Dirs : null,
+        };
+        IAgentCli? cli = null;
+        var output = string.Empty;
+        try
+        {
+            cli = Clis.For(Models.ToolChoice(Cfg, t, role));
+        }
+        catch (AiflowError e)
+        {
+            output = e.Message; // a CLI without sessions in the row: the launch fails with the cause
+        }
+
+        string? sid = null;
+        if (cli is not null)
+        {
+            (sid, output) = cli.Launch(spec);
+        }
+
         if (string.IsNullOrEmpty(sid))
         {
             if (output.Contains("not trusted", StringComparison.OrdinalIgnoreCase))
@@ -218,11 +245,23 @@ public partial class Dispatcher
         return true;
     }
 
+    /// <summary>The command that opens the session in a terminal, for the texts of the events.</summary>
+    public static string OpenHint(string sid) =>
+        HostedSessions.ToolOf(sid) is null ? $"claude attach {sid}" : $"aiflow session-view {sid}";
+
     /// <summary><c>adopt</c>: a new session entry of the role.</summary>
     public void Adopt(JsonObject t, string role, string sid, string name, JsonNode? model = null, JsonNode? effort = null,
         long window = 0)
     {
         var entry = new JsonObject { ["id"] = sid, ["name"] = name, ["started_at"] = Iso(), ["session_id"] = null };
+        if (HostedSessions.ToolOf(sid) is { } tool)
+        {
+            // a hosted session: its CLI stays with the entry, and its full id is the short one (the thread id of the
+            // CLI is not a session of aiflow)
+            entry["tool"] = tool;
+            entry["session_id"] = sid;
+        }
+
         if (window > 0)
         {
             entry["window"] = window; // the context window the session was started with: the console's context share
@@ -257,7 +296,7 @@ public partial class Dispatcher
             {
                 var s = Sess(e);
                 if (s is not null && Py.Truthy(s["pid"]) && Py.AsString(s["state"]) is "blocked" or "done"
-                    && Claude.Stop(Py.Str(e["id"])))
+                    && Clis.Of(Py.Str(e["id"])).Stop(Py.Str(e["id"])))
                 {
                     s["state"] = "stopped";
                     s.Remove("pid");
@@ -307,14 +346,23 @@ public partial class Dispatcher
         // it, and retire_forks stops the earlier one: the tab closed. So the tab of the new session is opened, but
         // only when the earlier tab was open in an external terminal: a console of the panel follows the continuation
         // by itself (continues), and an external tab for it would take the session out of the panel.
-        var watched = Claude.Attached(oldId);
+        // the CLI of the entry, whatever the settings say now
+        var cli = Clis.Of(oldId);
+        var watched = cli.Attached(oldId);
         var (model, effort) = SessionModel(t, role, entry);
         var defaultName = $"{role}: {id}";
         var window = Models.ContextChoice(Cfg, t, role);
         var dirs = AttachedFolders.ForRole(Cfg, role).Dirs;
-        var (newId, output) = Claude.Resume(sidFull, prompt, mode: Py.AsString(Cfg["permission_mode"]), cwd: cwd,
-            model: Py.AsString(model), effort: Py.AsString(effort), window: window,
-            name: Py.AsString(Py.Or(entry["name"], null)) ?? defaultName, dirs: dirs.Count > 0 ? dirs : null);
+        var (newId, output) = cli.Resume(sidFull, prompt, new LaunchSpec
+        {
+            Mode = Py.AsString(Cfg["permission_mode"]),
+            Cwd = cwd,
+            Model = Py.AsString(model),
+            Effort = Py.AsString(effort),
+            Window = window,
+            Name = Py.AsString(Py.Or(entry["name"], null)) ?? defaultName,
+            Dirs = dirs.Count > 0 ? dirs : null,
+        });
         if (!string.IsNullOrEmpty(newId) && newId != oldId)
         {
             Adopt(t, role, newId, entry.ContainsKey("name") ? Py.Str(entry["name"]) : defaultName, model, effort, window);
@@ -445,7 +493,7 @@ public partial class Dispatcher
         {
             foreach (var e in (Py.Or((t["sessions"] as JsonObject)?[role], null) as JsonArray ?? []).OfType<JsonObject>())
             {
-                if (SState(e) == "blocked" && Claude.Stop(Py.Str(e["id"])))
+                if (SState(e) == "blocked" && Clis.Of(Py.Str(e["id"])).Stop(Py.Str(e["id"])))
                 {
                     if (Sessions.TryGetValue(Py.Str(e["id"]), out var s))
                     {

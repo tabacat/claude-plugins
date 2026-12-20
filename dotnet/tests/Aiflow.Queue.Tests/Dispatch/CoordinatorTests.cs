@@ -22,6 +22,31 @@ public sealed class CoordinatorTests : ProjectCase
     private (string Sid, bool Started) Open() => Coordinator.Open(Store, Claude);
 
     [Fact]
+    public void CoordinatorToolRunsTheChatOnCodexAndAChangeReplacesIt()
+    {
+        SetConfig(new JsonObject { ["coordinator_tool"] = "codex", ["coordinator_model"] = "gpt-5.2" });
+        var codex = new FakeCodex(Store.Root);
+        var clis = new Aiflow.Tools.Sessions.SessionClis(Claude, [codex.Cli]);
+
+        var (sid, started) = Coordinator.Open(Store, clis);
+
+        Assert.True(started);
+        Assert.Empty(Claude.Launched);
+        var record = Aiflow.Tools.Sessions.HostedSessions.Read(sid)!;
+        Assert.Equal(("aiflow:orchestrator", "gpt-5.2"), (Py.AsString(record["agent"]), Py.AsString(record["model"])));
+        Assert.Contains("aiflow status --intake-rules", Py.Str(record["instructions"]));
+        Assert.Equal((sid, false), Coordinator.Open(Store, clis));
+        Assert.Single(codex.Turns);
+
+        SetConfig(new JsonObject { ["coordinator_tool"] = "claude" });
+        var (fresh, again) = Coordinator.Open(Store, clis);
+        Assert.True(again);
+        Assert.NotEqual(sid, fresh);
+        Assert.Single(Claude.Launched);
+        Assert.Equal("stopped", Py.AsString(clis.Sessions()[sid]["state"])); // the old chat on the other CLI ends
+    }
+
+    [Fact]
     public void ChatIsFoundByItsMarkAfterARename()
     {
         var (sid, started) = Open();

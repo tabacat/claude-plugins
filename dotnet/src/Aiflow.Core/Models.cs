@@ -102,6 +102,25 @@ public static partial class Models
     }
 
     /// <summary>
+    /// The CLI a new session of the role runs on: the worker by complexity (<c>worker_tool</c>), a goal, a question and
+    /// a discussion by their own row (<c>goal_tool</c>, <c>ask_tool</c>, <c>discuss_tool</c>), the planner by its level
+    /// (<c>planner_tool</c>); absent: Claude Code.
+    /// </summary>
+    public static string ToolChoice(JsonObject cfg, JsonObject t, string role)
+    {
+        var value = role == "worker"
+            ? ByComplexity(cfg["worker_tool"], Py.Str(Py.Or(t["complexity"], JsonValue.Create("simple"))))
+            : Py.AsString(t["kind"]) switch
+            {
+                "goal" => cfg["goal_tool"],
+                "ask" => cfg["ask_tool"],
+                "discuss" => cfg["discuss_tool"],
+                _ => ByComplexity(cfg["planner_tool"], PlannerLevel(t)),
+            };
+        return Py.AsString(value) is { Length: > 0 } tool ? tool : CliTools.CliCatalog.Claude;
+    }
+
+    /// <summary>
     /// <c>context_choice</c>: the context window of the role's session in tokens (<c>planner_context</c>,
     /// <c>worker_context</c>), within 100 000..1 000 000; 0 is "do not set".
     /// </summary>

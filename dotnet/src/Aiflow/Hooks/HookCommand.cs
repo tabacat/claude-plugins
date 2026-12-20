@@ -54,16 +54,28 @@ public static class HookCommand
             return 0;
         }
 
-        JsonObject? answer;
+        // a hook of another CLI (`--cli codex`): its payload in the shape of Claude Code; the first refusal wins
+        var cli = args.Count > 2 && args[1] == "--cli" ? args[2] : null;
+        var payloads = cli == "codex"
+            ? CodexHook.Payloads(data, Environment.GetEnvironmentVariable(CodexHook.SessionVariable))
+            : [data];
+        JsonObject? answer = null;
         try
         {
-            answer = name switch
+            foreach (var one in payloads)
             {
-                "search-guard" => SearchGuard.Answer(data, AiflowPaths.Home()),
-                "prompt" => PromptHook.Record(data, seams.Time),
-                "session-end" => SessionEndHook.Poke(data, seams),
-                _ => InboxHook.Deliver(data, AiflowPaths.Home(), seams.Time),
-            };
+                answer = name switch
+                {
+                    "search-guard" => SearchGuard.Answer(one, AiflowPaths.Home()),
+                    "prompt" => PromptHook.Record(one, seams.Time),
+                    "session-end" => SessionEndHook.Poke(one, seams),
+                    _ => InboxHook.Deliver(one, AiflowPaths.Home(), seams.Time),
+                };
+                if (answer is not null || name != "search-guard")
+                {
+                    break;
+                }
+            }
         }
         catch (Exception)
         {

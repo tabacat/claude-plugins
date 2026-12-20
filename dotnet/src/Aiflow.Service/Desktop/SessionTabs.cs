@@ -248,6 +248,31 @@ public sealed partial class SessionTabs(ServiceSeams seams)
     }
 
     /// <summary>
+    /// The command of a session aiflow hosts (<c>codex-…</c>): <c>aiflow session-view &lt;sid&gt;</c> shows the turn
+    /// that runs, read only, then opens the conversation of its CLI in the same console.
+    /// </summary>
+    public IReadOnlyList<string> HostedCommand(string sid) =>
+        Aiflow.Tools.Sessions.HostedSessions.ToolOf(sid) is null
+            ? throw new AiflowError(L("некорректный id сессии", "invalid session id"))
+            : [.. Aiflow.Tools.Sessions.AiflowExe.Command() ?? [seams.Which("aiflow") ?? "aiflow"], "session-view", sid];
+
+    /// <summary>
+    /// The command a person types to open a hosted session by hand: the resume of its CLI (<c>codex resume
+    /// &lt;thread&gt;</c>), or <c>aiflow session-view</c> before the first turn gave a thread.
+    /// </summary>
+    public static string HostedManual(string sid) =>
+        Aiflow.Tools.Sessions.HostedSessions.Read(sid) is { } r && Py.AsString(r["thread_id"]) is { Length: > 0 } thread
+            ? $"{Py.Str(r["tool"])} resume {thread}"
+            : $"aiflow session-view {sid}";
+
+    /// <summary>A hosted session in an external terminal, in its working folder. → where it was opened.</summary>
+    public string OpenHosted(string root, string sid, string? title = null, bool exact = false, bool reuse = true)
+    {
+        var cwd = Py.AsString(Aiflow.Tools.Sessions.HostedSessions.Read(sid)?["cwd"]) is { Length: > 0 } c && Directory.Exists(c) ? c : root;
+        return OpenTab(cwd, HostedCommand(sid), title ?? $"aiflow {sid}", HostedManual(sid), exact, true, reuse);
+    }
+
+    /// <summary>
     /// The value of <c>--settings</c> of a resumed session: the file <c>&lt;home&gt;/session-settings.json</c> with
     /// <see cref="ClaudeEnv.SessionSettings"/> (a path passes through <c>wt</c>, <c>cmd</c> and a shell line without the
     /// quoting of JSON); the JSON itself when the file cannot be written.
