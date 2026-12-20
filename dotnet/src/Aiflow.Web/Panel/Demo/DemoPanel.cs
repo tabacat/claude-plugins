@@ -111,9 +111,6 @@ public sealed class DemoPanel(string scenario, TimeProvider time) : IActionTarge
             ("GET", "/api/tray") => Json(DemoFixture.Tray(current, time.GetUtcNow())),
             ("GET", "/api/wait") => await WaitAsync(context),
             ("GET", "/api/terminals") => token ? Json(new JsonObject { ["terminals"] = console ? Terminals() : new JsonArray() }) : Forbidden(),
-            ("GET", "/api/transcript") => !token ? Forbidden() : console
-                ? Json(DemoFixture.ConsoleTranscript(time.GetUtcNow(), request.Query["sid"].LastOrDefault(), request.Query["agent"].LastOrDefault()))
-                : Json(DemoFixture.Transcript(time.GetUtcNow())),
             ("GET", "/api/script_log") => token ? Json(DemoFixture.ScriptLog()) : Forbidden(),
             ("POST", "/api/panel-log") => token ? Results.StatusCode(StatusCodes.Status204NoContent) : Forbidden(),  // fake events never reach the real log
             ("POST", "/api/action") => await ActionAsync(request, current, context.RequestAborted),
