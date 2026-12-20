@@ -63,12 +63,16 @@ public sealed class ActionRegistryTests
         ("get_machine_settings", LocalOnly, ActionNeed.None),
         ("goal_rounds", Remote, ActionNeed.Init),
         ("project_groups", LocalOnly, ActionNeed.None),
+        ("get_default_config", LocalOnly, ActionNeed.None),
+        ("set_default_config", LocalOnly, ActionNeed.None),
+        ("set_ui_port", LocalOnly, ActionNeed.None),
+        ("set_tick_seconds", LocalOnly, ActionNeed.None),
     ];
 
     [Fact]
     public void Registry_has_every_action_in_order_with_its_rights_and_needs()
     {
-        Assert.Equal(52, ActionRegistry.All.Count);
+        Assert.Equal(56, ActionRegistry.All.Count);
         Assert.Equal(Expected, ActionRegistry.All.Select(a => (a.Name, a.RemoteOk, a.Need)));
         Assert.Equal(20, ActionRegistry.All.Count(a => a.RemoteOk));
     }

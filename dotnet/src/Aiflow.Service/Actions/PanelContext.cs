@@ -107,6 +107,9 @@ public sealed class PanelContext
     }
 
     /// <summary><c>model_list</c>: the cached <c>opencode models</c> of the project.</summary>
-    public OpencodeModels Models(Store store) =>
-        _models.GetOrAdd(PanelLinks.ProjectKey(store.Root), _ => new OpencodeModels(store.Root, Seams));
+    public OpencodeModels Models(Store store) => Models(store.Root);
+
+    /// <summary>The cached <c>opencode models</c> run in <paramref name="root"/> (the home folder for the defaults of all projects).</summary>
+    public OpencodeModels Models(string root) =>
+        _models.GetOrAdd(PanelLinks.ProjectKey(root), _ => new OpencodeModels(root, Seams));
 }

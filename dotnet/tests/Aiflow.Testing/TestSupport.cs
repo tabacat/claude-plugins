@@ -13,10 +13,14 @@ public sealed class TempProject : IDisposable
         Directory.CreateDirectory(Path.Combine(Root, ".aiflow"));
         PyJson.Write(Path.Combine(Root, ".aiflow", "config.json"),
             new JsonObject { ["watch_integration"] = true, ["plan_check"] = "off", ["base_fix"] = "off" });
-        Store = new Store(Root);
+        Home = Path.Combine(Tmp, "home");
+        Store = new Store(Root, home: Home);
     }
 
     public string Tmp { get; }
+
+    /// <summary>The aiflow home of the store: its <c>config.json</c> is the service file of the defaults, empty by default.</summary>
+    public string Home { get; }
 
     public string Root { get; }
 

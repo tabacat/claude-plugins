@@ -83,6 +83,40 @@ public sealed class TrayTests : ServiceCase
         }
     }
 
+    [SkippableFact]
+    public void Tray_follows_the_panel_port_of_its_own_service_from_service_json()
+    {
+        Skip.IfNot(OperatingSystem.IsWindows(), "the tray exists on Windows only");
+        Skip.If(Tray.PowerShell() is null, "no PowerShell");
+        // the functions of the script without its icon and loop: Sync-Url run against a written service.json
+        var script = Tray.TrayPs;
+        var start = script.IndexOf("function Sync-Url", StringComparison.Ordinal);
+        var end = script.IndexOf("function Get-Tray", start, StringComparison.Ordinal);
+        Assert.True(start > 0 && end > start, "Sync-Url was not found in the tray script");
+        var probe = Path.Combine(Home, "probe.ps1");
+        File.WriteAllText(probe, "param([string]$Url, [int]$ServicePid, [string]$HomeDir)\n" + script[start..end]
+            + "Sync-Url\n[Console]::Out.Write($Url)\n", new System.Text.UTF8Encoding(true));
+
+        string Run(int pid, int port)
+        {
+            File.WriteAllText(Path.Combine(Home, "service.json"), $"{{\"pid\": {pid}, \"port\": {port}}}");
+            var info = new System.Diagnostics.ProcessStartInfo(Tray.PowerShell()!) { RedirectStandardOutput = true, UseShellExecute = false };
+            foreach (var a in new[] { "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", probe, "-Url", "http://127.0.0.1:8765", "-ServicePid", "42", "-HomeDir", Home })
+            {
+                info.ArgumentList.Add(a);
+            }
+
+            using var p = System.Diagnostics.Process.Start(info)!;
+            var output = p.StandardOutput.ReadToEnd();
+            p.WaitForExit(30000);
+            return output.Trim();
+        }
+
+        Assert.Equal("http://127.0.0.1:9100", Run(42, 9100));
+        Assert.Equal("http://127.0.0.1:8765", Run(7, 9100)); // service.json of another service
+        Assert.Equal("http://127.0.0.1:8765", Run(42, 0)); // the panel is off: the old address stays
+    }
+
     [Fact]
     public void Script_ends_with_one_newline_after_the_last_command()
     {
