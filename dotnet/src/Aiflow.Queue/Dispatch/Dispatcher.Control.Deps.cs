@@ -244,6 +244,12 @@ public partial class Dispatcher
                         info["test_command"] = tests;
                     }
 
+                    // the launch window: the statusline shows it as the limit of the context
+                    if (Py.Int(entry?["window"]) is { } window && window > 0)
+                    {
+                        info["window"] = window;
+                    }
+
                     want[sid] = info;
                 }
             }

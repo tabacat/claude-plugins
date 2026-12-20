@@ -603,6 +603,8 @@ public static partial class SearchGuard
         return n;
     }
 
+    internal static bool IsSessionId(string id) => SessionId().IsMatch(id);
+
     internal static bool IsReadError(Exception e) =>
         e is IOException or UnauthorizedAccessException or System.Text.Json.JsonException or DecoderFallbackException
             or ArgumentException;
