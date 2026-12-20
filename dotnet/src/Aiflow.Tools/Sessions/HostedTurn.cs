@@ -32,8 +32,9 @@ public static class HostedTurn
         var prompt = Py.Str(Py.Or(turn["prompt"], JsonValue.Create(string.Empty)));
         // a CLI that takes the prompt in its arguments gets an empty stdin; a turn of an older version has no stdin
         var stdin = Py.AsString(turn["stdin"]) ?? prompt;
-        var reader = HostedEvents.For(Py.AsString(record["tool"]));
+        var reader = HostedEvents.For(record);
         var thread = Py.AsString(record["thread_id"]);
+        var output = new Queue<string>(); // the last lines of a plain output, for the error of a failed turn
         HostedSessions.Append(sid, PyJson.Line(new JsonObject
         {
             ["aiflow"] = "turn",
@@ -50,6 +51,20 @@ public static class HostedTurn
         {
             code = (exec ?? Default)(argv, Py.Str(record["cwd"]), env, stdin, text =>
             {
+                if (reader.Plain)
+                {
+                    if (text.Trim().Length > 0)
+                    {
+                        output.Enqueue(text);
+                        while (output.Count > 5)
+                        {
+                            output.Dequeue();
+                        }
+                    }
+
+                    text = PyJson.Line(new JsonObject { ["aiflow"] = "line", ["text"] = text });
+                }
+
                 HostedSessions.Append(sid, text, home);
                 if (HostedSessions.Parse(text) is not { } e)
                 {
@@ -102,6 +117,28 @@ public static class HostedTurn
             r["ended_at"] = Time.Iso();
             if (Py.AsString(r["status"]) == HostedSessions.Stopped)
             {
+                return;
+            }
+
+            if (reader.Plain)
+            {
+                // a plain CLI: the exit code ends the turn; without a session id in its output the next turn is a new
+                // run with a short history
+                if (code == 0 && failure is null)
+                {
+                    r["status"] = HostedSessions.Idle;
+                    r["error"] = null;
+                    r["history"] = !Py.Truthy(r["thread_id"]);
+                    return;
+                }
+
+                // a failed turn may be a continuation the CLI no longer takes (the session it named is gone): the next
+                // turn is a new run with the short history, not the same continuation again
+                r["status"] = HostedSessions.Failed;
+                r["error"] = failure ?? (tail.Length > 0 ? tail : output.Count > 0 ? string.Join("\n", output)
+                    : Lang.L($"ход завершился с кодом {code}", $"the turn ended with code {code}"));
+                r["thread_id"] = null;
+                r["history"] = true;
                 return;
             }
 

@@ -77,17 +77,25 @@ public sealed class DefaultConfigActionsTests : PanelCase
 
         Programs.Add("codex");
         Programs.Add("cursor-agent");
+        Programs.Add("aider");
         GlobalSettings.EditTools(tools =>
         {
             tools["codex"] = new JsonObject { ["enabled"] = true };
             tools["cursor"] = new JsonObject { ["enabled"] = true };
+            tools["custom-aider"] = Aiflow.Core.CliTools.CliToolConfig.Entry(
+                new Aiflow.Core.CliTools.CustomCli("custom-aider", "Aider", "aider --message-file {prompt}", null, true));
+            tools["custom-chat"] = Aiflow.Core.CliTools.CliToolConfig.Entry(new Aiflow.Core.CliTools.CustomCli("custom-chat", "Chat",
+                "aider --message-file {prompt}", null, true, "aider --resume {session} --message-file {prompt}", "session: (\\S+)"));
             return null;
         });
 
-        // a session role runs on Claude Code, Codex, Qwen Code or Antigravity CLI, not yet on Cursor CLI
-        (status, body) = Set(new JsonObject { ["planner_tool.complex"] = "cursor" });
+        // a session role runs on every known CLI; a CLI the user added needs its continuation command
+        (status, body) = Set(new JsonObject { ["planner_tool.complex"] = "custom-aider" });
         Assert.Equal(400, status);
-        Assert.Contains("появится с запуском сессий на других CLI", Field(body, "planner_tool.complex"));
+        Assert.Contains("нет команды продолжения", Field(body, "planner_tool.complex"));
+        (status, body) = Set(new JsonObject { ["planner_tool.complex"] = "custom-chat", ["planner_effort.complex"] = "" });
+        Assert.True(status == 200, body.ToJsonString());
+        Assert.Equal(200, Set(new JsonObject { ["planner_tool.complex"] = "cursor", ["planner_effort.complex"] = "" }).Status);
         Assert.Equal(200, Set(new JsonObject { ["planner_tool.complex"] = "codex" }).Status);
 
         // max is a level of Claude Code, not of Codex

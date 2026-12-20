@@ -144,15 +144,27 @@ public sealed class ProjectConfigActionsTests : PanelCase
         Assert.Equal(400, status);
         Assert.Contains("Codex не подключён (не установлен)", Field(body, "reviewer_tool"));
 
-        Programs.UnionWith(["codex", "cursor-agent", "qwen", "agy"]);
+        Programs.UnionWith(["codex", "cursor-agent", "qwen", "agy", "aider"]);
         Enable("codex");
         Enable("cursor");
         Enable("qwen");
         Enable("antigravity");
-        // sessions run on Claude Code, Codex, Qwen Code and Antigravity CLI; Cursor CLI cannot hold a session role yet
-        (status, body) = Set(new JsonObject { ["planner_tool.complex"] = "cursor" });
+        GlobalSettings.EditTools(tools =>
+        {
+            tools["custom-aider"] = Aiflow.Core.CliTools.CliToolConfig.Entry(
+                new Aiflow.Core.CliTools.CustomCli("custom-aider", "Aider", "aider --message-file {prompt}", null, true));
+            tools["custom-chat"] = Aiflow.Core.CliTools.CliToolConfig.Entry(new Aiflow.Core.CliTools.CustomCli("custom-chat", "Chat",
+                "aider --message-file {prompt}", null, true, "aider --resume {session} --message-file {prompt}", "session: (\\S+)"));
+            return null;
+        });
+        // every known CLI runs sessions; a CLI the user added needs its continuation command
+        (status, body) = Set(new JsonObject { ["planner_tool.complex"] = "custom-aider" });
         Assert.Equal(400, status);
-        Assert.Contains("появится с запуском сессий на других CLI", Field(body, "planner_tool.complex"));
+        Assert.Contains("нет команды продолжения", Field(body, "planner_tool.complex"));
+        (status, body) = Set(new JsonObject { ["planner_tool.complex"] = "custom-chat", ["planner_effort.complex"] = "" });
+        Assert.True(status == 200, body.ToJsonString());
+        (status, body) = Set(new JsonObject { ["planner_tool.complex"] = "cursor", ["planner_effort.complex"] = "" });
+        Assert.True(status == 200, body.ToJsonString());
         // Qwen Code has no effort: the effort of the row goes empty with it
         (status, body) = Set(new JsonObject { ["planner_tool.complex"] = "qwen", ["planner_effort.complex"] = "" });
         Assert.True(status == 200, body.ToJsonString());

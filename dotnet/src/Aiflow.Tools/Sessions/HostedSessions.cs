@@ -27,7 +27,10 @@ public static partial class HostedSessions
     /// <summary>The folder of the records.</summary>
     public static string Dir(string? home = null) => Path.Combine(home ?? AiflowPaths.Home(), "sessions", "hosted");
 
-    /// <summary>The tool of a hosted short id (<c>codex-1a2b3c4d</c> → <c>codex</c>); null for any other id.</summary>
+    /// <summary>
+    /// The tool of a hosted short id (<c>codex-1a2b3c4d</c> → <c>codex</c>, <c>custom-mycli-1a2b3c4d</c> →
+    /// <c>custom-mycli</c>); null for any other id.
+    /// </summary>
     public static string? ToolOf(string? sid) =>
         sid is not null && SidRegex().Match(sid) is { Success: true } m ? m.Groups[1].Value : null;
 
@@ -384,6 +387,7 @@ public static partial class HostedSessions
             if (Py.AsString(e["aiflow"]) == "turn")
             {
                 n++;
+                reader.NewTurn(); // a turn that ended without its last step leaves no usage to the next one
                 at = Py.AsString(e["prompt_at"]);
                 if (Py.AsString(e["model"]) is { Length: > 0 } m)
                 {
@@ -443,6 +447,7 @@ public static partial class HostedSessions
         return output;
     }
 
-    [GeneratedRegex(@"^([a-z][a-z0-9]{1,30})-([0-9a-f]{8})$")]
+    // the tool may have dashes (a CLI the user added: custom-mycli-1a2b3c4d → custom-mycli)
+    [GeneratedRegex(@"^([a-z][a-z0-9]{1,30}(?:-[a-z0-9]+)*)-([0-9a-f]{8})$")]
     private static partial Regex SidRegex();
 }

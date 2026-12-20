@@ -402,7 +402,8 @@ public sealed partial class CliDetector(ServiceSeams seams)
             ["models_error"] = models.Error,
             ["plugin"] = null,
             ["efforts"] = null,
-            ["session"] = false,
+            ["session"] = cli.Session,
+            ["resume"] = cli.Resume,
             ["reviews"] = true,
             ["used_by"] = new JsonArray(),
         };

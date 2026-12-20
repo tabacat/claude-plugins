@@ -16,6 +16,7 @@ const STATES = {
   error: ["ошибка", "error"], off: ["отключён", "disabled"], checking: ["проверяю…", "checking…"],
 };
 const PLUGIN_INSTALL = "claude plugin install aiflow@aiflow-local";
+const FORM = ["stcliname", "stclicmd", "stclimodels", "stcliresume", "stclisession"];  // the fields of «Другой CLI»
 
 function modelsText(n) { return n + " " + T(plRu(n, "модель", "модели", "моделей"), pl(n, "model", "models")); }
 
@@ -28,6 +29,7 @@ function detail(t) {
   // opencode: the login is its key, said as is; the others — «вход: …»
   if (t.login) parts.push(t.id === "opencode" ? t.login : T("вход: ", "sign-in: ") + t.login);
   if (t.custom && t.run) parts.push(T("команда: ", "command: ") + t.run);
+  if (t.custom && t.resume) parts.push(T("продолжение: ", "continuation: ") + t.resume);
   return parts.join(" · ");
 }
 
@@ -113,7 +115,7 @@ export function paintTools() {
   const err = $("toolerr");
   err.hidden = !formErr;
   err.textContent = formErr ? formErr.text : "";
-  for (const id of ["stcliname", "stclicmd", "stclimodels"]) $(id).setAttribute("aria-invalid", formErr && formErr.field && $(id).dataset.field === formErr.field ? "true" : "false");
+  for (const id of FORM) $(id).setAttribute("aria-invalid", formErr && formErr.field && $(id).dataset.field === formErr.field ? "true" : "false");
   $("toolsave").disabled = formBusy || !$("stcliname").value.trim() || !$("stclicmd").value.trim();
   $("toolsave").textContent = formBusy ? T("Проверяю…", "Checking…") : T("Добавить и проверить", "Add and check");
 }
@@ -186,7 +188,7 @@ async function act(a, id) {
 
 function closeForm() {
   adding = false; formErr = null;
-  for (const id of ["stcliname", "stclicmd", "stclimodels"]) $(id).value = "";
+  for (const id of FORM) $(id).value = "";
   paintTools();
 }
 
@@ -194,7 +196,8 @@ async function addTool() {
   if (formBusy) return;
   formBusy = true; formErr = null; paintTools();
   try {
-    const d = await postAction({ action: "add_tool", name: $("stcliname").value, run: $("stclicmd").value, models: $("stclimodels").value });
+    const d = await postAction({ action: "add_tool", name: $("stcliname").value, run: $("stclicmd").value, models: $("stclimodels").value,
+      resume: $("stcliresume").value, session_re: $("stclisession").value });
     formBusy = false;
     apply(d);
     closeForm();
@@ -250,7 +253,7 @@ export function initTools() {
   $("tooladd").addEventListener("click", () => { adding = true; paintTools(); $("stcliname").focus(); });
   $("toolcancel").addEventListener("click", closeForm);
   $("toolsave").addEventListener("click", addTool);
-  for (const id of ["stcliname", "stclicmd", "stclimodels"]) $(id).addEventListener("input", () => { if (formErr) formErr = null; paintTools(); });
+  for (const id of FORM) $(id).addEventListener("input", () => { if (formErr) formErr = null; paintTools(); });
   // back from the sign-in terminal: check the sign-in by itself
   window.addEventListener("focus", () => {
     if (!loginWait) return;

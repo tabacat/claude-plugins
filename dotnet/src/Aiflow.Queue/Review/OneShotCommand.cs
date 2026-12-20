@@ -160,7 +160,7 @@ public static class OneShotCommand
                 AddIf(argv, "-m", model);
                 argv.AddRange(["--approval-mode", "plan", "-o", "text"]);
                 return new Run(argv, prompt, false);
-            case "cursor":
+            case CliCatalog.Cursor:
                 argv.AddRange(["-p", "--output-format", "text"]);
                 AddIf(argv, "--model", model);
                 argv.Add($"{Instruction} The full task is in the file {promptFile}: read it first.");
@@ -174,26 +174,7 @@ public static class OneShotCommand
     /// The words of the run command of a CLI the user added: <c>{prompt}</c> becomes the file of the task, <c>{model}</c>
     /// the model; with no model the word goes, and the flag before it (<c>--model {model}</c>) too.
     /// </summary>
-    public static List<string> Template(string run, string promptFile, string model)
-    {
-        var output = new List<string>();
-        foreach (var word in CliToolConfig.Words(run))
-        {
-            if (word.Contains("{model}", StringComparison.Ordinal) && model.Length == 0)
-            {
-                if (word == "{model}" && output.Count > 1 && output[^1].StartsWith('-'))
-                {
-                    output.RemoveAt(output.Count - 1);
-                }
-
-                continue;
-            }
-
-            output.Add(word.Replace("{prompt}", promptFile, StringComparison.Ordinal).Replace("{model}", model, StringComparison.Ordinal));
-        }
-
-        return output;
-    }
+    public static List<string> Template(string run, string promptFile, string model) => CliToolConfig.Template(run, promptFile, model);
 
     private static void AddIf(List<string> argv, string flag, string value)
     {
