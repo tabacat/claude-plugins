@@ -39,6 +39,13 @@
 .steps .ctab .cx { flex: none; width: 22px; height: 22px; min-height: 0; padding: 0; margin-right: 4px; border: 0; border-radius: 4px; background: transparent; color: var(--faint); }
 .steps .ctab .cx:hover { background: var(--surface-2); color: var(--ink); }
 .steps .ctab .cx svg { width: 10px; height: 10px; display: block; margin: auto; }
+.steps .ctab .cpin { flex: none; display: inline-flex; margin-left: 6px; color: var(--faint); }
+.steps .ctab .cpin svg { width: 10px; height: 10px; display: block; }
+.steps .ctab.pinned { min-width: 64px; }
+.cempty { flex: 1; min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; background: var(--surface); color: var(--muted); font-size: 13.5px; }
+.cempty[hidden] { display: none; }
+.cempty .cbtn { min-height: 28px; padding: 0 8px; border-radius: 6px; border: 1px solid var(--line-strong); font-size: 12.5px; font-weight: 400; }
+.task-menu.ctabmenu { position: fixed; z-index: 80; width: 200px; right: auto; top: auto; }
 .cdot { width: 8px; height: 8px; border-radius: 50%; flex: none; background: #8F978F; }
 .cdot.run { background: var(--run); } .cdot.wait { background: var(--wait-ring); } .cdot.fail { background: var(--fail-ring); } .cdot.coord { background: var(--ink); }
 .cbody { flex: 1; min-height: 0; display: flex; flex-direction: column; background: var(--surface); }
