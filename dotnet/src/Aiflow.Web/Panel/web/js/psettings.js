@@ -5,12 +5,10 @@
 // get_default_config / set_default_config; S.psKey тогда — DEFAULTS.
 import { S } from "./state.js";
 import { $, CLOSE, SERVER, T, esc, pl, plRu, pname, postAction, toastErr } from "./core.js";
+import { ROLES, canon, cardHtml, formHtml, formProblem, newDraft, normPath, openedText, previewText, stateOf } from "./pfolders.js";
 import { dialog, project, trapTab } from "./dialogs.js";
 import { load } from "./load.js";
-
-const DOWN = `<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M3 4.5l3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
-const CHECK = `<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
-const MODEL_RE = /^[A-Za-z0-9][\w.\-]*\/[\w.:@+\-/]+$/;  // provider/model, как проверяет служба
+import { bindRole, defTool, effortsOf, modelLabel, modelsOf, popItems, roleHtml, roleParts, segsHtml, toolName, toolsList } from "./prole.js";
 
 let meta = null;          // ответ get_project_config: разделы, модели
 let saved = {};           // ключ → {value, set}: что в файле
@@ -18,6 +16,8 @@ let cur = {};             // ключ → {value, set}: что показыва�
 let defs = {};            // ключ → встроенное умолчание
 let errs = {};            // ключ → отказ службы
 let sec = "gen", query = "", status = { kind: "" }, seq = 0, busy = false, pop = null, popQ = "";
+let fform = null;         // форма папки: {idx: номер карточки | "new", draft} — черновик, в cur.folders попадает только по «Подключить»/«Сохранить»
+let fopened = "", fsig = "", fopenH = 0;  // открытая из окна папка (путь), подпись последнего состояния папок, таймер сообщения
 
 export const DEFAULTS = "\u0000defaults";  // S.psKey окна умолчаний: не ключ проекта
 const isDef = () => S.psKey === DEFAULTS;
@@ -43,46 +43,8 @@ function setValue(k, v) {
   status = { kind: "" };
 }
 
-// ---------- инструменты ролей: реестр CLI из models.tools (кэш детектора службы) ----------
-const NAMES = { claude: "Claude Code", opencode: "opencode" };  // пока список инструментов не пришёл
-// null — служба без реестра (сервер aiflow): инструмент показывается текстом; [] — кэш холодный, список догружается
-const toolsList = () => meta && meta.models && Array.isArray(meta.models.tools) ? meta.models.tools : null;
-const toolRow = (id) => (toolsList() || []).find(t => t.id === id) || null;
-const toolName = (id) => { const t = toolRow(id); return t ? t.name : NAMES[id] || id; };
-const isGone = (id) => { const l = toolsList(); return !!(l && l.length) && !toolRow(id); };  // нет такого CLI
-function modelsOf(id) {
-  if (id === "claude") return meta.claude_models.map(x => [x[0], x[1]]);
-  const t = toolRow(id);
-  const list = id === "opencode" && (meta.models.opencode || []).length ? meta.models.opencode : t ? t.models || [] : [];
-  return list.map(x => [x, x]);
-}
-function effortsOf(id) {
-  const t = toolRow(id);
-  if (t) return t.efforts || null;
-  return id === "claude" ? meta.efforts : null;
-}
-// строка роли: инструмент, модель, effort; инструмент роли — из окна (cur) или из умолчаний (defs)
-function roleParts(f) {
-  return { tc: f.controls.find(c => c.kind === "tool"), m: f.controls.find(c => c.kind === "model"), e: f.controls.find(c => c.kind === "effort") };
-}
-const curTool = (c) => String((c.tool_key && cur[c.tool_key] && cur[c.tool_key].value) || "claude");
-const defTool = (c) => String((c.tool_key && defs[c.tool_key]) || "claude");
-// пустая модель: у обязательной (роли сессий) — «выберите модель», иначе — модель самого инструмента
-function modelLabel(id, v, required) {
-  const own = T(`по умолчанию ${toolName(id)}`, `${toolName(id)} default`);
-  if (id === "claude") { const m = meta.claude_models.find(x => x[0] === v); return m ? m[1] : v || (required ? T("выберите модель", "choose a model") : own); }
-  return v || own;
-}
-function modelKnown(id, v) {
-  if (id === "claude") return !!v;
-  if (id !== "opencode") return true;
-  const list = meta.models.opencode || [];
-  return !v || !list.length || list.includes(v);
-}
-function hhmm(at) {
-  const d = new Date(at);
-  return isNaN(d) ? String(at) : d.toLocaleTimeString(T("ru-RU", "en-GB"), { hour: "2-digit", minute: "2-digit" });
-}
+// строка роли (инструмент, модель, effort) — prole.js; состояние окна она читает отсюда
+bindRole(() => ({ meta, cur, defs, pop, popQ }));
 
 // ---------- тексты значений: «по умолчанию: …» ----------
 function valText(c, v) {
@@ -117,8 +79,74 @@ function navHtml() {
   }).join("");
 }
 
+// ---------- подключённые папки (разметка и проверка формы — pfolders.js) ----------
+const FK = "folders";
+const folderList = () => (cur[FK] && cur[FK].value) || [];
+const stateFolders = () => { const p = S.last && S.last.projects.find(x => x.key === S.psKey); return (p && p.folders) || []; };
+const formProblemNow = () => formProblem(fform.draft, fform.idx, folderList());
+
+// пустой список — то же, что нет ключа: в файл не пишется, а если ключ там был — «Сохранить» уберёт его
+function setFolders(list) {
+  cur[FK] = list.length ? { value: list, set: true } : { value: null, set: false };
+  delete errs[FK];
+  status = { kind: "" };
+}
+
+function foldersHtml() {
+  fsig = J(stateFolders());
+  const list = folderList(), adding = fform && fform.idx === "new", st = stateFolders();
+  return `<div class="ps-fl">`
+    + (!list.length && !adding ? `<p class="ps-empty">${T("Папок нет: сессии задач видят только репозиторий.", "No folders: task sessions see only the repository.")}</p>` : "")
+    + list.map((d, i) => fform && fform.idx === i ? formHtml(fform, list) : cardHtml(d, i, stateOf(st, d.path), fopened)).join("") + (adding ? formHtml(fform, list) : "")
+    + (fform ? "" : `<div><button type="button" class="ps-b" data-fadd>${T("+ Подключить папку", "+ Attach a folder")}</button></div>`) + `</div>`;
+}
+
+// форма не перерисовывается при вводе (курсор остаётся): обновляются только строка задания, кнопка и причина
+function refreshForm() {
+  const f = $("psbody").querySelector(".ps-ff");
+  if (!f || !fform) return;
+  const problem = formProblemNow();
+  f.querySelector("[data-fprev]").textContent = previewText(fform.draft);
+  f.querySelector("[data-fsave]").disabled = !!problem;
+  f.querySelector("[data-fprob]").textContent = problem;
+}
+
+function repaintFolders(focus) {
+  const fid = fidOfKey(FK);
+  if (!fid || !$("psbody").querySelector(`[data-fid="${fid}"]`)) return;  // поля папок нет на экране: окно не трогать
+  // фокус остаётся на том же элементе поля: ввод, кнопка формы или карточки
+  const a = document.activeElement, inField = a && a.closest && a.closest(`[data-fid="${fid}"]`);
+  let sel;
+  if (inField) {
+    for (const n of ["fp", "facc", "frole", "fopen", "fedit", "fdel", "fadd", "fsave", "fcancel", "fbrowse"]) {
+      if (n in a.dataset) { sel = `[data-${n}${a.dataset[n] ? `="${a.dataset[n]}"` : ""}]`; break; }
+    }
+  }
+  repaint(fid, focus || sel);
+  const el = inField && !focus && "fp" in a.dataset && $("psbody").querySelector(sel);
+  if (el && a.selectionStart != null) el.setSelectionRange(a.selectionStart, a.selectionEnd);
+}
+
+// после каждой загрузки доски (load.js): состояние папок на диске изменилось — перерисовать только их поле
+export function psFoldersState() {
+  if (!S.psKey || !meta || !(FK in cur) || J(stateFolders()) === fsig) return;
+  repaintFolders();
+}
+
+async function openFolder(i) {
+  const d = folderList()[i];
+  if (!d) return;
+  try {
+    await postAction({ action: "open_attached_folder", project: S.psKey, value: d.path });
+  } catch (e) { if (!e.silent) toastErr(e.message); return; }
+  fopened = normPath(d.path);
+  for (const el of $("psbody").querySelectorAll("[data-fop]")) el.textContent = el.dataset.fop === fopened ? openedText() : "";
+  clearTimeout(fopenH);
+  fopenH = setTimeout(() => { fopened = ""; for (const el of document.querySelectorAll("#psbody [data-fop]")) el.textContent = ""; }, 2500);
+}
+
 function headHtml(f, fid) {
-  const changed = keysOf(f).some(k => J(cur[k].value) !== J(defs[k]));
+  const changed = f.kind !== "folders" && keysOf(f).some(k => J(cur[k].value) !== J(defs[k]));
   return `<div class="ps-fh"><span class="ps-lbl" id="psl-${fid}">${esc(f.label)}</span>`
     + (changed ? `<span class="ps-nd"><span class="dot" aria-hidden="true"></span>${isDef() ? T("не как в aiflow", "not as in aiflow") : T("не по умолчанию", "not default")}</span>`
       + `<button type="button" class="ps-b link" data-reset="${fid}" aria-label="${esc(T(`Сбросить «${f.label}» к значению по умолчанию`, `Reset “${f.label}” to the default`))}">${T("Сбросить", "Reset")}</button>`
@@ -129,13 +157,6 @@ function headHtml(f, fid) {
 function errHtml(f) {
   const list = f.controls.filter(c => errs[c.key]);
   return list.map(c => `<p class="ps-err" role="alert">${esc((f.controls.length > 1 ? c.key + ": " : "") + errs[c.key])}</p>`).join("");
-}
-
-function segsHtml(c, v, label) {
-  return `<div class="ps-segs" role="radiogroup" aria-label="${esc(label)}">` + c.choices.map(ch => {
-    const on = J(ch.value) === J(v);
-    return `<button type="button" class="ps-seg" role="radio" aria-checked="${on}" tabindex="${on ? 0 : -1}" data-k="${esc(c.key)}" data-v="${esc(J(ch.value))}">${esc(ch.label)}</button>`;
-  }).join("") + `</div>`;
 }
 
 function ctlHtml(c, f) {
@@ -152,81 +173,6 @@ function ctlHtml(c, f) {
   }
 }
 
-function popItems(c) {
-  const id = curTool(c), oc = id === "opencode", v = cur[c.key].value;
-  const items = [...(c.required ? [] : [["", modelLabel(id, "")]]), ...modelsOf(id)];
-  if (v && !items.some(x => x[0] === v)) items.push([v, v]);  // значение из файла, которого нет в списке, не теряется
-  const q = popQ.trim().toLowerCase();
-  const shown = q ? items.filter(x => x[0] && (x[0].toLowerCase().includes(q) || x[1].toLowerCase().includes(q))) : items;
-  let html = "", group = null;
-  for (const [mid, label] of shown) {
-    // opencode: группа — провайдер до первой «/»; модель без «/» — в группе «opencode»
-    const g = oc && mid ? (mid.includes("/") ? mid.split("/")[0] : "opencode") : "";
-    if (g !== group && g) html += `<div class="ps-grp" role="presentation">${esc(g)}</div>`;
-    group = g;
-    const sel = mid === v;
-    html += `<button type="button" class="ps-opt${sel ? " sel" : ""}${id !== "claude" && mid ? " mono" : ""}" role="option" aria-selected="${sel}" data-pick="${esc(mid)}" data-pk="${esc(c.key)}"><span>${esc(label)}</span>${sel ? CHECK : ""}</button>`;
-  }
-  if (!shown.length) {
-    const typed = popQ.trim();
-    html += `<p class="ps-none">${esc(T(`Нет моделей по запросу «${typed}»`, `No models match “${typed}”`))}</p>`;
-    // список неполон или недоступен: модель можно вписать (у opencode — в виде provider/model)
-    if (id !== "claude" && typed && (!oc || MODEL_RE.test(typed)))
-      html += `<button type="button" class="ps-opt" role="option" aria-selected="false" data-pick="${esc(typed)}" data-pk="${esc(c.key)}"><span>${esc(T(`Взять «${typed}»`, `Use “${typed}”`))}</span></button>`;
-  }
-  return html;
-}
-
-function popHtml(c) {
-  const id = curTool(c), t = toolRow(id), name = toolName(id);
-  const err = id === "opencode" && meta.models.opencode_error || t && t.models_error;
-  const note = err ? T("Список моделей недоступен: ", "Model list unavailable: ") + err
-    : T(`Модели, доступные в ${name} на этом компьютере`, `Models available in ${name} on this computer`)
-      + (t && t.models_at && id !== "claude" ? T(" · обновлено в ", " · updated at ") + hhmm(t.models_at) : "");
-  const search = id === "opencode" || modelsOf(id).length > 8;
-  return `<div class="ps-pop">` + (search ? `<input type="search" class="ps-in" data-popq value="${esc(popQ)}" placeholder="${esc(T("Найти модель или провайдера", "Find a model or provider"))}" aria-label="${esc(T("Найти модель", "Find a model"))}" spellcheck="false" autocomplete="off">` : "")
-    + `<div class="ps-lb" role="listbox" aria-label="${esc(T("Модели", "Models"))}">${popItems(c)}</div><p class="ps-pnote">${esc(note)}</p></div>`;
-}
-
-// сегменты инструмента: подключённые; не подключённые и недоступные роли — неактивны, причина в подписи и подсказке
-function toolSegsHtml(f, tc, id) {
-  const label = f.label + " — " + T("инструмент", "tool"), list = toolsList();
-  if (!tc || !list || !list.length)  // сервер aiflow или список ещё не пришёл: сохранённый инструмент текстом
-    return `<div class="ps-segs" role="radiogroup" aria-label="${esc(label)}"><button type="button" class="ps-seg" role="radio" aria-checked="true">${esc(toolName(id))}</button></div>`;
-  const seg = (v, text, on, off, title, cls = "") =>
-    `<button type="button" class="ps-seg${off ? " off" : ""}${cls}" role="radio" aria-checked="${on}" aria-disabled="${off}" tabindex="${on ? 0 : -1}"`
-    + ` title="${esc(title)}" data-tool="${esc(tc.key)}" data-v="${esc(v)}">${esc(text)}</button>`;
-  const items = list.map(t => {
-    const ok = t.state === "ok", soon = ok && tc.session && !t.session;
-    const title = !ok ? T(`${t.name}: ${t.why}. Подключите в настройках aiflow → «Инструменты»`, `${t.name}: ${t.why}. Connect it in aiflow settings → “Tools”`)
-      : soon ? T(`${t.name}: появится с запуском сессий на других CLI`, `${t.name}: comes with sessions on other CLIs`) : t.name;
-    return seg(t.id, ok ? t.name : `${t.name} · ${t.why}`, t.id === id, !ok || soon, title);
-  });
-  if (!toolRow(id)) items.push(seg(id, `${id} · ${T("нет такого CLI", "no such CLI")}`, true, true,
-    T(`${id}: такого CLI нет в настройках aiflow → «Инструменты»`, `${id}: no such CLI in aiflow settings → “Tools”`), " gone"));
-  return `<div class="ps-segs" role="radiogroup" aria-label="${esc(label)}">${items.join("")}</div>`;
-}
-
-function roleHtml(f) {
-  const { tc, m, e } = roleParts(f), id = curTool(m), name = toolName(id), t = toolRow(id), list = toolsList();
-  const v = cur[m.key].value, efforts = effortsOf(id), mlabel = f.label + " — " + T("модель", "model");
-  const effort = e && efforts ? `<div class="ps-w"><span class="ps-rc">effort</span>${segsHtml({ key: e.key, choices: [{ value: "", label: T("по умолчанию", "default") }, ...efforts.map(x => ({ value: x, label: x }))] }, cur[e.key].value, f.label + " — effort")}</div>`
-    : `<span class="ps-noeff">${esc(isGone(id) ? T("нет такого CLI", "no such CLI") : T(`effort у ${name} не настраивается`, `${name} has no effort setting`))}</span>`;
-  // нет списка моделей у инструмента: модель вписывается рукой
-  const manual = id !== "claude" && id !== "opencode" && !modelsOf(id).length;
-  const model = manual
-    ? `<input type="text" class="ps-in mono ps-mi" data-k="${esc(m.key)}" value="${esc(v)}" placeholder="${esc(modelLabel(id, "", m.required))}" maxlength="200" spellcheck="false" autocomplete="off" aria-label="${esc(mlabel)}">`
-    : `<button type="button" class="ps-dd${id !== "claude" ? " mono" : ""}${modelKnown(id, v) ? "" : " warn"}" data-model="${esc(m.key)}" aria-haspopup="listbox" aria-expanded="${pop === m.key}" aria-label="${esc(mlabel + ": " + modelLabel(id, v, m.required))}"><span>${esc(modelLabel(id, v, m.required))}</span>${DOWN}</button>`
-      + (pop === m.key ? popHtml(m) : "");
-  const merr = manual && t && t.models_error ? `<p class="ps-merr">${esc(T("Список моделей недоступен: ", "Model list unavailable: ") + t.models_error)}</p>` : "";
-  const off = (list || []).filter(x => x.state !== "ok").map(x => x.name);
-  const offNote = off.length ? `<p class="ps-off">${esc(off.length === 1
-    ? T(`${off[0]} пока недоступен: подключите его в настройках aiflow, раздел «Инструменты».`, `${off[0]} is not available yet: connect it in aiflow settings, section “Tools”.`)
-    : T(`${off.join(", ")} пока недоступны: подключите их в настройках aiflow, раздел «Инструменты».`, `${off.join(", ")} are not available yet: connect them in aiflow settings, section “Tools”.`))}</p>` : "";
-  return `<div class="ps-role"><div class="ps-rl"><span class="ps-rc">${T("инструмент", "tool")}</span>${toolSegsHtml(f, tc, id)}</div>`
-    + `<div class="ps-rl2"><div class="ps-mw"><span class="ps-rc">${T("модель", "model")}</span>${model}</div>${effort}</div>${merr}${offNote}</div>`;
-}
-
 function listHtml(f) {
   const c = f.controls[0], v = cur[c.key].value || [];
   const items = v.length ? `<ul class="ps-items${v.length > 8 ? " two" : ""}">` + v.map((x, i) =>
@@ -237,7 +183,7 @@ function listHtml(f) {
 }
 
 function fieldHtml(f, fid) {
-  const body = f.kind === "role" ? roleHtml(f) : f.kind === "list" ? listHtml(f) : `<div class="ps-ctl">${f.controls.map(c => ctlHtml(c, f)).join("")}</div>`;
+  const body = f.kind === "role" ? roleHtml(f) : f.kind === "list" ? listHtml(f) : f.kind === "folders" ? foldersHtml() : `<div class="ps-ctl">${f.controls.map(c => ctlHtml(c, f)).join("")}</div>`;
   return `<div class="ps-field" data-fid="${fid}">${headHtml(f, fid)}${body}${f.hint ? `<p class="ps-hint">${esc(f.hint)}</p>` : ""}${errHtml(f)}</div>`;
 }
 
@@ -306,16 +252,18 @@ function foot() {
 // ---------- данные ----------
 function fill(d, keep) {
   const was = cur;
-  // подключённые папки правит свой редактор: окно их не показывает, не ищет и не считает
-  const hidden = new Set(d.sections.flatMap(s => s.fields.filter(f => f.kind === "folders").flatMap(keysOf)));
-  meta = { ...d, sections: d.sections.map(s => ({ ...s, fields: s.fields.filter(f => f.kind !== "folders") })) };
+  meta = d;
   meta.models = meta.models || {};  // старая нода без списков моделей
   saved = {}; cur = {}; defs = {};
   for (const o of d.options) {
-    if (hidden.has(o.key)) continue;
-    saved[o.key] = { value: o.value, set: !!o.is_set };
+    let value = o.value, set = !!o.is_set;
+    if (o.key === FK) {  // пустой список — то же, что нет ключа
+      const list = (Array.isArray(value) ? value : []).map(canon);
+      value = list.length ? list : null; set = list.length > 0;
+    }
+    saved[o.key] = { value, set };
     defs[o.key] = o.default;
-    cur[o.key] = keep && was[o.key] ? was[o.key] : { value: o.value, set: !!o.is_set };
+    cur[o.key] = keep && was[o.key] ? was[o.key] : { value, set };
   }
   if (!meta.sections.some(s => s.id === sec)) sec = meta.sections.length ? meta.sections[0].id : "";
   fetchTools();
@@ -405,7 +353,7 @@ async function save() {
 
 function undo() {
   for (const k of Object.keys(saved)) cur[k] = { ...saved[k] };
-  errs = {}; status = { kind: "" }; pop = null;
+  errs = {}; status = { kind: "" }; pop = null; fform = null;
   render();
 }
 
@@ -414,6 +362,7 @@ const psKeys = (e) => {
   if ([...document.querySelectorAll(".scrim")].some(s => s !== box() && !s.hidden)) return;  // поверх — подтверждение: клавиши его
   if (e.key === "Escape") {
     e.preventDefault(); e.stopPropagation();
+    if (fform && e.target.closest && e.target.closest(".ps-ff")) { fform = null; return repaintFolders("[data-fadd]"); }  // сначала — форма папки
     if (pop) { const k = pop, fid = fidOfKey(k); pop = null; return repaint(fid, `[data-model="${CSS.escape(k)}"]`); }  // сначала — список моделей
     return closeProjSettings();
   }
@@ -429,7 +378,7 @@ export function openProjSettings(key) {
   S.psKey = key;
   $("psnote").hidden = !isDef();
   meta = null; saved = {}; cur = {}; defs = {}; errs = {};
-  status = { kind: "" }; query = ""; pop = null; popQ = ""; sec = "gen"; busy = false;
+  status = { kind: "" }; query = ""; pop = null; popQ = ""; sec = "gen"; busy = false; fform = null; fopened = ""; fsig = "";
   $("psq").value = "";
   psTitle();
   b.hidden = false;
@@ -452,6 +401,17 @@ async function closeProjSettings() {
   // кнопка из доски могла быть перерисована, пока окно было открыто: ищем по ключу проекта
   const btn = key === DEFAULTS ? $("stdefbtn") : [...document.querySelectorAll("[data-psettings]")].find(b => b.dataset.psettings === key);
   if (btn) btn.focus();
+}
+
+// «Подключить» / «Сохранить» формы: запись попадает в cur.folders; на диск — общей кнопкой «Сохранить» окна
+function applyForm(fid) {
+  if (!fform || formProblemNow()) return;
+  const dr = fform.draft, item = canon({ ...dr, path: dr.path.trim(), label: dr.label.trim(), description: dr.description.trim() });
+  const list = folderList().slice();
+  if (fform.idx === "new") list.push(item); else list[fform.idx] = item;
+  setFolders(list);
+  fform = null;
+  repaint(fid, "[data-fadd]");
 }
 
 function addItem(k) {
@@ -486,6 +446,38 @@ export function initProjSettings() {
       return;
     }
     if (el.matches("[data-clearq]")) { query = ""; $("psq").value = ""; render(); return $("psq").focus(); }
+    if (el.matches("[data-fadd]")) { fform = { idx: "new", draft: newDraft() }; return repaint(fid, '[data-fp="path"]'); }
+    if (el.matches("[data-fedit]")) {
+      const i = Number(el.dataset.fedit);
+      fform = { idx: i, draft: canon(folderList()[i]) };
+      return repaint(fid, '[data-fp="path"]');
+    }
+    if (el.matches("[data-fdel]")) {
+      const i = Number(el.dataset.fdel), list = folderList().slice();
+      list.splice(i, 1);
+      setFolders(list);
+      if (fform && fform.idx !== "new") fform = fform.idx === i ? null : fform.idx > i ? { ...fform, idx: fform.idx - 1 } : fform;
+      return repaint(fid, "[data-fadd]");
+    }
+    if (el.matches("[data-fopen]")) return openFolder(Number(el.dataset.fopen));
+    if (el.matches("[data-fbrowse]")) {
+      return (async () => {
+        let p = null;
+        try { p = await window.aiflowDesktop.pickFolder(); } catch (err) { /* окно выбора не открылось: путь можно ввести */ }
+        if (!p || !fform) return;
+        fform.draft.path = p;
+        if (!fform.draft.label.trim()) fform.draft.label = p.replace(/[\\/]+$/, "").split(/[\\/]/).pop() || "";
+        repaint(fid, '[data-fp="label"]');
+      })();
+    }
+    if (el.matches("[data-facc]")) { fform.draft.access = el.dataset.facc; return repaint(fid, `[data-facc="${el.dataset.facc}"]`); }
+    if (el.matches("[data-frole]")) {
+      const r = el.dataset.frole, on = fform.draft.roles.includes(r);
+      fform.draft.roles = on ? fform.draft.roles.filter(x => x !== r) : ROLES.map(x => x[0]).filter(x => x === r || fform.draft.roles.includes(x));
+      return repaint(fid, `[data-frole="${r}"]`);
+    }
+    if (el.matches("[data-fcancel]")) { fform = null; return repaint(fid, "[data-fadd]"); }
+    if (el.matches("[data-fsave]")) return applyForm(fid);
     if (el.matches("[data-reset]")) {
       for (const k of keysOf(fieldOf(fid))) { cur[k] = { value: defs[k], set: false }; delete errs[k]; }
       status = { kind: "" };
@@ -535,6 +527,7 @@ export function initProjSettings() {
   $("psbody").addEventListener("input", e => {
     const t = e.target, fid = t.closest("[data-fid]") && t.closest("[data-fid]").dataset.fid;
     if (!meta || !fid) return;
+    if (t.matches("[data-fp]")) { if (fform) { fform.draft[t.dataset.fp] = t.value; refreshForm(); } return; }
     if (t.matches("[data-popq]")) { popQ = t.value; t.parentElement.querySelector(".ps-lb").innerHTML = popItems(fieldOf(fid).controls.find(c => c.key === pop)); return; }
     if (t.matches("[data-add]")) { $("psbody").querySelector(`[data-addbtn="${CSS.escape(t.dataset.add)}"]`).disabled = !t.value.trim(); return; }
     if (!t.matches("input[data-k]")) return;
@@ -549,6 +542,8 @@ export function initProjSettings() {
   $("psbody").addEventListener("keydown", e => {
     const t = e.target;
     if (t.matches("[data-add]") && e.key === "Enter") { e.preventDefault(); return addItem(t.dataset.add); }
+    if (t.matches("input[data-fp]") && e.key === "Enter") { e.preventDefault(); const fid = fidOfKey(FK); if (fform && !formProblemNow() && fid) applyForm(fid); return; }
+    if (t.matches("[data-fp]")) return;  // стрелки в поле — правка текста
     // радиогруппа и список моделей: стрелки
     const arrows = ["ArrowDown", "ArrowUp", "ArrowLeft", "ArrowRight"];
     if (!arrows.includes(e.key)) return;

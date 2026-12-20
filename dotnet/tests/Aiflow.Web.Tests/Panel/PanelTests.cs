@@ -140,7 +140,8 @@ public sealed partial class PanelTests : IDisposable
     {
         using var user = await _host.UserAsync();
 
-        var js = await user.GetStringAsync("/js/psettings.js");
+        // the window (psettings.js) and its role row (prole.js)
+        var js = await user.GetStringAsync("/js/psettings.js") + await user.GetStringAsync("/js/prole.js");
         var css = await user.GetStringAsync("/css/psettings.css");
 
         // a tool segment: its key, off when the CLI is not connected or cannot run the role, a vanished CLI stays shown

@@ -125,6 +125,23 @@ public sealed class ProjectOptionsTests : IDisposable
     }
 
     [Fact]
+    public void Folders_field_has_its_own_section_right_after_general()
+    {
+        var ids = ProjectOptions.Sections.Select(s => s.Id).ToList();
+        Assert.Equal("gen", ids[0]);
+        Assert.Equal("folders", ids[1]);
+        var folders = ProjectOptions.Sections[1];
+        Assert.Equal("folders", Assert.Single(folders.Fields).Kind);
+        Assert.DoesNotContain(ProjectOptions.Sections[0].Fields, f => f.Kind == "folders");
+
+        // the hub has no such field: the section vanishes from its snapshot
+        var remote = ProjectOptions.Snapshot(_p.Store.Config(), _p.Store.UserConfig()!, local: false, Settings.DefaultConfig());
+        Assert.DoesNotContain(remote["sections"]!.AsArray(), x => (string)x!["id"]! == "folders");
+        var local = ProjectOptions.Snapshot(_p.Store.Config(), _p.Store.UserConfig()!, local: true, Settings.DefaultConfig());
+        Assert.Equal("folders", (string)local["sections"]!.AsArray()[1]!["id"]!);
+    }
+
+    [Fact]
     public void Folders_value_is_checked_and_normalised()
     {
         Assert.True(ProjectOptions.TryGet(AttachedFolders.Key, out var o));

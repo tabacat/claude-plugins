@@ -587,9 +587,14 @@ public static partial class ProjectOptions
                 "Нода, вошедшая в сервер aiflow, показывает ему этот проект и берёт его команды.",
                 "A node joined to an aiflow server shows it this project and takes its commands.",
                 Sw("remote")),
+        ]),
+        new("folders", "Папки", "Folders",
+            "Папки вне репозитория, о которых должны знать сессии задач: макет, данные, спецификации. Сессия получает путь и описание и читает папку сама, когда нужно.",
+            "Folders outside the repository that the task sessions should know about: a design, data, specifications. The session gets the path and the description and reads the folder itself when needed.",
+        [
             F("Подключённые папки", "Attached folders",
-                "Папки вне репозитория (дизайн, спецификации, данные), о которых узнают сессии выбранных ролей. Содержимое не копируется: сессии получают путь, метку, доступ и описание.",
-                "Folders outside the repository (design, specifications, data) that the sessions of the chosen roles are told about. Nothing is copied: the sessions get the path, label, access and description.",
+                "Хранится в .aiflow/config.json этого компьютера — в репозиторий не попадает. Содержимое в задание не копируется: только путь, метка и описание; папка передаётся сессии как доступная для чтения. Запись — только если разрешена. Папки нет на диске — задачи идут без неё, на странице проекта она красная. Папки видны на странице проекта под заголовком — щелчок открывает их в проводнике.",
+                "Stored in .aiflow/config.json on this computer — it does not reach the repository. The content is not copied into the task: only the path, label and description; the folder is given to the session as readable. Writing only when allowed. A folder missing on the disk: tasks go without it, and the project page shows it in red. The folders are shown under the project heading — a click opens them in the file explorer.",
                 new ProjectOption(AttachedFolders.Key, OptionKind.Folders) { LocalOnly = true, NoDefault = true })
                 with { ProjectOnly = true },
         ]),
