@@ -124,7 +124,7 @@ ignored. Every write to the service file holds `config.lock`. The panel edits th
 `set_default_config` and the service settings with `set_ui_port` (answers `{ui_port, url}`) and `set_tick_seconds`;
 none of the four goes through the hub.
 
-The registry of the panel actions (`ActionRegistry`, 54 names) says for each
+The registry of the panel actions (`ActionRegistry`, 56 names) says for each
 whether the hub may send it to a node (`RemoteOk`) and what it needs locally (nothing, a known project, an initialized
 project).
 
