@@ -122,9 +122,17 @@ only read the request and call it).
   (else `403`), one event or a list, the query fields added to each; the panel token is not accepted there. The
   one-project panel of `aiflow ui` passes `service: false`: no `/api/notify`. The service runs the panel in its own
   process (`PanelHost`, `127.0.0.1:<ui_port>`); a busy port leaves the service without a panel, `panel_error` in
-  `service.json` says why, and it tries again every 30 s.
+  `service.json` says why, and it tries again every 30 s. A changed `ui_port` (`set_ui_port`, or the file) moves the
+  panel to the new port on the next pass, without a restart; `0` closes it.
 
-The registry of the panel actions (`ActionRegistry`, 36 names) says for each
+Settings are layered: built-in defaults ← the service file `~/.aiflow/config.json` (project options that are not
+project-only; dicts merge one level deep) ← the project's `.aiflow/config.json`. A missing or damaged service file
+gives built-in ← project. `ui_port` and `tick_seconds` are service settings only; the same keys in a project file are
+ignored. Every write to the service file holds `config.lock`. The panel edits the defaults with `get_default_config` /
+`set_default_config` and the service settings with `set_ui_port` (answers `{ui_port, url}`) and `set_tick_seconds`;
+none of the four goes through the hub.
+
+The registry of the panel actions (`ActionRegistry`, 56 names) says for each
 whether the hub may send it to a node (`RemoteOk`) and what it needs locally (nothing, a known project, an initialized
 project).
 

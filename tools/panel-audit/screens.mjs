@@ -326,7 +326,8 @@ export const SCREENS = {
       { name: 'nav', d: 'NAV', p: 'NAV', s: 'fill' },
       { name: 'nav item current', d: 'k(NAV, 0)', p: 'k(NAV, 0)', s: 'type,fill' },
       { name: 'nav item', d: 'k(NAV, 1)', p: 'k(NAV, 1)', s: 'type,fill' },
-      { name: 'nav badge', d: 'k(NAV, 3, 1)', p: 'k(NAV, 3, 1)', s: 'type,fill' },
+      { name: 'nav badge', d: 'k(NAV, 3, 1)', p: `q('.st-badge', q('#stnav-def'))`, s: 'type,fill' },
+      { name: 'nav item defaults', d: 'k(NAV, 3)', p: `q('#stnav-def')`, g: 'xwh', s: 'type' },
       { name: 'main column', d: 'MAIN', p: 'MAIN', s: 'fill' },
       { name: 'title', d: 'k(MAIN, 0, 0)', p: `q('.st-head h1')`, g: 'xyh', s: 'type' },
       { name: 'title hint', d: 'k(MAIN, 0, 1)', p: `q('.st-head span')`, g: 'xyh', s: 'type' },
@@ -335,6 +336,17 @@ export const SCREENS = {
       { name: 'language label', d: `q('label', S('st-gen'))`, p: `q('label', S('st-gen'))`, s: 'type' },
       { name: 'language select', d: `q('select', S('st-gen'))`, p: `q('select', S('st-gen'))`, s: 'type,fill' },
       { name: 'language hint', d: `k(S('st-gen'), 1, 3)`, p: `k(q('.st-grid', S('st-gen')), 3)`, g: 'xyh', s: 'type' },
+      { name: 'port label', d: `q('label[for=st-port]')`, p: `q('label[for=stport]')`, g: 'xwh', s: 'type' },
+      { name: 'port input', d: `q('#st-port')`, p: `q('#stport')`, g: 'xwh', s: 'type,fill' },
+      { name: 'port note', d: `q('#st-port').nextElementSibling`, p: `q('#stport').nextElementSibling`, g: 'h', s: 'type' },
+      { name: 'tick label', d: `q('label[for=st-tick]')`, p: `q('label[for=sttick]')`, g: 'xwh', s: 'type' },
+      { name: 'tick input', d: `q('#st-tick')`, p: `q('#sttick')`, g: 'xwh', s: 'type,fill' },
+      { name: 'defaults card', d: `S('st-def')`, p: `S('st-def')`, g: 'xw', s: 'fill' },
+      { name: 'defaults heading', d: `q('h2', S('st-def'))`, p: `q('h2', S('st-def'))`, g: 'h', s: 'type' },
+      { name: 'defaults new', d: `k(S('st-def'), 0, 1)`, p: `q('.st-new', S('st-def'))`, g: 'h', s: 'type' },
+      { name: 'defaults text', d: `k(S('st-def'), 1, 0)`, p: `q('.st-deftext')`, g: 'h', s: 'type' },
+      { name: 'defaults button', d: `q('button', S('st-def'))`, p: `q('#stdefbtn')`, g: 'h', s: 'type,fill' },
+      { name: 'defaults hint', d: `k(S('st-def'), 2)`, p: `k(S('st-def'), 2)`, g: 'h', s: 'type' },
       { name: 'version card', d: `S('st-ver')`, p: `S('st-ver')`, s: 'fill' },
       { name: 'version line', d: `k(S('st-ver'), 1)`, p: `q('#verrow')`, s: 'fill' },
       { name: 'version text', d: `k(S('st-ver'), 1, 0)`, p: `q('.st-ver')`, g: 'xyh', s: 'type' },
@@ -442,3 +454,22 @@ export const SCREENS = {
 };
 // the same window on a laptop screen
 SCREENS.psettings1366 = { ...SCREENS.psettings, viewport: { width: 1366, height: 768 } };
+// the same window for the defaults of all projects (DefaultSettings): opened from the Settings card, with the blue note
+SCREENS['psettings-defaults'] = {
+  design: { ...SCREENS.psettings.design, file: 'project/DefaultSettings.dc.html',
+    prelude: SCREENS.psettings.design.prelude + ` const NT = H.nextElementSibling;` },
+  panel: { ...SCREENS.psettings.panel, path: '/?demo=board#settings', ready: `document.querySelector('#stdefbtn')`,
+    setup: async (page) => {
+      await page.click('#stdefbtn');
+      await page.waitForSelector('#psbody .ps-field');
+    },
+    prelude: SCREENS.psettings.panel.prelude + ` const NT = q('#psnote');` },
+  pairs: [
+    ...SCREENS.psettings.pairs,
+    { name: 'note', d: 'NT', p: 'NT', g: 'xywh', s: 'fill' },
+    { name: 'note icon', d: `q('svg', NT)`, p: `q('svg', NT)`, g: 'xywh', s: 'color' },
+    { name: 'note text', d: `q('span', NT)`, p: `q('span', NT)`, g: 'xyh', s: 'type' },
+  ],
+};
+SCREENS['psettings-defaults1366'] = { ...SCREENS['psettings-defaults'], viewport: { width: 1366, height: 768 } };
+SCREENS.settings1366 = { ...SCREENS.settings, viewport: { width: 1366, height: 768 } };

@@ -79,11 +79,15 @@ public sealed class ProjectOptionsTests : IDisposable
         Assert.True(field.ProjectOnly);
         Assert.Equal("folders", field.Kind);
 
-        var local = ProjectOptions.Snapshot(_p.Store.Config(), _p.Store.UserConfig()!, local: true);
+        var defaults = Settings.DefaultConfig();
+        var local = ProjectOptions.Snapshot(_p.Store.Config(), _p.Store.UserConfig()!, local: true, defaults);
         var entry = local["options"]!.AsArray().Single(x => (string)x!["key"]! == AttachedFolders.Key)!;
         Assert.False((bool)entry["is_set"]!);
-        var remote = ProjectOptions.Snapshot(_p.Store.Config(), _p.Store.UserConfig()!, local: false);
+        var remote = ProjectOptions.Snapshot(_p.Store.Config(), _p.Store.UserConfig()!, local: false, defaults);
         Assert.DoesNotContain(remote["options"]!.AsArray(), x => (string)x!["key"]! == AttachedFolders.Key);
+        // the defaults for all projects have no attached folders: the field is of one project only
+        var all = ProjectOptions.Snapshot(defaults, defaults, local: true, defaults, defaultsMode: true);
+        Assert.DoesNotContain(all["options"]!.AsArray(), x => (string)x!["key"]! == AttachedFolders.Key);
     }
 
     [Fact]
@@ -138,7 +142,7 @@ public sealed class ProjectOptionsTests : IDisposable
     public void Snapshot_tells_the_value_the_default_and_whether_the_file_sets_it()
     {
         _p.Store.UpdateConfig(new Dictionary<string, JsonNode?> { ["worker_model.trivial"] = "sonnet", ["concurrency"] = 4 }, []);
-        var snap = ProjectOptions.Snapshot(_p.Store.Config(), _p.Store.UserConfig()!, local: false);
+        var snap = ProjectOptions.Snapshot(_p.Store.Config(), _p.Store.UserConfig()!, local: false, _p.Store.DefaultsConfig());
         var options = snap["options"]!.AsArray().ToDictionary(o => (string)o!["key"]!);
 
         Assert.Equal(4, (int)options["concurrency"]!["value"]!);
@@ -147,6 +151,33 @@ public sealed class ProjectOptionsTests : IDisposable
         Assert.True((bool)options["worker_model.trivial"]!["is_set"]!);
         Assert.False(options.ContainsKey("test_command")); // the aiflow server does not see the commands of this machine
         Assert.DoesNotContain("test_command", snap["sections"]!.ToJsonString(), StringComparison.Ordinal);
+        Assert.Equal("project", (string)snap["mode"]!);
+    }
+
+    [Fact]
+    public void Snapshot_of_the_defaults_has_no_option_only_a_project_has()
+    {
+        var snap = ProjectOptions.Snapshot(Settings.DefaultConfig(), [], local: true, Settings.DefaultConfig(), defaultsMode: true);
+        var keys = snap["options"]!.AsArray().Select(o => (string)o!["key"]!).ToList();
+
+        Assert.Equal("defaults", (string)snap["mode"]!);
+        Assert.Equal(ProjectOptions.DefaultsFile, (string)snap["file"]!);
+        Assert.DoesNotContain(keys, ProjectOptions.IsProjectOnly);
+        Assert.Contains("concurrency", keys);
+        foreach (var key in new[] { "description", "base_branch", "gh_account", "test_command", "dev_server" })
+        {
+            Assert.True(ProjectOptions.IsProjectOnly(key), key);
+            Assert.DoesNotContain($"\"{key}\"", snap["sections"]!.ToJsonString(), StringComparison.Ordinal);
+        }
+    }
+
+    [Fact]
+    public void The_panel_port_and_the_pass_interval_are_not_project_options()
+    {
+        Assert.False(ProjectOptions.TryGet("ui_port", out _));
+        Assert.False(ProjectOptions.TryGet("tick_seconds", out _));
+        Assert.False(Settings.DefaultConfig().ContainsKey("ui_port"));
+        Assert.False(Settings.DefaultConfig().ContainsKey("tick_seconds"));
     }
 
     [Fact]
