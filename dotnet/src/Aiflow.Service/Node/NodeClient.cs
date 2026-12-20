@@ -75,7 +75,8 @@ public sealed class NodeClient : INodeClient
     /// </summary>
     public static NodeClient ForHost(ServiceHost host)
     {
-        var projects = new LocalProjects(() => host.State.Client.Projects(), host.Seams.Clock, sessions: host.Sessions);
+        var projects = new LocalProjects(() => host.State.Client.Projects(), host.Seams.Clock, sessions: host.Sessions,
+            cache: host.StateCache, log: host.LogLine);
         var actions = PanelHost.ActionsOf(projects, host, null, host.Seams);
         return new NodeClient(projects.Stores, actions.Run, projects.ProjectState, host.Seams.Clock, host.LogLine).Start();
     }

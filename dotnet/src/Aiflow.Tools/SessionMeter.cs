@@ -39,6 +39,10 @@ public static class SessionMeter
 
     private static readonly ConcurrentDictionary<string, (string Key, MeterTotals? Totals)> Cache = new();
 
+    private static readonly ConcurrentDictionary<string, long> Generations = new();
+
+    private static long _generation;
+
     /// <summary>The background queue of the deferred mode; null: synchronous mode.</summary>
     public static IMeterQueue? Queue { get; private set; }
 
@@ -46,6 +50,7 @@ public static class SessionMeter
     public static void Forget()
     {
         Cache.Clear();
+        Generations.Clear();
         Queue = null;
     }
 
@@ -53,10 +58,23 @@ public static class SessionMeter
     public static void Defer(IMeterQueue? queue) => Queue = queue;
 
     /// <summary>
+    /// The generation of the cached value of <paramref name="sessionId"/>: it changes whenever that value changes (a
+    /// compute, <see cref="Refresh"/>, <see cref="Seed"/>), and only then. The panel state keeps a built row of a finished
+    /// task while the generations of its sessions stay the same; 0: no value was recorded.
+    /// </summary>
+    public static long Generation(string sessionId) => Generations.GetValueOrDefault(sessionId);
+
+    /// <summary>
     /// A value of the persistent store: it stands in the cache until the files differ from <paramref name="key"/>. A
     /// value already in the cache is kept (it is newer).
     /// </summary>
-    public static void Seed(string sessionId, string key, MeterTotals? totals) => Cache.TryAdd(sessionId, (key, totals));
+    public static void Seed(string sessionId, string key, MeterTotals? totals)
+    {
+        if (Cache.TryAdd(sessionId, (key, totals)))
+        {
+            Bump(sessionId);
+        }
+    }
 
     /// <summary>
     /// The meta of a session. <paramref name="entryModel"/> is the model name of the session entry (may end in <c>[1m]</c>),
@@ -96,6 +114,7 @@ public static class SessionMeter
         {
             totals = Compute(sessionId, files);
             Cache[sessionId] = (key, totals);
+            Bump(sessionId);
         }
 
         return new MeterReading(Meta(totals, entryModel, launchWindow, prices, windows), stale);
@@ -121,8 +140,12 @@ public static class SessionMeter
 
         var totals = Compute(sessionId, files);
         Cache[sessionId] = (key, totals);
+        Bump(sessionId);
         return new MeterRow(key, totals);
     }
+
+    // a new generation from one counter of the process: a value never repeats, also after Forget
+    private static void Bump(string sessionId) => Generations[sessionId] = Interlocked.Increment(ref _generation);
 
     private static SessionMeta Meta(MeterTotals? totals, string? entryModel, long launchWindow,
         IReadOnlyDictionary<string, Price> prices, IReadOnlyDictionary<string, long> windows)
