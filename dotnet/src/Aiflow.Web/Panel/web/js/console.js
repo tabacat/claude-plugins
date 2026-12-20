@@ -303,8 +303,9 @@ function conSize(c, m) {
 }
 export function conFit(c) {
   if (!conVisible(c)) return;
-  // кончилась: экран некому перерисовать, а сужение режет второй экран xterm насовсем — размер не трогаем
-  if (c.state !== "running") return;
+  // кончилась: экран некому перерисовать, а сужение режет второй экран xterm — после первой подгонки размер не трогаем
+  if (c.state !== "running" && c.fitted) return;
+  c.fitted = true;
   if (c.owner === false && c.pty) {
     const d = conOwnSize(c);
     if (d && c.sent !== `${d.cols}x${d.rows}`) conSendSize(c, d.cols, d.rows);
@@ -331,7 +332,7 @@ export async function conConnect(c) {
   if (c.wantFocus) { c.wantFocus = false; if (CON.active === c.key) requestAnimationFrame(() => term.focus()); }
   term.reset();  // служба пришлёт всю прокрутку заново
   conCursorReset(c);
-  Object.assign(c, { owner: null, pty: null, sent: "" });  // размер и владельца служба пришлёт заново
+  Object.assign(c, { owner: null, pty: null, sent: "", fitted: false });  // размер и владельца служба пришлёт заново
   const ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/api/terminal/${encodeURIComponent(id)}/ws?token=${encodeURIComponent(TOKEN)}`);
   ws.binaryType = "arraybuffer";
   c.ws = ws;
