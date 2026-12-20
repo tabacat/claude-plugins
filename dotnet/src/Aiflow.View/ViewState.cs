@@ -157,11 +157,8 @@ public static partial class ViewState
         return state;
     }
 
-    // The states whose row the cache keeps: TaskStates.Terminal and an answered question or discussion
-    private static readonly HashSet<string> KeptStates = new(StringComparer.Ordinal) { "merged", "done", "cancelled", "answered" };
-
     /// <summary>
-    /// The row of the task can be kept between builds: a finished task (<see cref="KeptStates"/>) whose row depends on
+    /// The row of the task can be kept between builds: a finished task (<see cref="StateCache.Final"/>) whose row depends on
     /// nothing that cannot be keyed cheaply. Not kept: a goal (its <c>goal_info</c> follows every child task); a task with
     /// a <c>phase.json</c> (a live review process); and for an answered task, which is not terminal, also a
     /// <c>serve.json</c> (live processes), a stop at the usage limit (the line follows the queue pauses and the clock) and a
@@ -169,7 +166,7 @@ public static partial class ViewState
     /// </summary>
     private static bool Keepable(Store store, JsonObject t, JsonObject? sessions)
     {
-        if (State(t) is not { } st || !KeptStates.Contains(st) || Py.AsString(t["kind"]) == "goal")
+        if (State(t) is not { } st || !StateCache.Final(st) || Py.AsString(t["kind"]) == "goal")
         {
             return false;
         }

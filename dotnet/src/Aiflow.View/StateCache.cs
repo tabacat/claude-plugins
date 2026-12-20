@@ -156,15 +156,27 @@ public sealed class StateCache
             p.Running = null;
         }
 
+        if (waiters == 0)
+        {
+            return; // nobody waits: a faulted source would be an unobserved exception
+        }
+
         if (error is not null)
         {
             done.SetException(error);
         }
         else
         {
-            done.SetResult(waiters > 0 ? (JsonObject)result!.DeepClone() : null);
+            done.SetResult((JsonObject)result!.DeepClone());
         }
     }
+
+    /// <summary>
+    /// The states whose row the cache keeps: <see cref="TaskStates.Terminal"/> and an answered question or discussion
+    /// (not terminal: a follow-up opens it again).
+    /// </summary>
+    internal static bool Final(string? state) =>
+        state is not null && (TaskStates.Terminal.Contains(state) || state == "answered");
 
     /// <summary>The write time and length of a file, a stat without a read; <c>-</c> for a missing file.</summary>
     internal static string FileKey(string path)

@@ -37,9 +37,15 @@ public sealed class StateCacheTests : ViewCase, IDisposable
     private static JsonObject RowOf(JsonObject state, string id) =>
         (JsonObject)((JsonArray)state["tasks"]!).First(r => (string?)r!["id"] == id)!;
 
-    /// <summary>A merged task with a PR, a worker session, usage, a review and a history.</summary>
+    /// <summary>
+    /// A merged task with a PR, a worker session, usage, a review, reviewer runs, an amendment, a history and its
+    /// after-merge script (configured, passed).
+    /// </summary>
     private void Merged(string id = "m")
     {
+        var cfg = Store.Config();
+        cfg["after_merge"] = new JsonArray("make deploy");
+        PyJson.Write(Path.Combine(Project.Root, ".aiflow", "config.json"), cfg);
         AddNew(id, new JsonObject
         {
             ["state"] = "merged",
@@ -50,9 +56,15 @@ public sealed class StateCacheTests : ViewCase, IDisposable
                 (100, "in_progress", "in_review", null, null), (30, "in_review", "merged", null, null)),
             ["sessions"] = J("""{"worker": [{"id": "w1", "session_id": "uuid-m"}]}"""),
             ["usage"] = J(Usage1),
+            ["amendments"] = new JsonArray(new JsonObject { ["at"] = Ago(150), ["text"] = "one more field" }),
+            ["after_merge"] = J($$"""{"status": "done", "at": "{{Ago(25)}}", "scripts": [{"cmd": "make deploy", "status": "ok", "code": 0, "at": "{{Ago(25)}}", "started": "{{Ago(26)}}"}]}"""),
         });
         PyJson.Write(Path.Combine(Store.Runs, id, "review.json"), J("""{"round": 2, "status": "approved"}"""));
+        Runs(id, J("""{"session": "ses_1", "round": 1, "model": "opencode-go/deepseek", "input": 1000, "output": 200, "cache_read": 0, "cache_write": 0, "cost": 0.02}"""));
     }
+
+    private void Runs(string id, params JsonObject[] runs) =>
+        PyJson.Write(Path.Combine(Store.Runs, id, "reviewer.json"), new JsonObject { ["runs"] = new JsonArray([.. runs]) });
 
     /// <summary>Tasks in every kind of state: open, finished, answered, a goal and its child.</summary>
     private void Broad()
@@ -88,6 +100,30 @@ public sealed class StateCacheTests : ViewCase, IDisposable
             ["goal_log"] = A("""[{"round": 1, "tasks": ["gc"], "summary": "first"}]"""),
         });
         AddNew("gc", new JsonObject { ["state"] = "in_progress", ["goal"] = "g", ["goal_round"] = 1, ["created_at"] = Ago(20) });
+        AddNew("dq", new JsonObject
+        {
+            ["kind"] = "discuss",
+            ["state"] = "answered",
+            ["created_at"] = Ago(38),
+            ["history"] = History((38, "new", "answered", null, null)),
+            ["sessions"] = J("""{"planner": [{"id": "s8", "session_id": "uuid-dq"}]}"""),
+        });
+        AddNew("ss", new JsonObject
+        {
+            ["kind"] = "session",
+            ["state"] = "done",
+            ["created_at"] = Ago(36),
+            ["history"] = History((36, "new", "done", null, null)),
+            ["sessions"] = J("""{"worker": [{"id": "w7", "session_id": "uuid-ss"}]}"""),
+        });
+        var split = History((34, "new", "planning", null, null));
+        split.Add(new JsonObject { ["at"] = Ago(33), ["event"] = "split", ["into"] = new JsonArray("sp1") });
+        split.Add(new JsonObject { ["at"] = Ago(32), ["from"] = "planning", ["to"] = "done", ["note"] = "split" });
+        AddNew("sp", new JsonObject { ["state"] = "done", ["created_at"] = Ago(34), ["history"] = split });
+        AddNew("sp1", new JsonObject { ["state"] = "merged", ["pr"] = 11, ["created_at"] = Ago(32), ["split_from"] = "sp" });
+        var logs = Path.Combine(Store.Runs, "m", "after_merge");
+        Directory.CreateDirectory(logs);
+        File.WriteAllText(Path.Combine(logs, "0.log"), "deployed\n");
         Env.Transcript("uuid-m.jsonl", """{"type": "assistant", "message": {"model": "claude-sonnet-5-5", "usage": {"input_tokens": 10, "output_tokens": 5}}}""" + "\n");
     }
 
@@ -112,20 +148,22 @@ public sealed class StateCacheTests : ViewCase, IDisposable
         Broad();
         var first = Cached();
         var second = Cached();
-        Assert.Equal(4, Info.RowsReused); // m, c, d, q: the goal and the open tasks are built every time
+        // m, c, d, q, dq, ss, sp, sp1: the goal and the open tasks are built every time
+        Assert.Equal(8, Info.RowsReused);
         Assert.Equal(Compact(Plain()), Compact(first));
         Assert.Equal(Compact(Plain()), Compact(second));
         Assert.NotNull(second["stats"]);
+        Assert.True((bool)RowOf(second, "m")["step_scripts"]![0]!["scripts"]![0]!["log"]!);
     }
 
     [Fact]
     public void Kept_rows_follow_the_clock_in_their_steps()
     {
-        AddNew("q", new JsonObject { ["kind"] = "ask", ["state"] = "answered", ["created_at"] = Ago(40), ["history"] = History((40, "new", "answered", null, null)) });
+        Broad();
         Twice();
         Clock.Now += TimeSpan.FromMinutes(3);
         var state = Cached();
-        Assert.Equal(1, Info.RowsReused);
+        Assert.Equal(8, Info.RowsReused);
         Assert.Equal(Compact(Plain()), Compact(state));
     }
 
@@ -165,6 +203,17 @@ public sealed class StateCacheTests : ViewCase, IDisposable
         PyJson.Write(Path.Combine(Store.Runs, "m", "review.json"), J("""{"round": 3, "status": "approved", "extra": true}"""));
         AssertRebuilt("m", () => Cached());
         Assert.Equal(1, Info.ReviewParses);
+    }
+
+    [Fact]
+    public void A_new_reviewer_run_builds_the_row_again()
+    {
+        Merged();
+        Twice();
+        Runs("m",
+            J("""{"session": "ses_1", "round": 1, "model": "opencode-go/deepseek", "input": 1000, "output": 200, "cache_read": 0, "cache_write": 0, "cost": 0.02}"""),
+            J("""{"session": "ses_2", "round": 2, "model": "opencode-go/deepseek", "input": 500, "output": 100, "cache_read": 0, "cache_write": 0, "cost": 0.01}"""));
+        AssertRebuilt("m", () => Cached());
     }
 
     [Fact]
@@ -276,6 +325,7 @@ public sealed class StateCacheTests : ViewCase, IDisposable
         Directory.CreateDirectory(dir);
         File.WriteAllText(Path.Combine(dir, "0.log"), "ok\n");
         AssertRebuilt("m", () => Cached());
+        Assert.True((bool)RowOf(Cached(), "m")["step_scripts"]![0]!["scripts"]![0]!["log"]!);
     }
 
     [Fact]
