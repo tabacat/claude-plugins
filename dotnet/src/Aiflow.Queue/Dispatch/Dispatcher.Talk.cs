@@ -42,7 +42,7 @@ public partial class Dispatcher
         }
 
         var e = Cur(t, "planner");
-        if (e is not null && SState(e) is "working" or "done" or "blocked" && Claude.Stop(Py.Str(e["id"])))
+        if (e is not null && SState(e) is "working" or "done" or "blocked" && Clis.Of(Py.Str(e["id"])).Stop(Py.Str(e["id"])))
         {
             if (Sessions.TryGetValue(Py.Str(e["id"]), out var s))
             {
@@ -146,8 +146,8 @@ public partial class Dispatcher
             var eid = Py.Str(e!["id"]);
             var mark = Py.Str(Py.Or(Sess(e)?["updatedAt"], e["id"]));
             var what = Py.AsString(t["kind"]) == "ask" ? Lang.L("вопрос", "the question") : Lang.L("обсуждение", "the discussion");
-            Emit(t, "needs_input", Lang.L($"{id}: {what} ждёт вас — откройте сессию (панель или claude attach {eid})",
-                $"{id}: {what} needs you — open the session (panel or claude attach {eid})"), key: $"discuss:{eid}:{mark}");
+            Emit(t, "needs_input", Lang.L($"{id}: {what} ждёт вас — откройте сессию (панель или {OpenHint(eid)})",
+                $"{id}: {what} needs you — open the session (panel or {OpenHint(eid)})"), key: $"discuss:{eid}:{mark}");
         }
         else if (e is not null && st is null && AgeMinutes(Py.Or(e["resumed_at"], e["started_at"])) > 10)
         {

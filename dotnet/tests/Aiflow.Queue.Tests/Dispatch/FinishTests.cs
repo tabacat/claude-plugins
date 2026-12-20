@@ -67,6 +67,82 @@ public sealed class FinishTests : ProjectCase
         Assert.True(Py.Truthy(Task("a")["cleaned"]));
     }
 
+    private string DoneTask()
+    {
+        Add("a");
+        Tick();
+        Report("a", "planner", "done", summary: "обзор готов");
+        Tick();
+        Assert.Equal("done", State("a"));
+        return Py.Str(Task("a")["report_seen"]);
+    }
+
+    [Fact]
+    public void DoneTaskWithANewPlanReportGoesBackIntoWork()
+    {
+        var seen = DoneTask();
+        Patch("a", new JsonObject { ["state_at"] = Ago(5) });
+        Gh.AddPr(7, "a", body: FakeGh.Plan);
+        Report("a", "planner", "plan_ready", 7, summary: "план");
+        Tick();
+        Assert.Contains(State("a"), new[] { "plan_check", "plan_review" });
+        Assert.NotEqual(seen, Py.Str(Task("a")["report_seen"]));
+        Assert.DoesNotContain("done", Task("a")["notified"]!.AsArray().Select(Py.Str));
+    }
+
+    [Fact]
+    public void DoneTaskWithANewWorkerReportGoesToReady()
+    {
+        DoneTask();
+        Patch("a", new JsonObject { ["state_at"] = Ago(5) });
+        Gh.AddPr(7, "a", body: FakeGh.Plan);
+        Gh.Prs[7]["isDraft"] = false;
+        Report("a", "worker", "ready_for_review", 7, summary: "готово");
+        Tick();
+        Assert.Contains(State("a"), new[] { "ready", "in_review" });
+    }
+
+    [Fact]
+    public void ReopenedTaskKeepsADroppedWorktreeMarkAndForgetsAPendingDrop()
+    {
+        DoneTask();
+        Patch("a", new JsonObject
+        {
+            ["state_at"] = Ago(5 * 60),
+            ["worktree_dropped"] = "2026-01-01T00:00:00+00:00",
+            ["worktree_drop"] = new JsonObject { ["at"] = Time.Iso() },
+        });
+        Gh.AddPr(7, "a", body: FakeGh.Plan);
+        Report("a", "planner", "plan_ready", 7, summary: "план");
+        Tick();
+        Assert.NotEqual("done", State("a"));
+        Assert.True(Py.Truthy(Task("a")["worktree_dropped"]));
+        Assert.False(Task("a").ContainsKey("worktree_drop"));
+    }
+
+    [Fact]
+    public void DoneTaskStaysDoneOnARepeatedDoneOrTheSameReport()
+    {
+        DoneTask();
+        Patch("a", new JsonObject { ["state_at"] = Ago(5) });
+        Tick();
+        Assert.Equal("done", State("a")); // the same rid as report_seen
+        Report("a", "planner", "done", summary: "ещё раз");
+        Tick();
+        Assert.Equal("done", State("a"));
+    }
+
+    [Theory]
+    [InlineData("merged")]
+    [InlineData("cancelled")]
+    public void FinishedTaskOtherThanDoneIgnoresANewReport(string state)
+    {
+        Add("a", new JsonObject { ["state"] = state, ["state_at"] = Ago(5) });
+        Report("a", "planner", "plan_ready", 7, summary: "план");
+        Tick();
+        Assert.Equal(state, State("a"));
+    }
+
     /// <summary>
     /// <c>ReviewQueue.test_cancelled_task_names_its_undelivered_amendments</c>: one <c>amend_lost</c> event with the
     /// texts of the amendments that did not reach the task; a delivered or a moved amendment is not in it.

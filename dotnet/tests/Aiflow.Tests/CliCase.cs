@@ -145,6 +145,9 @@ public abstract class CliCase : IDisposable
 
     protected FakeGh Gh { get; } = new();
 
+    /// <summary>The seams of the hosted CLIs of the runs (<c>CliSeams.Hosted</c>), e.g. of a <see cref="FakeCodex"/>.</summary>
+    protected Aiflow.Tools.Sessions.HostedSeams? Hosted { get; set; }
+
     protected RecordingRunner Runner { get; } = new();
 
     protected FakePanel Panel { get; } = new();
@@ -230,6 +233,7 @@ public abstract class CliCase : IDisposable
         Need = program => program,
         Claude = _ => Claude,
         Gh = _ => Gh,
+        Hosted = Hosted,
         Spawners = Spawners,
         Time = SeamsTime,
         Sleep = Sleeps.Add,

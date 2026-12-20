@@ -44,7 +44,7 @@ public static class AgentCommands
         var sessions = new JsonObject();
         try
         {
-            foreach (var (id, session) in (c.Seams.Claude ?? Claude.Create)(root).Agents())
+            foreach (var (id, session) in Aiflow.Tools.Sessions.SessionClis.Of((c.Seams.Claude ?? Claude.Create)(root), root).Sessions())
             {
                 sessions[id] = session.DeepClone();
             }

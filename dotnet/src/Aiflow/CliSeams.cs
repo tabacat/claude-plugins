@@ -34,6 +34,9 @@ public sealed record CliSeams
     /// <summary><c>GH(root)</c>; null: the <c>gh</c> program on PATH.</summary>
     public Func<string, IGh>? Gh { get; init; }
 
+    /// <summary>What the CLIs of hosted sessions (Codex) reach outside (<c>aiflow chat</c>); null: the real ones.</summary>
+    public Aiflow.Tools.Sessions.HostedSeams? Hosted { get; init; }
+
     /// <summary>
     /// The background processes of a queue pass: the real ones, with the session tabs of the desktop as <c>open_tab</c>
     /// (<see cref="SessionTabs.OpenTaskTab"/>); null: the defaults of the Dispatcher.

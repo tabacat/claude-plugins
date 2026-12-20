@@ -132,6 +132,10 @@ export function roleHtml(f) {
   const offNote = off.length ? `<p class="ps-off">${esc(off.length === 1
     ? T(`${off[0]} пока недоступен: подключите его в настройках aiflow, раздел «Инструменты».`, `${off[0]} is not available yet: connect it in aiflow settings, section “Tools”.`)
     : T(`${off.join(", ")} пока недоступны: подключите их в настройках aiflow, раздел «Инструменты».`, `${off.join(", ")} are not available yet: connect them in aiflow settings, section “Tools”.`))}</p>` : "";
+  // сессия на Codex: что от Claude Code не переносится
+  const codexNote = tc && tc.session && id === "codex" ? `<p class="ps-off">${esc(T(
+    "На Codex сессия работает без вопросов: режим acceptEdits не спрашивает разрешений. Защита поиска не работает; граница записи и команда тестов — только если Codex запускает хуки.",
+    "On Codex the session never asks: acceptEdits asks for no approvals. The search guard does not work; the write fence and the test command only if Codex runs hooks."))}</p>` : "";
   return `<div class="ps-role"><div class="ps-rl"><span class="ps-rc">${T("инструмент", "tool")}</span>${toolSegsHtml(f, tc, id)}</div>`
-    + `<div class="ps-rl2"><div class="ps-mw"><span class="ps-rc">${T("модель", "model")}</span>${model}</div>${effort}</div>${merr}${offNote}</div>`;
+    + `<div class="ps-rl2"><div class="ps-mw"><span class="ps-rc">${T("модель", "model")}</span>${model}</div>${effort}</div>${merr}${codexNote}${offNote}</div>`;
 }
