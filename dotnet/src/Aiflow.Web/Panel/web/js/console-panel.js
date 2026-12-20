@@ -136,7 +136,7 @@ export function conName(c) { return c.task ? c.task : T("Координатор"
 const CON_PIN = "M3.5 1.5h3l-.5 3 1.5 1.5h-5L4 4.5zM5 6v2.5";
 export function conPaint() {
   // режим вкладок, а активной нет, хотя вкладки появились (открылась сама): показывается последняя
-  if (!CON_WIN && CON.mode === "tabs" && !CON.active && CON.tabs.length) CON.active = (conTab(conLastKey) || CON.tabs[0]).key;
+  if (!CON_WIN && CON.mode === "tabs" && !CON.active && CON.tabs.length) { CON.active = (conTab(conLastKey) || CON.tabs[0]).key; conSave(); }
   setHTML($("ctabs"), CON.tabs.map((c, i) => {
     const { role, cls } = conInfo(c), on = CON.active === c.key;
     const dot = c.kind === "coordinator" && cls === "run" ? "coord" : cls;
@@ -434,7 +434,7 @@ export async function conRestore() {
   for (const c of CON.tabs) if (c.kind === "trust" && alive(c) && c.state === "running") conTrustWatch(c);  // шаг доверия после перезагрузки панели
   CON.active = conTab(saved.active) ? saved.active : null;
   // режим вкладок без вкладок («Открытых сессий нет») тоже запоминается
-  CON.mode = CON.active || (saved.mode === "tabs" && !CON.tabs.length) ? "tabs" : "steps";
+  CON.mode = CON.active || saved.mode === "tabs" ? "tabs" : "steps";
   CON.wide = !!saved.wide && CON.mode === "tabs";
   // окно консоли вернуло её, но ни одна панель не ответила, и панелью стало само окно: показать эту вкладку
   let docked = null;
