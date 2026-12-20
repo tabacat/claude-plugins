@@ -1,4 +1,4 @@
-/* переписка сессии задачи — только чтение */
+/* окно просмотра: вывод after_merge */
 #viewer { position: fixed; inset: 0; z-index: 60; background: var(--scrim); display: flex; justify-content: center; padding: 3vh 2vw; }
 #viewer[hidden] { display: none; }
 /* пока открыта переписка, страница под ней не прокручивается: колесо над затемнением и конец списка сообщений не уходят в доску */
@@ -8,17 +8,7 @@ html:has(#viewer:not([hidden])) { overflow: hidden; scrollbar-gutter: stable; }
 #viewer .vhead .ttl { font-size: 17px; font-weight: 700; margin: 0 auto 0 0; }
 #viewer select { font-size: 13px; padding: 6px 8px; max-width: 420px; }
 #viewer .msgs { overflow-y: auto; overscroll-behavior: contain; padding: 14px 20px 24px; display: flex; flex-direction: column; gap: 10px; background: var(--bg); flex: 1; }
-#viewer .msg, .ctext .msg { white-space: pre-wrap; overflow-wrap: anywhere; border-radius: 8px; padding: 8px 12px; font-size: 13.5px; }
-#viewer .msg.user, .ctext .msg.user { background: var(--wait-soft); box-shadow: inset 0 0 0 1px var(--rule); }
-#viewer .msg.assistant, .ctext .msg.assistant { background: var(--surface); box-shadow: inset 0 0 0 1px var(--rule); }
-#viewer .msg.tool, .ctext .msg.tool { color: var(--muted); font-size: 12.5px; padding: 0 12px; font-family: var(--mono); border-radius: 0; }
-#viewer .msg .when, .ctext .msg .when { display: block; color: var(--muted); font-size: 12px; margin-bottom: 2px; font-family: var(--font); }
-#viewer .msg details summary, .ctext .msg details summary { cursor: pointer; }
-#viewer .sub-btn { margin-left: 8px; font-size: 12px; min-height: 22px; padding: 0 8px; border-radius: 6px; border: 1px solid var(--line-strong); background: var(--surface); font-family: var(--sans, inherit); }
 #viewer select { border: 1px solid var(--line-strong); border-radius: 8px; }
-#viewer .sub { margin: 4px 0 6px 12px; padding: 6px 10px; background: var(--surface-2); border-radius: 8px; display: flex;
-  flex-direction: column; gap: 6px; }
-#viewer .sub[hidden] { display: none; }  /* display: flex перебивал атрибут hidden: «Скрыть» не скрывал */
 #viewer .empty { color: var(--muted); }
 .setting { margin-top: 14px; }
 .setting label { display: block; font-weight: 600; margin-bottom: 6px; }

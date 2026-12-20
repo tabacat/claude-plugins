@@ -319,18 +319,15 @@ public sealed class DemoModeTests() : LocalCase("ru")
     }
 
     [Fact]
-    public async Task Transcript_and_script_log_need_the_token()
+    public async Task Script_log_needs_the_token_and_the_transcript_route_is_gone()
     {
         await using var host = await DemoHost.StartAsync("board");
 
-        var bare = await host.GetAsync("/api/transcript?project=shop-api&id=x");
         var log = await host.GetAsync("/api/script_log?project=shop-api&id=x");
         var transcript = await host.SendAsync(HttpMethod.Get, "/api/transcript?project=shop-api&id=x", null);
 
-        Assert.Equal(HttpStatusCode.Forbidden, bare.Status);
         Assert.Equal(HttpStatusCode.Forbidden, log.Status);
-        Assert.Equal(HttpStatusCode.OK, transcript.Status);
-        Assert.True(transcript.Json.GetProperty("messages").GetArrayLength() > 0);
+        Assert.Equal(HttpStatusCode.NotFound, transcript.Status);
     }
 
     [Fact]

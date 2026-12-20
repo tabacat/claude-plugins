@@ -11,17 +11,9 @@ namespace Aiflow.Server.Tests.Local;
 /// <summary>The tools of the service panel: records the requests and answers fixed bodies.</summary>
 public sealed class FakeTools : IPanelTools
 {
-    public List<(string Root, string Task, string Sid, string? Agent)> Transcripts { get; } = [];
-
     public List<(string Name, string Args)> Calls { get; } = [];
 
     public string AppPage { get; set; } = "<p>app</p>";
-
-    public (int Status, JsonObject Body) Transcript(Store store, string taskId, string sid, string? agent)
-    {
-        Transcripts.Add((store.Root, taskId, sid, agent));
-        return (200, new JsonObject { ["messages"] = new JsonArray(), ["total"] = 0 });
-    }
 
     public JsonObject CallTool(string name, JsonObject args)
     {
@@ -31,7 +23,7 @@ public sealed class FakeTools : IPanelTools
 }
 
 /// <summary>
-/// The GET routes of the local panel (<c>do_GET</c> of <c>aiflow_ui.py</c>): tray, daily, transcript, script log,
+/// The GET routes of the local panel (<c>do_GET</c> of <c>aiflow_ui.py</c>): tray, daily, script log,
 /// version and the preview of the chat interface.
 /// </summary>
 [Collection(LocalCollection.Name)]
@@ -212,39 +204,20 @@ public sealed class LocalRoutesTests() : LocalCase("en"), IDisposable
     }
 
     [Fact]
-    public async Task Transcript_needs_the_panel_token()
-    {
-        var tools = new FakeTools();
-        await using var host = await StartAsync(tools);
-        var path = $"/api/transcript?project={Key(_one)}&id=a&sid=p1";
-
-        LocalAssert.Error(await GetWithToken(host, path, token: null), HttpStatusCode.Forbidden, "forbidden");
-        LocalAssert.Error(await GetWithToken(host, path, token: "wrong"), HttpStatusCode.Forbidden, "forbidden");
-        Assert.Empty(tools.Transcripts);
-
-        var ok = await GetWithToken(host, path + "&agent=a1b2");
-        Assert.Equal(HttpStatusCode.OK, ok.Status);
-        Assert.Equal((_one.Root, "a", "p1", "a1b2"), Assert.Single(tools.Transcripts));
-    }
-
-    [Fact]
-    public async Task Transcript_of_an_unknown_project_is_404()
+    public async Task The_transcript_route_is_gone()
     {
         var tools = new FakeTools();
         await using var host = await StartAsync(tools);
 
-        LocalAssert.Error(await GetWithToken(host, "/api/transcript?project=0123456789&id=a&sid=p1"), HttpStatusCode.NotFound,
-            "no such project");
-        Assert.Empty(tools.Transcripts);
+        Assert.Equal(HttpStatusCode.NotFound, (await GetWithToken(host, $"/api/transcript?project={Key(_one)}&id=a&sid=p1")).Status);
     }
 
     [Fact]
-    public async Task Without_the_tools_the_transcript_and_the_chat_interface_are_404()
+    public async Task Without_the_tools_the_chat_interface_is_404()
     {
         await using var host = await StartAsync();
-        const string none = "this panel shows no transcripts and no chat interface";
+        const string none = "this panel shows no chat interface";
 
-        LocalAssert.Error(await GetWithToken(host, $"/api/transcript?project={Key(_one)}&id=a&sid=p1"), HttpStatusCode.NotFound, none);
         LocalAssert.Error(await host.GetAsync("/app-preview"), HttpStatusCode.NotFound, none);
         LocalAssert.Error(await host.GetAsync("/app-data"), HttpStatusCode.NotFound, none);
     }
