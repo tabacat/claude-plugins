@@ -39,9 +39,13 @@ public static partial class ViewState
     /// <summary>
     /// <c>review_activity</c>: what the review of the task is busy with: waiting for CI, the opencode reviewer, the merge
     /// or the worker. <c>aiflow review</c> writes its phase (<c>.aiflow/&lt;id&gt;/phase.json</c>) while it works.
+    /// <paramref name="reviews"/>: <c>review.json</c> by task id (default: read from <paramref name="store"/>).
     /// </summary>
-    public static string? ReviewActivity(Store store, JsonObject t, string? sessionState, long maxRounds, TimeProvider? clock = null)
+    public static string? ReviewActivity(Store store, JsonObject t, string? sessionState, long maxRounds, TimeProvider? clock = null,
+        Func<string, JsonNode?>? reviews = null)
     {
+        ArgumentNullException.ThrowIfNull(store);
+        reviews ??= store.Review;
         var st = Py.AsString(t["state"]);
         var ci = Ci.CiText(Obj(t["ci"]));
         var ciTail = ci.Length > 0 ? $"; CI: {ci}" : string.Empty;
@@ -94,7 +98,7 @@ public static partial class ViewState
 
         if (sessionState == "working")
         {
-            var rv = Obj(store.Review(id)) ?? [];
+            var rv = Obj(reviews(id)) ?? [];
             if (Py.AsString(rv["status"]) == "ci_failed")
             {
                 var failed = Py.Truthy(rv["failed"])
@@ -511,10 +515,13 @@ public static partial class ViewState
     /// start, <c>{key, kind, sid, role, step, round, half, label, started_at, state}</c>; <c>rounds</c>: per review round
     /// <c>{n, review, fix, approved}</c>, a half <c>{key, state}</c> with the brick state <c>run|wait|fail|done</c>.
     /// The step of a session is the board step of the state it started in; a worker session woken for review fixes
-    /// after the reviewer run of round N is the "fixes" half of round N.
+    /// after the reviewer run of round N is the "fixes" half of round N. <paramref name="reviews"/>: <c>review.json</c> by
+    /// task id (default: read from <paramref name="store"/>).
     /// </summary>
-    public static JsonObject SessionSteps(Store store, JsonObject t, JsonObject? sessions)
+    public static JsonObject SessionSteps(Store store, JsonObject t, JsonObject? sessions, Func<string, JsonNode?>? reviews = null)
     {
+        ArgumentNullException.ThrowIfNull(store);
+        reviews ??= store.Review;
         var station = TaskStates.Station;
         var tid = Py.Str(t["id"]);
         var all = new List<StepItem>();
@@ -725,7 +732,7 @@ public static partial class ViewState
             items.Add(row);
         }
 
-        var review = Obj(store.Review(tid)) ?? [];
+        var review = Obj(reviews(tid)) ?? [];
         var last = rounds.Count > 0 ? rounds.Keys.Max() : 0;
         var roundRows = new JsonArray();
         foreach (var (n, r) in rounds)

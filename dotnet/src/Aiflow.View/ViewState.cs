@@ -14,18 +14,42 @@ public static partial class ViewState
     /// <c>build_state</c>: the state of the queue and of each task. <paramref name="sessions"/>: the live sessions of
     /// Claude Code by id (<c>{state, waitingFor}</c>); <paramref name="links"/>: the panel of the running service
     /// (default: read on this machine); <paramref name="version"/>: the build shown (default <see cref="BuildInfo.Current"/>).
+    /// <paramref name="cache"/>: the long-lived cache of the panel (<see cref="StateCache"/>); null: every file is read.
+    /// The result is the same with and without it.
     /// </summary>
     public static JsonObject BuildState(Store store, JsonObject? sessions = null, string repoUrl = "", TimeProvider? clock = null,
-        IPanelLinks? links = null, string? version = null)
+        IPanelLinks? links = null, string? version = null, StateCache? cache = null)
+    {
+        ArgumentNullException.ThrowIfNull(store);
+        if (cache is null)
+        {
+            return Build(store, sessions, repoUrl, clock, links, version, null, null);
+        }
+
+        var memo = cache.For(PanelLinks.ProjectKey(store.Root));
+        lock (memo.Gate)
+        {
+            var info = new StateBuildInfo();
+            var state = Build(store, sessions, repoUrl, clock, links, version, memo, info);
+            memo.Last = info;
+            return state;
+        }
+    }
+
+    private static JsonObject Build(Store store, JsonObject? sessions, string repoUrl, TimeProvider? clock, IPanelLinks? links,
+        string? version, StateCache.ProjectCache? memo, StateBuildInfo? info)
     {
         links ??= new PanelLinksProvider();
         var cfg = store.Config();
         var q = store.Queue();
-        var tasks = store.Tasks();
+        var tasks = memo is null ? store.Tasks() : memo.Tasks(store, info!);
+        Func<string, JsonNode?> reviews = memo is null ? store.Review : id => memo.Review(store, id, info!);
         var panel = links.PanelUrl();
         var project = PanelLinks.ProjectKey(store.Root);
         var prices = Prices.Table();
         var windows = Prices.Windows();
+        var pricesKey = string.Join(";", prices.Select(p => $"{p.Key}={p.Value}"))
+            + "|" + string.Join(";", windows.OrderBy(w => w.Key, StringComparer.Ordinal).Select(w => $"{w.Key}={w.Value}"));
         var projectUsage = new JsonObject();
         var output = new JsonArray();
         var byId = new Dictionary<string, JsonObject>();
@@ -36,7 +60,7 @@ public static partial class ViewState
 
         // commands of the panel and the CLI the queue has not run yet: the buttons of the task stay off after a reload
         var waitingCmds = new Dictionary<string, JsonArray>();
-        foreach (var c in store.PendingCommands())
+        foreach (var c in memo is null ? store.PendingCommands() : memo.PendingCommands(store))
         {
             if (c is JsonObject cmd && Py.Truthy(cmd["id"]))
             {
@@ -51,13 +75,49 @@ public static partial class ViewState
         }
 
         var maxRounds = Py.Int(cfg["max_rounds"]) ?? 0;
+        // the inputs every row shares: a change rebuilds every kept row
+        var shared = memo is null ? string.Empty
+            : string.Join("\n", Lang.Current, repoUrl, panel, project, pricesKey, cfg.ToJsonString());
+        var now = Time.Now(clock);
         foreach (var t in tasks)
         {
-            output.Add(TaskRow(store, t, tasks, byId, cfg, q, sessions, repoUrl, clock, prices, windows, projectUsage, waitingCmds,
-                maxRounds, project, panel));
+            JsonObject Fresh() => TaskRow(store, t, tasks, byId, cfg, q, sessions, repoUrl, clock, prices, windows, projectUsage,
+                waitingCmds, maxRounds, project, panel, reviews, info);
+            var id = Py.Str(t["id"]);
+            if (memo is null)
+            {
+                output.Add(Fresh());
+                continue;
+            }
+
+            if (!Keepable(store, t, sessions))
+            {
+                memo.Drop(id);
+                info!.RowsBuilt++;
+                output.Add(Fresh());
+                continue;
+            }
+
+            var inputs = RowInputs(store, t, sessions, q, waitingCmds, shared, memo.TaskKey(id));
+            if (memo.Row(id, inputs, MeterKey(t), now) is { } kept)
+            {
+                info!.RowsReused++;
+                Usage.Add(projectUsage, Usage.TaskUsage(t)); // TaskRow adds it for a built row
+                var copy = (JsonObject)kept.DeepClone();
+                copy["steps"] = new JsonArray([.. Usage.TaskSteps(t, clock)]); // the only field that follows the clock
+                output.Add(copy);
+                continue;
+            }
+
+            info!.RowsBuilt++;
+            var row = Fresh();
+            // the meter generations after the build: a compute during the build is in the row already
+            memo.Keep(id, inputs, MeterKey(t), row, now);
+            output.Add(row.DeepClone());
         }
 
-        var coordinator = Usage.CoordinatorState(store, prices);
+        memo?.Prune(tasks);
+        var coordinator = memo is null ? Usage.CoordinatorState(store, prices) : memo.Coordinator(store, prices, pricesKey);
         var raw = coordinator["raw"] as JsonObject ?? [];
         coordinator.Remove("raw");
         Usage.Add(projectUsage, raw);
@@ -89,19 +149,105 @@ public static partial class ViewState
         state["unpriced"] = new JsonArray([.. unpriced.Select(u => (JsonNode?)u)]);
         state["coordinator"] = coordinator; // the "Give a task" chats: in the project total, of no task
         state["tasks"] = output;
-        var events = store.Events(40);
+        var events = memo is null ? store.Events(40) : memo.Events(store, 40);
         events.Reverse();
         state["events"] = new JsonArray([.. events.Select(C)]);
         state["now"] = Time.Iso(clock);
-        state["stats"] = Stats.Build(store, Stats.DefaultDays, tasks, clock);
+        state["stats"] = Stats.Build(store, Stats.DefaultDays, tasks, clock, memo is null ? null : reviews);
         return state;
     }
 
+    // The states whose row the cache keeps: TaskStates.Terminal and an answered question or discussion
+    private static readonly HashSet<string> KeptStates = new(StringComparer.Ordinal) { "merged", "done", "cancelled", "answered" };
+
+    /// <summary>
+    /// The row of the task can be kept between builds: a finished task (<see cref="KeptStates"/>) whose row depends on
+    /// nothing that cannot be keyed cheaply. Not kept: a goal (its <c>goal_info</c> follows every child task); a task with
+    /// a <c>phase.json</c> (a live review process); and for an answered task, which is not terminal, also a
+    /// <c>serve.json</c> (live processes), a stop at the usage limit (the line follows the queue pauses and the clock) and a
+    /// working current session (<c>active_at</c> follows its transcript).
+    /// </summary>
+    private static bool Keepable(Store store, JsonObject t, JsonObject? sessions)
+    {
+        if (State(t) is not { } st || !KeptStates.Contains(st) || Py.AsString(t["kind"]) == "goal")
+        {
+            return false;
+        }
+
+        var id = Py.Str(t["id"]);
+        if (File.Exists(Path.Combine(store.Runs, id, "phase.json")))
+        {
+            return false;
+        }
+
+        if (TaskStates.Terminal.Contains(st))
+        {
+            return true;
+        }
+
+        return !File.Exists(ServeFile.ServePath(store, id)) && !Py.Truthy(t["limit_stopped"])
+            && Py.AsString(CurrentSession(t, sessions)["state"]) != "working";
+    }
+
+    /// <summary>
+    /// The inputs of a kept row, read before it is built (a change during the build shows on the next request). Rule for
+    /// <see cref="TaskRow"/>: every input it reads for a finished task is a part of this key (or of
+    /// <see cref="Keepable"/>, or recomputed as <c>steps</c>), else a kept row shows a stale value.
+    /// </summary>
+    private static string RowInputs(Store store, JsonObject t, JsonObject? sessions, JsonObject q,
+        Dictionary<string, JsonArray> waitingCmds, string shared, string taskKey)
+    {
+        var id = Py.Str(t["id"]);
+        var dir = Path.Combine(store.Runs, id);
+        var parts = new List<string>
+        {
+            shared,
+            taskKey,
+            StateCache.FileKey(Path.Combine(dir, "review.json")),
+            StateCache.FileKey(Path.Combine(dir, "reviewer.json")),
+            Items(q["review_locks"]).Any(x => Py.AsString(x) == id) ? "locked" : "free",
+            waitingCmds.TryGetValue(id, out var cmds) ? cmds.ToJsonString() : "[]",
+        };
+        var afterMerge = Path.Combine(dir, "after_merge");
+        parts.Add(Directory.Exists(afterMerge)
+            ? string.Join(",", Directory.GetFiles(afterMerge).Select(Path.GetFileName).Order(StringComparer.Ordinal))
+            : "-");
+        foreach (var role in (string[])["planner", "worker"])
+        {
+            foreach (var x in Items(Obj(t["sessions"])?[role]))
+            {
+                var sid = Py.Str((x as JsonObject)?["id"]);
+                parts.Add(sid + "=" + (sessions?[sid]?.ToJsonString() ?? string.Empty));
+            }
+        }
+
+        return string.Join("\n", parts);
+    }
+
+    // the meter generations of the task's sessions (SessionMeter.Generation): a recorded value rebuilds the row
+    private static string MeterKey(JsonObject t)
+    {
+        var parts = new List<string>();
+        foreach (var role in (string[])["planner", "worker"])
+        {
+            foreach (var x in Items(Obj(t["sessions"])?[role]))
+            {
+                if (x is JsonObject e && Py.Truthy(e["session_id"]))
+                {
+                    parts.Add(SessionMeter.Generation(Py.Str(e["session_id"])).ToString(System.Globalization.CultureInfo.InvariantCulture));
+                }
+            }
+        }
+
+        return string.Join(",", parts);
+    }
+
+    // Every input of a finished task's row must be in RowInputs, Keepable or recomputed (steps): see RowInputs
     private static JsonObject TaskRow(Store store, JsonObject t, List<JsonObject> tasks, Dictionary<string, JsonObject> byId,
         JsonObject cfg, JsonObject q, JsonObject? sessions, string repoUrl, TimeProvider? clock,
         IReadOnlyDictionary<string, Price> prices, IReadOnlyDictionary<string, long> windows, JsonObject projectUsage,
         Dictionary<string, JsonArray> waitingCmds,
-        long cfgRounds, string project, string panel)
+        long cfgRounds, string project, string panel, Func<string, JsonNode?> reviews, StateBuildInfo? info)
     {
         var id = Py.Str(t["id"]);
         var st = State(t);
@@ -111,8 +257,8 @@ public static partial class ViewState
         Usage.Add(projectUsage, Usage.TaskUsage(t));
         var cur = CurrentSession(t, sessions);
         var curState = Py.AsString(cur["state"]);
-        var listed = SessionList(store, t, sessions, prices, windows, terminal);
-        var review = Obj(store.Review(id)) ?? [];
+        var listed = SessionList(store, t, sessions, prices, windows, terminal, info);
+        var review = Obj(reviews(id)) ?? [];
         var pr = t["pr"];
         var unplanned = Amendments.Unplanned(t);
         var reworking = st == "plan_review" && Py.AsString(cur["role"]) == "planner" && curState == "working" && unplanned.Count == 0;
@@ -124,7 +270,7 @@ public static partial class ViewState
         var maxRounds = cfgRounds + Count(t["extra_rounds"]);
         var wanted = ProtectedPaths.WantedPaths(t, review, cfg);
         var reason = Text(t["human_reason"]) ?? string.Empty;
-        var activity = Activity(store, t, st, terminal, doingSelf, waitsFor, reworking, unplanned, q, curState, maxRounds, clock);
+        var activity = Activity(store, t, st, terminal, doingSelf, waitsFor, reworking, unplanned, q, curState, maxRounds, clock, reviews);
         var row = new JsonObject
         {
             ["id"] = id,
@@ -149,7 +295,7 @@ public static partial class ViewState
             ["cost"] = Py.Round(cost, 4),
             ["session"] = cur,
             ["sessions"] = new JsonArray([.. listed]),
-            ["session_steps"] = SessionSteps(store, t, sessions),
+            ["session_steps"] = SessionSteps(store, t, sessions, reviews),
             ["session_now"] = SessionNow(store, t, cur, sessions),
             ["pending"] = waitingCmds.TryGetValue(id, out var cmds) ? cmds : new JsonArray(),
             ["needs"] = needs,
@@ -226,7 +372,7 @@ public static partial class ViewState
 
     // every session of the task in the order of start: the panel shows any of them for reading
     private static List<JsonNode?> SessionList(Store store, JsonObject t, JsonObject? sessions,
-        IReadOnlyDictionary<string, Price> prices, IReadOnlyDictionary<string, long> windows, bool terminal)
+        IReadOnlyDictionary<string, Price> prices, IReadOnlyDictionary<string, long> windows, bool terminal, StateBuildInfo? info)
     {
         var every = new List<(string Role, int N, JsonObject E)>();
         foreach (var role in (string[])["planner", "worker"])
@@ -265,6 +411,11 @@ public static partial class ViewState
                 // service the value comes from the cache and a stale one is computed in the background, sessions of
                 // open tasks first
                 var sessionId = Py.Str(x.E["session_id"]);
+                if (info is not null)
+                {
+                    info.MeterReads++;
+                }
+
                 var (meta, stale) = SessionMeter.Read(sessionId, Text(x.E["model"]), Py.Int(x.E["window"]) ?? 0, prices, windows);
                 if (stale)
                 {
@@ -392,7 +543,8 @@ public static partial class ViewState
 
     // the line under the task title on the board
     private static string? Activity(Store store, JsonObject t, string? st, bool terminal, bool doingSelf, List<string> waitsFor,
-        bool reworking, List<JsonObject> unplanned, JsonObject q, string? curState, long maxRounds, TimeProvider? clock)
+        bool reworking, List<JsonObject> unplanned, JsonObject q, string? curState, long maxRounds, TimeProvider? clock,
+        Func<string, JsonNode?> reviews)
     {
         if (Py.Truthy(t["hold"]) && !terminal)
         {
@@ -443,7 +595,7 @@ public static partial class ViewState
             return Lang.L("ревью начнётся, когда базовая ветка позеленеет", "the review starts when the base branch turns green");
         }
 
-        return ReviewActivity(store, t, curState, maxRounds, clock);
+        return ReviewActivity(store, t, curState, maxRounds, clock, reviews);
     }
 
     private static string? Label(JsonObject t, string? st, bool doingSelf)

@@ -69,6 +69,9 @@ public sealed class ServiceHost : IEventSink
 
     public SessionCache Sessions { get; }
 
+    /// <summary>The panel state cache, one for the panel and the hub node of this service.</summary>
+    public Aiflow.View.StateCache StateCache { get; } = new();
+
     /// <summary>The failures of the last passes by project key (<c>errors</c> of <c>serve</c>).</summary>
     public Dictionary<string, JsonObject> Errors { get; } = new(StringComparer.Ordinal);
 
@@ -1074,7 +1077,8 @@ public sealed class PanelHost(ServiceHost host) : IDisposable
     {
         var builder = WebHost.CreateBuilder([]);
         builder.Logging.ClearProviders();
-        var projects = new LocalProjects(roots, clock, sessions: sessions ?? host?.Sessions);
+        var projects = new LocalProjects(roots, clock, sessions: sessions ?? host?.Sessions, cache: host?.StateCache,
+            log: host is null ? null : host.LogLine);
         // the service writes the registry of its attach consoles: the queue tells by it a session watched in the panel
         var terminals = new TerminalHost(clock, log: host is null ? null : host.LogLine,
             registry: host is null ? null : PanelAttaches.DefaultPath());
