@@ -30,7 +30,7 @@ public partial class Dispatcher
         }
 
         var id = Py.Str(entry["id"]);
-        var text = Tail(Claude.Logs(id), Comments.LimitLogTail);
+        var text = Tail(Clis.Of(id).Logs(id), Comments.LimitLogTail);
         var s = Sess(entry) ?? [];
         if (!(Comments.LimitRegex().IsMatch(text) || Comments.LimitRegex().IsMatch(PyJson.Line(s))))
         {

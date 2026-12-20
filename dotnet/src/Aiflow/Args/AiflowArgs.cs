@@ -204,6 +204,10 @@ public static class AiflowArgs
         var rvp = ap.AddParser(sub, "review-plan", S);
         rvp.Add("--pr", type: ArgType.Int, required: true);
         ap.AddParser(sub, "intake-rules", S);
+        var ah = ap.AddParser(sub, "agent-host", S); // one turn of a hosted session, detached
+        ah.Add("sid");
+        var vw = ap.AddParser(sub, "session-view", S); // the console of a hosted session
+        vw.Add("sid");
         return ap;
     }
 }

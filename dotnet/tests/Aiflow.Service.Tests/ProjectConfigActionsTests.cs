@@ -144,11 +144,16 @@ public sealed class ProjectConfigActionsTests : PanelCase
         Assert.Equal(400, status);
         Assert.Contains("Codex не подключён (не установлен)", Field(body, "reviewer_tool"));
 
-        Programs.Add("codex");
+        Programs.UnionWith(["codex", "gemini"]);
         Enable("codex");
-        (status, body) = Set(new JsonObject { ["planner_tool.complex"] = "codex" });
+        Enable("gemini");
+        // sessions run on Claude Code and Codex; another CLI cannot hold a session role yet
+        (status, body) = Set(new JsonObject { ["planner_tool.complex"] = "gemini" });
         Assert.Equal(400, status);
         Assert.Contains("появится с запуском сессий на других CLI", Field(body, "planner_tool.complex"));
+        (status, _) = Set(new JsonObject { ["planner_tool.complex"] = "codex" });
+        Assert.Equal(200, status);
+        Assert.Equal("codex", Py.AsString(File()["planner_tool"]?["complex"]) ?? Py.AsString(File()["planner_tool.complex"]));
 
         (status, _) = Set(new JsonObject { ["reviewer_tool"] = "codex", ["reviewer_model"] = "gpt-5", ["reviewer_effort"] = "xhigh" });
         Assert.Equal(200, status);

@@ -59,3 +59,7 @@
 - `opencode` — ревьюер по умолчанию (`reviewer_tool`, `reviewer_model`). Ревьюер и проверка плана могут идти и на
   другом агентском CLI (`claude`, `codex`, `gemini`, `qwen`, `cursor`, свой): один неинтерактивный запуск только
   для чтения на раунд (`Queue/Review/OneShotCommand.cs`, `Reviewer.OneShot.cs`). Тесты настоящие CLI не запускают.
+- `codex` — роли с сессией (планировщик, исполнитель, сессия, обсуждение, вопрос, координатор, цель) при
+  `*_tool: codex`. Сессию ведёт сам aiflow (`Aiflow.Tools/Sessions/`: `SessionClis`, `HostedSessions`, `CodexCli`,
+  `HostedTurn`; ход — `aiflow agent-host <sid>`), запись сессии помнит свой CLI. Остальные CLI ролям с сессией
+  пока недоступны.
