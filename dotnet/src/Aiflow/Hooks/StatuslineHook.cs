@@ -69,7 +69,7 @@ public static partial class StatuslineHook
             // the user's command failed: only the aiflow part, never a broken session
         }
 
-        var own = data is null ? null : ContextPart(data);
+        var own = data is null ? null : ContextPart(data, GuardWindow(data, AiflowPaths.Home()));
         stdout.Write(own is null ? user : user.TrimEnd('\r', '\n') is { Length: > 0 } line ? $"{line} · {own}" : own);
         stdout.Flush();
         return 0;
@@ -78,9 +78,10 @@ public static partial class StatuslineHook
     /// <summary>
     /// The aiflow part of the line: the context of the session as <c>used / max</c> tokens (<c>84k / 200k</c>). Used is
     /// the input of the last answer (<c>context_window.current_usage</c>: input + cache creation + cache read), max the
-    /// <c>context_window_size</c>. Null before the first answer, after <c>/compact</c> and without the data.
+    /// <c>context_window_size</c> (the model window), or the smaller <paramref name="aiflowWindow"/> of the aiflow launch
+    /// when it is &gt; 0. Null before the first answer, after <c>/compact</c> and without the data.
     /// </summary>
-    public static string? ContextPart(JsonObject data)
+    public static string? ContextPart(JsonObject data, long aiflowWindow = 0)
     {
         if (data["context_window"] is not JsonObject window || window["current_usage"] is not JsonObject usage
             || Number(window["context_window_size"]) is not { } max || max <= 0)
@@ -88,9 +89,37 @@ public static partial class StatuslineHook
             return null;
         }
 
+        if (aiflowWindow > 0)
+        {
+            max = Math.Min(max, aiflowWindow);
+        }
+
         var used = (Number(usage["input_tokens"]) ?? 0) + (Number(usage["cache_creation_input_tokens"]) ?? 0)
             + (Number(usage["cache_read_input_tokens"]) ?? 0);
         return $"{Tokens(used)} / {Tokens(max)}";
+    }
+
+    /// <summary>
+    /// The launch window of the aiflow session from <c>&lt;home&gt;/guard/&lt;session_id&gt;.json</c> (<c>window</c>);
+    /// 0 for an invalid session id, a missing or malformed file and a missing or not positive <c>window</c>. Never throws.
+    /// </summary>
+    public static long GuardWindow(JsonObject data, string home)
+    {
+        try
+        {
+            var sid = HookIO.StrOr(data, "session_id");
+            if (!SearchGuard.IsSessionId(sid)
+                || HookIO.ReadJson(Path.Combine(home, "guard", $"{sid}.json")) is not JsonObject info)
+            {
+                return 0;
+            }
+
+            return Number(info["window"]) is { } w && w > 0 ? w : 0;
+        }
+        catch (Exception)
+        {
+            return 0;
+        }
     }
 
     /// <summary>The <c>tokens()</c> format of the panel: <c>1.2M</c>, <c>84k</c>, <c>512</c>.</summary>

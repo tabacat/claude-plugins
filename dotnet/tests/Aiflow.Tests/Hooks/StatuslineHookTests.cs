@@ -144,6 +144,57 @@ public sealed class StatuslineHookTests : HookCase
     }
 
     [Fact]
+    public void Context_part_takes_the_smaller_of_the_model_window_and_the_launch_window()
+    {
+        var built = Payload();
+        built["context_window"] = Window(1_000_000, 84_000, 0, 0);
+        var payload = (JsonObject)JsonNode.Parse(built.ToJsonString())!; // as the hook reads it from stdin
+        Assert.Equal("84k / 400k", StatuslineHook.ContextPart(payload, 400_000));
+        Assert.Equal("84k / 1.0M", StatuslineHook.ContextPart(payload, 0));
+        Assert.Equal("84k / 1.0M", StatuslineHook.ContextPart(payload, 2_000_000));
+        Assert.Equal("84k / 1.0M", StatuslineHook.ContextPart(payload));
+    }
+
+    private void WriteGuard(string name, string text)
+    {
+        Directory.CreateDirectory(Path.Combine(Home, "guard"));
+        File.WriteAllText(Path.Combine(Home, "guard", name), text);
+    }
+
+    [Fact]
+    public void The_guard_window_of_the_session_is_the_limit_of_the_line()
+    {
+        const string sid = "1a24845c-704c-4d4d-b326-19b4e636e3d2";
+        var payload = Payload();
+        payload["session_id"] = sid;
+        payload["context_window"] = Window(1_000_000, 84_000, 0, 0);
+        Assert.Equal("84k / 1.0M", Line(payload)); // no guard file
+
+        WriteGuard($"{sid}.json", """{"project": "p", "window": 220000}""");
+        Assert.Equal("84k / 220k", Line(payload));
+
+        WriteGuard($"{sid}.json", """{"project": "p"}""");
+        Assert.Equal("84k / 1.0M", Line(payload));
+        WriteGuard($"{sid}.json", "not json");
+        Assert.Equal("84k / 1.0M", Line(payload));
+        WriteGuard($"{sid}.json", "[220000]");
+        Assert.Equal("84k / 1.0M", Line(payload));
+        WriteGuard($"{sid}.json", """{"window": "big"}""");
+        Assert.Equal("84k / 1.0M", Line(payload));
+    }
+
+    [Fact]
+    public void A_session_id_that_climbs_out_of_the_guard_folder_reads_nothing()
+    {
+        File.WriteAllText(Path.Combine(Home, "config.json"), """{"window": 220000}""");
+        var payload = Payload();
+        payload["session_id"] = "../config";
+        payload["context_window"] = Window(1_000_000, 84_000, 0, 0);
+        Assert.Equal("84k / 1.0M", Line(payload));
+        Assert.Equal(0, StatuslineHook.GuardWindow(payload, Home));
+    }
+
+    [Fact]
     public void Without_context_data_nothing_is_printed()
     {
         var payload = Payload();
