@@ -120,6 +120,8 @@
 .brick .rh.wait { background: var(--wait-fill); color: var(--wait-text); } .brick .rh.fail { background: var(--fail-fill); color: var(--fail-text); }
 .brick .rh.next { background: transparent; color: var(--faint); box-shadow: inset 0 0 0 1px var(--track); } .brick .rh.ok { background: var(--ok-fill); color: var(--ok-text); }
 .brick button.rh:hover { filter: brightness(.94); }
+/* a session of an earlier step on the brick («разработка» on «Ревью», «план» on the plan steps): a pill of its own */
+.brick .rh.lead { border-radius: 6px; }
 .brick.run .rnd { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--on-run) 30%, transparent); }
 .brick.run .rh.done, .brick.run .rh.idle { background: color-mix(in srgb, var(--on-run) 20%, transparent); color: var(--on-run); } .brick.run .rh.run { background: var(--on-run); color: var(--run); }
 .brick.run .rh.next { color: color-mix(in srgb, var(--on-run) 72%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--on-run) 38%, transparent); }
