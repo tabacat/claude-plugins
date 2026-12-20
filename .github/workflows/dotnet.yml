@@ -10,7 +10,7 @@ on:
   workflow_dispatch:
     inputs:
       stable:
-        description: Publish the stable release X.Y.Z (off: the pre-release, as on a push)
+        description: "Publish the stable release X.Y.Z (off: the pre-release, as on a push)"
         type: boolean
         default: false
 
