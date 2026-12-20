@@ -57,6 +57,28 @@ public sealed class InitTests : CliCase
     }
 
     [Fact]
+    public void FreshConfigTakesTheDefaultsOfTheServiceFileButNotItsMachineSettings()
+    {
+        File.Delete(ConfigPath);
+        Directory.CreateDirectory(Env.AiflowHome);
+        PyJson.Write(Path.Combine(Env.AiflowHome, "config.json"), new JsonObject
+        {
+            ["max_rounds"] = 9,
+            ["base_branch"] = "develop",
+            ["lang"] = "en",
+            ["ui_port"] = 9000,
+        });
+
+        Assert.Equal(0, Run("init").Code);
+
+        var cfg = (JsonObject)PyJson.Read(ConfigPath)!;
+        Assert.Equal(9, (int)cfg["max_rounds"]!);
+        Assert.Equal("trunk", Py.Str(cfg["base_branch"])); // a project's own key: from the repository, not the service file
+        Assert.False(cfg.ContainsKey("lang"));
+        Assert.False(cfg.ContainsKey("ui_port"));
+    }
+
+    [Fact]
     public void SecondRunAddsOnlyWhatIsMissing()
     {
         Assert.Equal(0, Run("init").Code);

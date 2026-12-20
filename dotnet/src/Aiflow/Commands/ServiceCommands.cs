@@ -392,7 +392,9 @@ public static class ServiceCommands
                 "the panel of one project (--port) runs inside its repository; for the service panel run aiflow ui without --port"));
         }
 
-        var own = (int)(port is > 0 ? port.Value : Py.Int(store.Config()["ui_port"]) is long p and not 0 ? p : 8765);
+        // the port of the service settings; the service without a panel (0) still leaves this panel the usual port
+        var own = (int)(port is > 0 ? port.Value
+            : GlobalSettings.Read().UiPort is var p and not 0 ? p : GlobalSettings.DefaultUiPort);
         if (PortBusy(own))
         {
             throw new AiflowError(Lang.L($"порт {own} занят", $"port {own} is busy"));
