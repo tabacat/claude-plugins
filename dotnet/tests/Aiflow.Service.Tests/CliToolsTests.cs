@@ -317,6 +317,7 @@ public sealed class CliToolsTests : PanelCase
 
         (status, body) = Run("add_tool", new JsonObject { ["name"] = "aider", ["run"] = "aider {prompt}" }, actions: actions);
         Assert.Equal((400, "name"), (status, (string)body["field"]!));
+        Assert.False((bool)row["session"]!);
 
         (status, _) = Run("remove_tool", new JsonObject { ["id"] = "claude" }, actions: actions);
         Assert.Equal(400, status);
@@ -325,6 +326,30 @@ public sealed class CliToolsTests : PanelCase
         Assert.Equal(200, status);
         Assert.DoesNotContain(body["tools"]!.AsArray(), t => (string)t!["id"]! == "custom-aider");
         Assert.Empty(CliToolConfig.Customs(GlobalSettings.ReadTools()));
+    }
+
+    [Fact]
+    public void An_added_cli_with_a_continuation_command_can_run_the_session_roles()
+    {
+        Programs.Add("mycli");
+        var actions = Actions(Seams);
+        JsonObject Add(string resume, string re) => new()
+        {
+            ["name"] = "MyCli",
+            ["run"] = "mycli --file {prompt}",
+            ["resume"] = resume,
+            ["session_re"] = re,
+        };
+
+        var (status, body) = Run("add_tool", Add("mycli --resume {session} --file {prompt}", string.Empty), actions: actions);
+        Assert.Equal((400, "session_re"), (status, (string)body["field"]!));
+
+        (status, body) = Run("add_tool", Add("mycli --resume {session} --file {prompt}", "session: ([0-9a-f]+)"), actions: actions);
+        Assert.Equal(200, status);
+        var row = Row(body, "custom-mycli");
+        Assert.True((bool)row["session"]!);
+        Assert.Equal("mycli --resume {session} --file {prompt}", (string)row["resume"]!);
+        Assert.Equal("session: ([0-9a-f]+)", Assert.Single(CliToolConfig.Customs(GlobalSettings.ReadTools())).SessionRe);
     }
 
     [Fact]

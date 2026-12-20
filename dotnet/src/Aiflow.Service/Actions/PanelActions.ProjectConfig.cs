@@ -332,7 +332,14 @@ public sealed partial class PanelActions
             }
 
             var name = Name(id)!;
-            if (option.Session && spec?.Session != true)
+            var custom = _customs.FirstOrDefault(c => c.Id == id);
+            if (option.Session && custom is not null && !custom.Session)
+            {
+                return L($"у CLI «{name}» нет команды продолжения — добавьте её в «Инструменты»",
+                    $"the CLI “{name}” has no continuation command — add it in “Tools”");
+            }
+
+            if (option.Session && custom is null && spec?.Session != true)
             {
                 return L($"{name}: появится с запуском сессий на других CLI", $"{name}: comes with sessions on other CLIs");
             }

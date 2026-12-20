@@ -442,7 +442,9 @@ The **Events** tab: the queue's event feed.
 The **Settings** tab:
   - Interface language for the whole service.
   - **Tools** (local panel only): the agent CLIs of this computer — Claude Code, opencode, Codex, Qwen Code,
-    Antigravity CLI, Cursor CLI and CLIs you add (a name, a run command with `{prompt}`, an optional models command). Each row
+    Antigravity CLI, Cursor CLI and CLIs you add (a name, a run command with `{prompt}`, an optional models command,
+    and for the session roles a continuation command with `{session}` and `{prompt}` plus the regular expression
+    whose first group finds the session id in the output). Each row
     shows the state (connected, sign-in needed, not installed, error, off), the version, the path, the sign-in and
     the models, with the actions for that state: sign in (opens a terminal), copy the install command, check again,
     refresh the models, enable or disable. A CLI that roles run cannot be disabled. The rows of Claude Code, Codex,
@@ -830,8 +832,9 @@ turns of a task already assessed `trivial` or `simple`; an old scalar value appl
 for an unknown or not connected tool, or an effort the tool does not have. `worker_opus_effort` applies only when
 the worker's tool is `claude`.
 
-Session roles (planner, worker, session, discuss, ask, coordinator, goal) run on Claude Code, Codex, Qwen Code or
-Antigravity CLI; other CLIs (opencode, Cursor CLI, added ones) are refused for them. The home coordinator follows `coordinator_tool` of the defaults. A session remembers its
+Session roles (planner, worker, session, discuss, ask, coordinator, goal) run on Claude Code, Codex, Qwen Code,
+Antigravity CLI, opencode, Cursor CLI or a CLI you added with a continuation command (an added CLI without one is
+refused for them). The home coordinator follows `coordinator_tool` of the defaults. A session remembers its
 CLI: a wake, stop, attach or removal uses that CLI even after the setting changes, so one task can mix CLIs (for
 example the planner on Codex, the worker on Claude Code); a new setting applies from the next new session. On
 Codex aiflow runs the session itself (`codex exec`, resumed with `codex exec resume`): it creates the worktree
@@ -867,6 +870,24 @@ the panel. Nothing is written into your home folder.
   Antigravity CLI cannot be the reviewer (it has no read-only one-shot run); the panel and the settings refuse it.
 - On both, the search guard is off; the write boundary, the test command and the amendments inbox run through
   `aiflow hook … --cli qwen|antigravity`.
+
+opencode, Cursor CLI and added CLIs run in the same host, without hooks: no search guard, no write boundary, and
+amendments arrive with the next turn.
+- opencode: a turn is `opencode run --format json` with the prompt on stdin, the next one adds `--session <id>`,
+  the console runs `opencode -s <id>`. The rules, the aiflow MCP server and the permissions (folders outside the
+  worktree allowed only in `bypassPermissions`) are a config file of the session given through `OPENCODE_CONFIG`;
+  your own config stays. `plan` runs with `--agent plan`; the effort goes as `--variant` when the installed
+  opencode has it. Tokens are the sum of the steps of a turn.
+- Cursor CLI (`cursor-agent`, not yet tried on a real install): a turn is `cursor-agent -p --output-format
+  stream-json`, the next one adds `--resume <chat>`, the console runs `cursor-agent --resume <chat>`. The prompt of
+  the first turn opens with a line that names the rules file of the session; the permissions of the session are written into `.cursor/cli.json` of the worktree,
+  which goes into `.git/info/exclude`. aiflow refuses to start when git tracks that file; the removal of a session
+  takes only its own rules out. `--force` only in `bypassPermissions`. Cursor CLI reports no tokens.
+- An added CLI: the first turn runs its run command with `{prompt}` the file of the rules and the prompt; the
+  expression finds the session id in its output, and the next turn runs the continuation command with `{session}`.
+  Without an id the next turn is a new run whose file carries the earlier conversation. The output is plain text:
+  the panel shows its lines, and the answer of a turn is its last lines. aiflow does not limit what it writes. Its
+  console is not available.
 
 Gemini CLI left the catalogue: Antigravity CLI replaces it for Google accounts. A saved `gemini` value (a role or
 the reviewer) is an unknown CLI: the panel shows it as unavailable, the role or the review does not start and the

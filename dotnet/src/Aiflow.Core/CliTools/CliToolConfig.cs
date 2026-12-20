@@ -4,13 +4,23 @@ using System.Text.Json.Nodes;
 
 namespace Aiflow.Core.CliTools;
 
-/// <summary>A CLI the user added: its id (<c>custom-&lt;slug&gt;</c>), name, run command and an optional models command.</summary>
-public sealed record CustomCli(string Id, string Name, string Run, string? Models, bool Enabled);
+/// <summary>
+/// A CLI the user added: its id (<c>custom-&lt;slug&gt;</c>), name, run command and an optional models command. With a
+/// continuation command (<paramref name="Resume"/>, <c>{session}</c> the id of its conversation) and the regular
+/// expression that finds that id in its output (<paramref name="SessionRe"/>) it can run the session roles.
+/// </summary>
+public sealed record CustomCli(string Id, string Name, string Run, string? Models, bool Enabled, string? Resume = null,
+    string? SessionRe = null)
+{
+    /// <summary>The CLI can run the session roles: it has a continuation command.</summary>
+    public bool Session => Resume is { Length: > 0 } && SessionRe is { Length: > 0 };
+}
 
 /// <summary>
 /// The <c>tools</c> key of the service file (<c>~/.aiflow/config.json</c>): <c>{ "&lt;id&gt;": { "enabled": bool } }</c>
-/// for the known CLIs and <c>{ "custom": true, "name", "run", "models"?, "enabled" }</c> for the added ones. An absent
-/// entry is the default of the catalogue (<see cref="CliToolSpec.DefaultOn"/>). A machine key: never copied into projects.
+/// for the known CLIs and <c>{ "custom": true, "name", "run", "models"?, "resume"?, "session_re"?, "enabled" }</c> for
+/// the added ones. An absent entry is the default of the catalogue (<see cref="CliToolSpec.DefaultOn"/>). A machine key:
+/// never copied into projects.
 /// </summary>
 public static class CliToolConfig
 {
@@ -19,6 +29,9 @@ public static class CliToolConfig
 
     /// <summary>The longest command of an added CLI.</summary>
     public const int MaxCommand = 1000;
+
+    /// <summary>The longest regular expression of the session id.</summary>
+    public const int MaxSessionRe = 300;
 
     /// <summary>The value of <c>enabled</c> written for <paramref name="id"/>, or null when there is none.</summary>
     public static bool? Enabled(JsonObject tools, string id) =>
@@ -43,7 +56,15 @@ public static class CliToolConfig
             }
 
             var models = Py.AsString(entry["models"]) is { Length: > 0 } m ? m : null;
-            output.Add(new CustomCli(id, name, run, models, Enabled(tools, id) ?? true));
+            // the continuation goes only with its session id expression: one without the other is no session CLI
+            var resume = Py.AsString(entry["resume"]) is { Length: > 0 } r ? r : null;
+            var sessionRe = Py.AsString(entry["session_re"]) is { Length: > 0 } s ? s : null;
+            if (resume is null || sessionRe is null)
+            {
+                resume = sessionRe = null;
+            }
+
+            output.Add(new CustomCli(id, name, run, models, Enabled(tools, id) ?? true, resume, sessionRe));
         }
 
         return output;
@@ -56,6 +77,12 @@ public static class CliToolConfig
         if (cli.Models is not null)
         {
             entry["models"] = cli.Models;
+        }
+
+        if (cli.Session)
+        {
+            entry["resume"] = cli.Resume;
+            entry["session_re"] = cli.SessionRe;
         }
 
         entry["enabled"] = cli.Enabled;
@@ -127,6 +154,93 @@ public static class CliToolConfig
         return value.Length <= MaxCommand && !value.Any(char.IsControl)
             ? null
             : Lang.L($"команда списка: одна строка до {MaxCommand} символов", $"list command: one line of up to {MaxCommand} characters");
+    }
+
+    /// <summary>
+    /// Why the continuation command <paramref name="resume"/> and the session id expression <paramref name="sessionRe"/>
+    /// are not valid, with the field at fault (<c>resume</c> or <c>session_re</c>), or null. Both empty is valid (no
+    /// sessions); one needs the other. The command is one line with <c>{session}</c> and <c>{prompt}</c>; the expression
+    /// compiles and has a group (the id).
+    /// </summary>
+    public static (string Field, string Message)? CheckResume(string resume, string sessionRe)
+    {
+        var command = resume.Trim();
+        var pattern = sessionRe.Trim();
+        if (command.Length == 0 && pattern.Length == 0)
+        {
+            return null;
+        }
+
+        if (command.Length == 0)
+        {
+            return ("resume", Lang.L("впишите команду продолжения: выражение id сессии нужно только с ней",
+                "enter the continuation command: the session id expression goes only with it"));
+        }
+
+        if (command.Length > MaxCommand || command.Any(char.IsControl))
+        {
+            return ("resume", Lang.L($"команда продолжения: одна строка до {MaxCommand} символов",
+                $"continuation command: one line of up to {MaxCommand} characters"));
+        }
+
+        if (!command.Contains("{session}", StringComparison.Ordinal) || !command.Contains("{prompt}", StringComparison.Ordinal))
+        {
+            return ("resume", Lang.L("в команде продолжения нужны {session} и {prompt}: туда aiflow подставит id сессии и файл с сообщением",
+                "the continuation command needs {session} and {prompt}: aiflow puts the session id and the file of the message there"));
+        }
+
+        if (pattern.Length == 0)
+        {
+            return ("session_re", Lang.L("впишите выражение, которое находит id сессии в выводе CLI",
+                "enter the expression that finds the session id in the output of the CLI"));
+        }
+
+        if (pattern.Length > MaxSessionRe || pattern.Any(char.IsControl))
+        {
+            return ("session_re", Lang.L($"выражение: одна строка до {MaxSessionRe} символов",
+                $"expression: one line of up to {MaxSessionRe} characters"));
+        }
+
+        try
+        {
+            var regex = new System.Text.RegularExpressions.Regex(pattern, System.Text.RegularExpressions.RegexOptions.None, TimeSpan.FromSeconds(1));
+            return regex.GetGroupNumbers().Length >= 2
+                ? null
+                : ("session_re", Lang.L("в выражении нужна группа в скобках: её текст — id сессии",
+                    "the expression needs a group in parentheses: its text is the session id"));
+        }
+        catch (ArgumentException e)
+        {
+            return ("session_re", Lang.L("выражение не разбирается: ", "the expression does not parse: ") + e.Message);
+        }
+    }
+
+    /// <summary>
+    /// The words of a command of a CLI the user added: <c>{prompt}</c> becomes <paramref name="promptFile"/>,
+    /// <c>{session}</c> <paramref name="session"/>, <c>{model}</c> the model; with no model the word goes, and the flag
+    /// before it (<c>--model {model}</c>) too.
+    /// </summary>
+    public static List<string> Template(string command, string promptFile, string model, string session = "")
+    {
+        var output = new List<string>();
+        foreach (var word in Words(command))
+        {
+            if (word.Contains("{model}", StringComparison.Ordinal) && model.Length == 0)
+            {
+                if (word == "{model}" && output.Count > 1 && output[^1].StartsWith('-'))
+                {
+                    output.RemoveAt(output.Count - 1);
+                }
+
+                continue;
+            }
+
+            output.Add(word.Replace("{prompt}", promptFile, StringComparison.Ordinal)
+                .Replace("{session}", session, StringComparison.Ordinal)
+                .Replace("{model}", model, StringComparison.Ordinal));
+        }
+
+        return output;
     }
 
     /// <summary>

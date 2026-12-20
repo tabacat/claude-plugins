@@ -31,7 +31,8 @@ public static class AppFiles
     public static string Agent(string name) => $"agents/{name}.md";
 
     /// <summary>The preamble of the agent CLI <paramref name="tool"/>: how the rules written for Claude Code map to it.</summary>
-    public static string CliPreamble(string tool) => $"cli/{tool}.md";
+    public static string CliPreamble(string tool) =>
+        tool.StartsWith(CliTools.CliCatalog.CustomPrefix, StringComparison.Ordinal) ? "cli/custom.md" : $"cli/{tool}.md";
 
     /// <summary>The text of the built-in agent <paramref name="name"/> without its front matter; null when there is none.</summary>
     public static string? AgentRules(string name)

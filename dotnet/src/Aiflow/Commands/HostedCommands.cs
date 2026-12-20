@@ -64,6 +64,14 @@ public static class HostedCommands
             }
 
             var cli = SessionClis.HostedFor(Py.AsString(record["tool"]), Py.Str(record["root"]), c.Seams.Hosted);
+            if (cli is CustomSessionCli)
+            {
+                c.Stdout.Write(L("Интерактивное продолжение для своего CLI недоступно.\n",
+                    "An interactive continuation is not available for a CLI you added.\n"));
+                c.Stdout.Flush();
+                return 1;
+            }
+
             if (cli?.Interactive(sid) is not { } command)
             {
                 c.Stdout.Write(shown == 0

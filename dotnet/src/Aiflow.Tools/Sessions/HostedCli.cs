@@ -25,6 +25,12 @@ public sealed record HostedSeams
 
     public Func<string, string?> Which { get; init; } = name => ProcessRunner.Which(name);
 
+    /// <summary>The opencode aiflow runs; null: <see cref="Opencode.Exe"/> with <see cref="Which"/>.</summary>
+    public Func<string?>? OpencodeExe { get; init; }
+
+    /// <summary>The CLIs the user added (the <c>tools</c> key of the service file); null: <see cref="GlobalSettings.ReadTools"/>.</summary>
+    public Func<IReadOnlyList<Aiflow.Core.CliTools.CustomCli>>? Customs { get; init; }
+
     /// <summary>The registry of the panel consoles; null: <see cref="PanelAttaches.DefaultPath"/>.</summary>
     public string? PanelRegistry { get; init; }
 }
@@ -86,6 +92,19 @@ public abstract class HostedCli(string root, HostedSeams? seams = null) : IAgent
 
     /// <summary>Writes the files of the session (settings, rules, hooks) before a turn and before the interactive conversation.</summary>
     protected virtual void Prepare(JsonObject record)
+    {
+    }
+
+    /// <summary>Why a new session cannot start on this CLI, or null: by default, its program is not found.</summary>
+    protected virtual string? LaunchError() => Program() is null ? Lang.L($"{Tool} не найден", $"{Tool} is not found") : null;
+
+    /// <summary>Adds what the CLI keeps in a new record (a CLI the user added: its commands).</summary>
+    protected virtual void Stamp(JsonObject record)
+    {
+    }
+
+    /// <summary>Removes what the session left outside its job folder; the record is still there.</summary>
+    protected virtual void Removing(JsonObject record)
     {
     }
 
@@ -173,9 +192,9 @@ public abstract class HostedCli(string root, HostedSeams? seams = null) : IAgent
 
     public (string? Sid, string Output) Launch(LaunchSpec spec)
     {
-        if (Program() is null)
+        if (LaunchError() is { } launchError)
         {
-            return (null, Lang.L($"{Tool} не найден", $"{Tool} is not found"));
+            return (null, launchError);
         }
 
         var (cwd, error) = spec.Worktree is { Length: > 0 } id ? EnsureWorktree(id) : (spec.Cwd ?? Root, null);
@@ -201,6 +220,7 @@ public abstract class HostedCli(string root, HostedSeams? seams = null) : IAgent
             ["turn_at"] = null,
         };
         Apply(record, spec);
+        Stamp(record);
         record["instructions"] = Instructions(spec, sid);
         HostedSessions.Write(record, Home);
         Directory.CreateDirectory(HostedSessions.JobDir(sid, Home));
@@ -240,12 +260,12 @@ public abstract class HostedCli(string root, HostedSeams? seams = null) : IAgent
     // a turn: the command into the record, then the host
     private (string? Sid, string Output) Turn(string sid, string prompt)
     {
-        var program = Program();
-        if (program is null)
+        if (LaunchError() is { } launchError)
         {
-            return (null, Lang.L($"{Tool} не найден", $"{Tool} is not found"));
+            return (null, launchError);
         }
 
+        var program = Program() ?? [];
         var aiflow = Seams.Aiflow();
         if (aiflow is null || aiflow.Count == 0)
         {
@@ -319,7 +339,8 @@ public abstract class HostedCli(string root, HostedSeams? seams = null) : IAgent
                 "the session is open in a console: the queue does not resume it"));
         }
 
-        if (!Py.Truthy(record["thread_id"]))
+        // a CLI the user added whose output had no session id goes on with a new run and a short history
+        if (!Py.Truthy(record["thread_id"]) && !Py.Truthy(record["history"]))
         {
             HostedSessions.Update(sid, r =>
             {
@@ -390,6 +411,18 @@ public abstract class HostedCli(string root, HostedSeams? seams = null) : IAgent
     public bool Rm(string sid)
     {
         Stop(sid);
+        if (HostedSessions.Read(sid, Home) is { } record)
+        {
+            try
+            {
+                Removing(record);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                // the session goes anyway
+            }
+        }
+
         return HostedSessions.Remove(sid, Home);
     }
 
@@ -449,6 +482,64 @@ public abstract class HostedCli(string root, HostedSeams? seams = null) : IAgent
         }
 
         return text;
+    }
+
+    /// <summary>The project tracks <paramref name="file"/> (relative to the working copy <paramref name="cwd"/>).</summary>
+    public bool Tracked(string cwd, string file) =>
+        Seams.Run(["git", "-C", cwd, "ls-files", "--error-unmatch", file], cwd, 30, null).ExitCode == 0;
+
+    /// <summary>
+    /// Keeps <paramref name="file"/> (relative to the working copy <paramref name="cwd"/>) out of the commits: a line in
+    /// <c>info/exclude</c> of the repository, unless the project tracks the file (then the preamble tells the agent not to
+    /// stage its change).
+    /// </summary>
+    public void Exclude(string cwd, string file)
+    {
+        if (Tracked(cwd, file))
+        {
+            return;
+        }
+
+        var common = Seams.Run(["git", "-C", cwd, "rev-parse", "--git-common-dir"], cwd, 30, null);
+        if (common.ExitCode != 0 || common.Stdout.Trim() is not { Length: > 0 } dir)
+        {
+            return; // not a repository: nothing is committed
+        }
+
+        var exclude = Path.Combine(Path.GetFullPath(Path.Combine(cwd, dir)), "info", "exclude");
+        var line = "/" + file;
+        var lines = File.Exists(exclude) ? File.ReadAllLines(exclude) : [];
+        if (lines.Any(l => l.Trim() == line))
+        {
+            return;
+        }
+
+        Directory.CreateDirectory(Path.GetDirectoryName(exclude)!);
+        var text = File.Exists(exclude) ? File.ReadAllText(exclude) : string.Empty;
+        File.WriteAllText(exclude, text + (text.Length > 0 && !text.EndsWith('\n') ? "\n" : string.Empty) + line + "\n");
+    }
+
+    /// <summary>The rules of the session as a file of its job folder, written from the record.</summary>
+    protected string WriteRules(JsonObject record, string name)
+    {
+        var job = HostedSessions.JobDir(Py.Str(record["sid"]), Home);
+        Directory.CreateDirectory(job);
+        var path = Path.Combine(job, name);
+        File.WriteAllText(path, Py.Str(Py.Or(record["instructions"], JsonValue.Create(string.Empty))));
+        return path;
+    }
+
+    /// <summary>
+    /// A file of the job folder with the message of a turn, for a CLI that cannot take it on stdin; a new name each turn,
+    /// so the file of a running turn is never overwritten.
+    /// </summary>
+    protected string PromptFile(JsonObject record, string text)
+    {
+        var job = HostedSessions.JobDir(Py.Str(record["sid"]), Home);
+        Directory.CreateDirectory(job);
+        var path = Path.Combine(job, $"prompt-{DateTime.UtcNow:yyyyMMddHHmmssfff}-{Guid.NewGuid():N}"[..40] + ".md");
+        File.WriteAllText(path, text);
+        return path;
     }
 
     /// <summary>The folders attached to the session (<c>dirs</c> of the record).</summary>

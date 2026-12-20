@@ -105,7 +105,14 @@ const SESSION_HINTS = {
     "On Qwen Code the session never asks in any mode and there is no write sandbox: only the write fence hook guards files outside the task. The search guard does not work."],
   antigravity: ["На Antigravity CLI сессия не спрашивает разрешений (режим plan — только чтение), песочницы записи нет: файлы вне задачи охраняет только хук границы записи. Защита поиска не работает. Хуки aiflow пишутся в .agents/hooks.json рабочей копии и не попадают в коммиты.",
     "On Antigravity CLI the session never asks (plan mode only reads) and there is no write sandbox: only the write fence hook guards files outside the task. The search guard does not work. The aiflow hooks go into .agents/hooks.json of the worktree and stay out of commits."],
+  opencode: ["На opencode сессия пишет в рабочей копии, папке задачи и подключённых папках без вопросов, другие папки закрыты (кроме bypassPermissions). Хуков aiflow нет: ни границы записи, ни защиты поиска; правка задачи приходит со следующим ходом.",
+    "On opencode the session writes in the worktree, the job folder and the attached folders without asking; other folders are closed (except bypassPermissions). There are no aiflow hooks: no write fence, no search guard; an amendment comes with the next turn."],
+  cursor: ["На Cursor CLI правила разрешений сессии пишутся в .cursor/cli.json рабочей копии и не попадают в коммиты (если проект хранит этот файл в git, нужен режим bypassPermissions). Хуков aiflow нет; правка задачи приходит со следующим ходом. Токены Cursor не сообщает.",
+    "On Cursor CLI the permission rules of the session go into .cursor/cli.json of the worktree and stay out of commits (if the project tracks that file, choose bypassPermissions). There are no aiflow hooks; an amendment comes with the next turn. Cursor reports no tokens."],
+  custom: ["На своём CLI aiflow не ограничивает запись и не запускает хуки; правка задачи приходит со следующим ходом. Ответ — последние строки вывода; без id сессии в выводе следующий ход получает краткую историю разговора.",
+    "On a CLI you added aiflow sets no write limits and runs no hooks; an amendment comes with the next turn. The answer is the last lines of the output; without a session id in the output the next turn gets a short history."],
 };
+const sessionHint = (id) => SESSION_HINTS[String(id).startsWith("custom-") ? "custom" : id];
 
 // сегменты инструмента: подключённые; не подключённые и недоступные роли — неактивны, причина в подписи и подсказке
 function toolSegsHtml(f, tc, id) {
@@ -118,6 +125,7 @@ function toolSegsHtml(f, tc, id) {
   const items = list.map(t => {
     const ok = t.state === "ok", soon = ok && tc.session && !t.session, noReview = ok && tc.key === "reviewer_tool" && t.reviews === false;
     const title = !ok ? T(`${t.name}: ${t.why}. Подключите в настройках aiflow → «Инструменты»`, `${t.name}: ${t.why}. Connect it in aiflow settings → “Tools”`)
+      : soon && t.custom ? T(`${t.name}: нужна команда продолжения — добавьте её в «Инструменты»`, `${t.name}: needs a continuation command — add it in “Tools”`)
       : soon ? T(`${t.name}: появится с запуском сессий на других CLI`, `${t.name}: comes with sessions on other CLIs`)
       : noReview ? T(`${t.name} не может быть ревьюером`, `${t.name} cannot be the reviewer`) : t.name;
     return seg(t.id, ok ? t.name : `${t.name} · ${t.why}`, t.id === id, !ok || soon || noReview, title);
@@ -144,7 +152,7 @@ export function roleHtml(f) {
     ? T(`${off[0]} пока недоступен: подключите его в настройках aiflow, раздел «Инструменты».`, `${off[0]} is not available yet: connect it in aiflow settings, section “Tools”.`)
     : T(`${off.join(", ")} пока недоступны: подключите их в настройках aiflow, раздел «Инструменты».`, `${off.join(", ")} are not available yet: connect them in aiflow settings, section “Tools”.`))}</p>` : "";
   // сессия на другом CLI: что от Claude Code не переносится
-  const hint = tc && tc.session && SESSION_HINTS[id];
+  const hint = tc && tc.session && sessionHint(id);
   const codexNote = hint ? `<p class="ps-off">${esc(T(hint[0], hint[1]))}</p>` : "";
   return `<div class="ps-role"><div class="ps-rl"><span class="ps-rc">${T("инструмент", "tool")}</span>${toolSegsHtml(f, tc, id)}</div>`
     + `<div class="ps-rl2"><div class="ps-mw"><span class="ps-rc">${T("модель", "model")}</span>${model}</div>${effort}</div>${merr}${codexNote}${offNote}</div>`;

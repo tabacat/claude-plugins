@@ -180,35 +180,4 @@ public sealed class AntigravityCli(string root, HostedSeams? seams = null) : Hos
             PyJson.Write(path, file);
         }
     }
-
-    /// <summary>
-    /// Keeps <paramref name="file"/> (relative to the working copy <paramref name="cwd"/>) out of the commits: a line in
-    /// <c>info/exclude</c> of the repository, unless the project tracks the file (then the preamble tells the agent not to
-    /// stage its change).
-    /// </summary>
-    public void Exclude(string cwd, string file)
-    {
-        if (Seams.Run(["git", "-C", cwd, "ls-files", "--error-unmatch", file], cwd, 30, null).ExitCode == 0)
-        {
-            return;
-        }
-
-        var common = Seams.Run(["git", "-C", cwd, "rev-parse", "--git-common-dir"], cwd, 30, null);
-        if (common.ExitCode != 0 || common.Stdout.Trim() is not { Length: > 0 } dir)
-        {
-            return; // not a repository: nothing is committed
-        }
-
-        var exclude = Path.Combine(Path.GetFullPath(Path.Combine(cwd, dir)), "info", "exclude");
-        var line = "/" + file;
-        var lines = File.Exists(exclude) ? File.ReadAllLines(exclude) : [];
-        if (lines.Any(l => l.Trim() == line))
-        {
-            return;
-        }
-
-        Directory.CreateDirectory(Path.GetDirectoryName(exclude)!);
-        var text = File.Exists(exclude) ? File.ReadAllText(exclude) : string.Empty;
-        File.WriteAllText(exclude, text + (text.Length > 0 && !text.EndsWith('\n') ? "\n" : string.Empty) + line + "\n");
-    }
 }

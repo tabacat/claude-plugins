@@ -23,16 +23,31 @@ public readonly record struct TurnSignal(string? Thread = null, bool Completed =
 /// </summary>
 public abstract class HostedEvents
 {
-    /// <summary>The reader of <paramref name="tool"/>; Codex for any other (the sessions of C1).</summary>
-    public static HostedEvents For(string? tool) => tool switch
+    /// <summary>
+    /// The reader of <paramref name="tool"/>; Codex for any other (the sessions of C1). A CLI the user added gets
+    /// <paramref name="sessionRe"/>, the expression that finds its session id in a line of its output.
+    /// </summary>
+    public static HostedEvents For(string? tool, string? sessionRe = null) => tool switch
     {
         CliCatalog.Qwen => new QwenEvents(),
         CliCatalog.Antigravity => new AntigravityEvents(),
+        CliCatalog.Opencode => new OpencodeEvents(),
+        CliCatalog.Cursor => new CursorEvents(),
+        _ when tool?.StartsWith(CliCatalog.CustomPrefix, StringComparison.Ordinal) == true => new CustomEvents(sessionRe),
         _ => new CodexEvents(),
     };
 
+    /// <summary>The reader of the session of <paramref name="record"/>.</summary>
+    public static HostedEvents For(JsonObject record) => For(Py.AsString(record["tool"]), Py.AsString(record["session_re"]));
+
     /// <summary>The reader of the CLI of the hosted short id <paramref name="sid"/>.</summary>
     public static HostedEvents ForSid(string? sid) => For(HostedSessions.ToolOf(sid));
+
+    /// <summary>
+    /// The output of the CLI is plain text: each line is kept as an aiflow event <c>{"aiflow":"line","text"}</c> (the
+    /// event log keeps only JSON objects) and a turn completes when the program ends with code 0.
+    /// </summary>
+    public virtual bool Plain => false;
 
     /// <summary>What <paramref name="e"/> says about the turn.</summary>
     public abstract TurnSignal Signal(JsonObject e);

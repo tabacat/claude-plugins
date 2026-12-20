@@ -28,9 +28,74 @@ public sealed class SessionClis
     public static SessionClis Of(IClaude claude, string root, HostedSeams? seams = null) =>
         new(claude, HostedOf(root, seams));
 
-    /// <summary>The hosted CLIs of the project <paramref name="root"/> (their sessions are files: no program runs).</summary>
-    public static IReadOnlyList<IAgentCli> HostedOf(string root, HostedSeams? seams = null) =>
-        [new CodexCli(root, seams), new QwenCli(root, seams), new AntigravityCli(root, seams)];
+    /// <summary>
+    /// The hosted CLIs of the project <paramref name="root"/> (their sessions are files: no program runs): the known ones,
+    /// one for each CLI the user added, and one for each such CLI that is gone from "Tools" but still has sessions (they
+    /// stay readable and removable; a turn on them says why it cannot run).
+    /// </summary>
+    public static IReadOnlyList<IAgentCli> HostedOf(string root, HostedSeams? seams = null)
+    {
+        List<IAgentCli> clis =
+        [
+            new CodexCli(root, seams), new QwenCli(root, seams), new AntigravityCli(root, seams),
+            new OpencodeCli(root, seams), new CursorCli(root, seams),
+        ];
+        var customs = seams?.Customs?.Invoke() ?? Customs(seams?.Home);
+        var ids = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var custom in customs)
+        {
+            if (ids.Add(custom.Id))
+            {
+                clis.Add(new CustomSessionCli(root, custom.Id, custom, seams));
+            }
+        }
+
+        foreach (var tool in LeftTools(seams?.Home))
+        {
+            if (ids.Add(tool))
+            {
+                clis.Add(new CustomSessionCli(root, tool, null, seams));
+            }
+        }
+
+        return clis;
+    }
+
+    private static IReadOnlyList<CustomCli> Customs(string? home)
+    {
+        try
+        {
+            return CliToolConfig.Customs(GlobalSettings.ReadTools(home));
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
+        {
+            return [];
+        }
+    }
+
+    // the tools of the CLIs the user added that have hosted sessions, from the file names alone
+    private static IEnumerable<string> LeftTools(string? home)
+    {
+        var dir = HostedSessions.Dir(home);
+        if (!Directory.Exists(dir))
+        {
+            return [];
+        }
+
+        try
+        {
+            return Directory.EnumerateFiles(dir, "*.json")
+                .Select(f => HostedSessions.ToolOf(Path.GetFileNameWithoutExtension(f)))
+                .OfType<string>()
+                .Where(t => t.StartsWith(CliCatalog.CustomPrefix, StringComparison.Ordinal))
+                .Distinct(StringComparer.Ordinal)
+                .ToList();
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return [];
+        }
+    }
 
     /// <summary>The hosted CLI of <paramref name="tool"/> for the project <paramref name="root"/>; null for any other tool.</summary>
     public static HostedCli? HostedFor(string? tool, string root, HostedSeams? seams = null) =>
