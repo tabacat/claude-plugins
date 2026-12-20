@@ -20,8 +20,10 @@ You do two things: approve plans and answer when a task is stuck.
    Small items from one message go as one task and one PR.
 2. **The planner** (Opus) reads the code and decides: it does a simple task itself or hands it to
    the worker; for a complex one it writes a short plan in a draft PR.
-3. **The reviewer checks the plan** before you see it (DeepSeek through opencode): files and
-   functions that do not exist, missed callers, acceptance criteria. The planner answers once.
+3. **The reviewer checks the plan** before you see it: files and functions that do not exist,
+   missed callers, acceptance criteria. The planner answers once. The reviewer is any agent CLI
+   you choose (`opencode` by default; Claude Code, Codex, Qwen Code, Cursor CLI or a CLI of your own
+   work too; Antigravity CLI cannot review).
 4. **You approve the plan**: a button in the panel or in the notification, or the `plan-approved`
    label on the PR. Discuss the plan in a PR comment or right in the planner's chat.
 5. **The worker** writes the code and the tests. Its model follows the planner's estimate:
@@ -56,10 +58,18 @@ questions open as dialogs in the panel.
 <sub>**Statistics**: cost and tokens by role, tokens per task, tasks per day and lines of code added and
 deleted by merged PRs, for 7, 30 or 90 days.</sub>
 
-![Session viewer with a subagent transcript](docs/img/sessions.png)
+![The console: a task session open in a terminal tab next to the board](docs/img/console.png)
 
-<sub>**Sessions**: any session of a task is readable in the panel (read-only): messages, one-line
-tool calls and the transcripts of subagents.</sub>
+<sub>**The console**: the right column holds terminal tabs. A task's session, its reviewer and the
+coordinator chat open there as live terminals; the picker in the header switches between the
+sessions of the task.</sub>
+
+![Settings with the Tools card](docs/img/settings.png)
+
+<sub>**Tools**: the agent CLIs of this computer (Claude Code, opencode, Codex, Qwen Code, Antigravity CLI,
+Cursor CLI and CLIs you add) with their state, version, sign-in and models. In the project settings
+each role (planner, worker, reviewer) picks a tool, a model and an effort. On the first run a wizard
+walks through the same checks.</sub>
 
 aiflow also looks after itself: a red main branch gets its failed jobs rerun and then a fix task;
 a session that hit the usage limit continues when the limit resets; the worktree of a finished
@@ -83,7 +93,8 @@ aiflow mcp --config
 
 ## Installation
 
-Requirements: Claude Code, `git`, `gh` (signed in), `opencode` with a model for reviews; Windows x64 or Linux
+Requirements: Claude Code, `git`, `gh` (signed in), and a CLI with a model for reviews (`opencode` by
+default; other CLIs for session roles are optional); Windows x64 or Linux
 x64/arm64 (macOS has no build). No Python.
 
 First the app. Windows: open the

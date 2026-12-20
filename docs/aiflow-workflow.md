@@ -1,6 +1,6 @@
 # The aiflow workflow: task → plan → implementation → review → merge into master
 
-This is the design overview. The Claude Code plugin `aiflow` runs the tasks. You write tasks in one message, discuss and approve plans, and the rest runs by itself in background Claude Code sessions. An opencode reviewer (DeepSeek by default) reviews the plan and the code. An approved PR with green CI merges into `master` automatically.
+This is the design overview. The Claude Code plugin `aiflow` runs the tasks. You write tasks in one message, discuss and approve plans, and the rest runs by itself in background Claude Code sessions. A reviewer CLI (`opencode` by default; set with `reviewer_tool`; Claude Code, Codex, Qwen Code, Cursor CLI and custom CLIs also work, Antigravity CLI cannot review) reviews the plan and the code. An approved PR with green CI merges into `master` automatically.
 
 ## 1. Principles
 

@@ -410,10 +410,9 @@ The **Tasks** tab:
     merging; the worker is fixing the code.
   - Clicking the task name opens its session in a terminal; “Reviewer” in the menu opens the reviewer's
     session (`opencode -s <id>`). “Cancel” stops the task's sessions and closes the PR.
-  - “Sessions” (with the number of sessions) opens a read-only view of any of the task's Claude sessions: the planner, the
-    worker, earlier attempts. It shows the messages and tool calls from the session's transcript (the
-    last 400 messages), so you can read what the planner answered without attaching to it. The panel
-    reads it through `GET /api/transcript?project=<key>&id=<task>&sid=<session>` with the page token.
+  - “Sessions” (with the number of sessions) opens a session of the task in a console tab of the
+    panel: the planner, the worker, earlier attempts. A tab is a live terminal of the session; the
+    picker in its header switches between the sessions of the task.
   - The arrow next to a project's name collapses the project to its header line: the board is hidden,
     the line shows how many tasks are in progress and how many wait for you. The panel remembers it.
 The **Usage** tab:

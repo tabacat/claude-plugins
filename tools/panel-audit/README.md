@@ -30,6 +30,19 @@ node tools/panel-audit/audit.mjs --design <design> --panel http://127.0.0.1:8766
 - `diff.json`: the full measurements of every pair;
 - `<screen>-design.png`, `<screen>-panel.png`: screenshots of both sides.
 
+## README screenshots
+
+`readme-shots.mjs` retakes `panel.png`, `stats.png`, `console.png` and `settings.png` in `docs/img/` (1920×1080,
+stats 1800×1308, light theme, English interface). Start the demo with `AIFLOW_LANG=en`, then:
+
+```
+node tools/panel-audit/readme-shots.mjs [--panel http://127.0.0.1:8766] [--only panel,console] [--out <dir>]
+```
+
+The demo fixture has Russian task titles and questions, so every JSON answer and the terminal stream pass through a
+Russian → English map in the script (`page.route`, `routeWebSocket`). The run fails when visible Cyrillic text is left,
+so a new demo string needs a map entry.
+
 ## Screens
 
 `screens.mjs` holds the screen map. Each screen has a `design` side, a `panel` side and `pairs`. A side has:
