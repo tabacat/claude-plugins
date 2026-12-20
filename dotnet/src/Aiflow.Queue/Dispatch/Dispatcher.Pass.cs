@@ -103,7 +103,7 @@ public partial class Dispatcher
 
         CheckServes(t); // before the worktree is removed: the server holds its files
         var terminal = TaskStates.Terminal.Contains(Py.AsString(t["state"]) ?? string.Empty);
-        if (terminal && !Py.Truthy(t["worktree_dropped"]))
+        if (terminal && !Py.Truthy(t["worktree_dropped"]) && PendingReopen(t) is null) // a new report reopens the task: keep its worktree
         {
             try
             {
