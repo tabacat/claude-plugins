@@ -33,8 +33,8 @@ public static class Cli
         ["approve"] = AgentCommands.Approve,
         ["amend"] = AmendCommand.Run,
         ["reply"] = AgentCommands.Reply,
-        ["review"] = c => Aiflow.Queue.Review.ReviewRound.Main(c.PrArgs(), c.Stdout, c.Stderr),
-        ["review-plan"] = c => Aiflow.Queue.Review.PlanReview.Main(c.PrArgs(), c.Stdout, c.Stderr),
+        ["review"] = c => PokeAfter(c, Aiflow.Queue.Review.ReviewRound.Main(c.PrArgs(), c.Stdout, c.Stderr)),
+        ["review-plan"] = c => PokeAfter(c, Aiflow.Queue.Review.PlanReview.Main(c.PrArgs(), c.Stdout, c.Stderr)),
         ["setup-worktree"] = c => WorktreeCommands.SetupWorktree(c.Args.Str("id")!, c.Args.Str("dir")!, c.Root, c.Stdout),
         ["after-merge"] = c => WorktreeCommands.AfterMerge(c.Args.Str("id")!, (int)(c.Args.Int("from_index") ?? 0), c.Root, c.Stdout),
         ["drop-worktree"] = c => WorktreeCommands.DropWorktree(c.Args.Str("id")!, c.Args.Str("dir")!, c.Root, c.Stdout),
@@ -120,6 +120,13 @@ public static class Cli
             {
             }
         }
+    }
+
+    /// <summary>The review wrote its result: the service passes the project now, not in its turn.</summary>
+    private static int PokeAfter(CliContext c, int code)
+    {
+        c.PokeOwner(c.Store(c.Root));
+        return code;
     }
 
     /// <summary>The context of a command class for a rootless run: <see cref="CliContext.RepositoryRoot"/> may be null.</summary>

@@ -20,12 +20,16 @@ public sealed class ServiceClient
     private readonly HttpMessageHandler? _handler;
     private readonly Func<string> _panelUrl;
     private readonly TimeProvider? _clock;
+    private readonly Action<string>? _poke;
 
+    /// <param name="poke">What <see cref="Poke"/> does instead of the pipe (tests); null: the pipe of the service.</param>
     /// <param name="handler">The HTTP handler of the panel requests; null: the system one.</param>
     /// <param name="panelUrl">The address of the running panel; null: from <c>service.lock</c> (<see cref="PanelLinks"/>).</param>
     /// <param name="clock">The clock of <c>added_at</c>.</param>
-    public ServiceClient(HttpMessageHandler? handler = null, Func<string>? panelUrl = null, TimeProvider? clock = null)
+    public ServiceClient(HttpMessageHandler? handler = null, Func<string>? panelUrl = null, TimeProvider? clock = null,
+        Action<string>? poke = null)
     {
+        _poke = poke;
         _handler = handler;
         _panelUrl = panelUrl ?? (() => PanelLinks.PanelUrl(PanelLinks.ServiceInfo()));
         _clock = clock;
@@ -219,22 +223,25 @@ public sealed class ServiceClient
     }
 
     /// <summary>
-    /// <c>poke</c>: a command went into the queue of the project and the service runs the passes: ask it to pass this
-    /// project now (the panel action <c>tick</c>). Any failure is ignored: the usual pass takes the command.
+    /// <c>poke</c>: something local changed in the queue of the project and the service runs the passes: ask it to pass
+    /// this project now. It goes through the pipe of the service (<c>hurry</c>), never through the panel, which may be
+    /// turned off. Any failure is ignored: the usual pass takes the change.
     /// </summary>
     public void Poke(string root)
     {
         try
         {
-            var baseUrl = PanelUrl();
-            if (baseUrl.Length > 0)
+            if (_poke is not null)
             {
-                PanelAction(baseUrl, "tick", string.Empty, PanelLinks.ProjectKey(root));
+                _poke(root);
+                return;
             }
+
+            ServiceInstance.Send(Home(), new JsonObject { ["cmd"] = "hurry", ["root"] = Norm(root) }, TimeSpan.FromSeconds(2));
         }
         catch (Exception e) when (e is not OutOfMemoryException)
         {
-            // the usual pass takes the command
+            // the usual pass takes the change
         }
     }
 
