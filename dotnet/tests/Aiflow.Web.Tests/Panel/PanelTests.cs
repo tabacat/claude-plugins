@@ -127,9 +127,9 @@ public sealed partial class PanelTests : IDisposable
         Assert.Contains("<div class=\"pacts\">${qbtn}${forget}</div>", render, StringComparison.Ordinal);
         Assert.Contains("data-psettings=\"${k}\"", render, StringComparison.Ordinal);
         Assert.DoesNotContain("id=\"rmproj\"", await ServedWholeAsync(user), StringComparison.Ordinal);
-        // the per-project forms live inside the modal, after its opening tag
+        // the window parts live inside the modal, after its opening tag; the options come from get_project_config
         var modal = html.IndexOf("id=\"pset\"", StringComparison.Ordinal);
-        foreach (var id in new[] { "rmform", "descform", "testform", "coordset", "explorer" })
+        foreach (var id in new[] { "psttl", "psq", "psnav", "psbody", "psstatus", "psundo", "pssave" })
         {
             Assert.True(html.IndexOf($"id=\"{id}\"", StringComparison.Ordinal) > modal, id);
         }
@@ -417,7 +417,7 @@ public sealed partial class PanelTests : IDisposable
         // every style is linked once, in the order of the blocks of the old style element (the cascade), and no file is
         // larger than ~40 KB
         var links = Regex.Matches(page, "<link rel=\"stylesheet\" href=\"(css/[^\"]+)\">").Select(m => m.Groups[1].Value).ToList();
-        string[] cascade = ["base", "controls", "shell", "console", "stats", "board", "bricks", "goals", "menus", "usage", "settings", "dialogs", "window"];
+        string[] cascade = ["base", "controls", "shell", "console", "stats", "board", "bricks", "goals", "menus", "usage", "settings", "dialogs", "psettings", "window"];
         Assert.Equal(cascade.Select(n => $"css/{n}.css"), links);
         Assert.Equal(PanelFiles.Names().Where(n => n.StartsWith("css/", StringComparison.Ordinal)).Order(StringComparer.Ordinal),
             links.Order(StringComparer.Ordinal));
@@ -562,6 +562,11 @@ public sealed partial class PanelTests : IDisposable
         Assert.Contains("background: var(--tabs-bg);", shellCss, StringComparison.Ordinal);
         Assert.Contains(".steps { position: fixed; top: 0; right: 0; bottom: 0;", shellCss, StringComparison.Ordinal);
         Assert.Contains(".split.rail .steps { display: none; }", consoleCss, StringComparison.Ordinal);
+        // the column width follows whether consoles are open, not the active tab: console <-> current steps keeps the width
+        Assert.Contains(".split.cons { grid-template-columns: 312px minmax(0, 1fr) var(--con-w, 760px); }", consoleCss, StringComparison.Ordinal);
+        Assert.DoesNotContain(".split.con {", consoleCss, StringComparison.Ordinal);
+        Assert.Contains("split.classList.toggle(\"cons\", CON.tabs.length > 0);", PanelFiles.Read("js/console-panel.js"), StringComparison.Ordinal);
+        Assert.Contains("classList.contains(\"cons\") ? \"con\" : \"steps\"", PanelFiles.Read("js/boot.js"), StringComparison.Ordinal);
         // the state is remembered; storage failures are swallowed
         Assert.Contains("aiflow.stepsRail", columns, StringComparison.Ordinal);
         Assert.Matches(@"try\s*\{[^}]*localStorage\.getItem\(RAIL_KEY\)[^}]*\}\s*catch", columns);

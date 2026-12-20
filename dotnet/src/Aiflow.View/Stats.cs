@@ -136,10 +136,14 @@ public static class Stats
     /// <c>build_stats</c>: the summary of the tasks created in the last <paramref name="days"/> days (0: all time): how
     /// often and why they went to a person, the review rounds, the time by stage, the price. Questions and
     /// discussions (kinds <c>ask</c>, <c>discuss</c>) do not count: they have no review and no merge.
+    /// <paramref name="reviews"/>: <c>review.json</c> by task id, already read by the caller (the panel state's cache);
+    /// default: read from <paramref name="store"/>.
     /// </summary>
     public static JsonObject Build(Store store, int days = DefaultDays, IReadOnlyList<JsonObject>? tasks = null,
-        TimeProvider? clock = null)
+        TimeProvider? clock = null, Func<string, JsonNode?>? reviews = null)
     {
+        ArgumentNullException.ThrowIfNull(store);
+        reviews ??= store.Review;
         DateTimeOffset? since = days != 0 ? Time.Now(clock) - TimeSpan.FromDays(days) : null;
         var picked = new List<JsonObject>();
         foreach (var t in tasks ?? store.Tasks())
@@ -193,7 +197,7 @@ public static class Stats
                 continue;
             }
 
-            var round = (store.Review(Py.Str(t["id"])) as JsonObject)?["round"];
+            var round = (reviews(Py.Str(t["id"])) as JsonObject)?["round"];
             if (state == "merged" && IsInt(round) is { } n && n > 0)
             {
                 rounds[n] = rounds.GetValueOrDefault(n) + 1;

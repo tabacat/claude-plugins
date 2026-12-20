@@ -11,7 +11,8 @@ import { load } from "./load.js";
 import { CON, conAction, conClose, conConnect, conDock, conFit, conOpen, conOpenHome, conSave, conSend, conShow, conTab, conTearOff } from "./console.js";
 import { conActivate, conItem, conPaint, conRestore, conWinStart } from "./console-panel.js";
 
-// Ширина правой колонки: своя у «Текущих шагов» (--steps-w) и у консоли (--con-w), хранится в localStorage.
+// Ширина правой колонки: своя без консолей (--steps-w) и пока открыта хоть одна консоль (--con-w), хранится в localStorage.
+// Выбор — по классу cons, не по активной вкладке: переход консоль ↔ «Текущие шаги» ширину не меняет.
 // Колонка не уже SIDE_MIN и оставляет доске не меньше SIDE_BOARD (в выезжающей панели — 100vw по CSS).
 const SIDE_KEY = "aiflow.sideW", SIDE_MIN = 300, SIDE_BOARD = 360;
 let sideW;
@@ -74,7 +75,7 @@ export function initBoot() {
   window.addEventListener("resize", sideApply);
   (() => {
     const grip = $("stepsgrip");
-    const kind = () => $("split").classList.contains("con") ? "con" : "steps";
+    const kind = () => $("split").classList.contains("cons") ? "con" : "steps";
     grip.addEventListener("pointerdown", (e) => {
       if (e.button !== 0) return;
       e.preventDefault();

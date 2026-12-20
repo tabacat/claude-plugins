@@ -47,9 +47,9 @@ export function applyLang(value) {
 }
 
 // Ошибка запроса к панели: текст — message сервера ({"error","message"}) или error службы.
-// silent — о ней уже позаботились (страница перезагружается), сообщать не нужно.
+// silent — о ней уже позаботились (страница перезагружается), сообщать не нужно. data — тело отказа (например, fields).
 class ApiError extends Error {
-  constructor(message, status, silent) { super(message); this.status = status || 0; this.silent = !!silent; }
+  constructor(message, status, silent, data) { super(message); this.status = status || 0; this.silent = !!silent; this.data = data || null; }
 }
 
 // Все запросы панели — через этот помощник: токен, разбор ошибок, 401 на сервере (вход истёк — перезагрузка),
@@ -62,7 +62,7 @@ export async function api(method, path, body) {
   if (r.status === 403 && !SERVER && method !== "GET") { staleToken(); throw new ApiError("forbidden", 403, true); }
   let data = null;
   try { data = await r.json(); } catch (e) { /* не JSON */ }
-  if (!r.ok) throw new ApiError((data && (data.message || data.error)) || r.statusText || String(r.status), r.status);
+  if (!r.ok) throw new ApiError((data && (data.message || data.error)) || r.statusText || String(r.status), r.status, false, data);
   return { status: r.status, data: data || {} };
 }
 
@@ -86,8 +86,11 @@ async function waitCommand(cid) {
     try { c = (await api("GET", "/api/commands/" + encodeURIComponent(cid))).data; }
     catch (e) { if (e.status || e.silent) throw e; continue; }  // сеть моргнула — спросить ещё раз
     if (c.status === "delivered" && !delivered) { delivered = true; toast(T("Команда доставлена", "Command delivered")); }
-    if (c.status === "done") return c.result || {};
-    if (c.status === "failed") throw new ApiError((c.error && (c.error.message || c.error.error)) || T("команда не выполнена", "the command failed"));
+    // result — {ok, data, error}: data — ответ службы на ноде (при отказе — его тело, например fields)
+    const res = c.result || {};
+    if (c.status === "failed" || c.status === "done" && res.ok === false)
+      throw new ApiError((res.data && res.data.message) || res.error || T("команда не выполнена", "the command failed"), 0, false, res.data);
+    if (c.status === "done") return res.data || {};
     if (c.status === "expired") throw new ApiError(T("нода не забрала команду", "the node did not pick up the command"));
   }
 }
@@ -157,7 +160,7 @@ export function initCore() {
     // координатор aiflow — сессия этой машины, в хабе его нет
     // настройки: на сервере только версия, без кнопок; язык, нода, консоль сессий и лимиты — этого компьютера
     for (const el of [$("st-gen"), $("stnav-gen"), $("st-node"), $("stnav-node"), $("st-con"), $("stnav-con"), $("st-lim"), $("stnav-lim")]) el.hidden = true;
-    for (const el of [$("langrow"), $("testform"), $("noderow"), $("foot"), $("coordbtn"), document.querySelector('.tabs [data-tab="stats"]')]) el.hidden = true;
+    for (const el of [$("langrow"), $("noderow"), $("foot"), $("coordbtn"), document.querySelector('.tabs [data-tab="stats"]')]) el.hidden = true;
     for (const el of [$("logout"), document.querySelector('.tabs [data-tab="nodes"]'), document.querySelector('.tabs [data-tab="audit"]')]) el.hidden = false;
   }
 }

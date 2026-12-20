@@ -72,6 +72,37 @@ public sealed class LongPollTests : IDisposable
     }
 
     [Fact]
+    public async Task Project_settings_reach_the_node_in_value_and_its_field_errors_come_back()
+    {
+        var token = await _host.NodeWithProjectsAsync(_node, "proj");
+        var user = await _host.UserAsync();
+
+        var poll = _host.PollAsync(token, "20");
+        var action = NodeTestHost.ActionAsync(user, new
+        {
+            project = _node.NodeId + "/proj",
+            action = "set_project_config",
+            value = new { set = new { concurrency = 0 }, reset = new[] { "base_fix" } },
+        });
+        var command = (await poll).Json.GetProperty("commands")[0];
+        var value = command.GetProperty("value");
+        Assert.Equal(0, value.GetProperty("set").GetProperty("concurrency").GetInt32());
+        Assert.Equal("base_fix", value.GetProperty("reset")[0].GetString());
+
+        await _host.PostResultAsync(token, command.GetProperty("id").GetString()!, new
+        {
+            ok = false,
+            error = "not saved",
+            data = new { error = "not saved", fields = new { concurrency = "at least 1" } },
+        });
+
+        var answer = await action;
+        Assert.Equal(HttpStatusCode.BadRequest, answer.Status);
+        Assert.Equal("not saved", answer.Error);
+        Assert.Equal("at least 1", answer.Json.GetProperty("fields").GetProperty("concurrency").GetString());
+    }
+
+    [Fact]
     public async Task Poll_without_commands_answers_204_after_the_wait()
     {
         var token = await _host.NodeWithProjectsAsync(_node, "proj");

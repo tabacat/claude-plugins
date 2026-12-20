@@ -1,122 +1,11 @@
-// Settings: project settings, the machine, limits, the coordinator and the task form.
+// Settings: the machine, limits, the node and the task form. The project settings window is psettings.js.
 // Moved from the inline script of ui.html; main.js calls initSettings() in the old statement order.
 import { S } from "./state.js";
-import { $, SERVER, T, api, esc, pname, postAction, toast, toastErr } from "./core.js";
-import { dialog, field, project, trapTab } from "./dialogs.js";
+import { $, SERVER, T, esc, pname, postAction, toast, toastErr } from "./core.js";
+import { dialog, field, project } from "./dialogs.js";
 import { setProjSort } from "./actions.js";
-import { ciIcon } from "./ci.js";
 import { hhmm } from "./version.js";
 import { load } from "./load.js";
-
-// Модель ревьюера: <select> со всем списком; "" — по умолчанию, " other" — ручной ввод в #rmodel
-const RM_OTHER = " other";  // с пробелом: не бывает id модели
-let rmKnown = [];
-function rmChoice() {
-  const sel = $("rmsel");
-  return sel.value === RM_OTHER ? $("rmodel").value.trim() : sel.value;
-}
-function fillModels(models, cur, failed) {
-  const sel = $("rmsel");
-  rmKnown = models;
-  sel.innerHTML = "";
-  sel.add(new Option(T("по умолчанию opencode", "opencode default"), ""));
-  for (const m of models) sel.add(new Option(m, m));
-  if (cur && !models.includes(cur)) sel.add(new Option(cur, cur));  // сохранённой модели нет в списке: не теряем
-  sel.add(new Option(T("Другая…", "Other…"), RM_OTHER));
-  const manual = failed || !models.length;
-  sel.value = manual ? RM_OTHER : cur;
-  $("rmodel").value = manual ? cur : "";
-  $("rmcustomrow").hidden = sel.value !== RM_OTHER;
-}
-// Окно настроек проекта: статический элемент вне #projects, перерисовка доски его не трогает
-let psFor = null, psSeq = 0;
-const psBox = () => $("pset");
-const psKeys = (e) => {
-  if ([...document.querySelectorAll(".scrim")].some(s => s !== psBox() && !s.hidden)) return;  // поверх — другое окно (подтверждение): оно ловит клавиши само
-  if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); return closeProjSettings(); }
-  trapTab(e, psBox().firstElementChild);
-};
-export function psTitle() {
-  const p = project(S.psKey);
-  $("psttl").textContent = T("Настройки проекта", "Project settings") + (p ? " — " + pname(p) : "");
-}
-export function openProjSettings(key) {
-  const box = psBox();
-  if (box.hidden) {
-    document.addEventListener("keydown", psKeys, true);
-    document.body.classList.add("modal-open");
-  }
-  S.psKey = key; psFor = null;
-  psTitle();
-  $("psbody").hidden = true;
-  box.hidden = false;
-  $("psclose").focus();
-  loadSettings(false);
-}
-function closeProjSettings() {
-  const key = S.psKey;
-  psBox().hidden = true;
-  S.psKey = null; psFor = null; psSeq++;
-  document.removeEventListener("keydown", psKeys, true);
-  document.body.classList.remove("modal-open");
-  // кнопка из доски могла быть перерисована, пока окно было открыто: ищем по ключу проекта
-  const btn = [...document.querySelectorAll("[data-psettings]")].find(b => b.dataset.psettings === key);
-  if (btn) btn.focus();
-}
-
-export async function loadSettings(refresh) {
-  const key = S.psKey;
-  if (!key) return;
-  const seq = ++psSeq;
-  const st = $("rmstatus"), msg = $("psmsg"), body = $("psbody");
-  const first = psFor !== key;
-  msg.hidden = true;
-  st.className = "hint busy";
-  st.innerHTML = ciIcon("run") + `<span class="ld">${refresh ? T("Запрашиваю opencode models…", "Running opencode models…") : T("Загрузка…", "Loading…")}</span>`;
-  if (first) {
-    msg.className = "hint busy"; msg.innerHTML = ciIcon("run") + `<span class="ld">${T("Загрузка…", "Loading…")}</span>`; msg.hidden = false;
-  }
-  const lock = [...body.querySelectorAll("input, select, button")];
-  lock.forEach(el => el.disabled = true);
-  body.hidden = first;
-  try {
-    const d = (await api("GET", `/api/settings?project=${encodeURIComponent(key)}` + (refresh ? "&refresh=1" : ""))).data;
-    if (seq !== psSeq) return;
-    msg.hidden = true; body.hidden = false;
-    const input = $("rmodel");
-    const cur = psFor !== key || !refresh ? d.reviewer_model : rmChoice();
-    fillModels(d.models, cur, !!d.models_error);
-    $("explorer").value = d.explorer || "aiflow";
-    $("coordset").hidden = SERVER;  // на сервере «Дать задачу» — форма, чата координатора нет
-    const cm = $("cmodel"), cmv = d.coordinator_model || "sonnet";
-    if (![...cm.options].some(o => o.value === cmv)) cm.add(new Option(cmv, cmv));  // полный id из config.json
-    cm.value = cmv;
-    $("ceffort").value = d.coordinator_effort || "";
-    $("projdesc").value = d.description || "";
-    $("testcmd").value = d.test_command || "";
-    input.dataset.saved = d.reviewer_model;
-    psFor = key;
-    st.className = "hint";
-    if (!d.models_error && !d.models.length) {
-      st.className = "hint err";
-      st.textContent = T("Список моделей пуст: opencode models не вернул ни одной модели. Модель можно вписать вручную.",
-        "The model list is empty: opencode models returned no models. You can type the model in.");
-    }
-    else if (d.models_error) {
-      st.className = "hint err";
-      st.textContent = T("Список моделей недоступен: ", "Model list unavailable: ") + d.models_error
-        + T(". Модель можно вписать вручную.", ". You can type the model in.");
-    }
-    else st.textContent = T(`Сейчас: ${d.reviewer_model || "по умолчанию opencode"}. Доступно моделей: ${d.models.length}.`,
-      `Now: ${d.reviewer_model || "opencode default"}. Models available: ${d.models.length}.`);
-  } catch (e) {
-    if (seq !== psSeq) return;
-    st.className = "hint"; st.textContent = "";
-    const text = e.silent ? "" : T("Не удалось загрузить настройки: ", "Could not load settings: ") + e.message;
-    if (first) { msg.className = "hint err"; msg.textContent = text; msg.hidden = false; }  // формы нечем заполнить: ошибка вместо них
-    else { body.hidden = false; st.className = "hint err"; st.textContent = text; }
-  } finally { if (seq === psSeq) lock.forEach(el => el.disabled = false); }
-}
 
 // Сервер aiflow: подключение этой машины как ноды. Состояние приходит в /api/state (поле node)
 export function showNode(n) {
@@ -226,16 +115,6 @@ function ocKeyForm(open) {
   if (open) $("stockeyin").focus();
 }
 
-async function saveCoordinator() {
-  const key = S.psKey;
-  if (!key) return;
-  try {
-    const d = await postAction({ action: "set_coordinator_model", project: key, model: $("cmodel").value, effort: $("ceffort").value });
-    toast(T(`Модель координатора: ${d.coordinator_model}${d.coordinator_effort ? ", effort " + d.coordinator_effort : ""} — со следующего «Дать задачу»`,
-            `Coordinator model: ${d.coordinator_model}${d.coordinator_effort ? ", effort " + d.coordinator_effort : ""} — from the next “Give a task”`));
-  } catch (err) { failToast(err); loadSettings(false); }
-}
-
 // Сервер: новая задача окном с формой — действие enqueue в проект ноды
 export async function openTaskForm(key) {
   const list = (S.last ? S.last.projects : []).filter(p => !p.error);
@@ -280,39 +159,8 @@ export async function openTaskForm(key) {
 
 // The top-level statements of this part of the old script, in their order.
 export function initSettings() {
-  $("rmsel").addEventListener("change", () => {
-    const other = $("rmsel").value === RM_OTHER;
-    $("rmcustomrow").hidden = !other;
-    if (other) $("rmodel").focus();
-  });
-  $("psclose").addEventListener("click", closeProjSettings);
-  psBox().addEventListener("mousedown", e => { if (e.target === psBox()) closeProjSettings(); });
-
   $("projsort").addEventListener("change", () => setProjSort($("projsort").value));
   $("projsort").value = S.projSort;
-  $("rmrefresh").addEventListener("click", () => loadSettings(true));
-  $("rmform").addEventListener("submit", async (e) => {
-    e.preventDefault();
-    const key = S.psKey;
-    if (!key) return;
-    const value = rmChoice();
-    const known = rmKnown;
-    if (value && known.length && !known.includes(value) && !await dialog({
-      title: T("Модели нет в списке", "The model is not in the list"), ok: T("Сохранить всё равно", "Save anyway"),
-      body: `<p>${T(`Модели «${esc(value)}» нет в списке opencode models.`, `Model “${esc(value)}” is not in the opencode models list.`)}</p>`,
-    })) return;
-    const btn = $("rmsave"); btn.disabled = true;
-    try {
-      const d = await postAction({ action: "set_reviewer_model", project: key, value });
-      fillModels(rmKnown, d.reviewer_model, false);
-      $("rmodel").dataset.saved = d.reviewer_model;
-      $("rmstatus").className = "hint";
-      $("rmstatus").textContent = T(`Сейчас: ${d.reviewer_model || "по умолчанию opencode"}.`, `Now: ${d.reviewer_model || "opencode default"}.`);
-      toast(T("Модель ревьюера сохранена", "Reviewer model saved"));
-      setTimeout(load, 300);
-    } catch (err) { failToast(err); }
-    finally { btn.disabled = false; }
-  });
   $("nodeform").addEventListener("submit", async (e) => {
     e.preventDefault();
     const value = $("nodein").value.trim();
@@ -381,36 +229,5 @@ export function initSettings() {
       toast(T("Ключ opencode сохранён", "opencode key saved"));
     } catch (err) { failToast(err); }
     finally { btn.disabled = false; }
-  });
-
-  $("descform").addEventListener("submit", async (e) => {
-    e.preventDefault();
-    if (!S.psKey) return;
-    try {
-      await postAction({ action: "set_description", project: S.psKey, value: $("projdesc").value.trim() });
-      toast(T("Описание проекта сохранено", "Project description saved"));
-    } catch (err) { failToast(err); }
-  });
-
-  $("testform").addEventListener("submit", async (e) => {
-    e.preventDefault();
-    if (!S.psKey || SERVER) return;
-    try {
-      const d = await postAction({ action: "set_test_command", project: S.psKey, value: $("testcmd").value.trim() });
-      $("testcmd").value = d.test_command;
-      toast(d.test_command ? T("Команда тестов сохранена", "Test command saved") : T("Команда тестов убрана", "Test command removed"));
-    } catch (err) { failToast(err); }
-  });
-  $("cmodel").addEventListener("change", saveCoordinator);
-  $("ceffort").addEventListener("change", saveCoordinator);
-
-  $("explorer").addEventListener("change", async () => {
-    const sel = $("explorer"), key = S.psKey;
-    if (!key) return;
-    try {
-      const d = await postAction({ action: "set_explorer", project: key, value: sel.value });
-      toast(d.explorer === "project" ? T("Поиск по коду: как принято в проекте", "Code search: the project's own way")
-        : T("Поиск по коду: aiflow:explorer", "Code search: aiflow:explorer"));
-    } catch (err) { failToast(err); loadSettings(false); }
   });
 }

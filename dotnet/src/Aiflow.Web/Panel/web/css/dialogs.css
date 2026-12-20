@@ -14,18 +14,6 @@ html:has(#viewer:not([hidden])) { overflow: hidden; scrollbar-gutter: stable; }
 .setting label { display: block; font-weight: 600; margin-bottom: 6px; }
 .setting label.inline { display: inline; margin: 0; }
 body.modal-open { overflow: hidden; }
-#pset { padding-top: min(80px, 8vh); }
-#pset .pwin { width: min(640px, 100%); background: var(--surface); border-radius: 12px; box-shadow: var(--sh-dialog); padding: 22px 24px 20px;
-  display: flex; flex-direction: column; gap: 4px; }
-#pset .pwin { max-height: calc(100vh - min(80px, 8vh) - 16px); }
-#pset #psbody { overflow-y: auto; min-height: 0; }
-#pset .pwin > .hint { color: var(--muted); font-size: 13.5px; margin-top: 6px; }
-#pset .pwin > .hint.err { color: var(--fail); }
-#pset .dh { display: flex; align-items: flex-start; gap: 12px; }
-#pset h2 { font-size: 17px; font-weight: 700; margin: 0; flex: 1; overflow-wrap: anywhere; }
-#pset .dh .icon-btn { margin: -4px -6px 0 0; }
-#pset .row { flex-wrap: wrap; }
-#pset input, #pset select { max-width: 100%; }
 .setting select { font: inherit; font-size: 14px; color: var(--ink); background: var(--surface); border: 1px solid var(--rule); border-radius: 6px; padding: 4px 8px; min-height: 34px; }
 .setting .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 .setting input {
