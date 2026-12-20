@@ -253,6 +253,21 @@ public partial class Dispatcher
         }
     }
 
+    // one line of the service log: the queue continued the session with a new one, which displaces an attach to the old one
+    private void LogHandoff(string task, string oldId, string newId, Attachment watched)
+    {
+#pragma warning disable CA1031 // a failing log never stops a wake
+        try
+        {
+            Spawners.Log($"attach open: project={PanelLinks.ProjectKey(Root)} task={task} sid={newId} kind=resume by=queue-handoff "
+                + $"from={oldId} watched={watched.ToString().ToLowerInvariant()}");
+        }
+        catch (Exception)
+        {
+        }
+#pragma warning restore CA1031
+    }
+
     /// <summary>
     /// <c>wake</c>: continue the conversation of the role's session with a new turn. <paramref name="why"/> is why
     /// it is woken (<c>WAKE_REASONS</c>): it goes into the entry of the new session.
@@ -301,6 +316,7 @@ public partial class Dispatcher
 
             // the new session is a copy of the earlier conversation: by this the panel opens it instead of the stopped one
             fresh["continues"] = oldId;
+            LogHandoff(id, oldId, newId, watched);
             RetireForks(t);
             if (watched == Attachment.Panel)
             {

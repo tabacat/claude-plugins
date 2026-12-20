@@ -24,11 +24,12 @@ public static class ServiceCommands
             return make(c);
         }
 
+        ServiceSeams? composed = null; // the queue pass of the service writes its log lines through the final seams
         var seams = new ServiceSeams
         {
             Clock = c.Clock,
             Sleep = c.Seams.Sleep,
-            Tick = store => TickCommand.RunTickNow(c, store, wait: 0),
+            Tick = store => TickCommand.RunTickNow(c, store, wait: 0, log: line => composed?.WriteLog(line)),
             QueueOrApply = (store, cmd) => TickCommand.QueueOrApply(c, store, cmd),
             Sources = EventSources(),
         };
@@ -63,7 +64,8 @@ public static class ServiceCommands
             seams = seams with { Claude = claude };
         }
 
-        return c.Seams.Gh is { } gh ? seams with { Gh = gh } : seams;
+        composed = c.Seams.Gh is { } gh ? seams with { Gh = gh } : seams;
+        return composed;
     }
 
     /// <summary>
