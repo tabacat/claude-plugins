@@ -74,7 +74,7 @@ public sealed class ActionRegistryTests
     [Fact]
     public void Registry_has_every_action_in_order_with_its_rights_and_needs()
     {
-        Assert.Equal(57, ActionRegistry.All.Count);
+        Assert.Equal(58, ActionRegistry.All.Count);
         Assert.Equal(Expected, ActionRegistry.All.Select(a => (a.Name, a.RemoteOk, a.Need)));
         Assert.Equal(20, ActionRegistry.All.Count(a => a.RemoteOk));
     }
