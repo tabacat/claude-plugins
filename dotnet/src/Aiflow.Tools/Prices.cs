@@ -34,6 +34,8 @@ public static class Prices
         new("claude-sonnet-5-5", new(2.0, 10.0, 0.10)), new("claude-sonnet-5", new(2.0, 10.0, 0.20)),
         new("claude-sonnet-4", new(3.0, 15.0, 0.30)),
         new("claude-haiku-5-5", new(0.10, 0.50, 0.01)), new("claude-haiku-4-5", new(1.0, 5.0, 0.10)),
+        // DeepSeek flash, the off-peak list rate of the official API (opencode reports a cost of 0 for it)
+        new("deepseek-v4.1-flash", new(0.15, 0.60, 0.003)), new("deepseek-flash", new(0.15, 0.60, 0.003)),
     ];
 
     /// <summary><c>price_table</c>: the built-in prices plus own ones from <c>~/.aiflow/config.json</c>.</summary>
@@ -112,13 +114,29 @@ public static class Prices
         return best is null ? null : table[best];
     }
 
-    /// <summary><c>model_price</c>: the price of the longest prefix of the model id; null when none matches.</summary>
+    /// <summary>
+    /// <c>model_price</c>: the price of the longest prefix of the model id; when none matches and the id has a
+    /// provider prefix (<c>opencode-go/deepseek-v4.1-flash</c>), the longest prefix of the part after the last
+    /// <c>/</c>; null when none matches.
+    /// </summary>
     public static Price? ModelPrice(string? model, IReadOnlyDictionary<string, Price> table)
+    {
+        var id = model ?? string.Empty;
+        if (LongestPrefix(id, table) is { } found)
+        {
+            return found;
+        }
+
+        var slash = id.LastIndexOf('/');
+        return slash < 0 ? null : LongestPrefix(id[(slash + 1)..], table);
+    }
+
+    private static Price? LongestPrefix(string id, IReadOnlyDictionary<string, Price> table)
     {
         string? best = null;
         foreach (var key in table.Keys)
         {
-            if ((model ?? string.Empty).StartsWith(key, StringComparison.Ordinal) && (best is null || key.Length > best.Length))
+            if (id.StartsWith(key, StringComparison.Ordinal) && (best is null || key.Length > best.Length))
             {
                 best = key;
             }
@@ -127,12 +145,35 @@ public static class Prices
         return best is null ? null : table[best];
     }
 
-    /// <summary><c>usage_cost</c>: the cost of one model's usage in dollars; null when the model has no price.</summary>
+    /// <summary>
+    /// The cost of one reviewer run: a positive <c>cost</c> the tool reported is kept; a run with no tokens costs 0;
+    /// otherwise the tokens are priced by the table (opencode writes 0 for a subscription model). Null: no price.
+    /// </summary>
+    public static double? RunCost(JsonObject run, string model, IReadOnlyDictionary<string, Price> table)
+    {
+        if (Py.Truthy(run["cost"]) && (Float(run["cost"]) ?? 0) > 0)
+        {
+            return Float(run["cost"]);
+        }
+
+        return UsageCost(model, run, table);
+    }
+
+    /// <summary>
+    /// <c>usage_cost</c>: the cost of one model's usage in dollars; null when the model has no price. A positive
+    /// <c>reported_cost</c> is returned as is; 0 or none is priced from the tokens; no tokens cost 0.
+    /// </summary>
     public static double? UsageCost(string? model, JsonObject u, IReadOnlyDictionary<string, Price> table)
     {
-        if (u["reported_cost"] is { } reported && reported.GetValueKind() != JsonValueKind.Null)
+        if (u["reported_cost"] is { } reported && reported.GetValueKind() != JsonValueKind.Null
+            && (Float(reported) ?? 0) > 0)
         {
-            return Float(reported) ?? 0;  // the tool counted the price itself (the opencode reviewer)
+            return Float(reported);  // the tool counted the price itself (a model opencode bills per token)
+        }
+
+        if (Usage.Int(u["input"]) + Usage.Int(u["output"]) + Usage.Int(u["cache_read"]) + Usage.Int(u["cache_write"]) == 0)
+        {
+            return 0;
         }
 
         if (ModelPrice(model, table) is not { } price)

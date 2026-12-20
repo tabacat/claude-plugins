@@ -114,6 +114,22 @@ public sealed class DailyTests : ViewCase
     }
 
     [Fact]
+    public void ReviewerRunWithCostZeroIsPricedByTheTable()
+    {
+        Add("a");
+        Directory.CreateDirectory(Path.Combine(Store.Runs, "a"));
+        PyJson.Write(Path.Combine(Store.Runs, "a", "reviewer.json"), J($$$"""
+            {"runs": [{"at": "{{{At(1)}}}", "model": "opencode-go/deepseek-v4.1-flash", "input": 1000000, "output": 1000000, "cache_read": 1000000, "cache_write": 0, "cost": 0.0},
+                      {"at": "{{{At(1)}}}", "model": "opencode-go/other", "input": 100, "cost": 0.25},
+                      {"at": "{{{At(1)}}}", "model": "opencode-go/mystery", "input": 100, "cost": 0.0},
+                      {"at": "{{{At(1)}}}", "model": "sonnet", "round": 1}]}
+            """));
+        var d = Daily.Build(Store, 3, null, Clock);
+        Assert.Equal(0.753 + 0.25, Row(d, 1)["cost"]!["reviewer"]!.GetValue<double>(), 6);
+        Assert.Equal("""["opencode-go/mystery"]""", Compact(d["unpriced"]));
+    }
+
+    [Fact]
     public void TheDayIsTheLocalDayOfTheClock()
     {
         // 22:30 UTC is already the next day at +03:00
