@@ -604,6 +604,11 @@ public sealed partial class PanelTests : IDisposable
         Assert.Matches(@"railSet\(false\);\s*return conOpen\(action", PanelFiles.Read("js/actions.js"));
         // the strip is not part of the torn-off console window
         Assert.Contains("html.conwin .railbar", PanelFiles.Read("css/window.css"), StringComparison.Ordinal);
+        // the steps/tabs switch sits on its own row above the tab strip; the strip shrinks tabs to a minimum width, then scrolls
+        var ui = PanelFiles.Read("ui.html");
+        Assert.Matches(@"id=""stepstab""[\s\S]*id=""ctabsmode""[\s\S]*id=""ctabs""", ui);
+        Assert.Matches(@"\.steps \.ctabs \{[^}]*overflow-x: auto;", consoleCss);
+        Assert.Matches(@"\.steps \.ctab \{[^}]*min-width: \d+px; max-width: \d+px;", consoleCss);
     }
 
     [Fact]
