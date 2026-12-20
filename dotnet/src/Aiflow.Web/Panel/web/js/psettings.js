@@ -240,8 +240,12 @@ function foot() {
 // ---------- данные ----------
 function fill(d, keep) {
   const was = cur;
-  meta = d; saved = {}; cur = {}; defs = {};
+  // подключённые папки правит свой редактор: окно их не показывает, не ищет и не считает
+  const hidden = new Set(d.sections.flatMap(s => s.fields.filter(f => f.kind === "folders").flatMap(keysOf)));
+  meta = { ...d, sections: d.sections.map(s => ({ ...s, fields: s.fields.filter(f => f.kind !== "folders") })) };
+  saved = {}; cur = {}; defs = {};
   for (const o of d.options) {
+    if (hidden.has(o.key)) continue;
     saved[o.key] = { value: o.value, set: !!o.is_set };
     defs[o.key] = o.default;
     cur[o.key] = keep && was[o.key] ? was[o.key] : { value: o.value, set: !!o.is_set };

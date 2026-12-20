@@ -679,8 +679,10 @@ public static class ReviewRound
             var freshTask = tid is null ? null : store.Task(tid);
             var brief = ReviewTexts.BuildBrief(prNumber, pr, baseBranch, history, truncated, localDiff);
             var outside = ReviewTexts.ForeignLine(foreign);
+            var folders = Reviewer.Folders(cfg, freshTask);
+            ctx.Folders = folders.Dirs;
             brief += "\n" + ReviewTexts.TaskContract(freshTask) + "\n" + ReviewTexts.FormatAmendments(freshTask) + "\n"
-                + Threads.FormatOpenThreads(pending) + (outside.Length > 0 ? "\n" + outside : string.Empty);
+                + Threads.FormatOpenThreads(pending) + (outside.Length > 0 ? "\n" + outside : string.Empty) + folders.Block;
             // for the analysis; the reviewer does not need it
             File.WriteAllText(Path.Combine(tmp, "review-brief.md"), PyJson.TextMode(brief), new UTF8Encoding(false));
             (string Session, string Input)? resume = null;
@@ -695,7 +697,7 @@ public static class ReviewRound
                 var again = ReviewTexts.FollowupBrief(prNumber, pr, baseBranch, rnd, maxRounds, e.Head, head ?? string.Empty, history,
                     truncated);
                 resume = (e.Session, again + "\n" + ReviewTexts.FormatAmendments(freshTask) + "\n" + Threads.FormatOpenThreads(pending)
-                    + (outside.Length > 0 ? "\n" + outside : string.Empty));
+                    + (outside.Length > 0 ? "\n" + outside : string.Empty) + folders.Block);
             }
 
             ctx.SetPhase("reviewer", new JsonObject { ["round"] = rnd });
