@@ -56,6 +56,18 @@ public sealed class CliContext(ParsedArgs args, string? root, Stream stdin, Text
     /// <summary>The owner of <c>monitor.lock</c> of a project is alive: the service runs its passes.</summary>
     public static bool MonitorRuns(Store store) => new FileLock(Path.Combine(store.Runs, "monitor.lock")).Owner() != 0;
 
+    /// <summary>
+    /// A local change in the queue of the project that owns the task: when its service runs the passes, it passes the
+    /// project now instead of in its turn. Silent when nothing runs.
+    /// </summary>
+    public void PokeOwner(Store owner)
+    {
+        if (MonitorRuns(owner))
+        {
+            Seams.Service.Poke(owner.Root);
+        }
+    }
+
     /// <summary>Universal newlines of Python's text reading: <c>\r\n</c> and <c>\r</c> become <c>\n</c>.</summary>
     internal static string Newlines(string s) => s.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n');
 }

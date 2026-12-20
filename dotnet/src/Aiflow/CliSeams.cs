@@ -16,6 +16,9 @@ public sealed record CliSeams
     /// <summary><c>repo_root</c>: throws <see cref="AiflowError"/> outside a repository.</summary>
     public Func<string> RepoRoot { get; init; } = () => ProcessRunner.RepoRoot();
 
+    /// <summary>The main folder of the repository of a given folder (a hook knows only the folder of its session); throws outside a repository.</summary>
+    public Func<string, string> RepoRootOf { get; init; } = dir => ProcessRunner.RepoRoot(dir);
+
     /// <summary><c>Path.cwd()</c>: relative file arguments and <c>aiflow reply</c> use it.</summary>
     public Func<string> CurrentDirectory { get; init; } = Directory.GetCurrentDirectory;
 

@@ -34,6 +34,7 @@ public static class TaskControlCommands
         {
             warnings.AddRange(TaskControl.CancelTasks(st, list, () => ClaudeOf(c, st.Root), () => GhOf(c, st.Root),
                 closePr: !c.Args.Flag("keep_pr"), clock: c.Clock));
+            c.PokeOwner(st);
         }
 
         foreach (var w in warnings)

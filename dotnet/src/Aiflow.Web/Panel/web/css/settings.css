@@ -50,11 +50,55 @@
 #nodeinfo b { font-weight: 600; }
 #nodeinfo .st-muted { color: var(--muted); }
 #nodeinfo.err, #nodeinfo.err .st-muted { color: var(--w-fail); }
-.st-plugs { display: flex; flex-direction: column; border-top: 1px solid var(--line); }
-.st-plug { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--line); }
-.st-plug .st-ptext { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
-.st-plug .st-ptitle { font-size: 13.5px; font-weight: 600; }
-.st-plug .st-pstate { font-size: 12.5px; color: var(--muted); white-space: pre-line; overflow-wrap: anywhere; }
+/* «Инструменты» (макет v2.4, SettingsScreen): строка на CLI — значок, имя и состояние, подробности, кнопки справа */
+#stnav-tools { display: block; }
+.tl-intro { font-size: 13px; color: var(--muted); max-width: 760px; }
+.tl-rows { display: flex; flex-direction: column; gap: 10px; }
+.tl-row { border: 1px solid var(--rule); border-radius: 10px; padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; }
+.tl-top { display: flex; align-items: flex-start; gap: 12px; }
+.tl-abbr { flex: none; width: 34px; height: 34px; border-radius: 8px; background: var(--line); color: var(--ink); font-size: 12px; font-weight: 700;
+  display: flex; align-items: center; justify-content: center; }
+.tl-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.tl-name { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 14px; font-weight: 650; }
+.tl-chip { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; border-radius: 999px; padding: 2px 9px; }
+.tl-dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; flex: none; }
+.tl-chip.tl-ok { color: var(--st-ok); background: var(--tl-ok-bg); }
+.tl-chip.tl-login { color: var(--st-warn); background: var(--tl-warn-bg); }
+.tl-chip.tl-missing, .tl-chip.tl-off { color: var(--muted); background: var(--line); }
+.tl-chip.tl-error { color: var(--w-fail); background: var(--tl-err-bg); }
+.tl-chip.tl-checking { color: var(--run); background: var(--st-badge); }
+.tl-detail { font-size: 12.5px; color: var(--muted); font-weight: 400; overflow-wrap: anywhere; }
+.tl-acts { flex: none; display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; max-width: 460px; }
+.tl-models { font-size: 12.5px; color: var(--ink-2); padding-left: 46px; overflow-wrap: anywhere; }
+.tl-models b { font-weight: 600; }
+.tl-models span { color: var(--muted); }
+.tl-models.st-err { color: var(--w-fail); }
+.tl-plug { display: flex; align-items: center; gap: 12px; margin-left: 46px; padding-top: 10px; border-top: 1px solid var(--line); }
+.tl-ptext { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.tl-ptitle { font-size: 13px; font-weight: 600; }
+.tl-pstate { font-size: 12.5px; color: var(--muted); white-space: pre-line; overflow-wrap: anywhere; }
+.tl-pstate.st-ok { color: var(--st-ok); }
+.tl-pstate.st-err { color: var(--w-fail); }
+.tl-note { margin-left: 46px; font-size: 12.5px; color: var(--ink-2); background: var(--tl-note-bg); border-radius: 8px; padding: 8px 12px; }
+.tl-install { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.tl-row > .tl-install { margin-left: 46px; }
+.tl-code { font-family: "JetBrains Mono", var(--mono); font-size: 12.5px; background: var(--surface-2); border-radius: 6px; padding: 5px 10px; overflow-wrap: anywhere; }
+button.tl-copy { min-height: 28px; height: 28px; font-size: 12.5px; padding: 0 10px; }
+.tl-errbox { margin-left: 46px; font-family: "JetBrains Mono", var(--mono); font-size: 12px; color: var(--fail-text); background: var(--tl-err-bg);
+  border-radius: 8px; padding: 8px 12px; overflow-wrap: anywhere; }
+.tl-form { border: 1px dashed var(--line-strong); border-radius: 10px; padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; }
+.tl-form[hidden] { display: none; }
+.tl-ftitle { font-size: 14px; font-weight: 650; }
+.tl-fgrid { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 8px 16px; align-items: center; }
+.tl-fgrid label { font-size: 13.5px; font-weight: 400; }
+.tl-fname { max-width: 280px; }
+.st-in.tl-fcmd { font-size: 12.5px; }
+.st-in[aria-invalid="true"] { border-color: var(--w-fail); }
+/* мастер первого запуска: окно 520 px, список найденных CLI */
+.tl-wiz-dlg { width: min(520px, calc(100vw - 32px)); }
+.tl-wtext { margin: 0 0 12px; font-size: 13.5px; color: var(--ink-2); }
+.tl-wlist { display: flex; flex-direction: column; gap: 8px; margin-bottom: 8px; }
+.tl-wiz-dlg .tl-install { margin-bottom: 8px; }
 .st-ok { color: var(--st-ok); }
 .st-warn { color: var(--st-warn); }
 .st-pstate.st-ok { color: var(--st-ok); }

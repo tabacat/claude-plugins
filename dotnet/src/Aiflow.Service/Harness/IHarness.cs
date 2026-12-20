@@ -27,9 +27,18 @@ public interface IHarness
     /// <summary>Updates the aiflow plugin of this harness to the newest version of its marketplace.</summary>
     HarnessStep UpdatePlugin();
 
+    /// <summary>
+    /// The installed aiflow plugin of this harness: installed or not, and its version; null when the harness has no
+    /// plugin or its list cannot be read.
+    /// </summary>
+    PluginEntry? InstalledPlugin() => null;
+
     /// <summary>Adds the MCP entry of aiflow (<see cref="Autostart.DesktopEntry"/>) to this harness.</summary>
     HarnessStep InstallMcp();
 }
+
+/// <summary>The aiflow plugin of a harness: <see cref="Installed"/>, and its version as the harness lists it (a short SHA).</summary>
+public sealed record PluginEntry(bool Installed, string? Version);
 
 /// <summary>
 /// What one harness operation did: <see cref="Ok"/>, whether something <see cref="Changed"/>, the lines to show and, on a

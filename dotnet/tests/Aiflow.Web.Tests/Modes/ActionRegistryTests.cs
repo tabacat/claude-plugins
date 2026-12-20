@@ -68,12 +68,20 @@ public sealed class ActionRegistryTests
         ("set_default_config", LocalOnly, ActionNeed.None),
         ("set_ui_port", LocalOnly, ActionNeed.None),
         ("set_tick_seconds", LocalOnly, ActionNeed.None),
+        ("get_tools", LocalOnly, ActionNeed.None),
+        ("check_tool", LocalOnly, ActionNeed.None),
+        ("set_tool", LocalOnly, ActionNeed.None),
+        ("add_tool", LocalOnly, ActionNeed.None),
+        ("remove_tool", LocalOnly, ActionNeed.None),
+        ("refresh_tool_models", LocalOnly, ActionNeed.None),
+        ("tool_login", LocalOnly, ActionNeed.None),
+        ("finish_tools_setup", LocalOnly, ActionNeed.None),
     ];
 
     [Fact]
     public void Registry_has_every_action_in_order_with_its_rights_and_needs()
     {
-        Assert.Equal(57, ActionRegistry.All.Count);
+        Assert.Equal(65, ActionRegistry.All.Count);
         Assert.Equal(Expected, ActionRegistry.All.Select(a => (a.Name, a.RemoteOk, a.Need)));
         Assert.Equal(20, ActionRegistry.All.Count(a => a.RemoteOk));
     }

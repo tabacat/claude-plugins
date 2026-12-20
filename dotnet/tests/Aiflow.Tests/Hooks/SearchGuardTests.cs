@@ -299,6 +299,7 @@ public sealed class SearchGuardHookTests : HookCase
             ["mode"] = "deny",
             ["explorer"] = "aiflow",
             ["root"] = root,
+            ["window"] = entry["window"]!.DeepClone(), // the launch window of the session: the statusline shows it
         };
         Assert.Equal([sid], Files().Keys);
         Assert.True(JsonNode.DeepEquals(expected, Files()[sid]), Files()[sid].ToJsonString());

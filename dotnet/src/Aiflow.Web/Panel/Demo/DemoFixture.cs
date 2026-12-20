@@ -53,7 +53,17 @@ public static class DemoFixture
         (ConsoleName, ConsoleBoard),
         // one board with a task row in every state of the design's «Строка задачи — все состояния» (RowsBoard)
         (RowsName, now => [RowsBoard(now)]),
+        // the first open of the panel: the wizard of the agent CLIs (get_tools answers setup_done false)
+        (ToolSetupName, now => Board(now, GoalView.Board)),
+        // the «Tools» card with a disabled CLI and one the user added
+        (ToolStatesName, now => Board(now, GoalView.Board)),
     ];
+
+    /// <summary>The scenario of the first-run wizard of the agent CLIs.</summary>
+    public const string ToolSetupName = "toolsetup";
+
+    /// <summary>The scenario of the «Tools» card with the states the board does not show (disabled, added).</summary>
+    public const string ToolStatesName = "toolstates";
 
     /// <summary>The scenario with a task row in every state of the design (the measured board of the rows).</summary>
     public const string RowsName = "rows";
@@ -134,6 +144,68 @@ public static class DemoFixture
         ["claude_usage_poll"] = true,
         ["opencode_key_set"] = true,
     };
+
+    /// <summary>
+    /// The answer of <c>get_tools</c> and of the other tool actions. The board: the rows of the design (three connected,
+    /// a login needed, not installed, an error); <see cref="ToolStatesName"/>: Codex disabled and an added CLI;
+    /// <see cref="ToolSetupName"/>: the wizard is not answered yet. Paths are neutral.
+    /// </summary>
+    public static JsonObject Tools(string scenario)
+    {
+        static JsonObject Row(string id, string name, string abbr, string state, string? version, string? path, string? login,
+            string install, string? error, string[] models, string[] usedBy, JsonObject? plugin = null) => new()
+            {
+                ["id"] = id,
+                ["name"] = name,
+                ["abbr"] = abbr,
+                ["custom"] = false,
+                ["enabled"] = state != "off" && state != "missing" || usedBy.Length > 0,
+                ["state"] = state,
+                ["version"] = version,
+                ["path"] = path,
+                ["login"] = login,
+                ["install"] = install,
+                ["error"] = error,
+                ["models"] = new JsonArray([.. models.Select(m => (JsonNode?)m)]),
+                ["models_at"] = models.Length > 0 && id != "claude" ? "2026-12-20T09:40:00+00:00" : null,
+                ["models_error"] = null,
+                ["plugin"] = plugin,
+                ["used_by"] = new JsonArray([.. usedBy.Select(r => (JsonNode?)r)]),
+            };
+
+        var setup = scenario == ToolSetupName;
+        var states = scenario == ToolStatesName;
+        var tools = new JsonArray
+        {
+            Row("claude", "Claude Code", "CC", "ok", "2.1.4", @"C:\Users\…\.local\bin\claude.exe", Lang.L("выполнен", "signed in"),
+                "npm install -g @anthropic-ai/claude-code", null, ["opus", "sonnet", "haiku", "fable"],
+                ["planner", "worker", "discuss", "ask", "coordinator", "goal"], new JsonObject { ["installed"] = true, ["version"] = "3f9c2e1" }),
+            Row("opencode", "opencode", "oc", "ok", "1.4.2", @"C:\Users\…\AppData\Roaming\npm\opencode.cmd",
+                Lang.L("ключ opencode Go", "opencode Go key"), "npm i -g opencode-ai@latest", null,
+                ["opencode-go/deepseek-v4.1-flash", "opencode-go/kimi-k2.5", "opencode-go/glm-5", "openrouter/qwen3-coder"], ["reviewer"]),
+            Row("codex", "Codex", "Cx", setup || states ? "off" : "ok", "0.64.0", @"C:\Users\…\AppData\Roaming\npm\codex.cmd",
+                Lang.L("выполнен", "signed in"), "npm install -g @openai/codex", null, ["gpt-5.2-codex", "gpt-5.2", "gpt-5.2-mini"], []),
+            Row("gemini", "Gemini CLI", "Gm", setup ? "off" : "login", "0.21.0", @"C:\Users\…\AppData\Roaming\npm\gemini.cmd",
+                Lang.L("не проверяется", "not checked"), "npm install -g @google/gemini-cli", null, ["auto", "pro", "flash", "flash-lite"], []),
+            Row("qwen", "Qwen Code", "Qw", "missing", null, null, null, "npm install -g @qwen-code/qwen-code@latest", null, [], []),
+            Row("cursor", "Cursor CLI", "Cu", setup ? "missing" : "error", null, setup ? null : @"C:\Users\…\AppData\Local\cursor-agent\cursor-agent.exe",
+                setup ? null : Lang.L("выполнен", "signed in"), "irm 'https://cursor.com/install?win32=true' | iex",
+                setup ? null : Lang.L("cursor-agent --version не ответил за 10 с. Проверьте, что он запускается из терминала, и нажмите «Повторить».",
+                    "cursor-agent --version did not answer in 10 s. Check that it starts from a terminal and press “Retry”."), [], []),
+        };
+        if (states)
+        {
+            var aider = Row("custom-aider", "Aider", "AI", "ok", null, @"C:\Users\…\AppData\Roaming\Python\Scripts\aider.exe", null, string.Empty, null,
+                [], []);
+            aider["custom"] = true;
+            aider["install"] = null;
+            aider["run"] = "aider --model {model} --message-file {prompt}";
+            aider["models_command"] = null;
+            tools.Add(aider);
+        }
+
+        return new JsonObject { ["tools"] = tools, ["setup_done"] = !setup };
+    }
 
     /// <summary>The answer of <c>check_update</c>: a newer release is out.</summary>
     public static JsonObject CheckUpdate() => new()

@@ -149,6 +149,12 @@ public abstract class CliCase : IDisposable
 
     protected FakePanel Panel { get; } = new();
 
+    /// <summary>The wakes the commands sent to the service (<c>ServiceClient.Poke</c>): project keys, in order.</summary>
+    protected List<string> Pokes { get; } = [];
+
+    /// <summary>Runs on each wake, e.g. to start the sessions the pass would start.</summary>
+    protected Action? OnPoke { get; set; }
+
     /// <summary>The address of the running panel; empty: no service.</summary>
     protected string PanelUrl { get; set; } = string.Empty;
 
@@ -216,6 +222,9 @@ public abstract class CliCase : IDisposable
     protected CliSeams Seams => new()
     {
         RepoRoot = RepoRoot,
+        RepoRootOf = dir => Path.GetFullPath(dir).StartsWith(Path.GetFullPath(Root), StringComparison.OrdinalIgnoreCase)
+            ? Root
+            : throw new AiflowError("not a git repository"),
         CurrentDirectory = () => Tmp,
         RunProcess = Runner.Run,
         Need = program => program,
@@ -226,7 +235,11 @@ public abstract class CliCase : IDisposable
         Sleep = Sleeps.Add,
         EnqueueWait = EnqueueWait,
         TickWait = TickWait,
-        Service = new ServiceClient(Panel, () => PanelUrl),
+        Service = new ServiceClient(Panel, () => PanelUrl, poke: root =>
+        {
+            Pokes.Add(PanelLinks.ProjectKey(root));
+            OnPoke?.Invoke();
+        }),
         Links = Links,
         RunHub = args =>
         {
