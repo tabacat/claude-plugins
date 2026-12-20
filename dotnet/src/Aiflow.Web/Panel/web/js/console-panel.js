@@ -8,7 +8,7 @@ import { blockersOf, refOf } from "./deps.js";
 import { SS_ROLE, ssContinuation, ssItems, ssRole, ssWord } from "./bricks.js";
 import { boardRepaint, setHTML } from "./render.js";
 import { conLog } from "./conlog.js";
-import { CON, CON_DOCK_KEY, CON_EXT, CON_HOME, CON_KEY, CON_NARROW, CON_OFF, CON_WIDE, conAdd, conClaim, conConnect, conDropWs, conFit, conHeld, conIcon, conKey, conOpen, conOut, conOutAdd, conOutDrop, conOutSet, conSave, conShow, conTab, conTrustWatch } from "./console.js";
+import { CON, CON_DOCK_KEY, CON_EXT, CON_HOME, CON_KEY, CON_NARROW, CON_OFF, CON_WIDE, conAction, conAdd, conCheck, conClaim, conConnect, conDropWs, conFit, conHeld, conIcon, conKey, conOpen, conOut, conOutAdd, conOutDrop, conOutSet, conSave, conShow, conTab, conTrustWatch } from "./console.js";
 
 // Сессия вкладки задачи из session_steps: сессия Claude (или ревью opencode) с sid вкладки
 export function conItemOf(c) {
@@ -273,13 +273,32 @@ export function conTick() {
   // окно консоли, у которого служба не ответила при открытии: состояние снова пришло — спросить консоли ещё раз
   if (CON_WIN && CON.gone === "offline") conWinStart();
   for (const c of CON.tabs) {
-    if (c.busy || !c.task) continue;
+    if (c.busy) continue;
+    // служба снова отвечает: консоль, связь с которой оборвалась, пока она перезапускалась, — жива ли она ещё
+    if (c.recheck && c.terminal && c.state === "running") { c.recheck = false; conCheck(c); continue; }
+    if (c.revive) { conRevive(c); continue; }
+    if (!c.task) continue;
     const t = findTask(c.project, c.task);
     if (c.state === "none") {
       if (t && t.session && t.session.id) conOpen("open_session", c.project, c.task, null, true);
     } else conFollow(c, t);
   }
   conPaint();
+}
+// Консоль шла, а служба перезапустилась (обновление приложения) и её терминала больше нет: вкладка один раз открывает
+// свою сессию снова, не меняя активную вкладку. Чат координатора и ревью opencode открываются всегда, консоль
+// `claude --resume` (её открыли «Продолжить») — тоже; attach — только если сессия задачи ещё жива: кончившуюся сессию
+// open_session открыл бы через claude --resume, такая вкладка остаётся «завершена» с «Продолжить».
+function conRevive(c) {
+  if (c.state !== "exited") { c.revive = false; return; }
+  const t = c.task ? findTask(c.project, c.task) : null;
+  if (c.task && !t) return;  // состояние ещё не пришло: следующий conTick
+  const item = c.kind === "attach" ? conItemOf(c) : null;
+  const live = !!item && (item.state === "working" || item.state === "waiting" || item.state === "idle");
+  c.revive = false;
+  if (c.kind === "attach" && !live) { conLog("revive", c, { why: "skipped: session is not live", item: item ? item.state : null }); conSave(); return; }
+  conLog("revive", c, { item: item ? item.state : null });
+  conOpen(conAction(c), c.project, c.task, c.task ? c.sid : null, true);
 }
 // Вкладка задачи в терминале, чью сессию остановило пробуждение: в состоянии есть сессия с continues == её sid —
 // вкладка сама переходит к продолжению. open_session идёт со старым sid: служба ответит moved (и покажется тост);
@@ -358,6 +377,8 @@ export async function conRestore() {
     c.sid = s.sid || null;
     c.terminal = s.terminal || null;
     c.state = s.kind === "none" && !c.terminal ? "none" : "exited";  // старое поле view: "text" не читается: вкладка в терминале «завершена»
+    // консоль шла, а служба ответила без неё (перезапускалась): conTick откроет сессию снова
+    c.revive = !!s.live && listed && !!c.terminal && !list.some(x => x.id === c.terminal);
   }
   // список идёт от старых к новым, у одной вкладки их бывает несколько (старый чат координатора, продолжение сессии):
   // идущая консоль важнее завершённой, из равных — более новая
@@ -365,9 +386,9 @@ export async function conRestore() {
     const c = conAdd(info.project, info.task || null, info.kind);
     const bound = alive(c) && c.terminal !== info.id ? list.find(x => x.id === c.terminal) : null;
     if (bound && bound.state === "running" && info.state !== "running") continue;
-    Object.assign(c, { terminal: info.id, sid: info.sid, kind: info.kind, state: info.state, exitCode: info.exitCode ?? null });
+    Object.assign(c, { terminal: info.id, sid: info.sid, kind: info.kind, state: info.state, exitCode: info.exitCode ?? null, revive: false });
   }
-  for (const c of CON.tabs) conLog("restore", c, { alive: !!alive(c) });
+  for (const c of CON.tabs) conLog("restore", c, { alive: !!alive(c), revive: !!c.revive });
   for (const c of CON.tabs) if (alive(c)) conConnect(c);
   for (const c of CON.tabs) if (c.kind === "trust" && alive(c) && c.state === "running") conTrustWatch(c);  // шаг доверия после перезагрузки панели
   CON.active = conTab(saved.active) ? saved.active : null;
