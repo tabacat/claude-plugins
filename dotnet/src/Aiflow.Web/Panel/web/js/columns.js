@@ -401,7 +401,7 @@ export function initColumns() {
   // Слушатель на перехвате: обработчики меню и окна CI, снимающие их по Escape, ещё не сработали.
   document.addEventListener("keydown", e => {
     // в консоли Escape — клавиша для сессии (прервать ход), а не для панели
-    if (e.key !== "Escape" || !S.stepsOpen || e.target.closest?.("#clog") || S.openMenu || S.openSteps || S.openGoalLog || S.ciRef || document.querySelector(".scrim:not([hidden]), #viewer:not([hidden])")) return;
+    if (e.key !== "Escape" || !S.stepsOpen || e.target.closest?.("#clog") || S.openMenu || S.openSteps || S.openGoalLog || S.ciRef || document.querySelector(".scrim:not([hidden]), #viewer:not([hidden]), #lightbox")) return;
     if (!matchMedia("(max-width: 1439px)").matches) return;
     setStepsOpen(false);
     $("stepsbtn").focus();
