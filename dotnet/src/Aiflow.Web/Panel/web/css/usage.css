@@ -102,7 +102,8 @@
 #events time { font-size: 12.5px; color: var(--faint); font-variant-numeric: tabular-nums; padding-top: 1px; }
 #events .evt { min-width: 0; line-height: 1.45; }
 #events .evp { font-size: 12px; font-weight: 600; color: var(--muted); margin-right: 8px; }
-#events li.needs_human .tx, #events li.error .tx, #events li.after_merge_failed .tx { color: var(--fail); }
-#events li.plan_ready .tx, #events li.needs_input .tx { color: var(--wait); }
+/* вид события — в data-kind, не в class: вид split совпадал с классом раскладки .split (shell.css) и ломал строку */
+#events li[data-kind="needs_human"] .tx, #events li[data-kind="error"] .tx, #events li[data-kind="after_merge_failed"] .tx { color: var(--fail); }
+#events li[data-kind="plan_ready"] .tx, #events li[data-kind="needs_input"] .tx { color: var(--wait); }
 #events .evempty { background: var(--surface); border-radius: 12px; padding: 28px; text-align: center; font-size: 13.5px; color: var(--muted); }
 

@@ -127,7 +127,7 @@ function renderEvents() {
   $("evcount").textContent = shown.length ? T(`последние ${shown.length} ${plRu(shown.length, "событие", "события", "событий")}`, `last ${shown.length} ${pl(shown.length, "event", "events")}`) : "";
   setHTML($("evlist"), shown.length
     ? groupEventsByDay(shown).map(g => `<section aria-label="${esc(g.title)}"><h2>${esc(g.title)}</h2><ol>${g.items.map(e =>
-      `<li class="${esc(e.kind)}"><time>${hm(e.at)}</time><span class="evt">${many() ? `<span class="evp">${esc(e.proj)}</span>` : ""}<span class="tx">${esc(e.text)}</span></span></li>`).join("")}</ol></section>`).join("")
+      `<li data-kind="${esc(e.kind)}"><time>${hm(e.at)}</time><span class="evt">${many() ? `<span class="evp">${esc(e.proj)}</span>` : ""}<span class="tx">${esc(e.text)}</span></span></li>`).join("")}</ol></section>`).join("")
     : `<div class="evempty">${T("Событий пока нет.", "No events yet.")}</div>`);
 }
 
