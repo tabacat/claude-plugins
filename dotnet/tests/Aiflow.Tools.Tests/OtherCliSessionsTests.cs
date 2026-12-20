@@ -97,6 +97,60 @@ public sealed class OtherCliSessionsTests : IDisposable
 
         Assert.Equal(["/fake/bin/opencode", "run", "--standalone", "--format", "json"], Argv(oc.Turns[^1])[..5]);
         Assert.Equal(["/fake/bin/opencode", "--standalone", "-s", $"ses_{sid}"], oc.Cli.Interactive(sid!));
+
+        // opencode 2 reads its own config form: rules of permissions, the MCP servers under servers
+        var config = (JsonObject)PyJson.Read(Py.Str(oc.Turns[^1]["env"]![OpencodeCli.ConfigVariable]))!;
+        Assert.Null(config["permission"]);
+        var rules = config["permissions"]!.AsArray().Select(r => (Py.Str(r!["action"]), Py.Str(r["resource"]), Py.Str(r["effect"]))).ToList();
+        Assert.Contains(("shell", "*", "allow"), rules);
+        Assert.Contains(("external_directory", "*", "deny"), rules);
+        var job = Slash(HostedSessions.JobDir(sid!));
+        Assert.Contains(("external_directory", job + "/*", "allow"), rules);
+        Assert.True(rules.IndexOf(("external_directory", "*", "deny")) < rules.IndexOf(("external_directory", job + "/*", "allow")));
+        var server = config["mcp"]!["servers"]!["aiflow"]!;
+        Assert.Equal(["aiflow", "mcp"], server["command"]!.AsArray().Select(a => Py.Str(a)));
+        Assert.False((bool)server["disabled"]!);
+    }
+
+    [Fact]
+    public void The_opencode_usage_of_a_turn_that_ended_without_its_last_step_does_not_go_to_the_next_one()
+    {
+        static JsonObject Step(string reason, long input) => new()
+        {
+            ["type"] = "step_finish",
+            ["part"] = new JsonObject { ["reason"] = reason, ["tokens"] = new JsonObject { ["input"] = input, ["output"] = 0 } },
+        };
+
+        var reader = new OpencodeEvents();
+        Assert.Null(reader.Usage(Step("tool-calls", 900)));
+        reader.NewTurn();
+
+        Assert.Equal(100L, Tokens(reader.Usage(Step("stop", 100))!["input"]));
+    }
+
+    [Fact]
+    public void A_failed_cursor_turn_keeps_the_error()
+    {
+        var cursor = new FakeAgentCli(CliCatalog.Cursor, _root) { FailTurn = true };
+        var (sid, _) = cursor.Cli.Launch(new LaunchSpec { Name = "x", Prompt = "go", Mode = "bypassPermissions" });
+
+        var record = HostedSessions.Read(sid!)!;
+        Assert.Equal((HostedSessions.Failed, "model refused"), (Py.AsString(record["status"]), Py.AsString(record["error"])));
+        Assert.Contains("! model refused", HostedSessions.Shown(sid!));
+    }
+
+    [Fact]
+    public void A_bypass_cursor_session_leaves_the_config_of_the_working_copy_alone()
+    {
+        var cursor = new FakeAgentCli(CliCatalog.Cursor, _root) { Tracked = false };
+        var path = Path.Combine(_root, ".cursor", "cli.json");
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.WriteAllText(path, """{"permissions":{"allow":["Shell(*)"],"deny":[]}}""");
+        var (sid, _) = cursor.Cli.Launch(new LaunchSpec { Name = "x", Prompt = "go", Mode = "bypassPermissions" });
+
+        Assert.True(cursor.Cli.Rm(sid!));
+
+        Assert.True(File.Exists(path));
     }
 
     [Fact]
@@ -232,6 +286,70 @@ public sealed class OtherCliSessionsTests : IDisposable
 
         var record = HostedSessions.Read(sid!)!;
         Assert.Equal((HostedSessions.Failed, "mycli: model refused"), (Py.AsString(record["status"]), Py.AsString(record["error"])));
+    }
+
+    [Fact]
+    public void After_a_failed_continuation_the_next_custom_turn_is_a_new_run_with_the_history()
+    {
+        var my = new FakeAgentCli(FakeAgentCli.MyCli.Id, _root, custom: FakeAgentCli.MyCli) { Reply = "first answer" };
+        var (sid, _) = my.Cli.Launch(new LaunchSpec { Name = "x", Prompt = "first question", Model = "m1" });
+        my.FailTurn = true;
+        my.Cli.Resume(sid!, "second question", new LaunchSpec());
+        Assert.Contains("--resume", Argv(my.Turns[^1]));
+
+        var record = HostedSessions.Read(sid!)!;
+        Assert.Equal(HostedSessions.Failed, Py.AsString(record["status"]));
+        Assert.Null(Py.AsString(record["thread_id"]));
+
+        my.FailTurn = false;
+        var (again, error) = my.Cli.Resume(sid!, "third question", new LaunchSpec());
+        Assert.Equal((sid, string.Empty), (again, error));
+        var argv = Argv(my.Turns[^1]);
+        Assert.Equal(["/fake/bin/mycli", "--model", "m1", "--message-file"], argv[..4]);
+        Assert.Contains("User: first question", my.PromptTexts[^1]);
+        Assert.EndsWith("third question", my.PromptTexts[^1]);
+    }
+
+    [Fact]
+    public void The_history_of_a_new_custom_run_keeps_the_last_entries_up_to_its_limit()
+    {
+        var my = new FakeAgentCli(FakeAgentCli.MyCli.Id, _root, custom: FakeAgentCli.MyCli)
+        {
+            PrintSession = false,
+            Reply = new string('a', CustomSessionCli.HistoryEntry * 2),
+        };
+        var (sid, _) = my.Cli.Launch(new LaunchSpec { Name = "x", Prompt = "question 0" });
+        for (var i = 1; i < 8; i++)
+        {
+            my.Cli.Resume(sid!, $"question {i}", new LaunchSpec());
+        }
+
+        var history = ((CustomSessionCli)my.Cli).History(sid!);
+
+        Assert.InRange(history.Length, CustomSessionCli.HistoryChars / 2, CustomSessionCli.HistoryChars);
+        Assert.DoesNotContain("User: question 0", history);
+        Assert.Contains("User: question 7", history);
+        Assert.Contains("a …", history); // a long answer is cut
+        Assert.DoesNotContain(new string('a', CustomSessionCli.HistoryEntry + 1), history);
+    }
+
+    [Fact]
+    public void A_custom_session_goes_on_with_its_own_commands_when_the_entry_is_edited_or_removed()
+    {
+        var my = new FakeAgentCli(FakeAgentCli.MyCli.Id, _root, custom: FakeAgentCli.MyCli);
+        var (sid, _) = my.Cli.Launch(new LaunchSpec { Name = "x", Prompt = "go" });
+
+        var edited = new FakeAgentCli(FakeAgentCli.MyCli.Id, _root, custom: FakeAgentCli.MyCli with { Resume = "other {session} {prompt}", SessionRe = "id=(\\w+)" });
+        Assert.Equal((sid, string.Empty), edited.Cli.Resume(sid!, "next", new LaunchSpec()));
+        Assert.Equal(["/fake/bin/mycli", "--resume", "abc123", "--message-file"], Argv(edited.Turns[^1])[..4]);
+
+        var removed = new FakeAgentCli(FakeAgentCli.MyCli.Id, _root);
+        Assert.Equal((sid, string.Empty), removed.Cli.Resume(sid!, "again", new LaunchSpec()));
+        Assert.Equal(["/fake/bin/mycli", "--resume", "abc123", "--message-file"], Argv(removed.Turns[^1])[..4]);
+        Assert.Equal(HostedSessions.Idle, Py.AsString(HostedSessions.Read(sid!)!["status"]));
+
+        // a new session needs the entry
+        Assert.Null(removed.Cli.Launch(new LaunchSpec { Name = "y", Prompt = "go" }).Sid);
     }
 
     [Fact]

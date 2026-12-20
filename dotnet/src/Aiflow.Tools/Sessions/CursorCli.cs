@@ -24,6 +24,10 @@ public sealed class CursorCli(string root, HostedSeams? seams = null) : HostedCl
     /// <summary>The config file of the working copy with the allow rules, relative to it.</summary>
     public const string ConfigFile = ".cursor/cli.json";
 
+    // the record key: the session wrote its rules into the config of the working copy (a session always in the mode
+    // bypassPermissions never did, and its removal leaves that file alone)
+    private const string RulesWritten = "cursor_rules";
+
     public override string Tool => CliCatalog.Cursor;
 
     protected override bool PromptInArgs => true;
@@ -132,6 +136,11 @@ public sealed class CursorCli(string root, HostedSeams? seams = null) : HostedCl
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         PyJson.Write(path, file);
         Exclude(cwd, ConfigFile);
+        if (!Py.Truthy(record[RulesWritten]))
+        {
+            record[RulesWritten] = true;
+            HostedSessions.Update(Py.Str(record["sid"]), r => r[RulesWritten] = true, Home);
+        }
     }
 
     /// <summary>
@@ -162,7 +171,7 @@ public sealed class CursorCli(string root, HostedSeams? seams = null) : HostedCl
     {
         var cwd = Py.Str(record["cwd"]);
         var path = Path.Combine(cwd, ".cursor", "cli.json");
-        if (cwd.Length == 0 || !File.Exists(path) || Tracked(cwd, ConfigFile))
+        if (!Py.Truthy(record[RulesWritten]) || cwd.Length == 0 || !File.Exists(path) || Tracked(cwd, ConfigFile))
         {
             return;
         }

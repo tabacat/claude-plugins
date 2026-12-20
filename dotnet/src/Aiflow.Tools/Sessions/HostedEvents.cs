@@ -55,6 +55,11 @@ public abstract class HostedEvents
     /// <summary>The usage of a finished turn in our kinds (input without the cached part), null for any other event.</summary>
     public abstract JsonObject? Usage(JsonObject e);
 
+    /// <summary>A new turn starts in the event log: a reader that sums the usage of a turn starts again.</summary>
+    public virtual void NewTurn()
+    {
+    }
+
     /// <summary>The lines <paramref name="e"/> completes.</summary>
     public IEnumerable<HostedLine> Feed(JsonObject e)
     {

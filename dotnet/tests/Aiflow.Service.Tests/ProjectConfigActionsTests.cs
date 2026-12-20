@@ -153,12 +153,16 @@ public sealed class ProjectConfigActionsTests : PanelCase
         {
             tools["custom-aider"] = Aiflow.Core.CliTools.CliToolConfig.Entry(
                 new Aiflow.Core.CliTools.CustomCli("custom-aider", "Aider", "aider --message-file {prompt}", null, true));
+            tools["custom-chat"] = Aiflow.Core.CliTools.CliToolConfig.Entry(new Aiflow.Core.CliTools.CustomCli("custom-chat", "Chat",
+                "aider --message-file {prompt}", null, true, "aider --resume {session} --message-file {prompt}", "session: (\\S+)"));
             return null;
         });
         // every known CLI runs sessions; a CLI the user added needs its continuation command
         (status, body) = Set(new JsonObject { ["planner_tool.complex"] = "custom-aider" });
         Assert.Equal(400, status);
         Assert.Contains("нет команды продолжения", Field(body, "planner_tool.complex"));
+        (status, body) = Set(new JsonObject { ["planner_tool.complex"] = "custom-chat", ["planner_effort.complex"] = "" });
+        Assert.True(status == 200, body.ToJsonString());
         (status, body) = Set(new JsonObject { ["planner_tool.complex"] = "cursor", ["planner_effort.complex"] = "" });
         Assert.True(status == 200, body.ToJsonString());
         // Qwen Code has no effort: the effort of the row goes empty with it

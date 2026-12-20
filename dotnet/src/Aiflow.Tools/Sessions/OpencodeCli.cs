@@ -92,11 +92,14 @@ public sealed class OpencodeCli(string root, HostedSeams? seams = null) : Hosted
 
     /// <summary>
     /// The config of the session: the rules file <paramref name="rules"/>, the aiflow MCP server and the permissions of
-    /// the mode (the form opencode 1 reads: <c>permission</c> with a pattern map for <c>external_directory</c>, the last
-    /// matching pattern wins).
+    /// the mode. opencode 1 reads <c>permission</c> with a pattern map for <c>external_directory</c> and
+    /// <c>mcp.&lt;name&gt;</c> with <c>enabled</c>; opencode 2 reads <c>permissions</c>, a list of
+    /// <c>{action, resource, effect}</c> rules (<c>bash</c> is <c>shell</c>), and <c>mcp.servers.&lt;name&gt;</c> with
+    /// <c>disabled</c> (its migration guide, <c>docs/migrate-v1</c>). In both the last matching rule wins.
     /// </summary>
     public JsonObject Config(JsonObject record, string rules, IReadOnlyList<string>? aiflow)
     {
+        var v2 = Exe() is { } exe && Opencode.Major(exe, Seams.Run) >= 2;
         var config = new JsonObject
         {
             ["$schema"] = "https://opencode.ai/config.json",
@@ -104,33 +107,51 @@ public sealed class OpencodeCli(string root, HostedSeams? seams = null) : Hosted
         };
         if (aiflow is { Count: > 0 })
         {
-            config["mcp"] = new JsonObject
+            var server = new JsonObject
             {
-                ["aiflow"] = new JsonObject
-                {
-                    ["type"] = "local",
-                    ["command"] = new JsonArray([.. aiflow.Append("mcp").Select(a => (JsonNode?)a)]),
-                    ["enabled"] = true,
-                },
+                ["type"] = "local",
+                ["command"] = new JsonArray([.. aiflow.Append("mcp").Select(a => (JsonNode?)a)]),
             };
+            server[v2 ? "disabled" : "enabled"] = !v2;
+            config["mcp"] = v2 ? new JsonObject { ["servers"] = new JsonObject { ["aiflow"] = server } } : new JsonObject { ["aiflow"] = server };
         }
 
-        JsonNode outside;
+        // the folders outside the working copy: any in the mode bypassPermissions, else the job folder and the attached ones
+        List<(string Resource, string Effect)> outside = [];
         if (Py.AsString(record["mode"]) == "bypassPermissions")
         {
-            outside = "allow";
+            outside.Add(("*", "allow"));
         }
         else
         {
-            var map = new JsonObject { ["*"] = "deny" };
+            outside.Add(("*", "deny"));
             foreach (var folder in Dirs(record).Prepend(HostedSessions.JobDir(Py.Str(record["sid"]), Home)))
             {
                 var path = Slash(Path.TrimEndingDirectorySeparator(folder));
-                map[path] = "allow";
-                map[path + "/**"] = "allow";
+                outside.AddRange([(path, "allow"), (path + "/*", "allow"), (path + "/**", "allow")]);
             }
+        }
 
-            outside = map;
+        if (v2)
+        {
+            static JsonObject Rule(string action, string resource, string effect) =>
+                new() { ["action"] = action, ["resource"] = resource, ["effect"] = effect };
+            config["permissions"] = new JsonArray([
+                Rule("edit", "*", "allow"),
+                Rule("shell", "*", "allow"),
+                Rule("webfetch", "*", "allow"),
+                .. outside.Select(o => Rule("external_directory", o.Resource, o.Effect)),
+            ]);
+            return config;
+        }
+
+        JsonNode external = outside is [("*", var all)] ? all : new JsonObject();
+        if (external is JsonObject map)
+        {
+            foreach (var (resource, effect) in outside)
+            {
+                map[resource] = effect;
+            }
         }
 
         config["permission"] = new JsonObject
@@ -138,7 +159,7 @@ public sealed class OpencodeCli(string root, HostedSeams? seams = null) : Hosted
             ["edit"] = "allow",
             ["bash"] = "allow",
             ["webfetch"] = "allow",
-            ["external_directory"] = outside,
+            ["external_directory"] = external,
         };
         return config;
     }

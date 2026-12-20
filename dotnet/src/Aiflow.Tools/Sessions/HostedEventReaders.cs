@@ -51,9 +51,11 @@ public sealed class OpencodeEvents : HostedEvents
         }
 
         var row = new JsonObject { ["input"] = _input, ["output"] = _output, ["cache_read"] = _cacheRead, ["cache_write"] = _cacheWrite };
-        _input = _output = _cacheRead = _cacheWrite = 0;
+        NewTurn();
         return row;
     }
+
+    public override void NewTurn() => _input = _output = _cacheRead = _cacheWrite = 0;
 
     protected override IEnumerable<HostedLine> Read(JsonObject e)
     {

@@ -30,8 +30,8 @@ public sealed class CustomSessionCli(string root, string toolId, CustomCli? entr
 
     protected override bool PromptInArgs => true;
 
-    // the whole command comes from TurnArgs: its first word is the program
-    protected override IReadOnlyList<string>? Program() => entry is not null && Exe(entry.Run) is not null ? [] : null;
+    // the whole command comes from TurnArgs: its first word is the program (checked by LaunchError and TurnError)
+    protected override IReadOnlyList<string>? Program() => [];
 
     protected override string? LaunchError()
     {
@@ -46,10 +46,27 @@ public sealed class CustomSessionCli(string root, string toolId, CustomCli? entr
                 $"the CLI “{entry.Name}” has no continuation command — add it in Tools");
         }
 
-        return Exe(entry.Run) is null
-            ? Lang.L($"программа CLI «{entry.Name}» не найдена: {FirstWord(entry.Run)}", $"the program of the CLI “{entry.Name}” is not found: {FirstWord(entry.Run)}")
-            : null;
+        return Missing(entry.Name, entry.Run);
     }
+
+    // a session that started goes on with the commands of its record: an edit or a removal in "Tools" applies to new
+    // sessions only
+    protected override string? TurnError(JsonObject record)
+    {
+        var name = entry?.Name ?? toolId;
+        var run = Py.AsString(record["run"]) ?? entry?.Run;
+        var resume = Py.AsString(record["resume"]) ?? entry?.Resume;
+        if (run is not { Length: > 0 } || resume is not { Length: > 0 })
+        {
+            return LaunchError();
+        }
+
+        return Missing(name, Py.AsString(record["thread_id"]) is { Length: > 0 } ? resume : run);
+    }
+
+    private string? Missing(string name, string command) => Exe(command) is null
+        ? Lang.L($"программа CLI «{name}» не найдена: {FirstWord(command)}", $"the program of the CLI “{name}” is not found: {FirstWord(command)}")
+        : null;
 
     protected override void Stamp(JsonObject record)
     {

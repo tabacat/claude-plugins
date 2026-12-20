@@ -98,6 +98,9 @@ public abstract class HostedCli(string root, HostedSeams? seams = null) : IAgent
     /// <summary>Why a new session cannot start on this CLI, or null: by default, its program is not found.</summary>
     protected virtual string? LaunchError() => Program() is null ? Lang.L($"{Tool} не найден", $"{Tool} is not found") : null;
 
+    /// <summary>Why the next turn of the session of <paramref name="record"/> cannot run, or null: by default, <see cref="LaunchError"/>.</summary>
+    protected virtual string? TurnError(JsonObject record) => LaunchError();
+
     /// <summary>Adds what the CLI keeps in a new record (a CLI the user added: its commands).</summary>
     protected virtual void Stamp(JsonObject record)
     {
@@ -260,9 +263,10 @@ public abstract class HostedCli(string root, HostedSeams? seams = null) : IAgent
     // a turn: the command into the record, then the host
     private (string? Sid, string Output) Turn(string sid, string prompt)
     {
-        if (LaunchError() is { } launchError)
+        var current = HostedSessions.Read(sid, Home);
+        if ((current is null ? LaunchError() : TurnError(current)) is { } turnError)
         {
-            return (null, launchError);
+            return (null, turnError);
         }
 
         var program = Program() ?? [];
@@ -272,7 +276,7 @@ public abstract class HostedCli(string root, HostedSeams? seams = null) : IAgent
             return (null, Lang.L("не найден исполняемый файл aiflow", "the aiflow executable is not found"));
         }
 
-        if (HostedSessions.Read(sid, Home) is { } current)
+        if (current is not null)
         {
             try
             {

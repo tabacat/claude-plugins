@@ -387,6 +387,7 @@ public static partial class HostedSessions
             if (Py.AsString(e["aiflow"]) == "turn")
             {
                 n++;
+                reader.NewTurn(); // a turn that ended without its last step leaves no usage to the next one
                 at = Py.AsString(e["prompt_at"]);
                 if (Py.AsString(e["model"]) is { Length: > 0 } m)
                 {

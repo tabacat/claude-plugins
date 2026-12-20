@@ -132,9 +132,13 @@ public static class HostedTurn
                     return;
                 }
 
+                // a failed turn may be a continuation the CLI no longer takes (the session it named is gone): the next
+                // turn is a new run with the short history, not the same continuation again
                 r["status"] = HostedSessions.Failed;
                 r["error"] = failure ?? (tail.Length > 0 ? tail : output.Count > 0 ? string.Join("\n", output)
                     : Lang.L($"ход завершился с кодом {code}", $"the turn ended with code {code}"));
+                r["thread_id"] = null;
+                r["history"] = true;
                 return;
             }
 
