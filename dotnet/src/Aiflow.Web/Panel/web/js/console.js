@@ -12,7 +12,9 @@ import { conLog } from "./conlog.js";
 // и рисует xterm.js. Закрытое окно панели консоль не останавливает: открытые вкладки и активная помнятся в
 // localStorage и восстанавливаются вместе с прокруткой. × на вкладке завершает только attach — сессия работает дальше.
 // Вкладка задачи помнит sid и снова зовёт open_session, вкладка координатора — open_orchestrator.
-export const CON = { tabs: [], active: null, wide: false };
+// mode: "tabs" — колонка показывает консоли (и «Открытых сессий нет», когда вкладок не осталось), "steps" — «Текущие шаги».
+// Закрытие последней вкладки режим не меняет: колонка остаётся той же ширины.
+export const CON = { tabs: [], active: null, wide: false, mode: "steps" };
 export const CON_KEY = "aiflow.consoles";
 // Координатор aiflow — один чат в домашней папке aiflow на все проекты: вкладка «h», проект консоли службы «~home»
 export const CON_HOME = "~home";
@@ -62,14 +64,14 @@ async function conElsewhere(terminal, quiet) {
 export function conSave() {
   if (CON_WIN) return;  // окно консоли не трогает вкладки панели
   // live: консоль шла — после перезапуска службы вкладка откроет свою сессию снова (conRestore, conRevive)
-  const tabs = CON.tabs.map(c => ({ project: c.project, task: c.task, sid: c.sid, terminal: c.terminal, kind: c.kind, live: c.state === "running" || !!c.revive }));
-  try { localStorage.setItem(CON_KEY, JSON.stringify({ tabs, active: CON.active, wide: CON.wide })); } catch (e) {}
+  const tabs = CON.tabs.map(c => ({ project: c.project, task: c.task, sid: c.sid, terminal: c.terminal, kind: c.kind, live: c.state === "running" || !!c.revive, pinned: !!c.pinned }));
+  try { localStorage.setItem(CON_KEY, JSON.stringify({ tabs, active: CON.active, wide: CON.wide, mode: CON.mode })); } catch (e) {}
 }
 export function conAdd(project, task, kind) {
   const key = conKey(project, task);
   let c = conTab(key);
   if (!c) {
-    c = { key, project, task: task || null, kind, sid: null, terminal: null, state: "none", exitCode: null, conn: "", busy: false,
+    c = { key, project, task: task || null, kind, pinned: false, sid: null, terminal: null, state: "none", exitCode: null, conn: "", busy: false,
       term: null, fit: null, el: null, ws: null };
     CON.tabs.push(c);
   }
@@ -446,6 +448,7 @@ export function conTrustWatch(c) {
 }
 export function conShow(key) {
   CON.active = conTab(key) ? key : null;
+  CON.mode = CON.active ? "tabs" : "steps";
   S.conPickOpen = false;
   if (CON.active) {
     if (!S.stepsOpen && matchMedia("(max-width: 1439px)").matches) { S.stepsOpen = true; paintSteps(); }
@@ -469,7 +472,8 @@ function conRemove(c) {
   if (c.term) c.term.dispose();
   if (c.el) c.el.remove();
   if (CON.active === c.key) CON.active = CON.tabs.length ? CON.tabs[Math.max(0, i - 1)].key : null;
-  if (!CON.active) CON.wide = false;  // последняя вкладка закрыта: колонка снова «Текущие шаги», доска на месте
+  // последняя вкладка закрыта в режиме вкладок: колонка остаётся в нём («Открытых сессий нет») и той же ширины
+  if (CON.mode !== "tabs" && !CON.active) CON.wide = false;
   conSave();
   conPaint();
   boardRepaint();
@@ -484,7 +488,6 @@ export async function conClose(key) {
   try { await api("DELETE", "/api/terminal/" + encodeURIComponent(c.terminal)); }
   catch (e) { if (!e.silent && e.status !== 404) toastErr(T("Консоль не закрылась: ", "The console did not close: ") + e.message); }
 }
-
 // «Вынести в окно»: тот же терминал службы открывается в окне /terminal/<id> (оно снова получает всю прокрутку),
 // вкладка уходит из панели без DELETE. Только у идущей консоли.
 export function conTearOff(c) {

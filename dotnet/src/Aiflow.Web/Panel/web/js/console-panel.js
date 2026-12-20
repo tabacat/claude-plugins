@@ -9,6 +9,7 @@ import { SS_ROLE, ssContinuation, ssItems, ssRole, ssWord } from "./bricks.js";
 import { boardRepaint, setHTML } from "./render.js";
 import { conLog } from "./conlog.js";
 import { CON, CON_DOCK_KEY, CON_EXT, CON_HOME, CON_KEY, CON_NARROW, CON_OFF, CON_WIDE, conAction, conAdd, conCheck, conClaim, conConnect, conDropWs, conFit, conHeld, conIcon, conKey, conOpen, conOut, conOutAdd, conOutDrop, conOutSet, conSave, conShow, conTab, conTrustWatch } from "./console.js";
+import { conMenuInit } from "./console-menu.js";
 
 // Сессия вкладки задачи из session_steps: сессия Claude (или ревью opencode) с sid вкладки
 export function conItemOf(c) {
@@ -132,7 +133,10 @@ function conTermInfo(c) {
   return { role, st: T("идёт", "running"), cls: "run" };
 }
 export function conName(c) { return c.task ? c.task : T("Координатор", "Coordinator"); }
+const CON_PIN = "M3.5 1.5h3l-.5 3 1.5 1.5h-5L4 4.5zM5 6v2.5";
 export function conPaint() {
+  // режим вкладок, а активной нет, хотя вкладки появились (открылась сама): показывается последняя
+  if (!CON_WIN && CON.mode === "tabs" && !CON.active && CON.tabs.length) CON.active = (conTab(conLastKey) || CON.tabs[0]).key;
   setHTML($("ctabs"), CON.tabs.map((c, i) => {
     const { role, cls } = conInfo(c), on = CON.active === c.key;
     const dot = c.kind === "coordinator" && cls === "run" ? "coord" : cls;
@@ -142,8 +146,9 @@ export function conPaint() {
     const label = item ? conLabel(t, item, ssItems(t)) : "";
     const tabRole = label ? label.replace(" · ", " ") : role;
     const tip = t ? `${t.title || c.task} — ${[label, role].filter(Boolean).join(", ")}` : conName(c);
-    return `<span class="ctab${on ? " on" : ""}" role="none"><button type="button" class="stab" role="tab" id="ctab${i}" aria-selected="${on}" aria-controls="cbody" data-ctab="${esc(c.key)}" title="${esc(tip)}">`
-      + `<span class="cdot ${dot}"></span><span class="l">${esc(conName(c))}${tabRole ? ` <span class="r">${esc(tabRole)}</span>` : ""}</span></button>`
+    const pin = c.pinned ? `<span class="cpin" title="${T("Закреплена", "Pinned")}">${conIcon(CON_PIN, 10)}</span>` : "";
+    return `<span class="ctab${on ? " on" : ""}${c.pinned ? " pinned" : ""}" role="none"><button type="button" class="stab" role="tab" id="ctab${i}" aria-selected="${on}" aria-controls="cbody" data-ctab="${esc(c.key)}" title="${esc(tip)}">`
+      + `<span class="cdot ${dot}"></span>${pin}<span class="l">${esc(conName(c))}${tabRole ? ` <span class="r">${esc(tabRole)}</span>` : ""}</span></button>`
       + `<button type="button" class="cx" data-cclose="${esc(c.key)}" aria-label="${esc(close)}" title="${T("Закрыть консоль (сессия продолжит работать)", "Close the console (the session keeps running)")}">${conIcon("M2 2l6 6M8 2l-6 6", 10)}</button></span>`;
   }).join(""));
   railPaint();
@@ -152,15 +157,19 @@ export function conPaint() {
   coord.setAttribute("aria-pressed", String(CON.active === "h"));
   const c = conTab(CON.active);
   const split = $("split");
-  split.classList.toggle("con", !!c);
-  // ширина колонки — по наличию консолей, а не по активной вкладке: переход консоль ↔ «Текущие шаги» её не меняет
-  split.classList.toggle("cons", CON.tabs.length > 0);
-  split.classList.toggle("wide", !!c && CON.wide);
-  $("stepstab").setAttribute("aria-selected", String(!c));
+  // режим вкладок без вкладок: «Открытых сессий нет» на месте консоли, колонка той же ширины
+  const empty = !c && !CON_WIN && CON.mode === "tabs";
+  const shown = !!c || empty;
+  split.classList.toggle("con", shown);
+  // ширина колонки — по наличию консолей и режима вкладок, а не по активной вкладке: переход консоль ↔ «Текущие шаги»
+  // и закрытие последней вкладки её не меняют
+  split.classList.toggle("cons", CON.tabs.length > 0 || shown);
+  split.classList.toggle("wide", shown && CON.wide);
+  $("stepstab").setAttribute("aria-selected", String(!shown));
   // «Вкладки» — переключатель режима над полосой вкладок; полоса видна только когда показана консоль
   const modeBtn = $("ctabsmode");
-  modeBtn.setAttribute("aria-selected", String(!!c));
-  modeBtn.disabled = !CON.tabs.length;
+  modeBtn.setAttribute("aria-selected", String(shown));
+  modeBtn.disabled = !CON.tabs.length && !shown;
   $("ctabscount").textContent = CON.tabs.length ? String(CON.tabs.length) : "";
   $("ctabs").hidden = !c;
   if (c) {
@@ -173,8 +182,12 @@ export function conPaint() {
       if (el && el.scrollIntoView) el.scrollIntoView({ block: "nearest", inline: "nearest" });
     }
   } else conScrollMark = null;
-  $("stepsbody").hidden = !!c;
+  $("stepsbody").hidden = shown;
   $("cbody").hidden = !c;
+  const ce = $("cempty");
+  ce.hidden = !empty;
+  if (empty) setHTML(ce, `<span>${T("Открытых сессий нет", "No open sessions")}</span>`
+    + (CON.wide ? `<button type="button" class="cbtn" data-cact="wide">${T("Вернуть доску", "Bring the board back")}</button>` : ""));
   for (const x of CON.tabs) if (x.el) x.el.hidden = x !== c;
   if (!c) conShownKey = null;
   if (!c) return CON_WIN ? conWinGone() : undefined;
@@ -246,6 +259,7 @@ export function conShowLast() {
   if (CON.active) return;
   const c = conTab(conLastKey) || CON.tabs[0];
   if (c) conShow(c.key);
+  else if (CON.mode !== "tabs") { CON.mode = "tabs"; conSave(); conPaint(); }
 }
 var conShownKey;  //вкладка консоли, показанная в этом окне при прошлой отрисовке (var: conPaint может идти раньше этой строки)
 // Окно активировали — получило фокус или стало видимым: показанная в нём консоль забирает размер программы
@@ -404,7 +418,9 @@ export async function conRestore() {
     c.state = s.kind === "none" && !c.terminal ? "none" : "exited";  // старое поле view: "text" не читается: вкладка в терминале «завершена»
     // консоль шла, а служба ответила без неё (перезапускалась): conTick откроет сессию снова
     c.revive = !!s.live && listed && !!c.terminal && !list.some(x => x.id === c.terminal);
+    c.pinned = !!s.pinned;
   }
+  CON.tabs.sort((a, b) => (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0));  // закреплённые — в начале (сортировка устойчива)
   // список идёт от старых к новым, у одной вкладки их бывает несколько (старый чат координатора, продолжение сессии):
   // идущая консоль важнее завершённой, из равных — более новая
   for (const info of list) {
@@ -417,7 +433,9 @@ export async function conRestore() {
   for (const c of CON.tabs) if (alive(c)) conConnect(c);
   for (const c of CON.tabs) if (c.kind === "trust" && alive(c) && c.state === "running") conTrustWatch(c);  // шаг доверия после перезагрузки панели
   CON.active = conTab(saved.active) ? saved.active : null;
-  CON.wide = !!saved.wide && !!CON.active;
+  // режим вкладок без вкладок («Открытых сессий нет») тоже запоминается
+  CON.mode = CON.active || (saved.mode === "tabs" && !CON.tabs.length) ? "tabs" : "steps";
+  CON.wide = !!saved.wide && CON.mode === "tabs";
   // окно консоли вернуло её, но ни одна панель не ответила, и панелью стало само окно: показать эту вкладку
   let docked = null;
   try { docked = sessionStorage.getItem(CON_DOCK_KEY); sessionStorage.removeItem(CON_DOCK_KEY); } catch (e) {}
@@ -439,4 +457,5 @@ export function initConsolePanel() {
     strip.scrollLeft += e.deltaY;
     e.preventDefault();
   }, { passive: false });
+  conMenuInit(strip);
 }

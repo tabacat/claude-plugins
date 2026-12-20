@@ -594,7 +594,7 @@ public sealed partial class PanelTests : IDisposable
         // the column width follows whether consoles are open, not the active tab: console <-> current steps keeps the width
         Assert.Contains(".split.cons { grid-template-columns: 312px minmax(0, 1fr) var(--con-w, 760px); }", consoleCss, StringComparison.Ordinal);
         Assert.DoesNotContain(".split.con {", consoleCss, StringComparison.Ordinal);
-        Assert.Contains("split.classList.toggle(\"cons\", CON.tabs.length > 0);", PanelFiles.Read("js/console-panel.js"), StringComparison.Ordinal);
+        Assert.Contains("split.classList.toggle(\"cons\", CON.tabs.length > 0 || shown);", PanelFiles.Read("js/console-panel.js"), StringComparison.Ordinal);
         Assert.Contains("classList.contains(\"cons\") ? \"con\" : \"steps\"", PanelFiles.Read("js/boot.js"), StringComparison.Ordinal);
         // the state is remembered; storage failures are swallowed
         Assert.Contains("aiflow.stepsRail", columns, StringComparison.Ordinal);
@@ -609,6 +609,30 @@ public sealed partial class PanelTests : IDisposable
         Assert.Matches(@"id=""stepstab""[\s\S]*id=""ctabsmode""[\s\S]*id=""ctabs""", ui);
         Assert.Matches(@"\.steps \.ctabs \{[^}]*overflow-x: auto;", consoleCss);
         Assert.Matches(@"\.steps \.ctab \{[^}]*min-width: \d+px; max-width: \d+px;", consoleCss);
+    }
+
+    [Fact]
+    public void Closing_the_last_console_tab_keeps_the_tabs_mode_and_the_tab_menu_exists()
+    {
+        var con = PanelFiles.Read("js/console.js");
+        var panel = PanelFiles.Read("js/console-panel.js");
+        var boot = PanelFiles.Read("js/boot.js");
+
+        // the mode is remembered and only "Current steps" (conShow(null)) leaves it; removing the last tab does not reset the width
+        Assert.Contains("mode: CON.mode", con, StringComparison.Ordinal);
+        Assert.Contains("CON.mode = CON.active ? \"tabs\" : \"steps\";", con, StringComparison.Ordinal);
+        Assert.Contains("if (CON.mode !== \"tabs\" && !CON.active) CON.wide = false;", con, StringComparison.Ordinal);
+        Assert.Contains("(CON.active || CON.mode === \"tabs\") && conShow(null)", boot, StringComparison.Ordinal);
+        // empty state in the tabs mode instead of the steps view
+        Assert.Contains("No open sessions", panel, StringComparison.Ordinal);
+        Assert.Contains("$(\"stepsbody\").hidden = shown;", panel, StringComparison.Ordinal);
+        Assert.Contains("id=\"cempty\"", PanelFiles.Read("ui.html"), StringComparison.Ordinal);
+        // the tab menu: close the other (not pinned) tabs, pin and unpin; a pinned tab is saved with the tabs
+        var menu = PanelFiles.Read("js/console-menu.js");
+        Assert.Contains("\"contextmenu\"", menu, StringComparison.Ordinal);
+        Assert.Contains("data-cmenu=\"others\"", menu, StringComparison.Ordinal);
+        Assert.Contains("pinned: !!c.pinned", con, StringComparison.Ordinal);
+        Assert.Contains("c.key !== key && !c.pinned", menu, StringComparison.Ordinal);
     }
 
     [Fact]

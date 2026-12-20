@@ -111,7 +111,7 @@ export function initBoot() {
   document.addEventListener("click", e => {
     // открытый список сессий закрывает любой щелчок мимо него
     if (S.conPickOpen && !e.target.closest(".cpick, .cpickbtn")) { S.conPickOpen = false; conPaint(); }
-    if (e.target.closest("#stepstab")) return CON.active && conShow(null);
+    if (e.target.closest("#stepstab")) return (CON.active || CON.mode === "tabs") && conShow(null);
     if (e.target.closest("#ctabsmode")) return conShowLast();
     if (e.target.closest("#coordbtn")) { railSet(false); return conOpenHome(); }
     // свёрнутая колонка: доска снова на месте
@@ -124,7 +124,7 @@ export function initBoot() {
       return pc && pc.task && conItem(pc.project, pc.task, pk.dataset.cpick);
     }
     if (e.target.closest("#railexp")) return railSet(false);
-    if (e.target.closest("#railsteps")) { railSet(false); return CON.active && conShow(null); }
+    if (e.target.closest("#railsteps")) { railSet(false); return (CON.active || CON.mode === "tabs") && conShow(null); }
     const rc = e.target.closest("[data-railcon]");
     if (rc) { railSet(false); return conShow(rc.dataset.railcon); }
     const ct = e.target.closest("[data-ctab]");
@@ -135,6 +135,7 @@ export function initBoot() {
     if (cg) { CON.wide = false; conSave(); conPaint(); return gotoTask(cg.dataset.cgoto); }
     const ca = e.target.closest("[data-cact]");
     if (ca && ca.dataset.cact === "panel") return location.assign("/");
+    if (ca && ca.dataset.cact === "wide") { CON.wide = !CON.wide; conSave(); return conPaint(); }  // и в «Открытых сессий нет»
     const c = ca && conTab(CON.active);
     if (!c) return;
     const a = ca.dataset.cact;
