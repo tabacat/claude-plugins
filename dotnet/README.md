@@ -123,7 +123,15 @@ only read the request and call it).
   `404 unknown_project` (unknown, not initialized or `remote: false` in its config), the same for `tick`.
   `open_session`, `open_orchestrator` and `open_reviewer` open a terminal tab (Windows Terminal window `aiflow`, else
   `cmd`; Terminal on macOS; `x-terminal-emulator`, `gnome-terminal`, `konsole` or `xterm` on Linux); `open_url` opens only
-  `http`/`https` links; `open_folder` opens the project root in the file manager.
+  `http`/`https` links; `open_folder` opens the project root in the file manager; `open_attached_folder` (`value`: a
+  path) opens only a folder from the project's `folders` that is on disk.
+  Attached folders (`folders` of `.aiflow/config.json`, `AttachedFolders` in `Aiflow.Core`): folders outside the
+  repository with `path`, `label`, `description`, `access` (`read`/`write`) and `roles` (`planner`, `worker`,
+  `reviewer`). A launch of such a role gets a prompt block and `--add-dir` for each folder on disk (a missing one is
+  `folder_missing` in the task log); `write` folders are extra roots of the write fence; the opencode reviewer gets the
+  block, `external_directory` permission and the mark "changed after the plan" (against `folder_times` recorded at the
+  planner launch). `/api/state` has `projects[].folders` with `status`, `files`, `files_capped`, `modified`; the remote
+  snapshot drops their paths.
   `GET /api/wait?gen=N` answers `{"gen": M}` after a change of the panel state or after 25 s (at once when `gen` is
   not an integer). The service panel (`AuthMode.Local(token, port)`, `service: true` in `/api/state`) also has
   `POST /api/notify` (and its `OPTIONS` preflight, CORS `*`): the notify token in `X-Aiflow-Token` or `?token=`

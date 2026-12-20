@@ -111,6 +111,7 @@ public sealed class TaskSchemaTests
         "report_seen", "report_prev", "bounced", "nudged", "auto_resumed", "hung_jobs", "limit_hits", "limit_stopped",
         "api_retries",
         "plan_check", "plan_seen_at", "plan_questions", "hold", "plan_at", "plan_owed", "revising", "approve_hold",
+        "folder_times",
         "amendments", "amend_lost_told", "comments_seen_at", "comments_floor", "foreign_told",
         "deps_checked", "deps_published", "deps_wait_merge",
         "ready_at", "review_wait", "auto_review", "review_retried", "extra_rounds", "files_cache", "ci", "ci_checks",

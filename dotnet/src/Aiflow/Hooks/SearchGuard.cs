@@ -515,7 +515,9 @@ public static partial class SearchGuard
             string? outside;
             try
             {
-                outside = root.Length > 0 ? WriteFence.Offending(tool, toolInput, root, cwd.Length > 0 ? cwd : root) : null;
+                // the attached folders with write access are written as well
+                var extra = (info["write_roots"] as JsonArray ?? []).Select(Py.AsString).OfType<string>().Where(x => x.Length > 0);
+                outside = root.Length > 0 ? WriteFence.Offending(tool, toolInput, root, cwd.Length > 0 ? cwd : root, extra) : null;
             }
             catch (Exception)
             {

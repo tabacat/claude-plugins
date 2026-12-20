@@ -33,6 +33,9 @@ internal sealed class PlanReviewFixture : IDisposable
     /// <summary>The calls of the reviewer: the brief and the model.</summary>
     public List<(string Brief, string Model, double Idle)> Calls { get; } = [];
 
+    /// <summary>The attached folders each call of the reviewer may read.</summary>
+    public List<IReadOnlyList<string>> Folders { get; } = [];
+
     public PlanReviewSeams Seams() => new()
     {
         RepoRoot = () => P.Root,
@@ -43,6 +46,7 @@ internal sealed class PlanReviewFixture : IDisposable
         CallReviewer = (r, ctx, pr, model, brief, tmp, idle) =>
         {
             Calls.Add((brief, model, idle));
+            Folders.Add(ctx.Folders);
             return Answer is Exception e ? throw e : (JsonObject)((JsonNode)Answer).DeepClone();
         },
         Clock = Clock,
@@ -100,6 +104,22 @@ public sealed class PlanReviewMainTests : RussianTests
         Assert.DoesNotContain("- c:", brief, StringComparison.Ordinal); // finished ones do not matter
         Assert.StartsWith(PlanReview.Marker, _f.Comments[0], StringComparison.Ordinal);
         Assert.Contains(Comments.Markers, m => _f.Comments[0].Contains(m, StringComparison.Ordinal)); // not a human comment
+    }
+
+    [Fact]
+    public void PlanBriefNamesTheReviewersAttachedFolders()
+    {
+        var design = Directory.CreateDirectory(Path.Combine(_f.P.Tmp, "design")).FullName;
+        var path = Path.Combine(_f.P.Root, ".aiflow", "config.json");
+        var cfg = PyJson.Read(path) as JsonObject ?? [];
+        cfg["folders"] = new JsonArray(
+            new JsonObject { ["path"] = design, ["label"] = "UI", ["description"] = "mockups", ["roles"] = new JsonArray("reviewer") });
+        PyJson.Write(path, cfg);
+
+        var (code, _, _) = _f.Run();
+        Assert.Equal(0, code);
+        Assert.Contains($"- UI — {design} (read-only): mockups", _f.Calls[0].Brief, StringComparison.Ordinal);
+        Assert.Equal([design], _f.Folders[0]);
     }
 
     [Fact]

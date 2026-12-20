@@ -24,6 +24,7 @@ public sealed class ReviewMainTests : RussianTests
     private readonly TempProject _p = new();
     private readonly FakeReviewRunner _r;
     private readonly List<string> _reviewerCalls = [];
+    private readonly List<IReadOnlyList<string>> _reviewerFolders = [];
     private JsonObject _answer = J("""{"summary": "ок", "comments": [], "threads": []}""");
 
     public ReviewMainTests()
@@ -99,7 +100,10 @@ public sealed class ReviewMainTests : RussianTests
         WorkTop = () => Root,
         Runner = (_, _, _, _) => _r,
         CallReviewer = (r, ctx, pr, rnd, maxRounds, model, brief, tmp, idle, timeout, cancel, resume) =>
-            Reviewer(new ReviewerCallInfo(brief, cancel, resume)),
+        {
+            _reviewerFolders.Add(ctx.Folders);
+            return Reviewer(new ReviewerCallInfo(brief, cancel, resume));
+        },
         PatchId = PatchId,
         CommitExists = CommitExists,
         ChecksAppear = ChecksAppear,
@@ -792,6 +796,43 @@ public sealed class ReviewMainTests : RussianTests
         Assert.Contains("do not read again what did not change", brief, StringComparison.Ordinal);
         Assert.DoesNotContain("Read yourself: the PR description", brief, StringComparison.Ordinal); // in the full brief, for a new session
         Assert.Contains("Read yourself: the PR description", calls[0].Brief, StringComparison.Ordinal);
+    }
+
+    /// <summary>A folder attached for the reviewer, changed after the plan, and one for the worker only.</summary>
+    private string AttachFolders()
+    {
+        var design = Directory.CreateDirectory(Path.Combine(_p.Tmp, "design")).FullName;
+        var path = Path.Combine(Root, ".aiflow", "config.json");
+        var cfg = PyJson.Read(path) as JsonObject ?? [];
+        cfg["folders"] = new JsonArray(
+            new JsonObject { ["path"] = design, ["label"] = "UI", ["description"] = "mockups", ["roles"] = new JsonArray("reviewer") },
+            new JsonObject { ["path"] = Path.Combine(_p.Tmp, "data"), ["label"] = "Data", ["roles"] = new JsonArray("worker") });
+        PyJson.Write(path, cfg);
+        Patch("a", new JsonObject
+        {
+            [TaskKeys.FolderTimes] = new JsonObject { [AttachedFolders.Norm(design)] = "2000-01-01T00:00:00+00:00" },
+        });
+        return design;
+    }
+
+    [Fact]
+    public void ReviewerBriefNamesItsAttachedFoldersAndTheRunMayReadThem()
+    {
+        var design = AttachFolders();
+        Assert.Equal("approved", Status());
+        Assert.Contains($"- UI — {design} (read-only): mockups — changed after the plan", _reviewerCalls[0], StringComparison.Ordinal);
+        Assert.DoesNotContain(Path.Combine(_p.Tmp, "data"), _reviewerCalls[0], StringComparison.Ordinal); // the worker's folder
+        Assert.Equal([design], _reviewerFolders[0]);
+    }
+
+    [Fact]
+    public void SecondRoundBriefNamesTheAttachedFoldersToo()
+    {
+        var design = AttachFolders();
+        var calls = SecondRound();
+        Assert.Equal("approved", Status());
+        Assert.Contains($"- UI — {design} (read-only)", calls[0].Resume!.Value.Input, StringComparison.Ordinal);
+        Assert.Equal([design], _reviewerFolders[0]);
     }
 
     [Fact]

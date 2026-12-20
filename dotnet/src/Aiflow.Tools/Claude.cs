@@ -15,18 +15,20 @@ public interface IClaude
     /// <c>launch</c>: starts a background session; returns its short id (null on failure) and the output of claude.
     /// <paramref name="window"/> is the context window in tokens (0: the default); a null <paramref name="prompt"/>
     /// starts the session without a model turn; <paramref name="system"/> is added to the system prompt. A null
-    /// <paramref name="agent"/> starts the plain Claude Code session (no <c>--agent</c>).
+    /// <paramref name="agent"/> starts the plain Claude Code session (no <c>--agent</c>). Each of
+    /// <paramref name="dirs"/> is an <c>--add-dir</c>: a folder outside the working copy the session may use.
     /// </summary>
     (string? Sid, string Output) Launch(string? agent, string name, string? prompt, string? model = null, string? effort = null,
-        string? mode = null, string? worktree = null, long window = 0, string? system = null);
+        string? mode = null, string? worktree = null, long window = 0, string? system = null, IReadOnlyList<string>? dirs = null);
 
     /// <summary>
     /// <c>resume</c>: wakes the session <paramref name="sessionId"/> with <paramref name="prompt"/> in the folder
     /// <paramref name="cwd"/> (the project root when it does not exist), with the model and effort it had. A null
-    /// <paramref name="prompt"/> brings the conversation back without a model turn.
+    /// <paramref name="prompt"/> brings the conversation back without a model turn. <paramref name="dirs"/>: as in
+    /// <see cref="Launch"/>.
     /// </summary>
     (string? Sid, string Output) Resume(string sessionId, string? prompt, string? mode = null, string? cwd = null,
-        string? model = null, string? effort = null, long window = 0, string? name = null);
+        string? model = null, string? effort = null, long window = 0, string? name = null, IReadOnlyList<string>? dirs = null);
 
     /// <summary><c>logs</c>: the end of the session's log (6000 characters).</summary>
     string Logs(string sid);
@@ -128,9 +130,11 @@ public sealed partial class Claude : IClaude
     }
 
     public (string? Sid, string Output) Launch(string? agent, string name, string? prompt, string? model = null,
-        string? effort = null, string? mode = null, string? worktree = null, long window = 0, string? system = null)
+        string? effort = null, string? mode = null, string? worktree = null, long window = 0, string? system = null,
+        IReadOnlyList<string>? dirs = null)
     {
         var cmd = new List<string> { Bin, "--bg" };
+        AddDirs(cmd, dirs);
         if (agent is not null)
         {
             cmd.AddRange(["--agent", agent]);
@@ -165,9 +169,11 @@ public sealed partial class Claude : IClaude
     }
 
     public (string? Sid, string Output) Resume(string sessionId, string? prompt, string? mode = null, string? cwd = null,
-        string? model = null, string? effort = null, long window = 0, string? name = null)
+        string? model = null, string? effort = null, long window = 0, string? name = null, IReadOnlyList<string>? dirs = null)
     {
-        var cmd = new List<string> { Bin, "--resume", sessionId, "--bg", "--settings", ClaudeEnv.SessionSettings };
+        var cmd = new List<string> { Bin, "--resume", sessionId, "--bg" };
+        AddDirs(cmd, dirs);
+        cmd.AddRange(["--settings", ClaudeEnv.SessionSettings]);
         if (!string.IsNullOrEmpty(name))
         {
             // without a name Claude Code names the resumed session after the topic, and the task's tab is lost
@@ -222,6 +228,16 @@ public sealed partial class Claude : IClaude
         if (!string.IsNullOrEmpty(effort))
         {
             cmd.AddRange(["--effort", effort]);
+        }
+    }
+
+    // --add-dir is variadic and swallows every following token up to the next option: the callers put it early,
+    // right before another option (--name, --agent, --settings), never right before the positional prompt
+    private static void AddDirs(List<string> cmd, IReadOnlyList<string>? dirs)
+    {
+        foreach (var dir in dirs ?? [])
+        {
+            cmd.AddRange(["--add-dir", dir]);
         }
     }
 
