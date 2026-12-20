@@ -20,7 +20,7 @@ import { loadStamped } from "./boot.js";
 // Кнопка проверки доступна всегда; рядом кнопка установки и ссылка на релиз, только когда проверка нашла новую версию.
 var autoChecked, verCan, verHint;
 var verLatest, verLatestUrl, verBusy;  // var: applyLang вызывает paintVer раньше этой строки
-var verUpdating, verCheckedAt;
+var verUpdating, verCheckedAt, verRecheck;  // verRecheck: канал сменился во время проверки — её ответ устарел
 // время «получены в», «проверено в»: часы и минуты по местному времени
 export function hhmm(at) { const d = new Date(at); return isNaN(d) ? "" : d.toLocaleTimeString(LOC(), { hour: "2-digit", minute: "2-digit" }); }
 // Пока версии нет: лоадер и неактивная кнопка, а не пустая строка под заголовком
@@ -101,19 +101,26 @@ async function runVerCheck(auto) {
     if (auto) { h.className = "st-hint hint busy"; h.innerHTML = ciIcon("run") + `<span class="ld">${T("Проверяю обновления…", "Checking for updates…")}</span>`; }
     else h.textContent = T("Проверяю…", "Checking…");
     const d = await postAction({ action: "check_update" });
+    if (verRecheck) return;  // ответ по прежнему каналу: не показываем, finally проверит заново
     verCheckedAt = Date.now();
     verHint = d.update ? null : { k: "latest" };  // новая версия видна в кнопке установки и ссылке
     verLatest = d.update ? d.latest || "" : "";
     verLatestUrl = d.update ? d.latest_url || "" : "";
   } catch (e) {
-    verHint = e.silent ? null : { k: "err", s: e.message };
+    if (!verRecheck) verHint = e.silent ? null : { k: "err", s: e.message };
   }
-  finally { setVerBusy(false); paintVer(); }
+  finally {
+    setVerBusy(false);
+    if (verRecheck) { verRecheck = false; runVerCheck(false); }
+    else paintVer();
+  }
 }
-// Канал обновлений сменился: найденная версия могла быть с другого канала — проверка заново
+// Канал обновлений сменился: найденная версия могла быть с другого канала — проверка заново.
+// Идёт проверка — её ответ отбрасывается, и она повторяется по новому каналу, когда закончится.
 export function recheckUpdate() {
-  if (SERVER || !verCan || verBusy) return;
+  if (SERVER || !verCan || verUpdating) return;
   verLatest = verLatestUrl = "";
+  if (verBusy) { verRecheck = true; return; }
   runVerCheck(false);
 }
 async function runVerUpdate() {
@@ -285,7 +292,7 @@ export function initVersion() {
   });
   autoChecked = false; verCan = false; verHint = null;
   verLatest = ""; verLatestUrl = ""; verBusy = false;
-  verUpdating = false; verCheckedAt = null;
+  verUpdating = false; verCheckedAt = null; verRecheck = false;
   $("verbtn").addEventListener("click", () => runVerCheck(false));
   $("verupd").addEventListener("click", () => runVerUpdate());
   paintVer();
