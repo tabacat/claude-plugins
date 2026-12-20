@@ -19,11 +19,12 @@ public sealed class MissingTool(AiflowError error) : IClaude, IGh
     public IReadOnlyDictionary<string, JsonObject> Agents() => throw Fail();
 
     public (string? Sid, string Output) Launch(string? agent, string name, string? prompt, string? model = null,
-        string? effort = null, string? mode = null, string? worktree = null, long window = 0, string? system = null) =>
-        throw Fail();
+        string? effort = null, string? mode = null, string? worktree = null, long window = 0, string? system = null,
+        IReadOnlyList<string>? dirs = null) => throw Fail();
 
     public (string? Sid, string Output) Resume(string sessionId, string? prompt, string? mode = null, string? cwd = null,
-        string? model = null, string? effort = null, long window = 0, string? name = null) => throw Fail();
+        string? model = null, string? effort = null, long window = 0, string? name = null, IReadOnlyList<string>? dirs = null) =>
+        throw Fail();
 
     public string Logs(string sid) => throw Fail();
 

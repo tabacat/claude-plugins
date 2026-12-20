@@ -169,6 +169,12 @@ public static class ReviewRound
                     }
 
                     PyJson.Write(Path.Combine(Store.StateDir(root), tid, "review.json"), file);
+                    if (status == "merge_conflict")
+                    {
+                        // the worker merges the base branch now: the review after it gets one round past the limit
+                        PyJson.Write(MergeRoundPath(root, tid), new JsonObject { ["reviews"] = ctx.Round, ["at"] = Time.Iso(clock) });
+                    }
+
                     if (Reported.Contains(status))
                     {
                         var summary = Py.Truthy(output["message"]) ? Py.Str(output["message"])
@@ -345,6 +351,14 @@ public static class ReviewRound
             if (approvedFile is not null && !reuse && File.Exists(approvedFile))
             {
                 File.Delete(approvedFile);
+            }
+
+            // a merge of the base branch was needed (merge_conflict) and no review came after it: one round more, even past the
+            // limit. The merge changes the diff, and without this round the approved PR stops at the limit
+            if (tid is not null && Py.Int((PyJson.Read(MergeRoundPath(root, tid)) as JsonObject)?["reviews"]) is { } merged
+                && done <= merged)
+            {
+                maxRounds = Math.Max(maxRounds, merged + 1);
             }
 
             if (done >= maxRounds && !reuse)
@@ -679,8 +693,10 @@ public static class ReviewRound
             var freshTask = tid is null ? null : store.Task(tid);
             var brief = ReviewTexts.BuildBrief(prNumber, pr, baseBranch, history, truncated, localDiff);
             var outside = ReviewTexts.ForeignLine(foreign);
+            var folders = Reviewer.Folders(cfg, freshTask);
+            ctx.Folders = folders.Dirs;
             brief += "\n" + ReviewTexts.TaskContract(freshTask) + "\n" + ReviewTexts.FormatAmendments(freshTask) + "\n"
-                + Threads.FormatOpenThreads(pending) + (outside.Length > 0 ? "\n" + outside : string.Empty);
+                + Threads.FormatOpenThreads(pending) + (outside.Length > 0 ? "\n" + outside : string.Empty) + folders.Block;
             // for the analysis; the reviewer does not need it
             File.WriteAllText(Path.Combine(tmp, "review-brief.md"), PyJson.TextMode(brief), new UTF8Encoding(false));
             (string Session, string Input)? resume = null;
@@ -696,7 +712,7 @@ public static class ReviewRound
                 var again = ReviewTexts.FollowupBrief(prNumber, pr, baseBranch, rnd, maxRounds, e.Head, head ?? string.Empty, history,
                     truncated);
                 resume = (e.Session, again + "\n" + ReviewTexts.FormatAmendments(freshTask) + "\n" + Threads.FormatOpenThreads(pending)
-                    + (outside.Length > 0 ? "\n" + outside : string.Empty));
+                    + (outside.Length > 0 ? "\n" + outside : string.Empty) + folders.Block);
             }
 
             ctx.SetPhase("reviewer", new JsonObject { ["round"] = rnd });
@@ -788,6 +804,9 @@ public static class ReviewRound
             return result;
         }
     }
+
+    /// <summary>The bot reviews on the PR when the round ended with <c>merge_conflict</c>: <c>{"reviews": n}</c>.</summary>
+    internal static string MergeRoundPath(string root, string tid) => Path.Combine(Store.StateDir(root), tid, "merge_round.json");
 
     /// <summary><c>{"message": text}</c>.</summary>
     private static JsonObject Message(string text) => new() { ["message"] = text };

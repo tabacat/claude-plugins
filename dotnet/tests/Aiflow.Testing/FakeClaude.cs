@@ -45,7 +45,8 @@ public sealed class FakeClaude(TimeProvider? clock = null) : IClaude
         Sessions.ToDictionary(x => x.Key, x => (JsonObject)x.Value.DeepClone());
 
     public (string? Sid, string Output) Launch(string? agent, string name, string? prompt, string? model = null,
-        string? effort = null, string? mode = null, string? worktree = null, long window = 0, string? system = null)
+        string? effort = null, string? mode = null, string? worktree = null, long window = 0, string? system = null,
+        IReadOnlyList<string>? dirs = null)
     {
         LaunchCalls++;
         if (FailLaunch)
@@ -74,12 +75,13 @@ public sealed class FakeClaude(TimeProvider? clock = null) : IClaude
         }
 
         AddSet(launch, "system", system);
+        AddDirs(launch, dirs);
         Launched.Add(launch);
         return (sid, string.Empty);
     }
 
     public (string? Sid, string Output) Resume(string sessionId, string? prompt, string? mode = null, string? cwd = null,
-        string? model = null, string? effort = null, long window = 0, string? name = null)
+        string? model = null, string? effort = null, long window = 0, string? name = null, IReadOnlyList<string>? dirs = null)
     {
         if (FailResume)
         {
@@ -112,6 +114,7 @@ public sealed class FakeClaude(TimeProvider? clock = null) : IClaude
                 resumed["window"] = window;
             }
 
+            AddDirs(resumed, dirs);
             Resumed.Add(resumed);
             return (sid, string.Empty);
         }
@@ -147,6 +150,15 @@ public sealed class FakeClaude(TimeProvider? clock = null) : IClaude
     {
         Sessions[sid]["state"] = state;
         Sessions[sid]["updatedAt"] = Time.Iso(Time.Now(_clock) - TimeSpan.FromMinutes(minutesAgo));
+    }
+
+    // only when the caller gave folders: the other launches keep their old shape
+    private static void AddDirs(JsonObject o, IReadOnlyList<string>? dirs)
+    {
+        if (dirs is { Count: > 0 })
+        {
+            o["dirs"] = new JsonArray([.. dirs.Select(d => (JsonNode?)d)]);
+        }
     }
 
     private static void AddSet(JsonObject o, string key, string? value)

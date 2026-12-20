@@ -30,6 +30,9 @@ public enum OptionKind
 
     /// <summary>The CLI of a role: an id of the registry (<c>claude</c>, <c>opencode</c>, <c>custom-…</c>).</summary>
     Tool,
+
+    /// <summary>The attached folders of the project (<see cref="AttachedFolders"/>): a list of objects.</summary>
+    Folders,
 }
 
 /// <summary>A value of a <see cref="OptionKind.Choice"/> option and its label.</summary>
@@ -85,6 +88,12 @@ public sealed record ProjectOption(string Key, OptionKind Kind)
     /// <c>test_command</c> in <c>get_settings</c>).
     /// </summary>
     public bool LocalOnly { get; init; }
+
+    /// <summary>
+    /// The key has no built-in default: it is not in <see cref="Settings.DefaultConfig"/>, an absent key means "none"
+    /// (the attached folders).
+    /// </summary>
+    public bool NoDefault { get; init; }
 }
 
 /// <summary>A row of the settings window: a label, a hint and the keys it edits.</summary>
@@ -93,9 +102,10 @@ public sealed record OptionField(string LabelRu, string LabelEn, string HintRu, 
     /// <summary>Only a project has it (its description, branch, commands); defaults for all projects would not.</summary>
     public bool ProjectOnly { get; init; }
 
-    /// <summary><c>role</c> (a tool, a model and an effort), <c>list</c> or <c>controls</c>.</summary>
+    /// <summary><c>role</c> (a tool, a model and an effort), <c>list</c>, <c>folders</c> or <c>controls</c>.</summary>
     public string Kind => Options.Any(o => o.Kind == OptionKind.Model) ? "role"
-        : Options.Any(o => o.Kind == OptionKind.List) ? "list" : "controls";
+        : Options.Any(o => o.Kind == OptionKind.List) ? "list"
+        : Options.Any(o => o.Kind == OptionKind.Folders) ? "folders" : "controls";
 }
 
 /// <summary>A section of the menu of the settings window.</summary>
@@ -253,6 +263,7 @@ public static partial class ProjectOptions
                 OptionKind.List => "list",
                 OptionKind.Model => "model",
                 OptionKind.Tool => "tool",
+                OptionKind.Folders => "folders",
                 _ => "effort",
             },
         };
@@ -434,6 +445,9 @@ public static partial class ProjectOptions
                 normalized = id;
                 return null;
 
+            case OptionKind.Folders:
+                return AttachedFolders.Check(value, out normalized);
+
             default:
                 if (Line(option with { MaxLength = 200 }, value, out var model) is { } modelError)
                 {
@@ -573,6 +587,11 @@ public static partial class ProjectOptions
                 "Нода, вошедшая в сервер aiflow, показывает ему этот проект и берёт его команды.",
                 "A node joined to an aiflow server shows it this project and takes its commands.",
                 Sw("remote")),
+            F("Подключённые папки", "Attached folders",
+                "Папки вне репозитория (дизайн, спецификации, данные), о которых узнают сессии выбранных ролей. Содержимое не копируется: сессии получают путь, метку, доступ и описание.",
+                "Folders outside the repository (design, specifications, data) that the sessions of the chosen roles are told about. Nothing is copied: the sessions get the path, label, access and description.",
+                new ProjectOption(AttachedFolders.Key, OptionKind.Folders) { LocalOnly = true, NoDefault = true })
+                with { ProjectOnly = true },
         ]),
         new("models", "Модели", "Models",
             "Для каждой роли: инструмент, затем модель из доступных в нём, затем effort. Действует на сессии, запущенные после изменения.",

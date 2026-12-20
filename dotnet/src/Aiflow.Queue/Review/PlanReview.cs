@@ -239,7 +239,9 @@ public static class PlanReview
             var others = store.Tasks().Where(o => Py.Str(o["id"]) != tid
                 && !(Py.AsString(o["state"]) is { } s && TaskStates.Terminal.Contains(s))
                 && !(Py.AsString(o["kind"]) is { } k && TaskStates.TalkKinds.Contains(k)));
-            var brief = PlanBrief(prNumber, pr, Py.Str(cfg["base_branch"]), task, others);
+            var folders = Reviewer.Folders(cfg, task);
+            ctx.Folders = folders.Dirs;
+            var brief = PlanBrief(prNumber, pr, Py.Str(cfg["base_branch"]), task, others) + folders.Block;
             var model = Py.Truthy(cfg["reviewer_model"]) ? Py.Str(cfg["reviewer_model"]) : string.Empty;
             var idle = Py.Truthy(cfg["reviewer_idle_minutes"])
                 ? double.Parse(Py.Str(cfg["reviewer_idle_minutes"]), NumberStyles.Float, CultureInfo.InvariantCulture)

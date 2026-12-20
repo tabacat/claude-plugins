@@ -196,6 +196,12 @@ public static class TaskKeys
     /// <summary>The plan was approved while the planner revised it: since when it waits.</summary>
     public const string ApproveHold = "approve_hold";
 
+    /// <summary>
+    /// The attached folders at the planner launch: normalised path → last modification (ISO UTC); the reviewer marks a
+    /// folder changed after it.
+    /// </summary>
+    public const string FolderTimes = "folder_times";
+
     // -- the user's amendments and PR comments
 
     /// <summary>Amendments: n, text, source, author, at, delivered_at.</summary>
@@ -323,7 +329,7 @@ public static class TaskKeys
         Brief, BaseFix, Answer,
         Sessions, Launching, Usage, Waits, Setup, FilesDropped, AfterMerge,
         ReportSeen, ReportPrev, Bounced, Nudged, AutoResumed, HungJobs, LimitHits, LimitStopped, ApiRetries,
-        PlanCheck, PlanSeenAt, PlanQuestions, Hold, PlanAt, PlanOwed, Revising, ApproveHold,
+        PlanCheck, PlanSeenAt, PlanQuestions, Hold, PlanAt, PlanOwed, Revising, ApproveHold, FolderTimes,
         Amendments, AmendLostTold, CommentsSeenAt, CommentsFloor, ForeignTold,
         DepsChecked, DepsPublished, DepsWaitMerge,
         ReadyAt, ReviewWait, AutoReview, ReviewRetried, ExtraRounds, FilesCache, Ci, CiChecks, PrLines, PrState,
