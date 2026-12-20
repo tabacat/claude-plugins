@@ -291,8 +291,8 @@ export function initVersion() {
     if (ss) return conItem(ss.dataset.project, ss.dataset.id, ss.dataset.sstep);
     const ext = e.target.closest("[data-ext]");  // «Во внешнем терминале»: external — Windows Terminal, не консоль панели
     if (ext) return act("open_session", ext.dataset.project, ext.dataset.id, undefined, undefined, ext.dataset.ext, true);
-    // брусок без кнопок внутри: щелчок по нему — его сессия (кнопки и ссылки внутри делают своё)
-    const bo = !e.target.closest("button, a") && e.target.closest("[data-bopen]");
+    // щелчок по бруску — его сессия; кнопки и ссылки внутри делают своё, неактивная половинка раунда — ничего
+    const bo = !e.target.closest("button, a, [aria-disabled]") && e.target.closest("[data-bopen]");
     if (bo) return conItem(bo.dataset.project, bo.dataset.id, bo.dataset.bopen);
     const fls = e.target.closest("[data-files]");
     if (fls) return addFiles(fls.dataset.project, fls.dataset.files);

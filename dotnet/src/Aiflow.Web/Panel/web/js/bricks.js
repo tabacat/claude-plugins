@@ -89,7 +89,7 @@ function stepWhen(t, i) {
   return [m ? dur(m) : "", live && !t.rounds && t.review_lock ? T("на ревью", "in review") : ""].filter(Boolean).join(" · ");
 }
 // Брусок строки (дизайн v2.2.0): один — текущий шаг, у закрытой задачи — последний; остальные шаги — в окне «Все шаги».
-// Щелчок по строке названия (и по всему бруску, если кнопок внутри нет) открывает последнюю сессию шага.
+// Щелчок по бруску (кроме кнопок внутри) открывает последнюю сессию шага, у шага без сессий — сессию головы строки.
 // opened — ключ сессии в консоли (сплошная обводка), pv — ключ, который откроет голова строки (пунктир при наведении на неё)
 export function bricks(p, t, st, extra, opened, pv) {
   const stage = rowStep(t);
@@ -97,9 +97,10 @@ export function bricks(p, t, st, extra, opened, pv) {
   const desc = describe(t, st);
   const chips = st.blockers.map(b => blockerChip(p, b)).join("") + (extra.ci || "");
   const by = st.kind === "blocked" && st.worst ? " by-" + st.worst : "";
-  // название бруска открывает то же, что голова строки, если её сессия на этом шаге; иначе последнюю сессию шага
+  // название бруска открывает то же, что голова строки, если её сессия на этом шаге; иначе последнюю сессию шага;
+  // у шага без своих сессий (сессия планировщика записана на шаг «План», а задача уже на «Обсуждении») — то же, что голова
   const list = ssOfStep(t, stage), own = list.filter(s => !s.half), now = SERVER ? null : headItem(t);
-  const target = now && now.step === stage ? now : ssLast(list);
+  const target = now && now.step === stage ? now : ssLast(list) || now;
   const rounds = stage === REVIEW ? ssRounds(p, t, opened) : "";
   // пунктир при наведении на голову строки — всегда на текущем бруске
   const ring = opened && own.some(s => s.key === opened) ? " opened" : pv ? " pv" : "";
@@ -115,8 +116,8 @@ export function bricks(p, t, st, extra, opened, pv) {
   const headIn = `<span class="bn">${esc(bname)}</span>${when ? `<span class="bt">${esc(when)}</span>` : ""}${count}`;
   const head = target ? `<button type="button" class="bh go" ${ssAttrs(p, t, target.key)} data-tip="${esc(tip)}" aria-label="${esc(S.STATIONS[stage] + ". " + openTip)}">${headIn}</button>`
     : `<span class="bh"${tip ? ` data-tip="${esc(tip)}"` : ""}>${headIn}</span>`;
-  // у бруска с кнопками внутри (раунды, метки, действия) щелчок открывает сессию только по строке названия
-  const body = target && !rounds && !chips && !extra.acts ? ` data-bopen="${esc(target.key)}" data-project="${esc(p.key)}" data-id="${esc(t.id)}"` : "";
+  // щелчок по любому месту бруска открывает сессию; кнопки внутри (раунды, метки, действия) делают своё — см. version.js
+  const body = target ? ` data-bopen="${esc(target.key)}" data-project="${esc(p.key)}" data-id="${esc(t.id)}"` : "";
   return `<div class="brick cur ${st.kind}${WIDE.has(st.kind) ? " wide" : ""}${by}${body ? " go" : ""}${ring}"${body}>`
     + head + rounds
     + (desc ? `<div class="note" data-tip="${esc(desc)}">${esc(desc)}</div>` : "")
