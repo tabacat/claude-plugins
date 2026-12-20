@@ -317,8 +317,8 @@ export async function conConnect(c) {
     let m;
     try { m = JSON.parse(e.data); } catch (x) { return; }
     if (m.type === "size") return conSize(c, m);
-    if (m.type === "exit") { c.state = "exited"; c.exitCode = m.code; conLog("exit", c, { code: m.code }); }
-    else if (m.type === "elsewhere") { c.state = "elsewhere"; conLog("elsewhere", c, { code: m.code ?? null }); }
+    if (m.type === "exit") { c.state = "exited"; c.exitCode = m.code; conLog("exit", c, { code: m.code }); conSave(); }
+    else if (m.type === "elsewhere") { c.state = "elsewhere"; conLog("elsewhere", c, { code: m.code ?? null }); conSave(); }  // live: false — кончившуюся консоль перезапуск службы не откроет
     conPaint();
   };
   ws.onclose = (e) => {
@@ -343,6 +343,7 @@ export async function conCheck(c) {
   else if (info && info.state !== "running") { c.state = info.state; c.exitCode = info.exitCode; c.conn = ""; }  // конец без события: показать его
   else c.conn = "error";
   conLog("check", c, { why: !list ? "no answer" : !info ? "gone" : info.state, code: info ? info.exitCode ?? null : null });
+  conSave();  // live в сохранённых вкладках: кончилась — false, пропала при перезапуске службы — true (revive)
   conPaint();
 }
 

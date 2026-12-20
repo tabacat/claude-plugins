@@ -293,6 +293,8 @@ function conRevive(c) {
   if (c.state !== "exited") { c.revive = false; return; }
   const t = c.task ? findTask(c.project, c.task) : null;
   if (c.task && !t) return;  // состояние ещё не пришло: следующий conTick
+  // служба только что запустилась и ещё читает сессии: живые сессии пока выглядят кончившимися — ждать
+  if (c.kind === "attach" && (project(c.project) || {}).sessions_loading) return;
   const item = c.kind === "attach" ? conItemOf(c) : null;
   const live = !!item && (item.state === "working" || item.state === "waiting" || item.state === "idle");
   c.revive = false;
