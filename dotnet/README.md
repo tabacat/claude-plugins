@@ -30,8 +30,8 @@ holds what the test projects share: `FakeClaude`, `FakeGh`, `RecordingRunner`, `
 `aiflow --version` prints the app version, which CI passes with `-p:Version=` (`.github/scripts/app-version.sh`):
 - a stable release `MAJOR.MINOR.PATCH`: the previous stable tag of `AppVersionPrefix` (`Directory.Build.props`) plus
   one, or `MAJOR.MINOR.0` for a new prefix;
-- a pre-release `<next stable>-<n>.g<sha7>` (for example `2.3.0-12.gabc1234`): `n` commits since the previous stable
-  tag (or since the commit that changed the prefix) and the short commit. It sorts above the previous stable release
+- a pre-release `<next stable>-<n>.g<sha7>` (for example `2.3.0-12.gabc1234`): `n` counts the commits from 1 (the
+  commit of the previous stable tag, or the commit that changed the prefix, is 1) and the short commit. It sorts above the previous stable release
   and below the next one (SemVer).
 
 A local build is `0.0.0-dev`: it never asks for an update and `aiflow doctor --hook --min-version` never warns about

@@ -6,8 +6,9 @@
 # yet.
 #   stable      the next stable version, e.g. 2.3.0. When HEAD itself carries a stable tag of the prefix (a re-run of
 #               a stable release), that tag.
-#   prerelease  <next stable>-<n>.g<sha7>, e.g. 2.3.0-12.gabc1234: n is the number of commits since the newest stable
-#               tag of the prefix, or since the commit that changed the AppVersionPrefix line when there is none. SemVer
+#   prerelease  <next stable>-<n>.g<sha7>, e.g. 2.3.0-12.gabc1234: n counts from 1: the commit of the newest stable
+#               tag of the prefix, or the commit that changed the AppVersionPrefix line when there is none, is 1, each
+#               later commit adds one. SemVer
 #               sorts it above the last stable and below the next stable, and by n among pre-releases of one version.
 #               The `g` keeps a hash of digits only from being a numeric identifier.
 #
@@ -44,7 +45,7 @@ fi
 if [ "$mode" = stable ]; then
   echo "$next"
 else
-  n=$(git rev-list --count "$from..HEAD")
+  n=$(($(git rev-list --count "$from..HEAD") + 1))
   sha=$(git rev-parse HEAD | cut -c1-7)
   echo "$next-$n.g$sha"
 fi

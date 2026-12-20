@@ -41,19 +41,19 @@ commit two
 props 2.3
 git add dotnet/Directory.Build.props
 commit "prefix 2.3"
-check "first prefix commit, prerelease" "2.3.0-0.g$(sha7)" "$(v)"
+check "first prefix commit, prerelease" "2.3.0-1.g$(sha7)" "$(v)"
 check "first prefix commit, stable" "2.3.0" "$(v stable)"
 commit a
 commit b
-check "two commits after the prefix" "2.3.0-2.g$(sha7)" "$(v prerelease)"
+check "two commits after the prefix" "2.3.0-3.g$(sha7)" "$(v prerelease)"
 
-# A stable tag of the prefix: the next version is PATCH+1, n counts from the tag.
+# A stable tag of the prefix: the next version is PATCH+1, n counts from the tag (the tagged commit is 1).
 git tag 2.3.0
 check "stable re-run on the tagged commit" "2.3.0" "$(v stable)"
-check "prerelease on the tagged commit" "2.3.1-0.g$(sha7)" "$(v)"
+check "prerelease on the tagged commit" "2.3.1-1.g$(sha7)" "$(v)"
 commit c
 check "after the stable tag, stable" "2.3.1" "$(v stable)"
-check "after the stable tag, prerelease" "2.3.1-1.g$(sha7)" "$(v)"
+check "after the stable tag, prerelease" "2.3.1-2.g$(sha7)" "$(v)"
 
 # PATCH sorts numerically (2.3.10 above 2.3.9); pre-release tags and other tags do not count.
 git tag 2.3.9
@@ -64,11 +64,11 @@ git tag prerelease
 git tag app-v9.9.9
 commit e
 check "numeric PATCH order" "2.3.11" "$(v stable)"
-check "numeric PATCH order, prerelease" "2.3.11-1.g$(sha7)" "$(v)"
+check "numeric PATCH order, prerelease" "2.3.11-2.g$(sha7)" "$(v)"
 
 # The count is a separate dot-separated number, so SemVer compares it numerically (the app's version comparison has
 # its own tests).
-for i in $(seq 9); do commit "x$i"; done
+for i in $(seq 8); do commit "x$i"; done
 check "two-digit count" "2.3.11-10.g$(sha7)" "$(v)"
 
 if v bogus >/dev/null 2>&1; then
