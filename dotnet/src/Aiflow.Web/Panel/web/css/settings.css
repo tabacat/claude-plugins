@@ -105,6 +105,11 @@ button.tl-copy { min-height: 28px; height: 28px; font-size: 12.5px; padding: 0 1
 .st-pstate.st-warn { color: var(--st-warn); }
 .st-pstate.st-err { color: var(--w-fail); }
 .st-opens { display: flex; flex-direction: column; gap: 8px; }
+.st-chanrow { display: flex; flex-direction: column; gap: 8px; margin-top: 4px; }
+.st-sublbl { font-size: 13.5px; font-weight: 600; }
+.st-chans { flex-direction: row; }
+.st-chans .st-opt { flex: 1 1 0; }
+@media (max-width: 720px) { .st-chans { flex-direction: column; } }
 .st-opt { display: flex; align-items: flex-start; justify-content: flex-start; gap: 12px; padding: 12px 14px; min-height: 0; border-radius: 10px;
   color: var(--ink); background: var(--surface); border: 1px solid var(--rule); white-space: normal; line-height: 1.45; font-weight: 400; }
 .st-opt:hover { background: var(--surface); border-color: var(--ctl-hover); }

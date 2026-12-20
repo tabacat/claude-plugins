@@ -200,12 +200,6 @@
         <label for="sttick" data-en="Queue poll interval">Интервал опроса очереди</label>
         <span class="st-inl"><input id="sttick" class="st-in st-num" type="number" min="10" step="1"><span class="st-hint" data-en="s">с</span></span>
         <span></span><span class="st-hint" data-en="How often the queue checks tasks, PRs and CI in all projects. Less often means fewer GitHub requests, but events arrive later. At least 10 s.">Как часто очередь проверяет задачи, PR и CI во всех проектах. Реже — меньше запросов к GitHub, но события доходят позже. Не меньше 10 с.</span>
-        <label for="stchan" data-en="Update channel">Канал обновлений</label>
-        <span><select id="stchan" class="st-sel" style="width:200px">
-          <option value="stable" data-en="Stable">Стабильный</option>
-          <option value="prerelease" data-en="Pre-release">Предварительный</option>
-        </select></span>
-        <span></span><span class="st-hint" data-en="Stable: only stable releases. Pre-release: also the newest build of master, whichever version is higher.">Стабильный — только стабильные выпуски. Предварительный — ещё и свежая сборка master, какая из версий выше.</span>
       </div>
       <span class="st-hint st-err" id="stgenerr" hidden></span>
     </section>
@@ -214,13 +208,15 @@
       <h2 id="st-ver-h" data-en="Version and updates">Версия и обновления</h2>
       <div class="st-line" id="verrow">
         <span class="st-ver"><b>aiflow <span id="vertext"></span></b><span class="st-muted" id="verstate"></span></span>
-        <span class="st-inl" id="verupdrow" hidden>
-          <button type="button" class="primary" id="verupd"></button>
-          <a id="verlink" class="st-link" target="_blank" rel="noopener"></a>
-        </span>
-        <button type="button" id="verbtn" hidden>Проверить обновление</button>
+        <button type="button" class="primary" id="verupd" hidden></button>
+        <button type="button" id="verbtn" hidden>Проверить обновления</button>
+        <a id="verlink" class="st-link" target="_blank" rel="noopener" hidden></a>
       </div>
       <span class="st-hint" id="verhint" style="white-space:pre-line"></span>
+      <div class="st-chanrow" id="chanrow">
+        <span class="st-sublbl" id="stchan-h" data-en="Update channel">Канал обновлений</span>
+        <div role="radiogroup" class="st-opens st-chans" id="stchan" aria-labelledby="stchan-h"></div>
+      </div>
     </section>
 
     <section class="st-card" id="st-tools" aria-labelledby="st-tools-h">
