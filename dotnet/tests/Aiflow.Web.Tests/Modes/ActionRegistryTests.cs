@@ -59,6 +59,7 @@ public sealed class ActionRegistryTests
         ("set_limits_warn_percent", LocalOnly, ActionNeed.None),
         ("set_limits_pace_notify", LocalOnly, ActionNeed.None),
         ("set_limits_on_exhausted", LocalOnly, ActionNeed.None),
+        ("set_claude_usage_poll", LocalOnly, ActionNeed.None),
         ("set_opencode_key", LocalOnly, ActionNeed.None),
         ("refresh_limits", LocalOnly, ActionNeed.None),
         ("get_machine_settings", LocalOnly, ActionNeed.None),
