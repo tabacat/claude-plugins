@@ -297,6 +297,20 @@ public sealed class CancelCommandTests : ControlCase
     }
 
     [Fact]
+    public void WithDependentsCancelsTheTasksThatDependOnIt()
+    {
+        Add("a");
+        Add("b", new JsonObject { ["depends_on"] = new JsonArray("a") });
+        Add("c", new JsonObject { ["depends_on"] = new JsonArray("b") });
+        Assert.NotEqual(0, Run("cancel", "a").Code); // without the flag a dependent refuses the cancel
+        Assert.Equal("new", State("a"));
+
+        Assert.Equal((0, "Сняты: a, b, c\n", ""), Run("cancel", "a", "--with-dependents"));
+        Assert.Equal(["cancelled", "cancelled", "cancelled"], new[] { State("a"), State("b"), State("c") });
+        Assert.Contains("b: снята вместе с a", EventTexts("cancelled"));
+    }
+
+    [Fact]
     public void NewTaskHasNoStageInTheEvent()
     {
         Add("n");

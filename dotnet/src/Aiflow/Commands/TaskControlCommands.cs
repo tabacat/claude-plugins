@@ -30,10 +30,16 @@ public static class TaskControlCommands
         }
 
         var warnings = new List<string>();
+        var cancelled = new List<string>();
         foreach (var (st, list) in groups)
         {
-            warnings.AddRange(TaskControl.CancelTasks(st, list, () => ClaudeOf(c, st.Root), () => GhOf(c, st.Root),
-                closePr: !c.Args.Flag("keep_pr"), clock: c.Clock));
+            var r = TaskControl.CancelTasks(st, list, () => ClaudeOf(c, st.Root), () => GhOf(c, st.Root),
+                closePr: !c.Args.Flag("keep_pr"), clock: c.Clock, withDependents: c.Args.Flag("with_dependents"),
+                claudeAt: root => ClaudeOf(c, root), ghAt: root => GhOf(c, root));
+            warnings.AddRange(r.Warnings);
+            // a task of another group is named with its project, as it was given
+            var prefix = st.Root == here.Root ? string.Empty : Path.GetFileName(Path.TrimEndingDirectorySeparator(st.Root)) + "/";
+            cancelled.AddRange(r.Cancelled.Select(id => id.Contains('/') ? id : prefix + id));
             c.PokeOwner(st);
         }
 
@@ -42,7 +48,7 @@ public static class TaskControlCommands
             c.Print(L("Внимание: ", "Warning: ") + w);
         }
 
-        c.Print(L("Сняты: ", "Cancelled: ") + string.Join(", ", ids.Distinct(StringComparer.Ordinal)));
+        c.Print(L("Сняты: ", "Cancelled: ") + string.Join(", ", cancelled.Distinct(StringComparer.Ordinal)));
         return 0;
     }
 

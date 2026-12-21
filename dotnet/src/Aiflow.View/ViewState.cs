@@ -64,13 +64,23 @@ public static partial class ViewState
         {
             if (c is JsonObject cmd && Py.Truthy(cmd["id"]))
             {
-                var key = Py.Str(cmd["id"]);
-                if (!waitingCmds.TryGetValue(key, out var list))
+                var kind = Text(cmd["cmd"]) ?? string.Empty;
+                var keys = new List<string> { Py.Str(cmd["id"]) };
+                if (kind == "cancel" && Py.Truthy(cmd["with_dependents"]))
                 {
-                    waitingCmds[key] = list = [];
+                    // the dependents of this project that the queued cancel takes with it are busy too
+                    keys.AddRange((Py.Or(cmd["confirmed"], null) as JsonArray ?? []).Select(x => Py.Str(x)).Where(x => !x.Contains('/')));
                 }
 
-                list.Add(Text(cmd["cmd"]) ?? string.Empty);
+                foreach (var key in keys)
+                {
+                    if (!waitingCmds.TryGetValue(key, out var list))
+                    {
+                        waitingCmds[key] = list = [];
+                    }
+
+                    list.Add(kind);
+                }
             }
         }
 

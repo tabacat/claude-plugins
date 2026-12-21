@@ -196,11 +196,40 @@ export async function cancelTask(key, id) {
   if (t && t.session && t.session.id) parts.push(T("Её сессии будут остановлены.", "Its sessions will be stopped."));
   if (t && t.pr) parts.push(T(`PR #${t.pr} будет закрыт, ветка останется.`, `PR #${t.pr} will be closed, the branch stays.`));
   parts.push(T("Вернуть задачу можно только поставив её заново.", "To bring the task back, give it again."));
+  const plain = `${t && t.title ? `<p><b>${esc(t.title)}</b></p>` : ""}<p>${esc(parts.join(" "))}</p>`;
+  // задачи, которые снимутся вместе с этой (и в других проектах службы); пока список не пришёл, OK заблокирована
+  let deps = [];
   const ok = await dialog({
-    title: T(`Снять задачу ${id}?`, `Cancel task ${id}?`), ok: T("Снять задачу", "Cancel the task"), cancel: T("Не снимать", "Keep it"), danger: true,
-    body: `${t && t.title ? `<p><b>${esc(t.title)}</b></p>` : ""}<p>${esc(parts.join(" "))}</p>`,
+    title: T(`Снять задачу ${id}?`, `Cancel task ${id}?`), ok: T("проверяю зависимые…", "checking dependents…"), okDisabled: true,
+    cancel: T("Не снимать", "Keep it"), danger: true,
+    body: `<div class="cbody">${plain}</div>`,
+    setup(form) {
+      const sub = form.querySelector('button[type="submit"]');
+      postAction({ action: "cancel_preview", project: key, id })
+        .then(d => (d && Array.isArray(d.dependents) ? d.dependents : []), () => [])  // не ответил — обычное окно
+        .then(list => {
+          if (!form.isConnected) return;
+          deps = list;
+          if (list.length) {
+            const rows = list.map(x => `<label><b>${esc(x.id)}</b><span class="tt">${esc(x.title || "")}</span>`
+              + `<span class="st">${x.project ? esc(x.project) + " · " : ""}${esc(x.label || "")}</span></label>`).join("");
+            form.querySelector("h2").textContent = T(`Снять задачу ${id} и зависимые?`, `Cancel task ${id} and its dependents?`);
+            form.querySelector(".cbody").innerHTML = plain
+              + `<p>${T("Вместе с ней будут сняты задачи, которые от неё зависят:", "The tasks that depend on it will be cancelled with it:")}</p>`
+              + `<div class="checks after deps">${rows}</div><p>${T("Подтверждаете?", "Confirm?")}</p>`;
+            sub.textContent = T(`Снять все (${list.length + 1})`, `Cancel all (${list.length + 1})`);
+          } else {
+            sub.textContent = T("Снять задачу", "Cancel the task");
+          }
+          sub.disabled = false;
+        });
+    },
   });
-  if (ok) await act("cancel", key, id);
+  if (!ok) return;
+  const value = deps.length
+    ? JSON.stringify({ with_dependents: true, confirmed: deps.map(x => x.project ? `${x.project}/${x.id}` : x.id) })
+    : undefined;
+  await act("cancel", key, id, value);
 }
 
 // сессии проекта, которые сейчас работают: сессия задачи и ревьюер

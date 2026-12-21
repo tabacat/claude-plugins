@@ -711,6 +711,24 @@ public sealed partial class PanelTests : IDisposable
     }
 
     [Fact]
+    public void Cancel_dialog_lists_the_dependents_and_sends_the_confirmed_ones()
+    {
+        var dialogs = PanelFiles.Read("js/dialogs.js");
+        var actions = PanelFiles.Read("js/actions.js");
+
+        // the preview is asked first; OK waits for it and the dialog names every task that goes with this one
+        Assert.Contains("postAction({ action: \"cancel_preview\", project: key, id })", dialogs, StringComparison.Ordinal);
+        Assert.Contains("okDisabled: true", dialogs, StringComparison.Ordinal);
+        Assert.Contains("T(`Снять задачу ${id} и зависимые?`, `Cancel task ${id} and its dependents?`)", dialogs, StringComparison.Ordinal);
+        Assert.Contains("T(`Снять все (${list.length + 1})`, `Cancel all (${list.length + 1})`)", dialogs, StringComparison.Ordinal);
+        Assert.Contains("with_dependents: true, confirmed:", dialogs, StringComparison.Ordinal);
+        // a queued cancel and a cancel of several tasks get their own toasts; the dependents are busy too
+        Assert.Contains("Снятие применится после текущего прохода очереди", actions, StringComparison.Ordinal);
+        Assert.Contains("Снято задач: ", actions, StringComparison.Ordinal);
+        Assert.Contains("busy.set(busyKey(key, dep)", actions, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Task_row_head_opens_the_console_and_all_steps_window_lists_every_step()
     {
         var board = PanelFiles.Read("js/board.js");

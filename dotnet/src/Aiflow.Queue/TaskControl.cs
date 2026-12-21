@@ -9,6 +9,16 @@ using static Aiflow.Core.Lang;
 namespace Aiflow.Queue;
 
 /// <summary>
+/// The result of <see cref="TaskControl.CancelTasks"/>: the cancelled tasks (<c>id</c> here, <c>project/id</c> in a
+/// neighbour), the warnings (what could not be done) and whether a cancelled task had a live session or a review lock
+/// (then the queue can start another task).
+/// </summary>
+public sealed record CancelResult(List<string> Cancelled, List<string> Warnings, bool FreedSlot);
+
+/// <summary>An open task that depends on a cancelled one; <see cref="Project"/> is empty in the same project.</summary>
+public sealed record DependentTask(string Project, string Id, string Title, string State, string Label);
+
+/// <summary>
 /// What a person does to the tasks of a queue (<c>cancel_tasks</c>, <c>allow_paths</c>, <c>task_files_dir</c>,
 /// <c>safe_file_name</c>, <c>save_task_files</c>, <c>files_amendment</c>, <c>attach_files</c> of <c>aiflow.py</c>).
 /// No command context: the CLI and the service give the store, the clock, claude and gh, and the way a command goes
@@ -24,12 +34,25 @@ public static partial class TaskControl
 
     /// <summary>
     /// <c>cancel_tasks</c>: cancels the tasks at any stage: stops their serve processes and sessions, closes the PR (the
-    /// branch stays) and frees the review queue. Every id is checked first: an error changes nothing. Returns the
-    /// warnings (what could not be done). <paramref name="hosted"/>: the hosted CLIs (default: every one of the registry).
+    /// branch stays) and frees the review queue. Every id is checked first: an error changes nothing.
+    /// <paramref name="hosted"/>: the hosted CLIs (default: every one of the registry).
+    /// <para>
+    /// Open tasks that depend on the cancelled ones (<see cref="Dependents(Store, string)"/>, also in the neighbour
+    /// projects) refuse the cancel, unless <paramref name="withDependents"/>: then they are cancelled too.
+    /// <paramref name="confirmed"/> (null: all) lists the dependents the person saw (<c>id</c>, or <c>project/id</c>
+    /// of a neighbour); a dependent outside it makes the call throw before any change. The neighbours are cancelled
+    /// after this project's lock is released, each with a short wait; their failures are warnings.
+    /// </para>
+    /// <para>
+    /// The pass lock is awaited up to <paramref name="lockWaitSeconds"/>; then <see cref="QueueBusyError"/>.
+    /// <paramref name="claudeAt"/>, <paramref name="ghAt"/>: claude and gh of a neighbour's root (default: the real ones).
+    /// </para>
     /// </summary>
-    public static List<string> CancelTasks(Store store, IEnumerable<string> ids, Func<IClaude> claude, Func<IGh> gh,
+    public static CancelResult CancelTasks(Store store, IEnumerable<string> ids, Func<IClaude> claude, Func<IGh> gh,
         bool closePr = true, string note = "aiflow cancel", TimeProvider? clock = null,
-        IEnumerable<Aiflow.Tools.Sessions.IAgentCli>? hosted = null)
+        IEnumerable<Aiflow.Tools.Sessions.IAgentCli>? hosted = null, bool withDependents = false,
+        IReadOnlyCollection<string>? confirmed = null, int lockWaitSeconds = 120,
+        Func<string, IClaude>? claudeAt = null, Func<string, IGh>? ghAt = null)
     {
         if (!store.Initialized)
         {
@@ -43,12 +66,15 @@ public static partial class TaskControl
         }
 
         var tickLock = new FileLock(Path.Combine(store.Runs, "tick.lock"), staleMinutes: 15, clock);
-        if (!tickLock.Acquire(120))
+        if (!tickLock.Acquire(lockWaitSeconds))
         {
-            throw new AiflowError(L("очередь занята дольше 2 минут, повторите позже", "the queue is busy for more than 2 minutes, try again later"));
+            throw new QueueBusyError(lockWaitSeconds >= 120
+                ? L("очередь занята дольше 2 минут, повторите позже", "the queue is busy for more than 2 minutes, try again later")
+                : L("очередь занята проходом, повторите позже", "the queue is busy with a pass, try again later"));
         }
 
-        var warnings = new List<string>();
+        CancelResult result;
+        List<Found> neighbours;
         try
         {
             var tasks = new Dictionary<string, JsonObject>(StringComparer.Ordinal);
@@ -57,131 +83,362 @@ public static partial class TaskControl
                 tasks[Py.Str(t["id"])] = t;
             }
 
-            foreach (var tid in list)
-            {
-                if (!tasks.TryGetValue(tid, out var t))
-                {
-                    throw new AiflowError(L($"нет задачи {tid}", $"no task {tid}"));
-                }
-
-                if (TaskStates.Terminal.Contains(Py.Str(t["state"])))
-                {
-                    var merged = Py.Str(t["state"]) == "merged";
-                    throw new AiflowError(L($"{tid} уже {(merged ? "смержена" : "снята")}", $"{tid} is already {(merged ? "merged" : "cancelled")}"));
-                }
-
-                if (Py.Truthy(t["launching"]))
-                {
-                    throw new AiflowError(L($"{tid}: сессия как раз запускается, повторите через минуту",
-                        $"{tid}: its session is starting right now, try again in a minute"));
-                }
-            }
-
-            foreach (var (id, t) in tasks)
-            {
-                if (list.Contains(id) || TaskStates.Terminal.Contains(Py.Str(t["state"])))
-                {
-                    continue;
-                }
-
-                var blocked = (Py.Or(t["depends_on"], null) as JsonArray ?? []).Select(Py.Str).Where(list.Contains).ToList();
-                if (blocked.Count > 0)
-                {
-                    var names = string.Join(", ", blocked);
-                    throw new AiflowError(L($"от {names} зависит {id}: снимите её тоже или поставьте заново без зависимости",
-                        $"{id} depends on {names}: cancel it too or queue it again without the dependency"));
-                }
-            }
-
-            Aiflow.Tools.Sessions.SessionClis? cl = null;
-            IReadOnlyDictionary<string, JsonObject> live = new Dictionary<string, JsonObject>();
-            if (list.Any(tid => SessionIds(tasks[tid]).Any()))
-            {
-                // the sessions of every CLI: a task may hold sessions of Claude Code and of a hosted CLI
-                cl = new Aiflow.Tools.Sessions.SessionClis(claude(), hosted ?? Aiflow.Tools.Sessions.SessionClis.HostedOf(store.Root));
-                live = cl.Sessions();
-            }
-
-            IGh? g = null;
-            foreach (var tid in list)
-            {
-                var t = tasks[tid];
-                try
-                {
-                    ServeProcesses.Stop(store, tid); // nobody needs the dev servers of a cancelled task
-                }
-                catch (Exception e) when (e is AiflowError or IOException or UnauthorizedAccessException)
-                {
-                    warnings.Add($"{tid}: serve: {e.Message}");
-                }
-
-                foreach (var sid in SessionIds(t))
-                {
-                    if (live.TryGetValue(sid, out var s) && Py.Str(s["state"]) is "working" or "blocked" && !cl!.Of(sid).Stop(sid))
-                    {
-                        warnings.Add(L($"{tid}: не удалось остановить сессию {sid}", $"{tid}: could not stop the session {sid}"));
-                    }
-                }
-
-                if (closePr && Py.Truthy(t["pr"]))
-                {
-                    var pr = (int)Py.Int(t["pr"])!.Value;
-                    g ??= gh();
-                    string? state;
-                    try
-                    {
-                        state = Py.AsString(g.Pr(pr, "state")["state"]);
-                    }
-                    catch (AiflowError ex)
-                    {
-                        state = null;
-                        warnings.Add(L($"{tid}: не удалось прочитать PR #{pr}: {ex.Message}", $"{tid}: could not read PR #{pr}: {ex.Message}"));
-                    }
-
-                    if (state == "OPEN")
-                    {
-                        var p = g.Call(["pr", "close", pr.ToString(System.Globalization.CultureInfo.InvariantCulture), "--comment",
-                            "The task is cancelled in aiflow. The branch is kept."]);
-                        if (p.ExitCode != 0)
-                        {
-                            var why = (p.Stderr.Length > 0 ? p.Stderr : p.Stdout).Trim();
-                            warnings.Add(L($"{tid}: PR #{pr} не закрыт: ", $"{tid}: PR #{pr} is not closed: ") + why[..Math.Min(200, why.Length)]);
-                        }
-                    }
-                }
-
-                var prev = t["state"]?.DeepClone();
-                if (t["history"] is not JsonArray history)
-                {
-                    t["history"] = history = [];
-                }
-
-                history.Add(new JsonObject { ["at"] = Time.Iso(clock), ["from"] = prev, ["to"] = "cancelled", ["note"] = note });
-                t["state"] = "cancelled";
-                t["state_at"] = Time.Iso(clock);
-                t["cleaned"] = true;
-                t.Remove("retry_requested");
-                store.SaveTask(t);
-                var was = Py.Str(prev);
-                var label = TaskStates.StageLabel.TryGetValue(was, out var l) ? l : was;
-                store.Event("cancelled", tid, L($"{tid}: снята", $"{tid}: cancelled")
-                    + (Py.AsString(prev) != "new" ? L($" (была в стадии «{label}»)", $" (was in the stage \"{label}\")") : string.Empty));
-            }
-
-            var q = store.Queue();
-            var locks = (Py.Or(q["review_locks"], null) as JsonArray ?? []).Select(Py.Str).ToList();
-            if (locks.Any(list.Contains))
-            {
-                q["review_locks"] = new JsonArray([.. locks.Where(i => !list.Contains(i)).Select(i => (JsonNode)i)]);
-                store.SaveQueue(q);
-            }
+            (result, neighbours) = CancelCore(store, tasks, null, list, ClisOf(store, claude, hosted), gh, closePr, note, clock,
+                withDependents, confirmed);
         }
         finally
         {
             tickLock.Release();
         }
 
-        return warnings;
+        CancelNeighbours(store, neighbours, result, claudeAt, ghAt, closePr, note, clock);
+        return result;
+    }
+
+    /// <summary>
+    /// The cancel of a queued <c>cancel</c> command, applied by the queue pass that already holds this project's lock:
+    /// on the pass's own task objects <paramref name="tasks"/> and queue <paramref name="queue"/> (the pass saves the
+    /// queue itself), so that the rest of the pass keeps the cancelled state. Same checks as
+    /// <see cref="CancelTasks"/>; the neighbours are cancelled with a short wait for their own lock.
+    /// </summary>
+    public static CancelResult CancelHeld(Store store, IReadOnlyDictionary<string, JsonObject> tasks, JsonObject queue,
+        IReadOnlyList<string> ids, Func<Aiflow.Tools.Sessions.SessionClis> clis, Func<IGh> gh, string note,
+        TimeProvider? clock = null, bool withDependents = false, IReadOnlyCollection<string>? confirmed = null)
+    {
+        var (result, neighbours) = CancelCore(store, tasks, queue, [.. ids.Distinct(StringComparer.Ordinal)], clis, gh,
+            closePr: true, note, clock, withDependents, confirmed);
+        CancelNeighbours(store, neighbours, result, null, null, closePr: true, note, clock);
+        return result;
+    }
+
+    /// <summary>
+    /// The open tasks that depend on <paramref name="tid"/>, directly or through each other: in this store by the bare
+    /// <c>id</c>, in a neighbour store (<see cref="Deps.Neighbours"/>) by <c>&lt;owner project&gt;/&lt;id&gt;</c>, the
+    /// owner being the project of the task found at each step. No duplicates, safe against cycles.
+    /// </summary>
+    public static List<DependentTask> Dependents(Store store, string tid) =>
+        [.. FindDependents(store, [tid], null).Select(f => f.Public)];
+
+    // the core of the cancel; the caller holds this project's pass lock
+    private static (CancelResult Result, List<Found> Neighbours) CancelCore(Store store, IReadOnlyDictionary<string, JsonObject> tasks,
+        JsonObject? queue, List<string> list, Func<Aiflow.Tools.Sessions.SessionClis> clis, Func<IGh> gh, bool closePr, string note,
+        TimeProvider? clock, bool withDependents, IReadOnlyCollection<string>? confirmed)
+    {
+        foreach (var tid in list)
+        {
+            if (!tasks.TryGetValue(tid, out var t))
+            {
+                throw new AiflowError(L($"нет задачи {tid}", $"no task {tid}"));
+            }
+
+            if (TaskStates.Terminal.Contains(Py.Str(t["state"])))
+            {
+                var merged = Py.Str(t["state"]) == "merged";
+                throw new AiflowError(L($"{tid} уже {(merged ? "смержена" : "снята")}", $"{tid} is already {(merged ? "merged" : "cancelled")}"));
+            }
+
+            if (Py.Truthy(t["launching"]))
+            {
+                throw Launching(tid);
+            }
+        }
+
+        var found = FindDependents(store, list, tasks);
+        if (found.Count > 0 && !withDependents)
+        {
+            var first = found[0];
+            throw new AiflowError(L($"от {first.Via} зависит {first.Ref}: снимите её тоже или поставьте заново без зависимости",
+                $"{first.Ref} depends on {first.Via}: cancel it too or queue it again without the dependency"));
+        }
+
+        if (confirmed is not null)
+        {
+            var unseen = found.Where(f => !confirmed.Contains(f.Ref)).Select(f => f.Ref).ToList();
+            if (unseen.Count > 0)
+            {
+                throw new AiflowError(L($"от снимаемой задачи зависят ещё: {string.Join(", ", unseen)} — откройте снятие заново",
+                    $"more tasks depend on the cancelled one: {string.Join(", ", unseen)}; open the cancel again"));
+            }
+        }
+
+        if (found.FirstOrDefault(f => Py.Truthy(f.Task["launching"])) is { } busy)
+        {
+            throw Launching(busy.Ref);
+        }
+
+        var local = found.Where(f => f.Project.Length == 0).ToList();
+        var targets = list.Concat(local.Select(f => f.Id)).ToList();
+        var together = local.ToDictionary(f => f.Id, f => f.Origin, StringComparer.Ordinal);
+        var warnings = new List<string>();
+        var freed = Apply(store, tasks, queue, targets, together, clis, gh, closePr, note, clock, warnings);
+        return (new CancelResult([.. targets], warnings, freed), [.. found.Where(f => f.Project.Length > 0)]);
+    }
+
+    // the dependents in the neighbour projects, after this project's lock: each project with a short wait for its own
+    private static void CancelNeighbours(Store store, List<Found> found, CancelResult result, Func<string, IClaude>? claudeAt,
+        Func<string, IGh>? ghAt, bool closePr, string note, TimeProvider? clock)
+    {
+        var me = ProjectName(store.Root);
+        foreach (var group in found.GroupBy(f => f.Project, StringComparer.Ordinal))
+        {
+            var root = group.First().Root;
+            var other = new Store(root, clock);
+            var tickLock = new FileLock(Path.Combine(other.Runs, "tick.lock"), staleMinutes: 15, clock);
+            try
+            {
+                if (!tickLock.Acquire(3))
+                {
+                    result.Warnings.Add(L($"{group.Key}: очередь проекта занята, не сняты: ", $"{group.Key}: the project's queue is busy, not cancelled: ")
+                        + string.Join(", ", group.Select(f => f.Id)));
+                    continue;
+                }
+
+                try
+                {
+                    var tasks = new Dictionary<string, JsonObject>(StringComparer.Ordinal);
+                    foreach (var t in other.Tasks())
+                    {
+                        tasks[Py.Str(t["id"])] = t;
+                    }
+
+                    var targets = new List<string>();
+                    foreach (var f in group)
+                    {
+                        if (!tasks.TryGetValue(f.Id, out var t) || TaskStates.Terminal.Contains(Py.Str(t["state"])))
+                        {
+                            continue;
+                        }
+
+                        if (Py.Truthy(t["launching"]))
+                        {
+                            result.Warnings.Add(Launching(f.Ref).Message);
+                            continue;
+                        }
+
+                        targets.Add(f.Id);
+                    }
+
+                    // the origin is a task of this project: the neighbour names it with the project
+                    var together = group.ToDictionary(f => f.Id, f => $"{me}/{f.Origin}", StringComparer.Ordinal);
+                    var claude = claudeAt is null ? (Func<IClaude>)(() => Claude.Create(root)) : () => claudeAt(root);
+                    var gh = ghAt is null ? (Func<IGh>)(() => GH.Create(root)) : () => ghAt(root);
+                    var warnings = new List<string>();
+                    Apply(other, tasks, null, targets, together, ClisOf(other, claude, null), gh, closePr, note, clock, warnings);
+                    result.Cancelled.AddRange(targets.Select(id => $"{group.Key}/{id}"));
+                    result.Warnings.AddRange(warnings.Select(w => $"{group.Key}/{w}"));
+                }
+                finally
+                {
+                    tickLock.Release();
+                }
+            }
+            catch (Exception e) when (e is AiflowError or IOException or UnauthorizedAccessException)
+            {
+                result.Warnings.Add($"{group.Key}: {e.Message}");
+            }
+        }
+    }
+
+    private static Func<Aiflow.Tools.Sessions.SessionClis> ClisOf(Store store, Func<IClaude> claude,
+        IEnumerable<Aiflow.Tools.Sessions.IAgentCli>? hosted) =>
+        // the sessions of every CLI: a task may hold sessions of Claude Code and of a hosted CLI
+        () => new Aiflow.Tools.Sessions.SessionClis(claude(), hosted ?? Aiflow.Tools.Sessions.SessionClis.HostedOf(store.Root));
+
+    private static AiflowError Launching(string tid) =>
+        new(L($"{tid}: сессия как раз запускается, повторите через минуту", $"{tid}: its session is starting right now, try again in a minute"));
+
+    // stops, closes and marks the targets cancelled; true when one of them had a live session or a review lock
+    private static bool Apply(Store store, IReadOnlyDictionary<string, JsonObject> tasks, JsonObject? queue, List<string> list,
+        IReadOnlyDictionary<string, string> together, Func<Aiflow.Tools.Sessions.SessionClis> clis, Func<IGh> gh, bool closePr,
+        string note, TimeProvider? clock, List<string> warnings)
+    {
+        var freed = false;
+        Aiflow.Tools.Sessions.SessionClis? cl = null;
+        IReadOnlyDictionary<string, JsonObject> live = new Dictionary<string, JsonObject>();
+        if (list.Any(tid => SessionIds(tasks[tid]).Any()))
+        {
+            cl = clis();
+            live = cl.Sessions();
+        }
+
+        IGh? g = null;
+        foreach (var tid in list)
+        {
+            var t = tasks[tid];
+            try
+            {
+                ServeProcesses.Stop(store, tid); // nobody needs the dev servers of a cancelled task
+            }
+            catch (Exception e) when (e is AiflowError or IOException or UnauthorizedAccessException)
+            {
+                warnings.Add($"{tid}: serve: {e.Message}");
+            }
+
+            foreach (var sid in SessionIds(t))
+            {
+                if (!live.TryGetValue(sid, out var s) || Py.Str(s["state"]) is not ("working" or "blocked"))
+                {
+                    continue;
+                }
+
+                freed = true;
+                if (!cl!.Of(sid).Stop(sid))
+                {
+                    warnings.Add(L($"{tid}: не удалось остановить сессию {sid}", $"{tid}: could not stop the session {sid}"));
+                }
+            }
+
+            if (closePr && Py.Truthy(t["pr"]))
+            {
+                var pr = (int)Py.Int(t["pr"])!.Value;
+                g ??= gh();
+                string? state;
+                try
+                {
+                    state = Py.AsString(g.Pr(pr, "state")["state"]);
+                }
+                catch (AiflowError ex)
+                {
+                    state = null;
+                    warnings.Add(L($"{tid}: не удалось прочитать PR #{pr}: {ex.Message}", $"{tid}: could not read PR #{pr}: {ex.Message}"));
+                }
+
+                if (state == "OPEN")
+                {
+                    var p = g.Call(["pr", "close", pr.ToString(System.Globalization.CultureInfo.InvariantCulture), "--comment",
+                            "The task is cancelled in aiflow. The branch is kept."]);
+                    if (p.ExitCode != 0)
+                    {
+                        var why = (p.Stderr.Length > 0 ? p.Stderr : p.Stdout).Trim();
+                        warnings.Add(L($"{tid}: PR #{pr} не закрыт: ", $"{tid}: PR #{pr} is not closed: ") + why[..Math.Min(200, why.Length)]);
+                    }
+                }
+            }
+
+            var prev = t["state"]?.DeepClone();
+            if (t["history"] is not JsonArray history)
+            {
+                t["history"] = history = [];
+            }
+
+            var origin = together.GetValueOrDefault(tid);
+            history.Add(new JsonObject
+            {
+                ["at"] = Time.Iso(clock),
+                ["from"] = prev,
+                ["to"] = "cancelled",
+                ["note"] = origin is null ? note : note + L($" · вместе с {origin}", $" · together with {origin}"),
+            });
+            t["state"] = "cancelled";
+            t["state_at"] = Time.Iso(clock);
+            t["cleaned"] = true;
+            t.Remove("retry_requested");
+            store.SaveTask(t);
+            var was = Py.Str(prev);
+            var label = TaskStates.StageLabel.TryGetValue(was, out var l) ? l : was;
+            store.Event("cancelled", tid, (origin is null
+                    ? L($"{tid}: снята", $"{tid}: cancelled")
+                    : L($"{tid}: снята вместе с {origin}", $"{tid}: cancelled together with {origin}"))
+                + (Py.AsString(prev) != "new" ? L($" (была в стадии «{label}»)", $" (was in the stage \"{label}\")") : string.Empty));
+        }
+
+        var q = queue ?? store.Queue();
+        var locks = (Py.Or(q["review_locks"], null) as JsonArray ?? []).Select(Py.Str).ToList();
+        if (locks.Any(list.Contains))
+        {
+            freed = true;
+            q["review_locks"] = new JsonArray([.. locks.Where(i => !list.Contains(i)).Select(i => (JsonNode)i)]);
+            if (queue is null)
+            {
+                store.SaveQueue(q);
+            }
+        }
+
+        return freed;
+    }
+
+    // the transitive search of the open dependents of the roots; local tasks from tasks when given
+    private static List<Found> FindDependents(Store store, IReadOnlyList<string> roots, IReadOnlyDictionary<string, JsonObject>? tasks)
+    {
+        var me = ProjectName(store.Root);
+        // the projects: "" is this one, the others by their name in the service
+        var roots2 = new Dictionary<string, string>(StringComparer.Ordinal) { [string.Empty] = store.Root };
+        foreach (var (name, root) in Deps.Neighbours(store.Root))
+        {
+            if (name.Length > 0 && name != me)
+            {
+                roots2.TryAdd(name, root);
+            }
+        }
+
+        var lists = new Dictionary<string, List<JsonObject>>(StringComparer.Ordinal);
+        List<JsonObject> TasksOf(string project)
+        {
+            if (!lists.TryGetValue(project, out var l))
+            {
+                try
+                {
+                    l = project.Length == 0 && tasks is not null ? [.. tasks.Values] : new Store(roots2[project]).Tasks();
+                }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException or AiflowError)
+                {
+                    l = []; // a neighbour that cannot be read has no dependents
+                }
+
+                lists[project] = l;
+            }
+
+            return l;
+        }
+
+        var output = new List<Found>();
+        var seen = new HashSet<string>(roots, StringComparer.Ordinal);
+        var todo = new Queue<(string Project, string Id, string Origin)>(roots.Select(r => (string.Empty, r, r)));
+        while (todo.Count > 0)
+        {
+            var (project, id, origin) = todo.Dequeue();
+            var owner = project.Length == 0 ? me : project;
+            foreach (var other in roots2.Keys)
+            {
+                var name = other == project ? id : $"{owner}/{id}";
+                foreach (var t in TasksOf(other))
+                {
+                    var tid = Py.Str(t["id"]);
+                    var key = other.Length == 0 ? tid : $"{other}/{tid}";
+                    if (seen.Contains(key) || TaskStates.Terminal.Contains(Py.Str(t["state"]))
+                        || !(Py.Or(t["depends_on"], null) as JsonArray ?? []).Any(d => Py.Str(d) == name))
+                    {
+                        continue;
+                    }
+
+                    seen.Add(key);
+                    var via = project.Length == 0 ? id : $"{project}/{id}";
+                    output.Add(new Found(other, roots2[other], tid, t, via, origin));
+                    todo.Enqueue((other, tid, origin));
+                }
+            }
+        }
+
+        return output;
+    }
+
+    // the name of a project in the dependencies of its neighbours: the name of its folder
+    private static string ProjectName(string root) => Path.GetFileName(Path.TrimEndingDirectorySeparator(PyPath.Pure(root)));
+
+    // a dependent found by the search: Project "" is this store; Via is what it depends on, Origin the cancelled root
+    private sealed record Found(string Project, string Root, string Id, JsonObject Task, string Via, string Origin)
+    {
+        public string Ref => Project.Length == 0 ? Id : $"{Project}/{Id}";
+
+        public DependentTask Public
+        {
+            get
+            {
+                var state = Py.Str(Task["state"]);
+                return new DependentTask(Project, Id, Py.Str(Py.Or(Task["title"], string.Empty)), state,
+                    TaskStates.StageLabel.TryGetValue(state, out var l) ? l : state);
+            }
+        }
     }
 
     /// <summary>

@@ -10,7 +10,7 @@ public sealed class PanelActionsTests : PanelCase
 {
     private static readonly string[] Remote =
     [
-        "tick", "pause", "resume", "retry", "approve", "undo", "cancel", "hold", "unhold", "amend", "after", "set_description",
+        "tick", "pause", "resume", "retry", "approve", "undo", "cancel", "cancel_preview", "hold", "unhold", "amend", "after", "set_description",
         "set_explorer", "set_reviewer_model", "enqueue", "get_settings", "rerun_ci", "goal_rounds",
         "get_project_config", "set_project_config",
     ];
@@ -489,16 +489,96 @@ public sealed class PanelActionsTests : PanelCase
     }
 
     [Fact]
-    public void Cancel_finishes_the_task_and_hurries_the_queue()
+    public void Cancel_of_a_task_without_a_session_finishes_it_and_does_not_wake_the_queue()
     {
         Add("a");
 
         var (status, body) = Run("cancel", new JsonObject { ["id"] = "a" });
 
         Assert.Equal(200, status);
-        Assert.NotNull(body["warnings"]);
-        Assert.Contains(Py.Str(Store.Task("a")!["state"]), TaskStates.Terminal);
+        Assert.Empty((JsonArray)body["warnings"]!);
+        Assert.Equal(["a"], ((JsonArray)body["cancelled"]!).Select(x => Py.Str(x)));
+        Assert.False(Py.Truthy(body["queued"]));
+        Assert.Equal("cancelled", Py.Str(Store.Task("a")!["state"]));
+        Assert.Equal(0, Wakes); // nothing was freed: no pass is needed
+    }
+
+    [Fact]
+    public void Cancel_with_a_review_lock_wakes_the_queue()
+    {
+        Add("a", new JsonObject { ["state"] = "in_review" });
+        var q = Store.Queue();
+        q["review_locks"] = new JsonArray("a");
+        Store.SaveQueue(q);
+
+        Assert.Equal(200, Run("cancel", new JsonObject { ["id"] = "a" }).Status);
+
         Assert.Equal(1, Wakes);
+        Assert.Empty((JsonArray)Store.Queue()["review_locks"]!);
+    }
+
+    [Fact]
+    public void Cancel_while_a_pass_holds_the_lock_goes_to_the_queue_and_wakes_it()
+    {
+        Add("a");
+        Add("b", new JsonObject { ["depends_on"] = new JsonArray("a") });
+        // the real clock: a lock stamped by the fake clock would look like one of a reused pid and be taken over
+        var pass = new FileLock(Path.Combine(Store.Runs, "tick.lock"), staleMinutes: 15);
+        Assert.True(pass.Acquire(1));
+        try
+        {
+            var value = """{"with_dependents": true, "confirmed": ["b"]}""";
+            var (status, body) = Run("cancel", new JsonObject { ["id"] = "a", ["value"] = value });
+
+            Assert.Equal(200, status);
+            Assert.True(Py.Truthy(body["queued"]));
+            Assert.Empty((JsonArray)body["cancelled"]!);
+        }
+        finally
+        {
+            pass.Release();
+        }
+
+        Assert.Equal("new", Py.Str(Store.Task("a")!["state"])); // nothing changed yet
+        Assert.Equal(1, Wakes);
+        var cmd = TakeCommands().Single();
+        Assert.Equal(("cancel", "a", true, "panel"),
+            (Py.Str(cmd["cmd"]), Py.Str(cmd["id"]), Py.Truthy(cmd["with_dependents"]), Py.Str(cmd["source"])));
+        Assert.Equal(["b"], ((JsonArray)cmd["confirmed"]!).Select(x => Py.Str(x)));
+    }
+
+    [Fact]
+    public void Cancel_with_dependents_takes_the_confirmed_ones_and_refuses_an_unseen_one()
+    {
+        Add("a");
+        Add("b", new JsonObject { ["depends_on"] = new JsonArray("a") });
+        Add("c", new JsonObject { ["depends_on"] = new JsonArray("b") });
+
+        var (refused, _) = Run("cancel", new JsonObject { ["id"] = "a", ["value"] = """{"with_dependents": true, "confirmed": ["b"]}""" });
+        Assert.NotEqual(200, refused);
+        Assert.Equal("new", Py.Str(Store.Task("a")!["state"])); // the check comes before any change
+
+        var (status, body) = Run("cancel", new JsonObject { ["id"] = "a", ["value"] = """{"with_dependents": true, "confirmed": ["b", "c"]}""" });
+
+        Assert.Equal(200, status);
+        Assert.Equal(["a", "b", "c"], ((JsonArray)body["cancelled"]!).Select(x => Py.Str(x)).Order());
+        Assert.All((string[])["a", "b", "c"], id => Assert.Equal("cancelled", Py.Str(Store.Task(id)!["state"])));
+    }
+
+    [Fact]
+    public void Cancel_preview_lists_the_open_dependents()
+    {
+        Add("a");
+        Add("b", new JsonObject { ["depends_on"] = new JsonArray("a"), ["title"] = "Use the api", ["state"] = "in_progress" });
+        Add("c", new JsonObject { ["depends_on"] = new JsonArray("a"), ["state"] = "merged" });
+
+        var (status, body) = Run("cancel_preview", new JsonObject { ["id"] = "a" });
+
+        Assert.Equal(200, status);
+        var row = Assert.Single((JsonArray)body["dependents"]!)!;
+        Assert.Equal((string.Empty, "b", "Use the api"), (Py.Str(row["project"]), Py.Str(row["id"]), Py.Str(row["title"])));
+        Assert.False(string.IsNullOrEmpty(Py.Str(row["label"])));
+        Assert.Equal("new", Py.Str(Store.Task("a")!["state"]));
     }
 
     [Fact]

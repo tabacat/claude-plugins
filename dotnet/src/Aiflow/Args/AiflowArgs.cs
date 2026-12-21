@@ -74,6 +74,7 @@ public static class AiflowArgs
         var cn = ap.AddParser(sub, "cancel", "cancel tasks: stop their sessions and close the PRs", Tasks);
         cn.Add("ids", "task ids", nargs: Nargs.OneOrMore);
         cn.Add("--keep-pr", "do not close the PR", ArgKind.StoreTrue);
+        cn.Add("--with-dependents", "also cancel the open tasks that depend on these ones (also in other projects)", ArgKind.StoreTrue);
         var apv = ap.AddParser(sub, "approve", "approve the plan (label plan-approved)", Tasks);
         apv.Add("id", "task id");
         var al = ap.AddParser(sub, "allow-path", "allow a task to change protected paths (a human only)", Tasks);

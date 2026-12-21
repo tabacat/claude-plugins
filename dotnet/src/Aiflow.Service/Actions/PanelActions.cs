@@ -44,6 +44,7 @@ public sealed partial class PanelActions
             ["rerun_ci"] = (s, b, _) => a.RerunCi(s!, b),
             ["rerun_script"] = (s, b, _) => a.RerunScript(s!, b),
             ["cancel"] = (s, b, o) => a.Cancel(s!, b, o),
+            ["cancel_preview"] = (s, b, _) => CancelPreview(s!, b),
             ["hold"] = (s, b, o) => a.Hold(s!, b, o),
             ["unhold"] = (s, b, o) => a.Hold(s!, b, o),
             ["amend"] = (s, b, o) => a.Amend(s!, b, o),
@@ -763,10 +764,84 @@ public sealed partial class PanelActions
             return Unknown();
         }
 
-        var warnings = TaskControl.CancelTasks(store, [tid], () => _c.Seams.Claude(store.Root), () => _c.Seams.Gh(store.Root),
-            note: ActionTexts.By(origin), clock: _c.Clock);
-        _c.Hurry(store);
-        return Ok(new JsonObject { ["warnings"] = new JsonArray([.. warnings.Select(w => (JsonNode?)w)]) });
+        // value: {"with_dependents": bool, "confirmed": [...]} as a JSON string (the hub passes it unchanged), or empty
+        JsonObject options;
+        try
+        {
+            options = body["value"] as JsonObject
+                ?? (Value(body).Trim() is { Length: > 0 } raw ? PyJson.Parse(raw) as JsonObject : null) ?? [];
+        }
+        catch (System.Text.Json.JsonException)
+        {
+            return Error(400, L("неверные параметры снятия", "bad cancel options"));
+        }
+
+        var withDependents = Py.Truthy(options["with_dependents"]);
+        List<string>? confirmed = withDependents
+            ? [.. (Py.Or(options["confirmed"], null) as JsonArray ?? []).Select(x => Py.Str(x))]
+            : null;
+        var note = ActionTexts.By(origin);
+        CancelResult r;
+        try
+        {
+            // a short wait: a running pass holds the lock for its whole length, then the cancel goes as a command
+            r = TaskControl.CancelTasks(store, [tid], () => _c.Seams.Claude(store.Root), () => _c.Seams.Gh(store.Root),
+                note: note, clock: _c.Clock, withDependents: withDependents, confirmed: confirmed, lockWaitSeconds: 3,
+                claudeAt: root => _c.Seams.Claude(root), ghAt: root => _c.Seams.Gh(root));
+        }
+        catch (QueueBusyError)
+        {
+            if (!Open(store, tid))
+            {
+                return Error(400, L("задача уже завершена", "the task is already finished"));
+            }
+
+            var cmd = new JsonObject
+            {
+                ["cmd"] = "cancel",
+                ["id"] = tid,
+                ["with_dependents"] = withDependents,
+                ["confirmed"] = new JsonArray([.. (confirmed ?? []).Select(x => (JsonNode?)x)]),
+                ["note"] = note,
+                ["source"] = "panel",
+            };
+            _c.QueueOrApply(store, cmd); // wakes the service: the pass right after the current one applies it
+            return Ok(new JsonObject { ["cancelled"] = new JsonArray(), ["warnings"] = new JsonArray(), ["queued"] = true });
+        }
+
+        if (r.FreedSlot)
+        {
+            _c.Hurry(store); // a session or a review place is free: the queue can start another task
+        }
+
+        return Ok(new JsonObject
+        {
+            ["cancelled"] = new JsonArray([.. r.Cancelled.Select(x => (JsonNode?)x)]),
+            ["warnings"] = new JsonArray([.. r.Warnings.Select(w => (JsonNode?)w)]),
+            ["queued"] = false,
+        });
+    }
+
+    /// <summary>
+    /// <c>cancel_preview</c>: the open tasks that a cancel of the task would take with it (also in other projects), for
+    /// the confirm dialog. Read only, no lock.
+    /// </summary>
+    private static (int, JsonObject) CancelPreview(Store store, JsonObject body)
+    {
+        var tid = Id(body);
+        if (tid is null)
+        {
+            return Unknown();
+        }
+
+        var list = TaskControl.Dependents(store, tid).Select(d => (JsonNode?)new JsonObject
+        {
+            ["project"] = d.Project,
+            ["id"] = d.Id,
+            ["title"] = d.Title,
+            ["label"] = d.Label,
+        });
+        return Ok(new JsonObject { ["dependents"] = new JsonArray([.. list]) });
     }
 
     /// <summary><c>hold</c>: the pause of one task (<c>hold</c>) or its end (<c>unhold</c>); a queue pass applies it.</summary>
