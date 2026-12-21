@@ -587,7 +587,7 @@ public static class ReviewRound
                     ["text"] = ReviewTexts.ProtectedPathFinding(id, f),
                 }).ToList();
                 var violPosted = ReviewPublish.Publish(r, prNumber, head, "changes", rnd, maxRounds,
-                    Lang.L("Нарушены защищённые пути.", "Protected paths are changed."), cs, new Dictionary<string, HashSet<int>>(), tmp,
+                    "Protected paths are changed.", cs, new Dictionary<string, HashSet<int>>(), tmp,
                     identity);
                 Finish("changes_requested", data: new JsonObject
                 {
