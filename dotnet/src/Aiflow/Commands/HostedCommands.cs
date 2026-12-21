@@ -29,6 +29,11 @@ public static class HostedCommands
             throw new AiflowError(L($"некорректный id сессии: {sid}", $"invalid session id: {sid}"));
         }
 
+        if (HostedSessions.Unified(sid))
+        {
+            throw new AiflowError(L($"сессия {sid} работает в держателе, а не в agent-host", $"the session {sid} runs in a holder, not in agent-host"));
+        }
+
         var final = HostedTurn.Run(sid, ended: record =>
         {
             try
@@ -52,6 +57,11 @@ public static class HostedCommands
     {
         var sid = c.Args.Str("sid") ?? string.Empty;
         var record = HostedSessions.Read(sid) ?? throw new AiflowError(L($"нет сессии {sid}", $"there is no session {sid}"));
+        if (HolderEvents.IsFormat(record))
+        {
+            return PrintEvents(sid, follow: true, c.Stdout); // a holder session has no TUI of aiflow: its events, read only
+        }
+
         var marker = HostedSessions.ViewMarker(sid);
         PyJson.Write(marker, new JsonObject { ["pid"] = Environment.ProcessId });
         try
@@ -101,6 +111,66 @@ public static class HostedCommands
             catch (Exception e) when (e is IOException or UnauthorizedAccessException)
             {
             }
+        }
+    }
+
+    /// <summary>
+    /// <c>session-events &lt;sid&gt; [--follow]</c>: the event log of a hosted session as text; with <c>--follow</c> it
+    /// keeps printing new events until it is stopped (the console of a holder session until the chat of the panel).
+    /// </summary>
+    public static int SessionEvents(CliContext c)
+    {
+        var sid = c.Args.Str("sid") ?? string.Empty;
+        if (HostedSessions.Read(sid) is null)
+        {
+            throw new AiflowError(L($"нет сессии {sid}", $"there is no session {sid}"));
+        }
+
+        return PrintEvents(sid, c.Args.Flag("follow"), c.Stdout);
+    }
+
+    private static int PrintEvents(string sid, bool follow, TextWriter stdout)
+    {
+        var path = HostedSessions.EventLog(sid);
+        var reader = HostedSessions.Reader(sid);
+        long offset = 0;
+        var rest = string.Empty;
+        string? lastError = null;
+        while (true)
+        {
+            var (text, next) = ReadFrom(path, offset);
+            offset = next;
+            var lines = (rest + text).Split('\n');
+            rest = lines[^1];
+            foreach (var line in lines[..^1])
+            {
+                if (HostedSessions.Parse(line.TrimEnd('\r')) is { } e)
+                {
+                    foreach (var shown in reader.Feed(e))
+                    {
+                        if (shown.Show is { } s)
+                        {
+                            stdout.Write(s + "\n");
+                        }
+                    }
+                }
+            }
+
+            var record = HostedSessions.Read(sid);
+            if (Py.AsString(record?["status"]) == HostedSessions.Failed && Py.AsString(record?["error"]) is { Length: > 0 } error
+                && error != lastError)
+            {
+                stdout.Write("! " + error + "\n");
+                lastError = error;
+            }
+
+            stdout.Flush();
+            if (!follow)
+            {
+                return 0;
+            }
+
+            Thread.Sleep(Poll);
         }
     }
 

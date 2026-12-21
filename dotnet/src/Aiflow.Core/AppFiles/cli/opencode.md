@@ -14,8 +14,8 @@ map:
 - `$CLAUDE_JOB_DIR` is set: it is your folder for temporary files, as in the rules.
 - `aiflow` commands (`aiflow report`, `aiflow review`, `aiflow reply`, …) work the same. Run them in the shell.
 - Nothing asks for approval inside the working copy, the job folder and the attached folders; opencode refuses the
-  other folders unless the session runs without limits. aiflow runs no hooks here: no write fence, no search guard, and
-  an amendment of the user comes with your next turn, not in the middle of this one. Follow the rules even when nothing
-  stops you.
+  other folders unless the session runs without limits. aiflow runs no hooks here: no write fence and no search guard.
+  Follow the rules even when nothing stops you. An amendment of the user can come as a new message in the middle of a
+  turn: read it and act on it as the rules about amendments say.
 - A turn ends when you stop answering. Before that, send the report that the rules require: without it the queue does
   not know the result.

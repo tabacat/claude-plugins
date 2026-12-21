@@ -1,0 +1,141 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/tabacat/claude-plugins/dotnet/protocol/session-events/event.schema.json",
+  "title": "aiflow-events/1: one line of a session event log",
+  "description": "One JSON line of <home>/sessions/hosted/<sid>.jsonl when the session record has format \"aiflow-events/1\". The holder writes the log; aiflow, the panel and `aiflow session-events` read it. seq rises through the whole file, also across holder restarts. A later line with the same id replaces the earlier one (a part that grows or changes its status).",
+  "type": "object",
+  "required": ["v", "seq", "at", "turn", "kind"],
+  "properties": {
+    "v": { "const": 1 },
+    "seq": { "type": "integer", "minimum": 1 },
+    "at": { "type": "string", "format": "date-time" },
+    "turn": { "type": "integer", "minimum": 0, "description": "The number of the turn; 0 before the first turn_start." },
+    "kind": {
+      "enum": ["user", "text", "reasoning", "tool", "ask", "answer", "system", "turn_start", "turn_end", "usage"]
+    },
+    "id": { "type": "string", "description": "The id of a part. A later line with the same id replaces this one." }
+  },
+  "allOf": [
+    {
+      "if": { "properties": { "kind": { "const": "user" } } },
+      "then": {
+        "required": ["text", "source"],
+        "properties": {
+          "text": { "type": "string" },
+          "source": { "enum": ["queue", "panel", "answer"] }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "kind": { "enum": ["text", "reasoning"] } } },
+      "then": { "required": ["text"], "properties": { "text": { "type": "string" } } }
+    },
+    {
+      "if": { "properties": { "kind": { "const": "tool" } } },
+      "then": {
+        "required": ["name", "title", "input", "status", "output"],
+        "properties": {
+          "name": { "type": "string", "description": "The tool name of the agent: shell, bash, read, write, edit, …" },
+          "title": { "type": "string" },
+          "input": {},
+          "status": { "enum": ["running", "done", "error"] },
+          "output": { "type": "string" },
+          "diff": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["path", "added", "removed"],
+              "properties": {
+                "path": { "type": "string" },
+                "added": { "type": "integer", "minimum": 0 },
+                "removed": { "type": "integer", "minimum": 0 },
+                "patch": { "type": "string" }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "kind": { "const": "ask" } } },
+      "then": {
+        "required": ["id", "ask_kind", "text", "options"],
+        "properties": {
+          "ask_kind": { "enum": ["permission", "question"] },
+          "text": { "type": "string" },
+          "options": { "type": "array", "items": { "type": "string" } },
+          "questions": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["key", "header", "text", "options", "multiple", "custom"],
+              "properties": {
+                "key": { "type": "string" },
+                "header": { "type": "string" },
+                "text": { "type": "string" },
+                "options": { "type": "array", "items": { "type": "string" } },
+                "multiple": { "type": "boolean" },
+                "custom": { "type": "boolean" }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "kind": { "const": "answer" } } },
+      "then": {
+        "required": ["ask_id", "reply"],
+        "properties": {
+          "ask_id": { "type": "string" },
+          "reply": { "type": "string", "description": "once, always, reject, or the chosen labels of a question." },
+          "text": { "type": "string" }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "kind": { "const": "system" } } },
+      "then": {
+        "required": ["code", "text"],
+        "properties": { "code": { "type": "string" }, "text": { "type": "string" } }
+      }
+    },
+    {
+      "if": { "properties": { "kind": { "const": "turn_start" } } },
+      "then": {
+        "required": ["model", "effort", "agent"],
+        "properties": {
+          "model": { "type": ["string", "null"] },
+          "effort": { "type": ["string", "null"] },
+          "agent": { "type": ["string", "null"] }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "kind": { "const": "turn_end" } } },
+      "then": {
+        "required": ["reason"],
+        "properties": {
+          "reason": { "enum": ["stop", "interrupted", "error"] },
+          "error": { "type": "string" }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "kind": { "const": "usage" } } },
+      "then": {
+        "description": "The tokens of one model step; the tokens of a turn are the sum of its usage lines (the last line per id).",
+        "required": ["input", "output", "reasoning", "cache_read", "cache_write", "cost", "context"],
+        "properties": {
+          "input": { "type": "integer", "minimum": 0, "description": "The input tokens as the agent counts them: the cached ones (cache_read) included. A reader counts input - cache_read as fresh input." },
+          "output": { "type": "integer", "minimum": 0 },
+          "reasoning": { "type": "integer", "minimum": 0 },
+          "cache_read": { "type": "integer", "minimum": 0 },
+          "cache_write": { "type": "integer", "minimum": 0 },
+          "cost": { "type": "number", "minimum": 0 },
+          "context": { "type": "integer", "minimum": 0, "description": "The size of the context of the step: input + cache_write (cache_read is already in input)." }
+        }
+      }
+    }
+  ]
+}

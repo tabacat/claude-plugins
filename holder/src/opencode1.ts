@@ -1,0 +1,251 @@
+import { type Adapter, type Ask, Http, keepStreaming, type Server, type Sink, toolTitle, usageOf } from "./adapter";
+import type { Question } from "./events";
+import { diffOf, errorText, perQuestion, splitModel } from "./opencode2";
+import type { Launch } from "./record";
+
+type Obj = Record<string, unknown>;
+
+const obj = (v: unknown): Obj => (v && typeof v === "object" ? (v as Obj) : {});
+const str = (v: unknown): string => (typeof v === "string" ? v : v == null ? "" : String(v));
+
+/**
+ * opencode 1 (verified on 1.19.5): the classic surface of `opencode serve`. Parts come from `message.part.updated`
+ * (a part is complete when its time has an end, a tool when its state is completed or error), turns from
+ * `session.status`/`session.idle`/`session.error`, asks from `permission.asked` and `question.asked`.
+ */
+export class Opencode1 implements Adapter {
+  readonly http: Http;
+  private session = "";
+  private readonly abort = new AbortController();
+  private readonly roles = new Map<string, string>();
+  private readonly sent = new Set<string>();
+  private sink: Sink | null = null;
+
+  constructor(
+    readonly launch: Launch,
+    server: Server,
+  ) {
+    this.http = new Http(server.url, server.password);
+  }
+
+  private q(): string {
+    return `?directory=${encodeURIComponent(this.launch.cwd)}`;
+  }
+
+  async open(threadId: string | null): Promise<string> {
+    if (threadId) {
+      await this.http.call("GET", `/session/${encodeURIComponent(threadId)}${this.q()}`);
+      this.session = threadId;
+      return threadId;
+    }
+    const created = obj(await this.http.call("POST", `/session${this.q()}`, {}));
+    this.session = str(created.id);
+    if (!this.session) {
+      throw new Error("opencode did not return a session id");
+    }
+    return this.session;
+  }
+
+  watch(sink: Sink): void {
+    this.sink = sink;
+    keepStreaming(this.http, `/event${this.q()}`, (e) => this.onEvent(e), () => this.resync(), sink, this.abort.signal);
+  }
+
+  async send(text: string, _busy: boolean): Promise<void> {
+    // a prompt to a busy session waits in opencode's queue and runs after the current step
+    this.sent.add(text);
+    const body: Obj = { parts: [{ type: "text", text }] };
+    const model = splitModel(this.launch.model);
+    if (model) {
+      body.model = { providerID: model.provider, modelID: model.id };
+    }
+    if (this.launch.agent) {
+      body.agent = this.launch.agent;
+    }
+    if (this.launch.variant) {
+      body.variant = this.launch.variant;
+    }
+    await this.http.call("POST", `/session/${this.session}/prompt_async${this.q()}`, body);
+  }
+
+  async interrupt(): Promise<void> {
+    await this.http.call("POST", `/session/${this.session}/abort${this.q()}`);
+  }
+
+  async reply(ask: Ask, reply: string | string[], text?: string): Promise<void> {
+    if (ask.kind === "permission") {
+      const decision = ["once", "always", "reject"].includes(str(reply)) ? str(reply) : "reject";
+      await this.http.call("POST", `/permission/${ask.id}/reply${this.q()}`, {
+        reply: decision,
+        ...(text ? { message: text } : {}),
+      });
+      return;
+    }
+    if (reply === "reject" && !text) {
+      await this.http.call("POST", `/question/${ask.id}/reject${this.q()}`);
+      return;
+    }
+    const answers = perQuestion(ask.questions ?? [], reply, text);
+    while (answers.length < (ask.questions ?? []).length) {
+      answers.push([]);
+    }
+    await this.http.call("POST", `/question/${ask.id}/reply${this.q()}`, { answers });
+  }
+
+  close(): void {
+    this.abort.abort();
+  }
+
+  onEvent(event: Obj): void {
+    const sink = this.sink;
+    const type = str(event.type);
+    const p = obj(event.properties);
+    const sid = p.sessionID ?? obj(p.part).sessionID ?? obj(p.info).sessionID;
+    if (!sink || sid !== this.session) {
+      return;
+    }
+    switch (type) {
+      case "message.updated": {
+        const info = obj(p.info);
+        this.roles.set(str(info.id), str(info.role));
+        break;
+      }
+      case "message.part.updated":
+        this.part(obj(p.part));
+        break;
+      case "session.status": {
+        const status = str(obj(p.status).type);
+        if (status === "busy") {
+          sink.turnStarted();
+        } else if (status === "idle") {
+          sink.turnEnded("stop");
+        }
+        break;
+      }
+      case "session.idle":
+        sink.turnEnded("stop");
+        break;
+      case "session.error": {
+        const error = obj(p.error);
+        if (error.name === "MessageAbortedError") {
+          sink.turnEnded("interrupted");
+        } else {
+          sink.turnEnded("error", errorText(error) || str(error.name) || "opencode reported an error");
+        }
+        break;
+      }
+      case "permission.asked":
+        sink.asked(permissionAsk(p));
+        break;
+      case "permission.replied":
+        sink.answered(str(p.requestID), str(p.reply));
+        break;
+      case "question.asked":
+        sink.asked(questionAsk(p));
+        break;
+      case "question.replied":
+        sink.answered(str(p.requestID), "answer");
+        break;
+      case "question.rejected":
+        sink.answered(str(p.requestID), "reject");
+        break;
+    }
+  }
+
+  private part(part: Obj): void {
+    const sink = this.sink;
+    if (!sink || part.synthetic) {
+      return;
+    }
+    const role = this.roles.get(str(part.messageID));
+    const type = str(part.type);
+    const id = str(part.id);
+    if (role === "user") {
+      return;
+    }
+    if (type === "text" && obj(part.time).end && str(part.text)) {
+      if (role === undefined && this.sent.has(str(part.text))) {
+        return; // the user's own prompt, its message not announced yet
+      }
+      sink.part({ kind: "text", id, text: str(part.text) });
+    } else if (type === "reasoning" && obj(part.time).end && str(part.text).trim()) {
+      sink.part({ kind: "reasoning", id, text: str(part.text) });
+    } else if (type === "tool") {
+      const state = obj(part.state);
+      const status = str(state.status);
+      const name = str(part.tool);
+      const title = str(state.title) || toolTitle(name, state.input);
+      if (status === "running") {
+        sink.part({ kind: "tool", id, name, title, input: state.input ?? {}, status: "running", output: "" });
+      } else if (status === "completed" || status === "error") {
+        const diff = diffOf(state.metadata);
+        sink.part({
+          kind: "tool",
+          id,
+          name,
+          title,
+          input: state.input ?? {},
+          status: status === "completed" ? "done" : "error",
+          output: status === "completed" ? str(state.output) : str(state.error),
+          ...(diff ? { diff } : {}),
+        });
+      }
+    } else if (type === "step-finish") {
+      sink.part(usageOf(part.tokens, part.cost, id));
+    }
+  }
+
+  /** Reads the session's messages again and reports the complete parts; ends the turn if the session is idle. */
+  async resync(): Promise<void> {
+    const sink = this.sink;
+    if (!sink || !this.session) {
+      return;
+    }
+    const list = await this.http.call("GET", `/session/${this.session}/message${this.q()}`);
+    let lastDone = 0;
+    for (const m of (Array.isArray(list) ? list : []).map(obj)) {
+      const info = obj(m.info);
+      this.roles.set(str(info.id), str(info.role));
+      for (const part of (Array.isArray(m.parts) ? m.parts : []).map(obj)) {
+        this.part(part);
+      }
+      if (info.role === "assistant") {
+        lastDone = typeof obj(info.time).completed === "number" ? (obj(info.time).completed as number) : 0;
+      }
+    }
+    const status = obj(await this.http.call("GET", `/session/status${this.q()}`));
+    const mine = str(obj(status[this.session]).type);
+    if ((mine === "" || mine === "idle") && lastDone) {
+      sink.turnEnded("stop", undefined, lastDone);
+    }
+  }
+}
+
+function permissionAsk(p: Obj): Ask {
+  const patterns = (Array.isArray(p.patterns) ? p.patterns : []).map(str);
+  const permission = str(p.permission);
+  return {
+    id: str(p.id),
+    kind: "permission",
+    text: patterns.length ? `${permission}: ${patterns.join(", ")}` : permission,
+    options: ["once", "always", "reject"],
+  };
+}
+
+function questionAsk(p: Obj): Ask {
+  const questions: Question[] = (Array.isArray(p.questions) ? p.questions : []).map(obj).map((q, i) => ({
+    key: `q${i}`,
+    header: str(q.header),
+    text: str(q.question),
+    options: (Array.isArray(q.options) ? q.options : []).map(obj).map((o) => str(o.label)),
+    multiple: q.multiple === true,
+    custom: q.custom !== false,
+  }));
+  return {
+    id: str(p.id),
+    kind: "question",
+    text: questions.map((q) => q.text || q.header).join("\n"),
+    options: questions[0]?.options ?? [],
+    questions,
+  };
+}

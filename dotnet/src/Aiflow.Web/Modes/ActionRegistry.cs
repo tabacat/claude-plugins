@@ -99,6 +99,11 @@ public static class ActionRegistry
         new("refresh_tool_models", false, ActionNeed.None),
         new("tool_login", false, ActionNeed.None),
         new("finish_tools_setup", false, ActionNeed.None),
+        // a session in a holder, found by its sid (also a session of the home folder): send, answer, stop, continue
+        new("session_send", false, ActionNeed.None),
+        new("session_answer", false, ActionNeed.None),
+        new("session_interrupt", false, ActionNeed.None),
+        new("session_continue", false, ActionNeed.None),
     ];
 
     private static readonly Dictionary<string, ActionInfo> ByName = All.ToDictionary(a => a.Name, StringComparer.Ordinal);

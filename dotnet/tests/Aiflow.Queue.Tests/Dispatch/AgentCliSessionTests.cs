@@ -149,6 +149,32 @@ public sealed class AgentCliSessionTests : ProjectCase
     }
 
     [Fact]
+    public void An_amendment_to_a_working_opencode_session_goes_into_it_at_once_and_one_time()
+    {
+        var opencode = new FakeAgentCli(CliCatalog.Opencode, Store.Root) { RunTurns = false, KeepHolder = true };
+        var dispatcher = new Dispatcher(Store, Claude, Gh, Spawners,
+            mergeInspect: (_, _) => new MergeCheck("wait", string.Empty, 0, true), hosted: [opencode.Cli]);
+        SetConfig(new JsonObject { ["worker_tool"] = "opencode" });
+        Add("live", new JsonObject { ["kind"] = "session" });
+        dispatcher.Tick();
+        var sid = Py.Str(Entry("live", "worker")["id"]);
+        Assert.Equal(HostedSessions.Running, Py.AsString(HostedSessions.Read(sid)!["status"])); // its turn runs
+
+        Patch("live", new JsonObject
+        {
+            ["amendments"] = new JsonArray(new JsonObject { ["n"] = 1, ["text"] = "ещё", ["at"] = Ago(0), ["source"] = "cli" }),
+        });
+        dispatcher.Tick();
+        dispatcher.Tick();
+
+        var sent = Assert.Single(opencode.Channel);
+        Assert.Equal(("send", "queue"), (Py.Str(sent["cmd"]), Py.Str(sent["source"])));
+        Assert.Contains("ещё", Py.Str(sent["text"]));
+        Assert.Single(opencode.Turns, t => t["launch"] is not null); // no second holder
+        Assert.Equal($"aiflow session-events {sid} --follow", Dispatcher.OpenHint(sid));
+    }
+
+    [Fact]
     public void A_session_role_saved_on_gemini_fails_with_the_cause_and_launches_nothing()
     {
         SetConfig(new JsonObject { ["planner_tool"] = "gemini" });
