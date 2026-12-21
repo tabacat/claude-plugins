@@ -5,24 +5,19 @@ using Aiflow.Core.CliTools;
 namespace Aiflow.Tools.Sessions;
 
 /// <summary>
-/// opencode as a session CLI. A turn is <c>opencode run --format json &lt;message&gt;</c> with the prompt on stdin (the
-/// short message points at it: a long prompt does not fit a Windows command line), the next one with
-/// <c>--session &lt;id&gt;</c>; <c>--model</c>, <c>--agent plan</c> for the mode <c>plan</c>, the effort as
-/// <c>--variant</c> when the installed opencode takes it, and the flags of <see cref="Opencode.Private"/> (opencode 2 runs
-/// its own server, so it sees the config). The interactive conversation is the TUI <c>opencode -s &lt;id&gt;</c> with the
-/// same flags and environment. The config of the session is <c>&lt;sid&gt;.job/opencode.json</c>, given as
-/// <c>OPENCODE_CONFIG</c> (merged over the user's own): the rules file of the session as <c>instructions</c>, the aiflow
-/// MCP server, and the permissions: everything is allowed in the working copy, the job folder and the attached folders,
-/// any other folder is denied unless the mode is <c>bypassPermissions</c>. Nothing goes into the project or the user's
-/// opencode config. opencode runs no aiflow hooks: amendments come with the next turn.
+/// opencode as a session CLI, in a holder (<see cref="HolderCli"/>): the holder runs a private
+/// <c>opencode serve</c> (opencode 2: <c>--hostname 127.0.0.1 --port 0</c>; opencode 1: <c>--port 0</c>) and talks to
+/// it over HTTP; <c>launch.major</c> picks its adapter. The model, the <c>plan</c> agent for the mode <c>plan</c> and
+/// the effort as the variant go with each prompt. The config of the session is <c>&lt;sid&gt;.job/opencode.json</c>,
+/// given to the server as <c>OPENCODE_CONFIG</c> (merged over the user's own): the rules file of the session as
+/// <c>instructions</c>, the aiflow MCP server, and the permissions: everything is allowed in the working copy, the job
+/// folder and the attached folders, any other folder is denied unless the mode is <c>bypassPermissions</c>. Nothing
+/// goes into the project or the user's opencode config.
 /// </summary>
-public sealed class OpencodeCli(string root, HostedSeams? seams = null) : HostedCli(root, seams)
+public sealed class OpencodeCli(string root, HostedSeams? seams = null) : HolderCli(root, seams)
 {
     /// <summary>The variable that names the config file of opencode.</summary>
     public const string ConfigVariable = "OPENCODE_CONFIG";
-
-    /// <summary>The positional message of a turn: the prompt itself follows it on stdin.</summary>
-    public const string Message = "Your message follows this line. Act on it.";
 
     public override string Tool => CliCatalog.Opencode;
 
@@ -30,46 +25,31 @@ public sealed class OpencodeCli(string root, HostedSeams? seams = null) : Hosted
 
     protected override IReadOnlyList<string>? Program() => Exe() is { } exe ? [exe] : null;
 
-    public override IReadOnlyList<string> TurnArgs(JsonObject record, string prompt)
+    protected override JsonObject LaunchOf(JsonObject record)
     {
-        var exe = Exe();
-        List<string> args = ["run", .. Private(exe), "--format", "json"];
-        if (Py.AsString(record["thread_id"]) is { Length: > 0 } thread)
+        var exe = Exe() ?? throw new AiflowError(Lang.L("opencode не найден", "opencode is not found"));
+        var major = Opencode.Major(exe, Seams.Run);
+        if (major < 1)
         {
-            args.AddRange(["--session", thread]);
+            throw new AiflowError(Lang.L($"не удалось узнать версию opencode ({exe} --version)",
+                $"could not tell the version of opencode ({exe} --version)"));
         }
 
-        args.AddRange(Common(record));
-        if (Py.AsString(record["effort"]) is { Length: > 0 } effort && (CliCatalog.Find(Tool)?.Efforts ?? []).Contains(effort)
-            && exe is not null && Opencode.TakesVariant(exe, Seams.Run))
+        IEnumerable<string> argv = major >= 2
+            ? [exe, "serve", "--hostname", "127.0.0.1", "--port", "0"]
+            : [exe, "serve", "--port", "0"];
+        var effort = Py.AsString(record["effort"]) is { Length: > 0 } e && (CliCatalog.Find(Tool)?.Efforts ?? []).Contains(e) ? e : null;
+        return new JsonObject
         {
-            args.AddRange(["--variant", effort]);
-        }
-
-        args.Add(Message);
-        return args;
-    }
-
-    public override IReadOnlyList<string>? InteractiveArgs(JsonObject record) =>
-        Py.AsString(record["thread_id"]) is { Length: > 0 } thread ? [.. Private(Exe()), "-s", thread, .. Common(record)] : null;
-
-    private IReadOnlyList<string> Private(string? exe) => exe is null ? [] : Opencode.Private(exe, Seams.Run);
-
-    // the flags of a turn and of the TUI: the model, the plan agent
-    private static List<string> Common(JsonObject record)
-    {
-        List<string> args = [];
-        if (Py.AsString(record["model"]) is { Length: > 0 } model)
-        {
-            args.AddRange(["--model", model]);
-        }
-
-        if (Py.AsString(record["mode"]) == "plan")
-        {
-            args.AddRange(["--agent", "plan"]);
-        }
-
-        return args;
+            ["serve_argv"] = new JsonArray([.. argv.Select(a => (JsonNode?)a)]),
+            ["cwd"] = record["cwd"]?.DeepClone(),
+            ["env"] = TurnEnv(record),
+            ["model"] = Py.AsString(record["model"]) is { Length: > 0 } model ? model : null,
+            ["agent"] = Py.AsString(record["mode"]) == "plan" ? "plan" : null,
+            ["variant"] = effort,
+            ["effort"] = effort,
+            ["major"] = major,
+        };
     }
 
     public override JsonObject TurnEnv(JsonObject record)

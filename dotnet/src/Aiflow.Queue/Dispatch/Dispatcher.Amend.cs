@@ -1,5 +1,6 @@
 using System.Text.Json.Nodes;
 using Aiflow.Core;
+using Aiflow.Tools.Sessions;
 using P = Aiflow.Queue.Prompts.Prompts;
 
 namespace Aiflow.Queue.Dispatch;
@@ -220,6 +221,22 @@ public partial class Dispatcher
         // The hook takes the inbox, and only a working session runs the hook. A session that waits for an answer
         // (blocked) has already ended its turn: the user's answer stayed in the inbox and the session kept waiting
         // for it. It is woken as a finished one.
+        if (s == "working" && !string.IsNullOrEmpty(sid) && Clis.Of(sid) is HolderCli holder)
+        {
+            // a holder session takes a message mid-turn: no hook, no inbox
+            var (sent, error) = holder.Send(sid, P.AmendPrompt(t, role, st!, pending, live: true), "queue");
+            if (sent is not null)
+            {
+                P.MarkDelivered(t, "send", _clock);
+            }
+            else
+            {
+                Store.Log(id, new JsonObject { ["amend_send_failed"] = Head(error, 300) });
+            }
+
+            return false;
+        }
+
         if (s == "working")
         {
             if (!string.IsNullOrEmpty(sid))

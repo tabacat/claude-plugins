@@ -1,0 +1,11 @@
+{
+  "name": "aiflow-holder",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Holds one agent session: the agent's server, the unified event log, the session status and a command channel.",
+  "type": "module",
+  "scripts": {
+    "test": "bun test",
+    "build": "bun build src/main.ts --compile --outfile dist/aiflow-holder"
+  }
+}

@@ -1,0 +1,61 @@
+using System.Text.Json.Nodes;
+using Aiflow.Core;
+using Aiflow.Server.Modes;
+using Aiflow.Tools.Sessions;
+
+namespace Aiflow.Service.Sessions;
+
+/// <summary>
+/// The events of the sessions in a holder from their event logs in <c>&lt;home&gt;/sessions/hosted/</c>. The history
+/// keeps the last line of each part id (a later line replaces an earlier one); the tail after a <c>seq</c> gives every
+/// line, so a page replaces a part by its id as the holder writes it again.
+/// </summary>
+public sealed class SessionFeed(string? home = null) : ISessionFeed
+{
+    public IReadOnlyList<JsonObject>? Events(string sid, long after)
+    {
+        if (HostedSessions.ToolOf(sid) is null || HostedSessions.Read(sid, home) is not { } record || !HolderEvents.IsFormat(record))
+        {
+            return null;
+        }
+
+        var events = Read(sid).Where(e => (Py.Int(e["seq"]) ?? 0) > after);
+        return after == 0 ? HolderEvents.Latest(events) : events.ToList();
+    }
+
+    public JsonObject? Status(string sid)
+    {
+        if (HostedSessions.ToolOf(sid) is null || HostedSessions.Read(sid, home) is not { } record)
+        {
+            return null;
+        }
+
+        var status = new JsonObject();
+        foreach (var key in (string[])["status", "waiting_for", "model", "effort", "mode", "thread_id", "turn_at", "ended_at", "error"])
+        {
+            status[key] = record[key]?.DeepClone();
+        }
+
+        status["live"] = record["holder"] is JsonObject;
+        return status;
+    }
+
+    private IEnumerable<JsonObject> Read(string sid)
+    {
+        var path = HostedSessions.EventLog(sid, home);
+        string[] lines;
+        try
+        {
+            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            using var reader = new StreamReader(stream);
+            lines = reader.ReadToEnd().Split('\n');
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return [];
+        }
+
+        // the last piece has no newline yet: the holder is still writing it
+        return lines[..^1].Select(l => HostedSessions.Parse(l.TrimEnd('\r'))).OfType<JsonObject>().ToList();
+    }
+}

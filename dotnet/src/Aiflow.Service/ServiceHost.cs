@@ -1096,6 +1096,7 @@ public sealed class PanelHost(ServiceHost host) : IDisposable
         builder.Services.AddSingleton<IPanelTools>(new PanelTools(clock));
         builder.Services.AddSingleton<IPanelNode>(new Node.PanelNode());
         builder.Services.AddSingleton<ITerminalHost>(terminals);
+        builder.Services.AddSingleton<ISessionFeed>(new Sessions.SessionFeed());
         if (host is not null)
         {
             builder.Services.AddSingleton(host.Feed);

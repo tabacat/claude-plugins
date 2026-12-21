@@ -33,8 +33,10 @@ public sealed class OtherCliSessionsTests : IDisposable
 
     private static long Tokens(JsonNode? n) => n?.GetValue<long>() ?? 0;
 
+    private static List<string> Serve(JsonObject turn) => [.. ((JsonArray)turn["launch"]!["serve_argv"]!).Select(a => Py.Str(a))];
+
     [Fact]
-    public void An_opencode_turn_runs_with_its_session_config_and_the_next_one_resumes()
+    public void An_opencode_session_runs_in_a_holder_with_its_session_config_and_the_next_message_opens_it_again()
     {
         var oc = new FakeAgentCli(CliCatalog.Opencode, _root);
         var shared = Path.Combine(_env.Dir, "shared");
@@ -53,10 +55,12 @@ public sealed class OtherCliSessionsTests : IDisposable
         Assert.StartsWith("opencode-", sid);
         var first = Assert.Single(oc.Turns);
         var argv = Argv(first);
-        Assert.Equal(["/fake/bin/opencode", "run", "--format", "json"], argv[..4]);
-        Assert.Equal(("opencode/glm-5", "plan", "high"), (After(argv, "--model"), After(argv, "--agent"), After(argv, "--variant")));
-        Assert.Equal(OpencodeCli.Message, argv[^1]);
-        Assert.DoesNotContain("--session", argv);
+        Assert.Equal((FakeAgentCli.HolderExe, "--sid", sid), (argv[0], argv[^2], argv[^1]));
+        Assert.Contains("--home", argv);
+        Assert.Equal(["/fake/bin/opencode", "serve", "--port", "0"], Serve(first)); // opencode 1
+        var launch = (JsonObject)first["launch"]!;
+        Assert.Equal(("opencode/glm-5", "plan", 1L, 30L), (Py.AsString(launch["model"]), Py.AsString(launch["agent"]), Py.Int(launch["major"]), Py.Int(launch["idle_minutes"])));
+        Assert.Equal("do it", Py.AsString(first["prompt"]));
 
         // the config of the session: the rules, the MCP server, the folders
         var job = HostedSessions.JobDir(sid!);
@@ -73,20 +77,79 @@ public sealed class OtherCliSessionsTests : IDisposable
 
         var record = HostedSessions.Read(sid!)!;
         Assert.Equal((HostedSessions.Idle, $"ses_{sid}"), (Py.AsString(record["status"]), Py.AsString(record["thread_id"])));
+        Assert.Equal((HolderCli.Runner, HolderEvents.Format), (Py.AsString(record["runner"]), Py.AsString(record["format"])));
+        Assert.Null(record["pending_prompt"]);
         Assert.Equal("done", HostedSessions.LastWords(sid!));
         Assert.Contains("$ git status", HostedSessions.Shown(sid!));
-        // one usage row for the turn: the sum of its steps, the cached input apart, the reasoning as output
+        Assert.Contains("> do it", HostedSessions.Shown(sid!));
+        // one usage row for the turn: the sum of its steps, the reasoning as output
         var usage = HostedSessions.TurnUsage(sid!)!;
-        Assert.Equal((1000L, 300L, 200L, 1L), (Tokens(usage["input"]), Tokens(usage["output"]), Tokens(usage["cache_read"]), Tokens(usage["cycles"])));
+        Assert.Equal((1200L, 300L, 200L), (Tokens(usage["input"]), Tokens(usage["output"]), Tokens(usage["cache_read"])));
 
+        // the holder closed: the next message starts a new one on the same thread
         oc.Cli.Resume(sid!, "next", new LaunchSpec { Mode = "bypassPermissions" });
-        var second = Argv(oc.Turns[^1]);
-        Assert.Equal($"ses_{sid}", After(second, "--session"));
-        Assert.DoesNotContain("--agent", second);
+        Assert.Equal(2, oc.Turns.Count);
+        Assert.Equal("next", Py.AsString(oc.Turns[^1]["prompt"]));
+        Assert.Null(oc.Turns[^1]["launch"]!["agent"]);
         Assert.Equal("allow", Py.Str(((JsonObject)PyJson.Read(configPath)!)["permission"]!["external_directory"]));
+        Assert.Equal($"ses_{sid}", Py.AsString(HostedSessions.Read(sid!)!["thread_id"]));
 
-        var command = oc.Cli.Interactive(sid!)!;
-        Assert.Equal(["/fake/bin/opencode", "-s", $"ses_{sid}", "--model", "opencode/glm-5"], command);
+        // no TUI: the console of the session is its event log
+        Assert.Null(oc.Cli.Interactive(sid!));
+        Assert.Equal(["aiflow", "session-events", sid!, "--follow"], oc.Cli.AttachCommand(sid!, running: false));
+    }
+
+    [Fact]
+    public void A_live_opencode_holder_takes_messages_answers_and_interrupts_over_its_channel()
+    {
+        var oc = new FakeAgentCli(CliCatalog.Opencode, _root) { KeepHolder = true };
+        var (sid, _) = oc.Cli.Launch(new LaunchSpec { Name = "x", Prompt = "go" });
+        var holder = (HolderCli)oc.Cli;
+        Assert.True(holder.Live(HostedSessions.Read(sid!)!));
+
+        Assert.Equal((sid, string.Empty), oc.Cli.Resume(sid!, "more", new LaunchSpec()));
+        Assert.Equal((sid, string.Empty), holder.Send(sid!, "from the panel", "panel"));
+        Assert.Equal((true, (string?)null), holder.Answer(sid!, "per_1", JsonValue.Create("once"), null));
+        Assert.Equal((true, (string?)null), holder.Interrupt(sid!));
+        Assert.Single(oc.Turns, t => t["launch"] is not null); // one holder for every message
+
+        Assert.Equal(
+            [("send", "more", "queue"), ("send", "from the panel", "panel"), ("answer", null, null), ("interrupt", null, null)],
+            oc.Channel.Select(c => (Py.Str(c["cmd"]), Py.AsString(c["text"]), Py.AsString(c["source"]))));
+        Assert.Equal("per_1", Py.AsString(oc.Channel[2]["ask_id"]));
+
+        // a session that waits for an answer is blocked and says what it asks; continue is refused while it runs
+        HostedSessions.Update(sid!, r =>
+        {
+            r["status"] = HostedSessions.Waiting;
+            r["waiting_for"] = new JsonObject { ["id"] = "per_2", ["text"] = "Run git push?", ["options"] = new JsonArray("once", "reject") };
+        });
+        var entry = oc.Cli.Sessions()[sid!];
+        Assert.Equal("blocked", Py.AsString(entry["state"]));
+        Assert.Contains("Run git push?", Py.AsString(entry["waitingFor"]));
+        Assert.Null(holder.Continue(sid!).Sid);
+
+        Assert.True(oc.Cli.Stop(sid!));
+        var record = HostedSessions.Read(sid!)!;
+        Assert.Equal(HostedSessions.Stopped, Py.AsString(record["status"]));
+        Assert.Null(record["holder"]);
+        Assert.False(holder.Live(record));
+        Assert.False(holder.Interrupt(sid!).Ok);
+
+        // continue opens a stopped session again without a turn
+        Assert.Equal((sid, string.Empty), holder.Continue(sid!));
+        Assert.Null(oc.Turns[^1]["prompt"]);
+        Assert.Equal(HostedSessions.Idle, Py.AsString(HostedSessions.Read(sid!)!["status"]));
+    }
+
+    [Fact]
+    public void An_opencode_session_says_why_it_cannot_start()
+    {
+        var oc = new FakeAgentCli(CliCatalog.Opencode, _root) { OpencodeVersion = "unknown" };
+        var (none, why) = oc.Cli.Launch(new LaunchSpec { Name = "x", Prompt = "go" });
+        Assert.Null(none);
+        Assert.Contains("opencode", why);
+        Assert.Empty(oc.Turns);
     }
 
     [Fact]
@@ -95,8 +158,8 @@ public sealed class OtherCliSessionsTests : IDisposable
         var oc = new FakeAgentCli(CliCatalog.Opencode, _root) { OpencodeVersion = "opencode v2.1.0" };
         var (sid, _) = oc.Cli.Launch(new LaunchSpec { Name = "x", Prompt = "go" });
 
-        Assert.Equal(["/fake/bin/opencode", "run", "--standalone", "--format", "json"], Argv(oc.Turns[^1])[..5]);
-        Assert.Equal(["/fake/bin/opencode", "--standalone", "-s", $"ses_{sid}"], oc.Cli.Interactive(sid!));
+        Assert.Equal(["/fake/bin/opencode", "serve", "--hostname", "127.0.0.1", "--port", "0"], Serve(oc.Turns[^1]));
+        Assert.Equal(2L, Py.Int(oc.Turns[^1]["launch"]!["major"]));
 
         // opencode 2 reads its own config form: rules of permissions, the MCP servers under servers
         var config = (JsonObject)PyJson.Read(Py.Str(oc.Turns[^1]["env"]![OpencodeCli.ConfigVariable]))!;
@@ -161,6 +224,7 @@ public sealed class OtherCliSessionsTests : IDisposable
 
         var record = HostedSessions.Read(sid!)!;
         Assert.Equal((HostedSessions.Failed, "model refused"), (Py.AsString(record["status"]), Py.AsString(record["error"])));
+        Assert.Contains("! model refused", HostedSessions.Shown(sid!));
     }
 
     [Fact]
