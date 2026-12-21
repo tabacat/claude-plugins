@@ -327,6 +327,7 @@ public sealed class AgentCliSessionsTests : IDisposable
         var cli = (HolderCli)agy.Cli;
 
         Assert.Equal((sid, string.Empty), cli.Continue(sid!));
+        HostedSessions.Update(sid!, r => r["thread_id"] = "conv-new"); // agy names its conversation in init, before a message
         Assert.Equal((sid, string.Empty), cli.Send(sid!, "from the panel", "panel"));
         var first = Py.Str(agy.Channel[^1]["text"]);
         Assert.StartsWith("<aiflow-instructions>", first);

@@ -67,20 +67,23 @@ export function startProcess(
   });
   const tail = () => errors.trim().split("\n").slice(-20).join("\n");
   const exited = new Promise<{ code: number | null; tail: string }>((resolve) => {
+    let drain: ReturnType<typeof setTimeout> | undefined;
+    const done = (code: number | null) => {
+      inputOpen = false;
+      clearTimeout(drain);
+      resolve({ code, tail: tail() });
+    };
     // `close` comes after stdout and stderr are read to their end, so the tail has the last words of the process; a
     // child of it that keeps the pipes open would hold `close` back, so `exit` resolves too after a short drain
-    child.on("close", (code) => {
-      inputOpen = false;
-      resolve({ code, tail: tail() });
-    });
+    child.on("close", (code) => done(code));
     child.on("exit", (code) => {
       inputOpen = false;
-      setTimeout(() => resolve({ code, tail: tail() }), drainMs);
+      drain = setTimeout(() => done(code), drainMs);
+      drain.unref?.();
     });
     child.on("error", (e) => {
-      inputOpen = false;
       errors += `\n${String(e)}`;
-      resolve({ code: -1, tail: tail() });
+      done(-1);
     });
   });
   return {

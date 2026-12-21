@@ -97,8 +97,9 @@ public abstract class HolderCli(string root, HostedSeams? seams = null) : Hosted
 
         if (Live(record))
         {
-            // a holder opened without a message on a session without a thread: its first message opens the thread
-            if (Py.Truthy(record[FirstMessageDue]) && Py.AsString(record["thread_id"]) is not { Length: > 0 })
+            // a holder opened without a message on a session without a thread: its first message opens the thread (agy
+            // names the conversation at start, so the thread id of the record does not tell it)
+            if (Py.Truthy(record[FirstMessageDue]))
             {
                 text = FirstMessage(record, text);
                 HostedSessions.Update(sid, r => r[FirstMessageDue] = null, Home);
