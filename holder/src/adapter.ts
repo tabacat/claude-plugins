@@ -26,20 +26,41 @@ export interface Sink {
   answered(askId: string, reply: string): void;
   /** The event stream was lost and is being opened again. */
   reconnecting(error: string): void;
+  /** The number of the current turn of the log (ids of parts that must not collide across turns use it). */
+  readonly turn: number;
+  /** The agent named the id of its conversation later than `open` (a new conversation of a stdio agent). */
+  thread(id: string): void;
+  /** State of the adapter to keep across holder restarts; merged into `adapter_state` of the record. */
+  state(patch: Record<string, unknown>): void;
+  /** A message that `send` queued went to the agent now: it is logged and starts a turn. */
+  delivered(text: string, source: Source): void;
+  /** The agent's process changed (a respawn): its pid. */
+  process(pid: number): void;
 }
+
+export type Source = "queue" | "panel" | "answer";
 
 /** One agent server, one session in it. The same interface for every harness version. */
 export interface Adapter {
-  /** Opens the session `threadId`, or creates a new one; returns its id. */
-  open(threadId: string | null): Promise<string>;
+  /**
+   * Opens the session `threadId`, or creates a new one; returns its id, or null when the agent names it later
+   * (`Sink.thread`).
+   */
+  open(threadId: string | null): Promise<string | null>;
   /** Starts reading events into the sink; reconnects and re-reads the session after a drop. */
   watch(sink: Sink): void;
-  /** Sends a user message; `busy` is true when a turn runs (it then goes into the running turn). */
-  send(text: string, busy: boolean): Promise<void>;
+  /**
+   * Sends a user message; `busy` is true when a turn runs. `sent`: the agent has it now (in the running turn, or as a
+   * new turn); `queued`: the agent takes it later, and the adapter calls `Sink.delivered` when it does.
+   */
+  send(text: string, busy: boolean, source: Source): Promise<"sent" | "queued">;
   interrupt(): Promise<void>;
   /** Answers an ask: once|always|reject for a permission, labels or a custom text for a question. */
   reply(ask: Ask, reply: string | string[], text?: string): Promise<void>;
-  close(): void;
+  /** Stops watching; an adapter that owns the agent's process ends it. */
+  close(): Promise<void>;
+  /** An adapter that starts the agent itself gives the holder this handle of it (no `startServer`). */
+  readonly server?: Server;
 }
 
 /** A running agent server: where it listens and how to stop it. */
@@ -52,7 +73,11 @@ export interface Server {
   kill(): void;
 }
 
-export type AdapterFactory = (launch: Launch, server: Server) => Adapter;
+/**
+ * Makes the adapter of a launch: `server` is the started server of an HTTP harness, null for a harness whose adapter
+ * starts the agent itself; `state` is `adapter_state` of the record.
+ */
+export type AdapterFactory = (launch: Launch, server: Server | null, state: Record<string, unknown>) => Adapter;
 
 /** A JSON client of the agent's server with basic auth. */
 export class Http {

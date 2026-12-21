@@ -51,7 +51,7 @@ export class Opencode1 implements Adapter {
     keepStreaming(this.http, `/event${this.q()}`, (e) => this.onEvent(e), () => this.resync(), sink, this.abort.signal);
   }
 
-  async send(text: string, _busy: boolean): Promise<void> {
+  async send(text: string, _busy: boolean): Promise<"sent"> {
     // a prompt to a busy session waits in opencode's queue and runs after the current step
     this.sent.add(text);
     const body: Obj = { parts: [{ type: "text", text }] };
@@ -66,6 +66,7 @@ export class Opencode1 implements Adapter {
       body.variant = this.launch.variant;
     }
     await this.http.call("POST", `/session/${this.session}/prompt_async${this.q()}`, body);
+    return "sent";
   }
 
   async interrupt(): Promise<void> {
@@ -92,7 +93,7 @@ export class Opencode1 implements Adapter {
     await this.http.call("POST", `/question/${ask.id}/reply${this.q()}`, { answers });
   }
 
-  close(): void {
+  async close(): Promise<void> {
     this.abort.abort();
   }
 

@@ -284,7 +284,8 @@ public sealed class QwenEvents : HostedEvents
 }
 
 /// <summary>
-/// The events of <c>agy -p … --output-format stream-json</c>: <c>init</c>, <c>step_update</c> (the
+/// The events of <c>agy -p … --output-format stream-json</c> in the logs of the sessions of an older aiflow (a session
+/// of agy runs in the holder now and its log is <see cref="HolderEvents"/>): <c>init</c>, <c>step_update</c> (the
 /// <c>conversation_id</c>, a <c>text_delta</c> chunk of the message of its step, a <c>tool_info</c> with the name, the
 /// parameters and the error of a tool), <c>result</c> (<c>status</c> <c>SUCCESS</c> or a failure with
 /// <c>error</c>, <c>usage</c>). The chunks of one step are one message, closed by any other event.

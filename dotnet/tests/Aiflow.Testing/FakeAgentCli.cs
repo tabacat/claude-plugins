@@ -9,9 +9,9 @@ namespace Aiflow.Testing;
 /// Qwen Code, Antigravity CLI, opencode, Cursor CLI or a CLI the user added (<c>mycli</c>) for tests: a real hosted CLI
 /// whose seams never start a program. The CLI "is installed" at a fake path; the start of <c>aiflow agent-host</c> runs
 /// the turn at once in this process (<see cref="HostedTurn.Run"/>) with a fake program that prints the events of the
-/// CLI: the conversation id, the reply (in chunks for Antigravity), one shell call, the usage; the CLI the user added
-/// prints plain lines, one of them with the session id when <see cref="PrintSession"/>. An opencode session runs in a
-/// fake holder instead: its start writes the unified event log of the turn and the record as the holder does.
+/// CLI: the conversation id, the reply, one shell call, the usage; the CLI the user added prints plain lines, one of
+/// them with the session id when <see cref="PrintSession"/>. An opencode or Antigravity session runs in a fake holder
+/// instead: its start writes the unified event log of the turn and the record as the holder does.
 /// </summary>
 public sealed class FakeAgentCli
 {
@@ -67,7 +67,12 @@ public sealed class FakeAgentCli
 
                 if (argv.Count == 2 && argv[1] == "--version")
                 {
-                    return new ProcessResult([.. argv], 0, OpencodeVersion, string.Empty);
+                    return new ProcessResult([.. argv], 0, argv[0].EndsWith("agy", StringComparison.Ordinal) ? AgyVersion : OpencodeVersion, string.Empty);
+                }
+
+                if (argv.Count == 2 && argv[1] == "--help" && argv[0].EndsWith("agy", StringComparison.Ordinal))
+                {
+                    return new ProcessResult([.. argv], 0, AgyHelp, string.Empty);
                 }
 
                 if (argv.Count == 3 && argv[1] == "run" && argv[2] == "--help")
@@ -94,6 +99,12 @@ public sealed class FakeAgentCli
 
     /// <summary>The answer of <c>opencode --version</c>.</summary>
     public string OpencodeVersion { get; set; } = "1.19.5";
+
+    /// <summary>The answer of <c>agy --version</c>.</summary>
+    public string AgyVersion { get; set; } = "agy 1.2.0";
+
+    /// <summary>The answer of <c>agy --help</c>.</summary>
+    public string AgyHelp { get; set; } = "  --input-format string   text or stream-json\n  --output-format string  text, json or stream-json";
 
     /// <summary>The CLI the user added prints its session id (<c>session: &lt;id&gt;</c>).</summary>
     public bool PrintSession { get; set; } = true;
@@ -152,7 +163,7 @@ public sealed class FakeAgentCli
     /// <summary>Runs the pending turn of <paramref name="sid"/> (after a start with <see cref="RunTurns"/> false).</summary>
     public JsonObject? Finish(string sid)
     {
-        if (Tool != CliCatalog.Opencode)
+        if (Cli is not HolderCli)
         {
             return HostedTurn.Run(sid, Seams.Home, Exec);
         }
@@ -167,7 +178,7 @@ public sealed class FakeAgentCli
         return HostedSessions.Read(sid, Seams.Home);
     }
 
-    // the holder of an opencode session: it is up, writes its own fields, runs the first message and closes
+    // the holder of a session: it is up, writes its own fields, runs the first message and closes
     private long? SpawnHolder(IReadOnlyList<string> cmd, string cwd)
     {
         var sid = cmd[^1];
@@ -299,7 +310,7 @@ public sealed class FakeAgentCli
 
     private long? Spawn(IReadOnlyList<string> cmd, string cwd, string logDir)
     {
-        if (Tool == CliCatalog.Opencode)
+        if (Cli is HolderCli)
         {
             return SpawnHolder(cmd, cwd);
         }
@@ -338,7 +349,6 @@ public sealed class FakeAgentCli
         return Tool switch
         {
             CliCatalog.Qwen => Qwen(argv, sid, line, error),
-            CliCatalog.Antigravity => Antigravity(argv, sid, line, error),
             CliCatalog.Cursor => Cursor(argv, sid, line, error),
             _ => Custom(argv, sid, line, error),
         };
@@ -451,59 +461,6 @@ public sealed class FakeAgentCli
             ["is_error"] = false,
             ["session_id"] = thread,
             ["usage"] = new JsonObject { ["input_tokens"] = 1200, ["cache_read_input_tokens"] = 200, ["output_tokens"] = 300 },
-        }));
-        return 0;
-    }
-
-    private int Antigravity(IReadOnlyList<string> argv, string sid, Action<string> line, Action<string> error)
-    {
-        var thread = After(argv, "--conversation") ?? "thread-" + sid;
-        line(PyJson.Line(new JsonObject { ["type"] = "init" }));
-        if (FailTurn)
-        {
-            line(PyJson.Line(new JsonObject
-            {
-                ["type"] = "result",
-                ["conversation_id"] = thread,
-                ["status"] = "ERROR",
-                ["error"] = new JsonObject { ["message"] = "model refused" },
-            }));
-            error("agy: model refused");
-            return 1;
-        }
-
-        line(PyJson.Line(new JsonObject
-        {
-            ["type"] = "step_update",
-            ["conversation_id"] = thread,
-            ["step_index"] = 0,
-            ["tool_info"] = new JsonObject { ["name"] = "run_command", ["parameters"] = new JsonObject { ["CommandLine"] = "git status" } },
-            ["state"] = "DONE",
-        }));
-        var half = Reply.Length / 2;
-        foreach (var chunk in new[] { Reply[..half], Reply[half..] })
-        {
-            line(PyJson.Line(new JsonObject
-            {
-                ["type"] = "step_update",
-                ["conversation_id"] = thread,
-                ["step_index"] = 1,
-                ["text_delta"] = chunk,
-            }));
-        }
-
-        line(PyJson.Line(new JsonObject
-        {
-            ["type"] = "result",
-            ["conversation_id"] = thread,
-            ["status"] = "SUCCESS",
-            ["usage"] = new JsonObject
-            {
-                ["input_tokens"] = 1200,
-                ["cache_read_tokens"] = 200,
-                ["output_tokens"] = 250,
-                ["thinking_tokens"] = 50,
-            },
         }));
         return 0;
     }

@@ -6,7 +6,8 @@ using Aiflow.Tools.Holder;
 namespace Aiflow.Tools.Sessions;
 
 /// <summary>
-/// An agent CLI whose sessions run in <c>aiflow-holder</c>: one detached holder per session owns the CLI's own server,
+/// An agent CLI whose sessions run in <c>aiflow-holder</c>: one detached holder per session owns the CLI's own server
+/// (opencode) or its stdio process (agy; <c>launch.harness</c> names which),
 /// writes the unified event log (<see cref="HolderEvents"/>) and the status into the record, and takes commands over its
 /// channel (<see cref="HolderChannel"/>). The service writes <c>launch</c> (what the holder starts) and
 /// <c>pending_prompt</c> (the first message, which the holder sends and clears); the holder writes <c>holder</c>,
@@ -31,6 +32,15 @@ public abstract class HolderCli(string root, HostedSeams? seams = null) : Hosted
     /// <c>model</c>, <c>agent</c>, <c>variant</c>, <c>major</c>; an <see cref="AiflowError"/> says why it cannot.
     /// </summary>
     protected abstract JsonObject LaunchOf(JsonObject record);
+
+    /// <summary>
+    /// The agent takes a message in the middle of its turn (opencode). False: a message to a running turn would wait for
+    /// its end, so the dispatcher leaves an amendment to the inbox hook and the wake after the turn.
+    /// </summary>
+    public virtual bool SteersMidTurn => true;
+
+    /// <summary>The first message of a new thread (a session without <c>thread_id</c>); by default the text itself.</summary>
+    protected virtual string FirstMessage(JsonObject record, string text) => text;
 
     // a holder session has no command per turn and no TUI of aiflow
     public override IReadOnlyList<string> TurnArgs(JsonObject record, string prompt) => [];
@@ -192,6 +202,11 @@ public abstract class HolderCli(string root, HostedSeams? seams = null) : Hosted
         }
 
         launch["idle_minutes"] = IdleMinutes();
+        if (prompt is not null && Py.AsString(current["thread_id"]) is not { Length: > 0 })
+        {
+            prompt = FirstMessage(current, prompt);
+        }
+
         var record = HostedSessions.Update(sid, r =>
         {
             Stamp(r);
