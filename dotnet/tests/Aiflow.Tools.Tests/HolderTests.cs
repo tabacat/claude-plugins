@@ -72,6 +72,8 @@ public sealed class HolderTests : IDisposable
         return row;
     }
 
+    private static long N(JsonNode? n) => n?.GetValue<long>() ?? 0;
+
     [Fact]
     public void The_unified_log_shows_the_last_state_of_each_part_and_counts_only_ended_turns()
     {
@@ -98,8 +100,85 @@ public sealed class HolderTests : IDisposable
         Assert.Contains("? Run rm? [once / reject]", shown);
         Assert.Equal("Run rm?", HostedSessions.LastWords(sid)); // the question waits for the user
 
-        // the running turn is not counted yet
+        // the running turn is not counted yet; the input is counted without its cached part, as in the old log
         var usage = HostedSessions.TurnUsage(sid)!;
-        Assert.Equal((10L, 3L, 4L), (usage["input"]!.GetValue<long>(), usage["output"]!.GetValue<long>(), usage["cache_read"]!.GetValue<long>()));
+        Assert.Equal((6L, 3L, 4L), (usage["input"]!.GetValue<long>(), usage["output"]!.GetValue<long>(), usage["cache_read"]!.GetValue<long>()));
+        var totals = HostedSessions.Totals(sid)!;
+        Assert.Equal((6L, 3L, 4L), (N(totals.Models["m"]!["input"]), N(totals.Models["m"]!["output"]), N(totals.Models["m"]!["cache_read"])));
+        Assert.Equal(10L, totals.LastInput);
+
+        var talk = HostedSessions.Conversation(sid);
+        Assert.Contains(talk, m => Py.AsString(m["who"]) == "user" && Py.AsString(m["text"]) == "go");
+        Assert.Contains(talk, m => Py.AsString(m["who"]) == "assistant" && Py.AsString(m["text"]) == "first answer");
+        Assert.All(talk.Where(m => Py.AsString(m["who"]) == "user"), m => Assert.Equal("2026-12-01T10:00:00Z", Py.AsString(m["at"])));
+    }
+
+    [Fact]
+    public void An_old_opencode_log_without_a_format_is_still_read_as_opencode_run_output()
+    {
+        var sid = "opencode-0000beef";
+        HostedSessions.Write(new JsonObject { ["sid"] = sid, ["tool"] = "opencode", ["status"] = "idle" });
+        JsonObject[] rows =
+        [
+            new() { ["aiflow"] = "turn", ["model"] = "m", ["prompt_at"] = "2026-11-01T10:00:00Z", ["prompt"] = "go" },
+            new() { ["type"] = "step_start", ["sessionID"] = "ses_1", ["part"] = new JsonObject { ["type"] = "step-start" } },
+            new() { ["type"] = "text", ["sessionID"] = "ses_1", ["part"] = new JsonObject { ["type"] = "text", ["text"] = "old answer" } },
+            new()
+            {
+                ["type"] = "step_finish",
+                ["sessionID"] = "ses_1",
+                ["part"] = new JsonObject
+                {
+                    ["reason"] = "stop",
+                    ["tokens"] = new JsonObject
+                    {
+                        ["input"] = 700, ["output"] = 100, ["reasoning"] = 50,
+                        ["cache"] = new JsonObject { ["read"] = 200, ["write"] = 10 },
+                    },
+                },
+            },
+        ];
+        File.WriteAllText(HostedSessions.EventLog(sid), string.Concat(rows.Select(r => PyJson.Line(r) + "\n")));
+
+        Assert.False(HolderEvents.IsFormat(HostedSessions.Read(sid)));
+        Assert.Contains(HostedSessions.Lines(sid), l => l.Talk == "old answer");
+        var usage = HostedSessions.TurnUsage(sid)!;
+        Assert.Equal((500L, 150L, 200L, 10L),
+            (N(usage["input"]), N(usage["output"]), N(usage["cache_read"]), N(usage["cache_write"])));
+        var totals = HostedSessions.Totals(sid)!;
+        Assert.Equal(500L, N(totals.Models["m"]!["input"]));
+        Assert.Equal(710L, totals.LastInput);
+        Assert.Contains(HostedSessions.Conversation(sid), m => Py.AsString(m["who"]) == "assistant" && Py.AsString(m["text"]) == "old answer");
+    }
+
+    [Fact]
+    public void The_version_of_opencode_is_asked_again_after_its_program_changes()
+    {
+        Opencode.ForgetMajors();
+        var exe = Program("opencode");
+        var version = "1.19.5";
+        var asked = 0;
+        ProcessResult Run(IReadOnlyList<string> cmd, string? cwd, int timeout, IReadOnlyDictionary<string, string>? env)
+        {
+            asked++;
+            return new ProcessResult(cmd, 0, version + "\n", string.Empty);
+        }
+
+        try
+        {
+            Assert.Equal(1, Opencode.Major(exe, Run));
+            Assert.Equal(1, Opencode.Major(exe, Run));
+            Assert.Equal(1, asked); // cached while the program is the same
+
+            version = "opencode v2.2.0";
+            File.SetLastWriteTimeUtc(exe, File.GetLastWriteTimeUtc(exe).AddMinutes(5)); // updated in place
+
+            Assert.Equal(2, Opencode.Major(exe, Run));
+            Assert.Equal(2, asked);
+        }
+        finally
+        {
+            Opencode.ForgetMajors();
+        }
     }
 }

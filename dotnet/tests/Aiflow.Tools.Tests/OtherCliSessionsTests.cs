@@ -82,9 +82,9 @@ public sealed class OtherCliSessionsTests : IDisposable
         Assert.Equal("done", HostedSessions.LastWords(sid!));
         Assert.Contains("$ git status", HostedSessions.Shown(sid!));
         Assert.Contains("> do it", HostedSessions.Shown(sid!));
-        // one usage row for the turn: the sum of its steps, the reasoning as output
+        // one usage row for the turn: the sum of its steps, the reasoning as output, the input without its cached part
         var usage = HostedSessions.TurnUsage(sid!)!;
-        Assert.Equal((1200L, 300L, 200L), (Tokens(usage["input"]), Tokens(usage["output"]), Tokens(usage["cache_read"])));
+        Assert.Equal((1000L, 300L, 200L), (Tokens(usage["input"]), Tokens(usage["output"]), Tokens(usage["cache_read"])));
 
         // the holder closed: the next message starts a new one on the same thread
         oc.Cli.Resume(sid!, "next", new LaunchSpec { Mode = "bypassPermissions" });

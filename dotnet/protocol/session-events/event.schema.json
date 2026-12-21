@@ -127,13 +127,13 @@
         "description": "The tokens of one model step; the tokens of a turn are the sum of its usage lines (the last line per id).",
         "required": ["input", "output", "reasoning", "cache_read", "cache_write", "cost", "context"],
         "properties": {
-          "input": { "type": "integer", "minimum": 0 },
+          "input": { "type": "integer", "minimum": 0, "description": "The input tokens as the agent counts them: the cached ones (cache_read) included. A reader counts input - cache_read as fresh input." },
           "output": { "type": "integer", "minimum": 0 },
           "reasoning": { "type": "integer", "minimum": 0 },
           "cache_read": { "type": "integer", "minimum": 0 },
           "cache_write": { "type": "integer", "minimum": 0 },
           "cost": { "type": "number", "minimum": 0 },
-          "context": { "type": "integer", "minimum": 0 }
+          "context": { "type": "integer", "minimum": 0, "description": "The size of the context of the step: input + cache_write (cache_read is already in input)." }
         }
       }
     }

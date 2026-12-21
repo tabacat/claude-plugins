@@ -72,7 +72,7 @@ describe("opencode 1", () => {
       output: "edited",
       diff: [{ path: "a.ts", added: 1, removed: 1, patch: "@@ -1 +1 @@" }],
     });
-    expect(lines[6]).toMatchObject({ input: 10, output: 3, cache_read: 4, cache_write: 2, cost: 0.2, context: 16 });
+    expect(lines[6]).toMatchObject({ input: 10, output: 3, cache_read: 4, cache_write: 2, cost: 0.2, context: 12 });
     expect(lines[7]).toMatchObject({ reason: "stop" });
     await until(() => r.record().status === "idle");
   });

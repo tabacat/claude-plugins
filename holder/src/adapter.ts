@@ -193,7 +193,11 @@ export function num(value: unknown): number {
   return typeof value === "number" && Number.isFinite(value) ? value : 0;
 }
 
-/** A usage event from token counts in the shape `{input, output, reasoning, cache: {read, write}}`. */
+/**
+ * A usage event from token counts in the shape `{input, output, reasoning, cache: {read, write}}`. opencode's input
+ * already holds the cached tokens, so the context is input + cache write; the reader of the log counts
+ * input - cache read as the fresh input.
+ */
 export function usageOf(tokens: unknown, cost: unknown, id?: string): Event {
   const t = (tokens ?? {}) as Record<string, unknown>;
   const cache = (t.cache ?? {}) as Record<string, unknown>;
@@ -209,6 +213,6 @@ export function usageOf(tokens: unknown, cost: unknown, id?: string): Event {
     cache_read: cacheRead,
     cache_write: cacheWrite,
     cost: num(cost),
-    context: input + cacheRead + cacheWrite,
+    context: Math.max(input, cacheRead) + cacheWrite,
   };
 }

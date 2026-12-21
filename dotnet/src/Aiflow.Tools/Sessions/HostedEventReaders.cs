@@ -267,9 +267,12 @@ public sealed class HolderEvents : HostedEvents
         }
 
         long Int(string key) => global::Aiflow.Tools.Usage.Int(e[key]);
+        // opencode's input counts the cached tokens too, as in the reader of its old log: only the fresh part is input
+        var input = Int("input");
+        var cached = Int("cache_read");
         return new JsonObject
         {
-            ["input"] = Int("input"),
+            ["input"] = input >= cached ? input - cached : input,
             ["output"] = Int("output") + Int("reasoning"),
             ["cache_read"] = Int("cache_read"),
             ["cache_write"] = Int("cache_write"),
