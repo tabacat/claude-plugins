@@ -614,6 +614,25 @@ public sealed class ViewStateTests : ViewCase
         Assert.Equal(1, N(Row("panel-x")["amend_pending"]));
     }
 
+    [Fact]
+    public void QueuedCancelMarksTheTaskAndItsConfirmedLocalDependentsPending()
+    {
+        AddNew("a");
+        AddNew("b", new JsonObject { ["depends_on"] = new JsonArray("a") });
+        AddNew("c");
+        Store.Command(new JsonObject
+        {
+            ["cmd"] = "cancel",
+            ["id"] = "a",
+            ["with_dependents"] = true,
+            ["confirmed"] = new JsonArray("b", "lib/x"),
+            ["source"] = "panel",
+        });
+        Assert.Contains("cancel", Row("a")["pending"]!.ToJsonString(), StringComparison.Ordinal);
+        Assert.Contains("cancel", Row("b")["pending"]!.ToJsonString(), StringComparison.Ordinal);
+        Assert.DoesNotContain("cancel", Row("c")["pending"]?.ToJsonString() ?? string.Empty, StringComparison.Ordinal);
+    }
+
     // -- test_session_list.py Purpose, ReviewerSessions
 
     [Fact]

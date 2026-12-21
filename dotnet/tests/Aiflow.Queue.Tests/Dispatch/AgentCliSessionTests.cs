@@ -106,9 +106,10 @@ public sealed class AgentCliSessionTests : ProjectCase
         Tick();
         Assert.Single(Agy.Live); // the worker's turn still runs
 
-        var warnings = TaskControl.CancelTasks(Store, ["a"], () => Claude, () => Gh, closePr: false, hosted: [Qwen.Cli, Agy.Cli]);
+        var result = TaskControl.CancelTasks(Store, ["a"], () => Claude, () => Gh, closePr: false, hosted: [Qwen.Cli, Agy.Cli]);
 
-        Assert.Empty(warnings);
+        Assert.Empty(result.Warnings);
+        Assert.True(result.FreedSlot); // a live session stopped: the queue may start another task
         Assert.Single(Agy.Killed);
         Assert.Empty(Agy.Live);
         Assert.Equal("cancelled", Py.Str(Task("a")["state"]));

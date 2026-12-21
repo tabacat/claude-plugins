@@ -70,6 +70,11 @@ body.modal-open { overflow: hidden; }
 .dialog .checks .st { margin-left: auto; font-size: 12px; color: var(--faint); white-space: nowrap; padding-left: 8px; }
 /* списки окон «После…» и «Разрешить пути» — как в Dialog макета: у «После…» рамка и строки через черту, у путей — плотный список */
 .dialog .checks.after { gap: 0; margin: 0; border: 1px solid var(--line); border-radius: 8px; }
+/* текст окна снятия: обёртка, которую панель заменяет, когда придёт список зависимых; отступы — как у детей .dialog */
+.dialog .cancel-body { display: flex; flex-direction: column; gap: 14px; }
+/* список зависимых в окне снятия: строки без флажков, только для чтения */
+.dialog .checks.deps label { cursor: default; }
+.dialog .checks.deps label:hover { background: none; }
 /* черта над каждой строкой, и над первой тоже, как в макете; у флажка поля браузера по умолчанию (макет их не снимает) */
 .dialog .checks.after label { padding: 9px 12px; border-radius: 0; border-top: 1px solid var(--line); line-height: normal; }
 .dialog .checks.after b { font-weight: 600; }

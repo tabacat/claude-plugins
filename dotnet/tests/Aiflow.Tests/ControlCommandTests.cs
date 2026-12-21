@@ -297,6 +297,43 @@ public sealed class CancelCommandTests : ControlCase
     }
 
     [Fact]
+    public void WithDependentsCancelsTheTasksThatDependOnIt()
+    {
+        Add("a");
+        Add("b", new JsonObject { ["depends_on"] = new JsonArray("a") });
+        Add("c", new JsonObject { ["depends_on"] = new JsonArray("b") });
+        Assert.NotEqual(0, Run("cancel", "a").Code); // without the flag a dependent refuses the cancel
+        Assert.Equal("new", State("a"));
+
+        Assert.Equal((0, "Сняты: a, b, c\n", ""), Run("cancel", "a", "--with-dependents"));
+        Assert.Equal(["cancelled", "cancelled", "cancelled"], new[] { State("a"), State("b"), State("c") });
+        Assert.Contains("b: снята вместе с a", EventTexts("cancelled"));
+    }
+
+    [Fact]
+    public void WithDependentsATaskOfALaterProjectCancelledWithAnEarlierOneIsNotAnError()
+    {
+        var lib = Path.Combine(Tmp, "lib");
+        PyJson.Write(Path.Combine(lib, ".aiflow", "config.json"), new JsonObject());
+        PyJson.Write(Path.Combine(Env.AiflowHome, "projects.json"), new JsonObject
+        {
+            ["projects"] = new JsonArray(new JsonObject { ["root"] = Root }, new JsonObject { ["root"] = lib }),
+        });
+        var other = new Store(lib);
+        other.SaveTask(TaskIntake.NormalizeTask(new JsonObject
+        {
+            ["id"] = "x",
+            ["text"] = "x",
+            ["depends_on"] = new JsonArray($"{Path.GetFileName(Root)}/a"),
+        }));
+        Add("a");
+
+        // lib/x goes with a as its dependent; the group of lib then has nothing left to cancel
+        Assert.Equal((0, "Сняты: a, lib/x\n", ""), Run("cancel", "a", "lib/x", "--with-dependents"));
+        Assert.Equal(("cancelled", "cancelled"), (State("a"), Py.Str(other.Task("x")!["state"])));
+    }
+
+    [Fact]
     public void NewTaskHasNoStageInTheEvent()
     {
         Add("n");

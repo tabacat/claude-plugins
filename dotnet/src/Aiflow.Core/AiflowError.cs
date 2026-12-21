@@ -39,6 +39,27 @@ public class TickBusy : AiflowError
 }
 
 /// <summary>
+/// The pass lock of the project was not free within the wait (<c>aiflow cancel</c>, the panel's cancel): the panel
+/// puts the action into the queue instead.
+/// </summary>
+public class QueueBusyError : AiflowError
+{
+    public QueueBusyError()
+    {
+    }
+
+    public QueueBusyError(string message)
+        : base(message)
+    {
+    }
+
+    public QueueBusyError(string message, Exception inner)
+        : base(message, inner)
+    {
+    }
+}
+
+/// <summary>
 /// The queue pass reached its end, but some tasks failed with an error in the aiflow code (<c>TaskErrors</c>). The
 /// pass handled the other tasks and saved the state. <see cref="Events"/> are the events of this pass: show them as
 /// usual.

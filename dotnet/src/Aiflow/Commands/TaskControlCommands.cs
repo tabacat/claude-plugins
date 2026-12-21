@@ -30,10 +30,31 @@ public static class TaskControlCommands
         }
 
         var warnings = new List<string>();
-        foreach (var (st, list) in groups)
+        var cancelled = new List<string>();
+        // "project/id" of every task cancelled in this run: an earlier group can cancel a task of a later one as its
+        // dependent, and the later group then skips it instead of failing with "already cancelled"
+        var done = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var (st, given) in groups)
         {
-            warnings.AddRange(TaskControl.CancelTasks(st, list, () => ClaudeOf(c, st.Root), () => GhOf(c, st.Root),
-                closePr: !c.Args.Flag("keep_pr"), clock: c.Clock));
+            var name = ProjectName(st.Root);
+            var list = given.Where(id => !done.Contains($"{name}/{id}")).ToList();
+            if (list.Count == 0)
+            {
+                continue;
+            }
+
+            var r = TaskControl.CancelTasks(st, list, () => ClaudeOf(c, st.Root), () => GhOf(c, st.Root),
+                closePr: !c.Args.Flag("keep_pr"), clock: c.Clock, withDependents: c.Args.Flag("with_dependents"),
+                claudeAt: root => ClaudeOf(c, root), ghAt: root => GhOf(c, root));
+            warnings.AddRange(r.Warnings);
+            // a task of another group is named with its project, as it was given
+            var prefix = st.Root == here.Root ? string.Empty : name + "/";
+            cancelled.AddRange(r.Cancelled.Select(id => id.Contains('/') ? id : prefix + id));
+            foreach (var id in r.Cancelled)
+            {
+                done.Add(id.Contains('/') ? id : $"{name}/{id}");
+            }
+
             c.PokeOwner(st);
         }
 
@@ -42,7 +63,7 @@ public static class TaskControlCommands
             c.Print(L("Внимание: ", "Warning: ") + w);
         }
 
-        c.Print(L("Сняты: ", "Cancelled: ") + string.Join(", ", ids.Distinct(StringComparer.Ordinal)));
+        c.Print(L("Сняты: ", "Cancelled: ") + string.Join(", ", cancelled.Distinct(StringComparer.Ordinal)));
         return 0;
     }
 
@@ -100,6 +121,8 @@ public static class TaskControlCommands
 
         return 0;
     }
+
+    private static string ProjectName(string root) => Path.GetFileName(Path.TrimEndingDirectorySeparator(root));
 
     private static IClaude ClaudeOf(CliContext c, string root) => c.Seams.Claude?.Invoke(root) ?? Claude.Create(root);
 

@@ -371,7 +371,39 @@ public partial class Dispatcher
                 case "goal_rounds" when t is not null:
                     GoalRounds(t, Py.Int(c["n"]) ?? 0);
                     break;
+                case "cancel" when t is not null:
+                    CancelQueued(t, c, byId);
+                    break;
             }
+        }
+    }
+
+    /// <summary>
+    /// <c>cancel</c> from the panel while a pass held the lock: applied here, on the pass's own task objects, so that the
+    /// rest of the pass keeps the cancelled state. A failure (a dependent the person did not confirm, a session that is
+    /// starting) is an event; the other commands still run.
+    /// </summary>
+    private void CancelQueued(JsonObject t, JsonObject c, Dictionary<string, JsonObject> byId)
+    {
+        var id = Py.Str(t["id"]);
+        if (TaskStates.Terminal.Contains(Py.AsString(t["state"]) ?? string.Empty))
+        {
+            return;
+        }
+
+        var confirmed = (Py.Or(c["confirmed"], null) as JsonArray ?? []).Select(x => Py.Str(x)).ToList();
+        try
+        {
+            var r = TaskControl.CancelHeld(Store, byId, Q, [id], () => Clis, () => Gh,
+                Py.AsString(Py.Or(c["note"], null)) ?? "aiflow cancel", _clock, Py.Truthy(c["with_dependents"]), confirmed);
+            if (r.Warnings.Count > 0)
+            {
+                Emit(t, "error", Lang.L($"{id}: снята, но: ", $"{id}: cancelled, but: ") + string.Join("; ", r.Warnings));
+            }
+        }
+        catch (Exception e) when (e is AiflowError or IOException or UnauthorizedAccessException)
+        {
+            Emit(t, "error", Lang.L($"{id}: не снята — {e.Message}", $"{id}: not cancelled: {e.Message}"));
         }
     }
 

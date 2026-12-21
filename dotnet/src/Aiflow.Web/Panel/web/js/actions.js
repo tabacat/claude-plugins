@@ -69,8 +69,14 @@ export async function act(action, key, id, value, later, sid, external) {
   if (!SERVER && !external && (action === "open_session" || action === "open_orchestrator")) { railSet(false); return conOpen(action, key, id, sid); }
   const queued = QUEUED.has(action);
   const bk = busyKey(key, QUEUE_ACTS.includes(action) ? null : id);
+  // снятие с зависимыми: их кнопки этого проекта тоже заняты, пока снятие не прошло
+  let along = [];
+  if (action === "cancel" && value) {
+    try { along = (JSON.parse(value).confirmed || []).filter(x => !String(x).includes("/")); } catch (e) { /* без зависимых */ }
+  }
   if (queued) {
     busy.set(bk, { sig: sigOf(key, QUEUE_ACTS.includes(action) ? null : id), until: Date.now() + BUSY_MS });
+    for (const dep of along) busy.set(busyKey(key, dep), { sig: sigOf(key, dep), until: Date.now() + BUSY_MS });
     if (S.last) render(S.last);
   }
   try {
@@ -89,7 +95,9 @@ export async function act(action, key, id, value, later, sid, external) {
       setTimeout(load, 600);
       return;
     }
+    if (action === "cancel" && d.queued) { toast(T("Снятие применится после текущего прохода очереди", "The cancel applies after the current queue pass")); setTimeout(load, 600); return; }
     if (action === "cancel" && d.warnings && d.warnings.length) { toast(T("Снята, но: ", "Cancelled, but: ") + d.warnings.join("; ")); setTimeout(load, 600); return; }
+    if (action === "cancel" && d.cancelled && d.cancelled.length > 1) { toast(T(`Снято задач: ${d.cancelled.length}`, `Tasks cancelled: ${d.cancelled.length}`)); setTimeout(load, 600); return; }
     toast(T({ add_files: "Файлы приложены — их пути получит сессия задачи", after: "Порядок задач изменён", amend: "Дополнение принято — его получит сессия задачи", allow_paths: "Пути разрешены, задача продолжит работу", cancel: "Задача снята", hold: "Задача на паузе", unhold: "Задача продолжает", approve: "План одобрен", retry: "Повтор поставлен", pause: "Очередь на паузе", forget: "Проект убран из службы" },
       { add_files: "Files attached — the task session will get their paths", after: "Task order changed", amend: "Amendment accepted — the task session will get it", allow_paths: "Paths allowed, the task continues", cancel: "Task cancelled", hold: "Task paused", unhold: "Task resumed", approve: "Plan approved", retry: "Retry queued", pause: "Queue paused", forget: "Project removed from the service" })[action]
       || (action === "resume" ? resumeToast(key)
@@ -98,7 +106,7 @@ export async function act(action, key, id, value, later, sid, external) {
         : T("Готово", "Done")));
     setTimeout(load, 600);
   } catch (e) {
-    if (queued) { busy.delete(bk); if (S.last) render(S.last); }
+    if (queued) { busy.delete(bk); for (const dep of along) busy.delete(busyKey(key, dep)); if (S.last) render(S.last); }
     if (e.silent) return;
     const t = action === "open_session" && !sid && findTask(key, id);
     if (t && t.session && t.session.id) {
