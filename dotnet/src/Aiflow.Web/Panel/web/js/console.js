@@ -7,6 +7,8 @@ import { boardRepaint, openOutside } from "./render.js";
 import { conDetach, conPaint } from "./console-panel.js";
 import { conLog } from "./conlog.js";
 import { conImages } from "./console-images.js";
+import { chatBindTab, chatStop } from "./chat.js";
+import { conOut, conOutAdd, conOutDrop, conOutSet } from "./console-out.js";
 
 // ---------- консоли сессий ----------
 // Только локальная панель: служба держит терминал (PTY) с claude attach / --resume, панель смотрит в него по WebSocket
@@ -33,16 +35,9 @@ let conEnc;
 // Консоль в отдельном окне. Терминал один: он либо во вкладке панели, либо в своём окне. Окно и панели говорят через
 // BroadcastChannel: dock (окно → панель: верни вкладку) и docked (панель → окно), ping (панель: кто держит терминал?)
 // и here (окно: я), focus (панель → окно: покажись). aiflow.consoles.out — терминалы, вынесенные в окна этого профиля
-// браузера: панель после перезагрузки не возвращает себе те, чьё окно ещё отвечает.
-const CON_OUT = "aiflow.consoles.out";
+// браузера (console-out.js): панель после перезагрузки не возвращает себе те, чьё окно ещё отвечает.
 let CON_BC;
-export function conOut() {
-  try { const v = JSON.parse(localStorage.getItem(CON_OUT) || "[]"); return Array.isArray(v) ? v.filter(x => typeof x === "string") : []; }
-  catch (e) { return []; }
-}
-export function conOutSet(ids) { try { localStorage.setItem(CON_OUT, JSON.stringify([...new Set(ids)])); } catch (e) {} }
-export const conOutAdd = (id) => { if (id) conOutSet([...conOut(), id]); };
-export const conOutDrop = (id) => { if (id) conOutSet(conOut().filter(x => x !== id)); };
+export { conOut, conOutAdd, conOutDrop, conOutSet };
 // Какие из терминалов сейчас держат окна: ответ here за полсекунды
 export function conHeld(ids) {
   if (!ids.length || !CON_BC) return Promise.resolve(new Set());
@@ -65,7 +60,8 @@ async function conElsewhere(terminal, quiet) {
 export function conSave() {
   if (CON_WIN) return;  // окно консоли не трогает вкладки панели
   // live: консоль шла — после перезапуска службы вкладка откроет свою сессию снова (conRestore, conRevive)
-  const tabs = CON.tabs.map(c => ({ project: c.project, task: c.task, sid: c.sid, terminal: c.terminal, kind: c.kind, live: c.state === "running" || !!c.revive, pinned: !!c.pinned }));
+  const tabs = CON.tabs.map(c => ({ project: c.project, task: c.task, sid: c.sid, terminal: c.terminal, kind: c.kind, role: c.role,
+    live: c.state === "running" || !!c.revive, pinned: !!c.pinned }));
   try { localStorage.setItem(CON_KEY, JSON.stringify({ tabs, active: CON.active, wide: CON.wide, mode: CON.mode })); } catch (e) {}
 }
 export function conAdd(project, task, kind) {
@@ -85,12 +81,15 @@ export function conDropWs(c) {
   ws.onopen = ws.onmessage = ws.onclose = null;
   try { ws.close(); } catch (e) {}
 }
-// Ответ действия с target "panel": {terminal, kind, sid}; terminal null — у задачи ещё нет сессии (kind "none")
-function conBind(c, terminal, sid, kind) {
+// Ответ действия с target "panel": {terminal, kind, sid}; terminal null — у задачи ещё нет сессии (kind "none"), kind "chat" — chat.js
+function conBind(c, terminal, sid, kind, role) {
   if (CON_WIN && c.terminal !== terminal) conWinMove(c.terminal, terminal);
   if (kind) c.kind = kind;
   if (sid) c.sid = sid;
+  if (role) c.role = role;
   c.revive = false;  // вкладку открыли (сама или «Продолжить»): снова открывать её после перезапуска службы не нужно
+  if (c.kind === "chat") { conDropWs(c); chatBindTab(c, sid); return conLog("bind", c); }
+  chatStop(c);
   if (!terminal) { conDropWs(c); c.terminal = null; c.state = "none"; c.conn = ""; return; }
   if (c.terminal === terminal && c.ws && c.state === "running") return;  // та же консоль уже показана
   c.terminal = terminal;
@@ -393,7 +392,7 @@ export async function conOpen(action, project, task, sid, quiet) {
     if (await conElsewhere(d.terminal, quiet)) { if (had) had.busy = false; return; }
     const c = conAdd(project, tid, d.kind);
     c.busy = false;
-    conBind(c, d.terminal || null, d.sid, d.kind);
+    conBind(c, d.terminal || null, d.sid, d.kind, d.role);
     if (!quiet || CON.active === c.key) conShow(c.key);
     else { conSave(); conPaint(); boardRepaint(); }
     if (d.moved) toast(T("Эта сессия остановлена: открыто её продолжение", "That session is stopped: its continuation is opened"));
@@ -421,7 +420,7 @@ export async function conOpenHome(auto, quiet) {
     const d = await postAction({ action: "open_orchestrator", home: true, target: "panel" });
     c.busy = false;
     if (await conElsewhere(d.terminal, quiet)) return conRemove(c);
-    conBind(c, d.terminal || null, d.sid, d.kind);
+    conBind(c, d.terminal || null, d.sid, d.kind, d.role);
     if (d.trust) {
       if (!c.trustRetried) conTrustWatch(c);
       return show();
@@ -475,6 +474,7 @@ function conRemove(c) {
   clearTimeout(c.blinkT);
   conCursorReset(c);
   c.imgs = null;
+  chatStop(c, true);
   if (c.term) c.term.dispose();
   if (c.el) c.el.remove();
   if (CON.active === c.key) CON.active = CON.tabs.length ? CON.tabs[Math.max(0, i - 1)].key : null;
