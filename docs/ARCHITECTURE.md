@@ -67,16 +67,18 @@
 - `gh` — PR, метки, CI.
 - `opencode` — ревьюер по умолчанию (`reviewer_tool`, `reviewer_model`). Ревьюер и проверка плана могут идти и на
   другом агентском CLI (`claude`, `codex`, `qwen`, `cursor`, свой): один неинтерактивный запуск только
-  для чтения на раунд (`Queue/Review/OneShotCommand.cs`, `Reviewer.OneShot.cs`). Antigravity CLI ревьюером быть не
+  для чтения на раунд (`Queue/Review/OneShotCommand.cs`, `Reviewer.OneShot.cs`; Codex — через
+  `aiflow-holder once` с `codex app-server`, песочница `read-only`). Antigravity CLI ревьюером быть не
   может (флаг `Reviews` каталога). Тесты настоящие CLI не запускают.
 - `codex`, `qwen`, `agy` (Antigravity CLI), `opencode`, `cursor-agent` (Cursor CLI) и свои CLI с командой
   продолжения — роли с сессией (планировщик, исполнитель, сессия, обсуждение, вопрос, координатор, цель) при
   `*_tool: codex|qwen|antigravity|opencode|cursor|custom-…`. Сессию ведёт сам aiflow (`Aiflow.Tools/Sessions/`:
   `SessionClis`, `HostedSessions`, `HostedCli` и `CodexCli`/`QwenCli`/`AntigravityCli`/`OpencodeCli`/`CursorCli`/
   `CustomSessionCli`, чтение логов — `HostedEvents`, `HostedEventReaders`, `HostedTurn`; ход —
-  `aiflow agent-host <sid>`), запись сессии помнит свой CLI. opencode идёт иначе: сессию держит отдельная программа
-  `aiflow-holder` (`holder/`, TypeScript на Bun, по одной на сессию, `HolderCli`). Она поднимает свой
-  `opencode serve`, пишет единый лог событий `aiflow-events/1` (схема — `dotnet/protocol/session-events/`) и статус
+  `aiflow agent-host <sid>`), запись сессии помнит свой CLI. opencode и Codex идут иначе: сессию держит отдельная
+  программа `aiflow-holder` (`holder/`, TypeScript на Bun, по одной на сессию, `HolderCli`; адаптер выбирает
+  `launch.harness`). Она поднимает свой `opencode serve` (HTTP) или `codex app-server` (JSON-RPC на stdio), пишет
+  единый лог событий `aiflow-events/1` (схема — `dotnet/protocol/session-events/`) и статус
   записи, принимает команды по каналу `aiflow-holder-<sid>` (сообщение, ответ на вопрос, прерывание) и переживает
   перезапуск сервиса. Простаивающую сессию она закрывает (`session_idle_minutes`). Панель читает лог через
   `GET /api/session/<sid>/history` и `…/events` (SSE), команды шлёт действиями `session_*`. Консоль —

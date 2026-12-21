@@ -13,6 +13,12 @@ export interface Launch {
   effort?: string | null;
   idle_minutes?: number | null;
   major: number;
+  /** The agent: "opencode" (the default when missing) or "codex". */
+  harness?: string | null;
+  /** The agent's own version line (`codex --version`), for error messages. */
+  version?: string | null;
+  /** codex: the params of `thread/start` / `thread/resume` and the extras of `turn/start`, ready from the service. */
+  codex?: { thread?: Record<string, unknown>; turn?: Record<string, unknown> } | null;
 }
 
 export interface WaitingFor {

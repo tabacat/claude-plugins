@@ -91,14 +91,15 @@ public sealed class CodexSessionTests : ProjectCase
         Assert.Empty(Claude.Launched);
         Assert.Empty(Claude.Resumed);
         Assert.Equal(2, Codex.Turns.Count);
-        var argv = ((JsonArray)Codex.Turns[^1]["argv"]!).Select(a => Py.Str(a)).ToList();
-        Assert.Equal(["resume", $"thread-{sid}", "-"], argv[^3..]);
-        Assert.Contains("next step of the session", Py.Str(Codex.Turns[^1]["prompt"]));
+        var turn = Codex.Turns[^1];
+        Assert.Equal((sid, FakeCodex.HolderExe), (Py.AsString(turn["sid"]), Py.Str(((JsonArray)turn["argv"]!)[0])));
+        Assert.Contains("next step of the session", Py.Str(turn["prompt"]));
+        Assert.Equal($"thread-{sid}", Py.AsString(HostedSessions.Read(sid)!["thread_id"])); // the holder resumes it
         Assert.Equal("codex", Py.AsString(Entry("live", "worker")["tool"]));
     }
 
     [Fact]
-    public void The_queue_does_not_wake_a_session_open_in_a_console()
+    public void A_console_that_follows_a_codex_session_does_not_hold_back_its_wake()
     {
         SetConfig(new JsonObject { ["worker_tool"] = "codex" });
         Add("live", new JsonObject { ["kind"] = "session" });
@@ -114,7 +115,7 @@ public sealed class CodexSessionTests : ProjectCase
         });
         Tick();
 
-        Assert.Single(Codex.Turns);
+        Assert.Equal(2, Codex.Turns.Count); // the console only reads the events
     }
 
     [Fact]
@@ -199,10 +200,15 @@ public sealed class CodexSessionTests : ProjectCase
         var sid = Py.Str(Entry("live", "worker")["id"]);
         HostedSessions.Append(sid, PyJson.Line(new JsonObject
         {
-            ["type"] = "item.completed",
-            ["item"] = new JsonObject { ["type"] = "agent_message", ["text"] = "почти готово" },
+            ["v"] = 1,
+            ["seq"] = 1,
+            ["at"] = Ago(0),
+            ["turn"] = 1,
+            ["kind"] = "text",
+            ["id"] = "msg_1",
+            ["text"] = "почти готово",
         }));
-        Codex.Live.Clear(); // the host died
+        Codex.Live.Clear(); // the holder died
 
         var live = new SessionClis(Claude, [Codex.Cli]).Sessions();
 

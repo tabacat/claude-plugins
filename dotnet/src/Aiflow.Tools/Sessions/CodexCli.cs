@@ -1,118 +1,177 @@
-using System.Globalization;
-using System.Text;
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 using Aiflow.Core;
 using Aiflow.Core.CliTools;
 
 namespace Aiflow.Tools.Sessions;
 
 /// <summary>
-/// The Codex CLI as a session CLI. A turn is <c>codex exec --json … -</c> (the next one <c>codex exec … resume
-/// &lt;thread&gt; -</c>), the prompt on stdin; the interactive conversation is <c>codex resume &lt;thread&gt;</c> with the
-/// same settings. Settings go as <c>-c key=value</c> (TOML values): the sandbox (<c>workspace-write</c>, network on, the
-/// job folder and the attached folders writable; <c>danger-full-access</c> only for <c>bypassPermissions</c>), no
-/// approvals, the model, the effort of the catalogue levels, the context ceiling, the rules of the agent as added
-/// developer instructions, the aiflow MCP server and the aiflow hooks.
+/// The Codex CLI as a session CLI, in a holder (<see cref="HolderCli"/>): the holder runs a private
+/// <c>codex app-server</c> and talks JSON-RPC with it on stdio. The settings go ready in <c>launch.codex</c>: the params
+/// of <c>thread/start</c> / <c>thread/resume</c> (the folder, the model, the sandbox, the approval policy, the rules of
+/// the agent as developer instructions, and <c>config</c> with typed values under dotted keys: the network and the
+/// writable roots of the sandbox, the context ceiling, the aiflow MCP server and the aiflow hooks) and the extras of
+/// <c>turn/start</c> (the effort of the catalogue levels). The sandbox is <c>workspace-write</c> with the approval policy
+/// <c>on-request</c>: codex asks before it leaves the sandbox, and the session waits for a human;
+/// <c>bypassPermissions</c> is <c>danger-full-access</c> with no approvals.
 /// </summary>
-public sealed class CodexCli(string root, HostedSeams? seams = null) : HostedCli(root, seams)
+public sealed partial class CodexCli(string root, HostedSeams? seams = null) : HolderCli(root, seams)
 {
+    /// <summary>The <c>launch.harness</c> of a codex session.</summary>
+    public const string HarnessName = "codex";
+
     public override string Tool => CliCatalog.Codex;
 
-    /// <summary>The program of codex. An npm shim on Windows runs through <c>cmd</c>, whose command line is 8 KB: the
-    /// script of the package runs with node instead, so the instructions fit.</summary>
-    protected override IReadOnlyList<string>? Program() => NpmProgram("codex", "@openai/codex", Path.Combine("bin", "codex.js"));
+    protected override string Harness => HarnessName;
 
-    public override IReadOnlyList<string> TurnArgs(JsonObject record, string prompt)
+    /// <summary>The program of codex; null when it is not installed.</summary>
+    protected override IReadOnlyList<string>? Program() => Seams.Which("codex") is { } exe ? ProgramOf(exe, Seams.Which) : null;
+
+    /// <summary>
+    /// The program of the codex found at <paramref name="exe"/>. An npm shim on Windows runs through <c>cmd</c>: the
+    /// script of the package runs with node instead, so the holder starts a real process and can stop it.
+    /// </summary>
+    public static IReadOnlyList<string> ProgramOf(string exe, Func<string, string?> which) =>
+        NpmScript(exe, "codex", "@openai/codex", Path.Combine("bin", "codex.js"), which);
+
+    protected override JsonObject LaunchOf(JsonObject record)
     {
-        List<string> args = ["exec", "--json", "--skip-git-repo-check", "-C", Py.Str(record["cwd"])];
-        args.AddRange(Settings(record, exec: true));
-        if (Py.AsString(record["thread_id"]) is { Length: > 0 } thread)
+        var program = Program() ?? throw new AiflowError(Lang.L("codex не найден", "codex is not found"));
+        var cwd = Py.Str(record["cwd"]);
+        var version = Version(program, cwd);
+        var effort = Effort(Py.AsString(record["effort"]));
+        var thread = Thread(record);
+        return new JsonObject
         {
-            args.AddRange(["resume", thread]);
-        }
-
-        args.Add("-");
-        return args;
+            ["serve_argv"] = Strings([.. program, "app-server"]),
+            ["cwd"] = cwd,
+            ["env"] = TurnEnv(record),
+            ["model"] = Py.AsString(record["model"]) is { Length: > 0 } model ? model : null,
+            ["effort"] = effort,
+            ["major"] = Major(version),
+            ["version"] = version,
+            ["codex"] = new JsonObject
+            {
+                ["thread"] = thread,
+                ["turn"] = effort is null ? new JsonObject() : new JsonObject { ["effort"] = effort },
+            },
+        };
     }
 
-    public override IReadOnlyList<string>? InteractiveArgs(JsonObject record) =>
-        Py.AsString(record["thread_id"]) is { Length: > 0 } thread
-            ? ["resume", thread, "-C", Py.Str(record["cwd"]), .. Settings(record, exec: false)]
-            : null;
-
-    // the -c set of a turn and of the interactive conversation
-    private List<string> Settings(JsonObject record, bool exec)
+    /// <summary>
+    /// The params of <c>thread/start</c> and <c>thread/resume</c> for the session of <paramref name="record"/>: the folder,
+    /// the model, the sandbox and the approval policy of the mode, the instructions and the config.
+    /// </summary>
+    public JsonObject Thread(JsonObject record)
     {
         var sid = Py.Str(record["sid"]);
         var full = Py.AsString(record["mode"]) == "bypassPermissions";
-        List<string> args = [];
-        void Set(string key, string toml) => args.AddRange(["-c", $"{key}={toml}"]);
-
-        Set("sandbox_mode", Toml(full ? "danger-full-access" : "workspace-write"));
-        Set("approval_policy", Toml("never"));
+        var config = new JsonObject();
         if (!full)
         {
-            Set("sandbox_workspace_write.network_access", "true");
-            var roots = new List<string> { HostedSessions.JobDir(sid, Home) };
-            roots.AddRange((record["dirs"] as JsonArray ?? []).Select(d => Py.Str(d)).Where(d => d.Length > 0));
-            Set("sandbox_workspace_write.writable_roots", "[" + string.Join(", ", roots.Select(Toml)) + "]");
-        }
-
-        if (Py.AsString(record["model"]) is { Length: > 0 } model)
-        {
-            Set("model", Toml(model));
-        }
-
-        if (Py.AsString(record["effort"]) is { Length: > 0 } effort
-            && (CliCatalog.Find(CliCatalog.Codex)?.Efforts ?? []).Contains(effort))
-        {
-            Set("model_reasoning_effort", Toml(effort));
+            config["sandbox_workspace_write.network_access"] = true;
+            config["sandbox_workspace_write.writable_roots"] = Strings(Dirs(record).Prepend(HostedSessions.JobDir(sid, Home)));
         }
 
         if (Py.Int(record["window"]) is { } window and > 0)
         {
-            Set("model_auto_compact_token_limit", window.ToString(CultureInfo.InvariantCulture));
-        }
-
-        if (Py.AsString(record["instructions"]) is { Length: > 0 } instructions)
-        {
-            Set("developer_instructions", Toml(instructions));
+            config["model_auto_compact_token_limit"] = window;
         }
 
         if (Seams.Aiflow() is { Count: > 0 } aiflow)
         {
-            Set("mcp_servers.aiflow.command", Toml(aiflow[0]));
-            Set("mcp_servers.aiflow.args", "[" + string.Join(", ", aiflow.Skip(1).Append("mcp").Select(Toml)) + "]");
-            Set("hooks", Hooks(aiflow));
+            config["mcp_servers.aiflow.command"] = aiflow[0];
+            config["mcp_servers.aiflow.args"] = Strings(aiflow.Skip(1).Append("mcp"));
+            config["hooks"] = Hooks(aiflow);
         }
 
-        if (exec)
+        var thread = new JsonObject
         {
-            foreach (var dir in (record["dirs"] as JsonArray ?? []).Select(d => Py.Str(d)).Where(d => d.Length > 0))
-            {
-                args.AddRange(["--add-dir", dir]);
-            }
+            ["cwd"] = Py.Str(record["cwd"]),
+            ["sandbox"] = full ? "danger-full-access" : "workspace-write",
+            ["approvalPolicy"] = full ? "never" : "on-request",
+            ["config"] = config,
+        };
+        if (Py.AsString(record["model"]) is { Length: > 0 } model)
+        {
+            thread["model"] = model;
         }
 
-        return args;
+        if (Py.AsString(record["instructions"]) is { Length: > 0 } instructions)
+        {
+            thread["developerInstructions"] = instructions;
+        }
+
+        return thread;
     }
 
     /// <summary>
-    /// The aiflow hooks for Codex, as a TOML table: the search guard before and after the shell and the patches, the
-    /// amendments inbox after a tool and at the end of a turn, the prompts of the user. Each runs
+    /// The launch of one read-only reviewer turn (<c>aiflow-holder once</c>) in the review checkout <paramref name="cwd"/>:
+    /// a new thread that is not kept (<c>ephemeral</c>), the sandbox <c>read-only</c> and no approvals.
+    /// </summary>
+    public static JsonObject ReviewLaunch(IReadOnlyList<string> program, string model, string effort, string cwd)
+    {
+        var level = Effort(effort);
+        var thread = new JsonObject
+        {
+            ["cwd"] = cwd,
+            ["sandbox"] = "read-only",
+            ["approvalPolicy"] = "never",
+            ["ephemeral"] = true,
+        };
+        if (model.Length > 0)
+        {
+            thread["model"] = model;
+        }
+
+        return new JsonObject
+        {
+            ["harness"] = HarnessName,
+            ["serve_argv"] = Strings([.. program, "app-server"]),
+            ["cwd"] = cwd,
+            ["model"] = model.Length > 0 ? model : null,
+            ["effort"] = level,
+            ["major"] = 0,
+            ["codex"] = new JsonObject
+            {
+                ["thread"] = thread,
+                ["turn"] = level is null ? new JsonObject() : new JsonObject { ["effort"] = level },
+            },
+        };
+    }
+
+    /// <summary>
+    /// The aiflow hooks for Codex, as the JSON of its <c>hooks</c> table: the search guard before and after the shell and
+    /// the patches, the amendments inbox after a tool and at the end of a turn, the prompts of the user. Each runs
     /// <c>aiflow hook &lt;name&gt; --cli codex</c>.
     /// </summary>
-    public static string Hooks(IReadOnlyList<string> aiflow)
+    public static JsonObject Hooks(IReadOnlyList<string> aiflow)
     {
         var exe = string.Join(' ', aiflow.Select(a => a.Contains(' ', StringComparison.Ordinal) ? $"\"{a}\"" : a));
-        string Group(string? matcher, params string[] names) =>
-            "{" + (matcher is null ? string.Empty : $"matcher = {Toml(matcher)}, ") + "hooks = ["
-            + string.Join(", ", names.Select(n => $"{{type = \"command\", command = {Toml($"{exe} hook {n} --cli codex")}}}")) + "]}";
+        JsonObject Group(string? matcher, params string[] names)
+        {
+            var group = new JsonObject();
+            if (matcher is not null)
+            {
+                group["matcher"] = matcher;
+            }
+
+            group["hooks"] = new JsonArray([.. names.Select(n => (JsonNode?)new JsonObject
+            {
+                ["type"] = "command",
+                ["command"] = $"{exe} hook {n} --cli codex",
+            })]);
+            return group;
+        }
+
         const string Tools = "Bash|shell|apply_patch|Edit|Write";
-        return "{PreToolUse = [" + Group(Tools, "search-guard") + "], "
-            + "PostToolUse = [" + Group(null, "inbox") + ", " + Group(Tools, "search-guard") + "], "
-            + "UserPromptSubmit = [" + Group(null, "prompt") + "], "
-            + "Stop = [" + Group(null, "inbox") + "]}";
+        return new JsonObject
+        {
+            ["PreToolUse"] = new JsonArray(Group(Tools, "search-guard")),
+            ["PostToolUse"] = new JsonArray(Group(null, "inbox"), Group(Tools, "search-guard")),
+            ["UserPromptSubmit"] = new JsonArray(Group(null, "prompt")),
+            ["Stop"] = new JsonArray(Group(null, "inbox")),
+        };
     }
 
     /// <summary>
@@ -121,24 +180,32 @@ public sealed class CodexCli(string root, HostedSeams? seams = null) : HostedCli
     /// </summary>
     protected override string Instructions(LaunchSpec spec, string sid) => AgentInstructions(spec);
 
-    /// <summary>A TOML basic string.</summary>
-    public static string Toml(string value)
-    {
-        var b = new StringBuilder("\"");
-        foreach (var c in value)
-        {
-            b.Append(c switch
-            {
-                '"' => "\\\"",
-                '\\' => "\\\\",
-                '\n' => "\\n",
-                '\r' => "\\r",
-                '\t' => "\\t",
-                _ when c < 0x20 || c == 0x7f => $"\\u{(int)c:X4}",
-                _ => c.ToString(),
-            });
-        }
+    /// <summary>The major version of a <c>codex --version</c> text (<c>codex-cli 0.179.0</c> → 0); 0 when it has none.</summary>
+    public static int Major(string? version) =>
+        version is not null && VersionNumber().Match(version) is { Success: true } m && int.TryParse(m.Groups[1].Value, out var major)
+            ? major
+            : 0;
 
-        return b.Append('"').ToString();
+    // the full `codex --version` text, for the errors of the holder; null when codex does not answer
+    private string? Version(IReadOnlyList<string> program, string cwd)
+    {
+        try
+        {
+            var r = Seams.Run([.. program, "--version"], Directory.Exists(cwd) ? cwd : Root, 30, null);
+            return r.ExitCode == 0 && r.Stdout.Trim() is { Length: > 0 } text ? text.Split('\n')[0].Trim() : null;
+        }
+        catch (Exception e) when (e is IOException or System.ComponentModel.Win32Exception or RunTimeoutException)
+        {
+            return null;
+        }
     }
+
+    // an effort of the catalogue levels of codex, else none
+    private static string? Effort(string? effort) =>
+        effort is { Length: > 0 } && (CliCatalog.Find(CliCatalog.Codex)?.Efforts ?? []).Contains(effort) ? effort : null;
+
+    private static JsonArray Strings(IEnumerable<string> values) => new([.. values.Select(v => (JsonNode?)v)]);
+
+    [GeneratedRegex(@"(\d+)\.\d+")]
+    private static partial Regex VersionNumber();
 }

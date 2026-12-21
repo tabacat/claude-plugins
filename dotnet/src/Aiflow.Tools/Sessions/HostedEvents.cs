@@ -142,7 +142,8 @@ public abstract class HostedEvents
 
 /// <summary>
 /// The events of <c>codex exec --json</c>: <c>thread.started</c>, <c>item.completed</c> (a message, a command, a patch,
-/// an MCP call, a web search, an error), <c>turn.completed</c> with the usage, <c>turn.failed</c>, <c>error</c>.
+/// an MCP call, a web search, an error), <c>turn.completed</c> with the usage, <c>turn.failed</c>, <c>error</c>. Only
+/// the logs of older Codex sessions have them: Codex sessions now run in the holder (<see cref="HolderEvents"/>).
 /// </summary>
 public sealed class CodexEvents : HostedEvents
 {

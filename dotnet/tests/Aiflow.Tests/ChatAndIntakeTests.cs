@@ -41,33 +41,31 @@ public sealed class ChatAndIntakeTests : CliCase
         Assert.Equal((0, string.Empty), (code, stderr));
         Assert.Empty(Claude.Launched);
         var (argv, cwd, _) = Assert.Single(Attached);
-        var sid = argv[^1];
+        var sid = argv[2];
         Assert.Equal("codex", Aiflow.Tools.Sessions.HostedSessions.ToolOf(sid));
-        Assert.Equal(["aiflow", "session-view", sid], argv.ToArray());
+        Assert.Equal(["aiflow", "session-events", sid, "--follow"], argv.ToArray());
         Assert.Equal(Root, cwd);
         Assert.Single(codex.Turns);
 
         (code, _, _) = Run("chat");
         Assert.Equal(0, code);
         Assert.Single(codex.Turns); // the same chat: no new session
-        Assert.Equal(sid, Attached[^1].Argv[^1]);
+        Assert.Equal(sid, Attached[^1].Argv[2]);
     }
 
     [Fact]
-    public void SessionViewOpensTheConversationOfCodexAfterTheTurn()
+    public void SessionEventsPrintTheTurnOfCodexAndOpenNoConversationOfTheCli()
     {
         var codex = new FakeCodex(Root);
         Hosted = codex.Seams;
         var (sid, _) = codex.Cli.Launch(new Aiflow.Tools.Sessions.LaunchSpec { Name = "x", Prompt = "go" });
 
-        var (code, stdout, stderr) = Run("session-view", sid!);
+        var (code, stdout, stderr) = Run("session-events", sid!);
 
         Assert.Equal((0, string.Empty), (code, stderr));
-        Assert.Contains("done", stdout); // the turn that ran, then the conversation
-        var (argv, cwd, env) = Assert.Single(Attached);
-        Assert.Equal(["/fake/bin/codex", "resume", $"thread-{sid}", "-C", Root], argv.Take(5));
-        Assert.Equal((Root, sid), (cwd, env["AIFLOW_SESSION"]));
-        Assert.False(File.Exists(Aiflow.Tools.Sessions.HostedSessions.ViewMarker(sid!)));
+        Assert.Contains("> go", stdout);
+        Assert.Contains("done", stdout);
+        Assert.Empty(Attached); // a holder session has no codex console: the events only
     }
 
     [Fact]

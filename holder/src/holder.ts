@@ -1,11 +1,13 @@
 import { randomBytes } from "node:crypto";
 import type { Adapter, Ask, Server, Sink } from "./adapter";
 import { Channel, ChannelProtocol, type Command, type Reply, channelPath } from "./channel";
+import { Codex } from "./codex";
 import { type Event, EventLog } from "./events";
 import { Opencode1 } from "./opencode1";
 import { Opencode2 } from "./opencode2";
 import type { Launch, RecordStore, SessionRecord } from "./record";
 import { startServer } from "./server";
+import { startStdio } from "./stdio";
 
 /** What the holder needs from the world; tests put fakes in. */
 export interface HolderDeps {
@@ -19,8 +21,25 @@ export interface HolderDeps {
   exit(code: number): void;
 }
 
-/** The adapter for `launch.major`; an unknown major is a clear launch error. */
+/** The agent of a launch: "opencode" when the launch names none. */
+export function harnessOf(launch: Launch): string {
+  return launch.harness || "opencode";
+}
+
+function unknownHarness(launch: Launch): Error {
+  return new Error(`the harness "${launch.harness}" is not supported by this aiflow-holder (supported: opencode, codex)`);
+}
+
+/** The adapter for `launch.harness` and `launch.major`; an unknown harness or major is a clear launch error. */
 export function adapterFor(launch: Launch, server: Server): Adapter {
+  switch (harnessOf(launch)) {
+    case "codex":
+      return new Codex(launch, server);
+    case "opencode":
+      break;
+    default:
+      throw unknownHarness(launch);
+  }
   switch (launch.major) {
     case 2:
       return new Opencode2(launch, server);
@@ -31,12 +50,106 @@ export function adapterFor(launch: Launch, server: Server): Adapter {
   }
 }
 
+/** Starts the agent's server: codex app-server speaks on stdio, opencode serves HTTP. */
+export async function serverFor(launch: Launch): Promise<Server> {
+  switch (harnessOf(launch)) {
+    case "codex":
+      return startStdio(launch.serve_argv, launch.cwd, launch.env);
+    case "opencode":
+      return startServer(launch.serve_argv, launch.cwd, launch.env, launch.major >= 2);
+    default:
+      throw unknownHarness(launch);
+  }
+}
+
 export const defaultDeps: HolderDeps = {
-  startServer: (launch) => startServer(launch.serve_argv, launch.cwd, launch.env, launch.major >= 2),
+  startServer: serverFor,
   adapter: adapterFor,
   channelPath,
   exit: (code) => process.exit(code),
 };
+
+/** The words of a server exit for the log and the record. */
+function exitText(launch: Launch | null, code: number | null, tail: string): string {
+  return `the ${launch ? harnessOf(launch) : "agent"} server exited (code ${code}) during the turn${tail ? `: ${tail.slice(-400)}` : ""}`;
+}
+
+export interface OnceResult {
+  /** The last text of the turn: the agent's answer. */
+  text: string;
+  /** Why the turn did not end well; null when it did. */
+  error: string | null;
+}
+
+/**
+ * One turn without a session record or a channel (a one-shot reviewer): starts the server, opens a new thread, sends
+ * the prompt, writes the events to `logPath` and ends with the server. Asks are declined at once and logged.
+ */
+export async function runOnce(
+  launch: Launch,
+  logPath: string,
+  prompt: string,
+  deps: Pick<HolderDeps, "startServer" | "adapter"> = defaultDeps,
+): Promise<OnceResult> {
+  const log = new EventLog(logPath);
+  const write = (event: Event) => {
+    try {
+      log.write(event);
+    } catch (e) {
+      process.stderr.write(`event log: ${String(e)}\n`);
+    }
+  };
+  let server: Server | null = null;
+  let adapter: Adapter;
+  try {
+    server = await deps.startServer(launch);
+    adapter = deps.adapter(launch, server);
+    await adapter.open(null);
+  } catch (e) {
+    const error = e instanceof Error ? e.message : String(e);
+    write({ kind: "system", code: "holder_error", text: error });
+    server?.kill();
+    return { text: "", error };
+  }
+  const running = server;
+  log.turn += 1;
+  write({ kind: "turn_start", model: launch.model ?? null, effort: launch.effort ?? launch.variant ?? null, agent: launch.agent ?? null });
+  write({ kind: "user", text: prompt, source: "queue" });
+  let last = "";
+  const ended = new Promise<{ reason: "stop" | "interrupted" | "error"; error?: string }>((resolve) => {
+    adapter.watch({
+      turnStarted: () => {},
+      turnEnded: (reason, error) => resolve({ reason, error }),
+      part: (event) => {
+        write(event);
+        if (event.kind === "text" && event.text.trim()) {
+          last = event.text;
+        }
+      },
+      asked: (ask) => {
+        write({ kind: "ask", id: ask.id, ask_kind: ask.kind, text: ask.text, options: ask.options, ...(ask.questions ? { questions: ask.questions } : {}) });
+        const reply = ask.kind === "permission" ? "reject" : [];
+        write({ kind: "answer", ask_id: ask.id, reply: ask.kind === "permission" ? "reject" : "" });
+        adapter.reply(ask, reply).catch((e) => process.stderr.write(`answer: ${String(e)}\n`));
+      },
+      answered: () => {},
+      reconnecting: (error) => process.stderr.write(`event stream: ${error}; reconnecting\n`),
+    });
+    void running.exited.then(({ code, tail }) => resolve({ reason: "error", error: exitText(launch, code, tail) }));
+  });
+  let end: { reason: "stop" | "interrupted" | "error"; error?: string };
+  try {
+    await adapter.send(prompt, false);
+    end = await ended;
+  } catch (e) {
+    end = { reason: "error", error: `could not send the prompt: ${e instanceof Error ? e.message : String(e)}` };
+  }
+  write({ kind: "turn_end", reason: end.reason, ...(end.error ? { error: end.error } : {}) });
+  adapter.close();
+  running.kill();
+  const error = end.reason === "error" ? (end.error ?? "the turn failed") : end.reason === "interrupted" ? "the turn was interrupted" : null;
+  return { text: last, error };
+}
 
 type Status = "idle" | "running" | "waiting";
 
@@ -341,8 +454,7 @@ export class Holder implements Sink {
       return;
     }
     if (this.inTurn) {
-      const error = `the opencode server exited (code ${code}) during the turn${tail ? `: ${tail.slice(-400)}` : ""}`;
-      this.turnEnded("error", error);
+      this.turnEnded("error", exitText(this.launch, code, tail));
     }
     await this.end("server exited", true);
   }

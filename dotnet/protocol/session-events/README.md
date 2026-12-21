@@ -16,6 +16,37 @@ Rules for a reader:
 - The tokens of a turn are the sum of its `usage` lines (the last line of each id); a turn counts after its `turn_end`.
 - A field that the reader does not know is ignored. A change that a reader of version 1 cannot ignore is version 2.
 
+## The launch and the agent servers
+
+The service writes `launch` into the record: `harness` picks the adapter of the holder (`opencode`, `codex`; a record
+without it is `opencode`), `serve_argv`, `cwd` and `env` start the agent's server, `version` is the full version text
+of the CLI for the errors. opencode runs `opencode serve` and speaks HTTP; codex runs `codex app-server` and speaks
+JSON-RPC on stdio (verified on codex-cli 0.179.0). `launch.codex.thread` holds the params of `thread/start` and
+`thread/resume` (the folder, the model, the sandbox, the approval policy, the developer instructions and `config`
+with typed values under dotted keys) and `launch.codex.turn` the extras of `turn/start` (`effort`); the holder passes
+them on unchanged.
+
+How the codex adapter writes its events:
+
+- `turn/started` and `turn/completed` (`completed`, `interrupted`, `failed`): `turn_start` and `turn_end` with
+  `stop`, `interrupted` or `error` and the error message.
+- Items, at `item/completed`: `agentMessage` and `plan` are `text`; `reasoning` is `reasoning` (the summary, else the
+  content); `commandExecution` is the `tool` `shell` (the command, the output, the exit code as the status);
+  `fileChange` is the `tool` `apply_patch` with `diff`; `mcpToolCall` is the `tool` `<server>.<tool>`; `webSearch` is
+  `web_search`; `dynamicToolCall` keeps its name; `contextCompaction` is a `system` line. `item/started` of a tool is
+  the same `id` with the status `running`. `userMessage` is skipped (the holder writes `user` itself); deltas are not
+  logged.
+- `thread/tokenUsage/updated`: one `usage` line per turn (`<turnId>:usage`, replaced as the turn goes): the totals
+  minus the totals before the turn; `input` counts the cached tokens too (as opencode), `output` is without the
+  reasoning, `context` is the input of the last request; `cost` is 0.
+- Command, file-change and permissions approvals are `ask` `permission` (`once`, `always`, `reject`);
+  `item/tool/requestUserInput` is `ask` `question`. A text reply to a permission declines it and goes into the turn.
+  `serverRequest/resolved` is `answer` from elsewhere. An MCP elicitation is declined at once with a `system` line.
+
+`aiflow-holder once --launch <launch.json> --log <events.jsonl>` runs one turn of any harness with the prompt from
+stdin and no record or channel: it writes the events to `--log`, declines every ask, prints the last `text` of the
+turn and exits non-zero when the turn fails. The codex reviewer runs this way.
+
 ## The holder channel, protocol 1
 
 A named pipe (Windows) or a Unix socket `aiflow-holder-<sid>`, for the current user only; the record has its path in

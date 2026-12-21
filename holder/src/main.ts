@@ -1,18 +1,52 @@
-import { Holder } from "./holder";
+import { readFileSync } from "node:fs";
+import { Holder, runOnce } from "./holder";
 import { alive } from "./lock";
-import { RecordStore } from "./record";
+import { type Launch, RecordStore } from "./record";
+import { Version } from "./version";
 
-export const Version = "1.0.0";
+export { Version };
 
 function arg(name: string): string | undefined {
   const i = process.argv.indexOf(name);
   return i >= 0 ? process.argv[i + 1] : undefined;
 }
 
+async function stdin(): Promise<string> {
+  const chunks: Buffer[] = [];
+  for await (const chunk of process.stdin) {
+    chunks.push(typeof chunk === "string" ? Buffer.from(chunk) : chunk);
+  }
+  return Buffer.concat(chunks).toString("utf8");
+}
+
+/** `aiflow-holder once --launch <file> --log <file>`: one turn with the prompt from stdin, its answer on stdout. */
+async function once(): Promise<number> {
+  const launchFile = arg("--launch");
+  const log = arg("--log");
+  if (!launchFile || !log) {
+    console.error("usage: aiflow-holder once --launch <launch.json> --log <events.jsonl> < prompt");
+    return 2;
+  }
+  const launch = JSON.parse(readFileSync(launchFile, "utf8")) as Launch;
+  const prompt = await stdin();
+  const result = await runOnce(launch, log, prompt);
+  if (result.text) {
+    process.stdout.write(result.text.endsWith("\n") ? result.text : `${result.text}\n`);
+  }
+  if (result.error) {
+    console.error(result.error);
+    return 1;
+  }
+  return 0;
+}
+
 async function main(): Promise<number> {
   if (process.argv.includes("--version")) {
     console.log(`aiflow-holder ${Version}`);
     return 0;
+  }
+  if (process.argv[2] === "once") {
+    return once();
   }
   const home = arg("--home");
   const sid = arg("--sid");

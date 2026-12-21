@@ -28,9 +28,13 @@ public abstract class HolderCli(string root, HostedSeams? seams = null) : Hosted
 
     /// <summary>
     /// What the holder starts for the session of <paramref name="record"/>: <c>serve_argv</c>, <c>cwd</c>, <c>env</c>,
-    /// <c>model</c>, <c>agent</c>, <c>variant</c>, <c>major</c>; an <see cref="AiflowError"/> says why it cannot.
+    /// <c>model</c>, <c>agent</c>, <c>variant</c>, <c>major</c> and what the harness needs (<c>codex</c>); an
+    /// <see cref="AiflowError"/> says why it cannot. <see cref="Start"/> adds <c>harness</c> and <c>idle_minutes</c>.
     /// </summary>
     protected abstract JsonObject LaunchOf(JsonObject record);
+
+    /// <summary>The adapter of the holder for this CLI (<c>launch.harness</c>): <c>opencode</c>, <c>codex</c>.</summary>
+    protected virtual string Harness => "opencode";
 
     // a holder session has no command per turn and no TUI of aiflow
     public override IReadOnlyList<string> TurnArgs(JsonObject record, string prompt) => [];
@@ -191,6 +195,7 @@ public abstract class HolderCli(string root, HostedSeams? seams = null) : Hosted
             return (null, e.Message);
         }
 
+        launch["harness"] = Harness;
         launch["idle_minutes"] = IdleMinutes();
         var record = HostedSessions.Update(sid, r =>
         {
