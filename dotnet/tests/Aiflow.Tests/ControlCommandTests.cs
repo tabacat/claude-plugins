@@ -311,6 +311,29 @@ public sealed class CancelCommandTests : ControlCase
     }
 
     [Fact]
+    public void WithDependentsATaskOfALaterProjectCancelledWithAnEarlierOneIsNotAnError()
+    {
+        var lib = Path.Combine(Tmp, "lib");
+        PyJson.Write(Path.Combine(lib, ".aiflow", "config.json"), new JsonObject());
+        PyJson.Write(Path.Combine(Env.AiflowHome, "projects.json"), new JsonObject
+        {
+            ["projects"] = new JsonArray(new JsonObject { ["root"] = Root }, new JsonObject { ["root"] = lib }),
+        });
+        var other = new Store(lib);
+        other.SaveTask(TaskIntake.NormalizeTask(new JsonObject
+        {
+            ["id"] = "x",
+            ["text"] = "x",
+            ["depends_on"] = new JsonArray($"{Path.GetFileName(Root)}/a"),
+        }));
+        Add("a");
+
+        // lib/x goes with a as its dependent; the group of lib then has nothing left to cancel
+        Assert.Equal((0, "Сняты: a, lib/x\n", ""), Run("cancel", "a", "lib/x", "--with-dependents"));
+        Assert.Equal(("cancelled", "cancelled"), (State("a"), Py.Str(other.Task("x")!["state"])));
+    }
+
+    [Fact]
     public void NewTaskHasNoStageInTheEvent()
     {
         Add("n");

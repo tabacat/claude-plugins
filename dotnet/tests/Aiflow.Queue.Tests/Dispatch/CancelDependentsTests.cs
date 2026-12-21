@@ -109,6 +109,29 @@ public sealed class CancelDependentsTests : ProjectCase
     }
 
     [Fact]
+    public void A_busy_neighbour_queue_is_a_warning_and_the_task_here_is_still_cancelled()
+    {
+        Add("a");
+        LibTask("x", "new", "repo/a");
+        var pass = new FileLock(Path.Combine(Other.Runs, "tick.lock"), staleMinutes: 15);
+        Assert.True(pass.Acquire(1));
+        CancelResult r;
+        try
+        {
+            r = Cancel(withDependents: true, confirmed: ["lib/x"]);
+        }
+        finally
+        {
+            pass.Release();
+        }
+
+        Assert.Equal(["a"], r.Cancelled);
+        Assert.Contains(r.Warnings, w => w.StartsWith("lib:", StringComparison.Ordinal) && w.Contains('x'));
+        Assert.Equal("cancelled", State("a"));
+        Assert.Equal("new", Py.Str(Other.Task("x")!["state"]));
+    }
+
+    [Fact]
     public void Cancel_refuses_a_dependent_the_person_did_not_see()
     {
         Add("a");
