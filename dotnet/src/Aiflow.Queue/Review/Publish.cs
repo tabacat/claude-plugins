@@ -50,8 +50,7 @@ public static class ReviewPublish
                 ["severity"] = "blocking",
                 ["file"] = string.Empty,
                 ["line"] = null,
-                ["text"] = Lang.L("Дифф большой, а ревьюер не подтвердил, что прочитал его целиком. Разбейте изменения или повторите раунд.",
-                    "The diff is large, and the reviewer did not confirm that it read all of it. Split the changes or run the round again."),
+                ["text"] = "The diff is large, and the reviewer did not confirm that it read all of it. Split the changes or run the round again.",
             });
         }
 
@@ -64,14 +63,14 @@ public static class ReviewPublish
     {
         var left = inlineCount > 0 || offDiff.Count > 0;
         var head = verdict != "approve"
-            ? Lang.L("❌ требуются исправления", "❌ changes needed")
+            ? "❌ changes needed"
             : left
-                ? Lang.L("✅ одобрено, оставшиеся замечания необязательны", "✅ approved, the remaining findings are optional")
-                : Lang.L("✅ замечаний нет", "✅ no findings");
+                ? "✅ approved, the remaining findings are optional"
+                : "✅ no findings";
         var parts = new List<string>
         {
             ReviewTexts.ReviewMarker,
-            Lang.L($"**AI-ревью, раунд {rnd}/{maxRounds}**: {head}", $"**AI review, round {rnd}/{maxRounds}**: {head}"),
+            $"**AI review, round {rnd}/{maxRounds}**: {head}",
             string.Empty,
         };
         if (summary.Length > 0)
@@ -81,7 +80,7 @@ public static class ReviewPublish
 
         if (inlineCount > 0)
         {
-            parts.AddRange([Lang.L($"Замечаний в тредах к коду: {inlineCount}.", $"Findings in code threads: {inlineCount}."), string.Empty]);
+            parts.AddRange([$"Findings in code threads: {inlineCount}.", string.Empty]);
         }
 
         foreach (var (title, sev) in new[] { ("Blocking", "blocking"), ("Nit", "nit") })
@@ -92,7 +91,7 @@ public static class ReviewPublish
                 continue;
             }
 
-            parts.Add(Lang.L($"### {title} (вне файлов PR)", $"### {title} (outside the PR files)"));
+            parts.Add($"### {title} (outside the PR files)");
             for (var i = 0; i < group.Count; i++)
             {
                 var c = group[i];
@@ -123,8 +122,8 @@ public static class ReviewPublish
     public static long? FileComment(IReviewRunner r, long pr, string? headSha, JsonObject c, string tmp)
     {
         var where = Py.Truthy(c["line"])
-            ? Lang.L($"строка {Py.Str(c["line"])}, вне диффа", $"line {Py.Str(c["line"])}, outside the diff")
-            : Lang.L("вне диффа", "outside the diff");
+            ? $"line {Py.Str(c["line"])}, outside the diff"
+            : "outside the diff";
         var p = Path.Combine(tmp, $"file-comment-{Directory.EnumerateFiles(tmp, "file-comment-*.json").Count()}.json");
         File.WriteAllText(p, PyJson.TextMode(PyJson.Line(new JsonObject
         {

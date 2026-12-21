@@ -47,7 +47,7 @@ public partial class Dispatcher
         var id = Py.Str(t["id"]);
         var n = Py.Int(item["n"]) ?? 0;
         var tmp = Path.Combine(Store.Runs, id, $"amend-{n}.md");
-        var head = Lang.L($"**Дополнение к задаче №{n}**", $"**Addition to the task, #{n}**");
+        var head = $"**Addition to the task, #{n}**";
         Directory.CreateDirectory(Path.GetDirectoryName(tmp)!);
         File.WriteAllBytes(tmp, PyJson.TextModeBytes(
             $"{Comments.HumanMarker}\n{Comments.AmendMarker}\n{Amendments.Marker(n)}\n{head}\n\n{Py.Str(item["text"])}\n"));
