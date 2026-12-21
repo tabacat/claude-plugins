@@ -211,6 +211,9 @@ public static class AiflowArgs
         ah.Add("sid");
         var vw = ap.AddParser(sub, "session-view", S); // the console of a hosted session
         vw.Add("sid");
+        var se = ap.AddParser(sub, "session-events", S); // the event log of a hosted session as text
+        se.Add("sid");
+        se.Add("--follow", "keep printing new events", ArgKind.StoreTrue);
         return ap;
     }
 }

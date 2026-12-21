@@ -4,8 +4,8 @@
 # The pre-release (the newest build of master; its tag is its version). Take the script from master: the one of a stable
 # release may be older than the pre-release layout:
 #   curl -fsSL https://raw.githubusercontent.com/tabacat/claude-plugins/master/dotnet/install.sh | AIFLOW_CHANNEL=prerelease sh
-# It downloads aiflow-linux-<arch>.tar.gz and SHA256SUMS of the same release, checks the archive, puts the binary into
-# ~/.local/share/aiflow (XDG_DATA_HOME) and links it as aiflow in ~/.local/bin. No root rights, nothing else is touched:
+# It downloads aiflow-linux-<arch>.tar.gz and SHA256SUMS of the same release, checks the archive, puts the binary (and
+# the session holder in holder/) into ~/.local/share/aiflow (XDG_DATA_HOME) and links it as aiflow in ~/.local/bin. No root rights, nothing else is touched:
 # the settings in ~/.aiflow stay. AIFLOW_RELEASE_BASE replaces the download address (a release folder; for tests) and
 # wins over AIFLOW_CHANNEL. AIFLOW_API_RELEASES replaces the release list of the GitHub API (for tests).
 set -eu
@@ -80,6 +80,14 @@ chmod 755 "$tmp/x/aiflow"
 cp "$tmp/x/aiflow" "$root/aiflow.new"
 mv -f "$root/aiflow.new" "$root/aiflow"
 ln -sf "$root/aiflow" "$bindir/aiflow"
+# The session holder beside the binary (holder/aiflow-holder). A session runs its own copy from ~/.aiflow/holder/, so a
+# running session keeps working while this file is replaced.
+if [ -f "$tmp/x/holder/aiflow-holder" ]; then
+    mkdir -p "$root/holder"
+    cp "$tmp/x/holder/aiflow-holder" "$root/holder/aiflow-holder.new"
+    chmod 755 "$root/holder/aiflow-holder.new"
+    mv -f "$root/holder/aiflow-holder.new" "$root/holder/aiflow-holder"
+fi
 
 echo "Installed $("$root/aiflow" --version) into $root, command: $bindir/aiflow"
 case ":$PATH:" in
