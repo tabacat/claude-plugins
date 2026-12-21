@@ -38,7 +38,9 @@ public abstract class HostedEvents
     };
 
     /// <summary>The reader of the session of <paramref name="record"/>.</summary>
-    public static HostedEvents For(JsonObject record) => For(Py.AsString(record["tool"]), Py.AsString(record["session_re"]));
+    public static HostedEvents For(JsonObject record) => HolderEvents.IsFormat(record)
+        ? new HolderEvents()
+        : For(Py.AsString(record["tool"]), Py.AsString(record["session_re"]));
 
     /// <summary>The reader of the CLI of the hosted short id <paramref name="sid"/>.</summary>
     public static HostedEvents ForSid(string? sid) => For(HostedSessions.ToolOf(sid));

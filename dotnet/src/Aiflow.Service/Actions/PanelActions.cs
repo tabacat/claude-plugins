@@ -96,6 +96,7 @@ public sealed partial class PanelActions
             ["project_groups"] = (_, b, _) => a.ProjectGroupsAction(b),
         };
         a.AddToolHandlers(handlers);
+        a.AddSessionHandlers(handlers);
         return handlers;
     }
 

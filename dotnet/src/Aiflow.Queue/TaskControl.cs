@@ -276,12 +276,19 @@ public static partial class TaskControl
 
             foreach (var sid in SessionIds(t))
             {
-                if (!live.TryGetValue(sid, out var s) || Py.Str(s["state"]) is not ("working" or "blocked"))
+                if (!live.TryGetValue(sid, out var s))
                 {
                     continue;
                 }
 
-                freed = true;
+                // an idle session with its process alive is stopped too: it would outlive the removed worktree
+                var busy = Py.Str(s["state"]) is "working" or "blocked";
+                if (!busy && !Py.Truthy(s["pid"]))
+                {
+                    continue;
+                }
+
+                freed |= busy;
                 if (!cl!.Of(sid).Stop(sid))
                 {
                     warnings.Add(L($"{tid}: не удалось остановить сессию {sid}", $"{tid}: could not stop the session {sid}"));

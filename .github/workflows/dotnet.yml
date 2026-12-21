@@ -101,6 +101,32 @@ jobs:
           dotnet publish src/Aiflow --configuration Release --runtime win-x64 --output "$RUNNER_TEMP/conpty-check"
           for f in conpty.dll x64/OpenConsole.exe arm64/OpenConsole.exe; do test -f "$RUNNER_TEMP/conpty-check/$f"; done
 
+  # The session holder in holder/ (TypeScript on Bun): its tests with a fake opencode server, then the single-file
+  # program. The publish job below builds it again for each platform into publish/<rid>/holder/.
+  holder:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: holder
+        shell: bash
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: oven-sh/setup-bun@v2
+
+      # No dependencies: the holder calls opencode's HTTP API with fetch, so there is nothing to install.
+      - run: bun test
+      - name: Compile
+        run: |
+          set -euo pipefail
+          bun build src/main.ts --compile --outfile dist/aiflow-holder
+          ls -l dist
+
   # The Windows window shell in desktop/ (Electron): the type check, its tests and the packaged folder with
   # aiflow-desktop.exe. A pull request runs it too; the publish job below builds it again for the Velopack package.
   # The packager downloads Electron itself: the npm install skips the binary of the electron package.
@@ -144,12 +170,18 @@ jobs:
           - rid: win-x64
             os: windows-latest
             exe: aiflow.exe
+            bun: bun-windows-x64
+            holder: aiflow-holder.exe
           - rid: linux-x64
             os: ubuntu-latest
             exe: aiflow
+            bun: bun-linux-x64
+            holder: aiflow-holder
           - rid: linux-arm64
             os: ubuntu-24.04-arm
             exe: aiflow
+            bun: bun-linux-arm64
+            holder: aiflow-holder
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     env:
@@ -175,6 +207,19 @@ jobs:
         run: |
           set -euo pipefail
           for f in conpty.dll x64/OpenConsole.exe arm64/OpenConsole.exe; do test -f "publish/win-x64/$f"; done
+
+      # The session holder beside the app: holder/aiflow-holder(.exe). HolderInstall copies it into ~/.aiflow/holder/
+      # before a session starts it.
+      - uses: oven-sh/setup-bun@v2
+
+      - name: Session holder
+        shell: bash
+        working-directory: holder
+        run: |
+          set -euo pipefail
+          bun build src/main.ts --compile --target=${{ matrix.bun }} \
+            --outfile "../dotnet/publish/${{ matrix.rid }}/holder/${{ matrix.holder }}"
+          test -f "../dotnet/publish/${{ matrix.rid }}/holder/${{ matrix.holder }}"
 
       - name: Run --version
         shell: bash
@@ -252,15 +297,17 @@ jobs:
           mv out/aiflow-win-Setup.exe "out/aiflow-$VERSION-win-x64-Setup.exe"
           ls -l out
 
-      # Only the binary, at the root of the archive; tar keeps its exec bit. install.sh unpacks exactly this layout.
+      # The binary at the root of the archive and the session holder in holder/; tar keeps their exec bits. install.sh
+      # unpacks exactly this layout.
       - name: Pack
         if: matrix.rid != 'win-x64'
         shell: bash
         run: |
           set -euo pipefail
           mkdir -p out
-          chmod +x "publish/${{ matrix.rid }}/${{ matrix.exe }}"
-          tar -czf "out/aiflow-${{ matrix.rid }}.tar.gz" -C "publish/${{ matrix.rid }}" "${{ matrix.exe }}"
+          chmod +x "publish/${{ matrix.rid }}/${{ matrix.exe }}" "publish/${{ matrix.rid }}/holder/${{ matrix.holder }}"
+          tar -czf "out/aiflow-${{ matrix.rid }}.tar.gz" -C "publish/${{ matrix.rid }}" "${{ matrix.exe }}" \
+            "holder/${{ matrix.holder }}"
 
       - uses: actions/upload-artifact@v4
         with:
@@ -299,6 +346,7 @@ jobs:
           echo "$got"
           case "$got" in *"$VERSION"*) ;; *) echo "expected $VERSION"; exit 1 ;; esac
           aiflow --check-db
+          test -x "$HOME/.local/share/aiflow/holder/aiflow-holder"
           # A second run replaces the installed binary.
           AIFLOW_RELEASE_BASE="file://$PWD/rel" sh rel/install.sh
           aiflow --version
@@ -344,6 +392,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "aiflow --check-db exited with $LASTEXITCODE" }
           $desktop = Join-Path $current 'desktop\aiflow-desktop.exe'
           if (-not (Test-Path $desktop)) { throw "no $desktop" }
+          $holder = Join-Path $current 'holder\aiflow-holder.exe'
+          if (-not (Test-Path $holder)) { throw "no $holder" }
 
           $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
           if (($userPath -split ';') -notcontains $current) { throw "the user PATH has no ${current}: $userPath" }

@@ -14,6 +14,7 @@ public static class Settings
           "remote": true,
           "base_branch": "master",
           "permission_mode": "auto",
+          "session_idle_minutes": 30,
           "planner_tool": {"complex": "claude", "simple": "claude"},
           "planner_model": {"complex": "opus", "simple": "opus"},
           "planner_effort": {"complex": "medium", "simple": "medium"},

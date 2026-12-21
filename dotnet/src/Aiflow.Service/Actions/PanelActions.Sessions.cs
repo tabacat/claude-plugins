@@ -1,0 +1,85 @@
+using System.Text.Json.Nodes;
+using Aiflow.Core;
+using Aiflow.Server.Modes;
+using Aiflow.Tools.Sessions;
+using static Aiflow.Core.Lang;
+
+namespace Aiflow.Service.Actions;
+
+/// <summary>
+/// The actions on a session in a holder: <c>session_send</c>, <c>session_answer</c>, <c>session_interrupt</c>,
+/// <c>session_continue</c>. The body is <c>{action, project, value:{sid, ...}}</c>; the session is found by its sid among
+/// the hosted sessions, so a session of the home folder (<c>~home</c>) works as well.
+/// </summary>
+public sealed partial class PanelActions
+{
+    private const int MaxMessage = 100_000;
+
+    private void AddSessionHandlers(Dictionary<string, ActionHandler> handlers)
+    {
+        handlers["session_send"] = (s, b, _) => SessionAction(s, b, (cli, sid, v) =>
+        {
+            var text = Py.AsString(v["text"]) ?? string.Empty;
+            if (text.Trim().Length == 0 || text.Length > MaxMessage)
+            {
+                return Error(400, L("нужен текст сообщения", "the text of the message is needed"));
+            }
+
+            var (sent, error) = cli.Send(sid, text, "panel");
+            return sent is null ? Error(409, error) : Ok(new JsonObject { ["sid"] = sid });
+        });
+        handlers["session_answer"] = (s, b, _) => SessionAction(s, b, (cli, sid, v) =>
+        {
+            if (Py.AsString(v["ask_id"]) is not { Length: > 0 } askId || v["reply"] is null)
+            {
+                return Error(400, L("нужны ask_id и reply", "ask_id and reply are needed"));
+            }
+
+            var (ok, error) = cli.Answer(sid, askId, v["reply"], Py.AsString(v["text"]));
+            return ok ? Ok(new JsonObject { ["sid"] = sid }) : Error(409, error ?? string.Empty);
+        });
+        handlers["session_interrupt"] = (s, b, _) => SessionAction(s, b, (cli, sid, _) =>
+        {
+            var (ok, error) = cli.Interrupt(sid);
+            return ok ? Ok(new JsonObject { ["sid"] = sid }) : Error(409, error ?? string.Empty);
+        });
+        handlers["session_continue"] = (s, b, _) => SessionAction(s, b, (cli, sid, _) =>
+        {
+            var (done, error) = cli.Continue(sid);
+            return done is null ? Error(409, error) : Ok(new JsonObject { ["sid"] = sid });
+        });
+    }
+
+    // the holder session of value.sid and its CLI; 400 for a bad request, 404 for no such session
+    private (int, JsonObject) SessionAction(Store? store, JsonObject body, Func<HolderCli, string, JsonObject, (int, JsonObject)> act)
+    {
+        var value = body["value"] as JsonObject ?? [];
+        var sid = Py.AsString(value["sid"]) ?? string.Empty;
+        var tool = HostedSessions.ToolOf(sid);
+        if (tool is null)
+        {
+            return Error(400, L($"некорректный id сессии: {sid}", $"invalid session id: {sid}"));
+        }
+
+        var seams = _c.HostedSeams;
+        if (HostedSessions.Read(sid, seams?.Home) is not { } record)
+        {
+            return Error(404, L($"нет сессии {sid}", $"there is no session {sid}"));
+        }
+
+        var root = store?.Root ?? Py.AsString(record["cwd"]) ?? seams?.Home ?? AiflowPaths.Home();
+        if (SessionClis.HostedFor(tool, root, seams) is not HolderCli cli)
+        {
+            return Error(400, L("эта сессия не работает в держателе", "this session does not run in a holder"));
+        }
+
+        try
+        {
+            return act(cli, sid, value);
+        }
+        catch (AiflowError e)
+        {
+            return Error(409, e.Message);
+        }
+    }
+}

@@ -126,6 +126,7 @@ public sealed class LocalAuth(string token, int port, bool service = true, DemoP
 
         LocalRoutes.Map(app, api, TokenOk);
         TerminalRoutes.Map(api, TokenOk);
+        SessionRoutes.Map(api, TokenOk);
         PanelLogRoutes.Map(api);
         api.Map("/{**path}", () => Results.Json(new { error = "not found" }, statusCode: StatusCodes.Status404NotFound));
         app.MapLocalPanel(token);
