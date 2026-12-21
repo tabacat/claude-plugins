@@ -34,6 +34,8 @@ public sealed class DemoPanel(string scenario, TimeProvider time) : IActionTarge
 
     private const string TerminalPrefix = "/api/terminal/";
 
+    private const string SessionPrefix = "/api/session/";
+
     // the terminals of the console scenario that an open action answered, by id
     private readonly ConcurrentDictionary<string, JsonObject> opened = new(StringComparer.Ordinal);
 
@@ -98,6 +100,12 @@ public sealed class DemoPanel(string scenario, TimeProvider time) : IActionTarge
         }
 
         var token = tokenOk(request.Headers[LocalAuth.TokenHeader].ToString());
+        if (get && path.StartsWith(SessionPrefix, StringComparison.Ordinal))
+        {
+            await SessionAsync(context, path[SessionPrefix.Length..], token || tokenOk(request.Query["token"].LastOrDefault() ?? string.Empty));
+            return true;
+        }
+
         IResult? result = (request.Method, path) switch
         {
             ("GET", "/api/state") => await StateAsync(context, current),
@@ -304,6 +312,59 @@ public sealed class DemoPanel(string scenario, TimeProvider time) : IActionTarge
         {
         }
         catch (WebSocketException)
+        {
+            // the page went away
+        }
+    }
+
+    // the routes of the session in the holder (SessionRoutes): the history of the fixture session, and its event stream:
+    // every event after ?after=, the status, then nothing new, kept open with comments as the service does
+    private async Task SessionAsync(HttpContext context, string rest, bool token)
+    {
+        var ct = context.RequestAborted;
+        var parts = rest.Split('/');
+        IResult? error = !token ? Forbidden()
+            : parts.Length != 2 || Uri.UnescapeDataString(parts[0]) != DemoFixture.ChatSid || parts[1] is not ("history" or "events")
+                ? Json(new JsonObject { ["error"] = Lang.L("нет такой сессии", "no such session") }, StatusCodes.Status404NotFound)
+                : null;
+        context.Response.Headers.CacheControl = "no-store";
+        if (error is not null)
+        {
+            await error.ExecuteAsync(context);
+            return;
+        }
+
+        var now = time.GetUtcNow();
+        var events = DemoFixture.ChatEvents(now);
+        if (parts[1] == "history")
+        {
+            await Json(new JsonObject { ["sid"] = DemoFixture.ChatSid, ["status"] = DemoFixture.ChatStatus(now), ["events"] = events }).ExecuteAsync(context);
+            return;
+        }
+
+        var after = long.TryParse(context.Request.Query["after"].LastOrDefault(), out var a) ? a : 0;
+        var response = context.Response;
+        response.Headers.ContentType = "text/event-stream";
+        response.Headers.CacheControl = "no-cache";
+        try
+        {
+            var text = new StringBuilder();
+            foreach (var e in events.OfType<JsonObject>().Where(e => (Py.Int(e["seq"]) ?? 0) > after))
+            {
+                text.Append($"id: {Py.Int(e["seq"])}\nevent: event\ndata: {e.ToJsonString()}\n\n");
+            }
+
+            text.Append($"event: session\ndata: {DemoFixture.ChatStatus(now).ToJsonString()}\n\n");
+            await response.WriteAsync(text.ToString(), Encoding.UTF8, ct);
+            await response.Body.FlushAsync(ct);
+            while (!ct.IsCancellationRequested)
+            {
+                await Task.Delay(TimeSpan.FromSeconds(15), time, ct);
+                await response.WriteAsync(": keep-alive\n\n", Encoding.UTF8, ct);
+                await response.Body.FlushAsync(ct);
+            }
+        }
+        catch (OperationCanceledException)
         {
             // the page went away
         }

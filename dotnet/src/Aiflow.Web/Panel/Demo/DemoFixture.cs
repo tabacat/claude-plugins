@@ -564,7 +564,130 @@ public static class DemoFixture
 
         var review = action == "open_reviewer";
         var picked = sid is { Length: > 0 } ? sid : current ?? Py.Str(items[^1]["sid"]);
+        if (!review && picked == ChatSid)
+        {
+            // the session in the holder: the chat, no terminal
+            return new JsonObject { ["ok"] = true, ["kind"] = "chat", ["sid"] = ChatSid, ["task"] = task, ["role"] = "worker" };
+        }
+
         return Opened(ConsoleTerminal(task!, review), review ? "reviewer" : "attach", picked);
+    }
+
+    /// <summary>The session in the holder of the console scenario: the worker of <see cref="ChatTask"/>, shown as a chat.</summary>
+    public const string ChatSid = "opencode-5e1a2b3c";
+
+    /// <summary>The task whose worker runs in the holder.</summary>
+    public const string ChatTask = "search-suggest";
+
+    /// <summary>
+    /// The status of <see cref="ChatSid"/> as <c>/api/session/{sid}/history</c> and the <c>session</c> event give it: the
+    /// session waits for the answer to its question.
+    /// </summary>
+    public static JsonObject ChatStatus(DateTimeOffset now) => new()
+    {
+        ["status"] = "waiting",
+        ["waiting_for"] = new JsonObject { ["id"] = "que_1", ["text"] = Lang.L("Как сортировать подсказки?", "How to sort the suggestions?") },
+        ["model"] = "deepseek-v4",
+        ["effort"] = "high",
+        ["mode"] = null,
+        ["thread_id"] = "ses_demo",
+        ["turn_at"] = Ago(now, 3),
+        ["ended_at"] = null,
+        ["error"] = null,
+        ["live"] = true,
+    };
+
+    /// <summary>
+    /// The events of <see cref="ChatSid"/> in the unified format (<c>aiflow-events/1</c>): the task, reading, tests, an
+    /// edit with its diff, a system note and a question of two parts that waits for the answer.
+    /// </summary>
+    public static JsonArray ChatEvents(DateTimeOffset now)
+    {
+        var seq = 0;
+        JsonObject E(string kind, string? id, int ago, JsonObject fields)
+        {
+            var e = new JsonObject { ["v"] = 1, ["seq"] = ++seq, ["at"] = Ago(now, ago), ["turn"] = 1, ["kind"] = kind };
+            if (id is not null)
+            {
+                e["id"] = id;
+            }
+
+            foreach (var (k, v) in fields)
+            {
+                e[k] = v?.DeepClone();
+            }
+
+            return e;
+        }
+
+        JsonObject Usage(string id, int ago, int input, int output, double cost) => E("usage", id, ago, new JsonObject
+        {
+            ["input"] = input, ["output"] = output, ["reasoning"] = 0, ["cache_read"] = input / 2, ["cache_write"] = 0, ["cost"] = cost, ["context"] = input,
+        });
+
+        const string patch = "@@ -12,8 +12,22 @@ def suggest(prefix, limit=8):\n-    rows = index.scan(prefix)\n-    return rows[:limit]\n"
+            + "+    prefix = prefix.strip().lower()\n+    if len(prefix) < 2:\n+        return []\n+    rows = index.prefix(prefix, limit * 4)\n"
+            + "+    return rank(rows)[:limit]\n";
+        return
+        [
+            E("turn_start", null, 12, new JsonObject { ["model"] = "deepseek-v4", ["effort"] = "high", ["agent"] = "build" }),
+            E("user", "msg_u1", 12, new JsonObject
+            {
+                ["text"] = Lang.L("Задача search-suggest: подсказки в поиске товаров. План — в PR #61.", "Task search-suggest: suggestions in the product search. The plan is in PR #61."),
+                ["source"] = "queue",
+            }),
+            E("text", "prt_x1", 11, new JsonObject
+            {
+                ["text"] = Lang.L("Читаю план и код поиска: подсказки строятся в `search/suggest.py`, индекс — в `search/index.py`.",
+                    "Reading the plan and the search code: suggestions come from `search/suggest.py`, the index from `search/index.py`."),
+            }),
+            E("tool", "prt_t1", 11, new JsonObject
+            {
+                ["name"] = "read", ["title"] = "search/suggest.py", ["input"] = new JsonObject { ["filePath"] = "search/suggest.py" },
+                ["status"] = "done", ["output"] = "def suggest(prefix, limit=8):\n    rows = index.scan(prefix)\n    return rows[:limit]",
+            }),
+            E("tool", "prt_t2", 9, new JsonObject
+            {
+                ["name"] = "edit", ["title"] = "search/suggest.py", ["input"] = new JsonObject { ["filePath"] = "search/suggest.py" },
+                ["status"] = "done", ["output"] = string.Empty,
+                ["diff"] = new JsonArray(new JsonObject { ["path"] = "search/suggest.py", ["added"] = 5, ["removed"] = 2, ["patch"] = patch }),
+            }),
+            E("tool", "prt_t3", 7, new JsonObject
+            {
+                ["name"] = "bash", ["title"] = Lang.L("Тесты поиска", "Search tests"), ["input"] = new JsonObject { ["command"] = "pytest tests/search -q" },
+                ["status"] = "done", ["output"] = "............\n12 passed in 1.84s",
+            }),
+            Usage("step_1", 7, 18_400, 920, 0.012),
+            E("system", null, 6, new JsonObject
+            {
+                ["code"] = "restarted", ["text"] = Lang.L("Держатель перезапущен — сессия продолжается", "The holder restarted — the session goes on"),
+            }),
+            E("text", "prt_x2", 4, new JsonObject
+            {
+                ["text"] = Lang.L("Подсказки работают по префиксу от двух букв, тесты проходят. Осталось решить, как их **сортировать** и что в них показывать.",
+                    "Suggestions work from a two-letter prefix and the tests pass. What is left: how to **sort** them and what to show."),
+            }),
+            E("ask", "que_1", 3, new JsonObject
+            {
+                ["ask_kind"] = "question",
+                ["text"] = Lang.L("Как сортировать подсказки?", "How to sort the suggestions?"),
+                ["options"] = new JsonArray(),
+                ["questions"] = new JsonArray(
+                    new JsonObject
+                    {
+                        ["key"] = "sort", ["header"] = Lang.L("Сортировка", "Sorting"), ["text"] = Lang.L("Как сортировать подсказки?", "How to sort the suggestions?"),
+                        ["options"] = new JsonArray(Lang.L("По популярности", "By popularity"), Lang.L("По алфавиту", "Alphabetically"), Lang.L("Сначала новые товары", "New products first")),
+                        ["multiple"] = false, ["custom"] = true,
+                    },
+                    new JsonObject
+                    {
+                        ["key"] = "kinds", ["header"] = Lang.L("Что показывать", "What to show"), ["text"] = Lang.L("Что показывать в подсказках?", "What to show in the suggestions?"),
+                        ["options"] = new JsonArray(Lang.L("Товары", "Products"), Lang.L("Категории", "Categories"), Lang.L("Бренды", "Brands")),
+                        ["multiple"] = true, ["custom"] = false,
+                    }),
+            }),
+            Usage("step_2", 3, 24_100, 310, 0.006),
+        ];
     }
 
     /// <summary>The terminal of a console of <paramref name="task"/>; the reviewer's own.</summary>
@@ -1128,7 +1251,21 @@ public static class DemoFixture
             ["log"] = new JsonArray(GoalLog(1, "Собрать события воронки в витрину.", "funnel-events", "funnel-mart", "funnel-tests")),
         };
 
-        return [cache, push, dark, csv, pagination, done, login, refund, goal];
+        // the worker runs in the holder (opencode): its console is the chat, it waits for the answer to its question
+        var suggest = ConsoleTask(Task(ChatTask, "Подсказки в поиске товаров", "in_progress", now, 35), now, "worker", "waiting",
+            ("plan", "claude", "planner", plan, null, null, Plan(), "ended", 34),
+            ("work", "claude", "worker", work, null, null, Work(), "waiting", 12));
+        var chatItem = (JsonObject)suggest["session_steps"]!["items"]![1]!;
+        chatItem["sid"] = ChatSid;
+        chatItem["chat"] = true;
+        var chatRow = (JsonObject)suggest["sessions"]![1]!;
+        chatRow["id"] = ChatSid;
+        chatRow["chat"] = true;
+        chatRow["model"] = "deepseek-v4 · opencode";
+        suggest["session"]!["id"] = ChatSid;
+        suggest["needs"] = Lang.L("вопрос исполнителя: как сортировать подсказки?", "the worker asks: how to sort the suggestions?");
+
+        return [cache, push, dark, suggest, csv, pagination, done, login, refund, goal];
     }
 
     // a task with its session steps (key, kind, role, step, round, half, label, state, minutes ago), the sessions of the
