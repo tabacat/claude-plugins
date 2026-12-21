@@ -2,17 +2,18 @@
 // the xterm terminal. The feed is built from /api/session/{sid}/history, then follows /api/session/{sid}/events (SSE).
 // A line with a known id replaces its earlier line. The service decides chat or terminal (open_* answers kind "chat").
 import { $, T, TOKEN, api, esc, postAction, toast, toastErr } from "./core.js";
-import { ROLE_NAME } from "./dialogs.js";
+import { ROLE_NAME, staleToken } from "./dialogs.js";
 
 // Чат сессии в держателе. Состояние вкладки — c.chat: события по ключу (id, иначе seq) в порядке прихода, последний
 // seq, статус сессии (событие session и status истории), раскрытые карточки инструментов, шаги вопроса, файлы поля.
 const CH_TAIL = 400;  // длинный вывод инструмента: раскрытая карточка показывает хвост, «показать всё» — целиком
-const CH_ROLE_COLOR = { planner: "#6b4fc0", worker: "#1f4fa8", reviewer: "#00866b", coordinator: "#a86a12" };
+const CH_ROLES = new Set(["planner", "worker", "reviewer", "coordinator"]);  // цвет кружка роли — класс .chav.<роль> в chat.css
 const CH_ATTACH = "M13 7.5l-5.3 5.3a3.2 3.2 0 0 1-4.5-4.5L8.6 3a2.1 2.1 0 0 1 3 3L6.3 11.3a1 1 0 0 1-1.5-1.5L9.6 5";
 const CH_SEND = "M8 13V3M3.5 7.5L8 3l4.5 4.5";
 const CH_CHEV = "M4 2.5l3.5 3.5L4 9.5";
 const chIcon = (d, size) => `<svg viewBox="0 0 ${size} ${size}" aria-hidden="true"><path d="${d}" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
 const ENDED = new Set(["stopped", "failed"]);
+const RUNNING = "running";  // статус записи держателя, пока идёт ход (HostedSessions.Running)
 const PERMISSION = [["once", () => T("Разрешить один раз", "Allow once")], ["always", () => T("Разрешать всегда", "Always allow")], ["reject", () => T("Отклонить", "Reject")]];
 
 // Вкладка стала чатом (open_* ответил kind "chat"): представление создаётся один раз, смена sid начинает ленту заново
@@ -28,8 +29,10 @@ export function chatStart(c) {
     chatBind(c);
   }
   const ch = c.chat;
-  if (ch.sid === c.sid && ch.phase !== "gone") return chatPaint(c);
+  if (ch.sid === c.sid && ch.phase !== "gone" && ch.phase !== "stopped") return chatPaint(c);
   chatStopFeed(ch);
+  // другая сессия (или та же после остановки): лента, черновик и файлы прежней не переходят в неё
+  if (ch.sid !== c.sid) { ch.text = ""; ch.files = []; ch.sending = false; ch.el.querySelector(".chin").dataset.mode = ""; }
   Object.assign(ch, { sid: c.sid || null, events: new Map(), seq: 0, status: null, open: new Set(), all: new Set(), wiz: {}, phase: c.sid ? "loading" : "none" });
   chatPaint(c);
   if (c.sid) chatLoad(c);
@@ -47,8 +50,10 @@ export function chatBindTab(c, sid) {
 export function chatStop(c, remove) {
   if (!c.chat) return;
   chatStopFeed(c.chat);
-  if (remove) { c.chat.el.remove(); c.chat = null; }
-  else c.chat.el.hidden = true;
+  if (remove) { c.chat.el.remove(); c.chat = null; return; }
+  c.chat.el.hidden = true;
+  // поток закрыт: та же сессия, выбранная снова, загружает историю заново (chatStart сравнивает phase)
+  c.chat.phase = "stopped";
 }
 function chatStopFeed(ch) {
   if (ch.es) { ch.es.onmessage = ch.es.onerror = null; ch.es.close(); ch.es = null; }
@@ -62,13 +67,15 @@ async function chatLoad(c) {
   let d;
   try { d = (await api("GET", `/api/session/${encodeURIComponent(sid)}/history`)).data; }
   catch (e) {
-    if (!c.chat || ch.sid !== sid) return;
+    if (!c.chat || ch.sid !== sid || ch.phase === "stopped") return;
+    // 403: страница со старым токеном — общий путь staleToken, без повторов тем же токеном
+    if (e.status === 403) { ch.phase = "error"; chatPaint(c); return staleToken(); }
     ch.phase = e.status === 404 ? "gone" : "error";
     chatPaint(c);
     if (ch.phase === "error") ch.retry = setTimeout(() => chatLoad(c), 3000);
     return;
   }
-  if (!c.chat || ch.sid !== sid) return;
+  if (!c.chat || ch.sid !== sid || ch.phase === "stopped") return;
   for (const e of d.events || []) chatApply(ch, e);
   if (d.status) ch.status = d.status;
   ch.phase = "ready";
@@ -93,7 +100,7 @@ function chatFollow(c) {
     if (ch.es !== es) return;
     es.close();
     ch.es = null;
-    ch.retry = setTimeout(() => { if (c.chat === ch && ch.sid === sid) chatLoad(c); }, 2000);
+    ch.retry = setTimeout(() => { if (c.chat === ch && ch.sid === sid && ch.phase !== "stopped") chatLoad(c); }, 2000);
   };
 }
 // Строка события в ленту: та же id заменяет прежнюю на её месте; уже виденный seq пропускается (переподключение)
@@ -114,7 +121,7 @@ const roleName = (role) => (ROLE_NAME[role] || ROLE_NAME.worker)();
 function chatHead(role, model, effort) {
   const name = roleName(role);
   const meta = [model, effort].filter(Boolean).join(" · ");
-  return `<div class="chrole"><span class="chav" style="background:${CH_ROLE_COLOR[role] || CH_ROLE_COLOR.worker}">${esc(name.charAt(0).toUpperCase())}</span>`
+  return `<div class="chrole"><span class="chav ${CH_ROLES.has(role) ? role : "worker"}">${esc(name.charAt(0).toUpperCase())}</span>`
     + `<span class="chrn">${esc(name.toLowerCase())}</span>${meta ? `<span class="chmeta">${esc(meta)}</span>` : ""}</div>`;
 }
 // Markdown модели: сначала экранирование, затем абзацы, блоки и строки кода, списки, жирный; ссылки — текстом
@@ -225,7 +232,8 @@ function feedHtml(c) {
   const answers = new Map();
   for (const e of ch.events.values()) if (e.kind === "answer" && e.ask_id) answers.set(e.ask_id, e);
   const pending = pendingAsk(ch, answers);
-  let out = "", headed = null, model = null, effort = null, need = true;
+  // need — шапка роли нужна перед следующей строкой модели: в начале, после сообщения человека, при смене модели или усилия
+  let out = "", model = null, effort = null, need = true;
   for (const e of ch.events.values()) {
     if (e.kind === "turn_start") {
       if (e.model !== model || e.effort !== effort) need = true;
@@ -239,7 +247,7 @@ function feedHtml(c) {
       continue;
     }
     const shown = e.kind === "text" || e.kind === "tool" || e.kind === "ask";
-    if (shown && (need || headed === null)) { out += chatHead(role, model, effort); headed = model; need = false; }
+    if (shown && need) { out += chatHead(role, model, effort); need = false; }
     if (e.kind === "text") out += `<div class="chtext">${chatMd(e.text)}</div>`;
     else if (e.kind === "tool") out += toolCard(ch, e);
     else if (e.kind === "ask") out += askCard(c, e, answers.get(e.id), pending === e);
@@ -253,7 +261,7 @@ function feedHtml(c) {
 // ---------- отрисовка ----------
 const status = (ch) => (ch.status && ch.status.status) || "";
 export const chatEnded = (c) => !!c.chat && ENDED.has(status(c.chat));
-export const chatWorking = (c) => !!c.chat && status(c.chat) === "working";
+export const chatWorking = (c) => !!c.chat && status(c.chat) === RUNNING;
 // Слово и цвет состояния вкладки чата для шапки (conInfo)
 export function chatInfo(c) {
   const ch = c.chat;
@@ -261,7 +269,7 @@ export function chatInfo(c) {
   if (ch.phase === "gone") return { st: T("сессии нет", "no session"), cls: "fail" };
   if (ch.phase === "error") return { st: T("нет связи", "disconnected"), cls: "fail" };
   const st = status(ch);
-  if (st === "working") return { st: T("идёт", "running"), cls: "run" };
+  if (st === RUNNING) return { st: T("идёт", "running"), cls: "run" };
   if (st === "waiting") return { st: T("ждёт ответа", "waiting for your answer"), cls: "wait" };
   if (st === "failed") return { st: T("упала", "failed"), cls: "fail" };
   if (st === "stopped") return { st: T("завершена", "ended"), cls: "" };
@@ -296,7 +304,7 @@ export function chatPaint(c, bottom) {
 // Строка работы: три точки, что делает ход (инструмент, который идёт, иначе «Думаю») и сколько он идёт
 function paintWork(c) {
   const ch = c.chat, box = ch.el.querySelector(".chwork");
-  const on = ch.phase === "ready" && status(ch) === "working";
+  const on = ch.phase === "ready" && status(ch) === RUNNING;
   box.hidden = !on;
   clearInterval(ch.timer);
   ch.timer = null;
@@ -345,7 +353,7 @@ function paintInput(c) {
   ta.placeholder = mode === "none" ? T("Сессии ещё нет — писать можно, когда она начнётся", "No session yet — you can write once it starts")
     : ch.pending ? T("Свой ответ на вопрос сессии…", "Your own answer to the session's question…") : T("Сообщение в сессию…", "Message to the session…");
   box.querySelector("[data-chattach]").disabled = mode === "none";
-  box.querySelector("[data-chstop]").hidden = !(ch.phase === "ready" && status(ch) === "working");
+  box.querySelector("[data-chstop]").hidden = !(ch.phase === "ready" && status(ch) === RUNNING);
   box.querySelector("[data-chgo]").disabled = mode === "none" || ch.sending || (!ta.value.trim() && !ch.files.length);
   const files = box.querySelector(".chfiles");
   const fh = ch.files.map((f, i) => `<span class="chfile">${esc(f.name)}<button type="button" data-chunfile="${i}" aria-label="${T("Убрать файл", "Remove the file")}">×</button></span>`).join("");

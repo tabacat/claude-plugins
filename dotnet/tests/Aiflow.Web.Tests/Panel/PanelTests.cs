@@ -1015,6 +1015,21 @@ public sealed partial class PanelTests : IDisposable
 
         // ended is stopped or failed only; idle keeps the input open
         Assert.Contains("const ENDED = new Set([\"stopped\", \"failed\"]);", chat, StringComparison.Ordinal);
+        // a turn in progress is the holder status "running" (HostedSessions.Running), not the terminal state "working"
+        Assert.Contains("const RUNNING = \"running\";", chat, StringComparison.Ordinal);
+        Assert.Contains("status(c.chat) === RUNNING", chat, StringComparison.Ordinal);
+        Assert.DoesNotContain("\"working\"", chat, StringComparison.Ordinal);
+        // a refused token on the history load asks for a new one, as the other reads do
+        Assert.Matches(@"e\.status === 403\)[\s\S]{0,80}staleToken\(\)", chat);
+        // the colours are the theme tokens: the avatar by a role class, no inline style, no fixed colour in the sheet
+        var css = PanelFiles.Read("css/chat.css");
+        Assert.DoesNotContain("style=", chat, StringComparison.Ordinal);
+        foreach (var role in new[] { "planner", "worker", "reviewer", "coordinator" })
+        {
+            Assert.Contains($".chav.{role} {{", css, StringComparison.Ordinal);
+        }
+
+        Assert.DoesNotMatch(@"#[0-9a-fA-F]{3,6}\b|rgba?\(", css);
         // the question wizard: a step counter, «Назад», and one session_answer with a reply per question in order
         Assert.Contains("T(`${i + 1} из ${qs.length}`", chat, StringComparison.Ordinal);
         Assert.Contains("T(\"Назад\", \"Back\")", chat, StringComparison.Ordinal);

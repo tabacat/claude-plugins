@@ -100,7 +100,7 @@ public sealed class DemoPanel(string scenario, TimeProvider time) : IActionTarge
         }
 
         var token = tokenOk(request.Headers[LocalAuth.TokenHeader].ToString());
-        if (get && path.StartsWith(SessionPrefix, StringComparison.Ordinal))
+        if (console && get && path.StartsWith(SessionPrefix, StringComparison.Ordinal))
         {
             await SessionAsync(context, path[SessionPrefix.Length..], token || tokenOk(request.Query["token"].LastOrDefault() ?? string.Empty));
             return true;
