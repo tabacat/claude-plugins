@@ -226,11 +226,11 @@ public sealed class ReviewMainTests : RussianTests
         var (first, second) = (_r.FileComments[0], _r.FileComments[1]);
         Assert.Equal(("file", "src/a.py", "sha1"), (Py.Str(first["subject_type"]), Py.Str(first["path"]), Py.Str(first["commit_id"])));
         Assert.False(first.ContainsKey("line"));
-        Assert.Equal("**blocking**: (строка 640, вне диффа) в файле из PR, но строка не в диффе", Py.Str(first["body"]));
-        Assert.Equal("**nit**: (вне диффа) к файлу без строки", Py.Str(second["body"]));
+        Assert.Equal("**blocking**: (line 640, outside the diff) в файле из PR, но строка не в диффе", Py.Str(first["body"]));
+        Assert.Equal("**nit**: (outside the diff) к файлу без строки", Py.Str(second["body"]));
         Assert.Matches(Threads.SeverityTag(), Py.Str(first["body"])); // the reviewer finds the thread by this tag later
         var body = Py.Str(_r.Published[0]["body"]);
-        Assert.Contains("Замечаний в тредах к коду: 3.", body, StringComparison.Ordinal);
+        Assert.Contains("Findings in code threads: 3.", body, StringComparison.Ordinal);
         Assert.Contains("`src/other.py:7` файла в PR нет", body, StringComparison.Ordinal); // nothing to attach to: stays in the list
         Assert.DoesNotContain("строка не в диффе", body, StringComparison.Ordinal);
         // the worker replies in the thread by comment_id; a list item has none
@@ -244,7 +244,7 @@ public sealed class ReviewMainTests : RussianTests
         _r.FileCommentOk = false;
         var posted = Publish();
         var body = Py.Str(_r.Published[0]["body"]);
-        Assert.Contains("Замечаний в тредах к коду: 1.", body, StringComparison.Ordinal);
+        Assert.Contains("Findings in code threads: 1.", body, StringComparison.Ordinal);
         Assert.Contains("`src/a.py:640` в файле из PR, но строка не в диффе", body, StringComparison.Ordinal);
         Assert.Contains("`src/a.py` к файлу без строки", body, StringComparison.Ordinal);
         Assert.All(posted, c => Assert.Null(c["comment_id"]));
@@ -728,7 +728,7 @@ public sealed class ReviewMainTests : RussianTests
         Assert.Equal("changes_requested", Status());
         _r.Reviews = [MarkerReview(1)];
         Assert.Equal("approved", Status());
-        Assert.Contains("необязательны", Py.Str(_r.Published[^1]["body"]), StringComparison.Ordinal);
+        Assert.Contains("findings are optional", Py.Str(_r.Published[^1]["body"]), StringComparison.Ordinal);
     }
 
     [Fact]

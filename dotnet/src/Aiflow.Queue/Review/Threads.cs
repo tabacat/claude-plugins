@@ -196,7 +196,7 @@ public static partial class Threads
             var text = VerdictPrefix().Replace(Py.Str(v["text"]), string.Empty, 1);
             if (text.Length == 0)
             {
-                text = accepted ? Lang.L("исправлено", "fixed") : Lang.L("замечание остаётся в силе", "the finding stands");
+                text = accepted ? "fixed" : "the finding stands";
             }
 
             var p = Path.Combine(tmp, $"reply-{N(cid)}.md");

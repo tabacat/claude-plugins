@@ -256,7 +256,7 @@ public sealed class CancelCommandTests : ControlCase
         var last = (JsonObject)((JsonArray)t["history"]!)[^1]!;
         Assert.Equal(("in_progress", "cancelled", "aiflow cancel"), (Py.Str(last["from"]), Py.Str(last["to"]), Py.Str(last["note"])));
         Assert.Equal(["s2", "s3"], Claude.Stopped);
-        Assert.Equal([["pr", "close", "7", "--comment", "Задача снята в aiflow. Ветка оставлена."]], Gh.Calls);
+        Assert.Equal([["pr", "close", "7", "--comment", "The task is cancelled in aiflow. The branch is kept."]], Gh.Calls);
         Assert.Equal(["b"], ((JsonArray)Store.Queue()["review_locks"]!).Select(Py.Str));
         Assert.Equal(["a: снята (была в стадии «реализация»)"], EventTexts("cancelled"));
     }

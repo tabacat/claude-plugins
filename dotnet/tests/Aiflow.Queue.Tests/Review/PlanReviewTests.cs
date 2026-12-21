@@ -135,7 +135,17 @@ public sealed class PlanReviewMainTests : RussianTests
         var saved = (JsonArray)PyJson.Read(_f.P.Store.PlanReviewPath("a"))!["findings"]!;
         Assert.Equal(["blocking", "blocking"], saved.Select(f => Py.Str(f!["severity"]))); // an unknown severity is blocking
         Assert.Contains("1. [blocking] (Files) нет src/x.py", _f.Comments[0], StringComparison.Ordinal);
-        Assert.Contains("замечаний: 2", _f.Comments[0], StringComparison.Ordinal);
+        Assert.Contains("findings: 2", _f.Comments[0], StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void GithubTextIsEnglishWhateverTheUiLanguage()
+    {
+        // the tests run with the Russian UI language by default: the comment for GitHub must not follow it
+        var body = PlanReview.FormatPlanBody([new JsonObject { ["severity"] = "blocking", ["text"] = "x" }], string.Empty);
+        Assert.Contains("**AI plan review**: findings: 1", body, StringComparison.Ordinal);
+        Assert.DoesNotContain(body, ch => ch is >= 'А' and <= 'я');
+        Assert.Equal("**AI plan review**: no findings", PlanReview.FormatPlanBody([], string.Empty).Split('\n')[1]);
     }
 
     [Fact]

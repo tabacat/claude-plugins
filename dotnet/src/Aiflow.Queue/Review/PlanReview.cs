@@ -127,9 +127,9 @@ public static class PlanReview
     public static string FormatPlanBody(IReadOnlyList<JsonObject> findings, string summary)
     {
         var head = findings.Count == 0
-            ? Lang.L("замечаний нет", "no findings")
-            : Lang.L($"замечаний: {findings.Count}", $"findings: {findings.Count}");
-        var parts = new List<string> { Marker, Lang.L($"**AI-ревью плана**: {head}", $"**AI plan review**: {head}"), string.Empty };
+            ? "no findings"
+            : $"findings: {findings.Count}";
+        var parts = new List<string> { Marker, $"**AI plan review**: {head}", string.Empty };
         if (summary.Length > 0)
         {
             parts.AddRange([summary, string.Empty]);
@@ -138,8 +138,7 @@ public static class PlanReview
         if (findings.Count > 0)
         {
             parts.AddRange([FormatPlanFindings(findings), string.Empty,
-                Lang.L("Замечания советующие: планировщик ответит на каждое, решение об одобрении плана — за вами.",
-                    "The findings are advice: the planner answers each one, and you decide whether to approve the plan.")]);
+                "The findings are advice: the planner answers each one, and you decide whether to approve the plan."]);
         }
 
         return string.Join("\n", parts);

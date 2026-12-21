@@ -141,7 +141,7 @@ public static partial class TaskControl
                     if (state == "OPEN")
                     {
                         var p = g.Call(["pr", "close", pr.ToString(System.Globalization.CultureInfo.InvariantCulture), "--comment",
-                            L("Задача снята в aiflow. Ветка оставлена.", "The task is cancelled in aiflow. The branch is kept.")]);
+                            "The task is cancelled in aiflow. The branch is kept."]);
                         if (p.ExitCode != 0)
                         {
                             var why = (p.Stderr.Length > 0 ? p.Stderr : p.Stdout).Trim();
