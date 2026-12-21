@@ -17,6 +17,7 @@ public static class Cli
     {
         "doctor", "statusline", "service", "up", "app", "url", "intake-rules", "down", "notify", "projects", "forget",
         "gh-env", "node", "update", "plugin", "mcp", "ui", "stop", "agent-host", "session-view",
+        "session-events",
     };
 
     private static readonly Dictionary<string, Func<CliContext, int>> Handlers = new(StringComparer.Ordinal)
@@ -75,6 +76,7 @@ public static class Cli
         ["mcp"] = c => HarnessCommands.Mcp(AsCliContext(c)),
         ["agent-host"] = c => HostedCommands.AgentHost(AsCliContext(c)),
         ["session-view"] = c => HostedCommands.SessionView(AsCliContext(c)),
+        ["session-events"] = c => HostedCommands.SessionEvents(AsCliContext(c)),
     };
 
     /// <summary>
