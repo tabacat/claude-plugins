@@ -279,7 +279,66 @@ public sealed class AgentCliSessionsTests : IDisposable
     [Fact]
     public void The_log_of_an_older_antigravity_session_joins_the_chunks_and_counts_the_thinking_as_output()
     {
-        // a session of agent-host: no format in the record, the log has the lines of agy -p
+        var sid = OlderAgySession();
+
+        Assert.Equal("готово, всё сделано", HostedSessions.LastWords(sid));
+        var (messages, _) = Transcripts.Messages(sid);
+
+        Assert.Equal([("user", "do it"), ("tool", "Bash: git status"), ("assistant", "готово, всё сделано")],
+            messages.Select(m => (Py.Str(m["who"]), Py.Str(m["text"]))));
+        var row = (JsonObject)HostedSessions.Totals(sid)!.Models["gemini-3-pro"]!;
+        Assert.Equal((1000L, 200L, 300L), (Py.Int(row["input"]), Py.Int(row["cache_read"]), Py.Int(row["output"])));
+    }
+
+    [Fact]
+    public void An_older_antigravity_session_goes_on_in_the_holder_and_keeps_its_old_turns()
+    {
+        var sid = OlderAgySession();
+        var agy = new FakeAgentCli(CliCatalog.Antigravity, _root) { Reply = "и это готово" };
+
+        Assert.Equal((sid, string.Empty), agy.Cli.Resume(sid, "next", new LaunchSpec()));
+
+        var record = HostedSessions.Read(sid)!;
+        Assert.True(HolderEvents.IsFormat(record));
+        Assert.Equal("next", Py.Str(agy.Turns[^1]["prompt"])); // the thread is known: no rules before the message
+        Assert.Equal("и это готово", HostedSessions.LastWords(sid));
+        var (messages, _) = Transcripts.Messages(sid);
+        Assert.Equal(
+            [("user", "do it"), ("tool", "Bash: git status"), ("assistant", "готово, всё сделано"),
+                ("user", "next"), ("tool", "Bash: git status"), ("assistant", "и это готово")],
+            messages.Select(m => (Py.Str(m["who"]), Py.Str(m["text"]))));
+
+        // the old turn and the new one are both counted, each once
+        var seen = new HashSet<string>();
+        var usage = HostedSessions.TurnUsage(sid, seen)!;
+        Assert.Equal(2L, Py.Int(usage["cycles"]));
+        Assert.Equal([$"{sid}:turn1", $"{sid}:turn2"], seen.Order());
+        var row = (JsonObject)HostedSessions.Totals(sid)!.Models["gemini-3-pro"]!;
+        Assert.True(Py.Int(row["input"]) > 1000L);
+    }
+
+    [Fact]
+    public void A_holder_opened_without_a_message_gives_the_rules_with_the_first_message_of_the_thread()
+    {
+        var agy = new FakeAgentCli(CliCatalog.Antigravity, _root) { RunTurns = false, KeepHolder = true };
+        var (sid, _) = agy.Cli.Launch(new LaunchSpec { Name = "x", Prompt = "go" });
+        agy.Live.Clear();
+        HostedSessions.Update(sid!, r => r["holder"] = null);
+        var cli = (HolderCli)agy.Cli;
+
+        Assert.Equal((sid, string.Empty), cli.Continue(sid!));
+        Assert.Equal((sid, string.Empty), cli.Send(sid!, "from the panel", "panel"));
+        var first = Py.Str(agy.Channel[^1]["text"]);
+        Assert.StartsWith("<aiflow-instructions>", first);
+        Assert.EndsWith("from the panel", first);
+
+        Assert.Equal((sid, string.Empty), cli.Send(sid!, "and more", "panel"));
+        Assert.Equal("and more", Py.Str(agy.Channel[^1]["text"]));
+    }
+
+    // a session of agent-host: no format in the record, the log has the lines of agy -p
+    private string OlderAgySession()
+    {
         const string sid = "antigravity-0badc0de";
         HostedSessions.Write(new JsonObject
         {
@@ -323,14 +382,7 @@ public sealed class AgentCliSessionsTests : IDisposable
                 },
             },
         }.Select(PyJson.Line));
-
-        Assert.Equal("готово, всё сделано", HostedSessions.LastWords(sid));
-        var (messages, _) = Transcripts.Messages(sid);
-
-        Assert.Equal([("user", "do it"), ("tool", "Bash: git status"), ("assistant", "готово, всё сделано")],
-            messages.Select(m => (Py.Str(m["who"]), Py.Str(m["text"]))));
-        var row = (JsonObject)HostedSessions.Totals(sid)!.Models["gemini-3-pro"]!;
-        Assert.Equal((1000L, 200L, 300L), (Py.Int(row["input"]), Py.Int(row["cache_read"]), Py.Int(row["output"])));
+        return sid;
     }
 
     [Fact]

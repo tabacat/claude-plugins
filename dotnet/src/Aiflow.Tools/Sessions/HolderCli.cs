@@ -42,6 +42,16 @@ public abstract class HolderCli(string root, HostedSeams? seams = null) : Hosted
     /// <summary>The first message of a new thread (a session without <c>thread_id</c>); by default the text itself.</summary>
     protected virtual string FirstMessage(JsonObject record, string text) => text;
 
+    // a record field: the live holder was opened without a message on a session without a thread, so the next message
+    // sent to it is the first message of the thread
+    private const string FirstMessageDue = "first_message_due";
+
+    /// <summary>
+    /// A record field: the event log began in the format of the CLI (a session of <c>aiflow agent-host</c>) and goes on
+    /// in the unified format (<see cref="MixedEvents"/>).
+    /// </summary>
+    public const string LegacyLog = "legacy_log";
+
     // a holder session has no command per turn and no TUI of aiflow
     public override IReadOnlyList<string> TurnArgs(JsonObject record, string prompt) => [];
 
@@ -87,6 +97,13 @@ public abstract class HolderCli(string root, HostedSeams? seams = null) : Hosted
 
         if (Live(record))
         {
+            // a holder opened without a message on a session without a thread: its first message opens the thread
+            if (Py.Truthy(record[FirstMessageDue]) && Py.AsString(record["thread_id"]) is not { Length: > 0 })
+            {
+                text = FirstMessage(record, text);
+                HostedSessions.Update(sid, r => r[FirstMessageDue] = null, Home);
+            }
+
             var reply = Call(record, new JsonObject { ["cmd"] = "send", ["text"] = text, ["source"] = source });
             return Ok(reply) ? (sid, string.Empty) : (null, ErrorOf(reply));
         }
@@ -202,14 +219,25 @@ public abstract class HolderCli(string root, HostedSeams? seams = null) : Hosted
         }
 
         launch["idle_minutes"] = IdleMinutes();
-        if (prompt is not null && Py.AsString(current["thread_id"]) is not { Length: > 0 })
+        var threadless = Py.AsString(current["thread_id"]) is not { Length: > 0 };
+        if (prompt is not null && threadless)
         {
             prompt = FirstMessage(current, prompt);
         }
 
+        // the log of an older session in the format of its CLI: the holder goes on after its turns
+        var legacyTurns = !HolderEvents.IsFormat(current) && File.Exists(HostedSessions.EventLog(sid, Home))
+            ? HostedSessions.Events(sid, Home).Count(e => Py.AsString(e["aiflow"]) == "turn")
+            : (int?)null;
         var record = HostedSessions.Update(sid, r =>
         {
+            if (legacyTurns is not null && !HolderEvents.IsFormat(r))
+            {
+                r[LegacyLog] = true;
+            }
+
             Stamp(r);
+            r[FirstMessageDue] = prompt is null && threadless ? true : null;
             r["launch"] = launch;
             r["pending_prompt"] = prompt;
             r["pending_source"] = source;
@@ -227,6 +255,21 @@ public abstract class HolderCli(string root, HostedSeams? seams = null) : Hosted
         if (record is null)
         {
             return (null, Lang.L("нет такой сессии", "there is no such session"));
+        }
+
+        if (legacyTurns is { } turns)
+        {
+            // the holder takes seq and turn from the last line of the log: its turns follow the old ones
+            HostedSessions.Append(sid, PyJson.Line(new JsonObject
+            {
+                ["v"] = 1,
+                ["seq"] = 1,
+                ["at"] = Time.Iso(),
+                ["turn"] = turns,
+                ["kind"] = "system",
+                ["code"] = "format",
+                ["text"] = Lang.L("сессия продолжается в держателе сессий", "the session goes on in the session holder"),
+            }), Home);
         }
 
         var pid = Seams.Spawn([exe, "--home", Home, "--sid", sid], Py.Str(record["cwd"]), HostedSessions.Dir(Home));

@@ -238,7 +238,12 @@ public sealed class FakeAgentCli
     {
         var log = HostedSessions.EventLog(sid, Seams.Home);
         var old = File.Exists(log) ? File.ReadAllLines(log).Where(l => l.Length > 0).ToList() : [];
-        var turn = old.Count(l => l.Contains("\"turn_start\"", StringComparison.Ordinal)) + 1;
+        // as the holder: the turn after the last turn of the unified lines (a log of an older session ends with a marker)
+        var turn = (int)old.Select(l => JsonNode.Parse(l) as JsonObject)
+            .Where(e => e?["kind"] is not null)
+            .Select(e => Py.Int(e!["turn"]) ?? 0)
+            .DefaultIfEmpty(0)
+            .Max() + 1;
         var seq = old.Count;
         var model = Py.AsString((HostedSessions.Read(sid, Seams.Home)?["launch"] as JsonObject)?["model"]);
         var at = Time.Iso();

@@ -148,6 +148,50 @@ describe("antigravity", () => {
     expect(last).toMatchObject({ input: 100 });
   });
 
+  test("two turns run in one agy, and the ids of the second turn do not replace the first", async () => {
+    const r = agyRig({ pending_prompt: "one" });
+    await r.holder.start();
+    await until(ended(r), 8000);
+    await r.holder.send("two", "panel");
+    await until(ended(r, 2), 8000);
+
+    expect(starts(r).length).toBe(1);
+    const lines = r.lines();
+    const ids = (turn: number) =>
+      lines.filter((l) => l.turn === turn && typeof l.id === "string" && l.kind !== "user").map((l) => String(l.id));
+    const first = new Set(ids(1));
+    const second = ids(2);
+    expect(second).toEqual(expect.arrayContaining(["2:0", "2:1", "2:2", "2:usage"]));
+    expect(second.filter((id) => first.has(id))).toEqual([]);
+    expect(lines.filter((l) => l.kind === "text").map((l) => l.text)).toEqual(["Echo: one", "Echo: two"]);
+  });
+
+  test("a tool after the text of its step keeps the text once, under its first id", async () => {
+    const r = agyRig({ pending_prompt: "late" });
+    await r.holder.start();
+    await until(ended(r), 8000);
+    const lines = r.lines();
+    const texts = lines.filter((l) => l.kind === "text");
+    expect(texts.map((t) => [t.id, t.text])).toEqual([
+      ["1:0", "Looking"],
+      ["1:1", "Done"],
+    ]);
+    expect(lines.find((l) => l.kind === "tool")).toMatchObject({ id: "1:0:tool", name: "list_dir", status: "done" });
+  });
+
+  test("a result without usage writes no usage and keeps the base", async () => {
+    const r = agyRig({ pending_prompt: "one" });
+    await r.holder.start();
+    await until(ended(r), 8000);
+    await r.holder.send("nousage", "panel");
+    await until(ended(r, 2), 8000);
+    await r.holder.send("three", "panel");
+    await until(ended(r, 3), 8000);
+    const usage = r.lines().filter((l) => l.kind === "usage");
+    expect(usage.map((u) => u.turn)).toEqual([1, 3]);
+    expect(usage[1]).toMatchObject({ input: 100, output: 10 });
+  });
+
   test("a cumulative total above the saved base gives the difference after a restart", async () => {
     const r = agyRig(
       { thread_id: "conv-1", adapter_state: { usage_base: { input: 200, output: 20, thinking: 10, cache_read: 100 } } },

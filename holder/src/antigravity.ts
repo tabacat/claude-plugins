@@ -31,9 +31,10 @@ export interface AntigravityOptions {
 interface Step {
   text: string;
   reasoning: boolean;
-  tool: boolean;
-  /** The text of the step was already written under `<turn>:<step>`; a tool of it gets its own id. */
-  textWritten: boolean;
+  /** Who took the plain id `<turn>:<step>`: the first of the text and the tool; the other one adds a suffix. */
+  plain: "text" | "tool" | null;
+  /** The text last written for the step: an unchanged text is not written again. */
+  written: string;
 }
 
 // a line of agy's stderr that says a tool was refused without asking (no approvals in headless mode)
@@ -287,7 +288,7 @@ export class Antigravity implements Adapter {
     this.lastStep = index;
     let step = this.steps.get(index);
     if (!step) {
-      step = { text: "", reasoning: false, tool: false, textWritten: false };
+      step = { text: "", reasoning: false, plain: null, written: "" };
       this.steps.set(index, step);
     }
     if (/think|reason/i.test(str(event.step_type))) {
@@ -300,7 +301,7 @@ export class Antigravity implements Adapter {
     const state = str(event.state).toUpperCase();
     const info = obj(event.tool_info);
     if (Object.keys(info).length) {
-      step.tool = true;
+      const id = this.partId(step, index, "tool");
       const name = str(info.name) || str(event.tool_name) || "tool";
       const input = info.parameters ?? {};
       const error = obj(info.error);
@@ -310,7 +311,7 @@ export class Antigravity implements Adapter {
       this.report((s) =>
         s.part({
           kind: "tool",
-          id: this.id(index, step!.textWritten ? ":tool" : ""),
+          id,
           name,
           title: toolTitle(name, input),
           input,
@@ -326,15 +327,21 @@ export class Antigravity implements Adapter {
 
   private flushText(index: number): void {
     const step = this.steps.get(index);
-    if (!step || !step.text.trim()) {
+    if (!step || !step.text.trim() || step.text === step.written) {
       return;
     }
     const text = step.text;
-    const event: Event = step.reasoning
-      ? { kind: "reasoning", id: this.id(index, step.tool ? ":text" : ""), text }
-      : { kind: "text", id: this.id(index, step.tool ? ":text" : ""), text };
-    step.textWritten = !step.tool;
+    step.written = text;
+    const id = this.partId(step, index, "text");
+    const event: Event = step.reasoning ? { kind: "reasoning", id, text } : { kind: "text", id, text };
     this.report((s) => s.part(event));
+  }
+
+  // the id of the text or the tool of a step: the first of them keeps `<turn>:<step>`, the other adds its kind, and
+  // the id of a step never changes
+  private partId(step: Step, index: number, part: "text" | "tool"): string {
+    step.plain ??= part;
+    return this.id(index, step.plain === part ? "" : `:${part}`);
   }
 
   private result(event: Obj): void {
@@ -342,7 +349,22 @@ export class Antigravity implements Adapter {
       this.flushText(index);
     }
     this.clearSilence();
-    const totals = totalsOf(event.usage);
+    // a result without usage says nothing about the tokens: no usage, and the base stays
+    if (event.usage && typeof event.usage === "object") {
+      this.usage(totalsOf(event.usage));
+    }
+    this.busy = false;
+    const status = str(event.status);
+    if (status === "SUCCESS") {
+      this.report((s) => s.turnEnded("stop"));
+    } else {
+      const error = errorOf(event.error) || (status ? `agy ended the turn: ${status.toLowerCase()}` : "agy ended the turn without a status");
+      this.report((s) => s.turnEnded("error", error));
+    }
+    this.deliverQueued();
+  }
+
+  private usage(totals: Totals): void {
     // result.usage is cumulative: the turn is the difference to the previous result; a count that went down started again
     const base = (Object.keys(zero) as (keyof Totals)[]).some((k) => totals[k] < this.base[k]) ? zero : this.base;
     const input = totals.input - base.input;
@@ -363,15 +385,6 @@ export class Antigravity implements Adapter {
       s.part(usage);
       s.state({ usage_base: saved });
     });
-    this.busy = false;
-    const status = str(event.status);
-    if (status === "SUCCESS") {
-      this.report((s) => s.turnEnded("stop"));
-    } else {
-      const error = errorOf(event.error) || (status ? `agy ended the turn: ${status.toLowerCase()}` : "agy ended the turn without a status");
-      this.report((s) => s.turnEnded("error", error));
-    }
-    this.deliverQueued();
   }
 }
 

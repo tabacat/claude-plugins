@@ -8,6 +8,8 @@
 //   crash  - exits with code 3 in the middle of the turn
 //   slow   - waits 300 ms before its result
 //   deny   - prints a soft-deny notice to stderr, then answers
+//   late   - a tool of a step whose text was already closed by the next step
+//   nousage - a result without usage
 //   other  - reasoning, a tool call and a text answer
 import { appendFileSync } from "node:fs";
 
@@ -49,6 +51,20 @@ async function answer(text: string): Promise<void> {
     step(0, { state: "ACTIVE", step_type: "PLANNER_RESPONSE", text_delta: "start" });
     process.stderr.write("fatal: the model connection broke\n");
     setTimeout(() => process.exit(3), 20);
+    return;
+  }
+  if (text === "late") {
+    // the text of step 0 is closed by step 1, then a tool of step 0 comes
+    step(0, { state: "ACTIVE", step_type: "PLANNER_RESPONSE", text_delta: "Looking" });
+    step(1, { state: "ACTIVE", step_type: "PLANNER_RESPONSE", text_delta: "Done" });
+    step(0, { state: "DONE", step_type: "TOOL_CALL", tool_info: { name: "list_dir", parameters: {}, output: "a.txt" } });
+    out({ type: "result", conversation_id: conversation, status: "SUCCESS", usage });
+    return;
+  }
+  if (text === "nousage") {
+    step(0, { state: "DONE", step_type: "PLANNER_RESPONSE", text_delta: "no tokens" });
+    count -= 1; // agy reported nothing: its total stays
+    out({ type: "result", conversation_id: conversation, status: "SUCCESS" });
     return;
   }
   if (text === "fail") {

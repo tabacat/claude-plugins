@@ -38,9 +38,16 @@ public abstract class HostedEvents
     };
 
     /// <summary>The reader of the session of <paramref name="record"/>.</summary>
-    public static HostedEvents For(JsonObject record) => HolderEvents.IsFormat(record)
-        ? new HolderEvents()
-        : For(Py.AsString(record["tool"]), Py.AsString(record["session_re"]));
+    public static HostedEvents For(JsonObject record)
+    {
+        var cli = For(Py.AsString(record["tool"]), Py.AsString(record["session_re"]));
+        if (!HolderEvents.IsFormat(record))
+        {
+            return cli;
+        }
+
+        return Py.Truthy(record[HolderCli.LegacyLog]) ? new MixedEvents(cli) : new HolderEvents();
+    }
 
     /// <summary>The reader of the CLI of the hosted short id <paramref name="sid"/>.</summary>
     public static HostedEvents ForSid(string? sid) => For(HostedSessions.ToolOf(sid));
@@ -138,6 +145,29 @@ public abstract class HostedEvents
         ["cache_read"] = cacheRead,
         ["cache_write"] = cacheWrite,
     };
+}
+
+/// <summary>
+/// The log of a session that began in the format of its CLI and goes on in the holder (<see cref="HolderCli.LegacyLog"/>):
+/// a line with <c>kind</c> is unified (<see cref="HolderEvents"/>), any other line goes to the reader of the CLI.
+/// </summary>
+public sealed class MixedEvents(HostedEvents cli) : HostedEvents
+{
+    private readonly HolderEvents _holder = new();
+
+    /// <summary>The line is in the unified format.</summary>
+    public static bool Unified(JsonObject e) => e["kind"] is not null;
+
+    public override TurnSignal Signal(JsonObject e) => Unified(e) ? _holder.Signal(e) : cli.Signal(e);
+
+    public override JsonObject? Usage(JsonObject e) => Unified(e) ? _holder.Usage(e) : cli.Usage(e);
+
+    public override void NewTurn() => cli.NewTurn();
+
+    public override IEnumerable<HostedLine> Flush() => cli.Flush();
+
+    protected override IEnumerable<HostedLine> Read(JsonObject e) =>
+        Unified(e) ? [.. cli.Flush(), .. _holder.Feed(e)] : cli.Feed(e);
 }
 
 /// <summary>

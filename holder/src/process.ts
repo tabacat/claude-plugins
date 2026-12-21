@@ -1,6 +1,9 @@
 import { spawn } from "node:child_process";
 import { killTree } from "./server";
 
+// how long `exited` waits for the pipes after the process ended
+const drainMs = 2000;
+
 /** A running agent process that talks JSON lines over stdio. */
 export interface StdioProcess {
   pid: number;
@@ -64,9 +67,15 @@ export function startProcess(
   });
   const tail = () => errors.trim().split("\n").slice(-20).join("\n");
   const exited = new Promise<{ code: number | null; tail: string }>((resolve) => {
-    child.on("exit", (code) => {
+    // `close` comes after stdout and stderr are read to their end, so the tail has the last words of the process; a
+    // child of it that keeps the pipes open would hold `close` back, so `exit` resolves too after a short drain
+    child.on("close", (code) => {
       inputOpen = false;
       resolve({ code, tail: tail() });
+    });
+    child.on("exit", (code) => {
+      inputOpen = false;
+      setTimeout(() => resolve({ code, tail: tail() }), drainMs);
     });
     child.on("error", (e) => {
       inputOpen = false;
