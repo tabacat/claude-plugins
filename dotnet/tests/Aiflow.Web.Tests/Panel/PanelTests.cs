@@ -446,7 +446,7 @@ public sealed partial class PanelTests : IDisposable
         // every style is linked once, in the order of the blocks of the old style element (the cascade), and no file is
         // larger than ~40 KB
         var links = Regex.Matches(page, "<link rel=\"stylesheet\" href=\"(css/[^\"]+)\">").Select(m => m.Groups[1].Value).ToList();
-        string[] cascade = ["base", "controls", "shell", "console", "stats", "board", "bricks", "goals", "menus", "usage", "settings", "dialogs", "psettings", "window"];
+        string[] cascade = ["base", "controls", "shell", "console", "chat", "stats", "board", "bricks", "goals", "menus", "usage", "settings", "dialogs", "psettings", "window"];
         Assert.Equal(cascade.Select(n => $"css/{n}.css"), links);
         Assert.Equal(PanelFiles.Names().Where(n => n.StartsWith("css/", StringComparison.Ordinal)).Order(StringComparer.Ordinal),
             links.Order(StringComparer.Ordinal));
@@ -961,10 +961,12 @@ public sealed partial class PanelTests : IDisposable
         Assert.Contains("T(`Круг ${k} · решение`", page, StringComparison.Ordinal);
         Assert.Contains("T(\"сессия цели\", \"goal session\")", page, StringComparison.Ordinal);
         Assert.Contains("T(\"ждёт вас\", \"waits for you\")", page, StringComparison.Ordinal);
-        // the terminal has its own input line: the panel draws no input bar under it; «Прервать» only while the session works
+        // the terminal has its own input line: the panel draws no input bar under it; «Прервать» only while the session works,
+        // and never for a chat tab (the chat has «Остановить ход» in its input card)
+        var terminal = PanelFiles.Read("js/console.js") + page;
         Assert.DoesNotContain("cfoot", whole, StringComparison.Ordinal);
-        Assert.DoesNotContain("Сообщение в сессию", whole, StringComparison.Ordinal);
-        Assert.Contains("if (mode === \"live\") acts.push(`<button type=\"button\" class=\"cbtn\" data-cact=\"esc\"", page, StringComparison.Ordinal);
+        Assert.DoesNotContain("Сообщение в сессию", terminal, StringComparison.Ordinal);
+        Assert.Contains("if (mode === \"live\" && c.kind !== \"chat\") acts.push(`<button type=\"button\" class=\"cbtn\" data-cact=\"esc\"", page, StringComparison.Ordinal);
         Assert.Contains("T(\" · ещё не начат\", \" · not started yet\")", page, StringComparison.Ordinal);
         Assert.Contains("T(\"Не начнётся, пока не готова: \"", page, StringComparison.Ordinal);
         Assert.Contains("T(\"общий чат aiflow · все проекты\"", page, StringComparison.Ordinal);
@@ -982,6 +984,50 @@ public sealed partial class PanelTests : IDisposable
         // the viewer dialog stays only for the CI logs: no transcript loading, no subagent chip
         Assert.DoesNotContain("Сабагент: показать", dialogs, StringComparison.Ordinal);
         Assert.Contains("$(\"vclose\").addEventListener(\"click\", closeViewer);", dialogs, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_holder_session_opens_as_a_chat_with_its_states_ask_wizard_and_input()
+    {
+        var chat = PanelFiles.Read("js/chat.js");
+        var console = PanelFiles.Read("js/console.js");
+        var page = PanelFiles.Read("js/console-panel.js");
+
+        // the service decides: kind "chat" mounts the chat, no terminal; a picked holder session opens through open_session
+        Assert.Contains("if (c.kind === \"chat\") { conDropWs(c); chatBindTab(c, sid);", console, StringComparison.Ordinal);
+        Assert.Contains("if (s.kind === \"chat\") chatBindTab(c, c.sid);", page, StringComparison.Ordinal);
+        Assert.Matches(@"if \(s\.chat\) \{[\s\S]*?conOpen\(""open_session"", project, task, s\.sid\)", page);
+        // history once, then the stream after the last seq; a known id replaces its line
+        Assert.Contains("/history`", chat, StringComparison.Ordinal);
+        Assert.Contains("/events?after=${ch.seq}&token=", chat, StringComparison.Ordinal);
+        Assert.Contains("const key = e.id ? \"i\" + e.kind + \":\" + e.id : \"s\" + e.seq;", chat, StringComparison.Ordinal);
+        // the states and the strings of the design
+        foreach (var s in new[]
+        {
+            "T(\"Сессия спрашивает\"", "T(\"Свой ответ на вопрос сессии…\"", "T(\"Сообщение в сессию…\"", "T(\"Сессия завершена\"",
+            "T(\"Продолжить сессию\"", "T(\"Сессии ещё нет — писать можно, когда она начнётся\"", "T(\"Enter — отправить · Shift+Enter — новая строка\"",
+            "T(\"Приложить файл\"", "T(\"Остановить ход\"", "T(\"без вывода\"", "T(\"Ход остановлен\"", "T(\"Думаю\"", "T(\"Команда\"",
+            "T(\"Разрешить один раз\"", "T(\"Разрешать всегда\"", "T(\"Отклонить\"",
+        })
+        {
+            Assert.Contains(s, chat, StringComparison.Ordinal);
+        }
+
+        // ended is stopped or failed only; idle keeps the input open
+        Assert.Contains("const ENDED = new Set([\"stopped\", \"failed\"]);", chat, StringComparison.Ordinal);
+        // the question wizard: a step counter, «Назад», and one session_answer with a reply per question in order
+        Assert.Contains("T(`${i + 1} из ${qs.length}`", chat, StringComparison.Ordinal);
+        Assert.Contains("T(\"Назад\", \"Back\")", chat, StringComparison.Ordinal);
+        Assert.Contains("reply: qs.map((q, i) => (w.own[i] || \"\").trim() || (w.answers[i] || []).join(\", \"))", chat, StringComparison.Ordinal);
+        Assert.Single(System.Text.RegularExpressions.Regex.Matches(chat, "\"session_answer\""));
+        // the four session actions; Markdown is escaped first
+        foreach (var a in new[] { "\"session_send\"", "\"session_interrupt\"", "\"session_continue\"" })
+        {
+            Assert.Contains(a, chat, StringComparison.Ordinal);
+        }
+
+        Assert.Contains("const inline = (s) => esc(s)", chat, StringComparison.Ordinal);
+        Assert.Contains("coordinator: () => T(\"Координатор\", \"Coordinator\")", PanelFiles.Read("js/dialogs.js"), StringComparison.Ordinal);
     }
 
     [Fact]
