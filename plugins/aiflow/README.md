@@ -852,6 +852,13 @@ usage of the session; tokens come from the event log, and the cost appears only 
 Claude model left in the role row (`opus`, `sonnet`, `claude-…`) is not passed to Codex: it keeps its default
 model.
 
+On opencode (2 or 1) a small program, `aiflow-holder`, holds the session: it runs its own `opencode serve`,
+writes every message, tool call and question into one event log and keeps working when the aiflow service restarts.
+An amendment to a working session goes into it at once, as a new message. A question of the agent (a permission or
+a choice) puts the session in the state "waiting" until it gets an answer. A session without messages for
+`session_idle_minutes` (30 by default) closes; the next message opens it again. Outside the panel
+`aiflow session-events <sid> --follow` shows the session read-only.
+
 Limitations on Codex:
 - The sandbox is `workspace-write` with network access and no approval prompts; `bypassPermissions` gives
   `danger-full-access`. `acceptEdits` never asks: the session works without questions.

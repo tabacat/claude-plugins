@@ -80,12 +80,16 @@ public sealed class ActionRegistryTests
         ("refresh_tool_models", LocalOnly, ActionNeed.None),
         ("tool_login", LocalOnly, ActionNeed.None),
         ("finish_tools_setup", LocalOnly, ActionNeed.None),
+        ("session_send", LocalOnly, ActionNeed.None),
+        ("session_answer", LocalOnly, ActionNeed.None),
+        ("session_interrupt", LocalOnly, ActionNeed.None),
+        ("session_continue", LocalOnly, ActionNeed.None),
     ];
 
     [Fact]
     public void Registry_has_every_action_in_order_with_its_rights_and_needs()
     {
-        Assert.Equal(69, ActionRegistry.All.Count);
+        Assert.Equal(73, ActionRegistry.All.Count);
         Assert.Equal(Expected, ActionRegistry.All.Select(a => (a.Name, a.RemoteOk, a.Need)));
         Assert.Equal(21, ActionRegistry.All.Count(a => a.RemoteOk));
     }

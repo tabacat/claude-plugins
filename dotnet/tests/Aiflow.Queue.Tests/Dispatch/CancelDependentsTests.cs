@@ -176,6 +176,27 @@ public sealed class CancelDependentsTests : ProjectCase
     }
 
     [Fact]
+    public void Cancel_stops_an_idle_live_session_and_leaves_an_exited_one()
+    {
+        Add("a", new JsonObject
+        {
+            ["state"] = "planning",
+            ["sessions"] = new JsonObject
+            {
+                ["planner"] = new JsonArray(new JsonObject { ["id"] = "s1" }, new JsonObject { ["id"] = "s2" }),
+            },
+        });
+        Claude.Sessions["s1"] = new JsonObject { ["id"] = "s1", ["state"] = "done", ["sessionId"] = "uuid-s1", ["pid"] = 4242 };
+        Claude.Sessions["s2"] = new JsonObject { ["id"] = "s2", ["state"] = "done", ["sessionId"] = "uuid-s2" };
+
+        var r = Cancel(withDependents: false);
+
+        Assert.Equal(["s1"], Claude.Stopped);
+        Assert.False(r.FreedSlot); // an idle session held no slot
+        Assert.Equal("cancelled", State("a"));
+    }
+
+    [Fact]
     public void Queued_cancel_is_applied_by_the_pass_and_kept_after_it()
     {
         Add("a");
