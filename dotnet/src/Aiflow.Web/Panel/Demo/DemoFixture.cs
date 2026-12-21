@@ -622,7 +622,13 @@ public static class DemoFixture
 
         JsonObject Usage(string id, int ago, int input, int output, double cost) => E("usage", id, ago, new JsonObject
         {
-            ["input"] = input, ["output"] = output, ["reasoning"] = 0, ["cache_read"] = input / 2, ["cache_write"] = 0, ["cost"] = cost, ["context"] = input,
+            ["input"] = input,
+            ["output"] = output,
+            ["reasoning"] = 0,
+            ["cache_read"] = input / 2,
+            ["cache_write"] = 0,
+            ["cost"] = cost,
+            ["context"] = input,
         });
 
         const string patch = "@@ -12,8 +12,22 @@ def suggest(prefix, limit=8):\n-    rows = index.scan(prefix)\n-    return rows[:limit]\n"
