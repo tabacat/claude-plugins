@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text.Json.Nodes;
 using Aiflow.Core;
 using Aiflow.Tools;
+using Aiflow.Tools.Sessions;
 
 namespace Aiflow.View;
 
@@ -506,6 +507,9 @@ public static partial class ViewState
         // the Claude session this one continues (a wake resumed it as a new session)
         public string? Continues { get; init; }
 
+        // a session in the holder: the console of the panel shows it as a chat
+        public bool Chat { get; init; }
+
         public DateTimeOffset? At => Time.ParseIso(StartedAt);
     }
 
@@ -578,6 +582,7 @@ public static partial class ViewState
                     Purpose = SessionPurpose(t, n, e),
                     Why = WakeWhy(t, n, e),
                     Continues = Text(e["continues"]),
+                    Chat = HostedSessions.Chat(sid),
                 };
                 byId[sid] = item;
                 all.Add(item);
@@ -727,6 +732,11 @@ public static partial class ViewState
             if (i.Continues is not null)
             {
                 row["continues"] = i.Continues; // the panel opens the continuation of a stopped session by this
+            }
+
+            if (i.Chat)
+            {
+                row["chat"] = true; // the panel opens it as a chat, an ended one too (nothing is started)
             }
 
             items.Add(row);
