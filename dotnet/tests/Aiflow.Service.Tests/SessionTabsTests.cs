@@ -462,12 +462,14 @@ public sealed class SessionTabsTests : PanelCase
         Assert.True((bool?)Assert.Single(row["sessions"]!.AsArray())!["chat"]);
     }
 
-    [Fact]
-    public void A_task_without_a_session_is_an_empty_chat_when_its_planner_runs_in_the_holder()
+    [Theory]
+    [InlineData("opencode")]
+    [InlineData("codex")]
+    public void A_task_without_a_session_is_an_empty_chat_when_its_planner_runs_in_the_holder(string tool)
     {
         Add("b");
         var terminals = new FakeTerminals();
-        Store.SetConfig("planner_tool", "opencode");
+        Store.SetConfig("planner_tool", tool);
 
         var (status, body) = Run("open_session", new JsonObject { ["id"] = "b", ["target"] = "panel" }, actions: PanelActions(terminals));
 
@@ -477,7 +479,7 @@ public sealed class SessionTabsTests : PanelCase
         Assert.Empty(terminals.Opened);
 
         // a CLI outside the holder keeps the terminal tab that waits for the session
-        Store.SetConfig("planner_tool", "codex");
+        Store.SetConfig("planner_tool", "claude");
         Assert.Equal("none", Py.AsString(Run("open_session", new JsonObject { ["id"] = "b", ["target"] = "panel" }, actions: PanelActions(terminals)).Body["kind"]));
     }
 
