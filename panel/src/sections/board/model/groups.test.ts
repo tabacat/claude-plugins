@@ -22,6 +22,11 @@ test("nodes are in the order of the state, their projects in the chosen one", ()
   ]);
 });
 
+test("a project without a node, also one that cannot be read, stands under a node without a name", () => {
+  const all = [makeProject({ key: "n1/a", node: { id: "n1" } }), makeProject({ key: "b", node: null }), makeProject({ key: "c", error: "unreadable" })];
+  expect(nodeGroups(all, all).map(({ node, projects }) => [node.id, ...projects.map((one) => one.key)])).toEqual([["n1", "n1/a"], ["", "b", "c"]]);
+});
+
 describe("a drop", () => {
   const drop = (key: string, target: DropTarget) => dropOf(groups, key, target, (one) => "abcde".includes(one))?.request ?? null;
 

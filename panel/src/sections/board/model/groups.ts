@@ -23,11 +23,15 @@ export function listRows(sorted: Project[], groups: ProjectGroup[]): ListRow[] {
   });
 }
 
+/** A project that names no node is still shown, under a node without a name. */
+const NO_NODE: ProjectNode = { id: "", name: "" };
+const nodeOf = (project: Project): ProjectNode => project.node ?? NO_NODE;
+
 /** The nodes in the order of the state, each with its projects in the chosen order. */
 export function nodeGroups(all: Project[], sorted: Project[]): { node: ProjectNode; projects: Project[] }[] {
-  const nodes = new Map(all.flatMap((project) => (project.node ? [[project.node.id, project.node] as const] : [])));
+  const nodes = new Map(all.map((project) => [nodeOf(project).id, nodeOf(project)]));
   return [...nodes.values()]
-    .map((node) => ({ node, projects: sorted.filter((project) => project.node?.id === node.id) }))
+    .map((node) => ({ node, projects: sorted.filter((project) => nodeOf(project).id === node.id) }))
     .filter(({ projects }) => projects.length);
 }
 

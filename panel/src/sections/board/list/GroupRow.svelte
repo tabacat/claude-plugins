@@ -64,7 +64,7 @@
       <span class="bar"><TaskBar {counts} /></span>
     {/if}
   </button>
-  <button type="button" class="toggle" aria-expanded={open} aria-label={toggleText} title={toggleText} onclick={() => board.changeGroups({ op: "collapse", id: group.id, value: open })}><Icon name="chevron" size={10} /></button>
+  <button type="button" class="toggle" disabled={!board.canGroup} aria-expanded={open} aria-label={toggleText} title={toggleText} onclick={() => board.changeGroups({ op: "collapse", id: group.id, value: open })}><Icon name="chevron" size={10} /></button>
   {#if renaming}
     <input type="text" value={group.name} maxlength="60" aria-label={T("Название группы", "Group name")} onkeydown={keydown} onblur={(event) => onrenamed(event.currentTarget.value)} {@attach select} />
   {/if}

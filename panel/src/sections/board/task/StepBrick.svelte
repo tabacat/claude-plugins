@@ -110,7 +110,7 @@
   .by-fail { border-color: var(--fail-ring); }
   .by-wait { border-color: var(--wait-ring); }
   .by-run { border-color: var(--run); }
-  .merged { background: var(--merged-fill); color: #fff; }
+  .merged { background: var(--merged-fill); color: var(--on-run); }
   .brick.ok { background: var(--ok-fill); color: var(--ok-text); }
   .cancelled { background: var(--surface); color: var(--fail-text); box-shadow: inset 0 0 0 1px var(--fail-line); }
 
@@ -126,7 +126,7 @@
     display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; line-clamp: 4;
   }
   .chips { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; margin-top: 2px; }
-  .run .chips :global(.chip.pill) { background: rgba(255, 255, 255, .16); color: #fff; box-shadow: none; }
+  .run .chips :global(.chip.pill) { background: color-mix(in srgb, var(--on-run) 16%, transparent); color: var(--on-run); box-shadow: none; }
   .buttons { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 4px; }
 
   .rounds { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 3px; }

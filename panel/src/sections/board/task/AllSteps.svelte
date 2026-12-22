@@ -77,8 +77,8 @@
   .past .mark { border: 0; background: var(--step); color: var(--ink-2); }
   .current .mark { border: 0; background: var(--c); }
   .run .mark { animation: pulse 1.6s ease-out infinite; }
-  @keyframes pulse { 0% { box-shadow: 0 0 0 0 rgba(31, 79, 168, .45); } 70% { box-shadow: 0 0 0 7px rgba(31, 79, 168, 0); } 100% { box-shadow: 0 0 0 0 rgba(31, 79, 168, 0); } }
-  @media (prefers-reduced-motion: reduce) { .run .mark { animation: none; box-shadow: 0 0 0 5px rgba(31, 79, 168, .18); } }
+  @keyframes pulse { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--pulse) 45%, transparent); } 70% { box-shadow: 0 0 0 7px transparent; } 100% { box-shadow: 0 0 0 0 transparent; } }
+  @media (prefers-reduced-motion: reduce) { .run .mark { animation: none; box-shadow: 0 0 0 5px color-mix(in srgb, var(--pulse) 18%, transparent); } }
   .body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; padding: 0 10px; }
   .current .body { padding: 8px 10px; border-radius: 8px; background: var(--f); box-shadow: var(--e); }
   .name { font-size: 13px; font-weight: 500; color: var(--ahead); }

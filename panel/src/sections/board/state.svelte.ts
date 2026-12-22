@@ -295,6 +295,7 @@ export class BoardState {
   }
 
   async changeGroups(request: Pick<ActionRequest, "op" | "id" | "key" | "target" | "value">): Promise<void> {
+    if (!this.canGroup) return; // also a name that was typed when the connection went away
     const { api, store } = this.#panel;
     try {
       const { project_groups } = await api.action({ action: "project_groups", ...request });

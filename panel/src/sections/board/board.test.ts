@@ -39,6 +39,8 @@ interface Opened {
   panel: Panel;
   /** The actions that came to the backend. */
   sent: ActionRequest[];
+  /** How many times the panel has asked for the state. */
+  loads: () => number;
   /** A new state comes. */
   update: (change: (state: PanelState) => void) => Promise<void>;
 }
@@ -49,9 +51,10 @@ type Reply = (request: ActionRequest) => object | Promise<object>;
 async function open(projects: Project[], { mode = "local", reply = () => ({}), groups, routes = {} }: { mode?: Mode; reply?: Reply; groups?: PanelState["project_groups"]; routes?: Routes } = {}): Promise<Opened> {
   const state: PanelState = { ...makeState(projects), ...(groups && { project_groups: groups }) };
   const sent: ActionRequest[] = [];
+  let loaded = 0;
   const panel = fakePanel(
     {
-      "GET /api/state": () => state,
+      "GET /api/state": () => { loaded++; return state; },
       "POST /api/action": async ({ body }) => {
         sent.push(body as ActionRequest);
         const answer = await reply(body as ActionRequest);
@@ -68,7 +71,7 @@ async function open(projects: Project[], { mode = "local", reply = () => ({}), g
     await panel.store.load();
     await tick();
   };
-  return { panel, sent, update };
+  return { panel, sent, loads: () => loaded, update };
 }
 
 /** The answers that are on their way come. */
@@ -154,7 +157,7 @@ describe("a new state", () => {
 });
 
 describe("the two modes", () => {
-  const checks = { stage: 5, state: "in_review", pr: 5, pr_url: "https://github.com/acme/webshop/pull/5", ci_checks: { sha: "abc", started_at: null, url: null, jobs: [{ name: "build", status: "failed" }] } } as unknown as Partial<Task>;
+  const checks = { stage: 5, state: "in_review", pr: 5, pr_url: "https://github.com/acme/webshop/pull/5", ci_checks: { sha: "abc", started_at: null, url: null, jobs: [{ name: "build", status: "failure", run_id: 7 }] } } as unknown as Partial<Task>;
 
   test("local: the queue talks to the user in sessions", async () => {
     await open([webshop([makeTask("a", { session: { id: "s1", role: "worker", state: "working" } as Task["session"] })])]);
@@ -183,23 +186,64 @@ describe("the two modes", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
-  test.each([["local", true], ["server", false]] as const)("%s: what the board offers for a task", async (mode, local) => {
-    const node = local ? {} : { node: { id: "n1", name: "office", online: true } as Project["node"] };
+  test.each([["local", true], ["server", false]] as const)("%s: what the board offers", async (mode, local) => {
+    const node = local ? {} : { node: { id: "n1", name: "office", online: true } };
+    const session = { id: "s1", role: "worker", state: "idle", waiting: true };
+    const step = { key: "s1", kind: "claude", sid: "s1", role: "worker", step: 3, round: null, half: null, label: "worker", started_at: null, state: "idle" };
+    const red = { reasons: ["integration_red"], lifts: "a green build", can_fix: true } as unknown as Project["review_hold"];
     await open([webshop([
       makeTask("plan", { state: "plan_review", stage: 2, needs: "approve the plan" }),
-      makeTask("stuck", { state: "needs_human", needs: "protected path .github/**", asks_paths: true }),
-      goalOf("goal", { state: "human", round: 3 }),
-    ], node)], { mode, groups: [{ id: "g", name: "Shop", collapsed: false, keys: ["shop"] }] });
-    expect(inRow("plan").getByRole("button", { name: "Approve plan" })).toBeTruthy();
-    expect(inRow("stuck").getByRole("button", { name: "Retry" })).toBeTruthy();
-    expect(!!inRow("stuck").queryByRole("button", { name: "Allow paths…" })).toBe(local);
+      makeTask("stuck", { state: "needs_human", needs: "protected path .github/**", asks_paths: true, session, reviewer_session: "r1", session_steps: { items: [step], rounds: [] } }),
+      makeTask("checked", checks),
+      goalOf("goal", { state: "human", round: 3 }, { session }),
+      goalOf("spent", { state: "out", round: 3 }),
+    ], { ...node, review_hold: red })], { mode, groups: [{ id: "g", name: "Shop", collapsed: false, keys: ["shop"] }] });
+    const has = (id: string, name: string | RegExp) => !!inRow(id).queryByRole("button", { name });
+    const menu = async (id: string) => {
+      await click(button(`Task actions ${id}`));
+      const items = screen.getAllByRole("menuitem").map((item) => item.textContent!.trim());
+      await click(button(`Task actions ${id}`));
+      return items;
+    };
+
+    // In both modes.
+    expect(has("plan", "Approve plan")).toBe(true);
+    expect(has("stuck", "Retry")).toBe(true);
+    expect(has("goal", "More rounds…")).toBe(true);
+    expect(has("spent", "5 more rounds")).toBe(true);
     expect(button("Pause queue")).toBeTruthy();
-    expect(!!screen.queryByRole("button", { name: "Add project" })).toBe(local);
+    expect(await menu("plan")).toEqual(expect.arrayContaining(["After…", "Amend…", "Pause", "Cancel"]));
+
+    // Only on the local panel.
+    expect(has("stuck", "Allow paths…")).toBe(local);
+    expect(has("stuck", "Open session")).toBe(local);
+    expect(has("goal", "Answer")).toBe(local);
+    expect(rowOf("stuck").querySelector("[data-head]") !== null).toBe(local);
+    const items = await menu("stuck");
+    for (const item of ["Allow paths…", "Reviewer", "In an external terminal", "Add files…"]) expect(items.includes(item), item).toBe(local);
+    for (const name of ["Add a fix task", "Continue review and merge", "Add project"]) expect(!!screen.queryByRole("button", { name }), name).toBe(local);
     expect(document.querySelector("[draggable]") !== null).toBe(local);
-    await click(button("Task actions plan"));
-    const items = screen.getAllByRole("menuitem").map((item) => item.textContent!.trim());
-    expect(items).toEqual(expect.arrayContaining(["After…", "Amend…", "Pause", "Cancel"]));
-    expect(items.some((item) => /file/i.test(item))).toBe(local);
+    await click(inRow("stuck").getByRole("button", { name: /All steps/ }));
+    expect(!!screen.getByRole("dialog").querySelector("[data-session]:not(:disabled)")).toBe(local);
+    await click(rowOf("checked").querySelector<HTMLElement>("button.ci")!);
+    expect(!!screen.queryByRole("button", { name: "Rerun failed" })).toBe(local);
+  });
+
+  test("server: projects stand under their node; one that is off says so, one without a name is still there", async () => {
+    await open([
+      webshop([makeTask("a")], { node: { id: "n1", name: "office", online: true, last_seen: "2026-01-01T10:00:00Z" } }),
+      makeProject({ key: "docs", name: "docs", node: { id: "n2", name: "laptop", online: false, last_seen: "2026-01-01T10:00:00Z", plugin_version: "3.3.2" } }),
+      makeProject({ key: "api", name: "api", node: { id: "n3" } }),
+      makeProject({ key: "bad", name: "broken", error: "unreadable" }),
+    ], { mode: "server" });
+    const node = (name: string) => screen.getByRole("heading", { name }).closest("section")!;
+    expect(node("office").textContent).toMatch(/online.*last seen/s);
+    expect(node("office").querySelector("h2 i")!.classList.contains("online")).toBe(true);
+    expect(node("laptop").textContent).toMatch(/offline.*snapshot from.*plugin 3\.3\.2/s);
+    expect(node("laptop").textContent).toContain("docs");
+    expect(node("laptop").querySelector("h2 i")!.classList.contains("online")).toBe(false);
+    expect(node("n3").textContent).toContain("api");
+    expect(node("node").textContent).toMatch(/broken.*unreadable/s);
   });
 
   test("both gears open the settings of the project; one that cannot be read has none", async () => {
@@ -276,6 +320,39 @@ describe("the windows of a task", () => {
     expect(sent.every(({ action, id }) => action === "after" && id === "a")).toBe(true);
   });
 
+  test("allow paths: the ticked ones and the typed ones, at least one", async () => {
+    const { sent } = await open([webshop([makeTask("a", { state: "needs_human", needs: "protected path", asks_paths: true, wants_paths: [".github/**", "deploy/**"] })])]);
+    await click(inRow("a").getByRole("button", { name: "Allow paths…" }));
+    for (const box of dialog().getAllByRole("checkbox")) await click(box);
+    await click(dialog().getByRole("button", { name: "Allow" }));
+    await settle();
+    expect(dialog().getByRole("alert").textContent).toBe("Tick or type at least one path.");
+    await click(dialog().getByRole("checkbox", { name: "deploy/**" }));
+    await fireEvent.input(dialog().getByLabelText("Other paths"), { target: { value: "infra/**, docs/*" } });
+    await click(dialog().getByRole("button", { name: "Allow" }));
+    await settle();
+    expect(sent).toEqual([{ action: "allow_paths", project: "shop", id: "a", value: "deploy/**, infra/**, docs/*" }]);
+  });
+
+  test("files go with their content and the note", async () => {
+    const { panel, sent } = await open([webshop([makeTask("a")])]);
+    boardOf(panel).dialog = { kind: "files", project: "shop", task: "a", files: [new File(["total"], "totals.csv")] };
+    await tick();
+    await fireEvent.input(dialog().getByRole("textbox"), { target: { value: "use these" } });
+    await click(dialog().getByRole("button", { name: "Attach" }));
+    await vi.waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent).toEqual([{ action: "add_files", project: "shop", id: "a", value: { files: [{ name: "totals.csv", data: btoa("total") }], note: "use these" } }]);
+  });
+
+  test("a project leaves the service only after the question", async () => {
+    const { sent } = await open([webshop([])]);
+    await click(button("Remove"));
+    expect(sent).toEqual([]);
+    await click(dialog().getByRole("button", { name: "Remove project" }));
+    await settle();
+    expect(sent).toEqual([{ action: "forget", project: "shop" }]);
+  });
+
   test("the output of a script is read again until the script ends", async () => {
     const running = (status: string) => ({ step_scripts: [{ hook: "after_merge", scripts: [{ cmd: "deploy", status }] }] }) as unknown as Partial<Task>;
     const asked = vi.fn(() => ({ text: "line", truncated: false }));
@@ -291,6 +368,62 @@ describe("the windows of a task", () => {
     await vi.advanceTimersByTimeAsync(9000);
     expect(asked).toHaveBeenCalledTimes(last);
     expect(dialog().getByText("line")).toBeTruthy();
+  });
+});
+
+describe("after an action the panel asks for the state again", () => {
+  /** Before the next poll. */
+  const expectReload = async ({ loads }: Opened, act: () => Promise<unknown>) => {
+    const before = loads();
+    await act();
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(loads()).toBe(before + 1);
+  };
+  const press = (name: string) => click(dialog().getByRole("button", { name }));
+
+  test("more rounds: the number that was chosen, or five at once", async () => {
+    const opened = await open([webshop([goalOf("g", { state: "human" }), goalOf("spent", { state: "out" })])]);
+    await click(inRow("g").getByRole("button", { name: "More rounds…" }));
+    await fireEvent.change(dialog().getByLabelText("How many rounds to add"), { target: { value: "10" } });
+    await expectReload(opened, () => press("Give the rounds"));
+    await expectReload(opened, () => click(inRow("spent").getByRole("button", { name: "5 more rounds" })));
+    expect(opened.sent).toEqual([
+      { action: "goal_rounds", project: "shop", id: "g", value: 10 },
+      { action: "goal_rounds", project: "shop", id: "spent", value: 5 },
+    ]);
+  });
+
+  test("a new task from the form", async () => {
+    const opened = await open([webshop([])], { mode: "server" });
+    await click(button("Give a task"));
+    await fireEvent.input(dialog().getByLabelText("Title"), { target: { value: "Footer" } });
+    await fireEvent.input(dialog().getByLabelText("What to do"), { target: { value: "Add a footer" } });
+    await expectReload(opened, () => press("Give the task"));
+    expect(opened.sent.map(({ action }) => action)).toEqual(["enqueue"]);
+  });
+
+  test("a new project", async () => {
+    const found = { path: "C:/docs", name: "docs", exists: true, git: true, branch: "main", branches: ["main"], base: "main", concurrency: 2, origin: false, origin_url: null, registered: false, initialized: false };
+    const opened = await open([webshop([])], { reply: ({ action }) => (action === "add_project" ? { key: "docs" } : found) });
+    await click(button("Add project"));
+    await fireEvent.input(dialog().getByLabelText("Repository folder"), { target: { value: "C:/docs" } });
+    await vi.advanceTimersByTimeAsync(400);
+    await expectReload(opened, () => press("Add project"));
+    expect(opened.sent.at(-1)!.action).toBe("add_project");
+  });
+
+  test("the failed checks and one script run again", async () => {
+    const pr = { stage: 5, state: "in_review", pr: 5, ci_checks: { sha: "abc", started_at: null, url: null, jobs: [{ name: "build", status: "failure", run_id: 7 }] } } as unknown as Partial<Task>;
+    const scripts = { step_scripts: [{ hook: "after_merge", status: "fail", busy: false, scripts: [{ cmd: "build", status: "ok" }, { cmd: "deploy", status: "fail" }] }] } as unknown as Partial<Task>;
+    const opened = await open([webshop([makeTask("a", pr), makeTask("b", scripts)])]);
+    await click(rowOf("a").querySelector<HTMLElement>("button.ci")!);
+    await expectReload(opened, () => press("Rerun failed"));
+    await click(rowOf("b").querySelector<HTMLElement>("button.ci")!);
+    await expectReload(opened, () => click(dialog().getAllByRole("button", { name: "Rerun" })[1]!));
+    expect(opened.sent).toEqual([
+      { action: "rerun_ci", project: "shop", id: "a" },
+      { action: "rerun_script", project: "shop", id: "b", hook: "after_merge", index: 1 },
+    ]);
   });
 });
 
@@ -382,12 +515,28 @@ describe("groups of projects", () => {
   test("no group changes without a connection", async () => {
     let works = true;
     const state = { ...makeState(three()), project_groups: GROUPS() };
-    await open([], { routes: { "GET /api/state": () => { if (!works) throw new TypeError("network"); return state; } } });
+    const { panel, sent } = await open([], { routes: { "GET /api/state": () => { if (!works) throw new TypeError("network"); return state; } } });
     works = false;
     await vi.advanceTimersByTimeAsync(5000);
     expect(document.querySelector("[draggable]")).toBeNull();
     await fireEvent.dblClick(screen.getByText("Shop"));
     expect(screen.queryByLabelText("Group name")).toBeNull();
+    const fold = button("Collapse group Shop") as HTMLButtonElement;
+    expect(fold.disabled).toBe(true);
+    await click(fold);
+    await boardOf(panel).changeGroups({ op: "rename", id: "g", value: "Store" }); // a name typed before the connection went away
+    expect(sent).toEqual([]);
+  });
+
+  test("a group folds and unfolds", async () => {
+    const { sent } = await open(three(), { groups: GROUPS(), reply: ({ value }) => ({ project_groups: [{ ...GROUPS()[0]!, collapsed: value }] }) });
+    await click(button("Collapse group Shop"));
+    await settle();
+    expect(place("one")).toBeNull();
+    await click(button("Expand group Shop"));
+    await settle();
+    expect(place("one")).toBeTruthy();
+    expect(sent.map(({ op, id, value }) => [op, id, value])).toEqual([["collapse", "g", true], ["collapse", "g", false]]);
   });
 
   const rename = async () => {

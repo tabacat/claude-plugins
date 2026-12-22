@@ -91,8 +91,8 @@
   .dot.cancelled { background: var(--surface); box-shadow: inset 0 0 0 2px var(--fail-ring); }
   .dot.blocked { background: var(--surface); box-shadow: inset 0 0 0 2px var(--w-idle); }
   .working { animation: pulse 1.6s ease-out infinite; }
-  @keyframes pulse { 0% { box-shadow: 0 0 0 0 rgba(31, 79, 168, .45); } 70% { box-shadow: 0 0 0 7px rgba(31, 79, 168, 0); } 100% { box-shadow: 0 0 0 0 rgba(31, 79, 168, 0); } }
-  @media (prefers-reduced-motion: reduce) { .working { animation: none; box-shadow: 0 0 0 5px rgba(31, 79, 168, .18); } }
+  @keyframes pulse { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--pulse) 45%, transparent); } 70% { box-shadow: 0 0 0 7px transparent; } 100% { box-shadow: 0 0 0 0 transparent; } }
+  @media (prefers-reduced-motion: reduce) { .working { animation: none; box-shadow: 0 0 0 5px color-mix(in srgb, var(--pulse) 18%, transparent); } }
   .word { font-size: 12.5px; font-weight: 500; color: var(--w-idle); white-space: nowrap; }
   .word.moving { color: var(--w-run); }
   .word.waiting { color: var(--w-wait); }
