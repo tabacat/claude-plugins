@@ -361,7 +361,8 @@ public partial class Dispatcher
         var pr = Gh.Pr(PrNumber(t), "state,labels,headRefOid,statusCheckRollup,reviews");
         RecordCi(t, pr);
         // the board step "Merge": the reviewer approved exactly this commit, and its CI is not red
-        t.Remove("awaiting_merge");
+        var approval = TaskApproval.Of(t);
+        approval.StopAwaitingMerge();
         var prState = Py.AsString(pr["state"]);
         if (prState == "MERGED")
         {
@@ -410,16 +411,14 @@ public partial class Dispatcher
                     return;
                 }
 
-                t["approved_sha"] = record["head"]!.DeepClone();
-                t["approved_at"] = Py.Truthy(record["at"]) ? record["at"]!.DeepClone() : Iso();
+                GrantApproval(t, record);
             }
             else if (st == "paused")
             {
                 // the queue is paused: the merge waits. The PR goes back to its place in the review queue; after the
                 // pause the worker is woken again, and the approved diff is not reviewed a second time
                 ReleaseLock(t);
-                t.Remove("approved_sha");
-                t.Remove("approved_at");
+                ForgetApproval(t);
                 var reasons = (Store.Review(id) as JsonObject)?["reasons"] as JsonArray ?? [];
                 if (reasons.Any(r => Py.AsString(r) == "task_hold")) // the reasons are in review.json
                 {
@@ -486,7 +485,7 @@ public partial class Dispatcher
             return;
         }
 
-        if (Py.Truthy(t["approved_sha"]) && !JsonNode.DeepEquals(t["approved_sha"], head))
+        if (approval.Reviewed && !approval.IsFor(head))
         {
             if (ApprovalOf(t, head) is not null)
             {
@@ -504,7 +503,7 @@ public partial class Dispatcher
             }
         }
 
-        if (Py.Truthy(t["approved_sha"]))
+        if (approval.Reviewed)
         {
             if (ReviewedAfterApproval(t, pr))
             {
@@ -524,7 +523,7 @@ public partial class Dispatcher
                 .ToList();
             if (failed.Count == 0)
             {
-                t["awaiting_merge"] = true;
+                approval.AwaitMerge();
             }
 
             if (failed.Count > 0 && !JsonNode.DeepEquals(t["ci_wake"], head))
@@ -545,7 +544,7 @@ public partial class Dispatcher
                         "CI went red after approval, and the worker session could not be woken"), "session");
                 }
             }
-            else if (AgeMinutes(Py.Or(t["approved_at"], t["state_at"])) > MergeWaitMinutes)
+            else if (AgeMinutes(Py.Or(approval.ReviewedAt, t["state_at"])) > MergeWaitMinutes)
             {
                 // approved but not merged (auto-merge is off, the branch protection waits for an approval): the review
                 // queue is not held. When the PR is merged, the task closes by itself from needs_human.

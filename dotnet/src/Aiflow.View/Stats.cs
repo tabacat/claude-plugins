@@ -32,12 +32,12 @@ public static class Stats
         stage == MergeStage ? Lang.L("мерж", "merge") : TaskStates.StageLabel.TryGetValue(stage, out var label) ? label : stage;
 
     /// <summary>
-    /// The hours from the approval of the review (<c>approved_at</c>) to the merge of the PR (the last history entry
+    /// The hours from the approval of the review to the merge of the PR (the last history entry
     /// <c>to: merged</c>, else <c>state_at</c>); null for a task that was not merged or was merged without an approval.
     /// </summary>
     public static double? MergeHours(JsonObject t)
     {
-        if (Py.AsString(t["state"]) != "merged" || Time.ParseIso(Py.AsString(t["approved_at"])) is not { } approved)
+        if (Py.AsString(t["state"]) != "merged" || Time.ParseIso(TaskApproval.Of(t).ReviewedAt) is not { } approved)
         {
             return null;
         }

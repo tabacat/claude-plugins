@@ -413,7 +413,7 @@ public sealed partial class PanelActions
             {
                 if (store.Task(tid) is { } task && Py.AsString(task["state"]) == "plan_review")
                 {
-                    task["plan_approved"] = true;
+                    TaskApproval.Of(task).GrantPlan();
                     store.SaveTask(task);
                 }
             }
