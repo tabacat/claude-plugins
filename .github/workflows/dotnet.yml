@@ -19,7 +19,7 @@ permissions:
 
 # Actions are pinned to a commit (the tag in the comment); the Bun version is in holder/.bun-version.
 jobs:
-  # A pull request runs only the checks: build-test, scripts, holder, desktop, docker-build and e2e. The release chain
+  # A pull request runs only the checks: build-test, scripts, holder, desktop, panel, docker-build and e2e. The release chain
   # (version, publish, install-linux, install-windows, release, hub-image) runs only on master (a push or a manual run):
   # each job of it has the same `if`.
 
@@ -161,6 +161,35 @@ jobs:
       - name: The exe is packaged
         shell: pwsh
         run: if (-not (Test-Path 'out/aiflow-desktop-win32-x64/aiflow-desktop.exe')) { throw 'no aiflow-desktop.exe' }
+
+  # The new panel in panel/ (Svelte): types, tests, the page and its Storybook. The application does not contain it yet:
+  # the publish job does not use it.
+  panel:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    env:
+      STORYBOOK_DISABLE_TELEMETRY: 1
+    defaults:
+      run:
+        working-directory: panel
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: panel/package-lock.json
+
+      - run: npm ci
+      - run: npm run check
+      - run: npm test
+      - run: npm run build
+      - run: npm run build-storybook
 
   # The executable `aiflow` for Windows and Linux: self-contained single-file ReadyToRun (settings in
   # src/Aiflow/Aiflow.csproj), built on a native runner and run once. Windows: the Velopack package (Setup.exe, the full
@@ -453,7 +482,7 @@ jobs:
   release:
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/master'
     # Every check of this workflow: a red one publishes nothing.
-    needs: [version, build-test, scripts, holder, desktop, docker-build, e2e, publish, install-linux, install-windows]
+    needs: [version, build-test, scripts, holder, desktop, panel, docker-build, e2e, publish, install-linux, install-windows]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     concurrency:
