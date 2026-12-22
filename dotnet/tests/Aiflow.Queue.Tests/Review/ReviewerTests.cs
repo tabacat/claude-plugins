@@ -601,6 +601,48 @@ public sealed class ReviewerTests : RussianTests
         Assert.Equal("approve", ReviewPublish.Normalize(Json("""{"comments": [], "diff_fully_read": true}"""), true).Verdict);
     }
 
+    [Theory]
+    [InlineData("\"the check is wrong\"", "the check is wrong")]
+    [InlineData("7", "7")]
+    [InlineData("""["a", "b"]""", """["a", "b"]""")]
+    [InlineData("""{"severity": "nit", "file": "a.sh", "what": "broken"}""", """{"severity": "nit", "file": "a.sh", "what": "broken"}""")]
+    [InlineData("""{"severity": "nit", "text": null}""", """{"severity": "nit", "text": null}""")]
+    [InlineData("""{"severity": "nit", "message": {"en": "broken"}}""", """{"severity": "nit", "message": {"en": "broken"}}""")]
+    [InlineData("""{"severity": "nit", "text": {"en": "broken"}}""", """{"severity": "nit", "text": {"en": "broken"}}""")]
+    [InlineData("""{"severity": "nit", "text": ["broken"]}""", """{"severity": "nit", "text": ["broken"]}""")]
+    [InlineData("""{"severity": "nit", "text": true}""", """{"severity": "nit", "text": true}""")]
+    public void FindingThatCannotBeReadIsBlocking(string item, string text)
+    {
+        var reply = Reviewer.CoerceReply(Json($$"""{"comments": [{{item}}]}"""), "comments")!;
+        var (verdict, comments, _) = ReviewPublish.Normalize(reply, false);
+        var c = Assert.Single(comments);
+        Assert.Equal(("changes", "blocking", text), (verdict, Py.Str(c["severity"]), Py.Str(c["text"])));
+    }
+
+    [Fact]
+    public void LongUnreadableFindingIsShortened()
+    {
+        var reply = Json($$"""{"comments": ["{{new string('x', 5000)}}"]}""");
+        Assert.Equal(ReviewPublish.RawFindingChars, Py.Str(ReviewPublish.Normalize(reply, false).Comments[0]["text"]).Length);
+    }
+
+    [Fact]
+    public void EmptyFindingsAreSkipped()
+    {
+        var reply = Reviewer.CoerceReply(Json("""{"comments": [null, "", "  ", {}]}"""), "comments")!;
+        Assert.Equal("approve", ReviewPublish.Normalize(reply, false).Verdict);
+    }
+
+    [Fact]
+    public void FindingsUnderASecondListNameAreAdded()
+    {
+        var reply = Reviewer.CoerceReply(
+            Json("""{"comments": [{"text": "one"}], "findings": [{"text": "one"}], "issues": [{"issue": "two"}]}"""), "comments")!;
+        Assert.Equal(["one", "two"], ReviewPublish.Normalize(reply, false).Comments.Select(c => Py.Str(c["text"])));
+        Assert.NotNull(Reviewer.CoerceReply(Json("""{"comments": [], "problems": null}"""), "comments"));
+        Assert.Null(Reviewer.CoerceReply(Json("""{"comments": [], "problems": "the build is broken"}"""), "comments"));
+    }
+
     [Fact]
     public void ReplyWithoutAListOfCommentsIsNotAnApproval()
     {

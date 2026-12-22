@@ -293,7 +293,7 @@ public sealed class EnglishEventsTests : ProjectCase
         Lang.Forget();
         ToReady("a", 1, files: ["a.py"]);
         Tick();
-        Report("a", "worker", "approved", 1);
+        Approve("a", 1);
         Claude.FinishTurn(WorkerSid("a"));
         Tick();
         Patch("a", new JsonObject { ["approved_at"] = Ago(61) });
@@ -486,7 +486,7 @@ public sealed class ReportChecksTests : ProjectCase
     {
         Implementing();
         Gh.Prs[7]["state"] = "MERGED";
-        Report("a", "worker", "approved", 7);
+        Approve("a", 7);
         Tick();
         Assert.Equal("merged", State("a"));
     }

@@ -142,7 +142,9 @@ public partial class Dispatcher
                 continue;
             }
 
-            var woke = StartAutoReview(t) || WakeForReview(t, P.ReviewPrompt(t, Cfg), "review");
+            // a round that aiflow starts turns auto-merge off itself; a woken worker must not find it on
+            var woke = StartAutoReview(t)
+                || (Withdraw(t, keepRecord: true) && WakeForReview(t, P.ReviewPrompt(t, Cfg), "review"));
             if (woke)
             {
                 t.Remove("review_wait");
@@ -249,6 +251,11 @@ public partial class Dispatcher
                 return true; // it runs: the worker session idles meanwhile, and that is normal
             }
 
+            if (!Withdraw(t, keepRecord: true))
+            {
+                return true; // the process could enable auto-merge before it ended
+            }
+
             t.Remove("auto_review"); // the process is gone without a result: the worker takes the review
             Store.Log(id, new JsonObject { ["auto_review_lost"] = info });
             if (!WakeForReview(t, P.ReviewPrompt(t, Cfg), "review"))
@@ -351,10 +358,9 @@ public partial class Dispatcher
     public void AdvInReview(JsonObject t)
     {
         var id = Py.Str(t["id"]);
-        var pr = Gh.Pr(PrNumber(t), "state,labels,headRefOid,statusCheckRollup");
+        var pr = Gh.Pr(PrNumber(t), "state,labels,headRefOid,statusCheckRollup,reviews");
         RecordCi(t, pr);
-        // The board step "Merge": the reviewer approved exactly this commit, and its CI is not red. approved_sha is not
-        // enough for that: it stays when CI fails after the approval and the worker corrects the code again.
+        // the board step "Merge": the reviewer approved exactly this commit, and its CI is not red
         t.Remove("awaiting_merge");
         var prState = Py.AsString(pr["state"]);
         if (prState == "MERGED")
@@ -390,8 +396,22 @@ public partial class Dispatcher
 
             if (st == "approved")
             {
-                t["approved_sha"] = head?.DeepClone();
-                t["approved_at"] = Iso();
+                // the approved commit is the one the round reviewed, not the head of the PR at this moment
+                if (ApprovalOf(t, head) is not { } record)
+                {
+                    if (!Withdraw(t))
+                    {
+                        t["report_seen"] = t["report_prev"]?.DeepClone(); // the report is read again in the next pass
+                        return;
+                    }
+
+                    ReviewAgain(t, Lang.L("одобрение не относится к текущему коммиту PR: ещё раунд ревью",
+                        "the approval is not for the current commit of the PR: one more review round"));
+                    return;
+                }
+
+                t["approved_sha"] = record["head"]!.DeepClone();
+                t["approved_at"] = Py.Truthy(record["at"]) ? record["at"]!.DeepClone() : Iso();
             }
             else if (st == "paused")
             {
@@ -448,8 +468,12 @@ public partial class Dispatcher
             }
             else if (st is "limit_reached" or "error" or "no_ci" or "already_closed" or "blocked")
             {
-                var action = st == "limit_reached" && summary.Contains("CI", StringComparison.Ordinal)
-                    ? "ci"
+                // "blocked" is a session that asks for a decision, or a round whose merge waits for a person's review
+                var rv = Store.Review(id) as JsonObject;
+                var changesRequested = st == "blocked" && Py.AsString(rv?["status"]) == "blocked"
+                    && Py.AsString(rv!["message"]) == summary;
+                var action = st == "limit_reached" && summary.Contains("CI", StringComparison.Ordinal) ? "ci"
+                    : changesRequested ? "changes_requested"
                     : HumanCodes.ReviewActions[st];
                 ToHuman(t, summary.Length > 0 ? summary : Lang.L($"ревью: {st}", $"review: {st}"), action);
                 return;
@@ -462,8 +486,37 @@ public partial class Dispatcher
             return;
         }
 
-        if (Py.Truthy(t["approved_sha"]) && JsonNode.DeepEquals(t["approved_sha"], head))
+        if (Py.Truthy(t["approved_sha"]) && !JsonNode.DeepEquals(t["approved_sha"], head))
         {
+            if (ApprovalOf(t, head) is not null)
+            {
+                ForgetApproval(t); // a round approved the new commit already: its report comes
+            }
+            else if (!Withdraw(t))
+            {
+                return;
+            }
+            else if (!ReviewRunning(t))
+            {
+                ReviewAgain(t, Lang.L("в PR новый коммит после одобрения: ещё раунд ревью",
+                    "the PR has a new commit after the approval: one more review round"));
+                return;
+            }
+        }
+
+        if (Py.Truthy(t["approved_sha"]))
+        {
+            if (ReviewedAfterApproval(t, pr))
+            {
+                if (Withdraw(t, keepRecord: true))
+                {
+                    ReviewAgain(t, Lang.L("новое ревью человека после одобрения: ещё раунд ревью",
+                        "a person reviewed the PR after the approval: one more review round"));
+                }
+
+                return;
+            }
+
             var failed = (pr["statusCheckRollup"] as JsonArray ?? []).OfType<JsonObject>()
                 .Where(c => (Py.AsString(Py.Or(c["conclusion"], Py.Or(c["state"], null))) ?? string.Empty)
                     .ToUpperInvariant() is "FAILURE" or "ERROR" or "TIMED_OUT" or "CANCELLED")
@@ -476,8 +529,17 @@ public partial class Dispatcher
 
             if (failed.Count > 0 && !JsonNode.DeepEquals(t["ci_wake"], head))
             {
-                t["ci_wake"] = head?.DeepClone();
-                if (!Wake(t, "worker", P.CiFixPrompt(t, failed), why: "ci"))
+                if (!Withdraw(t))
+                {
+                    return;
+                }
+
+                if (Wake(t, "worker", P.CiFixPrompt(t, failed), why: "ci"))
+                {
+                    t["ci_wake"] = head?.DeepClone();
+                    Touch(t, "worker");
+                }
+                else
                 {
                     ToHuman(t, Lang.L("после одобрения упал CI, а сессию worker'а не удалось разбудить",
                         "CI went red after approval, and the worker session could not be woken"), "session");

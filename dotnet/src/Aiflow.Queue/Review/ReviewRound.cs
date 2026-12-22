@@ -83,14 +83,16 @@ public sealed class ReviewFinished(string status, int code) : Exception(status)
 
 /// <summary>
 /// One AI review round of a pull request (<c>aiflow review --pr N</c>, <c>main</c> of <c>review.py</c>): PR open → queue
-/// pause → round limit → human comments → CI → protected paths → the reviewer → the review → the merge. A diff the
-/// reviewer has approved is not reviewed again after a rebase (git patch-id). Prints the JSON for the worker; the final
+/// pause → round limit → human input → CI → protected paths → the reviewer → the review → human input again → the merge.
+/// The merge takes only the commit and the input of people that the approval covers. A diff the reviewer has approved is
+/// not reviewed again after a merge of the base branch (git patch-id). Prints the JSON for the worker; the final
 /// statuses go to <c>.aiflow/&lt;task&gt;/report.json</c> by themselves. Unknown and unchecked is blocking (fail-closed).
 /// </summary>
 public static class ReviewRound
 {
-    /// <summary><c>TERMINAL</c>.</summary>
-    public static readonly IReadOnlySet<string> Terminal = new HashSet<string> { "approved", "limit_reached", "already_closed", "error" };
+    /// <summary><c>TERMINAL</c>. <c>blocked</c>: approved, but a person's "changes requested" is in force.</summary>
+    public static readonly IReadOnlySet<string> Terminal =
+        new HashSet<string> { "approved", "limit_reached", "already_closed", "error", "blocked" };
 
     /// <summary><c>REPORTED</c>: the statuses the queue learns about: the final ones and those where the worker does not decide.</summary>
     public static readonly IReadOnlySet<string> Reported = new HashSet<string>(Terminal) { "paused", "no_ci", "ci_rerun" };
@@ -196,6 +198,41 @@ public static class ReviewRound
 
             stdout.Write(PyJson.Text(output));
             throw new ReviewFinished(status, code);
+        }
+
+        // The end with the input of people: the approval, if there is one, does not cover it any more.
+        void FinishHumanInput(IReadOnlyList<JsonObject> human, string why, string? approvedFile, long round)
+        {
+            if (approvedFile is not null && File.Exists(approvedFile))
+            {
+                File.Delete(approvedFile);
+            }
+
+            ctx.Round = round;
+            Finish("human_input", data: new JsonObject
+            {
+                ["comments"] = new JsonArray([.. human.Select(h => h.DeepClone())]),
+                ["message"] = why + "do what each item asks. Answer an item with a comment_id in its thread: aiflow reply --pr "
+                    + $"{ctx.Pr} --comment-id <id> --body-file <file>. Answer the others with one PR comment that starts with "
+                    + "<!-- ai-review-reply -->. Then run the review again (this did not use a round)",
+            });
+        }
+
+        // What people wrote in the PR, read now. The outside accounts in it are noted for the user.
+        PrInput ReadInput(IReviewRunner r, string login, JsonObject? view = null)
+        {
+            view ??= r.GhJson("pr", "view", prNumber.ToString(CultureInfo.InvariantCulture), "--json", "comments") as JsonObject;
+            if (view is null || !view.ContainsKey("comments"))
+            {
+                throw new ReviewError(Lang.L("не удалось прочитать комментарии PR", "could not read the comments of the PR"));
+            }
+
+            var input = new PrInput([.. (Py.Or(view["comments"], null) as JsonArray ?? []).OfType<JsonObject>()],
+                Threads.ReviewComments(r, prNumber), Threads.Reviews(r, prNumber), () => Threads.ReviewThreads(r, prNumber));
+            NoteForeign(input.PrComments.Select(c => Comments.Foreign(c, "comment", login)));
+            NoteForeign(input.ThreadComments.Select(c => Comments.Foreign(c, "review_comment", login)));
+            NoteForeign(Threads.ForeignReviews(input.Reviews, login));
+            return input;
         }
 
         CiWatch? watch = null;
@@ -309,11 +346,17 @@ public static class ReviewRound
         {
             var n = prNumber.ToString(CultureInfo.InvariantCulture);
             var login = r.GhRun(["api", "user", "--jq", ".login"]).Stdout.Trim(Reviewer.PyWhitespace);
-            var pr = r.GhJson("pr", "view", n, "--json", "state,title,body,comments,headRefOid,author") as JsonObject
+            var pr = r.GhJson("pr", "view", n, "--json", "state,title,body,comments,headRefOid,author,autoMergeRequest") as JsonObject
                 ?? throw new ReviewError("'NoneType' object has no attribute 'get'");
             if (Py.AsString(pr["state"]) != "OPEN")
             {
                 Finish("already_closed", data: new JsonObject { ["state"] = pr["state"]?.DeepClone() });
+            }
+
+            // GitHub must not merge the PR while it is reviewed: only the merge step of a round turns auto-merge on
+            if (pr["autoMergeRequest"] is not null && !MergeHelpers.AutoMergeOff(r, prNumber))
+            {
+                Finish("error", 1, Message(AutoMergeStaysOn()));
             }
 
             if (identity == "bot" && Py.AsString((Py.Or(pr["author"], null) as JsonObject)?["login"]) == login)
@@ -333,6 +376,9 @@ public static class ReviewRound
                 r.GhRun(["pr", "edit", n, "--add-label", label], check: false);
             }
 
+            // the task as it is now: amendments come while the round runs
+            JsonObject? FreshTask() => tid is null ? null : store.Task(tid) ?? task;
+
             List<string> Pauses() => TaskStates.BlockingPauses(store.Queue()["pauses"] as JsonObject, task);
 
             // the queue is paused (by hand, a red base branch, a limit): neither the review nor the merge. The task that
@@ -343,17 +389,21 @@ public static class ReviewRound
                 Finish("paused", data: new JsonObject { ["reasons"] = Strings(reasons), ["message"] = ReviewTexts.PauseMessage(reasons) });
             }
 
-            var reviews = Threads.BotReviews(r, prNumber, login);
+            var input = ReadInput(r, login, pr);
+            var reviews = Threads.BotReviews(input.Reviews, login);
             long done = reviews.Count;
             var head = Py.AsString(pr["headRefOid"]);
-            var (diff, files, localDiff) = MergeHelpers.PrDiff(r, prNumber, Py.Str(cfg["base_branch"]), head);
+            var (diff, files, localDiff, exactDiff) = MergeHelpers.PrDiff(r, prNumber, Py.Str(cfg["base_branch"]), head);
             var lines = MergeHelpers.DiffLines(diff);
 
-            // the same diff the reviewer has approved (after a rebase on a base that moved ahead): no second review
-            var pid = seams.PatchId(r, diff);
+            // the same diff the reviewer has approved (after a merge of the base branch that moved ahead): no second
+            // review. The approval must cover the amendments too: a new round has them in its brief
+            var pid = seams.PatchId(r, exactDiff);
             var approvedFile = tid is null ? null : store.ApprovedPath(tid);
-            var reuse = !string.IsNullOrEmpty(pid) && approvedFile is not null
-                && Py.AsString((PyJson.Read(approvedFile) as JsonObject)?["patch_id"]) == pid;
+            var record = approvedFile is null ? null : PyJson.Read(approvedFile) as JsonObject;
+            var lastActive = Amendments.Active(FreshTask() ?? []).Select(a => Py.Int(a["n"]) ?? long.MaxValue).DefaultIfEmpty(0).Max();
+            var reuse = !string.IsNullOrEmpty(pid) && Py.AsString(record?["patch_id"]) == pid
+                && (Py.Int(record!["amendments"]) ?? 0) >= lastActive;
             if (approvedFile is not null && !reuse && File.Exists(approvedFile))
             {
                 File.Delete(approvedFile);
@@ -382,11 +432,10 @@ public static class ReviewRound
             var rnd = reuse ? done : done + 1;
             ctx.Round = rnd;
 
-            // the human's comments and amendments the worker has not answered yet
-            var comments = (Py.Or(pr["comments"], null) as JsonArray ?? []).OfType<JsonObject>().ToList();
-            NoteForeign(comments.Select(c => Comments.Foreign(c, "comment", login)));
+            // the input of people the worker has not answered yet. The amendments are not checked here: the brief of the
+            // reviewer has them
             var floor = Py.Truthy(task?["comments_floor"]) ? Py.Str(task!["comments_floor"]) : null;
-            var human = ReviewTexts.HumanComments(comments, reviews, floor, task, login);
+            var human = ReviewTexts.HumanInput(input, floor, task, login);
             if (human.Count > 0)
             {
                 ctx.Round = done;
@@ -399,12 +448,7 @@ public static class ReviewRound
                         + "and there is no reply with <!-- ai-review-reply -->")));
                 }
 
-                Finish("human_input", data: new JsonObject
-                {
-                    ["comments"] = new JsonArray([.. human]),
-                    ["message"] = "do what the human comments ask, reply with a comment that starts with <!-- ai-review-reply --> "
-                        + "and run the review again",
-                });
+                FinishHumanInput(human, string.Empty, approvedFile, done);
             }
 
             var required = CiChecks.CiRequired(cfg, r.Cwd);
@@ -602,8 +646,10 @@ public static class ReviewRound
             }
 
             JsonObject result;
+            InputSeen seen;
             if (reuse)
             {
+                seen = new InputSeen(Py.Int(record!["amendments"]) ?? 0, new HashSet<long>(), new HashSet<long>());
                 result = new JsonObject
                 {
                     ["round"] = done,
@@ -617,21 +663,72 @@ public static class ReviewRound
             }
             else
             {
-                result = Review(r, root, store, cfg, task, tid, pr, login, reviews, comments, floor, diff, lines, head, done, rnd,
-                    maxRounds, identity, tmp, watch, CiGate, localDiff);
-                if (approvedFile is not null && !string.IsNullOrEmpty(pid))
+                (result, seen) = Review(r, root, cfg, task, FreshTask, pr, login, reviews, input.PrComments, floor, diff, lines, head,
+                    done, rnd, maxRounds, identity, tmp, watch, CiGate, localDiff, approvedFile);
+            }
+
+            // the record of the approval: the queue accepts the approval only with it, for exactly this commit
+            if (approvedFile is not null)
+            {
+                PyJson.Write(approvedFile, new JsonObject
                 {
-                    PyJson.Write(approvedFile, new JsonObject
+                    ["patch_id"] = pid ?? string.Empty,
+                    ["round"] = rnd,
+                    ["head"] = head,
+                    ["at"] = Time.Iso(clock),
+                    ["amendments"] = seen.Amendments,
+                });
+            }
+
+            // What came after the approval and stops the merge. The result of a published approval is in the PR: the round
+            // after this end is not counted against the limit.
+            (List<JsonObject> Human, List<string> By) NewInput()
+            {
+                var now = ReadInput(r, login);
+                return (ReviewTexts.HumanInput(now, floor, FreshTask(), login, seen), ReviewTexts.ChangesRequestedBy(now.Reviews, login));
+            }
+
+            void EndOnInput((List<JsonObject> Human, List<string> By) found)
+            {
+                if (found.Human.Count > 0)
+                {
+                    if (tid is not null && !reuse)
                     {
-                        ["patch_id"] = pid,
-                        ["round"] = rnd,
-                        ["head"] = head,
-                        ["at"] = Time.Iso(clock),
-                    });
+                        PyJson.Write(MergeRoundPath(root, tid), new JsonObject { ["reviews"] = rnd, ["at"] = Time.Iso(clock) });
+                    }
+
+                    FinishHumanInput(found.Human, "the changes were approved, but people wrote after that: ", approvedFile, rnd);
+                }
+
+                if (found.By.Count > 0)
+                {
+                    var who = string.Join(", ", found.By);
+                    Finish("blocked", data: With(result, new JsonObject
+                    {
+                        ["changes_requested_by"] = Strings(found.By),
+                        ["message"] = Lang.L($"AI-ревью одобрило PR, но мерж ждёт человека: {who} запросил(и) изменения на GitHub. "
+                            + "Нужно одобрить PR или отклонить (dismiss) это ревью, затем повторить задачу",
+                            $"the AI review approved the PR, but the merge waits for a person: {who} requested changes on GitHub. "
+                            + "Approve the PR or dismiss that review, then retry the task"),
+                    }));
                 }
             }
 
-            // The merge, one at a time: under a common lock the pause is checked and that the branch is not behind the base.
+            void AutoMergeOffOrError()
+            {
+                if (!MergeHelpers.AutoMergeOff(r, prNumber))
+                {
+                    if (approvedFile is not null)
+                    {
+                        File.Delete(approvedFile);
+                    }
+
+                    Finish("error", 1, Message(AutoMergeStaysOn()));
+                }
+            }
+
+            // The merge, one at a time: under a common lock the pause is checked, that the branch is not behind the base and
+            // that people wrote nothing new.
             ctx.SetPhase("merge");
             var gate = new FileLock(Path.Combine(Store.StateDir(root), "merge.lock"), clock: clock);
             if (!gate.Acquire(waitSeconds: 180))
@@ -667,12 +764,33 @@ public static class ReviewRound
                     }));
                 }
 
+                EndOnInput(NewInput());
                 merge = seams.TryMerge(r, prNumber, head);
-                if (merge == "auto_merge_enabled" && ReviewTexts.TaskHeld(store, task))
+                if (merge == "auto_merge_enabled")
                 {
-                    // the human put the task on hold during the merge: auto-merge goes off, GitHub must not merge by itself
-                    r.GhRun(["pr", "merge", n, "--disable-auto"], check: false);
-                    Finish("paused", data: With(result, HoldData()));
+                    // GitHub merges later by itself: what came while auto-merge was turned on must turn it off
+                    (List<JsonObject> Human, List<string> By) found;
+                    try
+                    {
+                        found = NewInput();
+                    }
+                    catch (Exception e) when (e is not ReviewFinished)
+                    {
+                        AutoMergeOffOrError();
+                        throw;
+                    }
+
+                    var held = ReviewTexts.TaskHeld(store, task);
+                    if (held || found.Human.Count > 0 || found.By.Count > 0)
+                    {
+                        AutoMergeOffOrError();
+                        if (held)
+                        {
+                            Finish("paused", data: With(result, HoldData()));
+                        }
+
+                        EndOnInput(found);
+                    }
                 }
             }
             finally
@@ -692,21 +810,21 @@ public static class ReviewRound
             Finish("approved", data: With(new JsonObject { ["merge"] = merge }, result));
         }
 
-        // The reviewer's round: the brief, the reviewer, the threads, the publication. → the result of an approval.
-        JsonObject Review(IReviewRunner r, string root, Store store, JsonObject cfg, JsonObject? task, string? tid, JsonObject pr,
-            string login, List<JsonObject> reviews, List<JsonObject> comments, string? floor, string diff, Dictionary<string, HashSet<int>> lines,
-            string? head, long done, long rnd, long maxRounds, string identity, string tmp, CiWatch? watch,
-            Action<(string, List<JsonObject>)> ciGate, bool localDiff)
+        // The reviewer's round: the brief, the reviewer, the threads, the publication. → the result of an approval and the
+        // input it covers.
+        (JsonObject Result, InputSeen Seen) Review(IReviewRunner r, string root, JsonObject cfg, JsonObject? task, Func<JsonObject?> taskNow,
+            JsonObject pr, string login, List<JsonObject> reviews, IReadOnlyList<JsonObject> comments, string? floor, string diff,
+            Dictionary<string, HashSet<int>> lines, string? head, long done, long rnd, long maxRounds, string identity, string tmp,
+            CiWatch? watch, Action<(string, List<JsonObject>)> ciGate, bool localDiff, string? approvedFile)
         {
-            var n = prNumber.ToString(CultureInfo.InvariantCulture);
             var baseBranch = Py.Str(cfg["base_branch"]);
-            var threadComments = Threads.ReviewComments(r, prNumber);
+            var threadComments = Threads.ReviewComments(r, prNumber); // again: the wait for CI can be long
             NoteForeign(threadComments.Select(c => Comments.Foreign(c, "review_comment", login)));
-            NoteForeign(Threads.ForeignReviews(r, prNumber, login));
             var history = ReviewTexts.BuildHistory(reviews, threadComments, comments, reviewLogin: login);
             var pending = reviews.Count > 0 ? Threads.OpenThreads(threadComments, Threads.ReviewThreads(r, prNumber), login) : [];
             var truncated = diff.Length > ReviewTexts.BigDiffChars; // the reviewer must confirm that it read all of it
-            var freshTask = tid is null ? null : store.Task(tid);
+            var freshTask = taskNow();
+            var amendments = ReviewTexts.LastAmendment(freshTask);
             var brief = ReviewTexts.BuildBrief(prNumber, pr, baseBranch, history, truncated, localDiff);
             var outside = ReviewTexts.ForeignLine(foreign);
             var folders = Reviewer.Folders(cfg, freshTask);
@@ -773,30 +891,28 @@ public static class ReviewRound
             }
 
             var (verdict, cs, summary) = ReviewPublish.Normalize(data, truncated);
-            var stillOpen = pending.Count > 0
-                ? Threads.AnswerThreads(r, prNumber, pending, Threads.ThreadVerdicts(data), tmp)
-                : [];
-            verdict = MergeHelpers.FinalVerdict(verdict, cs, stillOpen, (int)rnd, (int)maxRounds,
-                (int)(Py.Int(Py.Or(cfg.ContainsKey("nit_rounds") ? cfg["nit_rounds"] : 1, null)) ?? 0));
-            if (verdict == "approve")
+            var verdicts = Threads.ThreadVerdicts(data);
+            var nitRounds = (int)(Py.Int(Py.Or(cfg.ContainsKey("nit_rounds") ? cfg["nit_rounds"] : 1, null)) ?? 0);
+            string Outcome(List<JsonObject> open) => MergeHelpers.FinalVerdict(verdict, cs, open, (int)rnd, (int)maxRounds, nitRounds);
+
+            // While the reviewer worked, people may have added something: no approval past it, and nothing is posted before
+            // this check. The findings of a round that does not approve are published all the same.
+            var now = ReadInput(r, login);
+            var read = threadComments.Select(c => Py.Int(c["id"]) ?? 0).ToHashSet();
+            if (Outcome(Threads.JudgeThreads(pending, verdicts).StillOpen) == "approve")
             {
-                // while the reviewer worked, the human may have added a change: no approval and no merge past it
-                var view = r.GhJson("pr", "view", n, "--json", "comments") as JsonObject;
-                var lateComments = (Py.Or(view?["comments"], null) as JsonArray ?? []).OfType<JsonObject>().ToList();
-                NoteForeign(lateComments.Select(c => Comments.Foreign(c, "comment", login)));
-                var late = ReviewTexts.HumanComments(lateComments, reviews, floor, freshTask ?? task, login);
+                var late = ReviewTexts.HumanInput(now, floor, taskNow(), login, new InputSeen(amendments, new HashSet<long>(), read));
                 if (late.Count > 0)
                 {
-                    ctx.Round = done;
-                    Finish("human_input", data: new JsonObject
-                    {
-                        ["comments"] = new JsonArray([.. late]),
-                        ["message"] = "human comments came during the review: do what they ask, reply with a comment "
-                            + "that starts with <!-- ai-review-reply --> and run the review again (this did not "
-                            + "use a round)",
-                    });
+                    FinishHumanInput(late, "people wrote during the review: ", approvedFile, done);
                 }
             }
+
+            var (answers, stillOpen) = Threads.JudgeThreads(pending, verdicts, ReviewTexts.ThreadsWithNewInput(now, read, login));
+            verdict = Outcome(stillOpen);
+            Threads.PostAnswers(r, prNumber, answers, tmp);
+            read.UnionWith(now.ThreadComments.Select(c => Py.Int(c["id"]) ?? 0));
+            var seen = new InputSeen(amendments, answers.Where(a => a.Accepted).Select(a => a.CommentId).ToHashSet(), read);
 
             var posted = ReviewPublish.Publish(r, prNumber, head, verdict, rnd, maxRounds, summary, cs, lines, tmp, identity);
             var result = new JsonObject
@@ -818,11 +934,18 @@ public static class ReviewRound
                 Finish("changes_requested", data: result);
             }
 
-            return result;
+            return (result, seen);
         }
     }
 
-    /// <summary>The bot reviews on the PR when the round ended with <c>merge_conflict</c>: <c>{"reviews": n}</c>.</summary>
+    private static string AutoMergeStaysOn() => Lang.L(
+        "не удалось выключить авто-мерж PR на GitHub: выключите его в PR и повторите задачу",
+        "could not turn off the auto-merge of the PR on GitHub: turn it off in the PR and retry the task");
+
+    /// <summary>
+    /// The bot reviews on the PR when the round ended with <c>merge_conflict</c>, or with <c>human_input</c> after a
+    /// published approval: <c>{"reviews": n}</c>.
+    /// </summary>
     internal static string MergeRoundPath(string root, string tid) => Path.Combine(Store.StateDir(root), tid, "merge_round.json");
 
     /// <summary><c>{"message": text}</c>.</summary>
