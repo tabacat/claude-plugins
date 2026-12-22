@@ -2,9 +2,8 @@
 
 A task queue for coding agents: you write tasks in one message, and they go through the pipeline
 by themselves in agent sessions. Each role runs in the agent CLI you choose: Claude Code, opencode,
-Codex, Qwen Code, Cursor CLI or a CLI of your own; Antigravity CLI works for the session roles but
-cannot review. aiflow ships as a Claude Code
-plugin plus a standalone app.
+Codex, Qwen Code or a CLI of your own; Antigravity CLI and Cursor CLI work for the session roles but
+cannot review. aiflow ships as a Claude Code plugin plus a standalone app.
 
 ```
 task → plan (draft PR) → your approval → implementation → AI review → merge into the main branch
@@ -25,8 +24,8 @@ You do two things: approve plans and answer when a task is stuck.
    the worker; for a complex one it writes a short plan in a draft PR.
 3. **The reviewer checks the plan** before you see it: files and functions that do not exist,
    missed callers, acceptance criteria. The planner answers once. The reviewer is any agent CLI
-   you choose (`opencode` by default; Claude Code, Codex, Qwen Code, Cursor CLI or a CLI of your own
-   work too; Antigravity CLI cannot review).
+   you choose (`opencode` by default; Claude Code, Codex, Qwen Code or a CLI of your own work too;
+   Antigravity CLI and Cursor CLI cannot review).
 4. **You approve the plan**: a button in the panel or in the notification, or the `plan-approved`
    label on the PR. Discuss the plan in a PR comment or right in the planner's chat.
 5. **The worker** writes the code and the tests. Its model follows the planner's estimate:
@@ -127,7 +126,11 @@ Then, once, in the project repository:
 aiflow init      # settings, CI template, permissions for the sessions
 aiflow doctor    # check the environment
 aiflow up        # start the service and the panel: http://127.0.0.1:8765/
+aiflow ui --open # open the panel, signed in
 ```
+
+The panel asks for a sign-in once per browser. `aiflow ui --open`, the tray and the aiflow window sign in by
+themselves; for a browser that you open yourself, run `aiflow ui` and open the one-time link that it prints.
 
 On Windows the package carries the aiflow window (`desktop\aiflow-desktop.exe` next to
 `aiflow.exe`): the panel in its own frameless window, with the panel header as the title bar and

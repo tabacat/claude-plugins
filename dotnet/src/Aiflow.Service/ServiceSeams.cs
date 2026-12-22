@@ -170,7 +170,7 @@ public sealed record ServiceSeams
     /// </summary>
     public Func<string, string> OpenWindow { get; init; } = url =>
         ServiceState.OpenWindow(url, () => null, Launcher.ShellOpen, desktop: () => ServiceState.DesktopShell(),
-            aiflowExe: Environment.ProcessPath);
+            aiflowExe: Environment.ProcessPath, signIn: ServiceState.SignInLink);
 
     /// <summary>Starts a terminal or another desktop program and does not wait (<c>subprocess.Popen</c> of the tabs).</summary>
     public Action<DesktopLaunch> Launch { get; init; } = Launcher.Start;

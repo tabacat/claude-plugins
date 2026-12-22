@@ -16,7 +16,7 @@ namespace Aiflow.Service;
 /// <list type="bullet">
 /// <item><see cref="Run"/>: the service follows the SSE stream of the agentation server: new annotations and the
 /// human replies in their threads. The address is <c>url</c> of the source's settings, else the MCP configuration of
-/// agentation (<c>--port</c> / <c>--http-url</c>), else <c>:4747</c>;</item>
+/// agentation (<c>--port</c> / <c>--http-url</c>, only of this machine), else <c>:4747</c>;</item>
 /// <item><see cref="Webhook"/>: the webhooks of the toolbar and of the server on <c>POST /api/notify?source=agentation</c>
 /// of the service. They work without the agentation server too.</item>
 /// </list>
@@ -47,7 +47,8 @@ public static partial class Agentation
         + "agentation_resolve when the user accepts the change; agentation_dismiss with a reason if you will not do it. "
         + "Do not start agentation_watch_annotations: aiflow brings new annotations and replies to you itself.";
 
-    private static readonly HttpClient Http = new(new SocketsHttpHandler { UseProxy = false })
+    // no redirects: the only address is the one that was chosen
+    private static readonly HttpClient Http = new(new SocketsHttpHandler { UseProxy = false, AllowAutoRedirect = false })
     {
         Timeout = Timeout.InfiniteTimeSpan,
     };
@@ -76,8 +77,9 @@ public static partial class Agentation
     /// <summary>
     /// <c>discover_url</c>: the address of the agentation server from the MCP configuration: <c>.claude.json</c> of the
     /// Claude folder and of the home (common and project servers) and <c>.mcp.json</c> of the projects. A server
-    /// started with <c>--port N</c> or <c>--http-url</c> does not listen on :4747. <paramref name="configFiles"/>
-    /// replaces the two <c>.claude.json</c> files (tests).
+    /// started with <c>--port N</c> or <c>--http-url</c> does not listen on :4747. Only an address of this machine is
+    /// used (<see cref="OfThisMachine"/>), a server with another one is skipped: a remote server is <c>url</c> of the
+    /// source's settings. <paramref name="configFiles"/> replaces the two <c>.claude.json</c> files (tests).
     /// </summary>
     public static string DiscoverUrl(IEnumerable<string> roots, IEnumerable<string>? configFiles = null)
     {
@@ -103,7 +105,7 @@ public static partial class Agentation
         {
             var args = new List<JsonNode?> { s["command"] };
             args.AddRange(Py.Or(s["args"], null) as JsonArray ?? []);
-            if (UrlFromArgs(args) is { Length: > 0 } u)
+            if (UrlFromArgs(args) is { Length: > 0 } u && OfThisMachine(u))
             {
                 found.Add(u);
             }
@@ -360,6 +362,11 @@ public static partial class Agentation
 
         return DefaultUrl;
     }
+
+    // http or https, no user info, localhost or a loopback IP address: checked on the parsed address
+    private static bool OfThisMachine(string url) =>
+        Uri.TryCreate(url, UriKind.Absolute, out var u) && (u.Scheme == Uri.UriSchemeHttp || u.Scheme == Uri.UriSchemeHttps)
+            && u.UserInfo.Length == 0 && Node.NodeHttp.Loopback(u.DnsSafeHost);
 
     private static List<string> ClaudeJsonFiles()
     {

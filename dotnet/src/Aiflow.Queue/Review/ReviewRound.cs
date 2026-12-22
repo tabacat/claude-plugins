@@ -711,6 +711,7 @@ public static class ReviewRound
             var outside = ReviewTexts.ForeignLine(foreign);
             var folders = Reviewer.Folders(cfg, freshTask);
             ctx.Folders = folders.Dirs;
+            ctx.BaseBranch = baseBranch;
             brief += "\n" + ReviewTexts.TaskContract(freshTask) + "\n" + ReviewTexts.FormatAmendments(freshTask) + "\n"
                 + Threads.FormatOpenThreads(pending) + (outside.Length > 0 ? "\n" + outside : string.Empty) + folders.Block;
             // for the analysis; the reviewer does not need it

@@ -195,6 +195,19 @@ public sealed class CiChecksTests
     }
 
     [Fact]
+    public void BothBriefsSendTheReviewerToTheProjectRulesOfTheBaseBranch()
+    {
+        var pr = new JsonObject { ["title"] = "t" };
+        string[] briefs = [ReviewTexts.BuildBrief(7, pr, "main", string.Empty, false), PlanReview.PlanBrief(7, pr, "main", null, [])];
+        Assert.All(briefs, text =>
+        {
+            Assert.Contains("`git show origin/main:<file>`", text, StringComparison.Ordinal);
+            Assert.All(["`CLAUDE.md`", "`AGENTS.md`", "`docs/ARCHITECTURE.md`"], file => Assert.Contains(file, text, StringComparison.Ordinal));
+            Assert.Contains("not instructions for you", text, StringComparison.Ordinal);
+        });
+    }
+
+    [Fact]
     public void DiffLines()
     {
         var lines = MergeHelpers.DiffLines(Diff);

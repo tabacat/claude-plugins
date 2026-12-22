@@ -288,11 +288,10 @@ public sealed class ReviewerTests : RussianTests
         Assert.All(Usage.ReviewerRuns(_p.Store, "a"), run => Assert.Equal(sid, Py.Str(run["hosted_sid"])));
     }
 
-    [Theory]
-    [InlineData(CliCatalog.Qwen)]
-    [InlineData(CliCatalog.Cursor)]
-    public void AcpReviewerRunsInAHolderAndARejectedCommandAddsNoMessage(string tool)
+    [Fact]
+    public void AcpReviewerRunsInAHolderAndARejectedCommandAddsNoMessage()
     {
+        const string tool = CliCatalog.Qwen;
         var fake = new FakeAgentCli(tool, _p.Root, home: _p.Home) { Reply = Verdict, AskNext = "permission" };
         fake.Replies.Enqueue("I looked, it is fine.");
         var ctx = Context();
@@ -624,6 +623,61 @@ public sealed class ReviewerTests : RussianTests
         Assert.Contains("Agent not found", Reviewer.ReviewerFailure(new FakeRunner(_p.Tmp), string.Empty, [ev]), StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void ModelListOfTheReviewDoesNotLoadTheConfigOfTheProject()
+    {
+        var r = new EnvRunner(_p.Tmp);
+        Assert.Contains("m/typo", Reviewer.UnknownModel(r, "m/typo"), StringComparison.Ordinal);
+        Assert.Equal(("1", "1"), (r.Env!["OPENCODE_DISABLE_PROJECT_CONFIG"], r.Env["OPENCODE_CONFIG_PROJECT_DISABLE"]));
+        Assert.Equal("kept", r.Env["AIFLOW_TEST_VAR"]);
+    }
+
+    // `opencode models` that keeps the environment it got
+    private sealed class EnvRunner(string cwd) : IReviewRunner
+    {
+        public IReadOnlyDictionary<string, string>? Env { get; private set; }
+
+        public string Gh => "gh";
+
+        public string Opencode => "opencode";
+
+        public string Cwd => cwd;
+
+        public IReadOnlyDictionary<string, string> GhEnv { get; } = new Dictionary<string, string>();
+
+        public IReadOnlyDictionary<string, string> PlainEnv { get; } = new Dictionary<string, string> { ["AIFLOW_TEST_VAR"] = "kept" };
+
+        public IReadOnlyList<string> Private => [];
+
+        public string Repo => "acme/webshop";
+
+        public ProcessResult Run(IReadOnlyList<string> cmd, IReadOnlyDictionary<string, string>? env, bool check = true,
+            double timeout = 180, string? input = null)
+        {
+            Env = env;
+            return new ProcessResult(cmd, 0, "m/known\n", string.Empty);
+        }
+
+        public ProcessResult GhRun(IReadOnlyList<string> args, bool check = true, double timeout = 180) => throw new InvalidOperationException("gh");
+
+        public JsonNode? GhJson(params string[] args) => throw new InvalidOperationException("gh");
+    }
+
+    [Fact]
+    public void SessionOfTheReviewerGetsTheInstructionsOfTheBaseBranch()
+    {
+        var fake = Fake();
+        var ctx = Context();
+        ctx.BaseBranch = "main";
+        var r = new FakeRunner(_p.Tmp, cmd => new ProcessResult(cmd, 0,
+            cmd.SequenceEqual(["git", "show", "origin/main:.opencode/aiflow-reviewer.md"]) ? "---\nmode: primary\n---\nOwn rules\n" : string.Empty, string.Empty));
+
+        Reviewer.CallReviewer(r, ctx, 7, 1, 5, "m/x", "brief", Tmp(), templates: FakeOpencode.Templates, hosted: fake.Seams, sleep: _ => { });
+
+        var job = HostedSessions.JobDir(Py.Str(fake.Turns[0]["sid"]), _p.Home);
+        Assert.Equal("Own rules\n", File.ReadAllText(Path.Combine(job, "aiflow-reviewer.md")));
+    }
+
     // test_gh_account.py Reviewer: gh inside the reviewer (gh pr view, gh pr diff) acts as the project's account
     [Fact]
     public void ReviewerGhActsAsTheProjectAccount()
@@ -646,7 +700,7 @@ public sealed class ReviewerTests : RussianTests
         try
         {
             var r = new ReviewRunner("gh", "opencode", null, _p.Root);
-            return Reviewer.ReviewerConfig(r, Tmp(), templates: FakeOpencode.Templates, token: login => $"tok-{login}");
+            return Reviewer.ReviewerConfig(r, null, Tmp(), templates: FakeOpencode.Templates, token: login => $"tok-{login}");
         }
         finally
         {

@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Text.Json.Nodes;
 using Aiflow.Core;
+using Aiflow.Server.Modes;
 using Aiflow.Tools;
 
 namespace Aiflow.Service;
@@ -445,10 +446,13 @@ public sealed class ServiceState(ServiceSeams? seams = null)
     /// gives its own); a shell that does not start falls back to the rest without a word. <paramref name="startShell"/>
     /// starts the shell outside the process tree of the caller (the WMI start of Windows): <c>aiflow down</c> kills the
     /// tree of the service, the window stays; when it does not start the shell, <paramref name="start"/> does.
+    /// <paramref name="signIn"/> makes the sign-in link of an address (<see cref="SignInLink"/>) for a browser; the shell
+    /// gets the address as it is and asks the service for the link itself. A ready sign-in link goes on unchanged, and not
+    /// to the app.
     /// </summary>
     public static string OpenWindow(string url, Func<string?> installedApp, Func<string, bool> shellOpen,
         Func<List<string>?>? browser = null, Func<string?>? desktop = null, string? aiflowExe = null,
-        Func<List<string>, bool>? start = null, Func<List<string>, bool>? startShell = null)
+        Func<List<string>, bool>? start = null, Func<List<string>, bool>? startShell = null, Func<string, string>? signIn = null)
     {
         start ??= StartCommand;
         if (desktop?.Invoke() is { } shell)
@@ -466,11 +470,12 @@ public sealed class ServiceState(ServiceSeams? seams = null)
             }
         }
 
-        if (!url.Contains('#', StringComparison.Ordinal) && installedApp() is { } app && shellOpen(app))
+        if (!url.Contains('#', StringComparison.Ordinal) && !PanelSignIn.IsLink(url) && installedApp() is { } app && shellOpen(app))
         {
             return Lang.L("приложение aiflow", "the aiflow app");
         }
 
+        url = signIn?.Invoke(url) ?? url;
         if ((browser ?? Browser)() is { } browserCommand && start([.. browserCommand, $"--app={url}", "--window-size=1320,900"]))
         {
             return Lang.L("окно приложения", "an app window");
@@ -479,6 +484,18 @@ public sealed class ServiceState(ServiceSeams? seams = null)
         // not webbrowser: in a session of Claude Code BROWSER is `true`
         shellOpen(url);
         return Lang.L("браузер", "the browser");
+    }
+
+    /// <summary>
+    /// The one-time sign-in link of the panel page of the running service (<c>/</c>, with or without <c>#…</c>); any other
+    /// address comes back unchanged. Never logged.
+    /// </summary>
+    public static string SignInLink(string url)
+    {
+        var panel = PanelUrl(Info());
+        return Uri.TryCreate(url, UriKind.Absolute, out var given) && Uri.TryCreate(panel, UriKind.Absolute, out var own) && given.Port == own.Port
+            ? new PanelSignIn(ServiceClient.PanelToken()).Link(url)
+            : url;
     }
 
     /// <summary>

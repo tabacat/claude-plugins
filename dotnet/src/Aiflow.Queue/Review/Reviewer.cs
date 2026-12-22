@@ -62,13 +62,14 @@ public static partial class Reviewer
 
     /// <summary>
     /// <c>reviewer_prompt</c>: the instructions of the reviewer: the project's own copy
-    /// (<c>.opencode/aiflow-&lt;name&gt;.md</c>), else the template embedded in the app; the frontmatter is dropped.
-    /// <paramref name="name"/> is <c>reviewer</c> (code) or <c>plan-reviewer</c> (plan). <paramref name="templates"/>
-    /// replaces the embedded templates with a folder.
+    /// (<c>.opencode/aiflow-&lt;name&gt;.md</c>) of <paramref name="baseBranch"/>, never the one of the reviewed working
+    /// copy; else the template embedded in the app; the frontmatter is dropped. <paramref name="name"/> is
+    /// <c>reviewer</c> (code) or <c>plan-reviewer</c> (plan). <paramref name="templates"/> replaces the embedded
+    /// templates with a folder.
     /// </summary>
-    public static string ReviewerPrompt(string root, string name = "reviewer", string? templates = null)
+    public static string ReviewerPrompt(IReviewRunner r, string? baseBranch, string name = "reviewer", string? templates = null)
     {
-        var text = ReadOrNull(Path.Combine(root, ".opencode", $"aiflow-{name}.md"));
+        var text = OfBase(r, baseBranch, $".opencode/aiflow-{name}.md");
         if (text is null && templates is not null)
         {
             text = ReadOrNull(Path.Combine(templates, $"{name}.md"));
@@ -96,6 +97,25 @@ public static partial class Reviewer
         return text.Trim(PyWhitespace) + "\n";
     }
 
+    // the file of the base branch on the remote; null: there is none (or it is empty), or git gives no answer
+    private static string? OfBase(IReviewRunner r, string? baseBranch, string path)
+    {
+        if (string.IsNullOrEmpty(baseBranch))
+        {
+            return null;
+        }
+
+        try
+        {
+            var shown = r.Run(["git", "show", $"origin/{baseBranch}:{path}"], r.PlainEnv, check: false, timeout: 30);
+            return shown.ExitCode == 0 && shown.Stdout.Trim(PyWhitespace).Length > 0 ? shown.Stdout : null;
+        }
+        catch (Exception e) when (e is IOException or RunTimeoutException or System.ComponentModel.Win32Exception)
+        {
+            return null;
+        }
+    }
+
     private static string? ReadOrNull(string path)
     {
         try
@@ -111,15 +131,15 @@ public static partial class Reviewer
     /// <summary>
     /// <c>reviewer_config</c>: the environment of opencode 1 with the agent <c>aiflow-&lt;name&gt;</c> in a separate
     /// config in <paramref name="tmp"/> (<see cref="OpencodeCli.ReviewerConfig"/>): nothing is written to the repository.
-    /// gh of the reviewer acts as the project's <c>gh_account</c>; <paramref name="token"/> replaces
+    /// The instructions are those of <paramref name="baseBranch"/> (<see cref="ReviewerPrompt"/>). gh of the reviewer acts as the project's <c>gh_account</c>; <paramref name="token"/> replaces
     /// <see cref="GhAccount.Token"/>. The reviewer itself runs in a holder (<see cref="OpencodeCli.ReviewerLaunch"/>).
     /// </summary>
-    public static Dictionary<string, string> ReviewerConfig(IReviewRunner r, string tmp, string name = "reviewer",
+    public static Dictionary<string, string> ReviewerConfig(IReviewRunner r, string? baseBranch, string tmp, string name = "reviewer",
         string? templates = null, Func<string, string>? token = null, IReadOnlyList<string>? folders = null)
     {
         var agent = $"aiflow-{name}";
         var prompt = Path.Combine(tmp, $"{agent}.md");
-        var instructions = ReviewerPrompt(r.Cwd, name, templates);
+        var instructions = ReviewerPrompt(r, baseBranch, name, templates);
         File.WriteAllText(prompt, PyJson.TextMode(instructions), new System.Text.UTF8Encoding(false));
         r.PlainEnv.TryGetValue(OpencodeCli.ConfigVariable, out var userCfg);
         JsonObject cfg;
@@ -210,8 +230,9 @@ public static partial class Reviewer
     }
 
     /// <summary>
-    /// The note that <paramref name="model"/> is not a model opencode knows (<c>opencode models</c>; opencode answers a
-    /// wrong name only with "Unexpected server error"); "" when it is known, not given or the list is not available.
+    /// The note that <paramref name="model"/> is not a model opencode knows (<c>opencode models</c>, without the config of
+    /// the project, as the reviewer runs; opencode answers a wrong name only with "Unexpected server error"); "" when it
+    /// is known, not given or the list is not available.
     /// </summary>
     public static string UnknownModel(IReviewRunner r, string model)
     {
@@ -220,10 +241,16 @@ public static partial class Reviewer
             return string.Empty;
         }
 
+        var env = new Dictionary<string, string>(r.PlainEnv, StringComparer.OrdinalIgnoreCase);
+        foreach (var (key, value) in OpencodeCli.ReviewerVariables)
+        {
+            env[key] = value;
+        }
+
         string output;
         try
         {
-            output = r.Run([r.Opencode, "models"], r.PlainEnv, check: false, timeout: 90).Stdout;
+            output = r.Run([r.Opencode, "models"], env, check: false, timeout: 90).Stdout;
         }
         catch (Exception)
         {
@@ -368,7 +395,7 @@ public static partial class Reviewer
 
     /// <summary>
     /// <c>call_reviewer</c>: one answer of the reviewer. A CLI whose sessions run in a holder and that has a reviewer
-    /// there (<see cref="HolderCli.ReviewerLaunch"/>: OpenCode, Claude Code, Qwen Code, Cursor CLI) runs it as a holder session of its own, see
+    /// there (<see cref="HolderCli.ReviewerLaunch"/>: OpenCode, Claude Code, Qwen Code) runs it as a holder session of its own, see
     /// <see cref="CallHosted"/>; any other CLI (<see cref="ReviewContext.Tool"/>) one non-interactive run, see
     /// <see cref="CallOneShot"/>. <paramref name="plan"/>: the plan reviewer (its agent, the key <c>findings</c>).
     /// <paramref name="cancel"/> answered true: <see cref="ReviewCancelled"/>. <paramref name="resume"/>: the holder

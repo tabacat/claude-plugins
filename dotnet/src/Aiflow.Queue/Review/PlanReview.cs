@@ -61,7 +61,8 @@ public static class PlanReview
         var output = new StringBuilder(
             $"# Plan in PR #{n}: {title}\n\nBase branch: {baseBranch}. The current directory is the repository. "
             + $"The PR has no code changes yet: it carries only the plan. Read the plan: `gh pr view {n}`. Then read "
-            + "the repository files that the plan names, to check its statements about the code.\n");
+            + "the repository files that the plan names, to check its statements about the code.\n"
+            + ReviewTexts.ProjectRules(baseBranch));
         var text = (Py.Truthy(task?["text"]) ? Py.Str(task!["text"]) : string.Empty).Trim(Reviewer.PyWhitespace);
         if (text.Length > 0)
         {
@@ -246,7 +247,8 @@ public static class PlanReview
                 && !(Py.AsString(o["kind"]) is { } k && TaskStates.TalkKinds.Contains(k)));
             var folders = Reviewer.Folders(cfg, task);
             ctx.Folders = folders.Dirs;
-            var brief = PlanBrief(prNumber, pr, Py.Str(cfg["base_branch"]), task, others) + folders.Block;
+            ctx.BaseBranch = Py.Str(cfg["base_branch"]);
+            var brief = PlanBrief(prNumber, pr, ctx.BaseBranch, task, others) + folders.Block;
             var model = Py.Truthy(cfg["reviewer_model"]) ? Py.Str(cfg["reviewer_model"]) : string.Empty;
             var idle = Py.Truthy(cfg["reviewer_idle_minutes"])
                 ? double.Parse(Py.Str(cfg["reviewer_idle_minutes"]), NumberStyles.Float, CultureInfo.InvariantCulture)

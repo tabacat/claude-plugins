@@ -1,5 +1,6 @@
 import { afterEach, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { claudeEnv, claudeServer } from "../src/claude";
 import type { Launch, SessionRecord } from "../src/record";
@@ -115,6 +116,67 @@ test("the options of the launch go to the SDK, with the user's settings and with
   });
   expect(r.fake.options.plugins).toBeUndefined();
   expect(r.fake.options.env?.AIFLOW_TEST_VAR).toBe("1");
+});
+
+/** A Claude Code folder of the user with this `settings.json`. */
+function configDir(settings: unknown): string {
+  const dir = mkdtempSync(join(tmpdir(), "aiflow-claude-config-"));
+  writeFileSync(join(dir, "settings.json"), typeof settings === "string" ? settings : JSON.stringify(settings));
+  return dir;
+}
+
+test("a launch without the user's settings file still gets the connection settings of the user, and nothing else of it", async () => {
+  const dir = configDir({
+    env: { ANTHROPIC_BASE_URL: "https://proxy.example", GH_TOKEN: "user-token", AIFLOW_TEST_VAR: "user" },
+    apiKeyHelper: "print-key",
+    model: "opus",
+    effortLevel: "high",
+    permissions: { allow: ["Bash(npm run:*)"] },
+    hooks: { SessionStart: [] },
+    enabledPlugins: { "x@y": true },
+    enableAllProjectMcpServers: true,
+  });
+  const deny = { permissions: { deny: ["Write"] } };
+  const r = rig({
+    claude: { settingSources: [], strictMcpConfig: true, settings: { ...deny, model: "haiku" } },
+    env: { CLAUDE_CONFIG_DIR: dir, GH_TOKEN: "", AIFLOW_TEST_VAR: "launch" },
+  });
+  await r.holder.start();
+  expect(r.fake.options.settingSources).toEqual([]);
+  expect(r.fake.options.strictMcpConfig).toBe(true);
+  // the launch wins: its settings, and the variables of its environment
+  expect(r.fake.options.settings).toEqual({
+    ...deny,
+    env: { ANTHROPIC_BASE_URL: "https://proxy.example" },
+    apiKeyHelper: "print-key",
+    model: "haiku",
+    effortLevel: "high",
+  });
+  const written = JSON.stringify(r.record()) + JSON.stringify(r.lines());
+  for (const value of ["proxy.example", "user-token", "print-key"]) {
+    expect(written).not.toContain(value);
+  }
+});
+
+test("a settings file of the user that is broken or missing adds nothing", async () => {
+  const settings = { permissions: { deny: ["Write"] } };
+  for (const dir of [configDir("{ not json"), join(tmpdir(), "aiflow-no-such-folder")]) {
+    const r = rig({ claude: { settingSources: [], settings }, env: { CLAUDE_CONFIG_DIR: dir } });
+    await r.holder.start();
+    expect(r.record().status).not.toBe("failed");
+    expect(r.fake.options.settings).toEqual(settings);
+  }
+});
+
+test("a launch that loads the user's settings file gets no copy of its connection settings", async () => {
+  const dir = configDir({ apiKeyHelper: "print-key" });
+  for (const claude of [{ settings: { model: "haiku" } }, { settings: { model: "haiku" }, settingSources: ["user" as const] }]) {
+    const r = rig({ claude, env: { CLAUDE_CONFIG_DIR: dir } });
+    await r.holder.start();
+    expect(r.fake.options.settings).toEqual({ model: "haiku" });
+    expect(r.fake.options.settingSources).toEqual("settingSources" in claude ? ["user"] : ["user", "project", "local"]);
+    expect(r.fake.options).not.toHaveProperty("strictMcpConfig");
+  }
 });
 
 test("without options the prompt is still the one of Claude Code, and a small autocompact is raised to the minimum", async () => {

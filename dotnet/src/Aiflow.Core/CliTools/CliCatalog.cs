@@ -120,11 +120,12 @@ public static class CliCatalog
             "curl -fsSL https://antigravity.google/cli/install.sh | bash", "irm https://antigravity.google/cli/install.ps1 | iex",
             ["--version"], ["login", "--status"], ["login"], ["models"], [], DefaultOn: false)
         { Efforts = ["low", "medium", "high", "xhigh", "max"], Session = true, Reviews = false },
-        // sessions in the holder (Aiflow.Tools.Sessions.CursorCli): `cursor-agent acp`
+        // sessions in the holder (Aiflow.Tools.Sessions.CursorCli): `cursor-agent acp`; not offered as the reviewer: how
+        // it runs read-only is not checked on a real installation
         new(Cursor, "Cursor CLI", "Cu", ["cursor-agent"],
             "curl https://cursor.com/install -fsS | bash", "irm 'https://cursor.com/install?win32=true' | iex",
             ["--version"], ["status"], ["login"], ["models"], [], DefaultOn: false)
-        { Session = true },
+        { Session = true, Reviews = false },
     ];
 
     /// <summary>The CLI of <paramref name="id"/>, or null.</summary>
