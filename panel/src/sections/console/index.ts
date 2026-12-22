@@ -1,7 +1,7 @@
-// Only on the local panel: the frame does not mount this section on the server.
-import { T } from "../../lib/lang.svelte.ts";
+// Only on the local panel: the server has no consoles. The frame does not mount this section there, and the functions do nothing.
 import type { Panel } from "../../lib/panel.svelte.ts";
-import { notPorted } from "../not-ported.ts";
+import { getConsoles } from "./consoles.svelte.ts";
+import { HOME, itemOf, sessionItems, tabKey } from "./session.ts";
 
 export { default as ConsoleBody } from "./ConsoleBody.svelte";
 export { default as ConsoleRail } from "./ConsoleRail.svelte";
@@ -10,22 +10,25 @@ export { default as ConsoleTabs } from "./ConsoleTabs.svelte";
 export { default as ConsoleWindow } from "./ConsoleWindow.svelte";
 export { default as ConsoleWindows } from "./ConsoleWindows.svelte";
 
-/** Shows a session of a task in the right column: the one with this `key` of its `session_steps`, else the current one. */
-export function openSession(_panel: Panel, _project: string, _task: string, _session?: string): void {
-  notPorted(T("Консоль сессии", "Session console"));
+// Each of these makes the console visible: also from "Current steps", from the collapsed column and in a narrow window.
+
+/** Shows a session of a task: `session` is the `key` of an item of `session_steps`; without it, the current one. */
+export function openSession(panel: Panel, project: string, task: string, session?: string): void {
+  if (!panel.server) getConsoles(panel).openTask(project, task, session);
 }
 
-/** Shows the chat that gives tasks to a project in the right column. */
-export function openProjectChat(_panel: Panel, _project: string): void {
-  notPorted(T("Чат проекта", "Project chat"));
+/** Shows the chat of the coordinator of a project. */
+export function openProjectChat(panel: Panel, project: string): void {
+  if (!panel.server) void getConsoles(panel).open("open_orchestrator", project, null);
 }
 
-/** The `key` of the session of a task that is open in a console, or "". Reactive: the board marks this session. */
-export function openedSession(_panel: Panel, _project: string, _task: string): string {
-  return "";
+/** Shows the chat of the shared coordinator. */
+export function openCoordinator(panel: Panel): void {
+  if (!panel.server) void getConsoles(panel).open("open_orchestrator", HOME, null);
 }
 
-/** Shows the chat of the coordinator in the right column. */
-export function openCoordinator(_panel: Panel): void {
-  notPorted(T("Чат координатора", "Coordinator chat"));
+/** The `key` of the session that the tab of the task shows, or "". Reactive. */
+export function openedSession(panel: Panel, project: string, task: string): string {
+  const tab = panel.server ? undefined : getConsoles(panel).get(tabKey(project, task));
+  return tab ? (itemOf(sessionItems(tab.taskData), tab.kind, tab.sid)?.key ?? "") : "";
 }

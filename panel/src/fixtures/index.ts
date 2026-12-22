@@ -1,8 +1,12 @@
 // Example data and a panel without a backend, for stories and tests.
+import type { Channel, Connection, Connections, Socket } from "../lib/connections.ts";
 import { lang } from "../lib/lang.svelte.ts";
 import { Panel, type PanelOptions } from "../lib/panel.svelte.ts";
 import type { Mode, PanelState, ProjectNode } from "../lib/types.ts";
+import type { History } from "../sections/console/chat/types.ts";
 import board from "./board.ts";
+import chat from "./chat.ts";
+import consoleState from "./console.ts";
 import goal from "./goal.ts";
 import goaldeciding from "./goaldeciding.ts";
 import goalhuman from "./goalhuman.ts";
@@ -11,7 +15,7 @@ import goalreached from "./goalreached.ts";
 import noprojects from "./noprojects.ts";
 import rows from "./rows.ts";
 
-const CAPTURED = { board, noprojects, rows, goal, goalhuman, goalout, goaldeciding, goalreached };
+const CAPTURED = { board, console: consoleState, noprojects, rows, goal, goalhuman, goalout, goaldeciding, goalreached };
 export type FixtureName = keyof typeof CAPTURED;
 
 /** The second node has been off for three hours. */
@@ -46,6 +50,9 @@ export function fixture(name: FixtureName, mode: Mode = "local"): PanelState {
   return state;
 }
 
+/** The history of the chat of the state "console", as if it came now. */
+export const chatFixture = (): History => moveDates(chat, Date.now() - Date.parse(chat.events.at(-1)!.at));
+
 type Reply = Response | object;
 export type Routes = Record<string, (request: { url: string; body: unknown }) => Reply | Promise<Reply>>;
 
@@ -67,6 +74,15 @@ export function fakeTransport(routes: Routes): typeof fetch {
   };
 }
 
-export function fakePanel(routes: Routes, options: Partial<PanelOptions> = {}): Panel {
-  return new Panel({ mode: "local", token: "token", reload: () => undefined, transport: fakeTransport(routes), ...options });
+/** Connections where nothing ever comes: a story or a test gives its own for those that it needs. */
+const silent: Connections = {
+  stream: (): Connection => ({ close: () => undefined }),
+  socket: (): Socket => ({ send: () => undefined, close: () => undefined }),
+  channel: (): Channel => ({ post: () => undefined, close: () => undefined }),
+};
+
+export function fakePanel(routes: Routes, { connections, ...options }: Partial<PanelOptions> = {}): Panel {
+  return new Panel({
+    mode: "local", token: "token", reload: () => undefined, transport: fakeTransport(routes), connections: { ...silent, ...connections }, ...options,
+  });
 }
