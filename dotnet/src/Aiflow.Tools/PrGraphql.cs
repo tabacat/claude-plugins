@@ -3,12 +3,12 @@ using Aiflow.Core;
 
 namespace Aiflow.Tools;
 
-/// <summary>PRs read through GraphQL (<c>PR_FIELDS_QUERY</c>, <c>check_from_graphql</c>, <c>pr_from_graphql</c> of <c>aiflow_tools.py</c>).</summary>
+/// <summary>PRs read through GraphQL.</summary>
 public static class PrGraphql
 {
     /// <summary>
-    /// <c>PR_FIELDS_QUERY</c>: the fields of one <c>pullRequest</c>. The comments carry <c>authorAssociation</c>, <c>id</c>
-    /// and <c>url</c> as <c>gh pr view --json comments</c> gives them: only trusted authors reach the agents.
+    /// The fields of one <c>pullRequest</c>. The comments carry <c>authorAssociation</c>, <c>id</c> and <c>url</c> as
+    /// <c>gh pr view --json comments</c> gives them: only trusted authors reach the agents.
     /// </summary>
     public const string FieldsQuery =
         "state isDraft headRefOid headRefName body additions deletions mergedAt "
@@ -21,7 +21,7 @@ public static class PrGraphql
         + "... on StatusContext { context state targetUrl createdAt description } } } } } } }";
 
     /// <summary>
-    /// <c>check_from_graphql</c>: a check node with its nested workflow run flattened into <c>runId</c>, <c>event</c>,
+    /// A check node with its nested workflow run flattened into <c>runId</c>, <c>event</c>,
     /// <c>workflowFile</c>, <c>workflowName</c>. A node without a run comes back as it is.
     /// </summary>
     public static JsonObject CheckFromGraphql(JsonObject x)
@@ -48,7 +48,7 @@ public static class PrGraphql
         return output;
     }
 
-    /// <summary><c>pr_from_graphql</c>: a <c>pullRequest</c> node → the fields that <c>gh pr view --json</c> gives.</summary>
+    /// <summary>A <c>pullRequest</c> node → the fields that <c>gh pr view --json</c> gives.</summary>
     public static JsonObject PrFromGraphql(JsonObject node)
     {
         var commits = Obj(node["commits"])?["nodes"] is JsonArray { Count: > 0 } c ? c : new JsonArray(new JsonObject());
@@ -72,7 +72,7 @@ public static class PrGraphql
         };
     }
 
-    // (x or {}): a falsy value is an empty object; null stands for it here
+    // the node when it is an object with keys, else null
     private static JsonObject? Obj(JsonNode? node) => node is JsonObject { Count: > 0 } o ? o : null;
 
     private static IEnumerable<JsonNode?> Items(JsonNode? node) => node is JsonArray a ? a : [];

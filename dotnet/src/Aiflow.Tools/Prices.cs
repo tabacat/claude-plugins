@@ -8,22 +8,21 @@ namespace Aiflow.Tools;
 public readonly record struct Price(double Input, double Output, double CacheRead);
 
 /// <summary>
-/// Anthropic API prices and the cost of a usage record (<c>PRICES</c>, <c>CACHE_WRITE_*</c>, <c>price_table</c>,
-/// <c>model_price</c>, <c>usage_cost</c>, <c>priced</c> of <c>aiflow_usage.py</c>). A cache write is priced from the
-/// input price: ×1.25 for 5 minutes, ×2 for an hour. It is an estimate of "what it would cost on the API": on a
-/// subscription tokens are not paid for. Own prices are in <c>~/.aiflow/config.json</c>:
+/// Anthropic API prices and the cost of a usage record. A cache write is priced from the input price: ×1.25 for
+/// 5 minutes, ×2 for an hour. It is an estimate of "what it would cost on the API": on a subscription
+/// tokens are not paid for. Own prices are in <c>~/.aiflow/config.json</c>:
 /// <c>"prices": {"&lt;model id prefix&gt;": {"input": …, "output": …, "cache_read": …}}</c>. A model takes the price of
 /// the longest prefix of its id.
 /// </summary>
 public static class Prices
 {
-    /// <summary><c>CACHE_WRITE_5M</c>: the factor of a 5-minute cache write over the input price.</summary>
+    /// <summary>The factor of a 5-minute cache write over the input price.</summary>
     public const double CacheWrite5M = 1.25;
 
-    /// <summary><c>CACHE_WRITE_1H</c>: the factor of a one-hour cache write over the input price.</summary>
+    /// <summary>The factor of a one-hour cache write over the input price.</summary>
     public const double CacheWrite1H = 2.0;
 
-    /// <summary><c>PRICES</c>: the built-in prices, in the Python order.</summary>
+    /// <summary>The built-in prices by model id prefix.</summary>
     public static IReadOnlyList<KeyValuePair<string, Price>> BuiltIn { get; } =
     [
         new("claude-fable-5-2", new(8.0, 40.0, 0.20)), new("claude-mythos-5-2", new(8.0, 40.0, 0.20)),
@@ -38,7 +37,7 @@ public static class Prices
         new("deepseek-v4.1-flash", new(0.15, 0.60, 0.003)), new("deepseek-flash", new(0.15, 0.60, 0.003)),
     ];
 
-    /// <summary><c>price_table</c>: the built-in prices plus own ones from <c>~/.aiflow/config.json</c>.</summary>
+    /// <summary>The built-in prices plus own ones from <c>~/.aiflow/config.json</c>.</summary>
     public static OrderedDictionary<string, Price> Table()
     {
         var table = new OrderedDictionary<string, Price>(StringComparer.Ordinal);
@@ -55,7 +54,7 @@ public static class Prices
 
         foreach (var (model, p) in user)
         {
-            // float(p["input"]): a missing key, a value that is not an object or not a number is skipped
+            // an entry that is not an object, or without a number in input or output, is skipped
             if (p is not JsonObject o || !o.ContainsKey("input") || Float(o["input"]) is not { } inp
                 || !o.ContainsKey("output") || Float(o["output"]) is not { } output)
             {
@@ -115,9 +114,9 @@ public static class Prices
     }
 
     /// <summary>
-    /// <c>model_price</c>: the price of the longest prefix of the model id; when none matches and the id has a
-    /// provider prefix (<c>opencode-go/deepseek-v4.1-flash</c>), the longest prefix of the part after the last
-    /// <c>/</c>; null when none matches.
+    /// The price of the longest prefix of the model id; when none matches and the id has a provider prefix
+    /// (<c>opencode-go/deepseek-v4.1-flash</c>), the longest prefix of the part after the last <c>/</c>; null when
+    /// none matches.
     /// </summary>
     public static Price? ModelPrice(string? model, IReadOnlyDictionary<string, Price> table)
     {
@@ -160,7 +159,7 @@ public static class Prices
     }
 
     /// <summary>
-    /// <c>usage_cost</c>: the cost of one model's usage in dollars; null when the model has no price. A positive
+    /// The cost of one model's usage in dollars; null when the model has no price. A positive
     /// <c>reported_cost</c> is returned as is; 0 or none is priced from the tokens; no tokens cost 0.
     /// </summary>
     public static double? UsageCost(string? model, JsonObject u, IReadOnlyDictionary<string, Price> table)
@@ -189,7 +188,7 @@ public static class Prices
         return tokens / 1_000_000;
     }
 
-    /// <summary><c>priced</c>: the usage by model with the field <c>cost</c>, the total cost and the models without a price.</summary>
+    /// <summary>The usage by model with the field <c>cost</c>, the total cost and the models without a price.</summary>
     public static (JsonObject Usage, double Total, List<string> Unknown) Priced(JsonObject usage, IReadOnlyDictionary<string, Price> table)
     {
         var output = new JsonObject();
@@ -219,6 +218,6 @@ public static class Prices
         return (output, total, unknown);
     }
 
-    /// <summary><c>float(x)</c> of a JSON value: numbers, bools and number strings; null when Python raises.</summary>
+    /// <summary>A JSON value as a number: numbers, booleans and strings of a number; null for anything else.</summary>
     internal static double? Float(JsonNode? node) => JsonRead.Float(node);
 }

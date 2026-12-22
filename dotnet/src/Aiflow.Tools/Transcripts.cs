@@ -9,12 +9,12 @@ namespace Aiflow.Tools;
 
 /// <summary>
 /// Claude Code transcripts (<c>~/.claude/projects/*/&lt;session&gt;.jsonl</c> and the subagent logs next to them): usage,
-/// the conversation for reading, background commands, the path and the age (<c>aiflow_usage.py</c>). The Claude folder
-/// is <c>CLAUDE_CONFIG_DIR</c> or <c>~/.claude</c>, read at each call.
+/// the conversation for reading, background commands, the path and the age. The Claude folder is
+/// <c>CLAUDE_CONFIG_DIR</c> or <c>~/.claude</c>, read at each call.
 /// </summary>
 public static partial class Transcripts
 {
-    /// <summary><c>MESSAGE_CHARS</c>: a longer message is cut (a task text can be huge, the panel shows the conversation).</summary>
+    /// <summary>A longer message is cut (a task text can be huge, the panel shows the conversation).</summary>
     public const int MessageChars = 20_000;
 
     /// <summary>How many messages with usage stay in memory over all transcripts.</summary>
@@ -37,7 +37,7 @@ public static partial class Transcripts
     }
 
     /// <summary>
-    /// <c>session_messages</c>: every message with usage of a Claude session and its subagents: id → message.
+    /// Every message with usage of a Claude session and its subagents: id → message.
     /// <paramref name="since"/>: logs not changed since then are skipped, they hold no later messages.
     /// </summary>
     public static OrderedDictionary<string, SessionMessage> SessionMessages(string? sessionId, DateTimeOffset? since = null,
@@ -111,7 +111,7 @@ public static partial class Transcripts
         Tools.Usage.Int((JsonRead.Or(u["cache_creation"], null) as JsonObject)?["ephemeral_1h_input_tokens"]),
         at);
 
-    /// <summary><c>last_words</c>: the start of the session's last message: where it stopped and what it waits for.</summary>
+    /// <summary>The start of the session's last message: where it stopped and what it waits for.</summary>
     public static string LastWords(string? sessionId, int limit = 420)
     {
         if (Sessions.HostedSessions.ToolOf(sessionId) is not null)
@@ -147,7 +147,7 @@ public static partial class Transcripts
     }
 
     /// <summary>
-    /// <c>transcript_usage</c>: the session's usage by model, with its subagents. <paramref name="seen"/> holds ids of
+    /// The session's usage by model, with its subagents. <paramref name="seen"/> holds ids of
     /// messages counted in other sessions of the task (a resumed session copies the history of the previous one).
     /// <c>cycles</c> are the model cycles of the session itself, <c>sub_cycles</c> of its subagents. With
     /// <paramref name="step"/> ("message time → board step") the answer has <c>steps</c>:
@@ -241,7 +241,7 @@ public static partial class Transcripts
         return result;
     }
 
-    /// <summary><c>transcript_age_minutes</c>: minutes since the session last wrote its transcript; null without one.</summary>
+    /// <summary>Minutes since the session last wrote its transcript; null without one.</summary>
     public static double? AgeMinutes(string? sessionId, TimeProvider? clock = null)
     {
         if (string.IsNullOrEmpty(sessionId))
@@ -265,11 +265,11 @@ public static partial class Transcripts
         return times.Count > 0 ? (Time.Now(clock).UtcDateTime - times.Max()).TotalSeconds / 60 : null;
     }
 
-    /// <summary><c>transcript_written_at</c>: when the session last wrote its transcript (ISO, UTC); null without one.</summary>
+    /// <summary>When the session last wrote its transcript (ISO, UTC); null without one.</summary>
     public static string? WrittenAt(string? sessionId, TimeProvider? clock = null) =>
         AgeMinutes(sessionId, clock) is { } age ? Time.Iso(Time.Now(clock) - TimeSpan.FromMinutes(age)) : null;
 
-    /// <summary><c>transcript_path</c>: the session's transcript; of several, the one written last.</summary>
+    /// <summary>The session's transcript; of several, the one written last.</summary>
     public static string? Path(string? sessionId)
     {
         if (string.IsNullOrEmpty(sessionId) || Sessions.HostedSessions.ToolOf(sessionId) is not null)
@@ -292,7 +292,7 @@ public static partial class Transcripts
     }
 
     /// <summary>
-    /// <c>pending_background</c>: the session's background Bash commands it was not yet told the end of:
+    /// The session's background Bash commands it was not yet told the end of:
     /// <c>[{id, output, command}]</c>. The session learns the end from a <c>&lt;task-notification&gt;</c>, a stopped
     /// one from the answer of <c>TaskStop</c>; both name the task id.
     /// </summary>
@@ -413,7 +413,7 @@ public static partial class Transcripts
         return false;
     }
 
-    /// <summary><c>tool_line</c>: a tool call in one line: the name and the most telling argument.</summary>
+    /// <summary>A tool call in one line: the name and the most telling argument.</summary>
     public static string ToolLine(string name, JsonObject args)
     {
         foreach (var key in ToolLineKeys)
@@ -436,9 +436,9 @@ public static partial class Transcripts
     }
 
     /// <summary>
-    /// <c>subagent_files</c>: the subagent logs of the sessions: subagent id → path. A session the queue resumed is a
-    /// new conversation with a copy of the old one's history: its agent calls lie in the old session's folder, so
-    /// every session of the task is searched.
+    /// The subagent logs of the sessions: subagent id → path. A session the queue resumed is a new conversation with a
+    /// copy of the old one's history: its agent calls lie in the old session's folder, so every session of the task is
+    /// searched.
     /// </summary>
     public static Dictionary<string, string> SubagentFiles(IEnumerable<string?> sessionIds, TimeProvider? clock = null)
     {
@@ -464,7 +464,7 @@ public static partial class Transcripts
     }
 
     /// <summary>
-    /// <c>subagent_calls</c>: an Agent tool call → its subagent: <c>{tool_use_id: {"agent": id, "type": agent type}}</c>,
+    /// An Agent tool call → its subagent: <c>{tool_use_id: {"agent": id, "type": agent type}}</c>,
     /// from <c>agent-&lt;id&gt;.meta.json</c> next to the subagent log (<c>toolUseId</c>).
     /// </summary>
     public static Dictionary<string, JsonObject> SubagentCalls(IReadOnlyDictionary<string, string> files)
@@ -483,9 +483,9 @@ public static partial class Transcripts
     }
 
     /// <summary>
-    /// <c>transcript_messages</c>: the conversation of a Claude session for reading: messages of the person and the
-    /// queue, model answers, tool calls in one line, without thinking and tool output. <paramref name="related"/>: the
-    /// other sessions of the task, whose folders hold subagent logs of the copied history. → (the last
+    /// The conversation of a Claude session for reading: messages of the person and the queue, model
+    /// answers, tool calls in one line, without thinking and tool output. <paramref name="related"/>: the other
+    /// sessions of the task, whose folders hold subagent logs of the copied history. → (the last
     /// <paramref name="limit"/> messages, the total).
     /// </summary>
     public static (List<JsonObject> Messages, int Total) Messages(string? sessionId, int limit = 400,
@@ -514,7 +514,7 @@ public static partial class Transcripts
     }
 
     /// <summary>
-    /// <c>subagent_messages</c>: the conversation of a subagent of one of the task's sessions. → (the last
+    /// The conversation of a subagent of one of the task's sessions. → (the last
     /// <paramref name="limit"/> messages, the total, whether the log was found).
     /// </summary>
     public static (List<JsonObject> Messages, int Total, bool Found) SubagentMessages(string? agentId,
@@ -545,7 +545,7 @@ public static partial class Transcripts
             : configured;
     }
 
-    /// <summary><c>glob("projects/*/&lt;id&gt;.jsonl")</c>: the main transcripts, ordinal order.</summary>
+    /// <summary>The main transcripts of the session, <c>projects/*/&lt;id&gt;.jsonl</c>, ordinal order.</summary>
     internal static List<string> MainFiles(string sessionId) => Glob(sessionId + ".jsonl");
 
     /// <summary>The last <paramref name="bytes"/> bytes of the file as text (a cut UTF-8 sequence becomes U+FFFD); null on an error.</summary>
@@ -565,7 +565,7 @@ public static partial class Transcripts
         }
     }
 
-    /// <summary><c>text[:n]</c> by code points, as Python slices a <c>str</c>.</summary>
+    /// <summary>The first <paramref name="n"/> code points of the text.</summary>
     internal static string Head(string text, int n)
     {
         if (n <= 0)
@@ -590,10 +590,10 @@ public static partial class Transcripts
         return text;
     }
 
-    /// <summary><c>text[:MESSAGE_CHARS] + "\n…"</c> when the text is longer.</summary>
+    /// <summary>The first <see cref="MessageChars"/> code points and "…" on a new line when there are more.</summary>
     internal static string Cut(string text) => CodePoints(text) > MessageChars ? Head(text, MessageChars) + "\n…" : text;
 
-    // len(text) of a Python str
+    // the length in code points, not UTF-16 units
     private static int CodePoints(string text)
     {
         var n = text.Length;
@@ -609,7 +609,7 @@ public static partial class Transcripts
         return n;
     }
 
-    // os.path.getmtime: a missing file raises
+    // the time of the last write; a missing file throws
     private static DateTime MTime(string path)
     {
         var info = new FileInfo(path);
@@ -621,7 +621,7 @@ public static partial class Transcripts
     private static FileStream Open(string path) =>
         new(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
 
-    // open(path, encoding="utf-8", errors="replace"), line by line (\n, \r and \r\n)
+    // the file as UTF-8 (a broken sequence becomes U+FFFD), line by line (\n, \r and \r\n)
     private static IEnumerable<string> ReadLines(string path)
     {
         using var reader = new StreamReader(Open(path), Utf8, detectEncodingFromByteOrderMarks: false);
@@ -631,8 +631,8 @@ public static partial class Transcripts
         }
     }
 
-    // _transcripts: the logs of the session in projects/*/<id>.jsonl. The folders are scanned once in a few seconds, not
-    // globbed per session: a glob over hundreds of project folders per session made the daily stats take 10-20 s.
+    // the logs of the session in projects/*/<id>.jsonl. The folders are scanned once in a few seconds, not globbed per
+    // session: a glob over hundreds of project folders per session made the daily stats take 10-20 s.
     private static List<string> TranscriptFiles(string sessionId, TimeProvider? clock)
     {
         clock ??= TimeProvider.System;
@@ -677,8 +677,8 @@ public static partial class Transcripts
         return got.Index.TryGetValue(sessionId, out var files) ? [.. files] : [];
     }
 
-    // glob(projects/*/<parts>): the folders of projects/ that are not hidden, ordinal order; the last part is a file
-    // name or "*.jsonl"
+    // the files projects/*/<parts> in the folders of projects/ that are not hidden, ordinal order; the last part is a
+    // file name or "*.jsonl"
     private static List<string> Glob(params string[] parts)
     {
         var output = new List<string>();
@@ -709,7 +709,7 @@ public static partial class Transcripts
         return output;
     }
 
-    // glob(folder/<prefix>*<suffix>): files that are not hidden, ordinal order
+    // the files <prefix>*<suffix> of the folder that are not hidden, ordinal order
     private static IEnumerable<string> Matching(string folder, string prefix, string suffix)
     {
         try
@@ -726,8 +726,8 @@ public static partial class Transcripts
         }
     }
 
-    // _transcript_file: the conversation of one Claude log. An agent call whose log is found (calls) carries its id: the
-    // panel shows the subagent's conversation by a button.
+    // the conversation of one Claude log. An agent call whose log is found (calls) carries its id: the panel
+    // shows the subagent's conversation by a button.
     private static List<JsonObject> TranscriptFile(string path, IReadOnlyDictionary<string, JsonObject>? calls = null)
     {
         var output = new List<JsonObject>();

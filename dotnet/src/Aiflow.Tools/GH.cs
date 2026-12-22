@@ -5,80 +5,76 @@ using Aiflow.Core;
 
 namespace Aiflow.Tools;
 
-/// <summary>GitHub as the queue uses it: every public method of <c>GH</c> with Python's names.</summary>
+/// <summary>GitHub as the queue uses it.</summary>
 public interface IGh : IPlanGh
 {
-    /// <summary><c>call(*args, timeout)</c>: runs gh with the retry of network failures.</summary>
+    /// <summary>Runs gh with the retry of network failures.</summary>
     ProcessResult Call(IReadOnlyList<string> args, int timeout = 60);
 
-    /// <summary><c>json(*args)</c>: the JSON output of gh; throws <see cref="AiflowError"/> when gh fails.</summary>
+    /// <summary>The JSON output of gh; throws <see cref="AiflowError"/> when gh fails.</summary>
     JsonNode? Json(params string[] args);
 
-    /// <summary><c>prefetch</c>: the state of all PRs of a pass in GraphQL requests of 20, as <c>gh pr view --json</c>.</summary>
+    /// <summary>The state of all PRs of a pass in GraphQL requests of 20, as <c>gh pr view --json</c>.</summary>
     void Prefetch(IEnumerable<int> numbers);
 
     /// <summary>
-    /// <c>lines_batch</c>: one GraphQL request for the line counts; {number: PR} found, {number: null} no such PR; a
-    /// number that the answer does not have is left out.
+    /// One GraphQL request for the line counts; {number: PR} found, {number: null} no such PR; a number that the
+    /// answer does not have is left out.
     /// </summary>
     Dictionary<int, JsonObject?> LinesBatch(IEnumerable<int> numbers);
 
-    /// <summary><c>seen</c>: the PR from the prefetch of this pass, without a gh call.</summary>
+    /// <summary>The PR from the prefetch of this pass, without a gh call.</summary>
     JsonObject? Seen(int number);
 
-    /// <summary><c>forget</c>.</summary>
     void Forget(int number);
 
-    /// <summary><c>behind</c>: how many commits <paramref name="head"/> is behind <paramref name="base"/>; null: unknown.</summary>
+    /// <summary>How many commits <paramref name="head"/> is behind <paramref name="base"/>; null: unknown.</summary>
     int? Behind(string @base, string head);
 
-    /// <summary><c>pr_files</c>: the files a PR changes; null: unknown.</summary>
+    /// <summary>The files a PR changes; null: unknown.</summary>
     HashSet<string>? PrFiles(int number);
 
-    /// <summary><c>create_label</c>: creates (or updates) a queue label.</summary>
+    /// <summary>Creates (or updates) a queue label.</summary>
     ProcessResult CreateLabel(string name);
 
-    /// <summary><c>remove_label</c>.</summary>
     void RemoveLabel(int number, string label);
 
-    /// <summary><c>repo_url</c>: the URL of the repository; "" when gh cannot tell it.</summary>
+    /// <summary>The URL of the repository; "" when gh cannot tell it.</summary>
     string RepoUrl();
 
     /// <summary>
-    /// <c>push_runs</c>: for each workflow that runs on push, its newest run of push or <c>workflow_dispatch</c>;
-    /// [] no such workflow, null gh did not answer.
+    /// For each workflow that runs on push, its newest run of push or <c>workflow_dispatch</c>; [] no such workflow,
+    /// null gh did not answer.
     /// </summary>
     List<JsonObject>? PushRuns(string branch);
 
-    /// <summary><c>last_push_run</c>: the CI state of a branch: red when one workflow of <see cref="PushRuns"/> is red.</summary>
+    /// <summary>The CI state of a branch: red when one workflow of <see cref="PushRuns"/> is red.</summary>
     JsonObject? LastPushRun(string branch, IReadOnlyList<JsonObject>? runs = null);
 
-    /// <summary><c>outage</c>: the parts of GitHub with an outage that keeps CI from starting; null: unknown.</summary>
+    /// <summary>The parts of GitHub with an outage that keeps CI from starting; null: unknown.</summary>
     List<string>? Outage();
 
-    /// <summary><c>runners</c>: self-hosted runners (online count, offline names); null: none or unknown.</summary>
+    /// <summary>Self-hosted runners (online count, offline names); null: none or unknown.</summary>
     (int Online, List<string> Offline)? Runners();
 
     /// <summary>
-    /// <c>infra_failure</c>: the build failed not because of the code: no failed step in a failed job (a runner), or a
-    /// network error in the log of every failed job. Null: the code failed, or gh did not answer.
+    /// The build failed not because of the code: no failed step in a failed job (a runner), or a network error in the
+    /// log of every failed job. Null: the code failed, or gh did not answer.
     /// </summary>
     CiInfra? InfraFailure(long runId);
 
-    /// <summary><c>rerun_failed</c>.</summary>
     bool RerunFailed(long runId);
 
-    /// <summary><c>failed_log</c>: the excerpt of the log of the failed jobs, without time stamps.</summary>
+    /// <summary>The excerpt of the log of the failed jobs, without time stamps.</summary>
     string FailedLog(long runId, int budget = 3000);
 }
 
-/// <summary><c>GH</c> of <c>aiflow_tools.py</c>: the <c>gh</c> program in the project folder.</summary>
+/// <summary>The <c>gh</c> program in the project folder.</summary>
 public sealed partial class GH : IGh
 {
-    /// <summary><c>GITHUB_STATUS_URL</c>.</summary>
     public const string GithubStatusUrl = "https://www.githubstatus.com/api/v2/components.json";
 
-    /// <summary><c>OUTAGE_COMPONENTS</c>: an outage of these is why CI does not appear on a PR.</summary>
+    /// <summary>An outage of these is why CI does not appear on a PR.</summary>
     public static readonly IReadOnlyList<string> OutageComponents = ["Actions", "Webhooks", "Pull Requests"];
 
     private static readonly HttpClient SharedHttp = new() { Timeout = TimeSpan.FromSeconds(10) };
@@ -110,12 +106,12 @@ public sealed partial class GH : IGh
 
     public string Bin { get; }
 
-    /// <summary><c>GH(root)</c>: gh from PATH (<see cref="ProcessRunner.Need"/>).</summary>
+    /// <summary>GitHub through the <c>gh</c> from PATH (<see cref="ProcessRunner.Need"/>).</summary>
     public static GH Create(string root) => new(root, ProcessRunner.Need("gh"));
 
     /// <summary>
-    /// <c>gh_repo</c>: owner/name of the repository as GitHub has it now (after a rename the remote still has the old
-    /// one, and requests with a method do not follow the redirect); <c>{owner}/{repo}</c> when gh cannot tell it.
+    /// The owner/name of the repository as GitHub has it now (after a rename the remote still has the old one, and
+    /// requests with a method do not follow the redirect); <c>{owner}/{repo}</c> when gh cannot tell it.
     /// </summary>
     public static string GhRepo(string? cwd, IReadOnlyDictionary<string, string>? env = null, RunProcess? run = null,
         Func<string, string>? need = null, Action<TimeSpan>? sleep = null)
@@ -493,7 +489,7 @@ public sealed partial class GH : IGh
     private static string[] GraphqlArgs(string query, string owner, string name) =>
         ["api", "graphql", "-f", $"query={query}", "-F", $"owner={owner}", "-F", $"name={name}"];
 
-    // (json.loads(stdout or "{}").get("data") or {}).get("repository"); strict: not JSON throws, as in lines_batch
+    // data.repository of the answer, null without it; strict: text that is not JSON throws
     private static JsonObject? Repository(string stdout, bool strict = false)
     {
         JsonNode? parsed;

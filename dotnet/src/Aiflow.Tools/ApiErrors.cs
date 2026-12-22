@@ -11,9 +11,8 @@ namespace Aiflow.Tools;
 public sealed record LimitHit(string Text, string At, DateTimeOffset? Reset);
 
 /// <summary>
-/// API errors at the end of a Claude session (<c>reset_time</c>, <c>last_api_error</c>, <c>limit_error</c>,
-/// <c>transient_api_error</c> of <c>aiflow_usage.py</c>). Claude Code writes an API error into the transcript as a record
-/// with <c>isApiErrorMessage</c>.
+/// API errors at the end of a Claude session. Claude Code writes an API error into the transcript as a record with
+/// <c>isApiErrorMessage</c>.
 /// </summary>
 public static partial class ApiErrors
 {
@@ -23,7 +22,7 @@ public static partial class ApiErrors
         ["server_error", "overloaded_error", "overloaded", "unknown", "api_error", "timeout"];
 
     /// <summary>
-    /// <c>reset_time</c>: when the limit resets, by the words of Claude Code: "resets 1:50pm (America/New_York)",
+    /// When the limit resets, by the words of Claude Code: "resets 1:50pm (America/New_York)",
     /// "resets Dec 3, 9am". <paramref name="saidAt"/> is when it was said: a time without a date is the next one after
     /// it. The zone is the one in brackets; without it, or when it is unknown, the local offset at
     /// <paramref name="saidAt"/> (Claude Code writes the time in the zone of this machine). The result is UTC.
@@ -41,8 +40,8 @@ public static partial class ApiErrors
         var minute = m.Groups["m"].Success ? int.Parse(m.Groups["m"].Value, CultureInfo.InvariantCulture) : 0;
         var zone = m.Groups["tz"].Success ? Zone(m.Groups["tz"].Value.Trim()) : null;
 
-        // Python compares and shifts datetimes of one tzinfo by their wall time; the offset of the result is the
-        // zone's offset at that wall time (fold=0), or the fixed local offset when there is no zone
+        // the times are compared and shifted by their wall time; the offset of the result is the zone's offset at that
+        // wall time (see Offset), or the fixed local offset when there is no zone
         var local = zone is null ? saidAt.ToLocalTime() : TimeZoneInfo.ConvertTime(saidAt, zone);
         var wall = local.DateTime;
         DateTime at;
@@ -77,8 +76,8 @@ public static partial class ApiErrors
     }
 
     /// <summary>
-    /// <c>last_api_error</c>: the session's last turn ended in an API error → <c>{"error", "status", "text", "at"}</c>,
-    /// else null. The last record of the conversation counts: a session woken after the error no longer has it.
+    /// The session's last turn ended in an API error → <c>{"error", "status", "text", "at"}</c>, else null.
+    /// The last record of the conversation counts: a session woken after the error no longer has it.
     /// </summary>
     public static JsonObject? LastApiError(string? sessionId, TimeProvider? clock = null)
     {
@@ -119,8 +118,8 @@ public static partial class ApiErrors
     }
 
     /// <summary>
-    /// <c>limit_error</c>: the session stopped on the usage limit: its last turn ended in the API error
-    /// <c>rate_limit</c> (429). More reliable than the text of the session, where "limit" can be about the task.
+    /// The session stopped on the usage limit: its last turn ended in the API error <c>rate_limit</c> (429). More
+    /// reliable than the text of the session, where "limit" can be about the task.
     /// </summary>
     public static LimitHit? LimitError(string? sessionId, TimeProvider? clock = null)
     {
@@ -135,8 +134,8 @@ public static partial class ApiErrors
     }
 
     /// <summary>
-    /// <c>transient_api_error</c>: the turn ended in a failure of the connection to the API (no answer, 5xx, overload),
-    /// not in the limit or a refused request: the session can go on when the connection is back. → <c>{"text", "at"}</c>.
+    /// The turn ended in a failure of the connection to the API (no answer, 5xx, overload), not in the limit or a
+    /// refused request: the session can go on when the connection is back. → <c>{"text", "at"}</c>.
     /// </summary>
     public static JsonObject? TransientApiError(string? sessionId, TimeProvider? clock = null)
     {
@@ -154,13 +153,13 @@ public static partial class ApiErrors
         return null;
     }
 
-    // hit["error"] == "rate_limit" or hit["status"] == 429
+    // the error is rate_limit or the status is the number 429
     private static bool IsLimit(JsonObject hit) =>
         JsonRead.AsString(hit["error"]) == "rate_limit"
         || (hit["status"] is JsonValue v && v.GetValueKind() == JsonValueKind.Number
             && double.Parse(AiflowJson.NumberText(v), CultureInfo.InvariantCulture) == 429);
 
-    // int(status) if str(status or "").isdigit() else 0
+    // the status as a number (also a string of digits); 0 for anything else
     private static long Status(JsonNode? status)
     {
         var s = JsonRead.Truthy(status) ? JsonRead.Str(status) : string.Empty;
@@ -185,7 +184,7 @@ public static partial class ApiErrors
         }
     }
 
-    // utcoffset of the wall time with fold=0: an ambiguous time is the first one (the larger offset), a time in a gap
+    // the offset of the zone at the wall time: an ambiguous time is the first one (the larger offset), a time in a gap
     // takes the offset before the change
     private static TimeSpan Offset(TimeZoneInfo zone, DateTime wall)
     {
