@@ -70,6 +70,11 @@ public sealed class SearchGuardRulesTests
     [InlineData("grep -rn IImageShrinker ${TMP}/x", false)]
     [InlineData("grep -rn IImageShrinker $TMPDIR", false)]
     [InlineData("grep -rn IImageShrinker %TEMP%", false)]
+    [InlineData("ls 2>/dev/null; git grep -n IImageShrinker -- src", true)]
+    [InlineData("git grep -n IImageShrinker -- /tmp/x 2>&1", false)] // the stream number and the target are not paths
+    [InlineData("ls || grep -rn IImageShrinker", true)]
+    [InlineData("ls | grep -rn IImageShrinker", false)]
+    [InlineData("ls |\ngrep -rn IImageShrinker", true)] // the last operator decides: the newline ends the pipe
     public void OnlyRealTemporaryFoldersAreOpenToTreeSearch(string command, bool refused) => Assert.Equal(refused, Refused(command));
 
     [Fact]
