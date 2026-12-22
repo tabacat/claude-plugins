@@ -780,6 +780,62 @@ public sealed class DesktopTests : ServiceCase
     }
 
     [Fact]
+    public void Open_window_gives_the_sign_in_link_to_a_browser_and_the_plain_address_to_the_shell()
+    {
+        const string url = "http://127.0.0.1:8765/#open=a";
+        var started = new List<List<string>>();
+        var opened = new List<string>();
+        bool Start(List<string> command)
+        {
+            started.Add(command);
+            return true;
+        }
+
+        bool ShellOpen(string target)
+        {
+            opened.Add(target);
+            return true;
+        }
+
+        static string SignIn(string address) => "link of " + address;
+
+        ServiceState.OpenWindow(url, () => null, ShellOpen, () => ["msedge.exe"], desktop: () => "shell.exe", start: Start, signIn: SignIn);
+        ServiceState.OpenWindow(url, () => null, ShellOpen, () => ["msedge.exe"], start: Start, signIn: SignIn);
+        ServiceState.OpenWindow(url, () => null, ShellOpen, () => null, start: Start, signIn: SignIn);
+
+        Assert.Equal("--url=" + url, started[0][1]);
+        Assert.Equal("--app=link of " + url, started[1][1]);
+        Assert.Equal(["link of " + url], opened);
+    }
+
+    [Fact]
+    public void Open_window_passes_a_ready_sign_in_link_on_unchanged_and_not_to_the_installed_app()
+    {
+        const string link = "http://127.0.0.1:9100/signin?code=1.a.b";
+        var started = new List<List<string>>();
+        var opened = new List<string>();
+        bool Start(List<string> command)
+        {
+            started.Add(command);
+            return true;
+        }
+
+        bool ShellOpen(string target)
+        {
+            opened.Add(target);
+            return true;
+        }
+
+        ServiceState.OpenWindow(link, () => "aiflow.lnk", ShellOpen, () => ["msedge.exe"], desktop: () => "shell.exe", start: Start, signIn: ServiceState.SignInLink);
+        ServiceState.OpenWindow(link, () => "aiflow.lnk", ShellOpen, () => ["msedge.exe"], start: Start, signIn: ServiceState.SignInLink);
+        ServiceState.OpenWindow(link, () => "aiflow.lnk", ShellOpen, () => null, start: Start, signIn: ServiceState.SignInLink);
+
+        Assert.Equal("--url=" + link, started[0][1]);
+        Assert.Equal("--app=" + link, started[1][1]);
+        Assert.Equal([link], opened);
+    }
+
+    [Fact]
     public void Open_window_falls_back_without_a_word_when_the_desktop_shell_does_not_start()
     {
         var started = new List<string>();

@@ -12,13 +12,16 @@ public sealed class ReviewTextsTests
 {
     private const string At = "2026-12-13T08:00:00+00:00";
 
+    /// <summary>The input of people in a PR that has only comments.</summary>
+    private static List<JsonObject> Human(IReadOnlyList<JsonObject> comments, JsonObject? task = null, string? reviewLogin = null) =>
+        ReviewTexts.HumanInput(new PrInput(comments, [], [], () => new Dictionary<long, (string, bool)>()), null, task, reviewLogin);
+
     [Fact]
     public void CommentWithoutADateDoesNotBreakTheReview()
     {
-        // a review with an empty date: the latest mark is still found
         var late = Obj("""{"createdAt": "2026-11-21T10:00:00Z", "body": "поправь", "author": {"login": "me"}, "authorAssociation": "OWNER"}""");
-        var reviews = new[] { Obj("""{"submitted_at": ""}"""), Obj("""{"submitted_at": "2026-11-20T10:00:00Z"}""") };
-        Assert.Equal(["поправь"], ReviewTexts.HumanComments([late], reviews, null).Select(c => Py.Str(c["text"])));
+        var undated = Obj("""{"createdAt": "", "body": "<!-- ai-review-reply -->", "author": {"login": "me"}, "authorAssociation": "OWNER"}""");
+        Assert.Equal(["поправь"], Human([undated, late]).Select(c => Py.Str(c["text"])));
     }
 
     [Fact]
@@ -37,15 +40,15 @@ public sealed class ReviewTextsTests
     [Fact]
     public void CommentsOfAMovedAmendmentAreNotHumanComments()
     {
-        string Human(string rest) => ReviewTexts.HumanMarker + "\n" + rest;
+        string Marked(string rest) => ReviewTexts.HumanMarker + "\n" + rest;
         var bodies = new[]
         {
-            Human($"{Comments.AmendMarker}\n{Amendments.Marker(1)}\n**Addition**\n\nindicator"),
-            Human($"{Comments.AmendMarker}\n{Amendments.Marker(2)}\n**Addition**\n\nkeep it"),
-            Human("indicator\nmore"),
-            Human("please rename it"),
-            Human($"{Comments.AmendMarker}\n**Addition to the task, #1**\n\nindicator\nmore\n"),
-            Human($"{Comments.AmendMarker}\n**Дополнение к задаче №1**\n\nindicator\nmore\n"),
+            Marked($"{Comments.AmendMarker}\n{Amendments.Marker(1)}\n**Addition**\n\nindicator"),
+            Marked($"{Comments.AmendMarker}\n{Amendments.Marker(2)}\n**Addition**\n\nkeep it"),
+            Marked("indicator\nmore"),
+            Marked("please rename it"),
+            Marked($"{Comments.AmendMarker}\n**Addition to the task, #1**\n\nindicator\nmore\n"),
+            Marked($"{Comments.AmendMarker}\n**Дополнение к задаче №1**\n\nindicator\nmore\n"),
         };
         var comments = bodies.Select(b => new JsonObject
         {
@@ -54,11 +57,11 @@ public sealed class ReviewTextsTests
             ["author"] = new JsonObject { ["login"] = "u" },
             ["authorAssociation"] = "MEMBER",
         }).ToList();
-        var left = ReviewTexts.HumanComments(comments, [], null, Sample());
+        var left = Human(comments, Sample());
         Assert.Equal(2, left.Count);
         Assert.EndsWith("keep it", Py.Str(left[0]["text"]), StringComparison.Ordinal);
         Assert.EndsWith("rename it", Py.Str(left[1]["text"]), StringComparison.Ordinal);
-        Assert.Equal(6, ReviewTexts.HumanComments(comments, [], null).Count);
+        Assert.Equal(6, Human(comments).Count);
     }
 
     [Fact]
@@ -71,11 +74,11 @@ public sealed class ReviewTextsTests
             Comment("outsider", "CONTRIBUTOR", ReviewTexts.HumanMarker + "\nmarked outside request", "2026-12-13T10:02:00Z"),
             Comment("outsider", null, ReviewTexts.ReviewMarker + "\nreview lookalike", "2026-12-13T10:03:00Z"),
         };
-        Assert.Equal(["plain request"], ReviewTexts.HumanComments(comments, [], null).Select(c => Py.Str(c["text"])));
+        Assert.Equal(["plain request"], Human(comments).Select(c => Py.Str(c["text"])));
         // the review account is trusted without an association
         var bot = Comment("review-bot", null, ReviewTexts.HumanMarker + "\nfrom the review", "2026-12-13T10:04:00Z");
-        Assert.Single(ReviewTexts.HumanComments([bot], [], null, reviewLogin: "review-bot"));
-        Assert.Empty(ReviewTexts.HumanComments([bot], [], null));
+        Assert.Single(Human([bot], reviewLogin: "review-bot"));
+        Assert.Empty(Human([bot]));
     }
 
     [Fact]
@@ -86,7 +89,7 @@ public sealed class ReviewTextsTests
             Comment("owner", "OWNER", "please rename it", "2026-12-13T10:00:00Z"),
             Comment("outsider", "NONE", ReviewTexts.ReplyMarker + "\nfixed", "2026-12-13T10:05:00Z"),
         };
-        Assert.Equal(["please rename it"], ReviewTexts.HumanComments(comments, [], null).Select(c => Py.Str(c["text"])));
+        Assert.Equal(["please rename it"], Human(comments).Select(c => Py.Str(c["text"])));
     }
 
     [Fact]

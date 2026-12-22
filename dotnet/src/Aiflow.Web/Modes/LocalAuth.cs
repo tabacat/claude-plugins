@@ -15,12 +15,13 @@ namespace Aiflow.Server.Modes;
 /// <summary>
 /// The local panel of the service (the HTTP part of <c>aiflow_ui.py</c>): Kestrel listens on <c>127.0.0.1</c> only,
 /// every request must name <c>127.0.0.1</c> or <c>localhost</c> as its host, and every POST and DELETE carries the panel
-/// token in <c>X-Aiflow-Token</c>. No sign-in, cookies, antiforgery, database or node protocol. The terminals of the
-/// panel (<see cref="TerminalRoutes"/>) are only here.
+/// token in <c>X-Aiflow-Token</c>. The page and every read route need the sign-in cookie (<see cref="PanelSignIn"/>) or
+/// that header; a route is closed unless <see cref="IsPublic"/> names it. No antiforgery, database or node protocol. The
+/// terminals of the panel (<see cref="TerminalRoutes"/>) are only here.
 /// <paramref name="service"/>: the panel of the service. Only it has <c>POST /api/notify</c> (with CORS and the notify
 /// token instead of the panel token) and answers <c>service: true</c> in <c>/api/state</c>.
 /// <paramref name="demo"/>: the demo panel of <c>aiflow ui --demo</c> (<see cref="DemoPanel"/>): behind the Host and token
-/// checks it answers every API route the page reads with fixture data. Null for every other panel.
+/// checks it answers every API route the page reads with fixture data; it needs no sign-in. Null for every other panel.
 /// </summary>
 public sealed class LocalAuth(string token, int port, bool service = true, DemoPanel? demo = null) : AuthMode
 {
@@ -34,6 +35,9 @@ public sealed class LocalAuth(string token, int port, bool service = true, DemoP
     public static readonly TimeSpan WaitTimeout = TimeSpan.FromSeconds(25);
 
     private readonly byte[] _token = Encoding.UTF8.GetBytes(token);
+
+    // null: the demo panel, fixture data only
+    private readonly PanelSignIn? _signIn = demo is null ? new PanelSignIn(token) : null;
 
     public string Token => token;
 
@@ -59,6 +63,28 @@ public sealed class LocalAuth(string token, int port, bool service = true, DemoP
         var name = (host ?? string.Empty).Split(':')[0];
         return name is "127.0.0.1" or "localhost";
     }
+
+    /// <summary>
+    /// The paths that need no sign-in: the sign-in itself, the files of the installed app and the styles, modules and
+    /// fonts of the page, which hold no data (a browser asks for some of them without cookies). Exact and case-sensitive:
+    /// any other spelling needs the sign-in.
+    /// </summary>
+    public static bool IsPublic(string path)
+    {
+        if (path is PanelSignIn.Path or "/sw.js" or "/offline.html" or "/manifest.webmanifest")
+        {
+            return true;
+        }
+
+        var parts = path.Split('/');
+        return parts is ["", ("fonts" or "vendor" or "css" or "js"), { Length: > 0 }]
+            or ["", "terminal", ("fonts" or "vendor" or "css" or "js"), { Length: > 0 }]
+            || (parts is ["", var icon] && icon.StartsWith("icon-", StringComparison.Ordinal) && icon.EndsWith(".png", StringComparison.Ordinal));
+    }
+
+    // the two addresses that a browser opens without headers: the WebSocket of a terminal and the events of a session
+    private static bool TokenInAddress(string path) =>
+        path.Split('/') is ["", "api", "terminal", { Length: > 0 }, "ws"] or ["", "api", "session", { Length: > 0 }, "events"];
 
     public override void AddServices(WebApplicationBuilder builder)
     {
@@ -103,6 +129,12 @@ public sealed class LocalAuth(string token, int port, bool service = true, DemoP
             return;
         }
 
+        if (_signIn is not null && !notify && !SignedIn(context, _signIn))
+        {
+            await RefuseAsync(context);
+            return;
+        }
+
         if (demo is not null && await demo.TryHandleAsync(context, TokenOk))
         {
             return;
@@ -129,7 +161,7 @@ public sealed class LocalAuth(string token, int port, bool service = true, DemoP
         SessionRoutes.Map(api, TokenOk);
         PanelLogRoutes.Map(api);
         api.Map("/{**path}", () => Results.Json(new { error = "not found" }, statusCode: StatusCodes.Status404NotFound));
-        app.MapLocalPanel(token);
+        app.MapLocalPanel(token, _signIn);
     }
 
     /// <summary>Any JSON value, no size cap; an empty body is <c>{}</c>, bad JSON is 400 with the parser's message.</summary>
@@ -227,6 +259,25 @@ public sealed class LocalAuth(string token, int port, bool service = true, DemoP
     }
 
     private bool TokenOk(string given) => CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(given), _token);
+
+    // the sign-in rule, for every request but /api/notify
+    private bool SignedIn(HttpContext context, PanelSignIn signIn)
+    {
+        var request = context.Request;
+        var path = request.Path.Value ?? string.Empty;
+        return IsPublic(path) || signIn.SignedIn(request) || TokenOk(request.Headers[TokenHeader].ToString())
+            || (TokenInAddress(path) && TokenOk(request.Query["token"].LastOrDefault() ?? string.Empty));
+    }
+
+    // no sign-in: the sign-in page in place of a page, 403 for the rest
+    private static Task RefuseAsync(HttpContext context)
+    {
+        var path = context.Request.Path.Value ?? string.Empty;
+        var page = path == "/" || path.Split('/') is ["", "terminal", { Length: > 0 }];
+        return page && (HttpMethods.IsGet(context.Request.Method) || HttpMethods.IsHead(context.Request.Method))
+            ? PanelEndpoints.SignInPage(context, stale: false).ExecuteAsync(context)
+            : ForbidAsync(context, json: context.Request.Path.StartsWithSegments("/api"));
+    }
 
     private static Task ForbidAsync(HttpContext context, bool json)
     {

@@ -285,4 +285,21 @@ public abstract class ProjectCase : PromptTests
         Tick();
         Assert.Equal("in_progress", State(tid));
     }
+
+    /// <summary>A review round approved the commit <paramref name="head"/>: the record <c>approved.json</c> and the report.</summary>
+    protected void Approve(string tid, int pr, string? head = null)
+    {
+        WriteApproval(tid, head ?? $"sha{pr}");
+        Report(tid, "worker", "approved", pr);
+    }
+
+    /// <summary>Writes <c>approved.json</c> of the task, as <c>aiflow review</c> does.</summary>
+    protected void WriteApproval(string tid, string head) => PyJson.Write(Store.ApprovedPath(tid), new JsonObject
+    {
+        ["patch_id"] = "abc",
+        ["round"] = 1,
+        ["head"] = head,
+        ["at"] = Ago(0),
+        ["amendments"] = 0,
+    });
 }

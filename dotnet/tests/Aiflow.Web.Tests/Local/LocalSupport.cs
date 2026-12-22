@@ -91,7 +91,8 @@ public sealed class LocalHost : IAsyncDisposable
     {
         App = app;
         Addresses = addresses;
-        Client = new HttpClient { BaseAddress = new Uri(addresses[0]) };
+        // no cookies of its own and no redirects: a test says what a request carries and sees each answer
+        Client = new HttpClient(new HttpClientHandler { UseCookies = false, AllowAutoRedirect = false }) { BaseAddress = new Uri(addresses[0]) };
     }
 
     public WebApplication App { get; }
@@ -102,12 +103,12 @@ public sealed class LocalHost : IAsyncDisposable
     public HttpClient Client { get; }
 
     /// <summary>Starts the server with the services of <paramref name="services"/> (the source and the target).</summary>
-    public static async Task<LocalHost> StartAsync(Action<IServiceCollection> services, bool service = true)
+    public static async Task<LocalHost> StartAsync(Action<IServiceCollection> services, bool service = true, string token = Token)
     {
         var builder = WebHost.CreateBuilder([]);
         builder.Logging.ClearProviders();
         services(builder.Services);
-        var app = WebHost.Build(builder, AuthMode.Local(Token, 0, service));
+        var app = WebHost.Build(builder, AuthMode.Local(token, 0, service));
         await app.StartAsync();
         var addresses = app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!
             .Addresses.ToList();
@@ -121,9 +122,15 @@ public sealed class LocalHost : IAsyncDisposable
         s.AddSingleton(target);
     });
 
-    public async Task<Reply> SendAsync(HttpMethod method, string path, string? body = null, string? token = Token, string? host = null)
+    public async Task<Reply> SendAsync(HttpMethod method, string path, string? body = null, string? token = Token, string? host = null,
+        string? cookie = null)
     {
         using var request = new HttpRequestMessage(method, path);
+        if (cookie is not null)
+        {
+            request.Headers.Add("Cookie", cookie);
+        }
+
         if (body is not null)
         {
             request.Content = new StringContent(body, Encoding.UTF8, "application/json");
@@ -143,7 +150,11 @@ public sealed class LocalHost : IAsyncDisposable
         return new Reply(response.StatusCode, await response.Content.ReadAsStringAsync(), response);
     }
 
-    public Task<Reply> GetAsync(string path, string? host = null) => SendAsync(HttpMethod.Get, path, token: null, host: host);
+    /// <summary>A read with the panel token, as the panel page sends it.</summary>
+    public Task<Reply> GetAsync(string path, string? host = null) => SendAsync(HttpMethod.Get, path, host: host);
+
+    /// <summary>A read without the token: a browser that is not signed in, or signed in with <paramref name="cookie"/>.</summary>
+    public Task<Reply> BrowseAsync(string path, string? cookie = null) => SendAsync(HttpMethod.Get, path, token: null, cookie: cookie);
 
     public Task<Reply> ActionAsync(string body, string? token = Token) => SendAsync(HttpMethod.Post, "/api/action", body, token);
 

@@ -1,7 +1,8 @@
 // The aiflow desktop shell: one window over the panel that the aiflow service serves on 127.0.0.1. The service starts
 // it (ServiceState.OpenWindow) with --url, --aiflow-exe and --home; a second start passes its address to the running
 // window and quits. Started without an address (the Start menu, a pin of the taskbar), the shell asks the service of
-// its home for the panel over its pipe (./channel) and starts `aiflow up` when nothing answers. The panel header is
+// its home for the panel over its pipe (./channel) and starts `aiflow up` when nothing answers. Each load of the panel
+// goes through a one-time sign-in link of the same pipe, so the window is always signed in. The panel header is
 // the title bar: the native window controls sit over its right edge. A console tab torn off the panel opens in a
 // window of its own (/terminal/<id>), frameless as well, which outlives the main window. The close button of the
 // main window hides it with the panel loaded; the shell quits when the service stops.
@@ -13,7 +14,7 @@ import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, nativeTheme, sc
 import { parseArgs } from "./args";
 import { parseBadge } from "./badge";
 import { placement } from "./bounds";
-import { nextStep, ping } from "./channel";
+import { nextStep, ping, ReadyLink, signInLink } from "./channel";
 import { isHexColor, isPanel, isTerminalWindow, outside } from "./nav";
 
 const OVERLAY_HEIGHT = 40;
@@ -39,11 +40,17 @@ function aiflowExe(given: string | undefined): string | undefined {
   return existsSync(near) ? near : undefined;
 }
 
-let target = args.url;
+const ready = new ReadyLink();
+// always the plain address of the panel, never a sign-in link
+let target = args.url ? ready.accept(args.url) : undefined;
 let exe = aiflowExe(args.aiflowExe);
 let win: BrowserWindow | null = null;
 let retry: NodeJS.Timeout | null = null;
 let waiting = false;
+// what the main window shows of the panel: nothing yet, the panel, or its sign-in page (401)
+let page: "none" | "panel" | "refused" = "none";
+// the last load: a sign-in link that comes after a newer load (or the waiting page) is dropped
+let loads = 0;
 // the user opened the shell without an address: it may start the service, once until the panel loads
 let mayStart = false;
 let startedUp = false;
@@ -124,11 +131,25 @@ function watchWhileHidden(): void {
   }, HIDDEN_PING_MS);
 }
 
+function show(address: string): void {
+  win?.loadURL(address).catch(() => {
+    // did-fail-load shows the waiting page
+  });
+}
+
+/** Loads the panel signed in: with the ready link of `--url`, else with a link that the service gives. */
 function load(url: string): void {
   stopRetry();
   waiting = false;
-  win?.loadURL(url).catch(() => {
-    // did-fail-load shows the waiting page
+  page = "none";
+  const turn = ++loads;
+  const link = ready.take(url);
+  if (link) {
+    show(link);
+    return;
+  }
+  void signInLink(home, url, RETRY_MS).then((address) => {
+    if (turn === loads) show(address);
   });
 }
 
@@ -136,6 +157,8 @@ function load(url: string): void {
 function showWaiting(): void {
   if (!win || waiting) return;
   waiting = true;
+  page = "none";
+  loads += 1;
   void win.loadFile(join(__dirname, "..", "static", "waiting.html"), { query: { lang: lang() } });
   stopRetry();
   retry = setInterval(() => void check(), RETRY_MS);
@@ -171,7 +194,7 @@ async function check(): Promise<void> {
       mayStart = false;
       startedUp = false;
       if (!win) createWindow(step.url);
-      else if (waiting || changed) load(step.url);
+      else if (waiting || changed || page === "refused") load(step.url);
       return;
     }
     if (step.startUp) startUp();
@@ -317,12 +340,15 @@ function createWindow(url: string | undefined): BrowserWindow {
     // -3: aborted (a new navigation replaced this one)
     if (isMainFrame && code !== -3 && isPanel(failed, origin())) showWaiting();
   });
+  contents.on("did-navigate", (_event, url, code) => {
+    if (isPanel(url, origin())) page = code === 401 ? "refused" : "panel";
+  });
   contents.on("before-input-event", (event, input) => {
     if (input.type !== "keyDown") return;
     const key = input.key.toLowerCase();
     if (key === "f5" || (input.control && key === "r")) {
       event.preventDefault();
-      if (waiting && target) load(target);
+      if ((waiting || page === "refused") && target) load(target);
       else contents.reload();
     } else if (input.control && input.shift && key === "i") {
       event.preventDefault();
@@ -340,7 +366,8 @@ function createWindow(url: string | undefined): BrowserWindow {
  * A second open: focus the window; an address with `#…` or of another service port is loaded in it. Without an
  * address (the Start menu, the taskbar) a window that waits asks the service again and may start it.
  */
-function reopen(url: string | undefined): void {
+function reopen(given: string | undefined): void {
+  const url = given ? ready.accept(given) : undefined;
   if (!win) {
     // before ready the whenReady callback creates the window
     if (!app.isReady()) {
@@ -358,7 +385,10 @@ function reopen(url: string | undefined): void {
   if (url) {
     const moved = new URL(url).origin !== origin();
     target = url;
-    if (moved || waiting || new URL(url).hash.length > 1) load(url);
+    const hash = new URL(url).hash.length > 1;
+    if (moved || waiting || ready.waits || page === "refused" || (hash && page === "none")) load(url);
+    // the panel is there: only its #… changes, a sign-in would load the page again and close its consoles
+    else if (hash) show(url);
   } else {
     // the panel may be of a service that is gone (aiflow down): ask again; the same address is not reloaded
     userStart();

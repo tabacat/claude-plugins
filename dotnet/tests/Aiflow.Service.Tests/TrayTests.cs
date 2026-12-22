@@ -117,6 +117,34 @@ public sealed class TrayTests : ServiceCase
         Assert.Equal("http://127.0.0.1:8765", Run(42, 0)); // the panel is off: the old address stays
     }
 
+    [SkippableFact]
+    public void Tray_reads_the_state_with_the_panel_token()
+    {
+        Skip.IfNot(OperatingSystem.IsWindows(), "the tray exists on Windows only");
+        Skip.If(Tray.PowerShell() is null, "no PowerShell");
+        var script = Tray.TrayPs;
+        var start = script.IndexOf("function Get-Tray", StringComparison.Ordinal);
+        var end = script.IndexOf("function Send-Action", start, StringComparison.Ordinal);
+        Assert.True(start > 0 && end > start, "Get-Tray was not found in the tray script");
+        var probe = Path.Combine(Home, "probe.ps1");
+        // the function of the script with a request that only says what it was asked for
+        File.WriteAllText(probe, "param([string]$Url, [string]$HomeDir)\nfunction Sync-Url { }\n"
+            + "function Invoke-Web([string]$Method, [string]$Uri, [string]$Body, [string]$Token) { return (@{ asked = \"$Method $Uri $Token\" } | ConvertTo-Json) }\n"
+            + script[start..end] + "[Console]::Out.Write((Get-Tray).asked)\n", new System.Text.UTF8Encoding(true));
+        var token = ServiceClient.PanelToken();
+        var info = new System.Diagnostics.ProcessStartInfo(Tray.PowerShell()!) { RedirectStandardOutput = true, UseShellExecute = false };
+        foreach (var a in new[] { "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", probe, "-Url", "http://127.0.0.1:8765", "-HomeDir", Home })
+        {
+            info.ArgumentList.Add(a);
+        }
+
+        using var p = System.Diagnostics.Process.Start(info)!;
+        var output = p.StandardOutput.ReadToEnd();
+        p.WaitForExit(30000);
+
+        Assert.Equal($"GET http://127.0.0.1:8765/api/tray {token}", output.Trim());
+    }
+
     [Fact]
     public void Script_ends_with_one_newline_after_the_last_command()
     {
