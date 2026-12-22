@@ -80,7 +80,8 @@ Change (in the project folder; `<id>` can also be `<project>/<id>` for a task of
 - `aiflow amend <id> "<text>"` — add the user's change to a task in work.
 - `aiflow after <id> <dep> [--remove]` — start a task only after another.
 - `aiflow retry <id>` — start a failed task again.
-- `aiflow model <id> --worker MODEL --worker-effort LEVEL` (also `--planner`, `--planner-effort`) — the models of a task.
+- `aiflow model <id> --worker MODEL --worker-effort LEVEL --worker-context SIZE` (also `--planner`,
+  `--planner-effort`, `--planner-context`) — the models and context window sizes (`200k`, `1M`) of a task.
 - `aiflow attach <id> <files>... [--note TEXT]` — give files to a task.
 - `aiflow pause [reason]`, `aiflow resume` — pause and resume the queue of the project.
 - `aiflow tick` — move the queue now instead of waiting for the service.

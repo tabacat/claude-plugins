@@ -35,4 +35,5 @@ first. This is a conversation in your session, not a plan.
   - only `--status done` with the result of the discussion;
   - `--status session`, when the user wants to do the work live together with an agent
     (interactively, with a running dev server): aiflow turns the task into an interactive session.
-    If the user named a model or an effort for it ("с опусом"), add `--model <alias>` and `--effort <level>`.
+    If the user named a model, an effort or a context window for it ("с опусом", "1M context"), add
+    `--model <alias>`, `--effort <level>` and `--context <tokens, e.g. 200k or 1M>`.

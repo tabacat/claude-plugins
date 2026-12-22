@@ -19,6 +19,41 @@ public sealed class ModelsAndStatesTests
         Assert.Contains("planner_model: 'bad name!'", e.Message, StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData("200k", "200000")]
+    [InlineData("1M", "1000000")]
+    [InlineData("400000", "400000")]
+    [InlineData(" 100K ", "100000")]
+    [InlineData("default", null)]
+    [InlineData("", null)]
+    public void CheckModelFieldReadsAContextSize(string text, string? tokens) =>
+        Assert.Equal(tokens, Models.CheckModelField("worker_context", text));
+
+    [Theory]
+    [InlineData("50k")]
+    [InlineData("2M")]
+    [InlineData("200")]
+    [InlineData("abc")]
+    [InlineData("1.5M")]
+    [InlineData("99999999999999999999")]
+    public void CheckModelFieldRefusesABadContextSize(string text)
+    {
+        var e = Assert.Throws<AiflowError>(() => Models.CheckModelField("planner_context", text));
+        Assert.Contains("planner_context", e.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ContextChoiceTakesTheTaskBeforeTheProject()
+    {
+        var cfg = Settings.DefaultConfig();
+        var t = new JsonObject { ["planner_context"] = "150000", ["worker_context"] = "1000000", ["complexity"] = "complex" };
+        Assert.Equal(150000, Models.ContextChoice(cfg, t, "planner"));
+        Assert.Equal(1000000, Models.ContextChoice(cfg, t, "worker"));
+        cfg["planner_context"] = 0;
+        Assert.Equal(150000, Models.ContextChoice(cfg, t, "planner"));
+        Assert.Equal(220000, Models.ContextChoice(cfg, new JsonObject { ["planner_context"] = null }, "worker"));
+    }
+
     [Fact]
     public void WorkerChoiceGoesByTaskThenOpusEffortThenComplexity()
     {

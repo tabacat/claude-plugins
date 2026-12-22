@@ -20,7 +20,7 @@ public static class AgentCommands
         var a = c.Args;
         var details = a.Str("details_file") is { Length: > 0 } file ? c.ReadText(file) : string.Empty;
         var rep = Reports.WriteReport(c.Root, a.Str("id")!, a.Str("role")!, a.Str("status")!, a.Int("pr"), a.Str("summary") ?? string.Empty,
-            details, a.Str("complexity"), a.Str("model"), a.Str("effort"), c.Clock);
+            details, a.Str("complexity"), a.Str("model"), a.Str("effort"), c.Clock, a.Str("context"));
         c.Print(L("Отчёт записан: ", "Report written: ") + $"{a.Str("id")} {Py.Str(rep["role"])} {Py.Str(rep["status"])}");
         // The planner removed a question from the plan and reported, but the service saw the report only in its turn
         // (up to 45 s): all that time the last notice said "the plan is ready, questions for you: 1".

@@ -8,8 +8,8 @@ public partial class Dispatcher
 {
     /// <summary>
     /// <c>to_session</c>: the planner (or the session of a question, a discussion) decided this is work together
-    /// with the user live: the task becomes an interactive session. The model comes from the report, else the one
-    /// named for the worker, else the planner's. The planner stops: the talk goes on in the worker's session.
+    /// with the user live: the task becomes an interactive session. The model, effort and context window come from the
+    /// report, else the ones named for the worker, else the planner's. The planner stops: the talk goes on in the worker's session.
     /// </summary>
     public void ToSession(JsonObject t, JsonObject rep)
     {
@@ -17,7 +17,7 @@ public partial class Dispatcher
         t["kind"] = "session";
         t["direct"] = true;
         t["interactive"] = true;
-        foreach (var field in new[] { "model", "effort" })
+        foreach (var field in new[] { "model", "effort", "context" })
         {
             if (Py.Truthy(rep[field]))
             {

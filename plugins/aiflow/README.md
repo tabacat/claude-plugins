@@ -849,6 +849,12 @@ The planner's estimate picks the worker's model (`worker_model` and `worker_effo
 
 The model of a single task: `aiflow model <id> --worker M`.
 
+The context window of a single task: `aiflow model <id> --worker-context 200k` (also `--planner-context`), or the
+task fields `planner_context` and `worker_context`; it wins over the project settings of the same names. The value
+is a number of tokens from 100000 to 1000000, also with `k` or `m`. It is the size at which the session compacts its
+context, and Claude Code caps it at the model's own window: `1M` needs a model with a 1M window (for Opus 4.6 and
+Sonnet 4.6 the name with `[1m]`). opencode does not use it.
+
 Each role also has a tool key: `planner_tool`, `worker_tool`, `discuss_tool`, `ask_tool`, `coordinator_tool`,
 `goal_tool` (all `claude`) and `reviewer_tool` (`opencode`), next to `<role>_model` and `<role>_effort`
 (`reviewer_effort` is new; `""` is the tool's default). The planner has two rows: `planner_tool`, `planner_model`

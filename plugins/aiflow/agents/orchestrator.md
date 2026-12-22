@@ -91,12 +91,14 @@ the panel button or `aiflow session-events <session id> --chat` in a terminal as
   cancelled task, create a new task through intake. The panel has the button «Дополнить».
 - `aiflow attach <id> <files…> [--note <text>]`: attach files the user names (a log, a screenshot, a
   file from another folder) to a running task. Its session gets their paths. The panel has «Добавить файлы…».
-- `aiflow model <id> [--planner M] [--planner-effort E] [--worker M] [--worker-effort E]`: set the
-  model and effort for a task, when the user names them directly ("let fable write the plan for X",
-  "worker on opus"). M is `fable`, `opus`, `sonnet`, `haiku` or a full id. `default` restores the
-  project setting. The setting applies to sessions that have not started. If the command warns
-  that the planner or the worker is already running, tell the user. For new tasks, set the model
-  in intake (fields `planner_model`, `worker_model`). Do not select or propose a model yourself.
+- `aiflow model <id> [--planner M] [--planner-effort E] [--planner-context C] [--worker M] [--worker-effort E]
+  [--worker-context C]`: set the model, effort and context window size for a task, when the user names them
+  directly ("let fable write the plan for X", "worker on opus", "give X a 1M context"). M is `fable`, `opus`,
+  `sonnet`, `haiku` or a full id. C is a number of tokens, also `200k` or `1M` (100000 to 1000000). `default`
+  restores the project setting. The setting applies to sessions that have not started. If the command warns
+  that the planner or the worker is already running, tell the user. For new tasks, set them in intake
+  (fields `planner_model`, `worker_model`, `planner_context`, `worker_context`). Do not select or propose a
+  model or a window size yourself.
 - `aiflow cancel <id>…`: cancel tasks, only when the user directly asked to cancel those tasks.
   A started task is cancelled completely: its sessions stop and its PR is closed (the branch
   stays). `--keep-pr` keeps the PR open. The panel has the button «Снять».

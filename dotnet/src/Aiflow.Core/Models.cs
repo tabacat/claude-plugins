@@ -1,16 +1,21 @@
+using System.Globalization;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 
 namespace Aiflow.Core;
 
-/// <summary>Which model and effort a session gets (<c>by_complexity</c>, <c>check_model_field</c>, <c>*_choice</c> of <c>aiflow_core.py</c>).</summary>
+/// <summary>Which model, effort and context window a session gets (<c>by_complexity</c>, <c>check_model_field</c>, <c>*_choice</c> of <c>aiflow_core.py</c>).</summary>
 public static partial class Models
 {
     /// <summary><c>EFFORTS</c>.</summary>
     public static readonly IReadOnlyList<string> Efforts = ["low", "medium", "high", "xhigh", "max"];
 
     /// <summary><c>MODEL_FIELDS</c>: the model settings a task may have.</summary>
-    public static readonly IReadOnlyList<string> ModelFields = ["planner_model", "planner_effort", "worker_model", "worker_effort"];
+    public static readonly IReadOnlyList<string> ModelFields =
+        ["planner_model", "planner_effort", "planner_context", "worker_model", "worker_effort", "worker_context"];
+
+    private const long MinContext = 100_000;
+    private const long MaxContext = 1_000_000;
 
     /// <summary>
     /// <c>by_complexity</c>: a model or effort setting is a dictionary <c>{"simple": …, "complex": …}</c> or one value for
@@ -28,7 +33,9 @@ public static partial class Models
 
     /// <summary>
     /// <c>check_model_field</c>: checks a model setting of a task. Empty and "default" mean "as the project settings
-    /// say" (null). Throws <see cref="AiflowError"/> for an unknown effort or a string that is not a model name.
+    /// say" (null). A context window is a number of tokens, also with <c>k</c> or <c>m</c> (<c>200k</c>, <c>1M</c>),
+    /// within 100 000..1 000 000; it is returned as digits. Throws <see cref="AiflowError"/> for an unknown effort, a
+    /// size that is not in that form or range, or a string that is not a model name.
     /// </summary>
     public static string? CheckModelField(string field, JsonNode? value)
     {
@@ -49,6 +56,13 @@ public static partial class Models
             return v.ToLowerInvariant();
         }
 
+        if (field == "context" || field.EndsWith("_context", StringComparison.Ordinal))
+        {
+            return ContextSize(v) ?? throw new AiflowError(Lang.L(
+                $"{field}: размер окна контекста — число токенов от 100000 до 1000000, можно с k или m (200k, 1M), а не {Py.Repr(v)}",
+                $"{field}: the context window size is a number of tokens from 100000 to 1000000, also with k or m (200k, 1M), not {Py.Repr(v)}"));
+        }
+
         if (!ModelName().IsMatch(v))
         {
             var r = Py.Repr(v);
@@ -63,6 +77,19 @@ public static partial class Models
     /// <summary><see cref="CheckModelField(string, JsonNode?)"/> for a string.</summary>
     public static string? CheckModelField(string field, string? value) =>
         CheckModelField(field, value is null ? null : JsonValue.Create(value));
+
+    // the number of tokens as digits, null when the text is not a size within the limits
+    private static string? ContextSize(string v)
+    {
+        var m = ContextText().Match(v);
+        if (!m.Success || !long.TryParse(m.Groups[1].Value, CultureInfo.InvariantCulture, out var n) || n > MaxContext)
+        {
+            return null;
+        }
+
+        n *= m.Groups[2].Value.ToLowerInvariant() switch { "k" => 1_000, "m" => 1_000_000, _ => 1 };
+        return n is >= MinContext and <= MaxContext ? n.ToString(CultureInfo.InvariantCulture) : null;
+    }
 
     /// <summary>
     /// <c>planner_choice</c>: the planner's model and effort: the task's, then the project's. The complexity is not
@@ -122,20 +149,21 @@ public static partial class Models
 
     /// <summary>
     /// <c>context_choice</c>: the context window of the role's session in tokens (<c>planner_context</c>,
-    /// <c>worker_context</c>), within 100 000..1 000 000; 0 is "do not set".
+    /// <c>worker_context</c>): the task's, then the project's, within 100 000..1 000 000; 0 is "do not set".
     /// </summary>
     public static long ContextChoice(JsonObject cfg, JsonObject t, string role)
     {
-        var value = role == "planner"
+        var project = role == "planner"
             ? cfg["planner_context"]
             : ByComplexity(cfg["worker_context"], Py.Str(Py.Or(t["complexity"], JsonValue.Create("simple"))));
+        var value = Py.Or(t[$"{role}_context"], project);
         var n = Py.Int(Py.Or(value, JsonValue.Create(0)));
         if (n is not { } size)
         {
             return 0;
         }
 
-        return size > 0 ? Math.Max(100000, Math.Min(size, 1000000)) : 0;
+        return size > 0 ? Math.Max(MinContext, Math.Min(size, MaxContext)) : 0;
     }
 
     /// <summary>
@@ -168,6 +196,9 @@ public static partial class Models
 
     [GeneratedRegex(@"^(?:claude-.+|fable|mythos|opus|opusplan|sonnet|haiku|best|default)(?:\[1m\])?$", RegexOptions.IgnoreCase)]
     private static partial Regex ClaudeModel();
+
+    [GeneratedRegex(@"^([0-9]+)([kKmM]?)$")]
+    private static partial Regex ContextText();
 
     /// <summary><c>MODEL_NAME_RE</c>: an alias (fable, opus, sonnet, haiku) or a full id.</summary>
     [GeneratedRegex(@"^[A-Za-z0-9][A-Za-z0-9._\-\[\]]{0,63}$")]

@@ -5,7 +5,7 @@ using static Aiflow.Core.Lang;
 
 namespace Aiflow.Commands;
 
-/// <summary><c>aiflow model</c>: the planner and worker model and effort of a task (<c>set_models</c>, <c>cmd_model</c>).</summary>
+/// <summary><c>aiflow model</c>: the planner and worker model, effort and context window of a task (<c>set_models</c>, <c>cmd_model</c>).</summary>
 public static class ModelCommand
 {
     public static int Run(CliContext c)
@@ -14,8 +14,8 @@ public static class ModelCommand
         var changes = new List<(string Field, string Value)>();
         foreach (var (field, dest) in new[]
                  {
-                     ("planner_model", "planner"), ("planner_effort", "planner_effort"), ("worker_model", "worker"),
-                     ("worker_effort", "worker_effort"),
+                     ("planner_model", "planner"), ("planner_effort", "planner_effort"), ("planner_context", "planner_context"),
+                     ("worker_model", "worker"), ("worker_effort", "worker_effort"), ("worker_context", "worker_context"),
                  })
         {
             if (a.Str(dest) is { } value)
@@ -38,7 +38,7 @@ public static class ModelCommand
     }
 
     /// <summary>
-    /// <c>set_models</c>: sets the model and effort of the planner and worker of a task (<c>default</c>: back to the
+    /// <c>set_models</c>: sets the model, effort and context window of the planner and worker of a task (<c>default</c>: back to the
     /// project settings). Works for the sessions that are not started yet. Returns the settings and the warnings.
     /// </summary>
     public static (JsonObject Settings, List<string> Notes) SetModels(Store store, string tid,
@@ -56,8 +56,9 @@ public static class ModelCommand
 
         if (clean.Count == 0)
         {
-            throw new AiflowError(L("укажите, что менять: --planner, --planner-effort, --worker или --worker-effort",
-                "say what to change: --planner, --planner-effort, --worker or --worker-effort"));
+            throw new AiflowError(L(
+                "укажите, что менять: --planner, --planner-effort, --planner-context, --worker, --worker-effort или --worker-context",
+                "say what to change: --planner, --planner-effort, --planner-context, --worker, --worker-effort or --worker-context"));
         }
 
         var tickLock = new FileLock(Path.Combine(store.Runs, "tick.lock"), staleMinutes: 15, clock);
