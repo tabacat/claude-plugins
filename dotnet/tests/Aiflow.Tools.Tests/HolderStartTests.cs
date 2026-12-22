@@ -283,6 +283,90 @@ public sealed class HolderStartTests : IDisposable
     }
 
     [Fact]
+    public void A_turn_of_agent_host_does_not_start_when_the_record_is_busy()
+    {
+        var spawned = 0;
+        var cli = new TurnCli(_root, _ => spawned++);
+        var sid = cli.Launch(new LaunchSpec { Name = "x", Prompt = "go" }).Sid!;
+        var gate = new FileLock(HostedSessions.RecordPath(sid) + ".lock");
+        var before = string.Empty;
+        cli.Preparing = () => // the resume has changed the record already, the turn has not
+        {
+            Assert.True(gate.Acquire());
+            before = File.ReadAllText(HostedSessions.RecordPath(sid));
+        };
+
+        var (none, error) = cli.Resume(sid, "more", new LaunchSpec());
+
+        Assert.Null(none);
+        Assert.Matches("занята|busy", error);
+        Assert.Equal(before, File.ReadAllText(HostedSessions.RecordPath(sid)));
+        Assert.Equal(1, spawned);
+        gate.Release();
+    }
+
+    [Fact]
+    public void A_turn_of_agent_host_that_started_succeeds_with_a_busy_record_and_writes_its_pid_later()
+    {
+        FileLock? gate = null;
+        var cli = new TurnCli(_root, s =>
+        {
+            if (gate is not null)
+            {
+                Assert.True(gate.Acquire());
+            }
+        });
+        var sid = cli.Launch(new LaunchSpec { Name = "x", Prompt = "go" }).Sid!;
+        gate = new FileLock(HostedSessions.RecordPath(sid) + ".lock");
+
+        Assert.Equal((sid, string.Empty), cli.Resume(sid, "more", new LaunchSpec()));
+
+        Assert.Null(Record(sid)["pid"]);
+        Assert.Equal("working", Py.AsString(cli.Sessions()[sid]["state"]));
+        gate.Release();
+
+        long? pid = null;
+        var final = HostedTurn.Run(sid, exec: (_, _, _, stdin, _, _) =>
+        {
+            Assert.Equal("more", stdin);
+            pid = Py.Int(Record(sid)["pid"]);
+            return 0;
+        });
+        Assert.Equal(Environment.ProcessId, pid);
+        Assert.Equal(HostedSessions.Idle, Py.AsString(final!["status"]));
+    }
+
+    // a CLI whose turns run in agent-host; Preparing runs in a turn before its change of the record
+    private sealed class TurnCli(string root, Action<string> spawning) : HostedCli(root, new HostedSeams
+    {
+        Aiflow = () => ["aiflow"],
+        Spawn = (cmd, _, _) =>
+        {
+            spawning(cmd[^1]);
+            return 999_999;
+        },
+        Alive = _ => false,
+        PanelRegistry = Path.Combine(root, "panel-attaches-test.json"),
+    })
+    {
+        public Action? Preparing { get; set; }
+
+        public override string Tool => FakeAgentCli.MyCli.Id;
+
+        public override IReadOnlyList<string> TurnArgs(JsonObject record, string prompt) => ["-"];
+
+        public override IReadOnlyList<string>? InteractiveArgs(JsonObject record) => null;
+
+        protected override IReadOnlyList<string>? Program() => ["mycli"];
+
+        protected override string Instructions(LaunchSpec spec, string sid) => string.Empty;
+
+        protected override string? NewThread() => "abc123";
+
+        protected override void Prepare(JsonObject record) => Preparing?.Invoke();
+    }
+
+    [Fact]
     public void A_turn_of_agent_host_goes_on_while_the_record_is_busy_and_writes_its_end_later()
     {
         var custom = new FakeAgentCli(FakeAgentCli.MyCli.Id, _root, runTurns: false, custom: FakeAgentCli.MyCli);
