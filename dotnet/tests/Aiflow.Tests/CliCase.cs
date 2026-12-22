@@ -219,13 +219,16 @@ public abstract class CliCase : IDisposable
         SpawnAfterMerge = (_, _) => Environment.ProcessId,
     };
 
+    /// <summary>The folder the runs start in.</summary>
+    protected virtual string CurrentFolder => Tmp;
+
     protected CliSeams Seams => new()
     {
         RepoRoot = RepoRoot,
         RepoRootOf = dir => Path.GetFullPath(dir).StartsWith(Path.GetFullPath(Root), StringComparison.OrdinalIgnoreCase)
             ? Root
             : throw new AiflowError("not a git repository"),
-        CurrentDirectory = () => Tmp,
+        CurrentDirectory = () => CurrentFolder,
         RunProcess = Runner.Run,
         Need = program => program,
         Sessions = root => Claude.With(root, Hosted),
