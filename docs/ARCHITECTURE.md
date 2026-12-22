@@ -65,15 +65,31 @@
 - `claude` (Claude Code CLI) — фоновые сессии задач. Без него и без `gh` проход очереди выполняет только
   команды очереди и падает с причиной (нода aiflow-server без Claude Code).
 - `gh` — PR, метки, CI.
-- `opencode` — ревьюер по умолчанию (`reviewer_tool`, `reviewer_model`). Ревьюер и проверка плана могут идти и на
+- `opencode` — ревьюер по умолчанию (`reviewer_tool`, `reviewer_model`). Ревьюер opencode (раунды кода и проверка
+  плана) — сессия держателя `aiflow-holder` с ролью `reviewer`/`plan_reviewer` и фиксированным запуском
+  (`Queue/Review/Reviewer.Hosted.cs`, `OpencodeCli.ReviewerLaunch`): права только на чтение, вопрос или запрос прав
+  получает ответ очереди, после вердикта держатель закрывается; следующий раунд продолжает ту же сессию по
+  `hosted_sid` из `reviewer.json`. Консоль ревьюера — `aiflow session-events <sid> --follow`. Ревьюер и проверка плана могут идти и на
   другом агентском CLI (`claude`, `codex`, `qwen`, `cursor`, свой): один неинтерактивный запуск только
-  для чтения на раунд (`Queue/Review/OneShotCommand.cs`, `Reviewer.OneShot.cs`). Antigravity CLI ревьюером быть не
+  для чтения на раунд (`Queue/Review/OneShotCommand.cs`, `Reviewer.OneShot.cs`; Codex — через
+  `aiflow-holder once` с `codex app-server`, песочница `read-only`). Antigravity CLI ревьюером быть не
   может (флаг `Reviews` каталога). Тесты настоящие CLI не запускают.
 - `codex`, `qwen`, `agy` (Antigravity CLI), `opencode`, `cursor-agent` (Cursor CLI) и свои CLI с командой
   продолжения — роли с сессией (планировщик, исполнитель, сессия, обсуждение, вопрос, координатор, цель) при
   `*_tool: codex|qwen|antigravity|opencode|cursor|custom-…`. Сессию ведёт сам aiflow (`Aiflow.Tools/Sessions/`:
   `SessionClis`, `HostedSessions`, `HostedCli` и `CodexCli`/`QwenCli`/`AntigravityCli`/`OpencodeCli`/`CursorCli`/
   `CustomSessionCli`, чтение логов — `HostedEvents`, `HostedEventReaders`, `HostedTurn`; ход —
-  `aiflow agent-host <sid>`), запись сессии помнит свой CLI. Хуки — `aiflow hook <имя> --cli <tool>`
-  (`Hooks/AgentCliHooks.cs`); у opencode, Cursor CLI и своих CLI хуков нет. Свой CLI без команды продолжения ролям с
+  `aiflow agent-host <sid>`), запись сессии помнит свой CLI. opencode, Codex и Antigravity CLI идут иначе: сессию
+  держит отдельная программа `aiflow-holder` (`holder/`, TypeScript на Bun, по одной на сессию, `HolderCli`; адаптер
+  выбирает `launch.harness`). Она поднимает свой `opencode serve` (HTTP), `codex app-server` (JSON-RPC на stdio) или
+  процесс `agy --input-format stream-json --output-format stream-json` (`holder/src/antigravity.ts`), пишет
+  единый лог событий `aiflow-events/1` (схема — `dotnet/protocol/session-events/`) и статус
+  записи, принимает команды по каналу `aiflow-holder-<sid>` (сообщение, ответ на вопрос, прерывание) и переживает
+  перезапуск сервиса. Простаивающую сессию она закрывает (`session_idle_minutes`). Панель читает лог через
+  `GET /api/session/<sid>/history` и `…/events` (SSE), команды шлёт действиями `session_*`: вкладка консоли такой
+  сессии — чат (`Panel/web/js/chat.js`, `css/chat.css`) вместо xterm; `open_session` отвечает `kind: "chat"`, строки
+  шагов держателя несут `chat: true`. Консоль CLI —
+  `aiflow session-events <sid> --follow`. Поправка к работающей сессии уходит в неё сообщением; agy сообщение
+  посреди хода не берёт (`HolderCli.SteersMidTurn`), и ему поправку отдаёт хук входящих. Хуки —
+  `aiflow hook <имя> --cli <tool>` (`Hooks/AgentCliHooks.cs`); у opencode, Cursor CLI и своих CLI хуков нет. Свой CLI без команды продолжения ролям с
   сессией недоступен. Gemini CLI убран из каталога: сохранённое `gemini` — неизвестный CLI.

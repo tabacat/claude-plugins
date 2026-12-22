@@ -246,8 +246,12 @@ public partial class Dispatcher
     }
 
     /// <summary>The command that opens the session in a terminal, for the texts of the events.</summary>
-    public static string OpenHint(string sid) =>
-        HostedSessions.ToolOf(sid) is null ? $"claude attach {sid}" : $"aiflow session-view {sid}";
+    public static string OpenHint(string sid) => HostedSessions.ToolOf(sid) switch
+    {
+        null => $"claude attach {sid}",
+        Aiflow.Core.CliTools.CliCatalog.Opencode => $"aiflow session-events {sid} --follow",
+        _ => $"aiflow session-view {sid}",
+    };
 
     /// <summary><c>adopt</c>: a new session entry of the role.</summary>
     public void Adopt(JsonObject t, string role, string sid, string name, JsonNode? model = null, JsonNode? effort = null,

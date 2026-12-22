@@ -96,6 +96,7 @@ public sealed partial class PanelActions
             ["project_groups"] = (_, b, _) => a.ProjectGroupsAction(b),
         };
         a.AddToolHandlers(handlers);
+        a.AddSessionHandlers(handlers);
         return handlers;
     }
 
@@ -479,6 +480,11 @@ public sealed partial class PanelActions
             }
 
             sid = Py.Str(entry["id"]);
+            if (HostedSessions.ToolOf(sid) is not null)
+            {
+                return OpenHostedSession(store, body, tid, t, sid, moved); // aiflow hosts it: no resume of Claude Code
+            }
+
             conversation = SessionTabs.ResumeId(t, sid);
             if (conversation is null && !IsAlive(entry))
             {
@@ -496,8 +502,11 @@ public sealed partial class PanelActions
             var last = t is null ? null : SessionTabs.TaskSession(t);
             if (t is not null && last is null && InPanel(body))
             {
-                // the tab waits for the session: the page calls again once the state shows one
-                return Ok(new JsonObject { ["terminal"] = null, ["kind"] = "none" });
+                // the tab waits for the session: the page calls again once the state shows one. The first session of a
+                // task is the planner's: when its CLI runs in the holder the tab is an empty chat already
+                return Ok(NextInHolder(store, t, "planner")
+                    ? new JsonObject { ["kind"] = "chat", ["sid"] = null, ["task"] = tid, ["role"] = "planner" }
+                    : new JsonObject { ["terminal"] = null, ["kind"] = "none" });
             }
 
             if (t is null || last is null)
@@ -558,7 +567,13 @@ public sealed partial class PanelActions
     private (int, JsonObject) OpenHostedSession(Store store, JsonObject body, string tid, JsonObject t, string sid, JsonObject moved)
     {
         JsonObject answer;
-        if (InPanel(body))
+        if (InPanel(body) && HostedSessions.Chat(sid, _c.HostedSeams?.Home))
+        {
+            // a session in the holder: the panel shows it as a chat over the session routes, no terminal; an ended one
+            // too (its history and «continue»), nothing is started
+            answer = new JsonObject { ["kind"] = "chat", ["sid"] = sid, ["task"] = tid, ["role"] = RoleOf(t, sid) };
+        }
+        else if (InPanel(body))
         {
             var info = Terminals().Open(new TerminalRequest("attach", PanelLinks.ProjectKey(store.Root), tid, sid,
                 HostedCwd(sid, store.Root), _c.Tabs.HostedCommand(sid))
@@ -580,6 +595,25 @@ public sealed partial class PanelActions
         }
 
         return Ok(answer);
+    }
+
+    // the role of a session of the task: the list it is in (a self-executed task has the planner session in both)
+    private static string RoleOf(JsonObject t, string sid) =>
+        ((string[])["planner", "worker"]).FirstOrDefault(r =>
+            ((t["sessions"] as JsonObject)?[r] as JsonArray)?.OfType<JsonObject>().Any(e => Py.AsString(e["id"]) == sid) == true)
+        ?? "worker";
+
+    // whether the CLI the queue chooses for the role of the task runs in the holder
+    private bool NextInHolder(Store store, JsonObject t, string role)
+    {
+        try
+        {
+            return SessionClis.HostedFor(Models.ToolChoice(store.Config(), t, role), store.Root, _c.HostedSeams) is HolderCli;
+        }
+        catch (AiflowError)
+        {
+            return false;
+        }
     }
 
     private static string HostedCwd(string sid, string fallback) =>
@@ -647,6 +681,16 @@ public sealed partial class PanelActions
         }
 
         var hosted = HostedSessions.ToolOf(sid) is not null;
+        if (hosted && HostedSessions.Chat(sid, home))
+        {
+            foreach (var trust in TrustTerminals(terminals))
+            {
+                terminals.Kill(trust.Id);
+            }
+
+            return Ok(new JsonObject { ["kind"] = "chat", ["sid"] = sid, ["role"] = "coordinator", ["started"] = started });
+        }
+
         var info = terminals.Open(new TerminalRequest("coordinator", HomeProject, null, sid, home,
             hosted ? _c.Tabs.HostedCommand(sid) : _c.Tabs.PanelCommand(sid, resume: false))
         {
@@ -678,6 +722,11 @@ public sealed partial class PanelActions
     {
         var (sid, started) = Coordinator.Open(store, SessionClis.Of(_c.Seams.Claude(store.Root), store.Root));
         var hosted = HostedSessions.ToolOf(sid) is not null;
+        if (InPanel(body) && hosted && HostedSessions.Chat(sid, _c.HostedSeams?.Home))
+        {
+            return Ok(new JsonObject { ["kind"] = "chat", ["sid"] = sid, ["role"] = "coordinator", ["started"] = started });
+        }
+
         if (InPanel(body))
         {
             // a new chat has a new sid and so a new terminal; the one of the old chat ends when its attach sees the stop
@@ -717,16 +766,25 @@ public sealed partial class PanelActions
         var want = Py.Truthy(body["sid"]) ? Py.Str(body["sid"]) : null;
         if (want is not null && t is not null)
         {
-            // a reviewer session of a step; the folder is the one of the run where it went
-            if (!ViewState.ReviewerSessions(store, tid).Any(s => Py.AsString(s["id"]) == want))
+            // a reviewer session of a step, by the CLI's own id or by its holder session (a running first turn is in
+            // phase.json only); the folder is the one of the run where it went
+            var entry = ViewState.ReviewerSessions(store, tid)
+                .FirstOrDefault(s => Py.AsString(s["id"]) == want || Py.AsString(s["hosted_sid"]) == want);
+            if (entry is null)
             {
                 return Error(400, L("такой сессии ревьюера у задачи нет", "the task has no such reviewer session"));
             }
 
-            var dirs = Usage.ReviewerRuns(store, tid)
-                .Where(r => Py.AsString(r["session"]) == want && Py.Truthy(r["dir"]))
-                .Select(r => Py.Str(r["dir"])).ToList();
-            run = new JsonObject { ["session"] = want, ["dir"] = dirs.Count > 0 ? dirs[^1] : run?["dir"]?.DeepClone() };
+            var mine = Usage.ReviewerRuns(store, tid)
+                .Where(r => Py.AsString(r["session"]) == want || Py.AsString(r["hosted_sid"]) == want).ToList();
+            var dirs = mine.Where(r => Py.Truthy(r["dir"])).Select(r => Py.Str(r["dir"])).ToList();
+            run = new JsonObject
+            {
+                ["session"] = entry["id"]?.DeepClone(),
+                ["dir"] = dirs.Count > 0 ? dirs[^1] : run?["dir"]?.DeepClone(),
+                ["hosted_sid"] = mine.Select(r => Py.AsString(r["hosted_sid"])).LastOrDefault(s => s is { Length: > 0 })
+                    ?? Py.AsString(entry["hosted_sid"]),
+            };
         }
 
         if (run is null)
@@ -734,10 +792,12 @@ public sealed partial class PanelActions
             return Error(400, L("у задачи ещё нет сессии ревьюера", "the task has no reviewer session yet"));
         }
 
+        var hosted = Py.AsString(run["hosted_sid"]) is { Length: > 0 } h ? h : null;
         // opencode finds the session by the project where it went
         var dir = Py.Truthy(run["dir"]) ? Py.Str(run["dir"]) : string.Empty;
         var where = dir.Length > 0 && Directory.Exists(dir) ? dir : store.Root;
-        var session = Py.Str(run["session"]);
+        // a reviewer in a holder: its events, read only; a run of the old `opencode run`: `opencode -s`
+        var session = hosted ?? Py.Str(run["session"]);
         // session_open covers the Claude sessions only: the opencode reviewer keeps its own default
         if (InPanel(body, followSetting: false))
         {
@@ -752,6 +812,12 @@ public sealed partial class PanelActions
 
         var title = L("ревьюер ", "reviewer ") + SessionTabs.SessionTitle(t, session);
         var tab = $"{(title.Length > 50 ? title[..50] : title)} · {(session.Length > 6 ? session[^6..] : session)}";
+        if (hosted is not null)
+        {
+            var at = _c.Tabs.OpenCommand(where, _c.Tabs.ReviewerCommand(hosted), tab);
+            return Ok(new JsonObject { ["where"] = at, ["command"] = SessionTabs.HostedManual(hosted) });
+        }
+
         var place = _c.Tabs.OpenTerminal(where, session, tab, tool: "opencode");
         return Ok(new JsonObject { ["where"] = place, ["command"] = $"opencode -s {session}" });
     }

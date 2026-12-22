@@ -24,6 +24,9 @@ public static partial class HostedSessions
 
     public const string Stopped = "stopped";
 
+    /// <summary>A session of a holder waits for an answer (a permission or a question): <c>waiting_for</c> says what.</summary>
+    public const string Waiting = "waiting";
+
     /// <summary>The folder of the records.</summary>
     public static string Dir(string? home = null) => Path.Combine(home ?? AiflowPaths.Home(), "sessions", "hosted");
 
@@ -179,18 +182,25 @@ public static partial class HostedSessions
             ["state"] = status switch
             {
                 Running => "working",
-                Failed => "blocked",
+                Failed or Waiting => "blocked",
                 Stopped => "stopped",
                 _ => "done",
             },
         };
-        if (status == Running && Py.Int(record["pid"]) is { } pid)
+        if (status is Running or Waiting && Py.Int(record["pid"]) is { } pid)
         {
             entry["pid"] = pid;
         }
         else if (status is Idle or Failed && Py.Int(record["pid"]) is { } last)
         {
             entry["pid"] = last; // a live session for the queue: it waits for its next turn
+        }
+
+        if (status == Waiting && record["waiting_for"] is JsonObject waiting)
+        {
+            // what the session asks, as Claude Code's `waitingFor`
+            var options = (waiting["options"] as JsonArray ?? []).Select(o => Py.Str(o)).Where(o => o.Length > 0).ToList();
+            entry["waitingFor"] = Py.Str(waiting["text"]) + (options.Count > 0 ? " [" + string.Join(" / ", options) + "]" : string.Empty);
         }
 
         if (status == Failed && Py.Truthy(record["error"]))
@@ -269,7 +279,24 @@ public static partial class HostedSessions
 
     /// <summary>The lines of the conversation of the session, read by the reader of its CLI.</summary>
     public static IEnumerable<HostedLine> Lines(string sid, string? home = null) =>
-        HostedEvents.ForSid(sid).Lines(Events(sid, home));
+        Reader(sid, home).Lines(Logged(sid, home));
+
+    /// <summary>The reader of the log of the session: by the format of its record, else by its CLI.</summary>
+    public static HostedEvents Reader(string sid, string? home = null) =>
+        Read(sid, home) is { } record ? HostedEvents.For(record) : HostedEvents.ForSid(sid);
+
+    /// <summary>The log in the unified format (<see cref="HolderEvents"/>) of the session.</summary>
+    public static bool Unified(string sid, string? home = null) => HolderEvents.IsFormat(Read(sid, home));
+
+    /// <summary>
+    /// Whether the panel shows the session as a chat: a hosted session whose record has the log in the unified format
+    /// (a session in the holder); any other id (Claude Code, an agent-host CLI) is false.
+    /// </summary>
+    public static bool Chat(string? sid, string? home = null) => ToolOf(sid) is not null && Unified(sid!, home);
+
+    // the events to read: a unified log keeps each id only at its last line
+    private static IEnumerable<JsonObject> Logged(string sid, string? home) =>
+        Unified(sid, home) ? HolderEvents.Latest(Events(sid, home)) : Events(sid, home);
 
     /// <summary>The lines of the session for a person (<see cref="HostedLine.Show"/>).</summary>
     public static IEnumerable<string> Shown(string sid, string? home = null) => Lines(sid, home).Select(l => l.Show).OfType<string>();
@@ -379,11 +406,48 @@ public static partial class HostedSessions
     private static IEnumerable<(int N, string Model, string? At, JsonObject Usage)> TurnUsages(string sid)
     {
         var model = Py.AsString(Read(sid)?["model"]) ?? "default";
-        var reader = HostedEvents.ForSid(sid);
+        var reader = Reader(sid);
+        var unified = Unified(sid);
         string? at = null;
         var n = 0;
-        foreach (var e in Events(sid))
+        JsonObject? steps = null; // a unified log: the usage of the steps of the open turn, given at its end
+        foreach (var e in Logged(sid, null))
         {
+            // a unified log can begin with the lines of the CLI of an older session (MixedEvents): those are read below
+            if (unified && MixedEvents.Unified(e))
+            {
+                switch (Py.AsString(e["kind"]))
+                {
+                    case "turn_start":
+                        n = (int)(Py.Int(e["turn"]) ?? n + 1);
+                        at = Py.AsString(e["at"]);
+                        steps = null;
+                        if (Py.AsString(e["model"]) is { Length: > 0 } m)
+                        {
+                            model = m;
+                        }
+
+                        break;
+                    case "turn_end" when steps is not null:
+                        yield return (n, model, at, steps);
+                        steps = null;
+                        break;
+                    default:
+                        if (reader.Usage(e) is { } step)
+                        {
+                            steps ??= new JsonObject { ["input"] = 0L, ["output"] = 0L, ["cache_read"] = 0L, ["cache_write"] = 0L };
+                            foreach (var (kind, value) in step)
+                            {
+                                steps[kind] = Usage.Int(steps[kind]) + Usage.Int(value);
+                            }
+                        }
+
+                        break;
+                }
+
+                continue;
+            }
+
             if (Py.AsString(e["aiflow"]) == "turn")
             {
                 n++;
@@ -421,14 +485,15 @@ public static partial class HostedSessions
             }
         }
 
-        var reader = HostedEvents.ForSid(sid);
+        var reader = Reader(sid);
         void Take(IEnumerable<HostedLine> lines, JsonObject? turn)
         {
             foreach (var line in lines)
             {
                 if (line.Who == "user" && turn is not null)
                 {
-                    at = turn["prompt_at"]?.DeepClone(); // the lines still open before it keep the time of their turn
+                    // the lines still open before it keep the time of their turn
+                    at = (MixedEvents.Unified(turn) ? turn["at"] : turn["prompt_at"])?.DeepClone();
                 }
 
                 if (line.Who != "error")
@@ -438,9 +503,11 @@ public static partial class HostedSessions
             }
         }
 
-        foreach (var e in Events(sid))
+        foreach (var e in Logged(sid, null))
         {
-            Take(reader.Feed(e), Py.AsString(e["aiflow"]) == "turn" ? e : null);
+            // a unified log can begin with the lines of the CLI of an older session (MixedEvents)
+            var turn = MixedEvents.Unified(e) ? Py.AsString(e["kind"]) == "turn_start" : Py.AsString(e["aiflow"]) == "turn";
+            Take(reader.Feed(e), turn ? e : null);
         }
 
         Take(reader.Flush(), null);

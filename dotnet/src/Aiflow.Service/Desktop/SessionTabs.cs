@@ -254,7 +254,13 @@ public sealed partial class SessionTabs(ServiceSeams seams)
     public IReadOnlyList<string> HostedCommand(string sid) =>
         Aiflow.Tools.Sessions.HostedSessions.ToolOf(sid) is null
             ? throw new AiflowError(L("некорректный id сессии", "invalid session id"))
-            : [.. Aiflow.Tools.Sessions.AiflowExe.Command() ?? [seams.Which("aiflow") ?? "aiflow"], "session-view", sid];
+            : [.. Aiflow.Tools.Sessions.AiflowExe.Command() ?? [seams.Which("aiflow") ?? "aiflow"], .. ViewArgs(sid)];
+
+    // a session in a holder has no TUI of aiflow: its events, read only, until the chat of the panel
+    private static string[] ViewArgs(string sid) =>
+        Aiflow.Tools.Sessions.HostedSessions.ToolOf(sid) == Aiflow.Core.CliTools.CliCatalog.Opencode
+            ? ["session-events", sid, "--follow"]
+            : ["session-view", sid];
 
     /// <summary>
     /// The command a person types to open a hosted session by hand: <c>aiflow session-view &lt;sid&gt;</c>. It opens the
@@ -264,7 +270,7 @@ public sealed partial class SessionTabs(ServiceSeams seams)
     public static string HostedManual(string sid) =>
         Aiflow.Tools.Sessions.HostedSessions.ToolOf(sid) is null
             ? throw new AiflowError(L("некорректный id сессии", "invalid session id"))
-            : $"aiflow session-view {sid}";
+            : "aiflow " + string.Join(' ', ViewArgs(sid));
 
     /// <summary>A hosted session in an external terminal, in its working folder. → where it was opened.</summary>
     public string OpenHosted(string root, string sid, string? title = null, bool exact = false, bool reuse = true)
@@ -298,11 +304,18 @@ public sealed partial class SessionTabs(ServiceSeams seams)
     }
 
     /// <summary>
-    /// The command of a reviewer session in a terminal of the panel: <c>opencode -s</c>. The same checks as
-    /// <see cref="OpenTerminal"/> with <c>tool</c> <c>opencode</c>.
+    /// The command of a reviewer session in a terminal of the panel. A holder session (<c>opencode-…</c>, the reviewer
+    /// of today): <see cref="HostedCommand"/>, its events read only (<c>aiflow session-events &lt;sid&gt; --follow</c>).
+    /// A session of the old <c>opencode run</c>: <c>opencode -s</c>, with the same checks as <see cref="OpenTerminal"/>
+    /// with <c>tool</c> <c>opencode</c>.
     /// </summary>
     public IReadOnlyList<string> ReviewerCommand(string sid)
     {
+        if (Aiflow.Tools.Sessions.HostedSessions.ToolOf(sid) is not null)
+        {
+            return HostedCommand(sid);
+        }
+
         if (!SessionIdRegex().IsMatch(sid))
         {
             throw new AiflowError(L("некорректный id сессии", "invalid session id"));

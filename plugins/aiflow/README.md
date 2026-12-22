@@ -842,34 +842,48 @@ Session roles (planner, worker, session, discuss, ask, coordinator, goal) run on
 Antigravity CLI, opencode, Cursor CLI or a CLI you added with a continuation command (an added CLI without one is
 refused for them). The home coordinator follows `coordinator_tool` of the defaults. A session remembers its
 CLI: a wake, stop, attach or removal uses that CLI even after the setting changes, so one task can mix CLIs (for
-example the planner on Codex, the worker on Claude Code); a new setting applies from the next new session. On
-Codex aiflow runs the session itself (`codex exec`, resumed with `codex exec resume`): it creates the worktree
-`.claude/worktrees/<id>` with `git worktree add`, passes the role model, the effort (only levels of the
-catalogue) and a short preamble, and wakes the queue when a turn ends. A crashed turn becomes a failed turn with
-the last lines of its log. The panel console shows the running turn read-only, then opens `codex resume`
-interactively (outside the panel: `aiflow session-view <sid>`). The panel shows the conversation and the task
-usage of the session; tokens come from the event log, and the cost appears only when `prices` has the model. A
-Claude model left in the role row (`opus`, `sonnet`, `claude-…`) is not passed to Codex: it keeps its default
-model.
+example the planner on Codex, the worker on Claude Code); a new setting applies from the next new session.
+
+On opencode (2 or 1), Codex and Antigravity CLI a small program, `aiflow-holder`, holds the session: it runs its own
+`opencode serve`, `codex app-server` or `agy` process in stream-json mode, writes every message, tool call and
+question into one event log and keeps working when the aiflow service restarts. An amendment to a working session
+goes into it at once (on Codex into the running turn; Antigravity CLI: see below). A question of the agent (a permission or a choice) puts the session in the state "waiting" until
+it gets an answer, and the answer goes back into the same turn. A session without messages for
+`session_idle_minutes` (30 by default) closes; the next message opens it again on the same conversation. Outside
+the panel `aiflow session-events <sid> --follow` shows the session read-only.
+
+On Codex aiflow creates the worktree `.claude/worktrees/<id>` with `git worktree add`, passes the role model, the
+effort (only levels of the catalogue), the context ceiling and a short preamble, and wakes the queue when a turn
+ends. The panel shows the conversation and the task usage of the session; tokens come from the event log, and the
+cost appears only when `prices` has the model. A Claude model left in the role row (`opus`, `sonnet`, `claude-…`)
+is not passed to Codex: it keeps its default model. There is no `codex exec` and no `codex resume` console any more;
+the logs of older Codex sessions stay readable.
 
 Limitations on Codex:
-- The sandbox is `workspace-write` with network access and no approval prompts; `bypassPermissions` gives
-  `danger-full-access`. `acceptEdits` never asks: the session works without questions.
+- The sandbox is `workspace-write` with network access, the job folder and the attached folders writable, and the
+  approval policy `on-request`: Codex asks before it leaves the sandbox, and the session waits for a human answer.
+  `bypassPermissions` gives `danger-full-access` with no approvals. An MCP server's request for input is declined.
 - The search guard is off (Codex has no language server tool and no subagents). The write boundary and the test
   command run through `aiflow hook … --cli codex` only if the installed Codex runs the hooks passed to it.
-- The conversation in the panel has the prompts, the answers and one line per tool call, not the reasoning.
+- Verified on codex-cli 0.179.0; the app-server of Codex is marked experimental. A Codex without it fails the session
+  with its version and the error of the server.
 
-Qwen Code and Antigravity CLI run the same way, in aiflow's own host: the worktree, the wake at the end of a turn,
-the panel console (the running turn read-only, then the CLI's own conversation), the conversation and the usage in
-the panel. Nothing is written into your home folder.
+Qwen Code runs in aiflow's own host, not in the holder: the worktree, the wake at the end of a turn, the panel
+console (the running turn read-only, then the CLI's own conversation), the conversation and the usage in the panel.
+Antigravity CLI shares the worktree, the wake and the panel, but runs in the holder (above). Nothing is written into
+your home folder.
 - Qwen Code: a turn is `qwen -p … --output-format stream-json --approval-mode yolo`, the next one adds
   `--resume <session>`, the console runs `qwen --resume <session>`. The settings of the session (the aiflow hooks,
   the aiflow MCP server, the system settings of the machine kept) are a file of the session, given through
   `QWEN_CODE_SYSTEM_SETTINGS_PATH`; the rules are `QWEN.md` of the session folder, added to the CLI's own prompt.
   Qwen Code has no effort setting. Every mode runs without approvals (`yolo`).
-- Antigravity CLI (`agy`): a turn is `agy -p … --output-format stream-json`, the next one adds
-  `--conversation <id>`, the console runs `agy --conversation <id>`. `plan` runs as `--mode plan`, every other mode
-  with `--dangerously-skip-permissions`. The rules open the prompt of the first turn (long rules: the prompt names
+- Antigravity CLI (`agy` 1.1.1 or newer, with `--input-format stream-json`): the holder runs one
+  `agy --input-format stream-json --output-format stream-json` per session and sends each message on its input; a
+  new holder continues with `--conversation <id>`. Outside the panel `aiflow session-events <sid> --follow` shows
+  the session. `plan` runs as `--mode plan`, every other mode with `--dangerously-skip-permissions`: agy asks no
+  questions, and a call that its policy refuses shows as a notice in the conversation. agy takes a message only
+  between turns, so an amendment to a working session comes through the inbox hook (or the next message). A turn
+  that sends nothing for 20 minutes ends as failed. The rules open the first message (long rules: the message names
   their file). The aiflow hooks and MCP server are the group `aiflow` of `.agents/hooks.json` and
   `.agents/mcp_config.json` in the working folder: aiflow merges the group (your groups stay), adds both files to
   `.git/info/exclude` unless the project tracks them, and the hooks have no opinion outside an aiflow session.

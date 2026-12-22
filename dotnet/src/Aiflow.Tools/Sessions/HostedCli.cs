@@ -33,6 +33,12 @@ public sealed record HostedSeams
 
     /// <summary>The registry of the panel consoles; null: <see cref="PanelAttaches.DefaultPath"/>.</summary>
     public string? PanelRegistry { get; init; }
+
+    /// <summary>The copy of <c>aiflow-holder</c> for a home, or the error; null: <see cref="Holder.HolderInstall.Ensure"/>.</summary>
+    public Func<string, (string? Path, string? Error)>? Holder { get; init; }
+
+    /// <summary>Sends a command to the holder of a record; null: <see cref="Holder.HolderChannel.Call"/>.</summary>
+    public Func<JsonObject, JsonObject, JsonObject>? Channel { get; init; }
 }
 
 /// <summary>
@@ -116,20 +122,21 @@ public abstract class HostedCli(string root, HostedSeams? seams = null) : IAgent
     /// script of the package (its <c>bin</c> in <c>package.json</c>, else <paramref name="script"/>) runs with node
     /// instead, so long arguments fit.
     /// </summary>
-    protected IReadOnlyList<string>? NpmProgram(string exeName, string package, string script)
-    {
-        var exe = Seams.Which(exeName);
-        if (exe is null)
-        {
-            return null;
-        }
+    protected IReadOnlyList<string>? NpmProgram(string exeName, string package, string script) =>
+        Seams.Which(exeName) is { } exe ? NpmScript(exe, exeName, package, script, Seams.Which) : null;
 
+    /// <summary>
+    /// The program of the npm package's CLI found at <paramref name="exe"/>: node and the script of the package for a
+    /// Windows shim (<c>.cmd</c>, <c>.bat</c>, <c>.ps1</c>), else <paramref name="exe"/> itself.
+    /// </summary>
+    public static IReadOnlyList<string> NpmScript(string exe, string exeName, string package, string script, Func<string, string?> which)
+    {
         if (OperatingSystem.IsWindows() && Path.GetExtension(exe).ToLowerInvariant() is ".cmd" or ".bat" or ".ps1")
         {
             var dir = Path.GetDirectoryName(exe)!;
             var packageDir = Path.Combine([dir, "node_modules", .. package.Split('/')]);
             var path = Path.Combine(packageDir, BinOf(packageDir, exeName) ?? script);
-            var node = File.Exists(Path.Combine(dir, "node.exe")) ? Path.Combine(dir, "node.exe") : Seams.Which("node");
+            var node = File.Exists(Path.Combine(dir, "node.exe")) ? Path.Combine(dir, "node.exe") : which("node");
             if (File.Exists(path) && node is not null)
             {
                 return [node, Path.GetFullPath(path)];
@@ -160,7 +167,8 @@ public abstract class HostedCli(string root, HostedSeams? seams = null) : IAgent
         var map = new Dictionary<string, JsonObject>();
         foreach (var record in HostedSessions.All(Home))
         {
-            if (Py.AsString(record["tool"]) != Tool || Py.AsString(record["root"]) != NormRoot)
+            // a reviewer session (a fixed launch) is not a session of a task: its usage is counted from reviewer.json
+            if (Py.AsString(record["tool"]) != Tool || Py.AsString(record["root"]) != NormRoot || Py.Truthy(record["launch_fixed"]))
             {
                 continue;
             }
@@ -172,10 +180,11 @@ public abstract class HostedCli(string root, HostedSeams? seams = null) : IAgent
         return map;
     }
 
-    // a running record whose host is gone: the host died without writing the end of the turn
+    // a running (or waiting) record whose host is gone: the host died without writing the end of the turn
     private JsonObject? Crashed(JsonObject record)
     {
-        if (Py.AsString(record["status"]) != HostedSessions.Running || Py.Int(record["pid"]) is not { } pid || Seams.Alive(pid))
+        if (Py.AsString(record["status"]) is not (HostedSessions.Running or HostedSessions.Waiting)
+            || Py.Int(record["pid"]) is not { } pid || Seams.Alive(pid))
         {
             return null;
         }
@@ -184,8 +193,10 @@ public abstract class HostedCli(string root, HostedSeams? seams = null) : IAgent
         var tail = string.Join("\n", HostedSessions.Shown(sid, Home).TakeLast(3));
         return HostedSessions.Update(sid, r =>
         {
-            if (Py.AsString(r["status"]) == HostedSessions.Running)
+            if (Py.AsString(r["status"]) is HostedSessions.Running or HostedSessions.Waiting)
             {
+                r["holder"] = null;
+                r["waiting_for"] = null;
                 r["status"] = HostedSessions.Failed;
                 r["error"] = Lang.L("процесс хода завершился без результата", "the turn process ended without a result")
                     + (tail.Length > 0 ? ": " + tail : string.Empty);
@@ -232,7 +243,7 @@ public abstract class HostedCli(string root, HostedSeams? seams = null) : IAgent
 
     // the settings of the turns: a resume may change the model, the effort, the window, the folders and the mode. A
     // model of Claude Code (left in a role row whose tool changed) is not passed: the CLI keeps its default model.
-    private static void Apply(JsonObject record, LaunchSpec spec)
+    protected static void Apply(JsonObject record, LaunchSpec spec)
     {
         if (spec.Model is { Length: > 0 } && !Models.IsClaudeModel(spec.Model))
         {
@@ -260,8 +271,8 @@ public abstract class HostedCli(string root, HostedSeams? seams = null) : IAgent
         }
     }
 
-    // a turn: the command into the record, then the host
-    private (string? Sid, string Output) Turn(string sid, string prompt)
+    /// <summary>A turn: the command into the record, then the host.</summary>
+    protected virtual (string? Sid, string Output) Turn(string sid, string prompt)
     {
         var current = HostedSessions.Read(sid, Home);
         if ((current is null ? LaunchError() : TurnError(current)) is { } turnError)
@@ -323,7 +334,7 @@ public abstract class HostedCli(string root, HostedSeams? seams = null) : IAgent
         return pid is null ? (null, Lang.L("процесс хода не запустился", "the turn process did not start")) : (sid, string.Empty);
     }
 
-    public (string? Sid, string Output) Resume(string sessionId, string? prompt, LaunchSpec spec)
+    public virtual (string? Sid, string Output) Resume(string sessionId, string? prompt, LaunchSpec spec)
     {
         var sid = sessionId;
         var record = HostedSessions.Read(sid, Home);
@@ -377,7 +388,7 @@ public abstract class HostedCli(string root, HostedSeams? seams = null) : IAgent
         return string.Join("\n", lines);
     }
 
-    public bool Stop(string sid)
+    public virtual bool Stop(string sid)
     {
         var record = HostedSessions.Read(sid, Home);
         if (record is null)
@@ -431,7 +442,7 @@ public abstract class HostedCli(string root, HostedSeams? seams = null) : IAgent
     }
 
     /// <summary><c>aiflow session-view &lt;sid&gt;</c>: the live turn, then the interactive conversation, in one console.</summary>
-    public IReadOnlyList<string> AttachCommand(string sid, bool running) =>
+    public virtual IReadOnlyList<string> AttachCommand(string sid, bool running) =>
         [.. Seams.Aiflow() ?? ["aiflow"], "session-view", sid];
 
     /// <summary>

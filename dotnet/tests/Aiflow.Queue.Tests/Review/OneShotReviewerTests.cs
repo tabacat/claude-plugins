@@ -39,9 +39,28 @@ public sealed class OneShotReviewerTests : RussianTests
         Assert.Equal((Prompt, false), (claude.Stdin, claude.UsesFile));
         Assert.DoesNotContain("Edit", OneShotCommand.ClaudeTools, StringComparison.Ordinal);
 
-        var codex = OneShotCommand.Build(Tool("codex", "xhigh"), Prompt, string.Empty, "/tmp/p.md");
-        Assert.Equal(["/bin/codex", "exec", "-s", "read-only", "-c", "model_reasoning_effort=xhigh", "-"], codex.Argv);
-        Assert.Equal(Prompt, codex.Stdin);
+        // codex: one turn in aiflow-holder once, its launch and event log beside the prompt file
+        var homes = new List<string>();
+        var codex = OneShotCommand.Build(Tool("codex", "xhigh"), Prompt, "gpt-5.5", Path.Combine(_p.Tmp, "p.md"), "/home/aiflow", "/work/repo",
+            home =>
+            {
+                homes.Add(home);
+                return ("/fake/aiflow-holder", null);
+            });
+        var launchFile = Path.Combine(_p.Tmp, "p-launch.json");
+        Assert.Equal(["/fake/aiflow-holder", "once", "--launch", launchFile, "--log", Path.Combine(_p.Tmp, "p-events.jsonl")], codex.Argv);
+        Assert.Equal((Prompt, false, launchFile), (codex.Stdin, codex.UsesFile, codex.LaunchFile));
+        Assert.Equal(["/home/aiflow"], homes);
+        var launch = codex.Launch!;
+        Assert.Equal(("codex", "/work/repo"), (Py.AsString(launch["harness"]), Py.AsString(launch["cwd"])));
+        Assert.Equal(["/bin/codex", "app-server"], ((JsonArray)launch["serve_argv"]!).Select(a => Py.Str(a)));
+        var thread = launch["codex"]!["thread"]!;
+        Assert.Equal(("read-only", "never", "gpt-5.5"),
+            (Py.AsString(thread["sandbox"]), Py.AsString(thread["approvalPolicy"]), Py.AsString(thread["model"])));
+        Assert.Equal("xhigh", Py.AsString(launch["codex"]!["turn"]!["effort"]));
+        var missing = Assert.Throws<ReviewError>(() =>
+            OneShotCommand.Build(Tool("codex"), Prompt, string.Empty, "/tmp/p.md", "/h", "/w", _ => (null, "no holder")));
+        Assert.Equal("no holder", missing.Message);
 
         var cursor = OneShotCommand.Build(Tool("cursor"), Prompt, string.Empty, "/tmp/p.md");
         Assert.Equal(["/bin/cursor", "-p", "--output-format", "text"], cursor.Argv.Take(4));
@@ -97,13 +116,31 @@ public sealed class OneShotReviewerTests : RussianTests
     [Fact]
     public void A_reviewer_that_never_answers_in_the_schema_fails_with_its_output()
     {
+        var argvs = new List<IReadOnlyList<string>>();
         StreamEventsCall stream = (cmd, env, cwd, input, timeout, idle, onEvent, cancel) =>
-            new StreamResult(1, [], string.Empty, "boom");
-        var ctx = new ReviewContext { Root = _p.Root, Task = _task, Pr = 7, Round = 1, Tool = Tool("codex") };
+        {
+            argvs.Add(cmd);
+            return new StreamResult(1, [], string.Empty, "boom");
+        };
+        var ctx = new ReviewContext
+        {
+            Root = _p.Root,
+            Task = _task,
+            Pr = 7,
+            Round = 1,
+            Tool = Tool("codex"),
+            Holder = _ => ("/fake/aiflow-holder", null),
+        };
         var tmp = Directory.CreateDirectory(Path.Combine(_p.Tmp, "fail")).FullName;
 
         var e = Assert.Throws<ReviewError>(() => Reviewer.CallReviewer(new FakeRunner(_p.Tmp), ctx, 7, 1, 5, string.Empty, "b", tmp,
             stream: stream, templates: FakeOpencode.Templates));
+
+        // the codex reviewer ran in the holder, with its launch written before the run
+        Assert.All(argvs, a => Assert.Equal(["/fake/aiflow-holder", "once"], a.Take(2)));
+        var launch = (JsonObject)PyJson.Read(Path.Combine(tmp, "aiflow-reviewer-prompt-launch.json"))!;
+        Assert.Equal(("read-only", PyPath.Pure(new FakeRunner(_p.Tmp).Cwd)),
+            (Py.AsString(launch["codex"]!["thread"]!["sandbox"]), PyPath.Pure(Py.Str(launch["cwd"]))));
 
         Assert.Contains("ревьюер codex не вернул валидный JSON", e.Message, StringComparison.Ordinal);
         Assert.Contains("stderr codex: boom", e.Message, StringComparison.Ordinal);

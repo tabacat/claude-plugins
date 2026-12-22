@@ -1,13 +1,16 @@
 using System.Diagnostics;
 using System.Text.Json.Nodes;
+using Aiflow.Core.CliTools;
 using Aiflow.Queue.Review;
 using Aiflow.Tools;
+using Aiflow.Tools.Sessions;
 
 namespace Aiflow.Queue.Tests.Review;
 
 /// <summary>
-/// <c>test_review.py</c> <c>Reviewer</c>: the opencode reviewer: its event stream, usage, the idle guard, the repair in
-/// the same session, the continuation of the last round. Instead of opencode: <c>Aiflow.FakeOpencode</c> or scripted runs.
+/// <c>test_review.py</c> <c>Reviewer</c>: the opencode reviewer in a holder session: its fixed launch, usage, the idle
+/// guard, the answers to its asks, the repair in the same session, the continuation of the last round. Instead of the
+/// holder: <see cref="FakeAgentCli"/>; the event stream of a one-shot run: <c>Aiflow.FakeOpencode</c>.
 /// </summary>
 [Collection(ProcessStateCollection.Name)]
 public sealed class ReviewerTests : RussianTests
@@ -80,27 +83,50 @@ public sealed class ReviewerTests : RussianTests
     }
 
     [Fact]
-    public void ReviewerRunGetsTheFoldersOfTheRoundInItsOpencodeConfig()
+    public void ReviewerSessionGetsAFixedLaunchWithTheFoldersOfTheRound()
     {
         var design = Directory.CreateDirectory(Path.Combine(_p.Tmp, "design")).FullName;
+        var fake = Fake();
         var ctx = Context();
         ctx.Folders = [design];
-        JsonNode? seen = null;
-        var s = new Scripted(Probe.Events());
-        StreamEventsCall stream = (cmd, env, cwd, input, timeout, idle, onEvent, cancel) =>
-        {
-            // the config is in the temporary folder of the call: read it while the run goes
-            seen = PyJson.Parse(File.ReadAllText(env!["OPENCODE_CONFIG"]));
-            return s.Stream(cmd, env, cwd, input, timeout, idle, onEvent, cancel);
-        };
-
-        var data = Reviewer.CallReviewer(new FakeRunner(_p.Tmp), ctx, 7, 1, 5, "m/x", "brief", Tmp(), stream: stream,
-            templates: FakeOpencode.Templates);
+        var data = Hosted(fake, 1, "m/x", "brief", ctx: ctx);
         Assert.Equal("ок", Py.Str(data["summary"]));
-        var outside = seen!["agent"]!["aiflow-reviewer"]!["permission"]!["external_directory"]!.AsObject();
+
+        var turn = fake.Turns[0];
+        var sid = Py.Str(turn["sid"]);
+        Assert.StartsWith("Review pull request #7, round 1 of 5", Py.Str(turn["prompt"]), StringComparison.Ordinal);
+        Assert.EndsWith("\n\nbrief", Py.Str(turn["prompt"]), StringComparison.Ordinal); // the brief goes in the same message
+        var launch = turn["launch"]!.AsObject();
+        Assert.Equal(("aiflow-reviewer", "m/x"), (Py.Str(launch["agent"]), Py.Str(launch["model"])));
+        var config = (JsonObject)PyJson.Parse(File.ReadAllText(Py.Str(launch["env"]!["OPENCODE_CONFIG"])))!;
+        var agent = config["agent"]!["aiflow-reviewer"]!.AsObject();
+        Assert.Equal("deny", Py.Str(agent["permission"]!["edit"])); // it only reads
+        var outside = agent["permission"]!["external_directory"]!.AsObject();
         var slashed = design.Replace('\\', '/');
-        Assert.Equal([slashed, slashed + "/**"], outside.Select(kv => kv.Key));
-        Assert.All(outside, kv => Assert.Equal("allow", Py.Str(kv.Value)));
+        Assert.Equal("allow", Py.Str(outside[slashed]));
+        Assert.Equal("allow", Py.Str(outside[slashed + "/**"]));
+        Assert.StartsWith("{file:", Py.Str(agent["prompt"]), StringComparison.Ordinal);
+
+        // the record is the reviewer's: a fixed launch, its role, never a session of a task
+        var record = HostedSessions.Read(sid, _p.Home)!;
+        Assert.True(Py.Truthy(record["launch_fixed"]));
+        Assert.Equal("reviewer", Py.Str(record["role"]));
+        Assert.DoesNotContain(fake.Cli.Sessions(), s => s.Key == sid || Py.AsString(s.Value["sid"]) == sid);
+        Assert.Equal(sid, ctx.ReviewerHostedSid);
+    }
+
+    [Fact]
+    public void PlanReviewerHasItsOwnAgentAndRole()
+    {
+        var fake = Fake();
+        fake.Reply = """{"summary": "ок", "findings": []}""";
+        var ctx = Context();
+        Reviewer.CallReviewer(new FakeRunner(_p.Tmp), ctx, 7, 1, 1, string.Empty, "brief", Tmp(), plan: true,
+            templates: FakeOpencode.Templates, hosted: fake.Seams, sleep: _ => { });
+        var sid = Py.Str(fake.Turns[0]["sid"]);
+        Assert.Equal("aiflow-plan-reviewer", Py.Str(fake.Turns[0]["launch"]!["agent"]));
+        Assert.Equal("plan_reviewer", Py.Str(HostedSessions.Read(sid, _p.Home)!["role"]));
+        Assert.Equal("plan", Py.Str(Usage.ReviewerRuns(_p.Store, "a")[0]["kind"]));
     }
 
     [Fact]
@@ -144,44 +170,44 @@ public sealed class ReviewerTests : RussianTests
     [Fact]
     public void RoundRecordsUsageSessionAndPhase()
     {
+        var fake = Fake();
+        fake.KeepHolder = true; // the holder stays up after the turn: the verdict closes it
         var ctx = Context();
         var phases = new List<(string? Phase, JsonObject Detail)>();
         ctx.OnPhase = (phase, detail) => phases.Add((phase, (JsonObject)detail.DeepClone()));
-        var fake = FakeOpencode.Command(_p.Tmp, [.. FakeOpencode.Out(Probe.Events())]);
-        var r = new FakeRunner(_p.Tmp);
-
-        // instead of "opencode run …" the fake runs; the rest (pipes, environment) is as in life
-        StreamEventsCall stream = (cmd, env, cwd, input, timeout, idle, onEvent, cancel) =>
-            ReviewerProcess.StreamEvents(fake, env, cwd, input, timeout, idle, onEvent, cancel);
-        var data = Reviewer.CallReviewer(r, ctx, 7, 1, 5, "opencode-go/deepseek", "brief", Tmp(), stream: stream,
-            templates: FakeOpencode.Templates);
+        var data = Hosted(fake, 1, "opencode-go/deepseek", "brief", ctx: ctx);
         Assert.Equal("ок", Py.Str(data["summary"]));
+
+        var sid = Py.Str(fake.Turns[0]["sid"]);
         var runs = Usage.ReviewerRuns(_p.Store, "a");
         Assert.Single(runs);
-        Assert.Equal(("ses_test1", 1L, "opencode-go/deepseek", 9457L),
-            (Py.Str(runs[0]["session"]), (long)runs[0]["round"]!, Py.Str(runs[0]["model"]), (long)runs[0]["input"]!));
-        Assert.Equal(0.002, (double)runs[0]["cost"]!, 9);
-        Assert.Equal("читает Import.cs", Py.Str(phases[0].Detail["doing"]));
-        Assert.Equal(2L, (long)phases[^1].Detail["steps"]!);
-        var usage = Usage.ReviewerUsage(_p.Store, "a")!;
-        Assert.Equal("reviewer", Py.Str(usage["role"]));
-        Assert.Equal(0.002, (double)usage["models"]!["opencode-go/deepseek"]!["reported_cost"]!, 9);
+        // two steps: input without the cached part (600 + 400), output with the reasoning (150 + 100 + 50)
+        Assert.Equal(("ses_" + sid, sid, 1L, "opencode-go/deepseek", 1000L, 300L, 200L, 2L),
+            (Py.Str(runs[0]["session"]), Py.Str(runs[0]["hosted_sid"]), (long)runs[0]["round"]!, Py.Str(runs[0]["model"]),
+                (long)runs[0]["input"]!, (long)runs[0]["output"]!, (long)runs[0]["cache_read"]!, (long)runs[0]["steps"]!));
+        Assert.Equal("ses_" + sid, ctx.ReviewerSession);
+        var last = phases[^1].Detail;
+        Assert.Equal(("reviewer", sid, 2L, "выполняет git status"),
+            (phases[^1].Phase, Py.Str(last["hosted_sid"]), (long)last["steps"]!, Py.Str(last["doing"])));
+        Assert.Equal("close", Py.Str(fake.Channel[^1]["cmd"]));
+        Assert.Empty(fake.Live);
+        Assert.Equal("reviewer", Py.Str(Usage.ReviewerUsage(_p.Store, "a")!["role"]));
     }
 
     [Fact]
-    public void TurnThatEndedOnARejectedToolIsRepairedInTheSameSession()
+    public void TurnThatEndedWithoutTheReplyIsRepairedInTheSameSession()
     {
         // a model worked several steps, its last tool call was refused, and there was no text
-        var s = new Scripted(Probe.Slice(0, 3), Probe.Slice(3));
-        var data = Call(s, 1, "m/x", "brief");
+        var fake = Fake();
+        fake.Replies.Enqueue(string.Empty);
+        var data = Hosted(fake, 1, "m/x", "brief");
         Assert.Equal("ок", Py.Str(data["summary"]));
-        Assert.Equal(2, s.Calls.Count);
-        Assert.Equal("brief", s.Calls[0].Input);
-        var second = s.Calls[1].Cmd.ToList();
-        Assert.Equal("ses_test1", second[second.IndexOf("--session") + 1]);
-        Assert.Equal(string.Empty, s.Calls[1].Input); // the brief is not sent again: it is in the session already
-        Assert.Contains("Do not start the review again", second[2], StringComparison.Ordinal);
-        Assert.Contains("rejected", second[2], StringComparison.Ordinal);
+        Assert.Equal(2, fake.Turns.Count);
+        Assert.Equal(Py.Str(fake.Turns[0]["sid"]), Py.Str(fake.Turns[1]["sid"]));
+        var second = Py.Str(fake.Turns[1]["prompt"]);
+        Assert.DoesNotContain("brief", second, StringComparison.Ordinal); // the brief is in the session already
+        Assert.Contains("Do not start the review again", second, StringComparison.Ordinal);
+        Assert.Contains("rejected", second, StringComparison.Ordinal);
         var runs = Usage.ReviewerRuns(_p.Store, "a");
         Assert.Equal([false, true], runs.Select(x => Py.Truthy(x["repair"]))); // the repair's usage is recorded too
     }
@@ -190,78 +216,236 @@ public sealed class ReviewerTests : RussianTests
     public void NextRoundContinuesTheSessionOfTheLastOne()
     {
         // each round went in a new session and read the PR from the start: 58 steps, then 52
-        var s = new Scripted(Probe.Events());
-        var data = Call(s, 2, "m/x", "full brief", ("ses_round1", "what changed"));
+        var fake = Fake();
+        Hosted(fake, 1, "m/x", "full brief");
+        var first = Py.Str(fake.Turns[0]["sid"]);
+
+        var data = Hosted(fake, 2, "m/y", "full brief", (first, "what changed"));
         Assert.Equal("ок", Py.Str(data["summary"]));
-        Assert.Single(s.Calls);
-        var cmd = s.Calls[0].Cmd.ToList();
-        Assert.Equal("ses_round1", cmd[cmd.IndexOf("--session") + 1]);
-        Assert.DoesNotContain("--title", cmd); // the session has a title already
-        Assert.Contains("Continue the review of pull request #7: round 2 of 5", cmd[2], StringComparison.Ordinal);
-        Assert.Equal("what changed", s.Calls[0].Input); // the full brief does not go to its own session
-        Assert.True(Py.Truthy(Usage.ReviewerRuns(_p.Store, "a")[0]["resumed"]));
+        Assert.Equal(2, fake.Turns.Count);
+        Assert.Equal(first, Py.Str(fake.Turns[1]["sid"]));
+        var prompt = Py.Str(fake.Turns[1]["prompt"]);
+        Assert.StartsWith("Continue the review of pull request #7: round 2 of 5", prompt, StringComparison.Ordinal);
+        Assert.EndsWith("what changed", prompt, StringComparison.Ordinal);
+        Assert.DoesNotContain("full brief", prompt, StringComparison.Ordinal); // the full brief does not go to its own session
+        Assert.Equal("m/y", Py.Str(fake.Turns[1]["launch"]!["model"])); // the launch is made again for this round
+        Assert.True(Py.Truthy(Usage.ReviewerRuns(_p.Store, "a")[^1]["resumed"]));
+        // the second round made no files of a session that never was
+        var jobs = Path.GetDirectoryName(HostedSessions.JobDir(first, _p.Home))!;
+        Assert.Equal([HostedSessions.JobDir(first, _p.Home)], Directory.GetDirectories(jobs, "*.job"));
+    }
+
+    [Fact]
+    public void FilesOfTheReviewerOutliveTheRoundAndFollowTheNextOne()
+    {
+        var (before, after) = (Path.Combine(_p.Tmp, "design"), Path.Combine(_p.Tmp, "specs"));
+        var fake = Fake();
+        JsonObject Round(long rnd, string folder, (string, string)? resume)
+        {
+            var tmp = Tmp();
+            var ctx = Context();
+            ctx.Folders = [folder];
+            Reviewer.CallReviewer(new FakeRunner(_p.Tmp), ctx, 7, rnd, 5, "m/x", "brief", tmp, resume: resume,
+                templates: FakeOpencode.Templates, hosted: fake.Seams, sleep: _ => { });
+            Directory.Delete(tmp, true); // as the round does at its end
+            var path = Py.Str(fake.Turns[^1]["launch"]!["env"]!["OPENCODE_CONFIG"]);
+            var job = HostedSessions.JobDir(Py.Str(fake.Turns[^1]["sid"]), _p.Home);
+            Assert.Equal(job, Path.GetDirectoryName(path));
+            Assert.True(File.Exists(Path.Combine(job, "aiflow-reviewer.md")));
+            var config = (JsonObject)PyJson.Read(path)!;
+            Assert.False(config.ContainsKey("permission")); // the config of a normal session allows edit and bash
+            return config["agent"]!["aiflow-reviewer"]!["permission"]!["external_directory"]!.AsObject();
+        }
+
+        var first = Round(1, before, null);
+        Assert.True(first.ContainsKey(before.Replace('\\', '/')));
+
+        var second = Round(2, after, (Py.Str(fake.Turns[0]["sid"]), "what changed"));
+        Assert.Equal(Py.Str(fake.Turns[0]["sid"]), Py.Str(fake.Turns[1]["sid"]));
+        Assert.True(second.ContainsKey(after.Replace('\\', '/')));
+        Assert.False(second.ContainsKey(before.Replace('\\', '/')));
+    }
+
+    [Fact]
+    public void AnyHolderCliWithAReviewerLaunchRunsTheRound()
+    {
+        var fake = Fake();
+        var cli = new OtherHolderCli(_p.Root, fake.Seams, reviews: true);
+        var ctx = Context();
+        ctx.Tool = new ReviewerTool(cli.Tool, "Other", "/bin/other", "high", null);
+        fake.Replies.Enqueue("I looked, it is fine.");
+
+        var data = Reviewer.CallReviewer(new FakeRunner(_p.Tmp), ctx, 7, 1, 5, "m/x", "brief", Tmp(),
+            stream: (_, _, _, _, _, _, _, _) => throw new InvalidOperationException("a one-shot run"),
+            templates: FakeOpencode.Templates, sleep: _ => { }, holder: cli);
+
+        Assert.Equal("ок", Py.Str(data["summary"]));
+        Assert.Equal(2, fake.Turns.Count); // the reply in text, then the repair in the same session
+        var sid = Py.Str(fake.Turns[0]["sid"]);
+        Assert.Equal(cli.Tool, HostedSessions.ToolOf(sid));
+        Assert.Equal((sid, "aiflow-reviewer"), (Py.Str(fake.Turns[1]["sid"]), Py.Str(fake.Turns[1]["launch"]!["agent"])));
+        Assert.Equal(cli.Tool, Py.Str(HostedSessions.Read(sid, _p.Home)!["tool"]));
+        Assert.All(Usage.ReviewerRuns(_p.Store, "a"), run => Assert.Equal(sid, Py.Str(run["hosted_sid"])));
+    }
+
+    [Fact]
+    public void HolderCliWithoutAReviewerLaunchRunsOneShot()
+    {
+        var fake = Fake();
+        var cli = new OtherHolderCli(_p.Root, fake.Seams, reviews: false);
+        var ctx = Context();
+        ctx.Tool = new ReviewerTool(CliCatalog.Claude, "Claude", "/bin/claude", string.Empty, null);
+        var calls = 0;
+
+        var data = Reviewer.CallReviewer(new FakeRunner(_p.Tmp), ctx, 7, 1, 5, string.Empty, "brief", Tmp(),
+            stream: (_, _, _, _, _, _, _, _) =>
+            {
+                calls++;
+                return new StreamResult(0, [], Verdict, string.Empty);
+            },
+            templates: FakeOpencode.Templates, sleep: _ => { }, holder: cli);
+
+        Assert.Equal(("ок", 1), (Py.Str(data["summary"]), calls));
+        Assert.Empty(fake.Turns);
+    }
+
+    // a holder CLI that is not opencode; without `reviews` it has the base's answer: no reviewer in a holder
+    private sealed class OtherHolderCli(string root, HostedSeams seams, bool reviews) : HolderCli(root, seams)
+    {
+        public override string Tool => "other";
+
+        protected override IReadOnlyList<string>? Program() => ["/bin/other"];
+
+        protected override string Instructions(LaunchSpec spec, string sid) => string.Empty;
+
+        protected override JsonObject LaunchOf(JsonObject record) => throw new InvalidOperationException("the launch is fixed");
+
+        public override JsonObject? ReviewerLaunch(ReviewerSpec spec) =>
+            reviews ? new JsonObject { ["agent"] = spec.Agent, ["model"] = spec.Model, ["cwd"] = spec.Cwd } : base.ReviewerLaunch(spec);
     }
 
     [Fact]
     public void LostSessionFallsBackToANewOneWithTheFullBrief()
     {
-        var s = new Scripted([], Probe.Events())
-        {
-            Before = cmd => cmd.Contains("--session")
-                ? new StreamResult(1, [], string.Empty, "Error: Session not found")
-                : null,
-        };
-        var data = Call(s, 2, "m/x", "full brief", ("ses_gone", "what changed"));
+        var fake = Fake();
+        var gone = HostedSessions.NewSid(CliCatalog.Opencode);
+        var data = Hosted(fake, 2, "m/x", "full brief", (gone, "what changed"));
         Assert.Equal("ок", Py.Str(data["summary"]));
-        var fresh = s.Calls[1];
-        Assert.DoesNotContain("--session", fresh.Cmd);
-        Assert.DoesNotContain("--pure", fresh.Cmd); // no session is not a failure of the opencode plugins
-        Assert.Contains("--title", fresh.Cmd);
-        Assert.Equal("full brief", fresh.Input);
+        Assert.Single(fake.Turns);
+        Assert.NotEqual(gone, Py.Str(fake.Turns[0]["sid"]));
+        Assert.EndsWith("full brief", Py.Str(fake.Turns[0]["prompt"]), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void SessionOutsideTheWorkingCopyIsNotContinued()
+    {
+        var fake = Fake();
+        Hosted(fake, 1, "m/x", "full brief");
+        var first = Py.Str(fake.Turns[0]["sid"]);
+        HostedSessions.Update(first, r => r["cwd"] = Path.GetDirectoryName(_p.Tmp), _p.Home);
+
+        Hosted(fake, 2, "m/x", "full brief", (first, "what changed"));
+        Assert.NotEqual(first, Py.Str(fake.Turns[^1]["sid"]));
+        Assert.EndsWith("full brief", Py.Str(fake.Turns[^1]["prompt"]), StringComparison.Ordinal);
     }
 
     [Fact]
     public void StalledContinuationFallsBackToANewSession()
     {
         // the continuation was silent for 5 minutes, the review failed, and each retry continued the same session
-        var s = new Scripted([], Probe.Events())
+        var fake = Fake();
+        Hosted(fake, 1, "m/x", "full brief");
+        var first = Py.Str(fake.Turns[0]["sid"]);
+        fake.RunTurns = false; // the holder of the continuation is up and says nothing
+
+        var clock = Clock();
+        var data = Hosted(fake, 2, "m/x", "full brief", (first, "what changed"), clock: clock, sleep: () =>
         {
-            Before = cmd => cmd.Contains("--session")
-                ? throw new ReviewerStalled("ревьюер opencode молчит 5 мин и был остановлен")
-                : null,
-        };
-        var data = Call(s, 2, "m/x", "full brief", ("ses_stuck", "what changed"));
+            clock.Now += TimeSpan.FromMinutes(1);
+            fake.RunTurns = true; // the next session answers
+        });
         Assert.Equal("ок", Py.Str(data["summary"]));
-        Assert.Equal(2, s.Calls.Count);
-        Assert.DoesNotContain("--session", s.Calls[1].Cmd);
-        Assert.Equal("full brief", s.Calls[1].Input);
+        Assert.Equal(3, fake.Turns.Count);
+        Assert.NotEqual(first, Py.Str(fake.Turns[2]["sid"]));
+        Assert.EndsWith("full brief", Py.Str(fake.Turns[2]["prompt"]), StringComparison.Ordinal);
+        Assert.Contains(fake.Channel, c => Py.AsString(c["cmd"]) == "interrupt");
+        Assert.NotEmpty(fake.Killed);
+        Assert.Equal(HostedSessions.Stopped, Py.Str(HostedSessions.Read(first, _p.Home)!["status"]));
     }
 
     [Fact]
-    public void SessionIsContinuedFromItsOwnDirectory()
+    public void SilentReviewerSessionIsStopped()
     {
-        // the last round was started from a subfolder, and its continuation from the root was silent
-        var tmp = _p.Tmp;
-        var listing = PyJson.Line(new JsonArray(
-            new JsonObject { ["id"] = "ses_sub", ["directory"] = Path.Combine(tmp, "frontend") },
-            new JsonObject { ["id"] = "ses_here", ["directory"] = tmp },
-            new JsonObject { ["id"] = "ses_away", ["directory"] = Path.Combine(Path.GetDirectoryName(tmp)!, "elsewhere") }));
-        Directory.CreateDirectory(Path.Combine(tmp, "frontend"));
-        foreach (var (sid, continued, cwd) in new[]
-        {
-            ("ses_sub", true, Path.Combine(tmp, "frontend")), ("ses_here", true, tmp), ("ses_away", false, tmp),
-        })
-        {
-            var s = new Scripted(Probe.Events());
-            var r = new FakeRunner(tmp, cmd => new ProcessResult(cmd, 0, listing, string.Empty));
-            Call(s, 2, "m/x", "full brief", (sid, "what changed"), r);
-            Assert.Equal(continued, s.Calls[0].Cmd.Contains("--session"));
-            Assert.True(Reviewer.SameDir(s.Calls[^1].Cwd, cwd), sid);
-            if (!continued)
-            {
-                Assert.Equal("full brief", s.Calls[0].Input);
-            }
-        }
+        var fake = Fake();
+        fake.RunTurns = false;
+        var e = Assert.Throws<ReviewerStalled>(() => Hosted(fake, 1, "m/x", "brief", idle: 2));
+        Assert.Contains("2 мин", e.Message, StringComparison.Ordinal);
+        Assert.Empty(fake.Live);
+    }
+
+    [Fact]
+    public void ReviewerSessionHasATotalTimeout()
+    {
+        var fake = Fake();
+        fake.RunTurns = false;
+        Assert.Throws<RunTimeoutException>(() => Hosted(fake, 1, "m/x", "brief", idle: 0, timeout: 3));
+        Assert.Empty(fake.Live);
+    }
+
+    [Fact]
+    public void ReviewerSessionIsStoppedWhenItsAnswerIsNotNeeded()
+    {
+        var fake = Fake();
+        fake.RunTurns = false;
+        Assert.Throws<ReviewCancelled>(() => Hosted(fake, 1, "m/x", "brief", cancel: () => true));
+        Assert.Empty(fake.Live);
+    }
+
+    [Theory]
+    [InlineData("permission", "reject", Reviewer.RejectText)]
+    [InlineData("question", "answer", Reviewer.QuestionText)]
+    public void NobodyAnswersTheReviewerSoTheQueueDoes(string kind, string reply, string text)
+    {
+        var fake = Fake();
+        fake.AskNext = kind;
+        var data = Hosted(fake, 1, "m/x", "brief");
+        Assert.Equal("ок", Py.Str(data["summary"]));
+        var answer = Assert.Single(fake.Channel, c => Py.AsString(c["cmd"]) == "answer");
+        Assert.Equal((reply, text), (Py.Str(answer["reply"]), Py.Str(answer["text"])));
+    }
+
+    [Fact]
+    public void TurnErrorIsTheErrorOfTheReview()
+    {
+        var fake = Fake();
+        fake.FailTurn = true;
+        var e = Assert.Throws<ReviewError>(() => Hosted(fake, 1, string.Empty, "brief"));
+        Assert.Contains("model refused", e.Message, StringComparison.Ordinal);
+        Assert.Equal(Reviewer.ParseAttempts, fake.Turns.Count); // nothing to repair: a new session each attempt
+    }
+
+    [Fact]
+    public void HolderThatDoesNotStartFailsTheAttempt()
+    {
+        var fake = Fake();
+        var seams = fake.Seams with { Holder = _ => (null, "no holder program") };
+        var e = Assert.Throws<ReviewError>(() => Reviewer.CallReviewer(new FakeRunner(_p.Tmp), Context(), 7, 1, 5, string.Empty,
+            "brief", Tmp(), templates: FakeOpencode.Templates, hosted: seams, sleep: _ => { }));
+        Assert.Contains("no holder program", e.Message, StringComparison.Ordinal);
+        Assert.Empty(fake.Turns);
+    }
+
+    [Fact]
+    public void EarlierRoundIsContinuedOnlyByItsHolderSession()
+    {
+        var reviews = new List<JsonObject> { new() { ["commit_id"] = "abc1234" } };
+        Reviewer.RecordReviewer(_p.Root, _task, new JsonObject { ["session"] = "ses_old", ["round"] = 1, ["pr"] = 7 });
+        // a round of the old `opencode run`: nothing to continue
+        Assert.Null(ReviewTexts.EarlierRound(_p.Root, _task, 7, 1, reviews, _ => true));
+
+        Reviewer.RecordReviewer(_p.Root, _task,
+            new JsonObject { ["session"] = "ses_new", ["hosted_sid"] = "opencode2-x", ["round"] = 2, ["pr"] = 7 });
+        Assert.Equal(("opencode2-x", "abc1234"), ReviewTexts.EarlierRound(_p.Root, _task, 7, 2, reviews, _ => true));
     }
 
     [Fact]
@@ -286,24 +470,22 @@ public sealed class ReviewerTests : RussianTests
     [Fact]
     public void ReplyInTheWrongFormIsRepairedToo()
     {
-        var prose = new List<JsonObject> { Probe.Events()[0], Probe.Text("Замечаний нет, всё хорошо."), Probe.Events()[5] };
-        var s = new Scripted(prose, Probe.Slice(3));
-        Assert.Equal("[]", PyJson.Line(Call(s, 1, "m/x", "brief")["comments"]));
-        Assert.Contains("not one JSON object", s.Calls[1].Cmd[2], StringComparison.Ordinal);
+        var fake = Fake();
+        fake.Replies.Enqueue("Замечаний нет, всё хорошо.");
+        Assert.Equal("[]", PyJson.Line(Hosted(fake, 1, "m/x", "brief")["comments"]));
+        Assert.Contains("not one JSON object", Py.Str(fake.Turns[1]["prompt"]), StringComparison.Ordinal);
     }
 
     [Fact]
     public void FailedRepairStartsANewAttemptAndTheLimitHolds()
     {
-        var replies = Enumerable.Range(0, 2 * Reviewer.ParseAttempts)
-            .Select(_ => new List<JsonObject> { Probe.Events()[0], Probe.Text("не JSON"), Probe.Events()[5] })
-            .ToArray();
-        var s = new Scripted(replies);
-        var e = Assert.Throws<ReviewError>(() => Call(s, 1, string.Empty, "brief"));
+        var fake = Fake();
+        fake.Reply = "не JSON";
+        var e = Assert.Throws<ReviewError>(() => Hosted(fake, 1, string.Empty, "brief"));
         Assert.Contains("не вернул валидный JSON", e.Message, StringComparison.Ordinal);
-        Assert.Equal(2 * Reviewer.ParseAttempts, s.Calls.Count);
-        Assert.Equal(Enumerable.Range(0, Reviewer.ParseAttempts).SelectMany(_ => new[] { false, true }),
-            s.Calls.Select(c => c.Cmd.Contains("--session")));
+        Assert.Equal(2 * Reviewer.ParseAttempts, fake.Turns.Count);
+        // a turn and its repair in each session, a new session for each attempt
+        Assert.Equal(Reviewer.ParseAttempts, fake.Turns.Select(t => Py.Str(t["sid"])).Distinct().Count());
     }
 
     [Fact]
@@ -382,11 +564,26 @@ public sealed class ReviewerTests : RussianTests
 
     private static JsonObject Json(string text) => (JsonObject)PyJson.Parse(text)!;
 
-    private ReviewContext Context() => new() { Root = _p.Root, Task = _task, Pr = 7, Round = 1 };
+    private const string Verdict = """{"summary": "ок", "comments": []}""";
+
+    private ReviewContext Context(TimeProvider? clock = null) => new(clock) { Root = _p.Root, Task = _task, Pr = 7, Round = 1 };
 
     private string Tmp() => Directory.CreateDirectory(Path.Combine(_p.Tmp, "call-" + Guid.NewGuid().ToString("N"))).FullName;
 
-    private JsonObject Call(Scripted s, long rnd, string model, string brief, (string, string)? resume = null, FakeRunner? r = null) =>
-        Reviewer.CallReviewer(r ?? new FakeRunner(_p.Tmp), Context(), 7, rnd, 5, model, brief, Tmp(), resume: resume,
-            stream: s.Stream, templates: FakeOpencode.Templates);
+    private static FixedClock Clock() => new(new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero));
+
+    // the opencode reviewer in a fake holder: each turn replies with the verdict unless the test says otherwise
+    private FakeAgentCli Fake() => new(CliCatalog.Opencode, _p.Root, home: _p.Home) { Reply = Verdict };
+
+    // one call of the reviewer; a pause between two reads of the event log moves the clock a minute on
+    private JsonObject Hosted(FakeAgentCli fake, long rnd, string model, string brief, (string, string)? resume = null,
+        ReviewContext? ctx = null, FixedClock? clock = null, Action? sleep = null, Func<bool>? cancel = null, double idle = 5,
+        double timeout = 45)
+    {
+        clock ??= Clock();
+        sleep ??= () => clock.Now += TimeSpan.FromMinutes(1);
+        var c = ctx ?? Context(clock);
+        return Reviewer.CallReviewer(new FakeRunner(_p.Tmp), c, 7, rnd, 5, model, brief, Tmp(), idle, timeout, cancel: cancel,
+            resume: resume, templates: FakeOpencode.Templates, hosted: fake.Seams, sleep: _ => sleep());
+    }
 }

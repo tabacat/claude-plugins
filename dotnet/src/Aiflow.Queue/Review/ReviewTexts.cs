@@ -365,10 +365,11 @@ public static partial class ReviewTexts
     }
 
     /// <summary>
-    /// <c>earlier_round</c>: the opencode session of the last review round and the commit it looked at. Null: nothing to
-    /// continue (no round, a round without the model, no record of the session or no such commit).
+    /// <c>earlier_round</c>: the holder session of the last review round (<c>hosted_sid</c>) and the commit it looked at.
+    /// Null: nothing to continue (no round, a round without the model, a round recorded without a holder session, no
+    /// such commit).
     /// </summary>
-    public static (string Session, string Head)? EarlierRound(string? root, JsonObject? task, long pr, long done,
+    public static (string HostedSid, string Head)? EarlierRound(string? root, JsonObject? task, long pr, long done,
         IReadOnlyList<JsonObject> reviews, Func<string, bool> commitExists)
     {
         if (root is null || task is null || reviews.Count == 0)
@@ -383,9 +384,10 @@ public static partial class ReviewTexts
         foreach (var e in runs.Reverse())
         {
             if (e is JsonObject entry && Py.AsString(entry["kind"]) != "plan" && Same(entry["pr"], pr)
-                && Same(entry["round"], done) && Py.Truthy(entry["session"]))
+                && Same(entry["round"], done) && (Py.Truthy(entry["session"]) || Py.Truthy(entry["hosted_sid"])))
             {
-                session = Py.Str(entry["session"]);
+                // a round of the old `opencode run` has no holder session: the next one starts anew
+                session = Py.AsString(entry["hosted_sid"]) is { Length: > 0 } sid ? sid : null;
                 break;
             }
         }

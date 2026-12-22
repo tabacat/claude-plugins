@@ -1,0 +1,246 @@
+import type { Event, Question } from "./events";
+import type { Launch } from "./record";
+import type { JsonRpc } from "./stdio";
+
+/** A question or a permission that the agent waits on. */
+export interface Ask {
+  id: string;
+  kind: "permission" | "question";
+  text: string;
+  options: string[];
+  questions?: Question[];
+}
+
+/** What an adapter reports from the agent's server; the holder turns it into log lines and record status. */
+export interface Sink {
+  /** The agent started to work (also on a prompt that the holder did not send). */
+  turnStarted(): void;
+  /**
+   * The agent stopped: done, interrupted, or an error. `at` (ms) is when it stopped, when that is known from a re-read:
+   * an end older than the current turn is not its end.
+   */
+  turnEnded(reason: "stop" | "interrupted" | "error", error?: string, at?: number): void;
+  /** A complete part: text, reasoning, tool, usage. */
+  part(event: Event): void;
+  asked(ask: Ask): void;
+  /** An ask was answered, by the holder or by another client of the server. */
+  answered(askId: string, reply: string): void;
+  /** The event stream was lost and is being opened again. */
+  reconnecting(error: string): void;
+  /** The number of the current turn of the log (ids of parts that must not collide across turns use it). */
+  readonly turn: number;
+  /** The agent named the id of its conversation later than `open` (a new conversation of a stdio agent). */
+  thread(id: string): void;
+  /** State of the adapter to keep across holder restarts; merged into `adapter_state` of the record. */
+  state(patch: Record<string, unknown>): void;
+  /** A message that `send` queued went to the agent now: it is logged and starts a turn. */
+  delivered(text: string, source: Source): void;
+  /** The agent's process changed (a respawn): its pid. */
+  process(pid: number): void;
+}
+
+export type Source = "queue" | "panel" | "answer";
+
+/** One agent server, one session in it. The same interface for every harness version. */
+export interface Adapter {
+  /**
+   * Opens the session `threadId`, or creates a new one; returns its id, or null when the agent names it later
+   * (`Sink.thread`).
+   */
+  open(threadId: string | null): Promise<string | null>;
+  /** Starts reading events into the sink; reconnects and re-reads the session after a drop. */
+  watch(sink: Sink): void;
+  /**
+   * Sends a user message; `busy` is true when a turn runs. `sent`: the agent has it now (in the running turn, or as a
+   * new turn); `queued`: the agent takes it later, and the adapter calls `Sink.delivered` when it does.
+   */
+  send(text: string, busy: boolean, source: Source): Promise<"sent" | "queued">;
+  interrupt(): Promise<void>;
+  /** Answers an ask: once|always|reject for a permission, labels or a custom text for a question. */
+  reply(ask: Ask, reply: string | string[], text?: string): Promise<void>;
+  /** Stops watching; an adapter that owns the agent's process ends it. */
+  close(): Promise<void>;
+  /** An adapter that starts the agent itself gives the holder this handle of it (no `startServer`). */
+  readonly server?: Server;
+}
+
+/** A running agent server: where it listens (HTTP) or its JSON-RPC connection (stdio), and how to stop it. */
+export interface Server {
+  url: string;
+  password: string | null;
+  pid: number;
+  /** Resolves with the exit code and the end of its output when the server process ends. */
+  exited: Promise<{ code: number | null; tail: string }>;
+  kill(): void;
+  /** The JSON-RPC connection of a server that speaks on its stdin and stdout (codex app-server). */
+  rpc?: JsonRpc;
+}
+
+/**
+ * Makes the adapter of a launch: `server` is the started server of an HTTP harness, null for a harness whose adapter
+ * starts the agent itself; `state` is `adapter_state` of the record.
+ */
+export type AdapterFactory = (launch: Launch, server: Server | null, state: Record<string, unknown>) => Adapter;
+
+/** A JSON client of the agent's server with basic auth. */
+export class Http {
+  constructor(
+    readonly base: string,
+    readonly password: string | null,
+    readonly user = "opencode",
+  ) {}
+
+  headers(extra?: Record<string, string>): Record<string, string> {
+    const h: Record<string, string> = { ...extra };
+    if (this.password) {
+      h.authorization = `Basic ${Buffer.from(`${this.user}:${this.password}`).toString("base64")}`;
+    }
+    return h;
+  }
+
+  async call(method: string, path: string, body?: unknown): Promise<unknown> {
+    const res = await fetch(this.base + path, {
+      method,
+      headers: this.headers(body === undefined ? {} : { "content-type": "application/json" }),
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    const text = await res.text();
+    if (!res.ok) {
+      throw new Error(`${method} ${path}: HTTP ${res.status} ${text.slice(0, 300)}`);
+    }
+    if (!text) {
+      return null;
+    }
+    try {
+      return JSON.parse(text);
+    } catch {
+      return text;
+    }
+  }
+
+  /**
+   * Reads a server-sent event stream until it ends or `signal` aborts; calls `onData` with each event's data.
+   * Resolves when the stream ends; rejects on a connection error.
+   */
+  async stream(path: string, onOpen: () => void, onData: (data: string) => void, signal: AbortSignal): Promise<void> {
+    const res = await fetch(this.base + path, { headers: this.headers({ accept: "text/event-stream" }), signal });
+    if (!res.ok || !res.body) {
+      throw new Error(`GET ${path}: HTTP ${res.status}`);
+    }
+    onOpen();
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+    let data: string[] = [];
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) {
+        return;
+      }
+      buffer += decoder.decode(value, { stream: true });
+      let nl = buffer.indexOf("\n");
+      while (nl >= 0) {
+        const line = buffer.slice(0, nl).replace(/\r$/, "");
+        buffer = buffer.slice(nl + 1);
+        if (line === "") {
+          if (data.length) {
+            onData(data.join("\n"));
+            data = [];
+          }
+        } else if (line.startsWith("data:")) {
+          data.push(line.slice(5).replace(/^ /, ""));
+        }
+        nl = buffer.indexOf("\n");
+      }
+    }
+  }
+}
+
+/**
+ * Keeps an event stream open: on a drop it waits, opens it again and calls `resync` once the stream is open, so
+ * nothing between the drop and the new stream is lost.
+ */
+export function keepStreaming(
+  http: Http,
+  path: string,
+  onEvent: (event: Record<string, unknown>) => void,
+  resync: () => Promise<void>,
+  sink: Sink,
+  signal: AbortSignal,
+  retryMs = 500,
+): void {
+  let first = true;
+  const loop = async () => {
+    while (!signal.aborted) {
+      let error = "stream ended";
+      try {
+        await http.stream(
+          path,
+          () => {
+            if (!first) {
+              resync().catch((e) => sink.reconnecting(String(e)));
+            }
+            first = false;
+          },
+          (data) => {
+            try {
+              onEvent(JSON.parse(data));
+            } catch (e) {
+              sink.reconnecting(`bad event: ${String(e)}`);
+            }
+          },
+          signal,
+        );
+      } catch (e) {
+        error = String(e);
+      }
+      if (signal.aborted) {
+        return;
+      }
+      sink.reconnecting(error);
+      await new Promise((r) => setTimeout(r, retryMs));
+    }
+  };
+  void loop();
+}
+
+/** A short title of a tool call from its input: the command, the file, the pattern. */
+export function toolTitle(name: string, input: unknown): string {
+  const i = (input ?? {}) as Record<string, unknown>;
+  for (const key of ["description", "command", "filePath", "file_path", "path", "pattern", "url", "query"]) {
+    const value = i[key];
+    if (typeof value === "string" && value.trim()) {
+      const line = value.trim().split("\n")[0];
+      return line.length > 120 ? `${line.slice(0, 117)}...` : line;
+    }
+  }
+  return name;
+}
+
+export function num(value: unknown): number {
+  return typeof value === "number" && Number.isFinite(value) ? value : 0;
+}
+
+/**
+ * A usage event from token counts in the shape `{input, output, reasoning, cache: {read, write}}`. opencode's input
+ * already holds the cached tokens, so the context is input + cache write; the reader of the log counts
+ * input - cache read as the fresh input.
+ */
+export function usageOf(tokens: unknown, cost: unknown, id?: string): Event {
+  const t = (tokens ?? {}) as Record<string, unknown>;
+  const cache = (t.cache ?? {}) as Record<string, unknown>;
+  const input = num(t.input);
+  const cacheRead = num(cache.read);
+  const cacheWrite = num(cache.write);
+  return {
+    kind: "usage",
+    ...(id ? { id } : {}),
+    input,
+    output: num(t.output),
+    reasoning: num(t.reasoning),
+    cache_read: cacheRead,
+    cache_write: cacheWrite,
+    cost: num(cost),
+    context: Math.max(input, cacheRead) + cacheWrite,
+  };
+}

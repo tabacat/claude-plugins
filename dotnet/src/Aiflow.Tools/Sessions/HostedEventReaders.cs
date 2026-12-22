@@ -226,3 +226,96 @@ public sealed class CustomEvents(string? sessionRe = null) : HostedEvents
         }
     }
 }
+
+/// <summary>
+/// The unified event log of a holder session (<c>aiflow-events/1</c>, <c>dotnet/protocol/session-events/</c>): lines
+/// <c>{v, seq, at, turn, kind, id?, …}</c>. A later line with the same <c>id</c> replaces the earlier one
+/// (<see cref="Latest"/>). The usage comes per step (<c>kind: usage</c>), the turns from <c>turn_start</c> /
+/// <c>turn_end</c>.
+/// </summary>
+public sealed class HolderEvents : HostedEvents
+{
+    /// <summary>The format name the record keeps in <c>format</c>.</summary>
+    public const string Format = "aiflow-events/1";
+
+    /// <summary>The log is in the unified format.</summary>
+    public static bool IsFormat(JsonObject? record) => Py.AsString(record?["format"]) == Format;
+
+    /// <summary>
+    /// The lines of a log with each id only at its last line (a tool that ended replaces the running one). Only the
+    /// unified lines are merged: the lines of an older format before them (<see cref="MixedEvents"/>) stay as they are.
+    /// </summary>
+    public static List<JsonObject> Latest(IEnumerable<JsonObject> events)
+    {
+        var list = events.ToList();
+        string? IdOf(JsonObject e) => MixedEvents.Unified(e) && Py.AsString(e["id"]) is { Length: > 0 } id ? id : null;
+        var last = new Dictionary<string, int>(StringComparer.Ordinal);
+        for (var i = 0; i < list.Count; i++)
+        {
+            if (IdOf(list[i]) is { } id)
+            {
+                last[id] = i;
+            }
+        }
+
+        return [.. list.Where((e, i) => IdOf(e) is not { } id || last[id] == i)];
+    }
+
+    public override TurnSignal Signal(JsonObject e) => default;
+
+    public override JsonObject? Usage(JsonObject e)
+    {
+        if (Py.AsString(e["kind"]) != "usage")
+        {
+            return null;
+        }
+
+        long Int(string key) => global::Aiflow.Tools.Usage.Int(e[key]);
+        // opencode's input counts the cached tokens too, as in the reader of its old log: only the fresh part is input
+        var input = Int("input");
+        var cached = Int("cache_read");
+        return new JsonObject
+        {
+            ["input"] = input >= cached ? input - cached : input,
+            ["output"] = Int("output") + Int("reasoning"),
+            ["cache_read"] = Int("cache_read"),
+            ["cache_write"] = Int("cache_write"),
+        };
+    }
+
+    protected override IEnumerable<HostedLine> Read(JsonObject e)
+    {
+        var text = Py.AsString(e["text"]);
+        switch (Py.AsString(e["kind"]))
+        {
+            case "turn_start":
+                return [new HostedLine("user", "── turn ──", null)];
+            case "user":
+                return string.IsNullOrWhiteSpace(text) ? [] : [new HostedLine("user", "> " + Transcripts.Head(text, 600), text)];
+            case "text":
+                return Said(text);
+            case "tool":
+                var name = Py.AsString(e["name"]) ?? "tool";
+                var input = e["input"] as JsonObject ?? [];
+                var error = Py.AsString(e["status"]) == "error" ? Py.AsString(e["output"]) ?? "error" : null;
+                return [ToolCall(
+                    name is "bash" or "shell" ? First(input, "command") ?? string.Empty : null,
+                    name is "write" or "edit" or "patch" or "apply_patch" ? First(input, "filePath", "file_path", "path") : null,
+                    name, input, error)];
+            case "ask":
+                var options = (e["options"] as JsonArray ?? []).Select(o => Py.Str(o)).Where(o => o.Length > 0).ToList();
+                return [new HostedLine("assistant", "? " + text + (options.Count > 0 ? " [" + string.Join(" / ", options) + "]" : string.Empty), text)];
+            case "answer":
+                var reply = Py.AsString(e["text"]) ?? Py.AsString(e["reply"]);
+                return [new HostedLine("user", "> " + reply, null)];
+            case "system":
+                return [new HostedLine("error", "· " + text, null)];
+            case "turn_end" when Py.AsString(e["reason"]) == "error":
+                return [new HostedLine("error", "! " + (Py.AsString(e["error"]) ?? "the turn failed"), null)];
+            case "turn_end" when Py.AsString(e["reason"]) == "interrupted":
+                return [new HostedLine("error", "· interrupted", null)];
+            default:
+                return [];
+        }
+    }
+}

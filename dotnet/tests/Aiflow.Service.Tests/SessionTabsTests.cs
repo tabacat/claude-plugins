@@ -249,6 +249,66 @@ public sealed class SessionTabsTests : PanelCase
     }
 
     [Fact]
+    public void Reviewer_run_in_a_holder_opens_its_events_in_the_panel_and_outside()
+    {
+        const string Sid = "opencode-0000abcd";
+        Add("a", new JsonObject { ["state"] = "in_review" });
+        Directory.CreateDirectory(Path.Combine(Store.Runs, "a"));
+        File.WriteAllText(Path.Combine(Store.Runs, "a", "reviewer.json"), new JsonObject
+        {
+            ["runs"] = new JsonArray(
+                new JsonObject { ["session"] = "ses_old", ["dir"] = Root },
+                new JsonObject { ["session"] = "ses_new", ["hosted_sid"] = Sid, ["dir"] = Root }),
+        }.ToJsonString());
+        var terminals = new FakeTerminals();
+        var actions = PanelActions(terminals);
+
+        // the last run, and the same run by its opencode session id and by its holder session
+        foreach (var want in (string?[])[null, "ses_new", Sid])
+        {
+            var request = new JsonObject { ["id"] = "a", ["sid"] = want, ["target"] = "panel" };
+            var (status, body) = Run("open_reviewer", request, actions: actions);
+            Assert.Equal((200, "reviewer", Sid), (status, Py.AsString(body["kind"]), Py.AsString(body["sid"])));
+            Assert.Equal(["session-events", Sid, "--follow"], terminals.Opened[^1].Command.TakeLast(3));
+        }
+
+        // outside the panel: the same events
+        var outside = Run("open_reviewer", new JsonObject { ["id"] = "a", ["sid"] = "ses_new", ["target"] = "external" }, actions: actions);
+        Assert.Equal((200, $"aiflow session-events {Sid} --follow"), (outside.Status, Py.AsString(outside.Body["command"])));
+        Assert.Equal(["session-events", Sid, "--follow"], Assert.Single(Launched).Args.TakeLast(3));
+
+        // the run before the holder keeps opencode itself
+        Run("open_reviewer", new JsonObject { ["id"] = "a", ["sid"] = "ses_old", ["target"] = "panel" }, actions: actions);
+        Assert.Equal(["opencode", "-s", "ses_old"], terminals.Opened[^1].Command);
+    }
+
+    [Fact]
+    public void Running_first_turn_of_the_reviewer_opens_its_events()
+    {
+        const string Sid = "opencode-0000abcd";
+        Add("a", new JsonObject { ["state"] = "in_review" });
+        Directory.CreateDirectory(Path.Combine(Store.Runs, "a"));
+        // the run gets into reviewer.json only when its turn ends
+        File.WriteAllText(Path.Combine(Store.Runs, "a", "phase.json"), new JsonObject
+        {
+            ["pid"] = Environment.ProcessId,
+            ["at"] = Time.Iso(),
+            ["phase"] = "reviewer",
+            ["session"] = "ses_live",
+            ["hosted_sid"] = Sid,
+        }.ToJsonString());
+        var terminals = new FakeTerminals();
+        var actions = PanelActions(terminals);
+
+        foreach (var want in (string[])["ses_live", Sid])
+        {
+            var (status, body) = Run("open_reviewer", new JsonObject { ["id"] = "a", ["sid"] = want, ["target"] = "panel" }, actions: actions);
+            Assert.Equal((200, Sid), (status, Py.AsString(body["sid"])));
+            Assert.Equal(["session-events", Sid, "--follow"], terminals.Opened[^1].Command.TakeLast(3));
+        }
+    }
+
+    [Fact]
     public void Session_of_a_task_with_its_worktree_removed_opens_with_resume()
     {
         Add("a", new JsonObject
@@ -420,6 +480,128 @@ public sealed class SessionTabsTests : PanelCase
         Assert.Equal((200, $"aiflow session-view {Sid}"), (status, Py.AsString(body["command"])));
         Assert.Single(Launched);
         Assert.Throws<AiflowError>(() => SessionTabs.HostedManual("w1"));
+    }
+
+    [Fact]
+    public void A_holder_session_opens_as_a_chat_in_the_panel_and_its_rows_say_so()
+    {
+        const string Sid = "opencode-1a2b3c4d";
+        Add("a", new JsonObject
+        {
+            ["state"] = "in_progress",
+            ["sessions"] = Sessions("""{"worker": [{"id": "opencode-1a2b3c4d", "session_id": "ses_1", "tool": "opencode", "started_at": "2026-03-01T09:00:00Z"}]}"""),
+        });
+        Aiflow.Tools.Sessions.HostedSessions.Write(new JsonObject
+        {
+            ["sid"] = Sid,
+            ["tool"] = "opencode",
+            ["runner"] = Aiflow.Tools.Sessions.HolderCli.Runner,
+            ["format"] = Aiflow.Tools.Sessions.HolderEvents.Format,
+            ["root"] = Root,
+            ["cwd"] = Root,
+            ["status"] = "stopped",
+        });
+        var terminals = new FakeTerminals();
+        var actions = PanelActions(terminals);
+
+        // chosen in the picker or the last session of the task: the chat, an ended one too; nothing is started
+        foreach (var request in (JsonObject[])[new() { ["id"] = "a", ["sid"] = Sid, ["target"] = "panel" }, new() { ["id"] = "a", ["target"] = "panel" }])
+        {
+            var (status, body) = Run("open_session", request, actions: actions);
+            Assert.Equal((200, "chat", Sid, "worker", "a"),
+                (status, Py.AsString(body["kind"]), Py.AsString(body["sid"]), Py.AsString(body["role"]), Py.AsString(body["task"])));
+        }
+
+        Assert.Empty(terminals.Opened);
+        Assert.Empty(Launched);
+
+        var t = Store.Task("a")!;
+        var step = Assert.Single(Aiflow.View.ViewState.SessionSteps(Store, t, null)["items"]!.AsArray());
+        Assert.True((bool?)step!["chat"]);
+        var row = Aiflow.View.ViewState.BuildState(Store)["tasks"]!.AsArray().Single(r => Py.AsString(r!["id"]) == "a")!;
+        Assert.True((bool?)Assert.Single(row["sessions"]!.AsArray())!["chat"]);
+    }
+
+    [Theory]
+    [InlineData("opencode")]
+    [InlineData("codex")]
+    public void A_task_without_a_session_is_an_empty_chat_when_its_planner_runs_in_the_holder(string tool)
+    {
+        Add("b");
+        var terminals = new FakeTerminals();
+        Store.SetConfig("planner_tool", tool);
+
+        var (status, body) = Run("open_session", new JsonObject { ["id"] = "b", ["target"] = "panel" }, actions: PanelActions(terminals));
+
+        Assert.Equal((200, "chat", "planner", "b"), (status, Py.AsString(body["kind"]), Py.AsString(body["role"]), Py.AsString(body["task"])));
+        Assert.True(body.ContainsKey("sid"));
+        Assert.Null(body["sid"]);
+        Assert.Empty(terminals.Opened);
+
+        // a CLI outside the holder keeps the terminal tab that waits for the session
+        Store.SetConfig("planner_tool", "claude");
+        Assert.Equal("none", Py.AsString(Run("open_session", new JsonObject { ["id"] = "b", ["target"] = "panel" }, actions: PanelActions(terminals)).Body["kind"]));
+    }
+
+    // an open holder chat of a coordinator: its record in the unified format, idle (alive, between turns)
+    private static void HolderRecord(string sid, string root) => Aiflow.Tools.Sessions.HostedSessions.Write(new JsonObject
+    {
+        ["sid"] = sid,
+        ["tool"] = "opencode",
+        ["runner"] = Aiflow.Tools.Sessions.HolderCli.Runner,
+        ["format"] = Aiflow.Tools.Sessions.HolderEvents.Format,
+        ["root"] = Aiflow.Tools.ClaudeEnv.NormCase(Path.GetFullPath(root)),
+        ["cwd"] = root,
+        ["status"] = "idle",
+    });
+
+    [Fact]
+    public void Project_coordinator_in_the_holder_opens_as_a_coordinator_chat()
+    {
+        const string Sid = "opencode-5a6b7c8d";
+        Store.SetConfig("coordinator_tool", "opencode");
+        var cfg = Store.Config();
+        string? Setting(string key) => string.IsNullOrWhiteSpace(Py.AsString(cfg[key])) ? null : Py.Str(cfg[key]).Trim();
+        PyJson.Write(Path.Combine(Store.Runs, "orchestrator_chat.json"), new JsonObject
+        {
+            ["session_id"] = Sid,
+            ["rev"] = Aiflow.Queue.Coordinator.Rev,
+            ["version"] = BuildInfo.Version,
+            ["model"] = Setting("coordinator_model"),
+            ["effort"] = Setting("coordinator_effort"),
+            ["tool"] = "opencode",
+        });
+        HolderRecord(Sid, Root);
+        var terminals = new FakeTerminals();
+
+        var (status, body) = Run("open_orchestrator", new JsonObject { ["target"] = "panel" }, actions: PanelActions(terminals));
+
+        Assert.True(status == 200, body.ToJsonString());
+        Assert.Equal(("chat", Sid, "coordinator", (bool?)false),
+            (Py.AsString(body["kind"]), Py.AsString(body["sid"]), Py.AsString(body["role"]), (bool?)body["started"]));
+        Assert.Empty(terminals.Opened);
+    }
+
+    [Fact]
+    public void Home_coordinator_in_the_holder_opens_as_a_coordinator_chat()
+    {
+        const string Sid = "opencode-9e8d7c6b";
+        var configPath = Path.Combine(Home, "config.json");
+        var config = PyJson.Read(configPath) as JsonObject ?? [];
+        config["coordinator_tool"] = "opencode";
+        PyJson.Write(configPath, config);
+        PyJson.Write(Path.Combine(Home, "coordinator_chat.json"), new JsonObject { ["session_id"] = Sid });
+        HolderRecord(Sid, Home);
+        var terminals = new FakeTerminals();
+
+        var (status, body) = Run("open_orchestrator", new JsonObject { ["home"] = true, ["target"] = "panel", ["project"] = null },
+            actions: PanelActions(terminals));
+
+        Assert.True(status == 200, body.ToJsonString());
+        Assert.Equal(("chat", Sid, "coordinator", (bool?)false),
+            (Py.AsString(body["kind"]), Py.AsString(body["sid"]), Py.AsString(body["role"]), (bool?)body["started"]));
+        Assert.Empty(terminals.Opened);
+        Assert.Empty(Claude.Launched);
     }
 
     [Fact]

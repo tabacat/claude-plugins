@@ -1,0 +1,141 @@
+using System.Text.Json.Nodes;
+using Aiflow.Core;
+using Aiflow.Server.Modes;
+using Aiflow.Service.Actions;
+using Aiflow.Service.Sessions;
+using Aiflow.Tools.Sessions;
+
+namespace Aiflow.Service.Tests;
+
+/// <summary>The panel actions on a session in a holder and the feed of its events, with a fake holder channel.</summary>
+public sealed class SessionActionsTests : PanelCase
+{
+    private const string Sid = "opencode-0000abcd";
+    private const long HolderPid = 4242;
+
+    private readonly List<JsonObject> _channel = [];
+
+    private IReadOnlyDictionary<string, ActionHandler> Handlers() =>
+        PanelActions.Handlers(new PanelContext(Seams, new LocalProjects(() => [Root], Clock))
+        {
+            HostedSeams = new HostedSeams
+            {
+                Alive = pid => pid == HolderPid,
+                Channel = (_, command) =>
+                {
+                    _channel.Add(command);
+                    return new JsonObject { ["ok"] = Py.AsString(command["cmd"]) != "answer" || Py.AsString(command["ask_id"]) == "per_1" };
+                },
+            },
+        });
+
+    private (int Status, JsonObject Body) Call(string action, JsonObject value) =>
+        Handlers()[action](null, new JsonObject { ["action"] = action, ["project"] = "~home", ["value"] = value }, "local");
+
+    private static void Session(string status, bool live = true) => HostedSessions.Write(new JsonObject
+    {
+        ["sid"] = Sid,
+        ["tool"] = "opencode",
+        ["runner"] = HolderCli.Runner,
+        ["format"] = HolderEvents.Format,
+        ["status"] = status,
+        ["holder"] = live ? new JsonObject { ["pid"] = HolderPid, ["channel"] = "x", ["token"] = "t" } : null,
+    });
+
+    private static JsonObject Row(long seq, string kind, string? id = null, string? text = null) => new()
+    {
+        ["v"] = 1,
+        ["seq"] = seq,
+        ["at"] = "2026-12-01T10:00:00Z",
+        ["turn"] = 1,
+        ["kind"] = kind,
+        ["id"] = id,
+        ["text"] = text,
+    };
+
+    [Fact]
+    public void Send_answer_and_interrupt_go_to_the_live_holder_of_the_session()
+    {
+        Session(HostedSessions.Running);
+
+        Assert.Equal(200, Call("session_send", new JsonObject { ["sid"] = Sid, ["text"] = "also check the tests" }).Status);
+        Assert.Equal(200, Call("session_answer", new JsonObject { ["sid"] = Sid, ["ask_id"] = "per_1", ["reply"] = "always" }).Status);
+        Assert.Equal(409, Call("session_answer", new JsonObject { ["sid"] = Sid, ["ask_id"] = "per_9", ["reply"] = "once" }).Status);
+        Assert.Equal(200, Call("session_interrupt", new JsonObject { ["sid"] = Sid }).Status);
+
+        Assert.Equal(["send", "answer", "answer", "interrupt"], _channel.Select(c => Py.Str(c["cmd"])));
+        Assert.Equal(("also check the tests", "panel"), (Py.Str(_channel[0]["text"]), Py.Str(_channel[0]["source"])));
+        Assert.Equal("always", Py.Str(_channel[1]["reply"]));
+
+        // continue is for a session whose holder is gone; a running one refuses it
+        Assert.Equal(409, Call("session_continue", new JsonObject { ["sid"] = Sid }).Status);
+    }
+
+    [Fact]
+    public void A_bad_or_unknown_session_is_refused_without_a_command()
+    {
+        Session(HostedSessions.Idle);
+
+        Assert.Equal(400, Call("session_send", new JsonObject { ["sid"] = "../x", ["text"] = "hi" }).Status);
+        Assert.Equal(404, Call("session_send", new JsonObject { ["sid"] = "opencode-ffffffff", ["text"] = "hi" }).Status);
+        Assert.Equal(400, Call("session_send", new JsonObject { ["sid"] = Sid, ["text"] = "  " }).Status);
+        Assert.Equal(400, Call("session_answer", new JsonObject { ["sid"] = Sid }).Status);
+        HostedSessions.Write(new JsonObject { ["sid"] = "qwen-0000abcd", ["tool"] = "qwen", ["status"] = HostedSessions.Idle });
+        Assert.Equal(400, Call("session_send", new JsonObject { ["sid"] = "qwen-0000abcd", ["text"] = "hi" }).Status); // no holder
+        Assert.Empty(_channel);
+    }
+
+    [Fact]
+    public void Files_of_a_message_go_to_the_task_folder_and_their_paths_into_the_text()
+    {
+        Session(HostedSessions.Idle);
+        Add("a", new JsonObject { ["sessions"] = JsonNode.Parse($$"""{"worker": [{"id": "{{Sid}}"}]}""") });
+        var data = Convert.ToBase64String("hello"u8.ToArray());
+        JsonArray Files() => [new JsonObject { ["name"] = "..\\notes.txt", ["data"] = data }];
+        (int Status, JsonObject Body) Send(JsonObject value, string project) =>
+            Handlers()["session_send"](null, new JsonObject { ["action"] = "session_send", ["project"] = project, ["value"] = value }, "local");
+
+        Assert.Equal(200, Send(new JsonObject { ["sid"] = Sid, ["text"] = "see the file", ["task"] = "a", ["files"] = Files() }, Key).Status);
+        // empty text with files is a message; the same name does not overwrite the first file
+        Assert.Equal(200, Send(new JsonObject { ["sid"] = Sid, ["text"] = "", ["task"] = "a", ["files"] = Files() }, Key).Status);
+
+        var folder = Aiflow.Queue.TaskControl.TaskFilesDir(Store, "a");
+        var first = Path.Combine(folder, "notes.txt");
+        var second = Path.Combine(folder, "notes (2).txt");
+        Assert.Equal("hello", File.ReadAllText(first));
+        Assert.True(File.Exists(second));
+        Assert.Equal($"see the file\n\nAttached: {first}", Py.Str(_channel[0]["text"]));
+        Assert.Equal($"Attached: {second}", Py.Str(_channel[1]["text"]));
+
+        // a session of no task of the project (a coordinator chat): the files of the session in the aiflow home
+        Assert.Equal(200, Send(new JsonObject { ["sid"] = Sid, ["text"] = "x", ["task"] = "other", ["files"] = Files() }, Key).Status);
+        Assert.Equal($"x\n\nAttached: {Path.Combine(AiflowPaths.Home(), "sessions", "files", Sid, "notes.txt")}", Py.Str(_channel[2]["text"]));
+
+        // bad base64 and a file over the limit are refused before anything is sent
+        Assert.Equal(400, Send(new JsonObject { ["sid"] = Sid, ["files"] = new JsonArray(new JsonObject { ["name"] = "a", ["data"] = "%%%" }) }, Key).Status);
+        var big = Convert.ToBase64String(new byte[(50 << 20) + 1]);
+        Assert.Equal(400, Send(new JsonObject { ["sid"] = Sid, ["files"] = new JsonArray(new JsonObject { ["name"] = "a", ["data"] = big }) }, Key).Status);
+        Assert.Equal(3, _channel.Count);
+    }
+
+    [Fact]
+    public void The_feed_gives_the_history_by_part_and_every_line_after_a_seq()
+    {
+        Session(HostedSessions.Waiting);
+        HostedSessions.Update(Sid, r => r["waiting_for"] = new JsonObject { ["id"] = "per_1", ["text"] = "Run rm?" });
+        var rows = new[] { Row(1, "turn_start"), Row(2, "text", "x1", "wor"), Row(3, "text", "x1", "words") };
+        File.WriteAllText(HostedSessions.EventLog(Sid), string.Concat(rows.Select(r => PyJson.Line(r) + "\n")) + "{\"v\":1,\"seq\":4");
+        var feed = new SessionFeed();
+
+        var history = feed.Events(Sid, 0)!;
+        Assert.Equal([1L, 3L], history.Select(e => Py.Int(e["seq"]) ?? 0));
+        Assert.Equal("words", Py.Str(history[^1]["text"]));
+        Assert.Equal([3L], feed.Events(Sid, 2)!.Select(e => Py.Int(e["seq"]) ?? 0)); // the torn last line waits
+        Assert.Empty(feed.Events(Sid, 3)!);
+
+        var status = feed.Status(Sid)!;
+        Assert.Equal((HostedSessions.Waiting, "Run rm?", true), (Py.Str(status["status"]), Py.Str(status["waiting_for"]!["text"]), (bool)status["live"]!));
+        Assert.Null(feed.Events("opencode-ffffffff", 0));
+        Assert.Null(feed.Events("../x", 0));
+    }
+}

@@ -276,12 +276,19 @@ public static partial class TaskControl
 
             foreach (var sid in SessionIds(t))
             {
-                if (!live.TryGetValue(sid, out var s) || Py.Str(s["state"]) is not ("working" or "blocked"))
+                if (!live.TryGetValue(sid, out var s))
                 {
                     continue;
                 }
 
-                freed = true;
+                // an idle session with its process alive is stopped too: it would outlive the removed worktree
+                var busy = Py.Str(s["state"]) is "working" or "blocked";
+                if (!busy && !Py.Truthy(s["pid"]))
+                {
+                    continue;
+                }
+
+                freed |= busy;
                 if (!cl!.Of(sid).Stop(sid))
                 {
                     warnings.Add(L($"{tid}: не удалось остановить сессию {sid}", $"{tid}: could not stop the session {sid}"));
@@ -551,7 +558,14 @@ public static partial class TaskControl
     /// taken gets " (2)", " (3)"… The files are outside the working copy: the sessions of the task read them by the full
     /// path, and they do not get into the PR. Returns the paths of the saved files.
     /// </summary>
-    public static List<string> SaveTaskFiles(Store store, string tid, IReadOnlyList<(string Name, byte[] Data)> files)
+    public static List<string> SaveTaskFiles(Store store, string tid, IReadOnlyList<(string Name, byte[] Data)> files) =>
+        SaveFiles(TaskFilesDir(store, tid), files);
+
+    /// <summary>
+    /// The files into <paramref name="folder"/> by the rules of <see cref="SaveTaskFiles"/>: the same size limits, safe
+    /// names, a taken name gets " (2)", " (3)"…; returns the paths of the saved files.
+    /// </summary>
+    public static List<string> SaveFiles(string folder, IReadOnlyList<(string Name, byte[] Data)> files)
     {
         if (files.Count == 0)
         {
@@ -569,7 +583,6 @@ public static partial class TaskControl
             throw new AiflowError(L($"больше {FilesMax >> 20} МБ за раз", $"more than {FilesMax >> 20} MB at once"));
         }
 
-        var folder = TaskFilesDir(store, tid);
         Directory.CreateDirectory(folder);
         var saved = new List<string>();
         foreach (var (name, data) in files)

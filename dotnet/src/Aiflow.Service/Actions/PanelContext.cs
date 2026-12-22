@@ -66,6 +66,9 @@ public sealed class PanelContext
     /// </summary>
     public Func<string, bool>? Register { get; init; }
 
+    /// <summary>The seams of the hosted sessions the session actions reach (the home folder, the holder channel); null: the real ones.</summary>
+    public Aiflow.Tools.Sessions.HostedSeams? HostedSeams { get; init; }
+
     private Action? WakeOne { get; }
 
     /// <summary><c>wake.set()</c>: a pass of the loop now.</summary>

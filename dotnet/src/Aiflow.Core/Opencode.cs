@@ -51,13 +51,31 @@ public static partial class Opencode
 
     /// <summary>
     /// <c>opencode_major</c>: the major version of opencode (<c>opencode --version</c>: "1.19.5" or "opencode v2.2.0");
-    /// 0 when it cannot be told. Cached per program. <paramref name="run"/> replaces the call.
+    /// 0 when it cannot be told. Cached per program and its file time, so an update in place (1 → 2) is asked again; a
+    /// version that cannot be told is not cached. <paramref name="run"/> replaces the call.
     /// </summary>
-    public static int Major(string exe, RunProcess? run = null) => Majors.GetOrAdd(exe, e =>
+    public static int Major(string exe, RunProcess? run = null)
+    {
+        var key = VariantKey(exe);
+        if (Majors.TryGetValue(key, out var known))
+        {
+            return known;
+        }
+
+        var major = ReadMajor(exe, run);
+        if (major > 0)
+        {
+            Majors[key] = major;
+        }
+
+        return major;
+    }
+
+    private static int ReadMajor(string exe, RunProcess? run)
     {
         try
         {
-            var p = (run ?? StartDirect)([e, "--version"], null, 30, null);
+            var p = (run ?? StartDirect)([exe, "--version"], null, 30, null);
             var m = VersionRegex().Match(p.Stdout);
             return m.Success && int.TryParse(m.Groups[1].Value, NumberStyles.None, CultureInfo.InvariantCulture, out var major)
                 ? major
@@ -68,7 +86,7 @@ public static partial class Opencode
         {
             return 0;
         }
-    });
+    }
 
     /// <summary>
     /// <c>opencode_private</c>: the flags with which opencode 2 runs its own server. By default it goes through a

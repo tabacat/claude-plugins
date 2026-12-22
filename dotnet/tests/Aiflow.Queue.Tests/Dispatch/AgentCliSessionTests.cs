@@ -5,7 +5,9 @@ using Aiflow.Tools.Sessions;
 
 namespace Aiflow.Queue.Tests.Dispatch;
 
-/// <summary>The session roles on Qwen Code and Antigravity CLI: the queue launches and wakes them through their CLI.</summary>
+/// <summary>
+/// The session roles on Qwen Code and Antigravity CLI (in a holder): the queue launches and wakes them through their CLI.
+/// </summary>
 public sealed class AgentCliSessionTests : ProjectCase
 {
     public AgentCliSessionTests()
@@ -65,10 +67,38 @@ public sealed class AgentCliSessionTests : ProjectCase
         });
         Tick();
 
+        // a new holder on the same conversation: the amendment is its first message, without the rules again
         Assert.Equal(2, Agy.Turns.Count);
-        var argv = ((JsonArray)Agy.Turns[^1]["argv"]!).Select(a => Py.Str(a)).ToList();
-        Assert.Equal($"thread-{sid}", argv[argv.IndexOf("--conversation") + 1]);
+        Assert.NotNull(Agy.Turns[^1]["launch"]);
+        Assert.Contains("ещё", Py.Str(Agy.Turns[^1]["prompt"]));
+        Assert.DoesNotContain("<aiflow-instructions>", Py.Str(Agy.Turns[^1]["prompt"]));
+        Assert.Equal($"ses_{sid}", Py.AsString(HostedSessions.Read(sid)!["thread_id"]));
         Assert.Empty(Claude.Launched);
+    }
+
+    [Fact]
+    public void An_amendment_to_a_working_antigravity_session_goes_to_the_inbox_hook_not_the_channel()
+    {
+        Agy.KeepHolder = true;
+        SetConfig(new JsonObject { ["worker_tool"] = "antigravity" });
+        Add("live", new JsonObject { ["kind"] = "session" });
+        Tick();
+        var sid = Py.Str(Entry("live", "worker")["id"]);
+        Assert.Equal(HostedSessions.Running, Py.AsString(HostedSessions.Read(sid)!["status"])); // its turn runs
+
+        Patch("live", new JsonObject
+        {
+            ["amendments"] = new JsonArray(new JsonObject { ["n"] = 1, ["text"] = "ещё", ["at"] = Ago(0), ["source"] = "cli" }),
+        });
+        Tick();
+
+        // agy would take a channel message only after its turn: the hook delivers it mid-turn
+        Assert.Empty(Agy.Channel);
+        var (inbox, _) = AiflowPaths.InboxDirs();
+        var file = (JsonObject)PyJson.Read(Path.Combine(inbox, $"{sid}.json"))!;
+        Assert.Contains("ещё", Py.Str(file["text"]));
+        Assert.Null(Amendments.Active(Task("live")).Single()["delivered_at"]);
+        Assert.Single(Agy.Turns);
     }
 
     [Fact]
@@ -146,6 +176,32 @@ public sealed class AgentCliSessionTests : ProjectCase
         var argv = ((JsonArray)cursor.Turns[^1]["argv"]!).Select(a => Py.Str(a)).ToList();
         Assert.Equal($"chat-{wsid}", argv[argv.IndexOf("--resume") + 1]);
         Assert.Empty(Claude.Launched);
+    }
+
+    [Fact]
+    public void An_amendment_to_a_working_opencode_session_goes_into_it_at_once_and_one_time()
+    {
+        var opencode = new FakeAgentCli(CliCatalog.Opencode, Store.Root) { RunTurns = false, KeepHolder = true };
+        var dispatcher = new Dispatcher(Store, Claude, Gh, Spawners,
+            mergeInspect: (_, _) => new MergeCheck("wait", string.Empty, 0, true), hosted: [opencode.Cli]);
+        SetConfig(new JsonObject { ["worker_tool"] = "opencode" });
+        Add("live", new JsonObject { ["kind"] = "session" });
+        dispatcher.Tick();
+        var sid = Py.Str(Entry("live", "worker")["id"]);
+        Assert.Equal(HostedSessions.Running, Py.AsString(HostedSessions.Read(sid)!["status"])); // its turn runs
+
+        Patch("live", new JsonObject
+        {
+            ["amendments"] = new JsonArray(new JsonObject { ["n"] = 1, ["text"] = "ещё", ["at"] = Ago(0), ["source"] = "cli" }),
+        });
+        dispatcher.Tick();
+        dispatcher.Tick();
+
+        var sent = Assert.Single(opencode.Channel);
+        Assert.Equal(("send", "queue"), (Py.Str(sent["cmd"]), Py.Str(sent["source"])));
+        Assert.Contains("ещё", Py.Str(sent["text"]));
+        Assert.Single(opencode.Turns, t => t["launch"] is not null); // no second holder
+        Assert.Equal($"aiflow session-events {sid} --follow", Dispatcher.OpenHint(sid));
     }
 
     [Fact]
