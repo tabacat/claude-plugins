@@ -324,8 +324,9 @@ public sealed class DemoPanel(string scenario, TimeProvider time) : IActionTarge
     {
         var ct = context.RequestAborted;
         var parts = rest.Split('/');
+        var sid = Uri.UnescapeDataString(parts[0]);
         IResult? error = !token ? Forbidden()
-            : parts.Length != 2 || Uri.UnescapeDataString(parts[0]) != DemoFixture.ChatSid || parts[1] is not ("history" or "events")
+            : parts.Length != 2 || sid is not (DemoFixture.ChatSid or DemoFixture.ReviewerChatSid) || parts[1] is not ("history" or "events")
                 ? Json(new JsonObject { ["error"] = Lang.L("нет такой сессии", "no such session") }, StatusCodes.Status404NotFound)
                 : null;
         context.Response.Headers.CacheControl = "no-store";
@@ -336,11 +337,12 @@ public sealed class DemoPanel(string scenario, TimeProvider time) : IActionTarge
         }
 
         var now = time.GetUtcNow();
-        var events = DemoFixture.ChatEvents(now);
-        var status = DemoFixture.ChatStatus(now, Interlocked.Read(ref chatWindow));
+        var reviewer = sid == DemoFixture.ReviewerChatSid;
+        var events = reviewer ? DemoFixture.ReviewerChatEvents(now) : DemoFixture.ChatEvents(now);
+        var status = reviewer ? DemoFixture.ReviewerChatStatus(now) : DemoFixture.ChatStatus(now, Interlocked.Read(ref chatWindow));
         if (parts[1] == "history")
         {
-            await Json(new JsonObject { ["sid"] = DemoFixture.ChatSid, ["status"] = status, ["events"] = events }).ExecuteAsync(context);
+            await Json(new JsonObject { ["sid"] = sid, ["status"] = status, ["events"] = events }).ExecuteAsync(context);
             return;
         }
 

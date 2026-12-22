@@ -461,7 +461,7 @@ describe("chats", () => {
 
   test("a reviewer with a chat opens as a read-only chat, also by “Continue” and after a reload", async () => {
     const sid = "opencode-000000a2";
-    const round ={ ...service.items("search-suggest")[0]!, kind: "reviewer" as const, role: "reviewer", sid, chat: true, state: "ended" as const };
+    const round = {...service.items("search-suggest")[0]!, kind: "reviewer" as const, role: "reviewer", sid, chat: true, state: "ended" as const };
     service.items("search-suggest").push({ ...round, key: "r1", round: 1 }, { ...round, key: "r2", round: 2 });
     service.histories[sid] = history([]);
     service.action = () => ({ kind: "chat", sid, task: "search-suggest", role: "reviewer" });
