@@ -36,7 +36,7 @@
   .body { flex: 1; min-height: 0; display: flex; flex-direction: column; background: var(--surface); }
   /* A terminal is dark in both themes. */
   .place { position: relative; flex: 1; min-height: 0; overflow: hidden; background: var(--term-bg); color: var(--term-ink); }
-  .chat { background: var(--bg); color: var(--ink); }
+  .chat { background: var(--surface); color: var(--ink); }
   .empty {
     flex: 1; min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; background: var(--surface);
     color: var(--muted); font-size: 13.5px;

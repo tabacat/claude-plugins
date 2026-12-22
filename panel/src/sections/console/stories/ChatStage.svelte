@@ -41,5 +41,5 @@
 </div>
 
 <style>
-  .column { position: relative; display: flex; flex-direction: column; height: 760px; max-width: 100%; background: var(--bg); box-shadow: 0 0 0 1px var(--line); }
+  .column { position: relative; display: flex; flex-direction: column; height: 760px; max-width: 100%; background: var(--surface); box-shadow: 0 0 0 1px var(--line); }
 </style>
