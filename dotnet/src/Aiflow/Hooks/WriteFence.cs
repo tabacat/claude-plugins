@@ -320,40 +320,14 @@ public static partial class WriteFence
     /// </summary>
     internal static List<List<string>> SplitCommands(string line)
     {
-        var text = SearchGuard.StripHeredocs(line).Replace("\n", " ; ", StringComparison.Ordinal);
-        List<string> tokens;
-        try
-        {
-            tokens = ShellLexer.Split(text, ShellLexer.FencePunctuation);
-        }
-        catch (ShellSyntaxError)
-        {
-            return [];
-        }
-
         var cmds = new List<List<string>>();
-        var cur = new List<string>();
-        foreach (var tok in tokens)
+        foreach (var (before, words) in ShellCommands.Parts(ShellCommands.Tokens(line, ShellLexer.FencePunctuation)))
         {
-            if (SearchGuard.IsOperator(tok))
+            cmds.AddRange(before.Where(c => c is '(' or ')').Select(c => new List<string> { c.ToString() }));
+            if (words.Count > 0)
             {
-                if (cur.Count > 0)
-                {
-                    cmds.Add(cur);
-                }
-
-                cur = [];
-                cmds.AddRange(tok.Where(c => c is '(' or ')').Select(c => new List<string> { c.ToString() }));
+                cmds.Add(words);
             }
-            else
-            {
-                cur.Add(tok);
-            }
-        }
-
-        if (cur.Count > 0)
-        {
-            cmds.Add(cur);
         }
 
         return cmds;
