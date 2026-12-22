@@ -272,7 +272,7 @@ public sealed class HostedSessionsTests : IDisposable
         var (sid, _) = _codex.Cli.Launch(new LaunchSpec { Name = "x", Prompt = "go" });
 
         Assert.Null(_codex.Cli.Interactive(sid!));
-        Assert.Equal(["aiflow", "session-events", sid!, "--follow"], _codex.Cli.AttachCommand(sid!, running: true));
+        Assert.Equal(["aiflow", "session-events", sid!, "--chat"], _codex.Cli.AttachCommand(sid!, running: true));
     }
 
     [Fact]

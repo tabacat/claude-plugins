@@ -2,6 +2,7 @@ using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using Aiflow.Core;
 using Aiflow.Tools;
+using Aiflow.Tools.Sessions;
 using static Aiflow.Core.Lang;
 
 namespace Aiflow.Service.Desktop;
@@ -248,34 +249,40 @@ public sealed partial class SessionTabs(ServiceSeams seams)
     }
 
     /// <summary>
-    /// The command of a session aiflow hosts (<c>codex-…</c>): <c>aiflow session-view &lt;sid&gt;</c> shows the turn
-    /// that runs, read only, then opens the conversation of its CLI in the same console.
+    /// The command of a session aiflow hosts (<c>codex-…</c>). In a holder: <c>aiflow session-events &lt;sid&gt; --chat</c>,
+    /// its events and the input of the user; a <paramref name="reviewer"/> session: <c>--follow</c>, read only. A session
+    /// of <c>aiflow agent-host</c>: <c>aiflow session-view &lt;sid&gt;</c>, the running turn, then the conversation of its CLI.
     /// </summary>
-    public IReadOnlyList<string> HostedCommand(string sid) =>
-        Aiflow.Tools.Sessions.HostedSessions.ToolOf(sid) is null
+    public IReadOnlyList<string> HostedCommand(string sid, bool reviewer = false) =>
+        HostedSessions.ToolOf(sid) is null
             ? throw new AiflowError(L("некорректный id сессии", "invalid session id"))
-            : [.. Aiflow.Tools.Sessions.AiflowExe.Command() ?? [seams.Which("aiflow") ?? "aiflow"], .. ViewArgs(sid)];
+            : [.. AiflowExe.Command() ?? [seams.Which("aiflow") ?? "aiflow"], .. ViewArgs(sid, reviewer)];
 
-    // a session in a holder has no TUI of aiflow: its events, read only, until the chat of the panel
-    private static string[] ViewArgs(string sid) =>
-        Aiflow.Tools.Sessions.HostedSessions.ToolOf(sid) == Aiflow.Core.CliTools.CliCatalog.Opencode
-            ? ["session-events", sid, "--follow"]
-            : ["session-view", sid];
+    private static string[] ViewArgs(string sid, bool reviewer)
+    {
+        var record = HostedSessions.Read(sid);
+        if (reviewer || (record is not null && HolderCli.FixedLaunch(record)))
+        {
+            return ["session-events", sid, "--follow"];
+        }
+
+        return record is null || HolderEvents.IsFormat(record) ? ["session-events", sid, "--chat"] : ["session-view", sid];
+    }
 
     /// <summary>
-    /// The command a person types to open a hosted session by hand: <c>aiflow session-view &lt;sid&gt;</c>. It opens the
-    /// conversation of the CLI in the folder of the session with the settings of its turns (the sandbox, the
-    /// instructions, the aiflow MCP server and hooks); a bare <c>codex resume</c> would have none of them.
+    /// The command a person types to open a hosted session by hand (<see cref="HostedCommand"/>): it keeps the settings of
+    /// the session (the sandbox, the instructions, the aiflow MCP server and hooks), which a bare <c>codex resume</c>
+    /// would not have.
     /// </summary>
-    public static string HostedManual(string sid) =>
-        Aiflow.Tools.Sessions.HostedSessions.ToolOf(sid) is null
+    public static string HostedManual(string sid, bool reviewer = false) =>
+        HostedSessions.ToolOf(sid) is null
             ? throw new AiflowError(L("некорректный id сессии", "invalid session id"))
-            : "aiflow " + string.Join(' ', ViewArgs(sid));
+            : "aiflow " + string.Join(' ', ViewArgs(sid, reviewer));
 
     /// <summary>A hosted session in an external terminal, in its working folder. → where it was opened.</summary>
     public string OpenHosted(string root, string sid, string? title = null, bool exact = false, bool reuse = true)
     {
-        var cwd = Py.AsString(Aiflow.Tools.Sessions.HostedSessions.Read(sid)?["cwd"]) is { Length: > 0 } c && Directory.Exists(c) ? c : root;
+        var cwd = Py.AsString(HostedSessions.Read(sid)?["cwd"]) is { Length: > 0 } c && Directory.Exists(c) ? c : root;
         return OpenTab(cwd, HostedCommand(sid), title ?? $"aiflow {sid}", HostedManual(sid), exact, true, reuse);
     }
 
@@ -311,9 +318,9 @@ public sealed partial class SessionTabs(ServiceSeams seams)
     /// </summary>
     public IReadOnlyList<string> ReviewerCommand(string sid)
     {
-        if (Aiflow.Tools.Sessions.HostedSessions.ToolOf(sid) is not null)
+        if (HostedSessions.ToolOf(sid) is not null)
         {
-            return HostedCommand(sid);
+            return HostedCommand(sid, reviewer: true);
         }
 
         if (!SessionIdRegex().IsMatch(sid))

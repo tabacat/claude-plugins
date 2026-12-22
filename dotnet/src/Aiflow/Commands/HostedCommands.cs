@@ -59,7 +59,8 @@ public static class HostedCommands
         var record = HostedSessions.Read(sid) ?? throw new AiflowError(L($"нет сессии {sid}", $"there is no session {sid}"));
         if (HolderEvents.IsFormat(record))
         {
-            return PrintEvents(sid, follow: true, c.Stdout); // a holder session has no TUI of aiflow: its events, read only
+            // a holder session has no TUI of the CLI: its events with the input of the user, a reviewer read only
+            return HolderCli.FixedLaunch(record) ? PrintEvents(sid, follow: true, c.Stdout) : Chat(c, record);
         }
 
         var marker = HostedSessions.ViewMarker(sid);
@@ -115,46 +116,75 @@ public static class HostedCommands
     }
 
     /// <summary>
-    /// <c>session-events &lt;sid&gt; [--follow]</c>: the event log of a hosted session as text; with <c>--follow</c> it
-    /// keeps printing new events until it is stopped (the console of a holder session until the chat of the panel).
+    /// <c>session-events &lt;sid&gt; [--follow | --chat]</c>: the event log of a hosted session as text; with
+    /// <c>--follow</c> it keeps printing new events until it is stopped, with <c>--chat</c> it also takes messages and
+    /// answers for a session in a holder (<see cref="SessionChat"/>).
     /// </summary>
     public static int SessionEvents(CliContext c)
     {
         var sid = c.Args.Str("sid") ?? string.Empty;
-        if (HostedSessions.Read(sid) is null)
+        if (HostedSessions.Read(sid) is not { } record)
         {
             throw new AiflowError(L($"нет сессии {sid}", $"there is no session {sid}"));
         }
 
-        return PrintEvents(sid, c.Args.Flag("follow"), c.Stdout);
+        return c.Args.Flag("chat") ? Chat(c, record) : PrintEvents(sid, c.Args.Flag("follow"), c.Stdout);
     }
 
-    private static int PrintEvents(string sid, bool follow, TextWriter stdout)
+    // --chat: --follow with the input of the user (SessionChat); a session that takes no messages is refused
+    private static int Chat(CliContext c, JsonObject record)
+    {
+        var sid = Py.Str(record["sid"]);
+        if (HolderCli.FixedLaunch(record))
+        {
+            throw new AiflowError(L($"{sid} — сессия ревьюера, она только для чтения: aiflow session-events {sid} --follow",
+                $"{sid} is a reviewer session, it is read-only: aiflow session-events {sid} --follow"));
+        }
+
+        if (SessionClis.OwnerOf(sid, Py.Str(record["root"]), c.Seams.Hosted) is not HolderCli cli)
+        {
+            throw new AiflowError(L("эта сессия не работает в держателе", "this session does not run in a holder"));
+        }
+
+        var chat = new SessionChat(sid, cli, c.Seams.Hosted?.Home, c.Stdout);
+        chat.Listen(c.Seams.StdinIsTerminal() ? Console.In : new StreamReader(c.Stdin, new UTF8Encoding(false)));
+        return PrintEvents(sid, follow: true, c.Stdout, chat);
+    }
+
+    private static int PrintEvents(string sid, bool follow, TextWriter stdout, SessionChat? chat = null)
     {
         var path = HostedSessions.EventLog(sid);
         var reader = HostedSessions.Reader(sid);
         long offset = 0;
         var rest = string.Empty;
         string? lastError = null;
+        void Print(JsonObject e)
+        {
+            foreach (var shown in reader.Feed(e))
+            {
+                if (shown.Show is { } s)
+                {
+                    stdout.Write(s + "\n");
+                }
+            }
+        }
+
         while (true)
         {
+            var ended = chat is { Input.IsCompleted: true }; // before the read: what the last line caused is still printed
             var (text, next) = ReadFrom(path, offset);
             offset = next;
             var lines = (rest + text).Split('\n');
             rest = lines[^1];
             foreach (var line in lines[..^1])
             {
-                if (HostedSessions.Parse(line.TrimEnd('\r')) is { } e)
+                if (HostedSessions.Parse(line.TrimEnd('\r')) is { } e && chat?.Take(e, Print) != true)
                 {
-                    foreach (var shown in reader.Feed(e))
-                    {
-                        if (shown.Show is { } s)
-                        {
-                            stdout.Write(s + "\n");
-                        }
-                    }
+                    Print(e);
                 }
             }
+
+            chat?.ShowAsk();
 
             var record = HostedSessions.Read(sid);
             if (Py.AsString(record?["status"]) == HostedSessions.Failed && Py.AsString(record?["error"]) is { Length: > 0 } error
@@ -165,12 +195,19 @@ public static class HostedCommands
             }
 
             stdout.Flush();
-            if (!follow)
+            if (!follow || ended)
             {
                 return 0;
             }
 
-            Thread.Sleep(Poll);
+            if (chat is null || chat.Input.IsCompleted)
+            {
+                Thread.Sleep(Poll);
+            }
+            else if (chat.Input.TryTake(out var said, Poll))
+            {
+                chat.Say(said);
+            }
         }
     }
 

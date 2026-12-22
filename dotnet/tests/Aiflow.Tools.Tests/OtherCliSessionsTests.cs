@@ -97,7 +97,7 @@ public sealed class OtherCliSessionsTests : IDisposable
 
         // no TUI: the console of the session is its event log
         Assert.Null(oc.Cli.Interactive(sid!));
-        Assert.Equal(["aiflow", "session-events", sid!, "--follow"], oc.Cli.AttachCommand(sid!, running: false));
+        Assert.Equal(["aiflow", "session-events", sid!, "--chat"], oc.Cli.AttachCommand(sid!, running: false));
     }
 
     [Fact]

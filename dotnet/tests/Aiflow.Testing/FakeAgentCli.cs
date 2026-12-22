@@ -142,6 +142,12 @@ public sealed class FakeAgentCli
     /// </summary>
     public string? AskNext { get; set; }
 
+    /// <summary>The options of the asks (<see cref="AskNext"/>).</summary>
+    public List<string> AskOptions { get; } = [];
+
+    /// <summary>The questions of the asks (<see cref="AskNext"/>), as the holder logs them; null: none.</summary>
+    public JsonArray? AskQuestions { get; set; }
+
     private readonly Dictionary<string, int> _asking = new(StringComparer.Ordinal);
 
     /// <summary>A turn ends with a failed result and a non-zero code.</summary>
@@ -313,7 +319,8 @@ public sealed class FakeAgentCli
                 ["id"] = $"a{turn}",
                 ["ask_kind"] = ask,
                 ["text"] = ask == "question" ? "Which file?" : "rm -rf build",
-                ["options"] = new JsonArray(),
+                ["options"] = new JsonArray([.. AskOptions.Select(o => (JsonNode?)o)]),
+                ["questions"] = AskQuestions?.DeepClone(),
             });
             Append(sid, turn, lines);
             _asking[sid] = turn;

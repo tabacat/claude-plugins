@@ -562,8 +562,8 @@ public sealed partial class PanelActions
         return Ok(answer);
     }
 
-    // a session aiflow hosts (codex-…): `aiflow session-view` shows the running turn read only, then the conversation of
-    // its CLI in the same console; the queue does not resume a session open in a console
+    // a session aiflow hosts (codex-…): in a holder the chat of the panel, or `aiflow session-events --chat` in a terminal;
+    // of `aiflow agent-host` a console with the running turn, then the conversation of its CLI
     private (int, JsonObject) OpenHostedSession(Store store, JsonObject body, string tid, JsonObject t, string sid, JsonObject moved)
     {
         JsonObject answer;
@@ -815,7 +815,7 @@ public sealed partial class PanelActions
         if (hosted is not null)
         {
             var at = _c.Tabs.OpenCommand(where, _c.Tabs.ReviewerCommand(hosted), tab);
-            return Ok(new JsonObject { ["where"] = at, ["command"] = SessionTabs.HostedManual(hosted) });
+            return Ok(new JsonObject { ["where"] = at, ["command"] = SessionTabs.HostedManual(hosted, reviewer: true) });
         }
 
         var place = _c.Tabs.OpenTerminal(where, session, tab, tool: "opencode");

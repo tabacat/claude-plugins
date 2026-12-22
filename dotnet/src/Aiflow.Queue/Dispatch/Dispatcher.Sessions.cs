@@ -248,12 +248,18 @@ public partial class Dispatcher
     }
 
     /// <summary>The command that opens the session in a terminal, for the texts of the events.</summary>
-    public static string OpenHint(string sid) => HostedSessions.ToolOf(sid) switch
+    public static string OpenHint(string sid)
     {
-        null => $"claude attach {sid}",
-        Aiflow.Core.CliTools.CliCatalog.Opencode => $"aiflow session-events {sid} --follow",
-        _ => $"aiflow session-view {sid}",
-    };
+        if (HostedSessions.ToolOf(sid) is null)
+        {
+            return $"claude attach {sid}";
+        }
+
+        // a session of `aiflow agent-host` (an older one, a CLI the user added) has no channel to type into
+        return HostedSessions.Read(sid) is { } record && !HolderEvents.IsFormat(record)
+            ? $"aiflow session-view {sid}"
+            : $"aiflow session-events {sid} --chat";
+    }
 
     /// <summary><c>adopt</c>: a new session entry of the role.</summary>
     public void Adopt(JsonObject t, string role, string sid, string name, JsonNode? model = null, JsonNode? effort = null,

@@ -220,7 +220,7 @@ public sealed class AgentCliSessionTests : ProjectCase
         Assert.Equal(("send", "queue"), (Py.Str(sent["cmd"]), Py.Str(sent["source"])));
         Assert.Contains("ещё", Py.Str(sent["text"]));
         Assert.Single(opencode.Turns, t => t["launch"] is not null); // no second holder
-        Assert.Equal($"aiflow session-events {sid} --follow", Dispatcher.OpenHint(sid));
+        Assert.Equal($"aiflow session-events {sid} --chat", Dispatcher.OpenHint(sid));
     }
 
     [Fact]
