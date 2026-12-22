@@ -61,17 +61,10 @@ public abstract class HolderCli(string root, HostedSeams? seams = null) : Hosted
     public static bool FixedLaunch(JsonObject record) => Py.Truthy(record["launch_fixed"]) && record["launch"] is JsonObject;
 
     /// <summary>
-    /// The agent takes a message in the middle of its turn (opencode, codex). False: a message to a running turn would wait for
+    /// The agent takes a message in the middle of its turn (opencode, codex, agy). False: a message to a running turn would wait for
     /// its end, so the dispatcher leaves an amendment to the inbox hook and the wake after the turn.
     /// </summary>
     public virtual bool SteersMidTurn => true;
-
-    /// <summary>The first message of a new thread (a session without <c>thread_id</c>); by default the text itself.</summary>
-    protected virtual string FirstMessage(JsonObject record, string text) => text;
-
-    // a record field: the live holder was opened without a message on a session without a thread, so the next message
-    // sent to it is the first message of the thread
-    private const string FirstMessageDue = "first_message_due";
 
     /// <summary>
     /// A record field: the event log began in the format of the CLI (a session of <c>aiflow agent-host</c>) and goes on
@@ -124,26 +117,8 @@ public abstract class HolderCli(string root, HostedSeams? seams = null) : Hosted
 
         if (Live(record))
         {
-            // a holder opened without a message on a session without a thread: its first message opens the thread (agy
-            // names the conversation at start, so the thread id of the record does not tell it)
-            var first = Py.Truthy(record[FirstMessageDue]);
-            if (first)
-            {
-                text = FirstMessage(record, text);
-            }
-
             var reply = Call(record, new JsonObject { ["cmd"] = "send", ["text"] = text, ["source"] = source });
-            if (!Ok(reply))
-            {
-                return (null, ErrorOf(reply)); // the flag stays: the next message is still the first one
-            }
-
-            if (first)
-            {
-                HostedSessions.Update(sid, r => r[FirstMessageDue] = null, Home);
-            }
-
-            return (sid, string.Empty);
+            return Ok(reply) ? (sid, string.Empty) : (null, ErrorOf(reply));
         }
 
         return Start(record, text, source);
@@ -309,13 +284,6 @@ public abstract class HolderCli(string root, HostedSeams? seams = null) : Hosted
 
         launch["harness"] ??= "opencode";
         launch["idle_minutes"] = IdleMinutes();
-        // a holder that closed before its first message can leave a thread id, but the thread has no message yet
-        var threadless = Py.AsString(current["thread_id"]) is not { Length: > 0 } || Py.Truthy(current[FirstMessageDue]);
-        if (prompt is not null && threadless)
-        {
-            prompt = FirstMessage(current, prompt);
-        }
-
         // the log of an older session in the format of its CLI: the holder goes on after its turns
         var legacyTurns = !HolderEvents.IsFormat(current) && File.Exists(HostedSessions.EventLog(sid, Home))
             ? HostedSessions.Events(sid, Home).Count(e => Py.AsString(e["aiflow"]) == "turn")
@@ -327,8 +295,13 @@ public abstract class HolderCli(string root, HostedSeams? seams = null) : Hosted
                 r[LegacyLog] = true;
             }
 
+            // written by an older aiflow: this thread has no message yet, so it does not know the rules of the agent
+            if (r.Remove("first_message_due", out var due) && Py.Truthy(due))
+            {
+                r["thread_id"] = null;
+            }
+
             Stamp(r);
-            r[FirstMessageDue] = prompt is null && threadless ? true : null;
             r["launch"] = launch;
             r["pending_prompt"] = prompt;
             r["pending_source"] = source;
@@ -370,7 +343,6 @@ public abstract class HolderCli(string root, HostedSeams? seams = null) : Hosted
             {
                 r["status"] = HostedSessions.Failed;
                 r["error"] = Lang.L("держатель сессии не запустился", "the session holder did not start");
-                r[FirstMessageDue] = threadless ? true : null; // the message did not reach the agent
             }
             else if (!Py.Truthy(r["pid"]))
             {

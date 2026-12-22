@@ -82,10 +82,9 @@
   `CustomSessionCli`, чтение логов — `HostedEvents`, `HostedEventReaders`, `HostedTurn`; ход —
   `aiflow agent-host <sid>`), запись сессии помнит свой CLI. Все, кроме своих CLI, идут иначе: сессию
   держит отдельная программа `aiflow-holder` (`holder/`, TypeScript на Bun, по одной на сессию, `HolderCli`; адаптер
-  выбирает `launch.harness`). Она поднимает свой `opencode serve` (HTTP), `codex app-server` (JSON-RPC на stdio) или
-  процесс `agy --input-format stream-json --output-format stream-json` (`holder/src/antigravity.ts`), либо говорит по
-  Agent Client Protocol с `qwen --acp` и `cursor-agent acp` (`holder/src/acp.ts`, диалекты `acp-qwen.ts` и
-  `acp-cursor.ts`), пишет
+  выбирает `launch.harness`). Она поднимает свой `opencode serve` (HTTP), `codex app-server` (JSON-RPC на stdio), либо
+  говорит по Agent Client Protocol с `qwen --acp`, `cursor-agent acp` и `agy acp` (`holder/src/acp.ts`, диалекты
+  `acp-qwen.ts`, `acp-cursor.ts` и `acp-antigravity.ts`), пишет
   единый лог событий `aiflow-events/1` (схема — `dotnet/protocol/session-events/`) и статус
   записи, принимает команды по каналу `aiflow-holder-<sid>` (сообщение, ответ на вопрос, прерывание, порог сжатия) и
   переживает перезапуск сервиса. Держатель сам сжимает контекст сессии: после хода, чей `usage.context` дошёл до
@@ -100,7 +99,7 @@
   `GET /api/session/<sid>/history` и `…/events` (SSE), команды шлёт действиями `session_*`: вкладка консоли такой
   сессии — чат (`Panel/web/js/chat.js`, `css/chat.css`) вместо xterm; `open_session` отвечает `kind: "chat"`, строки
   шагов держателя несут `chat: true`. Консоль CLI —
-  `aiflow session-events <sid> --follow`. Поправка к работающей сессии уходит в неё сообщением; agy, Qwen Code
+  `aiflow session-events <sid> --follow`. Поправка к работающей сессии уходит в неё сообщением; Qwen Code
   и Cursor CLI сообщение посреди хода не берут (`HolderCli.SteersMidTurn`): поправку отдаёт хук входящих (у Cursor
   хуков нет — она приходит со следующим ходом). Хуки —
   `aiflow hook <имя> --cli <tool>` (`Hooks/AgentCliHooks.cs`); у opencode, Cursor CLI и своих CLI хуков нет. Свой CLI без команды продолжения ролям с

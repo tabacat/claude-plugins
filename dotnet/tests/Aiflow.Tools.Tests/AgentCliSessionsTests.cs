@@ -156,7 +156,7 @@ public sealed class AgentCliSessionsTests : IDisposable
     private static List<string> Serve(JsonObject turn) => [.. ((JsonArray)turn["launch"]!["serve_argv"]!).Select(a => Py.Str(a))];
 
     [Fact]
-    public void An_antigravity_session_runs_in_a_holder_with_the_rules_in_its_first_message_and_resumes_the_conversation()
+    public void An_antigravity_session_runs_over_acp_with_the_rules_before_its_first_prompt_and_the_next_message_opens_it_again()
     {
         var agy = new FakeAgentCli(CliCatalog.Antigravity, _root);
         var shared = Path.Combine(_env.Dir, "shared");
@@ -175,71 +175,57 @@ public sealed class AgentCliSessionsTests : IDisposable
         var first = Assert.Single(agy.Turns);
         Assert.Equal((FakeAgentCli.HolderExe, sid), (Argv(first)[0], Argv(first)[^1]));
         var launch = (JsonObject)first["launch"]!;
-        Assert.Equal((AntigravityCli.Harness, 30L), (Py.AsString(launch["harness"]), Py.Int(launch["idle_minutes"])));
+        Assert.Equal(("acp", AntigravityCli.Dialect, 30L),
+            (Py.AsString(launch["harness"]), Py.AsString(launch["dialect"]), Py.Int(launch["idle_minutes"])));
         var argv = Serve(first);
-        Assert.Equal(["/fake/bin/agy", "--input-format", "stream-json", "--output-format", "stream-json"], argv[..5]);
-        Assert.DoesNotContain("-p", argv);
-        Assert.DoesNotContain("--conversation", argv); // the holder adds it for a known thread
-        Assert.Equal(("gemini-3-pro", "xhigh"), (After(argv, "--model"), After(argv, "--effort")));
-        Assert.Contains("--dangerously-skip-permissions", argv);
+        Assert.Equal(["/fake/bin/agy", "acp"], argv[..2]);
         Assert.Equal([HostedSessions.JobDir(sid!), shared], AllAfter(argv, "--add-dir"));
-        var settings = (JsonObject)PyJson.Read(After(argv, "--settings"))!;
-        Assert.Equal([_root], settings["trustedWorkspaces"]!.AsArray().Select(p => Py.Str(p)));
+        // settings of the ACP session, not words of the command line
+        Assert.Equal(("gemini-3-pro", "xhigh"), (Py.AsString(launch["model"]), Py.AsString(launch["effort"])));
         Assert.Equal(sid, Py.Str(launch["env"]!["AIFLOW_SESSION"]));
 
-        // the rules open the first message of the conversation
-        var prompt = Py.Str(first["prompt"]);
-        Assert.StartsWith("<aiflow-instructions>", prompt);
-        Assert.Contains("Antigravity CLI", prompt);
-        Assert.EndsWith("</aiflow-instructions>\n\ndo it", prompt);
+        // the holder puts the rules before the first prompt of a new conversation; the message stays as the user wrote it
+        Assert.Equal("do it", Py.AsString(first["prompt"]));
+        var preface = Py.Str(launch["preface"]);
+        Assert.StartsWith("<aiflow-instructions>", preface);
+        Assert.Contains("Antigravity CLI", preface);
+        Assert.EndsWith("</aiflow-instructions>\n\n", preface);
 
         var record = HostedSessions.Read(sid!)!;
         Assert.Equal((HostedSessions.Idle, $"ses_{sid}"), (Py.AsString(record["status"]), Py.AsString(record["thread_id"])));
         Assert.Equal((HolderCli.Runner, HolderEvents.Format), (Py.AsString(record["runner"]), Py.AsString(record["format"])));
         Assert.Equal("done", HostedSessions.LastWords(sid!));
 
-        // the holder closed: the next message starts a new one on the same thread, without the rules again
+        // the holder closed: the next message starts a new one on the same thread, the effort it does not know left out
         agy.Cli.Resume(sid!, "next", new LaunchSpec { Effort = "minimal" });
         Assert.Equal(2, agy.Turns.Count);
         Assert.Equal("next", Py.AsString(agy.Turns[^1]["prompt"]));
-        Assert.DoesNotContain("--effort", Serve(agy.Turns[^1])); // not a level of Antigravity
+        Assert.Null(agy.Turns[^1]["launch"]!["effort"]); // not a level of Antigravity
         Assert.Equal($"ses_{sid}", Py.AsString(HostedSessions.Read(sid!)!["thread_id"]));
 
         // no TUI: the console of the session is its event log
         Assert.Null(agy.Cli.Interactive(sid!));
-        Assert.False(((HolderCli)agy.Cli).SteersMidTurn);
-    }
-
-    [Fact]
-    public void A_message_from_the_panel_to_a_new_antigravity_session_also_opens_with_the_rules()
-    {
-        var agy = new FakeAgentCli(CliCatalog.Antigravity, _root) { RunTurns = false };
-        var (sid, _) = agy.Cli.Launch(new LaunchSpec { Name = "x", Prompt = "go" });
-        Assert.StartsWith("<aiflow-instructions>", Py.Str(agy.Turns[^1]["prompt"]));
-
-        // the holder ended before the agent named its conversation: the next holder starts a new one with the rules
-        agy.Live.Clear();
-        HostedSessions.Update(sid!, r => r["holder"] = null);
-        Assert.Equal((sid, string.Empty), ((HolderCli)agy.Cli).Send(sid!, "from the panel", "panel"));
-        var prompt = Py.Str(agy.Turns[^1]["prompt"]);
-        Assert.StartsWith("<aiflow-instructions>", prompt);
-        Assert.EndsWith("from the panel", prompt);
-        Assert.Equal("panel", Py.AsString(HostedSessions.Read(sid!)!["pending_source"]));
-    }
-
-    [Fact]
-    public void The_plan_mode_runs_as_the_plan_mode_of_antigravity()
-    {
-        var agy = new FakeAgentCli(CliCatalog.Antigravity, _root);
-        agy.Cli.Launch(new LaunchSpec { Name = "x", Prompt = "go", Mode = "plan" });
-
-        var argv = Serve(agy.Turns[^1]);
-        Assert.Equal("plan", After(argv, "--mode"));
-        Assert.DoesNotContain("--dangerously-skip-permissions", argv);
+        Assert.True(((HolderCli)agy.Cli).SteersMidTurn);
     }
 
     [Theory]
-    [InlineData("agy 1.1.0", "too old")]
+    [InlineData("bypassPermissions", null)]
+    [InlineData("acceptEdits", "accept-edits")]
+    [InlineData("plan", "plan")]
+    [InlineData("default", "default")]
+    [InlineData("something new", "default")]
+    public void The_mode_of_the_session_selects_what_antigravity_asks(string mode, string? expected)
+    {
+        var agy = new FakeAgentCli(CliCatalog.Antigravity, _root);
+        agy.Cli.Launch(new LaunchSpec { Name = "x", Prompt = "go", Mode = mode });
+
+        var launch = agy.Turns[^1]["launch"]!;
+        Assert.Equal(expected, Py.AsString(launch["mode"]));
+        Assert.Equal(expected is null, Serve(agy.Turns[^1]).Contains("--dangerously-skip-permissions"));
+    }
+
+    [Theory]
+    [InlineData("agy 1.5.30", "too old")]
     [InlineData("agy version unknown", "could not tell the version")]
     public void An_antigravity_older_than_the_minimum_is_a_launch_error(string version, string error)
     {
@@ -253,14 +239,14 @@ public sealed class AgentCliSessionsTests : IDisposable
     }
 
     [Fact]
-    public void An_antigravity_without_stream_json_input_is_a_launch_error()
+    public void An_antigravity_without_the_acp_command_is_a_launch_error()
     {
-        var agy = new FakeAgentCli(CliCatalog.Antigravity, _root) { AgyVersion = "1.1.1", AgyHelp = "  -p, --prompt string" };
+        var agy = new FakeAgentCli(CliCatalog.Antigravity, _root) { AgyVersion = "1.5.31", AgyHelp = "  -p, --prompt string" };
 
         var (sid, output) = agy.Cli.Launch(new LaunchSpec { Name = "x", Prompt = "go" });
 
         Assert.Null(sid);
-        Assert.Contains("no --input-format stream-json", output);
+        Assert.Contains("no acp command", output);
         Assert.Empty(agy.Turns);
     }
 
@@ -270,11 +256,10 @@ public sealed class AgentCliSessionsTests : IDisposable
         var agy = new FakeAgentCli(CliCatalog.Antigravity, _root);
         var (sid, _) = agy.Cli.Launch(new LaunchSpec { Name = "x", Prompt = "go", System = new string('r', AntigravityCli.InlineRules) });
 
-        var prompt = Py.Str(agy.Turns[^1]["prompt"]);
+        var preface = Py.Str(agy.Turns[^1]["launch"]!["preface"]);
         var file = ((AntigravityCli)agy.Cli).RulesPath(sid!);
-        Assert.DoesNotContain("<aiflow-instructions>", prompt);
-        Assert.Contains(file, prompt);
-        Assert.EndsWith("go", prompt);
+        Assert.DoesNotContain("<aiflow-instructions>", preface);
+        Assert.Contains(file, preface);
         Assert.Contains(new string('r', AntigravityCli.InlineRules), File.ReadAllText(file));
     }
 
@@ -341,7 +326,8 @@ public sealed class AgentCliSessionsTests : IDisposable
 
         var record = HostedSessions.Read(sid)!;
         Assert.True(HolderEvents.IsFormat(record));
-        Assert.Equal("next", Py.Str(agy.Turns[^1]["prompt"])); // the thread is known: no rules before the message
+        Assert.Equal("next", Py.Str(agy.Turns[^1]["prompt"]));
+        Assert.Equal("conv-1", Py.AsString(record["thread_id"])); // the holder resumes this conversation
         Assert.Equal("и это готово", HostedSessions.LastWords(sid));
         var (messages, _) = Transcripts.Messages(sid);
         Assert.Equal(
@@ -359,52 +345,46 @@ public sealed class AgentCliSessionsTests : IDisposable
     }
 
     [Fact]
-    public void A_holder_opened_without_a_message_gives_the_rules_with_the_first_message_of_the_thread()
+    public void A_session_of_the_stream_json_holder_stays_readable_and_goes_on_over_acp()
     {
-        var agy = new FakeAgentCli(CliCatalog.Antigravity, _root) { RunTurns = false, KeepHolder = true };
+        var agy = new FakeAgentCli(CliCatalog.Antigravity, _root) { Reply = "old words" };
         var (sid, _) = agy.Cli.Launch(new LaunchSpec { Name = "x", Prompt = "go" });
-        agy.Live.Clear();
-        HostedSessions.Update(sid!, r => r["holder"] = null);
-        var cli = (HolderCli)agy.Cli;
+        HostedSessions.Update(sid!, r =>
+        {
+            r["thread_id"] = "conv-1";
+            r["launch"] = new JsonObject { ["harness"] = "antigravity", ["serve_argv"] = new JsonArray("agy", "--input-format", "stream-json") };
+        });
+        Assert.Equal("old words", HostedSessions.LastWords(sid!));
 
-        Assert.Equal((sid, string.Empty), cli.Continue(sid!));
-        HostedSessions.Update(sid!, r => r["thread_id"] = "conv-new"); // agy names its conversation in init, before a message
-        Assert.Equal((sid, string.Empty), cli.Send(sid!, "from the panel", "panel"));
-        var first = Py.Str(agy.Channel[^1]["text"]);
-        Assert.StartsWith("<aiflow-instructions>", first);
-        Assert.EndsWith("from the panel", first);
+        agy.Reply = "new words";
+        Assert.Equal((sid, string.Empty), agy.Cli.Resume(sid!, "next", new LaunchSpec()));
 
-        Assert.Equal((sid, string.Empty), cli.Send(sid!, "and more", "panel"));
-        Assert.Equal("and more", Py.Str(agy.Channel[^1]["text"]));
+        Assert.Equal("acp", Py.AsString(agy.Turns[^1]["launch"]!["harness"]));
+        Assert.Equal("conv-1", Py.AsString(HostedSessions.Read(sid!)!["thread_id"]));
+        var words = Transcripts.Messages(sid!).Item1.Where(m => Py.Str(m["who"]) == "assistant").Select(m => Py.Str(m["text"]));
+        Assert.Equal(["old words", "new words"], words);
     }
 
     [Fact]
-    public void A_holder_that_closed_before_its_first_message_leaves_the_rules_to_the_next_holder()
+    public void A_conversation_an_older_aiflow_left_without_a_message_starts_again_with_the_rules()
     {
-        var agy = new FakeAgentCli(CliCatalog.Antigravity, _root) { RunTurns = false, KeepHolder = true };
+        var agy = new FakeAgentCli(CliCatalog.Antigravity, _root) { RunTurns = false };
         var (sid, _) = agy.Cli.Launch(new LaunchSpec { Name = "x", Prompt = "go" });
-        var cli = (HolderCli)agy.Cli;
-        void Close()
+        agy.Live.Clear();
+        HostedSessions.Update(sid!, r =>
         {
-            agy.Live.Clear();
-            HostedSessions.Update(sid!, r => r["holder"] = null);
-        }
+            r["holder"] = null;
+            r["thread_id"] = "conv-empty";
+            r["first_message_due"] = true;
+        });
 
-        Close();
-        cli.Continue(sid!);
-        HostedSessions.Update(sid!, r => r["thread_id"] = "conv-new"); // from init, before any message
-        Close();
-        cli.Continue(sid!); // opened and closed again without a message
-        Close();
+        Assert.Equal((sid, string.Empty), ((HolderCli)agy.Cli).Send(sid!, "from the panel", "panel"));
 
-        Assert.Equal((sid, string.Empty), cli.Send(sid!, "from the panel", "panel"));
-        var first = Py.Str(agy.Turns[^1]["prompt"]);
-        Assert.StartsWith("<aiflow-instructions>", first);
-        Assert.EndsWith("from the panel", first);
-
-        Close();
-        Assert.Equal((sid, string.Empty), cli.Send(sid!, "and more", "panel"));
-        Assert.Equal("and more", Py.Str(agy.Turns[^1]["prompt"]));
+        // without a thread the holder opens a new conversation and puts the rules before its first prompt
+        var record = HostedSessions.Read(sid!)!;
+        Assert.Null(record["thread_id"]);
+        Assert.False(record.ContainsKey("first_message_due"));
+        Assert.StartsWith("<aiflow-instructions>", Py.Str(record["launch"]!["preface"]));
     }
 
     // a session of agent-host: no format in the record, the log has the lines of agy -p

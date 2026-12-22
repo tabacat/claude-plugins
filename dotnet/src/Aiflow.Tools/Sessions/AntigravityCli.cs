@@ -8,17 +8,15 @@ namespace Aiflow.Tools.Sessions;
 
 /// <summary>
 /// Antigravity CLI (<c>agy</c>) as a session CLI, in a holder (<see cref="HolderCli"/>, <c>launch.harness</c>
-/// <c>antigravity</c>): the holder runs one <c>agy --input-format stream-json --output-format stream-json</c> process per
-/// open session, writes each message as one stdin line and reads the events of each turn up to its <c>result</c>; a new
-/// holder adds <c>--conversation &lt;thread_id&gt;</c>. The job folder and the attached folders are added
-/// (<c>--add-dir</c>); <c>--settings</c> names a file of the session that marks the working folder trusted. No approvals:
-/// in headless mode agy asks nothing, so <c>plan</c> runs as <c>--mode plan</c> and every other mode with
-/// <c>--dangerously-skip-permissions</c>; a tool that needs an approval is refused by agy (a <c>soft_deny</c> notice).
-/// The rules of the agent open the first message (the conversation keeps them), or, when they are too long, the message
-/// names their file <c>&lt;sid&gt;.job/aiflow-rules.md</c>. The aiflow hooks and MCP server are the group <c>aiflow</c>
-/// of <c>&lt;cwd&gt;/.agents/hooks.json</c> and <c>mcp_config.json</c>, merged into the files (other groups kept) and
-/// kept out of the commits of the task through <c>info/exclude</c>. agy takes no message in the middle of a turn
-/// (<see cref="SteersMidTurn"/>): an amendment reaches a running turn through the inbox hook.
+/// <c>acp</c>, dialect <c>antigravity</c>): the holder runs <c>agy acp</c> and talks to it over the Agent Client Protocol.
+/// A command or a write that agy may not do alone is an ask of the session; what is asked depends on the mode of the
+/// session (<see cref="ModeOf"/>) and on the user's own <c>permissions</c> rules of agy. The mode, the model and the
+/// effort are settings of the session that the holder sets; the job folder and the attached folders are added
+/// (<c>--add-dir</c>). The rules of the agent open the first prompt of a conversation (<c>launch.preface</c>; the
+/// conversation keeps them), or, when they are too long, the prompt names their file
+/// <c>&lt;sid&gt;.job/aiflow-rules.md</c>. The aiflow hooks and MCP server are the group <c>aiflow</c> of
+/// <c>&lt;cwd&gt;/.agents/hooks.json</c> and <c>mcp_config.json</c>, merged into the files (other groups kept) and kept out
+/// of the commits of the task through <c>info/exclude</c>. agy takes a message in the middle of a turn.
 /// </summary>
 public sealed partial class AntigravityCli(string root, HostedSeams? seams = null) : HolderCli(root, seams)
 {
@@ -31,22 +29,19 @@ public sealed partial class AntigravityCli(string root, HostedSeams? seams = nul
     /// <summary>The longest rules put into the first message; longer ones are read from their file.</summary>
     public const int InlineRules = 24_000;
 
-    /// <summary>The harness of the holder for agy.</summary>
-    public const string Harness = "antigravity";
+    /// <summary>The dialect of the ACP adapter of the holder for agy.</summary>
+    public const string Dialect = "antigravity";
 
     /// <summary>
-    /// The oldest agy the holder runs: 1.1.1 prints to a piped stdout on Windows and sends server errors to stderr with a
-    /// non-zero exit.
+    /// The oldest agy the holder runs: 1.5.31 no longer leaves permission requests and steered turns of <c>agy acp</c>
+    /// without an end.
     /// </summary>
-    public static readonly Version MinVersion = new(1, 1, 1);
+    public static readonly Version MinVersion = new(1, 5, 31);
 
     // what the probe of an agy program found (null: it can run sessions), per program and the time of its file
     private static readonly ConcurrentDictionary<string, string?> Probes = new();
 
     public override string Tool => CliCatalog.Antigravity;
-
-    /// <summary>agy reads the next stdin line after its turn: a message to a running turn would wait for its end.</summary>
-    public override bool SteersMidTurn => false;
 
     protected override IReadOnlyList<string>? Program() => Seams.Which("agy") is { } exe ? [exe] : null;
 
@@ -59,40 +54,40 @@ public sealed partial class AntigravityCli(string root, HostedSeams? seams = nul
         }
 
         var sid = Py.Str(record["sid"]);
-        List<string> argv = [exe, "--input-format", "stream-json", "--output-format", "stream-json"];
-        if (Py.AsString(record["model"]) is { Length: > 0 } model)
-        {
-            argv.AddRange(["--model", model]);
-        }
-
-        var effort = Py.AsString(record["effort"]) is { Length: > 0 } e && (CliCatalog.Find(Tool)?.Efforts ?? []).Contains(e) ? e : null;
-        if (effort is not null)
-        {
-            argv.AddRange(["--effort", effort]);
-        }
-
-        argv.AddRange(Py.AsString(record["mode"]) == "plan" ? ["--mode", "plan"] : ["--dangerously-skip-permissions"]);
-        argv.AddRange(["--add-dir", HostedSessions.JobDir(sid, Home)]);
-        foreach (var dir in Dirs(record))
+        var mode = ModeOf(Py.AsString(record["mode"]));
+        List<string> argv = [exe, "acp"];
+        foreach (var dir in Dirs(record).Prepend(HostedSessions.JobDir(sid, Home)))
         {
             argv.AddRange(["--add-dir", dir]);
         }
 
-        argv.AddRange(["--settings", SettingsPath(sid)]);
-        return new JsonObject
+        if (mode is null)
         {
-            ["harness"] = Harness,
-            ["serve_argv"] = new JsonArray([.. argv.Select(a => (JsonNode?)a)]),
-            ["cwd"] = record["cwd"]?.DeepClone(),
-            ["env"] = TurnEnv(record),
-            ["model"] = Py.AsString(record["model"]) is { Length: > 0 } m ? m : null,
-            ["effort"] = effort,
-        };
+            argv.Add("--dangerously-skip-permissions");
+        }
+
+        var launch = AcpLaunch(Dialect, argv, Py.Str(record["cwd"]), TurnEnv(record), Py.AsString(record["model"]));
+        launch["mode"] = mode;
+        launch["effort"] = Py.AsString(record["effort"]) is { Length: > 0 } e && (CliCatalog.Find(Tool)?.Efforts ?? []).Contains(e) ? e : null;
+        launch["preface"] = Preface(record);
+        return launch;
     }
 
     /// <summary>
+    /// The mode of agy for a mode of aiflow; null: nothing is asked (<c>--dangerously-skip-permissions</c>). In a mode that
+    /// aiflow does not know agy asks as by default.
+    /// </summary>
+    public static string? ModeOf(string? mode) => mode switch
+    {
+        "bypassPermissions" => null,
+        "acceptEdits" => "accept-edits",
+        "plan" => "plan",
+        _ => "default",
+    };
+
+    /// <summary>
     /// Why this agy cannot run sessions in the holder, or null: older than <see cref="MinVersion"/>, a version that
-    /// cannot be read, or no <c>--input-format</c> in its help. Kept per program and the time of its file (an update in
+    /// cannot be read, or no <c>acp</c> in its help. Kept per program and the time of its file (an update in
     /// place is asked again); a program that is no file is asked each time.
     /// </summary>
     public string? Probe(string exe)
@@ -138,9 +133,9 @@ public sealed partial class AntigravityCli(string root, HostedSeams? seams = nul
         }
 
         var help = Seams.Run([exe, "--help"], null, 30, null);
-        return (help.Stdout + "\n" + help.Stderr).Contains("--input-format", StringComparison.Ordinal)
+        return AcpRegex().IsMatch(help.Stdout + "\n" + help.Stderr)
             ? null
-            : Lang.L("у этого agy нет --input-format stream-json; обновите его", "this agy has no --input-format stream-json; update it");
+            : Lang.L("у этого agy нет команды acp; обновите его", "this agy has no acp command; update it");
     }
 
     // the program and the time of its file; null for a program that is no file
@@ -156,26 +151,23 @@ public sealed partial class AntigravityCli(string root, HostedSeams? seams = nul
         }
     }
 
-    /// <summary>The first message of a new conversation: the rules first, or the file to read first when they are long.</summary>
-    protected override string FirstMessage(JsonObject record, string text)
+    // the words before the first prompt of a new conversation: the rules, or the file to read first when they are long
+    private string? Preface(JsonObject record)
     {
         var rules = Py.AsString(record["instructions"])?.Trim() ?? string.Empty;
         if (rules.Length == 0)
         {
-            return text;
+            return null;
         }
 
         var head = rules.Length <= InlineRules
             ? "<aiflow-instructions>\n" + rules + "\n</aiflow-instructions>"
             : $"Your instructions are in the file {RulesPath(Py.Str(record["sid"]))}. Read the whole file first and follow it for the "
                 + "whole conversation.";
-        return head + "\n\n" + text;
+        return head + "\n\n";
     }
 
     protected override string Instructions(LaunchSpec spec, string sid) => AgentInstructions(spec);
-
-    /// <summary>The settings file of the session.</summary>
-    public string SettingsPath(string sid) => Path.Combine(HostedSessions.JobDir(sid, Home), "settings.json");
 
     /// <summary>The rules of the session as a file.</summary>
     public string RulesPath(string sid) => Path.Combine(HostedSessions.JobDir(sid, Home), "aiflow-rules.md");
@@ -185,7 +177,6 @@ public sealed partial class AntigravityCli(string root, HostedSeams? seams = nul
         var sid = Py.Str(record["sid"]);
         var cwd = Py.Str(record["cwd"]);
         Directory.CreateDirectory(HostedSessions.JobDir(sid, Home));
-        PyJson.Write(SettingsPath(sid), new JsonObject { ["trustedWorkspaces"] = new JsonArray(cwd) });
         File.WriteAllText(RulesPath(sid), Py.Str(Py.Or(record["instructions"], JsonValue.Create(string.Empty))));
         if (Seams.Aiflow() is not { Count: > 0 } aiflow || !Directory.Exists(cwd))
         {
@@ -265,4 +256,8 @@ public sealed partial class AntigravityCli(string root, HostedSeams? seams = nul
 
     [GeneratedRegex(@"\d+\.\d+\.\d+")]
     private static partial Regex VersionRegex();
+
+    // the command in the list of the help
+    [GeneratedRegex(@"^\s*(agy\s+)?acp\b", RegexOptions.Multiline)]
+    private static partial Regex AcpRegex();
 }
