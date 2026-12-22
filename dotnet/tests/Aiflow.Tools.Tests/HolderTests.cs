@@ -151,6 +151,160 @@ public sealed class HolderTests : IDisposable
         Assert.Contains(HostedSessions.Conversation(sid), m => Py.AsString(m["who"]) == "assistant" && Py.AsString(m["text"]) == "old answer");
     }
 
+    private FakeAgentCli Fake(string version = "1.19.5")
+    {
+        Opencode.ForgetMajors();
+        return new FakeAgentCli("opencode", _env.Dir, home: Path.Combine(_env.Dir, "home")) { OpencodeVersion = version };
+    }
+
+    private ReviewerSpec Spec(string sid, params string[] folders) =>
+        new(sid, "reviewer", "Only read.\n", folders, "m/x", "high", new Dictionary<string, string> { ["GH_TOKEN"] = "" }, _env.Dir);
+
+    // the record of a reviewer session with its launch, as the queue writes it
+    private string Reviewer(FakeAgentCli fake)
+    {
+        var sid = HostedSessions.NewSid("opencode");
+        HostedSessions.Write(new JsonObject
+        {
+            ["sid"] = sid,
+            ["tool"] = "opencode",
+            ["cwd"] = _env.Dir,
+            ["status"] = HostedSessions.Idle,
+            ["launch_fixed"] = true,
+            ["launch"] = ((HolderCli)fake.Cli).ReviewerLaunch(Spec(sid)),
+        }, fake.Seams.Home);
+        return sid;
+    }
+
+    [Theory]
+    [InlineData("1.19.5", 1)]
+    [InlineData("2.0.1", 2)]
+    public void A_reviewer_launch_of_opencode_only_reads(string version, int major)
+    {
+        try
+        {
+            var fake = Fake(version);
+            var sid = HostedSessions.NewSid("opencode");
+            var folder = Path.Combine(_env.Dir, "design");
+
+            var launch = ((HolderCli)fake.Cli).ReviewerLaunch(Spec(sid, folder))!;
+
+            Assert.Equal(("aiflow-reviewer", "m/x", "high", (long)major),
+                (Py.Str(launch["agent"]), Py.Str(launch["model"]), Py.Str(launch["variant"]), Py.Int(launch["major"])!.Value));
+            Assert.Equal(string.Empty, Py.Str(launch["env"]!["GH_TOKEN"]));
+            var job = HostedSessions.JobDir(sid, fake.Seams.Home);
+            var path = Py.Str(launch["env"]![OpencodeCli.ConfigVariable]);
+            Assert.Equal(Path.Combine(job, "opencode.json"), path);
+            Assert.Equal("Only read.\n", File.ReadAllText(Path.Combine(job, "aiflow-reviewer.md")));
+            var config = (JsonObject)PyJson.Read(path)!;
+            var slashed = folder.Replace('\\', '/');
+            if (major == 1)
+            {
+                var permission = config["agent"]!["aiflow-reviewer"]!["permission"]!;
+                Assert.Equal(("deny", "deny", "allow"),
+                    (Py.Str(permission["edit"]), Py.Str(permission["bash"]!["*"]), Py.Str(permission["external_directory"]![slashed + "/**"])));
+                return;
+            }
+
+            var agent = config["agents"]!["aiflow-reviewer"]!;
+            Assert.Equal("Only read.\n", Py.Str(agent["system"]));
+            var rules = agent["permissions"]!.AsArray()
+                .Select(x => (Action: Py.Str(x!["action"]), Resource: Py.Str(x["resource"]), Effect: Py.Str(x["effect"]))).ToList();
+            Assert.Contains(("edit", "*", "deny"), rules);
+
+            // the last matching rule wins: the general denial stands before what it lets through
+            foreach (var (action, resource) in new[] { ("shell", "git diff*"), ("external_directory", slashed + "/**") })
+            {
+                var denied = rules.IndexOf((action, "*", "deny"));
+                Assert.True(denied >= 0 && denied < rules.IndexOf((action, resource, "allow")), action);
+            }
+        }
+        finally
+        {
+            Opencode.ForgetMajors();
+        }
+    }
+
+    [Fact]
+    public void A_reviewer_launch_keeps_the_config_the_user_named_in_the_environment()
+    {
+        try
+        {
+            var fake = Fake("1.19.5");
+            var own = Path.Combine(_env.Dir, "own.json");
+            File.WriteAllText(own, """{"provider": {"acme": {"name": "Acme"}}}""");
+            var spec = Spec(HostedSessions.NewSid("opencode")) with
+            {
+                UserEnv = new Dictionary<string, string> { [OpencodeCli.ConfigVariable] = own },
+            };
+
+            var launch = ((HolderCli)fake.Cli).ReviewerLaunch(spec)!;
+
+            var config = (JsonObject)PyJson.Read(Py.Str(launch["env"]![OpencodeCli.ConfigVariable]))!;
+            Assert.Equal("Acme", Py.Str(config["provider"]!["acme"]!["name"]));
+            Assert.NotNull(config["agent"]!["aiflow-reviewer"]);
+        }
+        finally
+        {
+            Opencode.ForgetMajors();
+        }
+    }
+
+    [Fact]
+    public void A_fixed_launch_survives_a_message_and_a_continue()
+    {
+        try
+        {
+            var fake = Fake();
+            var cli = (HolderCli)fake.Cli;
+            var sid = Reviewer(fake);
+            var config = ((OpencodeCli)cli).ConfigPath(sid);
+            var written = File.ReadAllText(config);
+
+            Assert.Equal(sid, cli.Send(sid, "and this file?", "panel").Sid);
+            Assert.Equal(sid, cli.Continue(sid).Sid);
+
+            Assert.Equal(2, fake.Turns.Count);
+            foreach (var launch in fake.Turns.Select(t => t["launch"]!))
+            {
+                Assert.Equal(("aiflow-reviewer", "m/x", config),
+                    (Py.Str(launch["agent"]), Py.Str(launch["model"]), Py.Str(launch["env"]![OpencodeCli.ConfigVariable])));
+                Assert.Equal(HolderCli.DefaultIdleMinutes, Py.Int(launch["idle_minutes"]));
+            }
+
+            Assert.Equal(written, File.ReadAllText(config)); // never the config of a normal session, which may write
+        }
+        finally
+        {
+            Opencode.ForgetMajors();
+        }
+    }
+
+    [Fact]
+    public void Close_ends_a_live_holder_and_keeps_the_session()
+    {
+        try
+        {
+            var fake = Fake();
+            fake.KeepHolder = true;
+            var cli = (HolderCli)fake.Cli;
+            var sid = Reviewer(fake);
+            cli.Send(sid, "go", "queue");
+            Assert.True(cli.Live(HostedSessions.Read(sid, fake.Seams.Home)!));
+
+            Assert.Equal((true, null), cli.Close(sid));
+            Assert.Equal("close", Py.Str(Assert.Single(fake.Channel)["cmd"]));
+            Assert.False(cli.Live(HostedSessions.Read(sid, fake.Seams.Home)!));
+
+            Assert.Equal((true, null), cli.Close(sid)); // already closed: nothing to send
+            Assert.Single(fake.Channel);
+        }
+        finally
+        {
+            Opencode.ForgetMajors();
+        }
+    }
+
     [Fact]
     public void The_version_of_opencode_is_asked_again_after_its_program_changes()
     {

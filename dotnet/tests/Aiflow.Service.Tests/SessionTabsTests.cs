@@ -249,6 +249,66 @@ public sealed class SessionTabsTests : PanelCase
     }
 
     [Fact]
+    public void Reviewer_run_in_a_holder_opens_its_events_in_the_panel_and_outside()
+    {
+        const string Sid = "opencode-0000abcd";
+        Add("a", new JsonObject { ["state"] = "in_review" });
+        Directory.CreateDirectory(Path.Combine(Store.Runs, "a"));
+        File.WriteAllText(Path.Combine(Store.Runs, "a", "reviewer.json"), new JsonObject
+        {
+            ["runs"] = new JsonArray(
+                new JsonObject { ["session"] = "ses_old", ["dir"] = Root },
+                new JsonObject { ["session"] = "ses_new", ["hosted_sid"] = Sid, ["dir"] = Root }),
+        }.ToJsonString());
+        var terminals = new FakeTerminals();
+        var actions = PanelActions(terminals);
+
+        // the last run, and the same run by its opencode session id and by its holder session
+        foreach (var want in (string?[])[null, "ses_new", Sid])
+        {
+            var request = new JsonObject { ["id"] = "a", ["sid"] = want, ["target"] = "panel" };
+            var (status, body) = Run("open_reviewer", request, actions: actions);
+            Assert.Equal((200, "reviewer", Sid), (status, Py.AsString(body["kind"]), Py.AsString(body["sid"])));
+            Assert.Equal(["session-events", Sid, "--follow"], terminals.Opened[^1].Command.TakeLast(3));
+        }
+
+        // outside the panel: the same events
+        var outside = Run("open_reviewer", new JsonObject { ["id"] = "a", ["sid"] = "ses_new", ["target"] = "external" }, actions: actions);
+        Assert.Equal((200, $"aiflow session-events {Sid} --follow"), (outside.Status, Py.AsString(outside.Body["command"])));
+        Assert.Equal(["session-events", Sid, "--follow"], Assert.Single(Launched).Args.TakeLast(3));
+
+        // the run before the holder keeps opencode itself
+        Run("open_reviewer", new JsonObject { ["id"] = "a", ["sid"] = "ses_old", ["target"] = "panel" }, actions: actions);
+        Assert.Equal(["opencode", "-s", "ses_old"], terminals.Opened[^1].Command);
+    }
+
+    [Fact]
+    public void Running_first_turn_of_the_reviewer_opens_its_events()
+    {
+        const string Sid = "opencode-0000abcd";
+        Add("a", new JsonObject { ["state"] = "in_review" });
+        Directory.CreateDirectory(Path.Combine(Store.Runs, "a"));
+        // the run gets into reviewer.json only when its turn ends
+        File.WriteAllText(Path.Combine(Store.Runs, "a", "phase.json"), new JsonObject
+        {
+            ["pid"] = Environment.ProcessId,
+            ["at"] = Time.Iso(),
+            ["phase"] = "reviewer",
+            ["session"] = "ses_live",
+            ["hosted_sid"] = Sid,
+        }.ToJsonString());
+        var terminals = new FakeTerminals();
+        var actions = PanelActions(terminals);
+
+        foreach (var want in (string[])["ses_live", Sid])
+        {
+            var (status, body) = Run("open_reviewer", new JsonObject { ["id"] = "a", ["sid"] = want, ["target"] = "panel" }, actions: actions);
+            Assert.Equal((200, Sid), (status, Py.AsString(body["sid"])));
+            Assert.Equal(["session-events", Sid, "--follow"], terminals.Opened[^1].Command.TakeLast(3));
+        }
+    }
+
+    [Fact]
     public void Session_of_a_task_with_its_worktree_removed_opens_with_resume()
     {
         Add("a", new JsonObject

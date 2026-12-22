@@ -666,6 +666,20 @@ public sealed class ViewStateTests : ViewCase
         Assert.All(got, s => Assert.Equal("reviewer", (string?)s["role"]));
     }
 
+    [Fact]
+    public void ReviewerRunsInAHolderCarryItsSession()
+    {
+        WriteRuns("t1",
+            J("""{"session": "ses_a", "at": "2026-12-08T16:21:23+00:00", "model": "go/flash"}"""),
+            J("""{"session": "ses_b", "hosted_sid": "opencode-0000abcd", "at": "2026-12-08T17:01:24+00:00", "model": "go/flash"}"""));
+
+        // the id stays the session of the CLI; a run before the holder has no holder session
+        Assert.Equal([("ses_a", null), ("ses_b", "opencode-0000abcd")],
+            ViewState.ReviewerSessions(Store, "t1").Select(s => ((string?)s["id"], (string?)s["hosted_sid"])));
+        var last = ViewState.ReviewerSession(Store, "t1")!;
+        Assert.Equal(("ses_b", "opencode-0000abcd"), ((string?)last["session"], (string?)last["hosted_sid"]));
+    }
+
     // -- test_cache_hit.py Status
 
     [Fact]

@@ -260,6 +260,33 @@ describe("opencode 2", () => {
     expect(r.lines().find((l) => l.kind === "user")).toMatchObject({ source: "panel" });
   });
 
+  test("an existing thread moves to the model, the variant and the agent of the launch before the prompt", async () => {
+    const r = make(
+      2,
+      { model: "prov/model-y", variant: "high", agent: "aiflow-reviewer" },
+      { thread_id: "ses_old", pending_prompt: "round 2", pending_source: "queue" },
+    );
+    r.fake.on("GET", "/api/session/ses_old", () => ({
+      data: { id: "ses_old", agent: "build", model: { id: "model-y", providerID: "prov", variant: "low" } },
+    }));
+    await started(r);
+    expect(r.fake.calls("POST", "/api/session/ses_old/agent").map((c) => c.body)).toEqual([{ agent: "aiflow-reviewer" }]);
+    expect(r.fake.calls("POST", "/api/session/ses_old/model").map((c) => c.body)).toEqual([
+      { model: { id: "model-y", providerID: "prov", variant: "high" } },
+    ]);
+    const posts = r.fake.seen.filter((s) => s.method === "POST").map((s) => s.path.split("/").at(-1));
+    expect(posts).toEqual(["agent", "model", "prompt"]);
+  });
+
+  test("an existing thread that already has the model and the agent of the launch is left as it is", async () => {
+    const r = make(2, { model: "prov/model-x", agent: "build" }, { thread_id: "ses_old" });
+    r.fake.on("GET", "/api/session/ses_old", () => ({
+      data: { id: "ses_old", agent: "build", model: { id: "model-x", providerID: "prov" } },
+    }));
+    await started(r);
+    expect(r.fake.seen.filter((s) => s.method === "POST")).toEqual([]);
+  });
+
   test("an idle holder closes itself and keeps the session for the next turn", async () => {
     const r = make(2, { idle_minutes: 0.002 });
     await started(r);

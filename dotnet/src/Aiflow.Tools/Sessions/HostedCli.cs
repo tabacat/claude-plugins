@@ -167,7 +167,8 @@ public abstract class HostedCli(string root, HostedSeams? seams = null) : IAgent
         var map = new Dictionary<string, JsonObject>();
         foreach (var record in HostedSessions.All(Home))
         {
-            if (Py.AsString(record["tool"]) != Tool || Py.AsString(record["root"]) != NormRoot)
+            // a reviewer session (a fixed launch) is not a session of a task: its usage is counted from reviewer.json
+            if (Py.AsString(record["tool"]) != Tool || Py.AsString(record["root"]) != NormRoot || Py.Truthy(record["launch_fixed"]))
             {
                 continue;
             }

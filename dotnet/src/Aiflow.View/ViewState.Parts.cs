@@ -397,20 +397,28 @@ public static partial class ViewState
     }
 
     /// <summary>
-    /// <c>reviewer_session</c>: the opencode reviewer session the "Reviewer" link opens: <c>{session, dir}</c>. While a
-    /// review runs, the current one (from <c>phase.json</c>): a run gets into <c>reviewer.json</c> only when it ends.
+    /// <c>reviewer_session</c>: the reviewer session the "Reviewer" link opens: <c>{session, dir, hosted_sid}</c>
+    /// (<c>hosted_sid</c>: its holder session, null for a run of the old <c>opencode run</c>). While a review runs, the
+    /// current one (from <c>phase.json</c>): a run gets into <c>reviewer.json</c> only when it ends.
     /// </summary>
     public static JsonObject? ReviewerSession(Store store, string tid)
     {
         var ph = Phase(store, tid);
-        if (Py.Truthy(ph["session"]) && ProcessInfo.OwnerAlive(ph) != 0)
+        if ((Py.Truthy(ph["session"]) || Py.Truthy(ph["hosted_sid"])) && ProcessInfo.OwnerAlive(ph) != 0)
         {
             var wt = Path.Combine(store.Root, ".claude", "worktrees", tid); // the reviewer works in the task's worktree
-            return new JsonObject { ["session"] = C(ph["session"]), ["dir"] = Directory.Exists(wt) ? wt : store.Root };
+            return new JsonObject
+            {
+                ["session"] = C(ph["session"]),
+                ["dir"] = Directory.Exists(wt) ? wt : store.Root,
+                ["hosted_sid"] = C(ph["hosted_sid"]),
+            };
         }
 
-        var run = Usage.ReviewerRuns(store, tid).LastOrDefault(r => Py.Truthy(r["session"]));
-        return run is null ? null : new JsonObject { ["session"] = C(run["session"]), ["dir"] = C(run["dir"]) };
+        var run = Usage.ReviewerRuns(store, tid).LastOrDefault(r => Py.Truthy(r["session"]) || Py.Truthy(r["hosted_sid"]));
+        return run is null
+            ? null
+            : new JsonObject { ["session"] = C(run["session"]), ["dir"] = C(run["dir"]), ["hosted_sid"] = C(run["hosted_sid"]) };
     }
 
     /// <summary><c>wake_reasons</c>: why the queue woke a session (<c>why</c> of the session record), for the session list.</summary>
@@ -824,20 +832,24 @@ public static partial class ViewState
     }
 
     /// <summary>
-    /// <c>reviewer_sessions</c>: the opencode reviewer sessions in the task's session list. One session runs several
-    /// rounds, so runs are gathered by session; the running one (<c>phase.json</c>) is not in <c>reviewer.json</c> yet.
+    /// <c>reviewer_sessions</c>: the reviewer sessions in the task's session list. One session runs several rounds, so
+    /// runs are gathered by session (the CLI's own id, else the holder session); the running one (<c>phase.json</c>) is
+    /// not in <c>reviewer.json</c> yet. <c>hosted_sid</c>: the holder session, null for a run of the old
+    /// <c>opencode run</c>.
     /// </summary>
     public static List<JsonObject> ReviewerSessions(Store store, string tid)
     {
+        static string? Key(JsonNode? session, JsonNode? hosted) =>
+            Py.Truthy(session) ? Py.Str(session) : Py.Truthy(hosted) ? Py.Str(hosted) : null;
+
         var output = new OrderedDictionary<string, JsonObject>(StringComparer.Ordinal);
         foreach (var run in Usage.ReviewerRuns(store, tid))
         {
-            if (!Py.Truthy(run["session"]))
+            if (Key(run["session"], run["hosted_sid"]) is not { } sid)
             {
                 continue;
             }
 
-            var sid = Py.Str(run["session"]);
             if (!output.TryGetValue(sid, out var s))
             {
                 var model = (Text(run["model"]) ?? string.Empty).Split('/')[^1];
@@ -849,6 +861,7 @@ public static partial class ViewState
                     ["model"] = model.Length > 0 ? model : null,
                     ["purpose"] = PlanOrCode(run["kind"]),
                     ["rounds"] = 0,
+                    ["hosted_sid"] = C(run["hosted_sid"]),
                 };
                 output[sid] = s;
             }
@@ -857,21 +870,21 @@ public static partial class ViewState
         }
 
         var ph = Phase(store, tid);
-        if (Py.Truthy(ph["session"]) && ProcessInfo.OwnerAlive(ph) != 0)
+        if (Key(ph["session"], ph["hosted_sid"]) is { } current && ProcessInfo.OwnerAlive(ph) != 0)
         {
-            var sid = Py.Str(ph["session"]);
-            if (!output.TryGetValue(sid, out var s))
+            if (!output.TryGetValue(current, out var s))
             {
                 s = new JsonObject
                 {
                     ["role"] = "reviewer",
-                    ["id"] = sid,
+                    ["id"] = current,
                     ["started_at"] = C(ph["at"]),
                     ["model"] = null,
                     ["rounds"] = 0,
                     ["purpose"] = PlanOrCode(ph["kind"]),
+                    ["hosted_sid"] = C(ph["hosted_sid"]),
                 };
-                output[sid] = s;
+                output[current] = s;
             }
 
             s["state"] = "working";
