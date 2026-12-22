@@ -359,7 +359,7 @@ public static class DemoFixture
             ["reviewer_model"] = "opencode-go/deepseek-v4.1-flash",
             ["test_command"] = "docker run --rm -v \"$(pwd)\":/src:ro webshop-tests {args}",
             ["folders"] = new JsonArray(
-                Folder(@"C:\Users\Winuser\.aiflow\design\shop-panel", "UI", "Макет панели: сверяться при задачах по интерфейсу. Что менять — в HANDOFF.md", "planner", "worker", "reviewer"),
+                Folder(@"C:\Users\me\.aiflow\design\shop-panel", "UI", "Макет панели: сверяться при задачах по интерфейсу. Что менять — в HANDOFF.md", "planner", "worker", "reviewer"),
                 Folder(@"D:\datasets\order-samples", "Примеры заказов", "Обезличенные заказы по типам (оплачен, возврат, отмена) — для тестов выгрузки и отчётов. Большие файлы, не копировать в репозиторий.", "worker"),
                 Folder(@"D:\specs\shop-api", "Спека API", "OpenAPI и договорённости с клиентами по формату ответов.", "planner", "reviewer")),
         };
@@ -1120,7 +1120,7 @@ public static class DemoFixture
             baseCi: BaseCi(now, "main", "run", ("CI", "ok"), ("CD", "run")),
             folders:
             [
-                AttachedFolder(now, @"C:\Users\Winuser\.aiflow\design\shop-panel", "UI", "Макет панели: сверяться при задачах по интерфейсу. Что менять — в HANDOFF.md", "read", files: 56, minutesAgo: 600),
+                AttachedFolder(now, @"C:\Users\me\.aiflow\design\shop-panel", "UI", "Макет панели: сверяться при задачах по интерфейсу. Что менять — в HANDOFF.md", "read", files: 56, minutesAgo: 600),
                 AttachedFolder(now, @"D:\data\shop-fixtures", "Фикстуры заказов", "Реальные обезличенные заказы для интеграционных тестов", "write", files: 1320, minutesAgo: 90),
             ]);
     }

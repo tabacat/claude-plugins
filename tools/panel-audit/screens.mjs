@@ -481,7 +481,7 @@ SCREENS['folders-settings'] = {
     routes: (page) => routeState(page, s => {
       // the gear of the first project opens the window: it is the project whose file holds the three folders
       const p = s.projects[0];
-      if (p) p.folders = ['C:\\Users\\Winuser\\.aiflow\\design\\shop-panel', 'D:\\datasets\\order-samples', 'D:\\specs\\shop-api'].map((path, i) => ({
+      if (p) p.folders = ['C:\\Users\\me\\.aiflow\\design\\shop-panel', 'D:\\datasets\\order-samples', 'D:\\specs\\shop-api'].map((path, i) => ({
         path, label: path, description: '', access: 'read', roles: ['planner', 'worker', 'reviewer'], modified: '2026-12-18T10:20:00Z', ...FOLDER_STATES[i] }));
     }),
     setup: async (page) => {
