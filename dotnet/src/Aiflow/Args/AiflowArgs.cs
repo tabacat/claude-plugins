@@ -66,6 +66,7 @@ public static class AiflowArgs
         r.Add("--details-file", "a file with the details (Markdown)");
         r.Add("--model", "the model of the interactive session (with --status session), if the user named it");
         r.Add("--effort", "the effort of the interactive session (with --status session)");
+        r.Add("--context", "the context window of the interactive session, for example 200k or 1M (with --status session)");
         var hd = ap.AddParser(sub, "hold", "pause one task", Tasks);
         hd.Add("id", "task id");
         hd.Add("--reason", "why the task is paused");
@@ -97,12 +98,14 @@ public static class AiflowArgs
         nt.Add("--source", "where the event comes from", @default: "notify");
         nt.Add("--key", "the event id in its source: a repeat with the same source and key is not delivered");
         nt.Add("--no-fallback", "do not fall back to the only interactive task when no hint matches", ArgKind.StoreTrue);
-        var md = ap.AddParser(sub, "model", "set the planner and worker model and effort for a task", Tasks);
+        var md = ap.AddParser(sub, "model", "set the planner and worker model, effort and context window for a task", Tasks);
         md.Add("id", "task id");
         md.Add("--planner", "planner model: fable, opus, sonnet, haiku or a full id; default: as in the project");
         md.Add("--planner-effort", "planner effort: " + string.Join(", ", Models.Efforts));
         md.Add("--worker", "worker model");
         md.Add("--worker-effort", "worker effort");
+        md.Add("--planner-context", "planner context window in tokens: 200k, 1M, or default");
+        md.Add("--worker-context", "worker context window in tokens");
         var at = ap.AddParser(sub, "attach", "attach files to a task: copies in .aiflow/<id>/files, the paths go to its session", Tasks);
         at.Add("id", "task id");
         at.Add("files", "the files to attach", nargs: Nargs.OneOrMore);

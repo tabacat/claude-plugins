@@ -68,6 +68,17 @@ public sealed class EnqueueCommandTests : CliCase
     }
 
     [Fact]
+    public void ATaskTakesItsContextWindowFromTextOrNumber()
+    {
+        var tasks = WriteTasks(new JsonArray(
+            new JsonObject { ["id"] = "c1", ["text"] = "one", ["worker_context"] = "1M" },
+            new JsonObject { ["id"] = "c2", ["text"] = "two", ["planner_context"] = 200000 }));
+        Assert.Equal(0, Run("enqueue", tasks, "--separate").Code);
+        Assert.Equal("1000000", Py.Str(Task("c1")["worker_context"]));
+        Assert.Equal("200000", Py.Str(Task("c2")["planner_context"]));
+    }
+
+    [Fact]
     public void CycleDetection()
     {
         // Dependencies.test_cycle_detection of test_dispatcher.py

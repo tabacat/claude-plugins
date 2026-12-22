@@ -40,9 +40,14 @@ public static class TaskKeys
 
     public const string PlannerEffort = "planner_effort";
 
+    /// <summary>The context window size of the planner's session in tokens.</summary>
+    public const string PlannerContext = "planner_context";
+
     public const string WorkerModel = "worker_model";
 
     public const string WorkerEffort = "worker_effort";
+
+    public const string WorkerContext = "worker_context";
 
     /// <summary>Protected paths a person allowed to this task.</summary>
     public const string AllowedProtectedPaths = "allowed_protected_paths";
@@ -334,7 +339,7 @@ public static class TaskKeys
     public static readonly IReadOnlyList<string> All =
     [
         Id, Title, Text, UserMessage, Kind, Interactive, Items, DependsOn, Ui, PlannerModel, PlannerEffort,
-        WorkerModel, WorkerEffort, AllowedProtectedPaths, CreatedAt, SplitOf, SplitInto, Goal, GoalRound,
+        PlannerContext, WorkerModel, WorkerEffort, WorkerContext, AllowedProtectedPaths, CreatedAt, SplitOf, SplitInto, Goal, GoalRound,
         GoalMaxRounds, GoalExtraRounds, GoalLog, GoalQuestionWakes, GoalQuestionsLeft,
         State, StateAt, History, Stations, Pr, Complexity, PlanApproved, Route, RouteNote, SelfExecuted, Direct,
         Brief, BaseFix, Answer,

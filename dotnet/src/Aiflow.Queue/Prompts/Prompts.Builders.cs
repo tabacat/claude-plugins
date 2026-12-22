@@ -62,10 +62,10 @@ public static partial class Prompts
             + "- the user wants to do the work live together with an agent (interactively, with a running dev server, "
             + $"\"I will dictate the edits\"): this is not your route. Run aiflow report {tid} --role planner --status session "
             + "--summary \"<one line>\" (--details-file <what you already found: files, commands>, optional). If the user "
-            + "named a model or an effort for this work anywhere in the task or the chat (\"with opus\", \"с опусом\"), "
-            + "add --model <alias, e.g. opus> and --effort <level>: without it the session gets the default model. End your "
-            + "turn: aiflow starts an interactive session (agent aiflow:session) in this task worktree, and the user works "
-            + "there.\n"
+            + "named a model, an effort or a context window for this work anywhere in the task or the chat (\"with opus\", "
+            + "\"с опусом\", \"1M context\"), add --model <alias, e.g. opus>, --effort <level> and --context <tokens, "
+            + "e.g. 200k or 1M>: without them the session gets the defaults. End your turn: aiflow starts an interactive "
+            + "session (agent aiflow:session) in this task worktree, and the user works there.\n"
             + $"- simple, delegate to the worker: aiflow report {tid} --role planner --status delegate "
             + "--complexity trivial|simple --summary \"<one line>\" "
             + "--details-file <instructions for the worker, in $CLAUDE_JOB_DIR/tmp/>;\n"
@@ -296,10 +296,10 @@ public static partial class Prompts
             + "- the user wants to do the work live together with an agent (interactively, with a running dev server, "
             + $"\"I will dictate the edits\"): this is not your route. Run aiflow report {tid} --role planner --status session "
             + "--summary \"<one line>\" (--details-file <what you already found: files, commands>, optional). If the user "
-            + "named a model or an effort for this work anywhere in the task or the chat (\"with opus\", \"с опусом\"), "
-            + "add --model <alias, e.g. opus> and --effort <level>: without it the session gets the default model. End your "
-            + "turn: aiflow starts an interactive session (agent aiflow:session) in this task worktree, and the user works "
-            + "there.",
+            + "named a model, an effort or a context window for this work anywhere in the task or the chat (\"with opus\", "
+            + "\"с опусом\", \"1M context\"), add --model <alias, e.g. opus>, --effort <level> and --context <tokens, "
+            + "e.g. 200k or 1M>: without them the session gets the defaults. End your turn: aiflow starts an interactive "
+            + "session (agent aiflow:session) in this task worktree, and the user works there.",
             cfg);
     }
 
