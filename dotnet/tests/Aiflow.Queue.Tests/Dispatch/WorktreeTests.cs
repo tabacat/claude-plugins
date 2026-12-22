@@ -19,7 +19,7 @@ public sealed class WorktreeSetupTests : ProjectCase
     }
 
     private void WriteSetup(string tid, JsonObject result) =>
-        PyJson.Write(Path.Combine(Project.Root, ".aiflow", tid, "setup.json"), result);
+        AiflowJson.Write(Path.Combine(Project.Root, ".aiflow", tid, "setup.json"), result);
 
     [Fact]
     public void SetupStartsOnceWhenTheWorktreeAppears()
@@ -32,7 +32,7 @@ public sealed class WorktreeSetupTests : ProjectCase
         Assert.Equal([("a", wt)], Setups);
         Tick();
         Assert.Single(Setups);
-        Assert.Equal(wt, Py.Str(Task("a")["setup"]!["dir"]));
+        Assert.Equal(wt, JsonRead.Str(Task("a")["setup"]!["dir"]));
     }
 
     [Fact]
@@ -52,7 +52,7 @@ public sealed class WorktreeSetupTests : ProjectCase
         Tick();
         WriteSetup("a", new JsonObject { ["status"] = "failed", ["at"] = Time.Iso(), ["command"] = "install", ["code"] = 1 });
         var events = Tick();
-        Assert.Equal("failed", Py.Str(Task("a")["setup"]!["status"]));
+        Assert.Equal("failed", JsonRead.Str(Task("a")["setup"]!["status"]));
         var text = string.Join(" ", Texts(events, "error"));
         Assert.Contains("«install» (код 1)", text, StringComparison.Ordinal);
         Assert.Contains("Задача идёт дальше", text, StringComparison.Ordinal);
@@ -69,7 +69,7 @@ public sealed class WorktreeSetupTests : ProjectCase
         Tick();
         WriteSetup("a", new JsonObject { ["status"] = "done", ["at"] = Time.Iso() });
         Tick();
-        Assert.Equal("done", Py.Str(Task("a")["setup"]!["status"]));
+        Assert.Equal("done", JsonRead.Str(Task("a")["setup"]!["status"]));
     }
 
     [Fact]
@@ -103,7 +103,7 @@ public sealed class WorktreeSetupTests : ProjectCase
         SpawnPid = null;
         Add("a");
         var events = Tick();
-        Assert.Equal("failed", Py.Str(Task("a")["setup"]!["status"]));
+        Assert.Equal("failed", JsonRead.Str(Task("a")["setup"]!["status"]));
         Assert.Equal(["a: подготовка рабочей копии не запустилась"], Texts(events, "error"));
         Tick();
         Assert.Single(Setups);
@@ -131,7 +131,7 @@ public sealed class WorktreeDropTests : ProjectCase
     }
 
     private void WriteResult(string tid, JsonObject result) =>
-        PyJson.Write(Path.Combine(Project.Root, ".aiflow", tid, "worktree.json"), result);
+        AiflowJson.Write(Path.Combine(Project.Root, ".aiflow", tid, "worktree.json"), result);
 
     private static JsonObject Sessions(string role, string sid) => new()
     {
@@ -196,7 +196,7 @@ public sealed class WorktreeDropTests : ProjectCase
         Assert.Empty(Drops);
         Claude.Sessions[WorkerSid("a")]["state"] = "done";
         var phase = Path.Combine(Project.Root, ".aiflow", "a", "phase.json");
-        PyJson.Write(phase, new JsonObject { ["phase"] = "merge", ["pid"] = Environment.ProcessId, ["at"] = Time.Iso() });
+        AiflowJson.Write(phase, new JsonObject { ["phase"] = "merge", ["pid"] = Environment.ProcessId, ["at"] = Time.Iso() });
         Tick();
         Assert.Empty(Drops); // aiflow review still writes its result from this worktree
         File.Delete(phase);
@@ -279,7 +279,7 @@ public sealed class WorktreeDropTests : ProjectCase
             if (n + 1 < Dispatcher.DropTries)
             {
                 var job = (JsonObject)Task("a")["worktree_drop"]!;
-                Assert.Equal(n + 1, Py.Int(job["tries"]));
+                Assert.Equal(n + 1, JsonRead.Int(job["tries"]));
                 Assert.False(job.ContainsKey("at"));
                 Tick();
                 Assert.Equal(n + 1, Drops.Count); // the next try is half an hour later, not at once
@@ -291,8 +291,8 @@ public sealed class WorktreeDropTests : ProjectCase
             }
         }
 
-        Assert.Equal("kept", Py.Str(Task("a")["worktree_dropped"]));
-        var text = string.Join(" ", events.Select(e => Py.Str(e["text"])));
+        Assert.Equal("kept", JsonRead.Str(Task("a")["worktree_dropped"]));
+        var text = string.Join(" ", events.Select(e => JsonRead.Str(e["text"])));
         Assert.Contains("удалить не удалось", text, StringComparison.Ordinal);
         Assert.Contains("git worktree remove --force .claude/worktrees/a", text, StringComparison.Ordinal);
     }
@@ -323,8 +323,8 @@ public sealed class WorktreeDropTests : ProjectCase
         SpawnPid = null;
         Tick();
         var job = (JsonObject)Task("a")["worktree_drop"]!;
-        Assert.Equal(1, Py.Int(job["tries"]));
-        Assert.Equal("процесс удаления не запустился", Py.Str(job["error"]));
-        Assert.True(Time.After(Py.AsString(job["next_at"]), Time.Iso()));
+        Assert.Equal(1, JsonRead.Int(job["tries"]));
+        Assert.Equal("процесс удаления не запустился", JsonRead.Str(job["error"]));
+        Assert.True(Time.After(JsonRead.AsString(job["next_at"]), Time.Iso()));
     }
 }

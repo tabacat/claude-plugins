@@ -23,10 +23,10 @@ public partial class Dispatcher
             ["delivered_at"] = null,
         };
         am.Add(item);
-        var id = Py.Str(t["id"]);
+        var id = JsonRead.Str(t["id"]);
         Store.Log(id, new JsonObject { ["amendment"] = item.DeepClone() });
-        var pr = Py.Str(t["pr"]);
-        var who = Py.Str(JsonValue.Create(author));
+        var pr = JsonRead.Str(t["pr"]);
+        var who = JsonRead.Str(JsonValue.Create(author));
         Emit(t, "amended", Lang.L($"{id}: дополнение №{n} принято"
                 + (source == "comment" ? $" (комментарий {who} в PR #{pr})" : string.Empty),
                 $"{id}: addition #{n} accepted" + (source == "comment" ? $" (comment by {who} in PR #{pr})" : string.Empty)),
@@ -40,19 +40,19 @@ public partial class Dispatcher
     /// </summary>
     public void PostAmendment(JsonObject t, JsonObject item)
     {
-        if (!Py.Truthy(t["pr"]))
+        if (!JsonRead.Truthy(t["pr"]))
         {
             return;
         }
 
-        var id = Py.Str(t["id"]);
-        var n = Py.Int(item["n"]) ?? 0;
+        var id = JsonRead.Str(t["id"]);
+        var n = JsonRead.Int(item["n"]) ?? 0;
         var tmp = Path.Combine(Store.Runs, id, $"amend-{n}.md");
         var head = $"**Addition to the task, #{n}**";
         Directory.CreateDirectory(Path.GetDirectoryName(tmp)!);
-        File.WriteAllBytes(tmp, PyJson.TextModeBytes(
-            $"{Comments.HumanMarker}\n{Comments.AmendMarker}\n{Amendments.Marker(n)}\n{head}\n\n{Py.Str(item["text"])}\n"));
-        Gh.Call(["pr", "comment", Py.Str(t["pr"]), "--body-file", tmp]);
+        File.WriteAllBytes(tmp, AiflowJson.TextModeBytes(
+            $"{Comments.HumanMarker}\n{Comments.AmendMarker}\n{Amendments.Marker(n)}\n{head}\n\n{JsonRead.Str(item["text"])}\n"));
+        Gh.Call(["pr", "comment", JsonRead.Str(t["pr"]), "--body-file", tmp]);
         Unlink(tmp);
     }
 
@@ -62,9 +62,9 @@ public partial class Dispatcher
     /// </summary>
     public void ScanComments(JsonObject t)
     {
-        var st = Py.AsString(t["state"]);
+        var st = JsonRead.AsString(t["state"]);
         var approval = TaskApproval.Of(t);
-        if (!Py.Truthy(t["pr"]) || !(TaskStates.WorkerStages.Contains(st ?? string.Empty) || st == "approved"
+        if (!JsonRead.Truthy(t["pr"]) || !(TaskStates.WorkerStages.Contains(st ?? string.Empty) || st == "approved"
                 || approval.Plan || approval.Reviewed))
         {
             return;
@@ -72,11 +72,11 @@ public partial class Dispatcher
 
         if (!t.ContainsKey("comments_seen_at"))
         {
-            t["comments_seen_at"] = Py.Truthy(t["plan_seen_at"]) ? t["plan_seen_at"]!.DeepClone() : Iso();
+            t["comments_seen_at"] = JsonRead.Truthy(t["plan_seen_at"]) ? t["plan_seen_at"]!.DeepClone() : Iso();
         }
 
-        var seen = Py.AsString(t["comments_seen_at"]);
-        var comments = (Py.Or(Gh.Pr(PrNumber(t), "comments")["comments"], null) as JsonArray ?? []).OfType<JsonObject>().ToList();
+        var seen = JsonRead.AsString(t["comments_seen_at"]);
+        var comments = (JsonRead.Or(Gh.Pr(PrNumber(t), "comments")["comments"], null) as JsonArray ?? []).OfType<JsonObject>().ToList();
         foreach (var f in comments.Select(c => Comments.Foreign(c, "comment")).OfType<JsonObject>())
         {
             EmitForeign(t, f);
@@ -84,13 +84,13 @@ public partial class Dispatcher
 
         // only a trusted author amends the task: a comment of an outside account never reaches an agent
         var fresh = comments
-            .Where(c => Comments.IsTrustedAuthor(c) && Comments.IsHumanComment(c) && Time.After(Py.AsString(c["createdAt"]), seen))
-            .OrderBy(c => Time.ParseIso(Py.AsString(c["createdAt"])))
+            .Where(c => Comments.IsTrustedAuthor(c) && Comments.IsHumanComment(c) && Time.After(JsonRead.AsString(c["createdAt"]), seen))
+            .OrderBy(c => Time.ParseIso(JsonRead.AsString(c["createdAt"])))
             .ToList();
         foreach (var c in fresh)
         {
-            AddAmendment(t, Py.AsString(Py.Or(c["body"], null)) ?? string.Empty, "comment", Py.AsString(c["createdAt"]),
-                Py.AsString((Py.Or(c["author"], null) as JsonObject)?["login"]));
+            AddAmendment(t, JsonRead.AsString(JsonRead.Or(c["body"], null)) ?? string.Empty, "comment", JsonRead.AsString(c["createdAt"]),
+                JsonRead.AsString((JsonRead.Or(c["author"], null) as JsonObject)?["login"]));
         }
 
         if (fresh.Count > 0)
@@ -108,20 +108,20 @@ public partial class Dispatcher
         // Every id already told, without a cap: the keys of Emit keep only the last 100 events of the task, and each pass
         // walks every comment of the PR again. A capped list would let the oldest ids fall out and be told again on every
         // pass once a PR has more outside comments than the cap.
-        var id = Py.Str(f["id"]);
+        var id = JsonRead.Str(f["id"]);
         var told = SetDefaultArray(t, TaskKeys.ForeignTold);
-        if (told.Any(x => Py.AsString(x) == id))
+        if (told.Any(x => JsonRead.AsString(x) == id))
         {
             return;
         }
 
         told.Add(id);
 
-        var pr = Py.Str(t["pr"]);
-        var login = Py.Str(f["login"]);
-        var url = Py.Str(f["url"]);
+        var pr = JsonRead.Str(t["pr"]);
+        var login = JsonRead.Str(f["login"]);
+        var url = JsonRead.Str(f["url"]);
         Emit(t, "foreign_comment", Lang.L($"В PR #{pr} пишет посторонний аккаунт {login}: {url}",
-            $"An outside account {login} commented in PR #{pr}: {url}"), key: $"foreign:{Py.Str(f["id"])}");
+            $"An outside account {login} commented in PR #{pr}: {url}"), key: $"foreign:{JsonRead.Str(f["id"])}");
     }
 
     /// <summary><c>sync_inbox</c>: marks the amendments that the hook already gave to the working session.</summary>
@@ -133,21 +133,21 @@ public partial class Dispatcher
             return;
         }
 
-        var id = Py.Str(t["id"]);
+        var id = JsonRead.Str(t["id"]);
         foreach (var f in Directory.EnumerateFiles(done, "*.json"))
         {
-            var d = PyJson.Read(f) as JsonObject ?? [];
-            if (Py.AsString(d["project"]) != Root || Py.AsString(d["task"]) != id)
+            var d = AiflowJson.Read(f) as JsonObject ?? [];
+            if (JsonRead.AsString(d["project"]) != Root || JsonRead.AsString(d["task"]) != id)
             {
                 continue;
             }
 
-            var ns = (Py.Or(d["ns"], null) as JsonArray ?? []).Select(Py.Int).Where(x => x is not null).ToHashSet();
-            foreach (var a in (Py.Or(t["amendments"], null) as JsonArray ?? []).OfType<JsonObject>())
+            var ns = (JsonRead.Or(d["ns"], null) as JsonArray ?? []).Select(JsonRead.Int).Where(x => x is not null).ToHashSet();
+            foreach (var a in (JsonRead.Or(t["amendments"], null) as JsonArray ?? []).OfType<JsonObject>())
             {
-                if (ns.Contains(Py.Int(a["n"])) && !Py.Truthy(a["delivered_at"]))
+                if (ns.Contains(JsonRead.Int(a["n"])) && !JsonRead.Truthy(a["delivered_at"]))
                 {
-                    a["delivered_at"] = Py.Truthy(d["at"]) ? d["at"]!.DeepClone() : Iso();
+                    a["delivered_at"] = JsonRead.Truthy(d["at"]) ? d["at"]!.DeepClone() : Iso();
                     a["via"] = "hook";
                 }
             }
@@ -165,7 +165,7 @@ public partial class Dispatcher
             return;
         }
 
-        foreach (var (_, list) in Py.Or(t["sessions"], null) as JsonObject ?? [])
+        foreach (var (_, list) in JsonRead.Or(t["sessions"], null) as JsonObject ?? [])
         {
             foreach (var e in (list as JsonArray ?? []).OfType<JsonObject>())
             {
@@ -184,11 +184,11 @@ public partial class Dispatcher
     /// </summary>
     public bool HandleAmendments(JsonObject t)
     {
-        var st = Py.AsString(t["state"]);
-        var id = Py.Str(t["id"]);
+        var st = JsonRead.AsString(t["state"]);
+        var id = JsonRead.Str(t["id"]);
         if (TaskStates.Terminal.Contains(st ?? string.Empty) || st == "needs_human")
         {
-            if (Py.Truthy(t["amendments"]))
+            if (JsonRead.Truthy(t["amendments"]))
             {
                 DropInbox(t); // a non-empty inbox makes the hook start the engine in each session
             }
@@ -206,8 +206,8 @@ public partial class Dispatcher
         }
 
         SyncInbox(t);
-        var pending = Amendments.Active(t).Where(a => !Py.Truthy(a["delivered_at"])).ToList();
-        if (pending.Count == 0 && Py.Truthy(t["amendments"]))
+        var pending = Amendments.Active(t).Where(a => !JsonRead.Truthy(a["delivered_at"])).ToList();
+        if (pending.Count == 0 && JsonRead.Truthy(t["amendments"]))
         {
             DropInbox(t);
         }
@@ -231,10 +231,10 @@ public partial class Dispatcher
         // (blocked) has already ended its turn: the user's answer stayed in the inbox and the session kept waiting
         // for it. It is woken as a finished one.
         // an agent that takes no message mid-turn (Qwen Code, Cursor CLI) gets it from the inbox hook, else from the wake after the turn
-        if (s == "working" && !string.IsNullOrEmpty(sid) && Clis.Of(Py.Str(e!["id"])) is HolderCli { SteersMidTurn: true } holder)
+        if (s == "working" && !string.IsNullOrEmpty(sid) && Clis.Of(JsonRead.Str(e!["id"])) is HolderCli { SteersMidTurn: true } holder)
         {
             // a holder session takes a message mid-turn: no hook, no inbox
-            var (sent, error) = holder.Send(Py.Str(e["id"]), P.AmendPrompt(t, role, st!, pending, live: true), "queue");
+            var (sent, error) = holder.Send(JsonRead.Str(e["id"]), P.AmendPrompt(t, role, st!, pending, live: true), "queue");
             if (sent is not null)
             {
                 P.MarkDelivered(t, "send", _clock);
@@ -260,10 +260,10 @@ public partial class Dispatcher
                     ["text"] = P.AmendPrompt(t, role, st!, pending, live: true),
                 };
                 var f = Path.Combine(inbox, $"{sid}.json");
-                var old = (PyJson.Read(f) as JsonObject)?["ns"];
+                var old = (AiflowJson.Read(f) as JsonObject)?["ns"];
                 if (!JsonNode.DeepEquals(old, ns))
                 {
-                    PyJson.Write(f, data);
+                    AiflowJson.Write(f, data);
                 }
             }
 
@@ -303,7 +303,7 @@ public partial class Dispatcher
         t["state_at"] = Iso(); // "ended the turn without a report" counts again: the session was just woken
         Emit(t, "amend_delivered", Lang.L($"{id}: дополнение передано {(role == "planner" ? "планировщику" : "исполнителю")}",
                 $"{id}: addition passed to the {(role == "planner" ? "planner" : "worker")}"),
-            key: $"amend_delivered:{Py.Str(pending[^1]["n"])}");
+            key: $"amend_delivered:{JsonRead.Str(pending[^1]["n"])}");
         return true;
     }
 

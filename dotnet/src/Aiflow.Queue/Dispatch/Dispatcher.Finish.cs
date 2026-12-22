@@ -16,7 +16,7 @@ public partial class Dispatcher
     {
         AddReviewerUsage(t); // the last review round ends with the merge: take its usage before the cleanup
         TellLostAmendments(t);
-        if (Py.Truthy(t["cleaned"]))
+        if (JsonRead.Truthy(t["cleaned"]))
         {
             return;
         }
@@ -25,7 +25,7 @@ public partial class Dispatcher
         var days = Number(Cfg["session_keep_days"]);
         var mine = (t["sessions"] as JsonObject ?? [])
             .SelectMany(kv => (kv.Value as JsonArray ?? []).OfType<JsonObject>())
-            .Select(e => Py.Str(e["id"]))
+            .Select(e => JsonRead.Str(e["id"]))
             .Where(Sessions.ContainsKey)
             .ToList();
         if (mine.Count == 0)
@@ -58,15 +58,15 @@ public partial class Dispatcher
     /// </summary>
     internal (JsonObject Report, string Stage)? PendingReopen(JsonObject t)
     {
-        if (Py.AsString(t["state"]) != "done" || Store.Report(Py.Str(t["id"])) is not JsonObject rep || rep.Count == 0
+        if (JsonRead.AsString(t["state"]) != "done" || Store.Report(JsonRead.Str(t["id"])) is not JsonObject rep || rep.Count == 0
             || JsonNode.DeepEquals(rep["rid"], t["report_seen"])
-            || !Time.After(Py.AsString(rep["at"]), Py.AsString(t["state_at"])))
+            || !Time.After(JsonRead.AsString(rep["at"]), JsonRead.AsString(t["state_at"])))
         {
             return null;
         }
 
-        var stage = Py.AsString(rep["role"]) switch { "planner" => "planning", "worker" => "in_progress", _ => string.Empty };
-        return stage.Length == 0 || Py.AsString(rep["status"]) == "done" ? null : (rep, stage);
+        var stage = JsonRead.AsString(rep["role"]) switch { "planner" => "planning", "worker" => "in_progress", _ => string.Empty };
+        return stage.Length == 0 || JsonRead.AsString(rep["status"]) == "done" ? null : (rep, stage);
     }
 
     /// <summary>
@@ -81,21 +81,21 @@ public partial class Dispatcher
             return false;
         }
 
-        var role = Py.AsString(rep["role"]) ?? string.Empty;
-        var status = Py.AsString(rep["status"]) ?? string.Empty;
-        var id = Py.Str(t["id"]);
+        var role = JsonRead.AsString(rep["role"]) ?? string.Empty;
+        var status = JsonRead.AsString(rep["status"]) ?? string.Empty;
+        var id = JsonRead.Str(t["id"]);
         SetState(t, stage, Lang.L($"новый отчёт {role}: {status}", $"a new {role} report: {status}"));
         t.Remove("cleaned");
         // a removal that was in flight is void; a worktree that is gone stays marked as dropped (the session resumes
         // from the project root then), the one that is there is kept
         t.Remove("worktree_drop");
-        if (!Py.Truthy(t["worktree_dropped"]) && !Directory.Exists(WorktreeOf(id)))
+        if (!JsonRead.Truthy(t["worktree_dropped"]) && !Directory.Exists(WorktreeOf(id)))
         {
             t["worktree_dropped"] = Iso();
         }
 
         t.Remove("amend_lost_told");
-        (Py.Or(t["notified"], null) as JsonArray)?.RemoveAll(x => Py.AsString(x) == "done"); // the next end is told again
+        (JsonRead.Or(t["notified"], null) as JsonArray)?.RemoveAll(x => JsonRead.AsString(x) == "done"); // the next end is told again
         Emit(t, "reopened", Lang.L($"{id}: задача снова в работе — новый отчёт {role}: {status}",
             $"{id}: back in work — a new {role} report: {status}"));
         if (stage == "planning")
@@ -124,19 +124,19 @@ public partial class Dispatcher
     /// </summary>
     public void TellLostAmendments(JsonObject t)
     {
-        var lost = Amendments.Active(t).Where(a => !Py.Truthy(a["delivered_at"])).ToList();
-        if (lost.Count == 0 || Py.Truthy(t["amend_lost_told"]))
+        var lost = Amendments.Active(t).Where(a => !JsonRead.Truthy(a["delivered_at"])).ToList();
+        if (lost.Count == 0 || JsonRead.Truthy(t["amend_lost_told"]))
         {
             return;
         }
 
         t["amend_lost_told"] = true;
-        var id = Py.Str(t["id"]);
-        var ru = string.Join(", ", lost.Select(a => "№" + Py.Str(a["n"])));
-        var en = string.Join(", ", lost.Select(a => "#" + Py.Str(a["n"])));
+        var id = JsonRead.Str(t["id"]);
+        var ru = string.Join(", ", lost.Select(a => "№" + JsonRead.Str(a["n"])));
+        var en = string.Join(", ", lost.Select(a => "#" + JsonRead.Str(a["n"])));
         Emit(t, "amend_lost", Lang.L($"{id}: задача закончилась раньше, чем дошли дополнения {ru} — поставьте их новой задачей",
                 $"{id}: finished before additions {en} reached it — add them as a new task")
             + " | " + string.Join(" | ", lost.Select(a =>
-                $"№{Py.Str(a["n"])}: {HumanCodes.ShortReason(Py.AsString(Py.Or(a["text"], null)) ?? string.Empty, 300)}")));
+                $"№{JsonRead.Str(a["n"])}: {HumanCodes.ShortReason(JsonRead.AsString(JsonRead.Or(a["text"], null)) ?? string.Empty, 300)}")));
     }
 }

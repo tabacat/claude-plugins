@@ -13,14 +13,14 @@ public sealed class PromptHookTests : HookCase
     private const string Message = "Сделай экспорт в CSV. Ещё: даты пиши по ISO, а разделитель — точка с запятой, "
         + "потому что Excel у бухгалтерии русский.";
 
-    public PromptHookTests() => PyJson.Write(Path.Combine(Store.Runs, "orchestrator_chat.json"), new JsonObject { ["session_id"] = "coord" });
+    public PromptHookTests() => AiflowJson.Write(Path.Combine(Store.Runs, "orchestrator_chat.json"), new JsonObject { ["session_id"] = "coord" });
 
     [Fact]
     public void TheUsersMessageIsAttachedWhenTheCoordinatorRetoldIt()
     {
         Said("coord", Message);
         Enqueue([Item("csv", "Экспорт в CSV")]);
-        Assert.Equal(Message, Py.Str(Task("csv")["user_message"]));
+        Assert.Equal(Message, JsonRead.Str(Task("csv")["user_message"]));
         Assert.False(File.Exists(Prompts("coord"))); // it does not go to the next task
         Enqueue([Item("next", "другое")]);
         Assert.False(Task("next").ContainsKey("user_message"));
@@ -32,7 +32,7 @@ public sealed class PromptHookTests : HookCase
         Said("coord", Message);
         Said("coord", "Для всех отчётов");
         Enqueue([Item("csv", Message)]);
-        Assert.Equal(Message + "\n\nДля всех отчётов", Py.Str(Task("csv")["user_message"]));
+        Assert.Equal(Message + "\n\nДля всех отчётов", JsonRead.Str(Task("csv")["user_message"]));
     }
 
     [Fact]
@@ -59,13 +59,13 @@ public sealed class PromptHookTests : HookCase
         Assert.False(File.Exists(Prompts("other")));
         Said("other", "/aiflow:intake " + Message);
         Enqueue([Item("csv", "Экспорт в CSV")], sid: "other");
-        Assert.Equal(Message, Py.Str(Task("csv")["user_message"]));
+        Assert.Equal(Message, JsonRead.Str(Task("csv")["user_message"]));
     }
 
     [Fact]
     public void TheSessionWithTheMonitorIsACoordinatorToo()
     {
-        PyJson.Write(Path.Combine(Store.Runs, "orchestrator.json"), new JsonObject { ["session_id"] = "monitor" });
+        AiflowJson.Write(Path.Combine(Store.Runs, "orchestrator.json"), new JsonObject { ["session_id"] = "monitor" });
         Said("monitor", "первое");
         Said("x", "/intake второе");
         Assert.Equal(["первое"], Texts("monitor"));
@@ -91,7 +91,7 @@ public sealed class PromptHookTests : HookCase
         var texts = Texts("coord");
         Assert.Equal(20, texts.Count);
         Assert.Equal(("сообщение 6", "сообщение 25"), (texts[0], texts[^1]));
-        var at = Py.Str(((JsonArray)((JsonObject)PyJson.Read(Prompts("coord"))!)["items"]!)[0]!["at"]);
+        var at = JsonRead.Str(((JsonArray)((JsonObject)AiflowJson.Read(Prompts("coord"))!)["items"]!)[0]!["at"]);
         Assert.Matches(@"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\+00:00$", at);
     }
 
@@ -127,5 +127,5 @@ public sealed class PromptHookTests : HookCase
     private string Prompts(string sid) => Path.Combine(Store.Runs, "user_prompts", $"{sid}.json");
 
     private List<string> Texts(string sid) =>
-        [.. ((JsonArray)((JsonObject)PyJson.Read(Prompts(sid))!)["items"]!).Select(x => Py.Str(x!["text"]))];
+        [.. ((JsonArray)((JsonObject)AiflowJson.Read(Prompts(sid))!)["items"]!).Select(x => JsonRead.Str(x!["text"]))];
 }

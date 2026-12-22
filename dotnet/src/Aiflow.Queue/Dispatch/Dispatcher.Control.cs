@@ -29,15 +29,15 @@ public partial class Dispatcher
             return false;
         }
 
-        var id = Py.Str(entry["id"]);
+        var id = JsonRead.Str(entry["id"]);
         var text = Tail(Clis.Of(id).Logs(id), Comments.LimitLogTail);
         var s = Sess(entry) ?? [];
-        if (!(Comments.LimitRegex().IsMatch(text) || Comments.LimitRegex().IsMatch(PyJson.Line(s))))
+        if (!(Comments.LimitRegex().IsMatch(text) || Comments.LimitRegex().IsMatch(AiflowJson.Line(s))))
         {
             return false;
         }
 
-        if ((Py.Or(Q["pauses"], null) as JsonObject)?.ContainsKey("rate_limit") == true)
+        if ((JsonRead.Or(Q["pauses"], null) as JsonObject)?.ContainsKey("rate_limit") == true)
         {
             return true;
         }
@@ -49,8 +49,8 @@ public partial class Dispatcher
                 return true;
             }
 
-            var hits = Py.Or(t["limit_hits"], null) as JsonObject ?? [];
-            var n = JsonNode.DeepEquals(hits["sid"], entry["id"]) ? (Py.Int(hits["n"]) ?? 0) + 1 : 1;
+            var hits = JsonRead.Or(t["limit_hits"], null) as JsonObject ?? [];
+            var n = JsonNode.DeepEquals(hits["sid"], entry["id"]) ? (JsonRead.Int(hits["n"]) ?? 0) + 1 : 1;
             if (n > Comments.LimitHitsMax)
             {
                 return false;
@@ -87,10 +87,10 @@ public partial class Dispatcher
             return StoppedByApiError(t, role, e);
         }
 
-        if (!JsonNode.DeepEquals((Py.Or(t["limit_stopped"], null) as JsonObject)?["sid"], e["id"]))
+        if (!JsonNode.DeepEquals((JsonRead.Or(t["limit_stopped"], null) as JsonObject)?["sid"], e["id"]))
         {
             t["limit_stopped"] = new JsonObject { ["sid"] = e["id"]?.DeepClone(), ["role"] = role, ["at"] = hit.At };
-            Store.Log(Py.Str(t["id"]), new JsonObject { ["limit"] = Head(hit.Text, 200), ["role"] = role });
+            Store.Log(JsonRead.Str(t["id"]), new JsonObject { ["limit"] = Head(hit.Text, 200), ["role"] = role });
         }
 
         if (hit.Reset is not { } reset || reset > Now())
@@ -115,8 +115,8 @@ public partial class Dispatcher
         }
 
         var tries = SetDefaultObject(t, "api_retries");
-        var eid = Py.Str(e["id"]);
-        var mine = Py.Or(tries[eid], null) as JsonObject ?? [];
+        var eid = JsonRead.Str(e["id"]);
+        var mine = JsonRead.Or(tries[eid], null) as JsonObject ?? [];
         if (JsonNode.DeepEquals(mine["error_at"], hit["at"]))
         {
             return true; // this error is handled already: the session was woken, its new turn is awaited
@@ -139,9 +139,9 @@ public partial class Dispatcher
         }
 
         tries[eid] = new JsonObject { ["n"] = n + 1, ["error_at"] = hit["at"]?.DeepClone() };
-        var text = Py.Str(hit["text"]);
-        Store.Log(Py.Str(t["id"]), new JsonObject { ["api_error"] = Head(text, 200), ["role"] = role });
-        var state = Py.AsString(t["state"]) ?? "in_progress";
+        var text = JsonRead.Str(hit["text"]);
+        Store.Log(JsonRead.Str(t["id"]), new JsonObject { ["api_error"] = Head(text, 200), ["role"] = role });
+        var state = JsonRead.AsString(t["state"]) ?? "in_progress";
         if (TryResume(t, role, state, Lang.L("сбой связи с API: " + HumanCodes.ShortReason(text, 120),
                 "API connection failure: " + HumanCodes.ShortReason(text, 120)), auto: false))
         {
@@ -182,8 +182,8 @@ public partial class Dispatcher
             Pause("rate_limit", null, text);
             pauses["rate_limit"]!["until"] = Time.Iso(until);
         }
-        else if (pauses["rate_limit"] is JsonObject cur && Py.Truthy(cur["until"])
-                 && (Time.ParseIso(Py.AsString(cur["until"])) ?? Now()) < until)
+        else if (pauses["rate_limit"] is JsonObject cur && JsonRead.Truthy(cur["until"])
+                 && (Time.ParseIso(JsonRead.AsString(cur["until"])) ?? Now()) < until)
         {
             cur["until"] = Time.Iso(until); // another project or session learnt a later reset
         }
@@ -195,21 +195,21 @@ public partial class Dispatcher
     /// </summary>
     internal void ResumeAfterLimit(List<JsonObject> tasks)
     {
-        if ((Py.Or(Q["pauses"], null) as JsonObject)?.ContainsKey("rate_limit") == true)
+        if ((JsonRead.Or(Q["pauses"], null) as JsonObject)?.ContainsKey("rate_limit") == true)
         {
             return;
         }
 
         foreach (var t in tasks)
         {
-            if (Py.Or(t["limit_stopped"], null) is not JsonObject ls || ls.Count == 0 || Py.Truthy(t["hold"]))
+            if (JsonRead.Or(t["limit_stopped"], null) is not JsonObject ls || ls.Count == 0 || JsonRead.Truthy(t["hold"]))
             {
                 continue; // a held task: its session is woken after "Resume"
             }
 
-            var role = Py.AsString(Py.Or(ls["role"], null)) ?? "worker";
+            var role = JsonRead.AsString(JsonRead.Or(ls["role"], null)) ?? "worker";
             var e = Cur(t, role);
-            if (TaskStates.Terminal.Contains(Py.AsString(t["state"]) ?? string.Empty) || e is null || e.Count == 0
+            if (TaskStates.Terminal.Contains(JsonRead.AsString(t["state"]) ?? string.Empty) || e is null || e.Count == 0
                 || !JsonNode.DeepEquals(e["id"], ls["sid"]) || SState(e) == "working"
                 || (role == "worker" && TaskApproval.Of(t).Reviewed))
             {
@@ -229,7 +229,7 @@ public partial class Dispatcher
 
             // limit_hits stay: if the "limit" was words of the task itself, the session stops with them again, and
             // after LimitHitsMax times it is no longer a limit (only a new report resets them)
-            var state = Py.AsString(t["state"]) ?? "in_progress";
+            var state = JsonRead.AsString(t["state"]) ?? "in_progress";
             if (TryResume(t, role, state, Lang.L("лимит использования восстановился", "the usage limit was reset"),
                     auto: false))
             {
@@ -249,8 +249,8 @@ public partial class Dispatcher
     internal void CheckPauseTimer()
     {
         var now = Now();
-        var due = (Py.Or(Q["pauses"], null) as JsonObject ?? [])
-            .Where(p => Py.Truthy(p.Value?["until"]) && now >= (Time.ParseIso(Py.AsString(p.Value!["until"])) ?? now))
+        var due = (JsonRead.Or(Q["pauses"], null) as JsonObject ?? [])
+            .Where(p => JsonRead.Truthy(p.Value?["until"]) && now >= (Time.ParseIso(JsonRead.AsString(p.Value!["until"])) ?? now))
             .Select(p => p.Key)
             .ToList();
         if (due.Count > 0)
@@ -267,13 +267,13 @@ public partial class Dispatcher
     /// </summary>
     internal void Hold(JsonObject t, bool on, string reason = "")
     {
-        if (TaskStates.Terminal.Contains(Py.AsString(t["state"]) ?? string.Empty))
+        if (TaskStates.Terminal.Contains(JsonRead.AsString(t["state"]) ?? string.Empty))
         {
             return;
         }
 
-        var id = Py.Str(t["id"]);
-        if (on && !Py.Truthy(t["hold"]))
+        var id = JsonRead.Str(t["id"]);
+        if (on && !JsonRead.Truthy(t["hold"]))
         {
             var hold = new JsonObject { ["at"] = Iso() };
             if (reason.Length > 0)
@@ -281,7 +281,7 @@ public partial class Dispatcher
                 hold["reason"] = reason;
             }
 
-            if (Py.Truthy(t["pr"]) && Py.AsString(t["pr_state"]) is not ("draft" or "merged" or "closed"))
+            if (JsonRead.Truthy(t["pr"]) && JsonRead.AsString(t["pr_state"]) is not ("draft" or "merged" or "closed"))
             {
                 hold[HoldAutoMergeOn] = true;
             }
@@ -291,7 +291,7 @@ public partial class Dispatcher
             Store.SaveTask(t); // aiflow review sees the pause at once, before the slow gh call
             HoldAutoMerge(t);
         }
-        else if (!on && t.Remove("hold", out var was) && Py.Truthy(was))
+        else if (!on && t.Remove("hold", out var was) && JsonRead.Truthy(was))
         {
             Emit(t, "unheld", Lang.L($"{id}: задача продолжает", $"{id}: task resumed"));
         }
@@ -305,7 +305,7 @@ public partial class Dispatcher
     // auto-merge enabled before would merge the PR on GitHub while the task is held
     private void HoldAutoMerge(JsonObject t)
     {
-        if (t["hold"] is JsonObject hold && Py.Truthy(hold[HoldAutoMergeOn]) && AutoMergeOff(t))
+        if (t["hold"] is JsonObject hold && JsonRead.Truthy(hold[HoldAutoMergeOn]) && AutoMergeOff(t))
         {
             hold.Remove(HoldAutoMergeOn);
         }
@@ -326,10 +326,10 @@ public partial class Dispatcher
         {
             foreach (var c in batch.OfType<JsonObject>())
             {
-                var cid = Py.AsString(c["cid"]);
-                if (string.IsNullOrEmpty(cid) || Py.AsString(Q[LastCommandKey]) != cid)
+                var cid = JsonRead.AsString(c["cid"]);
+                if (string.IsNullOrEmpty(cid) || JsonRead.AsString(Q[LastCommandKey]) != cid)
                 {
-                    var t = Py.AsString(c["id"]) is { } id ? byId.GetValueOrDefault(id) : null;
+                    var t = JsonRead.AsString(c["id"]) is { } id ? byId.GetValueOrDefault(id) : null;
                     try
                     {
                         ApplyCommand(c, t, byId);
@@ -358,17 +358,17 @@ public partial class Dispatcher
     // one command of the panel or the CLI; t: its task, null when the command has none or the task is gone
     private void ApplyCommand(JsonObject c, JsonObject? t, Dictionary<string, JsonObject> byId)
     {
-        var kind = Py.AsString(c["cmd"]);
+        var kind = JsonRead.AsString(c["cmd"]);
         switch (kind)
         {
             case "pause":
                 Pause("manual", null, Lang.L("очередь поставлена на паузу вручную", "queue paused manually"),
-                    note: Py.AsString(c["reason"]) ?? string.Empty);
+                    note: JsonRead.AsString(c["reason"]) ?? string.Empty);
                 break;
             case "resume":
                 Resume();
                 break;
-            case "limit_pause" when Time.ParseIso(Py.AsString(c["until"])) is { } until:
+            case "limit_pause" when Time.ParseIso(JsonRead.AsString(c["until"])) is { } until:
                 // the service saw the Claude limit used up: the queue waits for its reset
                 LimitPause(until);
                 break;
@@ -386,17 +386,17 @@ public partial class Dispatcher
                 Store.SaveTask(t);
                 break;
             case "hold" or "unhold" when t is not null:
-                Hold(t, kind == "hold", Py.AsString(Py.Or(c["reason"], null)) ?? string.Empty);
+                Hold(t, kind == "hold", JsonRead.AsString(JsonRead.Or(c["reason"], null)) ?? string.Empty);
                 break;
             case "approve" when t is not null:
                 // the approval by the button of a notification waits for the pass, so that it can be taken back
                 try
                 {
-                    PlanApproval.ApprovePlan(Store, Py.Str(t["id"]), Gh);
+                    PlanApproval.ApprovePlan(Store, JsonRead.Str(t["id"]), Gh);
                 }
                 catch (AiflowError e)
                 {
-                    var id = Py.Str(t["id"]);
+                    var id = JsonRead.Str(t["id"]);
                     Emit(t, "error", Lang.L($"{id}: план не одобрен — {e.Message}",
                         $"{id}: the plan is not approved: {e.Message}"));
                 }
@@ -407,8 +407,8 @@ public partial class Dispatcher
                 break;
             case "rerun_script" when t is not null:
                 // the rerun of the step scripts from the panel: the conditions are checked again under the pass lock
-                var cmds = (Py.Or(Cfg["after_merge"], null) as JsonArray ?? [])
-                    .Select(x => Py.Str(x)).Where(x => x.Trim().Length > 0).ToList();
+                var cmds = (JsonRead.Or(Cfg["after_merge"], null) as JsonArray ?? [])
+                    .Select(x => JsonRead.Str(x)).Where(x => x.Trim().Length > 0).ToList();
                 var (why, am) = AfterMerge.AfterMergeRerun(t, cmds, c["index"], _clock);
                 if (why.Length == 0)
                 {
@@ -418,7 +418,7 @@ public partial class Dispatcher
 
                 break;
             case "paths_allowed" when t is not null:
-                PathsAllowed(t, [.. (Py.Or(c["paths"], null) as JsonArray ?? []).Select(x => Py.Str(x))]);
+                PathsAllowed(t, [.. (JsonRead.Or(c["paths"], null) as JsonArray ?? []).Select(x => JsonRead.Str(x))]);
                 break;
             case "goal_rounds" when t is not null:
                 GoalRounds(t, c);
@@ -433,14 +433,14 @@ public partial class Dispatcher
     // write that goes up: the pass fails and the command stays for the next one.
     private void CommandFailed(JsonObject c, JsonObject? t, Exception e)
     {
-        var kind = Py.Str(Py.Or(c["cmd"], "?"));
+        var kind = JsonRead.Str(JsonRead.Or(c["cmd"], "?"));
         var why = Head(e is AiflowError ? e.Message : $"{e.GetType().Name}: {e.Message}", 300);
         var prefix = string.Empty;
         if (t is not null)
         {
             RestoreTask(t);
-            prefix = $"{Py.Str(t["id"])}: ";
-            Store.Log(Py.Str(t["id"]), new JsonObject { ["command_failed"] = kind, ["traceback"] = Tail(e.ToString(), 4000) });
+            prefix = $"{JsonRead.Str(t["id"])}: ";
+            Store.Log(JsonRead.Str(t["id"]), new JsonObject { ["command_failed"] = kind, ["traceback"] = Tail(e.ToString(), 4000) });
         }
 
         Emit(t, "error", Lang.L($"{prefix}команда «{kind}» не выполнена — {why}", $"{prefix}the command \"{kind}\" failed: {why}"));
@@ -449,11 +449,11 @@ public partial class Dispatcher
     // The command already changed the task, and the pass stopped before it saved the queue. The mark is written together
     // with the effect of the command (MarkCommand).
     private static bool CommandApplied(JsonObject t, JsonObject c) =>
-        Py.AsString(c["cid"]) is { Length: > 0 } cid && Py.AsString(t[TaskKeys.LastCommand]) == cid;
+        JsonRead.AsString(c["cid"]) is { Length: > 0 } cid && JsonRead.AsString(t[TaskKeys.LastCommand]) == cid;
 
     private static void MarkCommand(JsonObject t, JsonObject c)
     {
-        if (Py.AsString(c["cid"]) is { Length: > 0 } cid)
+        if (JsonRead.AsString(c["cid"]) is { Length: > 0 } cid)
         {
             t[TaskKeys.LastCommand] = cid;
         }
@@ -466,17 +466,17 @@ public partial class Dispatcher
     /// </summary>
     private void CancelQueued(JsonObject t, JsonObject c, Dictionary<string, JsonObject> byId)
     {
-        var id = Py.Str(t["id"]);
-        if (TaskStates.Terminal.Contains(Py.AsString(t["state"]) ?? string.Empty))
+        var id = JsonRead.Str(t["id"]);
+        if (TaskStates.Terminal.Contains(JsonRead.AsString(t["state"]) ?? string.Empty))
         {
             return;
         }
 
-        var confirmed = (Py.Or(c["confirmed"], null) as JsonArray ?? []).Select(x => Py.Str(x)).ToList();
+        var confirmed = (JsonRead.Or(c["confirmed"], null) as JsonArray ?? []).Select(x => JsonRead.Str(x)).ToList();
         try
         {
             var r = TaskControl.CancelHeld(Store, byId, Q, [id], () => Clis, () => Gh,
-                Py.AsString(Py.Or(c["note"], null)) ?? "aiflow cancel", _clock, Py.Truthy(c["with_dependents"]), confirmed);
+                JsonRead.AsString(JsonRead.Or(c["note"], null)) ?? "aiflow cancel", _clock, JsonRead.Truthy(c["with_dependents"]), confirmed);
             if (r.Warnings.Count > 0)
             {
                 Emit(t, "error", Lang.L($"{id}: снята, но: ", $"{id}: cancelled, but: ") + string.Join("; ", r.Warnings));
@@ -494,16 +494,16 @@ public partial class Dispatcher
     /// </summary>
     private void GoalRounds(JsonObject t, JsonObject c)
     {
-        var id = Py.Str(t["id"]);
-        var n = Py.Int(c["n"]) ?? 0;
-        if (Py.AsString(t["kind"]) != "goal" || n < 1 || TaskStates.Terminal.Contains(Py.AsString(t["state"]) ?? string.Empty)
+        var id = JsonRead.Str(t["id"]);
+        var n = JsonRead.Int(c["n"]) ?? 0;
+        if (JsonRead.AsString(t["kind"]) != "goal" || n < 1 || TaskStates.Terminal.Contains(JsonRead.AsString(t["state"]) ?? string.Empty)
             || CommandApplied(t, c))
         {
             return;
         }
 
         var resume = Goals.OutOfRounds(t);
-        t["goal_extra_rounds"] = (Py.Int(Py.Or(t["goal_extra_rounds"], 0)) ?? 0) + n;
+        t["goal_extra_rounds"] = (JsonRead.Int(JsonRead.Or(t["goal_extra_rounds"], 0)) ?? 0) + n;
         if (resume)
         {
             t["retry_requested"] = true;
@@ -517,7 +517,7 @@ public partial class Dispatcher
     private void Resume()
     {
         // the pauses "no base branch" and "red branch" are lifted only by their condition
-        var pauses = Py.Or(Q["pauses"], null) as JsonObject;
+        var pauses = JsonRead.Or(Q["pauses"], null) as JsonObject;
         var queued = TaskStates.QueuePauses(pauses);
         var kept = TaskStates.KeptPauses(pauses).Where(queued.Contains).ToList();
         if (kept.Count > 0 && !(pauses ?? []).Any(p => TaskStates.ManualPauses.Contains(p.Key)))
@@ -532,28 +532,28 @@ public partial class Dispatcher
 
     private void Amend(JsonObject t, JsonObject c)
     {
-        var id = Py.Str(t["id"]);
-        if (TaskStates.Terminal.Contains(Py.AsString(t["state"]) ?? string.Empty))
+        var id = JsonRead.Str(t["id"]);
+        if (TaskStates.Terminal.Contains(JsonRead.AsString(t["state"]) ?? string.Empty))
         {
             Emit(t, "error", Lang.L($"{id}: задача уже завершена — дополнение не принято, поставьте новую задачу",
                 $"{id}: the task is already finished — the addition was not accepted; add a new task"));
             return;
         }
 
-        var text = Py.AsString(Py.Or(c["text"], null)) ?? string.Empty;
+        var text = JsonRead.AsString(JsonRead.Or(c["text"], null)) ?? string.Empty;
         if (text.Trim().Length == 0 || CommandApplied(t, c))
         {
             return;
         }
 
-        var source = Py.AsString(Py.Or(c["source"], null)) ?? "cli";
-        var item = AddAmendment(t, text, source, author: Py.AsString(c["author"]));
+        var source = JsonRead.AsString(JsonRead.Or(c["source"], null)) ?? "cli";
+        var item = AddAmendment(t, text, source, author: JsonRead.AsString(c["author"]));
         MarkCommand(t, c);
         Store.SaveTask(t); // before the slow gh call: a stop during it must not add the amendment again
 
         try
         {
-            if (Py.AsString(item["source"]) is "cli" or "panel")
+            if (JsonRead.AsString(item["source"]) is "cli" or "panel")
             {
                 PostAmendment(t, item); // external events keep their history in their source
             }
@@ -570,9 +570,9 @@ public partial class Dispatcher
     private void AllowPaths(JsonObject t, JsonObject c)
     {
         // the permission from the panel while a pass ran: applied here, under the pass lock
-        var paths = (Py.Or(c["paths"], null) as JsonArray ?? [])
-            .Select(x => Py.Str(x)).Where(x => x.Trim().Length > 0).ToList();
-        if (TaskStates.Terminal.Contains(Py.AsString(t["state"]) ?? string.Empty) || paths.Count == 0)
+        var paths = (JsonRead.Or(c["paths"], null) as JsonArray ?? [])
+            .Select(x => JsonRead.Str(x)).Where(x => x.Trim().Length > 0).ToList();
+        if (TaskStates.Terminal.Contains(JsonRead.AsString(t["state"]) ?? string.Empty) || paths.Count == 0)
         {
             return;
         }
@@ -594,12 +594,12 @@ public partial class Dispatcher
     /// </summary>
     internal void PathsAllowed(JsonObject t, IReadOnlyList<string> paths)
     {
-        if (paths.Count == 0 || TaskStates.Terminal.Contains(Py.AsString(t["state"]) ?? string.Empty))
+        if (paths.Count == 0 || TaskStates.Terminal.Contains(JsonRead.AsString(t["state"]) ?? string.Empty))
         {
             return;
         }
 
-        var all = (Py.Or(t[TaskKeys.PathsToTell], null) as JsonArray ?? []).Select(Py.Str).Concat(paths).Distinct();
+        var all = (JsonRead.Or(t[TaskKeys.PathsToTell], null) as JsonArray ?? []).Select(JsonRead.Str).Concat(paths).Distinct();
         t[TaskKeys.PathsToTell] = new JsonArray([.. all.Select(p => (JsonNode)p)]);
         Store.SaveTask(t);
     }
@@ -610,13 +610,13 @@ public partial class Dispatcher
     /// </summary>
     private bool TellPaths(JsonObject t)
     {
-        if (Py.Or(t[TaskKeys.PathsToTell], null) is not JsonArray paths)
+        if (JsonRead.Or(t[TaskKeys.PathsToTell], null) is not JsonArray paths)
         {
             return false;
         }
 
         var role = Cur(t, "worker") is not null ? "worker" : "planner";
-        if (TaskStates.Terminal.Contains(Py.AsString(t["state"]) ?? string.Empty) || SState(Cur(t, role)) == "working")
+        if (TaskStates.Terminal.Contains(JsonRead.AsString(t["state"]) ?? string.Empty) || SState(Cur(t, role)) == "working")
         {
             t.Remove(TaskKeys.PathsToTell);
             return false;
@@ -627,8 +627,8 @@ public partial class Dispatcher
             return false; // the next pass tells it
         }
 
-        if (!Wake(t, role, $"The user allowed these protected paths for task {Py.Str(t["id"])}: "
-            + string.Join(", ", paths.Select(Py.Str)) + ". You can change them now. Continue the work.", why: "paths"))
+        if (!Wake(t, role, $"The user allowed these protected paths for task {JsonRead.Str(t["id"])}: "
+            + string.Join(", ", paths.Select(JsonRead.Str)) + ". You can change them now. Continue the work.", why: "paths"))
         {
             return false; // the next pass tells it
         }
@@ -642,7 +642,7 @@ public partial class Dispatcher
     /// <summary><c>float(x)</c> of a config value; null when it is empty or not a number.</summary>
     private static double? Float(JsonNode? node)
     {
-        if (!Py.Truthy(node))
+        if (!JsonRead.Truthy(node))
         {
             return null;
         }
@@ -652,7 +652,7 @@ public partial class Dispatcher
             return d;
         }
 
-        return double.TryParse(Py.Str(node), NumberStyles.Float, CultureInfo.InvariantCulture, out var parsed)
+        return double.TryParse(JsonRead.Str(node), NumberStyles.Float, CultureInfo.InvariantCulture, out var parsed)
             ? parsed
             : null;
     }

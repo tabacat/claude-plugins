@@ -46,12 +46,12 @@ public sealed class OneShotReviewerTests : RussianTests
         Assert.Equal((Prompt, false, launchFile), (codex.Stdin, codex.UsesFile, codex.LaunchFile));
         Assert.Equal(["/home/aiflow"], homes);
         var launch = codex.Launch!;
-        Assert.Equal(("codex", "/work/repo"), (Py.AsString(launch["harness"]), Py.AsString(launch["cwd"])));
-        Assert.Equal(["/bin/codex", "app-server"], ((JsonArray)launch["serve_argv"]!).Select(a => Py.Str(a)));
+        Assert.Equal(("codex", "/work/repo"), (JsonRead.AsString(launch["harness"]), JsonRead.AsString(launch["cwd"])));
+        Assert.Equal(["/bin/codex", "app-server"], ((JsonArray)launch["serve_argv"]!).Select(a => JsonRead.Str(a)));
         var thread = launch["codex"]!["thread"]!;
         Assert.Equal(("read-only", "never", "gpt-5.5"),
-            (Py.AsString(thread["sandbox"]), Py.AsString(thread["approvalPolicy"]), Py.AsString(thread["model"])));
-        Assert.Equal("xhigh", Py.AsString(launch["codex"]!["turn"]!["effort"]));
+            (JsonRead.AsString(thread["sandbox"]), JsonRead.AsString(thread["approvalPolicy"]), JsonRead.AsString(thread["model"])));
+        Assert.Equal("xhigh", JsonRead.AsString(launch["codex"]!["turn"]!["effort"]));
         var missing = Assert.Throws<ReviewError>(() =>
             OneShotCommand.Build(Tool("codex"), Prompt, string.Empty, "/tmp/p.md", "/h", "/w", _ => (null, "no holder")));
         Assert.Equal("no holder", missing.Message);
@@ -94,7 +94,7 @@ public sealed class OneShotReviewerTests : RussianTests
         var data = Reviewer.CallReviewer(new FakeRunner(_p.Tmp), ctx, 7, 1, 5, "sonnet", "THE BRIEF", tmp, stream: stream,
             templates: FakeOpencode.Templates);
 
-        Assert.Equal("ок", Py.Str(data["summary"]));
+        Assert.Equal("ок", JsonRead.Str(data["summary"]));
         Assert.Equal(2, calls.Count);
         Assert.All(calls, c => Assert.Equal("/fake/aiflow-holder", c.Cmd[0]));
         Assert.All(calls, c => Assert.Equal(0, c.Idle)); // a one-shot CLI prints nothing until its answer
@@ -105,7 +105,7 @@ public sealed class OneShotReviewerTests : RussianTests
         Assert.Contains(Reviewer.RepairMessage("comments", true), calls[1].Input, StringComparison.Ordinal);
         Assert.Null(ctx.ReviewerSession); // no session to continue next round
         var runs = Usage.ReviewerRuns(_p.Store, "a");
-        Assert.Equal(["codex", "codex"], runs.Select(r => Py.Str(r["tool"])));
+        Assert.Equal(["codex", "codex"], runs.Select(r => JsonRead.Str(r["tool"])));
         Assert.True((bool)runs[1]["repair"]!);
     }
 
@@ -134,9 +134,9 @@ public sealed class OneShotReviewerTests : RussianTests
 
         // the codex reviewer ran in the holder, with its launch written before the run
         Assert.All(argvs, a => Assert.Equal(["/fake/aiflow-holder", "once"], a.Take(2)));
-        var launch = (JsonObject)PyJson.Read(Path.Combine(tmp, "aiflow-reviewer-prompt-launch.json"))!;
-        Assert.Equal(("read-only", PyPath.Pure(new FakeRunner(_p.Tmp).Cwd)),
-            (Py.AsString(launch["codex"]!["thread"]!["sandbox"]), PyPath.Pure(Py.Str(launch["cwd"]))));
+        var launch = (JsonObject)AiflowJson.Read(Path.Combine(tmp, "aiflow-reviewer-prompt-launch.json"))!;
+        Assert.Equal(("read-only", RealPath.Pure(new FakeRunner(_p.Tmp).Cwd)),
+            (JsonRead.AsString(launch["codex"]!["thread"]!["sandbox"]), RealPath.Pure(JsonRead.Str(launch["cwd"]))));
 
         Assert.Contains("ревьюер codex не вернул валидный JSON", e.Message, StringComparison.Ordinal);
         Assert.Contains("stderr codex: boom", e.Message, StringComparison.Ordinal);

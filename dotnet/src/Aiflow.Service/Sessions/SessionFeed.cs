@@ -19,7 +19,7 @@ public sealed class SessionFeed(string? home = null) : ISessionFeed
             return null;
         }
 
-        var events = Read(sid).Where(e => (Py.Int(e["seq"]) ?? 0) > after);
+        var events = Read(sid).Where(e => (JsonRead.Int(e["seq"]) ?? 0) > after);
         return after == 0 ? HolderEvents.Latest(events) : events.ToList();
     }
 
@@ -37,11 +37,11 @@ public sealed class SessionFeed(string? home = null) : ISessionFeed
         }
 
         // the compaction threshold of the session; absent keys: the record is older than the threshold
-        status["window"] = Py.Int(record["window"]) is > 0 and var window ? window : Py.Int(record["window_default"]) ?? 0;
-        status["window_default"] = Py.Int(record["window_default"]) ?? 0;
+        status["window"] = JsonRead.Int(record["window"]) is > 0 and var window ? window : JsonRead.Int(record["window_default"]) ?? 0;
+        status["window_default"] = JsonRead.Int(record["window_default"]) ?? 0;
         status["window_setting"] = record["window_setting"]?.DeepClone();
-        status["compact"] = Py.Truthy(record["compact"]);
-        status["compacting"] = Py.Truthy(record["compacting"]);
+        status["compact"] = JsonRead.Truthy(record["compact"]);
+        status["compacting"] = JsonRead.Truthy(record["compacting"]);
         status["live"] = record["holder"] is JsonObject;
         return status;
     }

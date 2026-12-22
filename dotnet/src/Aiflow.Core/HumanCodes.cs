@@ -193,7 +193,7 @@ public static class HumanCodes
     /// <summary><c>short_reason</c>: the first non-empty line, cut to <paramref name="limit"/> characters with "…".</summary>
     public static string ShortReason(string? text, int limit = 220)
     {
-        var line = Py.SplitLines(text ?? string.Empty).Select(x => x.Trim()).FirstOrDefault(x => x.Length > 0)
+        var line = TextTools.SplitLines(text ?? string.Empty).Select(x => x.Trim()).FirstOrDefault(x => x.Length > 0)
             ?? string.Empty;
         return line.Length <= limit ? line : line[..(limit - 1)].TrimEnd() + "…";
     }

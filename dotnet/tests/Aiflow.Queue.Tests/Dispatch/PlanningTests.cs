@@ -15,7 +15,7 @@ public sealed class PlanningTests : ProjectCase
 
         Tick();
         Assert.Equal(["planning", "planning", "new"], new[] { "a", "b", "c" }.Select(State));
-        Assert.Equal(["aiflow:planner", "aiflow:planner"], Claude.Launched.Select(x => Py.Str(x["agent"])));
+        Assert.Equal(["aiflow:planner", "aiflow:planner"], Claude.Launched.Select(x => JsonRead.Str(x["agent"])));
     }
 
     [Fact]
@@ -23,8 +23,8 @@ public sealed class PlanningTests : ProjectCase
     {
         ToPlanReview("a", 7);
         Assert.Equal("plan_review", State("a"));
-        Assert.Equal(7, Py.Int(Task("a")["pr"]));
-        Assert.Equal("complex", Py.Str(Task("a")["complexity"]));
+        Assert.Equal(7, JsonRead.Int(Task("a")["pr"]));
+        Assert.Equal("complex", JsonRead.Str(Task("a")["complexity"]));
     }
 
     [Fact]
@@ -35,7 +35,7 @@ public sealed class PlanningTests : ProjectCase
         Report("a", "planner", "delegate", summary: "мелочь", details: "поправь README.md:3");
         Tick();
         Assert.Equal("in_progress", State("a"));
-        Assert.Contains("поправь README.md:3", Py.Str(LastLaunched["prompt"]));
+        Assert.Contains("поправь README.md:3", JsonRead.Str(LastLaunched["prompt"]));
     }
 
     [Fact]
@@ -45,10 +45,10 @@ public sealed class PlanningTests : ProjectCase
         Tick();
         Report("a", "planner", "delegate", summary: "опечатка", details: "README.md:3", complexity: "trivial");
         Tick();
-        Assert.Equal("trivial", Py.Str(Task("a")["complexity"]));
+        Assert.Equal("trivial", JsonRead.Str(Task("a")["complexity"]));
         var last = LastLaunched;
         Assert.Equal(("aiflow:worker", "haiku", "high"),
-            (Py.Str(last["agent"]), Py.Str(last["model"]), Py.Str(last["effort"])));
+            (JsonRead.Str(last["agent"]), JsonRead.Str(last["model"]), JsonRead.Str(last["effort"])));
     }
 
     [Fact]
@@ -58,7 +58,7 @@ public sealed class PlanningTests : ProjectCase
         Tick();
         Report("a", "planner", "delegate", summary: "мелочь", details: "указания");
         Tick();
-        Assert.Equal(("sonnet", "medium"), (Py.Str(LastLaunched["model"]), Py.Str(LastLaunched["effort"])));
+        Assert.Equal(("sonnet", "medium"), (JsonRead.Str(LastLaunched["model"]), JsonRead.Str(LastLaunched["effort"])));
     }
 
     [Fact]
@@ -69,7 +69,7 @@ public sealed class PlanningTests : ProjectCase
         Gh.AddPr(7, "a");
         Report("a", "planner", "plan_ready", 7, complexity: "trivial");
         Tick();
-        Assert.Equal("simple", Py.Str(Task("a")["complexity"]));
+        Assert.Equal("simple", JsonRead.Str(Task("a")["complexity"]));
         Assert.False(TaskStates.IsDirect(Task("a")));
     }
 
@@ -95,22 +95,22 @@ public sealed class PlanningTests : ProjectCase
         Tick();
         var row = Row();
         Assert.Equal(("планирование", (long)TaskStates.Stages.ToList().IndexOf("planning")),
-            (Py.Str(row["label"]), Py.Int(row["stage"]) ?? -1));
+            (JsonRead.Str(row["label"]), JsonRead.Int(row["stage"]) ?? -1));
         Report("a", "planner", "self_execute", summary: "переношу кнопку влево");
         var events = Tick();
         Assert.Equal("planning", State("a")); // the result comes with the ready_for_review report
         Assert.Contains("self_start", Kinds(events));
         row = Row();
-        Assert.Equal("планировщик делает сам", Py.Str(row["label"]));
-        Assert.Equal(TaskStates.Stages.ToList().IndexOf("in_progress"), Py.Int(row["stage"]));
+        Assert.Equal("планировщик делает сам", JsonRead.Str(row["label"]));
+        Assert.Equal(TaskStates.Stages.ToList().IndexOf("in_progress"), JsonRead.Int(row["stage"]));
         Assert.Equal("планировщик делает сам, PR появится по готовности. Что делает: переношу кнопку влево",
-            Py.Str(row["activity"]));
+            JsonRead.Str(row["activity"]));
         Gh.AddPr(7, "a", body: "Что сделано");
         Report("a", "planner", "ready_for_review", 7);
         Claude.FinishTurn(Sid("a", "planner"));
         Tick();
         Assert.Equal("in_review", State("a"));
-        Assert.NotEqual("планировщик делает сам", Py.Str(Row()["label"]));
+        Assert.NotEqual("планировщик делает сам", JsonRead.Str(Row()["label"]));
     }
 
     [Fact]
@@ -135,8 +135,8 @@ public sealed class PlanningTests : ProjectCase
         Gh.AddLabel(7, "plan-approved");
         Tick();
         Assert.Equal("in_progress", State("a")); // approved → waits for a worker → the slot is free
-        Assert.Equal("aiflow:worker", Py.Str(LastLaunched["agent"]));
-        var history = ((JsonArray)Task("a")["history"]!).Select(h => Py.AsString(h?["to"]));
+        Assert.Equal("aiflow:worker", JsonRead.Str(LastLaunched["agent"]));
+        var history = ((JsonArray)Task("a")["history"]!).Select(h => JsonRead.AsString(h?["to"]));
         Assert.Contains("approved", history);
     }
 
@@ -170,7 +170,7 @@ public sealed class PlanningTests : ProjectCase
             Tick();
             var last = LastLaunched;
             Assert.Equal(("aiflow:worker", model, "medium"),
-                (Py.Str(last["agent"]), Py.Str(last["model"]), Py.Str(last["effort"])));
+                (JsonRead.Str(last["agent"]), JsonRead.Str(last["model"]), JsonRead.Str(last["effort"])));
         }
     }
 
@@ -188,7 +188,7 @@ public sealed class PlanningTests : ProjectCase
         Claude.FinishTurn(Sid("a", "planner"));
         Gh.AddLabel(7, "plan-approved");
         Tick();
-        Assert.Contains(Store.NotesPath("a"), Py.Str(LastLaunched["prompt"]));
+        Assert.Contains(Store.NotesPath("a"), JsonRead.Str(LastLaunched["prompt"]));
     }
 
     [Fact]
@@ -197,7 +197,7 @@ public sealed class PlanningTests : ProjectCase
         ToPlanReview("a", 7);
         Gh.AddLabel(7, "plan-approved");
         Tick();
-        Assert.DoesNotContain("notes", Py.Str(LastLaunched["prompt"]));
+        Assert.DoesNotContain("notes", JsonRead.Str(LastLaunched["prompt"]));
     }
 
     [Fact]
@@ -232,7 +232,7 @@ public sealed class ContextWindowTests : ProjectCase
     {
         Add("a");
         Tick();
-        Assert.Equal(400000, Py.Int(Claude.Launched[0]["window"])); // the planner starts first
+        Assert.Equal(400000, JsonRead.Int(Claude.Launched[0]["window"])); // the planner starts first
     }
 
     [Fact]
@@ -241,7 +241,7 @@ public sealed class ContextWindowTests : ProjectCase
         Add("a");
         Tick();
         var entry = (JsonObject)((JsonArray)((JsonObject)Task("a")["sessions"]!)["planner"]!)[0]!;
-        Assert.Equal(400000, Py.Int(entry["window"]));
+        Assert.Equal(400000, JsonRead.Int(entry["window"]));
     }
 
     [Fact]
@@ -249,7 +249,7 @@ public sealed class ContextWindowTests : ProjectCase
     {
         Add("a", new JsonObject { ["planner_context"] = "200000" });
         Tick();
-        Assert.Equal(200000, Py.Int(Claude.Launched[0]["window"]));
+        Assert.Equal(200000, JsonRead.Int(Claude.Launched[0]["window"]));
     }
 
     [Fact]
@@ -276,9 +276,9 @@ public sealed class EnglishEventsTests : ProjectCase
         Gh.AddPr(7, "a");
         Report("a", "planner", "plan_ready", 7);
         var events = Tick();
-        var plan = Assert.Single(events, e => Py.Str(e["kind"]) == "plan_ready");
-        Assert.Equal("a: plan ready — PR #7", Py.Str(plan["text"]));
-        Assert.Equal(("plan_review", "complex"), (State("a"), Py.Str(Task("a")["complexity"])));
+        var plan = Assert.Single(events, e => JsonRead.Str(e["kind"]) == "plan_ready");
+        Assert.Equal("a: plan ready — PR #7", JsonRead.Str(plan["text"]));
+        Assert.Equal(("plan_review", "complex"), (State("a"), JsonRead.Str(Task("a")["complexity"])));
     }
 
     [Fact]
@@ -288,10 +288,10 @@ public sealed class EnglishEventsTests : ProjectCase
         Lang.Forget();
         Store.Command(new JsonObject { ["cmd"] = "pause" });
         Assert.Equal(["queue paused manually"],
-            Tick().Where(e => Py.Str(e["kind"]) == "paused").Select(e => Py.Str(e["text"])));
+            Tick().Where(e => JsonRead.Str(e["kind"]) == "paused").Select(e => JsonRead.Str(e["text"])));
         Store.Command(new JsonObject { ["cmd"] = "resume" });
         Assert.Equal(["queue resumed"],
-            Tick().Where(e => Py.Str(e["kind"]) == "unpaused").Select(e => Py.Str(e["text"])));
+            Tick().Where(e => JsonRead.Str(e["kind"]) == "unpaused").Select(e => JsonRead.Str(e["text"])));
     }
 
     [Fact]
@@ -344,7 +344,7 @@ public sealed class SearchRuleTests : ProjectCase
         Config(new JsonObject { ["explorer"] = "project" });
         Add("a");
         Tick();
-        Assert.DoesNotContain("aiflow:explorer", Py.Str(LastLaunched["prompt"]));
+        Assert.DoesNotContain("aiflow:explorer", JsonRead.Str(LastLaunched["prompt"]));
     }
 }
 
@@ -455,7 +455,7 @@ public sealed class ReportChecksTests : ProjectCase
         Gh.AddPr(7, "a");
         Report("a", "worker", "started", 7);
         Tick();
-        Assert.Equal(7, Py.Int(Task("a")["pr"]));
+        Assert.Equal(7, JsonRead.Int(Task("a")["pr"]));
     }
 
     [Fact]
@@ -474,7 +474,7 @@ public sealed class ReportChecksTests : ProjectCase
         Report("a", "worker", "ready_for_review", 7);
         var events = Tick();
         Assert.Equal(["a: реализация готова — PR #7 в очереди на ревью"],
-            events.Where(e => Py.Str(e["kind"]) == "ready").Select(e => Py.Str(e["text"])));
+            events.Where(e => JsonRead.Str(e["kind"]) == "ready").Select(e => JsonRead.Str(e["text"])));
         Assert.DoesNotContain("ready", Settings.NotifyKinds); // in the feed, no system notification
     }
 
@@ -509,7 +509,7 @@ public sealed class ReportChecksTests : ProjectCase
         Assert.Equal("merged", State("a"));
     }
 
-    private string? PrState() => Py.AsString(Task("a")["pr_state"]);
+    private string? PrState() => JsonRead.AsString(Task("a")["pr_state"]);
 
     [Fact]
     public void PrStateFollowsThePullRequest()
@@ -601,7 +601,7 @@ public sealed class ReportChecksTests : ProjectCase
         Assert.Null(Lines("old"));
         Gh.Down = false;
         Tick();
-        Assert.Equal(30, Py.Int(Lines("old")!["additions"]));
+        Assert.Equal(30, JsonRead.Int(Lines("old")!["additions"]));
     }
 
     [Fact]
@@ -611,8 +611,8 @@ public sealed class ReportChecksTests : ProjectCase
         Patch("gone", new JsonObject { ["pr"] = 31, ["state"] = "merged" }); // no such PR in GitHub
         FinishedWithPr("shut", 32, state: "cancelled", prState: "CLOSED");
         Tick();
-        Assert.Equal("not_found", Py.Str(Lines("gone")!["none"]));
-        Assert.Equal("closed", Py.Str(Lines("shut")!["none"]));
+        Assert.Equal("not_found", JsonRead.Str(Lines("gone")!["none"]));
+        Assert.Equal("closed", JsonRead.Str(Lines("shut")!["none"]));
         Tick();
         Assert.Single(Gh.Batches);
     }
@@ -622,14 +622,14 @@ public sealed class ReportChecksTests : ProjectCase
     {
         FinishedWithPr("later", 22, state: "done", prState: "OPEN");
         Tick();
-        Assert.True(Py.Truthy(Lines("later")!["open"]));
+        Assert.True(JsonRead.Truthy(Lines("later")!["open"]));
         Tick();
         Assert.Single(Gh.Batches);
         Patch("later", new JsonObject { ["pr_lines"] = new JsonObject { ["pr"] = 22, ["open"] = true, ["at"] = Ago(61) } });
         Gh.Prs[22]["state"] = "MERGED";
         Tick();
         Assert.Equal(2, Gh.Batches.Count);
-        Assert.Equal(30, Py.Int(Lines("later")!["additions"]));
+        Assert.Equal(30, JsonRead.Int(Lines("later")!["additions"]));
     }
 
     [Fact]
@@ -641,8 +641,8 @@ public sealed class ReportChecksTests : ProjectCase
             ["pr_lines"] = new JsonObject { ["pr"] = 5, ["additions"] = 1, ["deletions"] = 1, ["merged_at"] = "2026-12-01T09:00:00Z" },
         });
         Tick();
-        Assert.Equal(21, Py.Int(Lines("old")!["pr"]));
-        Assert.Equal(30, Py.Int(Lines("old")!["additions"]));
+        Assert.Equal(21, JsonRead.Int(Lines("old")!["pr"]));
+        Assert.Equal(30, JsonRead.Int(Lines("old")!["additions"]));
     }
 
     [Fact]
@@ -733,8 +733,8 @@ public sealed class EarlyPrTests : ProjectCase
         Gh.Prs[7] = Draft("ai/a");
         Report("a", "planner", "self_execute", 7, summary: "делаю");
         Tick();
-        Assert.Equal(("planning", 7L), (State("a"), Py.Int(Task("a")["pr"])));
-        Assert.Equal(7, Py.Int(Row()["pr"]));
+        Assert.Equal(("planning", 7L), (State("a"), JsonRead.Int(Task("a")["pr"])));
+        Assert.Equal(7, JsonRead.Int(Row()["pr"]));
     }
 
     [Fact]
@@ -755,7 +755,7 @@ public sealed class EarlyPrTests : ProjectCase
         Gh.Prs[8] = Draft("ai/a");
         Report("a", "worker", "started", 8);
         Tick();
-        Assert.Equal(("in_progress", 8L), (State("a"), Py.Int(Task("a")["pr"])));
+        Assert.Equal(("in_progress", 8L), (State("a"), JsonRead.Int(Task("a")["pr"])));
     }
 }
 
@@ -768,10 +768,10 @@ public sealed class SessionModelTests : ProjectCase
         Add("a");
         Tick();
         var entry = (JsonObject)((JsonArray)Task("a")["sessions"]!["planner"]!)[^1]!;
-        Assert.Equal(("opus", "medium"), (Py.Str(entry["model"]), Py.Str(entry["effort"])));
+        Assert.Equal(("opus", "medium"), (JsonRead.Str(entry["model"]), JsonRead.Str(entry["effort"])));
         Claude.FinishTurn(Sid("a", "planner"), minutesAgo: 5);
         Tick(); // the reminder to report is a wake
-        Assert.Equal(("opus", "medium"), (Py.Str(Claude.Resumed[^1]["model"]), Py.Str(Claude.Resumed[^1]["effort"])));
+        Assert.Equal(("opus", "medium"), (JsonRead.Str(Claude.Resumed[^1]["model"]), JsonRead.Str(Claude.Resumed[^1]["effort"])));
     }
 
     [Fact]
@@ -784,9 +784,9 @@ public sealed class SessionModelTests : ProjectCase
         Claude.FinishTurn(Sid("a", "planner"));
         Tick();
         var t = Task("a");
-        Assert.Equal("in_review", Py.Str(t["state"]));
-        Assert.Equal((7L, "simple", true), (Py.Int(t["pr"]), Py.Str(t["complexity"]), Py.Truthy(t["self_executed"])));
-        Assert.Equal("opus", Py.Str(Claude.Resumed[^1]["model"])); // the review wakes it on its own model
+        Assert.Equal("in_review", JsonRead.Str(t["state"]));
+        Assert.Equal((7L, "simple", true), (JsonRead.Int(t["pr"]), JsonRead.Str(t["complexity"]), JsonRead.Truthy(t["self_executed"])));
+        Assert.Equal("opus", JsonRead.Str(Claude.Resumed[^1]["model"])); // the review wakes it on its own model
     }
 
     [Fact]
@@ -794,14 +794,14 @@ public sealed class SessionModelTests : ProjectCase
     {
         ToReady("a", 1, files: ["a.py"]); // a worker entry without the field model
         Tick();
-        Assert.Equal("sonnet", Py.Str(Claude.Resumed[^1]["model"]));
+        Assert.Equal("sonnet", JsonRead.Str(Claude.Resumed[^1]["model"]));
         ToReady("b", 2, files: ["b.py"]);
         var t = Task("b");
         t["self_executed"] = true;
         LastWorker(t)["name"] = "planner: b"; // the session of the planner that did the task itself
         Store.SaveTask(t);
         Tick();
-        Assert.Equal("opus", Py.Str(Claude.Resumed[^1]["model"]));
+        Assert.Equal("opus", JsonRead.Str(Claude.Resumed[^1]["model"]));
     }
 
     [Fact]
@@ -811,6 +811,6 @@ public sealed class SessionModelTests : ProjectCase
         Tick();
         Claude.FinishTurn(Sid("a", "planner"), minutesAgo: 5);
         Tick();
-        Assert.Equal(("fable", "high"), (Py.Str(Claude.Resumed[^1]["model"]), Py.Str(Claude.Resumed[^1]["effort"])));
+        Assert.Equal(("fable", "high"), (JsonRead.Str(Claude.Resumed[^1]["model"]), JsonRead.Str(Claude.Resumed[^1]["effort"])));
     }
 }

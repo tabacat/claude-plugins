@@ -20,7 +20,7 @@ internal static class LimitsStep
         // a merge of the base branch was needed (merge_conflict) and no review came after it: one round more, even past the
         // limit. The merge changes the diff, and without this round the approved PR stops at the limit
         if (setup.TaskId is { } tid
-            && Py.Int((PyJson.Read(RoundOutcome.MergeRoundPath(setup.Root, tid)) as JsonObject)?["reviews"]) is { } merged
+            && JsonRead.Int((AiflowJson.Read(RoundOutcome.MergeRoundPath(setup.Root, tid)) as JsonObject)?["reviews"]) is { } merged
             && state.Done <= merged)
         {
             state.MaxRounds = Math.Max(state.MaxRounds, merged + 1);
@@ -51,7 +51,7 @@ internal static class LimitsStep
 
         setup.Context.Round = state.Done;
         const int repeats = ReviewRound.HumanInputRepeats;
-        var key = Py.Truthy(human[^1]["at"]) ? Py.Str(human[^1]["at"]) : string.Empty;
+        var key = JsonRead.Truthy(human[^1]["at"]) ? JsonRead.Str(human[^1]["at"]) : string.Empty;
         if (setup.TaskId is { } tid && MergeHelpers.BumpStreak(setup.Root, tid, "human_input", key) > repeats)
         {
             setup.Outcome.Error(Lang.L("комментарий человека возвращается исполнителю уже "

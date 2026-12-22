@@ -99,18 +99,18 @@ public static class Daily
 
         foreach (var t in tasks ?? store.Tasks())
         {
-            var kind = Py.AsString(t["kind"]);
+            var kind = JsonRead.AsString(t["kind"]);
             var talk = kind is not null && TaskStates.TalkKinds.Contains(kind);
-            var state = Py.AsString(t["state"]);
+            var state = JsonRead.AsString(t["state"]);
             var terminal = state is not null && TaskStates.Terminal.Contains(state);
-            if (At(rows, LocalDay(Py.AsString(t["created_at"]), clock)) is { } created && !talk)
+            if (At(rows, LocalDay(JsonRead.AsString(t["created_at"]), clock)) is { } created && !talk)
             {
                 created.Created++;
             }
 
             var end = (t["history"] as JsonArray ?? []).OfType<JsonObject>()
-                .LastOrDefault(h => Py.AsString(h["to"]) is { } to && TaskStates.Terminal.Contains(to))?["at"];
-            var endAt = Py.Truthy(end) ? Py.AsString(end) : terminal ? Py.AsString(t["state_at"]) : null;
+                .LastOrDefault(h => JsonRead.AsString(h["to"]) is { } to && TaskStates.Terminal.Contains(to))?["at"];
+            var endAt = JsonRead.Truthy(end) ? JsonRead.AsString(end) : terminal ? JsonRead.AsString(t["state_at"]) : null;
             if (At(rows, LocalDay(endAt, clock)) is { } ended && terminal && !talk)
             {
                 if (state == "cancelled")
@@ -128,8 +128,8 @@ public static class Daily
             }
 
             // lines: on the day the PR was merged; a question or discussion whose PR is merged changed the code too
-            var pl = Py.Or(t["pr_lines"], null) as JsonObject ?? [];
-            if (At(rows, LocalDay(Py.AsString(pl["merged_at"]), clock)) is { } merged && SameValue(pl["pr"], t["pr"])
+            var pl = JsonRead.Or(t["pr_lines"], null) as JsonObject ?? [];
+            if (At(rows, LocalDay(JsonRead.AsString(pl["merged_at"]), clock)) is { } merged && SameValue(pl["pr"], t["pr"])
                 && IsInt(pl["additions"]) is { } added && IsInt(pl["deletions"]) is { } deleted)
             {
                 merged.Added += added;
@@ -137,19 +137,19 @@ public static class Daily
                 merged.Prs++;
             }
 
-            foreach (var (role, list) in Py.Or(t["sessions"], null) as JsonObject ?? [])
+            foreach (var (role, list) in JsonRead.Or(t["sessions"], null) as JsonObject ?? [])
             {
                 foreach (var e in (list as JsonArray ?? []).OfType<JsonObject>())
                 {
-                    SpendSession(role == "planner" ? "planner" : "worker", Py.AsString(e["session_id"]));
+                    SpendSession(role == "planner" ? "planner" : "worker", JsonRead.AsString(e["session_id"]));
                 }
             }
 
-            foreach (var run in Usage.ReviewerRuns(store, Py.Str(t["id"])))
+            foreach (var run in Usage.ReviewerRuns(store, JsonRead.Str(t["id"])))
             {
                 // a reported cost is kept; a cost of 0 (a subscription model) is priced from the tokens
-                var model = Py.Truthy(run["model"]) ? Py.Str(run["model"]) : "opencode";
-                var day = LocalDay(Py.AsString(run["at"]), clock);
+                var model = JsonRead.Truthy(run["model"]) ? JsonRead.Str(run["model"]) : "opencode";
+                var day = LocalDay(JsonRead.AsString(run["at"]), clock);
                 var cost = Prices.RunCost(run, model, prices);
                 if (cost is null && day is not null && rows.ContainsKey(day))
                 {
@@ -175,7 +175,7 @@ public static class Daily
         {
             ["days"] = dates.Count,
             ["rows"] = output,
-            ["unpriced"] = new JsonArray(Py.Sorted(unpriced).Select(m => (JsonNode?)m).ToArray()),
+            ["unpriced"] = new JsonArray(TextTools.Sorted(unpriced).Select(m => (JsonNode?)m).ToArray()),
         };
     }
 
@@ -186,13 +186,13 @@ public static class Daily
         a is null || b is null
             ? a is null && b is null
             : a is JsonValue x && b is JsonValue y && x.GetValueKind() == JsonValueKind.Number && y.GetValueKind() == JsonValueKind.Number
-                ? Py.Float(x) == Py.Float(y)
+                ? JsonRead.Float(x) == JsonRead.Float(y)
                 : JsonNode.DeepEquals(a, b);
 
     // isinstance(x, int): a JSON integer (not a float, not a bool)
     private static long? IsInt(JsonNode? node) =>
         node is JsonValue v && v.GetValueKind() == JsonValueKind.Number
-        && long.TryParse(PyJson.NumberText(v), NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var n)
+        && long.TryParse(AiflowJson.NumberText(v), NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var n)
             ? n
             : null;
 
@@ -224,7 +224,7 @@ public static class Daily
             var tokens = new JsonObject();
             for (var i = 0; i < Roles.Count; i++)
             {
-                cost[Roles[i]] = Py.Round(Cost[i], 4);
+                cost[Roles[i]] = ExactNumbers.Round(Cost[i], 4);
                 tokens[Roles[i]] = Tokens[i];
             }
 

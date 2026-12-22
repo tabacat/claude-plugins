@@ -45,20 +45,20 @@ public sealed class PanelActionsTests : PanelCase
         foreach (var name in ActionRegistry.All.Where(a => !a.RemoteOk).Select(a => a.Name))
         {
             var (status, body) = Run(name, new JsonObject { ["id"] = "x" }, "remote:bob");
-            Assert.Equal((403, "local_only"), (status, Py.AsString(body["error"])));
+            Assert.Equal((403, "local_only"), (status, JsonRead.AsString(body["error"])));
         }
     }
 
     [Fact]
     public void Unknown_action_and_project_of_a_remote_call()
     {
-        Assert.Equal("bad_command", Py.AsString(Run("nope", origin: "remote:bob").Body["error"]));
+        Assert.Equal("bad_command", JsonRead.AsString(Run("nope", origin: "remote:bob").Body["error"]));
         Assert.Equal(400, Actions().Run(Json("""{"action": ["pause"]}"""), "remote:bob").Status);
         Assert.Equal(400, Actions().Run(JsonNode.Parse("[1]"), "remote:bob").Status);
         foreach (var name in (string[])["pause", "tick"])
         {
             var (status, body) = Run(name, new JsonObject { ["project"] = "0123456789" }, "remote:bob");
-            Assert.Equal((404, "unknown_project"), (status, Py.AsString(body["error"])));
+            Assert.Equal((404, "unknown_project"), (status, JsonRead.AsString(body["error"])));
         }
 
         Assert.Equal(200, Run("tick", origin: "remote:bob").Status);
@@ -75,14 +75,14 @@ public sealed class PanelActionsTests : PanelCase
     public void Remote_pause_names_the_user_and_the_events_say_where_from()
     {
         Assert.Equal(200, Run("pause", origin: "remote:alice").Status);
-        Assert.Equal("remote: alice", Py.AsString(TakeCommands()[0]["reason"]));
+        Assert.Equal("remote: alice", JsonRead.AsString(TakeCommands()[0]["reason"]));
         Run("set_description", new JsonObject { ["value"] = "магазин" });
         Run("set_description", new JsonObject { ["value"] = "витрина" }, "remote:alice");
 
         var texts = ConfigTexts();
         Assert.EndsWith("(из панели)", texts[^2], StringComparison.Ordinal);
         Assert.EndsWith("(remote: alice)", texts[^1], StringComparison.Ordinal);
-        Assert.Equal("витрина", Py.AsString(Store.Config()["description"]));
+        Assert.Equal("витрина", JsonRead.AsString(Store.Config()["description"]));
     }
 
     [Fact]
@@ -94,8 +94,8 @@ public sealed class PanelActionsTests : PanelCase
         var (status, _) = Run("approve", new JsonObject { ["id"] = "a" });
 
         Assert.Equal(200, status);
-        Assert.True(Py.Truthy(Store.Task("a")!["plan_approved"]));
-        Assert.Equal("plan_review", Py.AsString(Store.Task("a")!["state"]));
+        Assert.True(JsonRead.Truthy(Store.Task("a")!["plan_approved"]));
+        Assert.Equal("plan_review", JsonRead.AsString(Store.Task("a")!["state"]));
     }
 
     [Fact]
@@ -106,7 +106,7 @@ public sealed class PanelActionsTests : PanelCase
 
         Assert.Equal(200, Run("approve", new JsonObject { ["id"] = "a", ["later"] = true }).Status);
 
-        Assert.False(Py.Truthy(Store.Task("a")!["plan_approved"]));
+        Assert.False(JsonRead.Truthy(Store.Task("a")!["plan_approved"]));
     }
 
     [Fact]
@@ -117,7 +117,7 @@ public sealed class PanelActionsTests : PanelCase
 
         var (status, body) = Run("set_description", new JsonObject { ["value"] = "shared\n  packages" });
 
-        Assert.Equal((200, "shared packages"), (status, Py.AsString(body["description"])));
+        Assert.Equal((200, "shared packages"), (status, JsonRead.AsString(body["description"])));
         Assert.Equal("project description: shared packages (from the panel)", ConfigTexts()[^1]);
     }
 
@@ -133,10 +133,10 @@ public sealed class PanelActionsTests : PanelCase
     {
         Add("a");
         var (_, retry) = Run("retry", new JsonObject { ["id"] = "a" });
-        var undo = Py.Str(retry["undo"]);
+        var undo = JsonRead.Str(retry["undo"]);
 
         var (status, body) = Run("undo", new JsonObject { ["value"] = undo });
-        Assert.Equal((200, "retry"), (status, Py.AsString(body["cmd"])));
+        Assert.Equal((200, "retry"), (status, JsonRead.AsString(body["cmd"])));
         Assert.Empty(TakeCommands());
 
         Assert.Equal(409, Run("undo", new JsonObject { ["value"] = undo }).Status);
@@ -152,7 +152,7 @@ public sealed class PanelActionsTests : PanelCase
         Store.SaveQueue(q);
 
         Assert.Equal(200, Run("fix_base").Status);
-        Assert.Equal("fix_base", Py.AsString(Assert.Single(TakeCommands())["cmd"]));
+        Assert.Equal("fix_base", JsonRead.AsString(Assert.Single(TakeCommands())["cmd"]));
         Assert.Equal(1, Wakes);
     }
 
@@ -176,7 +176,7 @@ public sealed class PanelActionsTests : PanelCase
     }
 
     private static (int Status, string Error) AsPair((int Status, JsonObject Body) reply) =>
-        (reply.Status, Py.Str(reply.Body["error"]));
+        (reply.Status, JsonRead.Str(reply.Body["error"]));
 
     [Fact]
     public void Hold_and_unhold_queue_a_command()
@@ -187,7 +187,7 @@ public sealed class PanelActionsTests : PanelCase
 
         Assert.Equal(
             [("hold", "a", "из панели"), ("unhold", "a", string.Empty)],
-            TakeCommands().Select(c => (Py.Str(c["cmd"]), Py.Str(c["id"]), Py.Str(c["reason"]))));
+            TakeCommands().Select(c => (JsonRead.Str(c["cmd"]), JsonRead.Str(c["id"]), JsonRead.Str(c["reason"]))));
         Patch("a", new JsonObject { ["state"] = "merged" });
         Assert.Equal(400, Run("hold", new JsonObject { ["id"] = "a" }).Status);
     }
@@ -221,7 +221,7 @@ public sealed class PanelActionsTests : PanelCase
         Assert.Equal(200, Run("amend", new JsonObject { ["id"] = "a", ["value"] = " more " }, "remote:alice").Status);
 
         var cmd = Assert.Single(TakeCommands());
-        Assert.Equal(("amend", "more", "remote: alice"), (Py.Str(cmd["cmd"]), Py.Str(cmd["text"]), Py.Str(cmd["author"])));
+        Assert.Equal(("amend", "more", "remote: alice"), (JsonRead.Str(cmd["cmd"]), JsonRead.Str(cmd["text"]), JsonRead.Str(cmd["author"])));
     }
 
     [Fact]
@@ -240,20 +240,20 @@ public sealed class PanelActionsTests : PanelCase
         });
 
         Assert.Equal(200, status);
-        Assert.Equal(["build.log", "build (2).log"], ((JsonArray)body["files"]!).Select(x => Py.Str(x)));
+        Assert.Equal(["build.log", "build (2).log"], ((JsonArray)body["files"]!).Select(x => JsonRead.Str(x)));
         var folder = Path.Combine(Store.Runs, "a", "files");
         Assert.Equal("log line", File.ReadAllText(Path.Combine(folder, "build.log")));
         var cmd = Assert.Single(TakeCommands());
-        Assert.Equal(("amend", "a", "panel"), (Py.Str(cmd["cmd"]), Py.Str(cmd["id"]), Py.Str(cmd["source"])));
-        Assert.Contains(Path.Combine(folder, "build (2).log"), Py.Str(cmd["text"]), StringComparison.Ordinal);
-        Assert.Contains("see the error", Py.Str(cmd["text"]), StringComparison.Ordinal);
+        Assert.Equal(("amend", "a", "panel"), (JsonRead.Str(cmd["cmd"]), JsonRead.Str(cmd["id"]), JsonRead.Str(cmd["source"])));
+        Assert.Contains(Path.Combine(folder, "build (2).log"), JsonRead.Str(cmd["text"]), StringComparison.Ordinal);
+        Assert.Contains("see the error", JsonRead.Str(cmd["text"]), StringComparison.Ordinal);
 
         var bad = Run("add_files", new JsonObject
         {
             ["id"] = "a",
             ["value"] = new JsonObject { ["files"] = new JsonArray(new JsonObject { ["name"] = "x", ["data"] = "%%%" }) },
         });
-        Assert.Equal((400, "файл повреждён при передаче"), (bad.Status, Py.AsString(bad.Body["error"])));
+        Assert.Equal((400, "файл повреждён при передаче"), (bad.Status, JsonRead.AsString(bad.Body["error"])));
         Patch("a", new JsonObject { ["state"] = "merged" });
         Assert.Equal(400, Run("add_files", new JsonObject { ["id"] = "a", ["value"] = new JsonObject { ["files"] = files } }).Status);
     }
@@ -266,7 +266,7 @@ public sealed class PanelActionsTests : PanelCase
             var (status, body) = Run("enqueue", new JsonObject { ["value"] = new JsonObject { ["title"] = title, ["text"] = "сделать" } },
                 "remote:bob");
             Assert.Equal(200, status);
-            return Py.Str(body["id"]);
+            return JsonRead.Str(body["id"]);
         }
 
         Assert.Equal("fix-the-cart-total", Enqueue("Fix the Cart total!"));
@@ -275,8 +275,8 @@ public sealed class PanelActionsTests : PanelCase
         var longId = Enqueue(string.Concat(Enumerable.Repeat("word ", 30)));
         Assert.True(longId.Length <= 40);
         Assert.False(longId.EndsWith('-'));
-        Assert.Equal("сделать", Py.AsString(Store.Task("fix-the-cart-total")!["text"]));
-        Assert.Contains("remote: bob", Py.Str(LoggedEvents().Last(e => Py.AsString(e["kind"]) == "enqueued")["text"]),
+        Assert.Equal("сделать", JsonRead.AsString(Store.Task("fix-the-cart-total")!["text"]));
+        Assert.Contains("remote: bob", JsonRead.Str(LoggedEvents().Last(e => JsonRead.AsString(e["kind"]) == "enqueued")["text"]),
             StringComparison.Ordinal);
         Assert.Equal(400, Run("enqueue", new JsonObject { ["value"] = new JsonObject { ["title"] = "x", ["text"] = " " } }).Status);
         Assert.Equal(400, Run("enqueue", new JsonObject { ["value"] = "text" }).Status);
@@ -289,18 +289,18 @@ public sealed class PanelActionsTests : PanelCase
 
         var (status, body) = Enqueue(new JsonObject { ["title"] = "Notes app", ["text"] = "сделать", ["kind"] = "goal", ["goal_rounds"] = 5 });
         Assert.Equal(200, status);
-        var goal = Store.Task(Py.Str(body["id"]))!;
-        Assert.Equal(("goal", 5), (Py.Str(goal["kind"]), Py.Int(goal["goal_max_rounds"])));
+        var goal = Store.Task(JsonRead.Str(body["id"]))!;
+        Assert.Equal(("goal", 5), (JsonRead.Str(goal["kind"]), JsonRead.Int(goal["goal_max_rounds"])));
 
         var (_, task) = Enqueue(new JsonObject { ["title"] = "Plain", ["text"] = "сделать", ["kind"] = "task" });
-        Assert.Equal("task", Py.Str(Store.Task(Py.Str(task["id"]))!["kind"]));
+        Assert.Equal("task", JsonRead.Str(Store.Task(JsonRead.Str(task["id"]))!["kind"]));
         Assert.Equal(400, Enqueue(new JsonObject { ["title"] = "x", ["text"] = "y", ["kind"] = "epic" }).Status);
         Assert.Equal(400, Enqueue(new JsonObject { ["title"] = "x", ["text"] = "y", ["kind"] = "goal", ["goal_rounds"] = 0 }).Status);
         // the rounds of a plain task mean nothing: it stays a task
         var (status2, plain) = Enqueue(new JsonObject { ["title"] = "Other", ["text"] = "y", ["goal_rounds"] = 5 });
         Assert.Equal(200, status2);
-        var other = Store.Task(Py.Str(plain["id"]))!;
-        Assert.Equal(("task", null), (Py.Str(other["kind"]), Py.Int(other["goal_max_rounds"])));
+        var other = Store.Task(JsonRead.Str(plain["id"]))!;
+        Assert.Equal(("task", null), (JsonRead.Str(other["kind"]), JsonRead.Int(other["goal_max_rounds"])));
     }
 
     [Fact]
@@ -311,7 +311,7 @@ public sealed class PanelActionsTests : PanelCase
 
         Assert.Equal(200, Run("goal_rounds", new JsonObject { ["id"] = "g", ["value"] = 5 }, "remote:bob").Status);
         var cmd = Assert.Single(TakeCommands());
-        Assert.Equal(("goal_rounds", "g", 5), (Py.Str(cmd["cmd"]), Py.Str(cmd["id"]), Py.Int(cmd["n"])));
+        Assert.Equal(("goal_rounds", "g", 5), (JsonRead.Str(cmd["cmd"]), JsonRead.Str(cmd["id"]), JsonRead.Int(cmd["n"])));
         Assert.Equal(1, Wakes);
 
         Assert.Equal(400, Run("goal_rounds", new JsonObject { ["id"] = "a", ["value"] = 5 }).Status);
@@ -346,12 +346,12 @@ public sealed class PanelActionsTests : PanelCase
         Assert.Equal(200, status);
         Assert.False(remote.ContainsKey("test_command"));
         Assert.False(remote.ContainsKey("node"));
-        Assert.Equal(["deepseek/deepseek-chat", "openai/gpt-5"], ((JsonArray)remote["models"]!).Select(x => Py.Str(x)));
+        Assert.Equal(["deepseek/deepseek-chat", "openai/gpt-5"], ((JsonArray)remote["models"]!).Select(x => JsonRead.Str(x)));
 
         var (_, local) = Run("get_settings");
-        Assert.Equal("pytest -q", Py.AsString(local["test_command"]));
-        Assert.Equal("not_joined", Py.AsString(local["node"]!["status"]));
-        Assert.Equal("sonnet", Py.AsString(local["coordinator_model"]));
+        Assert.Equal("pytest -q", JsonRead.AsString(local["test_command"]));
+        Assert.Equal("not_joined", JsonRead.AsString(local["node"]!["status"]));
+        Assert.Equal("sonnet", JsonRead.AsString(local["coordinator_model"]));
     }
 
     [Fact]
@@ -378,7 +378,7 @@ public sealed class PanelActionsTests : PanelCase
         var (_, body) = Run("get_settings");
 
         Assert.Empty((JsonArray)body["models"]!);
-        Assert.Equal("opencode не найден", Py.AsString(body["models_error"]));
+        Assert.Equal("opencode не найден", JsonRead.AsString(body["models_error"]));
     }
 
     [Fact]
@@ -387,12 +387,12 @@ public sealed class PanelActionsTests : PanelCase
         Assert.Equal(400, Run("set_reviewer_model", new JsonObject { ["value"] = "deepseek" }).Status);
         Assert.Equal(400, Run("set_reviewer_model", new JsonObject { ["value"] = "deepseek/deepseek-chta" }).Status);
         Assert.Equal(200, Run("set_reviewer_model", new JsonObject { ["value"] = "deepseek/deepseek-chat" }).Status);
-        Assert.Equal("deepseek/deepseek-chat", Py.AsString(Store.Config()["reviewer_model"]));
+        Assert.Equal("deepseek/deepseek-chat", JsonRead.AsString(Store.Config()["reviewer_model"]));
 
         OpencodeFound = false;
         Assert.Equal(200, Run("set_reviewer_model", new JsonObject { ["value"] = "acme/any-model" }).Status);
         Assert.Equal(200, Run("set_reviewer_model", new JsonObject { ["value"] = string.Empty }).Status);
-        Assert.Equal(string.Empty, Py.AsString(Store.Config()["reviewer_model"]));
+        Assert.Equal(string.Empty, JsonRead.AsString(Store.Config()["reviewer_model"]));
     }
 
     [Fact]
@@ -400,13 +400,13 @@ public sealed class PanelActionsTests : PanelCase
     {
         Assert.Equal(400, Run("set_explorer", new JsonObject { ["value"] = "other" }).Status);
         Assert.Equal(200, Run("set_explorer", new JsonObject { ["value"] = "project" }).Status);
-        Assert.Equal("project", Py.AsString(Store.Config()["explorer"]));
+        Assert.Equal("project", JsonRead.AsString(Store.Config()["explorer"]));
 
         var (status, body) = Run("set_coordinator_model", new JsonObject { ["model"] = "opus", ["effort"] = "high" });
-        Assert.Equal((200, "opus", "high"), (status, Py.AsString(body["coordinator_model"]), Py.AsString(body["coordinator_effort"])));
+        Assert.Equal((200, "opus", "high"), (status, JsonRead.AsString(body["coordinator_model"]), JsonRead.AsString(body["coordinator_effort"])));
 
         Assert.Equal(200, Run("set_test_command", new JsonObject { ["value"] = "make  check" }).Status);
-        Assert.Equal("make check", Py.AsString(Store.Config()["test_command"]));
+        Assert.Equal("make check", JsonRead.AsString(Store.Config()["test_command"]));
         Assert.Equal(1, Wakes);
     }
 
@@ -447,7 +447,7 @@ public sealed class PanelActionsTests : PanelCase
         Add("c", new JsonObject { ["ci_checks"] = Checks(("unit", "failure", 7)) });
         Gh.CallRc = 1;
         var (status, body) = Run("rerun_ci", new JsonObject { ["id"] = "c" });
-        Assert.Equal((502, "gh failed"), (status, Py.AsString(body["error"])));
+        Assert.Equal((502, "gh failed"), (status, JsonRead.AsString(body["error"])));
     }
 
     [Fact]
@@ -459,7 +459,7 @@ public sealed class PanelActionsTests : PanelCase
 
         var (status, body) = Run("rerun_ci", new JsonObject { ["id"] = "a" });
 
-        Assert.Equal((502, "run 7 cannot be rerun; it is still in progress"), (status, Py.AsString(body["error"])));
+        Assert.Equal((502, "run 7 cannot be rerun; it is still in progress"), (status, JsonRead.AsString(body["error"])));
     }
 
     [Fact]
@@ -479,7 +479,7 @@ public sealed class PanelActionsTests : PanelCase
 
         Assert.Equal(200, Rerun("a", 1).Item1);
         Assert.Equal(("rerun_script", "a", 1),
-            TakeCommands().Select(c => (Py.Str(c["cmd"]), Py.Str(c["id"]), (int)c["index"]!)).Single());
+            TakeCommands().Select(c => (JsonRead.Str(c["cmd"]), JsonRead.Str(c["id"]), (int)c["index"]!)).Single());
         foreach (var (tid, index) in new[] { ("a", 2), ("a", -1), ("b", 0), ("c", 0) })
         {
             Assert.Equal(409, Rerun(tid, index).Item1);
@@ -497,9 +497,9 @@ public sealed class PanelActionsTests : PanelCase
 
         Assert.Equal(200, status);
         Assert.Empty((JsonArray)body["warnings"]!);
-        Assert.Equal(["a"], ((JsonArray)body["cancelled"]!).Select(x => Py.Str(x)));
-        Assert.False(Py.Truthy(body["queued"]));
-        Assert.Equal("cancelled", Py.Str(Store.Task("a")!["state"]));
+        Assert.Equal(["a"], ((JsonArray)body["cancelled"]!).Select(x => JsonRead.Str(x)));
+        Assert.False(JsonRead.Truthy(body["queued"]));
+        Assert.Equal("cancelled", JsonRead.Str(Store.Task("a")!["state"]));
         Assert.Equal(0, Wakes); // nothing was freed: no pass is needed
     }
 
@@ -531,7 +531,7 @@ public sealed class PanelActionsTests : PanelCase
             var (status, body) = Run("cancel", new JsonObject { ["id"] = "a", ["value"] = value });
 
             Assert.Equal(200, status);
-            Assert.True(Py.Truthy(body["queued"]));
+            Assert.True(JsonRead.Truthy(body["queued"]));
             Assert.Empty((JsonArray)body["cancelled"]!);
         }
         finally
@@ -539,12 +539,12 @@ public sealed class PanelActionsTests : PanelCase
             pass.Release();
         }
 
-        Assert.Equal("new", Py.Str(Store.Task("a")!["state"])); // nothing changed yet
+        Assert.Equal("new", JsonRead.Str(Store.Task("a")!["state"])); // nothing changed yet
         Assert.Equal(1, Wakes);
         var cmd = TakeCommands().Single();
         Assert.Equal(("cancel", "a", true, "panel"),
-            (Py.Str(cmd["cmd"]), Py.Str(cmd["id"]), Py.Truthy(cmd["with_dependents"]), Py.Str(cmd["source"])));
-        Assert.Equal(["b"], ((JsonArray)cmd["confirmed"]!).Select(x => Py.Str(x)));
+            (JsonRead.Str(cmd["cmd"]), JsonRead.Str(cmd["id"]), JsonRead.Truthy(cmd["with_dependents"]), JsonRead.Str(cmd["source"])));
+        Assert.Equal(["b"], ((JsonArray)cmd["confirmed"]!).Select(x => JsonRead.Str(x)));
     }
 
     [Fact]
@@ -556,13 +556,13 @@ public sealed class PanelActionsTests : PanelCase
 
         var (refused, _) = Run("cancel", new JsonObject { ["id"] = "a", ["value"] = """{"with_dependents": true, "confirmed": ["b"]}""" });
         Assert.NotEqual(200, refused);
-        Assert.Equal("new", Py.Str(Store.Task("a")!["state"])); // the check comes before any change
+        Assert.Equal("new", JsonRead.Str(Store.Task("a")!["state"])); // the check comes before any change
 
         var (status, body) = Run("cancel", new JsonObject { ["id"] = "a", ["value"] = """{"with_dependents": true, "confirmed": ["b", "c"]}""" });
 
         Assert.Equal(200, status);
-        Assert.Equal(["a", "b", "c"], ((JsonArray)body["cancelled"]!).Select(x => Py.Str(x)).Order());
-        Assert.All((string[])["a", "b", "c"], id => Assert.Equal("cancelled", Py.Str(Store.Task(id)!["state"])));
+        Assert.Equal(["a", "b", "c"], ((JsonArray)body["cancelled"]!).Select(x => JsonRead.Str(x)).Order());
+        Assert.All((string[])["a", "b", "c"], id => Assert.Equal("cancelled", JsonRead.Str(Store.Task(id)!["state"])));
     }
 
     [Fact]
@@ -576,9 +576,9 @@ public sealed class PanelActionsTests : PanelCase
 
         Assert.Equal(200, status);
         var row = Assert.Single((JsonArray)body["dependents"]!)!;
-        Assert.Equal((string.Empty, "b", "Use the api"), (Py.Str(row["project"]), Py.Str(row["id"]), Py.Str(row["title"])));
-        Assert.False(string.IsNullOrEmpty(Py.Str(row["label"])));
-        Assert.Equal("new", Py.Str(Store.Task("a")!["state"]));
+        Assert.Equal((string.Empty, "b", "Use the api"), (JsonRead.Str(row["project"]), JsonRead.Str(row["id"]), JsonRead.Str(row["title"])));
+        Assert.False(string.IsNullOrEmpty(JsonRead.Str(row["label"])));
+        Assert.Equal("new", JsonRead.Str(Store.Task("a")!["state"]));
     }
 
     [Fact]
@@ -590,8 +590,8 @@ public sealed class PanelActionsTests : PanelCase
 
         Assert.Equal(200, status);
         Assert.Equal([".github/workflows/ci.yml", "docs/**"],
-            ((JsonArray)Store.Task("a")!["allowed_protected_paths"]!).Select(x => Py.Str(x)));
-        Assert.Equal("paths_allowed", Py.AsString(Assert.Single(TakeCommands())["cmd"]));
+            ((JsonArray)Store.Task("a")!["allowed_protected_paths"]!).Select(x => JsonRead.Str(x)));
+        Assert.Equal("paths_allowed", JsonRead.AsString(Assert.Single(TakeCommands())["cmd"]));
         Assert.True(Wakes >= 1);
     }
 
@@ -603,7 +603,7 @@ public sealed class PanelActionsTests : PanelCase
         var actions = Actions(Seams with { QueueOrApply = (_, cmd) => queued.Add(cmd) });
 
         Assert.Equal(200, Run("allow_paths", new JsonObject { ["id"] = "a", ["value"] = new JsonArray("src/a.cs") }, actions: actions).Status);
-        Assert.Equal("paths_allowed", Py.AsString(Assert.Single(queued)["cmd"]));
+        Assert.Equal("paths_allowed", JsonRead.AsString(Assert.Single(queued)["cmd"]));
         Assert.Empty(TakeCommands());
 
         Assert.Equal(400, Run("allow_paths", new JsonObject { ["id"] = "a", ["value"] = "**" }, actions: actions).Status);
@@ -670,11 +670,11 @@ public sealed class PanelActionsTests : PanelCase
         Assert.Equal([design], Opened);
 
         var (status, body) = Run("open_attached_folder", new JsonObject { ["value"] = Path.Combine(Project.Tmp, "other") });
-        Assert.Equal((400, Lang.L("папка не подключена к проекту", "the folder is not attached to the project")), (status, Py.Str(body["error"])));
+        Assert.Equal((400, Lang.L("папка не подключена к проекту", "the folder is not attached to the project")), (status, JsonRead.Str(body["error"])));
         Assert.Equal(400, Run("open_attached_folder", new JsonObject { ["value"] = "design" }).Status);
         Assert.Equal(400, Run("open_attached_folder").Status);
         (status, body) = Run("open_attached_folder", new JsonObject { ["value"] = gone });
-        Assert.Equal((400, Lang.L("папки нет на диске", "the folder is not on disk")), (status, Py.Str(body["error"])));
+        Assert.Equal((400, Lang.L("папки нет на диске", "the folder is not on disk")), (status, JsonRead.Str(body["error"])));
         Assert.Equal([design], Opened);
     }
 
@@ -685,11 +685,11 @@ public sealed class PanelActionsTests : PanelCase
         Lang.Forget();
 
         var (status, body) = Run("set_lang", new JsonObject { ["value"] = "en" });
-        Assert.Equal((200, "en"), (status, Py.AsString(body["lang"])));
+        Assert.Equal((200, "en"), (status, JsonRead.AsString(body["lang"])));
 
         var bad = Run("set_lang", new JsonObject { ["value"] = "de" });
         Assert.Equal(400, bad.Status);
-        Assert.Contains("de", Py.Str(bad.Body["error"]), StringComparison.Ordinal);
+        Assert.Contains("de", JsonRead.Str(bad.Body["error"]), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -765,12 +765,12 @@ public sealed class PanelActionsTests : PanelCase
             Directory.CreateDirectory(Path.Combine(repo, "src"));
             var (status, ok) = Run("probe_project", new JsonObject { ["value"] = Path.Combine(repo, "src") });
             Assert.Equal(200, status);
-            Assert.Equal(PanelLinks.ProjectKey(repo), PanelLinks.ProjectKey(Py.Str(ok["path"])));
+            Assert.Equal(PanelLinks.ProjectKey(repo), PanelLinks.ProjectKey(JsonRead.Str(ok["path"])));
             Assert.Equal((true, true, "main", "webshop", "main", false, false, true), (ok["exists"]!.GetValue<bool>(),
-                ok["git"]!.GetValue<bool>(), Py.Str(ok["branch"]), Py.Str(ok["name"]), Py.Str(ok["base"]),
+                ok["git"]!.GetValue<bool>(), JsonRead.Str(ok["branch"]), JsonRead.Str(ok["name"]), JsonRead.Str(ok["base"]),
                 ok["initialized"]!.GetValue<bool>(), ok["registered"]!.GetValue<bool>(), ok["origin"]!.GetValue<bool>()));
-            Assert.Equal("https://github.com/acme/webshop.git", Py.Str(ok["origin_url"]));
-            Assert.Contains("main", ((JsonArray)ok["branches"]!).Select(b => Py.Str(b)));
+            Assert.Equal("https://github.com/acme/webshop.git", JsonRead.Str(ok["origin_url"]));
+            Assert.Contains("main", ((JsonArray)ok["branches"]!).Select(b => JsonRead.Str(b)));
 
             var bare = Run("probe_project", new JsonObject { ["value"] = plain }).Body;
             Assert.Equal((true, false), (bare["exists"]!.GetValue<bool>(), bare["git"]!.GetValue<bool>()));
@@ -806,10 +806,10 @@ public sealed class PanelActionsTests : PanelCase
             var (status, body) = AddProject(ServicePanel(registered), repo, "develop", 3);
 
             Assert.Equal(200, status);
-            Assert.Equal(PanelLinks.ProjectKey(repo), Py.Str(body["key"]));
+            Assert.Equal(PanelLinks.ProjectKey(repo), JsonRead.Str(body["key"]));
             Assert.Equal(PanelLinks.ProjectKey(repo), PanelLinks.ProjectKey(Assert.Single(registered)));
-            var cfg = (JsonObject)PyJson.Read(Path.Combine(repo, ".aiflow", "config.json"))!;
-            Assert.Equal(("develop", 3), (Py.Str(cfg["base_branch"]), cfg["concurrency"]!.GetValue<int>()));
+            var cfg = (JsonObject)AiflowJson.Read(Path.Combine(repo, ".aiflow", "config.json"))!;
+            Assert.Equal(("develop", 3), (JsonRead.Str(cfg["base_branch"]), cfg["concurrency"]!.GetValue<int>()));
             Assert.Contains(".claude/worktrees/", File.ReadAllText(Path.Combine(repo, ".gitignore")), StringComparison.Ordinal);
             Assert.True(File.Exists(Path.Combine(repo, ".claude", "settings.json")));
             Assert.True(File.Exists(Path.Combine(repo, ".claude", "launch.json")));
@@ -833,7 +833,7 @@ public sealed class PanelActionsTests : PanelCase
             var (status, body) = AddProject(ServicePanel(registered, seams), repo);
 
             Assert.Equal(400, status);
-            Assert.Contains("HTTP 403", Py.Str(body["error"]), StringComparison.Ordinal);
+            Assert.Contains("HTTP 403", JsonRead.Str(body["error"]), StringComparison.Ordinal);
             Assert.Empty(registered);
 
             // the same request again runs the setup again (the labels are tried again) and refuses again
@@ -864,14 +864,14 @@ public sealed class PanelActionsTests : PanelCase
             var cfg = Settings.DefaultConfig();
             cfg["base_branch"] = "main";
             cfg["reviewer_model"] = "deepseek/deepseek-chat";
-            PyJson.Write(Path.Combine(store.Runs, "config.json"), cfg);
+            AiflowJson.Write(Path.Combine(store.Runs, "config.json"), cfg);
 
             var registered = new List<string>();
             Assert.Equal(200, AddProject(ServicePanel(registered), repo, "main", 1).Status);
 
             var after = store.Config();
             Assert.Equal(("main", 1, "deepseek/deepseek-chat"),
-                (Py.Str(after["base_branch"]), after["concurrency"]!.GetValue<int>(), Py.Str(after["reviewer_model"])));
+                (JsonRead.Str(after["base_branch"]), after["concurrency"]!.GetValue<int>(), JsonRead.Str(after["reviewer_model"])));
             Assert.False(File.Exists(Path.Combine(repo, ".claude", "launch.json")));  // no init steps
             Assert.Single(registered);
         }
@@ -894,14 +894,14 @@ public sealed class PanelActionsTests : PanelCase
         {
             var store = new Store(ready, Clock);
             Directory.CreateDirectory(store.Runs);
-            PyJson.Write(Path.Combine(store.Runs, "config.json"), Settings.DefaultConfig());
+            AiflowJson.Write(Path.Combine(store.Runs, "config.json"), Settings.DefaultConfig());
             var registered = new List<string>();
 
             Assert.Equal(400, AddProject(ServicePanel(registered), fresh, branch).Status);
             Assert.Equal(400, AddProject(ServicePanel(registered), ready, branch).Status);
 
             Assert.False(Directory.Exists(Path.Combine(fresh, ".aiflow")));
-            Assert.Equal("master", Py.Str(store.Config()["base_branch"]));
+            Assert.Equal("master", JsonRead.Str(store.Config()["base_branch"]));
             Assert.Empty(registered);
         }
         finally
@@ -938,12 +938,12 @@ public sealed class PanelActionsTests : PanelCase
             var registered = new List<string>();
             var noGit = AddProject(ServicePanel(registered), plain);
             Assert.Equal(400, noGit.Status);
-            Assert.Contains("git init", Py.Str(noGit.Body["error"]), StringComparison.Ordinal);
+            Assert.Contains("git init", JsonRead.Str(noGit.Body["error"]), StringComparison.Ordinal);
             Assert.False(Directory.Exists(Path.Combine(plain, ".aiflow")));
 
             Git(Root, "init", "-q", "-b", "main");
             var twice = AddProject(ServicePanel(registered), Root);
-            Assert.Equal((400, "проект уже есть в службе"), (twice.Status, Py.Str(twice.Body["error"])));
+            Assert.Equal((400, "проект уже есть в службе"), (twice.Status, JsonRead.Str(twice.Body["error"])));
             Assert.Empty(registered);
 
             Assert.Equal(400, AddProject(Actions(), plain).Status);  // aiflow ui: no registry to add to
@@ -979,22 +979,22 @@ public sealed class PanelActionsTests : PanelCase
 
         var version = Run("get_version", actions: actions).Body["version"]!;
         Assert.True((bool)version["can_update"]!);
-        Assert.Equal("https://github.com/acme/webshop/releases/tag/app-v1.0.57", Py.Str(version["release_url"]));
+        Assert.Equal("https://github.com/acme/webshop/releases/tag/app-v1.0.57", JsonRead.Str(version["release_url"]));
         Assert.False((bool)Run("get_settings", origin: "remote:bob", actions: actions).Body["version"]!["can_update"]!);
         Assert.False((bool)Run("check_update", actions: actions).Body["update"]!);
 
         check = AppUpdate.Compare("1.0.57", "1.0.60");
         var (status, body) = Run("check_update", actions: actions);
-        Assert.Equal((200, true, "1.0.60"), (status, (bool)body["update"]!, Py.Str(body["latest"])));
+        Assert.Equal((200, true, "1.0.60"), (status, (bool)body["update"]!, JsonRead.Str(body["latest"])));
 
         Assert.Equal(403, Run("update_app", origin: "remote:bob", actions: actions).Status);
         Assert.Equal(0, applied);
-        Assert.Equal("done", Py.AsString(Run("update_app", actions: actions).Body["output"]));
+        Assert.Equal("done", JsonRead.AsString(Run("update_app", actions: actions).Body["output"]));
         Assert.Equal(1, applied);
 
         info["can_update"] = false;
         info["reason"] = "a development build";
-        Assert.Equal("a development build", Py.Str(Run("get_version", actions: actions).Body["version"]!["reason"]));
+        Assert.Equal("a development build", JsonRead.Str(Run("get_version", actions: actions).Body["version"]!["reason"]));
     }
 
     [Fact]
@@ -1019,20 +1019,20 @@ public sealed class PanelActionsTests : PanelCase
         // opencode is found as the panel finds it (the seam), the other CLIs on PATH
         var harnesses = Run("get_version", actions: actions).Body["version"]!["harnesses"]!.AsArray();
         Assert.Equal(["claude-code:True:True", "claude-desktop:False:False", "codex:False:True", "gemini:False:True", "qwen:False:True", "opencode:True:True"],
-            harnesses.Select(h => $"{Py.Str(h!["name"])}:{(bool)h["installed"]!}:{(bool)h["plugin"]!}"));
+            harnesses.Select(h => $"{JsonRead.Str(h!["name"])}:{(bool)h["installed"]!}:{(bool)h["plugin"]!}"));
         Assert.Empty(Run("get_settings", origin: "remote:bob", actions: actions).Body["version"]!["harnesses"]!.AsArray());
 
         Assert.Equal(403, Run("update_plugin", new JsonObject { ["harness"] = "claude-code" }, origin: "remote:bob", actions: actions).Status);
         Assert.Empty(runner.Calls);
         var desktop = Run("update_plugin", new JsonObject { ["harness"] = "claude-desktop" }, actions: actions);
         Assert.Equal(400, desktop.Status);
-        Assert.Contains("plugin update", Py.Str(desktop.Body["error"]));
+        Assert.Contains("plugin update", JsonRead.Str(desktop.Body["error"]));
         Assert.Equal(400, Run("update_plugin", new JsonObject { ["harness"] = "nope" }, actions: actions).Status);
         Assert.Empty(runner.Calls);
 
         var (status, body) = Run("update_plugin", new JsonObject { ["harness"] = "claude-code" }, actions: actions);
         Assert.Equal(200, status);
-        Assert.StartsWith("claude plugin marketplace update local", Py.Str(body["output"]), StringComparison.Ordinal);
+        Assert.StartsWith("claude plugin marketplace update local", JsonRead.Str(body["output"]), StringComparison.Ordinal);
         Assert.Equal(["plugin list --json", "plugin marketplace update local", "plugin update aiflow@local"],
             runner.Args.Select(a => string.Join(' ', a)));
     }
@@ -1057,13 +1057,13 @@ public sealed class PanelActionsTests : PanelCase
         Assert.Equal(403, Run("install_plugin", new JsonObject { ["harness"] = "gemini" }, origin: "remote:bob", actions: actions).Status);
         var claude = Run("install_plugin", new JsonObject { ["harness"] = "claude-code" }, actions: actions);
         Assert.Equal(400, claude.Status);
-        Assert.Contains("claude plugin install", Py.Str(claude.Body["error"]));
+        Assert.Contains("claude plugin install", JsonRead.Str(claude.Body["error"]));
         Assert.False(Directory.Exists(Path.Combine(Project.Tmp, "home")));
 
         // no gemini on this machine: the plugin is written, the command is left to run by hand
         var gemini = Run("install_plugin", new JsonObject { ["harness"] = "gemini" }, actions: actions);
         Assert.Equal(400, gemini.Status);
-        Assert.Contains("gemini extensions install", Py.Str(gemini.Body["error"]));
+        Assert.Contains("gemini extensions install", JsonRead.Str(gemini.Body["error"]));
         Assert.Equal("1.2.3", Harness.PluginStage.Version(Harness.PluginStage.PluginFolder(Path.Combine(Project.Tmp, "home"), "gemini")));
         Assert.Empty(runner.Calls);
     }
@@ -1078,9 +1078,9 @@ public sealed class PanelActionsTests : PanelCase
         });
 
         var (status, body) = Run("check_update", actions: actions);
-        Assert.Equal((502, "no network"), (status, Py.AsString(body["error"])));
+        Assert.Equal((502, "no network"), (status, JsonRead.AsString(body["error"])));
         var update = Run("update_app", actions: actions);
-        Assert.Equal((400, "not installed"), (update.Status, Py.AsString(update.Body["error"])));
+        Assert.Equal((400, "not installed"), (update.Status, JsonRead.AsString(update.Body["error"])));
     }
 
     [Fact]
@@ -1122,9 +1122,9 @@ public sealed class PanelActionsTests : PanelCase
         Assert.False(output.ContainsKey("env"));
         var task = (JsonObject)output["tasks"]![0]!;
         Assert.Equal(["id", "worktree", "log"], task.Select(p => p.Key));
-        Assert.Equal(("<project>/wt", "~/x.log"), (Py.Str(task["worktree"]), Py.Str(task["log"])));
+        Assert.Equal(("<project>/wt", "~/x.log"), (JsonRead.Str(task["worktree"]), JsonRead.Str(task["log"])));
         Assert.Equal(["команда тестов", "test command", "описание проекта: магазин (из панели)"],
-            ((JsonArray)output["events"]!).Select(e => Py.Str(e!["text"])));
+            ((JsonArray)output["events"]!).Select(e => JsonRead.Str(e!["text"])));
         // an attached folder leaves without its path, with its label and status
         Assert.Equal(["label", "access", "status", "files"], output["folders"]![0]!.AsObject().Select(p => p.Key));
     }
@@ -1136,7 +1136,7 @@ public sealed class PanelActionsTests : PanelCase
         JsonObject State(string key, Store store) => new() { ["key"] = key, ["root"] = store.Root };
 
         var open = RemoteState.State(stores, State, 5, Clock);
-        Assert.Equal(("2026-03-01T10:00:00Z", 5L), (Py.Str(open["now"]), (long)open["seq"]!));
+        Assert.Equal(("2026-03-01T10:00:00Z", 5L), (JsonRead.Str(open["now"]), (long)open["seq"]!));
         Assert.Equal($$"""[{"key":"{{Key}}"}]""", open["projects"]!.ToJsonString());
 
         Store.SetConfig("remote", false);

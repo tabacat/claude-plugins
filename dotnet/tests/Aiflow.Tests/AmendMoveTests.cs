@@ -24,12 +24,12 @@ public sealed class AmendMoveTests : CliCase
         Assert.StartsWith("panel-x: дополнение 2 вынесено в задачу panel-y", stdout);
         var items = (JsonArray)Task("panel-x")["amendments"]!;
         Assert.Null(items[0]!["moved_to"]);
-        Assert.Equal("panel-y", Py.Str(items[1]!["moved_to"]));
-        Assert.True(Py.Truthy(items[1]!["moved_at"]));
+        Assert.Equal("panel-y", JsonRead.Str(items[1]!["moved_to"]));
+        Assert.True(JsonRead.Truthy(items[1]!["moved_at"]));
         var last = (JsonObject)((JsonArray)Task("panel-x")["history"]!)[^1]!;
-        Assert.Equal("amendment_moved", Py.Str(last["event"]));
-        Assert.Equal([2L], ((JsonArray)last["n"]!).Select(n => Py.Int(n) ?? 0));
-        Assert.Equal("panel-y", Py.Str(last["to"]));
+        Assert.Equal("amendment_moved", JsonRead.Str(last["event"]));
+        Assert.Equal([2L], ((JsonArray)last["n"]!).Select(n => JsonRead.Int(n) ?? 0));
+        Assert.Equal("panel-y", JsonRead.Str(last["to"]));
     }
 
     [Theory]
@@ -43,11 +43,11 @@ public sealed class AmendMoveTests : CliCase
     [InlineData("у задачи panel-x нет дополнения №3", "--moved", "1,3", "--to", "panel-y")]
     public void ErrorsChangeNothing(string error, params string[] args)
     {
-        var before = PyJson.Dumps(Task("panel-x"));
+        var before = AiflowJson.Dumps(Task("panel-x"));
         var (code, _, stderr) = Run(["amend", "panel-x", .. args]);
         Assert.Equal(1, code);
         Assert.StartsWith($"aiflow: {error}", stderr);
-        Assert.Equal(before, PyJson.Dumps(Task("panel-x")));
+        Assert.Equal(before, AiflowJson.Dumps(Task("panel-x")));
     }
 
     [Fact]

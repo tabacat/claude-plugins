@@ -54,14 +54,14 @@ public sealed class CustomSessionCli(string root, string toolId, CustomCli? entr
     protected override string? TurnError(JsonObject record)
     {
         var name = entry?.Name ?? toolId;
-        var run = Py.AsString(record["run"]) ?? entry?.Run;
-        var resume = Py.AsString(record["resume"]) ?? entry?.Resume;
+        var run = JsonRead.AsString(record["run"]) ?? entry?.Run;
+        var resume = JsonRead.AsString(record["resume"]) ?? entry?.Resume;
         if (run is not { Length: > 0 } || resume is not { Length: > 0 })
         {
             return LaunchError();
         }
 
-        return Missing(name, Py.AsString(record["thread_id"]) is { Length: > 0 } ? resume : run);
+        return Missing(name, JsonRead.AsString(record["thread_id"]) is { Length: > 0 } ? resume : run);
     }
 
     private string? Missing(string name, string command) => Exe(command) is null
@@ -82,23 +82,23 @@ public sealed class CustomSessionCli(string root, string toolId, CustomCli? entr
 
     public override IReadOnlyList<string> TurnArgs(JsonObject record, string prompt)
     {
-        var model = Py.AsString(record["model"]) ?? string.Empty;
-        var thread = Py.AsString(record["thread_id"]);
+        var model = JsonRead.AsString(record["model"]) ?? string.Empty;
+        var thread = JsonRead.AsString(record["thread_id"]);
         List<string> words;
-        if (thread is { Length: > 0 } && (Py.AsString(record["resume"]) ?? entry?.Resume) is { Length: > 0 } resume)
+        if (thread is { Length: > 0 } && (JsonRead.AsString(record["resume"]) ?? entry?.Resume) is { Length: > 0 } resume)
         {
             words = CliToolConfig.Template(resume, PromptFile(record, prompt), model, thread);
         }
         else
         {
-            var text = new StringBuilder(Py.Str(Py.Or(record["instructions"], JsonValue.Create(string.Empty))).TrimEnd()).Append("\n\n");
-            if (Py.Truthy(record["history"]) && History(Py.Str(record["sid"])) is { Length: > 0 } history)
+            var text = new StringBuilder(JsonRead.Str(JsonRead.Or(record["instructions"], JsonValue.Create(string.Empty))).TrimEnd()).Append("\n\n");
+            if (JsonRead.Truthy(record["history"]) && History(JsonRead.Str(record["sid"])) is { Length: > 0 } history)
             {
                 text.Append("# The conversation so far\n\n").Append(history).Append("\n\n# Your next message\n\n");
             }
 
             text.Append(prompt);
-            words = CliToolConfig.Template(Py.AsString(record["run"]) ?? entry?.Run ?? string.Empty, PromptFile(record, text.ToString()), model);
+            words = CliToolConfig.Template(JsonRead.AsString(record["run"]) ?? entry?.Run ?? string.Empty, PromptFile(record, text.ToString()), model);
         }
 
         if (words.Count > 0 && Seams.Which(words[0]) is { } exe)

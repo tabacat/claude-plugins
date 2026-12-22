@@ -18,15 +18,15 @@ public static class Deps
     /// </summary>
     public static Dictionary<string, string> Neighbours(string root)
     {
-        var data = Py.Or(PyJson.Read(Path.Combine(AiflowPaths.Home(), "projects.json")), null) as JsonObject;
-        var me = PyPath.Resolve(root);
+        var data = JsonRead.Or(AiflowJson.Read(Path.Combine(AiflowPaths.Home(), "projects.json")), null) as JsonObject;
+        var me = RealPath.Resolve(root);
         var output = new Dictionary<string, string>();
         foreach (var e in Items(data?["projects"]))
         {
-            var r = PathOf(Py.Str(Py.Or((e as JsonObject)?["root"], string.Empty)));
+            var r = PathOf(JsonRead.Str(JsonRead.Or((e as JsonObject)?["root"], string.Empty)));
             try
             {
-                if (!Directory.Exists(r) || string.Equals(PyPath.Resolve(r), me, PathComparison))
+                if (!Directory.Exists(r) || string.Equals(RealPath.Resolve(r), me, PathComparison))
                 {
                     continue;
                 }
@@ -77,8 +77,8 @@ public static class Deps
     /// </summary>
     public static bool PlansEarly(JsonObject t)
     {
-        var kind = Py.AsString(t["kind"]);
-        if (Py.Truthy(t["deps_wait_merge"]) || Py.AsString(t["state"]) == "approved")
+        var kind = JsonRead.AsString(t["kind"]);
+        if (JsonRead.Truthy(t["deps_wait_merge"]) || JsonRead.AsString(t["state"]) == "approved")
         {
             return false;
         }
@@ -92,11 +92,11 @@ public static class Deps
     /// in this project and in the neighbours; publish workflows are not checked.
     /// </summary>
     public static bool ReachedReview(Store store, JsonObject t, IReadOnlyDictionary<string, JsonObject>? byId = null) =>
-        Items(t["depends_on"]).Select(Py.Str).All(d => InReviewOrFinished(DepTask(store, d, byId).Task));
+        Items(t["depends_on"]).Select(JsonRead.Str).All(d => InReviewOrFinished(DepTask(store, d, byId).Task));
 
     /// <summary>The dependency task is in review or finished.</summary>
     public static bool InReviewOrFinished(JsonObject? other) =>
-        Py.AsString(other?["state"]) is { } s && TaskStates.ReviewedOrFinished.Contains(s);
+        JsonRead.AsString(other?["state"]) is { } s && TaskStates.ReviewedOrFinished.Contains(s);
 
     /// <summary>
     /// <c>waiting_deps</c>: the dependencies the task still waits for, for the panel; by the same gate as the queue
@@ -106,22 +106,22 @@ public static class Deps
     {
         var output = new List<string>();
         var early = PlansEarly(t);
-        foreach (var d in Items(t["depends_on"]).Select(Py.Str))
+        foreach (var d in Items(t["depends_on"]).Select(JsonRead.Str))
         {
             var (_, other) = DepTask(store, d, byId);
             var st = other?["state"];
             var passed = early ? TaskStates.ReviewedOrFinished : TaskStates.Finished;
-            if (!(Py.AsString(st) is { } s && passed.Contains(s)))
+            if (!(JsonRead.AsString(st) is { } s && passed.Contains(s)))
             {
-                var gone = st is null || Py.AsString(st) == "cancelled";
+                var gone = st is null || JsonRead.AsString(st) == "cancelled";
                 output.Add(d + (gone ? Lang.L(" (снята)", " (cancelled)") : string.Empty));
             }
-            else if (!early && SplitDep(d).Project is not null && !Items(t["deps_published"]).Any(x => Py.AsString(x) == d))
+            else if (!early && SplitDep(d).Project is not null && !Items(t["deps_published"]).Any(x => JsonRead.AsString(x) == d))
             {
-                var note = ((Py.Or(t["deps_checked"], null) as JsonObject)?[d] as JsonObject)?["note"];
-                if (Py.Truthy(note))
+                var note = ((JsonRead.Or(t["deps_checked"], null) as JsonObject)?[d] as JsonObject)?["note"];
+                if (JsonRead.Truthy(note))
                 {
-                    output.Add($"{d} ({Py.Str(note)})");
+                    output.Add($"{d} ({JsonRead.Str(note)})");
                 }
             }
         }
@@ -130,15 +130,15 @@ public static class Deps
     }
 
     // the items of a list setting; a value that is not a list is no items
-    private static IEnumerable<JsonNode?> Items(JsonNode? node) => Py.Or(node, null) as JsonArray ?? [];
+    private static IEnumerable<JsonNode?> Items(JsonNode? node) => JsonRead.Or(node, null) as JsonArray ?? [];
 
     // Path(s): an empty string is "."
-    private static string PathOf(string s) => s.Length == 0 ? "." : PyPath.Pure(s);
+    private static string PathOf(string s) => s.Length == 0 ? "." : RealPath.Pure(s);
 
     // Path(s).name: the last part; "." and a root have none
     private static string Name(string path)
     {
-        var pure = PyPath.Pure(path);
+        var pure = RealPath.Pure(path);
         return pure == "." ? string.Empty : Path.GetFileName(pure);
     }
 }

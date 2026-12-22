@@ -113,9 +113,9 @@ public abstract class ServiceCase : IDisposable
     /// </summary>
     protected void FakeRunning(string version = "1.0.0", int port = 8765, bool piped = true)
     {
-        PyJson.Write(Path.Combine(Home, "service.lock"),
+        AiflowJson.Write(Path.Combine(Home, "service.lock"),
             new JsonObject { ["pid"] = Environment.ProcessId, ["at"] = Time.Iso(), ["version"] = version, ["build"] = version });
-        PyJson.Write(Path.Combine(Home, "service.json"),
+        AiflowJson.Write(Path.Combine(Home, "service.json"),
             new JsonObject { ["pid"] = Environment.ProcessId, ["version"] = version, ["build"] = version, ["port"] = port });
         Running?.Dispose();
         Running = piped ? new FakeService(Home, version, port, url => ShownUrls.Add(url)) : null;

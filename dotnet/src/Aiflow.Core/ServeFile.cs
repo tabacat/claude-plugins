@@ -14,7 +14,7 @@ public static class ServeFile
     /// <summary><c>entries</c>: name → entry (<c>{port, pid, cmd, …}</c>); values that are not objects are dropped.</summary>
     public static JsonObject Entries(Store store, string tid)
     {
-        var data = Py.Or(PyJson.Read(ServePath(store, tid)), null) as JsonObject ?? [];
+        var data = JsonRead.Or(AiflowJson.Read(ServePath(store, tid)), null) as JsonObject ?? [];
         var output = new JsonObject();
         foreach (var (name, value) in data)
         {

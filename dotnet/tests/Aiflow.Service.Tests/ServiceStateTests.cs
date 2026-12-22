@@ -12,7 +12,7 @@ public sealed class ServiceStateTests : ServiceCase
         new ServiceClient(clock: Clock).Register(Root);
 
         Assert.Equal("ru", new ServiceState(Seams).SettleLang());
-        Assert.Equal("ru", Py.Str(((JsonObject)PyJson.Read(Path.Combine(Home, "config.json"))!)["lang"]));
+        Assert.Equal("ru", JsonRead.Str(((JsonObject)AiflowJson.Read(Path.Combine(Home, "config.json"))!)["lang"]));
     }
 
     [Fact]
@@ -20,10 +20,10 @@ public sealed class ServiceStateTests : ServiceCase
     {
         Assert.Equal("en", new ServiceState(Seams).SettleLang());
 
-        PyJson.Write(Path.Combine(Home, "config.json"), new JsonObject { ["lang"] = "ru" });
+        AiflowJson.Write(Path.Combine(Home, "config.json"), new JsonObject { ["lang"] = "ru" });
         new ServiceState(Seams).SettleLang();
 
-        Assert.Equal("ru", Py.Str(((JsonObject)PyJson.Read(Path.Combine(Home, "config.json"))!)["lang"]));
+        Assert.Equal("ru", JsonRead.Str(((JsonObject)AiflowJson.Read(Path.Combine(Home, "config.json"))!)["lang"]));
     }
 
     [Fact]
@@ -131,7 +131,7 @@ public sealed class ServiceStateTests : ServiceCase
 
         var data = new ServiceState(Seams).Ensure();
 
-        Assert.Equal(8765, Py.Int(data["port"]));
+        Assert.Equal(8765, JsonRead.Int(data["port"]));
         Assert.EndsWith(" service --spawn", Assert.Single(Started), StringComparison.Ordinal);
         Assert.False(ServiceState.StoppedByUser());
     }
@@ -145,7 +145,7 @@ public sealed class ServiceStateTests : ServiceCase
         var data = new ServiceState(Seams with { OwnVersion = "1.3.0" }).Ensure();
 
         Assert.Equal([(Environment.ProcessId, false)], Killed);
-        Assert.Equal("1.3.0", Py.Str(data["version"]));
+        Assert.Equal("1.3.0", JsonRead.Str(data["version"]));
         Assert.Single(Started);
     }
 
@@ -158,7 +158,7 @@ public sealed class ServiceStateTests : ServiceCase
         var data = new ServiceState(Seams with { OwnVersion = "1.3.0" }).Ensure();
 
         Assert.Empty(Killed); // the new service asks the older one to stop
-        Assert.Equal("1.3.0", Py.Str(data["version"]));
+        Assert.Equal("1.3.0", JsonRead.Str(data["version"]));
         Assert.Single(Started);
     }
 
@@ -211,7 +211,7 @@ public sealed class ServiceStateTests : ServiceCase
 
             var data = new ServiceState(Seams with { OwnVersion = "1.3.0" }).Ensure();
 
-            Assert.Equal("1.3.0", Py.Str(data["version"]));
+            Assert.Equal("1.3.0", JsonRead.Str(data["version"]));
             Assert.Single(Started);
             Assert.Empty(Killed);
         }
@@ -229,7 +229,7 @@ public sealed class ServiceStateTests : ServiceCase
 
         var data = new ServiceState(Seams).Ensure();
 
-        Assert.Equal(8765, Py.Int(data["port"]));
+        Assert.Equal(8765, JsonRead.Int(data["port"]));
         Assert.Empty(Started);
         Assert.Contains("ping", Running!.Commands);
     }

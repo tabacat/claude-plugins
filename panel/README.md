@@ -1,0 +1,92 @@
+# The aiflow panel in Svelte
+
+A rewrite of the panel in `dotnet/src/Aiflow.Web/Panel` (`ui.html`, `web/`). **The app does not serve it yet**: users get the old
+panel until the switch. The look and the behaviour are the ones of the old panel, `aiflow ui --demo` is the reference.
+
+The port started from commit `2dc1400ff89d948d6dfcca0398e36b5c33eaf6af`. Later changes of the old panel are not here; to see them:
+
+```
+git log 2dc1400ff89d948d6dfcca0398e36b5c33eaf6af.. -- dotnet/src/Aiflow.Web/Panel
+```
+
+## Commands
+
+Node 24. All commands run in `panel/`, after `npm ci`.
+
+| Command | What it does |
+| --- | --- |
+| `npm run dev` | dev server on http://127.0.0.1:5173 with the demo panel on port 8766 behind it |
+| `npm run dev:service` | the same with the running aiflow service on port 8765: real projects, real actions |
+| `npm run storybook` | Storybook on http://127.0.0.1:6006 |
+| `npm run check` | types of `.ts` and `.svelte` files; a warning is a failure |
+| `npm test` | Vitest |
+| `npm run build` | the page in `dist/`, then its check: placeholders, nonces, no inline script, no `eval` |
+| `npm run build-storybook` | Storybook in `storybook-static/` |
+| `npm run fixtures` | captures `src/fixtures/*.ts` from the demo panel again |
+
+Start the demo panel first, from the root of the repository:
+
+```
+dotnet run --project dotnet/src/Aiflow -- ui --demo --port 8766
+```
+
+`AIFLOW_PANEL_URL` names another panel. `/?demo=<scenario>` chooses the data of the demo: `board`, `goal`, `console`, `noprojects`,
+`loading`, `offline`, `offlinestale` and others.
+
+The dev server asks the backend for the page on each load and puts its token, mode, language, nonce, CSP and cookies into
+`index.html`. So the page in development lives under the same CSP as in the app: no inline script, no `eval`, no other hosts.
+
+## Folders
+
+| Folder | What is in it |
+| --- | --- |
+| `src/styles`, `src/fonts` | colour, shadow and font tokens, reset, fonts. The only global styles |
+| `src/kit` | components without any knowledge of aiflow |
+| `src/lib` | language, API client, store, actions, notification links, UI state, formats, the bridge of the desktop app |
+| `src/frame` | the page: header, three columns, tabs, drawer, strip, banner, first load, no projects |
+| `src/sections/<name>` | the content; one entry point `index.ts` for each section |
+| `src/fixtures` | captured states and a panel without a backend, for stories and tests |
+| `dev`, `scripts`, `.storybook` | dev server, build check and capture, Storybook |
+
+## Rules for a section
+
+1. A section lives in `src/sections/<name>/` and is used only through its `index.ts`. The names that are there now are the contract with
+   the frame and the other sections: put the real content behind them. A section does not edit `src/frame`.
+2. A section takes everything from the `Panel` object: `const { store, actions, ui, api } = getPanel()` in a component, the first
+   argument in an entry function (`openSession(panel, project, task)`). No other singletons: only the language (`T`) and the toast are
+   page-wide.
+3. State that outlives a component or that an entry function changes: `const legend = perPanel(() => new Legend())`, then `legend(panel)`.
+4. A section changes the frame only through `panel.ui`: the tab, the selected project, `console`, `consoles`, `coordinator`, `consoleWide`,
+   `drawer`, `rail`.
+5. `store.state` is replaced as a whole. Give every `{#each}` a key: then an update leaves the DOM of unchanged rows, with their
+   focus, selection and scroll.
+6. Types of `/api/state`, actions and commands are in `src/lib/types.ts`. The answer of a route that only one section reads has its
+   type in that section.
+7. `localStorage` keys keep the names and formats of the old panel. Read and write them with `src/lib/storage.ts`.
+8. Windows of a section go into its `…Windows` component: the frame keeps it mounted over every tab. A component inside a tab or the right
+   column can be hidden together with its place.
+
+| Section | Entry point |
+| --- | --- |
+| `board` | `ProjectList`, `Board`, `CurrentSteps`, `BoardWindows`, `stepCounts`, `openLegend`, `openAddProject`, `goToTask` |
+| `usage`, `stats`, `events`, `nodes`, `audit` | the page of the tab |
+| `settings` | `SettingsPage`; `SettingsWindows` for the wizard of the first run |
+| `limits` | `LimitsCard`, at the bottom of the left column |
+| `project-settings` | `ProjectSettingsWindow`, `openProjectSettings` |
+| `console` | `ConsoleTabs`, `ConsoleBody`, `ConsoleRail`, `ConsoleWindows`, `ConsoleWindow` for `/terminal/<id>`, `openSession`, `openCoordinator` |
+
+Good to know:
+
+- A page is mounted when its tab opens for the first time and then stays, hidden. To load something only while the page is visible, look at
+  `ui.tab`.
+- `stepCounts` gives the numbers in the header, over the right column and on the strip. It must count what `CurrentSteps` shows.
+- `openSession` and `openCoordinator` also open the drawer (`ui.drawer = true`) when the window is narrow.
+- `actions.act({ action: "open_session", … })` opens the external terminal, not the console of the panel.
+- `Escape` closes the drawer, but not inside `data-console`: there it is a key of the session. Menus and windows of the kit keep their
+  own `Escape`.
+- `src/sections/NotPorted.svelte` and `not-ported.ts` mark what is missing. The last section task deletes them.
+
+## Stories
+
+`*.stories.svelte` with `defineMeta` from `@storybook/svelte-vite`. The toolbar has the theme, the language and the mode. A story of a section makes its
+panel with `fakePanel` and `fixture` from `src/fixtures`: see `src/frame/FrameStage.svelte`.

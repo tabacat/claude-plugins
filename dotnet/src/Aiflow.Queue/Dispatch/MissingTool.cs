@@ -80,7 +80,7 @@ public sealed record DispatchSpawners
     /// </summary>
     public Func<Store, JsonObject, string, long?> SpawnSetup { get; init; } =
         (store, t, dir) => AiflowProcess.Spawn(store, t, store.Root,
-            ["setup-worktree", "--id", Py.Str(t["id"]), "--dir", dir], "setup.log");
+            ["setup-worktree", "--id", JsonRead.Str(t["id"]), "--dir", dir], "setup.log");
 
     /// <summary>
     /// <c>spawn_drop</c> (<c>spawn_drop_process</c>): <c>aiflow drop-worktree --id &lt;id&gt; --dir &lt;worktree&gt;</c>
@@ -88,7 +88,7 @@ public sealed record DispatchSpawners
     /// </summary>
     public Func<Store, JsonObject, string, long?> SpawnDrop { get; init; } =
         (store, t, dir) => AiflowProcess.Spawn(store, t, store.Root,
-            ["drop-worktree", "--id", Py.Str(t["id"]), "--dir", dir], "worktree.log");
+            ["drop-worktree", "--id", JsonRead.Str(t["id"]), "--dir", dir], "worktree.log");
 
     /// <summary>
     /// <c>spawn_after_merge</c> (<c>spawn_after_merge_process</c>): <c>aiflow after-merge --id &lt;id&gt; --from &lt;n&gt;</c>
@@ -97,13 +97,13 @@ public sealed record DispatchSpawners
     /// </summary>
     public Func<Store, JsonObject, long?> SpawnAfterMerge { get; init; } =
         (store, t) => AiflowProcess.Spawn(store, t, store.Root,
-            ["after-merge", "--id", Py.Str(t["id"]), "--from", AfterMergeFrom(t)], "after_merge.log");
+            ["after-merge", "--id", JsonRead.Str(t["id"]), "--from", AfterMergeFrom(t)], "after_merge.log");
 
     // int((t.get("after_merge") or {}).get("from") or 0)
     private static string AfterMergeFrom(JsonObject t)
     {
-        var from = (Py.Or(t["after_merge"], null) as JsonObject)?["from"];
-        var n = Py.Truthy(from) ? Py.Int(from) ?? (long)(Py.Float(from) ?? 0) : 0;
+        var from = (JsonRead.Or(t["after_merge"], null) as JsonObject)?["from"];
+        var n = JsonRead.Truthy(from) ? JsonRead.Int(from) ?? (long)(JsonRead.Float(from) ?? 0) : 0;
         return n.ToString(System.Globalization.CultureInfo.InvariantCulture);
     }
 }
@@ -121,7 +121,7 @@ public static class AiflowProcess
     /// <see cref="Command"/>.
     /// </summary>
     public static long? Spawn(Store store, JsonObject t, string cwd, string command, IReadOnlyList<string>? aiflow = null) =>
-        Spawn(store, t, cwd, [command, "--pr", Py.Str(t["pr"])], "auto-review.log", aiflow);
+        Spawn(store, t, cwd, [command, "--pr", JsonRead.Str(t["pr"])], "auto-review.log", aiflow);
 
     /// <summary>
     /// <c>aiflow &lt;args&gt;</c> in <paramref name="cwd"/>: stdin empty, stdout and stderr appended to
@@ -138,7 +138,7 @@ public static class AiflowProcess
 
         try
         {
-            log = Path.Combine(store.Runs, Py.Str(t["id"]), log);
+            log = Path.Combine(store.Runs, JsonRead.Str(t["id"]), log);
             Directory.CreateDirectory(Path.GetDirectoryName(log)!);
             List<string> cmd = [.. aiflow, .. args];
             var info = new System.Diagnostics.ProcessStartInfo

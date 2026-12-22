@@ -38,9 +38,9 @@ public sealed class TempEnv : IDisposable
     public void Trust(string folder)
     {
         var file = Path.Combine(ClaudeDir, ".claude.json");
-        var config = File.Exists(file) ? (JsonObject)PyJson.Read(file)! : new JsonObject { ["projects"] = new JsonObject() };
+        var config = File.Exists(file) ? (JsonObject)AiflowJson.Read(file)! : new JsonObject { ["projects"] = new JsonObject() };
         config["projects"]![folder] = new JsonObject { ["hasTrustDialogAccepted"] = true };
-        PyJson.Write(file, config);
+        AiflowJson.Write(file, config);
     }
 
     /// <summary>The folder that holds the three others.</summary>

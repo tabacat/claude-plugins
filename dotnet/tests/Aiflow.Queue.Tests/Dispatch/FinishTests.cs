@@ -42,7 +42,7 @@ public sealed class FinishTests : ProjectCase
     [Fact]
     public void KeepDaysZeroNeverRemovesSessions()
     {
-        PyJson.Write(Path.Combine(Store.Runs, "config.json"), new JsonObject { ["session_keep_days"] = 0 });
+        AiflowJson.Write(Path.Combine(Store.Runs, "config.json"), new JsonObject { ["session_keep_days"] = 0 });
         Merged();
         Patch("a", new JsonObject { ["state_at"] = Ago(400 * Day) });
         Tick();
@@ -60,11 +60,11 @@ public sealed class FinishTests : ProjectCase
         Tick();
         Assert.Equal("done", State("a"));
         Assert.Empty(Claude.Removed);
-        Assert.Equal("обзор готов", Py.Str(Row()["answer"]));
+        Assert.Equal("обзор готов", JsonRead.Str(Row()["answer"]));
         Patch("a", new JsonObject { ["state_at"] = Ago(15 * Day) });
         Tick();
         Assert.Equal([sid], Claude.Removed);
-        Assert.True(Py.Truthy(Task("a")["cleaned"]));
+        Assert.True(JsonRead.Truthy(Task("a")["cleaned"]));
     }
 
     private string DoneTask()
@@ -74,7 +74,7 @@ public sealed class FinishTests : ProjectCase
         Report("a", "planner", "done", summary: "обзор готов");
         Tick();
         Assert.Equal("done", State("a"));
-        return Py.Str(Task("a")["report_seen"]);
+        return JsonRead.Str(Task("a")["report_seen"]);
     }
 
     [Fact]
@@ -86,8 +86,8 @@ public sealed class FinishTests : ProjectCase
         Report("a", "planner", "plan_ready", 7, summary: "план");
         Tick();
         Assert.Contains(State("a"), new[] { "plan_check", "plan_review" });
-        Assert.NotEqual(seen, Py.Str(Task("a")["report_seen"]));
-        Assert.DoesNotContain("done", Task("a")["notified"]!.AsArray().Select(Py.Str));
+        Assert.NotEqual(seen, JsonRead.Str(Task("a")["report_seen"]));
+        Assert.DoesNotContain("done", Task("a")["notified"]!.AsArray().Select(JsonRead.Str));
     }
 
     [Fact]
@@ -116,7 +116,7 @@ public sealed class FinishTests : ProjectCase
         Report("a", "planner", "plan_ready", 7, summary: "план");
         Tick();
         Assert.NotEqual("done", State("a"));
-        Assert.True(Py.Truthy(Task("a")["worktree_dropped"]));
+        Assert.True(JsonRead.Truthy(Task("a")["worktree_dropped"]));
         Assert.False(Task("a").ContainsKey("worktree_drop"));
     }
 
@@ -159,16 +159,16 @@ public sealed class FinishTests : ProjectCase
                 Amendment(2, "уже дошло", delivered: true),
                 Amendment(3, "вынесено", delivered: false, moved: true)),
         });
-        var lost = Tick().Where(e => Py.Str(e["kind"]) == "amend_lost").ToList();
+        var lost = Tick().Where(e => JsonRead.Str(e["kind"]) == "amend_lost").ToList();
         var text = Assert.Single(lost)["text"]!.ToString();
         Assert.Contains("добавить тест", text);
         Assert.Contains("№1", text);
         Assert.DoesNotContain("уже дошло", text);
         Assert.DoesNotContain("вынесено", text);
-        Assert.True(Py.Truthy(Task("a")["amend_lost_told"]));
-        Assert.True(Py.Truthy(Task("a")["cleaned"]));
+        Assert.True(JsonRead.Truthy(Task("a")["amend_lost_told"]));
+        Assert.True(JsonRead.Truthy(Task("a")["cleaned"]));
         Patch("a", new JsonObject { ["cleaned"] = null });
-        Assert.DoesNotContain(Tick(), e => Py.Str(e["kind"]) == "amend_lost"); // said once
+        Assert.DoesNotContain(Tick(), e => JsonRead.Str(e["kind"]) == "amend_lost"); // said once
     }
 
     private static JsonObject Amendment(int n, string text, bool delivered, bool moved = false)
@@ -199,7 +199,7 @@ public sealed class FinishTests : ProjectCase
         Claude.Sessions[sid]["state"] = "blocked"; // ended its turn with "approve the plan"
         Gh.AddLabel(1, "plan-approved");
         Tick();
-        Assert.Equal("stopped", Py.Str(Claude.Sessions[sid]["state"]));
+        Assert.Equal("stopped", JsonRead.Str(Claude.Sessions[sid]["state"]));
         Assert.Empty(Claude.Removed); // the conversation stays
     }
 
@@ -210,7 +210,7 @@ public sealed class FinishTests : ProjectCase
         Merged();
         Claude.Sessions[FakeClaude.Sid(7)]!["state"] = "blocked";
         Tick();
-        Assert.Equal("stopped", Py.Str(Claude.Sessions[FakeClaude.Sid(7)]!["state"]));
+        Assert.Equal("stopped", JsonRead.Str(Claude.Sessions[FakeClaude.Sid(7)]!["state"]));
         Assert.Empty(Claude.Removed);
     }
 }

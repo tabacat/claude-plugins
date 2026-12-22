@@ -40,9 +40,9 @@ public sealed class QwenCli(string root, HostedSeams? seams = null) : HolderCli(
 
     protected override JsonObject LaunchOf(JsonObject record)
     {
-        var model = Py.AsString(record["model"]);
-        var argv = Argv(ApprovalMode(Py.AsString(record["mode"])), model, Py.Str(record["sid"]), Dirs(record));
-        return AcpLaunch("qwen", argv, Py.Str(record["cwd"]), TurnEnv(record), model);
+        var model = JsonRead.AsString(record["model"]);
+        var argv = Argv(ApprovalMode(JsonRead.AsString(record["mode"])), model, JsonRead.Str(record["sid"]), Dirs(record));
+        return AcpLaunch("qwen", argv, JsonRead.Str(record["cwd"]), TurnEnv(record), model);
     }
 
     /// <summary>
@@ -75,7 +75,7 @@ public sealed class QwenCli(string root, HostedSeams? seams = null) : HolderCli(
     public override JsonObject TurnEnv(JsonObject record)
     {
         var env = base.TurnEnv(record);
-        env[SettingsVariable] = SettingsPath(Py.Str(record["sid"]));
+        env[SettingsVariable] = SettingsPath(JsonRead.Str(record["sid"]));
         return env;
     }
 
@@ -86,17 +86,17 @@ public sealed class QwenCli(string root, HostedSeams? seams = null) : HolderCli(
 
     protected override void Prepare(JsonObject record)
     {
-        var sid = Py.Str(record["sid"]);
+        var sid = JsonRead.Str(record["sid"]);
         var job = HostedSessions.JobDir(sid, Home);
         var system = SystemSettings(job, Environment.GetEnvironmentVariable(SettingsVariable));
-        WriteFiles(job, Py.Str(Py.Or(record["instructions"], JsonValue.Create(string.Empty))), Settings(system, Seams.Aiflow()));
+        WriteFiles(job, JsonRead.Str(JsonRead.Or(record["instructions"], JsonValue.Create(string.Empty))), Settings(system, Seams.Aiflow()));
     }
 
     // the settings and the rules of a session in its job folder
     private static void WriteFiles(string job, string instructions, JsonObject settings)
     {
         Directory.CreateDirectory(job);
-        PyJson.Write(Path.Combine(job, "settings.json"), settings);
+        AiflowJson.Write(Path.Combine(job, "settings.json"), settings);
         File.WriteAllText(Path.Combine(job, "QWEN.md"), instructions);
     }
 
@@ -161,7 +161,7 @@ public sealed class QwenCli(string root, HostedSeams? seams = null) : HolderCli(
             : "/etc/qwen-code/settings.json";
         try
         {
-            return File.Exists(path) ? PyJson.Read(path) as JsonObject : null;
+            return File.Exists(path) ? AiflowJson.Read(path) as JsonObject : null;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
         {

@@ -19,7 +19,7 @@ public sealed class EventsTests : IDisposable
             Add(tid, "session");
         }
 
-        PyJson.Write(ServeFile.ServePath(_p.Store, "d"), new JsonObject { ["web"] = new JsonObject { ["port"] = 5190 } });
+        AiflowJson.Write(ServeFile.ServePath(_p.Store, "d"), new JsonObject { ["web"] = new JsonObject { ["port"] = 5190 } });
         Assert.Equal("a", Task(Submit(new JsonObject { ["task"] = "a" })));
         Assert.Equal("b", Task(Submit(new JsonObject { ["branch"] = "ai/b" })));
         Assert.Equal("c", Task(Submit(new JsonObject { ["path"] = Path.Combine(_p.Root, ".claude", "worktrees", "c", "src") })));
@@ -89,7 +89,7 @@ public sealed class EventsTests : IDisposable
         var woken = 0;
         var result = Events.Submit([_p.Root], new JsonObject { ["text"] = "x", ["task"] = "live" }, Home, () => woken++);
         Assert.Equal(1, woken);
-        Assert.Equal(PyPath.Pure(_p.Root), (string)result["project"]!);
+        Assert.Equal(RealPath.Pure(_p.Root), (string)result["project"]!);
         Events.Submit([_p.Root], new JsonObject { ["text"] = "x", ["task"] = "nope" }, Home, () => woken++);
         Assert.Equal(1, woken);
     }

@@ -10,7 +10,7 @@ namespace Aiflow.Queue.Tests.Dispatch;
 public sealed class ReviewQueueTests : ProjectCase
 {
     private List<string> InReview() =>
-        [.. Store.Tasks().Where(t => Py.Str(t["state"]) == "in_review").Select(t => Py.Str(t["id"])).Order(StringComparer.Ordinal)];
+        [.. Store.Tasks().Where(t => JsonRead.Str(t["state"]) == "in_review").Select(t => JsonRead.Str(t["id"])).Order(StringComparer.Ordinal)];
 
     private void Hold(string tid, string? reason = null)
     {
@@ -146,7 +146,7 @@ public sealed class ReviewQueueTests : ProjectCase
         var events = Tick();
         Assert.Equal("ready", State("a")); // the review did not start
         Assert.Contains("held", Kinds(events));
-        Assert.True(Py.Truthy(Task("a")["hold"]));
+        Assert.True(JsonRead.Truthy(Task("a")["hold"]));
         Store.Command(new JsonObject { ["cmd"] = "unhold", ["id"] = "a" });
         Tick();
         Assert.Equal("in_review", State("a"));
@@ -168,12 +168,12 @@ public sealed class ReviewQueueTests : ProjectCase
         ToReady("a", 1, files: ["a.py"]);
         Tick();
         Assert.Equal("in_review", State("a"));
-        PyJson.Write(Path.Combine(Store.Runs, "a", "review.json"),
+        AiflowJson.Write(Path.Combine(Store.Runs, "a", "review.json"),
             new JsonObject { ["status"] = "paused", ["reasons"] = new JsonArray("task_hold") });
         Report("a", "worker", "paused", 1);
         Tick();
         Assert.Equal("ready", State("a"));
-        Assert.Contains("задача была на паузе", Py.Str(((JsonArray)Task("a")["history"]!)[^1]!["note"]));
+        Assert.Contains("задача была на паузе", JsonRead.Str(((JsonArray)Task("a")["history"]!)[^1]!["note"]));
     }
 
     [Fact]
@@ -183,7 +183,7 @@ public sealed class ReviewQueueTests : ProjectCase
         Gh.CallRc = 1;
         Hold("a");
         Tick();
-        Assert.True(Py.Truthy(Task("a")["hold"]));
+        Assert.True(JsonRead.Truthy(Task("a")["hold"]));
         var log = File.ReadAllText(Path.Combine(Store.Runs, "a", "log.jsonl"));
         Assert.Contains("disable_auto_failed", log);
         Assert.Contains("gh failed", log);
@@ -227,7 +227,7 @@ public sealed class ReviewQueueTests : ProjectCase
         Gh.Prs[1]["state"] = "CLOSED";
         Tick();
         Assert.Equal("in_review", State("a"));
-        Assert.True(Py.Truthy(Task("a")["hold"]));
+        Assert.True(JsonRead.Truthy(Task("a")["hold"]));
     }
 
     [Fact]
@@ -296,7 +296,7 @@ public sealed class InReviewTests : ProjectCase
         Patch("a", new JsonObject { ["approved_at"] = Ago(61) });
         Tick();
         Assert.Equal("needs_human", State("a"));
-        Assert.Contains("одобрен, но не смержен", Py.Str(Task("a")["human_reason"]));
+        Assert.Contains("одобрен, но не смержен", JsonRead.Str(Task("a")["human_reason"]));
         Assert.Equal("in_review", State("b")); // the review queue went on
         Gh.Prs[1]["state"] = "MERGED";
         Tick();
@@ -306,7 +306,7 @@ public sealed class InReviewTests : ProjectCase
     [Fact]
     public void BoardStepFollowsTheApprovalTheCiAndTheHeadCommit()
     {
-        bool AwaitingMerge() => Py.Truthy(Task("a")["awaiting_merge"]);
+        bool AwaitingMerge() => JsonRead.Truthy(Task("a")["awaiting_merge"]);
 
         Start();
         Tick();
@@ -336,7 +336,7 @@ public sealed class InReviewTests : ProjectCase
         Gh.Prs[1]["statusCheckRollup"] = new JsonArray(new JsonObject { ["name"] = "build", ["conclusion"] = "FAILURE" });
         Tick();
         Tick();
-        Assert.Single(Claude.Resumed, r => Py.Str(r["prompt"]).Contains("CI checks failed", StringComparison.Ordinal));
+        Assert.Single(Claude.Resumed, r => JsonRead.Str(r["prompt"]).Contains("CI checks failed", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -364,7 +364,7 @@ public sealed class InReviewTests : ProjectCase
         var events = Tick();
         Assert.Contains("retry", Kinds(events));
         Assert.Contains(State("a"), new[] { "ready", "in_review" }); // the PR is back in the review queue
-        Assert.DoesNotContain(Claude.Resumed.Skip(before), r => Py.Str(r["prompt"]).Contains("CI", StringComparison.Ordinal));
+        Assert.DoesNotContain(Claude.Resumed.Skip(before), r => JsonRead.Str(r["prompt"]).Contains("CI", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -384,15 +384,15 @@ public sealed class InReviewTests : ProjectCase
             new JsonObject { ["context"] = "lint", ["state"] = "SUCCESS" });
         Tick();
         var t = Task("a");
-        Assert.Equal((1L, 1L), (Py.Int(t["ci"]!["failed"]), Py.Int(t["ci"]!["passed"])));
-        Assert.Equal("sha1", Py.Str(t["ci_checks"]!["sha"]));
-        Assert.Equal("https://example.test/o/r/pull/1/checks", Py.Str(t["ci_checks"]!["url"]));
+        Assert.Equal((1L, 1L), (JsonRead.Int(t["ci"]!["failed"]), JsonRead.Int(t["ci"]!["passed"])));
+        Assert.Equal("sha1", JsonRead.Str(t["ci_checks"]!["sha"]));
+        Assert.Equal("https://example.test/o/r/pull/1/checks", JsonRead.Str(t["ci_checks"]!["url"]));
         Assert.Equal([("unit", "failure", (long?)77), ("lint", "success", null)],
-            ((JsonArray)t["ci_checks"]!["jobs"]!).Select(j => (Py.Str(j!["name"]), Py.Str(j["status"]), Py.Int(j["run_id"]))));
+            ((JsonArray)t["ci_checks"]!["jobs"]!).Select(j => (JsonRead.Str(j!["name"]), JsonRead.Str(j["status"]), JsonRead.Int(j["run_id"]))));
         // a pass without checks (gh answered empty) does not erase the last known jobs
         Gh.Prs[1]["statusCheckRollup"] = new JsonArray();
         Tick();
-        Assert.Equal(["unit", "lint"], ((JsonArray)Task("a")["ci_checks"]!["jobs"]!).Select(j => Py.Str(j!["name"])));
+        Assert.Equal(["unit", "lint"], ((JsonArray)Task("a")["ci_checks"]!["jobs"]!).Select(j => JsonRead.Str(j!["name"])));
     }
 
     [Fact]
@@ -410,8 +410,8 @@ public sealed class InReviewTests : ProjectCase
         Report("a", "worker", "no_ci", 1, summary: NoCi);
         Tick();
         Assert.Equal("needs_human", State("a"));
-        Assert.Contains("Actions", Py.Str(Task("a")["human_action"]));
-        Assert.DoesNotContain("opencode", Py.Str(Task("a")["human_action"]));
+        Assert.Contains("Actions", JsonRead.Str(Task("a")["human_action"]));
+        Assert.DoesNotContain("opencode", JsonRead.Str(Task("a")["human_action"]));
     }
 
     [Fact]
@@ -474,7 +474,7 @@ public sealed class InReviewTests : ProjectCase
     {
         // the session ended its turn and waits for a background command that hung: it counts as busy, the review stands
         Start();
-        Assert.Equal("working", Py.Str(Claude.Sessions[WorkerSid("a")]["state"]));
+        Assert.Equal("working", JsonRead.Str(Claude.Sessions[WorkerSid("a")]["state"]));
         Age("a", 90);
         Tick();
         Assert.Equal("in_review", State("a")); // the wait for CI and the reviewer can last that long
@@ -482,8 +482,8 @@ public sealed class InReviewTests : ProjectCase
         ToReady("b", 2, files: ["a.py"]);
         Tick();
         Assert.Equal("needs_human", State("a"));
-        Assert.Contains("не двигается", Py.Str(Task("a")["human_reason"]));
-        Assert.Contains("зависла", Py.Str(Task("a")["human_action"]));
+        Assert.Contains("не двигается", JsonRead.Str(Task("a")["human_reason"]));
+        Assert.Contains("зависла", JsonRead.Str(Task("a")["human_action"]));
         Assert.Equal("in_review", State("b")); // the review queue is free again
     }
 
@@ -503,7 +503,7 @@ public sealed class InReviewTests : ProjectCase
         Start();
         Claude.FinishTurn(WorkerSid("a"));
         var approved = Store.ApprovedPath("a");
-        PyJson.Write(approved, new JsonObject { ["patch_id"] = "abc" });
+        AiflowJson.Write(approved, new JsonObject { ["patch_id"] = "abc" });
         Store.Command(new JsonObject { ["cmd"] = "amend", ["id"] = "a", ["text"] = "ещё кнопку" });
         Tick();
         Assert.Equal("in_progress", State("a"));
@@ -521,8 +521,8 @@ public sealed class InReviewTests : ProjectCase
         Store.Command(new JsonObject { ["cmd"] = "amend", ["id"] = "a", ["text"] = "раннер освободился, повтори ревью" });
         Tick();
         var woke = Assert.Single(Claude.Resumed.Skip(before));
-        Assert.Contains("раннер освободился", Py.Str(woke["prompt"]));
-        Assert.All((JsonArray)Task("a")["amendments"]!, a => Assert.True(Py.Truthy(a!["delivered_at"])));
+        Assert.Contains("раннер освободился", JsonRead.Str(woke["prompt"]));
+        Assert.All((JsonArray)Task("a")["amendments"]!, a => Assert.True(JsonRead.Truthy(a!["delivered_at"])));
     }
 }
 
@@ -584,7 +584,7 @@ public sealed class AutoReviewTests : ProjectCase
         Approve("a", 1);
         Tick();
         var t = Task("a");
-        Assert.Equal("sha1", Py.Str(t["approved_sha"]));
+        Assert.Equal("sha1", JsonRead.Str(t["approved_sha"]));
         Assert.False(t.ContainsKey("auto_review"));
         Assert.Empty(Claude.Resumed);
         Gh.Prs[1]["state"] = "MERGED";
@@ -601,7 +601,7 @@ public sealed class AutoReviewTests : ProjectCase
         FinishReview("changes_requested");
         Tick();
         Assert.Equal("in_review", State("a"));
-        var prompt = Py.Str(Assert.Single(Claude.Resumed)["prompt"]);
+        var prompt = JsonRead.Str(Assert.Single(Claude.Resumed)["prompt"]);
         Assert.Contains("changes_requested", prompt);
         Assert.Contains("review.json", prompt);
         Assert.False(Task("a").ContainsKey("auto_review"));
@@ -713,7 +713,7 @@ public sealed class AutoReviewTests : ProjectCase
         Gh.BehindBy = 2;
         Tick();
         Assert.Empty(Spawned);
-        var prompt = Py.Str(Claude.Resumed[0]["prompt"]);
+        var prompt = JsonRead.Str(Claude.Resumed[0]["prompt"]);
         Assert.Contains("git merge origin/", prompt);
         Assert.DoesNotContain("force-with-lease", prompt);
         Assert.Equal("in_review", State("a"));
@@ -775,7 +775,7 @@ public sealed class AutoReviewTests : ProjectCase
 public sealed class ReviewStartedByTheWorkerTests : ProjectCase
 {
     private void Running(string tid, long pid) =>
-        PyJson.Write(Path.Combine(Project.Root, ".aiflow", tid, "phase.json"), new JsonObject
+        AiflowJson.Write(Path.Combine(Project.Root, ".aiflow", tid, "phase.json"), new JsonObject
         {
             ["pid"] = pid,
             ["at"] = Ago(0),
@@ -798,7 +798,7 @@ public sealed class ReviewStartedByTheWorkerTests : ProjectCase
         Assert.Empty(Spawned); // no second review over the running one
         Approve("a", 5); // the result of the round is handled now
         Tick();
-        Assert.True(Py.Truthy(Task("a")["approved_sha"]));
+        Assert.True(JsonRead.Truthy(Task("a")["approved_sha"]));
     }
 
     [Fact]

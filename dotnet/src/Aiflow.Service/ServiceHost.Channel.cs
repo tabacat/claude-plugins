@@ -14,7 +14,7 @@ public sealed partial class ServiceHost
     /// </summary>
     public JsonObject Answer(JsonObject request)
     {
-        var cmd = Py.AsString(request["cmd"]);
+        var cmd = JsonRead.AsString(request["cmd"]);
         switch (cmd)
         {
             case "ping":
@@ -29,7 +29,7 @@ public sealed partial class ServiceHost
                     ["url"] = ServiceState.PanelUrl(ServiceState.Info()),
                 };
             case "show":
-                var url = Py.AsString(request["url"]) is { Length: > 0 } given ? given : ServiceState.PanelUrl(ServiceState.Info());
+                var url = JsonRead.AsString(request["url"]) is { Length: > 0 } given ? given : ServiceState.PanelUrl(ServiceState.Info());
                 if (url.Length == 0)
                 {
                     return ServiceChannel.Error("the panel is turned off");
@@ -42,14 +42,14 @@ public sealed partial class ServiceHost
 
                 return Show(url);
             case "panel_link":
-                var page = Py.AsString(request["url"]) is { Length: > 0 } asked ? asked : ServiceState.PanelUrl(ServiceState.Info());
+                var page = JsonRead.AsString(request["url"]) is { Length: > 0 } asked ? asked : ServiceState.PanelUrl(ServiceState.Info());
                 return page.Length == 0
                     ? ServiceChannel.Error("the panel is turned off")
                     : new JsonObject { ["ok"] = true, ["url"] = ServiceState.SignInLink(page) };
             case "hurry":
                 // a local event (a session turn, a review, a queue command): pass that project at once. An unknown
                 // root is not hurried; the reply says so.
-                var hurryRoot = Py.AsString(request["root"]) ?? string.Empty;
+                var hurryRoot = JsonRead.AsString(request["root"]) ?? string.Empty;
                 if (hurryRoot.Length == 0)
                 {
                     return ServiceChannel.Error("hurry needs a root");

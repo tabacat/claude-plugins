@@ -207,7 +207,7 @@ public sealed class HarnessCommandsTests : CliCase
         _plugins = "[]";
         var answer = Runner.Answer;
         Runner.Answer = call => call.Cmd.Contains("get") ? RecordingRunner.Result(call, 1) : answer(call);
-        var exe = Py.Str(Autostart.DesktopEntry(Desktop)["command"]);
+        var exe = JsonRead.Str(Autostart.DesktopEntry(Desktop)["command"]);
 
         var (code, _, stderr) = Run("mcp", "install", "--harness", "claude-code");
 

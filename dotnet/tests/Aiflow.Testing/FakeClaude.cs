@@ -55,7 +55,7 @@ public sealed class FakeClaude(TimeProvider? clock = null) : IAgentCli
     IReadOnlyDictionary<string, JsonObject> IAgentCli.Sessions() =>
         Sessions.ToDictionary(x => x.Key, x => (JsonObject)x.Value.DeepClone());
 
-    public string? SessionId(string sid) => Sessions.TryGetValue(sid, out var s) ? Py.AsString(s["sessionId"]) : null;
+    public string? SessionId(string sid) => Sessions.TryGetValue(sid, out var s) ? JsonRead.AsString(s["sessionId"]) : null;
 
     public (string? Sid, string Output) Launch(LaunchSpec spec)
     {
@@ -92,13 +92,13 @@ public sealed class FakeClaude(TimeProvider? clock = null) : IAgentCli
         // the newest one: an old session and the one that took its conversation have the same conversation id
         var key = Sessions.ContainsKey(sessionId)
             ? sessionId
-            : Sessions.LastOrDefault(s => Py.AsString(s.Value["sessionId"]) == sessionId).Key;
+            : Sessions.LastOrDefault(s => JsonRead.AsString(s.Value["sessionId"]) == sessionId).Key;
         if (key is null)
         {
             return (null, "no such session");
         }
 
-        var sid = HostedSessions.ToolOf(key) is null ? Add(spec.Name, Py.AsString(Sessions[key]["sessionId"])) : key;
+        var sid = HostedSessions.ToolOf(key) is null ? Add(spec.Name, JsonRead.AsString(Sessions[key]["sessionId"])) : key;
         Sessions[sid]["state"] = "working";
         var resumed = new JsonObject { ["sid"] = sid, ["prompt"] = prompt, ["model"] = spec.Model, ["effort"] = spec.Effort };
         if (spec.Window > 0)

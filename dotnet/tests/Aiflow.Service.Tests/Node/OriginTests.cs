@@ -64,9 +64,9 @@ public sealed class OriginTests : ServiceCase
         var (missing, raw) = NodeHttp.Request("GET", stub.Origin, "/nope", token: "t0k");
 
         Assert.Equal(200, code);
-        Assert.Matches("^[A-Za-z0-9_-]{43}$", Py.Str(data!["challenge"]));
+        Assert.Matches("^[A-Za-z0-9_-]{43}$", JsonRead.Str(data!["challenge"]));
         Assert.Equal(404, missing);
-        Assert.Equal("not_found", Py.Str(raw!["error"]));
+        Assert.Equal("not_found", JsonRead.Str(raw!["error"]));
         var requests = stub.Requests.ToList();
         Assert.All(requests, r => Assert.Equal("1", r.Headers["x-aiflow-protocol"]));
         Assert.All(requests, r => Assert.StartsWith("aiflow/", r.Headers["user-agent"], StringComparison.Ordinal));

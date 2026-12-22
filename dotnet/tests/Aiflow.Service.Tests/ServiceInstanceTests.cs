@@ -12,7 +12,7 @@ public sealed class ServiceInstanceTests : ServiceCase
 
     public ServiceInstanceTests()
     {
-        PyJson.Write(Path.Combine(Home, "config.json"), new JsonObject { ["ui_port"] = 0 });
+        AiflowJson.Write(Path.Combine(Home, "config.json"), new JsonObject { ["ui_port"] = 0 });
         Seams = Seams with
         {
             OpenWindow = url =>
@@ -75,15 +75,15 @@ public sealed class ServiceInstanceTests : ServiceCase
         var unknown = ServiceInstance.Send(Home, new JsonObject { ["cmd"] = "dance" })!;
         var notHttp = ServiceInstance.Send(Home, new JsonObject { ["cmd"] = "show", ["url"] = "file:///c:/x" })!;
 
-        Assert.Equal(Environment.ProcessId, Py.Int(ping["pid"]));
-        Assert.Equal("1.0.0", Py.Str(ping["version"]));
-        Assert.Equal(ServiceInstance.Session(), Py.Int(ping["session"]));
-        Assert.Equal(string.Empty, Py.Str(ping["url"])); // the panel is off
-        Assert.Equal("окно aiflow", Py.Str(show["how"]));
+        Assert.Equal(Environment.ProcessId, JsonRead.Int(ping["pid"]));
+        Assert.Equal("1.0.0", JsonRead.Str(ping["version"]));
+        Assert.Equal(ServiceInstance.Session(), JsonRead.Int(ping["session"]));
+        Assert.Equal(string.Empty, JsonRead.Str(ping["url"])); // the panel is off
+        Assert.Equal("окно aiflow", JsonRead.Str(show["how"]));
         Assert.Equal(["http://127.0.0.1:1/#t"], _opened);
         Assert.False(ServiceInstance.Ok(broken));
-        Assert.StartsWith("bad request", Py.Str(broken["error"]), StringComparison.Ordinal);
-        Assert.Equal("unknown command: dance", Py.Str(unknown["error"]));
+        Assert.StartsWith("bad request", JsonRead.Str(broken["error"]), StringComparison.Ordinal);
+        Assert.Equal("unknown command: dance", JsonRead.Str(unknown["error"]));
         Assert.False(ServiceInstance.Ok(notHttp));
         Assert.NotNull(ServiceInstance.Ping(Home)); // the server goes on
         Stop(host, serve);
@@ -97,7 +97,7 @@ public sealed class ServiceInstanceTests : ServiceCase
         var reply = ServiceInstance.Send(Home, new JsonObject { ["cmd"] = "panel_link" })!;
 
         Assert.False(ServiceInstance.Ok(reply));
-        Assert.Equal("the panel is turned off", Py.Str(reply["error"]));
+        Assert.Equal("the panel is turned off", JsonRead.Str(reply["error"]));
         Stop(host, serve);
     }
 
@@ -106,7 +106,7 @@ public sealed class ServiceInstanceTests : ServiceCase
     {
         FakeRunning(); // service.lock and service.json with the port 8765
         var host = new ServiceHost(Seams);
-        string Ask(string? url) => Py.Str(host.Answer(new JsonObject { ["cmd"] = "panel_link", ["url"] = url })["url"]);
+        string Ask(string? url) => JsonRead.Str(host.Answer(new JsonObject { ["cmd"] = "panel_link", ["url"] = url })["url"]);
 
         Assert.Matches(@"^http://127\.0\.0\.1:8765/signin\?code=[^#]+$", Ask(null));
         Assert.Matches(@"^http://127\.0\.0\.1:8765/signin\?code=[^#]+$", Ask("http://localhost:8765/"));
@@ -166,7 +166,7 @@ public sealed class ServiceInstanceTests : ServiceCase
 
         Assert.True(ServiceInstance.Ok(show));
         Assert.True(watch.Elapsed < ServiceHost.ShowWait + TimeSpan.FromSeconds(3));
-        Assert.Equal("окно открывается", Py.Str(show!["how"]));
+        Assert.Equal("окно открывается", JsonRead.Str(show!["how"]));
         slow.Set();
         Assert.True(NodeServerStub.WaitFor(() =>
         {
@@ -230,7 +230,7 @@ public sealed class ServiceInstanceTests : ServiceCase
         var serve = new Thread(() => host.Serve()) { IsBackground = true };
         serve.Start();
         Assert.True(NodeServerStub.WaitFor(
-            () => Py.Str(ServiceInstance.Ping(Home, TimeSpan.FromSeconds(1))?["version"]) == "1.0.0"
+            () => JsonRead.Str(ServiceInstance.Ping(Home, TimeSpan.FromSeconds(1))?["version"]) == "1.0.0"
                 && File.Exists(Path.Combine(Home, "service.json")),
             TimeSpan.FromSeconds(30)));
         return (host, serve);

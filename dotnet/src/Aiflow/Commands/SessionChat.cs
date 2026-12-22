@@ -53,7 +53,7 @@ internal sealed class SessionChat(string sid, HolderCli cli, string? home, TextW
     /// </summary>
     public bool Take(JsonObject e, Action<JsonObject> print)
     {
-        switch (Py.AsString(e["kind"]))
+        switch (JsonRead.AsString(e["kind"]))
         {
             case "ask":
                 Open(e);
@@ -99,7 +99,7 @@ internal sealed class SessionChat(string sid, HolderCli cli, string? home, TextW
         }
 
         // the log may still show an ask that nobody waits for any more (the holder died): then the text is a message
-        if (_ask is not null && Py.AsString(HostedSessions.Read(sid, home)?["status"]) == HostedSessions.Waiting)
+        if (_ask is not null && JsonRead.AsString(HostedSessions.Read(sid, home)?["status"]) == HostedSessions.Waiting)
         {
             Answer(text);
             return;
@@ -115,15 +115,15 @@ internal sealed class SessionChat(string sid, HolderCli cli, string? home, TextW
         _shown = false;
         _answers.Clear();
         _questions = [.. (e["questions"] as JsonArray ?? []).OfType<JsonObject>().Select(q =>
-            (Py.AsString(q["text"]) is { Length: > 0 } text ? text : Py.AsString(q["header"]) ?? string.Empty, Options(q), Py.Truthy(q["multiple"])))];
+            (JsonRead.AsString(q["text"]) is { Length: > 0 } text ? text : JsonRead.AsString(q["header"]) ?? string.Empty, Options(q), JsonRead.Truthy(q["multiple"])))];
         if (_questions.Count == 0)
         {
-            _questions = [(Py.AsString(e["text"]) ?? string.Empty, Options(e), false)];
+            _questions = [(JsonRead.AsString(e["text"]) ?? string.Empty, Options(e), false)];
         }
     }
 
     private static List<string> Options(JsonObject o) =>
-        [.. (o["options"] as JsonArray ?? []).Select(x => Py.Str(x)).Where(x => x.Length > 0)];
+        [.. (o["options"] as JsonArray ?? []).Select(x => JsonRead.Str(x)).Where(x => x.Length > 0)];
 
     private void ShowQuestion()
     {
@@ -145,10 +145,10 @@ internal sealed class SessionChat(string sid, HolderCli cli, string? home, TextW
 
     private void Answer(string text)
     {
-        var askId = Py.Str(_ask!["id"]);
+        var askId = JsonRead.Str(_ask!["id"]);
         var (_, options, multiple) = _questions[_answers.Count];
         var picked = Picked(text, options, multiple);
-        if (Py.AsString(_ask["ask_kind"]) == "permission")
+        if (JsonRead.AsString(_ask["ask_kind"]) == "permission")
         {
             Answered(picked is null ? cli.Answer(sid, askId, "reject", text) : cli.Answer(sid, askId, picked[0], null));
             return;

@@ -25,7 +25,7 @@ public static class InitCommand
         }
 
         c.Print(L("Готово:", "Done:") + "\n  " + string.Join("\n  ", created));
-        var b = Py.Str(store.Config()["base_branch"]);
+        var b = JsonRead.Str(store.Config()["base_branch"]);
         c.Print(L("\nДальше:\n"
             + "  1. Впишите модель ревьюера в .aiflow/config.json → reviewer_model (opencode models deepseek).\n"
             + $"  2. Заполните .github/workflows/ci.yml и сделайте job обязательной проверкой для {b}.\n"

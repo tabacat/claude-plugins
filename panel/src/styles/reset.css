@@ -1,0 +1,11 @@
+/* Element defaults. Everything else is in the scoped styles of the components. */
+* { box-sizing: border-box; }
+/* Stronger than any `display` of a component. */
+[hidden] { display: none !important; }
+html, body { margin: 0; background: var(--bg); color: var(--ink); font-family: var(--font); font-size: 14px; line-height: 1.45; }
+a { color: inherit; text-underline-offset: 3px; }
+/* An outline: a box-shadow of the element itself would hide the ring. */
+:focus-visible { outline: 2px solid var(--run); outline-offset: 2px; }
+input, select, textarea { font: inherit; font-size: 13.5px; color: var(--ink); background: var(--surface); border: 1px solid var(--line-strong); border-radius: 8px; }
+input:focus-visible, select:focus-visible, textarea:focus-visible { border-color: var(--run); }
+code { font-family: var(--mono); font-size: .92em; }

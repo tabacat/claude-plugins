@@ -40,7 +40,7 @@ public static partial class CiChecks
             return value.GetValueKind() == JsonValueKind.True;
         }
 
-        var text = node is null && !cfg.ContainsKey("require_ci") ? "auto" : Py.Str(node).ToLowerInvariant();
+        var text = node is null && !cfg.ContainsKey("require_ci") ? "auto" : JsonRead.Str(node).ToLowerInvariant();
         if (text is "true" or "false")
         {
             return text == "true";
@@ -66,7 +66,7 @@ public static partial class CiChecks
             throw new ReviewError("gh pr checks: " + ReviewRunner.Head(body, 300));
         }
 
-        return [.. ((JsonArray)PyJson.Parse(text)!).OfType<JsonObject>()];
+        return [.. ((JsonArray)AiflowJson.Parse(text)!).OfType<JsonObject>()];
     }
 
     /// <summary>
@@ -172,20 +172,20 @@ public static partial class CiChecks
         {
             var branchName = (r.GhJson("pr", "view", pr.ToString(System.Globalization.CultureInfo.InvariantCulture), "--json", "headRefName") as JsonObject)?["headRefName"];
             var tree = ((r.GhJson("api", $"repos/{r.Repo}/git/commits/{head}") as JsonObject)?["tree"] as JsonObject)?["sha"];
-            if (!Py.Truthy(branchName) || !Py.Truthy(tree))
+            if (!JsonRead.Truthy(branchName) || !JsonRead.Truthy(tree))
             {
                 return null;
             }
 
             var created = (r.GhJson("api", "--method", "POST", $"repos/{r.Repo}/git/commits", "-f", $"message={KickMessage}",
-                "-f", $"tree={Py.Str(tree)}", "-f", $"parents[]={head}") as JsonObject)?["sha"];
-            if (!Py.Truthy(created))
+                "-f", $"tree={JsonRead.Str(tree)}", "-f", $"parents[]={head}") as JsonObject)?["sha"];
+            if (!JsonRead.Truthy(created))
             {
                 return null;
             }
 
-            branch = Py.Str(branchName);
-            neu = Py.Str(created);
+            branch = JsonRead.Str(branchName);
+            neu = JsonRead.Str(created);
             r.GhRun(["api", "--method", "PATCH", $"repos/{r.Repo}/git/refs/heads/{branch}", "-f", $"sha={neu}", "-F", "force=false"]);
         }
         catch (Exception e) when (e is ReviewError or JsonException or RunTimeoutException or InvalidCastException)
@@ -223,7 +223,7 @@ public static partial class CiChecks
         var result = new Dictionary<string, InfraRun>();
         foreach (var c in failed)
         {
-            var m = Ci.RunUrlRegex().Match(Py.Str(Py.Or(c["link"], JsonValue.Create(string.Empty))));
+            var m = Ci.RunUrlRegex().Match(JsonRead.Str(JsonRead.Or(c["link"], JsonValue.Create(string.Empty))));
             if (!m.Success)
             {
                 return [];
@@ -242,7 +242,7 @@ public static partial class CiChecks
             JsonArray jobs;
             try
             {
-                jobs = p.ExitCode == 0 ? PyJson.Parse(p.Stdout.Length > 0 ? p.Stdout : "[]") as JsonArray ?? [] : [];
+                jobs = p.ExitCode == 0 ? AiflowJson.Parse(p.Stdout.Length > 0 ? p.Stdout : "[]") as JsonArray ?? [] : [];
             }
             catch (JsonException)
             {
@@ -250,13 +250,13 @@ public static partial class CiChecks
             }
 
             var objects = jobs.OfType<JsonObject>().ToList();
-            if (objects.Count == 0 || objects.Any(j => Py.Truthy(j["failed"])))
+            if (objects.Count == 0 || objects.Any(j => JsonRead.Truthy(j["failed"])))
             {
                 return [];
             }
 
-            var runners = string.Join(", ", Py.Sorted(objects.Where(j => Py.Truthy(j["runner"])).Select(j => Py.Str(j["runner"])).Distinct()));
-            List<string> names = [.. objects.Select(j => Py.Str(j["name"]))];
+            var runners = string.Join(", ", TextTools.Sorted(objects.Where(j => JsonRead.Truthy(j["runner"])).Select(j => JsonRead.Str(j["runner"])).Distinct()));
+            List<string> names = [.. objects.Select(j => JsonRead.Str(j["name"]))];
             result[id] = new InfraRun(string.Join(", ", names) + (runners.Length > 0 ? $" ({runners})" : string.Empty), names);
         }
 
@@ -277,7 +277,7 @@ public static partial class CiChecks
         List<string> passed;
         try
         {
-            passed = [.. ReadChecks(r, pr).Where(c => Bucket(c) == "pass").Select(c => Py.Str(c["name"]))];
+            passed = [.. ReadChecks(r, pr).Where(c => Bucket(c) == "pass").Select(c => JsonRead.Str(c["name"]))];
         }
         catch (Exception e) when (e is ReviewError or RunTimeoutException or JsonException)
         {
@@ -294,7 +294,7 @@ public static partial class CiChecks
         var seen = new HashSet<string>();
         foreach (var c in failed)
         {
-            var m = Ci.RunUrlRegex().Match(Py.Str(Py.Or(c["link"], JsonValue.Create(string.Empty))));
+            var m = Ci.RunUrlRegex().Match(JsonRead.Str(JsonRead.Or(c["link"], JsonValue.Create(string.Empty))));
             if (!m.Success || !seen.Add(m.Groups[1].Value))
             {
                 continue;
@@ -302,7 +302,7 @@ public static partial class CiChecks
 
             var p = r.GhRun(["run", "view", m.Groups[1].Value, "--log-failed"], check: false, timeout: 120);
             var log = p.Stdout.Length > 0 ? p.Stdout : p.Stderr;
-            parts.Add($"## {Py.Str(Py.Or(c["workflow"], JsonValue.Create(string.Empty)))} / {Py.Str(c["name"])}\n" + Tail(log, budget));
+            parts.Add($"## {JsonRead.Str(JsonRead.Or(c["workflow"], JsonValue.Create(string.Empty)))} / {JsonRead.Str(c["name"])}\n" + Tail(log, budget));
         }
 
         return Tail(string.Join("\n\n", parts), budget);
@@ -310,7 +310,7 @@ public static partial class CiChecks
 
     private static string Tail(string s, int n) => s.Length <= n ? s : s[^n..];
 
-    private static string? Bucket(JsonObject c) => Py.AsString(c["bucket"]);
+    private static string? Bucket(JsonObject c) => JsonRead.AsString(c["bucket"]);
 
     [GeneratedRegex(@"^.*\.y.*ml$", RegexOptions.CultureInvariant | RegexOptions.Singleline)]
     private static partial Regex WorkflowName();

@@ -197,7 +197,7 @@ public sealed class TranscriptUsageCache(int limit)
 
     private static bool Add(OrderedDictionary<string, SessionMessage> messages, string path, ReadOnlySpan<byte> line, int number)
     {
-        if (line.IndexOf("\"usage\""u8) < 0 || !PyJson.TryParse(Utf8.GetString(line), out var node))
+        if (line.IndexOf("\"usage\""u8) < 0 || !AiflowJson.TryParse(Utf8.GetString(line), out var node))
         {
             return false; // without usage: not parsed, most lines are such
         }
@@ -207,14 +207,14 @@ public sealed class TranscriptUsageCache(int limit)
             return false;
         }
 
-        var model = Py.Truthy(msg["model"]) ? Py.Str(msg["model"]) : "?";
+        var model = JsonRead.Truthy(msg["model"]) ? JsonRead.Str(msg["model"]) : "?";
         if (model == "<synthetic>")
         {
             return false;
         }
 
-        var id = Py.Truthy(msg["id"]) ? Py.Str(msg["id"]) : $"{path}:{number}";
-        messages[id] = Transcripts.MessageOf(string.Intern(model), usage, Py.AsString(obj["timestamp"]));
+        var id = JsonRead.Truthy(msg["id"]) ? JsonRead.Str(msg["id"]) : $"{path}:{number}";
+        messages[id] = Transcripts.MessageOf(string.Intern(model), usage, JsonRead.AsString(obj["timestamp"]));
         return true;
     }
 

@@ -101,7 +101,7 @@ public sealed class FakeCodex
         var record = HostedSessions.Read(sid, Seams.Home);
         var message = _accepted.Remove(sid, out var accepted) ? accepted : (null, "queue");
         HolderTurn(sid, message.Text, message.Source);
-        if (!KeepHolder && Py.Int(record?["pid"]) is { } pid)
+        if (!KeepHolder && JsonRead.Int(record?["pid"]) is { } pid)
         {
             Live.Remove(pid);
             HostedSessions.Update(sid, r => r["holder"] = null, Seams.Home);
@@ -157,13 +157,13 @@ public sealed class FakeCodex
     private JsonObject HolderCommand(JsonObject record, JsonObject command)
     {
         Channel.Add((JsonObject)command.DeepClone());
-        if (Py.AsString(command["cmd"]) == "send")
+        if (JsonRead.AsString(command["cmd"]) == "send")
         {
-            var sid = Py.Str(record["sid"]);
+            var sid = JsonRead.Str(record["sid"]);
             Turns.Add(new JsonObject { ["sid"] = sid, ["prompt"] = command["text"]?.DeepClone(), ["source"] = command["source"]?.DeepClone() });
             if (RunTurns)
             {
-                HolderTurn(sid, Py.AsString(command["text"]), Py.AsString(command["source"]) ?? "queue");
+                HolderTurn(sid, JsonRead.AsString(command["text"]), JsonRead.AsString(command["source"]) ?? "queue");
             }
         }
 
@@ -177,7 +177,7 @@ public sealed class FakeCodex
         var old = File.Exists(log) ? File.ReadAllLines(log).Where(l => l.Length > 0).ToList() : [];
         var turn = old.Count(l => l.Contains("\"turn_start\"", StringComparison.Ordinal)) + 1;
         var seq = old.Count;
-        var model = Py.AsString((HostedSessions.Read(sid, Seams.Home)?["launch"] as JsonObject)?["model"]);
+        var model = JsonRead.AsString((HostedSessions.Read(sid, Seams.Home)?["launch"] as JsonObject)?["model"]);
         var at = Time.Iso();
         var lines = new List<JsonObject>
         {
@@ -226,7 +226,7 @@ public sealed class FakeCodex
                     row[k] = v?.DeepClone();
                 }
 
-                writer.Write(PyJson.Line(row) + "\n");
+                writer.Write(AiflowJson.Line(row) + "\n");
             }
         }
 

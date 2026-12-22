@@ -35,8 +35,8 @@ public static class Formats
 
     /// <summary><c>fmt_tokens</c>: <c>999</c>, <c>1k</c>, <c>1.5M</c>.</summary>
     public static string Tokens(long n) =>
-        n >= 1_000_000 ? Py.Fixed(n / 1_000_000.0, 1) + "M"
-        : n >= 1000 ? Py.Fixed(n / 1000.0, 0) + "k"
+        n >= 1_000_000 ? ExactNumbers.Fixed(n / 1_000_000.0, 1) + "M"
+        : n >= 1000 ? ExactNumbers.Fixed(n / 1000.0, 0) + "k"
         : n.ToString(CultureInfo.InvariantCulture);
 
     /// <summary>
@@ -60,7 +60,7 @@ public static class Formats
             total[k] = sum;
         }
 
-        return Usage.CacheHitRate(total) is { } rate ? Py.Fixed(rate, 1) + "%" : "—";
+        return Usage.CacheHitRate(total) is { } rate ? ExactNumbers.Fixed(rate, 1) + "%" : "—";
     }
 
     /// <summary><c>fmt_hours</c>: minutes below an hour, hours below 48, days after that.</summary>
@@ -73,20 +73,20 @@ public static class Formats
 
         if (hours < 1)
         {
-            var minutes = Py.Fixed(hours * 60, 0);
+            var minutes = ExactNumbers.Fixed(hours * 60, 0);
             return Lang.L($"{minutes} мин", $"{minutes} min");
         }
 
         if (hours < 48)
         {
-            var text = Py.Fixed(hours, 1);
+            var text = ExactNumbers.Fixed(hours, 1);
             return Lang.L($"{text} ч", $"{text} h");
         }
 
-        var days = Py.Fixed(hours / 24, 1);
+        var days = ExactNumbers.Fixed(hours / 24, 1);
         return Lang.L($"{days} дн", $"{days} d");
     }
 
     /// <summary><c>int(x or 0)</c> of a JSON value; a value Python cannot convert (never written by the engine) is 0.</summary>
-    internal static long Count(JsonNode? node) => Py.Truthy(node) ? Py.Int(node) ?? 0 : 0;
+    internal static long Count(JsonNode? node) => JsonRead.Truthy(node) ? JsonRead.Int(node) ?? 0 : 0;
 }

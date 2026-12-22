@@ -13,7 +13,7 @@ public sealed class SubagentTranscriptTests : IDisposable
 
     public SubagentTranscriptTests()
     {
-        var call = PyJson.Line(new JsonObject
+        var call = AiflowJson.Line(new JsonObject
         {
             ["type"] = "assistant",
             ["timestamp"] = "2026-12-08T16:17:00Z",
@@ -34,7 +34,7 @@ public sealed class SubagentTranscriptTests : IDisposable
         _env.Transcript("s-new.jsonl", call);
         _env.Transcript("s-old/subagents/agent-a1b2c3d4.jsonl", string.Join("\n",
             Said("user", "where is the HTTP path"),
-            PyJson.Line(new JsonObject
+            AiflowJson.Line(new JsonObject
             {
                 ["type"] = "assistant",
                 ["timestamp"] = "2026-12-08T16:17:05Z",
@@ -63,7 +63,7 @@ public sealed class SubagentTranscriptTests : IDisposable
         var (messages, _) = Transcripts.Messages("s-new", related: ["s-old", "s-new"]);
         Assert.Equal(
             ["""{"who": "tool", "at": "2026-12-08T16:17:00Z", "text": "Agent Explore: Find the HTTP path", "agent": "a1b2c3d4"}"""],
-            messages.Select(m => PyJson.Line(m)));
+            messages.Select(m => AiflowJson.Line(m)));
 
         var (sub, total, found) = Transcripts.SubagentMessages("a1b2c3d4", ["s-old"]);
         Assert.True(found);
@@ -86,7 +86,7 @@ public sealed class SubagentTranscriptTests : IDisposable
         Assert.Equal("Agent Explore: Find the HTTP path", (string)messages[0]["text"]!);
     }
 
-    private static string Said(string who, string text) => PyJson.Line(new JsonObject
+    private static string Said(string who, string text) => AiflowJson.Line(new JsonObject
     {
         ["type"] = who,
         ["timestamp"] = "2026-12-08T16:17:01Z",

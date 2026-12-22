@@ -17,7 +17,7 @@ public sealed class ClaudeHolderTests : IDisposable
     private ReviewerSpec Spec(string model = "sonnet", string effort = "high") => new("claude-0000abcd", "reviewer", "Only read.\n",
         [Path.Combine(_env.Dir, "design")], model, effort, new Dictionary<string, string> { ["GH_TOKEN"] = "" }, _env.Dir);
 
-    private static List<string> Texts(JsonNode? list) => [.. ((JsonArray)list!).Select(x => Py.Str(x))];
+    private static List<string> Texts(JsonNode? list) => [.. ((JsonArray)list!).Select(x => JsonRead.Str(x))];
 
     [Fact]
     public void A_reviewer_launch_of_claude_only_reads_and_never_asks()
@@ -26,13 +26,13 @@ public sealed class ClaudeHolderTests : IDisposable
 
         var launch = ((HolderCli)fake.Cli).ReviewerLaunch(Spec())!;
 
-        Assert.Equal(("claude", _env.Dir), (Py.Str(launch["harness"]), Py.Str(launch["cwd"])));
+        Assert.Equal(("claude", _env.Dir), (JsonRead.Str(launch["harness"]), JsonRead.Str(launch["cwd"])));
         Assert.Equal(["/fake/bin/claude"], Texts(launch["serve_argv"]));
         var options = (JsonObject)launch["claude"]!;
         Assert.Equal(("dontAsk", "sonnet", "high"),
-            (Py.Str(options["permissionMode"]), Py.Str(options["model"]), Py.Str(options["effort"])));
+            (JsonRead.Str(options["permissionMode"]), JsonRead.Str(options["model"]), JsonRead.Str(options["effort"])));
         Assert.Equal(("claude_code", "Only read.\n"),
-            (Py.Str(options["systemPrompt"]!["preset"]), Py.Str(options["systemPrompt"]!["append"])));
+            (JsonRead.Str(options["systemPrompt"]!["preset"]), JsonRead.Str(options["systemPrompt"]!["append"])));
         Assert.Equal([Path.Combine(_env.Dir, "design")], Texts(options["additionalDirectories"]));
         Assert.False(options.ContainsKey("agent"));
 
@@ -56,7 +56,7 @@ public sealed class ClaudeHolderTests : IDisposable
         // an empty list, not an absent one: without the list the holder loads every settings file
         Assert.Empty(Assert.IsType<JsonArray>(launch["claude"]!["settingSources"]));
         Assert.True((bool)launch["claude"]!["strictMcpConfig"]!);
-        Assert.Equal("1", Py.Str(launch["env"]!["CLAUDE_CODE_DISABLE_AUTO_MEMORY"]));
+        Assert.Equal("1", JsonRead.Str(launch["env"]!["CLAUDE_CODE_DISABLE_AUTO_MEMORY"]));
     }
 
     [Fact]
@@ -81,8 +81,8 @@ public sealed class ClaudeHolderTests : IDisposable
         var env = ((HolderCli)fake.Cli).ReviewerLaunch(Spec())!["env"]!;
 
         // "" removes the variable that the holder inherits
-        Assert.All(["GH_TOKEN", "AIFLOW_SESSION", "CLAUDE_CODE_SESSION_ID"], name => Assert.Equal(string.Empty, Py.AsString(env[name])));
-        Assert.Equal(HostedSessions.JobDir("claude-0000abcd", fake.Seams.Home), Py.Str(env["CLAUDE_JOB_DIR"]));
+        Assert.All(["GH_TOKEN", "AIFLOW_SESSION", "CLAUDE_CODE_SESSION_ID"], name => Assert.Equal(string.Empty, JsonRead.AsString(env[name])));
+        Assert.Equal(HostedSessions.JobDir("claude-0000abcd", fake.Seams.Home), JsonRead.Str(env["CLAUDE_JOB_DIR"]));
     }
 
     [Fact]
@@ -129,7 +129,7 @@ public sealed class ClaudeHolderTests : IDisposable
         var program = Path.GetFullPath(Path.Combine(package, bin));
         Directory.CreateDirectory(Path.GetDirectoryName(program)!);
         File.WriteAllText(program, string.Empty);
-        PyJson.Write(Path.Combine(package, "package.json"), new JsonObject { ["bin"] = new JsonObject { ["claude"] = bin } });
+        AiflowJson.Write(Path.Combine(package, "package.json"), new JsonObject { ["bin"] = new JsonObject { ["claude"] = bin } });
         var shim = Path.Combine(_env.Dir, "npm", "claude.cmd");
         File.WriteAllText(shim, string.Empty);
         var seams = Fake().Seams with

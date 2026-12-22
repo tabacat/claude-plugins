@@ -17,7 +17,7 @@ internal sealed class RefusingStub : NodeServerStub
 /// <summary><c>enroll</c>: silent, its codes and the files it writes.</summary>
 public sealed class EnrollTests : ServiceCase
 {
-    private static JsonObject Read(string name) => (JsonObject)PyJson.Read(NodeFiles.FileOf(name))!;
+    private static JsonObject Read(string name) => (JsonObject)AiflowJson.Read(NodeFiles.FileOf(name))!;
 
     private EnrollResult Enroll(string origin, string? name = "box", bool fresh = false)
     {
@@ -54,10 +54,10 @@ public sealed class EnrollTests : ServiceCase
         var node = Read("node.json");
         Assert.Equal(["origin", "name", "node_id", "joined_at"], node.Select(p => p.Key));
         Assert.Equal((stub.Origin, "box", r.NodeId, "2026-03-01T10:00:00Z"),
-            (Py.Str(node["origin"]), Py.Str(node["name"]), Py.Str(node["node_id"]), Py.Str(node["joined_at"])));
+            (JsonRead.Str(node["origin"]), JsonRead.Str(node["name"]), JsonRead.Str(node["node_id"]), JsonRead.Str(node["joined_at"])));
         var status = Read("status.json");
-        Assert.Equal("pending", Py.Str(status["status"]));
-        Assert.Equal("2026-03-01T10:00:00Z", Py.Str(status["last_ok_at"]));
+        Assert.Equal("pending", JsonRead.Str(status["status"]));
+        Assert.Equal("2026-03-01T10:00:00Z", JsonRead.Str(status["last_ok_at"]));
         Assert.Null(status["last_error"]);
         Assert.Equal(["/node/v1/challenge", "/node/v1/enroll"], stub.Requests.Select(q => q.Path));
         Assert.All(stub.Requests, q => Assert.Equal("1", q.Headers["x-aiflow-protocol"]));
@@ -79,7 +79,7 @@ public sealed class EnrollTests : ServiceCase
         Assert.Equal("нода уже одобрена на сервере", r.Message);
         var status = Read("status.json");
         Assert.Equal((41L, "2026-03-01T09:00:00Z", "approved"),
-            (Py.Int(status["seq"]), Py.Str(status["last_state_at"]), Py.Str(status["status"])));
+            (JsonRead.Int(status["seq"]), JsonRead.Str(status["last_state_at"]), JsonRead.Str(status["status"])));
     }
 
     [Fact]
@@ -94,8 +94,8 @@ public sealed class EnrollTests : ServiceCase
         Assert.Equal((3, "revoked", first.NodeId), (r.Code, r.Status, r.NodeId));
         Assert.Equal("сервер отозвал эту ноду; следующий join создаст новый ключ", r.Message);
         var status = Read("status.json");
-        Assert.Equal("revoked", Py.Str(status["status"]));
-        Assert.Equal("revoked", Py.Str(status["last_error"]!["message"]));
+        Assert.Equal("revoked", JsonRead.Str(status["status"]));
+        Assert.Equal("revoked", JsonRead.Str(status["last_error"]!["message"]));
 
         var again = Enroll(stub.Origin);
 

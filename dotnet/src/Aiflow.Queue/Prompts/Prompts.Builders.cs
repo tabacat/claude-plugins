@@ -40,15 +40,15 @@ public static partial class Prompts
     /// <summary><c>planner_prompt</c>: the first message of the planner of a task.</summary>
     public static string PlannerPrompt(Store store, JsonObject t, JsonObject cfg)
     {
-        var tid = Py.Str(t["id"]);
-        var noCheck = Py.Str(Py.Or(cfg["plan_check"], "off")).ToLowerInvariant() == "off";
+        var tid = JsonRead.Str(t["id"]);
+        var noCheck = JsonRead.Str(JsonRead.Or(cfg["plan_check"], "off")).ToLowerInvariant() == "off";
         return WithSearchRule(
             $"aiflow task {tid}: {Get(t, "title")}\n"
             + TaskText(store, t) + UserMessageNote(t)
-            + $"Base branch: {Py.Str(cfg["base_branch"])}. Task branch: ai/{tid}.\n"
+            + $"Base branch: {JsonRead.Str(cfg["base_branch"])}. Task branch: ai/{tid}.\n"
             + DepsNote(store, t) + SplitNote(store, t) + NeighboursNote(store, tid) + GoalNote(store, t, cfg, "planner")
             + PlannerProtectedNote(t, cfg)
-            + (Py.Truthy(t["interactive"])
+            + (JsonRead.Truthy(t["interactive"])
                 ? "This task is interactive: the worker works on it together with the user in its session. Do not take the "
                   + "route \"do it yourself\": make a plan or delegate.\n"
                 : string.Empty)
@@ -88,12 +88,12 @@ public static partial class Prompts
         var findings = Items(result["findings"]).Select((node, i) =>
         {
             var f = node as JsonObject ?? [];
-            return $"{i + 1}. [{Py.Str(f["severity"])}]"
-                + (Py.Truthy(f["section"]) ? $" ({Py.Str(f["section"])})" : string.Empty)
+            return $"{i + 1}. [{JsonRead.Str(f["severity"])}]"
+                + (JsonRead.Truthy(f["section"]) ? $" ({JsonRead.Str(f["section"])})" : string.Empty)
                 + $" {Get(f, "text")}";
         });
-        var pr = Py.Str(t["pr"]);
-        var id = Py.Str(t["id"]);
+        var pr = JsonRead.Str(t["pr"]);
+        var id = JsonRead.Str(t["id"]);
         return $"Another model reviewed your plan in PR #{pr} (task {id}) before the user sees it. Its findings:\n\n"
             + $"{string.Join("\n", findings)}\n\n"
             + "Obey the section \"Plan check\" of the plan rules. For each finding: check it against the code, then fix "
@@ -118,8 +118,8 @@ public static partial class Prompts
             var author = c.TryGetPropertyValue("author", out var a) ? a as JsonObject : [];
             return $"- {(author is null ? "?" : Get(author, "login", "?"))} ({Get(c, "createdAt")}):\n{Get(c, "body").Trim()}";
         }));
-        var pr = Py.Str(t["pr"]);
-        var id = Py.Str(t["id"]);
+        var pr = JsonRead.Str(t["pr"]);
+        var id = JsonRead.Str(t["id"]);
         return $"New comments on the plan in PR #{pr} (task {id}):\n\n{quoted}\n\n"
             + "Include them: update the plan in the PR description (gh pr edit --body-file), add a line to "
             + "\"Plan change history\", and reply in the PR with one comment whose first line is <!-- aiflow:planner -->. "
@@ -130,10 +130,10 @@ public static partial class Prompts
     /// <summary><c>worker_prompt</c>: the first message of the worker of a planned task. <paramref name="retry"/>: a new attempt after a stop.</summary>
     public static string WorkerPrompt(Store store, JsonObject t, JsonObject cfg, bool retry = false)
     {
-        var id = Py.Str(t["id"]);
-        var pr = Py.Str(t["pr"]);
+        var id = JsonRead.Str(t["id"]);
+        var pr = JsonRead.Str(t["pr"]);
         var text = $"aiflow task {id}: {Get(t, "title")}\n"
-            + $"PR #{pr}, branch ai/{id}, base branch {Py.Str(cfg["base_branch"])}. "
+            + $"PR #{pr}, branch ai/{id}, base branch {JsonRead.Str(cfg["base_branch"])}. "
             + $"The plan is in the PR description (gh pr view {pr}). Task file: {store.TaskPath(id)}.\n";
         if (File.Exists(store.NotesPath(id)))
         {
@@ -146,9 +146,9 @@ public static partial class Prompts
         text += DepsNote(store, t).TrimStart('\n') + GoalNote(store, t, cfg, "worker") + ProtectedNote(t, cfg);
         if (retry)
         {
-            var rep = Py.Or(store.Report(id), new JsonObject());
+            var rep = JsonRead.Or(store.Report(id), new JsonObject());
             text += "This is a new attempt after a stop. Read the open review threads in the PR and the last report: "
-                + $"{PyJson.Line(rep)}\n"
+                + $"{AiflowJson.Line(rep)}\n"
                 + "If the PR was already in review, fix the open blocking findings and report ready_for_review again.\n";
         }
 
@@ -165,15 +165,15 @@ public static partial class Prompts
     public static string BaseFixText(string baseBranch, JsonObject run, string log, IEnumerable<JsonObject> recent, long reruns)
     {
         var merged = string.Join("\n", recent.Select(t =>
-            $"- {Py.Str(t["id"])}: {Get(t, "title")}" + (Py.Truthy(t["pr"]) ? $", PR #{Py.Str(t["pr"])}" : string.Empty)));
-        var runId = Py.Str(Py.Or(run["databaseId"], "<run id>"));
+            $"- {JsonRead.Str(t["id"])}: {Get(t, "title")}" + (JsonRead.Truthy(t["pr"]) ? $", PR #{JsonRead.Str(t["pr"])}" : string.Empty)));
+        var runId = JsonRead.Str(JsonRead.Or(run["databaseId"], "<run id>"));
         string?[] lines =
         [
             $"The CI of the base branch {baseBranch} is red after a merge. The aiflow queue is stopped until it is green again. "
                 + "Make it green.",
             string.Empty,
             $"Failed run: {StrOr(run["url"])}",
-            $"Commit: {StrOr(run["headSha"])}" + (Py.Truthy(run["displayTitle"]) ? $" ({Py.Str(run["displayTitle"])})" : string.Empty),
+            $"Commit: {StrOr(run["headSha"])}" + (JsonRead.Truthy(run["displayTitle"]) ? $" ({JsonRead.Str(run["displayTitle"])})" : string.Empty),
             reruns != 0 ? "aiflow ran the failed jobs again, and they failed again." : null,
             string.Empty,
             log.Trim().Length > 0 ? "The end of the log of the failed jobs:\n```\n" + log.Trim() + "\n```\n" : null,
@@ -193,7 +193,7 @@ public static partial class Prompts
     /// <summary><c>direct_prompt</c>: a task without a plan: the worker does it at once, by the planner's instructions when there are any.</summary>
     public static string DirectPrompt(Store store, JsonObject t, JsonObject cfg)
     {
-        var id = Py.Str(t["id"]);
+        var id = JsonRead.Str(t["id"]);
         var brief = StrOr(t["brief"]).Trim();
         var head = brief.Length > 0
             ? $"The planner already studied the code and delegated the task to you. Its instructions:\n\n{brief}\n\n"
@@ -203,7 +203,7 @@ public static partial class Prompts
             + TaskText(store, t) + UserMessageNote(t)
             + "There is no plan: do the task now by the section \"Task without a plan\" of your instructions.\n" + head
             + GoalNote(store, t, cfg, "worker") + ProtectedNote(t, cfg)
-            + $"Base branch: {Py.Str(cfg["base_branch"])}. Task branch, if the repository must change: ai/{id}.\n"
+            + $"Base branch: {JsonRead.Str(cfg["base_branch"])}. Task branch, if the repository must change: ai/{id}.\n"
             + $"If the repository does not have to change, when the work is done run: aiflow report {id} --role worker "
             + "--status done --summary \"<what was done and how it was checked>\" and end your turn.\n"
             + "If the repository must change: open a draft PR before the first edit and run "
@@ -218,7 +218,7 @@ public static partial class Prompts
     /// <summary><c>serve_note</c>: how to keep a dev server: only with aiflow serve, never with a background Bash command.</summary>
     public static string ServeNote(JsonObject t, JsonObject cfg)
     {
-        var id = Py.Str(t["id"]);
+        var id = JsonRead.Str(t["id"]);
         var dev = StrOr(cfg["dev_server"]).Trim();
         return $"Long-running processes (a dev server, a watcher): start them only with aiflow serve {id}, never "
             + "with Bash, also not with run_in_background: aiflow stops a session that waits on a silent background "
@@ -234,7 +234,7 @@ public static partial class Prompts
     /// <summary><c>interactive_note</c>: a task with <c>interactive: true</c>: after the implementation the worker waits for the user in its session.</summary>
     public static string InteractiveNote(JsonObject t, JsonObject cfg)
     {
-        if (!Py.Truthy(t["interactive"]) || Py.AsString(t["kind"]) == "session")
+        if (!JsonRead.Truthy(t["interactive"]) || JsonRead.AsString(t["kind"]) == "session")
         {
             return string.Empty;
         }
@@ -252,8 +252,8 @@ public static partial class Prompts
     /// <summary><c>session_prompt</c>: a task of kind <c>session</c>: an interactive session; the task text is its scenario.</summary>
     public static string SessionPrompt(Store store, JsonObject t, JsonObject cfg)
     {
-        var tid = Py.Str(t["id"]);
-        var bb = Py.Str(cfg["base_branch"]);
+        var tid = JsonRead.Str(t["id"]);
+        var bb = JsonRead.Str(cfg["base_branch"]);
         var brief = StrOr(t["brief"]).Trim();
         return WithSearchRule(
             $"aiflow interactive session {tid}: {Get(t, "title")}\n"
@@ -274,11 +274,11 @@ public static partial class Prompts
     /// <summary><c>discuss_prompt</c>: a task of kind <c>discuss</c>: a discussion with the user, a PR only when they agree.</summary>
     public static string DiscussPrompt(Store store, JsonObject t, JsonObject cfg)
     {
-        var tid = Py.Str(t["id"]);
+        var tid = JsonRead.Str(t["id"]);
         return WithSearchRule(
             $"aiflow discussion {tid}: {Get(t, "title")}\n"
             + TaskText(store, t) + UserMessageNote(t)
-            + $"Base branch: {Py.Str(cfg["base_branch"])}.\n"
+            + $"Base branch: {JsonRead.Str(cfg["base_branch"])}.\n"
             + DepsNote(store, t) + NeighboursNote(store, tid)
             + $"Discussion mode: read the talk rules ({AiflowPaths.PlannerTalkMd()}). When the work becomes a plan, read the plan rules "
             + $"({AiflowPaths.PlannerPlanMd()}). The user wants to discuss how to do this, not to get a plan immediately. "
@@ -306,11 +306,11 @@ public static partial class Prompts
     /// <summary><c>ask_prompt</c>: a task of kind <c>ask</c>: a question about the code; a plan only when the user asks for a change.</summary>
     public static string AskPrompt(Store store, JsonObject t, JsonObject cfg)
     {
-        var tid = Py.Str(t["id"]);
+        var tid = JsonRead.Str(t["id"]);
         return WithSearchRule(
             $"aiflow question {tid}: {Get(t, "title")}\n"
             + TaskText(store, t) + UserMessageNote(t)
-            + $"Base branch: {Py.Str(cfg["base_branch"])}.\n"
+            + $"Base branch: {JsonRead.Str(cfg["base_branch"])}.\n"
             + DepsNote(store, t)
             + $"This is a question, not a task: read the talk rules ({AiflowPaths.PlannerTalkMd()}). Find the answer in the code and the "
             + "documentation (send documentation questions to the aiflow:researcher subagent). Answer the user here: "
@@ -327,12 +327,12 @@ public static partial class Prompts
     /// <summary><c>review_prompt</c>: the worker's turn for the review of its PR.</summary>
     public static string ReviewPrompt(JsonObject t, JsonObject cfg)
     {
-        var where = Py.Truthy(t["self_executed"]) || Py.AsString(t["kind"]) == "session"
+        var where = JsonRead.Truthy(t["self_executed"]) || JsonRead.AsString(t["kind"]) == "session"
             ? $"by the section \"Turn 2: review\" of the worker instructions ({AiflowPaths.WorkerMd()}; read it if you did not)"
             : "as your instructions tell you";
-        var pr = Py.Str(t["pr"]);
-        return $"It is your turn for the review of PR #{pr} (task {Py.Str(t["id"])}). "
-            + $"git fetch origin, then git merge origin/{Py.Str(cfg["base_branch"])} as separate commands (do not rebase and do not force-push); "
+        var pr = JsonRead.Str(t["pr"]);
+        return $"It is your turn for the review of PR #{pr} (task {JsonRead.Str(t["id"])}). "
+            + $"git fetch origin, then git merge origin/{JsonRead.Str(cfg["base_branch"])} as separate commands (do not rebase and do not force-push); "
             + "resolve the conflicts; if there were conflicts, run the checks of the changed files; git push. Then run aiflow review --pr "
             + $"{pr} and act on the status {where}, until a final status.";
     }
@@ -343,13 +343,13 @@ public static partial class Prompts
     /// </summary>
     public static string ReviewResultPrompt(Store store, JsonObject t, JsonObject cfg, string status)
     {
-        var where = Py.Truthy(t["self_executed"]) || Py.AsString(t["kind"]) == "session"
+        var where = JsonRead.Truthy(t["self_executed"]) || JsonRead.AsString(t["kind"]) == "session"
             ? $"by the section \"Turn 2: review\" of the worker instructions ({AiflowPaths.WorkerMd()}; read it if you did not)"
             : "by the status table in your instructions (\"Turn 2: review\")";
-        var pr = Py.Str(t["pr"]);
-        var id = Py.Str(t["id"]);
+        var pr = JsonRead.Str(t["pr"]);
+        var id = JsonRead.Str(t["id"]);
         return $"aiflow already ran the review of PR #{pr} (task {id}) without you: the branch was not behind "
-            + $"{Py.Str(cfg["base_branch"])}. The result is the status {status}. The details are in the file "
+            + $"{JsonRead.Str(cfg["base_branch"])}. The result is the status {status}. The details are in the file "
             + $"{Path.Combine(store.Runs, id, "review.json")} (read it). Act {where}: do what this status needs, then run "
             + $"aiflow review --pr {pr} yourself and continue until a final status.";
     }
@@ -357,7 +357,7 @@ public static partial class Prompts
     /// <summary><c>ci_fix_prompt</c>: the PR is approved, but CI checks failed after that.</summary>
     public static string CiFixPrompt(JsonObject t, IReadOnlyList<string> failed)
     {
-        var pr = Py.Str(t["pr"]);
+        var pr = JsonRead.Str(t["pr"]);
         var names = string.Join(", ", failed);
         return $"PR #{pr} is approved, but CI checks failed after that: {(names.Length > 0 ? names : "see gh pr checks")}. "
             + "Look at gh pr checks and the logs of the failed jobs. Fix, run the failed tests by name, push and run "
@@ -375,8 +375,8 @@ public static partial class Prompts
             state = "interactive";
         }
 
-        var id = Py.Str(t["id"]);
-        var pr = Py.Str(t["pr"]);
+        var id = JsonRead.Str(t["id"]);
+        var pr = JsonRead.Str(t["pr"]);
         var finish = ResumeFinish.GetValueOrDefault(state, "Continue by your instructions.");
         return $"The work on task {id} was interrupted ({why}). The base branch now is {baseBranch}: "
             + "if a different one was given before, use this one. Continue from where you stopped: "

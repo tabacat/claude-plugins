@@ -40,7 +40,7 @@ public static partial class ReviewTexts
             text = text.Replace(m, string.Empty, StringComparison.Ordinal);
         }
 
-        return text.Trim(Reviewer.PyWhitespace);
+        return text.Trim(Reviewer.Whitespace);
     }
 
     /// <summary>
@@ -56,11 +56,11 @@ public static partial class ReviewTexts
 
         if (Amendments.MarkerNumber(body) is { } n)
         {
-            return moved.Any(a => Py.Int(a["n"]) == n && a["n"] is JsonValue v && v.GetValueKind() == System.Text.Json.JsonValueKind.Number);
+            return moved.Any(a => JsonRead.Int(a["n"]) == n && a["n"] is JsonValue v && v.GetValueKind() == System.Text.Json.JsonValueKind.Number);
         }
 
         var text = StripMarkers(body);
-        return moved.Any(a => text == (Py.Truthy(a["text"]) ? Py.Str(a["text"]) : string.Empty).Trim(Reviewer.PyWhitespace));
+        return moved.Any(a => text == (JsonRead.Truthy(a["text"]) ? JsonRead.Str(a["text"]) : string.Empty).Trim(Reviewer.Whitespace));
     }
 
     /// <summary>
@@ -102,12 +102,12 @@ public static partial class ReviewTexts
         var talk = input.PrComments.Where(c => Comments.IsTrustedAuthor(c, reviewLogin)).OrderBy(c => At(c["createdAt"])).ToList();
         var reply = talk.FindLastIndex(IsReply);
         var listed = talk.Skip(reply + 1)
-            .Where(c => IsRequest(c, reviewLogin) && Time.After(Py.AsString(c["createdAt"]), floor) && !MovedComment(Text(c["body"]), moved))
+            .Where(c => IsRequest(c, reviewLogin) && Time.After(JsonRead.AsString(c["createdAt"]), floor) && !MovedComment(Text(c["body"]), moved))
             .ToList();
         listed.ForEach(c => Add(c, c["createdAt"]));
         var answered = reply < 0 ? DateTimeOffset.MinValue : At(talk[reply]["createdAt"]);
         foreach (var rv in input.Reviews.Where(rv => Text(rv["state"]) is "COMMENTED" or "CHANGES_REQUESTED"
-            && IsRequest(rv, reviewLogin) && Time.After(Py.AsString(rv["submitted_at"]), floor) && At(rv["submitted_at"]) >= answered))
+            && IsRequest(rv, reviewLogin) && Time.After(JsonRead.AsString(rv["submitted_at"]), floor) && At(rv["submitted_at"]) >= answered))
         {
             Add(rv, rv["submitted_at"]);
         }
@@ -140,10 +140,10 @@ public static partial class ReviewTexts
             }
         }
 
-        foreach (var a in Amendments.Active(task ?? []).Where(a => seen is not null && (Py.Int(a["n"]) ?? long.MaxValue) > seen.Amendments))
+        foreach (var a in Amendments.Active(task ?? []).Where(a => seen is not null && (JsonRead.Int(a["n"]) ?? long.MaxValue) > seen.Amendments))
         {
-            var text = (Py.Truthy(a["text"]) ? Py.Str(a["text"]) : string.Empty).Trim(Reviewer.PyWhitespace);
-            if (listed.Any(c => Amendments.MarkerNumber(Text(c["body"])) is { } n ? n == Py.Int(a["n"]) : StripMarkers(Text(c["body"])) == text))
+            var text = (JsonRead.Truthy(a["text"]) ? JsonRead.Str(a["text"]) : string.Empty).Trim(Reviewer.Whitespace);
+            if (listed.Any(c => Amendments.MarkerNumber(Text(c["body"])) is { } n ? n == JsonRead.Int(a["n"]) : StripMarkers(Text(c["body"])) == text))
             {
                 continue;
             }
@@ -183,7 +183,7 @@ public static partial class ReviewTexts
 
     /// <summary>The highest number of the task's amendments, moved ones too: a brief written now has all of them; 0: none.</summary>
     public static long LastAmendment(JsonObject? task) =>
-        Amendments.Active(task ?? []).Concat(Amendments.Moved(task ?? [])).Select(a => Py.Int(a["n"]) ?? 0).DefaultIfEmpty(0).Max();
+        Amendments.Active(task ?? []).Concat(Amendments.Moved(task ?? [])).Select(a => JsonRead.Int(a["n"]) ?? 0).DefaultIfEmpty(0).Max();
 
     /// <summary>
     /// The review comments by thread, each thread in the order its comments appeared. A comment of a review appears when
@@ -197,11 +197,11 @@ public static partial class ReviewTexts
             submitted[Id(rv)] = rv["submitted_at"];
         }
 
-        foreach (var g in input.ThreadComments.GroupBy(c => Py.Truthy(c["in_reply_to_id"]) ? Py.Int(c["in_reply_to_id"]) ?? 0 : Id(c)))
+        foreach (var g in input.ThreadComments.GroupBy(c => JsonRead.Truthy(c["in_reply_to_id"]) ? JsonRead.Int(c["in_reply_to_id"]) ?? 0 : Id(c)))
         {
             var comments = g.Select(c =>
                 {
-                    var sent = Py.Int(c["pull_request_review_id"]) is { } id ? submitted.GetValueOrDefault(id) : null;
+                    var sent = JsonRead.Int(c["pull_request_review_id"]) is { } id ? submitted.GetValueOrDefault(id) : null;
                     return (Comment: c, At: At(sent) > At(c["created_at"]) ? sent : c["created_at"]);
                 })
                 .OrderBy(c => At(c.At)).ThenBy(c => Id(c.Comment)).ToList();
@@ -213,7 +213,7 @@ public static partial class ReviewTexts
     /// <summary>A text of a trusted person: marked with <see cref="HumanMarker"/>, or without any marker.</summary>
     private static bool IsRequest(JsonObject c, string? reviewLogin)
     {
-        var body = Text(c["body"]).Trim(Reviewer.PyWhitespace);
+        var body = Text(c["body"]).Trim(Reviewer.Whitespace);
         return body.Length > 0 && Comments.IsTrustedAuthor(c, reviewLogin) && !Comments.IsServiceBot(c)
             && (body.StartsWith(HumanMarker, StringComparison.Ordinal) || !Comments.Markers.Any(m => body.Contains(m, StringComparison.Ordinal)));
     }
@@ -222,12 +222,12 @@ public static partial class ReviewTexts
 
     /// <summary>The comment starts a thread with a finding of the reviewer (<see cref="Threads.OpenThreads"/>).</summary>
     private static bool IsFinding(JsonObject c, string? reviewLogin) =>
-        !Py.Truthy(c["in_reply_to_id"]) && !string.IsNullOrEmpty(reviewLogin) && Comments.Login(c) == reviewLogin
+        !JsonRead.Truthy(c["in_reply_to_id"]) && !string.IsNullOrEmpty(reviewLogin) && Comments.Login(c) == reviewLogin
         && Threads.SeverityTag().IsMatch(Text(c["body"]));
 
-    private static long Id(JsonObject c) => Py.Int(c["id"]) ?? 0;
+    private static long Id(JsonObject c) => JsonRead.Int(c["id"]) ?? 0;
 
-    private static DateTimeOffset At(JsonNode? node) => Time.ParseIso(Py.AsString(node)) ?? DateTimeOffset.MinValue;
+    private static DateTimeOffset At(JsonNode? node) => Time.ParseIso(JsonRead.AsString(node)) ?? DateTimeOffset.MinValue;
 
     /// <summary>
     /// <c>format_amendments</c>: the user's amendments for the reviewer's brief, and the amendments moved to other
@@ -248,9 +248,9 @@ public static partial class ReviewTexts
         {
             var lines = string.Join("\n", moved.Select(a =>
             {
-                var first = Py.SplitLines((Py.Truthy(a["text"]) ? Py.Str(a["text"]) : string.Empty).Trim(Reviewer.PyWhitespace))
+                var first = TextTools.SplitLines((JsonRead.Truthy(a["text"]) ? JsonRead.Str(a["text"]) : string.Empty).Trim(Reviewer.Whitespace))
                     .FirstOrDefault() ?? string.Empty;
-                return $"Amendment {Py.Str(a["n"])} → task {Py.Str(a["moved_to"])}: {first}";
+                return $"Amendment {JsonRead.Str(a["n"])} → task {JsonRead.Str(a["moved_to"])}: {first}";
             }));
             output += "\n# Amendments moved to other tasks\n\nNot part of this PR. Do not require them: a finding that "
                 + "asks for the work of a moved amendment is not valid.\n\n" + lines + "\n";
@@ -264,7 +264,7 @@ public static partial class ReviewTexts
     /// </summary>
     public static string UserMessageSection(JsonObject? task)
     {
-        var said = (Py.Truthy(task?["user_message"]) ? Py.Str(task!["user_message"]) : string.Empty).Trim(Reviewer.PyWhitespace);
+        var said = (JsonRead.Truthy(task?["user_message"]) ? JsonRead.Str(task!["user_message"]) : string.Empty).Trim(Reviewer.Whitespace);
         if (said.Length == 0)
         {
             return string.Empty;
@@ -293,7 +293,7 @@ public static partial class ReviewTexts
     public const int BigDiffChars = 30000;
 
     /// <summary><c>place</c>: where a finding is; a comment on a whole file has no line.</summary>
-    public static string Place(JsonNode? path, JsonNode? line) => Py.Truthy(line) ? $"{Py.Str(path)}:{Py.Str(line)}" : Py.Str(path);
+    public static string Place(JsonNode? path, JsonNode? line) => JsonRead.Truthy(line) ? $"{JsonRead.Str(path)}:{JsonRead.Str(line)}" : JsonRead.Str(path);
 
     /// <summary>
     /// <c>build_history</c>: the earlier rounds, the code threads, the worker's replies and the human's comments, oldest
@@ -307,9 +307,9 @@ public static partial class ReviewTexts
         comments = [.. comments.Where(c => Comments.IsTrustedAuthor(c, reviewLogin))];
         var items = reviews.Select(rv => (Ts: Text(rv["submitted_at"]), Who: "Reviewer (round result)", Body: Text(rv["body"]))).ToList();
         var roots = new List<(string Key, JsonObject Comment)>();
-        foreach (var c in threads.Where(c => !Py.Truthy(c["in_reply_to_id"])))
+        foreach (var c in threads.Where(c => !JsonRead.Truthy(c["in_reply_to_id"])))
         {
-            var key = Py.Str(c["id"]);
+            var key = JsonRead.Str(c["id"]);
             var at = roots.FindIndex(x => x.Key == key);
             if (at < 0)
             {
@@ -325,10 +325,10 @@ public static partial class ReviewTexts
         {
             var lines = new List<string>
             {
-                $"`{Place(c["path"], c["line"])}` {Py.Str(c["user"])}: {StripMarkers(Text(c["body"]))}",
+                $"`{Place(c["path"], c["line"])}` {JsonRead.Str(c["user"])}: {StripMarkers(Text(c["body"]))}",
             };
-            lines.AddRange(threads.Where(x => x["in_reply_to_id"] is JsonValue && Py.Str(x["in_reply_to_id"]) == Py.Str(c["id"]))
-                .Select(x => $"  ↳ {Py.Str(x["user"])}: {StripMarkers(Text(x["body"]))}"));
+            lines.AddRange(threads.Where(x => x["in_reply_to_id"] is JsonValue && JsonRead.Str(x["in_reply_to_id"]) == JsonRead.Str(c["id"]))
+                .Select(x => $"  ↳ {JsonRead.Str(x["user"])}: {StripMarkers(Text(x["body"]))}"));
             items.Add((Text(c["created_at"]), "Thread", string.Join("\n", lines)));
         }
 
@@ -339,7 +339,7 @@ public static partial class ReviewTexts
             {
                 items.Add((Text(c["createdAt"]), "Worker", body));
             }
-            else if (body.TrimStart(Reviewer.PyWhitespace).StartsWith(HumanMarker, StringComparison.Ordinal))
+            else if (body.TrimStart(Reviewer.Whitespace).StartsWith(HumanMarker, StringComparison.Ordinal))
             {
                 items.Add((Text(c["createdAt"]), "Human", body));
             }
@@ -361,7 +361,7 @@ public static partial class ReviewTexts
     /// </summary>
     public static string BuildBrief(long n, JsonObject pr, string baseBranch, string history, bool bigDiff, bool localDiff = false)
     {
-        var title = pr.ContainsKey("title") ? Py.Str(pr["title"]) : string.Empty;
+        var title = pr.ContainsKey("title") ? JsonRead.Str(pr["title"]) : string.Empty;
         var read = $"# PR #{n}: {title}\n\nBase branch: {baseBranch}. The current directory is the PR branch.\n";
         if (localDiff)
         {
@@ -425,7 +425,7 @@ public static partial class ReviewTexts
                 + "that changed, read its current version.";
         }
 
-        var title = pr.ContainsKey("title") ? Py.Str(pr["title"]) : string.Empty;
+        var title = pr.ContainsKey("title") ? JsonRead.Str(pr["title"]) : string.Empty;
         var text = $"# PR #{n}: {title}: round {rnd} of {maxRounds}, the continuation of your review\n\n"
             + "You reviewed this PR in this session. What you read then (the plan, the diff, the code around the "
             + "changes) is above: do not read again what did not change.\n"
@@ -454,7 +454,7 @@ public static partial class ReviewTexts
         + "button in the panel). Revert only a change that the task does not need, and say so in your reply.";
 
     /// <summary><c>no_plan</c>: the task went without a plan: the planner gave it to the worker or did it itself.</summary>
-    public static bool NoPlan(JsonObject? task) => task is not null && (TaskStates.IsDirect(task) || Py.Truthy(task["self_executed"]));
+    public static bool NoPlan(JsonObject? task) => task is not null && (TaskStates.IsDirect(task) || JsonRead.Truthy(task["self_executed"]));
 
     /// <summary><c>task_contract</c>: for a task without a plan the contract is its text and the planner's instructions: the PR has neither.</summary>
     public static string TaskContract(JsonObject? task)
@@ -465,9 +465,9 @@ public static partial class ReviewTexts
         }
 
         var output = "# Task without a plan\n\nThe PR description has no plan: the contract is the task text below. Check that "
-            + "the changes do exactly this and nothing more.\n\n" + Text(task!["text"]).Trim(Reviewer.PyWhitespace) + "\n"
+            + "the changes do exactly this and nothing more.\n\n" + Text(task!["text"]).Trim(Reviewer.Whitespace) + "\n"
             + UserMessageSection(task);
-        var brief = Text(task["brief"]).Trim(Reviewer.PyWhitespace);
+        var brief = Text(task["brief"]).Trim(Reviewer.Whitespace);
         if (brief.Length > 0)
         {
             output += "\n## The planner's instructions for the worker\n\n" + brief + "\n";
@@ -484,8 +484,8 @@ public static partial class ReviewTexts
     /// <summary><c>task_held</c>: the task is on hold and must not be merged. The fresh task file: the hold may have come during the review.</summary>
     public static bool TaskHeld(Store store, JsonObject? task)
     {
-        var fresh = task is null ? null : store.Task(Py.Str(task["id"]));
-        return Py.Truthy((fresh ?? task)?["hold"]);
+        var fresh = task is null ? null : store.Task(JsonRead.Str(task["id"]));
+        return JsonRead.Truthy((fresh ?? task)?["hold"]);
     }
 
     /// <summary><c>hold_message</c>.</summary>
@@ -521,33 +521,33 @@ public static partial class ReviewTexts
         }
 
         var head = reviews[^1]["commit_id"];
-        var record = PyJson.Read(Path.Combine(Store.StateDir(root), Py.Str(task["id"]), "reviewer.json")) as JsonObject;
-        var runs = Py.Or(record?["runs"], null) as JsonArray ?? [];
+        var record = AiflowJson.Read(Path.Combine(Store.StateDir(root), JsonRead.Str(task["id"]), "reviewer.json")) as JsonObject;
+        var runs = JsonRead.Or(record?["runs"], null) as JsonArray ?? [];
         string? session = null;
         foreach (var e in runs.Reverse())
         {
-            if (e is JsonObject entry && Py.AsString(entry["kind"]) != "plan" && Same(entry["pr"], pr)
-                && Same(entry["round"], done) && (Py.Truthy(entry["session"]) || Py.Truthy(entry["hosted_sid"])))
+            if (e is JsonObject entry && JsonRead.AsString(entry["kind"]) != "plan" && Same(entry["pr"], pr)
+                && Same(entry["round"], done) && (JsonRead.Truthy(entry["session"]) || JsonRead.Truthy(entry["hosted_sid"])))
             {
                 // a round of the old `opencode run` has no holder session: the next one starts anew
-                session = Py.AsString(entry["hosted_sid"]) is { Length: > 0 } sid ? sid : null;
+                session = JsonRead.AsString(entry["hosted_sid"]) is { Length: > 0 } sid ? sid : null;
                 break;
             }
         }
 
-        if (!Py.Truthy(head) || session is null || !commitExists(Py.Str(head)))
+        if (!JsonRead.Truthy(head) || session is null || !commitExists(JsonRead.Str(head)))
         {
             return null;
         }
 
-        return (session, Py.Str(head));
+        return (session, JsonRead.Str(head));
     }
 
     /// <summary><c>e.get(key) == n</c>: a JSON number (or bool, as Python compares it) equal to <paramref name="n"/>.</summary>
     private static bool Same(JsonNode? node, long n) => node is JsonValue v && v.GetValueKind() switch
     {
         System.Text.Json.JsonValueKind.Number =>
-            double.Parse(PyJson.NumberText(v), System.Globalization.CultureInfo.InvariantCulture) == n,
+            double.Parse(AiflowJson.NumberText(v), System.Globalization.CultureInfo.InvariantCulture) == n,
         System.Text.Json.JsonValueKind.True => n == 1,
         System.Text.Json.JsonValueKind.False => n == 0,
         _ => false,
@@ -558,5 +558,5 @@ public static partial class ReviewTexts
     [System.Text.RegularExpressions.GeneratedRegex(@"\A[0-9a-f]{7,64}\z")]
     private static partial System.Text.RegularExpressions.Regex CommitSha();
 
-    private static string Text(JsonNode? node) => Py.Truthy(node) ? Py.Str(node) : string.Empty;
+    private static string Text(JsonNode? node) => JsonRead.Truthy(node) ? JsonRead.Str(node) : string.Empty;
 }

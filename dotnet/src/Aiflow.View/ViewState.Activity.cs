@@ -34,14 +34,14 @@ public static partial class ViewState
     {
         ArgumentNullException.ThrowIfNull(store);
         reviews ??= store.Review;
-        var st = Py.AsString(t["state"]);
+        var st = JsonRead.AsString(t["state"]);
         var ci = Ci.CiText(Obj(t["ci"]));
         var ciTail = ci.Length > 0 ? $"; CI: {ci}" : string.Empty;
         if (st == "ready")
         {
             var wait = t["review_wait"];
-            return (Py.Truthy(wait)
-                ? Lang.L($"ждёт ревью {Py.Str(wait)}: общие файлы", $"waits for review {Py.Str(wait)}: shared files")
+            return (JsonRead.Truthy(wait)
+                ? Lang.L($"ждёт ревью {JsonRead.Str(wait)}: общие файлы", $"waits for review {JsonRead.Str(wait)}: shared files")
                 : Lang.L("в очереди на ревью", "queued for review")) + ciTail;
         }
 
@@ -50,23 +50,23 @@ public static partial class ViewState
             return null;
         }
 
-        var id = Py.Str(t["id"]);
+        var id = JsonRead.Str(t["id"]);
         var ph = Phase(store, id);
         if (ph.Count > 0 && ProcessInfo.OwnerAlive(ph) != 0)
         {
-            var mins = (long)Time.AgeMinutes(Text(Py.Or(ph["since"], ph["at"])), clock);
+            var mins = (long)Time.AgeMinutes(Text(JsonRead.Or(ph["since"], ph["at"])), clock);
             var took = mins >= 1 ? Lang.L($" ({mins} мин)", $" ({mins} min)") : string.Empty;
-            switch (Py.AsString(ph["phase"]))
+            switch (JsonRead.AsString(ph["phase"]))
             {
                 case "ci_appear":
                     return Lang.L("ждёт, пока GitHub запустит CI", "waiting for GitHub to start CI") + took;
                 case "ci":
-                    return (Py.Truthy(ph["reviewed"])
+                    return (JsonRead.Truthy(ph["reviewed"])
                         ? Lang.L("ревьюер ответил, ждёт CI", "reviewer answered, waiting for CI")
                         : Lang.L("ждёт CI", "waiting for CI")) + (ci.Length > 0 ? $": {ci}" : string.Empty) + took;
                 case "reviewer":
                     var more = PhaseProgress(ph);
-                    var rnd = $"{Py.Str(Py.Or(ph["round"], "?"))}/{maxRounds}";
+                    var rnd = $"{JsonRead.Str(JsonRead.Or(ph["round"], "?"))}/{maxRounds}";
                     return Lang.L($"ревьюер opencode, раунд {rnd}", $"opencode reviewer, round {rnd}")
                         + (more.Count > 0 ? ": " + string.Join(", ", more) : string.Empty) + took + ciTail;
                 case "merge":
@@ -79,7 +79,7 @@ public static partial class ViewState
             return Lang.L("одобрен, ждёт мержа", "approved, waiting for merge") + ciTail;
         }
 
-        if (Py.Truthy(t["auto_review"]))
+        if (JsonRead.Truthy(t["auto_review"]))
         {
             return Lang.L("aiflow запускает ревью", "aiflow is starting the review");
         }
@@ -87,17 +87,17 @@ public static partial class ViewState
         if (sessionState == "working")
         {
             var rv = Obj(reviews(id)) ?? [];
-            if (Py.AsString(rv["status"]) == "ci_failed")
+            if (JsonRead.AsString(rv["status"]) == "ci_failed")
             {
-                var failed = Py.Truthy(rv["failed"])
-                    ? ": " + string.Join(", ", (rv["failed"] as JsonArray ?? []).Select(Py.Str))
+                var failed = JsonRead.Truthy(rv["failed"])
+                    ? ": " + string.Join(", ", (rv["failed"] as JsonArray ?? []).Select(JsonRead.Str))
                     : string.Empty;
                 return Lang.L($"CI упал{failed} — исполнитель чинит", $"CI failed{failed} — the worker is fixing it");
             }
 
-            if (Py.AsString(rv["status"]) == "changes_requested")
+            if (JsonRead.AsString(rv["status"]) == "changes_requested")
             {
-                var rnd = $"{Py.Str(Py.Or(rv["round"], "?"))}/{maxRounds}";
+                var rnd = $"{JsonRead.Str(JsonRead.Or(rv["round"], "?"))}/{maxRounds}";
                 return Lang.L($"исполнитель правит замечания ревьюера (раунд {rnd})",
                     $"the worker is addressing review comments (round {rnd})");
             }
@@ -116,10 +116,10 @@ public static partial class ViewState
         if (phase == "reviewing" && store is not null)
         {
             // a plan review runs for tens of minutes: without steps and minutes it looks stuck in the panel
-            var ph = Phase(store, Py.Str(t["id"]));
+            var ph = Phase(store, JsonRead.Str(t["id"]));
             var more = PhaseProgress(ph);
-            var mins = (long)Time.AgeMinutes(Text(Py.Or(ph["since"], pc["started_at"])), clock);
-            if (Py.AsString(ph["phase"]) == "plan_reviewer" && more.Count > 0)
+            var mins = (long)Time.AgeMinutes(Text(JsonRead.Or(ph["since"], pc["started_at"])), clock);
+            if (JsonRead.AsString(ph["phase"]) == "plan_reviewer" && more.Count > 0)
             {
                 var took = mins >= 1 ? Lang.L($" ({mins} мин)", $" ({mins} min)") : string.Empty;
                 return Lang.L("ревьюер проверяет план: ", "the reviewer is checking the plan: ") + string.Join(", ", more) + took
@@ -134,7 +134,7 @@ public static partial class ViewState
 
         if (phase == "answering")
         {
-            var n = Py.Str(Py.Or(pc["findings"], 0));
+            var n = JsonRead.Str(JsonRead.Or(pc["findings"], 0));
             return Lang.L($"планировщик отвечает на замечания ревьюера ({n})", $"the planner is answering the reviewer's comments ({n})");
         }
 
@@ -145,20 +145,20 @@ public static partial class ViewState
     public static List<string> PhaseProgress(JsonObject ph)
     {
         var more = new List<string>();
-        if (Py.Truthy(ph["doing"]))
+        if (JsonRead.Truthy(ph["doing"]))
         {
-            more.Add(Py.Str(ph["doing"]));
+            more.Add(JsonRead.Str(ph["doing"]));
         }
 
-        if (Py.Truthy(ph["steps"]))
+        if (JsonRead.Truthy(ph["steps"]))
         {
-            var steps = Py.Str(ph["steps"]);
+            var steps = JsonRead.Str(ph["steps"]);
             more.Add(Lang.L($"шаг {steps}", $"step {steps}"));
         }
 
-        if (Py.Truthy(ph["tokens"]))
+        if (JsonRead.Truthy(ph["tokens"]))
         {
-            var tokens = Formats.Tokens(Py.Int(ph["tokens"]) ?? 0);
+            var tokens = Formats.Tokens(JsonRead.Int(ph["tokens"]) ?? 0);
             more.Add(Lang.L($"{tokens} токенов", $"{tokens} tokens"));
         }
 
@@ -176,8 +176,8 @@ public static partial class ViewState
             return false;
         }
 
-        var ph = Phase(store, Py.Str(t["id"]));
-        return ph.Count > 0 && Py.AsString(ph["phase"]) == "merge" && ProcessInfo.OwnerAlive(ph) != 0;
+        var ph = Phase(store, JsonRead.Str(t["id"]));
+        return ph.Count > 0 && JsonRead.AsString(ph["phase"]) == "merge" && ProcessInfo.OwnerAlive(ph) != 0;
     }
 
     /// <summary>
@@ -192,7 +192,7 @@ public static partial class ViewState
             return false;
         }
 
-        return Obj(store.Report(Py.Str(t["id"]))) is { Count: > 0 } rep && Py.AsString(rep["role"]) == "worker"
-            && Py.AsString(rep["status"]) == "approved" && !JsonNode.DeepEquals(rep["rid"], t["report_seen"]);
+        return Obj(store.Report(JsonRead.Str(t["id"]))) is { Count: > 0 } rep && JsonRead.AsString(rep["role"]) == "worker"
+            && JsonRead.AsString(rep["status"]) == "approved" && !JsonNode.DeepEquals(rep["rid"], t["report_seen"]);
     }
 }

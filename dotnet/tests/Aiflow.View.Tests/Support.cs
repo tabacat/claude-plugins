@@ -63,10 +63,10 @@ public abstract class ViewCase : IDisposable
     public static JsonArray A(string json) => (JsonArray)JsonNode.Parse(json)!;
 
     /// <summary>An integer node as a number.</summary>
-    public static long N(JsonNode? node) => long.Parse(PyJson.NumberText((JsonValue)node!), CultureInfo.InvariantCulture);
+    public static long N(JsonNode? node) => long.Parse(AiflowJson.NumberText((JsonValue)node!), CultureInfo.InvariantCulture);
 
     /// <summary>The Python JSON text without the white space: <c>2.0</c> stays a float, <c>2</c> an integer.</summary>
-    public static string Compact(JsonNode? node) => Regex.Replace(PyJson.Text(node), @"\s+", string.Empty);
+    public static string Compact(JsonNode? node) => Regex.Replace(AiflowJson.Text(node), @"\s+", string.Empty);
 
     /// <summary><c>ago</c>: the time some minutes before the clock, as the engine writes it.</summary>
     public string Ago(double minutes) => Iso(Clock.Now - TimeSpan.FromMinutes(minutes));

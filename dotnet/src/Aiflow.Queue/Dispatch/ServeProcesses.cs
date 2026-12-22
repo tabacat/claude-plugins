@@ -291,7 +291,7 @@ public static partial class ServeProcesses
 
             if (data.Count > 0)
             {
-                PyJson.Write(path, data);
+                AiflowJson.Write(path, data);
             }
             else
             {
@@ -336,12 +336,12 @@ public static partial class ServeProcesses
             foreach (var (n, node) in data)
             {
                 var e = (JsonObject)node!;
-                if (Py.AsString(e["status"]) != "running" || ServeFile.Alive(e))
+                if (JsonRead.AsString(e["status"]) != "running" || ServeFile.Alive(e))
                 {
                     continue;
                 }
 
-                var age = Time.AgeMinutes(Py.AsString(e["at"]));
+                var age = Time.AgeMinutes(JsonRead.AsString(e["at"]));
                 if (age < 2)
                 {
                     continue; // just started: aiflow serve still waits for its port and tells if it died
@@ -362,30 +362,30 @@ public static partial class ServeProcesses
                 {
                     e["status"] = "failed";
                     events.Add(("error", Lang.L(
-                        $"{tid}: процесс {n} падает раз за разом — больше не перезапускаю. Журнал: {Py.Str(e["log"])}",
-                        $"{tid}: the process {n} keeps exiting — no more restarts. Log: {Py.Str(e["log"])}")));
+                        $"{tid}: процесс {n} падает раз за разом — больше не перезапускаю. Журнал: {JsonRead.Str(e["log"])}",
+                        $"{tid}: the process {n} keeps exiting — no more restarts. Log: {JsonRead.Str(e["log"])}")));
                     continue;
                 }
 
-                if (!Directory.Exists(Py.Truthy(e["cwd"]) ? Py.Str(e["cwd"]) : "."))
+                if (!Directory.Exists(JsonRead.Truthy(e["cwd"]) ? JsonRead.Str(e["cwd"]) : "."))
                 {
                     e["status"] = "failed";
                     events.Add(("error", Lang.L(
-                        $"{tid}: процесс {n} остановился, а его папки {Py.Str(e["cwd"])} уже нет — не перезапускаю",
-                        $"{tid}: the process {n} stopped, and its folder {Py.Str(e["cwd"])} is gone — not restarting")));
+                        $"{tid}: процесс {n} остановился, а его папки {JsonRead.Str(e["cwd"])} уже нет — не перезапускаю",
+                        $"{tid}: the process {n} stopped, and its folder {JsonRead.Str(e["cwd"])} is gone — not restarting")));
                     continue;
                 }
 
-                e["pid"] = Spawn(Py.Str(e["cmd"]), Py.Str(e["cwd"]), (int)IntOf(e["port"]), Py.Str(e["log"]));
+                e["pid"] = Spawn(JsonRead.Str(e["cmd"]), JsonRead.Str(e["cwd"]), (int)IntOf(e["port"]), JsonRead.Str(e["log"]));
                 e["at"] = Time.Iso();
                 e["restarts"] = IntOf(e["restarts"]) + 1;
-                events.Add(("serve", Lang.L($"{tid}: процесс {n} остановился — перезапущен ({Py.Str(e["url"])})",
-                    $"{tid}: the process {n} stopped — restarted ({Py.Str(e["url"])})")));
+                events.Add(("serve", Lang.L($"{tid}: процесс {n} остановился — перезапущен ({JsonRead.Str(e["url"])})",
+                    $"{tid}: the process {n} stopped — restarted ({JsonRead.Str(e["url"])})")));
             }
 
             if (changed)
             {
-                PyJson.Write(path, data);
+                AiflowJson.Write(path, data);
             }
         }
         finally
@@ -397,7 +397,7 @@ public static partial class ServeProcesses
     }
 
     // int(e.get(key) or 0)
-    private static long IntOf(JsonNode? node) => Py.Truthy(node) ? Py.Int(node) ?? 0 : 0;
+    private static long IntOf(JsonNode? node) => JsonRead.Truthy(node) ? JsonRead.Int(node) ?? 0 : 0;
 
     // int(e.get("port") or 0) or None
     private static int? PortOf(JsonObject e) => IntOf(e["port"]) is var p and not 0 ? (int)p : null;

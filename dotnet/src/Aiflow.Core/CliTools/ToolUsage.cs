@@ -23,7 +23,7 @@ public static class ToolUsage
     {
         foreach (var (key, role) in ToolKeys)
         {
-            if (Py.AsString(ProjectOptions.Get(cfg, key)) is { Length: > 0 } tool)
+            if (JsonRead.AsString(ProjectOptions.Get(cfg, key)) is { Length: > 0 } tool)
             {
                 yield return (role, tool.Trim());
             }

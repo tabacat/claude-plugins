@@ -30,22 +30,22 @@ public static class UpdateCommand
         }
 
         var check = c.Seams.CheckUpdate();
-        var current = Py.Str(check["current"]);
-        if (!Py.Truthy(check["latest"]))
+        var current = JsonRead.Str(check["current"]);
+        if (!JsonRead.Truthy(check["latest"]))
         {
             c.Print(L($"aiflow {current}: выпусков приложения на GitHub нет", $"aiflow {current}: there are no app releases on GitHub"));
         }
-        else if (!Py.Truthy(check["update"]))
+        else if (!JsonRead.Truthy(check["update"]))
         {
-            var latest = Py.Str(check["latest"]);
+            var latest = JsonRead.Str(check["latest"]);
             c.Print(BuildInfo.IsDevVersion(current)
                 ? L($"aiflow {current} — сборка для разработки; последний выпуск: {latest}", $"aiflow {current} is a development build; the latest release: {latest}")
                 : L($"aiflow {current} — последняя версия", $"aiflow {current} is the latest version"));
         }
         else
         {
-            var latest = Py.Str(check["latest"]);
-            c.Print(L($"aiflow {current} → {latest}: {Py.Str(check["latest_url"])}", $"aiflow {current} → {latest}: {Py.Str(check["latest_url"])}"));
+            var latest = JsonRead.Str(check["latest"]);
+            c.Print(L($"aiflow {current} → {latest}: {JsonRead.Str(check["latest_url"])}", $"aiflow {current} → {latest}: {JsonRead.Str(check["latest_url"])}"));
             if (c.Args.Flag("check"))
             {
                 return 0;

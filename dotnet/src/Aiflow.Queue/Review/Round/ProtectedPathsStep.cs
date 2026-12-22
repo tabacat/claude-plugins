@@ -13,7 +13,7 @@ internal static class ProtectedPathsStep
     public static IReadOnlyList<string> Violations(RoundState state)
     {
         var protectedPaths = RoundValues.StringList(state.Setup.Config["protected_paths"]);
-        var allowed = RoundValues.StringList(Py.Or(state.Setup.Task?["allowed_protected_paths"], null));
+        var allowed = RoundValues.StringList(JsonRead.Or(state.Setup.Task?["allowed_protected_paths"], null));
         return [.. state.Changes.Files.Where(f => Globs.PathMatches(f, protectedPaths) && !Globs.PathMatches(f, allowed))];
     }
 
@@ -25,7 +25,7 @@ internal static class ProtectedPathsStep
         }
 
         var setup = state.Setup;
-        var id = Py.Truthy(setup.Task?["id"]) ? Py.Str(setup.Task!["id"]) : "<id>";
+        var id = JsonRead.Truthy(setup.Task?["id"]) ? JsonRead.Str(setup.Task!["id"]) : "<id>";
         var findings = violations.Select(f => new JsonObject
         {
             ["severity"] = "blocking",

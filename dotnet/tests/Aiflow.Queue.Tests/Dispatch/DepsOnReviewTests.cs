@@ -43,7 +43,7 @@ public sealed class DepsOnReviewTests : ProjectCase
         Pair("in_review");
         Patch("a", new JsonObject { ["hold"] = true });
         Tick();
-        var prompt = Py.Str(LastLaunched["prompt"]);
+        var prompt = JsonRead.Str(LastLaunched["prompt"]);
         Assert.Contains("- a: Tag colors (not merged yet, PR #5 in review)", prompt, StringComparison.Ordinal);
         Assert.Contains("gh pr diff 5", prompt, StringComparison.Ordinal);
         Assert.Contains("Do not do this task yourself", prompt, StringComparison.Ordinal);
@@ -119,14 +119,14 @@ public sealed class DepsOnReviewTests : ProjectCase
         Report("b", "planner", "delegate", summary: "мелочь", details: "поправь README.md:3");
         Tick();
         Assert.Equal("new", State("b"));
-        Assert.True(Py.Truthy(Task("b")["direct"]));
+        Assert.True(JsonRead.Truthy(Task("b")["direct"]));
         var launched = Claude.Launched.Count;
         Tick();
         Assert.Equal(launched, Claude.Launched.Count);
         Merge("a");
         Tick();
         Assert.Equal("in_progress", State("b"));
-        Assert.Contains("поправь README.md:3", Py.Str(LastLaunched["prompt"]), StringComparison.Ordinal);
+        Assert.Contains("поправь README.md:3", JsonRead.Str(LastLaunched["prompt"]), StringComparison.Ordinal);
     }
 
     [Theory]
@@ -151,7 +151,7 @@ public sealed class DepsOnReviewTests : ProjectCase
         Report("b", "planner", "blocked", summary: "жду a");
         Tick();
         Assert.Equal("new", State("b"));
-        Assert.True(Py.Truthy(Task("b")["deps_wait_merge"]));
+        Assert.True(JsonRead.Truthy(Task("b")["deps_wait_merge"]));
         var launched = Claude.Launched.Count;
         Tick();
         Assert.Equal(launched, Claude.Launched.Count); // a is still in review: no new planner
@@ -203,7 +203,7 @@ public sealed class DepsOnReviewTests : ProjectCase
         Gh.AddPr(3, "b");
         Tick();
         Assert.Equal("needs_human", State("b"));
-        Assert.Contains("a", Py.Str(Task("b")["human_reason"]), StringComparison.Ordinal);
+        Assert.Contains("a", JsonRead.Str(Task("b")["human_reason"]), StringComparison.Ordinal);
     }
 
     [Fact]

@@ -23,7 +23,7 @@ internal sealed class EventRelay(ServiceSeams seams, ServiceState state)
             // this session is the coordinator of the project: "Give a task" in the panel opens it
             try
             {
-                PyJson.Write(Path.Combine(store.Runs, "orchestrator.json"),
+                AiflowJson.Write(Path.Combine(store.Runs, "orchestrator.json"),
                     new JsonObject { ["session_id"] = session, ["pid"] = owner, ["at"] = Time.Iso(seams.Clock) });
             }
             catch (IOException)
@@ -58,7 +58,7 @@ internal sealed class EventRelay(ServiceSeams seams, ServiceState state)
         {
             var url = ServiceState.PanelUrl(data);
             var note = url.Length > 0 ? Lang.L($"; панель: {url}", $"; panel: {url}")
-                : Py.Truthy(data["panel_error"]) ? Lang.L($"; панель недоступна: {Py.Str(data["panel_error"])}", $"; panel unavailable: {Py.Str(data["panel_error"])}")
+                : JsonRead.Truthy(data["panel_error"]) ? Lang.L($"; панель недоступна: {JsonRead.Str(data["panel_error"])}", $"; panel unavailable: {JsonRead.Str(data["panel_error"])}")
                 : string.Empty;
             Say(Lang.L($"[aiflow] монитор запущен{note}", $"[aiflow] monitor started{note}"));
         }
@@ -160,9 +160,9 @@ internal sealed class EventRelay(ServiceSeams seams, ServiceState state)
                     continue;
                 }
 
-                if (ev is not null && Settings.ShouldNotify(cfg, ev["kind"] is null ? string.Empty : Py.Str(ev["kind"])))
+                if (ev is not null && Settings.ShouldNotify(cfg, ev["kind"] is null ? string.Empty : JsonRead.Str(ev["kind"])))
                 {
-                    Say($"[aiflow] {(ev["text"] is null ? string.Empty : Py.Str(ev["text"]))}");
+                    Say($"[aiflow] {(ev["text"] is null ? string.Empty : JsonRead.Str(ev["text"]))}");
                 }
             }
         }

@@ -180,8 +180,8 @@ public sealed class CodexHarness(HarnessEnv env) : StagedHarness(env)
             }
 
             var entry = items.OfType<JsonObject>().FirstOrDefault(o =>
-                Py.AsString(o["name"]) == Plugin && Py.AsString(o["marketplaceName"]) == Marketplace);
-            return entry is null ? missing : new PluginEntry(true, Py.AsString(entry["version"]), Env.AppVersion);
+                JsonRead.AsString(o["name"]) == Plugin && JsonRead.AsString(o["marketplaceName"]) == Marketplace);
+            return entry is null ? missing : new PluginEntry(true, JsonRead.AsString(entry["version"]), Env.AppVersion);
         }
         catch (JsonException)
         {
@@ -269,7 +269,7 @@ public abstract class ExtensionHarness(HarnessEnv env) : StagedHarness(env)
     {
         try
         {
-            return JsonNode.Parse(File.ReadAllText(path)) is JsonObject o ? Py.AsString(o["version"]) : null;
+            return JsonNode.Parse(File.ReadAllText(path)) is JsonObject o ? JsonRead.AsString(o["version"]) : null;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException)
         {

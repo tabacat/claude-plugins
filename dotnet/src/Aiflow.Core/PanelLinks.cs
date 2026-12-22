@@ -35,7 +35,7 @@ public static class PanelLinks
     /// </summary>
     public static string ProjectKey(string root)
     {
-        var path = PyPath.Resolve(root);
+        var path = RealPath.Resolve(root);
         if (OperatingSystem.IsWindows())
         {
             path = path.Replace('/', '\\').ToLowerInvariant();
@@ -57,8 +57,8 @@ public static class PanelLinks
             return null;
         }
 
-        var extra = Py.Or(PyJson.Read(Path.Combine(home, "service.json")), null) as JsonObject ?? [];
-        if ((Py.Int(Py.Or(extra["pid"], 0)) ?? 0) != (Py.Int(data["pid"]) ?? 0))
+        var extra = JsonRead.Or(AiflowJson.Read(Path.Combine(home, "service.json")), null) as JsonObject ?? [];
+        if ((JsonRead.Int(JsonRead.Or(extra["pid"], 0)) ?? 0) != (JsonRead.Int(data["pid"]) ?? 0))
         {
             return data;
         }
@@ -76,7 +76,7 @@ public static class PanelLinks
     public static string PanelUrl(JsonObject? info)
     {
         var port = info?["port"];
-        return Py.Truthy(port) ? $"http://127.0.0.1:{Py.Str(port)}/" : string.Empty;
+        return JsonRead.Truthy(port) ? $"http://127.0.0.1:{JsonRead.Str(port)}/" : string.Empty;
     }
 
     /// <summary>

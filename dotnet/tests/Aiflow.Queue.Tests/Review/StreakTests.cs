@@ -23,7 +23,7 @@ public sealed class StreakTests : IDisposable
     }
 
     [Fact]
-    public void StreakFileIsWrittenAsPythonWritesIt()
+    public void StreakFileIsIndentedJsonWithTheKeysInOrder()
     {
         MergeHelpers.BumpStreak(_p.Root, "a", "human_input", "t1");
         var text = File.ReadAllText(Path.Combine(_p.Root, ".aiflow", "a", "review_state.json"));
@@ -31,7 +31,7 @@ public sealed class StreakTests : IDisposable
     }
 
     [Fact]
-    public void RunnerRecordFileIsWrittenAsPythonWritesIt()
+    public void RunnerRecordFileIsIndentedJsonAndABrokenOneIsEmpty()
     {
         // test_runner_record_file of test_review.py checks the same text: both engines keep one file
         var clock = new FixedUtc(new DateTimeOffset(2026, 12, 15, 10, 0, 0, TimeSpan.Zero));

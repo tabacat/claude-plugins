@@ -117,12 +117,12 @@ public static class Settings
     public static readonly IReadOnlySet<string> UntaggedToastKinds = new HashSet<string> { "after_merge_failed" };
 
     /// <summary><c>DEFAULT_CONFIG</c>: a new copy on each call, so the caller may change it.</summary>
-    public static JsonObject DefaultConfig() => (JsonObject)PyJson.Parse(DefaultConfigJson)!;
+    public static JsonObject DefaultConfig() => (JsonObject)AiflowJson.Parse(DefaultConfigJson)!;
 
     /// <summary><c>notify_level</c>: answers, important, all or none; anything else is answers.</summary>
     public static string NotifyLevel(JsonObject cfg)
     {
-        var v = Py.Str(Py.Or(cfg["notify"], JsonValue.Create("answers"))).ToLowerInvariant();
+        var v = JsonRead.Str(JsonRead.Or(cfg["notify"], JsonValue.Create("answers"))).ToLowerInvariant();
         return v is "answers" or "important" or "all" or "none" ? v : "answers";
     }
 
@@ -148,7 +148,7 @@ public static class Settings
     public static Dictionary<string, string> StaleSettings(JsonObject user)
     {
         var output = new Dictionary<string, string>();
-        if (Py.AsString(user["notify"]) == "important")
+        if (JsonRead.AsString(user["notify"]) == "important")
         {
             output["notify"] = Lang.L(
                 "\"notify\": \"important\" — умолчание до версии 0.2.47: монитор будит оркестратора на каждое "
@@ -159,7 +159,7 @@ public static class Settings
                 + "\"answers\" (only answers to questions): system notifications and the panel cover the rest");
         }
 
-        if (Py.AsString(user["worker_model"]) is { } model)
+        if (JsonRead.AsString(user["worker_model"]) is { } model)
         {
             output["worker_model"] = Lang.L(
                 $"\"worker_model\": \"{model}\" — одна модель исполнителя на все задачи "
@@ -172,7 +172,7 @@ public static class Settings
                 + "{\"trivial\": \"high\", \"simple\": \"medium\", \"complex\": \"high\"}");
         }
 
-        if (Py.Str(Py.Or(user["base_fix"], JsonValue.Create(string.Empty))).ToLowerInvariant() == "auto")
+        if (JsonRead.Str(JsonRead.Or(user["base_fix"], JsonValue.Create(string.Empty))).ToLowerInvariant() == "auto")
         {
             output["base_fix"] = Lang.L(
                 "\"base_fix\": \"auto\" — умолчание прежних версий: когда базовая ветка красная и после "
@@ -183,7 +183,7 @@ public static class Settings
                 + "you in a notification whether to add that task or to continue review and merge");
         }
 
-        if (ContainsString(Py.Or(user["protected_paths"], null), "**/auth/**"))
+        if (ContainsString(JsonRead.Or(user["protected_paths"], null), "**/auth/**"))
         {
             output["auth_path"] = Lang.L(
                 "\"**/auth/**\" в protected_paths — умолчание до версии 0.2.107: под него попадает и папка "
@@ -198,9 +198,9 @@ public static class Settings
     // `x in value` of Python for a list, a dict (its keys) or a string (a substring)
     private static bool ContainsString(JsonNode? value, string item) => value switch
     {
-        JsonArray a => a.Any(v => Py.AsString(v) == item),
+        JsonArray a => a.Any(v => JsonRead.AsString(v) == item),
         JsonObject o => o.ContainsKey(item),
-        JsonValue v when Py.AsString(v) is { } s => s.Contains(item, StringComparison.Ordinal),
+        JsonValue v when JsonRead.AsString(v) is { } s => s.Contains(item, StringComparison.Ordinal),
         _ => false,
     };
 }

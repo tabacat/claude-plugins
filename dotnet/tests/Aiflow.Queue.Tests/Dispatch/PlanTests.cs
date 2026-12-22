@@ -21,9 +21,9 @@ public sealed class PlanCheckTests : ProjectCase
         Assert.Equal(7, PlanChecks[0].Pr);
         var row = Row();
         Assert.Equal(("ревью плана", "ревьюер проверяет план, одобрение — после ревью", (string?)null),
-            (Py.Str(row["label"]), Py.Str(row["activity"]), (string?)row["needs"]));
+            (JsonRead.Str(row["label"]), JsonRead.Str(row["activity"]), (string?)row["needs"]));
         var phase = Path.Combine(Store.Runs, "a", "phase.json");
-        PyJson.Write(phase, new JsonObject
+        AiflowJson.Write(phase, new JsonObject
         {
             ["phase"] = "plan_reviewer",
             ["since"] = Time.Iso(),
@@ -32,7 +32,7 @@ public sealed class PlanCheckTests : ProjectCase
             ["doing"] = "ищет parse_x",
         });
         Assert.Matches("^ревьюер проверяет план: ищет parse_x, шаг 12, .* токенов; одобрение — после ревью$",
-            Py.Str(Row()["activity"]));
+            JsonRead.Str(Row()["activity"]));
         File.Delete(phase);
         // the planner ended its turn and idles: this is not a question to the user
         var sid = Sid("a", "planner");
@@ -41,7 +41,7 @@ public sealed class PlanCheckTests : ProjectCase
         {
             [sid] = new JsonObject { ["state"] = "blocked", ["waitingFor"] = "разрешение на команду" },
         });
-        Assert.Contains("ждёт ответа", Py.Str(row["needs"]));
+        Assert.Contains("ждёт ответа", JsonRead.Str(row["needs"]));
     }
 
     [Fact]
@@ -53,9 +53,9 @@ public sealed class PlanCheckTests : ProjectCase
         Result(new JsonObject { ["status"] = "ok", ["summary"] = "план в порядке", ["findings"] = new JsonArray() });
         var events = Tick();
         Assert.Equal("plan_review", State("a"));
-        var ready = events.Where(e => Py.Str(e["kind"]) == "plan_ready").ToList();
+        var ready = events.Where(e => JsonRead.Str(e["kind"]) == "plan_ready").ToList();
         Assert.Single(ready);
-        Assert.Contains("замечаний нет", Py.Str(ready[0]["text"]));
+        Assert.Contains("замечаний нет", JsonRead.Str(ready[0]["text"]));
         Assert.Empty(Claude.Resumed); // the planner was not woken
     }
 
@@ -80,12 +80,12 @@ public sealed class PlanCheckTests : ProjectCase
         // there is no second review: the planner must not promise one
         Assert.Contains("does not look at the plan again", prompt);
         Assert.Contains("waits for the user's approval", prompt);
-        Assert.Equal("планировщик отвечает на замечания ревьюера (2)", Py.Str(Row()["activity"]));
+        Assert.Equal("планировщик отвечает на замечания ревьюера (2)", JsonRead.Str(Row()["activity"]));
         Report("a", "planner", "plan_ready", 7, summary: "исправил файл");
         Claude.FinishTurn(Sid("a", "planner"));
         events = Tick();
         Assert.Equal("plan_review", State("a"));
-        var text = Py.Str(events.First(e => Py.Str(e["kind"]) == "plan_ready")["text"]);
+        var text = JsonRead.Str(events.First(e => JsonRead.Str(e["kind"]) == "plan_ready")["text"]);
         Assert.Contains("замечаний: 2, планировщик ответил", text);
         Assert.Single(PlanChecks); // the reviewer does not look at the plan a second time
         Assert.Single(Claude.Resumed);
@@ -130,7 +130,7 @@ public sealed class PlanCheckTests : ProjectCase
         Result(new JsonObject { ["status"] = "error", ["message"] = "нужны gh и opencode в PATH" });
         var events = Tick();
         Assert.Equal("plan_review", State("a"));
-        Assert.Contains("не удалось", Py.Str(events.First(e => Py.Str(e["kind"]) == "plan_ready")["text"]));
+        Assert.Contains("не удалось", JsonRead.Str(events.First(e => JsonRead.Str(e["kind"]) == "plan_ready")["text"]));
     }
 
     [Fact]
@@ -175,7 +175,7 @@ public sealed class PlanCheckTests : ProjectCase
         Store.SaveTask(t);
         var events = Tick();
         Assert.Equal("plan_review", State("a"));
-        Assert.Contains("планировщик не ответил", Py.Str(events.First(e => Py.Str(e["kind"]) == "plan_ready")["text"]));
+        Assert.Contains("планировщик не ответил", JsonRead.Str(events.First(e => JsonRead.Str(e["kind"]) == "plan_ready")["text"]));
     }
 
     [Fact]
@@ -210,7 +210,7 @@ public sealed class PlanCheckTests : ProjectCase
         Gh.AddLabel(7, "plan-approved");
         Tick();
         Assert.Equal("in_progress", State("a"));
-        Assert.Equal("aiflow:worker", Py.Str(LastLaunched["agent"]));
+        Assert.Equal("aiflow:worker", JsonRead.Str(LastLaunched["agent"]));
     }
 
     private static JsonObject Finding(string text = "функции parse_x нет в src/a.py", string severity = "blocking") =>
@@ -233,7 +233,7 @@ public sealed class PlanCheckTests : ProjectCase
             result[key] = value?.DeepClone();
         }
 
-        PyJson.Write(Store.PlanReviewPath("a"), result);
+        AiflowJson.Write(Store.PlanReviewPath("a"), result);
     }
 }
 
@@ -259,14 +259,14 @@ public sealed class PlanQuestionsTests : ProjectCase
     public void PlanReadySaysThatThePlanCannotBeApproved()
     {
         WithQuestions();
-        var text = Py.Str(Tick().First(e => Py.Str(e["kind"]) == "plan_ready")["text"]);
+        var text = JsonRead.Str(Tick().First(e => JsonRead.Str(e["kind"]) == "plan_ready")["text"]);
         Assert.Contains("вопросов к вам: 2", text);
         Assert.Contains("одобрить нельзя", text);
         var row = LiveRow();
         Assert.Equal(2, ((JsonArray)row["questions"]!).Count);
-        Assert.Contains("ответить на вопросы планировщика (2)", Py.Str(row["needs"]));
+        Assert.Contains("ответить на вопросы планировщика (2)", JsonRead.Str(row["needs"]));
         // and in the row of the task on the board: without it a task on "Discussion" looks stuck
-        Assert.StartsWith("ждёт вас: ответить на вопросы планировщика (2)", Py.Str(row["activity"]));
+        Assert.StartsWith("ждёт вас: ответить на вопросы планировщика (2)", JsonRead.Str(row["activity"]));
     }
 
     [Fact]
@@ -278,11 +278,11 @@ public sealed class PlanQuestionsTests : ProjectCase
         var events = Tick();
         Assert.Equal("plan_review", State("a"));
         Assert.DoesNotContain("plan-approved", Gh.Labels(3));
-        Assert.False(Py.Truthy(Task("a")["plan_approved"]));
-        var text = Py.Str(events.First(e => Py.Str(e["kind"]) == "plan_questions")["text"]);
+        Assert.False(JsonRead.Truthy(Task("a")["plan_approved"]));
+        var text = JsonRead.Str(events.First(e => JsonRead.Str(e["kind"]) == "plan_questions")["text"]);
         Assert.Contains("план не одобрен", text);
         Assert.Contains("вопросов к вам: 2", text);
-        Assert.DoesNotContain(Claude.Launched, x => Py.Str(x["agent"]) == "aiflow:worker");
+        Assert.DoesNotContain(Claude.Launched, x => JsonRead.Str(x["agent"]) == "aiflow:worker");
     }
 
     [Fact]
@@ -294,7 +294,7 @@ public sealed class PlanQuestionsTests : ProjectCase
         Report("a", "planner", "plan_ready", 3, complexity: "complex");
         var events = Tick();
         Assert.False(Task("a").ContainsKey("plan_questions"));
-        Assert.DoesNotContain("Вопросов к вам", Py.Str(events.First(e => Py.Str(e["kind"]) == "plan_updated")["text"]));
+        Assert.DoesNotContain("Вопросов к вам", JsonRead.Str(events.First(e => JsonRead.Str(e["kind"]) == "plan_updated")["text"]));
         Gh.AddLabel(3, "plan-approved");
         Tick();
         Tick();
@@ -309,7 +309,7 @@ public sealed class PlanQuestionsTests : ProjectCase
         Store.Command(new JsonObject { ["cmd"] = "approve", ["id"] = "a" });
         var events = Tick();
         Assert.DoesNotContain("plan-approved", Gh.Labels(3));
-        Assert.Contains(events, e => Py.Str(e["kind"]) == "error" && Py.Str(e["text"]).Contains("план не одобрен"));
+        Assert.Contains(events, e => JsonRead.Str(e["kind"]) == "error" && JsonRead.Str(e["text"]).Contains("план не одобрен"));
         Gh.Prs[3]["body"] = FakeGh.Plan;
         var cid = Store.Command(new JsonObject { ["cmd"] = "approve", ["id"] = "a" });
         Assert.NotNull(Store.DropCommand(cid)); // cancelled before the pass
@@ -341,7 +341,7 @@ public sealed class ApproveWhilePlannerWorksTests : ProjectCase
         Gh.AddLabel(1, "plan-approved");
         Tick();
         Assert.Equal("plan_review", State("a"));
-        Assert.True(Py.Truthy(Task("a")["approve_hold"]));
+        Assert.True(JsonRead.Truthy(Task("a")["approve_hold"]));
         Assert.Null(LiveRow()["needs"]);
         Claude.FinishTurn(sid); // the planner only answered, the plan is the same
         Tick();
@@ -360,8 +360,8 @@ public sealed class ApproveWhilePlannerWorksTests : ProjectCase
         var events = Tick();
         Assert.Equal("plan_review", State("a"));
         Assert.DoesNotContain("plan-approved", Gh.Labels(1));
-        Assert.Contains("после одобрения", string.Join(" ", events.Select(e => Py.Str(e["text"]))));
-        Assert.Equal("обсудить и одобрить план", Py.Str(Row()["needs"]));
+        Assert.Contains("после одобрения", string.Join(" ", events.Select(e => JsonRead.Str(e["text"]))));
+        Assert.Equal("обсудить и одобрить план", JsonRead.Str(Row()["needs"]));
     }
 
     private string PlanReview()
@@ -399,18 +399,18 @@ public sealed class AmendmentNotInThePlanYetTests : ProjectCase
         var events = PlanReportedBeforeTheAmendmentArrives();
         Assert.Equal("plan_review", State("a"));
         Assert.DoesNotContain("plan_ready", Kinds(events)); // no notification with "approve the plan"
-        Assert.Contains("ещё нет дополнения №1", Py.Str(events.First(e => Py.Str(e["kind"]) == "plan_wait")["text"]));
+        Assert.Contains("ещё нет дополнения №1", JsonRead.Str(events.First(e => JsonRead.Str(e["kind"]) == "plan_wait")["text"]));
         Assert.DoesNotContain("plan_wait", Settings.NotifyKinds);
         var row = LiveRow();
         Assert.Null(row["needs"]); // the task is not in "Waiting for you": nothing to approve yet
-        Assert.Contains("вносит в план дополнение №1", Py.Str(row["activity"]));
+        Assert.Contains("вносит в план дополнение №1", JsonRead.Str(row["activity"]));
 
         events = DeliverAndReportAgain();
-        Assert.Contains("ваше дополнение в нём", Py.Str(events.First(e => Py.Str(e["kind"]) == "plan_ready")["text"]));
+        Assert.Contains("ваше дополнение в нём", JsonRead.Str(events.First(e => JsonRead.Str(e["kind"]) == "plan_ready")["text"]));
         Assert.False(Task("a").ContainsKey("plan_owed"));
         row = LiveRow();
-        Assert.Equal("обсудить и одобрить план", Py.Str(row["needs"]));
-        Assert.Equal("ждёт вас: обсудить и одобрить план", Py.Str(row["activity"]));
+        Assert.Equal("обсудить и одобрить план", JsonRead.Str(row["needs"]));
+        Assert.Equal("ждёт вас: обсудить и одобрить план", JsonRead.Str(row["activity"]));
     }
 
     [Fact]
@@ -422,7 +422,7 @@ public sealed class AmendmentNotInThePlanYetTests : ProjectCase
         Assert.Equal("plan_review", State("a"));
         Assert.DoesNotContain("plan-approved", Gh.Labels(3));
         Assert.Contains("ещё нет вашего дополнения №1",
-            Py.Str(events.First(e => Py.Str(e["kind"]) == "plan_questions")["text"]));
+            JsonRead.Str(events.First(e => JsonRead.Str(e["kind"]) == "plan_questions")["text"]));
         var error = Assert.Throws<AiflowError>(() => PlanApproval.ApprovePlan(Store, "a", Gh));
         Assert.Contains("ещё нет вашего дополнения №1", error.Message);
 
@@ -467,7 +467,7 @@ public sealed class AmendmentNotInThePlanYetTests : ProjectCase
         Store.SaveTask(t);
         Tick();
         Assert.Empty(Amendments.Unplanned(Task("a")));
-        Assert.Equal("обсудить и одобрить план", Py.Str(LiveRow()["needs"]));
+        Assert.Equal("обсудить и одобрить план", JsonRead.Str(LiveRow()["needs"]));
     }
 
     private void Amend(string? delivered = null) => Patch("a", new JsonObject
@@ -521,10 +521,10 @@ public sealed class AmendmentTests : ProjectCase
         Tick();
         var result = Events.Submit([Store.Root],
             new JsonObject { ["text"] = "сделай кнопку синей", ["task"] = "live", ["source"] = "ci" }, Env.AiflowHome);
-        Assert.True(Py.Truthy(result["ok"]));
+        Assert.True(JsonRead.Truthy(result["ok"]));
         Tick();
         var inbox = Path.Combine(Env.AiflowHome, "inbox", Conversation("live", "worker") + ".json");
-        Assert.Contains("сделай кнопку синей", Py.Str((PyJson.Read(inbox) as JsonObject)?["text"]));
+        Assert.Contains("сделай кнопку синей", JsonRead.Str((AiflowJson.Read(inbox) as JsonObject)?["text"]));
         Assert.Null(((JsonArray)Task("live")["amendments"]!)[0]!["delivered_at"]);
     }
 
@@ -542,7 +542,7 @@ public sealed class AmendmentTests : ProjectCase
         Assert.True(File.Exists(inbox));
         // the hook took the file and moved it to inbox-delivered
         var delivered = Path.Combine(Env.AiflowHome, "inbox-delivered", Conversation("live", "worker") + ".json");
-        PyJson.Write(delivered, new JsonObject
+        AiflowJson.Write(delivered, new JsonObject
         {
             ["project"] = Project.Root,
             ["task"] = "live",
@@ -552,8 +552,8 @@ public sealed class AmendmentTests : ProjectCase
         File.Delete(inbox);
         Tick();
         var a = (JsonObject)((JsonArray)Task("live")["amendments"]!)[0]!;
-        Assert.True(Py.Truthy(a["delivered_at"]));
-        Assert.Equal("hook", Py.Str(a["via"]));
+        Assert.True(JsonRead.Truthy(a["delivered_at"]));
+        Assert.Equal("hook", JsonRead.Str(a["via"]));
         Assert.False(File.Exists(delivered));
         Assert.False(File.Exists(inbox));
         Assert.Empty(Claude.Resumed);
@@ -575,8 +575,8 @@ public sealed class AmendmentTests : ProjectCase
         });
         var events = Tick();
         var am = (JsonObject)((JsonArray)Task("a")["amendments"]!)[0]!;
-        Assert.Equal(("comment", "someone", "и ещё кнопку"), (Py.Str(am["source"]), Py.Str(am["author"]), Py.Str(am["text"])));
-        Assert.Contains("комментарий someone в PR #7", Py.Str(events.First(e => Py.Str(e["kind"]) == "amended")["text"]));
+        Assert.Equal(("comment", "someone", "и ещё кнопку"), (JsonRead.Str(am["source"]), JsonRead.Str(am["author"]), JsonRead.Str(am["text"])));
+        Assert.Contains("комментарий someone в PR #7", JsonRead.Str(events.First(e => JsonRead.Str(e["kind"]) == "amended")["text"]));
         Assert.Single(Kinds(Tick().Concat(events)), k => k == "amended"); // the same comment is not taken twice
     }
 
@@ -598,7 +598,7 @@ public sealed class AmendmentTests : ProjectCase
         Assert.Equal(resumed, Claude.Resumed.Count);
         ((JsonArray)Gh.Prs[7]["comments"]!).Add(Comment("owner", "OWNER", "add a step for the docs", 2));
         Tick();
-        var prompt = Py.Str(Claude.Resumed[^1]["prompt"]);
+        var prompt = JsonRead.Str(Claude.Resumed[^1]["prompt"]);
         Assert.Contains("add a step for the docs", prompt, StringComparison.Ordinal);
         Assert.DoesNotContain("drop the tests", prompt, StringComparison.Ordinal);
     }
@@ -627,7 +627,7 @@ public sealed class AmendmentTests : ProjectCase
             ["author"] = new JsonObject { ["login"] = "dependabot[bot]" },
         });
         var events = Tick();
-        Assert.False(Py.Truthy(Task("a")["amendments"]));
+        Assert.False(JsonRead.Truthy(Task("a")["amendments"]));
         var told = Texts(events, "foreign_comment");
         Assert.Equal(["В PR #7 пишет посторонний аккаунт outsider: https://example.test/o/r/pull/7#issuecomment-1"], told);
         Assert.DoesNotContain("ignore the plan", told[0], StringComparison.Ordinal);
@@ -668,7 +668,7 @@ public sealed class AmendmentTests : ProjectCase
         Tick();
         Claude.FinishTurn(Sid("a", "worker"));
         Patch("a", new JsonObject { ["state"] = "in_review", ["approved_sha"] = "abc", ["approved_at"] = Ago(1) });
-        PyJson.Write(Store.ApprovedPath("a"), new JsonObject { ["sha"] = "abc" });
+        AiflowJson.Write(Store.ApprovedPath("a"), new JsonObject { ["sha"] = "abc" });
         var t = Task("a");
         NewDispatcher().AddAmendment(t, "поменяй цвет", "cli");
         Store.SaveTask(t);
@@ -676,10 +676,10 @@ public sealed class AmendmentTests : ProjectCase
         Assert.Contains("amend_delivered", Kinds(events));
         Assert.Contains(Gh.Calls, c => c.SequenceEqual(["pr", "merge", "7", "--disable-auto"]));
         t = Task("a");
-        Assert.Equal("in_progress", Py.Str(t["state"]));
+        Assert.Equal("in_progress", JsonRead.Str(t["state"]));
         Assert.False(t.ContainsKey("approved_sha"));
         Assert.False(File.Exists(Store.ApprovedPath("a")));
-        Assert.Equal("wake", Py.Str(((JsonArray)t["amendments"]!)[0]!["via"]));
+        Assert.Equal("wake", JsonRead.Str(((JsonArray)t["amendments"]!)[0]!["via"]));
         Assert.Contains("поменяй цвет", LastResumed);
     }
 
@@ -692,7 +692,7 @@ public sealed class AmendmentTests : ProjectCase
         Store.SaveTask(t);
         var events = Tick();
         Assert.Contains("amend_delivered", Kinds(events));
-        Assert.True(Py.Truthy(Task("a")["revising"]));
+        Assert.True(JsonRead.Truthy(Task("a")["revising"]));
         Assert.Contains("и ещё README", LastResumed);
     }
 
@@ -703,7 +703,7 @@ public sealed class AmendmentTests : ProjectCase
         var t = Task("a");
         var dispatcher = NewDispatcher();
         var item = dispatcher.AddAmendment(t, "  ещё пункт  ", "cli");
-        Assert.Equal("ещё пункт", Py.Str(item["text"]));
+        Assert.Equal("ещё пункт", JsonRead.Str(item["text"]));
         string? body = null;
         Gh.OnCall = args =>
         {
@@ -768,7 +768,7 @@ public sealed class GoalApprovalTests : ProjectCase
         Claude.FinishTurn(Sid("a", "planner"));
         Tick();
         Tick();
-        PyJson.Write(Store.PlanReviewPath("a"), new JsonObject
+        AiflowJson.Write(Store.PlanReviewPath("a"), new JsonObject
         {
             ["at"] = Ago(0),
             ["pr"] = 7,

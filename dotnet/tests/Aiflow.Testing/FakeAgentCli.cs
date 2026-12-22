@@ -206,12 +206,12 @@ public sealed class FakeAgentCli
 
         if (!_accepted.Remove(sid, out var message))
         {
-            message = Publish(sid, Py.Int(HostedSessions.Read(sid, Seams.Home)?["pid"]) ?? _nextPid++);
+            message = Publish(sid, JsonRead.Int(HostedSessions.Read(sid, Seams.Home)?["pid"]) ?? _nextPid++);
         }
 
         var record = HostedSessions.Read(sid, Seams.Home);
         var ended = HolderTurn(sid, message.Text, message.Source);
-        if (ended && !KeepHolder && Py.Int(record?["pid"]) is { } pid)
+        if (ended && !KeepHolder && JsonRead.Int(record?["pid"]) is { } pid)
         {
             Live.Remove(pid);
         }
@@ -296,15 +296,15 @@ public sealed class FakeAgentCli
     private JsonObject HolderCommand(JsonObject record, JsonObject command)
     {
         Channel.Add((JsonObject)command.DeepClone());
-        var sid = Py.Str(record["sid"]);
-        var pid = Py.Int((record["holder"] as JsonObject)?["pid"]);
-        switch (Py.AsString(command["cmd"]))
+        var sid = JsonRead.Str(record["sid"]);
+        var pid = JsonRead.Int((record["holder"] as JsonObject)?["pid"]);
+        switch (JsonRead.AsString(command["cmd"]))
         {
             case "send":
                 Turns.Add(new JsonObject { ["sid"] = sid, ["prompt"] = command["text"]?.DeepClone(), ["source"] = command["source"]?.DeepClone() });
                 if (RunTurns)
                 {
-                    HolderTurn(sid, Py.AsString(command["text"]), Py.AsString(command["source"]) ?? "queue");
+                    HolderTurn(sid, JsonRead.AsString(command["text"]), JsonRead.AsString(command["source"]) ?? "queue");
                 }
 
                 break;
@@ -343,10 +343,10 @@ public sealed class FakeAgentCli
         // as the holder: the turn after the last turn of the unified lines (a log of an older session ends with a marker)
         var turn = (int)Lines(sid).Select(l => JsonNode.Parse(l) as JsonObject)
             .Where(e => e?["kind"] is not null)
-            .Select(e => Py.Int(e!["turn"]) ?? 0)
+            .Select(e => JsonRead.Int(e!["turn"]) ?? 0)
             .DefaultIfEmpty(0)
             .Max() + 1;
-        var model = Py.AsString((HostedSessions.Read(sid, Seams.Home)?["launch"] as JsonObject)?["model"]);
+        var model = JsonRead.AsString((HostedSessions.Read(sid, Seams.Home)?["launch"] as JsonObject)?["model"]);
         var lines = new List<JsonObject>
         {
             new() { ["kind"] = "turn_start", ["model"] = model, ["effort"] = null, ["agent"] = null },
@@ -426,7 +426,7 @@ public sealed class FakeAgentCli
                 row[k] = v?.DeepClone();
             }
 
-            writer.Write(PyJson.Line(row) + "\n");
+            writer.Write(AiflowJson.Line(row) + "\n");
         }
     }
 

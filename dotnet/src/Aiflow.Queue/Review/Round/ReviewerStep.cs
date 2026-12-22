@@ -82,13 +82,13 @@ internal sealed class ReviewerStep(RoundState state, CiStep ci)
             + (outside.Length > 0 ? "\n" + outside : string.Empty) + folders.Block;
         text += "\n" + ReviewTexts.TaskContract(task) + "\n" + rest;
         // for the analysis; the reviewer does not need it
-        File.WriteAllText(Path.Combine(_setup.Tmp, "review-brief.md"), PyJson.TextMode(text), new UTF8Encoding(false));
+        File.WriteAllText(Path.Combine(_setup.Tmp, "review-brief.md"), AiflowJson.TextMode(text), new UTF8Encoding(false));
 
         var commitExists = _setup.Seams.CommitExists
             ?? ((runner, sha) => ReviewTexts.CommitExists(runner, sha, _setup.Seams.Which("git")));
         var sessionMode = cfg.ContainsKey("reviewer_session") ? cfg["reviewer_session"] : JsonValue.Create("continue");
         // only a round in a session holder has a session to go on with; CallReviewer checks that it is of this CLI
-        var earlier = Py.AsString(sessionMode) == "continue"
+        var earlier = JsonRead.AsString(sessionMode) == "continue"
             ? ReviewTexts.EarlierRound(_setup.Root, _setup.Task, pr, state.Done, state.Reviews, sha => commitExists(r, sha))
             : null;
         (string HostedSid, string Input)? resume = earlier is { } e
@@ -103,9 +103,9 @@ internal sealed class ReviewerStep(RoundState state, CiStep ci)
     {
         var (cfg, watch) = (_setup.Config, state.Watch);
         _setup.Context.SetPhase("reviewer", new JsonObject { ["round"] = state.Number });
-        var model = Py.Truthy(cfg["reviewer_model"]) ? Py.Str(cfg["reviewer_model"]) : string.Empty;
-        var idle = cfg.ContainsKey("reviewer_idle_minutes") ? RoundValues.Float(Py.Or(cfg["reviewer_idle_minutes"], null)) : 5;
-        var timeout = Py.Truthy(cfg["reviewer_timeout_minutes"]) ? RoundValues.Float(cfg["reviewer_timeout_minutes"]) : 45;
+        var model = JsonRead.Truthy(cfg["reviewer_model"]) ? JsonRead.Str(cfg["reviewer_model"]) : string.Empty;
+        var idle = cfg.ContainsKey("reviewer_idle_minutes") ? RoundValues.Float(JsonRead.Or(cfg["reviewer_idle_minutes"], null)) : 5;
+        var timeout = JsonRead.Truthy(cfg["reviewer_timeout_minutes"]) ? RoundValues.Float(cfg["reviewer_timeout_minutes"]) : 45;
         var call = _setup.Seams.CallReviewer ?? ((runner, c, pn, rd, mr, m, b, t, i, to, cancel, res) =>
             Reviewer.CallReviewer(runner, c, pn, rd, mr, m, b, t, i, to, cancel: cancel, resume: res, hosted: _setup.Seams.Hosted));
         try
@@ -128,14 +128,14 @@ internal sealed class ReviewerStep(RoundState state, CiStep ci)
         var (r, pr, cfg) = (_setup.Runner, _setup.Pr, _setup.Config);
         var (verdict, comments, summary) = ReviewPublish.Normalize(data, _truncated);
         var verdicts = Threads.ThreadVerdicts(data);
-        var nitRounds = (int)(Py.Int(Py.Or(cfg.ContainsKey("nit_rounds") ? cfg["nit_rounds"] : 1, null)) ?? 0);
+        var nitRounds = (int)(JsonRead.Int(JsonRead.Or(cfg.ContainsKey("nit_rounds") ? cfg["nit_rounds"] : 1, null)) ?? 0);
         string VerdictWith(List<JsonObject> open) =>
             MergeHelpers.FinalVerdict(verdict, comments, open, (int)state.Number, (int)state.MaxRounds, nitRounds);
 
         // While the reviewer worked, people may have added something: no approval past it, and nothing is posted before
         // this check. The findings of a round that does not approve are published all the same.
         var now = _setup.ReadInput(state.Login);
-        var read = brief.ThreadComments.Select(c => Py.Int(c["id"]) ?? 0).ToHashSet();
+        var read = brief.ThreadComments.Select(c => JsonRead.Int(c["id"]) ?? 0).ToHashSet();
         if (VerdictWith(Threads.JudgeThreads(brief.OpenThreads, verdicts).StillOpen) == "approve")
         {
             var late = ReviewTexts.HumanInput(now, state.CommentsFloor, _setup.FreshTask(), state.Login,
@@ -150,7 +150,7 @@ internal sealed class ReviewerStep(RoundState state, CiStep ci)
             ReviewTexts.ThreadsWithNewInput(now, read, state.Login));
         var final = VerdictWith(stillOpen);
         Threads.PostAnswers(r, pr, answers, _setup.Tmp);
-        read.UnionWith(now.ThreadComments.Select(c => Py.Int(c["id"]) ?? 0));
+        read.UnionWith(now.ThreadComments.Select(c => JsonRead.Int(c["id"]) ?? 0));
         var seen = new InputSeen(brief.Amendments, answers.Where(a => a.Accepted).Select(a => a.CommentId).ToHashSet(), read);
 
         var posted = ReviewPublish.Publish(r, pr, state.Head, final, state.Number, state.MaxRounds, summary, comments,

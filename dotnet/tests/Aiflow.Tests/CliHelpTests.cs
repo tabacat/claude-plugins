@@ -10,7 +10,7 @@ public sealed class CliHelpTests() : CliCase("en")
         ["gh-env", "service", "url", "pause", "resume", "retry", "setup-worktree", "after-merge", "drop-worktree", "review-plan", "intake-rules"];
 
     [Fact]
-    public void RootHelpIsGroupedWithoutArgparseLayout()
+    public void RootHelpIsGroupedByTopic()
     {
         var (code, stdout, stderr) = Run("--help");
         Assert.Equal(0, code);

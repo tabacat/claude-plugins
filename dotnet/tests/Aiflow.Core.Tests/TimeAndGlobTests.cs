@@ -6,7 +6,7 @@ public sealed class TimeAndGlobTests
     private static readonly DateTimeOffset Noon = new(2026, 12, 13, 12, 0, 0, TimeSpan.Zero);
 
     [Fact]
-    public void IsoIsPythonsFormatWithPlusZero()
+    public void IsoHasWholeSecondsAndANumericOffset()
     {
         Assert.Equal("2026-12-13T12:00:00+00:00", Time.Iso(Noon.AddTicks(1234567)));
         Assert.Equal("2026-12-13T12:00:00+00:00", Time.Iso(new FixedClock(Noon)));

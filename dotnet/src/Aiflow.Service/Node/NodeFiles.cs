@@ -33,7 +33,7 @@ public static class NodeFiles
     /// <summary><c>parse_zulu</c>: seconds since the epoch, or null when the value is not an ISO time.</summary>
     public static double? ParseZulu(JsonNode? text)
     {
-        if (Py.AsString(text) is not { Length: > 0 } s
+        if (JsonRead.AsString(text) is not { Length: > 0 } s
             || !DateTimeOffset.TryParse(s, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var t))
         {
             return null;
@@ -44,12 +44,12 @@ public static class NodeFiles
 
     /// <summary><c>load_node</c>: <c>node.json</c> with an origin and a node id, or null (the node never joined).</summary>
     public static JsonObject? LoadNode() =>
-        PyJson.Read(FileOf("node.json")) is JsonObject data && Py.Truthy(data["origin"]) && Py.Truthy(data["node_id"])
+        AiflowJson.Read(FileOf("node.json")) is JsonObject data && JsonRead.Truthy(data["origin"]) && JsonRead.Truthy(data["node_id"])
             ? data
             : null;
 
     /// <summary><c>load_status</c>: <c>status.json</c>, or an empty object.</summary>
-    public static JsonObject LoadStatus() => PyJson.Read(FileOf("status.json")) as JsonObject ?? [];
+    public static JsonObject LoadStatus() => AiflowJson.Read(FileOf("status.json")) as JsonObject ?? [];
 
     /// <summary><c>save_status</c>: <c>{**status, **changes}</c>, written under one lock of the process.</summary>
     public static JsonObject SaveStatus(JsonObject changes)
@@ -62,7 +62,7 @@ public static class NodeFiles
                 data[key] = value?.DeepClone();
             }
 
-            PyJson.Write(FileOf("status.json"), data);
+            AiflowJson.Write(FileOf("status.json"), data);
             return data;
         }
     }
@@ -79,9 +79,9 @@ public static class NodeFiles
         lock (StatusLock)
         {
             var data = LoadStatus();
-            var seq = Math.Max((Py.Int(Py.Or(data["seq"], 0)) ?? 0) + 1, clock.GetUtcNow().ToUnixTimeMilliseconds());
+            var seq = Math.Max((JsonRead.Int(JsonRead.Or(data["seq"], 0)) ?? 0) + 1, clock.GetUtcNow().ToUnixTimeMilliseconds());
             data["seq"] = seq;
-            PyJson.Write(FileOf("status.json"), data);
+            AiflowJson.Write(FileOf("status.json"), data);
             return seq;
         }
     }
@@ -94,16 +94,16 @@ public static class NodeFiles
     {
         var path = FileOf("passes.json");
         var pid = Environment.ProcessId;
-        if (PyJson.Read(path) is not JsonObject data
-            || Py.Int(data["pid"]) != pid
-            || Py.AsString(data["started_at"]) != startedAt)
+        if (AiflowJson.Read(path) is not JsonObject data
+            || JsonRead.Int(data["pid"]) != pid
+            || JsonRead.AsString(data["started_at"]) != startedAt)
         {
             data = new JsonObject { ["passes"] = 0, ["started_at"] = startedAt, ["pid"] = pid };
         }
 
-        data["passes"] = (Py.Int(Py.Or(data["passes"], 0)) ?? 0) + 1;
+        data["passes"] = (JsonRead.Int(JsonRead.Or(data["passes"], 0)) ?? 0) + 1;
         data["last_pass_at"] = Zulu(clock);
-        PyJson.Write(path, data);
+        AiflowJson.Write(path, data);
     }
 
     /// <summary>

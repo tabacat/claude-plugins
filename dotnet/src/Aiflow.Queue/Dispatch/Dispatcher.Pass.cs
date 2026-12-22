@@ -43,8 +43,8 @@ public partial class Dispatcher
         var tasks = Tasks = Store.Tasks();
         var byId = ById = ByIdOf(tasks);
         AddOldSessions(tasks);
-        Gh.Prefetch(tasks.Where(t => !TaskStates.Terminal.Contains(Py.AsString(t["state"]) ?? string.Empty))
-            .Select(t => (int)(Py.Int(t["pr"]) ?? 0)));
+        Gh.Prefetch(tasks.Where(t => !TaskStates.Terminal.Contains(JsonRead.AsString(t["state"]) ?? string.Empty))
+            .Select(t => (int)(JsonRead.Int(t["pr"]) ?? 0)));
         RecordPrStates(tasks);
         BackfillLines(tasks);
         ProcessCommands(byId);
@@ -55,9 +55,9 @@ public partial class Dispatcher
         CheckCd();
         CheckRunners();
         CheckGithub();
-        Dropping = tasks.Any(t => Py.Truthy((Py.Or(t["worktree_drop"], null) as JsonObject)?["at"]));
-        AfterMerging = tasks.Any(t => Py.Or(t["after_merge"], null) is JsonObject am && Py.Truthy(am["at"])
-            && !Py.Truthy(am["status"]));
+        Dropping = tasks.Any(t => JsonRead.Truthy((JsonRead.Or(t["worktree_drop"], null) as JsonObject)?["at"]));
+        AfterMerging = tasks.Any(t => JsonRead.Or(t["after_merge"], null) is JsonObject am && JsonRead.Truthy(am["at"])
+            && !JsonRead.Truthy(am["status"]));
         var crashed = new List<string>();
         foreach (var t in tasks)
         {
@@ -72,7 +72,7 @@ public partial class Dispatcher
             }
         }
 
-        var pauses = Py.Or(Q["pauses"], null) as JsonObject ?? [];
+        var pauses = JsonRead.Or(Q["pauses"], null) as JsonObject ?? [];
         if (TaskStates.QueuePauses(pauses).Count == 0)
         {
             // A red base branch holds only review and merge: planning and implementation go on. The task that
@@ -96,15 +96,15 @@ public partial class Dispatcher
     /// <summary><c>tick_task</c>: one task in the pass: the cleanup after the end of the task and a step by its stage.</summary>
     public void TickTask(JsonObject t)
     {
-        var id = Py.Str(t["id"]);
+        var id = JsonRead.Str(t["id"]);
         if (RunAfterMerge(t) | DropFiles(t))
         {
             Store.SaveTask(t);
         }
 
         CheckServes(t); // before the worktree is removed: the server holds its files
-        var terminal = TaskStates.Terminal.Contains(Py.AsString(t["state"]) ?? string.Empty);
-        if (terminal && !Py.Truthy(t["worktree_dropped"]) && PendingReopen(t) is null) // a new report reopens the task: keep its worktree
+        var terminal = TaskStates.Terminal.Contains(JsonRead.AsString(t["state"]) ?? string.Empty);
+        if (terminal && !JsonRead.Truthy(t["worktree_dropped"]) && PendingReopen(t) is null) // a new report reopens the task: keep its worktree
         {
             try
             {
@@ -119,7 +119,7 @@ public partial class Dispatcher
             }
         }
 
-        if (terminal && Py.Truthy(t["cleaned"]))
+        if (terminal && JsonRead.Truthy(t["cleaned"]))
         {
             return;
         }
@@ -128,12 +128,12 @@ public partial class Dispatcher
         {
             FillSessionIds(t);
             ResolveLaunching(t);
-            if (Py.Truthy(t["hold"]) && !TaskStates.Terminal.Contains(Py.AsString(t["state"]) ?? string.Empty))
+            if (JsonRead.Truthy(t["hold"]) && !TaskStates.Terminal.Contains(JsonRead.AsString(t["state"]) ?? string.Empty))
             {
                 // the task is paused: the queue does not move it: reports, review, wakes wait for "Continue".
                 // A merged PR is a fact: the task becomes merged without "Continue"
-                var seen = Py.Truthy(t["pr"]) ? Gh.Seen(PrNumber(t)) : null;
-                if (seen is not null && Py.AsString(seen["state"]) == "MERGED")
+                var seen = JsonRead.Truthy(t["pr"]) ? Gh.Seen(PrNumber(t)) : null;
+                if (seen is not null && JsonRead.AsString(seen["state"]) == "MERGED")
                 {
                     FinishMerged(t);
                 }
@@ -167,7 +167,7 @@ public partial class Dispatcher
     /// </summary>
     public string TaskCrashed(JsonObject t, Exception e)
     {
-        var tid = Py.Truthy(t["id"]) ? Py.Str(t["id"]) : "?";
+        var tid = JsonRead.Truthy(t["id"]) ? JsonRead.Str(t["id"]) : "?";
         var why = Head($"{e.GetType().Name}: {e.Message}", 300);
         var key = (Root, tid);
         if (!Crashed.TryGetValue(key, out var known) || known != why)
@@ -195,7 +195,7 @@ public partial class Dispatcher
         JsonObject? saved;
         try
         {
-            saved = Store.Task(Py.Str(t["id"]));
+            saved = Store.Task(JsonRead.Str(t["id"]));
         }
         catch (Exception)
         {
@@ -218,9 +218,9 @@ public partial class Dispatcher
     /// </summary>
     protected internal virtual void Advance(JsonObject t)
     {
-        var st = Py.AsString(t["state"]) ?? "new";
-        if (Py.Truthy(t["retry_requested"]) && st == "needs_human"
-            && !(Py.Truthy(t["pr"]) && Py.AsString(Gh.Seen(PrNumber(t))?["state"]) == "MERGED")) // the stage finishes a merged one
+        var st = JsonRead.AsString(t["state"]) ?? "new";
+        if (JsonRead.Truthy(t["retry_requested"]) && st == "needs_human"
+            && !(JsonRead.Truthy(t["pr"]) && JsonRead.AsString(Gh.Seen(PrNumber(t))?["state"]) == "MERGED")) // the stage finishes a merged one
         {
             DoRetry(t);
             return;
@@ -318,7 +318,7 @@ public partial class Dispatcher
         var byId = new Dictionary<string, JsonObject>();
         foreach (var t in tasks)
         {
-            byId[Py.Str(t["id"])] = t;
+            byId[JsonRead.Str(t["id"])] = t;
         }
 
         return byId;

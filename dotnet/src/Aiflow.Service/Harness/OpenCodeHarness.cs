@@ -107,7 +107,7 @@ public sealed class OpenCodeHarness(HarnessEnv env) : StagedHarness(env)
         try
         {
             var entry = Env.McpEntry();
-            command = [Py.Str(entry["command"]), .. entry["args"] is JsonArray a ? a.Select(x => (JsonNode?)Py.Str(x)) : []];
+            command = [JsonRead.Str(entry["command"]), .. entry["args"] is JsonArray a ? a.Select(x => (JsonNode?)JsonRead.Str(x)) : []];
         }
         catch (AiflowError)
         {

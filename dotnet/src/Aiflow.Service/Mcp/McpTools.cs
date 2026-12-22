@@ -22,14 +22,14 @@ public sealed class McpTools(IMcpProjects projects, TimeProvider? clock)
     /// <summary><c>pick_projects</c>: the exact name (any case) or the key, else a part of the name; empty: all.</summary>
     public static List<JsonObject> Pick(List<JsonObject> all, JsonNode? want)
     {
-        var w = (Py.Truthy(want) ? Py.Str(want) : string.Empty).Trim().ToLowerInvariant();
+        var w = (JsonRead.Truthy(want) ? JsonRead.Str(want) : string.Empty).Trim().ToLowerInvariant();
         if (w.Length == 0)
         {
             return all;
         }
 
-        var exact = all.Where(p => Py.Str(p["name"] ?? string.Empty).ToLowerInvariant() == w || Py.Str(p["key"]) == w).ToList();
-        return exact.Count > 0 ? exact : [.. all.Where(p => Py.Str(p["name"] ?? string.Empty).ToLowerInvariant().Contains(w, StringComparison.Ordinal))];
+        var exact = all.Where(p => JsonRead.Str(p["name"] ?? string.Empty).ToLowerInvariant() == w || JsonRead.Str(p["key"]) == w).ToList();
+        return exact.Count > 0 ? exact : [.. all.Where(p => JsonRead.Str(p["name"] ?? string.Empty).ToLowerInvariant().Contains(w, StringComparison.Ordinal))];
     }
 
     /// <summary><c>model_family</c>: <c>Opus</c>, <c>Sonnet</c>, <c>Haiku</c>, <c>Fable</c>; a model with a <c>/</c> is the reviewer's.</summary>
@@ -50,7 +50,7 @@ public sealed class McpTools(IMcpProjects projects, TimeProvider? clock)
     /// <summary><c>tasks_result</c>: the data and the text of <c>aiflow_tasks</c>.</summary>
     public (JsonObject Data, string Text) Tasks(JsonObject args)
     {
-        var scope = Py.AsString(args["scope"]) == "all" ? "all" : "active";
+        var scope = JsonRead.AsString(args["scope"]) == "all" ? "all" : "active";
         var found = Pick(projects.Load(), args["project"]);
         var board = new JsonArray();
         var lines = new List<string>();
@@ -58,33 +58,33 @@ public sealed class McpTools(IMcpProjects projects, TimeProvider? clock)
         {
             var tasks = Objects(p["tasks"]);
             var shown = tasks
-                .Where(t => scope == "all" || !IsActiveDone(t) || Time.AgeMinutes(Py.AsString(Py.Or(t["updated_at"], t["state_at"])), clock) < 24 * 60)
+                .Where(t => scope == "all" || !IsActiveDone(t) || Time.AgeMinutes(JsonRead.AsString(JsonRead.Or(t["updated_at"], t["state_at"])), clock) < 24 * 60)
                 .OrderBy(IsActiveDone)
                 .ThenBy(t => -Stamp(t["updated_at"]))
                 .Take(McpServer.MaxTasks)
                 .ToList();
-            var waiting = shown.Count(t => Py.Truthy(t["needs"]));
+            var waiting = shown.Count(t => JsonRead.Truthy(t["needs"]));
             board.Add(new JsonObject
             {
                 ["name"] = p["name"]?.DeepClone(),
                 ["key"] = p["key"]?.DeepClone(),
-                ["paused"] = Py.Truthy(p["paused"]),
+                ["paused"] = JsonRead.Truthy(p["paused"]),
                 ["error"] = p["error"]?.DeepClone(),
                 ["total"] = tasks.Count,
                 ["hidden"] = tasks.Count - shown.Count,
                 ["tasks"] = new JsonArray([.. shown.Select(Row)]),
             });
             var active = shown.Where(t => !IsActiveDone(t)).ToList();
-            lines.Add($"{Py.Str(p["name"])}: {active.Count} in work, {waiting} wait for the user, {tasks.Count} tasks in total"
-                + (Py.Truthy(p["paused"]) ? " (queue paused)" : string.Empty));
-            lines.AddRange(active.Select(t => $"  - {Py.Str(t["id"])} [{Py.Str(Py.Or(t["label"], t["state"]))}]"
-                + (Py.Truthy(t["pr"]) ? $" PR #{Py.Str(t["pr"])}" : string.Empty)
-                + (Py.Truthy(t["needs"]) ? $" — waits: {Py.Str(t["needs"])}" : string.Empty)));
+            lines.Add($"{JsonRead.Str(p["name"])}: {active.Count} in work, {waiting} wait for the user, {tasks.Count} tasks in total"
+                + (JsonRead.Truthy(p["paused"]) ? " (queue paused)" : string.Empty));
+            lines.AddRange(active.Select(t => $"  - {JsonRead.Str(t["id"])} [{JsonRead.Str(JsonRead.Or(t["label"], t["state"]))}]"
+                + (JsonRead.Truthy(t["pr"]) ? $" PR #{JsonRead.Str(t["pr"])}" : string.Empty)
+                + (JsonRead.Truthy(t["needs"]) ? $" — waits: {JsonRead.Str(t["needs"])}" : string.Empty)));
         }
 
         if (found.Count == 0)
         {
-            lines.Add(Py.Truthy(args["project"]) ? "No such project in aiflow." : "aiflow has no projects yet.");
+            lines.Add(JsonRead.Truthy(args["project"]) ? "No such project in aiflow." : "aiflow has no projects yet.");
         }
 
         var data = new JsonObject
@@ -101,7 +101,7 @@ public sealed class McpTools(IMcpProjects projects, TimeProvider? clock)
     /// <summary><c>usage_result</c>: the data and the text of <c>aiflow_usage</c>.</summary>
     public (JsonObject Data, string Text) Usage(JsonObject args)
     {
-        var days = (int)Math.Max(1, Math.Min(90, Py.Int(Py.Or(args["days"], 14)) ?? 14));
+        var days = (int)Math.Max(1, Math.Min(90, JsonRead.Int(JsonRead.Or(args["days"], 14)) ?? 14));
         var found = Pick(projects.Load(), args["project"]);
         var byDay = new Dictionary<string, Dictionary<string, double>>(StringComparer.Ordinal);
         var byModel = new OrderedDictionary<string, ModelSum>(StringComparer.Ordinal);
@@ -147,7 +147,7 @@ public sealed class McpTools(IMcpProjects projects, TimeProvider? clock)
             foreach (var t in Objects(p["tasks"]))
             {
                 // the day of the spending is the day the task last changed: the queue keeps no hourly spending
-                var day = Day(Py.Or(t["updated_at"], t["created_at"]));
+                var day = Day(JsonRead.Or(t["updated_at"], t["created_at"]));
                 if (day.Length == 0 || Time.AgeMinutes(day + "T00:00:00+00:00", clock) > limit)
                 {
                     continue;
@@ -158,13 +158,13 @@ public sealed class McpTools(IMcpProjects projects, TimeProvider? clock)
                 Add(day, t["usage"], ref unused, ref unusedTokens, coordinator: false);
                 pCost += Float(t["cost"]);
                 pTokens += Int(t["tokens"]);
-                top.Add((Py.Round(Float(t["cost"]), 2), new JsonObject
+                top.Add((ExactNumbers.Round(Float(t["cost"]), 2), new JsonObject
                 {
                     ["id"] = t["id"]?.DeepClone(),
                     ["title"] = t["title"]?.DeepClone(),
                     ["project"] = p["name"]?.DeepClone(),
                     ["pr_url"] = t["pr_url"]?.DeepClone(),
-                    ["cost"] = Py.Round(Float(t["cost"]), 2),
+                    ["cost"] = ExactNumbers.Round(Float(t["cost"]), 2),
                     ["tokens"] = Int(t["tokens"]),
                 }));
             }
@@ -185,13 +185,13 @@ public sealed class McpTools(IMcpProjects projects, TimeProvider? clock)
 
             if (coCost != 0 || coTokens != 0)
             {
-                top.Add((Py.Round(coCost, 2), new JsonObject
+                top.Add((ExactNumbers.Round(coCost, 2), new JsonObject
                 {
                     ["id"] = Lang.L("координатор", "coordinator"),
                     ["title"] = Lang.L("Чат «Дать задачу»", "“Give a task” chat"),
                     ["project"] = p["name"]?.DeepClone(),
                     ["pr_url"] = null,
-                    ["cost"] = Py.Round(coCost, 2),
+                    ["cost"] = ExactNumbers.Round(coCost, 2),
                     ["tokens"] = coTokens,
                 }));
             }
@@ -199,7 +199,7 @@ public sealed class McpTools(IMcpProjects projects, TimeProvider? clock)
             byProject.Add(new JsonObject
             {
                 ["name"] = p["name"]?.DeepClone(),
-                ["cost"] = Py.Round(pCost + coCost, 2),
+                ["cost"] = ExactNumbers.Round(pCost + coCost, 2),
                 ["tokens"] = pTokens + coTokens,
             });
         }
@@ -212,21 +212,21 @@ public sealed class McpTools(IMcpProjects projects, TimeProvider? clock)
             sum += m.Cost;
         }
 
-        var total = Py.Round(sum, 2);
-        var lines = new List<string> { $"aiflow usage for the last {days} days: ${Py.Fixed(total, 2)} in total." };
-        lines.AddRange(order.Select(f => $"  - {f}: ${Py.Fixed(byModel[f].Cost, 2)}, {byModel[f].Tokens.ToString("N0", CultureInfo.InvariantCulture)} tokens"));
+        var total = ExactNumbers.Round(sum, 2);
+        var lines = new List<string> { $"aiflow usage for the last {days} days: ${ExactNumbers.Fixed(total, 2)} in total." };
+        lines.AddRange(order.Select(f => $"  - {f}: ${ExactNumbers.Fixed(byModel[f].Cost, 2)}, {byModel[f].Tokens.ToString("N0", CultureInfo.InvariantCulture)} tokens"));
         if (sortedTop.Count > 0)
         {
-            lines.Add($"  most expensive task: {Py.Str(sortedTop[0]["id"])} (${Py.Fixed(Float(sortedTop[0]["cost"]), 2)})");
+            lines.Add($"  most expensive task: {JsonRead.Str(sortedTop[0]["id"])} (${ExactNumbers.Fixed(Float(sortedTop[0]["cost"]), 2)})");
         }
 
         var byDayRows = new JsonArray();
-        foreach (var d in Py.Sorted(byDay.Keys))
+        foreach (var d in TextTools.Sorted(byDay.Keys))
         {
             var row = new JsonObject { ["day"] = d };
             foreach (var f in order)
             {
-                row[f] = Py.Round(byDay[d].GetValueOrDefault(f), 2);
+                row[f] = ExactNumbers.Round(byDay[d].GetValueOrDefault(f), 2);
             }
 
             byDayRows.Add(row);
@@ -244,7 +244,7 @@ public sealed class McpTools(IMcpProjects projects, TimeProvider? clock)
             ["by_model"] = new JsonArray([.. order.Select(f => (JsonNode)new JsonObject
             {
                 ["model"] = f,
-                ["cost"] = Py.Round(byModel[f].Cost, 2),
+                ["cost"] = ExactNumbers.Round(byModel[f].Cost, 2),
                 ["tokens"] = byModel[f].Tokens,
                 ["output"] = byModel[f].Output,
                 ["cache_read"] = byModel[f].CacheRead,
@@ -259,27 +259,27 @@ public sealed class McpTools(IMcpProjects projects, TimeProvider? clock)
 
     private static string Other() => Lang.L("Другое", "Other");
 
-    private static bool IsActiveDone(JsonObject t) => McpServer.ActiveDone.Contains(Py.AsString(t["state"]) ?? string.Empty);
+    private static bool IsActiveDone(JsonObject t) => McpServer.ActiveDone.Contains(JsonRead.AsString(t["state"]) ?? string.Empty);
 
     private static List<JsonObject> Objects(JsonNode? node) => node is JsonArray a ? [.. a.OfType<JsonObject>()] : [];
 
     // _stamp: the time as seconds, 0 when it is not a time
     private static double Stamp(JsonNode? node) =>
-        Time.ParseIso(Py.AsString(node)) is { } when ? (when - DateTimeOffset.UnixEpoch).TotalSeconds : 0;
+        Time.ParseIso(JsonRead.AsString(node)) is { } when ? (when - DateTimeOffset.UnixEpoch).TotalSeconds : 0;
 
     // str(x or "")[:10]
     private static string Day(JsonNode? node)
     {
-        var s = Py.Truthy(node) ? Py.Str(node) : string.Empty;
+        var s = JsonRead.Truthy(node) ? JsonRead.Str(node) : string.Empty;
         return s.Length > 10 ? s[..10] : s;
     }
 
     // float(x or 0) and int(x or 0): a value Python refuses is an error of the tool
     private static double Float(JsonNode? node) =>
-        Py.Float(Py.Or(node, 0)) ?? throw new InvalidOperationException($"not a number: {Py.Str(node)}");
+        JsonRead.Float(JsonRead.Or(node, 0)) ?? throw new InvalidOperationException($"not a number: {JsonRead.Str(node)}");
 
     private static long Int(JsonNode? node) =>
-        Py.Int(Py.Or(node, 0)) ?? throw new InvalidOperationException($"not a number: {Py.Str(node)}");
+        JsonRead.Int(JsonRead.Or(node, 0)) ?? throw new InvalidOperationException($"not a number: {JsonRead.Str(node)}");
 
     // task_row
     private static JsonObject Row(JsonObject t)

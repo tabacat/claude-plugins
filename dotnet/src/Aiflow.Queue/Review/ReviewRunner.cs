@@ -134,7 +134,7 @@ public sealed class ReviewRunner : IReviewRunner
     public JsonNode? GhJson(params string[] args)
     {
         var stdout = GhRun(args).Stdout;
-        return PyJson.Parse(stdout.Length > 0 ? stdout : "null");
+        return AiflowJson.Parse(stdout.Length > 0 ? stdout : "null");
     }
 
     internal static string Head(string s, int n) => s.Length <= n ? s : s[..n];

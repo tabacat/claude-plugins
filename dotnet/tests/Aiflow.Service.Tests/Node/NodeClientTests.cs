@@ -156,12 +156,12 @@ public sealed class NodeTokenTests : NodeClientCase
         Assert.Equal("pending", Assert.Throws<NodeClient.BlockedException>(() => Token(c, ident)).Status);
 
         Assert.Null(c.Ready());
-        Assert.Equal("pending", Py.Str(Status()["status"]));
+        Assert.Equal("pending", JsonRead.Str(Status()["status"]));
         Thread.Sleep(400);
         Assert.NotNull(c.Ready());
         stub.Nodes[nid].Status = "approved";
         Assert.NotEmpty(Token(c, ident));
-        Assert.Equal("approved", Py.Str(NodeCli.Status()["status"]));
+        Assert.Equal("approved", JsonRead.Str(NodeCli.Status()["status"]));
     }
 
     [Fact]
@@ -174,14 +174,14 @@ public sealed class NodeTokenTests : NodeClientCase
 
         Client();
 
-        Assert.True(NodeServerStub.WaitFor(() => Py.AsString(Status()["status"]) == "revoked", Timeout));
+        Assert.True(NodeServerStub.WaitFor(() => JsonRead.AsString(Status()["status"]) == "revoked", Timeout));
         Thread.Sleep(200);
         var seen = stub.Requests.Count;
         Thread.Sleep(800);
         Assert.Equal(seen, stub.Requests.Count);
         Assert.Null(Client(start: false).Ready()); // also after a restart of the service
-        Assert.Equal("revoked", Py.Str(NodeCli.Status()["status"]));
-        Assert.Equal("сервер отозвал ноду: нужен новый aiflow node join", Py.Str(Status()["last_error"]!["message"]));
+        Assert.Equal("revoked", JsonRead.Str(NodeCli.Status()["status"]));
+        Assert.Equal("сервер отозвал ноду: нужен новый aiflow node join", JsonRead.Str(Status()["last_error"]!["message"]));
     }
 
     [Fact]
@@ -197,8 +197,8 @@ public sealed class NodeTokenTests : NodeClientCase
         Assert.Equal("not_joined", Assert.Throws<NodeClient.BlockedException>(() => Token(c, ident)).Status);
 
         var status = NodeCli.Status();
-        Assert.Equal("not_joined", Py.Str(status["status"]));
-        Assert.Contains("aiflow node join", Py.Str(status["last_error"]!["message"]), StringComparison.Ordinal);
+        Assert.Equal("not_joined", JsonRead.Str(status["status"]));
+        Assert.Contains("aiflow node join", JsonRead.Str(status["last_error"]!["message"]), StringComparison.Ordinal);
         Assert.Null(c.Ready());
     }
 }
@@ -209,23 +209,23 @@ public sealed class NodeSnapshotTests : NodeClientCase
     [Fact]
     public void Snapshot_has_no_paths_or_commands_and_hides_a_closed_project()
     {
-        var config = (JsonObject)PyJson.Read(Path.Combine(Root, ".aiflow", "config.json"))!;
+        var config = (JsonObject)AiflowJson.Read(Path.Combine(Root, ".aiflow", "config.json"))!;
         config["test_command"] = "pytest --secret-flag";
         config["worktree_setup"] = "make secret-setup";
-        PyJson.Write(Path.Combine(Root, ".aiflow", "config.json"), config);
+        AiflowJson.Write(Path.Combine(Root, ".aiflow", "config.json"), config);
         Store.Event("config", null, "команда тестов: pytest --secret-flag (из панели)");
         Store.Event("plan_ready", null, $"план: {Path.Combine(Root, "docs", "a.md")}");
         AddTask("fix-cart");
         var other = Path.Combine(Project.Tmp, "private");
         Directory.CreateDirectory(Path.Combine(other, ".aiflow"));
-        PyJson.Write(Path.Combine(other, ".aiflow", "config.json"), new JsonObject { ["remote"] = false });
+        AiflowJson.Write(Path.Combine(other, ".aiflow", "config.json"), new JsonObject { ["remote"] = false });
         Roots.Add(other);
 
         var snap = Client(start: false).Snapshot(7);
 
-        Assert.Equal([Key], snap["projects"]!.AsArray().Select(p => Py.Str(p!["key"])));
-        Assert.Equal(7L, Py.Int(snap["seq"]));
-        var text = PyJson.Line(snap);
+        Assert.Equal([Key], snap["projects"]!.AsArray().Select(p => JsonRead.Str(p!["key"])));
+        Assert.Equal(7L, JsonRead.Int(snap["seq"]));
+        var text = AiflowJson.Line(snap);
         foreach (var secret in new[] { Root, Root.Replace('\\', '/'), "secret-flag", "secret-setup",
                      Environment.GetFolderPath(Environment.SpecialFolder.UserProfile) })
         {
@@ -257,7 +257,7 @@ public sealed class NodeSnapshotTests : NodeClientCase
         var c = Client();
         // the first snapshot may leave while the panel still loads the sessions: that is a change, it is sent
         Wait(() => stub.States.LastOrDefault() is JsonObject s
-            && !s["projects"]!.AsArray().Any(p => Py.Truthy(p!["sessions_loading"])) ? s : null);
+            && !s["projects"]!.AsArray().Any(p => JsonRead.Truthy(p!["sessions_loading"])) ? s : null);
         var start = stub.States.Count;
 
         c.Poke(); // a pass without changes sends nothing
@@ -276,8 +276,8 @@ public sealed class NodeSnapshotTests : NodeClientCase
             return s.Zip(s.Skip(1)).Where(p => NodeClient.SnapshotHash(p.First) == NodeClient.SnapshotHash(p.Second))
                 .Select(p => Tuple.Create(p.First!, p.Second!)).FirstOrDefault();
         });
-        Assert.True(Py.Int(first["seq"]) < Py.Int(beat["seq"]));
-        Assert.True(Py.Truthy(NodeCli.Status()["last_state_at"]));
+        Assert.True(JsonRead.Int(first["seq"]) < JsonRead.Int(beat["seq"]));
+        Assert.True(JsonRead.Truthy(NodeCli.Status()["last_state_at"]));
         Assert.Equal("gzip", stub.RequestsTo("/node/v1/state").First().Headers["content-encoding"]);
     }
 }
@@ -317,10 +317,10 @@ public sealed class NodeCommandTests : NodeClientCase
         var cmd = Command(new JsonObject { ["project"] = Key, ["action"] = "pause", ["issued_by"] = "alice" });
 
         var result = Result();
-        Assert.True(Py.Truthy(result["ok"]), result.ToJsonString());
+        Assert.True(JsonRead.Truthy(result["ok"]), result.ToJsonString());
         Assert.Equal($"/node/v1/commands/{cmd["id"]}/result", ResultPath());
         var pending = Store.PendingCommands();
-        Assert.Contains(pending, c => Py.AsString(c!["cmd"]) == "pause" && Py.AsString(c["reason"]) == "remote: alice");
+        Assert.Contains(pending, c => JsonRead.AsString(c!["cmd"]) == "pause" && JsonRead.AsString(c["reason"]) == "remote: alice");
     }
 
     [Fact]
@@ -333,10 +333,10 @@ public sealed class NodeCommandTests : NodeClientCase
         Command(new JsonObject { ["project"] = "0123456789", ["action"] = "pause" });
         Command(new JsonObject { ["project"] = Key });
 
-        Assert.Equal("local_only", Py.Str(Result(1)["error"]));
+        Assert.Equal("local_only", JsonRead.Str(Result(1)["error"]));
         Assert.True(JsonNode.DeepEquals(JsonNode.Parse("""{"ok":false,"data":null,"error":"expired"}"""), Result(2)));
-        Assert.Equal("unknown_project", Py.Str(Result(3)["error"]));
-        Assert.Equal("bad_command", Py.Str(Result(4)["error"]));
+        Assert.Equal("unknown_project", JsonRead.Str(Result(3)["error"]));
+        Assert.Equal("bad_command", JsonRead.Str(Result(4)["error"]));
         Assert.Empty(Store.TakeCommands()); // no pause written
     }
 
@@ -351,15 +351,15 @@ public sealed class NodeCommandTests : NodeClientCase
             ["value"] = new JsonObject { ["title"] = "Add a dark theme", ["text"] = "Тёмная тема в настройках." },
         });
         var first = Result();
-        Assert.Equal("add-a-dark-theme", Py.Str(first["data"]!["id"]));
+        Assert.Equal("add-a-dark-theme", JsonRead.Str(first["data"]!["id"]));
 
         Command((JsonObject)cmd.DeepClone());
         var second = Result(2);
 
         Assert.True(JsonNode.DeepEquals(first, second));
-        Assert.Equal(["add-a-dark-theme"], Store.Tasks().Select(t => Py.Str(t["id"])));
-        var seen = (JsonObject)PyJson.Read(NodeFiles.FileOf("seen.json"))!;
-        Assert.Equal(Py.Str(cmd["id"]), Py.Str(seen["results"]!.AsArray().Last()![0]));
+        Assert.Equal(["add-a-dark-theme"], Store.Tasks().Select(t => JsonRead.Str(t["id"])));
+        var seen = (JsonObject)AiflowJson.Read(NodeFiles.FileOf("seen.json"))!;
+        Assert.Equal(JsonRead.Str(cmd["id"]), JsonRead.Str(seen["results"]!.AsArray().Last()![0]));
     }
 
     /// <summary>A second project of the service, inside the folder of the project of the case.</summary>
@@ -376,7 +376,7 @@ public sealed class NodeCommandTests : NodeClientCase
     {
         var nested = Nested();
         var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-        await using var stub = await Server((body, _) => Py.Str(body["action"]) switch
+        await using var stub = await Server((body, _) => JsonRead.Str(body["action"]) switch
         {
             "ok" => (200, new JsonObject
             {
@@ -414,7 +414,7 @@ public sealed class NodeCommandTests : NodeClientCase
             ["data"] = new JsonObject { ["error"] = "no folder <project>/x", ["fields"] = new JsonObject { ["folders"] = "<project> is not empty" } },
             ["error"] = "no folder <project>/x",
         }, Result(2)), Result(2).ToJsonString());
-        Assert.Equal($"cannot open '~{sep}x.json'", Py.Str(Result(3)["error"]));
+        Assert.Equal($"cannot open '~{sep}x.json'", JsonRead.Str(Result(3)["error"]));
     }
 
     [Fact]
@@ -422,7 +422,7 @@ public sealed class NodeCommandTests : NodeClientCase
     {
         var nested = Nested();
         Directory.CreateDirectory(NodeFiles.Dir());
-        PyJson.Write(NodeFiles.FileOf("seen.json"), new JsonObject
+        AiflowJson.Write(NodeFiles.FileOf("seen.json"), new JsonObject
         {
             ["results"] = new JsonArray(new JsonArray("c1", new JsonObject
             {
@@ -461,9 +461,9 @@ public sealed class NodeCommandTests : NodeClientCase
         }
 
         Assert.Equal(NodeClient.SeenMax, c.Seen.Count);
-        var results = ((JsonObject)PyJson.Read(NodeFiles.FileOf("seen.json"))!)["results"]!.AsArray();
+        var results = ((JsonObject)AiflowJson.Read(NodeFiles.FileOf("seen.json"))!)["results"]!.AsArray();
         Assert.Equal(NodeClient.SeenMax, results.Count);
-        Assert.Equal(("c5", $"c{NodeClient.SeenMax + 4}"), (Py.Str(results[0]![0]), Py.Str(results[^1]![0])));
+        Assert.Equal(("c5", $"c{NodeClient.SeenMax + 4}"), (JsonRead.Str(results[0]![0]), JsonRead.Str(results[^1]![0])));
     }
 }
 
@@ -483,7 +483,7 @@ public sealed class NodeClientJoinTests : NodeClientCase
         Join(stub);
 
         var state = Wait(() => stub.States.FirstOrDefault() as JsonObject);
-        Assert.Equal([Key], state["projects"]!.AsArray().Select(p => Py.Str(p!["key"])));
+        Assert.Equal([Key], state["projects"]!.AsArray().Select(p => JsonRead.Str(p!["key"])));
 
         // node leave: both loops go idle (a long poll of 1 s may still end, then a check every 2 s at most).
         Assert.Equal(0, NodeCli.Leave(quiet: true));
@@ -500,9 +500,9 @@ public sealed class NodeClientJoinTests : NodeClientCase
         stub.EnrollStatus = "approved";
         Join(stub);
         var nodeFile = NodeFiles.FileOf("node.json");
-        var node = (JsonObject)PyJson.Read(nodeFile)!;
+        var node = (JsonObject)AiflowJson.Read(nodeFile)!;
         node["origin"] = "http://127.0.0.1:1";
-        PyJson.Write(nodeFile, node);
+        AiflowJson.Write(nodeFile, node);
         LogFails = true;
         Client();
 
@@ -510,7 +510,7 @@ public sealed class NodeClientJoinTests : NodeClientCase
         Wait(() => Logged.Count >= 2 ? Logged : null);
 
         node["origin"] = stub.Origin;
-        PyJson.Write(nodeFile, node);
+        AiflowJson.Write(nodeFile, node);
 
         Wait(() => stub.States.FirstOrDefault());
         Wait(() => stub.Requests.FirstOrDefault(r => r.Path.StartsWith("/node/v1/commands", StringComparison.Ordinal)));
