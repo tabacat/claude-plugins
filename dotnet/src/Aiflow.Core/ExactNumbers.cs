@@ -7,8 +7,9 @@ namespace Aiflow.Core;
 public static class ExactNumbers
 {
     /// <summary>
-    /// <c>f"{x:.{digits}f}"</c>: fixed-point text of the exact binary value, a tie goes to the even last digit, the
-    /// point is always <c>.</c>, whatever the current culture is. <c>nan</c>, <c>inf</c> and <c>-inf</c> as Python prints them.
+    /// Fixed-point text of the exact binary value with <paramref name="digits"/> digits after the point: a tie goes to
+    /// the even last digit, the point is always <c>.</c>, whatever the current culture is. Special values are
+    /// <c>nan</c>, <c>inf</c> and <c>-inf</c>.
     /// </summary>
     public static string Fixed(double x, int digits)
     {
@@ -65,10 +66,13 @@ public static class ExactNumbers
         return (bits < 0 ? "-" : string.Empty) + text;
     }
 
-    /// <summary><c>round(x, digits)</c> of a float: the exact binary value rounded half to even; a float again.</summary>
+    /// <summary>
+    /// The exact binary value rounded to <paramref name="digits"/> digits after the point, a tie goes to the even digit;
+    /// <c>NaN</c> and infinity stay as they are.
+    /// </summary>
     public static double Round(double x, int digits) =>
         double.IsFinite(x) ? double.Parse(Fixed(x, digits), NumberStyles.Float, CultureInfo.InvariantCulture) : x;
 
-    /// <summary><c>round(x)</c> of a float: an integer, a tie goes to the even one.</summary>
+    /// <summary>The nearest integer, a tie goes to the even one.</summary>
     public static long RoundInt(double x) => (long)Math.Round(x, MidpointRounding.ToEven);
 }

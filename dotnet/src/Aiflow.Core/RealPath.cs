@@ -1,9 +1,8 @@
 namespace Aiflow.Core;
 
 /// <summary>
-/// <c>pathlib.Path</c> semantics the engine relies on: <c>Path(s)</c> of a string, <c>resolve()</c>,
-/// <c>relative_to</c> as "inside" and <c>==</c> of two resolved paths. Windows compares paths without case, as
-/// <c>PureWindowsPath</c> does.
+/// Paths with every link followed, and comparisons of them: the same path, a path inside a folder. Windows compares
+/// paths without case, other systems with case.
 /// </summary>
 public static class RealPath
 {
@@ -11,7 +10,8 @@ public static class RealPath
         OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
 
     /// <summary>
-    /// <c>str(Path(s))</c>: on Windows <c>/</c> is <c>\</c>; a separator at the end is dropped (except of a root).
+    /// The path in one form, without a look at the disk: on Windows <c>/</c> is <c>\</c>; a separator at the end is
+    /// dropped (except of a root).
     /// </summary>
     public static string Pure(string path)
     {
@@ -24,9 +24,8 @@ public static class RealPath
     }
 
     /// <summary>
-    /// <c>Path.resolve()</c> (not strict): the full path with every link (symlink, junction) on the way followed; the
-    /// part that does not exist is kept as it is. Throws <see cref="IOException"/> for a link loop, as Python raises
-    /// <c>OSError</c>/<c>RuntimeError</c>.
+    /// The full path with every link (symlink, junction) on the way followed; the part that does not exist is kept as it
+    /// is. Throws <see cref="IOException"/> for a link loop.
     /// </summary>
     public static string Resolve(string path)
     {
@@ -58,8 +57,8 @@ public static class RealPath
     }
 
     /// <summary>
-    /// <c>p.resolve().relative_to(d.resolve())</c> succeeds: <paramref name="path"/> is <paramref name="dir"/> or lies
-    /// in it. An error while resolving means "not inside" (Python's <c>OSError</c> branch).
+    /// <paramref name="path"/> is <paramref name="dir"/> or lies in it, after <see cref="Resolve"/> of both. An error while
+    /// resolving means "not inside".
     /// </summary>
     public static bool Inside(string path, string dir)
     {
@@ -74,7 +73,7 @@ public static class RealPath
         }
     }
 
-    /// <summary><c>a.resolve() == b.resolve()</c>; an error while resolving is "not the same".</summary>
+    /// <summary>Both paths are the same after <see cref="Resolve"/>; an error while resolving is "not the same".</summary>
     public static bool Same(string a, string b)
     {
         try

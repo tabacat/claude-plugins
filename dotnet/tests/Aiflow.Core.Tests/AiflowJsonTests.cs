@@ -3,7 +3,7 @@ using System.Text.Json.Nodes;
 
 namespace Aiflow.Core.Tests;
 
-/// <summary>JSON exactly as Python's <c>json.dumps</c> writes it; the expected strings are Python's output.</summary>
+/// <summary>The JSON format of the aiflow files, byte for byte.</summary>
 public sealed class AiflowJsonTests : IDisposable
 {
     // U+2028 is a line break for the C# compiler: the sample and the expected text name it by a placeholder.

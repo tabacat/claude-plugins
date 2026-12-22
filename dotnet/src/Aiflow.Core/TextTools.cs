@@ -3,13 +3,16 @@ using System.Text;
 
 namespace Aiflow.Core;
 
-/// <summary>Text helpers with fixed rules: quoting, lines, the last items, code point order, close matches.</summary>
+/// <summary>Text helpers with fixed rules: quoting, lines, the last items, ordinal order, close matches.</summary>
 public static class TextTools
 {
     private const char LineSeparator = (char)0x2028;
     private const char ParagraphSeparator = (char)0x2029;
 
-    /// <summary><c>repr(s)</c> of a string: single quotes unless the text has a single quote and no double one.</summary>
+    /// <summary>
+    /// The text in quotes, for a message: single quotes, or double ones when the text has a single quote and no double
+    /// one. The quote, a backslash and control characters are escaped with a backslash.
+    /// </summary>
     public static string Quoted(string s)
     {
         var quote = s.Contains('\'') && !s.Contains('"') ? '"' : '\'';
@@ -52,8 +55,8 @@ public static class TextTools
     }
 
     /// <summary>
-    /// <c>str.splitlines()</c>: splits on LF, CR, CRLF, VT, FF, the separators 0x1C–0x1E, NEL (0x85), U+2028 and
-    /// U+2029; no empty last line after a final break.
+    /// The lines of the text: splits on LF, CR, CRLF, VT, FF, the separators 0x1C–0x1E, NEL (0x85), U+2028 and U+2029;
+    /// no empty last line after a final break.
     /// </summary>
     public static List<string> SplitLines(string text)
     {
@@ -84,7 +87,9 @@ public static class TextTools
         return lines;
     }
 
-    /// <summary><c>items[-n:]</c> with Python slice rules (<c>n = 0</c> gives every item).</summary>
+    /// <summary>
+    /// The last <paramref name="n"/> items, or all of them when there are fewer. <c>n = 0</c> gives every item, not none.
+    /// </summary>
     public static List<T> Last<T>(IReadOnlyList<T> items, int n)
     {
         var start = -n;
@@ -92,7 +97,7 @@ public static class TextTools
         return items.Skip(start).ToList();
     }
 
-    /// <summary><c>sorted(strings)</c>: by code point.</summary>
+    /// <summary>The strings in ordinal order (<see cref="StringComparer.Ordinal"/>), whatever the current culture is.</summary>
     public static List<string> Sorted(IEnumerable<string> items)
     {
         var list = items.ToList();
@@ -101,9 +106,8 @@ public static class TextTools
     }
 
     /// <summary>
-    /// <c>difflib.get_close_matches(word, possibilities, n, cutoff)</c>: the best <paramref name="n"/> candidates whose
-    /// <c>SequenceMatcher(None, x, word).ratio()</c> is at least <paramref name="cutoff"/>, best first; equal scores
-    /// in reverse code point order of the candidate (<c>heapq.nlargest</c> of <c>(score, x)</c>).
+    /// The best <paramref name="n"/> candidates whose similarity to the word (<see cref="SequenceMatcher.Ratio"/>, 0 to 1)
+    /// is at least <paramref name="cutoff"/>, best first; candidates with equal scores are in reverse ordinal order.
     /// </summary>
     public static List<string> CloseMatches(string word, IEnumerable<string> possibilities, int n = 3, double cutoff = 0.6)
     {
@@ -140,12 +144,13 @@ public static class TextTools
         c is '\n' or '\r' or '\v' or '\f' or (char)0x1c or (char)0x1d or (char)0x1e or (char)0x85 or LineSeparator
             or ParagraphSeparator;
 
-    // a Python str is a sequence of code points, not of UTF-16 units
+    // the similarity counts code points, not UTF-16 units: an emoji is one character
     private static int[] CodePoints(string s) => s.EnumerateRunes().Select(r => r.Value).ToArray();
 
     /// <summary>
-    /// <c>difflib.SequenceMatcher</c> with <c>isjunk=None</c> and <c>autojunk=True</c>, as far as
-    /// <c>get_close_matches</c> uses it: <c>b</c> is fixed, <c>a</c> changes.
+    /// The similarity of two sequences: twice the length of their matching blocks divided by the length of both. The
+    /// blocks are the longest common one, then the longest ones to the left and to the right of it, and so on.
+    /// <c>b</c> is fixed, <c>a</c> changes.
     /// </summary>
     private sealed class SequenceMatcher
     {
@@ -169,7 +174,7 @@ public static class TextTools
                 _fullBCount[b[i]] = _fullBCount.GetValueOrDefault(b[i]) + 1;
             }
 
-            // autojunk: in a long b, an element on more than 1% of the places is "popular" and not looked up
+            // in a long b, an element on more than 1% of the places is "popular" and not looked up
             if (b.Length >= 200)
             {
                 var ntest = (b.Length / 100) + 1;

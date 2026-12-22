@@ -4,10 +4,14 @@ using System.Text.Json.Nodes;
 
 namespace Aiflow.Core;
 
-/// <summary>Reads JSON values the way the engine needs them: truthiness, text and numbers of any JSON kind.</summary>
+/// <summary>
+/// Reads JSON values of any kind with fixed rules: which values count as false, and a value as text or as a number.
+/// </summary>
 public static class JsonRead
 {
-    /// <summary><c>bool(x)</c>: <c>None</c>, <c>false</c>, <c>0</c>, <c>""</c>, <c>[]</c> and <c>{}</c> are false.</summary>
+    /// <summary>
+    /// False for null (or no value), <c>false</c>, <c>0</c>, <c>""</c>, <c>[]</c> and <c>{}</c>; true for everything else.
+    /// </summary>
     public static bool Truthy(JsonNode? node) => node switch
     {
         null => false,
@@ -25,14 +29,17 @@ public static class JsonRead
         _ => true,
     };
 
-    /// <summary><c>x or fallback</c>.</summary>
+    /// <summary>The node when it is <see cref="Truthy"/>, else the fallback: <c>0</c>, <c>""</c> and <c>[]</c> give the fallback too.</summary>
     public static JsonNode? Or(JsonNode? node, JsonNode? fallback) => Truthy(node) ? node : fallback;
 
     /// <summary>The string value, or null when the node is not a JSON string.</summary>
     public static string? AsString(JsonNode? node) =>
         node is JsonValue v && v.GetValueKind() == JsonValueKind.String ? v.GetValue<string>() : null;
 
-    /// <summary><c>str(x)</c> of a JSON value: <c>None</c>, <c>True</c>, numbers as Python prints them.</summary>
+    /// <summary>
+    /// A JSON value as text: a string as it is, null as <c>None</c>, booleans as <c>True</c> and <c>False</c>, a number
+    /// by <see cref="AiflowJson.NumberText"/>, an array or an object as one line of JSON.
+    /// </summary>
     public static string Str(JsonNode? node) => node switch
     {
         null => "None",
@@ -48,7 +55,10 @@ public static class JsonRead
         _ => AiflowJson.Line(node),
     };
 
-    /// <summary><c>int(x)</c>: integers, floats (truncated), bools and strings of an integer; null when Python raises.</summary>
+    /// <summary>
+    /// The value as an integer: integers, floats (the fraction is cut off), booleans (1 and 0) and strings of an integer;
+    /// null for everything else and for a number beyond <see cref="long"/>.
+    /// </summary>
     public static long? Int(JsonNode? node)
     {
         if (node is not JsonValue v)
@@ -81,7 +91,10 @@ public static class JsonRead
         }
     }
 
-    /// <summary><c>float(x)</c> of a JSON value: numbers, bools and number strings; null when Python raises.</summary>
+    /// <summary>
+    /// The value as a floating-point number: numbers, booleans (1 and 0) and strings of a number, <c>inf</c>,
+    /// <c>infinity</c> and <c>nan</c> included; null for everything else.
+    /// </summary>
     public static double? Float(JsonNode? node)
     {
         if (node is not JsonValue v)

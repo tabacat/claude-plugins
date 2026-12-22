@@ -2,7 +2,7 @@ using System.Globalization;
 
 namespace Aiflow.Core.Tests;
 
-/// <summary><c>round(x, n)</c> and <c>f"{x:.Nf}"</c> as Python does them: half to even on the exact binary value.</summary>
+/// <summary>Rounding half to even on the exact binary value, as a number and as text.</summary>
 public sealed class ExactNumbersTests
 {
     [Theory]

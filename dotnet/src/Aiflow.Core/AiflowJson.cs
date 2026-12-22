@@ -7,20 +7,20 @@ using System.Text.RegularExpressions;
 namespace Aiflow.Core;
 
 /// <summary>
-/// JSON files and lines exactly as the Python engine writes them (<c>write_json</c>, <c>read_json</c>,
-/// <c>json.dumps</c>), so that a file written by either engine has the same bytes.
+/// The JSON format of the aiflow files. Keys keep their order and numbers keep their form (<see cref="NumberText"/>).
+/// The bytes are the format on disk: files of earlier versions have it too, so it must not change.
 /// <list type="bullet">
-/// <item><see cref="Text"/>: <c>json.dumps(x, ensure_ascii=False, indent=2) + "\n"</c>.</item>
-/// <item><see cref="Line"/>: <c>json.dumps(x, ensure_ascii=False)</c>, one line with <c>", "</c> and <c>": "</c>.</item>
-/// <item><see cref="Dumps"/>: <c>json.dumps(x)</c>, non-ASCII escaped as <c>\uXXXX</c>.</item>
+/// <item><see cref="Text"/>: indented by two spaces, with a final newline.</item>
+/// <item><see cref="Line"/>: one line with <c>", "</c> and <c>": "</c>, non-ASCII as it is.</item>
+/// <item><see cref="Dumps"/>: the same line with non-ASCII escaped as <c>\uXXXX</c>.</item>
 /// </list>
-/// Python writes text files in text mode: on Windows every <c>\n</c> becomes <c>\r\n</c> on disk (<see cref="TextMode"/>).
+/// Files are written in text mode: on Windows every <c>\n</c> becomes <c>\r\n</c> on disk (<see cref="TextMode"/>).
 /// </summary>
 public static partial class AiflowJson
 {
     private static readonly UTF8Encoding Utf8 = new(encoderShouldEmitUTF8Identifier: false);
 
-    /// <summary>Indented text with a final newline, as <c>write_json</c> puts it in the file (before <see cref="TextMode"/>).</summary>
+    /// <summary>Indented text with a final newline, as <see cref="Write"/> puts it in the file (before <see cref="TextMode"/>).</summary>
     public static string Text(JsonNode? node)
     {
         var sb = new StringBuilder();
@@ -29,8 +29,8 @@ public static partial class AiflowJson
     }
 
     /// <summary>
-    /// <c>json.dumps(x, ensure_ascii=False, indent=width)</c> without a final newline (<c>opencode.json</c> of the
-    /// reviewer has <c>indent=1</c>).
+    /// Text indented by <paramref name="width"/> spaces, non-ASCII as it is, without a final newline (<c>opencode.json</c>
+    /// of the reviewer has a width of 1).
     /// </summary>
     public static string Indented(JsonNode? node, int width)
     {
@@ -47,7 +47,7 @@ public static partial class AiflowJson
         return sb.ToString();
     }
 
-    /// <summary>One line, non-ASCII escaped: <c>json.dumps</c> with its defaults (the body of a lock file).</summary>
+    /// <summary>One line, non-ASCII escaped as <c>\uXXXX</c> (the body of a lock file).</summary>
     public static string Dumps(JsonNode? node)
     {
         var sb = new StringBuilder();
@@ -55,7 +55,7 @@ public static partial class AiflowJson
         return sb.ToString();
     }
 
-    /// <summary>Text as Python's text mode writes it: <c>\n</c> is <c>\r\n</c> on Windows.</summary>
+    /// <summary>Text as it goes to a file: <c>\n</c> is <c>\r\n</c> on Windows.</summary>
     public static string TextMode(string text) =>
         OperatingSystem.IsWindows() ? text.Replace("\n", "\r\n", StringComparison.Ordinal) : text;
 
@@ -63,7 +63,7 @@ public static partial class AiflowJson
     public static byte[] TextModeBytes(string text) => Utf8.GetBytes(TextMode(text));
 
     /// <summary>
-    /// <c>write_json</c>: writes <c>.&lt;name&gt;.&lt;pid&gt;.tmp</c> next to the file, then replaces the file with it.
+    /// Writes the file whole: first <c>.&lt;name&gt;.&lt;pid&gt;.tmp</c> next to the file, then replaces the file with it.
     /// On Windows the replace fails while another process has the file open: 40 tries, 50 ms apart.
     /// </summary>
     public static void Write(string path, JsonNode? node)
@@ -94,7 +94,7 @@ public static partial class AiflowJson
     }
 
     /// <summary>
-    /// <c>read_json</c>: the value of the file, or null when it is missing or not valid JSON. A file being replaced
+    /// The value of the file, or null when it is missing or not valid JSON. A file being replaced
     /// by another process is read again (40 tries, 50 ms apart). A file that holds <c>null</c> also gives null.
     /// </summary>
     public static JsonNode? Read(string path)
@@ -104,7 +104,7 @@ public static partial class AiflowJson
             try
             {
                 var bytes = ReadShared(path);
-                // Python's json.loads refuses a text that starts with a BOM.
+                // The format has no BOM: a file that starts with one is not valid.
                 if (bytes.Length >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF)
                 {
                     return null;
@@ -130,9 +130,9 @@ public static partial class AiflowJson
     }
 
     /// <summary>
-    /// All bytes of the file, opened as Python's <c>open()</c> opens it on Windows: other handles may read, write,
-    /// append (and here also delete or replace) while it is read. <c>File.ReadAllBytes</c> would deny them writing,
-    /// so a Python append to <c>events.jsonl</c> during a .NET read would fail.
+    /// All bytes of the file, opened so that other handles may read, write, append, delete or replace it meanwhile.
+    /// <c>File.ReadAllBytes</c> would deny them writing, so an append of another process to <c>events.jsonl</c> during
+    /// the read would fail.
     /// </summary>
     public static byte[] ReadShared(string path)
     {
@@ -143,7 +143,7 @@ public static partial class AiflowJson
         return buffer.ToArray();
     }
 
-    /// <summary><c>json.loads</c>: a repeated key keeps its first place and its last value. Throws <see cref="JsonException"/>.</summary>
+    /// <summary>The value of a JSON text: a repeated key keeps its first place and its last value. Throws <see cref="JsonException"/>.</summary>
     public static JsonNode? Parse(string text) => Parse(Utf8.GetBytes(text));
 
     /// <summary><see cref="Parse(string)"/> that answers false instead of throwing.</summary>
@@ -161,7 +161,7 @@ public static partial class AiflowJson
         }
     }
 
-    /// <summary>Appends one line in text mode (UTF-8), creating the file: <c>open("a").write(line + "\n")</c>.</summary>
+    /// <summary>Appends one line and a newline in text mode (UTF-8); creates the file when it is missing.</summary>
     public static void AppendLine(string path, string line)
     {
         using var stream = new FileStream(path, FileMode.Append, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete);
@@ -169,7 +169,7 @@ public static partial class AiflowJson
         stream.Write(bytes);
     }
 
-    /// <summary>A number as Python prints it: integers digit for digit, floats as <c>repr(float)</c>.</summary>
+    /// <summary>The text of a number: integers digit for digit, of any length; floats by <see cref="FloatText"/>.</summary>
     public static string NumberText(JsonValue v)
     {
         if (v.TryGetValue<JsonElement>(out var e))
@@ -202,8 +202,8 @@ public static partial class AiflowJson
     }
 
     /// <summary>
-    /// <c>repr(float)</c> as <c>json.dumps</c> writes it: the shortest digits that read back the same; exponent form
-    /// below 1e-4 and from 1e16 (<c>1e-05</c>, <c>1e+16</c>), else <c>1.0</c>, <c>0.0001</c>; <c>NaN</c>, <c>Infinity</c>.
+    /// The text of a float: the shortest digits that read back the same; exponent form below 1e-4 and from 1e16
+    /// (<c>1e-05</c>, <c>1e+16</c>), else always with a point (<c>1.0</c>, <c>0.0001</c>); <c>NaN</c>, <c>Infinity</c>.
     /// </summary>
     public static string FloatText(double d)
     {
