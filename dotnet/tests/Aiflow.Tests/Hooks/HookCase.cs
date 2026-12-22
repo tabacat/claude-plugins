@@ -11,7 +11,7 @@ namespace Aiflow.Tests.Hooks;
 /// </summary>
 public abstract class HookCase : CliCase
 {
-    /// <summary>The session of the tests (<c>SID</c> of the Python tests).</summary>
+    /// <summary>The session of the tests.</summary>
     protected const string SessionId = "0f3c9a52-1111-4222-8333-444455556666";
 
     private readonly Func<string> _tempDir = WriteFence.TempDir;

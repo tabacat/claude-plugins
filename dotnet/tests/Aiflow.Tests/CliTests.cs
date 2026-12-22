@@ -68,7 +68,7 @@ public sealed class CliTests() : CliCase("en")
         Assert.Contains("the following arguments are required: --id, --dir", setup.Err);
         var extra = Run("drop-worktree", "--id", "a", "--dir", "b", "--force", "x");
         Assert.Equal(2, extra.Code);
-        // argparse: the sub-parser hands the unknown arguments back, the root parser reports them with its own usage
+        // unknown arguments of a command are reported with the usage of aiflow, not of the command
         Assert.StartsWith("Usage: aiflow <command> [options]\n", extra.Err);
         Assert.EndsWith("\naiflow: error: unrecognized arguments: --force x\n", extra.Err);
         Assert.Equal(string.Empty, extra.Out);

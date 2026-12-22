@@ -9,8 +9,8 @@ using Aiflow.View;
 namespace Aiflow.Tests;
 
 /// <summary>
-/// The MCP server of the Claude app (<c>McpServer</c> of <c>test_dispatcher.py</c> and the added scenarios): the
-/// protocol, the two tools, the stdio loop, the data source and <c>aiflow mcp</c>. Russian texts.
+/// The MCP server of the Claude app: the protocol, the two tools, the stdio loop, the data source and
+/// <c>aiflow mcp</c>. Russian texts.
 /// </summary>
 public sealed class McpServerTests : CliCase
 {

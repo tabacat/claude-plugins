@@ -5,8 +5,8 @@ using Aiflow.Queue.Dispatch;
 namespace Aiflow.Tests;
 
 /// <summary>
-/// The commands with a task of a neighbour project of the service (<c>LinkedProjects</c> of <c>test_dispatcher.py</c>,
-/// the command half): <c>after</c>, <c>amend</c>, <c>status --project</c> and <c>enqueue --project</c>.
+/// The commands with a task of a neighbour project of the service: <c>after</c>, <c>amend</c>, <c>cancel</c>,
+/// <c>status --project</c> and <c>enqueue --project</c>.
 /// </summary>
 public sealed class LinkedProjectsTests : CliCase
 {
@@ -66,7 +66,6 @@ public sealed class LinkedProjectsTests : CliCase
     [Fact]
     public void CancelTakesATaskOfANeighbour()
     {
-        // the cancel part of test_after_and_cancel_take_a_task_of_the_other_project
         LibTask("x", "in_progress", pr: 5);
         Gh.AddPr(5, "x");
         Add("a");

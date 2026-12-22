@@ -6,8 +6,8 @@ using Aiflow.Core;
 namespace Aiflow.Tests;
 
 /// <summary>
-/// <c>aiflow gh-env --hook</c> (<c>SessionHook</c> of <c>test_gh_account.py</c>): background sessions do not inherit the
-/// environment of aiflow, the SessionStart hook sets up gh in them.
+/// <c>aiflow gh-env --hook</c>: background sessions do not inherit the environment of aiflow, the SessionStart hook
+/// sets up gh in them.
 /// </summary>
 public sealed class GhEnvTests : CliCase
 {

@@ -3,7 +3,7 @@ using Aiflow.Core;
 
 namespace Aiflow.Tests;
 
-/// <summary><c>aiflow amend --moved --to</c> (<c>MoveCommand</c> of <c>test_amend_moved.py</c>).</summary>
+/// <summary><c>aiflow amend --moved --to</c>.</summary>
 public sealed class AmendMoveTests : CliCase
 {
     public AmendMoveTests()

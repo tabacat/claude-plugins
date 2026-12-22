@@ -116,21 +116,19 @@ public sealed class QueueControlCommandTests : ControlCase
     [Fact]
     public void CommandDoesNotClaimTheQueueResumed()
     {
-        // PauseTheButtonCannotLift.test_command_does_not_claim_the_queue_resumed
         SetPauses("base_missing");
         var (code, stdout, _) = Run("resume");
         Assert.Equal(0, code);
         Assert.EndsWith("Очередь всё ещё на паузе, эта команда её не снимает: нет базовой ветки — пауза снимется сама, "
             + "когда базовая ветка появится на origin: создайте её или поправьте base_branch в .aiflow/config.json.\n", stdout);
         Assert.DoesNotContain("Очередь возобновлена", stdout);
-        // the pass after the command runs the real check_base: the test repository has its base branch on
-        // origin, so the pass lifts base_missing itself; the command's answer is what this test checks
+        // the pass after the command runs the real check of the base branch: the test repository has it on origin, so
+        // the pass lifts base_missing itself; the command's answer is what this test checks
     }
 
     [Fact]
     public void ManualPauseOnTopOfARedBaseIsAPause()
     {
-        // RedBaseHoldsOnlyReviews.test_manual_pause_on_top_is_a_pause
         SetPauses("integration_red", "manual");
         var (code, stdout, _) = Run("resume");
         Assert.Equal(0, code);
@@ -221,7 +219,7 @@ public sealed class QueueControlCommandTests : ControlCase
     }
 }
 
-/// <summary><c>cancel</c> (<c>cancel_tasks</c>).</summary>
+/// <summary><c>aiflow cancel</c>.</summary>
 public sealed class CancelCommandTests : ControlCase
 {
     [Fact]
@@ -367,7 +365,7 @@ public sealed class CancelCommandTests : ControlCase
     [Fact]
     public void CancelStopsTheServeProcessesOfTheTask()
     {
-        // the cancel_tasks half of test_session.test_cancel_stops_the_processes: the entry of a process that is gone
+        // the entry of a process that is gone
         Add("a", new JsonObject { ["kind"] = "session", ["state"] = "in_progress" });
         var serve = ServeFile.ServePath(Store, "a");
         AiflowJson.Write(serve, new JsonObject
@@ -379,7 +377,7 @@ public sealed class CancelCommandTests : ControlCase
     }
 }
 
-/// <summary><c>allow-path</c> (<c>allow_paths</c>).</summary>
+/// <summary><c>aiflow allow-path</c>.</summary>
 public sealed class AllowPathCommandTests : ControlCase
 {
     [Fact]
@@ -458,7 +456,6 @@ public sealed class AllowPathCommandTests : ControlCase
     [Fact]
     public void AllowPathsDoesNotWaitForARunningPass()
     {
-        // BlockedSessionSaysWhy.test_allow_paths_does_not_wait_for_a_running_pass
         Add("a", new JsonObject { ["state"] = "needs_human", ["path_request"] = new JsonArray("db/x.sql") });
         using var service = new Releaser(Service());
         var pass = new FileLock(Path.Combine(Store.Runs, "tick.lock"), staleMinutes: 15);
@@ -484,7 +481,7 @@ public sealed class AllowPathCommandTests : ControlCase
     }
 }
 
-/// <summary><c>attach</c> and the task files (<c>TaskFiles</c> of <c>test_dispatcher.py</c>, the command half).</summary>
+/// <summary><c>aiflow attach</c> and the task files.</summary>
 public sealed class AttachCommandTests : ControlCase
 {
     [Fact]
@@ -577,7 +574,7 @@ public sealed class AttachCommandTests : ControlCase
         Assert.EndsWith("Файлы удалятся через 0.5 дн. после конца задачи.", TaskControl.FilesAmendment(["x"], "", 0.5));
 }
 
-/// <summary><c>notify</c> (<c>NotifyCli</c> of <c>test_events.py</c> and the service half).</summary>
+/// <summary><c>aiflow notify</c>, without the service and through it.</summary>
 public sealed class NotifyCommandTests : ControlCase
 {
     public NotifyCommandTests()
@@ -703,7 +700,7 @@ public sealed class NotifyCommandTests : ControlCase
     }
 }
 
-/// <summary><c>statusline</c> (<c>test_statusline</c> of <c>test_lang_cli.py</c>).</summary>
+/// <summary><c>aiflow statusline</c>.</summary>
 public sealed class StatuslineCommandTests : ControlCase
 {
     [Fact]
@@ -742,7 +739,7 @@ public sealed class StatuslineCommandTests : ControlCase
     }
 }
 
-/// <summary>The English texts (<c>test_cli_errors_and_output</c>: the <c>retry</c> and <c>pause</c> rows, <c>test_statusline</c>).</summary>
+/// <summary>The English texts of the queue-control commands.</summary>
 public sealed class EnglishControlCommandTests() : ControlCase("en")
 {
     [Fact]
