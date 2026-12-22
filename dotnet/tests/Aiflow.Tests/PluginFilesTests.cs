@@ -72,6 +72,15 @@ public sealed class PluginFilesTests
         Assert.Contains("PowerShell", tools);
     }
 
+    [Fact]
+    public void The_message_guard_sees_SendMessage()
+    {
+        var hooks = PyJson.Parse(File.ReadAllText(Path.Combine(Plugin, "hooks", "hooks.json")));
+        var group = Assert.Single(hooks!["hooks"]!["PreToolUse"]!.AsArray(), g => Commands(g).Contains("aiflow hook message-guard"));
+
+        Assert.Equal("SendMessage", group!["matcher"]!.GetValue<string>());
+    }
+
     // every "command" string in a JSON tree
     private static IEnumerable<string> Commands(JsonNode? node) => node switch
     {
