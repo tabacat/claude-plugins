@@ -13,7 +13,7 @@
          builds the pre-release <next stable>-<n>.g<sha7>, a stable release (manual) builds MAJOR.MINOR.PATCH, PATCH+1
          of the last stable tag of the prefix. A new prefix starts at .0.
          A local build is 0.0.0-dev: it never warns and is never outdated. -->
-    <AppVersionPrefix>2.3</AppVersionPrefix>
+    <AppVersionPrefix>2.4</AppVersionPrefix>
     <Version Condition="'$(Version)' == ''">0.0.0-dev</Version>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
   </PropertyGroup>
