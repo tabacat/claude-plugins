@@ -55,6 +55,23 @@ public sealed class SearchGuardRulesTests
     [InlineData("git grep -n IImageShrinker -- src  # explore failed: the subagent returned nothing")]
     public void NamedFilesLogsAndFiltersAreNotATreeSearch(string command) => Assert.False(Refused(command));
 
+    [Theory]
+    [InlineData("git grep -n IImageShrinker -- src/Templates", true)]
+    [InlineData("git grep -n IImageShrinker -- src/Temporal/", true)]
+    [InlineData("grep -rn IImageShrinker $TEMPLATES", true)]
+    [InlineData("(ls);git grep -n IImageShrinker -- src", true)]
+    [InlineData("ls&&(git grep -n IImageShrinker -- src)", true)]
+    [InlineData("ls |(grep -rn IImageShrinker)", false)]
+    [InlineData("ls ||(git grep -n IImageShrinker -- src)", true)]
+    [InlineData("grep -rn IImageShrinker /tmp/x", false)]
+    [InlineData("grep -rn IImageShrinker C:/Users/u/AppData/Local/Temp/x", false)]
+    [InlineData(@"grep -rn IImageShrinker 'C:\Users\u\AppData\Local\Temp\x'", false)]
+    [InlineData("grep -rn IImageShrinker $TEMP/x", false)]
+    [InlineData("grep -rn IImageShrinker ${TMP}/x", false)]
+    [InlineData("grep -rn IImageShrinker $TMPDIR", false)]
+    [InlineData("grep -rn IImageShrinker %TEMP%", false)]
+    public void OnlyRealTemporaryFoldersAreOpenToTreeSearch(string command, bool refused) => Assert.Equal(refused, Refused(command));
+
     [Fact]
     public void DiskSaysWhetherAPathIsAFile()
     {
@@ -255,6 +272,17 @@ public sealed class SearchGuardHookTests : HookCase
         GuardOf(tests: "docker run --rm t {args}");
         Assert.Null(Before(new JsonObject { ["tool_input"] = new JsonObject { ["command"] = "docker run --rm t --filter A" } }));
         Assert.Null(Before(new JsonObject { ["tool_input"] = new JsonObject { ["command"] = "dotnet build" } }));
+    }
+
+    [Fact]
+    public void PowerShellCallsAreCheckedLikeBash()
+    {
+        GuardOf(mode: "deny", tests: "docker run --rm t {args}");
+        foreach (var command in new[] { "dotnet test", @"& C:\tools\dotnet.exe test", Search })
+        {
+            var extra = new JsonObject { ["tool_name"] = "PowerShell", ["tool_input"] = new JsonObject { ["command"] = command } };
+            Assert.Equal("deny", Py.Str(Specific(Before(extra))["permissionDecision"]));
+        }
     }
 
     [Fact]

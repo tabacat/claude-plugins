@@ -170,6 +170,13 @@ public partial class Dispatcher
             return true; // an idle background session of an older aiflow can hold the folder too: removed in the next pass
         }
 
+        if (job is null)
+        {
+            // a new removal, not a retry: the result of an earlier one (the task was back at work since) says nothing
+            // about the files that are there now
+            ForgetDropResult(id);
+        }
+
         var pid = Spawners.SpawnDrop(Store, t, wt);
         if (pid is null or 0)
         {
@@ -256,6 +263,15 @@ public partial class Dispatcher
     }
 
     private string WorktreeOf(string id) => Path.Combine(Root, ".claude", "worktrees", id);
+
+    private void ForgetDropResult(string id)
+    {
+        var path = Path.Combine(Store.Runs, id, "worktree.json");
+        if (File.Exists(path))
+        {
+            File.Delete(path);
+        }
+    }
 
     // os.path.normcase(os.path.normpath(p)): one separator, no "." and "..", and on Windows the case of the letters
     // does not count

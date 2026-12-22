@@ -98,6 +98,116 @@ public sealed class WriteFenceTests : HookCase
     }
 
     [Fact]
+    public void TheWholeFirstLineOfAHeredocIsChecked()
+    {
+        var output = _outside.Replace('\\', '/');
+        foreach (var cmd in new[]
+        {
+            $"cat <<'EOF' > {output}\ntext\nEOF", $"cat <<EOF >> {output}\ntext\nEOF", $"cat <<'EOF' | tee {output}\ntext\nEOF",
+            $"cat <<A <<B > {output}\none\nA\ntwo\nB", $"cat <<-END-X > {output}\n\ttext\n\tEND-X",
+            $"cat <<\\EOF\ntext\nEOF\nrm {output}", $"grep x <<< word; rm {output}", $"cat <<EOF\nrm {output}",
+            $"echo '<<EOF'\nrm {output}\nEOF", $"ls # <<EOF\nrm {output}\nEOF", $"echo $((1<<n))\nrm {output}\nn",
+        })
+        {
+            Assert.True(Bash(cmd) is not null, cmd);
+        }
+
+        foreach (var cmd in new[]
+        {
+            "cat <<'EOF' > notes.md\ntext\nEOF", $"cat <<A <<B\nrm {output}\nA\nrm {output}\nB",
+            $"cat <<\"E F\"\nrm {output}\nE F\nls", $"cat <<EOF\r\nrm {output}\r\nEOF\r\nls",
+            $"git commit -m \"$(cat <<'EOF'\nit's a \"note\" > {output}\nEOF\n)\"",
+        })
+        {
+            Assert.True(Bash(cmd) is null, cmd);
+        }
+    }
+
+    [Fact]
+    public void ACommentStartsAfterAnyEndOfAWord()
+    {
+        var output = _outside.Replace('\\', '/');
+        foreach (var cmd in new[]
+        {
+            $"(ls)# <<EOF\nrm {output}\nEOF", $"((n++))# <<EOF\nrm {output}\nEOF", $"ls;# <<EOF\nrm {output}\nEOF",
+            $"ls <# <<EOF\nrm {output}\nEOF", $"ls ># <<EOF\nrm {output}\nEOF",
+        })
+        {
+            Assert.True(Bash(cmd) is not null, cmd);
+        }
+
+        // here `#` is a part of a word, and the heredoc after it is one
+        foreach (var cmd in new[]
+        {
+            $"echo $(ls)# <<EOF\nrm {output}\nEOF", $"echo \\)# <<EOF\nrm {output}\nEOF",
+            $"echo $((1))# <<EOF\nrm {output}\nEOF",
+        })
+        {
+            Assert.True(Bash(cmd) is null, cmd);
+        }
+    }
+
+    [Fact]
+    public void ADirectoryChangeInParenthesesEndsWithThem()
+    {
+        var output = _outside.Replace('\\', '/');
+        var dir = Path.GetDirectoryName(_outside)!.Replace('\\', '/');
+        foreach (var cmd in new[]
+        {
+            $"(cd {dir} && ls); touch x", $"(cd {dir}) && touch x", $"x=$(cd {dir} && pwd); touch x", "ls); touch x",
+        })
+        {
+            Assert.True(Bash(cmd) is null, cmd);
+        }
+
+        foreach (var cmd in new[]
+        {
+            $"(cd src && ls); rm {output}", $"(cd {dir} && touch x)", $"(ls);rm {output}", $"ls&&(rm {output})",
+            $"cd {dir}; (cd src); touch ../x",
+        })
+        {
+            Assert.True(Bash(cmd) is not null, cmd);
+        }
+    }
+
+    [Fact]
+    public void PowerShellWritesAreCheckedToo()
+    {
+        GuardOfTheWorktree();
+        var file = Path.Combine(Root, "README.md");
+        var dir = Root;
+        JsonObject? Shell(string command) => Hook("search-guard", Payload("PowerShell", new JsonObject { ["command"] = command }));
+
+        foreach (var cmd in new[]
+        {
+            $"echo x > {file}", $"'x' *> '{file}'", $"Set-Content -Path {file} -Value x", $"set-content '{file}' 'x'",
+            $"Get-Content a | Out-File -FilePath:{file}", $"ac {file} x", $"New-Item -ItemType File -Force {file}",
+            $"Remove-Item -Recurse -Force {file}", $"del a.txt, {file}", $"Move-Item a.txt {file}", $"mv {file} a.txt",
+            $"Copy-Item -Path a.txt -Destination {file}", $"cpi a.txt {file}", $"Rename-Item {file} b.md",
+            $"Get-Content a | Tee-Object {file}", $"Set-Location {dir}; Set-Content README.md x",
+            $"Push-Location -Path {dir}; ri README.md", $"(Set-Location {dir}); ni x.txt",
+            $"if ($true) {{ Clear-Content {file} }}", $"mkdir {Path.Combine(dir, "new")}",
+        })
+        {
+            Assert.True(Shell(cmd) is not null, cmd);
+        }
+
+        foreach (var cmd in new[]
+        {
+            "Set-Content out.txt x", $"Set-Content -Path a.txt -Value '{file}'", $"Set-Content -Path a.txt '{file}'",
+            $"Copy-Item {file} a.txt", $"Copy-Item -Path {file} -Destination .\\a.txt", $"Get-Content {file}",
+            "'x' > $env:TEMP\\a.txt", "Set-Content $env:TEMP\\a.txt x", "Remove-Item -Recurse .\\bin, .\\obj",
+            $"Push-Location {dir}; Pop-Location; ni x.txt", "New-Item -ItemType Directory -Path sub 2>$null",
+        })
+        {
+            Assert.True(Shell(cmd) is null, cmd);
+        }
+
+        // the names of PowerShell do not count in Bash
+        Assert.Null(WriteFence.Offending("Bash", new JsonObject { ["command"] = $"sc {file.Replace('\\', '/')}" }, Wt, Wt));
+    }
+
+    [Fact]
     public void ReasonNamesThePathAndTheWorktree()
     {
         var why = WriteFence.Reason(_outside, _root);
