@@ -412,6 +412,13 @@ public sealed class RunCommandsTests : CommandTests
     }
 
     [SkippableFact]
+    public void PowershellIsNotFoundInAnEnvironmentWithoutPath()
+    {
+        Skip.IfNot(Windows, "Windows: the commands go to PowerShell");
+        Assert.Null(WorktreeCommands.Powershell(new Dictionary<string, string>()));
+    }
+
+    [SkippableFact]
     public void CmdCommandThatPowershellCannotParseRunsInCmd()
     {
         Skip.IfNot(Windows, "Windows: a cmd.exe command runs in cmd.exe");

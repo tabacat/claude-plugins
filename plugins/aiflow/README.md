@@ -23,7 +23,7 @@ decision through desktop notifications and the panel.
 | `skills/discuss` | `/aiflow:discuss <PR>`: discuss a plan in a fresh session |
 | `skills/ui` | `/aiflow:ui`: open the panel in the browser |
 | `monitors/monitors.json` | `aiflow run --events` in the orchestrator session: bring the service up, relay answers to the chat |
-| `hooks/hooks.json` | `aiflow hook …`: the search guard of a task's main session, the record of your messages, the delivery of amendments to a running session; at session start the environment check (`aiflow doctor --hook --min-version …`) and the `gh` account of the project |
+| `hooks/hooks.json` | `aiflow hook …`: the search guard of a task's main session, the message guard (`SendMessage`: no session writes to the chat `aiflow-home`, aiflow sessions write only to their own subagents), the record of your messages, the delivery of amendments to a running session; at session start the environment check (`aiflow doctor --hook --min-version …`) and the `gh` account of the project |
 | `.mcp.json` | The MCP server `aiflow mcp` |
 
 The plugin is text only: no binary and no scripts. Its hooks, monitors and MCP server call the `aiflow` app from
@@ -848,6 +848,12 @@ The planner's estimate picks the worker's model (`worker_model` and `worker_effo
 | `complex` | a plan whose implementation is hard in itself or large (more than about 600 changed lines) | Opus, effort `worker_opus_effort` (`medium`) |
 
 The model of a single task: `aiflow model <id> --worker M`.
+
+The context window of a single task: `aiflow model <id> --worker-context 200k` (also `--planner-context`), or the
+task fields `planner_context` and `worker_context`; it wins over the project settings of the same names. The value
+is a number of tokens from 100000 to 1000000, also with `k` or `m`. It is the size at which the session compacts its
+context, and Claude Code caps it at the model's own window: `1M` needs a model with a 1M window (for Opus 4.6 and
+Sonnet 4.6 the name with `[1m]`). opencode does not use it.
 
 Each role also has a tool key: `planner_tool`, `worker_tool`, `discuss_tool`, `ask_tool`, `coordinator_tool`,
 `goal_tool` (all `claude`) and `reviewer_tool` (`opencode`), next to `<role>_model` and `<role>_effort`

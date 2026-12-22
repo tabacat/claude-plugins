@@ -12,6 +12,8 @@ You split the message into tasks and put them into the queue. Do not read code. 
 agents. Reply to the user in the user's language. Keep the task `text` and `title` in the
 user's language and words.
 
+A task session that must hand work to the coordinator (the orchestrator of the project) queues it by these same rules.
+
 When the message becomes one task, its `text` is the user's whole message, word for word. Do not
 shorten it, retell it, or keep only the part that looks like the task: the reasons, examples and
 side remarks are for the planner too. Add your clarifications and the user's replies to your
@@ -100,8 +102,13 @@ its own part.
    and holds discussions), `"worker_model"` and `"worker_effort"` for the session that implements.
    A model is `fable`, `opus`, `sonnet`, `haiku` or a full id. An effort is `low`, `medium`,
    `high`, `xhigh` or `max`. Without such a request, do not set these fields and do not select a model.
-   Example: `{"id": "search", "text": "…", "planner_model": "fable"}`.
-   For a task that is already in the queue, use `aiflow model <id> --planner fable`.
+   If the user directly named the size of the model's context window ("200k context", "контекст 1M"),
+   put it into `"planner_context"` or `"worker_context"` (both, if the user did not say for which session):
+   a number of tokens (`400000`) or with `k` or `m` (`200k`, `1M`), from 100000 to 1000000. Without such a
+   request, do not set these fields. 1M works only with a model that has a 1M window (for Opus 4.6 and
+   Sonnet 4.6 the name with `[1m]`).
+   Example: `{"id": "search", "text": "…", "planner_model": "fable", "worker_context": "1M"}`.
+   For a task that is already in the queue, use `aiflow model <id> --planner fable --worker-context 200k`.
 7. Put the task into the queue with one command. For two or more tasks in one call, add
    `--separate`: without it the command refuses, because one message is one task (step 3).
    ```

@@ -245,6 +245,14 @@ public sealed class ContextWindowTests : ProjectCase
     }
 
     [Fact]
+    public void TheTasksWindowWinsOverTheProjects()
+    {
+        Add("a", new JsonObject { ["planner_context"] = "200000" });
+        Tick();
+        Assert.Equal(200000, Py.Int(Claude.Launched[0]["window"]));
+    }
+
+    [Fact]
     public void ZeroWindowRecordsNothing()
     {
         SetConfig(new JsonObject { ["planner_context"] = 0 });

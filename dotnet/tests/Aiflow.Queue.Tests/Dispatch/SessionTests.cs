@@ -186,6 +186,22 @@ public sealed class InteractiveSessionTests : ProjectCase
     }
 
     [Fact]
+    public void TheContextNamedToThePlannerIsTheWindowOfTheSession()
+    {
+        Add("ui", new JsonObject { ["kind"] = "discuss" });
+        Tick();
+        Assert.Contains("--context", Py.Str(LastLaunched["prompt"]));
+        Reports.WriteReport(Project.Root, "ui", "planner", "session", summary: "живая правка", context: "1M");
+        Claude.FinishTurn(Sid("ui", "planner"));
+        Tick();
+        Assert.Equal("aiflow:session", Py.Str(LastLaunched["agent"]));
+        Assert.Equal(1000000, Py.Int(LastLaunched["window"]));
+        var error = Assert.Throws<AiflowError>(() =>
+            Reports.WriteReport(Project.Root, "ui", "planner", "session", context: "5M"));
+        Assert.Contains("context", error.Message);
+    }
+
+    [Fact]
     public void PlannerMovesATaskToASession()
     {
         Add("ui");

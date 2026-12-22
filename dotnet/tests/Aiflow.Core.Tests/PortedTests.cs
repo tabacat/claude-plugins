@@ -102,7 +102,8 @@ public sealed class TaskSchemaTests
     private static readonly string[] Keys =
     [
         "id", "title", "text", "user_message", "kind", "interactive", "items", "depends_on", "ui", "planner_model",
-        "planner_effort", "worker_model", "worker_effort", "allowed_protected_paths", "created_at", "split_of",
+        "planner_effort", "planner_context", "worker_model", "worker_effort", "worker_context",
+        "allowed_protected_paths", "created_at", "split_of",
         "split_into", "goal", "goal_round", "goal_max_rounds", "goal_extra_rounds", "goal_log", "goal_question_wakes",
         "goal_questions_left",
         "state", "state_at", "history", "stations", "pr", "complexity", "plan_approved", "route", "route_note",

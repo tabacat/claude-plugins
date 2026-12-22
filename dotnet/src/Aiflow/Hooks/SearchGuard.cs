@@ -58,9 +58,6 @@ public static partial class SearchGuard
         ["dart"] = ["test"],
     };
 
-    /// <summary>The bodies of the heredocs of a shell line removed: they are data, not commands.</summary>
-    public static string StripHeredocs(string line) => Heredocs.Strip(line);
-
     /// <summary>
     /// <c>symbol_like</c>: the search pattern is a name from the code (a class, a method, a function, a property), not a
     /// string or a phrase. One identifier word in CamelCase or with an underscore, or after a declaration word.
@@ -102,22 +99,10 @@ public static partial class SearchGuard
     /// <summary><c>commands</c>: the commands of a shell line, and whether each gets its input from a pipe; empty when the line cannot be parsed.</summary>
     public static List<(List<string> Words, bool Piped)> Commands(string line)
     {
-        var text = StripHeredocs(line).Replace("\n", " ; ", StringComparison.Ordinal);
-        List<string> tokens;
-        try
-        {
-            tokens = ShellLexer.Split(text, ShellLexer.AllPunctuation);
-        }
-        catch (ShellSyntaxError)
-        {
-            return [];
-        }
-
-        var output = new List<(List<string>, bool)>();
-        var words = new List<string>();
-        var piped = false;
+        // the redirections go before the division: the target of one may be an operator (`> (…)` in PowerShell)
+        var tokens = new List<string>();
         var skip = false;
-        foreach (var tok in tokens)
+        foreach (var tok in ShellCommands.Tokens(line, ShellLexer.AllPunctuation))
         {
             if (skip)
             {
@@ -126,35 +111,26 @@ public static partial class SearchGuard
             else if (RedirectOperator().IsMatch(tok))
             {
                 skip = true;
-                if (words.Count > 0 && IsDigits(words[^1]))
+                if (tokens.Count > 0 && IsDigits(tokens[^1]))
                 {
-                    words.RemoveAt(words.Count - 1); // the stream number before `>`
+                    tokens.RemoveAt(tokens.Count - 1); // the stream number before `>`
                 }
-            }
-            else if (IsOperator(tok))
-            {
-                if (words.Count > 0)
-                {
-                    output.Add((words, piped));
-                }
-
-                words = [];
-                var joint = tok.TrimEnd('(');
-                piped = joint.EndsWith("|&", StringComparison.Ordinal)
-                    || (joint.EndsWith('|') && !joint.EndsWith("||", StringComparison.Ordinal));
             }
             else
             {
-                words.Add(tok);
+                tokens.Add(tok);
             }
         }
 
-        if (words.Count > 0)
-        {
-            output.Add((words, piped));
-        }
+        return [.. ShellCommands.Parts(tokens).Where(p => p.Words.Count > 0).Select(p => (p.Words, PipedBy(p.Operator)))];
+    }
 
-        return output;
+    // the operator before a command gives it the output of the one before: `|` or `|&`, not `||`
+    private static bool PipedBy(string before)
+    {
+        var joint = before.TrimEnd('(');
+        return joint.EndsWith("|&", StringComparison.Ordinal)
+            || (joint.EndsWith('|') && !joint.EndsWith("||", StringComparison.Ordinal));
     }
 
     /// <summary>
@@ -616,14 +592,11 @@ public static partial class SearchGuard
     // the tools that run a command line, in tool_input.command
     internal static bool IsShell(string tool) => tool is "Bash" or "PowerShell";
 
-    // the lexer joins a run of punctuation into one token: `);` and `&&(` separate commands too
-    internal static bool IsOperator(string token) => token.Length > 0 && token.All(c => ";&|()".Contains(c));
-
     internal static bool IsReadError(Exception e) =>
         e is IOException or UnauthorizedAccessException or System.Text.Json.JsonException or DecoderFallbackException
             or ArgumentException;
 
-    private static JsonObject Deny(string reason) => new()
+    internal static JsonObject Deny(string reason) => new()
     {
         ["hookSpecificOutput"] = new JsonObject
         {

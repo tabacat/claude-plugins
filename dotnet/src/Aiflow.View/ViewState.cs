@@ -2,6 +2,7 @@ using System.Text.Json.Nodes;
 using Aiflow.Core;
 using Aiflow.Tools;
 using Aiflow.Tools.Sessions;
+using static Aiflow.View.ViewNodes;
 
 namespace Aiflow.View;
 

@@ -21,7 +21,7 @@ public static class Coordinator
     /// the old rules is replaced at the next "Give a task"; so is a chat of an older plugin version, because Claude
     /// Code reads the plugin once when the process starts.
     /// </summary>
-    public const int Rev = 6;
+    public const int Rev = 7;
 
     /// <summary>
     /// <c>orchestrator_prompt</c>: the rules of the chat. They go into the system prompt, not into the first message:
@@ -32,7 +32,8 @@ public static class Coordinator
         + "/aiflow:intake: every message of the user is a task for the queue, unless it is a question about the "
         + "queue or a reply to your question. A request to look into something or find a cause is a task: you do not "
         + "investigate it yourself. Before you queue, run `aiflow status --intake-rules` and obey what it prints "
-        + "(these are the rules of /aiflow:intake; the user's message is the task text).";
+        + "(these are the rules of /aiflow:intake; the user's message is the task text). You are the coordinator "
+        + "(orchestrator) of this project; do not write to other sessions or to the chat aiflow-home, it is the user's.";
 
     /// <summary>
     /// <c>open_orchestrator</c>: the coordinator chat of the project, ready to take tasks: the one already started from

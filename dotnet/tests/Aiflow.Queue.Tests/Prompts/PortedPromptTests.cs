@@ -128,6 +128,17 @@ public sealed class SearchRuleTests : PromptTests
         Assert.Equal("aiflow", ExplorerMode([]));
     }
 
+    [Fact]
+    public void EveryFirstMessageSaysOnceWhoTheCoordinatorIs()
+    {
+        // also with the search guard off and no test_command
+        var cfg = new JsonObject { ["search_guard"] = false };
+        var conf = Config(cfg);
+        var t = Add("g");
+        string[] texts = [.. AllPrompts(cfg), SessionPrompt(Store, t, conf), GoalPrompt(Store, t, conf)];
+        Assert.All(texts, text => Assert.Equal(2, text.Split(CoordinatorRule).Length));
+    }
+
     private string[] AllPrompts(JsonObject? cfg = null)
     {
         var conf = Config(cfg);

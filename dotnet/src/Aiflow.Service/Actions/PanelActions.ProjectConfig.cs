@@ -5,6 +5,7 @@ using Aiflow.Core.CliTools;
 using Aiflow.Server.Modes;
 using Aiflow.Service.Desktop;
 using static Aiflow.Core.Lang;
+using static Aiflow.Service.Actions.ActionReplies;
 
 namespace Aiflow.Service.Actions;
 
@@ -139,7 +140,7 @@ public sealed partial class PanelActions
     /// <summary><c>set_tick_seconds</c> <c>{value}</c>: seconds between the queue passes of every project (at least 10).</summary>
     private (int, JsonObject) SetTickSeconds(JsonObject body)
     {
-        var reply = SetGlobal(GlobalSettings.TickSeconds, body);
+        var reply = MachineSettingsActions.SetGlobal(GlobalSettings.TickSeconds, body);
         if (reply.Item1 == 200)
         {
             _c.Wake();
