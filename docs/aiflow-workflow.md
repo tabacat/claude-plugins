@@ -5,8 +5,8 @@ This is the design overview. The Claude Code plugin `aiflow` runs the tasks. You
 ## 1. Principles
 
 - **State lives in files and PRs, not in a model context.** `.aiflow/<id>/task.json` and the PR description survive any restart. No session has to "remember" the process.
-- **The program makes transitions on explicit signals.** A PR label, a session report, the session state from `claude agents --json`, the CI status. A model does not decide "what is next".
-- **Models work inside stages.** Task intake, plan, implementation, review. Each stage is a separate background session that you can attach to and write to.
+- **The program makes transitions on explicit signals.** A PR label, a session report, the session state in the records of the holder, the CI status. A model does not decide "what is next".
+- **Models work inside stages.** Task intake, plan, implementation, review. Each stage is a separate session that you can open and write to.
 - **The plan is the contract.** It is in the PR description, so the reviewer and the history see it. The worker starts only after you approve it.
 - **Fail-closed.** Anything that cannot be checked (an unknown severity of a finding, a truncated diff, protected paths, red CI) blocks; it does not pass.
 - **Code counts the limits.** Review rounds are counted from the AI reviews in the PR (marker `<!-- ai-review -->`). Concurrency and the review queue are in `aiflow`. A usage limit pauses the queue.
@@ -16,14 +16,14 @@ This is the design overview. The Claude Code plugin `aiflow` runs the tasks. You
 
 ```mermaid
 flowchart TD
-    U["You: a message to the orchestrator<br/>(or /aiflow:intake …)"] --> O["Orchestrator<br/>Sonnet, background session"]
+    U["You: a message to the orchestrator<br/>(or /aiflow:intake …)"] --> O["Orchestrator<br/>Sonnet, chat"]
     O -->|"aiflow enqueue"| T[".aiflow/&lt;id&gt;/task.json<br/>state = new"]
     T --> A{{"aiflow service<br/>queue, locks, limits"}}
-    A -->|"claude --bg --agent aiflow:planner"| P["Planner<br/>Opus"]
+    A -->|"holder session, agent aiflow:planner"| P["Planner<br/>Opus"]
     P -->|"draft PR with the plan"| C["Plan check<br/>opencode reviewer"]
     C --> H["You: discussion,<br/>label plan-approved"]
     H --> A
-    A -->|"claude --bg --agent aiflow:worker"| W["Worker<br/>Haiku / Sonnet / Opus, PR branch"]
+    A -->|"holder session, agent aiflow:worker"| W["Worker<br/>Haiku / Sonnet / Opus, PR branch"]
     W -->|"aiflow report ready_for_review"| A
     A -->|"review queue: runs aiflow review<br/>or wakes the worker"| R{{"aiflow review<br/>CI, path guard, rounds"}}
     W -->|"aiflow review --pr N"| R
@@ -37,15 +37,15 @@ flowchart TD
 
 | Role | Defined in | How it runs | Model | Does | Does not |
 | --- | --- | --- | --- | --- | --- |
-| Orchestrator (coordinator) | `agents/orchestrator.md` | background session (pinning is optional) | Sonnet | Takes tasks from your messages, answers about the queue state, relays answers to your questions | Keeps no state, does not read code, does not start agents past `aiflow`, does not approve plans |
+| Orchestrator (coordinator) | `agents/orchestrator.md` | chat in the panel, `aiflow chat` or a terminal | Sonnet | Takes tasks from your messages, answers about the queue state, relays answers to your questions | Keeps no state, does not read code, does not start agents past `aiflow`, does not approve plans |
 | aiflow | the `aiflow` app and its service | `aiflow up`, or the plugin monitor starts it | — | Queue, `depends_on`, concurrency, review locks, pauses, starting and waking sessions, token accounting, panel | Makes no decisions about content |
-| Planner | `agents/planner.md`, `prompts/planner-*.md` | `claude --bg --agent aiflow:planner` | Opus, effort `medium` | Gets every task first and assesses it. Complex: questions to the code and docs, draft PR with the plan, UI mockup, plan revisions. Simple: instructions for the worker, or does it itself | Changes product code only in a simple task it does itself; sets no labels |
-| Worker | `agents/worker.md` | `claude --bg --agent aiflow:worker` | by the planner's estimate (below) | Implementation, tests, PR ready, the review cycle in its turn | Does not merge or approve, does not touch protected paths, does not rewrite pushed history |
+| Planner | `agents/planner.md`, `prompts/planner-*.md` | holder session, agent `aiflow:planner` | Opus, effort `medium` | Gets every task first and assesses it. Complex: questions to the code and docs, draft PR with the plan, UI mockup, plan revisions. Simple: instructions for the worker, or does it itself | Changes product code only in a simple task it does itself; sets no labels |
+| Worker | `agents/worker.md` | holder session, agent `aiflow:worker` | by the planner's estimate (below) | Implementation, tests, PR ready, the review cycle in its turn | Does not merge or approve, does not touch protected paths, does not rewrite pushed history |
 | Explorer | `agents/explorer.md` | subagent | Haiku | Answers specific questions about the code | — |
 | Researcher | `agents/researcher.md` | planner's subagent | Haiku | Extracts from the docs of external libraries and APIs | Writes no files |
 | Review round | `aiflow review` (`ReviewRound` in `dotnet/src/Aiflow.Queue`) | `aiflow review --pr N` from the worker or from aiflow itself | — | One round: CI gate, path guard, round counter, reviewer, inline review, auto-merge; also the plan check | Takes no arguments that change limits |
 | Reviewer | `templates/reviewer.md` and `templates/plan-reviewer.md` (overrides: `.opencode/aiflow-reviewer.md`, `.opencode/aiflow-plan-reviewer.md`) | the CLI of `reviewer_tool` (default `opencode run`) | `reviewer_model` (for opencode, e.g. DeepSeek) | Reviews the plan before you see it; reviews the diff against the plan; returns JSON | Does not compare UI with the mockup; read-only |
-| You | — | orchestrator chat, agent view, PR, panel | — | Tasks, plan discussion and approval, answers to the planner's open questions, `needs human` cases, checking `master` | — |
+| You | — | orchestrator chat, PR, panel | — | Tasks, plan discussion and approval, answers to the planner's open questions, `needs human` cases, checking `master` | — |
 
 **Model selection.** The planner's estimate selects the worker's model (`worker_model` and `worker_effort` in `.aiflow/config.json`: a map by level or one string for all tasks):
 
@@ -178,8 +178,8 @@ Only a human sets `allowed_protected_paths` (`aiflow allow-path` or the panel bu
 
 | Way | When |
 | --- | --- |
-| `claude agents` → row `planner: <id>` → space (short reply) or Enter (full chat) | Same day, the context of the code it read is useful |
-| `claude attach <id>` (id in `aiflow status`, or "Open session" in the panel) | The same, directly |
+| The planner's session: "Open session" in the panel | Same day, the context of the code it read is useful |
+| `aiflow session-events <session id> --chat` in a terminal | The same, without the panel |
 | A comment in the draft PR — aiflow wakes the planner | Asynchronous, history in the PR |
 | `/aiflow:discuss <PR>` — a fresh session from the description and comments | Simple plans or a long-idle planner; cheaper than resume |
 
@@ -244,20 +244,20 @@ Trade-off: changes reach `master` before your manual check. Your acceptance happ
 
 - **The design system is in the repository:** tokens, base components, a short `design/DESIGN.md`, sync with Claude Design through `/design-sync`. `design/` and `components/ui/` are protected paths.
 - **Screens are not committed as one big HTML.** The plan section "UI" links one Claude Design artboard; the worker reads only that.
-- **A new page without a design:** the planner makes a mockup with `/design`, you adjust it on the canvas or by comment. If the background session has no Design tools, the plan says so and you make the mockup. The worker does not guess the style from neighbouring pages; without the artboard it reports `blocked`.
+- **A new page without a design:** the planner makes a mockup with `/design`, you adjust it on the canvas or by comment. If the session has no Design tools, the plan says so and you make the mockup. The worker does not guess the style from neighbouring pages; without the artboard it reports `blocked`.
 - **The reviewer does not compare UI with the mockup:** only discipline in the diff — components from `components/ui/`, no hard-coded colours or inline styles, the required states exist.
 - **Visual acceptance is yours.** Differences become one `simple` task "UI fixes for screens X, Y".
 - **Models:** Opus where the design is born; cheaper models where it is applied.
 
 ## 10. aiflow: service, monitor, sessions, panel
 
-**Supervisor** is the Claude Code service that hosts background sessions. Each session is a separate process. It can stop an idle session (the conversation stays on disk) and restarts a failed one; sessions survive sleep, not shutdown.
+**Holder** is the program `aiflow-holder` that keeps one session: it runs the agent CLI (Claude Code through the Claude Agent SDK), writes the event log and the state of the session to files, and takes messages, answers and the stop of a turn. Each session has its own holder. It closes after `session_idle_minutes` without a turn (the conversation stays on disk) and survives a restart of the service, not a shutdown; the next message starts it again.
 
-**Service and monitor.** The aiflow service runs the queues of all projects in `~/.aiflow/projects.json`: one background process per user (`aiflow up`, optionally autostart at login). It also serves the shared panel. The plugin monitor (`aiflow run --events` in the orchestrator session) starts the service if it is missing or older than the plugin, and relays events to the chat by `notify`: `answers` (default, only answers to questions), `important`, `all`, `none`. Every `tick_seconds` (45) the service makes one pass per project: read `claude agents --json` and PR labels, apply transitions, start sessions, update usage. Events that need you (plan ready, needs human, a session waits for a reply, pause, batch done) go to system notifications (`desktop_notify`) and the panel. Before a session starts, `task.json` gets a `launching` mark, so a failure between the start and storing the id does not create a duplicate. If the base branch is missing on origin, the queue pauses and continues when the branch appears or `base_branch` is fixed; `aiflow init` takes `base_branch` from the default branch on origin.
+**Service and monitor.** The aiflow service runs the queues of all projects in `~/.aiflow/projects.json`: one background process per user (`aiflow up`, optionally autostart at login). It also serves the shared panel. The plugin monitor (`aiflow run --events`, only in an orchestrator chat in a terminal: Claude Code starts no plugin monitors for a session without its own interface) starts the service if it is missing or older than the plugin, and relays events to the chat by `notify`: `answers` (default, only answers to questions), `important`, `all`, `none`. Every `tick_seconds` (45) the service makes one pass per project: read the records of the sessions and PR labels, apply transitions, start sessions, update usage. Events that need you (plan ready, needs human, a session waits for a reply, pause, batch done) go to system notifications (`desktop_notify`) and the panel. Before a session starts, `task.json` gets a `launching` mark, so a failure between the start and storing the id does not create a duplicate. If the base branch is missing on origin, the queue pauses and continues when the branch appears or `base_branch` is fixed; `aiflow init` takes `base_branch` from the default branch on origin.
 
 **Usage limit.** A session that hits the 5-hour or weekly limit ends its turn with "You've hit your session limit · resets …". aiflow reads this from the session log, pauses the queue until the reset time (plus two minutes; `rate_limit_pause_minutes` (30) if the time is unknown) and remembers the stopped sessions. When the pause ends (or you press "Resume queue"), aiflow wakes each of them to continue where it stopped.
 
-**Worktrees.** Each task works in `.claude/worktrees/<id>`. `worktree_setup` commands run there once in the background after the first session starts. `worktree_keep_hours` (1) after the task ends (merged, done or cancelled), with no session working and no review running, aiflow removes the worktree, one at a time per project. The branch `ai/<id>` stays; uncommitted work goes to `git stash`; the conversation stays and "Open chat" continues it with `claude --resume <id>`. `0` — remove at once, below zero — keep. Sessions of a finished task are kept `session_keep_days` (14).
+**Worktrees.** Each task works in `.claude/worktrees/<id>`. `worktree_setup` commands run there once in the background after the first session starts. `worktree_keep_hours` (1) after the task ends (merged, done or cancelled), with no session working and no review running, aiflow removes the worktree, one at a time per project. The branch `ai/<id>` stays; uncommitted work goes to `git stash`; the conversation stays and "Open chat" shows it. `0` — remove at once, below zero — keep. Sessions of a finished task are kept `session_keep_days` (14).
 
 **Commands:**
 
@@ -283,9 +283,9 @@ Trade-off: changes reach `master` before your manual check. Your acceptance happ
 | `aiflow tick` | One pass by hand |
 | `aiflow enqueue`, `report`, `review`, `reply` | Commands for agents |
 
-**Panel.** The service serves it at `http://127.0.0.1:8765/` (port `ui_port` in `~/.aiflow/config.json`, `0` — no panel), one for all projects: on top, what waits for you in all projects (approve plan, answer, retry, open session); below, each project with its own pause and a task board by stage; token usage, 30-day statistics, the event feed; the console in the right column (tabs with live terminals of task sessions, the reviewer and the coordinator chat); the "Settings" tab with General (interface language), Version and updates, Tools (the agent CLIs of the computer, with a first-run wizard), Project defaults, aiflow server, Session console and Limits. Who searches the code (`explorer`) and the reviewer's tool, model and effort are in the project settings. It listens only on loopback; actions need the page token. The interface language (panel, notifications, queue events, CLI output) is `lang` in `~/.aiflow/config.json`: `en` or `ru`, English by default (an installation from before the setting stays Russian); `AIFLOW_LANG` overrides it. In Claude Desktop, open the panel in the Browser pane through the `aiflow` entry in `.claude/launch.json` (added by `aiflow init`). `aiflow statusline` gives a status line.
+**Panel.** The service serves it at `http://127.0.0.1:8765/` (port `ui_port` in `~/.aiflow/config.json`, `0` — no panel), one for all projects: on top, what waits for you in all projects (approve plan, answer, retry, open session); below, each project with its own pause and a task board by stage; token usage, 30-day statistics, the event feed; the console in the right column (tabs with the chats of task sessions, the reviewer and the coordinator); the "Settings" tab with General (interface language), Version and updates, Tools (the agent CLIs of the computer, with a first-run wizard), Project defaults, aiflow server, Session console and Limits. Who searches the code (`explorer`) and the reviewer's tool, model and effort are in the project settings. It listens only on loopback; actions need the page token. The interface language (panel, notifications, queue events, CLI output) is `lang` in `~/.aiflow/config.json`: `en` or `ru`, English by default (an installation from before the setting stays Russian); `AIFLOW_LANG` overrides it. In Claude Desktop, open the panel in the Browser pane through the `aiflow` entry in `.claude/launch.json` (added by `aiflow init`). `aiflow statusline` gives a status line.
 
-**How to stop:** queue pause — the button or `aiflow pause`; service and panel — `aiflow down`; the background sessions themselves — `Ctrl+X` in `claude agents` or `claude stop <id>`.
+**How to stop:** queue pause — the button or `aiflow pause`; service and panel — `aiflow down`; a running turn — the stop button of its chat; all sessions of a task — `aiflow cancel <id>`.
 
 ## 11. Plugin and repository setup
 
@@ -302,10 +302,10 @@ claude plugin install aiflow@aiflow-local
 
 1. `gh auth login` with your account: by default (`review_identity: self`) review and merge use it. A separate bot is needed only if GitHub must require approval: then `review_identity: bot`, a bot account with Write access and its token (Contents, Pull requests, Issues — read/write) in `~/.config/ai-review/token` or `REVIEW_BOT_TOKEN`.
 2. Settings → General: Allow squash merging (and Allow auto-merge with branch protection). Protecting `master` is optional, as in section 8.
-3. `! aiflow init` in a Claude Code session at the repository root: `.aiflow/config.json`, reviewer templates, `ci.yml`, `ARCHITECTURE.md`, permissions for background sessions, the Desktop panel entry, labels.
+3. `! aiflow init` in a Claude Code session at the repository root: `.aiflow/config.json`, reviewer templates, `ci.yml`, `ARCHITECTURE.md`, permissions for the sessions, the Desktop panel entry, labels.
 4. In `.aiflow/config.json`: `base_branch` (default `master`), `reviewer_tool` (default `opencode`) and `reviewer_model` (for opencode, from `opencode models deepseek`); or pick them in the project settings of the panel.
 5. Fill `ci.yml` with the real build and tests, also on `push` to `master`; make the job a required check.
-6. Add allow rules for the project's build and tests to `.claude/settings.json`, or background sessions wait for permission.
+6. Add allow rules for the project's build and tests to `.claude/settings.json`, or the sessions wait for permission.
 7. Open `claude` in the repository interactively once and accept folder trust.
 8. `! aiflow doctor`.
 
@@ -313,7 +313,7 @@ claude plugin install aiflow@aiflow-local
 
 ## 12. Your work day to day
 
-1. Open the orchestrator session: `claude --bg --agent aiflow:orchestrator --name aiflow "Ready for tasks"`. Pinning it (`claude agents`, select the row, `Ctrl+T`, Enter) is optional: the service runs the queue; a pinned session does not sleep and relays events at once. The panel's "Give a task" button opens a chat with the project coordinator too.
+1. Open the orchestrator chat: the panel's "Give a task" button or `aiflow chat` in the repository. The service runs the queue, so the chat does not have to stay open. A chat that you start in a terminal (`claude --agent aiflow:orchestrator`) also relays events at once.
 2. Write the tasks: `1) … 2) …` (or `/aiflow:intake …`).
 3. On "plan ready", discuss the plan, answer its open questions and approve it.
 4. A question about the code ("where do we …", "how does … work"): a `kind: ask` task; a planner session (`ask_model`, Sonnet) answers, the answer comes as an event and is in the panel. Ask for a change after that and the orchestrator passes it to the same session (`aiflow amend`), which writes the plan. Stay silent and the question closes after `answered_ttl_hours` (24).
@@ -350,19 +350,19 @@ A private repository with a small project and real tests in CI. To save tokens: 
 
 Tests cover the queue and the review gate with fakes for `claude` and `gh` (no network, no models): `dotnet test` in `dotnet/`.
 
-Where to look for causes: `.aiflow/events.jsonl` → `.aiflow/<id>/log.jsonl` → `report.json` and `review.json` → `claude logs <id>`.
+Where to look for causes: `.aiflow/events.jsonl` → `.aiflow/<id>/log.jsonl` → `report.json` and `review.json` → the session's chat (`aiflow session-events <session id> --chat`).
 
 ## 14. Subscription and usage rules
 
-aiflow does not read or pass on subscription tokens and does not call the API directly: it runs the official `claude` binary that you signed in to yourself. The Claude Code rules allow a user to sign in to unmodified Claude Code with their own subscription, and `claude agents --json` is described as a supported way to watch background sessions from a script. What is forbidden is different: using subscription OAuth tokens in third-party tools and running other people's tasks through your subscription. The grey area is volume: Pro and Max limits are for ordinary individual use, so concurrency stays at 1–2. This is a reading of the published rules, not legal advice; ask Anthropic support to confirm your own case.
+aiflow does not read or pass on subscription tokens and does not call the API directly: it runs the official `claude` binary that you signed in to yourself, through the Claude Agent SDK. The [Claude Code rules](https://code.claude.com/docs/en/legal-and-compliance) allow a user to sign in to the unmodified binary with their own subscription, and they name the Agent SDK beside Claude Code when they speak of the limits of the plans. What is forbidden is different: a product that offers claude.ai sign-in or passes requests through the plans of its users, a tool that collects or passes on subscription tokens, and running other people's tasks through your subscription. The rules do not name a local program like aiflow, which offers no sign-in and starts your own Claude Code for your own tasks; for products they ask for an API key. The other grey area is volume: the limits of Pro and Max assume ordinary, individual use, so concurrency stays at 1–2. This is a reading of the published rules, not legal advice; ask Anthropic support to confirm your own case.
 
 ## 15. Caveats
 
 | Caveat | What it means |
 | --- | --- |
-| Agent view is in research preview | CLI flags can change; all `claude` calls are in the `Claude` class in `dotnet/src/Aiflow.Tools/Claude.cs` |
-| Plugin monitors run only in interactive sessions | A background session is interactive, but check this first. A session continued with `claude --resume` does not start the monitor again |
-| Background sessions are local | Shutdown stops them; the service resumes stopped and lost sessions (`auto_resume`, once in a row by default) |
+| The Claude Agent SDK is made for one version of Claude Code | An older Claude Code is refused (`aiflow doctor` shows it); all of it is in `holder/src/claude.ts` and `dotnet/src/Aiflow.Tools/Sessions/ClaudeHolderCli.cs` |
+| Plugin monitors run only in a chat in a terminal | The chats of the panel and of `aiflow chat` get no monitor lines: the coordinator reads `aiflow status` on every message. A chat continued with `claude --resume` does not start the monitor again |
+| Sessions are local | Shutdown stops them; the service resumes stopped and lost sessions (`auto_resume`, once in a row by default) |
 | The service is an ordinary user process | Shutdown stops it: with `aiflow up --autostart` it starts at login, otherwise `aiflow up` or `/aiflow:resume`; all state is in `.aiflow/`, so it continues where it stopped |
 | Each monitor line costs orchestrator tokens | By default only answers to questions are relayed; the rest goes to notifications and the panel |
 | Plugin `userConfig` values do not reach agent commands | Settings are in `.aiflow/config.json`; the bot token (`bot` mode) is in a file or an environment variable |

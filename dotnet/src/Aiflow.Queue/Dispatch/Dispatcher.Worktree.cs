@@ -11,8 +11,8 @@ public partial class Dispatcher
 
     /// <summary>
     /// <c>setup_worktree</c>: prepares the worktree of the task with the <c>worktree_setup</c> commands, once, in the
-    /// background. Claude Code creates the worktree when it starts the first session; while the folder is not there,
-    /// the next pass tries again. <c>aiflow setup-worktree</c> writes the result to <c>runs/&lt;id&gt;/setup.json</c>;
+    /// background. The launch of the first session creates the worktree; while the folder is not there, the next pass
+    /// tries again. <c>aiflow setup-worktree</c> writes the result to <c>runs/&lt;id&gt;/setup.json</c>;
     /// a failure is told once, and the task goes on without a prepared worktree.
     /// </summary>
     internal void SetupWorktree(JsonObject t)
@@ -144,7 +144,7 @@ public partial class Dispatcher
         var holders = WorktreeHolders(t, wt);
         if (holders.Any(s => Py.AsString(s["state"]) == "working"))
         {
-            return false; // another session works in the worktree (a fork, opened by a human): wait for it
+            return false; // another session works in the worktree: wait for it
         }
 
         if (ReviewRunning(t) || ProcessInfo.OwnerAlive(t["auto_review"]) != 0)
@@ -165,6 +165,11 @@ public partial class Dispatcher
             return false;
         }
 
+        if (StopOldSessions(t))
+        {
+            return true; // an idle background session of an older aiflow can hold the folder too: removed in the next pass
+        }
+
         var pid = Spawners.SpawnDrop(Store, t, wt);
         if (pid is null or 0)
         {
@@ -181,9 +186,8 @@ public partial class Dispatcher
     }
 
     /// <summary>
-    /// <c>worktree_holders</c>: the live session processes that sit in the worktree: the sessions of the task
-    /// (<c>claude --worktree</c> starts them from the root, they work in the worktree) and any session whose folder
-    /// is in the worktree (a fork opened by a human).
+    /// <c>worktree_holders</c>: the live session processes that sit in the worktree: the sessions of the task and any
+    /// session whose folder is in the worktree.
     /// </summary>
     internal List<JsonObject> WorktreeHolders(JsonObject t, string wt)
     {

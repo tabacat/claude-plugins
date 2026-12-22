@@ -294,7 +294,7 @@ public sealed class EnglishEventsTests : ProjectCase
         ToReady("a", 1, files: ["a.py"]);
         Tick();
         Report("a", "worker", "approved", 1);
-        Claude.FinishTurn("w-a");
+        Claude.FinishTurn(WorkerSid("a"));
         Tick();
         Patch("a", new JsonObject { ["approved_at"] = Ago(61) });
         var text = Assert.Single(Texts(Tick(), "needs_human"));

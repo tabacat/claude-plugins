@@ -1,6 +1,7 @@
 using System.Text.Json.Nodes;
 using Aiflow.Queue.Dispatch;
 using Aiflow.Tools;
+using Aiflow.Tools.Sessions;
 
 namespace Aiflow.Queue.Tests.Dispatch;
 
@@ -82,27 +83,26 @@ public sealed class InteractiveSessionTests : ProjectCase
     }
 
     [Fact]
-    public void WokenSessionReplacesTheIdleOneItContinues()
+    public void AnEarlierIdleSessionOfTheRoleIsStopped()
     {
-        // claude --resume --bg continues the conversation in a new session: the old one must not live beside it
         Add("live", new JsonObject { ["kind"] = "session" });
         Tick();
         var old = Sid("live", "worker");
         Claude.FinishTurn(old, state: "blocked");
         Claude.Sessions[old]["pid"] = 4242;
-        Claude.Sessions["s9"] = new JsonObject
+        Claude.Sessions[FakeClaude.Sid(9)] = new JsonObject
         {
-            ["id"] = "s9",
+            ["id"] = FakeClaude.Sid(9),
             ["name"] = "worker: live",
             ["state"] = "working",
-            ["sessionId"] = "uuid-s9",
+            ["sessionId"] = FakeClaude.Uuid(9),
             ["updatedAt"] = Ago(0),
             ["pid"] = 4343,
         };
         var t = Task("live");
         ((JsonArray)t["sessions"]!["worker"]!).Add(new JsonObject
         {
-            ["id"] = "s9",
+            ["id"] = FakeClaude.Sid(9),
             ["name"] = "worker: live",
             ["started_at"] = Ago(0),
             ["session_id"] = null,
@@ -110,7 +110,7 @@ public sealed class InteractiveSessionTests : ProjectCase
         Store.SaveTask(t);
         Tick();
         Assert.Equal([old], Claude.Stopped);
-        Assert.Equal("working", Py.Str(Claude.Sessions["s9"]["state"]));
+        Assert.Equal("working", Py.Str(Claude.Sessions[FakeClaude.Sid(9)]["state"]));
         Tick();
         Assert.Equal([old], Claude.Stopped); // the stopped one is not touched again
     }
@@ -213,118 +213,20 @@ public sealed class InteractiveSessionTests : ProjectCase
     }
 
     [Fact]
-    public void WokenSessionReopensTheTabTheUserHadOpen()
+    public void AWakeGoesOnInTheSameSession()
     {
-        // This happened: an annotation woke the session, the old one was stopped, and the user's tab with
-        // claude attach closed. Now the tab opens for the new session.
-        Add("live", new JsonObject { ["kind"] = "session" });
-        Tick();
-        var old = WokenByAnAmendment("live", "worker", attached: true, "сдвинь иконку", "agentation");
-        var sid = Sid("live", "worker");
-        Assert.NotEqual(old, sid);
-        Assert.Equal([old], Claude.Stopped);
-        Assert.Equal([("live", sid)], Tabs);
-    }
-
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void WakeIsLoggedAsAQueueHandoffWhoeverWatched(bool attached)
-    {
-        Add("live", new JsonObject { ["kind"] = "session" });
-        Tick();
-        var old = WokenByAnAmendment("live", "worker", attached, "сдвинь иконку", "agentation");
-        var sid = Sid("live", "worker");
-
-        var line = Assert.Single(ServiceLog);
-        Assert.StartsWith("attach open:", line, StringComparison.Ordinal);
-        Assert.Contains("task=live", line, StringComparison.Ordinal);
-        Assert.Contains($"sid={sid} ", line, StringComparison.Ordinal);
-        Assert.Contains($"from={old} ", line, StringComparison.Ordinal);
-        Assert.Contains("by=queue-handoff", line, StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public void WokenSessionOpensNoTabNobodyWatched()
-    {
-        Add("live", new JsonObject { ["kind"] = "session" });
-        Tick();
-        var old = WokenByAnAmendment("live", "worker", attached: false, "сдвинь иконку", "agentation");
-        Assert.Equal([old], Claude.Stopped);
-        Assert.Empty(Tabs);
-    }
-
-    [Fact]
-    public void WokenOrdinaryTaskReopensTheTabThatWasOpen()
-    {
-        // this happened: the user answered the planner's questions with a file attached: the tab closed and did not open
         Add("plain");
         Tick();
-        var old = WokenByAnAmendment("plain", "planner", attached: true, "и ещё README", "cli");
         var sid = Sid("plain", "planner");
-        Assert.NotEqual(old, sid); // the session was woken
-        Assert.Equal([("plain", sid)], Tabs);
-        Assert.Equal(old, Py.Str(((JsonArray)Task("plain")["sessions"]!["planner"]!)[^1]!["continues"]));
-    }
-
-    [Fact]
-    public void WokenOrdinaryTaskOpensNoTabNobodyWatched()
-    {
-        // this happened: a tab opened once was opened again at each wake, even after the user closed it
-        Add("plain");
+        Claude.FinishTurn(sid);
+        Age("plain", 5, "planner");
+        Amend("plain", "и ещё README", "cli");
         Tick();
-        var old = WokenByAnAmendment("plain", "planner", attached: false, "и ещё README", "cli");
-        Assert.NotEqual(old, Sid("plain", "planner"));
-        Assert.Empty(Tabs);
-    }
-
-    [Fact]
-    public void WokenSessionRecordsTheLaunchWindowInItsNewEntry()
-    {
-        Add("plain");
-        Tick();
-        WokenByAnAmendment("plain", "planner", attached: false, "и ещё README", "cli");
-        var planners = (JsonArray)((JsonObject)Task("plain")["sessions"]!)["planner"]!;
-        Assert.Equal(2, planners.Count);
-        Assert.Equal(400000, Py.Int(planners[1]!["window"]));
-    }
-
-    [Fact]
-    public void WokenTaskWatchedInThePanelConsoleOpensNoExternalTab()
-    {
-        // this happened: the session was open in the panel console, and the wake opened it in an external terminal
-        Add("plain");
-        Tick();
-        var old = WokenByAnAmendment("plain", "planner", attached: false, "и ещё README", "cli", panel: true);
-        var sid = Sid("plain", "planner");
-        Assert.NotEqual(old, sid);
-        Assert.Empty(Tabs);
-        var log = File.ReadAllText(Path.Combine(Store.Runs, "plain", "log.jsonl"));
-        Assert.Contains("\"tab_in_panel\":\"" + sid + "\"", log.Replace(" ", string.Empty, StringComparison.Ordinal), StringComparison.Ordinal);
-    }
-
-    // the session ended its turn, claude --resume --bg forks it, and an amendment wakes it; the old sid. attached: an
-    // external terminal shows it; panel: the panel console shows it
-    private string WokenByAnAmendment(string tid, string role, bool attached, string text, string source, bool panel = false)
-    {
-        var old = Sid(tid, role);
-        Claude.FinishTurn(old);
-        Claude.Sessions[old]["pid"] = 4242;
-        Claude.ForkOnResume = true;
-        if (attached)
-        {
-            Claude.AttachedIds.Add(old);
-        }
-
-        if (panel)
-        {
-            Claude.PanelIds.Add(old);
-        }
-
-        Age(tid, 5, role);
-        Amend(tid, text, source);
-        Tick();
-        return old;
+        var entry = (JsonObject)Assert.Single((JsonArray)Task("plain")["sessions"]!["planner"]!)!;
+        Assert.Equal((sid, FakeClaude.Uuid(1)), (Py.Str(entry["id"]), Py.Str(entry["session_id"])));
+        Assert.Equal(400000, Py.Int(entry["window"]));
+        Assert.Contains("и ещё README", LastResumed);
+        Assert.Empty(Claude.Stopped);
     }
 
     private void Amend(string tid, string text, string source) =>
@@ -503,8 +405,8 @@ public sealed class StatsTests : ProjectCase
 /// </summary>
 public sealed class TaskCrashTests : ProjectCase
 {
-    private sealed class Crashing(Store store, IClaude claude, IGh gh, DispatchSpawners spawners, string tid)
-        : Dispatcher(store, claude, gh, spawners)
+    private sealed class Crashing(Store store, SessionClis clis, IGh gh, DispatchSpawners spawners, string tid)
+        : Dispatcher(store, clis, gh, spawners)
     {
         protected override void Advance(JsonObject t)
         {
@@ -518,7 +420,7 @@ public sealed class TaskCrashTests : ProjectCase
         }
     }
 
-    protected override Dispatcher NewDispatcher() => new Crashing(Store, Claude, Gh, Spawners, "a");
+    protected override Dispatcher NewDispatcher() => new Crashing(Store, Clis, Gh, Spawners, "a");
 
     [Fact]
     public void TheOtherTasksGoOnAndThePassReportsTheCrash()
@@ -543,7 +445,7 @@ public sealed class TaskCrashTests : ProjectCase
 
 /// <summary>
 /// <c>HungBackground</c> of <c>test_dispatcher.py</c>: the worker ended its turn and waits for a background command,
-/// and the command hung: for claude agents the session is "busy".
+/// and the command hung: the session is still "working".
 /// </summary>
 public sealed class HungBackgroundTests : ProjectCase
 {

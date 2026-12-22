@@ -146,13 +146,13 @@ public partial class Dispatcher
             var eid = Py.Str(e!["id"]);
             var mark = Py.Str(Py.Or(Sess(e)?["updatedAt"], e["id"]));
             var what = Py.AsString(t["kind"]) == "ask" ? Lang.L("вопрос", "the question") : Lang.L("обсуждение", "the discussion");
-            Emit(t, "needs_input", Lang.L($"{id}: {what} ждёт вас — откройте сессию (панель или {OpenHint(eid)})",
-                $"{id}: {what} needs you — open the session (panel or {OpenHint(eid)})"), key: $"discuss:{eid}:{mark}");
+            Emit(t, "needs_input", Lang.L($"{id}: {what} ждёт вас — откройте сессию (панель или {OpenHint(e)})",
+                $"{id}: {what} needs you — open the session (panel or {OpenHint(e)})"), key: $"discuss:{eid}:{mark}");
         }
         else if (e is not null && st is null && AgeMinutes(Py.Or(e["resumed_at"], e["started_at"])) > 10)
         {
             Lost(t, "planner", "discussing", Lang.L("сессия пропала", "session gone"),
-                Lang.L("сессия обсуждения пропала из claude agents", "the discussion session is gone from claude agents"));
+                Lang.L("сессия обсуждения пропала", "the discussion session is gone"));
         }
     }
 

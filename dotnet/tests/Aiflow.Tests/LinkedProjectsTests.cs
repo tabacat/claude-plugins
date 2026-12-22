@@ -109,7 +109,7 @@ public sealed class LinkedProjectsTests : CliCase
         Assert.Equal(0, code);
         Assert.Equal(["repo/a"], Deps("y", _other));
         Assert.Contains("Зависимость a — задача проекта repo: записана как repo/a", stdout);
-        new Dispatcher(_other, Claude, Gh, Spawners).Tick();
+        new Dispatcher(_other, Claude.With(_other.Root), Gh, Spawners).Tick();
         Assert.Equal("new", State("y", _other));
         Assert.Empty(Claude.Launched);
     }

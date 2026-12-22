@@ -2,14 +2,14 @@ using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using Aiflow.Core;
 using Aiflow.Tools;
+using Aiflow.Tools.Sessions;
 using static Aiflow.Core.Lang;
 
 namespace Aiflow.Service.Desktop;
 
 /// <summary>
 /// The sessions of a task in terminal tabs (<c>_task_session</c>, <c>continued_by</c>, <c>session_dir</c>,
-/// <c>_resume_id</c>, <c>session_title</c>, <c>task_tab_title</c>, <c>open_task_tab</c>, <c>open_terminal</c>,
-/// <c>_open_tab</c> of <c>aiflow_ui.py</c>). On Windows a tab of the shared Windows Terminal window <see cref="WtWindow"/>
+/// <c>session_title</c>, <c>task_tab_title</c>, <c>open_terminal</c>, <c>_open_tab</c> of <c>aiflow_ui.py</c>). On Windows a tab of the shared Windows Terminal window <see cref="WtWindow"/>
 /// named after the task, else a <c>cmd</c> window; Terminal on macOS; the first terminal found on Linux. Programs,
 /// windows and the platform come from <paramref name="seams"/>.
 /// </summary>
@@ -38,8 +38,8 @@ public sealed partial class SessionTabs(ServiceSeams seams)
 
     /// <summary>
     /// <c>continued_by</c>: the record of the session in which the conversation of <paramref name="sid"/> went on, or
-    /// that record itself. The queue wakes a session with <c>claude --resume</c>: a new session with a copy of the
-    /// conversation, the old one stopped. Writing into the old one goes nowhere: it does not know what the new one did.
+    /// that record itself. The wake of a background session of an older aiflow starts a new session on its conversation, the
+    /// old one is stopped. Writing into the old one goes nowhere: it does not know what the new one did.
     /// Records without <c>continues</c> (older versions): the next session of the role with a wake reason.
     /// A self-executed task has the planner session in the planner and the worker list, and only one of them goes on:
     /// the continuation is looked for in every list that has the session.
@@ -112,33 +112,6 @@ public sealed partial class SessionTabs(ServiceSeams seams)
     }
 
     /// <summary>
-    /// <c>_resume_id</c>: the full id of the conversation when the session must be opened with
-    /// <c>claude --resume</c> and not <c>claude attach</c>: aiflow removed the worktree of the finished task. The
-    /// background session belongs to the removed folder; the conversation goes on from the root by its full id.
-    /// </summary>
-    public static string? ResumeId(JsonObject t, string sid)
-    {
-        var dropped = t["worktree_dropped"];
-        if (!Py.Truthy(dropped) || Py.AsString(dropped) == "kept" || t["sessions"] is not JsonObject sessions)
-        {
-            return null;
-        }
-
-        foreach (var (_, node) in sessions)
-        {
-            foreach (var e in (node as JsonArray)?.OfType<JsonObject>() ?? [])
-            {
-                if (Py.AsString(e["id"]) == sid && Py.Truthy(e["session_id"]))
-                {
-                    return Py.Str(e["session_id"]);
-                }
-            }
-        }
-
-        return null;
-    }
-
-    /// <summary>
     /// <c>session_title</c>: the title of a session tab: the task id and its title, without the characters a terminal or
     /// a command line reads its own way (<c>;</c> separates the commands of <c>wt</c>); at most 60 characters.
     /// </summary>
@@ -155,28 +128,19 @@ public sealed partial class SessionTabs(ServiceSeams seams)
 
     /// <summary>
     /// <c>task_tab_title</c>: the session title and the start of the session id: a task has several sessions (the queue
-    /// wakes the worker with a new one), and by the task title alone the tab of an old, finished one was found.
+    /// wakes the worker with a new one), and by the task title alone the tab of an old, finished one was found. The tool in
+    /// front of the id (<c>claude-…</c>) says nothing here: most sessions of a task have the same one.
     /// </summary>
     public static string TaskTabTitle(JsonObject t, string sid)
     {
         var title = SessionTitle(t, sid);
-        return $"{(title.Length > 52 ? title[..52] : title)} · {(sid.Length > 6 ? sid[..6] : sid)}";
+        var id = HostedSessions.ToolOf(sid) is null ? sid : sid[(sid.LastIndexOf('-') + 1)..];
+        return $"{(title.Length > 52 ? title[..52] : title)} · {(id.Length > 6 ? id[..6] : id)}";
     }
 
     /// <summary>
-    /// <c>open_task_tab</c>: the tab of a task session opened by the queue, not by the person: the window the person works
-    /// in stays in the foreground. The <c>open_tab</c> of the Dispatcher.
-    /// </summary>
-    public string OpenTaskTab(string root, JsonObject t, string sid)
-    {
-        var where = OpenTerminal(root, sid, TaskTabTitle(t, sid), focus: false);
-        LogOpen(PanelLinks.ProjectKey(root), Py.Str(t["id"]), sid, "attach", "queue-handoff external-terminal");
-        return where;
-    }
-
-    /// <summary>
-    /// One line of the service log: a session was opened in an external terminal (<paramref name="by"/> says by what),
-    /// so that an attach that ends as <c>elsewhere</c> can be matched with the attach that opened before it. Never throws.
+    /// One line of the service log: a session was opened in an external terminal (<paramref name="by"/> says by what).
+    /// Never throws.
     /// </summary>
     public void LogOpen(string project, string? task, string sid, string kind, string by)
     {
@@ -196,87 +160,77 @@ public sealed partial class SessionTabs(ServiceSeams seams)
     }
 
     /// <summary>
-    /// <c>open_terminal</c>: the session in a terminal: <c>claude attach</c>, <c>claude --resume</c> (<paramref name="tool"/>
-    /// <c>resume</c>: the conversation of a stopped session, in <paramref name="cwd"/>) or <c>opencode -s</c> (the
-    /// reviewer). When the tab of the session is already open, its window comes forward. <paramref name="reuse"/> false:
-    /// the session was just started, a tab with the same title belongs to the old one. → where it was opened.
+    /// <c>open_terminal</c>: a session that aiflow does not host, in a terminal: <c>claude --resume</c> (<paramref name="tool"/>
+    /// <c>resume</c>: the conversation of a background session of an older aiflow, in <paramref name="cwd"/>) or
+    /// <c>opencode -s</c> (<c>opencode</c>: an old reviewer). When the tab of the session is already open, its window comes
+    /// forward. → where it was opened.
     /// </summary>
-    public string OpenTerminal(string root, string sid, string? title = null, string tool = "claude", bool exact = false,
-        bool focus = true, bool reuse = true, string? cwd = null)
+    public string OpenTerminal(string root, string sid, string? title = null, string tool = "resume", string? cwd = null)
     {
+        if (tool != "opencode")
+        {
+            return OpenTab(cwd ?? root, PanelCommand(sid), title ?? $"aiflow {sid}", $"claude --resume {sid}");
+        }
+
         if (!SessionIdRegex().IsMatch(sid))
         {
             throw new AiflowError(L("некорректный id сессии", "invalid session id"));
         }
 
-        if (tool == "opencode")
+        var exe = seams.OpencodeExe();
+        if (string.IsNullOrEmpty(exe))
         {
-            var exe = seams.OpencodeExe();
-            if (string.IsNullOrEmpty(exe))
-            {
-                throw new AiflowError(L("opencode не найден", "opencode is not found"));
-            }
-
-            return OpenTab(root, [exe, "-s", sid], title ?? L($"ревьюер {sid}", $"reviewer {sid}"), $"opencode -s {sid}");
+            throw new AiflowError(L("opencode не найден", "opencode is not found"));
         }
 
-        var claude = seams.Which("claude") ?? "claude";
-        if (tool == "resume")
-        {
-            return OpenTab(cwd ?? root, [claude, "--settings", SettingsArg(), "--resume", sid], title ?? $"aiflow {sid}",
-                $"claude --resume {sid}", exact);
-        }
-
-        return OpenTab(root, [claude, "attach", sid], title ?? $"aiflow {sid}", $"claude attach {sid}", exact, focus, reuse);
+        return OpenTab(root, [exe, "-s", sid], title ?? L($"ревьюер {sid}", $"reviewer {sid}"), $"opencode -s {sid}");
     }
 
     /// <summary>
-    /// The command of a session in a terminal of the panel: <c>claude attach</c>, or <c>claude --resume</c>
-    /// (<paramref name="resume"/>: <paramref name="sid"/> is then the id of the conversation). The same check of the id
-    /// as <see cref="OpenTerminal"/>. A resume carries the settings of the queue sessions (the aiflow status line);
-    /// <c>claude attach</c> takes no options.
+    /// <c>claude --resume</c> of the conversation <paramref name="conversation"/>, with the settings of the queue sessions:
+    /// the command of a background session of an older aiflow.
     /// </summary>
-    public IReadOnlyList<string> PanelCommand(string sid, bool resume)
+    public IReadOnlyList<string> PanelCommand(string conversation) =>
+        SessionIdRegex().IsMatch(conversation)
+            ? [seams.Which("claude") ?? "claude", "--settings", SettingsArg(), "--resume", conversation]
+            : throw new AiflowError(L("некорректный id сессии", "invalid session id"));
+
+    /// <summary>
+    /// The command of a session aiflow hosts (<c>codex-…</c>). In a holder: <c>aiflow session-events &lt;sid&gt; --chat</c>,
+    /// its events and the input of the user; a <paramref name="reviewer"/> session: <c>--follow</c>, read only. A session
+    /// of <c>aiflow agent-host</c>: <c>aiflow session-view &lt;sid&gt;</c>, the running turn, then the conversation of its CLI.
+    /// </summary>
+    public IReadOnlyList<string> HostedCommand(string sid, bool reviewer = false) =>
+        HostedSessions.ToolOf(sid) is null
+            ? throw new AiflowError(L("некорректный id сессии", "invalid session id"))
+            : [.. AiflowExe.Command() ?? [seams.Which("aiflow") ?? "aiflow"], .. ViewArgs(sid, reviewer)];
+
+    private static string[] ViewArgs(string sid, bool reviewer)
     {
-        if (!SessionIdRegex().IsMatch(sid))
+        var record = HostedSessions.Read(sid);
+        if (reviewer || (record is not null && HolderCli.FixedLaunch(record)))
         {
-            throw new AiflowError(L("некорректный id сессии", "invalid session id"));
+            return ["session-events", sid, "--follow"];
         }
 
-        var claude = seams.Which("claude") ?? "claude";
-        return resume ? [claude, "--settings", SettingsArg(), "--resume", sid] : [claude, "attach", sid];
+        return record is null || HolderEvents.IsFormat(record) ? ["session-events", sid, "--chat"] : ["session-view", sid];
     }
 
     /// <summary>
-    /// The command of a session aiflow hosts (<c>codex-…</c>): <c>aiflow session-view &lt;sid&gt;</c> shows the turn
-    /// that runs, read only, then opens the conversation of its CLI in the same console.
+    /// The command a person types to open a hosted session by hand (<see cref="HostedCommand"/>): it keeps the settings of
+    /// the session (the sandbox, the instructions, the aiflow MCP server and hooks), which a bare <c>codex resume</c>
+    /// would not have.
     /// </summary>
-    public IReadOnlyList<string> HostedCommand(string sid) =>
-        Aiflow.Tools.Sessions.HostedSessions.ToolOf(sid) is null
+    public static string HostedManual(string sid, bool reviewer = false) =>
+        HostedSessions.ToolOf(sid) is null
             ? throw new AiflowError(L("некорректный id сессии", "invalid session id"))
-            : [.. Aiflow.Tools.Sessions.AiflowExe.Command() ?? [seams.Which("aiflow") ?? "aiflow"], .. ViewArgs(sid)];
-
-    // a session in a holder has no TUI of aiflow: its events, read only, until the chat of the panel
-    private static string[] ViewArgs(string sid) =>
-        Aiflow.Tools.Sessions.HostedSessions.ToolOf(sid) == Aiflow.Core.CliTools.CliCatalog.Opencode
-            ? ["session-events", sid, "--follow"]
-            : ["session-view", sid];
-
-    /// <summary>
-    /// The command a person types to open a hosted session by hand: <c>aiflow session-view &lt;sid&gt;</c>. It opens the
-    /// conversation of the CLI in the folder of the session with the settings of its turns (the sandbox, the
-    /// instructions, the aiflow MCP server and hooks); a bare <c>codex resume</c> would have none of them.
-    /// </summary>
-    public static string HostedManual(string sid) =>
-        Aiflow.Tools.Sessions.HostedSessions.ToolOf(sid) is null
-            ? throw new AiflowError(L("некорректный id сессии", "invalid session id"))
-            : "aiflow " + string.Join(' ', ViewArgs(sid));
+            : "aiflow " + string.Join(' ', ViewArgs(sid, reviewer));
 
     /// <summary>A hosted session in an external terminal, in its working folder. → where it was opened.</summary>
     public string OpenHosted(string root, string sid, string? title = null, bool exact = false, bool reuse = true)
     {
-        var cwd = Py.AsString(Aiflow.Tools.Sessions.HostedSessions.Read(sid)?["cwd"]) is { Length: > 0 } c && Directory.Exists(c) ? c : root;
-        return OpenTab(cwd, HostedCommand(sid), title ?? $"aiflow {sid}", HostedManual(sid), exact, true, reuse);
+        var cwd = Py.AsString(HostedSessions.Read(sid)?["cwd"]) is { Length: > 0 } c && Directory.Exists(c) ? c : root;
+        return OpenTab(cwd, HostedCommand(sid), title ?? $"aiflow {sid}", HostedManual(sid), exact, reuse);
     }
 
     /// <summary>
@@ -311,9 +265,9 @@ public sealed partial class SessionTabs(ServiceSeams seams)
     /// </summary>
     public IReadOnlyList<string> ReviewerCommand(string sid)
     {
-        if (Aiflow.Tools.Sessions.HostedSessions.ToolOf(sid) is not null)
+        if (HostedSessions.ToolOf(sid) is not null)
         {
-            return HostedCommand(sid);
+            return HostedCommand(sid, reviewer: true);
         }
 
         if (!SessionIdRegex().IsMatch(sid))
@@ -357,20 +311,15 @@ public sealed partial class SessionTabs(ServiceSeams seams)
     }
 
     /// <summary>
-    /// <c>_open_tab</c>: <paramref name="focus"/> false: the queue opens it, the foreground stays with the window the person
-    /// works in. <paramref name="reuse"/> false: an open tab with this title is not looked for.
+    /// <c>_open_tab</c>: the program in a terminal tab. <paramref name="reuse"/> false: an open tab with this title is not
+    /// looked for.
     /// </summary>
     private string OpenTab(string root, IReadOnlyList<string> command, string title, string manual, bool exact = false,
-        bool focus = true, bool reuse = true)
+        bool reuse = true)
     {
         if (seams.Platform == "windows")
         {
-            nint previous = 0;
-            if (!focus)
-            {
-                previous = seams.Windows.Foreground();
-            }
-            else if (reuse && seams.Windows.Focus(title, exact: exact))
+            if (reuse && seams.Windows.Focus(title, exact: exact))
             {
                 return L("уже открытой вкладке", "the tab that was already open");
             }
@@ -394,15 +343,7 @@ public sealed partial class SessionTabs(ServiceSeams seams)
                 where = "cmd";
             }
 
-            if (focus)
-            {
-                seams.Background(() => seams.Windows.Focus(title, 8, exact));
-            }
-            else
-            {
-                seams.Background(() => seams.Windows.KeepFocus(previous, title));
-            }
-
+            seams.Background(() => seams.Windows.Focus(title, 8, exact));
             return where;
         }
 
@@ -410,13 +351,8 @@ public sealed partial class SessionTabs(ServiceSeams seams)
         if (seams.Platform == "macos")
         {
             var esc = shell.Replace("\\", "\\\\").Replace("\"", "\\\"");
-            List<string> args = ["osascript", "-e", $"tell application \"Terminal\" to do script \"{esc}\""];
-            if (focus)
-            {
-                args.AddRange(["-e", "tell application \"Terminal\" to activate"]);
-            }
-
-            seams.Launch(new DesktopLaunch(args, root));
+            seams.Launch(new DesktopLaunch(["osascript", "-e", $"tell application \"Terminal\" to do script \"{esc}\"",
+                "-e", "tell application \"Terminal\" to activate"], root));
             return "Terminal";
         }
 

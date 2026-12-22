@@ -106,7 +106,7 @@
     <span><button type="button" class="ci-chip ci-ok" tabindex="-1" aria-hidden="true">CI <svg class="ci-ring" viewBox="0 0 16 16" aria-hidden="true"><circle class="tr" cx="8" cy="8" r="6"/><circle class="r-ok" cx="8" cy="8" r="6" pathLength="100" stroke-dasharray="66.67 33.33"/><circle class="r-run" cx="8" cy="8" r="6" pathLength="100" stroke-dasharray="33.33 66.67" stroke-dashoffset="-66.67"/></svg><b aria-hidden="true">2/3</b></button><span data-en="CI/CD — the chip of a task and of the main branch: the ring shows the checks by state (green — passed, red — failed, blue — running), the number — passed of all; hover shows the checks">CI/CD — метка у задачи и у основной ветки: круг показывает проверки по состояниям (зелёный — прошли, красный — упали, синий — идут), число — прошло из всех; наведение показывает проверки</span></span>
   </div>
   <p class="lgnote" data-en="The “holds…” chip and the dependencies in a brick highlight the related tasks.">Метка «держит…» и зависимости в бруске подсвечивают связанные задачи.</p>
-  <p class="foot" id="foot" data-en="Pause is per project: running sessions finish their turn, new ones do not start. To add a project, run <code>aiflow up</code> in its folder; to stop the service and this panel, <code>aiflow down</code>. Background Claude sessions keep running then; to stop them, press <code>Ctrl+X</code> in <code>claude agents</code>.">Пауза — у каждого проекта своя: работающие сессии доделают ход, новые не стартуют. Добавить проект — <code>aiflow up</code> в его каталоге; остановить службу и эту панель — <code>aiflow down</code>; фоновые сессии Claude при этом продолжат работать, остановить их — <code>Ctrl+X</code> в <code>claude agents</code>.</p>
+  <p class="foot" id="foot" data-en="Pause is per project: running sessions finish their turn, new ones do not start. To add a project, run <code>aiflow up</code> in its folder; to stop the service and this panel, <code>aiflow down</code>. Running sessions finish their turn even then; to stop a session, cancel its task.">Пауза — у каждого проекта своя: работающие сессии доделают ход, новые не стартуют. Добавить проект — <code>aiflow up</code> в его каталоге; остановить службу и эту панель — <code>aiflow down</code>; работающие сессии и тогда доделают ход, остановить сессию — снять её задачу.</p>
 </div>
 </div>
 
@@ -275,7 +275,7 @@
       <div class="st-h2row"><h2 id="st-con-h" data-en="Session console">Консоль сессий</h2><span class="st-new" data-en="new">новое</span></div>
       <div role="radiogroup" class="st-opens" id="stopen" aria-label="Где открывать сессии" data-en-aria-label="Where sessions open">
         <button type="button" role="radio" class="st-opt" data-open="panel" aria-checked="false"><span class="st-odot" aria-hidden="true"></span><span class="st-otext"><span class="st-olabel" data-en="In the panel console">В консоли панели</span><span class="st-hint" data-en="A click on a task opens its session as a tab in the right column. The external terminal is in the task's “⋯” menu.">Щелчок по задаче открывает её сессию вкладкой в правой колонке. Внешний терминал — в меню «⋯» задачи.</span></span></button>
-        <button type="button" role="radio" class="st-opt" data-open="terminal" aria-checked="false"><span class="st-odot" aria-hidden="true"></span><span class="st-otext"><span class="st-olabel" data-en="In an external terminal">Во внешнем терминале</span><span class="st-hint" data-en="As before: a Windows Terminal tab with claude attach. The panel console is view-only.">Как раньше: вкладка Windows Terminal с claude attach. Консоль панели — только просмотр.</span></span></button>
+        <button type="button" role="radio" class="st-opt" data-open="terminal" aria-checked="false"><span class="st-odot" aria-hidden="true"></span><span class="st-otext"><span class="st-olabel" data-en="In an external terminal">Во внешнем терминале</span><span class="st-hint" data-en="As before: a Windows Terminal tab with the session chat. The panel console is view-only.">Как раньше: вкладка Windows Terminal с чатом сессии. Консоль панели — только просмотр.</span></span></button>
       </div>
       <label class="st-check"><input type="checkbox" id="stkeep"><span data-en="Remember open console tabs between panel launches">Помнить открытые вкладки консолей между запусками панели</span></label>
       <span class="st-hint st-err" id="stconerr" hidden></span>
@@ -338,7 +338,6 @@
   </div>
   <div class="cbody" id="cbody" role="tabpanel" hidden>
     <div class="chead" id="chead"></div>
-    <div class="cbar" id="cbar" role="status" hidden></div>
     <div class="clog" id="clog"><div class="cnote" id="cnote" hidden></div></div>
   </div>
   <div class="cempty" id="cempty" role="status" hidden></div>

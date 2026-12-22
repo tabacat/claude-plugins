@@ -77,9 +77,11 @@ public abstract class HolderCli(string root, HostedSeams? seams = null) : Hosted
 
     public override IReadOnlyList<string>? InteractiveArgs(JsonObject record) => null;
 
-    /// <summary><c>aiflow session-events &lt;sid&gt; --follow</c>: the events of the session as text, read-only.</summary>
+    /// <summary>
+    /// <c>aiflow session-events &lt;sid&gt; --chat</c>: the events of the session as text, and the lines typed go to it.
+    /// </summary>
     public override IReadOnlyList<string> AttachCommand(string sid, bool running) =>
-        [.. Seams.Aiflow() ?? ["aiflow"], "session-events", sid, "--follow"];
+        [.. Seams.Aiflow() ?? ["aiflow"], "session-events", sid, "--chat"];
 
     protected override void Stamp(JsonObject record)
     {
@@ -307,6 +309,7 @@ public abstract class HolderCli(string root, HostedSeams? seams = null) : Hosted
             r["pending_source"] = source;
             r["status"] = prompt is null ? HostedSessions.Idle : HostedSessions.Running;
             r["error"] = null;
+            r.Remove(HostedSessions.CrashedMark);
             r["waiting_for"] = null;
             r["holder"] = null;
             r["pid"] = null;

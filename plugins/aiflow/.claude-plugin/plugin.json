@@ -10,7 +10,7 @@
     "agents",
     "orchestration",
     "code-review",
-    "background-sessions",
+    "agent-sessions",
     "agent-cli",
     "pull-requests",
     "task-queue"

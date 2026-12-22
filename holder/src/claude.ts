@@ -717,7 +717,7 @@ export class Claude implements Adapter {
     }
     if (Object.keys(windows).length) {
       this.limits = { ...this.limits, ...windows };
-      this.sink?.state({ rate_limits: this.limits });
+      this.sink?.state({ rate_limits: this.limits, rate_limits_at: new Date().toISOString() });
     }
   }
 

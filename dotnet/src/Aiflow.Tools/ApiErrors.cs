@@ -120,7 +120,7 @@ public static partial class ApiErrors
 
     /// <summary>
     /// <c>limit_error</c>: the session stopped on the usage limit: its last turn ended in the API error
-    /// <c>rate_limit</c> (429). More reliable than the text of <c>claude logs</c>, where "limit" can be about the task.
+    /// <c>rate_limit</c> (429). More reliable than the text of the session, where "limit" can be about the task.
     /// </summary>
     public static LimitHit? LimitError(string? sessionId, TimeProvider? clock = null)
     {

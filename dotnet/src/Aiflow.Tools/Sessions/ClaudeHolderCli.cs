@@ -7,9 +7,10 @@ namespace Aiflow.Tools.Sessions;
 
 /// <summary>
 /// Claude Code in a holder, over the Claude Agent SDK (<c>launch.harness</c> <c>claude</c>): the holder starts the
-/// installed <c>claude</c> with the options of <c>launch.claude</c>. For now only the reviewer and the plan check run
-/// here, as sessions <c>claude-&lt;8 hex&gt;</c>: <see cref="SessionClis.OwnerOf"/> finds this client by the id of such a
-/// session, while a choice by the tool <c>claude</c> still gives <see cref="ClaudeCli"/> (the background sessions).
+/// installed <c>claude</c> with the options of <c>launch.claude</c>. aiflow chooses the id of the conversation (a UUID,
+/// <c>thread_id</c>) before the start: the transcript and the files of the hooks are named by it, while the short id
+/// names the session. An id without a prefix is a background session of an older aiflow: it can only be stopped here,
+/// and <see cref="Resume"/> takes its conversation into a new session.
 /// </summary>
 public sealed partial class ClaudeHolderCli(string root, HostedSeams? seams = null) : HolderCli(root, seams)
 {
@@ -59,11 +60,126 @@ public sealed partial class ClaudeHolderCli(string root, HostedSeams? seams = nu
 
     protected override IReadOnlyList<string>? Program() => NpmProgram("claude", "@anthropic-ai/claude-code", "cli.js");
 
-    // the session is made by the launch of its reviewer: a session of a task does not run here yet
-    protected override JsonObject LaunchOf(JsonObject record) => throw new AiflowError(Lang.L(
-        "сессии задач Claude Code пока не работают в держателе", "task sessions of Claude Code do not run in a holder yet"));
+    protected override bool ResumesCrashed => true;
 
-    protected override string Instructions(LaunchSpec spec, string sid) => string.Empty;
+    protected override string? NewThread() => Guid.NewGuid().ToString();
+
+    protected override bool Runs(string model) => true;
+
+    // the plugin brings the agent with its rules: only the text of the launch is added
+    protected override string Instructions(LaunchSpec spec, string sid) => spec.System?.Trim() ?? string.Empty;
+
+    // the coordinators: the chat is ready without a turn of the model
+    protected override (string? Sid, string Output) OpenIdle(string sid) => Continue(sid, refuseRunning: false);
+
+    public override string? SessionId(string sid) =>
+        HostedSessions.ToolOf(sid) is null ? null : Py.AsString(HostedSessions.Read(sid, Home)?["thread_id"]);
+
+    protected override JsonObject LaunchOf(JsonObject record)
+    {
+        var job = HostedSessions.JobDir(Py.Str(record["sid"]), Home);
+        Directory.CreateDirectory(Path.Combine(job, "tmp"));
+        var env = OwnEnv([], job);
+        env["PATH"] = ClaudeEnv.Env().GetValueOrDefault("PATH", string.Empty);
+        var claude = new JsonObject
+        {
+            ["settings"] = PyJson.Parse(ClaudeEnv.SessionSettings),
+            ["additionalDirectories"] = Strings(Dirs(record).Prepend(job)),
+        };
+        if (Py.AsString(record["agent"]) is { Length: > 0 } agent)
+        {
+            claude["agent"] = agent;
+        }
+
+        if (Py.AsString(record["instructions"]) is { Length: > 0 } instructions)
+        {
+            claude["systemPrompt"] = SystemPrompt(instructions);
+        }
+
+        if (Py.AsString(record["mode"]) is { Length: > 0 } mode)
+        {
+            claude["permissionMode"] = mode;
+        }
+
+        if ((Py.Int(record["window"]) ?? Py.Int(record["window_default"])) is > 0 and var window)
+        {
+            claude["autocompact"] = window;
+        }
+
+        return LaunchObject(Py.Str(record["cwd"]), env, claude, Py.AsString(record["model"]), Py.AsString(record["effort"]));
+    }
+
+    /// <summary>
+    /// <paramref name="sessionId"/> is a short id or the id of a conversation: then its newest session of this project
+    /// goes on, and a conversation without one (a background session of an older aiflow) gets a new session on it in
+    /// <see cref="LaunchSpec.Cwd"/>, with the agent and the system text of <paramref name="spec"/>.
+    /// </summary>
+    public override (string? Sid, string Output) Resume(string sessionId, string? prompt, LaunchSpec spec)
+    {
+        if (HostedSessions.ToolOf(sessionId) is not null)
+        {
+            return base.Resume(sessionId, prompt, spec);
+        }
+
+        if (OfThread(sessionId) is { } known)
+        {
+            return base.Resume(known, prompt, spec);
+        }
+
+        return LaunchError() is { } error ? (null, error) : base.Resume(Import(sessionId, spec), prompt, spec);
+    }
+
+    private string? OfThread(string thread) => HostedSessions.All(Home)
+        .Where(r => Py.AsString(r["tool"]) == Tool && Py.AsString(r["root"]) == NormRoot && Py.AsString(r["thread_id"]) == thread
+            && !Py.Truthy(r["launch_fixed"]))
+        .MaxBy(r => Py.AsString(r["started_at"]) ?? string.Empty, StringComparer.Ordinal) is { } record ? Py.Str(record["sid"]) : null;
+
+    private string Import(string thread, LaunchSpec spec)
+    {
+        var sid = HostedSessions.NewSid(Tool);
+        var record = new JsonObject
+        {
+            ["sid"] = sid,
+            ["tool"] = Tool,
+            ["thread_id"] = thread,
+            ["name"] = spec.Name,
+            ["agent"] = spec.Agent,
+            ["root"] = NormRoot,
+            ["cwd"] = spec.Cwd is { Length: > 0 } cwd && Directory.Exists(cwd) ? cwd : Root,
+            ["pid"] = null,
+            ["status"] = HostedSessions.Idle,
+            ["error"] = null,
+            ["started_at"] = Time.Iso(),
+            ["turn_at"] = null,
+            ["instructions"] = Instructions(spec, sid),
+            ["adapter_state"] = new JsonObject { ["started"] = true }, // the holder resumes the conversation
+        };
+        Stamp(record);
+        HostedSessions.Write(record, Home);
+        return sid;
+    }
+
+    public override bool Stop(string sid) => HostedSessions.ToolOf(sid) is null ? StopOld(sid) : base.Stop(sid);
+
+    public override bool Rm(string sid) => HostedSessions.ToolOf(sid) is null ? StopOld(sid) : base.Rm(sid);
+
+    // the only command of the background sessions that is left: such a session of an older aiflow can still run
+    private bool StopOld(string sid)
+    {
+        if (!OldId().IsMatch(sid) || Program() is not { } program)
+        {
+            return false;
+        }
+
+        try
+        {
+            return Seams.Run([.. program, "stop", sid], Directory.Exists(Root) ? Root : Environment.CurrentDirectory, 60, null).ExitCode == 0;
+        }
+        catch (Exception e) when (e is IOException or System.ComponentModel.Win32Exception or RunTimeoutException)
+        {
+            return false;
+        }
+    }
 
     /// <summary>
     /// The reviewer: its instructions added to the prompt of Claude Code, the read-only tools, and the mode
@@ -71,36 +187,46 @@ public sealed partial class ClaudeHolderCli(string root, HostedSeams? seams = nu
     /// </summary>
     public override JsonObject? ReviewerLaunch(ReviewerSpec spec)
     {
-        if (LaunchError() is { } error)
+        if (ProgramError() is { } error)
         {
             throw new AiflowError(error);
         }
 
         var job = HostedSessions.JobDir(spec.Sid, Home);
         Directory.CreateDirectory(job);
-        var env = spec.EnvObject();
+        var claude = new JsonObject
+        {
+            ["systemPrompt"] = SystemPrompt(spec.Instructions),
+            ["permissionMode"] = "dontAsk",
+            ["allowedTools"] = Strings(ReviewerTools),
+            ["settings"] = new JsonObject { ["permissions"] = new JsonObject { ["deny"] = Strings(DeniedTools) } },
+            ["additionalDirectories"] = Strings(spec.Folders),
+        };
+        return LaunchObject(spec.Cwd, OwnEnv(spec.EnvObject(), job), claude, spec.Model, spec.Effort);
+    }
+
+    private static JsonObject SystemPrompt(string append) =>
+        new() { ["type"] = "preset", ["preset"] = "claude_code", ["append"] = append };
+
+    private static JsonObject OwnEnv(JsonObject env, string job)
+    {
         foreach (var name in SessionVariables)
         {
             env[name] = string.Empty;
         }
 
         env["CLAUDE_JOB_DIR"] = job;
-        var claude = new JsonObject
-        {
-            ["systemPrompt"] = new JsonObject { ["type"] = "preset", ["preset"] = "claude_code", ["append"] = spec.Instructions },
-            ["permissionMode"] = "dontAsk",
-            ["allowedTools"] = Strings(ReviewerTools),
-            ["settings"] = new JsonObject { ["permissions"] = new JsonObject { ["deny"] = Strings(DeniedTools) } },
-            ["additionalDirectories"] = Strings(spec.Folders),
-        };
-        var model = spec.Model.Length > 0 ? spec.Model : null;
-        var effort = spec.Effort.Length > 0 ? spec.Effort : null;
-        if (model is not null)
+        return env;
+    }
+
+    private JsonObject LaunchObject(string cwd, JsonObject env, JsonObject claude, string? model, string? effort)
+    {
+        if (model is { Length: > 0 })
         {
             claude["model"] = model;
         }
 
-        if (effort is not null)
+        if (effort is { Length: > 0 })
         {
             claude["effort"] = effort;
         }
@@ -109,16 +235,23 @@ public sealed partial class ClaudeHolderCli(string root, HostedSeams? seams = nu
         {
             ["harness"] = HarnessName,
             ["serve_argv"] = Strings(Program()!),
-            ["cwd"] = spec.Cwd,
+            ["cwd"] = cwd,
             ["env"] = env,
-            ["model"] = model,
-            ["effort"] = effort,
+            ["model"] = claude["model"]?.DeepClone(),
+            ["effort"] = claude["effort"]?.DeepClone(),
             ["claude"] = claude,
         };
     }
 
+    // a session of a project also needs the trust of the user for its main checkout, never for a worktree of it: without
+    // it Claude Code does not refuse, it silently leaves out the permission rules of the project
+    protected override string? LaunchError() => ProgramError() ?? (ClaudeTrust.Accepted(Root) ? null : ClaudeTrust.Refused(Root));
+
+    // the reviewer has its own rules: it only reads
+    protected override string? TurnError(JsonObject record) => FixedLaunch(record) ? ProgramError() : LaunchError();
+
     // not installed, or older than the SDK of the holder can work with
-    protected override string? LaunchError()
+    private string? ProgramError()
     {
         var install = CliCatalog.Find(CliCatalog.Claude)!.Install;
         if (Program() is not { } program)
@@ -154,4 +287,7 @@ public sealed partial class ClaudeHolderCli(string root, HostedSeams? seams = nu
 
     [GeneratedRegex(@"\d+\.\d+\.\d+")]
     private static partial Regex VersionNumber();
+
+    [GeneratedRegex("^[0-9A-Za-z]{6,}$")]
+    private static partial Regex OldId();
 }

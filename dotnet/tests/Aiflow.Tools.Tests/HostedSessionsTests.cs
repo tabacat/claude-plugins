@@ -21,7 +21,7 @@ public sealed class HostedSessionsTests : IDisposable
 
     public void Dispose() => _env.Dispose();
 
-    private SessionClis Clis => new(_claude, [_codex.Cli]);
+    private SessionClis Clis => new([_claude, _codex.Cli]);
 
     // the launch a holder start got, and its thread/start params
     private static JsonObject Launch(JsonObject turn) => (JsonObject)turn["launch"]!;
@@ -41,17 +41,14 @@ public sealed class HostedSessionsTests : IDisposable
         Assert.Throws<AiflowError>(() => clis.For("cursor"));
 
         Assert.Equal("codex", clis.Of("codex-1a2b3c4d").Tool);
-        Assert.Same(clis.ClaudeCli, clis.Of("a1b2c3d4"));
-        // Claude Code: its background sessions by tool, the holder only for the id of a session that runs there
-        Assert.Same(clis.ClaudeCli, clis.For("claude"));
-        Assert.IsType<ClaudeHolderCli>(clis.Of("claude-1a2b3c4d"));
-        Assert.Null(SessionClis.HostedFor("claude", _root));
+        Assert.Same(_claude, clis.Of("claude-1a2b3c4d"));
+        Assert.Same(_claude, clis.Of("a1b2c3d4")); // a background session of an older aiflow
+        Assert.IsType<ClaudeHolderCli>(SessionClis.HostedFor("claude", _root));
         Assert.IsType<ClaudeHolderCli>(SessionClis.OwnerOf("claude-1a2b3c4d", _root));
         Assert.IsType<CodexCli>(SessionClis.OwnerOf("codex-1a2b3c4d", _root));
         Assert.Null(SessionClis.OwnerOf("a1b2c3d4", _root));
-        Assert.DoesNotContain(clis.Hosted, c => c is ClaudeHolderCli);
-        Assert.Equal("claude", clis.Of("cursor-1a2b3c4d").Tool); // no such hosted CLI: Claude Code, as before
-        Assert.Equal(["codex", "qwen", "antigravity", "opencode", "cursor"],
+        Assert.Equal("claude", clis.Of("cursor-1a2b3c4d").Tool); // no such CLI here
+        Assert.Equal(["claude", "codex", "qwen", "antigravity", "opencode", "cursor"],
             SessionClis.HostedOf(_root, new HostedSeams { Customs = () => [] }).Select(c => c.Tool));
         Assert.Equal("claude", SessionClis.EntryTool(new JsonObject { ["id"] = "s1" }));
         Assert.Equal("codex", SessionClis.EntryTool(new JsonObject { ["tool"] = "codex" }));
@@ -60,13 +57,13 @@ public sealed class HostedSessionsTests : IDisposable
     [Fact]
     public void One_map_holds_the_claude_sessions_and_the_hosted_ones_of_this_project()
     {
-        _claude.Launch("aiflow:planner", "planner: a", "go");
+        _claude.Launch(new LaunchSpec { Agent = "aiflow:planner", Name = "planner: a", Prompt = "go" });
         var (sid, _) = Clis.For("codex").Launch(new LaunchSpec { Agent = "aiflow:worker", Name = "worker: a", Prompt = "go" });
         new FakeCodex(Path.Combine(_env.Dir, "other")).Cli.Launch(new LaunchSpec { Name = "elsewhere", Prompt = "go" });
 
         var map = Clis.Sessions();
 
-        Assert.Equal(new[] { "s1", sid! }.Order(StringComparer.Ordinal), map.Keys.Order(StringComparer.Ordinal));
+        Assert.Equal(new[] { FakeClaude.Sid(1), sid! }.Order(StringComparer.Ordinal), map.Keys.Order(StringComparer.Ordinal));
         var entry = map[sid!];
         Assert.Equal(("worker: a", "codex", $"thread-{sid}", "done"),
             (Py.AsString(entry["name"]), Py.AsString(entry["tool"]), Py.AsString(entry["sessionId"]), Py.AsString(entry["state"])));
@@ -272,7 +269,7 @@ public sealed class HostedSessionsTests : IDisposable
         var (sid, _) = _codex.Cli.Launch(new LaunchSpec { Name = "x", Prompt = "go" });
 
         Assert.Null(_codex.Cli.Interactive(sid!));
-        Assert.Equal(["aiflow", "session-events", sid!, "--follow"], _codex.Cli.AttachCommand(sid!, running: true));
+        Assert.Equal(["aiflow", "session-events", sid!, "--chat"], _codex.Cli.AttachCommand(sid!, running: true));
     }
 
     [Fact]

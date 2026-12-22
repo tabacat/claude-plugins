@@ -17,11 +17,11 @@ public sealed class FinishTests : ProjectCase
             ["pr"] = 1,
             ["sessions"] = new JsonObject
             {
-                ["planner"] = new JsonArray(new JsonObject { ["id"] = "p-a" }),
-                ["worker"] = new JsonArray(new JsonObject { ["id"] = "w-a" }),
+                ["planner"] = new JsonArray(new JsonObject { ["id"] = FakeClaude.Sid(7) }),
+                ["worker"] = new JsonArray(new JsonObject { ["id"] = WorkerSid("a") }),
             },
         });
-        foreach (var sid in new[] { "p-a", "w-a" })
+        foreach (var sid in new[] { FakeClaude.Sid(7), WorkerSid("a") })
         {
             Claude.Sessions[sid] = new JsonObject { ["id"] = sid, ["name"] = sid, ["state"] = "done", ["sessionId"] = "uuid-" + sid };
         }
@@ -36,7 +36,7 @@ public sealed class FinishTests : ProjectCase
         Assert.False(Task("a").ContainsKey("cleaned"));
         Patch("a", new JsonObject { ["state_at"] = Ago(15 * Day) });
         Tick();
-        Assert.Equal(["p-a", "w-a"], Claude.Removed);
+        Assert.Equal([FakeClaude.Sid(7), WorkerSid("a")], Claude.Removed);
     }
 
     [Fact]
@@ -208,9 +208,9 @@ public sealed class FinishTests : ProjectCase
     public void WaitingSessionsOfAFinishedTaskAreClosed()
     {
         Merged();
-        Claude.Sessions["p-a"]!["state"] = "blocked";
+        Claude.Sessions[FakeClaude.Sid(7)]!["state"] = "blocked";
         Tick();
-        Assert.Equal("stopped", Py.Str(Claude.Sessions["p-a"]!["state"]));
+        Assert.Equal("stopped", Py.Str(Claude.Sessions[FakeClaude.Sid(7)]!["state"]));
         Assert.Empty(Claude.Removed);
     }
 }

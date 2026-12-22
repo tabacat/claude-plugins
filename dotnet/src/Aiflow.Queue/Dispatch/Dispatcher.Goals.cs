@@ -106,7 +106,7 @@ public partial class Dispatcher
         else if (e is not null && st is null && AgeMinutes(Py.Or(e["resumed_at"], e["started_at"])) > 10)
         {
             Lost(t, "planner", "goal_working", Lang.L("сессия пропала", "session gone"),
-                Lang.L("сессия цели пропала из claude agents", "the goal session is gone from claude agents"));
+                Lang.L("сессия цели пропала", "the goal session is gone"));
         }
     }
 

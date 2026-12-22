@@ -9,7 +9,7 @@ namespace Aiflow.Queue.Dispatch;
 /// <summary>The sessions: launch, wake, remind, resume, adopt and retire.</summary>
 public partial class Dispatcher
 {
-    /// <summary><c>touch</c>: the session was just woken: its snapshot in claude agents is old, the counters start over.</summary>
+    /// <summary><c>touch</c>: the session was just woken: its snapshot in this pass is old, the counters start over.</summary>
     public void Touch(JsonObject t, string role)
     {
         var e = Cur(t, role);
@@ -78,7 +78,8 @@ public partial class Dispatcher
         }
 
         var id = Py.Str(t["id"]);
-        var askedFor = Py.Or(Sess(e)?["waitingFor"], null);
+        // a turn or a start that failed asks nothing: its error says why the session stands
+        var askedFor = Py.Or(Sess(e)?["waitingFor"], Py.Or(Sess(e)?["error"], null));
         var w = askedFor is null ? Lang.L("ответ", "a reply") : Py.Str(askedFor);
         var who = role == "planner" ? Lang.L("планировщик", "the planner") : role;
         // what exactly it waits for is in its last message: without it the panel shows only "the session waits"
@@ -133,7 +134,7 @@ public partial class Dispatcher
         var e = Cur(t, role);
         if (Fresh(e))
         {
-            return; // just resumed: claude agents can still show the old state
+            return; // just resumed: the session map can still show the old state
         }
 
         if (StoppedByLimit(t, role, e))
@@ -219,14 +220,7 @@ public partial class Dispatcher
 
         if (string.IsNullOrEmpty(sid))
         {
-            if (output.Contains("not trusted", StringComparison.OrdinalIgnoreCase))
-            {
-                Pause("trust", null, Lang.L("папка репозитория не помечена как доверенная: "
-                    + "откройте в ней claude интерактивно и примите доверие, затем aiflow resume",
-                    "the repository folder is not trusted: open claude in it interactively "
-                    + "and accept the trust prompt, then run aiflow resume"));
-            }
-
+            PauseUntrusted(output);
             t.Remove("launching");
             Store.Log(id, new JsonObject { ["launch_failed"] = Tail(output, 800) });
             Emit(t, "error", Lang.L($"{id}: не удалось запустить {role}: {Tail(output, 200)}",
@@ -247,26 +241,46 @@ public partial class Dispatcher
         return true;
     }
 
-    /// <summary>The command that opens the session in a terminal, for the texts of the events.</summary>
-    public static string OpenHint(string sid) => HostedSessions.ToolOf(sid) switch
+    // Claude Code was not started in an untrusted folder: the queue waits for the user
+    private void PauseUntrusted(string output)
     {
-        null => $"claude attach {sid}",
-        Aiflow.Core.CliTools.CliCatalog.Opencode => $"aiflow session-events {sid} --follow",
-        _ => $"aiflow session-view {sid}",
-    };
+        if (output.Contains("not trusted", StringComparison.OrdinalIgnoreCase))
+        {
+            Pause("trust", null, Lang.L("папка репозитория не помечена как доверенная: "
+                + "откройте в ней claude интерактивно и примите доверие, затем aiflow resume",
+                "the repository folder is not trusted: open claude in it interactively "
+                + "and accept the trust prompt, then run aiflow resume"));
+        }
+    }
+
+    /// <summary>The command that opens the session of the entry in a terminal, for the texts of the events.</summary>
+    public string OpenHint(JsonObject? entry)
+    {
+        var sid = Py.Str(entry?["id"]);
+        if (HostedSessions.ToolOf(sid) is null)
+        {
+            return $"claude --resume {SessionUuid(entry)}".TrimEnd(); // of an older aiflow: Claude Code opens it itself
+        }
+
+        // a session of `aiflow agent-host` (an older one, a CLI the user added) has no channel to type into
+        return HostedSessions.Read(sid) is { } record && !HolderEvents.IsFormat(record)
+            ? $"aiflow session-view {sid}"
+            : $"aiflow session-events {sid} --chat";
+    }
 
     /// <summary><c>adopt</c>: a new session entry of the role.</summary>
     public void Adopt(JsonObject t, string role, string sid, string name, JsonNode? model = null, JsonNode? effort = null,
         long window = 0)
     {
-        var entry = new JsonObject { ["id"] = sid, ["name"] = name, ["started_at"] = Iso(), ["session_id"] = null };
-        if (HostedSessions.ToolOf(sid) is { } tool)
+        var cli = Clis.Of(sid);
+        var entry = new JsonObject
         {
-            // a hosted session: its CLI stays with the entry, and its full id is the short one (the thread id of the
-            // CLI is not a session of aiflow)
-            entry["tool"] = tool;
-            entry["session_id"] = sid;
-        }
+            ["id"] = sid,
+            ["name"] = name,
+            ["started_at"] = Iso(),
+            ["session_id"] = cli.SessionId(sid),
+            ["tool"] = cli.Tool,
+        };
 
         if (window > 0)
         {
@@ -289,9 +303,8 @@ public partial class Dispatcher
     }
 
     /// <summary>
-    /// <c>retire_forks</c>: stop the earlier sessions of each role that still live and idle. <see cref="Wake"/>
-    /// continues the conversation with claude --resume --bg, which is a new session with the same name; the earlier
-    /// one stayed a live process. claude stop does not delete the conversation.
+    /// <c>retire_forks</c>: stop the earlier sessions of each role that still live and idle (a retry started a new one).
+    /// Their conversations stay.
     /// </summary>
     public void RetireForks(JsonObject t)
     {
@@ -312,24 +325,72 @@ public partial class Dispatcher
         }
     }
 
-    // one line of the service log: the queue continued the session with a new one, which displaces an attach to the old one
-    private void LogHandoff(string task, string oldId, string newId, Attachment watched)
+    /// <summary>
+    /// The last session of each role of the open tasks that an older aiflow started as a background session of Claude
+    /// Code: no list has it, so its transcript says its state. A turn that ended with an answer is <c>done</c>; else the
+    /// session is <c>stopped</c>, a lost one, and the queue resumes it.
+    /// </summary>
+    private void AddOldSessions(List<JsonObject> tasks)
     {
-#pragma warning disable CA1031 // a failing log never stops a wake
-        try
+        foreach (var t in tasks.Where(t => !TaskStates.Terminal.Contains(Py.AsString(t["state"]) ?? string.Empty)))
         {
-            Spawners.Log($"attach open: project={PanelLinks.ProjectKey(Root)} task={task} sid={newId} kind=resume by=queue-handoff "
-                + $"from={oldId} watched={watched.ToString().ToLowerInvariant()}");
+            foreach (var (role, _) in t["sessions"] as JsonObject ?? [])
+            {
+                if (Cur(t, role) is not { } e || !IsOld(e) || Sessions.ContainsKey(Py.Str(e["id"])))
+                {
+                    continue;
+                }
+
+                var uuid = Py.AsString(Py.Or(e["session_id"], null));
+                Sessions[Py.Str(e["id"])] = new JsonObject
+                {
+                    ["id"] = e["id"]!.DeepClone(),
+                    ["state"] = Transcripts.TurnFinished(uuid) ? "done" : "stopped",
+                    ["sessionId"] = uuid,
+                    ["updatedAt"] = Transcripts.WrittenAt(uuid, _clock),
+                };
+            }
         }
-        catch (Exception)
+    }
+
+    // a background session of Claude Code that an older aiflow started: its id has no tool prefix
+    private static bool IsOld(JsonObject e) => Py.Truthy(e["id"]) && HostedSessions.ToolOf(Py.Str(e["id"])) is null;
+
+    // stops the background sessions of an older aiflow, each once; true: one was stopped now, its process still exits
+    private bool StopOldSessions(JsonObject t)
+    {
+        var old = (t["sessions"] as JsonObject ?? [])
+            .SelectMany(kv => (kv.Value as JsonArray ?? []).OfType<JsonObject>())
+            .Where(e => IsOld(e) && !Py.Truthy(e["stopped_at"]))
+            .ToList();
+        foreach (var e in old)
         {
+            StopOld(e);
         }
-#pragma warning restore CA1031
+
+        return old.Count > 0;
+    }
+
+    // no error when it fails: the session is most often gone already
+    private void StopOld(JsonObject e)
+    {
+        Clis.Of(Py.Str(e["id"])).Stop(Py.Str(e["id"]));
+        e["stopped_at"] = Iso();
+    }
+
+    // the plugin agent of a session, as its launch named it: an interactive session is a worker with its own agent, and a
+    // planner that did the task itself stays in the list of the worker with its name
+    private static string AgentOf(JsonObject t, string role, JsonObject entry)
+    {
+        var name = Py.AsString(entry["name"]) ?? string.Empty;
+        var started = name.Contains(':') ? name[..name.IndexOf(':')] : role;
+        return "aiflow:" + (started == "planner" ? started : role == "worker" && TaskStates.IsInteractive(t) ? "session" : role);
     }
 
     /// <summary>
-    /// <c>wake</c>: continue the conversation of the role's session with a new turn. <paramref name="why"/> is why
-    /// it is woken (<c>WAKE_REASONS</c>): it goes into the entry of the new session.
+    /// <c>wake</c>: continue the conversation of the role's session with a new turn, in the same session. A session of an
+    /// older aiflow goes on in a new one with the same conversation. <paramref name="why"/> is why it is woken
+    /// (<c>WAKE_REASONS</c>): it goes into the entry of the new session.
     /// </summary>
     public bool Wake(JsonObject t, string role, string prompt, string? why = null)
     {
@@ -348,19 +409,20 @@ public partial class Dispatcher
         var id = Py.Str(t["id"]);
         var oldId = Py.Str(entry["id"]);
         var cwd = Py.AsString(Py.Or(entry["cwd"], Sess(entry)?["cwd"]));
-        // The session is open in a terminal tab (claude attach). --resume copies a live session instead of continuing
-        // it, and retire_forks stops the earlier one: the tab closed. So the tab of the new session is opened, but
-        // only when the earlier tab was open in an external terminal: a console of the panel follows the continuation
-        // by itself (continues), and an external tab for it would take the session out of the panel.
         // the CLI of the entry, whatever the settings say now
         var cli = Clis.Of(oldId);
-        var watched = cli.Attached(oldId);
+        if (IsOld(entry))
+        {
+            StopOld(entry); // two processes on one conversation would write one transcript
+        }
+
         var (model, effort) = SessionModel(t, role, entry);
         var defaultName = $"{role}: {id}";
         var window = Models.ContextChoice(Cfg, t, role);
         var dirs = AttachedFolders.ForRole(Cfg, role).Dirs;
         var (newId, output) = cli.Resume(sidFull, prompt, new LaunchSpec
         {
+            Agent = AgentOf(t, role, entry),
             Mode = Py.AsString(Cfg["permission_mode"]),
             Cwd = cwd,
             Model = Py.AsString(model),
@@ -385,29 +447,12 @@ public partial class Dispatcher
                 fresh["why"] = why;
             }
 
-            // the new session is a copy of the earlier conversation: by this the panel opens it instead of the stopped one
+            // the new session has the conversation of the earlier one: by this the panel opens it instead of the stopped one
             fresh["continues"] = oldId;
-            LogHandoff(id, oldId, newId, watched);
-            RetireForks(t);
-            if (watched == Attachment.Panel)
-            {
-                Store.Log(id, new JsonObject { ["tab_in_panel"] = newId });
-            }
-            else if (watched == Attachment.External)
-            {
-                try
-                {
-                    Spawners.OpenTab(Root, t, newId);
-                    Store.Log(id, new JsonObject { ["tab_reopened"] = newId });
-                }
-                catch (Exception e) // the tab is a convenience: the wake already happened
-                {
-                    Store.Log(id, new JsonObject { ["tab_reopen_failed"] = Head(e.Message, 300) });
-                }
-            }
         }
         else if (string.IsNullOrEmpty(newId))
         {
+            PauseUntrusted(output);
             Store.Log(id, new JsonObject { ["resume_failed"] = Tail(output, 800) });
             return false;
         }
@@ -493,7 +538,7 @@ public partial class Dispatcher
 
     /// <summary>
     /// <c>settle</c>: close the wait of sessions whose question no longer waits for anyone (the plan is approved,
-    /// the task is finished). claude stop does not delete the conversation.
+    /// the task is finished). The conversation stays.
     /// </summary>
     public void Settle(JsonObject t, params string[] roles)
     {

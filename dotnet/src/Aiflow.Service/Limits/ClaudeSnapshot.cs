@@ -2,18 +2,20 @@ using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Aiflow.Core;
+using Aiflow.Core.CliTools;
+using Aiflow.Tools.Sessions;
 
 namespace Aiflow.Service.Limits;
 
 /// <summary>
-/// The Claude limits of the last statusline call (<c>aiflow hook statusline</c> writes <c>&lt;home&gt;/limits/claude.json</c>
-/// = <c>{captured_at, rate_limits}</c>). <c>rate_limits</c> is what Claude Code gives the statusline:
+/// The Claude limits that the sessions saw: <c>&lt;home&gt;/limits/claude.json</c> = <c>{captured_at, rate_limits}</c>, which
+/// <see cref="Take"/> keeps from the records of the holder sessions. <c>rate_limits</c> has the windows
 /// <c>five_hour</c> / <c>seven_day</c> with <c>used_percentage</c> (0..100) and <c>resets_at</c> (Unix seconds); each
-/// window may be absent. <c>rate_limits: null</c> is the marker of a session without a subscription.
+/// window may be absent. <c>rate_limits: null</c> is a marker of older versions: a session without a subscription.
 /// </summary>
 public static class ClaudeSnapshot
 {
-    /// <summary>The source of the statusline snapshot.</summary>
+    /// <summary>The source of the snapshot.</summary>
     public const string Source = "claude_code";
 
     /// <summary>The source of the usage endpoint (<see cref="ClaudeUsage"/>), when its value is shown.</summary>
@@ -24,6 +26,122 @@ public static class ClaudeSnapshot
 
     /// <summary><c>&lt;home&gt;/limits/claude.json</c>.</summary>
     public static string PathOf(string home) => Path.Combine(home, "limits", "claude.json");
+
+    /// <summary>Two <c>resets_at</c> within this many seconds are the same window.</summary>
+    public const double SameWindowSeconds = 60;
+
+    /// <summary>
+    /// Brings the windows of the Claude <paramref name="records"/> (the reviewers too: one account pays for all) into the
+    /// file, the oldest first. A record holds them as <c>adapter_state.rate_limits</c> (<c>percent</c>, <c>resets_at</c>)
+    /// with the time <c>rate_limits_at</c>; one without the time, or older than the file, is skipped. The file is written
+    /// only when something changed.
+    /// </summary>
+    public static void Take(string home, IEnumerable<JsonObject> records)
+    {
+        var path = PathOf(home);
+        var (limits, captured) = Stored(path);
+        var before = limits;
+        var seen = captured;
+        foreach (var (at, windows) in records.Select(Windows).OfType<(DateTimeOffset At, JsonObject Windows)>().OrderBy(r => r.At))
+        {
+            if (seen is null || at >= seen)
+            {
+                (limits, seen) = (Merge(limits, windows), at);
+            }
+        }
+
+        if (limits is null || (seen == captured && JsonNode.DeepEquals(before, limits)))
+        {
+            return;
+        }
+
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        PyJson.Write(path, new JsonObject { ["captured_at"] = Time.Iso(seen!.Value), ["rate_limits"] = limits.DeepClone() });
+    }
+
+    // the windows of a record in the form of the file and their time in whole seconds, as the file keeps it
+    private static (DateTimeOffset At, JsonObject Windows)? Windows(JsonObject record)
+    {
+        if (Py.AsString(record["tool"]) != CliCatalog.Claude || record["adapter_state"] is not JsonObject state
+            || state["rate_limits"] is not JsonObject limits || Time.ParseIso(Py.AsString(state["rate_limits_at"])) is not { } at)
+        {
+            return null;
+        }
+
+        var windows = new JsonObject();
+        foreach (var (key, value) in limits)
+        {
+            if (value is JsonObject w && Number(w["percent"]) is { } percent && double.IsFinite(percent))
+            {
+                var window = new JsonObject { ["used_percentage"] = percent };
+                if (Number(w["resets_at"]) is { } reset && reset > 0) // 0: the holder knows no time
+                {
+                    window["resets_at"] = reset;
+                }
+
+                windows[key] = window;
+            }
+        }
+
+        return windows.Count > 0 ? (DateTimeOffset.FromUnixTimeSeconds(at.ToUnixTimeSeconds()), windows) : null;
+    }
+
+    /// <summary>
+    /// The windows of <paramref name="fresh"/> over those of <paramref name="stored"/>, one by one: a later
+    /// <c>resets_at</c> (a new window) replaces the stored one; an earlier one (a stale value of the previous window)
+    /// is ignored; the same window keeps the larger <c>used_percentage</c>, so the shown use never goes down. A window
+    /// the fresh input lacks stays as stored; a window without a reset time is taken as given.
+    /// </summary>
+    public static JsonObject Merge(JsonObject? stored, JsonObject fresh)
+    {
+        var merged = (JsonObject)fresh.DeepClone();
+        foreach (var (key, old) in stored ?? [])
+        {
+            if (old is not JsonObject before)
+            {
+                continue;
+            }
+
+            if (merged[key] is not JsonObject now)
+            {
+                merged[key] = before.DeepClone();
+                continue;
+            }
+
+            if (Number(before["resets_at"]) is not { } oldReset || Number(now["resets_at"]) is not { } newReset)
+            {
+                continue;
+            }
+
+            if (newReset < oldReset - SameWindowSeconds)
+            {
+                merged[key] = before.DeepClone();
+            }
+            else if (newReset <= oldReset + SameWindowSeconds
+                && Number(before["used_percentage"]) is { } oldUsed
+                && (Number(now["used_percentage"]) is not { } newUsed || oldUsed > newUsed))
+            {
+                now["used_percentage"] = before["used_percentage"]!.DeepClone();
+            }
+        }
+
+        return merged;
+    }
+
+    // the windows of the file and their time; nothing: no file, a marker, a damaged or unreadable file
+    private static (JsonObject? Limits, DateTimeOffset? At) Stored(string path)
+    {
+        try
+        {
+            return File.Exists(path) && PyJson.Read(path) is JsonObject file && file["rate_limits"] is JsonObject limits
+                ? (limits, Time.ParseIso(Py.AsString(file["captured_at"])))
+                : (null, null);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException)
+        {
+            return (null, null);
+        }
+    }
 
     /// <summary>The provider of the file: no file → <c>no_data/no_snapshot</c>, marker → <c>no_data/no_subscription</c>.</summary>
     public static ProviderData Read(string home)

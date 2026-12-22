@@ -11,9 +11,9 @@ import { chatBindTab, chatStop } from "./chat.js";
 import { conOut, conOutAdd, conOutDrop, conOutSet } from "./console-out.js";
 
 // ---------- консоли сессий ----------
-// Только локальная панель: служба держит терминал (PTY) с claude attach / --resume, панель смотрит в него по WebSocket
+// Только локальная панель: служба держит терминал (PTY) с программой сессии, панель смотрит в него по WebSocket
 // и рисует xterm.js. Закрытое окно панели консоль не останавливает: открытые вкладки и активная помнятся в
-// localStorage и восстанавливаются вместе с прокруткой. × на вкладке завершает только attach — сессия работает дальше.
+// localStorage и восстанавливаются вместе с прокруткой. × на вкладке завершает только эту программу — сессия работает дальше.
 // Вкладка задачи помнит sid и снова зовёт open_session, вкладка координатора — open_orchestrator.
 // mode: "tabs" — колонка показывает консоли (и «Открытых сессий нет», когда вкладок не осталось), "steps" — «Текущие шаги».
 // Закрытие последней вкладки режим не меняет: колонка остаётся той же ширины.
@@ -202,8 +202,8 @@ function conWrite(c, term, chunk) {
   c.carry = all.slice(cut);
   if (cut) conAltWrite(c, term, all.subarray(0, cut));
 }
-// claude attach кончается выходом из второго экрана (CSI ?1049l) и печатает на основном «Session … has exited. Resume
-// this session with: claude --resume …»: чат пропадал, в консоли оставалась только эта надпись. У вкладки attach выход
+// Программа вкладки attach кончается выходом из второго экрана (CSI ?1049l) и печатает на основном, чем продолжить
+// сессию: чат пропадал, в консоли оставалась только эта надпись. У вкладки attach выход
 // из второго экрана не пишется в xterm: он и всё после него ждут в c.held, на экране остаётся последний экран сессии.
 // Второй экран вернулся (CSI ?1049h: attach шёл дальше) — придержанное идёт в терминал, как пришло. Новое подключение
 // (conCursorReset) придержанное забывает: служба пришлёт всю прокрутку заново.
@@ -349,8 +349,7 @@ export async function conConnect(c) {
     let m;
     try { m = JSON.parse(e.data); } catch (x) { return; }
     if (m.type === "size") return conSize(c, m);
-    if (m.type === "exit") { c.state = "exited"; c.exitCode = m.code; conLog("exit", c, { code: m.code }); conSave(); }
-    else if (m.type === "elsewhere") { c.state = "elsewhere"; conLog("elsewhere", c, { code: m.code ?? null }); conSave(); }  // live: false — кончившуюся консоль перезапуск службы не откроет
+    if (m.type === "exit") { c.state = "exited"; c.exitCode = m.code; conLog("exit", c, { code: m.code }); conSave(); }  // live: false — кончившуюся консоль перезапуск службы не откроет
     conPaint();
   };
   ws.onclose = (e) => {

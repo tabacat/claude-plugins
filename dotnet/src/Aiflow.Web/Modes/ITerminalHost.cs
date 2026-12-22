@@ -7,24 +7,18 @@ namespace Aiflow.Server.Modes;
 /// <summary>
 /// What a terminal of the panel runs: <paramref name="Command"/> (the program and its arguments) in
 /// <paramref name="Cwd"/>, for the session <paramref name="Sid"/> of the task <paramref name="Task"/> (null: the
-/// coordinator chat) of the project <paramref name="Project"/> (its panel key). <paramref name="Kind"/>: <c>attach</c>,
-/// <c>resume</c>, <c>reviewer</c> (<c>opencode -s</c>), <c>coordinator</c> or <c>trust</c> (an interactive <c>claude</c> where the user answers the trust prompt of a folder).
+/// coordinator chat) of the project <paramref name="Project"/> (its panel key). <paramref name="Kind"/>: <c>attach</c> (the
+/// console of a hosted session that has no chat), <c>resume</c> (<c>claude --resume</c>), <c>reviewer</c> (<c>opencode -s</c>), <c>coordinator</c> or <c>trust</c> (an interactive <c>claude</c> where the user answers the trust prompt of a folder).
 /// </summary>
 public sealed record TerminalRequest(string Kind, string Project, string? Task, string Sid, string Cwd, IReadOnlyList<string> Command)
 {
     /// <summary>The environment of the program; null: the one of the panel process.</summary>
     public IReadOnlyDictionary<string, string>? Environment { get; init; }
-
-    /// <summary>
-    /// Whether the session still runs, asked when the program ends with code 0: <c>claude attach</c> ends so when the
-    /// session was opened in another window, and the terminal is then <c>elsewhere</c>, not <c>exited</c>. Null: never.
-    /// </summary>
-    public Func<bool>? StillAlive { get; init; }
 }
 
 /// <summary>
-/// A terminal of the panel. <paramref name="Id"/>: random and unguessable; <paramref name="State"/>: <c>running</c>,
-/// <c>exited</c> or <c>elsewhere</c>; <paramref name="ExitCode"/>: once the program ended.
+/// A terminal of the panel. <paramref name="Id"/>: random and unguessable; <paramref name="State"/>: <c>running</c> or
+/// <c>exited</c>; <paramref name="ExitCode"/>: once the program ended.
 /// </summary>
 public sealed record TerminalInfo(string Id, string Kind, string? Task, string Project, string Sid, string State, int? ExitCode,
     DateTimeOffset CreatedAt)
@@ -32,8 +26,6 @@ public sealed record TerminalInfo(string Id, string Kind, string? Task, string P
     public const string Running = "running";
 
     public const string Exited = "exited";
-
-    public const string Elsewhere = "elsewhere";
 
     /// <summary>The terminal in the answers of the panel.</summary>
     public JsonObject ToJson() => new()
@@ -53,8 +45,8 @@ public sealed record TerminalInfo(string Id, string Kind, string? Task, string P
 /// What a viewer of a terminal receives: <paramref name="Output"/> (the scrollback first, then what the program
 /// prints), the event <c>size</c> (the size of the pseudo terminal, <paramref name="Cols"/> and <paramref name="Rows"/>,
 /// and <paramref name="Owner"/>: whether this viewer owns it; after the scrollback and on every change of the size or of
-/// the owner) or, once at the end, the event <paramref name="Type"/> (<c>exit</c> with <paramref name="Code"/>, or
-/// <c>elsewhere</c>). Only <c>exit</c> and <c>elsewhere</c> end the stream.
+/// the owner) or, once at the end, the event <paramref name="Type"/> (<c>exit</c> with <paramref name="Code"/>).
+/// Only <c>exit</c> ends the stream.
 /// </summary>
 public readonly record struct TerminalEvent(byte[]? Output, string? Type = null, int? Code = null, int? Cols = null, int? Rows = null,
     bool Owner = false)

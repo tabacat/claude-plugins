@@ -33,6 +33,7 @@ public sealed class HookFastExitTests : HookCase
     [Theory]
     [InlineData("search-guard")]
     [InlineData("inbox")]
+    [InlineData("statusline")]
     public void Fast_exit_gives_no_output_and_never_reads_the_config(string name)
     {
         // a broken config and a broken input: a hook that read either would still say nothing, so the test checks

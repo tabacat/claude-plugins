@@ -153,7 +153,7 @@ public sealed class LimitStatesTests
     }
 }
 
-/// <summary>The Claude snapshot that <c>aiflow hook statusline</c> writes.</summary>
+/// <summary>The Claude snapshot: the windows of the holder sessions brought into one file, and the file read back.</summary>
 public sealed class ClaudeSnapshotTests : ServiceCase
 {
     private void Write(JsonNode? rateLimits) =>
@@ -224,6 +224,83 @@ public sealed class ClaudeSnapshotTests : ServiceCase
 
         Assert.Equal("five_hour", Assert.Single(p.Windows).Id);
         Assert.Equal(["ok", "no_data"], windows.Select(w => Py.AsString(w!["state"])));
+    }
+
+    // a record as the holder of Claude writes it; without a time: the adapter of an older version
+    private static JsonObject Record(DateTimeOffset? at, params (string Key, double Percent, long Reset)[] windows)
+    {
+        var state = new JsonObject
+        {
+            ["rate_limits"] = new JsonObject(windows.Select(w => KeyValuePair.Create(w.Key,
+            (JsonNode?)new JsonObject { ["percent"] = w.Percent, ["resets_at"] = w.Reset })))
+        };
+        if (at is { } t)
+        {
+            state["rate_limits_at"] = t.UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", System.Globalization.CultureInfo.InvariantCulture);
+        }
+
+        return new JsonObject { ["tool"] = "claude", ["adapter_state"] = state };
+    }
+
+    private (string Id, double Used, long? Reset)[] InFile() =>
+        [.. ClaudeSnapshot.Read(Home).Windows.Select(w => (w.Id, w.UsedPercent, w.ResetsAt?.ToUnixTimeSeconds()))];
+
+    [Fact]
+    public void Windows_of_all_claude_sessions_come_together_the_newest_last()
+    {
+        var reset = Clock.Now.AddHours(3).ToUnixTimeSeconds();
+        var week = Clock.Now.AddDays(3).ToUnixTimeSeconds();
+        var other = Record(Clock.Now.AddMinutes(9), ("five_hour", 99, reset));
+        other["tool"] = "codex";
+        var reviewer = Record(Clock.Now.AddMinutes(2), ("five_hour", 41.5, reset));
+        reviewer["launch_fixed"] = true;
+
+        ClaudeSnapshot.Take(Home, [reviewer, Record(Clock.Now, ("five_hour", 40, reset), ("seven_day", 12, week)),
+            Record(null, ("five_hour", 80, reset)), other, new JsonObject { ["tool"] = "claude" }]);
+
+        Assert.Equal([("five_hour", 41.5, reset), ("week", 12.0, week)], InFile()); // the week stays from the older one
+        Assert.Equal(("ok", Clock.Now.AddMinutes(2)), (ClaudeSnapshot.Read(Home).Status, ClaudeSnapshot.Read(Home).FetchedAt));
+    }
+
+    [Fact]
+    public void Use_never_goes_down_within_a_window_and_a_stale_window_changes_nothing()
+    {
+        var reset = Clock.Now.AddHours(1).ToUnixTimeSeconds();
+        void Take(int minutes, double percent, long resetsAt) =>
+            ClaudeSnapshot.Take(Home, [Record(Clock.Now.AddMinutes(minutes), ("five_hour", percent, resetsAt))]);
+
+        Take(0, 40, reset);
+        Take(1, 30, reset + 20); // the same window, seen by a session that had not seen the 40
+        Assert.Equal(40, Assert.Single(InFile()).Used);
+        Take(2, 90, reset - 5 * 3600); // the previous window
+        Assert.Equal(40, Assert.Single(InFile()).Used);
+        Take(-5, 95, reset); // a record older than the file
+        Assert.Equal(40, Assert.Single(InFile()).Used);
+        Take(3, 2, reset + 5 * 3600); // the next window
+        Assert.Equal(("five_hour", 2.0, (long?)(reset + 5 * 3600)), Assert.Single(InFile()));
+        Take(4, 1, 0); // a window that has not started has no reset time
+        Assert.Equal(("five_hour", 1.0, (long?)null), Assert.Single(InFile()));
+    }
+
+    [Fact]
+    public void Snapshot_is_written_only_when_it_changes_and_replaces_a_damaged_file_and_a_marker()
+    {
+        var record = Record(Clock.Now.AddMilliseconds(700), ("five_hour", 12, Clock.Now.AddHours(1).ToUnixTimeSeconds()));
+        ClaudeSnapshot.Take(Home, []);
+        Assert.False(File.Exists(ClaudeSnapshot.PathOf(Home)));
+
+        ClaudeSnapshot.Take(Home, [record]);
+        var old = new DateTime(2020, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        File.SetLastWriteTimeUtc(ClaudeSnapshot.PathOf(Home), old);
+        ClaudeSnapshot.Take(Home, [record]);
+        Assert.Equal(old, File.GetLastWriteTimeUtc(ClaudeSnapshot.PathOf(Home)));
+
+        File.WriteAllText(ClaudeSnapshot.PathOf(Home), "{not json");
+        ClaudeSnapshot.Take(Home, [record]);
+        Assert.Equal(12, Assert.Single(InFile()).Used);
+        PyJson.Write(ClaudeSnapshot.PathOf(Home), new JsonObject { ["captured_at"] = Time.Iso(Clock.Now.AddDays(1)), ["rate_limits"] = null });
+        ClaudeSnapshot.Take(Home, [record]);
+        Assert.Equal(12, Assert.Single(InFile()).Used);
     }
 }
 
@@ -545,6 +622,32 @@ public sealed class LimitsMonitorTests : ServiceCase
             ["rolling"] = new JsonObject { ["status"] = "ok", ["percent"] = percent, ["resetsAt"] = Time.Iso(Clock.Now.AddHours(2)) },
         },
     });
+
+    [Fact]
+    public void Limits_of_the_panel_come_from_the_session_records()
+    {
+        Assert.Null(GlobalSettings.Set(GlobalSettings.ClaudeUsagePoll, false));
+        var monitor = Monitor();
+        Aiflow.Tools.Sessions.HostedSessions.Write(new JsonObject
+        {
+            ["sid"] = "claude-1a2b3c4d",
+            ["tool"] = "claude",
+            ["adapter_state"] = new JsonObject
+            {
+                ["rate_limits"] = new JsonObject
+                {
+                    ["five_hour"] = new JsonObject { ["percent"] = 33.5, ["resets_at"] = Clock.Now.AddHours(2).ToUnixTimeSeconds() },
+                },
+                ["rate_limits_at"] = Time.Iso(Clock.Now),
+            },
+        });
+
+        monitor.Tick();
+
+        var claude = Provider(monitor.Limits(), "claude");
+        Assert.Equal(("claude_code", "ok"), (Py.AsString(claude["source"]), Py.AsString(claude["status"])));
+        Assert.Equal(33.5, (double)claude["windows"]![0]!["used_percent"]!);
+    }
 
     private List<JsonObject> Commands() => [.. Store.TakeCommands().OfType<JsonObject>()];
 

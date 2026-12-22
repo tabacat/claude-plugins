@@ -4,6 +4,7 @@ using Aiflow.Core;
 using Aiflow.Queue.Dispatch;
 using Aiflow.Queue.Review;
 using Aiflow.Tools;
+using Aiflow.Tools.Sessions;
 using static Aiflow.Core.Lang;
 
 namespace Aiflow.Queue;
@@ -21,7 +22,7 @@ public sealed record DependentTask(string Project, string Id, string Title, stri
 /// <summary>
 /// What a person does to the tasks of a queue (<c>cancel_tasks</c>, <c>allow_paths</c>, <c>task_files_dir</c>,
 /// <c>safe_file_name</c>, <c>save_task_files</c>, <c>files_amendment</c>, <c>attach_files</c> of <c>aiflow.py</c>).
-/// No command context: the CLI and the service give the store, the clock, claude and gh, and the way a command goes
+/// No command context: the CLI and the service give the store, the clock, the session CLIs and gh, and the way a command goes
 /// into the queue.
 /// </summary>
 public static partial class TaskControl
@@ -35,7 +36,7 @@ public static partial class TaskControl
     /// <summary>
     /// <c>cancel_tasks</c>: cancels the tasks at any stage: stops their serve processes and sessions, closes the PR (the
     /// branch stays) and frees the review queue. Every id is checked first: an error changes nothing.
-    /// <paramref name="hosted"/>: the hosted CLIs (default: every one of the registry).
+    /// <paramref name="clis"/>: the session CLIs of the project; asked only when a task has sessions.
     /// <para>
     /// Open tasks that depend on the cancelled ones (<see cref="Dependents(Store, string)"/>, also in the neighbour
     /// projects) refuse the cancel, unless <paramref name="withDependents"/>: then they are cancelled too.
@@ -45,14 +46,13 @@ public static partial class TaskControl
     /// </para>
     /// <para>
     /// The pass lock is awaited up to <paramref name="lockWaitSeconds"/>; then <see cref="QueueBusyError"/>.
-    /// <paramref name="claudeAt"/>, <paramref name="ghAt"/>: claude and gh of a neighbour's root (default: the real ones).
+    /// <paramref name="clisAt"/>, <paramref name="ghAt"/>: the session CLIs and gh of a neighbour's root (default: the real ones).
     /// </para>
     /// </summary>
-    public static CancelResult CancelTasks(Store store, IEnumerable<string> ids, Func<IClaude> claude, Func<IGh> gh,
+    public static CancelResult CancelTasks(Store store, IEnumerable<string> ids, Func<SessionClis> clis, Func<IGh> gh,
         bool closePr = true, string note = "aiflow cancel", TimeProvider? clock = null,
-        IEnumerable<Aiflow.Tools.Sessions.IAgentCli>? hosted = null, bool withDependents = false,
-        IReadOnlyCollection<string>? confirmed = null, int lockWaitSeconds = 120,
-        Func<string, IClaude>? claudeAt = null, Func<string, IGh>? ghAt = null)
+        bool withDependents = false, IReadOnlyCollection<string>? confirmed = null, int lockWaitSeconds = 120,
+        Func<string, SessionClis>? clisAt = null, Func<string, IGh>? ghAt = null)
     {
         if (!store.Initialized)
         {
@@ -83,7 +83,7 @@ public static partial class TaskControl
                 tasks[Py.Str(t["id"])] = t;
             }
 
-            (result, neighbours) = CancelCore(store, tasks, null, list, ClisOf(store, claude, hosted), gh, closePr, note, clock,
+            (result, neighbours) = CancelCore(store, tasks, null, list, clis, gh, closePr, note, clock,
                 withDependents, confirmed);
         }
         finally
@@ -91,7 +91,7 @@ public static partial class TaskControl
             tickLock.Release();
         }
 
-        CancelNeighbours(store, neighbours, result, claudeAt, ghAt, closePr, note, clock);
+        CancelNeighbours(store, neighbours, result, clisAt, ghAt, closePr, note, clock);
         return result;
     }
 
@@ -102,7 +102,7 @@ public static partial class TaskControl
     /// <see cref="CancelTasks"/>; the neighbours are cancelled with a short wait for their own lock.
     /// </summary>
     public static CancelResult CancelHeld(Store store, IReadOnlyDictionary<string, JsonObject> tasks, JsonObject queue,
-        IReadOnlyList<string> ids, Func<Aiflow.Tools.Sessions.SessionClis> clis, Func<IGh> gh, string note,
+        IReadOnlyList<string> ids, Func<SessionClis> clis, Func<IGh> gh, string note,
         TimeProvider? clock = null, bool withDependents = false, IReadOnlyCollection<string>? confirmed = null)
     {
         var (result, neighbours) = CancelCore(store, tasks, queue, [.. ids.Distinct(StringComparer.Ordinal)], clis, gh,
@@ -121,7 +121,7 @@ public static partial class TaskControl
 
     // the core of the cancel; the caller holds this project's pass lock
     private static (CancelResult Result, List<Found> Neighbours) CancelCore(Store store, IReadOnlyDictionary<string, JsonObject> tasks,
-        JsonObject? queue, List<string> list, Func<Aiflow.Tools.Sessions.SessionClis> clis, Func<IGh> gh, bool closePr, string note,
+        JsonObject? queue, List<string> list, Func<SessionClis> clis, Func<IGh> gh, bool closePr, string note,
         TimeProvider? clock, bool withDependents, IReadOnlyCollection<string>? confirmed)
     {
         foreach (var tid in list)
@@ -175,7 +175,7 @@ public static partial class TaskControl
     }
 
     // the dependents in the neighbour projects, after this project's lock: each project with a short wait for its own
-    private static void CancelNeighbours(Store store, List<Found> found, CancelResult result, Func<string, IClaude>? claudeAt,
+    private static void CancelNeighbours(Store store, List<Found> found, CancelResult result, Func<string, SessionClis>? clisAt,
         Func<string, IGh>? ghAt, bool closePr, string note, TimeProvider? clock)
     {
         var me = ProjectName(store.Root);
@@ -220,10 +220,10 @@ public static partial class TaskControl
 
                     // the origin is a task of this project: the neighbour names it with the project
                     var together = group.ToDictionary(f => f.Id, f => $"{me}/{f.Origin}", StringComparer.Ordinal);
-                    var claude = claudeAt is null ? (Func<IClaude>)(() => Claude.Create(root)) : () => claudeAt(root);
+                    var clis = clisAt is null ? (Func<SessionClis>)(() => SessionClis.ForRoot(root)) : () => clisAt(root);
                     var gh = ghAt is null ? (Func<IGh>)(() => GH.Create(root)) : () => ghAt(root);
                     var warnings = new List<string>();
-                    Apply(other, tasks, null, targets, together, ClisOf(other, claude, null), gh, closePr, note, clock, warnings);
+                    Apply(other, tasks, null, targets, together, clis, gh, closePr, note, clock, warnings);
                     result.Cancelled.AddRange(targets.Select(id => $"{group.Key}/{id}"));
                     result.Warnings.AddRange(warnings.Select(w => $"{group.Key}/{w}"));
                 }
@@ -239,21 +239,16 @@ public static partial class TaskControl
         }
     }
 
-    private static Func<Aiflow.Tools.Sessions.SessionClis> ClisOf(Store store, Func<IClaude> claude,
-        IEnumerable<Aiflow.Tools.Sessions.IAgentCli>? hosted) =>
-        // the sessions of every CLI: a task may hold sessions of Claude Code and of a hosted CLI
-        () => new Aiflow.Tools.Sessions.SessionClis(claude(), hosted ?? Aiflow.Tools.Sessions.SessionClis.HostedOf(store.Root));
-
     private static AiflowError Launching(string tid) =>
         new(L($"{tid}: сессия как раз запускается, повторите через минуту", $"{tid}: its session is starting right now, try again in a minute"));
 
     // stops, closes and marks the targets cancelled; true when one of them had a live session or a review lock
     private static bool Apply(Store store, IReadOnlyDictionary<string, JsonObject> tasks, JsonObject? queue, List<string> list,
-        IReadOnlyDictionary<string, string> together, Func<Aiflow.Tools.Sessions.SessionClis> clis, Func<IGh> gh, bool closePr,
+        IReadOnlyDictionary<string, string> together, Func<SessionClis> clis, Func<IGh> gh, bool closePr,
         string note, TimeProvider? clock, List<string> warnings)
     {
         var freed = false;
-        Aiflow.Tools.Sessions.SessionClis? cl = null;
+        SessionClis? cl = null;
         IReadOnlyDictionary<string, JsonObject> live = new Dictionary<string, JsonObject>();
         if (list.Any(tid => SessionIds(tasks[tid]).Any()))
         {
@@ -278,6 +273,11 @@ public static partial class TaskControl
             {
                 if (!live.TryGetValue(sid, out var s))
                 {
+                    if (HostedSessions.ToolOf(sid) is null)
+                    {
+                        cl!.Of(sid).Stop(sid); // of an older aiflow, it can still run; most often it is gone: no warning
+                    }
+
                     continue;
                 }
 

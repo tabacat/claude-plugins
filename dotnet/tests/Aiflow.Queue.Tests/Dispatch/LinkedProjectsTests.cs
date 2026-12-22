@@ -28,7 +28,7 @@ public sealed class LinkedProjectsTests : ProjectCase
 
     private Store Other { get; }
 
-    protected override Dispatcher NewDispatcher() => new(Store, Claude, Gh, Spawners, mergeWorkflows: Flows);
+    protected override Dispatcher NewDispatcher() => new(Store, Clis, Gh, Spawners, mergeWorkflows: Flows);
 
     private (string State, string Note) Flows(string root, JsonObject task)
     {
@@ -173,7 +173,7 @@ public sealed class LinkedProjectsTests : ProjectCase
         Add("a", new JsonObject { ["state"] = "plan_review", ["pr"] = 3 });
         var y = TaskIntake.NormalizeTask(new JsonObject { ["id"] = "y", ["text"] = "use the new api", ["depends_on"] = new JsonArray("repo/a") });
         Other.SaveTask(y);
-        new Dispatcher(Other, Claude, Gh, Spawners, mergeWorkflows: Flows).Tick();
+        new Dispatcher(Other, Clis, Gh, Spawners, mergeWorkflows: Flows).Tick();
         Assert.Equal("new", Other.Task("y")?["state"]?.GetValue<string>()); // waits, does not go to the planner
         Assert.Empty(Claude.Launched);
     }

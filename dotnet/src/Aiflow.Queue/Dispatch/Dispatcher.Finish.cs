@@ -9,8 +9,8 @@ public partial class Dispatcher
     /// <summary>
     /// <c>adv_merged</c>: the usage of the last review round, the amendments that came too late, and the sessions.
     /// The sessions of a finished task are not removed at once: they hold the course of the work and its result (of a
-    /// task without a PR, only there), people read them and go on talking in them. claude rm removes the worktree too,
-    /// so they are kept for <c>session_keep_days</c> (0: always).
+    /// task without a PR, only there), people read them and go on talking in them: they are kept for
+    /// <c>session_keep_days</c> (0: always).
     /// </summary>
     public void AdvMerged(JsonObject t)
     {

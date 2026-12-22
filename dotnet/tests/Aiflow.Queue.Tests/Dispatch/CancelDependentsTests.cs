@@ -39,8 +39,8 @@ public sealed class CancelDependentsTests : ProjectCase
     private static JsonObject Deps(params string[] ids) => new() { ["depends_on"] = new JsonArray([.. ids.Select(d => (JsonNode?)d)]) };
 
     private CancelResult Cancel(bool withDependents, IReadOnlyCollection<string>? confirmed = null, string tid = "a") =>
-        TaskControl.CancelTasks(Store, [tid], () => Claude, () => Gh, closePr: false, withDependents: withDependents,
-            confirmed: confirmed, claudeAt: _ => Claude, ghAt: _ => Gh);
+        TaskControl.CancelTasks(Store, [tid], () => Clis, () => Gh, closePr: false, withDependents: withDependents,
+            confirmed: confirmed, clisAt: _ => Clis, ghAt: _ => Gh);
 
     [Fact]
     public void Dependents_are_direct_and_transitive_without_terminal_ones()
@@ -152,7 +152,7 @@ public sealed class CancelDependentsTests : ProjectCase
         Assert.True(pass.Acquire(1));
         try
         {
-            Assert.Throws<QueueBusyError>(() => TaskControl.CancelTasks(Store, ["a"], () => Claude, () => Gh, closePr: false,
+            Assert.Throws<QueueBusyError>(() => TaskControl.CancelTasks(Store, ["a"], () => Clis, () => Gh, closePr: false,
                 lockWaitSeconds: 1));
         }
         finally
@@ -183,15 +183,15 @@ public sealed class CancelDependentsTests : ProjectCase
             ["state"] = "planning",
             ["sessions"] = new JsonObject
             {
-                ["planner"] = new JsonArray(new JsonObject { ["id"] = "s1" }, new JsonObject { ["id"] = "s2" }),
+                ["planner"] = new JsonArray(new JsonObject { ["id"] = FakeClaude.Sid(1) }, new JsonObject { ["id"] = FakeClaude.Sid(2) }),
             },
         });
-        Claude.Sessions["s1"] = new JsonObject { ["id"] = "s1", ["state"] = "done", ["sessionId"] = "uuid-s1", ["pid"] = 4242 };
-        Claude.Sessions["s2"] = new JsonObject { ["id"] = "s2", ["state"] = "done", ["sessionId"] = "uuid-s2" };
+        Claude.Sessions[FakeClaude.Sid(1)] = new JsonObject { ["id"] = FakeClaude.Sid(1), ["state"] = "done", ["sessionId"] = FakeClaude.Uuid(1), ["pid"] = 4242 };
+        Claude.Sessions[FakeClaude.Sid(2)] = new JsonObject { ["id"] = FakeClaude.Sid(2), ["state"] = "done", ["sessionId"] = FakeClaude.Uuid(2) };
 
         var r = Cancel(withDependents: false);
 
-        Assert.Equal(["s1"], Claude.Stopped);
+        Assert.Equal([FakeClaude.Sid(1)], Claude.Stopped);
         Assert.False(r.FreedSlot); // an idle session held no slot
         Assert.Equal("cancelled", State("a"));
     }

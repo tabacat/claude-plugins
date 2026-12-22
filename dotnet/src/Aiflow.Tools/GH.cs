@@ -136,7 +136,7 @@ public sealed partial class GH : IGh
         var p = Call(args);
         if (p.ExitCode != 0)
         {
-            throw new AiflowError("gh " + string.Join(' ', args.Take(3)) + ": " + Claude.Head(Claude.Or(p.Stderr, p.Stdout).Trim(), 300));
+            throw new AiflowError("gh " + string.Join(' ', args.Take(3)) + ": " + CommandText.Head(CommandText.Or(p.Stderr, p.Stdout).Trim(), 300));
         }
 
         return PyJson.Parse(p.Stdout.Length > 0 ? p.Stdout : "null");
@@ -282,7 +282,7 @@ public sealed partial class GH : IGh
         Forget(number);
         if (p.ExitCode != 0)
         {
-            var text = Claude.Head(Claude.Or(p.Stderr, p.Stdout).Trim(), 300);
+            var text = CommandText.Head(CommandText.Or(p.Stderr, p.Stdout).Trim(), 300);
             throw new AiflowError(Lang.L($"метка {label} не поставлена на PR #{number}: ", $"label {label} is not set on PR #{number}: ")
                 + (text.Length > 0 ? text : $"gh exit {p.ExitCode}"));
         }

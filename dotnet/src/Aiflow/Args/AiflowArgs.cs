@@ -214,6 +214,7 @@ public static class AiflowArgs
         var se = ap.AddParser(sub, "session-events", S); // the event log of a hosted session as text
         se.Add("sid");
         se.Add("--follow", "keep printing new events", ArgKind.StoreTrue);
+        se.Add("--chat", "keep printing new events and send the typed lines to the session", ArgKind.StoreTrue);
         return ap;
     }
 }

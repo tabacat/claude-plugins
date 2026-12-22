@@ -11,8 +11,7 @@ public sealed class CodexSessionTests : ProjectCase
 
     private FakeCodex Codex { get; }
 
-    protected override Dispatcher NewDispatcher() => new(Store, Claude, Gh, Spawners,
-        mergeInspect: (_, _) => new MergeCheck("wait", string.Empty, 0, true), hosted: [Codex.Cli]);
+    protected override SessionClis Clis => new([Claude, Codex.Cli]);
 
     private JsonObject Entry(string tid, string role) => (JsonObject)((JsonArray)Task(tid)["sessions"]![role]!)[^1]!;
 
@@ -45,7 +44,7 @@ public sealed class CodexSessionTests : ProjectCase
 
         Assert.Equal("in_progress", State("a"));
         Assert.Equal("aiflow:worker", Py.Str(LastLaunched["agent"]));
-        Assert.Null(Entry("a", "worker")["tool"]); // Claude Code: the entry keeps its old shape
+        Assert.Equal("claude", Py.AsString(Entry("a", "worker")["tool"]));
         Assert.Equal("codex", Py.AsString(Entry("a", "planner")["tool"]));
     }
 
@@ -225,7 +224,7 @@ public sealed class CodexSessionTests : ProjectCase
         }));
         Codex.Live.Clear(); // the holder died
 
-        var live = new SessionClis(Claude, [Codex.Cli]).Sessions();
+        var live = new SessionClis([Claude, Codex.Cli]).Sessions();
 
         Assert.Equal("blocked", Py.AsString(live[sid]["state"]));
         Assert.Contains("почти готово", Py.Str(live[sid]["error"]));

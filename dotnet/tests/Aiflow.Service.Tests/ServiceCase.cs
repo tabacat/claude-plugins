@@ -46,7 +46,7 @@ public abstract class ServiceCase : IDisposable
             Clock = Clock,
             Sleep = _ => Clock.Now += TimeSpan.FromMilliseconds(200),
             Tick = _ => [],
-            Claude = _ => Claude,
+            Sessions = root => Claude.With(root),
             Gh = _ => Gh,
             Start = (command, cwd, log, env) =>
             {

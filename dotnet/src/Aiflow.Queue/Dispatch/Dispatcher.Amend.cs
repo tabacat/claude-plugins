@@ -222,10 +222,10 @@ public partial class Dispatcher
         // (blocked) has already ended its turn: the user's answer stayed in the inbox and the session kept waiting
         // for it. It is woken as a finished one.
         // an agent that takes no message mid-turn (Qwen Code, Cursor CLI) gets it from the inbox hook, else from the wake after the turn
-        if (s == "working" && !string.IsNullOrEmpty(sid) && Clis.Of(sid) is HolderCli { SteersMidTurn: true } holder)
+        if (s == "working" && !string.IsNullOrEmpty(sid) && Clis.Of(Py.Str(e!["id"])) is HolderCli { SteersMidTurn: true } holder)
         {
             // a holder session takes a message mid-turn: no hook, no inbox
-            var (sent, error) = holder.Send(sid, P.AmendPrompt(t, role, st!, pending, live: true), "queue");
+            var (sent, error) = holder.Send(Py.Str(e["id"]), P.AmendPrompt(t, role, st!, pending, live: true), "queue");
             if (sent is not null)
             {
                 P.MarkDelivered(t, "send", _clock);

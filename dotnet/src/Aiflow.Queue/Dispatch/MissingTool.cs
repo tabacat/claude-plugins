@@ -5,34 +5,16 @@ using Aiflow.Tools;
 namespace Aiflow.Queue.Dispatch;
 
 /// <summary>
-/// <c>MissingTool</c>: stands in for <c>claude</c> or <c>gh</c> that the machine does not have. Every call raises an
+/// <c>MissingTool</c>: stands in for <c>gh</c> that the machine does not have. Every call raises an
 /// <see cref="AiflowError"/> with the cause. The queue pass then runs only the commands (pause, resume, retry,
 /// amendment) and fails with this cause.
 /// </summary>
-public sealed class MissingTool(AiflowError error) : IClaude, IGh
+public sealed class MissingTool(AiflowError error) : IGh
 {
     /// <summary>Why the tool is missing.</summary>
     public AiflowError Error { get; } = error;
 
     private AiflowError Fail() => new(Error.Message);
-
-    public IReadOnlyDictionary<string, JsonObject> Agents() => throw Fail();
-
-    public (string? Sid, string Output) Launch(string? agent, string name, string? prompt, string? model = null,
-        string? effort = null, string? mode = null, string? worktree = null, long window = 0, string? system = null,
-        IReadOnlyList<string>? dirs = null) => throw Fail();
-
-    public (string? Sid, string Output) Resume(string sessionId, string? prompt, string? mode = null, string? cwd = null,
-        string? model = null, string? effort = null, long window = 0, string? name = null, IReadOnlyList<string>? dirs = null) =>
-        throw Fail();
-
-    public string Logs(string sid) => throw Fail();
-
-    public bool Stop(string sid) => throw Fail();
-
-    public Attachment Attached(string sid) => throw Fail();
-
-    public bool Rm(string sid) => throw Fail();
 
     public JsonObject Pr(int number, string fields) => throw Fail();
 
@@ -76,11 +58,11 @@ public sealed class MissingTool(AiflowError error) : IClaude, IGh
 }
 
 /// <summary>
-/// The background processes the Dispatcher starts (the <c>spawn_*</c> and <c>open_tab</c> arguments of Python's
-/// <c>Dispatcher</c>); tests pass their own. A launcher is a pid, or null when the process did not start. The real
+/// The background processes the Dispatcher starts (the <c>spawn_*</c> arguments of Python's <c>Dispatcher</c>); tests pass
+/// their own. A launcher is a pid, or null when the process did not start. The real
 /// launchers are ported with the commands they start: <see cref="SpawnReview"/> starts <c>aiflow review</c>,
 /// <see cref="SpawnPlanCheck"/> <c>aiflow review-plan</c>, <see cref="SpawnSetup"/>, <see cref="SpawnAfterMerge"/> and
-/// <see cref="SpawnDrop"/> the worktree commands; <see cref="OpenTab"/> (not ported yet) raises.
+/// <see cref="SpawnDrop"/> the worktree commands.
 /// </summary>
 public sealed record DispatchSpawners
 {
@@ -107,13 +89,6 @@ public sealed record DispatchSpawners
     public Func<Store, JsonObject, string, long?> SpawnDrop { get; init; } =
         (store, t, dir) => AiflowProcess.Spawn(store, t, store.Root,
             ["drop-worktree", "--id", Py.Str(t["id"]), "--dir", dir], "worktree.log");
-
-    /// <summary>One line of the service log (the queue pass of the service sets it; a pass of the CLI logs nothing).</summary>
-    public Action<string> Log { get; init; } = _ => { };
-
-    /// <summary><c>open_tab</c>: opens the session in a terminal tab, as the panel button (→ <c>dotnet-service</c>).</summary>
-    public Action<string, JsonObject, string> OpenTab { get; init; } =
-        (_, _, _) => throw new AiflowError("open_tab is not ported");
 
     /// <summary>
     /// <c>spawn_after_merge</c> (<c>spawn_after_merge_process</c>): <c>aiflow after-merge --id &lt;id&gt; --from &lt;n&gt;</c>

@@ -108,11 +108,10 @@ export async function act(action, key, id, value, later, sid, external) {
   } catch (e) {
     if (queued) { busy.delete(bk); for (const dep of along) busy.delete(busyKey(key, dep)); if (S.last) render(S.last); }
     if (e.silent) return;
-    const t = action === "open_session" && !sid && findTask(key, id);
-    if (t && t.session && t.session.id) {
-      navigator.clipboard?.writeText("claude attach " + t.session.id);
-      return toastErr(T(`Не открылось (${e.message}). Команда скопирована: claude attach ${t.session.id}`,
-        `Did not open (${e.message}). Command copied: claude attach ${t.session.id}`));
+    const cmd = e.data && e.data.command;  // терминал не открылся: служба назвала команду, которой сессию открывают руками
+    if (cmd) {
+      navigator.clipboard?.writeText(cmd);
+      return toastErr(T(`Не открылось (${e.message}). Команда скопирована: ${cmd}`, `Did not open (${e.message}). Command copied: ${cmd}`));
     }
     toastErr(T("Не получилось: ", "Failed: ") + e.message);
   }

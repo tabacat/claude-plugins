@@ -7,7 +7,7 @@ namespace Aiflow.Hooks;
 /// <summary>
 /// The <c>aiflow hook session-end</c> hook (<c>Stop</c> and <c>SessionEnd</c>): a Claude session of a queue task ended its
 /// turn or ended, so the service passes the project at once instead of in its turn. Reads only the queue files: no
-/// <c>claude agents</c>, no <c>gh</c>. A session outside the queue (the user's chat, the coordinator) changes nothing.
+/// <c>gh</c>. A session outside the queue (the user's chat, the coordinator) changes nothing.
 /// Never prints anything: the answer is always null.
 /// </summary>
 public static class SessionEndHook

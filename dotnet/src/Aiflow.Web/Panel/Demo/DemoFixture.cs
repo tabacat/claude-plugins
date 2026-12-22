@@ -71,9 +71,6 @@ public static class DemoFixture
     /// <summary>The scenario whose sessions open in the console: the open actions answer a terminal, the WebSocket a canned screen.</summary>
     public const string ConsoleName = "console";
 
-    /// <summary>The task of <see cref="ConsoleName"/> whose terminal is open in another window.</summary>
-    public const string ElsewhereTask = "csv-export";
-
     private const string LimitsEdge = "limitsedge";
 
     private enum GoalView
@@ -1223,7 +1220,7 @@ public static class DemoFixture
         ];
     }
 
-    // working, waiting for an answer, idle, open in another window, in review (the opencode reviewer runs), ended,
+    // working, waiting for an answer, idle, in review (the opencode reviewer runs), ended,
     // failed, blocked without a session, and a goal task
     private static List<JsonObject> ConsoleTasks(DateTimeOffset now)
     {
@@ -1247,7 +1244,7 @@ public static class DemoFixture
             ("plan", "claude", "planner", plan, null, null, Plan(), "ended", 54),
             ("work", "claude", "worker", work, null, null, Work(), "idle", 20));
 
-        var csv = ConsoleTask(Task(ElsewhereTask, "CSV-выгрузка заказов", "in_progress", now, 90, pr: 56), now, "worker", "working",
+        var csv = ConsoleTask(Task("csv-export", "CSV-выгрузка заказов", "in_progress", now, 90, pr: 56), now, "worker", "working",
             ("plan", "claude", "planner", plan, null, null, Plan(), "ended", 88),
             ("work", "claude", "worker", work, null, null, Work(), "working", 40));
 

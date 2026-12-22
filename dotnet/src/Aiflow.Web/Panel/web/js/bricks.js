@@ -20,7 +20,7 @@ export const ssRole = (s) => (SS_ROLE[s.role] || (() => s.role || ""))();
 export const ssItems = (t) => SERVER ? [] : ((t && t.session_steps) || {}).items || [];
 export const ssAttrs = (p, t, key) => `data-sstep="${esc(key)}" data-project="${esc(p.key)}" data-id="${esc(t.id)}"`;
 // состояние половинки раунда: run | wait | fail | idle | done, нет сессии — next, одобренный раунд без правок — ok.
-// idle — сессия закончила ход и жива (claude attach откроет её): вид как у пройденной, слово своё
+// idle — сессия закончила ход и ждёт следующего: вид как у пройденной, слово своё
 const SS_MARK = { done: " ✓", idle: " ✓", run: " ●", wait: " !", fail: " ✗", next: "", ok: " ✓" };
 export const ssWord = (s) => ({ done: T("пройдено", "passed"), idle: T("ждёт хода", "idle"), run: T("идёт", "running"), wait: T("ждёт вас", "waits for you"), fail: T("упало", "failed"),
   next: T("впереди", "ahead"), ok: T("одобрено", "approved") })[s];
@@ -44,7 +44,7 @@ const rowStep = (t) => Math.max(0, Math.min(t.stage ?? 0, S.STATIONS.length - 1)
 export function headItem(t) {
   return ssLast(ssOfStep(t, rowStep(t))) || ssLast(ssItems(t));
 }
-// Сессия для «Во внешнем терминале»: claude attach умеет только сессии Claude — последняя такая на текущем шаге, иначе
+// Сессия для «Во внешнем терминале»: не ревью — последняя такая на текущем шаге, иначе
 // последняя у задачи, иначе сессия задачи из состояния
 export function extSid(t) {
   const claude = (list) => ssLast(list.filter(s => s.kind === "claude"));

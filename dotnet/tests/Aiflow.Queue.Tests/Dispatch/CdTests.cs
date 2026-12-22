@@ -10,7 +10,7 @@ public sealed class CdTests : ProjectCase
 
     private int _reads;
 
-    protected override Dispatcher NewDispatcher() => new(Store, Claude, Gh, Spawners, mergeInspect: (_, _) =>
+    protected override Dispatcher NewDispatcher() => new(Store, Clis, Gh, Spawners, mergeInspect: (_, _) =>
     {
         _reads++;
         return _answer;

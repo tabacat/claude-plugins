@@ -117,7 +117,7 @@ public sealed class TerminalLockTests : IDisposable
                 var info = host.Open(Request("s1"));
                 Assert.Equal([1L], PanelAttaches.Pids(path, "s1", _ => true));
 
-                _ptys.Single().Exit(); // claude attach ended by itself: the reader sees the end of the output
+                _ptys.Single().Exit(); // the program ended by itself: the reader sees the end of the output
                 using var timeout = new CancellationTokenSource(Answer);
                 while (PanelAttaches.Pids(path, "s1", _ => true).Count > 0)
                 {

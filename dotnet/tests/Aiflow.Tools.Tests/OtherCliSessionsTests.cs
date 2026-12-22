@@ -97,7 +97,7 @@ public sealed class OtherCliSessionsTests : IDisposable
 
         // no TUI: the console of the session is its event log
         Assert.Null(oc.Cli.Interactive(sid!));
-        Assert.Equal(["aiflow", "session-events", sid!, "--follow"], oc.Cli.AttachCommand(sid!, running: false));
+        Assert.Equal(["aiflow", "session-events", sid!, "--chat"], oc.Cli.AttachCommand(sid!, running: false));
     }
 
     [Fact]
@@ -513,8 +513,8 @@ public sealed class OtherCliSessionsTests : IDisposable
 
         var tools = SessionClis.HostedOf(_root, seams).Select(c => c.Tool).ToList();
 
-        Assert.Equal(["codex", "qwen", "antigravity", "opencode", "cursor", "custom-mycli", "custom-gone"], tools);
-        Assert.Equal("custom-mycli", SessionClis.Of(new FakeClaude(), _root, seams).Of("custom-mycli-0a1b2c3d").Tool);
+        Assert.Equal(["claude", "codex", "qwen", "antigravity", "opencode", "cursor", "custom-mycli", "custom-gone"], tools);
+        Assert.Equal("custom-mycli", SessionClis.ForRoot(_root, seams).Of("custom-mycli-0a1b2c3d").Tool);
         Assert.IsType<CustomEvents>(HostedEvents.ForSid("custom-mycli-0a1b2c3d"));
     }
 }

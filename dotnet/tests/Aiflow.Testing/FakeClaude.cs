@@ -1,13 +1,24 @@
+using System.Globalization;
 using System.Text.Json.Nodes;
 using Aiflow.Core;
+using Aiflow.Core.CliTools;
 using Aiflow.Tools;
+using Aiflow.Tools.Sessions;
 
 namespace Aiflow.Testing;
 
-/// <summary><c>FakeClaude</c> of <c>tests/helpers.py</c>: launch makes a working session, resume wakes one by its sessionId.</summary>
-public sealed class FakeClaude(TimeProvider? clock = null) : IClaude
+/// <summary>
+/// Claude Code for the tests of the queue: a launch makes a working session <c>claude-&lt;8 hex&gt;</c> with a conversation
+/// id, a resume finds it by either id. An entry a test adds under an id without a prefix is a background session of an
+/// older aiflow: its resume makes a new session on the same conversation. The holder itself (chat, events, launch options)
+/// is tested with <see cref="FakeAgentCli"/>.
+/// </summary>
+public sealed class FakeClaude(TimeProvider? clock = null) : IAgentCli
 {
     private readonly TimeProvider _clock = clock ?? TimeProvider.System;
+    private int _made;
+
+    public string Tool => CliCatalog.Claude;
 
     public Dictionary<string, JsonObject> Sessions { get; } = [];
 
@@ -19,6 +30,9 @@ public sealed class FakeClaude(TimeProvider? clock = null) : IClaude
     public List<string> Removed { get; } = [];
 
     public List<string> Stopped { get; } = [];
+
+    /// <summary>Called with the id of each new session, e.g. to write its record.</summary>
+    public Action<string>? Added { get; set; }
 
     public string LogText { get; set; } = string.Empty;
 
@@ -32,21 +46,18 @@ public sealed class FakeClaude(TimeProvider? clock = null) : IClaude
 
     public bool FailResume { get; set; }
 
-    /// <summary><c>fork_on_resume</c>: claude --resume --bg copies a live session instead of continuing it.</summary>
-    public bool ForkOnResume { get; set; }
+    /// <summary>The id of the <paramref name="n"/>-th session this fake makes.</summary>
+    public static string Sid(int n) => "claude-" + n.ToString("x8", CultureInfo.InvariantCulture);
 
-    /// <summary>Sessions open in an external terminal tab (claude attach).</summary>
-    public HashSet<string> AttachedIds { get; } = [];
+    /// <summary>The conversation of <see cref="Sid"/>.</summary>
+    public static string Uuid(int n) => "00000000-0000-4000-8000-" + n.ToString("x12", CultureInfo.InvariantCulture);
 
-    /// <summary>Sessions open only in a console of the panel (claude attach under a registered console).</summary>
-    public HashSet<string> PanelIds { get; } = [];
-
-    public IReadOnlyDictionary<string, JsonObject> Agents() =>
+    IReadOnlyDictionary<string, JsonObject> IAgentCli.Sessions() =>
         Sessions.ToDictionary(x => x.Key, x => (JsonObject)x.Value.DeepClone());
 
-    public (string? Sid, string Output) Launch(string? agent, string name, string? prompt, string? model = null,
-        string? effort = null, string? mode = null, string? worktree = null, long window = 0, string? system = null,
-        IReadOnlyList<string>? dirs = null)
+    public string? SessionId(string sid) => Sessions.TryGetValue(sid, out var s) ? Py.AsString(s["sessionId"]) : null;
+
+    public (string? Sid, string Output) Launch(LaunchSpec spec)
     {
         LaunchCalls++;
         if (FailLaunch)
@@ -54,72 +65,76 @@ public sealed class FakeClaude(TimeProvider? clock = null) : IClaude
             return (null, LaunchOutput);
         }
 
-        var sid = $"s{Sessions.Count + 1}";
-        Sessions[sid] = new JsonObject
+        var sid = Add(spec.Name, null);
+        var launch = new JsonObject { ["agent"] = spec.Agent, ["name"] = spec.Name, ["prompt"] = spec.Prompt, ["sid"] = sid };
+        AddSet(launch, "model", spec.Model);
+        AddSet(launch, "effort", spec.Effort);
+        AddSet(launch, "mode", spec.Mode);
+        AddSet(launch, "worktree", spec.Worktree);
+        if (spec.Window != 0)
         {
-            ["id"] = sid,
-            ["name"] = name,
-            ["state"] = "working",
-            ["sessionId"] = $"uuid-{sid}",
-            ["updatedAt"] = Time.Iso(_clock),
-        };
-        var launch = new JsonObject { ["agent"] = agent, ["name"] = name, ["prompt"] = prompt, ["sid"] = sid };
-        // **kw of Python: only the options the caller passed
-        AddSet(launch, "model", model);
-        AddSet(launch, "effort", effort);
-        AddSet(launch, "mode", mode);
-        AddSet(launch, "worktree", worktree);
-        if (window != 0)
-        {
-            launch["window"] = window;
+            launch["window"] = spec.Window;
         }
 
-        AddSet(launch, "system", system);
-        AddDirs(launch, dirs);
+        AddSet(launch, "system", spec.System);
+        AddDirs(launch, spec.Dirs);
         Launched.Add(launch);
         return (sid, string.Empty);
     }
 
-    public (string? Sid, string Output) Resume(string sessionId, string? prompt, string? mode = null, string? cwd = null,
-        string? model = null, string? effort = null, long window = 0, string? name = null, IReadOnlyList<string>? dirs = null)
+    public (string? Sid, string Output) Resume(string sessionId, string? prompt, LaunchSpec spec)
     {
         if (FailResume)
         {
             return (null, "resume failed");
         }
 
-        foreach (var (key, value) in Sessions.ToList())
+        // the newest one: an old session and the one that took its conversation have the same conversation id
+        var key = Sessions.ContainsKey(sessionId)
+            ? sessionId
+            : Sessions.LastOrDefault(s => Py.AsString(s.Value["sessionId"]) == sessionId).Key;
+        if (key is null)
         {
-            if (Py.AsString(value["sessionId"]) != sessionId)
-            {
-                continue;
-            }
-
-            var sid = key;
-            var s = value;
-            if (ForkOnResume && Py.Truthy(s["pid"]))
-            {
-                sid = $"s{Sessions.Count + 1}";
-                s = (JsonObject)s.DeepClone();
-                s["id"] = sid;
-                s["sessionId"] = $"uuid-{sid}";
-                s["pid"] = 9000 + Sessions.Count;
-                Sessions[sid] = s;
-            }
-
-            s["state"] = "working";
-            var resumed = new JsonObject { ["sid"] = sid, ["prompt"] = prompt, ["model"] = model, ["effort"] = effort };
-            if (window > 0)
-            {
-                resumed["window"] = window;
-            }
-
-            AddDirs(resumed, dirs);
-            Resumed.Add(resumed);
-            return (sid, string.Empty);
+            return (null, "no such session");
         }
 
-        return (null, "no such session");
+        var sid = HostedSessions.ToolOf(key) is null ? Add(spec.Name, Py.AsString(Sessions[key]["sessionId"])) : key;
+        Sessions[sid]["state"] = "working";
+        var resumed = new JsonObject { ["sid"] = sid, ["prompt"] = prompt, ["model"] = spec.Model, ["effort"] = spec.Effort };
+        if (spec.Window > 0)
+        {
+            resumed["window"] = spec.Window;
+        }
+
+        if (sid != key)
+        {
+            AddSet(resumed, "agent", spec.Agent); // what only a new session on the conversation takes
+            AddSet(resumed, "system", spec.System);
+        }
+
+        AddDirs(resumed, spec.Dirs);
+        Resumed.Add(resumed);
+        return (sid, string.Empty);
+    }
+
+    /// <summary>The session CLIs of the project <paramref name="root"/> with this Claude Code among them.</summary>
+    public SessionClis With(string root, HostedSeams? seams = null) =>
+        new([.. SessionClis.HostedOf(root, seams).Where(c => c.Tool != Tool), this]);
+
+    private string Add(string name, string? conversation)
+    {
+        var n = ++_made;
+        Sessions[Sid(n)] = new JsonObject
+        {
+            ["id"] = Sid(n),
+            ["name"] = name,
+            ["tool"] = Tool,
+            ["state"] = "working",
+            ["sessionId"] = conversation ?? Uuid(n),
+            ["updatedAt"] = Time.Iso(_clock),
+        };
+        Added?.Invoke(Sid(n));
+        return Sid(n);
     }
 
     public string Logs(string sid) => LogText;
@@ -142,8 +157,7 @@ public sealed class FakeClaude(TimeProvider? clock = null) : IClaude
         return true;
     }
 
-    public Attachment Attached(string sid) =>
-        AttachedIds.Contains(sid) ? Attachment.External : PanelIds.Contains(sid) ? Attachment.Panel : Attachment.None;
+    public IReadOnlyList<string> AttachCommand(string sid, bool running) => ["aiflow", "session-events", sid, "--chat"];
 
     /// <summary><c>finish_turn</c>: the session ends its turn <paramref name="minutesAgo"/> minutes ago.</summary>
     public void FinishTurn(string sid, string state = "done", double minutesAgo = 0)

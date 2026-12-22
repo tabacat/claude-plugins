@@ -1,5 +1,7 @@
+using System.Text;
 using System.Text.Json.Nodes;
 using Aiflow.Queue.Dispatch;
+using Aiflow.Tools.Sessions;
 using Aiflow.View;
 
 namespace Aiflow.Queue.Tests.Dispatch;
@@ -30,8 +32,8 @@ public abstract class ProjectCase : PromptTests
 
     protected FakeGh Gh { get; } = new();
 
-    /// <summary>The terminal tabs opened for task sessions: (task, sid).</summary>
-    protected List<(string Task, string Sid)> Tabs { get; } = [];
+    /// <summary>The session CLIs of the project: the fake Claude Code alone.</summary>
+    protected virtual SessionClis Clis => new([Claude]);
 
     /// <summary><c>setups</c>: the <c>aiflow setup-worktree</c> runs: task and worktree folder.</summary>
     protected List<(string Task, string Cwd)> Setups { get; } = [];
@@ -54,13 +56,8 @@ public abstract class ProjectCase : PromptTests
     /// </summary>
     protected long? SpawnPid { get; set; } = Environment.ProcessId;
 
-    /// <summary>The lines the Dispatcher wrote to the service log.</summary>
-    protected List<string> ServiceLog { get; } = [];
-
     protected DispatchSpawners Spawners => new()
     {
-        Log = ServiceLog.Add,
-        OpenTab = (_, t, sid) => Tabs.Add((Py.Str(t["id"]), sid)),
         SpawnSetup = (_, t, cwd) =>
         {
             Setups.Add((Py.Str(t["id"]), cwd));
@@ -133,7 +130,7 @@ public abstract class ProjectCase : PromptTests
     }
 
     // the CD label reads gh of the machine by default: a test that does not look at it gets "could not read"
-    protected virtual Dispatcher NewDispatcher() => new(Store, Claude, Gh, Spawners,
+    protected virtual Dispatcher NewDispatcher() => new(Store, Clis, Gh, Spawners,
         mergeInspect: (_, _) => new MergeCheck("wait", string.Empty, 0, true));
 
     protected List<JsonObject> Tick() => NewDispatcher().Tick();
@@ -156,6 +153,13 @@ public abstract class ProjectCase : PromptTests
 
         Store.SaveTask(t);
     }
+
+    /// <summary>The short id of the worker session that <see cref="ToReady"/> gives the task.</summary>
+    protected static string WorkerSid(string tid) =>
+        "claude-" + Convert.ToHexStringLower(Encoding.UTF8.GetBytes(tid)).PadLeft(8, '0')[^8..];
+
+    /// <summary>The conversation id of the role's last session, by which its transcript and its inbox are named.</summary>
+    protected string Conversation(string tid, string role) => Clis.Of(Sid(tid, role)).SessionId(Sid(tid, role))!;
 
     protected string Sid(string tid, string role) => Py.Str(((JsonArray)Task(tid)["sessions"]![role]!)[^1]!["id"]);
 
@@ -184,11 +188,11 @@ public abstract class ProjectCase : PromptTests
         }
     }
 
-    /// <summary><c>self.claude.agents()</c> as the live sessions <c>build_state</c> takes.</summary>
+    /// <summary>The sessions of the fake claude as the live sessions <c>build_state</c> takes.</summary>
     protected JsonObject Live()
     {
         var sessions = new JsonObject();
-        foreach (var (sid, s) in Claude.Agents())
+        foreach (var (sid, s) in Clis.Sessions())
         {
             sessions[sid] = s.DeepClone();
         }
@@ -229,9 +233,9 @@ public abstract class ProjectCase : PromptTests
     {
         var t = Add(tid);
         Gh.AddPr(pr, tid, files: files);
-        Claude.Sessions[$"w-{tid}"] = new JsonObject
+        Claude.Sessions[WorkerSid(tid)] = new JsonObject
         {
-            ["id"] = $"w-{tid}",
+            ["id"] = WorkerSid(tid),
             ["name"] = $"worker: {tid}",
             ["state"] = "done",
             ["sessionId"] = $"uuid-w-{tid}",
@@ -248,7 +252,7 @@ public abstract class ProjectCase : PromptTests
             ["planner"] = new JsonArray(),
             ["worker"] = new JsonArray(new JsonObject
             {
-                ["id"] = $"w-{tid}",
+                ["id"] = WorkerSid(tid),
                 ["name"] = $"worker: {tid}",
                 ["session_id"] = $"uuid-w-{tid}",
                 ["started_at"] = Ago(30),

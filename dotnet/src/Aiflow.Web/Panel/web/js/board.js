@@ -45,9 +45,9 @@ export function renderBoard(p) {
     const mi = (attrs, label, title, extra = "", meta = "") => `<button type="button" role="menuitem" class="menu-item${extra}" ${attrs} title="${title}"><span>${label}</span>${meta ? `<span class="mmeta">${meta}</span>` : ""}</button>`;
     const items = [];
     if (!SERVER && t.reviewer_session) items.push(mi(`data-act="open_reviewer" data-project="${k}" data-id="${id}"`, T("Ревьюер", "Reviewer"), T("Открыть сессию ревьюера opencode в терминале", "Open the opencode reviewer session in a terminal")));
-    // внешний терминал — редкое действие: claude attach в Windows Terminal, а не консоль панели
+    // внешний терминал — редкое действие: чат сессии в Windows Terminal, а не консоль панели
     const ext = SERVER ? "" : extSid(t);
-    if (ext) items.push(mi(`data-ext="${esc(ext)}" data-project="${k}" data-id="${id}"`, T("Во внешнем терминале", "In an external terminal"), T("Открыть текущую сессию в Windows Terminal (claude attach)", "Open the current session in Windows Terminal (claude attach)")));
+    if (ext) items.push(mi(`data-ext="${esc(ext)}" data-project="${k}" data-id="${id}"`, T("Во внешнем терминале", "In an external terminal"), T("Открыть текущую сессию в Windows Terminal", "Open the current session in Windows Terminal")));
     if (!isClosed(t)) {
       if (items.length) items.push(`<div class="menu-sep" role="separator"></div>`);
       if (t.asks_paths && !SERVER) items.push(mi(`data-allow="${id}" data-project="${k}"`, T("Разрешить пути…", "Allow paths…"), T("Задаче нужен защищённый путь", "The task needs a protected path") + (t.wants_paths && t.wants_paths.length ? ": " + esc(t.wants_paths.join(", ")) : "")));

@@ -523,7 +523,7 @@ public sealed class AmendmentTests : ProjectCase
             new JsonObject { ["text"] = "сделай кнопку синей", ["task"] = "live", ["source"] = "ci" }, Env.AiflowHome);
         Assert.True(Py.Truthy(result["ok"]));
         Tick();
-        var inbox = Path.Combine(Env.AiflowHome, "inbox", $"uuid-{Sid("live", "worker")}.json");
+        var inbox = Path.Combine(Env.AiflowHome, "inbox", Conversation("live", "worker") + ".json");
         Assert.Contains("сделай кнопку синей", Py.Str((PyJson.Read(inbox) as JsonObject)?["text"]));
         Assert.Null(((JsonArray)Task("live")["amendments"]!)[0]!["delivered_at"]);
     }
@@ -538,10 +538,10 @@ public sealed class AmendmentTests : ProjectCase
         Store.SaveTask(t);
         Tick();
         var sid = Sid("live", "worker");
-        var inbox = Path.Combine(Env.AiflowHome, "inbox", $"uuid-{sid}.json");
+        var inbox = Path.Combine(Env.AiflowHome, "inbox", Conversation("live", "worker") + ".json");
         Assert.True(File.Exists(inbox));
         // the hook took the file and moved it to inbox-delivered
-        var delivered = Path.Combine(Env.AiflowHome, "inbox-delivered", $"uuid-{sid}.json");
+        var delivered = Path.Combine(Env.AiflowHome, "inbox-delivered", Conversation("live", "worker") + ".json");
         PyJson.Write(delivered, new JsonObject
         {
             ["project"] = Project.Root,
@@ -731,7 +731,7 @@ public sealed class AmendmentTests : ProjectCase
         NewDispatcher().AddAmendment(t, "сделай кнопку синей", "cli");
         Store.SaveTask(t);
         Tick();
-        var inbox = Path.Combine(Env.AiflowHome, "inbox", $"uuid-{Sid("live", "worker")}.json");
+        var inbox = Path.Combine(Env.AiflowHome, "inbox", Conversation("live", "worker") + ".json");
         Assert.True(File.Exists(inbox));
         Patch("live", new JsonObject { ["state"] = "done" });
         Tick();

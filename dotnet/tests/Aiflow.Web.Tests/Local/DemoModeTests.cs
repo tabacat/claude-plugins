@@ -424,7 +424,6 @@ public sealed class DemoModeTests() : LocalCase("ru")
             && t.GetProperty("waits_for").GetArrayLength() > 0);
         var goal = Assert.Single(tasks, t => t.TryGetProperty("kind", out var k) && k.GetString() == "goal");
         Assert.True(goal.GetProperty("session_steps").GetProperty("items").GetArrayLength() > 1);
-        Assert.Contains(tasks, t => t.GetProperty("id").GetString() == DemoFixture.ElsewhereTask);
     }
 
     [Fact]
@@ -457,12 +456,11 @@ public sealed class DemoModeTests() : LocalCase("ru")
     }
 
     [Fact]
-    public async Task Console_socket_sends_output_and_size_and_elsewhere_for_its_session()
+    public async Task Console_socket_sends_output_and_size()
     {
         await using var host = await DemoHost.StartAsync(DemoFixture.ConsoleName);
 
         var work = await host.ReadSocketAsync(DemoFixture.ConsoleTerminal("cache-cart-totals", false), frames: 2);
-        var away = await host.ReadSocketAsync(DemoFixture.ConsoleTerminal(DemoFixture.ElsewhereTask, false), frames: 3);
 
         Assert.Equal(WebSocketMessageType.Binary, work[0].Type);
         Assert.NotEmpty(work[0].Text);
@@ -470,7 +468,6 @@ public sealed class DemoModeTests() : LocalCase("ru")
         var size = JsonDocument.Parse(work[1].Text).RootElement;
         Assert.Equal("size", size.GetProperty("type").GetString());
         Assert.True(size.GetProperty("owner").GetBoolean());
-        Assert.Equal("elsewhere", JsonDocument.Parse(away[2].Text).RootElement.GetProperty("type").GetString());
     }
 
     [Fact]

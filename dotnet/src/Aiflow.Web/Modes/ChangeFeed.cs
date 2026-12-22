@@ -72,7 +72,7 @@ public sealed class ChangeFeed
 
 /// <summary>
 /// The sessions and the repository address of one project for the local panel (<c>_Cache</c> of <c>aiflow_ui.py</c>):
-/// the service gives a cache that reads <c>claude agents</c> in the background; without one the panel shows no sessions.
+/// the service gives a cache that reads the session files in the background; without one the panel shows no sessions.
 /// </summary>
 public interface ISessionCache
 {

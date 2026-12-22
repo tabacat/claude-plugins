@@ -8,7 +8,7 @@ namespace Aiflow.Service.Tests;
 
 /// <summary>
 /// The terminals of the panel on a real pseudo terminal (ConPTY on Windows, forkpty elsewhere); the program is the fake
-/// of the tests in its pty mode, standing in for <c>claude attach</c>.
+/// of the tests in its pty mode, standing in for the console of a session.
 /// </summary>
 public sealed partial class TerminalHostTests : IDisposable
 {
@@ -20,8 +20,8 @@ public sealed partial class TerminalHostTests : IDisposable
     [GeneratedRegex(@"\x1b(\[[0-9;?]*[ -/]*[@-~]|\][^\x07\x1b]*(\x07|\x1b\\)|[()][0-9A-Za-z]|[=>])")]
     private static partial Regex Escape();
 
-    private static TerminalRequest Fake(string sid = "s1", string kind = "attach", Func<bool>? alive = null) =>
-        new(kind, "proj", "a", sid, AppContext.BaseDirectory, [FakeServer.Exe, "--pty"]) { StillAlive = alive };
+    private static TerminalRequest Fake(string sid = "s1", string kind = "attach") =>
+        new(kind, "proj", "a", sid, AppContext.BaseDirectory, [FakeServer.Exe, "--pty"]);
 
     private static byte[] Typed(string line) => Encoding.UTF8.GetBytes(line + "\r");
 
@@ -210,32 +210,13 @@ public sealed partial class TerminalHostTests : IDisposable
     }
 
     [Fact]
-    public async Task Attach_that_ends_with_0_while_the_session_lives_is_elsewhere()
-    {
-        var moved = _host.Open(Fake("s1", alive: () => true));
-        var ended = _host.Open(Fake("s2", alive: () => false));
-        using var a = new Watch(_host.View(moved.Id)!);
-        using var b = new Watch(_host.View(ended.Id)!);
-        await a.Until("ready");
-        await b.Until("ready");
-
-        await a.View.WriteAsync(Typed("exit 0"), CancellationToken.None);
-        await b.View.WriteAsync(Typed("exit 0"), CancellationToken.None);
-
-        Assert.Equal("elsewhere", (await a.UntilEnd()).Type);
-        Assert.Equal(("exit", (int?)0), ((await b.UntilEnd()).Type, (await b.UntilEnd()).Code));
-        Assert.Equal(TerminalInfo.Elsewhere, _host.Get(moved.Id)!.State);
-        Assert.Equal(TerminalInfo.Exited, _host.Get(ended.Id)!.State);
-    }
-
-    [Fact]
-    public async Task Open_and_end_of_a_session_console_are_logged_with_the_result()
+    public async Task Open_and_end_of_a_session_console_are_logged_with_the_exit_code()
     {
         var lines = new System.Collections.Concurrent.ConcurrentQueue<string>();
         using var host = new TerminalHost(TimeProvider.System, log: lines.Enqueue);
-        var moved = host.Open(Fake("s1", alive: () => true));
+        var first = host.Open(Fake("s1"));
         var ended = host.Open(Fake("s2", kind: "resume"));
-        using var a = new Watch(host.View(moved.Id)!);
+        using var a = new Watch(host.View(first.Id)!);
         using var b = new Watch(host.View(ended.Id)!);
         await a.Until("ready");
         await b.Until("ready");
@@ -247,12 +228,12 @@ public sealed partial class TerminalHostTests : IDisposable
 
         var all = lines.ToList();
         var open = Assert.Single(all, l => l.StartsWith("attach open:", StringComparison.Ordinal) && l.Contains("sid=s1", StringComparison.Ordinal));
-        Assert.Contains($"project=proj task=a sid=s1 kind=attach by=panel-console term={moved.Id}", open, StringComparison.Ordinal);
+        Assert.Contains($"project=proj task=a sid=s1 kind=attach by=panel-console term={first.Id}", open, StringComparison.Ordinal);
         Assert.Contains("kind=resume", Assert.Single(all, l => l.StartsWith("attach open:", StringComparison.Ordinal) && l.Contains("sid=s2", StringComparison.Ordinal)), StringComparison.Ordinal);
         var end = Assert.Single(all, l => l.StartsWith("attach end:", StringComparison.Ordinal) && l.Contains("sid=s1", StringComparison.Ordinal));
-        Assert.Contains($"term={moved.Id}", end, StringComparison.Ordinal);
-        Assert.Contains("code=0 result=elsewhere", end, StringComparison.Ordinal);
-        Assert.Contains("code=3 result=exited", Assert.Single(all, l => l.StartsWith("attach end:", StringComparison.Ordinal) && l.Contains("sid=s2", StringComparison.Ordinal)), StringComparison.Ordinal);
+        Assert.Contains($"term={first.Id}", end, StringComparison.Ordinal);
+        Assert.Contains("code=0", end, StringComparison.Ordinal);
+        Assert.Contains("code=3", Assert.Single(all, l => l.StartsWith("attach end:", StringComparison.Ordinal) && l.Contains("sid=s2", StringComparison.Ordinal)), StringComparison.Ordinal);
     }
 
     [Fact]

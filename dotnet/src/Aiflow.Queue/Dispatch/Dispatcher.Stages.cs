@@ -178,7 +178,7 @@ public partial class Dispatcher
         else if (cur is not null && state is null && AgeMinutes(Py.Or(cur["resumed_at"], cur["started_at"])) > 10)
         {
             Lost(t, "planner", "planning", Lang.L("сессия пропала", "session gone"),
-                Lang.L("сессия планировщика пропала из claude agents", "the planner session is gone from claude agents"));
+                Lang.L("сессия планировщика пропала", "the planner session is gone"));
         }
     }
 
@@ -307,8 +307,8 @@ public partial class Dispatcher
                 var sid = Py.Str(e!["id"]);
                 var srv = ServeFile.View(Store, id).Where(s => Py.Truthy(s["alive"])).Select(s => Py.Str(s["url"])).ToList();
                 Emit(t, "needs_input", Lang.L($"{id}: интерактивная сессия ждёт вас — откройте её (панель или "
-                        + $"{OpenHint(sid)})", $"{id}: the interactive session needs "
-                        + $"you — open it (panel or {OpenHint(sid)})")
+                        + $"{OpenHint(e)})", $"{id}: the interactive session needs "
+                        + $"you — open it (panel or {OpenHint(e)})")
                     + (srv.Count > 0 ? " · " + string.Join(", ", srv) : string.Empty), key: $"interactive:{sid}");
             }
         }
@@ -323,7 +323,7 @@ public partial class Dispatcher
         else if (e is not null && st is null && AgeMinutes(Py.Or(e["resumed_at"], e["started_at"])) > 10)
         {
             Lost(t, role, state, Lang.L("сессия пропала", "session gone"),
-                Lang.L($"сессия {role} пропала из claude agents", $"the {role} session is gone from claude agents"));
+                Lang.L($"сессия {role} пропала", $"the {role} session is gone"));
         }
         else if (st == "working")
         {

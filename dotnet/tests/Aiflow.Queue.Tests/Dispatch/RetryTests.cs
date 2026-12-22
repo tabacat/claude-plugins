@@ -192,7 +192,7 @@ public sealed class NeedsHumanTests : ProjectCase
         Tick();
         Patch("a", new JsonObject { ["review_retried"] = true });
         Report("a", "worker", "error", 1, summary: "ревьюер не вернул валидный JSON");
-        Claude.FinishTurn("w-a");
+        Claude.FinishTurn(WorkerSid("a"));
         Tick();
         Assert.Equal("needs_human", State("a"));
         Report("a", "worker", "error", 1, summary: "та же ошибка ещё раз"); // the task already waits for a human
@@ -218,7 +218,7 @@ public sealed class NeedsHumanTests : ProjectCase
         Report("a", "worker", "error", 1, summary: "сбой ревьюера");
         Tick();
         Assert.Equal("needs_human", State("a"));
-        Assert.Equal("working", Py.Str(Claude.Sessions["w-a"]["state"]));
+        Assert.Equal("working", Py.Str(Claude.Sessions[WorkerSid("a")]["state"]));
         Patch("a", new JsonObject { ["human_watch"] = null });
     }
 
@@ -273,7 +273,7 @@ public sealed class NeedsHumanTests : ProjectCase
         var events = Tick();
         Assert.Equal("ready", State("a"));
         Assert.Contains("retry", Kinds(events));
-        Claude.FinishTurn("w-a");
+        Claude.FinishTurn(WorkerSid("a"));
         Tick();
         Assert.Equal("in_review", State("a"));
         Report("a", "worker", "error", 1, summary: "ревьюер не вернул валидный JSON");
@@ -334,7 +334,7 @@ public sealed class NeedsHumanTests : ProjectCase
         Report("a", "worker", "blocked", 1, summary: "нужен доступ к базе");
         Tick();
         Assert.Equal("needs_human", State("a"));
-        Claude.FinishTurn("w-a");
+        Claude.FinishTurn(WorkerSid("a"));
         Tick();
         ToReady("b", 2, files: ["b.py"]);
         ToReady("c", 3, files: ["c.py"]);
@@ -359,7 +359,7 @@ public sealed class NeedsHumanTests : ProjectCase
     public void WakeUpWaitsForAReviewPlaceAndIsNotLost()
     {
         ToHumanWithReviewTaken();
-        Claude.Sessions["w-a"]["state"] = "working"; // the human answered the session, it goes on
+        Claude.Sessions[WorkerSid("a")]["state"] = "working"; // the human answered the session, it goes on
         Tick();
         Assert.Equal("needs_human", State("a")); // no place: it waits
         Tick();
@@ -375,9 +375,9 @@ public sealed class NeedsHumanTests : ProjectCase
     public void WakeUpCountsAfterTheSessionEndedItsTurn()
     {
         ToHumanWithReviewTaken();
-        Claude.Sessions["w-a"]["state"] = "working";
+        Claude.Sessions[WorkerSid("a")]["state"] = "working";
         Tick();
-        Claude.FinishTurn("w-a"); // the session ended its turn before the place was free
+        Claude.FinishTurn(WorkerSid("a")); // the session ended its turn before the place was free
         Tick();
         Assert.Equal("needs_human", State("a"));
         FreeAReviewPlace();
@@ -390,7 +390,7 @@ public sealed class NeedsHumanTests : ProjectCase
     public void RunningReviewBringsTheTaskBackOverTheLimit()
     {
         ToHumanWithReviewTaken();
-        Claude.Sessions["w-a"]["state"] = "working";
+        Claude.Sessions[WorkerSid("a")]["state"] = "working";
         ReviewOfARuns(); // the session started aiflow review itself after the reply
         var events = Tick();
         Assert.Equal("in_review", State("a"));
@@ -412,7 +412,7 @@ public sealed class NeedsHumanTests : ProjectCase
     public void RetryWithARunningReviewDoesNotWakeTheWorkerAgain()
     {
         ToHumanWithReviewTaken();
-        Claude.Sessions["w-a"]["state"] = "working";
+        Claude.Sessions[WorkerSid("a")]["state"] = "working";
         Patch("a", new JsonObject { ["human_watch"] = null }); // the human pressed "Retry" instead
         ReviewOfARuns();
         var woken = Claude.Resumed.Count;

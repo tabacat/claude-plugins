@@ -4,8 +4,8 @@ using System.Runtime.Versioning;
 namespace Aiflow.Service.Desktop;
 
 /// <summary>
-/// The windows of the desktop the panel brings forward (<c>_win_focus</c>, <c>_win_keep_focus</c>,
-/// <c>_raise_explorer</c> of <c>aiflow_ui.py</c>). Windows only; elsewhere nothing is found and nothing is raised.
+/// The windows of the desktop the panel brings forward (<c>_win_focus</c>, <c>_raise_explorer</c> of
+/// <c>aiflow_ui.py</c>). Windows only; elsewhere nothing is found and nothing is raised.
 /// </summary>
 public interface IWindowFocus
 {
@@ -14,15 +14,6 @@ public interface IWindowFocus
     /// equals it), waiting up to <paramref name="wait"/> seconds for it. False when there is none.
     /// </summary>
     bool Focus(string title, double wait = 0, bool exact = false);
-
-    /// <summary>The window in the foreground now (<c>GetForegroundWindow</c>); 0 when it cannot be told.</summary>
-    nint Foreground();
-
-    /// <summary>
-    /// <c>_win_keep_focus</c>: a tab opened by the queue, not by the person: when its window comes forward, the window
-    /// <paramref name="previous"/> gets the foreground back.
-    /// </summary>
-    void KeepFocus(nint previous, string title, double wait = 8);
 
     /// <summary><c>_raise_explorer</c>: the File Explorer window of <paramref name="path"/> comes forward.</summary>
     void RaiseExplorer(string path, double wait = 5);
@@ -68,32 +59,6 @@ public sealed class WindowFocus : IWindowFocus
 
         Raise(hwnd);
         return true;
-    }
-
-    public nint Foreground() => OperatingSystem.IsWindows() ? Native.GetForegroundWindow() : 0;
-
-    public void KeepFocus(nint previous, string title, double wait = 8)
-    {
-        if (!OperatingSystem.IsWindows() || previous == 0)
-        {
-            return;
-        }
-
-        var deadline = DateTime.UtcNow.AddSeconds(wait);
-        while (DateTime.UtcNow < deadline)
-        {
-            Thread.Sleep(250);
-            var fg = Native.GetForegroundWindow();
-            if (fg != 0 && fg != previous && Text(fg).Contains(title, StringComparison.Ordinal))
-            {
-                break;
-            }
-        }
-
-        if (Native.IsWindow(previous) && Native.GetForegroundWindow() != previous)
-        {
-            Raise(previous);
-        }
     }
 
     public void RaiseExplorer(string path, double wait = 5)
@@ -246,11 +211,6 @@ public sealed class WindowFocus : IWindowFocus
         [DllImport("user32.dll")]
         [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
         [return: MarshalAs(UnmanagedType.Bool)]
-        public static extern bool IsWindow(nint hwnd);
-
-        [DllImport("user32.dll")]
-        [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
-        [return: MarshalAs(UnmanagedType.Bool)]
         public static extern bool IsIconic(nint hwnd);
 
         [DllImport("user32.dll", CharSet = CharSet.Unicode)]
@@ -264,10 +224,6 @@ public sealed class WindowFocus : IWindowFocus
         [DllImport("user32.dll", CharSet = CharSet.Unicode)]
         [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
         public static extern int GetWindowTextW(nint hwnd, [Out] char[] buffer, int size);
-
-        [DllImport("user32.dll")]
-        [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
-        public static extern nint GetForegroundWindow();
 
         [DllImport("user32.dll")]
         [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]

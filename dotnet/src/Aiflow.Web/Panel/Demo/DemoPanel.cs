@@ -278,8 +278,8 @@ public sealed class DemoPanel(string scenario, TimeProvider time) : IActionTarge
         [.. opened.Values.OrderBy(t => Py.Str(t["createdAt"]), StringComparer.Ordinal).Select(t => (JsonNode?)t.DeepClone())];
 
     // the WebSocket of a terminal of the console scenario: the token in the address and the Origin of the panel, as the
-    // service checks them; then the canned screen, the size (this page owns it) and, for the terminal open in another
-    // window, the elsewhere event that ends the stream. The input is read and dropped.
+    // service checks them; then the canned screen, the size (this page owns it). The input is read and
+    // dropped.
     private static async Task SocketAsync(HttpContext context, string id, Func<string, bool> tokenOk)
     {
         if (!tokenOk(context.Request.Query["token"].LastOrDefault() ?? string.Empty) || !TerminalRoutes.OriginOk(context))
@@ -300,14 +300,8 @@ public sealed class DemoPanel(string scenario, TimeProvider time) : IActionTarge
         {
             await socket.SendAsync(Encoding.UTF8.GetBytes(DemoFixture.ConsoleOutput(id)), WebSocketMessageType.Binary, endOfMessage: true, ct);
             await SendTextAsync(socket, new JsonObject { ["type"] = TerminalEvent.Size, ["cols"] = 110, ["rows"] = 32, ["owner"] = true }, ct);
-            if (id == DemoFixture.ConsoleTerminal(DemoFixture.ElsewhereTask, review: false))
-            {
-                await SendTextAsync(socket, new JsonObject { ["type"] = TerminalInfo.Elsewhere }, ct);
-                await socket.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, "elsewhere", ct);
-            }
-
             var buffer = new byte[4096];
-            while (socket.State is WebSocketState.Open or WebSocketState.CloseSent)
+            while (socket.State == WebSocketState.Open)
             {
                 if ((await socket.ReceiveAsync(buffer, ct)).MessageType == WebSocketMessageType.Close)
                 {

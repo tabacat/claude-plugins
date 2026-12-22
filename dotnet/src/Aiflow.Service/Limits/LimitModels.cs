@@ -13,7 +13,7 @@ public sealed record LimitWindowData(string Id, double UsedPercent, DateTimeOffs
 /// <param name="Id"><c>claude</c> or <c>opencode</c>.</param>
 /// <param name="Name">The name for a person.</param>
 /// <param name="Plan">The plan name, null when the source does not tell it.</param>
-/// <param name="Source"><c>claude_code</c> (the statusline snapshot), <c>claude_api</c> (the usage endpoint) or <c>opencode_api</c>.</param>
+/// <param name="Source"><c>claude_code</c> (the windows that the sessions saw), <c>claude_api</c> (the usage endpoint) or <c>opencode_api</c>.</param>
 /// <param name="Status"><c>ok</c>, <c>no_data</c> or <c>error</c>.</param>
 /// <param name="Reason">Why there are no fresh data (see <see cref="LimitReasons"/>), null with <c>ok</c>.</param>
 /// <param name="FetchedAt">When the data were taken.</param>

@@ -3,7 +3,7 @@ using Aiflow.Tools.Sessions;
 
 namespace Aiflow.Queue.Tests;
 
-/// <summary>The aiflow coordinator in the home folder: one chat, attached while it runs, resumed when it stopped.</summary>
+/// <summary>The aiflow coordinator in the home folder: one chat, the same one while it runs, resumed when it stopped.</summary>
 public sealed class HomeCoordinatorTests : IDisposable
 {
     private readonly string _home = Directory.CreateTempSubdirectory("aiflow-home-coordinator-").FullName;
@@ -15,7 +15,7 @@ public sealed class HomeCoordinatorTests : IDisposable
     [Fact]
     public void First_open_launches_a_plain_chat_and_writes_the_mark()
     {
-        var (sid, started) = HomeCoordinator.Open(_home, _claude);
+        var (sid, started) = HomeCoordinator.Open(_home, new SessionClis([_claude]));
 
         Assert.True(started);
         var launch = Assert.Single(_claude.Launched);
@@ -24,15 +24,15 @@ public sealed class HomeCoordinatorTests : IDisposable
         Assert.False(launch.ContainsKey("model"));
         Assert.Contains("aiflow-home", Py.Str(launch["system"]));
         var mark = Mark();
-        Assert.Equal((sid, $"uuid-{sid}"), (Py.AsString(mark["sid"]), Py.AsString(mark["session_id"])));
+        Assert.Equal((sid, FakeClaude.Uuid(1)), (Py.AsString(mark["sid"]), Py.AsString(mark["session_id"])));
     }
 
     [Fact]
     public void Running_chat_is_opened_again_without_a_launch()
     {
-        var (sid, _) = HomeCoordinator.Open(_home, _claude);
+        var (sid, _) = HomeCoordinator.Open(_home, new SessionClis([_claude]));
 
-        var again = HomeCoordinator.Open(_home, _claude);
+        var again = HomeCoordinator.Open(_home, new SessionClis([_claude]));
 
         Assert.Equal((sid, false), again);
         Assert.Single(_claude.Launched);
@@ -42,27 +42,27 @@ public sealed class HomeCoordinatorTests : IDisposable
     [Fact]
     public void Stopped_chat_is_resumed_with_its_conversation()
     {
-        var (sid, _) = HomeCoordinator.Open(_home, _claude);
+        var (sid, _) = HomeCoordinator.Open(_home, new SessionClis([_claude]));
         _claude.Stop(sid);
 
-        var (resumed, started) = HomeCoordinator.Open(_home, _claude);
+        var (resumed, started) = HomeCoordinator.Open(_home, new SessionClis([_claude]));
 
         Assert.True(started);
         Assert.Equal(sid, resumed);
         var resume = Assert.Single(_claude.Resumed);
         Assert.Null(Py.AsString(resume["prompt"]));
         Assert.Single(_claude.Launched);
-        Assert.Equal($"uuid-{sid}", Py.AsString(Mark()["session_id"]));
+        Assert.Equal(FakeClaude.Uuid(1), Py.AsString(Mark()["session_id"]));
     }
 
     [Fact]
     public void Failed_resume_starts_a_new_chat()
     {
-        var (sid, _) = HomeCoordinator.Open(_home, _claude);
+        var (sid, _) = HomeCoordinator.Open(_home, new SessionClis([_claude]));
         _claude.Stop(sid);
         _claude.FailResume = true;
 
-        var (fresh, started) = HomeCoordinator.Open(_home, _claude);
+        var (fresh, started) = HomeCoordinator.Open(_home, new SessionClis([_claude]));
 
         Assert.True(started);
         Assert.NotEqual(sid, fresh);
@@ -75,7 +75,7 @@ public sealed class HomeCoordinatorTests : IDisposable
     {
         _claude.FailLaunch = true;
 
-        Assert.Throws<AiflowError>(() => HomeCoordinator.Open(_home, _claude));
+        Assert.Throws<AiflowError>(() => HomeCoordinator.Open(_home, new SessionClis([_claude])));
         Assert.False(File.Exists(Path.Combine(_home, HomeCoordinator.MarkFile)));
     }
 
@@ -85,7 +85,7 @@ public sealed class HomeCoordinatorTests : IDisposable
         _claude.FailLaunch = true;
         _claude.LaunchOutput = "Workspace not trusted. Run `claude` in the folder once and accept the trust prompt, then retry.";
 
-        Assert.Throws<HomeCoordinator.NotTrustedError>(() => HomeCoordinator.Open(_home, _claude));
+        Assert.Throws<HomeCoordinator.NotTrustedError>(() => HomeCoordinator.Open(_home, new SessionClis([_claude])));
         Assert.False(File.Exists(Path.Combine(_home, HomeCoordinator.MarkFile)));
     }
 
@@ -94,7 +94,7 @@ public sealed class HomeCoordinatorTests : IDisposable
     {
         _claude.FailLaunch = true;
 
-        var e = Assert.ThrowsAny<AiflowError>(() => HomeCoordinator.Open(_home, _claude));
+        var e = Assert.ThrowsAny<AiflowError>(() => HomeCoordinator.Open(_home, new SessionClis([_claude])));
 
         Assert.IsNotType<HomeCoordinator.NotTrustedError>(e);
     }
@@ -102,7 +102,7 @@ public sealed class HomeCoordinatorTests : IDisposable
     [Fact]
     public void Open_writes_the_skill_into_the_home_folder()
     {
-        HomeCoordinator.Open(_home, _claude);
+        HomeCoordinator.Open(_home, new SessionClis([_claude]));
 
         var skill = Path.Combine(_home, ".claude", "skills", "aiflow-home", "SKILL.md");
         Assert.Equal(AppFiles.Text(AppFiles.HomeSkill), File.ReadAllText(skill));
@@ -113,7 +113,7 @@ public sealed class HomeCoordinatorTests : IDisposable
     {
         PyJson.Write(Path.Combine(_home, "config.json"), new JsonObject { ["coordinator_tool"] = "codex" });
         var codex = new FakeCodex(_home, home: _home);
-        var clis = new SessionClis(_claude, [codex.Cli]);
+        var clis = new SessionClis([_claude, codex.Cli]);
 
         var (sid, started) = HomeCoordinator.Open(_home, clis);
 

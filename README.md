@@ -124,7 +124,7 @@ claude plugin install aiflow@aiflow-local
 Then, once, in the project repository:
 
 ```bash
-aiflow init      # settings, CI template, permissions for background sessions
+aiflow init      # settings, CI template, permissions for the sessions
 aiflow doctor    # check the environment
 aiflow up        # start the service and the panel: http://127.0.0.1:8765/
 ```

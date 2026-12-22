@@ -379,6 +379,41 @@ public static partial class Transcripts
         return started.Where(p => !done.Contains(p.Key)).Select(p => p.Value).ToList();
     }
 
+    /// <summary>
+    /// Whether the last turn of the session ended with an answer: its last message is a finished one of the model
+    /// (<c>stop_reason</c>), not an API error, and no background command is awaited. An interrupted turn ends with a tool
+    /// call, a tool result or the message nobody answered. Without a transcript: false.
+    /// </summary>
+    public static bool TurnFinished(string? sessionId)
+    {
+        if (Path(sessionId) is not { } path || Tail(path, 400_000) is not { } tail)
+        {
+            return false;
+        }
+
+        foreach (var line in Enumerable.Reverse(Py.SplitLines(tail)))
+        {
+            if (!PyJson.TryParse(line, out var node) || node is not JsonObject row || Py.Truthy(row["isSidechain"])
+                || Py.Truthy(row["isMeta"]) || Py.AsString(row["type"]) is not ("user" or "assistant") || row["message"] is not JsonObject message)
+            {
+                continue;
+            }
+
+            if (Py.AsString(row["type"]) == "assistant")
+            {
+                return Py.AsString(message["stop_reason"]) is "end_turn" or "stop_sequence" && !Py.Truthy(row["isApiErrorMessage"])
+                    && PendingBackground(sessionId).Count == 0;
+            }
+
+            if (Py.AsString(message["content"]) is not { } said || !LocalCommand().IsMatch(said))
+            {
+                return false;
+            }
+        }
+
+        return false;
+    }
+
     /// <summary><c>tool_line</c>: a tool call in one line: the name and the most telling argument.</summary>
     public static string ToolLine(string name, JsonObject args)
     {
@@ -807,6 +842,10 @@ public static partial class Transcripts
 
     [GeneratedRegex(@"<task-id>(\w+)</task-id>")]
     private static partial Regex BackgroundDone();
+
+    // a command of Claude Code itself (/model, /exit) and its output: no turn of the model
+    [GeneratedRegex(@"^\s*<(command-name|local-command-)")]
+    private static partial Regex LocalCommand();
 
     [GeneratedRegex(@"^[0-9A-Za-z_-]{4,64}$")]
     private static partial Regex AgentId();

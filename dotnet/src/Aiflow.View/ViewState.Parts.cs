@@ -781,9 +781,9 @@ public static partial class ViewState
         },
     };
 
-    // the state of a Claude session for the panel: working, waiting (a question, blocked), idle (it finished its turn
-    // and lives on: claude attach opens it) or ended (gone, stopped). The list of the background sessions keeps a
-    // session after its turn ends, so being listed is not being at work.
+    // the state of a task session for the panel: working, waiting (a question, blocked), idle (it finished its turn and
+    // takes the next one) or ended (gone, stopped). The list of the sessions keeps a session after its turn ends, so
+    // being listed is not being at work.
     private static string LiveState(JsonObject? sessions, string sid)
     {
         var live = Obj(sessions?[sid]);

@@ -107,13 +107,12 @@ function conPicker(c, item, roleText) {
   return btn + `<div class="cpick" role="listbox" aria-label="${T("Сессии задачи", "The task's sessions")}">${rows}</div>`;
 }
 // Режим консоли по макету: live — идёт (с «Прервать»), idle — сессия ждёт хода (ввод открыт, без «Прервать»), ask — ждёт
-// ответа, elsewhere — открыта в другом окне, ended — завершена (последний экран остаётся в терминале), none — сессии ещё нет;
+// ответа, ended — завершена (последний экран остаётся в терминале), none — сессии ещё нет;
 // connect и error — подключение и обрыв связи (их в макете нет)
 function conMode(c, cls) {
   if (c.state === "none") return "none";
   if (c.conn === "connecting") return "connect";
   if (c.conn === "error") return "error";
-  if (c.state === "elsewhere") return "elsewhere";
   if (c.state === "exited") return "ended";
   return cls === "wait" ? "ask" : cls === "run" ? "live" : "idle";
 }
@@ -136,7 +135,6 @@ function conTermInfo(c) {
   if (c.kind === "chat") return Object.assign({ role }, chatInfo(c));
   if (c.conn === "connecting") return { role, st: T("подключение…", "connecting…"), cls: "" };
   if (c.conn === "error") return { role, st: T("нет связи", "disconnected"), cls: "fail" };
-  if (c.state === "elsewhere") return { role, st: T("открыта в другом окне", "open in another window"), cls: "" };
   if (c.state === "exited") return { role, st: T("завершена", "ended"), cls: c.exitCode ? "fail" : "" };
   if (cur && cur.waiting) return { role, st: T("ждёт ответа", "waiting for your answer"), cls: "wait" };
   return { role, st: T("идёт", "running"), cls: "run" };
@@ -228,7 +226,7 @@ export function conPaint() {
   // нет, и кнопка остаётся в шапке (координатор aiflow открывается только в панели)
   if (!c.task && c.project !== CON_HOME && c.state !== "none") {
     const ext = T("Открыть во внешнем терминале", "Open in an external terminal");
-    acts.push(`<button type="button" class="cic" data-cact="external" aria-label="${ext}" title="${T("Открыть во внешнем терминале (claude attach)", "Open in an external terminal (claude attach)")}">${conIcon(CON_EXT, 16)}</button>`);
+    acts.push(`<button type="button" class="cic" data-cact="external" aria-label="${ext}" title="${ext}">${conIcon(CON_EXT, 16)}</button>`);
   }
   if (CON_WIN) {
     acts.push(`<button type="button" class="cbtn" data-cact="dock" title="${T("Вернуть консоль во вкладку панели и закрыть это окно", "Put the console back into a panel tab and close this window")}"${S.conDocking ? " disabled" : ""}>${T("Вернуть в панель", "Back to the panel")}</button>`);
@@ -242,11 +240,6 @@ export function conPaint() {
   }
   setHTML($("chead"), `<span class="cdot ${cls}"></span>${name}${conPicker(c, item, roleText)}`
     + `<span class="cstate ${cls}">${st}</span><span class="cacts">${acts.join("")}</span>`);
-  const bar = $("cbar");
-  bar.hidden = c.state !== "elsewhere" || c.conn === "error";
-  setHTML(bar, bar.hidden ? "" : `<span class="txt">${T("Сессия открыта в другом окне. Здесь видно, что она делает; писать можно, только забрав её сюда.",
-    "The session is open in another window. You can see here what it does; to write to it, take it over here.")}</span>`
-    + `<button type="button" class="s" data-cact="again">${T("Забрать сюда", "Take it here")}</button>`);
   const note = $("cnote");
   const ntext = c.kind === "trust" && c.state === "running" ? T("Claude Code ещё не доверяет папке aiflow: ответьте на запрос в консоли ниже — координатор откроется сам",
       "Claude Code does not trust the aiflow folder yet: answer the prompt in the console below — the coordinator opens by itself")
@@ -267,7 +260,7 @@ export function conPaint() {
   if (c.state === "none" && waits.length) setHTML(note, `<span class="sys">◆ ${esc(T("Не начнётся, пока не готова: ", "Does not start until this is ready: ") + waits.join(", "))}</span>`);
   else note.textContent = ntext;
   if (c.term) {
-    c.term.options.disableStdin = !live;  // в другом окне и после конца консоль только для чтения
+    c.term.options.disableStdin = !live;  // после конца консоль только для чтения
     // вкладку только что показали в активном окне: размер программы — этого окна (перерисовка той же вкладки — нет)
     const shownNow = conShownKey !== c.key;
     conShownKey = c.key;
@@ -293,7 +286,6 @@ export function conActivate() {
 function conWinGone() {
   $("stepsbody").hidden = true;
   $("cbody").hidden = false;
-  $("cbar").hidden = true;
   document.title = "aiflow";
   const note = $("cnote");
   if (!CON.gone) {  // список консолей ещё не пришёл
@@ -364,8 +356,8 @@ function conRevive(c) {
 // вкладка сама переходит к продолжению. open_session идёт со старым sid: служба ответит moved (и покажется тост);
 // Без продолжения (задача кончилась или ждёт) open_session не зовём — он запустил бы claude --resume: вкладка остаётся
 // в терминале, «завершена» с «Продолжить». Консоль resume (её открыли «Продолжить») не трогаем. Раз на sid.
-// Сессия ждёт хода (idle: ход кончился, она жива): вкладка attach остаётся, пока claude attach идёт, а когда он
-// закончился сам (exited или elsewhere) — один раз открывает ту же сессию заново (open_session).
+// Сессия ждёт хода (idle: ход кончился, она жива): вкладка attach остаётся, пока её программа идёт, а когда она
+// закончилась сама — один раз открывает ту же сессию заново (open_session).
 async function conFollow(c, t) {
   if (!t || !c.sid || c.kind === "reviewer") return;
   const items = ssItems(t);
@@ -373,16 +365,7 @@ async function conFollow(c, t) {
   const old = c.sid;
   // each reason is logged once per sid (skipLog), so the log shows why a tab did not switch without a line per tick
   const skip = (why) => { if (c.skipLog !== old + why) { c.skipLog = old + why; conLog("follow", c, { why: "skipped: " + why, item: me ? me.state : null }); } };
-  if (c.followed === c.sid) {
-    // the reattach of an idle session ended by itself again: settle as «завершена» + «Продолжить», not as «в другом окне»
-    if (me && me.state === "idle" && c.kind === "attach" && !c.busy && c.state === "elsewhere") {
-      c.state = "exited";
-      conLog("follow", c, { why: "idle, reattach ended: exited", item: me.state });
-      conSave();
-      conPaint();
-    }
-    return skip("already followed");
-  }
+  if (c.followed === c.sid) return skip("already followed");
   if (!me) return skip("no session item");
   const idle = me.state === "idle";
   if (!idle && me.state !== "ended" && me.state !== "failed") return skip("session is running");
@@ -390,7 +373,7 @@ async function conFollow(c, t) {
     if (c.kind !== "attach") return skip("not an attach tab");
     if (c.busy) return skip("busy");
     if (c.terminal && c.state === "running") return skip("attach still running");  // пользователь смотрит в сессию, которая ждёт хода
-    if (c.state !== "exited" && c.state !== "elsewhere") return skip("terminal not ended");
+    if (c.state !== "exited") return skip("terminal not ended");
   } else if (!items.some(x => x.kind === "claude" && x.continues === old)) {
     if (c.kind !== "attach") return skip("not an attach tab");
   } else {
@@ -411,7 +394,6 @@ async function conFollow(c, t) {
   }
   // сессия кончилась без продолжения: терминал остаётся с последним экраном, «завершена» и «Продолжить»
   conLog("follow", c, { why: "no continuation", item: me.state });
-  if (c.state === "elsewhere") c.state = "exited";
   conSave();
   conPaint();
 }

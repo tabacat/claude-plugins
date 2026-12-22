@@ -35,6 +35,10 @@ public sealed class DoctorTests : CliCase
 
     private bool LsRemoteFinds { get; set; } = true;
 
+    private const string Min = Aiflow.Tools.Sessions.ClaudeHolderCli.MinVersion;
+
+    private string ClaudeVersion { get; set; } = Min + " (Claude Code)\n";
+
     [Fact]
     public void EverythingInPlacePasses()
     {
@@ -44,12 +48,22 @@ public sealed class DoctorTests : CliCase
         Assert.Equal($"✓ движок: dotnet — {CommandLine![^1]} (aiflow {BuildInfo.Current})", lines[0]);
         Assert.Equal(["✓ git", "✓ gh", "✓ claude", "✓ opencode /opt/oc", "✓ .aiflow/config.json", "✓ review_identity: self",
             "✓ reviewer_tool: opencode", "✓ reviewer_model в .aiflow/config.json", "✓ gh авторизован",
-            "✓ метки GitHub: " + string.Join(", ", OnGitHub), "✓ agent view (claude agents --json)", $"✓ ветка {BaseBranch} на origin"],
+            "✓ метки GitHub: " + string.Join(", ", OnGitHub), $"✓ Claude Code {Min} или новее", $"✓ ветка {BaseBranch} на origin"],
             lines[1..13]);
         Assert.DoesNotContain(lines, l => l.Contains("python", StringComparison.OrdinalIgnoreCase));
         Assert.All(lines[13..], l => Assert.StartsWith("• .aiflow/config.json: ", l, StringComparison.Ordinal));
         Assert.Equal(0, code);
-        Assert.Contains(Runner.Calls, c => c.Cmd is ["claude", "agents", "--json", "--cwd", var r] && r == Root);
+    }
+
+    [Theory]
+    [InlineData("2.1.3 (Claude Code)\n", "найден 2.1.3")]
+    [InlineData("", "claude --version не ответил")]
+    public void ClaudeCodeThatIsTooOldForTheHolderFails(string answer, string why)
+    {
+        ClaudeVersion = answer;
+        var (code, stdout, _) = Run("doctor");
+        Assert.Equal(1, code);
+        Assert.Contains($"✗ Claude Code {Min} или новее — {why}; claude update", Lines(stdout));
     }
 
     [Fact]
@@ -194,7 +208,7 @@ public sealed class DoctorTests : CliCase
     {
         ["gh", "label", "list", ..] => RecordingRunner.Result(call, 0,
             PyJson.Dumps(new JsonArray([.. OnGitHub.Select(n => (JsonNode)new JsonObject { ["name"] = n })]))),
-        ["claude", "agents", ..] => RecordingRunner.Result(call, 0, "[]\n"),
+        ["claude", "--version"] => RecordingRunner.Result(call, 0, ClaudeVersion),
         ["git", "ls-remote", ..] => RecordingRunner.Result(call, 0, LsRemoteFinds ? $"abc\trefs/heads/{BaseBranch}\n" : string.Empty),
         [_, "auth", "token", ..] => RecordingRunner.Result(call, 1, stderr: "no account\n"),
         _ => RecordingRunner.Result(call),

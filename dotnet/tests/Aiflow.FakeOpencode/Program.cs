@@ -14,7 +14,7 @@ using System.Text;
 // Two more modes stand in for a dev server of `aiflow serve`; they do not read stdin:
 //   --listen <port>       accepts connections on 127.0.0.1:<port> until it is killed
 //   --print <args…>       prints "args: <args…>" and ends with 1
-// One more stands in for `claude attach` in a terminal of the panel:
+// One more stands in for the console of a session in a terminal of the panel:
 //   --pty                 prints "ready", then answers each input line: "size" prints "size <cols>x<rows>" of the
 //                         terminal, "exit <code>" ends with the code, any other line prints "echo:<line>"
 
