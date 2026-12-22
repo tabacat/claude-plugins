@@ -39,7 +39,10 @@ public static partial class Models
     /// </summary>
     public static string? CheckModelField(string field, JsonNode? value)
     {
-        var v = Py.Str(Py.Or(value, JsonValue.Create(string.Empty))).Trim();
+        var isContext = field.EndsWith("_context", StringComparison.Ordinal);
+        // a context size of 0, false or [] is a wrong value, not "as the project settings say"
+        var given = isContext && value is not null ? value : Py.Or(value, JsonValue.Create(string.Empty));
+        var v = Py.Str(given).Trim();
         if (v.Length == 0 || v.ToLowerInvariant() is "default" or "по умолчанию" or "none")
         {
             return null;
@@ -56,7 +59,7 @@ public static partial class Models
             return v.ToLowerInvariant();
         }
 
-        if (field == "context" || field.EndsWith("_context", StringComparison.Ordinal))
+        if (isContext)
         {
             return ContextSize(v) ?? throw new AiflowError(Lang.L(
                 $"{field}: размер окна контекста — число токенов от 100000 до 1000000, можно с k или m (200k, 1M), а не {Py.Repr(v)}",

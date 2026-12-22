@@ -42,6 +42,14 @@ public sealed class ModelsAndStatesTests
         Assert.Contains("planner_context", e.Message, StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData("0")]
+    [InlineData("false")]
+    [InlineData("[]")]
+    [InlineData("{}")]
+    public void CheckModelFieldRefusesAFalsyJsonValueAsAContextSize(string json) =>
+        Assert.Throws<AiflowError>(() => Models.CheckModelField("worker_context", JsonNode.Parse(json)));
+
     [Fact]
     public void ContextChoiceTakesTheTaskBeforeTheProject()
     {
