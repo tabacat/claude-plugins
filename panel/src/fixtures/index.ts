@@ -1,16 +1,23 @@
 // Example data and a panel without a backend, for stories and tests.
 import { lang } from "../lib/lang.svelte.ts";
 import { Panel, type PanelOptions } from "../lib/panel.svelte.ts";
-import type { Mode, PanelState } from "../lib/types.ts";
+import type { Mode, PanelState, ProjectNode } from "../lib/types.ts";
 import board from "./board.ts";
+import goal from "./goal.ts";
+import goaldeciding from "./goaldeciding.ts";
+import goalhuman from "./goalhuman.ts";
+import goalout from "./goalout.ts";
+import goalreached from "./goalreached.ts";
 import noprojects from "./noprojects.ts";
+import rows from "./rows.ts";
 
-const CAPTURED = { board, noprojects };
+const CAPTURED = { board, noprojects, rows, goal, goalhuman, goalout, goaldeciding, goalreached };
 export type FixtureName = keyof typeof CAPTURED;
 
-const NODES = [
-  { id: "n1", name: "office" },
-  { id: "n2", name: "laptop" },
+/** The second node has been off for three hours. */
+const NODES = (): ProjectNode[] => [
+  { id: "n1", name: "office", online: true, last_seen: new Date().toISOString(), plugin_version: "3.4.0" },
+  { id: "n2", name: "laptop", online: false, last_seen: new Date(Date.now() - 3 * 3_600_000).toISOString(), plugin_version: "3.3.2" },
 ];
 
 /** A copy whose dates are as far from the present as they were from the moment of the capture. */
@@ -30,8 +37,9 @@ export function fixture(name: FixtureName, mode: Mode = "local"): PanelState {
   delete state.node;
   delete state.limits;
   delete state.project_groups;
+  const nodes = NODES();
   state.projects.forEach((project, index) => {
-    project.node = NODES[index % NODES.length]!;
+    project.node = nodes[index % nodes.length]!;
     project.key = `${project.node.id}/${project.key}`;
     delete project.root;
   });

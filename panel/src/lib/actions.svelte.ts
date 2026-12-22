@@ -192,7 +192,7 @@ export class Actions {
 
 /** The dependent tasks of this project that a cancel takes with it. One of another project is written as `project/task`. */
 function cancelledAlong({ action, value }: ActionRequest): string[] {
-  if (action !== "cancel" || !value) return [];
+  if (action !== "cancel" || typeof value !== "string") return [];
   const { confirmed } = (parseJson(value) ?? {}) as { confirmed?: unknown[] };
   return (confirmed ?? []).map(String).filter((id) => !id.includes("/"));
 }

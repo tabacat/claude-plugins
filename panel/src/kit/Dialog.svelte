@@ -32,7 +32,7 @@
 
   onMount(() => {
     const before = document.activeElement as HTMLElement | null;
-    const first = box.querySelector<HTMLElement>("[data-autofocus], textarea, input:not([type=checkbox]), select, [data-submit]") ?? focusable()[0];
+    const first = box.querySelector<HTMLElement>("[data-autofocus], textarea, input:not([type=checkbox]), select, [data-submit]:not(:disabled)") ?? focusable()[0];
     first?.focus();
     return () => before?.isConnected && before.focus();
   });

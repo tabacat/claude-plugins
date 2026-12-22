@@ -2,8 +2,11 @@
 import { writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import type { PanelState } from "../src/lib/types.ts";
 
-const SCENARIOS = ["board", "noprojects"];
+const SCENARIOS = ["board", "noprojects", "rows"];
+/** The board with a goal in each of its states: only the project with the goal, the others are those of "board". */
+const GOALS = ["goal", "goalhuman", "goalout", "goaldeciding", "goalreached"];
 const backend = process.env.AIFLOW_PANEL_URL || "http://127.0.0.1:8766";
 
 /** The demo names a folder in the home of the person who runs it: the fixtures are public. */
@@ -14,10 +17,17 @@ function withoutHome(value: unknown): unknown {
   return value;
 }
 
-for (const name of SCENARIOS) {
+function onlyGoal(state: PanelState): PanelState {
+  const projects = state.projects.filter((project) => project.tasks?.some((task) => task.goal_info));
+  if (!projects.length) throw new Error("the demo has no goal in this scenario");
+  return { ...state, limits: null, project_groups: [], projects: projects.map((project) => ({ ...project, events: [], stats: null })) };
+}
+
+for (const name of [...SCENARIOS, ...GOALS]) {
   const answer = await fetch(`${backend}/api/state`, { headers: { cookie: `aiflow_demo=${name}` } });
   if (!answer.ok) throw new Error(`${backend}/api/state: ${answer.status}`);
-  const state = JSON.stringify(withoutHome(await answer.json()), null, 1);
+  const captured = withoutHome(await answer.json()) as PanelState;
+  const state = JSON.stringify(GOALS.includes(name) ? onlyGoal(captured) : captured, null, 1);
   const file = path.join(import.meta.dirname, "..", "src", "fixtures", `${name}.ts`);
   await writeFile(
     file,
