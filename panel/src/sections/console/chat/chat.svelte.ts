@@ -13,7 +13,7 @@ import { HOME } from "../session.ts";
 import { answerValue, emptyDraft, pick, questionsOf, stepOf, writeOwn, type Draft } from "./answers.ts";
 import { contextInfo } from "./context.ts";
 import { eventKey, pendingAsk } from "./feed.ts";
-import type { AskEvent, History, SessionEvent, SessionStatus } from "./types.ts";
+import type { AskEvent, History, QueuedMessage, SessionEvent, SessionStatus } from "./types.ts";
 
 const HISTORY_RETRY_MS = 3000;
 const STREAM_RETRY_MS = 2000;
@@ -33,6 +33,8 @@ export class Chat {
   text = $state("");
   files = $state.raw<File[]>([]);
   sending = $state(false);
+  /** The id of the message that is being taken back. */
+  unsending = $state<string | null>(null);
   /** The tool cards that are open, and those that show their whole output. */
   readonly open = new SvelteSet<string>();
   readonly whole = new SvelteSet<string>();
@@ -78,6 +80,7 @@ export class Chat {
       this.text = "";
       this.files = [];
       this.sending = false;
+      this.unsending = null;
     }
     Object.assign(this, { sid, events: [], status: null, contextOpen: false, wantedWindow: null, phase: sid ? "loading" : "none" });
     this.#at.clear();
@@ -206,6 +209,19 @@ export class Chat {
   answer(ask: AskEvent): Promise<boolean> {
     const value = { sid: this.sid!, ...answerValue(ask, this.draftOf(ask)) };
     return this.#act({ action: "session_answer", value }, T("Ответ не ушёл: ", "The answer was not sent: "));
+  }
+
+  /** Takes back a message that waits for a pause of the agent: its text returns into the input field. */
+  async unsend(message: QueuedMessage): Promise<void> {
+    const { sid } = this;
+    if (this.unsending || !sid) return;
+    this.unsending = message.id;
+    const done = await this.#post({ action: "session_unsend", value: { sid, id: message.id } }, T("Не отозвано: ", "Not taken back: "));
+    if (this.sid !== sid) return;
+    this.unsending = null;
+    if (!done) return;
+    this.text = this.text.trim() ? `${message.text}\n${this.text}` : message.text;
+    if (this.status) this.status = { ...this.status, queued: this.status.queued?.filter((m) => m.id !== message.id) };
   }
 
   interrupt(): Promise<boolean> {

@@ -220,7 +220,7 @@ test("a message that the running turn does not take is named in the log, and the
     return "end_turn";
   });
   await until(() => r.fake.prompts().length === 1);
-  await r.holder.send("and this", "panel");
+  await r.holder.send("and this", "queue");
   await until(() => r.of("system").length === 1);
   expect(r.of("system")[0]).toMatchObject({ code: "message_not_delivered" });
   expect(String(r.of("system")[0].text)).toContain("and this");

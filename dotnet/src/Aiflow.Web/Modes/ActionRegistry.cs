@@ -101,6 +101,7 @@ public static class ActionRegistry
         new("finish_tools_setup", false, ActionNeed.None),
         // a session in a holder, found by its sid (also a session of the home folder): send, answer, stop, continue
         new("session_send", false, ActionNeed.None),
+        new("session_unsend", false, ActionNeed.None),
         new("session_answer", false, ActionNeed.None),
         new("session_interrupt", false, ActionNeed.None),
         new("session_continue", false, ActionNeed.None),

@@ -191,12 +191,53 @@ describe("the chat", () => {
   test("a new event leaves the DOM of the other rows", async () => {
     await open();
     const rows = () => [...screen.getByRole("log").firstElementChild!.children];
+    await fireEvent.click(screen.getByRole("button", { name: /command/ })); // the calls stand under one line
     const before = rows();
     await fireEvent.click(screen.getByRole("button", { name: /^read/ }));
     await come(event({ kind: "text", id: "new", text: "one more", seq: 1000 }));
     expect(rows()).toHaveLength(before.length + 1);
     before.forEach((row, i) => expect(rows()[i]).toBe(row));
     expect(screen.getByRole("button", { name: /^read/ }).getAttribute("aria-expanded")).toBe("true");
+  });
+
+  const call = (id: string, more = {}) => event({ kind: "tool", id, name: "Bash", title: `call ${id}`, status: "done", output: `output ${id}`, ...more });
+  const expanded = (name: RegExp) => screen.getByRole("button", { name }).getAttribute("aria-expanded");
+
+  test("an open card stays open when the next call joins it", async () => {
+    await open(history([event({ kind: "turn_start" }), call("a")], { status: "running" }));
+    await fireEvent.click(screen.getByRole("button", { name: /call a/ }));
+    await come(call("b", { status: "running" }));
+    expect(screen.getAllByRole("button", { name: /call b/ })).toHaveLength(2); // the line of the run and the card
+    expect(expanded(/call a/)).toBe("true");
+    await come(call("b"));
+    expect(expanded(/^Ran 2 commands/)).toBe("true");
+    await fireEvent.click(screen.getByRole("button", { name: /^Ran 2 commands/ }));
+    expect(screen.queryByRole("button", { name: /call a/ })).toBeNull();
+  });
+
+  test("the end of a turn folds its work, but not under the eyes of a reader", async () => {
+    const work = () => [event({ kind: "turn_start" }), call("a"), event({ kind: "text", text: "done" })];
+    await open(history(work(), { status: "running" }));
+    await come(event({ kind: "turn_end", reason: "stop" }));
+    expect(expanded(/^Worked for/)).toBe("false");
+    expect(screen.queryByRole("button", { name: /call a/ })).toBeNull();
+    expect(screen.getByText("done")).toBeTruthy();
+
+    await fireEvent.click(screen.getByRole("button", { name: /^Worked for/ }));
+    expect(screen.getByRole("button", { name: /call a/ })).toBeTruthy();
+
+    const log = screen.getByRole("log");
+    Object.defineProperty(log, "scrollHeight", { value: 5000 });
+    await fireEvent.scroll(log); // the end is far below
+    for (const one of [event({ kind: "turn_start" }), call("c"), event({ kind: "turn_end", reason: "stop" })]) await come(one);
+    expect(expanded(/call c/)).toBe("false"); // the card itself is closed, but in view
+  });
+
+  test("a card named by the description of a command shows the command when it opens", async () => {
+    await open(history([call("a", { title: "Run the tests", input: { command: "npm test", description: "Run the tests" } })]));
+    expect(screen.queryByText("npm test")).toBeNull();
+    await fireEvent.click(screen.getByRole("button", { name: /Run the tests/ }));
+    expect(screen.getByText("npm test")).toBeTruthy();
   });
 
   test("a question of two parts is answered in the card", async () => {
@@ -254,6 +295,18 @@ describe("the chat", () => {
       expect(await paste([picture()], "hello")).toBe(true);
       expect(chat.files).toEqual([]);
     });
+  });
+
+  test("a message that waits is taken back into the input field", async () => {
+    await open(history([], { status: "running", queued: [{ id: "m1", text: "first" }, { id: "m2", text: "second" }] }));
+    const field = screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Message to the session" });
+    await fireEvent.input(field, { target: { value: "draft" } });
+    await fireEvent.click(screen.getAllByRole("button", { name: "Take back" })[0]!);
+    await settle();
+    expect(service.actions).toMatchObject([{ action: "session_unsend", value: { id: "m1" } }]);
+    expect(field.value).toBe("first\ndraft");
+    expect(screen.queryByText("first")).toBeNull();
+    expect(screen.getByText("second")).toBeTruthy();
   });
 
   test("the text of a model and of a tool never becomes markup", async () => {

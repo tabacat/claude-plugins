@@ -26,6 +26,17 @@ Rules for a reader:
   `turn_end` belong to it.
 - A field that the reader does not know is ignored. A change that a reader of version 1 cannot ignore is version 2.
 
+## Messages that wait
+
+A message of the user (`source: panel`) that comes during a turn waits in the holder until the agent can take it: until the
+tools of the step have ended, or until the end of the turn when the agent takes nothing before (ACP agents that do not steer).
+Only then it is in the log as a `user` line. During a compaction every message waits for its end.
+
+- `queued` of the record: the messages that wait, `{ id, text, source }`, in order. What waited in a holder that was killed
+  goes to the next one first.
+- The command `{ "cmd": "unsend", "id": … }` takes one back; the reply has its `text`. When the message is on its way, the
+  reply is an error.
+
 ## The compaction threshold
 
 The record of the session holds the threshold in tokens:

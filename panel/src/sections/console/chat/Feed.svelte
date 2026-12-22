@@ -3,14 +3,19 @@
   import { ROLES } from "./roles.ts";
   import AskCard from "./AskCard.svelte";
   import type { Chat } from "./chat.svelte.ts";
-  import { feedRows } from "./feed.ts";
+  import Dots from "./Dots.svelte";
+  import { feedRows, runKey, toolArgument, type ToolItem } from "./feed.ts";
   import Markdown from "./Markdown.svelte";
   import ToolCard from "./ToolCard.svelte";
+  import type { ToolEvent } from "./types.ts";
+  import { workSummary, workTime } from "./work.ts";
+  import WorkRow from "./WorkRow.svelte";
 
   /** What was said and done in the session. It follows its end while the user has not scrolled up. */
   let { chat, role, note }: { chat: Chat; role: string; note: string } = $props();
   const NEAR = 40;
-  const rows = $derived(feedRows(chat.events));
+  const all = $derived(feedRows(chat.events, chat.status?.status === "running" || chat.status?.status === "waiting"));
+  const rows = $derived(all.filter((row) => !row.fold || chat.open.has(row.fold)));
   const who = $derived(ROLES[role] ? role : "worker");
   const name = $derived(ROLES[who]!());
   let atEnd = true;
@@ -18,6 +23,24 @@
   function toggle(set: Set<string>, key: string) {
     if (!set.delete(key)) set.add(key);
   }
+
+  /** The only call of a run: when the next one joins it, the open card stays in view. */
+  function toggleOnly(key: string) {
+    toggle(chat.open, key);
+    if (chat.open.has(key)) chat.open.add(runKey(key));
+    else chat.open.delete(runKey(key));
+  }
+
+  /** The turn ends while the user reads its work further up: that work stays open. */
+  let lastFold: string | undefined;
+  $effect.pre(() => {
+    const fold = all.findLast((row) => row.kind === "fold")?.key;
+    if (fold && fold !== lastFold && !atEnd) chat.open.add(fold);
+    lastFold = fold;
+  });
+
+  const lines = (tools: ToolItem[], key: "added" | "removed") =>
+    tools.reduce((sum, { tool }) => sum + (tool.diff ?? []).reduce((own, file) => own + (file[key] || 0), 0), 0);
 
   /** New rows, an opened card and another size of the window all move the end. */
   function followEnd(feed: HTMLElement) {
@@ -28,6 +51,28 @@
   }
 </script>
 
+{#snippet card({ key, tool }: ToolItem, ontoggle: () => void)}
+  <ToolCard {tool} open={chat.open.has(key)} whole={chat.whole.has(key)} {ontoggle} onwhole={() => chat.whole.add(key)} />
+{/snippet}
+{#snippet changed(added: number, removed: number)}
+  {#if added || removed}<span class="lines"><span class="plus">+{added}</span>{" "}<span class="minus">−{removed}</span></span>{/if}
+{/snippet}
+{#snippet run(key: string, tools: ToolItem[], live: ToolEvent | null)}
+  {#if tools.length === 1}
+    {@render card(tools[0]!, () => toggleOnly(tools[0]!.key))}
+  {:else}
+    <WorkRow open={chat.open.has(key)} failed={tools.at(-1)!.tool.status === "error"} ontoggle={() => toggle(chat.open, key)}>
+      {#if live}
+        <span class="tool">{live.name}</span><code>{toolArgument(live)}</code><Dots label={T("идёт", "running")} />
+      {:else}
+        <span>{workSummary(tools.map(({ tool }) => tool))}</span>{@render changed(lines(tools, "added"), lines(tools, "removed"))}
+      {/if}
+    </WorkRow>
+    {#if chat.open.has(key)}
+      {#each tools as item (item.key)}{@render card(item, () => toggle(chat.open, item.key))}{/each}
+    {/if}
+  {/if}
+{/snippet}
 {#snippet pill(text: string, tone: string)}<div class={["pill", tone]}><span>{text}</span></div>{/snippet}
 
 <div class="feed" role="log" aria-live="polite" {@attach followEnd}
@@ -47,12 +92,15 @@
             {#if row.model || row.effort}<span class="model">{[row.model, row.effort].filter(Boolean).join(" · ")}</span>{/if}
           </div>
         {:else if row.kind === "user"}
-          <div class="user"><div>{row.text}</div></div>
+          <div class={["user", { own: row.own }]}><div>{row.text}</div></div>
         {:else if row.kind === "text"}
           <Markdown text={row.text} />
-        {:else if row.kind === "tool"}
-          <ToolCard tool={row.tool} open={chat.open.has(row.key)} whole={chat.whole.has(row.key)} ontoggle={() => toggle(chat.open, row.key)}
-            onwhole={() => chat.whole.add(row.key)} />
+        {:else if row.kind === "fold"}
+          <WorkRow open={chat.open.has(row.key)} ruled ontoggle={() => toggle(chat.open, row.key)}>
+            <span>{T("Работал", "Worked for")} {workTime(row.ms)}</span>
+          </WorkRow>
+        {:else if row.kind === "tools"}
+          {@render run(row.key, row.tools, row.live)}
         {:else if row.kind === "ask"}
           <AskCard {chat} ask={row.ask} answer={row.answer} />
         {:else}
@@ -73,6 +121,7 @@
     max-width: 82%; background: var(--tip-bg); color: var(--tip-ink); border-radius: 14px 14px 4px 14px; padding: 8px 12px; white-space: pre-wrap;
     overflow-wrap: anywhere;
   }
+  .user.own div { background: color-mix(in srgb, var(--ink) 11%, transparent); color: var(--ink); }
   .role { display: flex; align-items: center; gap: 8px; margin-top: 6px; font-size: 12.5px; }
   .avatar { flex: none; width: 22px; height: 22px; border-radius: 50%; font-size: 11.5px; font-weight: 650; display: inline-flex; align-items: center; justify-content: center; }
   .planner { background: var(--goal); color: var(--on-goal); }
@@ -81,6 +130,12 @@
   .coordinator { background: var(--wait-fill); color: var(--wait-text); }
   .who { font-weight: 600; }
   .model { color: var(--muted); }
+  .tool { flex: none; font-weight: 600; }
+  code { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  code, .lines { font: 12px/1.4 "JetBrains Mono", var(--mono); }
+  .lines { flex: none; }
+  .plus { color: var(--ok-text); }
+  .minus { color: var(--fail-text); }
   .pill { display: flex; justify-content: center; }
   .pill span { background: var(--surface-2); color: var(--ink-2); border-radius: 999px; padding: 3px 12px; font-size: 12px; }
   .system span { background: var(--goal-fill); color: var(--goal-text); }

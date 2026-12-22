@@ -640,6 +640,7 @@ public static class DemoFixture
         ["window_setting"] = string.Empty,
         ["compact"] = true,
         ["compacting"] = false,
+        ["queued"] = new JsonArray(),
         ["live"] = true,
     };
 

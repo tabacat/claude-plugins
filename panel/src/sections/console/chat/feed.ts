@@ -2,15 +2,27 @@
 import { T } from "../../../lib/lang.svelte.ts";
 import type { AnswerEvent, AskEvent, SessionEvent, SessionStatus, ToolEvent } from "./types.ts";
 
-/** `key` stays with the row: a new event draws only its own row. */
-export type Row = { key: string } & (
+/** A tool call with the key of its card. */
+export interface ToolItem {
+  key: string;
+  tool: ToolEvent;
+}
+
+/** `key` stays with the row: a new event draws only its own row. `fold`: the row shows only while the fold with this key is open. */
+export type Row = { key: string; fold?: string } & (
   | { kind: "head"; model: string | null; effort: string | null }
-  | { kind: "user"; text: string }
+  | { kind: "user"; text: string; own: boolean }
   | { kind: "text"; text: string }
-  | { kind: "tool"; tool: ToolEvent }
+  /** The calls with nothing said between them. `live`: the one that runs now. */
+  | { kind: "tools"; tools: ToolItem[]; live: ToolEvent | null }
+  /** The work of a finished turn, and how long it took. */
+  | { kind: "fold"; ms: number }
   | { kind: "ask"; ask: AskEvent; answer: AnswerEvent | undefined }
   | { kind: "pill"; text: string; tone: "" | "system" | "error" }
 );
+
+/** The key under which a run of calls is open or closed: that of its first call, so it stays when the run grows. */
+export const runKey = (firstKey: string): string => `g${firstKey}`;
 
 /** A later event with the same key replaces the earlier one in its place. */
 export const eventKey = (event: SessionEvent): string => (event.id ? `i${event.kind}:${event.id}` : `s${event.seq}`);
@@ -25,17 +37,51 @@ export function pendingAsk(events: SessionEvent[], status: SessionStatus | null)
   return events.findLast((event): event is SessionEvent & AskEvent => event.kind === "ask" && !answers.has(event.id!)) ?? null;
 }
 
-export function feedRows(events: SessionEvent[]): Row[] {
+/** A turn, or the part of it after a message of the user. */
+interface Stretch {
+  turn: number;
+  rows: Row[];
+  start: number;
+  end: number;
+  /** How long it waited for answers of the user. */
+  waited: number;
+  /** The turn came to its own end. One that was stopped or broke stays open to view until the next turn starts. */
+  settled: boolean;
+}
+
+/** The work goes under one line; what was said last, the questions and the notices stay. */
+function folded({ rows, start, end, waited }: Stretch): Row[] {
+  const first = rows.findIndex((row) => row.kind === "tools" || row.kind === "text");
+  if (!rows.some((row) => row.kind === "tools")) return rows;
+  const answer = rows.findLast((row) => row.kind === "text");
+  const key = `f${rows[first]!.key}`;
+  const out = rows.map((row) => (row.kind === "tools" || (row.kind === "text" && row !== answer) ? { ...row, fold: key } : row));
+  return out.toSpliced(first, 0, { key, kind: "fold", ms: Math.max(0, end - start - waited) || 0 });
+}
+
+/** `active`: the last turn still runs, so its call without a result runs too. */
+export function feedRows(events: SessionEvent[], active = false): Row[] {
   const answers = answersOf(events);
-  const rows: Row[] = [];
+  const asked = new Map<string, number>();
+  const stretches: Stretch[] = [];
   let model: string | null = null;
   let effort: string | null = null;
+  let turn = 0;
+  let now!: Stretch;
+  const begin = (at: number) => stretches.push((now = { turn, rows: [], start: at, end: at, waited: 0, settled: false }));
   // The name of the role stands before the first row of the model, after a message of the user and after a change of the model.
   let needsHead = true;
   for (const event of events) {
     const key = eventKey(event);
+    const at = Date.parse(event.at);
+    if (event.kind === "turn_start") {
+      for (const one of stretches) one.settled = true;
+      turn++;
+      begin(at);
+    } else if (!now) begin(at);
+    now.end = at;
     const head = () => {
-      if (needsHead) rows.push({ key: `h${key}`, kind: "head", model, effort });
+      if (needsHead) now.rows.push({ key: `h${key}`, kind: "head", model, effort });
       needsHead = false;
     };
     switch (event.kind) {
@@ -46,31 +92,43 @@ export function feedRows(events: SessionEvent[]): Row[] {
         break;
       case "user":
         if (event.source === "answer") break; // the card of the question shows it
-        rows.push({ key, kind: "user", text: event.text });
+        if (now.rows.length) begin(at);
+        now.rows.push({ key, kind: "user", text: event.text, own: event.source !== "queue" });
         needsHead = true;
         break;
       case "text":
         head();
-        rows.push({ key, kind: "text", text: event.text });
+        now.rows.push({ key, kind: "text", text: event.text });
         break;
-      case "tool":
+      case "tool": {
         head();
-        rows.push({ key, kind: "tool", tool: event });
+        const last = now.rows.at(-1);
+        if (last?.kind === "tools") last.tools.push({ key, tool: event });
+        else now.rows.push({ key: runKey(key), kind: "tools", tools: [{ key, tool: event }], live: null });
         break;
+      }
       case "ask":
         head();
-        rows.push({ key, kind: "ask", ask: event, answer: answers.get(event.id) });
+        asked.set(event.id, at);
+        now.rows.push({ key, kind: "ask", ask: event, answer: answers.get(event.id) });
+        break;
+      case "answer":
+        now.waited += at - (asked.get(event.ask_id) ?? at);
         break;
       case "system":
-        rows.push({ key, kind: "pill", text: event.text || event.code || "", tone: "system" });
+        now.rows.push({ key, kind: "pill", text: event.text || event.code || "", tone: "system" });
         break;
       case "turn_end":
-        if (event.reason === "interrupted") rows.push({ key, kind: "pill", text: T("Ход остановлен", "Turn stopped"), tone: "" });
-        if (event.reason === "error")
-          rows.push({ key, kind: "pill", text: event.error || T("Ход закончился ошибкой", "The turn ended with an error"), tone: "error" });
+        if (event.reason === "interrupted") now.rows.push({ key, kind: "pill", text: T("Ход остановлен", "Turn stopped"), tone: "" });
+        else if (event.reason === "error")
+          now.rows.push({ key, kind: "pill", text: event.error || T("Ход закончился ошибкой", "The turn ended with an error"), tone: "error" });
+        else for (const one of stretches) one.settled ||= one.turn === turn;
     }
   }
-  return rows;
+  if (active)
+    for (const row of stretches.filter((one) => one.turn === turn && !one.settled).flatMap((one) => one.rows))
+      if (row.kind === "tools") row.live = row.tools.findLast(({ tool }) => tool.status === "running")?.tool ?? null;
+  return stretches.flatMap((one) => (one.settled ? folded(one) : one.rows));
 }
 
 /** What the turn does now. */

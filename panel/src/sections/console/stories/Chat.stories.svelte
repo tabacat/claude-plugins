@@ -41,6 +41,32 @@
   history: after([]),
   prepare: (chat) => (chat.files = [picture(320, 200, "teal"), picture(90, 300, "peru"), picture(1600, 200, "slateblue"), new File(["abc"], "server.log")]),
 }} />
+<Story name="Calls in a row" args={{
+  history: after([
+    { kind: "tool", id: "a1", name: "Read", title: "search/index.py", input: { file_path: "search/index.py" }, status: "done", output: "def index():" },
+    { kind: "tool", id: "a2", name: "Read", title: "search/suggest.py", input: { file_path: "search/suggest.py" }, status: "done", output: "def suggest():" },
+    { kind: "tool", id: "a3", name: "Bash", title: "Run the search tests", input: { command: "npm test -- search", description: "Run the search tests" }, status: "done", output: LONG },
+    { kind: "tool", id: "a4", name: "Grep", title: "suggest", status: "done", output: "3 files" },
+    { kind: "text", text: "The tests pass. Now the limit." },
+    { kind: "tool", id: "a5", name: "Edit", title: "search/suggest.py", status: "done", diff: [{ path: "search/suggest.py", added: 4, removed: 1, patch: "@@ -1 +1 @@\n-limit=8\n+limit=10" }] },
+    { kind: "tool", id: "a6", name: "Bash", title: "Run all the tests", status: "error", output: "1 test failed" },
+    { kind: "text", text: "One test fails, I look at it." },
+    { kind: "tool", id: "a7", name: "Read", title: "tests/search.py", status: "done" },
+    { kind: "tool", id: "a8", name: "Bash", title: "Run the failed test", status: "running" },
+  ], { status: "running", turn_at: new Date(Date.now() - 95_000).toISOString() }),
+  prepare: (chat) => ["gitool:a1", "itool:a3"].forEach((key) => chat.open.add(key)),
+}} />
+<Story name="Messages that wait" args={{
+  history: after([
+    { kind: "user", text: "The reviewer has left two remarks, look at them.", source: "queue" },
+    { kind: "text", text: "I look at the remarks." },
+    { kind: "user", text: "Start with the second one", source: "panel" },
+    { kind: "tool", id: "a1", name: "Bash", title: "Run the tests", status: "running" },
+  ], {
+    status: "running", turn_at: new Date(Date.now() - 95_000).toISOString(),
+    queued: [{ id: "m1", text: "And check the empty query" }, { id: "m2", text: "Then write what has changed in the docs, the page about the search needs it" }],
+  }),
+}} />
 <Story name="Permission" args={{ history: after([{ kind: "ask", id: "q1", ask_kind: "permission", text: "Run `rm -r build`?" }], { status: "waiting" }) }} />
 <Story name="Answered question" args={{ history: after([QUESTION, { kind: "answer", ask_id: "q2", reply: ["The new one"], text: "and drop the old one" }]) }} />
 <Story name="Read only (reviewer)" args={{ readOnly: true, history: after([QUESTION], { status: "waiting" }) }} />

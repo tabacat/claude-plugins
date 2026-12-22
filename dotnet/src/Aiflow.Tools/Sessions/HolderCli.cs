@@ -141,6 +141,30 @@ public abstract class HolderCli(string root, HostedSeams? seams = null) : Hosted
         return Ok(answer) ? (true, null) : (false, ErrorOf(answer));
     }
 
+    /// <summary>Takes back a message of the user that waits for a pause of the agent; returns its text.</summary>
+    public (string? Text, string? Error) Unsend(string sid, string id)
+    {
+        if (HostedSessions.Read(sid, Home) is { } record && Live(record))
+        {
+            var reply = Call(record, new JsonObject { ["cmd"] = "unsend", ["id"] = id });
+            return Ok(reply) ? (JsonRead.Str(reply["text"]), null) : (null, ErrorOf(reply));
+        }
+
+        PendingMessage? message = null;
+        try
+        {
+            HostedSessions.UpdateIf(sid, r => !Live(r) && (message = HolderStart.Remove(r, id)) is not null, Home);
+        }
+        catch (AiflowError e)
+        {
+            return (null, e.Message);
+        }
+
+        return message is null
+            ? (null, Lang.L("сообщение уже у агента", "the agent has this message already"))
+            : (message.Text, null);
+    }
+
     /// <summary>Ends the running turn; the session stays open.</summary>
     public (bool Ok, string? Error) Interrupt(string sid)
     {

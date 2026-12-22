@@ -4,6 +4,7 @@
   import Feed from "./Feed.svelte";
   import Footer from "./Footer.svelte";
   import Input from "./Input.svelte";
+  import Queue from "./Queue.svelte";
   import WorkLine from "./WorkLine.svelte";
 
   /** The chat of a session. `note`: what it says while the task has no session. A hidden one keeps the place in its feed. */
@@ -14,6 +15,7 @@
 <div class="chat" hidden={!shown}>
   <Feed {chat} {role} {note} />
   {#if shown && chat.running}<WorkLine {chat} />{/if}
+  <Queue {chat} />
   <Input {chat} />
   <Footer {chat} bind:contextButton />
   {#if shown && chat.contextOpen && chat.context}<ContextWindow {chat} info={chat.context} button={contextButton} />{/if}

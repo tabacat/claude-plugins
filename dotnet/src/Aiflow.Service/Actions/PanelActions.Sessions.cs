@@ -9,7 +9,7 @@ using static Aiflow.Service.Actions.ActionReplies;
 namespace Aiflow.Service.Actions;
 
 /// <summary>
-/// The actions on a session in a holder: <c>session_send</c>, <c>session_answer</c>, <c>session_interrupt</c>,
+/// The actions on a session in a holder: <c>session_send</c>, <c>session_unsend</c>, <c>session_answer</c>, <c>session_interrupt</c>,
 /// <c>session_continue</c>, <c>session_window</c> (the compaction threshold of this session). The body is
 /// <c>{action, project, value:{sid, ...}}</c>; the session is found by its sid among the hosted sessions, so a session of
 /// the home folder (<c>~home</c>) works as well.
@@ -64,6 +64,11 @@ public sealed partial class PanelActions
 
             var (sent, error) = cli.Send(sid, text, "panel");
             return sent is null ? Error(409, error) : Ok(new JsonObject { ["sid"] = sid });
+        });
+        handlers["session_unsend"] = (s, b, _) => SessionAction(s, b, (cli, sid, v) =>
+        {
+            var (text, error) = cli.Unsend(sid, JsonRead.AsString(v["id"]) ?? string.Empty);
+            return text is null ? Error(409, error ?? string.Empty) : Ok(new JsonObject { ["sid"] = sid, ["text"] = text });
         });
         handlers["session_answer"] = (s, b, _) => SessionAction(s, b, (cli, sid, v) =>
         {

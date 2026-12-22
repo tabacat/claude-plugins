@@ -203,7 +203,7 @@ export function claudeRig(launch: Partial<Launch> = {}, record: Partial<SessionR
   const exits: number[] = [];
   const deps: HolderDeps = {
     startServer: async () => server,
-    adapter: (l, s, state) => new Claude(l, s, state, fake.query, { open: 500, followUp: 150, exit: 30 }),
+    adapter: (l, s, state) => new Claude(l, s, state, fake.query, { open: 500, followUp: 150, exit: 30, taken: 1 }),
     channelPath: (s) =>
       process.platform === "win32"
         ? `\\\\.\\pipe\\aiflow-holder-claude-${process.pid}-${++counter}-${s}`

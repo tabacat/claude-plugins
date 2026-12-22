@@ -227,6 +227,10 @@ export class Acp implements Adapter {
     return this.session;
   }
 
+  get midTurn(): "never" | undefined {
+    return this.dialect.steers ? undefined : "never";
+  }
+
   watch(sink: Sink): void {
     this.sink = sink;
     for (const report of this.early.splice(0)) {
