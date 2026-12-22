@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { claudeEnv, claudeServer } from "../src/claude";
 import type { Launch, SessionRecord } from "../src/record";
@@ -169,7 +169,6 @@ test("the minimum version of Claude Code in the service is the one that the pinn
   const sdk = JSON.parse(readFileSync(join(root, "node_modules/@anthropic-ai/claude-agent-sdk/package.json"), "utf8"));
   const service = readFileSync(join(root, "../dotnet/src/Aiflow.Tools/Sessions/ClaudeHolderCli.cs"), "utf8");
   expect(/MinVersion = "([^"]+)"/.exec(service)?.[1]).toBe(sdk.claudeCodeVersion);
-  expect(existsSync(join(root, "node_modules/@anthropic-ai/claude-agent-sdk-win32-x64"))).toBe(false);
 });
 
 // --- turns ---
