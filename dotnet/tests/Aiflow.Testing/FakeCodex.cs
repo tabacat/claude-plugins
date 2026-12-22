@@ -99,7 +99,8 @@ public sealed class FakeCodex
     public JsonObject? Finish(string sid)
     {
         var record = HostedSessions.Read(sid, Seams.Home);
-        HolderTurn(sid, Py.AsString(record?["pending_prompt"]), Py.AsString(record?["pending_source"]) ?? "queue");
+        var message = _accepted.Remove(sid, out var accepted) ? accepted : (null, "queue");
+        HolderTurn(sid, message.Text, message.Source);
         if (!KeepHolder && Py.Int(record?["pid"]) is { } pid)
         {
             Live.Remove(pid);
@@ -109,13 +110,16 @@ public sealed class FakeCodex
         return HostedSessions.Read(sid, Seams.Home);
     }
 
+    // the messages that a holder has accepted, whose turn runs until Finish
+    private readonly Dictionary<string, (string? Text, string Source)> _accepted = new(StringComparer.Ordinal);
+
     // the holder: it is up, writes its own fields, runs the first message and closes
     private long? Spawn(IReadOnlyList<string> cmd, string cwd, string logDir)
     {
         var sid = cmd[^1];
         var record = HostedSessions.Read(sid, Seams.Home)!;
         var launch = record["launch"] as JsonObject;
-        var prompt = Py.AsString(record["pending_prompt"]);
+        var (prompt, source) = FakeAgentCli.Joined(HolderStart.Pending(record));
         Turns.Add(new JsonObject
         {
             ["sid"] = sid,
@@ -129,15 +133,17 @@ public sealed class FakeCodex
         Live.Add(pid);
         HostedSessions.Update(sid, r =>
         {
+            HolderStart.Clear(r); // the agent has accepted the messages, the start is done
             r["pid"] = pid;
             r["holder"] = new JsonObject { ["pid"] = pid, ["channel"] = "fake-" + sid, ["protocol"] = 1, ["exe"] = cmd[0], ["token"] = "t" };
         }, Seams.Home);
         if (prompt is null || !RunTurns)
         {
+            _accepted[sid] = (prompt, source);
             return pid;
         }
 
-        HolderTurn(sid, prompt, Py.AsString(record["pending_source"]) ?? "queue");
+        HolderTurn(sid, prompt, source);
         if (!KeepHolder)
         {
             Live.Remove(pid);
@@ -226,8 +232,6 @@ public sealed class FakeCodex
 
         HostedSessions.Update(sid, r =>
         {
-            r["pending_prompt"] = null;
-            r["pending_source"] = null;
             r["status"] = FailTurn ? HostedSessions.Failed : HostedSessions.Idle;
             r["error"] = FailTurn ? "model refused" : null;
             r["thread_id"] ??= "thread-" + sid;

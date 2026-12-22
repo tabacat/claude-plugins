@@ -10,7 +10,17 @@ import { Codex } from "./codex";
 import { type Event, EventLog } from "./events";
 import { Opencode1 } from "./opencode1";
 import { Opencode2 } from "./opencode2";
-import { agentVersion, harnessOf, type Launch, type RecordStore, type SessionRecord } from "./record";
+import {
+  agentVersion,
+  harnessOf,
+  type Launch,
+  type PendingMessage,
+  pendingOf,
+  type RecordStore,
+  type SessionRecord,
+  setPending,
+  Stopped,
+} from "./record";
 import { startServer } from "./server";
 import { startLines, startStdio } from "./stdio";
 
@@ -101,10 +111,19 @@ export const defaultDeps: HolderDeps = {
   exit: (code) => process.exit(code),
 };
 
+interface Message {
+  text: string;
+  source: Source;
+}
+
 /** Texts that came while the context was compacted; they go as one new turn after it. */
 interface Compaction {
-  held: { text: string; source: Source } | null;
+  held: Message | null;
 }
+
+const messageOf = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+const notSent = (e: unknown) => `could not send the prompt: ${messageOf(e)}`;
 
 /** The agent does not know the request of a compaction: HTTP 404/405, or codex's answer to an unknown method. */
 const NoCompactRoute = / HTTP 40[45]\b|unknown variant `thread\/compact\/start`/;
@@ -181,6 +200,7 @@ export async function runOnce(
       answered: () => {},
       reconnecting: (error) => process.stderr.write(`event stream: ${error}; reconnecting\n`),
       turn: log.turn,
+      logged: (id) => log.has(id),
       // one turn, no record: nothing to keep
       state: () => {},
       delivered: () => {},
@@ -192,7 +212,7 @@ export async function runOnce(
     await adapter.send(prompt, false, "queue");
     end = await ended;
   } catch (e) {
-    end = { reason: "error", error: `could not send the prompt: ${e instanceof Error ? e.message : String(e)}` };
+    end = { reason: "error", error: notSent(e) };
   }
   write({ kind: "turn_end", reason: end.reason, ...(end.error ? { error: end.error } : {}) });
   await adapter.close().catch((e) => process.stderr.write(`close: ${String(e)}\n`));
@@ -207,6 +227,10 @@ type Status = "idle" | "running" | "waiting";
  * One session: owns the agent server, writes the event log and the record status, takes commands over the channel
  * and ends after `idle_minutes` without a turn. After a turn whose context reached the session's threshold (the
  * record's `window`, else `window_default`) it asks the agent to compact once.
+ *
+ * The service starts it with the id of a claim (`starting` of the record). Until the agent has accepted every message
+ * of `pending`, the session belongs to that claim and `holder` is not in the record, so new messages go into `pending`
+ * and not to the channel. A holder whose claim was replaced or whose session was stopped changes nothing and ends.
  */
 export class Holder implements Sink {
   private adapter: Adapter | null = null;
@@ -219,7 +243,16 @@ export class Holder implements Sink {
   private pendingAsk: Ask | null = null;
   private idleTimer: ReturnType<typeof setTimeout> | null = null;
   private ending = false;
+  /** The session belongs to another holder: nothing more goes into its log. */
+  private left = false;
+  private readonly token = randomBytes(24).toString("base64url");
+  /** The messages of `pending` that the agent has accepted. */
+  private readonly accepted = new Set<string>();
   private compaction: Compaction | null = null;
+  /** The last compaction, to its end. */
+  private compacted: Promise<void> = Promise.resolve();
+  /** The text held during a compaction, while it is being sent. */
+  private unsent: Message | null = null;
   /** The adapter has `compact` and this version of the agent has not refused it as unknown. */
   private canCompact = false;
   /** The context of the last model step of the turn. */
@@ -230,6 +263,8 @@ export class Holder implements Sink {
   constructor(
     readonly store: RecordStore,
     readonly deps: HolderDeps = defaultDeps,
+    /** The id of the claim that this holder was started for; without it the claim is not checked. */
+    readonly startId?: string,
   ) {
     this.log = new EventLog(store.log);
   }
@@ -238,7 +273,7 @@ export class Holder implements Sink {
     return this.pendingAsk ? "waiting" : this.inTurn ? "running" : "idle";
   }
 
-  /** Starts the server, opens the session, takes the channel and sends the pending prompt. */
+  /** Starts the server, opens the session, sends the pending messages and takes the channel into the record. */
   async start(): Promise<void> {
     const record = this.store.read();
     if (!record) {
@@ -249,21 +284,24 @@ export class Holder implements Sink {
       throw new Error("the record has no launch.serve_argv");
     }
     this.launch = launch;
+    let pending: PendingMessage[];
     try {
       this.server = await this.deps.startServer(launch);
+      if (this.ending) {
+        this.server.kill(); // ended before there was a server to stop
+        return;
+      }
       this.adapter = this.deps.adapter(launch, this.server, { ...(record.adapter_state ?? {}) });
       const thread = await this.adapter.open(record.thread_id ?? null);
       const version = agentVersion(launch);
       this.canCompact = this.adapter.compact !== undefined && record.compact_missing !== version;
-      const token = randomBytes(24).toString("base64url");
-      const path = this.deps.channelPath(this.store.sid);
-      this.channel = new Channel(path, token, (c) => this.command(c));
-      await this.channel.listen();
-      await this.save((r) => {
+      const opened = await this.commit((r) => {
+        if (this.ending) {
+          return false;
+        }
         r.thread_id = thread;
         r.pid = process.pid;
         r.server_pid = this.server?.pid ?? null;
-        r.holder = { pid: process.pid, channel: path, protocol: ChannelProtocol, exe: process.execPath, token };
         r.ended_at = null;
         r.error = null;
         r.waiting_for = null;
@@ -276,28 +314,88 @@ export class Holder implements Sink {
           r.status = "idle";
         }
       });
+      if (this.ending) {
+        return;
+      }
+      if (!opened) {
+        await this.leave();
+        return;
+      }
+      pending = pendingOf(opened);
+      this.channel = new Channel(this.deps.channelPath(this.store.sid), this.token, (c) => this.command(c));
+      await this.channel.listen();
     } catch (e) {
-      await this.fail(e instanceof Error ? e.message : String(e));
+      await this.fail(messageOf(e));
       return;
     }
 
     void this.server.exited.then(({ code, tail }) => this.serverExited(code, tail));
     this.adapter.watch(this);
-
-    const pending = record.pending_prompt;
-    if (pending) {
-      const source = (record.pending_source as Source | null) ?? "queue";
-      await this.save((r) => {
-        r.pending_prompt = null;
-        r.pending_source = null;
-      });
-      await this.send(pending, source);
-    } else {
-      await this.save((r) => {
-        r.status = "idle";
-      });
-      this.armIdle();
+    try {
+      await this.deliver(pending);
+    } catch (e) {
+      await this.giveUp(notSent(e));
     }
+  }
+
+  /**
+   * Sends the pending messages, also those that come meanwhile, and publishes the channel once the agent has accepted
+   * all of them. They leave the record only after that: a crash before it leaves them to the next holder.
+   */
+  private async deliver(pending: PendingMessage[]): Promise<void> {
+    let batch = pending;
+    while (!this.ending) {
+      if (batch.length) {
+        if (this.compaction) {
+          await this.compacted; // a text held in memory would not be accepted yet
+          continue;
+        }
+        await this.send(batch.map((m) => m.text).join("\n\n"), batch[0].source as Source);
+        for (const m of batch) {
+          this.accepted.add(m.id);
+        }
+      }
+      let left: PendingMessage[] = [];
+      const written = await this.commit((r) => {
+        if (this.ending) {
+          return false; // `end` writes what was accepted
+        }
+        left = this.waiting(r);
+        setPending(r, left);
+        if (!left.length) {
+          r.holder = {
+            pid: process.pid,
+            channel: this.channel?.path ?? "",
+            protocol: ChannelProtocol,
+            exe: process.execPath,
+            token: this.token,
+          };
+          r.starting = null;
+          if (!this.inTurn && r.status === "running") {
+            r.status = "idle";
+          }
+        }
+      });
+      if (this.ending) {
+        return;
+      }
+      if (!written) {
+        await this.leave();
+        return;
+      }
+      if (!left.length) {
+        if (!this.inTurn) {
+          this.armIdle();
+        }
+        return;
+      }
+      batch = left;
+    }
+  }
+
+  /** The messages of the record that the agent has not accepted. */
+  private waiting(r: SessionRecord): PendingMessage[] {
+    return pendingOf(r).filter((m) => !this.accepted.has(m.id));
   }
 
   /** A command from the channel. */
@@ -360,7 +458,7 @@ export class Holder implements Sink {
       }
     } catch (e) {
       if (!busy) {
-        this.turnEnded("error", `could not send the prompt: ${e instanceof Error ? e.message : String(e)}`);
+        this.turnEnded("error", notSent(e));
       }
       throw e;
     }
@@ -431,7 +529,7 @@ export class Holder implements Sink {
     }
     this.write({ kind: "turn_end", reason: why, ...(error ? { error } : {}) });
     if (why === "stop" && !this.ending && this.overThreshold()) {
-      void this.compact(this.lastContext);
+      this.compacted = this.compact(this.lastContext);
       return;
     }
     if (!this.ending) {
@@ -492,6 +590,10 @@ export class Holder implements Sink {
     return this.log.turn;
   }
 
+  logged(id: string): boolean {
+    return this.log.has(id);
+  }
+
   state(patch: Record<string, unknown>): void {
     void this.save((r) => {
       r.adapter_state = { ...(r.adapter_state ?? {}), ...patch };
@@ -512,7 +614,13 @@ export class Holder implements Sink {
     if (!this.canCompact) {
       return false;
     }
-    const r = this.store.read();
+    let r: SessionRecord | null;
+    try {
+      r = this.store.read();
+    } catch (e) {
+      process.stderr.write(`record: ${String(e)}\n`); // the next turn end looks again
+      return false;
+    }
     const threshold = Number(r?.window || r?.window_default || 0);
     return threshold > 0 && this.lastContext >= threshold;
   }
@@ -563,11 +671,18 @@ export class Holder implements Sink {
         r.compact_missing = this.launch ? agentVersion(this.launch) : null;
       }
     });
-    if (mine.held) {
-      await this.send(mine.held.text, mine.held.source).catch((e) => process.stderr.write(`held message: ${String(e)}\n`));
-    } else {
+    if (!mine.held) {
       this.armIdle();
+      return;
     }
+    this.unsent = mine.held;
+    try {
+      await this.send(mine.held.text, mine.held.source);
+    } catch (e) {
+      await this.giveUp(notSent(e)); // its sender was told that the session has it: the next holder sends it
+      return;
+    }
+    this.unsent = null;
   }
 
   /** Logs what fills the context now, when the agent tells. */
@@ -606,6 +721,9 @@ export class Holder implements Sink {
 
   /** False when the log already has the same part, or on a write error. */
   private write(event: Event): boolean {
+    if (this.left) {
+      return false;
+    }
     try {
       return this.log.write(event);
     } catch (e) {
@@ -621,12 +739,28 @@ export class Holder implements Sink {
     return this.adapter;
   }
 
-  /** Record writes go one after another, in the order the holder makes them. */
+  /** The session is this holder's: its channel is in the record, or the record has its claim and was not stopped. */
+  private owns(r: SessionRecord): boolean {
+    return (
+      this.startId === undefined ||
+      r.holder?.token === this.token ||
+      (r.starting?.id === this.startId && r.status !== Stopped)
+    );
+  }
+
+  /**
+   * Changes the record while the session is this holder's; null when it is not, or when `change` returned false.
+   * Rejects when the change could not be written. The changes go one after another, in the order they are made.
+   */
+  private commit(change: (r: SessionRecord) => void | false): Promise<SessionRecord | null> {
+    const written = this.writes.then(() => this.store.update((r) => (this.owns(r) ? change(r) : false)));
+    this.writes = written.catch(() => {});
+    return written;
+  }
+
+  /** `commit` for a change that nobody waits for: a failure is only reported. */
   private save(change: (r: SessionRecord) => void): Promise<unknown> {
-    this.writes = this.writes
-      .then(() => this.store.update(change))
-      .catch((e) => process.stderr.write(`record: ${String(e)}\n`));
-    return this.writes;
+    return this.commit(change).catch((e) => process.stderr.write(`record: ${String(e)}\n`));
   }
 
   private armIdle(): void {
@@ -663,31 +797,76 @@ export class Holder implements Sink {
     await this.end(`${agentName(this.launch)} exited (code ${code})`, true);
   }
 
+  /** The session did not open: the record gets the error and keeps the messages. */
   private async fail(error: string): Promise<void> {
+    if (this.ending) {
+      return;
+    }
+    this.ending = true;
     process.stderr.write(`${error}\n`);
-    this.write({ kind: "system", code: "holder_error", text: error });
     await this.save((r) => {
+      // here: only the owner of the session writes its log, and a reader of the status finds the event there
+      this.write({ kind: "system", code: "holder_error", text: error });
       r.status = "failed";
       r.error = error;
       r.holder = null;
+      r.starting = null;
       r.pid = null;
+      r.server_pid = null;
       r.ended_at = new Date().toISOString();
     });
+    this.channel?.close();
+    await this.closeAdapter();
     this.server?.kill();
     this.deps.exit(1);
   }
 
+  /** A message was not accepted: the holder ends, the session is failed and the record keeps the message. */
+  private async giveUp(error: string): Promise<void> {
+    if (this.ending) {
+      return;
+    }
+    process.stderr.write(`${error}\n`);
+    this.turnEnded("error", error);
+    await this.end(error, false, error);
+  }
+
+  /** Ends without a change of the record or the log: the session was stopped or belongs to another holder. */
+  private async leave(): Promise<void> {
+    if (this.ending) {
+      return;
+    }
+    this.ending = true;
+    this.left = true;
+    this.pendingAsk = null;
+    this.disarmIdle();
+    process.stderr.write(`session ${this.store.sid}: this start is not valid any more\n`);
+    // the channel goes with the process: closing it would remove the socket, which can be the other holder's by now
+    await this.closeAdapter();
+    this.server?.kill();
+    this.deps.exit(0);
+  }
+
+  private async closeAdapter(): Promise<void> {
+    try {
+      await this.adapter?.close();
+    } catch (e) {
+      process.stderr.write(`close: ${String(e)}\n`);
+    }
+  }
+
   /**
    * Ends the holder: the record keeps the session (status idle with its thread_id, or the failed/stopped status
-   * that it has), so the next turn starts a new holder on the same session.
+   * that it has) and the messages that the agent has not accepted, so the next turn starts a new holder on the same
+   * session. With `error` the session is failed.
    */
-  async end(why: string, serverGone = false): Promise<void> {
+  async end(why: string, serverGone = false, error?: string): Promise<void> {
     if (this.ending) {
       return;
     }
     this.ending = true;
     this.disarmIdle();
-    const held = this.compaction?.held;
+    const held = this.compaction?.held ?? this.unsent;
     if (this.compaction) {
       this.compaction = null; // no turn runs, so there is no turn to end
       this.inTurn = false;
@@ -697,29 +876,30 @@ export class Holder implements Sink {
     }
     this.write({ kind: "system", code: "holder_end", text: why });
     this.channel?.close();
-    try {
-      await this.adapter?.close();
-    } catch (e) {
-      process.stderr.write(`close: ${String(e)}\n`);
-    }
+    await this.closeAdapter();
     if (!serverGone) {
       this.server?.kill();
     }
     await this.save((r) => {
       r.holder = null;
+      r.starting = null;
       r.server_pid = null;
       r.compacting = false;
       r.ended_at = new Date().toISOString();
-      if (held && !r.pending_prompt) {
-        r.pending_prompt = held.text; // the next holder of the session sends it
-        r.pending_source = held.source;
+      const messages = this.waiting(r);
+      if (held && r.status !== Stopped) {
+        messages.push({ id: randomBytes(8).toString("hex"), text: held.text, source: held.source });
       }
-      if (r.status === "running" || r.status === "waiting") {
+      setPending(r, messages); // the next holder of the session sends them
+      if (error) {
+        r.status = "failed";
+        r.error = error;
+      } else if (r.status === "running" || r.status === "waiting") {
         r.status = "idle";
       }
       r.waiting_for = null;
     });
     await this.writes;
-    this.deps.exit(0);
+    this.deps.exit(error ? 1 : 0);
   }
 }

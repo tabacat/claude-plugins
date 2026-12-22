@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import type { Server } from "./adapter";
+import { NoAnswer, type Server } from "./adapter";
 import { killTree } from "./server";
 
 type Obj = Record<string, unknown>;
@@ -37,13 +37,24 @@ export class JsonRpc {
     wire.onLine((line) => this.line(line));
   }
 
-  request(method: string, params: unknown): Promise<unknown> {
+  /** Rejects with `NoAnswer` when the peer does not answer in `ms`; a later answer is ignored. */
+  request(method: string, params: unknown, ms: number): Promise<unknown> {
     if (this.closedWith) {
       return Promise.reject(this.closedWith);
     }
     const id = this.next++;
     return new Promise((resolve, reject) => {
-      this.calls.set(id, { resolve, reject, method });
+      const timer = setTimeout(() => {
+        this.calls.delete(id);
+        reject(new NoAnswer(method, ms));
+      }, ms);
+      const settled =
+        <T>(settle: (v: T) => void) =>
+        (v: T) => {
+          clearTimeout(timer);
+          settle(v);
+        };
+      this.calls.set(id, { resolve: settled(resolve), reject: settled(reject), method });
       this.send({ id, method, params });
     });
   }
