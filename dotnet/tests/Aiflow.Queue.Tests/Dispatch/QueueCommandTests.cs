@@ -134,7 +134,11 @@ public sealed class QueueCommandTests : BaseCase
     [Theory]
     [InlineData("amend")]
     [InlineData("hold")]
+    [InlineData("unhold")]
+    [InlineData("approve")]
     [InlineData("allow_paths")]
+    [InlineData("paths_allowed")]
+    [InlineData("rerun_script")]
     [InlineData("goal_rounds")]
     [InlineData("cancel")]
     public void AStopBetweenTheTaskAndTheQueueRepeatsTheCommandWithoutHarm(string kind)
