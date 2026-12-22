@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { itemEvent } from "../src/codex";
-import { adapterFor, runOnce } from "../src/holder";
+import { adapterFor, Holder, runOnce } from "../src/holder";
 import type { Harness } from "../src/record";
 import { startStdio } from "../src/stdio";
 import { kinds, until } from "./fake";
@@ -181,8 +181,8 @@ describe("codex session", () => {
       const id = r.fake.request(method, { threadId: "thr_1", turnId: "turn_1", itemId: "i", ...params });
       ids.push(id);
       await until(() => r.record().status === "waiting");
-      expect(r.record().waiting_for).toMatchObject({ id: `req-${id}`, kind: "permission", options: ["once", "always", "reject"] });
-      expect(await r.holder.answer(`req-${id}`, reply)).toEqual({ ok: true });
+      expect(r.record().waiting_for).toMatchObject({ id: `ask-1-${ids.length}`, kind: "permission", options: ["once", "always", "reject"] });
+      expect(await r.holder.answer(`ask-1-${ids.length}`, reply)).toEqual({ ok: true });
       await until(() => r.fake.answers.has(id));
       expect(r.fake.answers.get(id)).toEqual(expected);
     }
@@ -198,7 +198,7 @@ describe("codex session", () => {
     const first = r.fake.request("item/tool/requestUserInput", { threadId: "thr_1", turnId: "turn_1", itemId: "i", questions });
     await until(() => r.record().status === "waiting");
     expect(r.lines().find((l) => l.kind === "ask")).toMatchObject({ ask_kind: "question", text: "Which part?", options: ["api", "ui"] });
-    await r.holder.answer(`req-${first}`, ["ui"]);
+    await r.holder.answer(r.record().waiting_for?.id ?? "", ["ui"]);
     await until(() => r.fake.answers.has(first));
     expect(r.fake.answers.get(first)).toEqual({ answers: { q1: { answers: ["ui"] } } });
 
@@ -221,10 +221,35 @@ describe("codex session", () => {
 
     const id = r.fake.request("item/commandExecution/requestApproval", { threadId: "thr_1", turnId: "turn_1", itemId: "i", command: "ls" });
     await until(() => r.record().status === "waiting");
+    const askId = r.record().waiting_for?.id;
     r.fake.notify("serverRequest/resolved", { threadId: "thr_1", requestId: id });
     await until(() => r.record().status === "running");
-    expect(r.lines().at(-1)).toMatchObject({ kind: "answer", ask_id: `req-${id}`, reply: "resolved" });
+    expect(r.lines().at(-1)).toMatchObject({ kind: "answer", ask_id: askId, reply: "resolved" });
     await r.holder.end("test");
+  });
+
+  test("an ask of a restarted server is a new ask, although codex counts its requests from the start again", async () => {
+    const r = codexRig({}, { pending_prompt: "go" });
+    const params = { threadId: "thr_1", turnId: "turn_1", itemId: "i", command: "ls" };
+    await r.holder.start();
+    const first = r.fake.request("item/commandExecution/requestApproval", params);
+    await until(() => r.record().status === "waiting");
+    await r.holder.answer(r.record().waiting_for?.id ?? "", "once");
+    await r.holder.end("test");
+
+    const next = fakeServer();
+    const holder = new Holder(r.store, { ...r.holder.deps, startServer: async () => next.server });
+    await holder.start();
+    // before the first turn of the new holder: the turn in the log is still the old one
+    expect(next.fake.request("item/commandExecution/requestApproval", params)).toBe(first);
+    await until(() => r.record().status === "waiting");
+    const asks = r.lines().filter((l) => l.kind === "ask");
+    expect(asks).toHaveLength(2);
+    expect(asks[1].id).not.toBe(asks[0].id);
+    expect(r.record().waiting_for?.id).toBe(asks[1].id as string);
+    expect(await holder.answer(asks[1].id as string, "once")).toEqual({ ok: true });
+    expect(next.fake.answers.get(first)).toEqual({ decision: "accept" });
+    await holder.end("test");
   });
 
   test("an interrupt cancels the waiting approval and interrupts the turn", async () => {
@@ -451,8 +476,8 @@ describe("stdio server", () => {
       ].join("\n"),
     );
     const server = startStdio([process.execPath, script], dir, {});
-    expect(await server.rpc?.request("initialize", { clientInfo: { name: "t" } })).toEqual({ ok: "t" });
-    const late = server.rpc?.request("die", {});
+    expect(await server.rpc?.request("initialize", { clientInfo: { name: "t" } }, 10_000)).toEqual({ ok: "t" });
+    const late = server.rpc?.request("die", {}, 10_000);
     const exit = await server.exited;
     expect(exit).toEqual({ code: 5, tail: "fatal: bye" });
     await expect(late).rejects.toThrow("fatal: bye");

@@ -17,8 +17,13 @@ public static class HostedTurn
     public delegate int Exec(IReadOnlyList<string> argv, string cwd, IReadOnlyDictionary<string, string> env, string stdin,
         Action<string> line, Action<string> error);
 
-    /// <summary>The turn of <paramref name="sid"/>; the record at the end, null when there is no turn to run.</summary>
-    public static JsonObject? Run(string sid, string? home = null, Exec? exec = null, Action<JsonObject>? ended = null)
+    /// <summary>
+    /// The turn of <paramref name="sid"/>; the record at the end, null when there is no turn to run. A busy record does not
+    /// stop the turn: each change of it waits <paramref name="waitSeconds"/>, the end of the turn
+    /// <paramref name="endWaitSeconds"/>; an end that could not be written is in <c>host.log</c>, and the result is null.
+    /// </summary>
+    public static JsonObject? Run(string sid, string? home = null, Exec? exec = null, Action<JsonObject>? ended = null,
+        double waitSeconds = HostedSessions.LockWaitSeconds, double endWaitSeconds = 120)
     {
         var record = HostedSessions.Read(sid, home);
         if (record?["turn"] is not JsonObject turn || turn["argv"] is not JsonArray argvNode || argvNode.Count == 0)
@@ -26,7 +31,7 @@ public static class HostedTurn
             return null;
         }
 
-        HostedSessions.Update(sid, r => r["pid"] = Environment.ProcessId, home);
+        HostedSessions.TryUpdate(sid, r => r["pid"] = Environment.ProcessId, home, waitSeconds);
         var argv = argvNode.Select(a => Py.Str(a)).ToList();
         var env = (turn["env"] as JsonObject ?? []).ToDictionary(p => p.Key, p => Py.Str(p.Value));
         var prompt = Py.Str(Py.Or(turn["prompt"], JsonValue.Create(string.Empty)));
@@ -75,7 +80,7 @@ public static class HostedTurn
                 if (signal.Thread is { Length: > 0 } id && id != thread)
                 {
                     thread = id; // a CLI that repeats its session id on every event writes the record once
-                    HostedSessions.Update(sid, r => r["thread_id"] = id, home);
+                    HostedSessions.TryUpdate(sid, r => r["thread_id"] = id, home, waitSeconds); // else at the end of the turn
                 }
 
                 if (signal.Completed)
@@ -111,10 +116,15 @@ public static class HostedTurn
             tail = string.Join("\n", errors.Where(l => l.Trim().Length > 0).TakeLast(5));
         }
 
-        var final = HostedSessions.Update(sid, r =>
+        void End(JsonObject r)
         {
             r.Remove("turn");
             r["ended_at"] = Time.Iso();
+            if (thread is not null)
+            {
+                r["thread_id"] = thread;
+            }
+
             if (Py.AsString(r["status"]) == HostedSessions.Stopped)
             {
                 return;
@@ -153,7 +163,19 @@ public static class HostedTurn
             r["error"] = !Py.Truthy(r["thread_id"])
                 ? Lang.L("CLI не начал разговор", "the CLI started no conversation") + (tail.Length > 0 ? ": " + tail : string.Empty)
                 : failure ?? (tail.Length > 0 ? tail : Lang.L($"ход завершился с кодом {code}", $"the turn ended with code {code}"));
-        }, home);
+        }
+
+        JsonObject? final;
+        try
+        {
+            final = HostedSessions.Update(sid, End, home, endWaitSeconds);
+        }
+        catch (AiflowError e)
+        {
+            HostedSessions.HostLog($"session {sid}: the end of the turn (code {code}) is not in the record: {e.Message}", home);
+            return null;
+        }
+
         if (final is not null)
         {
             ended?.Invoke(final);

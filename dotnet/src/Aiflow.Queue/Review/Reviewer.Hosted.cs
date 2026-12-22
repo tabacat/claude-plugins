@@ -214,18 +214,28 @@ public static partial class Reviewer
                 return null;
             }
 
-            if (HostedSessions.Read(sid, home) is { } open && cli.Live(open))
+            if (HostedSessions.Read(sid, home) is { } open && (cli.Live(open) || cli.Starting(open)))
             {
                 cli.Stop(sid); // a holder opened from the panel keeps the old launch
             }
 
-            HostedSessions.Update(sid, record =>
+            try
             {
-                record["launch"] = launch;
-                record["launch_fixed"] = true;
-                record["model"] = model.Length > 0 ? model : null;
-                record["effort"] = effort.Length > 0 ? effort : null;
-            }, home);
+                HostedSessions.Update(sid, record =>
+                {
+                    HolderStart.Clear(record); // a message that the last round did not deliver is not for this one
+                    record["launch"] = launch;
+                    record["launch_fixed"] = true;
+                    record["model"] = model.Length > 0 ? model : null;
+                    record["effort"] = effort.Length > 0 ? effort : null;
+                }, home);
+            }
+            catch (AiflowError e)
+            {
+                startError = e.Message;
+                return null;
+            }
+
             return sid;
         }
 

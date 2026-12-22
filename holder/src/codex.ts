@@ -1,4 +1,15 @@
-import { type Adapter, type Ask, CompactionStopped, num, type Server, type Sink, toolTitle } from "./adapter";
+import {
+  type Adapter,
+  type Ask,
+  CompactionStopped,
+  DefaultRequestTimeouts,
+  NoAnswer,
+  num,
+  type RequestTimeouts,
+  type Server,
+  type Sink,
+  toolTitle,
+} from "./adapter";
 import type { Diff, Event, Question } from "./events";
 import { perQuestion } from "./opencode2";
 import type { Launch } from "./record";
@@ -87,6 +98,7 @@ export class Codex implements Adapter {
   private turnId: string | null = null;
   private sink: Sink | null = null;
   private readonly pending = new Map<string, Pending>();
+  private askCount = 0;
   private lastTotal: Tokens | null = null;
   private usageTurn: string | null = null;
   private baseline: Tokens | null = null;
@@ -95,6 +107,7 @@ export class Codex implements Adapter {
   constructor(
     readonly launch: Launch,
     server: Server,
+    readonly timeouts: RequestTimeouts = DefaultRequestTimeouts,
   ) {
     if (!server.rpc) {
       throw new Error("the codex adapter needs a stdio server");
@@ -111,7 +124,7 @@ export class Codex implements Adapter {
   // thread/start or turn/start; an error (a refusal, a server that has exited) names the codex version
   private async start(method: "thread/start" | "turn/start", params: Obj): Promise<Obj> {
     try {
-      return obj(await this.rpc.request(method, params));
+      return obj(await this.rpc.request(method, params, method === "turn/start" ? this.timeouts.accept : this.timeouts.open));
     } catch (e) {
       throw new Error(`${this.version}: ${e instanceof Error ? e.message : String(e)}`);
     }
@@ -119,10 +132,11 @@ export class Codex implements Adapter {
 
   async open(threadId: string | null): Promise<string> {
     try {
-      await this.rpc.request("initialize", {
+      const hello = {
         clientInfo: { name: "aiflow-holder", title: "aiflow", version: Version },
         capabilities: { experimentalApi: true, optOutNotificationMethods: QuietNotifications },
-      });
+      };
+      await this.rpc.request("initialize", hello, this.timeouts.handshake);
     } catch (e) {
       throw new Error(`${this.version}: app-server failed: ${e instanceof Error ? e.message : String(e)}`);
     }
@@ -131,7 +145,7 @@ export class Codex implements Adapter {
     let result: Obj;
     if (threadId) {
       try {
-        result = obj(await this.rpc.request("thread/resume", { ...params, threadId, excludeTurns: true }));
+        result = obj(await this.rpc.request("thread/resume", { ...params, threadId, excludeTurns: true }, this.timeouts.open));
       } catch (e) {
         throw new Error(`${this.version}: could not resume the thread ${threadId}: ${e instanceof Error ? e.message : String(e)}`);
       }
@@ -153,9 +167,12 @@ export class Codex implements Adapter {
     const input = [{ type: "text", text, text_elements: [] }];
     if (busy && this.turnId) {
       try {
-        await this.rpc.request("turn/steer", { threadId: this.thread, expectedTurnId: this.turnId, input });
+        await this.rpc.request("turn/steer", { threadId: this.thread, expectedTurnId: this.turnId, input }, this.timeouts.accept);
         return "sent";
-      } catch {
+      } catch (e) {
+        if (e instanceof NoAnswer) {
+          throw e; // codex may still take it: a new turn would have the message twice
+        }
         // the turn has just ended: the message starts the next one
       }
     }
@@ -177,7 +194,7 @@ export class Codex implements Adapter {
     const state: Compacting = { turnId: null, stopped: false, after: 0, done };
     this.compacting = state;
     try {
-      await this.rpc.request("thread/compact/start", { threadId: this.thread });
+      await this.rpc.request("thread/compact/start", { threadId: this.thread }, this.timeouts.call);
       const error = await ended;
       if (error !== undefined) {
         throw new Error(error);
@@ -193,13 +210,17 @@ export class Codex implements Adapter {
     if (this.compacting) {
       this.compacting.stopped = true;
       if (this.compacting.turnId) {
-        await this.rpc.request("turn/interrupt", { threadId: this.thread, turnId: this.compacting.turnId });
+        await this.interruptTurn(this.compacting.turnId);
       }
       return; // a compaction whose turn has not started yet is interrupted at its start
     }
     if (this.turnId) {
-      await this.rpc.request("turn/interrupt", { threadId: this.thread, turnId: this.turnId });
+      await this.interruptTurn(this.turnId);
     }
+  }
+
+  private interruptTurn(turnId: string): Promise<unknown> {
+    return this.rpc.request("turn/interrupt", { threadId: this.thread, turnId }, this.timeouts.call);
   }
 
   async reply(ask: Ask, reply: string | string[], text?: string): Promise<void> {
@@ -315,8 +336,9 @@ export class Codex implements Adapter {
         this.usage(str(params.turnId), obj(params.tokenUsage));
         break;
       case "serverRequest/resolved": {
-        const askId = askIdOf(params.requestId as number | string);
-        if (this.pending.delete(askId)) {
+        const [askId] = [...this.pending].find(([, p]) => p.rpcId === params.requestId) ?? [];
+        if (askId !== undefined) {
+          this.pending.delete(askId);
           sink.answered(askId, "resolved");
         }
         break;
@@ -330,9 +352,7 @@ export class Codex implements Adapter {
       case "turn/started":
         state.turnId = str(obj(params.turn).id) || null;
         if (state.stopped && state.turnId) {
-          this.rpc
-            .request("turn/interrupt", { threadId: this.thread, turnId: state.turnId })
-            .catch((e) => process.stderr.write(`interrupt: ${String(e)}\n`));
+          this.interruptTurn(state.turnId).catch((e) => process.stderr.write(`interrupt: ${String(e)}\n`));
         }
         return true;
       case "turn/completed": {
@@ -396,8 +416,21 @@ export class Codex implements Adapter {
     });
   }
 
+  /**
+   * An ask id that the log does not have: codex counts its request ids from the start again in each process, and the
+   * reader matches answers to asks over the whole log.
+   */
+  private newAskId(): string {
+    for (;;) {
+      const id = `ask-${this.sink?.turn ?? 0}-${++this.askCount}`;
+      if (!this.sink?.logged(id)) {
+        return id;
+      }
+    }
+  }
+
   onRequest(id: number | string, method: string, params: Obj): void {
-    const askId = askIdOf(id);
+    const askId = this.newAskId();
     let ask: Ask | null = null;
     switch (method) {
       case "item/commandExecution/requestApproval":
@@ -437,8 +470,6 @@ export class Codex implements Adapter {
     this.sink?.asked(ask);
   }
 }
-
-const askIdOf = (id: number | string) => `req-${id}`;
 
 function permission(id: string, what: string, params: Obj): Ask {
   const reason = str(params.reason).trim();

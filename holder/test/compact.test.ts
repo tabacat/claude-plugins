@@ -189,8 +189,26 @@ describe("the compaction threshold", () => {
     await r.holder.send("later", "panel");
     r.serverExit(1, "killed");
     await until(() => r.exits.length > 0);
-    expect(r.record()).toMatchObject({ pending_prompt: "later", pending_source: "panel", compacting: false, status: "idle" });
+    expect(r.record()).toMatchObject({ pending: [{ text: "later", source: "panel" }], compacting: false, status: "idle" });
     expect(kinds(r.lines()).filter((k) => k === "turn_end")).toHaveLength(1);
+  });
+
+  test("a held message that the agent does not take ends the holder and stays in the record", async () => {
+    const r = make(1, {}, { window: 100_000 });
+    const route = summarize(r);
+    await started(r);
+    await turn(r, 120_000);
+    await until(() => r.record().compacting === true);
+    await r.holder.send("later", "panel");
+    r.fake.on("POST", `/session/${S}/prompt_async`, () => new Response("overloaded", { status: 500 }));
+    r.fake.push(one("session.idle"));
+    route.release();
+    await until(() => r.exits.length > 0);
+    expect(r.exits).toEqual([1]);
+    expect(r.killed.value).toBe(true);
+    expect(r.record()).toMatchObject({ status: "failed", holder: null, pending: [{ text: "later", source: "panel" }] });
+    expect(r.record().error).toContain("HTTP 500 overloaded");
+    expect(kinds(r.lines()).slice(-2)).toEqual(["turn_end", "system"]);
   });
 
   test("sizes in the log are short", () => {

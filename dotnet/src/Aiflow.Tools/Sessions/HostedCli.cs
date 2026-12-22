@@ -208,19 +208,25 @@ public abstract class HostedCli(string root, HostedSeams? seams = null) : IAgent
     // a running (or waiting) record whose host is gone: the host died without writing the end of the turn
     private JsonObject? Crashed(JsonObject record)
     {
-        if (Py.AsString(record["status"]) is not (HostedSessions.Running or HostedSessions.Waiting)
-            || Py.Int(record["pid"]) is not { } pid || Seams.Alive(pid))
+        // a start that ended before it had a process leaves only its claim
+        long? Dead(JsonObject r) =>
+            Py.AsString(r["status"]) is HostedSessions.Running or HostedSessions.Waiting
+            && (Py.Int(r["pid"]) ?? HolderStart.Pid(r)) is { } pid && pid != Environment.ProcessId && !Seams.Alive(pid) ? pid : null;
+
+        if (Dead(record) is not { } dead)
         {
             return null;
         }
 
         var sid = Py.Str(record["sid"]);
         var tail = string.Join("\n", HostedSessions.Shown(sid, Home).TakeLast(3));
-        return HostedSessions.Update(sid, r =>
+        // a busy record is looked at again in the next pass
+        return HostedSessions.TryUpdate(sid, r =>
         {
-            if (Py.AsString(r["status"]) is HostedSessions.Running or HostedSessions.Waiting)
+            if (Dead(r) == dead)
             {
                 r["holder"] = null;
+                r["starting"] = null;
                 r["waiting_for"] = null;
                 r["status"] = HostedSessions.Failed;
                 r["error"] = Lang.L("процесс хода завершился без результата", "the turn process ended without a result")
@@ -230,7 +236,7 @@ public abstract class HostedCli(string root, HostedSeams? seams = null) : IAgent
                     r[HostedSessions.CrashedMark] = true;
                 }
             }
-        }, Home);
+        }, Home, waitSeconds: 0);
     }
 
     public (string? Sid, string Output) Launch(LaunchSpec spec)
@@ -344,27 +350,37 @@ public abstract class HostedCli(string root, HostedSeams? seams = null) : IAgent
             }
         }
 
-        var record = HostedSessions.Update(sid, r =>
+        JsonObject? record;
+        try
         {
-            r["turn"] = new JsonObject
+            record = HostedSessions.Update(sid, r =>
             {
-                ["argv"] = new JsonArray([.. program.Concat(TurnArgs(r, prompt)).Select(a => (JsonNode?)a)]),
-                ["prompt"] = prompt,
-                ["stdin"] = PromptInArgs ? string.Empty : prompt,
-                ["env"] = TurnEnv(r),
-            };
-            r["status"] = HostedSessions.Running;
-            r["error"] = null;
-            r["turn_at"] = Time.Iso();
-            r["pid"] = null;
-        }, Home);
+                r["turn"] = new JsonObject
+                {
+                    ["argv"] = new JsonArray([.. program.Concat(TurnArgs(r, prompt)).Select(a => (JsonNode?)a)]),
+                    ["prompt"] = prompt,
+                    ["stdin"] = PromptInArgs ? string.Empty : prompt,
+                    ["env"] = TurnEnv(r),
+                };
+                r["status"] = HostedSessions.Running;
+                r["error"] = null;
+                r["turn_at"] = Time.Iso();
+                r["pid"] = null;
+            }, Home);
+        }
+        catch (AiflowError e)
+        {
+            return (null, e.Message);
+        }
+
         if (record is null)
         {
             return (null, Lang.L("нет такой сессии", "there is no such session"));
         }
 
         var pid = Seams.Spawn([.. aiflow, "agent-host", sid], Py.Str(record["cwd"]), HostedSessions.Dir(Home));
-        HostedSessions.Update(sid, r =>
+        // a busy record does not change the result: the host runs and writes its own pid
+        HostedSessions.TryUpdate(sid, r =>
         {
             if (pid is null)
             {
@@ -402,7 +418,7 @@ public abstract class HostedCli(string root, HostedSeams? seams = null) : IAgent
         // a CLI the user added whose output had no session id goes on with a new run and a short history
         if (!Py.Truthy(record["thread_id"]) && !Py.Truthy(record["history"]))
         {
-            HostedSessions.Update(sid, r =>
+            HostedSessions.TryUpdate(sid, r =>
             {
                 r["status"] = HostedSessions.Failed;
                 r["error"] = Lang.L("у сессии нет разговора CLI: следующий запуск начнёт новую",
@@ -411,14 +427,22 @@ public abstract class HostedCli(string root, HostedSeams? seams = null) : IAgent
             return (null, Lang.L("у сессии нет разговора CLI", "the session has no conversation of the CLI"));
         }
 
-        HostedSessions.Update(sid, r =>
+        try
         {
-            Apply(r, spec);
-            if (prompt is null)
+            HostedSessions.Update(sid, r =>
             {
-                r["status"] = HostedSessions.Idle; // brought back without a turn: the console opens the conversation
-            }
-        }, Home);
+                Apply(r, spec);
+                if (prompt is null)
+                {
+                    r["status"] = HostedSessions.Idle; // brought back without a turn: the console opens the conversation
+                }
+            }, Home);
+        }
+        catch (AiflowError e)
+        {
+            return (null, e.Message);
+        }
+
         return prompt is null ? (sid, string.Empty) : Turn(sid, prompt);
     }
 
@@ -433,6 +457,7 @@ public abstract class HostedCli(string root, HostedSeams? seams = null) : IAgent
         return string.Join("\n", lines);
     }
 
+    /// <summary>Kills the processes of the session and marks it stopped; false without a record, or when it stayed busy.</summary>
     public virtual bool Stop(string sid)
     {
         var record = HostedSessions.Read(sid, Home);
@@ -446,8 +471,7 @@ public abstract class HostedCli(string root, HostedSeams? seams = null) : IAgent
             Seams.Kill(pid);
         }
 
-        HostedSessions.Update(sid, r => r["status"] = HostedSessions.Stopped, Home);
-        return true;
+        return HostedSessions.TryUpdate(sid, r => r["status"] = HostedSessions.Stopped, Home) is not null;
     }
 
     public Attachment Attached(string sid)
@@ -699,15 +723,7 @@ public abstract class HostedCli(string root, HostedSeams? seams = null) : IAgent
 
     private void NotCopied(string path, string why)
     {
-        try
-        {
-            Directory.CreateDirectory(HostedSessions.Dir(Home));
-            File.AppendAllText(Path.Combine(HostedSessions.Dir(Home), "host.log"), $"{Time.Iso()} worktree {path}: not copied: {why}\n");
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
-        {
-            // a log that cannot be written does not stop the launch either
-        }
+        HostedSessions.HostLog($"worktree {path}: not copied: {why}", Home);
     }
 }
 
