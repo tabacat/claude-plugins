@@ -1,17 +1,10 @@
 // Images that the user pastes into a terminal. The program reads the clipboard itself on Alt+V and prints "[Image #N]"; the
 // panel never gets the bytes. So it reads the clipboard too, and "[Image #N]" becomes a link to the picture. Memory only.
 import type { Terminal } from "@xterm/xterm";
+import { readUrl } from "../read-url.ts";
 
 const MAX = 20;
 const MARK = /\[Image #(\d+)\]/g;
-
-const readUrl = (blob: Blob): Promise<string> =>
-  new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result));
-    reader.onerror = () => reject(reader.error ?? new Error("not read"));
-    reader.readAsDataURL(blob);
-  });
 
 export class PastedImages {
   #images: Map<number, string> | null = new Map();
