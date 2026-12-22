@@ -126,7 +126,11 @@ Then, once, in the project repository:
 aiflow init      # settings, CI template, permissions for the sessions
 aiflow doctor    # check the environment
 aiflow up        # start the service and the panel: http://127.0.0.1:8765/
+aiflow ui --open # open the panel, signed in
 ```
+
+The panel asks for a sign-in once per browser. `aiflow ui --open`, the tray and the aiflow window sign in by
+themselves; for a browser that you open yourself, run `aiflow ui` and open the one-time link that it prints.
 
 On Windows the package carries the aiflow window (`desktop\aiflow-desktop.exe` next to
 `aiflow.exe`): the panel in its own frameless window, with the panel header as the title bar and

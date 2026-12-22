@@ -208,7 +208,9 @@ off). `source` and `key` identify the event: a repeat with the same pair is not 
 as each new annotation and each of your replies in its thread. The adapter subscribes to the event
 stream of the agentation server. Its address is `url` in the source, otherwise it is read from the
 MCP configuration of agentation (`--port`, `--http-url` in `~/.claude.json` or `.mcp.json`), otherwise
-`http://localhost:4747`. The server starts with any Claude Code session that has the agentation MCP
+`http://localhost:4747`. From the MCP configuration only an address of this computer counts
+(`127.0.0.1`, `localhost`, `[::1]`): a server on another computer is set with `url` in the source. The adapter
+does not follow redirects. The server starts with any Claude Code session that has the agentation MCP
 server. Without the server, use the webhooks of the toolbar: Webhook URL in its settings (or the
 `webhookUrl` prop) `http://127.0.0.1:8765/api/notify?source=agentation&token=<notify.token>`. Both ways
 give the same annotation once. The task is found by the port of the page and by an absolute
@@ -362,7 +364,14 @@ shortcut of the panel window) is removed by the installer and at every service s
 
 The service serves it: `http://127.0.0.1:8765/`. `aiflow ui --open --detach` (or `/aiflow:ui`) starts
 the service if needed and opens the panel in a separate window (Edge or Chrome app mode, otherwise a
-browser tab). The panel listens only on loopback; actions are protected by a page token.
+browser tab). The panel listens only on loopback, reading it requires a sign-in, and actions are also protected
+by a page token.
+
+**Sign-in.** `aiflow ui --open`, the tray, notifications and the aiflow window open the panel signed in. For another
+browser run `aiflow ui`: it prints a one-time link that works for 5 minutes; open it, or paste it on the page that the
+panel shows without a sign-in. A browser stays signed in for 400 days after its last visit, also after a restart of
+the service or an update. A script reads the panel API with the token of `~/.aiflow/panel.token` in the header
+`X-Aiflow-Token`. To sign every browser out, stop the service, delete that file and start the service again.
 
 The panel has tabs: **Tasks**, **Usage**, **Statistics**, **Events** and **Settings**. The “Tasks” tab
 carries a badge with the number of tasks that wait for you. The panel remembers the open tab, and the address shows it
@@ -497,7 +506,8 @@ aiflow app
 
 Once, from any folder. The command turns on the service autostart at login (the installer already did it on
 Windows) and opens the panel in a browser tab. In the panel press **“Install app”** (the button at the top right; the install icon in the
-address bar does the same). After that:
+address bar does the same). The app is signed in together with the browser it was installed from. If its window asks
+for a sign-in, run `aiflow ui` and paste the link there. After that:
 
 - **aiflow** is in the Start menu and the app list, with its own window and taskbar icon;
 - the icon shows the number of tasks waiting for you;
@@ -551,7 +561,7 @@ one on Windows, `~/.config/Claude` on Linux) and keeps the rest of the file; a s
 no config file exists yet, it lists the searched paths: open the app's Settings → Developer → Edit Config once and
 run it again. Restart the app right away after it: a running app overwrites the file when it saves its own
 settings. `aiflow mcp --config` only prints the entry, for an edit by hand. The same interface without the app:
-`http://127.0.0.1:8765/app-preview?view=tasks` and `?view=usage`.
+`http://127.0.0.1:8765/app-preview?view=tasks` and `?view=usage`, in a browser that is signed in to the panel.
 
 In Claude Code the plugin declares the server itself: `aiflow mcp install --harness claude-code` then says so and
 changes nothing. Without the plugin it runs `claude mcp add --scope user aiflow -- …`.
@@ -633,7 +643,7 @@ Status line in Claude Code (`~/.claude/settings.json`):
 | `aiflow plugin install --harness NAME` | Install the aiflow plugin in `codex`, `gemini`, `qwen` or `opencode` (section “Other agent CLIs”); `claude-code` and `claude-desktop` are refused with what to use instead |
 | `aiflow mcp install --harness NAME` | Add the MCP server to a harness: `claude-desktop` (its config files), `claude-code` or `opencode` (`mcp.aiflow` of its config); `codex`, `gemini`, `qwen` are refused: their MCP comes with the plugin |
 | `aiflow --version` | The app version |
-| `aiflow ui [--open] [--detach]` | Open the panel (as an app window with `--open`) |
+| `aiflow ui [--open] [--detach]` | Print the panel address and a one-time sign-in link, or open the panel (as an app window with `--open`) |
 | `aiflow chat` | Chat with the project's coordinator in this terminal; the tab is named after the project and is not renamed |
 | `aiflow tick` | One queue pass by hand |
 | `aiflow node join <origin> [--name N] [--new-key]` / `status [--json]` / `leave` | Make the service a node of aiflow-server (section “A node of aiflow-server”) |

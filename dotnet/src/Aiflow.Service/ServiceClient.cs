@@ -195,6 +195,25 @@ public sealed class ServiceClient
     public static string NotifyToken() => Token("notify.token");
 
     /// <summary>
+    /// The token files that an older version wrote become owner-only; their values stay. The start of a panel calls it. A
+    /// file whose rights cannot be set stays as it is.
+    /// </summary>
+    public static void RestrictTokens()
+    {
+        foreach (var path in new[] { "panel.token", "notify.token" }.Select(n => Path.Combine(Home(), n)).Where(File.Exists))
+        {
+            try
+            {
+                OwnerFiles.Restrict(path);
+            }
+            catch (Exception e) when (OwnerFiles.IsRefusal(e))
+            {
+                // the token still works
+            }
+        }
+    }
+
+    /// <summary>
     /// <c>panel_action</c>: an action of the panel on behalf of the user of this machine, the same request as the panel
     /// page sends. Returns whether it worked, the error text and the answer of the panel.
     /// </summary>
@@ -370,12 +389,7 @@ public sealed class ServiceClient
         {
             Directory.CreateDirectory(Home());
             var tmp = Path.Combine(Home(), $"{name}.{Environment.ProcessId}");
-            File.WriteAllText(tmp, token, new UTF8Encoding(false));
-            if (!OperatingSystem.IsWindows())
-            {
-                File.SetUnixFileMode(tmp, UnixFileMode.UserRead | UnixFileMode.UserWrite);
-            }
-
+            OwnerFiles.Write(tmp, Encoding.ASCII.GetBytes(token));
             File.Move(tmp, path, overwrite: true);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
