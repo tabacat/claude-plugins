@@ -255,7 +255,8 @@ export interface SessionStep {
   label: string;
   started_at: string | null;
   state: string;
-  continues?: boolean;
+  /** The session whose work this one goes on with. */
+  continues?: string | null;
   chat?: boolean;
 }
 
@@ -336,6 +337,10 @@ export interface ActionRequest {
   /** From a notification: the queue does it on its next pass, and until then it can be undone. */
   later?: boolean;
   sid?: string;
+  /** The session opens in a console of the panel, not in a window of the system. */
+  target?: "panel";
+  /** `open_orchestrator`: the shared coordinator, not one of a project. */
+  home?: boolean;
 }
 
 /** An action of one section: its other fields have their types there. */
@@ -343,6 +348,24 @@ export interface AnyActionRequest {
   action: string;
   [field: string]: unknown;
 }
+
+
+export interface SessionFile {
+  name: string;
+  /** base64 */
+  data: string;
+}
+
+/** An action on a chat. The shared coordinator has no project. */
+export type SessionRequest = { project?: string } & (
+  | { action: "session_send"; value: { sid: string; text: string; task?: string; files?: SessionFile[] } }
+  | { action: "session_interrupt" | "session_continue"; value: { sid: string } }
+  | { action: "session_answer"; value: { sid: string; ask_id: string; reply: string | string[]; text?: string } }
+  | { action: "session_window"; value: { sid: string; tokens: number } }
+);
+
+/** What a console shows: a chat, no session yet, or a terminal with one of the ways to join a session. */
+export type ConsoleKind = "chat" | "none" | "attach" | "resume" | "reviewer" | "coordinator" | "trust";
 
 /** The answer to an action. Each action fills only its own fields. */
 export interface ActionResult {
@@ -354,7 +377,15 @@ export interface ActionResult {
   cmd?: string;
   where?: string;
   started?: boolean;
-  moved?: boolean;
+  /** The asked session has ended: this one, its continuation, is open instead. */
+  moved?: string | null;
+  terminal?: string | null;
+  kind?: ConsoleKind;
+  sid?: string | null;
+  role?: string | null;
+  /** The coordinator's folder is not trusted yet: the terminal asks. */
+  trust?: boolean;
+  trusted?: boolean;
   warnings?: string[];
   cancelled?: string[];
 }

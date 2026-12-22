@@ -3,7 +3,9 @@ import { writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 
-const SCENARIOS = ["board", "noprojects"];
+const SCENARIOS = ["board", "console", "noprojects"];
+/** The chat of the scenario "console". */
+const CHAT = "opencode-5e1a2b3c";
 const backend = process.env.AIFLOW_PANEL_URL || "http://127.0.0.1:8766";
 const HEAD = "// Captured from the demo panel by `npm run fixtures`: do not edit.\n";
 
@@ -61,3 +63,6 @@ import type { UsageReport } from "../sections/usage/usage.ts";
 
 export const capturedAt = "${new Date().toISOString()}";
 ${ANSWERS.map(([name, type, answer]) => `\nexport const ${name} = ${JSON.stringify(answer, null, 1)} satisfies ${type} as ${type};\n`).join("")}`);
+
+const chat = await get(`/api/session/${CHAT}/history`, "console");
+await save("chat", `import type { History } from "../sections/console/chat/types.ts";\n\nexport default ${JSON.stringify(chat, null, 1)} satisfies History as History;\n`);

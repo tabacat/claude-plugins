@@ -1,7 +1,7 @@
 // Requests to the backend. The transport is `fetch`, or a fake one in stories and tests.
 import { T } from "./lang.svelte.ts";
 import { toast, toastError } from "../kit/toast.svelte.ts";
-import type { ActionRequest, ActionResult, AnyActionRequest, Command, ErrorBody, Mode, PanelState, WaitAnswer } from "./types.ts";
+import type { ActionRequest, ActionResult, AnyActionRequest, Command, ErrorBody, Mode, PanelState, SessionRequest, WaitAnswer } from "./types.ts";
 
 const COMMAND_POLL_MS = 2000;
 
@@ -36,6 +36,8 @@ export interface ApiOptions {
   onStaleToken: () => void;
 }
 
+type Method = "GET" | "POST" | "PUT" | "DELETE";
+
 interface Answer<R> {
   status: number;
   data: R;
@@ -47,17 +49,16 @@ export class Api {
     this.#options = options;
   }
 
-  async request<R>(method: "GET" | "POST" | "PUT" | "DELETE", path: string, body?: unknown, signal?: AbortSignal): Promise<Answer<R>> {
-    const { transport, token, mode, onSignedOut, onStaleToken } = this.#options;
-    const headers: Record<string, string> = { "X-Aiflow-Token": token };
-    if (method !== "GET") headers["Content-Type"] = "application/json";
-    const answer = await transport(path, {
-      method,
-      headers,
-      cache: "no-store",
-      ...(method === "GET" ? {} : { body: JSON.stringify(body ?? {}) }),
-      ...(signal ? { signal } : {}),
-    });
+  #init(method: Method, body: unknown): RequestInit {
+    const headers: Record<string, string> = { "X-Aiflow-Token": this.#options.token };
+    if (method === "GET") return { method, headers, cache: "no-store" };
+    headers["Content-Type"] = "application/json";
+    return { method, headers, cache: "no-store", body: JSON.stringify(body ?? {}) };
+  }
+
+  async request<R>(method: Method, path: string, body?: unknown, signal?: AbortSignal): Promise<Answer<R>> {
+    const { transport, mode, onSignedOut, onStaleToken } = this.#options;
+    const answer = await transport(path, { ...this.#init(method, body), ...(signal ? { signal } : {}) });
     if (answer.status === 401 && mode === "server") {
       onSignedOut();
       throw new ApiError(T("Нужен вход", "Sign-in needed"), 401, {}, true);
@@ -74,6 +75,14 @@ export class Api {
   readonly get = async <R>(path: string): Promise<R> => (await this.request<R>("GET", path)).data;
   readonly post = async <R>(path: string, body?: unknown): Promise<R> => (await this.request<R>("POST", path, body)).data;
 
+  /**
+   * Nobody waits for the answer, so no failure of it changes the page, a stale token neither. `leaving`: the page closes
+   * right now, and the browser has to finish the request without it.
+   */
+  send(method: "POST" | "DELETE", path: string, body?: unknown, leaving = false): void {
+    this.#options.transport(path, { ...this.#init(method, body), ...(leaving ? { keepalive: true } : {}) }).catch(() => undefined);
+  }
+
   readonly state = (): Promise<PanelState> => this.get<PanelState>("/api/state");
 
   /** Answers when the queue has changed since `gen`. Its failures say nothing to the user: the poll of the state does. */
@@ -87,7 +96,7 @@ export class Api {
    * An action. The server only queues it for the project's node (202): the result then is the result of the command.
    * `queued` runs when that wait starts.
    */
-  async action<R extends object = ActionResult>(request: ActionRequest | AnyActionRequest, queued?: () => void): Promise<R> {
+  async action<R extends object = ActionResult>(request: ActionRequest | SessionRequest | AnyActionRequest, queued?: () => void): Promise<R> {
     const { status, data } = await this.request<R & ActionResult>("POST", "/api/action", request);
     if (status !== 202 || !data.queued || !data.command) return data;
     queued?.();

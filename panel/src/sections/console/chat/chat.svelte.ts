@@ -1,0 +1,284 @@
+// The chat of a session that the service holds: the history, then the stream of new events, and what the user sends.
+import { untrack } from "svelte";
+import { SvelteSet } from "svelte/reactivity";
+import { toast, toastError } from "../../../kit/toast.svelte.ts";
+import { ApiError, isSilent } from "../../../lib/api.ts";
+import type { Connection } from "../../../lib/connections.ts";
+import { T } from "../../../lib/lang.svelte.ts";
+import type { Panel } from "../../../lib/panel.svelte.ts";
+import { parseJson } from "../../../lib/storage.ts";
+import type { SessionFile, SessionRequest } from "../../../lib/types.ts";
+import { HOME } from "../session.ts";
+import { answerValue, emptyDraft, pick, questionsOf, stepOf, writeOwn, type Draft } from "./answers.ts";
+import { contextInfo } from "./context.ts";
+import { eventKey, pendingAsk } from "./feed.ts";
+import type { AskEvent, History, SessionEvent, SessionStatus } from "./types.ts";
+
+const HISTORY_RETRY_MS = 3000;
+const STREAM_RETRY_MS = 2000;
+
+/** The base64 of a file, without the head of the data URL. */
+const readFile = (file: File): Promise<SessionFile> =>
+  new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve({ name: file.name, data: String(reader.result).replace(/^data:[^,]*,/, "") });
+    reader.onerror = () => reject(reader.error ?? new Error(file.name));
+    reader.readAsDataURL(file);
+  });
+
+export class Chat {
+  sid = $state<string | null>(null);
+  /** `none`: the task has no session yet. `stopped`: the tab shows a terminal now. */
+  phase = $state<"none" | "loading" | "ready" | "error" | "gone" | "stopped">("none");
+  status = $state.raw<SessionStatus | null>(null);
+  /** In the order of their first arrival; a later event with the same key replaces the earlier one. */
+  events = $state.raw<SessionEvent[]>([]);
+  text = $state("");
+  files = $state.raw<File[]>([]);
+  sending = $state(false);
+  /** The tool cards that are open, and those that show their whole output. */
+  readonly open = new SvelteSet<string>();
+  readonly whole = new SvelteSet<string>();
+  contextOpen = $state(false);
+  readonly contextGroups = new SvelteSet<string>();
+  /** The threshold that the user has picked and the service has not confirmed. */
+  wantedWindow = $state<number | null>(null);
+
+  #drafts = $state<Record<string, Draft>>({});
+  readonly pending = $derived(this.phase === "ready" || this.phase === "error" ? pendingAsk(this.events, this.status) : null);
+  readonly context = $derived(contextInfo(this.events, this.status, this.wantedWindow));
+
+  readonly #panel: Panel;
+  readonly #project: string;
+  readonly #task: string | null;
+  #at = new Map<string, number>();
+  #seq = 0;
+  #shown = false;
+  /** Grows with each connection: the history that an older one asked for is of no use. */
+  #run = 0;
+  #stream: Connection | null = null;
+  #retry: ReturnType<typeof setTimeout> | undefined;
+
+  constructor(panel: Panel, project: string, task: string | null) {
+    this.#panel = panel;
+    this.#project = project;
+    this.#task = task;
+  }
+
+  get running(): boolean {
+    return this.phase === "ready" && this.status?.status === "running";
+  }
+
+  get ended(): boolean {
+    return this.phase === "ready" && (this.status?.status === "stopped" || this.status?.status === "failed");
+  }
+
+  /** Another session, or the same one after `stop`, starts from its history. What the user has written is for one session. */
+  bind(sid: string | null): void {
+    if (this.sid === sid && this.phase !== "gone" && this.phase !== "stopped" && (sid || this.phase === "none")) return;
+    this.#cut();
+    if (this.sid !== sid) {
+      this.text = "";
+      this.files = [];
+      this.sending = false;
+    }
+    Object.assign(this, { sid, events: [], status: null, contextOpen: false, wantedWindow: null, phase: sid ? "loading" : "none" });
+    this.#at.clear();
+    this.#seq = 0;
+    this.#drafts = {};
+    this.open.clear();
+    this.whole.clear();
+    this.contextGroups.clear();
+    if (sid) void this.#load();
+  }
+
+  stop(): void {
+    this.#cut();
+    this.contextOpen = false;
+    this.phase = "stopped";
+  }
+
+  /**
+   * Only the chat on screen keeps a stream: over HTTP/1.1 a browser has six connections for one address, and the streams of
+   * hidden chats would take them from all other requests of the panel.
+   */
+  setShown(on: boolean): void {
+    if (this.#shown === on) return;
+    this.#shown = on;
+    if (untrack(() => this.phase) !== "ready") return;
+    if (on) this.#follow();
+    else this.#cut();
+  }
+
+  /** A hidden chat takes what it has missed: the service sends it first, then the status, and the stream closes. */
+  peek(): void {
+    if (!this.#shown && this.phase === "ready" && !this.#stream) this.#follow();
+  }
+
+  /** The chat has one connection: the next one or the end cuts it. */
+  #cut(): void {
+    this.#run++;
+    this.#stream?.close();
+    this.#stream = null;
+    clearTimeout(this.#retry);
+    this.#retry = undefined;
+  }
+
+  #later(ms: number): void {
+    this.#retry = setTimeout(() => void this.#load(), ms);
+  }
+
+  async #load(): Promise<void> {
+    this.#cut();
+    const run = this.#run;
+    let history: History;
+    try {
+      history = await this.#panel.api.get<History>(`/api/session/${encodeURIComponent(this.sid!)}/history`);
+    } catch (error) {
+      if (this.#run !== run) return;
+      const status = error instanceof ApiError ? error.status : 0;
+      this.phase = status === 404 ? "gone" : "error";
+      if (status !== 403 && status !== 404) this.#later(HISTORY_RETRY_MS); // with an old token no attempt helps
+      return;
+    }
+    if (this.#run !== run) return;
+    this.#apply(history.events ?? []);
+    if (history.status) this.status = history.status;
+    this.phase = "ready";
+    if (this.#shown) this.#follow();
+  }
+
+  #follow(): void {
+    this.#cut();
+    const path = `/api/session/${encodeURIComponent(this.sid!)}/events?after=${this.#seq}&token=${encodeURIComponent(this.#panel.token)}`;
+    this.#stream = this.#panel.connections.stream(path, ["event", "session"], {
+      event: (name, data) => {
+        const value = parseJson(data);
+        if (!value) return;
+        if (name === "event") return this.#apply([value as SessionEvent]);
+        this.status = value as SessionStatus;
+        if (!this.#shown) this.#cut();
+      },
+      failed: () => {
+        this.#cut();
+        if (this.#shown) this.#later(STREAM_RETRY_MS); // a hidden chat asks again with the next state
+      },
+    });
+  }
+
+  /** An event that was here already comes again after a new connection. */
+  #apply(events: SessionEvent[]): void {
+    const next = [...this.events];
+    let changed = false;
+    for (const event of events) {
+      if (typeof event?.seq !== "number" || event.seq <= this.#seq) continue;
+      this.#seq = event.seq;
+      changed = true;
+      const key = eventKey(event);
+      const at = this.#at.get(key);
+      if (at === undefined) this.#at.set(key, next.push(event) - 1);
+      else next[at] = event;
+    }
+    if (changed) this.events = next;
+  }
+
+  // ---------- what the user does ----------
+
+  draftOf(ask: AskEvent): Draft {
+    return this.#drafts[ask.id] ?? emptyDraft();
+  }
+
+  #edit(ask: AskEvent): Draft {
+    this.#drafts[ask.id] ??= emptyDraft();
+    return this.#drafts[ask.id]!;
+  }
+
+  pick(ask: AskEvent, option: string, on: boolean): void {
+    pick(ask, this.#edit(ask), option, on);
+  }
+
+  writeOwn(ask: AskEvent, text: string): void {
+    writeOwn(ask, this.#edit(ask), text);
+  }
+
+  move(ask: AskEvent, by: 1 | -1): void {
+    const draft = this.#edit(ask);
+    draft.step = Math.max(0, stepOf(ask, draft) + by);
+  }
+
+  answer(ask: AskEvent): Promise<boolean> {
+    const value = { sid: this.sid!, ...answerValue(ask, this.draftOf(ask)) };
+    return this.#act({ action: "session_answer", value }, T("Ответ не ушёл: ", "The answer was not sent: "));
+  }
+
+  interrupt(): Promise<boolean> {
+    return this.#act({ action: "session_interrupt", value: { sid: this.sid! } }, T("Ход не остановлен: ", "The turn was not stopped: "));
+  }
+
+  resume(): Promise<boolean> {
+    return this.#act({ action: "session_continue", value: { sid: this.sid! } }, T("Сессия не продолжена: ", "The session was not continued: "));
+  }
+
+  /** The text of the input field. With a question of several parts open it is the user's own answer to the current part. */
+  async send(): Promise<void> {
+    const { text, files, sid } = this;
+    if (this.sending || !sid || (!text.trim() && !files.length)) return;
+    const ask = this.pending;
+    if (ask && questionsOf(ask).length > 1) {
+      const questions = questionsOf(ask);
+      const draft = this.#edit(ask);
+      const at = stepOf(ask, draft);
+      if (!questions[at]!.custom)
+        return toast(T("У этого вопроса нет своего ответа: выберите вариант", "This question takes no own answer: pick an option"));
+      draft.own[at] = text.trim();
+      this.text = "";
+      if (at < questions.length - 1) draft.step = at + 1;
+      else await this.answer(ask);
+      return;
+    }
+    this.sending = true;
+    let contents: SessionFile[];
+    try {
+      contents = await Promise.all(files.map(readFile));
+    } catch (error) {
+      if (this.sid === sid) this.sending = false;
+      return toastError(T("Файл не прочитан: ", "The file was not read: ") + (error as Error).message);
+    }
+    if (this.sid !== sid) return;
+    const value = { sid, text, ...(this.#task ? { task: this.#task } : {}), ...(contents.length ? { files: contents } : {}) };
+    const sent = await this.#act({ action: "session_send", value }, T("Сообщение не ушло: ", "The message was not sent: "));
+    if (!sent || this.sid !== sid) return;
+    if (this.text === text) this.text = ""; // the user can already write the next message
+    this.files = this.files.filter((file) => !files.includes(file));
+  }
+
+  /** The choice shows at once; when the service refuses it, the old one comes back. */
+  async setWindow(tokens: number): Promise<void> {
+    const { sid } = this;
+    if (this.wantedWindow || !sid || !this.status || this.status.window === tokens) return;
+    this.wantedWindow = tokens;
+    const failure = T("Порог сжатия не изменён: ", "The compaction threshold was not changed: ");
+    const done = await this.#post({ action: "session_window", value: { sid, tokens } }, failure);
+    if (this.sid !== sid) return;
+    if (done && this.status) this.status = { ...this.status, window: tokens };
+    this.wantedWindow = null;
+  }
+
+  async #act(request: SessionRequest, failure: string): Promise<boolean> {
+    const { sid } = this;
+    this.sending = true;
+    const done = await this.#post(request, failure);
+    if (this.sid === sid) this.sending = false;
+    return done;
+  }
+
+  async #post(request: SessionRequest, failure: string): Promise<boolean> {
+    try {
+      await this.#panel.api.action({ ...request, ...(this.#project === HOME ? {} : { project: this.#project }) });
+      return true;
+    } catch (error) {
+      if (!isSilent(error)) toastError(failure + (error as Error).message);
+      return false;
+    }
+  }
+}
