@@ -14,9 +14,15 @@ export interface Launch {
   idle_minutes?: number | null;
   /**
    * The agent: `opencode` (an HTTP server, the default for records without it), `codex` (`codex app-server`, JSON-RPC on
-   * stdio) or `antigravity` (stream-json on stdio).
+   * stdio), `antigravity` (stream-json on stdio) or `acp` (the Agent Client Protocol on stdio).
    */
   harness?: Harness;
+  /** acp: whose extensions, login and words the agent has. */
+  dialect?: "cursor" | "qwen";
+  /** acp: words before the first prompt of a new conversation (the line that names the rules file). */
+  preface?: string | null;
+  /** acp: the folder for the prompts that go through a file. */
+  prompt_dir?: string | null;
   /** The major version of opencode; not used by other harnesses. */
   major?: number;
   /** The agent's own version line (`codex --version`), for error messages. */
@@ -25,7 +31,7 @@ export interface Launch {
   codex?: { thread?: Record<string, unknown>; turn?: Record<string, unknown> } | null;
 }
 
-export type Harness = "opencode" | "codex" | "antigravity";
+export type Harness = "opencode" | "codex" | "antigravity" | "acp";
 
 /** The harness of a launch; a record of an older aiflow has none and is opencode. */
 export function harnessOf(launch: Launch): Harness {
@@ -56,7 +62,7 @@ export interface SessionRecord {
   turn_at?: string | null;
   ended_at?: string | null;
   error?: string | null;
-  /** What the adapter keeps across holder restarts (antigravity: `usage_base`). */
+  /** What the adapter keeps across holder restarts (antigravity: `usage_base`; acp: `cost`, `preface_due`). */
   adapter_state?: Record<string, unknown> | null;
   [key: string]: unknown;
 }

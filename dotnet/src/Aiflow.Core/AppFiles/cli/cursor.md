@@ -16,7 +16,9 @@ map:
 - aiflow keeps the allow rules of this session in `.cursor/cli.json` of the working copy and keeps that file out of
   the commits: do not stage it, and do not edit it. A long message of the user comes as a file of the job folder: read
   it whole before you act.
-- aiflow runs no hooks here: no write fence, no search guard, and an amendment of the user comes with your next turn,
-  not in the middle of this one. Follow the rules even when nothing stops you.
+- A command or a write that the mode of this session does not allow alone, a question with options and a plan for
+  approval wait for the user in the aiflow panel.
+- aiflow runs no hooks here: no write fence, no search guard, and an amendment or a message of the user comes with your
+  next turn, not in the middle of this one. Follow the rules even when nothing stops you.
 - A turn ends when you stop answering. Before that, send the report that the rules require: without it the queue does
   not know the result.

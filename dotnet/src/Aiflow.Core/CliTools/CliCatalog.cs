@@ -109,7 +109,7 @@ public static class CliCatalog
             "npm install -g @openai/codex", null,
             ["--version"], ["login", "status"], ["login"], null, [], DefaultOn: false)
         { Efforts = ["minimal", "low", "medium", "high", "xhigh"], Session = true },
-        // sessions in aiflow's own host (Aiflow.Tools.Sessions.QwenCli): `qwen -p … --output-format stream-json`
+        // sessions in the holder (Aiflow.Tools.Sessions.QwenCli): `qwen --acp`
         new(Qwen, "Qwen Code", "Qw", ["qwen"],
             "npm install -g @qwen-code/qwen-code@latest", null,
             ["--version"], null, [], null, [], DefaultOn: false)
@@ -120,7 +120,7 @@ public static class CliCatalog
             "curl -fsSL https://antigravity.google/cli/install.sh | bash", "irm https://antigravity.google/cli/install.ps1 | iex",
             ["--version"], ["login", "--status"], ["login"], ["models"], [], DefaultOn: false)
         { Efforts = ["low", "medium", "high", "xhigh", "max"], Session = true, Reviews = false },
-        // sessions in aiflow's own host (Aiflow.Tools.Sessions.CursorCli): `cursor-agent -p --output-format stream-json`
+        // sessions in the holder (Aiflow.Tools.Sessions.CursorCli): `cursor-agent acp`
         new(Cursor, "Cursor CLI", "Cu", ["cursor-agent"],
             "curl https://cursor.com/install -fsS | bash", "irm 'https://cursor.com/install?win32=true' | iex",
             ["--version"], ["status"], ["login"], ["models"], [], DefaultOn: false)

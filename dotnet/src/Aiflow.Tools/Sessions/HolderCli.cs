@@ -7,7 +7,7 @@ namespace Aiflow.Tools.Sessions;
 
 /// <summary>
 /// An agent CLI whose sessions run in <c>aiflow-holder</c>: one detached holder per session owns the CLI's own server
-/// (opencode, codex) or its stdio process (agy; <c>launch.harness</c> names which),
+/// (opencode, codex) or its stdio process (agy, Cursor CLI, Qwen Code; <c>launch.harness</c> names which),
 /// writes the unified event log (<see cref="HolderEvents"/>) and the status into the record, and takes commands over its
 /// channel (<see cref="HolderChannel"/>). The service writes <c>launch</c> (what the holder starts) and
 /// <c>pending_prompt</c> (the first message, which the holder sends and clears); the holder writes <c>holder</c>,
@@ -41,6 +41,21 @@ public abstract class HolderCli(string root, HostedSeams? seams = null) : Hosted
     /// keeps it with <c>launch_fixed</c>: every later start of the holder (a panel message, a continue) reuses it as is.
     /// </summary>
     public virtual JsonObject? ReviewerLaunch(ReviewerSpec spec) => null;
+
+    /// <summary>
+    /// The launch of an agent that speaks the Agent Client Protocol on stdio (<c>harness</c> <c>acp</c>);
+    /// <paramref name="dialect"/> names its extensions and login in the holder.
+    /// </summary>
+    protected static JsonObject AcpLaunch(string dialect, IEnumerable<string> argv, string cwd, JsonObject env, string? model) => new()
+    {
+        ["harness"] = "acp",
+        ["dialect"] = dialect,
+        ["serve_argv"] = new JsonArray([.. argv.Select(a => (JsonNode?)a)]),
+        ["cwd"] = cwd,
+        ["env"] = env,
+        ["model"] = model is { Length: > 0 } ? model : null,
+        ["effort"] = null,
+    };
 
     /// <summary>The record has a launch of its own (<c>launch_fixed</c>): a start does not build one from the record.</summary>
     public static bool FixedLaunch(JsonObject record) => Py.Truthy(record["launch_fixed"]) && record["launch"] is JsonObject;

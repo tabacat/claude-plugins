@@ -6,7 +6,7 @@ using Aiflow.Tools.Sessions;
 namespace Aiflow.Queue.Tests.Dispatch;
 
 /// <summary>
-/// The session roles on Qwen Code and Antigravity CLI (in a holder): the queue launches and wakes them through their CLI.
+/// The session roles on the CLIs whose sessions run in a holder: the queue launches and wakes them through their CLI.
 /// </summary>
 public sealed class AgentCliSessionTests : ProjectCase
 {
@@ -118,8 +118,7 @@ public sealed class AgentCliSessionTests : ProjectCase
         Tick();
 
         Assert.Equal(2, Qwen.Turns.Count);
-        var argv = ((JsonArray)Qwen.Turns[^1]["argv"]!).Select(a => Py.Str(a)).ToList();
-        Assert.Equal($"thread-{sid}", argv[argv.IndexOf("--resume") + 1]);
+        Assert.Equal($"ses_{sid}", Py.AsString(HostedSessions.Read(sid)!["thread_id"]));
         Assert.Contains("ещё", Py.Str(Qwen.Turns[^1]["prompt"]));
         Assert.Empty(Claude.Launched);
     }
@@ -173,8 +172,8 @@ public sealed class AgentCliSessionTests : ProjectCase
         dispatcher.Tick();
 
         Assert.Equal(2, cursor.Turns.Count);
-        var argv = ((JsonArray)cursor.Turns[^1]["argv"]!).Select(a => Py.Str(a)).ToList();
-        Assert.Equal($"chat-{wsid}", argv[argv.IndexOf("--resume") + 1]);
+        Assert.Contains("ещё", Py.Str(cursor.Turns[^1]["prompt"]));
+        Assert.Equal($"ses_{wsid}", Py.AsString(HostedSessions.Read(wsid)!["thread_id"]));
         Assert.Empty(Claude.Launched);
     }
 

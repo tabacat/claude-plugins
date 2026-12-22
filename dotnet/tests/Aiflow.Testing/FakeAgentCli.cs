@@ -8,9 +8,8 @@ namespace Aiflow.Testing;
 /// <summary>
 /// Qwen Code, Antigravity CLI, opencode, Cursor CLI or a CLI the user added (<c>mycli</c>) for tests: a real hosted CLI
 /// whose seams never start a program. The CLI "is installed" at a fake path; the start of <c>aiflow agent-host</c> runs
-/// the turn at once in this process (<see cref="HostedTurn.Run"/>) with a fake program that prints the events of the
-/// CLI: the conversation id, the reply, one shell call, the usage; the CLI the user added prints plain lines, one of
-/// them with the session id when <see cref="PrintSession"/>. An opencode or Antigravity session runs in a fake holder
+/// the turn at once in this process (<see cref="HostedTurn.Run"/>): the CLI the user added prints plain lines, one of
+/// them with the session id when <see cref="PrintSession"/>. The sessions of the other CLIs run in a fake holder
 /// instead: its start writes the unified event log of the turn and the record as the holder does.
 /// </summary>
 public sealed class FakeAgentCli
@@ -441,60 +440,6 @@ public sealed class FakeAgentCli
     private int Exec(IReadOnlyList<string> argv, string cwd, IReadOnlyDictionary<string, string> env, string stdin,
         Action<string> line, Action<string> error)
     {
-        var sid = env.TryGetValue("AIFLOW_SESSION", out var s) ? s : string.Empty;
-        return Tool switch
-        {
-            CliCatalog.Qwen => Qwen(argv, sid, line, error),
-            CliCatalog.Cursor => Cursor(argv, sid, line, error),
-            _ => Custom(argv, sid, line, error),
-        };
-    }
-
-    private int Cursor(IReadOnlyList<string> argv, string sid, Action<string> line, Action<string> error)
-    {
-        var thread = After(argv, "--resume") ?? "chat-" + sid;
-        line(PyJson.Line(new JsonObject { ["type"] = "system", ["subtype"] = "init", ["session_id"] = thread }));
-        if (FailTurn)
-        {
-            line(PyJson.Line(new JsonObject
-            {
-                ["type"] = "result",
-                ["subtype"] = "error",
-                ["is_error"] = true,
-                ["session_id"] = thread,
-                ["result"] = "model refused",
-            }));
-            error("cursor-agent: model refused");
-            return 1;
-        }
-
-        line(PyJson.Line(new JsonObject
-        {
-            ["type"] = "tool_call",
-            ["subtype"] = "completed",
-            ["session_id"] = thread,
-            ["tool_call"] = new JsonObject { ["shellToolCall"] = new JsonObject { ["args"] = new JsonObject { ["command"] = "git status" } } },
-        }));
-        line(PyJson.Line(new JsonObject
-        {
-            ["type"] = "assistant",
-            ["session_id"] = thread,
-            ["timestamp_ms"] = 1,
-            ["message"] = new JsonObject { ["content"] = new JsonArray(new JsonObject { ["type"] = "text", ["text"] = Reply }) },
-        }));
-        line(PyJson.Line(new JsonObject
-        {
-            ["type"] = "result",
-            ["subtype"] = "success",
-            ["is_error"] = false,
-            ["session_id"] = thread,
-            ["result"] = Reply,
-        }));
-        return 0;
-    }
-
-    private int Custom(IReadOnlyList<string> argv, string sid, Action<string> line, Action<string> error)
-    {
         if (After(argv, "--message-file") is { } file && File.Exists(file))
         {
             PromptTexts.Add(File.ReadAllText(file));
@@ -513,51 +458,6 @@ public sealed class FakeAgentCli
         }
 
         line(Reply);
-        return 0;
-    }
-
-    private int Qwen(IReadOnlyList<string> argv, string sid, Action<string> line, Action<string> error)
-    {
-        var thread = After(argv, "--resume") ?? "thread-" + sid;
-        line(PyJson.Line(new JsonObject { ["type"] = "system", ["subtype"] = "init", ["session_id"] = thread }));
-        if (FailTurn)
-        {
-            line(PyJson.Line(new JsonObject
-            {
-                ["type"] = "result",
-                ["subtype"] = "error_during_execution",
-                ["is_error"] = true,
-                ["session_id"] = thread,
-                ["error"] = new JsonObject { ["message"] = "model refused" },
-            }));
-            error("qwen: model refused");
-            return 1;
-        }
-
-        line(PyJson.Line(new JsonObject
-        {
-            ["type"] = "assistant",
-            ["session_id"] = thread,
-            ["message"] = new JsonObject
-            {
-                ["content"] = new JsonArray(
-                    new JsonObject
-                    {
-                        ["type"] = "tool_use",
-                        ["name"] = "run_shell_command",
-                        ["input"] = new JsonObject { ["command"] = "git status" },
-                    },
-                    new JsonObject { ["type"] = "text", ["text"] = Reply }),
-            },
-        }));
-        line(PyJson.Line(new JsonObject
-        {
-            ["type"] = "result",
-            ["subtype"] = "success",
-            ["is_error"] = false,
-            ["session_id"] = thread,
-            ["usage"] = new JsonObject { ["input_tokens"] = 1200, ["cache_read_input_tokens"] = 200, ["output_tokens"] = 300 },
-        }));
         return 0;
     }
 }

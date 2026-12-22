@@ -1,6 +1,6 @@
 import type { Event, Question } from "./events";
 import type { Launch } from "./record";
-import type { JsonRpc } from "./stdio";
+import type { JsonRpc, Wire } from "./stdio";
 
 /** A question or a permission that the agent waits on. */
 export interface Ask {
@@ -74,6 +74,8 @@ export interface Server {
   kill(): void;
   /** The JSON-RPC connection of a server that speaks on its stdin and stdout (codex app-server). */
   rpc?: JsonRpc;
+  /** The lines of an agent on stdio, for an adapter that puts its own protocol on them (ACP). */
+  wire?: Wire;
 }
 
 /**

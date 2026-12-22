@@ -5,22 +5,19 @@ using Aiflow.Core.CliTools;
 namespace Aiflow.Tools.Sessions;
 
 /// <summary>
-/// Cursor CLI (<c>cursor-agent</c>) as a session CLI. A turn is <c>cursor-agent -p --output-format stream-json
-/// &lt;prompt&gt;</c> in the working copy (the next one with <c>--resume &lt;chat&gt;</c>), <c>--model</c>; the
-/// interactive conversation is <c>cursor-agent --resume &lt;chat&gt;</c>. The prompt goes in the arguments when it is
-/// short, else into a file of the job folder that one line of the arguments names. The rules of the agent are
-/// <c>&lt;sid&gt;.job/instructions.md</c>; the prompt of the first turn opens with a line that names that file.
+/// Cursor CLI (<c>cursor-agent</c>) as a session CLI, in a holder (<see cref="HolderCli"/>, <c>launch.harness</c>
+/// <c>acp</c>): the holder runs <c>cursor-agent [--model m] [--force] --trust acp</c> and talks to it over the Agent
+/// Client Protocol; its questions, plans and the commands it may not run alone are asks of the session. The rules of the
+/// agent are <c>&lt;sid&gt;.job/instructions.md</c>; the first prompt of a conversation opens with a line that names that
+/// file (<c>launch.preface</c>), and the holder puts a long prompt into a file of the job folder.
 /// <c>--force</c> (every command and write without asking) only in the mode <c>bypassPermissions</c>; in the other modes
 /// the allow rules of the session (the shell; the writes in the working copy, the job folder and the attached folders,
 /// none in the mode <c>plan</c>) are <c>&lt;cwd&gt;/.cursor/cli.json</c>, the only config place the CLI reads besides
 /// the user's own: written only when the project does not track that file, kept out of the commits through
 /// <c>info/exclude</c>, removed with the session. Cursor runs no aiflow hooks and reports no tokens.
 /// </summary>
-public sealed class CursorCli(string root, HostedSeams? seams = null) : HostedCli(root, seams)
+public sealed class CursorCli(string root, HostedSeams? seams = null) : HolderCli(root, seams)
 {
-    /// <summary>The longest prompt put into the arguments; a longer one goes through a file.</summary>
-    public const int InlinePrompt = 6000;
-
     /// <summary>The config file of the working copy with the allow rules, relative to it.</summary>
     public const string ConfigFile = ".cursor/cli.json";
 
@@ -30,52 +27,49 @@ public sealed class CursorCli(string root, HostedSeams? seams = null) : HostedCl
 
     public override string Tool => CliCatalog.Cursor;
 
-    protected override bool PromptInArgs => true;
+    /// <summary>ACP has no message into a running prompt: the holder sends it after the turn.</summary>
+    public override bool SteersMidTurn => false;
 
     protected override IReadOnlyList<string>? Program() => Seams.Which("cursor-agent") is { } exe ? [exe] : null;
 
-    public override IReadOnlyList<string> TurnArgs(JsonObject record, string prompt)
+    protected override JsonObject LaunchOf(JsonObject record)
     {
-        List<string> args = ["-p", "--output-format", "stream-json"];
-        args.AddRange(Common(record));
-        if (Py.AsString(record["mode"]) == "bypassPermissions")
-        {
-            args.Add("--force");
-        }
-
-        args.Add(Text(record, prompt));
-        return args;
+        var force = Py.AsString(record["mode"]) == "bypassPermissions";
+        return Launch(Py.Str(record["sid"]), Py.AsString(record["model"]), force, Py.Str(record["cwd"]), TurnEnv(record));
     }
 
-    public override IReadOnlyList<string>? InteractiveArgs(JsonObject record) =>
-        Py.AsString(record["thread_id"]) is { Length: > 0 } ? Common(record) : null;
-
-    private static List<string> Common(JsonObject record)
+    /// <summary>
+    /// The reviewer in a holder: no <c>--force</c> and no allow rules, so every command and write is an ask, which the
+    /// review rejects. Its instructions are the rules file of the session.
+    /// </summary>
+    public override JsonObject? ReviewerLaunch(ReviewerSpec spec)
     {
-        List<string> args = [];
-        if (Py.AsString(record["thread_id"]) is { Length: > 0 } thread)
-        {
-            args.AddRange(["--resume", thread]);
-        }
-
-        if (Py.AsString(record["model"]) is { Length: > 0 } model)
-        {
-            args.AddRange(["--model", model]);
-        }
-
-        return args;
+        var launch = Launch(spec.Sid, spec.Model, force: false, spec.Cwd, spec.EnvObject());
+        Directory.CreateDirectory(HostedSessions.JobDir(spec.Sid, Home));
+        File.WriteAllText(RulesPath(spec.Sid), spec.Instructions);
+        return launch;
     }
 
-    // the prompt of a turn: on the first one the line with the rules file first; a long one through a file
-    private string Text(JsonObject record, string prompt)
+    private JsonObject Launch(string sid, string? model, bool force, string cwd, JsonObject env)
     {
-        var text = Py.AsString(record["thread_id"]) is { Length: > 0 }
-            ? prompt
-            : $"Your binding instructions are in the file {RulesPath(Py.Str(record["sid"]))}. Read the whole file first and follow it "
-                + "for the whole conversation.\n\n" + prompt;
-        return text.Length <= InlinePrompt
-            ? text
-            : $"Your message is in the file {PromptFile(record, text)}. Read the whole file first and act on it.";
+        var program = Program() ?? throw new AiflowError(Lang.L("cursor-agent не найден", "cursor-agent is not found"));
+        List<string> argv = [.. program];
+        if (model is { Length: > 0 })
+        {
+            argv.AddRange(["--model", model]);
+        }
+
+        if (force)
+        {
+            argv.Add("--force");
+        }
+
+        argv.AddRange(["--trust", "acp"]); // nobody can answer the question about the trust of the folder over ACP
+        var launch = AcpLaunch("cursor", argv, cwd, env, model);
+        launch["preface"] = $"Your binding instructions are in the file {RulesPath(sid)}. Read the whole file first and follow it "
+            + "for the whole conversation.\n\n";
+        launch["prompt_dir"] = HostedSessions.JobDir(sid, Home);
+        return launch;
     }
 
     protected override string Instructions(LaunchSpec spec, string sid) => AgentInstructions(spec);
