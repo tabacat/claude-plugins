@@ -31,8 +31,6 @@ public static partial class WriteFence
         "rm", "mv", "cp", "mkdir", "touch", "tee", "rmdir", "ln", "install", "truncate", "chmod", "unlink", "rsync", "shred",
     };
 
-    private static readonly HashSet<string> Operators = new(StringComparer.Ordinal) { ";", "&&", "||", "&", "|", "|&", "(", ")" };
-
     private static readonly string[] Prefixes = ["sudo", "command", "env", "time", "nohup", "timeout"];
 
     /// <summary>
@@ -114,8 +112,21 @@ public static partial class WriteFence
             }
         }
 
+        var outer = new Stack<string>(); // the bases outside the open parentheses
         foreach (var words in SplitCommands(command))
         {
+            if (words is ["("])
+            {
+                outer.Push(baseDir);
+                continue;
+            }
+
+            if (words is [")"])
+            {
+                baseDir = outer.Count > 0 ? outer.Pop() : baseDir; // a subshell ends: its cd with it
+                continue;
+            }
+
             // redirections, of any command
             var rest = new List<string>();
             for (var i = 0; i < words.Count;)
@@ -242,7 +253,10 @@ public static partial class WriteFence
         + "system temp folder; with Write or Edit give its full Windows path (`cygpath -w \"$CLAUDE_JOB_DIR/tmp\"`), "
         + "not /tmp or a path climbing out with `..`.";
 
-    /// <summary><c>_split</c>: the commands of a line (heredoc bodies dropped, newlines as <c>;</c>); empty when it cannot be parsed.</summary>
+    /// <summary>
+    /// <c>_split</c>: the commands of a line (heredoc bodies dropped, newlines as <c>;</c>), each parenthesis as a
+    /// command of its own; empty when it cannot be parsed.
+    /// </summary>
     internal static List<List<string>> SplitCommands(string line)
     {
         var text = SearchGuard.StripHeredocs(line).Replace("\n", " ; ", StringComparison.Ordinal);
@@ -260,7 +274,7 @@ public static partial class WriteFence
         var cur = new List<string>();
         foreach (var tok in tokens)
         {
-            if (Operators.Contains(tok))
+            if (SearchGuard.IsOperator(tok))
             {
                 if (cur.Count > 0)
                 {
@@ -268,6 +282,7 @@ public static partial class WriteFence
                 }
 
                 cur = [];
+                cmds.AddRange(tok.Where(c => c is '(' or ')').Select(c => new List<string> { c.ToString() }));
             }
             else
             {

@@ -55,6 +55,23 @@ public sealed class SearchGuardRulesTests
     [InlineData("git grep -n IImageShrinker -- src  # explore failed: the subagent returned nothing")]
     public void NamedFilesLogsAndFiltersAreNotATreeSearch(string command) => Assert.False(Refused(command));
 
+    [Theory]
+    [InlineData("git grep -n IImageShrinker -- src/Templates", true)]
+    [InlineData("git grep -n IImageShrinker -- src/Temporal/", true)]
+    [InlineData("grep -rn IImageShrinker $TEMPLATES", true)]
+    [InlineData("(ls);git grep -n IImageShrinker -- src", true)]
+    [InlineData("ls&&(git grep -n IImageShrinker -- src)", true)]
+    [InlineData("ls |(grep -rn IImageShrinker)", false)]
+    [InlineData("ls ||(git grep -n IImageShrinker -- src)", true)]
+    [InlineData("grep -rn IImageShrinker /tmp/x", false)]
+    [InlineData("grep -rn IImageShrinker C:/Users/u/AppData/Local/Temp/x", false)]
+    [InlineData(@"grep -rn IImageShrinker 'C:\Users\u\AppData\Local\Temp\x'", false)]
+    [InlineData("grep -rn IImageShrinker $TEMP/x", false)]
+    [InlineData("grep -rn IImageShrinker ${TMP}/x", false)]
+    [InlineData("grep -rn IImageShrinker $TMPDIR", false)]
+    [InlineData("grep -rn IImageShrinker %TEMP%", false)]
+    public void OnlyRealTemporaryFoldersAreOpenToTreeSearch(string command, bool refused) => Assert.Equal(refused, Refused(command));
+
     [Fact]
     public void DiskSaysWhetherAPathIsAFile()
     {

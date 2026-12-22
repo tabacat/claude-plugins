@@ -124,6 +124,29 @@ public sealed class WriteFenceTests : HookCase
     }
 
     [Fact]
+    public void ADirectoryChangeInParenthesesEndsWithThem()
+    {
+        var output = _outside.Replace('\\', '/');
+        var dir = Path.GetDirectoryName(_outside)!.Replace('\\', '/');
+        foreach (var cmd in new[]
+        {
+            $"(cd {dir} && ls); touch x", $"(cd {dir}) && touch x", $"x=$(cd {dir} && pwd); touch x", "ls); touch x",
+        })
+        {
+            Assert.True(Bash(cmd) is null, cmd);
+        }
+
+        foreach (var cmd in new[]
+        {
+            $"(cd src && ls); rm {output}", $"(cd {dir} && touch x)", $"(ls);rm {output}", $"ls&&(rm {output})",
+            $"cd {dir}; (cd src); touch ../x",
+        })
+        {
+            Assert.True(Bash(cmd) is not null, cmd);
+        }
+    }
+
+    [Fact]
     public void ReasonNamesThePathAndTheWorktree()
     {
         var why = WriteFence.Reason(_outside, _root);

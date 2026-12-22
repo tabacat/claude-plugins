@@ -18,8 +18,6 @@ public static partial class SearchGuard
     /// <summary>The comment that lets a search through: the subagent did not answer.</summary>
     public const string Mark = "explore failed";
 
-    private static readonly HashSet<string> Operators = new(StringComparer.Ordinal) { ";", "&&", "||", "&", "(", ")", "|", "|&" };
-
     // the options of grep and rg that take a value, not a pattern or a path
     private static readonly HashSet<string> ValueOptions = new(StringComparer.Ordinal)
     {
@@ -133,7 +131,7 @@ public static partial class SearchGuard
                     words.RemoveAt(words.Count - 1); // the stream number before `>`
                 }
             }
-            else if (Operators.Contains(tok))
+            else if (IsOperator(tok))
             {
                 if (words.Count > 0)
                 {
@@ -141,7 +139,9 @@ public static partial class SearchGuard
                 }
 
                 words = [];
-                piped = tok is "|" or "|&";
+                var joint = tok.TrimEnd('(');
+                piped = joint.EndsWith("|&", StringComparison.Ordinal)
+                    || (joint.EndsWith('|') && !joint.EndsWith("||", StringComparison.Ordinal));
             }
             else
             {
@@ -607,6 +607,9 @@ public static partial class SearchGuard
 
     internal static bool IsSessionId(string id) => SessionId().IsMatch(id);
 
+    // the lexer joins a run of punctuation into one token: `);` and `&&(` separate commands too
+    internal static bool IsOperator(string token) => token.Length > 0 && token.All(c => ";&|()".Contains(c));
+
     internal static bool IsReadError(Exception e) =>
         e is IOException or UnauthorizedAccessException or System.Text.Json.JsonException or DecoderFallbackException
             or ArgumentException;
@@ -657,7 +660,8 @@ public static partial class SearchGuard
     private static partial Regex FileName();
 
     // where a search is allowed: logs and temporary folders are not the project's code
-    [GeneratedRegex(@"JOB_DIR|TEMP|TMP|/tmp\b|\\tmp\b|\.log$|\.aiflow\b", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"JOB_DIR|\$(?:env:|\{)?(?:TEMP|TMP|TMPDIR)\b|%(?:TEMP|TMP)%|(?:^|[/\\])(?:tmp|temp)(?:[/\\]|$)|\.log$|\.aiflow\b",
+        RegexOptions.IgnoreCase)]
     private static partial Regex Scratch();
 
     // the declaration words before a name: `class Foo`, `export function bar`
