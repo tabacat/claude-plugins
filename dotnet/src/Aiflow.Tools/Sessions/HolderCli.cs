@@ -309,6 +309,7 @@ public abstract class HolderCli(string root, HostedSeams? seams = null) : Hosted
             r["pending_source"] = source;
             r["status"] = prompt is null ? HostedSessions.Idle : HostedSessions.Running;
             r["error"] = null;
+            r.Remove(HostedSessions.CrashedMark);
             r["waiting_for"] = null;
             r["holder"] = null;
             r["pid"] = null;

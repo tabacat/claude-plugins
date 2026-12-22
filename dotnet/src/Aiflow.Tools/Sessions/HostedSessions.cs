@@ -7,10 +7,11 @@ using Aiflow.Core;
 namespace Aiflow.Tools.Sessions;
 
 /// <summary>
-/// The sessions aiflow hosts for the agent CLIs without background sessions of their own. One record per session,
+/// The sessions of the agent CLIs, which aiflow hosts. One record per session,
 /// <c>&lt;home&gt;/sessions/hosted/&lt;sid&gt;.json</c>: <c>{ sid, tool, thread_id, name, root, cwd, pid, status, error,
 /// started_at, turn_at, … }</c>, <c>status</c> one of <c>running</c>, <c>idle</c>, <c>failed</c>, <c>stopped</c>. The
-/// short id is <c>&lt;tool&gt;-&lt;8 hex&gt;</c>: a Claude Code short id has no dash, so the prefix names the owner.
+/// short id is <c>&lt;tool&gt;-&lt;8 hex&gt;</c>: the prefix names the owner. An id without a prefix is a background session
+/// of Claude Code that an older aiflow started.
 /// Beside the record: the event log <c>&lt;sid&gt;.jsonl</c> (the JSON events of the CLI, and before each turn a line
 /// <c>{"aiflow":"turn", …}</c> of aiflow) and the job folder <c>&lt;sid&gt;.job</c>.
 /// </summary>
@@ -26,6 +27,12 @@ public static partial class HostedSessions
 
     /// <summary>A session of a holder waits for an answer (a permission or a question): <c>waiting_for</c> says what.</summary>
     public const string Waiting = "waiting";
+
+    /// <summary>
+    /// The mark of a <see cref="Failed"/> record whose process died in a turn: the queue resumes the session. Without it the
+    /// CLI or the holder told an error, and the session waits for a human.
+    /// </summary>
+    public const string CrashedMark = "crashed";
 
     /// <summary>The folder of the records.</summary>
     public static string Dir(string? home = null) => Path.Combine(home ?? AiflowPaths.Home(), "sessions", "hosted");
@@ -162,12 +169,13 @@ public static partial class HostedSessions
     }
 
     /// <summary>
-    /// The entry of the session map (the shape of <c>claude agents --json</c>): <c>id</c> the short id,
-    /// <c>sessionId</c> the thread of the CLI, <c>pid</c> the host, <c>status</c> and <c>state</c> by the record.
+    /// The entry of the session map: <c>id</c> the short id, <c>sessionId</c> the thread of the CLI, <c>pid</c> the host,
+    /// <c>status</c> and <c>state</c> (<c>working</c>, <c>blocked</c>, <c>done</c>, <c>stopped</c>, <c>failed</c>) by the record.
     /// </summary>
     public static JsonObject Entry(JsonObject record)
     {
         var status = Py.AsString(record["status"]) ?? Idle;
+        var crashed = Py.Truthy(record[CrashedMark]);
         var entry = new JsonObject
         {
             ["id"] = record["sid"]?.DeepClone(),
@@ -175,13 +183,14 @@ public static partial class HostedSessions
             ["sessionId"] = record["thread_id"]?.DeepClone(),
             ["cwd"] = record["cwd"]?.DeepClone(),
             ["tool"] = record["tool"]?.DeepClone(),
-            // the last change, as in `claude agents`: the end of the last turn, else its start
+            // the last change: the end of the last turn, else its start
             ["updatedAt"] = (status == Running ? null : record["ended_at"])?.DeepClone()
                 ?? record["turn_at"]?.DeepClone() ?? record["started_at"]?.DeepClone(),
             ["status"] = status == Running ? "busy" : "idle",
             ["state"] = status switch
             {
                 Running => "working",
+                Failed when crashed => "failed",
                 Failed or Waiting => "blocked",
                 Stopped => "stopped",
                 _ => "done",
@@ -191,7 +200,7 @@ public static partial class HostedSessions
         {
             entry["pid"] = pid;
         }
-        else if (status is Idle or Failed && Py.Int(record["pid"]) is { } last)
+        else if (status is Idle or Failed && !crashed && Py.Int(record["pid"]) is { } last)
         {
             entry["pid"] = last; // a live session for the queue: it waits for its next turn
         }

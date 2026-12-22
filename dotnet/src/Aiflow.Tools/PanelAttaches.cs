@@ -4,7 +4,7 @@ using Aiflow.Core;
 namespace Aiflow.Tools;
 
 /// <summary>
-/// The registry of the panel consoles that run <c>claude attach</c>: <c>terminals.json</c> in the aiflow home,
+/// The registry of the panel consoles that show a session: <c>terminals.json</c> in the aiflow home,
 /// <c>{"attach": [{"sid", "pid"}]}</c>, where <c>pid</c> is the root process of the console. The terminal host of the
 /// service writes it; the queue reads it (also in a separate <c>aiflow tick</c> process) to tell a session watched in
 /// the panel from one watched in an external terminal.

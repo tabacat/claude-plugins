@@ -356,25 +356,9 @@ public sealed class FakesAndGuardTests
     }
 
     [Fact]
-    public void ClaudeCreateFailsAsWithoutClaude()
+    public void GhIsNeededToCreateItsClient()
     {
-        Assert.Throws<AiflowError>(() => Claude.Create("."));
         Assert.Throws<AiflowError>(() => GH.Create("."));
-    }
-
-    [Fact]
-    public void FakeClaudeLaunchesResumesAndStops()
-    {
-        IClaude claude = new FakeClaude();
-        var (sid, _) = claude.Launch("aiflow:worker", "worker: a", "go", model: "opus");
-        Assert.Equal("s1", sid);
-        Assert.Equal(("s1", string.Empty), claude.Resume("uuid-s1", "more"));
-        Assert.Equal((null, "no such session"), claude.Resume("uuid-x", "more"));
-        Assert.True(claude.Stop("s1"));
-        Assert.Equal("stopped", (string)claude.Agents()["s1"]["state"]!);
-        var fake = (FakeClaude)claude;
-        Assert.Equal("opus", (string)fake.Launched[0]["model"]!);
-        Assert.False(fake.Launched[0].ContainsKey("effort"));
     }
 
     [Fact]

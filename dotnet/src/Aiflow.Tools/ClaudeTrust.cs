@@ -3,9 +3,9 @@ using System.Text.Json.Nodes;
 namespace Aiflow.Tools;
 
 /// <summary>
-/// The trust of Claude Code for a folder. A background session (<c>claude --bg</c>) never shows the trust prompt: it
-/// refuses in a folder that is not trusted. Only an interactive <c>claude</c> asks. aiflow reads the answer from the
-/// config of Claude Code and never writes it: trusting a folder is the decision of the user.
+/// The trust of Claude Code for a folder. Only an interactive <c>claude</c> shows the trust prompt; a session in a holder
+/// would run without the permission rules of the project, so aiflow refuses to start one in a folder that is not trusted.
+/// It reads the answer from the config of Claude Code and never writes it: trusting a folder is the decision of the user.
 /// </summary>
 public static class ClaudeTrust
 {
@@ -13,6 +13,10 @@ public static class ClaudeTrust
 
     /// <summary>The folder of the profile config instead of the user profile; for tests, so they never read the real one.</summary>
     public static string? ProfileDirectory { get; set; }
+
+    /// <summary>The refusal to start a session of Claude Code for <paramref name="folder"/>.</summary>
+    public static string Refused(string folder) => Refusal + ": " + Core.Lang.L($"откройте claude в {folder} и примите доверие",
+        $"open claude in {folder} and accept the trust prompt");
 
     /// <summary>Whether the output of a refused launch says that the folder is not trusted.</summary>
     public static bool NotTrusted(string? output) =>

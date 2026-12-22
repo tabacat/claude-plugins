@@ -1,0 +1,305 @@
+using System.Text.Json.Nodes;
+using Aiflow.Core.CliTools;
+using Aiflow.Tools.Sessions;
+
+namespace Aiflow.Tools.Tests;
+
+/// <summary>The sessions of tasks and coordinators on Claude Code: the real client, a fake claude and a fake holder.</summary>
+[Collection(ProcessStateCollection.Name)]
+public sealed class ClaudeSessionTests : IDisposable
+{
+    private const string OldThread = "11111111-2222-4333-8444-555555555555";
+
+    private readonly TempEnv _env = new();
+    private readonly string _root;
+    private readonly FakeAgentCli _fake;
+
+    public ClaudeSessionTests()
+    {
+        _root = Directory.CreateDirectory(Path.Combine(_env.Dir, "repo")).FullName;
+        _env.Trust(_root);
+        _fake = new FakeAgentCli(CliCatalog.Claude, _root);
+    }
+
+    public void Dispose() => _env.Dispose();
+
+    private static LaunchSpec Worker => new() { Agent = "aiflow:worker", Name = "worker: a", Prompt = "go", Model = "opus" };
+
+    private static List<string> Texts(JsonNode? list) => [.. ((JsonArray)list!).Select(x => Py.Str(x))];
+
+    private static JsonObject Options(JsonObject turn) => (JsonObject)turn["launch"]!["claude"]!;
+
+    private static JsonObject Record(string sid) => HostedSessions.Read(sid)!;
+
+    private string Start(LaunchSpec spec)
+    {
+        var (sid, output) = _fake.Cli.Launch(spec);
+        Assert.Equal(string.Empty, output);
+        return sid!;
+    }
+
+    [Fact]
+    public void A_session_of_a_task_gets_the_agent_and_the_settings_of_its_role()
+    {
+        var sid = Start(Worker with { Effort = "high", Mode = "acceptEdits", WindowDefault = 300_000, Dirs = ["/data/design"] });
+
+        var turn = Assert.Single(_fake.Turns);
+        var options = Options(turn);
+        Assert.Equal(("aiflow:worker", "opus", "high", "acceptEdits", 300_000L),
+            (Py.Str(options["agent"]), Py.Str(options["model"]), Py.Str(options["effort"]), Py.Str(options["permissionMode"]),
+                Py.Int(options["autocompact"])));
+        Assert.Contains("/data/design", Texts(options["additionalDirectories"]));
+        Assert.False(options.ContainsKey("systemPrompt")); // the agent has its rules
+        Assert.False(options.ContainsKey("allowedTools"));
+        // a fork inherits the whole context and the model of its parent
+        Assert.Equal("0", Py.Str(options["settings"]!["env"]!["CLAUDE_CODE_FORK_SUBAGENT"]));
+        Assert.False(((JsonObject)options["settings"]!).ContainsKey("statusLine"));
+        Assert.Equal("go", Py.Str(turn["prompt"]));
+
+        // the hooks of the plugin take the session from Claude Code itself, not from the environment
+        Assert.Equal(string.Empty, Py.AsString(turn["env"]!["AIFLOW_SESSION"]));
+        Assert.Equal(HostedSessions.JobDir(sid), Py.Str(turn["env"]!["CLAUDE_JOB_DIR"]));
+    }
+
+    [Fact]
+    public void The_window_of_the_session_wins_over_the_default_of_its_role()
+    {
+        Start(Worker with { Window = 150_000, WindowDefault = 300_000 });
+
+        Assert.Equal(150_000L, Py.Int(Options(_fake.Turns[0])["autocompact"]));
+    }
+
+    [Fact]
+    public void The_conversation_id_is_known_before_the_first_turn()
+    {
+        _fake.RunTurns = false;
+
+        var sid = Start(Worker);
+
+        var uuid = Py.Str(Record(sid)["thread_id"]);
+        Assert.True(Guid.TryParse(uuid, out _));
+        Assert.Equal(uuid, _fake.Cli.SessionId(sid));
+        var entry = _fake.Cli.Sessions()[sid];
+        Assert.Equal((sid, uuid, "working"), (Py.Str(entry["id"]), Py.Str(entry["sessionId"]), Py.Str(entry["state"])));
+    }
+
+    [Fact]
+    public void A_coordinator_opens_without_a_turn_of_the_model()
+    {
+        var sid = Start(new LaunchSpec { Name = "aiflow-home", System = "home rules" });
+
+        var turn = Assert.Single(_fake.Turns);
+        Assert.Null(turn["prompt"]);
+        Assert.False(Options(turn).ContainsKey("agent"));
+        Assert.Equal(("claude_code", "home rules"),
+            (Py.Str(Options(turn)["systemPrompt"]!["preset"]), Py.Str(Options(turn)["systemPrompt"]!["append"])));
+        Assert.Equal(HostedSessions.Idle, Py.Str(Record(sid)["status"]));
+    }
+
+    [Fact]
+    public void A_session_is_resumed_by_its_short_id_and_by_its_conversation()
+    {
+        var sid = Start(Worker);
+        var uuid = _fake.Cli.SessionId(sid)!;
+
+        Assert.Equal((sid, string.Empty), _fake.Cli.Resume(sid, "one", new LaunchSpec()));
+        Assert.Equal((sid, string.Empty), _fake.Cli.Resume(uuid, "two", new LaunchSpec()));
+
+        Assert.Equal(["go", "one", "two"], _fake.Turns.Select(t => Py.Str(t["prompt"])));
+        Assert.Equal(uuid, _fake.Cli.SessionId(sid));
+        Assert.Single(_fake.Cli.Sessions());
+        Assert.Equal("aiflow:worker", Py.Str(Options(_fake.Turns[^1])["agent"]));
+    }
+
+    [Fact]
+    public void The_newest_session_of_a_conversation_goes_on_and_a_reviewer_never_does()
+    {
+        foreach (var (sid, at, extra) in new[]
+        {
+            ("claude-00000001", "2026-01-01T10:00:00+00:00", false), ("claude-00000002", "2026-01-02T10:00:00+00:00", false),
+            ("claude-00000003", "2026-01-03T10:00:00+00:00", true),
+        })
+        {
+            HostedSessions.Write(new JsonObject
+            {
+                ["sid"] = sid,
+                ["tool"] = "claude",
+                ["thread_id"] = OldThread,
+                ["root"] = ClaudeEnv.NormCase(_root),
+                ["cwd"] = _root,
+                ["status"] = HostedSessions.Idle,
+                ["started_at"] = at,
+                ["launch_fixed"] = extra,
+            });
+        }
+
+        Assert.Equal("claude-00000002", _fake.Cli.Resume(OldThread, "go", new LaunchSpec()).Sid);
+        Assert.DoesNotContain("claude-00000003", _fake.Cli.Sessions().Keys);
+    }
+
+    [Fact]
+    public void A_conversation_of_an_older_aiflow_goes_on_in_a_new_session()
+    {
+        var folder = Directory.CreateDirectory(Path.Combine(_root, "copy")).FullName;
+
+        var (sid, _) = _fake.Cli.Resume(OldThread, "continue",
+            new LaunchSpec { Agent = "aiflow:planner", Name = "planner: a", Cwd = folder, Model = "sonnet" });
+
+        Assert.StartsWith("claude-", sid, StringComparison.Ordinal);
+        Assert.Equal(OldThread, _fake.Cli.SessionId(sid!));
+        // the holder resumes the conversation instead of starting one with this id
+        Assert.Equal("true", PyJson.Line(Record(sid!)["adapter_state"]!["started"]));
+        var turn = Assert.Single(_fake.Turns);
+        Assert.Equal((folder, "continue", "aiflow:planner"), (Py.Str(turn["cwd"]), Py.Str(turn["prompt"]), Py.Str(Options(turn)["agent"])));
+
+        // the next wake finds the session of the import
+        Assert.Equal(sid, _fake.Cli.Resume(OldThread, "more", new LaunchSpec()).Sid);
+    }
+
+    [Fact]
+    public void Only_the_stop_of_an_old_id_runs_a_command_of_claude()
+    {
+        var sid = Start(Worker);
+        _fake.Commands.Clear();
+
+        Assert.True(_fake.Cli.Stop(sid));
+        Assert.DoesNotContain(_fake.Commands, c => c.Contains("stop"));
+
+        Assert.True(_fake.Cli.Stop("a1b2c3d4"));
+        Assert.True(_fake.Cli.Rm("a1b2c3d4"));
+        Assert.Equal([["/fake/bin/claude", "stop", "a1b2c3d4"], ["/fake/bin/claude", "stop", "a1b2c3d4"]], _fake.Commands);
+        Assert.False(_fake.Cli.Stop("--help"));
+    }
+
+    [Fact]
+    public void Reading_the_session_map_starts_no_program()
+    {
+        Start(Worker);
+        _fake.Commands.Clear();
+        _fake.Installed = false;
+
+        Assert.Single(_fake.Cli.Sessions());
+
+        Assert.Empty(_fake.Commands);
+        var (sid, output) = _fake.Cli.Launch(Worker);
+        Assert.Null(sid);
+        Assert.Contains(CliCatalog.Find("claude")!.Install, output, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_project_that_is_not_trusted_starts_nothing()
+    {
+        var sid = Start(Worker);
+        File.Delete(Path.Combine(_env.ClaudeDir, ".claude.json"));
+
+        foreach (var (none, output) in new[]
+        {
+            _fake.Cli.Launch(Worker), _fake.Cli.Resume(sid, "go", new LaunchSpec()), _fake.Cli.Resume(OldThread, "go", new LaunchSpec()),
+        })
+        {
+            Assert.Null(none);
+            Assert.True(ClaudeTrust.NotTrusted(output), output);
+            Assert.Contains(_root, output, StringComparison.Ordinal);
+        }
+
+        Assert.Single(_fake.Turns);
+        Assert.Single(HostedSessions.All()); // and leaves no record
+    }
+
+    [Fact]
+    public void The_trust_of_the_project_covers_its_working_copy()
+    {
+        Start(Worker with { Worktree = "a" });
+
+        Assert.Equal(Path.Combine(_root, ".claude", "worktrees", "a"), Py.Str(_fake.Turns[0]["cwd"]));
+    }
+
+    [Fact]
+    public void A_session_whose_holder_died_in_a_turn_is_lost_until_its_next_start()
+    {
+        _fake.RunTurns = false;
+        var sid = Start(Worker);
+        _fake.Live.Clear();
+
+        var entry = _fake.Cli.Sessions()[sid];
+        Assert.Equal("failed", Py.Str(entry["state"]));
+        Assert.False(entry.ContainsKey("pid"));
+
+        _fake.RunTurns = true;
+        Assert.Equal(sid, _fake.Cli.Resume(sid, "go on", new LaunchSpec()).Sid);
+        Assert.Equal("done", Py.Str(_fake.Cli.Sessions()[sid]["state"]));
+        Assert.False(Record(sid).ContainsKey(HostedSessions.CrashedMark));
+    }
+
+    [Fact]
+    public void A_turn_that_ended_with_an_error_waits_for_a_human()
+    {
+        _fake.FailTurn = true;
+
+        var sid = Start(Worker);
+
+        Assert.Equal("blocked", Py.Str(_fake.Cli.Sessions()[sid]["state"]));
+    }
+
+    [Fact]
+    public void A_new_working_copy_gets_the_ignored_files_the_project_names()
+    {
+        Git("init", "-q", "-b", "main");
+        Put(".gitignore", ".env\n*.key\n.claude/settings.local.json\n.claude/worktrees/\nbuild/\n");
+        Put(".worktreeinclude", ".env\nconfig/*.key\nnotes.txt\n.claude/\n");
+        Put("app.txt", "app");
+        Git("add", "-A");
+        Git("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "start");
+        Put(".env", "A=1");
+        Put("config/dev.key", "k");
+        Put("other.key", "k");
+        Put("notes.txt", "untracked, but git does not ignore it");
+        Put("build/out.bin", "b");
+        Put(".claude/settings.local.json", "{}");
+        Put(".claude/worktrees/b/secret.txt", "of another task");
+        var cli = new ClaudeHolderCli(_root, _fake.Seams with { Run = ProcessRunner.Default });
+
+        var (path, error) = cli.EnsureWorktree("a");
+
+        Assert.Null(error);
+        Assert.Equal("A=1", File.ReadAllText(Path.Combine(path!, ".env")));
+        Assert.True(File.Exists(Path.Combine(path!, "config", "dev.key")));
+        Assert.True(File.Exists(Path.Combine(path!, ".claude", "settings.local.json")));
+        Assert.All(["other.key", "notes.txt", "build", ".claude/worktrees"], p => Assert.False(Path.Exists(Path.Combine(path!, p)), p));
+
+        // the files are copied once, into a new copy: the session may have changed them
+        File.WriteAllText(Path.Combine(path!, ".env"), "A=2");
+        cli.EnsureWorktree("a");
+        Assert.Equal("A=2", File.ReadAllText(Path.Combine(path!, ".env")));
+    }
+
+    [Fact]
+    public void A_file_that_cannot_be_copied_does_not_stop_the_launch()
+    {
+        Put(".worktreeinclude", ".env\n");
+        var seams = _fake.Seams with
+        {
+            Run = (argv, cwd, timeout, env) => argv.Contains("--ignored")
+                ? new ProcessResult([.. argv], 128, string.Empty, "fatal: broken index")
+                : _fake.Seams.Run(argv, cwd, timeout, env),
+        };
+
+        var (path, error) = new ClaudeHolderCli(_root, seams).EnsureWorktree("a");
+
+        Assert.Equal((Path.Combine(_root, ".claude", "worktrees", "a"), null), (path, error));
+        Assert.Contains("broken index", File.ReadAllText(Path.Combine(HostedSessions.Dir(), "host.log")), StringComparison.Ordinal);
+    }
+
+    private void Put(string file, string text)
+    {
+        var path = Path.Combine(_root, file);
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.WriteAllText(path, text);
+    }
+
+    private void Git(params string[] args)
+    {
+        var r = ProcessRunner.Run(["git", "-C", _root, .. args]);
+        Assert.True(r.ExitCode == 0, r.Stderr);
+    }
+}

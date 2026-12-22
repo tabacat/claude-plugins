@@ -174,7 +174,18 @@ public abstract class HostedCli(string root, HostedSeams? seams = null) : IAgent
         }
     }
 
-    private string NormRoot => ClaudeEnv.NormCase(Path.GetFullPath(Root));
+    /// <summary>The project of this client as the records keep it.</summary>
+    protected string NormRoot => ClaudeEnv.NormCase(Path.GetFullPath(Root));
+
+    /// <summary>
+    /// A session whose process died in a turn is <c>failed</c> for the queue (it is resumed as a lost one), not blocked.
+    /// </summary>
+    protected virtual bool ResumesCrashed => false;
+
+    /// <summary>The conversation id of a new session when aiflow chooses it; null: the CLI makes it at its first turn.</summary>
+    protected virtual string? NewThread() => null;
+
+    public virtual string? SessionId(string sid) => sid;
 
     public IReadOnlyDictionary<string, JsonObject> Sessions()
     {
@@ -214,6 +225,10 @@ public abstract class HostedCli(string root, HostedSeams? seams = null) : IAgent
                 r["status"] = HostedSessions.Failed;
                 r["error"] = Lang.L("процесс хода завершился без результата", "the turn process ended without a result")
                     + (tail.Length > 0 ? ": " + tail : string.Empty);
+                if (ResumesCrashed)
+                {
+                    r[HostedSessions.CrashedMark] = true;
+                }
             }
         }, Home);
     }
@@ -236,7 +251,7 @@ public abstract class HostedCli(string root, HostedSeams? seams = null) : IAgent
         {
             ["sid"] = sid,
             ["tool"] = Tool,
-            ["thread_id"] = null,
+            ["thread_id"] = NewThread(),
             ["name"] = spec.Name,
             ["agent"] = spec.Agent,
             ["root"] = NormRoot,
@@ -252,15 +267,23 @@ public abstract class HostedCli(string root, HostedSeams? seams = null) : IAgent
         record["instructions"] = Instructions(spec, sid);
         HostedSessions.Write(record, Home);
         Directory.CreateDirectory(HostedSessions.JobDir(sid, Home));
-        return Turn(sid, spec.Prompt ?? OpeningPrompt);
+        return spec.Prompt is { } prompt ? Turn(sid, prompt) : OpenIdle(sid);
     }
 
+    /// <summary>Starts the new session without a task: by default a short turn, so that it has a conversation.</summary>
+    protected virtual (string? Sid, string Output) OpenIdle(string sid) => Turn(sid, OpeningPrompt);
+
+    /// <summary>
+    /// The CLI runs <paramref name="model"/>. A model of Claude Code (left in a role row whose tool changed) is not passed
+    /// to another CLI: it keeps its default model.
+    /// </summary>
+    protected virtual bool Runs(string model) => !Models.IsClaudeModel(model);
+
     // the settings of the turns: a resume may change the model, the effort, the window, the folders and the mode. A
-    // model of Claude Code (left in a role row whose tool changed) is not passed: the CLI keeps its default model. A
     // window that the user chose for the session stays, only its default follows the settings.
     protected void Apply(JsonObject record, LaunchSpec spec)
     {
-        if (spec.Model is { Length: > 0 } && !Models.IsClaudeModel(spec.Model))
+        if (spec.Model is { Length: > 0 } && Runs(spec.Model))
         {
             record["model"] = spec.Model;
         }
@@ -445,7 +468,7 @@ public abstract class HostedCli(string root, HostedSeams? seams = null) : IAgent
         }
     }
 
-    public bool Rm(string sid)
+    public virtual bool Rm(string sid)
     {
         Stop(sid);
         if (HostedSessions.Read(sid, Home) is { } record)
@@ -588,8 +611,9 @@ public abstract class HostedCli(string root, HostedSeams? seams = null) : IAgent
         string.Join(' ', aiflow.Select(a => a.Contains(' ', StringComparison.Ordinal) ? $"\"{a}\"" : a)) + $" hook {name} --cli {Tool}";
 
     /// <summary>
-    /// The working copy of the task <paramref name="id"/>, <c>.claude/worktrees/&lt;id&gt;</c> as for Claude Code; created
-    /// with <c>git worktree add --detach</c> when it is missing (the session switches to the task branch itself).
+    /// The working copy of the task <paramref name="id"/>, <c>.claude/worktrees/&lt;id&gt;</c>, the folder that Claude Code
+    /// itself uses; created with <c>git worktree add --detach</c> when it is missing (the session switches to the task
+    /// branch itself), with the ignored files that the project wants there (<see cref="CopyIgnored"/>).
     /// </summary>
     public (string? Path, string? Error) EnsureWorktree(string id)
     {
@@ -600,9 +624,90 @@ public abstract class HostedCli(string root, HostedSeams? seams = null) : IAgent
         }
 
         var r = Seams.Run(["git", "-C", Root, "worktree", "add", "--detach", path], Root, 120, null);
-        return r.ExitCode == 0 && Directory.Exists(path)
-            ? (path, null)
-            : (null, Lang.L("не удалось создать рабочую копию: ", "could not create the worktree: ") + (r.Stderr + r.Stdout).Trim());
+        if (r.ExitCode != 0 || !Directory.Exists(path))
+        {
+            return (null, Lang.L("не удалось создать рабочую копию: ", "could not create the worktree: ") + (r.Stderr + r.Stdout).Trim());
+        }
+
+        CopyIgnored(path);
+        return (path, null);
+    }
+
+    /// <summary>The list of the ignored files that a new working copy gets, in the syntax of <c>.gitignore</c>.</summary>
+    public const string WorktreeInclude = ".worktreeinclude";
+
+    // as `claude --worktree`: the files of the main checkout that .worktreeinclude names, and the local settings of Claude
+    // Code (its permission rules), only when git ignores them. A file that cannot be copied does not stop the launch.
+    private void CopyIgnored(string path)
+    {
+        try
+        {
+            const string LocalSettings = ".claude/settings.local.json";
+            var files = new HashSet<string>(StringComparer.Ordinal);
+            if (File.Exists(Path.Combine(Root, LocalSettings)))
+            {
+                files.UnionWith(Ignored("--exclude-standard", LocalSettings));
+            }
+
+            if (File.Exists(Path.Combine(Root, WorktreeInclude)))
+            {
+                var wanted = Ignored("--exclude-from=" + WorktreeInclude);
+                if (wanted.Length > 0)
+                {
+                    files.UnionWith(wanted.Intersect(Ignored("--exclude-standard"), StringComparer.Ordinal));
+                }
+            }
+
+            foreach (var file in files.Where(f => !f.EndsWith('/') && !f.StartsWith(".claude/worktrees/", StringComparison.Ordinal)))
+            {
+                CopyFile(file, path);
+            }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception
+            or RunTimeoutException or AiflowError)
+        {
+            NotCopied(path, e.Message);
+        }
+    }
+
+    private void CopyFile(string file, string path)
+    {
+        try
+        {
+            var target = Path.Combine(path, file);
+            if (!File.Exists(target))
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+                File.Copy(Path.Combine(Root, file), target);
+            }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            NotCopied(path, $"{file}: {e.Message}");
+        }
+    }
+
+    // the untracked files of the main checkout that the patterns of `exclude` ignore (all of them, or one path)
+    private string[] Ignored(string exclude, string? only = null)
+    {
+        IEnumerable<string> argv = ["git", "-C", Root, "ls-files", "--others", "--ignored", "-z", exclude];
+        var r = Seams.Run([.. only is null ? argv : argv.Append("--").Append(only)], Root, 120, null);
+        return r.ExitCode == 0
+            ? r.Stdout.Split('\0', StringSplitOptions.RemoveEmptyEntries)
+            : throw new AiflowError("git ls-files: " + r.Stderr.Trim());
+    }
+
+    private void NotCopied(string path, string why)
+    {
+        try
+        {
+            Directory.CreateDirectory(HostedSessions.Dir(Home));
+            File.AppendAllText(Path.Combine(HostedSessions.Dir(Home), "host.log"), $"{Time.Iso()} worktree {path}: not copied: {why}\n");
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            // a log that cannot be written does not stop the launch either
+        }
     }
 }
 

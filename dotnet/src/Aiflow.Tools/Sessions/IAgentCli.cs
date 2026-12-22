@@ -44,16 +44,22 @@ public sealed record LaunchSpec
 }
 
 /// <summary>
-/// The sessions of one agent CLI, as the queue, the panel and the commands use them. Claude Code runs its own background
-/// sessions (<see cref="ClaudeCli"/>); the other CLIs run in sessions that aiflow hosts (<see cref="HostedSessions"/>).
+/// The sessions of one agent CLI, as the queue, the panel and the commands use them: aiflow hosts them all
+/// (<see cref="HostedSessions"/>).
 /// </summary>
 public interface IAgentCli
 {
     /// <summary>The id of the CLI in the catalogue: <c>claude</c>, <c>codex</c>, …</summary>
     string Tool { get; }
 
-    /// <summary>The sessions of the project by their short id, in the shape of <c>claude agents --json</c>.</summary>
+    /// <summary>The sessions of the project by their short id (<see cref="HostedSessions.Entry"/>); no program runs for it.</summary>
     IReadOnlyDictionary<string, JsonObject> Sessions();
+
+    /// <summary>
+    /// The full id of the session <paramref name="sid"/>, by which its transcript and the files of its hooks are found and
+    /// <see cref="Resume"/> takes it: the conversation of Claude Code, the short id for every other CLI; null: unknown.
+    /// </summary>
+    string? SessionId(string sid);
 
     /// <summary>Starts a session; its short id (null on failure) and the output of the CLI.</summary>
     (string? Sid, string Output) Launch(LaunchSpec spec);
@@ -61,7 +67,7 @@ public interface IAgentCli
     /// <summary>
     /// The next turn of the session <paramref name="sessionId"/> (the full id the session entry keeps); a null
     /// <paramref name="prompt"/> brings the conversation back without a turn. Returns the short id of the session that
-    /// goes on (a new one for Claude Code, the same one for a hosted session).
+    /// goes on: the same one, or a new one for a conversation of Claude Code that aiflow did not host yet.
     /// </summary>
     (string? Sid, string Output) Resume(string sessionId, string? prompt, LaunchSpec spec);
 
@@ -75,9 +81,6 @@ public interface IAgentCli
 
     bool Rm(string sid);
 
-    /// <summary>
-    /// The command that opens the session in a terminal: while a turn runs (<paramref name="running"/>) the live view,
-    /// else the interactive conversation.
-    /// </summary>
+    /// <summary>The command that opens the session in a terminal; <paramref name="running"/>: a turn runs.</summary>
     IReadOnlyList<string> AttachCommand(string sid, bool running);
 }
