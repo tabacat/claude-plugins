@@ -33,7 +33,7 @@ export class Opencode2 implements Adapter {
   private readonly toolInputs = new Map<string, unknown>();
   /** The context window per `provider/model`, from the server's model list. */
   private readonly limits = new Map<string, number>();
-  private model: string | null = null;
+  private stepModel: string | null = null;
   /** False once the server answered that it has no context-usage route. */
   private tellsContext = true;
   private compaction: Compaction | null = null;
@@ -44,7 +44,7 @@ export class Opencode2 implements Adapter {
     server: Server,
   ) {
     this.http = new Http(server.url, server.password);
-    this.model = launch.model ?? null;
+    this.stepModel = launch.model ?? null;
   }
 
   private async loadLimits(): Promise<void> {
@@ -108,14 +108,16 @@ export class Opencode2 implements Adapter {
 
   async open(threadId: string | null): Promise<string> {
     if (threadId) {
-      await this.http.call("GET", `/api/session/${encodeURIComponent(threadId)}`);
+      const path = `/api/session/${encodeURIComponent(threadId)}`;
+      const info = obj(obj(await this.http.call("GET", path)).data);
       this.session = threadId;
+      await this.follow(path, info);
       return threadId;
     }
     const body: Obj = { location: { directory: this.launch.cwd } };
-    const model = splitModel(this.launch.model);
+    const model = this.model();
     if (model) {
-      body.model = { id: model.id, providerID: model.provider, ...(this.launch.variant ? { variant: this.launch.variant } : {}) };
+      body.model = model;
     }
     if (this.launch.agent) {
       body.agent = this.launch.agent;
@@ -126,6 +128,23 @@ export class Opencode2 implements Adapter {
       throw new Error("opencode did not return a session id");
     }
     return this.session;
+  }
+
+  private model(): Obj | null {
+    const model = splitModel(this.launch.model);
+    return model && { id: model.id, providerID: model.provider, ...(this.launch.variant ? { variant: this.launch.variant } : {}) };
+  }
+
+  /** The session keeps the model and the agent it was created with: moves it to the ones of this launch. */
+  private async follow(path: string, info: Obj): Promise<void> {
+    if (this.launch.agent && this.launch.agent !== info.agent) {
+      await this.http.call("POST", `${path}/agent`, { agent: this.launch.agent });
+    }
+    const model = this.model();
+    const now = obj(info.model);
+    if (model && (model.id !== now.id || model.providerID !== now.providerID || str(model.variant) !== str(now.variant))) {
+      await this.http.call("POST", `${path}/model`, { model });
+    }
   }
 
   watch(sink: Sink): void {
@@ -226,12 +245,12 @@ export class Opencode2 implements Adapter {
       case "session.step.started": {
         const model = obj(data.model);
         if (model.id && model.providerID) {
-          this.model = `${str(model.providerID)}/${str(model.id)}`;
+          this.stepModel = `${str(model.providerID)}/${str(model.id)}`;
         }
         break;
       }
       case "session.step.ended":
-        sink.part(usageOf(data.tokens, data.cost, `${msg}:usage`, this.limits.get(this.model ?? "")));
+        sink.part(usageOf(data.tokens, data.cost, `${msg}:usage`, this.limits.get(this.stepModel ?? "")));
         break;
       case "session.compaction.ended": // by opencode itself, during a turn
         sink.part({ kind: "system", code: "compacted", text: "Контекст сжат" });
@@ -351,7 +370,7 @@ export class Opencode2 implements Adapter {
         }
       }
       if (m.tokens && obj(m.time).completed) {
-        sink.part(usageOf(m.tokens, m.cost, `${id}:usage`, this.limits.get(this.model ?? "")));
+        sink.part(usageOf(m.tokens, m.cost, `${id}:usage`, this.limits.get(this.stepModel ?? "")));
       }
     }
     const last = messages.at(-1);

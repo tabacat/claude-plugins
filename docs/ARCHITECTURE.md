@@ -65,7 +65,11 @@
 - `claude` (Claude Code CLI) — фоновые сессии задач. Без него и без `gh` проход очереди выполняет только
   команды очереди и падает с причиной (нода aiflow-server без Claude Code).
 - `gh` — PR, метки, CI.
-- `opencode` — ревьюер по умолчанию (`reviewer_tool`, `reviewer_model`). Ревьюер и проверка плана могут идти и на
+- `opencode` — ревьюер по умолчанию (`reviewer_tool`, `reviewer_model`). Ревьюер opencode (раунды кода и проверка
+  плана) — сессия держателя `aiflow-holder` с ролью `reviewer`/`plan_reviewer` и фиксированным запуском
+  (`Queue/Review/Reviewer.Hosted.cs`, `OpencodeCli.ReviewerLaunch`): права только на чтение, вопрос или запрос прав
+  получает ответ очереди, после вердикта держатель закрывается; следующий раунд продолжает ту же сессию по
+  `hosted_sid` из `reviewer.json`. Консоль ревьюера — `aiflow session-events <sid> --follow`. Ревьюер и проверка плана могут идти и на
   другом агентском CLI (`claude`, `codex`, `qwen`, `cursor`, свой): один неинтерактивный запуск только
   для чтения на раунд (`Queue/Review/OneShotCommand.cs`, `Reviewer.OneShot.cs`; Codex — через
   `aiflow-holder once` с `codex app-server`, песочница `read-only`). Antigravity CLI ревьюером быть не

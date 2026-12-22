@@ -304,11 +304,18 @@ public sealed partial class SessionTabs(ServiceSeams seams)
     }
 
     /// <summary>
-    /// The command of a reviewer session in a terminal of the panel: <c>opencode -s</c>. The same checks as
-    /// <see cref="OpenTerminal"/> with <c>tool</c> <c>opencode</c>.
+    /// The command of a reviewer session in a terminal of the panel. A holder session (<c>opencode-…</c>, the reviewer
+    /// of today): <see cref="HostedCommand"/>, its events read only (<c>aiflow session-events &lt;sid&gt; --follow</c>).
+    /// A session of the old <c>opencode run</c>: <c>opencode -s</c>, with the same checks as <see cref="OpenTerminal"/>
+    /// with <c>tool</c> <c>opencode</c>.
     /// </summary>
     public IReadOnlyList<string> ReviewerCommand(string sid)
     {
+        if (Aiflow.Tools.Sessions.HostedSessions.ToolOf(sid) is not null)
+        {
+            return HostedCommand(sid);
+        }
+
         if (!SessionIdRegex().IsMatch(sid))
         {
             throw new AiflowError(L("некорректный id сессии", "invalid session id"));

@@ -36,6 +36,16 @@ public abstract class HolderCli(string root, HostedSeams? seams = null) : Hosted
     protected abstract JsonObject LaunchOf(JsonObject record);
 
     /// <summary>
+    /// The launch of a read-only reviewer session of this CLI, with its files written into the job folder of
+    /// <see cref="ReviewerSpec.Sid"/>; null: this CLI has no reviewer in a holder (the reviewer runs one-shot). The record
+    /// keeps it with <c>launch_fixed</c>: every later start of the holder (a panel message, a continue) reuses it as is.
+    /// </summary>
+    public virtual JsonObject? ReviewerLaunch(ReviewerSpec spec) => null;
+
+    /// <summary>The record has a launch of its own (<c>launch_fixed</c>): a start does not build one from the record.</summary>
+    public static bool FixedLaunch(JsonObject record) => Py.Truthy(record["launch_fixed"]) && record["launch"] is JsonObject;
+
+    /// <summary>
     /// The agent takes a message in the middle of its turn (opencode, codex). False: a message to a running turn would wait for
     /// its end, so the dispatcher leaves an amendment to the inbox hook and the wake after the turn.
     /// </summary>
@@ -206,6 +216,18 @@ public abstract class HolderCli(string root, HostedSeams? seams = null) : Hosted
         return Start(record, null, null);
     }
 
+    /// <summary>Closes the live holder of the session (the session stays, a later message opens it again).</summary>
+    public (bool Ok, string? Error) Close(string sid)
+    {
+        if (HostedSessions.Read(sid, Home) is not { } record || !Live(record))
+        {
+            return (true, null);
+        }
+
+        var reply = Call(record, new JsonObject { ["cmd"] = "close" });
+        return Ok(reply) ? (true, null) : (false, ErrorOf(reply));
+    }
+
     public override bool Stop(string sid)
     {
         if (HostedSessions.Read(sid, Home) is not { } record)
@@ -248,18 +270,26 @@ public abstract class HolderCli(string root, HostedSeams? seams = null) : Hosted
         }
 
         JsonObject launch;
-        try
+        if (FixedLaunch(current))
         {
-            Prepare(current);
-            launch = LaunchOf(current);
+            // a reviewer: its launch and files were made for it, the session files of the CLI are never written
+            launch = (JsonObject)current["launch"]!.DeepClone();
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        else
         {
-            return (null, Lang.L("не удалось записать файлы сессии: ", "could not write the files of the session: ") + e.Message);
-        }
-        catch (AiflowError e)
-        {
-            return (null, e.Message);
+            try
+            {
+                Prepare(current);
+                launch = LaunchOf(current);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                return (null, Lang.L("не удалось записать файлы сессии: ", "could not write the files of the session: ") + e.Message);
+            }
+            catch (AiflowError e)
+            {
+                return (null, e.Message);
+            }
         }
 
         launch["harness"] ??= "opencode";

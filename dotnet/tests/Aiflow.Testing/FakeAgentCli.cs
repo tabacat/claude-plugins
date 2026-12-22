@@ -129,6 +129,17 @@ public sealed class FakeAgentCli
     /// <summary>The reply of the agent in a turn.</summary>
     public string Reply { get; set; } = "done";
 
+    /// <summary>An opencode session: the replies of the next turns, one per turn; empty: <see cref="Reply"/>.</summary>
+    public Queue<string> Replies { get; } = new();
+
+    /// <summary>
+    /// An opencode session: the next turn stops at an ask of this kind (<c>permission</c>, <c>question</c>) and waits,
+    /// its holder up, until the <c>answer</c> command; then the turn goes on as usual.
+    /// </summary>
+    public string? AskNext { get; set; }
+
+    private readonly Dictionary<string, int> _asking = new(StringComparer.Ordinal);
+
     /// <summary>A turn ends with a failed result and a non-zero code.</summary>
     public bool FailTurn { get; set; }
 
@@ -169,8 +180,8 @@ public sealed class FakeAgentCli
         }
 
         var record = HostedSessions.Read(sid, Seams.Home);
-        HolderTurn(sid, Py.AsString(record?["pending_prompt"]), Py.AsString(record?["pending_source"]) ?? "queue");
-        if (!KeepHolder && Py.Int(record?["pid"]) is { } pid)
+        var ended = HolderTurn(sid, Py.AsString(record?["pending_prompt"]), Py.AsString(record?["pending_source"]) ?? "queue");
+        if (ended && !KeepHolder && Py.Int(record?["pid"]) is { } pid)
         {
             Live.Remove(pid);
         }
@@ -206,47 +217,80 @@ public sealed class FakeAgentCli
             return pid;
         }
 
-        HolderTurn(sid, prompt, Py.AsString(record["pending_source"]) ?? "queue");
-        if (!KeepHolder)
+        if (HolderTurn(sid, prompt, Py.AsString(record["pending_source"]) ?? "queue") && !KeepHolder)
         {
-            Live.Remove(pid);
-            HostedSessions.Update(sid, r => r["holder"] = null, Seams.Home);
+            CloseHolder(sid, pid);
         }
 
         return pid;
     }
 
-    // a command over the channel of a live holder: a message runs a turn at once
+    // the holder ends: it is not alive and the record has no holder
+    private void CloseHolder(string sid, long? pid)
+    {
+        if (pid is { } p)
+        {
+            Live.Remove(p);
+        }
+
+        HostedSessions.Update(sid, r => r["holder"] = null, Seams.Home);
+    }
+
+    // a command over the channel of a live holder: a message runs a turn at once, an answer ends the waiting turn
     private JsonObject HolderCommand(JsonObject record, JsonObject command)
     {
         Channel.Add((JsonObject)command.DeepClone());
-        if (Py.AsString(command["cmd"]) == "send")
+        var sid = Py.Str(record["sid"]);
+        var pid = Py.Int((record["holder"] as JsonObject)?["pid"]);
+        switch (Py.AsString(command["cmd"]))
         {
-            var sid = Py.Str(record["sid"]);
-            Turns.Add(new JsonObject { ["sid"] = sid, ["prompt"] = command["text"]?.DeepClone(), ["source"] = command["source"]?.DeepClone() });
-            if (RunTurns)
-            {
-                HolderTurn(sid, Py.AsString(command["text"]), Py.AsString(command["source"]) ?? "queue");
-            }
+            case "send":
+                Turns.Add(new JsonObject { ["sid"] = sid, ["prompt"] = command["text"]?.DeepClone(), ["source"] = command["source"]?.DeepClone() });
+                if (RunTurns)
+                {
+                    HolderTurn(sid, Py.AsString(command["text"]), Py.AsString(command["source"]) ?? "queue");
+                }
+
+                break;
+            case "answer" when _asking.Remove(sid, out var turn):
+                var lines = new List<JsonObject>
+                {
+                    new()
+                    {
+                        ["kind"] = "answer",
+                        ["ask_id"] = command["ask_id"]?.DeepClone(),
+                        ["reply"] = command["reply"]?.DeepClone(),
+                        ["text"] = command["text"]?.DeepClone(),
+                    },
+                };
+                lines.AddRange(Rest(turn));
+                Append(sid, turn, lines);
+                Ended(sid);
+                if (!KeepHolder)
+                {
+                    CloseHolder(sid, pid);
+                }
+
+                break;
+            case "close":
+                CloseHolder(sid, pid);
+                break;
         }
 
         return new JsonObject { ["ok"] = true };
     }
 
-    // one turn as the holder logs it: the message, a shell call, the reply and the usage of two steps
-    private void HolderTurn(string sid, string? text, string source)
+    // one turn as the holder logs it: the message, a shell call, the reply and the usage of two steps; false: the turn
+    // waits at an ask (AskNext)
+    private bool HolderTurn(string sid, string? text, string source)
     {
-        var log = HostedSessions.EventLog(sid, Seams.Home);
-        var old = File.Exists(log) ? File.ReadAllLines(log).Where(l => l.Length > 0).ToList() : [];
         // as the holder: the turn after the last turn of the unified lines (a log of an older session ends with a marker)
-        var turn = (int)old.Select(l => JsonNode.Parse(l) as JsonObject)
+        var turn = (int)Lines(sid).Select(l => JsonNode.Parse(l) as JsonObject)
             .Where(e => e?["kind"] is not null)
             .Select(e => Py.Int(e!["turn"]) ?? 0)
             .DefaultIfEmpty(0)
             .Max() + 1;
-        var seq = old.Count;
         var model = Py.AsString((HostedSessions.Read(sid, Seams.Home)?["launch"] as JsonObject)?["model"]);
-        var at = Time.Iso();
         var lines = new List<JsonObject>
         {
             new() { ["kind"] = "turn_start", ["model"] = model, ["effort"] = null, ["agent"] = null },
@@ -256,38 +300,85 @@ public sealed class FakeAgentCli
         {
             lines.Add(new JsonObject { ["kind"] = "turn_end", ["reason"] = "error", ["error"] = "model refused" });
         }
-        else
+        else if (AskNext is { } ask)
         {
+            AskNext = null;
             lines.Add(new JsonObject
             {
-                ["kind"] = "tool",
-                ["id"] = $"t{turn}",
-                ["name"] = "shell",
-                ["title"] = "git status",
-                ["input"] = new JsonObject { ["command"] = "git status" },
-                ["status"] = "done",
-                ["output"] = string.Empty,
+                ["kind"] = "ask",
+                ["id"] = $"a{turn}",
+                ["ask_kind"] = ask,
+                ["text"] = ask == "question" ? "Which file?" : "rm -rf build",
+                ["options"] = new JsonArray(),
             });
-            lines.Add(Usage($"s{turn}a", 700, 100, 150, 0));
-            lines.Add(new JsonObject { ["kind"] = "text", ["id"] = $"x{turn}", ["text"] = Reply });
-            lines.Add(Usage($"s{turn}b", 500, 100, 100, 50));
-            lines.Add(new JsonObject { ["kind"] = "turn_end", ["reason"] = "stop" });
-        }
-
-        using (var writer = File.AppendText(log))
-        {
-            foreach (var line in lines)
+            Append(sid, turn, lines);
+            _asking[sid] = turn;
+            HostedSessions.Update(sid, r =>
             {
-                var row = new JsonObject { ["v"] = 1, ["seq"] = ++seq, ["at"] = at, ["turn"] = turn };
-                foreach (var (k, v) in line)
-                {
-                    row[k] = v?.DeepClone();
-                }
-
-                writer.Write(PyJson.Line(row) + "\n");
-            }
+                r["pending_prompt"] = null;
+                r["pending_source"] = null;
+                r["status"] = HostedSessions.Waiting;
+                r["thread_id"] ??= "ses_" + sid;
+            }, Seams.Home);
+            return false;
+        }
+        else
+        {
+            lines.AddRange(Rest(turn));
         }
 
+        Append(sid, turn, lines);
+        Ended(sid);
+        return true;
+    }
+
+    // the rest of a turn after the message: a shell call, the reply, the usage of two steps, the end
+    private List<JsonObject> Rest(int turn) =>
+    [
+        new()
+        {
+            ["kind"] = "tool",
+            ["id"] = $"t{turn}",
+            ["name"] = "shell",
+            ["title"] = "git status",
+            ["input"] = new JsonObject { ["command"] = "git status" },
+            ["status"] = "done",
+            ["output"] = string.Empty,
+        },
+        Usage($"s{turn}a", 700, 100, 150, 0),
+        new() { ["kind"] = "text", ["id"] = $"x{turn}", ["text"] = Replies.Count > 0 ? Replies.Dequeue() : Reply },
+        Usage($"s{turn}b", 500, 100, 100, 50),
+        new() { ["kind"] = "turn_end", ["reason"] = "stop" },
+    ];
+
+    private List<string> Lines(string sid)
+    {
+        var log = HostedSessions.EventLog(sid, Seams.Home);
+        return File.Exists(log) ? [.. File.ReadAllLines(log).Where(l => l.Length > 0)] : [];
+    }
+
+    // the lines of a turn appended to the event log, numbered on
+    private void Append(string sid, int turn, List<JsonObject> lines)
+    {
+        var seq = Lines(sid).Count;
+        var at = Time.Iso();
+        using var writer = File.AppendText(HostedSessions.EventLog(sid, Seams.Home));
+        foreach (var line in lines)
+        {
+            var row = new JsonObject { ["v"] = 1, ["seq"] = ++seq, ["at"] = at, ["turn"] = turn };
+            foreach (var (k, v) in line)
+            {
+                row[k] = v?.DeepClone();
+            }
+
+            writer.Write(PyJson.Line(row) + "\n");
+        }
+    }
+
+    // the record after the end of a turn
+    private void Ended(string sid)
+    {
+        var at = Time.Iso();
         HostedSessions.Update(sid, r =>
         {
             r["pending_prompt"] = null;

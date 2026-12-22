@@ -9,7 +9,7 @@ namespace Aiflow.Queue.Review;
 
 /// <summary>The seam of the reviewer call of <see cref="ReviewRound.Main"/> (<c>call_reviewer</c> of a code review round).</summary>
 public delegate JsonObject RoundReviewerCall(IReviewRunner r, ReviewContext ctx, long pr, long rnd, long maxRounds, string model,
-    string brief, string tmp, double idleMinutes, double timeoutMinutes, Func<bool>? cancel, (string Session, string Input)? resume);
+    string brief, string tmp, double idleMinutes, double timeoutMinutes, Func<bool>? cancel, (string HostedSid, string Input)? resume);
 
 /// <summary>What <see cref="ReviewRound.Main"/> takes from outside; the tests give fakes.</summary>
 public sealed class ReviewRoundSeams
@@ -41,6 +41,9 @@ public sealed class ReviewRoundSeams
 
     /// <summary><c>call_reviewer</c>; null: the real one.</summary>
     public RoundReviewerCall? CallReviewer { get; init; }
+
+    /// <summary>The seams of the reviewer's holder session (<see cref="Reviewer.CallReviewer"/>); null: the real ones.</summary>
+    public Aiflow.Tools.Sessions.HostedSeams? Hosted { get; init; }
 
     /// <summary><c>patch_id</c>.</summary>
     public Func<IReviewRunner, string, string?> PatchId { get; init; } = MergeHelpers.PatchId;
@@ -712,19 +715,19 @@ public static class ReviewRound
                 + Threads.FormatOpenThreads(pending) + (outside.Length > 0 ? "\n" + outside : string.Empty) + folders.Block;
             // for the analysis; the reviewer does not need it
             File.WriteAllText(Path.Combine(tmp, "review-brief.md"), PyJson.TextMode(brief), new UTF8Encoding(false));
-            (string Session, string Input)? resume = null;
+            (string HostedSid, string Input)? resume = null;
             var commitExists = seams.CommitExists
                 ?? ((runner, sha) => ReviewTexts.CommitExists(runner, sha, seams.Which("git")));
             var sessionMode = cfg.ContainsKey("reviewer_session") ? cfg["reviewer_session"] : JsonValue.Create("continue");
-            // a session is kept only by OpenCode: another CLI starts each round anew
-            var earlier = Py.AsString(sessionMode) == "continue" && ctx.Tool?.IsOpencode != false
+            // only a round in a session holder has a session to go on with; CallReviewer checks that it is of this CLI
+            var earlier = Py.AsString(sessionMode) == "continue"
                 ? ReviewTexts.EarlierRound(root, task, prNumber, done, reviews, sha => commitExists(r, sha))
                 : null;
             if (earlier is { } e)
             {
                 var again = ReviewTexts.FollowupBrief(prNumber, pr, baseBranch, rnd, maxRounds, e.Head, head ?? string.Empty, history,
                     truncated);
-                resume = (e.Session, again + "\n" + ReviewTexts.FormatAmendments(freshTask) + "\n" + Threads.FormatOpenThreads(pending)
+                resume = (e.HostedSid, again + "\n" + ReviewTexts.FormatAmendments(freshTask) + "\n" + Threads.FormatOpenThreads(pending)
                     + (outside.Length > 0 ? "\n" + outside : string.Empty) + folders.Block);
             }
 
@@ -734,7 +737,7 @@ public static class ReviewRound
             var idle = cfg.ContainsKey("reviewer_idle_minutes") ? Float(Py.Or(cfg["reviewer_idle_minutes"], null)) : 5;
             var timeout = Py.Truthy(cfg["reviewer_timeout_minutes"]) ? Float(cfg["reviewer_timeout_minutes"]) : 45;
             var call = seams.CallReviewer ?? ((runner, c, pn, rd, mr, m, b, t, i, to, cancel, res) =>
-                Reviewer.CallReviewer(runner, c, pn, rd, mr, m, b, t, i, to, cancel: cancel, resume: res));
+                Reviewer.CallReviewer(runner, c, pn, rd, mr, m, b, t, i, to, cancel: cancel, resume: res, hosted: seams.Hosted));
             try
             {
                 data = call(r, ctx, prNumber, rnd, maxRounds, model, brief, tmp, idle, timeout, watch is null ? null : (Func<bool>)watch.Red, resume);

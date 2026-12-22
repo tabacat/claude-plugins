@@ -58,7 +58,12 @@ public static class Usage
         return total > 0 ? (double)read / total * 100 : null;
     }
 
-    /// <summary><c>reviewer_runs</c>: the runs of the opencode reviewer of a task (<c>&lt;id&gt;/reviewer.json</c>).</summary>
+    /// <summary>
+    /// <c>reviewer_runs</c>: the runs of the reviewer of a task (<c>&lt;id&gt;/reviewer.json</c>). An entry: <c>session</c>
+    /// (the CLI's own id of the conversation), <c>hosted_sid</c> (the holder session of the run; absent in a run of the
+    /// old <c>opencode run</c>), <c>round</c>, <c>attempt</c>, <c>at</c>, <c>pr</c>, <c>model</c>, <c>dir</c>, the usage
+    /// and the marks <c>kind</c>, <c>repair</c>, <c>resumed</c>.
+    /// </summary>
     public static List<JsonObject> ReviewerRuns(Store store, string tid)
     {
         var data = PyJson.Read(Path.Combine(store.Runs, tid, "reviewer.json")) as JsonObject;

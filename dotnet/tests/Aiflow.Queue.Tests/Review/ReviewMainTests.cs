@@ -7,7 +7,7 @@ using Aiflow.View;
 namespace Aiflow.Queue.Tests.Review;
 
 /// <summary>A call of the fake reviewer: the full brief, the cancel of the background CI wait, the resumed session.</summary>
-internal sealed record ReviewerCallInfo(string Brief, Func<bool>? Cancel, (string Session, string Input)? Resume);
+internal sealed record ReviewerCallInfo(string Brief, Func<bool>? Cancel, (string HostedSid, string Input)? Resume);
 
 /// <summary><c>test_review.py</c> <c>ReviewMain</c>: a whole round of <c>aiflow review</c> with a fake gh and reviewer.</summary>
 [Collection(ProcessStateCollection.Name)]
@@ -792,17 +792,23 @@ public sealed class ReviewMainTests : RussianTests
     // ---- rounds after the first go on in the session of the last round
 
     /// <summary>The PR after the first round: the review is published on the commit, the session of the reviewer is recorded.</summary>
-    private List<ReviewerCallInfo> SecondRound(string? session = "ses_round1", string commit = "c0ffee1")
+    private List<ReviewerCallInfo> SecondRound(string? session = "ses_round1", string commit = "c0ffee1", bool hosted = true)
     {
         _r.Reviews = [MarkerReview(1, commit)];
         _r.Pr["headRefOid"] = "beef002";
         if (session is not null)
         {
+            var run = new JsonObject { ["session"] = session, ["round"] = 1, ["pr"] = 1 };
+            if (hosted)
+            {
+                run["hosted_sid"] = session;
+            }
+
             PyJson.Write(Path.Combine(Root, ".aiflow", "a", "reviewer.json"), new JsonObject
             {
                 ["runs"] = new JsonArray(
-                    J("""{"session": "ses_plan", "round": 1, "pr": 1, "kind": "plan"}"""),
-                    new JsonObject { ["session"] = session, ["round"] = 1, ["pr"] = 1 }),
+                    J("""{"session": "ses_plan", "hosted_sid": "ses_plan", "round": 1, "pr": 1, "kind": "plan"}"""),
+                    run),
             });
         }
 
@@ -828,6 +834,20 @@ public sealed class ReviewMainTests : RussianTests
         Assert.Contains("do not read again what did not change", brief, StringComparison.Ordinal);
         Assert.DoesNotContain("Read yourself: the PR description", brief, StringComparison.Ordinal); // in the full brief, for a new session
         Assert.Contains("Read yourself: the PR description", calls[0].Brief, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void SecondRoundOfAnotherCliGoesOnInItsHolderSession()
+    {
+        GlobalSettings.EditTools(tools =>
+        {
+            tools["qwen"] = new JsonObject { ["enabled"] = true };
+            return null;
+        });
+        Config("""{"reviewer_tool": "qwen"}""");
+        var calls = SecondRound("qwen-0000abcd");
+        Assert.Equal("approved", Status());
+        Assert.Equal("qwen-0000abcd", calls[0].Resume!.Value.HostedSid);
     }
 
     /// <summary>A folder attached for the reviewer, changed after the plan, and one for the worker only.</summary>
@@ -884,6 +904,7 @@ public sealed class ReviewMainTests : RussianTests
         {
             ("the session of the last round is not recorded", () => SecondRound(session: null)),
             ("the commit of the last round is not in the work copy", () => SecondRound(commit: "deadbee")),
+            ("the last round ran without the session holder", () => SecondRound(hosted: false)),
             ("so configured", () =>
             {
                 Config("""{"reviewer_session": "fresh"}""");
