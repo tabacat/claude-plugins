@@ -16,8 +16,9 @@ internal static class Heredocs
     {
         var drop = new List<(int Start, int End)>();
         var pending = new List<Pending>();
-        // the open contexts: '"' a double quoted string, '(' a $( or a ( inside one
+        // the open contexts: '"' a double quoted string, '(' a subshell, '$' a substitution, whose ) goes on in a word
         var open = new Stack<char>();
+        var wordStart = 0; // the last position where a word can begin: a `#` there starts a comment
         var i = 0;
         while (i < line.Length)
         {
@@ -33,8 +34,8 @@ internal static class Heredocs
             }
             else if (At(line, i, "$("))
             {
-                open.Push('(');
-                i += 2;
+                open.Push('$');
+                wordStart = i += 2;
             }
             else if (c == '"')
             {
@@ -66,51 +67,52 @@ internal static class Heredocs
                 var close = line.IndexOf('\'', i + 1);
                 i = close < 0 ? line.Length : close + 1;
             }
-            else if (c == '#' && (i == 0 || " \t\r\n;&|(".Contains(line[i - 1])))
+            else if (c == '#' && i == wordStart)
             {
                 var end = line.IndexOf('\n', i);
                 i = end < 0 ? line.Length : end;
             }
             else if (At(line, i, "(("))
             {
-                i = AfterArithmetic(line, i);
+                wordStart = i = AfterArithmetic(line, i);
             }
             else if (c == '(')
             {
-                open.Push('(');
-                i++;
+                open.Push(i > 0 && line[i - 1] is '<' or '>' ? '$' : '('); // <( … ) is a substitution too
+                wordStart = ++i;
             }
             else if (c == ')')
             {
-                if (open.Count > 0)
-                {
-                    open.Pop();
-                }
-
+                var substitution = open.Count > 0 && open.Pop() == '$';
                 i++;
+                wordStart = substitution ? wordStart : i;
             }
             else if (At(line, i, "<<<"))
             {
-                i += 3; // a here-string
+                wordStart = i += 3; // a here-string
             }
             else if (At(line, i, "<<"))
             {
                 var heredoc = Operator(line, i);
-                if (heredoc is not null)
+                if (heredoc is null)
+                {
+                    wordStart = i += 2;
+                }
+                else
                 {
                     pending.Add(heredoc);
+                    i = heredoc.End;
                 }
-
-                i = heredoc?.End ?? i + 2;
             }
             else if (c == '\n' && pending.Count > 0)
             {
-                i = Bodies(line, i + 1, pending, drop);
+                wordStart = i = Bodies(line, i + 1, pending, drop);
                 pending.Clear();
             }
             else
             {
                 i++;
+                wordStart = " \t\n;&|<>".Contains(c) ? i : wordStart;
             }
         }
 

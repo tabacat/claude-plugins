@@ -124,6 +124,30 @@ public sealed class WriteFenceTests : HookCase
     }
 
     [Fact]
+    public void ACommentStartsAfterAnyEndOfAWord()
+    {
+        var output = _outside.Replace('\\', '/');
+        foreach (var cmd in new[]
+        {
+            $"(ls)# <<EOF\nrm {output}\nEOF", $"((n++))# <<EOF\nrm {output}\nEOF", $"ls;# <<EOF\nrm {output}\nEOF",
+            $"ls <# <<EOF\nrm {output}\nEOF", $"ls ># <<EOF\nrm {output}\nEOF",
+        })
+        {
+            Assert.True(Bash(cmd) is not null, cmd);
+        }
+
+        // here `#` is a part of a word, and the heredoc after it is one
+        foreach (var cmd in new[]
+        {
+            $"echo $(ls)# <<EOF\nrm {output}\nEOF", $"echo \\)# <<EOF\nrm {output}\nEOF",
+            $"echo $((1))# <<EOF\nrm {output}\nEOF",
+        })
+        {
+            Assert.True(Bash(cmd) is null, cmd);
+        }
+    }
+
+    [Fact]
     public void ADirectoryChangeInParenthesesEndsWithThem()
     {
         var output = _outside.Replace('\\', '/');
