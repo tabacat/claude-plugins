@@ -144,7 +144,8 @@ public static class WorktreeCommands
         var path = env is null
             ? Environment.GetEnvironmentVariable("PATH")
             : env.FirstOrDefault(x => x.Key.Equals("PATH", StringComparison.OrdinalIgnoreCase)).Value;
-        return WhichIn("pwsh", path) ?? WhichIn("powershell.exe", path);
+        // an environment without PATH finds nothing: an empty one, not the PATH of this process
+        return ProcessRunner.Which("pwsh", path ?? string.Empty) ?? ProcessRunner.Which("powershell.exe", path ?? string.Empty);
     }
 
     /// <summary>
@@ -736,26 +737,5 @@ public static class WorktreeCommands
     {
         stdout.WriteLine(line);
         stdout.Flush();
-    }
-
-    // shutil.which(name, path=path): the program in the given PATH
-    private static string? WhichIn(string name, string? path)
-    {
-        var exts = (Environment.GetEnvironmentVariable("PATHEXT") is { Length: > 0 } pathext ? pathext : ".COM;.EXE;.BAT;.CMD")
-            .Split(';', StringSplitOptions.RemoveEmptyEntries);
-        var names = exts.Any(e => name.EndsWith(e, StringComparison.OrdinalIgnoreCase)) ? [name] : exts.Select(e => name + e).ToArray();
-        foreach (var dir in (path ?? string.Empty).Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries))
-        {
-            foreach (var candidate in names)
-            {
-                var full = Path.Combine(dir, candidate);
-                if (File.Exists(full))
-                {
-                    return full;
-                }
-            }
-        }
-
-        return null;
     }
 }

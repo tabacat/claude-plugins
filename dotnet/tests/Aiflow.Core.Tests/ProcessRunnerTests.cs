@@ -77,6 +77,58 @@ public sealed class ProcessRunnerTests
     }
 
     [Fact]
+    public void WhichSearchesTheGivenPath()
+    {
+        var tmp = Directory.CreateTempSubdirectory("aiflow-which-");
+        try
+        {
+            var name = OperatingSystem.IsWindows() ? "aiflow-which-probe.cmd" : "aiflow-which-probe";
+            var (first, second) = (tmp.CreateSubdirectory("first").FullName, tmp.CreateSubdirectory("second").FullName);
+            foreach (var dir in new[] { first, second })
+            {
+                var file = Path.Combine(dir, name);
+                File.WriteAllText(file, string.Empty);
+                if (!OperatingSystem.IsWindows())
+                {
+                    File.SetUnixFileMode(file, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+                }
+            }
+
+            var found = ProcessRunner.Which(name, string.Join(Path.PathSeparator, first, second));
+            Assert.Equal(Path.Combine(first, name), found);
+            Assert.Null(ProcessRunner.Which(name)); // not in the PATH of the process
+            Assert.Null(ProcessRunner.Which(name, string.Empty));
+            Assert.Null(ProcessRunner.Which(name, null));
+        }
+        finally
+        {
+            tmp.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
+    public void WhichDoesNotFindAFileThatCannotRun()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            return; // Windows has no execute permission
+        }
+
+        var tmp = Directory.CreateTempSubdirectory("aiflow-which-");
+        try
+        {
+            var file = Path.Combine(tmp.FullName, "aiflow-which-probe");
+            File.WriteAllText(file, string.Empty);
+            File.SetUnixFileMode(file, UnixFileMode.UserRead);
+            Assert.Null(ProcessRunner.Which("aiflow-which-probe", tmp.FullName));
+        }
+        finally
+        {
+            tmp.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
     public void AnExitedChildIsNotAlive()
     {
         // test_an_exited_child_is_not_alive of test_session.py: on POSIX an exited child stays a zombie until its

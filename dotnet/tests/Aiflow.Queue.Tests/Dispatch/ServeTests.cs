@@ -107,6 +107,28 @@ public sealed class ServeTests : ProjectCase
     }
 
     [Fact]
+    public void WithoutSetsidAProcessIsNotStarted()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            return; // Windows has no setsid: the processes start in another way
+        }
+
+        var path = Environment.GetEnvironmentVariable("PATH");
+        Environment.SetEnvironmentVariable("PATH", Project.Root); // a folder without setsid
+        try
+        {
+            var e = Assert.Throws<IOException>(() =>
+                ServeProcesses.Spawn("sleep 30", Project.Root, FreePort(), Path.Combine(Project.Root, "serve.log")));
+            Assert.Equal("setsid is not found: cannot start the process in its own session", e.Message);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("PATH", path);
+        }
+    }
+
+    [Fact]
     public void StopEndsTheProcessesAndDropsTheFile()
     {
         // the serve half of test_cancel_stops_the_processes: cancel_tasks → the task that ports `aiflow cancel`

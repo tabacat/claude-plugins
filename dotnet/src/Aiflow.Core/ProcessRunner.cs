@@ -181,7 +181,10 @@ public static class ProcessRunner
     /// of <c>PATHEXT</c> is tried with each of them; elsewhere the file must be executable. A name with a folder is
     /// checked as it is.
     /// </summary>
-    public static string? Which(string name)
+    public static string? Which(string name) => Which(name, Environment.GetEnvironmentVariable("PATH"));
+
+    /// <summary><see cref="Which(string)"/> with the folders of <paramref name="path"/> in place of the <c>PATH</c> of the process.</summary>
+    public static string? Which(string name, string? path)
     {
         if (IsRefused(name))
         {
@@ -212,16 +215,15 @@ public static class ProcessRunner
             return candidates.FirstOrDefault(IsProgram);
         }
 
-        var dirs = (Environment.GetEnvironmentVariable("PATH") ?? string.Empty)
-            .Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries);
+        var dirs = (path ?? string.Empty).Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries);
         foreach (var dir in dirs)
         {
             foreach (var candidate in candidates)
             {
-                var path = Path.Combine(dir, candidate);
-                if (IsProgram(path))
+                var full = Path.Combine(dir, candidate);
+                if (IsProgram(full))
                 {
-                    return path;
+                    return full;
                 }
             }
         }
