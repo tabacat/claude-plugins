@@ -15,7 +15,7 @@ export const TABS: Record<Mode, TabName[]> = {
 const PROJECT_SORTS = ["name", "status", "newest"] as const;
 export type ProjectSort = (typeof PROJECT_SORTS)[number];
 
-/** The right column has two widths of its own: without consoles and while at least one console is open. */
+/** The right column has two widths of its own: without consoles and while it has or shows one. */
 export type ColumnKind = "steps" | "con";
 
 /** From this window width the right column stands next to the board; below it the column slides over. */
@@ -47,8 +47,10 @@ export class Ui {
   scoped = $state(true);
   projectSort = $state<ProjectSort>("name");
 
-  /** The right column shows the console; the console section sets it. */
+  /** The right column shows the consoles, not the current steps. */
   console = $state(false);
+  /** The shown console is the coordinator's; the console section sets it. */
+  coordinator = $state(false);
   /** How many consoles are open; the console section sets it. */
   consoles = $state(0);
   /** The console takes the place of the board. */
@@ -100,7 +102,7 @@ export class Ui {
   }
 
   get columnKind(): ColumnKind {
-    return this.consoles > 0 ? "con" : "steps";
+    return this.consoles > 0 || this.console ? "con" : "steps";
   }
 
   setWidth(kind: ColumnKind, width: number | null): void {

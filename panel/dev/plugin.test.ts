@@ -96,6 +96,11 @@ test("a backend that does not answer gives a readable error", async () => {
   expect(await answer.text()).toContain("does not answer");
 });
 
+test("an API request without an answer fails as one, not as an error of the service", async () => {
+  respond = (_, res) => res.destroy();
+  await expect(fetch(`${url}/api/state`)).rejects.toThrow();
+});
+
 test("server-sent events arrive one by one, not after the end", async () => {
   let finish = () => {};
   respond = (_, res) => {

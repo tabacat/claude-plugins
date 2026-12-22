@@ -25,6 +25,9 @@ export class Store {
   /** When the next poll asks. */
   nextAt = $state(0);
 
+  /** Ends when the first request has an answer or has failed. */
+  first: Promise<void> = Promise.resolve();
+
   readonly #api: Api;
   readonly #mode: Mode;
   readonly #listeners = new Set<(now: PanelState, before: PanelState | null) => void>();
@@ -79,7 +82,7 @@ export class Store {
   start(): () => void {
     const stop = new AbortController();
     const { signal } = stop;
-    void this.load();
+    this.first = this.load();
     const poll = setInterval(() => {
       if (!document.hidden || Date.now() - this.#lastTry >= HIDDEN_POLL_MS) void this.load();
     }, POLL_MS);

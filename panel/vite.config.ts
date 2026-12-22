@@ -20,6 +20,8 @@ export default defineConfig(({ mode }) => {
     html: { cspNonce: NONCE },
     server: { host: "127.0.0.1", port: 5173, proxy: backendProxy(backend) },
     build: {
+      // The first versions with light-dark(): for older ones the build would rewrite every colour token.
+      target: ["chrome123", "edge123", "firefox120", "safari17.5"],
       // A small font as a data: URL is against the CSP.
       assetsInlineLimit: 0,
       chunkSizeWarningLimit: 1000,

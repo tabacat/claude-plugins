@@ -9,7 +9,11 @@ import { fillPage, pageValues } from "./page.ts";
 const PROXIED = ["/api", "/signin", "/manifest.webmanifest", "/icon-192.png", "/icon-512.png"];
 
 export function backendProxy(backend: string): Record<string, ProxyOptions> {
-  const options: ProxyOptions = { target: backend, changeOrigin: true, ws: true, rewriteWsOrigin: true };
+  const options: ProxyOptions = {
+    target: backend, changeOrigin: true, ws: true, rewriteWsOrigin: true,
+    // No answer must look like no answer: the panel shows Vite's own 502 as an error of the service.
+    configure: (proxy) => proxy.on("error", (_error, _req, res) => res.destroy()),
+  };
   return Object.fromEntries(PROXIED.map((route) => [route, options]));
 }
 

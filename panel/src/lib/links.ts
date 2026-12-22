@@ -35,7 +35,10 @@ export class Links {
       if (!this.open()) ui.showTab(location.hash.slice(1));
     };
     addEventListener("hashchange", changed);
+    let stopped = false;
+    void store.first.then(() => stopped || this.open());
     return () => {
+      stopped = true;
       unsubscribe();
       removeEventListener("hashchange", changed);
     };

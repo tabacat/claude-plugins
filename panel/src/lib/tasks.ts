@@ -15,6 +15,10 @@ export const isEnded = (task: Task): boolean => (isClosed(task) && !task.scripts
 export const projectName = (project: Project): string =>
   project.node ? `${project.node.name || project.node.id} / ${project.name}` : project.name;
 
+/** How many tasks wait for the user: the count on the tab and on the icon of the app. */
+export const waitingCount = (state: PanelState | null): number =>
+  state?.projects.reduce((sum, project) => sum + (project.tasks ?? []).filter((task) => task.needs).length, 0) ?? 0;
+
 /** The task whose merge left no live task: the board becomes empty, and the user should know why. */
 export function lastMerged(before: PanelState | null, now: PanelState): string | null {
   const key = (project: Project, task: Task) => `${project.key}|${task.id}`;

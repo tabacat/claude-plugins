@@ -7,7 +7,8 @@ import { Api } from "./api.ts";
 import type { DesktopBridge } from "./desktop.ts";
 import { T } from "./lang.svelte.ts";
 import { Store } from "./store.svelte.ts";
-import type { Mode } from "./types.ts";
+import { lastMerged } from "./tasks.ts";
+import type { Mode, PanelState } from "./types.ts";
 import { Ui } from "./ui.svelte.ts";
 
 export interface PanelOptions {
@@ -61,9 +62,24 @@ export class Panel {
   }
 
   start(): () => void {
-    const stops = [this.store.subscribe((now) => this.ui.follow(now)), this.actions.start(), this.store.start()];
+    const onState = (now: PanelState, before: PanelState | null) => {
+      this.ui.follow(now);
+      const merged = lastMerged(before, now);
+      if (merged) toast(T(`Задача ${merged} смержена`, `Task ${merged} is merged`));
+    };
+    const stops = [this.store.subscribe(onState), this.actions.start(), this.store.start()];
     return () => stops.forEach((stop) => stop());
   }
 }
 
 export const [getPanel, setPanel] = createContext<Panel>();
+
+/** State that a section keeps for one panel. `make` runs at the first use. */
+export function perPanel<S>(make: (panel: Panel) => S): (panel: Panel) => S {
+  const made = new WeakMap<Panel, S>();
+  return (panel) => {
+    let state = made.get(panel);
+    if (!state) made.set(panel, (state = make(panel)));
+    return state;
+  };
+}
