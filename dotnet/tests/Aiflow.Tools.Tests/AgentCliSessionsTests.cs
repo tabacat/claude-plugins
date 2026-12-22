@@ -422,16 +422,15 @@ public sealed class AgentCliSessionsTests : IDisposable
         });
         JsonObject Step(int step, JsonObject extra)
         {
-            extra["type"] = "step_update";
             extra["conversation_id"] = "conv-1";
             extra["step_index"] = step;
-            return extra;
+            return new JsonObject { ["event"] = "step_update", ["step_update"] = extra };
         }
 
         File.WriteAllLines(HostedSessions.EventLog(sid), new[]
         {
             new JsonObject { ["aiflow"] = "turn", ["model"] = "gemini-3-pro", ["prompt_at"] = "2026-01-01T00:00:00Z", ["prompt"] = "do it" },
-            new JsonObject { ["type"] = "init" },
+            new JsonObject { ["event"] = "init", ["conversation_id"] = "conv-1", ["init"] = new JsonObject { ["cwd"] = _root } },
             Step(0, new JsonObject
             {
                 ["tool_info"] = new JsonObject { ["name"] = "run_command", ["parameters"] = new JsonObject { ["CommandLine"] = "git status" } },
@@ -441,15 +440,18 @@ public sealed class AgentCliSessionsTests : IDisposable
             Step(1, new JsonObject { ["text_delta"] = "всё сделано" }),
             new JsonObject
             {
-                ["type"] = "result",
-                ["conversation_id"] = "conv-1",
-                ["status"] = "SUCCESS",
-                ["usage"] = new JsonObject
+                ["event"] = "result",
+                ["result"] = new JsonObject
                 {
-                    ["input_tokens"] = 1200,
-                    ["cache_read_tokens"] = 200,
-                    ["output_tokens"] = 250,
-                    ["thinking_tokens"] = 50,
+                    ["conversation_id"] = "conv-1",
+                    ["status"] = "SUCCESS",
+                    ["usage"] = new JsonObject
+                    {
+                        ["input_tokens"] = 1200,
+                        ["cache_read_tokens"] = 200,
+                        ["output_tokens"] = 250,
+                        ["thinking_tokens"] = 50,
+                    },
                 },
             },
         }.Select(PyJson.Line));
@@ -543,10 +545,15 @@ public sealed class AgentCliSessionsTests : IDisposable
         var reader = HostedEvents.For(CliCatalog.Antigravity);
         JsonObject Step(int step, JsonObject extra)
         {
-            extra["type"] = "step_update";
             extra["step_index"] = step;
-            return extra;
+            return new JsonObject { ["event"] = "step_update", ["step_update"] = extra };
         }
+
+        JsonObject Canceled() => new()
+        {
+            ["event"] = "result",
+            ["result"] = new JsonObject { ["conversation_id"] = "conv-1", ["status"] = "CANCELED" },
+        };
 
         var lines = reader.Lines(
         [
@@ -557,14 +564,17 @@ public sealed class AgentCliSessionsTests : IDisposable
                 ["tool_info"] = new JsonObject { ["name"] = "edit_file", ["parameters"] = new JsonObject { ["Path"] = "src/A.cs" } },
                 ["state"] = "DONE",
             }),
-            Step(1, new JsonObject { ["tool_info"] = new JsonObject { ["name"] = "run_command" }, ["state"] = "RUNNING" }),
+            Step(1, new JsonObject { ["tool_info"] = new JsonObject { ["name"] = "run_command" }, ["state"] = "ACTIVE" }),
             Step(2, new JsonObject { ["text_delta"] = "правлю" }),
-            new JsonObject { ["type"] = "result", ["status"] = "CANCELLED" },
+            Canceled(),
         ]).ToList();
 
-        Assert.Equal([("assistant", "смотрю файлы"), ("tool", "✎ src/A.cs"), ("assistant", "правлю"), ("error", "! turn cancelled")],
+        Assert.Equal([("assistant", "смотрю файлы"), ("tool", "✎ src/A.cs"), ("assistant", "правлю"), ("error", "! turn canceled")],
             lines.Select(l => (l.Who, l.Show)));
-        Assert.Equal("turn cancelled", reader.Signal(new JsonObject { ["type"] = "result", ["status"] = "CANCELLED" }).Failure);
+        var end = reader.Signal(Canceled());
+        Assert.Equal(("conv-1", "turn canceled"), (end.Thread, end.Failure));
+        var init = new JsonObject { ["event"] = "init", ["conversation_id"] = "conv-2", ["init"] = new JsonObject() };
+        Assert.Equal(new TurnSignal("conv-2"), reader.Signal(init));
 
         var qwen = HostedEvents.For(CliCatalog.Qwen);
         var signal = qwen.Signal(new JsonObject { ["type"] = "result", ["is_error"] = true, ["session_id"] = "s", ["result"] = "quota" });

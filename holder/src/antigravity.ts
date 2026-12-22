@@ -30,7 +30,6 @@ export interface AntigravityOptions {
 /** The step of the current turn that text and tool updates belong to. */
 interface Step {
   text: string;
-  reasoning: boolean;
   /** Who took the plain id `<turn>:<step>`: the first of the text and the tool; the other one adds a suffix. */
   plain: "text" | "tool" | null;
   /** The text last written for the step: an unchanged text is not written again. */
@@ -261,17 +260,21 @@ export class Antigravity implements Adapter {
     if (this.busy) {
       this.armSilence();
     }
-    const conversation = str(event.conversation_id);
+    // the name of the event is in `event`, its data in the object of the same name; `init` has its conversation_id
+    // beside that object, the other events inside it
+    const name = str(event.event);
+    const data = obj(event[name]);
+    const conversation = str(event.conversation_id ?? data.conversation_id);
     if (conversation && conversation !== this.thread) {
       this.thread = conversation;
       this.report((s) => s.thread(conversation));
     }
-    switch (str(event.type)) {
+    switch (name) {
       case "step_update":
-        this.step(event);
+        this.step(data);
         break;
       case "result":
-        this.result(event);
+        this.result(data);
         break;
     }
   }
@@ -288,11 +291,8 @@ export class Antigravity implements Adapter {
     this.lastStep = index;
     let step = this.steps.get(index);
     if (!step) {
-      step = { text: "", reasoning: false, plain: null, written: "" };
+      step = { text: "", plain: null, written: "" };
       this.steps.set(index, step);
-    }
-    if (/think|reason/i.test(str(event.step_type))) {
-      step.reasoning = true;
     }
     const delta = str(event.text_delta);
     if (delta) {
@@ -333,8 +333,7 @@ export class Antigravity implements Adapter {
     const text = step.text;
     step.written = text;
     const id = this.partId(step, index, "text");
-    const event: Event = step.reasoning ? { kind: "reasoning", id, text } : { kind: "text", id, text };
-    this.report((s) => s.part(event));
+    this.report((s) => s.part({ kind: "text", id, text }));
   }
 
   // the id of the text or the tool of a step: the first of them keeps `<turn>:<step>`, the other adds its kind, and

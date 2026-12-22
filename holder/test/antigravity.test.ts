@@ -103,8 +103,7 @@ describe("antigravity", () => {
 
     await until(() => r.record().thread_id === "conv-new");
     const lines = r.lines();
-    expect(kinds(lines)).toEqual(["turn_start", "user", "reasoning", "tool", "tool", "text", "usage", "turn_end"]);
-    expect(lines.find((l) => l.kind === "reasoning")?.text).toBe("Let me think.");
+    expect(kinds(lines)).toEqual(["turn_start", "user", "tool", "tool", "text", "usage", "turn_end"]);
     expect(lines.find((l) => l.kind === "text")?.text).toBe("Echo: hi");
     const tools = lines.filter((l) => l.kind === "tool");
     expect(tools.map((t) => t.status)).toEqual(["running", "done"]);
@@ -161,7 +160,8 @@ describe("antigravity", () => {
       lines.filter((l) => l.turn === turn && typeof l.id === "string" && l.kind !== "user").map((l) => String(l.id));
     const first = new Set(ids(1));
     const second = ids(2);
-    expect(second).toEqual(expect.arrayContaining(["2:0", "2:1", "2:2", "2:usage"]));
+    // the step index goes on from the first turn (steps 0-3)
+    expect(second).toEqual(["2:5", "2:5", "2:6", "2:usage"]);
     expect(second.filter((id) => first.has(id))).toEqual([]);
     expect(lines.filter((l) => l.kind === "text").map((l) => l.text)).toEqual(["Echo: one", "Echo: two"]);
   });
