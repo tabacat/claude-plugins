@@ -63,8 +63,9 @@ public partial class Dispatcher
     public void ScanComments(JsonObject t)
     {
         var st = Py.AsString(t["state"]);
+        var approval = TaskApproval.Of(t);
         if (!Py.Truthy(t["pr"]) || !(TaskStates.WorkerStages.Contains(st ?? string.Empty) || st == "approved"
-                || Py.Truthy(t["plan_approved"]) || Py.Truthy(t["approved_sha"])))
+                || approval.Plan || approval.Reviewed))
         {
             return;
         }

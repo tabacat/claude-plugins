@@ -209,9 +209,10 @@ public partial class Dispatcher
             return;
         }
 
-        var approvedLabel = Py.Str((Cfg["labels"] as JsonObject)?["approved"]);
+        var approval = TaskApproval.Of(t);
         var labels = (Py.Or(pr["labels"], null) as JsonArray ?? []).Select(lb => Py.AsString(lb?["name"])).ToHashSet();
-        var approved = labels.Contains(approvedLabel) || Py.Truthy(t["plan_approved"]);
+        var labeled = labels.Contains(Label("approved"));
+        var approved = labeled || approval.Plan;
         var qs = ReadQuestions(t, pr);
         if (!t.ContainsKey("plan_at"))
         {
@@ -234,13 +235,7 @@ public partial class Dispatcher
             // The plan has open questions to the user, or the user's amendment is not in it yet. Taking the approval
             // would let the planner decide alone, or give the worker a plan that is about to change: the approval is
             // taken back and the user is told why.
-            if (labels.Contains(approvedLabel))
-            {
-                Gh.RemoveLabel(PrNumber(t), approvedLabel);
-            }
-
-            t["plan_approved"] = false;
-            t.Remove("approve_hold");
+            TakeBackPlanApproval(t, removeLabel: labeled);
             string why;
             if (waits.Count > 0)
             {
@@ -265,19 +260,19 @@ public partial class Dispatcher
 
         if (approved || direct)
         {
-            // plan_approved and a task without a plan in this stage are records of an older version: the same "waits
+            // an approved plan and a task without a plan in this stage are records of an older version: the same "waits
             // for a worker"
             if (!direct)
             {
-                var held = t["approve_hold"];
+                var held = approval.PlanHeldSince;
                 // not longer than 20 minutes: a hung planner must not hold an approved plan forever
-                if (SState(Cur(t, "planner")) == "working" && !(Py.Truthy(held) && AgeMinutes(held) > 20))
+                if (SState(Cur(t, "planner")) == "working" && !(held is not null && AgeMinutes(held) > 20))
                 {
                     // The plan was approved while the planner revises it (an answer in its chat, a PR comment). A
                     // worker started now would take a plan that changes in a minute: wait for the end of the turn.
-                    if (!Py.Truthy(held))
+                    if (held is null)
                     {
-                        t["approve_hold"] = Iso();
+                        HoldPlanApproval(t);
                         Emit(t, "approve_hold", Lang.L($"{id}: план одобрен, но планировщик ещё дорабатывает его — "
                                 + "жду конца его хода",
                                 $"{id}: plan approved, but the planner is still revising it — "
@@ -296,13 +291,11 @@ public partial class Dispatcher
                     }
 
                     SaveNotes(t, rep);
-                    var wasHeld = Py.Truthy(t["approve_hold"]);
-                    t.Remove("approve_hold");
-                    if (wasHeld)
+                    approval.EndPlanHold();
+                    if (held is not null)
                     {
                         // the old text was approved: the user has not seen the new plan yet
-                        Gh.RemoveLabel(PrNumber(t), approvedLabel);
-                        t["plan_approved"] = false;
+                        TakeBackPlanApproval(t, removeLabel: true);
                         t["revising"] = false;
                         Emit(t, "plan_updated", Lang.L($"{id}: план изменён после одобрения — посмотрите и одобрите "
                                 + $"снова, PR #{prNo}",
@@ -312,8 +305,8 @@ public partial class Dispatcher
                     }
                 }
 
-                t.Remove("approve_hold");
-                t["plan_approved"] = true;
+                approval.EndPlanHold();
+                GrantPlanApproval(t);
                 Settle(t, "planner"); // the planner ended its turn with "approve the plan": that is decided
             }
 
@@ -419,7 +412,7 @@ public partial class Dispatcher
             return false;
         }
 
-        t["plan_approved"] = true;
+        GrantPlanApproval(t);
         Emit(t, "goal_plan", Lang.L($"{id}: план одобрен очередью (задача цели {goal}) — PR #{pr}",
             $"{id}: plan approved by the queue (a task of the goal {goal}): PR #{pr}"), key: $"goal_approved:{pr}");
         return true;

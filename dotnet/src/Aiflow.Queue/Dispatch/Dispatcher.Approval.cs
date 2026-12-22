@@ -5,8 +5,9 @@ using Aiflow.Core;
 namespace Aiflow.Queue.Dispatch;
 
 /// <summary>
-/// The approval of a reviewed PR in the queue. The record of the round (<c>approved.json</c>) says which commit it
-/// covers; before a worker gets new work about the PR, the approval is withdrawn here.
+/// The approvals of a task in the queue: every change of them is here. The review: the record of the round
+/// (<see cref="ReviewApproval"/>) says which commit it covers; before a worker gets new work about the PR, the approval is
+/// withdrawn. The plan: it is approved, waits for the planner, or is taken back.
 /// </summary>
 public partial class Dispatcher
 {
@@ -21,7 +22,7 @@ public partial class Dispatcher
     internal bool Withdraw(JsonObject t, bool keepRecord = false)
     {
         var record = Store.ApprovedPath(Py.Str(t["id"]));
-        if (!File.Exists(record) && !Py.Truthy(t[TaskKeys.ApprovedSha]))
+        if (!File.Exists(record) && !TaskApproval.Of(t).Reviewed)
         {
             return true;
         }
@@ -33,7 +34,7 @@ public partial class Dispatcher
 
         if (!keepRecord)
         {
-            Unlink(record);
+            ReviewApproval.Delete(record);
         }
 
         ForgetApproval(t);
@@ -86,7 +87,7 @@ public partial class Dispatcher
         }
 
         Store.Log(id, new JsonObject { ["disable_auto_failed"] = Head(why, 300) });
-        var head = Py.Str(Py.Or(Gh.Seen(PrNumber(t))?["headRefOid"], Py.Or(t[TaskKeys.ApprovedSha], JsonValue.Create(string.Empty))));
+        var head = Py.Str(Py.Or(Gh.Seen(PrNumber(t))?["headRefOid"], TaskApproval.Of(t).Commit ?? string.Empty));
         var cause = HumanCodes.ShortReason(why, 120);
         Emit(t, "error", Lang.L($"{id}: не удалось выключить автомерж PR #{n} ({cause}) — повторяю в каждом проходе",
             $"{id}: could not turn off auto-merge of PR #{n} ({cause}): it is tried again in each pass"),
@@ -95,27 +96,41 @@ public partial class Dispatcher
     }
 
     /// <summary>The record of the last approval, when it is for the commit <paramref name="head"/>; null otherwise.</summary>
-    private JsonObject? ApprovalOf(JsonObject t, JsonNode? head) =>
-        PyJson.Read(Store.ApprovedPath(Py.Str(t["id"]))) is JsonObject record && Py.Truthy(record["head"])
-            && JsonNode.DeepEquals(record["head"], head)
-            ? record
-            : null;
+    private ReviewApproval? ApprovalOf(JsonObject t, JsonNode? head) =>
+        ReviewApproval.Read(Store.ApprovedPath(Py.Str(t["id"]))) is { } record && record.IsFor(head) ? record : null;
 
-    private static void ForgetApproval(JsonObject t)
+    // The fields only, without GitHub and the record: the round has turned auto-merge off already (a paused queue), or the
+    // record is of a newer round and its report comes.
+    private static void ForgetApproval(JsonObject t) => TaskApproval.Of(t).ForgetReview();
+
+    private void GrantApproval(JsonObject t, ReviewApproval record) => TaskApproval.Of(t).GrantReview(record, Iso());
+
+    /// <summary>A person reviewed the PR after its approval; a comment on a line is a review for GitHub too.</summary>
+    private static bool ReviewedAfterApproval(JsonObject t, JsonObject pr)
     {
-        t.Remove(TaskKeys.ApprovedSha);
-        t.Remove(TaskKeys.ApprovedAt);
-        t.Remove(TaskKeys.AwaitingMerge);
-    }
-
-    /// <summary>
-    /// A person reviewed the PR after its approval (<c>approved_at</c>); a comment on a line is a review for GitHub too.
-    /// </summary>
-    private static bool ReviewedAfterApproval(JsonObject t, JsonObject pr) =>
-        Py.Truthy(t[TaskKeys.ApprovedSha]) && (pr["reviews"] as JsonArray ?? []).OfType<JsonObject>()
+        var approval = TaskApproval.Of(t);
+        return approval.Reviewed && (pr["reviews"] as JsonArray ?? []).OfType<JsonObject>()
             .Any(v => Comments.IsTrustedAuthor(v) && !Comments.IsServiceBot(v)
                 && !(Py.AsString(v["body"]) ?? string.Empty).Contains(ReviewMarkerStart, StringComparison.Ordinal)
-                && Time.After(Py.AsString(v["submittedAt"]), Py.AsString(t[TaskKeys.ApprovedAt])));
+                && Time.After(Py.AsString(v["submittedAt"]), approval.ReviewedAt));
+    }
+
+    // the plan is approved; a hold, if there is one, stays: its stage decides about it
+    private static void GrantPlanApproval(JsonObject t) => TaskApproval.Of(t).GrantPlan();
+
+    // the plan is approved, but the planner still revises it: the approval waits for the end of its turn
+    private void HoldPlanApproval(JsonObject t) => TaskApproval.Of(t).HoldPlan(Iso());
+
+    /// <summary>Takes the approval of the plan back; with <paramref name="removeLabel"/> also its label on the PR.</summary>
+    private void TakeBackPlanApproval(JsonObject t, bool removeLabel)
+    {
+        if (removeLabel)
+        {
+            Gh.RemoveLabel(PrNumber(t), Label("approved"));
+        }
+
+        TaskApproval.Of(t).TakeBackPlan();
+    }
 
     // the PR goes back to the review queue; the round decides what the approval still covers
     private void ReviewAgain(JsonObject t, string note)

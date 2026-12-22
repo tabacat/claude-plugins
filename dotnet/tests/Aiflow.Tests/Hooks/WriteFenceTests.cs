@@ -98,6 +98,18 @@ public sealed class WriteFenceTests : HookCase
     }
 
     [Fact]
+    public void ParenthesesInOperatorsOpenAndCloseSubshells()
+    {
+        var dir = Path.GetDirectoryName(_outside)!.Replace('\\', '/');
+        // the cd of a subshell ends at its `)`, also inside `);` and `))`; inside it, it counts
+        Assert.Null(Bash($"(cd {dir});touch x"));
+        Assert.Null(Bash($"((cd {dir}));touch x"));
+        Assert.Null(Bash($"((ls); (cd {dir}))&&touch x"));
+        Assert.NotNull(Bash($"(ls);((cd {dir}; touch x))"));
+        Assert.NotNull(Bash($"cd {dir}&&((touch x))"));
+    }
+
+    [Fact]
     public void TheWholeFirstLineOfAHeredocIsChecked()
     {
         var output = _outside.Replace('\\', '/');

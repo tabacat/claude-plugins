@@ -407,10 +407,7 @@ public static partial class ServeProcesses
         // setsid makes the shell the leader of its own session and group: Kill ends the group by this pid.
         // Without setsid the shell would stay in the caller's group and Kill could not end it: fail instead.
         const string Script = "exec setsid /bin/sh -c \"$1\" >>\"$2\" 2>&1 </dev/null";
-        var onPath = (Environment.GetEnvironmentVariable("PATH") ?? "")
-            .Split(':', StringSplitOptions.RemoveEmptyEntries)
-            .Any(dir => File.Exists(Path.Combine(dir, "setsid")));
-        if (!onPath)
+        if (ProcessRunner.Which("setsid") is null)
         {
             throw new IOException("setsid is not found: cannot start the process in its own session");
         }

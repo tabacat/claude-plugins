@@ -270,6 +270,20 @@ public sealed class ApprovalTests : ProjectCase
         Assert.Equal("sha-new", Py.Str(Task("a")["approved_sha"]));
     }
 
+    [Fact]
+    public void PausedRoundForgetsTheApprovalWithoutACallToGithub()
+    {
+        // the round has turned auto-merge off itself, and its record saves the second review after the pause
+        Approved();
+        Claude.Sessions[WorkerSid("a")]["state"] = "working"; // the queue does not start the next round yet
+        Report("a", "worker", "paused", 1);
+        Tick();
+        Assert.Equal("ready", State("a"));
+        Assert.DoesNotContain(Task("a"), f => f.Key is "approved_sha" or "approved_at" or "awaiting_merge");
+        Assert.True(HasRecord);
+        Assert.Equal(0, Gh.DisableAutoCalls);
+    }
+
     [Theory]
     [InlineData("outsider", "NONE", "please rename it", -1)]
     [InlineData("dependabot[bot]", "COLLABORATOR", "please rename it", -1)]
