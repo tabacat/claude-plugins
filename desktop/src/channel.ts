@@ -87,6 +87,57 @@ export async function ping(home: string, timeoutMs = 5000): Promise<Ping | undef
   return parsePing(await request(pipePath(home), { cmd: "ping" }, timeoutMs));
 }
 
+/** The address is a ready sign-in link of a panel (`/signin?code=…`). */
+export function isSignIn(url: string): boolean {
+  return new URL(url).pathname === "/signin";
+}
+
+/** The panel address of a sign-in link (its `#…` stays); any other address as it is. */
+export function plainAddress(url: string): string {
+  const parsed = new URL(url);
+  return isSignIn(url) ? `${parsed.origin}/${parsed.hash}` : url;
+}
+
+/**
+ * The address to load for `url` after the answer of `panel_link`: the sign-in link of the same panel, else `url` itself
+ * (no answer, a service that does not know the command, an address that is not local).
+ */
+export function parseLink(reply: Record<string, unknown> | undefined, url: string): string {
+  const link = reply?.ok === true && typeof reply.url === "string" ? panelUrl(reply.url) : undefined;
+  return link && new URL(link).origin === new URL(url).origin ? link : url;
+}
+
+/** Asks the service of a home for the one-time sign-in link of its panel address. */
+export async function signInLink(home: string, url: string, timeoutMs = 5000): Promise<string> {
+  return parseLink(await request(pipePath(home), { cmd: "panel_link", url }, timeoutMs), url);
+}
+
+/**
+ * The sign-in link that aiflow gave with `--url`: the panel of one project (`aiflow ui --port`) has no service to ask.
+ * It works once, so it is given out once, and the shell remembers only the plain address.
+ */
+export class ReadyLink {
+  private link: string | undefined;
+
+  /** Takes an address of the command line; → the plain address. */
+  accept(url: string): string {
+    this.link = isSignIn(url) ? url : undefined;
+    return plainAddress(url);
+  }
+
+  /** A link waits to be loaded. */
+  get waits(): boolean {
+    return this.link !== undefined;
+  }
+
+  /** The link for a load of `url`, one time; undefined: ask the service. */
+  take(url: string): string | undefined {
+    const link = this.link;
+    this.link = undefined;
+    return link && plainAddress(link) === url ? link : undefined;
+  }
+}
+
 /** What the shell does after a ping. */
 export type Step = { kind: "load"; url: string } | { kind: "wait"; startUp: boolean };
 

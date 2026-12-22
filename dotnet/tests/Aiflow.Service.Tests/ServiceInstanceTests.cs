@@ -90,6 +90,71 @@ public sealed class ServiceInstanceTests : ServiceCase
     }
 
     [Fact]
+    public void Panel_link_is_an_error_while_the_panel_is_off()
+    {
+        var (host, serve) = StartHost();
+
+        var reply = ServiceInstance.Send(Home, new JsonObject { ["cmd"] = "panel_link" })!;
+
+        Assert.False(ServiceInstance.Ok(reply));
+        Assert.Equal("the panel is turned off", Py.Str(reply["error"]));
+        Stop(host, serve);
+    }
+
+    [Fact]
+    public void Panel_link_is_a_sign_in_link_of_the_own_panel_only_and_is_not_logged()
+    {
+        FakeRunning(); // service.lock and service.json with the port 8765
+        var host = new ServiceHost(Seams);
+        string Ask(string? url) => Py.Str(host.Answer(new JsonObject { ["cmd"] = "panel_link", ["url"] = url })["url"]);
+
+        Assert.Matches(@"^http://127\.0\.0\.1:8765/signin\?code=[^#]+$", Ask(null));
+        Assert.Matches(@"^http://127\.0\.0\.1:8765/signin\?code=[^#]+$", Ask("http://localhost:8765/"));
+        Assert.Matches(@"^http://127\.0\.0\.1:8765/signin\?code=[^#]+#open=p/t$", Ask("http://127.0.0.1:8765/#open=p/t"));
+        foreach (var other in new[]
+                 {
+                     "http://127.0.0.1:9100/", "http://127.0.0.1:8765/terminal/abc", "http://127.0.0.1:8765/?x=1", "https://hub.example/",
+                     "http://hub.example:8765/", "http://127.0.0.1:8765/signin?code=1.a.b",
+                 })
+        {
+            Assert.Equal(other, Ask(other));
+        }
+
+        Assert.NotEqual(Ask(null), Ask(null)); // each link is a new one
+        Assert.DoesNotContain("signin", LogText.ToString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Tokens_are_readable_by_the_owner_only()
+    {
+        var token = ServiceClient.PanelToken();
+        var path = Path.Combine(Home, "panel.token");
+        AssertOwnerOnly(path);
+
+        // the file of an older version: the rights change, the token stays
+        File.Delete(path);
+        File.WriteAllText(path, token);
+        ServiceClient.RestrictTokens();
+
+        AssertOwnerOnly(path);
+        Assert.Equal(token, ServiceClient.PanelToken());
+    }
+
+    private static void AssertOwnerOnly(string path)
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite, File.GetUnixFileMode(path));
+            return;
+        }
+
+        using var user = System.Security.Principal.WindowsIdentity.GetCurrent();
+        var rules = new FileInfo(path).GetAccessControl().GetAccessRules(true, true, typeof(System.Security.Principal.SecurityIdentifier));
+        var rule = Assert.Single(rules.Cast<System.Security.AccessControl.AuthorizationRule>());
+        Assert.Equal(user.User, rule.IdentityReference);
+    }
+
+    [Fact]
     public void Show_replies_before_a_slow_window_has_opened()
     {
         using var slow = new ManualResetEventSlim();
