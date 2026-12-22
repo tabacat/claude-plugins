@@ -3,5 +3,4 @@ __pycache__/
 .aiflow/
 .claude/worktrees/
 dotnet/artifacts/
-tools/panel-audit/node_modules/
-tools/panel-audit/out/
+tools/readme-shots/node_modules/

@@ -1,0 +1,12 @@
+{
+  "name": "readme-shots",
+  "private": true,
+  "description": "Retakes the panel screenshots of the root README from the demo panel",
+  "type": "module",
+  "scripts": {
+    "shots": "node readme-shots.mjs"
+  },
+  "dependencies": {
+    "playwright": "1.66.1"
+  }
+}

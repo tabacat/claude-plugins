@@ -53,6 +53,7 @@ const MAP = {
   'Пересборка поискового индекса': 'Search index rebuild',
   'Пишет запросы витрины и тесты на них.': 'Writes the mart queries and tests for them.',
   'Пишет тесты для totals_cache.py': 'Writes tests for totals_cache.py',
+  'Подсказки в поиске товаров': 'Product search suggestions',
   'Реальные обезличенные заказы для интеграционных тестов': 'Real anonymised orders for integration tests',
   'Ревью прошло; мерж ждёт зелёной сборки develop.': 'Review passed; the merge waits for a green develop build.',
   'Собирает запрос к витрине заказов; тесты отчёта пишутся.': 'Builds the query to the orders mart; the report tests are being written.',
@@ -138,25 +139,24 @@ async function noCyrillic(page, name) {
   if (bad.length) throw new Error(`${name}: Cyrillic text left:\n  ` + [...new Set(bad)].join('\n  '));
 }
 
+// The task rows of the board: they are there once the first state came.
+const BOARD = `document.querySelector('button[data-head]')`;
 const SHOTS = {
-  panel: { url: '/?demo=board', ready: `document.querySelector('.thead')`, viewport: [1920, 1080] },
-  stats: { url: '/?demo=board#stats', ready: `document.querySelector('.thead') && document.querySelector('#dcharts').children.length > 2 && document.querySelector('#dcharts').offsetHeight > 300`, viewport: [1800, 1308] },
+  panel: { url: '/?demo=board', ready: BOARD, viewport: [1920, 1080] },
+  stats: { url: '/?demo=board#stats', ready: `document.querySelectorAll('[data-day]').length > 20`, viewport: [1800, 1308] },
   console: {
-    url: '/?demo=console', viewport: [1920, 1080], ready: `document.querySelector('[data-act=open_session]') && document.querySelector('#coordbtn')`,
+    url: '/?demo=console', viewport: [1920, 1080], ready: BOARD,
     async setup(page) {
-      await page.waitForTimeout(700);
-      await page.evaluate(() => document.querySelectorAll('#ctabs .cx').forEach(b => b.click()));
-      const sel = '[data-act=open_session][data-id="api-pagination-fix"], button.thead[data-id="api-pagination-fix"]';
-      await page.waitForSelector(sel, { state: 'attached' });
-      await page.evaluate(s => document.querySelector(s).click(), sel);
-      await page.waitForFunction(() => !document.querySelector('#cbody').hidden && document.querySelector('#chead .cstate'));
+      const task = page.locator('[data-row$="api-pagination-fix"] button[data-head]');
+      await task.click();
+      await page.locator('.xterm-screen').first().waitFor();
       await page.waitForTimeout(1200);
       await page.mouse.move(5, 5);
     },
   },
   settings: {
-    url: '/?demo=board#settings', viewport: [1920, 1080], ready: `document.querySelector('#toolrows .tl-row') && document.querySelector('#vertext').textContent`,
-    async setup(page) { await page.evaluate(() => document.querySelector('#st-tools').scrollIntoView()); await page.waitForTimeout(300); },
+    url: '/?demo=board#settings', viewport: [1920, 1080], ready: `/aiflow \\S/.test(document.querySelector('#settings-version .version')?.textContent) && document.querySelector('#settings-tools .rows')`,
+    async setup(page) { await page.evaluate(() => document.querySelector('#settings-tools').scrollIntoView()); await page.waitForTimeout(300); },
   },
 };
 
