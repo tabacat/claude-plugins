@@ -9,15 +9,12 @@ namespace Aiflow.Queue;
 /// </summary>
 public sealed record MergeCheck(string State, string Note, int Runs, bool Unread);
 
-/// <summary>
-/// The workflows started by the merge of a task's PR (<c>merge_workflows</c> and <c>passed_later</c> of
-/// <c>aiflow_prompts.py</c>).
-/// </summary>
+/// <summary>The workflows started by the merge of a task's PR.</summary>
 public static class MergeWorkflows
 {
     /// <summary>
-    /// <c>merge_workflows</c>: the state of the workflows of the merge commit: ("ok", ""), ("wait", why) while they run
-    /// or cannot be read, ("failed", which). A failed workflow that passed later on the base branch does not count.
+    /// The state of the workflows of the merge commit: ("ok", ""), ("wait", why) while they run or cannot be read,
+    /// ("failed", which). A failed workflow that passed later on the base branch does not count.
     /// </summary>
     public static (string State, string Note) Check(string root, JsonObject task, RunProcess? run = null, TimeProvider? clock = null)
     {
@@ -91,8 +88,8 @@ public static class MergeWorkflows
     }
 
     /// <summary>
-    /// <c>passed_later</c>: the failed workflow passed on <paramref name="branch"/> after it failed: a later merge fixed
-    /// it, the failure is not this task's any more.
+    /// The failed workflow passed on <paramref name="branch"/> after it failed: a later merge fixed it, the failure is
+    /// not this task's any more.
     /// </summary>
     public static bool PassedLater(string root, JsonObject failed, string? branch, RunProcess? run = null) =>
         PassedLaterRead(root, failed, branch, run).Passed;

@@ -9,10 +9,10 @@ namespace Aiflow.Queue.Dispatch;
 /// <summary>The stages new, planning and in_progress, and the start of a task without a plan.</summary>
 public partial class Dispatcher
 {
-    /// <summary><c>adv_new</c>: a task in the queue: a dependency that was cancelled will not complete by itself: say so.</summary>
+    /// <summary>A task in the queue: a dependency that was cancelled will not complete by itself: say so.</summary>
     public void AdvNew(JsonObject t) => DepsBroken(t);
 
-    /// <summary><c>adv_planning</c>: the planner's reports and the state of its session.</summary>
+    /// <summary>The planner's reports and the state of its session.</summary>
     public void AdvPlanning(JsonObject t)
     {
         var id = JsonRead.Str(t["id"]);
@@ -127,7 +127,7 @@ public partial class Dispatcher
                 }
 
                 t["pr"] = JsonRead.Int(rep["pr"]);
-                // a task with a plan is never trivial: that is the mark of a task without a plan (is_direct)
+                // a task with a plan is never trivial: that is the mark of a task without a plan (IsDirect)
                 var cx = JsonRead.Str(JsonRead.Or(rep["complexity"], JsonRead.Or(t["complexity"], JsonValue.Create("complex"))));
                 t["complexity"] = cx is "simple" or "complex" ? cx : "simple";
                 SaveNotes(t, rep);
@@ -183,8 +183,8 @@ public partial class Dispatcher
     }
 
     /// <summary>
-    /// <c>pr_gone</c>: the PR of the task is merged (the task closes as merged) or closed (the task is cancelled).
-    /// True: the task is over.
+    /// The PR of the task is merged (the task closes as merged) or closed (the task is cancelled). True: the task
+    /// is over.
     /// </summary>
     public bool PrGone(JsonObject t)
     {
@@ -205,7 +205,7 @@ public partial class Dispatcher
         return state is "MERGED" or "CLOSED";
     }
 
-    /// <summary><c>adv_in_progress</c>: the worker's reports and the state of its session.</summary>
+    /// <summary>The worker's reports and the state of its session.</summary>
     public void AdvInProgress(JsonObject t)
     {
         var id = JsonRead.Str(t["id"]);
@@ -284,7 +284,7 @@ public partial class Dispatcher
             "the worker session ended before the PR was ready"));
     }
 
-    /// <summary><c>watch_session</c>: the state of the role's session when there is no new report.</summary>
+    /// <summary>Acts on the state of the role's session when there is no new report.</summary>
     public void WatchSession(JsonObject t, string role, string deadReason)
     {
         var e = Cur(t, role);
@@ -332,10 +332,10 @@ public partial class Dispatcher
     }
 
     /// <summary>
-    /// <c>hung_background</c>: the session is "working" only because it ended its turn and waits for a background
-    /// command that hung. The signs: the session is silent and the output of the command does not change for longer
-    /// than <c>background_idle_minutes</c>. Then the session is stopped (with its background commands) and
-    /// continued with an explanation; the second time with the same command goes to a human. True: handled.
+    /// The session is "working" only because it ended its turn and waits for a background command that hung. The signs:
+    /// the session is silent and the output of the command does not change for longer than
+    /// <c>background_idle_minutes</c>. Then the session is stopped (with its background commands) and continued with an
+    /// explanation; the second time with the same command goes to a human. True: handled.
     /// </summary>
     public bool HungBackground(JsonObject t, string role)
     {
@@ -430,7 +430,7 @@ public partial class Dispatcher
         return true;
     }
 
-    /// <summary><c>start_direct</c>: the worker of a task without a plan does it at once by the text and the planner's notes.</summary>
+    /// <summary>The worker of a task without a plan does it at once by the text and the planner's notes.</summary>
     public bool StartDirect(JsonObject t)
     {
         var retry = JsonRead.Truthy(t["retry_pending"]);
@@ -481,12 +481,12 @@ public partial class Dispatcher
     {
         var id = JsonRead.Str(t["id"]);
         SetState(t, "done", summary.Length > 0 ? summary : Lang.L("выполнено", "done"));
-        // the fallback is not translated in Python either: the event text stays equal in both engines
+        // the fallback is not translated
         var said = summary.Length > 0 ? summary : "без изменений в репозитории";
         Emit(t, "done", Lang.L($"{id}: выполнено — {said}", $"{id}: done — {said}"), key: "done");
     }
 
-    // dict.setdefault(key, value) for a string value
+    // sets the string value only when the object does not have the key
     private static void SetDefault(JsonObject o, string key, string value)
     {
         if (!o.ContainsKey(key))
@@ -495,7 +495,7 @@ public partial class Dispatcher
         }
     }
 
-    // float(x or 0)
+    // the value as a number; 0 when it is empty or not a number
     private static double Number(JsonNode? node) =>
         JsonRead.Truthy(node) && double.TryParse(JsonRead.Str(node), NumberStyles.Float, CultureInfo.InvariantCulture, out var d) ? d : 0;
 }

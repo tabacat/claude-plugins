@@ -10,8 +10,8 @@ public static partial class Prompts
         OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
 
     /// <summary>
-    /// <c>task_ref</c>: the task of a command: <c>"id"</c> of this project, <c>"project/id"</c> of a neighbour (or of
-    /// this one by its name). Throws <see cref="AiflowError"/> for a project that is not in the service.
+    /// The task of a command: <c>"id"</c> of this project, <c>"project/id"</c> of a neighbour (or of this one by its
+    /// name). Throws <see cref="AiflowError"/> for a project that is not in the service.
     /// </summary>
     public static (Store Store, string Id) TaskRef(Store store, string reference)
     {
@@ -29,7 +29,9 @@ public static partial class Prompts
         return (new Store(root), tid);
     }
 
-    /// <summary><c>dep_from</c>: a dependency named in project <paramref name="here"/>, as project <paramref name="there"/> writes it.</summary>
+    /// <summary>
+    /// A dependency named in project <paramref name="here"/>, as project <paramref name="there"/> writes it.
+    /// </summary>
     public static string DepFrom(Store here, Store there, string dep)
     {
         var (project, did) = SplitDep(dep);
@@ -43,9 +45,9 @@ public static partial class Prompts
     }
 
     /// <summary>
-    /// <c>deps_note</c>: what the tasks this one waited for did, for the launch prompt: each by its real status
-    /// (merged, merged but not published yet, in review). A dependency that is not merged (and published) yet keeps
-    /// the planner from doing the task itself.
+    /// What the tasks this one waited for did, for the launch prompt: each by its real status (merged, merged but not
+    /// published yet, in review). A dependency that is not merged (and published) yet keeps the planner from doing the
+    /// task itself.
     /// </summary>
     public static string DepsNote(Store store, JsonObject t)
     {
@@ -116,7 +118,9 @@ public static partial class Prompts
             + "publish) and reads the merged code.\n";
     }
 
-    /// <summary><c>neighbours_note</c>: the other projects of the service, for the planner: where a task goes that is not about this repository.</summary>
+    /// <summary>
+    /// The other projects of the service, for the planner: where a task goes that is not about this repository.
+    /// </summary>
     public static string NeighboursNote(Store store, string tid)
     {
         var others = Neighbours(store.Root);
@@ -146,8 +150,8 @@ public static partial class Prompts
     }
 
     /// <summary>
-    /// <c>set_after</c>: makes task <paramref name="tid"/> wait for <paramref name="dep"/> (<c>"id"</c> or
-    /// <c>"project/id"</c>), or removes that dependency. Under the queue lock <c>tick.lock</c>, as a queue pass.
+    /// Makes task <paramref name="tid"/> wait for <paramref name="dep"/> (<c>"id"</c> or <c>"project/id"</c>), or
+    /// removes that dependency. Under the queue lock <c>tick.lock</c>, as a queue pass.
     /// </summary>
     public static JsonObject SetAfter(Store store, string tid, string dep, bool remove = false, TimeProvider? clock = null)
     {
@@ -202,7 +206,7 @@ public static partial class Prompts
         }
     }
 
-    /// <summary><c>split_note</c>: the task is a part of another one that the user split: where it comes from.</summary>
+    /// <summary>The task is a part of another one that the user split: where it comes from.</summary>
     public static string SplitNote(Store store, JsonObject t)
     {
         var first = JsonRead.Truthy(t["split_of"]) ? store.Task(JsonRead.Str(t["split_of"])) : null;
@@ -297,13 +301,13 @@ public static partial class Prompts
     private static bool IsIn(JsonNode? state, IReadOnlySet<string> states) =>
         JsonRead.AsString(state) is { } s && states.Contains(s);
 
-    // Path(s).name: the last part; "." and a root have none
+    // the last part of the path; "." and a root have none
     private static string Name(string path)
     {
         var pure = RealPath.Pure(path);
         return pure == "." ? string.Empty : Path.GetFileName(pure);
     }
 
-    // Path == Path: the pure paths, without case on Windows
+    // the pure paths are equal, without case on Windows
     private static bool SameRoot(string a, string b) => string.Equals(RealPath.Pure(a), RealPath.Pure(b), PathComparison);
 }

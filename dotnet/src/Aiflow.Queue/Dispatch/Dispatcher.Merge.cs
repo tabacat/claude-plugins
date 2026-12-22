@@ -8,12 +8,12 @@ namespace Aiflow.Queue.Dispatch;
 /// <summary>The merged task, the PR states and lines of the tasks, and the GitHub outage pause.</summary>
 public partial class Dispatcher
 {
-    /// <summary><c>GITHUB_STATUS_MINUTES</c>: the GitHub status is read at most this often while the outage pause stands.</summary>
+    /// <summary>The GitHub status is read at most this often while the outage pause stands.</summary>
     public const double GithubStatusMinutes = 2;
 
     /// <summary>
-    /// <c>finish_merged</c>: the PR is merged: the review lock is released, the task is merged, the lines of the PR are
-    /// recorded, the after-merge commands are queued, and the cleanup of <see cref="AdvMerged"/> runs.
+    /// The PR is merged: the review lock is released, the task is merged, the lines of the PR are recorded, the
+    /// after-merge commands are queued, and the cleanup of <see cref="AdvMerged"/> runs.
     /// </summary>
     public void FinishMerged(JsonObject t)
     {
@@ -31,7 +31,7 @@ public partial class Dispatcher
                 }
                 catch (AiflowError)
                 {
-                    pr = null; // did not work: backfill_lines takes it later
+                    pr = null; // did not work: BackfillLines takes it later
                 }
             }
 
@@ -44,7 +44,7 @@ public partial class Dispatcher
             .ToList();
         if (cmds.Count > 0)
         {
-            // run_after_merge runs them when the task's turn comes; the scripts list marks a task of the new version
+            // RunAfterMerge runs them when the task's turn comes; the scripts list marks a task of the new version
             t["after_merge"] = new JsonObject
             {
                 ["wanted"] = Iso(),
@@ -66,8 +66,8 @@ public partial class Dispatcher
     }
 
     /// <summary>
-    /// <c>record_pr_states</c>: the last seen state of the task's PR (<c>pr_state</c>), for the colour of the PR button
-    /// of the panel. Taken from the prefetch answer, no new GitHub calls; written only when it changes.
+    /// The last seen state of the task's PR (<c>pr_state</c>), for the colour of the PR button of the panel. Taken from
+    /// the prefetch answer, no new GitHub calls; written only when it changes.
     /// </summary>
     public void RecordPrStates(List<JsonObject> tasks)
     {
@@ -106,7 +106,7 @@ public partial class Dispatcher
         }
     }
 
-    /// <summary><c>lines_known</c>: the task has the lines of its current PR: the numbers, or a mark that there are none.</summary>
+    /// <summary>The task has the lines of its current PR: the numbers, or a mark that there are none.</summary>
     public static bool LinesKnown(JsonObject t)
     {
         var pl = JsonRead.Or(t["pr_lines"], null) as JsonObject ?? [];
@@ -114,8 +114,8 @@ public partial class Dispatcher
     }
 
     /// <summary>
-    /// <c>record_lines</c>: the lines of a merged PR (additions, deletions, mergedAt) → <c>t["pr_lines"]</c>. True: the
-    /// field changed.
+    /// Writes the lines of a merged PR (additions, deletions, mergedAt) to <c>pr_lines</c> of the task. True: the field
+    /// changed.
     /// </summary>
     public static bool RecordLines(JsonObject t, JsonObject? pr)
     {
@@ -147,9 +147,9 @@ public partial class Dispatcher
     }
 
     /// <summary>
-    /// <c>backfill_lines</c>: the lines of finished tasks with a PR and no <c>pr_lines</c>: merged before the field
-    /// came, and "done" with a PR the user merged later. Its own batch request (up to 3 of 20 PRs a pass); the cache of
-    /// the pass stays. A failed request marks nothing. A PR that is still open is asked at most once an hour.
+    /// The lines of finished tasks with a PR and no <c>pr_lines</c>: merged before the field came, and "done" with a PR
+    /// the user merged later. Its own batch request (up to 3 of 20 PRs a pass); the cache of the pass stays. A failed
+    /// request marks nothing. A PR that is still open is asked at most once an hour.
     /// </summary>
     public void BackfillLines(List<JsonObject> tasks)
     {
@@ -214,10 +214,10 @@ public partial class Dispatcher
     }
 
     /// <summary>
-    /// <c>check_github</c>: a GitHub outage (Actions, webhooks): review and merge wait (the pause
-    /// <c>github_outage</c>) instead of going to a human. The status is read only when CI did not come
-    /// (<paramref name="force"/>) and while the pause stands. When the pause is lifted, the tasks that went to a human
-    /// without CI are retried by themselves. True: there is an outage.
+    /// A GitHub outage (Actions, webhooks): review and merge wait (the pause <c>github_outage</c>) instead of going to
+    /// a human. The status is read only when CI did not come (<paramref name="force"/>) and while the pause stands.
+    /// When the pause is lifted, the tasks that went to a human without CI are retried by themselves. True: there is an
+    /// outage.
     /// </summary>
     public bool CheckGithub(bool force = false)
     {
@@ -273,7 +273,7 @@ public partial class Dispatcher
         return false;
     }
 
-    // isinstance(x, int) of a JSON value: a number without a fraction or an exponent
+    // a JSON number without a fraction or an exponent
     private static bool IsInteger(JsonNode? x) =>
         x is JsonValue v && v.GetValueKind() == JsonValueKind.Number
         && long.TryParse(AiflowJson.NumberText(v), NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out _);

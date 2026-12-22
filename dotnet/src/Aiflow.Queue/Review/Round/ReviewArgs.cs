@@ -8,7 +8,7 @@ internal static class ReviewArgs
 {
     private const string Usage = "usage: aiflow review [-h] --pr PR";
 
-    /// <summary>argparse of <c>--pr N</c>: null after an error or <c>-h</c> (already written).</summary>
+    /// <summary>The number of <c>--pr N</c>; null after an error or <c>-h</c> (already written).</summary>
     public static long? Parse(IReadOnlyList<string> argv, TextWriter stdout, TextWriter stderr)
     {
         long? pr = null;

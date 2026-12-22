@@ -7,8 +7,8 @@ namespace Aiflow.Queue.Dispatch;
 public partial class Dispatcher
 {
     /// <summary>
-    /// <c>tick</c>: one pass of the queue. Returns the events of the pass. Throws <see cref="TaskErrors"/> when some
-    /// tasks failed with an error in the aiflow code: the other tasks were handled and the state is saved.
+    /// One pass of the queue. Returns the events of the pass. Throws <see cref="TaskErrors"/> when some tasks failed
+    /// with an error in the aiflow code: the other tasks were handled and the state is saved.
     /// </summary>
     public List<JsonObject> Tick()
     {
@@ -93,7 +93,7 @@ public partial class Dispatcher
         return Events;
     }
 
-    /// <summary><c>tick_task</c>: one task in the pass: the cleanup after the end of the task and a step by its stage.</summary>
+    /// <summary>One task in the pass: the cleanup after the end of the task and a step by its stage.</summary>
     public void TickTask(JsonObject t)
     {
         var id = JsonRead.Str(t["id"]);
@@ -161,9 +161,9 @@ public partial class Dispatcher
     }
 
     /// <summary>
-    /// <c>task_crashed</c>: the task failed with an error in the aiflow code (not <see cref="AiflowError"/>); returns
-    /// the line about it for the result of the pass. The task goes back to its state on disk, as if the pass did not
-    /// touch it: the rest of the pass (schedule, usage) works with the other tasks, not with a half-changed one.
+    /// The task failed with an error in the aiflow code (not <see cref="AiflowError"/>); returns the line about it for
+    /// the result of the pass. The task goes back to its state on disk, as if the pass did not touch it: the rest of
+    /// the pass (schedule, usage) works with the other tasks, not with a half-changed one.
     /// </summary>
     public string TaskCrashed(JsonObject t, Exception e)
     {
@@ -213,8 +213,7 @@ public partial class Dispatcher
     }
 
     /// <summary>
-    /// <c>advance</c>: the step of the task by its stage. Tests override it to make a task fail with an error in the
-    /// aiflow code.
+    /// The step of the task by its stage. Tests override it to make a task fail with an error in the aiflow code.
     /// </summary>
     protected internal virtual void Advance(JsonObject t)
     {
@@ -287,7 +286,7 @@ public partial class Dispatcher
     }
 
     /// <summary>
-    /// <c>unpause</c>: removes the reasons to pause. The queue goes on when no reason that holds the whole queue is left.
+    /// Removes the reasons to pause. The queue goes on when no reason that holds the whole queue is left.
     /// </summary>
     public void Unpause(IEnumerable<string> reasons, string text)
     {

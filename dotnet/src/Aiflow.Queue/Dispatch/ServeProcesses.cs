@@ -10,16 +10,16 @@ using Aiflow.Core;
 namespace Aiflow.Queue.Dispatch;
 
 /// <summary>
-/// The processes of <c>aiflow serve</c> that the pass of the queue keeps (<c>aiflow_serve.py</c>): <see cref="Check"/>
-/// restarts a dead process up to <see cref="RestartsMax"/> times and stops all of them when the task is over,
-/// <see cref="Stop"/>, <see cref="Spawn"/>, <see cref="Kill"/> and <see cref="LogTail"/> with their helpers. The files
-/// (<c>serve.json</c>, <c>serve.lock</c>) are the Python ones, so either engine can keep a process the other started.
-/// The start of a process for the command <c>aiflow serve</c> (<c>start</c>, <c>wait_ready</c>, <c>free_port</c>, the
-/// port range) is in <c>ServeProcesses.Start.cs</c>.
+/// The processes of <c>aiflow serve</c> that the pass of the queue keeps: <see cref="Check"/> restarts a dead process
+/// up to <see cref="RestartsMax"/> times and stops all of them when the task is over, <see cref="Stop"/>,
+/// <see cref="Spawn"/>, <see cref="Kill"/> and <see cref="LogTail"/> with their helpers. <c>serve.json</c> has the
+/// format of an earlier version, so a process that it started is kept too. The start of a process for the command
+/// <c>aiflow serve</c> (<see cref="Start"/>, <see cref="WaitReady"/>, <see cref="FreePort"/>, the port range) is in
+/// <c>ServeProcesses.Start.cs</c>.
 /// </summary>
 public static partial class ServeProcesses
 {
-    /// <summary><c>RESTARTS_MAX</c>: how many times a dead process is restarted before a person is told.</summary>
+    /// <summary>How many times a dead process is restarted before a person is told.</summary>
     public const int RestartsMax = 3;
 
     private const uint CreateNoWindow = 0x08000000;
@@ -29,7 +29,7 @@ public static partial class ServeProcesses
     private const int StartfUsestdhandles = 0x100;
     private const uint Th32csSnapprocess = 0x2;
 
-    /// <summary><c>_lock</c>: <c>serve.lock</c> of the task, taken for up to 30 s; the caller releases it.</summary>
+    /// <summary>Takes <c>serve.lock</c> of the task, waiting for up to 30 s; the caller releases it.</summary>
     public static FileLock Lock(Store store, string tid)
     {
         Directory.CreateDirectory(Path.Combine(store.Runs, tid));
@@ -43,7 +43,7 @@ public static partial class ServeProcesses
         return lck;
     }
 
-    /// <summary><c>port_open</c>: someone listens on the port of this machine, on 127.0.0.1 or ::1 (node 17+ uses ::1).</summary>
+    /// <summary>Someone listens on the port of this machine, on 127.0.0.1 or ::1 (node 17+ uses ::1).</summary>
     public static bool PortOpen(int port)
     {
         foreach (var address in new[] { IPAddress.Loopback, IPAddress.IPv6Loopback })
@@ -69,10 +69,10 @@ public static partial class ServeProcesses
     }
 
     /// <summary>
-    /// <c>spawn</c>: runs <paramref name="command"/> through the shell, apart from the calling session: its own process
-    /// and process group, its output appended to <paramref name="log"/>. On Windows it first tries to leave the job of
-    /// the session too (else stopping the session kills the server); when the job forbids it, the pass restarts the
-    /// process itself (<see cref="Check"/>). → the pid.
+    /// Runs <paramref name="command"/> through the shell, apart from the calling session: its own process and process
+    /// group, its output appended to <paramref name="log"/>. On Windows it first tries to leave the job of the session
+    /// too (else stopping the session kills the server); when the job forbids it, the pass restarts the process itself
+    /// (<see cref="Check"/>). → the pid.
     /// </summary>
     public static int Spawn(string command, string cwd, int port, string log)
     {
@@ -106,7 +106,9 @@ public static partial class ServeProcesses
         return OperatingSystem.IsWindows() ? SpawnWindows(command, cwd, log, env) : SpawnPosix(command, cwd, log, env);
     }
 
-    /// <summary><c>port_pids</c>: who listens on the port (Windows, netstat): a child that outlived its shell holds the port itself.</summary>
+    /// <summary>
+    /// Who listens on the port (Windows, netstat): a child that outlived its shell holds the port itself.
+    /// </summary>
     public static HashSet<int> PortPids(int port)
     {
         var pids = new HashSet<int>();
@@ -140,7 +142,7 @@ public static partial class ServeProcesses
         return pids;
     }
 
-    /// <summary><c>parent_pids</c>: pid → pid of its parent (Windows); the parent stays written after it exits.</summary>
+    /// <summary>The pid → the pid of its parent (Windows); the parent stays written after it exits.</summary>
     public static Dictionary<int, int> ParentPids()
     {
         var output = new Dictionary<int, int>();
@@ -171,7 +173,7 @@ public static partial class ServeProcesses
         return output;
     }
 
-    /// <summary><c>descends_from</c>: <paramref name="root"/> is among the ancestors of <paramref name="pid"/> (12 steps).</summary>
+    /// <summary><paramref name="root"/> is among the ancestors of <paramref name="pid"/> (12 steps).</summary>
     public static bool DescendsFrom(int pid, int root, IReadOnlyDictionary<int, int> parents)
     {
         for (var i = 0; i < 12; i++)
@@ -192,9 +194,9 @@ public static partial class ServeProcesses
     }
 
     /// <summary>
-    /// <c>kill</c>: kills the process with its children. POSIX: the whole group, even when its leader (the shell) is
-    /// gone. Windows: the tree with taskkill; a server that outlived its shell is found by the port, and only when it
-    /// descends from this shell (a stranger may hold the port). OS errors are swallowed.
+    /// Kills the process with its children. POSIX: the whole group, even when its leader (the shell) is gone. Windows:
+    /// the tree with taskkill; a server that outlived its shell is found by the port, and only when it descends from
+    /// this shell (a stranger may hold the port). OS errors are swallowed.
     /// </summary>
     public static void Kill(long pid, int? port = null, bool leaderAlive = true)
     {
@@ -242,11 +244,11 @@ public static partial class ServeProcesses
         catch (Exception e) when (e is IOException or Win32Exception or RunTimeoutException or InvalidOperationException
             or UnauthorizedAccessException)
         {
-            // as in Python: a process that cannot be killed is not an error of the pass
+            // a process that cannot be killed is not an error of the pass
         }
     }
 
-    /// <summary><c>log_tail</c>: the last <paramref name="lines"/> lines of the log; empty when it cannot be read.</summary>
+    /// <summary>The last <paramref name="lines"/> lines of the log; empty when it cannot be read.</summary>
     public static string LogTail(string path, int lines = 15)
     {
         string text;
@@ -262,13 +264,15 @@ public static partial class ServeProcesses
         var all = LineBreak().Split(text).ToList();
         if (all.Count > 0 && all[^1].Length == 0)
         {
-            all.RemoveAt(all.Count - 1); // splitlines has no empty line after the last break
+            all.RemoveAt(all.Count - 1); // a break at the end of the text does not start a new line
         }
 
         return string.Join('\n', lines > 0 ? all.TakeLast(lines) : all);
     }
 
-    /// <summary><c>stop</c>: stops the processes of the task (all, or one by name) and drops them from serve.json. → the names.</summary>
+    /// <summary>
+    /// Stops the processes of the task (all, or one by name) and drops them from serve.json. → the names.
+    /// </summary>
     public static List<string> Stop(Store store, string tid, string? name = null)
     {
         var path = ServeFile.ServePath(store, tid);
@@ -307,8 +311,8 @@ public static partial class ServeProcesses
     }
 
     /// <summary>
-    /// <c>check</c>: a pass over the processes of the task. A finished task gets all of them stopped; a dead process of a
-    /// running task is restarted (up to <see cref="RestartsMax"/> times). → the events <c>(kind, text)</c>.
+    /// A pass over the processes of the task. A finished task gets all of them stopped; a dead process of a running
+    /// task is restarted (up to <see cref="RestartsMax"/> times). → the events <c>(kind, text)</c>.
     /// </summary>
     public static List<(string Kind, string Text)> Check(Store store, string tid, bool finished)
     {
@@ -396,10 +400,10 @@ public static partial class ServeProcesses
         return events;
     }
 
-    // int(e.get(key) or 0)
+    // the whole number, 0 when there is none
     private static long IntOf(JsonNode? node) => JsonRead.Truthy(node) ? JsonRead.Int(node) ?? 0 : 0;
 
-    // int(e.get("port") or 0) or None
+    // the port of the entry, null when there is none or it is 0
     private static int? PortOf(JsonObject e) => IntOf(e["port"]) is var p and not 0 ? (int)p : null;
 
     private static int SpawnPosix(string command, string cwd, string log, IDictionary<string, string> env)
@@ -491,7 +495,7 @@ public static partial class ServeProcesses
         return handle;
     }
 
-    // Python's str.splitlines breaks
+    // every line break, also the ones other than \n and \r
     [GeneratedRegex(@"\r\n|[\n\r\v\f\x1c\x1d\x1e\x85\u2028\u2029]")]
     private static partial Regex LineBreak();
 

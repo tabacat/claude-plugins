@@ -9,7 +9,7 @@ namespace Aiflow.Queue.Dispatch;
 /// <summary>The reports of the sessions, the PR checks, the plan announcement and the call of a human.</summary>
 public partial class Dispatcher
 {
-    /// <summary><c>new_report</c>: the report of the role that this task has not read yet; null otherwise.</summary>
+    /// <summary>The report of the role that this task has not read yet; null otherwise.</summary>
     public JsonObject? NewReport(JsonObject t, string role)
     {
         if (Store.Report(JsonRead.Str(t["id"])) is not JsonObject rep || rep.Count == 0 || JsonRead.AsString(rep["role"]) != role
@@ -27,7 +27,7 @@ public partial class Dispatcher
         t.Remove("api_retries");
         if (role == "planner" && JsonRead.AsString(rep["status"]) == "plan_ready")
         {
-            // until this moment the planner saw the amendments (unplanned_amendments)
+            // until this moment the planner saw the amendments (Amendments.Unplanned)
             t["plan_at"] = JsonRead.Truthy(rep["at"]) ? rep["at"]!.DeepClone() : Iso();
         }
 
@@ -35,9 +35,9 @@ public partial class Dispatcher
     }
 
     /// <summary>
-    /// <c>early_pr</c>: a task without a plan opens a draft PR at the start of the work: remember it, so that the
-    /// panel shows it at once. A number of another branch or a closed PR is not taken: <see cref="VerifyPr"/> checks
-    /// the final report in any case.
+    /// A task without a plan opens a draft PR at the start of the work: remember it, so that the panel shows it at
+    /// once. A number of another branch or a closed PR is not taken: <see cref="VerifyPr"/> checks the final report in
+    /// any case.
     /// </summary>
     public void EarlyPr(JsonObject t, JsonObject rep)
     {
@@ -63,8 +63,8 @@ public partial class Dispatcher
     }
 
     /// <summary>
-    /// <c>verify_pr</c>: the report names a PR: check that it is the PR of this task, not a typo or another number.
-    /// A wrong report goes back to the session (up to two times), then to a human.
+    /// The report names a PR: check that it is the PR of this task, not a typo or another number. A wrong report goes
+    /// back to the session (up to two times), then to a human.
     /// </summary>
     public bool VerifyPr(JsonObject t, string role, JsonObject rep, bool plan)
     {
@@ -132,8 +132,8 @@ public partial class Dispatcher
     }
 
     /// <summary>
-    /// <c>save_notes</c>: the planner's notes from the plan_ready report go into the task file: the next reports
-    /// overwrite the report, and the worker needs the notes at its launch. A report without notes keeps the old ones.
+    /// The planner's notes from the plan_ready report go into a file of the task: the next reports overwrite the
+    /// report, and the worker needs the notes at its launch. A report without notes keeps the old ones.
     /// </summary>
     public void SaveNotes(JsonObject t, JsonObject rep)
     {
@@ -147,8 +147,8 @@ public partial class Dispatcher
     }
 
     /// <summary>
-    /// <c>read_questions</c>: the planner's open questions from the plan ("Open questions" of the PR description).
-    /// They are kept in the task: by them the panel shows the questions instead of the approve button.
+    /// The planner's open questions from the plan ("Open questions" of the PR description). They are kept in the task:
+    /// by them the panel shows the questions instead of the approve button.
     /// </summary>
     public List<string> ReadQuestions(JsonObject t, JsonObject? pr = null)
     {
@@ -178,9 +178,9 @@ public partial class Dispatcher
     }
 
     /// <summary>
-    /// <c>note_path_ask</c>: the session asks to allow a protected path: remember it, the panel shows the button
-    /// "Allow paths…". The paths come from the command <c>aiflow allow-path &lt;task&gt; &lt;path&gt;</c> and from
-    /// quoted text with a slash; without them the button is shown in any case.
+    /// The session asks to allow a protected path: remember it, the panel shows the button "Allow paths…". The paths
+    /// come from the command <c>aiflow allow-path &lt;task&gt; &lt;path&gt;</c> and from quoted text with a slash;
+    /// without them the button is shown in any case.
     /// </summary>
     public static void NotePathAsk(JsonObject t, string? said)
     {
@@ -199,8 +199,8 @@ public partial class Dispatcher
     }
 
     /// <summary>
-    /// <c>announce_plan</c>: tell the user "the plan is ready". When the plan does not have the user's amendment
-    /// yet, it is not said: there is nothing to approve, the plan is about to change.
+    /// Tell the user "the plan is ready". When the plan does not have the user's amendment yet, it is not said: there
+    /// is nothing to approve, the plan is about to change.
     /// </summary>
     public void AnnouncePlan(JsonObject t, string text, string key)
     {
@@ -227,7 +227,7 @@ public partial class Dispatcher
         Emit(t, "plan_ready", text + QuestionsNote(t), key: key);
     }
 
-    /// <summary><c>questions_note</c>: the tail of "the plan is ready": with open questions it cannot be approved.</summary>
+    /// <summary>The tail of "the plan is ready": with open questions it cannot be approved.</summary>
     public string QuestionsNote(JsonObject t)
     {
         var qs = ReadQuestions(t);
@@ -240,8 +240,8 @@ public partial class Dispatcher
     }
 
     /// <summary>
-    /// <c>to_human</c>: the task waits for a human. <paramref name="reason"/> is what happened,
-    /// <paramref name="action"/> a key of <see cref="HumanCodes.WhatToDo"/>: what the human must do.
+    /// The task waits for a human. <paramref name="reason"/> is what happened, <paramref name="action"/> a key of
+    /// <see cref="HumanCodes.WhatToDo"/>: what the human must do.
     /// </summary>
     public void ToHuman(JsonObject t, string? reason, string action = "")
     {
@@ -270,7 +270,7 @@ public partial class Dispatcher
         t["human_action"] = todo;
         var role = P.StageRole.GetValueOrDefault(JsonRead.AsString(t["state"]) ?? string.Empty);
         // Remember the state of the session: if the human answers it and it works again, the task goes back to its
-        // stage (see adv_needs_human).
+        // stage (see ContinuedByHuman).
         t["human_watch"] = new JsonObject
         {
             ["role"] = role,
@@ -296,18 +296,18 @@ public partial class Dispatcher
             key: $"human:{Head(Iso(), 16)}:{Head(text, 40)}");
     }
 
-    /// <summary><c>int(t["pr"])</c>.</summary>
+    /// <summary>The PR number of the task; throws when the task has none.</summary>
     internal static int PrNumber(JsonObject t) =>
         (int)(JsonRead.Int(t["pr"]) ?? throw new FormatException($"invalid literal for int(): {TextTools.Quoted(JsonRead.Str(t["pr"]))}"));
 
-    // sorted(set(path_request + asked))
+    // the paths of path_request and the asked ones, each once, sorted
     private static JsonArray MergePaths(JsonObject t, IEnumerable<string> asked)
     {
         var all = (JsonRead.Or(t["path_request"], null) as JsonArray ?? []).Select(JsonRead.Str).Concat(asked).Distinct();
         return new JsonArray([.. TextTools.Sorted(all).Select(p => (JsonNode)p)]);
     }
 
-    // str.strip(): Python strips every whitespace character
+    // without the white space at both ends
     private static string Trimmed(string s) => s.Trim();
 
     [GeneratedRegex(@"allow-path\s+[\w.\-]+\s+[`""']?([^`""'\s]+)", RegexOptions.CultureInvariant)]

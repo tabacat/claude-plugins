@@ -9,9 +9,9 @@ using Aiflow.Tools.Sessions;
 namespace Aiflow.Queue.Dispatch;
 
 /// <summary>
-/// The queue dispatcher (<c>Dispatcher</c> of <c>aiflow_dispatcher.py</c>): one pass (<see cref="Tick"/>) moves each
-/// task through its stages: it starts and wakes sessions, reads their reports, puts PRs into the review queue and
-/// calls a human. Tasks, the queue and the config stay <see cref="JsonObject"/>, as the dictionaries of Python.
+/// The queue dispatcher: one pass (<see cref="Tick"/>) moves each task through its stages: it starts and wakes
+/// sessions, reads their reports, puts PRs into the review queue and calls a human. Tasks, the queue and the config are
+/// <see cref="JsonObject"/>.
 /// </summary>
 /// <remarks>
 /// The partial files split the dispatcher by subject: the pass, the sessions, the reports and the scheduling; the
@@ -21,13 +21,13 @@ namespace Aiflow.Queue.Dispatch;
 public partial class Dispatcher
 {
     /// <summary>
-    /// <c>PLAN_CALLS</c>: the plan events that call a human to approve. The plan of a goal task is approved by the
-    /// queue, and at night these would only wake the human.
+    /// The plan events that call a human to approve. The plan of a goal task is approved by the queue, and at night
+    /// these would only wake the human.
     /// </summary>
     public static readonly IReadOnlySet<string> PlanCalls =
         new HashSet<string> { "plan_ready", "plan_updated", "plan_questions", "approve_hold", "plan_wait" };
 
-    // _CRASHED: (project, task) → the error in the aiflow code that is already in the task log
+    // (project, task) → the error in the aiflow code that is already in the task log
     private static readonly ConcurrentDictionary<(string Root, string Task), string> Crashed = new();
 
     private readonly TimeProvider _clock;
@@ -108,11 +108,11 @@ public partial class Dispatcher
 
     // -- helpers
 
-    /// <summary><c>auto_approves</c>: the plan of this task is approved by the queue (a goal task with goal_auto_approve).</summary>
+    /// <summary>The plan of this task is approved by the queue (a goal task with goal_auto_approve).</summary>
     public bool AutoApproves(JsonObject t) =>
         JsonRead.Truthy(t["goal"]) && (!Cfg.ContainsKey("goal_auto_approve") || JsonRead.Truthy(Cfg["goal_auto_approve"]));
 
-    /// <summary><c>emit</c>: an event of the pass; a <paramref name="key"/> already in <c>notified</c> is not sent again.</summary>
+    /// <summary>An event of the pass; a <paramref name="key"/> already in <c>notified</c> is not sent again.</summary>
     public void Emit(JsonObject? t, string kind, string text, string? key = null)
     {
         if (t is not null && PlanCalls.Contains(kind) && AutoApproves(t))
@@ -139,8 +139,8 @@ public partial class Dispatcher
     }
 
     /// <summary>
-    /// <c>set_state</c>: <paramref name="code"/> is the reason code of the move (a key of <see cref="HumanCodes.Codes"/>):
-    /// the statistics count by it; <paramref name="note"/> is the text for a human.
+    /// Moves the task to the state. <paramref name="code"/> is the reason code of the move (a key of
+    /// <see cref="HumanCodes.Codes"/>): the statistics count by it; <paramref name="note"/> is the text for a human.
     /// </summary>
     public void SetState(JsonObject t, string state, string note = "", string code = "")
     {
@@ -177,22 +177,24 @@ public partial class Dispatcher
         t["state_at"] = Iso();
     }
 
-    /// <summary><c>cur</c>: the last session of the role.</summary>
+    /// <summary>The last session of the role.</summary>
     public static JsonObject? Cur(JsonObject t, string role) =>
         JsonRead.Or((t["sessions"] as JsonObject)?[role], null) is JsonArray { Count: > 0 } list ? list[^1] as JsonObject : null;
 
-    /// <summary><c>sess</c>: the state of the session in this pass.</summary>
+    /// <summary>
+    /// The session of the entry as this pass sees it (its <c>state</c>, <c>sessionId</c>, <c>cwd</c>).
+    /// </summary>
     public JsonObject? Sess(JsonObject? entry) =>
         entry is not null && JsonRead.Truthy(entry["id"]) ? Sessions.GetValueOrDefault(JsonRead.Str(entry["id"])) : null;
 
-    /// <summary><c>sstate</c>.</summary>
+    /// <summary>The state of the session in this pass; null when the session is not there.</summary>
     public string? SState(JsonObject? entry) => JsonRead.AsString(Sess(entry)?["state"]);
 
-    /// <summary><c>session_uuid</c>: the full session id of the entry.</summary>
+    /// <summary>The full session id of the entry.</summary>
     public string? SessionUuid(JsonObject? e) =>
         JsonRead.AsString(JsonRead.Or(e?["session_id"], Sess(e)?["sessionId"]));
 
-    /// <summary><c>release_lock</c>: the task no longer holds a review lock.</summary>
+    /// <summary>The task no longer holds a review lock.</summary>
     public void ReleaseLock(JsonObject t)
     {
         var id = JsonRead.Str(t["id"]);
@@ -200,7 +202,7 @@ public partial class Dispatcher
         Q["review_locks"] = new JsonArray([.. locks.Where(x => JsonRead.AsString(x) != id).Select(x => x?.DeepClone())]);
     }
 
-    /// <summary><c>pause</c>: adds a reason to pause. The reasons are independent: one does not overwrite another.</summary>
+    /// <summary>Adds a reason to pause. The reasons are independent: one does not overwrite another.</summary>
     public void Pause(string reason, double? minutes, string text, string note = "")
     {
         var pauses = SetDefaultObject(Q, "pauses");
@@ -215,7 +217,7 @@ public partial class Dispatcher
         Emit(null, "paused", text);
     }
 
-    /// <summary><c>role_of</c>: the role whose session list has the entry; <c>worker</c> otherwise.</summary>
+    /// <summary>The role whose session list has the entry; <c>worker</c> otherwise.</summary>
     public static string RoleOf(JsonObject t, JsonObject entry)
     {
         foreach (var (role, list) in t["sessions"] as JsonObject ?? [])
@@ -261,10 +263,10 @@ public partial class Dispatcher
         return created;
     }
 
-    /// <summary><c>int(x or 0)</c> of a counter in a dictionary.</summary>
+    /// <summary>The counter under the key; 0 when it is missing, empty or not a number.</summary>
     internal static long Count(JsonObject? o, string key) => JsonRead.Int(JsonRead.Or(o?[key], null)) ?? 0;
 
-    /// <summary><c>s[:n]</c>: the first <paramref name="n"/> code points.</summary>
+    /// <summary>The first <paramref name="n"/> code points.</summary>
     internal static string Head(string s, int n)
     {
         var sb = new StringBuilder();
@@ -282,13 +284,13 @@ public partial class Dispatcher
         return sb.ToString();
     }
 
-    /// <summary><c>s[-n:]</c>: the last <paramref name="n"/> code points.</summary>
+    /// <summary>The last <paramref name="n"/> code points.</summary>
     internal static string Tail(string s, int n)
     {
         var runes = s.EnumerateRunes().ToList();
         return runes.Count <= n ? s : string.Concat(runes.Skip(runes.Count - n).Select(r => r.ToString()));
     }
 
-    /// <summary><c>int(x)</c> of a float, as Python prints it in a text.</summary>
+    /// <summary>The number in a text, without its fraction (cut off, not rounded).</summary>
     internal static string IntText(double x) => ((long)Math.Truncate(x)).ToString(CultureInfo.InvariantCulture);
 }

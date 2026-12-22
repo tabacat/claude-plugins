@@ -8,7 +8,7 @@ namespace Aiflow.Queue.Review;
 /// <summary>The conversions of JSON and config values that the steps of a round share.</summary>
 internal static class RoundValues
 {
-    /// <summary><c>{**first, **second}</c>.</summary>
+    /// <summary>A new object with the keys of both; the value of <paramref name="second"/> wins.</summary>
     public static JsonObject With(JsonObject first, JsonObject second)
     {
         var output = (JsonObject)first.DeepClone();
@@ -24,7 +24,9 @@ internal static class RoundValues
 
     public static List<string> StringList(JsonNode? node) => (node as JsonArray ?? []).Select(JsonRead.Str).ToList();
 
-    /// <summary><c>float(x or 0)</c> of a config value: a number, a bool or a string of a number.</summary>
+    /// <summary>
+    /// The number of a config value: a number, a bool or a string of a number; a null, a list or an object is 0.
+    /// </summary>
     public static double Float(JsonNode? node)
     {
         if (node is not JsonValue v)

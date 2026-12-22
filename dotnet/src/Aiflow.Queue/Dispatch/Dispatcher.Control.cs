@@ -7,20 +7,22 @@ namespace Aiflow.Queue.Dispatch;
 
 /// <summary>
 /// The control of the queue: the usage limit and API failures, the queue pauses, the commands of the panel and the
-/// CLI, and the pause of one task (<c>aiflow_dispatcher.py</c>).
+/// CLI, and the pause of one task.
 /// </summary>
 public partial class Dispatcher
 {
-    /// <summary><c>API_RETRY_WAIT</c>: minutes after an API failure before the session is woken.</summary>
+    /// <summary>Minutes after an API failure before the session is woken.</summary>
     public const int ApiRetryWait = 2;
 
-    /// <summary><c>API_RETRY_MAX</c>: in a row for one session; a new report of the session resets the count.</summary>
+    /// <summary>
+    /// Wakes after an API failure in a row for one session; a new report of the session resets the count.
+    /// </summary>
     public const int ApiRetryMax = 5;
 
     /// <summary>
-    /// <c>check_limit</c>: the session hit the usage limit, then the queue pauses. The sign is a text at the end of
-    /// the log, so the same session without progress pauses the queue at most <see cref="Comments.LimitHitsMax"/>
-    /// times in a row: after that these are most likely words of the task itself, and the session is handled as usual.
+    /// The session hit the usage limit, then the queue pauses. The sign is a text at the end of the log, so the same
+    /// session without progress pauses the queue at most <see cref="Comments.LimitHitsMax"/> times in a row: after that
+    /// these are most likely words of the task itself, and the session is handled as usual.
     /// </summary>
     internal bool CheckLimit(JsonObject? entry, JsonObject? t = null)
     {
@@ -70,9 +72,9 @@ public partial class Dispatcher
     }
 
     /// <summary>
-    /// <c>stopped_by_limit</c>: the turn of the session ended with a usage-limit error (the session journal). Then it
-    /// is not a turn without a report, not a question and not a lost session: the queue pauses until the limit
-    /// resets, remembers the session and wakes it after the reset itself (<see cref="ResumeAfterLimit"/>).
+    /// The turn of the session ended with a usage-limit error (the session journal). Then it is not a turn without a
+    /// report, not a question and not a lost session: the queue pauses until the limit resets, remembers the session
+    /// and wakes it after the reset itself (<see cref="ResumeAfterLimit"/>).
     /// </summary>
     internal bool StoppedByLimit(JsonObject t, string role, JsonObject? e)
     {
@@ -102,9 +104,9 @@ public partial class Dispatcher
     }
 
     /// <summary>
-    /// <c>stopped_by_api_error</c>: the turn ended with an API connection failure (no response, 5xx, overload). It is
-    /// not a question to a human: after <see cref="ApiRetryWait"/> minutes the queue wakes the session itself. At most
-    /// <see cref="ApiRetryMax"/> times in a row; then to a human as usual.
+    /// The turn ended with an API connection failure (no response, 5xx, overload). It is not a question to a human:
+    /// after <see cref="ApiRetryWait"/> minutes the queue wakes the session itself. At most <see cref="ApiRetryMax"/>
+    /// times in a row; then to a human as usual.
     /// </summary>
     internal bool StoppedByApiError(JsonObject t, string role, JsonObject e)
     {
@@ -153,7 +155,7 @@ public partial class Dispatcher
     }
 
     /// <summary>
-    /// <c>limit_pause</c>: the queue pauses until the limit resets (and two minutes more); an unknown reset time is
+    /// The queue pauses until the limit resets (and two minutes more); an unknown reset time is
     /// <c>rate_limit_pause_minutes</c>. A new stop with a later reset extends the pause.
     /// </summary>
     internal void LimitPause(DateTimeOffset? reset)
@@ -190,8 +192,7 @@ public partial class Dispatcher
     }
 
     /// <summary>
-    /// <c>resume_after_limit</c>: the limit pause is gone (the time passed or "Resume queue"): wake every session that
-    /// stopped on it.
+    /// The limit pause is gone (the time passed or "Resume queue"): wake every session that stopped on it.
     /// </summary>
     internal void ResumeAfterLimit(List<JsonObject> tasks)
     {
@@ -245,7 +246,7 @@ public partial class Dispatcher
         }
     }
 
-    /// <summary><c>check_pause_timer</c>: the pauses whose time is over are lifted.</summary>
+    /// <summary>The pauses whose time is over are lifted.</summary>
     internal void CheckPauseTimer()
     {
         var now = Now();
@@ -261,9 +262,9 @@ public partial class Dispatcher
     }
 
     /// <summary>
-    /// <c>hold</c>: the pause of one task (the "Pause" button, <c>aiflow hold</c>): the queue does not start or wake its
-    /// sessions and does not handle its reports and review; the running turn finishes. <c>aiflow unhold</c> goes on
-    /// from the same place.
+    /// The pause of one task (the "Pause" button, <c>aiflow hold</c>): the queue does not start or wake its sessions
+    /// and does not handle its reports and review; the running turn finishes. <c>aiflow unhold</c> goes on from the
+    /// same place.
     /// </summary>
     internal void Hold(JsonObject t, bool on, string reason = "")
     {
@@ -315,10 +316,10 @@ public partial class Dispatcher
     private const string LastCommandKey = "last_command";
 
     /// <summary>
-    /// <c>process_commands</c>: the commands of the panel and the CLI (<c>commands.jsonl</c>). A command stays on disk until
-    /// its result is: the queue is saved after each one, then the command is confirmed, so a pass that fails or stops later
-    /// loses nothing. A stop between the two repeats only this command, and its <c>cid</c> in the queue tells that it is
-    /// done. A command that throws is reported and not repeated; the ones after it still run.
+    /// The commands of the panel and the CLI (<c>commands.jsonl</c>). A command stays on disk until its result is: the
+    /// queue is saved after each one, then the command is confirmed, so a pass that fails or stops later loses nothing.
+    /// A stop between the two repeats only this command, and its <c>cid</c> in the queue tells that it is done. A
+    /// command that throws is reported and not repeated; the ones after it still run.
     /// </summary>
     internal void ProcessCommands(Dictionary<string, JsonObject> byId)
     {
@@ -639,7 +640,7 @@ public partial class Dispatcher
         return true;
     }
 
-    /// <summary><c>float(x)</c> of a config value; null when it is empty or not a number.</summary>
+    /// <summary>A config value (a number or its text) as a number; null when it is empty, 0 or not a number.</summary>
     private static double? Float(JsonNode? node)
     {
         if (!JsonRead.Truthy(node))

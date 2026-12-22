@@ -5,9 +5,8 @@ using Aiflow.Tools;
 namespace Aiflow.Queue.Dispatch;
 
 /// <summary>
-/// <c>MissingTool</c>: stands in for <c>gh</c> that the machine does not have. Every call raises an
-/// <see cref="AiflowError"/> with the cause. The queue pass then runs only the commands (pause, resume, retry,
-/// amendment) and fails with this cause.
+/// Stands in for <c>gh</c> that the machine does not have. Every call throws an <see cref="AiflowError"/> with the
+/// cause. The queue pass then runs only the commands (pause, resume, retry, amendment) and fails with this cause.
 /// </summary>
 public sealed class MissingTool(AiflowError error) : IGh
 {
@@ -58,48 +57,44 @@ public sealed class MissingTool(AiflowError error) : IGh
 }
 
 /// <summary>
-/// The background processes the Dispatcher starts (the <c>spawn_*</c> arguments of Python's <c>Dispatcher</c>); tests pass
-/// their own. A launcher is a pid, or null when the process did not start. The real
-/// launchers are ported with the commands they start: <see cref="SpawnReview"/> starts <c>aiflow review</c>,
-/// <see cref="SpawnPlanCheck"/> <c>aiflow review-plan</c>, <see cref="SpawnSetup"/>, <see cref="SpawnAfterMerge"/> and
-/// <see cref="SpawnDrop"/> the worktree commands.
+/// The background processes the Dispatcher starts; tests pass their own. A launcher returns the pid, or null when the
+/// process did not start.
 /// </summary>
 public sealed record DispatchSpawners
 {
-    /// <summary><c>spawn_review</c> (<c>spawn_review_process</c>): <c>aiflow review --pr N</c> in the folder.</summary>
+    /// <summary><c>aiflow review --pr N</c> in the folder.</summary>
     public Func<Store, JsonObject, string, long?> SpawnReview { get; init; } =
         (store, t, cwd) => AiflowProcess.Spawn(store, t, cwd, "review");
 
-    /// <summary><c>spawn_plan_check</c> (<c>spawn_plan_check_process</c>): <c>aiflow review-plan --pr N</c> in the folder.</summary>
+    /// <summary><c>aiflow review-plan --pr N</c> in the folder.</summary>
     public Func<Store, JsonObject, string, long?> SpawnPlanCheck { get; init; } =
         (store, t, cwd) => AiflowProcess.Spawn(store, t, cwd, "review-plan");
 
     /// <summary>
-    /// <c>spawn_setup</c> (<c>spawn_setup_process</c>): <c>aiflow setup-worktree --id &lt;id&gt; --dir &lt;worktree&gt;</c>
-    /// in the project folder, output to <c>runs/&lt;id&gt;/setup.log</c>.
+    /// <c>aiflow setup-worktree --id &lt;id&gt; --dir &lt;worktree&gt;</c> in the project folder, output to
+    /// <c>.aiflow/&lt;id&gt;/setup.log</c>.
     /// </summary>
     public Func<Store, JsonObject, string, long?> SpawnSetup { get; init; } =
         (store, t, dir) => AiflowProcess.Spawn(store, t, store.Root,
             ["setup-worktree", "--id", JsonRead.Str(t["id"]), "--dir", dir], "setup.log");
 
     /// <summary>
-    /// <c>spawn_drop</c> (<c>spawn_drop_process</c>): <c>aiflow drop-worktree --id &lt;id&gt; --dir &lt;worktree&gt;</c>
-    /// in the project folder, output to <c>runs/&lt;id&gt;/worktree.log</c>.
+    /// <c>aiflow drop-worktree --id &lt;id&gt; --dir &lt;worktree&gt;</c> in the project folder, output to
+    /// <c>.aiflow/&lt;id&gt;/worktree.log</c>.
     /// </summary>
     public Func<Store, JsonObject, string, long?> SpawnDrop { get; init; } =
         (store, t, dir) => AiflowProcess.Spawn(store, t, store.Root,
             ["drop-worktree", "--id", JsonRead.Str(t["id"]), "--dir", dir], "worktree.log");
 
     /// <summary>
-    /// <c>spawn_after_merge</c> (<c>spawn_after_merge_process</c>): <c>aiflow after-merge --id &lt;id&gt; --from &lt;n&gt;</c>
-    /// in the project folder (<c>n</c> is <c>after_merge.from</c>, 0 by default), output to
-    /// <c>runs/&lt;id&gt;/after_merge.log</c>.
+    /// <c>aiflow after-merge --id &lt;id&gt; --from &lt;n&gt;</c> in the project folder (<c>n</c> is
+    /// <c>after_merge.from</c>, 0 by default), output to <c>.aiflow/&lt;id&gt;/after_merge.log</c>.
     /// </summary>
     public Func<Store, JsonObject, long?> SpawnAfterMerge { get; init; } =
         (store, t) => AiflowProcess.Spawn(store, t, store.Root,
             ["after-merge", "--id", JsonRead.Str(t["id"]), "--from", AfterMergeFrom(t)], "after_merge.log");
 
-    // int((t.get("after_merge") or {}).get("from") or 0)
+    // after_merge.from of the task as a whole number, 0 when there is none
     private static string AfterMergeFrom(JsonObject t)
     {
         var from = (JsonRead.Or(t["after_merge"], null) as JsonObject)?["from"];
@@ -109,14 +104,13 @@ public sealed record DispatchSpawners
 }
 
 /// <summary>
-/// <c>spawn_review_process</c>: starts a command of this <c>aiflow</c> executable as a background process that outlives
-/// the pass. Python starts <c>sys.executable aiflow.py</c>; here it is the running .NET executable.
+/// Starts a command of this <c>aiflow</c> executable as a background process that outlives the pass.
 /// </summary>
 public static class AiflowProcess
 {
     /// <summary>
     /// <c>aiflow &lt;command&gt; --pr N</c> in <paramref name="cwd"/>: stdin empty, stdout and stderr appended to
-    /// <c>runs/&lt;id&gt;/auto-review.log</c>, no window. Returns the pid, or null when the process did not start.
+    /// <c>.aiflow/&lt;id&gt;/auto-review.log</c>, no window. Returns the pid, or null when the process did not start.
     /// <paramref name="aiflow"/> replaces the program and its first arguments (tests); by default
     /// <see cref="Command"/>.
     /// </summary>
@@ -125,7 +119,7 @@ public static class AiflowProcess
 
     /// <summary>
     /// <c>aiflow &lt;args&gt;</c> in <paramref name="cwd"/>: stdin empty, stdout and stderr appended to
-    /// <c>runs/&lt;id&gt;/&lt;log&gt;</c>, no window. Returns the pid, or null when the process did not start.
+    /// <c>.aiflow/&lt;id&gt;/&lt;log&gt;</c>, no window. Returns the pid, or null when the process did not start.
     /// </summary>
     public static long? Spawn(Store store, JsonObject t, string cwd, IReadOnlyList<string> args, string log,
         IReadOnlyList<string>? aiflow = null)
