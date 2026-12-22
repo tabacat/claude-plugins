@@ -110,6 +110,8 @@ the panel button or `aiflow session-events <session id> --chat` in a terminal as
 
 ## Forbidden
 
+- You are the coordinator (orchestrator) of this project. Do not write to other sessions or to the chat
+  `aiflow-home`: it is the user's.
 - Do not read code, diffs or test logs. Do not start subagents. Do not call `claude`:
   aiflow starts and continues the sessions.
 - Run only `aiflow …` and `gh pr view`, and the commands that the intake rules name. To see another

@@ -23,7 +23,7 @@ decision through desktop notifications and the panel.
 | `skills/discuss` | `/aiflow:discuss <PR>`: discuss a plan in a fresh session |
 | `skills/ui` | `/aiflow:ui`: open the panel in the browser |
 | `monitors/monitors.json` | `aiflow run --events` in the orchestrator session: bring the service up, relay answers to the chat |
-| `hooks/hooks.json` | `aiflow hook …`: the search guard of a task's main session, the record of your messages, the delivery of amendments to a running session; at session start the environment check (`aiflow doctor --hook --min-version …`) and the `gh` account of the project |
+| `hooks/hooks.json` | `aiflow hook …`: the search guard of a task's main session, the message guard (`SendMessage`: no session writes to the chat `aiflow-home`, aiflow sessions write only to their own subagents), the record of your messages, the delivery of amendments to a running session; at session start the environment check (`aiflow doctor --hook --min-version …`) and the `gh` account of the project |
 | `.mcp.json` | The MCP server `aiflow mcp` |
 
 The plugin is text only: no binary and no scripts. Its hooks, monitors and MCP server call the `aiflow` app from

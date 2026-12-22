@@ -183,18 +183,24 @@ public static partial class Prompts
             + $"with the reason and the command on its own line: aiflow allow-path {Py.Str(t["id"])} '<glob>'.\n";
     }
 
+    /// <summary>Who "coordinator" is, and how a task session hands work to it.</summary>
+    public const string CoordinatorRule =
+        "The user's words \"coordinator\" and \"orchestrator\" («координатор», «оркестратор») always mean the "
+        + "orchestrator of this project: the chat that puts tasks into its queue. To hand it work (\"write to the "
+        + "coordinator\", \"let it give out the tasks\"), queue the tasks yourself: read `aiflow status --intake-rules`, "
+        + "then `aiflow enqueue` (JSON on stdin); to add to a queued task: `aiflow amend <id> --file <file>`. This works "
+        + "also when its chat is closed. Then tell the user what you queued. Do not look for a chat or a session name in "
+        + "the code, the state files or the session list, and do not send messages to other sessions: SendMessage is "
+        + "only for your own subagents. The chat aiflow-home belongs to the user: never write to it.";
+
     /// <summary>
-    /// <c>with_search_rule</c>: puts the search rule (and the test rule) right after the task, before the paths and
-    /// the reports: at the end of a long message it was not noticed.
+    /// <c>with_search_rule</c>: puts the search rule, the test rule and <see cref="CoordinatorRule"/> right after the
+    /// task, before the paths and the reports: at the end of a long message they were not noticed. Every first message
+    /// of a task session goes through here.
     /// </summary>
     public static string WithSearchRule(string prompt, JsonObject cfg)
     {
-        var rule = string.Join("\n", new[] { SearchRule(cfg), TestRule(cfg) }.Where(x => x.Length > 0));
-        if (rule.Length == 0)
-        {
-            return prompt;
-        }
-
+        var rule = string.Join("\n", new[] { SearchRule(cfg), TestRule(cfg), CoordinatorRule }.Where(x => x.Length > 0));
         var at = prompt.IndexOf(TaskEnd, StringComparison.Ordinal);
         if (at == -1)
         {
