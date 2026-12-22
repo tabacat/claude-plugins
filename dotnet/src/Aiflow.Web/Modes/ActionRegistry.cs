@@ -2,7 +2,7 @@ using System.Diagnostics.CodeAnalysis;
 
 namespace Aiflow.Server.Modes;
 
-/// <summary>What an action needs before its handler runs (<c>NONE</c>, <c>STORE</c>, <c>INIT</c> of <c>aiflow_actions.py</c>).</summary>
+/// <summary>What an action needs before its handler runs.</summary>
 public enum ActionNeed
 {
     /// <summary>No project.</summary>
@@ -19,8 +19,8 @@ public enum ActionNeed
 public sealed record ActionInfo(string Name, bool RemoteOk, ActionNeed Need);
 
 /// <summary>
-/// The actions of the panel (<c>REGISTRY</c> of <c>aiflow_actions.py</c>, in its order) for both modes: the hub
-/// accepts only the remote ones, the local panel runs every one that has a handler. Names are ordinal.
+/// The actions of the panel for both modes: the hub accepts only the remote ones, the local panel runs every one that has
+/// a handler. Names are ordinal.
 /// </summary>
 public static class ActionRegistry
 {
@@ -116,6 +116,6 @@ public static class ActionRegistry
         return name is not null && ByName.TryGetValue(name, out info);
     }
 
-    /// <summary>The action is known and a remote user may send it (<c>REMOTE_ACTIONS</c>).</summary>
+    /// <summary>The action is known and a remote user may send it.</summary>
     public static bool IsRemote(string? name) => TryGet(name, out var info) && info.RemoteOk;
 }

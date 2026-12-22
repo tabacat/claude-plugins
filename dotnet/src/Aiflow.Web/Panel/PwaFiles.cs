@@ -1,10 +1,9 @@
 namespace Aiflow.Server.Panel;
 
 /// <summary>
-/// The files of the installed panel app that only the local panel serves (<c>SERVICE_WORKER</c>, <c>OFFLINE_PAGE</c>,
-/// <c>offline_page</c> of <c>aiflow_pwa.py</c>): the service worker and the page "the service is not running" that it
-/// shows when the service does not answer; and the sign-in page of the local panel, which looks the same. The hub has
-/// none of them: its page is not an installed app of a machine, and its sign-in is OIDC.
+/// The files of the installed panel app that only the local panel serves: the service worker and the page "the service is
+/// not running" that it shows when the service does not answer; and the sign-in page of the local panel, which looks the
+/// same. The hub has none of them: its page is not an installed app of a machine, and its sign-in is OIDC.
 /// </summary>
 public static class PwaFiles
 {
@@ -145,7 +144,7 @@ public static class PwaFiles
 
         """;
 
-    /// <summary><c>offline_page</c>: the page in <paramref name="lang"/>, the other language hidden. LF line ends.</summary>
+    /// <summary>The page "the service is not running" in <paramref name="lang"/>, the other language hidden. LF line ends.</summary>
     public static string OfflinePage(string lang) => Localized(OfflineTemplate, lang);
 
     private static string Localized(string template, string lang)
