@@ -174,10 +174,13 @@ public sealed class ProjectConfigActionsTests : PanelCase
         Assert.Equal(200, status);
         Assert.Equal("codex", Py.AsString(File()["planner_tool"]?["complex"]) ?? Py.AsString(File()["planner_tool.complex"]));
 
-        // Antigravity CLI has no read-only one-shot run: it cannot review
-        (status, body) = Set(new JsonObject { ["reviewer_tool"] = "antigravity" });
-        Assert.Equal(400, status);
-        Assert.Contains("Antigravity CLI не может быть ревьюером", Field(body, "reviewer_tool"));
+        // connected, and they run the session roles above, but they cannot review
+        foreach (var (id, name) in new[] { ("antigravity", "Antigravity CLI"), ("cursor", "Cursor CLI") })
+        {
+            (status, body) = Set(new JsonObject { ["reviewer_tool"] = id });
+            Assert.Equal(400, status);
+            Assert.Contains($"{name} не может быть ревьюером", Field(body, "reviewer_tool"));
+        }
 
         // Gemini CLI left the catalogue: a saved value is an unknown CLI
         (status, body) = Set(new JsonObject { ["worker_tool.complex"] = "gemini" });

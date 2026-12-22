@@ -19,6 +19,16 @@ public sealed class OpencodeCli(string root, HostedSeams? seams = null) : Holder
     /// <summary>The variable that names the config file of opencode.</summary>
     public const string ConfigVariable = "OPENCODE_CONFIG";
 
+    /// <summary>
+    /// The variables of every opencode process of a review: opencode loads no config, plugins or instruction files of the
+    /// working copy (the first name is of opencode 1, the second of opencode 2).
+    /// </summary>
+    public static readonly IReadOnlyDictionary<string, string> ReviewerVariables = new Dictionary<string, string>
+    {
+        ["OPENCODE_DISABLE_PROJECT_CONFIG"] = "1",
+        ["OPENCODE_CONFIG_PROJECT_DISABLE"] = "1",
+    };
+
     public override string Tool => CliCatalog.Opencode;
 
     // the settings planner_context and worker_context are for the windows of Claude Code
@@ -163,8 +173,8 @@ public sealed class OpencodeCli(string root, HostedSeams? seams = null) : Holder
     /// <summary>
     /// The reviewer in a holder: <c>aiflow-&lt;name&gt;.md</c> (its instructions) and <c>opencode.json</c> (the agent
     /// <c>aiflow-&lt;name&gt;</c> over the user's own <c>OPENCODE_CONFIG</c>, see <see cref="ReviewerConfig"/>) in the job
-    /// folder of the session; the launch runs the server with that config and every prompt with the agent, the model and
-    /// the effort as the variant.
+    /// folder of the session; the launch runs the server with that config, without the project's own
+    /// (<see cref="ReviewerVariables"/>), and every prompt with the agent, the model and the effort as the variant.
     /// </summary>
     public override JsonObject? ReviewerLaunch(ReviewerSpec spec)
     {
@@ -177,7 +187,7 @@ public sealed class OpencodeCli(string root, HostedSeams? seams = null) : Holder
         var path = Path.Combine(job, "opencode.json");
         PyJson.Write(path, config);
         var env = new JsonObject();
-        foreach (var (k, v) in spec.Env)
+        foreach (var (k, v) in spec.Env.Concat(ReviewerVariables))
         {
             env[k] = v;
         }
@@ -221,19 +231,18 @@ public sealed class OpencodeCli(string root, HostedSeams? seams = null) : Holder
     /// </summary>
     public static JsonObject ReviewerPermission(IReadOnlyList<string>? folders = null)
     {
+        var bash = new JsonObject();
+        foreach (var (pattern, effect) in ReviewerCommands)
+        {
+            bash[pattern] = effect;
+        }
+
         var output = new JsonObject
         {
             ["edit"] = "deny",
             ["webfetch"] = "deny",
-            ["bash"] = new JsonObject
-            {
-                ["*"] = "deny",
-                ["git diff*"] = "allow",
-                ["git log*"] = "allow",
-                ["git show*"] = "allow",
-                ["gh pr view*"] = "allow",
-                ["gh pr diff*"] = "allow",
-            },
+            ["task"] = "deny",
+            ["bash"] = bash,
         };
         if (folders is { Count: > 0 })
         {
@@ -252,15 +261,35 @@ public sealed class OpencodeCli(string root, HostedSeams? seams = null) : Holder
         return output;
     }
 
-    /// <summary>The commands the reviewer may run: the rest of the shell is denied.</summary>
-    public static readonly IReadOnlyList<string> ReviewerCommands = ["git diff*", "git log*", "git show*", "gh pr view*", "gh pr diff*"];
+    /// <summary>
+    /// The shell rules of the reviewer for both versions of opencode, in their order (the last match wins): everything is
+    /// denied, the read-only commands are allowed as whole words, then the forms of them that do more than print are denied.
+    /// </summary>
+    public static readonly IReadOnlyList<(string Pattern, string Effect)> ReviewerCommands = ReviewerRules();
+
+    private static List<(string Pattern, string Effect)> ReviewerRules()
+    {
+        List<(string Pattern, string Effect)> rules = [("*", "deny")];
+        foreach (var command in new[] { "git diff", "git log", "git show", "gh pr view", "gh pr diff" })
+        {
+            rules.AddRange([(command, "allow"), (command + " *", "allow")]);
+        }
+
+        // these keep the allowed commands to printing; opencode compares the text of the command as it is written. No rule
+        // for a backslash alone: opencode reads it as a slash, and every path would match
+        rules.AddRange(new[] { "--output", ">", "$", "`", "{" }.Select(part => ($"*{part}*", "deny")));
+        rules.AddRange(from start in new[] { "-", "--", "--o", "--ou", "--out", "--outp", "--outpu" }
+                       from quote in new[] { "\"", "'", "\\" }
+                       select ($"*{start}{quote}*", "deny"));
+        return rules;
+    }
 
     /// <summary>
     /// The config of the reviewer over the user's <paramref name="user"/>. opencode 1: <c>agent.&lt;agent&gt;</c> with
     /// <c>prompt</c> <c>{file:…}</c>, <c>mode: primary</c> and the map <see cref="ReviewerPermission"/>. opencode 2 (its
     /// <c>docs/migrate-v1</c>): <c>agents.&lt;agent&gt;</c> with <c>system</c> (the text: the docs do not promise
     /// <c>{file:…}</c> there), <c>mode: primary</c> and <c>permissions</c>, a list of <c>{action, resource, effect}</c>
-    /// where the last match wins: edit and webfetch denied, the shell denied but for <see cref="ReviewerCommands"/>, any
+    /// where the last match wins: edit, webfetch and subagents denied, the shell by <see cref="ReviewerCommands"/>, any
     /// folder outside the working copy denied but the attached ones and the job folder <paramref name="job"/>.
     /// </summary>
     public static JsonObject ReviewerConfig(JsonObject user, string agent, string promptFile, string instructions,
@@ -298,11 +327,11 @@ public sealed class OpencodeCli(string root, HostedSeams? seams = null) : Holder
         {
             Rule("edit", "*", "deny"),
             Rule("webfetch", "*", "deny"),
-            Rule("shell", "*", "deny"),
+            Rule("subagent", "*", "deny"),
         };
-        foreach (var command in ReviewerCommands)
+        foreach (var (pattern, effect) in ReviewerCommands)
         {
-            rules.Add(Rule("shell", command, "allow"));
+            rules.Add(Rule("shell", pattern, effect));
         }
 
         rules.Add(Rule("external_directory", "*", "deny"));

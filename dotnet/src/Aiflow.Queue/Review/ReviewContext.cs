@@ -21,6 +21,12 @@ public sealed class ReviewContext(TimeProvider? clock = null)
 
     public long? Round { get; set; }
 
+    /// <summary>
+    /// The base branch of the project (<c>base_branch</c>): the project's own instructions of the reviewer are read from it;
+    /// null: the reviewer gets the instructions of the app.
+    /// </summary>
+    public string? BaseBranch { get; set; }
+
     /// <summary>The attached folders the reviewer may read (outside the repository): its permission allows them.</summary>
     public IReadOnlyList<string> Folders { get; set; } = [];
 

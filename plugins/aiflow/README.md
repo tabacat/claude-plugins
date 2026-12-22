@@ -2,8 +2,8 @@
 
 A Claude Code plugin that takes a batch of tasks through the pipeline "plan → implementation →
 AI review → merge into `master`" in agent sessions. Each role (planner, worker, reviewer and the
-others) runs in the agent CLI you pick for it: Claude Code, opencode, Codex, Qwen Code, Cursor CLI or a
-CLI you add; Antigravity CLI works for the session roles but cannot review. You write the tasks in one
+others) runs in the agent CLI you pick for it: Claude Code, opencode, Codex, Qwen Code or a CLI you add;
+Antigravity CLI and Cursor CLI work for the session roles but cannot review. You write the tasks in one
 message to the orchestrator, discuss the plans in the PR or in the planner's session, approve them,
 and the rest goes by itself. The queue, the limits, the review order and the restarts are run by the
 `aiflow` program, not by a model: it works as a separate service and tells you what needs your
@@ -103,13 +103,15 @@ The plugin needs a minimum app version: when the app is older, every new session
    `docs/ARCHITECTURE.md`, adds permissions for the sessions to `.claude/settings.json`, and
    creates the labels `plan-approved`, `needs-human`, `retry`.
 4. **Settings.** Pick the reviewer's tool and model in the project settings of the panel (section
-   «Модели») or write `reviewer_tool` (default `opencode`; also `claude`, `codex`, `qwen`,
-   `cursor` or an added CLI connected in «Инструменты») and `reviewer_model` in `.aiflow/config.json`
-   (for opencode: `opencode models deepseek`). The reviewer on opencode, Claude Code, Qwen Code and Cursor CLI is a
+   «Модели») or write `reviewer_tool` (default `opencode`; also `claude`, `codex`, `qwen`
+   or an added CLI connected in «Инструменты») and `reviewer_model` in `.aiflow/config.json`
+   (for opencode: `opencode models deepseek`). The reviewer on opencode, Claude Code and Qwen Code is a
    read-only session that the panel shows as a chat; on Codex and an added CLI it is one non-interactive, read-only
    process per round, and a malformed answer is repaired by a new run. Claude Code must be 2.1.354 or newer for this
-   (`npm install -g @anthropic-ai/claude-code`). Optionally put your own
-   reviewer instructions in `.opencode/aiflow-reviewer.md` (the default is the plugin's
+   (`npm install -g @anthropic-ai/claude-code`). The reviewer runs with aiflow's settings and your own login,
+   provider and default model; the project's settings do not apply to it. A provider that only the project's
+   `opencode.json` defines must be in your own opencode config. Optionally put your own
+   reviewer instructions in `.opencode/aiflow-reviewer.md` on the base branch (the default is the plugin's
    `templates/reviewer.md`; aiflow runs it as the `aiflow-reviewer` agent through a separate opencode
    config, so it does not mix with the project's agents). Fill in `ci.yml` and add allow rules for the
    project's build and tests to `.claude/settings.json` (otherwise the sessions wait for your
@@ -702,7 +704,7 @@ reaches you in any case, including when the reviewer did not start or the planne
 within `plan_check_wait_minutes`. Later changes to the plan (your answers, comments, amendments) are
 not reviewed again: the plan waits for your approval. Settings in `.aiflow/config.json`: `plan_check`:
 `advisory` (default) or `off`; `plan_check_rounds`: how many times the reviewer looks at the plan (1 by
-default). Your own plan reviewer instructions: `.opencode/aiflow-plan-reviewer.md` (the default is the
+default). Your own plan reviewer instructions: `.opencode/aiflow-plan-reviewer.md` on the base branch (the default is the
 plugin's `templates/plan-reviewer.md`).
 
 The planner's questions. A decision only you can make (product behaviour, task boundaries) the planner
@@ -791,7 +793,7 @@ published only if CI is green; if the build failed, the reviewer is stopped, its
 (the run is paid for), and the worker gets `ci_failed` as before. To make the reviewer wait for CI to
 finish, set `"review_during_ci": false`.
 
-Rounds after the first go in the reviewer's session of the previous round (opencode, Claude Code, Qwen Code, Cursor CLI): the reviewer has already read
+Rounds after the first go in the reviewer's session of the previous round (opencode, Claude Code, Qwen Code): the reviewer has already read
 the plan, the diff and the code around the changes, so it gets only what changed since its previous
 round (`git diff <previous commit> <new>`), the worker's replies and the open threads. On a real PR the
 second round took 2 minutes and 7 steps this way, instead of 10 minutes and 52 steps in a new session,
@@ -901,7 +903,8 @@ CLI itself: when it is missing, the session fails with the command that logs you
   open the first message (long rules: the message names their file). The aiflow hooks and MCP server are the group `aiflow` of `.agents/hooks.json` and
   `.agents/mcp_config.json` in the working folder: aiflow merges the group (your groups stay), adds both files to
   `.git/info/exclude` unless the project tracks them, and the hooks have no opinion outside an aiflow session.
-  Antigravity CLI cannot be the reviewer (it has no read-only one-shot run); the panel and the settings refuse it.
+  Antigravity CLI (it has no read-only one-shot run) and Cursor CLI (its read-only run is not verified) cannot be
+  the reviewer; the panel and the settings refuse them.
 - On Qwen Code and Antigravity CLI the search guard is off; the write boundary, the test command and the amendments inbox run through
   `aiflow hook … --cli qwen|antigravity`.
 

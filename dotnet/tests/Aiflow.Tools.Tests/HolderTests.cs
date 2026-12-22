@@ -1,4 +1,5 @@
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 using Aiflow.Core;
 using Aiflow.Tools.Holder;
 using Aiflow.Tools.Sessions;
@@ -194,6 +195,9 @@ public sealed class HolderTests : IDisposable
             Assert.Equal(("aiflow-reviewer", "m/x", "high", (long)major),
                 (Py.Str(launch["agent"]), Py.Str(launch["model"]), Py.Str(launch["variant"]), Py.Int(launch["major"])!.Value));
             Assert.Equal(string.Empty, Py.Str(launch["env"]!["GH_TOKEN"]));
+            // the config of the working copy is not loaded: each major version has its own name for it
+            Assert.Equal(("1", "1"),
+                (Py.Str(launch["env"]!["OPENCODE_DISABLE_PROJECT_CONFIG"]), Py.Str(launch["env"]!["OPENCODE_CONFIG_PROJECT_DISABLE"])));
             var job = HostedSessions.JobDir(sid, fake.Seams.Home);
             var path = Py.Str(launch["env"]![OpencodeCli.ConfigVariable]);
             Assert.Equal(Path.Combine(job, "opencode.json"), path);
@@ -204,7 +208,8 @@ public sealed class HolderTests : IDisposable
             {
                 var permission = config["agent"]!["aiflow-reviewer"]!["permission"]!;
                 Assert.Equal(("deny", "deny", "allow"),
-                    (Py.Str(permission["edit"]), Py.Str(permission["bash"]!["*"]), Py.Str(permission["external_directory"]![slashed + "/**"])));
+                    (Py.Str(permission["edit"]), Py.Str(permission["task"]), Py.Str(permission["external_directory"]![slashed + "/**"])));
+                OnlyReads([.. ((JsonObject)permission["bash"]!).Select(x => (x.Key, Py.Str(x.Value)))]);
                 return;
             }
 
@@ -213,19 +218,48 @@ public sealed class HolderTests : IDisposable
             var rules = agent["permissions"]!.AsArray()
                 .Select(x => (Action: Py.Str(x!["action"]), Resource: Py.Str(x["resource"]), Effect: Py.Str(x["effect"]))).ToList();
             Assert.Contains(("edit", "*", "deny"), rules);
+            Assert.Contains(("subagent", "*", "deny"), rules);
+            OnlyReads([.. rules.Where(x => x.Action == "shell").Select(x => (x.Resource, x.Effect))]);
 
             // the last matching rule wins: the general denial stands before what it lets through
-            foreach (var (action, resource) in new[] { ("shell", "git diff*"), ("external_directory", slashed + "/**") })
-            {
-                var denied = rules.IndexOf((action, "*", "deny"));
-                Assert.True(denied >= 0 && denied < rules.IndexOf((action, resource, "allow")), action);
-            }
+            var denied = rules.IndexOf(("external_directory", "*", "deny"));
+            Assert.True(denied >= 0 && denied < rules.IndexOf(("external_directory", slashed + "/**", "allow")));
         }
         finally
         {
             Opencode.ForgetMajors();
         }
     }
+
+    // the shell rules of the reviewer: the commands of the brief run, everything else is refused
+    private static void OnlyReads(List<(string Pattern, string Effect)> rules)
+    {
+        string[] allowed =
+        [
+            "git diff", "git log", "git show", "gh pr view 7", "gh pr diff 7", "gh pr diff 7 --name-only",
+            "git diff --name-only origin/main...HEAD", "git diff origin/main...HEAD -- src/App/a.cs", "git diff ai/x...HEAD -- \"a b.txt\"",
+            "git diff 0abc123 4def567 --stat", "git show origin/main:CLAUDE.md", "git show origin/main:docs/ARCHITECTURE.md",
+            "git log --oneline -5", "git log --format=\"%h %s\"", "git log -S'name'",
+        ];
+        string[] refused =
+        [
+            "ls", "git status", "git push", "git difftool -x cmd", "git diff-files", "git showx", "gh pr edit 7", "gh pr viewer", "gh api user",
+            "git diff --output=f", "git diff --output f", "git log -p --output=f", "git show HEAD --output=f", "git diff > f", "git diff HEAD >> f",
+            "git diff $(cmd)", "git log `cmd`", "git diff {--stat,-p}", "git diff \"--out\"put=f", "git diff --out\"put=f\"", "git diff --'output=f'",
+            "git diff -\"-output=f\"", "git diff --o\\utput=f", "git diff --outpu't=f'",
+        ];
+        Assert.All(allowed, command => Assert.Equal((command, "allow"), (command, Effect(rules, command))));
+        Assert.All(refused, command => Assert.Equal((command, "deny"), (command, Effect(rules, command))));
+    }
+
+    // as opencode matches: the last match wins, `*` is any text, a pattern that ends in " *" also takes the bare command, and
+    // a backslash is read as a slash
+    private static string? Effect(List<(string Pattern, string Effect)> rules, string command) => rules.LastOrDefault(rule =>
+    {
+        var pattern = Regex.Escape(rule.Pattern.Replace('\\', '/')).Replace("\\*", ".*", StringComparison.Ordinal).Replace("\\ ", " ", StringComparison.Ordinal);
+        pattern = pattern.EndsWith(" .*", StringComparison.Ordinal) ? pattern[..^3] + "( .*)?" : pattern;
+        return Regex.IsMatch(command.Replace('\\', '/'), $"^{pattern}$", RegexOptions.Singleline);
+    }).Effect;
 
     [Fact]
     public void A_reviewer_launch_keeps_the_config_the_user_named_in_the_environment()

@@ -1,5 +1,8 @@
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
 import {
   type CanUseTool,
   type Options,
@@ -27,10 +30,23 @@ const Name = "Claude Code";
 /** The CLI refuses a smaller `--autocompact`. */
 const MinAutocompact = 100_000;
 
-/** The SDK options that the service decides; the adapter adds the process, the environment, the asks and the conversation. */
+/**
+ * The SDK options that the service decides; the adapter adds the process, the environment, the asks and the conversation.
+ * `settingSources`: the settings files that the CLI loads, all three when it is absent. Without `user` only the
+ * connection settings of the user are carried over (`withConnection`).
+ */
 export type ClaudeOptions = Pick<
   Options,
-  "agent" | "systemPrompt" | "settings" | "permissionMode" | "additionalDirectories" | "model" | "effort" | "allowedTools"
+  | "agent"
+  | "systemPrompt"
+  | "settings"
+  | "permissionMode"
+  | "additionalDirectories"
+  | "model"
+  | "effort"
+  | "allowedTools"
+  | "settingSources"
+  | "strictMcpConfig"
 > & {
   /** `--autocompact`: the size of the context at which the CLI compacts by itself. */
   autocompact?: number;
@@ -69,6 +85,54 @@ export function claudeEnv(base: Record<string, string | undefined>, own: Record<
     }
   }
   return env;
+}
+
+/** The settings of the user that a CLI without the user's settings file still needs: the login, the provider, the model. */
+const ConnectionKeys = [
+  "env",
+  "apiKeyHelper",
+  "customHeadersHelper",
+  "awsAuthRefresh",
+  "awsCredentialExport",
+  "gcpAuthRefresh",
+  "forceLoginMethod",
+  "forceLoginGatewayUrl",
+  "model",
+  "effortLevel",
+];
+
+/**
+ * The settings of the launch with the connection settings of the user's `settings.json` (in `CLAUDE_CONFIG_DIR` of
+ * `env`, the environment of the CLI). What the launch gives wins, also a variable of its environment over the same one in
+ * the `env` of the file. The values can be secrets: they go to the CLI only, never into the record or a log. A file
+ * that is missing or broken adds nothing.
+ */
+function withConnection(launch: Launch, env: Record<string, string | undefined>): Options["settings"] {
+  const own = launch.claude?.settings;
+  if (typeof own === "string") {
+    return own;
+  }
+  let user: Obj;
+  try {
+    const text = readFileSync(join(env.CLAUDE_CONFIG_DIR || join(homedir(), ".claude"), "settings.json"), "utf8");
+    user = obj(JSON.parse(text.replace(/^\uFEFF/, "")));
+  } catch {
+    return own;
+  }
+  const settings: Obj = {};
+  for (const key of ConnectionKeys) {
+    if (user[key] !== undefined) {
+      settings[key] = user[key];
+    }
+  }
+  Object.assign(settings, own);
+  if (user.env !== undefined) {
+    const known = (name: string) => (process.platform === "win32" ? name.toLowerCase() : name);
+    const given = new Set(Object.keys(launch.env ?? {}).map(known));
+    const rest = Object.entries(obj(user.env)).filter(([name]) => !given.has(known(name)));
+    settings.env = { ...Object.fromEntries(rest), ...own?.env };
+  }
+  return settings as Options["settings"];
 }
 
 /** The handle of a CLI that the SDK starts later: `spawn` goes to the SDK and starts `serve_argv` with the SDK's arguments. */
@@ -364,16 +428,18 @@ export class Claude implements Adapter {
   // --- the process ---
 
   private options(id: string): Options {
-    const { autocompact, systemPrompt, ...own } = this.launch.claude ?? {};
+    const { autocompact, systemPrompt, settingSources, ...own } = this.launch.claude ?? {};
+    const env = claudeEnv(process.env, this.launch.env);
     return {
       ...own,
+      ...(settingSources && !settingSources.includes("user") ? { settings: withConnection(this.launch, env) } : {}),
       systemPrompt: systemPrompt ?? { type: "preset", preset: "claude_code" },
       ...(own.permissionMode === "bypassPermissions" ? { allowDangerouslySkipPermissions: true } : {}),
       ...(autocompact ? { extraArgs: { autocompact: String(Math.max(autocompact, MinAutocompact)) } } : {}),
       cwd: this.launch.cwd,
-      env: claudeEnv(process.env, this.launch.env),
+      env,
       // the user settings load the installed plugins, among them aiflow with its agents
-      settingSources: ["user", "project", "local"],
+      settingSources: settingSources ?? ["user", "project", "local"],
       settingsDelivery: "initialize",
       pathToClaudeCodeExecutable: this.launch.serve_argv[this.launch.serve_argv.length - 1],
       executable: "node",
